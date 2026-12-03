@@ -86,12 +86,16 @@ export OVH_AUTH=oauth2 BIRD_OVH_STATE=~/.config/bird-ovh   # dans la session : l
    .venv/bin/python scripts/gen_identity.py --out $IN/identity/identity.jsonl --n-fr 1800 --n-en 1200
    .venv/bin/python scripts/gen_guardrails.py --out $IN/identity/guard.jsonl --n 2000
    # v1 (rappel générique) : https://huggingface.co/datasets/adubrou/birds-sft/resolve/main/train.jsonl → $IN/v1/
+   .venv/bin/python scripts/ovh_pipeline.py hf-pull --dest /chemin/assets   # banc du feu + adaptateur v1
    .venv/bin/python scripts/build_mix_v2.py --inputs $IN --out /chemin/mix_v2 --tokenizer tokenizer.json \
+       --bench /chemin/assets/bench/bench.jsonl \
        --report docs/measures/mix-v2-2026-12-03.md --manifest-copy docs/data/mix_v2/manifest.json
    ```
 3. Envoyer code, mélange, banc et ancien adaptateur dans `bird-data/v2/` :
    `.venv/bin/python scripts/ovh_pipeline.py upload-data --mix /chemin/mix_v2 --assets /chemin/assets`
-   (`hf-pull --dest /chemin/assets` rapatrie d'abord l'adaptateur v1 et `bench.jsonl`).
+   (`hf-pull --dest /chemin/assets` rapatrie d'abord l'adaptateur v1 et `bench.jsonl`). `upload-data` refuse un
+   banc contre lequel le mélange n'a pas été filtré (`--bench` ci-dessus) : sinon le feu de déploiement mesurerait
+   des items vus à l'entraînement.
 4. Smoke (≈ 3 €, après ouverture du quota GPU) : 30 pas sur 3 000 exemples, banc de 40 items, sans fusion.
    ```bash
    .venv/bin/python scripts/ovh_pipeline.py smoke --dry-run      # relire la requête

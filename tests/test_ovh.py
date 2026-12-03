@@ -285,3 +285,63 @@ def _ns(inp, out):
 
     return argparse.Namespace(inputs=str(inp), out=str(out), teacher=None, tokenizer=None, report=None,
                               manifest_copy=None, seed=0, workers=1, sample=None)  # fmt: skip
+
+
+# ------------------------------------------------------------------ review of 03/12/2026
+def test_deploy_budget_charges_the_max_replicas(offline, monkeypatch, capsys):
+    """Autoscaling can run ``--max`` replicas for the whole window: the guard charges that worst case."""
+    dep = _load("ovh_deploy", "scripts/ovh_deploy.py")
+    monkeypatch.setattr(dep, "STATE", offline)
+    monkeypatch.setenv("OVH_AUTH", "oauth2")
+    # 3 h × 1.55 €/h × 3 replicas = 13.95 € > 10 €: refused; with one replica (4.65 €) it passes
+    assert dep.main(["create", "--run", "v2-x", "--hours", "3", "--max", "3", "--budget-eur", "10", "--dry-run"]) == 2
+    assert dep.main(["create", "--run", "v2-x", "--hours", "3", "--max", "1", "--budget-eur", "10", "--dry-run"]) == 0
+
+
+def test_mix_gates_the_deploy_bench_and_drops_invalid_calls(tmp_path):
+    mix = _load("build_mix_v2", "scripts/build_mix_v2.py")
+    inp = tmp_path / "in"
+    (inp / "identity").mkdir(parents=True)
+    tool = {"type": "function", "function": {"name": "add", "description": "Add two integers.", "parameters": {
+        "type": "object", "properties": {"a": {"type": "integer"}, "b": {"type": "integer"}}, "required": ["a", "b"]}}}
+
+    def rec(i, user, args=None):
+        msgs = [{"role": "user", "content": user}]
+        if args is not None:
+            msgs.append({"role": "assistant", "content": "", "tool_calls": [
+                {"type": "function", "function": {"name": "add", "arguments": args}}]})
+        else:
+            msgs.append({"role": "assistant", "content": f"Réponse {i}."})
+        return {"id": f"r{i}", "source": "x", "license": "apache-2.0", "lang": "fr", "task": "chat", "thinking": False,
+                "messages": msgs, "tools": [tool] if args is not None else []}
+
+    recs = [rec(1, "Combien font deux plus trois, calcule-le avec l'outil s'il te plaît ?", {"a": 2, "b": 3}),
+            rec(2, "Combien font deux virgule cinq plus trois, avec l'outil ?", {"a": 2.5, "b": 3}),
+            rec(3, "Peux-tu me résumer la note interne sur les congés d'été de l'équipe support client ?"),
+            rec(4, "Rédige un court message de bienvenue pour le nouveau stagiaire du service comptable.")]
+    (inp / "identity" / "identity.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in recs),
+                                                     "utf-8")  # fmt: skip
+    bench = tmp_path / "bench.jsonl"
+    bench.write_text(json.dumps({"id": "b1", "messages": [{"role": "user", "content": recs[2]["messages"][0]["content"]
+                                                           }]}, ensure_ascii=False) + "\n", "utf-8")  # fmt: skip
+    ns = _ns(inp, tmp_path / "out")
+    ns.bench = [str(bench)]
+    m = mix.build(ns)
+    kept = {json.loads(x)["id"] for p in ("train.jsonl", "eval.jsonl")
+            for x in (tmp_path / "out" / p).read_text("utf-8").splitlines()}  # fmt: skip
+    assert kept == {"r1", "r4"}
+    assert m["rejections"].get("identity:appel_invalide") == 1
+    assert m["eval_index"]["bench"][0]["sha256"] == hashlib.sha256(bench.read_bytes()).hexdigest()
+
+
+def test_upload_refuses_a_bench_the_mix_was_not_gated_against(pipeline, tmp_path):
+    mixdir, assets = tmp_path / "mix", tmp_path / "assets"
+    (assets / "bench").mkdir(parents=True)
+    mixdir.mkdir()
+    (assets / "bench" / "bench.jsonl").write_text('{"id": "b1"}\n', "utf-8")
+    (mixdir / "manifest.json").write_text(json.dumps({"eval_index": {"bench": []}}), "utf-8")
+    with pytest.raises(SystemExit, match="garde de contamination"):
+        pipeline.bench_gate_check(mixdir, assets)
+    sha = hashlib.sha256((assets / "bench" / "bench.jsonl").read_bytes()).hexdigest()
+    (mixdir / "manifest.json").write_text(json.dumps({"eval_index": {"bench": [{"sha256": sha}]}}), "utf-8")
+    pipeline.bench_gate_check(mixdir, assets)  # gated against this very file: accepted

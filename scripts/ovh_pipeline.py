@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import argparse
 import gzip
+import hashlib
 import io
 import json
 import os
@@ -195,7 +196,22 @@ def cmd_hf_pull(a):
             print(f"{out} ({len(raw) // 1024} KiB)")
 
 
+def bench_gate_check(mix: Path, assets: Path | None) -> None:
+    """The deploy-gate bench shipped with a mix must be the one the mix was contamination-gated against
+    (``build_mix_v2.py --bench``): a training set that copies its own bench makes the gate meaningless."""
+    bench = assets / "bench" / "bench.jsonl" if assets else None
+    if not bench or not bench.exists():
+        return
+    sha = hashlib.sha256(bench.read_bytes()).hexdigest()
+    man = mix / "manifest.json"
+    gated = json.loads(man.read_text("utf-8")).get("eval_index", {}).get("bench") or [] if man.exists() else []
+    if sha not in {x.get("sha256") for x in gated}:
+        raise SystemExit(f"{bench} n'est pas dans la garde de contamination de {mix} : reconstruire le mélange avec "
+                         f"build_mix_v2.py --bench {bench}")  # fmt: skip
+
+
 def cmd_upload_data(a):
+    bench_gate_check(Path(a.mix), Path(a.assets) if a.assets else None)
     st = s3(a)
     tar = code_tarball()
     print(f"code.tar.gz {len(tar) // 1024} KiB")

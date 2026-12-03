@@ -48,3 +48,22 @@ def test_gate_catches_copies_paraphrase_passes():
     rec = {"messages": [{"role": "user", "content": "quelle heure est-il à Tokyo ?"},
                         {"role": "assistant", "content": "…"}, {"role": "user", "content": "merci"}]}
     assert contam_gate.record_hit(rec, idx)  # history turns are checked too
+
+
+def test_weather_answer_answers_the_question_asked_and_nothing_else():
+    """Review of 03/12/2026: « quelle température ? » got an unasked « Oui, un manteau sera utile. » (432 records)."""
+    import random
+
+    cold_snow = {"kind": "day", "label": "Neige faible", "icon": "snow", "min": -2, "max": 1, "rain_mm": 4.2,
+                 "wind_kmh": 12, "temp": 1}  # fmt: skip
+    for seed in range(20):
+        rng = random.Random(seed)
+        temp = tools_v2.weather_answer("Lyon", "samedi", "fr", cold_snow, rng, "wx6")
+        assert "manteau" not in temp and not temp.split("[1].")[-1].strip().startswith("Oui")
+        assert "mm de précipitations" in temp  # snow is not « pluie »
+    assert tools_v2.weather_answer("Lyon", "samedi", "fr", cold_snow, random.Random(0), "wx8").endswith(
+        "Oui, de la neige est prévue.")
+    assert tools_v2.weather_answer("Lyon", "samedi", "fr", cold_snow, random.Random(0), "wx15").endswith(
+        "Oui, un manteau sera utile.")
+    assert tools_v2.weather_answer("Leeds", "Sunday", "en", cold_snow, random.Random(0), "wxe9").endswith(
+        "Little wind: 12 km/h.")

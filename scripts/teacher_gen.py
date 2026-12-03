@@ -61,6 +61,9 @@ def redact(obj):
 
 
 def load_family(family: str):
+    known = sorted(p.name[: -len("_v2_teacher.py")] for p in (ROOT / "birds" / "synth").glob("*_v2_teacher.py"))
+    if family not in known:
+        raise SystemExit(f"unknown family {family!r}: {', '.join(known)} (a spec goes in --spec)")
     mod = importlib.import_module(f"birds.synth.{family}_v2_teacher")
     for name, t in mod.TEACHERS.items():
         if t["licence"] not in ("apache-2.0", "mit"):

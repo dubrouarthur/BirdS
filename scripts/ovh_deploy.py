@@ -12,7 +12,7 @@ chat then reads the cold start as « waking » (calm card, the message is sent a
 token scoped to the label ``app=bird-s``; the browser never sees it.
 
 An app has no timeout: it runs (and bills) until it is stopped. The guard here charges ``--hours`` × price ×
-``max(min replicas, 1)`` against the INFERENCE budget (``--budget-eur``, default ``BIRD_OVH_DEPLOY_BUDGET_EUR`` or
+``max(max replicas, 1)`` (the worst case of autoscaling) against the INFERENCE budget (``--budget-eur``, default ``BIRD_OVH_DEPLOY_BUDGET_EUR`` or
 100 €), separate from the training budget; ``stop`` when the test is over.
 """
 
@@ -76,9 +76,10 @@ def cmd_create(a):
     price = table.get(a.flavor)
     if price is None:
         raise SystemExit(f"{a.flavor}: no price in the catalogue")
-    cost = round(price * a.hours * max(a.min, 1), 2)
+    replicas = max(a.max, a.min, 1)  # worst case: autoscaling up to replicasMax for the whole window
+    cost = round(price * a.hours * replicas, 2)
     led = ovh.Ledger(STATE / "ledger_deploy.jsonl")
-    print(f"[budget inférence] {a.flavor} à {price:.2f} €/h ({src}) × {a.hours} h × {max(a.min, 1)} réplique(s) "
+    print(f"[budget inférence] {a.flavor} à {price:.2f} €/h ({src}) × {a.hours} h × {replicas} réplique(s) au plus "
           f"→ {cost:.2f} € ; déjà engagé {led.committed():.2f} € ; plafond {a.budget_eur:.2f} €")  # fmt: skip
     led.check(cost, a.budget_eur)
     app = client(a).call("POST", "ai/app", spec)

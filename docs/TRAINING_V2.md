@@ -180,6 +180,55 @@ c'est le moins cher par jeton à notre échelle), H100 seulement si le débit me
 tient dans la marge ; on ne le lance que si le SFT passe la porte et qu'il reste au moins 15 €. L'énergie de chaque
 passe est mesurée par le job (`PowerMeter`, `energy_wh`) et notée dans la fiche du modèle, jamais dans le chat.
 
+## 6 bis. Jeu final v2 (phase A) : prêt à lancer
+
+Construit par `scripts/build_final_v2.py` (règles : `birds/synth/final_v2.py`, tests : `tests/test_build_final_v2.py`),
+déterministe (graine 0), sans aucun appel d'inférence. Chiffres tirés de `docs/data/final_v2/manifest.json` (le
+`README.md` du même dossier détaille sources, licences et rejets) ; tokens comptés avec le vrai gabarit et le vrai
+`tokenizer.json`, comme `jobs/bird_job.py`.
+
+```bash
+S=<scratch>   # contient mix_v2, qa, corporate_v2, pref_v2, data-v2/existing, data-v2/open, assets, tok
+PYTHONPATH=.:<tokenizers+zstandard> python scripts/build_final_v2.py --scratch $S --out $S/final_v2 \
+  --tokenizer $S/tok/tokenizer.json --bench $S/assets/bench/bench.jsonl \
+  --bench $S/mix_in/tools_mix/bench_heldout.jsonl --refs $S/data-v2/open/refs.jsonl.zst \
+  --cache $S/fv2tmp/cache.jsonl --workers 4 \
+  --manifest-copy docs/data/final_v2/manifest.json --sample docs/data/final_v2/sample.jsonl
+```
+
+| Mesure | Cible | Obtenu |
+|---|---|---|
+| Enregistrements SFT (train) | ≈ 110 000 | 122 031 (141 414 exemples) |
+| Tokens SFT | ≈ 210 M | 194,2 M (60,3 M appris) |
+| Entreprise + documents | majorité (0,59) | 0,612 |
+| Part française | ≥ 0,45 | 0,524 |
+| Avec trace de raisonnement | ≈ 1/3 | 0,332 (0,418 des tokens) |
+| Longs (> 4 096 tokens, ≤ 12 288) | tranche longue | 4 294 (0,035 ; 24,4 M tokens) |
+| Évaluation tenue à l'écart | — | 2 668 enregistrements (4,9 M tokens) |
+| DPO | — | 3 653 paires train (18,6 M tokens), 763 paires dev |
+
+Blocs (enregistrements / tokens) : entreprise 51 166 / 77,9 M ; documents 23 542 / 19,4 M ; outils ouverts
+15 800 / 41,7 M ; réflexion 12 712 / 24,5 M ; code 8 893 / 22,7 M ; rappel 9 918 / 8,0 M. Les documents restent
+sous leur cible en tokens (les sources locales sont courtes) ; le code la dépasse (trajectoires d'agent longues).
+Contamination : zéro recouvrement avec les évaluations (index de 82 fichiers, 12 660 chaînes, plus 13-grammes des
+références ouvertes) ; 5 347 enregistrements écartés pour cela, ainsi que toute invite présente dans le dev DPO.
+
+Commandes (le répertoire `final_v2/` est monté tel quel ; `sft/` contient `train.jsonl` et `eval.jsonl`, `dpo/`
+contient `pairs_train.jsonl` et `pairs_dev.jsonl`) :
+
+```bash
+# 1. SFT LoRA (1 époque ; --batch-tokens doit couvrir --max-len)
+python jobs/bird_job.py train --data final_v2/sft --out out/bird-s-v2-sft --max-len 12288 --batch-tokens 16384 \
+  --grad-accum 4 --lora-r 64 --lora-alpha 64 --lr 1e-4 --warmup 0.03 --epochs 1
+# 2. Préférences, sur l'adaptateur SFT retenu
+python jobs/bird_dpo.py --sft-adapter out/bird-s-v2-sft/adapter-best --data final_v2/dpo --out out/bird-s-v2-dpo \
+  --max-len 4096 --beta 0.1 --rpo-alpha 0.2 --lr 5e-6 --lora-r 16 --lora-alpha 32
+```
+
+Le jeu, plus gros que le mélange v2, prend un rang 64 et un taux de 1e-4 (au lieu de 32 et 2e-4 au § 3) ; à
+confirmer par l'essai de 1 000 exemples (`--max-examples 1000`). Mémoire : `jobs/bird_job.py` charge tout
+`train.jsonl` (673 Mo) en mémoire avant l'encodage : prévoir plusieurs Go de RAM sur la machine d'entraînement.
+
 ## 7. Suite (v2.1)
 
 - Paires **sur politique** : échantillonner 4 réponses du modèle SFT par invite de `pairs_dev`-like, juger avec les

@@ -24,8 +24,14 @@ Rules applied to every record, whatever its family (the build fails, it never on
    technical base, it does not lie about it either);
 2. deduplication across families: same user turns + same target → one record; one phrasing → at most 3 records;
 3. contamination gate (``birds/synth/contam_gate.py``): no user turn may copy an evaluation or benchmark item
-   (exact, 8-gram, containment, MinHash ≥ 0.8), history included; ``assert_clean`` re-checks the final file;
-4. eval split: work_v2 and tools_mix eval files plus 1 % of every other family by hash, never in train.
+   (exact, 8-gram, containment, MinHash ≥ 0.8), history included; ``assert_clean`` re-checks the final file. The
+   offline benchmark of the deploy gate (``bench.jsonl`` of the private repo ``adubrou/birds-bench``, not in this
+   repository) joins the index with ``--bench FILE``: without it the manifest says so and ``ovh_pipeline.py
+   upload-data`` refuses to ship that bench next to this mix (review of 03/12/2026: 314 records copied it);
+3b. tool calls: every call of every record (recall included) names an offered tool and its arguments validate
+   against that tool's JSON schema; a record with one invalid call is dropped (157 such calls in the v1 pool);
+4. eval split: work_v2 and tools_mix eval files plus 1 % of every other family by hash, never in train (an eval
+   record whose user turns also appear in train is dropped).
 
 Outputs: ``OUT/train.jsonl``, ``OUT/eval.jsonl``, ``OUT/manifest.json`` (records, examples per user turn, tokens
 per family, reasoning share, FR/EN, rejections, SHA-256) and the Markdown report.
@@ -43,6 +49,8 @@ import re
 import sys
 import time
 from pathlib import Path
+
+import jsonschema
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -97,6 +105,33 @@ def target_key(rec: dict) -> str:
     return json.dumps([last.get("content") or "", last.get("tool_calls") or []], ensure_ascii=False, sort_keys=True)
 
 
+def bad_call(rec: dict) -> str | None:
+    """The first tool call that names a tool the record does not offer or whose arguments fail that tool's schema."""
+    offered = {(t.get("function") or {}).get("name"): (t.get("function") or {}).get("parameters")
+               for t in rec.get("tools") or []}  # fmt: skip
+    for m in rec["messages"]:
+        for tc in m.get("tool_calls") or []:
+            fn = tc.get("function") or {}
+            name, args = fn.get("name"), fn.get("arguments")
+            if isinstance(args, str):
+                try:
+                    args = json.loads(args)
+                except ValueError:
+                    return f"{name}: arguments not JSON"
+            if name not in offered:
+                return f"{name}: not offered"
+            schema = offered[name]
+            if not schema:
+                continue
+            try:
+                jsonschema.validate(args, schema)
+            except jsonschema.ValidationError as e:
+                return f"{name}: {e.message[:80]}"
+            except jsonschema.SchemaError:
+                continue  # a malformed schema in a public set: the call cannot be judged, it is kept
+    return None
+
+
 def lineage_denial(rec: dict) -> bool:
     """An identity answer that denies the model's actual lineage when asked about it: never trained."""
     msgs = rec["messages"]
@@ -141,11 +176,25 @@ def read_jsonl(path: Path):
 
 # ------------------------------------------------------------------ contamination (parallel, streamed)
 _IDX = None
+BENCH_STRINGS: list[str] = []  # user turns of the deploy-gate benchmark (--bench), added to the repository index
+
+
+def bench_strings(path: Path) -> list[str]:
+    out = []
+    for rec in read_jsonl(path):
+        out += [str(m.get("content") or "") for m in rec.get("messages") or [] if m.get("role") == "user"]
+    return out
+
+
+def index() -> contam_gate.Index:
+    global _IDX
+    if _IDX is None:
+        _IDX = contam_gate.build_index(extra=BENCH_STRINGS) if BENCH_STRINGS else contam_gate.default_index()
+    return _IDX
 
 
 def _init():
-    global _IDX
-    _IDX = contam_gate.default_index()
+    index()
 
 
 def _hit(line: str) -> str | None:
@@ -264,6 +313,18 @@ TOKEN_METHOD = {True: "tokenizer Qwen3.5-4B (texte rendu, gabarit de conversatio
 def build(a) -> dict:
     t0 = time.time()
     inp, out = Path(a.inputs), Path(a.out)
+    global _IDX
+    _IDX = None
+    BENCH_STRINGS.clear()
+    bench_meta = []
+    for b in getattr(a, "bench", None) or []:
+        strs = bench_strings(Path(b))
+        BENCH_STRINGS.extend(strs)
+        bench_meta.append({"file": Path(b).name, "sha256": hashlib.sha256(Path(b).read_bytes()).hexdigest(),
+                           "user_turns": len(strs)})  # fmt: skip
+    if not bench_meta:
+        print("ATTENTION : aucun --bench : le banc du feu de déploiement n'est pas dans la garde de contamination",
+              file=sys.stderr)  # fmt: skip
     work = out / ".work"
     work.mkdir(parents=True, exist_ok=True)
     rej = collections.Counter()
@@ -280,6 +341,9 @@ def build(a) -> dict:
                 continue
             if errors(rec):
                 rej[f"{origin}:schema"] += 1
+                continue
+            if bad_call(rec):
+                rej[f"{origin}:appel_invalide"] += 1
                 continue
             if origin == "identity" and rec.get("task") != "prompt_injection":
                 if lineage_denial(rec):
@@ -336,7 +400,7 @@ def build(a) -> dict:
 
     # contamination gate on every user turn (history included), then the eval split (1 % by hash of the families
     # without their own eval file); clean lines go to a file, only their offsets stay in memory
-    offsets, cmeta = [], []
+    offsets, cmeta, train_users = [], [], set()
     with (work / "kept.jsonl").open(encoding="utf-8") as fi, (work / "clean.jsonl").open("wb") as fo:
         lines = (x.rstrip("\n") for x in fi)
         for (line, h), (fam, origin) in zip(gate_stream(lines, a.workers), meta, strict=True):
@@ -348,9 +412,14 @@ def build(a) -> dict:
                 evals.append(line)
                 continue
             offsets.append(fo.tell())
+            train_users.add(hashlib.sha1(user_key(json.loads(line)).encode()).digest())
             fo.write((line + "\n").encode("utf-8"))
             cmeta.append((fam, origin))
     evals = [x for x, h in gate_stream(evals, 1) if not h]
+    n_ev = len(evals)  # an eval request also trained (another target) would flatter the eval loss: dropped
+    evals = [x for x in evals if hashlib.sha1(user_key(json.loads(x)).encode()).digest() not in train_users]
+    rej["eval:deja_en_train"] = n_ev - len(evals)
+    del train_users
     print(f"gate: {len(meta)} → {len(cmeta)} train + {len(evals)} eval ({time.time() - t0:.0f}s)", flush=True)
     (work / "kept.jsonl").unlink()
 
@@ -372,7 +441,7 @@ def build(a) -> dict:
     # final re-check of the written file (sampled; the build fails, it never only warns), then the statistics
     tok = load_tokenizer(a.tokenizer)
     with (out / "train.jsonl").open(encoding="utf-8") as f:
-        contam_gate.assert_clean((json.loads(x) for k, x in enumerate(f) if k % 17 == 0), contam_gate.default_index())
+        contam_gate.assert_clean((json.loads(x) for k, x in enumerate(f) if k % 17 == 0), index())
     fams: dict[str, dict] = {}
     samples: dict[str, list[str]] = collections.defaultdict(list)
     rng = random.Random(a.seed)
@@ -420,7 +489,7 @@ def build(a) -> dict:
                           for k, v in AUDIT_TARGETS.items()},
         "recall": recall_info,
         "rejections": dict(sorted(rej.items())),
-        "eval_index": {"files": contam_gate.default_index().files, "strings": len(contam_gate.default_index().exact)},
+        "eval_index": {"files": index().files, "strings": len(index().exact), "bench": bench_meta},
         "train_sha256": sha.hexdigest(),
         "train_bytes": (out / "train.jsonl").stat().st_size,
         "seconds": round(time.time() - t0),
@@ -460,6 +529,9 @@ def report_md(m: dict) -> str:
         f"- Raisonnement : {t['thinking_share']:.0%} des conversations ; français : {t['fr_share']:.0%}.",
         f"- Porte de contamination : {m['eval_index']['files']} fichiers d'éval et de banc, "
         f"{_n(m['eval_index']['strings'])} chaînes ; SHA-256 du train `{m['train_sha256'][:16]}…`.",
+        "- Banc du feu de déploiement dans la porte : "
+        + (", ".join(f"`{x['file']}` ({x['user_turns']} tours, SHA-256 `{x['sha256'][:16]}…`)"
+                     for x in m["eval_index"].get("bench") or []) or "**non** (relancer avec `--bench`)") + ".",
         "",
         "## Familles",
         "",
@@ -514,6 +586,8 @@ def main(argv=None) -> int:
     ap.add_argument("--sample", default=None, help="write a few records per family here (committed)")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--workers", type=int, default=2)
+    ap.add_argument("--bench", action="append", help="bench.jsonl of the deploy gate (hf-pull): its user turns join "
+                    "the contamination index")  # fmt: skip
     a = ap.parse_args(argv)
     m = build(a)
     print(json.dumps({k: m["totals"][k] for k in ("records", "examples", "train_tokens", "thinking_share", "fr_share")}))

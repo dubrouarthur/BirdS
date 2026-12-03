@@ -1012,7 +1012,9 @@ def weather_result(place: str, day_word: str | None, lang: str, now: datetime, r
 
 
 UMBRELLA_TIDS = {"wx3", "wx4", "wxe2", "wxe5"}
-COAT_TIDS = {"wx15", "wxe10", "wx6", "wxe4"}
+COAT_TIDS = {"wx15", "wxe10"}  # « faut-il un manteau ? » only: a temperature question gets no unasked « oui »
+SNOW_TIDS = {"wx8", "wxe6"}
+WIND_TIDS = {"wx9", "wxe9"}
 
 
 def weather_answer(place: str, day: str | None, lang: str, s: dict, rng: random.Random, tid: str = "") -> str:
@@ -1029,9 +1031,13 @@ def weather_answer(place: str, day: str | None, lang: str, s: dict, rng: random.
         dw = _cap(day) if fr else _cap(day if day.startswith(("this", "next", "to")) else "on " + day)
         first = (f"{dw} à {place} : {s['label'].lower()}, entre {s['min']} et {s['max']} °C" if fr else
                  f"{dw} in {place}: {s['label'].lower()}, {s['min']} to {s['max']} °C")
+    snow = bool(re.search(r"neige|snow", s["label"], re.I))
     if s["rain_mm"]:
         rain = _num(s["rain_mm"], lang)
-        first += f", avec {rain} mm de pluie attendus" if fr else f", with {rain} mm of rain expected"
+        if snow:
+            first += f", avec {rain} mm de précipitations attendus" if fr else f", with {rain} mm of precipitation expected"
+        else:
+            first += f", avec {rain} mm de pluie attendus" if fr else f", with {rain} mm of rain expected"
     else:
         first += ", sans pluie prévue" if fr else ", no rain expected"
     first += " [1]."
@@ -1052,6 +1058,13 @@ def weather_answer(place: str, day: str | None, lang: str, s: dict, rng: random.
         yes = bool(s["rain_mm"] and s["rain_mm"] >= 1)
         tip = (("Oui, prends un parapluie." if yes else "A priori pas besoin de parapluie.") if fr else
                ("Yes, take an umbrella." if yes else "No umbrella needed, by the look of it."))  # fmt: skip
+    elif tid in SNOW_TIDS:
+        tip = (("Oui, de la neige est prévue." if snow else "Pas de neige prévue.") if fr else
+               ("Yes, snow is forecast." if snow else "No snow in the forecast."))  # fmt: skip
+    elif tid in WIND_TIDS:
+        windy = s["wind_kmh"] >= 30
+        tip = ((f"Oui, du vent jusqu'à {s['wind_kmh']} km/h." if windy else f"Peu de vent : {s['wind_kmh']} km/h.") if fr
+               else (f"Yes, wind up to {s['wind_kmh']} km/h." if windy else f"Little wind: {s['wind_kmh']} km/h."))
     elif tid in COAT_TIDS:
         cold = s["max"] <= 12
         tip = (("Oui, un manteau sera utile." if cold else "Une veste légère suffira.") if fr else

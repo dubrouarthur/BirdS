@@ -3,28 +3,92 @@
  "seed": 0,
  "token_method": "tokenizer Qwen3.5-4B (texte rendu, gabarit de conversation approché)",
  "totals": {
-  "records": 82463,
-  "examples": 89378,
-  "tokens": 126730437,
-  "thinking": 22416,
-  "fr": 43250,
-  "en": 39213,
-  "train_tokens": 126730437,
+  "records": 82127,
+  "examples": 88938,
+  "tokens": 125929511,
+  "thinking": 22331,
+  "fr": 43147,
+  "en": 38980,
+  "train_tokens": 125929511,
   "thinking_share": 0.272,
-  "fr_share": 0.524,
+  "fr_share": 0.525,
   "bird_layer": {
-   "records": 44895,
-   "examples": 44895,
-   "tokens": 83525350
+   "records": 44800,
+   "examples": 44800,
+   "tokens": 83241807
   },
-  "eval_records": 2158,
-  "eval_tokens": 4136601
+  "eval_records": 2184,
+  "eval_tokens": 4134256
  },
  "families": {
+  "recall": {
+   "records": 37327,
+   "examples": 44138,
+   "tokens": 42687704,
+   "thinking": 13995,
+   "fr": 14193,
+   "en": 23134,
+   "over_6144": 0,
+   "subs": {
+    "bird_medium": 5786,
+    "nemotron_fr": 2963,
+    "synth_fr": 2445,
+    "glaive_reasoning": 2191,
+    "hermes_fc_glaive": 2091,
+    "emails_fr_en": 1541,
+    "smoltalk2_fr": 1290,
+    "smol_rewrite": 1289,
+    "smol_summarize": 1285,
+    "grounded_qa": 1186,
+    "rag_glaive": 1162,
+    "toucan_oss": 1058,
+    "table_gpt": 1033,
+    "toucan_kimi": 982,
+    "toucan_qwen3": 978,
+    "structured_extraction": 896,
+    "hermes_fc": 872,
+    "slides_officesmith": 832,
+    "aya_fr": 773,
+    "smol_smoltalk": 767,
+    "text_to_sql": 646,
+    "coedit": 644,
+    "frenchqa": 568,
+    "when2call": 516,
+    "s1_deepresearch": 516,
+    "hermes_json_single": 512,
+    "hermes_json_agentic": 507,
+    "hermes_agent_traces_kimi": 446,
+    "toolcall_fr": 439,
+    "openthoughts": 388,
+    "multilingual_thinking": 353,
+    "xlam_irrelevance": 194,
+    "hermes_agent_traces_glm": 178
+   },
+   "origins": {
+    "v1": 37327
+   }
+  },
+  "router": {
+   "records": 5944,
+   "examples": 5944,
+   "tokens": 13600752,
+   "thinking": 0,
+   "fr": 4905,
+   "en": 1039,
+   "over_6144": 0,
+   "subs": {
+    "router": 5810,
+    "reflexion": 89,
+    "nextsteps": 45
+   },
+   "origins": {
+    "tools_mix": 5944
+   }
+  },
   "native_calls": {
    "records": 16872,
    "examples": 16872,
-   "tokens": 33995138,
+   "tokens": 33995269,
    "thinking": 5145,
    "fr": 10863,
    "en": 6009,
@@ -38,6 +102,51 @@
    },
    "origins": {
     "tools_v2": 16872
+   }
+  },
+  "guardrails": {
+   "records": 838,
+   "examples": 838,
+   "tokens": 1356223,
+   "thinking": 263,
+   "fr": 442,
+   "en": 396,
+   "over_6144": 0,
+   "subs": {
+    "prompt_injection": 838
+   },
+   "origins": {
+    "identity": 838
+   }
+  },
+  "identity": {
+   "records": 2346,
+   "examples": 2346,
+   "tokens": 209968,
+   "thinking": 601,
+   "fr": 1337,
+   "en": 1009,
+   "over_6144": 0,
+   "subs": {
+    "identity": 2346
+   },
+   "origins": {
+    "identity": 2346
+   }
+  },
+  "no_tool_answers": {
+   "records": 1491,
+   "examples": 1491,
+   "tokens": 2802291,
+   "thinking": 455,
+   "fr": 956,
+   "en": 535,
+   "over_6144": 0,
+   "subs": {
+    "nocall": 1491
+   },
+   "origins": {
+    "tools_v2": 1491
    }
   },
   "work": {
@@ -70,128 +179,19 @@
     "work_v2": 14933
    }
   },
-  "recall": {
-   "records": 37568,
-   "examples": 44483,
-   "tokens": 43205087,
-   "thinking": 14055,
-   "fr": 14204,
-   "en": 23364,
-   "over_6144": 0,
-   "subs": {
-    "bird_medium": 5786,
-    "nemotron_fr": 2963,
-    "synth_fr": 2446,
-    "glaive_reasoning": 2191,
-    "hermes_fc_glaive": 2113,
-    "emails_fr_en": 1541,
-    "smoltalk2_fr": 1290,
-    "smol_rewrite": 1289,
-    "grounded_qa": 1285,
-    "smol_summarize": 1285,
-    "rag_glaive": 1162,
-    "toucan_oss": 1087,
-    "table_gpt": 1033,
-    "toucan_qwen3": 989,
-    "toucan_kimi": 986,
-    "hermes_fc": 911,
-    "structured_extraction": 899,
-    "slides_officesmith": 832,
-    "aya_fr": 773,
-    "smol_smoltalk": 767,
-    "text_to_sql": 646,
-    "coedit": 644,
-    "frenchqa": 569,
-    "s1_deepresearch": 516,
-    "when2call": 516,
-    "hermes_json_single": 512,
-    "hermes_json_agentic": 507,
-    "hermes_agent_traces_kimi": 449,
-    "toolcall_fr": 439,
-    "openthoughts": 388,
-    "multilingual_thinking": 362,
-    "hermes_agent_traces_glm": 196,
-    "xlam_irrelevance": 196
-   },
-   "origins": {
-    "v1": 37568
-   }
-  },
-  "identity": {
-   "records": 2261,
-   "examples": 2261,
-   "tokens": 199179,
-   "thinking": 579,
-   "fr": 1294,
-   "en": 967,
-   "over_6144": 0,
-   "subs": {
-    "identity": 2261
-   },
-   "origins": {
-    "identity": 2261
-   }
-  },
-  "no_tool_answers": {
-   "records": 1491,
-   "examples": 1491,
-   "tokens": 2802291,
-   "thinking": 455,
-   "fr": 956,
-   "en": 535,
-   "over_6144": 0,
-   "subs": {
-    "nocall": 1491
-   },
-   "origins": {
-    "tools_v2": 1491
-   }
-  },
-  "guardrails": {
-   "records": 1012,
-   "examples": 1012,
-   "tokens": 1639436,
-   "thinking": 308,
-   "fr": 576,
-   "en": 436,
-   "over_6144": 0,
-   "subs": {
-    "prompt_injection": 1012
-   },
-   "origins": {
-    "identity": 1012
-   }
-  },
   "tool_loops": {
-   "records": 2382,
-   "examples": 2382,
-   "tokens": 5013139,
-   "thinking": 671,
-   "fr": 1549,
-   "en": 833,
+   "records": 2376,
+   "examples": 2376,
+   "tokens": 5001889,
+   "thinking": 669,
+   "fr": 1548,
+   "en": 828,
    "over_6144": 0,
    "subs": {
-    "loop": 2382
+    "loop": 2376
    },
    "origins": {
-    "tools_v2": 2382
-   }
-  },
-  "router": {
-   "records": 5944,
-   "examples": 5944,
-   "tokens": 13600752,
-   "thinking": 0,
-   "fr": 4905,
-   "en": 1039,
-   "over_6144": 0,
-   "subs": {
-    "router": 5810,
-    "reflexion": 89,
-    "nextsteps": 45
-   },
-   "origins": {
-    "tools_mix": 5944
+    "tools_v2": 2376
    }
   }
  },
@@ -209,7 +209,7 @@
   "tool_loops": {
    "target": 12000,
    "mode": "T",
-   "have": 2382
+   "have": 2376
   },
   "no_tool_answers": {
    "target": 8000,
@@ -224,12 +224,12 @@
   "identity": {
    "target": 6000,
    "mode": "P+T",
-   "have": 2261
+   "have": 2346
   },
   "guardrails": {
    "target": 2500,
    "mode": "P",
-   "have": 1012
+   "have": 838
   },
   "format": {
    "target": 8000,
@@ -288,22 +288,25 @@
   }
  },
  "rejections": {
+  "guardrails:contamination:near": 6,
+  "guardrails:contamination:ngram8": 171,
   "guardrails:doublon": 256,
   "guardrails:formulation_x3": 66,
-  "identity:contamination:contains": 128,
-  "identity:contamination:exact": 36,
+  "identity:contamination:contains": 137,
+  "identity:contamination:exact": 38,
   "identity:contamination:near": 6,
-  "identity:dementi_lignee": 139,
   "identity:doublon": 2,
-  "identity:formulation_x3": 274,
-  "identity:regles_marque": 146,
+  "identity:formulation_x3": 284,
+  "identity:regles_marque": 152,
   "recall:contamination:contains": 6,
-  "recall:contamination:exact": 20,
-  "recall:contamination:ngram8": 640,
+  "recall:contamination:exact": 19,
+  "recall:contamination:ngram8": 775,
   "recall:doublon": 34,
   "router:contamination:contains": 32,
   "router:contamination:ngram8": 208,
+  "tool_loops:contamination:contains": 1,
   "tools_mix:hors_famille": 6545,
+  "v1:appel_invalide": 110,
   "work:contamination:contains": 18,
   "work:contamination:ngram8": 49,
   "work:doublon": 127,
@@ -311,9 +314,16 @@
  },
  "eval_index": {
   "files": 81,
-  "strings": 9388
+  "strings": 10404,
+  "bench": [
+   {
+    "file": "bench.jsonl",
+    "sha256": "22187370481cfcf3c5ed21b5f0514d24b64217d1e122ac4ec3b7b9f96b9dbec7",
+    "user_turns": 1369
+   }
+  ]
  },
- "train_sha256": "32cec0a4a4f418d58f2c1253be90cac8b895ba8fdf84b6a713e985310cd5a1ce",
- "train_bytes": 463386654,
- "seconds": 838
+ "train_sha256": "e025a36effd3db838fc66db3d49ae85916fe58e8969660c382dce7463f299373",
+ "train_bytes": 460952509,
+ "seconds": 651
 }
