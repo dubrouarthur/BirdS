@@ -716,7 +716,7 @@ export const STRINGS = {
     "about.energy": "Énergie",
     "about.energy.lead": "Bird, c'est une philosophie tournée autour de l'énergie : rapprocher les besoins de l'énergie disponible. Une technologie qui se voit changer le monde se doit d'être adaptée aux ressources.",
     "about.energy.scale":
-      "Passer l'IA à l'échelle dans les entreprises avec une technologie qui ne suit pas les évolutions de la consommation d'énergie est un non-sens au regard de nos objectifs carbone. Pour que l'IA soit utile à tous, il faut aussi rester pragmatique : c'est une nouvelle source de consommation d'énergie dans notre monde.",
+      "Passer l'IA à l'échelle dans les entreprises avec une technologie qui ne suit pas les évolutions de la consommation d'énergie est un non-sens au regard de nos objectifs carbone. Pour que l'IA soit utile à tous, il faut aussi rester pragmatique sur notre capacité à accueillir une nouvelle source de consommation d'énergie dans notre monde.",
     "about.energy.ambition":
       "Bird porte l'ambition d'investir parallèlement dans l'infrastructure, et avant tout dans l'infrastructure énergétique, pour produire une énergie renouvelable, pas seulement décarbonée, destinée aux centres de données. Léger, Bird s'installe déjà là où l'énergie est disponible.",
     "about.energy.more": "Notre philosophie de l'énergie ↗",
@@ -2161,9 +2161,9 @@ export const STRINGS = {
     "about.energy": "Energy",
     "about.energy.lead": "Bird is a philosophy built around energy: bringing needs closer to available energy. A technology that means to change the world must fit its resources.",
     "about.energy.scale":
-      "Scaling AI across companies with a technology that does not keep pace with progress in energy consumption makes no sense given our carbon targets. For AI to be useful to everyone, we must also stay pragmatic: it is a new source of energy demand in our world.",
+      "Scaling AI across companies with a technology that does not keep pace with progress in energy consumption makes no sense given our carbon targets. For AI to be useful to everyone, we must also stay pragmatic about our capacity to take on a new source of energy demand in our world.",
     "about.energy.ambition":
-      "Bird carries the ambition to invest alongside in infrastructure, and above all in energy infrastructure, to produce renewable energy, not only low-carbon energy, for data centres. Light, Bird already installs where energy is available.",
+      "Bird carries the ambition to invest, in parallel, in infrastructure, and above all in energy infrastructure, to produce renewable energy, not only low-carbon energy, for data centres. Light, Bird already installs where energy is available.",
     "about.energy.more": "Our energy philosophy ↗",
     "about.deal.p": "We build very small models, capable and frugal, rather than ever bigger ones. With 4 billion parameters, Bird needs a fraction of the giants' compute for every word: quick answers, a light footprint.",
     "about.built": "Designed in France",

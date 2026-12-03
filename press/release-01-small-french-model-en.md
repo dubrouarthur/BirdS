@@ -14,13 +14,13 @@ Most office work (an email, meeting notes, a summary, a spreadsheet, a search) d
 
 ## A philosophy built around energy
 
-Bird is a philosophy built around energy: bringing needs closer to the energy available. A technology that sees itself changing the world is also a technology that must fit its resources.
+Bird is a philosophy built around energy: bringing needs closer to the energy available. A technology that means to change the world is also a technology that must fit its resources.
 
-Ramping up and scaling artificial intelligence across companies with a technology that does not keep pace with progress in energy consumption makes no sense today, given our carbon targets. According to the International Energy Agency, electricity consumption from data centres is set to double by 2030, driven first of all by AI (Energy and AI report, April 2025). And if we want real positive progress for everyone, AI that is useful to all, we must stay pragmatic: AI is a new source of energy demand in our world.
+Ramping up and scaling artificial intelligence across companies with a technology that does not keep pace with progress in energy consumption makes no sense today, given our carbon targets. According to the International Energy Agency, electricity consumption from data centres is set to double by 2030, driven first of all by AI (Energy and AI report, April 2025). And if we want real positive progress for everyone, AI that is useful to all, we must stay pragmatic about our capacity to take on a new source of energy demand in our world.
 
 ## The ambition: investing in renewable energy
 
-This is why Bird carries the ambition to invest alongside in infrastructure, and above all in energy infrastructure, to produce low-carbon energy for data centres. And not only low-carbon: renewable, drawn from the sun, the wind or water.
+This is why Bird carries the ambition to invest, in parallel, in infrastructure, and above all in energy infrastructure, to produce low-carbon energy for data centres. And not only low-carbon: renewable, drawn from the sun, the wind or water.
 
 Bird already lays the groundwork. Because it is light, it uses less energy and doesn’t need a giant data centre: it can be installed on your premises or in the data centre of your choice, as close as possible to clean energy (solar, hydro, wind). By design, it sleeps when nobody uses it. Its energy philosophy is set out at askbird.io/en/energy.
 

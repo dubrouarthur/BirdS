@@ -8,7 +8,7 @@
 
 Bird is an AI assistant built on **Bird S 4B**, a small language model with **4 billion parameters**, working in French and English, **designed in France** by Bird Models. Bird is lightness, first, and the freedom to install our models wherever you want: on your premises or in the data centre of your choice, on varied energy sources, as close as possible to clean energy. It is designed for renewable energy.
 
-Bird is also a philosophy built around energy: bringing needs closer to the energy available. A technology that sees itself changing the world must fit its resources.
+Bird is also a philosophy built around energy: bringing needs closer to the energy available. A technology that means to change the world must fit its resources.
 
 ## Key facts
 

@@ -8,7 +8,7 @@
 
 - **A small French model for real work.** Bird S 4B has 4 billion parameters, works in French and English, and is designed in France. Most office work (an email, meeting notes, a summary, a spreadsheet, a search) does not need a giant: useful AI fits the task.
 - **Light, therefore free.** About 100 times smaller than a large model, Bird uses less energy and installs wherever you want: on your premises or in the data centre of your choice, on varied energy sources, as close as possible to clean energy. Bird is designed for renewable energy.
-- **A philosophy built around energy.** Bringing needs closer to the energy available: a technology that sees itself changing the world must fit its resources. Scaling AI across companies with a technology that does not keep pace with progress in energy consumption makes no sense given our carbon targets. Bird carries the ambition to invest, above all, in energy infrastructure, to produce renewable energy for data centres.
+- **A philosophy built around energy.** Bringing needs closer to the energy available: a technology that means to change the world must fit its resources. Scaling AI across companies with a technology that does not keep pace with progress in energy consumption makes no sense given our carbon targets. Bird carries the ambition to invest, above all, in energy infrastructure, to produce renewable energy for data centres.
 - **Measured before promised.** Sourced answers, figures from public data with their licence, visible steps, and every change measured before and after on a fixed set.
 
 ## Frequently asked questions
@@ -26,7 +26,7 @@ Bird is designed for it: because it is light, it uses less energy and can be ins
 Because AI is a new source of energy demand in our world. According to the International Energy Agency, electricity consumption from data centres is set to double by 2030, driven first of all by AI (Energy and AI report, April 2025). If we want AI that is useful to all and real positive progress for everyone, we must stay pragmatic: bring needs closer to the energy available, with models sized to the task.
 
 **Does Bird invest in energy?**
-That is its ambition: to invest alongside in infrastructure, and above all in energy infrastructure, to produce low-carbon, and above all renewable, energy for data centres. Projects will be presented with their figures once they are committed (askbird.io/en/energy).
+That is its ambition: to invest, in parallel, in infrastructure, and above all in energy infrastructure, to produce low-carbon, and above all renewable, energy for data centres. Projects will be presented with their figures once they are committed (askbird.io/en/energy).
 
 **How much does one answer use?**
 Less than with a large model: a small model computes less for every word, Bird goes idle when nobody uses it, and the frugal setting is the default.

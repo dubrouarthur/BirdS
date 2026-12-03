@@ -16,7 +16,7 @@ L’essentiel du travail de bureau (un mail, un compte rendu, une synthèse, un 
 
 Bird, c’est une philosophie tournée autour de l’énergie : rapprocher les besoins de l’énergie disponible. Une technologie qui se voit changer le monde, c’est aussi une technologie qui se doit d’être adaptée aux ressources.
 
-Monter en charge et passer l’intelligence artificielle à l’échelle dans les entreprises avec une technologie qui ne suit pas les évolutions de la consommation d’énergie est aujourd’hui un non-sens au regard de nos objectifs carbone. Selon l’Agence internationale de l’énergie, la consommation d’électricité des centres de données devrait doubler d’ici 2030, portée d’abord par l’IA (rapport Energy and AI, avril 2025). Et si l’on souhaite de vraies évolutions positives pour tout le monde, une IA utile à tous, il faut rester pragmatique : l’IA est une nouvelle source de consommation d’énergie dans notre monde.
+Monter en charge et passer l’intelligence artificielle à l’échelle dans les entreprises avec une technologie qui ne suit pas les évolutions de la consommation d’énergie est aujourd’hui un non-sens au regard de nos objectifs carbone. Selon l’Agence internationale de l’énergie, la consommation d’électricité des centres de données devrait doubler d’ici 2030, portée d’abord par l’IA (rapport Energy and AI, avril 2025). Et si l’on souhaite de vraies évolutions positives pour tout le monde, une IA utile à tous, il faut rester pragmatique sur notre capacité à accueillir une nouvelle source de consommation d’énergie dans notre monde.
 
 ## L’ambition : investir dans l’énergie renouvelable
 

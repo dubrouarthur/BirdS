@@ -45,7 +45,7 @@ Tableau régénéré par `kit.py` (poids : 1 Ko = 1000 octets, comme la méthode
 |---|---|---|---|
 | `communiques/communique-01-petit-modele-francais-fr.pdf` | A4 | 144 Ko | Texte presse (PDF) |
 | `communiques/communique-01-petit-modele-francais-fr.md` | texte | 5 Ko | Texte presse (Markdown, à reprendre) |
-| `communiques/release-01-small-french-model-en.pdf` | A4 | 121 Ko | Texte presse (PDF) |
+| `communiques/release-01-small-french-model-en.pdf` | A4 | 120 Ko | Texte presse (PDF) |
 | `communiques/release-01-small-french-model-en.md` | texte | 4 Ko | Texte presse (Markdown, à reprendre) |
 | `fiches/fiche-produit-fr.pdf` | A4 | 130 Ko | Texte presse (PDF) |
 | `fiches/fiche-produit-fr.md` | texte | 4 Ko | Texte presse (Markdown, à reprendre) |
@@ -93,4 +93,4 @@ Tableau régénéré par `kit.py` (poids : 1 Ko = 1000 octets, comme la méthode
 | `site/assets/presse/fiche-produit-fr.pdf` | A4 | 130 Ko | Page Presse du site |
 | `site/assets/presse/key-messages-faq-en.pdf` | A4 | 113 Ko | Page Presse du site |
 | `site/assets/presse/messages-cles-faq-fr.pdf` | A4 | 128 Ko | Page Presse du site |
-| `site/assets/presse/release-01-small-french-model-en.pdf` | A4 | 121 Ko | Page Presse du site |
+| `site/assets/presse/release-01-small-french-model-en.pdf` | A4 | 120 Ko | Page Presse du site |
