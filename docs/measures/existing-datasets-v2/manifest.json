@@ -1,0 +1,60 @@
+{
+ "script": "scripts/clean_existing_v2.py",
+ "counts": {
+  "train": 134407,
+  "eval": 1009,
+  "dropped": 2923
+ },
+ "sha256": {
+  "train.jsonl": "21b7460dbfb5be0d5c7574fe7a4e145ba2da65dc63d7da661f282ed347e2dc6e",
+  "eval.jsonl": "ddb9a141c01273b84ed6dacd899eafcfcfcf7f80f964c3cd7c0b09a95410b99a",
+  "dropped.jsonl": "4c889d6514acca20fd852df627fc110b05109fed10e914f719aa2b80c7b5a22e"
+ },
+ "family": {
+  "identity_format": 5491,
+  "tools": 43115,
+  "work": 86810
+ },
+ "by_source": {
+  "aya_fr": 1079,
+  "bird_medium": 11220,
+  "bird_world_finance": 1194,
+  "coedit": 3003,
+  "emails_fr_en": 4404,
+  "frenchqa": 5493,
+  "glaive_reasoning": 4522,
+  "grounded_qa": 2070,
+  "hermes_agent_traces_glm": 682,
+  "hermes_agent_traces_kimi": 1926,
+  "hermes_fc": 881,
+  "hermes_fc_glaive": 2029,
+  "hermes_json_agentic": 1180,
+  "hermes_json_single": 1227,
+  "multilingual_thinking": 368,
+  "nemotron_agentic": 8067,
+  "nemotron_agentic_knowledge": 3034,
+  "nemotron_fr": 7923,
+  "openthoughts": 1204,
+  "rag_glaive": 6057,
+  "s1_deepresearch": 3933,
+  "slides_officesmith": 848,
+  "smol_rewrite": 5017,
+  "smol_smoltalk": 5007,
+  "smol_summarize": 4944,
+  "smoltalk2_fr": 7949,
+  "structured_extraction": 3084,
+  "synth_fr": 7954,
+  "table_gpt": 4031,
+  "text_to_sql": 2523,
+  "toolcall_fr": 445,
+  "toucan_kimi": 5920,
+  "toucan_oss": 5716,
+  "toucan_qwen3": 3950,
+  "when2call": 5040,
+  "xlam_irrelevance": 1492
+ },
+ "share_fr": 0.3202,
+ "share_thinking": 0.3843,
+ "share_tools": 0.3124,
+ "issues_after": {}
+}
