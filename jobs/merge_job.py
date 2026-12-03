@@ -12,6 +12,7 @@ not installed, because its Triton kernels need a GPU driver; transformers falls 
 
   hf jobs uv run --flavor cpu-upgrade --timeout 1h -v hf://buckets/adubrou/birds-runs:/out jobs/merge_job.py \
       --adapter /out/bird-v0/adapter-best --out /out/bird-v0/merged
+  (stacked stages: --adapter /out/<sft>/adapter-best --adapter /out/<dpo>/adapter-best)
 """
 
 import argparse
@@ -27,7 +28,8 @@ from transformers import AutoModelForCausalLM, AutoModelForImageTextToText, Auto
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--base", default="Qwen/Qwen3.5-4B")
-ap.add_argument("--adapter", required=True)
+ap.add_argument("--adapter", required=True, action="append",
+                help="LoRA adapter; repeat it to stack stages in order (SFT, then DPO)")
 ap.add_argument("--out", required=True)
 a = ap.parse_args()
 t0 = time.time()
@@ -40,7 +42,9 @@ def log(*x):
 dev = "cuda" if torch.cuda.is_available() else "cpu"
 lm = AutoModelForCausalLM.from_pretrained(a.base, dtype=torch.bfloat16)
 before = {k: v.detach().clone() for k, v in lm.state_dict().items() if k.endswith("layers.0.mlp.down_proj.weight")}
-lm = PeftModel.from_pretrained(lm, a.adapter).merge_and_unload()
+for ad in a.adapter:  # each stage was trained on the model merged with the previous ones
+    lm = PeftModel.from_pretrained(lm, ad).merge_and_unload()
+    log("merged adapter", ad)
 merged = {k: v.detach().to("cpu") for k, v in lm.state_dict().items()}
 changed = [k for k, v in before.items() if not torch.equal(v, merged[k])]
 assert changed, "the adapter changed nothing: wrong adapter path or target modules"
@@ -66,7 +70,8 @@ del merged
 local = Path("/tmp/merged")
 local.mkdir(parents=True, exist_ok=True)
 full.save_pretrained(local, safe_serialization=True, max_shard_size="5GB")
-AutoTokenizer.from_pretrained(a.adapter if (Path(a.adapter) / "tokenizer_config.json").exists() else a.base).save_pretrained(local)
+tok_src = next((ad for ad in a.adapter if (Path(ad) / "tokenizer_config.json").exists()), a.base)
+AutoTokenizer.from_pretrained(tok_src).save_pretrained(local)
 for f in ("preprocessor_config.json", "video_preprocessor_config.json", "chat_template.jinja", "generation_config.json", "LICENSE"):
     try:
         shutil.copy(hf_hub_download(a.base, f), local / f)
