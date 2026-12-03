@@ -74,3 +74,26 @@ def test_frugality_cards_never_start_a_line_with_a_colon():
     for card in cards:
         body = re.sub(r"<svg.*?</svg>", "", card, flags=re.S)
         assert " :" not in body, body
+
+
+FOOTER_WEIGHTS = {  # page -> label in the README's « Valeurs actuelles » line
+    "index.html": "accueil FR", "en/index.html": "accueil EN", "entrainer.html": "Entraîner Bird",
+    "en/training.html": "Train Bird", "demarche.html": "Notre démarche", "en/approach.html": "Our approach",
+    "empreinte.html": "Sobriété", "en/footprint.html": "Frugality", "energie.html": "Énergie", "en/energy.html": "Energy",
+    "recherche.html": "Recherche", "en/research.html": "Research", "securite.html": "Sécurité", "en/safety.html": "Safety",
+    "documents.html": "Bird Documents", "en/documents.html": "Bird Documents EN", "presse.html": "Presse",
+    "en/press.html": "Press", "confidentialite.html": "Politique de confidentialité", "en/privacy.html": "Privacy policy",
+    "conditions.html": "Conditions d'utilisation", "en/terms.html": "Terms of use",
+}
+
+
+def test_footer_weights_match_the_readme_measurement():
+    """Each page shows the weight and request count last measured with the README method (no stale figure)."""
+    readme = (SITE / "README.md").read_text(encoding="utf-8")
+    line = next(x for x in readme.splitlines() if "Valeurs actuelles" in x)
+    for page, label in FOOTER_WEIGHTS.items():
+        html = (SITE / page).read_text(encoding="utf-8")
+        w = re.search(r'class="weight-num">(\d+)&nbsp;(Ko|KB)<', html)
+        n = re.search(r"(\d+) (?:requêtes|requests)\.", html)
+        assert w and n, page
+        assert re.search(rf"(?:^|; |: ){re.escape(label)} \**{w.group(1)} {w.group(2)}\** \({n.group(1)}[ )]", line), page
