@@ -52,17 +52,17 @@ export const FOOTPRINT_STRINGS = {
     "footprint.conv.line": "{n} réponse(s) · {wh} · {g}",
     "footprint.more": "Méthode, sources et pourquoi les petits modèles",
     "footprint.demo":
-      "Chiffres de démonstration : les tokens sont écrits à l'avance, puis passés dans la vraie formule d'estimation.",
+      "Chiffres de démonstration : les jetons sont écrits à l'avance, puis passés dans la vraie formule d'estimation.",
     "footprint.hero.conv": "Cette conversation",
     "footprint.hero.all": "Sur cet appareil depuis le {date}",
     "footprint.hero.all.empty": "Sur cet appareil",
-    "footprint.hero.answers": "{n} réponse(s) · {in} tokens lus · {out} écrits",
+    "footprint.hero.answers": "{n} réponse(s) · {in} jetons lus · {out} écrits",
     "footprint.hero.energy": "Énergie consommée",
     "footprint.hero.none":
       "L'énergie s'affichera dès qu'une réponse la mesure ou l'estime.",
     "footprint.hero.empty": "Vos chiffres apparaîtront dès la première réponse.",
     "footprint.tile.answers": "Réponses",
-    "footprint.tile.tokens": "Tokens",
+    "footprint.tile.tokens": "Jetons",
     "footprint.tile.tokens.sub": "{in} lus · {out} écrits",
     "footprint.tile.time": "Temps de réponse",
     "footprint.chart.title": "Énergie par réponse",
@@ -88,7 +88,7 @@ export const FOOTPRINT_STRINGS = {
     "footprint.vs.more.range":
       "Selon la charge du serveur : de ≈ {low} à ≈ {high} fois plus.",
     "footprint.vs.note":
-      "Même périmètre que le chiffre publié (août 2025) : tout le service (puces, machines au repos, refroidissement) ; le second chiffre n'indique pas son périmètre. Bird est estimé d'après ses tokens, les grands assistants d'après le chiffre de leur fournisseur, par requête texte.",
+      "Même périmètre que le chiffre publié (août 2025) : tout le service (puces, machines au repos, refroidissement) ; le second chiffre n'indique pas son périmètre. Bird est estimé d'après ses jetons, les grands assistants d'après le chiffre de leur fournisseur, par requête texte.",
     "footprint.vs.source": "source",
     "footprint.story.title": "Pourquoi les petits modèles sont l'avenir",
     "footprint.story.lead":
@@ -103,7 +103,7 @@ export const FOOTPRINT_STRINGS = {
     "footprint.s2.p":
       "Ici, une réponse de Bird demande en moyenne ≈ {wh} et ≈ {ml} d'eau, au ratio publié d'un grand centre de données. Une requête médiane à un grand assistant : {refwh} et {refml}.",
     "footprint.s2.p.none":
-      "Bird demande environ {perk} pour 1 000 tokens écrits, service complet compris. Une requête médiane à un grand assistant : {refwh} et {refml} d'eau.",
+      "Bird demande environ {perk} pour 1 000 jetons écrits, service complet compris. Une requête médiane à un grand assistant : {refwh} et {refml} d'eau.",
     "footprint.s2.bird": "Bird, une réponse",
     "footprint.s2.ref": "Grand assistant, une requête",
     "footprint.s3.title":
@@ -125,7 +125,7 @@ export const FOOTPRINT_STRINGS = {
       "Bird est un modèle français : léger, libre d'être installé où l'on veut, transparent sur ce qu'il consomme.",
     "footprint.method.title": "Méthode et sources",
     "footprint.method.p":
-      "Énergie : estimée d'après les tokens lus et écrits (valeurs par token tirées de mesures publiées, service complet), ou mesurée quand le modèle tourne sur la même machine. Émissions = énergie × intensité carbone du réseau choisi. Eau = énergie × le ratio publié par un grand fournisseur pour ses centres de données (0,26 mL pour 0,24 Wh) : celui du centre qui héberge Bird n'est pas connu. Équivalences = impact ÷ facteur de la source. L'entraînement n'est pas compté.",
+      "Énergie : estimée d'après les jetons lus et écrits (valeurs par jeton tirées de mesures publiées, service complet), ou mesurée quand le modèle tourne sur la même machine. Émissions = énergie × intensité carbone du réseau choisi. Eau = énergie × le ratio publié par un grand fournisseur pour ses centres de données (0,26 mL pour 0,24 Wh) : celui du centre qui héberge Bird n'est pas connu. Équivalences = impact ÷ facteur de la source. L'entraînement n'est pas compté.",
     "footprint.method.col.what": "Donnée",
     "footprint.method.col.value": "Valeur",
     "footprint.method.col.source": "Source",
@@ -134,10 +134,10 @@ export const FOOTPRINT_STRINGS = {
     "footprint.method.water": "Eau par Wh",
     "footprint.method.ref.published": "Grand assistant (méthode publiée)",
     "footprint.method.ref.stated": "Grand assistant (sans méthode publiée)",
-    "footprint.method.tokens.out": "Énergie par 1 000 tokens écrits",
-    "footprint.method.flops": "Calcul par token écrit",
+    "footprint.method.tokens.out": "Énergie par 1 000 jetons écrits",
+    "footprint.method.flops": "Calcul par jeton écrit",
     "footprint.method.flops.value": "≈ 2 opérations par paramètre actif",
-    "footprint.method.tokens.in": "Énergie par 1 000 tokens lus",
+    "footprint.method.tokens.in": "Énergie par 1 000 jetons lus",
     "footprint.method.eq.streaming": "Streaming vidéo, 1 h",
     "footprint.method.eq.car": "Voiture thermique, 1 km",
     "footprint.method.eq.search": "Recherche sur le web",

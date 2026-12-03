@@ -117,9 +117,99 @@ def served(ver: str, root: Path = STATIC_DIR) -> bool:
     return ver == (cached[1] if cached else version(root))
 
 
-def index_html(root: Path = STATIC_DIR) -> str:
-    """index.html with versioned URLs, one style sheet and a modulepreload per first-screen module."""
-    return _state(root)[1]
+def index_html(root: Path = STATIC_DIR, lang: str = "fr") -> str:
+    """index.html with versioned URLs, one style sheet and a modulepreload per first-screen module; in English, its
+    words already in English (``in_lang``)."""
+    ver, html, _ = _state(root)
+    if lang != "en":
+        return html
+    key = (root, ver)
+    with _LOCK:
+        if key not in _EN:
+            _EN.clear()
+            _EN[key] = in_lang(html, ui_strings(root, "en"))
+        return _EN[key]
+
+
+_EN: dict[tuple, str] = {}
+# a key of the dictionary: « "empty.title": "…" » or « skip: "…" », its value one JSON-compatible string literal
+_ENTRY = re.compile(r'^\s*(?:"([\w.-]+)"|([A-Za-z_]\w*))\s*:\s*("(?:[^"\\]|\\.)*")\s*,?\s*$', re.M)
+_MULTI = re.compile(r'^\s*(?:"([\w.-]+)"|([A-Za-z_]\w*))\s*:\s*\n\s*("(?:[^"\\]|\\.)*")\s*,?\s*$', re.M)
+
+
+def ui_strings(root: Path, lang: str) -> dict[str, str]:
+    """The plain strings of one language of i18n.js (``STRINGS.fr`` / ``STRINGS.en``): what the first screen shows
+    before app.js runs. A value that is not one string literal (a function, a concatenation) is left out."""
+    import json
+
+    out: dict[str, str] = {}
+    for name in ("i18n.js", "studio-chip-i18n.js"):  # the sidebar's « Studio » entry has its own small dictionary
+        if not (root / name).is_file():
+            continue
+        text = (root / name).read_text(encoding="utf-8")
+        start = text.find("\n  en: {")
+        block = text[start:] if lang == "en" else text[:start]
+        for rx in (_ENTRY, _MULTI):
+            for m in rx.finditer(block):
+                try:
+                    out.setdefault(m.group(1) or m.group(2), json.loads(m.group(3)))
+                except ValueError:
+                    continue
+    return out
+
+
+_ATTR = {"data-i18n-aria": "aria-label", "data-i18n-placeholder": "placeholder"}
+
+
+def in_lang(html: str, strings: dict[str, str]) -> str:
+    """The page's words in another language, as app.js applyStrings() would write them once loaded: the text of every
+    [data-i18n] element, the aria-label (and title of an icon button) of [data-i18n-aria], the placeholder of
+    [data-i18n-placeholder], the page's lang, title and description. A key the dictionary lacks keeps its French."""
+    from html import escape
+
+    def text(m: re.Match) -> str:
+        value = strings.get(m.group(3))
+        return m.group(1) + escape(value, quote=False) + m.group(4) if value is not None else m.group(0)
+
+    html = re.sub(r'(<(\w+)\b[^>]*\bdata-i18n="([\w.-]+)"[^>]*>)[^<]*(</\2>)', text, html)
+
+    def attrs(m: re.Match) -> str:
+        tag = m.group(0)
+        for src, dst in _ATTR.items():
+            key = re.search(rf'\b{src}="([\w.-]+)"', tag)
+            value = key and strings.get(key.group(1))
+            if not value:
+                continue
+            esc = escape(value, quote=True)
+            own = rf'(?<![\w-]){dst}="[^"]*"'  # the attribute itself, never data-i18n-placeholder="…"
+            if re.search(own, tag):
+                tag = re.sub(own, lambda _m, d=dst, e=esc: f'{d}="{e}"', tag, count=1)
+            else:
+                end = " />" if tag.endswith("/>") else ">"
+                tag = tag[: -len(end.strip())].rstrip() + f' {dst}="{esc}"' + end
+            if dst == "aria-label" and re.search(r'(?<![\w-])class="[^"]*\bbtn-icon\b', tag):
+                tag = re.sub(r'(?<![\w-])title="[^"]*"', lambda _m, e=esc: f'title="{e}"', tag, count=1)
+        return tag
+
+    html = re.sub(r"<\w+\b[^>]*\bdata-i18n-(?:aria|placeholder)=[^>]*>", attrs, html)
+    html = re.sub(r'<html lang="fr"', '<html lang="en"', html, count=1)
+    if strings.get("app.title"):
+        html = re.sub(r"<title>[^<]*</title>", f"<title>{escape(strings['app.title'], quote=False)}</title>", html, count=1)
+    if strings.get("app.description"):
+        html = re.sub(r'(<meta name="description" content=")[^"]*(")',
+                      lambda m: m.group(1) + escape(strings["app.description"], quote=True) + m.group(2), html, count=1)
+    return html
+
+
+def page_lang(accept: str | None) -> str:
+    """The language of the page served at ``/``, from the browser's languages: French when any is French, English
+    when it names others (the rule of core.js detectLang, which decides a first visit's language), French without
+    the header. A language chosen in Réglages that differs from the browser's is applied by app.js (no cookie: the
+    privacy page lists Bird's three cookies, all for /api)."""
+    langs = [p.split(";")[0].strip().lower() for p in str(accept or "").split(",") if p.strip()]
+    if not langs or langs == ["*"] or any(x.startswith("fr") for x in langs):
+        return "fr"
+    return "en"
 
 
 def bundle_css(root: Path = STATIC_DIR) -> str:

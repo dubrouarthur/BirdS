@@ -863,7 +863,7 @@ class DemoBackend:
             if kind and not ctx.cancel.wait(self.NEXT_PAUSE * self.delay):
                 from birds.harness import nextsteps
 
-                lang = "en" if request.lang == "en" else "fr"
+                lang = demo_lang(request)
                 cv = getattr(request, "canvas", None)
                 shown = docs[-1] if docs else (cv.get("doc") if isinstance(cv, dict) else None)
                 words = next((str(m.get("content") or "") for m in reversed(request.messages)
@@ -873,7 +873,7 @@ class DemoBackend:
                 ctx.emit({"type": "suggestions", "items": items, "source": "demo"})
 
     def _run(self, request: ChatRequest, ctx: RunContext) -> None:
-        lang = "en" if request.lang == "en" else "fr"
+        lang = demo_lang(request)
         run = _DemoRun(self, request, ctx, lang)
         if getattr(request, "studio", None):  # a Bird AI Studio agent, scripted (birds/web/studio/demo.py)
             from birds.web.studio import demo as studio_demo
@@ -951,6 +951,29 @@ class DemoBackend:
             if again is not None and again.tool in names:
                 run.followup, scenario = again, names[again.tool]
         getattr(run, "scenario_" + scenario)()
+
+
+def demo_lang(request: ChatRequest) -> str:
+    """The language the scripted answer is written in: the message's (« convert 100 euros to dollars » in the French
+    interface is answered in English), as the live path does (server.py reply_lang); the interface's as a fallback."""
+    try:
+        return "en" if turn_lang(request, conv_lang(request)) == "en" else "fr"
+    except Exception:  # noqa: BLE001 - the demo answer never fails for its language
+        return "en" if request.lang == "en" else "fr"
+
+
+def clock_rel(r: dict, me: dict, lang: str) -> str:
+    """« (jeudi), 8 h de plus qu'à Paris »: the city's weekday and its gap to the user's city, from the clock card."""
+    from birds.harness import clock
+
+    if r is me:
+        return ""
+    day = clock._DAYS[lang][date.fromisoformat(r["local"][:10]).weekday()]
+    gap = clock._diff(int(r.get("diff_min") or 0), lang)
+    if lang == "en":
+        of = " of" if gap.endswith("ahead") else ""
+        return f" ({day}), {gap}{of} {me['name']}" if r.get("diff_min") else f" ({day}), as in {me['name']}"
+    return f" ({day}), {gap} qu'à {me['name']}" if r.get("diff_min") else f" ({day}), comme à {me['name']}"
 
 
 def demo_suggest_kind(answer: dict, canvas_kind: str = "") -> str:
@@ -1083,7 +1106,9 @@ class _DemoRun:
         info = {"level": lv.key, "auto": want == "auto", "source": "demo" if want == "auto" else "user",
                 "think_chars": len(reasoning), "summary": reflexion.summary(reasoning, self.lang) if reasoning else [],
                 "checks": verdict.as_dict() if verdict else {}}  # fmt: skip
-        return reflexion.public(info, self.lang)
+        # the level's line is the interface's chrome (« Bird took flight as a Hummingbird » in English), whatever the
+        # language the scripted answer follows (demo_lang)
+        return reflexion.public(info, "en" if self.req.lang == "en" else "fr")
 
     def stream(self, content: str) -> None:
         """Send the answer in small pieces, the way a model server streams tokens."""
@@ -1355,7 +1380,10 @@ class _DemoRun:
                     f"In demo mode, only pictures of **Mont-Saint-Michel** are recorded. With the real model, Bird "
                     f"looks for free-licence pictures of “{subject}” (Openverse, Wikimedia Commons) and shows the "
                     "author, licence and source of each one.",
-                )
+                ),
+                # never a dead end: the pictures the demo has, one tap away (audit 4)
+                next_steps=[self.t(("Photos du Mont-Saint-Michel", "Montre-moi des photos du Mont-Saint-Michel"),
+                                   ("Pictures of Mont-Saint-Michel", "Show me pictures of Mont-Saint-Michel"))],
             )
             return
         shots = (
@@ -1834,7 +1862,14 @@ class _DemoRun:
         d = date.fromisoformat(tl["date"]) if tl.get("date") else None
         on_fr = f" {clock.day_label(d, 'fr')}" if d and tl.get("asked") else ""
         on_en = f" on {clock.day_label(d, 'en')}" if d and tl.get("asked") else ""
-        if w.get("common"):
+        if w.get("mode", "time") == "time":  # « quelle heure est-il à Tokyo ? »: the time, never a meeting slot
+            text = self.t(
+                "Il est " + ", ".join(f"**{r['local'][11:]}** à {r['name']}" + clock_rel(r, me, "fr")
+                                      for r in others or rows) + ".",
+                "It is " + ", ".join(f"**{r['local'][11:]}** in {r['name']}" + clock_rel(r, me, "en")
+                                     for r in others or rows) + ".",
+            )  # fmt: skip
+        elif w.get("common"):
             i = rows.index(me)
             s = w["common"][0]
             text = self.t(

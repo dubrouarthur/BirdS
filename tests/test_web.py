@@ -824,7 +824,10 @@ def test_static_payload_budget():
     # cover across a phone's card, data card columns in two at 360 px): measured 3223690
     # « À propos » › « Énergie » (03/12/2026: Bird's energy philosophy and ambition, FR/EN, link to the site's energy
     # page, energyLink in account-data.js): measured 3227169
-    assert total < 3230669, f"static payload is {total} bytes"
+    # chat audit 4 (03/12/2026: long conversation drawn in slices, coalesced saves, Intl caches, EN first frame,
+    # archived-aware sidebar, clock « Trouver un créneau commun », sign-in in the top bar, first-screen.css
+    # regenerated): measured 3249840
+    assert total < 3253340, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

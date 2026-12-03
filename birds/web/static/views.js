@@ -36,7 +36,7 @@ import { foldersPanel } from "./folders.js"; // « Mon ordinateur · bêta »: o
 import { apiKeysPanel } from "./api-keys.js"; // « Clés API »: the Bird API beta, only when the deployment opens it
 import { STARTERS } from "./quick-actions.js"; // the one catalogue of quick actions
 import { CHOICES } from "./reflexion-data.js"; // the composer's reasoning levels, the default chosen in Settings
-import { energyLink, legalLinks } from "./account-data.js"; // the « À propos » site: legal pages, energy page
+import { energyLink, legalLinks, sitePage } from "./account-data.js"; // the « À propos » site: legal pages, energy page
 import { archivedPanel, personalPanel } from "./personal.js"; // « Personnalisation », « Conversations archivées »
 import { forgetPersonal, memoryPanel, perso, syncPanel } from "./workspace.js"; // « Mémoire », « Synchronisation » (signed in)
 import { dataPanel, habitsPanel, voicePanel } from "./personal-ui.js"; // « Votre ton », « Vos habitudes », « Vos données »
@@ -1489,7 +1489,7 @@ export function renderAbout() {
       ),
       // the corporate site, in a new tab: the chat (and an answer being written) stays where it is (SET-02)
       state.health?.site_url &&
-        h("a", { class: "btn btn-quiet", href: state.health.site_url, target: "_blank", rel: "noopener", text: t("about.site") }),
+        h("a", { class: "btn btn-quiet", href: sitePage(state.health.site_url, state.prefs.lang) || state.health.site_url, target: "_blank", rel: "noopener", text: t("about.site") }),
     ),
     block(t("about.what"), h("p", { text: t("about.what.p") })),
     block(t("about.deal"), h("p", { text: t("about.deal.p") })),
@@ -1672,7 +1672,7 @@ export function openWelcome({ focusLang } = {}) {
           "p",
           { class: "w-foot" },
           site &&
-            h("a", { class: "w-more", href: site, text: t("welcome.more") }),
+            h("a", { class: "w-more", href: sitePage(site, state.prefs.lang) || site, text: t("welcome.more") }),
         ),
         start,
       ),

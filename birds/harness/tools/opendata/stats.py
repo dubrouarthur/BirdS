@@ -37,7 +37,7 @@ PRESETS: dict[str, dict] = {
         "wb_sub_en": "consumer prices, annual %",
     },
     "gdp": {
-        "fr": "PIB", "en": "GDP", "unit": "Md$", "wb": "NY.GDP.MKTP.CD", "scale": 1e9,
+        "fr": "PIB", "en": "GDP", "unit": "Md$", "unit_en": "US$ bn", "wb": "NY.GDP.MKTP.CD", "scale": 1e9,
         "wb_sub_fr": "en milliards de dollars US courants", "wb_sub_en": "current US$, billions",
         "note_fr": "converti en milliards par Bird", "note_en": "converted to billions by Bird",
     },
@@ -66,7 +66,7 @@ PRESETS: dict[str, dict] = {
                                 "unit": "KWH"}),
     },
     "exports": {
-        "fr": "Exportations", "en": "Exports", "unit": "% PIB", "wb": "NE.EXP.GNFS.ZS",
+        "fr": "Exportations", "en": "Exports", "unit": "% PIB", "unit_en": "% of GDP", "wb": "NE.EXP.GNFS.ZS",
         "wb_sub_fr": "biens et services, en % du PIB", "wb_sub_en": "goods and services, % of GDP",
     },
     "creations": {
@@ -151,7 +151,7 @@ def _split_places(text: str) -> list[str]:
 def _fmt(v: float | None, lang: str, unit: str) -> str:
     if v is None:
         return "?"
-    digits = 0 if abs(v) >= 1000 else (1 if abs(v) >= 10 or unit in ("%", "% PIB") else 2 if abs(v) >= 1 else 4)
+    digits = 0 if abs(v) >= 1000 else (1 if abs(v) >= 10 or unit in ("%", "% PIB", "% of GDP") else 2 if abs(v) >= 1 else 4)
     s = f"{v:,.{digits}f}"
     if lang == "fr":
         s = s.replace(",", " ").replace(".", ",")
@@ -204,7 +204,7 @@ def get_statistics(args: dict, ctx) -> str:
     label_col = {"month": "Mois", "half": "Semestre"}.get(meta.get("freq", "year"), "Année") if lang == "fr" else (
         {"month": "Month", "half": "Half-year"}.get(meta.get("freq", "year"), "Year"))  # fmt: skip
     spec, _ = normalize_chart({"title": title, "type": "line", "columns": [label_col, *names_shown],
-                               "rows": rows, "unit": meta.get("unit", p["unit"])}, lang, getattr(ctx, "request", ""))  # fmt: skip
+                               "rows": rows, "unit": meta.get("unit", p.get(f"unit_{lang}", p["unit"]))}, lang, getattr(ctx, "request", ""))  # fmt: skip
     src = meta["source"]
     spec = {"id": f"c{len(ctx.charts) + 1}", **spec, "source": "data", "data_source": src}
     ctx.charts.append(spec)

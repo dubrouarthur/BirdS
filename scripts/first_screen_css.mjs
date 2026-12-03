@@ -192,7 +192,8 @@ const ACTIONS = [
   ["start", async () => {}],
   ["sidebar", async (page) => press(page, "#btn-menu")],
   ["conv-menu", async (page) => {
-    await page.locator(".conv-more").first().click({ force: true, timeout: 1500 }).catch(() => {});
+    // no row (a first visit): no click at all (a forced click on nothing crashed headless Chromium at 360 px, DPR 2)
+    if (await page.locator(".conv-more").count()) await page.locator(".conv-more").first().click({ force: true, timeout: 1500 }).catch(() => {});
   }],
   ["search", async (page) => {
     await page.keyboard.press("Escape");

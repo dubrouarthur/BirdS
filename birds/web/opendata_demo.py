@@ -229,7 +229,7 @@ def _calendar(w: dict, lang: str) -> str:
         # costs no working day), the date is not repeated after a name that already is a date
         names = ", ".join(
             f"**{_day(h['d'], lang, year=False, weekday=True)}**" if lang == "fr" and _named_by_date(h["name"], h["d"])
-            else f"**{h['name']}** ({_day(h['d'], lang, year=False, weekday=True)})"
+            else f"**{(lang == 'en' and h.get('alt')) or h['name']}** ({_day(h['d'], lang, year=False, weekday=True)})"
             for h in hol
         )
         return _t(
@@ -240,7 +240,7 @@ def _calendar(w: dict, lang: str) -> str:
             f"{names or 'none'}.",
         )
     if w.get("mode") == "year":
-        firsts = ", ".join(f"{h['name']} ({_day(h['d'], lang)})" for h in hol[:3])
+        firsts = ", ".join(f"{(lang == 'en' and h.get('alt')) or h['name']} ({_day(h['d'], lang)})" for h in hol[:3])
         return _t(
             lang,
             f"**{len(hol)} jours fériés** en {w['year']} ({zone}), pour {c.get('workdays')} jours ouvrés dans l'année "

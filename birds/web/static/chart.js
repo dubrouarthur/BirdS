@@ -350,14 +350,19 @@ function drawBars(spec, fmt) {
       }),
     );
     if (k % every) continue;
+    // a tick label never runs past the card's edge: the last one (« 8 000 Md$ ») ends at the edge instead of being
+    // centred on its line and cut (audit 4)
+    const half = textWidth(tf(tk)) / 2;
+    const anchor = x(tk) + half > W ? "end" : x(tk) - half < 0 ? "start" : "middle";
+    const tx = anchor === "end" ? W - 1 : anchor === "start" ? 1 : x(tk);
     g.append(
       s(
         "text",
         {
           class: "chart-tick",
-          x: x(tk),
+          x: tx,
           y: H - m.b + 16,
-          "text-anchor": "middle",
+          "text-anchor": anchor,
         },
         tf(tk),
       ),
@@ -366,7 +371,7 @@ function drawBars(spec, fmt) {
       g.append(
         s(
           "text",
-          { class: "chart-tick", x: x(tk), y: m.t - 10, "text-anchor": "middle" },
+          { class: "chart-tick", x: tx, y: m.t - 10, "text-anchor": anchor },
           tf(tk),
         ),
       );

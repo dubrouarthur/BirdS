@@ -9,7 +9,9 @@
 /**
  * key: i18n `qa.<key>` (title), `qa.<key>.p` (one line), `qa.<key>.tpl` and `qa.<key>.sel` (the request and its
  * part to personalise), `qa.<key>.doc` (the request sent as is when a document is attached).
- * icon: a name of the icon set (core.js). cmd: the « / » command, aliases: other words typed after « / ».
+ * icon: a name of the icon set (core.js). cmd: the « / » command, `cmdFr` / `cmdEn` its word in that language when it
+ * differs (the menu shows « /graphique » in French, "/chart" in English: cmdOf); aliases: other words typed after « / »
+ * (every command word works in both languages).
  * starter: shown as a card on the empty chat (in this order); the others are one tap away (« Plus », « / »).
  * featured: the three large cards that lead the home screen — the presentation first, then the site & mini-app,
  * then the morning brief (the owner's choices, 28/11 and 2/12/2026, kept by tests/js/quick-actions.test.mjs and
@@ -53,6 +55,7 @@ export const ACTIONS = [
     key: "search",
     icon: "lookup_entity", // the encyclopedia card (Wikipedia, Wikidata), since 02/12/2026: not a bare web search
     cmd: "search",
+    cmdFr: "recherche",
     aliases: ["recherche", "wiki", "wikipedia"],
     starter: true,
   },
@@ -68,6 +71,7 @@ export const ACTIONS = [
     key: "chart",
     icon: "make_chart",
     cmd: "chart",
+    cmdFr: "graphique",
     aliases: ["graph", "graphique"],
     starter: true,
   },
@@ -76,13 +80,15 @@ export const ACTIONS = [
     key: "cr",
     icon: "minutes",
     cmd: "cr",
+    cmdEn: "minutes",
     aliases: ["minutes", "compte"],
   },
-  { key: "map", icon: "find_places", cmd: "map", aliases: ["carte"] },
+  { key: "map", icon: "find_places", cmd: "map", cmdFr: "carte", aliases: ["carte"] },
   {
     key: "weather",
     icon: "get_weather",
     cmd: "weather",
+    cmdFr: "meteo",
     aliases: ["meteo", "météo"],
   },
   {
@@ -91,6 +97,7 @@ export const ACTIONS = [
     key: "sheet",
     icon: "make_sheet",
     cmd: "tableur",
+    cmdEn: "sheet",
     aliases: ["excel", "classeur", "xlsx", "sheet", "spreadsheet", "csv"],
     doc: true,
     pick: true,
@@ -99,6 +106,7 @@ export const ACTIONS = [
     key: "summary",
     icon: "summarize",
     cmd: "resume",
+    cmdEn: "summary",
     aliases: ["summary", "résumé"],
     doc: true,
     docOnly: true,
@@ -106,6 +114,8 @@ export const ACTIONS = [
 ];
 
 export const STARTERS = ACTIONS.filter((a) => a.starter);
+/** The « / » command shown for an action in the interface's language (« /meteo » in French, "/weather" in English). */
+export const cmdOf = (a, lang) => (lang === "en" ? a.cmdEn || a.cmd : a.cmdFr || a.cmd);
 export const byKey = (key) => ACTIONS.find((a) => a.key === key) || null;
 
 /** A spreadsheet the workbook reader opens (« Tableur » only applies to one of these). */
@@ -140,7 +150,7 @@ export function slashList(query, t, { withDoc = false, sheet = true } = {}) {
   // the command typed comes first (« /co » then Enter is /code, not a card whose hint has a word in « co »), then a
   // title that starts so, then any word; the catalogue's order within each
   const rank = (a) => {
-    if ([a.cmd, ...a.aliases].map(fold).some((w) => w.startsWith(q))) return 0;
+    if ([a.cmd, a.cmdFr, a.cmdEn, ...a.aliases].filter(Boolean).map(fold).some((w) => w.startsWith(q))) return 0;
     const words = [t(`qa.${a.key}`), t(`qa.${a.key}.p`)].map(fold);
     if (words[0].startsWith(q)) return 1;
     return words.some((w) => w.startsWith(q) || w.split(/[\s,·&/-]+/).some((p) => p.startsWith(q))) ? 2 : 3;

@@ -262,10 +262,6 @@
 .acct-wall {
   scroll-margin-block: 72px 16px; /* « start »: the title clears the top bar */
 }
-/* « Aller à la fin » (↓) would sit on the card's lines: it steps aside while the card is up */
-.acct-walled #btn-jump {
-  visibility: hidden;
-}
 .acct-fine {
   font-size: 0.78rem;
   line-height: 1.45;
@@ -484,5 +480,28 @@
   /* a phone hides Bird local's line for its tile; the closed beta has no tile: its line stays */
   #local-strip[data-beta] {
     display: flex;
+  }
+}
+/* « Se connecter » in the top bar (signed out, accounts on): the words on a wide screen, the person glyph alone on a
+   narrow phone (its name stays in the aria-label) */
+.acct-top {
+  gap: 6px;
+}
+.acct-top .icon {
+  flex: none;
+}
+@media (max-width: 400px) {
+  .acct-top {
+    padding-inline: 0;
+    inline-size: 44px;
+    justify-content: center;
+  }
+  .acct-top .acct-top-label {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }

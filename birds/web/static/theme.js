@@ -7,7 +7,11 @@
     if (localStorage.getItem("bird.side") === "0") document.documentElement.dataset.side = "closed";
     // a stored conversation opens: the empty chat's hero stays hidden until its turns are drawn (app.js init)
     var current = localStorage.getItem("bird.current");
-    var convs = current && JSON.parse(localStorage.getItem("bird.convs") || "[]");
+    var all = JSON.parse(localStorage.getItem("bird.convs") || "[]");
+    // a first visit (no conversation kept): the sidebar's search and « Nouvelle conversation » are not drawn at all,
+    // rather than drawn then taken away when app.js arrives (audit 4: the list jumped 86 px up, CLS 0.09)
+    if (!all || !all.length) document.documentElement.dataset.first = "";
+    var convs = current && all;
     for (var i = 0; convs && i < convs.length; i++)
       if (convs[i] && convs[i].id === current && convs[i].n > 0) document.documentElement.dataset.restoring = "";
   } catch (e) {

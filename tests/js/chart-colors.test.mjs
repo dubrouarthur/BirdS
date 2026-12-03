@@ -35,7 +35,8 @@ proto.dispatchEvent = () => true;
 Object.defineProperty(proto, "clientWidth", { get: () => 600 });
 Object.defineProperty(proto, "offsetWidth", { get: () => 100 });
 
-const { renderChart, paintOf } = await import("../../birds/web/static/chart.js");
+const chartMod = await import("../../birds/web/static/chart.js");
+const { renderChart, paintOf } = chartMod;
 const { state } = await import("../../birds/web/static/core.js");
 state.prefs.lang = "fr";
 
@@ -87,4 +88,19 @@ test("series colours on a line, slice colours on a pie, horizontal bars on deman
   // horizontal bars: the labels are on the left (text-anchor end), not under the bars
   const labels = flat._all().filter((e) => String(e.className) === "chart-label");
   assert.ok(labels.length === 4 && labels.every((e) => e.getAttribute("text-anchor") === "end"));
+});
+
+test("horizontal bars: no tick label runs past the card's edge (audit 4: « 8 000 Md » cut)", () => {
+  const wide = { ...base, horizontal: true, unit: "Md$", rows: [["France", 2900], ["Japon", 4200], ["Chine", 7800]] };
+  const card = renderChart(wide, { lang: "fr" });
+  const ticks = card._all().filter((e) => String(e.className) === "chart-tick");
+  assert.ok(ticks.length >= 2);
+  const W = 600; // the fake DOM's clientWidth
+  for (const tk of ticks) {
+    const x = Number(tk.getAttribute("x"));
+    const w = chartMod.textWidth(tk.textContent);
+    const a = tk.getAttribute("text-anchor");
+    const right = a === "end" ? x : a === "start" ? x + w : x + w / 2;
+    assert.ok(right <= W + 0.5, `« ${tk.textContent} » ends at ${right}`);
+  }
 });

@@ -623,6 +623,11 @@ html[data-side="closed"] body:not(.side-open) .side {
   margin-block: 2px var(--sp-3);
   color: var(--muted);
 }
+/* a first visit (theme.js, before app.js): no search and no « Nouvelle conversation » from the first frame on */
+html[data-first] .side-search,
+html[data-first] #btn-new {
+  display: none;
+}
 .side-search .icon {
   position: absolute;
   inset-inline-start: 10px;
@@ -2753,7 +2758,6 @@ details[open] > summary > .chev {
 .fig-none .fig-value {
   font-size: 0.95rem;
   font-weight: 500;
-  font-style: italic;
   color: var(--ink-2);
 }
 .receipt-chips {
@@ -2763,7 +2767,7 @@ details[open] > summary > .chev {
   margin-block-start: 10px;
   padding-block-start: 8px;
   border-block-start: 1px dashed var(--line-strong);
-  font: 0.76rem/1.6 var(--mono);
+  font: 0.76rem/1.6 var(--sans); /* the text's own face: a receipt for everyone, not a log line (audit 4) */
   color: var(--muted);
 }
 .receipt-chips span:not(:last-child)::after {
@@ -7342,6 +7346,38 @@ ol.a4-list > li::before {
   font-weight: 600;
   color: var(--ink-2);
 }
+.ck-more {
+  display: grid;
+  gap: 10px;
+  min-inline-size: 0;
+}
+.ck-more > summary {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 32px;
+  font-size: 0.86rem;
+  font-weight: 550;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.ck-more > summary::before {
+  content: "";
+  inline-size: 6px;
+  block-size: 6px;
+  margin-inline-end: 8px;
+  border-block-end: 1.5px solid currentColor;
+  border-inline-end: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 0.15s;
+}
+.ck-more[open] > summary::before {
+  transform: rotate(45deg);
+}
+@media (pointer: coarse) {
+  .ck-more > summary {
+    min-block-size: 44px;
+  }
+}
 .wx-block,
 .ck-board {
   display: grid;
@@ -9155,6 +9191,31 @@ span.wx-tile {
   font: 500 13px var(--sans); /* FP-02: at least 11 px once the drawing is scaled down to its column */
   fill: var(--muted);
 }
+.fp-art-grid {
+  max-block-size: 120px;
+}
+.fp-art-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 8px 0 0;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.fp-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.fp-key-sw {
+  inline-size: 9px;
+  block-size: 9px;
+  border-radius: 2px;
+  background: var(--fp-muted-bar);
+}
+.fp-key-sw.is-bird {
+  background: var(--eco);
+}
 
 .fp-art-core {
   font: 700 13px var(--sans);
@@ -9648,36 +9709,6 @@ span.wx-tile {
     justify-self: start;
   }
 }
-/* next asks under a card (« Pour continuer »): quiet pills, one tap sends the ask */
-.od-next {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 4px 0 0;
-}
-.od-next-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  max-inline-size: 100%;
-  min-block-size: 36px;
-  padding: 6px 12px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--surface);
-  color: var(--text);
-  font: inherit;
-  font-size: 0.86rem;
-  text-align: start;
-  cursor: pointer;
-  transition:
-    border-color 0.15s,
-    background-color 0.15s;
-}
-.od-next-chip span {
-  overflow-wrap: anywhere;
-}
-.od-next-chip:hover,
 .dk-next-chip:hover {
   border-color: var(--control-line);
   background: var(--hover);
@@ -11842,4 +11873,75 @@ body:has(#dock:not([hidden])) .toasts {
     block-size: auto;
     clip-path: none;
   }
+}
+
+/* ==================================================================== chat audit 4 (2026-12-03) */
+/* a common laptop (1280 × 800): the « Bird local » line ends above the message box, never half under it */
+@media (min-width: 900px) and (max-height: 860px) {
+  .fi-try {
+    margin-block: 12px 8px;
+  }
+  .starter-thumb {
+    inline-size: min(100%, 124px);
+  }
+  .local-strip {
+    margin-block-start: 6px;
+  }
+}
+/* the sign-up card at the day's limit (account.js toggles html.acct-walled): « Aller à la fin » (↓) steps aside, it
+   would sit on the card's lines; on the empty chat the card is the first screen's one content: no starters that fill a
+   request that cannot leave, no « Bird local » line (it is in the card's « Ce que Bird garde »), a smaller title */
+html.acct-walled #btn-jump {
+  visibility: hidden;
+}
+html.acct-walled #empty :is(.fi-try, .starters, .starters-more, .local-strip, .demo-note, .fi-mark) {
+  display: none;
+}
+html.acct-walled #empty .empty-title {
+  font-size: clamp(1.5rem, 3vw, 1.9rem);
+}
+/* the privacy and terms links under the message box: a 44 px target on touch, the visible line unchanged */
+@media (pointer: coarse) {
+  .dock-legal a {
+    position: relative;
+  }
+  .dock-legal a::after {
+    content: "";
+    position: absolute;
+    inset-block: -10px;
+    inset-inline: -4px;
+  }
+}
+/* a toast never sits on the control just used: with the drawer open (a phone), at the bottom, off its search and
+   « Nouvelle conversation »; with the message box, just above it (not over the first message at the top) */
+@media (max-width: 640px) {
+  body.side-open .toasts,
+  body.side-open:has(#dock:not([hidden])) .toasts {
+    inset-block: auto calc(20px + var(--safe-b));
+  }
+  body:not(.side-open):has(#dock:not([hidden])) .toasts {
+    inset-block: auto calc(var(--dock-h, 150px) + 8px);
+  }
+}
+/* an image's remove button where a document's is: in the card, at its end, the same for every state (it sat on the
+   card's corner for an image, inside for a document: audit 4) */
+.att-wrap > .att-card {
+  padding-inline-end: 40px;
+}
+.att-wrap > .att-x {
+  inset-block-start: 50%;
+  inset-inline-end: 6px;
+  translate: 0 -50%;
+  background: none;
+  border: 0;
+  box-shadow: none;
+}
+.att-wrap > .att-x:hover,
+.att-wrap > .att-x:focus-visible {
+  background: var(--surface-2);
+}
+/* an empty temporary chat in the demo: the demo's line keeps the home's room before the cards (audit 4: it touched
+   them, the question that gives that room being hidden here) */
+#empty[data-temp] > #demo-note:not([hidden]) {
+  margin-block-end: var(--sp-6);
 }

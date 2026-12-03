@@ -209,6 +209,17 @@ def _day(d: int, mo: int, y: int | None, today: date, text: str):
 # ---------------------------------------------------------------- holiday tables
 
 
+# The English names of the French public holidays (calendrier.api.gouv.fr names them in French only): an English
+# answer or card says "Christmas Day", the source line keeps the provider (audit 4: "Jour de Noël" in English)
+FR_EN = {
+    "1er janvier": "New Year's Day", "lundi de pâques": "Easter Monday", "1er mai": "Labour Day",
+    "8 mai": "Victory in Europe Day", "ascension": "Ascension Day", "lundi de pentecôte": "Whit Monday",
+    "14 juillet": "Bastille Day", "assomption": "Assumption Day", "toussaint": "All Saints' Day",
+    "11 novembre": "Armistice Day", "jour de noël": "Christmas Day", "vendredi saint": "Good Friday",
+    "26 décembre": "St Stephen's Day", "lendemain de noël": "St Stephen's Day",
+}  # fmt: skip
+
+
 def holidays(ctx, zone: str, year: int) -> tuple[dict[str, dict], str]:
     """({iso date: {'name', 'regional'}}, source page) for a zone or country and a year."""
     if not 1950 <= year <= 2100:
@@ -217,8 +228,12 @@ def holidays(ctx, zone: str, year: int) -> tuple[dict[str, dict], str]:
         data = http.get(ctx, FR_URL.format(zone=zone, year=year))
         if not isinstance(data, dict):
             raise ToolError("the holiday service returned no table")
-        out = {str(k): {"name": http.clean(v, 60), "regional": False} for k, v in data.items()
-               if re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(k))}  # fmt: skip
+        out = {}
+        for k, v in data.items():
+            if re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(k)):
+                name = http.clean(v, 60)
+                out[str(k)] = {"name": name, "regional": False,
+                               **({"en": en} if (en := FR_EN.get(name.lower())) else {})}  # fmt: skip
         return out, FR_PAGE
     if zone not in COUNTRIES:
         raise ToolError(f"no holiday table for '{zone}'")
@@ -340,7 +355,7 @@ def work_calendar(args: dict, ctx) -> str:
             for k, h in sorted(table_for(y).items()):
                 d = date.fromisoformat(k)
                 if first <= d <= last:
-                    alt = h.get("en", "") if h.get("en") and h.get("en") != h["name"] else ""
+                    alt = h.get("en", "") if h.get("en") and h.get("en") != h["name"] and (lang == "en" or not fr_side) else ""
                     out.append({"d": k, "name": h["name"], "alt": alt, "wd": d.weekday(), "regional": h["regional"]})
         return out[:40]
 

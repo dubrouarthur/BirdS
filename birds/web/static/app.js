@@ -41,6 +41,7 @@ import {
   setQuota,
   setQuotaHandlers,
 } from "./quota.js"; // the daily quota without an account (docs/QUOTAS.md)
+import { legalLinks, sitePage } from "./account-data.js"; // the site's pages in the page's language
 import { initAccount } from "./account.js"; // free accounts: the soft sign-up wall, the account panel
 // the waiting sheet while the hosted model's machine starts: bar, honest words, a little game (docs/WAKING.md)
 import { closeWaking, openWaking, setWakingHooks, wakeCard, wakingReady, wakingShown, wakingWatched, watchWaking } from "./waking.js";
@@ -187,8 +188,19 @@ function drawPage(view) {
   if (view === "about") V.renderAbout();
 }
 // what turns.js draws: nothing to do before it is here when the conversation is empty; else its arrival draws it all
-const renderConversation = () => (T ? T.renderConversation() : state.conv?.turns?.length && needEngine());
-const updateTurn = (turn) => (T ? T.updateTurn(turn) : needEngine());
+const renderConversation = () => (T ? (T.renderConversation(), markConvLang()) : state.conv?.turns?.length && needEngine());
+const updateTurn = (turn) => (T ? (T.updateTurn(turn), markConvLang(turn)) : needEngine());
+/** The messages carry their own language when it is not the interface's (WCAG 3.1.2): a French conversation read
+ * in the English interface is spoken with a French voice; the controls around them keep the page's language. */
+function markConvLang(turn = null) {
+  const lang = state.conv?.lang === "fr" || state.conv?.lang === "en" ? state.conv.lang : "";
+  const other = lang && lang !== state.prefs.lang ? lang : "";
+  const root = turn?.id ? document.querySelector(`#conversation [data-turn="${CSS.escape(turn.id)}"]`) : $("conversation");
+  for (const el of root?.querySelectorAll(".md, .bubble-text") || []) {
+    if (other) el.lang = other;
+    else el.removeAttribute("lang");
+  }
+}
 const updateStream = (turn) => (T ? T.updateStream(turn) : needEngine());
 const forgetRendered = () => T?.forgetRendered();
 const tick = () => T?.tick();
@@ -378,27 +390,75 @@ function saveConv(conv = state.conv) {
           : "",
     });
     state.convs = [entry, ...state.convs.filter((c) => c.id !== conv.id)];
-    let saved = store.set(`bird.conv.${conv.id}`, JSON.stringify(slim(conv)));
-    // storage full: first the bodies safely kept on the person's account (they come back when opened)
-    for (let i = 0; !saved && i < 20 && wsp.evictOne(conv.id); i++)
-      saved = store.set(`bird.conv.${conv.id}`, JSON.stringify(slim(conv)));
-    for (let i = 0; !saved && i < 6 && state.convs.length > 1; i++) {
-      const oldest = state.convs.pop(); // storage full: let the oldest conversation go
-      store.set(`bird.conv.${oldest.id}`, null);
-      store.set(`bird.draft.${oldest.id}`, null);
-      saved = store.set(`bird.conv.${conv.id}`, JSON.stringify(slim(conv)));
-      if (i === 0) toast(t("toast.storage"), "error");
+    // while its answer is being written, a conversation's saves (a canvas version, an agent slice, a redraw) are
+    // coalesced into one write a second later: each write is the whole conversation, 8-16 per turn (audit 4). The
+    // question (before the answer starts) and the end of the turn are written at once.
+    if (running.has(conv.id)) {
+      laterBodies.set(conv.id, conv);
+      if (!bodyTimer) bodyTimer = window.setTimeout(flushBodies, 1000);
+      sidebarSoon();
+      return;
     }
+    laterBodies.delete(conv.id);
+    writeBody(conv);
   }
   store.set("bird.convs", JSON.stringify(state.convs));
   // a conversation saved in the background (its answer ended after a switch) never takes the "current" slot
   if (conv === state.conv)
     store.set("bird.current", conv.turns.length ? conv.id : null);
   if (conv.turns.length) wsp.touch(conv); // the synced workspace: sent in 2 s (never a temporary chat)
-  renderSidebar();
+  sidebarSoon();
 }
 
+const laterBodies = new Map(); // conversation id -> conversation: a write coalesced during its answer
+let bodyTimer = 0;
+/** Write the coalesced saves now (a timer, the page hidden or left, a conversation opened or deleted). */
+function flushBodies() {
+  window.clearTimeout(bodyTimer);
+  bodyTimer = 0;
+  if (!laterBodies.size) return;
+  for (const [id, conv] of laterBodies) {
+    laterBodies.delete(id);
+    if (conv.turns.length && state.convs.some((c) => c.id === id)) writeBody(conv); // deleted since: not written back
+  }
+  store.set("bird.convs", JSON.stringify(state.convs));
+  if (state.conv?.turns.length && !pz.isTemp(state.conv)) {
+    store.set("bird.current", state.conv.id);
+    wsp.touch(state.conv);
+  }
+}
+
+/** Redraw the sidebar once per frame, however many saves the frame made (each redraw rebuilds every row). */
+let sidebarFrame = 0;
+function sidebarSoon() {
+  if (sidebarFrame) return;
+  sidebarFrame = requestAnimationFrame(() => {
+    sidebarFrame = 0;
+    renderSidebar();
+  });
+}
+
+function writeBody(conv) {
+  let saved = store.set(`bird.conv.${conv.id}`, JSON.stringify(slim(conv)));
+  // storage full: first the bodies safely kept on the person's account (they come back when opened)
+  for (let i = 0; !saved && i < 20 && wsp.evictOne(conv.id); i++)
+    saved = store.set(`bird.conv.${conv.id}`, JSON.stringify(slim(conv)));
+  for (let i = 0; !saved && i < 6 && state.convs.length > 1; i++) {
+    const oldest = state.convs.pop(); // storage full: let the oldest conversation go
+    store.set(`bird.conv.${oldest.id}`, null);
+    store.set(`bird.draft.${oldest.id}`, null);
+    saved = store.set(`bird.conv.${conv.id}`, JSON.stringify(slim(conv)));
+    if (i === 0) toast(t("toast.storage"), "error");
+  }
+}
+// printing shows the whole conversation, the older exchanges of a long one included (turns.js draws them lazily)
+window.addEventListener("beforeprint", () => T?.drawAll?.());
+// the page hidden or left (a reload, a closed tab, a phone app switch): the coalesced saves are written now
+window.addEventListener("pagehide", flushBodies);
+document.addEventListener("visibilitychange", () => document.hidden && flushBodies());
+
 function loadConv(id) {
+  flushBodies();
   const raw = store.json(`bird.conv.${id}`, null);
   if (!raw || !Array.isArray(raw.turns)) return null;
   raw.attachments = Array.isArray(raw.attachments) ? raw.attachments : [];
@@ -671,6 +731,7 @@ function renderSidebar() {
   // (HOME-06: fewer controls on the first screen; both come back with the first conversation)
   $("conv-search").closest(".side-search").hidden = !state.convs.length && !q;
   syncNewButton();
+  delete document.documentElement.dataset.first; // theme.js's guess before this ran: the attributes above say it now
   // the title first, then the questions and answers (accents and case ignored); a match in the text shows its snippet
   const snippets = new Map();
   const items = state.convs.filter((c) => !c.arch && !(c.own && state.wsOwner && c.own !== state.wsOwner)).filter((c) => {
@@ -680,11 +741,29 @@ function renderSidebar() {
     return !!hit;
   });
   if (!items.length) {
+    // archived conversations are not « nothing »: the empty line says so, and a search that only finds archived
+    // ones points to them (« Archivées » in Réglages) instead of a bare « Aucun résultat »
+    const arch = state.convs.filter((c) => c.arch);
+    const archHits = q ? arch.filter((c) => findIn(c.title || "", q) || findIn(searchText(c), q, 12)).length : 0;
     list.replaceChildren(
       h("p", {
         class: "side-empty",
-        text: t(q ? "side.none" : "side.empty"),
+        text: t(q ? "side.none" : arch.length ? "side.emptyActive" : "side.empty"),
       }),
+      ...(archHits > 0 ? [h(
+          "p",
+          { class: "side-empty side-arch-hits" },
+          h("span", { text: `${t(archHits === 1 ? "side.archHits.one" : "side.archHits", { n: archHits })} · ` }),
+          h("button", {
+            class: "link",
+            type: "button",
+            text: t("side.archHits.see"),
+            onclick: () => {
+              showView("settings");
+              $("settings-archived")?.focus();
+            },
+          }),
+        )] : []),
     );
     pz.syncArchivedLink();
     return;
@@ -909,6 +988,7 @@ function exportConv(id) {
 
 /** Delete at once, with « Annuler » in the toast for a few seconds (no blocking confirm()). */
 function deleteConv(id, title) {
+  flushBodies();
   running.get(id)?.controller.abort(); // an answer still being written there stops with it
   pz.forgetHabits(id); // its clicks leave « Vos habitudes » too
   const wasOpen = state.conv?.id === id;
@@ -1344,6 +1424,22 @@ function applyStrings() {
   }
   for (const el of document.querySelectorAll("[data-i18n-placeholder]"))
     el.placeholder = t(el.dataset.i18nPlaceholder);
+  // link previews and search engines read the description in the page's language, as the title
+  document.querySelector('meta[name="description"]')?.setAttribute("content", t("app.description"));
+  syncLegal();
+}
+
+/** « Confidentialité · Conditions d'utilisation » under the message box: the site's pages in the page's language
+ * (en/privacy, en/terms in English); without a site (no `site_url`), the line is hidden rather than a dead link. */
+function syncLegal() {
+  const line = document.querySelector(".dock-legal");
+  if (!line || !state.health) return; // before the health: the static French paths stay until it says
+  const links = legalLinks(state.health.site_url, state.prefs.lang);
+  line.hidden = !links;
+  if (!links) return;
+  const [privacy, terms] = line.querySelectorAll("a");
+  if (privacy) privacy.href = links.privacy;
+  if (terms) terms.href = links.terms;
 }
 
 function showBanner(text) {
@@ -2019,7 +2115,7 @@ function updateSlash() {
             onmousedown: (e) => (e.preventDefault(), pickSlash(a.key)),
           },
           h("span", { class: "chip-icon" }, icon(a.icon)),
-          h("span", { class: "slash-name", text: `/${a.cmd}` }),
+          h("span", { class: "slash-name", text: `/${qa.cmdOf(a, state.prefs.lang)}` }),
           h("span", { class: "slash-title", text: t(`qa.${a.key}`) }),
           h("span", { class: "slash-hint", text: t(`qa.${a.key}.p`) }),
         ),
@@ -2389,7 +2485,7 @@ function openModelMenu() {
         h("span", { class: "mm-title", text: title }),
         h("span", {
           class: "mm-sub",
-          text: now === mode ? `${t("mm.current")} · ${sub}` : sub,
+          text: sub, // the check mark and aria-checked say which one is used (no « Utilisé · » before it, audit 4)
         }),
       ),
       now === mode && icon("check", "mm-check"),
@@ -2642,7 +2738,7 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
       return paintSoon(turn);
     case "user": {
       // the conversation's language, decided by the server from the person's words: kept and sent back
-      keepConvLang(conv, event.conv_lang, event.conv_lang_src);
+      if (keepConvLang(conv, event.conv_lang, event.conv_lang_src) && conv === state.conv) markConvLang();
       if (turn.cont) return; // « Continuer »: the question stays as it was
       // the exact user text the model got: stored on the user turn and sent back as history from now on
       const turns = conv.turns;
@@ -2845,6 +2941,26 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
   if (state.conv !== conv) return; // the user switched conversation: nothing on screen to update
   updateTurn(turn);
   scrollToEnd(false);
+  if (event.type === "suggestions") revealChips(turn);
+}
+
+/** Bird's next steps arrived after the answer: when their row lands just under the message box (a third of the view
+ * at most) and the person has not scrolled away, the view moves just enough to show it (audit 4: chips half hidden
+ * behind the composer at the end of a turn). Further down, the answer is still being read: nothing moves. */
+function revealChips(turn) {
+  if (!stick) return;
+  const row = turn?.id && document.querySelector(`#conversation [data-turn="${CSS.escape(turn.id)}"] .chips-row:not(.chips-ghost)`);
+  const sc = scroller();
+  if (!row || !sc) return;
+  const view = sc.getBoundingClientRect();
+  const dock = $("dock");
+  const bottom = Math.min(view.bottom, dock && !dock.hidden ? dock.getBoundingClientRect().top : view.bottom);
+  const r = row.getBoundingClientRect();
+  const delta = Math.ceil(r.bottom + 12 - bottom);
+  if (delta > 0 && delta < sc.clientHeight / 3 && r.top - delta > view.top) {
+    sc.scrollTop += delta;
+    updateJump();
+  }
 }
 
 /** The events of an SSE response body, one by one (heartbeats skipped); ``onByte`` on every read. */
@@ -3854,6 +3970,7 @@ function openDeliverables() {
     body.append(h("p", { class: "hint", text: t("deliv.empty") }));
   const showTurn = (turnId, sel) => {
     dialog.close();
+    T?.drawAll?.(); // an old exchange of a long conversation may still be waiting to be drawn (turns.js)
     const el =
       (sel && document.querySelector(`[data-turn="${turnId}"] ${sel}`)) ||
       document.querySelector(`[data-turn="${turnId}"]`);
@@ -4186,9 +4303,14 @@ function bind() {
   $("btn-side-close").addEventListener("click", () => setSidebar(false));
   $("backdrop").addEventListener("click", () => setSidebar(false));
   $("sidebar").addEventListener("keydown", trapDrawer);
+  // the search runs once the typing pauses (120 ms): each pass reads every conversation's text, 100-200 ms with 300
+  // conversations on a mid-range phone (audit 4); cleared, the list comes back at once
+  let searchTimer = 0;
   $("conv-search").addEventListener("input", (e) => {
     search = e.target.value;
-    renderSidebar();
+    window.clearTimeout(searchTimer);
+    if (!search.trim()) renderSidebar();
+    else searchTimer = window.setTimeout(renderSidebar, 120);
   });
   $("btn-back").addEventListener("click", () => showView("chat") || el.focus());
   // the model pill opens a small menu anchored to it (never the whole Settings page): HOME-07
@@ -4206,7 +4328,7 @@ function bind() {
   $("nav-about").addEventListener("click", () => {
     const site = state.health?.site_url;
     if (!site) return showView("about");
-    const url = state.prefs.lang === "en" ? `${site.replace(/\/$/, "")}/en/` : site;
+    const url = sitePage(site, state.prefs.lang) || site;
     if (state.busy) window.open(url, "_blank", "noopener");
     else location.assign(url);
   });
@@ -4384,6 +4506,7 @@ async function loadHealth() {
     return;
   }
   state.health = health;
+  syncLegal();
   versionAt = Date.now();
   sawVersion(health.version); // a page older than its server reloads, or says so (update.js)
   setQuota(health.quota); // the day's quota of a visitor without an account, or none
@@ -4870,7 +4993,8 @@ async function init() {
   for (const type of ["pointerdown", "keydown", "focusin"])
     document.addEventListener(type, early, { capture: true, once: true, passive: true });
   const idle = window.requestIdleCallback || ((fn) => window.setTimeout(fn, 300));
-  idle(() => early().then(() => lazy.soon()), { timeout: 1500 });
+  // on Save-Data or 2G, nothing ahead of need: the first touch, key or focus still loads the engine (lazy.thrifty)
+  if (!lazy.thrifty()) idle(() => early().then(() => lazy.soon()), { timeout: 1500 });
   resendAfterReload();
   if (openFromHash()) return; // a reloaded or shared #reglages / #empreinte opens that page
   const linked = quickFromLink();

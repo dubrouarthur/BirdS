@@ -2296,6 +2296,54 @@ function reconcile(root, nodes) {
   });
 }
 
+// A long conversation opened or reloaded: its last exchanges are drawn at once, the older ones while the page is
+// idle, a few at a time, the view kept where it is (audit 4: 36 exchanges were one 476 ms task at 4x CPU).
+const FIRST = 12; // entries drawn at once (6 exchanges)
+const STEP = 6; // entries added per idle slice (3 exchanges: a slice stays under ~100 ms at 4x CPU)
+let drawn = { conv: null, from: 0 };
+let growing = 0;
+
+/** The first entry drawn for this conversation: 0 once everything is, or when it is short or already on screen. */
+function windowStart(turns) {
+  const conv = state.conv;
+  if (drawn.conv === conv) return Math.min(drawn.from, turns.length);
+  let fresh = 0;
+  for (const turn of turns) if (!rendered.get(turn)) fresh += 1;
+  let from = turns.length > FIRST * 2 && fresh > FIRST * 2 ? turns.length - FIRST : 0;
+  if (from && turns[from]?.role === "assistant") from -= 1; // an exchange is never cut from its question
+  drawn = { conv, from };
+  if (from) growSoon();
+  return from;
+}
+
+function growSoon() {
+  if (growing) return;
+  const idle = globalThis.requestIdleCallback || ((fn) => setTimeout(fn, 16));
+  growing = idle(grow, { timeout: 400 });
+}
+
+/** One idle slice: STEP older entries, the scroll position kept on what the person is reading. */
+function grow() {
+  growing = 0;
+  if (drawn.conv !== state.conv || !drawn.from) return;
+  const scroller = $("scroll");
+  const before = scroller ? scroller.scrollHeight - scroller.scrollTop : 0;
+  const turns = state.conv?.turns || [];
+  let from = Math.max(0, drawn.from - STEP);
+  if (from && turns[from]?.role === "assistant") from -= 1;
+  drawn.from = from;
+  renderConversation();
+  if (scroller) scroller.scrollTop = scroller.scrollHeight - before;
+  if (from) growSoon();
+}
+
+/** Draw every entry now (a search hit, an export, a print reach an old exchange). */
+export function drawAll() {
+  if (!drawn.from) return;
+  drawn.from = 0;
+  renderConversation();
+}
+
 export function renderConversation() {
   const root = $("conversation");
   const turns = state.conv?.turns || [];
@@ -2309,7 +2357,9 @@ export function renderConversation() {
     renderedFor = g;
   }
   const busy = !!state.busy;
-  const nodes = turns.map((turn, i) => {
+  const from = windowStart(turns);
+  const nodes = turns.slice(from).map((turn, j) => {
+    const i = from + j;
     if (turn.role === "assistant") turn.ui = turn.ui || {}; // before the key: drawing would add it
     const isLast = i === turns.length - 1;
     const sig = turnKey(turn, i, isLast, editingTurn === turn);

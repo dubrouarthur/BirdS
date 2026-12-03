@@ -2011,8 +2011,11 @@ def create_app(
     # ------------------------------------------------------------------ frontend
 
     @app.get("/")
-    def index() -> HTMLResponse:
-        return HTMLResponse(assets.index_html())  # versioned URLs + modulepreload (birds.web.assets)
+    def index(request: Request) -> HTMLResponse:
+        # versioned URLs + modulepreload (birds.web.assets); the first frame already in the page's language (an
+        # English visitor never sees the French shell switch over: chat audit 4, CLS)
+        lang = assets.page_lang(request.headers.get("accept-language"))
+        return HTMLResponse(assets.index_html(lang=lang), headers={"Vary": "Accept-Language"})
 
     @app.get("/static/v/{ver}/{path:path}", include_in_schema=False)
     def static_versioned(ver: str, path: str):

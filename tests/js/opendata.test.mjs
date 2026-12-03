@@ -77,11 +77,22 @@ test("plain-text copy carries the data and the source with its licence", () => {
 test("next asks of an entity card use the asked name and follow its kind", () => {
   state.prefs.lang = "fr";
   const long = "Organisation des Nations unies pour l'éducation, la science et la culture";
+  // the chip names the subject without an article (audit 4: « photos de Unesco »), the request is elided
   assert.deepEqual(entityAsks({ name: "Unesco", title: long, kind: "other" }), [
-    "Montre-moi des photos de Unesco",
-    "Actualités récentes sur Unesco",
+    { label: "Photos : Unesco", prompt: "Montre-moi des photos d'Unesco" },
+    { label: "Actualités : Unesco", prompt: "Actualités récentes sur Unesco" },
   ]);
-  assert.deepEqual(entityAsks({ name: "Airbus", kind: "company" }), ["Fiche entreprise Airbus", "Actualités récentes sur Airbus"]);
+  assert.equal(entityAsks({ name: "Rennes", kind: "city" })[1].prompt, "Montre-moi des photos de Rennes");
+  assert.deepEqual(entityAsks({ name: "Airbus", kind: "company" }), [
+    "Fiche entreprise Airbus",
+    { label: "Actualités : Airbus", prompt: "Actualités récentes sur Airbus" },
+  ]);
+  state.prefs.lang = "en";
+  assert.deepEqual(entityAsks({ name: "Amsterdam", kind: "city" }).slice(1), [
+    { label: "Pictures: Amsterdam", prompt: "Show me pictures of Amsterdam" },
+    { label: "News: Amsterdam", prompt: "Recent news about Amsterdam" },
+  ]);
+  state.prefs.lang = "fr";
   assert.equal(entityAsks({ name: "Rennes", kind: "city" })[0], "Où se trouve Rennes ?");
   assert.equal(entityAsks({ name: "Portugal", kind: "country" })[0], "PIB : Portugal, depuis 2010");
   assert.deepEqual(entityAsks({ title: long }), []); // no short name: no ask built from a 70-character title

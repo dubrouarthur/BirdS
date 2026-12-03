@@ -85,9 +85,16 @@ export function whenLoaded(fn) {
   return undefined;
 }
 
+/** A connection the person pays for, or a slow one (Save-Data, 2G): nothing is downloaded ahead of need; `load()`
+ * still runs on first use, so nothing is missing (audit 4: 112 requests, 1 MB on an idle empty chat). */
+export function thrifty(nav = globalThis.navigator) {
+  const c = nav?.connection;
+  return !!c && (c.saveData === true || /(^|-)2g$/.test(String(c.effectiveType || "")));
+}
+
 /** Ask for them when the page is idle: the first answer or the canvas never waits. */
 export function soon() {
-  if (typeof window === "undefined") return;
+  if (typeof window === "undefined" || thrifty()) return;
   const go = () => load(true).catch(() => {});
   if ("requestIdleCallback" in window)
     window.requestIdleCallback(go, { timeout: 2500 });

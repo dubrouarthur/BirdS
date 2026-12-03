@@ -5,6 +5,7 @@ import {
   button,
   copyText,
   download,
+  fmtNum,
   h,
   icon,
   state,
@@ -36,7 +37,19 @@ const CLUSTER_MIN = 9; // pins on the map before close ones are grouped
 const CLUSTER_R = 26; // px: pins closer than this to a group's first pin join it
 const TEL = /^\+?[0-9 .()-]{6,20}$/;
 const locale = () => (state.prefs.lang === "en" ? "en-GB" : "fr-FR");
-const nf = (o) => new Intl.NumberFormat(locale(), o);
+// formatters are costly to build (≈ 0.3 ms each at 4x CPU): one per language and options, reused (a weather card
+// built dozens of them, audit 4)
+const fmts = new Map();
+function memoFmt(Kind, o) {
+  const key = `${Kind.name}|${locale()}|${JSON.stringify(o || {})}`;
+  let f = fmts.get(key);
+  if (!f) {
+    if (fmts.size > 200) fmts.clear();
+    fmts.set(key, (f = new Kind(locale(), o)));
+  }
+  return f;
+}
+const nf = (o) => memoFmt(Intl.NumberFormat, o);
 
 // ------------------------------------------------------------------ Web-Mercator (mirrors birds/harness/geo.py)
 
@@ -1737,15 +1750,7 @@ const mm = (v) => `${nf({ maximumFractionDigits: 1 }).format(v)} mm`;
 
 function wxDate(iso, opts) {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ""));
-  return m
-    ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], 12)).toLocaleDateString(
-        locale(),
-        {
-          timeZone: "UTC",
-          ...opts,
-        },
-      )
-    : "";
+  return m ? memoFmt(Intl.DateTimeFormat, { timeZone: "UTC", ...opts }).format(new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], 12))) : "";
 }
 
 /** A day tile as a screen reader hears it: « jeudi 26 : 8° / 5°, pluie 1,7 mm ». */
@@ -2463,13 +2468,26 @@ function renderClock(w) {
         ),
       );
   }
+  // « quelle heure est-il à Tokyo ? »: the times first; the office-hours board and the slot stay one click away
+  // (a slot of the day, maybe already past, is not the answer to a time question)
+  const plan =
+    board && w.mode === "time"
+      ? h(
+          "details",
+          { class: "ck-more" },
+          h("summary", { class: "ck-more-sum", text: t("clock.findSlot") }),
+          board,
+          note,
+          actions,
+        )
+      : null;
   return section(
     "clock",
     t("clock.title"),
     list,
-    board,
-    note,
-    actions,
+    plan || board,
+    !plan && note,
+    !plan && actions,
     footer(h("span", { text: t("clock.foot") })),
   );
 }
@@ -2522,9 +2540,28 @@ export function widgetAsks(w) {
       return placesAsks(w);
     case "unavailable":
       return unavailableAsks(w);
+    case "clock":
+      return clockAsks(w);
     default:
       return [];
   }
+}
+
+/** A time card's next step (« quelle heure est-il à Tokyo ? »): the common meeting slot of the same cities. A slot
+ * card has its slot already: nothing to add. */
+export function clockAsks(w) {
+  if (w?.mode !== "time") return [];
+  const names = (w.cities || []).map((c) => String(c?.name || "").trim()).filter(Boolean).slice(0, 3);
+  if (names.length < 2) return [];
+  const en = state.prefs.lang === "en";
+  return [
+    {
+      label: en ? `Find a slot ${names.join("–")}` : `Trouver un créneau ${names.join("–")}`,
+      prompt: en
+        ? `Find a common slot between ${names.slice(0, -1).join(", ")} and ${names.at(-1)}`
+        : `Trouve un créneau commun entre ${names.slice(0, -1).join(", ")} et ${names.at(-1)}`,
+    },
+  ];
 }
 
 /** A company card's next steps: compare it with another one (the user names it), its news. Never its directors by
@@ -2644,7 +2681,8 @@ export function widgetsText(turn, markdown = false) {
     } else if (w.type === "weather") {
       const s = w.summary || {};
       out.push(
-        `${w.place?.name || ""}, ${w.day} — ${s.label || ""}${s.min != null ? ` ${s.min}…${s.max} °C` : ""}${s.rain_mm ? ` — ${s.rain_mm} mm` : ""}${s.wind_kmh != null ? ` — ${s.wind_kmh} km/h` : ""} (${t("weather.forecast")}, ${t("weather.data")} CC BY 4.0)`,
+        // the day and the figures in the reader's language (« lundi 23 novembre », « 1,2 mm »), never the ISO date
+        `${w.place?.name || ""}, ${wxDate(w.day, { weekday: "long", day: "numeric", month: "long" }) || w.day} — ${s.label || ""}${s.min != null ? ` ${fmtNum(s.min)}…${fmtNum(s.max)} °C` : ""}${s.rain_mm ? ` — ${mm(s.rain_mm)}` : ""}${s.wind_kmh != null ? ` — ${fmtNum(s.wind_kmh, 0)} km/h` : ""} (${t("weather.forecast")}, ${t("weather.data")} CC BY 4.0)`,
       );
     } else if (w.type === "clock") {
       out.push(

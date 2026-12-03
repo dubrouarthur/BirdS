@@ -250,7 +250,8 @@ async function home(browser, opts) {
   await p.fill("#composer-input", "/");
   const all = await p.locator("#slash-list .slash-name").allInnerTexts();
   check(
-    ["/site", "/code", "/doc", "/map", "/weather"].every((c) =>
+    // the commands in the interface's language (« /carte », « /meteo » in French; chat audit 4)
+    (all.includes("/carte") ? ["/site", "/code", "/doc", "/carte", "/meteo"] : ["/site", "/code", "/doc", "/map", "/weather"]).every((c) =>
       all.includes(c),
     ),
     `${tag}: « / » lists ${all.length} actions`,

@@ -6,6 +6,7 @@
 //   turns.js  fullReceipt()     -> footprintAnswer(usage, conv, { onOpenPage })
 //   views.js  renderFootprint() -> mountFootprintPage(body, { scope, usages }) ; ledgerAdd() -> recordFootprint(usage)
 import { h, icon, state, store, t } from "./core.js";
+import { sitePage } from "./account-data.js"; // the site's footprint page, in the page's language
 import { confirmDialog } from "./conversation.js"; // the app's own confirmation (SET-05)
 import * as F from "./footprint-data.js";
 import { FOOTPRINT_STRINGS } from "./footprint-i18n.js";
@@ -640,10 +641,10 @@ function artParams(b, big) {
   const n = Math.max(1, Math.min(400, Math.round(big / b)));
   const cols = Math.ceil(Math.sqrt(n));
   const cell = 9;
-  const gx = 64;
-  const width = gx + cols * cell + 4;
+  const gx = 30;
+  const width = gx + cols * cell;
   const rows = Math.ceil(n / cols);
-  const height = Math.max(rows * cell, 24) + 22;
+  const height = Math.max(rows * cell, cell);
   const squares = [];
   for (let i = 0; i < n; i += 1)
     squares.push(
@@ -656,30 +657,22 @@ function artParams(b, big) {
         class: "fp-sq-big",
       }),
     );
-  return svg(
-    "svg",
-    { viewBox: `0 0 ${width} ${height}`, class: "fp-art-svg" },
-    svg("rect", {
-      x: 18,
-      y: 0,
-      width: cell - 2,
-      height: cell - 2,
-      rx: 1.5,
-      class: "fp-sq-bird",
-    }),
-    svgText(
-      {
-        x: 21.5,
-        y: height - 6,
-        "text-anchor": "middle",
-        class: "fp-art-label",
-      },
-      t("footprint.s1.bird"),
+  // the two names in HTML under the drawing (as artBars): legible at any width, never past the card's edge
+  // (« Grand modèle dense » ran out of the drawing's box at 1280, audit 4)
+  return h(
+    "div",
+    { class: "fp-art-params" },
+    svg(
+      "svg",
+      { viewBox: `0 0 ${width} ${height}`, preserveAspectRatio: "xMinYMid meet", class: "fp-art-svg fp-art-grid", "aria-hidden": "true" },
+      svg("rect", { x: 4, y: 0, width: cell - 2, height: cell - 2, rx: 1.5, class: "fp-sq-bird" }),
+      squares,
     ),
-    squares,
-    svgText(
-      { x: gx, y: height - 6, class: "fp-art-label" },
-      t("footprint.s1.big"),
+    h(
+      "p",
+      { class: "fp-art-legend" },
+      h("span", { class: "fp-key" }, h("span", { class: "fp-key-sw is-bird", "aria-hidden": "true" }), t("footprint.s1.bird")),
+      h("span", { class: "fp-key" }, h("span", { class: "fp-key-sw is-big", "aria-hidden": "true" }), t("footprint.s1.big")),
     ),
   );
 }
@@ -908,8 +901,8 @@ function story(avgWh, open = false) {
 
 /** The published method (the corporate site's footprint page), or the measurement itself when there is no site. */
 const methodUrl = () => {
-  const site = state.health?.site_url;
-  return site ? `${site.replace(/\/?$/, "/")}empreinte#methode` : (state.health?.energy?.tokens?.sources || [])[0]?.url;
+  const page = sitePage(state.health?.site_url, state.prefs.lang, "footprint");
+  return page ? `${page}#methode` : (state.health?.energy?.tokens?.sources || [])[0]?.url;
 };
 
 function methodTable() {

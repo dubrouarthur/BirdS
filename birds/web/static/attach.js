@@ -207,8 +207,14 @@ export async function addImage(file, onChange) {
   const w0 = item.w0 || bw;
   const h0 = item.h0 || bh;
   if (w0 * h0 < minPixels || Math.min(w0, h0) < minSide) {
-    Object.assign(item, { status: "error", error: "att.img.small", w: w0, h: h0 });
-    announce(`${item.name}${state.prefs.lang === "en" ? ": " : " : "}${t("att.img.small")}`);
+    // the real rule, in its own numbers (/api/health image_limits): a side too short, or too few pixels in all
+    // (« 400×400 » is not under « 600 × 340 » on either side: what is missing is the surface, audit 4)
+    const side = Math.min(w0, h0) < minSide;
+    const errorArgs = side
+      ? { side: fmtInt(minSide) }
+      : { px: fmtInt(minPixels), w: fmtInt(600), h: fmtInt(Math.ceil(minPixels / 600 / 10) * 10) };
+    Object.assign(item, { status: "error", error: side ? "att.img.side" : "att.img.small", errorArgs, w: w0, h: h0 });
+    announce(`${item.name}${state.prefs.lang === "en" ? ": " : " : "}${t(item.error, errorArgs)}`);
     item.thumb = await blobUrl(canvasOf(bitmap, ...fit(bw, bh, 144)), 0.7);
     bitmap.close?.();
     onChange();
@@ -362,7 +368,7 @@ export function imageCard(img, { onRemove, onOpen, compact } = {}) {
     img.status === "reading"
       ? { kind: "busy", text: t("att.img.preparing") }
       : img.status === "error"
-        ? { kind: "err", text: t(img.error || "att.img.unreadable") }
+        ? { kind: "err", text: t(img.error || "att.img.unreadable", img.errorArgs || {}) }
         : null;
   const thumb = img.thumb
     ? h("img", {

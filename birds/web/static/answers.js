@@ -231,7 +231,9 @@ export function serialize(tree) {
   const out = [];
   for (const c of tree.children || [tree]) textOf(c, out);
   const body = (tree.children || [tree]).map(htmlOf).join("");
-  return { html: `<meta charset="utf-8">${body}`, text: join(out) };
+  // the word joiners that keep a citation with its word on screen (markdown.js) are invisible noise once pasted
+  const strip = (s) => s.replace(/\u2060/g, "");
+  return { html: `<meta charset="utf-8">${strip(body)}`, text: strip(join(out)) };
 }
 
 /** Write both flavours; true when the clipboard took them (ClipboardItem, else plain text, else execCommand). */

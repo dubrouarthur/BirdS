@@ -543,6 +543,7 @@ function paintSide() {
   const list = document.querySelector(".side-nav");
   if (!list) return;
   let item = $("nav-account")?.closest("li");
+  paintTop();
   if (!online()) {
     if (item) item.hidden = true;
     return;
@@ -572,6 +573,36 @@ function paintSide() {
   }
   btn.setAttribute("aria-label", a ? `${t("account.side.aria")} : ${a.name ? `${a.name}, ${a.email}` : a.email}` : label);
   btn.setAttribute("aria-haspopup", "dialog");
+}
+
+/** « Se connecter » in the top bar for a visitor without an account, where ChatGPT and Claude put it (audit 4: the
+ * only way in was a quiet entry at the foot of the sidebar, hidden in the drawer on a phone). Gone once signed in. */
+function paintTop() {
+  let btn = $("btn-signin-top");
+  const want = online() && !acc.account;
+  if (!want) {
+    if (btn) btn.hidden = true;
+    return;
+  }
+  if (!btn) {
+    const glyph = h("span", { class: "acct-glyph" });
+    glyph.innerHTML = PERSON;
+    btn = h(
+      "button",
+      { id: "btn-signin-top", class: "btn btn-chip acct-top", type: "button", "aria-haspopup": "dialog", onclick: () => openPanel() },
+      glyph.firstChild,
+      h("span", { class: "acct-top-label" }),
+    );
+    const top = document.querySelector("header.top");
+    const before = $("btn-new-top");
+    if (!top) return;
+    if (before?.parentNode === top) top.insertBefore(btn, before);
+    else top.append(btn);
+  }
+  btn.hidden = false;
+  const label = t("account.side.join");
+  btn.querySelector(".acct-top-label").textContent = label;
+  btn.setAttribute("aria-label", label);
 }
 
 function panel() {

@@ -129,7 +129,9 @@ export const OPENDATA_STRINGS = {
     "ask.ent.company": "Fiche entreprise {name}",
     "ask.ent.gdp": "PIB : {name}, depuis 2010",
     "ask.ent.news": "Actualités récentes sur {name}",
-    "ask.ent.photos": "Montre-moi des photos de {name}",
+    "chip.ent.news": "Actualités : {name}",
+    "ask.ent.photos": "Montre-moi des photos {de}{name}",
+    "chip.ent.photos": "Photos : {name}",
     "ask.ten.week": "Appels d'offres {query} publiés cette semaine",
     "ask.ten.today": "Appels d'offres {query} publiés aujourd'hui",
     "ask.ten.france": "Appels d'offres {query} dans toute la France",
@@ -260,7 +262,9 @@ export const OPENDATA_STRINGS = {
     "ask.ent.company": "Look up the company {name}",
     "ask.ent.gdp": "GDP of {name} since 2010",
     "ask.ent.news": "Recent news about {name}",
-    "ask.ent.photos": "Show me pictures of {name}",
+    "chip.ent.news": "News: {name}",
+    "ask.ent.photos": "Show me pictures of {de}{name}",
+    "chip.ent.photos": "Pictures: {name}",
     "ask.ten.week": "Public tenders for {query} published this week",
     "ask.ten.today": "Public tenders for {query} published today",
     "ask.ten.france": "Public tenders for {query} across France",
@@ -379,8 +383,13 @@ export function entityAsks(w) {
     w.kind === "company" && tt("ask.ent.company", { name }),
     w.kind === "country" && tt("ask.ent.gdp", { name }),
     w.kind === "city" && tt("ask.ent.map", { name }),
-    (w.kind === "city" || w.kind === "other") && tt("ask.ent.photos", { name }),
-    tt("ask.ent.news", { name }),
+    // the chip names the subject without an article (« Photos : Unesco », never « photos de Unesco »); the request
+    // sent is a sentence the router reads, elided before a vowel (« des photos d'Amsterdam »)
+    (w.kind === "city" || w.kind === "other") && {
+      label: tt("chip.ent.photos", { name }),
+      prompt: tt("ask.ent.photos", { name, de: lang() === "en" ? "" : /^[aeiouyhàâéèêëîïôöûü]/i.test(name) ? "d'" : "de " }),
+    },
+    { label: tt("chip.ent.news", { name }), prompt: tt("ask.ent.news", { name }) },
   ].filter(Boolean);
 }
 

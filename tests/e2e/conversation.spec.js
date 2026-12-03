@@ -302,13 +302,13 @@ part("search", async (page, name, fail, shot) => {
   await page.waitForFunction(() => /Votre offre/.test(document.querySelector(".conv.is-current .conv-title")?.textContent || ""), null, { timeout: 5000 })
     .catch(() => fail("R14: the mail's subject did not become the title"));
   await page.fill("#conv-search", "Camille"); // in the answer only, not in the title
-  await page.waitForTimeout(200);
+  await page.waitForTimeout(400);
   const row = page.locator(".conv").first();
   if (!(await row.count())) fail("R15: a word of the answer finds nothing");
   else if (!(await row.locator(".cx-snippet mark").innerText().catch(() => "")).match(/Camille/i)) fail("R15: no snippet");
   await shot("r15-search");
   await page.fill("#conv-search", "fuíte"); // accents ignored, in the title
-  await page.waitForTimeout(150);
+  await page.waitForTimeout(400);
   if (!(await page.locator(".conv").count())) fail("R15: accents are not ignored");
   await page.fill("#conv-search", "");
 });

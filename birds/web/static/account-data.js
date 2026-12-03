@@ -182,6 +182,21 @@ export function energyLink(siteUrl, lang) {
   return base + (lang === "en" ? "en/energy" : "energie");
 }
 
+// The other pages of the site the chat links to, in the page's language (site/empreinte.html, site/en/footprint.html…)
+const SITE_PATHS = {
+  fr: { home: "", footprint: "empreinte" },
+  en: { home: "en/", footprint: "en/footprint" },
+};
+
+/** A page of the « À propos » site in the page's language ("home", "footprint"), or null without the site. One rule
+ * for every entry point (the sidebar's « À propos », the welcome's « En savoir plus », the footprint's method). */
+export function sitePage(siteUrl, lang, key = "home") {
+  if (typeof siteUrl !== "string" || !siteUrl.startsWith("/") || siteUrl.startsWith("//")) return null;
+  const base = siteUrl.endsWith("/") ? siteUrl : `${siteUrl}/`;
+  const paths = SITE_PATHS[lang] || SITE_PATHS.fr;
+  return key in paths ? base + paths[key] : null;
+}
+
 /** A sentence cut at its {slots}: plain strings, and {slot: name} where a link goes. */
 export function slotParts(text) {
   return String(text)

@@ -367,8 +367,21 @@ export function button(cls, iconName, label, onclick, extra = {}) {
 
 // ------------------------------------------------------------------ formatting
 
-const nf = (options) =>
-  new Intl.NumberFormat(state.prefs.lang === "en" ? "en-GB" : "fr-FR", options);
+// Intl formatters are costly to build (≈ 0.3 ms each at 4x CPU): one per language and options, reused (a sidebar of
+// 300 conversations built 300 of them on every redraw, audit 4)
+const fmtCache = new Map();
+function cached(Kind, options) {
+  const loc = state.prefs.lang === "en" ? "en-GB" : "fr-FR";
+  const key = `${Kind.name}|${loc}|${JSON.stringify(options || {})}`;
+  let f = fmtCache.get(key);
+  if (!f) {
+    f = new Kind(loc, options);
+    if (fmtCache.size > 200) fmtCache.clear();
+    fmtCache.set(key, f);
+  }
+  return f;
+}
+const nf = (options) => cached(Intl.NumberFormat, options);
 export const fmtInt = (n) => nf({ maximumFractionDigits: 0 }).format(n || 0);
 export const fmtSeconds = (s) =>
   `${nf({ minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(s || 0)} ${t("unit.s")}`;
@@ -405,6 +418,8 @@ export function fmtEnergy(wh, kind) {
   if (v >= 0.00001) return `${pre}${two.format(v * 1000)} mWh`;
   return `< ${nf({ maximumFractionDigits: 2 }).format(0.01)} mWh`;
 }
+/** A decimal in the interface's language (« 1,2 » in French, "1.2" in English). */
+export const fmtNum = (v, digits = 1) => nf({ maximumFractionDigits: digits }).format(Number(v) || 0);
 export const fmtCo2 = (g) => `≈ ${fmtSig(g)} g CO₂e`;
 // a tool id never reaches the screen: an unknown one (a tool added without its label) reads « Outil »
 // the labels of tools that are not Bird's own (a Studio agent's MCP tools: « Créer une note · Carnet »), set by
@@ -429,10 +444,7 @@ export function newTool(id) {
 }
 export function fmtDate(ts) {
   try {
-    return new Intl.DateTimeFormat(
-      state.prefs.lang === "en" ? "en-GB" : "fr-FR",
-      { dateStyle: "medium", timeStyle: "short" },
-    ).format(new Date(ts));
+    return cached(Intl.DateTimeFormat, { dateStyle: "medium", timeStyle: "short" }).format(new Date(ts));
   } catch {
     return "";
   }
@@ -463,6 +475,10 @@ export function announce(text) {
 /** A short message. `action` ({label, run}) adds one button (e.g. "Annuler"); `ms` overrides how long it stays. */
 export function toast(text, kind = "info", { action, ms } = {}) {
   const host = $("toasts");
+  // a phone puts the toast just above the message box (app.css): its height now (a note, a typed line, the keyboard)
+  const form = document.getElementById("composer");
+  const top = form?.getBoundingClientRect?.().top;
+  if (top > 0 && globalThis.innerHeight > top) host.style?.setProperty?.("--dock-h", `${Math.round(innerHeight - top)}px`);
   for (const old of [...host.children])
     if (old.dataset.text === text && !old.classList.contains("toast-out"))
       old.remove(); // the same message once

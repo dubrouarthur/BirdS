@@ -448,3 +448,12 @@
     min-block-size: 44px;
   }
 }
+/* a phone: « Recharger » on its own line, without the « · » that would start it (audit 4) */
+@media (max-width: 480px) {
+  .update-act {
+    display: block;
+  }
+  .update-sep {
+    display: none;
+  }
+}
