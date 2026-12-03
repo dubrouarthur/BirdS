@@ -399,8 +399,10 @@ def file_media(ctx, topic: str, *, web: bool = True) -> list:
     except OSError:
         pass
     for i, spec in enumerate(getattr(ctx, "charts", None) or [], 1):
-        if om.chart_spec_ok(spec):
-            media.append(om.chart_media(spec, f"c{i}"))
+        # a chart of the model's own figures (flagged « unverified » in the chat) never goes into a file, where
+        # nothing would say so: only figures of the person, a file, the web or open data (chart.chart_source)
+        if om.chart_spec_ok(spec) and spec.get("source") != "model":
+            media.append(om.chart_media(spec, f"c{i}", getattr(ctx, "lang", "fr") or "fr"))
     http = getattr(ctx, "http", None)
     fetch = om.Fetcher(http, ctx.config) if http is not None and web else None
     if fetch is not None and getattr(ctx, "images", None):
@@ -428,12 +430,26 @@ def read_sources(ctx) -> list[dict]:
     return out
 
 
-def _options(args: dict) -> dict:
-    """What the editor chose (harness-level arguments, never offered to the model)."""
+def _options(args: dict, ctx=None) -> dict:
+    """What the editor chose (harness-level arguments, never offered to the model), and the figures the run holds:
+    a chart read from the model's bullets or tables is drawn only from those (``known``: the person's words, their
+    files, the pages and tools of the run; ``user``: the person's own words, « Source : vos chiffres »)."""
     out = {}
     for k in ("cover", "agenda", "closing", "toc"):
         if k in args:
             out[k] = args[k]
+    if ctx is not None:
+        user = "\n".join([getattr(ctx, "request", "") or "", getattr(ctx, "said", "") or ""])
+        fetched = [str(t) for _, t in getattr(ctx, "fetched", None) or []]
+        # the series the run's tools returned (get_statistics, quotes, a chart of the person's figures): real figures
+        # too; a chart of the model's own figures is not a source
+        series = [" ".join(" ".join(str(x) for x in r) for r in c.get("rows") or [] if isinstance(r, list))
+                  for c in getattr(ctx, "charts", None) or [] if isinstance(c, dict) and c.get("source") != "model"]
+        sheet = getattr(ctx, "grounding", None)
+        out["known"] = "\n".join([user, getattr(ctx, "message", "") or "", *fetched, *series,
+                                  str(getattr(sheet, "corpus", "") or "")])  # fmt: skip
+        out["user"] = user
+        out["series"] = [c for c in getattr(ctx, "charts", None) or [] if isinstance(c, dict) and c.get("data_source")]
     return out
 
 
@@ -519,7 +535,7 @@ def make_slides(args: dict, ctx) -> str:
     preview: dict = {}
     out = build(p, args["title"], slides, args.get("subtitle") or "", lang, preview, media=media,
                 theme=args.get("theme"), sources=args.get("sources") or read_sources(ctx),
-                request=getattr(ctx, "request", "") or "", options=_options(args))  # fmt: skip
+                request=getattr(ctx, "request", "") or "", options=_options(args, ctx))  # fmt: skip
     _show(ctx, preview)
     n = out["total"]
     titles = "; ".join(f"{i}. {plain(str(s.get('title') or ''))[:60]}" for i, s in enumerate(slides, 2))
@@ -546,7 +562,7 @@ def make_document(args: dict, ctx) -> str:
     preview: dict = {}
     stats = build_docx(p, args["title"], args["sections"], args.get("subtitle") or "", preview, media=media,
                        theme=args.get("theme"), sources=args.get("sources") or read_sources(ctx), lang=lang,
-                       request=getattr(ctx, "request", "") or "", options=_options(args))  # fmt: skip
+                       request=getattr(ctx, "request", "") or "", options=_options(args, ctx))  # fmt: skip
     _show(ctx, preview)
     tables = f", {stats['tables']} table(s)" if stats["tables"] else ""
     figs = f", {stats['figures']} figure(s)" if stats.get("figures") else ""

@@ -804,7 +804,8 @@ def test_static_payload_budget():
     # scripts/draw_css.py, widget and i18n hooks: +21.5 kB raw, 02/12/2026): measured 3056720;
     # « Où chercher ? » (tooldown.js renderAskPlace + app.css .askp, owner's pizza report 02/12/2026) and the memory
     # consent pass (examples, inline turn-off, undo toast): measured 3075168
-    assert total < 3078668, f"static payload is {total} bytes"
+    # charts in decks and documents (« Voir les données », chart text on phones, sourced takeaways): measured 3085874
+    assert total < 3089374, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

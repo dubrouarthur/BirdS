@@ -23,6 +23,16 @@ NOTE = {
 }
 
 
+HARNESS = ("statistics", "market", "insert")  # chart origins set by the harness for what a tool returned
+
+
+def user_chart(part: dict, said: str) -> bool:
+    """Every value of the chart is a figure the user wrote (« Source : vos chiffres »)."""
+    vals = chart_values(part)
+    have = numbers(said)
+    return bool(vals) and all(_known(v, have, set()) for v in vals)
+
+
 def numbers(text: str) -> set[float]:
     """Every number written in ``text``, as a value (thousands spaces, decimal commas and signs read)."""
     out: set[float] = set()
@@ -75,8 +85,8 @@ def check(doc: dict, sources: str, base: dict | None = None, lang: str = "fr",
     for b in doc.get("blocks") or []:
         parts = b.get("parts") or []
         for k, p in enumerate(parts):
-            if p.get("t") != "chart" or _sig(p) in kept_before:
-                continue
+            if p.get("t") != "chart" or _sig(p) in kept_before or p.get("origin") in HARNESS:
+                continue  # unchanged, or a series the harness fetched itself (its source is shown with it)
             vals = chart_values(p)
             missing = [v for v in vals if not _known(v, have, pairs)]
             if vals and not missing:
@@ -186,12 +196,17 @@ def pairs(words: str) -> list[tuple[str, float, str]]:
     return out
 
 
-def _chart_of(got: list, title: str) -> dict:
+def _chart_of(got: list, title: str, lang: str = "fr") -> dict:
+    from birds.harness import chartsense
+
     units = {u for _, _, u in got}
     unit = units.pop() if len(units) == 1 else ""
     share = unit == "%" and 95 <= sum(v for _, v, _ in got) <= 105
-    return {"t": "chart", "type": "pie" if share else "bar", "unit": unit, "title": title, "columns": ["", title],
-            "rows": [[label, v] for label, v, _ in got][:24], "source": ""}  # fmt: skip
+    part = {"t": "chart", "type": "pie" if share else "bar", "unit": unit, "title": title, "columns": ["", title],
+            "rows": [[label, v] for label, v, _ in got][:24], "origin": "user", "src": {"label": "user"},
+            "source": chartsense.source_line({"label": "user"}, lang).split(":", 1)[-1].strip()}  # fmt: skip
+    out, _ = chartsense.finish(part, lang)  # the person's figures, as typed: a type that fits, the takeaway, alt text
+    return out or part
 
 
 def _fold(x: str) -> str:
@@ -212,11 +227,12 @@ def fill_ops(words: str, doc: dict, chart: bool = True) -> list[dict] | None:
     got = pairs(words)
     if len(got) < 2:
         return None
+    lg = "en" if doc.get("lang") == "en" else "fr"
     blocks = doc.get("blocks") or []
     for b in blocks:
         for k, p in enumerate(b.get("parts") or []):
             if p.get("t") == "callout" and p.get("need") == "figures":
-                new = {**b, "parts": [*b["parts"][:k], _chart_of(got, b.get("title") or ""), *b["parts"][k + 1 :]]}
+                new = {**b, "parts": [*b["parts"][:k], _chart_of(got, b.get("title") or "", lg), *b["parts"][k + 1 :]]}
                 return [{"op": "replace", "id": b["id"], "block": new}]
     said = {_fold(label) for label, _, _ in got}
     for b in blocks:
@@ -227,7 +243,7 @@ def fill_ops(words: str, doc: dict, chart: bool = True) -> list[dict] | None:
             if len(said & rows) < max(2, (len(said) + 1) // 2):
                 continue
             if chart:
-                new = {**b, "parts": [*b["parts"][:k], _chart_of(got, b.get("title") or ""), *b["parts"][k + 1 :]]}
+                new = {**b, "parts": [*b["parts"][:k], _chart_of(got, b.get("title") or "", lg), *b["parts"][k + 1 :]]}
                 return [{"op": "replace", "id": b["id"], "block": new}]
             todo = set(TODO.values())
             table = [list(r) for r in p.get("rows") or []]

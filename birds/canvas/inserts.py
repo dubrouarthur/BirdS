@@ -69,13 +69,26 @@ def chart_part(spec) -> dict | None:
 
     if not chart_spec_ok(spec):
         return None
+    from birds.harness import chartsense
+
+    # the figures are checked against the conversation like any chart (figures.check): no ``origin`` from the browser
+    src = chartsense.src_of({"data_source": spec.get("data_source")}) if isinstance(spec.get("data_source"), dict) else {}
+    if not src and spec.get("source") in ("request", "file"):  # the person's own figures, or their file's
+        src = {"label": "user"} if spec["source"] == "request" else {"label": "file"}
+    line = chartsense.source_line(src, "fr").split(":", 1)[-1].strip() if src else _source(spec)
     try:
-        return dsl._part_ok({"t": "chart", "type": spec.get("type"), "unit": spec.get("unit") or "",
+        part = dsl._part_ok({"t": "chart", "type": spec.get("type"), "unit": spec.get("unit") or "",
                              "title": spec.get("title") or "", "columns": spec["columns"],
                              "rows": [[str(r[0]), *r[1:]] for r in spec["rows"]],
-                             "source": _source(spec)})  # fmt: skip
+                             "source": line[:200], **({"src": src} if src else {})})  # fmt: skip
     except (dsl.Invalid, KeyError, TypeError, ValueError):
         return None
+    # inserted as it is (the same figures, the same order): only the layout, the takeaway and the text alternative
+    part["look"] = chartsense.look(part)
+    if lines := chartsense.headlines(part):
+        part["headline"] = lines[0]
+    part["alt"] = chartsense.describe(part)[:1200]
+    return part
 
 
 def _source(spec: dict) -> str:
@@ -145,7 +158,10 @@ def plan(words: str, doc: dict, charts: list[dict] | None, table: dict | None, l
     if what == "chart":
         if not charts:
             return None
-        part = dict(charts[-1])
+        from birds.harness import chartsense
+
+        # its takeaway, text alternative and source line in the document's language (« Source: your figures »)
+        part = chartsense.localize(dict(charts[-1]), "fr" if fr else "en")
         title = part.get("title") or ("Graphique" if fr else "Chart")
     else:
         if not table:

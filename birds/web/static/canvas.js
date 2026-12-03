@@ -52,10 +52,10 @@ const REF_TEXT_CHARS = 16000; // the text sent with a reference, panel closed (c
 const THEMES = ["corporate", "modern", "warm"]; // documents
 const DECK_THEMES = ["corporate", "forest", "warm", "night"]; // decks: the four of deck_pptx.py
 const PALETTES = {
-  corporate: ["1E5BD8", "0B1B3F", "7FA4EE", "5BD69B", "B7C6E8", "586078"],
-  modern: ["0D9488", "6366F1", "111827", "5EEAD4", "A5B4FC", "64748B"],
-  warm: ["C2410C", "3B1F14", "E8A26B", "9A6B4F", "F2C9A0", "7C6A5E"],
-  forest: ["2E7D52", "12301F", "8FC484", "C9A227", "B9D8B0", "5C6B61"],
+  corporate: ["1E5BD8", "0B1B3F", "0F9E7A", "C27A2C", "7C83F2", "586078"],
+  modern: ["0D9488", "6366F1", "111827", "B3611F", "A58418", "64748B"],
+  warm: ["C2410C", "3B1F14", "A58418", "9A6B4F", "4E8F57", "7C6A5E"],
+  forest: ["2E7D52", "12301F", "5B7BB8", "A58418", "B3611F", "5C6B61"],
   night: ["5B8DEF", "A78BFA", "5BD69B", "F2B25C", "7FA4EE", "9AA4BC"],
 };
 
@@ -558,8 +558,18 @@ export function shownCharts(c) {
         unit: String(s.unit || "").slice(0, 8),
         columns: s.columns,
         rows: s.rows,
-        // an open-data series carries its source line (get_statistics, quotes): it goes into the document with it
-        ...(s.data_source?.label ? { source: String(s.data_source.label).slice(0, 200) } : {}),
+        // an open-data series carries its source and licence (get_statistics, quotes): they go into the document
+        // with it; the person's own figures say so (« Source : vos chiffres »), the model's own never get a source
+        ...(s.data_source?.label
+          ? {
+              source: String(s.data_source.label).slice(0, 200),
+              data_source: Object.fromEntries(
+                ["label", "dataset", "url", "license"].map((k) => [k, String(s.data_source[k] || "").slice(0, 300)]),
+              ),
+            }
+          : s.source === "request" || s.source === "file"
+            ? { source: s.source }
+            : {}),
       });
     }
   }
@@ -3049,35 +3059,88 @@ function textParts(b, parts) {
   });
 }
 
+let chartSeq = 0;
 function chartBox(p, theme, withSource = false) {
   const pal = PALETTES[theme] || PALETTES.corporate;
+  const look = p.look && typeof p.look === "object" ? p.look : {};
   const ch = {
-    t: p.type,
+    // the layout the server decided for the preview, the .pptx and the .docx alike (chartsense.look)
+    t: p.type === "bar" && look.orient === "h" ? "barh" : p.type,
     u: p.unit || "",
     cats: p.rows.map((r) => String(r[0])),
     ser: p.columns.slice(1).map((n, j) => ({
       n,
-      v: p.rows.map((r) => (typeof r[j + 1] === "number" ? r[j + 1] : 0)),
+      v: p.rows.map((r) => (typeof r[j + 1] === "number" ? r[j + 1] : null)), // a gap stays a gap
     })),
     pal,
+    lk: look,
   };
-  const svg = chartSvg(ch, 960, 420);
-  svg.setAttribute("role", "img");
-  svg.removeAttribute("aria-hidden");
-  svg.setAttribute(
-    "aria-label",
-    `${p.title || ""} ${p.rows.map((r) => `${r[0]} ${r.slice(1).join(" ")}`).join(", ")}`.slice(
-      0,
-      300,
-    ),
+  const id = `cv-chart-d${(chartSeq += 1)}`;
+  // a document is read on a phone too: a narrower drawing (larger text) shown under ~560 px of column
+  // text sizes chosen for the size the drawing is shown at (a slide's chart zone, an A4 column, a phone column)
+  const sizes = withSource ? [[960, 420, "", 24]] : [[960, 420, "cv-chart-wide", 20], [520, 400, "cv-chart-narrow", 20]];
+  const svgs = sizes.map(
+    ([w, hh, cls, fs]) => {
+      const svg = chartSvg({ ...ch, fs }, w, hh);
+      svg.setAttribute("role", "img");
+      svg.removeAttribute("aria-hidden");
+      svg.setAttribute("aria-labelledby", id);
+      if (cls) svg.classList.add(cls);
+      return svg;
+    },
   );
+  // the full text alternative (chartsense.describe: type, points, range, takeaway, source), never cut short
+  const alt =
+    p.alt ||
+    `${p.title || ""}. ${p.rows.map((r) => `${r[0]} ${r.slice(1).join(" ")}`).join(", ")}`;
   // on a slide the source is shown under the chart (CLAUDE.md), as on the .pptx; a document puts it in its caption
   const src = !withSource ? "" : typeof p.source === "string" ? p.source : p.source?.label || "";
   return h(
     "div",
     { class: "cv-chart" },
-    svg,
+    p.headline ? h("p", { class: "cv-chart-head", text: p.headline }) : null,
+    ...svgs,
+    h("p", { class: "sr-only", id, text: alt }),
     src ? h("p", { class: "cv-chart-src", text: t("cv.chart.source", { s: src }) }) : null,
+    dataTable(p),
+  );
+}
+
+/** « Voir les données »: every figure of the chart as a table (a native disclosure, keyboard and reader ready). */
+function dataTable(p) {
+  const unit = p.unit ? ` (${p.unit})` : "";
+  const fmt = (v) =>
+    typeof v === "number"
+      ? new Intl.NumberFormat(document.documentElement.lang === "en" ? "en-GB" : "fr-FR", {
+          maximumFractionDigits: 2,
+        }).format(v)
+      : "—";
+  return h(
+    "details",
+    { class: "cv-chart-data" },
+    // its own click: never the slide's (which opens the presentation on a phone) nor an edit of the block
+    h("summary", { text: t("cv.chart.data"), onclick: (e) => e.stopPropagation() }),
+    h(
+      "table",
+      { class: "cv-table" },
+      h(
+        "thead",
+        {},
+        h("tr", {}, ...p.columns.map((c, j) => h("th", { scope: "col", text: `${c || ""}${j ? unit : ""}` }))),
+      ),
+      h(
+        "tbody",
+        {},
+        ...p.rows.map((r) =>
+          h(
+            "tr",
+            {},
+            h("th", { scope: "row", text: String(r[0]) }),
+            ...r.slice(1).map((v) => h("td", { text: fmt(v) })),
+          ),
+        ),
+      ),
+    ),
   );
 }
 

@@ -233,7 +233,10 @@ def native_chart(s, spec: dict, x, y, w, h, meta: dict, name: str, lang: str = "
         vals = [(float(r[j]) if j < len(r) and isinstance(r[j], int | float) else None) for r in rows]
         values_all += [v for v in vals if v is not None]
         data.add_series(name_s or unit or " ", vals, _number_format(unit, vals))
-    long_labels = max((len(lb) for lb in labels), default=0) > 14 or len(labels) > 8
+    from birds.harness import chartsense
+
+    lk = spec.get("look") or chartsense.look(spec)  # the layout the canvas preview and the .docx picture follow too
+    long_labels = lk.get("orient") == "h"
     if kind == "line":
         ctype = XL_CHART_TYPE.LINE_MARKERS
     elif kind == "pie":
@@ -242,6 +245,8 @@ def native_chart(s, spec: dict, x, y, w, h, meta: dict, name: str, lang: str = "
         ctype = XL_CHART_TYPE.BAR_CLUSTERED if long_labels else XL_CHART_TYPE.COLUMN_CLUSTERED
     gf = s.shapes.add_chart(ctype, int(x), int(y), int(w), int(h), data)
     gf.name = name
+    # the text alternative of the chart (type, points, range, takeaway, source): what a screen reader says
+    gf._element.nvGraphicFramePr.cNvPr.set("descr", (spec.get("alt") or chartsense.describe(spec, lang))[:1000])
     chart = gf.chart
     chart.has_title = False
     chart.font.name, chart.font.size = o.FONT, Pt(13)
@@ -287,18 +292,26 @@ def native_chart(s, spec: dict, x, y, w, h, meta: dict, name: str, lang: str = "
             else:
                 ser.format.fill.solid()
                 ser.format.fill.fore_color.rgb = col
-        if len(labels) * len(series) <= 16:
+        if lk.get("labels", "values") == "values":
             _labels(plot, rows, unit, lang, C.INK, 13,
                     XL_LABEL_POSITION.ABOVE if kind == "line" else XL_LABEL_POSITION.OUTSIDE_END)
         va, ca = chart.value_axis, chart.category_axis
-        va.has_major_gridlines = not plot.has_data_labels
+        va.has_major_gridlines = not plot.has_data_labels or bool(lk.get("break"))
         if va.has_major_gridlines:
             va.major_gridlines.format.line.color.rgb = o._rgb(C.HAIR)
-        va.visible = not plot.has_data_labels
+        va.visible = not plot.has_data_labels or bool(lk.get("break"))  # an axis off zero is always shown
         va.format.line.fill.background()
         va.tick_labels.font.size = Pt(12)
-        if min(values_all, default=0) >= 0 and kind != "line":
+        if isinstance(lk.get("ymin"), int | float) and isinstance(lk.get("ymax"), int | float):
+            va.minimum_scale, va.maximum_scale = lk["ymin"], lk["ymax"]  # the same range as the preview
+            if lk.get("step"):
+                va.major_unit = lk["step"]
+        elif min(values_all, default=0) >= 0 and kind != "line":
             va.minimum_scale = 0
+        if va.visible and unit:  # values not written on the bars: the unit on the value axis
+            va.has_title = True
+            va.axis_title.text_frame.text = unit
+            va.axis_title.text_frame.paragraphs[0].runs[0].font.size = Pt(12)
         ca.format.line.color.rgb = o._rgb(C.HAIR)
         ca.tick_labels.font.size = Pt(13)
         ca.tick_labels.font.color.rgb = o._rgb(C.INK)
@@ -356,11 +369,12 @@ def draw_chart(s, bullets, ctx):
     w = span(8) if panel else _CW
     native_chart(s, spec, _M - int(0.1 * _IN), _TOP - int(0.05 * _IN), w + int(0.1 * _IN), _ZONE, ctx["meta"],
                  f"bird-chart-{ctx['n']}", ctx["lang"])  # fmt: skip
-    src = spec.get("source")
-    if isinstance(src, dict) and src.get("label"):
+    from birds.harness import chartsense
+
+    line = chartsense.source_line(spec.get("src") or chartsense.src_of(spec), ctx["lang"])  # « Source : … · licence »
+    if line:
         tb = o._tb(s, _M, _BOT + int(0.02 * _IN), w, int(0.25 * _IN))
-        o._par(tb.text_frame, o._cut(f"Source : {src['label']}" if ctx["lang"] != "en" else f"Source: {src['label']}",
-                                     120), 10, C.MUTED)  # fmt: skip
+        o._par(tb.text_frame, o._cut(line, 140), 10, C.MUTED)
     if not panel:
         return
     x, pw = col_x(8) + int(0.1 * _IN), span(4) - int(0.1 * _IN)

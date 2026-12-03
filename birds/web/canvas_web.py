@@ -715,7 +715,7 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
         # the artifact being edited): one the model made up becomes a note asking for them
         # (the chart or table the conversation holds, offered to the model as a block to copy, is a source too)
         said = figures.sources_of(words, history, run) + "\n" + (p.offer or "")
-        waiting = figures.check(doc, said, p.base, lang, repairs)
+        waiting = settle_charts(doc, said, p.base, lang, repairs, words=_user_words(words, history))
         blanked = figures.cells(doc, said, p.base, lang, repairs)
     else:
         waiting = blanked = 0
@@ -1015,6 +1015,36 @@ def _withdraw_lead(ctx, res) -> None:
         ctx.emit({"type": "delta_reset", "why": "check"})
 
 
+def _user_words(words: str, history=None) -> str:
+    """What the person wrote in this conversation (their figures are « vos chiffres »), never the model's text."""
+    said = [str(m.get("content") or "") for m in history or [] if isinstance(m, dict) and m.get("role") == "user"]
+    return "\n".join([*said, str(words or "")])
+
+
+def figures_said(words: str, history=None) -> str:
+    from birds.canvas import figures
+
+    return figures.sources_of(words, history, None)
+
+
+def settle_charts(doc: dict, said: str, base: dict | None, lang: str, repairs: list[str], *, words: str = "") -> int:
+    """The last word on the charts of a deck or document (docs/CHARTS.md § Présentations et documents): a chart
+    whose figures are found in no source becomes a note asking for them (figures.check); every other new chart is
+    made sensible (chartsense: a type that fits, a takeaway computed from its figures, the text alternative), and
+    one drawn from the person's own figures says so (« Source : vos chiffres »). Returns the charts replaced."""
+    from birds.canvas import figures
+    from birds.harness import chartsense
+
+    waiting = figures.check(doc, said, base, lang, repairs)
+    for b in doc.get("blocks") or []:
+        for part in b.get("parts") or []:
+            if part.get("t") == "chart" and not part.get("origin") and figures.user_chart(part, words):
+                part["origin"], part["src"] = "user", {"label": "user"}
+                part["source"] = chartsense.source_line(part["src"], lang).split(":", 1)[-1].strip()
+    chartsense.settle_doc(doc, words, lang, repairs, base)
+    return waiting
+
+
 def run_progressive(agent, p: turn.Plan, request, ctx, *, words: str, lang: str, mode: str, history=None):
     """A new deck or document in steps (docs/CANVAS.md § 11). None when the plan could not be read: the caller then
     makes it in one generation, as before."""
@@ -1047,6 +1077,9 @@ def run_progressive(agent, p: turn.Plan, request, ctx, *, words: str, lang: str,
     doc = res.doc
     repairs = list(res.repairs)
     turn.finish_doc(doc, p.kind, words, lang, repairs)
+    # a second net after the pipeline's own check: no chart of figures found in no source, every chart sensible
+    settle_charts(doc, "\n".join([figures_said(words, history), *getattr(pipe, "fetched", [])]), None, lang,
+                  repairs, words=_user_words(words, history))  # fmt: skip
     try:
         doc = dsl.validate(doc)
     except dsl.Invalid as e:

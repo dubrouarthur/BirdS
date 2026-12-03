@@ -101,7 +101,8 @@ def deck_args(doc: dict, media_ids: set[str]) -> tuple[list[dict], list[om.Media
             s["bullets"] = lines
         elif main["t"] == "chart":
             cid = f"c{k}"
-            spec = {key: main[key] for key in ("type", "columns", "rows", "unit", "title", "source") if main.get(key)}
+            spec = {key: main[key] for key in ("type", "columns", "rows", "unit", "title", "source", "src", "look")
+                    if main.get(key)}  # fmt: skip
             spec.setdefault("title", b.get("title") or "")
             if om.chart_spec_ok(spec):
                 charts.append(om.chart_media(spec, cid))
@@ -196,7 +197,8 @@ def doc_args(doc: dict, media_ids: set[str]) -> tuple[list[dict], list[om.Media]
                 continue
             if p.get("t") == "chart":
                 cid = f"c{k}x{j}"[:12]
-                spec = {key: p[key] for key in ("type", "columns", "rows", "unit", "title", "source") if p.get(key)}
+                spec = {key: p[key] for key in ("type", "columns", "rows", "unit", "title", "source", "src", "look")
+                        if p.get(key)}  # fmt: skip
                 spec.setdefault("title", b.get("title") or "")
                 if isinstance(spec.get("source"), str):  # the caption credits it (« Figure 1 – … · Source : … »)
                     spec["source"] = {"label": spec["source"]}
