@@ -53,7 +53,8 @@ def test_catalogue_is_small_static_and_lists_only_available_modules():
         # 4 913 (FR) with the office subject to research (research before writing, 02/12/2026), 5 074 (FR) / 4 972
         # (EN) with Bird's own card (about_bird, 02/12/2026: +171 characters FR, about +50 tokens ESTIMATED), 5 260 (FR) /
         # 5 152 (EN) with Bird's drawings (draw_scene, 02/12/2026: +186 characters FR, about +50 tokens ESTIMATED)
-        assert len(t) < 5280
+        # 5 303 (FR) with species and breeds on the entity card's line too (« cest quoi un maine coon », +43)
+        assert len(t) < 5320
         for m in catalog.MODULES:
             assert (f"- {m.name}(" in t) == m.available
     assert "data_analysis(" in catalog.text("fr", R.available_names(Config(workspace=Path("."), allow_python=True)))

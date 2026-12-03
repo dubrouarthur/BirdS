@@ -180,6 +180,83 @@ def drop_web_disclaimers(content: str) -> str:
     return rest[:1].upper() + rest[1:]
 
 
+# ---------------------------------------------------------------- a trap nobody set, a legend nobody told
+# Owner report 02/12/2026: « cest quoi un maine coon » → « Attention au piège : le Maine Coon n'est pas un animal
+# sauvage. Il est une race de chat domestique, comme le chat de gouttière ou le chat de bureau. », then, under the
+# photos, « contrairement à ce que raconte une légende ». The persona's « false premise » records (correct a wrong
+# premise politely, scripts/gen_persona.py) came back as a reflex on plain questions that state no premise: a premise
+# invented to be corrected, with invented filler. The model's text is the decider everywhere else; this only removes
+# the known reflex, and only when the user's own words hold no claim to correct.
+_TRAP_LEAD = re.compile(
+    r"^\s*(?:[*_]{1,2})?(?:attention(?:,|\s+au|\s+à\s+ce)?\s+pi[èe]ge|petit\s+pi[èe]ge|pi[èe]ge\s+(?:classique|courant|"
+    r"fr[ée]quent)|pi[èe]ge\s*:|(?:beware\s+of\s+the\s+|common\s+)?trap\s*:|watch\s+out\s+for\s+the\s+trap)",
+    re.I,
+)
+_MYTH = re.compile(
+    r"\b(?:contrairement\s+(?:à|a)\s+(?:une?\s+(?:id[ée]e\s+re[çc]ue|l[ée]gende|mythe|croyance)|la\s+l[ée]gende|"
+    r"ce\s+que\s+(?:raconte|racontent|dit|disent|pr[ée]tend|pr[ée]tendent|l'on\s+\w+|on\s+\w+|beaucoup\s+\w+|"
+    r"certains\s+\w+)(?:\s+(?:une|la|les)\s+(?:l[ée]gendes?|mythes?|rumeurs?))?)|"
+    r"(?:une|la)\s+l[ée]gende\s+(?:tenace|urbaine|raconte|veut)|id[ée]e\s+re[çc]ue\s+(?:tenace|fr[ée]quente|courante)|"
+    r"contrary\s+to\s+(?:popular\s+belief|(?:a|the)\s+(?:legend|myth|common\s+belief)|what\s+(?:a\s+legend|legend|"
+    r"many|some|people)\s+\w+)|(?:a\s+)?common\s+misconception)",
+    re.I,
+)
+# the user asks about a belief, a legend or a trap themselves: the answer may discuss it
+_ASKS_CLAIM = re.compile(
+    r"\b(?:vrai|faux|mythes?|l[ée]gendes?|id[ée]es?\s+re[çc]ues?|croyances?|pi[èe]ges?|rumeurs?|il\s+para[iî]t|"
+    r"on\s+(?:dit|raconte)|est-ce\s+que|n'est-ce\s+pas|true|false|myths?|legends?|misconceptions?|traps?|"
+    r"is\s+it\s+(?:true|right)|i\s+(?:heard|read)|people\s+say)\b",
+    re.I,
+)
+_TRAP_LINE = re.compile(_TRAP_LEAD.pattern, re.I | re.M)
+_LOOKUP_ASK = re.compile(
+    r"^\s*(?:(?:trouve|cherche|montre|affiche|donne)(?:-moi|\s+moi)?|parle(?:-moi|\s+moi)\s+d\w*|pr[ée]sente(?:-moi|\s+moi)|"
+    r"find|search|show\s+me|tell\s+me\s+about|look\s+up)\b|\b(?:photos?|images?|pictures?)\b",
+    re.I,
+)
+
+
+def plain_lookup(request: str) -> bool:
+    """« c'est quoi un maine coon », « trouve des photos de Maine Coon », "tell me about the okapi": a question or a
+    lookup that states no claim of its own (nothing for the answer to correct)."""
+    from birds.harness.opendata_intents import asked_thing
+
+    r = " ".join(str(request or "").split())
+    if not r or len(r) > 160 or _ASKS_CLAIM.search(r):
+        return False
+    return bool(asked_thing(r) or _LOOKUP_ASK.search(r))
+_SENT = re.compile(r"[^.!?\n]+(?:[.!?]+|$)")
+
+
+def drop_invented_caveats(content: str, request: str) -> str:
+    """The answer without a « trap » paragraph or a « contrary to a legend » sentence the user's words never called
+    for. A request that states or asks about a belief keeps the answer as it is; an answer that would be left almost
+    empty too."""
+    text = content or ""
+    if not text.strip() or not plain_lookup(request) or not (_TRAP_LINE.search(text) or _MYTH.search(text)):
+        return content
+    out = []
+    for para in re.split(r"(\n\s*\n)", text):
+        if not para.strip() or para.startswith("\n"):
+            out.append(para)
+            continue
+        lines = para.split("\n")
+        if _TRAP_LEAD.match(lines[0]) and not lines[0].lstrip().startswith(("|", "#", "```")):
+            continue  # « Attention au piège : … »: the whole paragraph is the invented correction
+        kept = []
+        for line in lines:
+            if _MYTH.search(line) and not line.lstrip().startswith(("|", "```")):
+                sents = [s for s in _SENT.findall(line) if not _MYTH.search(s)]
+                line = "".join(sents).strip()
+                if not line or re.fullmatch(r"[\W_]*(?:à\s+noter|note|nb)\s*:?[\W_]*", line, re.I):
+                    continue
+            kept.append(line)
+        if any(x.strip() for x in kept):
+            out.append("\n".join(kept))
+    cleaned = re.sub(r"\n{3,}", "\n\n", "".join(out)).strip()
+    return cleaned if len(cleaned) >= 20 else content
+
+
 # ---------------------------------------------------------------- read_file with nothing to read
 
 NO_FILE = {

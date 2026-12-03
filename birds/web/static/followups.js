@@ -374,19 +374,67 @@ export function breaksTimeline(item, answer) {
   return RESHAPE.test(` ${fold(item?.label)} ${fold(item?.prompt)} `);
 }
 
+// What a chip does again when an earlier turn of the conversation already did it (owner report 02/12/2026: « Montre-moi
+// des photos de Maine Coon » under the card, right after the photos of Maine Coon): the same act on the same
+// subject. Mirrors nextsteps.done_before (server side, for Bird's own steps); a guard, never a choice.
+const ACTS = [
+  /\b(?:photos?|images?|pictures?|pics?)\b/,
+  /\b(?:actualites?|news|nouvelles)\b/,
+  /\b(?:fiche|c est quoi|cest quoi|qu est ce|what is|whats|tell me about)\b/,
+];
+const ACT_WORDS = new Set(("photo image picture pic actualite new nouvelle recente recent fiche montre moi donne " +
+  "trouve cherche affiche voir internet web sur show find search look get some more autre other est quoi cest what " +
+  "tell about wikipedia les des une un du de la le au aux et en pour par avec dans the and for with of").split(" "));
+const words = (s) => new Set((fold(s).match(/[a-z]+/g) || []).filter((w) => w.length > 2 && !ACT_WORDS.has(w))
+  .map((w) => (w.length > 3 && /[sx]$/.test(w) ? w.slice(0, -1) : w)));
+
+/** What the earlier turns of a conversation did, as requests: their user messages, and the pictures and cards their
+ * answers showed (« photos Maine Coon », « fiche Maine Coon »). ``turns``: [{ask, answer}] before this one. */
+export function earlierAsks(turns) {
+  const out = [];
+  for (const t of turns || []) {
+    if (t?.ask) out.push(String(t.ask));
+    const a = t?.answer || {};
+    if (a.picture_subject && (a.web_images || []).length) out.push(`photos ${a.picture_subject}`);
+    for (const w of a.widgets || []) if (w?.type === "entity" && (w.name || w.title)) out.push(`fiche ${w.name || w.title}`);
+  }
+  return out;
+}
+
+/** Does this chip ask again for what an earlier request (``earlier``: earlierAsks) already got? */
+export function doneBefore(chip, earlier) {
+  const step = fold(`${chip?.label || ""} ${chip?.prompt || ""}`);
+  for (const e of earlier || []) {
+    const fe = fold(e);
+    if (!fe) continue;
+    if (fold(chip?.prompt) === fe) return true; // never a near twin: « … sur 15 ans » after « … sur 20 ans » is new
+    for (const act of ACTS) {
+      if (!act.test(step) || !act.test(fe)) continue;
+      const subject = words(step.replace(new RegExp(act.source, "g"), " "));
+      const have = words(fe);
+      if (subject.size && [...subject].every((w) => have.has(w))) return true;
+    }
+  }
+  return false;
+}
+
 /** The chips of an answer: Bird's own next steps first, then the widget chips (weather, map, draft…) to fill up
  * to three, without repeating a request. No regex cuts Bird's question into pieces any more. ``played``: the
- * request this answer replies to (a chip just clicked is never offered again under its own result). */
-export function chipItems(answer, played = "") {
+ * request this answer replies to (a chip just clicked is never offered again under its own result); ``earlier``:
+ * what the earlier turns asked and showed (earlierAsks): a chip already done there is not offered again. */
+export function chipItems(answer, played = "", earlier = []) {
   if (!answer) return [];
   const done = fold(played);
+  const before = [...(earlier || []), ...(played ? [played] : [])];
   const own = cleanSuggestions(answer.suggestions)
     .filter((x) => !done || fold(x.prompt) !== done)
     .filter((x) => !breaksTimeline(x, answer))
+    .filter((x) => !doneBefore(x, before))
     .map((x) => ({ ...x, kind: "next" }));
   // the card's own asks come first (2 when Bird wrote next steps too, so its voice keeps a place), then Bird's
   const items = cardItems(answer)
     .filter((x) => !done || fold(x.prompt) !== done)
+    .filter((x) => !doneBefore(x, before))
     .slice(0, own.length ? 2 : 3);
   for (const x of own) {
     if (items.length >= 3) break;
@@ -399,6 +447,7 @@ export function chipItems(answer, played = "") {
     if (items.length >= 3) break;
     const k = fold(w.prompt);
     if (done && k === done) continue;
+    if (doneBefore(w, before)) continue;
     if (items.some((x) => fold(x.prompt) === k || fold(x.label) === fold(w.label))) continue;
     // the same next step in Bird's words (« Donne la météo de dimanche » / « Et demain ? » on a Saturday card,
     // « Write the short version » / « Shorter »): one chip is enough
@@ -424,6 +473,20 @@ export function nearTwin(a, b) {
   let both = 0;
   for (const w of wa) if (wb.has(w)) both++;
   return both / (wa.size + wb.size - both) >= 0.7;
+}
+
+/** The turns before the user message a Bird turn answers: [{ask, answer}] (earlierAsks reads them). */
+function turnsBefore(turn) {
+  const turns = state.conv?.turns || [];
+  const i = turns.indexOf(turn);
+  const out = [];
+  let ask = "";
+  for (let k = 0; k < i; k++) {
+    if (turns[k].role === "user") ask = String(turns[k].content || "");
+    else if (turns[k].answer) out.push({ ask, answer: turns[k].answer });
+  }
+  // the last user message is the request of this very turn (``played``), not an earlier one
+  return out;
 }
 
 /** The request a Bird turn answers: the user message just before it in the conversation. */
@@ -511,6 +574,7 @@ export function renderChips(turn, onSuggest, busy = false) {
       ? { ...turn.answer, canvas: turn.canvasLive } // a deck made this turn (its card is above the chips)
       : turn.answer,
     askedBefore(turn),
+    earlierAsks(turnsBefore(turn)),
   );
   if (!items.length) return null;
   return h(

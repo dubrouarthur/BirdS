@@ -36,6 +36,7 @@ import bench_canvas_whole  # noqa: E402  (a request about the whole deck or docu
 import bench_charts  # noqa: E402  (chart type from the data, edits of the chart shown, charts written as text)
 import bench_doc_followups  # noqa: E402  (a chart, a table or a named section on an open document or deck)
 import bench_draw  # noqa: E402  (Bird's drawings: illustrations, scenes, logo sketches; edits of the drawing shown)
+import bench_entity_define  # noqa: E402  (« c'est quoi un Maine Coon ? »: the encyclopedia card, first turn)
 import bench_exchange_grounding  # noqa: E402  (checks that never eat a correct answer; citations footer)
 import bench_finance  # noqa: E402  (markets: shares, indices, crypto, currency pairs)
 import bench_grounding  # noqa: E402  (research before writing: a deck or a document about something real)
@@ -1730,6 +1731,10 @@ if __name__ == "__main__":
         ),
         # every "no" of the other families, office prompts first: none may start an open-data card
         ("opendata_cross", [], opendata_cross_no(), bench_opendata.touched),
+        # « c'est quoi … ? » typed loosely (scripts/bench_entity_define.py, owner report 02/12/2026): the card for a
+        # name the user capitalised, never for « ton nom », « la suite », « un KPI »; lowercase breeds are the router's
+        ("entity_variants", [(q, "lookup_entity", {"name": n}) for q, n in bench_entity_define.PARSER_YES],
+         bench_entity_define.NO, bench_opendata.started, bench_opendata.touched),
         ("finance", bench_finance.FINANCE_YES, bench_finance.FINANCE_NO, bench_finance.started, bench_finance.touched),
         # shares, indices and ETF (scripts/bench_stocks_live.py measures the card end to end on the same set)
         ("finance_stocks", bench_finance.STOCKS_YES, bench_finance.STOCKS_NO, bench_finance.started,

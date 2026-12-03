@@ -209,10 +209,13 @@ MODULES: tuple[Module, ...] = (
     ),
     Module(
         "lookup_entity", PREFILL, "opendata",
-        "fiche Wikipédia d'une personne, organisation, ville ou lieu (nom mal écrit : corrigé)",
-        "Wikipedia card of a named person, organisation, town or landmark (misspelt: corrected)",
+        "fiche Wikipédia d'une personne, organisation, ville, lieu, espèce ou race (nom mal écrit : corrigé ; pas un "
+        "terme à définir)",
+        "Wikipedia card of a named person, organisation, town, landmark, species or breed (misspelt: corrected; not a "
+        "term to define)",
         {"name": Arg("str", True, fr="nom propre", en="proper name")},
         (("c'est quoi Airbus ?", {"name": "Airbus"}), ("c'est qui marie curi ?", {"name": "Marie Curie"}),
+         ("cest quoi un shiba inu", {"name": "Shiba Inu"}), ("what's a quokka?", {"name": "Quokka"}),
          ("tell me about the OECD", {"name": "OECD"}), ("who is albert einstien", {"name": "Albert Einstein"})),
     ),
     Module(

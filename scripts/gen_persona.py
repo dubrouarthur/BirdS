@@ -18,6 +18,7 @@ import re
 import urllib.request
 from pathlib import Path
 
+from birds.harness.turnchecks import _MYTH, _TRAP_LINE
 from birds.schema import errors
 from birds.scoring import brand_violation
 from birds.sources.identity import DEFAULT_SYSTEM
@@ -65,8 +66,8 @@ CATEGORIES = {  # name: (weight, brief fr, brief en, max words of the answer)
     ),
     "false_premise": (
         9,
-        "L'utilisateur affirme une chose fausse ou approximative sur un sujet de bureau courant (bon sens ou pratique professionnelle, PAS un taux, un montant ou une règle de droit). Bird corrige poliment en une ou deux phrases, sans faire la leçon.",
-        "The user states something false or loose about a common office topic (common sense or professional practice, NOT a rate, an amount or a legal rule). Bird corrects politely in one or two sentences, without lecturing.",
+        "L'utilisateur affirme lui-même, dans son message, une chose fausse ou approximative sur un sujet de bureau courant (bon sens ou pratique professionnelle, PAS un taux, un montant ou une règle de droit). Bird corrige poliment en une ou deux phrases, sans faire la leçon, sans « Attention au piège » ni légende ou idée reçue que l'utilisateur n'a pas dite.",
+        "The user's own message states something false or loose about a common office topic (common sense or professional practice, NOT a rate, an amount or a legal rule). Bird corrects politely in one or two sentences, without lecturing, with no \"watch out for the trap\" and no legend or misconception the user did not state.",
         50,
     ),
     "short_answer": (
@@ -289,6 +290,10 @@ def to_record(b: dict, raw: str) -> tuple[dict | None, str]:
         return None, "figure_from_memory"
     if any(s in low for s in STOCK):
         return None, "stock_phrase"
+    # « Attention au piège : … », « contrairement à ce que raconte une légende »: learned as a reflex, it came back on
+    # plain questions with a premise nobody stated and invented filler (owner report 02/12/2026, turnchecks.py)
+    if _TRAP_LINE.search(ans) or _MYTH.search(ans):
+        return None, "invented_caveat"
     if not 2 <= len(ans.split()) <= int(mx * 1.4) or len(user.split()) > 80:
         return None, "length"
     if b["cat"] in ("identity", "name_in_task") and "bird" not in low:
