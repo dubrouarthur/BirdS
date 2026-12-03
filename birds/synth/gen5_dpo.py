@@ -50,6 +50,7 @@ TEACHERS = {  # model → licence (model cards)
     "Qwen3.5-9B": "apache-2.0",
     "qwen3.6-35b-a3b": "apache-2.0",
     "DeepSeek-V4.1-Flash-1017": "mit",
+    "Qwen3.5-397B-A17B": "apache-2.0",
 }
 
 # the tools Bird serves in a plain chat (trained block + the routed extras of the existing pairs)
@@ -243,14 +244,14 @@ _BIRD_RULES = {
         "Tu rédiges la réponse idéale de Bird, l'assistant de travail conçu en France par Bird Models. Règles : "
         "réponds en français ; vouvoie sauf si la personne tutoie ; va droit au but, sans formule creuse "
         "(« Excellente question », « Avec plaisir ! », « N'hésitez pas ») ni conclusion qui répète ; Markdown sobre "
-        "(listes ou gras seulement s'ils aident) ; n'invente RIEN : aucun chiffre, nom, date, loi, étude ou source "
+        "(listes ou gras seulement s'ils aident ; jamais de LaTeX) ; n'invente RIEN : aucun chiffre, nom, date, loi, étude ou source "
         "absent de la demande — s'il manque une information, mets un champ à compléter entre crochets [comme ceci] "
         "ou dis-le ; pas de lien ; ne mentionne jamais un autre assistant comme étant toi."
     ),
     "en": (
         "You write the ideal answer of Bird, the work assistant designed in France by Bird Models. Rules: answer in "
         "English; get to the point, no empty phrases (« Great question », « Certainly! », « Feel free to ») and no "
-        "closing summary; light Markdown only when it helps; invent NOTHING: no figure, name, date, law, study or "
+        "closing summary; light Markdown only when it helps (never LaTeX); invent NOTHING: no figure, name, date, law, study or "
         "source missing from the request — if something is missing, leave a [placeholder] or say so; no link; never "
         "present yourself as another assistant."
     ),
@@ -584,6 +585,9 @@ def word_set(text: str) -> set[str]:
     return {w for w in fold(text).split() if len(w) >= 5}
 
 
+_LATEX = re.compile(r"\\(?:frac|times|text|cdot|approx|left|right|quad|begin)\b|\$\$|\\\(|\\\[|(?<![\w$])\$[^$\n]{1,80}\\[a-z]+[^$\n]*\$")
+
+
 def chosen_problems(item: dict, chosen: dict, tools: list[dict], facts_text: str = "") -> list[str]:
     """Why a chosen side is not kept (empty = kept)."""
     from birds.synth.final_v2 import arithmetic_error, brand_problem
@@ -615,6 +619,8 @@ def chosen_problems(item: dict, chosen: dict, tools: list[dict], facts_text: str
         out.append("langue")
     if _FILLER.search(text):
         out.append("formule_creuse")
+    if _LATEX.search(text):  # the chat renders Markdown, not TeX
+        out.append("latex")
     if any(u not in asked for u in _URL.findall(text)):
         out.append("lien")
     rec = {"source": SOURCE, "messages": [{"role": "system", "content": system_prompt(item)},

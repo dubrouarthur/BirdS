@@ -22,6 +22,7 @@ from __future__ import annotations
 import argparse
 import collections
 import json
+import os
 import random
 import sys
 import threading
@@ -131,6 +132,9 @@ def seed(a) -> None:
     seen = contam_gate.Index()
     for r in have:
         seen.add(G.user_text(r))
+    for other in filter(None, a.dedupe_against.split(",")):  # seeds of the other runs: new prompts only
+        for r in read_jsonl(Path(other)):
+            seen.add(G.user_text(r))
     print("portes de contamination…", flush=True)
     idx, dec, _ = contamination(Path(a.scratch))
     held = held_out_keys(Path(a.scratch))
@@ -138,9 +142,11 @@ def seed(a) -> None:
     jobs = []
     per_call = 8
     for cat, share in PLAN.items():
+        if a.cats and cat not in a.cats.split(","):
+            continue
         n_calls = max(1, round(a.plan * share / per_call))
         for k in range(n_calls):
-            call = f"{cat}-{k}"
+            call = f"{a.tag}{cat}-{k}"
             if call in done_calls:
                 continue
             rnd = random.Random(call)
@@ -156,7 +162,7 @@ def seed(a) -> None:
     def one(job):
         call, cat, lang, sector, role, tasks = job
         msgs = G.seed_messages(cat, lang, per_call, sector, role, tasks)
-        txt, _, _ = ov.chat(SEED_MODEL, msgs, max_tokens=6000, lane=LANE, temperature=1.0, reasoning_effort="low",
+        txt, _, _ = ov.chat(a.seed_model, msgs, max_tokens=a.max_tokens + 2000, lane=LANE, temperature=1.0, reasoning_effort="low",
                             response_format={"type": "json_object"})  # fmt: skip
         return job, G.parse_json(txt)
 
@@ -265,8 +271,15 @@ def gen(a) -> None:
     print(f"{len(todo)} invites à traiter ({len(done_ids)} déjà faites)", flush=True)
     stop = threading.Event()
 
+    claims = work / "claims"  # several gen processes on one run: each prompt is answered once
+    claims.mkdir(exist_ok=True)
+
     def one(item):
         if stop.is_set():
+            return None
+        try:
+            os.close(os.open(claims / item["id"], os.O_CREAT | os.O_EXCL))
+        except FileExistsError:
             return None
         cat, lang = item["category"], item["lang"]
         tools = tools_for(cat)
@@ -275,10 +288,10 @@ def gen(a) -> None:
         msgs = G.chosen_messages(item, facts, rules, tools)
         kw = {"response_format": {"type": "json_object"}} if cat == "outil" else {}
         effort = "medium" if cat in ("raisonnement", "document") else "low"
-        txt, _, _ = ov.chat(CHOSEN_MODEL, msgs, max_tokens=4000, lane=LANE, temperature=0.6, reasoning_effort=effort,
+        txt, _, _ = ov.chat(a.chosen_model, msgs, max_tokens=a.max_tokens, lane=LANE, temperature=0.6, reasoning_effort=effort,
                             **kw)  # fmt: skip
         rec = {"id": item["id"], "category": cat, "lang": lang, "t": time.time(),
-               "teachers": {"seed": SEED_MODEL, "chosen": CHOSEN_MODEL, "rejected": REJECTED_MODEL}}  # fmt: skip
+               "teachers": {"seed": a.seed_model, "chosen": a.chosen_model, "rejected": REJECTED_MODEL}}  # fmt: skip
         chosen = chosen_message(item, txt)
         if chosen is None:
             rec["chosen_problems"] = ["forme_choisi"]
@@ -433,8 +446,8 @@ def build(a) -> None:
         "source": G.SOURCE,
         "group": "pref_gen5",
         "license": G.LICENSE,
-        "teachers": {"seed": SEED_MODEL, "chosen": CHOSEN_MODEL, "rejected": REJECTED_MODEL,
-                     "licenses": {m: G.TEACHERS[m] for m in {SEED_MODEL, CHOSEN_MODEL, REJECTED_MODEL}}},  # fmt: skip
+        "teachers": {k: sorted({g["teachers"][k] for g in gens}) for k in ("seed", "chosen", "rejected")}
+        | {"licenses": {m: G.TEACHERS[m] for g in gens for m in g["teachers"].values()}},
         "token_method": "jobs/bird_dpo.encode_last (birds.render.spans + chat template of the base), tokenizer.json "
                         "of the base; tokens = chosen + rejected sequences",
         "max_len": a.max_len,
@@ -467,11 +480,17 @@ def main() -> None:
     ap.add_argument("--client", default=DEFAULT_CLIENT)
     ap.add_argument("--plan", type=int, default=1650)
     ap.add_argument("--pilot", type=int, default=0)
+    ap.add_argument("--cats", default="", help="seed only these categories (comma separated): rebalance the modes")
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--threads", type=int, default=8)
     ap.add_argument("--max-len", type=int, default=4096)
+    ap.add_argument("--seed-model", default=SEED_MODEL)
+    ap.add_argument("--chosen-model", default=CHOSEN_MODEL)
+    ap.add_argument("--max-tokens", type=int, default=4000, help="chosen side (reasoning tokens included)")
+    ap.add_argument("--tag", default="", help="prefix of the seed call ids (several runs side by side)")
+    ap.add_argument("--dedupe-against", default="", help="seeds.jsonl of other runs (comma separated)")
     a = ap.parse_args()
-    a.threads = min(a.threads, 8)
+    a.threads = min(a.threads, 16)
     {"seed": seed, "gen": gen, "build": build}[a.stage](a)
 
 
