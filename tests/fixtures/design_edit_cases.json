@@ -1,0 +1,698 @@
+{
+ "about": "A. design edits routing (scripts/bench_design_flex.py); expect: applied | asked | patch | none",
+ "cases": [
+  {
+   "words": "Change les couleurs : violet #6D28D9 et police Poppins",
+   "lang": "fr",
+   "kind": "deck",
+   "expect": "applied",
+   "group": "audit"
+  },
+  {
+   "words": "Mets les couleurs de ma marque",
+   "lang": "fr",
+   "kind": "deck",
+   "expect": "asked",
+   "group": "audit"
+  },
+  {
+   "words": "Mets la diapo 3 en deux colonnes",
+   "lang": "fr",
+   "kind": "deck",
+   "expect": "applied",
+   "group": "audit"
+  },
+  {
+   "words": "Mets la diapo 2 en deux colonnes",
+   "lang": "fr",
+   "kind": "deck",
+   "expect": "applied",
+   "group": "audit"
+  },
+  {
+   "words": "Mets la section Analyse sur deux colonnes",
+   "lang": "fr",
+   "kind": "doc",
+   "expect": "applied",
+   "group": "audit"
+  },
+  {
+   "words": "Ajoute une section tarifs",
+   "lang": "fr",
+   "kind": "code",
+   "expect": "patch",
+   "group": "audit"
+  },
+  {
+   "words": "Ajoute une jauge du taux de remplissage",
+   "lang": "fr",
+   "kind": "deck",
+   "expect": "applied",
+   "group": "audit"
+  },
+  {
+   "words": "Transforme la diapo 3 en frise",
+   "lang": "fr",
+   "kind": "deck",
+   "expect": "applied",
+   "group": "audit"
+  },
+  {
+   "words": "rends le tout plus épuré",
+   "lang": "fr",
+   "kind": "deck",
+   "expect": "applied",
+   "group": "audit"
+  },
+  {
+   "words": "Utilise la police Montserrat pour les titres",
+   "lang": "fr",
+   "kind": "doc",
+   "expect": "applied",
+   "group": "audit"
+  },
+  {
+   "words": "Passe le site en violet #6D28D9",
+   "lang": "fr",
+   "kind": "code",
+   "expect": "applied",
+   "group": "audit"
+  },
+  {
+   "words": "violet #6D28D9, mets la diapo 3 en deux colonnes et ajoute une jauge",
+   "lang": "fr",
+   "kind": "deck",
+   "expect": "applied",
+   "group": "audit"
+  },
+  {
+   "words": "change le design",
+   "lang": "fr",
+   "kind": "deck",
+   "expect": "asked",
+   "group": "audit"
+  },
+  {
+   "words": "Mets du bleu marine et de l'or",
+   "lang": "fr",
+   "kind": "deck",
+   "expect": "applied",
+   "group": "deck"
+  },
+  {
+   "words": "Couleur principale #1E3A8A",
+   "lang": "fr",
+   "kind": "deck",
+   "expect": "applied",
+   "group": "deck"
+  },
+  {
+   "words": "Police des titres : Source Serif 4",
+   "lang": "fr",
+   "kind": "deck",
+   "expect": "applied",
+   "group": "deck"
+  },
+  {
+   "words": "Mets la police Inter partout",
+   "lang": "fr",
+   "kind": "deck",
+   "expect": "applied",
+   "group": "deck"
+  },
+  {
+   "words": "Mets l'image à gauche sur la diapo 2",
+   "lang": "fr",
+   "kind": "deck",
+   "expect": "applied",
+   "group": "deck"
+  },
+  {
+   "words": "Transforme la diapo 1 en cartes",
+   "lang": "fr",
+   "kind": "deck",
+   "expect": "applied",
+   "group": "deck"
+  },
+  {
+   "words": "Ajoute une section tarifs à la fin",
+   "lang": "fr",
+   "kind": "deck",
+   "expect": "applied",
+   "group": "deck"
+  },
+  {
+   "words": "Ajoute une frise chronologique",
+   "lang": "fr",
+   "kind": "deck",
+   "expect": "patch",
+   "group": "deck"
+  },
+  {
+   "words": "Rends la présentation plus aérée",
+   "lang": "fr",
+   "kind": "deck",
+   "expect": "applied",
+   "group": "deck"
+  },
+  {
+   "words": "Mise en page plus compacte",
+   "lang": "fr",
+   "kind": "deck",
+   "expect": "applied",
+   "group": "deck"
+  },
+  {
+   "words": "Applique ma charte : #0B6E4F et #F2C14E",
+   "lang": "fr",
+   "kind": "deck",
+   "expect": "applied",
+   "group": "deck"
+  },
+  {
+   "words": "Passe en thème nuit",
+   "lang": "fr",
+   "kind": "deck",
+   "expect": "applied",
+   "group": "deck"
+  },
+  {
+   "words": "Mets les couleurs en rouge",
+   "lang": "fr",
+   "kind": "deck",
+   "expect": "applied",
+   "group": "deck"
+  },
+  {
+   "words": "Transforme la diapo 3 en tableau",
+   "lang": "fr",
+   "kind": "deck",
+   "expect": "applied",
+   "group": "deck"
+  },
+  {
+   "words": "Mets la police Source Serif 4",
+   "lang": "fr",
+   "kind": "doc",
+   "expect": "applied",
+   "group": "doc"
+  },
+  {
+   "words": "Couleurs de la charte : #7F1D1D",
+   "lang": "fr",
+   "kind": "doc",
+   "expect": "applied",
+   "group": "doc"
+  },
+  {
+   "words": "Passe la section 2 en deux colonnes",
+   "lang": "fr",
+   "kind": "doc",
+   "expect": "applied",
+   "group": "doc"
+  },
+  {
+   "words": "Mets la section 4 en deux colonnes",
+   "lang": "fr",
+   "kind": "doc",
+   "expect": "asked",
+   "group": "doc"
+  },
+  {
+   "words": "Ajoute un tableau des tarifs",
+   "lang": "fr",
+   "kind": "doc",
+   "expect": "applied",
+   "group": "doc"
+  },
+  {
+   "words": "Rends le document plus aéré",
+   "lang": "fr",
+   "kind": "doc",
+   "expect": "applied",
+   "group": "doc"
+  },
+  {
+   "words": "Transforme la section 3 en frise",
+   "lang": "fr",
+   "kind": "doc",
+   "expect": "applied",
+   "group": "doc"
+  },
+  {
+   "words": "Mets les titres en Poppins",
+   "lang": "fr",
+   "kind": "doc",
+   "expect": "applied",
+   "group": "doc"
+  },
+  {
+   "words": "Change la couleur d'accent en turquoise",
+   "lang": "fr",
+   "kind": "doc",
+   "expect": "applied",
+   "group": "doc"
+  },
+  {
+   "words": "Mets les couleurs de notre charte",
+   "lang": "fr",
+   "kind": "doc",
+   "expect": "asked",
+   "group": "doc"
+  },
+  {
+   "words": "Mets les couleurs de la page en vert #2E7D32",
+   "lang": "fr",
+   "kind": "code",
+   "expect": "applied",
+   "group": "site"
+  },
+  {
+   "words": "Ajoute une FAQ",
+   "lang": "fr",
+   "kind": "code",
+   "expect": "patch",
+   "group": "site"
+  },
+  {
+   "words": "Ajoute une section équipe",
+   "lang": "fr",
+   "kind": "code",
+   "expect": "patch",
+   "group": "site"
+  },
+  {
+   "words": "Couleur d'accent #DB2777",
+   "lang": "fr",
+   "kind": "code",
+   "expect": "applied",
+   "group": "site"
+  },
+  {
+   "words": "Change the colours: purple #6D28D9 and Poppins font",
+   "lang": "en",
+   "kind": "deck",
+   "expect": "applied",
+   "group": "audit"
+  },
+  {
+   "words": "Use my brand colours",
+   "lang": "en",
+   "kind": "deck",
+   "expect": "asked",
+   "group": "audit"
+  },
+  {
+   "words": "Put slide 3 in two columns",
+   "lang": "en",
+   "kind": "deck",
+   "expect": "applied",
+   "group": "audit"
+  },
+  {
+   "words": "Put slide 2 in two columns",
+   "lang": "en",
+   "kind": "deck",
+   "expect": "applied",
+   "group": "audit"
+  },
+  {
+   "words": "Put the Analyse section in two columns",
+   "lang": "en",
+   "kind": "doc",
+   "expect": "applied",
+   "group": "audit"
+  },
+  {
+   "words": "Add a pricing section",
+   "lang": "en",
+   "kind": "code",
+   "expect": "patch",
+   "group": "audit"
+  },
+  {
+   "words": "Add a gauge of the occupancy rate",
+   "lang": "en",
+   "kind": "deck",
+   "expect": "applied",
+   "group": "audit"
+  },
+  {
+   "words": "Turn slide 3 into a timeline",
+   "lang": "en",
+   "kind": "deck",
+   "expect": "applied",
+   "group": "audit"
+  },
+  {
+   "words": "Make it cleaner and more minimalist",
+   "lang": "en",
+   "kind": "deck",
+   "expect": "applied",
+   "group": "audit"
+  },
+  {
+   "words": "Use the Montserrat font for the headings",
+   "lang": "en",
+   "kind": "doc",
+   "expect": "applied",
+   "group": "audit"
+  },
+  {
+   "words": "Make the site purple #6D28D9",
+   "lang": "en",
+   "kind": "code",
+   "expect": "applied",
+   "group": "audit"
+  },
+  {
+   "words": "purple #6D28D9, put slide 3 in two columns and add a gauge",
+   "lang": "en",
+   "kind": "deck",
+   "expect": "applied",
+   "group": "audit"
+  },
+  {
+   "words": "change the design",
+   "lang": "en",
+   "kind": "deck",
+   "expect": "asked",
+   "group": "audit"
+  },
+  {
+   "words": "Use navy and gold for the colours",
+   "lang": "en",
+   "kind": "deck",
+   "expect": "applied",
+   "group": "deck"
+  },
+  {
+   "words": "Main colour #1E3A8A",
+   "lang": "en",
+   "kind": "deck",
+   "expect": "applied",
+   "group": "deck"
+  },
+  {
+   "words": "Headings font: Source Serif 4",
+   "lang": "en",
+   "kind": "deck",
+   "expect": "applied",
+   "group": "deck"
+  },
+  {
+   "words": "Use the Inter font everywhere",
+   "lang": "en",
+   "kind": "deck",
+   "expect": "applied",
+   "group": "deck"
+  },
+  {
+   "words": "Put the picture on the left on slide 2",
+   "lang": "en",
+   "kind": "deck",
+   "expect": "applied",
+   "group": "deck"
+  },
+  {
+   "words": "Turn slide 1 into cards",
+   "lang": "en",
+   "kind": "deck",
+   "expect": "applied",
+   "group": "deck"
+  },
+  {
+   "words": "Add a pricing section at the end",
+   "lang": "en",
+   "kind": "deck",
+   "expect": "applied",
+   "group": "deck"
+  },
+  {
+   "words": "Add a timeline",
+   "lang": "en",
+   "kind": "deck",
+   "expect": "patch",
+   "group": "deck"
+  },
+  {
+   "words": "Make the deck more airy",
+   "lang": "en",
+   "kind": "deck",
+   "expect": "applied",
+   "group": "deck"
+  },
+  {
+   "words": "Apply my brand: #0B6E4F and #F2C14E",
+   "lang": "en",
+   "kind": "deck",
+   "expect": "applied",
+   "group": "deck"
+  },
+  {
+   "words": "Use the night theme",
+   "lang": "en",
+   "kind": "deck",
+   "expect": "applied",
+   "group": "deck"
+  },
+  {
+   "words": "Turn slide 3 into a table",
+   "lang": "en",
+   "kind": "deck",
+   "expect": "applied",
+   "group": "deck"
+  },
+  {
+   "words": "Use the Source Serif 4 font",
+   "lang": "en",
+   "kind": "doc",
+   "expect": "applied",
+   "group": "doc"
+  },
+  {
+   "words": "Brand colours: #7F1D1D",
+   "lang": "en",
+   "kind": "doc",
+   "expect": "applied",
+   "group": "doc"
+  },
+  {
+   "words": "Put section 2 in two columns",
+   "lang": "en",
+   "kind": "doc",
+   "expect": "applied",
+   "group": "doc"
+  },
+  {
+   "words": "Add a pricing table",
+   "lang": "en",
+   "kind": "doc",
+   "expect": "applied",
+   "group": "doc"
+  },
+  {
+   "words": "Make the document more airy",
+   "lang": "en",
+   "kind": "doc",
+   "expect": "applied",
+   "group": "doc"
+  },
+  {
+   "words": "Turn section 3 into a timeline",
+   "lang": "en",
+   "kind": "doc",
+   "expect": "applied",
+   "group": "doc"
+  },
+  {
+   "words": "Put the headings in Poppins",
+   "lang": "en",
+   "kind": "doc",
+   "expect": "applied",
+   "group": "doc"
+  },
+  {
+   "words": "Change the accent colour to teal",
+   "lang": "en",
+   "kind": "doc",
+   "expect": "applied",
+   "group": "doc"
+  },
+  {
+   "words": "Make the page colours green #2E7D32",
+   "lang": "en",
+   "kind": "code",
+   "expect": "applied",
+   "group": "site"
+  },
+  {
+   "words": "Add a FAQ",
+   "lang": "en",
+   "kind": "code",
+   "expect": "patch",
+   "group": "site"
+  },
+  {
+   "words": "Accent colour #DB2777",
+   "lang": "en",
+   "kind": "code",
+   "expect": "applied",
+   "group": "site"
+  },
+  {
+   "words": "Mets le titre en vert",
+   "lang": "fr",
+   "kind": "code",
+   "expect": "rewrite",
+   "group": "element"
+  },
+  {
+   "words": "Make the title green",
+   "lang": "en",
+   "kind": "deck",
+   "expect": "rewrite",
+   "group": "element"
+  },
+  {
+   "words": "Quelle police pour un CV ?",
+   "lang": "fr",
+   "kind": "doc",
+   "expect": "none",
+   "group": "negative"
+  },
+  {
+   "words": "c'est quoi Poppins",
+   "lang": "fr",
+   "kind": "deck",
+   "expect": "none",
+   "group": "negative"
+  },
+  {
+   "words": "Quelles couleurs pour un logo de boulangerie ?",
+   "lang": "fr",
+   "kind": "deck",
+   "expect": "none",
+   "group": "negative"
+  },
+  {
+   "words": "Ne change pas les couleurs",
+   "lang": "fr",
+   "kind": "deck",
+   "expect": "none",
+   "group": "negative"
+  },
+  {
+   "words": "Mets un rappel dans mon agenda lundi à 9h",
+   "lang": "fr",
+   "kind": "deck",
+   "expect": "none",
+   "group": "negative"
+  },
+  {
+   "words": "Résume ce document en trois points",
+   "lang": "fr",
+   "kind": "doc",
+   "expect": "none",
+   "group": "negative"
+  },
+  {
+   "words": "intègre une équipe",
+   "lang": "fr",
+   "kind": "code",
+   "expect": "none",
+   "group": "negative"
+  },
+  {
+   "words": "Quelle est la couleur du ciel ?",
+   "lang": "fr",
+   "kind": "deck",
+   "expect": "none",
+   "group": "negative"
+  },
+  {
+   "words": "raccourcis la diapo 2",
+   "lang": "fr",
+   "kind": "deck",
+   "expect": "none",
+   "group": "negative"
+  },
+  {
+   "words": "Merci, c'est parfait",
+   "lang": "fr",
+   "kind": "deck",
+   "expect": "none",
+   "group": "negative"
+  },
+  {
+   "words": "What font should I use for a wedding invitation?",
+   "lang": "en",
+   "kind": "doc",
+   "expect": "none",
+   "group": "negative"
+  },
+  {
+   "words": "what is Poppins",
+   "lang": "en",
+   "kind": "deck",
+   "expect": "none",
+   "group": "negative"
+  },
+  {
+   "words": "Which colours go well with navy?",
+   "lang": "en",
+   "kind": "deck",
+   "expect": "none",
+   "group": "negative"
+  },
+  {
+   "words": "Don't change the colours",
+   "lang": "en",
+   "kind": "deck",
+   "expect": "none",
+   "group": "negative"
+  },
+  {
+   "words": "Set a reminder for Monday at 9",
+   "lang": "en",
+   "kind": "deck",
+   "expect": "none",
+   "group": "negative"
+  },
+  {
+   "words": "Summarise this document in three points",
+   "lang": "en",
+   "kind": "doc",
+   "expect": "none",
+   "group": "negative"
+  },
+  {
+   "words": "join a team",
+   "lang": "en",
+   "kind": "code",
+   "expect": "none",
+   "group": "negative"
+  },
+  {
+   "words": "What colour is the sky?",
+   "lang": "en",
+   "kind": "deck",
+   "expect": "none",
+   "group": "negative"
+  },
+  {
+   "words": "shorten slide 2",
+   "lang": "en",
+   "kind": "deck",
+   "expect": "none",
+   "group": "negative"
+  },
+  {
+   "words": "Thanks, that's perfect",
+   "lang": "en",
+   "kind": "deck",
+   "expect": "none",
+   "group": "negative"
+  }
+ ]
+}

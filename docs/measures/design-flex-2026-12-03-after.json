@@ -1,0 +1,55 @@
+{
+ "A_routing": {
+  "cases": 99,
+  "handled": "79/79",
+  "reaches_canvas": "79/79",
+  "audit_handled": "26/26",
+  "false_edits_on_negatives": "0/20",
+  "by_group": {
+   "audit": "26/26",
+   "deck": "26/26",
+   "doc": "18/18",
+   "site": "7/7",
+   "element": "2/2",
+   "negative": "20/20"
+  },
+  "misses": []
+ },
+ "B_intent": {
+  "available": true,
+  "source": "rules (offline; the model's answer goes through the same check)",
+  "action_exact": "80/80",
+  "target_id": "30/30",
+  "component": "23/23",
+  "layout": "13/13",
+  "style_f1": 1.0,
+  "other_share": "12/80 (15 %)",
+  "invalid_json": "0/80 (rules)",
+  "other_on_design_asks": "0/68 (alert above 10 %)",
+  "guard_on_scripted_outputs": "8/8",
+  "misses": []
+ },
+ "C_tokens": {
+  "available": true,
+  "kits": 8,
+  "colour_font_match": "32/32",
+  "aa_user_kits": "12/12",
+  "aa_presets_as_before": "16/20",
+  "fails": []
+ },
+ "D_fallbacks": {
+  "directives": 20,
+  "empty_blocks": 0,
+  "fallback_correct": "12/12",
+  "kept_content": "20/20",
+  "untraced_numbers_as_facts": 0
+ },
+ "E_site": {
+  "asks": 9,
+  "pattern_used": "9/9"
+ },
+ "latency": {
+  "code_only_ms_p50": 0.4,
+  "code_only_ms_p95": 0.8
+ }
+}

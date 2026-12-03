@@ -132,13 +132,18 @@ export function docView(a, doc, api) {
       flow.push(api.variantsBox(a, doc, b, pending));
       return;
     }
+    // a section « en deux colonnes » (layout: columns, a design edit): its parts in one two-column box, as the .docx
+    // lays it out (a continuous section with w:cols num=2); one column under 600 px of page
+    const cols = columnsOf(b, lk) ? h("div", { class: "cv-cols", "data-layout": "columns" }) : null;
     b.parts.forEach((p, k) => {
       const el = part(doc, b, p, k, { api, num, marks, lk });
       if (!el) return;
       if (p.t === "heading" && (p.level || 2) <= 2 && !lk.letter)
         tocRows.push({ level: 2, num: num.subs.get(p) || "", text: p.text, anchor: el.id });
-      flow.push(el);
+      if (cols) cols.append(el);
+      else flow.push(el);
     });
+    if (cols?.childNodes.length) flow.push(cols);
   });
   if (notes.length)
     flow.push(
@@ -162,6 +167,11 @@ export function docView(a, doc, api) {
   root._layout = { front, head, toc, flow, cover: lk.cover, letter: lk.letter, title: doc.title || "" };
   paginate(root);
   return root;
+}
+
+/** Does this section run in two columns (docx_out: w:cols num=2)? Never in a letter. */
+export function columnsOf(b, lk) {
+  return b?.layout === "columns" && !lk?.letter;
 }
 
 function part(doc, b, p, k, { api, num, marks, lk }) {

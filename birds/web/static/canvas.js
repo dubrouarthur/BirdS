@@ -783,13 +783,16 @@ function docCard(turn, a, v, doc, writing) {
 function deckThumb(doc, aid) {
   const cv = doc.cover || {};
   const url = cv.media && !cv.off ? mediaUrl(cv.media, doc, aid) : null;
-  return h(
-    "span",
-    { class: `cv-dthumb cvt-${doc.theme || "corporate"}${url ? " has-img" : ""}`, "aria-hidden": "true" },
-    url ? h("img", { src: url, alt: "", decoding: "async" }) : h("span", { class: "cv-disc cv-disc-1" }),
-    h("span", { class: "cv-dthumb-veil" }),
-    h("span", { class: "cv-dthumb-bar" }),
-    h("span", { class: "cv-dthumb-title", text: doc.title || "" }),
+  return withTokens(
+    h(
+      "span",
+      { class: `cv-dthumb cvt-${doc.theme || "corporate"}${url ? " has-img" : ""}`, "aria-hidden": "true" },
+      url ? h("img", { src: url, alt: "", decoding: "async" }) : h("span", { class: "cv-disc cv-disc-1" }),
+      h("span", { class: "cv-dthumb-veil" }),
+      h("span", { class: "cv-dthumb-bar" }),
+      h("span", { class: "cv-dthumb-title", text: doc.title || "" }),
+    ),
+    doc,
   );
 }
 
@@ -1275,6 +1278,9 @@ function themeMenu(a, doc, kind) {
                 (d) => {
                   if (d.theme === name) return false;
                   d.theme = name;
+                  // a theme picked by hand is that theme: the colours and fonts of an earlier restyle go with it
+                  delete d.tokens;
+                  delete d.look;
                 },
                 t("cv.label.theme.n", { name: t(`cv.theme.${name}`) }),
                 { kind: "theme" },
@@ -1676,11 +1682,30 @@ function bodyOf(a, doc) {
   const kind = doc.kind || a.kind;
   if (kind === "code") return codeView(a, doc);
   if (kind === "sheet") return sheetView(a, doc);
-  return h(
-    "div",
-    { class: `cv-body cv-kind-${kind} cvt-${doc.theme || "corporate"}` },
-    kind === "deck" ? deckView(a, doc) : pages.docView(a, doc, docApi),
+  return withTokens(
+    h(
+      "div",
+      { class: `cv-body cv-kind-${kind} cvt-${doc.theme || "corporate"}` },
+      kind === "deck" ? deckView(a, doc) : pages.docView(a, doc, docApi),
+    ),
+    doc,
   );
+}
+
+// The document's design tokens (a restyle: « violet #6D28D9 et police Poppins »), set by canvas-tokens.js, loaded
+// on first need: a document without tokens never loads it.
+let tokensMod = null;
+function withTokens(el, doc) {
+  if (!doc?.look) return el;
+  if (tokensMod) tokensMod.apply(el, doc);
+  else
+    import("./canvas-tokens.js")
+      .then((m) => {
+        tokensMod = m;
+        m.apply(el, doc);
+      })
+      .catch(() => {});
+  return el;
 }
 
 // ------------------------------------------------------------------ inline editing
@@ -2432,6 +2457,7 @@ export function present(start = 0) {
   let i = Math.max(0, Math.min(start, src.length - 1));
   const back = document.activeElement;
   const stage = h("div", { class: `cv-present-stage ${theme}` });
+  tokensMod?.copy(panel.querySelector(".cv-body"), stage); // a restyled deck is presented in its own colours
   const count = h("span", { class: "cv-present-count", "aria-live": "polite" });
   const prev = button(
     "btn-quiet btn-icon cv-present-prev",
@@ -4592,15 +4618,18 @@ function printDoc(doc, a = art(view.aid)) {
   const kind = doc.kind;
   const old = document.getElementById("cv-print");
   old?.remove();
-  const box = h(
-    "div",
-    {
-      id: "cv-print",
-      class: `cv-print cv-print-${kind} cvt-${doc.theme || "corporate"}`,
-    },
-    kind === "deck"
-      ? deckView({ ...a, draft: null }, doc)
-      : pages.docView({ ...a, draft: null, pending: null }, doc, docApi),
+  const box = withTokens(
+    h(
+      "div",
+      {
+        id: "cv-print",
+        class: `cv-print cv-print-${kind} cvt-${doc.theme || "corporate"}`,
+      },
+      kind === "deck"
+        ? deckView({ ...a, draft: null }, doc)
+        : pages.docView({ ...a, draft: null, pending: null }, doc, docApi),
+    ),
+    doc,
   );
   box.querySelectorAll(".cv-block-tools").forEach((x) => x.remove());
   box

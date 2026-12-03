@@ -717,8 +717,10 @@ def test_static_payload_budget():
     # formula, then stays cached: its own budget, outside the page's
     assert sum(p.stat().st_size for p in vendor.rglob("*") if p.is_file()) < 600_000
     # Carlito (regular + bold, unmodified woff2) is fetched only when a file preview is drawn, then cached: its own
-    # budget, outside the page's
-    assert sum(p.stat().st_size for p in fonts.iterdir()) < 400_000
+    # budget, outside the page's; with the brand fonts a design edit may name (Inter, Poppins, Source Serif 4: latin
+    # woff2 regular + bold and their OFL licences, +120 kB, loaded only when a document names them, 03/12/2026):
+    # measured 508446
+    assert sum(p.stat().st_size for p in fonts.iterdir()) < 512_000
     # raised step by step: images, attachments, previews, the P1 UX backlog, the file previews, the in-chat charts
     # with web image cards, rich answer text, the result widgets (maps, company, currency, event cards, .ics), Mode Agent
     # and its wave 2 (plan card, live activity, « Vérifications faites », « Livrables »), the footprint module (~65 kB),

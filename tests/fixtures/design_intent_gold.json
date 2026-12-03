@@ -1,0 +1,726 @@
+{
+ "about": "B. gold EditIntents (scripts/bench_design_flex.py); held out of the training mix",
+ "cases": [
+  {
+   "words": "Change les couleurs : violet #6D28D9 et police Poppins",
+   "kind": "deck",
+   "gold": {
+    "action": "restyle",
+    "style": {
+     "accent": "#6D28D9",
+     "font": "Poppins"
+    }
+   }
+  },
+  {
+   "words": "Mets la diapo 3 en deux colonnes",
+   "kind": "deck",
+   "gold": {
+    "action": "relayout",
+    "target": "b3",
+    "layout": "columns"
+   }
+  },
+  {
+   "words": "Ajoute une section tarifs",
+   "kind": "deck",
+   "gold": {
+    "action": "add",
+    "component": "pricing"
+   }
+  },
+  {
+   "words": "Transforme la diapo 3 en frise",
+   "kind": "deck",
+   "gold": {
+    "action": "component",
+    "target": "b3",
+    "component": "timeline"
+   }
+  },
+  {
+   "words": "rends le tout plus épuré",
+   "kind": "deck",
+   "gold": {
+    "action": "restyle",
+    "style": {
+     "density": "airy"
+    }
+   }
+  },
+  {
+   "words": "Mise en page plus compacte",
+   "kind": "deck",
+   "gold": {
+    "action": "restyle",
+    "style": {
+     "density": "compact"
+    }
+   }
+  },
+  {
+   "words": "Couleur principale #1E3A8A",
+   "kind": "deck",
+   "gold": {
+    "action": "restyle",
+    "style": {
+     "accent": "#1E3A8A"
+    }
+   }
+  },
+  {
+   "words": "Mets du bleu marine",
+   "kind": "deck",
+   "gold": {
+    "action": "restyle",
+    "style": {
+     "accent": "#1E3A5F"
+    }
+   }
+  },
+  {
+   "words": "Police des titres : Source Serif 4",
+   "kind": "deck",
+   "gold": {
+    "action": "restyle",
+    "style": {
+     "font": "Source Serif 4"
+    }
+   }
+  },
+  {
+   "words": "Mets la police Inter partout",
+   "kind": "deck",
+   "gold": {
+    "action": "restyle",
+    "style": {
+     "font": "Inter"
+    }
+   }
+  },
+  {
+   "words": "Utilise la police Montserrat",
+   "kind": "deck",
+   "gold": {
+    "action": "restyle",
+    "style": {
+     "font": "Poppins"
+    }
+   }
+  },
+  {
+   "words": "Mets l'image à gauche sur la diapo 2",
+   "kind": "deck",
+   "gold": {
+    "action": "relayout",
+    "target": "b2",
+    "layout": "image-left"
+   }
+  },
+  {
+   "words": "Mets l'image à droite sur la diapo 2",
+   "kind": "deck",
+   "gold": {
+    "action": "relayout",
+    "target": "b2",
+    "layout": "image-right"
+   }
+  },
+  {
+   "words": "Transforme la diapo 1 en cartes",
+   "kind": "deck",
+   "gold": {
+    "action": "component",
+    "target": "b1",
+    "component": "cards"
+   }
+  },
+  {
+   "words": "Transforme la diapo 3 en tableau",
+   "kind": "deck",
+   "gold": {
+    "action": "component",
+    "target": "b3",
+    "component": "table"
+   }
+  },
+  {
+   "words": "Transforme la diapo 3 en étapes",
+   "kind": "deck",
+   "gold": {
+    "action": "component",
+    "target": "b3",
+    "component": "steps"
+   }
+  },
+  {
+   "words": "Ajoute une jauge du taux de remplissage",
+   "kind": "deck",
+   "gold": {
+    "action": "add",
+    "component": "gauge"
+   }
+  },
+  {
+   "words": "Ajoute une frise chronologique",
+   "kind": "deck",
+   "gold": {
+    "action": "add",
+    "component": "timeline"
+   }
+  },
+  {
+   "words": "Ajoute une section équipe",
+   "kind": "deck",
+   "gold": {
+    "action": "add",
+    "component": "team"
+   }
+  },
+  {
+   "words": "Passe en thème nuit",
+   "kind": "deck",
+   "gold": {
+    "action": "restyle",
+    "style": {
+     "base": "night"
+    }
+   }
+  },
+  {
+   "words": "Passe en thème moderne",
+   "kind": "deck",
+   "gold": {
+    "action": "restyle",
+    "style": {
+     "base": "modern"
+    }
+   }
+  },
+  {
+   "words": "Applique ma charte : #0B6E4F et #F2C14E",
+   "kind": "deck",
+   "gold": {
+    "action": "restyle",
+    "style": {
+     "accent": "#0B6E4F"
+    }
+   }
+  },
+  {
+   "words": "Mets la diapo 1 en deux colonnes",
+   "kind": "deck",
+   "gold": {
+    "action": "relayout",
+    "target": "b1",
+    "layout": "columns"
+   }
+  },
+  {
+   "words": "Mets la diapo 5 en intercalaire",
+   "kind": "deck",
+   "gold": {
+    "action": "relayout",
+    "target": "b5",
+    "layout": "section"
+   }
+  },
+  {
+   "words": "Raccourcis la diapo 2",
+   "kind": "deck",
+   "gold": {
+    "action": "other",
+    "target": "b2"
+   }
+  },
+  {
+   "words": "Développe la conclusion",
+   "kind": "deck",
+   "gold": {
+    "action": "other"
+   }
+  },
+  {
+   "words": "Traduis tout en anglais",
+   "kind": "deck",
+   "gold": {
+    "action": "other"
+   }
+  },
+  {
+   "words": "Rends le ton plus percutant",
+   "kind": "deck",
+   "gold": {
+    "action": "other"
+   }
+  },
+  {
+   "words": "Mets la section Analyse sur deux colonnes",
+   "kind": "doc",
+   "gold": {
+    "action": "relayout",
+    "target": "b2",
+    "layout": "columns"
+   }
+  },
+  {
+   "words": "Passe la section 2 en deux colonnes",
+   "kind": "doc",
+   "gold": {
+    "action": "relayout",
+    "target": "b2",
+    "layout": "columns"
+   }
+  },
+  {
+   "words": "Remets la section 2 sur une seule colonne",
+   "kind": "doc",
+   "gold": {
+    "action": "relayout",
+    "target": "b2",
+    "layout": "flow"
+   }
+  },
+  {
+   "words": "Mets la police Source Serif 4",
+   "kind": "doc",
+   "gold": {
+    "action": "restyle",
+    "style": {
+     "font": "Source Serif 4"
+    }
+   }
+  },
+  {
+   "words": "Couleurs de la charte : #7F1D1D",
+   "kind": "doc",
+   "gold": {
+    "action": "restyle",
+    "style": {
+     "accent": "#7F1D1D"
+    }
+   }
+  },
+  {
+   "words": "Ajoute un tableau des tarifs",
+   "kind": "doc",
+   "gold": {
+    "action": "add",
+    "component": "pricing"
+   }
+  },
+  {
+   "words": "Rends le document plus aéré",
+   "kind": "doc",
+   "gold": {
+    "action": "restyle",
+    "style": {
+     "density": "airy"
+    }
+   }
+  },
+  {
+   "words": "Transforme la section 3 en frise",
+   "kind": "doc",
+   "gold": {
+    "action": "component",
+    "target": "b3",
+    "component": "timeline"
+   }
+  },
+  {
+   "words": "Mets les titres en Poppins",
+   "kind": "doc",
+   "gold": {
+    "action": "restyle",
+    "style": {
+     "font": "Poppins"
+    }
+   }
+  },
+  {
+   "words": "Change la couleur d'accent en turquoise",
+   "kind": "doc",
+   "gold": {
+    "action": "restyle",
+    "style": {
+     "accent": "#0D9488"
+    }
+   }
+  },
+  {
+   "words": "Ajoute une FAQ à la fin",
+   "kind": "doc",
+   "gold": {
+    "action": "add",
+    "component": "faq"
+   }
+  },
+  {
+   "words": "Corrige les fautes de la section 1",
+   "kind": "doc",
+   "gold": {
+    "action": "other",
+    "target": "b1"
+   }
+  },
+  {
+   "words": "Ajoute un encadré à retenir",
+   "kind": "doc",
+   "gold": {
+    "action": "add",
+    "component": "callout"
+   }
+  },
+  {
+   "words": "Change the colours: purple #6D28D9 and Poppins font",
+   "kind": "deck",
+   "gold": {
+    "action": "restyle",
+    "style": {
+     "accent": "#6D28D9",
+     "font": "Poppins"
+    }
+   }
+  },
+  {
+   "words": "Put slide 3 in two columns",
+   "kind": "deck",
+   "gold": {
+    "action": "relayout",
+    "target": "b3",
+    "layout": "columns"
+   }
+  },
+  {
+   "words": "Add a pricing section",
+   "kind": "deck",
+   "gold": {
+    "action": "add",
+    "component": "pricing"
+   }
+  },
+  {
+   "words": "Turn slide 3 into a timeline",
+   "kind": "deck",
+   "gold": {
+    "action": "component",
+    "target": "b3",
+    "component": "timeline"
+   }
+  },
+  {
+   "words": "Make it cleaner and more minimalist",
+   "kind": "deck",
+   "gold": {
+    "action": "restyle",
+    "style": {
+     "density": "airy"
+    }
+   }
+  },
+  {
+   "words": "Make the layout more compact",
+   "kind": "deck",
+   "gold": {
+    "action": "restyle",
+    "style": {
+     "density": "compact"
+    }
+   }
+  },
+  {
+   "words": "Main colour #1E3A8A",
+   "kind": "deck",
+   "gold": {
+    "action": "restyle",
+    "style": {
+     "accent": "#1E3A8A"
+    }
+   }
+  },
+  {
+   "words": "Use navy",
+   "kind": "deck",
+   "gold": {
+    "action": "restyle",
+    "style": {
+     "accent": "#1E3A5F"
+    }
+   }
+  },
+  {
+   "words": "Headings font: Source Serif 4",
+   "kind": "deck",
+   "gold": {
+    "action": "restyle",
+    "style": {
+     "font": "Source Serif 4"
+    }
+   }
+  },
+  {
+   "words": "Use the Inter font everywhere",
+   "kind": "deck",
+   "gold": {
+    "action": "restyle",
+    "style": {
+     "font": "Inter"
+    }
+   }
+  },
+  {
+   "words": "Use the Montserrat font",
+   "kind": "deck",
+   "gold": {
+    "action": "restyle",
+    "style": {
+     "font": "Poppins"
+    }
+   }
+  },
+  {
+   "words": "Put the picture on the left on slide 2",
+   "kind": "deck",
+   "gold": {
+    "action": "relayout",
+    "target": "b2",
+    "layout": "image-left"
+   }
+  },
+  {
+   "words": "Turn slide 1 into cards",
+   "kind": "deck",
+   "gold": {
+    "action": "component",
+    "target": "b1",
+    "component": "cards"
+   }
+  },
+  {
+   "words": "Turn slide 3 into a table",
+   "kind": "deck",
+   "gold": {
+    "action": "component",
+    "target": "b3",
+    "component": "table"
+   }
+  },
+  {
+   "words": "Add a gauge of the occupancy rate",
+   "kind": "deck",
+   "gold": {
+    "action": "add",
+    "component": "gauge"
+   }
+  },
+  {
+   "words": "Add a timeline",
+   "kind": "deck",
+   "gold": {
+    "action": "add",
+    "component": "timeline"
+   }
+  },
+  {
+   "words": "Add a team section",
+   "kind": "deck",
+   "gold": {
+    "action": "add",
+    "component": "team"
+   }
+  },
+  {
+   "words": "Use the night theme",
+   "kind": "deck",
+   "gold": {
+    "action": "restyle",
+    "style": {
+     "base": "night"
+    }
+   }
+  },
+  {
+   "words": "Apply my brand: #0B6E4F and #F2C14E",
+   "kind": "deck",
+   "gold": {
+    "action": "restyle",
+    "style": {
+     "accent": "#0B6E4F"
+    }
+   }
+  },
+  {
+   "words": "Put slide 1 in two columns",
+   "kind": "deck",
+   "gold": {
+    "action": "relayout",
+    "target": "b1",
+    "layout": "columns"
+   }
+  },
+  {
+   "words": "Shorten slide 2",
+   "kind": "deck",
+   "gold": {
+    "action": "other",
+    "target": "b2"
+   }
+  },
+  {
+   "words": "Expand the conclusion",
+   "kind": "deck",
+   "gold": {
+    "action": "other"
+   }
+  },
+  {
+   "words": "Translate everything into French",
+   "kind": "deck",
+   "gold": {
+    "action": "other"
+   }
+  },
+  {
+   "words": "Put the Analyse section in two columns",
+   "kind": "doc",
+   "gold": {
+    "action": "relayout",
+    "target": "b2",
+    "layout": "columns"
+   }
+  },
+  {
+   "words": "Put section 2 in two columns",
+   "kind": "doc",
+   "gold": {
+    "action": "relayout",
+    "target": "b2",
+    "layout": "columns"
+   }
+  },
+  {
+   "words": "Use the Source Serif 4 font",
+   "kind": "doc",
+   "gold": {
+    "action": "restyle",
+    "style": {
+     "font": "Source Serif 4"
+    }
+   }
+  },
+  {
+   "words": "Brand colours: #7F1D1D",
+   "kind": "doc",
+   "gold": {
+    "action": "restyle",
+    "style": {
+     "accent": "#7F1D1D"
+    }
+   }
+  },
+  {
+   "words": "Add a pricing table",
+   "kind": "doc",
+   "gold": {
+    "action": "add",
+    "component": "pricing"
+   }
+  },
+  {
+   "words": "Make the document more airy",
+   "kind": "doc",
+   "gold": {
+    "action": "restyle",
+    "style": {
+     "density": "airy"
+    }
+   }
+  },
+  {
+   "words": "Turn section 3 into a timeline",
+   "kind": "doc",
+   "gold": {
+    "action": "component",
+    "target": "b3",
+    "component": "timeline"
+   }
+  },
+  {
+   "words": "Put the headings in Poppins",
+   "kind": "doc",
+   "gold": {
+    "action": "restyle",
+    "style": {
+     "font": "Poppins"
+    }
+   }
+  },
+  {
+   "words": "Change the accent colour to teal",
+   "kind": "doc",
+   "gold": {
+    "action": "restyle",
+    "style": {
+     "accent": "#0D9488"
+    }
+   }
+  },
+  {
+   "words": "Add a FAQ at the end",
+   "kind": "doc",
+   "gold": {
+    "action": "add",
+    "component": "faq"
+   }
+  },
+  {
+   "words": "Fix the typos in section 1",
+   "kind": "doc",
+   "gold": {
+    "action": "other",
+    "target": "b1"
+   }
+  },
+  {
+   "words": "Make section 4 more formal",
+   "kind": "doc",
+   "gold": {
+    "action": "other",
+    "target": "b4"
+   }
+  },
+  {
+   "words": "Add a key takeaway callout",
+   "kind": "doc",
+   "gold": {
+    "action": "add",
+    "component": "callout"
+   }
+  },
+  {
+   "words": "Rewrite the introduction",
+   "kind": "doc",
+   "gold": {
+    "action": "other",
+    "target": "b1"
+   }
+  },
+  {
+   "words": "Make the conclusion shorter",
+   "kind": "doc",
+   "gold": {
+    "action": "other",
+    "target": "b4"
+   }
+  },
+  {
+   "words": "Delete slide 4",
+   "kind": "deck",
+   "gold": {
+    "action": "delete",
+    "target": "b4"
+   }
+  }
+ ]
+}

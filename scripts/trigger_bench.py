@@ -1028,6 +1028,35 @@ CANVAS_EDIT_NO = [
     ("Change le titre", False),
     ("plus court", False),
 ]
+# a deliverable is open: (words, its kind) the design hint must take as a change of its look or structure
+# (birds/canvas/intents.design_hint, then EditIntent: birds/canvas/intent.py) …
+CANVAS_DESIGN_YES = [
+    ("Change les couleurs : violet #6D28D9 et police Poppins", "deck"),
+    ("Mets les couleurs de ma marque", "deck"),
+    ("Mets la diapo 3 en deux colonnes", "deck"),
+    ("Mets la section Analyse sur deux colonnes", "doc"),
+    ("Ajoute une section tarifs", "code"),
+    ("Utilise la police Montserrat pour les titres", "doc"),
+    ("rends le tout plus épuré", "deck"),
+    ("police Poppins", "deck"),
+    ("Use navy and gold for the colours", "deck"),
+    ("Put slide 2 in two columns", "deck"),
+    ("Add a pricing section", "code"),
+    ("Transforme la partie planning en frise", "doc"),
+]
+# … and questions about colours or fonts, or other asks, it must leave alone
+CANVAS_DESIGN_NO = [
+    ("Quelle police pour un CV ?", "doc"),
+    ("c'est quoi Poppins", "deck"),
+    ("Quelles couleurs pour un logo de boulangerie ?", "deck"),
+    ("intègre une équipe", "code"),
+    ("Ne change pas les couleurs", "deck"),
+    ("What font should I use for a wedding invitation?", "doc"),
+    ("raccourcis la diapo 2", "deck"),
+    ("Mets un rappel dans mon agenda lundi à 9h", "deck"),
+    ("Résume ce document en trois points", "doc"),
+    ("Change les couleurs", "sheet"),  # a sheet has no design tokens
+]
 CANVAS_CODE_FROM_OFFICE = [("Écris un script Python qui envoie un mail avec smtplib.", "code")]
 CANVAS_OFFICE_NO = [q for q in OFFICE_NO if q not in dict(CANVAS_CODE_FROM_OFFICE)]
 NOW = datetime(2026, 11, 23, 10, 0, tzinfo=ZoneInfo("Europe/Paris"))
@@ -1330,6 +1359,11 @@ def canvas_edited(item) -> bool:
     return canvas_intents.edit_ask(q, "deck", shown=shown)
 
 
+def canvas_designed(item) -> bool:
+    q, kind = item
+    return canvas_intents.design_hint(q, kind)
+
+
 def calc_value(item) -> bool:
     """The calculator card fired and its exact facts contain the expected figure (NO items: it did not fire)."""
     from birds.harness import calc
@@ -1485,7 +1519,7 @@ def chart_edits_cross_no() -> list[str]:
         WEATHER_YES, CLOCK_YES, MAP_YES, MAP_YES2, COMPANY_FX_YES, EVENT_YES, IMAGES_YES, CARD_YES, STUDY_YES,
         OFFICE_AGENT_YES, AGENT_YES, bench_route.ROUTE_YES, bench_identifier.IDENT_YES, bench_plot.PLOT_YES,
         [q for q, _ in bench_finance.FINANCE_YES]) for q in lst]  # fmt: skip
-    canvas_edits = [q if isinstance(q, str) else q[0] for q in CANVAS_EDIT_YES + CANVAS_EDIT_NO]
+    canvas_edits = [q if isinstance(q, str) else q[0] for q in CANVAS_EDIT_YES + CANVAS_EDIT_NO + CANVAS_DESIGN_YES]
     return bench_charts.cross_no(brief_cross_no() + own, CHART_YES + CHART_YES2 + canvas_edits)
 
 
@@ -1696,6 +1730,7 @@ if __name__ == "__main__":
         ("maps_food", bench_maps.FOOD_ASK, bench_maps.PLACES_FOOD_NO, bench_maps.correct, bench_maps.food_touched),
         ("canvas", CANVAS_YES + CANVAS_CODE_FROM_OFFICE, CANVAS_NO + CANVAS_OFFICE_NO, canvas_opened, canvas_touched),
         ("canvas_edit", CANVAS_EDIT_YES, CANVAS_EDIT_NO, canvas_edited),
+        ("canvas_design", CANVAS_DESIGN_YES, CANVAS_DESIGN_NO, canvas_designed),
         # follow-ups on an open page, document or deck (owner's report 29/11/2026): edit it, never the team
         ("canvas_followups", bench_canvas_followups.FOLLOWUPS, [], bench_canvas_followups.followup_ok),
         ("canvas_ranges", bench_canvas_followups.RANGES, [], bench_canvas_followups.range_ok),
