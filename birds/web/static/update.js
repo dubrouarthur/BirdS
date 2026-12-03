@@ -57,7 +57,7 @@ export function moment() {
   const ver = state.stale;
   const store = session();
   if (!ver || !store || !U.safeToReload(hooks.snapshot())) return false;
-  if (!U.mayReload(store, ver) || !U.markReload(store, ver)) return false;
+  if (!U.mayReload(store, ver) || !U.markReload(store, ver, BAKED)) return false;
   reload();
   return true;
 }
@@ -74,7 +74,7 @@ export function beforeSend(text, convId) {
   } catch {
     return false;
   }
-  if (!U.markReload(store, ver)) {
+  if (!U.markReload(store, ver, BAKED)) {
     store.removeItem(RESEND);
     return false;
   }
@@ -84,8 +84,14 @@ export function beforeSend(text, convId) {
 
 /** « Recharger » (the line, a card waiting for the new version): asked by the person, always done. */
 export function reloadNow() {
+  // asked while an answer streams: it ends first (its turn is saved), then the page reloads
+  if (hooks.snapshot()?.busy) {
+    window.clearTimeout(reloadNow.wait);
+    reloadNow.wait = window.setTimeout(reloadNow, 500);
+    return;
+  }
   const store = session();
-  if (store && state.stale) U.markReload(store, state.stale);
+  if (store && state.stale) U.markReload(store, state.stale, BAKED);
   reload();
 }
 
@@ -147,7 +153,8 @@ export function needNote() {
   return h("p", { class: "update-need", role: "note" }, words("need"), " ", act());
 }
 
-/** The message a reload carried (beforeSend): its text, once, if the same conversation is open again; else null. */
+/** The message a reload carried (beforeSend), once: `send` when the same conversation is open again in time; else
+ * only its text, for the message box (never lost: the person sends it again); null when there is none. */
 export function takeResend(convId) {
   const store = session();
   if (!store) return null;
@@ -159,6 +166,6 @@ export function takeResend(convId) {
     return null;
   }
   if (!item || typeof item.text !== "string" || !item.text.trim()) return null;
-  if (Date.now() - Number(item.at || 0) > 120000 || (item.conv || "") !== (convId || "")) return null;
-  return item.text;
+  const send = Date.now() - Number(item.at || 0) <= 120000 && (item.conv || "") === (convId || "");
+  return { text: item.text, send };
 }

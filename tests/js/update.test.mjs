@@ -53,6 +53,31 @@ test("one automatic reload per version: the guard stops a loop", () => {
   assert.equal(markReload(silent, B), false);
 });
 
+test("a rollout answering old and new in turn never makes a tab reload back and forth", () => {
+  const C = "fedcba987654";
+  const s = memory();
+  // page A sees B: reloads once, from A for B
+  assert.equal(mayReload(s, B), true);
+  assert.equal(markReload(s, B, A), true);
+  // landed on an old instance (page A again), or on B seeing an old instance's A: neither reloads it again
+  assert.equal(mayReload(s, B), false);
+  assert.equal(mayReload(s, A), false);
+  // a real later deployment still does, once
+  assert.equal(mayReload(s, C), true);
+  assert.equal(markReload(s, C, B), true);
+  assert.equal(mayReload(s, C), false);
+  // whatever happens, a bounded number of automatic reloads per tab
+  for (const v of ["111111111111", "222222222222", "333333333333"]) markReload(s, v);
+  assert.equal(mayReload(s, "444444444444"), false);
+  // the guard an older page wrote (one version as text) still counts
+  const old = memory();
+  old.setItem("bird.reloadedFor", B);
+  assert.equal(mayReload(old, B), false);
+  assert.equal(mayReload(old, A), true);
+  old.setItem("bird.reloadedFor", "not json [");
+  assert.equal(mayReload(old, B), true);
+});
+
 test("a reload happens only when nothing is lost", () => {
   const idle = { busy: false, editing: false, dialog: false, temp: false, turns: 3, text: "", draftKept: true, files: 0 };
   assert.equal(safeToReload(idle), true);
@@ -60,7 +85,11 @@ test("a reload happens only when nothing is lost", () => {
   assert.equal(safeToReload({ ...idle, editing: true }), false);
   assert.equal(safeToReload({ ...idle, dialog: true }), false);
   assert.equal(safeToReload({ ...idle, temp: true }), false); // a temporary chat is never written to the browser
-  assert.equal(safeToReload({ ...idle, temp: true, turns: 0 }), true);
+  // even empty: the reload would open an ordinary chat, and the message sent next would be saved
+  assert.equal(safeToReload({ ...idle, temp: true, turns: 0 }), false);
+  assert.equal(safeToReload({ ...idle, view: "chat" }), true);
+  assert.equal(safeToReload({ ...idle, view: "studio" }), false); // an agent being edited
+  assert.equal(safeToReload({ ...idle, view: "settings" }), false);
   assert.equal(safeToReload({ ...idle, text: "Bonjour", draftKept: true }), true); // the saved draft comes back
   assert.equal(safeToReload({ ...idle, text: "Bonjour", draftKept: false }), false); // a new chat's text would go
   assert.equal(safeToReload({ ...idle, files: 1 }), false);

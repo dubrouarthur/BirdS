@@ -805,8 +805,9 @@ def test_static_payload_budget():
     # « Où chercher ? » (tooldown.js renderAskPlace + app.css .askp, owner's pizza report 02/12/2026) and the memory
     # consent pass (examples, inline turn-off, undo toast): measured 3075168; a page older than its deployment
     # (update.js, update-data.js loaded only once a newer version is seen; the line's rules in conversation.css; the
-    # version check in app.js: +15.7 kB raw, 03/12/2026): measured 3090850
-    assert total < 3094350, f"static payload is {total} bytes"
+    # version check in app.js: +15.7 kB raw, 03/12/2026): measured 3090850; its review (rollout guard, this tab's own
+    # conversation reopened, temporary chat kept: +3.3 kB raw): measured 3094165
+    assert total < 3097665, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

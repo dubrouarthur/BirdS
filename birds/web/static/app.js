@@ -4348,6 +4348,19 @@ function showComputerSettings() {
   document.getElementById("set-computer-title")?.focus({ preventScroll: true });
 }
 
+const REOPEN = "bird.reopen"; // the conversation open when the page reloaded for a newer version (sessionStorage)
+/** The conversation this tab had open before reloading for a newer version ("" a new chat), once; null: none. */
+function reloadedOn() {
+  try {
+    const item = JSON.parse(sessionStorage.getItem(REOPEN) || "null");
+    sessionStorage.removeItem(REOPEN);
+    if (item && typeof item.id === "string" && Date.now() - Number(item.at || 0) < 120000) return item.id;
+  } catch {
+    /* none */
+  }
+  return null;
+}
+
 /** A message the page reloaded for (update.js beforeSend): sent now, in the same conversation, once. */
 function resendAfterReload() {
   let waiting = false;
@@ -4358,11 +4371,15 @@ function resendAfterReload() {
   }
   if (!waiting) return;
   import("./update.js").then((m) => {
-    const text = m.takeResend(state.conv.turns.length ? state.conv.id : "");
-    if (!text) return;
-    input().value = text;
+    const item = m.takeResend(state.conv.turns.length ? state.conv.id : "");
+    if (!item) return;
+    const there = input().value; // the saved draft came back (it may be this very message)
+    if (item.send) input().value = item.text;
+    // too late, or another conversation opened: the message waits in the box, never lost, next to a draft
+    else if (there.trim() !== item.text.trim()) input().value = there.trim() ? `${there}\n\n${item.text}` : item.text;
     autosize();
-    send(text, { resumed: true });
+    if (item.send) send(item.text, { resumed: true });
+    else input().focus();
   }, () => {});
 }
 
@@ -4687,7 +4704,10 @@ async function init() {
       send(text);
   });
   state.convs = store.json("bird.convs", []).filter((c) => c && c.id);
-  const current = store.get("bird.current");
+  // a reload for a newer version (update.js) reopens this tab's own conversation, even a new chat: « bird.current » is
+  // shared by every tab and only follows conversations with turns
+  const reopen = reloadedOn();
+  const current = reopen === null ? store.get("bird.current") : reopen;
   state.conv = (current && loadConv(current)) || newConv();
   restoreKept(state.conv);
   if (!input().value) input().value = getDraft(state.conv); // a reload gives back what was typed and not sent
@@ -4785,13 +4805,22 @@ function sawVersion(ver, now = false) {
           busy: !!state.busy,
           editing: !!state.editing,
           dialog: !!document.querySelector("dialog[open]"),
+          view: state.view,
           temp: !!pz.isTemp(state.conv),
           turns: state.conv?.turns.length || 0,
           text: input().value,
           draftKept: !pz.isTemp(state.conv) && state.convs.some((c) => c.id === state.conv?.id),
           files: (state.conv?.attachments || []).filter((a) => !a.sent).length + readyImages().length,
         }),
-        beforeReload: () => state.conv && !state.editing && setDraft(state.conv, input().value),
+        beforeReload: () => {
+          if (state.conv && !state.editing) setDraft(state.conv, input().value);
+          try {
+            const id = state.conv?.turns.length ? state.conv.id : "";
+            sessionStorage.setItem(REOPEN, JSON.stringify({ id, at: Date.now() }));
+          } catch {
+            /* the shared « current » conversation opens */
+          }
+        },
         redraw: () => booted && T && renderConversation(),
         grew: () => booted && scrollToEnd(false), // the line made the dock taller: the end stays in view if it was
       });
@@ -4808,11 +4837,11 @@ function responseVersion(response) {
     /* no version: nothing to do */
   }
 }
-async function checkVersion() {
+async function checkVersion(now = true) {
   if (!BAKED || Date.now() - versionAt < 60000) return;
   versionAt = Date.now();
   try {
-    sawVersion((await (await fetch("/api/health", { cache: "no-store" })).json()).version, true);
+    sawVersion((await (await fetch("/api/health", { cache: "no-store" })).json()).version, now);
   } catch {
     /* the next time the tab is seen */
   }
@@ -4822,7 +4851,8 @@ document.addEventListener("visibilitychange", () => {
   if (state.stale && upd) upd.moment() || upd.offer();
   else checkVersion();
 });
-window.addEventListener("focus", () => booted && !state.stale && checkVersion());
+// the window focused again (a click back from another window): asked, but never a reload under that click (the line)
+window.addEventListener("focus", () => booted && !state.stale && checkVersion(false));
 
 /** « probing »: ask the health again every 1.5 s (20 s at most) until the server knows; then show the real state. */
 function settleProbe(tries = 13) {

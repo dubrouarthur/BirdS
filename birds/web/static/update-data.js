@@ -32,20 +32,43 @@ export function isStale(baked, seen) {
   return VERSION.test(String(baked || "")) && VERSION.test(String(seen || "")) && baked !== seen;
 }
 
-/** This tab has not reloaded for `ver` yet (storage blocked: never reload on our own, a loop could not be stopped). */
+// The versions this tab has reloaded from or for (sessionStorage, a JSON list; an older page wrote one version as
+// text). A rollout where instances answer with the old and the new version in turn (A, B, A…) can never make a tab
+// reload back and forth: once A → B has been done, neither A nor B reloads it again on its own; a later deployment C
+// still does. At most MAX_AUTO reloads per tab, whatever happens.
+const MAX_AUTO = 3;
+function reloaded(storage) {
+  const raw = storage.getItem(GUARD);
+  if (!raw) return [];
+  try {
+    const list = JSON.parse(raw);
+    if (Array.isArray(list)) return list.filter((v) => VERSION.test(String(v)));
+  } catch {
+    /* an older page's single version */
+  }
+  return VERSION.test(raw) ? [raw] : [];
+}
+
+/** This tab may reload on its own for `ver`: never reloaded from or for it, under the cap (storage blocked: never, a
+ * loop could not be stopped). */
 export function mayReload(storage, ver) {
   try {
-    return storage.getItem(GUARD) !== ver;
+    const list = reloaded(storage);
+    return !list.includes(ver) && list.length < MAX_AUTO * 2;
   } catch {
     return false;
   }
 }
 
-/** Remember the reload for `ver` before doing it; false when it cannot be remembered (then no automatic reload). */
-export function markReload(storage, ver) {
+/** Remember the reload from `baked` for `ver` before doing it; false when it cannot be remembered (then no
+ * automatic reload). */
+export function markReload(storage, ver, baked = "") {
   try {
-    storage.setItem(GUARD, ver);
-    return storage.getItem(GUARD) === ver;
+    const list = reloaded(storage);
+    for (const v of [baked, ver]) if (VERSION.test(String(v || "")) && !list.includes(v)) list.push(v);
+    const text = JSON.stringify(list);
+    storage.setItem(GUARD, text);
+    return storage.getItem(GUARD) === text;
   } catch {
     return false;
   }
@@ -53,12 +76,15 @@ export function markReload(storage, ver) {
 
 /**
  * Nothing is lost by reloading now: no answer streaming, no message box text that only lives in memory (a saved
- * conversation's draft is kept by the page; a new or temporary chat's is not), no temporary chat with turns (it is
- * never written to this browser), no question being edited, no dialog open.
+ * conversation's draft is kept by the page; a new or temporary chat's is not), no temporary chat (it is never written
+ * to this browser, and a reload would not reopen it), no question being edited, no dialog open, the chat on screen.
  */
 export function safeToReload(s) {
   if (!s || s.busy || s.editing || s.dialog) return false;
-  if (s.temp && s.turns > 0) return false;
+  // another page than the chat (settings, the studio's editor…): the person is busy there
+  if (s.view && s.view !== "chat") return false;
+  // a temporary chat, even empty: a reload would open an ordinary one, and a message sent then would be saved
+  if (s.temp) return false;
   if (String(s.text || "").trim() && !s.draftKept) return false;
   if (s.files > 0) return false; // attachments picked and not sent
   return true;

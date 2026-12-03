@@ -13,7 +13,9 @@
 //      drawing of that past turn appears; no line any more;
 //   3. a CDN still serving the old page after the reload: no second reload (one per version), the line instead;
 //   4. a message sent from a stale page: the page reloads first and sends it right after, with the drawing card;
-//   5. English: the same line in English. Screenshots at 1440 and 360 px, light and dark. No third-party request, no CSP
+//   5. English: the same line in English;
+//   6. a message typed in a new chat: the reload reopens that new chat (never the last saved one) and sends it there;
+//   7. a rollout answering old and new versions in turn: one reload, never back and forth. Screenshots at 1440 and 360 px, light and dark. No third-party request, no CSP
 //      or page error, no horizontal scroll.
 const { chromium } = require("playwright");
 const path = require("path");
@@ -193,6 +195,61 @@ async function clean(page, what) {
     check(label.includes("Dessin"), `send: the step has its label (${label})`);
     await clean(page, "send");
     await page.screenshot({ path: path.join(OUT, "update-sent-360-light.png") });
+    await ctx.close();
+  }
+
+  // 6. a message typed in a new chat of a stale page (another conversation was the last one with turns): the reload
+  //    reopens the new chat, not that conversation, and the message goes there
+  {
+    console.log("case new chat");
+    const { ctx, page, server } = await open(browser, real);
+    await ask(page, "Bonjour");
+    server.ver = real;
+    server.oldIndex = false;
+    await ask(page, "Bonjour encore");
+    await page.locator("#btn-new").first().click();
+    await page.waitForTimeout(400);
+    check(!(await page.locator(".turn").count()), "new chat: empty");
+    const loads = page.loads;
+    await page.locator("#composer-input").fill("Dessine un chat");
+    await page.locator("#btn-send").click();
+    await page.waitForTimeout(800);
+    await page.waitForLoadState("load");
+    await page.waitForFunction(() => document.body?.classList.contains("ready"));
+    await page.waitForFunction(() => document.querySelectorAll(".turn .widgets .dr-svg").length > 0, null, { timeout: 30000 });
+    check(page.loads === loads + 1, "new chat: the page reloaded before sending");
+    const n = await page.locator(".turn").count();
+    check(n === 2, `new chat: sent in the new chat, not in the earlier one (${n} turns)`);
+    check(!(await page.locator("#composer-input").inputValue()), "new chat: the message box is empty (sent once)");
+    await clean(page, "new chat");
+    await ctx.close();
+  }
+
+  // 7. a rollout where instances answer old and new in turn: one reload, never back and forth
+  {
+    console.log("case rollout");
+    const { ctx, page, server } = await open(browser, real);
+    await ask(page, "Bonjour");
+    server.ver = real;
+    server.oldIndex = false;
+    await ask(page, "Bonjour encore");
+    const loads = page.loads;
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await page.waitForTimeout(800);
+    await page.waitForFunction(() => document.body?.classList.contains("ready"));
+    await page.waitForTimeout(800);
+    check(page.loads === loads + 1, "rollout: reloaded once for the new version");
+    server.ver = OLD; // an old instance answers the new page's health
+    await page.reload().catch(() => {}); // a person's own reload: the new page, an old instance answering
+    await page.waitForFunction(() => document.body?.classList.contains("ready"));
+    await page.waitForTimeout(1200);
+    const after = page.loads;
+    for (let i = 0; i < 3; i++) {
+      await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+      await page.waitForTimeout(700);
+    }
+    check(page.loads === after, `rollout: an old instance's answer never reloads the page back (${page.loads - after})`);
+    await clean(page, "rollout");
     await ctx.close();
   }
 
