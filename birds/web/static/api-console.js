@@ -90,6 +90,11 @@ export async function renderApiConsole() {
   if (owner !== undefined && owner !== who) forget();
   owner = who;
   const mine = ++seq;
+  const early = D.healthView(state.health);
+  if (early) {
+    S.v = early;
+    return paint();
+  }
   if (!S.v) root.replaceChildren(h("p", { class: "hint", role: "status", text: t("apic.loading") }));
   const r = await getJSON(BASE);
   if (mine !== seq) return;
@@ -150,6 +155,9 @@ function head() {
 function body() {
   const v = S.v;
   if (v.view === "hidden") return [h("p", { class: "hint", text: t("apic.hidden") })];
+  if (v.view === "no_accounts")
+    return [h("div", { class: "apic-card apic-gate" }, h("h3", { text: t("apic.noaccounts.title") }),
+      h("p", { class: "apic-muted", text: t("apic.noaccounts.text") }))];  // the documentation: the links above
   if (v.view === "down")
     return [h("div", { class: "apic-card" }, h("p", { text: t("apic.down") }),
       button("btn-outline btn-small btn-natural", "retry", t("apic.retry"), () => renderApiConsole()))];  // prettier-ignore
@@ -223,9 +231,16 @@ function tile(label, value, sub, cls = "") {
     sub && h("span", { class: "apic-tile-sub", text: sub }));  // prettier-ignore
 }
 
+/** Under the balance, what it buys at least (the extraction example's hold, the most such a call can cost); the beta
+ *  pricing is already said in the header line above (audit 4). */
+function balanceSub() {
+  const n = D.atLeastCalls(S.v.balance, S.v.examples?.extract);
+  return n === null ? null : t(n === 1 ? "apic.balance.sub.one" : "apic.balance.sub", { n: fmtInt(n) });
+}
+
 function overview() {
   const u = S.usage;
-  const tiles = h("div", { class: "apic-tiles" }, tile(t("apic.balance"), credits(S.v.balance), t("apikeys.pricing"), "is-balance"));
+  const tiles = h("div", { class: "apic-tiles" }, tile(t("apic.balance"), credits(S.v.balance), balanceSub(), "is-balance"));
   if (u && u !== "down") {
     tiles.append(
       tile(t("apic.stat.today"), credits(u.today.credits), calls(u.today.calls)),
@@ -489,7 +504,7 @@ async function refreshCalls() {
 
 function creditsPanel() {
   const out = [
-    h("div", { class: "apic-tiles" }, tile(t("apic.balance"), credits(S.v.balance), t("apikeys.pricing"), "is-balance")),
+    h("div", { class: "apic-tiles" }, tile(t("apic.balance"), credits(S.v.balance), balanceSub(), "is-balance")),
     h("p", { class: "apic-muted", text: t("apic.ledger.explain") }),
   ];
   const L = S.ledger;

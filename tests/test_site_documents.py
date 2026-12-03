@@ -66,7 +66,7 @@ def test_code_sample_is_the_api_contract(lang):
     assert req.startswith("curl https://www.askbird.io/api/v1/documents/extract \\")  # the real address (02/12)
     assert '-H "Authorization: Bearer $BIRD_API_KEY"' in req and '"Content-Type: application/json"' in req
     body = re.search(r"-d '(.*)'$", req, re.S).group(1)
-    body = body.replace("'\"$(base64 -w0 facture.pdf)\"'", "B64")
+    body = body.replace("'\"$(base64 < facture.pdf | tr -d '\\n')\"'", "B64")
     sent = json.loads(body)
     assert sent["files"] == [{"name": "facture.pdf", "data": "B64"}]
     assert sent["schema"]["required"] == ["numero", "total_ttc", "date_echeance"]
@@ -88,7 +88,7 @@ def test_code_sample_is_the_api_contract(lang):
 def _page_request(lang: str = "fr") -> dict:
     req = h.unescape(re.findall(r"<pre [^>]*><code>(.*?)</code></pre>", text(DOCS[lang]), re.S)[0])
     body = re.search(r"-d '(.*)'$", req, re.S).group(1)
-    return json.loads(body.replace("'\"$(base64 -w0 facture.pdf)\"'", "B64"))
+    return json.loads(body.replace("'\"$(base64 < facture.pdf | tr -d '\\n')\"'", "B64"))
 
 
 def test_sample_is_the_recorded_api_output_on_the_test_invoice():

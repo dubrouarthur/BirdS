@@ -79,7 +79,7 @@
     <div class="code-ex">
       <figure class="code-fig reveal"><figcaption class="code-cap">Requête : numéro, total, IBAN et échéance d’une facture</figcaption><pre class="code" tabindex="0" aria-label="Requête curl"><code>curl https://www.askbird.io/api/v1/documents/extract \
   -H "Authorization: Bearer $BIRD_API_KEY" -H "Content-Type: application/json" \
-  -d '{"files":[{"name":"facture.pdf","data":"'"$(base64 -w0 facture.pdf)"'"}],
+  -d '{"files":[{"name":"facture.pdf","data":"'"$(base64 &lt; facture.pdf | tr -d '\n')"'"}],
        "schema":{"type":"object","properties":{"numero":{"type":"string"},"total_ttc":{"type":"number"},
                  "iban":{"type":["string","null"]},"date_echeance":{"type":["string","null"]}},
                  "required":["numero","total_ttc","date_echeance"]}}'</code></pre></figure>

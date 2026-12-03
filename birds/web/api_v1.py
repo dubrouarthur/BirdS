@@ -115,6 +115,41 @@ def lang_of(request: Request, body_lang: str | None = None) -> str:
     return "en" if al.startswith("en") else "fr"
 
 
+def validation_message(err: dict, loc: str) -> tuple[str, str]:
+    """A body validation error (Pydantic) as (fr, en): the API answers in the caller's language, French by default,
+    never Pydantic's English (« Field required ») next to a French « Clé d'API manquante » (audit 4)."""
+    kind = str(err.get("type") or "")
+    ctx = err.get("ctx") or {}
+    field = loc or "body"
+    n = ctx.get("max_length", ctx.get("min_length", ctx.get("le", ctx.get("ge", ctx.get("lt", ctx.get("gt", ""))))))
+    if kind == "missing":
+        return f"{field} est obligatoire", f"{field} is required"
+    if kind == "string_too_long":
+        return f"{field} dépasse {n} caractères", f"{field} is longer than {n} characters"
+    if kind == "string_too_short":
+        return f"{field} doit compter au moins {n} caractère(s)", f"{field} must have at least {n} character(s)"
+    if kind == "too_long":
+        return f"{field} compte plus de {n} éléments", f"{field} has more than {n} items"
+    if kind == "too_short":
+        return f"{field} doit compter au moins {n} élément(s)", f"{field} must have at least {n} item(s)"
+    if kind in ("literal_error", "enum"):
+        allowed = str(ctx.get("expected", ""))[:120]
+        return f"{field} doit valoir {allowed}", f"{field} must be {allowed}"
+    if kind in ("less_than_equal", "less_than"):
+        return f"{field} vaut au plus {n}", f"{field} is at most {n}"
+    if kind in ("greater_than_equal", "greater_than"):
+        return f"{field} vaut au moins {n}", f"{field} is at least {n}"
+    types = {"string": ("une chaîne", "a string"), "int": ("un entier", "an integer"),
+             "float": ("un nombre", "a number"), "bool": ("un booléen", "a boolean"),
+             "list": ("une liste", "a list"), "dict": ("un objet", "an object"), "model": ("un objet", "an object")}
+    for key, (fr, en) in types.items():
+        if kind.startswith(key + "_") or kind == key:
+            return f"{field} doit être {fr}", f"{field} must be {en}"
+    if kind == "json_invalid":
+        return "le corps n'est pas un JSON valide", "the body is not valid JSON"
+    return f"{field} : valeur non valide", f"{field}: invalid value"
+
+
 def envelope(fail: ApiFail, rid: str, lang: str) -> dict:
     if isinstance(fail.message, tuple):  # (fr, en) written for this very case
         fr, en = fail.message
@@ -1085,13 +1120,15 @@ def mount(app, s, *, check_image, apply_carbon, client_ip=None) -> Api:
             loc = "".join(f"[{p}]" if isinstance(p, int) else (f".{p}" if i else str(p))
                           for i, p in enumerate(err.get("loc") or ()))  # fmt: skip
             if err.get("type") == "extra_forbidden":
-                raise ApiFail(400, "unsupported_parameter", f"{loc} is not a parameter of this route", param=loc) from None
+                raise ApiFail(400, "unsupported_parameter", (f"{loc} n'est pas un paramètre de cette route",
+                                                             f"{loc} is not a parameter of this route"), param=loc) from None
+            said = validation_message(err, loc)  # (fr, en): the envelope picks the caller's language
             if err.get("type") in ("too_long",) and str(loc).endswith(("files", "images")):
                 code = "too_many_files" if loc.endswith("files") else "too_many_images"
-                raise ApiFail(413, code, str(err.get("msg"))[:200], param=loc) from None
+                raise ApiFail(413, code, said, param=loc) from None
             if err.get("type") == "string_too_long" and loc.endswith((".data", ".text", "content")):
-                raise ApiFail(413, "file_too_large", str(err.get("msg"))[:200], param=loc) from None
-            raise ApiFail(400, "invalid_value", str(err.get("msg"))[:200], param=loc or None) from None
+                raise ApiFail(413, "file_too_large", said, param=loc) from None
+            raise ApiFail(400, "invalid_value", said, param=loc or None) from None
 
     async def run_route(request: Request, route: str, build) -> Response:
         rid, t0 = new_id("req"), time.monotonic()

@@ -28,7 +28,7 @@ documents ni les réponses (section 12).
 ```bash
 curl https://<app>/api/v1/documents/extract \
   -H "Authorization: Bearer $BIRD_API_KEY" -H "Content-Type: application/json" \
-  -d '{"files":[{"name":"facture.pdf","data":"'"$(base64 -w0 facture.pdf)"'"}],
+  -d '{"files":[{"name":"facture.pdf","data":"'"$(base64 < facture.pdf | tr -d '\n')"'"}],
        "schema":{"type":"object","properties":{"numero":{"type":"string"},"total_ttc":{"type":"number"}},"required":["numero","total_ttc"]}}'
 ```
 
@@ -156,7 +156,7 @@ est vérifiée **et** que chaque nombre de la réponse figure sur une page cité
 
 ```bash
 curl https://<app>/api/v1/documents/ask -H "Authorization: Bearer $BIRD_API_KEY" -H "Content-Type: application/json" \
-  -d '{"files":[{"name":"contrat.pdf","data":"'"$(base64 -w0 contrat.pdf)"'"}],"question":"Quelle est la durée du contrat ?"}'
+  -d '{"files":[{"name":"contrat.pdf","data":"'"$(base64 < contrat.pdf | tr -d '\n')"'"}],"question":"Quelle est la durée du contrat ?"}'
 ```
 
 ### `POST /api/v1/documents/summarize`
@@ -377,7 +377,7 @@ nor the answers (section 12).
 ```bash
 curl https://<app>/api/v1/documents/extract \
   -H "Authorization: Bearer $BIRD_API_KEY" -H "Content-Type: application/json" \
-  -d '{"files":[{"name":"invoice.pdf","data":"'"$(base64 -w0 invoice.pdf)"'"}],
+  -d '{"files":[{"name":"invoice.pdf","data":"'"$(base64 < invoice.pdf | tr -d '\n')"'"}],
        "schema":{"type":"object","properties":{"number":{"type":"string"},"total":{"type":"number"}},"required":["number","total"]}}'
 ```
 

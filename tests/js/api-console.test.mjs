@@ -121,7 +121,7 @@ test("snippets: the person's base URL, the key from the environment, every route
       if (ex !== "chat") assert.ok(code.includes(".pdf"), "a file is sent");
     }
   const curl = D.snippet("extract", "curl", BASE);
-  const json = curl.split("-d '")[1].replace(/'$/, "").replace(`"'"$(base64 -w0 facture.pdf)"'"`, '"QQ=="');
+  const json = curl.slice(curl.indexOf("-d '") + 4).replace(/'$/, "").replace(`"'"$(base64 < facture.pdf | tr -d '\\n')"'"`, '"QQ=="');
   const body = JSON.parse(json);
   assert.equal(body.schema.type, "object");
   assert.equal(body.files[0].name, "facture.pdf");
@@ -151,4 +151,24 @@ test("FR/EN parity, every code has its sentence, no price", () => {
   for (const ex of D.EXAMPLES) assert.ok(API_CONSOLE_STRINGS.fr[`apic.ex.${ex}.text`], ex);
   for (const lang of ["fr", "en"])
     for (const [k, v] of Object.entries(API_CONSOLE_STRINGS[lang])) assert.ok(!/€|\$\d|EUR|USD/.test(v), `${lang} ${k} names a price`);
+});
+
+test("the API open without accounts: no menu entry, a true line with the documentation, no 404 call (audit 4)", () => {
+  assert.equal(D.navShown({ api: { enabled: true }, accounts: false }), false);
+  assert.equal(D.navShown({ api: { enabled: true }, accounts: true }), true);
+  assert.equal(D.navShown({ api: { enabled: false }, accounts: true }), false);
+  assert.deepEqual(D.healthView({ api: { enabled: true }, accounts: false, site_url: "/a-propos/" }),
+    { view: "no_accounts", docs: "/a-propos/documents", openapi: "/a-propos/assets/bird-api-openapi.json" });
+  assert.deepEqual(D.healthView({ api: { enabled: true }, accounts: false, site_url: null }), { view: "no_accounts", docs: null, openapi: null });
+  assert.equal(D.healthView({ api: { enabled: true }, accounts: true }), null);
+  assert.equal(D.healthView({ api: { enabled: false }, accounts: false }), null);
+  assert.equal(D.healthView(null), null);
+});
+
+test("the balance says what it buys at least, at the extraction hold (audit 4)", () => {
+  assert.equal(D.atLeastCalls(1000, 120), 8);
+  assert.equal(D.atLeastCalls(120, 120), 1);
+  assert.equal(D.atLeastCalls(50, 120), null);
+  assert.equal(D.atLeastCalls(1000, 0), null);
+  assert.equal(D.atLeastCalls(null, null), null);
 });

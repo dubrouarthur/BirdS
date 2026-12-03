@@ -12,6 +12,18 @@ export const PERIODS = [7, 30, 90];
 const int = (v) => (Number.isFinite(Number(v)) ? Math.max(0, Math.floor(Number(v))) : 0);
 const isUuid = (v) => typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 
+/** Before any call, from /api/health: the API open without accounts (BIRD_API_ENABLED, no Supabase) has no console to
+ *  show, but its keys work. A true line and the way on (the documentation, the OpenAPI spec when the site is served),
+ *  never « not open » (audit 4); null: ask the server (GET /api/account/api). */
+export function healthView(health) {
+  if (!health?.api?.enabled || health.accounts) return null;
+  const site = typeof health.site_url === "string" && health.site_url.startsWith("/");
+  return { view: "no_accounts", docs: site ? "/a-propos/documents" : null, openapi: site ? "/a-propos/assets/bird-api-openapi.json" : null };
+}
+
+/** The menu's « API » entry: only where the console can be used (the API open, and accounts to hold its keys). */
+export const navShown = (health) => !!(health?.api?.enabled && health?.accounts);
+
 /** The console's view from GET /api/account/api: hidden, signed_out, none, requested, enabled, down. */
 export function consoleView(status, body) {
   if (status === 404) return { view: "hidden" };
@@ -189,7 +201,7 @@ export function snippet(ex, lang, base, uiLang = "fr") {
   if (lang === "curl") {
     // one top-level field per line; the file goes in as base64 from the shell
     const fields = Object.entries(body).map(([k, v]) => `    ${JSON.stringify(k)}: ${JSON.stringify(v)}`).join(",\n");
-    const json = `{\n${fields}\n  }`.replace('"<BASE64>"', `"'"$(base64 -w0 ${file})"'"`);
+    const json = `{\n${fields}\n  }`.replace('"<BASE64>"', `"'"$(base64 < ${file} | tr -d '\\n')"'"`);
     return [`curl ${url} \\`, '  -H "Authorization: Bearer $BIRD_API_KEY" \\', '  -H "Content-Type: application/json" \\',
       `  -d '${json}'`].join("\n");  // prettier-ignore
   }
@@ -274,4 +286,11 @@ export function errorCode(body) {
   const code = body?.detail?.code || body?.error?.code || "";
   return ["beta_required", "too_many_keys", "rate_limited", "insufficient_credits", "no_confirm", "daily_cap",
     "model_unavailable", "unavailable", "billing_unavailable", "api_disabled"].includes(code) ? code : "";  // prettier-ignore
+}
+
+/** How many calls a balance pays for at least, each at its hold (its most): null when nothing to say. */
+export function atLeastCalls(balance, hold) {
+  const b = int(balance);
+  const c = int(hold);
+  return c > 0 && b >= c ? Math.floor(b / c) : null;
 }

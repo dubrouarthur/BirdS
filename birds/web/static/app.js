@@ -1350,7 +1350,8 @@ function updateTop() {
   // a phone shows the state as a dot on this button only when there is something to know: its name says it too
   $("btn-menu").setAttribute("aria-label", cls && cls !== "is-ready" ? `${t("nav.menu")} · ${said}` : t("nav.menu"));
   syncStatusLine(ms);
-  $("nav-api-item").hidden = !state.health?.api?.enabled; // « Bird API »: only where the deployment opens the API
+  // « Bird API »: only where the deployment opens the API and its accounts (the console holds a person's keys)
+  $("nav-api-item").hidden = !(state.health?.api?.enabled && state.health?.accounts);
   const deliv = allDeliverables(state.conv);
   $("btn-deliverables").hidden = !deliv.length || state.view !== "chat";
   $("deliverables-n").textContent = deliv.length ? String(deliv.length) : "";

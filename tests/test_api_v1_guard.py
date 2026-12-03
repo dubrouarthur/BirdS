@@ -149,3 +149,19 @@ def test_logs_never_carry_the_key_its_hash_or_content(capsys):
     assert '"event": "api"' in out
     for secret in (key, key_hash("pepper-for-tests", key), "SECRET-CONTENT-42", "META-99"):
         assert secret not in out
+
+
+def test_validation_errors_speak_the_caller_language():
+    """A body validation error in French by default, in English on Accept-Language: en (audit 4); code and param
+    unchanged."""
+    app, key = make_app(_ok_backend())
+    with TestClient(app) as c:
+        fr = c.post("/api/v1/documents/ask", json={"question": "x"}, headers=auth(key))
+        en = c.post("/api/v1/documents/ask", json={"question": "x"}, headers={**auth(key), "Accept-Language": "en"})
+        extra = c.post("/api/v1/run", json={**RUN, "temperature": 1}, headers=auth(key))
+    assert fr.status_code == en.status_code == 400
+    a, b = fr.json()["error"], en.json()["error"]
+    assert a["code"] == b["code"] == "invalid_value" and a["param"] == b["param"] == "files"
+    assert a["message"] == "files est obligatoire" and b["message"] == "files is required"
+    assert "Field required" not in fr.text
+    assert code(extra) == "unsupported_parameter" and "n'est pas un paramètre" in extra.json()["error"]["message"]
