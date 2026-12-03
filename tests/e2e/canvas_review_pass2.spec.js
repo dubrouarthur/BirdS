@@ -121,6 +121,17 @@ async function flow(browser, options, scheme, tag) {
   check((await lastHasCard(page)) > 0, `${tag}: the new version is shown`);
   const c3 = await chips(page);
   check(c3.length >= 2 && c3.length <= 3, `${tag}: 2-3 next steps after the cover (${c3.join(" | ")})`);
+  if (!(await phone(page))) {
+    // the panel goes back to the cover, whose picture is a new one (contre-revue: the demo gave it the id of the old
+    // one, nothing changed on screen and the panel stayed on the last slide)
+    await page.waitForTimeout(900);
+    const top = await page.evaluate(() => {
+      const c = document.querySelector("#canvas .cv-cover")?.getBoundingClientRect();
+      const b = document.querySelector("#canvas .cv-body")?.getBoundingClientRect();
+      return c && b ? c.top - b.top : null;
+    });
+    check(top !== null && top > -40 && top < 200, `${tag}: the panel shows the cover again (${top})`);
+  }
   await shot(page, `pass2-${tag}-3-cover.png`);
   if ((await phone(page)) && !(await page.locator("#canvas:not([hidden])").count())) await openReady(page);
 

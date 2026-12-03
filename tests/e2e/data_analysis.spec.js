@@ -131,6 +131,14 @@ async function send(page, text) {
       continue;
     }
     // audit 03/12/2026 #37: the asked analysis and 2-3 other angles, never the same chart again
+    // audit #38: every column card whole, nothing past its border (contre-revue: the date range ran 15 px out at 360)
+    const spill = await card.evaluate((c) =>
+      [...c.querySelectorAll(".dk-col")].filter((col) => {
+        const r = col.getBoundingClientRect();
+        return [...col.querySelectorAll("*")].some((e) => e.getBoundingClientRect().right > r.right + 0.5);
+      }).length,
+    );
+    if (spill) problems.push(`${name}: ${spill} column card(s) with content past their border`);
     const chips = await card.locator(".dk-chip").count();
     if (chips < 3 || chips > 4) problems.push(`${name}: ${chips} analysis chips (the asked one + 2-3 expected)`);
     const chipLabels = await card.locator(".dk-chip").allInnerTexts();

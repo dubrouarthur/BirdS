@@ -84,3 +84,20 @@ cycling ») : le sujet annoncé par « about / on / sur » est gardé tel quel ;
 E2E (démo, 1280 et 360 px, clair et sombre) : `canvas_review_pass2.spec.js` 60 / 60, `one_disclosure.spec.js`
 32 / 32, `data_analysis.spec.js` et `slide_numbers.spec.js` verts. `canvas_review_pass2` a manqué 1 fois sur 4
 lancements sur téléphone à l'ouverture du tout premier deck (attente de la feuille, avant toute consigne de cette passe).
+
+## Contre-revue (même jour)
+
+Faux déclenchements et régressions trouvés sur la 2e passe, corrigés, avec tests (`tests/test_canvas_review_pass2.py`,
+`tests/test_canvas_subject.py`, e2e `canvas_review_pass2` et `data_analysis`).
+
+| Jeu | Avant contre-revue | Après |
+|---|---|---|
+| Phrases ordinaires prises pour un déplacement de diapo (date « le 15 en 16 », rendez-vous, tableau Excel, liste), sheet fermé | 5/5 prises | 0/5 |
+| « à la fin de la diapo 3 », « en fin de compte », « at the end of the methods part » placés en dernière diapo | 3/3 | 0/3 |
+| Légende, position, taille de la photo de couverture lues comme une nouvelle recherche | 3/3 | 0/3 |
+| « Mets une photo de tramway en couverture » : sujet de la recherche gardé | 0/2 | 2/2 |
+| Démo : nouvelle couverture avec un id neuf (l'ancien « g1 » était repris, panneau resté sur la dernière diapo) | 0/1 | 1/1 |
+| Fiches de colonnes entières (contenu hors bordure) à 360 / 1280 | 1 / 3 débordent | 0 / 0 |
+| Titres : « Write a word game », « guide to Python », « présentation complète sur Rome », « on AI », « sur l'IA » | 0/5 | 5/5 |
+
+Bancs : déclenchements 14355/14355, numéros de diapos 55/55 cible, 55/55 dit, 9/9.

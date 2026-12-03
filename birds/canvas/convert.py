@@ -180,7 +180,7 @@ _KIND = (r"(?:pitch[\s-]deck|landing[\s-]page|note\s+de\s+(?:cadrage|synth[èe]s
          r"brief|website|page|dashboard|form|game|calculator|converter)")
 # a word before the deliverable's name: « a short report », « a detailed Word report », « une petite note »
 _ADJ = (r"(?:petite?s?|courte?s?|nouvelle?s?|nouveaux?|simple|short|brief|quick|detailed|full|complete|new|summary|"
-        r"word|one[\s-]page)")
+        r"one[\s-]page|word(?=\s+(?:document|report|rapport|note|letter|lettre|memo|brief)\b))")  # « a word game » keeps it
 # who the deliverable is for, not what it is about: « … pour des lycéens », « … pour le comité de direction »
 _AUDIENCE = (r"(?:lyc[ée]ens|[ée]l[èe]ves|[ée]tudiants|enfants|[ée]lus?|conseil|comit[ée]|direction|investisseurs|"
              r"clients|nouveaux\s+arrivants|[ée]quipe|coll[èe]gues|managers?|board|students|investors|team)")
@@ -209,6 +209,11 @@ def subject(words: str) -> str:
     if kind:
         s = s[kind.end():].strip()
         s = re.sub(r"^(?:qui|that|which)\s+\S+\s+", "", s, flags=re.I)  # « une présentation qui compare … »
+        # « une présentation complète sur Rome », « a guide to Python »: the word after the name is not the subject
+        s = re.sub(r"^(?:compl[èe]te?s?|d[ée]taill[ée]e?s?|courte?s?|rapide?s?|synth[ée]tiques?)\s+(?=(?:sur|de|du|des|"
+                   r"d['’]|concernant|pour)\b)", "", s, flags=re.I)  # fmt: skip
+        if re.search(r"(?:guide|introduction|intro)$", kind.group(0), re.I):
+            s = re.sub(r"^to\s+(?=\S)", "on ", s, flags=re.I)
     of = re.match(r"^(?:de|du|des|d['’]|of)\s*(?=\S)", s, re.I) if kind else None
     s = re.sub(rf"^(?:de|en|of|in|with)\s+{_COUNT}\s+{_UNIT}\b\s*", "", s, flags=re.I)
     # « a report for the board about cycling »: the audience said first is not the subject either
@@ -228,7 +233,7 @@ def subject(words: str) -> str:
                  rf"[,;.!?])",
                  s, flags=re.I)[0]  # fmt: skip
     s = s.strip(" ,;:-?!")
-    if kind and (not s or not re.search(r"[A-Za-zÀ-ÿ]{3}", s) or len(s.split()) == 1 and s.islower()
+    if kind and (not s or not re.search(r"[A-Za-zÀ-ÿ]{2}" if topic else r"[A-Za-zÀ-ÿ]{3}", s) or len(s.split()) == 1 and s.islower()
                  and not topic):  # fmt: skip
         # « une application kanban », « une calculatrice simple »: the deliverable is the subject
         s = (kind.group(0) + (" " + of.group(0).strip() + (" " if of.group(0).strip()[-1] not in "'’" else "")

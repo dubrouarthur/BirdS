@@ -675,9 +675,11 @@ def resolve(doc: dict, find, limit: int = 4, deadline: float | None = None, work
             src = ((doc.get("media") or {}).get(mid) or {}).get("source")
             exclude.append(src or mid)  # a drawn illustration has no source: its id is enough
         n = 1
-        while f"w{n}" in used:
+        # the demo draws « g<n> » for « w<n> » (``finder``): neither may be taken, or « une autre image » would get
+        # the id of the picture it replaces and the browser would keep showing that one (contre-revue 03/12/2026)
+        while f"w{n}" in used or f"g{n}" in used:
             n += 1
-        used.add(f"w{n}")
+        used.update((f"w{n}", f"g{n}"))
         job = (q, exclude, f"w{n}", [p])
         jobs.append(job)
         if not p.get("exclude"):

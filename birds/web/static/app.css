@@ -10435,6 +10435,8 @@ span.wx-tile {
 }
 .dk-col {
   display: grid;
+  /* one track no wider than the card: a long range ends in an ellipsis, never past the border */
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
   inline-size: 168px;
   padding: 9px 10px;
@@ -10838,6 +10840,7 @@ span.wx-tile {
   }
   .dk-col-stat {
     max-inline-size: 100%;
+    white-space: normal; /* the whole range or figure, on two lines if it must */
   }
   .dk-scroll {
     max-block-size: 340px;

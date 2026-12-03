@@ -131,3 +131,14 @@ def test_the_title_is_the_requests_subject(ask, want):
 @pytest.mark.parametrize("ask,want", EN_CASES, ids=[c[0][:40] for c in EN_CASES])
 def test_a_one_word_subject_is_never_glued_to_the_deliverable(ask, want):
     assert convert.subject(ask) == want
+
+
+@pytest.mark.parametrize("words,want", [
+    ("Write a word game", "Word game"),  # « word » is a Word document only before a document's name
+    ("Give me a quick guide to Python", "Python"),
+    ("Je voudrais une présentation complète sur Rome", "Rome"),
+    ("Write a report on AI", "AI"),
+    ("Fais un document Word sur l'IA", "L'IA"),
+])  # fmt: skip
+def test_counter_review_titles(words, want):
+    assert convert.subject(words) == want

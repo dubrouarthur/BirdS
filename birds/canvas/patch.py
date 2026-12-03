@@ -410,6 +410,13 @@ _THEME_NAME = re.compile(
 _IMAGE_WORD = re.compile(r"\b(?:images?|photos?|illustrations?|visuels?|pictures?|picture)\b", re.I)
 _REPLACE = re.compile(r"\b(?:remplace[rz]?|change[rz]?|modifie[rz]?|autre|nouvelle|replace|swap|another|different)\b",
                       re.I)  # fmt: skip
+# what a picture has besides itself: a caption, a place, a size, a filter. « Change la légende de la photo de
+# couverture », « mets l'image de couverture à droite » are no new search (contre-revue 03/12/2026)
+_PICTURE_ATTR = re.compile(r"\b(?:l[ée]gendes?|captions?|cr[ée]dits?|credits?|taille|size|[àa] (?:droite|gauche)|"
+                           r"(?:to|on) the (?:right|left)|position|plus (?:grande?|petite?)|bigger|smaller|larger|"
+                           r"agrandi\w*|r[ée]dui\w*|enlarge|shrink|resize|recadr\w*|crop\w*|noir et blanc|"
+                           r"black and white|flou\w*|blur\w*|luminosit[ée]|brightness|contraste?|opacit[ée]|opacity)\b",
+                           re.I)  # fmt: skip
 _ADD_IMAGE = re.compile(r"\b(?:r?ajoute[rz]?|mets?|ins[èe]re[rz]?|add|insert|put)\b", re.I)
 # the whole deliverable illustrated (« illustre la présentation », « il faudrait des images ») or left bare
 _ILLUSTRATE = re.compile(r"\b(?:illustre[rz]?|illustrate|(?:il faudrait|il manque|j.aimerais|je voudrais|i.d like|"
@@ -583,7 +590,12 @@ def direct_ops(words: str, doc: dict, target: str | None = None) -> tuple[list[d
         # « remplace l'image de la diapo 1 », « change la photo de couverture », « mets une photo de tramway en
         # couverture »: the cover's picture, searched again (revue 03/12/2026: it went to the model, which cannot
         # place a picture)
-        q = _image_query(text)
+        if _PICTURE_ATTR.search(text):
+            return None  # « change la légende de la photo de couverture », « mets-la à droite »: not a new picture
+        named = re.search(r"\b(?:images?|photos?|illustrations?|visuels?|pictures?)\s+(?:de|d['’]|du|des|of)\s*"
+                          r"(?P<q>[^.?!]{2,80}?)\s+(?:en|comme|pour la|as(?: the)?|for the|on the)\s+"
+                          r"(?:couverture|cover)\b", text, re.I)  # fmt: skip
+        q = _image_query(text) or (named.group("q").strip() if named else "")
         return [{"op": "cover_image", "query": q, "again": not q}], "cover_image"
     if not ids and (pictures or _ILLUSTRATE.search(text)):
         # « ajoute des images », « illustre la présentation », « enlève toutes les images »: the whole deliverable.
@@ -771,7 +783,10 @@ def _default_after(doc: dict, words: str) -> str:
     if re.search(r"\b(?:au d[ée]but|en premier|at the start|at the beginning)\b", words or "", re.I):
         return "start"
     if re.search(r"(?:\b[àa] la (?:toute )?fin|\ben (?:toute )?fin\b|\ben dernier\b|\btout au bout\b|\b(?:at|to) the "
-                 r"(?:very )?end\b|\bas the last\b|\blast slide\b)", words or "", re.I) and not _RELATIVE.search(words or ""):
+                 r"(?:very )?end\b|\bas the last\b|\blast slide\b)(?!\s+(?:de|du|des|d['’]|of)\b(?!\s+(?:la |the )?"
+                 r"(?:pr[ée]sentation|diaporama|deck|document|rapport|presentation|report)\b))", words or "", re.I) \
+            and not _RELATIVE.search(words or ""):
+        # (never « à la fin de la diapo 3 », « en fin de compte »: the end of something else)
         return "end"  # fmt: skip
     if not ids and cover_said(words, doc) and re.search(r"\b(?:apr[èe]s|after|suite [àa])\b", words or "", re.I):
         return "start"  # « après la couverture », « après la diapo 1 »: the first slide after the cover
