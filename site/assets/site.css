@@ -1376,6 +1376,17 @@ main > section:first-child {
     margin: 0;
   }
 }
+/* Sous 420 px, la colonne de texte tomberait à ~190 px : l'illustration passe au-dessus, le texte prend la largeur. */
+@media (max-width: 419px) {
+  .rse-card {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .rse-card > .rse-ill {
+    grid-row: auto;
+    max-width: 6.5rem;
+    margin-bottom: 0.4rem;
+  }
+}
 @media (min-width: 640px) and (max-width: 899px) {
   .rse-fig {
     padding: 1.1rem 1rem;
@@ -3985,4 +3996,41 @@ main > section:first-child {
 }
 .api-code {
   font-size: 0.78rem;
+}
+
+/* ---------- Écrans tactiles : chaque cible fait au moins 44 px (audit 4, 3/12/2026) ----------
+   Le texte garde sa taille ; seule la zone de toucher grandit. Les liens dans le fil d'un texte (notes, références)
+   restent des liens de texte, comme le permet la règle des cibles en ligne. */
+@media (pointer: coarse) {
+  .btn,
+  .btn-sm,
+  .theme-btn,
+  .footer-nav a,
+  .toc a {
+    min-height: 44px;
+  }
+  .toc a,
+  .footer-nav a,
+  .site-footer .langs a {
+    min-width: 44px;
+  }
+  .site-footer .langs a {
+    justify-content: center;
+  }
+  /* « Rejouer » reste discret dans le coin de la scène : la zone de toucher déborde autour, pas le bouton. */
+  .scene-replay-low {
+    position: relative;
+  }
+  .scene-replay::after {
+    content: "";
+    position: absolute;
+    inset: -7px -4px;
+  }
+  /* Fichiers et contact de la salle de presse : marge négative = zone agrandie sans décaler les lignes. */
+  .press-files a,
+  .press-reach a {
+    display: inline-block;
+    padding-block: 12px;
+    margin-block: -12px;
+  }
 }
