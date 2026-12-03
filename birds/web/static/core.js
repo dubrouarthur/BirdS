@@ -96,6 +96,7 @@ export const state = {
   seq: 0,
   demoNow: false, // « Essayer en mode démo » after a failure: the demo for this visit only, never saved
   modelTrouble: null, // « waking » or « down » after a failed turn on the hosted model, until one succeeds
+  stale: "", // the server's newer version, once seen (update.js): the page's code is older than its server
 };
 if (state.prefs.lang !== "en") state.prefs.lang = "fr";
 // Reasoning became the default (v2). Prefs saved before kept the old default (false) without anyone choosing
@@ -407,8 +408,16 @@ export const stepTool = (step) =>
 export const toolLabel = (tool) => {
   const key = `tool.${tool}`;
   const label = t(key);
-  return label === key ? extraToolLabels.get(tool) || t("tool.unknown") : label;
+  return label === key ? extraToolLabels.get(tool) || (state.stale && newTool(tool)) || t("tool.unknown") : label;
 };
+// a page older than its server (state.stale) meets a tool added since: its id as words (« draw_scene » → « Draw
+// scene »), better than a bare « Outil » until the page reloads with the new labels
+export function newTool(id) {
+  const s = String(id || "");
+  if (!/^[a-z][a-z0-9_]{1,47}$/.test(s)) return "";
+  const words = s.replace(/_+/g, " ").trim();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
 export function fmtDate(ts) {
   try {
     return new Intl.DateTimeFormat(

@@ -26,6 +26,7 @@ import { WATER_RENDER, waterAsks, waterText } from "./water.js"; // tap water: t
 import { BRIEF_RENDER, briefAsks, briefText, useBriefIcons } from "./brief.js"; // the morning brief card
 import { TOOLDOWN_RENDER, unavailableText } from "./tooldown.js"; // a data source down: the calm card
 import { RECALL_RENDER, recallText } from "./recall.js"; // the person's own past exchanges and notes (personal recall)
+import { unknownTypes } from "./update-data.js"; // a card this page is too old to draw (a deployment since)
 
 const OSM_COPYRIGHT = "https://www.openstreetmap.org/copyright";
 const ODBL = "https://opendatacommons.org/licenses/odbl/";
@@ -2562,7 +2563,10 @@ useRouteMap(mapFrame); // road routes: the same frame, with the route's line dra
 
 export function renderWidgets(turn, widgets = turn.answer?.widgets || []) {
   const list = (widgets || []).filter((w) => w && RENDER[w.type]);
-  if (!list.length) return null;
+  // a card of a type this page does not know, from a server deployed since it loaded (state.stale): never dropped in
+  // silence, one line under the answer says a reload shows it (the card is kept with the turn, drawn after it)
+  const newer = state.stale && unknownTypes(widgets, KNOWN).length ? newerNote() : null;
+  if (!list.length) return newer && h("div", { class: "widgets" }, newer);
   const els = [];
   for (const w of list) {
     try {
@@ -2572,7 +2576,16 @@ export function renderWidgets(turn, widgets = turn.answer?.widgets || []) {
       console.warn("widget", w.type, err);
     }
   }
+  if (newer) els.push(newer);
   return els.length ? h("div", { class: "widgets" }, els) : null;
+}
+const KNOWN = new Set(Object.keys(RENDER));
+
+/** « Cet élément demande la nouvelle version de Bird · Recharger » (update.js draws it, on first need). */
+function newerNote() {
+  const slot = h("div", { class: "update-need-slot" });
+  import("./update.js").then((m) => slot.replaceWith(m.needNote()), () => {});
+  return slot;
 }
 
 /** The widgets as plain text (copy) or Markdown (export). */
