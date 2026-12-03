@@ -2106,23 +2106,30 @@ class _DemoRun:
 
     def scenario_reply(self) -> None:
         """The first example: a reply written from what the user said, nothing read from outside, no approval."""
-        self.think(
-            "Tout est dans la demande : l'offre convient, il manque le délai et les conditions de paiement.",
-            "Everything is in the request: the offer works, the delivery time and payment terms are missing.",
-        )
-        arguments = self._email_arguments()
+        # the draft the conversation asked for (birds/web/demo_mail.py): a meeting moved from the request's own days,
+        # or the recorded reply to Camille; each later chip (warmer, a deadline, the other language) makes a new
+        # version, never the same text again (audit 4)
+        from . import demo_mail
+
+        d = demo_mail.draft(self.req.messages, self.lang)
+        if d["version"] > 1:
+            self.think("Je reprends le brouillon affiché et j'applique la modification demandée.",
+                       "I take the draft shown and apply the change asked for.")  # fmt: skip
+        elif d["base"] == "move":
+            self.think("Tout est dans la demande : la réunion, le jour prévu et le nouveau jour.",
+                       "Everything is in the request: the meeting, the planned day and the new day.")  # fmt: skip
+        else:
+            self.think(
+                "Tout est dans la demande : l'offre convient, il manque le délai et les conditions de paiement.",
+                "Everything is in the request: the offer works, the delivery time and payment terms are missing.",
+            )
+        arguments = {"to": d["to"], "subject": d["subject"], "body": d["body"]}
         self.step("draft_email", arguments, self.t("Brouillon prêt", "Draft ready"), 0.6)
         self.extra_completion += len(arguments["body"]) // 4
         self.finish(
-            self.t(
-                "Voici un brouillon de réponse à Camille. Il confirme que l'offre convient et demande le "
-                "**délai de livraison** et les **conditions de paiement**.\n\n"
-                "Relisez-le, puis envoyez-le vous-même : Bird n'envoie rien.",
-                "Here is a draft reply to Camille. It confirms the offer works and asks for the "
-                "**delivery time** and the **payment terms**.\n\n"
-                "Read it, then send it yourself: Bird sends nothing.",
-            ),
+            demo_mail.said(d, self.lang),
             draft_email={"to": ", ".join(arguments["to"]), "subject": arguments["subject"], "body": arguments["body"]},
+            next_steps=demo_mail.chips(d, self.lang),
         )
 
     def scenario_email(self) -> None:

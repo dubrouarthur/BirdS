@@ -581,6 +581,11 @@ def scripted(p: turn.Plan, words: str, lang: str) -> str:
                 elif part["t"] == "text":
                     part["text"] = part["text"].split(". ")[0].rstrip(".") + "."
         return dsl.to_dsl(out, ids=True)
+    if re.search(r"\b(?:ajoute|rajoute|ins[èe]re|add)\w*\b.{0,50}?\b(?:conclusion|closing|synth[èe]se|wrap[- ]?up)\b",
+                 words, re.I):
+        # the chip Bird offers itself (nextsteps.DEMO_MORE « Ajoute une diapo de conclusion »): a closing slide or
+        # section at the end, drawn from the titles already there, never a refusal of what it just offered (audit 4)
+        return conclusion_step(base, lg)
     m = re.search(r"\b(?:ajoute|rajoute|ins[èe]re|add)\w*\b.{0,40}?\b(?:sur|about|on|concernant)\s+(?P<s>[^.?!\n]{2,60})",
                   words, re.I) or re.search(r"\b(?:ajoute|add)\w*\s+(?:une|la|a|the)\s+(?:section|partie)\s+"
                                             r"(?P<s>[^.?!\n]{2,40}?)\s+(?:au|to the)\s+document", words, re.I)  # fmt: skip
@@ -598,6 +603,23 @@ def scripted(p: turn.Plan, words: str, lang: str) -> str:
             body = f"- {title}: point to specify\n- What could happen\n- How to limit it"
         return f"{head}# {title}\n{body}\n"
     return ""
+
+
+_NOT_CONTENT = re.compile(r"^(?:sommaire|agenda|plan|conclusion|closing|synth[èe]se|sources?|annexes?)\b", re.I)
+
+
+def conclusion_step(base: dict, lg: str) -> str:
+    """A closing slide or section added at the end: what to remember (the titles of the version shown), the decision
+    expected and the next step. Built from the document itself, never a new fact."""
+    titles = [b.get("title") or "" for b in (base.get("blocks") or [])[1 if base.get("kind") == "deck" else 0:]]
+    kept = [t.split(" (")[0].strip() for t in titles if t.strip() and not _NOT_CONTENT.search(t.strip())][:3]
+    if lg == "fr":
+        said = ", ".join(t[:1].lower() + t[1:] for t in kept) or "les points présentés"
+        body = f"- À retenir : {said}\n- La décision attendue de l'équipe\n- La prochaine étape et sa date"
+    else:
+        said = ", ".join(t[:1].lower() + t[1:] for t in kept) or "the points presented"
+        body = f"- To remember: {said}\n- The decision expected from the team\n- The next step and its date"
+    return f"@add\n# Conclusion\n{body}\n"
 
 
 # the demo deck's own example figures (DECK): a key-figures section says nothing the demo did not already say
