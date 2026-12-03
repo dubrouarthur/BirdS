@@ -58,9 +58,11 @@ def test_vercel_entrypoint_and_config():
     fn = vercel["functions"]["app.py"]
     from birds.web.settings import Settings
 
-    assert 60 <= fn["maxDuration"] <= 300  # 300 s is the Hobby maximum
-    assert vercel.get("fluid") is True  # without Fluid compute, Hobby caps maxDuration at 60 s (deploy refused)
-    assert Settings().max_seconds < fn["maxDuration"]  # the agent's budget ends before the function is killed
+    assert 1 <= fn["maxDuration"] <= 60  # the plan refuses more than 60 s (deploy error, 03/12/2026)
+    assert vercel.get("fluid") is True
+    # production sets BIRD_MAX_SECONDS=42 (Vercel env): 42 s of agent work + the 15 s overrun stay under 60 s
+    s = Settings.from_env({"BIRD_MAX_SECONDS": "42"})
+    assert s.max_seconds + s.chat_overrun_seconds < fn["maxDuration"]
     for folder in ("tests", "docs", "scripts", "jobs", "out"):
         assert f"{folder}/**" in fn["excludeFiles"]
     ignore = (ROOT / ".vercelignore").read_text().splitlines()
