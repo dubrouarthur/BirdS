@@ -115,7 +115,11 @@ def test_hint_level_is_only_a_fallback_cue():
      # no-break and narrow no-break spaces group thousands; a French decimal comma is never a thousands comma
      ("2\u202f000 € × 30 = 60\u202f000 €", 0), ("12\u00a0000 € - 500 € = 11\u00a0500 €", 0),
      ("2\u202f000 € × 30 = 6\u202f000 €", 1), ("0,24 + 0,225 + 0,14 = 0,605", 0), ("15/120 = 0,125", 0),
-     ("423,136 + 189,6 = 612,736", 0), ("0,24 + 0,225 = 0,9", 1)],
+     ("423,136 + 189,6 = 612,736", 0), ("0,24 + 0,225 = 0,9", 1), ("20 295,38 × 0,20 = 4\u202f059,076", 0),
+     # an intermediate step, a × 100 already in percent, a change of unit: never judged as errors
+     ("8 % de 320 = 0,08 × 320 = 25,6", 0), ("520 / 9 180 × 100 = 5,66 %", 0), ("4 × 15 min = 1 h", 0),
+     ("2 010 000 × 0,293 = 589 k€", 0), ("96 000 x (1 + 0,25) = 120 000", 0), ("3 h × 20 € = 60 €", 0),
+     ("5 000 × (10,5 € + 0,8 €) = 57\u202f500 €", 1)],
 )  # fmt: skip
 def test_calculations_are_recomputed(text, wrong):
     assert len(R.calc_errors(text)[1]) == wrong

@@ -366,6 +366,7 @@ _OP = r"\s*(?:[+×*/÷]|(?<=\s)[x−–-](?=\s))\s*"
 _EQ = re.compile(
     rf"(?<![\w.,])(?P<expr>\(?{_NUM}{_UNIT}(?:{_OP}\(?{_NUM}{_UNIT}\)?){{1,6}})\s*=\s*(?P<res>-?{_NUM})(?P<runit>{_UNIT})(?![\d])"
 )
+_UNITS_IN = re.compile(rf"\d({_UNIT})")
 _PCT_OF = re.compile(rf"(?<![\w.,])(?P<p>{_NUM})\s?%\s+(?:de|du|des|of)\s+(?P<b>{_NUM}){_UNIT}\s*=\s*(?P<res>{_NUM})")
 _OPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv}
 
@@ -376,8 +377,8 @@ def _num(s: str, lang: str = "fr") -> float | None:
     s = re.sub(r"[\u00a0\u202f\u2009]", " ", s.strip())  # no-break and thin spaces group thousands
     if re.fullmatch(r"\d+\.\d{1,2}", s):  # « 14.90 »: a decimal point, never thousands, in a calculation
         return float(s)
-    if re.fullmatch(r"0,\d+", s) or (lang != "en" and re.fullmatch(r"\d+,\d+", s)):
-        return float(s.replace(",", "."))  # « 0,225 », « 423,136 »: a French decimal comma, never thousands
+    if re.fullmatch(r"0,\d+", s) or (lang != "en" and re.fullmatch(r"\d{1,3}(?: \d{3})*,\d+|\d+,\d+", s)):
+        return float(s.replace(" ", "").replace(",", "."))  # « 0,225 », « 423,136 »: a French decimal comma, never thousands
     return intents.parse_amount(s)
 
 
@@ -460,7 +461,7 @@ def calc_errors(text: str, lang: str = "fr") -> tuple[int, list[dict]]:
         expr, res = m.group("expr"), m.group("res")
         if expr.count("(") != expr.count(")"):
             continue
-        if re.search(r"(?:[*^/×÷+]|\d\s*-)\s*$", plain[: m.start()]):
+        if re.search(r"(?:[*^/×÷+]|\d\s*-|\d\s+x)\s*$", plain[: m.start()]):
             continue  # « 3 ** 2 + 1 = 10 »: the expression starts with an operation it cannot read
         if re.match(rf"{_OP}\(?\d", plain[m.end() :]):
             continue  # « 1 200 + 15 × 60 = 1 200 + 900 = 2 100 »: an intermediate step, not a result
@@ -477,7 +478,12 @@ def calc_errors(text: str, lang: str = "fr") -> tuple[int, list[dict]]:
         shown = -shown if res.startswith("-") else shown
         if re.fullmatch(rf"\(?{_NUM}{_UNIT}\s*-\s*{_NUM}{_UNIT}\)?", expr.strip()) and abs(shown + right) < 1e-9:
             continue  # « 9 h - 17 h = 8 h », « 2020 - 2026 = 6 ans »: a range and its length, not a subtraction
-        if "%" in (m.group("runit") or ""):
+        runit, units = (m.group("runit") or "").strip(), {u.strip() for u in _UNITS_IN.findall(expr)} - {"", "%"}
+        if runit and runit != "%" and runit not in units and (units or runit in ("k€", "M€")):
+            continue  # « 4 × 15 min = 1 h », « 2 010 000 × 0,293 = 589 k€ »: a change of unit, not judged
+        if "%" in runit and re.search(r"[×*]\s*100\s*\)?\s*$", expr):
+            pass  # « 520 / 9 180 × 100 = 5,66 % »: the × 100 already made it a percentage
+        elif "%" in runit:
             # a result in % is compared in percent points: « 69 ÷ 2 300 = 3 % » (a ratio written as a percentage)
             # and « 2 × 5 % = 10 % » (a % operand was divided by 100 above, so the result goes back the same way)
             right, flat = right * 100, flat * 100
@@ -488,6 +494,8 @@ def calc_errors(text: str, lang: str = "fr") -> tuple[int, list[dict]]:
             wrong.append({"expr": " ".join(expr.split()), "shown": res,
                           "right": fmt(right, lang, _decimals(res) if _decimals(res) or exact else 2)})  # fmt: skip
     for m in _PCT_OF.finditer(plain):
+        if re.match(rf"\s*{_UNIT}{_OP}\(?\d", plain[m.end() :]):
+            continue  # « 8 % de 320 = 0,08 × 320 = 25,6 »: an intermediate step, not a result
         p, b, shown = _num(m.group("p"), lang), _num(m.group("b"), lang), _num(m.group("res"), lang)
         if None in (p, b, shown):
             continue
