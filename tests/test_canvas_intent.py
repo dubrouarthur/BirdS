@@ -221,3 +221,60 @@ def test_version_restore_restores_the_tokens(deck):
                                        "versions": [(1, ""), (2, "Couleurs")]}, "fr")  # fmt: skip
     assert p.mode == "restore" and p.ops[0]["to"] == 1
     assert "tokens" not in dsl.validate(deck) and dsl.validate(v2)["tokens"] == {"accent": "#6D28D9"}
+
+
+def test_a_restyle_is_a_new_version_never_the_same_document(doc):
+    """« Change les couleurs : violet #6D28D9 et police Poppins » changes no word: the version is still new (the demo
+    and run_direct answered « déjà ainsi » before turn.same_doc looked at the tokens)."""
+    p = turn.plan("Change les couleurs : violet #6D28D9 et police Poppins", {"aid": "a1", "version": 1, "doc": doc},
+                  "fr")  # fmt: skip
+    new = patch.apply_all(p.base, p.ops)[0]
+    assert new["tokens"]["accent"] == "#6D28D9" and not turn.same_doc(p.base, new)
+    assert turn.same_doc(new, json.loads(json.dumps(new)))
+
+
+def test_a_column_label_names_the_section(doc):
+    p = turn.plan("Mets la section Analyse sur deux colonnes", {"aid": "a1", "version": 1, "doc": doc}, "fr")
+    assert p.mode == "direct" and "« Analyse »" in p.said and p.chips
+
+
+def test_the_demo_asks_for_the_colours_with_its_chip(doc):
+    from types import SimpleNamespace
+
+    from birds.web import canvas_demo
+
+    p = turn.plan("Mets les couleurs de ma marque", {"aid": "a1", "version": 1, "doc": doc}, "fr")
+    assert p.mode == "ask"
+    got = {}
+    run = SimpleNamespace(ctx=None, lang="fr", finish=lambda said, **kw: got.update(said=said, **kw))
+    canvas_demo.run(run, p, "Mets les couleurs de ma marque")
+    assert "couleurs" in got["said"] and got["next_steps"][0][0].startswith("Indique tes couleurs")
+
+
+def test_training_records_pass_the_live_check_and_never_the_eval_phrasings():
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    import bench_design_flex as BD
+    import build_tools_mix as M
+
+    from birds.harness.router import fold
+
+    got = M.design_intent_records(0)
+    rows = got["train"] + got["eval"]
+    assert len(got["train"]) > 150 and got["eval"] and {r["lang"] for r in rows} == {"fr", "en"}
+    fix = Path(__file__).resolve().parent / "fixtures"
+    banned = {fold(c["words"]) for name in ("design_intent_gold.json", "design_edit_cases.json")
+              for c in json.loads((fix / name).read_text("utf-8"))["cases"]}  # fmt: skip
+    docs = BD.docs()
+    for r in rows:
+        assert r["task"] == "edit_intent" and r["messages"][-1]["role"] == "assistant"
+        words = r["messages"][1]["content"].rsplit("\n", 1)[-1].split(":", 1)[1].strip()
+        assert fold(words) not in banned
+        label = json.loads(r["messages"][-1]["content"])
+        kind = "deck" if "Livrable : deck" in r["messages"][1]["content"] or "Deliverable: deck" in \
+            r["messages"][1]["content"] else "doc"  # fmt: skip
+        clean, notes = intent.check(label, docs[kind], words)
+        assert clean is not None and not notes, (words, label, notes)
+        assert {k: v for k, v in clean.items() if v not in ("", {})} == label

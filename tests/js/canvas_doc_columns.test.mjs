@@ -39,10 +39,11 @@ test("columnsOf: a section with layout columns, never in a letter", () => {
   assert.equal(columnsOf({}, { letter: false }), false);
 });
 
-test("the two columns fall back to one on a narrow page (360 px) and in a small container", () => {
-  assert.match(CSS, /\.cv-cols \{\s*column-count: 2;/);
-  assert.match(CSS, /\.cv-doc\.is-narrow \.cv-cols \{\s*column-count: 1;/);
-  assert.match(CSS, /@container \(max-width: 600px\) \{\s*\.cv-cols \{\s*column-count: 1;/);
+test("two columns on the A4 page at any zoom (as on paper), one when a phone reflows the document", () => {
+  assert.match(CSS, /\.cv-cols \{\s*display: grid;\s*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/);
+  assert.match(CSS, /\.cv-doc\.is-narrow \.cv-cols \{\s*grid-template-columns: minmax\(0, 1fr\);/);
+  // the page is an A4 at zoom: no container query may drop the second column of a desktop page
+  assert.doesNotMatch(CSS, /@container[^{]*\{\s*\.cv-cols/);
 });
 
 const DOC = {

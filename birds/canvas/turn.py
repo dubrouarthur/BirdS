@@ -336,7 +336,8 @@ def _content(b: dict) -> str:
 
 
 def same_doc(a: dict | None, b: dict | None) -> bool:
-    """Two versions that show the same thing (blocks in the same order, same theme, title, subtitle, cover, lang):
+    """Two versions that show the same thing (blocks in the same order, same theme and design tokens, title,
+    subtitle, cover, lang):
     a « new version » of it would be a version identical to its base."""
     if not isinstance(a, dict) or not isinstance(b, dict):
         return False
@@ -345,6 +346,8 @@ def same_doc(a: dict | None, b: dict | None) -> bool:
         return False
     ca, cb = a.get("cover") or {}, b.get("cover") or {}
     if (ca.get("query"), bool(ca.get("off"))) != (cb.get("query"), bool(cb.get("off"))):
+        return False
+    if (a.get("tokens") or {}) != (b.get("tokens") or {}):  # a restyle (colours, fonts) changes no word
         return False
     ba, bb = a.get("blocks") or [], b.get("blocks") or []
     return [(x.get("id"), _content(x)) for x in ba] == [(x.get("id"), _content(x)) for x in bb]

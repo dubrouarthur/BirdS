@@ -4068,24 +4068,20 @@ ol.cv-list > li::before {
 
 /* ------------------------------------------------------------ design edits (birds/canvas/intent.py, tokens.py) */
 /* a document section « en deux colonnes » (layout: columns): the .docx writes the same section with w:cols num=2 */
+/* (a grid, not CSS multicol: Chrome's column balancing stretched the lists of a paginated page) */
 .cv-cols {
-  column-count: 2;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   column-gap: 5cqi;
+  align-items: start;
   margin-block: 0.4em;
 }
 .cv-cols > * {
-  break-inside: avoid;
-}
-.cv-cols > :first-child {
   margin-block-start: 0;
 }
+/* the page is an A4 at zoom: two columns as on paper; a phone reads the document as one flowing column */
 .cv-doc.is-narrow .cv-cols {
-  column-count: 1;
-}
-@container (max-width: 600px) {
-  .cv-cols {
-    column-count: 1;
-  }
+  grid-template-columns: minmax(0, 1fr);
 }
 /* the brand's body font (tokens: --deck-sans set with CSSOM by canvas-tokens.js) on the document's pages */
 .has-font .cv-a4 {

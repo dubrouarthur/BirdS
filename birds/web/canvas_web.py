@@ -854,8 +854,9 @@ def run_direct(p: turn.Plan, ctx, agent, lang: str, mode: str):
     run.report = meter.report([], wall_seconds=time.monotonic() - t0, tool_calls=0, bytes_fetched=0,
                               measured_wh=None, **meter.energy_options(agent.cfg))  # fmt: skip
     run.canvas = {"aid": p.aid, "version": p.version + 1, "doc": doc}
-    if p.chips:  # a design edit's next steps (intent.Edit.chips): before the document's own
+    if p.chips:  # a design edit's next steps (intent.Edit.chips): before the document's own, and shown first
         run.canvas["next"] = list(p.chips)
+        run.chips = list(p.chips)[:3]
     return run
 
 

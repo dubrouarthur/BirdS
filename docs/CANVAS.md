@@ -3,6 +3,7 @@
 Code : `birds/canvas/` (format, patchs, images, exports, tours), `birds/web/canvas_web.py` (événements, points d'accès,
 cadre d'aperçu), `birds/web/canvas_demo.py` (démo scriptée), `birds/web/static/canvas*.js|css` (panneau).
 Tests : `tests/test_canvas.py`, `tests/js/canvas.test.mjs`, `tests/e2e/canvas.spec.js`. Essai réel : `scripts/canvas_eval.py`.
+Retouches de design (couleurs, polices, mises en page, composants, chartes) : `docs/DESIGN_TOOLS.md`.
 
 ## 1. Le principe
 

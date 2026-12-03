@@ -538,8 +538,10 @@ def _relayout(doc: dict, bid: str, name: str, en: bool, r: Result) -> Result:
             return r
         r.ops = [{"op": "layout", "id": bid, "layout": name}]
         r.applied = True
-        r.label = (f"Layout: section {n} in {_ll(name, True)}" if en
-                   else f"Mise en page : section {n} en {_ll(name, False)}")  # fmt: skip
+        title = str(b.get("title") or "").strip()[:40]
+        named = (f" “{title}”" if en else f" « {title} »") if title else ""
+        r.label = (f"Layout: section {n}{named} in {_ll(name, True)}" if en
+                   else f"Mise en page : section {n}{named} en {_ll(name, False)}")  # fmt: skip
         r.said = r.label + "."
         other = "flow" if name == "columns" else "columns"
         r.chips = [_chip(f"Back to {_ll(other, True)}" if en else f"Repasser en {_ll(other, False)}",

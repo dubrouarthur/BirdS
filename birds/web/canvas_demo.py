@@ -688,7 +688,8 @@ def variants_text(b: dict, lg: str) -> str:
 
 
 def _ref(demo_run, p: turn.Plan, doc: dict | None, version: int, variants: bool = False) -> None:
-    """The answer's link to the artifact (its version, and for a document the next-step chips)."""
+    """The answer's link to the artifact (its version, and for a document the next-step chips; a design edit's own
+    chips first, as canvas_web.run_direct gives them)."""
     from types import SimpleNamespace
 
     from birds.web.canvas_web import ref
@@ -696,6 +697,8 @@ def _ref(demo_run, p: turn.Plan, doc: dict | None, version: int, variants: bool 
     info = {"aid": p.aid, "version": version, "doc": doc or p.base or {}}
     if variants:
         info["variants"] = True
+    if p.chips:
+        info["next"] = list(p.chips)
     demo_run.adopted = ref(SimpleNamespace(canvas=info))
 
 
@@ -712,6 +715,9 @@ def run(demo_run, p: turn.Plan, words: str) -> None:
 
         emit_reopen(ctx, p)
         demo_run.finish(p.said)
+        return
+    if p.mode == "ask":  # one question, no version (a restyle that names no colour: « Mets les couleurs de ma marque »)
+        demo_run.finish(p.said, next_steps=[(c["label"], c["prompt"]) for c in p.chips or []] or None)
         return
     if p.mode == "restore":
         from birds.web.canvas_web import emit_restore
@@ -739,7 +745,9 @@ def run(demo_run, p: turn.Plan, words: str) -> None:
             _illustrate(ctx, p, doc, lang)
         emit_doc(ctx, p, doc, "final", lang, label=p.label or p.said)
         _ref(demo_run, p, doc, p.version + 1)
-        demo_run.finish(said if done else limit_text(p, lg))
+        # a design edit's own next steps first (canvas_web.run_direct: run.chips)
+        demo_run.finish(said if done else limit_text(p, lg),
+                        next_steps=[(c["label"], c["prompt"]) for c in p.chips or []][:3] or None)
         return
     text = scripted(p, words, lang)
     if not text:
