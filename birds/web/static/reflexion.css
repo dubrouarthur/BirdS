@@ -457,3 +457,8 @@
     min-block-size: 44px;
   }
 }
+@media (pointer: coarse) {
+  .rf-flight > summary {
+    min-block-size: 44px;
+  }
+}

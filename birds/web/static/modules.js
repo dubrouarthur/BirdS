@@ -8,6 +8,7 @@ import {
   download,
   h,
   icon,
+  smooth,
   state,
   t,
   toast,
@@ -237,7 +238,7 @@ function cite(turn, n) {
         const target = document.getElementById(`src-${turn.id}-${k}`);
         if (target) {
           e.preventDefault();
-          target.scrollIntoView({ block: "nearest", behavior: "smooth" });
+          target.scrollIntoView({ block: "nearest", behavior: smooth() });
           target.focus({ preventScroll: true });
         }
       },

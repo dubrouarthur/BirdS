@@ -21,7 +21,7 @@ export const PERSONAL_STRINGS = {
     "pz.cleared": "Instructions effacées.",
     "pz.temp": "Conversation temporaire",
     "pz.temp.banner":
-      "Elle n'apparaît pas dans l'historique et n'est pas gardée dans ce navigateur : elle disparaît dès que vous la quittez ou rechargez la page.",
+      "Pas d'historique, effacée au rechargement.",
     "pz.temp.personal": "Vos instructions personnalisées s'appliquent.",
     "pz.temp.started": "Conversation temporaire activée.",
     "pz.temp.ended": "Conversation temporaire désactivée.",
@@ -214,7 +214,7 @@ export const PERSONAL_STRINGS = {
     "pz.cleared": "Instructions cleared.",
     "pz.temp": "Temporary chat",
     "pz.temp.banner":
-      "It does not appear in your history and is not kept in this browser: it is gone as soon as you leave it or reload the page.",
+      "No history, cleared on reload.",
     "pz.temp.personal": "Your custom instructions apply.",
     "pz.temp.started": "Temporary chat on.",
     "pz.temp.ended": "Temporary chat off.",

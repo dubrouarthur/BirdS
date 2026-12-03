@@ -5,7 +5,7 @@
 // the pure logic (tests/js/quota.test.mjs), quota-i18n.js the strings. Only the hosted model has a quota: never the
 // demo, Bird local or one's own endpoint.
 
-import { $, activeMode, announce, button, h, icon, state, t } from "./core.js";
+import { $, activeMode, announce, button, h, icon, smooth, state, t } from "./core.js";
 import { STRINGS } from "./i18n.js";
 import {
   agentSpent,
@@ -66,7 +66,7 @@ export function quotaNudge() {
   const card = $("quota-card");
   if (card && !card.hidden) {
     announce(card.querySelector(".notice-text")?.textContent || "");
-    card.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+    card.scrollIntoView?.({ block: "nearest", behavior: smooth() });
   }
   refreshQuota();
 }
@@ -229,7 +229,8 @@ export function renderQuota() {
   const note = document.querySelector(".dock-note");
   if (!note) return;
   // at the limit (the card is in the conversation): one short line, the message kept in the box when there is one
-  const held = q && scope && scope !== "agent" && state.view === "chat" ? when(q) : "";
+  // the sign-up card says it already (its one « … ou revenez à 23 h » line): the dock keeps its usual note then
+  const held = q && scope && scope !== "agent" && !walled && state.view === "chat" ? when(q) : "";
   if (held) {
     delete note.dataset.custom;
     const typed = !!$("composer-input")?.value.trim();

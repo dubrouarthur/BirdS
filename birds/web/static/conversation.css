@@ -167,9 +167,19 @@
 .cx-user-acts:has(.cx-pager) {
   opacity: 1;
 }
+/* touch screens: Copier / Modifier under the last question, a question with versions, or one tapped (.cx-show);
+   the others keep them for screen readers and the keyboard (focus-within), not a 44 px row under every bubble */
 @media (hover: none) {
   .cx-user-acts {
     opacity: 1;
+  }
+  .turn-user:has(~ .turn-user):not(.cx-show, :focus-within) .cx-user-acts:not(:has(.cx-pager)) {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }
 .cx-has-acts {
@@ -335,6 +345,12 @@
 }
 .cx-menu > .btn:focus-visible {
   background: var(--surface-2);
+}
+/* a phone's « … » menu: 44 px rows (« Supprimer » right under « Archiver » was easy to mis-tap at 36 px) */
+@media (pointer: coarse) {
+  .cx-menu > .btn {
+    min-block-size: 44px;
+  }
 }
 .cx-hit {
   display: block;

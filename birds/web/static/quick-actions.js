@@ -1,8 +1,9 @@
 // The one catalogue of quick actions: the starter cards of the empty chat, the « / » menu, the « + Outils » button
-// and the welcome dialog all read it (before: three hand-kept lists that disagreed). An action never sends
+// all read it (before: three hand-kept lists that disagreed). An action never sends
 // anything on its own: it fills the message box with one ready request and selects the part to make one's own
 // (« Crée un mini-site vitrine pour [ma boulangerie à Lyon] »); the model asks for the rest if it needs it.
-// With a document attached, the list is filtered to the actions that apply to it, sent as they are.
+// With a document attached, the list is filtered to the actions that apply to it (a starter card sends its
+// request about the document at once; the « / » menu fills the box like any other action).
 // Pure data and functions (no DOM): tests/js/quick-actions.test.mjs.
 
 /**
@@ -85,19 +86,18 @@ export const ACTIONS = [
     aliases: ["meteo", "météo"],
   },
   {
-    // « Tableur »: the user's own workbook (birds/harness/workbook). In the welcome dialog and « / »; the request
+    // « Tableur »: the user's own workbook (birds/harness/workbook). In « / » and « + Outils »; the request
     // waits in the message box while the file picker opens (pick); with a file attached it is sent as is
     key: "sheet",
     icon: "make_sheet",
     cmd: "tableur",
     aliases: ["excel", "classeur", "xlsx", "sheet", "spreadsheet", "csv"],
     doc: true,
-    welcome: true,
     pick: true,
   },
   {
     key: "summary",
-    icon: "read_file",
+    icon: "summarize",
     cmd: "resume",
     aliases: ["summary", "résumé"],
     doc: true,
@@ -106,9 +106,21 @@ export const ACTIONS = [
 ];
 
 export const STARTERS = ACTIONS.filter((a) => a.starter);
-/** The welcome dialog's « Commencer par »: the starters, then the actions made for it (« Tableur »). */
-export const WELCOME = [...STARTERS, ...ACTIONS.filter((a) => a.welcome && !a.starter)];
 export const byKey = (key) => ACTIONS.find((a) => a.key === key) || null;
+
+/** A spreadsheet the workbook reader opens (« Tableur » only applies to one of these). */
+export const SHEET_FILE = /\.(xlsx|xlsm|xls|ods|csv|tsv)$/i;
+
+/**
+ * The actions offered under « Avec votre document » for the files attached (their names): the ones that apply to
+ * them, « Tableur » only for a spreadsheet (and first then), four at most so they sit as a 2 × 2 grid.
+ */
+export function docActions(names = []) {
+  const sheet = names.some((n) => SHEET_FILE.test(String(n || "")));
+  const list = ACTIONS.filter((a) => a.doc && (a.key !== "sheet" || sheet));
+  if (sheet) list.sort((a, b) => (b.key === "sheet") - (a.key === "sheet"));
+  return list.slice(0, 4);
+}
 
 const fold = (s) =>
   String(s || "")
@@ -120,9 +132,10 @@ const fold = (s) =>
  * The actions of the « / » menu for what follows the slash (`query`, may be empty: everything), in catalogue
  * order. `withDoc`: a document is attached, only the actions that apply to it. `t`: the i18n function.
  */
-export function slashList(query, t, { withDoc = false } = {}) {
+export function slashList(query, t, { withDoc = false, sheet = true } = {}) {
   const q = fold(query).trim();
-  const shown = ACTIONS.filter((a) => (withDoc ? a.doc : !a.docOnly));
+  // with a document: the actions that apply to it, « Tableur » only for a spreadsheet (`sheet`)
+  const shown = ACTIONS.filter((a) => (withDoc ? a.doc && (sheet || a.key !== "sheet") : !a.docOnly));
   if (!q) return shown;
   // the command typed comes first (« /co » then Enter is /code, not a card whose hint has a word in « co »), then a
   // title that starts so, then any word; the catalogue's order within each
@@ -139,11 +152,17 @@ export function slashList(query, t, { withDoc = false } = {}) {
     .map(([, , a]) => a);
 }
 
-/** The request an action puts in the message box, with the range to select (the part to make one's own). */
+/**
+ * The request an action puts in the message box, with the range to select (the part to make one's own). With a
+ * document attached too: the request about it waits for Enter like any other (« 5 diapositives » selected), so a
+ * slash command behaves the same with or without a file (UX audit 03/12/2026).
+ */
 export function template(key, t, { withDoc = false, demo = false } = {}) {
   if (withDoc) {
     const text = t(`qa.${key}.doc`);
-    return { text, from: text.length, to: text.length, send: true };
+    const sel = t(`qa.${key}.doc.sel`);
+    const at = sel !== `qa.${key}.doc.sel` ? text.indexOf(sel) : -1;
+    return at >= 0 ? { text, from: at, to: at + sel.length } : { text, from: text.length, to: text.length };
   }
   // the scripted demo offers a request its recording holds (`qa.<key>.tpl.demo`), never a dead end
   const has = (k) => t(k) !== k;

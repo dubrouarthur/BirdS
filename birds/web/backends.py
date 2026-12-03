@@ -74,6 +74,26 @@ _EDIT_WORDS = {
 }  # fmt: skip
 
 
+
+def chart_edit_examples(prev: dict, lang: str = "fr") -> list[tuple[str, str]]:
+    """Two or three changes the demo can make to ``prev``, named from its own rows: its first label in blue, the sort
+    by value (more than two rows) and the other type (bars ⇄ pie, a line ⇄ bars)."""
+    en = lang == "en"
+    rows = prev.get("rows") or []
+    out: list[tuple[str, str]] = []
+    if rows:
+        first = str(rows[0][0])
+        out.append((f"{first} in blue", f"Make {first} blue.") if en else (f"{first} en bleu", f"Mets {first} en bleu."))
+    if len(rows) > 2:
+        out.append(("Sort by value", "Sort the chart by value, highest first.") if en
+                   else ("Trie par valeur", "Trie le graphique par valeur décroissante."))  # fmt: skip
+    other = {"bar": "pie", "pie": "bar", "line": "bar"}.get(prev.get("type") or "bar", "bar")
+    names = {"pie": ("En camembert", "camembert", "As a pie chart", "a pie chart"),
+             "bar": ("En barres", "barres", "As bars", "bars")}[other]  # fmt: skip
+    out.append((names[2], f"Show this chart as {names[3]}.") if en else (names[0], f"Mets ce graphique en {names[1]}."))
+    return out[:3]
+
+
 def chart_edit_summary(lang: str, version: int, edits: list) -> str:
     """« Graphique mis à jour, version 2 (couleurs) »: the step line of an edit_chart call."""
     en = lang == "en"
@@ -2322,14 +2342,14 @@ class _DemoRun:
                 spec = None
         if spec is None:
             self.pause(0.3)
-            examples = [("T1 en bleu", "Mets T1 en bleu."), ("Trie par valeur", "Trie le graphique par valeur décroissante.")]
-            if self.lang == "en":
-                examples = [("Q1 in blue", "Make Q1 blue."), ("Sort by value", "Sort the chart by value, highest first.")]
+            # the chart is shown again (the next change finds it) with asks made from its own rows, never a « T1 »
+            # it does not have (UX audit 03/12/2026)
             return self.finish(self.t(
                 "En mode démo, je lis les changements simples du graphique : une couleur par barre, le type, le tri, "
                 "le titre, une valeur à ajouter ou retirer. Dites-moi lequel.",
                 "In demo mode I read simple changes to the chart: a colour per bar, the type, the order, the title, a "
-                "value to add or remove. Tell me which one."), next_steps=examples)  # fmt: skip
+                "value to add or remove. Tell me which one."), charts=[{"id": "c1", **prev}],
+                next_steps=chart_edit_examples(prev, self.lang))  # fmt: skip
         spec = {"id": "c1", **spec}
         index = self.steps
         self.steps += 1

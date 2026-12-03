@@ -199,6 +199,9 @@ async function journey(browser, cfg) {
   check(seen.chats === before, "Send at the limit makes no request");
   check(await page.evaluate(() => document.activeElement?.id === "acct-email-wall"), "Send at the limit focuses the email field");
   check((await wall.innerText()).includes(T.kept), `« ${T.kept} »`);
+  // UX audit 03/12/2026: the kept message and the hour on one line of the card, not repeated under the message box
+  check(!/revient|comes back|zone de saisie|stays in the box/.test(await note(page)), `the dock does not repeat the card (« ${await note(page)} »)`);
+  check(!(await wall.locator(".acct-later [data-act=use-local]").count()), "no Bird local button on the card's last line");
   check(await noScroll(page), "no horizontal scroll");
   await page.evaluate(() => document.activeElement.blur());
   await page.locator("#account-wall").scrollIntoViewIfNeeded();

@@ -290,6 +290,13 @@ export function suggestions(answer) {
     else if (chart.type === "pie")
       add(L("En courbe", "As a line chart"), L("Mets ce graphique en courbe.", "Show this chart as a line chart."),
         "follow", ["courbe", "line"]);
+    // a series over time keeps its order: the other form that reads a timeline (bars ⇄ line), never a pie
+    else if (chart.type === "line")
+      add(L("En barres", "As bars"), L("Mets ce graphique en barres.", "Show this chart as bars."), "follow",
+        ["barres", "bars", "histogramme"]);
+    else
+      add(L("En courbe", "As a line chart"), L("Mets ce graphique en courbe.", "Show this chart as a line chart."),
+        "follow", ["courbe", "line"]);
     // both are edits of the chart's own rows by the harness (followup.chart_edit), never rows copied by the model
     add(L("Ajoute une série", "Add a series"), L("Ajoute une série au graphique : ", "Add a series to the chart: "), "fill",
       ["serie", "series"]);

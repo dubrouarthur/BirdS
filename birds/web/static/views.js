@@ -34,7 +34,8 @@ import { localPending as localWantedShown } from "./local-data.js";
 import { betaCard, betaClosed } from "./beta.js"; // Bird local in closed beta: « Demander l'accès »
 import { foldersPanel } from "./folders.js"; // « Mon ordinateur · bêta »: only when linked to Bird local
 import { apiKeysPanel } from "./api-keys.js"; // « Clés API »: the Bird API beta, only when the deployment opens it
-import { STARTERS, WELCOME } from "./quick-actions.js"; // the one catalogue of quick actions
+import { STARTERS } from "./quick-actions.js";
+import { CHOICES } from "./reflexion-data.js"; // the composer's reasoning levels, the default chosen in Settings // the one catalogue of quick actions
 import { legalLinks } from "./account-data.js"; // the privacy policy and terms of use of the « À propos » site
 import { archivedPanel, personalPanel } from "./personal.js"; // « Personnalisation », « Conversations archivées »
 import { forgetPersonal, memoryPanel, perso, syncPanel } from "./workspace.js"; // « Mémoire », « Synchronisation » (signed in)
@@ -1235,20 +1236,20 @@ export function renderSettings() {
           (v) => apply({ theme: v }, false, "set-theme"),
         ),
       ),
-      h(
-        "label",
-        { class: "check" },
-        h("input", {
-          type: "checkbox",
-          id: "set-thinking",
-          checked: !!p.thinking,
-          onchange: (e) => apply({ thinking: e.target.checked }, false, "set-thinking"),
-        }),
-        h(
-          "span",
-          null,
-          h("span", { class: "check-title", text: t("set.thinking") }),
-          h("span", { class: "hint", text: t("set.thinking.hint") }),
+      // the composer's « Niveau de réflexion », with its six choices and words: one setting, two places (UX audit
+      // 03/12/2026: an on/off switch here said nothing of « Auto » and of which one wins)
+      field(
+        "set-reflexion",
+        t("set.reflexion"),
+        t("set.reflexion.hint"),
+        select(
+          "set-reflexion",
+          CHOICES.includes(state.reflexion) ? state.reflexion : "auto",
+          CHOICES.map((k) => [k, `${t(`rf.level.${k}`)} · ${t(`rf.level.${k}.label`)}`]),
+          (v) => {
+            hooks.onReflexion?.(v);
+            announce(t("set.saved"));
+          },
         ),
       ),
       // the agent team lives here, not in the composer (one button fewer): Auto lets Bird call the team when needed
@@ -1370,6 +1371,11 @@ export function renderSettings() {
         }),
         importButton(),
       ),
+      // the conversations only (settings and instructions stay); « Tout réinitialiser » below empties everything
+      state.convs.length > 0 &&
+        button("btn-outline btn-danger btn-natural", "trash", t("set.data.clear"), () => hooks.onClearAll?.(), {
+          "data-act": "clear-all",
+        }),
       button("btn-outline btn-danger btn-natural", "trash", t("set.data.reset"), async () => {
         const ok = await confirmDialog({
           title: t("set.data.reset.title"),
@@ -1575,8 +1581,8 @@ export function openWelcome({ focusLang } = {}) {
     text: t("welcome.start"),
     onclick: () => dialog.close(),
   });
-  // Short on purpose: brand, the promise, three strengths, what it makes, one button. The story lives on the
-  // « À propos » site; the starters wait on the empty screen behind the dialog.
+  // Short on purpose: brand, the promise, three strengths, one button. The story lives on the « À propos » site;
+  // the starters wait on the empty screen behind the dialog (no second row of them here: UX audit 03/12/2026).
   const value = (ico, key) =>
     h(
       "li",
@@ -1643,32 +1649,6 @@ export function openWelcome({ focusLang } = {}) {
         value("leaf", "welcome.light"),
         value("find_places", "welcome.where"),
         value("eye", "welcome.clear"),
-      ),
-      // what Bird makes, as real buttons: the dialog closes and the request waits in the message box
-      h("p", { class: "w-try", id: "welcome-try", text: t("welcome.try") }),
-      h(
-        "ul",
-        { class: "w-caps", "aria-labelledby": "welcome-try" },
-        WELCOME.map((a) =>
-          h(
-            "li",
-            null,
-            h(
-              "button",
-              {
-                class: `w-cap${a.featured ? " is-featured" : ""}`,
-                type: "button",
-                "data-starter": a.key,
-                onclick: () => {
-                  dialog.close();
-                  hooks.onQuickAction?.(a.key);
-                },
-              },
-              icon(a.icon),
-              h("span", { text: t(`qa.${a.key}`) }),
-            ),
-          ),
-        ),
       ),
       h(
         "div",
@@ -1750,8 +1730,6 @@ const THUMBS = { doc: DOC_THUMB, deck: DECK_THUMB, site: SITE_THUMB, brief: BRIE
 function renderStarters() {
   const list = $("starters");
   if (!list) return;
-  // Bird local's tile (local.js) is there when views.js comes after the first screen (app.js engine()): it stays
-  const local = list.querySelector(".local-tile");
   put(
     list,
     STARTERS.map((a) =>
@@ -1783,25 +1761,6 @@ function renderStarters() {
       ),
     ),
   );
-  // on a phone, « Plus d'outils » takes the last cell of the grid (app.css shows it there only)
-  list.append(
-    h(
-      "li",
-      { class: "more-tile" },
-      h(
-        "button",
-        { class: "starter starter-more", type: "button", "aria-haspopup": "listbox", onclick: () => hooks.onTools?.() },
-        h("span", { class: "starter-icon" }, icon("plus")),
-        h(
-          "span",
-          { class: "starter-text" },
-          h("span", { class: "starter-title", "data-i18n": "qa.more", text: t("qa.more") }),
-          h("span", { class: "starter-desc", "data-i18n": "qa.more.p", text: t("qa.more.p") }),
-        ),
-      ),
-    ),
-  );
-  if (local) list.append(local);
   // the cards arrive one after the other (CSSOM, allowed by the CSP: no inline style attribute)
   [...list.children].forEach((li, i) => li.style.setProperty("--i", i));
 }

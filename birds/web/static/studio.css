@@ -2032,3 +2032,13 @@ textarea.sd-input {
     transition: none;
   }
 }
+/* touch screens: 44 px to the thumb, 16 px so iOS does not zoom on focus */
+@media (pointer: coarse) {
+  .sd-describe-input {
+    min-block-size: 44px;
+    font-size: max(16px, 1rem);
+  }
+  #sd-import {
+    min-block-size: 44px;
+  }
+}

@@ -16,16 +16,17 @@ import {
   h,
   icon,
   isDemo,
-  savePrefs,
-  state,
-  store,
-  t,
-  stepTool,
-  toast,
-  uid,
+  localPair,
   modelLabel,
   modelState,
-  localPair,
+  savePrefs,
+  smooth,
+  state,
+  stepTool,
+  store,
+  t,
+  toast,
+  uid,
 } from "./core.js";
 import * as qa from "./quick-actions.js"; // the one catalogue: starters, « / », « + Outils », welcome
 import { CUT_REASONS, droppedTurn, errorText, keepPartial, retryAfter } from "./errors.js";
@@ -245,7 +246,7 @@ const newConv = () => ({
 let noPersonalOnce = false;
 const pzHooksShow = (id) => {
   showView("settings");
-  requestAnimationFrame(() => $(id)?.scrollIntoView({ block: "start", behavior: "smooth" }));
+  requestAnimationFrame(() => $(id)?.scrollIntoView({ block: "start", behavior: smooth() }));
 };
 function personalPayload(conv) {
   if (noPersonalOnce) {
@@ -685,7 +686,6 @@ function renderSidebar() {
         text: t(q ? "side.none" : "side.empty"),
       }),
     );
-    $("btn-clear").hidden = !state.convs.length;
     pz.syncArchivedLink();
     return;
   }
@@ -874,7 +874,6 @@ function renderSidebar() {
         ),
       ),
   );
-  $("btn-clear").hidden = false;
   if (sideFocus) {
     const { id, what } = sideFocus;
     sideFocus = null;
@@ -965,7 +964,8 @@ function deleteConv(id, title) {
   });
 }
 
-/** « Tout effacer »: a styled dialog (light and dark, the app's tone), the safe answer focused. */
+/** « Effacer toutes les conversations » (Réglages › Données, never beside the sidebar's navigation): a styled
+ * dialog (light and dark, the app's tone), the safe answer focused. */
 async function clearAll() {
   const ok = await cx.confirmDialog({
     title: t("cx.clear.title"),
@@ -1049,7 +1049,21 @@ function setSidebar(open) {
   if (!open && side.contains(document.activeElement)) $("btn-menu").focus();
   side.inert = !open;
   if (!isNarrow()) store.set("bird.side", open ? "1" : "0");
-  if (modal) $("btn-new").focus();
+  // a modal drawer is a dialog for assistive tech; its first visible control takes the focus (« Nouvelle
+  // conversation » is hidden while the list is empty: the focus stayed on <body>, UX audit 03/12/2026)
+  if (modal) {
+    side.setAttribute("role", "dialog");
+    side.setAttribute("aria-modal", "true");
+  } else {
+    side.removeAttribute("role");
+    side.removeAttribute("aria-modal");
+  }
+  if (modal) {
+    const first = [...side.querySelectorAll("button, input, a[href]")].find(
+      (el) => !el.disabled && el.getClientRects().length,
+    );
+    (first || $("btn-side-close"))?.focus();
+  }
   // the open drawer on a phone is closed by the back button, not the app
   if (modal) cx.openLayer("drawer", () => setSidebar(false));
   else cx.closedLayer("drawer");
@@ -1252,6 +1266,8 @@ function updateTop() {
   pill.setAttribute("aria-haspopup", "menu");
   pill.setAttribute("aria-expanded", String(!!$("model-menu")));
   $("btn-menu").dataset.state = said;
+  // a phone shows the state as a dot on this button only when there is something to know: its name says it too
+  $("btn-menu").setAttribute("aria-label", cls && cls !== "is-ready" ? `${t("nav.menu")} · ${said}` : t("nav.menu"));
   syncStatusLine(ms);
   $("nav-api-item").hidden = !state.health?.api?.enabled; // « Bird API »: only where the deployment opens the API
   const deliv = allDeliverables(state.conv);
@@ -1344,8 +1360,9 @@ function renderEmpty() {
   $("dock").classList.toggle("has-turns", turns.length > 0); // a phone drops the dock's note once a chat started
   syncPlaceholder();
   if (turns.length) return;
-  // with a document attached, the actions that apply to it (the same catalogue, filtered), sent as they are
-  const docActions = withDoc() ? qa.ACTIONS.filter((a) => a.doc) : [];
+  // with a document attached, the actions that apply to it (the same catalogue, filtered by the kind of file:
+  // « Tableur » for a spreadsheet only, four at most in a 2 × 2 grid); a card sends its request at once
+  const docActions = withDoc() ? qa.docActions(docNames()) : [];
   $("examples-title").textContent = t("qa.withdoc");
   $("demo-note").hidden = !isDemo();
   $("examples").replaceChildren(
@@ -1360,7 +1377,7 @@ function renderEmpty() {
             type: "button",
             "data-example": `doc.${a.key}`,
             title: t(`qa.${a.key}.doc`),
-            "aria-label": `${t(`qa.${a.key}`)} — ${t(`qa.${a.key}.doc`)}`,
+            "aria-label": `${t(`qa.${a.key}`)} — ${t("qa.sends", { text: t(`qa.${a.key}.doc`) })}`,
             onclick: () => send(t(`qa.${a.key}.doc`)),
           },
           h("span", { class: "chip-icon" }, icon(a.icon)),
@@ -1839,6 +1856,9 @@ function addAttachment(name, content, encoding = "text", size = 0) {
   updateComposer();
   renderEmpty();
   saveIfStarted();
+  // the composer grew with the file's card: the « Avec votre document » grid scrolls into view above it
+  if (!state.conv.turns.length)
+    requestAnimationFrame(() => $("examples")?.lastElementChild?.scrollIntoView({ block: "nearest", behavior: smooth() }));
   return true;
 }
 
@@ -1956,11 +1976,13 @@ async function onFiles(files) {
 let slashIndex = 0;
 let slashBrowse = false; // « + Outils » (or « Plus d'outils »): the whole list, whatever is typed
 const withDoc = () => (state.conv?.attachments || []).length > 0;
+const docNames = () => (state.conv?.attachments || []).map((a) => a.name);
+const docOpts = () => ({ withDoc: withDoc(), sheet: docNames().some((n) => qa.SHEET_FILE.test(n)) });
 function slashMatches() {
-  if (slashBrowse) return qa.slashList("", t, { withDoc: withDoc() });
+  if (slashBrowse) return qa.slashList("", t, docOpts());
   const value = input().value;
   if (!/^\/[^\s]*$/.test(value)) return null;
-  return qa.slashList(value.slice(1), t, { withDoc: withDoc() });
+  return qa.slashList(value.slice(1), t, docOpts());
 }
 function updateSlash() {
   const menu = $("slash-menu");
@@ -1969,6 +1991,10 @@ function updateSlash() {
   menu.hidden = !open;
   input().setAttribute("aria-expanded", String(open));
   $("btn-tools")?.setAttribute("aria-expanded", String(open));
+  // aria-controls names the listbox only while it exists (#slash-list is drawn on opening): never a missing id
+  for (const el of [input(), $("btn-tools"), $("starters-more")])
+    if (open) el?.setAttribute("aria-controls", "slash-list");
+    else el?.removeAttribute("aria-controls");
   if (!open) {
     slashBrowse = false;
     return input().removeAttribute("aria-activedescendant");
@@ -2015,7 +2041,7 @@ function openTools() {
   input().focus();
 }
 /** An action fills the message box with its request and selects the part to make one's own (never sent as is,
- * except with a document attached: « Résumer ce document » applies to it). */
+ * with a document attached too: « 5 diapositives » selected, Enter sends; UX audit 03/12/2026). */
 function pickSlash(key) {
   slashBrowse = false;
   const el = input();
@@ -2042,6 +2068,19 @@ function pickSlash(key) {
 // person asked for less motion
 let phTimer = 0;
 let phI = 0;
+let phCtx = null;
+function placeholderFits(el, text) {
+  const room = el.clientWidth;
+  if (!room) return true; // not laid out yet: the next turn of the examples measures again
+  try {
+    const cs = getComputedStyle(el);
+    phCtx ||= document.createElement("canvas").getContext("2d");
+    phCtx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+    return phCtx.measureText(text).width <= room - parseFloat(cs.paddingInlineStart) - parseFloat(cs.paddingInlineEnd);
+  } catch {
+    return true;
+  }
+}
 function syncPlaceholder() {
   const el = input();
   clearInterval(phTimer);
@@ -2053,8 +2092,16 @@ function syncPlaceholder() {
     el.placeholder = agentPh || t("composer.placeholder");
     return;
   }
-  const show = () =>
-    (el.placeholder = t(qa.PLACEHOLDERS[phI % qa.PLACEHOLDERS.length]));
+  // a document waits: the question is about it, never « Crée un site pour mon café… »
+  if (withDoc()) {
+    el.placeholder = t("composer.ph.doc");
+    return;
+  }
+  // an example longer than the box (a phone's one-line composer) gives way to « Écrivez à Bird… »: never cut mid-word
+  const show = () => {
+    const text = t(qa.PLACEHOLDERS[phI % qa.PLACEHOLDERS.length]);
+    el.placeholder = placeholderFits(el, text) ? text : t("composer.placeholder");
+  };
   show();
   if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
   phTimer = setInterval(() => {
@@ -3799,7 +3846,7 @@ function openDeliverables() {
     const el =
       (sel && document.querySelector(`[data-turn="${turnId}"] ${sel}`)) ||
       document.querySelector(`[data-turn="${turnId}"]`);
-    el?.scrollIntoView({ block: "center", behavior: "smooth" });
+    el?.scrollIntoView({ block: "center", behavior: smooth() });
     el?.querySelector("button")?.focus({ preventScroll: true });
   };
   const item = (badge, cls, title, meta, ...acts) =>
@@ -4128,7 +4175,6 @@ function bind() {
   $("btn-side-close").addEventListener("click", () => setSidebar(false));
   $("backdrop").addEventListener("click", () => setSidebar(false));
   $("sidebar").addEventListener("keydown", trapDrawer);
-  $("btn-clear").addEventListener("click", clearAll);
   $("conv-search").addEventListener("input", (e) => {
     search = e.target.value;
     renderSidebar();
@@ -4156,10 +4202,21 @@ function bind() {
   document.addEventListener("bird:open-api", () => showView("api")); // « Ouvrir la console API » of Réglages
   $("btn-jump").addEventListener("click", () => scrollToEnd(true));
   document.addEventListener("visibilitychange", syncTitle);
+  // only the person stops the following: a wheel, a touch, a key or the scrollbar just before the scroll. A layout
+  // change (chips removed, a card drawn, the browser's own anchoring) moved scrollTop on its own and turned the
+  // following off: the new question stayed under the message box (UX audit 03/12/2026)
+  let userScrollAt = -1e9;
+  const byUser = () => (userScrollAt = performance.now());
+  for (const type of ["wheel", "touchmove", "pointerdown"])
+    scroller().addEventListener(type, byUser, { passive: true });
+  scroller().addEventListener("keydown", (e) => {
+    if (["PageUp", "PageDown", "ArrowUp", "ArrowDown", "Home", "End", " "].includes(e.key)) byUser();
+  });
   scroller().addEventListener(
     "scroll",
     () => {
-      stick = nearBottom(); // the user scrolled up: stop following the stream until they come back down
+      if (performance.now() - userScrollAt < 600) stick = nearBottom(); // scrolled up: stop following the stream
+      else if (nearBottom()) stick = true;
       updateJump();
     },
     { passive: true },
@@ -4202,7 +4259,7 @@ function bind() {
     const btn = e.target.closest?.("[data-copy-code]");
     if (!btn) return;
     const code = btn.closest(".code-block")?.querySelector("pre code");
-    if (code) copyText(code.textContent, t("code.copied"));
+    if (code) copyText(code.textContent, t("code.copied"), { button: btn });
   });
   // Citation links move focus to the source entry.
   $("conversation").addEventListener("click", (e) => {
@@ -4627,7 +4684,7 @@ async function init() {
       showView("settings");
       requestAnimationFrame(() => {
         const el = $(id || "settings-voice") || $("settings-personal");
-        el?.scrollIntoView({ block: "start", behavior: "smooth" });
+        el?.scrollIntoView({ block: "start", behavior: smooth() });
         el?.querySelector("button, input, [tabindex='0']")?.focus({ preventScroll: true });
       });
     },
@@ -4662,6 +4719,21 @@ async function init() {
   pz.initSpeech(() => (forgetRendered(), renderConversation())); // an on-device voice appeared: « Lire à voix haute »
   onEngine(({ views }) => views.setViewHooks({
     onFolders: () => foldersChip(),
+    onClearAll: () => clearAll(),
+    // Réglages › « Niveau de réflexion par défaut »: the composer's own choice (one state, remembered)
+    onReflexion: (level) => {
+      state.reflexion = normalizeChoice(level);
+      state.thinking = thinks(state.reflexion);
+      store.set("bird.reflexion", state.reflexion);
+      rfPref = state.reflexion;
+      if (!!state.prefs.thinking !== state.thinking) {
+        state.prefs.thinking = state.thinking;
+        savePrefs();
+      }
+      prefsThinking = state.thinking;
+      updatePicker();
+      updateComposer();
+    },
     onPrefs: () => {
       // the Settings switch, only when it is the switch that changed (a theme or language change keeps the bird):
       // off is the hummingbird (no reasoning); on again gives the choice back to Bird

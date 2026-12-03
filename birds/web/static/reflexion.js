@@ -166,7 +166,7 @@ export function mountPicker(slot, onPick) {
     id: "rf-button",
     class: "rf-pill",
     type: "button",
-    "aria-haspopup": "menu",
+    "aria-haspopup": "dialog", // #rf-menu is a dialog (its levels a menu inside it)
     "aria-expanded": "false",
     "aria-controls": "rf-menu",
   });

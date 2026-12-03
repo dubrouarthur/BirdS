@@ -216,8 +216,13 @@ async function closeSide(page, narrow) {
       await sw.click();
       if ((await sw.getAttribute("aria-pressed")) !== "true")
         problems.push(`${name}: the switch is not pressed`);
-      if (!(await page.locator("#pz-temp-banner").isVisible()))
-        problems.push(`${name}: no temporary banner`);
+      // UX audit 03/12/2026: an empty temporary chat titles itself, one short line, no box over the home's hero
+      if (!/Conversation temporaire|Temporary chat/.test(await page.locator("#pz-temp-title").innerText().catch(() => "")))
+        problems.push(`${name}: the empty temporary chat does not title itself`);
+      if (await page.locator("#pz-temp-banner").isVisible())
+        problems.push(`${name}: a banner over the empty temporary chat`);
+      if (await page.locator("#empty .empty-promise").isVisible())
+        problems.push(`${name}: the home's promise stays over the temporary chat`);
       await page.screenshot({
         path: path.join(OUT, `personal-temp-empty-${name}.png`),
       });

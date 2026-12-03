@@ -80,7 +80,9 @@ test("the state is asked again once the day is over, on this device's own clock"
 test("the reset's hour is said in the visitor's zone: midnight in Paris, 18:00 in New York", () => {
   assert.deepEqual(Q.resetWhen(MIDNIGHT * 1000, "fr", "Europe/Paris"), { key: "quota.when.midnight" });
   assert.deepEqual(Q.resetWhen(MIDNIGHT * 1000, "en", "Europe/Paris"), { key: "quota.when.midnight" });
-  assert.deepEqual(Q.resetWhen(MIDNIGHT * 1000, "fr", "America/New_York"), { key: "quota.when.time", time: "18:00" });
+  assert.deepEqual(Q.resetWhen(MIDNIGHT * 1000, "fr", "America/New_York"), { key: "quota.when.time", time: "18\u00a0h" });
+  // half-hour zones keep their minutes, the French way
+  assert.deepEqual(Q.resetWhen(MIDNIGHT * 1000, "fr", "Asia/Kolkata"), { key: "quota.when.time", time: "4\u00a0h\u00a030" });
   assert.deepEqual(Q.resetWhen(MIDNIGHT * 1000, "en", "Asia/Kolkata"), { key: "quota.when.time", time: "04:30" });
   assert.ok(Q.resetWhen(MIDNIGHT * 1000, "fr").key.startsWith("quota.when.")); // the device's zone by default
 });

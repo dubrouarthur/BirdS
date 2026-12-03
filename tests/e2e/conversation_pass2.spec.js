@@ -286,8 +286,9 @@ async function run(cfg) {
   await newChat(page);
   const draftKeys = () => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("bird.draft.")).length);
   const before = await draftKeys();
-  if (phone && !(await page.evaluate(() => document.body.classList.contains("side-open")))) await page.click("#btn-menu");
-  await page.click("#btn-clear");
+  // « Effacer toutes les conversations » lives in Réglages › Données (UX audit 03/12/2026)
+  await page.evaluate(() => document.querySelector("#nav-settings")?.click());
+  await page.click('[data-act="clear-all"]');
   await page.click('[data-act="confirm-ok"]');
   await page.waitForTimeout(400);
   const after = await draftKeys();

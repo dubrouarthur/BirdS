@@ -80,6 +80,12 @@ EDITS = [
     ("as a pie chart", "en", lambda s: s["type"] == "pie"),
     ("remove Q2", "en", lambda s: [r[0] for r in s["rows"]] == ["T1", "T3", "T4"]),
     ("set Q3 to 180", "en", lambda s: s["rows"][2] == ["T3", 180]),
+    # UX audit 03/12/2026: the exact words of the chips Bird offers after a chart (followups.js); « ce graphique »
+    # left them unread and the chip led to a dead end
+    ("Mets ce graphique en camembert.", "fr", lambda s: s["type"] == "pie"),
+    ("Mets ce graphique en courbe.", "fr", lambda s: s["type"] == "line"),
+    ("Show this chart as a pie chart.", "en", lambda s: s["type"] == "pie"),
+    ("Show this chart as a line chart.", "en", lambda s: s["type"] == "line"),
 ]  # fmt: skip
 
 CITY = "Fais un graphique : Paris 2100000, Lyon 520000, Marseille 870000, Nice 340000"

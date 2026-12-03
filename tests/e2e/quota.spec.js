@@ -38,11 +38,11 @@ const CONFIGS = [
 const TEXT = {
   fr: {
     caution: /Bird (montre|cite) ses sources/, // the phone shows the short line (composer.caution.short)
-    dock: /^Bird en ligne revient (à minuit|à \d\d:\d\d)\.$/,
+    dock: /^Bird en ligne revient (à minuit|à \d{1,2}\sh(\s\d\d)?)\.$/,
     two: "Encore 2 messages aujourd'hui.",
     one: "Encore 1 message aujourd'hui.",
     title: "C'est tout pour aujourd'hui en ligne",
-    body: /Sans compte, Bird en ligne offre 6 messages par jour\. Ils reviennent à (minuit|\d\d:\d\d)\./,
+    body: /Sans compte, Bird en ligne offre 6 messages par jour\. Ils reviennent à (minuit|\d{1,2}\sh(\s\d\d)?)\./,
     kept: "Votre message reste dans la zone de saisie.",
     local: "Passer sur Bird local · bêta",
     back: "Vos messages sont de retour.",

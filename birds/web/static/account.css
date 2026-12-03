@@ -209,10 +209,6 @@
 .acct-dot {
   color: var(--muted);
 }
-.acct-kept {
-  font-size: 0.88rem;
-  color: var(--ink-2);
-}
 /* the way to wait: one quiet row, no rule above it */
 .acct-later {
   display: flex;
@@ -222,7 +218,8 @@
   font-size: 0.84rem;
   color: var(--muted);
 }
-.acct-later .acct-local {
+.acct-what .acct-local {
+  margin-block-start: 4px;
   min-block-size: 32px;
   padding-inline: 6px;
   color: var(--ink-2);

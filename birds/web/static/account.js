@@ -448,7 +448,6 @@ function wallCard(scope) {
     short && h("p", { class: "acct-short", text: t(short.key, { n: short.n, m: short.m }) }),
     short ? benefitList("acct-wide") : benefitList(),
     h("div", { class: "acct-slot", "data-where": "wall" }, signInBlock("wall")),
-    h("p", { class: "acct-kept", hidden: true, text: t("account.kept") }),
     h(
       "div",
       { class: "acct-small" },
@@ -458,15 +457,13 @@ function wallCard(scope) {
         { class: "acct-what" },
         h("summary", { text: t("account.what") }),
         h("p", { class: "acct-fine", text: t(`account.fine${sso}`) }),
+        // Bird local, folded here: one decision on the card (UX audit 03/12/2026)
+        (local && button("btn-quiet btn-small acct-local", "monitor", t("error.uselocal"), () => hooks.onUseLocal?.(), { "data-act": "use-local" })) || "",
       ),
     ),
-    h(
-      "p",
-      { class: "acct-later" },
-      h("span", { text: t("account.later", { when: when() }) }),
-      (local && button("btn-quiet btn-small acct-local", "monitor", t("error.uselocal"), () => hooks.onUseLocal?.(), { "data-act": "use-local" })) || "",
-    ), // prettier-ignore
-  ];
+    // one line for the message kept and the hour Bird online comes back (render() words it, typed or not)
+    h("p", { class: "acct-later" }, h("span", { text: t("account.later", { when: when() }) })),
+  ]; // prettier-ignore
 }
 
 /** The card into view: whole when it fits, else from its title (never its title under the header, its end cut). */
@@ -502,8 +499,8 @@ function render(q, scope) {
     wall.replaceChildren(...(show ? wallCard(scope) : []));
     if (focused) $(focused)?.focus({ preventScroll: true });
   }
-  const kept = wall.querySelector(".acct-kept");
-  if (kept) kept.hidden = !hooks.typed?.();
+  const later = wall.querySelector(".acct-later span");
+  if (later) later.textContent = t(hooks.typed?.() ? "account.kept.later" : "account.later", { when: when() });
   const appear = show && wall.hidden;
   wall.hidden = !show;
   jumpAside(show);

@@ -319,7 +319,6 @@ export function renderLocalStrip({ onPrefs, onSettings } = {}) {
     // the closed beta: « Bird local · bêta fermée · Demander l'accès », never an install command
     el.hidden = !betaClosed();
     if (betaClosed()) renderBetaStrip(el);
-    $("starters")?.querySelector(".local-tile")?.remove(); // never a tile that offers what is not offered
     return;
   }
   leaveBetaStrip(el);
@@ -332,8 +331,8 @@ export function renderLocalStrip({ onPrefs, onSettings } = {}) {
     btn.disabled = false;
     if (r !== "ok") onSettings?.(); // not running yet (the install card) or a code to type: the settings panel
   };
-  // on a phone, the same as a tile in the free cell beside « Plus d'outils » (app.css shows one or the other). A
-  // phone cannot run Bird local (L.osOf): its tile sends the page's link to a computer instead (share sheet, or copy)
+  // one quiet line under the cards, on a phone too (UX audit 03/12/2026: no tile of its own in the starters' grid).
+  // A phone cannot run Bird local (L.osOf): its button sends the page's link to a computer (share sheet, or copy)
   const phone = L.osOf(globalThis.navigator?.userAgent) === "mobile" && !on;
   const sendLink = async () => {
     const url = `${globalThis.location?.origin || ""}/#reglages-modele`;
@@ -344,33 +343,6 @@ export function renderLocalStrip({ onPrefs, onSettings } = {}) {
     }
     if (await copyText(url)) toast(t("local.mobile.copied"), "ok");
   };
-  const list = $("starters");
-  if (list) {
-    list.querySelector(".local-tile")?.remove();
-    list.append(
-      h(
-        "li",
-        { class: "local-tile" },
-        h(
-          "button",
-          {
-            class: `starter starter-local${on ? " is-on" : ""}${phone ? " is-phone" : ""}`,
-            type: "button",
-            "data-act": on ? "lt-on" : phone ? "lt-send" : "lt-use",
-            ...(phone ? { "aria-label": t("local.tile.phone.aria") } : {}),
-            onclick: (e) => (on ? onSettings?.() : phone ? sendLink() : use(e.currentTarget)),
-          },
-          h("span", { class: "starter-icon" }, icon("monitor")),
-          h(
-            "span",
-            { class: "starter-text" },
-            h("span", { class: "starter-title", text: t(phone ? "local.tile.phone.title" : "local.name") }),
-            h("span", { class: "starter-desc", text: t(on ? "local.tile.on" : phone ? "local.tile.phone" : "local.tile.p") }),
-          ),
-        ),
-      ),
-    );
-  }
   el.replaceChildren(
     ...(on
       ? [
@@ -381,7 +353,12 @@ export function renderLocalStrip({ onPrefs, onSettings } = {}) {
       : [
           icon("monitor"),
           h("span", { class: "ls-text", text: t("local.home") }),
-          button("btn-quiet btn-small ls-act", null, t("local.home.use"), (e) => use(e.currentTarget), { "data-act": "ls-use" }),
+          phone
+            ? button("btn-quiet btn-small ls-act", null, t("local.home.send"), sendLink, {
+                "data-act": "ls-send",
+                "aria-label": t("local.tile.phone.aria"),
+              })
+            : button("btn-quiet btn-small ls-act", null, t("local.home.use"), (e) => use(e.currentTarget), { "data-act": "ls-use" }),
         ]),
   );
 }

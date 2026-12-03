@@ -4,7 +4,7 @@
 // key figures, confidence per claim, export Word / PDF / slides).
 // Everything shown comes from the server's agent_research events and the "report" widget (pages read, quotes found
 // in them, counts made by code), never from model prose. h() only (text nodes); no style attribute (CSP).
-import { b64ToBytes, button, download, h, icon, state, t, toast } from "./core.js";
+import { b64ToBytes, button, download, h, icon, smooth, state, t, toast } from "./core.js";
 import { STRINGS } from "./i18n.js";
 import { safeUrl } from "./markdown.js";
 import { liveGraph, MODULES, moduleHooks } from "./modules.js";
@@ -740,7 +740,7 @@ export function openReport(w, turn) {
           onclick: (e) => {
             e.preventDefault();
             const target = dialog.querySelector(`#rp-${CSS.escape(id)}`);
-            target?.scrollIntoView({ block: "start", behavior: "smooth" });
+            target?.scrollIntoView({ block: "start", behavior: smooth() });
             target?.querySelector("h2")?.setAttribute("tabindex", "-1");
             target?.querySelector("h2")?.focus({ preventScroll: true });
           },

@@ -29,7 +29,7 @@ export const ACCOUNT_STRINGS = {
     "account.code.resend.wait": "Renvoyer le code dans {s} s",
     "account.code.resent": "Nouveau code envoyé.",
     "account.code.spam": "Rien reçu ? Regardez dans les courriers indésirables.",
-    "account.kept": "Votre message partira dès la connexion.",
+    "account.kept.later": "Votre message partira dès la connexion — ou revenez {when}.",
     "account.later": "Ou revenez {when} : vos messages sans compte reviennent.",
     "account.fine":
       "Bird garde votre adresse e-mail et le compte de vos messages du jour, rien d'autre : ni adresse IP, ni conversation sans votre accord. Supprimez votre compte quand vous voulez.",
@@ -131,7 +131,7 @@ export const ACCOUNT_STRINGS = {
     "account.code.resend.wait": "Send the code again in {s} s",
     "account.code.resent": "New code sent.",
     "account.code.spam": "Nothing yet? Look in your spam folder.",
-    "account.kept": "Your message goes as soon as you are signed in.",
+    "account.kept.later": "Your message goes as soon as you are signed in — or come back {when}.",
     "account.later": "Or come back {when}: your messages without an account return.",
     "account.fine":
       "Bird keeps your email address and the count of your messages for the day, nothing else: no IP address, no conversation without your consent. Delete your account whenever you like.",

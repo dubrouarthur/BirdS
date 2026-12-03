@@ -70,7 +70,7 @@ export function leftLine(q) {
 /** The day is over on the server: the state is to be asked again. */
 export const quotaDue = (q, now = Date.now()) => !!q && now >= q.dueAt;
 
-/** « à minuit » / « à 18:00 »: the reset, in the visitor's own zone (`timeZone` only for the tests). */
+/** « à minuit » / « à 18 h »: the reset, in the visitor's own zone (`timeZone` only for the tests). */
 export function resetWhen(resetAt, lang = "fr", timeZone = undefined) {
   const parts = new Intl.DateTimeFormat(lang === "en" ? "en-GB" : "fr-FR", {
     hour: "2-digit",
@@ -79,6 +79,9 @@ export function resetWhen(resetAt, lang = "fr", timeZone = undefined) {
     ...(timeZone ? { timeZone } : {}),
   }).formatToParts(new Date(resetAt));
   const pick = (type) => parts.find((p) => p.type === type)?.value || "00";
-  const time = `${pick("hour")}:${pick("minute")}`;
-  return time === "00:00" ? { key: "quota.when.midnight" } : { key: "quota.when.time", time };
+  const [hour, minute] = [pick("hour"), pick("minute")];
+  if (hour === "00" && minute === "00") return { key: "quota.when.midnight" };
+  // French typography: « 23 h », « 18 h 30 » (a clock's « 23:00 » in English only)
+  const time = lang === "en" ? `${hour}:${minute}` : `${+hour}\u00a0h${minute === "00" ? "" : `\u00a0${minute}`}`;
+  return { key: "quota.when.time", time };
 }

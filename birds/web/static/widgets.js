@@ -305,13 +305,16 @@ function mapFrame(w, places, center, opts = {}) {
   const m = w.map;
   if (!m || !MAP_SRC.test(String(m.src || ""))) return null;
   let dz = 0;
-  const frame = h("div", { class: "map-frame" });
-  // live maps: an @2x render for high-density screens (same area, zoom + 1); the frame never exceeds 640 px
-  const srcset = (src) => (m.static ? null : `${src} 1x, ${src}&s=2 2x`);
+  // live maps: an @2x render (same area, zoom + 1, 1280 px) for dense screens and for a frame wider than 640 px,
+  // so the map takes the card's whole width (UX audit 03/12/2026); a static map keeps its 640 px cap (no @2x)
+  const frame = h("div", { class: `map-frame${m.static ? "" : " is-wide"}` });
+  const srcset = (src) => (m.static ? null : `${src} 640w, ${src}&s=2 1280w`);
+  const SIZES = "(max-width: 800px) 100vw, 800px";
   const img = h("img", {
     class: "map-img",
     src: m.src,
     srcset: srcset(m.src),
+    sizes: m.static ? null : SIZES,
     width: String(m.w || 640),
     height: String(m.h || 360),
     alt: opts.alt || t("map.alt.one"),
@@ -487,7 +490,10 @@ function mapFrame(w, places, center, opts = {}) {
     if (next === dz) return;
     const src = `${m.src}${next ? `&dz=${next}` : ""}`;
     const pre = new Image();
-    if (srcset(src)) pre.srcset = srcset(src);
+    if (srcset(src)) {
+      pre.sizes = SIZES;
+      pre.srcset = srcset(src);
+    }
     pending = pre;
     frame.classList.add("is-loading");
     frame.setAttribute("aria-busy", "true");

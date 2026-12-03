@@ -1,7 +1,7 @@
 // Previews of generated files, drawn from what the file really holds (the server reads the written file):
 // a deck as its slides (shapes on a 1280 x 720 canvas, scaled with container units), a document as an A4 page,
 // a sheet as its styled table. Model text only ever goes through textContent; geometry goes through the CSSOM.
-import { b64ToBytes, button, h, t } from "./core.js";
+import { b64ToBytes, button, h, smooth, t } from "./core.js";
 
 // ------------------------------------------------------------------ pictures, charts and tables of the file
 
@@ -424,7 +424,7 @@ export function deckPreview(p, { onDownload, onEdit, full = false } = {}) {
     if (th && film.scrollWidth > film.clientWidth) {
       film.scrollTo({
         left: th.offsetLeft - (film.clientWidth - th.offsetWidth) / 2,
-        behavior: "smooth",
+        behavior: smooth(),
       });
     }
   }

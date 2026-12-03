@@ -607,7 +607,7 @@ def _colors_in(text: str) -> list[tuple[int, str]]:
 # « Trie mes mails par date », « Fais un résumé en vert », « durée du trajet Paris Bordeaux ») is another request:
 # no edit is read from the words, the model answers (and may still call edit_chart itself).
 _BARE = re.compile(
-    r"(?:le|la|les|l|lui|leur|tout|tous|toutes|en|in|into|it|its|them|all|every|everything|ca|cela|ceci|that|this|"
+    r"(?:le|la|les|l|ce|cet|cette|ces|mon|ma|mes|lui|leur|tout|tous|toutes|en|in|into|it|its|them|all|every|everything|ca|cela|ceci|that|this|"
     r"stp|svp|please|merci|thanks|moi|me|the|a|an|un|une|plutot|instead|rather|par|by|du|de|des|d|au|aux|to|from|"
     r"plus|petit|grand|bas|haut|haute|grande|petite|ordre|order|decroissante?|croissante?|descending|ascending|"
     r"highest|lowest|smallest|largest|biggest|first|premier|alphabetique|alphabetical|alphabetiquement|nom|name|label|"

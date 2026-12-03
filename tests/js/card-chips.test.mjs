@@ -30,7 +30,10 @@ test("a series over time is never offered a pie nor a sort by value; categories 
   const years = suggestions({ charts: [{ type: "line", rows: [["2010", 1], ["2011", 2], ["2012", 3]] }] });
   assert.ok(!labels(years).includes("En camembert"));
   assert.ok(!labels(years).includes("Trie par valeur"));
-  assert.deepEqual(labels(years), ["Ajoute une série"]);
+  // UX audit 03/12/2026: still 2 chips over time (CLAUDE.md: 2-3 next steps), the other timeline form
+  assert.deepEqual(labels(years), ["En barres", "Ajoute une série"]);
+  const months = suggestions({ charts: [{ type: "bar", rows: [["janvier", 120], ["février", 135], ["mars", 160]] }] });
+  assert.deepEqual(labels(months), ["En courbe", "Ajoute une série"]);
   const sales = suggestions({ charts: [{ type: "bar", rows: [["Nord", 120], ["Sud", 90], ["Est", 70]] }] });
   assert.deepEqual(labels(sales), ["En camembert", "Ajoute une série", "Trie par valeur"]);
 });

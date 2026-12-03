@@ -48,6 +48,9 @@ export function continuable(turn) {
   return !!(turn?.answer?.content && CONTINUABLE.has(turn.answer.stop_reason));
 }
 
+/** An answer the person stopped, or the connection cut: its words are a partial stream (shown stabilized). */
+export const isCut = (answer) => ["stopped", "interrupted"].includes(answer?.stop_reason);
+
 /** The words already streamed are never lost: a stopped or failed turn keeps them as its answer (« stopped » when
  * the person pressed Stop, « interrupted » when the connection or the server failed), so they are saved, shown
  * after a reload, continuable and sent back as interrupted history. Returns the turn, changed in place. */

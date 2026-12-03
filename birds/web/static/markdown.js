@@ -709,7 +709,9 @@ function tableHtml(head, align, rows, ctx, growing = false) {
   const tcls = ctx.rich
     ? ` class="md-table${ncol > 3 ? " md-table--wide" : ""}"`
     : "";
-  let html = `<div class="table-wrap" tabindex="0"><table${tcls}><thead><tr>`;
+  // focusable to scroll from the keyboard: a named region (« Tableau, défilement horizontal »)
+  const region = escapeHtml(ctx.labels?.table || LABELS.table);
+  let html = `<div class="table-wrap" tabindex="0" role="region" aria-label="${region}"><table${tcls}><thead><tr>`;
   head.forEach(
     (cell, k) => (html += `<th scope="col"${cls(k)}>${inline(cell, ctx)}</th>`),
   );
@@ -1262,6 +1264,7 @@ const LABELS = {
   copyTex: "Copier la formule (TeX)",
   copied: "Formule copiée.",
   listMore: "Afficher les {n} autres",
+  table: "Tableau, défilement horizontal",
   callout: {
     note: "Note",
     tip: "Conseil",

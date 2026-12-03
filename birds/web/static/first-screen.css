@@ -1792,22 +1792,7 @@ dialog::backdrop {
   line-height: 1.4;
   color: var(--muted);
 }
-.w-caps {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 14px;
-  font-size: 0.84rem;
-  font-weight: 550;
-  color: var(--ink-2);
-}
-.w-caps li {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-.w-caps .icon {
-  color: var(--ink-2);
-}
+
 .w-actions {
   display: flex;
   align-items: center;
@@ -1859,7 +1844,7 @@ dialog::backdrop {
     }
 }
 @media (max-height: 700px) and (min-width: 521px) {
-  .w-caps, .w-value:not(:first-child) span:last-child {
+  .w-value:not(:first-child) span:last-child {
       display: none;
     }
   .w-value:not(:first-child) .w-vicon {
@@ -2266,38 +2251,7 @@ dialog::backdrop {
       min-inline-size: 44px;
     }
 }
-.w-try {
-  font: 600 0.8rem/1.3 var(--sans);
-  color: var(--muted);
-}
-.w-caps {
-  gap: 6px;
-}
-.w-caps li {
-  display: block;
-}
-.w-cap {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-block-size: 36px;
-  padding: 4px 12px 4px 10px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-s);
-  background: var(--surface);
-  color: var(--ink);
-  font: 600 0.84rem/1.2 var(--sans);
-  cursor: pointer;
-}
-.w-cap:hover {
-  border-color: var(--line-strong);
-  background: var(--hover);
-}
-@media (pointer: coarse) {
-  .w-cap {
-      min-block-size: 44px;
-    }
-}
+
 @media (max-width: 520px) {
   .welcome {
       inline-size: 100vw;
@@ -2317,9 +2271,6 @@ dialog::backdrop {
     }
   .w-value span:last-child {
       font-size: 0.8rem;
-    }
-  .welcome .w-caps, .welcome .w-try {
-      display: none;
     }
   .w-actions {
       position: sticky;

@@ -16,12 +16,13 @@ import {
   h,
   hasEnergy,
   icon,
+  modelLabel,
+  smooth,
   state,
+  stepTool,
   t,
   toast,
   toolLabel,
-  stepTool,
-  modelLabel,
 } from "./core.js";
 import { renderBlocks, renderMarkdown, safeUrl, stabilize } from "./markdown.js";
 import { wrapPref } from "./richcode.js";
@@ -29,7 +30,7 @@ import { docCard, imageCard, kindOf, middle } from "./attach.js";
 import { deckPreview, docPreview, sheetPreview } from "./previews.js";
 import { modelDownCard, unreachableCard } from "./local.js";
 import { MODEL_DOWN } from "./local-data.js";
-import { CONFIG_ERRORS, continuable, errorText } from "./errors.js";
+import { CONFIG_ERRORS, continuable, errorText, isCut } from "./errors.js";
 import * as lazy from "./lazy.js"; // canvas, widgets, charts, editor: loaded on first need (SYS-03)
 import { renderAgents, renderChecks } from "./agents.js";
 import { footprintAnswer } from "./footprint.js";
@@ -227,7 +228,7 @@ function renderFailedFiles(turn) {
         h(
           "details",
           { class: "notice-details" },
-          h("summary", { text: t("error.details") }),
+          h("summary", {}, icon("chevron", "chev"), t("error.details")),
           h("pre", { text: failed[0].retryFailed }),
         ),
     ),
@@ -1182,7 +1183,10 @@ function fullReceipt(turn) {
 
 function paintMarkdown(turn, entry) {
   const streaming = turn.status === "running" && !turn.answer;
-  const source = turn.answer ? turn.answer.content : stabilize(turn.text || "");
+  // a stopped or cut answer keeps its raw words (« Continuer » sends them as they are) but is shown as the stream
+  // showed it: no half-open « **gras », and a [n] with no source stays a plain superscript (UX audit 03/12/2026)
+  const cut = isCut(turn.answer);
+  const source = turn.answer ? (cut ? stabilize(turn.answer.content || "") : turn.answer.content) : stabilize(turn.text || "");
   const cites = (turn.answer?.sources || []).map((s) => Number(s.n));
   // Long code blocks already on screen keep their open/folded state across re-renders (streaming, final answer)
   entry.expanded ||= new Set();
@@ -1194,7 +1198,7 @@ function paintMarkdown(turn, entry) {
   // Safe by construction: renderBlocks escapes all model text before emitting its own tags.
   const blocks = renderBlocks(source, {
     cites,
-    citesPending: streaming, // the sources come with the answer event: [n] is a plain superscript until then
+    citesPending: streaming || (cut && !cites.length), // the sources come with the answer event: [n] is a plain superscript until then
     anchor: `src-${turn.id}`,
     citeLabel: `${t("sources.title")} {n}`,
     copyCode: t("code.copy.label"),
@@ -1246,6 +1250,7 @@ function mdLabels() {
     copyTex: t("md.math.copy"),
     copied: t("code.copied.formula"),
     listMore: t("md.more"),
+    table: t("md.table"),
     callout: { note: t("md.callout.note"), tip: t("md.callout.tip"), important: t("md.callout.important"), warn: t("md.callout.warn") },
   };
 }
@@ -1554,7 +1559,7 @@ function renderError(turn, isLast) {
         h(
           "details",
           { class: "notice-details" },
-          h("summary", { text: t("error.details") }),
+          h("summary", {}, icon("chevron", "chev"), t("error.details")),
           h("pre", { text: raw.slice(0, 400) }),
         ),
     ),
@@ -1860,7 +1865,7 @@ function workLine(turn, plan, steps, flight) {
       if (!box) return;
       box.open = true;
       turn.ui.work = true;
-      box.querySelector(".work-h-rf")?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      box.querySelector(".work-h-rf")?.scrollIntoView({ block: "nearest", behavior: smooth() });
     });
   }
   const planCount = plan?.querySelector(".tplan-count")?.textContent || "";
@@ -2125,7 +2130,14 @@ function renderUser(turn, i) {
     h("h2", { class: "sr-only", text: t("turn.you") }),
     h(
       "div",
-      { class: "bubble-wrap" },
+      {
+        class: "bubble-wrap",
+        // a touch screen: a tap on an earlier question shows its Copier / Modifier (conversation.css)
+        onclick: (e) => {
+          if (!globalThis.matchMedia?.("(hover: none)").matches || e.target.closest("a, button, [role=listitem]")) return;
+          e.currentTarget.closest(".turn-user")?.classList.toggle("cx-show");
+        },
+      },
       h(
         "div",
         { class: "bubble" },

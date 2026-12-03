@@ -51,7 +51,6 @@
         <h2 id="side-title" class="sr-only" data-i18n="nav.menu">Conversations</h2>
         <nav id="conv-list" class="conv-list" aria-labelledby="side-title"></nav>
         <div class="side-foot">
-          <button id="btn-clear" class="link side-clear" type="button" hidden data-i18n="side.clear">Effacer les conversations</button>
           <ul class="side-nav">
             <li><button id="nav-studio" class="btn btn-quiet btn-nav" type="button"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M10 3l1.600 4.400L16 9l-4.400 1.600L10 15l-1.600-4.400L4 9l4.400-1.600z" /></svg><span data-i18n="studio.nav">Studio</span></button></li>
             <li id="nav-api-item" hidden><button id="nav-api" class="btn btn-quiet btn-nav" type="button"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M7.5 6L3.5 10l4 4M12.5 6l4 4-4 4" /></svg><span data-i18n="apikeys.console.nav">API</span></button></li>
@@ -98,9 +97,9 @@
                 <h2 id="empty-title" class="empty-title"><span data-i18n="empty.title">Des petits modèles pour de </span><em data-i18n="empty.title.em">vrais</em><span data-i18n="empty.title.end"> usages.</span></h2>
                 <p class="empty-promise" data-i18n="empty.promise">Léger, installable où vous voulez, conçu en France.</p>
                 <p id="demo-note" class="demo-note" hidden data-i18n="demo.note">Mode démo : réponses écrites à l'avance, aucun modèle ne tourne.</p>
-                <h3 class="fi-try" data-i18n="empty.p1">Sites et mini-apps, présentations, documents, recherches sourcées : par quoi commençons-nous ?</h3>
+                <h3 class="fi-try" data-i18n="empty.p1">Par quoi commençons-nous ?</h3>
                 <ul id="starters" class="starters"></ul>
-                <button id="starters-more" class="btn btn-quiet btn-small starters-more" type="button" aria-haspopup="listbox" aria-controls="slash-menu"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M10 4v12M4 10h12" /></svg><span data-i18n="qa.more">Plus d'outils</span></button>
+                <button id="starters-more" class="btn btn-quiet btn-small starters-more" type="button" aria-haspopup="listbox"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M10 4v12M4 10h12" /></svg><span data-i18n="qa.more">Plus d'outils</span></button>
                 <p id="local-strip" class="local-strip" hidden></p>
                 <p id="starter-hint" class="sr-only" data-i18n="start.aria">Prépare la demande dans la zone de saisie</p>
                 <h3 id="examples-title" class="eyebrow">Pour commencer</h3>
@@ -163,7 +162,7 @@
               <div id="attachments" class="attachments" hidden></div>
               <div class="drop-hint" aria-hidden="true"><svg class="icon" viewBox="0 0 20 20" focusable="false"><path d="M10 3.500v9M6 9l4 4 4-4M4 16.500h12" /></svg><span data-i18n="att.drop">Déposez ici : images (PNG, JPEG, WebP), PDF, Word, Excel, PowerPoint, texte</span></div>
               <label class="sr-only" for="composer-input" data-i18n="composer.label">Votre message</label>
-              <textarea id="composer-input" rows="1" maxlength="24000" enterkeyhint="send" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="slash-list" data-i18n-placeholder="composer.placeholder" placeholder="Écrivez à Bird…" aria-describedby="send-why composer-count"></textarea>
+              <textarea id="composer-input" rows="1" maxlength="24000" enterkeyhint="send" role="combobox" aria-autocomplete="list" aria-expanded="false" data-i18n-placeholder="composer.placeholder" placeholder="Écrivez à Bird…" aria-describedby="send-why composer-count"></textarea>
               <div class="composer-row">
                 <button id="btn-attach" class="btn btn-quiet btn-icon" type="button" data-i18n-aria="composer.attach">
                   <svg class="icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M14.5 9.5l-5 5a3 3 0 0 1-4.2-4.2l6-6a2 2 0 0 1 2.8 2.8l-5.800 5.800a1 1 0 0 1-1.400-1.400l5-5" /></svg>
@@ -172,7 +171,7 @@
                 <button id="btn-photo" class="btn btn-quiet btn-icon btn-photo" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="photo-menu" data-i18n-aria="att.photo">
                   <svg class="icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M3 7.2c0-.9.7-1.6 1.6-1.6h2l1.2-1.800h4.400l1.200 1.800h2c.900 0 1.600.700 1.600 1.600v7.200c0 .900-.700 1.600-1.600 1.600H4.600c-.900 0-1.600-.700-1.600-1.600z" /><circle cx="10" cy="10.600" r="3" /></svg>
                 </button>
-                <button id="btn-tools" class="btn btn-quiet btn-tools" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="slash-menu" data-i18n-aria="qa.tools.aria">
+                <button id="btn-tools" class="btn btn-quiet btn-tools" type="button" aria-haspopup="listbox" aria-expanded="false" data-i18n-aria="qa.tools.aria">
                   <svg class="icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M10 4.500v11M4.500 10h11" /></svg><span class="btn-tools-label" data-i18n="qa.tools">Outils</span>
                 </button>
                 <div id="photo-scrim" class="photo-scrim" hidden></div>
@@ -197,7 +196,7 @@
               <p id="send-why" class="sr-only"></p>
             </form>
             <p class="dock-note" data-i18n="composer.caution">Bird montre ses sources et ses étapes : vérifiez les points importants.</p>
-            <p class="dock-legal"><a href="/a-propos/confidentialite" data-i18n="legal.privacy">Confidentialité</a><span aria-hidden="true"> · </span><a href="/a-propos/conditions" data-i18n="legal.terms">Conditions d’utilisation</a></p>
+            <p class="dock-legal"><a href="/a-propos/confidentialite" data-i18n="legal.privacy">Confidentialité</a><span aria-hidden="true">&#8194;·&#8194;</span><a href="/a-propos/conditions" data-i18n="legal.terms">Conditions d’utilisation</a></p>
           </div>
           </div>
         </footer>

@@ -13,6 +13,7 @@ import {
   download,
   h,
   icon,
+  smooth,
   state,
   t,
   toast,
@@ -121,6 +122,16 @@ let modalOn = false;
 function setModal(on) {
   if (on === modalOn) return;
   modalOn = on;
+  // full screen over the chat: a modal dialog for assistive tech; beside the chat, the <aside> it is
+  if (panel) {
+    if (on) {
+      panel.setAttribute("role", "dialog");
+      panel.setAttribute("aria-modal", "true");
+    } else {
+      panel.removeAttribute("role");
+      panel.removeAttribute("aria-modal");
+    }
+  }
   for (const el of document.querySelectorAll(".app > :not(#canvas), body > .skip")) {
     if (on) {
       el.dataset.cvInert = el.inert ? "1" : "0"; // the drawer may already have made it inert (app.js)
@@ -284,7 +295,7 @@ export function onEvent(c, turn, ev) {
       else render();
       panel
         ?.querySelector(".cv-variants")
-        ?.scrollIntoView({ behavior: "smooth", block: "center" });
+        ?.scrollIntoView({ behavior: smooth(), block: "center" });
     }
     return true;
   }
@@ -1733,6 +1744,18 @@ function withTokens(el, doc) {
 
 // ------------------------------------------------------------------ inline editing
 
+const finePointer = () => !!window.matchMedia?.("(pointer: fine)").matches;
+/** The one « Entrée pour modifier » every editable block points to (aria-describedby), made once in the page. */
+function editHintId() {
+  let hint = document.getElementById("cv-edit-hint");
+  if (!hint) {
+    hint = h("p", { id: "cv-edit-hint", class: "sr-only" });
+    document.body.append(hint);
+  }
+  hint.textContent = t("cv.edit.key");
+  return "cv-edit-hint";
+}
+
 function editable(
   tag,
   cls,
@@ -1745,8 +1768,10 @@ function editable(
     tabindex: "0",
     "data-k": `ed-${path}`,
     "data-path": path,
-    title: t("cv.edit.hint"),
-    "aria-label": label ? `${label} — ${t("cv.edit.hint")}` : t("cv.edit.hint"),
+    // the text itself is the name (a slide's title is read, not « Titre — Cliquez pour modifier » eight times);
+    // the shared hint is the description, the tooltip only where there is a mouse (UX audit 03/12/2026)
+    title: finePointer() ? (label ? `${label} — ${t("cv.edit.hint")}` : t("cv.edit.hint")) : null,
+    "aria-describedby": editHintId(),
   });
   paintInline(el, text);
   const start = () => {
@@ -3247,8 +3272,8 @@ function mdBlock(text, path) {
     tabindex: "0",
     "data-path": path,
     "data-k": `ed-${path}`,
-    title: t("cv.edit.hint"),
-    "aria-label": t("cv.edit.hint"),
+    title: finePointer() ? t("cv.edit.hint") : null,
+    "aria-describedby": editHintId(),
   });
   box.innerHTML = renderMarkdown(text);
   const start = () => {

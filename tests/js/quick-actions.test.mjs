@@ -4,7 +4,15 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { STRINGS, frenchSpaces, makeT } from "../../birds/web/static/i18n.js";
-import { ACTIONS, PLACEHOLDERS, STARTERS, byKey, slashList, template } from "../../birds/web/static/quick-actions.js";
+import {
+  ACTIONS,
+  PLACEHOLDERS,
+  STARTERS,
+  byKey,
+  docActions,
+  slashList,
+  template,
+} from "../../birds/web/static/quick-actions.js";
 import { CONFIG_ERRORS, FRIENDLY_ERRORS, errorText, retryAfter } from "../../birds/web/static/errors.js";
 
 const T = { fr: makeT(() => "fr"), en: makeT(() => "en") };
@@ -65,8 +73,18 @@ test("typing after « / » filters, accents and case aside; a document filters t
   const doc = slashList("", fr, { withDoc: true });
   assert.ok(doc.length >= 3 && doc.every((a) => a.doc) && doc.some((a) => a.key === "summary"));
   assert.ok(!slashList("", fr).some((a) => a.key === "summary"), "summary needs a document");
-  const sent = template("summary", fr, { withDoc: true });
-  assert.ok(sent.send && /document/.test(sent.text));
+  // with a document too, a « / » action fills the box and waits for Enter (UX audit 03/12/2026): never sent at once
+  const sum = template("summary", fr, { withDoc: true });
+  assert.ok(!sum.send && /document/.test(sum.text));
+  assert.equal(sum.text.slice(sum.from, sum.to), "5 points clés");
+  for (const lang of ["fr", "en"]) {
+    const deck = template("deck", T[lang], { withDoc: true });
+    assert.equal(deck.text.slice(deck.from, deck.to), STRINGS[lang]["qa.deck.doc.sel"], lang);
+    assert.ok(deck.to > deck.from, `${lang}: « 5 diapositives » selected`);
+  }
+  // « Tableur » only for a spreadsheet, in the « / » menu as on the cards
+  assert.ok(!slashList("", fr, { withDoc: true, sheet: false }).some((a) => a.key === "sheet"));
+  assert.ok(slashList("", fr, { withDoc: true, sheet: true }).some((a) => a.key === "sheet"));
   assert.equal(byKey("site").featured, true);
   assert.ok(!byKey("doc").featured);
 });
@@ -107,11 +125,13 @@ test("every friendly error code has its sentence in FR and EN (never the server'
 });
 
 test("French typography: no line starts with « : » or « ? » (non-breaking spaces), English untouched", () => {
-  assert.equal(T.fr("empty.p1").includes(" :"), false);
-  assert.ok(T.fr("empty.p1").includes(" :") && T.fr("empty.p1").endsWith(" ?"));
+  assert.equal(T.fr("empty.p1").includes(" ?"), false);
+  assert.ok(T.fr("empty.p1").endsWith("\u00a0?"));
   assert.equal(frenchSpaces("« Bonjour » ; oui !"), "« Bonjour » ; oui !");
   assert.equal(T.en("empty.p1"), STRINGS.en["empty.p1"]);
-  assert.ok(T.fr("empty.p1").startsWith("Présentations, sites et mini-apps"));
+  // UX audit 03/12/2026: one short question; the cards right under it say what Bird makes (no list repeating them)
+  assert.equal(T.fr("empty.p1").replace(/\s/g, " "), "Par quoi commençons-nous ?");
+  assert.equal(T.en("empty.p1"), "Where shall we start?");
 });
 
 test("Retry-After: seconds or an HTTP date, bounded; a fallback otherwise", () => {
@@ -122,4 +142,21 @@ test("Retry-After: seconds or an HTTP date, bounded; a fallback otherwise", () =
   const now = Date.parse("2026-11-28T10:00:00Z");
   assert.equal(retryAfter("Sat, 28 Nov 2026 10:00:20 GMT", 30, now), 20);
   assert.equal(retryAfter("soon"), 30);
+});
+
+test("« Avec votre document »: the actions that fit the file, four at most (a 2 × 2 grid)", () => {
+  const txt = docActions(["note.txt"]).map((a) => a.key);
+  assert.ok(!txt.includes("sheet"), "no « mon fichier Excel » for a .txt");
+  assert.ok(txt.includes("summary") && txt.length === 4, txt.join());
+  for (const name of ["ventes.xlsx", "data.CSV", "export.tsv"]) {
+    const keys = docActions(["note.txt", name]).map((a) => a.key);
+    assert.equal(keys[0], "sheet", name);
+    assert.ok(keys.length <= 4, name);
+  }
+  assert.equal(docActions([]).some((a) => a.key === "sheet"), false);
+  // « Résumer » and « Document » no longer share an icon
+  assert.notEqual(byKey("summary").icon, byKey("doc").icon);
+  for (const lang of ["fr", "en"]) {
+    assert.ok(has(lang, "composer.ph.doc") && has(lang, "qa.sends"), lang);
+  }
 });

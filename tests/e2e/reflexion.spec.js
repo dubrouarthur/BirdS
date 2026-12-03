@@ -207,17 +207,21 @@ async function newConv(page) {
     await page.waitForTimeout(200);
     await page.click("#nav-settings");
     await page.waitForTimeout(400);
-    if (!(await page.isChecked("#set-thinking"))) problems.push("settings: the switch did not follow Faucon");
+    // UX audit 03/12/2026: Settings holds the composer's six levels (a select), never an on/off switch beside them
+    if ((await page.inputValue("#set-reflexion")) !== "faucon") problems.push("settings: the default level did not follow Faucon");
+    if ((await page.locator("#set-reflexion option").count()) !== 6) problems.push("settings: the six levels are not all offered");
+    if (await page.locator("#set-thinking").count()) problems.push("settings: the old on/off switch is still there");
     await page.selectOption("#set-theme", "dark");
     await page.waitForTimeout(300);
     if ((await pill.getAttribute("data-level")) !== "faucon") problems.push(`settings: a theme change reset the bird to ${await pill.getAttribute("data-level")}`);
     if ((await page.evaluate(() => localStorage.getItem("bird.reflexion"))) !== "faucon") problems.push("settings: stored bird changed");
-    await page.uncheck("#set-thinking");
+    await page.selectOption("#set-reflexion", "colibri");
     await page.waitForTimeout(300);
-    if ((await pill.getAttribute("data-level")) !== "colibri") problems.push("settings: the switch off is not Colibri");
-    await page.check("#set-thinking");
+    if ((await pill.getAttribute("data-level")) !== "colibri") problems.push("settings: Colibri chosen in Settings is not the composer's");
+    await page.selectOption("#set-reflexion", "auto");
     await page.waitForTimeout(300);
-    if ((await pill.getAttribute("data-level")) !== "auto") problems.push("settings: the switch on again is not Auto");
+    if ((await pill.getAttribute("data-level")) !== "auto") problems.push("settings: Auto chosen in Settings is not the composer's");
+    if ((await page.evaluate(() => localStorage.getItem("bird.reflexion"))) !== "auto") problems.push("settings: Auto not remembered");
     await ctx.close();
   }
   await browser.close();

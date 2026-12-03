@@ -734,11 +734,6 @@ html[data-side="closed"] body:not(.side-open) .side {
   padding-block-start: 8px;
   border-block-start: 1px solid var(--line);
 }
-.side-clear {
-  margin-inline-start: 8px;
-  font-size: 0.8rem;
-  color: var(--muted);
-}
 .side-note {
   padding: 2px 10px 6px;
   font-size: var(--fs-xs);
@@ -818,6 +813,7 @@ html[data-side="closed"] body:not(.side-open) .side {
   flex: 1;
   min-block-size: 0;
   overflow-y: auto;
+  overflow-anchor: none; /* the app anchors the conversation itself (scrollToEnd, anchorOf) */
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
   outline: none;
@@ -944,7 +940,7 @@ html[data-restoring] #empty {
 .conversation {
   display: grid;
   gap: 30px;
-  padding-block-end: 44px; /* the last line can always scroll clear of « Aller à la fin » */
+  padding-block-end: 56px; /* the last line and its actions can always scroll clear of « Aller à la fin » */
 }
 .turn-user {
   position: relative; /* its sr-only « Vous » heading stays inside the turn */
@@ -1552,7 +1548,11 @@ details[open] > summary > .chev {
   line-height: 1.5;
 }
 .code-block {
-  margin-block: 0;
+  margin-block-end: 0;
+}
+/* a code block or a table after another block: the same air as between paragraphs (they touched at 0 px) */
+.md > * + :is(.code-block, .table-wrap) {
+  margin-block-start: 0.9em;
 }
 .code-head {
   display: flex;
@@ -2474,6 +2474,10 @@ details[open] > summary > .chev {
 .askp .askp-form {
   margin-block: 10px 6px;
 }
+/* a form takes the card's width (62ch is a reading width, not a field's) */
+.askp .notice-text {
+  max-inline-size: none;
+}
 .askp .input-row input {
   flex: 1;
   min-inline-size: 0;
@@ -2534,6 +2538,16 @@ details[open] > summary > .chev {
   gap: 2px;
   margin-block: -6px;
   margin-inline-start: -8px;
+}
+/* a phone: the row wraps, the « 2/2 » pager on its own line, so « Plus d'actions » never leaves the screen */
+@media (max-width: 480px) {
+  .actions-row {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+  .actions-row .cx-pager {
+    flex-basis: 100%;
+  }
 }
 .menu-wrap {
   position: relative;
@@ -2890,6 +2904,14 @@ details[open] > summary > .chev {
   color: var(--muted);
   opacity: 1;
 }
+/* a phone's one-line box: the example ends with « … », never cut in the middle of a word */
+@media (max-width: 640px) {
+  .composer textarea::placeholder {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
 .composer-row {
   display: flex;
   align-items: center;
@@ -2979,12 +3001,18 @@ details[open] > summary > .chev {
    (Google's OAuth review reads the home page for a privacy link), gone once a conversation has started */
 .dock-legal {
   margin: 0;
-  padding: 2px 6px 0;
-  font-size: 0.7rem;
+  padding: 0 6px;
+  font-size: 0.75rem;
   text-align: center;
   color: var(--muted);
 }
 .dock-legal a {
+  /* 12 px and a 24 px target (WCAG 2.5.8), the « · » with room around it */
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 24px;
+  padding-inline: 2px;
+  font-size: 0.75rem;
   color: inherit;
   text-decoration: underline;
   text-decoration-thickness: 1px;
@@ -3580,6 +3608,24 @@ details[open] > summary > .chev {
 @media (prefers-reduced-motion: reduce) {
   .check input[type="checkbox"] {
     transition: none;
+  }
+}
+/* Windows High Contrast: the switch keeps a track, a knob and its state in system colours (its gradients and
+   background would be dropped); a select gets the system's own arrow back */
+@media (forced-colors: active) {
+  .check input[type="checkbox"] {
+    forced-color-adjust: none;
+    border: 1px solid CanvasText;
+    background-color: Canvas;
+    background-image: radial-gradient(circle at 11px 50%, CanvasText 7.5px, transparent 8px);
+  }
+  .check input[type="checkbox"]:checked {
+    background-color: Highlight;
+    background-image: radial-gradient(circle at 25px 50%, HighlightText 7.5px, transparent 8px);
+  }
+  .field select {
+    appearance: auto;
+    background-image: none;
   }
 }
 .input-row {
@@ -4421,6 +4467,10 @@ body.is-page-drop .page-drop {
 #btn-photo {
   position: relative;
 }
+/* the count only says what the tray does not show: hidden while the files' cards sit above the message */
+#dock:has(#attachments .att-tray) :is(#btn-attach, #btn-photo)::after {
+  display: none;
+}
 #btn-attach[data-count]:not([data-count=""])::after,
 #btn-photo[data-count]:not([data-count=""])::after {
   content: attr(data-count);
@@ -4459,8 +4509,27 @@ body.is-page-drop .page-drop {
   font-size: 0.8rem;
   color: var(--muted);
 }
+/* « Détails techniques »: a disclosure like the others (chevron, 24 px, its own width, underlined on hover) */
 .notice-details summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  inline-size: fit-content;
+  min-block-size: 24px;
+  color: var(--ink-2);
   cursor: pointer;
+}
+.notice-details summary:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.notice-details summary .chev {
+  inline-size: 14px;
+  block-size: 14px;
+  transition: rotate 0.15s;
+}
+.notice-details[open] summary .chev {
+  rotate: 90deg;
 }
 .notice-details pre {
   margin-block-start: 4px;
@@ -5649,13 +5718,27 @@ ol.a4-list > li::before {
   }
 
   #send-why,
-  .side-clear,
   button.link {
     padding-block: 12px;
   }
   .side-search input,
-  .rename {
+  .rename,
+  .field input,
+  .field select,
+  .field textarea {
     font-size: max(16px, 1rem);
+  }
+  /* Réglages and the pages: fields and outlined buttons at 44 px; disclosures (« Voir les données », « Réflexion »,
+     « Avancé ») too (UX audit 03/12/2026) */
+  .field input,
+  .field select,
+  .view .btn-outline,
+  .chart-data > summary,
+  .chart-table > summary,
+  .reasoning > summary,
+  details.fold > summary,
+  .view details > summary {
+    min-block-size: 44px;
   }
 }
 @container (max-width: 520px) {
@@ -6196,10 +6279,8 @@ ol.a4-list > li::before {
   background: var(--best-bg);
   font-weight: 600;
 }
-/* a wide table that scrolls: its right edge fades while columns hide beyond it (the first column stays put) */
-.md .table-wrap.md-ovf-r {
-  mask-image: linear-gradient(to right, #000 calc(100% - 44px), rgb(0 0 0 / 0.15));
-}
+/* a wide table that scrolls: the scroll shadows of .table-wrap say so; no fading mask, which faded its sticky
+   toolbar (« Excel ») and its border too (UX audit 03/12/2026) */
 @media (max-width: 560px) {
   .md .md-table--wide th,
   .md .md-table--wide td {
@@ -6625,6 +6706,10 @@ ol.a4-list > li::before {
   border: 1px solid var(--line);
   background: #e5e3df;
 }
+/* a live map has its @2x (1280 px): the whole card's width, no empty strip beside it */
+.map-frame.is-wide {
+  max-inline-size: none;
+}
 .map-img {
   display: block;
   inline-size: 100%;
@@ -6778,6 +6863,8 @@ ol.a4-list > li::before {
   box-shadow: 0 0 0 2px #fff, 0 1px 4px rgb(0 0 0 / 0.35);
   box-sizing: border-box;
 }
+/* the credit is burnt into the image (birds/web/mapimg.py): this link, the same words, is for screen readers and
+   the keyboard only, shown when focused (it was a second « © OpenStreetMap contributors » on the map) */
 .map-attr {
   position: absolute;
   inset-inline-start: 6px;
@@ -6789,7 +6876,14 @@ ol.a4-list > li::before {
   font-size: 0.68rem;
   text-decoration: none;
 }
-.map-attr:hover,
+.map-attr:not(:focus-visible) {
+  clip-path: inset(50%);
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  white-space: nowrap;
+  padding: 0;
+}
 .map-attr:focus-visible {
   text-decoration: underline;
 }
@@ -8237,7 +8331,6 @@ span.wx-tile {
   text-wrap: balance;
 }
 
-
 .starters {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -8310,7 +8403,7 @@ span.wx-tile {
   color: var(--muted);
 }
 /* with a document attached, the document actions (app.js) replace the starters */
-.empty:has(#examples [data-example^="doc."]) :is(.fi-try, .starters),
+.empty:has(#examples [data-example^="doc."]) :is(.fi-try, .starters, .local-strip),
 .empty:not(:has(#examples [data-example^="doc."]))
   :is(#examples, #examples-title) {
   display: none;
@@ -8468,7 +8561,6 @@ span.wx-tile {
   }
 }
 
-
 .btn-send:not(:disabled):active {
   transform: scale(0.94);
 }
@@ -8605,22 +8697,7 @@ span.wx-tile {
   line-height: 1.4;
   color: var(--muted);
 }
-.w-caps {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 14px;
-  font-size: 0.84rem;
-  font-weight: 550;
-  color: var(--ink-2);
-}
-.w-caps li {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-.w-caps .icon {
-  color: var(--ink-2);
-}
+
 .w-actions {
   display: flex;
   align-items: center;
@@ -8674,7 +8751,6 @@ span.wx-tile {
 }
 @media (max-height: 700px) and (min-width: 521px) {
   /* « Léger » keeps its line (a phone keeps all three: the sheet scrolls under its sticky actions) */
-  .w-caps,
   .w-value:not(:first-child) span:last-child {
     display: none;
   }
@@ -10989,16 +11065,6 @@ span.wx-tile {
     inline-size: min(100%, 150px);
   }
 }
-/* the « Plus d'outils » tile fills the last cell on a phone; elsewhere the link under the cards */
-.starters > li.more-tile {
-  display: none;
-}
-.starters > li.local-tile {
-  display: none;
-}
-.starter-local.is-on {
-  border-color: var(--line-strong);
-}
 
 /* ---- phones (HOME-02): a smaller mark, the promise on one line, six compact 44 px starters above the message box */
 @media (max-width: 520px) {
@@ -11083,15 +11149,8 @@ span.wx-tile {
   .starter-thumb {
     display: none;
   }
-  .starters > li.more-tile {
-    display: block;
-  }
   .starters-more {
     display: none;
-  }
-  /* Bird local takes the free cell beside « Plus d'outils »; the line under the cards is for wider screens */
-  .starters > li.local-tile {
-    display: block;
   }
 }
 
@@ -11190,7 +11249,8 @@ span.wx-tile {
   #btn-menu {
     position: relative;
   }
-  #btn-menu::after {
+  /* only a state to act on (waking, paused, to set up): a green « ready » dot read as an unread badge */
+  #btn-menu:is(.is-waking, .is-asleep, .is-setup)::after {
     content: "";
     position: absolute;
     inset-block-start: 9px;
@@ -11365,38 +11425,7 @@ span.wx-tile {
 }
 
 /* ---- the welcome: real buttons, a bottom sheet on phones (HOME-04) */
-.w-try {
-  font: 600 0.8rem/1.3 var(--sans);
-  color: var(--muted);
-}
-.w-caps {
-  gap: 6px;
-}
-.w-caps li {
-  display: block;
-}
-.w-cap {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-block-size: 36px;
-  padding: 4px 12px 4px 10px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-s);
-  background: var(--surface);
-  color: var(--ink);
-  font: 600 0.84rem/1.2 var(--sans);
-  cursor: pointer;
-}
-.w-cap:hover {
-  border-color: var(--line-strong);
-  background: var(--hover);
-}
-@media (pointer: coarse) {
-  .w-cap {
-    min-block-size: 44px;
-  }
-}
+
 @media (max-width: 520px) {
   .welcome {
     inline-size: 100vw;
@@ -11419,10 +11448,6 @@ span.wx-tile {
   }
   .w-value span:last-child {
     font-size: 0.8rem;
-  }
-  .welcome .w-caps,
-  .welcome .w-try {
-    display: none;
   }
   /* « Commencer » never below the fold: the actions hold the bottom of the sheet while the rest scrolls (it was
      28 px under the screen at 360 × 740, « En savoir plus » cut in half) */
@@ -11496,11 +11521,6 @@ span.wx-tile {
 @media (pointer: coarse) {
   .local-strip .ls-act {
     min-block-size: 44px;
-  }
-}
-@media (max-width: 520px) {
-  .local-strip {
-    display: none;
   }
 }
 /* ------------------------------------------------------------ Réglages, lot 3 (docs/UX.md) */
@@ -11621,6 +11641,17 @@ span.wx-tile {
 }
 body:has(#dock:not([hidden])) .toasts {
   inset-block-end: calc(150px + var(--safe-b));
+}
+@media (max-width: 640px) {
+  .toasts,
+  body:has(#dock:not([hidden])) .toasts {
+    inset-block: calc(64px + var(--safe-t, 0px)) auto;
+  }
+  /* « Aller à la fin » at the end side, as on Claude's phone app: off the middle of the last line */
+  .btn-jump {
+    inset-inline: auto 12px;
+    margin: 0;
+  }
 }
 /* HOME-06: the first screen keeps few controls. « + Outils » in the composer opens the whole catalogue: no second
    « Plus d'outils » under the cards (a phone keeps its tile in the grid) */

@@ -137,18 +137,28 @@
   color: var(--link);
   background: var(--accent-soft);
 }
+/* during a temporary chat: one quiet line above the messages (no box) */
 .pz-temp {
   display: flex;
-  gap: 10px;
-  align-items: flex-start;
-  margin-block: 18px 26px;
-  padding: 12px 14px;
-  border: 1px dashed var(--line-strong);
-  border-radius: 12px;
-  background: var(--surface);
-  font-size: 0.9rem;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  margin-block: 12px 18px;
+  font-size: 0.86rem;
   line-height: 1.45;
-  color: var(--ink-2);
+  color: var(--muted);
+}
+/* an empty temporary chat: its own title and one line in place of the home's promise and question */
+.pz-temp-hero,
+#empty[data-temp] :is(.empty-title:not(.pz-temp-title), .empty-promise, .fi-try) {
+  display: none;
+}
+#empty[data-temp] .pz-temp-hero {
+  display: block;
+}
+.pz-temp-lead {
+  margin: 10px auto 24px;
+  color: var(--muted);
 }
 .pz-temp[hidden] {
   display: none;
@@ -519,5 +529,11 @@
   .pz-seg-b {
     flex: 1 1 auto;
     padding: 0 10px;
+  }
+}
+/* touch screens: 16 px in the instructions so iOS does not zoom on focus */
+@media (pointer: coarse) {
+  .pz-field textarea {
+    font-size: max(16px, 1rem);
   }
 }

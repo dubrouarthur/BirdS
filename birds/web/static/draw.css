@@ -223,7 +223,8 @@
 }
 .draw-figure {
   margin: 0;
-  max-width: 640px;
+  inline-size: 100%; /* a vector drawing: the card's width, no empty strip (UX audit 03/12/2026) */
+  max-block-size: 70vh;
   border-radius: 12px;
   overflow: hidden;
   border: 1px solid var(--line);

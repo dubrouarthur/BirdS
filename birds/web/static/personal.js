@@ -127,6 +127,9 @@ export function personalPanel() {
       h("input", {
         type: "checkbox",
         id: "pz-on",
+        role: "switch", // read as a switch; its name is the title alone, the hint its description
+        "aria-labelledby": "pz-on-title",
+        "aria-describedby": "pz-on-hint",
         checked: c.on,
         onchange: (e) => {
           const on = e.target.checked;
@@ -138,8 +141,8 @@ export function personalPanel() {
       h(
         "span",
         null,
-        h("span", { class: "check-title", text: t("pz.custom.on") }),
-        h("span", { class: "hint", text: t("pz.custom.on.hint") }),
+        h("span", { class: "check-title", id: "pz-on-title", text: t("pz.custom.on") }),
+        h("span", { class: "hint", id: "pz-on-hint", text: t("pz.custom.on.hint") }),
       ),
     ),
     fields,
@@ -228,7 +231,7 @@ export function syncArchivedLink() {
   let link = $("pz-arch-link");
   if (!link) {
     link = h("button", { id: "pz-arch-link", class: "link pz-arch-link", type: "button", onclick: () => hooks.showArchived?.() });
-    foot.insertBefore(link, $("btn-clear"));
+    foot.prepend(link); // above the navigation, alone (« Effacer » moved to Réglages › Données)
   }
   const n = D.archived(state.convs).length;
   link.hidden = !n;
@@ -296,12 +299,34 @@ export function syncTemp() {
   sw.setAttribute("aria-label", t("pz.temp"));
   sw.title = t("pz.temp");
   sw.classList.toggle("is-on", on);
+  // an empty temporary chat: the home's title becomes « Conversation temporaire » with one short line under it (the
+  // promise and the question step aside, as ChatGPT does); once it has messages, one quiet line above them
+  const empty = $("empty");
+  const fresh = on && !(conv?.turns || []).length;
+  let hero = $("pz-temp-hero");
+  if (!hero && empty) {
+    hero = h(
+      "div",
+      { id: "pz-temp-hero", class: "pz-temp-hero" },
+      h("h2", { id: "pz-temp-title", class: "empty-title pz-temp-title" }),
+      h("p", { class: "pz-temp-lead" }),
+    );
+    empty.querySelector(".empty-title")?.after(hero);
+  }
+  if (empty) {
+    empty.toggleAttribute("data-temp", fresh);
+    empty.setAttribute("aria-labelledby", fresh ? "pz-temp-title" : "empty-title");
+  }
+  if (hero && fresh) {
+    hero.querySelector("h2").textContent = t("pz.temp");
+    hero.querySelector("p").textContent = t("pz.temp.banner");
+  }
   let banner = $("pz-temp-banner");
   if (!banner) {
     banner = h("div", { id: "pz-temp-banner", class: "pz-temp" });
-    $("empty")?.before(banner);
+    empty?.before(banner);
   }
-  banner.hidden = !on;
+  banner.hidden = !on || fresh;
   if (on) {
     const custom = Object.keys(customPayload(state.prefs)).length > 0;
     banner.replaceChildren(

@@ -272,8 +272,9 @@ part("delete", async (page, name, fail, shot) => {
   await page.waitForTimeout(300);
   if ((await page.locator(".conv").count()) !== before) fail("R13: « Annuler » did not bring it back");
   if (!(await page.locator(".turn-user").count())) fail("R13: the restored conversation is not shown");
-  await openDrawer(page);
-  await page.click("#btn-clear");
+  // « Effacer toutes les conversations » lives in Réglages › Données (UX audit 03/12/2026)
+  await page.evaluate(() => document.querySelector("#nav-settings")?.click());
+  await page.click('[data-act="clear-all"]');
   await page.waitForSelector("dialog.cx-confirm[open]");
   await page.waitForTimeout(300);
   if (!(await page.evaluate(() => document.activeElement?.dataset.act === "confirm-cancel"))) fail("R13: the safe answer is not focused");

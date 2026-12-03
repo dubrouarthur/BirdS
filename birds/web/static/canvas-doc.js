@@ -6,7 +6,7 @@
 //
 // Security: every model or user text reaches the page as text nodes (h(..., {text}) or the escaped Markdown of
 // markdown.js); footnote calls are turned into <sup> elements built here, never parsed HTML.
-import { h, state, t } from "./core.js";
+import { h, smooth, state, t } from "./core.js";
 
 // Same table as birds/canvas/templates.py (tests/test_canvas_docs.py checks the flags match).
 export const TEMPLATES = {
@@ -326,7 +326,7 @@ function tocBox(rows) {
               "data-anchor": r.anchor,
               onclick: (e) => {
                 e.preventDefault();
-                document.getElementById(r.anchor)?.scrollIntoView({ behavior: "smooth", block: "start" });
+                document.getElementById(r.anchor)?.scrollIntoView({ behavior: smooth(), block: "start" });
               },
             },
             r.num ? h("span", { class: "cv-num", text: r.num }) : null,

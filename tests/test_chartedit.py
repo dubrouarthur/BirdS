@@ -477,3 +477,57 @@ def test_a_colour_with_a_sort_is_one_edit_chart_call(tmp_path):
     assert [s.tool for s in run.steps] == ["edit_chart"]
     (c,) = run.charts
     assert [r[0] for r in c["rows"]] == ["T4", "T3", "T2", "T1"] and c["colors"]["points"] == {"T4": "red"}
+
+
+# ---------------------------------------------------------------- 7. the chips Bird offers itself (UX audit 03/12/2026)
+CHIP_ASKS = [  # every edit text followups.js sends after a chart, FR and EN, with the type it applies to
+    ("bar", "Mets ce graphique en camembert.", {"type": "pie"}),
+    ("pie", "Mets ce graphique en courbe.", {"type": "line"}),
+    ("line", "Mets ce graphique en barres.", {"type": "bar"}),
+    ("bar", "Mets ce graphique en courbe.", {"type": "line"}),
+    ("bar", "Trie le graphique par valeur décroissante.", {"sort": "desc"}),
+    ("bar", "Show this chart as a pie chart.", {"type": "pie"}),
+    ("pie", "Show this chart as a line chart.", {"type": "line"}),
+    ("line", "Show this chart as bars.", {"type": "bar"}),
+    ("bar", "Show this chart as a line chart.", {"type": "line"}),
+    ("bar", "Sort the chart by value, highest first.", {"sort": "desc"}),
+]
+REGIONS = {"title": "Ventes", "columns": ["Région", "Ventes"],
+           "rows": [["Nord", 120], ["Sud", 135], ["Est", 160], ["Ouest", 150]]}  # fmt: skip
+
+
+@pytest.mark.parametrize("kind,ask,want", CHIP_ASKS)
+def test_every_chart_chip_is_an_edit_the_parser_reads(kind, ask, want):
+    edit = chartedit.parse_edit(ask, {**REGIONS, "type": kind}, "en" if ask.isascii() else "fr")
+    assert edit == want, (ask, edit)
+
+
+def test_demo_refusal_keeps_the_chart_and_names_its_own_rows(client):
+    from birds.web.backends import chart_edit_examples
+
+    first_ask = "Fais un graphique des ventes : Nord 120, Sud 135, Est 160, Ouest 150"
+    first = _sse(client.post("/api/chat", json={"messages": [{"role": "user", "content": first_ask}], "lang": "fr"}))
+    ans = next(e for e in first if e["type"] == "answer")
+    (spec,) = ans["charts"]
+    msgs = [{"role": "user", "content": first_ask},
+            {"role": "assistant", "content": ans["content"], "memo": ans["memo"], "chart": spec},
+            {"role": "user", "content": "Change ce graphique, il est moche."}]  # fmt: skip
+    second = _sse(client.post("/api/chat", json={"messages": msgs, "lang": "fr"}))
+    ans2 = next(e for e in second if e["type"] == "answer")
+    assert "je lis les changements simples" in ans2["content"], ans2["content"][:200]
+    # a change the demo cannot read: the chart stays on screen, so the next change still finds it
+    (again,) = ans2["charts"]
+    assert [r[0] for r in again["rows"]] == ["Nord", "Sud", "Est", "Ouest"]
+    tips = chart_edit_examples({**REGIONS, "type": "bar"})
+    assert tips[0] == ("Nord en bleu", "Mets Nord en bleu.") and all("T1" not in a for a, _ in tips)
+    assert 2 <= len(tips) <= 3
+    for _, ask in tips:
+        assert chartedit.parse_edit(ask, {**REGIONS, "type": "bar"}) is not None, ask
+    assert all("Q1" not in a for a, _ in chart_edit_examples({**REGIONS, "type": "pie"}, "en"))
+    # then the sort, right after the refusal: the user's chart, sorted (never an unrelated demo chart)
+    msgs += [{"role": "assistant", "content": ans2["content"], "memo": ans2.get("memo", ""), "chart": again},
+             {"role": "user", "content": "Trie le graphique par valeur décroissante."}]  # fmt: skip
+    third = _sse(client.post("/api/chat", json={"messages": msgs, "lang": "fr"}))
+    ans3 = next(e for e in third if e["type"] == "answer")
+    (v2,) = ans3["charts"]
+    assert [r[0] for r in v2["rows"]] == ["Est", "Ouest", "Sud", "Nord"], v2["rows"]

@@ -202,6 +202,11 @@ export function activeModel() {
 
 // ------------------------------------------------------------------ DOM
 
+/** The behaviour of a scroll started from code: smooth, unless the person asked for less motion (an explicit
+ * smooth behaviour given in code would override the stylesheet's reduced-motion rule; tests/js/smooth_scroll.test.mjs). */
+export const smooth = () =>
+  globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+
 export function h(tag, attrs, ...children) {
   const el = document.createElement(tag);
   for (const [key, value] of Object.entries(attrs || {})) {
@@ -232,6 +237,8 @@ const ICONS = {
     '<rect x="3" y="5" width="14" height="10.500" rx="1.500"/><path d="M3.500 6.500l6.500 5 6.500-5"/>',
   make_slides:
     '<rect x="3" y="4" width="14" height="9" rx="1.200"/><path d="M10 13v3.500M7 16.500h6"/>',
+  // « Résumer »: the text shortening, line after line (not the page of « Document »)
+  summarize: '<path d="M4 5.500h12M4 9.500h9M4 13.500h5.500"/>',
   make_document:
     '<path d="M5.500 3h6l3.500 3.500V17h-9.500z"/><path d="M8 9h4.500M8 11.500h4.500M8 14h3"/>',
   make_sheet:
@@ -486,13 +493,36 @@ export function toast(text, kind = "info", { action, ms } = {}) {
       }),
     );
   host.append(el);
-  while (host.children.length > 3) host.firstChild.remove();
+  // a phone keeps one toast (they sit under the top bar there, never over the last answer)
+  const keep = globalThis.matchMedia?.("(max-width: 640px)").matches ? 1 : 3;
+  while (host.children.length > keep) host.firstChild.remove();
   window.setTimeout(close, ms || (kind === "error" ? 6000 : 2600));
   return el;
 }
 
-/** Copy plain text; « Copié » only when the copy worked, else a way to do it by hand. Returns whether it worked. */
-export async function copyText(text, message) {
+/** The button that copied shows a check for 1.5 s and a screen reader hears `said` (the answer's own Copier does
+ * the same): no toast for a copy whose button is right under the finger. */
+export function markCopied(button, said) {
+  if (!button?.isConnected) return;
+  if (!button._resting) button._resting = { kids: [...button.childNodes], label: button.getAttribute("aria-label") };
+  button.classList.add("is-copied");
+  button.replaceChildren(icon("check"));
+  button.setAttribute("aria-label", said);
+  announce(said);
+  clearTimeout(button._copiedTimer);
+  button._copiedTimer = setTimeout(() => {
+    const { kids, label } = button._resting;
+    button.classList.remove("is-copied");
+    button.replaceChildren(...kids);
+    if (label === null) button.removeAttribute("aria-label");
+    else button.setAttribute("aria-label", label);
+    button._resting = null;
+  }, 1500);
+}
+
+/** Copy plain text; « Copié » only when the copy worked, else a way to do it by hand. Returns whether it worked.
+ * `button`: the copy button itself, which shows the check (markCopied) in place of the toast. */
+export async function copyText(text, message, { button = null } = {}) {
   let ok = false;
   try {
     await navigator.clipboard.writeText(text);
@@ -513,7 +543,8 @@ export async function copyText(text, message) {
     }
     area.remove();
   }
-  if (ok) toast(message || t("toast.copied"), "ok");
+  if (ok && button) markCopied(button, message || t("toast.copied"));
+  else if (ok) toast(message || t("toast.copied"), "ok");
   else toast(t("toast.copy.failed"), "error");
   return ok;
 }

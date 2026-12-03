@@ -139,7 +139,7 @@ async function home(browser, opts) {
     return {
       open: d.open,
       title: d.querySelector(".w-title").textContent,
-      first: d.querySelector(".w-cap")?.dataset.starter,
+      caps: d.querySelectorAll(".w-cap, .w-caps").length,
       h: r.height,
       bottom: r.bottom,
       cta: (() => {
@@ -148,10 +148,8 @@ async function home(browser, opts) {
       })(),
     };
   });
-  check(
-    w.open && w.first === "deck",
-    `${tag}: welcome opens, « Site & mini-app » first`,
-  );
+  // UX audit 03/12/2026: no « Commencer par » row repeating the home's cards right behind the dialog
+  check(w.open && w.caps === 0, `${tag}: welcome opens, without a second row of starters`);
   check(w.cta, `${tag}: « Commencer » is on screen without scrolling the welcome`);
   check(
     fr
@@ -165,30 +163,9 @@ async function home(browser, opts) {
       `${tag}: welcome is a bottom sheet (${Math.round(w.h)} px)`,
     );
   await p.screenshot({ path: path.join(SHOTS, `home-welcome-${tag}.png`) });
-  if (opts.phone) {
-    // 360 px: the welcome keeps its promise and « Commencer » only (aa0451c removed the cut band of starters there;
-    // the home's own tiles, below, are the starters on a phone)
-    const caps = await p.evaluate(() => getComputedStyle(document.querySelector("#welcome .w-caps")).display);
-    check(caps === "none", `${tag}: no band of starters in the phone welcome (${caps})`);
-    await p.locator("#welcome-start").click();
-    await p.waitForFunction(() => !document.querySelector("#welcome").open);
-    check(true, `${tag}: « Commencer » closes the welcome`);
-  } else {
-    await p.locator('#welcome .w-cap[data-starter="site"]').click();
-    await p.waitForFunction(() => !document.querySelector("#welcome").open);
-    const filled = await p.evaluate(() => {
-      const el = document.querySelector("#composer-input");
-      return {
-        closed: !document.querySelector("#welcome").open,
-        value: el.value,
-        sel: el.value.slice(el.selectionStart, el.selectionEnd),
-      };
-    });
-    check(
-      filled.closed && filled.sel && filled.value.includes(filled.sel),
-      `${tag}: a welcome button fills the box, part selected (« ${filled.sel} »)`,
-    );
-  }
+  await p.locator("#welcome-start").click();
+  await p.waitForFunction(() => !document.querySelector("#welcome").open);
+  check(true, `${tag}: « Commencer » closes the welcome`);
   await p.fill("#composer-input", "");
   // the tiles come in with a short staggered entrance: measure them once it has run (their tops move meanwhile)
   await p.evaluate(() =>
