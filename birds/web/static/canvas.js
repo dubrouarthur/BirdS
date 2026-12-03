@@ -1546,6 +1546,29 @@ function downloadMenu(doc) {
   return h("div", { class: "cv-menu-wrap cv-dl-wrap" }, btn, pop);
 }
 
+/** The picture files of a code page as ``data:`` addresses for the preview (the bytes this browser keeps). */
+function codeAssets(doc, aid) {
+  const out = new Map();
+  for (const [name, id] of cc.assetNames(doc)) {
+    const m = cm.entryOf(conv, aid, id, doc.media);
+    if (m?.data) out.set(name, `data:image/${m.fmt === "png" ? "png" : "jpeg"};base64,${m.data}`);
+  }
+  return out;
+}
+
+/** The .zip of a code page: its files, its picture files and CREDITS.md (author, licence, source of each). */
+function codeZip(doc) {
+  const files = cc.filesOf(doc);
+  const aid = aidOf(doc);
+  for (const [name, id] of cc.assetNames(doc)) {
+    const m = cm.entryOf(conv, aid, id, doc.media);
+    if (m?.data) files.push({ name, bytes: cc.b64Bytes(m.data) });
+  }
+  const credits = cc.creditsFile(doc, (doc.lang || state.prefs.lang) === "en");
+  if (credits && !files.some((f) => f.name === credits.name)) files.push(credits);
+  return cc.zip(files);
+}
+
 async function exportAs(doc, fmt) {
   if (fmt === "pdf") return printDoc(doc);
   if (fmt === "file") {
@@ -1557,7 +1580,7 @@ async function exportAs(doc, fmt) {
     return download(
       `${slug(doc.title)}.zip`,
       "application/zip",
-      new Blob([cc.zip(cc.filesOf(doc))], { type: "application/zip" }),
+      new Blob([codeZip(doc)], { type: "application/zip" }),
     );
   if (fmt === "csv") {
     const values = sheet.compute(doc.sheet.rows);
@@ -4038,6 +4061,7 @@ function previewPane(a, doc, lang, files, open) {
   const done = a.draft ? a.versions[a.cur]?.doc || null : doc;
   const b = done?.kind === "code" || done?.code
     ? cc.bundle(done, {
+        assets: codeAssets(done, a.aid),
         missing: (name) => t("cv.missing", { name }),
         notes: {
           external: (lib, kind) => t(kind === "script" ? "cv.ext.script" : "cv.ext.style", { lib }),
@@ -4156,8 +4180,11 @@ function syncStage() {
 function shown(frame) {
   if (!frame.classList.contains("cv-loading")) return;
   frame.classList.remove("cv-loading");
-  // the page shown before stays under the new one while it fades in, then goes
-  const old = [...view.frames.keys()].filter((f) => f !== frame);
+  // the page shown before stays under the new one while it fades in, then goes. Only the frames made BEFORE this
+  // one: two versions drawn in quick succession (the final version right after its pictures) each removed the
+  // other, and the preview was left empty
+  const all = [...view.frames.keys()];
+  const old = all.slice(0, all.indexOf(frame));
   window.setTimeout(() => {
     for (const f of old) {
       view.frames.delete(f);

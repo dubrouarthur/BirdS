@@ -219,7 +219,13 @@ const FR_NOTES = {
  */
 export function bundle(
   doc,
-  { skip = null, partial = false, missing = (n) => `fichier absent : ${n}`, notes = FR_NOTES } = {},
+  {
+    skip = null,
+    partial = false,
+    missing = (n) => `fichier absent : ${n}`,
+    notes = FR_NOTES,
+    assets = null,
+  } = {},
 ) {
   const files = filesOf(doc).filter((f) => !skip || !skip.has(f.name));
   const isLocal = (u) => !!u && !/^(?:[a-z][\w+.-]*:|\/\/|#)/i.test(u.trim());
@@ -355,7 +361,55 @@ export function bundle(
     const m = html.match(/<head\b[^>]*>/i) || html.match(/<html\b[^>]*>/i);
     html = m ? html.slice(0, m.index + m[0].length) + lead + html.slice(m.index + m[0].length) : lead + html;
   }
+  if (assets?.size) html = withAssets(html, assets);
   return { html, used: [...used], previewable: true, external, shadowed };
+}
+
+/**
+ * The page's pictures (birds/canvas/codemedia.py: free-licence pictures Bird found, ``doc.media[id].file`` =
+ * ``images/chambord.jpg``): {file name -> media id}. Only names of that exact shape: a picture is never an address.
+ */
+export function assetNames(doc) {
+  const out = new Map();
+  for (const [id, m] of Object.entries(doc?.media || {}))
+    if (m && /^images\/[a-z0-9][a-z0-9-]{0,47}\.(?:jpg|png)$/.test(String(m.file || "")))
+      out.set(m.file, id);
+  return out;
+}
+
+/** The preview has no network: each picture file the page names (``images/x.jpg``, ``./images/x.jpg``, in an
+ * attribute, a CSS ``url()`` or a script string) is given its bytes as a ``data:`` address (``assets``: file name
+ * -> data URI; the frame's CSP allows ``data:`` images only). */
+export function withAssets(html, assets) {
+  for (const [name, uri] of assets) {
+    if (!uri) continue;
+    const esc = name.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+    html = html.replace(new RegExp(`(["'(\`=\\s])(?:\\./)?${esc}(?=["')\`\\s>])`, "g"), (_m, lead) => lead + uri);
+  }
+  return html;
+}
+
+/** CREDITS.md of the .zip: author, licence and source of each picture (the page's footer says the same). */
+export function creditsFile(doc, en = false) {
+  const rows = [];
+  for (const [name, id] of assetNames(doc)) {
+    const m = doc.media[id] || {};
+    const lic = m.licence && !String(m.credit || "").includes(m.licence) ? ` (${m.licence})` : "";
+    rows.push(`- \`${name}\` — ${m.alt || ""} — ${m.credit || ""}${lic}${m.source ? ` — ${m.source}` : ""}`);
+  }
+  if (!rows.length) return null;
+  const head = en ? "# Picture credits" : "# Crédits des images";
+  const note = en
+    ? "Free-licence pictures found by Bird; keep these credits when you publish the page."
+    : "Images sous licence libre trouvées par Bird ; gardez ces crédits en publiant la page.";
+  return { name: "CREDITS.md", lang: "markdown", text: `${head}\n\n${note}\n\n${rows.join("\n")}\n` };
+}
+
+export function b64Bytes(s) {
+  const bin = atob(String(s || ""));
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
 }
 
 /**
@@ -423,7 +477,7 @@ export function crc32(bytes) {
   return (c ^ 0xffffffff) >>> 0;
 }
 
-/** A .zip of the files ({name, text}), names in UTF-8, stored. Returns a Uint8Array. */
+/** A .zip of the files ({name, text} or {name, bytes}: a picture), names in UTF-8, stored. Returns a Uint8Array. */
 export function zip(files, when = new Date()) {
   const enc = new TextEncoder();
   const time =
@@ -437,7 +491,7 @@ export function zip(files, when = new Date()) {
   let offset = 0;
   for (const f of files) {
     const name = enc.encode(f.name);
-    const data = enc.encode(f.text);
+    const data = f.bytes instanceof Uint8Array ? f.bytes : enc.encode(f.text);
     const crc = crc32(data);
     const head = new DataView(new ArrayBuffer(30));
     head.setUint32(0, 0x04034b50, true);

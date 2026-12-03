@@ -447,7 +447,7 @@ def _directive_part(kind: str, word: str, rest: str, body: list[str], title: str
             query = _clean_inline(" ".join(text_lines))
         src = attrs.get("src") or attrs.get("url") or ""
         if not query and src:
-            query = re.sub(r"[_\-./]+", " ", re.sub(r"^https?://[^/]+/?", "", src)).strip()
+            query = _picture_words(src)
             repairs.append("image URL ignored: its words became the search query")
         query = _cut(query, 120)
         if not query:
@@ -596,6 +596,51 @@ _LINK_LINE = re.compile(r"^\s*(?:[-*•+]\s+|\d+[.)]\s+)?!?\[([^\]]*)\]\(\s*<?([
 _BARE_URL = re.compile(r"^\s*(?:[-*•+]\s+|\d+[.)]\s+)?<?(https?://\S+?)>?\s*$")
 
 
+# a picture written inside a sentence (« Le château ![Chambord](https://images.unsplash.com/…) est… », an HTML
+# <img> in a paragraph): never kept as text nor loaded (live 02/12/2026: an invented Unsplash address); it becomes a
+# picture of its own, searched by the harness from its words, licence checked and credit shown
+_INLINE_PICTURE = re.compile(r"!\[([^\]\n]{0,160})\]\(\s*<?([^)\s>]*)>?[^)]*\)|<img\b[^>]*>", re.I)
+
+
+def _picture_words(target: str) -> str:
+    """What a picture's address says it shows (« …/Chateau_de_Chambord.jpg » → « Chateau de Chambord »), or '' when
+    it names nothing (« photo-1548625361-987767906794 »: an id, never a search)."""
+    from .codemedia import _url_words
+
+    return _url_words(target) if re.match(r"(?i)^(?:https?:)?//", target or "") else \
+        re.sub(r"[_\-./]+", " ", target or "").strip()  # fmt: skip
+
+
+def _lift_pictures(lines: list[str], repairs: list[str]) -> list[str]:
+    """Each picture written inside a line (Markdown or HTML) moved to a line of its own, after it, as
+    ``![alt](address)``: the picture rule below then searches it from its words (never its address)."""
+    out, fence = [], False
+    for ln in lines:
+        if _FENCE.match(ln):
+            fence = not fence
+        if fence or _MD_IMAGE.match(ln) or not _INLINE_PICTURE.search(ln):
+            out.append(ln)
+            continue
+        pics: list[str] = []
+
+        def take(m: re.Match, pics: list[str] = pics) -> str:
+            if m.group(0).startswith("!"):
+                alt, url = m.group(1), m.group(2)
+            else:
+                a = re.search(r"""\balt\s*=\s*["']([^"']*)["']""", m.group(0), re.I)
+                u = re.search(r"""\bsrc\s*=\s*["']([^"']*)["']""", m.group(0), re.I)
+                alt, url = (a.group(1) if a else ""), (u.group(1) if u else "")
+            pics.append(f"![{alt.strip()}]({url.strip()})")
+            return " "
+
+        rest = re.sub(r"[ \t]{2,}", " ", _INLINE_PICTURE.sub(take, ln)).rstrip()
+        repairs.append(f"{len(pics)} picture(s) inside a line moved to their own line")
+        if rest.strip():
+            out += [rest, ""]
+        out += [x for p in pics for x in (p, "")]
+    return out
+
+
 def _words_of_url(url: str) -> str:
     name = re.sub(r"[?#].*$", "", url).rstrip("/").rsplit("/", 1)[-1]
     name = re.sub(r"^(?:File|Fichier|Image):", "", name, flags=re.I)
@@ -707,9 +752,10 @@ def _content_parts(lines: list[str], repairs: list[str]) -> list[dict]:
         if img:
             flush()
             alt, target = img.group(1).strip(), img.group(2).strip()
-            query = alt or re.sub(r"[_\-./]+", " ", re.sub(r"^https?://[^/]+/?", "", target)).strip()
+            query = alt or _picture_words(target)
             if target.startswith(("http://", "https://", "data:", "//")):
-                repairs.append("image URL ignored: its words became the search query")
+                repairs.append("image URL ignored: its words became the search query" if query
+                               else "image URL without words dropped")  # fmt: skip
             if query:
                 parts.append({"t": "image", "query": _cut(query, 120), "alt": _cut(alt or query, 160), "caption": ""})
             i += 1
@@ -885,6 +931,7 @@ def parse(text: object, kind: str = "deck", lang: str = "fr", repairs: list[str]
     if notes:
         lines = kept
         doc["footnotes"] = notes
+    lines = _lift_pictures(lines, repairs)
     if meta.get("theme"):
         doc["theme"] = theme_of(meta["theme"])
         if doc["theme"] is None:
@@ -1534,6 +1581,9 @@ def validate(doc) -> dict:
                     "w": m.get("w") if isinstance(m.get("w"), int) and 0 < m["w"] < 20000 else 0,
                     "h": m.get("h") if isinstance(m.get("h"), int) and 0 < m["h"] < 20000 else 0,
                 }
+                # a picture of a code page is one of its files (codemedia: « images/chambord.jpg »)
+                if kind == "code" and re.fullmatch(r"images/[a-z0-9][a-z0-9-]{0,47}\.(?:jpg|png)", str(m.get("file") or "")):
+                    out["media"][mid]["file"] = m["file"]
     nxt = doc.get("_next")
     out["_next"] = nxt if isinstance(nxt, int) and 0 < nxt < 100_000 else len(out["blocks"]) + 1
     if out["blocks"]:
