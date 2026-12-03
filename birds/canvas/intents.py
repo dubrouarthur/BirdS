@@ -375,13 +375,32 @@ _CLOCK_AFTER = re.compile(r"^(?:pm|am|h|heures?|o['’]clock|h\d\d)$", re.I)
 # (contre-revue 03/12/2026: « … en noir et blanc » set the accent colour to black)
 _PICTURE = re.compile(r"\b(?:images?|photos?|illustrations?|visuels?|pictures?|pics?|photographs?)\b", re.I)
 _TREATMENT = re.compile(r"\b(?:noir (?:et|&) blanc|n\s?&\s?b|black (?:and|&) white|b\s?&\s?w|monochrome|grayscale|"
-                        r"greyscale|gr[ae]y ?scale|niveaux de gris|s[ée]pia|flou[ste]?|floute[rz]?|blur\w*|"
-                        r"d[ée]satur\w*|desaturat\w*)\b", re.I)  # fmt: skip
+                        r"greyscale|gr[ae]y ?scale|niveaux de gris|s[ée]pia|flou[ste]?|floute[rz]?|"
+                        r"blur(?:s|red|ring|ry)?|d[ée]satur\w*|desaturat\w*)\b", re.I)  # fmt: skip
+# the verbs that ask the treatment: an edit verb (``_EDIT``) or one of its own (« floute », "blur", "make", "turn")
+_TREAT_VERB = re.compile(r"\b(?:floute[rz]?|blur|d[ée]satur\w*|desaturate|make|turn|rends|rendre)\b", re.I)
+# a picture said to be blurred, not one to blur: « la photo de la diapo 2 est floue, remplace-la », "the picture is
+# blurry", « remplace la photo floue » (contre-revue des restes 03/12/2026: a replacement became « no filter »)
+_BLUR_SAID = re.compile(r"\b(?:est|sont|semble|semblent|para[iî]t|[ée]tait|is|are|looks?|seems?|was|were|trop|too|"
+                        r"un peu|a bit|very|tr[èe]s|assez|quite)\s+(?:\w+\s+)?(?:flou(?:e|s|es)?|blurr?(?:y|ed))\b|"
+                        r"\b(?:images?|photos?|illustrations?|visuels?)\s+floue?s?\b|"
+                        r"\bblurr?(?:y|ed)\s+(?:images?|photos?|pictures?|pics?)\b", re.I)  # fmt: skip
+# a new picture, searched: « mets une image en noir et blanc sur la diapo 5 », "add a black and white photo of a bike"
+_NEW_PICTURE = re.compile(r"\b(?:une?|des|a|an|another|new|nouvelles?|autres?)\s+(?:(?:black (?:and|&) white|b&w|"
+                          r"sepia|blurr?(?:y|ed))\s+)?(?:images?|photos?|illustrations?|visuels?|pictures?|pics?|"
+                          r"photographs?)\b", re.I)  # fmt: skip
 
 
 def picture_treatment(words: str) -> bool:
-    """A picture named and a treatment of it asked (« passe la photo de couverture en noir et blanc »)."""
-    return bool(_PICTURE.search(words or "") and _TREATMENT.search(words or ""))
+    """A picture named and a treatment of it asked (« passe la photo de couverture en noir et blanc »), by a verb;
+    never a remark (« j'aime les photos en noir et blanc »), a picture said to be blurred (« la photo est floue,
+    remplace-la ») or a new picture (« mets une image en noir et blanc sur la diapo 5 »: searched)."""
+    w = words or ""
+    if not _PICTURE.search(w) or _NEW_PICTURE.search(w):
+        return False
+    if not _TREAT_VERB.search(w):
+        w = _BLUR_SAID.sub(" ", w)  # (« rends la photo floue » keeps its blur)
+    return bool(_TREATMENT.search(w) and (_EDIT.search(w) or _TREAT_VERB.search(w)))
 
 
 def move_object(words: str) -> str:

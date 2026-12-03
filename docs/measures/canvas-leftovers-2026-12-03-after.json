@@ -1,7 +1,7 @@
 {
  "move_no (no slide moved)": {
-  "ok": 26,
-  "n": 26,
+  "ok": 28,
+  "n": 28,
   "rows": [
    {
     "words": "déplacer le rendez-vous de la 2 à la 4",
@@ -132,6 +132,16 @@
     "words": "Move the 3 pm meeting to the 5",
     "ok": true,
     "got": "no plan"
+   },
+   {
+    "words": "Move 2 slides to the end",
+    "ok": true,
+    "got": "patch  | "
+   },
+   {
+    "words": "Déplace 2 diapos à la fin",
+    "ok": true,
+    "got": "patch  | "
    }
   ]
  },
@@ -277,8 +287,8 @@
   ]
  },
  "treat": {
-  "ok": 10,
-  "n": 10,
+  "ok": 12,
+  "n": 12,
   "rows": [
    {
     "words": "Change l'image de la diapo 1 en noir et blanc",
@@ -329,12 +339,78 @@
     "words": "Change the picture on slide 3 to grayscale",
     "ok": true,
     "got": "patch  | "
+   },
+   {
+    "words": "Floute la photo de couverture",
+    "ok": true,
+    "got": "patch  | "
+   },
+   {
+    "words": "Blur the cover photo",
+    "ok": true,
+    "got": "patch  | "
+   }
+  ]
+ },
+ "treat_no (no treatment)": {
+  "ok": 10,
+  "n": 10,
+  "rows": [
+   {
+    "words": "La photo de la diapo 2 est floue, remplace-la",
+    "ok": true,
+    "got": "direct [{'op': 'image', 'id': 'b1', 'query': '', 'again': True}] | Je cherche une autre image pour la diapositive 2."
+   },
+   {
+    "words": "The picture on slide 2 is blurry, replace it",
+    "ok": true,
+    "got": "direct [{'op': 'image', 'id': 'b1', 'query': '', 'again': True}] | Looking for another picture for slide 2."
+   },
+   {
+    "words": "Remplace la photo floue de la diapo 2",
+    "ok": true,
+    "got": "direct [{'op': 'image', 'id': 'b1', 'query': '', 'again': True}] | Je cherche une autre image pour la diapositive 2."
+   },
+   {
+    "words": "Add a blurb under the picture on slide 2",
+    "ok": true,
+    "got": "direct [{'op': 'image', 'id': 'b1', 'query': '', 'again': True}] | Looking for another picture for slide 2."
+   },
+   {
+    "words": "Mets une image en noir et blanc sur la diapo 5",
+    "ok": true,
+    "got": "direct [{'op': 'image', 'id': 'b4', 'query': '', 'again': True}] | Je cherche une image pour la diapositive 5."
+   },
+   {
+    "words": "Ajoute une photo en noir et blanc d'un vélo à la diapo 4",
+    "ok": true,
+    "got": "direct [{'op': 'image', 'id': 'b3', 'query': '', 'again': True}] | Je cherche une image pour la diapositive 4."
+   },
+   {
+    "words": "Mets une photo floue de vélo sur la diapo 4",
+    "ok": true,
+    "got": "direct [{'op': 'image', 'id': 'b3', 'query': '', 'again': True}] | Je cherche une image pour la diapositive 4."
+   },
+   {
+    "words": "J'aime les photos en noir et blanc, tu peux m'en conseiller ?",
+    "ok": true,
+    "got": "no plan"
+   },
+   {
+    "words": "Les photos en noir et blanc c'est plus classe non ?",
+    "ok": true,
+    "got": "no plan"
+   },
+   {
+    "words": "I love black and white pictures",
+    "ok": true,
+    "got": "no plan"
    }
   ]
  },
  "copy": {
-  "ok": 11,
-  "n": 11,
+  "ok": 12,
+  "n": 12,
   "rows": [
    {
     "words": "Remplace l'image de la diapo 1 par celle de la diapo 3",
@@ -387,6 +463,11 @@
     "got": "direct [{'op': 'cover_image', 'from': 'b1'}] | Picture of slide 2 copied to the cover."
    },
    {
+    "words": "Mets l'image de couverture sur la diapo 4",
+    "ok": true,
+    "got": "direct [{'op': 'image', 'id': 'b3', 'from': 'cover'}] | Image de la couverture reprise sur la diapositive 4."
+   },
+   {
     "words": "Remplace l'image de la diapo 2 par celle de la diapo 5",
     "ok": true,
     "got": "ask  | La diapositive 5 n'a pas d'image : rien à reprendre."
@@ -394,8 +475,8 @@
   ]
  },
  "query": {
-  "ok": 12,
-  "n": 12,
+  "ok": 14,
+  "n": 14,
   "rows": [
    {
     "words": "Put a picture of a tram on the cover",
@@ -456,6 +537,16 @@
     "words": "Remplace l'image de la diapo 3 par une photo de La Rochelle",
     "ok": true,
     "got": "direct [{'op': 'image', 'id': 'b2', 'query': 'La Rochelle', 'again': False}] | Je cherche une autre image pour la diapositive 3."
+   },
+   {
+    "words": "Replace the picture on slide 3 with a photo of The Hague",
+    "ok": true,
+    "got": "direct [{'op': 'image', 'id': 'b2', 'query': 'The Hague', 'again': False}] | Looking for another picture for slide 3."
+   },
+   {
+    "words": "Remplace l'image de la diapo 3 par une photo de Des Moines",
+    "ok": true,
+    "got": "direct [{'op': 'image', 'id': 'b2', 'query': 'Des Moines', 'again': False}] | Je cherche une autre image pour la diapositive 3."
    }
   ]
  },

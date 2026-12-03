@@ -493,7 +493,10 @@ _DEICTIC = re.compile(r"\b(?:cette|ce|cet|this|that)\s+(?:diapo(?:sitive)?|slide
 # « déplace la 3 après la 5 », « inverse la 2 et la 3 »: a bare number after a move or swap verb is a block
 _BARE_NUM = re.compile(r"\b(?:la|le|l['’]|the|apr[èe]s|avant|after|before|et|and|swap|move|inverse[rz]?|permute[rz]?)"
                        r"\s+(?:la\s+|le\s+|the\s+)?"
-                       r"(\d{1,2})\b(?!\s*(?:%|points?|mots?|lignes?|words?|lines?|bullets?|puces?|fois|times))", re.I)
+                       r"(\d{1,2})\b(?!\s*(?:%|points?|mots?|lignes?|words?|lines?|bullets?|puces?|fois|times|"
+                       # "Move 2 slides to the end", "Swap 2 images": a count, not slide 2 (contre-revue des restes)
+                       r"slides|diapos|diapositives|images|photos|pictures|sections|pages|parties|blocs|blocks|"
+                       r"rows|colonnes|columns)\b)", re.I)
 _STRICT_MOVE = re.compile(r"\b(?:d[ée]place[rz]?|move|inverse[rz]?|[ée]change[rz]?|permute[rz]?|swap)\b", re.I)
 # the place a move names: « en position 2 », « en 3e position », and, closing the words, « déplace la 7 en 2 »,
 # « move slide 7 to 2 » (revue 03/12/2026: « Déplace la 7 en 2 » got no plan at all)
@@ -540,7 +543,9 @@ def position_after(doc: dict, bid: str, n: int) -> str | None:
 
 # the article of a subject searched: "a tram", « un tramway » -> "tram", « tramway » (a search engine reads the noun;
 # « La Rochelle », « Le Mans » keep theirs: a name)
-_ARTICLE = re.compile(r"^(?:an?|the|some|une?|des|du|d['’]une?)\s+", re.I)
+# « Des Moines », "The Hague", « Du Guesclin »: a capital « The », « Des », « Du » before a capital is part of a name
+# ("the Eiffel Tower" loses its « the »)
+_ARTICLE = re.compile(r"^(?:(?i:an?|some|une?|d['’]une?)\s+|(?:the|des|du)\s+|(?:The|Des|Du)\s+(?![A-ZÀ-Þ]))")
 
 
 def _subject(q: str) -> str:
@@ -563,7 +568,7 @@ def _image_query(words: str) -> str:
         # « ajoute une photo d'un tramway à la diapo 4 », "add a picture of a tram to slide 4": the subject after the
         # picture word, before the place it goes
         named = re.search(rf"\b(?:images?|photos?|illustrations?|visuels?|pictures?)\s+(?:de|d['’]|du|des|of|showing)\s*"
-                          rf"(?P<q>(?!(?:la |le |les |l['’]|the )?(?:{_UNIT}|couverture|cover)\b)[^.?!]{{2,80}}?)"
+                          rf"(?P<q>(?!\s*(?:la |le |les |l['’]|the )?(?:{_UNIT}|couverture|cover)\b)[^.?!]{{2,80}}?)"
                           rf"\s+(?:to|on|in|for|onto|à|a|sur|dans|pour|en)\s+(?:la |le |l['’]|the )?(?:{_UNIT}|couverture|"
                           r"cover)\b", text, re.I)  # fmt: skip
         if not named:
@@ -593,10 +598,12 @@ _FROM_PICTURE = re.compile(
     r"(?:\b(?:par|avec|with|by|for)\s+(?:celle|celui|la m[êe]me(?:\s+(?:image|photo|illustration))?|l['’]image|la photo|"
     r"l['’]illustration|the one|the same(?:\s+(?:one|picture|image|photo))?|the (?:picture|image|photo))|"
     r"\b(?:la|le) m[êe]me (?:image|photo|illustration|visuel)|\bthe same (?:picture|image|photo)|"
-    r"\b(?:use|utilise[rz]?|reprends|reprendre|copie[rz]?|copy)\s+(?:the |l['’]|la |le )?(?:picture|image|photo|"
+    r"\b(?:use|utilise[rz]?|reprends|reprendre|copie[rz]?|copy|mets|mettre|put)\s+(?:the |l['’]|la |le )?(?:picture|image|photo|"
     r"illustration|visuel))\s+"
     r"(?:que\s+(?:sur|dans|de|en)|qu['’](?:en|à|a|sur)|as\s+(?:on|in)|de|du|d['’]|of|on|from|in|sur)\s+"
-    rf"(?P<src>(?:la |le |l['’]|the )?(?:{_UNIT}|couverture|cover|page de garde)\b(?:\s*n°)?(?:\s*\d{{1,2}})?)",
+    rf"(?P<src>(?:la |le |l['’]|the )?(?:{_UNIT}|couverture|cover|page de garde)\b(?:\s*n°)?(?:\s*\d{{1,2}})?)"
+    # (« par la photo de couverture d'un magazine »: a subject, not the cover)
+    r"(?!\s*(?:d['’]|de\s|du\s|des\s|of\s))",
     re.I,
 )
 

@@ -67,6 +67,30 @@ place après le rendez-vous et la réunion, réponse et puces du déplacement sa
 image « tram » sans article, couverture reprenant l'image de la diapo 3 ; aucune erreur de page, aucun tiers, pas de
 défilement horizontal). Captures regardées.
 
+## Contre-revue des restes (même jour)
+
+Faux déclenchements et régressions trouvés en comparant `ec498fc` et `73000c2` sur les mêmes phrases, corrigés :
+
+| Famille (`scripts/bench_canvas_leftovers.py`) | `73000c2` | Après |
+|---|---|---|
+| `treat_no` : remarque, photo dite floue à remplacer, nouvelle image, « blurb » : jamais « aucun filtre » | 0 / 10 | **10 / 10** |
+| `move_no` + « Move 2 slides to the end », « Déplace 2 diapos à la fin » (un nombre, pas la diapo 2) | 27 / 28 | **28 / 28** |
+| `copy` + « Mets l'image de couverture sur la diapo 4 » (cherchait « couverture ») | 11 / 12 | **12 / 12** |
+| `query` + "The Hague", « Des Moines » (le nom gardait son article à `ec498fc`, le perdait à `73000c2`) | 12 / 14 | **14 / 14** |
+| `treat` + « Floute la photo de couverture », "Blur the cover photo" | 12 / 12 | **12 / 12** |
+
+- `intents.picture_treatment` demande un verbe (`_EDIT`, « floute », "blur", "make", "turn", « rends ») ; une photo
+  dite floue (« est floue », « photo floue », "blurry picture") ou une nouvelle image (« une image en noir et blanc »)
+  n'est pas un traitement ; `blur\w*` ne prend plus « blurb ».
+- `patch._BARE_NUM` : « swap 2 images », « move 2 slides » sont un compte. `_FROM_PICTURE` : « mets / put » copient,
+  « la photo de couverture d'un magazine » est un sujet. `_ARTICLE` et `images.clean_query` gardent « The Hague »,
+  « Des Moines » (article capitalisé devant une capitale) ; "the Eiffel Tower" perd le sien.
+- `trigger_bench.py` : **14467 / 14467** (+17 cas). `bench_slide_numbers.py` : 55 / 55, 9 / 9. e2e : 104 / 104
+  (étapes 6 et 7 : photo dite floue remplacée comme toute image, remarque sans effet sur le deck ni l'accent).
+- Constaté, non corrigé (déjà à `ec498fc`) : dans la démo, « Remplace l'image de la diapo 3 » juste après la
+  création répond « La présentation est déjà ainsi » (une seule image de démo par sujet) ; "Add a blurb under the
+  picture on slide 2" cherche une autre image.
+
 ## Reste à faire
 
 - Un vrai filtre d'image (noir et blanc) dans le canevas : champ sur la partie image et la couverture, rendu

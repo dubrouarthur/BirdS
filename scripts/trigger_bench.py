@@ -1796,7 +1796,8 @@ if __name__ == "__main__":
         # treatment never the accent colour; « par celle de la diapo 3 » copies it; no article searched; no-op moves
         ("canvas_move_objects", bench_canvas_leftovers.MOVE_YES, bench_canvas_leftovers.MOVE_NO,
          bench_canvas_leftovers.move_ok, bench_canvas_leftovers.move_touched),
-        ("canvas_picture_treat", bench_canvas_leftovers.TREAT, [], bench_canvas_leftovers.treat_ok),
+        ("canvas_picture_treat", bench_canvas_leftovers.TREAT, bench_canvas_leftovers.TREAT_NO,
+         bench_canvas_leftovers.treat_ok, bench_canvas_leftovers.treat_touched),
         ("canvas_picture_copy", bench_canvas_leftovers.COPY, [], bench_canvas_leftovers.copy_ok),
         ("canvas_picture_query", bench_canvas_leftovers.QUERY, [], bench_canvas_leftovers.query_ok),
         ("canvas_noop_moves", bench_canvas_leftovers.NOOP, [], bench_canvas_leftovers.noop_ok),

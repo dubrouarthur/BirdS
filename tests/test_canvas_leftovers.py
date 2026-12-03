@@ -161,3 +161,47 @@ def test_a_real_move_to_position_1_is_still_applied():
     p = _plan("Déplace la 4 en position 1")
     assert p.mode == "direct" and p.ops == [{"op": "move", "id": "b3", "after": "start"}]
     assert "2e position" in p.said
+
+
+# 6. contre-revue des restes: false triggers of the treatment, counts, names, the cover's picture ------------------
+
+
+@pytest.mark.parametrize("case", B.TREAT_NO)
+def test_a_remark_a_blurred_picture_or_a_new_picture_is_no_treatment(case):
+    assert not B.treat_touched(case), B._got(*case)
+
+
+def test_a_picture_said_blurred_is_searched_again():
+    p = _plan("La photo de la diapo 2 est floue, remplace-la")
+    assert p.mode == "direct" and p.ops[0]["op"] == "image" and p.ops[0]["id"] == "b1"
+
+
+@pytest.mark.parametrize("words", ["Floute la photo de couverture", "Rends la photo floue", "Blur the cover photo",
+                                   "Make the picture on slide 2 blurry"])
+def test_a_blur_asked_by_a_verb_is_still_a_treatment(words):
+    assert intents.picture_treatment(words), words
+
+
+@pytest.mark.parametrize("words", ["Move 2 slides to the end", "Swap 2 images", "Déplace 2 diapos à la fin"])
+def test_a_count_is_not_a_slide_number(words):
+    p = _plan(words, "en" if words[0] in "MS" else "fr")
+    assert not (p and p.mode == "direct"), B._got(words, "en")
+
+
+def test_a_name_keeps_its_capital_article():
+    assert images.clean_query("The Hague") == "The Hague"
+    assert images.clean_query("the old tram") == "old tram"
+    assert patch._subject("Des Moines") == "Des Moines"
+    assert patch._subject("des montagnes") == "montagnes"
+    assert patch._subject("the Eiffel Tower") == "Eiffel Tower"
+
+
+def test_the_cover_picture_put_on_a_slide_is_copied():
+    p = _plan("Mets l'image de couverture sur la diapo 4")
+    assert p.ops == [{"op": "image", "id": "b3", "from": "cover"}]
+    assert p.said == "Image de la couverture reprise sur la diapositive 4."
+
+
+def test_a_cover_of_something_else_is_a_subject_searched():
+    p = _plan("Remplace l'image de la diapo 2 par la photo de couverture d'un magazine")
+    assert p.ops[0].get("from") is None and "magazine" in p.ops[0]["query"]

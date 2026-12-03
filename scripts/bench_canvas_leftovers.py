@@ -72,6 +72,9 @@ MOVE_NO: list[tuple[str, str]] = [
     ("Move the deadline from the 3 to the 5", "en"),
     ("Swap the meeting of the 2 and the 4", "en"),
     ("Move the 3 pm meeting to the 5", "en"),
+    # a count, not slide 2 (contre-revue des restes)
+    ("Move 2 slides to the end", "en"),
+    ("Déplace 2 diapos à la fin", "fr"),
 ]  # fmt: skip
 
 MOVE_YES: list[tuple[str, str, dict]] = [
@@ -116,6 +119,23 @@ TREAT: list[tuple[str, str]] = [
     ("Make the cover photo black and white", "en"),
     ("Turn the image on slide 1 black and white", "en"),
     ("Change the picture on slide 3 to grayscale", "en"),
+    ("Floute la photo de couverture", "fr"),
+    ("Blur the cover photo", "en"),
+]  # fmt: skip
+
+# never a treatment: a remark, a picture said to be blurred (to replace), a new picture searched, a blurb (contre-revue
+# des restes 03/12/2026: these went to « no filter »)
+TREAT_NO: list[tuple[str, str]] = [
+    ("La photo de la diapo 2 est floue, remplace-la", "fr"),
+    ("The picture on slide 2 is blurry, replace it", "en"),
+    ("Remplace la photo floue de la diapo 2", "fr"),
+    ("Add a blurb under the picture on slide 2", "en"),
+    ("Mets une image en noir et blanc sur la diapo 5", "fr"),
+    ("Ajoute une photo en noir et blanc d'un vélo à la diapo 4", "fr"),
+    ("Mets une photo floue de vélo sur la diapo 4", "fr"),
+    ("J'aime les photos en noir et blanc, tu peux m'en conseiller ?", "fr"),
+    ("Les photos en noir et blanc c'est plus classe non ?", "fr"),
+    ("I love black and white pictures", "en"),
 ]  # fmt: skip
 
 # (words, lang, where: "cover" or a block id, the media it must show, or None: nothing copied, said why)
@@ -130,6 +150,7 @@ COPY: list[tuple[str, str, str, str | None]] = [
     ("Replace the picture on slide 2 with the one from slide 3", "en", "b1", "w3"),
     ("Use the picture of slide 3 on the cover", "en", "cover", "w3"),
     ("Replace the cover picture with the one on slide 2", "en", "cover", "w2"),
+    ("Mets l'image de couverture sur la diapo 4", "fr", "b3", "w1"),
     ("Remplace l'image de la diapo 2 par celle de la diapo 5", "fr", "b1", None),  # slide 5 has none: said
 ]  # fmt: skip
 
@@ -147,6 +168,8 @@ QUERY: list[tuple[str, str, str]] = [
     ("Remplace l'image de la diapo 3 par un tramway", "fr", "tramway"),
     ("Ajoute une photo d'un tramway à la diapo 4", "fr", "tramway"),
     ("Remplace l'image de la diapo 3 par une photo de La Rochelle", "fr", "La Rochelle"),
+    ("Replace the picture on slide 3 with a photo of The Hague", "en", "The Hague"),  # a name keeps its article
+    ("Remplace l'image de la diapo 3 par une photo de Des Moines", "fr", "Des Moines"),
 ]  # fmt: skip
 
 # (words, lang, words the answer must hold)
@@ -206,6 +229,18 @@ def treat_ok(case) -> bool:
     return p.mode == "patch" and bool(p.hint)
 
 
+def treat_touched(case) -> bool:
+    """The « no picture filter » turn planned for words that ask no treatment (a false trigger)."""
+    from birds.canvas import turn
+
+    words, lang = case
+    try:
+        p = _plan(words, lang)
+    except Exception:  # noqa: BLE001
+        return True
+    return bool(p and p.hint in turn.TREAT_HINT.values())
+
+
 def copy_ok(case) -> bool:
     from birds.canvas import patch
 
@@ -258,7 +293,8 @@ def _got(words: str, lang: str) -> str:
 
 def main(argv: list[str]) -> int:
     fams = [("move_no (no slide moved)", MOVE_NO, lambda c: not move_touched(c)),
-            ("move_yes", MOVE_YES, move_ok), ("treat", TREAT, treat_ok), ("copy", COPY, copy_ok),
+            ("move_yes", MOVE_YES, move_ok), ("treat", TREAT, treat_ok),
+            ("treat_no (no treatment)", TREAT_NO, lambda c: not treat_touched(c)), ("copy", COPY, copy_ok),
             ("query", QUERY, query_ok), ("noop", NOOP, noop_ok)]  # fmt: skip
     out, ok_all = {}, True
     for name, cases, fn in fams:

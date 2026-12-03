@@ -137,6 +137,16 @@ async function flow(browser, options, scheme, tag) {
   await openDeck(page);
   check((await accent(page)) === a0, `${tag}: the accent colour is unchanged (${a0})`);
 
+  const k0 = (await pictures(page)).findIndex((src, i) => i > 0 && src);
+  // 6. a picture said to be blurred is replaced like any picture (« Remplace l'image de la diapo N »), never « aucun
+  // filtre » (contre-revue des restes). (The demo has one picture per subject: its search again may find none.)
+  await say(page, `La photo de la diapo ${k0 + 1} est floue, remplace-la`);
+  const said6 = await lastAnswer(page);
+  await shot(page, `leftovers-${tag}-6-blurred.png`);
+  await say(page, `Remplace l'image de la diapo ${k0 + 1}`);
+  const said6b = await lastAnswer(page);
+  check(!/aucun filtre/.test(said6) && said6 === said6b, `${tag}: 6. replaced as any picture, slide ${k0 + 1} (${said6.slice(0, 80)})`);
+
   // 4. an English picture search keeps no article
   const p0 = await pictures(page);
   const k = p0.findIndex((src, i) => i > 0 && src);
@@ -165,6 +175,16 @@ async function flow(browser, options, scheme, tag) {
   check(c5.length >= 2 && c5.length <= 3, `${tag}: 2-3 next steps (${c5.join(" | ")})`);
   await page.evaluate(() => document.querySelector("#canvas .cv-cover")?.scrollIntoView({ block: "start" }));
   await shot(page, `leftovers-${tag}-5-copied.png`);
+
+  // 7. a remark about black and white changes nothing (never « aucun filtre »)
+  const t6 = await slideTitles(page);
+  await say(page, "Les photos en noir et blanc c'est plus classe non ?", false);
+  const said7 = await lastAnswer(page);
+  check(!/aucun filtre/.test(said7), `${tag}: a remark is no treatment (${said7.slice(0, 70)})`);
+  await openDeck(page);
+  check((await slideTitles(page)).join("|") === t6.join("|"), `${tag}: and the deck is unchanged`);
+  check((await accent(page)) === a0, `${tag}: and the accent colour too`);
+
 
   check(await noScroll(page), `${tag}: no horizontal scroll`);
   check(!page.errors.length, `${tag}: no page error (${page.errors.join(" | ")})`);
