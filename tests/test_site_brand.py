@@ -203,7 +203,7 @@ def test_the_film_is_played_on_request_and_has_its_text():
         for tag in re.findall(r"<video\b[^>]*>", html):
             assert "autoplay" not in tag and 'preload="none"' in tag and "controls" in tag and "aria-label=" in tag
         for cut in ("", "-4x5"):
-            assert (SITE / (base.lstrip("/") + cut + ".mp4")).stat().st_size < 9_000_000
+            assert (SITE / (base.lstrip("/") + cut + ".mp4")).stat().st_size < 4_400_000  # served by the app function: under its 4.5 MB response cap
             assert (SITE / (base.lstrip("/") + cut + ".webp")).exists()
         assert '<details class="film-text">' in html and html.count("<li>", html.index("film-text")) >= 11
     assert sorted(p.name for p in (SITE / "assets" / "film").iterdir()) == sorted(
