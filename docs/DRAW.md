@@ -20,15 +20,38 @@ d'une liste blanche. Chaque dessin a donc le même niveau de finition.
    - le sens figuré n'appelle aucun module : « dessiner une stratégie », « draw conclusions », « dessin animé » ;
    - la ressemblance d'une personne réelle, le logo d'une marque et les contenus sexuels ou violents ne sont jamais
      dessinés.
-2. **Sujet sans forme** (`draw.unknown_subject`). Si la demande ne nomme aucune forme connue, aucun thème et aucun texte
-   de logo, mais nomme un sujet (« un dragon », « une pizza », « a unicorn »), l'outil dit qu'il n'a pas cette forme
-   et propose une recherche d'images libres, avant tout appel au modèle. Les formes du composeur sont une liste fermée :
-   sans ce garde, il répondait avec d'autres formes sous le nom demandé (« un dragon » → un nuage, un soleil et un oiseau).
-   Les demandes génériques (« quelque chose de joli », « une carte pour la fête des mères ») restent dessinées.
-3. **Composeur** (`tools/draw.py`). C'est un appel structuré : température 0, réflexion coupée, schéma `draw.SCHEMA`
-   imposé par vLLM (`structured_outputs`). La sortie est une scène JSON : un titre, un fond, un sol et au plus 24 formes.
-   Si le routeur est coupé, si le modèle ne répond pas ou si la réponse est inutilisable, la scène est construite à
-   partir des mots de l'utilisateur (`draw.compose_rules`).
+2. **Sujet sans forme** (`draw.unknown_subject`). La demande peut ne nommer aucune forme connue, aucun thème et aucun
+   texte de logo, mais nommer un sujet (« un kangourou », « une guitare », « a koala »). L'outil dit alors qu'il n'a
+   pas cette forme et propose une recherche d'images libres, avant tout appel au modèle. Il ne met jamais une autre
+   forme sous le titre demandé. Quand la demande nomme à la fois des choses connues et une chose inconnue (« un robot
+   qui joue de la guitare »), le dessin montre les choses connues et la réponse nomme la chose absente : champ `unmet`,
+   ligne « Bird n'a pas encore de forme pour… ». Les demandes génériques (« quelque chose de joli », « une carte pour
+   la fête des mères », « illustrer le printemps ») restent dessinées.
+3. **Composeur** (`tools/draw.py`, v2 du 03/12/2026). C'est un appel structuré : température 0, réflexion coupée,
+   schéma `draw_build.SPEC_SCHEMA` imposé par vLLM. Le modèle **n'écrit aucune coordonnée**. Il remplit des champs,
+   chacun dans une liste fermée :
+   - `composition` : portrait, scène, paysage, pièce, fond marin, ciel, duo, groupe, carte, logo, ou auto ;
+   - `setting` : campagne, pré, forêt, jardin, ferme, parc, plage, mer, montagne, neige, ville, pièce, fond marin,
+     espace, désert ;
+   - `time` (jour, aube, coucher, nuit), `weather` (clair, nuageux, pluie, neige, orage, brouillard, vent) et `season` ;
+   - `palette` : vive, pastel, chaude, froide, noir et blanc ;
+   - `style` : aplat, coloriage, crayon, croquis, aquarelle ;
+   - le `subject`, avec sa `pose`, son `expression`, ses `accessories` et ce sur quoi (`on`) ou dans quoi (`inside`)
+     il est ;
+   - les `others`, avec leur relation (`where` : gauche, droite, derrière, devant, près, ciel, tenu, sur le sujet) ;
+   - `unmet` : ce que la demande nomme et que Bird ne sait pas dessiner.
+
+   Les gabarits (`draw_build.build`) calculent les places, les tailles, l'horizon, la profondeur et l'habillage :
+   - le ciel et le sol ;
+   - les murs et le mobilier d'une pièce ;
+   - les lointains (collines, sapins, montagnes, silhouette de ville) ;
+   - les rayons et les bulles sous l'eau ;
+   - la météo en surcouche ;
+   - les couleurs de saison.
+
+   Le prompt compte neuf exemples variés, et aucun ne dit « le soleil en haut à droite ». Si le routeur est coupé, si
+   le modèle ne répond pas ou si la réponse est inutilisable, la spécification est lue dans les mots de l'utilisateur
+   (`draw_build.spec_from_words`). Une réponse au format v1 (`items` avec places) reste lue.
 4. **Vérifications** (`draw.normalize`, `draw.anchor`), toutes pures :
    - les alias français et anglais sont résolus (« mouton » → `sheep`) ;
    - une forme inconnue est retirée et nommée dans la réponse ;
@@ -37,7 +60,11 @@ d'une liste blanche. Chaque dessin a donc le même niveau de finition.
    - chaque forme reste entière sur la toile ;
    - le garde d'ancrage ajoute ce que la demande nomme et que la scène oublie.
 5. **Rendu** (`draw.render`). Il produit un arbre de nœuds SVG pris dans la liste blanche `TAGS` / `ATTRS` :
-   - aucun `href`, aucune `image`, aucun `script`, aucun attribut `style` ou `on*`, aucun `url()` ;
+   - aucun `href`, aucune `image`, aucun `script`, aucun attribut `style` ou `on*`, aucun `url()` dans les nœuds ;
+   - les styles crayon, croquis et aquarelle ajoutent un `<filter>` de valeurs fixes, sans référence externe
+     (`feTurbulence`, `feDisplacementMap`, `feColorMatrix`, `feComposite`, `feGaussianBlur`). Son `id` suit toujours la
+     forme `dr-fx-<style>`, et le navigateur le vérifie aussi. Seule la feuille de style y fait référence
+     (`url(#dr-fx-crayon)`) : c'est la seule référence admise dans le fichier téléchargé ;
    - les couleurs sont des classes (`dr-c-blue`, `dr-f-…`) mises en thème dans `static/draw.css` (clair et sombre),
      généré par `scripts/draw_css.py` ;
    - le navigateur vérifie à nouveau chaque nœud et le construit avec `createElementNS` (`static/draw.js`).
@@ -59,33 +86,74 @@ grand », « la nuit », « retourne le mouton », « reviens à la version 2 »
 1. `draw.parse_edit` la lit quand il comprend chacun de ses mots ;
 2. sinon, le composeur l'écrit sous forme d'opérations (`draw.OP_SCHEMA`).
 
+Les modifications v2 se lisent de la même façon :
+
+- « Une autre version » ;
+- « passe en style crayon », « en coloriage », « à l'aquarelle » ;
+- « sous la pluie », « en automne », « à la plage » ;
+- « fais-le dormir » ;
+- « ajoute un chapeau de fête ».
+
+**« Une autre version »** (`draw_build.reroll`) garde tout ce que la demande a fixé : le lieu, le moment, la météo, le
+style, la pose, le support. Elle change ce que Bird a choisi : le lieu (« dessine un chat » : à la maison, puis au
+jardin, puis dans un pré), la composition (portrait ou scène), le moment, la pose du sujet, les variantes. Elle garde
+la première variante dont l'apparence diffère. Sans aucun mot de variété, une même demande donne toujours le même
+dessin : la variante dépend du texte, elle est déterministe.
+
 Chaque tour réaffiche la version n + 1, garde les 20 dernières versions (numérotées comme la fiche : au-delà, la
 plus ancienne gardée n'est plus la version 1, et « reviens à la version 8 » ramène bien la version 8) et propose 2 à 3 suites (`draw.asks`). Ces suites
 sont des demandes complètes que l'analyseur relit.
 
 ## Formes (CC0)
 
-Il y a 72 primitives dans `birds/harness/draw_lib.py`, réparties en six familles :
+`birds/harness/draw_lib.py` et `draw_more.py` contiennent :
 
-- **ciel** : soleil, lune, étoile, nuage, arc-en-ciel, ballon, avion, oiseau, cerf-volant ;
-- **nature** : arbre, sapin, palmier, fleur, tulipe, buisson, herbe, montagne, colline, rivière, lac, rocher,
-  champignon, feuille ;
-- **animaux** : mouton, chat, chien, vache, cheval, lapin, poisson, oiseau posé, canard, papillon, abeille,
-  coccinelle, hibou, renard, ours ;
-- **personnages** : debout, coucou ou assis ; enfant ;
-- **objets** : maison, château, école, voiture, bus, vélo, bateau, train, fusée, tente, barrière, table, gâteau,
-  cadeau, cœur, repère, panneau, livre, tasse, et l'oiseau de Bird ;
-- **formes de base** : cercle, ellipse, rectangle, triangle, trait, flèche, boîte, texte.
+- **159 formes nommables** et **44 poses ou variantes** cachées (`kind@pose`) :
+  - le chat, le chien et le renard sont assis, debout, en marche, en saut ou endormis ;
+  - l'ours, le lapin, le mouton, le lion, le cochon et la souris ont aussi plusieurs poses ;
+  - les variantes : arbre rond, en fleurs, nu ou bouleau ; chaumière, chalet ou maison moderne ; immeuble, tour ou
+    boutique ; robot ; monstre ; citrouille sculptée ; nuage de pluie.
+- **12 accessoires**, posés sur des points d'ancrage (tête, yeux, cou, main) : chapeau de fête, couronne, chapeau de
+  sorcière, bonnet de Noël, casque d'astronaute, écharpe, nœud, lunettes, cape, parapluie, ballon, fleur.
 
-Ces formes sont l'œuvre de Bird et sont publiées en CC0.
+Les familles de formes :
+
+- **ciel** : soleil, lune, étoiles, nuages, arc-en-ciel, ballons, avion, hélicoptère, montgolfière, ovni, comète,
+  planète, éclair, flocon ;
+- **nature** : arbres, sapin, palmier, cerisier, fleurs, tournesol, buisson, cactus, montagne, volcan, colline,
+  rivière, lac, rocher, champignon, feuille ;
+- **animaux** : animaux de la ferme et de la forêt, animaux de la mer et de la savane, insectes ;
+- **imaginaire** : dragon, licorne, dinosaure, robot, monstre, fantôme, sorcière, magicien, fée, Père Noël,
+  bonhomme de neige, extraterrestre ;
+- **intérieur** : canapé, fauteuil, lit, chaise, table, lampe, fenêtre, tableau, horloge, bibliothèque, cheminée,
+  tapis, plante, porte ;
+- **ville et objets** : immeubles, lampadaire, véhicules, pique-nique, cuisine et goûter, Halloween, Noël, jardin
+  japonais (torii, lanterne, pont).
+
+Toutes ces formes sont l'œuvre de Bird et sont publiées en CC0.
+
+## Styles
+
+- **aplat** (`flat`) : le rendu par défaut.
+- **coloriage** (`line`) : tout est blanc, fond compris ; il ne reste que l'encre.
+- **crayon** (`crayon`) : un dessin d'enfant. Le papier reste blanc, le ciel n'est qu'une bande de couleur en haut,
+  le trait est plus épais et tremblé, avec du grain.
+- **croquis** (`pencil`) : du graphite gris, un trait fin, du grain.
+- **aquarelle** (`watercolor`) : des formes douces, des contours presque effacés, un flou léger.
+
+Les styles viennent tous de la feuille `static/draw.css`, générée par `scripts/draw_css.py` à partir de
+`draw.css_rules` (clair et sombre). Le fichier téléchargé reprend les mêmes règles en clair. Un papier (`dr-paper`)
+borde les styles texturés.
 
 ## Mesures
 
-Voir `docs/measures/drawing-2026-12-02.md` et HARNESS.md § 23.
+Voir `docs/measures/drawing-2026-12-02.md`, `docs/measures/drawing-v2-2026-12-03.md` (variété : 23,8 % de
+paires presque identiques avant, 0,9 % après) et HARNESS.md § 23.
 
 Bancs :
 
-- `scripts/bench_draw.py` (hors ligne) ;
+- `scripts/bench_draw.py` (hors ligne) ; `--variety DIR` pour le jeu fixe de variété (46 demandes), puis
+  `node scripts/draw_pixels.js DIR` pour les écarts de pixels ;
 - `scripts/bench_draw_live.py` (routeur, composeur, comparaison A/B des modifications) ;
 - les familles `draw*` de `scripts/trigger_bench.py` ;
 - `scripts/draw_ui_smoke.js` pour les captures.

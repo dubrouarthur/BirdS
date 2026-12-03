@@ -18,7 +18,10 @@ from birds.harness.intents import Intent
 
 CUE = re.compile(
     r"\b(?:dessin\w*|dessine\w*|redessine\w*|illustr\w*|croquis|croque[rz]?|esquiss\w*|gribouill\w*|colori\w*|"
-    r"draw|draws|drawing|drawings|redraw|sketch\w*|doodl\w*|illustrat\w*|colou?ring\s+page)\b",
+    r"draw|draws|drawing|drawings|redraw|sketch\w*|doodl\w*|illustrat\w*|colou?ring\s+page|"
+    # a drawing's style named with what to draw (« un chat qui dort, style crayon », « un renard à l'aquarelle »)
+    r"aquarelle|[àa]\s+l'aquarelle|in\s+watercolou?rs?|(?:style|fa[cç]on)\s+(?:crayon|aquarelle|coloriage)|"
+    r"in\s+crayons?)\b",
     re.I,
 )
 # what is drawn by another module, or not drawn at all
@@ -45,7 +48,10 @@ _DIAGRAM = re.compile(r"\b(?:sch[ée]mas?|processus|process|proc[ée]dures?|flow
                       r"s[ée]quences?|mind\s*maps?|cartes?\s+mentales?|arbre\s+de\s+d[ée]cision|decision\s+tree|"
                       r"[ée]tapes|steps|pipeline|infrastructure|r[ée]seau|network|base\s+de\s+donn[ée]es|database|"
                       r"wireframes?|maquettes?|mock-?ups?|interface|[ée]cran|dashboard|tableau\s+de\s+bord|"
-                      r"arbres?\s+g[ée]n[ée]alogiques?|family\s+trees?|g[ée]n[ée]alogi\w*|genealog\w*)\b",
+                      r"arbres?\s+g[ée]n[ée]alogiques?|family\s+trees?|g[ée]n[ée]alogi\w*|genealog\w*|"
+                      r"plans?\s+(?:simples?\s+)?(?:de|d'|du|des|of)\s+(?:la\s+|l'|ma\s+|mon\s+|my\s+|the\s+|a\s+)?"
+                      r"(?:cuisine|maison|appartement|salle|chambre|bureau|salon|[ée]tage|kitchen|house|apartment|flat|"
+                      r"room|office|floor)|floor\s*plans?)\b",
                       re.I)  # fmt: skip
 _CODE = re.compile(r"\b(?:svg|canvas|code[rz]?|coding|python|matplotlib|turtle|tikz|latex|html|css|javascript|js|"
                    r"p5|processing|script|programme\w*|program|ascii|unicode|emoji|figma|illustrator|photoshop|"
@@ -53,6 +59,8 @@ _CODE = re.compile(r"\b(?:svg|canvas|code[rz]?|coding|python|matplotlib|turtle|t
 _HOWTO = re.compile(r"\b(?:comment|how\s+(?:do|to|can|should)|cours|lessons?|classes?|tutos?|tutorials?|apprend\w*|"
                     r"learn\w*|conseils?|tips|astuces?|techniques?|logiciels?|software|apps?|applications?|"
                     r"mat[ée]riel|crayons?\s+(?:de|pour)|pencils?\s+for|o[uù]\s+(?:acheter|trouver)|where\s+to|"
+                    r"(?:acheter|buy|best|meilleur\w*)\b.{0,30}\b(?:aquarelles?|watercolou?rs?|peintures?|paints?)|"
+                    r"(?:aquarelles?|watercolou?rs?)\s+(?:paper|papier|acheter)|"
                     r"pourquoi|why|histoire\s+du|history\s+of|qu'est-ce|what\s+is|c'est\s+quoi|signifi\w*|"
                     r"meaning|sens\s+du|d[ée]finition|ateliers?\s+de\s+dessin|concours|school\s+of|[ée]cole\s+de\s+"
                     r"dessin|professeurs?|teachers?)\b", re.I)  # fmt: skip

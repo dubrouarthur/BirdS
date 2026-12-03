@@ -2089,40 +2089,139 @@ def build(n: int = 6000, seed: int = 0, heldout_share: float = 0.12) -> dict:
 
 
 # ---------------------------------------------------------------- Bird's drawings: the composer and the edits
-# Each scene taught is a vetted one: made by the rules composer from the words (birds/harness/draw.compose_rules),
-# checked by draw.normalize, every named thing present; each edit is the parser's operations on such a scene
-# (draw.parse_edit), checked by apply_ops. The model learns to write what the harness already draws well.
-DRAW_COMPOSE_FR = [
-    "dessine-moi {s}", "fais un dessin de {s} {x}", "un dessin d'enfant : {s} {x}", "illustre {s} {x}",
-]
+# Each spec taught is a vetted one (drawing v2, 03/12/2026): read from the words by the rules
+# (birds/harness/draw_build.spec_from_words), checked by normalize_spec and built by the templates, every named thing
+# present or listed in « unmet »; the model fills fields (composition, setting, time, weather, season, style, the
+# subject's pose and accessories, the others with their relation), never coordinates. Each edit is the parser's
+# operations on such a scene (draw.parse_edit), checked by apply_ops. The asks of scripts/bench_draw.py
+# (DRAW_YES, DRAW_VARIETY) never reach train.
+DR2_SUBJECTS_FR = DR_SUBJECTS_FR + [
+    "un dragon", "un robot", "une licorne", "un monstre", "un bonhomme de neige", "une sorcière", "un dinosaure",
+    "un panda", "un pingouin", "une baleine", "une pieuvre", "un éléphant", "une girafe", "un lion", "un fantôme",
+    "une citrouille", "un sous-marin", "une fée", "un magicien", "un écureuil", "un hérisson", "une tortue",
+    "une montgolfière", "un hélicoptère", "un tracteur", "un phare de vélo"]  # fmt: skip
+DR2_SUBJECTS_EN = DR_SUBJECTS_EN + [
+    "a dragon", "a robot", "a unicorn", "a monster", "a snowman", "a witch", "a dinosaur", "a panda", "a penguin",
+    "a whale", "an octopus", "an elephant", "a giraffe", "a lion", "a ghost", "a pumpkin", "a submarine", "a fairy",
+    "a wizard", "a squirrel", "a hedgehog", "a turtle", "a hot air balloon", "a tractor"]  # fmt: skip
+DR2_AXES_FR = {
+    "setting": ["à la plage", "dans la forêt", "à la montagne", "en ville", "dans le salon", "au fond de la mer",
+                "dans l'espace", "dans un jardin", "à la ferme", "dans un parc", "au bord d'un lac"],
+    "time": ["la nuit", "au coucher du soleil", "au lever du soleil"],
+    "weather": ["sous la pluie", "dans la tempête", "dans le brouillard", "un jour de grand vent", "sous la neige"],
+    "season": ["en automne", "au printemps", "en hiver", "en été"],
+    "style": ["style crayon", "en coloriage", "à l'aquarelle", "au crayon à papier", "style dessin d'enfant"],
+    "pose": ["qui dort", "qui saute", "qui marche"],
+    "acc": ["avec un chapeau de fête", "avec une couronne", "avec une écharpe", "avec des lunettes", "avec une cape"],
+    "palette": ["en couleurs pastel", "en noir et blanc"],
+    "comp": ["en gros plan", "en portrait"],
+}  # fmt: skip
+DR2_AXES_EN = {
+    "setting": ["at the beach", "in the forest", "in the mountains", "in the city", "in the living room",
+                "under the sea", "in space", "in a garden", "on a farm", "in a park"],
+    "time": ["at night", "at sunset", "at dawn"],
+    "weather": ["in the rain", "in a storm", "in the fog", "on a windy day", "in the snow"],
+    "season": ["in autumn", "in spring", "in winter", "in summer"],
+    "style": ["in crayon", "as a colouring page", "in watercolour", "as a pencil sketch"],
+    "pose": ["sleeping", "jumping", "walking"],
+    "acc": ["with a party hat", "wearing a crown", "with a scarf", "wearing glasses", "with a cape"],
+    "palette": ["in pastel colours", "in black and white"],
+    "comp": ["close-up", "as a portrait"],
+}  # fmt: skip
+DR2_HEADS_FR = ["dessine-moi {s}", "dessine {s}", "fais un dessin de {s}", "un dessin d'enfant : {s}", "illustre {s}",
+                "tu peux me dessiner {s} ?"]  # fmt: skip
+DR2_HEADS_EN = ["draw {s}", "draw me {s}", "sketch {s}", "make a simple drawing of {s}", "doodle {s}"]
+DR2_THEMES = [
+    ("fr", "un dessin pour l'anniversaire de mon fils"), ("fr", "une carte de Noël avec un sapin"),
+    ("fr", "un dessin d'Halloween"), ("fr", "une carte pour la fête des pères"), ("fr", "un pique-nique au parc"),
+    ("fr", "un jardin japonais au printemps"), ("fr", "un potager avec des carottes"), ("fr", "une ville la nuit"),
+    ("fr", "un camping au bord d'un lac"), ("fr", "le fond de la mer avec une pieuvre"),
+    ("fr", "un chat qui dort sur le canapé"), ("fr", "un chien dans sa niche en hiver"),
+    ("fr", "un mouton dans une caisse"), ("fr", "deux lapins dans un pré"), ("fr", "trois poissons et une baleine"),
+    ("fr", "esquisse un logo pour le café « Le Zinc »"), ("fr", "un logo avec un renard pour « Atelier Roux »"),
+    ("en", "a birthday card for Emma"), ("en", "a christmas card with a snowman"), ("en", "a spooky halloween scene"),
+    ("en", "a cat sleeping on the bed"), ("en", "a dog and a cat playing together"), ("en", "a city skyline at dusk"),
+    ("en", "a logo sketch with an owl and the words \"Night Owl\""), ("en", "a picnic in the park in summer"),
+] + [("fr", f"dessine {a} qui {p}") for a in ("un chat", "un chien", "un renard", "un ours", "un lapin", "un mouton",
+                                             "un lion", "un cochon", "une souris")
+     for p in ("dort", "saute", "marche", "se promène", "fait la sieste")] + [
+    ("en", f"draw {a} {p}") for a in ("a cat", "a dog", "a fox", "a bear", "a rabbit", "a sheep")
+    for p in ("sleeping", "jumping", "walking", "taking a nap")]  # fmt: skip
 DRAW_EDITS = [
     ("fr", "ajoute un soleil"), ("fr", "ajoute un arbre à gauche"), ("fr", "plus grand"), ("fr", "mets-le en bleu"),
     ("fr", "enlève les nuages"), ("fr", "fais-en une scène de nuit"), ("fr", "ajoute deux nuages"),
     ("fr", "mets-le en rouge et plus petit"), ("en", "add a rainbow"), ("en", "make it bigger"),
     ("en", "make it green"), ("en", "add a tree on the left"), ("en", "remove the clouds"),
+    # v2: another version, a style, the weather, a season, a pose, an accessory, a place
+    ("fr", "Une autre version"), ("fr", "passe en style crayon"), ("fr", "en coloriage"), ("fr", "sous la pluie"),
+    ("fr", "en automne"), ("fr", "fais-le dormir"), ("fr", "ajoute un chapeau de fête"), ("fr", "à la plage"),
+    ("en", "Another version"), ("en", "in watercolour"), ("en", "make it rain"), ("en", "put a crown on it"),
+    ("en", "make it winter"),
 ]  # fmt: skip
+
+
+def _spec_target(spec: dict, ask: str, lang: str) -> dict:
+    """The spec as the composer writes it: the required fields, then only what differs from the defaults."""
+    from birds.harness import draw as D
+
+    sub = {k: v for k, v in spec["subject"].items() if not (k == "count" and v == 1)}
+    out = {"title": spec.get("title") or D._subject_title(ask, lang), "composition": spec["composition"],
+           "setting": spec["setting"], "time": spec["time"]}  # fmt: skip
+    for key, default in (("weather", "clear"), ("season", "none"), ("palette", "vivid"), ("style", "flat")):
+        if spec[key] != default:
+            out[key] = spec[key]
+    out["subject"] = sub
+    others = [{k: v for k, v in o.items() if not (k == "count" and v == 1) and not (k == "where" and v == "auto")}
+              for o in spec["others"]]  # fmt: skip
+    if others:
+        out["others"] = others
+    if spec.get("text"):
+        out["text"] = spec["text"]
+    if spec.get("unmet"):
+        out["unmet"] = spec["unmet"]
+    return out
+
+
+def _draw_asks(rng) -> list[tuple[str, str]]:
+    asks: list[tuple[str, str]] = []
+    for lang, subjects, axes, heads in (("fr", DR2_SUBJECTS_FR, DR2_AXES_FR, DR2_HEADS_FR),
+                                        ("en", DR2_SUBJECTS_EN, DR2_AXES_EN, DR2_HEADS_EN)):  # fmt: skip
+        names = sorted(axes)
+        for s in subjects:
+            for n_mods in (0, 1, 1, 2, 2, 3):
+                picked = rng.sample(names, n_mods)
+                mods = " ".join(rng.choice(axes[a]) for a in picked)
+                ask = rng.choice(heads).format(s=s)
+                if "pose" in picked and lang == "fr":  # « dessine un chat qui dort » before the other words
+                    ask = ask.replace(s, f"{s} {rng.choice(axes['pose'])}")
+                    mods = " ".join(rng.choice(axes[a]) for a in picked if a != "pose")
+                asks.append((lang, f"{ask} {mods}".strip().replace(" ?", "") if mods else ask))
+    asks += DR2_THEMES
+    return list(dict.fromkeys(asks))
 
 
 def draw_records(seed: int = 0, heldout_share: float = 0.12) -> dict:
     from birds.harness import draw as D
+    from birds.harness import draw_build as B
     from birds.harness.tools import draw as T
 
+    try:
+        import bench_draw
+
+        bench = {q for q, _ in bench_draw.DRAW_YES} | {q for _, q, _, _ in bench_draw.DRAW_VARIETY}
+    except ImportError:  # pragma: no cover - the bench sits next to this script
+        bench = set()
     rng = random.Random(f"{seed}-draw")
     out: dict = {"train": [], "eval": [], "held": ["draw_compose_heldout"]}
-    asks = []
-    for s in DR_SUBJECTS_FR:
-        for tpl in DRAW_COMPOSE_FR:
-            asks.append(("fr", tpl.format(s=s, x=rng.choice(DR_EXTRAS_FR)).strip()))
-    for s in DR_SUBJECTS_EN:
-        asks.append(("en", f"draw {s} {rng.choice(DR_EXTRAS_EN)}"))
-    for i, (lang, ask) in enumerate(asks):
-        scene = D.compose_rules(ask, lang=lang)
-        if scene is None or D.anchor(scene, ask, lang)[1]:
+    for i, (lang, ask) in enumerate(_draw_asks(rng)):
+        if ask in bench:
             continue
-        slim = {"title": scene["title"], "background": scene["background"], "ground": scene["ground"],
-                "items": [{k: v for k, v in it.items() if k in ("kind", "x", "y", "size", "color", "flip", "text")}
-                          for it in scene["items"]]}  # fmt: skip
-        msgs = T.messages(ask, lang) + [{"role": "assistant", "content": T._dump(slim)}]
+        spec = B.spec_from_words(ask, lang=lang)
+        if spec is None or B.build(spec, B.variant_of(ask), lang=lang, request=ask) is None:
+            continue
+        if spec["subject"].get("accessories") and not B.L.PRIMS[spec["subject"]["kind"]].anchors:
+            continue  # a crown on a train: nothing to wear it
+        msgs = T.messages(ask, lang) + [{"role": "assistant", "content": T._dump(_spec_target(spec, ask, lang))}]
         # held out: one ask in eight (its own template name, never in train)
         split = "eval" if i % int(1 / heldout_share) == 0 else "train"
         tpl = "draw_compose_heldout" if split == "eval" else "draw_compose"
@@ -2130,8 +2229,9 @@ def draw_records(seed: int = 0, heldout_share: float = 0.12) -> dict:
                            "lang": lang, "task": "draw_compose", "thinking": False, "messages": msgs,
                            "template": tpl})  # fmt: skip
         if i % 3 == 0:
+            scene = D.compose_rules(ask, lang=lang)
             for j, (el, words) in enumerate(DRAW_EDITS):
-                if el != lang:
+                if el != lang or scene is None or (j + i) % 3:
                     continue
                 ops = D.parse_edit(words, scene)
                 if not ops or D.apply_ops(scene, ops, lang=lang)[0] is None:

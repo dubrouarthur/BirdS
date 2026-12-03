@@ -99,3 +99,17 @@ test("file name and plain text", () => {
   assert.match(text, /^Dessin — Un mouton \(Version 2\)/);
   assert.match(text, /CC0/);
 });
+
+test("the styles' filters: fixed ids only, and the only reference kept in the file is one of them", () => {
+  const fx = ["defs", {}, ["filter", { id: "dr-fx-crayon" }, ["feTurbulence", { type: "fractalNoise", baseFrequency: "0.03" }]]];
+  const ok = [W.nodes[0], W.nodes[1], fx, ...W.nodes.slice(2)];
+  assert.equal(checkNodes(ok), true);
+  const badId = ["defs", {}, ["filter", { id: "x-evil" }]];
+  assert.equal(checkNodes([W.nodes[0], W.nodes[1], badId]), false);
+  const href = ["defs", {}, ["filter", { id: "dr-fx-crayon", href: "#x" }]];
+  assert.equal(checkNodes([W.nodes[0], W.nodes[1], href]), false);
+  const local = standaloneSvg({ ...W, nodes: ok, css: ".dr-style-crayon .dr-scene{filter:url(#dr-fx-crayon)}" });
+  assert.match(local, /url\(#dr-fx-crayon\)/);
+  const outside = standaloneSvg({ ...W, nodes: ok, css: ".dr-scene{filter:url(#dr-fx-crayon)}.x{background:url(https://e.x)}" });
+  assert.doesNotMatch(outside, /url\(/);
+});

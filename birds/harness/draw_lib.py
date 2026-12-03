@@ -23,8 +23,11 @@ from dataclasses import dataclass, field
 
 # the fixed colours a part may use; ``main`` is the item's colour (draw.PALETTE)
 FIXED = ("red", "orange", "yellow", "green", "blue", "purple", "pink", "grey", "teal", "brown", "black", "white",
-         "skin", "ink", "cream", "sky", "leaf", "wood", "gold")  # fmt: skip
-OVERLAYS = ("shade", "light")
+         "skin", "ink", "cream", "sky", "leaf", "wood", "gold", "skin2", "skin3", "hair2", "stone", "glow")  # fmt: skip
+OVERLAYS = ("shade", "light", "glass")
+# classes the renderer maps per item or per scene: the eyes and their shine follow the expression (a sleepy cat closes
+# its eyes), the skin follows the person's tone, a window's pane shows the scene's time of day
+SPECIAL = ("eye", "shine", "pane")
 
 
 @dataclass(frozen=True)
@@ -50,6 +53,10 @@ class Prim:
     fr_plural: str = ""
     feminine: bool = False
     tags: tuple[str, ...] = field(default_factory=tuple)
+    # named points in the local frame, (x, y, w): « head » (top of the head, its width: hats), « eyes » (the eyes'
+    # centre, their spacing: glasses), « neck » (scarf, bow, cape), « hand » (what is held), « seat » (what sits on it)
+    anchors: dict = field(default_factory=dict)
+    hidden: bool = False  # a pose or a variant (« cat@sleep »): drawn for its kind, never named by the model
 
 
 def P(cls: str, *shapes, w: float = 0.0, o: bool = True) -> Part:
@@ -81,11 +88,11 @@ def _petals(n: int, cx: float, cy: float, d: float, r: float) -> list:
              r) for k in range(n)]  # fmt: skip
 
 
-_EYE = lambda x, y, r=2.6: P("ink", ("c", x, y, r), o=False)  # noqa: E731
-_SHINE = lambda x, y, r=0.9: P("white", ("c", x, y, r), o=False)  # noqa: E731
+_EYE = lambda x, y, r=2.6: P("eye", ("c", x, y, r), o=False)  # noqa: E731
+_SHINE = lambda x, y, r=0.9: P("shine", ("c", x, y, r), o=False)  # noqa: E731
 
 
-def _person(child: bool, pose: str) -> tuple[Part, ...]:
+def _person(child: bool, pose: str, hair: str = "short") -> tuple[Part, ...]:
     k = 0.82 if child else 1.0
     head_r = 14 if child else 11
     head_y = -70 if child else -80
@@ -94,19 +101,34 @@ def _person(child: bool, pose: str) -> tuple[Part, ...]:
     arm_y = body_top + 5
     if pose == "wave":
         arms = (("p", f"M -12 {arm_y} L -22 {arm_y + 24}"), ("p", f"M 12 {arm_y} L 24 {arm_y - 18} L 22 {arm_y - 30}"))
+    elif pose == "cheer":
+        arms = (("p", f"M -12 {arm_y} L -24 {arm_y - 16} L -26 {arm_y - 30}"),
+                ("p", f"M 12 {arm_y} L 24 {arm_y - 16} L 26 {arm_y - 30}"))
     elif pose == "sit":
         arms = (("p", f"M -12 {arm_y} L -18 {arm_y + 20}"), ("p", f"M 12 {arm_y} L 18 {arm_y + 20}"))
+    elif pose == "walk":
+        arms = (("p", f"M -12 {arm_y} L -24 {arm_y + 20}"), ("p", f"M 12 {arm_y} L 18 {arm_y + 12} L 26 {arm_y + 22}"))
     else:
         arms = (("p", f"M -12 {arm_y} L -20 {arm_y + 26}"), ("p", f"M 12 {arm_y} L 20 {arm_y + 26}"))
     if pose == "sit":
         leg_parts = (P("s:ink", ("p", f"M -6 {legs} L -6 -14 L 4 -14 L 4 0"), ("p", f"M 6 {legs} L 6 -14 L 16 -14 L 16 0"),
                        w=7 * k),)  # fmt: skip
+    elif pose in ("walk", "cheer"):
+        spread = 12 if pose == "walk" else 9
+        leg_parts = (P("s:ink", ("p", f"M -6 {legs} L {-spread - 2} -2"), ("p", f"M 6 {legs} L {spread + 2} -2"), w=7 * k),
+                     P("ink", ("e", -spread - 5, -2, 6, 3), ("e", spread + 5, -2, 6, 3)))  # fmt: skip
     else:
         leg_parts = (P("s:ink", ("p", f"M -6 {legs} L -7 -2"), ("p", f"M 6 {legs} L 7 -2"), w=7 * k),
                      P("ink", ("e", -9, -2, 6, 3), ("e", 9, -2, 6, 3)))  # fmt: skip
     body = ("p", f"M -13 {body_top + 2} Q -13 {body_top} -10 {body_top} L 10 {body_top} Q 13 {body_top} 13 "
                  f"{body_top + 2} L 16 {legs + 2} L -16 {legs + 2} Z")  # fmt: skip
+    back_hair = ()
+    if hair == "long":
+        back_hair = (P("brown", ("p", f"M {-head_r - 2} {head_y} Q {-head_r - 3} {head_y + head_r + 10} {-head_r + 2} "
+                                      f"{head_y + head_r + 12} L {head_r - 2} {head_y + head_r + 12} Q {head_r + 3} "
+                                      f"{head_y + head_r + 10} {head_r + 2} {head_y} Z")),)  # fmt: skip
     return (
+        *back_hair,
         *leg_parts,
         P("s:skin", *arms, w=6 * k),
         P("main", body),
@@ -122,6 +144,18 @@ def _person(child: bool, pose: str) -> tuple[Part, ...]:
     )  # fmt: skip
 
 
+def _person_anchors(child: bool, pose: str) -> dict:
+    head_r = 14 if child else 11
+    head_y = -70 if child else -80
+    body_top = (-56 if child else -68)
+    arm_y = body_top + 5
+    hand = {"wave": (22, arm_y - 30), "cheer": (26, arm_y - 30), "sit": (18, arm_y + 20),
+            "walk": (26, arm_y + 22)}.get(pose, (20, arm_y + 26))  # fmt: skip
+    return {"head": (0, head_y - head_r - 1, head_r * 2.1), "eyes": (0, head_y + 1, head_r * 0.76),
+            "neck": (0, body_top + 1, 26 if not child else 24), "hand": (*hand, 20 if not child else 22),
+            "back": (0, body_top + 1, 26)}  # fmt: skip
+
+
 _BIRD_MARK = (  # Bird's own mark (static/brand/mark.svg, 64 x 56), the mascot
     "M5 49C15 45.5 26 40.5 36 34.5c3-1.8 5.2-5.1 8.4-7.1 3.9-2.4 8.6-1.5 10.8 1.9L61.5 30.4l-5.6 2.3c-1 3.1-3.4 5.7-6.9 "
     "7.4C38 45.2 22 49.5 5 49z",
@@ -134,9 +168,9 @@ def _prims() -> list[Prim]:
     out: list[Prim] = []
 
     def add(name, anchor, color, parts, zone="ground", size=24.0, width=1.0, fr="", en="", fr_plural="",
-            feminine=False, tags=()):  # fmt: skip
+            feminine=False, tags=(), anchors=None):  # fmt: skip
         out.append(Prim(name, anchor, color, tuple(parts), zone, size, width, fr, en, fr_plural or fr + "s",
-                        feminine, tuple(tags)))  # fmt: skip
+                        feminine, tuple(tags), dict(anchors or {}), "@" in name))  # fmt: skip
 
     # ---------------------------------------------------------------- sky
     add("sun", "center", "yellow", [P("main", *_rays(12, 34, 50, 9)), P("main", ("c", 0, 0, 30)),
@@ -369,15 +403,16 @@ def _prims() -> list[Prim]:
         size=22, width=0.9, fr="ours", en="bear", fr_plural="ours", tags=("animal",))  # fmt: skip
     # ---------------------------------------------------------------- people (colour = clothes)
     add("person", "base", "blue", _person(False, "stand"), size=26, width=0.45, fr="personnage", en="person",
-        tags=("person",))
+        tags=("person",), anchors=_person_anchors(False, "stand"))
     add("person_wave", "base", "blue", _person(False, "wave"), size=26, width=0.5, fr="personnage qui fait coucou",
-        en="person waving", fr_plural="personnages qui font coucou", tags=("person",))
+        en="person waving", fr_plural="personnages qui font coucou", tags=("person",),
+        anchors=_person_anchors(False, "wave"))
     add("person_sit", "base", "blue", _person(False, "sit"), size=22, width=0.5, fr="personnage assis",
-        en="person sitting", fr_plural="personnages assis", tags=("person",))
+        en="person sitting", fr_plural="personnages assis", tags=("person",), anchors=_person_anchors(False, "sit"))
     add("child", "base", "red", _person(True, "stand"), size=18, width=0.5, fr="enfant", en="child",
-        tags=("person",))
+        tags=("person",), anchors=_person_anchors(True, "stand"))
     add("child_wave", "base", "red", _person(True, "wave"), size=18, width=0.55, fr="enfant qui fait coucou",
-        en="child waving", fr_plural="enfants qui font coucou", tags=("person",))
+        en="child waving", fr_plural="enfants qui font coucou", tags=("person",), anchors=_person_anchors(True, "wave"))
     # ---------------------------------------------------------------- objects and buildings
     add("house", "base", "yellow", [P("brown", ("r", 16, -88, 9, 22)),
                                     P("main", ("r", -32, -54, 64, 54)),
@@ -506,18 +541,71 @@ def _prims() -> list[Prim]:
     add("triangle", "center", "blue", [P("main", ("g", [(0, -50), (52, 40), (-52, 40)]))], zone="any", size=18,
         width=1.1, fr="triangle", en="triangle")
     add("line", "center", "black", [P("s:main", ("p", "M -50 0 L 50 0"), w=6)], zone="any", size=20, width=4.0,
-        fr="trait", en="line")
+        fr="ligne", en="line", feminine=True)  # never « trait »: « au trait » is a style (a colouring page)
     add("arrow", "center", "black", [P("s:main", ("p", "M -50 0 L 34 0"), w=7),
                                      P("main", ("g", [(30, -16), (52, 0), (30, 16)]))],
         zone="any", size=16, width=4.0, fr="flèche", en="arrow", feminine=True)  # fmt: skip
     add("flow_box", "center", "blue", [P("main", ("r", -50, -26, 100, 52, 10)), P("light", ("r", -46, -22, 92, 18, 8))],
         zone="any", size=12, width=1.9, fr="boîte", en="box", feminine=True)
     add("text", "center", "black", [], zone="any", size=8, width=4.0, fr="texte", en="text")
-    return out
+    from birds.harness import draw_more
+
+    draw_more.register(add)
+    return [p if p.anchors or p.name not in _ANCHORS else Prim(**{**p.__dict__, "anchors": _ANCHORS[p.name]})
+            for p in out]  # fmt: skip
+
+
+# the anchors of the primitives drawn above (hats, glasses, a scarf, what the hand holds, what sits on it)
+_ANCHORS = {
+    "cat": {"head": (0, -86, 38), "eyes": (0, -68, 14), "neck": (0, -49, 28), "hand": (10, -10, 26)},
+    "dog": {"head": (0, -87, 34), "eyes": (0, -70, 14), "neck": (0, -48, 28), "hand": (10, -10, 26)},
+    "fox": {"head": (0, -82, 36), "eyes": (0, -68, 16), "neck": (0, -46, 26), "hand": (9, -10, 24)},
+    "bear": {"head": (0, -87, 36), "eyes": (0, -71, 14), "neck": (0, -51, 30), "hand": (20, -26, 30)},
+    "owl": {"head": (0, -70, 40), "eyes": (0, -56, 18), "neck": (0, -42, 30)},
+    "sheep": {"head": (36, -63, 22)},
+    "rabbit": {"head": (16, -56, 26)},
+    "cow": {"head": (37, -73, 24)},
+    "horse": {"head": (38, -93, 18)},
+    "duck": {"head": (18, -50, 22)},
+    "bird_perched": {"head": (14, -48, 20)},
+    "penguin": {"head": (0, -85, 34)},
+    "table": {"seat": (0, -50, 80)},
+    "house": {"seat": (0, -92, 30)},
+    "rock": {"seat": (0, -30, 40)},
+    "hill": {"seat": (0, -52, 60)},
+}  # fmt: skip
+# the poses a kind can take (the first is the kind itself) and its variants: hidden primitives « kind@name »
+POSES = {
+    "cat": ("sit", "stand", "walk", "jump", "sleep"), "dog": ("sit", "stand", "walk", "jump", "sleep"),
+    "fox": ("sit", "stand", "walk", "jump", "sleep"), "bear": ("sit", "stand", "walk", "sleep"),
+    "rabbit": ("sit", "jump", "sleep"), "sheep": ("stand", "jump", "sleep"), "lion": ("stand", "walk", "sleep"),
+    "pig": ("stand", "walk", "sleep"), "mouse": ("stand", "walk", "sleep"),
+    "person": ("stand", "wave", "sit", "cheer", "walk"), "child": ("stand", "wave", "cheer", "walk"),
+}  # fmt: skip
+VARIANTS = {
+    "tree": ("round", "blossom", "bare", "birch"), "house": ("cottage", "cabin", "modern"),
+    "building": ("block", "tall", "shop"), "robot": ("square", "round"), "monster": ("furry", "two"),
+    "pumpkin": ("plain", "carved"), "cloud": ("white", "rain"), "person": ("short", "long"), "child": ("short", "long"),
+}  # fmt: skip
+POSE_ALIAS = {("person", "wave"): "person_wave", ("person", "sit"): "person_sit", ("child", "wave"): "child_wave"}
+
+
+def prim_for(kind: str, pose: str = "", variant: str = "") -> Prim:
+    """The primitive drawn for a kind in a pose or a variant (« cat », « sleep » → cat@sleep); the kind itself when it
+    has no such pose or variant."""
+    if pose and pose != (POSES.get(kind) or ("",))[0]:
+        name = POSE_ALIAS.get((kind, pose)) or f"{kind}@{pose}"
+        if name in PRIMS:
+            return PRIMS[name]
+    if variant and variant != (VARIANTS.get(kind) or ("",))[0]:
+        name = f"{kind}@{variant}"
+        if name in PRIMS:
+            return PRIMS[name]
+    return PRIMS[kind]
 
 
 PRIMS: dict[str, Prim] = {p.name: p for p in _prims()}
-KINDS: tuple[str, ...] = tuple(PRIMS)
+KINDS: tuple[str, ...] = tuple(k for k, p in PRIMS.items() if not p.hidden)
 GROUND_KINDS = frozenset(k for k, p in PRIMS.items() if p.anchor == "base" and p.zone == "ground")
 SKY_KINDS = frozenset(k for k, p in PRIMS.items() if p.zone == "sky")
 LICENSE = {"fr": "Formes de Bird, CC0 (libre réutilisation)", "en": "Bird's shapes, CC0 (free to reuse)"}
