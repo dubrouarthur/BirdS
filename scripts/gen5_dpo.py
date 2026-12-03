@@ -288,6 +288,8 @@ def gen(a) -> None:
         msgs = G.chosen_messages(item, facts, rules, tools)
         kw = {"response_format": {"type": "json_object"}} if cat == "outil" else {}
         effort = "medium" if cat in ("raisonnement", "document") else "low"
+        if effort == "medium" and a.chosen_model.startswith("DeepSeek"):
+            effort = "high"  # DeepSeek V4.1 refuses "medium" (400): low, high, xhigh, max only
         txt, _, _ = ov.chat(a.chosen_model, msgs, max_tokens=a.max_tokens, lane=LANE, temperature=0.6, reasoning_effort=effort,
                             **kw)  # fmt: skip
         rec = {"id": item["id"], "category": cat, "lang": lang, "t": time.time(),
