@@ -38,9 +38,7 @@ _DOC = (r"(?:documents?(?:\s+word)?|rapports?|report|note de synth[èe]se|note d
         r"d['’]utilisation|de bonnes pratiques|d['’]accueil)|cahier des charges|proposition commerciale|"
         r"business plan|plan d['’]action|dossier de presse|fiche (?:projet|produit|de poste|technique|pratique)|"
         r"charte|r[èe]glement int[ée]rieur|one[- ]pager|word|docx)")  # fmt: skip
-# « Crée un site pour mon café » (the composer's own placeholder, audit 4): a site FOR or ABOUT something, right after
-# a creation verb (_near), is a page to build; « site » alone stays out (« le site de la mairie », « un site classé »)
-_WEB = (r"(?:page (?:web|html|d['’]accueil)|landing(?: page)?|site (?:web|vitrine|internet)|site(?=\s+(?:pour|sur)\s)|(?:mini|petit)[- ]?sites?|one[- ]page|website|web ?page|html|css|"
+_WEB = (r"(?:page (?:web|html|d['’]accueil)|landing(?: page)?|site (?:web|vitrine|internet)|(?:mini|petit)[- ]?sites?|one[- ]page|website|web ?page|html|css|"
         r"formulaire html|maquette (?:html|web)|prototype (?:html|web)|composant (?:html|web|react)|"
         r"svg|logo svg|ic[ôo]ne svg|animation css|mini[- ]jeu|jeu (?:en|html|javascript|js)|calculatrice|"
         r"compte [àa] rebours|countdown|horloge (?:en|html|js)|widget (?:html|web)|"
@@ -59,6 +57,18 @@ _ELSEWHERE = re.compile(r"\b(?:pdf|word|docx|power ?bi|looker|tableau software|g
                         r"notion|trello|jira|canva|figma|shopify|wordpress|wix|odoo|sharepoint)\b", re.I)  # fmt: skip
 # « une todo list en HTML », « un convertisseur d'unités en JavaScript »: a thing, then the web language it is made in
 _IN_WEB = re.compile(r"^.{0,80}?\b(?:en|in|avec|with)\s+(?:html|css|javascript|js|html\s*/\s*css)\b", re.I)
+# « Crée un site pour mon café » (the composer's own placeholder, audit 4): a site FOR or ABOUT something is a page to
+# build only right after a creation verb. Never as the opening words (« Un site pour apprendre l'anglais ? » asks for an
+# address) nor after « propose » (« Propose un site pour réserver un hôtel »: a recommendation); « site » alone stays
+# out (« le site de la mairie », « un site classé »)
+_SITE_FOR = re.compile(rf"(?P<verb>{_MAKE})\s+{_FILL}{{0,4}}site\s+(?:pour|sur)\s", re.I)
+
+
+def _site_for(head: str) -> bool:
+    m = _SITE_FOR.search(head)
+    return bool(m) and not m.group("verb").lower().startswith("propos")
+
+
 _DIAGRAM = (r"(?:sch[ée]ma(?:\s+(?:de|du|des)\s+(?:processus|fonctionnement|flux|d[ée]cision|architecture|"
             r"principe))?|organigramme|logigramme|diagramme (?:de flux|de processus|de d[ée]cision|d['’]activit[ée]|"
             r"de s[ée]quence)|flow ?chart|flowchart|mind ?map|carte mentale|arbre de d[ée]cision|mermaid|"
@@ -148,7 +158,7 @@ def ask(words: str, attached: bool = False) -> str | None:
         return None
     if _near(head, _DIAGRAM):
         return "diagram"
-    if _near(head, _WEB) or (
+    if _near(head, _WEB) or _site_for(head) or (
         _MAKE_RX.search(head) and re.search(r"\b(?:page|site)\b.{0,30}\b(?:html|css|javascript)\b", head, re.I)
     ) or (_LEADS.search(head[:80]) and _IN_WEB.search(head) and not _NOT.search(head)):
         return "code"

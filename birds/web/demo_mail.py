@@ -2,8 +2,8 @@
 request (audit 4: « Rédige un mail pour décaler la réunion de lundi à mardi » was answered with a reply to Camille
 about an offer).
 
-A draft starts from the last e-mail request (a meeting moved from one day to another, or the recorded reply to
-Camille's offer), then each later chip applies to it in order (warmer, a reply deadline, shorter, the other language):
+A draft starts from the last e-mail request (a meeting moved to a day the request names, or the recorded reply to
+Camille's offer; any other mail is said to be outside the recording, never answered with one of those), then each later chip applies to it in order (warmer, a reply deadline, shorter, the other language):
 every turn shows the new version, never the same text again, and the chips left are the ones not applied yet.
 Everything is the user's own words or a fixed sentence; no address, name or date is made up."""
 
@@ -25,6 +25,7 @@ _EDITS = {
     "to_fr": re.compile(r"(?:tradui\w*|translat\w*).{0,30}\b(?:en fran[çc]ais|into french|to french)", re.I),
 }
 _MAIL = re.compile(r"\b(?:e-?mails?|mails?|courriels?)\b", re.I)
+_CAMILLE = re.compile(r"camille|\boffre\b|\boffer\b|fournisseur|supplier", re.I)
 _MOVE = re.compile(r"d[ée]cal\w*|d[ée]plac\w*|report\w*|avanc\w*|\bmov\w*|reschedul\w*|push\w*|postpon\w*", re.I)
 _EVENT = {
     "fr": [(re.compile(r"rendez-vous|rdv", re.I), "notre rendez-vous", "Rendez-vous"),
@@ -84,29 +85,33 @@ def _days(text: str) -> list[str]:
 
 
 def base_of(text: str) -> dict | None:
-    """A new e-mail request: a meeting moved (two weekdays and a move verb), or the recorded reply."""
-    if not _MAIL.search(text or "") or edit_of(text):
+    """A new e-mail request: a meeting moved (a move verb and the day it goes to, maybe the day it leaves), the
+    recorded reply to Camille, or any other mail ("other": not in the recording)."""
+    if not (_MAIL.search(text or "") or _CAMILLE.search(text or "")) or edit_of(text):
         return None
     days = _days(text)
     if _MOVE.search(text) and len(days) >= 2 and days[0] != days[1]:
         return {"kind": "move", "src": days[0], "dst": days[1], "words": text}
-    return {"kind": "reply"}
+    if _MOVE.search(text) and len(days) == 1:
+        return {"kind": "move", "src": None, "dst": days[0], "words": text}  # « décaler la réunion à jeudi »
+    return {"kind": "reply"} if _CAMILLE.search(text) else {"kind": "other"}
 
 
 def _core(base: dict, lg: str) -> tuple[str, str, str, list[str], str]:
     """(greeting, subject, core sentence(s), recipients, closing) of the first version."""
     fr = lg == "fr"
     if base["kind"] == "move":
-        src, dst = DAYS[lg][base["src"]], DAYS[lg][base["dst"]]
+        src = DAYS[lg][base["src"]] if base["src"] is not None else ""
+        dst = DAYS[lg][base["dst"]]
         if not fr:
             src, dst = src.capitalize(), dst.capitalize()
         what, title = next((w, t) for rx, w, t in _EVENT[lg] if rx.search(base.get("words") or ""))
         if fr:
             return ("Bonjour à tous,", f"{title} décalé{'e' if title == 'Réunion' else ''} à {dst}",
-                    f"Je vous propose de décaler {what} de {src} à {dst}, à la même heure. "
+                    f"Je vous propose de décaler {what}{f' de {src}' if src else ''} à {dst}, à la même heure. "
                     "Dites-moi si ce nouveau créneau vous convient.", [], "Bien cordialement,")
         return ("Hello all,", f"{title} moved to {dst}",
-                f"I suggest we move {what} from {src} to {dst}, at the same time. "
+                f"I suggest we move {what}{f' from {src}' if src else ''} to {dst}, at the same time. "
                 "Let me know if the new slot works for you.", [], "Kind regards,")
     if fr:
         return ("Bonjour Camille,", "Votre offre du 14 février",
@@ -120,11 +125,14 @@ def _core(base: dict, lg: str) -> tuple[str, str, str, list[str], str]:
 def draft(messages: list[dict], lang: str) -> dict:
     """The draft as the conversation has made it: {to, subject, body, version, applied, lang, base}."""
     users = [str(m.get("content") or "") for m in messages if m.get("role") == "user"]
-    start, base = 0, {"kind": "reply"}
+    start, base = 0, {"kind": "other"}
     for i, text in enumerate(users):
         b = base_of(text)
         if b:
             start, base = i, b
+    if base["kind"] == "other":  # not in the recording: no draft is made up (backends.scenario_reply says so)
+        return {"to": [], "subject": "", "body": "", "version": 0, "applied": [], "held": [],
+                "lang": "en" if lang == "en" else "fr", "base": "other"}
     applied: list[str] = []  # every change, in order (the version count)
     held: set[str] = set()  # what the draft holds now: a deadline, shorter, and one tone (warm or formal) at most
     lg = "en" if lang == "en" else "fr"
@@ -177,9 +185,26 @@ def chips(d: dict, lang: str) -> list[tuple[str, str]]:
     return (out[:2] + [CHIPS[lg][other]])[:3]
 
 
+# the drafts the recording holds, offered when a mail request is outside it (the starters' own asks)
+RECORDED = {
+    "fr": [("Décaler une réunion", "Rédige un mail pour décaler la réunion de lundi à mardi"),
+           ("Répondre à Camille", "Réponds à Camille : son offre nous convient, demande le délai de livraison et "
+                                  "les conditions de paiement.")],
+    "en": [("Move a meeting", "Write an email moving Monday's meeting to Tuesday"),
+           ("Reply to Camille", "Reply to Camille: her offer works for us, ask for the delivery time and the "
+                                "payment terms.")],
+}
+OUTSIDE = ("Ce mail ne fait pas partie de l'enregistrement de démonstration : je n'en invente pas un autre à sa place. "
+           "Avec le vrai modèle, Bird rédige le brouillon à partir de votre demande, et vous l'envoyez vous-même.",
+           "This e-mail is not part of the demo recording: I do not make up another one in its place. With the real "
+           "model, Bird drafts it from your request, and you send it yourself.")
+
+
 def said(d: dict, lang: str) -> str:
     """The answer's sentence: what this version changed, and that Bird sends nothing."""
     fr = lang != "en"
+    if d["base"] == "other":
+        return OUTSIDE[0 if fr else 1]
     if d["version"] == 1:
         if d["base"] == "move":
             return ("Voici un brouillon pour décaler la réunion. Ajoutez les destinataires sur la carte, relisez-le, "

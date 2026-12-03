@@ -2162,6 +2162,11 @@ class _DemoRun:
         from . import demo_mail
 
         d = demo_mail.draft(self.req.messages, self.lang)
+        if d["base"] == "other":  # another mail than the recorded ones: said, never answered with Camille's (audit 4)
+            self.think("Ce mail n'est pas dans l'enregistrement de la démo : je le dis, sans inventer de brouillon.",
+                       "This e-mail is not in the demo recording: I say so, without making up a draft.")  # fmt: skip
+            self.finish(demo_mail.said(d, self.lang), next_steps=demo_mail.RECORDED["en" if self.lang == "en" else "fr"])
+            return
         if d["version"] > 1:
             self.think("Je reprends le brouillon affiché et j'applique la modification demandée.",
                        "I take the draft shown and apply the change asked for.")  # fmt: skip

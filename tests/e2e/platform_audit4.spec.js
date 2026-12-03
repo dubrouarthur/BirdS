@@ -120,6 +120,21 @@ async function noScroll(page, problems, where) {
     await noScroll(page, problems, `${name}/mail`);
     await shot(page, `mail-${name}.png`);
 
+    // 1b (review): another mail is said to be outside the recording (never Camille's reply), its chips lead to the
+    // recorded drafts; « Un site pour apprendre l'anglais » asks for an address: no page in the canvas
+    await fresh(page);
+    await send(page, "Rédige un mail de remerciement à mon équipe");
+    const other = await page.locator(".turn-bird").last().innerText(); // its chips name Camille: no draft card is asked
+    if (/Bonjour Camille|offre du 14/.test(other) || !/enregistrement/.test(other)) problems.push(`${name}/mail-other: ${other.slice(0, 80)}`);
+    const ochips = (await lastChips(page).allInnerTexts()).join(" | ");
+    if (!/réunion/i.test(ochips) || !/Camille/.test(ochips)) problems.push(`${name}/mail-other chips: ${ochips}`);
+    await noScroll(page, problems, `${name}/mail-other`);
+    await shot(page, `mail-other-${name}.png`, false);
+    await fresh(page);
+    await send(page, "Un site pour apprendre l'anglais");
+    if (await page.locator(".turn-bird").last().getByText(/Version 1 · \d+ fichiers/).count())
+      problems.push(`${name}/site-ask: a page was built for a request for an address`);
+
     // 2. the chart: chips for a series over time, the source kept through « En barres »
     await fresh(page);
     await send(page, "Graphique du PIB de la France et du Japon depuis 2010");

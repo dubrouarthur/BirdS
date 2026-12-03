@@ -128,6 +128,26 @@ def test_the_recorded_reply_to_camille_is_still_there(client):
     assert answer["draft_email"]["to"] == "camille@example.org" and "Camille" in answer["draft_email"]["body"]
 
 
+@pytest.mark.parametrize("lang,ask", [("fr", "Rédige un mail de remerciement à mon équipe"),
+                                      ("fr", "Écris un mail pour annuler la réunion de demain"),
+                                      ("en", "Write a thank-you email to my team")])
+def test_another_mail_is_said_outside_the_recording_never_answered_with_camille(client, lang, ask):
+    """Review of audit 4: any mail other than the two recorded ones got the reply to Camille about an offer."""
+    (answer, chips), *_ = _turns(client, ask, lang, follow=0)
+    assert not answer.get("draft_email") and "Camille" not in answer["content"]
+    assert ("enregistrement" if lang == "fr" else "recording") in answer["content"]
+    prompts = [c["prompt"] for c in chips]
+    assert len(chips) == 2 and STARTERS[lang] in prompts  # both lead to a recorded draft, in the person's language
+    nxt = _turns(client, prompts[0], lang, follow=0)[0][0]
+    assert nxt["draft_email"]["body"]
+
+
+def test_a_meeting_moved_to_one_named_day_is_drafted_from_that_day(client):
+    (answer, _), *_ = _turns(client, "Rédige un mail pour décaler la réunion à jeudi", "fr", follow=0)
+    d = answer["draft_email"]
+    assert "jeudi" in d["subject"] and "décaler notre réunion à jeudi" in d["body"] and "Camille" not in d["body"]
+
+
 @pytest.mark.parametrize("lang,ask", [("fr", "Cherche sur le web les dernières avancées des batteries sodium-ion"),
                                       ("en", "Search the web for the latest on sodium-ion batteries")])
 def test_a_search_off_the_recording_never_shows_another_query(client, lang, ask):
@@ -219,14 +239,21 @@ def test_the_next_day_chip_gets_the_recorded_forecast_in_the_demo(client):
     assert "mardi 24" in b["content"]
 
 
-@pytest.mark.parametrize("words,lang", [("Crée un site pour mon café", "fr"), ("Fais un site sur le jardinage", "fr")])
+@pytest.mark.parametrize("words,lang", [("Crée un site pour mon café", "fr"), ("Fais un site sur le jardinage", "fr"),
+                                        ("Crée-moi un petit site pour mon association", "fr")])
 def test_the_site_placeholder_of_the_composer_opens_a_page(words, lang):
     """The composer's placeholder « Crée un site pour… » (audit 4) gives a page in the canvas, not a plain answer."""
     p = turn.plan(words, None, lang)
     assert p is not None and p.mode == "create" and p.kind == "code"
 
 
-@pytest.mark.parametrize("words", ["Trouve un site pour réserver un hôtel", "Quel est le meilleur site pour apprendre ?"])
+@pytest.mark.parametrize("words", [
+    "Trouve un site pour réserver un hôtel", "Quel est le meilleur site pour apprendre ?",
+    # review of audit 4: the bare noun as opening words, or « propose », asks for an address, never a page to build
+    "Un site pour apprendre l'anglais", "Un site pour regarder des films gratuits ?", "un site sur la cuisine japonaise",
+    "Site pour apprendre Python", "Propose un site pour réserver un hôtel", "Propose-moi un site pour acheter des vinyles",
+    "Crée un compte sur le site pour moi",
+])
 def test_asking_for_a_website_is_not_making_one(words):
     assert turn.plan(words, None, "fr") is None
 

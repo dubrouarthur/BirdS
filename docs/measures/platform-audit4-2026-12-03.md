@@ -84,3 +84,21 @@ aucun défilement horizontal.
 - `HEAD /` et `HEAD /api/health` : 405 avant, 200 après.
 - Console d'administration sans base : avant, une bande de chiffres vide marquée « chargement ». Après, une ligne
   « Les chiffres sont indisponibles… ».
+
+## Contre-revue (même jour)
+
+- **« site pour / sur » : faux déclenchements.** La règle valait aussi en tête de phrase et après « propose ».
+  - Jeu fixe de 9 demandes d'adresse (« Un site pour apprendre l'anglais », « un site sur la cuisine japonaise »,
+    « Site pour apprendre Python », « Propose un site pour réserver un hôtel », « Propose-moi un site pour… »,
+    « Crée un compte sur le site pour moi », « Trouve un site pour… », « Quel est le meilleur site… »,
+    « Un site pour regarder des films gratuits ? ») : avant, 5/9 ouvraient une page dans le canevas ; après, 0/9.
+  - Demandes de création (« Crée un site pour mon café », « Fais un site sur le jardinage », « Crée-moi un petit site
+    pour mon association », « Prépare un petit site pour le mariage », « Génère un site sur mon CV ») : 5/5 avant et
+    après.
+  - Banc des déclenchements : 14467/14467 avant et après.
+- **Autres mails en démo.** Tout mail hors des deux enregistrés recevait la réponse à Camille sur son offre.
+  - Jeu fixe de 4 demandes (« mail de remerciement à mon équipe », « mail pour annuler la réunion de demain »,
+    « mail pour décaler la réunion à jeudi », « thank-you email to my team ») : avant, 4/4 brouillons à Camille ;
+    après, 0/4. La réunion décalée à jeudi donne son brouillon (« décaler notre réunion à jeudi ») ; les trois autres
+    disent qu'ils sont hors de l'enregistrement, avec 2 puces vers les brouillons enregistrés, dans la langue de la
+    personne.
