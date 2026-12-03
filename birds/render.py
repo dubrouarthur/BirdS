@@ -14,9 +14,14 @@ IGNORE = -100
 
 
 def expand(rec: dict) -> list[dict]:
-    """One example per user query: messages up to the end of that query's assistant turns."""
+    """One example per user query: messages up to the end of that query's assistant turns.
+
+    ``"loss": "last"`` keeps only the last query: the earlier turns are context as the server sends it (an answer
+    followed by its « [Mémo de ce tour — …] », which the model must read but never write)."""
     msgs = rec["messages"]
     cuts = [i for i, m in enumerate(msgs) if m["role"] == "user"][1:] + [len(msgs)]
+    if rec.get("loss") == "last":
+        cuts = cuts[-1:]
     out = []
     for n, end in enumerate(cuts):
         part = msgs[:end]

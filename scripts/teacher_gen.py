@@ -10,7 +10,7 @@ that module); a closed API is refused by construction: the only endpoint is OVHc
 
 Credentials come from the environment only, never from a file in the repository, never printed:
 
-- ``OVH_AI_TOKEN``: bearer token of AI Endpoints (the generation itself);
+- ``OVH_AI_ENDPOINTS_TOKEN``: API key of AI Endpoints (the generation itself; ``OVH_AI_TOKEN`` still read);
 - ``OVH_APPLICATION_KEY`` / ``OVH_APPLICATION_SECRET`` / ``OVH_CONSUMER_KEY`` + ``OVH_PROJECT_ID``: the OVH API, to
   submit the generation as an AI Training job (``--submit-job``); the token goes to the job as a secret variable.
 
@@ -40,7 +40,7 @@ for p in (str(ROOT), str(ROOT / "scripts")):
 ENDPOINT = os.environ.get("OVH_AI_ENDPOINT", "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1")
 OVH_API = "https://eu.api.ovh.com/1.0"
 JOB_IMAGE = "python:3.12-slim"
-SECRET_ENV = ("OVH_AI_TOKEN", "OVH_APPLICATION_KEY", "OVH_APPLICATION_SECRET", "OVH_CONSUMER_KEY")
+SECRET_ENV = ("OVH_AI_ENDPOINTS_TOKEN", "OVH_AI_TOKEN", "OVH_APPLICATION_KEY", "OVH_APPLICATION_SECRET", "OVH_CONSUMER_KEY")
 REDACTED = "«redacted»"
 
 
@@ -68,8 +68,14 @@ def load_family(family: str):
     return mod
 
 
+def endpoint_token() -> str:
+    """The AI Endpoints API key: ``OVH_AI_ENDPOINTS_TOKEN`` (``OVH_AI_TOKEN`` accepted for older launches; the AI
+    Training token of scripts/ovh_pipeline.py is another credential)."""
+    return os.environ.get("OVH_AI_ENDPOINTS_TOKEN") or os.environ.get("OVH_AI_TOKEN", "")
+
+
 def chat_request(model: str, messages: list[dict], max_tokens: int, temperature: float, seed: int) -> dict:
-    token = os.environ.get("OVH_AI_TOKEN", "")
+    token = endpoint_token()
     return {"method": "POST", "url": ENDPOINT.rstrip("/") + "/chat/completions",
             "headers": {"Content-Type": "application/json", "Authorization": f"Bearer {token}"},
             "body": {"model": model, "messages": messages, "max_tokens": max_tokens, "temperature": temperature,
@@ -155,8 +161,8 @@ def main(argv: list[str] | None = None) -> int:
             job = json.loads(resp.read())
         print(json.dumps({"id": job.get("id"), "state": (job.get("status") or {}).get("state")}))
         return 0
-    if not a.dry_run and not os.environ.get("OVH_AI_TOKEN"):
-        raise SystemExit("OVH_AI_TOKEN is not set (AI Endpoints bearer token)")
+    if not a.dry_run and not endpoint_token():
+        raise SystemExit("OVH_AI_ENDPOINTS_TOKEN is not set (AI Endpoints API key)")
     a.out.mkdir(parents=True, exist_ok=True)
     report: dict = {"family": a.family, "teacher": a.teacher, "model": model, "seed": a.seed, "specs": {}}
     out_path = a.out / "teacher.jsonl"

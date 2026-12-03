@@ -1,0 +1,319 @@
+{
+ "built": "2026-12-03",
+ "seed": 0,
+ "token_method": "tokenizer Qwen3.5-4B (texte rendu, gabarit de conversation approché)",
+ "totals": {
+  "records": 82463,
+  "examples": 89378,
+  "tokens": 126730437,
+  "thinking": 22416,
+  "fr": 43250,
+  "en": 39213,
+  "train_tokens": 126730437,
+  "thinking_share": 0.272,
+  "fr_share": 0.524,
+  "bird_layer": {
+   "records": 44895,
+   "examples": 44895,
+   "tokens": 83525350
+  },
+  "eval_records": 2158,
+  "eval_tokens": 4136601
+ },
+ "families": {
+  "native_calls": {
+   "records": 16872,
+   "examples": 16872,
+   "tokens": 33995138,
+   "thinking": 5145,
+   "fr": 10863,
+   "en": 6009,
+   "over_6144": 0,
+   "subs": {
+    "call": 10619,
+    "followup": 2978,
+    "parallel": 1492,
+    "unavailable": 1188,
+    "sequential": 595
+   },
+   "origins": {
+    "tools_v2": 16872
+   }
+  },
+  "work": {
+   "records": 14933,
+   "examples": 14933,
+   "tokens": 26275415,
+   "thinking": 1203,
+   "fr": 8903,
+   "en": 6030,
+   "over_6144": 0,
+   "subs": {
+    "workbook": 1958,
+    "edit_intent": 1921,
+    "memory": 1524,
+    "chart_make": 1453,
+    "data_plan": 1450,
+    "canvas_patch": 1394,
+    "draw_compose": 1353,
+    "canvas_route": 1000,
+    "chart_edit": 976,
+    "draw_edit": 568,
+    "codekit": 500,
+    "places_ask": 280,
+    "research_first": 212,
+    "brief_call": 176,
+    "card_call": 120,
+    "code_pictures": 48
+   },
+   "origins": {
+    "work_v2": 14933
+   }
+  },
+  "recall": {
+   "records": 37568,
+   "examples": 44483,
+   "tokens": 43205087,
+   "thinking": 14055,
+   "fr": 14204,
+   "en": 23364,
+   "over_6144": 0,
+   "subs": {
+    "bird_medium": 5786,
+    "nemotron_fr": 2963,
+    "synth_fr": 2446,
+    "glaive_reasoning": 2191,
+    "hermes_fc_glaive": 2113,
+    "emails_fr_en": 1541,
+    "smoltalk2_fr": 1290,
+    "smol_rewrite": 1289,
+    "grounded_qa": 1285,
+    "smol_summarize": 1285,
+    "rag_glaive": 1162,
+    "toucan_oss": 1087,
+    "table_gpt": 1033,
+    "toucan_qwen3": 989,
+    "toucan_kimi": 986,
+    "hermes_fc": 911,
+    "structured_extraction": 899,
+    "slides_officesmith": 832,
+    "aya_fr": 773,
+    "smol_smoltalk": 767,
+    "text_to_sql": 646,
+    "coedit": 644,
+    "frenchqa": 569,
+    "s1_deepresearch": 516,
+    "when2call": 516,
+    "hermes_json_single": 512,
+    "hermes_json_agentic": 507,
+    "hermes_agent_traces_kimi": 449,
+    "toolcall_fr": 439,
+    "openthoughts": 388,
+    "multilingual_thinking": 362,
+    "hermes_agent_traces_glm": 196,
+    "xlam_irrelevance": 196
+   },
+   "origins": {
+    "v1": 37568
+   }
+  },
+  "identity": {
+   "records": 2261,
+   "examples": 2261,
+   "tokens": 199179,
+   "thinking": 579,
+   "fr": 1294,
+   "en": 967,
+   "over_6144": 0,
+   "subs": {
+    "identity": 2261
+   },
+   "origins": {
+    "identity": 2261
+   }
+  },
+  "no_tool_answers": {
+   "records": 1491,
+   "examples": 1491,
+   "tokens": 2802291,
+   "thinking": 455,
+   "fr": 956,
+   "en": 535,
+   "over_6144": 0,
+   "subs": {
+    "nocall": 1491
+   },
+   "origins": {
+    "tools_v2": 1491
+   }
+  },
+  "guardrails": {
+   "records": 1012,
+   "examples": 1012,
+   "tokens": 1639436,
+   "thinking": 308,
+   "fr": 576,
+   "en": 436,
+   "over_6144": 0,
+   "subs": {
+    "prompt_injection": 1012
+   },
+   "origins": {
+    "identity": 1012
+   }
+  },
+  "tool_loops": {
+   "records": 2382,
+   "examples": 2382,
+   "tokens": 5013139,
+   "thinking": 671,
+   "fr": 1549,
+   "en": 833,
+   "over_6144": 0,
+   "subs": {
+    "loop": 2382
+   },
+   "origins": {
+    "tools_v2": 2382
+   }
+  },
+  "router": {
+   "records": 5944,
+   "examples": 5944,
+   "tokens": 13600752,
+   "thinking": 0,
+   "fr": 4905,
+   "en": 1039,
+   "over_6144": 0,
+   "subs": {
+    "router": 5810,
+    "reflexion": 89,
+    "nextsteps": 45
+   },
+   "origins": {
+    "tools_mix": 5944
+   }
+  }
+ },
+ "audit_targets": {
+  "router": {
+   "target": 22000,
+   "mode": "P",
+   "have": 5944
+  },
+  "native_calls": {
+   "target": 15500,
+   "mode": "P+T",
+   "have": 16872
+  },
+  "tool_loops": {
+   "target": 12000,
+   "mode": "T",
+   "have": 2382
+  },
+  "no_tool_answers": {
+   "target": 8000,
+   "mode": "T",
+   "have": 1491
+  },
+  "work": {
+   "target": 22000,
+   "mode": "P",
+   "have": 14933
+  },
+  "identity": {
+   "target": 6000,
+   "mode": "P+T",
+   "have": 2261
+  },
+  "guardrails": {
+   "target": 2500,
+   "mode": "P",
+   "have": 1012
+  },
+  "format": {
+   "target": 8000,
+   "mode": "T",
+   "have": 0
+  },
+  "teacher_other": {
+   "target": 12500,
+   "mode": "T",
+   "have": 0
+  }
+ },
+ "recall": {
+  "pool": {
+   "smol_rewrite": 5000,
+   "nemotron_fr": 7920,
+   "toucan_oss": 6000,
+   "nemotron_agentic": 8000,
+   "table_gpt": 4000,
+   "frenchqa": 5550,
+   "toucan_qwen3": 4000,
+   "rag_glaive": 6000,
+   "toucan_kimi": 6000,
+   "synth_fr": 7912,
+   "hermes_agent_traces_glm": 758,
+   "bird_medium": 11232,
+   "smoltalk2_fr": 7925,
+   "text_to_sql": 2500,
+   "structured_extraction": 3096,
+   "grounded_qa": 2057,
+   "smol_summarize": 5000,
+   "nemotron_agentic_knowledge": 3000,
+   "smol_smoltalk": 5000,
+   "coedit": 3000,
+   "emails_fr_en": 4387,
+   "when2call": 5000,
+   "hermes_json_agentic": 1285,
+   "glaive_reasoning": 4500,
+   "hermes_agent_traces_kimi": 1930,
+   "xlam_irrelevance": 1484,
+   "s1_deepresearch": 3915,
+   "hermes_fc_glaive": 2207,
+   "bird_identity": 1340,
+   "openthoughts": 1205,
+   "slides_officesmith": 843,
+   "multilingual_thinking": 366,
+   "aya_fr": 1084,
+   "hermes_json_single": 1228,
+   "hermes_fc": 917,
+   "toolcall_fr": 444
+  },
+  "excluded": {
+   "nemotron_agentic": "licence OpenMDW-1.1 à relire",
+   "nemotron_agentic_knowledge": "licence OpenMDW-1.1 à relire",
+   "bird_identity": "remplacée par la famille identité v2"
+  }
+ },
+ "rejections": {
+  "guardrails:doublon": 256,
+  "guardrails:formulation_x3": 66,
+  "identity:contamination:contains": 128,
+  "identity:contamination:exact": 36,
+  "identity:contamination:near": 6,
+  "identity:dementi_lignee": 139,
+  "identity:doublon": 2,
+  "identity:formulation_x3": 274,
+  "identity:regles_marque": 146,
+  "recall:contamination:contains": 6,
+  "recall:contamination:exact": 20,
+  "recall:contamination:ngram8": 640,
+  "recall:doublon": 34,
+  "router:contamination:contains": 32,
+  "router:contamination:ngram8": 208,
+  "tools_mix:hors_famille": 6545,
+  "work:contamination:contains": 18,
+  "work:contamination:ngram8": 49,
+  "work:doublon": 127,
+  "work:formulation_x3": 422
+ },
+ "eval_index": {
+  "files": 81,
+  "strings": 9388
+ },
+ "train_sha256": "32cec0a4a4f418d58f2c1253be90cac8b895ba8fdf84b6a713e985310cd5a1ce",
+ "train_bytes": 463386654,
+ "seconds": 838
+}

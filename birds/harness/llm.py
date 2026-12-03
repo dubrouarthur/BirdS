@@ -586,11 +586,21 @@ def _safe(text) -> str:
     return guard.redact(str(text or ""))[:300]
 
 
+# A gateway in front of an app that is scaled to zero or still starting (OVHcloud AI Deploy in STANDBY or SCALING,
+# an Envoy/Kubernetes ingress with no ready replica) can answer 404/409/425 with one of these pages instead of a 503:
+# the same calm « waking » as a 503, never « wrong route »
+_GATEWAY_WAKE = re.compile(
+    r"no healthy upstream|upstream connect error|no available server|"
+    r"\b(?:app|application|deployment)\b.{0,40}\b(?:standby|scal(?:ing|ed to zero)|starting|not (?:yet )?(?:running|ready))",
+    re.I,
+)
+
+
 def _http_error(status: int, detail: str) -> EndpointError:
     detail = _safe(" ".join(detail.split()))
     if status in (401, 403):
         return EndpointError("unauthorized", f"the endpoint refused the access token (HTTP {status})", status)
-    if status in CompletionsClient.WAKE_STATUS:
+    if status in CompletionsClient.WAKE_STATUS or (status in (404, 409, 425) and _GATEWAY_WAKE.search(detail)):
         return EndpointError("waking", f"the endpoint is starting or scaled to zero (HTTP {status})", status)
     if status == 404 and re.search(r"model .{0,80}(does not exist|not found)|valid aliases", detail, re.I):
         # vLLM answers 404 "The model `x` does not exist. Valid aliases: y." for a wrong `model` name

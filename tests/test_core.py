@@ -93,6 +93,8 @@ def test_expand_one_example_per_query():
     )
     ex = expand(r)
     assert [len(e["messages"]) for e in ex] == [2, 4] and ex[0]["id"] != ex[1]["id"]
+    last = expand({**r, "loss": "last"})  # the earlier turns are context only (memo-bearing history)
+    assert [len(e["messages"]) for e in last] == [4]
 
 
 @pytest.mark.parametrize("thinking", [False, True])
