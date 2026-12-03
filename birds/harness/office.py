@@ -12,44 +12,16 @@ import re
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 
+from birds.canvas import tokens as _tokens
+
 NAVY, BLUE, INK, MUTED, LINE, SOFT = "0B1B3F", "1E5BD8", "121A2E", "586078", "DDDBD1", "E2E9F8"
 FONT = "Calibri"
 
 # ------------------------------------------------------------------ themes
 # One palette per theme; the drawing code reads its colours from C (the theme of the file being built, a context
 # variable: two files built at once in two threads never mix their themes). Same grid and type scale for all.
-THEMES: dict[str, dict[str, str]] = {
-    "corporate": {
-        "NAVY": "0B1B3F", "BLUE": "1E5BD8", "INK": "121A2E", "MUTED": "586078", "SOFT": "E2E9F8", "TINT": "F4F6FB",
-        "POS": "5BD69B", "POS_T": "EEFAF3", "ON_DARK": "C9D3EA", "ON_DARK2": "8FA0C8", "HAIR": "D9DEE8",
-        "SUB": "39435C", "DARK_LINE": "24366B", "BG": "FFFFFF", "ACCENT2": "5BD69B",
-        "CHART": "1E5BD8,0B1B3F,0F9E7A,C27A2C,7C83F2,586078",
-    },
-    "modern": {
-        "NAVY": "111827", "BLUE": "0D9488", "INK": "0F172A", "MUTED": "64748B", "SOFT": "CCFBF1", "TINT": "F1F5F9",
-        "POS": "5EEAD4", "POS_T": "ECFDF5", "ON_DARK": "CBD5E1", "ON_DARK2": "94A3B8", "HAIR": "E2E8F0",
-        "SUB": "334155", "DARK_LINE": "1F2937", "BG": "FFFFFF", "ACCENT2": "6366F1",
-        "CHART": "0D9488,6366F1,111827,B3611F,A58418,64748B",
-    },
-    "warm": {
-        "NAVY": "3B1F14", "BLUE": "C2410C", "INK": "2B1D16", "MUTED": "7C6A5E", "SOFT": "FDE7D7", "TINT": "F8EEE4",
-        "POS": "F2B25C", "POS_T": "FEF3E2", "ON_DARK": "F3E5D8", "ON_DARK2": "C9AE98", "HAIR": "EADFD3",
-        "SUB": "5A4336", "DARK_LINE": "5A3A2A", "BG": "FFFCF8", "ACCENT2": "E8A26B",
-        "CHART": "C2410C,3B1F14,A58418,9A6B4F,4E8F57,7C6A5E",
-    },
-    "forest": {
-        "NAVY": "12301F", "BLUE": "2E7D52", "INK": "14231B", "MUTED": "5C6B61", "SOFT": "DDEED6", "TINT": "F2F7EF",
-        "POS": "8FC484", "POS_T": "EEF7EA", "ON_DARK": "D3E6D5", "ON_DARK2": "93B39C", "HAIR": "DCE5DA",
-        "SUB": "34473B", "DARK_LINE": "24503A", "BG": "FBFCF8", "ACCENT2": "C9A227",
-        "CHART": "2E7D52,12301F,5B7BB8,A58418,B3611F,5C6B61",
-    },
-    "night": {
-        "NAVY": "0A0E1A", "BLUE": "5B8DEF", "INK": "E8ECF5", "MUTED": "9AA4BC", "SOFT": "232B42", "TINT": "161C2E",
-        "POS": "5BD69B", "POS_T": "15302A", "ON_DARK": "C9D3EA", "ON_DARK2": "8FA0C8", "HAIR": "2A3350",
-        "SUB": "C9D3EA", "DARK_LINE": "24366B", "BG": "0F1424", "ACCENT2": "A78BFA",
-        "CHART": "5B8DEF,A78BFA,5BD69B,F2B25C,7FA4EE,9AA4BC",
-    },
-}  # fmt: skip
+# built from the one source of the design tokens (birds/canvas/tokens.py PRESETS, the former copy verbatim)
+THEMES: dict[str, dict[str, str]] = {k: _tokens.office_c(_tokens.resolve({"base": k})[0]) for k in _tokens.PRESETS}
 THEME_NAMES = {
     "corporate": {"fr": "Sobre", "en": "Corporate"},
     "modern": {"fr": "Moderne", "en": "Modern"},

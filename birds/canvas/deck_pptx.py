@@ -17,7 +17,7 @@ from birds.harness import office as o
 from birds.harness import office_deck as od
 from birds.harness.office_media import Media, fmt_num
 
-from . import layouts
+from . import layouts, tokens
 
 IN = 914400
 W, H = 12192000, 6858000  # 13.333 x 7.5 in
@@ -25,23 +25,8 @@ M = int(0.75 * IN)
 CW = W - 2 * M
 
 # one palette per theme: canvas.css (.cvt-<theme>) carries the same values (tests/test_canvas_decks.py)
-PALETTES: dict[str, dict[str, str]] = {
-    "corporate": {"bg": "FFFFFF", "ink": "121A2E", "head": "0B1B3F", "accent": "1E5BD8", "muted": "586078",
-                  "soft": "E2E9F8", "tint": "F4F6FB", "hair": "D9DEE8", "dark": "0B1B3F", "on-dark": "C9D3EA",
-                  "accent2": "5BD69B"},
-    "forest": {"bg": "FBFCF8", "ink": "14231B", "head": "12301F", "accent": "2E7D52", "muted": "5C6B61",
-               "soft": "DDEED6", "tint": "F2F7EF", "hair": "DCE5DA", "dark": "12301F", "on-dark": "D3E6D5",
-               "accent2": "C9A227"},
-    "warm": {"bg": "FFFCF8", "ink": "2B1D16", "head": "3B1F14", "accent": "C2410C", "muted": "7C6A5E",
-             "soft": "FDE7D7", "tint": "F8EEE4", "hair": "EADFD3", "dark": "3B1F14", "on-dark": "F3E5D8",
-             "accent2": "E8A26B"},
-    "night": {"bg": "0F1424", "ink": "E8ECF5", "head": "FFFFFF", "accent": "7FA4FF", "muted": "9AA4BC",
-              "soft": "232B42", "tint": "161C2E", "hair": "2A3350", "dark": "070A14", "on-dark": "C9D3EA",
-              "accent2": "A78BFA"},
-    "modern": {"bg": "FFFFFF", "ink": "0F172A", "head": "111827", "accent": "0D9488", "muted": "64748B",
-               "soft": "CCFBF1", "tint": "F1F5F9", "hair": "E2E8F0", "dark": "111827", "on-dark": "CBD5E1",
-               "accent2": "6366F1"},
-}  # fmt: skip
+PALETTES: dict[str, dict[str, str]] = {k: tokens.pptx_palette(tokens.resolve({"base": k})[0])
+                                      for k in ("corporate", "forest", "warm", "night", "modern")}  # tokens.PRESETS
 HEAD_FONT = {"warm": "Georgia"}  # the others: Calibri (Carlito in the canvas, its metric twin)
 FONT = "Calibri"
 MONO = "Consolas"
@@ -126,8 +111,13 @@ def _i(x: float) -> int:
 class _Ctx:
     def __init__(self, prs, doc: dict, media: dict[str, Media], theme: str, lang: str):
         self.prs, self.doc, self.media, self.theme, self.lang = prs, doc, media, theme, lang
-        self.p = PALETTES.get(theme, PALETTES["corporate"])
-        self.head_font = HEAD_FONT.get(theme, FONT)
+        # the deck's design tokens on its theme (tokens.of_doc): no tokens, exactly PALETTES[theme]
+        self.pal = tokens.of_doc({**doc, "theme": theme})[0]
+        self.p = tokens.pptx_palette(self.pal) if self.pal.custom else PALETTES.get(theme, PALETTES["corporate"])
+        self.office = tokens.office_c(self.pal)
+        custom_head = self.pal.head_font != tokens.PRESETS[theme]["head_font"]
+        self.head_font = tokens.office_font(self.pal.head_font) if custom_head else HEAD_FONT.get(theme, FONT)
+        self.body_font = tokens.office_font(self.pal.body_font)
         self.total = len(doc.get("blocks") or []) + 1
         self.sections = 0
         self.layout = prs.slide_layouts[5]  # « Title Only »: real slide titles (outline view, screen readers)
@@ -648,7 +638,7 @@ def draw_chart(c, s, b, n):
             if main.get(key)}  # fmt: skip
     cw = _i(7.7) if rest else CW
     src = source_of(main)
-    token = o._THEME.set(o.THEMES.get(c.theme) or o.THEMES["corporate"])
+    token = o._THEME.set(c.office)
     try:
         od.native_chart(s, spec, M, _i(2.0), cw, _i(4.6) - (_i(0.35) if src else 0), {}, b.get("id") or "c", c.lang)
     finally:
@@ -808,8 +798,8 @@ def build(path, doc: dict, media: list[Media]) -> dict:
     prs.core_properties.author = prs.core_properties.last_modified_by = ""
     master = prs.slide_master  # the theme's master: its background colour, for every slide
     master.background.fill.solid()
-    master.background.fill.fore_color.rgb = o._rgb(PALETTES[theme]["bg"])
     c = _Ctx(prs, doc, {m.id: m for m in media}, theme, doc.get("lang") or "fr")
+    master.background.fill.fore_color.rgb = o._rgb(c.p["bg"])
     drawn = ["cover"]
     s = prs.slides.add_slide(c.layout)
     draw_cover(c, s)
@@ -839,8 +829,17 @@ def build(path, doc: dict, media: list[Media]) -> dict:
         t = slide.shapes.title
         if t is not None and not t.text_frame.text.strip():
             t._element.getparent().remove(t._element)
+    if c.body_font != FONT:  # the brand's body font (tokens): every run written in the default face takes it
+        for slide in prs.slides:
+            for sh in slide.shapes:
+                if not sh.has_text_frame:
+                    continue
+                for p in sh.text_frame.paragraphs:
+                    for r in p.runs:
+                        if r.font.name == FONT:
+                            r.font.name = c.body_font
     prs.save(path if hasattr(path, "write") else str(path))
-    return {"layouts": drawn, "theme": theme}
+    return {"layouts": drawn, "theme": theme, "palette": dict(c.p), "fonts": (c.head_font, c.body_font)}
 
 
 def to_bytes(doc: dict, media: list[Media]) -> bytes:

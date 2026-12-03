@@ -717,8 +717,10 @@ def test_static_payload_budget():
     # formula, then stays cached: its own budget, outside the page's
     assert sum(p.stat().st_size for p in vendor.rglob("*") if p.is_file()) < 600_000
     # Carlito (regular + bold, unmodified woff2) is fetched only when a file preview is drawn, then cached: its own
-    # budget, outside the page's
-    assert sum(p.stat().st_size for p in fonts.iterdir()) < 400_000
+    # budget, outside the page's; with the brand fonts a design edit may name (Inter, Poppins, Source Serif 4: latin
+    # woff2 regular + bold and their OFL licences, +120 kB, loaded only when a document names them, 03/12/2026):
+    # measured 508446
+    assert sum(p.stat().st_size for p in fonts.iterdir()) < 512_000
     # raised step by step: images, attachments, previews, the P1 UX backlog, the file previews, the in-chat charts
     # with web image cards, rich answer text, the result widgets (maps, company, currency, event cards, .ics), Mode Agent
     # and its wave 2 (plan card, live activity, « Vérifications faites », « Livrables »), the footprint module (~65 kB),
@@ -811,7 +813,9 @@ def test_static_payload_budget():
     # a page older than the deploy (update.js / update-data.js, the line and the fallback, 03/12/2026): measured 3109809
     # and the workbook module « Classeur » (workbook.js, workbook-core.js, workbook.css loaded on first need; the card's
     # lazy slot in widgets.js, « Tableur », « Ouvrir comme classeur »: +77.4 kB raw, 03/12/2026): measured 3187220
-    assert total < 3190720, f"static payload is {total} bytes"
+    # design edits (canvas-tokens.js, loaded on first need, sets the brand tokens by CSSOM; document sections in two
+    # columns, 03/12/2026): measured 3116349
+    assert total < CAP, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

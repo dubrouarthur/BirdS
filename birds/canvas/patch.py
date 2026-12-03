@@ -167,6 +167,33 @@ def apply(doc: dict, ops: list[dict]) -> tuple[dict, list[str], list[str]]:
                 continue
             blocks[i]["parts"].append(dsl.clone(op["part"]))
             done.append(f"append {op['id']}")
+        elif kind == "style":
+            # the design tokens (birds/canvas/tokens.py): colours and fonts merged on top of the theme, content
+            # untouched (a restyle never changes a word)
+            from . import tokens
+
+            got = tokens.merge(out, op.get("tokens") or {})
+            if got == (out.get("tokens") or {}):
+                failed.append("style: nothing new")
+                continue
+            if got:
+                out["tokens"] = got
+            else:
+                out.pop("tokens", None)
+            done.append("style")
+        elif kind == "unstyle":
+            if out.pop("tokens", None) is not None:
+                done.append("unstyle")
+        elif kind == "code" and out.get("kind") == "code" and isinstance(op.get("code"), dict):
+            out["code"] = dsl.clone(op["code"])  # a page restyled by the harness (its tokens.css), files as given
+            done.append("code")
+        elif kind == "layout" and op.get("layout") == "flow" and out.get("kind") == "doc":
+            i = _index(out, op.get("id"))
+            if i < 0:
+                failed.append(f"layout: no block {op.get('id')}")
+                continue
+            blocks[i].pop("layout", None)
+            done.append(f"layout {op['id']}")
         elif kind == "layout":
             i = _index(out, op.get("id"))
             name = op.get("layout")
@@ -427,12 +454,13 @@ def direct_ops(words: str, doc: dict, target: str | None = None) -> tuple[list[d
         implied = True
     pictures = bool(_IMAGE_WORD.search(text)) and not _LAYOUT_WORDS.search(text)
     theme = _THEME_NAME.search(text)
-    if _THEME_WORD.search(text) and (theme or re.search(r"\b(?:change|autre|another|different)", text, re.I)):
-        if theme:
-            return [{"op": "theme", "theme": dsl.theme_of(theme.group(1))}], "theme"
-        order = list(dsl.DECK_THEMES if doc.get("kind") == "deck" else dsl.THEMES[:3])
-        cur = doc.get("theme") if doc.get("theme") in order else "corporate"
-        return [{"op": "theme", "theme": order[(order.index(cur) + 1) % len(order)]}], "theme"
+    # a theme named (« passe en thème Nuit »): applied as said. A vague ask (« change le design », « plus épuré ») no
+    # longer cycles to the next preset: it goes to EditIntent (birds/canvas/intent.py), which restyles or asks; a
+    # colour word after « couleurs » (« les couleurs en vert ») is a colour, not the Forest theme (intent too)
+    colour_word = theme is not None and theme.group(1).lower() in ("bleu", "vert", "noir", "orange", "blue", "green")
+    if _THEME_WORD.search(text) and theme and not (colour_word and not re.search(
+            r"\b(?:th[eè]me|theme|style|look|habillage)\b", text, re.I)):  # fmt: skip
+        return [{"op": "theme", "theme": dsl.theme_of(theme.group(1))}], "theme"
     if not ids and (pictures or _ILLUSTRATE.search(text)):
         # « ajoute des images », « illustre la présentation », « enlève toutes les images »: the whole deliverable.
         # The patch format has no picture operation: left to the model, nothing could be applied (live 02/12/2026,

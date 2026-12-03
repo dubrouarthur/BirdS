@@ -24,6 +24,8 @@ from urllib.parse import quote, urlsplit
 
 from birds.harness import office_media as om
 
+from . import tokens
+
 SHOW_BYTES = 240_000  # a canvas picture: sharp at 1280 px, light enough to travel in the event stream
 SEARCH_LIMIT = 10
 GEN_CREDIT = {
@@ -595,13 +597,8 @@ def search_pexels(query: str, fetch, exclude: list[str] | None = None, mid: str 
     return _renamed(found, mid)
 
 
-_PALETTES = {
-    "corporate": ((11, 27, 63), (30, 91, 216), (127, 164, 238), (226, 233, 248)),
-    "modern": ((17, 24, 39), (13, 148, 136), (99, 102, 241), (204, 251, 241)),
-    "forest": ((16, 42, 30), (46, 125, 82), (143, 196, 132), (221, 238, 214)),
-    "night": ((10, 14, 26), (91, 141, 239), (167, 139, 250), (40, 48, 72)),
-    "warm": ((59, 31, 20), (194, 65, 12), (232, 162, 107), (253, 231, 215)),
-}
+_PALETTES = {k: tokens.image_palette(tokens.resolve({"base": k})[0])
+             for k in ("corporate", "modern", "forest", "night", "warm")}  # tokens.PRESETS
 
 
 def generated(query: str, mid: str = "g1", theme: str | None = None, lang: str = "fr", seed: str | None = None) -> om.Media:

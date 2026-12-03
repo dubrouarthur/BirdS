@@ -2044,6 +2044,13 @@ def build(n: int = 6000, seed: int = 0, heldout_share: float = 0.12) -> dict:
         st[split]["records"] += len(ck[split])
         st[split]["fr"] += sum(r["lang"] == "fr" for r in ck[split])
     st["held_out_templates"] = sorted(set(st["held_out_templates"]) | set(ck["held"]))
+    di = design_intent_records(seed)  # a design edit: what it does, the short JSON (task « edit_intent »)
+    for split in ("train", "eval"):
+        out[split] += di[split]
+        st[split]["edit_intent"] = len(di[split])
+        st[split]["records"] += len(di[split])
+        st[split]["fr"] += sum(r["lang"] == "fr" for r in di[split])
+    st["held_out_templates"] = sorted(set(st["held_out_templates"]) | set(di["held"]))
     cv = canvas_records(seed)  # a deliverable open in the canvas: the router's « canvas » field (task « router »)
     for split in ("train", "eval"):
         out[split] += cv[split]
@@ -2329,6 +2336,188 @@ def codekit_records(seed: int = 0, heldout_share: float = 0.12) -> dict:
             out[split].append({"id": f"{SOURCE}-{split}-k{len(out[split]):06d}", "source": SOURCE, "license": LICENSE,
                                "lang": lang, "task": "codekit", "thinking": False, "messages": msgs,
                                "template": tid})  # fmt: skip
+    return out
+
+
+# ---------------------------------------------------------------- EditIntent: what a design edit does (birds/canvas/intent)
+# The exact prompt (intent.messages: the deliverable's outline with its real block ids, the colours and fonts the
+# words name) and the short JSON as the one assistant turn. Every label passes intent.check (the live validation)
+# unchanged: a colour or a font only when the words name it. The phrasings of tests/fixtures/design_intent_gold.json
+# and design_edit_cases.json (scripts/bench_design_flex.py) never reach train.
+DI_SLOTS = {
+    "fr": {
+        "hex": ["#1E3A8A", "#0F766E", "#B45309", "#9D174D", "#4338CA", "#15803D", "#C2410C", "#0369A1"],
+        "named": ["bleu marine", "bordeaux", "turquoise", "violet", "vert", "orange", "rouge", "rose", "gris"],
+        "font": ["Inter", "Poppins", "Source Serif 4", "Georgia"],
+        "n": ["2", "3", "4", "5"],
+        "comp_deck": [("une frise", "timeline"), ("des cartes", "cards"), ("un tableau", "table"),
+                      ("des étapes", "steps"), ("une citation", "quote"), ("une comparaison", "compare"),
+                      ("des chiffres clés", "kpi")],
+        "comp_doc": [("une frise", "timeline"), ("un tableau", "table"), ("un encadré", "callout"),
+                     ("une liste", "list"), ("des étapes", "steps"), ("une citation", "quote")],
+        "add_deck": [("une diapo tarifs", "pricing"), ("une diapo équipe", "team"), ("une jauge", "gauge"),
+                     ("une frise chronologique", "timeline"), ("un graphique", "chart")],
+        "add_doc": [("une section tarifs", "pricing"), ("une FAQ", "faq"), ("un tableau", "table"),
+                    ("une frise", "timeline"), ("un encadré à retenir", "callout")],
+    },
+    "en": {
+        "hex": ["#1E3A8A", "#0F766E", "#B45309", "#9D174D", "#4338CA", "#15803D", "#C2410C", "#0369A1"],
+        "named": ["navy", "burgundy", "teal", "purple", "green", "orange", "red", "pink", "grey"],
+        "font": ["Inter", "Poppins", "Source Serif 4", "Georgia"],
+        "n": ["2", "3", "4", "5"],
+        "comp_deck": [("a timeline", "timeline"), ("cards", "cards"), ("a table", "table"), ("steps", "steps"),
+                      ("a quote", "quote"), ("a comparison", "compare"), ("key figures", "kpi")],
+        "comp_doc": [("a timeline", "timeline"), ("a table", "table"), ("a callout", "callout"), ("a list", "list"),
+                     ("steps", "steps"), ("a quote", "quote")],
+        "add_deck": [("a pricing slide", "pricing"), ("a team slide", "team"), ("a gauge", "gauge"),
+                     ("a timeline", "timeline"), ("a chart", "chart")],
+        "add_doc": [("a pricing section", "pricing"), ("an FAQ", "faq"), ("a table", "table"),
+                    ("a timeline", "timeline"), ("a key takeaway box", "callout")],
+    },
+}  # fmt: skip
+# (template id, lang, kinds, phrasings with {slots}, the intent from the slots: a function of the slot values)
+DI_TEMPLATES = [
+    ("di_hex", "fr", ("deck", "doc"), ["Mets la couleur principale en {hex}", "Accent {hex} partout s'il te plaît",
+                                       "Utilise {hex} comme couleur", "Je veux du {hex} à la place du bleu"],
+     lambda v: {"action": "restyle", "target": "all", "style": {"accent": v["hex"]}}),
+    ("di_named", "fr", ("deck", "doc"), ["Passe tout en {named}", "Mets du {named} comme couleur d'accent",
+                                         "Je préfère le {named} pour les couleurs"],
+     lambda v: {"action": "restyle", "target": "all", "style": {"accent": v["named_hex"]}}),
+    ("di_font", "fr", ("deck", "doc"), ["Utilise la police {font}", "Mets tout en {font}",
+                                        "Change la typo pour {font}"],
+     lambda v: {"action": "restyle", "target": "all", "style": {"font": v["font"]}}),
+    ("di_hexfont", "fr", ("deck", "doc"), ["Couleur {hex} et police {font}", "Prends {hex} avec la police {font}"],
+     lambda v: {"action": "restyle", "target": "all", "style": {"accent": v["hex"], "font": v["font"]}}),
+    ("di_airy", "fr", ("deck", "doc"), ["Donne plus d'air à l'ensemble", "Rends la mise en page plus aérée",
+                                        "Un style plus minimaliste"],
+     lambda v: {"action": "restyle", "target": "all", "style": {"density": "airy"}}),
+    ("di_compact", "fr", ("deck", "doc"), ["Rends la mise en page plus compacte", "Resserre un peu le tout",
+                                           "Une présentation plus dense", "Moins d'espace vide, plus compact"],
+     lambda v: {"action": "restyle", "target": "all", "style": {"density": "compact"}}),
+    ("di_cols_deck", "fr", ("deck",), ["Passe la diapo {n} en deux colonnes", "Diapo {n} : deux colonnes"],
+     lambda v: {"action": "relayout", "target": f"b{v['n']}", "layout": "columns"}),
+    ("di_imgleft", "fr", ("deck",), ["Mets l'image à gauche sur la diapo {n}", "Diapo {n} avec l'image à gauche"],
+     lambda v: {"action": "relayout", "target": f"b{v['n']}", "layout": "image-left"}),
+    ("di_cols_doc", "fr", ("doc",), ["Passe la section {n} sur deux colonnes", "Section {n} en deux colonnes"],
+     lambda v: {"action": "relayout", "target": f"b{v['n']}", "layout": "columns"}),
+    ("di_conv_deck", "fr", ("deck",), ["Change la diapo {n} en {comp_deck}", "Fais de la diapo {n} {comp_deck}"],
+     lambda v: {"action": "component", "target": f"b{v['n']}", "component": v["comp_deck_c"]}),
+    ("di_conv_doc", "fr", ("doc",), ["Change la section {n} en {comp_doc}", "Présente la section {n} sous forme "
+                                     "d'{comp_doc}"],
+     lambda v: {"action": "component", "target": f"b{v['n']}", "component": v["comp_doc_c"]}),
+    ("di_add_deck", "fr", ("deck",), ["Rajoute {add_deck} à la fin", "Ajoute {add_deck} en dernier"],
+     lambda v: {"action": "add", "after": "end", "component": v["add_deck_c"]}),
+    ("di_add_doc", "fr", ("doc",), ["Rajoute {add_doc} à la fin du document", "Insère {add_doc} en dernier"],
+     lambda v: {"action": "add", "after": "end", "component": v["add_doc_c"]}),
+    ("di_delete", "fr", ("deck",), ["Enlève la diapo {n}", "Retire la diapositive {n}"],
+     lambda v: {"action": "delete", "target": f"b{v['n']}"}),
+    ("di_other", "fr", ("deck", "doc"), ["Raccourcis le passage {n}", "Développe le bloc {n}",
+                                         "Réécris le bloc {n} plus simplement"],
+     lambda v: {"action": "other", "target": f"b{v['n']}"}),
+    ("di_hex_en", "en", ("deck", "doc"), ["Make the main colour {hex}", "Use {hex} as the accent everywhere",
+                                          "I'd like {hex} instead of the blue"],
+     lambda v: {"action": "restyle", "target": "all", "style": {"accent": v["hex"]}}),
+    ("di_named_en", "en", ("deck", "doc"), ["Switch everything to {named}", "Use {named} as the accent colour"],
+     lambda v: {"action": "restyle", "target": "all", "style": {"accent": v["named_hex"]}}),
+    ("di_font_en", "en", ("deck", "doc"), ["Use the {font} font", "Set the typeface to {font}",
+                                           "Switch the font to {font}"],
+     lambda v: {"action": "restyle", "target": "all", "style": {"font": v["font"]}}),
+    ("di_hexfont_en", "en", ("deck", "doc"), ["Colour {hex} and the {font} font", "Go with {hex} and {font}"],
+     lambda v: {"action": "restyle", "target": "all", "style": {"accent": v["hex"], "font": v["font"]}}),
+    ("di_airy_en", "en", ("deck", "doc"), ["Give the whole thing more breathing room", "Make the layout airier",
+                                           "A more minimal look please"],
+     lambda v: {"action": "restyle", "target": "all", "style": {"density": "airy"}}),
+    ("di_compact_en", "en", ("deck", "doc"), ["Make the layout more compact", "A denser layout please",
+                                              "Less white space, more compact", "Make it all denser"],
+     lambda v: {"action": "restyle", "target": "all", "style": {"density": "compact"}}),
+    ("di_cols_deck_en", "en", ("deck",), ["Switch slide {n} to two columns", "Slide {n}: two columns"],
+     lambda v: {"action": "relayout", "target": f"b{v['n']}", "layout": "columns"}),
+    ("di_imgleft_en", "en", ("deck",), ["Put the picture on the left on slide {n}", "Slide {n} with the picture "
+                                        "on the left"],
+     lambda v: {"action": "relayout", "target": f"b{v['n']}", "layout": "image-left"}),
+    ("di_cols_doc_en", "en", ("doc",), ["Switch section {n} to two columns", "Section {n} in two columns"],
+     lambda v: {"action": "relayout", "target": f"b{v['n']}", "layout": "columns"}),
+    ("di_conv_deck_en", "en", ("deck",), ["Change slide {n} into {comp_deck}", "Make slide {n} {comp_deck}"],
+     lambda v: {"action": "component", "target": f"b{v['n']}", "component": v["comp_deck_c"]}),
+    ("di_conv_doc_en", "en", ("doc",), ["Change section {n} into {comp_doc}", "Show section {n} as {comp_doc}"],
+     lambda v: {"action": "component", "target": f"b{v['n']}", "component": v["comp_doc_c"]}),
+    ("di_add_deck_en", "en", ("deck",), ["Add {add_deck} at the end", "Append {add_deck}"],
+     lambda v: {"action": "add", "after": "end", "component": v["add_deck_c"]}),
+    ("di_add_doc_en", "en", ("doc",), ["Add {add_doc} at the end of the document", "Append {add_doc}"],
+     lambda v: {"action": "add", "after": "end", "component": v["add_doc_c"]}),
+    ("di_delete_en", "en", ("deck",), ["Drop slide {n}", "Remove slide {n}"],
+     lambda v: {"action": "delete", "target": f"b{v['n']}"}),
+    ("di_other_en", "en", ("deck", "doc"), ["Shorten block {n}", "Expand block {n}", "Rewrite block {n} more simply"],
+     lambda v: {"action": "other", "target": f"b{v['n']}"}),
+]  # fmt: skip
+
+
+def _di_fill(lang: str, phrasing: str, rng) -> tuple[str, dict | None]:
+    """The phrasing with its slots drawn, and the slot values (a component phrase also gives its name; None when a
+    colour name is not read as a colour there)."""
+    from birds.canvas import brand
+
+    slots, vals = DI_SLOTS[lang], {}
+
+    def one(m):
+        k = m.group(1)
+        v = rng.choice(slots[k])
+        if isinstance(v, tuple):
+            vals[k], vals[k + "_c"] = v
+            return v[0]
+        vals[k] = v
+        return v
+
+    text = re.sub(r"\{(\w+)\}", one, phrasing)
+    if "named" in vals:  # the colour the words name, as brand.extract reads it in context (none: no sample)
+        named = [h for w, h in brand.extract(text)["named"] if w == vals["named"]]
+        if not named:
+            return text, None
+        vals["named_hex"] = named[0]
+    return text, vals
+
+
+def _di_compact(it: dict) -> dict:
+    """The intent as the model writes it (intent.EXAMPLES): only the fields it sets."""
+    out = {k: v for k, v in it.items() if v not in ("", {}, None)}
+    return {"action": out.pop("action"), **out}
+
+
+def design_intent_records(seed: int = 0, heldout_share: float = 0.12, per_template: int = 12) -> dict:
+    """{"train": […], "eval": […], "held": [template ids]} for the task « edit_intent », like codekit_records."""
+    import bench_design_flex as BD
+
+    from birds.canvas import intent as I
+
+    docs = BD.docs()
+    fix = ROOT / "tests" / "fixtures"
+    banned = {R.fold(c["words"]) for name in ("design_intent_gold.json", "design_edit_cases.json")
+              for c in json.loads((fix / name).read_text("utf-8"))["cases"]}  # fmt: skip
+    rng = random.Random(f"{seed}-edit_intent")
+    held = {t for t, *_ in DI_TEMPLATES if int(hashlib.sha1(f"{seed}{t}".encode()).hexdigest(), 16) % 1000
+            < heldout_share * 1000 * 2}  # fmt: skip
+    out, seen = {"train": [], "eval": [], "held": sorted(held)}, set()
+    for tid, lang, kinds, phrasings, make in DI_TEMPLATES:
+        for _ in range(per_template * 3):
+            if sum(r["template"] == tid for r in out["train"] + out["eval"]) >= per_template:
+                break
+            text, vals = _di_fill(lang, rng.choice(phrasings), rng)
+            kind = rng.choice(kinds)
+            if vals is None or R.fold(text) in seen or R.fold(text) in banned:
+                continue
+            doc = docs[kind]
+            target = make(vals)
+            got, _ = I.check(target, doc, text)
+            if got is None or _di_compact(got) != _di_compact({**got, **target}):
+                continue  # the live guard would drop part of it (« Mets tout en Georgia »: no font word): never a label
+            seen.add(R.fold(text))
+            split = "eval" if tid in held else "train"
+            msgs = I.messages(text, doc, lang) + [{"role": "assistant", "content": I._dump(_di_compact(got))}]
+            out[split].append({"id": f"{SOURCE}-{split}-i{len(out[split]):06d}", "source": SOURCE, "license": LICENSE,
+                               "lang": lang, "task": "edit_intent", "thinking": False, "messages": msgs,
+                               "template": tid})  # fmt: skip
+    short = [t for t, *_ in DI_TEMPLATES if sum(r["template"] == t for r in out["train"] + out["eval"]) < 3]
+    assert not short, f"templates with fewer than 3 samples: {short}"
     return out
 
 

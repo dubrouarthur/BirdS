@@ -491,7 +491,7 @@ def scripted(p: turn.Plan, words: str, lang: str) -> str:
             if hit and "--accent:" in f["text"]:
                 text = re.sub(r"--accent:\s*#[0-9a-fA-F]{3,8}", f"--accent: {hit}", f["text"])
                 return f"```{f['lang']} {f['name']}\n{text}\n```"
-        return code_step(files, words)
+        return pattern_step(files, words, lg) or code_step(files, words)
     if re.search(r"\b(?:trois|3|three)\s+blocs?\b|\b(?:3|three)\s+(?:visual\s+)?blocks?\b", words, re.I):
         return in_blocks(base, p.target, lg)
     if re.search(r"\b(?:chiffres?[\s-]cl[ée]s|key\s+figures?)\b", words, re.I):
@@ -587,6 +587,32 @@ def code_step(files: dict, words: str) -> str:
     return section_step(files, words)
 
 
+def pattern_step(files: dict, words: str, lg: str) -> str:
+    """« ajoute une section tarifs » on a kit page in demo mode: the kit's own component (codekit pattern, as the
+    model is shown it: intent.site_hint) added before the end of the page, every price « [à compléter] » (the demo
+    invents no figure). '' when the words name no component with a kit pattern."""
+    from birds.canvas import codekit, components, intent
+
+    c = components.mentioned(words, "site")
+    if c is None or not re.search(r"\b(?:ajoute\w*|rajoute\w*|ins[èe]re\w*|add|insert)\b", words, re.I):
+        return ""
+    name = c.pattern or intent._SITE_PATTERN.get(c.name, c.name)
+    p = codekit.PATTERNS.get(name)
+    page = next((f for f in files.values() if f["lang"] == "html"), None)
+    end = next((t for t in ("</main>", "</body>") if page and t in page["text"]), "")
+    if not p or not end:
+        return ""
+    blank = "[à compléter]" if lg == "fr" else "[to be completed]"
+    code = re.sub(r"(<span class=\"value\"[^>]*>)[^<]*(</span>)", rf"\g<1>{blank}\g<2>", p["code"])
+    code = re.sub(r"\sdata-month=\"\d+\"", "", code)
+    title = c.label.get(lg, c.name)
+    title = title[:1].upper() + title[1:]
+    line = next(ln for ln in page["text"].split("\n") if end in ln)
+    body = "\n".join("  " + ln for ln in code.strip().split("\n"))
+    return (f"```html {page['name']}\n<<<<<<< SEARCH\n{line}\n=======\n<section class=\"wrap section\" "
+            f"data-section=\"{c.name}\">\n  <h2>{title}</h2>\n{body}\n</section>\n{line}\n>>>>>>> REPLACE\n```\n")  # fmt: skip
+
+
 def section_step(files: dict, words: str) -> str:
     """« ajoute une section sur pourquoi des vélos cargo à Paris » in demo mode: one SEARCH/REPLACE block that adds
     the section, titled with the user's own words, before the end of the page (its text is left for the user: the
@@ -662,7 +688,8 @@ def variants_text(b: dict, lg: str) -> str:
 
 
 def _ref(demo_run, p: turn.Plan, doc: dict | None, version: int, variants: bool = False) -> None:
-    """The answer's link to the artifact (its version, and for a document the next-step chips)."""
+    """The answer's link to the artifact (its version, and for a document the next-step chips; a design edit's own
+    chips first, as canvas_web.run_direct gives them)."""
     from types import SimpleNamespace
 
     from birds.web.canvas_web import ref
@@ -670,6 +697,8 @@ def _ref(demo_run, p: turn.Plan, doc: dict | None, version: int, variants: bool 
     info = {"aid": p.aid, "version": version, "doc": doc or p.base or {}}
     if variants:
         info["variants"] = True
+    if p.chips:
+        info["next"] = list(p.chips)
     demo_run.adopted = ref(SimpleNamespace(canvas=info))
 
 
@@ -686,6 +715,9 @@ def run(demo_run, p: turn.Plan, words: str) -> None:
 
         emit_reopen(ctx, p)
         demo_run.finish(p.said)
+        return
+    if p.mode == "ask":  # one question, no version (a restyle that names no colour: « Mets les couleurs de ma marque »)
+        demo_run.finish(p.said, next_steps=[(c["label"], c["prompt"], c.get("kind", "")) for c in p.chips or []] or None)
         return
     if p.mode == "restore":
         from birds.web.canvas_web import emit_restore
@@ -713,7 +745,9 @@ def run(demo_run, p: turn.Plan, words: str) -> None:
             _illustrate(ctx, p, doc, lang)
         emit_doc(ctx, p, doc, "final", lang, label=p.label or p.said)
         _ref(demo_run, p, doc, p.version + 1)
-        demo_run.finish(said if done else limit_text(p, lg))
+        # a design edit's own next steps first (canvas_web.run_direct: run.chips)
+        demo_run.finish(said if done else limit_text(p, lg),
+                        next_steps=[(c["label"], c["prompt"], c.get("kind", "")) for c in p.chips or []][:3] or None)
         return
     text = scripted(p, words, lang)
     if not text:

@@ -413,8 +413,27 @@ def _tone(kind_word: str, text: str) -> str:
 
 
 def directive_part(word: str, rest: str, body: list[str], title: str, repairs: list[str]) -> list[dict] | str:
-    """The part(s) of one ``::: type`` block; for ``notes`` the notes text is returned (a str)."""
+    """The part(s) of one ``::: type`` block; for ``notes`` the notes text is returned (a str). An unknown type
+    resolves through the component registry (``::: jauge`` is drawn as a KPI, ``::: tarifs`` as a table) with a
+    visible repair; a block whose body has text never comes out empty (its lines are kept as text)."""
     kind = _TYPE_ALIASES.get(word.lower(), "")
+    if not kind and word:
+        from . import components
+
+        c = components.of(word)
+        if c is not None and c.part in PART_TYPES:
+            kind = c.part
+            if c.part != c.name or c.name not in _TYPE_ALIASES:
+                repairs.append("component: " + components.note(c, word[:20])["fr"])
+    got = _directive_part(kind, word, rest, body, title, repairs)
+    if isinstance(got, list) and not got and any(ln.strip() for ln in body) and kind not in ("image", "code"):
+        repairs.append(f"block '{(word or 'text')[:20]}' unreadable as {kind or 'text'}: its lines kept as text")
+        return _content_parts(body, repairs)
+    return got
+
+
+def _directive_part(kind: str, word: str, rest: str, body: list[str], title: str,
+                    repairs: list[str]) -> list[dict] | str:  # fmt: skip
     attrs, left = attrs_of(rest)
     text_lines = [ln for ln in body if ln.strip()]
     if kind == "notes":
@@ -1495,6 +1514,13 @@ def validate(doc) -> dict:
     out["title"] = _str(doc.get("title"), MAX_TITLE)
     out["subtitle"] = _str(doc.get("subtitle"), MAX_TITLE)
     out["theme"] = doc.get("theme") if doc.get("theme") in THEMES else None
+    if isinstance(doc.get("tokens"), dict) and kind in ("deck", "doc", "code"):
+        from . import tokens
+
+        tok, _ = tokens.clean(doc["tokens"], out["theme"])  # invalid keys dropped (tokens.clean names each)
+        tok.pop("base", None)  # the theme menu holds the base
+        if tok:
+            out["tokens"] = tok
     if kind in ("deck", "doc"):
         blocks = doc.get("blocks")
         if not isinstance(blocks, list) or len(blocks) > MAX_BLOCKS:

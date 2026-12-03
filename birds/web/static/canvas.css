@@ -4065,3 +4065,35 @@ ol.cv-list > li::before {
     color: var(--ink);
   }
 }
+
+/* ------------------------------------------------------------ design edits (birds/canvas/intent.py, tokens.py) */
+/* a document section « en deux colonnes » (layout: columns): the .docx writes the same section with w:cols num=2 */
+/* (a grid, not CSS multicol: Chrome's column balancing stretched the lists of a paginated page) */
+.cv-cols {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 5cqi;
+  align-items: start;
+  margin-block: 0.4em;
+}
+.cv-cols > * {
+  margin-block-start: 0;
+}
+/* the page is an A4 at zoom: two columns as on paper; a phone reads the document as one flowing column */
+.cv-doc.is-narrow .cv-cols {
+  grid-template-columns: minmax(0, 1fr);
+}
+/* the brand's body font (tokens: --deck-sans set with CSSOM by canvas-tokens.js) on the document's pages */
+.has-font .cv-a4 {
+  font-family: var(--deck-sans);
+}
+/* density: an airy document breathes more, a compact one less (tokens --t-space) */
+.cv-airy .cv-a4 {
+  line-height: 1.8;
+}
+.cv-airy .cv-a4-body > * + * {
+  margin-block-start: 0.9em;
+}
+.cv-compact .cv-a4 {
+  line-height: 1.45;
+}
