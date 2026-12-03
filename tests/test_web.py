@@ -807,9 +807,11 @@ def test_static_payload_budget():
     # « Où chercher ? » (tooldown.js renderAskPlace + app.css .askp, owner's pizza report 02/12/2026) and the memory
     # consent pass (examples, inline turn-off, undo toast): measured 3075168
     # charts in decks and documents (« Voir les données », chart text on phones, sourced takeaways): measured 3085874
+    # pictures of a code page (canvas-code.js assets / .zip credits, the chip, the step's label, 03/12/2026): measured 3090812
+    # a page older than the deploy (update.js / update-data.js, the line and the fallback, 03/12/2026): measured 3109809
     # drawing v2 (03/12/2026: draw.css generated from the server's rules, styles, rooms, weather; « Une autre
-    # version » chip kept): measured 3094635
-    assert total < 3098135, f"static payload is {total} bytes"
+    # version » chip kept): measured 3118462
+    assert total < 3121962, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

@@ -134,6 +134,8 @@ async function run(browser, name, c, width, scheme) {
         const last = page.locator(".widget-draw").last();
         check(/Version 2/.test(await last.innerText()), `${label}: the new version is numbered`);
         check((await last.locator("svg.draw-svg").innerHTML()) !== firstSvg, `${label}: the new version looks different`);
+        const again = await page.locator(".chips-row").last().innerText();
+        check(/Une autre version|Another version/.test(again), `${label}: « Une autre version » offered again`);
         check((await last.locator('[data-act="draw-versions"]').count()) === 1, `${label}: earlier versions listed`);
         await last.scrollIntoViewIfNeeded();
         await page.screenshot({ path: path.join(SHOTS, `${label}-next.png`), fullPage: false });

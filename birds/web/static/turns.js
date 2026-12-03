@@ -1789,11 +1789,13 @@ function widgetsFor(turn, entry) {
   // writes, and kept when it fails
   const list = turn.answer?.widgets?.length ? turn.answer.widgets : turn.widgets || [];
   if (!list.length || !heavy()) return null;
-  if (entry.widgetsOf !== list) {
+  // a page found older than its server (state.stale) draws them again: a card it cannot draw says so
+  if (entry.widgetsOf !== list || entry.widgetsStale !== state.stale) {
     entry.widgetsOf = list;
+    entry.widgetsStale = state.stale;
     // the answer's cards are most often the early ones again: the same cards keep their DOM (and its state: an
     // open full screen, an expanded list); others are drawn again and take over a full screen left open
-    const key = JSON.stringify(list);
+    const key = JSON.stringify(list) + state.stale;
     if (key !== entry.widgetsKey) {
       entry.widgetsKey = key;
       const old = entry.widgets;
@@ -2209,6 +2211,7 @@ function globalKey() {
     prefs,
     healthStamp(state.health),
     state.waitTurn || "",
+    state.stale, // a newer deployment seen: a new tool's step and card say so (update.js)
   ].join("|");
 }
 

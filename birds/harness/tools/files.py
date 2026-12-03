@@ -9,7 +9,10 @@ from pathlib import Path
 
 from birds.harness.guard import Blocked, ToolError
 
-TEXT_SUFFIXES = {".txt", ".md", ".csv", ".tsv", ".json", ".log", ".yaml", ".yml", ".xml", ".html"}
+# the files of a code page in the canvas are text too (live 02/12/2026: « Lecture du document canvas/kit.css —
+# échec » twice, « unsupported file type: .css », and style.css or script.js were just as unreadable)
+TEXT_SUFFIXES = {".txt", ".md", ".csv", ".tsv", ".json", ".log", ".yaml", ".yml", ".xml", ".html", ".htm", ".css",
+                 ".js", ".mjs", ".ts", ".svg", ".py", ".sql", ".sh", ".mmd"}  # fmt: skip
 OUT_DIR = "bird_out"
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp", ".heic", ".gif"}
 

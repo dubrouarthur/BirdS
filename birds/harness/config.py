@@ -29,6 +29,8 @@ class Config:
     timeout_s: float = 180.0  # wall clock for the whole run
     # Bird local (capacity.py): the Mode Réflexion levels the model server can hold; None: all of them
     reflexion_levels: tuple[str, ...] | None = None
+    # a canvas edit that needs several steps: « Auto » reasons at least at this level (canvas_web.reasoning_floor)
+    reflexion_floor: str | None = None
     max_side_effects: int = 5  # draft_email / make_* / run_python calls per run
     # after a page that looked like it gave orders: False asks only for a draft addressed to someone the user never
     # named (guard.needs_approval); True asks before every deck, document, sheet and draft (the stricter old rule)

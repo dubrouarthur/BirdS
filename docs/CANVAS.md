@@ -746,3 +746,16 @@ Mesures et liste des faiblesses : `docs/measures/canvas-audit-2026-12-02.md`.
   l'aperçu ») ; un gestionnaire `onclick="clear()"` / `append()` masqué par le navigateur est nommé en erreur.
 - **Sources numérotées** : `citations.attach` (diapositive « Sources » ou notes du document) est le point
   d'accroche des étapes de recherche.
+
+## 15. Images des pages : cherchées, créditées, jamais inventées (03/12/2026)
+
+Rapport du 02/12/2026 (« ajoute des images » à « Châteaux de la Loire » : une adresse Unsplash inventée, aucune étape).
+`birds/canvas/codemedia.py` : Bird choisit ce que montre chaque image (appel structuré validé ; titres de la page en
+secours), le harnais lance une étape « Images sous licence libre » par sujet (Openverse, Wikimedia Commons, licence
+vérifiée), les images deviennent des fichiers de la page (`images/…jpg`, octets en `canvas_media`, crédit dans
+`doc.media[id].file`), l'aperçu les reçoit en `data:` (aucun réseau, aucun tiers), un pied « Crédits des images »
+(auteur, licence, lien) et les `alt` sont écrits par Bird, le .zip contient les images et `CREDITS.md`. Garde après
+chaque tour de code : toute adresse d'image qui ne vient ni de la personne ni d'un outil est remplacée par l'image
+libre du même sujet ou retirée, et la réponse le dit. Documents : une image écrite dans une phrase devient une figure
+cherchée. Les tours de canevas ont un niveau de Mode Réflexion (plancher Faucon quand des étapes sont planifiées,
+Hirondelle sinon). Mesures avant / après : `docs/measures/canvas-media-2026-12-03.md`.

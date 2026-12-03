@@ -180,6 +180,25 @@ def _model_plan(agent, p, canvas: dict, words: str, lang: str, attached: bool, h
 CANVAS_DIR = "canvas"  # the open deliverable's files in a run's workspace (birds.harness.tools.files.ATTACH_DIRS)
 
 
+def is_kit(f: dict) -> bool:
+    """Bird's own kit.css (codekit), not a style sheet the page wrote."""
+    return f.get("name") == "kit.css" and "kit.css — le kit de Bird" in str(f.get("text") or "")[:200]
+
+
+def lang_of(doc: dict) -> str:
+    return "en" if str(doc.get("lang") or "fr").startswith("en") else "fr"
+
+
+def kit_summary(lang: str) -> str:
+    """What ``read_file("canvas/kit.css")`` returns: the kit's variables and classes (codekit._KIT), not its 740
+    lines — the model reads what it can use, and is told the file is Bird's, never to be rewritten."""
+    from birds.canvas import codekit
+
+    head = ("/* kit.css — the Bird kit (summary). Provided and linked by Bird: never rewrite it. */" if lang == "en"
+            else "/* kit.css — le kit de Bird (résumé). Fourni et relié par Bird : ne le réécris jamais. */")
+    return head + "\n" + codekit._KIT["en" if lang == "en" else "fr"] + "\n"
+
+
 def materialize(canvas: dict | None, workspace) -> list[str]:
     """The open deliverable written read-only into the run's workspace, so that ``read_file("index.html")`` reads
     the page shown in the canvas (live 29/11/2026: it answered « file not found » and the model went on with
@@ -201,7 +220,7 @@ def materialize(canvas: dict | None, workspace) -> list[str]:
             name = {"deck": "presentation.md"}.get(canvas.get("kind"), "document.md")
             files = [(name, ref_text)]
         elif doc.get("kind") == "code":
-            files = [(f["name"], f["text"]) for f in codefiles.files_of(doc)]
+            files = [(f["name"], kit_summary(lang_of(doc)) if is_kit(f) else f["text"]) for f in codefiles.files_of(doc)]
         else:
             name = {"deck": "presentation.md", "sheet": "tableau.md"}.get(doc.get("kind"), "document.md")
             body = "\n\n".join(dsl.block_dsl(b, ids=True) for b in doc.get("blocks") or [])
@@ -447,6 +466,286 @@ def _picture_spots(doc: dict, found: list[dict], lang: str) -> list[str]:
     return out
 
 
+# ------------------------------------------------------------------ pictures of a code page (birds/canvas/codemedia.py)
+
+CODE_IMAGE_SECONDS = 18.0  # the picture plan and its searches, before the model writes the patch
+GUARD_IMAGE_SECONDS = 10.0  # the searches that replace invented addresses, after it
+
+
+@dataclasses.dataclass
+class CodePictures:
+    """What the harness did for the pictures of a code page this turn: the files it found (name, browser entry), the
+    media records to add to the new version, its steps (shown in « Ce que Bird a fait »), the note for the model."""
+
+    found: list = dataclasses.field(default_factory=list)  # [(file name, entry)]
+    media: dict = dataclasses.field(default_factory=dict)  # id -> record (with « file »)
+    steps: list = dataclasses.field(default_factory=list)
+    note: str = ""
+    source: str = ""  # model | headings | none
+    guard: str = ""  # the guard's sentence for the chat
+
+
+def _step(hooks, index: int, tool: str, args: dict, t0: float, result: str, error: str | None = None,
+          info: dict | None = None):
+    """A harness step shown like a tool call (the same events as the model's own calls)."""
+    from birds.harness.agent import Step
+
+    s = Step(generation=0, tool=tool, arguments=dict(args), result=result[:300], seconds=time.monotonic() - t0,
+             error=error, info=dict(info or {}))  # fmt: skip
+    if hooks is not None and hooks.on_step_end:
+        hooks.on_step_end(index, s)
+    return s
+
+
+def _search_all(jobs: list[tuple[str, str, str]], find, doc: dict, until: float) -> dict:
+    """{subject: om.Media | None} for [(subject, english, alt)], three at a time, before ``until``."""
+    from concurrent.futures import ThreadPoolExecutor, wait
+
+    if not jobs:
+        return {}
+    used = set((doc.get("media") or {}).keys())
+    mids = []
+    for _ in jobs:
+        n = 1
+        while f"w{n}" in used:
+            n += 1
+        used.add(f"w{n}")
+        mids.append(f"w{n}")
+
+    def one(job, mid):
+        subject, english, _alt = job
+        try:
+            m = find(subject, [], mid)
+            if m is None and english and english.lower() != subject.lower():
+                m = find(english, [], mid)
+            return m
+        except Exception:  # noqa: BLE001 - one search failing leaves that subject without picture
+            return None
+
+    pool = ThreadPoolExecutor(max_workers=min(3, len(jobs)))
+    futures = [pool.submit(one, j, mid) for j, mid in zip(jobs, mids, strict=True)]
+    wait(futures, timeout=max(0.0, until - time.monotonic()) + 2.0)
+    pool.shutdown(wait=False, cancel_futures=True)
+    return {j[0]: (f.result() if f.done() and not f.cancelled() else None) for j, f in zip(jobs, futures, strict=True)}
+
+
+def _source_name(m) -> str:
+    src = str(getattr(m, "source", "") or "")
+    return ("Wikimedia Commons" if "wikimedia" in src else "Openverse" if "openverse" in src else
+            "Pexels" if "pexels" in src else "Bird" if getattr(m, "kind", "") == "gen" else src.split("/")[2] if
+            src.count("/") >= 2 else "")  # fmt: skip
+
+
+def plan_code_pictures(ctx, p: turn.Plan, agent, words: str, lang: str, mode: str, hooks=None) -> CodePictures:
+    """« ajoute des images » on a code page: Bird chooses what each picture shows (``codemedia.ask``, structured;
+    the page's headings stand in), the harness searches free-licence pictures for each subject (one step each, shown
+    to the person), and the pictures found become files of the page. Never raises: no picture, no invention."""
+    from birds.canvas import code as codefiles
+    from birds.canvas import codemedia
+
+    out = CodePictures()
+    budget = min(CODE_IMAGE_SECONDS, max(0.0, ctx.seconds_left() - 60))
+    if budget < 3:
+        return out
+    until = time.monotonic() + budget
+    files = codefiles.files_of(p.base)
+    chosen = None
+    llm = getattr(agent, "llm", None)
+    if mode != "demo" and llm is not None:
+        try:
+            from birds.canvas import codekit
+
+            how, kind = codekit.resolve_mode(agent.cfg, llm, deadline=time.monotonic() + 2.0)
+            if how != "rules":
+                chosen, meta = codemedia.ask(llm, agent.tok, words, files, lang, structured=kind,
+                                             budget=min(codemedia.BUDGET_S, budget / 3),
+                                             cache_salt=getattr(agent.cfg, "cache_salt", None))  # fmt: skip
+                _LOG.info(json.dumps({"event": "code_pictures", "source": "model" if chosen is not None else "headings",
+                                      **meta}))  # fmt: skip
+        except Exception:  # noqa: BLE001 - the headings then
+            chosen = None
+    out.source = "model" if chosen is not None else "headings"
+    plan = chosen if chosen is not None else codemedia.by_rule(files)
+    if not plan:
+        out.source = "none" if chosen is not None else out.source
+        out.note = codemedia.NONE_FOUND["en" if lang == "en" else "fr"] if chosen is not None else ""
+        return out
+    work = {"media": dict((p.base or {}).get("media") or {})}
+    jobs = [(x["subject"], x.get("english") or "", x.get("alt") or x["subject"]) for x in plan]
+    t0 = time.monotonic()
+    for i, j in enumerate(jobs):
+        if hooks is not None and hooks.on_step_start:
+            hooks.on_step_start(i, "find_images", {"query": j[0]})
+    got = _search_all(jobs, _finder(mode, agent, {"kind": "code", **work}, lang, until), work, until)
+    for i, (subject, _english, alt) in enumerate(jobs):
+        m = got.get(subject)
+        if m is None:
+            out.steps.append(_step(hooks, i, "find_images", {"query": subject}, t0,
+                                   _t(lang, "aucune image sous licence libre trouvée", "no free-licence picture found"),
+                                   error=_t(lang, "Aucune image sous licence libre", "No free-licence picture")))  # fmt: skip
+            continue
+        name, entry = codemedia.register(work, m, subject, alt)
+        out.found.append((name, entry))
+        out.media[m.id] = work["media"][m.id]
+        out.steps.append(_step(hooks, i, "find_images", {"query": subject}, t0,
+                               f"{name} — {entry.get('credit') or ''}",
+                               info={"file": name, "credit": entry.get("credit") or "", "licence": entry.get("licence")
+                                     or "", "source": entry.get("source") or "", "label": _source_name(m)}))  # fmt: skip
+    out.note = (codemedia.prompt_line(out.found, "en" if lang == "en" else "fr") if out.found
+                else codemedia.NONE_FOUND["en" if lang == "en" else "fr"])  # fmt: skip
+    if out.found:
+        ctx.emit({"type": "canvas_media", "aid": p.aid, "media": [e for _, e in out.found]})
+    return out
+
+
+def _place_unused(files: list[dict], pics: CodePictures, doc: dict) -> list[dict]:
+    """A picture Bird found that the patch did not use goes under the heading that names its subject (h2-h4 or a
+    card title), with its alt text; one no heading names is left out (and not credited)."""
+    from birds.canvas import code as codefiles
+    from birds.canvas import codemedia
+
+    text_all = "\n".join(f["text"] for f in files)
+    out = [dict(f) for f in files]
+    html_files = [f for f in out if f.get("lang") == "html"]
+    for name, e in pics.found:
+        if name in text_all or not html_files:
+            continue
+        subject = str(e.get("query") or "")
+        if not subject:
+            continue
+        pat = re.compile(r"(<(h[2-4])\b[^>]*>(?:(?!</\2>)[\s\S]){0,200}?" + re.escape(subject[:60])
+                         + r"[\s\S]{0,120}?</\2\s*>)", re.I)  # fmt: skip
+        for f in html_files:
+            m = pat.search(f["text"])
+            if m:
+                alt = codemedia.html.escape(str(e.get("alt") or subject)[:160], quote=True)
+                img = (f'\n<img class="bird-pic" src="{name}" alt="{alt}" loading="lazy" '
+                       'style="display:block;width:100%;height:auto;aspect-ratio:3/2;object-fit:cover;'
+                       'border-radius:12px;margin:.5rem 0 .75rem">')
+                f["text"] = f["text"][: m.end()] + img + f["text"][m.end():]
+                text_all += name
+                break
+    _ = codefiles  # the entry file keeps its place
+    return out
+
+
+def guard_code_pictures(ctx, p: turn.Plan, doc: dict, run, words: str, history, lang: str, mode: str, agent,
+                        pics: CodePictures, repairs: list[str]) -> None:  # fmt: skip
+    """After a code turn: the pictures Bird found are kept with the new version (unused ones placed under their
+    heading or dropped), every picture address the model made up is replaced by a free picture of what it was meant
+    to show or taken out (``codemedia.scan``), and the credit footer and alt texts are written. Never raises."""
+    from birds.canvas import code as codefiles
+    from birds.canvas import codemedia
+
+    try:
+        base_media = {k: v for k, v in ((p.base or {}).get("media") or {}).items()} if (p.base or {}).get(
+            "kind") == "code" else {}  # fmt: skip
+        doc["media"] = {**base_media, **pics.media}
+        files = codefiles.files_of(doc)
+        said = [str(m.get("content") or "") for m in history or [] if isinstance(m, dict) and m.get("role") == "user"]
+        allowed = codemedia.allowed_urls(words, said, [s.get("url") for s in getattr(run, "sources", None) or []
+                                                       if isinstance(s, dict)],
+                                         [m.get("source") for m in doc["media"].values()])  # fmt: skip
+        have = {f["name"] for f in files} | set(codemedia.assets(doc))
+        bad = codemedia.scan(files, allowed, have)
+        put: dict[str, str] = {}
+        if bad:
+            # what an invented address was meant to show: a picture Bird already found for that subject first
+            known = {str(m.get(k) or "").casefold(): m["file"] for m in codemedia.assets(doc).values()
+                     for k in ("query", "alt") if m.get(k)}  # fmt: skip
+            queries: dict[str, list[str]] = {}
+            for x in bad:
+                q = x["query"].strip()
+                if q and q.casefold() in known:
+                    put[x["url"]] = known[q.casefold()]
+                elif q and (q in queries or len(queries) < codemedia.MAX_GUARDED):
+                    queries.setdefault(q, []).append(x["url"])
+            budget = min(GUARD_IMAGE_SECONDS, max(0.0, ctx.seconds_left() - 25))
+            if queries and budget >= 2:
+                until = time.monotonic() + budget
+                got = _search_all([(q, "", q) for q in queries], _finder(mode, agent, doc, lang, until), doc, until)
+                new = []
+                for q, urls in queries.items():
+                    m = got.get(q)
+                    if m is None:
+                        continue
+                    name, entry = codemedia.register(doc, m, q, q)
+                    new.append(entry)
+                    for u in urls:
+                        put[u] = name
+                if new:
+                    ctx.emit({"type": "canvas_media", "aid": p.aid, "media": new})
+            files = codemedia.apply(files, bad, put)
+            pics.guard = codemedia.report(bad, put, lang)
+            repairs.append(f"invented picture addresses: {len(bad)} ({sum(1 for x in bad if put.get(x['url']))} "
+                           "replaced by a free picture)")  # fmt: skip
+        if pics.found:
+            files = _place_unused(files, pics, doc)
+        files = codemedia.with_credits(files, doc, lang)
+        shown = {m["id"] for m in codemedia.used(files, doc)}
+        doc["media"] = {k: v for k, v in doc["media"].items() if not v.get("file") or k in shown}
+        kit = doc["code"].get("kit")
+        doc["code"] = codefiles.make_code(files)
+        if kit:
+            doc["code"]["kit"] = kit
+        if not doc["media"]:
+            doc.pop("media", None)
+    except Exception:  # noqa: BLE001 - the version as the model wrote it, never a broken turn
+        _LOG.warning("code pictures guard failed", exc_info=True)
+
+
+def code_pictures_said(doc: dict, pics: CodePictures, lang: str) -> str:
+    """The chat's lines about the pictures of the page: which ones, with their credit (the same as the footer)."""
+    from birds.canvas import code as codefiles
+    from birds.canvas import codemedia
+
+    shown = codemedia.used(codefiles.files_of(doc), doc)
+    lines = []
+    if shown and pics.found:
+        n = len(shown)
+        s_ = "s" if n > 1 else ""
+        lines.append(_t(lang, f"{n} image{s_} sous licence libre dans la page, crédit{s_} en bas de page :",
+                        f"{n} free-licence picture{s_} in the page, credit{s_} at the bottom:"))  # fmt: skip
+        for m in shown:
+            credit = str(m.get("credit") or "").strip()
+            lic = str(m.get("licence") or "").strip()
+            if lic and lic not in credit:
+                credit = ", ".join(x for x in (credit, lic) if x)
+            lines.append(f"- {m.get('file')} ({m.get('alt') or m.get('query') or ''}) : {credit}" if lang != "en"
+                         else f"- {m.get('file')} ({m.get('alt') or m.get('query') or ''}): {credit}")  # fmt: skip
+    elif pics.steps and not pics.found:
+        lines.append(_t(lang, "Je n'ai trouvé aucune image sous licence libre pour ces sujets : aucune image n'a été "
+                              "ajoutée (jamais d'adresse inventée).",
+                        "I found no free-licence picture for these subjects: no picture was added (never an invented "
+                        "address)."))  # fmt: skip
+    if pics.guard:
+        lines.append(pics.guard)
+    return "\n".join(lines)
+
+
+def shifted(hooks, k: int) -> dict:
+    """The step hooks of the model's run numbered after the ``k`` steps the harness already showed (the browser
+    keys steps by index)."""
+    if not k:
+        return {}
+    out = {}
+    if hooks.on_step_start:
+        out["on_step_start"] = lambda i, tool, args: hooks.on_step_start(i + k, tool, args)
+    if hooks.on_step_end:
+        out["on_step_end"] = lambda i, step: hooks.on_step_end(i + k, step)
+    return out
+
+
+def reasoning_floor(p: turn.Plan, steps: int) -> str | None:
+    """The least reasoning « Auto » gives a canvas turn the model writes: Faucon (4 000 characters of reasoning,
+    budget-forced, no answer self-check on files) when the harness planned steps for it (pictures searched: they
+    must be placed in the right files), Hirondelle (1 500) for any other edit or creation. Before, a canvas turn ran
+    with no level at all. A bird the person chose is never changed (agent.run: « auto » only)."""
+    if p.mode not in ("patch", "create"):
+        return None
+    return "faucon" if steps else "hirondelle"
+
+
 def pick_kit(agent, words: str, lang: str, ctx=None) -> dict | None:
     """What the code kit gives a new page (codekit.decide: Bird chooses, the keyword rules stand in when it cannot),
     or None for a request that is not a web page (a Python script). Never raises."""
@@ -592,11 +891,20 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
     captured: list[dict] = []
     if p.mode == "create" and p.kind == "code":
         p.kit = pick_kit(agent, words, lang, ctx)  # Bird chooses the template, components and APIs it is shown
+    # « ajoute des images » on a code page: the harness plans and searches the pictures first (steps shown), the
+    # model then places the files it was given; never an address it writes itself (codemedia)
+    pics = CodePictures()
+    if p.mode == "patch" and (p.base or {}).get("kind") == "code" and not p.target and not p.variants:
+        from birds.canvas import codemedia
+
+        if codemedia.wants(words):
+            pics = plan_code_pictures(ctx, p, agent, words, lang, mode, agent.hooks)
     compute = turn.compute_for(p, words, lang)
     if p.variants:
         compute = lambda _text: None  # noqa: E731 - two variants are shown together at the end, not streamed
     stream = turn.Stream(compute, lambda d: emit_doc(ctx, p, d, "stream", lang))
-    hooks = dataclasses.replace(agent.hooks, on_token=stream.feed, on_reset=stream.reset)
+    hooks = dataclasses.replace(agent.hooks, on_token=stream.feed, on_reset=stream.reset,
+                                **shifted(agent.hooks, len(pics.steps)))  # fmt: skip
     # the turn's ordinary tools stay offered on a patch turn too (an edit that was not one still gets its weather);
     # a trained file tool called anyway is captured by the sink and its arguments become the new version
     kind = "code" if (p.base or {}).get("kind") == "code" else p.kind
@@ -612,16 +920,21 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
                            max_tokens=turn.answer_tokens(p),
                            keep_only=set(turn.CODE_TOOLS) if p.kit is not None else None,
                            mode=p.mode, base=p.base)  # fmt: skip
+    a2.cfg.reflexion_floor = reasoning_floor(p, len(pics.steps))
     from birds.harness.llm import EndpointError
 
+    message = turn.turn_message(p, user_sent, lang) + ("\n\n" + pics.note if pics.note else "")
     try:
-        run = a2.run(turn.turn_message(p, user_sent, lang), history=history or None, system=system,
-                     thinking=request.thinking, lang=lang, request_text=words, attached=attached, tz=request.tz)  # fmt: skip
+        run = a2.run(message, history=history or None, system=system, thinking=request.thinking, lang=lang,
+                     request_text=words, attached=attached, tz=request.tz,
+                     reflexion=getattr(request, "reflexion", None))  # fmt: skip
     except EndpointError:
         if stream.doc is not None:
             emit_doc(ctx, p, None, "abort", lang)  # the snapshot streamed so far is not left as the result
         raise  # the backend answers from the cards already shown, or reports the error
     stream.flush()
+    if pics.steps:
+        run.steps = list(pics.steps) + list(run.steps or [])
     text = str(run.answer or "") if run.stop_reason in ("answer", "length", "repetition") else ""
     repairs: list[str] = []
     before = after = ""
@@ -721,6 +1034,7 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
         waiting = blanked = 0
     if kind == "code":
         tidy_code(p, doc, lang, repairs)
+        guard_code_pictures(ctx, p, doc, run, words, history, lang, mode, agent, pics, repairs)
     change = label = ""
     if p.mode == "patch" and kind in ("deck", "doc"):
         settled_doc = turn.settle_patch(p, doc, words, lang)
@@ -750,6 +1064,8 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
                                 version=version, changes=changes, change=change)  # fmt: skip
     if p.mode == "create" and (run.grounding or {}).get("status") in ("none", "unavailable"):
         run.answer += _research_line({"research": run.grounding}, lang)  # the harness says it, not the model
+    if kind == "code" and (said := code_pictures_said(doc, pics, lang)):
+        run.answer += "\n\n" + said
     if settled is not None and settled[1]:
         # really left undone after the second try: say which file and in what state, never « la fin peut manquer »
         lg = turn._lang2(lang)
