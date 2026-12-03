@@ -114,6 +114,21 @@ CHAT_TIMEOUT = {"fr": "Ce tour a dépassé le temps prévu : Bird l'a arrêté. 
 _ChartCell = Annotated[str, Field(max_length=80)] | float | int | None
 
 
+class DataSourceIn(BaseModel):
+    """Where an open-data chart's figures come from (stats.py, finance.py ``data_source``), sent back with it so an
+    edit keeps its source line and licence; checked again against the providers' own hosts (chartedit.data_source)."""
+
+    # every field at most 300 (app.js sentSource slices to 300): a longer label never turns the whole message away
+    label: str | None = Field(default=None, max_length=300)  # none: chartedit.data_source drops the line
+    dataset: str | None = Field(default=None, max_length=300)
+    url: str | None = Field(default=None, max_length=300)
+    license: str | None = Field(default=None, max_length=300)
+    license_url: str | None = Field(default=None, max_length=300)
+    updated: str | None = Field(default=None, max_length=300)
+    subtitle: str | None = Field(default=None, max_length=300)
+    note: str | None = Field(default=None, max_length=300)
+
+
 class ChartIn(BaseModel):
     """The chart an answer showed (answer.charts[0]), sent back with that answer so a follow-up (« Trie par valeur »,
     « Ajoute une série : … ») edits its rows; checked again by birds.harness.followup.previous_chart."""
@@ -129,10 +144,7 @@ class ChartIn(BaseModel):
         max_length=12)]]] | None = None  # fmt: skip
     horizontal: bool | None = None
     version: int | None = Field(default=None, ge=1, le=999)
-    # a public series' source line (get_statistics): « en barres » under it keeps its source and licence; the keys
-    # are filtered again by birds.harness.chartedit (DATA_SOURCE_KEYS)
-    data_source: dict[Annotated[str, Field(max_length=16)], Annotated[str, Field(max_length=300)]] | None = Field(
-        default=None, max_length=8)  # fmt: skip
+    data_source: DataSourceIn | None = None  # an official series: its provider, kept through an edit (audit 4)
 
 
 class Message(BaseModel):

@@ -96,6 +96,6 @@ def test_the_first_frame_is_in_the_browsers_language(client):
 def test_a_holiday_named_by_its_date_is_not_followed_by_the_same_date(client):
     # review of audit 4: « Les premiers : 1er janvier (1er janvier 2026) » read twice the same day
     fr = _answer(client, "Combien de jours fériés en 2026 ?")
-    assert "1er janvier (jeudi)" in fr["content"], fr["content"]
+    assert "jeudi 1er janvier" in fr["content"], fr["content"]  # as in month mode (data audit 4)
     assert "1er janvier (1er janvier" not in fr["content"] and "1er mai (1er mai" not in fr["content"]
-    assert "Lundi de Pâques (6 avril 2026)" in fr["content"] or "lundi de Pâques (6 avril 2026)" in fr["content"]
+    assert "Lundi de Pâques (lundi 6 avril)" in fr["content"], fr["content"]

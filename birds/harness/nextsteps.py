@@ -833,10 +833,11 @@ DEMO = {
             ("Fais-en un graphique", "Fais un graphique de ce tableau."),
             ("Trie par coût", "Trie le tableau par coût décroissant."),
         ],
+        # built from the recorded answer (the energy of small models), never the passe-partout « Compare avec une
+        # autre source » followups.js forbids; each one a version the demo really makes (audit 4)
         "search": [
-            ("Approfondis le point 1", "Approfondis le point 1 de ta réponse."),
-            ("Compare avec une autre source", "Compare avec une autre source."),
-            ("Fais-en une note", "Fais-en une note de synthèse."),
+            ("Fais-en une note", "Fais une note de synthèse sur la consommation d'énergie des petits modèles"),
+            ("Fais-en une présentation", "Fais une présentation sur la consommation d'énergie des petits modèles"),
         ],
         "chart": [
             ("En camembert", "Mets ce graphique en camembert."),
@@ -866,9 +867,8 @@ DEMO = {
             ("Sort by cost", "Sort the table by cost, highest first."),
         ],
         "search": [
-            ("Dig into point 1", "Dig into point 1 of your answer."),
-            ("Compare with another source", "Compare with another source."),
-            ("Turn it into a note", "Turn it into a summary note."),
+            ("Turn it into a note", "Write a document about the energy use of small models"),
+            ("Turn it into a deck", "Make a deck about the energy use of small models"),
         ],
         "chart": [
             ("As a pie chart", "Show this chart as a pie chart."),
@@ -961,6 +961,37 @@ def _step_fits(prompt: str, need: str, doc: dict | None, words: str, label: str 
         hit = [b for b in doc.get("blocks") or [] if any(re.search(rf"\b{n}\b", _fold(b.get("title"))) for n in names)]
         return bool(hit) and not any(p.get("t") == "cards" for b in hit for p in b.get("parts") or [])
     return True
+
+
+_TIME_LABEL = re.compile(r"^(?:\d{4}(?:[-/ ]?(?:T[1-4]|S[12]|Q[1-4]|\d{1,2}))?|(?:T[1-4]|S[12]|Q[1-4]) \d{4}|"
+                         r"[A-Za-zéû]{3,9}\.? \d{4})$")
+
+
+def demo_chart(chart: dict | None, lang: str = "fr") -> list[dict]:
+    """The demo's next steps under a chart, read from the chart itself (audit 4: « En camembert » and « Trie par
+    valeur » under a 2010-2025 series were both dropped by the page, followups.breaksTimeline, so the chart starter
+    ended with no next step). A series over time: the other kind of line or bars, a series in a colour; categories:
+    the pie and the sort. Each one an edit the chart edit code really makes (chartedit.parse_edit)."""
+    if not isinstance(chart, dict) or not chart.get("rows"):
+        return [{"label": a, "prompt": b} for a, b in DEMO["en" if lang == "en" else "fr"]["chart"]]
+    en = lang == "en"
+    labels = [str(r[0]) for r in chart["rows"] if r]
+    over_time = len(labels) >= 2 and all(_TIME_LABEL.match(x.strip()) for x in labels)
+    if not over_time:
+        return [{"label": a, "prompt": b} for a, b in DEMO["en" if en else "fr"]["chart"]]
+    out = []
+    if chart.get("type") == "line":
+        out.append(("As bars", "Show this chart as bars.") if en else ("En barres", "Passe ce graphique en barres."))
+    else:
+        out.append(("As a line", "Show this chart as a line chart.") if en else
+                   ("En courbe", "Passe ce graphique en courbe."))
+    painted = ((chart.get("colors") or {}).get("series") or {}) if isinstance(chart.get("colors"), dict) else {}
+    series = [str(c) for c in (chart.get("columns") or [])[1:] if painted.get(str(c)) != "green"]  # not done again
+    if series:
+        name = series[-1]
+        out.append((f"{name} in green", f"Colour {name} green.") if en else
+                   (f"{name} en vert", f"Mets {name} en vert."))
+    return [{"label": a, "prompt": b} for a, b in out]
 
 
 def demo(kind: str, lang: str = "fr", doc: dict | None = None, words: str = "") -> list[dict]:

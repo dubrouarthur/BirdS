@@ -174,6 +174,48 @@ def parse_memo_chart(text: str) -> dict | None:
     return spec
 
 
+def _provider_hosts() -> set[str]:
+    """The hosts of the open-data providers the chart tools cite (stats.py, finance.py): the only ones a chart sent
+    back by the page may name as its source (a page cannot make a figure « official » by naming a source)."""
+    from urllib.parse import urlsplit
+
+    from birds.harness.tools.opendata import finance, sources
+
+    hosts: set[str] = set()
+
+    def walk(v):
+        if isinstance(v, str) and v.startswith("https://"):
+            hosts.add(urlsplit(v).hostname or "")
+        elif isinstance(v, dict):
+            for x in v.values():
+                walk(x)
+
+    for mod in (sources, finance):
+        for name, v in vars(mod).items():
+            if name.isupper():
+                walk(v)
+    hosts.discard("")
+    return hosts
+
+
+def data_source(raw) -> dict | None:
+    """The data_source of a chart sent back by the page, kept only when it names one of the providers' own pages
+    (https, a known host) with a label: the edited version then keeps its source line and licence (audit 4: the
+    World Bank series became « Chiffres fournis par Bird, non vérifiés » after « Passe en barres »)."""
+    from urllib.parse import urlsplit
+
+    if not isinstance(raw, dict) or not isinstance(raw.get("label"), str) or not raw["label"].strip():
+        return None
+    url = str(raw.get("url") or "")
+    if not url.startswith("https://") or (urlsplit(url).hostname or "") not in _provider_hosts():
+        return None
+    out = {k: str(raw[k])[:300] for k in DATA_SOURCE_KEYS if isinstance(raw.get(k), str) and raw[k].strip()}
+    lic = out.get("license_url", "")
+    if lic and not lic.startswith("https://"):
+        out.pop("license_url")
+    return out
+
+
 def previous_chart(history: list[dict] | None) -> dict | None:
     """The chart the previous answer showed, with where its numbers came from; None otherwise. Its rows are the
     structured chart the app sends back with that answer (birds.harness.followup.previous_chart: every row, never
@@ -192,12 +234,8 @@ def previous_chart(history: list[dict] | None) -> dict | None:
         raw = last["chart"]
         if raw.get("source") in ("request", "file", "web", "data", "example", "answer", "model"):
             spec["source"] = raw["source"]
-        ds = raw.get("data_source")
-        if spec.get("source") == "data" and isinstance(ds, dict):
-            # the public series' own source line (get_statistics), sent back by the app: kept on the next version
-            keep = {k: str(ds[k])[:300] for k in DATA_SOURCE_KEYS if isinstance(ds.get(k), str) and ds[k].strip()}
-            if keep.get("label"):
-                spec["data_source"] = keep
+        if spec.get("source") == "data" and (ds := data_source(raw.get("data_source"))):
+            spec["data_source"] = ds  # its provider, licence and dataset: the next version keeps its source line
         # the state the app sends with it (app.js m.chart), checked: palette keys on labels and series it has
         colors = raw.get("colors") if isinstance(raw.get("colors"), dict) else {}
         for kind, names in (("points", {str(r[0]) for r in spec["rows"]}), ("series", set(spec["columns"][1:]))):
@@ -447,6 +485,10 @@ def edit_chart(args: dict, ctx) -> str:
     spec, changes = apply_edit(prev, args, ctx.lang, ctx.request)
     spec = {"id": f"c{len(ctx.charts) + 1}", **spec}
     ctx.charts.append(spec)
+    if (spec.get("data_source") or {}).get("url"):  # an official series: the answer cites its provider again
+        from birds.harness.tools.opendata import http
+
+        http.cite(ctx, spec["data_source"]["url"])
     ctx.step_info = {"chart": spec["id"], "values": len(spec["rows"]), "series": len(spec["columns"]) - 1,
                      "type": spec["type"], "version": spec["version"], "edits": changes}  # fmt: skip
     return (

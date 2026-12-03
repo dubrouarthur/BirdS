@@ -872,7 +872,9 @@ class DemoBackend:
                 words = next((str(m.get("content") or "") for m in reversed(request.messages)
                               if m.get("role") == "user"), "")  # fmt: skip
                 items = seen[-1]["demo_next"] if kind == "own" else (
-                    nextsteps.demo(kind, lang, shown, words) if kind in ("deck", "doc") else nextsteps.demo(kind, lang))
+                    nextsteps.demo(kind, lang, shown, words) if kind in ("deck", "doc") else
+                    nextsteps.demo_chart((seen[-1].get("charts") or [None])[0], lang) if kind == "chart" else
+                    nextsteps.demo(kind, lang))  # fmt: skip
                 ctx.emit({"type": "suggestions", "items": items, "source": "demo"})
 
     def _run(self, request: ChatRequest, ctx: RunContext) -> None:
@@ -1950,7 +1952,30 @@ class _DemoRun:
                            " Note: " + ", ".join(x["label"] for x in ev["warnings"]) + ".")  # fmt: skip
         self.finish(text, widgets=[ev] if ev else [])
 
+    # what the recorded web search is about: a request sharing none of these words is not answered with it (audit 4:
+    # « les batteries sodium-ion » showed « Recherche web · consommation énergie petits modèles de langage »)
+    SEARCH_RECORDED = ("consommation énergie électricité petits modèles langage IA requête mesure "
+                       "energy power electricity small language models AI request measure")
+
     def scenario_search(self) -> None:
+        last = own_words(next((m["content"] for m in reversed(self.req.messages) if m["role"] == "user"), ""))
+        if not subject_words(last) & subject_words(self.SEARCH_RECORDED):
+            self.think("Cette recherche n'est pas dans l'enregistrement de la démo : je le dis, sans inventer de source.",
+                       "This search is not in the demo recording: I say so, without making up a source.")  # fmt: skip
+            self.finish(
+                self.t("Cette recherche ne fait pas partie de l'enregistrement de démonstration. Avec le vrai modèle, "
+                       "Bird cherche sur le web en direct, lit les pages les plus pertinentes et cite chacune de ses "
+                       "sources.",
+                       "This search is not part of the demo recording. With the real model, Bird searches the web "
+                       "live, reads the most relevant pages and cites each of its sources."),  # fmt: skip
+                next_steps=[
+                    self.t(("Énergie des petits modèles", "Cherche sur le web la consommation d'énergie des petits "
+                            "modèles de langage"), ("Energy of small models", "Search the web for the energy use of "
+                            "small language models")),
+                    self.t(("C'est quoi l'Unesco ?", "C'est quoi l'Unesco ?"), ("What is Unesco?", "What is Unesco?")),
+                ],
+            )
+            return
         self.think(
             "Il faut des sources. Je cherche, je lis la page la plus pertinente, puis je cite.",
             "Sources are needed. I search, read the most relevant page, then cite.",
@@ -2556,7 +2581,10 @@ class _DemoRun:
         info = {"chart": "c1", "version": spec["version"], "edits": changes}
         self.ctx.emit(step_event(index, "edit_chart", shown, "done", summary, time.monotonic() - start, info=info))
         comment = chartedit.describe(spec, self.lang)  # what changed, from the new version itself
-        self.finish(comment, charts=[spec])  # its chips: the chart's own (followups.js), as live
+        ds = spec.get("data_source") or {}
+        cited = [{"n": 1, "title": ds["label"] + (f" ({ds['dataset']})" if ds.get("dataset") else ""), "url": ds["url"]}
+                 ] if ds.get("url") else []  # an official series keeps its source, as live (chartedit.edit_chart)
+        self.finish(comment, charts=[spec], sources=cited)  # its chips: the chart's own (followups.js), as live
 
     def scenario_xss(self) -> None:
         self.pause(0.2)
