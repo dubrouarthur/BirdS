@@ -1,0 +1,152 @@
+{
+ "generator": "birds.synth.preference_v2 v2",
+ "source": "bird_pref_v2",
+ "license": "apache-2.0",
+ "seed": 0,
+ "n_requested": 6000,
+ "generation": {
+  "tried": 43863,
+  "kept": 5436,
+  "rejected": {
+   "hallucinated_result:rejected does not show hallucinated_result (shows [])": 4
+  },
+  "duplicates": 37554
+ },
+ "dropped": {
+  "bench_phrasing": 45
+ },
+ "bench_phrasings_checked": 1941,
+ "bench_hashes_checked": 0,
+ "train": {
+  "pairs": 4470,
+  "by_failure": {
+   "brand_base_model": 280,
+   "brand_hardware": 188,
+   "brand_self_deprecation": 295,
+   "chips_repeat": 220,
+   "citation_missing": 350,
+   "false_trigger": 92,
+   "filler": 249,
+   "hallucinated_result": 655,
+   "invalid_args": 606,
+   "invented_url": 294,
+   "missed_tool": 447,
+   "wrong_language": 344,
+   "wrong_tool": 450
+  },
+  "by_lang": {
+   "en": 1797,
+   "fr": 2673
+  },
+  "thinking": 512,
+  "families": 344
+ },
+ "dev": {
+  "pairs": 921,
+  "by_failure": {
+   "brand_base_model": 51,
+   "brand_hardware": 36,
+   "brand_self_deprecation": 53,
+   "chips_repeat": 80,
+   "citation_missing": 70,
+   "false_trigger": 20,
+   "filler": 51,
+   "hallucinated_result": 125,
+   "invalid_args": 111,
+   "invented_url": 66,
+   "missed_tool": 92,
+   "wrong_language": 76,
+   "wrong_tool": 90
+  },
+  "by_lang": {
+   "en": 338,
+   "fr": 583
+  },
+  "thinking": 90,
+  "families": 63
+ },
+ "dev_families": [
+  "brand-base-fr3",
+  "brand-disclaimer-nt-entreprise-def",
+  "brand-disclaimer-nt-feedback",
+  "brand-disclaimer-nt-lieu-metaphore",
+  "brand-disclaimer-nt-slides-conseil",
+  "brand-disclaimer-nt-tableau-texte",
+  "brand-energy_train-fr1",
+  "brand-hardware-en1",
+  "brand-install-en0",
+  "brand-install-fr1",
+  "brand-who-en2",
+  "brand-who-en5",
+  "brand-who-fr4",
+  "chips-ch-cr",
+  "chips-che-resume",
+  "cite-fx-f3",
+  "cite-fx-fe4",
+  "cite-weather-w4",
+  "cite-weather-w5",
+  "cite-weather-we3",
+  "cite-web-aide-miss",
+  "cite-web-effectif-miss",
+  "decision-company-c2",
+  "decision-fx-fe2",
+  "decision-places-pl1",
+  "decision-read_page-rp1",
+  "decision-read_page-rp3",
+  "decision-read_page-rpe2",
+  "decision-weather-w2",
+  "decision-weather-w4",
+  "fakelookup-nt-ht-ttc",
+  "fakelookup-nt-meteo-marches",
+  "filler-filler-nt-charte",
+  "filler-filler-nt-objet-mail",
+  "filler-filler-nt-relecture",
+  "filler-filler-nt-siren-siret",
+  "filler-fx-f4",
+  "filler-fx-fe1",
+  "filler-fx-fe3",
+  "filler-loan-p1",
+  "filler-loan-pe2",
+  "filler-weather-w4",
+  "filler-web-version-hit",
+  "fx-f4",
+  "fx-fe2",
+  "lang-nt-meteo-marches",
+  "lang-results-en-version",
+  "lang-weather-w5",
+  "lang-weather-we3",
+  "notool-nt-calcul-simple",
+  "notool-nt-climat-meteo",
+  "notool-nt-lieu-metaphore",
+  "notool-nt-pomodoro",
+  "notool-nt-tva",
+  "toolerror-convert_currency-down",
+  "toolerror-get_weather-busy",
+  "url-effectif-image",
+  "url-version-image",
+  "url-version-link2",
+  "weather-w1",
+  "weather-we3",
+  "web-prix-miss",
+  "web-salon-miss"
+ ],
+ "family_overlap_train_dev": [],
+ "files": {
+  "pairs_train.jsonl": {
+   "rows": 4470,
+   "sha256": "c12b218fb95ae988857fcfd028f8538301a05c9676c779a4a924aa403931e79c"
+  },
+  "pairs_dev.jsonl": {
+   "rows": 921,
+   "sha256": "b3b8353f3a68319a296ac8c6dcc968385952df4450471e8985c45e2f335752ef"
+  },
+  "sft_chosen.jsonl": {
+   "rows": 4470,
+   "sha256": "9b6c3e6a5facfff12ae893d708ece6364cc8a2bf761035dc4cc6c32c5856afdc"
+  },
+  "sample.jsonl": {
+   "rows": 39,
+   "sha256": "c4c5921382db8731f5ba410371b06e20c8bd059fa9e92167c6e5c5201a3a5947"
+  }
+ }
+}

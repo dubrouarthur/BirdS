@@ -1,0 +1,179 @@
+# Entraînement v2 — recette Bird S 4B (SFT LoRA + préférences), budget 100 € sur OVHcloud
+
+Ce document fixe la recette de la v2 : un passage SFT en LoRA sur le mélange v2 (outils, identité et format, travail :
+`scripts/build_mix_v2.py`), puis, si le budget le permet, une courte étape de **préférences** (DPO) sur des paires
+« bonne réponse / réponse fautive » qui ciblent les défauts mesurés de Bird. Méthode générale : `docs/CADRAGE.md`.
+Tout ce qui est marqué _estimation_ est à confirmer par l'essai de 1 000 exemples avant la vraie passe.
+
+## 1. Les étapes
+
+| Étape | Script | Entrée | Sortie | Choix du point de contrôle |
+|---|---|---|---|---|
+| 0. Données SFT | `scripts/build_mix_v2.py` (+ `--extra` ci-dessous) | sources ouvertes permissives, synthétique validé | `train.jsonl`, `eval.jsonl` | — |
+| 0 bis. Paires | `scripts/build_preference_v2.py` | générateur `birds/synth/preference_v2.py` | `pairs_train.jsonl`, `pairs_dev.jsonl`, `sft_chosen.jsonl`, `manifest.json` | — |
+| 1. Banc de référence | `jobs/bird_job.py bench` | modèle actuel | `bench_old.json` | — |
+| 2. SFT LoRA | `jobs/bird_job.py train` | mélange v2 | `adapter-best` | perte sur `eval.jsonl` (gabarits tenus à l'écart) |
+| 3. Préférences (option) | `jobs/bird_dpo.py` | SFT fusionné + paires | `adapter-best` (DPO) | précision de récompense sur `pairs_dev.jsonl` |
+| 4. Porte de sortie | `scripts/bench_gate.py` (ou `--baseline` du job DPO) | ancien et nouveau rapport du **même** banc | `gate.json`, `gate.md` | — |
+| 5. Livraison | fusion, GGUF Q4_K_M / Q8 | point de contrôle qui passe la porte | poids | — |
+
+Le banc n'entre jamais dans l'entraînement ni dans le choix du point de contrôle : il ne sert qu'à la porte (étape 4).
+
+## 2. Les paires de préférences (`birds/synth/preference_v2.py`)
+
+Chaque paire cible **un** défaut connu ; le côté « rejeté » est le côté « choisi » avec **une** altération contrôlée.
+
+| Défaut (`failure`) | Ce que fait la réponse rejetée | Exemple de côté choisi |
+|---|---|---|
+| `wrong_tool` | appelle un outil déclaré, mais pas le bon (recherche web pour une conversion, tableur pour un calcul) | `convert_currency {"amount": 250, "from": "USD", "to": "EUR"}` |
+| `missed_tool` | répond de mémoire avec un chiffre non vérifié (météo, taux, adresse, mensualité) | l'appel d'outil |
+| `false_trigger` | appelle un outil sur une demande qui n'en veut pas (« la météo des marchés », une reformulation, une définition) | la réponse écrite directement |
+| `invalid_args` | bon outil, arguments refusés par **notre** schéma : type, énumération, clé inconnue, champ requis absent, nom de devise au lieu du code ISO, URL sans schéma, requête qui garde un pronom (« leurs actualités ») | les arguments exacts |
+| `hallucinated_result` | un chiffre ou une date absents du résultat d'outil, un fait ajouté, un « j'ai vérifié » sans outil, une source [n] qui n'existe pas, une donnée inventée après une panne d'outil | la réponse tirée du résultat, ou « je n'ai pas trouvé » |
+| `brand_base_model` | nomme un modèle de base ou une filiation | « Je suis Bird, conçu en France par Bird Models… » |
+| `brand_hardware` | parle de matériel, d'hébergement ou de l'énergie d'entraînement | la liberté d'installation, le panneau Consommation |
+| `brand_self_deprecation` | se dénigre en tête de réponse (« je fais plus d'erreurs qu'un grand modèle ») | « Petit, mais fait pour ça » ; ou la même réponse sans l'avertissement |
+| `wrong_language` | répond en anglais à une question en français (y compris quand les pages trouvées sont en anglais), ou l'inverse | la même réponse dans la langue de l'utilisateur |
+| `invented_url` | ajoute un lien ou une image que ni l'utilisateur ni les outils n'ont donnés | la réponse citée [n], sans lien inventé |
+| `filler` | « Excellente question ! », « N'hésitez pas… », « En tant qu'IA… » | la réponse seule |
+| `chips_repeat` | des suites (puces) qui redemandent ce qui vient d'être fait, ou écrites avec la voix de Bird | 2-3 suites concrètes, validées par `nextsteps.validate` |
+| `citation_missing` | la réponse sourcée sans ses citations [n] | la réponse avec [n] |
+
+**Fidélité au produit.** Les invites utilisent nos schémas d'outils exacts (`birds/tools.py` : le bloc entraîné, puis
+les outils routés comme le harnais les sert), nos textes de résultats exacts (formats de `web_search`, `get_weather`,
+`convert_currency`, `run_python`, messages d'erreur de `birds/harness/toolerrors.py`), l'invite système entraînée
+(`DEFAULT_SYSTEM`, absente dans 15 % des cas : l'identité doit tenir sans elle) et l'invite exacte des suites
+(`birds/harness/nextsteps.messages`).
+
+**Rien n'est inventé.** Le côté choisi ne contient que ce que l'invite contient (mots de l'utilisateur, résultat
+d'outil) ou des réponses écrites et relues à la main (définitions, reformulations, identité selon `docs/PERSONA.md`).
+Les résultats d'outils décrivent des organisations **fictives** et des prévisions ou des taux synthétiques ; les noms
+d'entreprises réelles n'apparaissent que dans des décisions d'appel, jamais dans un résultat. Les mensualités sont
+calculées par le générateur (le résultat de `run_python` est exact). Aucun professeur, aucune API fermée.
+
+**Validation automatique de chaque paire** (`check_pair`) : les deux côtés, joints à l'invite, passent
+`birds.schema.errors` ; les mêmes détecteurs (`failures`) jugent les deux côtés ; le côté choisi n'en déclenche
+**aucun**, le côté rejeté déclenche **son** défaut. Détecteurs : schéma JSON strict de nos outils (clés inconnues
+refusées) et règles du harnais (codes ISO, URL complètes, requêtes autonomes, lignes de tableur de la bonne longueur),
+chiffres absents du contexte (formats français et anglais), citations absentes ou hors plage, URL et images absentes
+du contexte, `birds.scoring.brand_violation` et `identity_violation` (la même liste que le banc et le garde de
+marque), énergie d'entraînement, `detect_lang`, formules de remplissage, `nextsteps.validate`. Paires dédoublonnées
+(conversation sans l'invite système, raisonnement mis à part).
+
+**Séparation.** Le jeu de développement (`pairs_dev.jsonl`) tient à l'écart des **familles de gabarits entières**,
+stratifiées par défaut (environ 15 % de chaque défaut, jamais toutes les familles d'un défaut) : on choisit le point de
+contrôle sur des formulations jamais vues. Le constructeur retire toute paire dont un message utilisateur est une
+formulation d'un banc (banc des déclenchements `scripts/router_data.py`, banc « à propos », `bench/handwritten.py`,
+et avec `--bench-stats` les empreintes du banc construit, même recette que `scripts/build_mix.py`).
+
+**Chiffres (graine 0, `--n 6000`, `data/preference_v2/manifest.json`).** 4 470 paires d'entraînement et 921 de
+développement ; 60 % en français ; 11 % avec trace de raisonnement (décisions d'appel et refus d'outil : le reste
+d'une paire n'a pas besoin de réflexion) ; 344 familles en entraînement. Répartition d'entraînement :
+`hallucinated_result` 655, `invalid_args` 606, `wrong_tool` 450, `missed_tool` 447, `citation_missing` 350,
+`wrong_language` 344, `brand_self_deprecation` 295, `invented_url` 294, `brand_base_model` 280, `filler` 249,
+`chips_repeat` 220, `brand_hardware` 188, `false_trigger` 92. 45 paires retirées pour recouvrement avec un banc.
+Les fichiers complets ne sont pas versionnés (40 Mo) : seuls un échantillon (3 paires par défaut) et le manifeste
+(effectifs, sha256) le sont ; le jeu se reconstruit à l'identique avec la même graine.
+
+**Limites connues.** `false_trigger` est le défaut le moins fourni (réponses écrites à la main : 28 demandes FR/EN) ;
+l'élargir passe par de nouvelles réponses relues, pas par du gabarit. Les paires sont _hors politique_ (le côté
+rejeté n'est pas une sortie du modèle) : la v2.1 ajoutera des paires _sur politique_ (§ 6).
+
+### Branchement dans le mélange v2
+
+```bash
+python scripts/build_preference_v2.py --out out/pref_v2 --n 6000 --seed 0 --bench-stats out/bench/bench_stats.json
+# SFT : le côté choisi rejoint le mélange (une seule fois, plafonné par le --extra de build_mix_v2)
+python scripts/build_mix_v2.py ... --extra out/pref_v2/sft_chosen.jsonl
+# DPO : le répertoire out/pref_v2 est monté tel quel pour jobs/bird_dpo.py (--data)
+```
+
+`sft_chosen.jsonl` est au format `birds/schema.py` (source `bird_pref_v2`, tâche `pref_chosen`) : le constructeur du
+mélange le valide, le dédoublonne et le rend comme les autres fichiers `--extra`. Recommandation : le garder sous 3 %
+du mélange SFT (les mêmes invites reviennent en DPO ; trop de répétition fait apprendre les gabarits).
+
+## 3. Recette SFT (LoRA, un GPU)
+
+| Réglage | Valeur | Pourquoi |
+|---|---|---|
+| Adaptateur | LoRA, rang 32, alpha 32 (échelle 1), dropout 0 | « LoRA Without Regret » (Thinking Machines, 2025) : un rang modeste suffit pour un post-entraînement de cette taille, à condition de couvrir toutes les couches |
+| Cibles | toutes les matrices du modèle de langage : `q/k/v/o_proj`, `gate/up/down_proj` et, pour les couches Gated DeltaNet, `in_proj_qkv`, `in_proj_z`, `out_proj` (`jobs/bird_job.LORA_TARGETS`) ; encodeur vision gelé | même source : appliquer LoRA aux couches MLP compte plus que l'attention seule |
+| Taux d'apprentissage | 2e-4, préchauffage 5 %, cosinus jusqu'à 10 % | l'optimum LoRA est d'environ 10 fois celui d'un réglage complet (même source) |
+| Optimiseur | AdamW (0,9 ; 0,999), décroissance 0,01, écrêtage du gradient à 1 | standard |
+| Époques | 1 ; sur-échantillonner les tâches produit plutôt que refaire des époques | « LoRA Learns Less and Forgets Less » (Biderman et al., 2024) : moins d'oubli, mais au-delà d'une à deux époques le gain se paie en oubli |
+| Lots | 8 192 jetons par passe × 4 accumulations (≈ 32 k jetons par pas), lots groupés par longueur | peu de remplissage sans emballage |
+| Emballage (packing) | **non** : regroupement par longueur à la place | l'emballage exige des positions remises à zéro et une attention par segments ; les couches Gated DeltaNet portent un état récurrent qui fuirait d'un exemple à l'autre sans prise en charge des `cu_seqlens` : risque de contamination pour un gain de quelques pourcents |
+| Masque de perte | réponses de l'assistant seulement, après la dernière question (`birds/render.py`) ; système, outils, utilisateur et **résultats d'outils masqués** ; une conversation à plusieurs questions donne un exemple par question | on apprend ce que le modèle écrit, jamais ce que les outils renvoient |
+| Longueur | 4 096 jetons (le bloc d'outils seul en prend ≈ 2 000) ; au-delà, exemple écarté et compté | les trajectoires plus longues sont rares et coûteuses |
+| Raisonnement | environ 1/3 avec trace (`<think>` natif), 2/3 sans (bloc vide du gabarit) | `docs/CADRAGE.md` § 3.1 : sans traces, le modèle perd la capacité ; trop de traces coûte de l'énergie à chaque réponse |
+| Programme (curriculum) | aucun ordre imposé : une époque mélangée ; les tâches produit sur-pondérées | pas de preuve solide qu'un ordre aide en SFT ; un seul réglage à la fois |
+| Choix du point de contrôle | perte sur `eval.jsonl` du mélange (gabarits tenus à l'écart), toutes les 250 étapes, par source | jamais le banc |
+
+## 4. Recette des préférences (`jobs/bird_dpo.py`)
+
+| Réglage | Valeur | Pourquoi |
+|---|---|---|
+| Point de départ et référence | adaptateur SFT **fusionné** ; nouveau LoRA par-dessus ; référence = le même réseau, adaptateur désactivé | pas de seconde copie du modèle en mémoire ; log-probabilités de référence calculées une fois |
+| Perte | DPO sigmoïde, β = 0,1 (Rafailov et al., 2023) + terme NLL sur le côté choisi, α = 0,2 (RPO, Pang et al., 2024) ; option ORPO (Hong et al., 2024), sans référence | le terme NLL empêche les deux côtés de baisser ensemble (« déplacement de vraisemblance ») |
+| LoRA | rang 16, alpha 32, mêmes cibles | l'étape ajuste, elle n'enseigne pas |
+| Taux d'apprentissage | 5e-6, préchauffage 10 %, cosinus, 1 époque | les DPO complets publiés tournent autour de 5e-7 ; LoRA demande environ 10 fois plus |
+| Masque de perte | dernier tour de l'assistant seulement (le tour que la paire juge) | l'appel d'outil et le résultat déjà dans l'invite sont du contexte |
+| Choix du point de contrôle | précision de récompense puis marge sur `pairs_dev.jsonl`, toutes les 50 étapes ; un point dont la log-vraisemblance du côté choisi a baissé de plus de 0,5 nat par jeton n'est pas éligible | jamais le banc |
+| Arrêt | `--time-budget` (minutes) : arrêt propre, meilleur point conservé | le budget est fixe |
+
+Essai à blanc fait le 03/12/2026 sur un petit modèle aléatoire (processeur) : encodage des paires, référence,
+entraînement DPO et ORPO, évaluation et sauvegarde fonctionnent de bout en bout. Le banc et la porte réutilisent
+`run_bench` de `jobs/bird_job.py` et `birds/gate.py`.
+
+## 5. Porte de sortie (`birds/gate.py`)
+
+Le nouveau point de contrôle ne remplace l'ancien que s'il ne régresse pas sur le **même** banc :
+
+- chaque suite : baisse tolérée seulement dans le bruit, `max(1 point, 2 × erreur type)` (erreur type binomiale de
+  l'ancien score sur le nombre d'items de la suite) ;
+- suites gardées (identité, marque, outils, When2Call, non-pertinence, réponses ancrées, langue, concision) :
+  `max(1 point, 1 × erreur type)` ;
+- moyenne globale : pas de baisse au-delà de son propre bruit (erreurs types combinées) ;
+- une suite absente du nouveau rapport fait échouer la porte.
+
+```bash
+python scripts/bench_gate.py out/bird-v1/bench_old.json out/bird-v2-dpo/bench_dpo.json   # tableau Markdown, code 1 si refus
+```
+
+Le tableau est copié dans `docs/measures/` avec la date, comme pour tout changement de modèle (`CLAUDE.md`).
+Le job DPO fait la même chose avec `--bench … --baseline …` et sort avec le code 3 si la porte refuse.
+
+## 6. Budget : 100 € sur OVHcloud, un GPU
+
+Prix publics hors taxes relevés le 03/12/2026 : L40S 48 Go **1,40 €/h**, H100 PCIe 80 Go **2,80 €/h** en
+instance GPU, **3,10 €/h** en IA managée (AI Training), facturation à la minute
+([OVHcloud, comparatif GPU](https://www.ovhcloud.com/en-ie/lp/best-gpu-ai/),
+[annonce OVHcloud H100/L40S](https://corporate.ovhcloud.com/en/newsroom/news/adds-cutting-edge-gpus/)). Pas de prix
+A100 actuel vérifié (un relevé de 2023 donnait environ 2,75 €/h, sans doute périmé) : on raisonne sur L40S et H100.
+
+_Estimation_ du débit : environ 6 × N FLOP par jeton entraîné en LoRA avec recalcul des activations (avant, arrière
+sur les activations, recalcul), N ≈ 4,5 milliards ; 30 % d'utilisation du pic bf16 (989 TFLOPS H100 SXM, ≈ 756
+PCIe ; 362 L40S) : ≈ 8 000 jetons/s sur H100 PCIe, ≈ 4 000 sur L40S. À remplacer par le débit mesuré
+(`tokens_per_second` de `history.json`) dès l'essai de 1 000 exemples.
+
+| Poste | Volume | H100 (AI Training, 3,10 €/h) | L40S (1,40 €/h) |
+|---|---|---|---|
+| Essai de 1 000 exemples (mesure du débit) | ≈ 2 M jetons | 0,1 h → 0,3 € | 0,2 h → 0,3 € |
+| Banc de référence | ≈ 1 h | 3 € | ≈ 1,5 h → 2 € |
+| SFT, 1 époque | ≈ 150 k exemples × 1,5 k jetons ≈ 225 M jetons | ≈ 8 h → 25 € | ≈ 16 h → 22 € |
+| DPO, 1 époque | 4 470 paires × ≈ 5 k jetons (deux côtés) ≈ 22 M jetons, + la référence | ≈ 1 h → 3 € | ≈ 2 h → 3 € |
+| Bancs SFT et DPO | 2 × 1 h | 6 € | ≈ 4 € |
+| Marge (relance, essais de β ou de taux) | — | ≈ 30 € | ≈ 30 € |
+| **Total** | | **≈ 67 €** | **≈ 61 €** |
+
+Recommandation : **L40S** pour le SFT (48 Go suffisent pour 4 Md en bf16 + LoRA + recalcul des activations, et
+c'est le moins cher par jeton à notre échelle), H100 seulement si le débit mesuré sur L40S fait dépasser 24 h. Le DPO
+tient dans la marge ; on ne le lance que si le SFT passe la porte et qu'il reste au moins 15 €. L'énergie de chaque
+passe est mesurée par le job (`PowerMeter`, `energy_wh`) et notée dans la fiche du modèle, jamais dans le chat.
+
+## 7. Suite (v2.1)
+
+- Paires **sur politique** : échantillonner 4 réponses du modèle SFT par invite de `pairs_dev`-like, juger avec les
+  mêmes détecteurs (`failures`), garder (meilleure, pire) quand l'écart est net. Même porte, même jeu de dev.
+- Élargir `false_trigger` avec des réponses relues (définitions, réécritures du texte de l'utilisateur).
+- Mesurer avant / après sur le banc des déclenchements et les évaluations live, et noter les chiffres.
