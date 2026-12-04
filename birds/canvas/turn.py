@@ -616,9 +616,9 @@ def chat_text(kind: str, doc: dict, lang: str, before: str = "", after: str = ""
                     else f"Le document est prêt dans le canevas : {what}." if fr
                     else f"The document \"{title}\" is ready in the canvas: {what}." if title
                     else f"The document is ready in the canvas: {what}.")  # fmt: skip
-            tip = ("Cliquez sur un texte pour le modifier ; ✦ sur une section la retravaille (deux variantes au "
-                   "choix). Téléchargez-le en .docx ou en PDF depuis la carte." if fr else
-                   "Click any text to edit it; ✦ on a section rewrites it (two variants to choose from). Download "
+            tip = ("Cliquez sur un texte pour le modifier ; « Retravailler », au-dessus de chaque section, propose deux "
+                   "variantes au choix. Téléchargez-le en .docx ou en PDF depuis la carte." if fr else
+                   "Click any text to edit it; \"Rework\", above each section, offers two variants to choose from. Download "
                    "it as .docx or PDF from the card.")  # fmt: skip
             parts = [head, tip]
         else:

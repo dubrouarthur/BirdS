@@ -591,6 +591,7 @@ export const STRINGS = {
     "fp.scope": "Période",
     "fp.scope.conv": "Cette conversation",
     "fp.scope.all": "Tout l'historique",
+    "fp.scope.conv.none": "Ouvrez une conversation pour voir son empreinte",
     "fp.empty":
       "Aucune réponse pour l'instant. Le compteur se remplit à chaque réponse de Bird.",
     "fp.answers": "Réponses",
@@ -2054,6 +2055,7 @@ export const STRINGS = {
     "fp.scope": "Period",
     "fp.scope.conv": "This conversation",
     "fp.scope.all": "All history",
+    "fp.scope.conv.none": "Open a conversation to see its footprint",
     "fp.empty":
       "No answer yet. The meter fills in with every answer from Bird.",
     "fp.answers": "Answers",

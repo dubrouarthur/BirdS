@@ -689,7 +689,11 @@ function localNote(body) {
 
 export function renderFootprint() {
   const body = $("view-footprint-body");
-  const usages = scope === "all" ? ledgerAll() : convUsages(state.conv);
+  // no conversation open (or nothing answered in it yet): « Cette conversation » would only show zeros, so the
+  // whole history is shown and that choice is disabled until a conversation has answers
+  const hasConv = convUsages(state.conv).length > 0;
+  const eff = hasConv ? scope : "all";
+  const usages = eff === "all" ? ledgerAll() : convUsages(state.conv);
   // scripted (demo) answers never count in the totals when real ones exist; if all are scripted, they are shown
   // but tagged as such
   const real = usages.filter((u) => u.tokens_kind !== "scripted");
@@ -719,11 +723,13 @@ export function renderFootprint() {
     );
   const seg = (value, label) =>
     h("button", {
-      class: `seg${scope === value ? " is-on" : ""}`,
+      class: `seg${eff === value ? " is-on" : ""}`,
       type: "button",
       role: "radio",
-      "aria-checked": String(scope === value),
+      "aria-checked": String(eff === value),
       "data-scope": value,
+      disabled: value === "conv" && !hasConv,
+      title: value === "conv" && !hasConv ? t("fp.scope.conv.none") : undefined,
       onclick: () => ((scope = value), renderFootprint()),
       text: label,
     });
@@ -761,7 +767,7 @@ export function renderFootprint() {
       how,
       h("p", { class: "hint", text: t("fp.note") }),
     );
-    mountFootprintPage(body, { scope, usages, rerender: renderFootprint }); // ---- footprint.js hook
+    mountFootprintPage(body, { scope: eff, usages, rerender: renderFootprint }); // ---- footprint.js hook
   localNote(body);
     return;
   }
@@ -858,14 +864,14 @@ export function renderFootprint() {
       }),
     chart(usages),
     savings(counted, s, allScripted),
-    scope === "conv" ? comparison(counted) : null,
+    eff === "conv" ? comparison(counted) : null,
     splits(counted),
     how,
     demo &&
       !allScripted &&
       h("p", { class: "demo-note", text: t("demo.note") }),
     h("p", { class: "hint", text: t("fp.note") }),
-    scope === "all" &&
+    eff === "all" &&
       button("btn-outline btn-danger btn-small btn-natural", "trash", t("fp.reset"), async () => {
         const ok = await confirmDialog({ title: t("fp.reset.title"), text: t("fp.reset.confirm"), ok: t("fp.reset.ok"), cancel: t("cx.clear.cancel") });
         if (!ok) return;
@@ -873,7 +879,7 @@ export function renderFootprint() {
         renderFootprint();
       }),
   );
-  mountFootprintPage(body, { scope, usages, rerender: renderFootprint }); // ---- footprint.js hook
+  mountFootprintPage(body, { scope: eff, usages, rerender: renderFootprint }); // ---- footprint.js hook
   localNote(body);
 }
 
