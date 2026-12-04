@@ -884,6 +884,10 @@ def create_app(
             pass  # same-origin images: "private, max-age=86400" set by birds.web.mapimg
         elif path.startswith("/api/"):
             response.headers["Cache-Control"] = "no-store"
+        if path.startswith("/s/"):  # a shared conversation's public page: no frame at all (birds/web/share.py)
+            from .share import SHARE_CSP
+
+            response.headers["Content-Security-Policy"] = SHARE_CSP
         if path == "/canvas/frame":
             from .canvas_web import frame_headers
 
@@ -1222,6 +1226,8 @@ def create_app(
             # the synced workspace and the memory offered on this deployment (docs/SYNC.md); never on Bird local
             "workspace": app.state.workspace.deploy() if hasattr(app.state, "workspace") and
             getattr(app.state, "bird_local", None) is None else {"sync": False, "memory": False},
+            # « Lien de partage » offered on this deployment (the person's own right: GET /api/share/state)
+            "share": bool(getattr(app.state, "share", None) and app.state.share.deploy(app)),
             "auth": sso.public(),  # how a person signs in: {"email": bool, "sso": ["google", "azure"]}
             "images": bool(getattr(shown, "images", False)),
             "site_url": "/a-propos/" if (SITE_DIR / "index.html").is_file() else None,
@@ -1687,6 +1693,12 @@ def create_app(
                                        backend=server, enabled=accounts.enabled),
         same_origin=same_origin, api_error=ApiError,
     )  # fmt: skip
+    # « Lien de partage » (birds/web/share.py, docs/SHARE.md): off unless BIRD_SHARE, never on Bird local's own page
+    from . import share as share_mod
+
+    share_mod.register(app, share_mod.config_from(s, store=getattr(app.state, "share_store", None),
+                                                  enabled=accounts.enabled),
+                       same_origin=same_origin, client_ip=client_ip)  # fmt: skip
 
     @app.post("/api/chat")
     async def chat(body: ChatBody, request: Request) -> StreamingResponse:
@@ -2184,7 +2196,8 @@ def create_app(
     @app.exception_handler(404)
     async def not_found(request: Request, exc: Exception) -> JSONResponse:
         detail = getattr(exc, "detail", None)
-        if request.url.path.startswith("/api/workspace") and isinstance(detail, dict):  # « sync_off », « memory_off »
+        # « sync_off », « memory_off », « share_off », « expired »: the page says which
+        if request.url.path.startswith(("/api/workspace", "/api/share", "/api/s/")) and isinstance(detail, dict):
             return JSONResponse({"detail": detail}, status_code=404)
         return JSONResponse({"detail": {"code": "not_found", "message": "not found"}}, status_code=404)
 

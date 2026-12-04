@@ -38,6 +38,8 @@ import { STARTERS } from "./quick-actions.js"; // the one catalogue of quick act
 import { CHOICES } from "./reflexion-data.js"; // the composer's reasoning levels, the default chosen in Settings
 import { energyLink, legalLinks, sitePage } from "./account-data.js"; // the « À propos » site: legal pages, energy page
 import { archivedPanel, personalPanel } from "./personal.js"; // « Personnalisation », « Conversations archivées »
+import { sharesPanel } from "./share.js"; // « Liens partagés »
+export * as share from "./share.js"; // « Lien de partage »: app.js reaches it once the conversation's modules are here
 import { forgetPersonal, memoryPanel, perso, syncPanel } from "./workspace.js"; // « Mémoire », « Synchronisation » (signed in)
 import { dataPanel, habitsPanel, voicePanel } from "./personal-ui.js"; // « Votre ton », « Vos habitudes », « Vos données »
 
@@ -1351,6 +1353,7 @@ export function renderSettings() {
         ),
     ),
     archivedPanel(),
+    sharesPanel(), // « Liens partagés » (signed in, where sharing exists)
     // « Mon ordinateur · bêta »: the folders Bird local may read (never on the hosted chat alone)
     foldersPanel({ onChange: () => hooks.onFolders?.() }),
     apiKeysPanel(),

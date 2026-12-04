@@ -63,6 +63,48 @@ class Model:
                       "source": "model", "pref": request.pref_candidate})  # fmt: skip
 
 
+class ShareModel(Model):
+    """« Lien de partage » (tests/e2e/share.spec.js): answers with what a shared page must draw again from the stored
+    tool results: the weather and currency cards on recorded data (birds/web/demo_widgets.py), a chart, sources."""
+
+    def run(self, request, ctx) -> None:
+        last = str(request.messages[-1].get("content") or "").lower()
+        if "lyon" not in last and "graphique" not in last:
+            return super().run(request, ctx)
+        from birds.web import demo_widgets
+
+        widgets, charts, sources = [], [], []
+        if "lyon" in last:
+            _, info, _ = demo_widgets.run_tool("get_weather", {"place": "Lyon"}, "fr")
+            widgets.append(info["widget"])
+            _, info, _ = demo_widgets.run_tool("convert_currency", {"amount": 100, "from": "EUR", "to": "USD"}, "fr")
+            widgets.append(info["widget"])
+            sources = [{"n": 1, "title": "Prévisions MET Norway", "url": "https://api.met.no/", "kind": "web"},
+                       {"n": 2, "title": "Taux de référence BCE", "url": "https://www.ecb.europa.eu/", "kind": "web"}]
+            content = ("## Week-end à Lyon\n\nVoici la **météo à Lyon** [1] et le change pour votre budget [2].\n\n"
+                       "- Prévoir un parapluie léger\n- 100 € couvrent un dîner pour deux\n\n"
+                       "Je vous écris aussi à camille@example.org si besoin.")
+        else:
+            charts = [{"id": "c1", "title": "Ventes par trimestre", "type": "bar", "unit": "", "columns": ["Trimestre",
+                       "Ventes"], "rows": [["T1", 120], ["T2", 150], ["T3", 170], ["T4", 210]], "source": "request"}]
+            content = "Voici le graphique des ventes : la croissance est régulière, **+75 %** sur l'année."
+        ctx.emit({"type": "answer", "content": content, "sources": sources, "files": [], "draft_email": None,
+                  "widgets": widgets, "charts": charts})  # fmt: skip
+        ctx.emit(usage_event(model=self.model, thinking=False, prompt_tokens=420, completion_tokens=96, seconds=1.4,
+                             energy_wh=0.12, energy_kind="estimated"))
+
+
+def share(app) -> None:
+    """« Lien de partage » on: the fixed test key and the links in memory (birds/web/share_store.py)."""
+    from birds.web.share_store import MemoryShares
+    from birds.web.workspace import crypto
+
+    cfg = app.state.share
+    cfg.enabled, cfg.mode = True, "1"
+    cfg.ring = crypto.Keyring.parse("k1:" + "QkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkI")
+    cfg.store = MemoryShares()
+
+
 def workspace(app) -> None:
     """The synced workspace on: a fixed test key, the store in memory, and a scripted memory run (the model's
     structured answer is played from the person's words: « tableau » → a format note, « tutoie » → a tone note)."""
@@ -108,6 +150,7 @@ def main() -> None:
     ap.add_argument("--workspace", action="store_true", help="the synced workspace and the memory (docs/SYNC.md)")
     ap.add_argument("--api", action="store_true", help="the Bird API beta: « Clés API » in Réglages")
     ap.add_argument("--personalize", action="store_true", help="BIRD_PERSONALIZE=1 (docs/PERSONALIZATION.md)")
+    ap.add_argument("--share", action="store_true", help="« Lien de partage » (docs/SHARE.md)")
     args = ap.parse_args()
     s = Settings(demo_delay=0.0, rate_limit=0, signing="configured", signing_secret=b"e2e-account-key-" * 3,
                  anon_daily_messages=args.messages, anon_daily_agent=args.agent, supabase_url=URL,
@@ -117,7 +160,9 @@ def main() -> None:
                  auth_email={"auto": None, "on": True, "off": False}[args.email],
                  api_enabled=args.api, api_key_pepper="e2e-pepper" if args.api else None,
                  personalize_mode="1" if args.personalize else "0")  # fmt: skip
-    app = create_app(s, server_backend=Model())
+    app = create_app(s, server_backend=ShareModel() if args.share else Model())
+    if args.share:
+        share(app)
     if args.workspace:
         workspace(app)
         app.state.workspace.personalize_mode = "1" if args.personalize else "0"

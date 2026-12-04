@@ -932,6 +932,7 @@ function renderSidebar() {
             menuFor = null;
             if (id) sideFocus = { id, what: "more" };
           }),
+          ...(V?.share.menuItems(c, () => closeConvMenu(false)) || []), // « Partager » (share.js)
           button(
             "btn-quiet btn-small btn-danger",
             "trash",
@@ -1358,6 +1359,7 @@ function updateTop() {
   $("deliverables-n").textContent = deliv.length ? String(deliv.length) : "";
   if (V) syncFootprintChip(V.totals(V.convUsages(state.conv))); // no answer measured before views.js is here
   pz.syncTemp(); // « Conversation temporaire »: its switch on an empty chat, its banner
+  V?.share.syncButton(); // « Partager » (share.js, with the conversation's modules)
   syncTitle();
 }
 
@@ -4868,6 +4870,15 @@ async function init() {
     },
   });
   pz.initSpeech(() => (forgetRendered(), renderConversation())); // an on-device voice appeared: « Lire à voix haute »
+  // « Lien de partage » (share.js): « Reprendre dans Bird » makes the snapshot this visitor's own new conversation
+  onEngine(({ views }) => views.share.setShareHooks({
+    adopt: (conv) => {
+      saveConv(conv);
+      openConv(conv.id);
+    },
+    loadConv: (id) => loadConv(id),
+    busy: (conv) => !!conv && running.has(conv.id),
+  }));
   onEngine(({ views }) => views.setViewHooks({
     onFolders: () => foldersChip(),
     onClearAll: () => clearAll(),
@@ -5013,6 +5024,8 @@ async function init() {
   // on Save-Data or 2G, nothing ahead of need: the first touch, key or focus still loads the engine (lazy.thrifty)
   if (!lazy.thrifty()) idle(() => early().then(() => lazy.soon()), { timeout: 1500 });
   resendAfterReload();
+  // /?partage=<id>: « Reprendre dans Bird » from a shared page (share.js)
+  if (/[?&]partage=/.test(location.search)) engine().then(() => V.share.resume(), needEngine);
   if (openFromHash()) return; // a reloaded or shared #reglages / #empreinte opens that page
   const linked = quickFromLink();
   if (!state.prefs.welcomed) engine().then(() => V.openWelcome(), needEngine);
