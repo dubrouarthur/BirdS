@@ -664,6 +664,8 @@ def _lookup(args: dict, ctx) -> str:
         "type": "entity", "v": 1, "title": http.clean(summary.get("title") or name, 100), "name": name,
         "description": http.clean(summary.get("description"), 160), "extract": extract, "kind": kind,
         "facts": facts, "image": image, "url": page, "qid": qid if wd_url else "", "wikidata": wd_url,
+        # the English label too: a picture of « Grande Muraille » is titled « Great Wall of China » (images.on_subject)
+        "label_en": _label(ent, "en") if ent and ((ent.get("labels") or {}).get("en") or {}).get("value") else "",
         "source": {"label": ("Wikipédia" if lang == "fr" else "Wikipedia")
                    + (" · via Wikimedia Enterprise" if summary.get("_via") == "enterprise" else ""),
                    "url": page or wd_url},

@@ -140,11 +140,14 @@ def parse_markdown(text: str) -> list[Block]:
     return out
 
 
-_INLINE = re.compile(r"(\*\*[^*\n]+\*\*|__[^_\n]+__|`[^`\n]+`|\[[^\]\n]+\]\([^)\s]+\))")
+# a citation follows a space or a punctuation mark (« Array[2] » is code, « [2](…) » a link): canvas-inline.js
+_CITE_RUN = r"(?:\s|(?<=[.,;:!?»”)]))\[\d{1,2}\](?!\()"
+_INLINE = re.compile(rf"(\*\*[^*\n]+\*\*|__[^_\n]+__|`[^`\n]+`|\[[^\]\n]+\]\([^)\s]+\)|{_CITE_RUN})")
 
 
 def inline_runs(text: str) -> list[tuple[str, str]]:
-    """[(style, text)] with style in '', 'b', 'code'. Links keep their label; italics markers are dropped."""
+    """[(style, text)] with style in '', 'b', 'code', 'cite' (the number of a citation « [2] », drawn as a small
+    superscript chip). Links keep their label; italics markers are dropped."""
     runs = []
     for part in _INLINE.split(text):
         if not part:
@@ -153,6 +156,8 @@ def inline_runs(text: str) -> list[tuple[str, str]]:
             runs.append(("b", part[2:-2]))
         elif _INLINE.fullmatch(part) and part.startswith("`"):
             runs.append(("code", part[1:-1]))
+        elif re.fullmatch(r"\s?\[\d{1,2}\]", part):
+            runs.append(("cite", part.strip()[1:-1]))
         elif _INLINE.fullmatch(part) and part.startswith("["):
             runs.append(("", part[1 : part.index("](")]))
         else:
@@ -161,7 +166,7 @@ def inline_runs(text: str) -> list[tuple[str, str]]:
 
 
 def plain(text: str) -> str:
-    return "".join(t for _, t in inline_runs(text))
+    return "".join(f" [{t}]" if s == "cite" else t for s, t in inline_runs(text))
 
 
 # ------------------------------------------------------------------ .pptx
@@ -198,8 +203,20 @@ def _runs(p, text: str, size: float, color: str, bold: bool = False, font: str =
     for style, chunk in inline_runs(text):
         r = p.add_run()
         r.text = nbsp(chunk)
-        r.font.size, r.font.name, r.font.bold = Pt(size), font, bold or style == "b"
-        r.font.color.rgb = _rgb(color)
+        r.font.size, r.font.name, r.font.bold = Pt(size * (0.62 if style == "cite" else 1)), font, bold or style == "b"
+        # the chip in the accent blue, except on a dark band (light text): there, the text's own colour (contrast)
+        r.font.color.rgb = _rgb(C.BLUE if style == "cite" and not _light(color) else color)
+        if style == "cite":  # a small superscript number, as in the preview's chip
+            r.font._rPr.set("baseline", "30000")
+
+
+def _light(color: str) -> bool:
+    """A light colour (text drawn on a dark band): relative luminance above one half."""
+    h = str(color or "").lstrip("#")
+    if not re.fullmatch(r"[0-9a-fA-F]{6}", h):
+        return False
+    r, g, b = (int(h[i : i + 2], 16) / 255 for i in (0, 2, 4))
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.5
 
 
 # French typography: no line break inside '3 200', before '%', '€', ':', '?', '!' or after '«'
@@ -1395,7 +1412,9 @@ def _add_runs(par, text: str, code_size: float = 9.5) -> None:
 
     for style, chunk in inline_runs(text):
         r = par.add_run(chunk)
-        if style == "b":
+        if style == "cite":
+            r.font.superscript = True
+        elif style == "b":
             r.bold = True
         elif style == "code":
             r.font.name, r.font.size = "Consolas", Pt(code_size)

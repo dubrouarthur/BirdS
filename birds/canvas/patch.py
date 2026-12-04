@@ -33,7 +33,24 @@ def _fresh(doc: dict, block: dict, keep_id: str | None = None) -> dict:
          "notes": str(block.get("notes") or "")}  # fmt: skip
     if block.get("layout") in dsl.LAYOUT_NAMES:
         b["layout"] = block["layout"]
+    for k in ("cite", "role"):  # a duplicated slide keeps where its facts came from (and the Sources slide its role)
+        if block.get(k):
+            b[k] = dsl.clone(block[k]) if isinstance(block[k], list) else block[k]
     return b
+
+
+def _points_same(old: dict, nb: dict) -> bool:
+    """Most points of the new block say what the old one said (a reworded slide, not new content)."""
+    from .progressive import _content, _same_point
+
+    def pts(b):
+        from .citations import _points
+
+        return [w for w in (_content(t) for t in _points(b)) if len(w) >= 2]
+
+    a, n = pts(old), pts(nb)
+    return bool(n) and sum(any(_same_point(w, o) or len(w & o) >= 0.5 * min(len(w), len(o)) for o in a)
+                           for w in n) >= 0.5 * len(n)  # fmt: skip
 
 
 def _carry(old: dict, nb: dict) -> None:
@@ -42,6 +59,9 @@ def _carry(old: dict, nb: dict) -> None:
     model may not carry them: a hand-written alt text is never lost on a rewrite)."""
     if not nb.get("layout") and old.get("layout") in dsl.LAYOUT_NAMES:
         nb["layout"] = old["layout"]
+    # the Sources slide stays the Sources slide (its list is rebuilt from doc.sources); the slide's footer source
+    # stays when the model wrote no marker back and the points are still the old facts
+    _carry_sources(old, nb)
     olds = [p for p in old.get("parts") or [] if p.get("t") == "image"]
     for p in nb.get("parts") or []:
         if p.get("t") != "image":
@@ -56,6 +76,16 @@ def _carry(old: dict, nb: dict) -> None:
             p["alt"] = prev["alt"]
         if prev.get("caption") and not p.get("caption"):
             p["caption"] = prev["caption"]
+
+
+def _carry_sources(old: dict, nb: dict) -> None:
+    from .citations import CITE, _texts_of
+
+    if old.get("role") and not nb.get("role"):
+        nb["role"] = old["role"]
+    if old.get("cite") and not nb.get("cite") and not any(CITE.search(t) for t in _texts_of(nb)) and \
+            _points_same(old, nb):  # fmt: skip
+        nb["cite"] = list(old["cite"])
 
 
 def picture_of(doc: dict, where: str) -> dict | None:
@@ -1262,6 +1292,9 @@ def apply_all(doc: dict, ops: list[dict]) -> tuple[dict, list[str], list[str]]:
             last = done[-1].split()[-1]
         elif done and op.get("op") == "replace":
             last = op.get("id")
+    from .citations import refresh
+
+    refresh(cur, doc)  # markers, footers and the Sources slide stay true after the change
     return cur, done_all, failed_all
 
 
@@ -1289,6 +1322,7 @@ def rewrite(old: dict, new: dict) -> dict:
         if prev and prev["id"] not in used:
             nb["id"] = prev["id"]
             used.add(prev["id"])
+            _carry_sources(prev, nb)
             # the picture already found for this block stays (same query), so a rewrite does not search again
             old_img = next((p for p in prev.get("parts") or [] if p.get("t") == "image" and p.get("media")), None)
             for p in nb["parts"]:

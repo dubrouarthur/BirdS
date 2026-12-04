@@ -20,7 +20,6 @@
   "total": 21,
   "layout": "agenda",
   "fits": [
-   "section",
    "agenda",
    "bullets",
    "columns",
@@ -86,7 +85,6 @@
   "total": 21,
   "layout": "bullets",
   "fits": [
-   "section",
    "agenda",
    "bullets",
    "columns",
@@ -121,11 +119,9 @@
   "total": 21,
   "layout": "columns",
   "fits": [
-   "section",
    "agenda",
    "bullets",
-   "columns",
-   "closing"
+   "columns"
   ]
  },
  {
@@ -378,7 +374,6 @@
   "total": 21,
   "layout": "image-right",
   "fits": [
-   "section",
    "image-left",
    "image-right",
    "closing"
@@ -411,7 +406,6 @@
   "total": 21,
   "layout": "image-left",
   "fits": [
-   "section",
    "image-left",
    "image-right",
    "closing"
@@ -624,7 +618,6 @@
   "total": 21,
   "layout": "closing",
   "fits": [
-   "section",
    "agenda",
    "bullets",
    "columns",
@@ -654,7 +647,6 @@
   "total": 7,
   "layout": "agenda",
   "fits": [
-   "section",
    "agenda",
    "bullets",
    "columns",
@@ -689,7 +681,6 @@
   "total": 7,
   "layout": "image-left",
   "fits": [
-   "section",
    "image-left",
    "image-right",
    "closing"
@@ -839,7 +830,6 @@
   "total": 7,
   "layout": "closing",
   "fits": [
-   "section",
    "agenda",
    "bullets",
    "columns",
@@ -868,7 +858,6 @@
   "total": 6,
   "layout": "bullets",
   "fits": [
-   "section",
    "agenda",
    "bullets",
    "columns",
@@ -902,7 +891,6 @@
   "total": 6,
   "layout": "image-left",
   "fits": [
-   "section",
    "image-left",
    "image-right",
    "closing"
@@ -933,7 +921,6 @@
   "total": 6,
   "layout": "image-right",
   "fits": [
-   "section",
    "image-left",
    "image-right",
    "closing"
@@ -1006,7 +993,6 @@
   "total": 6,
   "layout": "steps",
   "fits": [
-   "section",
    "agenda",
    "bullets",
    "columns",

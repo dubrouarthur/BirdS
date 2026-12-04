@@ -122,7 +122,11 @@ def fits(b: dict, name: str) -> bool:
     text = _parts(b, TEXT)
     mt = main.get("t") if main else None
     if name in ("section", "closing"):
-        return mt is None and len(text) <= 2 and len(imgs) <= 1
+        # a divider carries a title and a short line at most: six points are a list, whatever the hint (seen live:
+        # a 6-point slide drawn as a section in tiny type, and cut to one sentence in the .pptx)
+        return mt is None and len(text) <= 2 and len(imgs) <= 1 and (
+            len(_list_items(b)) <= (4 if name == "closing" else 1)) and sum(
+            len(p.get("text") or "") for p in text if p.get("t") != "list") <= 220
     if name == "statement":
         return mt is None and _short_text(b, 220) and len(imgs) <= 1
     if name == "agenda":
@@ -206,6 +210,21 @@ def pick(b: dict, index: int, total: int) -> str:
 _MAIN_ONLY = ("compare", "steps", "cards", "timeline", "table", "code", "quote")
 
 
+_SECOND = {"steps": ("les étapes", "the steps"), "cards": ("l'essentiel", "at a glance"),
+           "timeline": ("les dates", "timeline"), "compare": ("la comparaison", "compared"),
+           "table": ("le tableau", "the table"), "code": ("le code", "the code"), "quote": ("une citation", "a quote")}
+
+
+def _second_title(title: str, t: str, lang: str | None) -> str:
+    """The second half of a split slide gets its own title (two slides « Bassin de la Loire » in a row said nothing
+    about the second): « Bassin de la Loire : les étapes »."""
+    fr, en = _SECOND.get(t, ("la suite", "continued"))
+    word = en if lang == "en" else fr
+    if not title:
+        return word[:1].upper() + word[1:]
+    return f"{title}{':' if lang == 'en' else ' :'} {word}"
+
+
 def split(doc: dict) -> int:
     """A slide that holds a list of points AND a block drawn on its own (« - … » then ``::: cards``: a 4B habit) is
     made two slides, the points first, then the block, both under the slide's title. Nothing is lost or invented.
@@ -222,8 +241,10 @@ def split(doc: dict) -> int:
             continue
         first = {**b, "parts": [p for p in b["parts"] if p.get("t") in TEXT or p.get("t") == "image"]}
         first.pop("layout", None)
-        second = {"id": "", "title": b.get("title") or "", "parts": [p for p in b["parts"] if p.get("t") not in TEXT
-                                                                     and p.get("t") != "image"], "notes": ""}
+        rest = [p for p in b["parts"] if p.get("t") not in TEXT and p.get("t") != "image"]
+        # each half its own title (« Bassin de la Loire : les étapes »): never the same title twice in a row
+        second = {"id": "", "title": _second_title(b.get("title") or "", main["t"], doc.get("lang")), "parts": rest,
+                  "notes": ""}  # fmt: skip
         if b.get("layout"):
             second["layout"] = b["layout"]
         out += [first, second]

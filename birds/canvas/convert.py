@@ -15,6 +15,8 @@ import re
 
 from . import dsl, sheetfx
 
+_CITES = re.compile(r"\s?\[\^?\d{1,2}\]")
+
 
 def _list_items(bullets) -> list[str]:
     out = []
@@ -59,15 +61,20 @@ def slide_parts(title: str, bullets: list[str]) -> list[dict]:
         return [{"t": "timeline", "items": [{"when": dsl._cut(w, 40), "what": dsl._cut(x, 300)} for w, x in tl]}]
     if rows := office_plan.table_of(items):
         return [{"t": "table", "rows": [[dsl._cut(c, 300) for c in r] for r in rows][: dsl.MAX_ROWS]}]
-    if not any(s.startswith("  ") for s in items) and office.render_kind([str(x) for x in items]) == "kpi":
+    # a citation « [1] » is never a figure (seen live: « Elle alimente le lac de Grand-Lieu [1] » drawn as the key
+    # figure « 1 », its label « … [ ] »): the figures are read without the markers, which go back to the label
+    bare = [_CITES.sub("", str(x)).strip() for x in items]
+    if not any(s.startswith("  ") for s in items) and office.render_kind(bare) == "kpi":
         tiles = []
-        for b in items:
+        for b, plain in zip(items, bare, strict=True):
             try:
-                big, label, delta = office._kpi_split(str(b))
+                big, label, delta = office._kpi_split(plain)
             except (IndexError, ValueError):
                 return [{"t": "list", "items": _list_items(items)[: dsl.MAX_ITEMS], "ordered": False}]
-            tiles.append({"value": dsl._cut(big, 40), "label": dsl._cut(label, 120), "delta": dsl._cut(delta, 24)})
-        return [{"t": "kpi", "items": tiles[:6]}]
+            marks = "".join(f" {m}" for m in re.findall(r"\[\^?\d{1,2}\]", str(b)))
+            tiles.append({"value": dsl._cut(big, 40), "label": dsl._cut(label + marks, 120),
+                          "delta": dsl._cut(delta, 24)})  # fmt: skip
+        return dsl.settle_kpi({"t": "kpi", "items": tiles[:6]})
     return [{"t": "list", "items": _list_items(items)[: dsl.MAX_ITEMS], "ordered": False}]
 
 
@@ -77,8 +84,10 @@ def enrich(doc: dict) -> dict:
     if doc.get("kind") != "deck":
         return doc
     for b in doc.get("blocks") or []:
-        if str(b.get("title") or "").strip().lower() in ("sources", "références", "references"):
-            continue  # « [1] Titre — https://… » is a reference, never a key figure « 1 » (citations.attach)
+        if b.get("role") == "sources" or str(b.get("title") or "").strip().lower() in (
+            "sources", "références", "references", "sources (suite)", "sources (cont.)",
+        ):
+            continue  # « [1] Titre — https://… » / « CC BY-SA 4.0 » is a reference, never a key figure (citations.attach)
         parts = b.get("parts") or []
         lists = [p for p in parts if p.get("t") == "list"]
         others = [p for p in parts if p.get("t") not in ("list", "image", "text")]

@@ -829,11 +829,13 @@ def finish_doc(doc: dict, kind: str, words: str, lang: str, repairs: list[str] |
         from . import layouts
 
         convert.enrich(doc)
+        dsl.settle_kpis(doc)  # a key figure is a real number, never a citation or a bare year
         layouts.split(doc)  # a list and a cards / steps / comparison block on one slide: two slides, nothing lost
     if kind == "doc":
         from . import templates
 
         dsl.merge_untitled(doc, repairs)
+        dsl.settle_kpis(doc)
         wrote = doc.get("template")
         doc["template"], how = templates.pick(wrote, words, doc.get("title") or "")
         doc["template_by"] = how
