@@ -275,6 +275,15 @@ function eligibleEntry(entry, conv) {
   return D.eligible(conv, entry, { on: syncOn(), owner: ws.owner, localOrigin: onLocalOrigin() });
 }
 
+/** Is this conversation kept off the account (« Ramifier ici » keeps its branch here too)? Flagged for this device,
+ * or, while syncing, not (yet) sent to this account: never adopted, someone else's, or refused for its size. */
+export function keptHere(id) {
+  const entry = state.convs.find((e) => e.id === id);
+  if (!entry) return false;
+  if (entry.device) return true;
+  return syncOn() && !!ws.owner && entry.own !== ws.owner;
+}
+
 /** saveConv saved this conversation here: send it in 2 s (after its answer, when one is being written). */
 export function touch(conv) {
   if (!syncOn() || !conv?.id) return;
@@ -464,6 +473,7 @@ async function pullSettings() {
   if (m.push) return pushSettings();
   ws.deviceCustom = m.keepLocal;
   applySettings(m.apply);
+  if (m.pushAfter) return pushSettings();
 }
 
 function applySettings(p) {

@@ -837,8 +837,10 @@ def test_static_payload_budget():
     # the hosted model paused says « en maintenance », one's own server « ne répond pas » (03/12/2026, owner's ask:
     # turns.js card, downKey in core.js, i18n.js): measured 3291137
     # menu des réponses (04/12/2026: « Mes demandes », « Refaire autrement », « Citer un passage », « Ramifier ici »:
-    # answer-menu*.js, answer-menu.css, ~63 kB with comments): measured 3354737
-    assert total < 3358000, f"static payload is {total} bytes"
+    # answer-menu*.js, answer-menu.css, ~63 kB with comments): measured 3354737; its review pass (split « Réessayer »,
+    # « / » order and « Tout voir », sync without resurrection, branch privacy, quotes kept on edit and reload, the
+    # tests' strings): measured 3365248
+    assert total < 3370000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

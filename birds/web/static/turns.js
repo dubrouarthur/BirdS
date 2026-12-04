@@ -39,7 +39,7 @@ import { enhanceAnswer } from "./modules.js";
 import { renderChips, transforms } from "./followups.js";
 import { inlineEditor, versionPager } from "./conversation.js"; // « ‹ 1/2 › », editing a question in place
 import { versionInfo } from "./conversation-data.js";
-import { REDO, redoNote } from "./answer-menu-data.js"; // « Refaire autrement »: the intents, the version's measure
+import { redoChoices, redoNote } from "./answer-menu-data.js"; // « Refaire autrement »: the intents, the version's measure
 import { branchBanner, branchNotes, quotedBlocks } from "./answer-menu.js"; // quotes, branches (docs/UX.md)
 import { noteHabit, personalBadge, prefChip, speakButton } from "./personal.js"; // read aloud, « Pourquoi ? », proposals
 import { birdIcon, flightTag, flyingBird, flyingText, renderFlight } from "./reflexion.js"; // Mode Réflexion
@@ -1308,10 +1308,16 @@ function renderActions(turn, isLast) {
     // not read the busy state, so a send redraws only the last turn: the CSS hides its button while one is written
     // « Refaire autrement »: Réessayer, Plus court, Plus détaillé, Avec recherche web, Avec réflexion, Plus sobre;
     // each makes a new version of this answer (the pager keeps the others), never a new turn (docs/UX.md)
+    // a split control: one click retries as before; the chevron opens the other intents
     (!isLast || !busyNow()) &&
-      moreMenu(
-        REDO.map((r) => [r.icon, t(`am.redo.${r.key}`), `redo-${r.key}`, () => handlers.onRedo(turn, r.key), null, t(`am.redo.${r.key}.p`)]),
-        { iconName: "retry", label: t("am.redo"), act: "regenerate", extra: isLast ? {} : { "data-idle-only": "" } },
+      h(
+        "span",
+        { class: "am-redo-split", ...(isLast ? {} : { "data-idle-only": "" }) },
+        button("btn-quiet btn-icon btn-small", "retry", t("am.redo.retry"), () => handlers.onRedo(turn, "retry"), { "data-act": "regenerate" }),
+        moreMenu(
+          redoChoices({ reflexion: state.reflexion, search: searchAvailable() }).map((r) => [r.icon, t(`am.redo.${r.key}`), `redo-${r.key}`, () => handlers.onRedo(turn, r.key), null, t(`am.redo.${r.key}.p`)]),
+          { iconName: "chevron", label: t("am.redo"), act: "redo-menu" },
+        ),
       ),
     h("span", { class: "actions-sep", "aria-hidden": "true" }),
     button(
@@ -1397,6 +1403,9 @@ function pagerRow(turn) {
   const pager = at >= 0 && pagerFor(turns, at, (j) => handlers.onVersion(at, j));
   return pager ? h("div", { class: "actions-row" }, pager) : null;
 }
+
+/** Can « Avec recherche web » search here? The deployment lists its tools (health): false only when it says no. */
+const searchAvailable = () => (Array.isArray(state.health?.tools) ? state.health.tools.includes("web_search") : true);
 
 /** "Plus": a menu button (arrow keys, Home/End, Escape back to the button, closes on outside click). */
 function moreMenu(items, { iconName = "more", label = t("act.more"), act = "more", extra = {} } = {}) {
@@ -1964,6 +1973,12 @@ function fillAssistant(el, turn, isLast) {
   // the turn is redrawn on every event (each agent_step of a team): the focused control keeps the focus, or a
   // keyboard user is sent back to the top of the page and Escape on <body> would stop the answer
   const focus = focusKey(el);
+  // an open menu of the actions row (« Refaire autrement », ⋯) survives a redraw that lands while it is open (late
+  // suggestions, the receipt, just after the answer ends): the row is kept as it is until the menu closes
+  const keptRow =
+    turn.status !== "running"
+      ? [...el.children].find((c) => c.classList.contains("actions-row") && c.querySelector('[aria-haspopup="menu"][aria-expanded="true"]'))
+      : null;
   let entry = cache.get(turn.id);
   if (!entry) {
     entry = { md: h("div", { class: "md" }), blocks: [] };
@@ -2068,7 +2083,7 @@ function fillAssistant(el, turn, isLast) {
             : button("btn-outline btn-small", "retry", t("turn.restart"), () => handlers.onRetry(turn), { "data-act": "restart" })),
       ),
     turn.answer && turn.status !== "running" && redoTag(turn), // « Plus court · 412 → 128 mots », above the actions
-    renderActions(turn, isLast),
+    keptRow || renderActions(turn, isLast),
     turn.answer && handlers.onOpenConv && branchNotes(turn, { onOpen: handlers.onOpenConv, exists: handlers.convExists }),
     turn.ui?.fbOpen &&
       turn.answer &&

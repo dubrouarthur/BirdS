@@ -1,7 +1,7 @@
 // The answers' menu in the browser, on the demo server (recorded answers, no model; docs/UX.md § Menu des réponses):
 //   1. « Mes demandes »: ☆ under a question sent → name, « / » word, zones; first in « / »; the fill form fills the
 //      message box and never sends; Réglages lists it (edit, « Transformer en agent » opens Studio prefilled, delete).
-//   2. « Refaire autrement »: the regenerate button is a menu of intents; « Plus court » sends a typed intent and the
+//   2. « Refaire autrement »: « Réessayer » stays one click, its chevron opens the intents; « Plus court » sends a typed intent and the
 //      previous length, the new version shows « ‹ 2/2 › » and its tag, « Avec réflexion » runs on Chouette (3/3), each
 //      version keeps its energy receipt.
 //   3. « Citer un passage »: a selection in an answer shows the bubble; the quote becomes a removable chip above the
@@ -170,9 +170,12 @@ const shot = (page, name, cfg, full = false) => page.screenshot({ path: path.joi
     await fresh(page);
     await send(page, Q2);
     const last = () => page.locator(".turn-bird").last();
-    await last().locator('[data-act="regenerate"]').click();
+    await idle(page); // the menu is opened once the answer is done (a late redraw keeps it open anyway)
+    check((await last().locator('[data-act="regenerate"]').count()) === 1, `${name}/redo: « Réessayer » stays one click`);
+    await last().locator('[data-act="redo-menu"]').click();
     await page.waitForTimeout(150);
-    check((await last().locator('[data-act^="redo-"]').count()) === 6, `${name}/redo: six intents`);
+    // five intents beside « Réessayer » (« Avec réflexion » or « Plus sobre » is left out when it is the bird chosen)
+    check((await last().locator('.menu [data-act^="redo-"]').count()) === 5, `${name}/redo: five intents`);
     await shot(page, "redo-menu", name);
     const n0 = bodies.length;
     await last().locator('[data-act="redo-shorter"]').click();
@@ -184,7 +187,7 @@ const shot = (page, name, cfg, full = false) => page.screenshot({ path: path.joi
     check((await last().locator(".cx-pager, [data-act^=ver-]").first().count()) > 0 && /2\s*\/\s*2/.test(await last().locator(".actions-row").innerText()), `${name}/redo: « 2/2 »`);
     check((await last().locator('.am-redo-tag[data-redo="shorter"]').count()) === 1, `${name}/redo: the version says « Plus court »`);
     check((await last().locator(".receipt-chip").count()) === 1, `${name}/redo: the version has its energy receipt`);
-    await last().locator('[data-act="regenerate"]').click();
+    await last().locator('[data-act="redo-menu"]').click();
     await last().locator('[data-act="redo-think"]').click();
     await page.waitForTimeout(600);
     await idle(page);
@@ -246,6 +249,21 @@ const shot = (page, name, cfg, full = false) => page.screenshot({ path: path.joi
     await shot(page, "quote-sent", name);
 
     // ------------------------------------------------------------ 4. « Ramifier ici »
+    // the original is kept on this device, runs a Studio agent and has a memory snapshot: its branch keeps all three
+    const origId = await page.evaluate(() => {
+      const id = localStorage.getItem("bird.current");
+      const convs = JSON.parse(localStorage.getItem("bird.convs") || "[]");
+      convs.find((c) => c.id === id).device = true;
+      localStorage.setItem("bird.convs", JSON.stringify(convs));
+      const body = JSON.parse(localStorage.getItem(`bird.conv.${id}`));
+      Object.assign(body, { studio: "agt-e2e", mem_rev: 7 });
+      localStorage.setItem(`bird.conv.${id}`, JSON.stringify(body));
+      return id;
+    });
+    await page.reload();
+    await page.waitForSelector(".turn-bird");
+    await page.waitForTimeout(400);
+    check((await page.locator(".turn-user blockquote.am-quoted").count()) === 1, `${name}/quote: the question keeps its quote after a reload`);
     const all = await page.locator(".turn").count();
     const firstBird = page.locator(".turn-bird").first();
     await firstBird.locator('[data-act="more"]').scrollIntoViewIfNeeded();
@@ -256,6 +274,15 @@ const shot = (page, name, cfg, full = false) => page.screenshot({ path: path.joi
     await page.waitForTimeout(500);
     check((await page.locator("#conversation > .turn").count()) === 2, `${name}/branch: the new conversation holds the history up to that answer`);
     check((await page.locator(".am-branch-banner").innerText()).includes("Ramifiée depuis"), `${name}/branch: it says where it comes from`);
+    const kept = await page.evaluate((orig) => {
+      const id = localStorage.getItem("bird.current");
+      const entry = JSON.parse(localStorage.getItem("bird.convs") || "[]").find((c) => c.id === id) || {};
+      const body = JSON.parse(localStorage.getItem(`bird.conv.${id}`) || "{}");
+      return { other: id !== orig, device: !!body.device || !!entry.device, studio: body.studio, mem: body.mem_rev, copied: (body.turns || []).filter((t) => t.role === "assistant").every((t) => t.copied), title: body.title };
+    }, origId);
+    check(kept.other && kept.device, `${name}/branch: a conversation kept on this device has its branch kept here too`);
+    check(kept.studio === "agt-e2e" && kept.mem === 7, `${name}/branch: the Studio agent and the memory snapshot are kept`);
+    check(kept.copied && /^Ramification · /.test(kept.title || ""), `${name}/branch: copied answers marked (0 Wh), the title starts with the marker`);
     const n2 = bodies.length;
     await page.waitForTimeout(200);
     check(bodies.length === n2, `${name}/branch: no model call`);

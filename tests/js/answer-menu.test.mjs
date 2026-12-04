@@ -88,8 +88,25 @@ test("a branch copies the version on screen up to the answer, no other version n
   assert.deepEqual(docs.map((d) => d.name), ["a.txt"]);
 });
 
+test("the menu beside « Réessayer »: never the same thing twice, never a web search that cannot run", () => {
+  const keys = (o) => A.redoChoices(o).map((r) => r.key);
+  assert.deepEqual(keys({}), ["shorter", "longer", "web", "think", "sober"]);
+  assert.deepEqual(keys({ reflexion: "chouette" }), ["shorter", "longer", "web", "sober"]);
+  assert.deepEqual(keys({ reflexion: "colibri" }), ["shorter", "longer", "web", "think"]);
+  assert.deepEqual(keys({ search: false }), ["shorter", "longer", "think", "sober"]);
+});
+
+test("a branch's copied answers are marked: they never count in its footprint again", () => {
+  const turns = [{ role: "user", content: "Q" }, { role: "assistant", status: "done", answer: { content: "R" }, usage: { energy_wh: 0.2 } }];
+  const b = A.branchTurns(turns, 1);
+  assert.equal(b[1].copied, true);
+  assert.equal(b[0].copied, undefined);
+  assert.equal(turns[1].copied, undefined);
+});
+
 test("a branch's title says so, short", () => {
-  assert.equal(A.branchTitle("Plan de diapos", "fr"), "Plan de diapos (ramification)");
-  assert.equal(A.branchTitle("Slides plan", "en"), "Slides plan (branch)");
+  assert.equal(A.branchTitle("Plan de diapos", "fr"), "Ramification · Plan de diapos");
+  assert.equal(A.branchTitle("Slides plan", "en"), "Branch · Slides plan");
+  assert.ok(A.branchTitle("x".repeat(80), "fr").startsWith("Ramification · "));
   assert.ok(A.branchTitle("x".repeat(80), "fr").length <= 60);
 });

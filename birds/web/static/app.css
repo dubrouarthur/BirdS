@@ -3086,17 +3086,18 @@ details[open] > summary > .chev {
 /* a phone, or a short landscape view: the idle, empty message box is one row (as ChatGPT), the field between the
    paperclip and Tools and Send; it opens to its two rows once typed in or holding text, files or an edit. Keyed to
    .dock.is-typing (app.js trackTyping), not :focus-within, so the dock never grows under a tap elsewhere. The note
-   below goes once a conversation started (it took two lines at 360 px). */
+   below goes once a conversation started (it took two lines at 360 px). A quote waiting (« Citer un passage ») keeps
+   the box open, like a file. */
 @media (max-width: 640px), (max-height: 500px) {
   .dock:not(.is-typing)
-    .composer:has(> textarea:placeholder-shown):not(:has(> .attachments:not([hidden]))):not(:has(> .editing:not([hidden]))) {
+    .composer:has(> textarea:placeholder-shown):not(:has(> .attachments:not([hidden]))):not(:has(> .editing:not([hidden]))):not(:has(> #quotes:not([hidden]))) {
     display: flex;
     align-items: center;
     gap: 2px;
     padding-inline: 4px 6px;
   }
   .dock:not(.is-typing)
-    .composer:has(> textarea:placeholder-shown):not(:has(> .attachments:not([hidden]))):not(:has(> .editing:not([hidden])))
+    .composer:has(> textarea:placeholder-shown):not(:has(> .attachments:not([hidden]))):not(:has(> .editing:not([hidden]))):not(:has(> #quotes:not([hidden])))
     > textarea {
     flex: 1 1 auto;
     min-inline-size: 0;
@@ -3108,22 +3109,22 @@ details[open] > summary > .chev {
     text-overflow: ellipsis;
   }
   .dock:not(.is-typing)
-    .composer:has(> textarea:placeholder-shown):not(:has(> .attachments:not([hidden]))):not(:has(> .editing:not([hidden])))
+    .composer:has(> textarea:placeholder-shown):not(:has(> .attachments:not([hidden]))):not(:has(> .editing:not([hidden]))):not(:has(> #quotes:not([hidden])))
     > .composer-row {
     display: contents;
   }
   .dock:not(.is-typing)
-    .composer:has(> textarea:placeholder-shown):not(:has(> .attachments:not([hidden]))):not(:has(> .editing:not([hidden])))
+    .composer:has(> textarea:placeholder-shown):not(:has(> .attachments:not([hidden]))):not(:has(> .editing:not([hidden]))):not(:has(> #quotes:not([hidden])))
     #btn-attach {
     order: -1;
   }
   .dock:not(.is-typing)
-    .composer:has(> textarea:placeholder-shown):not(:has(> .attachments:not([hidden]))):not(:has(> .editing:not([hidden])))
+    .composer:has(> textarea:placeholder-shown):not(:has(> .attachments:not([hidden]))):not(:has(> .editing:not([hidden]))):not(:has(> #quotes:not([hidden])))
     :is(#btn-photo, #rf-slot, #rf-button, #composer-count, .btn-tools-label) {
     display: none;
   }
   .dock:not(.is-typing)
-    .composer:has(> textarea:placeholder-shown):not(:has(> .attachments:not([hidden]))):not(:has(> .editing:not([hidden])))
+    .composer:has(> textarea:placeholder-shown):not(:has(> .attachments:not([hidden]))):not(:has(> .editing:not([hidden]))):not(:has(> #quotes:not([hidden])))
     :is(#btn-tools, #btn-send, #btn-stop, #sd-slot) {
     flex: none;
   }
@@ -12084,6 +12085,14 @@ html.acct-walled #empty .empty-title {
 }
 .slash li.is-mine .chip-icon {
   color: var(--accent);
+}
+/* « Tout voir »: the rest of the kept requests, one quiet row */
+.slash li.slash-more {
+  color: var(--muted);
+  font-size: var(--fs-s);
+}
+.slash li.slash-more .chip-icon {
+  color: var(--muted);
 }
 @media (max-width: 520px) {
   .slash li.slash-group {

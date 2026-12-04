@@ -26,6 +26,9 @@ _NOTE = {
         "web": "[Nouvelle version demandée par la personne : vérifiée sur le web. Cherchez avec web_search avant de "
         "répondre, appuyez chaque fait vérifiable sur une source trouvée et citez-la [n] ; si rien n'est trouvé, "
         "dites-le.]",
+        "web.off": "[Nouvelle version demandée par la personne : vérifiée sur le web. La recherche web n'est pas "
+        "possible pour cette réponse : dites-le en une phrase, puis répondez avec ce que vous savez, sans citer aucune "
+        "source ni aucun numéro [n].]",
     },
     "en": {
         "shorter": "[New version asked by the person: shorter. {size}Keep the essentials, the same language and the "
@@ -36,6 +39,8 @@ _NOTE = {
         "longer.size": "The previous version was about {n} words: aim for at least {k} words. ",
         "web": "[New version asked by the person: checked on the web. Search with web_search before answering, base "
         "each checkable fact on a source found and cite it [n]; if nothing is found, say so.]",
+        "web.off": "[New version asked by the person: checked on the web. A web search is not possible for this "
+        "answer: say so in one sentence, then answer with what you know, citing no source and no number [n].]",
     },
 }
 
@@ -52,11 +57,15 @@ def target(kind: str, words: int | None) -> int | None:
     return None
 
 
-def note(kind: str | None, lang: str = "fr", words: int | None = None) -> str:
-    """The harness's sentence for this intent ('' for none or an unknown one)."""
+def note(kind: str | None, lang: str = "fr", words: int | None = None, search: bool = True) -> str:
+    """The harness's sentence for this intent ('' for none or an unknown one). ``search=False`` (no search engine on
+    this deployment, web_search not allowed, or the run refused a private-contact look-up): ``web`` never asks for
+    sources then, so no citation [n] can be made up; the answer says the search was not possible."""
     if kind not in KINDS:
         return ""
     texts = _NOTE["en" if lang == "en" else "fr"]
+    if kind == "web" and not search:
+        return texts["web.off"]
     k = target(kind, words)
     size = texts[f"{kind}.size"].format(n=words, k=k) if k is not None and f"{kind}.size" in texts else ""
     return texts[kind].format(size=size)

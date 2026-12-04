@@ -166,6 +166,9 @@ export function evictable(index, pending = {}, openId = null, owner = "") {
 }
 
 /** The settings that follow the person (an allowlist): from the browser's prefs and keys to the server's shape. */
+/** A whole non-negative number (a time in ms, a use count): decimals and negatives from an old copy or a file fixed. */
+const count = (v) => Math.max(0, Math.trunc(Number(v) || 0));
+
 export function settingsOut(prefs, extra = {}) {
   const out = {};
   if (prefs?.lang === "fr" || prefs?.lang === "en") out.lang = prefs.lang;
@@ -179,8 +182,10 @@ export function settingsOut(prefs, extra = {}) {
   if (typeof extra.brief_city === "string" && extra.brief_city) out.brief_city = extra.brief_city.slice(0, 200);
   if (extra.footprint && typeof extra.footprint === "object") out.footprint = extra.footprint;
   // « Mes demandes » (answer-menu-data.js): the person's own words, typed fields only, sealed like the instructions
-  if (Array.isArray(extra.requests) && extra.requests.length)
-    out.requests = extra.requests.slice(0, 30).map(({ id, name, cmd, text, at, used }) => ({ id, name, cmd, text, at: at | 0, used: used | 0 }));
+  // always sent once there is a list, even empty: deleting the last request must reach the other devices too. Times
+  // are milliseconds (~1.8e12): never `| 0`, which wraps them to a negative 32-bit number the server refuses (ge=0)
+  if (Array.isArray(extra.requests))
+    out.requests = extra.requests.slice(0, 30).map(({ id, name, cmd, text, at, used }) => ({ id, name, cmd, text, at: count(at), used: count(used) }));
   // « Votre ton » and the accepted defaults (docs/PERSONALIZATION.md): typed fields only, the server checks them again
   if (prefs?.voice && typeof prefs.voice === "object") out.voice = { ...prefs.voice };
   if (prefs?.defaults && typeof prefs.defaults === "object") out.defaults = { ...prefs.defaults };
@@ -194,7 +199,9 @@ export function mergeSettings(local, server) {
   const lc = local?.custom || {};
   const sc = server.custom || {};
   const differs = (lc.about || lc.style) && (sc.about || sc.style) && (lc.about !== sc.about || lc.style !== sc.style);
-  return { apply: server, keepLocal: differs ? { about: lc.about || "", style: lc.style || "" } : null, push: false };
+  // « Mes demandes » kept here while the account has none yet (settings saved before they existed): sent after applying
+  const pushAfter = Array.isArray(local?.requests) && local.requests.length > 0 && !Array.isArray(server.requests);
+  return { apply: server, keepLocal: differs ? { about: lc.about || "", style: lc.style || "" } : null, push: false, pushAfter };
 }
 
 /** The person's own words from the conversations that may feed the memory, newest first: 30 messages and 6 000

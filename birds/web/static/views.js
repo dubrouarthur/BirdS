@@ -71,7 +71,7 @@ export const ledgerReset = () => store.set(LEDGER_KEY, null);
 
 export function convUsages(conv) {
   return (conv?.turns || [])
-    .filter((x) => x.role === "assistant" && x.usage)
+    .filter((x) => x.role === "assistant" && x.usage && !x.copied) // « Ramifier ici »: copied answers cost 0 Wh here
     .map((x) => x.usage);
 }
 

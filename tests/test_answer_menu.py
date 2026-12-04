@@ -51,6 +51,34 @@ def test_the_sentence_is_in_the_system_message_never_in_the_users():
     assert "Nouvelle version" not in plain and "redo" not in stats
 
 
+def test_a_web_version_without_search_asks_for_no_source():
+    # no search engine, web_search not allowed, or a private-contact ask: no [n] to make up
+    for lang in ("fr", "en"):
+        off = redo.note("web", lang, search=False)
+        assert off.startswith("[") and "web_search" not in off and ("sans citer" in off or "citing no source" in off)
+        assert redo.note("web", lang) != off
+    assert redo.note("shorter", "fr", 400, search=False) == redo.note("shorter", "fr", 400)
+    msgs = [{"role": "user", "content": "Qui a écrit Les Misérables ?"}]
+    system, *_ = prepare_turn(msgs, "fr", "fr", [], [], 6000, 3168, redo="web", search_ok=False)
+    assert redo.note("web", "fr", search=False) in system and "web_search" not in system.split("\n\n")[-2]
+
+
+def test_a_private_ask_turns_the_web_note_into_no_source(tmp_path):
+    import json
+
+    import httpx
+
+    from birds.harness import Agent, Config, FakeClient
+    from tests.test_harness import Tok
+
+    llm = FakeClient(["Je ne donne pas le numéro personnel de quelqu'un ; passez par son employeur."])
+    agent = Agent(llm, Tok(), Config(workspace=tmp_path, redo_web=True), http=httpx.Client())
+    run = agent.run("Numéro de téléphone de Camille Lefébure ?", system="Système.\n\n" + redo.note("web", "fr"))
+    sent = json.dumps(json.loads(llm.prompts[0])["messages"], ensure_ascii=False)
+    assert run.privacy and redo.note("web", "fr") not in sent
+    assert redo.note("web", "fr", search=False) in sent
+
+
 # ------------------------------------------------------------------ the request
 
 
@@ -102,3 +130,11 @@ def test_kept_requests_are_synced_typed_and_bounded():
             Prefs.model_validate({"requests": [{**good, **bad}]})
     with pytest.raises(ValidationError):
         Prefs.model_validate({"requests": [dict(good, id=f"r{i:08d}") for i in range(31)]})
+
+
+def test_a_request_time_in_milliseconds_fits_and_accents_count_once():
+    # 17/12/2026 in ms: the page once wrapped it to a negative 32-bit number, refused here (and the whole sync with it)
+    good = {"id": "rabc123def5", "name": "CR", "cmd": "cr", "text": "t", "at": 1797500000000, "used": 0}
+    assert Prefs.model_validate({"requests": [good]}).requests[0].at == 1797500000000
+    with pytest.raises(ValidationError):
+        Prefs.model_validate({"requests": [{**good, "at": -2091297024}]})

@@ -123,8 +123,7 @@ part("versions", async (page, name, fail, shot) => {
   await newChat(page);
   await send(page, "Écris un mail à mon propriétaire pour signaler une fuite");
   const first = await page.locator(".turn-bird").last().locator(".md").innerText();
-  await page.locator('.turn-bird [data-act="regenerate"]').last().click(); // « Refaire autrement » opens its menu
-  await page.locator('.turn-bird [data-act="redo-retry"]').last().click();
+  await page.locator('.turn-bird [data-act="regenerate"]').last().click(); // « Réessayer »: one click (the chevron beside it opens the other intents)
   await page.waitForTimeout(500);
   await idle(page);
   const pager = page.locator(".turn-bird .cx-pager").last();

@@ -31,7 +31,7 @@ import {
 } from "./core.js";
 import * as qa from "./quick-actions.js"; // the one catalogue: starters, « / », « + Outils », welcome
 import * as am from "./answer-menu.js"; // « Mes demandes », quotes, branches (docs/UX.md § Menu des réponses)
-import { agentSeed, branchAttachments, branchTitle, branchTurns, firstZone, matchRequests, redoBody, redoOf, touched as touchedRequest, withQuotes, wordCount } from "./answer-menu-data.js";
+import { agentSeed, branchAttachments, branchTitle, branchTurns, firstZone, slashRequests, redoBody, redoOf, touched as touchedRequest, withQuotes, wordCount } from "./answer-menu-data.js";
 import { CUT_REASONS, droppedTurn, errorText, keepPartial, retryAfter } from "./errors.js";
 import {
   clearQuotaStop,
@@ -487,6 +487,10 @@ function loadTurns(list) {
                 typeof a === "string" ? { name: a } : a,
               ),
               images: Array.isArray(x.images) ? x.images : [],
+              // « Citer un passage »: the quoted passages stay with the question after a reload (shown, sent again)
+              ...(Array.isArray(x.quotes) && x.quotes.length
+                ? { quotes: x.quotes.filter((q) => typeof q === "string" && q).slice(0, 3) }
+                : {}),
               ...(x.hidden ? { hidden: true } : {}),
             }
           : { steps: [], files: [], ...x, ui: {} };
@@ -2089,9 +2093,16 @@ function slashMatches() {
     if (!/^\/[^\s]*$/.test(value)) return null;
     q = value.slice(1);
   }
-  const mine = matchRequests(am.loadRequests(), q).map((r) => ({ key: `req-${r.id}`, req: r }));
-  return [...mine, ...qa.slashList(q, t, docOpts())];
+  const fq = q.toLowerCase();
+  const exact = !!fq && actionWords().some((w) => String(w).toLowerCase() === fq);
+  const { top, after } = slashRequests(am.loadRequests(), q, exact);
+  const row = (r) => ({ key: `req-${r.id}`, req: r });
+  // with no word typed (« + Outils », « / » alone) the list opens on five kept requests, « Tout voir » for the rest
+  const shown = !q && !slashAllMine && top.length > SLASH_MINE ? [...top.slice(0, SLASH_MINE).map(row), { key: "req-all", more: top.length - SLASH_MINE }] : top.map(row);
+  return [...shown, ...qa.slashList(q, t, docOpts()), ...after.map(row)];
 }
+const SLASH_MINE = 5;
+let slashAllMine = false;
 /** Every « / » word Bird's own actions answer to (a kept request never takes one). */
 const actionWords = () =>
   qa.ACTIONS.flatMap((a) => [a.cmd, a.cmdFr, a.cmdEn, ...(a.aliases || [])]).filter(Boolean);
@@ -2108,11 +2119,25 @@ function updateSlash() {
     else el?.removeAttribute("aria-controls");
   if (!open) {
     slashBrowse = false;
+    slashAllMine = false;
     return input().removeAttribute("aria-activedescendant");
   }
   slashIndex = Math.min(slashIndex, matches.length - 1);
   const row = (a, i) =>
-    h(
+    a.more
+      ? h(
+          "li",
+          {
+            role: "option",
+            id: `slash-${a.key}`,
+            class: `slash-more${i === slashIndex ? " is-active" : ""}`,
+            "aria-selected": String(i === slashIndex),
+            onmousedown: (e) => (e.preventDefault(), pickSlash(a.key)),
+          },
+          h("span", { class: "chip-icon" }, icon("chevron")),
+          h("span", { class: "slash-title", text: t("am.slash.all", { n: a.more }) }),
+        )
+      : h(
       "li",
       {
         role: "option",
@@ -2126,8 +2151,16 @@ function updateSlash() {
       h("span", { class: "slash-title", text: a.req ? a.req.name : t(`qa.${a.key}`) }),
       h("span", { class: "slash-hint", text: a.req ? a.req.text.replace(/\s+/g, " ") : t(`qa.${a.key}.p`) }),
     );
-  const mine = matches.filter((a) => a.req).length;
-  // with kept requests: two labelled groups in the one list (« Mes demandes », then Bird's actions)
+  const isMine = (a) => !!(a.req || a.more);
+  const mine = matches.filter(isMine).length;
+  // with kept requests: labelled groups in the one list, one per run (« Mes demandes », Bird's actions, and the kept
+  // requests only a word of their text matches, after Bird's)
+  const runs = [];
+  matches.forEach((a, i) => {
+    const last = runs[runs.length - 1];
+    if (last && last.mine === isMine(a)) last.list.push(a);
+    else runs.push({ mine: isMine(a), from: i, list: [a] });
+  });
   const group = (id, label, list, from) =>
     h(
       "li",
@@ -2141,11 +2174,9 @@ function updateSlash() {
       "ul",
       { role: "listbox", id: "slash-list", "aria-label": t("qa.title") },
       mine
-        ? [
-            group("slash-g-mine", t("am.slash.mine"), matches.slice(0, mine), 0),
-            matches.length > mine &&
-              group("slash-g-bird", t(withDoc() ? "qa.withdoc" : "am.slash.bird"), matches.slice(mine), mine),
-          ]
+        ? runs.map((r, k) =>
+            group(r.mine ? (k ? "slash-g-mine-more" : "slash-g-mine") : "slash-g-bird", r.mine ? t("am.slash.mine") : t(withDoc() ? "qa.withdoc" : "am.slash.bird"), r.list, r.from),
+          )
         : matches.map(row),
     ),
   );
@@ -2166,6 +2197,12 @@ function openTools() {
 /** An action fills the message box with its request and selects the part to make one's own (never sent as is,
  * with a document attached too: « 5 diapositives » selected, Enter sends; UX audit 03/12/2026). */
 function pickSlash(key) {
+  if (key === "req-all") {
+    // « Tout voir »: every kept request, the same row stays active
+    slashAllMine = true;
+    updateSlash();
+    return input().focus();
+  }
   slashBrowse = false;
   if (String(key).startsWith("req-")) return useRequest(am.loadRequests().find((r) => `req-${r.id}` === key));
   const el = input();
@@ -2221,6 +2258,7 @@ function renderQuotes() {
     ...(list.length
       ? [am.quoteChips(list, (i) => {
           state.conv.quotes.splice(i, 1);
+          saveConv(); // a quote waiting is kept with its conversation: removed, it stays removed after a reload
           announce(t("am.quote.removed"));
           renderQuotes();
           // the focus never falls to the page: the next chip's « Retirer », else the message box
@@ -2230,8 +2268,10 @@ function renderQuotes() {
   );
 }
 function addQuote(text, prompt = "") {
-  if (!state.conv || state.busy) return;
+  if (!state.conv) return;
+  if (state.busy) return toast(t("am.quote.busy"), "info"); // Alt+Maj+C while an answer is written: said, not silent
   state.conv.quotes = am.pushQuote(state.conv.quotes || [], text);
+  saveConv();
   renderQuotes();
   const el = input();
   if (prompt && !el.value.trim()) {
@@ -2248,7 +2288,9 @@ function addQuote(text, prompt = "") {
  * model call (0 Wh): the turns, their documents and the canvas as this branch left it are copied in this browser. */
 function branchAt(turn) {
   const from = state.conv;
-  if (!from || state.busy || pz.isTemp(from)) return toast(t("am.branch.temp"), "info");
+  if (!from) return;
+  if (pz.isTemp(from)) return toast(t("am.branch.temp"), "info");
+  if (state.busy) return toast(t("am.branch.busy"), "info");
   const i = from.turns.indexOf(turn);
   const turns = branchTurns(from.turns, i);
   if (!turns.length) return;
@@ -2260,6 +2302,11 @@ function branchAt(turn) {
   conv.attachments = branchAttachments(from.attachments, turns);
   if (from.lang) (conv.lang = from.lang), (conv.langFrom = from.langFrom);
   if (from.canvas) conv.canvas = JSON.parse(JSON.stringify(from.canvas));
+  // the same Bird AI Studio agent and memory snapshot: the branch goes on as the original would have
+  if (from.studio) conv.studio = from.studio;
+  if (from.mem_rev !== undefined) conv.mem_rev = from.mem_rev;
+  // a conversation kept on this device (Bird local, too large, « non » to sending it) has a branch kept here too
+  if (from.device || wsp.keptHere(from.id)) conv.device = true;
   conv.branchFrom = { id: from.id, title: from.title || "", turn: turn.id };
   turn.branches = [...(turn.branches || []), { id: conv.id, title: conv.title }].slice(-6);
   saveConv(from);
@@ -3591,8 +3638,12 @@ function regenerate(at, intent = "retry") {
     turn.reflexion = r.reflexion;
     turn.thinking = thinks(r.reflexion);
   }
-  if (r.key !== "retry") turn.redo = { key: r.key, from: r.redo === "shorter" || r.redo === "longer" ? wordCount(prevText) || null : null };
+  // a failed version retried keeps its intent and the length it was measured against (it has no text of its own)
+  const sized = r.redo === "shorter" || r.redo === "longer";
+  const fromWords = sized ? (prevText ? wordCount(prevText) : dropped.redo?.key === r.key ? dropped.redo.from : 0) || null : null;
+  if (r.key !== "retry") turn.redo = { key: r.key, from: fromWords };
   const asked = redoBody(r.key, prevText);
+  if (sized && fromWords) asked.redo_words = Math.min(20000, fromWords);
   fork(turns, i, [turn]);
   lazy.mods.canvas?.followBranch(conv, dropped); // its deck or document edit starts again from the same version
   if ($("scroll").contains(document.activeElement)) keepFocus(); // the Regenerate button is about to be redrawn
@@ -3632,6 +3683,7 @@ function continueAnswer(turn) {
   turn.stepBase = turn.steps.length;
   turn.counted = false;
   keepFocus();
+  delete turn.copied; // continued in this branch: what it spends now counts here
   runTurn(turn, { messages });
 }
 
@@ -3800,10 +3852,14 @@ function editSend(i, text) {
   const turns = conv.turns;
   const old = turns[i];
   if (state.busy || old?.role !== "user" || !state.online) return renderChat();
-  // the text the model got for it, with the new words in front: image transcriptions and file notes stay
+  // the text the model got for it, with the new words in front: image transcriptions and file notes stay; the
+  // quoted passages (« Citer un passage ») stay in front of the question, between their markers (withQuotes)
+  const quotes = (old.quotes || []).filter(Boolean);
+  const lang = conv.lang || state.prefs.lang;
+  const before = withQuotes(old.content, quotes, lang);
   const sent =
-    old.sent && old.sent.startsWith(old.content)
-      ? text + old.sent.slice(old.content.length)
+    old.sent && old.sent.startsWith(before)
+      ? withQuotes(text, quotes, lang) + old.sent.slice(before.length)
       : undefined;
   const user = {
     role: "user",
@@ -3811,6 +3867,7 @@ function editSend(i, text) {
     content: text,
     attachments: (old.attachments || []).map((a) => ({ ...a })),
     images: (old.images || []).map((img) => ({ ...img })),
+    ...(quotes.length ? { quotes: quotes.slice() } : {}),
     ...(sent ? { sent } : {}),
   };
   const imgs = sentImages.get(old);
@@ -4825,7 +4882,7 @@ async function init() {
     onKeep: (turn) => am.keepDialog({ text: turn.content }), // « ☆ Garder cette demande »
     onOpenConv: (id) => openConv(id),
     convExists: (id) => id === state.conv?.id || running.has(id) || state.convs.some((c) => c.id === id),
-    onRetry: (turn) => regenerate(state.conv.turns.indexOf(turn)),
+    onRetry: (turn) => regenerate(state.conv.turns.indexOf(turn), turn.redo?.key || "retry"), // its intent kept
     onVersion: showVersion,
     onEdit: editLast,
     onEditSend: editSend,
@@ -4973,7 +5030,7 @@ async function init() {
       }
       if (p.agent) state.agent = saveAgentMode(p.agent, globalThis.localStorage, globalThis.sessionStorage);
       if (p.brief_city) store.set("bird.brief.city", p.brief_city);
-      if (Array.isArray(p.requests)) am.mergeRequests(p.requests); // merged, never a request lost
+      if (Array.isArray(p.requests)) am.syncRequests(p.requests); // the account's list (merged only on the first sync)
       prefsThinking = !!state.prefs.thinking;
       refreshAll();
     },

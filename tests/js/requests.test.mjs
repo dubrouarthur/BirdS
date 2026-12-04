@@ -103,5 +103,45 @@ test("the .json export carries the kept requests and an import merges them", () 
 test("the synced settings carry the requests, typed fields only", () => {
   const out = settingsOut({ lang: "fr" }, { requests: [{ id: "rsync00001", name: "S", cmd: "s", text: "t", at: 1, used: 0, extra: "no" }] });
   assert.deepEqual(out.requests, [{ id: "rsync00001", name: "S", cmd: "s", text: "t", at: 1, used: 0 }]);
-  assert.equal(settingsOut({ lang: "fr" }, { requests: [] }).requests, undefined);
+  // an emptied list is sent as such: deleting the last request reaches the other devices
+  assert.deepEqual(settingsOut({ lang: "fr" }, { requests: [] }).requests, []);
+  assert.equal(settingsOut({ lang: "fr" }, {}).requests, undefined);
+});
+
+test("times in ms are never wrapped to 32 bits (the server refuses a negative one, and the whole sync with it)", () => {
+  // 17/12/2026: `at | 0` gave −2 091 297 024 here
+  const at = 1797500000000;
+  const out = settingsOut({ lang: "fr" }, { requests: [{ id: "rsync00002", name: "S", cmd: "s", text: "t", at, used: 3.7 }] });
+  assert.equal(out.requests[0].at, at);
+  assert.equal(out.requests[0].used, 3);
+  assert.equal(settingsOut({}, { requests: [{ id: "rsync00003", name: "S", cmd: "s", text: "t", at: -5, used: -1 }] }).requests[0].at, 0);
+  // an imported file's negative or decimal value is fixed when the list is cleaned
+  const r = R.cleanRequest({ id: "rimport001", name: "I", text: "t", at: -12.5, used: 2.9 });
+  assert.equal(r.at, 0);
+  assert.equal(r.used, 2);
+  assert.equal(R.cleanRequest({ name: "I", text: "t", at }).at, at);
+});
+
+test("a use counted on any device stays (the largest count wins, whatever copy is newer)", () => {
+  const a = [{ id: "rmerge0001", name: "A", cmd: "a", text: "a", at: 10, used: 5 }];
+  const b = [{ id: "rmerge0001", name: "A2", cmd: "a", text: "a", at: 20, used: 1 }];
+  const m = R.merge(a, b);
+  assert.equal(m[0].name, "A2");
+  assert.equal(m[0].used, 5);
+  assert.equal(R.merge(b, a)[0].used, 5);
+});
+
+test("« / »: a kept request whose name or command matches comes before Bird's actions, a word of its text after", () => {
+  const list = [
+    { id: "rslash0001", name: "Site boulangerie", cmd: "boulangerie", text: "Fais un site pour ma boulangerie {nom}", at: 1 },
+    { id: "rslash0002", name: "Relance", cmd: "relance", text: "Relance le client, puis fais un site récap", at: 2 },
+  ];
+  const s1 = R.slashRequests(list, "site");
+  assert.deepEqual(s1.top.map((r) => r.id), ["rslash0001"]); // its name starts with « site »
+  assert.deepEqual(s1.after.map((r) => r.id), ["rslash0002"]); // only its text says « site »
+  // a word that is exactly one of Bird's own commands: Bird's action first, every kept request after
+  const s2 = R.slashRequests(list, "site", true);
+  assert.deepEqual(s2.top, []);
+  assert.equal(s2.after.length, 2);
+  assert.equal(R.slashRequests(list, "").top.length, 2);
 });

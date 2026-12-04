@@ -1842,6 +1842,13 @@ class Agent:
                 prefill = second = None
                 routed |= {"lookup_entity", "web_search", "read_page", "find_places", "find_company"}
                 messages[-1]["content"] += _person.PRIVACY_NOTE["en" if run.lang == "en" else "fr"]
+                if getattr(cfg, "redo_web", False) and messages and messages[0].get("role") == "system":
+                    # « Avec recherche web » (redo.py): no search on this run, so the note asks for no source either
+                    from birds.harness import redo as _redo
+
+                    lg = "en" if run.lang == "en" else "fr"
+                    messages[0] = {**messages[0], "content": str(messages[0]["content"]).replace(
+                        _redo.note("web", lg), _redo.note("web", lg, search=False))}  # fmt: skip
             # « et son âge ? », « où travaille-t-il ? » after a person: a current job is a fact of today, the web
             # stays offered with the card (followup.resolve gives the person's own title back)
             if prefill and prefill.tool == "lookup_entity" and again is not None and _person.current(req):

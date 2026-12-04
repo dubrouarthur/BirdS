@@ -30,10 +30,18 @@ export function saveRequests(list, { sync = true } = {}) {
   document.dispatchEvent(new CustomEvent("bird:requests"));
   return ok;
 }
-/** The synced settings brought a list (workspace.js applySettings): merged with this browser's, never a loss. */
-export function mergeRequests(incoming) {
+/** The synced settings brought a list (workspace.js applySettings). The account's copy is the one that counts once this
+ * browser has synced it (the settings are last-writer-wins, so a request deleted on another device stays deleted);
+ * only the first time are the two merged, so requests kept here before signing in are not lost (then sent). */
+const SYNCED = "bird.requests.synced";
+export function syncRequests(incoming) {
   if (!Array.isArray(incoming)) return;
-  saveRequests(R.merge(loadRequests(), incoming), { sync: false });
+  const first = store.get(SYNCED) !== "1";
+  const next = first ? R.merge(loadRequests(), incoming) : R.cleanList(incoming);
+  store.set(SYNCED, "1");
+  saveRequests(next, { sync: false });
+  // requests only this browser had: sent once the settings are applied (workspace.js ignores changes while applying)
+  if (first && next.length !== R.cleanList(incoming).length) queueMicrotask(() => hooks.changed());
 }
 
 const fieldsLine = (text) => {
@@ -47,7 +55,7 @@ export function keepDialog({ text = "", request = null } = {}) {
   const dialog = dialogShell("cx-confirm am-keep", t(editing ? "am.edit.title" : "am.keep.title"));
   const src = request?.text ?? String(text).trim();
   const name = h("input", { id: "am-keep-name", type: "text", maxlength: String(R.LIMITS.name), value: request?.name || R.nameFrom(src), autocomplete: "off" });
-  const cmdIn = h("input", { id: "am-keep-cmd", class: "am-cmd-input", type: "text", maxlength: String(R.LIMITS.cmd), value: request?.cmd || R.slugCmd(R.nameFrom(src)), autocomplete: "off", spellcheck: "false", "aria-describedby": "am-keep-cmd-hint", inputmode: "latin" });
+  const cmdIn = h("input", { id: "am-keep-cmd", class: "am-cmd-input", type: "text", maxlength: String(R.LIMITS.cmd), value: request?.cmd || R.slugCmd(R.nameFrom(src)), autocomplete: "off", spellcheck: "false", "aria-describedby": "am-keep-cmd-hint", });
   const body = h("textarea", { id: "am-keep-text", class: "am-text", rows: "5", maxlength: String(R.LIMITS.text), "aria-describedby": "am-keep-text-hint am-keep-fields" });
   body.value = src;
   const cmdHint = h("p", { class: "hint am-hint", id: "am-keep-cmd-hint" });
@@ -165,7 +173,7 @@ export function requestsPanel() {
         button("btn-outline btn-small", "send", t("am.panel.use"), () => hooks.use(r), { "data-act": "req-use" }),
         button("btn-quiet btn-small", "edit", t("am.panel.edit"), () => keepDialog({ request: r }), { "data-act": "req-edit" }),
         button("btn-quiet btn-small", "spark", t("am.panel.agent"), () => hooks.agent(r), { "data-act": "req-agent" }),
-        button("btn-quiet btn-icon btn-small", "trash", `${t("am.panel.delete")} : ${r.name}`, async () => {
+        button("btn-quiet btn-icon btn-small", "trash", t("am.panel.delete.named", { name: r.name }), async () => {
           const ok = await confirmDialog({
             title: t("am.panel.delete.title"),
             text: t("am.panel.delete.text", { name: r.name }),
@@ -298,6 +306,7 @@ export function initQuotes({ onQuote, busy }) {
   document.addEventListener("keydown", (e) => {
     if (e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && e.code === "KeyC" && selectionInAnswer()) {
       e.preventDefault();
+      if (quoteHooks.busy()) return quoteHooks.onQuote(selectionInAnswer().text, ""); // app.js says why it waits
       quoteNow();
     } else if (e.key === "Escape" && bubble && !bubble.hidden) hideBubble();
   });

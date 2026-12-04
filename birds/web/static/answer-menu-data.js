@@ -18,6 +18,14 @@ export const REDO = [
 ];
 export const redoOf = (key) => REDO.find((r) => r.key === key) || REDO[0];
 
+/** The intents the menu offers beside the « Réessayer » button: never the one that would do the same as it (the
+ * bird already chosen for the answers), never « Avec recherche web » where no search can run (`search === false`). */
+export function redoChoices({ reflexion = "auto", search = true } = {}) {
+  return REDO.filter(
+    (r) => r.key !== "retry" && !(r.reflexion && r.reflexion === reflexion) && !(r.key === "web" && search === false),
+  );
+}
+
 /** Words in an answer (what « Plus court » is measured on: the version's line says « 412 → 128 mots »). */
 export function wordCount(text) {
   const m = String(text ?? "")
@@ -104,7 +112,9 @@ export function branchTurns(turns, i) {
   for (const turn of list.slice(0, i + 1)) {
     const { alts, ui, live, text, branches, branchedAt, ...rest } = turn || {};
     const copy = JSON.parse(JSON.stringify(rest));
-    if (copy.role === "assistant") copy.ui = {};
+    // a copied answer keeps its receipt (what it cost when it was written), but never counts again in this
+    // conversation's footprint (views.js convUsages): the branch itself spent 0 Wh
+    if (copy.role === "assistant") (copy.ui = {}), (copy.copied = true);
     out.push(copy);
   }
   return out;
@@ -117,11 +127,12 @@ export function branchAttachments(attachments, turns) {
   return (Array.isArray(attachments) ? attachments : []).filter((a) => names.has(a?.name)).map((a) => ({ ...a }));
 }
 
-/** The title of a branch: « titre (suite) », short. */
+/** The title of a branch: « Ramification · titre », short. The marker comes first, so the two sidebar rows still
+ * differ once a narrow sidebar cuts them. */
 export function branchTitle(title, lang = "fr") {
-  const base = String(title || "").trim() || (lang === "en" ? "Conversation" : "Conversation");
-  const suffix = lang === "en" ? " (branch)" : " (ramification)";
-  return base.length + suffix.length > 60 ? `${base.slice(0, 60 - suffix.length - 1)}…${suffix}` : base + suffix;
+  const base = String(title || "").trim() || "Conversation";
+  const prefix = lang === "en" ? "Branch · " : "Ramification · ";
+  return prefix.length + base.length > 60 ? `${prefix}${base.slice(0, 60 - prefix.length - 1)}…` : prefix + base;
 }
 
 // ------------------------------------------------------------------ « Mes demandes »
@@ -200,6 +211,10 @@ export function defaultFor(field, lang = "fr", now = new Date()) {
   return "";
 }
 
+/** A whole number ≥ 0 (a time in ms, a use count): an imported file's negative or decimal value never reaches the
+ * synced settings, whose server refuses it (birds/web/workspace/api.py SavedRequestPrefs). */
+const count = (v) => Math.max(0, Math.min(Number.MAX_SAFE_INTEGER, Math.trunc(Number(v) || 0)));
+
 export const newId = (rand = Math.random) =>
   `r${Array.from({ length: 10 }, () => "abcdefghijklmnopqrstuvwxyz0123456789"[Math.floor(rand() * 36)]).join("")}`;
 
@@ -215,8 +230,8 @@ export function cleanRequest(raw) {
     name,
     cmd,
     text,
-    at: Number.isFinite(raw.at) ? raw.at : 0,
-    used: Number.isFinite(raw.used) ? raw.used : 0,
+    at: count(raw.at),
+    used: count(raw.used),
   };
 }
 
@@ -283,13 +298,25 @@ export function matchRequests(list, query) {
     .map(([, r]) => r);
 }
 
+/** The kept requests for « / », split around Bird's own actions: `top` (the command or the name match: before them),
+ * `after` (only a word of the text matches: after them, so `/site` + Enter still opens Bird's Site action). A command
+ * that is exactly one of Bird's (`exact`) puts every kept request after Bird's actions. */
+export function slashRequests(list, query, exact = false) {
+  const q = fold(query).trim();
+  const found = matchRequests(list, query);
+  if (!q) return { top: found, after: [] };
+  const strong = (r) => !exact && (r.cmd.startsWith(q) || fold(r.name).startsWith(q) || fold(r.name).split(/\s+/).some((w) => w.startsWith(q)));
+  return { top: found.filter(strong), after: found.filter((r) => !strong(r)) };
+}
+
 /** Two copies of the list (this browser and the synced settings, or an imported file): every request of both, the
  * newer copy of one both have (`at`), newest first; never more than MAX_REQUESTS. */
 export function merge(local, incoming) {
   const byId = new Map();
   for (const r of [...cleanList(local), ...cleanList(incoming)]) {
     const had = byId.get(r.id);
-    if (!had || r.at > had.at) byId.set(r.id, had ? { ...r, used: Math.max(r.used, had.used) } : r);
+    if (!had) byId.set(r.id, r);
+    else byId.set(r.id, { ...(r.at > had.at ? r : had), used: Math.max(r.used, had.used) }); // a use counted anywhere stays
   }
   return [...byId.values()].sort((a, b) => b.at - a.at).slice(0, MAX_REQUESTS);
 }

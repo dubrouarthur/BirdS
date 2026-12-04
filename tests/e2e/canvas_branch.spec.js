@@ -80,8 +80,7 @@ async function run(cfg) {
   check(v2.n === 2 && v2.slides === v1.slides + 1, `v2 adds one slide (${v2.slides} blocks)`);
 
   await closeSheet(page);
-  await page.locator('.turn-bird [data-act="regenerate"]').last().click(); // « Refaire autrement » opens its menu
-  await page.locator('.turn-bird [data-act="redo-retry"]').last().click();
+  await page.locator('.turn-bird [data-act="regenerate"]').last().click(); // « Réessayer »: one click (the chevron beside it opens the other intents)
   await page.waitForTimeout(500);
   await idle(page);
   const v3 = await deck(page);

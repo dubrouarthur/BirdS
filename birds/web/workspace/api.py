@@ -510,7 +510,8 @@ def register(app, cfg: WorkspaceConfig, *, same_origin, api_error) -> WorkspaceC
     @app.put("/api/workspace/prefs", include_in_schema=False)
     async def ws_prefs_put(body: PrefsBody, request: Request) -> dict:
         member = gate(request, "write")
-        if len(json.dumps(body.prefs)) > MAX_PREFS:
+        # measured in characters as written (an « é » counts 1, not the 6 of its ASCII escape): 30 accented requests fit
+        if len(json.dumps(body.prefs, ensure_ascii=False)) > MAX_PREFS:
             raise fail(413, "too_large")
         st = await consented(member, "sync")
         prefs = clean_prefs(body.prefs, bool(st.get("footprint_sync")))

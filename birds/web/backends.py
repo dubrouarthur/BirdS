@@ -3283,6 +3283,7 @@ def prepare_turn(
     personal: dict | None = None,
     redo: str | None = None,
     redo_words: int | None = None,
+    search_ok: bool = True,
 ):
     """Pure: (system, kept history, user_sent, stats) for one request. user_sent is EXACTLY the text the model gets
     as this turn's user message; the client stores it and sends it back as that turn's content afterwards.
@@ -3296,7 +3297,8 @@ def prepare_turn(
     message (birds.harness.personal), never as Bird's rules; their size comes out of the history budget.
 
     ``redo`` (« Refaire autrement », birds.harness.redo): the harness's own sentence for the intent the person chose,
-    at the end of the system message (before the date line), for this turn only."""
+    at the end of the system message (before the date line), for this turn only; ``search_ok=False`` (no search on
+    this run): « Avec recherche web » then says so and asks for no citation (redo.note)."""
     from birds.harness import guard
     from birds.harness import personal as personal_mod
     from birds.harness import redo as redo_mod
@@ -3327,7 +3329,7 @@ def prepare_turn(
     user_sent = guard.defang(user)
     kept = [{**m, "content": guard.defang(m["content"])} for m in kept]
     system = DEFAULT_SYSTEM[conv] + ("\n\n" + prefs if prefs else "") + ("\n\n" + summary if summary else "")
-    again = redo_mod.note(redo, conv, redo_words)
+    again = redo_mod.note(redo, conv, redo_words, search=search_ok)
     if again:
         system += "\n\n" + again
         stats["redo"] = redo
@@ -3731,6 +3733,7 @@ class HarnessBackend:
                     personal=request.personal,
                     redo=getattr(request, "redo", None),
                     redo_words=getattr(request, "redo_words", None),
+                    search_ok=self.search is not None and "web_search" in cfg.allowed_tools,
                 )
                 user_sent = with_canvas_note(user_sent, canvas_files, request, rl)
                 if hist_stats.get("personal_applied"):  # « Personnalisé · Pourquoi ? »: what shaped this answer

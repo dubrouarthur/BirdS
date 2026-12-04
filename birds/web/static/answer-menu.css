@@ -184,6 +184,39 @@
   vertical-align: middle;
 }
 
+/* a finger needs 44 px: the quiet small buttons of the branch lines and the quote chips grow on touch screens (their
+   own rules above are more specific than the general .btn-small one in app.css) */
+@media (pointer: coarse) {
+  .am-branch-note .am-branch-open,
+  .am-branch-banner .am-branch-back,
+  .am-quote .am-quote-x {
+    min-block-size: 44px;
+    min-inline-size: 44px;
+  }
+}
+
+/* « Réessayer » and its chevron: one control in two parts (one click retries, the chevron opens the other intents) */
+.am-redo-split {
+  display: inline-flex;
+  align-items: center;
+}
+.am-redo-split [data-act="redo-menu"] {
+  inline-size: 24px;
+  min-inline-size: 24px;
+  padding-inline: 0;
+}
+.am-redo-split [data-act="redo-menu"] svg {
+  transform: rotate(90deg);
+  inline-size: 14px;
+  block-size: 14px;
+}
+@media (pointer: coarse) {
+  .am-redo-split [data-act="redo-menu"] {
+    inline-size: 44px;
+    min-inline-size: 44px;
+  }
+}
+
 /* ------------------------------------------------------------ « Mes demandes »: the dialogs and the Settings list */
 .am-keep,
 .am-fill {
