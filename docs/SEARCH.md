@@ -33,11 +33,25 @@ seulement en secours payant** (réponse faible, vide ou panne de SearXNG), plafo
 (SearXNG), Brave News seulement quand elles ne trouvent rien de frais.
 
 On passe au niveau suivant sur une erreur, une liste vide **ou une réponse faible** : moins de 3 résultats, moins de
-2 sites, moins de 40 % des résultats qui contiennent un mot de la requête (accents et mots vides retirés), ou — quand
+2 sites, moins de 40 % des **premiers résultats** (ceux que le modèle lit) **sur le sujet** de la requête, ou — quand
 la requête nomme une année (« aides rénovation 2026 ») — moins de 40 % des résultats qui portent cette année dans
-leur titre, extrait, URL ou date (`wrong_year` : les barèmes changent chaque janvier). Une réponse faible n'est pas
-jetée : elle est **fusionnée** avec la suivante par Reciprocal Rank Fusion (Σ w/(60+rang), poids SearXNG 1,0,
-Brave 1,1, Wikipédia 0,7).
+leur titre, extrait, URL ou date (`wrong_year` : les barèmes changent chaque janvier). « Sur le sujet » se lit sur les
+**mots de contenu** de la requête : accents et mots vides retirés, et aussi les années, les nombres et les mots
+génériques (« meilleurs », « gratuit », « en ligne », « site », « actualité », « pdf »…) ; un résultat en porte un
+(deux quand la requête a quatre mots de contenu ou plus). Une page qui ne partage que l'année est hors sujet
+(`off_topic_year_only`) : le 04/12/2026, « Star Academy audiences 2026 » a reçu de SearXNG 2 « Généalogie gratuite
+en ligne : les 4 meilleurs sites en 2026 », jugé bon par l'ancien test (un mot quelconque, l'année comprise) ; la
+chaîne s'arrêtait là, sans demander Brave. Une réponse faible n'est pas jetée : elle est **fusionnée** avec la
+suivante par Reciprocal Rank Fusion (Σ w/(60+rang), poids SearXNG 1,0, Brave 1,1, Wikipédia 0,7) ; dès qu'une
+réponse est bonne, les réponses faibles ne gardent que leurs résultats sur le sujet (jamais de page hors sujet dans
+le top 5 par la fusion).
+
+**Fenêtre de fraîcheur.** Avec `time_range`, SearXNG écarte les moteurs qui ne savent pas filtrer par date (Mwmbl,
+Wikipédia) : seuls Bing et Yahoo répondent, les deux dont l'index dépend de l'IP de sortie. Quand la réponse de
+SearXNG pour une fenêtre (jour, semaine, mois, année) est faible ou vide, le niveau SearXNG est **redemandé une fois
+sans `time_range`**, avant Brave, dans le même budget (s'il reste 1,5 s au-delà de la part de Brave ; jamais pour la
+requête alternative). Ses résultats sont marqués : web_search dit au modèle que ce sont des résultats plus anciens
+(vérifier chaque date) et la trace affiche « SearXNG, sans filtre de date ».
 
 - **Dédoublonnage** par URL canonique : `www.`, `m.`, `mobile.`, `amp.` et un label mobile au milieu de l'hôte
   (`fr.m.wikipedia.org`), copie du cache AMP de Google (`*.cdn.ampproject.org/c/s/…`) déballée, `/amp/`, `.amp.html`,
@@ -187,7 +201,8 @@ index (contrat, redondance) ; il passe après SearXNG (plus cher : 8 $ les 1 000
 | Relances et attentes polies | sautées s'il reste moins de 3 s (Brave 429 par seconde, `Retry-After` de Wikipédia) |
 | Hedge entre instances SearXNG | 1,5 s (`BIRD_SEARXNG_HEDGE_S`, 0,3 à 5 s) : **valeur d'attente**, à régler au-dessus du p75 réel mesuré par `search_record.py` après le redéploiement ; suivre le taux de hedge dans les compteurs (`sx2` appelé ≈ hedge) |
 | Disjoncteur | ouvert après 2 échecs durs de suite (délai, connexion, 5xx, 403/429) pendant 120 s, ou le `Retry-After` s'il est plus long ; quota et clé refusée l'ouvrent tout de suite. Un délai ne compte que si le moteur a eu min(son délai, 4 s) pour répondre : un moteur interrogé tard et coupé par le budget n'est pas en panne (`budget_cut`, neutre) |
-| Cache des résultats | 256 entrées par processus, 20 min (3 min avec `recency=day`, **60 s** pour une réponse de secours ou une fusion de réponses faibles, sans ses marques de secours) ; clé = hachage (chaîne, requête normalisée, langue, fraîcheur, n) ; résultats seulement ; une même recherche déjà en cours est attendue, jamais envoyée deux fois |
+| Cache des résultats | 256 entrées par processus, 20 min (3 min avec `recency=day`, **60 s** pour une réponse de secours ou une fusion de réponses faibles, sans ses marques de secours ; **pas
+de cache** quand aucun niveau n'a donné de bonne réponse : la question suivante réessaie) ; clé = hachage (chaîne, requête normalisée, langue, fraîcheur, n) ; résultats seulement ; une même recherche déjà en cours est attendue, jamais envoyée deux fois |
 | Un seul moteur configuré | toujours enveloppé dans la chaîne : disjoncteur, cache, compteurs et ligne `search_call` s'appliquent aussi |
 
 Avant : les délais s'additionnaient (45 s si tout expirait, 59,8 s dans le pire cas mesuré). Après : 9,3 s au plus,
@@ -260,7 +275,11 @@ la phrase absente de la page (texte, ligne `Date:`, date de l'extrait) fait tomb
 **toutes** les recherches du tour et tous les résultats vus (pas seulement les 5 premiers) peuvent porter une
 marque ; une position « [k] » désigne toujours la dernière recherche. Les listes de références écrites par le modèle
 sont retirées en français et en anglais (« Sources used », « Bibliographie », « Further reading », une ligne
-« (Source : [n]) »). Le mémo du tour est construit **après** cette vérification : « la source 1 » au tour suivant est
+« (Source : [n]) »), y compris une liste **numérotée** sous un titre « Sources : » (« 1. [1] Puremédias… »,
+« 2. Écran total [2] ») ; sans ce titre, une liste numérotée est celle de la réponse et reste. Une phrase non marquée
+qui porte des chiffres qu'aucune page lue ne contient est attribuée à l'extrait de recherche qui les porte tous ; sinon
+elle reste sans marque (une marque se porterait garante) et « Zéro chiffre inventé » la montre non vérifiée
+(compteur `unsourced_figures`). Le mémo du tour est construit **après** cette vérification : « la source 1 » au tour suivant est
 la même page que le [1] de la réponse.
 
 ## Diagnostiquer

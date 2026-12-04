@@ -50,13 +50,25 @@ def test_a_good_primary_answer_is_kept():
 
 
 def test_a_weak_primary_answer_is_merged_with_the_next_backend():
-    """One off-topic page (production, 02/12: a Wikidata item for « prix du gazole ») is not an answer: the next
-    backend is asked and both lists are merged (RRF), each result keeping its engine."""
-    weak = [{"title": "Page d'accueil", "url": "https://www.wikidata.org/wiki/Q90", "snippet": "Élément"}]
+    """One page is not an answer: the next backend is asked and both lists are merged (RRF), each result keeping its
+    engine; the weak answer's on-topic page stays."""
+    weak = [{"title": "Horaires SNCF Paris Lyon", "url": "https://www.sncf.com/fr/horaires", "snippet": "TGV"}]
     s = FallbackSearch(Fixed("searxng", weak), Fixed("brave", GOOD))
     got = s.search("horaires TGV Paris Lyon", 5)
     assert {r["url"] for r in got} == {r["url"] for r in weak + GOOD}
     assert s.last["label"] == "Searxng + Brave" and s.last["merged"] == ["searxng", "brave"]
+    assert [t["code"] for t in s.last["tried"]] == ["low_quality", "ok"]
+
+
+def test_an_off_topic_weak_page_never_reaches_the_merged_answer():
+    """Production, 02/12: a Wikidata item for « prix du gazole »; 04/12: « Généalogie gratuite en ligne : les 4
+    meilleurs sites en 2026 » for « Star Academy audiences 2026 ». Once the next backend is good, the weak answer's
+    off-topic rows are dropped before the fusion: never in the top 5 the model reads."""
+    weak = [{"title": "Page d'accueil", "url": "https://www.wikidata.org/wiki/Q90", "snippet": "Élément"}]
+    s = FallbackSearch(Fixed("searxng", weak), Fixed("brave", GOOD))
+    got = s.search("horaires TGV Paris Lyon", 5)
+    assert {r["url"] for r in got} == {r["url"] for r in GOOD}
+    assert s.last["label"] == "Brave" and s.last["fallback_from"] == "Searxng"
     assert [t["code"] for t in s.last["tried"]] == ["low_quality", "ok"]
 
 

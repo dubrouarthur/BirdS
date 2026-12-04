@@ -966,7 +966,7 @@ def attempt(backend, query: str, n: int, lang, deadline, recency) -> dict:
         entry["recency_ignored"] = True  # the trace says so: this tier has no freshness filter
     sub = list(info.get("tried") or getattr(exc, "tried", None) or [])
     return {"backend": backend, "results": list(results), "info": info, "code": code, "exc": exc, "entry": entry,
-            "sub": sub, "recency": recency if recency in ("day", "week") else None}  # fmt: skip
+            "sub": sub, "recency": recency if recency in ("day", "week") else None, "n": n}  # fmt: skip
 
 
 def assess(query: str, a: dict) -> None:
@@ -977,7 +977,8 @@ def assess(query: str, a: dict) -> None:
     if getattr(a["backend"], "trusted_quality", False):  # the relay ran the server's own chain and checks
         a["good"] = True
         return
-    ok, why = R.quality(query, a["results"], a["info"].get("down") or (), a["info"].get("asked") or ())
+    ok, why = R.quality(query, a["results"], a["info"].get("down") or (), a["info"].get("asked") or (),
+                        top=a.get("n"))  # fmt: skip
     a["good"] = ok
     if not ok:
         a["entry"].update(code="low_quality", why=why)
@@ -1165,7 +1166,7 @@ class SearxngPool:
                 return [], {"backend": self.name, "label": self.label, "tried": tried}
             raise SearchError(last or "timeout", "SearXNG: no instance answered", tried=tried)
         good = [a for a in answers if a["good"]]
-        used = answers
+        used = _prune(query, answers)  # a good answer: the weak ones keep only their on-topic rows
         best = good[0] if good else answers[0]
         results = _merge(query, used, n)
         info = {k: v for k, v in best["info"].items() if k not in ("tried",)}
@@ -1275,14 +1276,25 @@ class FallbackSearch:
                 tried.extend(t for t in a["sub"] if t not in tried)
             if a["exc"] is not None:
                 continue
-            if not a["results"]:
+            if a["results"]:
+                assess(query, a)
+                kept.append(a)
+            else:
                 empty_from = empty_from or a
+            if not a["results"] or not a["good"]:
+                wide = _without_recency(b, query, n, lang, deadline, recency, i == len(tiers) - 1)
+                if wide is not None:
+                    tried.extend(wide["sub"] or [wide["entry"]])
+                    if wide["results"]:
+                        kept.append(wide)
+                        if wide["good"]:
+                            break
+            if not a["results"]:
                 continue
-            assess(query, a)
-            kept.append(a)
             if a["good"] or i == len(tiers) - 1:
                 break
         first = tiers[0] if tiers else self.primary
+        kept = _prune(query, kept)
         if kept:
             results = _merge(query, kept, n)
             win = kept[0]
@@ -1297,11 +1309,16 @@ class FallbackSearch:
                 info["merged"] = [getattr(a["backend"], "name", "?") for a in kept]
             if any(r.get("undated_index") for r in results):
                 info["not_recent"] = True  # a day / week ask answered (in part) by an encyclopedia
+            if any(a.get("relaxed") for a in kept):
+                info["recency_relaxed"] = recency  # web_search tells the model these may be older than asked
             if win["backend"] is not first:
                 info.update(fallback_from=_label_of(first, lang), fallback_code=_first_code(tried))
                 STATS.count("fallback")
             info["tried"] = tried
-            if key and results:  # a fallback or a merge of weak answers: kept 60 s, the first engine may be back
+            # a fallback or a merge of weak answers: kept 60 s, the first engine may be back; no tier good at all
+            # (every engine answered off topic): not kept, the next ask tries again (live 04/12/2026: the same junk
+            # served twice from the cache)
+            if key and results and any(a.get("good") for a in kept):
                 weak = bool(info.get("fallback_from") or info.get("merged"))
                 life = cachepolicy.ttl("search", CACHE_TTL_S)
                 ttl = min(life or 0, CACHE_TTL_WEAK_S if weak else CACHE_TTL_DAY_S if recency == "day" else life or 0)
@@ -1317,6 +1334,50 @@ class FallbackSearch:
             return [], info
         _log_call({"backend": "none", "tried": tried}, [], deadline)
         raise SearchError("search_unavailable", "every search engine failed", tried=tried)
+
+
+RELAX_MIN_S = 1.5  # the SearXNG tier asked again without time_range only when it keeps this much, the backups theirs
+RELAX_MAX_S = 3.0
+
+
+def _without_recency(b, query, n, lang, deadline, recency, last) -> dict | None:
+    """The SearXNG tier asked once more without ``time_range`` when its answer for a freshness window was weak or
+    empty: with ``time_range`` SearXNG sets aside the engines that cannot filter by date (Mwmbl, Wikipedia) and only
+    Bing and Yahoo answer, the two whose index depends on the egress IP (live 04/12/2026, « Star Academy audiences
+    2026 », month: off-topic pages). Before the paid tier, within the same budget, never on the alternative query;
+    the answer is flagged ``relaxed`` so web_search says the results may be older than asked."""
+    if not recency or recency not in _TIME_RANGE or getattr(b, "name", "") != "searxng" or deadline_bonus(deadline):
+        return None
+    left = deadline.left()
+    room = left if last else left - deadline.total * (1 - POOL_SHARE)
+    if room < RELAX_MIN_S:
+        return None
+    wide = attempt(b, query, n, lang, deadline.sub(min(room, RELAX_MAX_S)), None)
+    for t in wide["sub"] or [wide["entry"]]:
+        t["recency_dropped"] = True  # the trace: this step was asked without the window
+    if wide["exc"] is not None or not wide["results"]:
+        return wide if wide["exc"] is None else dict(wide, results=[])
+    assess(query, wide)
+    wide["relaxed"] = recency
+    STATS.count("recency_relaxed_tier")
+    return wide
+
+
+def _prune(query: str, kept: list[dict]) -> list[dict]:
+    """The answers merged, without the off-topic rows of the weak ones once an answer is good: an engine's junk
+    (pages that share only the year with the query) never reaches the top 5 through the fusion."""
+    if not any(a.get("good") for a in kept):
+        return kept
+    content = R.content_terms(query)
+    out = []
+    for a in kept:
+        if a.get("good"):
+            out.append(a)
+            continue
+        rows = [r for r in a["results"] if R.on_topic(query, r, content)]
+        if rows:
+            out.append(dict(a, results=rows))
+    return out
 
 
 class _Flight:

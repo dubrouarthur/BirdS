@@ -1,4 +1,4 @@
-"""The fixed web-search bench: 80 queries (bench/search_eval/queries.jsonl) through Bird's real search chain and
+"""The fixed web-search bench: 81 queries (bench/search_eval/queries.jsonl) through Bird's real search chain and
 web_search tool, against a simulated engine world (tests/support/search_sim.py) with injected outages. No network.
 
 Run: .venv/bin/python scripts/search_eval.py [--out docs/measures/search-eval-<date>-after.json] [--only prod,...]

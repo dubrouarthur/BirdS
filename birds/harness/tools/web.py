@@ -207,8 +207,8 @@ def _failed_step(tried: list[dict]) -> dict:
 
 def _trail(tried: list[dict]) -> list[dict]:
     """The trace for the UI: label and code of each step, no URL, no query."""
-    return [{"label": str(t.get("label") or t.get("backend") or "")[:40], "code": str(t.get("code") or "")}
-            for t in tried or []][:8]  # fmt: skip
+    return [{"label": str(t.get("label") or t.get("backend") or "")[:40], "code": str(t.get("code") or ""),
+             **({"wide": True} if t.get("recency_dropped") else {})} for t in tried or []][:8]  # fmt: skip
 
 
 def web_search(args: dict, ctx) -> str:
@@ -247,6 +247,8 @@ def web_search(args: dict, ctx) -> str:
                 break
             relaxed, recency, results, info = relaxed or recency, wider, more, more_info
             STATS_count("recency_relaxed")
+        if not relaxed and info.get("recency_relaxed"):  # the SearXNG tier asked again without the window
+            relaxed = info["recency_relaxed"]
     except Exception as e:
         tried = list(getattr(e, "tried", None) or [])
         bad = _failed_step(tried)
