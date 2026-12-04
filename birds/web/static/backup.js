@@ -3,6 +3,8 @@
 // the file the person saves. An import adds what is missing and keeps the newer copy of a conversation both have.
 // `store` is core.js's store (get / set / json / keys), passed in so node tests can use a plain one.
 
+import { merge as mergeRequests } from "./answer-menu-data.js"; // « Mes demandes » travel in the same file
+
 export const FORMAT = "bird.conversations";
 export const VERSION = 1;
 const ID = /^[\w-]{1,80}$/;
@@ -23,6 +25,7 @@ export function exportData(store, now = new Date()) {
     exported: now.toISOString(),
     index: index.filter((c) => conversations[c.id]),
     conversations,
+    requests: store.json("bird.requests", []) || [], // « Mes demandes » (answer-menu.js)
   };
 }
 
@@ -82,5 +85,8 @@ export function importData(store, data) {
     (a, b) => (Number(b.updated) || 0) - (Number(a.updated) || 0),
   );
   store.set("bird.convs", JSON.stringify(merged));
+  // « Mes demandes »: merged with this browser's (the newer copy of one both have), never a loss
+  if (Array.isArray(data.requests) && data.requests.length)
+    store.set("bird.requests", JSON.stringify(mergeRequests(store.json("bird.requests", []) || [], data.requests)));
   return { added, updated };
 }

@@ -355,6 +355,13 @@ const ICONS = {
   moon: '<path d="M16 11.600A6.600 6.600 0 0 1 8.400 4a6.600 6.600 0 1 0 7.600 7.600z"/>',
   code: '<path d="M7.500 6L3.500 10l4 4M12.500 6l4 4-4 4"/>',
   tools: '<path d="M10 4v12M4 10h12"/><circle cx="10" cy="10" r="7.200"/>',
+  // the answers' menu (answer-menu.js): keep a request, quote a passage, branch, shorter / more detailed
+  star: '<path d="M10 3.200l2.050 4.300 4.700.600-3.450 3.250.880 4.650L10 13.700l-4.180 2.300.880-4.650L3.250 8.100l4.700-.600z"/>',
+  quote:
+    '<path d="M8.500 6.500C6 7.200 4.500 8.900 4.500 11.300V14h4v-4H6.300c.200-1.300 1.100-2.200 2.600-2.700zM15.500 6.500c-2.500.700-4 2.400-4 4.800V14h4v-4h-2.200c.200-1.300 1.100-2.200 2.600-2.700z"/>',
+  branch: '<circle cx="6" cy="4.800" r="1.800"/><circle cx="6" cy="15.200" r="1.800"/><circle cx="14.500" cy="8" r="1.800"/><path d="M6 6.600v6.800M14.500 9.800c0 2.600-2.200 3.400-5 3.700L6.900 13.900"/>',
+  shorter: '<path d="M4 6h12M4 10h8M4 14h4"/>',
+  longer: '<path d="M4 5h12M4 8.500h12M4 12h12M4 15.500h7"/>',
 };
 
 export function icon(name, cls = "") {

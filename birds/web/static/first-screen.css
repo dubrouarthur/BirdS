@@ -918,13 +918,13 @@ html[data-restoring] #empty {
     }
 }
 @media (max-width: 640px), (max-height: 500px) {
-  .dock:not(.is-typing) .composer:has(> textarea:placeholder-shown):not(:has(> .attachments:not([hidden]))):not(:has(> .editing:not([hidden]))) {
+  .dock:not(.is-typing) .composer:has(> textarea:placeholder-shown):not(:has(> .attachments:not([hidden]))):not(:has(> .editing:not([hidden]))):not(:has(> #quotes:not([hidden]))) {
       display: flex;
       align-items: center;
       gap: 2px;
       padding-inline: 4px 6px;
     }
-  .dock:not(.is-typing) .composer:has(> textarea:placeholder-shown):not(:has(> .attachments:not([hidden]))):not(:has(> .editing:not([hidden]))) > textarea {
+  .dock:not(.is-typing) .composer:has(> textarea:placeholder-shown):not(:has(> .attachments:not([hidden]))):not(:has(> .editing:not([hidden]))):not(:has(> #quotes:not([hidden]))) > textarea {
       flex: 1 1 auto;
       min-inline-size: 0;
       block-size: 48px !important; /* autosize's inline height is for the open box */
@@ -934,16 +934,16 @@ html[data-restoring] #empty {
       white-space: nowrap;
       text-overflow: ellipsis;
     }
-  .dock:not(.is-typing) .composer:has(> textarea:placeholder-shown):not(:has(> .attachments:not([hidden]))):not(:has(> .editing:not([hidden]))) > .composer-row {
+  .dock:not(.is-typing) .composer:has(> textarea:placeholder-shown):not(:has(> .attachments:not([hidden]))):not(:has(> .editing:not([hidden]))):not(:has(> #quotes:not([hidden]))) > .composer-row {
       display: contents;
     }
-  .dock:not(.is-typing) .composer:has(> textarea:placeholder-shown):not(:has(> .attachments:not([hidden]))):not(:has(> .editing:not([hidden]))) #btn-attach {
+  .dock:not(.is-typing) .composer:has(> textarea:placeholder-shown):not(:has(> .attachments:not([hidden]))):not(:has(> .editing:not([hidden]))):not(:has(> #quotes:not([hidden]))) #btn-attach {
       order: -1;
     }
-  .dock:not(.is-typing) .composer:has(> textarea:placeholder-shown):not(:has(> .attachments:not([hidden]))):not(:has(> .editing:not([hidden]))) :is(#btn-photo, #rf-slot, #rf-button, #composer-count, .btn-tools-label) {
+  .dock:not(.is-typing) .composer:has(> textarea:placeholder-shown):not(:has(> .attachments:not([hidden]))):not(:has(> .editing:not([hidden]))):not(:has(> #quotes:not([hidden]))) :is(#btn-photo, #rf-slot, #rf-button, #composer-count, .btn-tools-label) {
       display: none;
     }
-  .dock:not(.is-typing) .composer:has(> textarea:placeholder-shown):not(:has(> .attachments:not([hidden]))):not(:has(> .editing:not([hidden]))) :is(#btn-tools, #btn-send, #btn-stop, #sd-slot) {
+  .dock:not(.is-typing) .composer:has(> textarea:placeholder-shown):not(:has(> .attachments:not([hidden]))):not(:has(> .editing:not([hidden]))):not(:has(> #quotes:not([hidden]))) :is(#btn-tools, #btn-send, #btn-stop, #sd-slot) {
       flex: none;
     }
 }
@@ -2805,4 +2805,7 @@ body.rp-open {
   gap: var(--sp-2);
   margin-block: var(--sp-2) var(--sp-1);
   text-align: center;
+}
+.am-quotes-box {
+  padding: 8px 8px 0;
 }

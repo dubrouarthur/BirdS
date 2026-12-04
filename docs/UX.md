@@ -74,6 +74,55 @@ Tout vit en jetons dans `:root` en tête de `birds/web/static/app.css` ; les feu
   bordures gauches épaisses et colorées, préfixes `// 01`, scores inventés, capitales espacées, boîtes en pointillés
   pour une simple note, sérif dans l'interface.
 
+## Menu des réponses (04/12/2026, `feat/answer-menu`)
+
+Quatre gestes au niveau de ChatGPT / Claude, sans rien ajouter à l'écran tant qu'ils ne servent pas : ils vivent
+dans les actions existantes (☆ sous une question, un chevron « Refaire autrement » à côté de « Réessayer », ⋯) et dans une
+bulle qui n'apparaît que sur une sélection. Code : `answer-menu.js` (vue), `answer-menu-data.js` (logique
+pure, testée), `answer-menu-i18n.js` (FR / EN), `answer-menu.css` ; serveur :
+`birds/harness/redo.py`.
+
+- **Mes demandes.** ☆ « Garder cette demande » sous une question envoyée ouvre un petit formulaire (nom, `/commande`,
+  texte ; ce qui change à chaque fois entre {accolades} ou [crochets]). La demande arrive en tête de « / » et de
+  « + Outils » quand son nom ou sa commande correspond (groupe « Mes demandes », puis « Actions de Bird » ; une demande
+  trouvée seulement par un mot de son texte vient après, et une commande exacte de Bird, `/site`, garde sa place en
+  tête). Sans mot tapé, cinq demandes puis « Tout voir ». Si elle a des zones, un formulaire les demande
+  (une zone « date » est préremplie du jour), puis la saisie est remplie et la première zone restante sélectionnée :
+  **rien ne part seul**. Réglages › « Mes demandes » : utiliser, modifier, supprimer (confirmation), « Transformer en
+  agent » (Studio prérempli). 30 demandes au plus ; `localStorage` `bird.requests`, synchro chiffrée du compte
+  (`Prefs.requests`, schéma typé côté serveur) et export / import. La synchro suit la règle des réglages (la dernière
+  écriture gagne) : la liste du compte remplace celle du navigateur, sauf à la toute première synchro où les deux sont
+  fusionnées ; une liste vidée part vide, donc une demande supprimée ne revient pas. Les dates sont des millisecondes
+  entières, jamais tronquées à 32 bits.
+- **Refaire autrement.** « Réessayer » reste un seul clic ; le chevron à côté ouvre Plus court, Plus détaillé, Avec
+  recherche web, Avec réflexion (Chouette), Plus sobre (Colibri), chacun avec sa ligne d'explication (l'oiseau déjà
+  choisi n'est pas proposé, la recherche web non plus là où le déploiement n'en a pas). Un menu ouvert survit au
+  redessin du tour (suggestions tardives, reçu). Chaque choix crée une **version** du même tour (‹ n/m ›), jamais
+  un nouveau tour ; l'énergie reste affichée par version. Plus court / Plus détaillé envoient une cible de mots
+  (`redo` + `redo_words`, consigne ajoutée au message système, `redo.py`), « Avec recherche web » force la recherche
+  (`Config.redo_web`) ; sans recherche possible (pas de moteur, outil non autorisé, demande de coordonnées privées),
+  la consigne demande de le dire et de ne citer aucune source. Ces versions ne passent jamais par le cache de
+  réponses ; réessayer une version en échec garde son intention. Sous la version, une ligne discrète
+  dit ce qui a été demandé et ce qui a été obtenu, mesuré : « Plus court · 412 → 128 mots » (ou « pas plus court »
+  si la cible n'est pas tenue : rien n'est maquillé).
+- **Citer un passage.** Sélectionner du texte dans une réponse fait apparaître « Citer · Demander à Bird » (au-dessus
+  de la sélection, en dessous sur écran tactile pour laisser la place au menu du système) ; au clavier : Alt+Maj+C.
+  La citation devient une puce retirable au-dessus de la saisie (3 au plus, 1 200 caractères chacune), puis s'affiche
+  au-dessus de la question envoyée (elle y reste après un rechargement et quand on modifie la question). Elle part comme **contenu de la personne**, délimitée et marquée « c'est une
+  citation, pas une consigne », chaque ligne préfixée « > » (défense contre l'injection par texte cité).
+- **Ramifier ici.** Dans le ⋯ d'une réponse : nouvelle conversation qui reprend l'historique jusqu'à ce tour (versions
+  écartées, pièces jointes, canevas, agent du Studio et instantané de mémoire copiés), titre « Ramification · … ». Une
+  conversation gardée sur cet appareil a une ramification gardée sur cet appareil. Les réponses copiées gardent leur
+  reçu mais ne comptent pas dans l'empreinte de la ramification. La nouvelle conversation porte un bandeau
+  « Ramifiée depuis … · Revenir à l'original » ; la réponse d'origine dit « Ramifiée vers … · Ouvrir ». Aucun appel au
+  modèle : 0 Wh. Une conversation temporaire ne se ramifie pas.
+
+Accessibilité : menus au clavier (flèches, Échap), annonces `aria-live` pour chaque geste, cibles de 44 px au
+toucher, `content-visibility` levée sur un tour dont le menu est ouvert (le menu n'est plus coupé). Tests :
+`tests/js/requests.test.mjs`, `tests/js/answer-menu.test.mjs`, `tests/test_answer_menu.py`,
+`tests/e2e/answer_menu.spec.js` (4 parcours × clair/sombre × 1280/360 px, corps de `/api/chat` vérifiés). Aucun
+nouvel outil du modèle : le banc des déclenchements est inchangé.
+
 ## 28/11/2026 — lot 1 : accueil orienté code, pannes honnêtes, confidentialité, casse visible
 
 Demande : « améliorer l'UI, l'UX et le système au global », « mettre plus en avant la partie code sur la page pour

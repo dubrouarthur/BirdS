@@ -109,6 +109,11 @@ test("settings: an allowlist out, the account wins, the device's own text kept o
   const m = D.mergeSettings({ custom: { about: "mon texte" } }, { custom: { about: "le texte du compte" } });
   assert.deepEqual(m.keepLocal, { about: "mon texte", style: "" });
   assert.equal(D.mergeSettings({ custom: {} }, { custom: { about: "x" } }).keepLocal, null);
+  // « Mes demandes » kept here while the account's settings predate them: applied, then sent
+  const req = [{ id: "rsync00009", name: "R", cmd: "r", text: "t", at: 1, used: 0 }];
+  assert.equal(D.mergeSettings({ requests: req }, { lang: "fr" }).pushAfter, true);
+  assert.equal(D.mergeSettings({ requests: req }, { lang: "fr", requests: [] }).pushAfter, false);
+  assert.equal(D.mergeSettings({ requests: [] }, { lang: "fr" }).pushAfter, false);
 });
 
 test("the memory's excerpt: the person's own messages only, bounded, never temporary or local", () => {
