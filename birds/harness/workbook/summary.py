@@ -129,6 +129,8 @@ def _line(f: dict, fr: bool, lang: str) -> str:
         if k == "fixed":
             return (f"{n} cellule{'s' if n > 1 else ''} convertie{'s' if n > 1 else ''} (texte → nombre ou date) en {rng}"
                     if fr else f"{n} cell{'s' if n > 1 else ''} converted (text → number or date) in {rng}")  # fmt: skip
+        if not n:
+            return ""  # a range of a scoped clean with nothing to do: the other lines say what changed
         return (f"{n} cellule{'s' if n > 1 else ''} nettoyée{'s' if n > 1 else ''} dans {rng}" if fr else
                 f"{n} cell{'s' if n > 1 else ''} cleaned in {rng}")  # fmt: skip
     if k == "dedupe" or (k == "fixed" and f.get("code") == "DUP"):

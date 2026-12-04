@@ -492,6 +492,11 @@ function loadTurns(list) {
                 ? { quotes: x.quotes.filter((q) => typeof q === "string" && q).slice(0, 3) }
                 : {}),
               ...(x.hidden ? { hidden: true } : {}),
+              // asked from a workbook's Bird panel: the panel shows it again, the bubble names the range
+              ...(x.scope?.kind === "workbook" && typeof x.scope.name === "string" && typeof x.scope.sheet === "string"
+                ? { scope: { kind: "workbook", name: x.scope.name.slice(0, 160), sheet: x.scope.sheet.slice(0, 64),
+                    ...(typeof x.scope.range === "string" ? { range: x.scope.range.slice(0, 40) } : {}) } }
+                : {}), // prettier-ignore
             }
           : { steps: [], files: [], ...x, ui: {} };
       delete out.alts;
@@ -2878,6 +2883,7 @@ function followSoon() {
     }, wait);
 }
 function paintSoon(turn) {
+  turnNews(turn);
   if (painting.has(turn)) return;
   painting.add(turn);
   requestAnimationFrame(() => {
@@ -2885,6 +2891,19 @@ function paintSoon(turn) {
     if (!state.conv?.turns.includes(turn)) return; // written in the background: drawn when its conversation opens
     updateStream(turn);
     followSoon();
+  });
+}
+
+// a second view of the same conversation (a workbook's Bird panel, sheet-assist.js) redraws the turn it shows: one
+// « bird:turn » per frame and turn, never per streamed word
+const newsing = new Set();
+function turnNews(turn) {
+  if (newsing.has(turn)) return;
+  newsing.add(turn);
+  requestAnimationFrame(() => {
+    newsing.delete(turn);
+    if (!state.conv?.turns.includes(turn)) return;
+    document.dispatchEvent(new CustomEvent("bird:turn", { detail: { turn, conv: state.conv } }));
   });
 }
 
@@ -3119,6 +3138,7 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
   }
   if (state.conv !== conv) return; // the user switched conversation: nothing on screen to update
   updateTurn(turn);
+  turnNews(turn);
   scrollToEnd(false);
   if (event.type === "suggestions") revealChips(turn);
 }
@@ -3277,6 +3297,10 @@ async function runTurn(turn, extra = {}) {
         ...(ocr && encoding === "base64" ? { ocr } : {}),
         // the workbook's patch log (workbook.js): the server replays it, the file stays the original
         ...(wb?.patches?.length ? { patches: wb.patches } : {}),
+        // a turn asked from this workbook's Bird panel (sheet-assist.js): its selection, the default range
+        ...(lastUser?.scope?.name === name && lastUser.scope.range
+          ? { selection: { sheet: lastUser.scope.sheet, range: lastUser.scope.range } }
+          : {}),
       })),
       ...(lazy.mods.canvas?.payload(conv) || {}), // the artifact open in the canvas, so « ajoute une slide » changes it
       ...placePayload(), // the morning brief's place: « Ma ville », or a position rounded to ≈ 1 km, once
@@ -3475,6 +3499,7 @@ async function runTurn(turn, extra = {}) {
     }
     saveConv(conv);
     afterTurn(turn);
+    if (shown) turnNews(turn); // the turn's end (status, receipt) reaches a workbook's Bird panel too
     if (shown) scrollToEnd(false);
     if (turn.status === "slice")
       window.setTimeout(() => continueSlice(turn, conv), 0);
@@ -3522,7 +3547,9 @@ function send(text, opts = {}) {
       );
     return;
   }
-  const images = readyImages();
+  // a turn asked from a workbook's Bird panel (sheet-assist.js): the message box and its images stay as they are
+  const scope = opts.scope && typeof opts.scope === "object" ? opts.scope : null;
+  const images = scope ? [] : readyImages();
   let content = String(text ?? "").trim();
   if (!content && images.length) content = t("att.img.default");
   if (
@@ -3541,14 +3568,14 @@ function send(text, opts = {}) {
       upd.beforeSend(content, state.conv.turns.length ? state.conv.id : ""))
     return;
   const conv = state.conv;
-  const edited = !!state.editing;
+  const edited = !!state.editing && !scope;
   const prev = conv.turns[conv.turns.length - 1];
   if (prev?.status === "plan" && prev.crewPlan) {
     prev.crewPlan.status = "declined"; // a new message instead of « Lancer »: the plan is set aside
     prev.status = "done";
     prev.crewNote = t("agent.plan.declined");
   }
-  if (state.editing) {
+  if (edited) {
     while (
       conv.turns.length &&
       conv.turns[conv.turns.length - 1].role !== "user"
@@ -3560,15 +3587,17 @@ function send(text, opts = {}) {
   if (!conv.turns.length) conv.title = autoTitle(content);
   const turn = newAssistantTurn();
   if (opts.agent) turn.agent = opts.agent; // « Envoyer en mode simple »
-  const newDocs = conv.attachments.filter((a) => !a.sent && !a.lost);
-  const quotes = (conv.quotes || []).slice(); // « Citer un passage »: shown apart, sent delimited (withQuotes)
-  conv.quotes = [];
+  // the files and quotes waiting in the message box go with the next message typed there, never with a panel's question
+  const newDocs = scope ? [] : conv.attachments.filter((a) => !a.sent && !a.lost);
+  const quotes = scope ? [] : (conv.quotes || []).slice(); // « Citer un passage »: shown apart, sent delimited (withQuotes)
+  if (!scope) conv.quotes = [];
   conv.turns.push(
     {
       role: "user",
       id: uid("u"),
       content,
       ...(quotes.length ? { quotes } : {}),
+      ...(scope ? { scope } : {}),
       attachments: newDocs.map(({ name, size, encoding, content: c }) => ({
         name,
         size: size || (c ? c.length : 0),
@@ -3590,15 +3619,17 @@ function send(text, opts = {}) {
   saveConv(conv); // the question is stored before the answer starts: a reload or a switch never loses it
   const payload = images.map(({ name, url }) => ({ name, url }));
   sentImages.set(conv.turns[conv.turns.length - 2], payload);
-  pending.images = [];
-  input().value = "";
-  setDraft(conv, "");
-  renderQuotes();
-  autosize();
+  if (!scope) {
+    pending.images = [];
+    input().value = "";
+    setDraft(conv, "");
+    renderQuotes();
+    autosize();
+  }
   renderChat();
   scrollToEnd(true);
   announce(t("live.sent"));
-  afterSend();
+  if (!scope) afterSend(); // the panel keeps the focus in its own input
   // written while the hosted model's machine starts: the card above the message box says it waits (redrawn by
   // renderChat above); an open waiting sheet says « Votre message est gardé »
   if (turn.mode === "server" && modelState() === "waking" && wakingShown()) openWaking({ queued: true });
@@ -5150,6 +5181,31 @@ async function init() {
     if (text && text.length <= 300 && !state.busy && !pendingConfirm()) send(text);
     else e.preventDefault(); // ask-user.js keeps its card open: nothing was sent
   });
+  // a workbook's Bird panel (sheet-assist.js): a turn of THIS conversation, scoped to the selected range; the panel
+  // reads back why nothing left (detail.status), to say it where the person is looking
+  document.addEventListener("bird:send-scoped", (e) => {
+    const d = e.detail && typeof e.detail === "object" ? e.detail : {};
+    const text = typeof d.text === "string" ? d.text.trim().slice(0, 2000) : "";
+    const sc = d.scope && typeof d.scope === "object" ? d.scope : null;
+    const ok = (v, n) => typeof v === "string" && v.length > 0 && v.length <= n;
+    if (!text || !sc || !ok(sc.name, 160) || !ok(sc.sheet, 64) || (sc.range && !/^[A-Z]{1,3}\d{1,7}(:[A-Z]{1,3}\d{1,7})?$/.test(sc.range))) {
+      d.status = "invalid";
+      return;
+    }
+    if (state.busy) return void (d.status = "busy");
+    if (!state.online) return void (d.status = "offline");
+    if (pendingConfirm()) return void (d.status = "confirm");
+    // a message being edited in the chat: the panel never cuts the conversation under it (nor takes its files)
+    if (state.editing) return void (d.status = "editing");
+    if (busyImages()) return void (d.status = "busy");
+    if ((state.conv.attachments || []).some((a) => a.lost)) return void (d.status = "lost");
+    if (activeMode() === "server" && quotaStop()) return void (d.status = "quota");
+    const scope = { kind: "workbook", name: sc.name, sheet: sc.sheet, ...(sc.range ? { range: sc.range } : {}) };
+    const before = state.conv.turns.length;
+    send(text, { scope });
+    d.status = state.conv.turns.length > before ? "sent" : !T ? "queued" : "refused";
+  });
+  document.addEventListener("bird:stop", () => stop()); // the panel's « Arrêter »
   state.convs = store.json("bird.convs", []).filter((c) => c && c.id);
   // a reload for a newer version (update.js) reopens this tab's own conversation, even a new chat: « bird.current » is
   // shared by every tab and only follows conversations with turns

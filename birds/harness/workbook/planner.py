@@ -116,7 +116,7 @@ def _dump(obj) -> str:
 
 
 def messages(map_text: str, question: str, *, hints: dict | None = None, lang: str = "fr", columns: str = "",
-             previous: dict | None = None) -> list[dict]:  # fmt: skip
+             previous: dict | None = None, selection: str = "") -> list[dict]:  # fmt: skip
     lg = "en" if lang == "en" else "fr"
     sep = ": " if lg == "en" else " : "
     shots = [("Workbook" if lg == "en" else "Classeur") + sep + EXAMPLE_MAP]
@@ -128,6 +128,8 @@ def messages(map_text: str, question: str, *, hints: dict | None = None, lang: s
         turn.append(("Main table columns" if lg == "en" else "Colonnes du tableau principal") + sep + columns)
     if previous:
         turn.append(("Previous analysis" if lg == "en" else "Analyse précédente") + sep + _dump(previous))
+    if selection:  # the range selected in the workbook's Bird panel (validated A1 + its headers): « ça », « ici »
+        turn.append(("Selection" if lg == "en" else "Sélection") + sep + selection)
     turn += [
             ("Hints" if lg == "en" else "Indices") + sep + (_dump(hints) if hints else "null"),
             "Message" + sep + " ".join((question or "").split())[:MAX_QUESTION_CHARS]]  # fmt: skip
@@ -332,12 +334,145 @@ def _header_formula(expr: str, g) -> str | None:
     return "=" + out.lstrip("=")
 
 
-def rule_plan(state, words: str, findings: list[dict], lang: str = "fr") -> dict | None:
+_A1 = re.compile(r"^\$?[A-Za-z]{1,3}\$?\d{1,7}(?::\$?[A-Za-z]{1,3}\$?\d{1,7})?$")
+# the words of a request scoped to the panel's selection (« explique cette formule », « nettoie ça », « fais un
+# graphique », « analyse », « trouve les erreurs ici »): hints for the rules only, the model reads the Sélection line
+_EXPLAIN_HERE = re.compile(r"\b(explique[rz]?|explain|que fait|que calcule|what does|comment (?:marche|fonctionne)|"
+                           r"d'ou vient|where does|how does)\b")  # fmt: skip
+_CHART = re.compile(r"\b(graphiques?|graph|charts?|diagrammes?|courbes?|camemberts?|histogrammes?|plot)\b")
+_CLEAN = re.compile(r"\b(nettoie[rz]?|nettoyer|nettoyage|clean(?:\s+up)?|tidy)\b")
+_ERRORS_HERE = re.compile(r"\b(erreurs?|errors?|problemes?|issues?|anomalies?|incoherences?)\b")
+# the words that point at the selection (« ici », « ça », « cette sélection », « here », « this ») and those that ask
+# for the whole workbook (« tout », « all », « les 11 points »): only the first narrow a fix to the selection
+_HERE = re.compile(r"\b(ici|ca|cela|ceci|cette (?:plage|zone|colonne|ligne)|ces (?:cellules|lignes|colonnes)|"
+                   r"selection|selectionnee?s?|here|this|these|selected)\b")  # fmt: skip
+_EVERYWHERE = re.compile(r"\b(tout|toutes|tous|all|every|classeur|fichier|workbook|file|restants?|remaining)\b|\b\d+ "
+                         r"(?:points?|erreurs?|errors?|issues?)\b")  # fmt: skip
+_ANALYSE = re.compile(r"\b(analyse[rz]?|analyze|analysis|resume[rz]?|summari[sz]e|statistiques?|stats)\b")
+
+
+def scope_of(state, selection):
+    """The panel's selection ({"sheet", "range"} from the browser, or an Area) as an Area of a real sheet, clipped to
+    its used range, or None: an invalid one is ignored, never echoed (A1 only, the sheet must exist)."""
+    from birds.harness.workbook.refs import Area, RefError, parse_area, split_sheet
+
+    if isinstance(selection, Area):
+        return selection
+    if not isinstance(selection, dict):
+        return None
+    sheet, rng = selection.get("sheet"), selection.get("range")
+    if not isinstance(sheet, str) or not isinstance(rng, str) or len(sheet) > 64 or len(rng) > 80:
+        return None
+    if not state.book.has_sheet(sheet):
+        return None
+    try:
+        _, ref = split_sheet(rng.strip())
+    except Exception:  # noqa: BLE001 - a malformed sheet prefix
+        return None
+    if not _A1.match(ref.strip()):
+        return None
+    name = state.book.sheet_name(sheet)
+    try:
+        a = parse_area(ref.strip(), name)
+    except RefError:
+        return None
+    s = state.book.sheet(name)
+    rows, cols = max(s.max_row, 1), max(s.max_col, 1)
+    if a.r0 > rows or a.c0 > cols:
+        return None
+    return Area(name, a.r0, a.c0, min(a.r1, rows), min(a.c1, cols))
+
+
+def _scope_region(state, a):
+    """The data region the selection is in (the one it overlaps most), or None."""
+    best, score = None, 0
+    for g in state.map.regions.get(a.sheet, []):
+        rows = min(a.r1, g.total_row or g.r1) - max(a.r0, g.header) + 1
+        cols = min(a.c1, g.c1) - max(a.c0, g.c0) + 1
+        if rows > 0 and cols > 0 and rows * cols > score:
+            best, score = g, rows * cols
+    return best
+
+
+def selection_line(state, selection) -> str:
+    """« Ventes!B4:D15 (B Région, C Produit, D Qté) »: the planner's Sélection line, or '' (invalid / none)."""
+    a = scope_of(state, selection)
+    if a is None:
+        return ""
+    g = _scope_region(state, a)
+    heads = [f"{ci.letter} {ci.header[:40]}" for ci in (g.columns if g else []) if a.c0 <= ci.c <= a.c1][:8]
+    return a.text() + (f" ({', '.join(heads)})" if heads else "")
+
+
+def _scope_cols(g, a) -> list:
+    return [ci for ci in g.columns if a.c0 <= ci.c <= a.c1] if g else []
+
+
+def _scoped_rules(state, t: str, a, findings: list[dict], lang: str) -> dict | None:
+    """Rules for a request scoped to the panel's selection that names no range (hints and the fallback only)."""
+    from birds.harness.workbook.refs import Area
+
+    g = _scope_region(state, a)
+    cols = _scope_cols(g, a)
+    if _EXPLAIN_HERE.search(t) and not _CHART.search(t):
+        return _plan("explain", explain={"range": a.text()}, chart="none")
+    if _CHART.search(t) and g is not None and len(cols) >= 2:
+        # the labels: the column just before the selection's last block of numbers (« Région, Produit, Qté » → the
+        # quantities by product); an Excel chart reads one label column and the series right after it
+        k = len(cols)
+        while k > 0 and cols[k - 1].type == "number":
+            k -= 1
+        first, rest = (cols[k - 1], cols[k:]) if 0 < k < len(cols) else (cols[0], cols[1:])
+        nums = [c for c in rest if c.type == "number"]
+        if first.type != "number" and nums and len(nums) == len(rest) and rest[0].c == first.c + 1:
+            r0 = g.header if a.r0 <= g.r0 else a.r0  # the header row names the series
+            r1 = min(a.r1, g.r1)  # never the total row
+            if r1 - r0 >= 1:
+                kind = "line" if re.search(r"\b(courbe|line|evolution)\b", t) else "pie" if re.search(
+                    r"\b(camembert|pie|secteurs?|parts?)\b", t) else "bar"  # fmt: skip
+                data = Area(g.sheet, r0, first.c, r1, rest[-1].c).text()
+                # the rows as they are, one bar per row (never a total by label): the title says which rows, not
+                # « par Produit », which would read as a grouped sum
+                d0 = r0 + 1 if r0 == g.header else r0
+                rows_ = (f"lignes {d0}-{r1}" if lang != "en" else f"rows {d0}-{r1}") if r1 > d0 else (
+                    f"ligne {d0}" if lang != "en" else f"row {d0}")  # fmt: skip
+                title = ", ".join(c.header[:40] for c in nums[:2]) + f" ({rows_})"
+                return _plan("edit", patch={"title": "Graphique" if lang != "en" else "Chart", "ops": [
+                    {"op": "add_chart", "data": data, "type": kind, "title": title[:80]}]})  # fmt: skip
+    if _CLEAN.search(t):
+        ops = [{"op": "clean", "range": a.text(), "do": ["trim"]}]
+        for ci in cols:
+            do = "text_to_number" if ci.type == "number" else "text_to_date" if ci.type == "date" else None
+            if do and min(a.r1, g.r1) >= max(a.r0, g.r0):
+                ops.append({"op": "clean", "range": Area(a.sheet, max(a.r0, g.r0), ci.c, min(a.r1, g.r1), ci.c).text(),
+                            "do": [do]})  # fmt: skip
+        return _plan("edit", patch={"title": "Nettoyage" if lang != "en" else "Clean-up", "ops": ops[:20]})
+    if _ERRORS_HERE.search(t) or _AUDIT.search(t):
+        return _plan("audit", chart="none")
+    if _ANALYSE.search(t) and g is not None:
+        nums = [c for c in cols if c.type == "number"][:3]
+        cats = [c for c in cols if c.type == "category"]
+        if nums:
+            rate = lambda c: re.search(r"\b(prix|price|tarif|taux|rate|pourcentage|percent)\b", plain(c.header))  # noqa: E731
+            aggs = [{"col": c.header, "fn": "mean" if rate(c) else "sum"} for c in nums]
+            key = next((c for c in reversed(nums) if not rate(c)), nums[0])
+            if cats:
+                steps = [{"op": "group", "by": [cats[0].header], "aggs": aggs},
+                         {"op": "sort", "by": [{"col": key.header, "dir": "desc"}]}]  # fmt: skip
+            else:
+                steps = [{"op": "group", "by": [], "aggs": aggs + [{"col": c.header, "fn": "mean"} for c in nums]}]
+            return _plan("query", query={"source": {"region": g.id}, "steps": steps}, chart="auto")
+    return None
+
+
+def rule_plan(state, words: str, findings: list[dict], lang: str = "fr", selection=None) -> dict | None:
     """The fixed rules: a plan for the clear asks (fix, formats, freeze, table, duplicates, lookups, sort, totals,
-    explain). None when nothing matches: the turn is left to the model (or to the data analysis)."""
+    explain). None when nothing matches: the turn is left to the model (or to the data analysis). ``selection``: the
+    range selected in the workbook's Bird panel ({"sheet", "range"}), the default range of a request that names none."""
     t = _words(words)
     if not t:
         return None
+    scope = scope_of(state, selection)
     if _INLINE_LIST.search(words or "") or _NOT_WORKBOOK.search(t) and not _WORKBOOK_WORDS.search(t):
         return None  # the model may still decide it is about the workbook; the rules never do
     g = state.map.main_region()
@@ -369,8 +504,16 @@ def rule_plan(state, words: str, findings: list[dict], lang: str = "fr") -> dict
                    and any(a.r0 <= r <= a.r1 and a.c0 <= c <= a.c1 for r, c in f["cells"])]  # fmt: skip
             if hit:
                 return _plan("edit", patch={"title": "Correction", "ops": [{"op": "fix", "finding": f["id"]} for f in hit]})
-    if _FIX_ALL.search(t):
+    if _FIX_ALL.search(t) or scope is not None and re.search(r"\b(corrige[rz]?|repare[rz]?|fix|repair)\b", t) and \
+            _ERRORS_HERE.search(t):  # fmt: skip
         fixable = [f for f in findings if f["fixable"] and f["code"] != "DUP"]
+        if scope is not None and _HERE.search(t) and not _EVERYWHERE.search(t):
+            # « corrige les erreurs ici »: the points inside the selection only; none there, nothing changes (never
+            # the whole workbook in its place). « Corriger les 11 points restants », « tout corriger »: the workbook
+            inside = [f for f in fixable if f["sheet"] == scope.sheet and any(scope.contains(r, c) for r, c in f["cells"])]
+            if not inside:
+                return _plan("audit", chart="none", nofix=scope.text())
+            fixable = inside
         if fixable:
             ops_fix = [{"op": "fix", "finding": f["id"]} for f in fixable][:20]
             return _plan("edit", patch={"title": "Corrections", "ops": ops_fix})
@@ -391,10 +534,13 @@ def rule_plan(state, words: str, findings: list[dict], lang: str = "fr") -> dict
     if _FREEZE.search(t) and g is not None:
         ops.append({"op": "freeze", "sheet": g.sheet, "cell": f"A{g.header + 1}"})
     for rx, fmt in ((_MONEY, "currency_eur"), (_PCT, "percent_1"), (_DATEF, "date_fr")):
-        if rx.search(t) and _FORMAT_VERB.search(t):
+        # in the panel a bare « en pourcentage » is the request itself (a short phrase, the selection as its object)
+        if rx.search(t) and (_FORMAT_VERB.search(t) or (scope is not None and len(t.split()) <= 4)):
             reg, ci = _named_column(state, t, words)
             if ci is not None:
                 ops.append({"op": "number_format", "range": _col_range(reg, ci), "format": fmt})
+            elif scope is not None:  # « mets en euros » in the panel: the selected cells
+                ops.append({"op": "number_format", "range": scope.text(), "format": fmt})
             elif g is not None and fmt == "currency_eur":
                 for c in g.columns:
                     if c.type == "number" and (c.unit == "€" or re.search(r"\b(ca|montant|prix|total|tarif|revenue|amount)\b",
@@ -446,6 +592,10 @@ def rule_plan(state, words: str, findings: list[dict], lang: str = "fr") -> dict
                 ops.append({"op": "add_column", "region": g.id, "header": name_raw.group(1).strip()[:40], "formula": f})
     if ops:
         return _plan("edit", patch={"title": title or "Modifications", "ops": ops[:20]})
+    if scope is not None:
+        scoped = _scoped_rules(state, t, scope, findings, lang)
+        if scoped is not None:
+            return scoped
     if _AUDIT.search(t) and re.search(r"fichier|classeur|tableau|excel|feuille|formules?|workbook|file|sheet|spreadsheet|"
                                       r"donnees|data", t):  # fmt: skip
         return _plan("audit")
@@ -473,8 +623,11 @@ def _measure_in(g, t: str):
 
 
 def _plan(intent: str, **kw) -> dict:
-    return {"intent": intent, "query": kw.get("query"), "patch": kw.get("patch"), "explain": kw.get("explain"),
-            "chart": kw.get("chart", "auto")}  # fmt: skip
+    out = {"intent": intent, "query": kw.get("query"), "patch": kw.get("patch"), "explain": kw.get("explain"),
+           "chart": kw.get("chart", "auto")}  # fmt: skip
+    if kw.get("nofix"):
+        out["nofix"] = kw["nofix"]  # a fix asked on the selection, with nothing fixable in it: nothing changes
+    return out
 
 
 # ---------------------------------------------------------------- the decision
@@ -482,17 +635,22 @@ def _plan(intent: str, **kw) -> dict:
 
 def decide(llm, tok, state, words: str, findings: list[dict], *, lang: str = "fr", mode: str = "hybrid",
            structured: str = "", budget: float = BUDGET_S, cache_salt: str | None = None, frame=None,
-           history=None) -> Planned:  # fmt: skip
-    """One planner call. Never raises: any failure gives the rules' plan with ``source == "fallback"``."""
+           history=None, selection=None) -> Planned:  # fmt: skip
+    """One planner call. Never raises: any failure gives the rules' plan with ``source == "fallback"``.
+    ``selection``: the range selected in the workbook's Bird panel (validated here, ignored when invalid)."""
     from birds.harness.workbook.model import map_text
 
-    base = rule_plan(state, words, findings, lang)
+    scope = scope_of(state, selection)
+    base = rule_plan(state, words, findings, lang, selection=scope)
     base_checked = None
     if base is not None:
         base_checked, why = check(state, base)
         if why:
             log.info("rule plan refused: %s", why)
-    meta: dict = {"mode": mode, "structured": structured or "prompt", "hint": bool(base)}
+        elif base.get("nofix"):
+            base_checked["nofix"] = base["nofix"]  # « rien à corriger dans la sélection »: kept past the schema
+    meta: dict = {"mode": mode, "structured": structured or "prompt", "hint": bool(base),
+                  **({"scoped": True} if scope is not None else {})}  # fmt: skip
     if mode == "rules" or llm is None:
         return Planned(base_checked, "rules", meta)
     from birds.harness.router import parse_raw, structured_extra
@@ -507,7 +665,8 @@ def decide(llm, tok, state, words: str, findings: list[dict], *, lang: str = "fr
         a_base = AP.rule_plan(frame, words, previous)
         if base is None and a_base:
             hint = {"intent": "query", "query": None, "analysis": a_base["query"], "chart": a_base.get("chart") or "auto"}
-    msgs = messages(map_text(state.map, findings, lang), words, hints=hint, lang=lang, columns=columns, previous=previous)
+    msgs = messages(map_text(state.map, findings, lang), words, hints=hint, lang=lang, columns=columns, previous=previous,
+                    selection=selection_line(state, scope) if scope is not None else "")  # fmt: skip
     prompt = render_prompt(tok, msgs, [], False)
     prompt = prompt if structured else prompt + PREFIX
     extra = {"temperature": 0, **structured_extra(structured, schema(state, findings, frame))}
@@ -537,4 +696,5 @@ def decide(llm, tok, state, words: str, findings: list[dict], *, lang: str = "fr
     return Planned(plan, "model", meta)
 
 
-__all__ = ["EXAMPLES", "INTENTS", "Planned", "check", "decide", "messages", "repair", "rule_plan", "schema"]
+__all__ = ["EXAMPLES", "INTENTS", "Planned", "check", "decide", "messages", "repair", "rule_plan", "schema", "scope_of",
+           "selection_line"]

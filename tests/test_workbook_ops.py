@@ -306,3 +306,15 @@ def test_csv_opens_as_a_workbook_and_exports_both_ways():
     assert ws["A2"].is_date and isinstance(ws["H2"].value, int | float) and ws["H2"].number_format.endswith('"€"')
     data, _, name, _ = E.save(st, "csv", lang="fr")
     assert name == "ventes-bird-v1.csv" and data.startswith(b"\xef\xbb\xbfDate;R")
+
+
+def test_sort_puts_errors_after_the_values_in_both_orders():
+    from birds.harness.workbook import values as V
+
+    for d in ("desc", "asc"):
+        st = state()  # F10 is an error (#DIV/0! or #VALUE!) before any fix
+        O.apply(st, O.validate({"ops": [{"op": "sort_range", "region": "Ventes!A3:H15", "by": [{"col": "CA", "dir": d}]}]},
+                               st))  # fmt: skip
+        cas = [st.book.value("Ventes", r, 6) for r in range(4, 16)]
+        errs = [i for i, v in enumerate(cas) if isinstance(v, V.XLError)]
+        assert errs and errs == list(range(len(cas) - len(errs), len(cas))), (d, cas)  # as Excel: errors last
