@@ -763,16 +763,16 @@ _FEW_SHOT = {
         ("Livrable ouvert : document « Rapport » (5 sections)\nMessage : quelle météo demain à Lyon ?",
          '{"modules":[{"tool":"get_weather","args":{"place":"Lyon","day":"demain"}}],"agent":"off",'
          '"needs_web":false,"canvas":"none"}'),
-        # review 04/12/2026 (« directive pay gap »): a colloquial anglicism gets a disambiguated query; a correction
-        # of the deliverable's subject is a « redo » with the subject and the query rewritten from the conversation
-        ("Message : c quoi la directive pay gap en france fait un document", '{"modules":[{"tool":"office","args":'
-         '{"kind":"document","subject":"directive européenne pay gap","query":"directive (UE) 2023/970 transparence '
-         'des rémunérations écart salarial","research":"topic"}}],"agent":"auto","needs_web":true}'),
-        ("Tour précédent : demande : c quoi la directive pay gap fait un document\nLivrable ouvert : document "
-         "« Directive pay gap » (6 sections)\nMessage : pas du tout c'est l'analyse du pay gap entre employés c'est "
-         "une directive européenne", '{"modules":[{"tool":"office","args":{"kind":"document","subject":"directive '
-         'européenne transparence salariale","query":"directive (UE) 2023/970 transparence des rémunérations '
-         'femmes-hommes","research":"topic"}}],"agent":"auto","needs_web":true,"canvas":"redo"}'),
+        # review 04/12/2026: a colloquial acronym gets a disambiguated query; a correction of the deliverable's
+        # subject is a « redo » with the subject and the query rewritten from the conversation. The owner's own case
+        # (« directive pay gap ») is never a few-shot: it stays held out for the live eval (scripts/refusal_eval.py)
+        ("Message : c koi le DMA fé un doc", '{"modules":[{"tool":"office","args":{"kind":"document","subject":'
+         '"DMA","query":"DMA Digital Markets Act règlement (UE) 2022/1925 marchés numériques","research":"topic"}}],'
+         '"agent":"auto","needs_web":true}'),
+        ("Tour précédent : demande : fais un document sur Orange\nLivrable ouvert : document « Orange (fruit) » (5 "
+         "sections)\nMessage : pas du tout c'est l'entreprise de télécoms", '{"modules":[{"tool":"office","args":'
+         '{"kind":"document","subject":"Orange entreprise de télécoms","query":"Orange opérateur de télécommunications '
+         'entreprise française","research":"topic"}}],"agent":"auto","needs_web":true,"canvas":"redo"}'),
     ),
     "en": (
         ("Message: will it rain in Berlin on Friday?", '{"modules":[{"tool":"get_weather","args":{"place":"Berlin",'
@@ -802,11 +802,10 @@ _FEW_SHOT = {
         ("Open deliverable: deck \"Remote work\" (6 slides)\nMessage: write a report about cargo bikes",
          '{"modules":[{"tool":"office","args":{"kind":"document","subject":"cargo bikes","research":"topic"}}],'
          '"agent":"auto","needs_web":true,"canvas":"new"}'),
-        ("Previous turn: request: make a doc on the EU pay gap directive\nOpen deliverable: document \"Pay gap "
-         "directive\" (5 sections)\nMessage: no, I meant the EU pay transparency directive between employees",
-         '{"modules":[{"tool":"office","args":{"kind":"document","subject":"EU pay transparency directive",'
-         '"query":"Directive (EU) 2023/970 pay transparency gender pay gap","research":"topic"}}],"agent":"auto",'
-         '"needs_web":true,"canvas":"redo"}'),
+        ("Previous turn: request: make a doc on Python\nOpen deliverable: document \"Python (snake)\" (5 "
+         "sections)\nMessage: no, I meant the programming language", '{"modules":[{"tool":"office","args":{"kind":'
+         '"document","subject":"Python programming language","query":"Python programming language history '
+         'features","research":"topic"}}],"agent":"auto","needs_web":true,"canvas":"redo"}'),
     ),
 }  # fmt: skip
 
@@ -1126,7 +1125,9 @@ def decide(
     meta.update({"dropped": dropped, "vetoed": [t for t, _ in vetoed], "repaired": not structured})
     d.meta = meta
     if artifact and not d.canvas:
-        d.canvas = base.canvas  # the model left it out (prompt mode): the parsers' guess
+        # the model left it out (prompt mode): the parsers' guess, never « redo » (a rebuilt deliverable is the
+        # model's decision only: the correction hint is a hint, review 2 of 04/12/2026)
+        d.canvas = "none" if base.canvas == "redo" else base.canvas
         meta["canvas_fallback"] = True
     elif not artifact:
         d.canvas = ""

@@ -218,8 +218,9 @@ def _model_plan(agent, p, canvas: dict, words: str, lang: str, attached: bool, h
     hint = "edit" if p is not None and p.mode != "create" else "new" if p is not None else "none"
     from birds.harness import correction
 
-    if kind in ("deck", "doc") and hint != "edit" and correction.rejects(words) and not correction.bare(words):
-        hint = "redo"  # « pas du tout, c'est … »: the router's hint only (its own « canvas » decides)
+    if kind in ("deck", "doc") and hint != "edit" and correction.correction_turn(words, history) and \
+            not correction.bare(words):  # fmt: skip
+        hint = "redo"  # « pas du tout, c'est … »: the router's hint only (its own « canvas » decides, never this)
     agent._open_artifact = (turn.describe(canvas, lang), hint)
     if p is not None and (p.mode in ("direct", "reopen", "restore", "ask") or p.design):
         return p  # the words alone said the change, or EditIntent already decided it (no second model call)
@@ -227,6 +228,8 @@ def _model_plan(agent, p, canvas: dict, words: str, lang: str, attached: bool, h
     d = got.decision
     if d is None or d.source not in ("model", "hybrid") or not d.canvas:
         return p  # no model answer: the parsers' plan
+    if d.canvas == "redo" and (d.meta or {}).get("canvas_fallback"):
+        return p  # « redo » only when the model wrote it: the hint is never the decision (prompt mode, no canvas)
     if d.canvas == "redo" and kind in ("deck", "doc") and (p is None or p.mode in ("create", "patch")):
         return redo_plan(canvas, doc, kind, words, lang, got, history)
     if d.canvas == "redo":

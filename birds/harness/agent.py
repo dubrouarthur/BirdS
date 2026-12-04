@@ -2355,7 +2355,8 @@ class Agent:
                             self._reset("check")
                         content, run.chips = correction.clarify(req, history, run.lang, rejected=correcting)
                         run.correction = "clarified"
-                    elif run.stop_reason == "answer" and refusal.LEAK.search(content or ""):
+                    elif run.stop_reason == "answer" and not attached and refusal.LEAK.search(content or ""):
+                        # a file attached: « les éléments fournis » are the user's own, the sentence stays (review 2)
                         if stream is not None and stream.streamed and hooks.on_reset:
                             self._reset("check")
                         content = refusal.strip_leak(content)

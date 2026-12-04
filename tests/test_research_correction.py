@@ -297,3 +297,145 @@ def test_the_grounded_qa_fallback_is_recognised_and_its_meta_language_stripped()
 def test_the_memo_names_the_card_looked_up():
     memo = history.memo("fr", [{"tool": "lookup_entity", "arguments": {"name": "directive pay gap"}}], [], [], None)
     assert "lookup_entity « directive pay gap »" in memo
+
+
+# ---------------------------------------------------------------- review 2 (04/12/2026): no false correction
+
+
+_W = "<tool_call>\n<function=get_weather>\n<parameter=place>\n{}\n</parameter>\n</function>\n</tool_call>"
+_D = ("<tool_call>\n<function=draft_email>\n<parameter=to>\npaul@example.com\n</parameter>\n<parameter=subject>\n"
+      "Réunion de lundi\n</parameter>\n<parameter=body>\n{}\n</parameter>\n</function>\n</tool_call>")  # fmt: skip
+
+
+def _hist(ask, tool, args, answer):
+    m = history.memo("fr", [{"tool": tool, "arguments": args}], [], [], None)
+    return [{"role": "user", "content": ask}, {"role": "assistant", "content": answer + "\n" + m}]
+
+
+def test_a_correction_that_asks_another_place_runs_the_weather_again(tmp_path):
+    # the memo records no argument of get_weather: a new call to it is never a « replay »
+    h = _hist("quel temps à Paris ?", "get_weather", {"place": "Paris"}, "À Paris : 12 °C, ciel couvert.")
+    agent, _llm = _make(tmp_path, [_W.format("Lyon"), "À Lyon : 9 °C, éclaircies."])
+    run = agent.run("non, plutôt à Lyon", history=h)
+    assert run.correction not in ("replay_refused", "clarified")
+    assert [s.arguments.get("place") for s in run.steps if s.tool == "get_weather"] == ["Lyon"]
+    assert "Compris, les sources précédentes" not in run.answer
+
+
+def test_no_to_a_yes_no_question_is_an_answer_not_a_correction(tmp_path):
+    h = _hist("écris un mail à paul@example.com pour la réunion de lundi", "draft_email",
+              {"to": "paul@example.com", "subject": "Réunion de lundi", "body": "long"},
+              "Voici le brouillon. Voulez-vous que je l'envoie ?")  # fmt: skip
+    assert not correction.correction_turn("non, fais-le plus court", h)
+    agent, _llm = _make(tmp_path, [_D.format("Bonjour Paul, réunion lundi 10 h."), "Voici la version courte."])
+    run = agent.run("non, fais-le plus court", history=h)
+    assert not run.correction and [s.tool for s in run.steps] == ["draft_email"]
+    assert not any("Cherche sur le web" in c.get("prompt", "") for c in run.chips or [])
+
+
+def test_an_approval_that_starts_with_no_is_never_a_correction(tmp_path):
+    h = _hist("la capitale de l'Australie ?", "web_search", {"query": "capitale Australie"},
+              "La capitale de l'Australie est Canberra.")  # fmt: skip
+    agent, llm = _make(tmp_path, ["Oui, la capitale de l'Australie est Canberra."])
+    run = agent.run("non c'est parfait, la capitale de l'Australie est bien Canberra ?", history=h)
+    assert len(llm.prompts) == 1 and not run.correction and "Canberra" in run.answer
+    for t in ("non ça me va", "non, c'est tout", "Non, tu peux l'envoyer", "non, continue", "Nan c'est nickel",
+              "non plus", "Non mais explique le RGPD", "No, that's perfect", "no, that's fine", "no worries",
+              "nope, all good", "no, go ahead", "pas ce soir", "pas cette fois", "I mean, can you also add a chart?",
+              "je pensais faire un voyage au Japon, des idées ?", "trouve la bonne personne pour ce poste",
+              "je voulais dire merci", "faux plafond prix ?", "hors-sujet: quelle heure est-il"):
+        assert not correction.correction_turn(t, h), t
+    for t in ("non", "non, je parlais de Sydney", "pas du tout", "faux", "c'est pas ça", "no, I meant Sydney",
+              "hors sujet, c'est l'Autriche"):
+        assert correction.correction_turn(t, h), t
+
+
+def test_only_a_research_call_with_the_same_key_is_a_replay():
+    before = correction.previous_calls(_hist("x", "get_weather", {"place": "Paris"}, "12 °C."))
+    assert not correction.replays("get_weather", {"place": "Lyon"}, before)
+    before = correction.previous_calls(_hist("x", "draft_email", {"subject": "Réunion"}, "Voici."))
+    assert not correction.replays("draft_email", {"subject": "Réunion", "body": "court"}, before)
+    before = correction.previous_calls(_hist("x", "web_search", {"query": "pay gap"}, "Voici."))
+    assert correction.replays("web_search", {"query": "Pay Gap"}, before)
+    assert not correction.replays("web_search", {"query": "directive 2023/970"}, before)
+
+
+def test_a_clarifying_question_or_a_hedge_is_never_a_give_up(tmp_path):
+    q = ("Pour calculer votre impôt, je n'ai pas suffisamment d'éléments : combien de parts fiscales avez-vous et "
+         "quel est votre revenu net imposable ?")  # fmt: skip
+    agent, llm = _make(tmp_path, [q])
+    run = agent.run("calcule mon impôt sur le revenu 2026")
+    assert len(llm.prompts) == 1 and run.answer.startswith("Pour calculer") and not run.correction
+    for t in ("I don't have enough information about your setup: which OS do you use?",
+              "Je ne peux pas répondre avec certitude, mais c'est probablement 1492.",
+              "I can't answer with certainty, but it is most likely Paris."):
+        assert not refusal.insufficient(t), t
+    assert refusal.insufficient("Je n'ai pas assez d'informations pour répondre.")
+    assert refusal.insufficient("Je ne peux pas répondre avec les seuls éléments fournis. Voulez-vous préciser ?")
+
+
+def test_the_meta_language_is_removed_never_the_answer():
+    assert refusal.strip_leak("D'après les éléments fournis, le loyer est de 850 €. Le bail court jusqu'en 2027.") \
+        == "Le loyer est de 850 €. Le bail court jusqu'en 2027."  # fmt: skip
+    s = "Les extraits fournis par l'Insee montrent un chômage de 7,4 %. Il baisse depuis 2015."
+    assert "7,4 %" in refusal.strip_leak(s)
+    assert refusal.strip_leak("Based on the provided excerpts, the rent is 850 euros.") == "The rent is 850 euros."
+
+
+def test_an_attached_file_keeps_its_provided_elements_sentence(tmp_path):
+    ans = "D'après les éléments fournis, le loyer est de 850 € par mois. Le bail court jusqu'en 2027."
+    agent, _llm = _make(tmp_path, [ans])
+    run = agent.run("quel est le loyer ?\n\n[bail.txt]\nLoyer : 850 € par mois.", attached=True)
+    assert run.answer.strip() == ans
+
+
+def test_relevance_keeps_what_the_one_word_filter_kept():
+    def r(title, snippet=""):
+        return {"title": title, "url": "https://x.test/" + title[:4], "snippet": snippet}
+
+    for subject, res in (("cargo bikes", r("Cargo bike - Wikipedia", "A cargo bike is a bicycle for loads.")),
+                         ("heat pumps", r("Heat pump - Wikipedia", "A heat pump transfers heat.")),
+                         ("le AI act en France", r("AI Act : le règlement européen sur l'intelligence artificielle")),
+                         ("Marie Curie", r("Curie : biographie de la physicienne", "Prix Nobel 1903."))):
+        assert grounding.relevant([res], subject, subject) == ([res], ""), subject
+    assert grounding.relevant([r("Météo France", "Prévisions météo.")], "heat pumps", "heat pumps") == ([], "")
+
+
+def test_the_redo_hint_is_never_the_decision(monkeypatch):
+    from birds.web import canvas_web
+
+    doc = {"kind": "doc", "title": "Rapport", "blocks": [{"id": "b1", "title": "A", "parts": []}], "sources": []}
+    hist = [{"role": "user", "content": "fais un rapport sur le télétravail"},
+            {"role": "assistant", "content": "Le document est prêt."}]
+    seen = {}
+
+    def plan_turn(agent, words, h, **kw):
+        seen["hint"] = agent._open_artifact[1]
+        return R.Plan(R.Decision([], canvas="redo", meta={"canvas_fallback": True}))
+
+    monkeypatch.setattr(R, "plan_turn", plan_turn)
+    canvas = {"doc": doc, "aid": "a0123456789ab", "version": 1}
+    p = canvas_web._model_plan(SimpleNamespace(llm=None), None, canvas, "non c'est parfait", "fr", False, hist)
+    assert seen["hint"] == "none" and not getattr(p, "redo", False)
+    p = canvas_web._model_plan(SimpleNamespace(llm=None), None, canvas, TURN2, "fr", False, hist)
+    assert seen["hint"] == "redo" and not getattr(p, "redo", False)  # the hint fell back: no rebuild by rule
+
+
+def test_the_router_never_falls_back_on_a_redo():
+    class Llm:
+        def generate(self, prompt, max_tokens, stop, *, extra=None, **_):
+            return {"text": '{"modules":[],"agent":"off","needs_web":false}'}
+
+    class JTok:
+        def apply_chat_template(self, messages, **_):
+            return json.dumps(messages, ensure_ascii=False)
+
+    d = R.decide(Llm(), JTok(), TURN2, artifact="document « Rapport » v1", canvas_hint="redo",
+                 structured="json_schema")  # fmt: skip
+    assert d.canvas == "none" and d.meta.get("canvas_fallback")
+
+
+def test_the_production_case_is_never_a_prompt_example():
+    shots = json.dumps(R._FEW_SHOT, ensure_ascii=False) + json.dumps(
+        [[q, a] for q, a in catalog.BY_NAME["office"].examples], ensure_ascii=False)
+    assert "pay gap" not in shots.lower() and "2023/970" not in shots

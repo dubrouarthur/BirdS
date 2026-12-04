@@ -24,28 +24,53 @@ import re
 
 from birds.harness import crew_checks as cc
 
-# a rejection of the previous answer. « non » alone, « non. », « nope », « pas ça », « faux », « pas du tout … »,
-# « ce n'est pas (ça|le bon …) », « je parlais de … », « je voulais dire … », « tu te trompes », "no", "wrong", "not
-# that", "I meant …", "that's not what I asked"
-REJECT = re.compile(
-    r"^\W*(?:non|nan|nope|no|pas\s+(?:du\s+tout|[çc]a|celle-l[àa]|celui-l[àa]|cette\s+\w+|ce\s+\w+)|faux|"
-    r"wrong|not\s+(?:at\s+all|that|this|it)|nah)\b(?![\s,.!]*(?:merci|thanks?|thank\s+you|[çc]a\s+(?:ira|va)|c['’]est\s+bon|pas\s+besoin|problem))|"
-    r"\b(?:le|la|les)\s+bon(?:ne)?s?\s+(?:sujet|directive|texte|loi|personne|entreprise)\b|"
-    r"\bpas\s+dut?\s+tout\b|\bce\s+n['’]est\s+pas\s+(?:[çc]a|cela|le\s+bon|la\s+bonne|les\s+bons|ce\s+que)|"
-    r"\bc['’]est\s+pas\s+(?:[çc]a|le\s+bon|la\s+bonne|ce\s+que)|\bje\s+(?:parlais|voulais\s+dire|pensais)\b|"
+# a rejection of the previous answer, in two parts (review 2 of 04/12/2026: « non c'est parfait », "no, that's fine",
+# « pas ce soir », « je pensais faire un voyage », "I mean, can you also…" were read as rejections):
+# * LEAD: a leading « non » / "no" / « nan » / "nope" that is not an approval or a continuation (« non merci », « non
+#   c'est parfait », « non, continue », « non plus », « non mais explique … », "no worries", "no, go ahead"); after
+#   an answer that asked the user a question (« Voulez-vous que je l'envoie ? »), it answers that question instead;
+# * STRONG: words that say the answer is wrong whatever came before (« pas du tout », « ce n'est pas ça », « je
+#   parlais de … », « tu te trompes », « hors sujet, … », "I meant …", "that's not what I asked", "wrong topic").
+_OK = (r"[\s,.!;:-]*(?:merci|thanks?|thank\s+you|no\s+problem|problem|prob\b|worr(?:y|ies)|pas\s+(?:besoin|de\s+souci|"
+       r"de\s+probl[eè]me|encore|maintenant|pour\s+l['’]instant|aujourd)|plus\b|mais\b|but\b|rien\b|nothing\b|"
+       r"(?:c['’]est|c\s+|[çc]a|that['’]?s|thats|it['’]?s|its|this\s+is|tout\s+(?:est|va)|all)\s*(?:est\s+|is\s+|me\s+)?"
+       r"(?:bon|bien|parfait|nickel|top|super|ok|okay|good|great|fine|perfect|excellent|clair|tout|all|va|ira|correct|"
+       r"exact|juste)\b|all\s+good|good\b|fine\b|perfect|parfait|nickel|ok\b|okay|continue|poursui|vas[- ]y|go\s+"
+       r"(?:ahead|on)|keep\s+going|carry\s+on|tu\s+peux|you\s+can|envoie|send\b|d['’]accord|je\s+(?:suis|n['’]ai|veux\s+"
+       r"bien)|not\s+(?:yet|now|today|for\s+now|needed|necessary)|i['’]?m\s+(?:good|fine|ok))")
+LEAD = re.compile(r"^\W*(?:non|nan|nope|no|nah)\b(?!-)(?!" + _OK + ")", re.I)
+STRONG = re.compile(
+    r"^\W*(?:pas\s+(?:dut?\s+tout|[çc]a|celle-l[àa]|celui-l[àa])\b|faux\s*(?:[,.!;:]|$)|wrong\b(?!\s+with)|"
+    r"not\s+(?:at\s+all|that|this|it)\b(?!\s+(?:bad|much|many|hard|important|big|good|often|really|now|yet)))|"
+    r"\bce\s+n['’]est\s+pas\s+(?:[çc]a|cela|le\s+bon|la\s+bonne|les\s+bon(?:ne)?s|ce\s+que)\b|"
+    r"\bc['’]est\s+pas\s+(?:[çc]a|le\s+bon|la\s+bonne|ce\s+que)\b|"
+    r"\b(?:le|la|les)\s+bon(?:ne)?s?\s+(?:sujet|directive|texte|loi)\b|"
+    r"\bje\s+(?:parlais\s+(?:de|du|des|d['’])|voulais\s+(?:dire|parler)\b(?!\s+(?:merci|bonjour|au\s+revoir)))|"
     r"\btu\s+(?:te\s+trompes|t['’]es\s+tromp[ée]|as\s+tort|confonds)|\bmauvais(?:e)?\s+(?:sujet|directive|texte|"
-    r"r[ée]ponse|personne|entreprise)|\bhors[- ]sujet\b|"
-    r"\b(?:i\s+meant|i\s+mean|i\s+was\s+talking\s+about|that['’]?s\s+not\s+(?:it|what|the\s+right)|"
-    r"you\s+(?:got\s+it\s+wrong|are\s+wrong|confused)|wrong\s+(?:one|topic|subject|directive|answer|person))\b",
+    r"r[ée]ponse|personne|entreprise)|(?:^\W*|\bc['’]est\s+(?:compl[eè]tement\s+|totalement\s+)?)hors[- ]sujet\b(?!\s*:)|"
+    r"\b(?:i\s+meant\b|i\s+was\s+talking\s+about|that['’]?s\s+not\s+(?:it|what|the\s+right)\b|"
+    r"you\s+(?:got\s+it\s+wrong|are\s+wrong|confused)|wrong\s+(?:one|topic|subject|directive|answer|person)\b)",
     re.I,
 )
 # « non » / "no" alone (with its punctuation): a rejection that names nothing new
 BARE = re.compile(r"^\W*(?:non|nan|nope|no|nah|pas\s+[çc]a|faux|wrong|not\s+(?:that|it))\W*$", re.I)
 
 
+def _norm(text: str) -> str:
+    return " ".join((text or "").split())[:400]
+
+
 def rejects(text: str) -> bool:
-    """The message reads like a rejection of the previous answer (a hint for the router and the final check)."""
-    return bool(REJECT.search(" ".join((text or "").split())[:400]))
+    """The message reads like a rejection of the previous answer (a hint for the router and the final check),
+    whatever the previous answer was; ``correction_turn`` reads it against that answer."""
+    t = _norm(text)
+    return bool(LEAD.match(t) or STRONG.search(t))
+
+
+def asked(answer: str) -> bool:
+    """The answer ends on a question to the user (« Voulez-vous que je l'envoie ? »): a « non » answers it."""
+    lines = [x.strip() for x in (answer or "").strip().splitlines() if x.strip()]
+    return bool(lines) and bool(re.search(r"\?[\s)»\"*_]*$", lines[-1]))
 
 
 def bare(text: str) -> bool:
@@ -87,10 +112,16 @@ def call_key(name: str, args: dict) -> tuple[str, str]:
     return name, key(str(k))
 
 
+# the calls whose result is the rejected answer's material (what was looked up): a search, a page, an encyclopedic
+# card. Any other tool (get_weather, convert_currency, draft_email …) is the user's own request done again with new
+# arguments the memo does not record (« non, plutôt à Lyon », « non, fais-le plus court »): never refused as a replay
+RESEARCH = frozenset({"web_search", "read_page", "lookup_entity"})
+
+
 def replays(name: str, args: dict, before: set[tuple[str, str]]) -> bool:
-    """This call is one the previous (rejected) turn already made, same tool, same key argument."""
+    """This call is a lookup the previous (rejected) turn already made: same research tool, same non-empty key."""
     tool, k = call_key(name, args)
-    return (tool, k) in before or (not k and (tool, "") in before and tool in ("lookup_entity", "web_search"))
+    return tool in RESEARCH and bool(k) and (tool, k) in before
 
 
 def previous_answer(history) -> str:
@@ -114,8 +145,14 @@ def similar(a: str, b: str, threshold: float = 0.9) -> bool:
 
 
 def correction_turn(text: str, history) -> bool:
-    """This message rejects a substantive previous answer (there is one, and the words read like a rejection)."""
-    return bool(previous_answer(history)) and rejects(text)
+    """This message rejects a substantive previous answer: there is one, and the words read like a rejection of it,
+    a leading « non » only when that answer did not ask the user a question (« Voulez-vous que je l'envoie ? »
+    then « non, fais-le plus court » is an answer, not a correction)."""
+    prev = previous_answer(history)
+    if not prev:
+        return False
+    t = _norm(text)
+    return bool(STRONG.search(t)) or (bool(LEAD.match(t)) and not asked(prev))
 
 
 def subject_words(text: str) -> str:

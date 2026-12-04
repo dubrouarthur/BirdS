@@ -342,11 +342,11 @@ MODULES: tuple[Module, ...] = (
                                                        "research": "entity"}),
          ("write a document about Arthur Dubrou", {"kind": "document", "subject": "Arthur Dubrou",
                                                    "research": "entity"}),
-         # colloquial, an anglicism: the subject in the user's words, the query disambiguated (review 04/12/2026:
-         # « directive pay gap » searched as is found the copyright directive's « value gap »)
-         ("c quoi la directive pay gap fait un doc", {"kind": "document", "subject": "directive européenne pay gap",
-                                                      "query": "directive (UE) 2023/970 transparence des rémunérations",
-                                                      "research": "topic"})),
+         # colloquial, an acronym: the subject in the user's words, the query disambiguated (review 04/12/2026; the
+         # owner's « directive pay gap » stays held out for the live eval, never an example)
+         ("c koi le DMA fais un doc", {"kind": "document", "subject": "DMA",
+                                       "query": "DMA Digital Markets Act règlement (UE) 2022/1925",
+                                       "research": "topic"})),
     ),
     Module(
         "data_analysis", HINT, "data",

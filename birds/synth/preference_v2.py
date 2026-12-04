@@ -1124,9 +1124,9 @@ CORRECTIONS = {
          "pas du tout, le burn out au travail", "burn-out syndrome d'épuisement professionnel travail", "burn out"),
         ("cr3", "c'est quoi le CSE ?", "Le Conseil scientifique de l'environnement est un organe consultatif.",
          "c'est pas ça, le comité en entreprise", "comité social et économique CSE entreprise", "CSE"),
-        ("cr4", "parle-moi de la directive value", "La directive 2019/790 crée un droit voisin des éditeurs de presse.",
-         "mauvais sujet, je voulais dire l'égalité salariale femmes-hommes",
-         "directive (UE) 2023/970 transparence des rémunérations égalité salariale", "directive value"),
+        ("cr4", "parle-moi de la PAC", "La politique agricole commune soutient les agriculteurs européens.",
+         "mauvais sujet, je voulais dire la pompe à chaleur pour chauffer la maison",
+         "pompe à chaleur chauffage maison fonctionnement aides", "PAC"),
     ],
     "en": [
         ("cre1", "what's Jaguar?", "The jaguar is a large cat native to the Americas.", "no, I meant the car brand",

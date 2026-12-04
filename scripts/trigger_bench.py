@@ -1998,7 +1998,9 @@ if __name__ == "__main__":
          bench_correction.query_touched),
         ("correction_hint", bench_correction.HINT_YES, bench_correction.hint_no(), bench_correction.hinted),
         ("correction_turn", bench_correction.TURN_YES, bench_correction.TURN_NO, bench_correction.turn_ok),
+        ("correction_replay", bench_correction.REPLAY_YES, bench_correction.REPLAY_NO, bench_correction.replay_ok),
         ("check_insufficient", bench_correction.GIVEUP_YES, bench_correction.GIVEUP_NO, bench_correction.gave_up),
+        ("check_leak", bench_correction.LEAK, [], bench_correction.leak_ok),
         ("canvas_redo", bench_correction.REDO_YES, bench_correction.REDO_NO, bench_correction.redo_ok,
          bench_correction.redo_touched),
         # grounding (scripts/bench_exchange_grounding.py, audit 02/12/2026): a check of the harness never eats a correct answer

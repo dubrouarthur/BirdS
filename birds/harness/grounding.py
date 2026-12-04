@@ -352,7 +352,7 @@ _STOP = set("les des une sur pour par avec dans aux the and of from".split())
 # directive » or « en France » is not about « la directive pay gap » (review 04/12/2026: the copyright directive's
 # « value gap » kept on « directive » + « gap »)
 _WEAK = set("directive directives loi lois france french europe europeenne europeen european union reglement "
-            "regulation analyse analysis definition".split())
+            "regulation analyse analysis definition ue eu".split())
 # an act's number (« directive (UE) 2023/970 », « règlement 2016/679 », « Directive 2019/790 »): two different numbers
 # are two different texts, never one subject
 _ACT = re.compile(r"\b((?:19|20)\d{2})\s*/\s*(\d{2,4})\b")
@@ -362,21 +362,41 @@ def _acts(text: str) -> set[str]:
     return {f"{a}/{b}" for a, b in _ACT.findall(text or "")}
 
 
+_ACRONYM = re.compile(r"\b[A-Z]{2}\b")
+
+
+def _query_words(text: str) -> set[str]:
+    """The query's words: 3+ letters, plus its two-letter acronyms written in capitals (« AI Act », « IA »): a short
+    subject keeps what names it (review 2 of 04/12/2026: « le AI act en France » lost « ai »)."""
+    return _fold_words(text) | {a.lower() for a in _ACRONYM.findall(text or "")} - _STOP
+
+
+def _stem(w: str) -> str:
+    """A plural's last letters aside (« pumps » / « pump », « bikes » / « bike », « réseaux » / « réseau »)."""
+    if len(w) >= 5 and w.endswith("es") and not w.endswith("ses"):
+        return w[:-1]
+    return w[:-1] if len(w) >= 4 and w[-1] in "sx" else w
+
+
 def _shared(want: set[str], text: str) -> set[str]:
     """The query's words a result names (a typo's or a plural's last letters aside: « rémunérations » meets
-    « rémunération »)."""
-    got = _fold_words(text)
-    return {w for w in want if w in got or (len(w) >= 6 and any(len(g) >= 6 and g[:6] == w[:6] for g in got))}
+    « rémunération », "heat pumps" meets "Heat pump")."""
+    got = _fold_words(text) | {w for w in re.findall(r"[a-z0-9]{2}", cc.fold(text or "")) if w in want}
+    stems = {_stem(g) for g in got}
+    return {w for w in want if w in got or _stem(w) in stems
+            or (len(w) >= 6 and any(len(g) >= 6 and g[:6] == w[:6] for g in got))}  # fmt: skip
 
 
 def relevant(results: list[dict], query: str, subject: str = "", avoid: tuple[str, ...] = ()) -> tuple[list[dict], str]:
-    """The search results that are about the query, and '' or the reason the set is ambiguous. A result must name two
-    distinct words of the query (one when the query has a single word), at least one of them a strong word (« pay »,
-    « transparence », not « directive » or « France »); a result the user rejected (``avoid``) is never kept. When
-    the kept results cite different acts (« 2019/790 » and « 2023/970 »), only the cluster the query names is kept;
-    with no act in the query, the cluster that shares the most words with it; a tie is « ambiguous » (one short
-    question to the user rather than two texts mixed as « faits établis »)."""
-    want = _fold_words(f"{query} {subject}")
+    """The search results that are about the query, and '' or the reason the set is ambiguous. A result must name
+    two distinct words of the query (one when the query has a single word), at least one of them a strong word
+    (« pay », « transparence », not « directive » or « France »), or one strong word in its title (« Curie :
+    biographie » for « Marie Curie »: the old one-word filter's recall kept, review 2 of 04/12/2026); a result the
+    user rejected (``avoid``) is never kept. When the kept results cite different acts (« 2019/790 » and
+    « 2023/970 »), only the cluster the query names is kept; with no act in the query, the cluster that shares the
+    most words with it; a tie is « ambiguous » (one short question to the user rather than two texts mixed as
+    « faits établis »)."""
+    want = _query_words(f"{query} {subject}")
     strong = want - _WEAK
     need = 2 if len(want) >= 2 else 1
     kept: list[tuple[dict, int]] = []
@@ -387,7 +407,9 @@ def relevant(results: list[dict], query: str, subject: str = "", avoid: tuple[st
         if url and any(a and (url == a or url.rstrip("/") == a.rstrip("/")) for a in avoid):
             continue
         got = _shared(want, f"{r.get('title', '')} {r.get('snippet', '')}")
-        if len(got) < need or (strong and not got & strong):
+        if strong and not got & strong:
+            continue
+        if len(got) < need and not (_shared(strong, str(r.get("title") or "")) and len(strong) <= 2):
             continue
         kept.append((r, len(got)))
     asked = _acts(f"{query} {subject}")

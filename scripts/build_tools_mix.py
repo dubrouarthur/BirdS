@@ -662,8 +662,8 @@ QUERY_BANK = [
      "Commission européenne", "slides", "topic"),
 ]
 QUERY_BANK_EN = [
-    ("whats the gender pay gap thing in the EU make a doc", "EU gender pay gap", "EU gender pay gap equal pay "
-     "Directive (EU) 2023/970", "document", "topic"),
+    ("whats the right to repair thing in the EU make a doc", "EU right to repair", "EU right to repair Directive "
+     "(EU) 2024/1799 repair of goods", "document", "topic"),
     ("make slides on the DMA", "DMA", "DMA Digital Markets Act Regulation (EU) 2022/1925", "slides",
      "topic"),
     ("write a doc about MiCA crypto rules", "MiCA", "Markets in Crypto-Assets Regulation (EU) 2023/1114 MiCA",
