@@ -97,6 +97,20 @@ v1 toujours) et passe de l'une à l'autre sans diff. L'historique du modèle re�
 Bureau : à droite du chat (la barre latérale se replie sous 1 700 px tant qu'il est ouvert, la préférence enregistrée
 n'est pas touchée). Téléphone (< 1 000 px) : feuille plein écran, Échap ou × pour revenir au chat.
 
+**Séparateur redimensionnable** (bureau, > 1 000 px ; `canvas.js` « the divider », `canvas.css` `.cv-resizer`) : entre
+le chat et le panneau, pour tous les types (présentation, document, code, tableur, classeur). On le glisse à la souris,
+au doigt ou au stylet (événements pointeur, capture du pointeur, une écriture de `--cv-w` par image) ; les cadres
+d'aperçu du code ne captent jamais le glissement (`html.cv-resizing` : `pointer-events: none` et voile). Bornes : le
+chat garde 420 px, le panneau 360 px ; à moins de 24 px de la largeur par défaut, il s'y aimante. Double-clic ou
+Entrée : largeur par défaut. Clavier : `role="separator"` focalisable, `aria-valuenow` / `min` / `max` (part du
+panneau en %), ← / → par 16 px (Maj : 64 px), Origine = minimum, Fin = maximum. La part est mémorisée dans ce
+navigateur seulement (`localStorage` « bird.cv.ratio », lectures et écritures sous `try`) et suit la barre latérale
+et la fenêtre sans dériver. Au repos, un trait de 1 px ; au survol, au focus et pendant le glissement, une pastille
+d'accent (jetons du thème, clair et sombre ; sans transition si mouvement réduit). « Agrandir » reste un préréglage
+(≈ 70 %) ; « Réduire » rend la largeur choisie ; un simple clic sur le séparateur le garde (seul un vrai glissement
+l'abandonne), et il n'est proposé que s'il élargit le panneau. La zone de prise déborde côté panneau : la barre de
+défilement du chat, collée au séparateur, reste au chat. Caché sur téléphone et tablette (feuille plein écran).
+
 - **Présentation / document** : couverture, puis une diapositive ou une section par bloc, dessinée selon son contenu
   principal (graphique, tableau, frise, tuiles, citation, image à côté du texte, phrase seule). Clic (ou Entrée / F2)
   sur un texte : édition sur place, Entrée ou sortie du champ = nouvelle version, Échap annule. Par bloc : monter,
@@ -115,7 +129,11 @@ n'est pas touchée). Téléphone (< 1 000 px) : feuille plein écran, Échap ou 
   « Graphique » sur une sélection (libellés + colonnes numériques), « Demander à Bird » sur une sélection (tableau
   Markdown dans la zone de saisie), export .xlsx et CSV. À l'export .xlsx (`birds/canvas/sheetfx.py`), les formules
   passent en OOXML (noms anglais, séparateur `,`, décimales `.`, lignes décalées sous l'en-tête) et chaque valeur
-  calculable est écrite en cache (`<v>`), pour les aperçus de fichiers.
+  calculable est écrite en cache (`<v>`), pour les aperçus de fichiers. À côté du chat, la grille prend la hauteur du
+  panneau (elle défile en dedans, ligne d'en-tête et numéros figés) ; panneau étroit (≤ 780 px) : la barre de formule
+  garde sa ligne, tri, « Graphique », « Demander à Bird » et « + Ligne / + Colonne » passent dans le menu « ⋯ »
+  (fenêtre ancrée ; Échap, un clic ailleurs ou une action la ferment). « Plein écran » (bureau) : le tableau occupe
+  toute la fenêtre, le chat derrière est inerte ; « Afficher à côté du chat » ou Échap le ramène.
 
 Accessibilité : boutons nommés, barre d'outils par bloc, onglets au clavier (flèches), grille `role=grid` avec
 cellule active, statut `aria-live` (« Bird écrit… 3 diapositives »), annonce de chaque nouvelle version, focus rendu

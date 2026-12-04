@@ -860,7 +860,13 @@ def test_static_payload_budget():
     # its review: calls in every kind of document text, Bird's clipboard type, the caret where clicked, a note
     # dropped with its last call, the chip's screen-reader text (04/12/2026): measured 3301852
     # merged with the encoding fix and the four (04/12/2026): measured 3485237
-    assert total < 3490000, f"static payload is {total} bytes"
+    # spreadsheets beside the chat (04/12/2026, owner's ask: the resizable divider for every canvas kind, the workbook
+    # hosted in the canvas panel with « Plein écran » and back, its frozen columns and « ⋯ » in a narrow pane:
+    # canvas.js/.css, workbook.js/.css, +25.7 kB raw, loaded on first need): measured 3319608
+    # its review (04/12/2026: the grid beside the chat follows Bird's new versions, the table's « Plein écran » and
+    # « ⋯ » popover, the divider's grab area on the canvas side): measured 3327039
+    # with the split view merged on top (04/12/2026): measured 3519718
+    assert total < 3525000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

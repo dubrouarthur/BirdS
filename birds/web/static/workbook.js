@@ -4,12 +4,13 @@
 // The card (in the chat): built from the harness's results only — the version and its change summary, the diff of
 // the cells (formulas highlighted, old values struck through), « Annuler », the audit's points with « Tout
 // corriger », a query's grid with its provenance, a formula explained, the preservation notice, 2-3 next steps.
-// The viewer (full screen): the user's own workbook as a virtualised grid (role="grid", 50 000 rows in under 2 000
+// The viewer (beside the chat, or full screen): the user's own workbook as a virtualised grid (role="grid", 50 000 rows in under 2 000
 // nodes), sheet tabs, a formula bar in French or English names, the selection's sum / mean / count, cell editing
 // as patches (the formula gate refuses an error), undo, versions, download. Every change is a patch: the browser
 // keeps the file and its patch log (with the attachment, this device only); the server replays it and keeps nothing.
 import { activeMode, announce, h, icon, state, toast } from "./core.js";
 import { composerInsert, renderChart2 } from "./charts2.js";
+import * as lazy from "./lazy.js"; // the canvas, which hosts the grid beside the chat
 import * as K from "./workbook-core.js";
 
 const { L, fill } = K;
@@ -107,7 +108,7 @@ function chip(text, cls = "") {
 function downloadMenu(att, lang, sheet) {
   const w = L(lang);
   const menu = h("details", { class: "wb-dl" },
-    h("summary", { class: "btn btn-quiet wb-btn", "aria-label": w.download }, icon("download"), h("span", { text: w.download })),
+    h("summary", { class: "btn btn-quiet wb-btn", "aria-label": w.download, title: w.download }, icon("download"), h("span", { text: w.download })),
     h("div", { class: "wb-dl-menu", role: "menu" },
       h("button", { type: "button", role: "menuitem", class: "wb-dl-item", text: w.xlsx,
         onclick: () => { menu.open = false; download(att, lang, "xlsx"); } }),
@@ -190,12 +191,13 @@ function editSection(card, lang, att, live, root) {
     const doUndo = () => {
       if (!att || !K.undoPatch(att, data.patchId)) return;
       save();
+      refreshViewer(card.name);
       const msg = fill(w.undone, { n: data.version, m: data.version - 1 });
       sec.replaceChildren(
         h("h4", { class: "wb-h" }, h("span", { text: fill(w.versionLong, { n: data.version }) }), chip(w.undo, "wb-off")),
         h("p", { class: "wb-muted", text: msg }),
         h("div", { class: "wb-row" }, h("button", { type: "button", class: "btn btn-quiet wb-btn",
-          onclick: () => { if (K.appendPatch(att, data.stored, data.version)) { save(); showApplied(data); announce(fill(w.saved, { n: data.version, title: data.lines[0] || "" })); } } },
+          onclick: () => { if (K.appendPatch(att, data.stored, data.version)) { save(); refreshViewer(card.name, data.diff?.changed); showApplied(data); announce(fill(w.saved, { n: data.version, title: data.lines[0] || "" })); } } },
           icon("retry"), h("span", { text: w.redo })))); // prettier-ignore
       root.querySelector(".wb-ver")?.classList.add("is-wboff");
       live.textContent = msg;
@@ -215,6 +217,7 @@ function editSection(card, lang, att, live, root) {
         if (!res.ok) throw new Error(res.error || "");
         K.appendPatch(att, res.patch, res.version);
         save();
+        refreshViewer(card.name, res.diff?.changed);
         showApplied({ version: res.version, lines: res.lines, diff: res.diff, unchecked: res.unchecked,
           patchId: res.patch.id, stored: res.patch }); // prettier-ignore
         root.querySelector(".wb-head .wb-ver")?.remove();
@@ -319,6 +322,7 @@ function querySection(card, lang, att, live) {
           if (!res.ok) throw new Error(res.error || "");
           K.appendPatch(att, res.patch, res.version);
           save();
+          refreshViewer(card.name, res.diff?.changed);
           const msg = fill(w.added, { n: res.version });
           btn.replaceWith(h("p", { class: "wb-ok" }, icon("check"), h("span", { text: `${msg} — ${res.lines[0] || ""}` })));
           live.textContent = msg;
@@ -342,8 +346,10 @@ export function renderWorkbookCard(card, turn) {
   const lang = langOf(card);
   const w = L(lang);
   const att = record(card.name);
-  if (card.patch?.applied && card.patch.ops && att && K.appendPatch(att, { ...card.patch.ops, id: card.patch.id }, card.version))
+  if (card.patch?.applied && card.patch.ops && att && K.appendPatch(att, { ...card.patch.ops, id: card.patch.id }, card.version)) {
     save(); // the version this turn made joins the file's log (the next turn, the grid and the download see it)
+    refreshViewer(card.name, card.patch.diff?.changed); // the grid beside the chat shows it at once
+  }
   const live = h("p", { class: "wb-live", "aria-live": "polite" });
   const root = h("article", { class: "card widget wb-card", "data-card": card.id, lang });
   const parts = [header(card, lang, att)];
@@ -372,20 +378,67 @@ export function workbookText(card) {
   return out.join("\n");
 }
 
-// ------------------------------------------------------------------ the viewer (full screen)
+// ------------------------------------------------------------------ the viewer (beside the chat, or full screen)
+// On a laptop or a desktop (> 1000 px) the grid opens beside the chat, in the canvas panel (canvas.js host(): the
+// divider, Escape, the focus given back); « Plein écran » turns it into the full-screen dialog and back, and the
+// choice is remembered in this browser. Phones and tablets keep the full-screen dialog.
 
 let viewer = null;
+let seq = 0;
+let openSeq = 0; // two quick clicks on two cards: only the last one opens
 
-/** Open the user's workbook full screen. `at`: {sheet, ref} to select. */
+/** A new version of `name` came from the chat (Bird's turn, a card's « Annuler » / « Rétablir »): the grid beside the
+ * chat shows it at once, never a stale version whose « Annuler » would undo a change the person has not seen. */
+function refreshViewer(name, changed = null) {
+  const v = viewer;
+  if (!v?.root?.isConnected || v.att.name !== name || !v.sheet) return;
+  v.rebind();
+  v.reload({ changed, focus: false, say: true }).catch(() => {});
+}
+const FULL_KEY = "bird.wb.full";
+const narrow = (px) => typeof matchMedia === "function" && matchMedia(`(max-width: ${px}px)`).matches;
+const splitFits = () => !narrow(1000);
+function prefersFull() {
+  try {
+    return localStorage.getItem(FULL_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+function setPrefersFull(on) {
+  try {
+    localStorage.setItem(FULL_KEY, on ? "1" : "0");
+  } catch {
+    /* private mode: this time only */
+  }
+}
+/** The canvas module (it hosts the grid beside the chat), or null when it cannot load: the dialog then. */
+async function canvasHost() {
+  try {
+    return (await lazy.load(true)).canvas || null;
+  } catch {
+    return null;
+  }
+}
+
+/** Open the user's workbook, beside the chat on a large screen (full screen on a phone). `at`: {sheet, ref}. */
 export async function openViewer(name, { lang = langOf({}), at = null, changed = null } = {}) {
   await ensureCss();
   const w = L(lang);
   const att = record(name);
   if (!usable(att)) return toast(w.fileGone, "info");
-  viewer?.close();
+  const opener = document.activeElement;
+  const my = ++openSeq;
+  const cv = splitFits() ? await canvasHost() : null;
+  if (my !== openSeq) return; // another card asked meanwhile
+  const mode = cv?.host && !prefersFull() ? "split" : "full";
+  // another workbook beside the chat gives way to this one in place (the canvas replaces it, no closing glide)
+  if (viewer && !(viewer.mode === "split" && mode === "split")) viewer.close(false);
   viewer = new Viewer(att, lang, at);
+  viewer.cv = cv?.host ? cv : null;
+  viewer.opener = opener;
   viewer.changedFrom = changed;
-  return viewer.open();
+  return viewer.open(mode);
 }
 
 class Viewer {
@@ -399,22 +452,23 @@ class Viewer {
     this.cur = { r: 1, c: 1 };
     this.english = false;
     this.fetching = null;
-    this.phone = typeof matchMedia === "function" && matchMedia("(max-width: 640px)").matches;
-    this.rowH = this.phone ? ROW_H_PHONE : ROW_H;
+    this.rowH = this.rowHeight();
+    this.mode = null;
+    this.root = null;
+    this.away = null;
   }
 
-  async open() {
+  /** 36 px rows on a phone (a finger), 28 px elsewhere: read again when the window changes. */
+  rowHeight() {
+    return narrow(640) ? ROW_H_PHONE : ROW_H;
+  }
+
+  async open(mode) {
     const w = this.w;
-    this.dialog = h("dialog", { class: "wb-viewer", "aria-label": this.att.name, lang: this.lang });
-    this.dialog.addEventListener("close", () => {
-      this.dialog.remove();
-      if (viewer === this) viewer = null;
-    });
-    this.dialog.append(h("p", { class: "wb-loading", text: w.loading }));
-    document.body.append(this.dialog);
-    this.dialog.showModal();
+    this.mount(mode, [h("p", { class: "wb-loading", text: w.loading })]);
     try {
       const data = await (await call("open", this.att, this.lang, { r0: 1, r1: 160 })).json();
+      if (!this.root) return; // closed while it loaded
       this.load(data);
       this.marks();
       this.build();
@@ -423,13 +477,130 @@ class Viewer {
       this.select(ref || this.firstData(), false);
       this.grid.focus({ preventScroll: true });
     } catch (err) {
-      this.dialog.replaceChildren(h("p", { class: "wb-error" }, icon("alert"), h("span", { text: String(err.message || err) })),
+      this.root?.replaceChildren(h("p", { class: "wb-error" }, icon("alert"), h("span", { text: String(err.message || err) })),
         h("button", { type: "button", class: "btn btn-quiet", text: w.close, onclick: () => this.close() })); // prettier-ignore
     }
   }
 
-  close() {
-    this.dialog?.close();
+  /** Puts the viewer's nodes in a new root: the panel beside the chat (split) or a modal dialog (full). */
+  mount(mode, kids = null) {
+    const old = this.root;
+    const oldMode = this.mode;
+    const nodes = kids || (old ? [...old.childNodes] : []);
+    const label = this.att.name;
+    this.mode = mode;
+    this.setMore(false);
+    let root;
+    if (mode === "full") {
+      root = h("dialog", { class: "wb-viewer is-full", "aria-label": label, lang: this.lang });
+      root.addEventListener("close", () => {
+        root.remove();
+        if (this.root !== root) return; // moved beside the chat: not a closing
+        this.gone();
+        // the dialog gives the focus back to what had it; when that was the grid beside the chat (gone), the opener
+        setTimeout(() => {
+          const a = document.activeElement;
+          if (a && a !== document.body) return;
+          (this.opener?.isConnected ? this.opener : document.getElementById("composer-input"))?.focus({ preventScroll: true });
+        }, 0);
+      });
+    } else root = h("div", { class: "wb-viewer is-docked", lang: this.lang });
+    root.addEventListener("keydown", (e) => this.rootKey(e));
+    root.append(...nodes);
+    this.root = root;
+    if (mode === "full") {
+      document.body.append(root);
+      if (old && oldMode === "split") this.slot?.close(false);
+      root.showModal();
+    } else {
+      if (old && oldMode === "full" && old.open) old.close();
+      this.slot = this.cv.host({
+        node: root,
+        label,
+        opener: this.opener,
+        onClose: () => this.root === root && this.gone(),
+        // the same conversation loaded again (a fresh object): the grid stays, reading the fresh record
+        onConversation: () => {
+          if (this.root !== root || !this.sheet) return;
+          if (!this.rebind()) return this.close(false);
+          this.reload({ focus: false }).catch(() => {});
+        },
+      });
+    }
+    this.syncMode();
+  }
+
+  /** « Plein écran » ⇄ « Afficher à côté du chat »: the same grid, selection and scroll, another place. */
+  toggleMode() {
+    const next = this.mode === "full" ? "split" : "full";
+    if (next === "split" && !(this.cv && splitFits())) return announce(this.w.dockNoRoom);
+    setPrefersFull(next === "full");
+    this.mount(next);
+    requestAnimationFrame(() => {
+      if (!this.grid?.isConnected) return;
+      this.reveal(this.cur.r, this.cur.c);
+      this.paint();
+      this.modeBtn?.focus({ preventScroll: true });
+    });
+  }
+
+  syncMode() {
+    const b = this.modeBtn;
+    if (!b) return;
+    const full = this.mode === "full";
+    const label = full ? this.w.dock : this.w.fullscreen;
+    b.setAttribute("aria-label", label);
+    b.title = label;
+    b.replaceChildren(icon(full ? "split" : "expand"));
+    b.hidden = !this.cv;
+  }
+
+  close(refocus = true) {
+    if (this.mode === "full") this.root?.close();
+    else if (this.slot?.here()) this.slot.close(refocus);
+    else this.gone();
+  }
+
+  gone() {
+    this.ro?.disconnect();
+    this.setMore(false);
+    this.root = null;
+    if (viewer === this) viewer = null;
+  }
+
+  /** Keys anywhere in the viewer: Ctrl+Z undoes; Escape closes an open menu first (then the viewer). */
+  rootKey(e) {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && document.activeElement !== this.fbar) {
+      e.preventDefault();
+      this.undo();
+      return;
+    }
+    if (e.key !== "Escape") return;
+    const menu = this.root?.querySelector("details[open]");
+    if (menu) {
+      e.preventDefault();
+      e.stopPropagation();
+      menu.open = false;
+      menu.querySelector("summary")?.focus();
+    } else if (this.top?.classList.contains("is-wbmore")) {
+      e.preventDefault();
+      e.stopPropagation();
+      this.setMore(false, true);
+    }
+  }
+
+  /** The « ⋯ » of a narrow pane: the versions, undo, « Demander à Bird » and the download, in a popover. */
+  setMore(on, refocus = false) {
+    if (this.away) document.removeEventListener("pointerdown", this.away, true);
+    this.away = null;
+    if (!this.top) return;
+    this.top.classList.toggle("is-wbmore", on);
+    this.moreBtn?.setAttribute("aria-expanded", String(on));
+    if (on) {
+      this.away = (e) => !this.top?.contains(e.target) && this.setMore(false);
+      document.addEventListener("pointerdown", this.away, true);
+      this.tools.querySelector("select, button:not(:disabled), summary")?.focus();
+    } else if (refocus) this.moreBtn?.focus();
   }
 
   marks() {
@@ -477,22 +648,33 @@ class Viewer {
     const w = this.w;
     const versionSel = h("select", { class: "wb-vsel", "aria-label": w.versions, onchange: (e) => this.restore(Number(e.target.value)) },
       this.versions.map((v) => h("option", { value: String(v.n), selected: v.n === this.version, text: `v${v.n} — ${v.title}` }))); // prettier-ignore
-    this.undoBtn = h("button", { type: "button", class: "btn btn-quiet wb-btn", disabled: this.version <= 1, onclick: () => this.undo() },
+    this.undoBtn = h("button", { type: "button", class: "btn btn-quiet wb-btn", title: w.undo, disabled: this.version <= 1, onclick: () => this.undo() },
       icon("back"), h("span", { text: w.undo })); // prettier-ignore
-    const top = h("header", { class: "wb-vtop" },
+    const toolsId = `wb-vtools-${++seq}`;
+    this.tools = h("div", { class: "wb-vtools", id: toolsId,
+      // a narrow pane: the popover closes once one of its actions is used (not while the download list opens)
+      onclick: (e) => e.target.closest?.(".wb-btn, .wb-dl-item") && !e.target.closest("summary") && this.setMore(false) },
+      versionSel, this.undoBtn,
+      h("button", { type: "button", class: "btn btn-quiet wb-btn", title: w.askBird, onclick: () => this.askBird() }, icon("spark"), h("span", { text: w.askBird })),
+      downloadMenu(this.att, this.lang, this.sheet.name)); // prettier-ignore
+    this.moreBtn = h("button", { type: "button", class: "btn btn-quiet btn-icon wb-more", "aria-label": w.tools, title: w.tools,
+      "aria-expanded": "false", "aria-controls": toolsId, onclick: () => this.setMore(!this.top.classList.contains("is-wbmore")) },
+      icon("more")); // prettier-ignore
+    this.modeBtn = h("button", { type: "button", class: "btn btn-quiet btn-icon wb-mode", onclick: () => this.toggleMode() });
+    this.top = h("header", { class: "wb-vtop" },
       h("span", { class: "wb-badge", "aria-hidden": "true" }, icon("make_sheet")),
       h("h2", { class: "wb-vtitle", text: this.att.name }),
       chip(fill(w.version, { n: this.version }), "wb-ver"),
-      h("div", { class: "wb-vtools" }, versionSel, this.undoBtn,
-        h("button", { type: "button", class: "btn btn-quiet wb-btn", onclick: () => this.askBird() }, icon("spark"), h("span", { text: w.askBird })),
-        downloadMenu(this.att, this.lang, this.sheet.name)),
+      this.tools, this.moreBtn, this.modeBtn,
       h("button", { type: "button", class: "btn btn-quiet btn-icon wb-close", "aria-label": w.close, title: w.close, onclick: () => this.close() },
         icon("cross"))); // prettier-ignore
+    this.syncMode();
     this.nameBox = h("output", { class: "wb-namebox", "aria-label": w.nameBox });
     this.fbar = h("input", { class: "wb-fbar", type: "text", "aria-label": w.formulaBar, spellcheck: "false", autocomplete: "off",
       onkeydown: (e) => this.fbarKey(e) }); // prettier-ignore
-    const names = h("label", { class: "wb-en" },
-      h("input", { type: "checkbox", "aria-label": w.englishNames, onchange: (e) => this.setEnglish(e.target.checked) }), h("span", { text: w.englishNames })); // prettier-ignore
+    const names = h("label", { class: "wb-en", title: w.englishNames },
+      h("input", { type: "checkbox", "aria-label": w.englishNames, onchange: (e) => this.setEnglish(e.target.checked) }),
+      h("span", { class: "wb-en-long", text: w.englishNames }), h("span", { class: "wb-en-short", "aria-hidden": "true", text: "EN" })); // prettier-ignore
     const fbar = h("div", { class: "wb-formula" }, this.nameBox, h("span", { class: "wb-fx", "aria-hidden": "true", text: "fx" }), this.fbar, names);
     this.grid = h("div", { class: "wb-grid", role: "grid", tabindex: "0", "aria-multiselectable": "true",
       onkeydown: (e) => this.key(e), onscroll: () => this.paint() }); // prettier-ignore
@@ -506,17 +688,28 @@ class Viewer {
     this.status = h("p", { class: "wb-status", "aria-live": "polite" });
     this.live = h("p", { class: "wb-live", "aria-live": "polite" });
     const foot = h("footer", { class: "wb-vfoot" }, this.tabs, this.tabSel, this.status);
-    this.dialog.replaceChildren(top, fbar, this.grid, foot, this.live);
-    this.dialog.addEventListener("keydown", (e) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && document.activeElement !== this.fbar) {
-        e.preventDefault();
-        this.undo();
-      }
-    });
+    this.root.replaceChildren(this.top, fbar, this.grid, foot, this.live);
+    // the pane resized (the divider, the window, full screen ⇄ beside the chat): the virtual window follows
+    this.ro?.disconnect();
+    if (typeof ResizeObserver === "function") {
+      this.ro = new ResizeObserver(() => {
+        cancelAnimationFrame(this.roFrame);
+        this.roFrame = requestAnimationFrame(() => this.resized());
+      });
+      this.ro.observe(this.grid);
+    }
     this.layout();
   }
 
-  layout() {
+  resized() {
+    if (!this.grid?.isConnected || !this.sheet) return;
+    const rowH = this.rowHeight();
+    if (rowH === this.rowH) return this.windowKey() !== this.painted && this.paint();
+    this.rowH = rowH;
+    this.layout(true);
+  }
+
+  layout(keepScroll = false) {
     const s = this.sheet;
     this.ws = this.widths();
     this.left = K.lefts(this.ws);
@@ -524,6 +717,7 @@ class Viewer {
     const digits = String(s.rows).length;
     this.headW = digits > 4 ? 12 + 9 * digits : HEAD_W;
     this.grid.style.setProperty("--wb-rhw", `${this.headW}px`);
+    this.grid.style.setProperty("--wb-rowh", `${this.rowH}px`);
     const width = this.headW + this.left[this.ws.length + 1];
     this.grid.setAttribute("aria-rowcount", String(s.rows + 1));
     this.grid.setAttribute("aria-colcount", String(s.cols + 1));
@@ -535,32 +729,62 @@ class Viewer {
       h("button", { type: "button", role: "tab", class: "wb-tab", "aria-selected": String(sh.name === s.name),
         tabindex: sh.name === s.name ? "0" : "-1", text: sh.name, onclick: () => this.switchSheet(sh.name) }))); // prettier-ignore
     this.tabSel.replaceChildren(...this.sheets.map((sh) => h("option", { value: sh.name, selected: sh.name === s.name, text: sh.name })));
-    this.grid.scrollTop = 0;
-    this.grid.scrollLeft = 0;
+    if (!keepScroll) {
+      this.grid.scrollTop = 0;
+      this.grid.scrollLeft = 0;
+    }
     this.paint();
   }
 
-  // -- painting (virtual rows and columns)
+  /** The frozen columns of the file (freeze panes), kept only while they leave the pane room to scroll. */
+  frozenCols() {
+    const s = this.sheet;
+    const c = Math.min(s?.freeze?.c || 0, s?.cols || 0);
+    if (!c) return 0;
+    const room = this.grid.clientWidth - this.headW;
+    return this.left[c + 1] <= room * 0.6 ? c : 0;
+  }
+
+  /** What a paint draws (rows, columns, frozen columns): a resize that keeps it (the divider dragged a few px over a
+   * wide sheet) redraws nothing. */
+  windowKey() {
+    const s = this.sheet;
+    const vr = K.virtualRows(Math.max(0, this.grid.scrollTop), this.grid.clientHeight - this.rowH, this.rowH, s.rows, 10);
+    const vc = K.virtualCols(this.grid.scrollLeft, this.grid.clientWidth - this.headW, this.ws, 2);
+    return `${vr.first}:${vr.last}:${vc.first}:${vc.last}:${this.frozenCols()}`;
+  }
+
+  // -- painting (virtual rows and columns; the frozen rows and columns stay)
   paint() {
     const s = this.sheet;
-    if (!s) return;
+    if (!s || !this.grid) return;
     const headH = this.rowH;
     const vr = K.virtualRows(Math.max(0, this.grid.scrollTop), this.grid.clientHeight - headH, this.rowH, s.rows, 10);
     const vc = K.virtualCols(this.grid.scrollLeft, this.grid.clientWidth - this.headW, this.ws, 2);
     const freezeR = s.freeze?.r || 0;
+    const freezeC = this.frozenCols();
+    this.painted = `${vr.first}:${vr.last}:${vc.first}:${vc.last}:${freezeC}`;
+    this.grid.style.setProperty("--wb-fixw", `${this.headW + this.left[freezeC + 1]}px`);
+    this.grid.classList.toggle("has-wbfc", freezeC > 0);
+    const cols = [];
+    for (let c = 1; c <= freezeC; c++) cols.push(c);
+    for (let c = Math.max(vc.first, freezeC + 1); c <= vc.last; c++) cols.push(c);
     const headers = s.headers || {};
-    // column heads: letter, header name, type glyph
-    const heads = [h("div", { class: "wb-corner", role: "columnheader", "aria-colindex": "1" })];
-    for (let c = vc.first; c <= vc.last; c++) {
+    // column heads: letter, header name, type glyph; the corner and the frozen ones in the sticky block
+    const fixHead = h("div", { class: "wb-fix" }, h("div", { class: "wb-corner", role: "columnheader", "aria-colindex": "1" }));
+    const heads = [fixHead];
+    for (const c of cols) {
       const L_ = K.colLetter(c);
       const info = headers[L_];
-      heads.push(h("div", { class: "wb-ch", role: "columnheader", "aria-colindex": String(c + 1),
+      const el = h("div", { class: "wb-ch", role: "columnheader", "aria-colindex": String(c + 1),
         title: info ? info[0] : L_ },
         h("span", { class: "wb-letter", text: L_ }), info ? h("span", { class: "wb-hname", text: info[0] }) : null,
         h("button", { type: "button", class: "wb-cmenu", "aria-label": fill(this.w.colMenu, { col: L_ }), tabindex: "-1",
-          onclick: (e) => { e.stopPropagation(); this.colMenu(c, e.currentTarget); } }, icon("chevron")))); // prettier-ignore
+          onclick: (e) => { e.stopPropagation(); this.colMenu(c, e.currentTarget); } }, icon("chevron"))); // prettier-ignore
+      this.place(el, c);
+      if (c <= freezeC) fixHead.append(el);
+      else heads.push(el);
     }
-    for (const el of heads.slice(1)) this.place(el, Number(el.getAttribute("aria-colindex")) - 1);
     this.colHead.replaceChildren(...heads);
     // rows: the frozen ones first (sticky), then the window
     const rowsToDraw = [];
@@ -568,27 +792,27 @@ class Viewer {
     for (let r = Math.max(vr.first, freezeR + 1); r <= vr.last; r++) rowsToDraw.push([r, false]);
     const frag = [];
     for (const [r, frozen] of rowsToDraw) {
-      const cells = [h("div", { class: "wb-rh", role: "rowheader", "aria-colindex": "1", text: String(r) })];
+      const fix = h("div", { class: "wb-fix" }, h("div", { class: "wb-rh", role: "rowheader", "aria-colindex": "1", text: String(r) }));
+      const cells = [fix];
       const row = this.rows.get(r);
-      for (let c = vc.first; c <= vc.last; c++) {
+      for (const c of cols) {
         const cell = row?.get(c);
         const flags = cell ? cell[2] : "";
         const id = `wbc-${r}-${c}`;
         const selected = this.inSel(r, c);
-        cells.push(h("div", { id, class: `wb-c${flags.includes("n") ? " is-wbnum" : ""}${flags.includes("e") ? " is-wberr" : ""}${flags.includes("b") ? " is-bold" : ""}${flags.includes("f") ? " is-f" : ""}${this.changed?.has(`${r}:${c}`) ? " is-wbchanged" : ""}${selected ? " is-wbsel" : ""}${this.cur.r === r && this.cur.c === c ? " is-wbcur" : ""}`,
+        const el = h("div", { id, class: `wb-c${flags.includes("n") ? " is-wbnum" : ""}${flags.includes("e") ? " is-wberr" : ""}${flags.includes("b") ? " is-bold" : ""}${flags.includes("f") ? " is-f" : ""}${this.changed?.has(`${r}:${c}`) ? " is-wbchanged" : ""}${selected ? " is-wbsel" : ""}${this.cur.r === r && this.cur.c === c ? " is-wbcur" : ""}`,
           role: "gridcell", "aria-colindex": String(c + 1), "aria-selected": String(selected),
           "data-r": String(r), "data-c": String(c) },
           flags.includes("e") ? icon("alert", "wb-erricon") : null,
-          h("span", { class: "wb-t", text: cell ? cell[1] : "" }))); // prettier-ignore
+          h("span", { class: "wb-t", text: cell ? cell[1] : "" })); // prettier-ignore
+        this.place(el, c, r);
+        if (c <= freezeC) fix.append(el);
+        else cells.push(el);
       }
-      frag.push(h("div", { class: `wb-r${frozen ? " is-frozen" : ""}${row ? "" : " is-wbloading"}`, role: "row", "aria-rowindex": String(r + 1),
-      }, cells)); // prettier-ignore
-    }
-    for (const row of frag) {
-      const r = Number(row.getAttribute("aria-rowindex")) - 1;
-      if (row.classList.contains("is-frozen")) row.style.top = `${headH + (r - 1) * this.rowH}px`;
-      else row.style.transform = `translateY(${(r - 1) * this.rowH}px)`;
-      for (const el of row.children) if (el.classList.contains("wb-c")) this.place(el, Number(el.dataset.c), r);
+      const line = h("div", { class: `wb-r${frozen ? " is-frozen" : ""}${row ? "" : " is-wbloading"}`, role: "row", "aria-rowindex": String(r + 1) }, cells);
+      if (frozen) line.style.top = `${headH + (r - 1) * this.rowH}px`;
+      else line.style.transform = `translateY(${(r - 1) * this.rowH}px)`;
+      frag.push(line);
     }
     this.canvas.replaceChildren(...frag);
     if (this.cur) this.grid.setAttribute("aria-activedescendant", `wbc-${this.cur.r}-${this.cur.c}`);
@@ -630,7 +854,7 @@ class Viewer {
       })
       .finally(() => {
         this.fetching = null; // then the next window the view needs (never more than one request in flight)
-        if ((this.failures || 0) < 3 && this.dialog?.open) this.paint();
+        if ((this.failures || 0) < 3 && this.root?.isConnected) this.paint();
       });
   }
 
@@ -670,10 +894,13 @@ class Viewer {
       if (top < viewTop) g.scrollTop = Math.max(0, top - freezeH);
       else if (top + this.rowH > viewTop + viewH) g.scrollTop = top + this.rowH - viewH - freezeH;
     }
+    const fc = this.frozenCols();
+    if (c <= fc) return; // a frozen column is always in view
+    const fw = this.left[fc + 1]; // the frozen columns cover the left of the pane
     const x = this.left[c];
     const wd = this.ws[c - 1];
     const viewW = g.clientWidth - this.headW;
-    if (x < g.scrollLeft) g.scrollLeft = x;
+    if (x - fw < g.scrollLeft) g.scrollLeft = x - fw;
     else if (x + wd > g.scrollLeft + viewW) g.scrollLeft = x + wd - viewW;
   }
 
@@ -732,7 +959,7 @@ class Viewer {
       this.copy();
       return;
     }
-    if (e.key === "Escape") return; // the dialog closes
+    if (e.key === "Escape") return; // the viewer closes (the dialog, or the canvas panel beside the chat)
     if (e.key.length === 1 && !ctrl && !e.altKey) {
       e.preventDefault();
       this.fbar.value = e.key;
@@ -861,14 +1088,38 @@ class Viewer {
     this.grid.focus({ preventScroll: true });
   }
 
-  async reload() {
+  /** The record of the file read again (the conversation may have been loaded anew): false when it is gone. */
+  rebind() {
+    const att = record(this.att.name);
+    if (!usable(att)) return false;
+    this.att = att;
+    return true;
+  }
+
+  /** The file as its log says now. `changed`: the cells a new version touched (highlighted); `say`: announced. */
+  async reload({ changed = null, focus = true, say = false } = {}) {
+    const my = (this.reloads = (this.reloads || 0) + 1);
     const keep = { ...this.cur };
+    const top = this.grid?.scrollTop || 0;
+    const left = this.grid?.scrollLeft || 0;
+    const had = this.root?.contains(document.activeElement);
     const d = await (await call("open", this.att, this.lang, { sheet: this.sheet.name, r0: 1, r1: 160 })).json();
+    if (my !== this.reloads || !this.root) return; // a newer reload, or closed meanwhile
     this.load(d);
-    this.changed = null;
+    this.changedFrom = changed;
+    this.marks();
     this.build();
+    if (!focus) {
+      this.grid.scrollTop = top;
+      this.grid.scrollLeft = left;
+    }
     this.select(keep, false, true);
-    this.grid.focus({ preventScroll: true });
+    if (focus || had) this.grid.focus({ preventScroll: true });
+    if (say) {
+      const msg = fill(this.w.synced, { n: this.version });
+      this.live.textContent = msg;
+      announce(msg);
+    }
   }
 
   async undo() {
@@ -891,7 +1142,7 @@ class Viewer {
   askBird() {
     const range = K.rangeName(this.sheet.name, this.sel);
     composerInsert(fill(this.w.askPrefix, { range }), { replace: false });
-    this.close();
+    if (this.mode === "full") this.close(false); // beside the chat, the grid stays in view while the question is typed
     document.getElementById("composer-input")?.focus();
   }
 
@@ -913,7 +1164,7 @@ class Viewer {
       items.map(([label, fn]) => h("button", { type: "button", role: "menuitem", class: "wb-menu-item", text: label,
         onclick: () => { menu.remove(); fn(); } }))); // prettier-ignore
     const r = anchor.getBoundingClientRect();
-    const box = this.dialog.getBoundingClientRect();
+    const box = this.root.getBoundingClientRect();
     menu.style.top = `${r.bottom - box.top + 4}px`;
     menu.style.left = `${Math.max(8, Math.min(r.left - box.left - 160, box.width - 236))}px`;
     const away = (e) => {
@@ -930,7 +1181,7 @@ class Viewer {
         this.grid.focus();
       }
     });
-    this.dialog.append(menu);
+    this.root.append(menu);
     menu.querySelector("button")?.focus();
   }
 }

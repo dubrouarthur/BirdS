@@ -276,6 +276,8 @@ export const WORDS = {
     original: "Fichier d'origine", grid: "Feuille {sheet}", textToNum: "texte → nombre", kind: { s: "texte", n: "nombre", d: "date", b: "booléen", e: "erreur" },
     error: "Erreur", edited: "modifiée", download_ok: "{name} téléchargé", next: "Pour continuer", report: "Rapport de conservation",
     cells: "cellules", noChange: "Aucun changement de cellule", openWb: "Ouvrir comme classeur",
+    fullscreen: "Plein écran", dock: "Afficher à côté du chat", tools: "Autres outils du classeur",
+    dockNoRoom: "La fenêtre est trop étroite pour afficher le classeur à côté du chat", synced: "Classeur à jour : version {n}",
   },
   en: {
     sheets: "{n} sheets", sheet1: "1 sheet", tables: "{n} Excel tables", table1: "1 Excel table", formulas: "{n} formulas",
@@ -303,6 +305,8 @@ export const WORDS = {
     original: "Original file", grid: "Sheet {sheet}", textToNum: "text → number", kind: { s: "text", n: "number", d: "date", b: "boolean", e: "error" },
     error: "Error", edited: "edited", download_ok: "{name} downloaded", next: "Next steps", report: "Preservation report",
     cells: "cells", noChange: "No cell changed", openWb: "Open as workbook",
+    fullscreen: "Full screen", dock: "Show beside the chat", tools: "More workbook tools",
+    dockNoRoom: "The window is too narrow to show the workbook beside the chat", synced: "Workbook up to date: version {n}",
   },
 }; // prettier-ignore
 

@@ -99,13 +99,29 @@ export function setup(h_) {
       e.preventDefault();
       return closePops(null, true);
     }
+    const more = panel.querySelector(".cv-sheet-tools.is-open");
+    if (more) {
+      e.preventDefault();
+      return sheetMoreSet(more, false, true);
+    }
+    if (sheetFull) {
+      e.preventDefault();
+      return setSheetFull(false);
+    }
     close();
   });
-  narrowMq()?.addEventListener?.("change", () => setModal(isOpen() && isModal()));
+  narrowMq()?.addEventListener?.("change", () => {
+    if (isModal()) sheetFull = false; // a phone or a tablet: the sheet is full screen anyway
+    panel?.classList.toggle("is-full", sheetFull);
+    setModal(isOpen() && (isModal() || sheetFull));
+    fitWidth(); // the divider shows beside the chat only, never over the full-screen sheet
+  });
   // a menu of the panel (versions, themes, download, a block's) closes on a press anywhere else
   document.addEventListener(
     "pointerdown",
     (e) => {
+      const more = panel?.querySelector(".cv-sheet-tools.is-open");
+      if (more && !more.contains(e.target)) sheetMoreSet(more, false);
       if (!panel || panel.hidden || !panel.querySelector(".cv-pop:not([hidden]):not(.is-inline)")) return;
       if (e.target?.closest?.(".cv-menu-wrap, .cv-pop")) return;
       closePops(e.target);
@@ -133,7 +149,7 @@ function setModal(on) {
       panel.removeAttribute("aria-modal");
     }
   }
-  for (const el of document.querySelectorAll(".app > :not(#canvas), body > .skip")) {
+  for (const el of document.querySelectorAll(".app > :not(#canvas, .cv-resizer), body > .skip")) {
     if (on) {
       el.dataset.cvInert = el.inert ? "1" : "0"; // the drawer may already have made it inert (app.js)
       el.inert = true;
@@ -250,6 +266,7 @@ function offerUndo(a, v, text) {
 // ------------------------------------------------------------------ events from the chat stream
 
 export function setConversation(c) {
+  const prev = conv;
   conv = c;
   // the pictures this browser kept for it (IndexedDB) come back: the panel and the chat cards follow
   cm.restore(c).then((n) => {
@@ -260,6 +277,13 @@ export function setConversation(c) {
   closePops();
   const s = store(c);
   if (!panel || panel.hidden) return;
+  if (hosted) {
+    // a workbook shown beside the chat belongs to the conversation it came from; the same one loaded again keeps it
+    // (its view reads the fresh record: hosted.onConversation)
+    if (c?.id !== prev?.id || !c?.id) close(false);
+    else hosted.onConversation?.(c);
+    return;
+  }
   if (!s.active || !s.list[s.active]) close(false);
   else open(s.active, { focus: false });
 }
@@ -951,6 +975,7 @@ function ensurePanel() {
     tabindex: "-1",
   });
   document.querySelector(".app")?.append(panel);
+  panel.before(divider());
   return panel;
 }
 
@@ -959,7 +984,9 @@ export function open(aid, { focus = true, quiet = false } = {}) {
   if (!a) return;
   ensurePanel();
   offered?.remove(); // the « prête » toast has done its job
+  if (hosted) dropHosted(); // one thing at a time beside the chat: the workbook gives way
   const was = view.aid;
+  if (was !== aid && sheetFull) leaveSheetFull();
   if (was !== aid)
     view = {
       aid,
@@ -984,7 +1011,7 @@ export function open(aid, { focus = true, quiet = false } = {}) {
   store().active = aid;
   render();
   const modal = isModal();
-  setModal(modal);
+  setModal(modal || sheetFull);
   if (first && !quiet)
     announce(
       t("cv.live.opened", {
@@ -1002,9 +1029,13 @@ export function open(aid, { focus = true, quiet = false } = {}) {
 
 export function close(refocus = true) {
   if (!panel || panel.hidden) return;
+  if (sizing) sizeEnd({}); // closed mid-drag: no overlay, no pointer capture left behind
   panel.hidden = true;
+  if (sheetFull) leaveSheetFull();
   setModal(false);
   document.documentElement.classList.remove("cv-open");
+  fitWidth(); // hides the divider
+  dropHosted();
   handlers.onClose?.();
   if (view.aid) handlers.changed?.(view.aid); // its cards say « Ouvrir » again
   closePops();
@@ -1135,7 +1166,7 @@ function fitPop(pop) {
 }
 
 function render() {
-  if (!panel || panel.hidden) return;
+  if (!panel || panel.hidden || hosted) return;
   const a = art(view.aid);
   if (!a) return close(false);
   const doc = current(a);
@@ -1171,7 +1202,7 @@ function render() {
   const nb = panel.querySelector(".cv-body");
   if (nb) nb.scrollTop = scroll;
   if (keep) restorePath(keep);
-  fitWide();
+  fitWidth();
   // a document opened for the first time: straight to section 1 (its cover is one scroll above, never 600 px of
   // white before the first line)
   if (view.toFirst && doc.kind === "doc" && !a.draft && nb)
@@ -2639,21 +2670,318 @@ export function wideWidth(vw, room) {
   const cap = Math.floor(Math.min(0.7 * vw, 1400, room - CHAT_MIN));
   return { width: Math.max(normal, cap), useful: cap > normal + 40 };
 }
-let wideWatch = null;
-function fitWide() {
-  if (!panel || panel.hidden) return;
-  const main = document.querySelector(".app > .main");
-  if (!main || isModal()) return;
-  const now = panel.getBoundingClientRect().width;
-  const { width, useful } = wideWidth(window.innerWidth, main.getBoundingClientRect().width + now);
-  panel.classList.toggle("no-wide", !useful);
-  const v = `${width}px`;
-  if (panel.style.getPropertyValue("--cv-large") !== v) panel.style.setProperty("--cv-large", v);
-  if (!wideWatch && typeof ResizeObserver === "function") {
-    // the sidebar opened or closed, the window resized: the room changes
-    wideWatch = new ResizeObserver(() => requestAnimationFrame(fitWide));
-    wideWatch.observe(main);
+
+// ------------------------------------------------------------------ the divider between the chat and the canvas
+// Beside the chat (> 1000 px) the panel's width follows the divider: dragged (mouse, touch, pen), moved with the
+// arrow keys, reset with a double click or Enter. Its share of the room (chat + panel) is remembered in this browser
+// only, so the sidebar opening or the window resizing keeps the same balance. The chat never goes under CHAT_MIN px,
+// the canvas never under CV_MIN px.
+export const CV_MIN = 360;
+const RATIO_KEY = "bird.cv.ratio";
+const SNAP = 24; // px: a drag that ends this close to the default width takes it (and follows the window again)
+const STEP = 16; // px per arrow key (Shift: STEP_BIG)
+const STEP_BIG = 64;
+
+/** The panel's default width at this window width (the CSS clamp: 380-860 px, 46 % of the window). */
+export const defaultWidth = (vw) => Math.min(860, Math.max(380, 0.46 * vw));
+
+/** `px` kept between the canvas minimum and what leaves the chat CHAT_MIN px of `room` (chat + panel). */
+export function clampWidth(px, room, { min = CV_MIN, chatMin = CHAT_MIN } = {}) {
+  const hi = Math.max(min, Math.floor(room - chatMin));
+  return Math.round(Math.min(hi, Math.max(min, px)));
+}
+
+/** A dragged width, clamped, and snapped to the default when it is within SNAP px of it. */
+export function snapWidth(px, room, vw) {
+  const width = clampWidth(px, room);
+  const normal = clampWidth(defaultWidth(vw), room);
+  return Math.abs(width - normal) <= SNAP ? { width: normal, normal: true } : { width, normal: false };
+}
+
+/** The width after a key on the divider (it stands at the panel's left edge: ← widens the canvas), or null. */
+export function keyWidth(key, width, room, shift = false) {
+  const step = shift ? STEP_BIG : STEP;
+  if (key === "ArrowLeft") return clampWidth(width + step, room);
+  if (key === "ArrowRight") return clampWidth(width - step, room);
+  if (key === "Home") return clampWidth(0, room);
+  if (key === "End") return clampWidth(Infinity, room);
+  return null;
+}
+
+/** The divider's ARIA value: the canvas's share of the room, in percent. */
+export function sharePercent(width, room) {
+  return room > 0 ? Math.round((100 * width) / room) : 0;
+}
+
+let ratioMem = null; // private mode (no storage): for this page only
+function ratio() {
+  try {
+    const v = Number(localStorage.getItem(RATIO_KEY));
+    return v > 0 && v < 1 ? v : null;
+  } catch {
+    return ratioMem;
   }
+}
+function setRatio(v) {
+  ratioMem = v;
+  try {
+    if (v === null) localStorage.removeItem(RATIO_KEY);
+    else localStorage.setItem(RATIO_KEY, v.toFixed(4));
+  } catch {
+    /* private mode: ratioMem */
+  }
+}
+
+let resizer = null;
+let sizing = null; // { id, x0, w0, x, w, room, vw, raf }
+let widthWatch = null;
+let widthFrame = 0;
+
+function divider() {
+  if (resizer) return resizer;
+  resizer = h("div", {
+    class: "cv-resizer",
+    role: "separator",
+    "aria-orientation": "vertical",
+    "aria-controls": "canvas",
+    tabindex: "0",
+    hidden: true,
+  });
+  resizer.addEventListener("pointerdown", sizeStart);
+  resizer.addEventListener("pointermove", sizeMove);
+  resizer.addEventListener("pointerup", sizeEnd);
+  resizer.addEventListener("pointercancel", sizeEnd);
+  resizer.addEventListener("lostpointercapture", sizeEnd);
+  resizer.addEventListener("dblclick", () => resetWidth(true));
+  resizer.addEventListener("keydown", dividerKey);
+  return resizer;
+}
+
+/** The room the chat and the panel share (the sidebar excluded), or 0 when the panel is not beside the chat. */
+function roomNow() {
+  const main = document.querySelector(".app > .main");
+  if (!panel || panel.hidden || !main || isModal() || sheetFull) return 0;
+  return main.getBoundingClientRect().width + panel.getBoundingClientRect().width;
+}
+
+function setVar(name, px) {
+  const v = `${Math.round(px)}px`;
+  if (panel.style.getPropertyValue(name) !== v) panel.style.setProperty(name, v); // CSSOM: allowed by the CSP
+}
+
+/** The panel's width from the remembered share (or « Agrandir », or the default), and the divider in step. */
+function fitWidth() {
+  if (!panel || sizing) return; // during a drag, the drag writes the width itself, once a frame
+  const room = roomNow();
+  if (!room) {
+    panel.style.removeProperty("--cv-w");
+    syncDivider(0, 0);
+    return;
+  }
+  const vw = window.innerWidth;
+  const { width: large, useful } = wideWidth(vw, room);
+  const r = ratio();
+  const width = clampWidth(r ? r * room : defaultWidth(vw), room);
+  const big = wide() && !hosted;
+  // « Agrandir » never narrows a panel dragged wider than its width; off, it is offered only when it adds room
+  panel.classList.toggle("no-wide", !useful || (!big && width + 40 >= large));
+  setVar("--cv-large", Math.max(large, big ? width : 0));
+  setVar("--cv-w", width);
+  syncDivider(big ? Math.max(width, large) : width, room);
+  if (!widthWatch && typeof ResizeObserver === "function") {
+    // the sidebar opened or closed, the window resized: the room changes, the share stays
+    widthWatch = new ResizeObserver(() => {
+      cancelAnimationFrame(widthFrame);
+      widthFrame = requestAnimationFrame(fitWidth);
+    });
+    widthWatch.observe(document.querySelector(".app > .main"));
+  }
+}
+
+function syncDivider(width, room) {
+  if (!resizer) return;
+  const on = room > 0;
+  resizer.hidden = !on;
+  if (!on) return;
+  const now = sharePercent(width, room);
+  resizer.setAttribute("aria-label", t("cv.resize"));
+  resizer.setAttribute("title", t("cv.resize.hint"));
+  resizer.setAttribute("aria-valuemin", String(sharePercent(clampWidth(0, room), room)));
+  resizer.setAttribute("aria-valuemax", String(sharePercent(clampWidth(Infinity, room), room)));
+  resizer.setAttribute("aria-valuenow", String(now));
+  resizer.setAttribute("aria-valuetext", t("cv.resize.value", { n: now }));
+}
+
+/** « Agrandir » gives way to a width chosen by hand: its button says « Agrandir » again (no redraw). */
+function leaveWide() {
+  if (!wide()) return;
+  try {
+    localStorage.setItem(WIDE_KEY, "0");
+  } catch {
+    /* private mode */
+  }
+  panel.classList.remove("is-large");
+  const b = panel.querySelector('[data-k="wide"]');
+  if (b) {
+    b.setAttribute("aria-pressed", "false");
+    b.setAttribute("aria-label", t("cv.wide"));
+    b.setAttribute("title", t("cv.wide"));
+  }
+}
+
+// ------------------------------------------------------------------ the table's « ⋯ » and « Plein écran »
+/** The « ⋯ » of a narrow table: its tools in a popover (Escape, a press outside or one of its actions closes it). */
+function sheetMoreSet(row, on, refocus = false) {
+  if (!row) return;
+  row.classList.toggle("is-open", on);
+  const b = row.querySelector(".cv-sheet-morebtn");
+  b?.setAttribute("aria-expanded", String(on));
+  if (on) row.querySelector(".cv-sheet-extra button:not(:disabled)")?.focus();
+  else if (refocus) b?.focus();
+}
+
+let sheetFull = false; // the table over the whole window on a laptop (Escape or « Afficher à côté du chat » to come back)
+function setSheetFull(on) {
+  if (!panel || panel.hidden) return;
+  sheetFull = !!on && !isModal();
+  panel.classList.toggle("is-full", sheetFull);
+  setModal(isModal() || sheetFull);
+  fitWidth();
+  render();
+  panel.querySelector('[data-k="sheet-full"]')?.focus({ preventScroll: true });
+  announce(t(sheetFull ? "cv.sheet.full.on" : "cv.sheet.full.off"));
+}
+function leaveSheetFull() {
+  sheetFull = false;
+  panel?.classList.remove("is-full");
+}
+
+function sizeStart(e) {
+  if (sizing || !e.isPrimary || (e.pointerType === "mouse" && e.button !== 0)) return;
+  const room = roomNow();
+  if (!room) return;
+  e.preventDefault(); // no text selection, no native drag
+  const w0 = panel.getBoundingClientRect().width;
+  // « Agrandir » gives way only once the pointer really moves (a click, a tap or a double click keeps it)
+  sizing = { id: e.pointerId, x0: e.clientX, x: e.clientX, w0, w: w0, room, vw: window.innerWidth, raf: 0, moved: false };
+  try {
+    resizer.setPointerCapture(e.pointerId);
+  } catch {
+    /* no capture: the overlay (html.cv-resizing) still keeps the moves from the frames */
+  }
+  document.documentElement.classList.add("cv-resizing");
+  resizer.focus({ preventScroll: true });
+}
+
+function sizeMove(e) {
+  if (!sizing || e.pointerId !== sizing.id) return;
+  sizing.x = e.clientX;
+  if (!sizing.raf) sizing.raf = requestAnimationFrame(sizeFrame);
+}
+
+function sizeFrame() {
+  if (!sizing) return;
+  sizing.raf = 0;
+  if (!sizing.moved) {
+    if (Math.abs(sizing.x - sizing.x0) < 2) return;
+    sizing.moved = true;
+    leaveWide();
+  }
+  const { width } = snapWidth(sizing.w0 - (sizing.x - sizing.x0), sizing.room, sizing.vw); // left to right only (FR/EN)
+  if (width === sizing.w) return;
+  sizing.w = width;
+  panel.style.setProperty("--cv-w", `${width}px`);
+  syncDivider(width, sizing.room);
+}
+
+function sizeEnd(e) {
+  if (!sizing || (e.pointerId !== undefined && e.pointerId !== sizing.id)) return;
+  if (sizing.raf) cancelAnimationFrame(sizing.raf);
+  sizeFrame();
+  const d = sizing;
+  sizing = null;
+  document.documentElement.classList.remove("cv-resizing");
+  try {
+    if (resizer.hasPointerCapture?.(d.id)) resizer.releasePointerCapture(d.id);
+  } catch {
+    /* already released */
+  }
+  if (d.moved) {
+    const { normal } = snapWidth(d.w, d.room, d.vw);
+    setRatio(normal ? null : d.w / d.room);
+  }
+  fitWidth();
+}
+
+function dividerKey(e) {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    return resetWidth(true);
+  }
+  const room = roomNow();
+  if (!room) return;
+  const next = keyWidth(e.key, panel.getBoundingClientRect().width, room, e.shiftKey);
+  if (next === null) return;
+  e.preventDefault();
+  leaveWide();
+  setRatio(next / room);
+  fitWidth();
+}
+
+/** Back to the default width (double click, Enter): the share is forgotten. */
+function resetWidth(say = false) {
+  leaveWide();
+  setRatio(null);
+  fitWidth();
+  if (say) announce(t("cv.resize.reset"));
+}
+
+// ------------------------------------------------------------------ a view the canvas hosts (the workbook)
+// The workbook (« Classeur », workbook.js) draws itself; the canvas lends it its place beside the chat, the divider,
+// the full-screen sheet on phones and tablets, Escape, the focus given back and the sidebar folded while it is open.
+let hosted = null; // { node, onClose }
+
+/** Shows `node` in the panel, labelled `label`. `onClose` runs once when it leaves (closed, or replaced by a
+ * deliverable or another hosted view). Returns { close(refocus), here() }. */
+export function host({ node, label, opener = null, onClose = () => {}, onConversation = null }) {
+  ensurePanel();
+  offered?.remove();
+  const first = panel.hidden;
+  if (first || !panel.contains(document.activeElement)) {
+    returnFocus = opener?.isConnected ? opener : document.activeElement;
+    returnAt = whereIs(returnFocus);
+  }
+  const before = first ? handlers.beforeOpen?.() : null;
+  const was = view.aid;
+  closePops();
+  if (sheetFull) leaveSheetFull();
+  dropHosted();
+  hosted = { node, onClose, onConversation };
+  view = { aid: null, tab: null, sel: null, chart: null, console: [], drafts: {} };
+  panel.classList.remove("is-old", "is-large");
+  panel.classList.add("is-hosted");
+  panel.removeAttribute("aria-labelledby");
+  panel.setAttribute("aria-label", label);
+  panel.replaceChildren(node);
+  panel.hidden = false;
+  document.documentElement.classList.add("cv-open");
+  if (first) handlers.onOpen?.(before);
+  setModal(isModal());
+  fitWidth();
+  if (was) handlers.changed?.(was); // its cards say « Ouvrir » again
+  const here = () => hosted?.node === node;
+  return { close: (refocus = true) => here() && close(refocus), here };
+}
+
+function dropHosted() {
+  if (!hosted) return;
+  const { node, onClose } = hosted;
+  hosted = null;
+  panel.classList.remove("is-hosted");
+  panel.removeAttribute("aria-label");
+  panel.setAttribute("aria-labelledby", "cv-title");
+  if (node.parentNode === panel) node.remove();
+  onClose();
 }
 
 /** The deck as shown in the panel, one slide at a time over the whole screen (Fullscreen API when allowed):
@@ -4786,6 +5114,36 @@ function sheetView(a, doc) {
       "aria-label": t("cv.sheet.cell", { ref }),
     }),
     bar,
+    // a narrow panel: the formula bar keeps the row, the other tools wait behind « ⋯ » (canvas.css cvpanel)
+    button(
+      "btn-quiet btn-icon btn-small cv-sheet-morebtn",
+      "more",
+      t("cv.sheet.more"),
+      (e) => {
+        const row = e.currentTarget.closest(".cv-sheet-tools");
+        sheetMoreSet(row, !row.classList.contains("is-open"));
+      },
+      { "aria-expanded": "false", "aria-controls": "cv-sheet-extra", "data-k": "sheet-more" },
+    ),
+    // « Plein écran » ⇄ « Afficher à côté du chat » (a laptop: the phone sheet is full screen already)
+    button(
+      "btn-quiet btn-icon btn-small cv-sheet-full",
+      sheetFull ? "split" : "expand",
+      t(sheetFull ? "cv.sheet.dock" : "cv.sheet.full"),
+      () => setSheetFull(!sheetFull),
+      { "aria-pressed": String(sheetFull), "data-k": "sheet-full" },
+    ),
+    h(
+      "div",
+      {
+        class: "cv-sheet-extra",
+        id: "cv-sheet-extra",
+        // the popover closes once one of its actions is used
+        onclick: (e) => {
+          const row = e.currentTarget.closest(".cv-sheet-tools");
+          if (row?.classList.contains("is-open") && e.target.closest?.("button")) sheetMoreSet(row, false);
+        },
+      },
     button(
       "btn-quiet btn-icon btn-small cv-up",
       "down",
@@ -4862,6 +5220,7 @@ function sheetView(a, doc) {
         title: t("cv.sheet.addcol"),
         "data-k": "addcol",
       },
+    ),
     ),
   );
   const chart = view.chart
