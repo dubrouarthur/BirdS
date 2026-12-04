@@ -164,6 +164,25 @@ async function divider(page, cfg) {
   await page.waitForTimeout(100);
   k = await widths(page);
   check(k.stored === null, "a double click forgets the share");
+  // the grab area leans on the canvas side: 3 px left of the divider is still the chat (its scrollbar)
+  const hit = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.classList.contains("cv-resizer"), [sb.x - 3, sb.y + 200]);
+  check(!hit, "3 px into the chat is the chat's, not the divider's");
+  // « Agrandir » survives a plain click on the divider (only a real drag gives it up); ARIA tells its width
+  const wideBtn = page.locator('#canvas [data-k="wide"]');
+  if (await wideBtn.isVisible()) {
+    await wideBtn.click();
+    await page.waitForTimeout(250);
+    const a = await widths(page);
+    check(Math.abs(a.now - Math.round((100 * a.canvas) / (a.canvas + a.chat))) <= 1, `« Agrandir »: aria-valuenow tells its width (${a.now} %, ${a.canvas} px)`);
+    const s2 = await page.locator(".cv-resizer").boundingBox();
+    await page.mouse.click(s2.x + 2, s2.y + 200);
+    await page.waitForTimeout(250);
+    const b = await widths(page);
+    const pressed = await page.locator('#canvas [data-k="wide"]').getAttribute("aria-pressed");
+    check(Math.abs(b.canvas - a.canvas) <= 1 && pressed === "true", `a click on the divider keeps « Agrandir » (${a.canvas} → ${b.canvas}, pressed ${pressed})`);
+    await page.locator('#canvas [data-k="wide"]').click();
+    await page.waitForTimeout(250);
+  }
 }
 
 async function workbookDocked(page, cfg) {
@@ -246,8 +265,15 @@ async function workbookDocked(page, cfg) {
   });
   check(spill.n === 0, `the chat at its 420 px minimum: nothing on screen spills past it (${spill.n} ${spill.first.join(" ")})`);
   await page.screenshot({ path: path.join(OUT, `resize-workbook-wide-${cfg.name}.png`) });
-  // Escape in the grid closes the panel, the focus goes back to the card
+  // Bird makes a new version while the grid is beside the chat: the grid shows it at once (never a stale version)
   await page.keyboard.press("Enter");
+  await say(page, "Convertis Ventes en tableau Excel");
+  const last = await page.locator(".turn-bird").last().locator(".wb-card .wb-ver").textContent().catch(() => "");
+  await page.waitForFunction((v) => document.querySelector("#canvas .wb-viewer .wb-ver")?.textContent === v, last, { timeout: 10000 }).catch(() => {});
+  const docked = await page.evaluate(() => ({ ver: document.querySelector("#canvas .wb-viewer .wb-ver")?.textContent, sel: document.querySelector("#canvas .wb-vsel")?.value }));
+  check(!!last && docked.ver === last && `v${docked.sel}` === last, `the grid beside the chat follows Bird's new version (card ${last}, grid ${docked.ver}, select ${docked.sel})`);
+  await page.screenshot({ path: path.join(OUT, `resize-workbook-synced-${cfg.name}.png`) });
+  // Escape in the grid closes the panel, the focus goes back to the card
   await dock.locator(".wb-grid").focus();
   await page.keyboard.press("Escape");
   await page.waitForTimeout(200);
@@ -363,7 +389,28 @@ async function frozenColumns(page, cfg) {
     check(!(await page.locator('#canvas [data-k="chart"]').isVisible()), "a narrow mini-sheet: « Graphique » waits behind « ⋯ »");
     await sheetMore.click();
     check(await page.locator('#canvas [data-k="chart"]').isVisible(), "« ⋯ » shows the tools");
+    const pop = await page.locator("#canvas .cv-sheet-extra").evaluate((el) => getComputedStyle(el).position);
+    check(pop === "absolute", `« ⋯ » is a popover over the grid (${pop})`);
     await page.screenshot({ path: path.join(OUT, `resize-sheet-narrow-${name}.png`) });
+    await page.keyboard.press("Escape");
+    check(!(await page.locator('#canvas [data-k="chart"]').isVisible()) && (await page.locator("#canvas").isVisible()), "Escape closes « ⋯ », the panel stays");
+    await sheetMore.click();
+    await page.mouse.click(10, 10);
+    check(!(await page.locator('#canvas [data-k="chart"]').isVisible()), "a press outside closes « ⋯ »");
+    // « Plein écran » for the mini-sheet: over the whole window, Escape to come back beside the chat
+    const sheetFull = page.locator('#canvas [data-k="sheet-full"]');
+    check((await sheetFull.getAttribute("aria-label")) === "Plein écran", "the mini-sheet has « Plein écran »");
+    await sheetFull.click();
+    await page.waitForTimeout(250);
+    const fw = await widths(page);
+    const inert = await page.evaluate(() => !!document.querySelector(".app > .main")?.inert);
+    check(fw.canvas >= cfg.viewport.width - 1 && !fw.sepShown && inert, `full screen: the whole window, no divider, the chat inert (${fw.canvas})`);
+    check((await page.locator('#canvas [data-k="sheet-full"]').getAttribute("aria-label")) === "Afficher à côté du chat", "« Afficher à côté du chat » to come back");
+    await page.screenshot({ path: path.join(OUT, `resize-sheet-full-${name}.png`) });
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(250);
+    const bw = await widths(page);
+    check(bw.sepShown && bw.canvas < cfg.viewport.width - 400 && (await page.locator("#canvas").isVisible()), `Escape: back beside the chat (${bw.canvas})`);
     // persistence: the share is the same after a reload
     await dragBy(page, -150);
     const saved = await widths(page);

@@ -60,9 +60,13 @@ l'améliore et le rend en nouvelle version téléchargeable — son propre class
   séparateur redimensionnable, Échap, focus rendu à la carte, barre latérale repliée). « Plein écran » la passe en
   fenêtre modale et « Afficher à côté du chat » la ramène, même cellule, même défilement ; le choix est retenu dans ce
   navigateur (« bird.wb.full »). Téléphone et tablette : plein écran comme avant. Panneau étroit (requêtes de
-  conteneur `wbpane`) : boutons en icônes sous 1 100 px, versions, Annuler, Demander à Bird et Télécharger derrière
+  conteneur `wbpane`) : boutons en icônes (avec infobulle) sous 900 px, versions, Annuler, Demander à Bird et Télécharger derrière
   « ⋯ » sous 560 px, onglets en liste sous 480 px ; la grille se redessine quand le panneau change de largeur
-  (`ResizeObserver`). « Demander à Bird » garde la grille ouverte à côté du chat.
+  (`ResizeObserver`, seulement si les lignes, colonnes ou volets visibles changent). « Demander à Bird » garde la
+  grille ouverte à côté du chat. Continuité : quand un tour (ou « Annuler » / « Rétablir » d'une carte) crée une
+  nouvelle version, la grille ouverte à côté du chat se recharge aussitôt, cellules modifiées en teinte, annoncée
+  (« Classeur à jour : version N ») ; son « Annuler » n'agit donc jamais sur une version que la personne n'a pas vue.
+  La même conversation rechargée (synchronisation) garde la grille ouverte ; une autre conversation la ferme.
   `role="grid"`, lignes et colonnes virtualisées (50 000 lignes ≈ 1 000 nœuds), en-têtes figés, volets figés du fichier
   (lignes **et colonnes**, gardées tant qu'elles laissent 40 % du panneau au défilement), titres fusionnés, onglets de feuilles (liste déroulante sous 640 px), barre de
   formule, somme / moyenne / nombre de la sélection, clavier (flèches, Tab, Origine/Fin, Ctrl+flèches, Pages,

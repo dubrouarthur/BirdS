@@ -108,7 +108,7 @@ function chip(text, cls = "") {
 function downloadMenu(att, lang, sheet) {
   const w = L(lang);
   const menu = h("details", { class: "wb-dl" },
-    h("summary", { class: "btn btn-quiet wb-btn", "aria-label": w.download }, icon("download"), h("span", { text: w.download })),
+    h("summary", { class: "btn btn-quiet wb-btn", "aria-label": w.download, title: w.download }, icon("download"), h("span", { text: w.download })),
     h("div", { class: "wb-dl-menu", role: "menu" },
       h("button", { type: "button", role: "menuitem", class: "wb-dl-item", text: w.xlsx,
         onclick: () => { menu.open = false; download(att, lang, "xlsx"); } }),
@@ -191,12 +191,13 @@ function editSection(card, lang, att, live, root) {
     const doUndo = () => {
       if (!att || !K.undoPatch(att, data.patchId)) return;
       save();
+      refreshViewer(card.name);
       const msg = fill(w.undone, { n: data.version, m: data.version - 1 });
       sec.replaceChildren(
         h("h4", { class: "wb-h" }, h("span", { text: fill(w.versionLong, { n: data.version }) }), chip(w.undo, "wb-off")),
         h("p", { class: "wb-muted", text: msg }),
         h("div", { class: "wb-row" }, h("button", { type: "button", class: "btn btn-quiet wb-btn",
-          onclick: () => { if (K.appendPatch(att, data.stored, data.version)) { save(); showApplied(data); announce(fill(w.saved, { n: data.version, title: data.lines[0] || "" })); } } },
+          onclick: () => { if (K.appendPatch(att, data.stored, data.version)) { save(); refreshViewer(card.name, data.diff?.changed); showApplied(data); announce(fill(w.saved, { n: data.version, title: data.lines[0] || "" })); } } },
           icon("retry"), h("span", { text: w.redo })))); // prettier-ignore
       root.querySelector(".wb-ver")?.classList.add("is-wboff");
       live.textContent = msg;
@@ -216,6 +217,7 @@ function editSection(card, lang, att, live, root) {
         if (!res.ok) throw new Error(res.error || "");
         K.appendPatch(att, res.patch, res.version);
         save();
+        refreshViewer(card.name, res.diff?.changed);
         showApplied({ version: res.version, lines: res.lines, diff: res.diff, unchecked: res.unchecked,
           patchId: res.patch.id, stored: res.patch }); // prettier-ignore
         root.querySelector(".wb-head .wb-ver")?.remove();
@@ -320,6 +322,7 @@ function querySection(card, lang, att, live) {
           if (!res.ok) throw new Error(res.error || "");
           K.appendPatch(att, res.patch, res.version);
           save();
+          refreshViewer(card.name, res.diff?.changed);
           const msg = fill(w.added, { n: res.version });
           btn.replaceWith(h("p", { class: "wb-ok" }, icon("check"), h("span", { text: `${msg} — ${res.lines[0] || ""}` })));
           live.textContent = msg;
@@ -343,8 +346,10 @@ export function renderWorkbookCard(card, turn) {
   const lang = langOf(card);
   const w = L(lang);
   const att = record(card.name);
-  if (card.patch?.applied && card.patch.ops && att && K.appendPatch(att, { ...card.patch.ops, id: card.patch.id }, card.version))
+  if (card.patch?.applied && card.patch.ops && att && K.appendPatch(att, { ...card.patch.ops, id: card.patch.id }, card.version)) {
     save(); // the version this turn made joins the file's log (the next turn, the grid and the download see it)
+    refreshViewer(card.name, card.patch.diff?.changed); // the grid beside the chat shows it at once
+  }
   const live = h("p", { class: "wb-live", "aria-live": "polite" });
   const root = h("article", { class: "card widget wb-card", "data-card": card.id, lang });
   const parts = [header(card, lang, att)];
@@ -380,6 +385,16 @@ export function workbookText(card) {
 
 let viewer = null;
 let seq = 0;
+let openSeq = 0; // two quick clicks on two cards: only the last one opens
+
+/** A new version of `name` came from the chat (Bird's turn, a card's « Annuler » / « Rétablir »): the grid beside the
+ * chat shows it at once, never a stale version whose « Annuler » would undo a change the person has not seen. */
+function refreshViewer(name, changed = null) {
+  const v = viewer;
+  if (!v?.root?.isConnected || v.att.name !== name || !v.sheet) return;
+  v.rebind();
+  v.reload({ changed, focus: false, say: true }).catch(() => {});
+}
 const FULL_KEY = "bird.wb.full";
 const narrow = (px) => typeof matchMedia === "function" && matchMedia(`(max-width: ${px}px)`).matches;
 const splitFits = () => !narrow(1000);
@@ -413,7 +428,9 @@ export async function openViewer(name, { lang = langOf({}), at = null, changed =
   const att = record(name);
   if (!usable(att)) return toast(w.fileGone, "info");
   const opener = document.activeElement;
+  const my = ++openSeq;
   const cv = splitFits() ? await canvasHost() : null;
+  if (my !== openSeq) return; // another card asked meanwhile
   const mode = cv?.host && !prefersFull() ? "split" : "full";
   // another workbook beside the chat gives way to this one in place (the canvas replaces it, no closing glide)
   if (viewer && !(viewer.mode === "split" && mode === "split")) viewer.close(false);
@@ -502,6 +519,12 @@ class Viewer {
         label,
         opener: this.opener,
         onClose: () => this.root === root && this.gone(),
+        // the same conversation loaded again (a fresh object): the grid stays, reading the fresh record
+        onConversation: () => {
+          if (this.root !== root || !this.sheet) return;
+          if (!this.rebind()) return this.close(false);
+          this.reload({ focus: false }).catch(() => {});
+        },
       });
     }
     this.syncMode();
@@ -510,7 +533,7 @@ class Viewer {
   /** « Plein écran » ⇄ « Afficher à côté du chat »: the same grid, selection and scroll, another place. */
   toggleMode() {
     const next = this.mode === "full" ? "split" : "full";
-    if (next === "split" && !(this.cv && splitFits())) return;
+    if (next === "split" && !(this.cv && splitFits())) return announce(this.w.dockNoRoom);
     setPrefersFull(next === "full");
     this.mount(next);
     requestAnimationFrame(() => {
@@ -625,14 +648,14 @@ class Viewer {
     const w = this.w;
     const versionSel = h("select", { class: "wb-vsel", "aria-label": w.versions, onchange: (e) => this.restore(Number(e.target.value)) },
       this.versions.map((v) => h("option", { value: String(v.n), selected: v.n === this.version, text: `v${v.n} — ${v.title}` }))); // prettier-ignore
-    this.undoBtn = h("button", { type: "button", class: "btn btn-quiet wb-btn", disabled: this.version <= 1, onclick: () => this.undo() },
+    this.undoBtn = h("button", { type: "button", class: "btn btn-quiet wb-btn", title: w.undo, disabled: this.version <= 1, onclick: () => this.undo() },
       icon("back"), h("span", { text: w.undo })); // prettier-ignore
     const toolsId = `wb-vtools-${++seq}`;
     this.tools = h("div", { class: "wb-vtools", id: toolsId,
       // a narrow pane: the popover closes once one of its actions is used (not while the download list opens)
       onclick: (e) => e.target.closest?.(".wb-btn, .wb-dl-item") && !e.target.closest("summary") && this.setMore(false) },
       versionSel, this.undoBtn,
-      h("button", { type: "button", class: "btn btn-quiet wb-btn", onclick: () => this.askBird() }, icon("spark"), h("span", { text: w.askBird })),
+      h("button", { type: "button", class: "btn btn-quiet wb-btn", title: w.askBird, onclick: () => this.askBird() }, icon("spark"), h("span", { text: w.askBird })),
       downloadMenu(this.att, this.lang, this.sheet.name)); // prettier-ignore
     this.moreBtn = h("button", { type: "button", class: "btn btn-quiet btn-icon wb-more", "aria-label": w.tools, title: w.tools,
       "aria-expanded": "false", "aria-controls": toolsId, onclick: () => this.setMore(!this.top.classList.contains("is-wbmore")) },
@@ -681,7 +704,7 @@ class Viewer {
   resized() {
     if (!this.grid?.isConnected || !this.sheet) return;
     const rowH = this.rowHeight();
-    if (rowH === this.rowH) return this.paint();
+    if (rowH === this.rowH) return this.windowKey() !== this.painted && this.paint();
     this.rowH = rowH;
     this.layout(true);
   }
@@ -722,6 +745,15 @@ class Viewer {
     return this.left[c + 1] <= room * 0.6 ? c : 0;
   }
 
+  /** What a paint draws (rows, columns, frozen columns): a resize that keeps it (the divider dragged a few px over a
+   * wide sheet) redraws nothing. */
+  windowKey() {
+    const s = this.sheet;
+    const vr = K.virtualRows(Math.max(0, this.grid.scrollTop), this.grid.clientHeight - this.rowH, this.rowH, s.rows, 10);
+    const vc = K.virtualCols(this.grid.scrollLeft, this.grid.clientWidth - this.headW, this.ws, 2);
+    return `${vr.first}:${vr.last}:${vc.first}:${vc.last}:${this.frozenCols()}`;
+  }
+
   // -- painting (virtual rows and columns; the frozen rows and columns stay)
   paint() {
     const s = this.sheet;
@@ -731,6 +763,7 @@ class Viewer {
     const vc = K.virtualCols(this.grid.scrollLeft, this.grid.clientWidth - this.headW, this.ws, 2);
     const freezeR = s.freeze?.r || 0;
     const freezeC = this.frozenCols();
+    this.painted = `${vr.first}:${vr.last}:${vc.first}:${vc.last}:${freezeC}`;
     this.grid.style.setProperty("--wb-fixw", `${this.headW + this.left[freezeC + 1]}px`);
     this.grid.classList.toggle("has-wbfc", freezeC > 0);
     const cols = [];
@@ -1055,14 +1088,38 @@ class Viewer {
     this.grid.focus({ preventScroll: true });
   }
 
-  async reload() {
+  /** The record of the file read again (the conversation may have been loaded anew): false when it is gone. */
+  rebind() {
+    const att = record(this.att.name);
+    if (!usable(att)) return false;
+    this.att = att;
+    return true;
+  }
+
+  /** The file as its log says now. `changed`: the cells a new version touched (highlighted); `say`: announced. */
+  async reload({ changed = null, focus = true, say = false } = {}) {
+    const my = (this.reloads = (this.reloads || 0) + 1);
     const keep = { ...this.cur };
+    const top = this.grid?.scrollTop || 0;
+    const left = this.grid?.scrollLeft || 0;
+    const had = this.root?.contains(document.activeElement);
     const d = await (await call("open", this.att, this.lang, { sheet: this.sheet.name, r0: 1, r1: 160 })).json();
+    if (my !== this.reloads || !this.root) return; // a newer reload, or closed meanwhile
     this.load(d);
-    this.changed = null;
+    this.changedFrom = changed;
+    this.marks();
     this.build();
+    if (!focus) {
+      this.grid.scrollTop = top;
+      this.grid.scrollLeft = left;
+    }
     this.select(keep, false, true);
-    this.grid.focus({ preventScroll: true });
+    if (focus || had) this.grid.focus({ preventScroll: true });
+    if (say) {
+      const msg = fill(this.w.synced, { n: this.version });
+      this.live.textContent = msg;
+      announce(msg);
+    }
   }
 
   async undo() {

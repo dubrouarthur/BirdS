@@ -184,7 +184,8 @@
   content: "";
   position: absolute;
   inset-block: 0;
-  inset-inline: -4px -6px;
+  /* the grab area leans on the canvas side: the chat's scrollbar, flush against the divider, stays the chat's */
+  inset-inline: -1px -9px;
   cursor: col-resize;
 }
 .cv-resizer::after {
@@ -209,7 +210,7 @@ html.cv-resizing .cv-resizer::after {
 }
 .cv-resizer:hover::before,
 html.cv-resizing .cv-resizer::before {
-  background: linear-gradient(to right, transparent 3px, var(--accent-soft) 3px, var(--accent-soft) 6px, transparent 6px);
+  background: linear-gradient(to right, var(--accent-soft) 3px, transparent 3px);
 }
 html.cv-resizing .cv-resizer::after {
   block-size: 64px;
@@ -223,7 +224,7 @@ html.cv-resizing .cv-resizer::after {
 }
 @media (pointer: coarse) {
   .cv-resizer::before {
-    inset-inline: -10px;
+    inset-inline: -2px -18px;
   }
   .cv-resizer::after {
     opacity: 0.55;
@@ -2077,8 +2078,12 @@ ol.cv-list > li::before {
 .cv-grid td.is-cur {
   box-shadow: inset 0 0 0 2px var(--accent);
 }
-/* a narrow panel (the divider moved, a small laptop): the formula bar keeps its row, the rest behind « ⋯ » */
-@container cvpanel (max-width: 540px) {
+/* a narrow panel (the divider moved, a small laptop): the formula bar keeps its row, the rest in the « ⋯ » popover */
+@container cvpanel (max-width: 780px) {
+  .cv-sheet-tools {
+    position: relative;
+    flex-wrap: nowrap;
+  }
   .cv-sheet-morebtn {
     display: inline-flex;
   }
@@ -2086,12 +2091,28 @@ ol.cv-list > li::before {
     display: none;
   }
   .cv-sheet-tools.is-open .cv-sheet-extra {
-    display: flex;
-    flex-basis: 100%;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
+    position: absolute;
+    inset-block-start: calc(100% + 4px);
+    inset-inline-end: 0;
+    z-index: 30;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+    inline-size: min(260px, calc(100cqi - 24px));
+    padding: 6px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-s);
+    background: var(--surface);
+    box-shadow: var(--shadow-lg);
   }
+  .cv-sheet-tools.is-open .cv-sheet-extra > .btn {
+    justify-content: flex-start;
+  }
+  .cv-sheet-tools.is-open .cv-sheet-extra > .btn:nth-child(n + 3) {
+    grid-column: 1 / -1;
+  }
+}
+@container cvpanel (max-width: 540px) {
   .cv-grid.is-fit {
     inline-size: auto;
     table-layout: auto;
@@ -3890,7 +3911,21 @@ ol.cv-list > li::before {
   }
 }
 @media (max-width: 1000px) {
-  .cv-wide {
+  .cv-wide,
+  .cv-sheet-full {
+    display: none;
+  }
+}
+/* « Plein écran » for a table on a laptop: the panel over the whole window (the chat behind it is inert) */
+@media (min-width: 1001px) {
+  .cv.is-full {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    inline-size: auto;
+    border-inline-start: 0;
+  }
+  .cv.is-full .cv-wide {
     display: none;
   }
 }

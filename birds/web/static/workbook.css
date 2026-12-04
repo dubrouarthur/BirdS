@@ -857,7 +857,7 @@
 .wb-viewer.is-docked .wb-vsel {
   max-inline-size: 200px;
 }
-@container wbpane (max-width: 1100px) {
+@container wbpane (max-width: 900px) {
   .wb-viewer.is-docked .wb-vtools .wb-btn span {
     position: absolute;
     inline-size: 1px;
