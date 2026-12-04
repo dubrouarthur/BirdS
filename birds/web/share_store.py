@@ -16,7 +16,7 @@ import threading
 import time
 from typing import Protocol
 
-OPS = ("create", "list", "get", "revoke", "revoke_all")
+OPS = ("create", "list", "get", "revoke", "revoke_all", "revoke_conv", "kill")
 KNOWN = ("not_found", "bad_request")
 
 
@@ -113,6 +113,9 @@ class MemoryShares:
                 return {"ok": True, "id": r["id"], "owner": r["user_id"], "created": _iso(r["created"]),
                         "expires": _iso(r["expires"]), "n": r["n"], "key_id": r["key_id"], "meta": r["meta"],
                         "body": r["body"]}  # fmt: skip
+            if op == "kill":  # the owner of the service (a report): any link, by its id
+                gone = self.rows.pop(str(args.get("id")), None)
+                return {"ok": gone is not None, "code": None if gone else "not_found"}
             if not uid:
                 raise ShareError("bad_request")
             self._sweep(uid)
@@ -123,6 +126,9 @@ class MemoryShares:
                     return {"ok": False, "code": "limit_day"}
                 if sum(1 for r in self.rows.values() if r["user_id"] == uid) >= int(args.get("max_live", 200)):
                     return {"ok": False, "code": "limit_live"}
+                hour = sum(1 for r in self.rows.values() if r["user_id"] == uid and r["created"] > now - 3600)
+                if hour >= int(args.get("max_hour", 10)):
+                    return {"ok": False, "code": "limit_hour"}
                 sid = str(args["id"])
                 if sid in self.rows:
                     raise ShareError("store_error")  # the primary key
@@ -146,6 +152,12 @@ class MemoryShares:
                     return {"ok": False, "code": "not_found"}
                 del self.rows[r["id"]]
                 return {"ok": True, "code": None}
+            if op == "revoke_conv":
+                convs = {str(c) for c in args.get("conv_ids") or []}
+                gone = [sid for sid, r in self.rows.items() if r["user_id"] == uid and r["conv_id"] in convs]
+                for sid in gone:
+                    del self.rows[sid]
+                return {"ok": True, "revoked": len(gone)}
             # revoke_all
             gone = [sid for sid, r in self.rows.items() if r["user_id"] == uid]
             for sid in gone:

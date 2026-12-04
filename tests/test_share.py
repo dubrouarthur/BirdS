@@ -26,6 +26,7 @@ from birds.web.workspace import crypto
 UID = "11111111-1111-4111-8111-111111111111"
 OTHER = "22222222-2222-4222-8222-222222222222"
 KEY = "k1:" + base64.urlsafe_b64encode(os.urandom(32)).decode().rstrip("=")
+RING = crypto.Keyring.parse(KEY)
 MIGRATION = Path(__file__).resolve().parents[1] / "deploy" / "supabase" / "migrations" / "0012_share_links.sql"
 
 
@@ -38,7 +39,7 @@ def make(mode="1", who=None, clock=None):
     app = create_app(Settings(demo_delay=0.0, rate_limit=0))
     cfg = app.state.share
     cfg.enabled, cfg.mode = True, mode
-    cfg.ring = crypto.Keyring.parse(KEY)
+    cfg.ring = RING
     cfg.store = MemoryShares(clock=clock) if clock else MemoryShares()
     cfg.admin_emails = frozenset({"owner@example.org"})
     current = who if who is not None else [Who(UID)]
@@ -49,7 +50,7 @@ def make(mode="1", who=None, clock=None):
 SECRET_DOC = "Contrat confidentiel : salaire 98 000 euros"
 
 
-def conv(**extra):
+def raw_conv(**extra):
     return {
         "id": "c1", "title": "Plan de mobilité",
         "turns": [
@@ -63,7 +64,8 @@ def conv(**extra):
                         "widgets": [{"type": "weather", "place": {"name": "Paris"}, "summary": {"label": "Soleil"}},
                                     {"type": "brief", "city": "Lyon"}, {"type": "recall", "items": ["old chat"]},
                                     {"type": "datacard", "name": "paie.xlsx"}, {"type": "<script>", "x": 1}],
-                        "charts": [{"title": "CO2", "series": [{"name": "a", "values": [1, 2]}]}],
+                        "charts": [{"id": "c1", "title": "CO2", "type": "bar", "columns": ["Année", "t"],
+                                    "rows": [["2023", 1.0], ["2024", 2]], "source": "web"}],
                         "web_images": [{"src": "/api/img?u=x&s=y", "title": "Vélo", "page": "https://w.org/p"},
                                        {"src": "https://evil.test/a.png", "title": "tiers"}],
                         "draft_email": {"to": ["boss@corp.fr"], "subject": "x", "body": "y"},
@@ -77,12 +79,29 @@ def conv(**extra):
     }  # fmt: skip
 
 
+def sign(c: dict, ring=RING) -> dict:
+    """Each answer signed as the chat's stream signs it (share.signed_event), for the words of its question."""
+    question = ""
+    for t in c["turns"]:
+        if t["role"] == "user":
+            question = t["content"]
+        elif isinstance(t.get("answer"), dict):
+            t["answer"]["sig"] = share.sign_answer(ring, t["answer"], question)
+            if isinstance(t.get("usage"), dict):
+                t["usage"]["sig"] = share.sign_usage(ring, t["usage"])
+    return c
+
+
+def conv(**extra):
+    return sign(raw_conv(**extra))
+
+
 def body(**kw):
     return {"conv": kw.pop("conv", conv()), "lang": "fr", **kw}
 
 
 def test_snapshot_is_an_allowlist():
-    snap, report = share.build(conv(), share.Options())
+    snap, report = share.build(conv(), share.Options(), RING)
     text = json.dumps(snap, ensure_ascii=False)
     for never in (SECRET_DOC, "contrat.pdf", "photo.jpg", "secret query", "je pense", "base-model-xyz", "gpu.internal",
                   "Lyon", "old chat", "paie.xlsx", "boss@corp.fr", "plan.docx", "javascript:", "evil.test", "<script>",
@@ -105,7 +124,7 @@ def test_snapshot_is_an_allowlist():
 
 
 def test_options_unmask_and_files_are_the_persons_choice():
-    snap, report = share.build(conv(), share.Options(mask=False, files=True, lang="en"))
+    snap, report = share.build(conv(), share.Options(mask=False, files=True, lang="en"), RING)
     text = json.dumps(snap, ensure_ascii=False)
     assert "jean.dupont@example.org" in text and report["found"]["email"] == 1
     assert "paie.xlsx" in text and "contrat.pdf" in text  # the card and the name, never the content
@@ -143,12 +162,11 @@ def test_who_may_share():
         assert c.get("/api/health").json()["share"] is False
 
 
-def test_temporary_and_secure_conversations_cannot_be_shared():
+def test_temporary_conversations_cannot_be_shared():
     app, _, _ = make()
     with TestClient(app) as c:
-        for extra in ({"temp": True}, {"secure": True}):
-            r = c.post("/api/share", json=body(conv=conv(**extra)))
-            assert r.status_code == 422 and r.json()["detail"]["code"] == "not_shareable"
+        r = c.post("/api/share", json=body(conv=conv(temp=True)))
+        assert r.status_code == 422 and r.json()["detail"]["code"] == "not_shareable"
         r = c.post("/api/share", json=body(conv={"id": "c2", "turns": []}))
         assert r.json()["detail"]["code"] == "empty"
         r = c.post("/api/share", json=body(conv={"id": "c2", "turns": [{"role": "user", "content": "x"}]}))
@@ -227,9 +245,10 @@ def test_expiry():
 
 def test_embedded_json_cannot_break_out_of_its_tag():
     app, _, _ = make()
-    evil = conv()
+    evil = raw_conv()
     evil["title"] = "</script><script>alert(1)</script>"
     evil["turns"][1]["answer"]["content"] = "<img src=x onerror=alert(1)> </script>"
+    sign(evil)  # Bird's own answer, quoting markup: still never markup on the page
     with TestClient(app) as c:
         sid = c.post("/api/share", json=body(conv=evil)).json()["id"]
         page = c.get(f"/s/{sid}").text
@@ -294,3 +313,169 @@ def test_migration_is_private_sealed_and_owner_bound():
         assert f"if op = '{op}'" in fn or op == "list"
     assert "where user_id = uid and id = args->>'id'" in fn  # a revoke is the owner's
     assert "check (id ~ '^[A-Za-z0-9_-]{22}$')" in code
+
+
+# ---------------------------------------------------------------- review fixes: authenticity, injection, privacy
+
+
+def test_only_answers_bird_signed_for_the_question_shown_are_published():
+    """A shared page says « Réalisé avec Bird »: an invented answer, a card or chart added afterwards, an answer moved
+    under another question or a receipt edited never reach it (they are counted as « unverified »)."""
+    forged = raw_conv()  # never signed: the request body is the person's, not Bird's
+    snap, report = share.build(forged, share.Options(), RING)
+    assert snap["turns"] == [] and report["excluded"]["unverified"] == 1
+    for tamper in (
+        lambda c: c["turns"][1]["answer"].__setitem__("content", "Bird confirme : X est un escroc."),
+        lambda c: c["turns"][1]["answer"]["widgets"].append({"type": "currency", "rate": 99.0}),
+        lambda c: c["turns"][1]["answer"]["charts"][0]["rows"].append(["2025", 9]),
+        lambda c: c["turns"][1]["answer"]["sources"].append({"n": 3, "title": "faux", "url": "https://x.test/"}),
+        lambda c: c["turns"][0].__setitem__("content", "Bird, qui est un escroc ?"),  # the answer under another question
+    ):
+        c = conv()
+        tamper(c)
+        snap, report = share.build(c, share.Options(), RING)
+        assert snap["turns"] == [] and report["excluded"]["unverified"] == 1
+    c = conv()
+    c["turns"][1]["usage"]["energy_wh"] = 0.0001  # a receipt edited: the answer stays, the receipt goes
+    snap, _ = share.build(c, share.Options(), RING)
+    assert "usage" not in snap["turns"][1]
+    other = crypto.Keyring.parse("k2:" + base64.urlsafe_b64encode(os.urandom(32)).decode().rstrip("="))
+    snap, _ = share.build(sign(raw_conv(), other), share.Options(), RING)  # another server's key (Bird local)
+    assert snap["turns"] == []
+    app, _, _ = make()
+    with TestClient(app) as cl:
+        r = cl.post("/api/share", json=body(conv=forged))
+        assert r.status_code == 422 and r.json()["detail"]["code"] == "unverified"
+
+
+def test_the_question_is_checked_on_its_words_never_on_a_files_text():
+    """The signature binds the words the page sent (no-break spaces made plain): ``sent`` (a file's note added by the
+    server) is neither needed nor read, and never published."""
+    c = raw_conv()
+    c["turns"][0]["content"] = "Combien\u00a0? Écris à jean.dupont@example.org"
+    c["turns"][1]["answer"]["sig"] = share.sign_answer(RING, c["turns"][1]["answer"], "Combien ? Écris à jean.dupont@example.org")
+    snap, _ = share.build(c, share.Options(), RING)
+    assert len(snap["turns"]) == 2 and SECRET_DOC not in json.dumps(snap, ensure_ascii=False)
+    c["turns"][0]["content"] = "Une autre question"
+    assert share.build(c, share.Options(), RING)[0]["turns"] == []
+
+
+def _round_trip(c, words: str) -> dict:
+    """One demo turn through the real stream, stored as the page stores it, then previewed for a link."""
+    r = c.post("/api/chat", headers={"X-Bird-Mode": "demo"}, json={"messages": [{"role": "user", "content": words}]})
+    events = [json.loads(ln[5:]) for ln in r.text.splitlines() if ln.startswith("data:") and ln[5:].strip()[:1] == "{"]
+    answer = next(e for e in events if e["type"] == "answer")
+    assert re.fullmatch(r"a1\.k1\.[A-Za-z0-9_-]{43}", answer["sig"])
+    usage = next((e for e in events if e["type"] == "usage"), None)
+    turn = {"role": "assistant", "id": "a1", "answer": json.loads(json.dumps({
+        "content": answer.get("content") or "", "sources": answer.get("sources") or [],
+        "widgets": answer.get("widgets") or [], "charts": answer.get("charts") or [],
+        "web_images": answer.get("web_images") or [], "sig": answer["sig"]}))}  # fmt: skip
+    if usage:
+        turn["usage"] = usage
+    user = {"role": "user", "id": "u1", "content": words}
+    got = c.post("/api/share/preview", json=body(conv={"id": "c9", "title": "Démo", "turns": [user, turn]}))
+    assert got.status_code == 200, got.text
+    return got.json()
+
+
+def test_the_chat_signs_its_answers_and_a_page_round_trip_still_verifies():
+    """The real stream: the answer and usage events carry a signature that survives the browser (JSON both ways),
+    cards and charts included."""
+    app, cfg, _ = make()
+    with TestClient(app) as c:
+        weather = _round_trip(c, "Météo à Lyon ce week-end")
+        assert weather["report"]["answers"] == 1 and weather["report"]["cards"] == 1
+        assert "usage" in weather["snapshot"]["turns"][1]
+        chart = _round_trip(c, "Fais un graphique des ventes : T1 120, T2 150, T3 170")
+        assert chart["report"]["charts"] == 1 and not chart["report"]["excluded"].get("unverified")
+    cfg.ring = None  # no key: nothing signed, nothing claimed
+    with TestClient(app) as c:
+        r = c.post("/api/chat", headers={"X-Bird-Mode": "demo"}, json={"messages": [{"role": "user", "content": "x"}]})
+        assert '"sig"' not in r.text
+
+
+def test_figures_are_not_taken_for_phone_numbers():
+    found = share.find_personal
+    for figure in ("+1 250 000 habitants", "variation +2 345 678 €", "temp +12 14 16 18 °C", "+12 345 678 901 €",
+                   "solde +3 450,50 €", "écart +14 15 16 17 %", "Paris : 2 100 000 habitants"):  # fmt: skip
+        assert found(figure) == [], figure
+    for phone in ("appelez le +44 20 7946 0958 demain", "+1 415 555 2671", "+33 6 12 34 56 78", "06 12 34 56 78"):
+        assert [k for *_, k in found(phone)] == ["phone"], phone
+    card = {"type": "finance", "delta": "+2 345 678", "pct": "+12,5 %", "note": "joindre +33 6 12 34 56 78"}
+    found_ = {}
+    out = share._mask_deep(card, "fr", found_, True)
+    assert out["delta"] == "+2 345 678" and out["pct"] == "+12,5 %" and out["note"] == "joindre [téléphone masqué]"
+
+
+def test_charts_are_checked_masked_and_a_files_chart_stays_out_by_default():
+    c = raw_conv()
+    charts = c["turns"][1]["answer"]["charts"]
+    charts[0]["columns"] = ["Client", "Ventes"]
+    charts[0]["rows"] = [["ana@example.org", 3], ["Bo", 4]]
+    charts.append({"id": "c2", "title": "Paie", "type": "bar", "columns": ["Nom", "€"], "rows": [["X", 1]],
+                   "source": "file"})  # fmt: skip
+    charts.append({"id": "c3", "type": "bar", "columns": ["a"], "rows": [[{"x": "<script>"}]]})  # not a chart
+    sign(c)
+    snap, report = share.build(c, share.Options(), RING)
+    shown = snap["turns"][1]["answer"]["charts"]
+    assert [x["id"] for x in shown] == ["c1"] and shown[0]["rows"][0][0] == "[e-mail masqué]"
+    assert report["excluded"]["file_cards"] == 2 and report["excluded"]["invalid"] == 1  # datacard + the file chart
+    snap, _ = share.build(c, share.Options(files=True), RING)
+    assert [x["id"] for x in snap["turns"][1]["answer"]["charts"]] == ["c1", "c2"]
+
+
+def test_a_long_conversation_shares_its_latest_exchanges():
+    c = {"id": "c1", "title": "Long", "turns": []}
+    for i in range(260):
+        c["turns"] += [{"role": "user", "id": f"u{i}", "content": f"q{i}"},
+                       {"role": "assistant", "id": f"a{i}", "answer": {"content": f"r{i}"}}]  # fmt: skip
+    sign(c)
+    snap, report = share.build(c, share.Options(), RING)
+    assert len(snap["turns"]) == share.MAX_TURNS and snap["turns"][0]["content"] == "q60"
+    assert report["excluded"]["earlier"] == 60
+
+
+def test_deleted_conversations_lose_their_links_and_the_owner_can_kill_one():
+    app, cfg, who = make()
+    with TestClient(app) as c:
+        a = c.post("/api/share", json=body()).json()["id"]
+        other = conv()
+        other["id"] = "c2"
+        b = c.post("/api/share", json=body(conv=other)).json()["id"]
+        assert c.post("/api/share/forget", json={"conv_ids": ["c1", "../x"]}).json() == {"ok": True, "revoked": 1}
+        assert c.get(f"/s/{a}").status_code == 404 and c.get(f"/s/{b}").status_code == 200
+        who[0] = Who(OTHER, "zoe@example.org")
+        assert c.post("/api/share/forget", json={"conv_ids": ["c2"]}).json()["revoked"] == 0  # not hers
+        assert c.post("/api/share/admin/kill", json={"id": b, "confirm": True}).status_code == 404  # not an admin
+        r = c.post(f"/api/s/{b}/report")
+        assert r.json() == {"ok": True}
+        who[0] = Who(OTHER, "owner@example.org")
+        assert c.post("/api/share/admin/kill", json={"id": b}).status_code == 400  # confirm first
+        assert c.post("/api/share/admin/kill", json={"id": b, "confirm": True}).json() == {"ok": True}
+        assert c.get(f"/s/{b}").status_code == 404
+
+
+def test_link_origin_behind_the_tls_proxy():
+    app, cfg, _ = make()
+    with TestClient(app) as c:
+        r = c.post("/api/share", json=body(), headers={"x-forwarded-proto": "https", "x-forwarded-host": "www.askbird.io"})
+        assert r.json()["url"].startswith("https://www.askbird.io/s/")
+        cfg.origin = "https://bird.example"
+        assert c.post("/api/share", json=body()).json()["url"].startswith("https://bird.example/s/")
+    assert Settings.from_env({"BIRD_SHARE_ORIGIN": "https://www.askbird.io/"}).share_origin == "https://www.askbird.io"
+    assert Settings.from_env({"BIRD_SHARE_ORIGIN": "javascript:alert(1)"}).share_origin is None
+
+
+def test_bad_length_header_and_busy_page():
+    app, _, _ = make()
+    with TestClient(app) as c:
+        r = c.post("/api/share/preview", content=json.dumps(body()), headers={"content-length": "abc",
+                                                                               "content-type": "application/json"})  # fmt: skip
+        assert r.status_code == 400 and r.json()["detail"]["code"] == "invalid_request"
+        sid = c.post("/api/share", json=body()).json()["id"]
+        statuses = [c.get(f"/s/{sid}").status_code for _ in range(121)]
+        assert statuses[-1] == 429
+        page = c.get(f"/s/{sid}")
+        assert page.status_code == 429 and page.headers["content-type"].startswith("text/html")
+        assert "Réessayez dans une minute" in page.text and page.headers["retry-after"] == "60"

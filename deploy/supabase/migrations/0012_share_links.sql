@@ -49,7 +49,8 @@ revoke all on bird.share_daily from public, anon, authenticated;
 
 -- One entry point, one operation per call. `uid` is the account the server authenticated (ignored by `get`, which a
 -- visitor without an account calls through the server with only the link's id).
--- ops: create | list | get | revoke | revoke_all
+-- ops: create | list | get | revoke | revoke_all | revoke_conv (a deleted conversation's links) | kill (the service's
+-- owner removes a reported link: no uid, the server checks the admin account first)
 create or replace function public.bird_share(op text, uid uuid, args jsonb)
 returns jsonb
 language plpgsql
@@ -64,7 +65,7 @@ declare
   v_n integer;
 begin
   args := coalesce(args, '{}'::jsonb);
-  if op not in ('create', 'list', 'get', 'revoke', 'revoke_all') then
+  if op not in ('create', 'list', 'get', 'revoke', 'revoke_all', 'revoke_conv', 'kill') then
     raise exception 'bad_request';
   end if;
 
@@ -84,6 +85,12 @@ begin
       'n', r.n, 'key_id', r.key_id, 'meta', encode(r.meta, 'base64'), 'body', encode(r.body, 'base64'));
   end if;
 
+  if op = 'kill' then
+    delete from bird.share_links where id = args->>'id';
+    get diagnostics v_n = row_count;
+    return jsonb_build_object('ok', v_n > 0, 'code', case when v_n > 0 then null else 'not_found' end);
+  end if;
+
   if uid is null then
     raise exception 'bad_request';
   end if;
@@ -99,6 +106,11 @@ begin
     select count(*) into v_live from bird.share_links where user_id = uid;
     if v_live >= coalesce((args->>'max_live')::integer, 200) then
       return jsonb_build_object('ok', false, 'code', 'limit_live');
+    end if;
+    -- per hour too, here rather than in one server's memory: every instance counts the same links
+    select count(*) into v_live from bird.share_links where user_id = uid and created > now() - interval '1 hour';
+    if v_live >= coalesce((args->>'max_hour')::integer, 10) then
+      return jsonb_build_object('ok', false, 'code', 'limit_hour');
     end if;
     insert into bird.share_links (id, user_id, conv_id, expires, n, key_id, meta, body, bytes)
     values (args->>'id', uid, args->>'conv_id', (args->>'expires')::timestamptz, (args->>'n')::integer,
@@ -123,6 +135,13 @@ begin
     delete from bird.share_links where user_id = uid and id = args->>'id';
     get diagnostics v_n = row_count;
     return jsonb_build_object('ok', v_n > 0, 'code', case when v_n > 0 then null else 'not_found' end);
+  end if;
+
+  if op = 'revoke_conv' then
+    delete from bird.share_links where user_id = uid
+      and conv_id in (select jsonb_array_elements_text(coalesce(args->'conv_ids', '[]'::jsonb)));
+    get diagnostics v_n = row_count;
+    return jsonb_build_object('ok', true, 'revoked', v_n);
   end if;
 
   -- revoke_all

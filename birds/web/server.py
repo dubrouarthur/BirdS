@@ -2084,6 +2084,9 @@ def create_app(
             thread = threading.Thread(target=worker, name="bird-chat", daemon=True)
             thread.start()
             charged_a, failed, answered, started, refunded = q_a, False, False, False, False
+            # « Lien de partage »: each answer and its receipt signed for the words this page sent (share.py)
+            sig_ring = getattr(getattr(app.state, "share", None), "ring", None)
+            asked = next((m.content for m in reversed(body.messages) if m.role == "user"), "")
 
             def refund() -> tuple[int, int] | None:
                 """What this turn gives back: a turn that failed on the server costs nothing; a mission is counted
@@ -2123,7 +2126,7 @@ def create_app(
                         elif sum(1 for m in body.messages if m.role == "user") == 1:
                             # an admitted first turn: one title call with the hosted model (POST /api/title)
                             event = {**event, "title_ticket": title_ticket()}
-                    yield _sse(apply_carbon(event, s.grid_intensity))
+                    yield _sse(share_mod.signed_event(sig_ring, apply_carbon(event, s.grid_intensity), asked))
                     failed, answered = failed or kind == "error", answered or kind == "answer"
                     started = started or kind == "agent_start"
                     if kind == "agent_start" and qp is not None and qp.agent and not charged_a and not q_next:

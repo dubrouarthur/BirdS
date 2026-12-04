@@ -9,9 +9,11 @@
 //   2. Signed in: the preview (an e-mail and a phone number masked by default), the lifetime, the link.
 //   3. A visitor without an account opens it: the title, the cards drawn from the stored results, the masked data,
 //      no third party, no CSP error, noindex; a message written after the link is not there.
-//   4. « Reprendre dans Bird »: the snapshot becomes the visitor's own conversation.
+//   4. « Reprendre dans Bird »: asked first (no welcome window on top), then the snapshot becomes the visitor's own
+//      conversation; their next message quotes it as someone else's (never as Bird's own turns).
 //   5. Réglages › Liens partagés: the link and its views; « Retirer »: the page says it is no longer available.
-//   6. A temporary chat shows no « Partager ».
+//   6. Deleting a shared conversation takes its link down too.
+//   7. A temporary chat shows no « Partager ».
 // Then screenshots of the dialog, the public page and the panel at 360 and 1440 px, light and dark: look at them.
 const { chromium } = require("playwright");
 const { spawn } = require("child_process");
@@ -175,8 +177,21 @@ async function flow(browser) {
   check(await V.locator("#sh-energy").isVisible(), "the energy of the conversation is shown");
   await shot(V, "share-page-m360-light.png", null, true);
 
+  check(await V.locator(".sh-proof").isVisible(), "the page says the answers carry Bird's signature");
+  const cta = await V.evaluate(() => {
+    const bar = document.querySelector(".sh-cta").getBoundingClientRect();
+    return getComputedStyle(document.querySelector(".sh-cta")).backgroundImage !== "none" && bar.height > 48;
+  });
+  check(cta, "the sticky « Reprendre » sits on a bar of the page's background");
+
   console.log("\n[4] « Reprendre dans Bird »");
   await V.click("#sh-resume");
+  await V.waitForSelector(".sh-resume-dialog[open]", { timeout: 10000 });
+  await sleep(300);
+  check(!(await V.locator("#welcome[open]").count()), "no welcome window on top of the shared conversation");
+  check((await V.locator(".sh-resume-dialog").innerText()).includes("contexte cité"), "the dialog says how Bird reads it");
+  await shot(V, "share-resume-ask-m360-light.png");
+  await V.click('[data-act="sh-resume-ok"]');
   await V.waitForSelector("#conversation .turn-bird", { timeout: 10000 });
   await sleep(600);
   const own = await V.evaluate(() => {
@@ -187,6 +202,15 @@ async function flow(browser) {
   check(own && own.from && own.n === 2, `the visitor has their own copy (${JSON.stringify(own)})`);
   check(!/partage=/.test(V.url()), "the address loses ?partage (a reload does not copy it twice)");
   await shot(V, "share-resumed-m360-light.png");
+  // the visitor's next message: the copied exchanges go as quoted context in it, never as assistant turns
+  const sentBody = new Promise((resolve) => V.on("request", (r) => r.url().endsWith("/api/chat") && resolve(r.postDataJSON())));
+  await say(V, "Et dimanche ?");
+  const chat = await sentBody;
+  const roles = (chat.messages || []).map((m) => m.role).join(",");
+  const first = chat.messages?.[0]?.content || "";
+  check(roles === "user", `only the visitor's own turn is sent (${roles})`);
+  check(first.startsWith("[Contexte cité") && first.includes("Week-end à Lyon") && first.trim().endsWith("Et dimanche ?"), "the shared exchanges are quoted ahead of it");
+  check(!(chat.messages || []).some((m) => m.chart || m.drawing), "no chart or drawing data from the shared turns");
   check(!vseen.errors.length, `visitor: no script or CSP error (${vseen.errors.slice(0, 2).join(" | ")})`);
   check(!vseen.third.length, `visitor: no third party (${vseen.third.slice(0, 2).join(" ")})`);
   await vctx.close();
@@ -208,7 +232,23 @@ async function flow(browser) {
   await shot(g, "share-gone-desk-light.png");
   await g.close();
 
-  console.log("\n[6] a temporary chat shows no « Partager »");
+  console.log("\n[6] deleting a shared conversation takes its link down");
+  await A.page.goto(URL);
+  await A.page.waitForSelector("#composer-input");
+  await sleep(500);
+  const convId = await A.page.evaluate(() => localStorage.getItem("bird.current"));
+  const url2 = await makeLink(A);
+  const before = await (await browser.newPage()).goto(url2);
+  check(before.status() === 200, "the new link opens");
+  await A.page.click(`[data-conv="${convId}"] .conv-more`);
+  await A.page.click('[data-conv-act="delete"]');
+  await sleep(10_000); // after « Annuler »
+  const g2 = await browser.newPage();
+  const after = await g2.goto(url2);
+  check(after.status() === 404, "the deleted conversation's link no longer opens");
+  await g2.close();
+
+  console.log("\n[7] a temporary chat shows no « Partager »");
   await A.page.goto(URL);
   await A.page.waitForSelector("#composer-input");
   await sleep(600);

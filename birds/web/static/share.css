@@ -298,6 +298,76 @@
   .sh-msg-user {
     margin-inline-start: 8%;
   }
+  /* a phone: the messages keep the room (the lead and the boxes around them tighten) */
+  .sh-dialog {
+    gap: 10px;
+  }
+  .sh-lead {
+    display: none; /* said again once the link is made (sh.done.lead), and by the preview's own title */
+  }
+  .sh-title-line {
+    font-size: 0.95rem;
+  }
+  .sh-msgs {
+    min-block-size: min(14rem, 34dvh);
+    max-block-size: 46dvh;
+  }
+  .sh-found {
+    gap: 2px;
+    padding: 6px 10px;
+  }
+  .sh-found-title {
+    font-size: 0.84rem;
+  }
+  .sh-found-list {
+    font-size: 0.8rem;
+  }
+  .sh-check {
+    min-block-size: 32px;
+    font-size: 0.84rem;
+  }
+}
+
+/* « Reprendre cette conversation ? » */
+.sh-resume-brand {
+  margin: -4px 0 0;
+  font-size: 0.85rem;
+  color: var(--eco);
+  font-weight: 600;
+}
+.sh-resume-card {
+  display: grid;
+  gap: 2px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius, 12px);
+  background: var(--surface-2);
+}
+.sh-resume-card p {
+  margin: 0;
+}
+.sh-resume-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.sh-resume-count {
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+.sh-resume-safe {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 0;
+  font-size: 0.86rem;
+  color: var(--ink-2);
+}
+.sh-resume-safe .icon {
+  flex: none;
+  inline-size: 18px;
+  block-size: 18px;
+  margin-block-start: 1px;
+  color: var(--eco);
 }
 
 /* ------------------------------------------------------------ Réglages › « Liens partagés » */
@@ -560,12 +630,16 @@ html.sh-html body {
   background: var(--warn-bg);
   color: var(--warn-ink);
 }
+/* a bar of the page's own background, so the thread slides under it (never a button over a card's words) */
 .sh-cta {
   position: sticky;
-  inset-block-end: 16px;
+  inset-block-end: 0;
+  z-index: 4;
   display: flex;
   justify-content: center;
-  margin-block-start: 36px;
+  margin: 28px calc(-1 * var(--sh-gutter)) 0;
+  padding: 18px var(--sh-gutter) calc(14px + env(safe-area-inset-bottom, 0px));
+  background: linear-gradient(to top, var(--bg) 62%, transparent);
   pointer-events: none;
 }
 .sh-resume {
@@ -607,6 +681,27 @@ html.sh-html body {
   display: inline-flex;
   font-size: 0.8rem;
   color: var(--eco);
+}
+.sh-energy[hidden] {
+  display: none;
+}
+.sh-proof {
+  max-inline-size: 30rem;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+.sh-report-line {
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+.sh-report {
+  min-block-size: 32px;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+.sh-report.is-ask {
+  color: var(--danger-ink);
+  font-weight: 600;
 }
 .sh-gone-main {
   display: grid;

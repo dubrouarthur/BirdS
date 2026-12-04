@@ -7,7 +7,7 @@
 import { fmtEnergy, h, state, t } from "./core.js";
 import { STRINGS } from "./i18n.js";
 import { renderBlocks } from "./markdown.js";
-import { SHARE_STRINGS } from "./share-i18n.js";
+import { SHARE_STRINGS, tn } from "./share-i18n.js";
 import { totalEnergy } from "./share-data.js";
 
 for (const [lang, strings] of Object.entries(SHARE_STRINGS)) Object.assign(STRINGS[lang], strings);
@@ -170,7 +170,7 @@ async function draw() {
   const total = totalEnergy(snap.turns);
   const foot = document.getElementById("sh-energy");
   if (total && foot) {
-    foot.textContent = t("pg.energy", { energy: fmtEnergy(total.wh, total.kind), n: total.n });
+    foot.textContent = tn(t, "pg.energy", total.n, { energy: fmtEnergy(total.wh, total.kind) });
     foot.hidden = false;
   }
   // the code blocks' « Copier »: the chat wires them in turns.js; here, the same button copies its block
@@ -182,4 +182,33 @@ async function draw() {
   });
 }
 
+/** « Signaler ce contenu »: asked once, then one POST (the server logs the link's id for the owner, never the reader). */
+function wireReport() {
+  const btn = document.getElementById("sh-report");
+  if (!btn || !data.id) return;
+  btn.addEventListener("click", async () => {
+    if (btn.dataset.state === "ask") {
+      btn.disabled = true;
+      let ok = false;
+      try {
+        const r = await fetch(`/api/s/${encodeURIComponent(data.id)}/report`, { method: "POST", credentials: "same-origin", cache: "no-store" });
+        ok = r.ok;
+      } catch {
+        ok = false;
+      }
+      const line = btn.parentElement;
+      line.replaceChildren(document.createTextNode(t(ok ? "pg.report.done" : "pg.report.failed")));
+      line.setAttribute("role", "status");
+      return;
+    }
+    btn.dataset.state = "ask";
+    const ask = h("span", { class: "sh-report-ask", text: `${t("pg.report.ask")} ` });
+    btn.before(ask);
+    btn.textContent = t("pg.report.ok");
+    btn.classList.add("is-ask");
+    btn.focus();
+  });
+}
+
 draw();
+wireReport();

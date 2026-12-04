@@ -486,6 +486,7 @@ function loadTurns(list) {
               ),
               images: Array.isArray(x.images) ? x.images : [],
               ...(x.hidden ? { hidden: true } : {}),
+              ...(x.shared ? { shared: true } : {}), // copied from someone else's link (share.js): quoted, never replayed
             }
           : { steps: [], files: [], ...x, ui: {} };
       delete out.alts;
@@ -1021,6 +1022,7 @@ function deleteConv(id, title) {
     if (state.convs.some((c) => c.id === id)) return;
     kept.drop(id);
     wsp.removed(id, entry); // the other devices delete it too
+    V?.share.forgetConvs([id]); // its public links stop opening too (share.js)
   }, 9000); // after « Annuler »
   toast(t("cx.side.deleted", { title }), "ok", {
     ms: 8000,
@@ -1059,6 +1061,7 @@ async function clearAll() {
   if (!ok) return;
   for (const r of running.values()) r.controller.abort();
   for (const c of state.convs) wsp.removed(c.id, c); // synced ones: deleted on the other devices too
+  V?.share.forgetConvs(state.convs.map((c) => c.id), { all: true }); // and every public link (share.js)
   for (const key of store.keys("bird.conv.")) store.set(key, null);
   for (const key of store.keys("bird.draft.")) store.set(key, null); // nor what was typed and not sent
   window.clearTimeout(draftTimer);
@@ -2591,14 +2594,23 @@ function apiMessages(resend = false) {
   const messages = [];
   const turns = state.conv.turns;
   const lastUser = turns.map((x) => x.role).lastIndexOf("user");
+  // a conversation resumed from someone else's link (« Reprendre dans Bird »): its exchanges are quoted to the model as
+  // context it did not write, ahead of the visitor's first own message, never replayed as Bird's own turns
+  let quoted = V?.share.quotedContext(turns, state.prefs.lang) || "";
+  const withQuoted = (text) => {
+    const out = !quoted || V.share.startsQuoted(text) ? text : `${quoted}\n\n${text}`;
+    quoted = "";
+    return out;
+  };
   turns.forEach((turn, i) => {
+    if (turn.shared) return;
     if (turn.role === "user") {
       const answered =
         turns[i + 1]?.role === "assistant" && turns[i + 1].answer?.content;
       if (i !== lastUser && !answered) return; // a request that never got an answer is not history
       // the exact text the model received for that turn (image transcriptions and notes included)
       if (turn.sent && (i !== lastUser || resend)) {
-        messages.push({ role: "user", content: turn.sent });
+        messages.push({ role: "user", content: withQuoted(turn.sent) });
         return;
       }
       // past images are never sent again: only a mention (what Bird read in them is in its memo)
@@ -2610,7 +2622,7 @@ function apiMessages(resend = false) {
             );
       messages.push({
         role: "user",
-        content: [turn.content, ...notes].join("\n"),
+        content: withQuoted([turn.content, ...notes].join("\n")),
       });
     } else if (turn.answer?.content) {
       const m = { role: "assistant", content: turn.answer.content };
@@ -2875,6 +2887,9 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
           ? event.code_checks.slice(0, 50)
           : [], // syntax badges
         widgets: Array.isArray(event.widgets) ? event.widgets : [],
+        // Bird's signature of this answer for its question (« Lien de partage »: share.py); a continued answer's
+        // words are two streams joined here, so it has none
+        ...(typeof event.sig === "string" && !turn.cont ? { sig: event.sig.slice(0, 80) } : {}),
         fallback: event.fallback ? String(event.fallback) : "", // written from the results, not by the model
         canvas: event.canvas?.aid ? canvasRef(event.canvas) : null,
         reflexion:
@@ -5025,10 +5040,12 @@ async function init() {
   if (!lazy.thrifty()) idle(() => early().then(() => lazy.soon()), { timeout: 1500 });
   resendAfterReload();
   // /?partage=<id>: « Reprendre dans Bird » from a shared page (share.js)
-  if (/[?&]partage=/.test(location.search)) engine().then(() => V.share.resume(), needEngine);
+  // (its own dialog says what Bird is: the welcome waits for a later visit, never on top of it)
+  const sharedIn = /[?&]partage=/.test(location.search);
+  if (sharedIn) engine().then(() => V.share.resume(), needEngine);
   if (openFromHash()) return; // a reloaded or shared #reglages / #empreinte opens that page
   const linked = quickFromLink();
-  if (!state.prefs.welcomed) engine().then(() => V.openWelcome(), needEngine);
+  if (!state.prefs.welcomed && !sharedIn) engine().then(() => V.openWelcome(), needEngine);
   else {
     // a touch screen opens on its one-line message box, unfocused (as ChatGPT): a focus there would expand it and
     // hide the notes before anyone touched it

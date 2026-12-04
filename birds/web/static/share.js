@@ -6,12 +6,15 @@
 
 import { $, announce, copyText, h, icon, state, t, toast, uid } from "./core.js";
 import { STRINGS } from "./i18n.js";
-import { SHARE_STRINGS } from "./share-i18n.js";
+import { SHARE_STRINGS, tn as tnOf } from "./share-i18n.js";
 import * as D from "./share-data.js";
 import { confirmDialog } from "./conversation.js";
 import { accountEmail, openPanel } from "./account.js";
 
 for (const [lang, strings] of Object.entries(SHARE_STRINGS)) Object.assign(STRINGS[lang], strings);
+const tn = (key, n, vars) => tnOf(t, key, n, vars);
+// app.js apiMessages: a resumed conversation's exchanges as quoted context (share-data.js)
+export const { quotedContext, startsQuoted } = D;
 
 // the look: share.css, once, beside this module (versioned like it)
 try {
@@ -167,7 +170,7 @@ export function openShare(conv) {
     acts.lastChild.focus();
     return dialog;
   }
-  const opts = { expires: D.DEFAULT_EXPIRY, mask: true, files: false };
+  const opts = { expires: D.DEFAULT_EXPIRY, mask: true, files: false, title: "" };
   const payload = D.payloadOf(conv);
   const lang = conv.lang === "en" || conv.lang === "fr" ? conv.lang : state.prefs.lang === "en" ? "en" : "fr";
   const body = h("div", { class: "sh-body", "aria-live": "polite", "aria-busy": "true" }, h("p", { class: "sh-loading", text: t("sh.loading") }));
@@ -195,6 +198,7 @@ export function openShare(conv) {
       body.replaceChildren(h("p", { class: "sh-error", text: errorText(r) }));
       return;
     }
+    opts.title = r.data?.snapshot?.title || "";
     body.replaceChildren(...previewNodes(r.data, opts, preview));
     create.disabled = false;
   };
@@ -211,6 +215,7 @@ export function openShare(conv) {
       err.hidden = false;
       return;
     }
+    dialog.dataset.title = opts.title || t("sh.untitled"); // navigator.share's title
     done(dialog, r.data);
   };
   preview();
@@ -219,7 +224,7 @@ export function openShare(conv) {
 
 function errorText(r) {
   const key = `sh.err.${r.code}`;
-  if (r.code === "not_shareable") return t(`sh.why.${r.data?.detail?.reason === "secure" ? "secure" : "temporary"}`);
+  if (r.code === "not_shareable") return t("sh.why.temporary");
   if (r.code === "share_off") return t("sh.why.off");
   if (r.code === "signed_out") return t("sh.why.signin");
   if (r.code === "empty") return t("sh.why.empty");
@@ -269,10 +274,10 @@ function previewNodes(data, opts, again) {
     (snap.turns || []).map((turn) => {
       const user = turn.role === "user";
       const extra = [];
-      if (user && turn.att) extra.push(h("span", { class: "sh-tag", text: t("sh.ex.attachments", { n: turn.att }) }));
-      if (user && turn.img) extra.push(h("span", { class: "sh-tag", text: t("sh.ex.images", { n: turn.img }) }));
+      if (user && turn.att) extra.push(h("span", { class: "sh-tag", text: tn("sh.att", turn.att) }));
+      if (user && turn.img) extra.push(h("span", { class: "sh-tag", text: tn("sh.img", turn.img) }));
       const n = (turn.answer?.widgets?.length || 0) + (turn.answer?.charts?.length || 0);
-      if (!user && n) extra.push(h("span", { class: "sh-tag is-card", text: t("sh.preview.cards", { n }).replace(/^ · /, "") }));
+      if (!user && n) extra.push(h("span", { class: "sh-tag is-card", text: tn("sh.n.cards", n) }));
       return h(
         "li",
         { class: `sh-msg ${user ? "sh-msg-user" : "sh-msg-bird"}` },
@@ -283,7 +288,7 @@ function previewNodes(data, opts, again) {
     }),
   );
   const out = [
-    h("h3", { class: "sh-sub" }, t("sh.preview"), h("span", { class: "sh-count", text: t("sh.preview.count", { m: report.messages, a: report.answers, cards: cards ? t("sh.preview.cards", { n: cards }) : "" }) })),
+    h("h3", { class: "sh-sub" }, t("sh.preview"), h("span", { class: "sh-count", text: [tn("sh.n.q", report.messages), tn("sh.n.a", report.answers), cards ? tn("sh.n.cards", cards) : ""].filter(Boolean).join(" · ") })),
     h("p", { class: "sh-title-line", text: snap.title || t("sh.untitled") }),
     list,
   ];
@@ -294,7 +299,7 @@ function previewNodes(data, opts, again) {
         "div",
         { class: "sh-found", role: "group", "aria-labelledby": "sh-found-t" },
         h("p", { id: "sh-found-t", class: "sh-found-title" }, icon("shield"), h("span", { text: t("sh.found") })),
-        h("p", { class: "sh-found-list", text: found.map(([k, n]) => t(`sh.found.${k}`, { n })).join(" · ") }),
+        h("p", { class: "sh-found-list", text: found.map(([k, n]) => tn(`sh.found.${k}`, n)).join(" · ") }),
         h(
           "label",
           { class: "sh-check" },
@@ -311,7 +316,7 @@ function previewNodes(data, opts, again) {
       { class: "sh-out" },
       h("summary", null, icon("chevron", "chev"), h("span", { text: t("sh.out") })),
       h("p", { class: "sh-out-always", text: t("sh.out.always") }),
-      ex.length ? h("ul", { class: "sh-out-list" }, ex.map(([k, n]) => h("li", { text: t(`sh.ex.${k}`, { n }) }))) : null,
+      ex.length ? h("ul", { class: "sh-out-list" }, ex.map(([k, n]) => h("li", { "data-ex": k, text: tn(`sh.ex.${k}`, n) }))) : null,
       fileish &&
         h(
           "label",
@@ -409,7 +414,8 @@ async function fillPanel(section) {
       items.map((it) => {
         const title = it.title || t("sh.untitled");
         const [k, n] = D.expiryState(it.expires);
-        const meta = [t("sh.set.made", { date: D.fmtDay(it.created, state.prefs.lang) }), t(`sh.set.exp.${k}`, { n }), t("sh.set.views", { n: it.views })].join(" · ");
+        const views = it.views ? tn("sh.set.views", it.views) : t("sh.set.views.none");
+        const meta = [t("sh.set.made", { date: D.fmtDay(it.created, state.prefs.lang) }), t(`sh.set.exp.${k}`, { n }), views].join(" · ");
         return h(
           "li",
           { class: "sh-row", "data-share": it.id },
@@ -463,7 +469,7 @@ async function fillPanel(section) {
           const ok = await confirmDialog({ title: t("sh.set.all.title"), text: t("sh.set.all.text"), ok: t("sh.set.all.ok"), cancel: t("sh.cancel") });
           if (!ok) return;
           const got = await api("/api/share/revoke-all", { method: "POST", body: { confirm: true } });
-          if (got.ok) toast(t("sh.set.all.done", { n: got.data?.revoked ?? 0 }), "ok");
+          if (got.ok) toast(tn("sh.set.all.done", got.data?.revoked ?? 0), "ok");
           else toast(t("sh.err.generic"), "error");
           refreshPanel();
         },
@@ -486,9 +492,62 @@ async function refreshPanel(removed) {
   if (!rows.length) section.focus({ preventScroll: true });
 }
 
+// ------------------------------------------------------------------ a deleted conversation's links
+
+/** The conversations the person deleted (app.js deleteConv, after « Annuler »; clearAll, with ``all``): their public
+ * links stop opening at once (POST /api/share/forget; all: every link of the account). Quiet when there were none. */
+export async function forgetConvs(ids, { all = false } = {}) {
+  if (!deployed() || !signedIn()) return 0;
+  const list = (ids || []).filter((id) => typeof id === "string" && /^[A-Za-z0-9_-]{1,80}$/.test(id));
+  if (!all && !list.length) return 0;
+  const r = all
+    ? await api("/api/share/revoke-all", { method: "POST", body: { confirm: true } })
+    : await api("/api/share/forget", { method: "POST", body: { conv_ids: list.slice(0, 500) } });
+  if (!r.ok) {
+    if (r.code !== "share_off" && r.status !== 404) toast(t("sh.forgot.failed"), "error");
+    return 0;
+  }
+  const n = Number(r.data?.revoked) || 0;
+  if (n) {
+    toast(tn("sh.forgot", n), "ok");
+    if (sharesOpen()) refreshPanel();
+  }
+  return n;
+}
+
 // ------------------------------------------------------------------ « Reprendre dans Bird »
 
-/** /?partage=<id>: the snapshot becomes this visitor's own new conversation (on this device), opened at once. */
+/** « Reprendre cette conversation ? »: who it comes from, what happens, how Bird reads it; true when accepted. */
+function resumeDialog(snap) {
+  return new Promise((resolve) => {
+    const dialog = shell();
+    dialog.classList.add("sh-resume-dialog");
+    const users = (snap.turns || []).filter((x) => x.role === "user").length;
+    const answers = (snap.turns || []).filter((x) => x.role === "assistant").length;
+    let answer = false;
+    const ok = h("button", { class: "btn btn-primary", type: "button", "data-act": "sh-resume-ok", text: t("sh.resume.ok"), onclick: () => ((answer = true), dialog.close()) });
+    const no = h("button", { class: "btn btn-outline", type: "button", "data-act": "sh-resume-no", text: t("sh.resume.no"), onclick: () => dialog.close() });
+    dialog.addEventListener("close", () => resolve(answer));
+    dialog.append(
+      head(dialog, t("sh.resume.title")),
+      h("p", { class: "sh-resume-brand", text: t("sh.resume.brand") }),
+      h(
+        "div",
+        { class: "sh-resume-card" },
+        h("p", { class: "sh-resume-name", text: snap.title || t("sh.untitled") }),
+        h("p", { class: "sh-resume-count", text: [tn("sh.n.q", users), tn("sh.n.a", answers)].join(" · ") }),
+      ),
+      h("p", { class: "cx-dialog-text sh-dlg-p", text: t("sh.resume.lead", { title: snap.title || t("sh.untitled") }) }),
+      h("p", { class: "cx-dialog-text sh-dlg-p", text: t("sh.resume.what") }),
+      h("p", { class: "sh-resume-safe" }, icon("shield"), h("span", { text: t("sh.resume.safe") })),
+      h("div", { class: "cx-dialog-acts sh-acts" }, no, ok),
+    );
+    ok.focus();
+  });
+}
+
+/** /?partage=<id>: after the visitor says yes, the snapshot becomes their own new conversation (on this device). Its
+ * exchanges are marked ``shared``: shown as they were, quoted to the model as someone else's (quotedContext). */
 export async function resume(search = location.search) {
   const id = D.resumeId(search);
   if (!id) return false;
@@ -501,6 +560,7 @@ export async function resume(search = location.search) {
     toast(t("sh.resume.gone"), "error");
     return false;
   }
+  if (!(await resumeDialog(r.data.snapshot))) return false;
   const conv = D.fromSnapshot(r.data.snapshot, id, uid("c"));
   hooks.adopt?.(conv);
   toast(t("sh.resume.done"), "ok");

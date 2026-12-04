@@ -25,7 +25,10 @@ their page says « indisponible ».
 from __future__ import annotations
 
 import asyncio
+import base64
 import datetime as dt
+import hashlib
+import hmac
 import html
 import json
 import re
@@ -53,8 +56,9 @@ EXPIRY_DAYS = {"1d": 1, "7d": 7, "30d": 30, "never": None}
 DEFAULT_EXPIRY = "7d"
 MAX_PER_DAY = 30  # links a person makes per day (database)
 MAX_LIVE = 200  # links a person keeps at once
+MAX_PER_HOUR = 10  # links a person makes per hour (database, so every instance counts the same)
 _ID = re.compile(r"^[A-Za-z0-9_-]{22}$")
-_CONV_ID = re.compile(r"^[\w-]{1,80}$", re.A)
+_CONV_ID = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
 _TYPE = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 # the cards that belong to the person, never in a shared page: the morning brief (their city, their agenda), the
 # personal recall (their past exchanges) and the memory's notes
@@ -83,9 +87,19 @@ _EMAIL = re.compile(r"(?<![\w.+-])[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63})+")
 _IBAN = re.compile(r"(?<![A-Za-z0-9])[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){2,7}(?:[ ]?[A-Z0-9]{1,3})?(?![A-Za-z0-9])")
 _CARD = re.compile(r"(?<![\d])\d{4}(?:[ -]?\d{4}){3}(?![\d])")
 _PHONE = re.compile(
-    r"(?<![\w+])(?:(?:\+|00)33[ .-]?[1-9]|0[1-9])(?:[ .-]?\d{2}){4}(?!\d)"  # French
-    r"|(?<![\w+])\+\d{1,3}(?:[ .-]?\d{2,4}){2,5}(?!\d)"  # international
+    r"(?<![\w+])(?:(?:\+|00)33[ .-]?[1-9]|0[1-9])(?:[ .-]?\d{2}){4}(?![\d,])"  # French
+    r"|(?<![\w+])\+[1-9]\d{0,2}(?:[ .-]?\d{1,4}){2,6}(?![\d,])"  # international (E.164: 8 to 15 digits, checked)
 )
+# a figure, not a phone: what follows a signed number in an answer or a card (a unit, a currency, a count)
+_UNIT_AFTER = re.compile(
+    r"\s*(?:%|‰|€|\$|£|¥|°|[kMG]?(?:Wh|W|m|g|t)\b|km|kg|ha\b|hab\b|habitants?|personnes?|emplois|euros?|dollars?"
+    r"|points?|pts\b|fois\b|ans\b|years?\b|people\b|inhabitants?|jobs\b|times\b|M\b|Md\b|Mds\b|k\b|bn\b)",
+    re.I,
+)
+# a number written with thousands separators (« +2 345 678 », « +12 345 678 901 »): a French figure, never a phone
+_THOUSANDS = re.compile(r"^\+\d{1,3}(?: \d{3})+$")
+# a card's figure as text (« +2,4 % », « 1 250 000 », « −3,5 € »): never masked (a phone is not written this way)
+_FIGURE = re.compile(r"^[+\-−±]?\s?\d{1,3}(?:[  \u202f.]?\d{3})*(?:[.,]\d+)?\s?(?:%|‰|€|\$|£|°C?|pts?)?$")
 MASKS = {
     "fr": {"email": "[e-mail masqué]", "phone": "[téléphone masqué]", "iban": "[IBAN masqué]", "card": "[carte masquée]"},
     "en": {"email": "[email hidden]", "phone": "[phone hidden]", "iban": "[IBAN hidden]", "card": "[card hidden]"},
@@ -115,6 +129,18 @@ def _luhn_ok(text: str) -> bool:
     return total % 10 == 0
 
 
+def _phone_ok(m: re.Match, text: str) -> bool:
+    """A phone number, not a figure: 8 to 15 digits (E.164), not a number with thousands separators, not followed by
+    a unit or a count (« +1 250 000 habitants », « +12 14 16 18 °C », « variation +2 345 678 € » stay as they are)."""
+    got = m.group(0)
+    if not got.startswith("+"):
+        return not _UNIT_AFTER.match(text, m.end())
+    digits = sum(c.isdigit() for c in got)
+    if not 8 <= digits <= 15 or _THOUSANDS.match(got):
+        return False
+    return not _UNIT_AFTER.match(text, m.end())
+
+
 def find_personal(text: str) -> list[tuple[int, int, str]]:
     """(start, end, kind) of the e-mail addresses, IBAN (checksum), card numbers (Luhn) and phone numbers in a text.
     A safety net, not a judge: the person reads the preview and decides."""
@@ -124,10 +150,11 @@ def find_personal(text: str) -> list[tuple[int, int, str]]:
     def free(a: int, b: int) -> bool:
         return all(b <= s or a >= e for s, e, _ in spans)
 
-    for kind, rx, ok in (("email", _EMAIL, None), ("iban", _IBAN, _iban_ok), ("card", _CARD, _luhn_ok),
-                         ("phone", _PHONE, None)):  # fmt: skip
+    checks = (("email", _EMAIL, None), ("iban", _IBAN, lambda m, _: _iban_ok(m.group(0))),
+              ("card", _CARD, lambda m, _: _luhn_ok(m.group(0))), ("phone", _PHONE, _phone_ok))  # fmt: skip
+    for kind, rx, ok in checks:
         for m in rx.finditer(text):
-            if (ok is None or ok(m.group(0))) and free(m.start(), m.end()):
+            if (ok is None or ok(m, text)) and free(m.start(), m.end()):
                 spans.append((m.start(), m.end(), kind))
     return sorted(spans)
 
@@ -149,13 +176,116 @@ def mask_text(text: str, lang: str, found: dict, mask: bool) -> str:
 
 
 def _mask_deep(value, lang: str, found: dict, mask: bool, key: str = ""):
+    """Every string of a card or a chart, masked like the words; never an address (a URL field) nor a figure written
+    as text (« +2 345 678 », « −3,5 % »): the numbers of a card stay exactly as the tool returned them."""
     if isinstance(value, str):
-        return value if key in _URL_KEYS else mask_text(value, lang, found, mask)
+        if key in _URL_KEYS or _FIGURE.match(value.strip()):
+            return value
+        return mask_text(value, lang, found, mask)
     if isinstance(value, list):
         return [_mask_deep(v, lang, found, mask, key) for v in value]
     if isinstance(value, dict):
         return {k: _mask_deep(v, lang, found, mask, str(k)) for k, v in value.items()}
     return value
+
+
+# ---------------------------------------------------------------- Bird's answers, signed when they are made
+#
+# A shared page says « Réalisé avec Bird »: what it shows as Bird's must be what Bird answered. The chat signs each
+# answer as it streams it (``signed_event``: HMAC-SHA256 under a key derived from BIRD_DATA_KEY, never sent): the
+# words, the sources, the cards, the charts and the pictures, bound to the question the page sent. ``build``
+# keeps only the answers whose signature holds for the question shown above them; any other (edited, invented, made
+# before signing existed or by Bird local on another computer) is left out and counted (« unverified »). The energy
+# receipt is signed the same way, on its own.
+
+_SIG = re.compile(r"^a1\.([a-z0-9]{1,8})\.([A-Za-z0-9_-]{43})$")
+
+
+def _canon(value):
+    """The JSON value as both sides read it: an integral float is an integer (JavaScript writes 1.0 as 1)."""
+    if value is None or isinstance(value, (bool, int, str)):
+        return value
+    if isinstance(value, float):
+        return int(value) if value.is_integer() and abs(value) < 2**53 else value
+    if isinstance(value, (list, tuple)):
+        return [_canon(v) for v in value]
+    if isinstance(value, dict):
+        return {str(k): _canon(v) for k, v in value.items()}
+    return str(value)
+
+
+def _list(value) -> list:
+    return value if isinstance(value, list) else []
+
+
+def _sig_key(ring: crypto.Keyring, kid: str) -> bytes:
+    return hmac.new(ring.key(kid), b"bird-answer-sig-v1", hashlib.sha256).digest()
+
+
+def _signed_bytes(domain: str, obj) -> bytes:
+    text = json.dumps(_canon(obj), sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    return domain.encode() + b"|" + text.encode("utf-8", "surrogatepass")
+
+
+def _answer_part(ans: dict, question: str) -> dict:
+    content = ans.get("content")
+    return {"q": hashlib.sha256(str(question or "").encode("utf-8", "surrogatepass")).hexdigest(),
+            "c": content if isinstance(content, str) else "", "s": _list(ans.get("sources")),
+            "w": _list(ans.get("widgets")), "ch": _list(ans.get("charts")), "wi": _list(ans.get("web_images"))}  # fmt: skip
+
+
+def _mac(ring: crypto.Keyring, kid: str, data: bytes) -> str:
+    return base64.urlsafe_b64encode(hmac.new(_sig_key(ring, kid), data, hashlib.sha256).digest()).decode().rstrip("=")
+
+
+def sign_answer(ring: crypto.Keyring, ans: dict, question: str) -> str:
+    """The signature of an answer event (as the page stores it: ``turn.answer``) for the question the model got."""
+    kid = ring.active_id
+    return f"a1.{kid}.{_mac(ring, kid, _signed_bytes('answer', _answer_part(ans, question)))}"
+
+
+def sign_usage(ring: crypto.Keyring, usage: dict) -> str:
+    kid = ring.active_id
+    return f"a1.{kid}.{_mac(ring, kid, _signed_bytes('usage', _usage(usage) or {}))}"
+
+
+def _check(ring: crypto.Keyring | None, sig, data_of) -> bool:
+    m = _SIG.fullmatch(sig) if isinstance(sig, str) else None
+    if ring is None or m is None:
+        return False
+    try:
+        key_id = m.group(1)
+        ring.key(key_id)
+    except crypto.SealError:
+        return False
+    return any(hmac.compare_digest(_mac(ring, key_id, data), m.group(2)) for data in data_of())
+
+
+def answer_signed(ring: crypto.Keyring | None, ans: dict, questions: list[str]) -> bool:
+    return _check(ring, ans.get("sig"), lambda: (_signed_bytes("answer", _answer_part(ans, q)) for q in questions))
+
+
+def usage_signed(ring: crypto.Keyring | None, usage: dict) -> bool:
+    return _check(ring, usage.get("sig"), lambda: [_signed_bytes("usage", _usage(usage) or {})])
+
+
+def signed_event(ring: crypto.Keyring | None, event: dict, question: str) -> dict:
+    """The chat's stream (server.py): an « answer » or « usage » event with its signature, others as they are."""
+    kind = event.get("type")
+    if ring is None or kind not in ("answer", "usage"):
+        return event
+    try:
+        wire = json.loads(json.dumps(event, ensure_ascii=False))  # what the page will read back
+        sig = sign_answer(ring, wire, question) if kind == "answer" else sign_usage(ring, wire)
+    except (TypeError, ValueError):
+        return event
+    return {**event, "sig": sig}
+
+
+def _question_shown(turn: dict, ans: dict, ring) -> bool:
+    """The answer is Bird's for this very question: signed for the words the page sent (app.js apiMessages: the
+    question as shown, its no-break spaces made plain). The text the server added (a file's note) is never needed."""
+    return answer_signed(ring, ans, [str(turn.get("content") or "").replace("\u00a0", " ")])
 
 
 # ---------------------------------------------------------------- the snapshot (an allowlist)
@@ -213,11 +343,43 @@ def _usage(u) -> dict | None:
     return out or None
 
 
-def _assistant(turn: dict, opt: Options, found: dict, out_of: dict) -> dict | None:
-    ans = turn.get("answer")
-    if not isinstance(ans, dict):
-        out_of["unanswered"] = out_of.get("unanswered", 0) + 1
+def _count(out_of: dict, key: str, n: int = 1) -> None:
+    out_of[key] = out_of.get(key, 0) + n
+
+
+_CELL = (str, int, float, type(None))
+
+
+def _chart(c, opt: Options, found: dict, out_of: dict) -> dict | None:
+    """A chart as the tool made it, checked (its type, its columns and rows of plain values) and masked like the words;
+    one drawn from the person's file stays out unless they tick « mes fichiers » (one from their message's figures is
+    in: their message is shared too)."""
+    if not isinstance(c, dict):
         return None
+    if _json_size(c) > MAX_CHART_JSON:
+        _count(out_of, "too_large")
+        return None
+    if c.get("source") == "file" and not opt.files:
+        _count(out_of, "file_cards")
+        return None
+    cols, rows = c.get("columns"), c.get("rows")
+    shaped = isinstance(c.get("type"), str) and _TYPE.fullmatch(c["type"]) and (
+        (cols is None and rows is None)
+        or (isinstance(cols, list) and 1 <= len(cols) <= 60 and all(isinstance(x, _CELL) for x in cols)
+            and isinstance(rows, list) and len(rows) <= 10_000
+            and all(isinstance(r, list) and len(r) <= len(cols) and all(isinstance(v, _CELL) for v in r) for r in rows))
+    )  # fmt: skip
+    ds = c.get("data_source")
+    if ds is not None and not (isinstance(ds, dict) and (ds.get("url") is None or _http_url(ds.get("url")))):
+        shaped = False
+    if not shaped:
+        _count(out_of, "invalid")
+        return None
+    return _mask_deep(c, opt.lang, found, opt.mask)
+
+
+def _assistant(turn: dict, opt: Options, found: dict, out_of: dict, ring=None) -> dict | None:
+    ans = turn.get("answer")
     content = mask_text(_str(ans.get("content"), MAX_TEXT), opt.lang, found, opt.mask)
     answer: dict = {"content": content}
     sources = []
@@ -242,7 +404,7 @@ def _assistant(turn: dict, opt: Options, found: dict, out_of: dict) -> dict | No
         widgets.append(_mask_deep(w, opt.lang, found, opt.mask))
     if widgets:
         answer["widgets"] = widgets[:12]
-    charts = [c for c in (ans.get("charts") or []) if isinstance(c, dict) and _json_size(c) <= MAX_CHART_JSON]
+    charts = [c for c in (_chart(c, opt, found, out_of) for c in _list(ans.get("charts"))) if c]
     if charts:
         answer["charts"] = charts[:3]
     images = []
@@ -261,7 +423,8 @@ def _assistant(turn: dict, opt: Options, found: dict, out_of: dict) -> dict | No
     if files:
         out_of["files"] = out_of.get("files", 0) + len(files)
     out = {"role": "assistant", "id": _str(turn.get("id"), 80) or secrets.token_hex(4), "answer": answer}
-    usage = _usage(turn.get("usage"))
+    raw_usage = turn.get("usage")
+    usage = _usage(raw_usage) if isinstance(raw_usage, dict) and usage_signed(ring, raw_usage) else None
     if usage:
         out["usage"] = usage
     return out
@@ -287,32 +450,53 @@ def _user(turn: dict, opt: Options, found: dict, out_of: dict) -> dict | None:
 
 
 def refused(conv: dict) -> str | None:
-    """Why this conversation can never be shared, or None."""
+    """Why this conversation can never be shared, or None (Bird local's own page is refused by ``ShareConfig``)."""
     if conv.get("temp"):
         return "temporary"
-    if conv.get("secure") or any(isinstance(t, dict) and t.get("secure") for t in conv.get("turns") or []):
-        return "secure"
     return None
 
 
-def build(conv: dict, opt: Options) -> tuple[dict, dict]:
-    """(snapshot, report). The report says what went out of the snapshot and which personal data was found."""
+def build(conv: dict, opt: Options, ring: crypto.Keyring | None = None) -> tuple[dict, dict]:
+    """(snapshot, report). The report says what went out of the snapshot and which personal data was found.
+
+    Only the answers Bird signed for the question shown above them are in (``_question_shown``); a question goes in
+    with its first answer, never alone. A conversation longer than MAX_TURNS keeps its latest exchanges."""
     found: dict = {}
     out_of: dict = {}
-    turns = []
-    for t in (conv.get("turns") or [])[: MAX_TURNS + 1]:
-        if not isinstance(t, dict):
-            continue
+    raw = [t for t in (conv.get("turns") or []) if isinstance(t, dict) and t.get("role") in ("user", "assistant")]
+    if len(raw) > MAX_TURNS:
+        cut = len(raw) - MAX_TURNS
+        while cut < len(raw) and raw[cut].get("role") != "user":
+            cut += 1
+        _count(out_of, "earlier", sum(1 for t in raw[:cut] if t.get("role") == "user" and not t.get("hidden")))
+        raw = raw[cut:]
+    turns: list[dict] = []
+    question: dict | None = None  # the user turn the next answers belong to
+    asked = False  # that question is in the snapshot already
+    answered = False
+    for t in raw:
         if t.get("role") == "user":
-            got = _user(t, opt, found, out_of)
-        elif t.get("role") == "assistant":
-            got = _assistant(t, opt, found, out_of)
-        else:
-            got = None
-        if got:
-            turns.append(got)
+            if question is not None and not answered and not question.get("hidden"):
+                _count(out_of, "unanswered")
+            question, asked, answered = t, False, False
+            continue
+        ans = t.get("answer")
+        if not isinstance(ans, dict):
+            continue  # still running, or stopped before a word: nothing to show
+        answered = True
+        if question is None or not _question_shown(question, ans, ring):
+            _count(out_of, "unverified")
+            continue
+        if not asked:
+            asked = True
+            got = _user(question, opt, found, out_of)
+            if got:
+                turns.append(got)
+        turns.append(_assistant(t, opt, found, out_of, ring))
+    if question is not None and not answered and not question.get("hidden"):
+        _count(out_of, "unanswered")
     title = mask_text(_str(conv.get("title"), MAX_TITLE).strip(), opt.lang, found, opt.mask)
-    snap = {"v": 1, "title": title, "lang": opt.lang, "turns": turns}
+    snap = {"v": 2, "verified": True, "title": title, "lang": opt.lang, "turns": turns}
     report = {"messages": sum(1 for t in turns if t["role"] == "user"),
               "answers": sum(1 for t in turns if t["role"] == "assistant"),
               "cards": sum(len(t.get("answer", {}).get("widgets", [])) for t in turns),
@@ -326,11 +510,10 @@ def build(conv: dict, opt: Options) -> tuple[dict, dict]:
 
 class ConvIn(BaseModel):
     model_config = ConfigDict(extra="ignore")
-    id: str = Field(pattern=r"^[\w-]{1,80}$")
+    id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,80}$")
     title: str = Field(default="", max_length=2000)
-    turns: list = Field(default_factory=list, max_length=MAX_TURNS * 2)
+    turns: list = Field(default_factory=list, max_length=MAX_TURNS * 2)  # the page sends its latest turns at most
     temp: bool = False
-    secure: bool = False
 
 
 class ShareBody(BaseModel):
@@ -346,6 +529,17 @@ class RevokeAllBody(BaseModel):
     confirm: bool = False
 
 
+class ForgetBody(BaseModel):
+    """The conversations the person just deleted: their links go too."""
+
+    conv_ids: list[str] = Field(default_factory=list, max_length=500)
+
+
+class KillBody(BaseModel):
+    id: str = Field(pattern=r"^[A-Za-z0-9_-]{22}$")
+    confirm: bool = False
+
+
 # ---------------------------------------------------------------- configuration
 
 
@@ -356,6 +550,7 @@ class ShareConfig:
     mode: str = "0"
     admin_emails: frozenset = frozenset()
     enabled: bool = False  # accounts on
+    origin: str | None = None  # BIRD_SHARE_ORIGIN: the public address the links are written with
 
     def deploy(self, app=None) -> bool:
         if app is not None and getattr(app.state, "bird_local", None) is not None:
@@ -375,7 +570,28 @@ def config_from(s, *, store=None, ring=None, enabled=True) -> ShareConfig:
         mode=getattr(s, "share_mode", "0"),
         admin_emails=frozenset(e.lower() for e in (s.admin_emails or ())),
         enabled=enabled,
+        origin=getattr(s, "share_origin", None),
     )
+
+
+_HOST = re.compile(r"^[A-Za-z0-9.-]{1,253}(?::\d{1,5})?$")
+
+
+def public_origin(request: Request, configured: str | None = None) -> str:
+    """Where a link points: the configured public origin, or the address the person reached, the scheme and host the
+    TLS proxy forwarded (``X-Forwarded-Proto``, ``X-Forwarded-Host``) as accounts.py and sso.py read them."""
+    if configured:
+        return configured.rstrip("/")
+    proto = (request.headers.get("x-forwarded-proto") or "").split(",")[0].strip().lower()
+    scheme = "https" if request.url.scheme == "https" or proto == "https" else (proto or request.url.scheme)
+    if scheme not in ("http", "https"):
+        scheme = "https"
+    host = (request.headers.get("x-forwarded-host") or "").split(",")[0].strip()
+    if not _HOST.fullmatch(host):
+        host = request.headers.get("host") or request.url.netloc
+    if not _HOST.fullmatch(host):
+        host = request.url.netloc
+    return f"{scheme}://{host}"
 
 
 # ---------------------------------------------------------------- the public page
@@ -388,7 +604,9 @@ PAGE_TEXT = {
         "disponible", "gone.text": "La personne qui l'a partagé l'a retiré, ou il a expiré.", "off.text": "Le partage "
         "est momentanément indisponible.", "noscript": "Cette page a besoin de JavaScript pour afficher la "
         "conversation (quelques petits fichiers servis par Bird, aucun tiers).", "expires": "expire le {date}",
-        "readonly": "Lecture seule",
+        "readonly": "Lecture seule", "busy.title": "Beaucoup de visites d'un coup", "busy.text": "Réessayez dans "
+        "une minute : la conversation est toujours là.", "proof": "Réponses de Bird authentifiées par sa signature · "
+        "questions écrites par la personne qui a partagé", "report": "Signaler ce contenu",
     },
     "en": {
         "shared": "Shared conversation", "snapshot": "Snapshot of {date}", "later": "later messages are not included",
@@ -397,6 +615,9 @@ PAGE_TEXT = {
         "gone.text": "The person who shared it removed it, or it expired.", "off.text": "Sharing is unavailable for "
         "now.", "noscript": "This page needs JavaScript to show the conversation (a few small files served by Bird, "
         "no third party).", "expires": "expires on {date}", "readonly": "Read only",
+        "busy.title": "Many visits at once", "busy.text": "Try again in a minute: the conversation is still here.",
+        "proof": "Bird's answers authenticated by its signature · questions written by the person who shared",
+        "report": "Report this content",
     },
 }  # fmt: skip
 
@@ -447,9 +668,11 @@ def page_html(row: dict | None, snap: dict | None, lang: str, code: str = "") ->
     top = (f'<header class="sh-top"><a class="sh-brand" href="/" aria-label="Bird">{MARK}<span>Bird</span></a>'
            f'<a class="btn btn-primary sh-try" href="/">{html.escape(tx["try"])}</a></header>')  # fmt: skip
     if snap is None:
-        text = tx["off.text"] if code == "share_off" else tx["gone.text"]
-        return (_head(lang, tx["gone.title"], ver) + '</head><body class="sh-page sh-gone">' + top +
-                f'<main class="sh-main sh-gone-main"><div class="sh-gone-card">{MARK}<h1>{html.escape(tx["gone.title"])}'
+        busy = code == "rate_limited"
+        heading = tx["busy.title"] if busy else tx["gone.title"]
+        text = tx["busy.text"] if busy else tx["off.text"] if code == "share_off" else tx["gone.text"]
+        return (_head(lang, heading, ver) + '</head><body class="sh-page sh-gone">' + top +
+                f'<main class="sh-main sh-gone-main"><div class="sh-gone-card">{MARK}<h1>{html.escape(heading)}'
                 f'</h1><p>{html.escape(text)}</p><a class="btn btn-primary" href="/">{html.escape(tx["try"])}</a>'
                 f'</div></main></body></html>')  # fmt: skip
     title = snap.get("title") or tx["shared"]
@@ -471,7 +694,9 @@ def page_html(row: dict | None, snap: dict | None, lang: str, code: str = "") ->
         f'<div class="sh-cta"><a id="sh-resume" class="btn btn-primary sh-resume" href="/?partage={row["id"]}">'
         f'{html.escape(tx["resume"])}</a></div>'
         f'<footer class="sh-foot"><p class="sh-made">{MARK}<span>{html.escape(tx["made"])}</span></p>'
-        f'<p class="sh-brandline">{html.escape(tx["brand"])}</p><p id="sh-energy" class="sh-energy" hidden></p></footer>'
+        f'<p class="sh-brandline">{html.escape(tx["brand"])}</p><p id="sh-energy" class="sh-energy" hidden></p>'
+        f'<p class="sh-proof">{html.escape(tx["proof"])}</p><p class="sh-report-line"><button id="sh-report" '
+        f'class="link sh-report" type="button">{html.escape(tx["report"])}</button></p></footer>'
         f'</main><script type="application/json" id="sh-data">{data}</script></body></html>'
     )  # fmt: skip
 
@@ -481,8 +706,10 @@ def page_html(row: dict | None, snap: dict | None, lang: str, code: str = "") ->
 
 def register(app, cfg: ShareConfig, *, same_origin, client_ip) -> ShareConfig:
     app.state.share = cfg
-    windows = {"make": accounts_mod.Window(10, 3600), "preview": accounts_mod.Window(60, 3600),
-               "own": accounts_mod.Window(60, 60), "view": accounts_mod.Window(120, 60)}  # fmt: skip
+    # in this process; the hourly and daily caps on making links are the database's (every instance counts the same)
+    windows = {"make": accounts_mod.Window(MAX_PER_HOUR, 3600), "preview": accounts_mod.Window(60, 3600),
+               "own": accounts_mod.Window(60, 60), "view": accounts_mod.Window(120, 60),
+               "report": accounts_mod.Window(5, 3600)}  # fmt: skip
 
     async def call(op: str, uid: str | None, args: dict) -> dict:
         try:
@@ -492,17 +719,21 @@ def register(app, cfg: ShareConfig, *, same_origin, client_ip) -> ShareConfig:
         except Exception:  # noqa: BLE001 - network or database: never the details to the browser
             raise fail(502, "store_unreachable") from None
 
-    def gate(request: Request, kind: str):
+    def gate(request: Request, kind: str, *, offered: bool = True):
         same_origin(request)
         member = accounts_mod.require_user(request)
-        if not cfg.offered(member, app):
+        if not (cfg.offered(member, app) if offered else cfg.deploy(app)):
             raise fail(404, "share_off")
         if not windows[kind].allow(member.id):
             raise fail(429, "rate_limited")
         return member
 
     async def body_of(request: Request) -> ShareBody:
-        if int(request.headers.get("content-length") or 0) > MAX_REQUEST:
+        try:
+            declared = int(request.headers.get("content-length") or 0)
+        except ValueError:
+            raise fail(400, "invalid_request") from None
+        if declared > MAX_REQUEST:
             raise fail(413, "too_large")
         raw = await request.body()
         if len(raw) > MAX_REQUEST:
@@ -519,17 +750,16 @@ def register(app, cfg: ShareConfig, *, same_origin, client_ip) -> ShareConfig:
         return body
 
     def snapshot(body: ShareBody) -> tuple[dict, dict]:
-        snap, report = build(body.conv.model_dump(), Options(lang=body.lang, mask=body.mask, files=body.files))
+        snap, report = build(body.conv.model_dump(), Options(lang=body.lang, mask=body.mask, files=body.files),
+                             cfg.ring)  # fmt: skip
         if not snap["turns"] or not report["answers"]:
-            raise fail(422, "empty")
-        if sum(1 for t in snap["turns"]) > MAX_TURNS:
-            raise fail(413, "too_long")
+            raise fail(422, "unverified" if report["excluded"].get("unverified") else "empty")
         if _json_size(snap) > MAX_SNAPSHOT_JSON:
             raise fail(413, "too_large")
         return snap, report
 
     def link(request: Request, sid: str) -> str:
-        return str(request.base_url).rstrip("/") + f"/s/{sid}"
+        return public_origin(request, cfg.origin) + f"/s/{sid}"
 
     @app.get("/api/share/state", include_in_schema=False)
     def share_state(request: Request) -> dict:
@@ -556,6 +786,7 @@ def register(app, cfg: ShareConfig, *, same_origin, client_ip) -> ShareConfig:
         got = await call("create", member.id, {
             "id": sid, "conv_id": body.conv.id, "expires": expires, "n": len(snap["turns"]), "key_id": kid,
             "meta": crypto.b64(meta), "body": crypto.b64(blob), "max_day": MAX_PER_DAY, "max_live": MAX_LIVE,
+            "max_hour": MAX_PER_HOUR,
         })  # fmt: skip
         if not got.get("ok"):
             raise fail(429, got.get("code") or "limit_day")
@@ -601,10 +832,49 @@ def register(app, cfg: ShareConfig, *, same_origin, client_ip) -> ShareConfig:
         got = await call("revoke_all", member.id, {})
         return {"ok": True, "revoked": int(got.get("revoked") or 0)}
 
+    @app.post("/api/share/forget", include_in_schema=False)
+    async def share_forget(body: ForgetBody, request: Request) -> dict:
+        """A conversation deleted on the page (or all of them): its public links go too, at once."""
+        member = gate(request, "own", offered=False)
+        ids = sorted({c for c in body.conv_ids if _CONV_ID.fullmatch(c)})
+        if not ids:
+            return {"ok": True, "revoked": 0}
+        got = await call("revoke_conv", member.id, {"conv_ids": ids})
+        if got.get("revoked"):
+            print(json.dumps({"event": "share_forgotten", "n": int(got.get("revoked") or 0)}), flush=True)
+        return {"ok": True, "revoked": int(got.get("revoked") or 0)}
+
+    @app.post("/api/share/admin/kill", include_in_schema=False)
+    async def share_kill(body: KillBody, request: Request) -> dict:
+        """The owner removes any link (a report, an abuse): Bird's admin addresses only."""
+        same_origin(request)
+        member = accounts_mod.require_user(request)
+        if not cfg.deploy(app) or member.email.lower() not in cfg.admin_emails:
+            raise fail(404, "not_found")
+        if not body.confirm:
+            raise fail(400, "confirm")
+        got = await call("kill", None, {"id": body.id})
+        print(json.dumps({"event": "share_killed", "ok": bool(got.get("ok"))}), flush=True)
+        if not got.get("ok"):
+            raise fail(404, "not_found")
+        return {"ok": True}
+
+    @app.post("/api/s/{sid}/report", include_in_schema=False)
+    async def share_report(sid: str, request: Request) -> dict:
+        """« Signaler ce contenu »: one line in the server's log (the link's id, for the owner's kill), never the
+        reader's address; a few per address and hour."""
+        same_origin(request)
+        if not windows["report"].allow(client_ip(request)):
+            raise fail(429, "rate_limited")
+        if not cfg.deploy(app) or not _ID.fullmatch(sid):
+            raise fail(404, "not_found")
+        print(json.dumps({"event": "share_reported", "id": sid}), flush=True)
+        return {"ok": True}
+
     async def opened(request: Request, sid: str, count: bool) -> tuple[dict | None, dict | None, str]:
         """(row, snapshot, code): the link's stored snapshot, opened; or (None, None, why)."""
         if not windows["view"].allow(client_ip(request)):
-            raise fail(429, "rate_limited")
+            return None, None, "rate_limited"
         if not cfg.deploy(app):
             return None, None, "share_off"
         if not _ID.fullmatch(sid):
@@ -626,7 +896,7 @@ def register(app, cfg: ShareConfig, *, same_origin, client_ip) -> ShareConfig:
         same_origin(request)
         row, snap, code = await opened(request, sid, count=False)
         if snap is None:
-            raise fail(404, code)
+            raise fail(429 if code == "rate_limited" else 404, code)
         return {"id": sid, "created": row.get("created"), "snapshot": snap}
 
     @app.api_route("/s/{sid}", methods=["GET", "HEAD"], include_in_schema=False)
@@ -635,6 +905,9 @@ def register(app, cfg: ShareConfig, *, same_origin, client_ip) -> ShareConfig:
         row, snap, code = await opened(request, sid, count=request.method == "GET")
         headers = {"Cache-Control": "private, no-store", "X-Robots-Tag": "noindex, nofollow, noarchive",
                    "Vary": "Accept-Language"}  # fmt: skip
-        return HTMLResponse(page_html(row, snap, lang, code), status_code=200 if snap else 404, headers=headers)
+        status = 200 if snap else 429 if code == "rate_limited" else 404
+        if status == 429:
+            headers["Retry-After"] = "60"
+        return HTMLResponse(page_html(row, snap, lang, code), status_code=status, headers=headers)
 
     return cfg

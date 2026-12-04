@@ -72,7 +72,7 @@ export const ledgerReset = () => store.set(LEDGER_KEY, null);
 
 export function convUsages(conv) {
   return (conv?.turns || [])
-    .filter((x) => x.role === "assistant" && x.usage)
+    .filter((x) => x.role === "assistant" && x.usage && !x.shared) // a shared copy: the sharer's energy, not this one's
     .map((x) => x.usage);
 }
 

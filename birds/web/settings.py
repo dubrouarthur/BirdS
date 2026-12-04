@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import secrets
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -91,6 +92,12 @@ def _rollout(value: str | None) -> str:
     """BIRD_SYNC / BIRD_MEMORY: "1" everyone, "owner" the BIRD_ADMIN_EMAILS accounts, anything else off."""
     v = (value or "").strip().lower()
     return "1" if v in ("1", "on", "true", "yes", "all") else "owner" if v == "owner" else "0"
+
+
+def _https_origin(value: str | None) -> str | None:
+    """BIRD_SHARE_ORIGIN: an https origin (scheme and host, no path), or None."""
+    v = (value or "").strip().rstrip("/")
+    return v if re.fullmatch(r"https://[A-Za-z0-9.-]{1,253}(?::\d{1,5})?", v) else None
 
 
 def _pair(value: str | None, default: tuple[int, int]) -> tuple[int, int]:
@@ -199,6 +206,7 @@ class Settings:
     # « Lien de partage » (birds/web/share.py, docs/SHARE.md): "0" off (default until migration 0012 is applied),
     # "owner" the BIRD_ADMIN_EMAILS accounts, "1" every signed-in person. Needs accounts, Supabase and BIRD_DATA_KEY
     share_mode: str = "0"  # BIRD_SHARE
+    share_origin: str | None = None  # BIRD_SHARE_ORIGIN (https://www.askbird.io): the links' public address
     sync_quota_free: tuple[int, int] = (500, 50_000_000)  # conversations, encrypted bytes (BIRD_SYNC_QUOTA_FREE)
     sync_quota_pro: tuple[int, int] = (5000, 500_000_000)  # BIRD_SYNC_QUOTA_PRO "5000,500000000"
     memory_runs_per_day: int = 2000  # all people together (BIRD_MEMORY_RUNS_PER_DAY)
@@ -435,6 +443,7 @@ class Settings:
             memory_mode=_rollout(get("BIRD_MEMORY")),
             personalize_mode=_rollout(get("BIRD_PERSONALIZE") or "owner"),
             share_mode=_rollout(get("BIRD_SHARE")),
+            share_origin=_https_origin(get("BIRD_SHARE_ORIGIN")),
             sync_quota_free=_pair(get("BIRD_SYNC_QUOTA_FREE"), (500, 50_000_000)),
             sync_quota_pro=_pair(get("BIRD_SYNC_QUOTA_PRO"), (5000, 500_000_000)),
             memory_runs_per_day=_num(get("BIRD_MEMORY_RUNS_PER_DAY"), 2000, int, 0),
