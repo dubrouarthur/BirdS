@@ -17,3 +17,32 @@ test("a changed patch log is saved with the conversation, « Tableur » opens th
   // …unless the file is already attached: the request is about it (no second picker)
   assert.match(APP, /if \(qa\.byKey\(key\)\?\.pick && !withDoc\(\)\) \$\("file-input"\)\?\.click\(\);/);
 });
+
+// « Demander à Bird » in a workbook: the person stays on the sheet, a panel asks there (sheet-assist.js), its turns are
+// ordinary turns of the conversation (app.js): the selection reaches the server with the file's log.
+const WB = readFileSync(new URL("../../birds/web/static/workbook.js", import.meta.url), "utf8");
+const SA = readFileSync(new URL("../../birds/web/static/sheet-assist.js", import.meta.url), "utf8");
+
+test("the selection of a panel question reaches the server with its file", () => {
+  assert.match(APP, /lastUser\?\.scope\?\.name === name && lastUser\.scope\.range/);
+  assert.match(APP, /\{ selection: \{ sheet: lastUser\.scope\.sheet, range: lastUser\.scope\.range \} \}/);
+});
+
+test("the panel asks through app.js, validated, and hears each turn's news once per frame", () => {
+  assert.match(APP, /document\.addEventListener\("bird:send-scoped"/);
+  // the scope is checked before it is sent: a sheet name, an A1 range, a short question
+  assert.match(APP, /\/\^\[A-Z\]\{1,3\}\\d\{1,7\}\(:\[A-Z\]\{1,3\}\\d\{1,7\}\)\?\$\/\.test\(sc\.range\)/);
+  assert.match(APP, /if \(state\.busy\) return void \(d\.status = "busy"\);/);
+  assert.match(APP, /new CustomEvent\("bird:turn", \{ detail: \{ turn, conv: state\.conv \} \}\)/);
+  assert.match(APP, /requestAnimationFrame\(\(\) => \{\n\s+newsing\.delete\(turn\);/);
+  assert.match(APP, /document\.addEventListener\("bird:stop", \(\) => stop\(\)\)/);
+  assert.match(SA, /new CustomEvent\("bird:send-scoped"/);
+});
+
+test("« Demander à Bird » opens the panel, the workbook stays open", () => {
+  assert.doesNotMatch(WB, /askBird\(\)|composerInsert/);
+  assert.match(WB, /"aria-controls": "wb-assist"/);
+  assert.match(WB, /onclick: \(\) => this\.togglePanel\(\) \}, icon\("spark"\)/);
+  // Escape closes the panel only, never the workbook
+  assert.match(SA, /e\.stopPropagation\(\); \/\/ the panel closes, never the workbook/);
+});

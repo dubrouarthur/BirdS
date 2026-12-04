@@ -246,6 +246,112 @@ export function editOp(sheet, r, c, typed) {
   return { op: "set_values", range, values: [[text]] };
 }
 
+// ------------------------------------------------------------------ the Bird panel (sheet-assist.js)
+
+/** The selection's context chip: « B2:D14 · Ventes » and the A1 range sent with the turn (never the cells). */
+export function selectionChip(sheet, sel) {
+  if (!sheet || !sel) return null;
+  const range = rangeName(null, sel);
+  return { label: `${range} · ${sheet}`, range, sheet, full: rangeName(sheet, sel) };
+}
+
+const SUGG_ORDER = ["explain", "errors", "chart", "analyse", "clean", "addColumn"];
+
+/** The panel's suggestions for a selection: keys of WORDS.sugg, from the sheet's metadata and loaded cells only.
+ * Hints for the person, never a decision: the planner (the model) reads the request and the selection.
+ * `headers`: {letter: [name, type]} of the main region; `cell(r, c)`: [c, text, flags] or null; `findings`: the
+ * audit's points [{id, range}]. */
+export function selectionHints({ sheet, sel, headers = {}, cell = () => null, findings = [] } = {}) {
+  if (!sel) return [];
+  const r0 = Math.min(sel.r0, sel.r1), r1 = Math.max(sel.r0, sel.r1);
+  const c0 = Math.min(sel.c0, sel.c1), c1 = Math.max(sel.c0, sel.c1);
+  const out = new Set();
+  const n = (r1 - r0 + 1) * (c1 - c0 + 1);
+  let formulas = 0;
+  let messy = false;
+  for (let r = r0; r <= Math.min(r1, r0 + 400); r++)
+    for (let c = c0; c <= c1; c++) {
+      const x = cell(r, c);
+      if (!x) continue;
+      const flags = String(x[2] || "");
+      if (flags.includes("f")) formulas += 1;
+      const text = String(x[1] ?? "");
+      const type = headers[colLetter(c)]?.[1];
+      if (/^\s|\s$|\s{2,}/.test(text) || (type === "number" && text && !flags.includes("n") && !flags.includes("e")))
+        messy = true;
+    }
+  if (formulas && n <= 6) out.add("explain");
+  const inside = (ref) => {
+    const m = /^(?:(?:'((?:[^']|'')+)'|([^!]+))!)?\$?([A-Za-z]{1,3})\$?(\d+)/.exec(String(ref || ""));
+    if (!m) return false;
+    const sh = (m[1] || m[2] || "").replace(/''/g, "'");
+    const at = parseRef(`${m[3]}${m[4]}`);
+    return at && (!sh || sh === sheet) && at.r >= r0 && at.r <= r1 && at.c >= c0 && at.c <= c1;
+  };
+  if ((findings || []).some((f) => String(f.range || "").split(",").some(inside))) out.add("errors");
+  const types = [];
+  for (let c = c0; c <= c1; c++) types.push(headers[colLetter(c)]?.[1] || "");
+  let k = types.length;
+  while (k > 0 && types[k - 1] === "number") k -= 1;
+  if (k > 0 && k < types.length && types[k - 1] && types[k - 1] !== "number" && r1 - r0 >= 1) out.add("chart");
+  if (types.includes("number") && r1 - r0 >= 1) out.add("analyse");
+  if (messy) out.add("clean");
+  if (types.some(Boolean)) out.add("addColumn");
+  return SUGG_ORDER.filter((x) => out.has(x)).slice(0, 4);
+}
+
+/** The sheet a patch works on (its first op's range, region or sheet), so a preview shows the cells it changes. */
+export function opSheet(patch, fallback = null) {
+  for (const op of patch?.ops || []) {
+    const ref = op.range || op.region || op.data || op.to || "";
+    const m = /^(?:'((?:[^']|'')+)'|([^!]+))!/.exec(String(ref));
+    if (m) return (m[1] || m[2]).replace(/''/g, "'");
+    if (typeof op.sheet === "string") return op.sheet;
+  }
+  return fallback;
+}
+
+/** The box around the cells a version changed on one sheet ([[sheet, r, c]] of the diff), or null: after a change
+ * from the Bird panel it becomes the selection, so the chip names what was just changed and the next request
+ * applies to it. */
+export function changedBox(changed, sheet) {
+  let box = null;
+  for (const x of Array.isArray(changed) ? changed : []) {
+    if (!Array.isArray(x) || x[0] !== sheet) continue;
+    const r = Number(x[1]);
+    const c = Number(x[2]);
+    if (!(r >= 1 && c >= 1)) continue;
+    box = box ? { r0: Math.min(box.r0, r), c0: Math.min(box.c0, c), r1: Math.max(box.r1, r), c1: Math.max(box.c1, c) }
+      : { r0: r, c0: c, r1: r, c1: c }; // prettier-ignore
+  }
+  return box;
+}
+
+/** How many cells a version changed (the diff the server computed). */
+export function diffCount(diff) {
+  const total = Number(diff?.total);
+  if (Number.isFinite(total) && total > 0) return total;
+  return Math.max((diff?.changed || []).length, (diff?.cells || []).length);
+}
+
+/** The panel's exchanges: [user, answer] pairs of the conversation asked from this workbook's panel. */
+export function panelTurns(turns, name) {
+  const out = [];
+  const list = Array.isArray(turns) ? turns : [];
+  for (let i = 0; i < list.length; i++) {
+    const u = list[i];
+    if (u?.role === "user" && u.scope?.kind === "workbook" && u.scope.name === name)
+      out.push([u, list[i + 1]?.role === "assistant" ? list[i + 1] : null]);
+  }
+  return out;
+}
+
+/** The workbook card an answer holds (the harness's result: the source of every change the panel shows). */
+export function cardOf(turn) {
+  const all = [...(turn?.answer?.widgets || []), ...(turn?.widgets || []).flatMap((w) => w?.widgets || [w])];
+  return all.find((w) => w && w.type === "workbook") || null;
+}
+
 // ------------------------------------------------------------------ words (FR first, EN parity)
 
 export const WORDS = {
@@ -266,7 +372,7 @@ export const WORDS = {
     lost: { shapes: "{n} forme(s)", slicers: "{n} segment(s)", timelines: "{n} chronologie(s)", sparklines: "{n} graphique(s) sparkline",
       form_controls: "{n} contrôle(s) de formulaire", x14_rules: "{n} règle(s) avancée(s)", threaded_comments: "{n} fil(s) de commentaires",
       chart_styles: "{n} style(s) de graphique", custom_xml: "{n} partie(s) XML personnalisée(s)" },
-    confirmQ: "Appliquer ?", refused: "Modification refusée : {why}", fileGone: "Joignez à nouveau le fichier pour l'ouvrir ou le télécharger.",
+    confirmQ: "Appliquer ?", refused: "Modification refusée : {why}", unchanged: "Rien à changer : {where} est déjà comme demandé.", rowsHead: "Numéros de ligne", fileGone: "Joignez à nouveau le fichier pour l'ouvrir ou le télécharger.",
     before: "avant", after: "après", changed: "Changements", explain: "Formule de {ref}", value: "Valeur", precedents: "Antécédents",
     englishNames: "Noms anglais", nameBox: "Cellule", formulaBar: "Formule ou valeur", close: "Fermer", sheetsTabs: "Feuilles",
     sum: "Somme", mean: "Moyenne", count: "Nb", askBird: "Demander à Bird", askPrefix: "Sur {range} : ", loading: "Ouverture du classeur…",
@@ -276,6 +382,30 @@ export const WORDS = {
     original: "Fichier d'origine", grid: "Feuille {sheet}", textToNum: "texte → nombre", kind: { s: "texte", n: "nombre", d: "date", b: "booléen", e: "erreur" },
     error: "Erreur", edited: "modifiée", download_ok: "{name} téléchargé", next: "Pour continuer", report: "Rapport de conservation",
     cells: "cellules", noChange: "Aucun changement de cellule", openWb: "Ouvrir comme classeur",
+    chartsOn: "Graphiques de la feuille", chartCite: "Valeurs lues par Bird dans {range}",
+    assist: {
+      panel: "Bird dans le classeur", title: "Bird", sub: "agit dans votre classeur", close: "Fermer le panneau Bird",
+      placeholder: "Demandez à Bird d'agir sur la sélection…", placeholderAll: "Demandez à Bird d'agir sur le classeur…",
+      send: "Envoyer", stop: "Arrêter", chip: "Sélection {range}", chipRemove: "Retirer la sélection {range} du contexte",
+      chipAll: "Tout le classeur", chipBack: "Utiliser la sélection", suggestions: "Suggestions pour la sélection",
+      empty: "Sélectionnez des cellules, puis demandez. Bird agit directement dans la feuille : chaque changement est une nouvelle version, annulable.",
+      working: "Bird travaille sur le classeur…", nCells: "{n} cellules modifiées", nCell1: "1 cellule modifiée",
+      noCells: "Aucune cellule modifiée", applied: "Version {n} appliquée : {what}", preview: "Aperçu", previewing: "Aperçu — non appliqué",
+      previewExit: "Quitter l'aperçu", apply: "Appliquer", undo: "Annuler", undone: "Version {n} annulée : le classeur revient à la version {m}.",
+      show: "Voir", restore: "Revenir à la v{n}", confirm: "Cette modification demande votre accord avant d'être appliquée.",
+      busy: "Bird répond déjà : un instant, puis réessayez.", offline: "Hors ligne : réessayez quand la connexion revient.",
+      confirmWait: "Une confirmation attend dans la conversation.", refused: "Message non envoyé.",
+      error: "Bird n'a pas pu répondre.", retry: "Réessayer", stopped: "Réponse arrêtée.", chart: "Graphique ajouté sur la feuille {sheet}",
+      inChat: "Cet échange est aussi dans la conversation.", resize: "Largeur du panneau Bird", grab: "Agrandir ou réduire le panneau",
+      energy: "Énergie de cette réponse", sources: "Calculé par Bird sur {range}", more: "Voir tout dans la conversation",
+      findings: "{n} point(s) à revoir dans la sélection", noFindings: "Aucun point à revoir dans la sélection",
+      skip: "Ignorer", skipped: "Modification ignorée.", next: "Pour continuer",
+    },
+    sugg: { explain: "Expliquer cette formule", errors: "Trouver les erreurs", chart: "Créer un graphique", analyse: "Analyser",
+      clean: "Nettoyer", addColumn: "Ajouter une colonne calculée" },
+    suggAsk: { explain: "Explique cette formule", errors: "Trouve les erreurs dans cette sélection",
+      chart: "Crée un graphique de cette sélection", analyse: "Analyse cette sélection", clean: "Nettoie cette sélection",
+      addColumn: "Ajoute une colonne " },
   },
   en: {
     sheets: "{n} sheets", sheet1: "1 sheet", tables: "{n} Excel tables", table1: "1 Excel table", formulas: "{n} formulas",
@@ -293,7 +423,7 @@ export const WORDS = {
     lost: { shapes: "{n} shape(s)", slicers: "{n} slicer(s)", timelines: "{n} timeline(s)", sparklines: "{n} sparkline group(s)",
       form_controls: "{n} form control(s)", x14_rules: "{n} advanced rule(s)", threaded_comments: "{n} comment thread(s)",
       chart_styles: "{n} chart style(s)", custom_xml: "{n} custom XML part(s)" },
-    confirmQ: "Apply?", refused: "Change refused: {why}", fileGone: "Attach the file again to open or download it.",
+    confirmQ: "Apply?", refused: "Change refused: {why}", unchanged: "Nothing to change: {where} is already as asked.", rowsHead: "Row numbers", fileGone: "Attach the file again to open or download it.",
     before: "before", after: "after", changed: "Changes", explain: "Formula of {ref}", value: "Value", precedents: "Precedents",
     englishNames: "English names", nameBox: "Cell", formulaBar: "Formula or value", close: "Close", sheetsTabs: "Sheets",
     sum: "Sum", mean: "Average", count: "Count", askBird: "Ask Bird", askPrefix: "On {range}: ", loading: "Opening the workbook…",
@@ -303,6 +433,30 @@ export const WORDS = {
     original: "Original file", grid: "Sheet {sheet}", textToNum: "text → number", kind: { s: "text", n: "number", d: "date", b: "boolean", e: "error" },
     error: "Error", edited: "edited", download_ok: "{name} downloaded", next: "Next steps", report: "Preservation report",
     cells: "cells", noChange: "No cell changed", openWb: "Open as workbook",
+    chartsOn: "Charts of the sheet", chartCite: "Values read by Bird in {range}",
+    assist: {
+      panel: "Bird in the workbook", title: "Bird", sub: "works in your workbook", close: "Close the Bird panel",
+      placeholder: "Ask Bird to act on the selection…", placeholderAll: "Ask Bird to act on the workbook…",
+      send: "Send", stop: "Stop", chip: "Selection {range}", chipRemove: "Remove the selection {range} from the context",
+      chipAll: "Whole workbook", chipBack: "Use the selection", suggestions: "Suggestions for the selection",
+      empty: "Select cells, then ask. Bird acts right in the sheet: every change is a new version you can undo.",
+      working: "Bird is working on the workbook…", nCells: "{n} cells changed", nCell1: "1 cell changed",
+      noCells: "No cell changed", applied: "Version {n} applied: {what}", preview: "Preview", previewing: "Preview — not applied",
+      previewExit: "Leave the preview", apply: "Apply", undo: "Undo", undone: "Version {n} undone: the workbook is back to version {m}.",
+      show: "Show", restore: "Back to v{n}", confirm: "This change needs your approval before it is applied.",
+      busy: "Bird is already answering: wait a moment, then try again.", offline: "Offline: try again when the connection is back.",
+      confirmWait: "A confirmation is waiting in the conversation.", refused: "Message not sent.",
+      error: "Bird could not answer.", retry: "Try again", stopped: "Answer stopped.", chart: "Chart added on the sheet {sheet}",
+      inChat: "This exchange is also in the conversation.", resize: "Width of the Bird panel", grab: "Expand or collapse the panel",
+      energy: "Energy of this answer", sources: "Computed by Bird on {range}", more: "See it all in the conversation",
+      findings: "{n} point(s) to check in the selection", noFindings: "Nothing to check in the selection",
+      skip: "Skip", skipped: "Change skipped.", next: "Next steps",
+    },
+    sugg: { explain: "Explain this formula", errors: "Find errors", chart: "Create a chart", analyse: "Analyze",
+      clean: "Clean up", addColumn: "Add a calculated column" },
+    suggAsk: { explain: "Explain this formula", errors: "Find the errors in this selection",
+      chart: "Create a chart of this selection", analyse: "Analyze this selection", clean: "Clean up this selection",
+      addColumn: "Add a column " },
   },
 }; // prettier-ignore
 

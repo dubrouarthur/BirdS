@@ -61,6 +61,22 @@ l'améliore et le rend en nouvelle version téléchargeable — son propre class
   Maj+flèches, F2/Entrée, Échap, Suppr, Ctrl+C en TSV, Ctrl+Z), menu de colonne (tri, largeur, formats), versions,
   téléchargement `.xlsx` (nom `classeur-bird-vN.xlsx`) ou CSV de la feuille. Cellules modifiées : teinte + coin
   marqué ; erreurs : icône + texte rouge.
+- **Panneau Bird dans le classeur** (`sheet-assist.js`, chargé au premier clic sur « Demander à Bird ») : on reste
+  sur la feuille, Bird s'ouvre à côté de la grille (feuille du bas sur téléphone, repliable par sa poignée) et agit
+  là. Une puce de contexte « B2:D14 · Ventes » suit la sélection (amovible : la demande porte alors sur le
+  classeur) ; 2 à 4 suggestions selon la sélection (expliquer une formule, trouver les erreurs, créer un graphique,
+  analyser, nettoyer, ajouter une colonne calculée), simples indices : c'est le planificateur qui décide, avec une
+  ligne « Sélection : Ventes!B4:D15 (B Région, C Produit, D Qté) » dans sa demande (les règles s'en servent comme
+  plage par défaut). Chaque échange est un tour ordinaire de la conversation (la question y porte la plage), passe
+  par le même patch validé et le même journal : version « v3 », nombre de cellules modifiées (marquées sur la
+  grille, qui deviennent la sélection), « Voir », « Annuler » / « Rétablir » ; une suppression demande l'accord
+  avec « Aperçu » (le patch rejoué en `dry_run`, rien n'est gardé côté serveur), « Appliquer », « Ignorer ». Une
+  demande sans effet (« mets en euros » sur des euros) ne crée pas de version vide : « Rien à changer ». Les
+  graphiques du fichier et ceux ajoutés sont dessinés sur la feuille, à leur ancre, avec les valeurs lues par le
+  moteur (jamais deux graphiques l'un sur l'autre) ; une formule est expliquée dans le panneau, ses antécédents
+  en chasse fixe. Ligne d'énergie discrète sous chaque réponse quand le reçu en porte une, « Réessayer » en cas
+  d'erreur. Clavier : Ctrl/⌘+I ouvre / ferme, F6 passe de la grille au panneau, Échap ferme le panneau seul ;
+  annonces `aria-live` ; largeur réglable (300-560 px, clavier et souris).
 - **Accueil** : « Tableur » dans « Commencer par » et « / » ; la demande attend dans la zone de saisie et le
   sélecteur de fichier s'ouvre. Les fiches de données d'un Excel ou CSV offrent « Ouvrir comme classeur ».
 
@@ -74,8 +90,9 @@ et le filtre de la grille s'appliquent au fichier (patch annulable) : pas de vue
 
 ## Mesures
 
-`docs/measures/spreadsheet-2026-12-03.md` ; commandes : `scripts/workbook_eval.py --rules --ops`,
-`scripts/trigger_bench.py` (famille `workbook`), `tests/e2e/workbook.spec.js`.
+`docs/measures/spreadsheet-2026-12-03.md`, `docs/measures/sheet-chat-2026-12-04.md` (panneau) ; commandes :
+`scripts/workbook_eval.py --rules --ops` (bloc `scoped` : `router_data.WORKBOOK_SCOPED`),
+`scripts/trigger_bench.py` (famille `workbook`), `tests/e2e/workbook.spec.js`, `tests/e2e/sheet_assist.spec.js`.
 
 ---
 
@@ -90,3 +107,7 @@ regression when replacing lookups) and no formula injection. Our own bounded for
 are built from harness results only: change summary, cell diff, undo, audit, query grid with provenance, preservation
 notice, 2-3 next steps. The server is stateless: the browser keeps the file and the patch log, the server replays it
 per request. Parts openpyxl drops on save are reported, never silently lost; macros are kept, never run.
+« Ask Bird » in the workbook opens a Bird panel beside the grid (a bottom sheet on a phone) instead of leaving the
+sheet: a removable « B2:D14 · Ventes » chip follows the selection, which reaches the planner as a « Selection » line;
+its turns are ordinary conversation turns through the same validated patches (preview, apply, undo, versions),
+charts are drawn on the sheet from engine values, formulas are explained inline (Ctrl/⌘+I, F6, Escape).

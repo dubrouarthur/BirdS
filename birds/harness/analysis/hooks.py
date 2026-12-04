@@ -147,7 +147,7 @@ def brought(attachments: list[dict], history: list[dict] | None) -> list[str] | 
 def prepare(workspace: Path, names: list[str], words: str, lang: str = "fr", *, llm=None, tok=None, history=None,
             mode: str = "rules", structured: str = "", budget: float = planner.BUDGET_S,
             cache_salt: str | None = None, fresh: list[str] | None = None,
-            patches: dict | None = None) -> Prep | None:  # fmt: skip
+            patches: dict | None = None, selection: dict | None = None) -> Prep | None:  # fmt: skip
     """``llm`` / ``tok`` given and ``mode`` model or hybrid: Bird chooses the analysis (``planner.decide``, one short
     structured call); otherwise, or when that call fails, the fixed rules do. ``history``: the conversation before
     this message (a follow-up edits the previous turn's analysis). ``fresh``: the attachments this message brings
@@ -162,7 +162,7 @@ def prepare(workspace: Path, names: list[str], words: str, lang: str = "fr", *, 
             # a workbook the table reader cannot shape (no header row…) is still the workbook module's
             wb = workbook_hooks.prepare(workspace, names, words, lang, llm=llm, tok=tok, history=history, mode=mode,
                                         structured=structured, budget=budget, cache_salt=cache_salt, fresh=fresh,
-                                        patches=patches)  # fmt: skip
+                                        patches=patches, selection=selection)  # fmt: skip
             return wb if isinstance(wb, workbook_hooks.WbPrep) else None
         name, table, origin = loaded
         new = origin == "pasted" or fresh is None or name in {Path(n).name for n in fresh}
@@ -179,7 +179,7 @@ def prepare(workspace: Path, names: list[str], words: str, lang: str = "fr", *, 
             # back here (``handoff``) with the analysis spec the same call chose
             wb = workbook_hooks.prepare(workspace, names, words, lang, llm=llm, tok=tok, history=history, mode=mode,
                                         structured=structured, budget=budget, cache_salt=cache_salt, fresh=fresh,
-                                        patches=patches, frame=f)  # fmt: skip
+                                        patches=patches, frame=f, selection=selection)  # fmt: skip
             if isinstance(wb, workbook_hooks.WbPrep):
                 return wb
             planned = _from_handoff(wb, f, question or "", history, lang)

@@ -33,6 +33,7 @@ from birds.harness.workbook.refs import (
     col_index,
     col_letter,
     parse_area,
+    parse_cell,
     quote_sheet,
     split_sheet,
 )
@@ -1347,7 +1348,18 @@ def op_add_chart(state, op, touched):
     at = str(op.get("at") or "").strip().upper()
     if not re.fullmatch(r"[A-Z]{1,3}\d{1,7}", at):
         ws = state.wb[sheet]
-        at = cell_name(max(1, a.r0), min(MAX_COL, max(ws.max_column, a.c1) + 2))
+        r, c = max(1, a.r0), min(MAX_COL, max(ws.max_column, a.c1) + 2)
+        # beside the data, below the charts already there (never one chart drawn over another)
+        taken = []  # (row, col) of each chart's top-left cell; a chart covers about 18 rows and 9 columns
+        for ch in getattr(ws, "_charts", []):
+            anc = ch.anchor
+            if isinstance(anc, str) and re.fullmatch(r"[A-Z]{1,3}\d{1,7}", anc):
+                taken.append(parse_cell(anc))
+            elif getattr(anc, "_from", None) is not None:
+                taken.append((anc._from.row + 1, anc._from.col + 1))
+        while any(abs(r - tr) < 18 and abs(c - tc) < 9 for tr, tc in taken) and r < 10_000:
+            r += 18
+        at = cell_name(r, c)
     state.wb[sheet].add_chart(chart, at)
     return {"kind": "chart", "type": kind, "title": title, "data": a.text(), "sheet": sheet, "at": at}
 

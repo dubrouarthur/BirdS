@@ -231,6 +231,8 @@
 .wb-foot,
 .wb-cite,
 .wb-error,
+.wb-same,
+.wb-as-same,
 .wb-ok {
   display: flex;
   align-items: flex-start;
@@ -244,6 +246,8 @@
 .wb-foot .icon,
 .wb-cite .icon,
 .wb-error .icon,
+.wb-same .icon,
+.wb-as-same .icon,
 .wb-ok .icon {
   flex: none;
   inline-size: 16px;
@@ -789,5 +793,680 @@
 @media (prefers-reduced-motion: reduce) {
   .wb-grid {
     scroll-behavior: auto;
+  }
+}
+
+/* ------------------------------------------------------------------ the grid's frame: charts, preview banner */
+.wb-gridwrap {
+  position: relative;
+  display: grid;
+  min-block-size: 0;
+  min-inline-size: 0;
+  overflow: hidden;
+}
+.wb-gridwrap > .wb-grid {
+  min-block-size: 0;
+}
+.wb-charts {
+  position: absolute;
+  inset-block-end: 0;
+  inset-inline-end: 0;
+  z-index: 5;
+  overflow: hidden;
+  pointer-events: none;
+}
+.wb-charts[hidden] {
+  display: none;
+}
+.wb-chartbox {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  margin: 0;
+  padding: 8px 10px 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+  pointer-events: auto;
+  will-change: transform;
+}
+.wb-chartbox.is-new {
+  outline: 2px solid var(--eco);
+  outline-offset: 2px;
+}
+.wb-chartcap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-block-start: 4px;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+.wb-chartcap .icon {
+  flex: none;
+  inline-size: 13px;
+  block-size: 13px;
+}
+.wb-preview {
+  position: absolute;
+  inset-block-end: 12px;
+  inset-inline: 12px;
+  z-index: 6;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 8px 8px 8px 12px;
+  border: 1px solid var(--warn-line);
+  border-radius: var(--radius-s);
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+  font-size: 0.85rem;
+  box-shadow: var(--shadow-lg);
+}
+.wb-preview[hidden] {
+  display: none;
+}
+.wb-preview > .icon {
+  flex: none;
+  inline-size: 16px;
+  block-size: 16px;
+}
+.wb-preview .btn {
+  margin-inline-start: auto;
+}
+.wb-ask.is-on {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+/* ------------------------------------------------------------------ the Bird panel (sheet-assist.js) */
+.wb-viewer.has-assist {
+  inline-size: min(1600px, 100vw - 32px);
+}
+.wb-viewer.has-assist[open] {
+  grid-template-columns: minmax(0, 1fr) var(--wb-asw, 380px);
+}
+.wb-viewer.has-assist[open] > :not(.wb-assist) {
+  grid-column: 1;
+}
+.wb-assist {
+  position: relative;
+  grid-column: 2;
+  grid-row: 1 / span 4;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  min-block-size: 0;
+  min-inline-size: 0;
+  border-inline-start: 1px solid var(--line);
+  background: var(--surface);
+}
+.wb-as-resize {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: -4px;
+  z-index: 2;
+  inline-size: 8px;
+  cursor: col-resize;
+}
+.wb-as-resize:hover,
+.wb-as-resize:focus-visible {
+  outline: none;
+  background: linear-gradient(to right, transparent 3px, var(--accent) 3px, var(--accent) 5px, transparent 5px);
+}
+.wb-as-grab {
+  display: none;
+}
+.wb-as-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 8px 10px 16px;
+  border-block-end: 1px solid var(--line);
+}
+.wb-as-badge,
+.wb-as-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  inline-size: 30px;
+  block-size: 30px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+.wb-as-titles {
+  flex: 1;
+  min-inline-size: 0;
+}
+.wb-as-title {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+.wb-as-sub {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+.wb-as-log {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-block-size: 0;
+  padding: 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  outline: none;
+}
+.wb-as-empty {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  margin: auto 8px;
+  color: var(--ink-2);
+  font-size: 0.88rem;
+  text-align: center;
+  text-wrap: pretty;
+}
+.wb-as-empty p {
+  margin: 0;
+}
+.wb-as-mark {
+  inline-size: 40px;
+  block-size: 40px;
+}
+.wb-as-small {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+.wb-as-msg {
+  display: grid;
+  gap: 8px;
+  min-inline-size: 0;
+}
+.wb-as-msg.is-wbuser {
+  justify-items: end;
+}
+.wb-as-bubble {
+  max-inline-size: 88%;
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 14px 14px 4px 14px;
+  background: var(--user-bg);
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+.wb-as-mchip,
+.wb-as-chip,
+.bubble-scope {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-inline-size: 100%;
+  padding: 3px 4px 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+.wb-as-mchip {
+  padding-inline-end: 8px;
+}
+.bubble-scope {
+  margin: 0 0 6px;
+  padding-inline-end: 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wb-as-chip .icon,
+.wb-as-mchip .icon,
+.bubble-scope .icon {
+  flex: none;
+  inline-size: 14px;
+  block-size: 14px;
+  color: var(--eco);
+}
+.wb-as-chiptext {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wb-as-chip.is-all {
+  padding-inline-end: 8px;
+  font-family: inherit;
+}
+.wb-as-chipx {
+  display: grid;
+  place-items: center;
+  flex: none;
+  inline-size: 24px;
+  block-size: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.wb-as-chipx:hover,
+.wb-as-chipx:focus-visible {
+  background: var(--line);
+  color: var(--ink);
+}
+.wb-as-chipx .icon {
+  inline-size: 12px;
+  block-size: 12px;
+  color: inherit;
+}
+.wb-as-chipback {
+  min-block-size: 24px;
+  padding: 2px 6px;
+  border: 0;
+  background: none;
+  color: var(--link);
+  font: inherit;
+  font-size: 0.78rem;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.wb-as-md {
+  font-size: 0.9rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.wb-as-md > :first-child {
+  margin-block-start: 0;
+}
+.wb-as-md > :last-child {
+  margin-block-end: 0;
+}
+.wb-as-md p,
+.wb-as-md ul,
+.wb-as-md ol {
+  margin-block: 0 8px;
+}
+.wb-as-md ul,
+.wb-as-md ol {
+  padding-inline-start: 1.2em;
+}
+.wb-as-working {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 0.85rem;
+}
+.wb-as-dots {
+  display: inline-flex;
+  gap: 4px;
+}
+.wb-as-dots i {
+  inline-size: 6px;
+  block-size: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: wb-as-dot 1.2s infinite ease-in-out;
+}
+.wb-as-dots i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.wb-as-dots i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+@keyframes wb-as-dot {
+  0%,
+  80%,
+  100% {
+    opacity: 0.25;
+  }
+  40% {
+    opacity: 1;
+  }
+}
+.wb-as-card {
+  display: grid;
+  gap: 10px;
+}
+.wb-as-change,
+.wb-as-explain,
+.wb-as-query,
+.wb-as-audit {
+  display: grid;
+  gap: 8px;
+  min-inline-size: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  background: var(--surface);
+}
+.wb-as-change {
+  border-inline-start: 3px solid var(--eco);
+}
+.wb-as-change.is-confirm {
+  border-inline-start-color: var(--warn-ink);
+  background: color-mix(in srgb, var(--warn-bg) 45%, var(--surface));
+}
+.wb-as-ver {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 0.88rem;
+}
+.wb-as-ver > .icon {
+  flex: none;
+  inline-size: 16px;
+  block-size: 16px;
+  color: var(--warn-ink);
+}
+.wb-as-lines,
+.wb-as-findings,
+.wb-as-prec {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--ink-2);
+  font-size: 0.82rem;
+}
+.wb-as-lines li,
+.wb-as-findings li,
+.wb-as-prec li {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.wb-as-lines .icon {
+  flex: none;
+  inline-size: 13px;
+  block-size: 13px;
+  color: var(--eco);
+  transform: translateY(2px);
+}
+.wb-as-count {
+  align-self: center;
+  color: var(--ink-2);
+  font-size: 0.8rem;
+}
+.wb-as-ref {
+  flex: none;
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--link);
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+.wb-as-ref:hover,
+.wb-as-ref:focus-visible {
+  border-color: var(--accent);
+}
+.wb-as-cell {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  min-inline-size: 0;
+}
+.wb-as-cell .wb-f {
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.wb-as-val {
+  margin: 0;
+  font-size: 0.85rem;
+}
+.wb-as-val.is-error strong {
+  color: var(--danger-ink);
+}
+.wb-as-qtitle {
+  margin: 0;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+.wb-as-query .wb-qwrap {
+  max-block-size: 240px;
+}
+.wb-as-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--danger-ink);
+  font-size: 0.85rem;
+}
+.wb-as-retry {
+  margin-inline-start: auto;
+  color: var(--ink);
+}
+.wb-as-error .icon {
+  flex: none;
+  inline-size: 16px;
+  block-size: 16px;
+}
+.wb-as-next,
+.wb-as-sugg {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.wb-as-sugg[hidden] {
+  display: none;
+}
+.wb-as-sug {
+  min-block-size: 32px;
+  padding: 4px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.8rem;
+  text-align: start;
+  cursor: pointer;
+}
+.wb-as-sug:hover,
+.wb-as-sug:focus-visible {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.wb-as-energy {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+}
+.wb-as-energy .icon {
+  inline-size: 12px;
+  block-size: 12px;
+  color: var(--eco);
+}
+.wb-as-foot {
+  display: grid;
+  gap: 8px;
+  min-inline-size: 0;
+  padding: 10px 12px 12px;
+  border-block-start: 1px solid var(--line);
+  background: var(--surface);
+}
+.wb-as-ctx {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-inline-size: 0;
+}
+.wb-as-form {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  padding: 4px 4px 4px 8px;
+  border: 1px solid var(--control-line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.wb-as-form:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.wb-as-input {
+  flex: 1;
+  min-inline-size: 0;
+  min-block-size: 36px;
+  max-block-size: 140px;
+  padding: 7px 2px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.9rem;
+  line-height: 1.4;
+  resize: none;
+  outline: none;
+}
+.wb-as-input::placeholder {
+  color: var(--muted);
+}
+.wb-as-send,
+.wb-as-stop {
+  inline-size: 36px;
+  min-block-size: 36px;
+  block-size: 36px;
+  border-radius: 50%;
+}
+.wb-as-send[hidden],
+.wb-as-stop[hidden] {
+  display: none;
+}
+.wb-as-note {
+  margin: 0;
+  color: var(--warn-ink);
+  font-size: 0.78rem;
+}
+.wb-as-note:empty {
+  display: none;
+}
+
+@media (max-width: 900px) and (min-width: 641px) {
+  .wb-viewer.has-assist[open] {
+    grid-template-columns: minmax(0, 1fr) min(var(--wb-asw, 340px), 44vw);
+  }
+}
+
+/* a phone: the panel is a bottom sheet under the grid (the grid stays usable above), collapsible to the chip and the
+   message box */
+@media (max-width: 640px) {
+  .wb-viewer.has-assist {
+    inline-size: 100vw;
+  }
+  .wb-viewer.has-assist[open] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(120px, 1fr) auto;
+  }
+  .wb-viewer.has-assist[open] > .wb-vfoot,
+  .wb-viewer.has-assist[open] > .wb-formula {
+    display: none;
+  }
+  .wb-assist {
+    grid-column: 1;
+    grid-row: auto;
+    max-block-size: 58dvh;
+    border-inline-start: 0;
+    border-block-start: 1px solid var(--line-strong);
+    border-radius: 16px 16px 0 0;
+    box-shadow: 0 -8px 24px -12px rgb(0 0 0 / 0.25);
+  }
+  .wb-as-resize {
+    display: none;
+  }
+  .wb-as-grab {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-start: calc(50% - 32px);
+    z-index: 2;
+    display: grid;
+    place-items: center;
+    inline-size: 64px;
+    block-size: 24px;
+    padding: 0;
+    border: 0;
+    background: none;
+    cursor: pointer;
+  }
+  .wb-as-grab span {
+    inline-size: 36px;
+    block-size: 4px;
+    border-radius: 2px;
+    background: var(--line-strong);
+  }
+  .wb-as-head {
+    padding: 16px 6px 4px 12px;
+    border-block-end: 0;
+  }
+  .wb-as-badge {
+    inline-size: 26px;
+    block-size: 26px;
+  }
+  .wb-as-sub {
+    display: none;
+  }
+  .wb-as-log {
+    padding: 4px 12px 8px;
+  }
+  .wb-as-empty {
+    margin-block: 4px;
+    font-size: 0.85rem;
+  }
+  .wb-as-empty .wb-as-mark,
+  .wb-as-empty .wb-as-small {
+    display: none;
+  }
+  .wb-as-foot {
+    padding: 6px 10px 10px;
+    border-block-start: 0;
+  }
+  .wb-assist.is-collapsed .wb-as-log,
+  .wb-assist.is-collapsed .wb-as-sugg {
+    display: none;
+  }
+  .wb-as-sug {
+    min-block-size: 36px;
+  }
+  /* the selection's suggestions on one line that scrolls: the exchange keeps the room of the bottom sheet */
+  .wb-as-foot .wb-as-sugg {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    margin-inline: -10px;
+    padding-inline: 10px;
+  }
+  .wb-as-foot .wb-as-sug {
+    flex: none;
+    white-space: nowrap;
+  }
+  .wb-chartbox {
+    padding: 6px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wb-as-dots i {
+    animation: none;
+    opacity: 0.7;
   }
 }

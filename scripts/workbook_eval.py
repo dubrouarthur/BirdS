@@ -99,6 +99,25 @@ def run_rules(cases) -> dict:
     return summarize(rows)
 
 
+def run_scoped(cases) -> dict:
+    """The Bird panel's cases (WORKBOOK_SCOPED): the same scoring, the selection given to the planner, and every op
+    of the plan kept inside it (« in_selection »)."""
+    st = _state()
+    findings = A.run(st.book, st.map)
+    rows = []
+    for _id, ask, rng, intent, checks in cases:
+        sheet, ref = rng.split("!")
+        planned = P.decide(None, None, _state(), ask, findings, mode="rules", selection={"sheet": sheet, "range": ref})
+        row = {"id": _id, "model_only": bool(checks.get("model")), **score((_id, ask, intent, checks), planned)}
+        if checks.get("range") and planned.plan and planned.plan.get("patch"):
+            refs = [o.get("range") or o.get("region") or o.get("data") or "" for o in planned.plan["patch"]["ops"]]
+            row["in_selection"] = all(r.startswith(checks["range"]) for r in refs)
+        rows.append(row)
+    out = summarize(rows)
+    out["in_selection"] = f"{sum(1 for r in rows if r.get('in_selection'))}/{sum(1 for r in rows if 'in_selection' in r)}"
+    return out
+
+
 def summarize(rows) -> dict:
     def rate(rs, key):
         rs = [r for r in rs if key in r]
@@ -147,6 +166,9 @@ def main() -> None:
         result["ops"] = run_ops()
     if args.rules or not os.environ.get("BIRD_BASE_URL"):
         result["rules"] = run_rules(cases)
+        scoped = run_scoped(D.WORKBOOK_SCOPED)
+        scoped.pop("rows")
+        result["scoped"] = scoped
     else:
         from birds.harness.llm import OpenAIClient  # noqa: F401 - the live run (endpoint may be paused)
 

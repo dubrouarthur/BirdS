@@ -185,6 +185,13 @@ class ImageIn(BaseModel):
     url: str = Field(min_length=32, max_length=1_500_000)  # data:image/(png|jpeg|webp);base64,...
 
 
+class WbSelection(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    sheet: str = Field(min_length=1, max_length=64)
+    range: str = Field(min_length=2, max_length=40, pattern=r"^\$?[A-Za-z]{1,3}\$?\d{1,7}(:\$?[A-Za-z]{1,3}\$?\d{1,7})?$")
+
+
 class Attachment(BaseModel):
     name: str = Field(min_length=1, max_length=160)
     content: str
@@ -198,6 +205,9 @@ class Attachment(BaseModel):
     # the workbook module's patch log for this file (birds/harness/workbook/ops.py): kept by the browser with the
     # file, replayed by the server each turn, never stored. Each patch is validated again before it is replayed.
     patches: list[dict] | None = Field(default=None, max_length=200)
+    # the range selected in the workbook's Bird panel (sheet-assist.js) when the turn is asked from it: A1 only, checked
+    # again against the workbook by the planner (birds/harness/workbook/planner.scope_of), ignored when invalid
+    selection: WbSelection | None = None
 
 
 BINARY_ATTACHMENTS = (".pdf", ".docx", ".xlsx", ".xlsm", ".pptx")
@@ -1765,6 +1775,7 @@ def create_app(
                 **({"ocr": a.ocr} if a.ocr and a.encoding == "base64" else {}),
                 **({"fresh": a.fresh} if a.fresh is not None else {}),
                 **({"patches": a.patches} if a.patches else {}),
+                **({"selection": a.selection.model_dump()} if a.selection else {}),
             }
             for a in body.attachments
         ]

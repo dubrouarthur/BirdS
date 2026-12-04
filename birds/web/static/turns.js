@@ -2183,6 +2183,10 @@ function renderUser(turn, i) {
               ),
             ),
           ),
+        // asked from a workbook's Bird panel: the range it was about (workbook.css « bubble-scope »)
+        turn.scope?.kind === "workbook" &&
+          h("p", { class: "bubble-scope" }, icon("make_sheet"),
+            h("span", { text: `${turn.scope.range ? `${turn.scope.range} · ` : ""}${turn.scope.sheet || ""} — ${turn.scope.name || ""}` })), // prettier-ignore
         h("p", { class: "bubble-text", text: turn.content }),
         (turn.attachments || []).length > 0 &&
           h(

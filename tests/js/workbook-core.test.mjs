@@ -117,3 +117,68 @@ test("every French string has its English twin", () => {
     assert.equal(vars(get(K.WORDS.fr)), vars(get(K.WORDS.en)), k);
   }
 });
+
+// ---------------------------------------------------------------- the Bird panel of the workbook (sheet-assist.js)
+test("the selection's chip names the range and the sheet", () => {
+  assert.deepEqual(K.selectionChip("Ventes", { r0: 14, c0: 4, r1: 2, c1: 2 }), {
+    label: "B2:D14 · Ventes",
+    range: "B2:D14",
+    sheet: "Ventes",
+    full: "Ventes!B2:D14",
+  });
+  assert.equal(K.selectionChip("Ventes", { r0: 5, c0: 7, r1: 5, c1: 7 }).range, "G5");
+  assert.equal(K.selectionChip("", { r0: 1, c0: 1, r1: 1, c1: 1 }), null);
+  assert.equal(K.selectionChip("Ventes", null), null);
+});
+
+test("the panel's suggestions follow the selection (hints only, at most 4)", () => {
+  const headers = { A: ["Date", "date"], B: ["Région", "text"], C: ["Produit", "text"], D: ["Qté", "number"], G: ["Tarif", "number"] };
+  const cells = { "5:7": [7, "#REF!", "fe"], "6:4": [4, "8", "s"], "4:4": [4, "12", "n"] };
+  const cell = (r, c) => cells[`${r}:${c}`] || null;
+  const findings = [{ id: "F1", range: "Ventes!G5" }];
+  // one formula cell: explain it, and its error is there
+  assert.deepEqual(K.selectionHints({ sheet: "Ventes", sel: { r0: 5, c0: 7, r1: 5, c1: 7 }, headers, cell, findings }),
+    ["explain", "errors", "addColumn"]); // prettier-ignore
+  // labels then numbers on several rows: a chart, an analysis; a number stored as text: clean
+  assert.deepEqual(K.selectionHints({ sheet: "Ventes", sel: { r0: 3, c0: 2, r1: 15, c1: 4 }, headers, cell, findings }),
+    ["chart", "analyse", "clean", "addColumn"]); // prettier-ignore
+  // an error of another sheet is not this selection's
+  assert.ok(!K.selectionHints({ sheet: "Prix", sel: { r0: 5, c0: 7, r1: 5, c1: 7 }, headers, cell, findings }).includes("errors"));
+  assert.deepEqual(K.selectionHints({ sheet: "Ventes", sel: null }), []);
+  for (const key of ["explain", "errors", "chart", "analyse", "clean", "addColumn"]) {
+    assert.ok(K.WORDS.fr.sugg[key] && K.WORDS.en.sugg[key], key);
+    assert.ok(K.WORDS.fr.suggAsk[key] && K.WORDS.en.suggAsk[key], key);
+  }
+});
+
+test("a patch's sheet, a diff's count, the changed box", () => {
+  assert.equal(K.opSheet({ ops: [{ op: "dedupe", region: "'Mes ventes'!A3:H16" }] }), "Mes ventes");
+  assert.equal(K.opSheet({ ops: [{ op: "add_chart", data: "Ventes!C3:D15" }] }), "Ventes");
+  assert.equal(K.opSheet({ ops: [{ op: "freeze", at: "B2" }] }, "Ventes"), "Ventes");
+  assert.equal(K.diffCount({ total: 12, cells: [] }), 12);
+  assert.equal(K.diffCount({ cells: [{}, {}], changed: [[1, 1, 1]] }), 2);
+  assert.equal(K.diffCount(null), 0);
+  assert.deepEqual(K.changedBox([["Ventes", 8, 1], ["Ventes", 6, 4], ["Prix", 1, 1]], "Ventes"), { r0: 6, c0: 1, r1: 8, c1: 4 });
+  assert.equal(K.changedBox([["Prix", 1, 1]], "Ventes"), null);
+  assert.equal(K.changedBox(null, "Ventes"), null);
+});
+
+test("the panel shows the turns asked from it, with their card", () => {
+  const card = { type: "workbook", name: "a.xlsx", version: 2 };
+  const turns = [
+    { role: "user", content: "bonjour" },
+    { role: "assistant", id: "t1" },
+    { role: "user", content: "nettoie ça", scope: { kind: "workbook", name: "a.xlsx", sheet: "Ventes", range: "A4:D15" } },
+    { role: "assistant", id: "t2", answer: { widgets: [card] } },
+    { role: "user", content: "trie", scope: { kind: "workbook", name: "b.xlsx", sheet: "S" } },
+    { role: "assistant", id: "t3" },
+    { role: "user", content: "en euros", scope: { kind: "workbook", name: "a.xlsx", sheet: "Ventes" } },
+  ];
+  const pairs = K.panelTurns(turns, "a.xlsx");
+  assert.equal(pairs.length, 2);
+  assert.equal(pairs[0][1].id, "t2");
+  assert.equal(pairs[1][1], null); // asked, not answered yet
+  assert.equal(K.cardOf(turns[3]), card);
+  assert.equal(K.cardOf({ widgets: [{ type: "chart" }] }), null);
+  assert.deepEqual(K.panelTurns(null, "a.xlsx"), []);
+});

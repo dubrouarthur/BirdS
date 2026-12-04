@@ -857,3 +857,23 @@ WORKBOOK_PLAN = [
     ("m_why", "pourquoi G5 renvoie une erreur ?", "explain", {"model": True}),
 ]  # fmt: skip
 WORKBOOK_LIVE_8 = ("fix_all", "money_col", "pivot", "explain", "audit_start", "m_join", "m_cf", "none_mail")
+# ---- asked from the workbook's Bird panel (birds/web/static/sheet-assist.js): the same, with the selected range
+# (« Sélection » line of the planner, the rules' default range). checks["range"]: every op's range / region / data
+# starts with it (the selection was used, not the whole sheet); "none": the request is not about the sheet
+WORKBOOK_SCOPED = [
+    ("s_money", "mets en euros", "Ventes!D4:D15", "edit", {"ops": {"number_format"}, "range": "Ventes!D4:D15"}),
+    ("s_money_en", "format as currency", "Ventes!D4:D15", "edit", {"ops": {"number_format"}, "range": "Ventes!D4:D15"}),
+    ("s_pct", "en pourcentage", "Ventes!H4:H15", "edit", {"ops": {"number_format"}, "range": "Ventes!H4:H15"}),
+    ("s_explain", "explique cette formule", "Ventes!G5", "explain", {}),
+    ("s_explain_en", "what does this formula do?", "Ventes!F9", "explain", {}),
+    ("s_chart", "fais un graphique", "Ventes!B4:D15", "edit", {"ops": {"add_chart"}, "range": "Ventes!C"}),
+    ("s_chart_chip", "Crée un graphique de cette sélection", "Ventes!C3:D14", "edit", {"ops": {"add_chart"}, "range": "Ventes!C"}),
+    ("s_chart_line", "fais une courbe", "Ventes!C3:F15", "edit", {"ops": {"add_chart"}}),
+    ("s_clean", "nettoie ça", "Ventes!A4:D15", "edit", {"ops": {"clean"}, "range": "Ventes!"}),
+    ("s_errors", "trouve les erreurs ici", "Ventes!F4:H15", "audit", {}),
+    ("s_fix_here", "corrige les erreurs ici", "Ventes!F4:F16", "edit", {"ops": {"set_formula"}, "range": "Ventes!F"}),
+    ("s_analyse", "analyse", "Ventes!B4:F15", "query", {}),
+    ("s_words_win", "mets la colonne CA en euros", "Ventes!B4:B6", "edit", {"ops": {"number_format"}, "range": "Ventes!F4"}),
+    ("s_none_thanks", "merci", "Ventes!B4:D15", "none", {}),
+    ("s_none_mail", "écris un mail à Paul", "Ventes!B4:D15", "none", {}),
+]  # fmt: skip
