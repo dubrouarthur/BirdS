@@ -29,6 +29,7 @@ CANVAS_MAX_TOKENS = 2200  # a 8-slide deck in the text format is about 900 token
 # made beside it (live 28/11/2026: « tableau de bord des ventes » → make_chart, « page météo » → get_weather, and the
 # model answered in the chat instead of writing the page)
 CODE_TOOLS = frozenset({"web_search", "read_page", "read_file"})
+RESEARCH_TOOLS = frozenset({"lookup_entity", "web_search", "read_page"})  # agent._ground's lookups
 CODE_MAX_TOKENS = 3200  # a page adapted from a kit template (index.html, style.css, script.js): up to ~2800
 IMAGE_SECONDS = 20.0
 IMAGE_LIMIT = 8  # a deck: the cover and up to seven slides (searches are cached, the time is capped)
@@ -900,8 +901,15 @@ def describe(canvas: dict | None, lang: str = "fr") -> str:
             "sheet": "tableau" if fr else "sheet"}.get(kind, kind)  # fmt: skip
     head = f"{name} « {str(doc.get('title') or '')[:60]} » v{canvas.get('version') or 1}"
     if kind == "code":
-        names = ", ".join(f["name"] for f in codefiles.files_of(doc))[:120]
-        return f"{head} ({names})"
+        files = codefiles.files_of(doc)
+        names = ", ".join(f["name"] for f in files)[:120]
+        h = codefiles.hints(files)
+        if not h.get("web"):
+            return f"{head} ({names})"
+        # a web page: said so (its next steps are a page's: a gallery, a section, a palette — never a mail)
+        n = int(h.get("pictures") or 0)
+        pics = (f", {n} image{'s' if n > 1 else ''}" if fr else f", {n} picture{'s' if n > 1 else ''}") if n else ""
+        return f"{head} ({names}) — {'page web' if fr else 'web page'}{pics}"
     if kind == "sheet":
         # its columns, rows and first labels, so that the next steps are a sheet's (fill it, a column, a chart)
         cols, rows = _sheet(doc)
@@ -1237,9 +1245,11 @@ def cover_plan(words: str, doc: dict, aid: str, ver: int, lang: str) -> Plan | N
 
 
 def _picture_ask(words: str) -> bool:
+    """The words speak of the open page's pictures: more of them, another one, or none (« pas d'images », « je ne
+    veux pas d'images »: review 04/12/2026, they went to the chat as a plain answer)."""
     from . import codemedia
 
-    return codemedia.wants(words)
+    return codemedia.wants(words) or bool(codemedia.edit_hint(words))
 
 
 def direct_plan(kind: str, aid: str, doc: dict, ver: int, ops: list[dict], what: str, lang: str) -> Plan:
@@ -1606,7 +1616,7 @@ def sink_for(captured: list[dict]):
 
 def derive_agent(agent, hooks, sink, hide: tuple[str, ...] = (), max_tokens: int = CANVAS_MAX_TOKENS,
                  keep_only: set[str] | None = None, kind: str = "", mode: str = "create", base=None,
-                 redo=None):  # fmt: skip
+                 redo=None, research=None):  # fmt: skip
     """A copy of the turn's agent for a canvas turn: same model, network and limits, a larger answer budget,
     the file tools captured by ``sink`` and the ``hide`` tools left out of the tool block. ``mode`` and ``base``
     (the version being edited): research before writing reuses its subject and never re-audits what it held."""
@@ -1615,6 +1625,11 @@ def derive_agent(agent, hooks, sink, hide: tuple[str, ...] = (), max_tokens: int
     cfg = dataclasses.replace(agent.cfg, max_tokens=max(agent.cfg.max_tokens, max_tokens))
     if keep_only is not None:  # nor pre-called by the harness (a widget prefill checks the allowlist)
         cfg.allowed_tools = tuple(t for t in cfg.allowed_tools if t in keep_only)
+    if research is not None and mode == "create":
+        # a new web page about a real subject (codekit's ``subject``): researched before writing by the harness
+        # (agent._ground), with the deployment's research tools, never offered to the model writing the page
+        cfg.canvas_research = research
+        cfg.canvas_research_tools = tuple(t for t in agent.cfg.allowed_tools if t in RESEARCH_TOOLS)
     cfg.canvas_sink = sink  # read by the file tools (tools/files.py) and by the agent's file reminders
     cfg.canvas_kind = kind  # read by the task plan (plan.for_canvas): the canvas is the deliverable
     cfg.canvas_mode = mode  # create | patch | …: an edit never researches a new subject (agent._ground)

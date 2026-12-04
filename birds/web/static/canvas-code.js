@@ -390,12 +390,25 @@ export function withAssets(html, assets) {
 }
 
 /** CREDITS.md of the .zip: author, licence and source of each picture (the page's footer says the same). */
+/** The Creative Commons page of a licence named (« CC BY-SA 4.0 », « CC0 », « Domaine public »), or "" (codemedia.deed). */
+export function licenceDeed(licence, en = false) {
+  const t = String(licence || "");
+  const suffix = en ? "deed.en" : "deed.fr";
+  if (/\bCC0\b|\bCC\s*zero\b/i.test(t)) return `https://creativecommons.org/publicdomain/zero/1.0/${suffix}`;
+  if (/domaine\s+public|public\s+domain|\bPDM\b/i.test(t)) return `https://creativecommons.org/publicdomain/mark/1.0/${suffix}`;
+  const m = /\bCC[\s-]*BY((?:[\s-]*(?:NC|SA|ND))*)(?:[\s-]*(\d\.\d))?/i.exec(t);
+  if (!m) return "";
+  const kind = "by" + ((m[1] || "").match(/NC|SA|ND/gi) || []).map((x) => "-" + x.toLowerCase()).join("");
+  return `https://creativecommons.org/licenses/${kind}/${m[2] || "4.0"}/${suffix}`;
+}
+
 export function creditsFile(doc, en = false) {
   const rows = [];
   for (const [name, id] of assetNames(doc)) {
     const m = doc.media[id] || {};
     const lic = m.licence && !String(m.credit || "").includes(m.licence) ? ` (${m.licence})` : "";
-    rows.push(`- \`${name}\` — ${m.alt || ""} — ${m.credit || ""}${lic}${m.source ? ` — ${m.source}` : ""}`);
+    const url = licenceDeed(m.licence || m.credit, en);
+    rows.push(`- \`${name}\` — ${m.alt || ""} — ${m.credit || ""}${lic}${m.source ? ` — ${m.source}` : ""}${url ? ` — ${url}` : ""}`);
   }
   if (!rows.length) return null;
   const head = en ? "# Picture credits" : "# Crédits des images";

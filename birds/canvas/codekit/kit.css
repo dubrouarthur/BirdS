@@ -380,6 +380,34 @@ textarea {
   width: 70%;
   height: auto;
 }
+/* photos de la page (fichiers images/… trouvés par Bird, sous licence libre) : l'image du haut et la galerie */
+.hero-media {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: calc(var(--radius) + 6px);
+  background: var(--surface);
+}
+.gallery {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
+}
+/* une seule photo : large, jamais une vignette seule à gauche */
+.gallery.one {
+  grid-template-columns: minmax(0, 40rem);
+}
+.gallery img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 3 / 2;
+  object-fit: cover;
+  border-radius: var(--radius);
+  background: var(--surface);
+}
 figure {
   margin: 0;
 }

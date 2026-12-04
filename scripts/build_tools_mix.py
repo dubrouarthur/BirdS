@@ -2682,9 +2682,17 @@ def canvas_records(seed: int = 0, heldout_share: float = 0.15) -> dict:
 # ---------------------------------------------------------------- the code kit picker (birds/canvas/codekit)
 # (template id, lang, phrasings with {slots}, the choice). The exact prompt (codekit.messages, the rules' hint
 # included) and the JSON choice as the one assistant turn; router_data.CODEKIT_CASES never reach train.
+# a slot value is the words, or (the words, the subject to research: codekit's ``subject``)
 CK_SLOTS = {
-    "animal": ["les lycaons", "les manchots empereurs", "le lynx boréal", "les abeilles", "les loutres", "le hérisson",
-               "les orques", "le panda roux"],
+    "animal": [("les lycaons", "Lycaon"), ("les manchots empereurs", "Manchot empereur"), ("le lynx boréal",
+               "Lynx boréal"), ("les abeilles", "Abeille"), ("les loutres", "Loutre"), ("le hérisson", "Hérisson"),
+               ("les orques", "Orque"), ("le panda roux", "Panda roux")],
+    # real places, some typed without their capital (live 04/12/2026: « un mini-site sur biarritz avec des images »)
+    "place": [("biarritz", "Biarritz"), ("Saint-Malo", "Saint-Malo"), ("la dune du Pilat", "Dune du Pilat"),
+              ("le Mont-Saint-Michel", "Mont-Saint-Michel"), ("annecy", "Annecy"), ("les gorges du Verdon",
+              "Gorges du Verdon"), ("Carcassonne", "Carcassonne"), ("la baie de Somme", "Baie de Somme")],
+    "place_en": [("Biarritz", "Biarritz"), ("Edinburgh", "Edinburgh"), ("the Grand Canyon", "Grand Canyon"),
+                 ("Mont Saint-Michel", "Mont-Saint-Michel"), ("lisbon", "Lisbon")],
     "shop": ["une boulangerie", "un fleuriste", "une librairie de quartier", "un atelier de vélos", "une crèche",
              "un cabinet d'architectes"],
     "item": ["un sac à dos", "une lampe de bureau", "un vélo pliant", "une théière", "un casque audio"],
@@ -2693,8 +2701,25 @@ CK_SLOTS = {
     "job": ["un illustrateur", "une architecte", "un développeur web", "une céramiste"],
 }  # fmt: skip
 CK_TEMPLATES = [
+    # a page about a real animal or place: photos of it (Bird chooses them) and its research before writing
     ("ck_minisite", "fr", ["Fais un minisite sur {animal}", "Crée un petit site pour présenter {animal}",
-                           "Un mini-site pour découvrir {animal}"], {"template": "minisite"}),
+                           "Un mini-site pour découvrir {animal}"],
+     {"template": "minisite", "images": True, "subject": "animal"}),
+    ("ck_minisite_photos", "fr", ["Crée un mini-site sur {place} avec des images", "Fais un petit site sur {place}, "
+                                  "avec des photos", "Un minisite pour découvrir {place} avec quelques photos"],
+     {"template": "minisite", "patterns": ["gallery"], "images": True, "subject": "place"}),
+    ("ck_place", "fr", ["Fais un site sur {place}", "Crée une page web qui présente {place}"],
+     {"template": "minisite", "images": True, "subject": "place"}),
+    ("ck_minisite_noimg", "fr", ["Un mini-site sur {animal} sans photos", "Fais un minisite sur {place}, sans images",
+                                 "Fais un site sur {place} sans les photos", "Un minisite sur {animal}, pas d'images"],
+     {"template": "minisite", "images": False, "subject": "animal|place"}),
+    ("ck_landing_photos", "fr", ["Crée un site vitrine pour {shop} avec des photos",
+                                 "Fais une landing page pour {shop}, avec des images"],
+     {"template": "landing", "images": True}),
+    ("ck_portfolio_noimg", "fr", ["Fais le portfolio de {job}, sans images"], {"template": "portfolio"}),
+    ("ck_place_en", "en", ["Build a mini-site about {place_en} with pictures", "Make a small website about "
+                           "{place_en}, with photos"],
+     {"template": "minisite", "patterns": ["gallery"], "images": True, "subject": "place_en"}),
     ("ck_landing", "fr", ["Crée un site vitrine pour {shop}", "Fais une landing page pour {shop}",
                           "Code la page d'accueil du site de {shop}"], {"template": "landing"}),
     ("ck_pricing", "fr", ["Fais une page de tarifs pour {shop} avec un interrupteur mensuel / annuel"],
@@ -2750,17 +2775,30 @@ def codekit_records(seed: int = 0, heldout_share: float = 0.12) -> dict:
             "template": choice["template"],
             "patterns": choice.get("patterns", []),
             "apis": choice.get("apis", []),
+            "images": choice.get("images", False),
+            "subject": "",
         }
         got, why = K.check(target)
         assert got == target, (tid, why, got)
         for _ in range(12):
-            text = re.sub(r"\{(\w+)\}", lambda m: rng.choice(CK_SLOTS[m.group(1)]), rng.choice(phrasings))
+            said: dict[str, str] = {}
+
+            def fill(m, said=said):
+                v = rng.choice(CK_SLOTS[m.group(1)])
+                words, subject = v if isinstance(v, tuple) else (v, "")
+                said[m.group(1)] = subject
+                return words
+
+            text = re.sub(r"\{(\w+)\}", fill, rng.choice(phrasings))
             if R.fold(text) in seen or R.fold(text) in banned:
                 continue
             seen.add(R.fold(text))
             split = "eval" if tid in held else "train"
+            label = dict(target, subject=next((said[k] for k in str(choice.get("subject") or "").split("|")
+                                               if said.get(k)), ""))  # fmt: skip
+            assert K.check(label)[0] == label, (tid, label)
             msgs = K.messages(text, lang=lang) + [{"role": "assistant", "content": json.dumps(
-                target, ensure_ascii=False, separators=(",", ":"))}]  # fmt: skip
+                label, ensure_ascii=False, separators=(",", ":"))}]  # fmt: skip
             out[split].append({"id": f"{SOURCE}-{split}-k{len(out[split]):06d}", "source": SOURCE, "license": LICENSE,
                                "lang": lang, "task": "codekit", "thinking": False, "messages": msgs,
                                "template": tid})  # fmt: skip

@@ -889,7 +889,10 @@ def test_static_payload_budget():
     # with decks-docs-quality merged on top of the placeholder guard (04/12/2026: one named citation chip): measured 3545484
     # with the decks and documents quality merged on top (one citation chip, its tip above the slide; 04/12/2026):
     # measured 3642281
-    assert total < 3645000, f"static payload is {total} bytes"
+    # a web page's picture chips first (« Changer l'image du haut », « Ajouter une galerie ») and every page hint
+    # kept on the turn (canvasRef), 04/12/2026: measured 3294424
+    # with the mini-site pictures merged on top (04/12/2026): measured 3645025
+    assert total < 3650000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
