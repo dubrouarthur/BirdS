@@ -413,6 +413,11 @@ def chart_from_result(res: dict, lang: str = "fr", source: str = "analysis", sou
             spec["annotations"] = [{"kind": "max", "label": ""}, {"kind": "min", "label": ""}]
         if kind == "share":
             spec["alts"] = ["donut", "pie", "hbar", "bar"]
+    if (res.get("query") or {}).get("measures") and spec.get("type") not in ("table", "kpi"):
+        # « Heures par catégorie »: night, IFR, PIC, dual… overlap (a night flight is PIC too), so no share of a whole
+        if spec["type"] in ("donut", "pie"):
+            spec["type"] = "hbar"
+        spec["alts"] = [t for t in spec.get("alts") or [] if t not in ("donut", "pie")] or [spec["type"]]
     spec["source"] = source
     if source_label:
         spec["source_label"] = _clean(source_label, 80)

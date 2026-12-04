@@ -158,6 +158,8 @@ def _xlsx_rows(path: Path) -> tuple[list[list], dict]:
                     from birds.harness.workbook.numfmt import from_serial
 
                     v = from_serial(v)
+        if isinstance(v, int | float) and not isinstance(v, bool) and v >= 0 and _time_fmt(s.fmts.get((r, c))):
+            v = _clock_text(v)  # « h:mm », « [h]:mm »: a day fraction shown « 1:25 », typed as hours by the profile
         grid[r - 1][c - 1] = v
     used = max((m.cols for m in s.merged), default=0)
     for m in s.merged:  # a merged cell's value fills the whole range (headers spanning)...
@@ -174,6 +176,24 @@ def _xlsx_rows(path: Path) -> tuple[list[list], dict]:
     if computed:
         meta["computed"] = computed  # formula values computed by Bird (the file had no cached value)
     return grid, meta
+
+
+def _time_fmt(fmt) -> bool:
+    """« h:mm », « [h]:mm:ss », « mm:ss », « hh:mm AM/PM »: a time or a duration, no day, month or year."""
+    if not fmt or fmt in ("General", "@"):
+        return False
+    body = re.sub(r'"[^"]*"|\\.', "", str(fmt).split(";")[0]).lower()
+    elapsed = re.search(r"\[(?:h+|m+|s+)\]", body)
+    body = re.sub(r"\[[^\]]*\]", "", body)
+    return bool((elapsed or re.search(r"[hs]", body)) and not re.search(r"[dy#]", body) and ":" in body)
+
+
+def _clock_text(days: float) -> str:
+    """A day fraction as « H:MM » (« H:MM:SS » when seconds count): 0.0590… is « 1:25 », 1.25 is « 30:00 »."""
+    secs = round(float(days) * 86400)
+    h, rest = divmod(secs, 3600)
+    m, sec = divmod(rest, 60)
+    return f"{h}:{m:02d}:{sec:02d}" if sec else f"{h}:{m:02d}"
 
 
 def _date_fmt(fmt) -> bool:
@@ -299,10 +319,16 @@ def read_table(path: Path | str, name: str | None = None) -> Table:
     if suffix in (".xlsx", ".xlsm"):
         grid, meta = _xlsx_rows(p)
         return _shape(grid, name, meta)
+    from birds.harness.textcodec import doubtful, looks_binary
+
     raw = p.read_bytes()[:20_000_000]
     text, enc = _decode(raw)
+    if looks_binary(raw, text):  # a ZIP, an image or random bytes renamed « .csv »: never a card of mojibake
+        raise TableError("this file is not a text table (binary content)")
     t = read_text_table(text, name)
     t.meta["encoding"] = enc
+    if enc in ("windows-1252", "latin-1") and doubtful(text):
+        t.meta["encoding_doubt"] = True  # the card says the encoding is a guess
     return t
 
 

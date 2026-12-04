@@ -250,23 +250,23 @@ export const busyImages = () =>
 
 // ------------------------------------------------------------------ documents (conversation-wide)
 
-/** The share of a text made of Latin-script characters (a UTF-16 guess that gives CJK-looking noise is wrong). */
-function latinShare(text) {
-  if (!text) return 0;
-  let ok = 0;
-  for (const ch of text) {
-    const c = ch.codePointAt(0);
-    if (c < 0x250 || (c >= 0x2000 && c <= 0x20cf) || c === 0xfeff || c === 0x2116) ok++;
-  }
-  return ok / [...text].length;
+/** Whether a wide (UTF-16 / UTF-32) reading is real text in any script (Latin, Cyrillic, Greek, CJK): no control
+ *  character but tab and line ends, (almost) no U+FFFD, private-use or unassigned code point; ``strict`` (the bytes
+ *  are valid UTF-8 too): not one. As _plausible in birds/harness/textcodec.py. */
+function plausible(text, strict) {
+  const t = text.slice(0, 4000);
+  if (!t) return false;
+  const bad = (t.match(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\ufffd]|\p{Co}|\p{Cn}|\p{Cs}/gu) || []).length;
+  return strict ? bad === 0 : bad <= 0.01 * t.length;
 }
 
-/** "utf-16le" / "utf-16be" / "utf-32le" / "utf-32be" for BOM-less wide text, from where its NUL bytes are. */
+/** "utf-16le" / "utf-16be" / "utf-32le" / "utf-32be" for BOM-less wide text, from where its NUL bytes are (Latin
+ *  text is half NULs; Cyrillic or CJK has them at its ASCII only, always on the same side). */
 function nulGuess(b) {
   const s = b.subarray(0, 8192);
   let nuls = 0;
   for (const x of s) if (x === 0) nuls++;
-  if (s.length < 4 || nuls < 0.2 * s.length) return null;
+  if (s.length < 4 || nuls < Math.max(2, 0.02 * s.length)) return null;
   const quads = Math.floor(s.length / 4);
   if (quads >= 2) {
     let le = 0;
@@ -281,9 +281,8 @@ function nulGuess(b) {
   let even = 0;
   let odd = 0;
   for (let i = 0; i < s.length; i++) if (s[i] === 0) i % 2 ? odd++ : even++;
-  const pairs = Math.floor(s.length / 2);
-  if (odd >= 0.6 * pairs && odd >= 4 * Math.max(1, even)) return "utf-16le";
-  if (even >= 0.6 * pairs && even >= 4 * Math.max(1, odd)) return "utf-16be";
+  if (odd >= 0.9 * nuls && odd >= Math.max(2, 4 * even)) return "utf-16le";
+  if (even >= 0.9 * nuls && even >= Math.max(2, 4 * odd)) return "utf-16be";
   return null;
 }
 
@@ -297,19 +296,54 @@ function utf32(b, little) {
   return out;
 }
 
-const tidy = (text) => text.replace(/\0/g, "").replace(/^﻿/, "").normalize("NFC");
+/** No NUL (and, when there were, no U+FFFD left by a UTF-16 BOM read as UTF-8), no BOM, NFC: as _tidy in
+ *  birds/harness/textcodec.py. */
+function tidy(text) {
+  let t = text || "";
+  if (t.includes("\0")) {
+    t = t.replace(/\0/g, "");
+    const lead = t.length - t.replace(/^\ufffd+/, "").length;
+    if ([1, 2, 4].includes(lead)) t = t.slice(lead);
+  }
+  return t.replace(/^\ufeff/, "").normalize("NFC");
+}
+
+/** CP1252 code points 0x80-0x9F back to their byte (the other characters up to U+00FF are their own byte). */
+const CP1252 = { 0x20ac: 0x80, 0x201a: 0x82, 0x192: 0x83, 0x201e: 0x84, 0x2026: 0x85, 0x2020: 0x86, 0x2021: 0x87,
+  0x2c6: 0x88, 0x2030: 0x89, 0x160: 0x8a, 0x2039: 0x8b, 0x152: 0x8c, 0x17d: 0x8e, 0x2018: 0x91, 0x2019: 0x92,
+  0x201c: 0x93, 0x201d: 0x94, 0x2022: 0x95, 0x2013: 0x96, 0x2014: 0x97, 0x2dc: 0x98, 0x2122: 0x99, 0x161: 0x9a,
+  0x203a: 0x9b, 0x153: 0x9c, 0x17e: 0x9e, 0x178: 0x9f };
+
+/** A UTF-16 text read as 8-bit and saved again as UTF-8 (« ÿþD\0a\0t\0e\0 »): its bytes recovered and read
+ *  again, as clean_text in birds/harness/textcodec.py; null when it is not that. */
+function recovered(text) {
+  let nul = 0;
+  for (const ch of text) if (ch === "\0") nul++;
+  if (!text || nul < 0.2 * text.length) return null;
+  const out = new Uint8Array(text.length);
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    const byte = c <= 0xff ? c : CP1252[c];
+    if (byte === undefined) return null;
+    out[i] = byte;
+  }
+  const again = decodeText(out, false);
+  return again.wide ? again.text : null;
+}
 
 /** The text of a file's bytes whatever its encoding, as birds/harness/textcodec.py reads it: a BOM (UTF-8, UTF-16,
  *  UTF-32), BOM-less UTF-16 / UTF-32 (its NUL bytes), strict UTF-8, else Windows-1252. NFC, no BOM, no NUL. */
-export function decodeText(bytes) {
+export function decodeText(bytes, again = true) {
   const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || []);
   const dec = (enc, part, fatal = false) => new TextDecoder(enc, { fatal }).decode(part);
   const at = (...xs) => xs.every((x, i) => b[i] === x);
-  if (at(0xff, 0xfe, 0, 0)) return tidy(utf32(b.subarray(4), true));
-  if (at(0, 0, 0xfe, 0xff)) return tidy(utf32(b.subarray(4), false));
-  if (at(0xef, 0xbb, 0xbf)) return tidy(dec("utf-8", b.subarray(3)));
-  if (at(0xff, 0xfe)) return tidy(dec("utf-16le", b.subarray(2)));
-  if (at(0xfe, 0xff)) return tidy(dec("utf-16be", b.subarray(2)));
+  const wideOut = (text) => (again ? tidy(text) : { text: tidy(text), wide: true });
+  const out = (text) => (again ? tidy(text) : { text: tidy(text), wide: false });
+  if (at(0xff, 0xfe, 0, 0)) return wideOut(utf32(b.subarray(4), true));
+  if (at(0, 0, 0xfe, 0xff)) return wideOut(utf32(b.subarray(4), false));
+  if (at(0xef, 0xbb, 0xbf)) return out(dec("utf-8", b.subarray(3)));
+  if (at(0xff, 0xfe)) return wideOut(dec("utf-16le", b.subarray(2)));
+  if (at(0xfe, 0xff)) return wideOut(dec("utf-16be", b.subarray(2)));
   let utf8 = null;
   try {
     utf8 = dec("utf-8", b, true);
@@ -321,10 +355,10 @@ export function decodeText(bytes) {
     const text = wide.startsWith("utf-32")
       ? utf32(b, wide === "utf-32le")
       : dec(wide, b.subarray(0, b.length - (b.length % 2)));
-    // ASCII in UTF-16 is valid UTF-8 too: then not one character may look foreign
-    if (latinShare(text.slice(0, 4000)) >= (utf8 !== null ? 1 : 0.95)) return tidy(text);
+    // ASCII in UTF-16 is valid UTF-8 too: then not one character may be odd
+    if (plausible(text, utf8 !== null)) return wideOut(text);
   }
-  if (utf8 !== null) return tidy(utf8);
+  if (utf8 !== null) return out((again && recovered(utf8)) || utf8);
   // nearly UTF-8 (a large export with one stray byte): keep every accent, the stray byte becomes U+FFFD; Windows-1252
   // only when the invalid bytes are the accents themselves
   const loose = dec("utf-8", b);
@@ -334,11 +368,11 @@ export function decodeText(bytes) {
     if (ch === "\uFFFD") bad += 1;
     else if (ch.codePointAt(0) > 127) good += 1;
   }
-  if (good >= 4 * bad) return tidy(loose);
+  if (good >= 4 * bad) return out(loose);
   try {
-    return tidy(dec("windows-1252", b));
+    return out(dec("windows-1252", b));
   } catch {
-    return tidy(dec("latin1", b));
+    return out(dec("latin1", b));
   }
 }
 

@@ -24,19 +24,25 @@ _BOMS = (  # longest first: the UTF-32 LE BOM starts with the UTF-16 LE one
 )
 
 
-def _latin_share(text: str) -> float:
-    """The share of characters a Latin-script text is made of (letters up to U+024F, punctuation, digits, spaces,
-    common symbols): a UTF-16 guess that gives CJK-looking noise is a wrong guess."""
-    if not text:
-        return 0.0
-    ok = sum(1 for ch in text if ord(ch) < 0x250 or 0x2000 <= ord(ch) <= 0x20CF or ch in "﻿№")
-    return ok / len(text)
+def _plausible(text: str, strict: bool) -> bool:
+    """Whether a wide (UTF-16 / UTF-32) reading gives real text, whatever its script (Latin, Cyrillic, Greek, CJK):
+    no control character but tab and line ends, (almost) no U+FFFD, lone surrogate, private-use or unassigned code
+    point. ``strict`` (the bytes are valid UTF-8 too, so either reading could be right): not one."""
+    t = text[:4000]
+    if not t:
+        return False
+    bad = sum(1 for ch in t if (ch < " " and ch not in "\t\r\n") or ch == "\x7f" or ch == "\ufffd"
+              or unicodedata.category(ch) in ("Cs", "Co", "Cn"))  # fmt: skip
+    return bad == 0 if strict else bad <= 0.01 * len(t)
 
 
 def _nul_guess(raw: bytes) -> str | None:
-    """'utf-16-le' / 'utf-16-be' / 'utf-32-le' / 'utf-32-be' for BOM-less wide text, from where its NUL bytes are."""
+    """'utf-16-le' / 'utf-16-be' / 'utf-32-le' / 'utf-32-be' for BOM-less wide text, from where its NUL bytes are.
+    Latin text in UTF-16 is half NULs; Cyrillic or CJK has NULs only at its ASCII (« ; », digits, line ends), but
+    always on the same side: that is the evidence, and ``_plausible`` checks the reading."""
     s = raw[:SAMPLE]
-    if len(s) < 4 or s.count(0) < 0.2 * len(s):
+    nuls = s.count(0)
+    if len(s) < 4 or nuls < max(2, 0.02 * len(s)):
         return None
     n4 = len(s) // 4 * 4
     if n4 >= 8:
@@ -49,12 +55,48 @@ def _nul_guess(raw: bytes) -> str | None:
             return "utf-32-be"
     even = sum(1 for i in range(0, len(s) - 1, 2) if s[i] == 0)
     odd = sum(1 for i in range(1, len(s), 2) if s[i] == 0)
-    pairs = len(s) // 2
-    if odd >= 0.6 * pairs and odd >= 4 * max(1, even):
+    if odd >= 0.9 * nuls and odd >= max(2, 4 * even):
         return "utf-16-le"
-    if even >= 0.6 * pairs and even >= 4 * max(1, odd):
+    if even >= 0.9 * nuls and even >= max(2, 4 * odd):
         return "utf-16-be"
     return None
+
+
+# a legacy East Asian encoding read as Windows-1252 is mostly accented noise: tried strictly, kept when CJK
+_LEGACY = ("cp932", "gb18030", "big5", "euc_kr")
+
+
+def _cjk_share(text: str) -> float:
+    wide = [ch for ch in text if ord(ch) > 0x7F and not ch.isspace()]
+    if not wide:
+        return 0.0
+    cjk = sum(1 for ch in wide if 0x3000 <= ord(ch) <= 0x9FFF or 0xAC00 <= ord(ch) <= 0xD7AF or
+              0xFF00 <= ord(ch) <= 0xFFEF)  # fmt: skip
+    return cjk / len(wide)
+
+
+def doubtful(text: str) -> bool:
+    """A Windows-1252 / Latin-1 reading that does not look like a Western text (many C1 controls, more symbols than
+    accented letters): the encoding is a guess, the data card says so."""
+    t = text[:20000]
+    high = [ch for ch in t if ord(ch) > 0x7F]
+    if len(high) < 8:
+        return False
+    letters = sum(1 for ch in high if ch.isalpha() and 0xC0 <= ord(ch) <= 0x17F)
+    return letters < 0.6 * len(high)
+
+
+def looks_binary(raw: bytes, text: str | None = None) -> bool:
+    """A file that is not text at all (a ZIP, an image, a PDF renamed « .csv », random bytes): never a table."""
+    head = bytes(raw[:8])
+    if head.startswith((b"PK\x03\x04", b"\x89PNG", b"%PDF", b"GIF8", b"\xff\xd8\xff", b"\x1f\x8b", b"7z\xbc\xaf",
+                        b"Rar!", b"\xd0\xcf\x11\xe0", b"BZh", b"\x00\x00\x01\x00", b"RIFF", b"OggS", b"ID3")):  # fmt: skip
+        return True
+    t = (text if text is not None else decode_bytes(raw)[0])[:20000]
+    if not t:
+        return False
+    bad = sum(1 for ch in t if (ch < " " and ch not in "\t\r\n\f") or 0x80 <= ord(ch) <= 0x9F or ch == "\ufffd")
+    return bad > 0.01 * len(t)
 
 
 def decode_bytes(raw: bytes, _again: bool = True) -> tuple[str, str]:
@@ -67,14 +109,14 @@ def decode_bytes(raw: bytes, _again: bool = True) -> tuple[str, str]:
     wide = _nul_guess(raw)
     if wide:
         text = raw[: len(raw) - len(raw) % (4 if "32" in wide else 2)].decode(wide, errors="replace")
-        # ASCII in UTF-16 is valid UTF-8 too (NUL is a character): then not one character may look foreign, so a
-        # UTF-8 text holding NULs (UTF-16 read with replacement, saved again) is never taken for UTF-16
+        # ASCII in UTF-16 is valid UTF-8 too (NUL is a character): then not one character may be odd, so a UTF-8
+        # text holding NULs (UTF-16 read with replacement, saved again) is never taken for UTF-16
         try:
             raw.decode("utf-8")
-            need = 1.0
+            strict = True
         except UnicodeDecodeError:
-            need = 0.95
-        if _latin_share(text[:4000]) >= need:
+            strict = False
+        if _plausible(text, strict):
             return _tidy(text), wide[:6]
     try:
         text = raw.decode("utf-8")
@@ -83,9 +125,18 @@ def decode_bytes(raw: bytes, _again: bool = True) -> tuple[str, str]:
     except UnicodeDecodeError:
         pass
     try:
-        return _tidy(raw.decode("cp1252")), "windows-1252"
+        text, enc = raw.decode("cp1252"), "windows-1252"
     except UnicodeDecodeError:
-        return _tidy(raw.decode("latin-1")), "latin-1"
+        text, enc = raw.decode("latin-1"), "latin-1"
+    if doubtful(text):  # Shift-JIS, GBK, Big5, EUC-KR: accented noise in 8-bit, read right when strictly valid
+        for codec in _LEGACY:
+            try:
+                other = raw.decode(codec)
+            except UnicodeDecodeError:
+                continue
+            if _cjk_share(other) >= 0.7 and _plausible(other, strict=False):
+                return _tidy(other), codec.replace("_", "-")
+    return _tidy(text), enc
 
 
 def clean_text(text: str) -> str:
@@ -127,4 +178,4 @@ def read_text(path: Path | str, limit: int | None = None) -> str:
     return decode_bytes(raw)[0]
 
 
-__all__ = ["clean_text", "decode_bytes", "read_text"]
+__all__ = ["clean_text", "decode_bytes", "doubtful", "looks_binary", "read_text"]

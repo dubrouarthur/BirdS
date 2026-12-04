@@ -555,4 +555,6 @@ def result_numbers(res: dict) -> list[float]:
             out.append(float(res[k]))
     out.extend(float(v) for v in res.get("totals") or [] if isinstance(v, int | float))
     out.extend(float(v) for v in (res.get("stats") or {}).values() if isinstance(v, int | float))
+    for b in res.get("breakdowns") or []:  # « 177 h 05 », then by aircraft, by year, by kind (hooks.breakdowns)
+        out.extend(result_numbers(b))
     return out

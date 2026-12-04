@@ -321,6 +321,45 @@ def logbook() -> None:
     (HERE / LOGBOOK_NAMES["cp1252"]).write_bytes(text.encode("cp1252"))
 
 
+LOGBOOK_XLSX = "carnet_vol_synthetique.xlsx"
+
+
+def logbook_xlsx() -> None:
+    """The same synthetic logbook as an Excel workbook: dates as dates, departure and arrival times « hh:mm » (times
+    of day), every duration an Excel day fraction formatted « [h]:mm » (as a logbook or a timesheet keeps them)."""
+    import openpyxl
+
+    rows, _ = logbook_rows()
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Vols"
+    ws.append(LOGBOOK_COLUMNS)
+    clock = {LOGBOOK_COLUMNS.index(c) for c in ("Heure Départ", "Heure Arrivée")}
+    for r in rows:
+        out: list = []
+        for j, v in enumerate(r):
+            if v and j in (0, 19):
+                out.append(dt.datetime.strptime(v, "%d/%m/%Y"))
+            elif v and len(v) == 5 and v[2] == ":" and v.replace(":", "").isdigit():
+                h, m = int(v[:2]), int(v[3:])
+                out.append(dt.time(h, m) if j in clock else (h * 60 + m) / 1440)
+            elif v.isdigit():
+                out.append(int(v))
+            else:
+                out.append(v or None)
+        ws.append(out)
+        k = ws.max_row
+        for j, v in enumerate(out):
+            if isinstance(v, dt.datetime):
+                ws.cell(row=k, column=j + 1).number_format = "dd/mm/yyyy"
+            elif isinstance(v, dt.time):
+                ws.cell(row=k, column=j + 1).number_format = "hh:mm"
+            elif isinstance(v, float):
+                ws.cell(row=k, column=j + 1).number_format = "[h]:mm"
+    wb.properties.created = wb.properties.modified = dt.datetime(2026, 12, 4)
+    wb.save(HERE / LOGBOOK_XLSX)
+
+
 def timesheet() -> None:
     """SYNTHETIC DATA ONLY: a team's timesheet with durations written « 7h30 », « 7,5 » and « 0:45 »."""
     random.seed(77)
@@ -408,4 +447,5 @@ if __name__ == "__main__":
     classeur_macros()
     classeur_pertes()
     logbook()
+    logbook_xlsx()
     timesheet()

@@ -305,3 +305,165 @@ def test_duration_eval_cases_are_sound_and_the_rules_hold():
             if gold and gold.get(k):
                 f.col(gold[k])  # every column named by a case exists
     assert ok >= 10  # measured 04/12/2026: 1/10 before (hours read as text), 10/10 after
+
+
+# ---------------------------------------------------------------- review of 04/12/2026: what else can go wrong
+
+
+def test_an_excel_logbook_adds_up_its_hours(tmp_path):
+    """« h:mm » cells come back as day fractions, « [h]:mm » past 24 h as a duration: both are hours."""
+    f = frame_of(read_table(DATA / MF.LOGBOOK_XLSX))
+    total = f.col("Temps Total")
+    assert total.unit == "h" and sum(v for v in total.values if v) == pytest.approx(TOTAL_H, abs=1e-6)
+    assert f.col("Heure Départ").clock and f.col("Heure Arrivée").clock
+    res = run_query(f, rule_plan(f, "Analyse mon total d'heures de vol", None)["query"])
+    assert explain(res, "fr", NAME).startswith("**Temps Total** : 177 h 05 sur 121 vols.")
+    import datetime as dt
+
+    import openpyxl
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(["Date", "Appareil", "Temps Total"])
+    for i in range(30):
+        ws.append([dt.datetime(2025, 1 + i % 12, 1 + i % 27), "DR400", dt.time(1, 25)])
+        ws.cell(row=ws.max_row, column=3).number_format = "h:mm"
+    ws.append([dt.datetime(2025, 5, 5), "DR400", dt.timedelta(hours=30)])
+    ws.cell(row=ws.max_row, column=3).number_format = "[h]:mm"
+    wb.save(tmp_path / "vols.xlsx")
+    f = frame_of(read_table(tmp_path / "vols.xlsx"))
+    res = run_query(f, {"op": "aggregate", "measure": "Temps Total", "agg": "sum"})
+    assert fmt_duration(res["scalar"]) == "72 h 30"
+
+
+def _table(lines: list[str], name: str = "vols.csv"):
+    return frame_of(read_text_table("\n".join(lines), name))
+
+
+def test_times_of_day_are_never_added_up_whatever_their_header():
+    import random
+
+    random.seed(1)
+    rows = ["Date;Avion;OFF;ON;Durée"]
+    rows2 = ["Date;Avion;Bloc A;Bloc B;Vol"]  # headers that say nothing: the values (B − A = Vol) do
+    for i in range(40):
+        h, d = random.randint(7, 16), random.randint(20, 150)
+        e = h * 60 + 15 + d
+        cells = f"{i % 28 + 1:02d}/0{i % 9 + 1}/2025;F-ABC{i % 3};{h:02d}:15;{e // 60:02d}:{e % 60:02d};{d // 60}:{d % 60:02d}"
+        rows.append(cells)
+        rows2.append(cells)
+    for f, measure in ((_table(rows), "Durée"), (_table(rows2), "Vol")):
+        from birds.harness.analysis.ask import main_measure
+
+        clocks = [c.name for c in f.columns if c.clock]
+        assert len(clocks) == 2 and main_measure(f).name == measure, clocks
+        for s in suggestions(f, "fr"):
+            q = s["query"]
+            assert q.get("measure") in (None, measure) and not set(q.get("measures") or []) & set(clocks), s
+            assert s["id"] != "corr", s
+
+
+def test_decimal_hours_are_hours_only_under_a_header_that_says_so():
+    lines = ["Date;Type;Temps de vol;Total TTC"] + [
+        f"{i % 28 + 1:02d}/03/2025;DR400;{1 + (i % 7) / 4:.2f};{12 + i},50".replace(".", ",") for i in range(30)]
+    f = _table(lines)
+    assert f.col("Temps de vol").unit == "h" and f.col("Total TTC").unit != "h"
+    res = run_query(f, rule_plan(f, "Analyse mon total d'heures de vol", None)["query"])
+    assert res["unit"] == "h" and explain(res, "fr", "vols.csv").startswith("**Total Temps de vol** : ")
+
+
+def test_minutes_and_scores_are_not_hours():
+    f = _table(["Date;Chrono;Score"] + [f"0{i % 9 + 1}/05/2025;42:{i:02d};2:{i % 5}" for i in range(20)])
+    assert f.col("Chrono").unit != "h" and f.col("Score").unit != "h"
+    assert check_numbers("Score 2:10 au match", [121]) == []
+
+
+def test_a_running_total_is_never_a_part():
+    lines = (DATA / MF.LOGBOOK_NAMES["utf-8-bom"]).read_text(encoding="utf-8-sig").splitlines()
+    j = MF.LOGBOOK_COLUMNS.index("Temps Total")
+    out, run = [lines[0] + ";Total cumulé"], 0
+    for ln in lines[1:]:
+        run += _minutes(ln.split(";")[j])
+        out.append(f"{ln};{run // 60}:{run % 60:02d}")
+    f = _table(out, NAME)
+    assert f.col("Total cumulé").cumulative and not f.col("Temps Total").cumulative
+    parts = next(s for s in suggestions(f, "fr") if s["id"] == "parts")
+    assert "Total cumulé" not in parts["query"]["measures"]
+
+
+def test_hours_by_kind_offer_no_share_of_a_whole(logbook):
+    from birds.harness.analysis.charts import chart_from_result
+
+    res = run_query(logbook, {"op": "aggregate", "agg": "sum", "measures": ["Temps Nuit", "Temps IFR", "Temps CDB"]})
+    chart = chart_from_result(res, "fr", "analysis", NAME)
+    assert chart["type"] not in ("donut", "pie") and not {"donut", "pie"} & set(chart["alts"])
+
+
+def test_a_single_total_comes_with_computed_breakdowns(tmp_path):
+    (tmp_path / NAME).write_bytes((DATA / MF.LOGBOOK_NAMES["utf-16le"]).read_bytes())
+    prep = prepare(tmp_path, [NAME], "Analyse mon total d'heures de vol", "fr")
+    text = explain(prep.result, "fr", NAME)
+    lines = text.splitlines()
+    assert lines[0] == "**Temps Total** : 177 h 05 sur 121 vols."
+    assert lines[1].startswith("- Par type appareil : DR400 77 h 15") and lines[2].startswith("- Par année : 2023")
+    assert lines[3].startswith("- Par catégorie : Temps CDB")
+    assert check_numbers(text, prep.allowed + [121.0]) == []  # every breakdown figure is the file's
+    assert "Par type appareil" in prep.note
+
+
+def test_an_answer_without_the_figure_gets_it_and_the_plan_is_settled(tmp_path):
+    (tmp_path / NAME).write_bytes((DATA / MF.LOGBOOK_NAMES["utf-16le"]).read_bytes())
+    prep = prepare(tmp_path, [NAME], "Analyse mon total d'heures de vol", "fr")
+    plan = {"items": [{"kind": "read", "label": f"lecture de {NAME}", "status": "done"},
+                      {"kind": "totals", "label": "totaux", "status": "todo"}],
+            "done": 1, "total": 2, "final": True, "missing": ["totaux"], "partial": True}  # fmt: skip
+    run = SimpleNamespace(answer="Je repars sur une base nette.", stop_reason="answer", partial=0, charts=[],
+                          report={}, plan=plan)  # fmt: skip
+    finish(run, prep, "Analyse mon total d'heures de vol")
+    assert run.answer.startswith("**Temps Total** : 177 h 05") and "base nette" not in run.answer
+    assert run.plan["done"] == 2 and "missing" not in run.plan
+    wrong = SimpleNamespace(answer="Vous totalisez 192 h 30 de vol.", stop_reason="answer", partial=0, charts=[],
+                            report={}, plan=dict(plan))  # fmt: skip
+    finish(wrong, prep, "Analyse mon total d'heures de vol")
+    assert wrong.answer.startswith("**Temps Total** : 177 h 05") and wrong.plan["done"] == 2
+
+
+def test_a_looped_answer_that_is_right_is_kept(tmp_path):
+    (tmp_path / NAME).write_bytes((DATA / MF.LOGBOOK_NAMES["utf-16le"]).read_bytes())
+    prep = prepare(tmp_path, [NAME], "Analyse mon total d'heures de vol", "fr")
+    said = "Vous totalisez 177 h 05 de vol sur 121 vols, dont 77 h 15 sur DR400."
+    run = SimpleNamespace(answer=said, stop_reason="repetition", partial=0, charts=[], report={})
+    finish(run, prep, "Analyse mon total d'heures de vol")
+    assert run.answer == said
+
+
+@pytest.mark.parametrize("text", ["Дата;Место вылета;Время\n01.02.2025;Москва;1:25\n", "日本語のテキスト;東京\n",
+                                  "Date;Lieu Départ\n" + "αβγδεζηθ" * 20 + "\n", "Date;Note\n01/02;✓ fait\n"])
+@pytest.mark.parametrize("codec", ["utf-16-le", "utf-16-be"])
+def test_bomless_utf16_in_any_script(text, codec):
+    assert decode_bytes(text.encode(codec)) == (text, "utf-16")
+
+
+def test_legacy_east_asian_and_doubtful_encodings():
+    from birds.harness.textcodec import doubtful
+
+    assert decode_bytes("日付;出発;時間\n2026;東京;1:25\n".encode("shift_jis")) == ("日付;出発;時間\n2026;東京;1:25\n", "cp932")
+    assert decode_bytes("Prénom;Ville\nÉlodie;Orléans\n".encode("cp1252"))[1] == "windows-1252"
+    assert not doubtful("Prénom;Ville;Größe;Œuvre\n" * 4) and doubtful("‰PNG ¤¦§¨©ª«¬®¯°±²³´µ¶·¸¹")
+
+
+@pytest.mark.parametrize("raw", [b"PK\x03\x04" + bytes(3000), b"\x89PNG\r\n\x1a\n" + bytes(500) + b"IHDR" * 100,
+                                 bytes(range(256)) * 40])
+def test_a_binary_file_is_never_a_table(tmp_path, raw):
+    from birds.harness.analysis.table import TableError
+
+    (tmp_path / "x.csv").write_bytes(raw)
+    with pytest.raises(TableError):
+        read_table(tmp_path / "x.csv")
+
+
+@pytest.mark.parametrize("name,lang,noun", [("mes_heures.csv", "fr", "lignes"), ("Bordeaux_2025.csv", "fr", "lignes"),
+                                            ("Paris.csv", "fr", "lignes"), (NAME, "en", "rows"),
+                                            ("flights_2025.csv", "en", "flights")])  # fmt: skip
+def test_a_row_noun_is_a_known_word_of_the_answers_language(name, lang, noun):
+    assert row_noun(name, lang) == noun

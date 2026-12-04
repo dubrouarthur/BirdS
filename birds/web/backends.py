@@ -1314,12 +1314,18 @@ class _DemoRun:
             "The harness profiled the table and computed the result: I only have to explain it.",
         )
         if prep.result is not None:
-            text = explain(prep.result, self.lang, prep.name) + t(
+            # a key figure has no bar to click: the card below holds the one-click analyses instead
+            text = explain(prep.result, self.lang, prep.name) + (t(
+                "\n\nLe calcul est fait par Bird sur le fichier, sans modèle ; la fiche et les analyses en un clic "
+                "sont juste en dessous.",
+                "\n\nBird computed this on the file itself, without a model; the data card and one-click analyses "
+                "are right below.",
+            ) if prep.result.get("kind") in ("scalar", "describe", "scatter", "compare") else t(
                 "\n\nLe calcul est fait par Bird sur le fichier, sans modèle ; le graphique et le tableau détaillé "
                 "sont juste en dessous. Cliquez sur une barre pour creuser.",
                 "\n\nBird computed this on the file itself, without a model; the chart and the detailed table are "
                 "right below. Click a bar to dig in.",
-            )
+            ))  # fmt: skip
             charts = []  # the chart is drawn in the data card, with its « Modifier le graphique » chips
         else:
             n = len(prep.card["suggestions"])

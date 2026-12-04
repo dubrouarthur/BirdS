@@ -75,6 +75,10 @@ async function send(page, text) {
     const text = await turn.innerText();
     if (!/177 h 05 sur 121 vols/.test(text)) problems.push(`${name}: the answer lacks « 177 h 05 sur 121 vols »`);
     if (/base nette|\u0000|�/.test(text)) problems.push(`${name}: a give-up line or a broken character`);
+    // a single total comes with computed breakdowns, and no « click a bar » under a key figure (review 04/12/2026)
+    if (!/Par type appareil\s*:\s*DR400\s77\sh\s15/.test(text) || !/Par année\s*:\s*2023/.test(text))
+      problems.push(`${name}: no computed breakdown under the total`);
+    if (/Cliquez sur une barre/.test(text)) problems.push(`${name}: « Cliquez sur une barre » under a key figure`);
     const meta = await card.locator(".dk-head-row .card-meta").first().innerText();
     if (!/121 lignes × 23 colonnes/.test(meta)) problems.push(`${name}: card meta « ${meta} »`);
     const names = await card.locator(".dk-col-name").evaluateAll((els) => els.map((e) => e.textContent.trim()));
@@ -92,6 +96,9 @@ async function send(page, text) {
     await turn.screenshot({ path: path.join(OUT, `logbook-answer-${name}.png`) });
     await card.locator(".dk-chip", { hasText: /Heures par catégorie/ }).click().catch(() => problems.push(`${name}: no « Heures par catégorie » chip`));
     await page.waitForTimeout(400);
+    // night, IFR, PIC… overlap: never a donut or a pie of « Heures par catégorie »
+    const kinds = await card.locator(".dk-stage .c2-type-name").allInnerTexts();
+    if (kinds.some((k) => /Anneau|Camembert/.test(k))) problems.push(`${name}: a share view of overlapping hours (${kinds.join(" | ")})`);
     await card.locator(".dk-stage").screenshot({ path: path.join(OUT, `logbook-parts-${name}.png`) });
     await ctx.close();
   }
