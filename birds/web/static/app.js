@@ -97,7 +97,6 @@ import { loadAgentMode, saveAgentMode } from "./agent-mode.js"; // Mode Agent: A
 import * as pz from "./personal.js"; // custom instructions, temporary chat, pin / archive, read aloud
 import * as wsp from "./workspace.js"; // the synced workspace and the memory (signed in, with the person's yes)
 import { agentPlaceholder, initStudioPick, setStudioHooks, studioEvent, studioPayload, studioReady, syncPick, turnByline } from "./studio-pick.js"; // Bird AI Studio
-import { cleanFigures } from "./figures-data.js"; // « Zéro chiffre inventé »: the report on the answer's figures
 
 // ------------------------------------------------------------------ the conversation's modules, after the first screen
 // The empty chat and its composer need none of these: the turns and their answers (turns.js, Markdown, previews,
@@ -3038,7 +3037,7 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
           ? event.code_checks.slice(0, 50)
           : [], // syntax badges
         widgets: Array.isArray(event.widgets) ? event.widgets : [],
-        figures: cleanFigures(event.figures), // each figure and where Bird found it (birds/harness/figures.py)
+        figures: event.figures && typeof event.figures === "object" ? event.figures : null, // checked when drawn (figures.js)
         fallback: event.fallback ? String(event.fallback) : "", // written from the results, not by the model
         canvas: event.canvas?.aid ? canvasRef(event.canvas) : null,
         reflexion:

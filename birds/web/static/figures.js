@@ -6,7 +6,7 @@
 // Space opens the origin, Escape closes it.
 import { h, t } from "./core.js";
 import { safeUrl } from "./markdown.js";
-import { GREEN, ariaOf, figureChips, figureCounts, figureGroups, locate, omittedOf, underlined, whereOf } from "./figures-data.js";
+import { GREEN, ariaOf, cleanFigures, figureChips, figureCounts, figureGroups, locate, omittedOf, underlined, whereOf } from "./figures-data.js";
 
 const SKIP = "pre, code, a, sup, .md-math, .katex, .fig-mark, .code-block, button, [data-no-figures]";
 const ICON = {
@@ -19,6 +19,17 @@ const svg = (paths) => {
   wrap.innerHTML = `<svg class="icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false">${paths}</svg>`;
   return wrap.firstChild;
 };
+// the server's report is checked field by field the first time it is drawn (it is saved with the conversation)
+const CHECKED = new WeakSet();
+function figsOf(turn) {
+  const a = turn?.answer;
+  if (!a?.figures) return null;
+  if (!CHECKED.has(a.figures)) {
+    a.figures = cleanFigures(a.figures);
+    if (a.figures) CHECKED.add(a.figures);
+  }
+  return a.figures;
+}
 const STATE = { found: "✓", computed: "=", known: "·", unverified: "?" };
 
 // ------------------------------------------------------------------ the underlined figures
@@ -26,7 +37,7 @@ const STATE = { found: "✓", computed: "=", known: "·", unverified: "?" };
 /** Wraps each figure of the report found in the painted answer in a mark (idempotent: a figure already marked is
  * left as it is). Returns the number of figures marked. */
 export function markFigures(md, turn) {
-  const fig = turn?.answer?.figures;
+  const fig = figsOf(turn);
   if (!md || !fig?.items?.length || md.querySelector(".fig-mark")) return 0;
   const nodes = [];
   let text = "";
@@ -121,7 +132,7 @@ export function originBody(item) {
 }
 
 function openPop(mark, turn, byKeyboard = false) {
-  const item = turn?.answer?.figures?.items?.[Number(mark.dataset.fig)];
+  const item = figsOf(turn)?.items?.[Number(mark.dataset.fig)];
   if (!item) return;
   if (pop?.mark === mark) return;
   closePop();
@@ -230,7 +241,7 @@ function row(item) {
 /** The card under the answer: the badge (« 12/12 chiffres retrouvés »), the counts, each figure with its origin,
  * and, when figures were not found, the next steps (source them, compute them, take them out). */
 export function renderFigures(turn, onSuggest) {
-  const fig = turn?.answer?.figures;
+  const fig = figsOf(turn);
   if (!fig?.items?.length || turn.status === "running") return null;
   const c = figureCounts(fig);
   if (!c.n) return null;
