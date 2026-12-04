@@ -220,8 +220,9 @@ def test_a_new_page_about_a_place_gets_real_pictures_research_and_credits(monkey
     # credits and sources, written by Bird
     assert 'data-bird="credits"' in page and "Jean Dupont" in page and "CC BY-SA 4.0" in page
     assert 'data-bird="sources"' in page and "https://fr.wikipedia.org/wiki/Biarritz" in page
-    # the research audit: an invented figure is taken out, a figure no source gives is « à compléter »
-    assert "99 999" not in page and "25 404" not in page and "<dd>à compléter</dd>" in page
+    # the research audit: an invented figure is taken out, a definition no source gives goes whole (review
+    # 04/12/2026: never a new « à compléter » where research could be done)
+    assert "99 999" not in page and "25 404" not in page and "<dt>Population</dt>" not in page
     assert "<dd>Pyrénées-Atlantiques</dd>" in page and "station balnéaire de la côte basque" in page
     assert {m["file"] for m in final["doc"]["media"].values()} == {
         "images/biarritz.jpg", "images/grande-plage.jpg", "images/rocher-de-la-vierge.jpg"}
@@ -405,7 +406,8 @@ def test_the_page_audit_keeps_sourced_text_and_never_touches_scripts_or_footers(
               "<script>const y = 1854;</script><footer><p>Créée en 2026 avec Bird.</p></footer>"}]  # fmt: skip
     out, removed = codemedia.audit_page(files, ev, "fr")
     text = out[0]["text"]
-    assert "Pyrénées-Atlantiques" in text and "1342" not in text and "<li>à compléter</li>" in text
+    assert "Pyrénées-Atlantiques" in text and "1342" not in text and "1854" not in text.split("<script>")[0]
+    assert "<li>La Grande Plage</li>" in text and "à compléter" not in text
     assert "const y = 1854" in text and "Créée en 2026" in text and removed >= 2
     src = codemedia.with_sources(out, [{"n": 1, **WIKI}], "fr")[0]["text"]
     assert 'data-bird="sources"' in src and '<li value="1">' in src
@@ -434,3 +436,191 @@ def test_the_open_page_is_described_as_a_web_page_with_its_pictures():
     assert turn.describe({"doc": _with_pictures(), "version": 2}, "en").endswith("— web page, 2 pictures")
     py = {"kind": "code", "title": "s", "code": code.make_code([{"name": "main.py", "lang": "python", "text": "1"}])}
     assert "page web" not in turn.describe({"doc": py, "version": 1}, "fr")
+
+
+# ------------------------------------------------------------------ review 04/12/2026: a no is a no, and the rest
+
+
+@pytest.mark.parametrize("words", ["pas d'images", "no pictures", "je ne veux pas d'images", "pas besoin d'images",
+                                   "sans les photos", "don't add any pictures", "aucune image", "Zéro photo"])  # fmt: skip
+def test_a_refusal_is_never_an_ask_for_pictures(words):
+    assert codemedia.edit_hint(words) == "remove" and not codemedia.wants(words) and codemedia.refused(words)
+
+
+@pytest.mark.parametrize("words,op", [("toujours pas d'images", "add"), ("il n'y a pas d'images", "add"),
+                                      ("mets une photo du phare à la place de celle du haut", "replace"),
+                                      ("ajoute d'autres photos", "add"), ("remets des images", "add"),
+                                      ("une nouvelle photo de la plage", "replace"),
+                                      ("mets les images en noir et blanc", ""), ("des images plus grandes", ""),
+                                      ("Regroupe les images de la page dans une galerie", "")])  # fmt: skip
+def test_the_next_turn_hints(words, op):
+    assert codemedia.edit_hint(words) == op
+    assert not codemedia.refused(words)
+
+
+def test_remove_all_is_never_the_top_picture_only():
+    doc = _with_pictures()
+    files = code.files_of(doc)
+    for target in ("all images", "images", "toutes les images", ""):
+        assert codemedia.check_edit({"op": "remove", "target": target}, files, doc)["target"] == "all"
+    assert codemedia.check_edit({"op": "remove", "target": "hero"}, files, doc)["target"] == "hero"
+    hero = {"op": "remove", "target": "hero", "subject": ""}
+    assert codemedia.settle_edit(hero, "sans images")["target"] == "all"
+    assert codemedia.settle_edit(hero, "retire la première image")["target"] == "hero"
+    # a refusal read as an ask: the person's no wins
+    assert codemedia.settle_edit({"op": "add", "target": "", "subject": ""}, "pas d'images") == {
+        "op": "remove", "target": "all", "subject": ""}
+    assert codemedia.settle_edit({"op": "add", "target": "", "subject": ""}, "toujours pas d'images")["op"] == "add"
+
+
+def test_a_no_is_remembered_until_pictures_are_asked_again():
+    assert codemedia.refused_since("ajoute une section plages", ["Crée un site sur Biarritz", "sans images"])
+    assert not codemedia.refused_since("ajoute une section plages", ["sans images", "ajoute des images"])
+    assert not codemedia.refused_since("ajoute une section plages", ["Crée un site sur Biarritz"])
+    assert codemedia.refused_since("ajoute une section", ["Fais un site sur Biarritz sans les photos"])
+
+
+def test_the_kit_and_the_subject_hear_a_no_with_a_determiner():
+    class LLM:
+        def generate(self, *a, **k):
+            return {"text": '{"template":"minisite","patterns":[],"apis":[],"images":true,"subject":"Biarritz"}'}
+
+    from birds.harness import grounding
+    from tests.test_codekit import _Tok
+
+    for words in ("Fais un site sur biarritz sans les photos", "un minisite sur biarritz, pas d'images"):
+        assert codekit.decide(LLM(), _Tok(), words, structured="x").images is False
+        assert codekit.hint(words)["images"] is False
+    assert grounding.hint("Fais un site sur Biarritz sans les photos", loose=True) == "Biarritz"
+
+
+def test_a_page_with_pictures_asks_bird_what_the_words_mean(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from birds.web import canvas_web
+
+    asked = []
+
+    def edit(agent, p, words, lang, mode):
+        asked.append(words)
+        return {"op": "replace", "target": "hero", "subject": "phare de Biarritz"}
+
+    monkeypatch.setattr(canvas_web, "code_picture_edit", edit)
+    monkeypatch.setattr(images, "search_web", lambda q, *a, **k: _media(q, k.get("mid") or a[2], n=5))
+    app, llm = _app([])
+    with TestClient(app) as client:
+        events = _chat(client, "mets une photo du phare à la place de celle du haut",
+                       canvas=_canvas_body(_with_pictures(), "a0123456789ab", 2))  # fmt: skip
+    assert asked and llm.prompts == []
+    out = _page(_final(events)["doc"])
+    assert 'class="hero-media" src="images/phare-de-biarritz.jpg"' in out and "images/biarritz.jpg" not in out
+    assert "images/grande-plage.jpg" in out  # replaced, nothing added
+
+
+def test_pictures_refused_earlier_never_come_back_through_the_guard(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from tests.test_web import post_chat
+
+    seen = []
+    monkeypatch.setattr(images, "search_web", lambda q, *a, **k: seen.append(q) or _media(q, a[2]))
+    monkeypatch.setattr(codekit, "resolve_mode", lambda *a, **k: ("rules", ""))
+    page = ('<!doctype html><html lang="fr"><head><title>Biarritz</title></head><body><h1>Biarritz</h1>'
+            "</body></html>")  # fmt: skip
+    doc = {"kind": "code", "title": "Biarritz", "lang": "fr",
+           "code": code.make_code([{"name": "index.html", "lang": "html", "text": page}])}  # fmt: skip
+    patched = ("```html index.html\n" + page.replace("</body>", '<section><h2>Les plages</h2><img src="https://images'
+               '.unsplash.com/photo-9.jpg" alt="Grande Plage"><p>Du sable.</p></section></body>') + "\n```")
+    app, llm = _app([patched])
+    msgs = [{"role": "user", "content": "Fais un site sur Biarritz"}, {"role": "assistant", "content": "Voici."},
+            {"role": "user", "content": "sans images"}, {"role": "assistant", "content": "Images retirées."},
+            {"role": "user", "content": "ajoute une section sur les plages"}]  # fmt: skip
+    with TestClient(app) as client:
+        events = post_chat(client, {"messages": msgs, "canvas": _canvas_body(doc, "a0123456789ab", 3)})
+    out = _page(_final(events)["doc"])
+    assert seen == [] and "<img" not in out and "unsplash" not in out and "<h2>Les plages</h2>" in out
+
+
+def test_a_picture_found_twice_closes_its_step(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setattr(images, "search_web", lambda q, *a, **k: _media("Biarritz", k.get("mid") or a[2]))
+    monkeypatch.setattr(codekit, "resolve_mode", lambda *a, **k: ("model", "json"))
+    _kit(monkeypatch, True)
+    _sheet(monkeypatch, found=False)
+    plan = [{"subject": "Biarritz", "english": "", "alt": "Vue de Biarritz"},
+            {"subject": "Grande Plage", "english": "", "alt": "La Grande Plage"}]
+    monkeypatch.setattr(codemedia, "ask", lambda *a, **k: (plan, {"seconds": 0.1}))
+    app, llm = _app([PAGE])
+    with TestClient(app) as client:
+        events = _chat(client, "Crée un mini-site sur biarritz avec des images")
+    started = [e for e in events if e["type"] == "step" and e["tool"] == "find_images" and e["status"] != "done"]
+    done = [e for e in events if e["type"] == "step" and e["tool"] == "find_images" and e["status"] == "done"]
+    assert len(done) == 2 and len(done) >= len(started)
+    assert any("même image que images/biarritz.jpg" in json.dumps(e, ensure_ascii=False) for e in done)
+
+
+def test_the_audit_reads_tiles_definitions_rows_and_captions_as_claims():
+    from birds.harness import grounding
+
+    ev = grounding.Evidence(CORPUS + " La commune compte 25 404 habitants.", "un mini-site sur biarritz",
+                            subject="Biarritz")  # fmt: skip
+    page = ('<nav><a href="#chiffres">Chiffres</a><a href="#faq">Questions</a></nav>'
+            '<figure><img class="hero-media" src="images/b.jpg" alt="Vue de Biarritz">'
+            "<figcaption>Le phare, construit en 1834, haut de 73 m.</figcaption></figure>"
+            '<dl class="facts card"><dt>Population</dt><dd>25 404 habitants</dd><dt>Plages</dt><dd>6</dd>'
+            "<dt>Altitude</dt><dd>à compléter</dd></dl>"
+            '<section id="chiffres" class="wrap section"><h2>En chiffres</h2><div class="kpis">'
+            '<div class="card kpi"><p class="label">Plages</p><p class="value">6</p></div>'
+            '<div class="card kpi"><p class="label">Surfeurs</p><p class="value">3 millions</p></div></div></section>'
+            '<section id="faq" class="band section"><div class="wrap"><h2>Questions</h2><details class="acc">'
+            "<summary>Quand venir ?</summary><p>Le festival a lieu depuis 1987.</p></details></div></section>"
+            "<table><tr><th>Lieu</th><th>Année</th></tr><tr><td>Phare</td><td>1834</td></tr></table>")  # fmt: skip
+    out, removed = codemedia.audit_page([{"name": "index.html", "lang": "html", "text": page}], ev, "fr")
+    text = out[0]["text"]
+    assert "25 404 habitants" in text and "<dt>Plages</dt>" not in text and "<dd>à compléter</dd>" in text
+    assert "kpi" not in text and 'id="chiffres"' not in text and 'href="#chiffres"' not in text
+    assert "<summary>" not in text and 'id="faq"' not in text  # no question left without its answer
+    assert "<figcaption>Vue de Biarritz</figcaption>" in text and "1834" not in text
+    assert "<table" not in text and removed >= 5
+
+
+def test_mail_features_of_a_page_are_not_mail_steps():
+    from birds.harness import nextsteps as N
+
+    element = N.element_line("fr", canvas="code « Biarritz » v1 (index.html, kit.css, style.css) — page web, 3 images")
+    for label in ("Ajouter un formulaire newsletter", "Ajouter un lien mailto vers l'office de tourisme"):
+        assert not N.off_element(label, label, "edit", element, "Crée un mini-site sur biarritz")
+    for label in ("Fais un brouillon de mail de lancement", "Rédige un e-mail d'annonce", "Draft an email"):
+        assert N.off_element(label, label, "edit", element, "Crée un mini-site sur biarritz")
+
+
+def test_page_picture_markup_details():
+    # the template's figure is replaced whole: its caption says what the photo shows
+    tpl = (codekit.__file__.rsplit("/", 1)[0] + "/templates/minisite/index.html")
+    html_ = open(tpl, encoding="utf-8").read()
+    doc = {"media": {"w1": {"file": "images/biarritz.jpg", "alt": "Vue de Biarritz", "w": 640, "h": 427}}}
+    files = [{"name": "index.html", "lang": "html", "text": html_}]
+    out = codemedia.place_unused(files, doc, ["images/biarritz.jpg"], "fr")[0]["text"]
+    assert "Illustration dessinée dans la page" not in out and "<figcaption>Vue de Biarritz</figcaption>" in out
+    assert 'class="art"' not in out.split("<main")[1].split("</section>")[0]
+    # a class that only contains « art » is not the illustration
+    other = [{"name": "index.html", "lang": "html", "text": '<div class="hero-art">✦</div><div class="art">🐾</div>'}]
+    got = codemedia.place_unused(other, doc, ["images/biarritz.jpg"], "fr")[0]["text"]
+    assert got.startswith('<div class="hero-art">✦</div>') and "🐾" not in got
+    # « sans images » gives the top its illustration back
+    gone = codemedia.remove_pictures([{"name": "index.html", "lang": "html", "text": out}], {"images/biarritz.jpg"})
+    assert 'class="art"' in gone[0]["text"] and "images/biarritz.jpg" not in gone[0]["text"]
+    # a replaced picture's caption follows it
+    cap = codemedia.rename_picture([{"name": "index.html", "lang": "html", "text": out}], "images/biarritz.jpg",
+                                   "images/biarritz-2.jpg", "Biarritz, autre vue")[0]["text"]  # fmt: skip
+    assert "<figcaption>Biarritz, autre vue</figcaption>" in cap and 'alt="Biarritz, autre vue"' in cap
+    assert codemedia.describe("File:Phare_de_Biarritz_IMG_1234.jpg", "phare de Biarritz", "fr") == "Phare de Biarritz"
+    assert codemedia.describe("Lighthouse at dusk", "phare de Biarritz", "fr", other=True) == \
+        "Phare de Biarritz, autre vue"  # fmt: skip
+    # one photo is shown wide; credits link the licence; the template's « Sources : à citer » goes
+    assert 'class="gallery one"' in codemedia.gallery_html([doc["media"]["w1"]], "fr")
+    pics = [{"file": "images/a.jpg", "alt": "A", "credit": "Jean — CC BY 2.0", "licence": "CC BY 2.0"}]
+    assert 'href="https://creativecommons.org/licenses/by/2.0/deed.fr"' in codemedia.credits_html(pics, "fr")
+    src = codemedia.with_sources(files, [{"n": 1, **WIKI}], "fr")[0]["text"]
+    assert "à citer" not in src and 'data-bird="sources"' in src

@@ -87,3 +87,12 @@ test("live 04/12/2026: a page's own chips lead, pictures first; a page with pict
   const gathered = { canvas: { kind: "code", aid: "a1", hints: { ...hints, images: true, pictures: 3, gallery: true } } };
   assert.ok(!suggestions(gathered).some((c) => c.label === "Ajouter une galerie"));
 });
+
+test("CREDITS.md links each licence to its deed, as the page's credit footer does (codemedia.deed)", () => {
+  assert.equal(cc.licenceDeed("CC BY-SA 4.0"), "https://creativecommons.org/licenses/by-sa/4.0/deed.fr");
+  assert.equal(cc.licenceDeed("CC BY 2.0", true), "https://creativecommons.org/licenses/by/2.0/deed.en");
+  assert.equal(cc.licenceDeed("Domaine public"), "https://creativecommons.org/publicdomain/mark/1.0/deed.fr");
+  assert.equal(cc.licenceDeed("CC0"), "https://creativecommons.org/publicdomain/zero/1.0/deed.fr");
+  assert.equal(cc.licenceDeed("Tous droits réservés"), "");
+  assert.match(cc.creditsFile(page).text, /creativecommons\.org\/licenses\/by-sa\/4\.0\/deed\.fr/);
+});

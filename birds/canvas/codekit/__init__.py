@@ -458,12 +458,16 @@ def decide(llm, tok, words: str, *, lang: str = "fr", mode: str = "hybrid", stru
     for k in ("images", "subject"):  # an answer without them (an older prompt): the rules' reading stands in
         if got.get(k) is None:
             got[k] = base[k] if got["template"] != NONE else type(base[k])()
-    if _NO_PICTURES.search(fold(words)):  # « sans images »: the person's words always win over a guess
+    from birds.canvas import codemedia
+
+    # « sans images », « sans les photos », « pas d'images »: the person's words always win over a guess
+    if _NO_PICTURES.search(fold(words)) or codemedia.refused(words):
         got["images"] = False
     return Picked(**got, source="model", meta=meta)
 
 
-_NO_PICTURES = re.compile(r"\b(?:sans|without|no)\s+(?:aucune\s+)?(?:images?|photos?|pictures?|illustrations?)\b")
+_NO_PICTURES = re.compile(r"\b(?:sans|without|no|pas\s+d'?|pas\s+de|aucune?)\s*(?:aucune\s+|les\s+|des\s+|the\s+|any\s+)?"
+                          r"(?:images?|photos?|pictures?|illustrations?)\b")
 
 
 def resolve_mode(cfg=None, llm=None, *, deadline: float | None = None) -> tuple[str, str]:

@@ -688,6 +688,13 @@ def _near_twin(a: str, b: str) -> bool:
 # about Biarritz): the step is about another element, unless the person spoke of a mail
 _MAIL_STEP = re.compile(r"(?i)\b(?:mail|e-?mail|courriel|newsletter|brouillon de mail|mailing|emailing)s?\b")
 _WEB_ELEMENT = re.compile(r"(?i)\b(?:page web|web page|code «)")
+# writing a mail (« brouillon de mail », « rédige un e-mail d'annonce », « draft an email »), never a mail feature
+# of the page (« un formulaire newsletter », « un lien mailto vers l'office de tourisme »: review 04/12/2026)
+_WRITE_MAIL = re.compile(
+    r"(?i)\b(?:brouillon|draft|r[ée]dig\w*|[ée]cri[rst]\w*|write|compose\w*|envo[iy]\w*|send|pr[ée]par\w*|fai[st]|"
+    r"make)\b(?:\s+(?:moi|me|nous|us))?\s+(?:(?:un|une|le|la|l['’]|ton|votre|mon|an?|the|your|my)\s*)?"
+    r"(?:(?:brouillon|draft)\s+(?:de|d['’]|of)\s*(?:un\s+|an?\s+)?)?(?:e-?mails?|mails?|courriels?|newsletters?|"
+    r"emailings?|mailings?)\b|\bbrouillon\s+(?:de\s+)?(?:mail|e-?mail|courriel)|\b(?:e-?mail|mail)\s+draft\b")
 
 
 def off_element(label: str, prompt: str, needs: str | None, element: str, request: str = "") -> bool:
@@ -695,7 +702,7 @@ def off_element(label: str, prompt: str, needs: str | None, element: str, reques
     what a page can gain: a gallery, a section, a palette)."""
     if not element or not _WEB_ELEMENT.search(element) or _MAIL_STEP.search(request or ""):
         return False
-    return needs == "draft_email" or bool(_MAIL_STEP.search(f"{label} {prompt}"))
+    return needs == "draft_email" or bool(_WRITE_MAIL.search(f"{label} {prompt}"))
 
 
 def validate(obj, *, lang: str = "fr", available: set[str] | None = None, request: str = "",

@@ -1077,9 +1077,11 @@ def cover_plan(words: str, doc: dict, aid: str, ver: int, lang: str) -> Plan | N
 
 
 def _picture_ask(words: str) -> bool:
+    """The words speak of the open page's pictures: more of them, another one, or none (« pas d'images », « je ne
+    veux pas d'images »: review 04/12/2026, they went to the chat as a plain answer)."""
     from . import codemedia
 
-    return codemedia.wants(words)
+    return codemedia.wants(words) or bool(codemedia.edit_hint(words))
 
 
 def direct_plan(kind: str, aid: str, doc: dict, ver: int, ops: list[dict], what: str, lang: str) -> Plan:

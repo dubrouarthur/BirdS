@@ -647,8 +647,11 @@ def plan_code_pictures(ctx, p: turn.Plan, agent, words: str, lang: str, mode: st
                                    _t(lang, "aucune image sous licence libre trouvée", "no free-licence picture found"),
                                    error=_t(lang, "Aucune image sous licence libre", "No free-licence picture")))  # fmt: skip
             continue
-        if any(getattr(m, "source", None) and m.source == e.get("source") for _, e in out.found):
-            continue  # the same picture found for two subjects: shown once
+        twin = next((n for n, e in out.found if getattr(m, "source", None) and m.source == e.get("source")), "")
+        if twin:  # the same picture found for two subjects: shown once, and its step closed all the same
+            out.steps.append(_step(hooks, i, "find_images", {"query": query}, t0,
+                                   _t(lang, f"même image que {twin}", f"same picture as {twin}")))  # fmt: skip
+            continue
         name, entry = codemedia.register(work, m, names[query], alt)
         out.found.append((name, entry))
         out.media[m.id] = work["media"][m.id]
@@ -726,8 +729,9 @@ def guard_code_pictures(ctx, p: turn.Plan, doc: dict, run, words: str, history, 
                 elif q and (q in queries or len(queries) < codemedia.MAX_GUARDED):
                     queries.setdefault(q, []).append(x["url"])
             budget = min(GUARD_IMAGE_SECONDS, max(0.0, ctx.seconds_left() - 25))
-            # « sans images »: an invented address is taken out, never replaced by a picture the person refused
-            if queries and budget >= 2 and codemedia.edit_hint(words) != "remove":
+            # « sans images » (this turn, or an earlier one not taken back since): an invented address is taken out,
+            # never replaced by a picture the person refused
+            if queries and budget >= 2 and not codemedia.refused_since(words, said):
                 until = time.monotonic() + budget
                 got = _search_all([(q, "", q) for q in queries], _finder(mode, agent, doc, lang, until), doc, until)
                 new = []
@@ -873,7 +877,7 @@ def run_code_picture_edit(p: turn.Plan, ctx, agent, words: str, lang: str, mode:
     steps = []
     if edit["op"] == "remove":
         names = {m["file"] for m in which}
-        files = codemedia.remove_pictures(files, names)
+        files = codemedia.remove_pictures(files, names, lang)
         media = {k: v for k, v in media.items() if v.get("file") not in names}
         n = len(names)
         s_ = "s" if n > 1 else ""
@@ -919,8 +923,10 @@ def run_code_picture_edit(p: turn.Plan, ctx, agent, words: str, lang: str, mode:
                                       measured_wh=None, **meter.energy_options(agent.cfg))  # fmt: skip
             return run
         work = {"media": dict(media)}  # the old file name stays taken: a new name, never a stale cached picture
-        # the old alt text described the old photograph: the new one says what it shows (its subject), never more
-        name, entry = codemedia.register(work, m, subject, subject[:1].upper() + subject[1:])
+        # the old alt text described the old photograph: the new one says what it shows (its own title when it names
+        # the subject in the page's language, else « <subject>, autre vue »), never more
+        name, entry = codemedia.register(work, m, subject, codemedia.describe(getattr(m, "title", "") or "", subject,
+                                                                              lang, other=True))  # fmt: skip
         steps.append(_step(hooks, 0, "find_images", {"query": query}, t0, f"{name} — {entry.get('credit') or ''}",
                            info={"file": name, "credit": entry.get("credit") or "", "licence": entry.get("licence")
                                  or "", "source": entry.get("source") or "", "label": _source_name(m)}))  # fmt: skip
@@ -1176,11 +1182,14 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
         from birds.canvas import codemedia
 
         if hinted := codemedia.edit_hint(words):
-            # more pictures: the plan call itself is Bird's decision (``[]``: none helps); one to change or none
-            # any more: Bird reads which (one short structured call), the rules stand in
-            edit = {"op": "add", "target": "", "subject": ""} if hinted == "add" else \
-                code_picture_edit(agent, p, words, lang, mode)  # fmt: skip
+            # the rules only say the words speak of the pictures; what is asked is Bird's reading (one short
+            # structured call: add, replace, remove or none), the rules standing in when it cannot answer. On a page
+            # with no picture yet, more pictures go straight to the plan call, itself Bird's decision (``[]``: none
+            # helps); nothing to remove asks nothing. The person's no always wins (``settle_edit``).
             have = codemedia.used(codefiles_of(p.base), p.base or {})
+            edit = code_picture_edit(agent, p, words, lang, mode) if have or hinted == "replace" else \
+                {"op": hinted, "target": "all" if hinted == "remove" else "", "subject": ""}  # fmt: skip
+            edit = codemedia.settle_edit(edit, words)
             if edit["op"] in ("replace", "remove") and have:
                 done = run_code_picture_edit(p, ctx, agent, words, lang, mode, edit)
                 if done is not None:

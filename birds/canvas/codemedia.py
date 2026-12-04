@@ -47,7 +47,7 @@ _PICS = (r"(?:images?|photos?|photographies?|illustrations?|visuels?|pictures?|p
 # whole ask (« des photos des châteaux ? »); a bare determiner is not one (« change la taille des images »: review
 # 03/12/2026)
 _WANT = re.compile(
-    r"(?i)\b(?:ajout\w*|met[st]?|mettre|ins[eè]r\w*|illustr\w*|int[eè]gr\w*|rajout\w*|place\w*|add\w*|put|insert|"
+    r"(?i)\b(?:ajout\w*|met[st]?|mettre|remet\w*|bring\s+back|ins[eè]r\w*|illustr\w*|int[eè]gr\w*|rajout\w*|place\w*|add\w*|put|insert|"
     r"include|with|avec|plus\s+d['e]|more)\b[^.?!:;\n]{0,40}?\b" + _PICS + r"\b|"
     r"^\W*(?:(?:et\s+|and\s+|puis\s+)?(?:des|une?|quelques|some|a)\s+)?" + _PICS + r"\b[^.?!:;\n]{0,60}[.?!]?\s*$|"
     r"\b(?:illustre|illustrate)\b"
@@ -69,22 +69,45 @@ _MISSING = re.compile(
     r"(?i)\b(?:toujours|encore|il\s+n['’]y\s+a|y\s+a|o[uù]\s+sont|still|where\s+are)\b[^.?!:;\n]{0,20}?"
     r"\b(?:pas\s+d['’]?\s*|aucune?\s+|the\s+|les\s+|no\s+|any\s+)?" + _PICS + r"\b|"
     r"\b(?:toujours|still)\s+pas\s+d['’]?\s*" + _PICS + r"|"
-    r"^\W*(?:pas|aucune?|no)\s+(?:d['’]\s*)?" + _PICS + r"\W*$|"
     r"\b(?:je\s+ne\s+vois|on\s+ne\s+voit|i\s+(?:can['’]?t|cannot|don['’]t)\s+see)\b[^.?!:;\n]{0,24}?\b" + _PICS)
 # one picture to change (« change l'image du haut », « une autre photo pour la plage », « remplace la photo »)
 _REPLACE = re.compile(
     r"(?i)\b(?:change\w*|remplac\w*|modifi\w*|replace|swap)\b\s+(?:l['’]\s*|la\s+|les\s+|the\s+|cette\s+|this\s+)?"
     r"(?:premi[eè]re\s+|first\s+|top\s+)?(?:images?|photos?|illustrations?|visuels?|pictures?)\b|"
     r"\b(?:une?\s+autre|d['’]autres|another|other|new|nouvelles?)\s+(?:images?|photos?|pictures?|visuels?)\b")
+# pictures refused (review 04/12/2026: a bare « pas d'images » or « no pictures » added some): « je ne veux pas
+# d'images », « pas besoin de photos », « don't add any pictures »; never « toujours pas d'images » (missed: _MISSING)
+_REFUSE = (r"^\W*(?:pas|aucune?|no|z[ée]ro)\s+(?:d['’]\s*|de\s+)?" + _PICS + r"\W*$|"
+           r"\b(?:je\s+ne\s+veux|on\s+ne\s+veut|ne\s+mets?|ne\s+mettez|n['’]ajoutez?|n['’]utilisez?|ne\s+voulons)\s+"
+           r"(?:pas|aucune?|plus)\s+(?:d['’]\s*|de\s+)?" + _PICS + r"|"
+           r"\bpas\s+besoin\s+(?:d['’]\s*|de\s+)" + _PICS + r"|"
+           r"\b(?:don['’]?t|do\s+not|doesn['’]?t)\s+(?:want|need|add|use|put|include)\s+(?:any\s+)?" + _PICS + r"|"
+           r"\bno\s+need\s+for\s+(?:any\s+)?" + _PICS)
 # no pictures any more (« sans images », « retire les photos »): the harness takes them out, credits included
 _REMOVE = re.compile(r"(?i)\b(?:sans|retire\w*|enl[eè]ve\w*|supprim\w*|remove|without|delete|no\s+more|drop)\s+"
-                     r"(?:les\s+|des\s+|toutes\s+les\s+|the\s+|all\s+(?:the\s+)?|l['’]\s*|la\s+|cette\s+)?"
-                     r"(?:(?:premi[eè]re|first)\s+)?(?:images?|photos?|illustrations?|pictures?|visuels?)\b")
+                     r"(?:les\s+|des\s+|toutes\s+les\s+|the\s+|all\s+(?:the\s+)?|any\s+|l['’]\s*|la\s+|cette\s+)?"
+                     r"(?:(?:premi[eè]re|first)\s+)?(?:images?|photos?|illustrations?|pictures?|visuels?)\b|" + _REFUSE)
+# a new picture instead of one (« mets une photo du phare à la place de celle du haut »): a replacement
+_INSTEAD = re.compile(r"(?i)\b(?:[àa]\s+la\s+place\s+d|instead\s+of|en\s+remplacement\s+d)")
+# more pictures (« ajoute d'autres photos », « remets des images »): an addition, even with « autre »
+_ADDING = re.compile(r"(?i)\b(?:ajout\w*|rajout\w*|add\w*|remet\w*|bring\s+back|more|plus\s+d['’e])\b[^.?!:;\n]{0,40}?"
+                     r"\b" + _PICS + r"\b")
+# what is done to the pictures already there (their look, their layout), never new ones: « mets les images en noir
+# et blanc », « des images plus grandes », « regroupe les images dans une galerie » (review 04/12/2026)
+_STYLE = re.compile(
+    r"(?i)\b" + _PICS + r"\b[^.?!:;\n]{0,30}?\b(?:en\s+noir\s+et\s+blanc|noir\s+et\s+blanc|plus\s+(?:grandes?|petites?|"
+    r"larges?|hautes?|nettes?|claires?|sombres?)|arrondi\w*|en\s+rond|bigger|smaller|larger|wider|black\s+and\s+white|"
+    r"gr[ae]yscale|rounded|bordures?|borders?|ombres?|shadows?|floue?s?|blur\w*|centr\w*|align\w*|c[ôo]te\s+[àa]\s+"
+    r"c[ôo]te|side\s+by\s+side|en\s+grille|in\s+a\s+grid|carr[ée]e?s|square)\b|"
+    r"\b(?:plus\s+(?:grandes?|petites?|larges?)|bigger|larger|smaller|wider)\s+" + _PICS + r"\b|"
+    r"\b(?:regroup\w*|rassembl\w*|group)\b[^.?!:;\n]{0,30}?\b" + _PICS)
 
 
 def _size_or_brand(w: str) -> bool:
     """What is done to the pictures already there (their size), or an image that is not a picture (a brand's)."""
     m = _NO.search(w)
+    if _STYLE.search(w):
+        return True
     return bool(m) and not re.match(r"(?i)(?:sans|retire|enl[eè]ve|supprim|remove|without|delete|no)\b", m.group(0))
 
 
@@ -105,9 +128,45 @@ def edit_hint(words: str) -> str:
         return ""
     if _REMOVE.search(w):
         return "remove"
+    if _MISSING.search(w):
+        return "add"
+    if _INSTEAD.search(w):
+        return "replace"
+    if _ADDING.search(w):
+        return "add"
     if _REPLACE.search(w):
         return "replace"
     return "add" if wants(w) else ""
+
+
+def refused(words: str) -> bool:
+    """The words turn pictures down (« sans les photos », « je ne veux pas d'images », « …, pas d'images »): the
+    person's no, which always wins over a guess (codekit's decision, the guard of the next turns)."""
+    w = str(words or "")
+    return bool(_REMOVE.search(w)) or (bool(re.search(r"(?i)\b(?:pas|aucune?)\s+(?:d['’]\s*|de\s+)?" + _PICS + r"\b",
+                                                      w)) and not _MISSING.search(w))  # fmt: skip
+
+
+def refused_since(words: str, said: list[str] | tuple[str, ...] = ()) -> bool:
+    """The person turned pictures down and has not asked for them since (« sans images » two turns ago, then « ajoute
+    une section plages »): read from the conversation's own messages, latest first (``said``: the earlier user
+    messages, oldest first). The guard then removes an invented picture address, never replaces it."""
+    for t in reversed([*list(said or ()), str(words or "")]):
+        h = edit_hint(t)
+        if h:
+            return h == "remove"
+    return False
+
+
+# several pictures named (« sans images », « retire les photos »), none singled out (« la première », « du haut »)
+_PLURAL = re.compile(r"(?i)\b(?:images|photos|photographies|illustrations|visuels|pictures|pics)\b")
+_ONE = re.compile(r"(?i)\b(?:premi[eè]re|first|derni[eè]re|last|du\s+haut|top|celle|cette|this\s+one)\b")
+
+
+def plural(words: str) -> bool:
+    """All the page's pictures are meant (« sans images »), not one."""
+    w = str(words or "")
+    return bool(_PLURAL.search(w)) and not _ONE.search(w) and not _FILE.search(w)
 
 
 # ---------------------------------------------------------------- reading the page
@@ -359,8 +418,15 @@ def check_edit(obj, files: list[dict], doc: dict) -> dict | None:
     names = [m["file"] for m in used(files, doc)]
     target = str(obj.get("target") or "").strip().lstrip("./")
     if target not in names:
-        target = "all" if target.lower() in ("all", "tout", "toutes") or obj["op"] == "remove" and not target else (
-            "hero" if names else "")
+        t = target.lower()
+        # « remove » of something not one of the files (« all images », « toutes les images »): all of them, never
+        # the top one only (review 04/12/2026: the gallery and its credits stayed)
+        if t in ("hero", "top", "haut", "first", "premiere", "première"):
+            target = "hero" if names else ""
+        elif obj["op"] == "remove" or t in ("all", "tout", "toutes"):
+            target = "all"
+        else:
+            target = "hero" if names else ""
     return {"op": obj["op"], "target": target, "subject": _plain(obj.get("subject"), 80)}
 
 
@@ -375,6 +441,18 @@ def edit_by_rule(words: str, files: list[dict], doc: dict) -> dict:
                         r"\b", w)
         target = "hero" if op == "replace" or (op == "remove" and one) else "all"
     return {"op": op, "target": target, "subject": ""}
+
+
+def settle_edit(edit: dict, words: str) -> dict:
+    """The person's words over a reading: « sans images », « retire les photos » (several pictures, none singled
+    out) remove them all, whatever target was read; a refusal (« pas d'images ») is never read as an ask for more
+    (the guard against a known false trigger, not the decider)."""
+    hint = edit_hint(words)
+    if edit.get("op") == "remove" and hint == "remove" and plural(words):
+        return {**edit, "target": "all"}
+    if edit.get("op") == "add" and hint == "remove" and refused(words):
+        return {"op": "remove", "target": "all", "subject": ""}  # « pas d'images » read as an ask: the no wins
+    return edit
 
 
 def ask_edit(llm, tok, words: str, files: list[dict], doc: dict, lang: str, *, structured: str = "",
@@ -414,30 +492,52 @@ def targets(files: list[dict], doc: dict, target: str) -> list[dict]:
     return one or pics
 
 
-_FIGURE = re.compile(r"<figure\b[^>]*>(?:(?!</figure>)[\s\S]){0,600}?</figure\s*>", re.I)
+_FIGURE = re.compile(r"<figure\b[^>]*>(?:(?!</?figure\b)[\s\S]){0,6000}?</figure\s*>", re.I)
+_HERO_IMG = re.compile(r"<img\b(?=[^>]*\bclass\s*=\s*[\"'][^\"']*(?<![\w-])hero-media(?![\w-]))[^>]*>", re.I)
+
+
+def _art(text: str, label: str) -> str:
+    """The drawn illustration a page's top shows without a photo (codekit's .art): the brand's emoji, or « ✦ »."""
+    m = re.search(r"class\s*=\s*[\"']brand[\"'][^>]*>\s*<span\b[^>]*aria-hidden[^>]*>([^<]{1,4})</span>", text, re.I)
+    mark = html.escape(m.group(1).strip()) if m and m.group(1).strip() else "✦"
+    return f'<div class="art" role="img" aria-label="{html.escape(label, quote=True)}">{mark}</div>'
+
+
 _GALLERY_SECTION = re.compile(r"\n?[ \t]*<section\b[^>]*\bdata-section=[\"']gallery[\"'][^>]*>[\s\S]*?</section\s*>",
                               re.I)  # fmt: skip
 
 
-def remove_pictures(files: list[dict], names: set[str]) -> list[dict]:
+def remove_pictures(files: list[dict], names: set[str], lang: str = "fr") -> list[dict]:
     """The files without the pictures ``names``: their ``<figure>`` (caption included) or ``<img>``/``<source>``,
-    a CSS ``url()`` becomes ``none``, a script string ''; a gallery left with no picture goes too."""
+    a CSS ``url()`` becomes ``none``, a script string ''; a gallery left with no picture goes too. The top picture
+    gives its place back to the drawn illustration (.art), so the hero keeps its two columns filled."""
     def gone(u: str) -> bool:
         return str(u or "").strip().lstrip("./") in names
 
+    label = "Illustration de la page" if lang != "en" else "Illustration of the page"
     out = []
     for f in files:
-        text, lang = f.get("text") or "", f.get("lang")
-        if lang == "html":
-            text = _FIGURE.sub(lambda m: "" if any(gone(_attr(t.group(0), "src") or "") for t in _TAG.finditer(
-                m.group(0))) and not re.search(r"<(?:p|h\d|ul|ol|table)\b", m.group(0), re.I) else m.group(0), text)  # fmt: skip
+        text, lang_ = f.get("text") or "", f.get("lang")
+        if lang_ == "html":
+            art = _art(text, label)
+
+            def figure(m: re.Match, art=art) -> str:
+                fig = m.group(0)
+                if not any(gone(_attr(t.group(0), "src") or "") for t in _TAG.finditer(fig)):
+                    return fig
+                if _HERO_IMG.search(fig) and gone(_attr(_HERO_IMG.search(fig).group(0), "src") or ""):
+                    return f"<figure>{art}</figure>"
+                return fig if re.search(r"<(?:p|h\d|ul|ol|table)\b", fig, re.I) else ""
+
+            text = _FIGURE.sub(figure, text)
+            text = _HERO_IMG.sub(lambda m, art=art: art if gone(_attr(m.group(0), "src") or "") else m.group(0), text)
             text = _TAG.sub(lambda m: "" if gone(_attr(m.group(0), "src") or "") or any(
                 gone(p.strip().split(" ")[0]) for p in (_attr(m.group(0), "srcset") or "").split(",") if p.strip())
                 else m.group(0), text)  # fmt: skip
             text = _GALLERY_SECTION.sub(lambda m: m.group(0) if re.search(r"<img\b", m.group(0), re.I) else "", text)
-        if lang in ("html", "css", "js"):
+        if lang_ in ("html", "css", "js"):
             text = _CSS_URL.sub(lambda m: "none" if gone(m.group(2)) else m.group(0), text)
-        if lang in ("html", "js"):
+        if lang_ in ("html", "js"):
             text = re.sub(r"""(["'`])(\.?/?images/[a-z0-9-]+\.(?:jpg|png))\1""",
                           lambda m: f"{m.group(1)}{m.group(1)}" if gone(m.group(2)) else m.group(0), text)  # fmt: skip
         out.append({**f, "text": text})
@@ -446,7 +546,8 @@ def remove_pictures(files: list[dict], names: set[str]) -> list[dict]:
 
 def rename_picture(files: list[dict], old: str, new: str, alt: str = "") -> list[dict]:
     """The files with the picture ``old`` shown as ``new`` (every use: src, srcset, CSS, script) and, in its
-    ``<img>``, its new alt text."""
+    ``<img>``, its new alt text; the caption of the figure that holds it says what the new picture shows (the old
+    one described the old photograph)."""
     pat = re.compile(r"(?<![\w/.-])(?:\./)?" + re.escape(old) + r"(?![\w.-])")
     out = []
     for f in files:
@@ -462,8 +563,41 @@ def rename_picture(files: list[dict], old: str, new: str, alt: str = "") -> list
                 return re.sub(r"<img\b", f'<img alt="{esc}"', tag, count=1, flags=re.I)
 
             text = re.sub(r"<img\b[^>]*>", fix, text, flags=re.I)
+
+            def caption(m: re.Match, esc=esc) -> str:
+                fig = m.group(0)
+                if not any((_attr(t.group(0), "src") or "").lstrip("./") == old for t in _TAG.finditer(fig)):
+                    return fig
+                return re.sub(r"(<figcaption\b[^>]*>)[\s\S]*?(</figcaption\s*>)", lambda c: c.group(1) + esc + c.group(2),
+                              fig, count=1, flags=re.I)  # fmt: skip
+
+            text = _FIGURE.sub(caption, text)
         out.append({**f, "text": pat.sub(new, text)})
     return out
+
+
+def describe(title: str, subject: str, lang: str = "fr", *, other: bool = False) -> str:
+    """The alt text of a found picture: its own title when it names the subject in words (« Mont Saint-Michel at
+    dawn » on an English page, « Vue du Mont-Saint-Michel depuis la baie » on a French one), else the subject (« Mont-Saint-Michel, autre vue » for a replacement, so it never repeats the old
+    one). Never a file name or a camera number."""
+    t = re.sub(r"(?i)^(?:file|fichier)\s*:\s*", "", str(title or ""))
+    t = re.sub(r"(?i)\.(?:jpe?g|png|gif|webp|tiff?)$", "", t)
+    t = re.sub(r"[_]+", " ", t)
+    t = re.sub(r"(?i)\b(?:img|dsc[nf]?|p\d{3,}|pxl|cimg)[ _-]?\d+\b|\b\d{6,}\b|\(\d+\)", " ", t)
+    t = re.sub(r"\s+", " ", t).strip(" -–—,.")
+    fold = lambda x: unicodedata.normalize("NFKD", x).encode("ascii", "ignore").decode().lower()  # noqa: E731
+    words = [w for w in re.findall(r"[a-z]{4,}", fold(subject)) if w not in {"saint", "sainte", "with", "avec"}]
+    subj = (subject or "").strip()
+    subj = subj[:1].upper() + subj[1:]
+    # in the page's language only (a French page never gets « Mont Saint-Michel at dawn »)
+    same = bool(re.search(r"(?i)\b(?:de|du|des|la|le|les|au|aux|sur|vue|depuis|et)\b", t)) if lang != "en" else \
+        not re.search(r"(?i)\b(?:de|du|des|la|le|les|vue|depuis)\b", t)  # fmt: skip
+    if t and same and 8 <= len(t) <= 110 and len(re.findall(r"[A-Za-zÀ-ÿ]{3,}", t)) >= 2 and words and \
+            any(w in fold(t) for w in words):  # fmt: skip
+        return t[:1].upper() + t[1:]
+    if not other:
+        return subj
+    return f"{subj}, autre vue" if lang != "en" else f"{subj}, another view"
 
 
 # ---------------------------------------------------------------- the pictures as files of the page
@@ -793,6 +927,22 @@ def used(files: list[dict], doc: dict) -> list[dict]:
 _CREDITS = re.compile(r"\n?[ \t]*<footer\b[^>]*\bdata-bird=[\"']credits[\"'][^>]*>[\s\S]*?</footer>[ \t]*", re.I)
 
 
+def deed(licence: str, lang: str = "fr") -> str:
+    """The Creative Commons page of a licence named (« CC BY-SA 4.0 », « CC BY 2.0 », « CC0 », « Domaine public »),
+    '' for another one."""
+    t = str(licence or "")
+    suffix = "deed.fr" if lang != "en" else "deed.en"
+    if re.search(r"(?i)\bCC0\b|\bCC\s*zero\b", t):
+        return f"https://creativecommons.org/publicdomain/zero/1.0/{suffix}"
+    if re.search(r"(?i)domaine\s+public|public\s+domain|\bPDM\b", t):
+        return f"https://creativecommons.org/publicdomain/mark/1.0/{suffix}"
+    m = re.search(r"(?i)\bCC[\s-]*BY((?:[\s-]*(?:NC|SA|ND))*)(?:[\s-]*(\d\.\d))?", t)
+    if not m:
+        return ""
+    kind = "by" + "".join("-" + x.lower() for x in re.findall(r"(?i)NC|SA|ND", m.group(1) or ""))
+    return f"https://creativecommons.org/licenses/{kind}/{m.group(2) or '4.0'}/{suffix}"
+
+
 def credits_html(pics: list[dict], lang: str) -> str:
     if not pics:
         return ""
@@ -803,6 +953,10 @@ def credits_html(pics: list[dict], lang: str) -> str:
         credit = html.escape(str(m.get("credit") or "")[:200])
         lic = str(m.get("licence") or "")
         credit += ("" if not lic or lic in str(m.get("credit") or "") else ", " + html.escape(lic[:60]))
+        url = deed(lic or str(m.get("credit") or ""), lang)
+        if url and lic and html.escape(lic[:60]) in credit:  # the licence named links to its deed (CC BY asks it)
+            credit = credit.replace(html.escape(lic[:60]), f'<a href="{url}" rel="license noopener">'
+                                    f"{html.escape(lic[:60])}</a>", 1)  # fmt: skip
         src = str(m.get("source") or "")
         link = (f' — <a href="{html.escape(src, quote=True)}" rel="noopener">{"source" if fr else "source"}</a>'
                 if src.startswith("https://") else "")
@@ -857,7 +1011,28 @@ def with_credits(files: list[dict], doc: dict, lang: str) -> list[dict]:
     return out
 
 
-_ART = re.compile(r"<(div|span|figure)\b[^>]*\bclass=[\"'][^\"']*\bart\b[^\"']*[\"'][^>]*>[\s\S]{0,600}?</\1\s*>", re.I)
+_ART_OPEN = re.compile(r"<(div|span|figure)\b(?=[^>]*\bclass\s*=\s*[\"'](?:[^\"']*\s)?art(?:\s[^\"']*)?[\"'])[^>]*>", re.I)
+
+
+def _art_span(text: str) -> tuple[int, int] | None:
+    """Where the page's first drawn illustration is (the element of class ``art``, nested tags counted), with the
+    ``<figure>`` that holds only it and its caption: (start, end), or None."""
+    m = _ART_OPEN.search(text)
+    if not m:
+        return None
+    tag, depth, i = m.group(1).lower(), 1, m.end()
+    for t in re.finditer(r"<(/?)" + tag + r"\b[^>]*>", text[i:], re.I):
+        depth += -1 if t.group(1) else 1
+        if depth == 0:
+            start, end = m.start(), i + t.end()
+            break
+    else:
+        return None
+    before = re.search(r"<figure\b[^>]*>\s*$", text[:start], re.I)
+    after = re.match(r"\s*(?:<figcaption\b[^>]*>[\s\S]{0,600}?</figcaption\s*>\s*)?</figure\s*>", text[end:], re.I)
+    if before and after:
+        return before.start(), end + after.end()
+    return start, end
 
 
 def img_tag(m: dict, *, hero: bool = False) -> str:
@@ -875,8 +1050,9 @@ def gallery_html(pics: list[dict], lang: str) -> str:
     figs = "".join(f"<figure>{img_tag(m)}<figcaption>{html.escape(str(m.get('alt') or m.get('query') or '')[:120])}"
                    "</figcaption></figure>" for m in pics)  # fmt: skip
     head = "En images" if fr else "In pictures"
+    one = " one" if len(pics) == 1 else ""  # one photo is shown wide (kit.css .gallery.one), not as a lone tile
     return (f'<section class="section" id="{"galerie" if fr else "gallery"}" data-section="gallery">'
-            f'<div class="wrap"><h2>{head}</h2><div class="gallery">{figs}</div></div></section>')
+            f'<div class="wrap"><h2>{head}</h2><div class="gallery{one}">{figs}</div></div></section>')
 
 
 def place_unused(files: list[dict], doc: dict, names: list[str], lang: str, *, hero: bool = True) -> list[dict]:
@@ -895,8 +1071,11 @@ def place_unused(files: list[dict], doc: dict, names: list[str], lang: str, *, h
     if e.get("lang") != "html":
         return files
     text = e["text"]
-    if hero and _ART.search(text):
-        text = _ART.sub(lambda _m: img_tag(left[0], hero=True), text, count=1)
+    span = _art_span(text) if hero else None
+    if span:  # the whole figure: its caption said « Illustration dessinée dans la page »
+        cap = html.escape(str(left[0].get("alt") or left[0].get("query") or "")[:160])
+        text = (text[: span[0]] + f"<figure>{img_tag(left[0], hero=True)}<figcaption>{cap}</figcaption></figure>"
+                + text[span[1]:])  # fmt: skip
         left = left[1:]
     if left:
         block = gallery_html(left, lang)
@@ -943,23 +1122,111 @@ def with_sources(files: list[dict], sources: list[dict], lang: str) -> list[dict
         return out
     text = _SOURCES.sub("", e["text"])
     block = sources_html(sources, lang)
-    if block:
+    if block:  # the template's own line (« Sources : à citer (par ex. Wikipédia…) · ») is no longer needed
+        text = re.sub(r"(?i)Sources?\s*:\s*(?:à|a)\s+citer\b[^·<]*(?:·\s*)?|Sources?\s*:\s*to\s+be\s+cited\b[^·<]*"
+                      r"(?:·\s*)?", "", text)  # fmt: skip
         m = (re.search(r"(?i)<footer\b[^>]*data-bird=[\"']credits", text) or re.search(r"(?i)</body\s*>", text))
         text = (text[: m.start()] + block + "\n" + text[m.start():]) if m else text.rstrip() + "\n" + block + "\n"
     e["text"] = text
     return out
 
 
-# the page's own text a research audit reads: a leaf paragraph, list item, definition or cell (no tag inside but
-# inline ones), never a heading, a script or the footers Bird writes
-_LEAF = re.compile(r"<(p|li|dd|td|figcaption)\b([^>]*)>((?:(?!<(?:/?(?:p|li|dd|td|ul|ol|div|section|figcaption|table|"
+# the page's own text a research audit reads: a leaf paragraph or list item (no block tag inside), never a heading, a
+# script, the menu or the footers Bird writes; key-figure tiles, definitions, table rows and captions have their pass
+_LEAF = re.compile(r"<(p|li)\b([^>]*)>((?:(?!<(?:/?(?:p|li|dd|td|ul|ol|div|section|figcaption|table|"
                    r"h\d|script|style))\b)[\s\S]){1,1200}?)</\1\s*>", re.I)  # fmt: skip
+# a key-figure tile (« <div class="card kpi"><p class="label">Plages</p><p class="value">6</p></div> »): one claim
+_KPI = re.compile(r"<(div|article|li|section)\b(?=[^>]*\bclass\s*=\s*[\"'][^\"']*(?<![\w-])kpi(?![\w-]))[^>]*>"
+                  r"((?:(?!<\1\b)[\s\S]){0,1500}?)</\1\s*>", re.I)  # fmt: skip
+_DTDD = re.compile(r"[ \t]*<dt\b[^>]*>([\s\S]{0,300}?)</dt\s*>\s*<dd\b[^>]*>([\s\S]{0,600}?)</dd\s*>\n?", re.I)
+_ROW = re.compile(r"[ \t]*<tr\b[^>]*>((?:(?!</?tr\b)[\s\S]){0,3000}?)</tr\s*>\n?", re.I)
+_FIG = re.compile(r"<figure\b[^>]*>(?:(?!</?figure\b)[\s\S]){0,6000}?</figure\s*>", re.I)
+_CAPTION = re.compile(r"(<figcaption\b[^>]*>)([\s\S]*?)(</figcaption\s*>)", re.I)
+
+
+def _text(fragment: str) -> str:
+    return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", fragment or ""))).strip()
+
+
+def _class_text(inner: str, cls: str) -> str:
+    m = re.search(r"<(\w+)\b[^>]*\bclass\s*=\s*[\"'][^\"']*(?<![\w-])" + cls + r"(?![\w-])[^\"']*[\"'][^>]*>([\s\S]*?)</\1\s*>",
+                  inner, re.I)  # fmt: skip
+    return _text(m.group(2)) if m else ""
+
+
+def _figures_on_sheet(claim: str, ev) -> bool:
+    """Every figure of a short claim (« Plages : 6 », « 3 millions de visiteurs ») is written in the sources or the
+    person's words, as it is: a tile or a definition has no sentence around it to tell a count from a fact."""
+    from birds.harness import crew_checks as cc
+
+    allowed = cc.allowed_figures(ev.words or "", ev.corpus or "")
+    for m in re.finditer(r"(?<![\w,.])\d[\d\s\u00a0\u202f]*(?:[,.]\d+)?", claim):
+        raw = m.group(0).strip()
+        if re.fullmatch(r"(?:1\d{3}|20\d\d)", raw):
+            continue  # a year: the date check (grounding.problem) reads it near its event
+        vals = cc.numbers(raw)
+        if vals and not cc.on_page(vals[0], allowed):
+            return False
+    return True
+
+
+def _claim_ok(claim: str, ev, a, todo: str) -> bool:
+    """A short claim (a tile, a definition, a row) stays when grounding keeps it and its figures are on the sheet; a
+    value left « à compléter » stays (no source gives it)."""
+    from birds.harness import grounding
+
+    if not claim or todo in claim.casefold():
+        return True
+    if not grounding._keep(claim, ev, a, True):
+        return False
+    if not _figures_on_sheet(claim, ev):
+        a.count("figure")
+        return False
+    return True
+
+
+def _tidy(text: str) -> str:
+    """What an audit leaves empty goes too: a question with no answer, an empty list, definition list, key-figure
+    row or table, then a section left with its heading only (and its menu link)."""
+    for _ in range(2):
+        text = re.sub(r"[ \t]*<details\b[^>]*>\s*<summary\b[^>]*>[\s\S]*?</summary\s*>\s*</details\s*>\n?", "", text,
+                      flags=re.I)  # fmt: skip
+        text = re.sub(r"[ \t]*<(ul|ol|dl|tbody)\b[^>]*>\s*</\1\s*>\n?", "", text, flags=re.I)
+        text = re.sub(r"[ \t]*<table\b[^>]*>(?:(?!</?table\b|<td\b)[\s\S]){0,4000}?</table\s*>\n?", "", text,
+                      flags=re.I)  # fmt: skip  (a table left with its header row only)
+        text = re.sub(r"[ \t]*<div\b[^>]*\bclass\s*=\s*[\"'][^\"']*(?<![\w-])kpis(?![\w-])[^>]*>\s*</div\s*>\n?", "",
+                      text, flags=re.I)  # fmt: skip
+    gone: list[str] = []
+
+    def section(m: re.Match) -> str:
+        inner = m.group(2)
+        rest = re.sub(r"<(h[1-6])\b[^>]*>[\s\S]*?</\1\s*>", " ", inner, flags=re.I)
+        if _text(rest) or re.search(r"<(?:img|svg|canvas|iframe|form|input|button|select|textarea|video|audio|"
+                                    r"table|figure|a|script|template)\b", rest, re.I):  # fmt: skip
+            return m.group(0)
+        if re.search(r"\bclass\s*=\s*[\"'][^\"']*\bhero\b", m.group(1), re.I):
+            return m.group(0)
+        sid = re.search(r"\bid\s*=\s*[\"']([^\"']+)", m.group(1))
+        if sid:
+            gone.append(sid.group(1))
+        return ""
+
+    text = re.sub(r"[ \t]*(<section\b[^>]*>)((?:(?!</?section\b)[\s\S]){0,20000}?)</section\s*>\n?", section, text,
+                  flags=re.I)  # fmt: skip
+    for sid in gone:
+        text = re.sub(r"<a\b[^>]*\bhref\s*=\s*[\"']#" + re.escape(sid) + r"[\"'][^>]*>[\s\S]*?</a\s*>", "", text,
+                      flags=re.I)  # fmt: skip
+    return text
 
 
 def audit_page(files: list[dict], ev, lang: str) -> tuple[list[dict], int]:
     """The page's claims checked against the research (grounding's own audit, sentence by sentence): a paragraph
-    keeps only its sourced sentences (gone when none is left), a list item, a definition or a cell no source carries
-    becomes « à compléter ». Returns (files, how many claims were taken out). ``ev``: a grounding.Evidence."""
+    keeps only its sourced sentences (gone when none is left); a key-figure tile, a definition (« Population : 25 404
+    habitants ») or a table row is read as ONE claim and goes whole when no source carries it (never « à compléter »:
+    that stays only where the model itself found no figure); a list item no source carries goes; a photo's caption
+    no source carries becomes the photo's alt text. What is left empty goes too (``_tidy``: an FAQ question with no
+    answer, a section with its heading only). Returns (files, how many claims were taken out). ``ev``: a
+    grounding.Evidence."""
     from birds.harness import grounding
 
     a = grounding.Audit()
@@ -970,23 +1237,63 @@ def audit_page(files: list[dict], ev, lang: str) -> tuple[list[dict], int]:
             out.append(f)
             continue
         text = f.get("text") or ""
-        cut = [(m.start(), m.end()) for m in re.finditer(r"<(script|style|footer)\b[\s\S]*?</\1\s*>", text, re.I)]
 
-        def fix(m: re.Match, cut=cut) -> str:
-            if any(a0 <= m.start() < b0 for a0, b0 in cut):
+        def cut(t: str) -> list[tuple[int, int]]:
+            return [(m.start(), m.end()) for m in re.finditer(r"<(script|style|footer|nav)\b[\s\S]*?</\1\s*>", t, re.I)]
+
+        spans = cut(text)
+
+        def kpi(m: re.Match, spans=spans) -> str:
+            if any(a0 <= m.start() < b0 for a0, b0 in spans):
+                return m.group(0)
+            inner = m.group(2)
+            label, value = _class_text(inner, "label"), _class_text(inner, "value")
+            claim = f"{label} : {value}" if label and value else _text(inner)
+            return m.group(0) if _claim_ok(claim, ev, a, todo) else ""
+
+        text = _KPI.sub(kpi, text)
+        spans = cut(text)
+        text = _DTDD.sub(lambda m, spans=spans: m.group(0) if any(a0 <= m.start() < b0 for a0, b0 in spans) or _claim_ok(
+            f"{_text(m.group(1))} : {_text(m.group(2))}", ev, a, todo) else "", text)  # fmt: skip
+        spans = cut(text)
+        text = _ROW.sub(lambda m, spans=spans: m.group(0) if any(a0 <= m.start() < b0 for a0, b0 in spans) or not re.search(
+            r"<td\b", m.group(1), re.I) or _claim_ok(" : ".join(_text(c) for c in re.findall(
+                r"<t[dh]\b[^>]*>([\s\S]*?)</t[dh]\s*>", m.group(1), re.I)), ev, a, todo) else "", text)  # fmt: skip
+
+        def figure(m: re.Match) -> str:
+            fig = m.group(0)
+            cap = _CAPTION.search(fig)
+            if not cap or _claim_ok(_text(cap.group(2)), ev, a, todo):
+                return fig
+            alt = next((_attr(t.group(0), "alt") for t in _TAG.finditer(fig) if (_attr(t.group(0), "alt") or "").strip()),
+                       "")  # fmt: skip
+            return _CAPTION.sub(lambda c: f"{c.group(1)}{html.escape(alt.strip())}{c.group(3)}", fig, count=1) if alt \
+                else _CAPTION.sub("", fig, count=1)  # fmt: skip
+
+        text = _FIG.sub(figure, text)
+        spans = cut(text)
+
+        def fix(m: re.Match, spans=spans) -> str:
+            if any(a0 <= m.start() < b0 for a0, b0 in spans):
                 return m.group(0)
             tag, attrs, inner = m.group(1).lower(), m.group(2), m.group(3)
-            plain = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", inner))).strip()
-            if len(plain) < 4 or plain == todo:
+            plain = _text(inner)
+            if (len(plain) < 4 and not re.search(r"\d", plain)) or todo in plain.casefold():
                 return m.group(0)
+            if re.search(r"\bclass\s*=\s*[\"'][^\"']*\b(?:eyebrow|label|muted|small)\b", attrs) and not re.search(r"\d", plain):
+                return m.group(0)  # a tag line or a label, not a claim
             if tag == "p":
                 if "<" in inner:  # inline tags: kept whole, or dropped whole
-                    return m.group(0) if grounding._keep(plain, ev, a, True) else ""
+                    return m.group(0) if _claim_ok(plain, ev, a, todo) else ""
                 kept = grounding._trim_text(plain, ev, a, True)
+                if kept and not _figures_on_sheet(kept, ev) and len(kept) < 80:
+                    a.count("figure")
+                    kept = ""
                 return f"<p{attrs}>{html.escape(kept, quote=False)}</p>" if kept else ""
-            return m.group(0) if grounding._keep(plain, ev, a, True) else f"<{tag}{attrs}>{todo}</{m.group(1)}>"
+            return m.group(0) if _claim_ok(plain, ev, a, todo) else ""
 
-        out.append({**f, "text": _LEAF.sub(fix, text)})
+        text = _LEAF.sub(fix, text)
+        out.append({**f, "text": _tidy(text)})
     return out, a.removed
 
 
@@ -1000,12 +1307,14 @@ def credits_md(doc: dict, lang: str = "fr") -> str:
     for m in pics:
         lines.append(f"- `{m['file']}` — {m.get('alt') or ''} — {m.get('credit') or ''}"
                      + (f" ({m['licence']})" if m.get("licence") and m["licence"] not in (m.get("credit") or "") else "")
-                     + (f" — {m['source']}" if m.get("source") else ""))  # fmt: skip
+                     + (f" — {m['source']}" if m.get("source") else "")
+                     + (f" — {u}" if (u := deed(m.get("licence") or m.get("credit") or "", lang)) else ""))  # fmt: skip
     return "\n".join(lines) + "\n"
 
 
 __all__ = ["ASSET_DIR", "NONE_FOUND", "OPS", "allowed_urls", "apply", "ask", "ask_edit", "assets", "audit_page",
            "by_rule", "by_subject", "request_subject", "check", "check_edit", "create_messages", "credits_html", "credits_md",
+           "deed", "describe", "plural", "refused", "refused_since", "settle_edit",
            "edit_by_rule", "edit_hint", "edit_messages", "edit_schema", "gallery_html", "img_tag", "messages",
            "outline", "place_unused", "prompt_line", "register", "remove_pictures", "rename_picture", "report", "scan",
            "schema", "slug", "sources_html", "targets", "used", "wants", "with_credits", "with_sources",

@@ -17,7 +17,13 @@ codekit.decide). Measures, per tree:
 - ``researched``: the page on a real subject carries a « Sources » footer and lost its unsourced figure;
 - ``turns``: the next turns on an open page — « toujours pas d'images » adds pictures, « change l'image du haut »
   replaces the top one (new file, credit updated), « sans images » takes them out with their credits;
-- ``mail_chips``: a mail next step under a web page, dropped by the next steps' check.
+- ``mail_chips``: a mail next step under a web page, dropped by the next steps' check;
+- ``refusals`` (review 04/12/2026): « pas d'images », « je ne veux pas d'images », « no pictures » on the open page
+  take its pictures out (never add some), and a model reading « remove all images » removes them all;
+- ``remembered_no``: after « sans images », a later edit where the model writes a picture address gets no picture;
+- ``unsourced_tiles``: key-figure tiles and definitions no source carries still on a researched page (lower is
+  better), and ``kept_facts`` the sourced ones kept;
+- ``page_chips``: page features with a mail in their name (« formulaire newsletter », « lien mailto ») kept.
 Prints one JSON line per tree; ``--before`` prints both and the deltas.
 """
 
@@ -125,7 +131,8 @@ def measure() -> dict:
 
     _patch()
     out = {"pictures_asked": [0, 0], "pictures_refused": [0, 0], "invented_left": 0, "researched": [0, 1],
-           "turns": [0, 3], "mail_chips": [0, 1]}
+           "turns": [0, 3], "mail_chips": [0, 1], "refusals": [0, 4], "remembered_no": [0, 1], "unsourced_tiles": 0,
+           "kept_facts": [0, 2], "page_chips": [0, 2]}
     city = None
     for cid, words, asked, answer in CREATE:
         app, _llm = _app([answer])
@@ -162,6 +169,44 @@ def measure() -> dict:
             doc = _final(_chat(client, "sans images", canvas=_canvas_body(city, "a0123456789ab", 1)))
         new = _index(doc)
         out["turns"][0] += int(bool(doc) and "<img" not in new and "data-bird=\"credits\"" not in new)
+        for words in ("pas d'images", "je ne veux pas d'images", "no pictures"):
+            app, _ = _app(["```html index.html\n" + _index(city) + "\n```"])
+            with TestClient(app) as client:
+                doc = _final(_chat(client, words, canvas=_canvas_body(city, "a0123456789ab", 1)))
+            new = _index(doc) if doc else _index(city)
+            out["refusals"][0] += int("<img" not in new and not set(re.findall(r'src="(images/[\w-]+\.jpg)"', new))
+                                      - set(re.findall(r'src="(images/[\w-]+\.jpg)"', _index(city))))  # fmt: skip
+        from birds.canvas import codemedia
+
+        got = codemedia.check_edit({"op": "remove", "target": "all images"}, code.files_of(city), city)
+        out["refusals"][0] += int(bool(got) and got["target"] == "all")
+    # ---- « sans images » two turns ago, then a section the model illustrates with an address it made up
+    from tests.test_web import post_chat
+
+    plain = {"kind": "code", "title": "Biarritz", "lang": "fr", "code": code.make_code([{"name": "index.html",
+             "lang": "html", "text": "<!doctype html><html lang=\"fr\"><body><h1>Biarritz</h1></body></html>"}])}
+    patched = ("```html index.html\n<!doctype html><html lang=\"fr\"><body><h1>Biarritz</h1><section><h2>Les plages</h2>"
+               f"<img src=\"{UNSPLASH}\" alt=\"Grande Plage\"><p>Du sable.</p></section></body></html>\n```")
+    msgs = [{"role": "user", "content": "Fais un site sur Biarritz"}, {"role": "assistant", "content": "Voici."},
+            {"role": "user", "content": "sans images"}, {"role": "assistant", "content": "Images retirées."},
+            {"role": "user", "content": "ajoute une section sur les plages"}]  # fmt: skip
+    app, _ = _app([patched])
+    with TestClient(app) as client:
+        doc = _final(post_chat(client, {"messages": msgs, "canvas": _canvas_body(plain, "a0123456789ab", 3)}))
+    out["remembered_no"][0] += int(bool(doc) and "<img" not in _index(doc) and "Les plages" in _index(doc))
+    # ---- the research audit of key-figure tiles and definitions (the Minisite template's « En chiffres »)
+    from birds.canvas import codemedia
+    from birds.harness import grounding
+
+    ev = grounding.Evidence(CORPUS + " La commune compte 25 404 habitants.", CREATE[0][1], subject="Biarritz")
+    tiles = ('<dl class="facts card"><dt>Département</dt><dd>Pyrénées-Atlantiques</dd><dt>Population</dt>'
+             '<dd>25 404 habitants</dd><dt>Plages</dt><dd>6</dd></dl><section id="chiffres"><h2>En chiffres</h2>'
+             '<div class="kpis"><div class="card kpi"><p class="label">Plages</p><p class="value">6</p></div>'
+             '<div class="card kpi"><p class="label">Km de côte</p><p class="value">12</p></div>'
+             '<div class="card kpi"><p class="label">Surfeurs</p><p class="value">3 millions</p></div></div></section>')
+    audited = codemedia.audit_page([{"name": "index.html", "lang": "html", "text": tiles}], ev, "fr")[0][0]["text"]
+    out["unsourced_tiles"] = sum(int(x in audited) for x in ('<dd>6</dd>', '"value">6<', '"value">12<', "3 millions"))
+    out["kept_facts"][0] = sum(int(x in audited) for x in ("Pyrénées-Atlantiques", "25 404 habitants"))
     # ---- the next steps under the page
     from birds.harness import nextsteps as N
 
@@ -173,6 +218,15 @@ def measure() -> dict:
     except TypeError:  # an older tree: no element in the check
         kept, _ = N.validate(obj, request=CREATE[0][1])
     out["mail_chips"][0] += int(not kept)
+    page_steps = {"suggestions": [{"needs": "edit", "label": "Ajouter un formulaire newsletter",
+                                   "prompt": "Ajoute un formulaire newsletter à la page."},
+                                  {"needs": "edit", "label": "Ajouter un lien mailto",
+                                   "prompt": "Ajoute un lien mailto vers l'office de tourisme."}]}  # fmt: skip
+    try:
+        kept, _ = N.validate(page_steps, request=CREATE[0][1], element=element)
+    except TypeError:
+        kept, _ = N.validate(page_steps, request=CREATE[0][1])
+    out["page_chips"][0] += len(kept)
     return out
 
 

@@ -239,7 +239,7 @@ def hint(words: str, loose: bool = False) -> str:
     if not m:  # no « sur … / about … »: an edit (« ajoute une diapo de conclusion ») names no outside subject
         return ""
     s = convert.subject(m.group(0))
-    s = re.split(r"\s+(?:pour|for|en \d|in \d|de \d+|of \d+|avec|with)\b|\s*[,;(]", s)[0]
+    s = re.split(r"\s+(?:pour|for|en \d|in \d|de \d+|of \d+|avec|with|sans|without)\b|\s*[,;(]", s)[0]
     s = _LEAD.sub("", s).strip(" ,;:.!?\"'«»")[:80]
     return s if _safe_hint(s, words, loose) else ""
 

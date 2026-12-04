@@ -54,3 +54,30 @@ puces proposaient alors « Un peu d'interaction » ou « Animations douces » su
   ne vérifie pas un fait juste formulé autrement.
 - Sans sujet nommé et sans réponse du modèle, la règle de secours prend l'objet de la demande (« mes chaussures de
   trail ») ; sinon aucune image (jamais deviner).
+
+## Revue (04/12/2026, même jour) — avant / après
+
+Avant = l'arbre du commit 72ce052 (`git archive`), après = ce correctif ; même script
+(`scripts/code_create_images_eval.py --before <72ce052>`), nouvelles mesures ajoutées au jeu fixe :
+
+| Mesure | Avant | Après |
+|---|---|---|
+| `refusals` (« pas d'images », « je ne veux pas d'images », « no pictures » sur la page ouverte : images retirées, aucune ajoutée ; « remove all images » lu par le modèle → toutes) | 0/4 | 4/4 |
+| `remembered_no` (« sans images » deux tours plus tôt, puis une section où le modèle écrit une adresse d'image : aucune image) | 0/1 | 1/1 |
+| `unsourced_tiles` (tuiles « En chiffres » et définitions sans source restées sur la page, moins = mieux) | 4 | 0 |
+| `kept_facts` (définitions sourcées gardées) | 2/2 | 2/2 |
+| `page_chips` (« Ajouter un formulaire newsletter », « Ajouter un lien mailto » gardées sous une page) | 1/2 | 2/2 |
+| Mesures précédentes (`pictures_asked`, `pictures_refused`, `invented_left`, `researched`, `turns`, `mail_chips`) | 2/2, 2/2, 0, 1/1, 3/3, 1/1 | inchangées |
+
+```
+{"before": {"pictures_asked": [2, 2], "pictures_refused": [2, 2], "invented_left": 0, "researched": [1, 1], "turns": [3, 3], "mail_chips": [1, 1], "refusals": [0, 4], "remembered_no": [0, 1], "unsourced_tiles": 4, "kept_facts": [2, 2], "page_chips": [1, 2]},
+ "after":  {"pictures_asked": [2, 2], "pictures_refused": [2, 2], "invented_left": 0, "researched": [1, 1], "turns": [3, 3], "mail_chips": [1, 1], "refusals": [4, 4], "remembered_no": [1, 1], "unsourced_tiles": 0, "kept_facts": [2, 2], "page_chips": [2, 2]}}
+```
+
+Banc des déclenchements : 14725/14725 → 14742/14742, aucune régression ; `code_create_pictures` 11 → 14 cas
+(refus avec déterminant : « sans les photos », « pas d'images », « no pictures »), `code_picture_edits` 15 → 29 cas
+(refus, « à la place de », « d'autres photos », « remets des images », noir et blanc, plus grandes, regrouper).
+
+E2E (mêmes 4 passes) : en plus, galerie d'une photo large (`.gallery.one`), licence liée à sa page Creative Commons,
+ligne « Sources : à citer » retirée, `alt` de la nouvelle image du haut (« Mont-Saint-Michel, autre vue »), héros qui
+retrouve son illustration après « sans images ».

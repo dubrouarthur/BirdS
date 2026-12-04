@@ -97,6 +97,7 @@ async function run(width, scheme, withZip) {
     "two pictures shown from the page's own files, each with alt text");
   check(pics[0].hero && pics.slice(1).every((p) => p.lazy === "lazy"), "the first at the top, the other lazy");
   check(await frame.$('[data-section="gallery"], .gallery'), "the other in a gallery");
+  check(await frame.$(".gallery.one"), "a gallery of one photo shows it wide, not as a lone tile");
   check(!(await frame.$(".art")), "the drawn illustration gave its place to the photograph");
   const text = await frame.$eval("body", (b) => b.innerText);
   check(!/3 456 789/.test(text), "the unsourced figure is gone");
@@ -104,6 +105,9 @@ async function run(width, scheme, withZip) {
   const credits = await frame.$eval('[data-bird="credits"]', (f) => f.innerText);
   check(/tomas\.defranceschi/.test(credits) && /Bold Frontiers/.test(credits) && /CC BY 2.0/.test(credits),
     "the credit footer: authors and licences");
+  check(await frame.$('[data-bird="credits"] a[rel~="license"][href^="https://creativecommons.org/licenses/by/2.0/"]'),
+    "the licence links to its deed");
+  check(!/à citer/.test(text), "the template's « Sources : à citer » line is gone");
   const sources = await frame.$eval('[data-bird="sources"]', (f) => f.innerText);
   check(/Wikipédia|wikipedia/i.test(sources), "the sources footer");
   check(!/unsplash|https?:\/\/(?!www\.flickr|fr\.wikipedia)/i.test(await frame.$$eval("img", (xs) => xs.map((i) => i.getAttribute("src")).join(" "))),
@@ -143,6 +147,8 @@ async function run(width, scheme, withZip) {
   await frame.waitForFunction(() => document.images.length >= 1 && [...document.images].every((i) => i.complete));
   const after = await frame.$eval("img.hero-media", (i) => i.getAttribute("src"));
   check(after && after !== before, `a new picture at the top (${before.length} → ${after.length} bytes of data)`);
+  const heroAlt = await frame.$eval("img.hero-media", (i) => i.alt);
+  check(/autre vue|vu depuis/i.test(heroAlt), `the new picture's alt text says what it shows (${heroAlt})`);
   await page.waitForTimeout(300);
   await page.screenshot({ path: path.join(SHOTS, `change-top-${tag}.png`) });
 
@@ -152,6 +158,7 @@ async function run(width, scheme, withZip) {
   const left = await frame.$$eval("img", (xs) => xs.length);
   check(left === 0, "no picture left");
   check(!(await frame.$('[data-bird="credits"]')), "their credits gone with them");
+  check(await frame.$(".hero .art"), "the top gets its drawn illustration back (no empty column)");
   check((await chips(page)).some((c) => /Remettre des images/.test(c)), "a chip to put pictures back");
   await page.waitForTimeout(300);
   await page.screenshot({ path: path.join(SHOTS, `no-pictures-${tag}.png`) });

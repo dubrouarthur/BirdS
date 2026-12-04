@@ -786,3 +786,15 @@ Rapport live : « Crée un mini-site sur biarritz avec des images » → emoji d
 - Mesures avant / après : `docs/measures/canvas-code-create-images-2026-12-04.md` (`pictures_asked` 0/2 → 2/2,
   `researched` 0/1 → 1/1, tours suivants 0/3 → 3/3, puces mail écartées 0/1 → 1/1 ; banc 14691 → 14725, sans
   régression). E2E : `tests/e2e/canvas_code_create_pictures.spec.js`.
+- **Revue du 04/12/2026** : un refus (« pas d'images », « je ne veux pas d'images », « no pictures », « sans les
+  photos ») retire les images, jamais n'en ajoute (`codemedia.refused`, `settle_edit`), et reste valable aux tours
+  suivants tant que la personne ne redemande pas d'images (`refused_since` : le garde retire une adresse inventée sans la
+  remplacer) ; « retire toutes les images » lu par le modèle retire tout (`check_edit`), jamais la seule image du haut.
+  Sur une page qui a des images, toute demande qui parle d'images passe par la lecture du modèle (`ask_edit`) avant les
+  règles. L'audit lit une tuile de chiffre, une définition (`dt`/`dd`) ou une ligne de tableau comme une seule
+  affirmation, chiffres vérifiés tels qu'écrits dans la fiche ; sans appui, elle part entière (jamais un nouveau « à
+  compléter ») ; une légende sans appui devient le texte alternatif de la photo ; une question sans réponse ou une
+  section réduite à son titre part aussi (avec son lien de menu). « Sans images » rend au héros son illustration
+  `.art` ; une image remplacée change aussi de légende ; une galerie d'une seule photo l'affiche large (`.gallery.one`) ;
+  la licence des crédits renvoie à sa page Creative Commons (`codemedia.deed`) ; la ligne « Sources : à citer » du
+  modèle de page disparaît quand Bird écrit son pied « Sources ». Mesures : même document, section « Revue ».

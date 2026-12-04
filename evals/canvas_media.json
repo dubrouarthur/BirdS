@@ -71,7 +71,10 @@
     {"words": "Crée une page sur notre entreprise de plomberie", "lang": "fr", "images": false, "subject": ""},
     {"words": "un calculateur de TVA", "lang": "fr", "images": false, "subject": ""},
     {"words": "Code un tableau de bord des ventes", "lang": "fr", "images": false, "subject": ""},
-    {"words": "Travaille l'image de marque de la boîte sur une landing page", "lang": "fr", "images": false, "subject": ""}
+    {"words": "Travaille l'image de marque de la boîte sur une landing page", "lang": "fr", "images": false, "subject": ""},
+    {"words": "Fais un site sur biarritz sans les photos", "lang": "fr", "images": false, "subject": "biarritz"},
+    {"words": "Crée un minisite sur la Dune du Pilat, pas d'images", "lang": "fr", "images": false, "subject": null},
+    {"words": "Make a site about Biarritz, no pictures please", "lang": "en", "images": false, "subject": null}
   ],
   "edit_cases": [
     {"words": "toujours pas d'images", "op": "add"},
@@ -88,7 +91,21 @@
     {"words": "image de marque de la boîte", "op": ""},
     {"words": "compresse les images", "op": ""},
     {"words": "ajoute une page contact", "op": ""},
-    {"words": "un calculateur de TVA", "op": ""}
+    {"words": "un calculateur de TVA", "op": ""},
+    {"words": "pas d'images", "op": "remove"},
+    {"words": "no pictures", "op": "remove"},
+    {"words": "je ne veux pas d'images", "op": "remove"},
+    {"words": "pas besoin d'images", "op": "remove"},
+    {"words": "sans les photos", "op": "remove"},
+    {"words": "don't add any pictures", "op": "remove"},
+    {"words": "mets une photo du phare à la place de celle du haut", "op": "replace"},
+    {"words": "ajoute d'autres photos", "op": "add"},
+    {"words": "remets des images", "op": "add"},
+    {"words": "une nouvelle photo de la plage", "op": "replace"},
+    {"words": "mets les images en noir et blanc", "op": ""},
+    {"words": "des images plus grandes", "op": ""},
+    {"words": "Regroupe les images de la page dans une galerie", "op": ""},
+    {"words": "il n'y a pas d'images", "op": "add"}
   ],
   "outputs": [
     {"id": "prod_unsplash", "user": "ajoute des images", "answer": "```html index.html\nindex.html\n```\n```html index.html\n<!doctype html><html lang=\"fr\"><head><title>Châteaux de la Loire</title><link rel=\"stylesheet\" href=\"style.css\"></head><body><h1>Châteaux de la Loire</h1>\n<article class=\"card\"><img src=\"https://images.unsplash.com/photo-1548625361-987767906794?auto=format&fit=crop&w=600&q=80\" alt=\"Château de Chambord\"><h2>Château de Chambord</h2></article>\n<article class=\"card\"><img src=\"https://images.unsplash.com/photo-1591289009723-aef0a1a8a211?w=600\" alt=\"Château de Chenonceau\"><h2>Château de Chenonceau</h2></article>\n</body></html>\n```"},

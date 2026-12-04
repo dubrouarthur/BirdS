@@ -395,6 +395,10 @@ textarea {
   gap: 16px;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
 }
+/* une seule photo : large, jamais une vignette seule à gauche */
+.gallery.one {
+  grid-template-columns: minmax(0, 40rem);
+}
 .gallery img {
   display: block;
   width: 100%;
