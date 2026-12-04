@@ -838,7 +838,9 @@ def test_static_payload_budget():
     # turns.js card, downKey in core.js, i18n.js): measured 3291137
     # footnote calls kept as superscripts while a document's text is edited (04/12/2026, owner bug: refRuns /
     # sourceOf / pastedRefs in canvas-doc.js, the editor's chips, copy and paste in canvas.js): measured 3297904
-    assert total < 3301000, f"static payload is {total} bytes"
+    # its review: calls in every kind of document text, Bird's clipboard type, the caret where clicked, a note
+    # dropped with its last call, the chip's screen-reader text (04/12/2026): measured 3301852
+    assert total < 3305000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

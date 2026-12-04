@@ -122,10 +122,25 @@ export function sourceOf(node) {
   return out;
 }
 
-/** A pasted text in a field: the calls to this document's notes kept, any other « [^x] » dropped (a passage copied
- * from another document never points to a note that is not there). */
-export function pastedRefs(text, marks) {
-  return String(text ?? "").replace(FOOT, (m, k) => (marks?.has(k) ? m : ""));
+/** A passage copied from ANOTHER document, pasted in a field: its footnote calls (the keys its copy carried, see
+ * canvas.js onCopy) dropped, since keys are per document and « [^1] » there is another source here. Any other text is
+ * left as it is, « [^a-z] » or a typed « [^9] » included, exactly as typing it would. */
+export function pastedRefs(text, keys) {
+  const drop = new Set(keys || []);
+  return String(text ?? "").replace(FOOT, (m, k) => (drop.has(k) ? "" : m));
+}
+
+/** The notes among ``keys`` that nothing in the document calls any more (an edit removed their last call): the
+ * editor drops them in the same version, so the page and the .docx never list a note nothing points to. */
+export function orphanNotes(doc, keys) {
+  const all = JSON.stringify(doc?.blocks || []);
+  const defs = new Set((doc?.footnotes || []).map((x) => String(x.n)));
+  return [...new Set(keys || [])].filter((k) => defs.has(k) && !all.includes(`[^${k}]`));
+}
+
+/** The keys of the footnote calls in a text. */
+export function refKeys(text) {
+  return [...String(text ?? "").matchAll(FOOT)].map((m) => m[1]);
 }
 
 /** Footnote calls inside rendered Markdown: walk its text nodes and split them around « [^x] ». */
@@ -179,7 +194,7 @@ export function docView(a, doc, api) {
       const el = part(doc, b, p, k, { api, num, marks, lk });
       if (!el) return;
       if (p.t === "heading" && (p.level || 2) <= 2 && !lk.letter)
-        tocRows.push({ level: 2, num: num.subs.get(p) || "", text: p.text, anchor: el.id });
+        tocRows.push({ level: 2, num: num.subs.get(p) || "", text: String(p.text || "").replace(FOOT, ""), anchor: el.id });
       if (cols) cols.append(el);
       else flow.push(el);
     });
@@ -224,21 +239,25 @@ function part(doc, b, p, k, { api, num, marks, lk }) {
   if (p.t === "heading") {
     const level = (p.level || 2) <= 2 ? 2 : 3;
     const n = level === 2 ? num.subs.get(p) : "";
-    return h(
+    const el = h(
       level === 2 ? "h4" : "h5",
       { class: `cv-h${level}`, id: `cv-h-${b.id}-${k}`, "data-keep": "1" },
       n && h("span", { class: "cv-num", text: n }),
       api.editable("span", "", p.text, `${path}:text`),
     );
+    markTextNodes(el, marks);
+    return el;
   }
   if (p.t === "callout") {
     const tone = p.tone === "ok" ? "key" : p.tone || "info";
-    return h(
+    const el = h(
       "aside",
       { class: `cv-callout cv-tone-${tone}`, role: "note", "aria-label": t(`cv.doc.tone.${tone}`) },
       h("span", { class: "cv-callout-label", text: t(`cv.doc.tone.${tone}`) }),
       api.editable("p", "", p.text, `${path}:text`, { multiline: true }),
     );
+    markTextNodes(el, marks);
+    return el;
   }
   if (p.t === "list") {
     const el = api.textParts(b, [p])[0];
@@ -267,7 +286,11 @@ function part(doc, b, p, k, { api, num, marks, lk }) {
       caption(n, p.title || b.title || "", p.source ? { credit: p.source, source: p.src?.url || "" } : null),
     );
   }
-  return api.docPart(doc, b, p, k);
+  // a quote, a timeline, key figures: their calls are numbered and listed under « Notes » like any text's
+  // (footnotes(), docx_out); a code block stays as written
+  const el = api.docPart(doc, b, p, k);
+  if (el && p.t !== "code") markTextNodes(el, marks);
+  return el;
 }
 
 function caption(n, text, meta) {

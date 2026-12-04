@@ -358,8 +358,9 @@ def _build(path, doc: dict, media: dict[str, Media], pal=None) -> dict:
         else:
             pictured = _head(d, doc, lk, lang, media)
         if lk["toc"]:
-            heads = [(1 if x["k"] == "h1" else 2, x["text"], f"_bird_h{j}") for j, x in enumerate(plan)
-                     if x["k"] in ("h1", "h2")]  # fmt: skip
+            # a heading's footnote call is not in the contents (the page's contents leave it out too)
+            heads = [(1 if x["k"] == "h1" else 2, dsl.FOOTNOTE_REF.sub("", x["text"]), f"_bird_h{j}")
+                     for j, x in enumerate(plan) if x["k"] in ("h1", "h2")]  # fmt: skip
             od._toc(d, heads, lang)
             if lk["cover"]:
                 od._page_break(d)
@@ -378,7 +379,9 @@ def _build(path, doc: dict, media: dict[str, Media], pal=None) -> dict:
             in_columns = False
         if k in ("h1", "h2", "h3"):
             level = int(k[1])
-            h = d.add_heading(x["text"], level=level)
+            # a subheading's footnote call as a superscript number, as in any paragraph (never « [^1] »)
+            h = d.add_heading("", level=level)
+            _runs(h, x["text"], marks)
             if level <= 2:
                 od._bookmark(h, f"_bird_h{j}", 200 + j)
             if k == "h1" and x.get("id") in two:

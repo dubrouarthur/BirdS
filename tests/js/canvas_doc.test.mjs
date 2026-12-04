@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { footnotes, look, numbering, pastedRefs, refRuns, sourceOf } from "../../birds/web/static/canvas-doc.js";
+import { footnotes, look, numbering, orphanNotes, pastedRefs, refKeys, refRuns, sourceOf } from "../../birds/web/static/canvas-doc.js";
 
 const DOC = {
   kind: "doc",
@@ -85,8 +85,27 @@ test("sourceOf: superscripts back to « [^key] », line breaks, the browser's ow
   assert.equal(sourceOf(back), s);
 });
 
-test("pastedRefs: this document's calls kept, any other dropped", () => {
-  assert.equal(pastedRefs(" ; budget[^b] voté[^9]", MARKS), " ; budget[^b] voté");
-  assert.equal(pastedRefs("sans appel", MARKS), "sans appel");
-  assert.equal(pastedRefs("x[^a]", new Map()), "x");
+test("pastedRefs: only the calls a copy from another document carried are dropped, other text kept as typed", () => {
+  // review 04/12/2026: « filtre [^a-z] et [^0-9] » is text, never deleted on paste (typing keeps it too)
+  assert.equal(pastedRefs("filtre [^a-z] et [^0-9] puis note[^1]", ["1"]), "filtre [^a-z] et [^0-9] puis note");
+  assert.equal(pastedRefs("filtre [^a-z] et [^0-9]", []), "filtre [^a-z] et [^0-9]");
+  assert.equal(pastedRefs(" ; budget[^b] voté[^9]", ["b"]), " ; budget voté[^9]");
+  assert.equal(pastedRefs("sans appel", ["a"]), "sans appel");
+  assert.equal(pastedRefs("x[^a]", null), "x[^a]");
+});
+
+test("refKeys and orphanNotes: a note whose last call is gone is found, one still called elsewhere is not", () => {
+  assert.deepEqual(refKeys("a[^1] b[^x-2] [^1]"), ["1", "x-2", "1"]);
+  assert.deepEqual(orphanNotes(DOC, ["a", "b"]), []);
+  const d = structuredClone(DOC);
+  d.blocks[2].parts[0].items = ["Coût", "Délai[^b]"];
+  assert.deepEqual(orphanNotes(d, ["a"]), ["a"]);
+  assert.deepEqual(orphanNotes(d, ["b"]), [], "b is still called (and in the text part)");
+  assert.deepEqual(orphanNotes(d, ["nope"]), [], "a key with no note is not a note to drop");
+  // a call in a quote or a timeline counts too (anywhere in the blocks)
+  d.blocks[0].parts.push({ t: "timeline", items: [{ when: "T1", what: "Pilote[^a]" }] });
+  assert.deepEqual(orphanNotes(d, ["a"]), []);
+  // « [^1] » is not « [^10] »
+  const e = { blocks: [{ parts: [{ t: "text", text: "x[^10]" }] }], footnotes: [{ n: 1 }, { n: 10 }] };
+  assert.deepEqual(orphanNotes(e, ["1", "10"]), ["1"]);
 });
