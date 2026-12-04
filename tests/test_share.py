@@ -425,6 +425,26 @@ def test_charts_are_checked_masked_and_a_files_chart_stays_out_by_default():
     assert [x["id"] for x in snap["turns"][1]["answer"]["charts"]] == ["c1", "c2"]
 
 
+def test_the_ledger_card_is_a_files_card():
+    """« Mes comptes » is built from the person's own FEC (file name, turnover, customers' and suppliers' names): out
+    of the shared page unless the person ticks the files, and its sheet ships with the page when they do."""
+    c = raw_conv()
+    c["turns"][1]["answer"]["widgets"] = [
+        {"type": "ledger", "v": 1, "id": "lg-1", "name": "FEC_ACME_2025.txt", "turnover": 1234567,
+         "customers": [{"name": "Client Martin SARL", "amount": 120000}],
+         "suppliers": [{"name": "Fournisseur Durand", "amount": 50000}]}]  # fmt: skip
+    sign(c)
+    snap, report = share.build(c, share.Options(files=False), RING)
+    text = json.dumps(snap, ensure_ascii=False)
+    for never in ("FEC_ACME_2025", "Client Martin", "Fournisseur Durand", "1234567"):
+        assert never not in text, never
+    assert report["excluded"]["file_cards"] == 1
+    assert not snap["turns"][1]["answer"].get("widgets")
+    snap, _ = share.build(c, share.Options(files=True), RING)
+    assert [w["type"] for w in snap["turns"][1]["answer"]["widgets"]] == ["ledger"]
+    assert "ledger.css" in share.CARD_SHEETS
+
+
 def test_a_long_conversation_shares_its_latest_exchanges():
     c = {"id": "c1", "title": "Long", "turns": []}
     for i in range(260):

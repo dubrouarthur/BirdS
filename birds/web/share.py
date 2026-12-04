@@ -63,8 +63,9 @@ _TYPE = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 # the cards that belong to the person, never in a shared page: the morning brief (their city, their agenda), the
 # personal recall (their past exchanges) and the memory's notes
 PERSONAL_CARDS = frozenset({"brief", "recall", "memory_notes"})
-# the cards made from the person's own files (a spreadsheet, a data file): out unless the person ticks them
-FILE_CARDS = frozenset({"datacard", "workbook"})
+# the cards made from the person's own files (a spreadsheet, a data file, « Mes comptes » built from their FEC: its
+# file name, figures and customers' and suppliers' names): out unless the person ticks them
+FILE_CARDS = frozenset({"datacard", "workbook", "ledger"})
 # where a card's strings are addresses, never masked (a masked URL would break the card, and it is public data)
 _URL_KEYS = frozenset({"url", "href", "src", "osm", "page", "image", "img", "license_url", "licence_url", "link",
                        "source_url", "map", "icon", "logo", "thumb", "id", "type"})  # fmt: skip
@@ -626,7 +627,8 @@ MARK = ('<svg class="sh-mark" viewBox="0 0 64 56" aria-hidden="true" focusable="
         '49.5 5 49z"/><path d="M40.5 31.5C38.5 21 30 10.5 14.5 5.5c4.2 6.8 6.2 14.2 8.2 20.9 1.3 4.3 3.3 8.2 6.8 '
         '11.3z"/><path d="M43.5 28.5c.5-7.8 3.8-15.8 10.8-22.3-1 5.9-.3 10.7-.8 15.3-.3 3.2-1.7 5.8-4.6 7.6z"/></svg>')
 # the widgets' own sheets (lazy.js loads them in the chat): the page links them at once
-CARD_SHEETS = ("finance.css", "plot.css", "draw.css", "route.css", "identifier.css", "water.css", "brief.css")
+CARD_SHEETS = ("finance.css", "plot.css", "draw.css", "route.css", "identifier.css", "water.css", "brief.css",
+               "ledger.css")
 
 
 def _date(iso: str | None, lang: str) -> str:

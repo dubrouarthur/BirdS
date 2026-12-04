@@ -107,6 +107,9 @@ function projects() {
     (m) => {
       prj = m;
       m.setProjectHooks(projectHooks);
+      // the conversation restored before they came (init, loadConv) follows its index entry too: a sync may have
+      // moved it into a project or out of one since its stored copy was written
+      if (state.conv) m.reconcile(state.conv);
       renderSidebar();
       updateTop();
       m.pull(); // the account's projects, when the sync is on (its first pull may have gone before they were here)

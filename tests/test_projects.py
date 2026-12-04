@@ -355,3 +355,16 @@ def test_the_migration_reads_one_project_rekeys_and_forgets_without_dropping_oth
         if "delete from" in line:
             assert line.strip() in forget, line
     assert "grant execute on function public.bird_forget(uuid) to service_role" in sql
+
+
+def test_the_conversation_restored_before_the_projects_module_is_reconciled_when_it_comes():
+    """« Projets » come with import() after the first screen: the conversation init() restored before then (its stored
+    copy, which a sync pull leaves as it was) follows its index entry once the module is here, so a conversation moved
+    into or out of a project on another device carries the right project's instructions and files."""
+    from pathlib import Path
+
+    app = (Path(__file__).resolve().parents[1] / "birds" / "web" / "static" / "app.js").read_text()
+    handler = app.split('prjAsk ||= import("./projects.js").then(')[1].split("(err) =>")[0]
+    assert "if (state.conv) m.reconcile(state.conv);" in handler
+    assert handler.index("m.reconcile(state.conv)") < handler.index("renderSidebar()")
+    assert handler.index("m.reconcile(state.conv)") < handler.index("updateTop()")
