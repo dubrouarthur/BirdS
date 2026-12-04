@@ -1,0 +1,479 @@
+/* « Carte comptes » (ledger.js): the FEC's accounts. Theme tokens only (light and dark come from app.css), 1px
+   hairlines, tabular figures, plain micro-labels, no nested card and no shadow. A negative figure is said by its
+   minus sign (colour only supports it); an imbalance is a banner in words with its icon, first in the card. */
+.widget-ledger {
+  gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
+}
+/* a wide table never widens the card: every grid child may shrink, the table scrolls in its own box */
+.widget-ledger > *,
+.lg-block,
+.lg-block > *,
+.lg-more,
+.lg-method {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+.lg-head {
+  display: grid;
+  gap: 2px;
+}
+.lg-title {
+  margin: 0;
+  font-size: 1.12rem;
+  font-weight: 650;
+  line-height: 1.3;
+}
+.lg-meta,
+.lg-small,
+.lg-line {
+  margin: 0;
+  font-size: 0.85rem;
+}
+.lg-label {
+  margin: 0 0 8px;
+  font: 600 0.8rem / 1.4 var(--sans);
+  color: var(--muted);
+}
+.lg-sub {
+  margin: 0 0 6px;
+  font: 600 0.85rem / 1.4 var(--sans);
+  color: var(--ink-2);
+}
+.lg-block {
+  display: grid;
+  gap: 8px;
+  padding-block-start: 12px;
+  border-block-start: 1px solid var(--line);
+}
+.lg-block > .lg-label {
+  margin-block-end: 0;
+}
+
+/* the four headline figures */
+.lg-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+.lg-kpi {
+  display: grid;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: var(--radius-s);
+  background: var(--surface-2);
+  min-inline-size: 0;
+}
+.lg-kpi dt {
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+.lg-kpi dd {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.widget-ledger .is-neg {
+  color: var(--danger-ink);
+}
+
+/* the SIG cascade: one row per balance, opening on its parts and formula */
+.lg-cascade {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.lg-row-d > summary {
+  list-style: none;
+}
+.lg-row-d > summary::-webkit-details-marker {
+  display: none;
+}
+.lg-row-s {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "label value" "bar bar" "prev prev";
+  align-items: baseline;
+  column-gap: 12px;
+  row-gap: 4px;
+  min-block-size: 44px;
+  padding: 8px 8px 8px 22px;
+  border-radius: var(--radius-s);
+  cursor: pointer;
+  position: relative;
+}
+.lg-row-s::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: 8px;
+  inset-block-start: 15px;
+  inline-size: 6px;
+  block-size: 6px;
+  border-inline-end: 1.5px solid var(--muted);
+  border-block-end: 1.5px solid var(--muted);
+  transform: rotate(-45deg);
+  transition: transform var(--dur-1) var(--ease);
+}
+.lg-row-d[open] > .lg-row-s::before {
+  transform: rotate(45deg);
+}
+.lg-row-s:hover {
+  background: var(--hover);
+}
+.lg-row-s:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.lg-row-label {
+  grid-area: label;
+  font-size: 0.92rem;
+}
+.lg-row-value {
+  grid-area: value;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.lg-row.is-net .lg-row-label,
+.lg-row.is-net .lg-row-value {
+  font-weight: 700;
+}
+.lg-row.is-net .lg-row-s {
+  background: var(--surface-2);
+}
+.lg-row-prev {
+  grid-area: prev;
+  font-size: 0.8rem;
+}
+.lg-bar {
+  grid-area: bar;
+  display: block;
+  block-size: 6px;
+  border-radius: 3px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.lg-row.is-net .lg-bar {
+  background: var(--surface);
+}
+.lg-bar-thin {
+  block-size: 4px;
+}
+.lg-bar-fill {
+  display: block;
+  block-size: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+}
+.lg-row.is-neg .lg-bar-fill {
+  background: var(--danger-ink);
+}
+.lg-row-body {
+  display: grid;
+  gap: 6px;
+  padding: 4px 8px 10px 22px;
+}
+.lg-parts {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.lg-parts li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 12px;
+  font-size: 0.86rem;
+}
+.lg-part-value {
+  white-space: nowrap;
+}
+.lg-part-acc {
+  grid-column: 1 / -1;
+  font-size: 0.78rem;
+}
+.lg-formula {
+  margin: 0;
+  font-size: 0.8rem;
+}
+
+/* the bank: a sparkline of the month-end balances */
+.lg-spark-wrap {
+  display: grid;
+  gap: 2px;
+}
+.lg-spark {
+  inline-size: 100%;
+  block-size: 64px;
+  overflow: visible;
+}
+.lg-spark-line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+.lg-spark-area {
+  fill: var(--accent-soft);
+  opacity: 0.7;
+}
+.lg-spark-zero {
+  stroke: var(--line-strong);
+  stroke-dasharray: 3 3;
+  vector-effect: non-scaling-stroke;
+}
+.lg-spark-dot {
+  fill: var(--surface);
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+.lg-spark-dot.is-low {
+  stroke: var(--danger-ink);
+}
+.lg-spark-axis {
+  display: flex;
+  justify-content: space-between;
+  margin: 0;
+  font-size: 0.75rem;
+}
+
+/* customers and suppliers */
+.lg-terms {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+.lg-term {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: baseline;
+  column-gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+}
+.lg-term dt {
+  font-weight: 650;
+}
+.lg-term dt abbr {
+  text-decoration: none;
+}
+.lg-term dd {
+  margin: 0;
+  font-weight: 650;
+  font-size: 1.05rem;
+}
+.lg-term p {
+  grid-column: 1 / -1;
+}
+.lg-tiers-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 14px;
+}
+.lg-tiers {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.lg-tier {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 12px;
+  row-gap: 3px;
+  font-size: 0.9rem;
+}
+.lg-tier-name {
+  overflow-wrap: anywhere;
+}
+.lg-tier-amount {
+  font-weight: 600;
+  white-space: nowrap;
+}
+.lg-tier .lg-bar {
+  grid-column: 1 / -1;
+}
+.lg-tier-meta {
+  grid-column: 1 / -1;
+  font-size: 0.78rem;
+}
+
+/* debit = credit */
+.lg-ok {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: var(--radius-s);
+  background: var(--eco-soft);
+  color: var(--eco);
+  font-size: 0.88rem;
+}
+.lg-alarm {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--danger-line);
+  border-radius: var(--radius-s);
+  background: var(--danger-bg);
+  color: var(--danger-ink);
+  font-weight: 600;
+  font-size: 0.92rem;
+}
+.lg-alarm.lg-warn {
+  border-color: var(--line);
+  background: var(--accent-soft);
+  color: var(--ink);
+}
+.lg-alarm-dot {
+  display: grid;
+  place-items: center;
+  inline-size: 22px;
+  block-size: 22px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  font-weight: 700;
+  font-size: 0.8rem;
+}
+.lg-scroll {
+  overflow-x: auto;
+  inline-size: 100%;
+  max-inline-size: 100%;
+}
+.lg-table {
+  inline-size: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+.lg-table th,
+.lg-table td {
+  padding: 6px 8px;
+  border-block-end: 1px solid var(--line);
+  text-align: end;
+  white-space: nowrap;
+}
+.lg-table th[scope="row"],
+.lg-table thead th:first-child {
+  text-align: start;
+  font-weight: 500;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.lg-table thead th {
+  font-weight: 600;
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+.lg-table tr.is-bad th,
+.lg-table tr.is-bad td {
+  background: var(--danger-bg);
+}
+.lg-cmp td.is-pos {
+  color: var(--eco);
+}
+.lg-entries {
+  margin: 0;
+  padding-inline-start: 18px;
+  font-size: 0.85rem;
+}
+.lg-more > summary,
+.lg-method > summary {
+  cursor: pointer;
+  font-size: 0.85rem;
+  color: var(--link);
+  min-block-size: 32px;
+  display: flex;
+  align-items: center;
+  border-radius: var(--radius-s);
+}
+.lg-more > summary:focus-visible,
+.lg-method > summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.lg-more[open] > summary {
+  margin-block-end: 6px;
+}
+
+/* notes, check line, method */
+.lg-note,
+.lg-export {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: var(--radius-s);
+  background: var(--accent-soft);
+  color: var(--ink);
+  font-size: 0.88rem;
+}
+.lg-check {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--eco);
+}
+.lg-method {
+  display: grid;
+  gap: 6px;
+  font-size: 0.84rem;
+  color: var(--ink-2);
+}
+.lg-method p {
+  margin: 0;
+}
+.lg-map {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.lg-map li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 10px;
+}
+.lg-map-acc {
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+.lg-strong {
+  font-weight: 600;
+  color: var(--ink);
+}
+@media (max-width: 480px) {
+  .lg-map li {
+    grid-template-columns: 1fr;
+  }
+  .lg-map-acc {
+    text-align: start;
+  }
+  .lg-kpis {
+    grid-template-columns: 1fr 1fr;
+  }
+  .lg-table {
+    font-size: 0.78rem;
+  }
+  .lg-table th,
+  .lg-table td {
+    padding: 5px 4px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lg-row-s::before {
+    transition: none;
+  }
+}
+@media (forced-colors: active) {
+  .lg-bar-fill,
+  .lg-spark-line {
+    background: CanvasText;
+    stroke: CanvasText;
+  }
+}

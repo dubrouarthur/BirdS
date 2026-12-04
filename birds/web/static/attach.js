@@ -270,7 +270,7 @@ export async function readDocument(file) {
     /^text\//.test(file.type) ||
     file.type === "application/json"
   ) {
-    const text = await file.text();
+    const text = await decodeText(file);
     return {
       name: /\.[A-Za-z0-9]{1,8}$/.test(name) ? name : `${name}.txt`,
       size: file.size,
@@ -279,6 +279,30 @@ export async function readDocument(file) {
     };
   }
   return { error: "att.doc.type", name, size: file.size };
+}
+
+/** A text file's content: UTF-8, else Windows-1252 (a FEC from Sage or EBP, an old CSV), never U+FFFD in place of
+ * every accent. */
+export async function decodeText(file) {
+  if (typeof TextDecoder === "undefined" || !file.arrayBuffer) return file.text();
+  return decodeBytes(await file.arrayBuffer());
+}
+
+/** UTF-8 when the bytes are UTF-8, or nearly (a large UTF-8 export with one stray byte keeps every accent, the stray
+ * byte becomes U+FFFD); Windows-1252 when the invalid bytes are the accents themselves. */
+export function decodeBytes(buf) {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(buf);
+  } catch {
+    const loose = new TextDecoder("utf-8").decode(buf);
+    let bad = 0;
+    let good = 0;
+    for (const ch of loose) {
+      if (ch === "\uFFFD") bad += 1;
+      else if (ch.codePointAt(0) > 127) good += 1;
+    }
+    return good >= 4 * bad ? loose : new TextDecoder("windows-1252").decode(buf);
+  }
 }
 
 export const isImageFile = (file) =>

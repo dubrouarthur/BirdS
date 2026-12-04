@@ -44,6 +44,7 @@ import bench_exchange_grounding  # noqa: E402  (checks that never eat a correct 
 import bench_finance  # noqa: E402  (markets: shares, indices, crypto, currency pairs)
 import bench_grounding  # noqa: E402  (research before writing: a deck or a document about something real)
 import bench_identifier  # noqa: E402  (IBAN, SIREN / SIRET, VAT numbers to verify)
+import bench_ledger  # noqa: E402  (« Mes comptes en 2 minutes »: the user's FEC, the SIG, cash, tiers, balance)
 import bench_maps  # noqa: E402  (maps: 200 realistic asks + 60 office prompts, 30 + 15 held out)
 import bench_opendata  # noqa: E402  (open data: holidays, entity cards, statistics, tenders, papers, communes)
 import bench_person  # noqa: E402  (person lookups: never another name's card, privacy, follow-ups; 02/12/2026)
@@ -1855,6 +1856,9 @@ if __name__ == "__main__":
         # module's turn; the false friends without a file, an unrelated turn and a plain computation never are
         ("workbook", bench_workbook.WORKBOOK_YES, bench_workbook.WORKBOOK_NO, bench_workbook.started,
          bench_workbook.touched),
+        # the user's FEC (scripts/bench_ledger.py): the ledger module's turn with the right focus; never without a FEC,
+        # never for a CSV of sales (the data card's) or a turn about something else
+        ("ledger", bench_ledger.LEDGER_YES, bench_ledger.LEDGER_NO, bench_ledger.started, bench_ledger.touched),
         (
             "opendata",
             bench_opendata.OPENDATA_YES,

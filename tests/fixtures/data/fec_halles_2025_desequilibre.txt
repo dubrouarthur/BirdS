@@ -1,0 +1,18 @@
+JournalCode	JournalLib	EcritureNum	EcritureDate	CompteNum	CompteLib	CompAuxNum	CompAuxLib	PieceRef	PieceDate	EcritureLib	Debit	Credit	EcritureLet	DateLet	ValidDate	Montantdevise	Idevise
+AN	A nouveaux	AN1	20250101	512000	Banque			AN	20250101	Reprise des soldes	3000,00	0,00			20250101		
+AN	A nouveaux	AN1	20250101	101000	Capital			AN	20250101	Reprise des soldes	0,00	3000,00			20250101		
+VT	Ventes	VT1	20250301	411000	Clients	C100	Café du Port	H-01	20250301	Café du Port	1200,00	0,00			20250301		
+VT	Ventes	VT1	20250301	707000	Ventes de marchandises			H-01	20250301	Café du Port	0,00	1000,00			20250301		
+VT	Ventes	VT1	20250301	445710	TVA collectée			H-01	20250301	Café du Port	0,00	100,00			20250301		
+VT	Ventes	VT2	20250401	411000	Clients	C101	Épicerie Fine	H-02	20250401	Épicerie Fine	2400,00	0,00			20250401		
+VT	Ventes	VT2	20250401	707000	Ventes de marchandises			H-02	20250401	Épicerie Fine	0,00	2000,00			20250401		
+VT	Ventes	VT2	20250401	445710	TVA collectée			H-02	20250401	Épicerie Fine	0,00	400,00			20250401		
+AC	Achats	AC1	20250201	607000	Achats de marchandises			M-01	20250201	Moulins de France	1500,00	0,00			20250201		
+AC	Achats	AC1	20250201	445660	TVA déductible			M-01	20250201	Moulins de France	300,00	0,00			20250201		
+AC	Achats	AC1	20250201	401000	Fournisseurs	F100	Moulins de France	M-01	20250201	Moulins de France	0,00	1800,00			20250201		
+BQ	Banque	BQ1	20250501	512000	Banque			R-05	20250501	Règlement Épicerie Fine	2400,00	0,00			20250501		
+BQ	Banque	BQ1	20250501	411000	Clients	C101	Épicerie Fine	R-05	20250501	Règlement Épicerie Fine	0,00	2400,00			20250501		
+BQ	Banque	BQ2	20250601	401000	Fournisseurs	F100	Moulins de France	R-06	20250601	Paiement Moulins de France	1800,00	0,00			20250601		
+BQ	Banque	BQ2	20250601	512000	Banque			R-06	20250601	Paiement Moulins de France	0,00	1800,00			20250601		
+OD	Opérations diverses	OD1	20251231	606100	Électricité			EDF	20251231	Électricité décembre	100,00	0,00			20251231		
+OD	Opérations diverses	OD1	20251231	401000	Fournisseurs	F101	Énergie Ville	EDF	20251231	Électricité décembre	0,00	100,00			20251231		

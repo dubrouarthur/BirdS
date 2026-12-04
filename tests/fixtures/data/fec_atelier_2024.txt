@@ -1,0 +1,28 @@
+JournalCode	JournalLib	EcritureNum	EcritureDate	CompteNum	CompteLib	CompAuxNum	CompAuxLib	PieceRef	PieceDate	EcritureLib	Debit	Credit	EcritureLet	DateLet	ValidDate	Montantdevise	Idevise
+AN	A nouveaux	AN1	20240101	512000	Banque			AN	20240101	Reprise des soldes	15000,00	0,00			20240101		
+AN	A nouveaux	AN1	20240101	101000	Capital			AN	20240101	Reprise des soldes	0,00	15000,00			20240101		
+VT	Ventes	VT1	20240315	411000	Clients	C001	Dupont SA	F2024-001	20240315	Facture Dupont SA	24000,00	0,00			20240315		
+VT	Ventes	VT1	20240315	707000	Ventes de marchandises			F2024-001	20240315	Facture Dupont SA	0,00	20000,00			20240315		
+VT	Ventes	VT1	20240315	445710	TVA collectée			F2024-001	20240315	Facture Dupont SA	0,00	4000,00			20240315		
+VT	Ventes	VT2	20240910	411000	Clients	C002	Martin SARL	F2024-002	20240910	Facture Martin SARL	12000,00	0,00			20240910		
+VT	Ventes	VT2	20240910	707000	Ventes de marchandises			F2024-002	20240910	Facture Martin SARL	0,00	10000,00			20240910		
+VT	Ventes	VT2	20240910	445710	TVA collectée			F2024-002	20240910	Facture Martin SARL	0,00	2000,00			20240910		
+AC	Achats	AC1	20240210	607000	Achats de marchandises			A-701	20240210	Grossiste Nord	14000,00	0,00			20240210		
+AC	Achats	AC1	20240210	445660	TVA déductible			A-701	20240210	Grossiste Nord	2800,00	0,00			20240210		
+AC	Achats	AC1	20240210	401000	Fournisseurs	F001	Grossiste Nord	A-701	20240210	Grossiste Nord	0,00	16800,00			20240210		
+AC	Achats	AC2	20240105	613200	Locations immobilières			A-702	20240105	Loyer annuel SCI Bureaux	6000,00	0,00			20240105		
+AC	Achats	AC2	20240105	445660	TVA déductible			A-702	20240105	Loyer annuel SCI Bureaux	1200,00	0,00			20240105		
+AC	Achats	AC2	20240105	401000	Fournisseurs	F003	SCI Bureaux	A-702	20240105	Loyer annuel SCI Bureaux	0,00	7200,00			20240105		
+BQ	Banque	BQ1	20240415	512000	Banque			REL-04	20240415	Règlement Dupont SA	24000,00	0,00			20240415		
+BQ	Banque	BQ1	20240415	411000	Clients	C001	Dupont SA	REL-04	20240415	Règlement Dupont SA	0,00	24000,00			20240415		
+BQ	Banque	BQ2	20240310	401000	Fournisseurs	F001	Grossiste Nord	REL-03	20240310	Paiement Grossiste Nord	16800,00	0,00			20240310		
+BQ	Banque	BQ2	20240310	512000	Banque			REL-03	20240310	Paiement Grossiste Nord	0,00	16800,00			20240310		
+BQ	Banque	BQ3	20240630	641000	Rémunérations du personnel			REL-06	20240630	Salaires et charges	7000,00	0,00			20240630		
+BQ	Banque	BQ3	20240630	645000	Charges sociales			REL-06	20240630	Salaires et charges	2500,00	0,00			20240630		
+BQ	Banque	BQ3	20240630	512000	Banque			REL-06	20240630	Salaires et charges	0,00	9500,00			20240630		
+BQ	Banque	BQ4	20240205	401000	Fournisseurs	F003	SCI Bureaux	REL-02	20240205	Paiement SCI Bureaux	7200,00	0,00			20240205		
+BQ	Banque	BQ4	20240205	512000	Banque			REL-02	20240205	Paiement SCI Bureaux	0,00	7200,00			20240205		
+BQ	Banque	BQ5	20241015	635000	Impôts et taxes			REL-10	20241015	CFE	400,00	0,00			20241015		
+BQ	Banque	BQ5	20241015	512000	Banque			REL-10	20241015	CFE	0,00	400,00			20241015		
+OD	Opérations diverses	OD1	20241231	681100	Dotations aux amortissements			AMO	20241231	Dotation aux amortissements	1500,00	0,00			20241231		
+OD	Opérations diverses	OD1	20241231	281000	Amortissements			AMO	20241231	Dotation aux amortissements	0,00	1500,00			20241231		
