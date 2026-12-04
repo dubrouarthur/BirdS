@@ -855,7 +855,12 @@ def test_static_payload_budget():
     # an attached file decoded whatever its encoding (04/12/2026, owner's report: a UTF-16 logbook read as
     # « D□a□t□e »; decodeText in attach.js, hours « 177 h 05 » in charts2.js, Durée type in datakit.js): measured 3296851
     # with the encoding fix merged on top of the four (04/12/2026): measured 3473600; its review pass: 3475945
-    assert total < 3480000, f"static payload is {total} bytes"
+    # footnote calls kept as superscripts while a document's text is edited (04/12/2026, owner bug: refRuns /
+    # sourceOf / pastedRefs in canvas-doc.js, the editor's chips, copy and paste in canvas.js): measured 3297904
+    # its review: calls in every kind of document text, Bird's clipboard type, the caret where clicked, a note
+    # dropped with its last call, the chip's screen-reader text (04/12/2026): measured 3301852
+    # merged with the encoding fix and the four (04/12/2026): measured 3485237
+    assert total < 3490000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

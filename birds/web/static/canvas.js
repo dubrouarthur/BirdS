@@ -1813,7 +1813,7 @@ function editable(
   cls,
   text,
   path,
-  { multiline = false, label = "" } = {},
+  { multiline = false, label = "", unchanged = null } = {},
 ) {
   const el = h(tag, {
     class: `${cls} cv-ed`,
@@ -1833,7 +1833,7 @@ function editable(
     "aria-describedby": editHintId(),
   });
   paintInline(el, text);
-  const start = () => {
+  const start = (e) => {
     const a = art(view.aid);
     // a phone: a touch on a slide opens it full screen (present), the text is changed with « Demander à Bird »
     if (
@@ -1845,32 +1845,50 @@ function editable(
     )
       return;
     const before = String(text ?? "");
-    el.textContent = before; // the raw text, markers included, is what one edits
+    // the raw text, markers included, is what one edits; a footnote call stays the page's superscript: one atom that
+    // Backspace removes whole and that names its note (never a « [^1] » in the middle of the line, owner 04/12/2026)
+    const notes = noteMarks();
+    el.replaceChildren(
+      ...pages.refRuns(before, notes.marks).map((r) => (r[0] === "fn" ? refChip(r[1], notes) : r[1])),
+    );
     el.contentEditable = "plaintext-only";
     if (el.contentEditable !== "plaintext-only") el.contentEditable = "true";
     el.classList.add("is-editing");
     el.focus();
-    const range = document.createRange();
-    range.selectNodeContents(el);
+    // a title or a bullet: all of it selected, retyped at once; a paragraph or a callout: the caret where the person
+    // clicked (the first key never replaces a whole paragraph, its calls with it). The keyboard (Entrée, F2): all.
+    const range = caretAt(el, multiline ? e : null);
     const sel = window.getSelection();
     sel.removeAllRanges();
     sel.addRange(range);
+    const aid = view.aid;
     const finish = (save) => {
       el.removeEventListener("blur", onBlur);
       el.removeEventListener("keydown", onKey);
+      for (const ev of ["copy", "cut"]) el.removeEventListener(ev, onCopy);
+      el.removeEventListener("paste", onPaste);
       el.contentEditable = "false";
       el.removeAttribute("contenteditable");
       el.classList.remove("is-editing");
-      const value = el.textContent
+      const value = pages
+        .sourceOf(el) // each superscript back to its « [^key] »: the stored Markdown keeps its notes
         .replace(/ /g, " ")
         .replace(/\s+\n/g, "\n")
         .trim();
       if (!save || value === before.trim()) {
-        paintInline(el, before);
+        paintField(el, before, notes.marks);
+        unchanged?.();
         return;
       }
+      // the last call to a note removed: the note goes too, in the same version (never a note nothing points to)
+      const gone = pages.refKeys(before).filter((k) => !pages.refKeys(value).includes(k));
       commit(
-        (d) => setPath(d, path, value),
+        (d) => {
+          setPath(d, path, value);
+          if (d.kind !== "doc" || !gone.length) return;
+          const drop = pages.orphanNotes(d, gone);
+          if (drop.length) d.footnotes = d.footnotes.filter((x) => !drop.includes(String(x.n)));
+        },
         t(
           /(^|:)title$/.test(String(path)) ? "cv.label.title" : "cv.label.text",
         ),
@@ -1891,8 +1909,37 @@ function editable(
         e.stopPropagation(); // « / », « ? » are text here, never the page's shortcuts
       }
     };
+    // a copy keeps its calls as « [^1] » (the superscript alone would paste a bare « 1 ») and says, in Bird's own
+    // clipboard type, which document they belong to: pasted in this document they stay, pasted in another one they
+    // are dropped (keys are per document: « [^1] » there is another source here). Text from anywhere else is pasted
+    // as it is, as typing it would be. Both go through the editing commands: Ctrl+Z still undoes them
+    const onCopy = (e) => {
+      const sel = window.getSelection();
+      if (!sel?.rangeCount || sel.isCollapsed || !e.clipboardData) return;
+      e.preventDefault();
+      const part = sel.getRangeAt(0).cloneContents();
+      e.clipboardData.setData("text/plain", pages.sourceOf(part));
+      const keys = [...part.querySelectorAll("[data-fn]")].map((x) => x.getAttribute("data-fn"));
+      if (keys.length) e.clipboardData.setData(FN_CLIP, JSON.stringify({ aid, keys }));
+      if (e.type === "cut") document.execCommand("delete");
+    };
+    const onPaste = (e) => {
+      const s = e.clipboardData?.getData("text/plain");
+      if (!s || !/\[\^/.test(s)) return;
+      let from = null;
+      try {
+        from = JSON.parse(e.clipboardData.getData(FN_CLIP) || "null");
+      } catch {
+        from = null;
+      }
+      if (!from || from.aid === aid || !Array.isArray(from.keys)) return;
+      e.preventDefault();
+      document.execCommand("insertText", false, pages.pastedRefs(s, from.keys.map(String)));
+    };
     el.addEventListener("blur", onBlur);
     el.addEventListener("keydown", onKey);
+    for (const ev of ["copy", "cut"]) el.addEventListener(ev, onCopy);
+    el.addEventListener("paste", onPaste);
   };
   el.addEventListener("click", start);
   el.addEventListener("keydown", (e) => {
@@ -1902,6 +1949,63 @@ function editable(
     }
   });
   return el;
+}
+
+/** The footnotes of the document shown, as its pages number them (a Word-like document only: a deck's « [1] »
+ * sources are not footnotes): {marks: key → number, texts: key → its note}. */
+function noteMarks() {
+  const doc = current(art(view.aid));
+  const notes = doc?.kind === "doc" ? pages.footnotes(doc) : [];
+  return { marks: new Map(notes.map((x) => [x.key, x.n])), texts: new Map(notes.map((x) => [x.key, x.text])) };
+}
+
+/** Bird's own clipboard type: the document a copied passage's footnote calls belong to ({aid, keys}). */
+const FN_CLIP = "application/x-bird-fn";
+
+/** Where an edit starts: the caret at the point clicked (a paragraph, a callout) or all the text selected (a title,
+ * a bullet, the keyboard). */
+function caretAt(el, e) {
+  const range = document.createRange();
+  const x = e?.clientX;
+  const y = e?.clientY;
+  if (e && (x || y)) {
+    let r = null;
+    if (document.caretPositionFromPoint) {
+      const p = document.caretPositionFromPoint(x, y);
+      if (p) {
+        r = document.createRange();
+        r.setStart(p.offsetNode, p.offset);
+      }
+    } else r = document.caretRangeFromPoint?.(x, y) || null;
+    if (r && el.contains(r.startContainer) && !r.startContainer.parentElement?.closest("[data-fn]")) {
+      r.collapse(true);
+      return r;
+    }
+  }
+  range.selectNodeContents(el);
+  return range;
+}
+
+/** A footnote call in a field being edited: the page's own superscript (pages.withMarks), not editable. Its note is
+ * its tooltip and, for a screen reader, its text (« Note 1 : … » in a hidden span, the visible « 1 » hidden from it:
+ * an aria-label on a <sup> is not read). sourceOf never looks inside it: the stored text stays « [^key] ». */
+function refChip(key, { marks, texts }) {
+  const chip = pages.withMarks(`[^${key}]`, marks)[0];
+  const name = t("cv.doc.fn", { n: marks.get(key), text: texts.get(key) || "" });
+  chip.contentEditable = "false";
+  chip.title = name;
+  chip.replaceChildren(
+    h("span", { "aria-hidden": "true", text: String(marks.get(key)) }),
+    h("span", { class: "sr-only", text: name }),
+  );
+  return chip;
+}
+
+/** A field drawn again after an edit that changed nothing (Échap, a blur): its inline Markdown and, in a document,
+ * its footnote calls as superscripts, as the page first drew it. */
+function paintField(el, text, marks) {
+  paintInline(el, text);
+  if (marks?.size) pages.markTextNodes(el, marks);
 }
 
 /** A field's text with its inline Markdown drawn as the exported file draws it (bold, code, a link's label),
@@ -3346,19 +3450,32 @@ function mdBlock(text, path) {
     "aria-describedby": editHintId(),
   });
   box.innerHTML = renderMarkdown(text);
-  const start = () => {
+  const start = (e) => {
     if (box.isContentEditable || art(view.aid)?.draft) return;
     const raw = h("p", { class: "cv-para" });
     raw.textContent = text;
     box.replaceChildren(raw);
     box.classList.add("is-raw");
-    const ed = editable("p", "cv-para", text, path, { multiline: true });
+    const ed = editable("p", "cv-para", text, path, {
+      multiline: true,
+      // nothing changed (Échap, a blur): the rendered Markdown comes back, footnote calls as superscripts
+      unchanged: () => {
+        const had = ed === document.activeElement;
+        box.innerHTML = renderMarkdown(text);
+        const { marks } = noteMarks();
+        if (marks.size) pages.markTextNodes(box, marks);
+        box.classList.remove("is-raw");
+        if (had) box.focus({ preventScroll: true });
+      },
+    });
     box.replaceChildren(ed);
-    ed.click();
+    // the point clicked goes with it: the caret lands there in the raw text (the keyboard: all of it selected)
+    ed.dispatchEvent(new MouseEvent("click", { clientX: e?.clientX || 0, clientY: e?.clientY || 0 }));
   };
   box.addEventListener("click", (e) => {
-    if (e.target.closest("a")) return;
-    start();
+    // a click inside the text being edited places the caret, it never starts the edit over
+    if (e.target.closest("a") || box.classList.contains("is-raw")) return;
+    start(e);
   });
   box.addEventListener("keydown", (e) => {
     if (e.target === box && (e.key === "Enter" || e.key === "F2")) {

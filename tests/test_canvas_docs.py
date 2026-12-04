@@ -206,6 +206,61 @@ def test_docx_export_is_the_outline_of_the_preview():
     assert paras[-1] == ("Bird Source", "1 Inventaire interne, 2026.")
 
 
+def test_docx_keeps_the_footnote_calls_of_bullets_edited_in_place():
+    """Owner bug 04/12/2026: bullets edited in the canvas (« …mars[^1] — … (avant avril) », a call deleted, a call
+    pasted) come back from the browser as Markdown with their « [^key] »; validation keeps them, the .docx draws
+    each call as a superscript number and lists the note (tests/e2e/canvas_doc_footnote_edit.spec.js)."""
+    d = dsl.validate({
+        "kind": "doc", "title": "Pilote", "template": "compte-rendu", "lang": "fr",
+        "blocks": [
+            {"id": "b1", "title": "Bilan", "parts": [{"t": "list", "items": ["Budget validé[^1]"]}]},
+            {"id": "b2", "title": "Actions", "parts": [{"t": "list", "items": [
+                "Lancer le pilote en mars[^1] — responsable à préciser (avant avril)",
+                "Gérer le planning — Paul",
+                "Suivi ; budget[^1] voté",
+            ]}]},
+        ],
+        "footnotes": [{"n": "1", "text": "Comité du 2 décembre."}],
+    })  # fmt: skip
+    items = d["blocks"][1]["parts"][0]["items"]
+    assert items[0] == "Lancer le pilote en mars[^1] — responsable à préciser (avant avril)"
+    assert items[1] == "Gérer le planning — Paul" and items[2] == "Suivi ; budget[^1] voté"
+    D, paras = _paras(export.export(d, "docx", {})[0])
+    shown = ["".join(("^" + r.text) if r.font.superscript else r.text for r in p.runs) for p in D.paragraphs]
+    assert "Lancer le pilote en mars^1 — responsable à préciser (avant avril)" in shown
+    assert "Gérer le planning — Paul" in shown and "Suivi ; budget^1 voté" in shown
+    assert not any("[^" in t for _, t in paras)
+    assert paras[-1] == ("Bird Source", "1 Comité du 2 décembre.")
+
+
+def test_docx_draws_the_calls_of_every_kind_of_text_never_raw():
+    """Review 04/12/2026: a subheading wrote « Jalons[^1] » in the .docx (body and contents); a callout, a quote, a
+    timeline and a call at the start, at the end or next to another one are superscripts like any paragraph's."""
+    d = dsl.validate({
+        "kind": "doc", "title": "Pilote", "template": "rapport", "lang": "fr",
+        "blocks": [
+            {"id": "b1", "title": "Contexte", "parts": [{"t": "text", "text": "Trois outils."}]},
+            {"id": "b2", "title": "Objectifs", "parts": [{"t": "text", "text": "Un seul."}]},
+            {"id": "b3", "title": "Annexe", "parts": [
+                {"t": "heading", "level": 2, "text": "Jalons[^1]"},
+                {"t": "callout", "tone": "info", "text": "Deux équipes[^1] en mars."},
+                {"t": "quote", "text": "Une citation sourcée[^1]", "by": "Paul"},
+                {"t": "list", "items": ["[^1] en tête", "Deux appels[^1][^2]", "Fin[^1]"]},
+                {"t": "timeline", "items": [{"when": "T1", "what": "Pilote[^2]"}]},
+            ]},
+        ],
+        "footnotes": [{"n": "1", "text": "Comité."}, {"n": "2", "text": "Seconde."}],
+    })  # fmt: skip
+    D, paras = _paras(export.export(d, "docx", {})[0])
+    shown = "\n".join("".join(("^" + r.text) if r.font.superscript else r.text for r in p.runs) for p in D.paragraphs)
+    for want in ("Jalons^1", "équipes^1 en mars", "sourcée^1", "Pilote^2"):
+        assert want in shown, want
+    assert not any("[^" in t for _, t in paras)
+    # the contents list the subheading without its call
+    xml = D.element.xml
+    assert "Jalons[^1]" not in xml and "Jalons" in xml
+
+
 def test_docx_minutes_have_no_cover_and_no_numbers_and_a_letter_no_headings():
     cr = _doc("---\ntitle: Réunion d'équipe\ntemplate: compte-rendu\n---\n# Participants\n- Paul\n- Marie\n"
               "# Décisions\nTélétravail deux jours.\n# Actions\n| Action | Qui |\n|---|---|\n| Charte | Paul |\n",
