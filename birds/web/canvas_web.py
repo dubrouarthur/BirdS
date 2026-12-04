@@ -126,6 +126,43 @@ def plan_for(request, words: str, lang: str, enabled: bool = True, attached: boo
         return p
 
 
+_URL = re.compile(r"https://[^\s)\]»\"'<>]+")
+
+
+def rejected_sources(doc: dict) -> tuple[str, ...]:
+    """The sources of the version the user rejected (its URLs and Wikidata ids), never researched again on a redo."""
+    from birds.harness import crew_checks as cc
+
+    flat = cc.flat_text({k: doc.get(k) for k in ("sources", "footnotes", "blocks")})
+    urls = list(dict.fromkeys(u.rstrip(".,;") for u in _URL.findall(flat)))
+    qids = [u.rsplit("/", 1)[-1] for u in urls if "wikidata.org/wiki/Q" in u]
+    return tuple(urls[:24] + qids[:6])
+
+
+def redo_plan(canvas: dict, doc: dict, kind: str, words: str, lang: str, got, history) -> turn.Plan:
+    """« pas du tout, c'est l'analyse du pay gap entre employés » on an open deck or document (the router's canvas
+    « redo »): the same deliverable made again as its next version (same aid, version + 1, history kept), from the
+    earlier request plus the correction, researched on the subject and query the router rewrote — the rejected
+    version's sources set aside. CLAUDE.md « Continuité des échanges »: a new version shown, never « c'est fait »."""
+    from birds.harness import grounding
+
+    aid, ver = canvas.get("aid") or turn.new_aid(), int(canvas.get("version") or 1)
+    p = turn.Plan("create", kind, aid, doc, ver)
+    p.redo = True
+    p.prior = earlier_ask(history, kind)
+    p.label = "Version corrigée" if lang != "en" else "Corrected version"
+    said = f"{p.prior}\n{words}" if p.prior else words
+    try:
+        choice = grounding.decide(said, False, got, history)
+    except Exception:  # noqa: BLE001 - the research choice never breaks the turn
+        choice = grounding.Choice()
+    choice.avoid = rejected_sources(doc)
+    p.research = choice
+    _LOG.info(json.dumps({"event": "canvas_router", "canvas": "redo", "subject": bool(choice.subject),
+                          "query": bool(choice.query), "avoid": len(choice.avoid)}))  # fmt: skip
+    return p
+
+
 def decider(agent, lang: str):
     """The EditIntent call bound to this turn's model (``intent.decide``), or None (no model, the parsers' mode):
     the rules then read the intent from the words."""
@@ -179,6 +216,10 @@ def _model_plan(agent, p, canvas: dict, words: str, lang: str, attached: bool, h
     doc = canvas["doc"]
     kind = doc.get("kind") or "deck"
     hint = "edit" if p is not None and p.mode != "create" else "new" if p is not None else "none"
+    from birds.harness import correction
+
+    if kind in ("deck", "doc") and hint != "edit" and correction.rejects(words) and not correction.bare(words):
+        hint = "redo"  # « pas du tout, c'est … »: the router's hint only (its own « canvas » decides)
     agent._open_artifact = (turn.describe(canvas, lang), hint)
     if p is not None and (p.mode in ("direct", "reopen", "restore", "ask") or p.design):
         return p  # the words alone said the change, or EditIntent already decided it (no second model call)
@@ -186,6 +227,10 @@ def _model_plan(agent, p, canvas: dict, words: str, lang: str, attached: bool, h
     d = got.decision
     if d is None or d.source not in ("model", "hybrid") or not d.canvas:
         return p  # no model answer: the parsers' plan
+    if d.canvas == "redo" and kind in ("deck", "doc") and (p is None or p.mode in ("create", "patch")):
+        return redo_plan(canvas, doc, kind, words, lang, got, history)
+    if d.canvas == "redo":
+        d.canvas = "edit"  # a page or a diagram on the wrong subject: an edit of it (the patch below)
     if d.canvas == "edit" and (p is None or p.mode == "create"):
         why = intents.edit_veto(words, kind)
         if why:
@@ -331,7 +376,8 @@ def public(doc: dict) -> dict:
 
 def emit_doc(ctx, p: turn.Plan, doc: dict | None, phase: str, lang: str, open_: bool = True, label: str = "",
              changes: list[dict] | None = None) -> None:  # fmt: skip
-    ev = {"type": "canvas", "phase": phase, "aid": p.aid, "base": p.version if p.mode != "create" else None,
+    ev = {"type": "canvas", "phase": phase, "aid": p.aid,
+          "base": p.version if p.mode != "create" or p.redo else None,
           "kind": "code" if p.kind == "diagram" else p.kind, "label": label, "open": open_}  # fmt: skip
     if doc is not None:
         ev["doc"] = public(doc)
@@ -979,7 +1025,7 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
     a2 = turn.derive_agent(agent, hooks, turn.sink_for(captured), hide=hide, kind=kind,
                            max_tokens=turn.answer_tokens(p),
                            keep_only=set(turn.CODE_TOOLS) if p.kit is not None else None,
-                           mode=p.mode, base=p.base)  # fmt: skip
+                           mode=p.mode, base=p.base, redo=p.research if p.redo else None)  # fmt: skip
     a2.cfg.reflexion_floor = reasoning_floor(p, len(pics.steps))
     from birds.harness.llm import EndpointError
 
@@ -1119,13 +1165,15 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
         run.answer = _t(lang, "Le code est resté identique : précisez le changement voulu (fichier, élément, effet).",
                         "The code stayed the same: say what to change (file, element, effect).")  # fmt: skip
         return run
-    emit_doc(ctx, p, doc, "final", lang, label=_t(lang, "Création", "Created") if p.mode == "create"
-             else (label or words[:80]), changes=changes)  # fmt: skip
-    version = (p.version + 1) if p.mode != "create" else 1
+    emit_doc(ctx, p, doc, "final", lang, label=(p.label if p.redo and p.label else _t(lang, "Création", "Created"))
+             if p.mode == "create" else (label or words[:80]), changes=changes)  # fmt: skip
+    version = (p.version + 1) if p.mode != "create" or p.redo else 1
     run.answer = turn.chat_text("code" if p.kind == "diagram" else kind, doc, lang, before, after,
                                 cut=run.stop_reason == "length" and settled is None,
                                 verb="create" if p.mode == "create" else "patch",
                                 version=version, changes=changes, change=change)  # fmt: skip
+    if p.redo:
+        run.answer = redo_line(doc, lang, version) + "\n\n" + run.answer
     if p.mode == "create" and (run.grounding or {}).get("status") in ("none", "unavailable"):
         run.answer += _research_line({"research": run.grounding}, lang)  # the harness says it, not the model
     if kind == "code" and (said := code_pictures_said(doc, pics, lang)):
@@ -1382,6 +1430,17 @@ def _no_research(agent, mode: str) -> str:
         return "no_egress"
 
 
+def redo_line(doc: dict, lang: str, version: int) -> str:
+    """The first line of a rebuilt deck or document (a redo): what the new version is about, from the document
+    itself (its title), never the model's words."""
+    title = str(doc.get("title") or "").strip()
+    if lang == "en":
+        return (f"Understood: version {version} is rebuilt on the subject you named" + (f", \"{title}\"" if title else "")
+                + ", with new research; the earlier sources are set aside.")
+    return (f"Compris : la version {version} est refaite sur le sujet précisé" + (f", « {title} »" if title else "")
+            + ", avec une nouvelle recherche ; les sources précédentes sont écartées.")
+
+
 def _research_line(counts: dict, lang: str) -> str:
     """The chat line of a researched deck: « Sources : 3 · 2 affirmations retirées faute de source », or the honest
     notice when nothing was found."""
@@ -1452,12 +1511,16 @@ def run_progressive(agent, p: turn.Plan, request, ctx, *, words: str, lang: str,
     if level == "auto":
         level = "faucon"
     left = ctx.seconds_left() if hasattr(ctx, "seconds_left") else 240.0
-    choice = _research_choice(agent, words, lang, mode, left, history)
+    choice = p.research if p.redo and p.research is not None and getattr(p.research, "subject", "") else \
+        _research_choice(agent, words, lang, mode, left, history)  # fmt: skip
+    if p.redo and choice is not p.research and p.research is not None:
+        choice.avoid = p.research.avoid  # the rejected version's sources, whatever subject is researched
     env = pg.Env(llm=agent.llm, tok=agent.tok, lang=lang, words=words, kind=p.kind, aid=p.aid, emit=ctx.emit,
                  finder=_finder(mode, agent, {}, lang), tool=tool_runner(agent, lang, words) if mode != "demo" else None,
                  deadline=time.monotonic() + max(30.0, min(left - 15.0, 170.0)), level=level,
                  subject=choice.subject, research=choice.research, research_source=choice.source,
                  hint_only=choice.hint_only, own=choice.own, unavailable=_no_research(agent, mode),
+                 query=getattr(choice, "query", ""), avoid=tuple(getattr(choice, "avoid", ()) or ()),
                  said="\n".join(str(m.get("content") or "") for m in history or [] if isinstance(m, dict) and
                                 m.get("role") == "user"), stream_plan=True)  # fmt: skip
     pipe = None
@@ -1481,9 +1544,12 @@ def run_progressive(agent, p: turn.Plan, request, ctx, *, words: str, lang: str,
         repairs.append(f"progressive document invalid ({e}): single generation")
         _withdraw_lead(ctx, res)
         return None
-    emit_doc(ctx, p, doc, "final", lang, label=_t(lang, "Création", "Created"))
+    version = p.version + 1 if p.redo else 1
+    emit_doc(ctx, p, doc, "final", lang, label=p.label if p.redo and p.label else _t(lang, "Création", "Created"))
     run = Run(lang=lang, stop_reason="answer")
-    run.answer = turn.chat_text(p.kind, doc, lang, verb="create", version=1)
+    run.answer = turn.chat_text(p.kind, doc, lang, verb="create", version=version)
+    if p.redo:
+        run.answer = redo_line(doc, lang, version) + "\n\n" + run.answer
     if res.lead:  # streamed first, as soon as the plan was read: the answer keeps it, so nothing shown changes
         run.answer = res.lead + "\n\n" + run.answer
     run.answer += _research_line(res.counts, lang)
@@ -1492,8 +1558,10 @@ def run_progressive(agent, p: turn.Plan, request, ctx, *, words: str, lang: str,
     usage = [u for u in res.usage if u]
     run.report = meter.report(usage, wall_seconds=time.monotonic() - t0, tool_calls=res.counts.get("read", 0),
                               bytes_fetched=0, measured_wh=None, **meter.energy_options(agent.cfg))  # fmt: skip
-    run.canvas = {"aid": p.aid, "version": 1, "doc": doc, "repairs": repairs, "raw": res.raw_plan[:8000],
+    run.canvas = {"aid": p.aid, "version": version, "doc": doc, "repairs": repairs, "raw": res.raw_plan[:8000],
                   "progressive": res.counts}  # fmt: skip
+    if p.redo:
+        run.canvas["redo"] = True
     return run
 
 

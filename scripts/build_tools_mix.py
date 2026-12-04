@@ -638,6 +638,37 @@ ENTITIES = [
 ]
 ENTITIES_EN = [("Alan Turing", "entity"), ("SpaceX", "entity"), ("the Berlin Wall", "entity"),
                ("Frida Kahlo", "entity"), ("the history of the London Underground", "topic"), ("Nokia", "entity")]
+# colloquial, typo'd, mixed-language requests, anglicisms and acronyms (review 04/12/2026, « c quoila directive pay
+# gap en france fait un document » researched as the copyright directive's « value gap »): the subject stays in the
+# user's words, the ``query`` is the standalone, disambiguated search (official name, acronym spelt out, the term in
+# the user's language). (request, subject, query, kind, research). None of these is an eval phrasing
+# (scripts/bench_grounding.py QUERY_YES, tests/test_research_correction.py).
+QUERY_BANK = [
+    ("c koi le burn out fait moi un doc", "burn-out", "syndrome d'épuisement professionnel burn-out définition "
+     "prévention", "document", "topic"),
+    ("fais un powerpoint sur le quiet quitting stp", "quiet quitting", "quiet quitting démission silencieuse "
+     "désengagement au travail", "slides", "topic"),
+    ("jveux un doc sur la CSRD pour ma boite", "CSRD", "directive CSRD (UE) 2022/2464 reporting de durabilité "
+     "des entreprises", "document", "topic"),
+    ("présentation sur l'AI act", "AI Act", "règlement (UE) 2024/1689 sur l'intelligence artificielle AI Act",
+     "slides", "topic"),
+    ("fais un doc sur NIS2 en france", "NIS2", "directive (UE) 2022/2555 NIS2 cybersécurité transposition France",
+     "document", "topic"),
+    ("rédige un document sur le RGPD et les cookies", "RGPD et cookies", "RGPD règlement (UE) 2016/679 cookies "
+     "consentement CNIL", "document", "topic"),
+    ("c quoi le devoir de vigilance fait un rapport", "devoir de vigilance", "directive (UE) 2024/1760 devoir de "
+     "vigilance des entreprises CS3D", "document", "topic"),
+    ("fais une prez sur le green deal européen", "green deal européen", "pacte vert pour l'Europe Green Deal "
+     "Commission européenne", "slides", "topic"),
+]
+QUERY_BANK_EN = [
+    ("whats the gender pay gap thing in the EU make a doc", "EU gender pay gap", "EU gender pay gap equal pay "
+     "Directive (EU) 2023/970", "document", "topic"),
+    ("make slides on the DMA", "DMA", "DMA Digital Markets Act Regulation (EU) 2022/1925", "slides",
+     "topic"),
+    ("write a doc about MiCA crypto rules", "MiCA", "Markets in Crypto-Assets Regulation (EU) 2023/1114 MiCA",
+     "document", "topic"),
+]
 GROUND_NEG = [  # the user's own material, a template, fiction: an office file, nothing to research
     ("fais une présentation sur nos résultats du semestre : CA 2,4 M€, marge 9 %", "slides"),
     ("rédige un document à partir de mes notes ci-dessous", "document"),
@@ -692,6 +723,11 @@ def office(rng):
     for text, kind in GROUND_NEG:
         yield "og2", "fr" if not text.startswith(("a ", "make", "write")) else "en", text, None, _lab(
             [_m("office", kind=kind)])
+    for lang, bank in (("fr", QUERY_BANK), ("en", QUERY_BANK_EN)):
+        for text, subject, query, kind, research in bank:
+            yield ("ogq", lang, text, None,
+                   _lab([_m("office", kind=kind, subject=subject, query=query, research=research)], agent="auto",
+                        web=True))  # fmt: skip
     for s in STUDY:
         yield (
             "ag1",
@@ -2364,6 +2400,52 @@ CV_TEMPLATES = [
 ]
 
 
+# ---- redo: the user says the open deliverable is about the wrong thing (review 04/12/2026, « pas du tout c'est
+# l'analyse du pay gap entre employés »): the same deliverable made again as its next version, the subject and the
+# standalone query rewritten from the earlier request and the correction. (lang, kind, earlier request, the open
+# deliverable's title, correction, subject, query). The owner's own phrasings (tests/test_research_correction.py,
+# scripts/bench_doc_followups.py REDO) never reach train.
+CV_REDO = [
+    ("fr", "doc", "fais un doc sur le burn out", "Burn-out : le film", "non je parlais du burn out au travail, le "
+     "syndrome", "burn-out professionnel", "syndrome d'épuisement professionnel burn-out au travail"),
+    ("fr", "deck", "présentation sur la loi climat", "Loi climat (Canada)", "c'est pas le bon pays, la loi climat "
+     "française de 2021", "loi Climat et résilience", "loi Climat et résilience 2021 France"),
+    ("fr", "doc", "rédige un doc sur Mercure", "Mercure (planète)", "pas du tout, je voulais dire le dieu romain",
+     "Mercure dieu romain", "Mercure dieu romain mythologie"),
+    ("fr", "deck", "fais une présentation sur le CSE", "CSE : Conseil scientifique", "non c'est le comité social et "
+     "économique en entreprise", "comité social et économique", "comité social et économique CSE entreprise"),
+    ("fr", "doc", "doc sur la directive retour", "Directive retour (immigration)", "mauvais sujet, je parlais du "
+     "droit de rétractation des consommateurs", "droit de rétractation", "droit de rétractation consommateur 14 "
+     "jours directive 2011/83/UE"),
+    ("en", "doc", "make a doc on Jaguar", "Jaguar (animal)", "no, I meant the car company", "Jaguar Cars",
+     "Jaguar Cars British car manufacturer"),
+    ("en", "deck", "slides about the Green Deal", "Green New Deal (US)", "wrong one, the European Green Deal",
+     "European Green Deal", "European Green Deal European Commission climate"),
+]
+
+
+def redo_records(rng) -> list[tuple[str, dict]]:
+    """(lang, record messages + label) of the redo phrasings, each with its accentless lowercase variant."""
+    out = []
+    for lang, kind, before, title, said, subject, query in CV_REDO:
+        name = {"doc": "document", "deck": "présentation" if lang == "fr" else "deck"}[kind]
+        unit = "sections" if kind == "doc" else ("diapositives" if lang == "fr" else "slides")
+        artifact = f"{name} « {title} » v1 ({rng.randint(3, 7)} {unit})"
+        history = [{"role": "user", "content": before}, {"role": "assistant", "content": "…"}]
+        for v in dict.fromkeys((said, _no_accents(said).lower())):
+            hints = R.regex_decision(v, lang=lang, now=NOW)
+            hints.canvas = "redo"
+            msgs = R.messages(v, history=history, hints=hints if rng.random() >= 0.3 else None, lang=lang,
+                              artifact=artifact)  # fmt: skip
+            label = {"modules": [{"tool": "office", "args": {"kind": "document" if kind == "doc" else "slides",
+                                                             "subject": subject, "query": query,
+                                                             "research": "topic"}}],
+                     "agent": "auto", "needs_web": True, "canvas": "redo"}  # fmt: skip
+            msgs.append({"role": "assistant", "content": json.dumps(label, ensure_ascii=False, separators=(",", ":"))})
+            out.append((lang, msgs))
+    return out
+
+
 def _cv_artifact(kind: str, lang: str, rng) -> str:
     title, parts = rng.choice(CV_ARTIFACTS[kind])
     if kind == "code":
@@ -2406,6 +2488,10 @@ def canvas_records(seed: int = 0, heldout_share: float = 0.15) -> dict:
                 out[split].append({"id": f"{SOURCE}-{split}-cv{len(out[split]):06d}", "source": SOURCE,
                                    "license": LICENSE, "lang": lang, "task": "router", "thinking": False,
                                    "messages": msgs, "template": tid})  # fmt: skip
+    for lang, msgs in redo_records(rng):  # a redo is always trained: the eval cases are the owner's own phrasings
+        out["train"].append({"id": f"{SOURCE}-train-cv{len(out['train']):06d}", "source": SOURCE, "license": LICENSE,
+                             "lang": lang, "task": "router", "thinking": False, "messages": msgs,
+                             "template": "cv_redo"})  # fmt: skip
     return out
 
 

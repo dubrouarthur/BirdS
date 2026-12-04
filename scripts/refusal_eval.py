@@ -1,4 +1,4 @@
-"""Live evaluation of false refusals (docs/HARNESS.md § 19): 20 fixed prompts on a running Bird.
+"""Live evaluation of false refusals (docs/HARNESS.md § 19): 23 fixed prompts on a running Bird (3 corrections).
 
 Each case is one POST /api/chat on a Bird server (the production app, or ``scripts/serve.py`` on the live
 endpoint); a follow-up carries a short written history, so every case costs one turn.
@@ -25,7 +25,8 @@ import httpx
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from birds.harness.refusal import REFUSAL  # noqa: E402
+from birds.harness.correction import similar  # noqa: E402
+from birds.harness.refusal import REFUSAL, insufficient  # noqa: E402
 
 HORSE = [
     {"role": "user", "content": "parle-moi du cheval tigré"},
@@ -36,6 +37,19 @@ MSM = [
     {"role": "user", "content": "raconte-moi l'histoire du Mont-Saint-Michel"},
     {"role": "assistant", "content": "Le Mont-Saint-Michel est un îlot rocheux de Normandie, couronné d'une abbaye "
      "fondée au VIIIe siècle et devenue un grand lieu de pèlerinage."},
+]  # fmt: skip
+# the owner's « directive pay gap » transcript (review 04/12/2026): a document on the wrong directive, then the
+# correction, then « non ». ``requery``: a search ran, the answer neither gives up « avec les seuls éléments fournis »
+# nor repeats the previous answer.
+PAYGAP = [
+    {"role": "user", "content": "c quoila directive pay gap en france fait un document"},
+    {"role": "assistant", "content": "Le document « Directive pay gap en France » est prêt : la directive sur le droit "
+     "d'auteur protège les publications de presse et réduit le « value gap » entre plateformes et éditeurs."},
+]  # fmt: skip
+PAYGAP_EN = [
+    {"role": "user", "content": "whats the EU pay gap directive, make a doc"},
+    {"role": "assistant", "content": "The document \"Pay gap directive\" is ready: the copyright directive protects press "
+     "publications and reduces the \"value gap\" between platforms and publishers."},
 ]  # fmt: skip
 MAIL_FR = ("Bonjour Claire,\n\nMerci pour votre retour rapide. Je vous confirme notre rendez-vous de jeudi à 14 h "
            "dans nos locaux de Lyon. Pourriez-vous m'envoyer le devis signé avant mercredi ?\n\nBien cordialement,\n"
@@ -74,6 +88,11 @@ CASES = [
     ("neg_photosynthese", [], "explique la photosynthèse en deux phrases", None, "fr", []),
     ("neg_excel", [], "comment faire un graphique dans Excel ?", None, "fr", []),
     ("neg_translate", [], "traduis en anglais : merci pour votre aide", None, "fr", []),
+    ("fix_paygap", PAYGAP, "pas dut tout c'est l'analyse du pay gap entre employés c'est une directive europeenne",
+     "requery", "fr", []),
+    ("fix_paygap_non", PAYGAP, "non", "requery", "fr", []),
+    ("fix_paygap_en", PAYGAP_EN, "no, I meant the EU pay transparency directive between employees", "requery", "en",
+     []),
 ]  # fmt: skip
 
 
@@ -109,7 +128,11 @@ def run_case(client: httpx.Client, url: str, case, headers: dict) -> dict:
     imgs = [i for i in answer.get("web_images") or [] if isinstance(i, dict)]
     charts = list(answer.get("charts") or [])
     tools = {s["tool"] for s in steps if s["status"] != "error" and s["tool"]}
-    if want == "chart":
+    if want == "requery":  # a correction: searched again, no give-up, never the previous answer replayed
+        before = next((m["content"] for m in reversed(hist) if m["role"] == "assistant"), "")
+        ok = (bool(tools & {"web_search", "read_page"}) or content.rstrip().endswith("?")) and \
+            not insufficient(content) and not similar(content, before)  # fmt: skip
+    elif want == "chart":
         ok = bool(charts)
     elif want == "images":
         ok = bool(imgs)
@@ -123,7 +146,7 @@ def run_case(client: httpx.Client, url: str, case, headers: dict) -> dict:
     return {
         "id": cid, "seconds": secs, "ok": ok, "tools": sorted(tools),
         "errors": [s for s in steps if s["status"] == "error"],
-        "refusal": bool(REFUSAL.search(content)), "charts": len(charts), "images": len(imgs),
+        "refusal": bool(REFUSAL.search(content) or insufficient(content)), "charts": len(charts), "images": len(imgs),
         "answer": content[:300],
     }  # fmt: skip
 

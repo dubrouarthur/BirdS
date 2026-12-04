@@ -865,6 +865,11 @@ class Plan:
     chips: list | None = None  # 2-3 next steps of a design edit (intent.Edit.chips), shown under the answer
     hint: str = ""  # a design edit the model writes (a component's block, a kit pattern): one line for its prompt
     design: dict | None = None  # the EditIntent(s) of this turn and their source (model | rules), for the logs
+    # « pas du tout, c'est X » on an open deck or document (router canvas « redo », review 04/12/2026): the same
+    # deliverable rebuilt as its next version (``base``/``version`` kept), researched on ``research`` (the router's
+    # new subject and query, the rejected sources in its ``avoid``), never on the version being replaced
+    redo: bool = False
+    research: object = None  # grounding.Choice of a redo
 
 
 def design_plan(words: str, doc: dict, kind: str, aid: str, ver: int, target: str | None, lang: str,
@@ -1426,7 +1431,8 @@ def sink_for(captured: list[dict]):
 
 
 def derive_agent(agent, hooks, sink, hide: tuple[str, ...] = (), max_tokens: int = CANVAS_MAX_TOKENS,
-                 keep_only: set[str] | None = None, kind: str = "", mode: str = "create", base=None):  # fmt: skip
+                 keep_only: set[str] | None = None, kind: str = "", mode: str = "create", base=None,
+                 redo=None):  # fmt: skip
     """A copy of the turn's agent for a canvas turn: same model, network and limits, a larger answer budget,
     the file tools captured by ``sink`` and the ``hide`` tools left out of the tool block. ``mode`` and ``base``
     (the version being edited): research before writing reuses its subject and never re-audits what it held."""
@@ -1438,6 +1444,9 @@ def derive_agent(agent, hooks, sink, hide: tuple[str, ...] = (), max_tokens: int
     cfg.canvas_sink = sink  # read by the file tools (tools/files.py) and by the agent's file reminders
     cfg.canvas_kind = kind  # read by the task plan (plan.for_canvas): the canvas is the deliverable
     cfg.canvas_mode = mode  # create | patch | …: an edit never researches a new subject (agent._ground)
+    # a redo (the user said the deliverable is about the wrong thing): the router's new subject, the rejected
+    # version's sources set aside; nothing of that version is kept from the audit (canvas_keep stays unset)
+    cfg.canvas_redo = redo if redo is not None and getattr(redo, "subject", "") else None
     if mode != "create" and isinstance(base, dict):
         from birds.harness import crew_checks as cc
         from birds.harness import grounding

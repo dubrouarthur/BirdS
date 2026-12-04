@@ -245,6 +245,12 @@ class Choice:
     hint_only: bool = False  # the sheet is kept only on a real card that names the hint
     overruled: str = ""  # a weak veto the router's subject overruled (figures, own_genre, fiction)
     own: str = ""  # Bird itself (company | founder | bird): researched from Bird's official card (about_bird)
+    # the router's standalone, disambiguated search query (office.query: « directive (UE) 2023/970 transparence des
+    # rémunérations » for the subject « directive pay gap »); '' searches the subject itself
+    query: str = ""
+    # what the user rejected (a correction of the deliverable, canvas « redo »): the earlier version's source URLs
+    # and Wikidata ids, never researched again (rule = filter; the model decided it was a correction)
+    avoid: tuple[str, ...] = ()
 
 
 def decide(words: str, attached: bool = False, plan=None, history=None) -> Choice:
@@ -282,7 +288,8 @@ def _decide(words: str, attached: bool = False, plan=None, history=None) -> Choi
         subject = str(c.args.get("subject") or "").strip() if c is not None else ""
         research = str(c.args.get("research") or ("entity" if subject else "")) if c is not None else ""
         if subject and research != "none":
-            return Choice(subject[:80], research if research in RESEARCH else "entity", "model", overruled=why or "")
+            return Choice(subject[:80], research if research in RESEARCH else "entity", "model", overruled=why or "",
+                          query=str(c.args.get("query") or "").strip()[:200])  # fmt: skip
         if research == "none" or why:  # the model said no research, or a weak veto with no subject named
             return Choice(source=f"veto:{why}" if why else "model")
         if c is None and not wants_file(words):
@@ -341,6 +348,69 @@ def _fold_words(text: str) -> set[str]:
 
 
 _STOP = set("les des une sur pour par avec dans aux the and of from".split())
+# words a search query shares with too many unrelated pages to tell a subject on their own: a result about « la
+# directive » or « en France » is not about « la directive pay gap » (review 04/12/2026: the copyright directive's
+# « value gap » kept on « directive » + « gap »)
+_WEAK = set("directive directives loi lois france french europe europeenne europeen european union reglement "
+            "regulation analyse analysis definition".split())
+# an act's number (« directive (UE) 2023/970 », « règlement 2016/679 », « Directive 2019/790 »): two different numbers
+# are two different texts, never one subject
+_ACT = re.compile(r"\b((?:19|20)\d{2})\s*/\s*(\d{2,4})\b")
+
+
+def _acts(text: str) -> set[str]:
+    return {f"{a}/{b}" for a, b in _ACT.findall(text or "")}
+
+
+def _shared(want: set[str], text: str) -> set[str]:
+    """The query's words a result names (a typo's or a plural's last letters aside: « rémunérations » meets
+    « rémunération »)."""
+    got = _fold_words(text)
+    return {w for w in want if w in got or (len(w) >= 6 and any(len(g) >= 6 and g[:6] == w[:6] for g in got))}
+
+
+def relevant(results: list[dict], query: str, subject: str = "", avoid: tuple[str, ...] = ()) -> tuple[list[dict], str]:
+    """The search results that are about the query, and '' or the reason the set is ambiguous. A result must name two
+    distinct words of the query (one when the query has a single word), at least one of them a strong word (« pay »,
+    « transparence », not « directive » or « France »); a result the user rejected (``avoid``) is never kept. When
+    the kept results cite different acts (« 2019/790 » and « 2023/970 »), only the cluster the query names is kept;
+    with no act in the query, the cluster that shares the most words with it; a tie is « ambiguous » (one short
+    question to the user rather than two texts mixed as « faits établis »)."""
+    want = _fold_words(f"{query} {subject}")
+    strong = want - _WEAK
+    need = 2 if len(want) >= 2 else 1
+    kept: list[tuple[dict, int]] = []
+    for r in results:
+        if not isinstance(r, dict):
+            continue
+        url = str(r.get("url") or "")
+        if url and any(a and (url == a or url.rstrip("/") == a.rstrip("/")) for a in avoid):
+            continue
+        got = _shared(want, f"{r.get('title', '')} {r.get('snippet', '')}")
+        if len(got) < need or (strong and not got & strong):
+            continue
+        kept.append((r, len(got)))
+    asked = _acts(f"{query} {subject}")
+    cited = {id(r): _acts(f"{r.get('title', '')} {r.get('snippet', '')} {r.get('url', '')}") for r, _ in kept}
+    every = set().union(*cited.values()) if cited else set()
+    if asked:  # the query names its act: a result about another act is about another text
+        kept = [(r, n) for r, n in kept if not cited[id(r)] or cited[id(r)] & asked]
+    elif len(every) >= 2:
+        score = {a: max((n for r, n in kept if a in cited[id(r)]), default=0) for a in every}
+        best = sorted(score.items(), key=lambda x: -x[1])
+        if best[0][1] == best[1][1]:
+            return [r for r, n in kept if not cited[id(r)]], "ambiguous"
+        win = best[0][0]
+        kept = [(r, n) for r, n in kept if not cited[id(r)] or win in cited[id(r)]]
+    return [r for r, _ in kept], ""
+
+
+def _avoided(w: dict, avoid: tuple[str, ...]) -> bool:
+    """An entity card the user rejected: its page, its Wikidata item or its id is one of the earlier sources."""
+    if not avoid:
+        return False
+    keys = {str(w.get("url") or ""), str(w.get("wikidata") or ""), str(w.get("qid") or "")} - {""}
+    return any(a in keys for a in avoid)
 
 
 def _names_it(title: str, subject: str) -> bool:
@@ -489,7 +559,8 @@ def build(tool, choice: Choice, lang: str = "fr", *, full: bool = False, budget_
         # a person's card: every word of her name in the subject, whole (« Sophie Bernard » is not « Sophie
         # Bernardi », « Jean Dupontel » not « Jean Dupont »: the 5-letter prefix rule is for typos of things)
         namesake = w.get("kind") == "human" and not person.names_it(person.bare(title), choice.subject)
-        if namesake or not _names_it(title, choice.subject) or (desc and not desc & about):
+        if namesake or not _names_it(title, choice.subject) or (desc and not desc & about) or \
+                _avoided(w, choice.avoid):  # fmt: skip
             sh.ambiguous = title  # a namesake (« Mercure (planète) » for « Mercure de France »): never its facts
         else:
             sh.widget, sh.qid = w, str(w.get("qid") or "")
@@ -502,12 +573,19 @@ def build(tool, choice: Choice, lang: str = "fr", *, full: bool = False, budget_
     # b) a topic, or no card: one web search (snippets), one page at full depth
     if not choice.own and not choice.hint_only and (not pieces or choice.research == "topic") and \
             time.monotonic() < until:  # fmt: skip
-        step, _text, ctx = call("web_search", {"query": choice.subject[:200], "max_results": 4})
+        # the router's standalone query (office.query) when it wrote one: the subject in the user's words is not
+        # always a good query (« directive pay gap » found the copyright directive's « value gap »)
+        query = (choice.query or choice.subject)[:200]
+        args = {"query": query, "max_results": 4}
+        if choice.query and _fold_words(choice.query) != _fold_words(choice.subject):
+            args["alt_query"] = choice.subject[:120]  # the user's own words, a second phrasing of the same search
+        step, _text, ctx = call("web_search", args)
         ok = step is not None and not getattr(step, "error", None) and not getattr(step, "flags", None)
         results = list((getattr(step, "info", None) or {}).get("results") or []) if ok else []
-        want = _fold_words(choice.subject)
-        results = [r for r in results if isinstance(r, dict) and want & _fold_words(
-            f"{r.get('title', '')} {r.get('snippet', '')}")]  # fmt: skip
+        want = _fold_words(f"{query} {choice.subject}")
+        results, why = relevant(results, query, choice.subject, choice.avoid)
+        if why:
+            sh.ambiguous = sh.ambiguous or why
         read = False
         from birds.harness.tools.web import page_blocked  # a site that refused read_page lately: not asked again
 
@@ -597,6 +675,12 @@ def note(sheet: Sheet, lang: str, numbers: dict[int, int] | None = None, lines: 
                 f"Established facts about \"{sheet.subject}\" ({label}):\n{body}"
                 "Rely on these facts and cite them by number; add no date, figure, quotation or name that is not "
                 "here or in the request.\n")  # fmt: skip
+    if sheet.status == "none" and sheet.ambiguous == "ambiguous":
+        # two different texts answer the search (two act numbers, as many words each): one short question
+        return (f"La recherche sur « {sheet.subject} » renvoie à plusieurs textes différents : n'en choisis aucun, "
+                "n'écris ni date ni chiffre, et demande en une phrase courte lequel l'utilisateur veut.\n" if fr else
+                f"The search on \"{sheet.subject}\" points to several different texts: pick none of them, write no "
+                "date or figure, and ask the user in one short sentence which one they mean.\n")  # fmt: skip
     if sheet.status in ("none", "unavailable"):
         return (f"Aucune source trouvée sur « {sheet.subject} » : reste général, n'écris ni date, ni chiffre, ni "
                 "citation, ni nom absent de la demande, et propose à l'utilisateur de préciser ou d'ajouter ses "
