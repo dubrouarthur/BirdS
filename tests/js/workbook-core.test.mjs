@@ -115,6 +115,16 @@ test("diff view, TSV copy, numbers read back, status line", () => {
   assert.equal(K.fmtNumber(4812.3, "fr"), "4 812,3");
   assert.equal(K.fmtNumber(4812.3, "en"), "4,812.3");
   assert.equal(K.fmtNumber(-1234567.891, "en"), "-1,234,567.89");
+  // Counts (max = 0) keep their own zeros: 10 cells are never « 1 », 50 000 rows never « 5 ».
+  assert.equal(K.fmtNumber(10, "fr", 0), "10");
+  assert.equal(K.fmtNumber(100, "fr", 0), "100");
+  assert.equal(K.fmtNumber(50000, "fr", 0), "50 000");
+  assert.equal(K.fmtNumber(50000, "en", 0), "50,000");
+  assert.equal(K.fmtNumber(0, "fr", 0), "0");
+  assert.equal(K.fmtNumber(1000, "fr"), "1 000");
+  assert.equal(K.fmtNumber(2.5, "fr"), "2,5");
+  assert.equal(K.fmtNumber(3.0, "en"), "3");
+  assert.equal(K.fmtNumber(1.10, "fr"), "1,1");
   assert.deepEqual(K.selectionStats([1, 2, "x", null, 3]), { count: 4, sum: 6, mean: 2 });
   assert.deepEqual(K.selectionStats(["a", ""]), { count: 1, sum: null, mean: null });
 });

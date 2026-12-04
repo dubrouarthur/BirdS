@@ -231,7 +231,8 @@ export function toTsv(rows) {
 export function fmtNumber(x, lang = "fr", max = 2) {
   if (typeof x !== "number" || !Number.isFinite(x)) return "";
   const neg = x < 0;
-  const fixed = Math.abs(x).toFixed(max).replace(/\.?0+$/, "");
+  // Only trailing zeros of the decimals go: with max = 0, « 10 » stays « 10 » (never « 1 »).
+  const fixed = Math.abs(x).toFixed(max).replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
   const [ip, dp] = fixed.split(".");
   const sep = lang === "en" ? "," : " ";
   const grouped = ip.replace(/\B(?=(\d{3})+(?!\d))/g, sep);

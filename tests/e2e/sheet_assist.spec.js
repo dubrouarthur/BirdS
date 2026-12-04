@@ -254,6 +254,11 @@ async function axe(page, problems, name, label) {
       if (!/Annuler/.test(onUndo || "")) problems.push(`${name}: after « Appliquer » the focus is on « ${onUndo} »`);
       if (phone && !(await panel.evaluate((p) => p.classList.contains("is-peek")))) problems.push(`${name}: the sheet did not lower after « Appliquer »`);
       await page.screenshot({ path: path.join(OUT, `sa-confirmed-${name}.png`) });
+      // the count keeps its own zeros (10 modified cells never read « 1 cellules »): plural wording needs a count > 1
+      const v3card = await panel.locator(".wb-as-change", { hasText: "v3" }).last().innerText().catch(() => "");
+      const m3 = /(\d[\d   ]*) cellules? modifiées?/.exec(v3card);
+      if (!m3) problems.push(`${name}: the v3 card reads « ${v3card} »`);
+      else if (/cellules/.test(m3[0]) && Number(m3[1].replace(/\D/g, "")) < 2) problems.push(`${name}: v3 card count « ${m3[0]} »`);
       // only the last version offers « Annuler »: the card of v2 no longer does
       const undos = await panel.locator(".wb-as-change .wb-btn", { hasText: "Annuler" }).count();
       if (undos !== 1) problems.push(`${name}: ${undos} « Annuler » in the panel after v3`);
