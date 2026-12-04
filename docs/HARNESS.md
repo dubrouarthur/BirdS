@@ -1709,3 +1709,49 @@ Commandes :
 node --test tests/js/figures.test.mjs
 node tests/e2e/figures.spec.js
 ```
+
+## 25. Tableau compilé de sources publiques : « fais pour tous les episodes » (04/12/2026)
+
+Signalement : après une réponse sourcée sur les audiences de la Star Academy 2026, Bird a renvoyé quatre fois le même
+bloc « Ce que je vous demande / Format utile ». Il demandait à la personne des dates publiques et n'appelait aucun
+outil.
+
+Ce qui suit est rejoué sur les quatre tours dans `tests/test_compile_followup.py`.
+
+- **Le sujet suit la conversation.** `turnchecks.conversation_subject` renvoie la dernière demande qui nomme le sujet,
+  sinon la dernière recherche du mémo. Le routeur le reçoit dans `previous_summary` (« sujet de la conversation : … ;
+  recherches : « … » ; sources : … »).
+- **Le module `compile_table` (indice).** Le modèle le choisit, guidé par des exemples, dont un négatif sur des
+  données collées. L'indice des analyseurs (`router.compile_call`) ne sert qu'en repli.
+- **Le web reste ouvert.** Une suite de conversation qui s'appuie sur un tour sourcé (`turnchecks.leans_on_history`)
+  n'est plus jugée autonome. Le plan y ajoute une recherche.
+- **Équipe Compile** (`birds/harness/compile_table.py`, Mode Agent, boucle bornée) :
+  - plan d'au plus 8 requêtes ;
+  - recherches, puis lecture des pages ;
+  - relevé `record_rows`, chaque ligne avec sa citation ;
+  - vérification par le code : la citation doit figurer dans la page, avec la clé de la ligne (chiffres ou ordinaux)
+    et ses chiffres ; sinon la case est vidée ;
+  - tableau écrit par le code : colonne Source, « non trouvé », au plus 60 lignes, « N trouvés sur M diffusés » ;
+  - carte tableau `matrix` et section « Ce que Bird a fait ».
+
+  L'application web la lance par `crew_web.compile_decision` : le routeur décide, l'indice ne sert qu'en repli.
+- **Garde-fous de fin de tour** (`agent._gather_check`) :
+  - une réponse quasi identique à la précédente est renvoyée une fois, avec le web de nouveau proposé ; la deuxième
+    est remplacée par une question courte et précise (`NO_REPEAT`) ;
+  - une réponse qui demande des données publiques est renvoyée une fois (`PUBLIC_DATA_NUDGE`) ;
+  - une offre « si vous me donnez… » finale est retirée quand le web est proposé.
+
+  Les données propres à la personne (« mes ventes ») restent demandées.
+
+Mesures, détail dans `docs/measures/compile-table-2026-12-04.md` :
+
+- banc des déclenchements : **16 375 → 16 453 / 16 453**, dont 78 cas nouveaux (familles `compile`, `compile_web`,
+  `compile_repeat` et `compile_asks_public`, toutes à 100 %) ; aucune régression ;
+- capture de démonstration : 40 vérifications sur 40.
+
+```
+.venv/bin/python -m pytest -q tests/test_compile_followup.py
+.venv/bin/python scripts/bench_compile.py
+.venv/bin/python scripts/compile_live.py --json out/compile_live.json [--team]   # point d'accès réel
+node scripts/compile_ui_smoke.js                                                # serveur --demo
+```
