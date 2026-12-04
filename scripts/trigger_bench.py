@@ -53,6 +53,7 @@ import bench_plot  # noqa: E402  (the scientific grapher: functions, parametric 
 import bench_recall  # noqa: E402  (the personal recall: past exchanges, deliverables, notes)
 import bench_route  # noqa: E402  (road routes: travel time and distance, IGN Géoplateforme)
 import bench_slide_numbers  # noqa: E402  (numbered edits: the cover is slide 1, as shown)
+import bench_spelling  # noqa: E402  (near typos of a name, citation tokens; owner report 04/12/2026)
 import bench_water  # noqa: E402  (tap water of a French commune: the health agencies' checks)
 import bench_workbook  # noqa: E402  (the user's own workbook: edits, audits, formulas explained; docs/SPREADSHEET.md)
 
@@ -1974,6 +1975,9 @@ if __name__ == "__main__":
         ("person_privacy", bench_person.PRIVATE_YES, bench_person.PRIVATE_NO, bench_person.private),
         ("person_first_name", bench_person.FIRST_YES, bench_person.FIRST_NO, bench_person.first_vetoed),
         ("person_followups", bench_person.FOLLOW_YES, bench_person.FOLLOW_NO, bench_person.follow),
+        # « qui était george brassen ? » (04/12/2026): the shape of a typo, and no « [n] » left in an answer
+        ("spelling_typo", bench_spelling.TYPO_YES, bench_spelling.TYPO_NO, bench_spelling.typo),
+        ("citation_tokens", bench_spelling.TOKEN_YES, bench_spelling.TOKEN_NO, bench_spelling.token),
         # every "no" and every ask of the other families (a forecast, an office prompt, a map): never a private ask
         ("person_privacy_cross", [], [q for q in about_cross_no() if q not in bench_person.PRIVATE_YES],
          bench_person.private),

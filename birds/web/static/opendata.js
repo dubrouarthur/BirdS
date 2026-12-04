@@ -55,6 +55,7 @@ export const OPENDATA_STRINGS = {
     "ent.own.more": "Lire la page presse de Bird Models",
     "ent.own.source": "Source :",
     "ent.own.date": "à jour du {date}",
+    "ent.fixed": "Orthographe corrigée (demandé : « {asked} »)",
     "ask.own.can": "Que sait faire Bird ?",
     "ask.own.install": "Où peut-on installer Bird ?",
     "ask.own.news": "Actualités récentes sur Bird Models",
@@ -188,6 +189,7 @@ export const OPENDATA_STRINGS = {
     "ent.own.more": "Read Bird Models' press page",
     "ent.own.source": "Source:",
     "ent.own.date": "as of {date}",
+    "ent.fixed": "Spelling corrected (asked: “{asked}”)",
     "ask.own.can": "What can Bird do?",
     "ask.own.install": "Where can Bird be installed?",
     "ask.own.news": "Recent news about Bird Models",
@@ -1152,6 +1154,12 @@ function renderEntity(w) {
       { class: "od-ent-text" },
       h("p", { class: "od-main", text: w.title || "" }),
       w.description && h("p", { class: "muted od-sub", text: w.description }),
+      // « george brassen » shown as Georges Brassens: said lightly, once (birds/harness/spelling.py)
+      w.corrected?.from &&
+        h("p", {
+          class: "muted od-sub od-fixed",
+          text: tt("ent.fixed", { asked: String(w.corrected.from).slice(0, 80) }),
+        }),
       w.extract && h("p", { class: "od-extract", text: w.extract }),
       w.url &&
         h(

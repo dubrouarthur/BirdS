@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { renderBlocks, renderMarkdown, stabilize } from "../../birds/web/static/markdown.js";
+import { renderBlocks, renderMarkdown, stabilize, stripPlaceholders } from "../../birds/web/static/markdown.js";
 import { highlight, langInfo, sniff } from "../../birds/web/static/richcode.js";
 
 const FENCE = "```";
@@ -587,4 +587,28 @@ test("code languages: a « c# » fence is a code block, its download a .cs file"
   const html = renderMarkdown("```c#\nvar x = 1;\nConsole.WriteLine(x);\nreturn;\n```", { rich: true, final: true });
   assert.match(html, /data-lang="csharp"/);
   assert.match(html, /data-file="bird-csharp\.cs"/);
+});
+
+test("a citation template's token is hidden while an answer streams; a document is shown as written", () => {
+  // live 04/12/2026: « Je n'ai rien trouvé de fiable sur « george brassen » [n]. » (the server strips the final text)
+  const o = { cites: [], citesPending: true, final: false };
+  const out = text(md("Rien de fiable sur « george brassen » [n]. Un fait [ ]. Un autre [source].", o));
+  assert.doesNotMatch(out, /\[(?:n| |source)\]/);
+  // review of 04/12/2026: real bracket text stays, streaming or not (maths, a form, a cut quotation)
+  for (const [keep, mark] of [["Le signal x[n] vaut 0.", "x[n]"], ["Oui [x] Non [ ] fin", "Non [ ]"],
+    ["je suis venu […] et vu", "[…]"], ["Concentration [X] en mol/L", "[X]"]]) {
+    assert.ok(text(md(keep, o)).replace(/[\u00a0\u202f\u2060]/g, " ").includes(mark), keep);
+  }
+  // a canvas, a studio page, a user's document (no citesPending): nothing is taken out
+  assert.match(text(md("Nom : [n] à remplir. Voir [source].")), /\[n\][\s\S]*\[source\]/);
+  assert.match(md("Paris est grand [1].", { cites: [1] }), /<sup class="cite">/);
+  assert.match(text(md("Le code `a[n] = 0` reste.", o)), /a\[n\] = 0/);
+  assert.match(md("Voir [x](https://exemple.fr).", o), /href="https:\/\/exemple\.fr\/?"/);
+  assert.match(text(md("- [ ] relire\n- [x] envoyer", o)), /\[ \] relire[\s\S]*\[x\] envoyer/);
+});
+
+test("stripPlaceholders and the server's strip_placeholders agree on every eval case", () => {
+  const cases = JSON.parse(readFileSync(new URL("./fixtures/placeholder_pairs.json", import.meta.url), "utf8"));
+  assert.ok(cases.length >= 30);
+  for (const [input, want] of cases) assert.equal(stripPlaceholders(input), want, input);
 });

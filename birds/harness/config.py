@@ -156,6 +156,12 @@ class Context:
     # the person Bird searched the web for itself after an empty lookup (birds/harness/person.py): the answer's final
     # check takes out a phone number, a street address or an email the user did not write
     person_web: str = ""
+    # a misspelt famous name the entity card resolved (birds/harness/spelling.py): {"from": "george brassen", "to":
+    # "Georges Brassens"}; a web search the model runs later this turn tries the corrected form too
+    spelling: dict | None = None
+    # how the last entity lookup's spelling fix was found: « variant » (a final « s » added or taken away, no word from
+    # Wikipedia), else '' (entity._spelled)
+    respelt_by: str = ""
 
     @property
     def workspace(self) -> Path:

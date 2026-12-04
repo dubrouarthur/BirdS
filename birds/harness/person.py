@@ -217,10 +217,70 @@ PRIVACY_NOTE = {
 }  # fmt: skip
 
 
+# ---------------------------------------------------------------- what to ask when nothing was found
+
+_PAST = re.compile(r"\b(?:qui\s+(?:[ée]tait|fut)|c'[ée]tait\s+qui|who\s+was|who\s+were|a\s+v[ée]cu|[ée]tait-(?:il|elle)|"
+                   r"est\s+mort|est\s+morte|est\s+d[ée]c[ée]d[ée]e?|n[ée]e?\s+en\s+1[0-8]\d\d|died|lived)\b", re.I)  # fmt: skip
+_ASKS = {  # what the user can add, per kind of thing asked about, (fr, en)
+    "person_past": ("son époque ou son domaine (musique, littérature, politique, sciences…), ou l'orthographe exacte "
+                    "du nom", "their era or field (music, literature, politics, science…), or the exact spelling"),
+    "person": ("son métier, son entreprise ou sa ville, ou l'orthographe exacte du nom",
+               "their job, company or town, or the exact spelling of the name"),
+    "company": ("son secteur, sa ville ou son site web", "its industry, its town or its website"),
+    "place": ("le pays ou la région", "the country or the region"),
+    "other": ("le domaine ou le contexte (un mot de plus suffit)", "the field or the context (one more word is enough)"),
+}  # fmt: skip
+
+
+# hints only (the kind the encyclopedia gives wins): what the request or a near entry's description says the thing is
+_COMPANY = re.compile(r"\b(?:entreprises?|soci[ée]t[ée]s?|start-?ups?|bo[iî]tes?|marques?|groupe|enseigne|"
+                      r"companies|company|firms?|brands?|corporation|retailer)\b", re.I)  # fmt: skip
+_PLACE = re.compile(r"\b(?:o[uù]\s+(?:se\s+(?:trouve|situe)|est|c'est)|villes?|villages?|communes?|r[ée]gions?|"
+                    r"d[ée]partements?|pays|where\s+is|towns?|city|cities|villages?|country|region)\b", re.I)  # fmt: skip
+_GONE = re.compile(r"\b(?:1\d{3}|20[0-2]\d)\s*[-–]\s*(?:1\d{3}|20[0-2]\d)\b|\b(?:mort|morte|d[ée]c[ée]d[ée]e?|"
+                   r"died|deceased|late)\b", re.I)  # fmt: skip
+
+
+def kind_hint(text: str, person_like: bool = False) -> str:
+    """« entreprise française » → company, « commune du Var » → place, « (1921-1981) » → a person of the past; ''
+    when the words say nothing. For a person, only the past is read (« fondateur de l'entreprise X » is a person)."""
+    text = str(text or "").replace("’", "'")
+    if person_like:
+        return "person_past" if _GONE.search(text) else ""
+    if _COMPANY.search(text):
+        return "company"
+    if _PLACE.search(text):
+        return "place"
+    return ""
+
+
+def clarify_kind(request: str, person_like: bool = True, kind: str = "") -> str:
+    """Which question fits what was asked about: a person of the past (« qui était … ? »), a living person, a
+    company, a place, anything else. Never « l'entreprise ou la ville » for a singer of the 1950s. ``kind`` is what
+    the lookup knew (Wikidata's kind, a near entry's description: entity._miss); else the request's own words."""
+    if kind in ("company", "place", "other", "person_past"):
+        return kind
+    if kind in ("city", "country"):
+        return "place"
+    if person_like or kind in ("human", "person"):
+        return "person_past" if _PAST.search(str(request or "").replace("’", "'")) else "person"
+    return kind_hint(request) or "other"
+
+
+def clarify(request: str, lang: str, person_like: bool = True, kind: str = "") -> str:
+    """« son époque ou son domaine (…), ou l'orthographe exacte du nom »: what the user can add, fitting the kind."""
+    fr, en = _ASKS[clarify_kind(request, person_like, kind)]
+    return en if lang == "en" else fr
+
+
+def _cites(numbers: list[int]) -> str:
+    return ", ".join(f"[{i}]" for i in numbers)
+
+
 # ---------------------------------------------------------------- the notes of the harness (never in the data block)
 
 
-def lookup_note(info: dict, lang: str, searching: str, web_off: str = "") -> str:
+def lookup_note(info: dict, lang: str, searching: str, web_off: str = "", request: str = "") -> str:
     """The harness's note after an entity lookup that gave no card of the name asked: what Bird does next (its own
     web search with ``searching``), or, with no web for this agent (``web_off``: 'agent' or 'down'), the calm
     sentence to say. Appended after the wrapped data, never inside it (guard.wrap_untrusted)."""
@@ -237,55 +297,64 @@ def lookup_note(info: dict, lang: str, searching: str, web_off: str = "") -> str
         lines.append("Several people bear this name: say so and ask which one (buttons offer them)." if en else
                      "Plusieurs personnes portent ce nom : dis-le et demande laquelle (des boutons les proposent).")
     if searching:
-        lines.append(f"Bird is running a web search itself for {searching}: answer from its results below, citing [n]."
+        lines.append(f"Bird is running a web search itself for {searching}: answer from its results below, citing "
+                     "each one you use by its number in brackets ([1], [2]…)."
                      if en else
                      f"Bird lance lui-même une recherche web sur {searching} : réponds d'après ses résultats "
-                     "ci-dessous, en citant [n].")  # fmt: skip
+                     "ci-dessous, en citant chaque résultat utilisé par son numéro entre crochets ([1], [2]…).")  # fmt: skip
     elif web_off:
         why = {"agent": ("this agent does not have web search turned on", "cet agent n'a pas la recherche web activée"),
                "down": ("web search is not available right now", "la recherche web n'est pas disponible pour le "
                         "moment")}[web_off]  # fmt: skip
+        ask = clarify(request, lang, bool(info.get("person", True)), str(info.get("kind") or ""))
         lines.append(f"Say it calmly in one sentence (\"I found no public entry for {name}, and {why[0]}.\"), never "
-                     "that you have no search engine; then offer a useful next step (more context: company, field, "
-                     "town; or help writing a message). Invent nothing." if en else
+                     f"that you have no search engine; then offer a useful next step (to add {ask}). Cite nothing. "
+                     "Invent nothing." if en else
                      f"Dis-le calmement en une phrase (« Je n'ai pas trouvé de fiche publique sur {name}, et {why[1]}. "
-                     "»), jamais que tu n'as pas de moteur de recherche ; puis propose une suite utile (préciser "
-                     "l'entreprise, le domaine ou la ville ; ou l'aider à rédiger un message). N'invente rien.")  # fmt: skip
+                     f"»), jamais que tu n'as pas de moteur de recherche ; puis propose une suite utile (préciser "
+                     f"{ask}). Ne cite aucune source. N'invente rien.")  # fmt: skip
     if not lines:
         return ""
     return ("\n\n[Bird's note] " if en else "\n\n[Note de Bird] ") + " ".join(lines)
 
 
-def web_note(name: str, results: list[dict], backend: str, lang: str) -> str:
+def web_note(name: str, results: list[dict], backend: str, lang: str, request: str = "", suggest: str = "",
+             kind: str = "") -> str:
     """The rules of an answer about a person with no encyclopedia entry, from the web search Bird ran: public
     professional facts that a cited result states, nothing private; the results that do not name the person (a
     namesake's surname, an encyclopedia page about something else) are said to be so."""
     en = lang == "en"
     rows = [r for r in results or [] if isinstance(r, dict)]
     naming = [i for i, r in enumerate(rows, 1) if names_it(name, r.get("title"), r.get("snippet"))]
+    ask = clarify(request, lang, True, kind)
+    cite_en = f"citing each fact by its result's number ({_cites(naming[:3])})" if naming else "citing nothing"
+    cite_fr = f"en citant chaque fait par le numéro de son résultat ({_cites(naming[:3])})" if naming else \
+        "sans citer de source"  # fmt: skip
     parts = [
-        f"Answer about « {name} » only from the results above that name this very person, citing [n]: public "
+        f"Answer about « {name} » only from the results above that name this very person, {cite_en}: public "
         "professional facts only (job, company, role, work). Never a home address, a phone number, a personal "
         "email, relatives or health. If the results are about several namesakes, say so and ask which one."
         if en else
-        f"Réponds sur « {name} » seulement à partir des résultats ci-dessus qui nomment cette personne, en citant "
-        "[n] : des faits professionnels publics (métier, entreprise, rôle, travaux). Jamais d'adresse, de téléphone, "
+        f"Réponds sur « {name} » seulement à partir des résultats ci-dessus qui nomment cette personne, {cite_fr} : "
+        "des faits professionnels publics (métier, entreprise, rôle, travaux). Jamais d'adresse, de téléphone, "
         "d'e-mail personnel, de proches ni de santé. Si les résultats parlent de plusieurs homonymes, dis-le et "
         "demande lequel."
     ]  # fmt: skip
+    hint_en = f" or whether they meant « {suggest} » (a button offers it)" if suggest else ""
+    hint_fr = f" ou s'il s'agit de « {suggest} » (un bouton le propose)" if suggest else ""
     if rows and not naming:
-        parts.append(f"None of these results names « {name} » exactly: say calmly that you found nothing reliable "
-                     "about this person, then offer a next step (their company, field or town to search better)."
-                     if en else
-                     f"Aucun de ces résultats ne nomme exactement « {name} » : dis calmement que tu n'as rien trouvé "
-                     "de fiable sur cette personne, puis propose une suite (son entreprise, son domaine ou sa ville "
-                     "pour mieux chercher).")  # fmt: skip
+        parts.append(f"None of these results names « {name} » exactly: say calmly, in one or two sentences and "
+                     f"without any citation mark, that you found nothing reliable about this person, then ask for "
+                     f"{ask}{hint_en}." if en else
+                     f"Aucun de ces résultats ne nomme exactement « {name} » : dis calmement, en une ou deux phrases "
+                     f"et sans aucune marque de citation, que tu n'as rien trouvé de fiable sur cette personne, puis "
+                     f"demande de préciser {ask}{hint_fr}.")  # fmt: skip
     elif not rows:
-        parts.append(f"Nothing came up: say calmly that you found nothing reliable about « {name} » on the web, then "
-                     "offer a next step (their company, field or town)." if en else
-                     f"Rien n'est sorti : dis calmement, en une ou deux phrases, que tu n'as rien trouvé de fiable sur "
-                     f"« {name} » sur le web (dis « une recherche sur le web », jamais « web search »), puis propose "
-                     "une suite : son entreprise, son domaine ou sa ville pour mieux chercher.")  # fmt: skip
+        parts.append(f"Nothing came up: say calmly, without any citation mark, that you found nothing reliable about "
+                     f"« {name} » on the web, then ask for {ask}{hint_en}." if en else
+                     f"Rien n'est sorti : dis calmement, en une ou deux phrases et sans aucune marque de citation, que "
+                     f"tu n'as rien trouvé de fiable sur « {name} » sur le web (dis « une recherche sur le web », "
+                     f"jamais « web search »), puis demande de préciser {ask}{hint_fr}.")  # fmt: skip
     elif len(naming) < len(rows):
         parts.append(f"Only results {', '.join(f'[{i}]' for i in naming)} name this person." if en else
                      f"Seuls les résultats {', '.join(f'[{i}]' for i in naming)} nomment cette personne.")
@@ -296,18 +365,19 @@ def web_note(name: str, results: list[dict], backend: str, lang: str) -> str:
     return ("\n\n[Bird's note — person] " if en else "\n\n[Note de Bird — personne] ") + " ".join(parts)
 
 
-def web_down_note(name: str, lang: str) -> str:
+def web_down_note(name: str, lang: str, request: str = "", kind: str = "") -> str:
     """The web search Bird ran for a person with no encyclopedia entry failed: the search tool's own message says
     « answer from what you know », which, about a private individual, is an invention; say it calmly instead."""
+    ask = clarify(request, lang, True, kind)
     if lang == "en":
         return (f"\n\n[Bird's note — person] The web search for « {name} » did not go through. Say calmly in one "
                 f"sentence that you found no public entry for {name} and could not check online right now; never "
                 "describe this person from memory nor say you have no search engine; offer to try again or to search "
-                "with more context (company, field, town).")  # fmt: skip
+                f"with more context ({ask}). Cite nothing.")  # fmt: skip
     return (f"\n\n[Note de Bird — personne] La recherche web sur « {name} » n'a pas abouti. Dis calmement, en une "
             f"phrase, que tu n'as pas trouvé de fiche publique sur {name} et que tu n'as pas pu vérifier en ligne pour "
             "le moment ; ne décris jamais cette personne de mémoire et ne dis pas que tu n'as pas de moteur de "
-            "recherche ; propose de réessayer ou de préciser (entreprise, domaine, ville).")  # fmt: skip
+            f"recherche ; propose de réessayer ou de préciser {ask}. Ne cite aucune source.")  # fmt: skip
 
 
 _SPOOF = re.compile(r"\[\s*(?=(?:Note\s+de\s+Bird|Bird['’]s\s+note))", re.I)

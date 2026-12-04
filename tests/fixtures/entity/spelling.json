@@ -1,0 +1,4337 @@
+{
+ "_note": "Réponses Wikipédia (REST page/summary, action=query list=search / titles) et Wikidata (wbgetentities) reconstituées au format des API pour les tests hors ligne (réseau fermé dans le bac à sable) ; sitelinks : nombre d'éditions de Wikipédia, ordre de grandeur réel (Brassens, Hugo, Einstein, Macron ≥ 60), homonymes fictifs (Q9000xx). Ajouts du 04/12 (revue) : Jean Gabin, Michel Platini, Tom Hanks et « Lydia » ont des identifiants fictifs (Q9001xx) ; leurs nombres de sitelinks sont des ordres de grandeur.",
+ "ent": {
+  "Q41380": {
+   "id": "Q41380",
+   "labels": {
+    "fr": {
+     "value": "Georges Brassens"
+    },
+    "en": {
+     "value": "Georges Brassens"
+    }
+   },
+   "descriptions": {
+    "fr": {
+     "value": "auteur-compositeur-interprète français"
+    }
+   },
+   "claims": {
+    "P31": [
+     {
+      "rank": "normal",
+      "mainsnak": {
+       "datavalue": {
+        "value": {
+         "id": "Q5"
+        }
+       }
+      }
+     }
+    ],
+    "P569": [
+     {
+      "rank": "normal",
+      "mainsnak": {
+       "datavalue": {
+        "value": {
+         "time": "+1921-10-22T00:00:00Z",
+         "precision": 11
+        }
+       }
+      }
+     }
+    ],
+    "P570": [
+     {
+      "rank": "normal",
+      "mainsnak": {
+       "datavalue": {
+        "value": {
+         "time": "+1981-10-29T00:00:00Z",
+         "precision": 11
+        }
+       }
+      }
+     }
+    ]
+   },
+   "sitelinks": {
+    "frwiki": {
+     "site": "frwiki",
+     "title": "Georges Brassens"
+    },
+    "enwiki": {
+     "site": "enwiki",
+     "title": "Georges Brassens"
+    },
+    "dewiki": {
+     "site": "dewiki",
+     "title": "Georges Brassens"
+    },
+    "eswiki": {
+     "site": "eswiki",
+     "title": "Georges Brassens"
+    },
+    "itwiki": {
+     "site": "itwiki",
+     "title": "Georges Brassens"
+    },
+    "ptwiki": {
+     "site": "ptwiki",
+     "title": "Georges Brassens"
+    },
+    "nlwiki": {
+     "site": "nlwiki",
+     "title": "Georges Brassens"
+    },
+    "plwiki": {
+     "site": "plwiki",
+     "title": "Georges Brassens"
+    },
+    "ruwiki": {
+     "site": "ruwiki",
+     "title": "Georges Brassens"
+    },
+    "jawiki": {
+     "site": "jawiki",
+     "title": "Georges Brassens"
+    },
+    "zhwiki": {
+     "site": "zhwiki",
+     "title": "Georges Brassens"
+    },
+    "arwiki": {
+     "site": "arwiki",
+     "title": "Georges Brassens"
+    },
+    "svwiki": {
+     "site": "svwiki",
+     "title": "Georges Brassens"
+    },
+    "ukwiki": {
+     "site": "ukwiki",
+     "title": "Georges Brassens"
+    },
+    "cawiki": {
+     "site": "cawiki",
+     "title": "Georges Brassens"
+    },
+    "fawiki": {
+     "site": "fawiki",
+     "title": "Georges Brassens"
+    },
+    "hewiki": {
+     "site": "hewiki",
+     "title": "Georges Brassens"
+    },
+    "huwiki": {
+     "site": "huwiki",
+     "title": "Georges Brassens"
+    },
+    "kowiki": {
+     "site": "kowiki",
+     "title": "Georges Brassens"
+    },
+    "cswiki": {
+     "site": "cswiki",
+     "title": "Georges Brassens"
+    },
+    "fiwiki": {
+     "site": "fiwiki",
+     "title": "Georges Brassens"
+    },
+    "nowiki": {
+     "site": "nowiki",
+     "title": "Georges Brassens"
+    },
+    "rowiki": {
+     "site": "rowiki",
+     "title": "Georges Brassens"
+    },
+    "trwiki": {
+     "site": "trwiki",
+     "title": "Georges Brassens"
+    },
+    "viwiki": {
+     "site": "viwiki",
+     "title": "Georges Brassens"
+    },
+    "idwiki": {
+     "site": "idwiki",
+     "title": "Georges Brassens"
+    },
+    "dawiki": {
+     "site": "dawiki",
+     "title": "Georges Brassens"
+    },
+    "elwiki": {
+     "site": "elwiki",
+     "title": "Georges Brassens"
+    },
+    "bgwiki": {
+     "site": "bgwiki",
+     "title": "Georges Brassens"
+    },
+    "srwiki": {
+     "site": "srwiki",
+     "title": "Georges Brassens"
+    },
+    "hrwiki": {
+     "site": "hrwiki",
+     "title": "Georges Brassens"
+    },
+    "skwiki": {
+     "site": "skwiki",
+     "title": "Georges Brassens"
+    },
+    "slwiki": {
+     "site": "slwiki",
+     "title": "Georges Brassens"
+    },
+    "ltwiki": {
+     "site": "ltwiki",
+     "title": "Georges Brassens"
+    },
+    "lvwiki": {
+     "site": "lvwiki",
+     "title": "Georges Brassens"
+    },
+    "etwiki": {
+     "site": "etwiki",
+     "title": "Georges Brassens"
+    },
+    "eowiki": {
+     "site": "eowiki",
+     "title": "Georges Brassens"
+    },
+    "euwiki": {
+     "site": "euwiki",
+     "title": "Georges Brassens"
+    },
+    "glwiki": {
+     "site": "glwiki",
+     "title": "Georges Brassens"
+    },
+    "hywiki": {
+     "site": "hywiki",
+     "title": "Georges Brassens"
+    },
+    "kawiki": {
+     "site": "kawiki",
+     "title": "Georges Brassens"
+    },
+    "mswiki": {
+     "site": "mswiki",
+     "title": "Georges Brassens"
+    },
+    "thwiki": {
+     "site": "thwiki",
+     "title": "Georges Brassens"
+    },
+    "hiwiki": {
+     "site": "hiwiki",
+     "title": "Georges Brassens"
+    },
+    "bnwiki": {
+     "site": "bnwiki",
+     "title": "Georges Brassens"
+    },
+    "tawiki": {
+     "site": "tawiki",
+     "title": "Georges Brassens"
+    },
+    "urwiki": {
+     "site": "urwiki",
+     "title": "Georges Brassens"
+    },
+    "azwiki": {
+     "site": "azwiki",
+     "title": "Georges Brassens"
+    },
+    "kkwiki": {
+     "site": "kkwiki",
+     "title": "Georges Brassens"
+    },
+    "bewiki": {
+     "site": "bewiki",
+     "title": "Georges Brassens"
+    },
+    "iswiki": {
+     "site": "iswiki",
+     "title": "Georges Brassens"
+    },
+    "gawiki": {
+     "site": "gawiki",
+     "title": "Georges Brassens"
+    },
+    "cywiki": {
+     "site": "cywiki",
+     "title": "Georges Brassens"
+    },
+    "lawiki": {
+     "site": "lawiki",
+     "title": "Georges Brassens"
+    },
+    "ocwiki": {
+     "site": "ocwiki",
+     "title": "Georges Brassens"
+    },
+    "brwiki": {
+     "site": "brwiki",
+     "title": "Georges Brassens"
+    },
+    "cowiki": {
+     "site": "cowiki",
+     "title": "Georges Brassens"
+    },
+    "commonswiki": {
+     "site": "commonswiki",
+     "title": "Category:Georges Brassens"
+    }
+   }
+  },
+  "Q535": {
+   "id": "Q535",
+   "labels": {
+    "fr": {
+     "value": "Victor Hugo"
+    },
+    "en": {
+     "value": "Victor Hugo"
+    }
+   },
+   "descriptions": {
+    "fr": {
+     "value": "écrivain français"
+    }
+   },
+   "claims": {
+    "P31": [
+     {
+      "rank": "normal",
+      "mainsnak": {
+       "datavalue": {
+        "value": {
+         "id": "Q5"
+        }
+       }
+      }
+     }
+    ],
+    "P569": [
+     {
+      "rank": "normal",
+      "mainsnak": {
+       "datavalue": {
+        "value": {
+         "time": "+1802-02-26T00:00:00Z",
+         "precision": 11
+        }
+       }
+      }
+     }
+    ],
+    "P570": [
+     {
+      "rank": "normal",
+      "mainsnak": {
+       "datavalue": {
+        "value": {
+         "time": "+1885-05-22T00:00:00Z",
+         "precision": 11
+        }
+       }
+      }
+     }
+    ]
+   },
+   "sitelinks": {
+    "frwiki": {
+     "site": "frwiki",
+     "title": "Victor Hugo"
+    },
+    "enwiki": {
+     "site": "enwiki",
+     "title": "Victor Hugo"
+    },
+    "dewiki": {
+     "site": "dewiki",
+     "title": "Victor Hugo"
+    },
+    "eswiki": {
+     "site": "eswiki",
+     "title": "Victor Hugo"
+    },
+    "itwiki": {
+     "site": "itwiki",
+     "title": "Victor Hugo"
+    },
+    "ptwiki": {
+     "site": "ptwiki",
+     "title": "Victor Hugo"
+    },
+    "nlwiki": {
+     "site": "nlwiki",
+     "title": "Victor Hugo"
+    },
+    "plwiki": {
+     "site": "plwiki",
+     "title": "Victor Hugo"
+    },
+    "ruwiki": {
+     "site": "ruwiki",
+     "title": "Victor Hugo"
+    },
+    "jawiki": {
+     "site": "jawiki",
+     "title": "Victor Hugo"
+    },
+    "zhwiki": {
+     "site": "zhwiki",
+     "title": "Victor Hugo"
+    },
+    "arwiki": {
+     "site": "arwiki",
+     "title": "Victor Hugo"
+    },
+    "svwiki": {
+     "site": "svwiki",
+     "title": "Victor Hugo"
+    },
+    "ukwiki": {
+     "site": "ukwiki",
+     "title": "Victor Hugo"
+    },
+    "cawiki": {
+     "site": "cawiki",
+     "title": "Victor Hugo"
+    },
+    "fawiki": {
+     "site": "fawiki",
+     "title": "Victor Hugo"
+    },
+    "hewiki": {
+     "site": "hewiki",
+     "title": "Victor Hugo"
+    },
+    "huwiki": {
+     "site": "huwiki",
+     "title": "Victor Hugo"
+    },
+    "kowiki": {
+     "site": "kowiki",
+     "title": "Victor Hugo"
+    },
+    "cswiki": {
+     "site": "cswiki",
+     "title": "Victor Hugo"
+    },
+    "fiwiki": {
+     "site": "fiwiki",
+     "title": "Victor Hugo"
+    },
+    "nowiki": {
+     "site": "nowiki",
+     "title": "Victor Hugo"
+    },
+    "rowiki": {
+     "site": "rowiki",
+     "title": "Victor Hugo"
+    },
+    "trwiki": {
+     "site": "trwiki",
+     "title": "Victor Hugo"
+    },
+    "viwiki": {
+     "site": "viwiki",
+     "title": "Victor Hugo"
+    },
+    "idwiki": {
+     "site": "idwiki",
+     "title": "Victor Hugo"
+    },
+    "dawiki": {
+     "site": "dawiki",
+     "title": "Victor Hugo"
+    },
+    "elwiki": {
+     "site": "elwiki",
+     "title": "Victor Hugo"
+    },
+    "bgwiki": {
+     "site": "bgwiki",
+     "title": "Victor Hugo"
+    },
+    "srwiki": {
+     "site": "srwiki",
+     "title": "Victor Hugo"
+    },
+    "hrwiki": {
+     "site": "hrwiki",
+     "title": "Victor Hugo"
+    },
+    "skwiki": {
+     "site": "skwiki",
+     "title": "Victor Hugo"
+    },
+    "slwiki": {
+     "site": "slwiki",
+     "title": "Victor Hugo"
+    },
+    "ltwiki": {
+     "site": "ltwiki",
+     "title": "Victor Hugo"
+    },
+    "lvwiki": {
+     "site": "lvwiki",
+     "title": "Victor Hugo"
+    },
+    "etwiki": {
+     "site": "etwiki",
+     "title": "Victor Hugo"
+    },
+    "eowiki": {
+     "site": "eowiki",
+     "title": "Victor Hugo"
+    },
+    "euwiki": {
+     "site": "euwiki",
+     "title": "Victor Hugo"
+    },
+    "glwiki": {
+     "site": "glwiki",
+     "title": "Victor Hugo"
+    },
+    "hywiki": {
+     "site": "hywiki",
+     "title": "Victor Hugo"
+    },
+    "kawiki": {
+     "site": "kawiki",
+     "title": "Victor Hugo"
+    },
+    "mswiki": {
+     "site": "mswiki",
+     "title": "Victor Hugo"
+    },
+    "thwiki": {
+     "site": "thwiki",
+     "title": "Victor Hugo"
+    },
+    "hiwiki": {
+     "site": "hiwiki",
+     "title": "Victor Hugo"
+    },
+    "bnwiki": {
+     "site": "bnwiki",
+     "title": "Victor Hugo"
+    },
+    "tawiki": {
+     "site": "tawiki",
+     "title": "Victor Hugo"
+    },
+    "urwiki": {
+     "site": "urwiki",
+     "title": "Victor Hugo"
+    },
+    "azwiki": {
+     "site": "azwiki",
+     "title": "Victor Hugo"
+    },
+    "kkwiki": {
+     "site": "kkwiki",
+     "title": "Victor Hugo"
+    },
+    "bewiki": {
+     "site": "bewiki",
+     "title": "Victor Hugo"
+    },
+    "iswiki": {
+     "site": "iswiki",
+     "title": "Victor Hugo"
+    },
+    "gawiki": {
+     "site": "gawiki",
+     "title": "Victor Hugo"
+    },
+    "cywiki": {
+     "site": "cywiki",
+     "title": "Victor Hugo"
+    },
+    "lawiki": {
+     "site": "lawiki",
+     "title": "Victor Hugo"
+    },
+    "ocwiki": {
+     "site": "ocwiki",
+     "title": "Victor Hugo"
+    },
+    "brwiki": {
+     "site": "brwiki",
+     "title": "Victor Hugo"
+    },
+    "cowiki": {
+     "site": "cowiki",
+     "title": "Victor Hugo"
+    },
+    "commonswiki": {
+     "site": "commonswiki",
+     "title": "Category:Victor Hugo"
+    }
+   }
+  },
+  "Q937": {
+   "id": "Q937",
+   "labels": {
+    "fr": {
+     "value": "Albert Einstein"
+    },
+    "en": {
+     "value": "Albert Einstein"
+    }
+   },
+   "descriptions": {
+    "fr": {
+     "value": "physicien théoricien"
+    }
+   },
+   "claims": {
+    "P31": [
+     {
+      "rank": "normal",
+      "mainsnak": {
+       "datavalue": {
+        "value": {
+         "id": "Q5"
+        }
+       }
+      }
+     }
+    ],
+    "P569": [
+     {
+      "rank": "normal",
+      "mainsnak": {
+       "datavalue": {
+        "value": {
+         "time": "+1879-03-14T00:00:00Z",
+         "precision": 11
+        }
+       }
+      }
+     }
+    ],
+    "P570": [
+     {
+      "rank": "normal",
+      "mainsnak": {
+       "datavalue": {
+        "value": {
+         "time": "+1955-04-18T00:00:00Z",
+         "precision": 11
+        }
+       }
+      }
+     }
+    ]
+   },
+   "sitelinks": {
+    "frwiki": {
+     "site": "frwiki",
+     "title": "Albert Einstein"
+    },
+    "enwiki": {
+     "site": "enwiki",
+     "title": "Albert Einstein"
+    },
+    "dewiki": {
+     "site": "dewiki",
+     "title": "Albert Einstein"
+    },
+    "eswiki": {
+     "site": "eswiki",
+     "title": "Albert Einstein"
+    },
+    "itwiki": {
+     "site": "itwiki",
+     "title": "Albert Einstein"
+    },
+    "ptwiki": {
+     "site": "ptwiki",
+     "title": "Albert Einstein"
+    },
+    "nlwiki": {
+     "site": "nlwiki",
+     "title": "Albert Einstein"
+    },
+    "plwiki": {
+     "site": "plwiki",
+     "title": "Albert Einstein"
+    },
+    "ruwiki": {
+     "site": "ruwiki",
+     "title": "Albert Einstein"
+    },
+    "jawiki": {
+     "site": "jawiki",
+     "title": "Albert Einstein"
+    },
+    "zhwiki": {
+     "site": "zhwiki",
+     "title": "Albert Einstein"
+    },
+    "arwiki": {
+     "site": "arwiki",
+     "title": "Albert Einstein"
+    },
+    "svwiki": {
+     "site": "svwiki",
+     "title": "Albert Einstein"
+    },
+    "ukwiki": {
+     "site": "ukwiki",
+     "title": "Albert Einstein"
+    },
+    "cawiki": {
+     "site": "cawiki",
+     "title": "Albert Einstein"
+    },
+    "fawiki": {
+     "site": "fawiki",
+     "title": "Albert Einstein"
+    },
+    "hewiki": {
+     "site": "hewiki",
+     "title": "Albert Einstein"
+    },
+    "huwiki": {
+     "site": "huwiki",
+     "title": "Albert Einstein"
+    },
+    "kowiki": {
+     "site": "kowiki",
+     "title": "Albert Einstein"
+    },
+    "cswiki": {
+     "site": "cswiki",
+     "title": "Albert Einstein"
+    },
+    "fiwiki": {
+     "site": "fiwiki",
+     "title": "Albert Einstein"
+    },
+    "nowiki": {
+     "site": "nowiki",
+     "title": "Albert Einstein"
+    },
+    "rowiki": {
+     "site": "rowiki",
+     "title": "Albert Einstein"
+    },
+    "trwiki": {
+     "site": "trwiki",
+     "title": "Albert Einstein"
+    },
+    "viwiki": {
+     "site": "viwiki",
+     "title": "Albert Einstein"
+    },
+    "idwiki": {
+     "site": "idwiki",
+     "title": "Albert Einstein"
+    },
+    "dawiki": {
+     "site": "dawiki",
+     "title": "Albert Einstein"
+    },
+    "elwiki": {
+     "site": "elwiki",
+     "title": "Albert Einstein"
+    },
+    "bgwiki": {
+     "site": "bgwiki",
+     "title": "Albert Einstein"
+    },
+    "srwiki": {
+     "site": "srwiki",
+     "title": "Albert Einstein"
+    },
+    "hrwiki": {
+     "site": "hrwiki",
+     "title": "Albert Einstein"
+    },
+    "skwiki": {
+     "site": "skwiki",
+     "title": "Albert Einstein"
+    },
+    "slwiki": {
+     "site": "slwiki",
+     "title": "Albert Einstein"
+    },
+    "ltwiki": {
+     "site": "ltwiki",
+     "title": "Albert Einstein"
+    },
+    "lvwiki": {
+     "site": "lvwiki",
+     "title": "Albert Einstein"
+    },
+    "etwiki": {
+     "site": "etwiki",
+     "title": "Albert Einstein"
+    },
+    "eowiki": {
+     "site": "eowiki",
+     "title": "Albert Einstein"
+    },
+    "euwiki": {
+     "site": "euwiki",
+     "title": "Albert Einstein"
+    },
+    "glwiki": {
+     "site": "glwiki",
+     "title": "Albert Einstein"
+    },
+    "hywiki": {
+     "site": "hywiki",
+     "title": "Albert Einstein"
+    },
+    "kawiki": {
+     "site": "kawiki",
+     "title": "Albert Einstein"
+    },
+    "mswiki": {
+     "site": "mswiki",
+     "title": "Albert Einstein"
+    },
+    "thwiki": {
+     "site": "thwiki",
+     "title": "Albert Einstein"
+    },
+    "hiwiki": {
+     "site": "hiwiki",
+     "title": "Albert Einstein"
+    },
+    "bnwiki": {
+     "site": "bnwiki",
+     "title": "Albert Einstein"
+    },
+    "tawiki": {
+     "site": "tawiki",
+     "title": "Albert Einstein"
+    },
+    "urwiki": {
+     "site": "urwiki",
+     "title": "Albert Einstein"
+    },
+    "azwiki": {
+     "site": "azwiki",
+     "title": "Albert Einstein"
+    },
+    "kkwiki": {
+     "site": "kkwiki",
+     "title": "Albert Einstein"
+    },
+    "bewiki": {
+     "site": "bewiki",
+     "title": "Albert Einstein"
+    },
+    "iswiki": {
+     "site": "iswiki",
+     "title": "Albert Einstein"
+    },
+    "gawiki": {
+     "site": "gawiki",
+     "title": "Albert Einstein"
+    },
+    "cywiki": {
+     "site": "cywiki",
+     "title": "Albert Einstein"
+    },
+    "lawiki": {
+     "site": "lawiki",
+     "title": "Albert Einstein"
+    },
+    "ocwiki": {
+     "site": "ocwiki",
+     "title": "Albert Einstein"
+    },
+    "brwiki": {
+     "site": "brwiki",
+     "title": "Albert Einstein"
+    },
+    "cowiki": {
+     "site": "cowiki",
+     "title": "Albert Einstein"
+    },
+    "commonswiki": {
+     "site": "commonswiki",
+     "title": "Category:Albert Einstein"
+    }
+   }
+  },
+  "Q3052772": {
+   "id": "Q3052772",
+   "labels": {
+    "fr": {
+     "value": "Emmanuel Macron"
+    },
+    "en": {
+     "value": "Emmanuel Macron"
+    }
+   },
+   "descriptions": {
+    "fr": {
+     "value": "président de la République française"
+    }
+   },
+   "claims": {
+    "P31": [
+     {
+      "rank": "normal",
+      "mainsnak": {
+       "datavalue": {
+        "value": {
+         "id": "Q5"
+        }
+       }
+      }
+     }
+    ],
+    "P569": [
+     {
+      "rank": "normal",
+      "mainsnak": {
+       "datavalue": {
+        "value": {
+         "time": "+1977-12-21T00:00:00Z",
+         "precision": 11
+        }
+       }
+      }
+     }
+    ]
+   },
+   "sitelinks": {
+    "frwiki": {
+     "site": "frwiki",
+     "title": "Emmanuel Macron"
+    },
+    "enwiki": {
+     "site": "enwiki",
+     "title": "Emmanuel Macron"
+    },
+    "dewiki": {
+     "site": "dewiki",
+     "title": "Emmanuel Macron"
+    },
+    "eswiki": {
+     "site": "eswiki",
+     "title": "Emmanuel Macron"
+    },
+    "itwiki": {
+     "site": "itwiki",
+     "title": "Emmanuel Macron"
+    },
+    "ptwiki": {
+     "site": "ptwiki",
+     "title": "Emmanuel Macron"
+    },
+    "nlwiki": {
+     "site": "nlwiki",
+     "title": "Emmanuel Macron"
+    },
+    "plwiki": {
+     "site": "plwiki",
+     "title": "Emmanuel Macron"
+    },
+    "ruwiki": {
+     "site": "ruwiki",
+     "title": "Emmanuel Macron"
+    },
+    "jawiki": {
+     "site": "jawiki",
+     "title": "Emmanuel Macron"
+    },
+    "zhwiki": {
+     "site": "zhwiki",
+     "title": "Emmanuel Macron"
+    },
+    "arwiki": {
+     "site": "arwiki",
+     "title": "Emmanuel Macron"
+    },
+    "svwiki": {
+     "site": "svwiki",
+     "title": "Emmanuel Macron"
+    },
+    "ukwiki": {
+     "site": "ukwiki",
+     "title": "Emmanuel Macron"
+    },
+    "cawiki": {
+     "site": "cawiki",
+     "title": "Emmanuel Macron"
+    },
+    "fawiki": {
+     "site": "fawiki",
+     "title": "Emmanuel Macron"
+    },
+    "hewiki": {
+     "site": "hewiki",
+     "title": "Emmanuel Macron"
+    },
+    "huwiki": {
+     "site": "huwiki",
+     "title": "Emmanuel Macron"
+    },
+    "kowiki": {
+     "site": "kowiki",
+     "title": "Emmanuel Macron"
+    },
+    "cswiki": {
+     "site": "cswiki",
+     "title": "Emmanuel Macron"
+    },
+    "fiwiki": {
+     "site": "fiwiki",
+     "title": "Emmanuel Macron"
+    },
+    "nowiki": {
+     "site": "nowiki",
+     "title": "Emmanuel Macron"
+    },
+    "rowiki": {
+     "site": "rowiki",
+     "title": "Emmanuel Macron"
+    },
+    "trwiki": {
+     "site": "trwiki",
+     "title": "Emmanuel Macron"
+    },
+    "viwiki": {
+     "site": "viwiki",
+     "title": "Emmanuel Macron"
+    },
+    "idwiki": {
+     "site": "idwiki",
+     "title": "Emmanuel Macron"
+    },
+    "dawiki": {
+     "site": "dawiki",
+     "title": "Emmanuel Macron"
+    },
+    "elwiki": {
+     "site": "elwiki",
+     "title": "Emmanuel Macron"
+    },
+    "bgwiki": {
+     "site": "bgwiki",
+     "title": "Emmanuel Macron"
+    },
+    "srwiki": {
+     "site": "srwiki",
+     "title": "Emmanuel Macron"
+    },
+    "hrwiki": {
+     "site": "hrwiki",
+     "title": "Emmanuel Macron"
+    },
+    "skwiki": {
+     "site": "skwiki",
+     "title": "Emmanuel Macron"
+    },
+    "slwiki": {
+     "site": "slwiki",
+     "title": "Emmanuel Macron"
+    },
+    "ltwiki": {
+     "site": "ltwiki",
+     "title": "Emmanuel Macron"
+    },
+    "lvwiki": {
+     "site": "lvwiki",
+     "title": "Emmanuel Macron"
+    },
+    "etwiki": {
+     "site": "etwiki",
+     "title": "Emmanuel Macron"
+    },
+    "eowiki": {
+     "site": "eowiki",
+     "title": "Emmanuel Macron"
+    },
+    "euwiki": {
+     "site": "euwiki",
+     "title": "Emmanuel Macron"
+    },
+    "glwiki": {
+     "site": "glwiki",
+     "title": "Emmanuel Macron"
+    },
+    "hywiki": {
+     "site": "hywiki",
+     "title": "Emmanuel Macron"
+    },
+    "kawiki": {
+     "site": "kawiki",
+     "title": "Emmanuel Macron"
+    },
+    "mswiki": {
+     "site": "mswiki",
+     "title": "Emmanuel Macron"
+    },
+    "thwiki": {
+     "site": "thwiki",
+     "title": "Emmanuel Macron"
+    },
+    "hiwiki": {
+     "site": "hiwiki",
+     "title": "Emmanuel Macron"
+    },
+    "bnwiki": {
+     "site": "bnwiki",
+     "title": "Emmanuel Macron"
+    },
+    "tawiki": {
+     "site": "tawiki",
+     "title": "Emmanuel Macron"
+    },
+    "urwiki": {
+     "site": "urwiki",
+     "title": "Emmanuel Macron"
+    },
+    "azwiki": {
+     "site": "azwiki",
+     "title": "Emmanuel Macron"
+    },
+    "kkwiki": {
+     "site": "kkwiki",
+     "title": "Emmanuel Macron"
+    },
+    "bewiki": {
+     "site": "bewiki",
+     "title": "Emmanuel Macron"
+    },
+    "iswiki": {
+     "site": "iswiki",
+     "title": "Emmanuel Macron"
+    },
+    "gawiki": {
+     "site": "gawiki",
+     "title": "Emmanuel Macron"
+    },
+    "cywiki": {
+     "site": "cywiki",
+     "title": "Emmanuel Macron"
+    },
+    "lawiki": {
+     "site": "lawiki",
+     "title": "Emmanuel Macron"
+    },
+    "ocwiki": {
+     "site": "ocwiki",
+     "title": "Emmanuel Macron"
+    },
+    "brwiki": {
+     "site": "brwiki",
+     "title": "Emmanuel Macron"
+    },
+    "cowiki": {
+     "site": "cowiki",
+     "title": "Emmanuel Macron"
+    },
+    "commonswiki": {
+     "site": "commonswiki",
+     "title": "Category:Emmanuel Macron"
+    }
+   }
+  },
+  "Q23482": {
+   "id": "Q23482",
+   "labels": {
+    "fr": {
+     "value": "Marseille"
+    },
+    "en": {
+     "value": "Marseille"
+    }
+   },
+   "claims": {
+    "P31": [
+     {
+      "rank": "normal",
+      "mainsnak": {
+       "datavalue": {
+        "value": {
+         "id": "Q515"
+        }
+       }
+      }
+     }
+    ]
+   },
+   "sitelinks": {
+    "frwiki": {
+     "site": "frwiki",
+     "title": "Marseille"
+    },
+    "enwiki": {
+     "site": "enwiki",
+     "title": "Marseille"
+    },
+    "dewiki": {
+     "site": "dewiki",
+     "title": "Marseille"
+    },
+    "eswiki": {
+     "site": "eswiki",
+     "title": "Marseille"
+    },
+    "itwiki": {
+     "site": "itwiki",
+     "title": "Marseille"
+    },
+    "ptwiki": {
+     "site": "ptwiki",
+     "title": "Marseille"
+    },
+    "nlwiki": {
+     "site": "nlwiki",
+     "title": "Marseille"
+    },
+    "plwiki": {
+     "site": "plwiki",
+     "title": "Marseille"
+    },
+    "ruwiki": {
+     "site": "ruwiki",
+     "title": "Marseille"
+    },
+    "jawiki": {
+     "site": "jawiki",
+     "title": "Marseille"
+    },
+    "zhwiki": {
+     "site": "zhwiki",
+     "title": "Marseille"
+    },
+    "arwiki": {
+     "site": "arwiki",
+     "title": "Marseille"
+    },
+    "svwiki": {
+     "site": "svwiki",
+     "title": "Marseille"
+    },
+    "ukwiki": {
+     "site": "ukwiki",
+     "title": "Marseille"
+    },
+    "cawiki": {
+     "site": "cawiki",
+     "title": "Marseille"
+    },
+    "fawiki": {
+     "site": "fawiki",
+     "title": "Marseille"
+    },
+    "hewiki": {
+     "site": "hewiki",
+     "title": "Marseille"
+    },
+    "huwiki": {
+     "site": "huwiki",
+     "title": "Marseille"
+    },
+    "kowiki": {
+     "site": "kowiki",
+     "title": "Marseille"
+    },
+    "cswiki": {
+     "site": "cswiki",
+     "title": "Marseille"
+    },
+    "fiwiki": {
+     "site": "fiwiki",
+     "title": "Marseille"
+    },
+    "nowiki": {
+     "site": "nowiki",
+     "title": "Marseille"
+    },
+    "rowiki": {
+     "site": "rowiki",
+     "title": "Marseille"
+    },
+    "trwiki": {
+     "site": "trwiki",
+     "title": "Marseille"
+    },
+    "viwiki": {
+     "site": "viwiki",
+     "title": "Marseille"
+    },
+    "idwiki": {
+     "site": "idwiki",
+     "title": "Marseille"
+    },
+    "dawiki": {
+     "site": "dawiki",
+     "title": "Marseille"
+    },
+    "elwiki": {
+     "site": "elwiki",
+     "title": "Marseille"
+    },
+    "bgwiki": {
+     "site": "bgwiki",
+     "title": "Marseille"
+    },
+    "srwiki": {
+     "site": "srwiki",
+     "title": "Marseille"
+    },
+    "hrwiki": {
+     "site": "hrwiki",
+     "title": "Marseille"
+    },
+    "skwiki": {
+     "site": "skwiki",
+     "title": "Marseille"
+    },
+    "slwiki": {
+     "site": "slwiki",
+     "title": "Marseille"
+    },
+    "ltwiki": {
+     "site": "ltwiki",
+     "title": "Marseille"
+    },
+    "lvwiki": {
+     "site": "lvwiki",
+     "title": "Marseille"
+    },
+    "etwiki": {
+     "site": "etwiki",
+     "title": "Marseille"
+    },
+    "eowiki": {
+     "site": "eowiki",
+     "title": "Marseille"
+    },
+    "euwiki": {
+     "site": "euwiki",
+     "title": "Marseille"
+    },
+    "glwiki": {
+     "site": "glwiki",
+     "title": "Marseille"
+    },
+    "hywiki": {
+     "site": "hywiki",
+     "title": "Marseille"
+    },
+    "kawiki": {
+     "site": "kawiki",
+     "title": "Marseille"
+    },
+    "mswiki": {
+     "site": "mswiki",
+     "title": "Marseille"
+    },
+    "thwiki": {
+     "site": "thwiki",
+     "title": "Marseille"
+    },
+    "hiwiki": {
+     "site": "hiwiki",
+     "title": "Marseille"
+    },
+    "bnwiki": {
+     "site": "bnwiki",
+     "title": "Marseille"
+    },
+    "tawiki": {
+     "site": "tawiki",
+     "title": "Marseille"
+    },
+    "urwiki": {
+     "site": "urwiki",
+     "title": "Marseille"
+    },
+    "azwiki": {
+     "site": "azwiki",
+     "title": "Marseille"
+    },
+    "kkwiki": {
+     "site": "kkwiki",
+     "title": "Marseille"
+    },
+    "bewiki": {
+     "site": "bewiki",
+     "title": "Marseille"
+    },
+    "iswiki": {
+     "site": "iswiki",
+     "title": "Marseille"
+    },
+    "gawiki": {
+     "site": "gawiki",
+     "title": "Marseille"
+    },
+    "cywiki": {
+     "site": "cywiki",
+     "title": "Marseille"
+    },
+    "lawiki": {
+     "site": "lawiki",
+     "title": "Marseille"
+    },
+    "ocwiki": {
+     "site": "ocwiki",
+     "title": "Marseille"
+    },
+    "brwiki": {
+     "site": "brwiki",
+     "title": "Marseille"
+    },
+    "cowiki": {
+     "site": "cowiki",
+     "title": "Marseille"
+    },
+    "commonswiki": {
+     "site": "commonswiki",
+     "title": "Category:Marseille"
+    }
+   }
+  },
+  "Q67": {
+   "id": "Q67",
+   "labels": {
+    "fr": {
+     "value": "Airbus"
+    },
+    "en": {
+     "value": "Airbus"
+    }
+   },
+   "claims": {
+    "P31": [
+     {
+      "rank": "normal",
+      "mainsnak": {
+       "datavalue": {
+        "value": {
+         "id": "Q4830453"
+        }
+       }
+      }
+     }
+    ]
+   },
+   "sitelinks": {
+    "frwiki": {
+     "site": "frwiki",
+     "title": "Airbus"
+    },
+    "enwiki": {
+     "site": "enwiki",
+     "title": "Airbus"
+    },
+    "dewiki": {
+     "site": "dewiki",
+     "title": "Airbus"
+    },
+    "eswiki": {
+     "site": "eswiki",
+     "title": "Airbus"
+    },
+    "itwiki": {
+     "site": "itwiki",
+     "title": "Airbus"
+    },
+    "ptwiki": {
+     "site": "ptwiki",
+     "title": "Airbus"
+    },
+    "nlwiki": {
+     "site": "nlwiki",
+     "title": "Airbus"
+    },
+    "plwiki": {
+     "site": "plwiki",
+     "title": "Airbus"
+    },
+    "ruwiki": {
+     "site": "ruwiki",
+     "title": "Airbus"
+    },
+    "jawiki": {
+     "site": "jawiki",
+     "title": "Airbus"
+    },
+    "zhwiki": {
+     "site": "zhwiki",
+     "title": "Airbus"
+    },
+    "arwiki": {
+     "site": "arwiki",
+     "title": "Airbus"
+    },
+    "svwiki": {
+     "site": "svwiki",
+     "title": "Airbus"
+    },
+    "ukwiki": {
+     "site": "ukwiki",
+     "title": "Airbus"
+    },
+    "cawiki": {
+     "site": "cawiki",
+     "title": "Airbus"
+    },
+    "fawiki": {
+     "site": "fawiki",
+     "title": "Airbus"
+    },
+    "hewiki": {
+     "site": "hewiki",
+     "title": "Airbus"
+    },
+    "huwiki": {
+     "site": "huwiki",
+     "title": "Airbus"
+    },
+    "kowiki": {
+     "site": "kowiki",
+     "title": "Airbus"
+    },
+    "cswiki": {
+     "site": "cswiki",
+     "title": "Airbus"
+    },
+    "fiwiki": {
+     "site": "fiwiki",
+     "title": "Airbus"
+    },
+    "nowiki": {
+     "site": "nowiki",
+     "title": "Airbus"
+    },
+    "rowiki": {
+     "site": "rowiki",
+     "title": "Airbus"
+    },
+    "trwiki": {
+     "site": "trwiki",
+     "title": "Airbus"
+    },
+    "viwiki": {
+     "site": "viwiki",
+     "title": "Airbus"
+    },
+    "idwiki": {
+     "site": "idwiki",
+     "title": "Airbus"
+    },
+    "dawiki": {
+     "site": "dawiki",
+     "title": "Airbus"
+    },
+    "elwiki": {
+     "site": "elwiki",
+     "title": "Airbus"
+    },
+    "bgwiki": {
+     "site": "bgwiki",
+     "title": "Airbus"
+    },
+    "srwiki": {
+     "site": "srwiki",
+     "title": "Airbus"
+    },
+    "hrwiki": {
+     "site": "hrwiki",
+     "title": "Airbus"
+    },
+    "skwiki": {
+     "site": "skwiki",
+     "title": "Airbus"
+    },
+    "slwiki": {
+     "site": "slwiki",
+     "title": "Airbus"
+    },
+    "ltwiki": {
+     "site": "ltwiki",
+     "title": "Airbus"
+    },
+    "lvwiki": {
+     "site": "lvwiki",
+     "title": "Airbus"
+    },
+    "etwiki": {
+     "site": "etwiki",
+     "title": "Airbus"
+    },
+    "eowiki": {
+     "site": "eowiki",
+     "title": "Airbus"
+    },
+    "euwiki": {
+     "site": "euwiki",
+     "title": "Airbus"
+    },
+    "glwiki": {
+     "site": "glwiki",
+     "title": "Airbus"
+    },
+    "hywiki": {
+     "site": "hywiki",
+     "title": "Airbus"
+    },
+    "kawiki": {
+     "site": "kawiki",
+     "title": "Airbus"
+    },
+    "mswiki": {
+     "site": "mswiki",
+     "title": "Airbus"
+    },
+    "thwiki": {
+     "site": "thwiki",
+     "title": "Airbus"
+    },
+    "hiwiki": {
+     "site": "hiwiki",
+     "title": "Airbus"
+    },
+    "bnwiki": {
+     "site": "bnwiki",
+     "title": "Airbus"
+    },
+    "tawiki": {
+     "site": "tawiki",
+     "title": "Airbus"
+    },
+    "urwiki": {
+     "site": "urwiki",
+     "title": "Airbus"
+    },
+    "azwiki": {
+     "site": "azwiki",
+     "title": "Airbus"
+    },
+    "kkwiki": {
+     "site": "kkwiki",
+     "title": "Airbus"
+    },
+    "bewiki": {
+     "site": "bewiki",
+     "title": "Airbus"
+    },
+    "commonswiki": {
+     "site": "commonswiki",
+     "title": "Category:Airbus"
+    }
+   }
+  },
+  "Q900001": {
+   "id": "Q900001",
+   "labels": {
+    "fr": {
+     "value": "Sophie Bernard"
+    },
+    "en": {
+     "value": "Sophie Bernard"
+    }
+   },
+   "descriptions": {
+    "fr": {
+     "value": "chanteuse"
+    }
+   },
+   "claims": {
+    "P31": [
+     {
+      "rank": "normal",
+      "mainsnak": {
+       "datavalue": {
+        "value": {
+         "id": "Q5"
+        }
+       }
+      }
+     }
+    ],
+    "P569": [
+     {
+      "rank": "normal",
+      "mainsnak": {
+       "datavalue": {
+        "value": {
+         "time": "+1970-01-01T00:00:00Z",
+         "precision": 11
+        }
+       }
+      }
+     }
+    ]
+   },
+   "sitelinks": {
+    "frwiki": {
+     "site": "frwiki",
+     "title": "Sophie Bernard"
+    },
+    "enwiki": {
+     "site": "enwiki",
+     "title": "Sophie Bernard"
+    },
+    "commonswiki": {
+     "site": "commonswiki",
+     "title": "Category:Sophie Bernard"
+    }
+   }
+  },
+  "Q900002": {
+   "id": "Q900002",
+   "labels": {
+    "fr": {
+     "value": "Thomas Durant"
+    },
+    "en": {
+     "value": "Thomas Durant"
+    }
+   },
+   "descriptions": {
+    "fr": {
+     "value": "homme d'affaires américain"
+    }
+   },
+   "claims": {
+    "P31": [
+     {
+      "rank": "normal",
+      "mainsnak": {
+       "datavalue": {
+        "value": {
+         "id": "Q5"
+        }
+       }
+      }
+     }
+    ],
+    "P569": [
+     {
+      "rank": "normal",
+      "mainsnak": {
+       "datavalue": {
+        "value": {
+         "time": "+1820-02-06T00:00:00Z",
+         "precision": 11
+        }
+       }
+      }
+     }
+    ]
+   },
+   "sitelinks": {
+    "frwiki": {
+     "site": "frwiki",
+     "title": "Thomas Durant"
+    },
+    "enwiki": {
+     "site": "enwiki",
+     "title": "Thomas Durant"
+    },
+    "dewiki": {
+     "site": "dewiki",
+     "title": "Thomas Durant"
+    },
+    "eswiki": {
+     "site": "eswiki",
+     "title": "Thomas Durant"
+    },
+    "commonswiki": {
+     "site": "commonswiki",
+     "title": "Category:Thomas Durant"
+    }
+   }
+  },
+  "Q900003": {
+   "id": "Q900003",
+   "labels": {
+    "fr": {
+     "value": "Luc Moreno"
+    },
+    "en": {
+     "value": "Luc Moreno"
+    }
+   },
+   "descriptions": {
+    "fr": {
+     "value": "acteur"
+    }
+   },
+   "claims": {
+    "P31": [
+     {
+      "rank": "normal",
+      "mainsnak": {
+       "datavalue": {
+        "value": {
+         "id": "Q5"
+        }
+       }
+      }
+     }
+    ],
+    "P569": [
+     {
+      "rank": "normal",
+      "mainsnak": {
+       "datavalue": {
+        "value": {
+         "time": "+1960-01-01T00:00:00Z",
+         "precision": 11
+        }
+       }
+      }
+     }
+    ]
+   },
+   "sitelinks": {
+    "frwiki": {
+     "site": "frwiki",
+     "title": "Luc Moreno"
+    },
+    "enwiki": {
+     "site": "enwiki",
+     "title": "Luc Moreno"
+    },
+    "dewiki": {
+     "site": "dewiki",
+     "title": "Luc Moreno"
+    },
+    "eswiki": {
+     "site": "eswiki",
+     "title": "Luc Moreno"
+    },
+    "itwiki": {
+     "site": "itwiki",
+     "title": "Luc Moreno"
+    },
+    "ptwiki": {
+     "site": "ptwiki",
+     "title": "Luc Moreno"
+    },
+    "nlwiki": {
+     "site": "nlwiki",
+     "title": "Luc Moreno"
+    },
+    "plwiki": {
+     "site": "plwiki",
+     "title": "Luc Moreno"
+    },
+    "ruwiki": {
+     "site": "ruwiki",
+     "title": "Luc Moreno"
+    },
+    "jawiki": {
+     "site": "jawiki",
+     "title": "Luc Moreno"
+    },
+    "zhwiki": {
+     "site": "zhwiki",
+     "title": "Luc Moreno"
+    },
+    "arwiki": {
+     "site": "arwiki",
+     "title": "Luc Moreno"
+    },
+    "svwiki": {
+     "site": "svwiki",
+     "title": "Luc Moreno"
+    },
+    "ukwiki": {
+     "site": "ukwiki",
+     "title": "Luc Moreno"
+    },
+    "cawiki": {
+     "site": "cawiki",
+     "title": "Luc Moreno"
+    },
+    "fawiki": {
+     "site": "fawiki",
+     "title": "Luc Moreno"
+    },
+    "hewiki": {
+     "site": "hewiki",
+     "title": "Luc Moreno"
+    },
+    "huwiki": {
+     "site": "huwiki",
+     "title": "Luc Moreno"
+    },
+    "kowiki": {
+     "site": "kowiki",
+     "title": "Luc Moreno"
+    },
+    "cswiki": {
+     "site": "cswiki",
+     "title": "Luc Moreno"
+    },
+    "fiwiki": {
+     "site": "fiwiki",
+     "title": "Luc Moreno"
+    },
+    "nowiki": {
+     "site": "nowiki",
+     "title": "Luc Moreno"
+    },
+    "rowiki": {
+     "site": "rowiki",
+     "title": "Luc Moreno"
+    },
+    "trwiki": {
+     "site": "trwiki",
+     "title": "Luc Moreno"
+    },
+    "viwiki": {
+     "site": "viwiki",
+     "title": "Luc Moreno"
+    },
+    "idwiki": {
+     "site": "idwiki",
+     "title": "Luc Moreno"
+    },
+    "dawiki": {
+     "site": "dawiki",
+     "title": "Luc Moreno"
+    },
+    "elwiki": {
+     "site": "elwiki",
+     "title": "Luc Moreno"
+    },
+    "bgwiki": {
+     "site": "bgwiki",
+     "title": "Luc Moreno"
+    },
+    "srwiki": {
+     "site": "srwiki",
+     "title": "Luc Moreno"
+    },
+    "hrwiki": {
+     "site": "hrwiki",
+     "title": "Luc Moreno"
+    },
+    "skwiki": {
+     "site": "skwiki",
+     "title": "Luc Moreno"
+    },
+    "slwiki": {
+     "site": "slwiki",
+     "title": "Luc Moreno"
+    },
+    "ltwiki": {
+     "site": "ltwiki",
+     "title": "Luc Moreno"
+    },
+    "lvwiki": {
+     "site": "lvwiki",
+     "title": "Luc Moreno"
+    },
+    "etwiki": {
+     "site": "etwiki",
+     "title": "Luc Moreno"
+    },
+    "eowiki": {
+     "site": "eowiki",
+     "title": "Luc Moreno"
+    },
+    "euwiki": {
+     "site": "euwiki",
+     "title": "Luc Moreno"
+    },
+    "glwiki": {
+     "site": "glwiki",
+     "title": "Luc Moreno"
+    },
+    "hywiki": {
+     "site": "hywiki",
+     "title": "Luc Moreno"
+    },
+    "commonswiki": {
+     "site": "commonswiki",
+     "title": "Category:Luc Moreno"
+    }
+   }
+  },
+  "Q900004": {
+   "id": "Q900004",
+   "labels": {
+    "fr": {
+     "value": "Anne Rouxel"
+    },
+    "en": {
+     "value": "Anne Rouxel"
+    }
+   },
+   "descriptions": {
+    "fr": {
+     "value": "romancière"
+    }
+   },
+   "claims": {
+    "P31": [
+     {
+      "rank": "normal",
+      "mainsnak": {
+       "datavalue": {
+        "value": {
+         "id": "Q5"
+        }
+       }
+      }
+     }
+    ],
+    "P569": [
+     {
+      "rank": "normal",
+      "mainsnak": {
+       "datavalue": {
+        "value": {
+         "time": "+1950-01-01T00:00:00Z",
+         "precision": 11
+        }
+       }
+      }
+     }
+    ]
+   },
+   "sitelinks": {
+    "frwiki": {
+     "site": "frwiki",
+     "title": "Anne Rouxel"
+    },
+    "enwiki": {
+     "site": "enwiki",
+     "title": "Anne Rouxel"
+    },
+    "dewiki": {
+     "site": "dewiki",
+     "title": "Anne Rouxel"
+    },
+    "eswiki": {
+     "site": "eswiki",
+     "title": "Anne Rouxel"
+    },
+    "itwiki": {
+     "site": "itwiki",
+     "title": "Anne Rouxel"
+    },
+    "ptwiki": {
+     "site": "ptwiki",
+     "title": "Anne Rouxel"
+    },
+    "nlwiki": {
+     "site": "nlwiki",
+     "title": "Anne Rouxel"
+    },
+    "plwiki": {
+     "site": "plwiki",
+     "title": "Anne Rouxel"
+    },
+    "ruwiki": {
+     "site": "ruwiki",
+     "title": "Anne Rouxel"
+    },
+    "jawiki": {
+     "site": "jawiki",
+     "title": "Anne Rouxel"
+    },
+    "zhwiki": {
+     "site": "zhwiki",
+     "title": "Anne Rouxel"
+    },
+    "arwiki": {
+     "site": "arwiki",
+     "title": "Anne Rouxel"
+    },
+    "svwiki": {
+     "site": "svwiki",
+     "title": "Anne Rouxel"
+    },
+    "ukwiki": {
+     "site": "ukwiki",
+     "title": "Anne Rouxel"
+    },
+    "cawiki": {
+     "site": "cawiki",
+     "title": "Anne Rouxel"
+    },
+    "fawiki": {
+     "site": "fawiki",
+     "title": "Anne Rouxel"
+    },
+    "hewiki": {
+     "site": "hewiki",
+     "title": "Anne Rouxel"
+    },
+    "huwiki": {
+     "site": "huwiki",
+     "title": "Anne Rouxel"
+    },
+    "kowiki": {
+     "site": "kowiki",
+     "title": "Anne Rouxel"
+    },
+    "cswiki": {
+     "site": "cswiki",
+     "title": "Anne Rouxel"
+    },
+    "fiwiki": {
+     "site": "fiwiki",
+     "title": "Anne Rouxel"
+    },
+    "nowiki": {
+     "site": "nowiki",
+     "title": "Anne Rouxel"
+    },
+    "rowiki": {
+     "site": "rowiki",
+     "title": "Anne Rouxel"
+    },
+    "trwiki": {
+     "site": "trwiki",
+     "title": "Anne Rouxel"
+    },
+    "viwiki": {
+     "site": "viwiki",
+     "title": "Anne Rouxel"
+    },
+    "idwiki": {
+     "site": "idwiki",
+     "title": "Anne Rouxel"
+    },
+    "dawiki": {
+     "site": "dawiki",
+     "title": "Anne Rouxel"
+    },
+    "elwiki": {
+     "site": "elwiki",
+     "title": "Anne Rouxel"
+    },
+    "bgwiki": {
+     "site": "bgwiki",
+     "title": "Anne Rouxel"
+    },
+    "srwiki": {
+     "site": "srwiki",
+     "title": "Anne Rouxel"
+    },
+    "hrwiki": {
+     "site": "hrwiki",
+     "title": "Anne Rouxel"
+    },
+    "skwiki": {
+     "site": "skwiki",
+     "title": "Anne Rouxel"
+    },
+    "slwiki": {
+     "site": "slwiki",
+     "title": "Anne Rouxel"
+    },
+    "ltwiki": {
+     "site": "ltwiki",
+     "title": "Anne Rouxel"
+    },
+    "lvwiki": {
+     "site": "lvwiki",
+     "title": "Anne Rouxel"
+    },
+    "etwiki": {
+     "site": "etwiki",
+     "title": "Anne Rouxel"
+    },
+    "eowiki": {
+     "site": "eowiki",
+     "title": "Anne Rouxel"
+    },
+    "euwiki": {
+     "site": "euwiki",
+     "title": "Anne Rouxel"
+    },
+    "glwiki": {
+     "site": "glwiki",
+     "title": "Anne Rouxel"
+    },
+    "hywiki": {
+     "site": "hywiki",
+     "title": "Anne Rouxel"
+    },
+    "commonswiki": {
+     "site": "commonswiki",
+     "title": "Category:Anne Rouxel"
+    }
+   }
+  },
+  "Q7186": {
+   "id": "Q7186",
+   "labels": {
+    "fr": {
+     "value": "Marie Curie"
+    },
+    "en": {
+     "value": "Marie Curie"
+    }
+   },
+   "descriptions": {
+    "fr": {
+     "value": "physicienne et chimiste"
+    }
+   },
+   "claims": {
+    "P31": [
+     {
+      "rank": "normal",
+      "mainsnak": {
+       "datavalue": {
+        "value": {
+         "id": "Q5"
+        }
+       }
+      }
+     }
+    ],
+    "P569": [
+     {
+      "rank": "normal",
+      "mainsnak": {
+       "datavalue": {
+        "value": {
+         "time": "+1867-11-07T00:00:00Z",
+         "precision": 11
+        }
+       }
+      }
+     }
+    ],
+    "P570": [
+     {
+      "rank": "normal",
+      "mainsnak": {
+       "datavalue": {
+        "value": {
+         "time": "+1934-07-04T00:00:00Z",
+         "precision": 11
+        }
+       }
+      }
+     }
+    ]
+   },
+   "sitelinks": {
+    "frwiki": {
+     "site": "frwiki",
+     "title": "Marie Curie"
+    },
+    "enwiki": {
+     "site": "enwiki",
+     "title": "Marie Curie"
+    },
+    "dewiki": {
+     "site": "dewiki",
+     "title": "Marie Curie"
+    },
+    "eswiki": {
+     "site": "eswiki",
+     "title": "Marie Curie"
+    },
+    "itwiki": {
+     "site": "itwiki",
+     "title": "Marie Curie"
+    },
+    "ptwiki": {
+     "site": "ptwiki",
+     "title": "Marie Curie"
+    },
+    "nlwiki": {
+     "site": "nlwiki",
+     "title": "Marie Curie"
+    },
+    "plwiki": {
+     "site": "plwiki",
+     "title": "Marie Curie"
+    },
+    "ruwiki": {
+     "site": "ruwiki",
+     "title": "Marie Curie"
+    },
+    "jawiki": {
+     "site": "jawiki",
+     "title": "Marie Curie"
+    },
+    "zhwiki": {
+     "site": "zhwiki",
+     "title": "Marie Curie"
+    },
+    "arwiki": {
+     "site": "arwiki",
+     "title": "Marie Curie"
+    },
+    "svwiki": {
+     "site": "svwiki",
+     "title": "Marie Curie"
+    },
+    "ukwiki": {
+     "site": "ukwiki",
+     "title": "Marie Curie"
+    },
+    "cawiki": {
+     "site": "cawiki",
+     "title": "Marie Curie"
+    },
+    "fawiki": {
+     "site": "fawiki",
+     "title": "Marie Curie"
+    },
+    "hewiki": {
+     "site": "hewiki",
+     "title": "Marie Curie"
+    },
+    "huwiki": {
+     "site": "huwiki",
+     "title": "Marie Curie"
+    },
+    "kowiki": {
+     "site": "kowiki",
+     "title": "Marie Curie"
+    },
+    "cswiki": {
+     "site": "cswiki",
+     "title": "Marie Curie"
+    },
+    "fiwiki": {
+     "site": "fiwiki",
+     "title": "Marie Curie"
+    },
+    "nowiki": {
+     "site": "nowiki",
+     "title": "Marie Curie"
+    },
+    "rowiki": {
+     "site": "rowiki",
+     "title": "Marie Curie"
+    },
+    "trwiki": {
+     "site": "trwiki",
+     "title": "Marie Curie"
+    },
+    "viwiki": {
+     "site": "viwiki",
+     "title": "Marie Curie"
+    },
+    "idwiki": {
+     "site": "idwiki",
+     "title": "Marie Curie"
+    },
+    "dawiki": {
+     "site": "dawiki",
+     "title": "Marie Curie"
+    },
+    "elwiki": {
+     "site": "elwiki",
+     "title": "Marie Curie"
+    },
+    "bgwiki": {
+     "site": "bgwiki",
+     "title": "Marie Curie"
+    },
+    "srwiki": {
+     "site": "srwiki",
+     "title": "Marie Curie"
+    },
+    "hrwiki": {
+     "site": "hrwiki",
+     "title": "Marie Curie"
+    },
+    "skwiki": {
+     "site": "skwiki",
+     "title": "Marie Curie"
+    },
+    "slwiki": {
+     "site": "slwiki",
+     "title": "Marie Curie"
+    },
+    "ltwiki": {
+     "site": "ltwiki",
+     "title": "Marie Curie"
+    },
+    "lvwiki": {
+     "site": "lvwiki",
+     "title": "Marie Curie"
+    },
+    "etwiki": {
+     "site": "etwiki",
+     "title": "Marie Curie"
+    },
+    "eowiki": {
+     "site": "eowiki",
+     "title": "Marie Curie"
+    },
+    "euwiki": {
+     "site": "euwiki",
+     "title": "Marie Curie"
+    },
+    "glwiki": {
+     "site": "glwiki",
+     "title": "Marie Curie"
+    },
+    "hywiki": {
+     "site": "hywiki",
+     "title": "Marie Curie"
+    },
+    "kawiki": {
+     "site": "kawiki",
+     "title": "Marie Curie"
+    },
+    "mswiki": {
+     "site": "mswiki",
+     "title": "Marie Curie"
+    },
+    "thwiki": {
+     "site": "thwiki",
+     "title": "Marie Curie"
+    },
+    "hiwiki": {
+     "site": "hiwiki",
+     "title": "Marie Curie"
+    },
+    "bnwiki": {
+     "site": "bnwiki",
+     "title": "Marie Curie"
+    },
+    "tawiki": {
+     "site": "tawiki",
+     "title": "Marie Curie"
+    },
+    "urwiki": {
+     "site": "urwiki",
+     "title": "Marie Curie"
+    },
+    "azwiki": {
+     "site": "azwiki",
+     "title": "Marie Curie"
+    },
+    "kkwiki": {
+     "site": "kkwiki",
+     "title": "Marie Curie"
+    },
+    "bewiki": {
+     "site": "bewiki",
+     "title": "Marie Curie"
+    },
+    "iswiki": {
+     "site": "iswiki",
+     "title": "Marie Curie"
+    },
+    "gawiki": {
+     "site": "gawiki",
+     "title": "Marie Curie"
+    },
+    "cywiki": {
+     "site": "cywiki",
+     "title": "Marie Curie"
+    },
+    "lawiki": {
+     "site": "lawiki",
+     "title": "Marie Curie"
+    },
+    "ocwiki": {
+     "site": "ocwiki",
+     "title": "Marie Curie"
+    },
+    "brwiki": {
+     "site": "brwiki",
+     "title": "Marie Curie"
+    },
+    "cowiki": {
+     "site": "cowiki",
+     "title": "Marie Curie"
+    },
+    "commonswiki": {
+     "site": "commonswiki",
+     "title": "Category:Marie Curie"
+    }
+   }
+  },
+  "Q900101": {
+   "id": "Q900101",
+   "labels": {
+    "fr": {
+     "value": "Jean Gabin"
+    },
+    "en": {
+     "value": "Jean Gabin"
+    }
+   },
+   "descriptions": {
+    "fr": {
+     "value": "acteur français"
+    }
+   },
+   "claims": {
+    "P31": [
+     {
+      "rank": "normal",
+      "mainsnak": {
+       "datavalue": {
+        "value": {
+         "id": "Q5"
+        }
+       }
+      }
+     }
+    ],
+    "P570": [
+     {
+      "rank": "normal",
+      "mainsnak": {
+       "datavalue": {
+        "value": {
+         "time": "+1976-11-15T00:00:00Z",
+         "precision": 11
+        }
+       }
+      }
+     }
+    ]
+   },
+   "sitelinks": {
+    "aawiki": {
+     "site": "aawiki",
+     "title": "Jean Gabin"
+    },
+    "abwiki": {
+     "site": "abwiki",
+     "title": "Jean Gabin"
+    },
+    "acwiki": {
+     "site": "acwiki",
+     "title": "Jean Gabin"
+    },
+    "adwiki": {
+     "site": "adwiki",
+     "title": "Jean Gabin"
+    },
+    "aewiki": {
+     "site": "aewiki",
+     "title": "Jean Gabin"
+    },
+    "afwiki": {
+     "site": "afwiki",
+     "title": "Jean Gabin"
+    },
+    "agwiki": {
+     "site": "agwiki",
+     "title": "Jean Gabin"
+    },
+    "ahwiki": {
+     "site": "ahwiki",
+     "title": "Jean Gabin"
+    },
+    "aiwiki": {
+     "site": "aiwiki",
+     "title": "Jean Gabin"
+    },
+    "ajwiki": {
+     "site": "ajwiki",
+     "title": "Jean Gabin"
+    },
+    "akwiki": {
+     "site": "akwiki",
+     "title": "Jean Gabin"
+    },
+    "alwiki": {
+     "site": "alwiki",
+     "title": "Jean Gabin"
+    },
+    "amwiki": {
+     "site": "amwiki",
+     "title": "Jean Gabin"
+    },
+    "anwiki": {
+     "site": "anwiki",
+     "title": "Jean Gabin"
+    },
+    "aowiki": {
+     "site": "aowiki",
+     "title": "Jean Gabin"
+    },
+    "apwiki": {
+     "site": "apwiki",
+     "title": "Jean Gabin"
+    },
+    "aqwiki": {
+     "site": "aqwiki",
+     "title": "Jean Gabin"
+    },
+    "arwiki": {
+     "site": "arwiki",
+     "title": "Jean Gabin"
+    },
+    "aswiki": {
+     "site": "aswiki",
+     "title": "Jean Gabin"
+    },
+    "atwiki": {
+     "site": "atwiki",
+     "title": "Jean Gabin"
+    },
+    "auwiki": {
+     "site": "auwiki",
+     "title": "Jean Gabin"
+    },
+    "avwiki": {
+     "site": "avwiki",
+     "title": "Jean Gabin"
+    },
+    "awwiki": {
+     "site": "awwiki",
+     "title": "Jean Gabin"
+    },
+    "axwiki": {
+     "site": "axwiki",
+     "title": "Jean Gabin"
+    },
+    "aywiki": {
+     "site": "aywiki",
+     "title": "Jean Gabin"
+    },
+    "azwiki": {
+     "site": "azwiki",
+     "title": "Jean Gabin"
+    },
+    "bawiki": {
+     "site": "bawiki",
+     "title": "Jean Gabin"
+    },
+    "bbwiki": {
+     "site": "bbwiki",
+     "title": "Jean Gabin"
+    },
+    "bcwiki": {
+     "site": "bcwiki",
+     "title": "Jean Gabin"
+    },
+    "bdwiki": {
+     "site": "bdwiki",
+     "title": "Jean Gabin"
+    },
+    "bewiki": {
+     "site": "bewiki",
+     "title": "Jean Gabin"
+    },
+    "bfwiki": {
+     "site": "bfwiki",
+     "title": "Jean Gabin"
+    },
+    "bgwiki": {
+     "site": "bgwiki",
+     "title": "Jean Gabin"
+    },
+    "bhwiki": {
+     "site": "bhwiki",
+     "title": "Jean Gabin"
+    },
+    "biwiki": {
+     "site": "biwiki",
+     "title": "Jean Gabin"
+    },
+    "bjwiki": {
+     "site": "bjwiki",
+     "title": "Jean Gabin"
+    },
+    "bkwiki": {
+     "site": "bkwiki",
+     "title": "Jean Gabin"
+    },
+    "blwiki": {
+     "site": "blwiki",
+     "title": "Jean Gabin"
+    },
+    "bmwiki": {
+     "site": "bmwiki",
+     "title": "Jean Gabin"
+    },
+    "bnwiki": {
+     "site": "bnwiki",
+     "title": "Jean Gabin"
+    },
+    "bowiki": {
+     "site": "bowiki",
+     "title": "Jean Gabin"
+    },
+    "bpwiki": {
+     "site": "bpwiki",
+     "title": "Jean Gabin"
+    },
+    "bqwiki": {
+     "site": "bqwiki",
+     "title": "Jean Gabin"
+    },
+    "brwiki": {
+     "site": "brwiki",
+     "title": "Jean Gabin"
+    },
+    "bswiki": {
+     "site": "bswiki",
+     "title": "Jean Gabin"
+    },
+    "frwiki": {
+     "site": "frwiki",
+     "title": "Jean Gabin"
+    }
+   }
+  },
+  "Q900102": {
+   "id": "Q900102",
+   "labels": {
+    "fr": {
+     "value": "Michel Platini"
+    },
+    "en": {
+     "value": "Michel Platini"
+    }
+   },
+   "descriptions": {
+    "fr": {
+     "value": "footballeur français"
+    }
+   },
+   "claims": {
+    "P31": [
+     {
+      "rank": "normal",
+      "mainsnak": {
+       "datavalue": {
+        "value": {
+         "id": "Q5"
+        }
+       }
+      }
+     }
+    ]
+   },
+   "sitelinks": {
+    "aawiki": {
+     "site": "aawiki",
+     "title": "Michel Platini"
+    },
+    "abwiki": {
+     "site": "abwiki",
+     "title": "Michel Platini"
+    },
+    "acwiki": {
+     "site": "acwiki",
+     "title": "Michel Platini"
+    },
+    "adwiki": {
+     "site": "adwiki",
+     "title": "Michel Platini"
+    },
+    "aewiki": {
+     "site": "aewiki",
+     "title": "Michel Platini"
+    },
+    "afwiki": {
+     "site": "afwiki",
+     "title": "Michel Platini"
+    },
+    "agwiki": {
+     "site": "agwiki",
+     "title": "Michel Platini"
+    },
+    "ahwiki": {
+     "site": "ahwiki",
+     "title": "Michel Platini"
+    },
+    "aiwiki": {
+     "site": "aiwiki",
+     "title": "Michel Platini"
+    },
+    "ajwiki": {
+     "site": "ajwiki",
+     "title": "Michel Platini"
+    },
+    "akwiki": {
+     "site": "akwiki",
+     "title": "Michel Platini"
+    },
+    "alwiki": {
+     "site": "alwiki",
+     "title": "Michel Platini"
+    },
+    "amwiki": {
+     "site": "amwiki",
+     "title": "Michel Platini"
+    },
+    "anwiki": {
+     "site": "anwiki",
+     "title": "Michel Platini"
+    },
+    "aowiki": {
+     "site": "aowiki",
+     "title": "Michel Platini"
+    },
+    "apwiki": {
+     "site": "apwiki",
+     "title": "Michel Platini"
+    },
+    "aqwiki": {
+     "site": "aqwiki",
+     "title": "Michel Platini"
+    },
+    "arwiki": {
+     "site": "arwiki",
+     "title": "Michel Platini"
+    },
+    "aswiki": {
+     "site": "aswiki",
+     "title": "Michel Platini"
+    },
+    "atwiki": {
+     "site": "atwiki",
+     "title": "Michel Platini"
+    },
+    "auwiki": {
+     "site": "auwiki",
+     "title": "Michel Platini"
+    },
+    "avwiki": {
+     "site": "avwiki",
+     "title": "Michel Platini"
+    },
+    "awwiki": {
+     "site": "awwiki",
+     "title": "Michel Platini"
+    },
+    "axwiki": {
+     "site": "axwiki",
+     "title": "Michel Platini"
+    },
+    "aywiki": {
+     "site": "aywiki",
+     "title": "Michel Platini"
+    },
+    "azwiki": {
+     "site": "azwiki",
+     "title": "Michel Platini"
+    },
+    "bawiki": {
+     "site": "bawiki",
+     "title": "Michel Platini"
+    },
+    "bbwiki": {
+     "site": "bbwiki",
+     "title": "Michel Platini"
+    },
+    "bcwiki": {
+     "site": "bcwiki",
+     "title": "Michel Platini"
+    },
+    "bdwiki": {
+     "site": "bdwiki",
+     "title": "Michel Platini"
+    },
+    "bewiki": {
+     "site": "bewiki",
+     "title": "Michel Platini"
+    },
+    "bfwiki": {
+     "site": "bfwiki",
+     "title": "Michel Platini"
+    },
+    "bgwiki": {
+     "site": "bgwiki",
+     "title": "Michel Platini"
+    },
+    "bhwiki": {
+     "site": "bhwiki",
+     "title": "Michel Platini"
+    },
+    "biwiki": {
+     "site": "biwiki",
+     "title": "Michel Platini"
+    },
+    "bjwiki": {
+     "site": "bjwiki",
+     "title": "Michel Platini"
+    },
+    "bkwiki": {
+     "site": "bkwiki",
+     "title": "Michel Platini"
+    },
+    "blwiki": {
+     "site": "blwiki",
+     "title": "Michel Platini"
+    },
+    "bmwiki": {
+     "site": "bmwiki",
+     "title": "Michel Platini"
+    },
+    "bnwiki": {
+     "site": "bnwiki",
+     "title": "Michel Platini"
+    },
+    "bowiki": {
+     "site": "bowiki",
+     "title": "Michel Platini"
+    },
+    "bpwiki": {
+     "site": "bpwiki",
+     "title": "Michel Platini"
+    },
+    "bqwiki": {
+     "site": "bqwiki",
+     "title": "Michel Platini"
+    },
+    "brwiki": {
+     "site": "brwiki",
+     "title": "Michel Platini"
+    },
+    "bswiki": {
+     "site": "bswiki",
+     "title": "Michel Platini"
+    },
+    "btwiki": {
+     "site": "btwiki",
+     "title": "Michel Platini"
+    },
+    "buwiki": {
+     "site": "buwiki",
+     "title": "Michel Platini"
+    },
+    "bvwiki": {
+     "site": "bvwiki",
+     "title": "Michel Platini"
+    },
+    "bwwiki": {
+     "site": "bwwiki",
+     "title": "Michel Platini"
+    },
+    "bxwiki": {
+     "site": "bxwiki",
+     "title": "Michel Platini"
+    },
+    "bywiki": {
+     "site": "bywiki",
+     "title": "Michel Platini"
+    },
+    "bzwiki": {
+     "site": "bzwiki",
+     "title": "Michel Platini"
+    },
+    "cawiki": {
+     "site": "cawiki",
+     "title": "Michel Platini"
+    },
+    "cbwiki": {
+     "site": "cbwiki",
+     "title": "Michel Platini"
+    },
+    "ccwiki": {
+     "site": "ccwiki",
+     "title": "Michel Platini"
+    },
+    "cdwiki": {
+     "site": "cdwiki",
+     "title": "Michel Platini"
+    },
+    "cewiki": {
+     "site": "cewiki",
+     "title": "Michel Platini"
+    },
+    "cfwiki": {
+     "site": "cfwiki",
+     "title": "Michel Platini"
+    },
+    "cgwiki": {
+     "site": "cgwiki",
+     "title": "Michel Platini"
+    },
+    "chwiki": {
+     "site": "chwiki",
+     "title": "Michel Platini"
+    },
+    "frwiki": {
+     "site": "frwiki",
+     "title": "Michel Platini"
+    }
+   }
+  },
+  "Q900103": {
+   "id": "Q900103",
+   "labels": {
+    "en": {
+     "value": "Tom Hanks"
+    }
+   },
+   "descriptions": {
+    "en": {
+     "value": "American actor"
+    }
+   },
+   "claims": {
+    "P31": [
+     {
+      "rank": "normal",
+      "mainsnak": {
+       "datavalue": {
+        "value": {
+         "id": "Q5"
+        }
+       }
+      }
+     }
+    ]
+   },
+   "sitelinks": {
+    "aawiki": {
+     "site": "aawiki",
+     "title": "Tom Hanks"
+    },
+    "abwiki": {
+     "site": "abwiki",
+     "title": "Tom Hanks"
+    },
+    "acwiki": {
+     "site": "acwiki",
+     "title": "Tom Hanks"
+    },
+    "adwiki": {
+     "site": "adwiki",
+     "title": "Tom Hanks"
+    },
+    "aewiki": {
+     "site": "aewiki",
+     "title": "Tom Hanks"
+    },
+    "afwiki": {
+     "site": "afwiki",
+     "title": "Tom Hanks"
+    },
+    "agwiki": {
+     "site": "agwiki",
+     "title": "Tom Hanks"
+    },
+    "ahwiki": {
+     "site": "ahwiki",
+     "title": "Tom Hanks"
+    },
+    "aiwiki": {
+     "site": "aiwiki",
+     "title": "Tom Hanks"
+    },
+    "ajwiki": {
+     "site": "ajwiki",
+     "title": "Tom Hanks"
+    },
+    "akwiki": {
+     "site": "akwiki",
+     "title": "Tom Hanks"
+    },
+    "alwiki": {
+     "site": "alwiki",
+     "title": "Tom Hanks"
+    },
+    "amwiki": {
+     "site": "amwiki",
+     "title": "Tom Hanks"
+    },
+    "anwiki": {
+     "site": "anwiki",
+     "title": "Tom Hanks"
+    },
+    "aowiki": {
+     "site": "aowiki",
+     "title": "Tom Hanks"
+    },
+    "apwiki": {
+     "site": "apwiki",
+     "title": "Tom Hanks"
+    },
+    "aqwiki": {
+     "site": "aqwiki",
+     "title": "Tom Hanks"
+    },
+    "arwiki": {
+     "site": "arwiki",
+     "title": "Tom Hanks"
+    },
+    "aswiki": {
+     "site": "aswiki",
+     "title": "Tom Hanks"
+    },
+    "atwiki": {
+     "site": "atwiki",
+     "title": "Tom Hanks"
+    },
+    "auwiki": {
+     "site": "auwiki",
+     "title": "Tom Hanks"
+    },
+    "avwiki": {
+     "site": "avwiki",
+     "title": "Tom Hanks"
+    },
+    "awwiki": {
+     "site": "awwiki",
+     "title": "Tom Hanks"
+    },
+    "axwiki": {
+     "site": "axwiki",
+     "title": "Tom Hanks"
+    },
+    "aywiki": {
+     "site": "aywiki",
+     "title": "Tom Hanks"
+    },
+    "azwiki": {
+     "site": "azwiki",
+     "title": "Tom Hanks"
+    },
+    "bawiki": {
+     "site": "bawiki",
+     "title": "Tom Hanks"
+    },
+    "bbwiki": {
+     "site": "bbwiki",
+     "title": "Tom Hanks"
+    },
+    "bcwiki": {
+     "site": "bcwiki",
+     "title": "Tom Hanks"
+    },
+    "bdwiki": {
+     "site": "bdwiki",
+     "title": "Tom Hanks"
+    },
+    "bewiki": {
+     "site": "bewiki",
+     "title": "Tom Hanks"
+    },
+    "bfwiki": {
+     "site": "bfwiki",
+     "title": "Tom Hanks"
+    },
+    "bgwiki": {
+     "site": "bgwiki",
+     "title": "Tom Hanks"
+    },
+    "bhwiki": {
+     "site": "bhwiki",
+     "title": "Tom Hanks"
+    },
+    "biwiki": {
+     "site": "biwiki",
+     "title": "Tom Hanks"
+    },
+    "bjwiki": {
+     "site": "bjwiki",
+     "title": "Tom Hanks"
+    },
+    "bkwiki": {
+     "site": "bkwiki",
+     "title": "Tom Hanks"
+    },
+    "blwiki": {
+     "site": "blwiki",
+     "title": "Tom Hanks"
+    },
+    "bmwiki": {
+     "site": "bmwiki",
+     "title": "Tom Hanks"
+    },
+    "bnwiki": {
+     "site": "bnwiki",
+     "title": "Tom Hanks"
+    },
+    "bowiki": {
+     "site": "bowiki",
+     "title": "Tom Hanks"
+    },
+    "bpwiki": {
+     "site": "bpwiki",
+     "title": "Tom Hanks"
+    },
+    "bqwiki": {
+     "site": "bqwiki",
+     "title": "Tom Hanks"
+    },
+    "brwiki": {
+     "site": "brwiki",
+     "title": "Tom Hanks"
+    },
+    "bswiki": {
+     "site": "bswiki",
+     "title": "Tom Hanks"
+    },
+    "btwiki": {
+     "site": "btwiki",
+     "title": "Tom Hanks"
+    },
+    "buwiki": {
+     "site": "buwiki",
+     "title": "Tom Hanks"
+    },
+    "bvwiki": {
+     "site": "bvwiki",
+     "title": "Tom Hanks"
+    },
+    "bwwiki": {
+     "site": "bwwiki",
+     "title": "Tom Hanks"
+    },
+    "bxwiki": {
+     "site": "bxwiki",
+     "title": "Tom Hanks"
+    },
+    "bywiki": {
+     "site": "bywiki",
+     "title": "Tom Hanks"
+    },
+    "bzwiki": {
+     "site": "bzwiki",
+     "title": "Tom Hanks"
+    },
+    "cawiki": {
+     "site": "cawiki",
+     "title": "Tom Hanks"
+    },
+    "cbwiki": {
+     "site": "cbwiki",
+     "title": "Tom Hanks"
+    },
+    "ccwiki": {
+     "site": "ccwiki",
+     "title": "Tom Hanks"
+    },
+    "cdwiki": {
+     "site": "cdwiki",
+     "title": "Tom Hanks"
+    },
+    "cewiki": {
+     "site": "cewiki",
+     "title": "Tom Hanks"
+    },
+    "cfwiki": {
+     "site": "cfwiki",
+     "title": "Tom Hanks"
+    },
+    "cgwiki": {
+     "site": "cgwiki",
+     "title": "Tom Hanks"
+    },
+    "chwiki": {
+     "site": "chwiki",
+     "title": "Tom Hanks"
+    },
+    "ciwiki": {
+     "site": "ciwiki",
+     "title": "Tom Hanks"
+    },
+    "cjwiki": {
+     "site": "cjwiki",
+     "title": "Tom Hanks"
+    },
+    "ckwiki": {
+     "site": "ckwiki",
+     "title": "Tom Hanks"
+    },
+    "clwiki": {
+     "site": "clwiki",
+     "title": "Tom Hanks"
+    },
+    "cmwiki": {
+     "site": "cmwiki",
+     "title": "Tom Hanks"
+    },
+    "cnwiki": {
+     "site": "cnwiki",
+     "title": "Tom Hanks"
+    },
+    "cowiki": {
+     "site": "cowiki",
+     "title": "Tom Hanks"
+    },
+    "cpwiki": {
+     "site": "cpwiki",
+     "title": "Tom Hanks"
+    },
+    "cqwiki": {
+     "site": "cqwiki",
+     "title": "Tom Hanks"
+    },
+    "crwiki": {
+     "site": "crwiki",
+     "title": "Tom Hanks"
+    },
+    "cswiki": {
+     "site": "cswiki",
+     "title": "Tom Hanks"
+    },
+    "ctwiki": {
+     "site": "ctwiki",
+     "title": "Tom Hanks"
+    },
+    "cuwiki": {
+     "site": "cuwiki",
+     "title": "Tom Hanks"
+    },
+    "cvwiki": {
+     "site": "cvwiki",
+     "title": "Tom Hanks"
+    },
+    "cwwiki": {
+     "site": "cwwiki",
+     "title": "Tom Hanks"
+    },
+    "cxwiki": {
+     "site": "cxwiki",
+     "title": "Tom Hanks"
+    },
+    "cywiki": {
+     "site": "cywiki",
+     "title": "Tom Hanks"
+    },
+    "czwiki": {
+     "site": "czwiki",
+     "title": "Tom Hanks"
+    },
+    "dawiki": {
+     "site": "dawiki",
+     "title": "Tom Hanks"
+    },
+    "dbwiki": {
+     "site": "dbwiki",
+     "title": "Tom Hanks"
+    },
+    "dcwiki": {
+     "site": "dcwiki",
+     "title": "Tom Hanks"
+    },
+    "ddwiki": {
+     "site": "ddwiki",
+     "title": "Tom Hanks"
+    },
+    "dewiki": {
+     "site": "dewiki",
+     "title": "Tom Hanks"
+    },
+    "dfwiki": {
+     "site": "dfwiki",
+     "title": "Tom Hanks"
+    },
+    "dgwiki": {
+     "site": "dgwiki",
+     "title": "Tom Hanks"
+    },
+    "dhwiki": {
+     "site": "dhwiki",
+     "title": "Tom Hanks"
+    },
+    "diwiki": {
+     "site": "diwiki",
+     "title": "Tom Hanks"
+    },
+    "djwiki": {
+     "site": "djwiki",
+     "title": "Tom Hanks"
+    },
+    "dkwiki": {
+     "site": "dkwiki",
+     "title": "Tom Hanks"
+    },
+    "dlwiki": {
+     "site": "dlwiki",
+     "title": "Tom Hanks"
+    },
+    "enwiki": {
+     "site": "enwiki",
+     "title": "Tom Hanks"
+    }
+   }
+  },
+  "Q900104": {
+   "id": "Q900104",
+   "labels": {
+    "fr": {
+     "value": "Lydia"
+    },
+    "en": {
+     "value": "Lydia"
+    }
+   },
+   "descriptions": {
+    "fr": {
+     "value": "royaume antique d'Asie Mineure"
+    }
+   },
+   "claims": {
+    "P31": [
+     {
+      "rank": "normal",
+      "mainsnak": {
+       "datavalue": {
+        "value": {
+         "id": "Q3024240"
+        }
+       }
+      }
+     }
+    ]
+   },
+   "sitelinks": {
+    "aawiki": {
+     "site": "aawiki",
+     "title": "Lydia"
+    },
+    "abwiki": {
+     "site": "abwiki",
+     "title": "Lydia"
+    },
+    "acwiki": {
+     "site": "acwiki",
+     "title": "Lydia"
+    },
+    "adwiki": {
+     "site": "adwiki",
+     "title": "Lydia"
+    },
+    "aewiki": {
+     "site": "aewiki",
+     "title": "Lydia"
+    },
+    "afwiki": {
+     "site": "afwiki",
+     "title": "Lydia"
+    },
+    "agwiki": {
+     "site": "agwiki",
+     "title": "Lydia"
+    },
+    "ahwiki": {
+     "site": "ahwiki",
+     "title": "Lydia"
+    },
+    "aiwiki": {
+     "site": "aiwiki",
+     "title": "Lydia"
+    },
+    "ajwiki": {
+     "site": "ajwiki",
+     "title": "Lydia"
+    },
+    "akwiki": {
+     "site": "akwiki",
+     "title": "Lydia"
+    },
+    "alwiki": {
+     "site": "alwiki",
+     "title": "Lydia"
+    },
+    "amwiki": {
+     "site": "amwiki",
+     "title": "Lydia"
+    },
+    "anwiki": {
+     "site": "anwiki",
+     "title": "Lydia"
+    },
+    "aowiki": {
+     "site": "aowiki",
+     "title": "Lydia"
+    },
+    "apwiki": {
+     "site": "apwiki",
+     "title": "Lydia"
+    },
+    "aqwiki": {
+     "site": "aqwiki",
+     "title": "Lydia"
+    },
+    "arwiki": {
+     "site": "arwiki",
+     "title": "Lydia"
+    },
+    "aswiki": {
+     "site": "aswiki",
+     "title": "Lydia"
+    },
+    "atwiki": {
+     "site": "atwiki",
+     "title": "Lydia"
+    },
+    "auwiki": {
+     "site": "auwiki",
+     "title": "Lydia"
+    },
+    "avwiki": {
+     "site": "avwiki",
+     "title": "Lydia"
+    },
+    "awwiki": {
+     "site": "awwiki",
+     "title": "Lydia"
+    },
+    "axwiki": {
+     "site": "axwiki",
+     "title": "Lydia"
+    },
+    "aywiki": {
+     "site": "aywiki",
+     "title": "Lydia"
+    },
+    "azwiki": {
+     "site": "azwiki",
+     "title": "Lydia"
+    },
+    "bawiki": {
+     "site": "bawiki",
+     "title": "Lydia"
+    },
+    "bbwiki": {
+     "site": "bbwiki",
+     "title": "Lydia"
+    },
+    "bcwiki": {
+     "site": "bcwiki",
+     "title": "Lydia"
+    },
+    "bdwiki": {
+     "site": "bdwiki",
+     "title": "Lydia"
+    },
+    "bewiki": {
+     "site": "bewiki",
+     "title": "Lydia"
+    },
+    "bfwiki": {
+     "site": "bfwiki",
+     "title": "Lydia"
+    },
+    "bgwiki": {
+     "site": "bgwiki",
+     "title": "Lydia"
+    },
+    "bhwiki": {
+     "site": "bhwiki",
+     "title": "Lydia"
+    },
+    "biwiki": {
+     "site": "biwiki",
+     "title": "Lydia"
+    },
+    "bjwiki": {
+     "site": "bjwiki",
+     "title": "Lydia"
+    },
+    "bkwiki": {
+     "site": "bkwiki",
+     "title": "Lydia"
+    },
+    "blwiki": {
+     "site": "blwiki",
+     "title": "Lydia"
+    },
+    "bmwiki": {
+     "site": "bmwiki",
+     "title": "Lydia"
+    },
+    "bnwiki": {
+     "site": "bnwiki",
+     "title": "Lydia"
+    },
+    "bowiki": {
+     "site": "bowiki",
+     "title": "Lydia"
+    },
+    "bpwiki": {
+     "site": "bpwiki",
+     "title": "Lydia"
+    },
+    "bqwiki": {
+     "site": "bqwiki",
+     "title": "Lydia"
+    },
+    "brwiki": {
+     "site": "brwiki",
+     "title": "Lydia"
+    },
+    "bswiki": {
+     "site": "bswiki",
+     "title": "Lydia"
+    },
+    "btwiki": {
+     "site": "btwiki",
+     "title": "Lydia"
+    },
+    "buwiki": {
+     "site": "buwiki",
+     "title": "Lydia"
+    },
+    "bvwiki": {
+     "site": "bvwiki",
+     "title": "Lydia"
+    },
+    "bwwiki": {
+     "site": "bwwiki",
+     "title": "Lydia"
+    },
+    "bxwiki": {
+     "site": "bxwiki",
+     "title": "Lydia"
+    },
+    "bywiki": {
+     "site": "bywiki",
+     "title": "Lydia"
+    },
+    "bzwiki": {
+     "site": "bzwiki",
+     "title": "Lydia"
+    },
+    "cawiki": {
+     "site": "cawiki",
+     "title": "Lydia"
+    },
+    "cbwiki": {
+     "site": "cbwiki",
+     "title": "Lydia"
+    },
+    "ccwiki": {
+     "site": "ccwiki",
+     "title": "Lydia"
+    },
+    "cdwiki": {
+     "site": "cdwiki",
+     "title": "Lydia"
+    },
+    "cewiki": {
+     "site": "cewiki",
+     "title": "Lydia"
+    },
+    "cfwiki": {
+     "site": "cfwiki",
+     "title": "Lydia"
+    },
+    "cgwiki": {
+     "site": "cgwiki",
+     "title": "Lydia"
+    },
+    "chwiki": {
+     "site": "chwiki",
+     "title": "Lydia"
+    },
+    "ciwiki": {
+     "site": "ciwiki",
+     "title": "Lydia"
+    },
+    "cjwiki": {
+     "site": "cjwiki",
+     "title": "Lydia"
+    },
+    "ckwiki": {
+     "site": "ckwiki",
+     "title": "Lydia"
+    },
+    "clwiki": {
+     "site": "clwiki",
+     "title": "Lydia"
+    },
+    "cmwiki": {
+     "site": "cmwiki",
+     "title": "Lydia"
+    },
+    "cnwiki": {
+     "site": "cnwiki",
+     "title": "Lydia"
+    },
+    "cowiki": {
+     "site": "cowiki",
+     "title": "Lydia"
+    },
+    "cpwiki": {
+     "site": "cpwiki",
+     "title": "Lydia"
+    },
+    "cqwiki": {
+     "site": "cqwiki",
+     "title": "Lydia"
+    },
+    "crwiki": {
+     "site": "crwiki",
+     "title": "Lydia"
+    },
+    "frwiki": {
+     "site": "frwiki",
+     "title": "Lydia"
+    }
+   }
+  }
+ },
+ "fr": {
+  "summary": {
+   "georges brassens": {
+    "title": "Georges Brassens",
+    "description": "auteur-compositeur-interprète français",
+    "extract": "Georges Brassens est un poète, auteur-compositeur-interprète français, né le 22 octobre 1921 à Sète et mort le 29 octobre 1981.",
+    "wikibase_item": "Q41380",
+    "type": "standard",
+    "content_urls": {
+     "desktop": {
+      "page": "https://fr.wikipedia.org/wiki/Georges_Brassens"
+     }
+    }
+   },
+   "victor hugo": {
+    "title": "Victor Hugo",
+    "description": "écrivain français",
+    "extract": "Victor Hugo est un poète, dramaturge, écrivain et homme politique français.",
+    "wikibase_item": "Q535",
+    "type": "standard",
+    "content_urls": {
+     "desktop": {
+      "page": "https://fr.wikipedia.org/wiki/Victor_Hugo"
+     }
+    }
+   },
+   "einstein": {
+    "title": "Albert Einstein",
+    "description": "physicien",
+    "extract": "Albert Einstein est un physicien théoricien.",
+    "wikibase_item": "Q937",
+    "type": "standard",
+    "content_urls": {
+     "desktop": {
+      "page": "https://fr.wikipedia.org/wiki/Albert_Einstein"
+     }
+    }
+   },
+   "albert einstein": {
+    "title": "Albert Einstein",
+    "description": "physicien",
+    "extract": "Albert Einstein est un physicien théoricien.",
+    "wikibase_item": "Q937",
+    "type": "standard",
+    "content_urls": {
+     "desktop": {
+      "page": "https://fr.wikipedia.org/wiki/Albert_Einstein"
+     }
+    }
+   },
+   "emmanuel macron": {
+    "title": "Emmanuel Macron",
+    "description": "président de la République française",
+    "extract": "Emmanuel Macron est un homme d'État français.",
+    "wikibase_item": "Q3052772",
+    "type": "standard",
+    "content_urls": {
+     "desktop": {
+      "page": "https://fr.wikipedia.org/wiki/Emmanuel_Macron"
+     }
+    }
+   },
+   "marseille": {
+    "title": "Marseille",
+    "description": "commune",
+    "extract": "Marseille est une commune du Sud-Est de la France.",
+    "wikibase_item": "Q23482",
+    "type": "standard",
+    "content_urls": {
+     "desktop": {
+      "page": "https://fr.wikipedia.org/wiki/Marseille"
+     }
+    }
+   },
+   "airbus": {
+    "title": "Airbus",
+    "description": "constructeur",
+    "extract": "Airbus est un constructeur aéronautique européen.",
+    "wikibase_item": "Q67",
+    "type": "standard",
+    "content_urls": {
+     "desktop": {
+      "page": "https://fr.wikipedia.org/wiki/Airbus"
+     }
+    }
+   },
+   "sophie bernard": {
+    "title": "Sophie Bernard",
+    "description": "chanteuse",
+    "extract": "Sophie Bernard est une chanteuse.",
+    "wikibase_item": "Q900001",
+    "type": "standard",
+    "content_urls": {
+     "desktop": {
+      "page": "https://fr.wikipedia.org/wiki/Sophie_Bernard"
+     }
+    }
+   },
+   "thomas durant": {
+    "title": "Thomas Durant",
+    "description": "",
+    "extract": "Thomas Durant est un homme d'affaires américain.",
+    "wikibase_item": "Q900002",
+    "type": "standard",
+    "content_urls": {
+     "desktop": {
+      "page": "https://fr.wikipedia.org/wiki/Thomas_Durant"
+     }
+    }
+   },
+   "luc moreno": {
+    "title": "Luc Moreno",
+    "description": "acteur",
+    "extract": "Luc Moreno est un acteur.",
+    "wikibase_item": "Q900003",
+    "type": "standard",
+    "content_urls": {
+     "desktop": {
+      "page": "https://fr.wikipedia.org/wiki/Luc_Moreno"
+     }
+    }
+   },
+   "anne rouxel": {
+    "title": "Anne Rouxel",
+    "description": "romancière",
+    "extract": "Anne Rouxel est une romancière.",
+    "wikibase_item": "Q900004",
+    "type": "standard",
+    "content_urls": {
+     "desktop": {
+      "page": "https://fr.wikipedia.org/wiki/Anne_Rouxel"
+     }
+    }
+   },
+   "marie curie": {
+    "title": "Marie Curie",
+    "description": "physicienne",
+    "extract": "Marie Curie est une physicienne et chimiste.",
+    "wikibase_item": "Q7186",
+    "type": "standard",
+    "content_urls": {
+     "desktop": {
+      "page": "https://fr.wikipedia.org/wiki/Marie_Curie"
+     }
+    }
+   },
+   "jean gabin": {
+    "title": "Jean Gabin",
+    "description": "acteur français",
+    "extract": "Jean Gabin est un acteur français, né en 1904 et mort en 1976.",
+    "wikibase_item": "Q900101",
+    "type": "standard",
+    "content_urls": {
+     "desktop": {
+      "page": "https://fr.wikipedia.org/wiki/Jean_Gabin"
+     }
+    }
+   },
+   "michel platini": {
+    "title": "Michel Platini",
+    "description": "footballeur français",
+    "extract": "Michel Platini est un footballeur français, né en 1955.",
+    "wikibase_item": "Q900102",
+    "type": "standard",
+    "content_urls": {
+     "desktop": {
+      "page": "https://fr.wikipedia.org/wiki/Michel_Platini"
+     }
+    }
+   },
+   "lydia": {
+    "title": "Lydia",
+    "description": "royaume antique d'Asie Mineure",
+    "extract": "La Lydia est un royaume antique d'Asie Mineure, capitale Sardes.",
+    "wikibase_item": "Q900104",
+    "type": "standard",
+    "content_urls": {
+     "desktop": {
+      "page": "https://fr.wikipedia.org/wiki/Lydia"
+     }
+    }
+   }
+  },
+  "wpsearch": {
+   "george brassen": {
+    "batchcomplete": "",
+    "query": {
+     "searchinfo": {
+      "totalhits": 0,
+      "suggestion": "georges brassens",
+      "suggestionsnippet": "georges brassens"
+     },
+     "search": [
+      {
+       "ns": 0,
+       "title": "Georges Brassens"
+      },
+      {
+       "ns": 0,
+       "title": "Brassens"
+      }
+     ]
+    }
+   },
+   "victor ugo": {
+    "batchcomplete": "",
+    "query": {
+     "searchinfo": {
+      "totalhits": 0,
+      "suggestion": "victor hugo",
+      "suggestionsnippet": "victor hugo"
+     },
+     "search": [
+      {
+       "ns": 0,
+       "title": "Victor Hugo"
+      }
+     ]
+    }
+   },
+   "einstien": {
+    "batchcomplete": "",
+    "query": {
+     "searchinfo": {
+      "totalhits": 0,
+      "suggestion": "einstein",
+      "suggestionsnippet": "einstein"
+     },
+     "search": [
+      {
+       "ns": 0,
+       "title": "Albert Einstein"
+      }
+     ]
+    }
+   },
+   "marseil": {
+    "batchcomplete": "",
+    "query": {
+     "searchinfo": {
+      "totalhits": 0,
+      "suggestion": "marseille",
+      "suggestionsnippet": "marseille"
+     },
+     "search": [
+      {
+       "ns": 0,
+       "title": "Marseille"
+      }
+     ]
+    }
+   },
+   "emanuel macron": {
+    "batchcomplete": "",
+    "query": {
+     "searchinfo": {
+      "totalhits": 0,
+      "suggestion": "emmanuel macron",
+      "suggestionsnippet": "emmanuel macron"
+     },
+     "search": [
+      {
+       "ns": 0,
+       "title": "Emmanuel Macron"
+      }
+     ]
+    }
+   },
+   "airbuss": {
+    "batchcomplete": "",
+    "query": {
+     "searchinfo": {
+      "totalhits": 0,
+      "suggestion": "airbus",
+      "suggestionsnippet": "airbus"
+     },
+     "search": [
+      {
+       "ns": 0,
+       "title": "Airbus"
+      }
+     ]
+    }
+   },
+   "sophie bernardi": {
+    "batchcomplete": "",
+    "query": {
+     "searchinfo": {
+      "totalhits": 0,
+      "suggestion": "sophie bernard",
+      "suggestionsnippet": "sophie bernard"
+     },
+     "search": [
+      {
+       "ns": 0,
+       "title": "Sophie Bernard"
+      }
+     ]
+    }
+   },
+   "thomas durand": {
+    "batchcomplete": "",
+    "query": {
+     "searchinfo": {
+      "totalhits": 0,
+      "suggestion": "thomas durant",
+      "suggestionsnippet": "thomas durant"
+     },
+     "search": [
+      {
+       "ns": 0,
+       "title": "Thomas Durant"
+      }
+     ]
+    }
+   },
+   "luc moreau": {
+    "batchcomplete": "",
+    "query": {
+     "searchinfo": {
+      "totalhits": 0,
+      "suggestion": "luc moreno",
+      "suggestionsnippet": "luc moreno"
+     },
+     "search": [
+      {
+       "ns": 0,
+       "title": "Luc Moreno"
+      }
+     ]
+    }
+   },
+   "anne roux": {
+    "batchcomplete": "",
+    "query": {
+     "searchinfo": {
+      "totalhits": 0,
+      "suggestion": "anne rouxel",
+      "suggestionsnippet": "anne rouxel"
+     },
+     "search": [
+      {
+       "ns": 0,
+       "title": "Anne Rouxel"
+      }
+     ]
+    }
+   },
+   "georges brassen": {
+    "batchcomplete": "",
+    "query": {
+     "searchinfo": {
+      "totalhits": 0
+     },
+     "search": []
+    }
+   },
+   "jean gabain": {
+    "query": {
+     "searchinfo": {
+      "totalhits": 0,
+      "suggestion": "jean gabin"
+     },
+     "search": [
+      {
+       "title": "Jean Gabin"
+      }
+     ]
+    }
+   },
+   "michel platine": {
+    "query": {
+     "searchinfo": {
+      "totalhits": 0,
+      "suggestion": "michel platini"
+     },
+     "search": [
+      {
+       "title": "Michel Platini"
+      }
+     ]
+    }
+   },
+   "lydias": {
+    "query": {
+     "searchinfo": {
+      "totalhits": 0
+     },
+     "search": []
+    }
+   }
+  },
+  "titles": {
+   "Georges Brassens": "Georges Brassens",
+   "Victor Hugo": "Victor Hugo",
+   "Marseille": "Marseille",
+   "Lydia": "Lydia"
+  },
+  "wd": {}
+ },
+ "en": {
+  "summary": {
+   "georges brassens": {
+    "title": "Georges Brassens",
+    "description": "French singer-songwriter",
+    "extract": "Georges Brassens was a French singer-songwriter and poet.",
+    "wikibase_item": "Q41380",
+    "type": "standard",
+    "content_urls": {
+     "desktop": {
+      "page": "https://en.wikipedia.org/wiki/Georges_Brassens"
+     }
+    }
+   },
+   "tom hanks": {
+    "title": "Tom Hanks",
+    "description": "American actor",
+    "extract": "Tom Hanks is an American actor and filmmaker.",
+    "wikibase_item": "Q900103",
+    "type": "standard",
+    "content_urls": {
+     "desktop": {
+      "page": "https://en.wikipedia.org/wiki/Tom_Hanks"
+     }
+    }
+   }
+  },
+  "wpsearch": {
+   "george brassen": {
+    "batchcomplete": "",
+    "query": {
+     "searchinfo": {
+      "totalhits": 0,
+      "suggestion": "georges brassens",
+      "suggestionsnippet": "georges brassens"
+     },
+     "search": [
+      {
+       "ns": 0,
+       "title": "Georges Brassens"
+      }
+     ]
+    }
+   },
+   "tom hank": {
+    "query": {
+     "searchinfo": {
+      "totalhits": 0,
+      "suggestion": "tom hanks"
+     },
+     "search": [
+      {
+       "title": "Tom Hanks"
+      }
+     ]
+    }
+   }
+  },
+  "titles": {
+   "Georges Brassens": "Georges Brassens"
+  },
+  "wd": {}
+ },
+ "cases": [
+  {
+   "id": "brassens",
+   "lang": "fr",
+   "request": "Qui était george brassen ?",
+   "name": "George Brassen",
+   "expect": "card",
+   "title": "Georges Brassens",
+   "corrected": true
+  },
+  {
+   "id": "brassens-model-fixed",
+   "lang": "fr",
+   "request": "Qui était george brassen ?",
+   "name": "Georges Brassens",
+   "expect": "card",
+   "title": "Georges Brassens",
+   "corrected": true
+  },
+  {
+   "id": "brassens-no-suggestion",
+   "lang": "fr",
+   "request": "qui était georges brassen ?",
+   "name": "Georges Brassen",
+   "expect": "card",
+   "title": "Georges Brassens",
+   "corrected": true
+  },
+  {
+   "id": "hugo",
+   "lang": "fr",
+   "request": "qui est victor ugo ?",
+   "name": "Victor Ugo",
+   "expect": "card",
+   "title": "Victor Hugo",
+   "corrected": true
+  },
+  {
+   "id": "einstein",
+   "lang": "fr",
+   "request": "qui était einstien ?",
+   "name": "Einstien",
+   "expect": "card",
+   "title": "Albert Einstein",
+   "corrected": true
+  },
+  {
+   "id": "macron",
+   "lang": "fr",
+   "request": "qui est emanuel macron ?",
+   "name": "Emanuel Macron",
+   "expect": "card",
+   "title": "Emmanuel Macron",
+   "corrected": true
+  },
+  {
+   "id": "marseille",
+   "lang": "fr",
+   "request": "c'est quoi marseil ?",
+   "name": "Marseil",
+   "expect": "card",
+   "title": "Marseille",
+   "corrected": true
+  },
+  {
+   "id": "airbus",
+   "lang": "fr",
+   "request": "c'est quoi airbuss ?",
+   "name": "airbuss",
+   "expect": "card",
+   "title": "Airbus",
+   "corrected": true
+  },
+  {
+   "id": "brassens-en",
+   "lang": "en",
+   "request": "who was george brassen?",
+   "name": "George Brassen",
+   "expect": "card",
+   "title": "Georges Brassens",
+   "corrected": true
+  },
+  {
+   "id": "bernardi",
+   "lang": "fr",
+   "request": "Qui est Sophie Bernardi ?",
+   "name": "Sophie Bernardi",
+   "expect": "suggest",
+   "title": "Sophie Bernard"
+  },
+  {
+   "id": "brassen-plumber",
+   "lang": "fr",
+   "request": "qui est george brassen, plombier à Lyon ?",
+   "name": "George Brassen",
+   "expect": "suggest",
+   "title": "Georges Brassens"
+  },
+  {
+   "id": "durand",
+   "lang": "fr",
+   "request": "qui est Thomas Durand ?",
+   "name": "Thomas Durand",
+   "expect": "suggest",
+   "title": "Thomas Durant"
+  },
+  {
+   "id": "moreau",
+   "lang": "fr",
+   "request": "qui est Luc Moreau ?",
+   "name": "Luc Moreau",
+   "expect": "suggest",
+   "title": "Luc Moreno"
+  },
+  {
+   "id": "roux",
+   "lang": "fr",
+   "request": "qui est Anne Roux ?",
+   "name": "Anne Roux",
+   "expect": "suggest",
+   "title": "Anne Rouxel"
+  },
+  {
+   "id": "curie-exact",
+   "lang": "fr",
+   "request": "qui était Marie Curie ?",
+   "name": "Marie Curie",
+   "expect": "card",
+   "title": "Marie Curie",
+   "corrected": false
+  },
+  {
+   "id": "einstein-redirect",
+   "lang": "fr",
+   "request": "qui était Einstein ?",
+   "name": "Einstein",
+   "expect": "card",
+   "title": "Albert Einstein",
+   "corrected": false
+  },
+  {
+   "id": "gabain-risk",
+   "lang": "fr",
+   "request": "qui est Jean Gabain ?",
+   "name": "Jean Gabain",
+   "expect": "card",
+   "title": "Jean Gabin",
+   "corrected": true,
+   "risk": true
+  },
+  {
+   "id": "platine-risk",
+   "lang": "fr",
+   "request": "qui est Michel Platine ?",
+   "name": "Michel Platine",
+   "expect": "card",
+   "title": "Michel Platini",
+   "corrected": true,
+   "risk": true
+  },
+  {
+   "id": "hank-risk-en",
+   "lang": "en",
+   "request": "who is Tom Hank?",
+   "name": "Tom Hank",
+   "expect": "card",
+   "title": "Tom Hanks",
+   "corrected": true,
+   "risk": true
+  },
+  {
+   "id": "lydias-thing",
+   "lang": "fr",
+   "request": "c'est quoi Lydias ?",
+   "name": "Lydias",
+   "expect": "suggest",
+   "title": "Lydia"
+  },
+  {
+   "id": "lydias-context",
+   "lang": "fr",
+   "request": "c'est quoi Lydias, le royaume antique ?",
+   "name": "Lydias",
+   "expect": "card",
+   "title": "Lydia",
+   "corrected": true
+  }
+ ]
+}

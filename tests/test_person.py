@@ -131,9 +131,10 @@ def test_the_live_failure_a_founder_typo_suggests_birds_founder_not_wikipedias_l
 
 
 def test_a_famous_persons_typo_is_a_suggestion_too():
-    """« georges pompidoo »: Wikipedia suggests « Georges Pompidou », a human; one click on « Vouliez-vous dire
-    Georges Pompidou ? » shows his card, the answer itself comes from the web search for the exact spelling (the same
-    rule as « Sophie Bernardi »: nothing tells a typo from another person's real name)."""
+    """« georges pompidoo »: Wikipedia suggests « Georges Pompidou », a human; with no sitelinks telling that he is
+    famous (this recorded item has none), one click on « Vouliez-vous dire Georges Pompidou ? » shows his card, the
+    answer itself comes from the web search for the exact spelling (the same rule as « Sophie Bernardi »). A famous
+    name's near typo gets the card, said corrected: tests/test_spelling.py (owner report 04/12/2026)."""
     world = {"wpsearch": {"georges pompidoo": {"query": {"searchinfo": {"suggestion": "georges pompidou"},
                                                          "search": [{"title": "Georges Pompidou"}]}}},
              "summary": {"georges pompidou": _summ("Georges Pompidou", "Q2105", "Homme d'État français.")},
@@ -235,7 +236,7 @@ def test_no_instruction_inside_the_external_data_when_the_web_is_on():
     text, info, _ = _look("Camille Lefébure", {})
     assert text == "Aucune fiche Wikipédia ou Wikidata pour « Camille Lefébure »."
     assert info == {"found": 0, "name": "Camille Lefébure", "asked": "Camille Lefébure", "person": True,
-                    "web_query": '"Camille Lefébure"'}  # fmt: skip
+                    "web_query": '"Camille Lefébure"', "kind": "person"}  # fmt: skip
 
 
 def test_an_agent_without_the_web_says_so_calmly_for_itself():
@@ -303,7 +304,7 @@ def test_a_suggestion_becomes_a_chip_and_the_exact_name_is_searched(tmp_path, mo
     monkeypatch.setattr(entity, "_summary", lambda ctx, t, lang: BERNARD["summary"].get(entity._fold(t)))
     monkeypatch.setattr(entity, "_search", lambda *a, **k: [])
     monkeypatch.setattr(entity, "_spelled", lambda *a, **k: "Sophie Bernard")
-    monkeypatch.setattr(entity, "_entities", lambda ctx, ids, props, lang: {i: BERNARD["ent"].get(i, {}) for i in ids})
+    monkeypatch.setattr(entity, "_entities", lambda ctx, ids, props, lang, **k: {i: BERNARD["ent"].get(i, {}) for i in ids})
     search = _Rec([])
     llm = FakeClient([look_call("Sophie Bernardi"),
                       "Je n'ai rien trouvé de fiable sur Sophie Bernardi. Vouliez-vous dire Sophie Bernard ?"])  # fmt: skip

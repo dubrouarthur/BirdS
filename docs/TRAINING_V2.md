@@ -252,3 +252,14 @@ README du jeu.
   mêmes détecteurs (`failures`), garder (meilleure, pire) quand l'écart est net. Même porte, même jeu de dev.
 - Élargir `false_trigger` avec des réponses relues (définitions, réécritures du texte de l'utilisateur).
 - Mesurer avant / après sur le banc des déclenchements et les évaluations live, et noter les chiffres.
+
+## 8. Jeu v4 : erreurs du modèle relevées en production (à transformer en paires)
+
+Erreurs qui viennent du modèle lui-même (aucun gabarit ni note du harnais ne les contient) : elles ne sont pas
+codées en dur, elles vont dans les paires de préférences du jeu v4 (rejetée = la sortie relevée, choisie = la même
+réponse corrigée), avec un cas d'évaluation chacune.
+
+| Date | Relevé | Sortie rejetée | Sortie choisie | Famille |
+|---|---|---|---|---|
+| 04/12/2026 | « Qui était george brassen ? » (`docs/measures/spelling-citations-2026-12-04.md`) | « Les résultats **renvoyent** à d'autres personnes » | « Les résultats **renvoient** à d'autres personnes » | orthographe / conjugaison FR (3e personne du pluriel des verbes en -oyer : renvoient, emploient, nettoient) |
+| 04/12/2026 | idem | « … sur « george brassen » **[n]**. » (jeton de gabarit recopié ; le harnais l'enlève désormais) | « … sur « george brassen ». » (aucune marque sans source) | `citation_missing` / citation inventée |

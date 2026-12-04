@@ -866,6 +866,9 @@ def test_static_payload_budget():
     # its review (04/12/2026: the grid beside the chat follows Bird's new versions, the table's « Plein écran » and
     # « ⋯ » popover, the divider's grab area on the canvas side): measured 3327039
     # with the split view merged on top (04/12/2026): measured 3519718
+    # citation tokens hidden while an answer streams, never in a document (04/12/2026, markdown.js
+    # stripPlaceholders, the server's pattern letter for letter): measured 3294594
+    # with the citation placeholders and spelling fix merged on top (04/12/2026): measured 3521752
     assert total < 3525000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)

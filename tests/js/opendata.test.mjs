@@ -216,3 +216,11 @@ test("a range of dates: the months drawn, the days outside it, the split of its 
   assert.match(calendarAsks(w)[0], /^30 working days from /);
   state.prefs.lang = "fr";
 });
+
+test("a corrected spelling is said on the card in both languages (« george brassen » → Georges Brassens)", () => {
+  state.prefs.lang = "fr";
+  assert.equal(tt("ent.fixed", { asked: "george brassen" }), "Orthographe corrigée (demandé : « george brassen »)");
+  state.prefs.lang = "en";
+  assert.equal(tt("ent.fixed", { asked: "george brassen" }), "Spelling corrected (asked: “george brassen”)");
+  state.prefs.lang = "fr";
+});

@@ -195,6 +195,8 @@ function inline(raw, ctx, mode = {}) {
   let text = String(raw).replace(/`([^`\n]+)`/g, (_, code) =>
     keep(codeSpan(code, ctx, mode)),
   );
+  // a citation template's token (« [n] »): hidden while an answer streams only (the server strips the final text)
+  if (ctx.citesPending && text.includes("[")) text = stripPlaceholders(text);
   if (ctx.rich) text = text.replace(RE_MATH_INLINE, (whole, a, b, c, d) => {
     const tex = a ?? b ?? c ?? d;
     // a lone $…$ is math only with TeX inside (x^2, \alpha, a_{n}, a single letter): « 5 $ et 10 $ » stays text
@@ -274,6 +276,33 @@ function inline(raw, ctx, mode = {}) {
 // ------------------------------------------------------------------ block grammar
 
 const RE_FENCE = /^\s{0,3}(```|~~~)\s*([\w+#-]*)\s*$/;
+// _PLACEHOLDER of birds/web/citations.py, letter for letter (tests/test_spelling.py)
+const PH_WORD = String.raw`[0-9A-Za-z\u00C0-\u024F_*%'’)]`;
+const PH_TOKEN =
+  String.raw`\^?n|\?+|#|n°|num[ée]ro|number|r[ée]f[ée]rences?|r[ée]f\.?(?:[ \u00a0]+n[ée]cessaire)?|refs?|` +
+  String.raw`sources?|citations?(?:[ \u00a0]+(?:n[ée]cessaire|needed))?|cite|\d{1,2}[ \u00a0]*[-–][ \u00a0]*n`;
+const RE_PLACEHOLDER_CITE = new RegExp(
+  String.raw`(?:(?<=${PH_WORD})[ \t\u00a0\u202f]{1,2}|(?<=[.!?;»”])[ \t\u00a0\u202f]{0,2}|^[ \t]*)` +
+    String.raw`(?:\[(?:${PH_TOKEN})\](?=$|[\s.,;:!?…»”)\[])|\[[ \u00a0]+\](?=[.!?…]|[ \u00a0]?\[\d))`,
+  "gi",
+);
+const RE_DATA_LINE = /[{}]|"\s*:|\s=\s|==|=>/;
+
+/** Text without citation tokens; the space before one stays when a real mark follows. */
+export function stripPlaceholders(text) {
+  return String(text)
+    .split("\n")
+    .map((line) => {
+      if (!line.includes("[") || RE_DATA_LINE.test(line)) return line;
+      const indent = line.length - line.replace(/^[ \t]+/, "").length;
+      const out = line.replace(RE_PLACEHOLDER_CITE, (whole, offset, all) => {
+        const lead = whole.slice(0, whole.length - whole.replace(/^[ \t  ]+/, "").length);
+        return lead && all[offset + whole.length] === "[" ? lead : "";
+      });
+      return out === line ? line : out.slice(0, indent) + out.slice(indent).replace(/^[ \t]+/, "");
+    })
+    .join("\n");
+}
 const RE_HEADING = /^\s{0,3}(#{1,6})\s+(.+?)\s*#*\s*$/;
 const RE_HR = /^\s{0,3}([-*_])(\s*\1){2,}\s*$/;
 const RE_ITEM = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/;

@@ -8,6 +8,11 @@ corrige, sauf ceux listés en « restes ».
 
 ## Choix d'interface : la puce, pas la fiche d'un autre
 
+> **Mise à jour du 04/12/2026** (`spelling-citations-2026-12-04.md`) : la faute de frappe d'un nom **célèbre**
+> (≥ 30 éditions de Wikipédia, mêmes mots à une ou deux lettres près, aucun mot de contexte contraire) reçoit
+> désormais la fiche, dite « orthographe corrigée », avec une puce pour revenir à l'orthographe exacte (« Qui était
+> george brassen ? » → Georges Brassens). Tout autre nom proche reste une puce, comme décrit ci-dessous.
+
 Quand l'orthographe, le modèle ou une recherche Wikidata propose **un autre nom** que celui demandé (« Sophie
 Bernard » pour « Sophie Bernardi », « Jean Dupontel » pour « Jean Dupont », « Georges Pompidou » pour « georges
 pompidoo »), Bird **n'affiche pas** la fiche de cet autre nom. Il lance lui-même une recherche web sur le nom

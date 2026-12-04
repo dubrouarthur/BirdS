@@ -13,7 +13,7 @@ import re
 from urllib.parse import quote
 
 from birds.harness import cachepolicy, geo, wikimedia
-from birds.harness.guard import ToolError
+from birds.harness.guard import Blocked, ToolError
 
 from . import http
 
@@ -160,12 +160,16 @@ def _search(ctx, name: str, lang: str) -> list[dict]:
     return [x for x in (data.get("search") or []) if isinstance(x, dict)] if isinstance(data, dict) else []
 
 
-def _entities(ctx, ids: list[str], props: str, lang: str) -> dict:
+def _entities(ctx, ids: list[str], props: str, lang: str, all_sites: bool = False) -> dict:
+    """The Wikidata items ``ids``. ``all_sites``: every sitelink (how many Wikipedias read the item: spelling.famous),
+    else the two the card links to."""
     if not ids:
         return {}
-    data = http.get(ctx, http.url(WD_API, {"action": "wbgetentities", "ids": "|".join(ids[:50]), "props": props,
-                                           "languages": f"{lang}|en", "sitefilter": f"{lang}wiki|enwiki",
-                                           "format": "json"}))  # fmt: skip
+    params = {"action": "wbgetentities", "ids": "|".join(ids[:50]), "props": props, "languages": f"{lang}|en",
+              "sitefilter": f"{lang}wiki|enwiki", "format": "json"}  # fmt: skip
+    if all_sites:
+        del params["sitefilter"]
+    data = http.get(ctx, http.url(WD_API, params))
     return (data.get("entities") or {}) if isinstance(data, dict) else {}
 
 
@@ -330,13 +334,22 @@ def _close(asked: str, title: str) -> bool:
 
 def _spelled(ctx, name: str, lang: str) -> str:
     """The article a misspelt name means (Wikipedia's own « Essayez avec cette orthographe » suggestion, then its
-    best results), or ''. Live 28/11/2026: « qui est georges pompidoo » found no card, the model then searched the web
-    and answered with a wrong term of office; the user's spelling is only corrected when the title is a near twin."""
+    best results, then the titles a final « s » added or taken away makes), or ''. Live 28/11/2026: « qui est georges
+    pompidoo » found no card, the model then searched the web and answered with a wrong term of office; the user's
+    spelling is only corrected when the title is a near twin. The « s » variants (« george brassen » → « Georges
+    Brassens ») ride on the same request (the Action API answers a search and a list of titles at once): no extra
+    round trip on a miss, a private person's included (review of 04/12/2026)."""
+    from birds.harness import spelling
+
+    ctx.respelt_by = ""
+    cands = spelling.variants(name)
+    params = {"action": "query", "list": "search", "srsearch": name, "srinfo": "suggestion", "srprop": "",
+              "srlimit": 3, "format": "json"}  # fmt: skip
+    if cands:
+        params.update({"titles": "|".join(cands), "redirects": 1, "formatversion": "2"})
     try:
-        data = http.get(ctx, http.url(WP_API.format(lang=lang), {"action": "query", "list": "search", "srsearch": name,
-                                                               "srinfo": "suggestion", "srprop": "", "srlimit": 3,
-                                                               "format": "json"}))  # fmt: skip
-    except ToolError:
+        data = http.get(ctx, http.url(WP_API.format(lang=lang), params))
+    except (ToolError, Blocked):
         return ""
     q = data.get("query") if isinstance(data, dict) else None
     if not isinstance(q, dict):
@@ -347,7 +360,73 @@ def _spelled(ctx, name: str, lang: str) -> str:
         if cand and _close(name, cand):
             # the suggestion is lowercase (« sophie bernard »): the article's own title when a result is that page
             return next((f for f in found if _fold(f) == _fold(cand)), cand)
+    found_variant = _variant(q, cands, name)
+    if found_variant:
+        ctx.respelt_by = "variant"
+    return found_variant
+
+
+def _variant(q: dict, cands: list[str], name: str) -> str:
+    """Wikipedia's search had no suggestion: the first « s » variant of ``name`` that is a page (or a redirect to
+    one), read from the same answer (``_spelled``), or ''."""
+    pages = q.get("pages") or []
+    if isinstance(pages, dict):  # formatversion 1
+        pages = list(pages.values())
+    there = {str(p.get("title") or "") for p in pages if isinstance(p, dict)
+             and "missing" not in p and "invalid" not in p}  # fmt: skip
+    moved = {str(r.get("from") or ""): str(r.get("to") or "") for r in q.get("redirects") or [] if isinstance(r, dict)}
+    norm = {str(r.get("from") or ""): str(r.get("to") or "") for r in q.get("normalized") or [] if isinstance(r, dict)}
+    for c in cands:
+        t = norm.get(c, c)
+        t = moved.get(t, t)
+        if t in there and _close(name, c):
+            return c
     return ""
+
+
+def _famous(ctx, qid: str) -> bool:
+    """The item is read in many Wikipedia editions (spelling.FAMOUS): a celebrity's name is what a near typo means.
+    Its sitelinks, every wiki (the card's own request keeps two); unknown (Wikidata busy) is not famous."""
+    from birds.harness import spelling
+
+    if not re.fullmatch(r"Q\d{1,12}", qid or ""):
+        return False
+    try:
+        data = http.get(ctx, http.url(WD_API, {"action": "wbgetentities", "ids": qid, "props": "sitelinks",
+                                               "format": "json"}))  # fmt: skip
+    except (ToolError, Blocked):  # unknown (Wikidata busy, egress refused) is not famous
+        return False
+    ent = ((data.get("entities") or {}) if isinstance(data, dict) else {}).get(qid) or {}
+    return spelling.famous(ent)
+
+
+def _typo_of_famous(ctx, asked: str, via: str, title: str, qid: str, summary: dict, words: list[str],
+                    ent: dict | None = None) -> bool:
+    """« george brassen » for Georges Brassens: the user's words are a near typo of the name Wikipedia (or the model)
+    gave (spelling.typo_of), the page is read in many languages (a celebrity, not a namesake), and the user's own
+    context words, if any, are on the page (« george brassen, plombier à Lyon » is someone else). Never when the user
+    asked for this exact spelling (the correction chip)."""
+    from birds.harness import spelling
+
+    if spelling.keeps(str(getattr(ctx, "request", "") or ""), asked):
+        return False
+    if not (spelling.typo_of(asked, via) or spelling.typo_of(asked, title)):
+        return False
+    page = _fold(" ".join(str(summary.get(k) or "") for k in ("title", "description", "extract"))).split()
+    if words and not any(_fold(w) in page for w in words) and (
+            len(words) >= 2 or any(w[:1].isupper() for w in words)):  # fmt: skip
+        # « plombier à Lyon », « de Bird AI »: who the user means is not on the page (« et ses chansons ? » is a
+        # question about the page, not a description of someone else)
+        return False
+    if (ent or {}).get("sitelinks"):  # every sitelink came with the card's own request (_lookup)
+        return spelling.famous(ent)
+    return _famous(ctx, qid)
+
+
+def _fits(words: list[str], summary: dict) -> bool:
+    """One of the user's own context words (four letters or more) is on the page: « Lydias, la banque en ligne »."""
+    page = set(_fold(" ".join(str(summary.get(k) or "") for k in ("title", "description", "extract"))).split())
+    return any(len(w) >= 4 and w in page for w in _fold(" ".join(words)).split())
 
 
 def _usable(summary: dict | None) -> bool:
@@ -393,7 +472,7 @@ def _desc(h: dict) -> str:
 
 
 def _miss(ctx, lang: str, name: str, asked: str, *, suggest: dict | None = None, homonyms: list | None = None,
-          person_like: bool = False, empty: bool = False) -> str:
+          person_like: bool = False, empty: bool = False, kind: str = "") -> str:
     """No card of the name asked: the step says why (for the harness's own web search, the chips and the UI), the
     text says what was found, as data. What to do next is the harness's note, never written here when the web is on
     (this text is wrapped as external data: an instruction in it is one « not to follow »)."""
@@ -413,6 +492,14 @@ def _miss(ctx, lang: str, name: str, asked: str, *, suggest: dict | None = None,
         info["suggest"] = suggest
     if homonyms:
         info["homonyms"] = homonyms[:4]
+    if not kind and not who and (suggest or homonyms) and not own:
+        # what the near entry is (« entreprise française », « commune du Var »): the question asked fits it (for a
+        # person, the past is read on Wikidata by the caller: a namesake's dates say nothing of the one asked)
+        near = " ".join(str(h.get("description") or "") for h in ([suggest] if suggest else []) + (homonyms or []))
+        kind = person.kind_hint(near)
+    # what to ask fits what was asked about (person.clarify): « son époque ou son domaine » for « qui était … ? »,
+    # never « son entreprise » for a singer of the 1950s; the business register only for a living person
+    info["kind"] = kind = person.clarify_kind(request, who, kind)
     ctx.step_info = info
     flag = getattr(ctx, "web_ok", None)
     web_ok = getattr(ctx, "search", None) is not None if flag is None else bool(flag)
@@ -438,22 +525,25 @@ def _miss(ctx, lang: str, name: str, asked: str, *, suggest: dict | None = None,
     # no web search for this turn: say so calmly and accurately (never « je n'ai pas accès à un moteur de
     # recherche », a self-deprecation), and offer what Bird can do with more context
     agent_off = flag is False and getattr(ctx, "search", None) is not None  # configured, not for this agent
+    ask = person.clarify(request, lang, who, kind)
     if en:
         why = "web search is not turned on for this agent" if agent_off else "web search is not available right now"
+        then = (f"with some context ({ask}) you can look up their company in the business register or help write a "
+                "message" if kind == "person" else f"ask for {ask}")  # fmt: skip
         return (f"{head} Say so calmly in one sentence (\"I found no public entry for {asked}, and {why}.\"), "
-                "without saying you have no access to a search engine; then offer a useful next step: with some "
-                "context (company, field, town) you can look up their company in the business register or help "
-                "write a message; invent nothing.")  # fmt: skip
+                f"without saying you have no access to a search engine; then offer a useful next step: {then}; cite "
+                "nothing; invent nothing.")  # fmt: skip
     why = "cet agent n'a pas la recherche web activée" if agent_off else \
         "la recherche web n'est pas disponible pour le moment"  # fmt: skip
+    then = (f"avec un contexte ({ask}), tu peux chercher sa société dans le registre des entreprises ou l'aider à "
+            "rédiger un message" if kind == "person" else f"demande de préciser {ask}")  # fmt: skip
     return (f"{head} Dis-le simplement et calmement, en une phrase (« Je n'ai pas trouvé de fiche publique sur "
             f"{asked}, et {why}. »), sans dire que tu n'as pas accès à un moteur de recherche ; puis propose une "
-            "suite utile : avec un contexte (entreprise, domaine, ville), tu peux chercher sa société dans le "
-            "registre des entreprises ou l'aider à rédiger un message ; n'invente rien.")  # fmt: skip
+            f"suite utile : {then} ; ne cite aucune source ; n'invente rien.")  # fmt: skip
 
 
 def _lookup(args: dict, ctx) -> str:
-    from birds.harness import person
+    from birds.harness import person, spelling
 
     lang = http.lang_of(ctx)
     name = " ".join(str(args.get("name") or "").split())[:80]
@@ -472,6 +562,7 @@ def _lookup(args: dict, ctx) -> str:
     summary = _summary(ctx, name, lang)
     hits: list[dict] = []
     corrected = False  # the title came from a spelling suggestion or from a hit that is not the name asked
+    fixed = ""
     if not _usable(summary):
         disamb = bool(summary) and summary.get("type") == "disambiguation"
         if disamb and person.first_name_only(name):  # « Arthur » alone: whose? never the legendary king's card
@@ -498,7 +589,8 @@ def _lookup(args: dict, ctx) -> str:
                 hits = []  # « Jean Dupontel » for « Jean Dupont » (a prefix match): another person, never her card
             # no hit, or a hit that is not the name asked (« victor hugot » matched a surname item): Wikipedia's
             # spelling suggestion
-            fixed = _spelled(ctx, name, lang)
+            # « Cherche « george brassen » … avec cette orthographe exacte » (the correction chip): never corrected again
+            fixed = "" if spelling.keeps(request, asked) else _spelled(ctx, name, lang)
             if shaped and near and not fixed and not person.same_name(asked, str(near.get("label") or "")):
                 return _miss(ctx, lang, name, asked, person_like=True,
                              suggest={"title": str(near.get("label") or ""), "description": _desc(near)})  # fmt: skip
@@ -512,15 +604,20 @@ def _lookup(args: dict, ctx) -> str:
         if not hits:
             return _miss(ctx, lang, name, asked)
         qid = str(hits[0]["id"])
-        ent = _entities(ctx, [qid], "claims|labels|descriptions|sitelinks", lang).get(qid) or {}
+        reach = corrected or not person.same_name(asked, name)  # a correction: its fame is read on the same answer
+        ent = _entities(ctx, [qid], "claims|labels|descriptions|sitelinks", lang, all_sites=reach).get(qid) or {}
         site = (ent.get("sitelinks") or {}).get(f"{lang}wiki") or {}
         summary = _summary(ctx, site["title"], lang) if site.get("title") else None
         summary = summary or {"title": _label(ent, lang) or name,
                               "description": http.clean(((ent.get("descriptions") or {}).get(lang) or {}).get("value"))}  # fmt: skip
     else:
         qid = str(summary["wikibase_item"])
+        # a name changed on the way (a correction) also asks how many Wikipedias read the item (spelling.famous), on
+        # the same request: no second Wikidata round trip (review of 04/12/2026)
+        reach = corrected or not person.same_name(asked, name)
         try:
-            ent = _entities(ctx, [qid], "claims|labels|descriptions", lang).get(qid) or {}
+            ent = _entities(ctx, [qid], "claims|labels|descriptions" + ("|sitelinks" if reach else ""), lang,
+                            all_sites=reach).get(qid) or {}  # fmt: skip
         except ToolError:  # Wikidata busy (429) or down: the Wikipedia summary alone still makes a card
             ent = {}
     title = str(summary.get("title") or name)
@@ -528,10 +625,22 @@ def _lookup(args: dict, ctx) -> str:
     # the name asked reached this page by itself (Wikipedia's own redirect: « Einstein » → « Albert Einstein »), or
     # it was changed on the way (a spelling suggestion, the model's correction of the user's words)
     changed = corrected or not person.same_name(asked, name)
-    if human and changed and not person.same_name(asked, title):
+    respelt = changed and not person.same_name(asked, title)  # the card bears another spelling than the user's
+    if human and respelt and not _typo_of_famous(ctx, asked, fixed or name, title, qid, summary, words, ent):
         # a person: a different name (Wikipedia's suggestion, the model's correction, a near hit) is a suggestion,
-        # never the card of the answer (live 02/12/2026: « Arthur Dubrou » became « arthur du roi »)
-        return _miss(ctx, lang, name, asked, person_like=True,
+        # never the card of the answer (live 02/12/2026: « Arthur Dubrou » became « arthur du roi »); a near typo
+        # of a famous name is the exception (live 04/12/2026: « george brassen » is Georges Brassens)
+        # the person the name is near to died (Wikidata's date of death, else the summary's dates): « son époque »;
+        # not when the user's own words describe someone else (« plombier à Lyon »)
+        gone = not words and ("P570" in (ent.get("claims") or {}) if ent else bool(person.kind_hint(
+            " ".join(str(summary.get(k) or "") for k in ("description", "extract")), True)))  # fmt: skip
+        return _miss(ctx, lang, name, asked, person_like=True, kind="person_past" if gone else "",
+                     suggest={"title": title, "description": http.clean(summary.get("description"), 120)})  # fmt: skip
+    if not human and corrected and getattr(ctx, "respelt_by", "") == "variant" and not _fits(words, summary):
+        # a thing, not a person, found only by adding or taking away a final « s » (« Lydias » → « Lydia »): no
+        # word from Wikipedia and no fame check, so the card is shown only when the user's own context words are on
+        # the page; else it is a « Vouliez-vous dire … ? » question (review of 04/12/2026)
+        return _miss(ctx, lang, name, asked,
                      suggest={"title": title, "description": http.clean(summary.get("description"), 120)})  # fmt: skip
     kind = _kind(ent) if ent else "other"
     ids = []
@@ -561,17 +670,28 @@ def _lookup(args: dict, ctx) -> str:
         "license": WP_LICENSE, "data_license": WD_LICENSE,
     }  # fmt: skip
     if not (extract or facts):  # an empty entry answers nothing: the same way as no entry (the web)
-        return _miss(ctx, lang, name, _asked(name, ctx), person_like=kind == "human", empty=True)
+        return _miss(ctx, lang, name, _asked(name, ctx), person_like=kind == "human", empty=True,
+                     kind="" if kind in ("human", "other") else kind)
+    if respelt:  # « george brassen » → « Georges Brassens »: the card and the answer say it, lightly
+        w["corrected"] = {"from": http.clean(asked, 80)}
     ctx.step_info = {"widget": w, "label": "Wikipédia / Wikidata", "found": 1}
+    if respelt:
+        ctx.step_info["corrected"] = {"from": asked, "to": w["title"]}
+        ctx.spelling = {"from": asked, "to": w["title"]}  # a later web search this turn tries the corrected form
     n_src = http.cite(ctx, page or wd_url)
     lines = "; ".join(f"{f['label']} : {f['value']}" + (f" ({f['date']})" if f["date"] else "") for f in facts)
+    fixed_fr = (f"\nOrthographe corrigée : l'utilisateur a écrit « {asked} ». Nomme « {w['title']} » en le disant "
+                f"en passant, une seule fois (« {w['title']} (orthographe corrigée) »), sans insister."
+                if respelt else "")  # fmt: skip
+    fixed_en = (f"\nSpelling corrected: the user wrote '{asked}'. Name '{w['title']}' and say it in passing, once "
+                f"('{w['title']} (spelling corrected)'), without dwelling on it." if respelt else "")  # fmt: skip
     if lang == "fr":
-        return (f"Fiche « {w['title']} »" + (f" — {w['description']}" if w["description"] else "") + "."
+        return (f"Fiche « {w['title']} »" + (f" — {w['description']}" if w["description"] else "") + "." + fixed_fr
                 + (f" Résumé Wikipédia : {extract}" if extract else "")
                 + (f"\nFaits Wikidata : {lines}." if lines else "") + "\nUne fiche est "
                 "affichée sous ta réponse (résumé, image, faits, sources) : réponds en 2 ou 3 phrases à partir de ces "
                 f"éléments seulement, sans tout recopier. Source à citer : [{n_src}].")  # fmt: skip
-    return (f"Entry '{w['title']}'" + (f" — {w['description']}" if w["description"] else "") + "."
+    return (f"Entry '{w['title']}'" + (f" — {w['description']}" if w["description"] else "") + "." + fixed_en
             + (f" Wikipedia summary: {extract}" if extract else "")
             + (f"\nWikidata facts: {lines}." if lines else "") + "\nA card is shown under your "
             "answer (summary, picture, facts, sources): answer in 2 or 3 sentences from these facts only, without "
