@@ -78,6 +78,9 @@ def answer(tool: str, widgets: list[dict], charts: list[dict], info: dict, lang:
     en = next((x for x in widgets if x.get("type") == "energy"), None)
     if tool == "energy_now" and en is not None:  # the electricity mix now (tools/opendata/energy.py)
         return _energy(en, lang), {en["source"]["url"]: en["source"]["label"]}
+    dm = next((x for x in widgets if x.get("type") == "demarche"), None)
+    if tool == "find_demarche" and dm is not None:  # « Vos droits et démarches » (tools/opendata/demarches.py)
+        return _demarche(dm, lang), {dm["source"]["url"]: dm["source"]["label"]}
     r = next((x for x in widgets if x.get("type") == "route"), None)
     if tool == "route_travel" and r is not None:  # road routes (tools/opendata/route.py)
         return _route(r, lang), {r["source"]["url"]: r["source"]["label"]}
@@ -500,6 +503,23 @@ def _energy(w: dict, lang: str) -> str:
         return head + _t(lang, " Aucune heure nettement plus verte n'est estimée sur cette période.",
                          " No clearly greener hour is estimated over this period.")
     return head
+
+
+def _demarche(w: dict, lang: str) -> str:
+    """The fiche as the card shows it: its title, the situation picked, how many sections, its form, its date."""
+    sits = w.get("situations") or [{}]
+    s = sits[w.get("selected") or 0] if (w.get("selected") or 0) < len(sits) else sits[0]
+    n = len(s.get("steps") or [])
+    form = next((c["num"] for c in w.get("cerfa") or [] if c.get("num")), "")
+    case = f" ({s['title']})" if s.get("title") else ""
+    upd = _day(w["updated"], lang) if w.get("updated") else ""
+    return _t(
+        lang,
+        f"Voici la fiche officielle de Service-Public.gouv.fr « **{w['title']}** »{case} [1] : {n} étape(s) détaillée(s)"
+        + (f", le formulaire cerfa n° {form}" if form else "") + (f", mise à jour le {upd}" if upd else "") + ".",
+        f"Here is the official Service-Public.gouv.fr fiche « **{w['title']}** »{case} [1]: {n} section(s) in detail"
+        + (f", form cerfa no. {form}" if form else "") + (f", updated on {upd}" if upd else "") + ".",
+    )
 
 
 def _identifier(w: dict, lang: str) -> str:

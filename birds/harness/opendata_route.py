@@ -120,6 +120,10 @@ def ground(call, text: str, context: str) -> str:
         c = str(a.get("commune", ""))
         # « eau potable à st malo » → « Saint-Malo »: the name the user wrote, or the one the parser reads there
         return "" if _grounded(c, src) or fold_eq(c, commune_in(src)) else "commune not in the user's words"
+    if call.tool == "find_demarche":  # the need in the user's words (demarches_intents.py)
+        from birds.harness.demarches_intents import grounded as demarche_grounded
+
+        return "" if demarche_grounded(str(a.get("query", "")), src) else "need not in the user's words"
     if call.tool == "get_brief":  # the morning brief (brief_intents.py): a town only when the user named it
         from birds.harness.brief_intents import ground as ground_brief
 
@@ -379,6 +383,10 @@ def veto_reason(call, text: str) -> str:
         from birds.harness.energy_intents import veto as energy_veto
 
         return energy_veto(t)
+    if call.tool == "find_demarche":  # writing, opinions, figures, another country (demarches_intents.py)
+        from birds.harness.demarches_intents import veto as demarche_veto
+
+        return demarche_veto(t)
     if call.tool == "get_brief":  # a brief to write, a debrief, a brief on a topic (brief_intents.py)
         from birds.harness.brief_intents import veto as veto_brief
 

@@ -21,6 +21,16 @@ const DEBOUNCE_MS = 2000;
 // runningIds(), currentId(), settings() {reflexion, agent, brief_city, footprint}, applySettings(obj)
 let hooks = {};
 export const setWorkspaceHooks = (value) => (hooks = value || {});
+/** « Projets » (projects.js) follows the same sync: called after each pull, and after a sign-out ({remove}). */
+export const pullListeners = new Set();
+export const signOutListeners = new Set();
+/** The epoch moved or the sync stopped (keepHere): the synced copies stay on this device, unlinked. */
+export const keepListeners = new Set();
+/** Other things made on this device that join the account only with the person's yes, asked with the conversations
+ * (step 2): {ready(): Promise (their pull), count(): n, note(nConvs): line, add(nConvs): button | null, settle(yes)}. */
+export const adoptProviders = new Set();
+const adoptExtra = () => [...adoptProviders].reduce((n, p) => n + (p.count() || 0), 0);
+const adoptPending = () => !!ws.adopt && (ws.adopt.length > 0 || adoptExtra() > 0);
 
 const ws = {
   account: null, // {email, tier}
@@ -138,6 +148,7 @@ function keepHere() {
   }).filter(Boolean);
   if (n) hooks.saveIndex?.();
   ws.stopped = true;
+  for (const fn of keepListeners) fn({ owner: ws.owner });
 }
 
 /** Sign-out of a synced account: the sheet with « Retirer mes conversations synchronisées de cet appareil » (ticked
@@ -169,6 +180,7 @@ export function signingOut() {
 /** After the sign-out: the synced bodies leave this device when asked (the device-only ones always stay). */
 export function signedOut(remove) {
   const synced = !!ws.info?.sync?.on;
+  const oldOwner = ws.owner;
   if (remove && ws.owner) {
     for (const e of state.convs) if (e.own === ws.owner) store.set(`bird.conv.${e.id}`, null);
     state.convs = state.convs.filter((e) => e.own !== ws.owner);
@@ -179,6 +191,7 @@ export function signedOut(remove) {
   for (const timer of ws.timers.values()) clearTimeout(timer);
   ws.timers.clear();
   Object.assign(ws, { account: null, info: null, owner: "", st: null, memory: null, stopped: false, deviceCustom: null });
+  for (const fn of signOutListeners) fn({ remove, owner: oldOwner });
   state.wsOwner = "";
   if (remove && synced && state.prefs.custom) {
     // the custom instructions followed the account (they are on it): they leave a shared computer with it
@@ -220,6 +233,7 @@ export function pull() {
   })().finally(() => {
     pulling = null;
     paintSync();
+    for (const fn of pullListeners) fn();
   });
   return pulling;
 }
@@ -369,7 +383,7 @@ async function sendOne(id) {
   if (op === "flags") {
     const r = await api(`/api/workspace/convs/${encodeURIComponent(id)}/flags`, {
       method: "PATCH",
-      body: { pin: entry.pin || null, arch: entry.arch || null, title: entry.title || "", at: entry.flagsAt || Date.now() },
+      body: { pin: entry.pin || null, arch: entry.arch || null, title: entry.title || "", project: entry.project || "", at: entry.flagsAt || Date.now() },
     });
     if (r.ok) entry.rev = r.data.rev;
     store.set("bird.convs", JSON.stringify(state.convs));
@@ -460,7 +474,9 @@ async function firstPull() {
   await pullSettings();
   const local = state.convs.filter((e) => !e.own && !e.device && store.get(`bird.conv.${e.id}`));
   const mine = local.filter((e) => eligibleEntry(e, hooks.loadConv?.(e.id)));
-  if (mine.length && !ws.st.adoptAsked) offerAdoption(mine);
+  await Promise.all([...adoptProviders].map((p) => p.ready?.().catch(() => null)));
+  const convs = ws.st.adoptAsked ? [] : mine;
+  if (convs.length || adoptExtra()) offerAdoption(convs);
   push();
 }
 
@@ -520,10 +536,17 @@ function offerAdoption(list) {
   if (!$("ws-consent")?.open) openConsent({ step: 2 });
 }
 
+/** Something made on this device while syncing (a project imported from a file): the same question, now. */
+export function askAdoption() {
+  if (!syncOn() || ws.adopt || !adoptExtra()) return;
+  offerAdoption([]);
+}
+
 async function adopt(yes) {
   const list = ws.adopt || [];
   ws.adopt = null;
-  ws.st.adoptAsked = true;
+  if (list.length) ws.st.adoptAsked = true;
+  for (const p of adoptProviders) p.settle(yes);
   for (const e of list) {
     const entry = state.convs.find((x) => x.id === e.id);
     if (!entry) continue;
@@ -535,7 +558,7 @@ async function adopt(yes) {
   store.set("bird.convs", JSON.stringify(state.convs));
   saveState();
   hooks.renderSidebar?.();
-  if (yes) {
+  if (yes && list.length) {
     push();
     moveStudio();
   }
@@ -608,21 +631,24 @@ export function openConsent({ step = 1 } = {}) {
 function paintConsent(step) {
   const dlg = $("ws-consent");
   if (!dlg) return;
-  if (step === 2 && ws.adopt?.length) {
+  if (step === 2 && adoptPending()) {
     const n = ws.adopt.length;
-    const k = (store.json("bird.studio.v1", null)?.agents || []).length;
+    const k = n ? (store.json("bird.studio.v1", null)?.agents || []).length : 0;
+    const extra = [...adoptProviders].filter((p) => p.count() > 0);
+    const addLabel = n ? t(n === 1 ? "ws.step2.add.one" : "ws.step2.add", { n }) : extra[0]?.add(n);
     dlg.replaceChildren(
       h(
         "div",
         { class: "ws-card" },
         h("div", { class: "ws-grip", "aria-hidden": "true" }),
-        h("h2", { id: "ws-consent-title", class: "ws-title", text: t("ws.step2.title") }),
-        h("p", { class: "ws-body", text: t(n === 1 ? "ws.step2.body.one" : "ws.step2.body", { n }) }),
+        h("h2", { id: "ws-consent-title", class: "ws-title", text: t(n ? "ws.step2.title" : "ws.step2.title.other") }),
+        n ? h("p", { class: "ws-body", text: t(n === 1 ? "ws.step2.body.one" : "ws.step2.body", { n }) }) : null,
+        ...extra.map((p) => h("p", { class: "ws-body", "data-adopt": "extra", text: p.note(n) })),
         k ? h("p", { class: "ws-body", text: t("ws.step2.agents", { k }) }) : null,
         h(
           "div",
           { class: "ws-actions ws-actions-col" },
-          button("btn-primary", "", t(n === 1 ? "ws.step2.add.one" : "ws.step2.add", { n }), () => (adopt(true), dlg.close()), { "data-ws-focus": "", "data-act": "ws-adopt" }),
+          button("btn-primary", "", addLabel, () => (adopt(true), dlg.close()), { "data-ws-focus": "", "data-act": "ws-adopt" }),
           button("btn-outline", "", t("ws.step2.keep"), () => (adopt(false), dlg.close()), { "data-act": "ws-keep" }),
         ),
       ),
@@ -726,7 +752,7 @@ async function answer(kind, value) {
     saveState();
     watch();
     firstPull().then(() => {
-      if (ws.adopt?.length) {
+      if (adoptPending()) {
         if ($("ws-consent")?.open) paintConsent(left ? 1 : 2);
         else openConsent({ step: 2 });
       }
@@ -737,7 +763,7 @@ async function answer(kind, value) {
     const view = () => ($("ws-consent")?.open && $("ws-consent").close(), document.dispatchEvent(new CustomEvent("bird:settings", { detail: "settings-memory" })));
     toast(t("ws.announce.mem"), "ok", { ms: 8000, action: { label: t("ws.view"), run: view } });
   }
-  if (!left && !ws.adopt?.length) {
+  if (!left && !adoptPending()) {
     setTimeout(() => {
       if ($("ws-consent")?.open) $("ws-consent").close();
       // the first day (docs/PERSONALIZATION.md § J0): « Faisons connaissance », two taps, once

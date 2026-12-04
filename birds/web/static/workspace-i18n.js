@@ -46,6 +46,7 @@ export const WORKSPACE_STRINGS = {
     "ws.announce.on": "Synchronisation activée. Vos conversations arrivent.",
     "ws.announce.mem": "Mémoire activée. Bird proposera ses premiers repères après quelques échanges.",
     "ws.step2.title": "Et les conversations de cet appareil ?",
+    "ws.step2.title.other": "Et ce que vous avez créé sur cet appareil ?",
     "ws.step2.body": "Vous avez {n} conversations sur cet appareil. Les retrouver aussi sur vos autres appareils ?",
     "ws.step2.body.one": "Vous avez 1 conversation sur cet appareil. La retrouver aussi sur vos autres appareils ?",
     "ws.step2.agents": "… et vos {k} agents du Studio.",
@@ -89,7 +90,7 @@ export const WORKSPACE_STRINGS = {
     "ws.export.partial": "Export incomplet : le service n'a pas répondu jusqu'au bout. Réessayez dans un instant.",
     "ws.wipe": "Effacer mes conversations synchronisées",
     "ws.wipe.ask":
-      "Les copies sur nos serveurs sont effacées et la synchronisation s'arrête. Les conversations déjà sur cet appareil y restent.",
+      "Les copies sur nos serveurs, conversations et projets, sont effacées et la synchronisation s'arrête. Ce qui est déjà sur cet appareil y reste ; vos projets rejoindront votre compte seulement si vous le redemandez.",
     "ws.wipe.go": "Effacer",
     "ws.wipe.done": "Copies du serveur effacées. La synchronisation est arrêtée.",
     "ws.err": "Le serveur ne répond pas pour le moment. Réessayez dans un instant.",
@@ -200,6 +201,7 @@ export const WORKSPACE_STRINGS = {
     "ws.announce.on": "Sync is on. Your conversations are on their way.",
     "ws.announce.mem": "Memory on. Bird will suggest its first notes after a few chats.",
     "ws.step2.title": "And the conversations on this device?",
+    "ws.step2.title.other": "And what you made on this device?",
     "ws.step2.body": "You have {n} conversations on this device. Find them on your other devices too?",
     "ws.step2.body.one": "You have 1 conversation on this device. Find it on your other devices too?",
     "ws.step2.agents": "… and your {k} Studio agents.",
@@ -241,7 +243,7 @@ export const WORKSPACE_STRINGS = {
     "ws.export.partial": "Incomplete export: the service stopped answering midway. Try again in a moment.",
     "ws.wipe": "Erase my synced conversations",
     "ws.wipe.ask":
-      "The copies on our servers are erased and sync stops. The conversations already on this device stay here.",
+      "The copies on our servers, conversations and projects, are erased and sync stops. What is already on this device stays here; your projects join your account again only if you ask.",
     "ws.wipe.go": "Erase",
     "ws.wipe.done": "Server copies erased. Sync is off.",
     "ws.err": "The server is not answering right now. Try again in a moment.",

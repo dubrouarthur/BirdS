@@ -38,6 +38,7 @@ mode sécurisé : rien ne change, le module ne fait rien.
 | Conversations temporaires | **Jamais** (le serveur refuse aussi `temp` / `device`) |
 | Conversations dont un tour vient de Bird local ou d'un point d'accès personnel | **Jamais** (`device: true`, icône « Sur cet appareil seulement ») |
 | Page servie par Bird local / mode sécurisé | **Jamais** (`/api/health` y annonce `workspace: {sync: false, memory: false}`) |
+| Projets (nom, icône, couleur, consignes, fichiers texte ; appartenance des conversations dans la `meta` scellée) | Oui, chiffrés, table `bird.ws_projects` (`0013_projects.sql`, `docs/PROJECTS.md`) ; leurs PDF et fichiers bureautiques restent sur l'appareil |
 | Agents du Studio | Déjà côté serveur pour un compte ; ceux du navigateur sont transférés à l'étape 2 (jetons MCP à retaper) |
 
 Choix par défaut à confirmer par le propriétaire : une conversation Bird local n'est jamais synchronisée (CLAUDE.md

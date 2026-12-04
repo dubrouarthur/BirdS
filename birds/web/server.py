@@ -297,6 +297,18 @@ class HintsIn(BaseModel):
 PersonalIn.model_rebuild()
 
 
+class ProjectIn(BaseModel):
+    """« Projets » (docs/PROJECTS.md): the project this conversation belongs to, its name, its instructions and the
+    names of its files (their content travels as attachments, under the same limits). The person's words, quoted in
+    their own block by birds.harness.personal.project_block, never Bird's rules."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    name: str = Field(default="", max_length=80)
+    instructions: str = Field(default="", max_length=4000)
+    files: list[Annotated[str, Field(max_length=160)]] = Field(default_factory=list, max_length=8)
+
+
 class ChatBody(BaseModel):
     messages: list[Message] = Field(min_length=1)
     thinking: bool = False
@@ -322,6 +334,7 @@ class ChatBody(BaseModel):
     canvas: dict | None = None  # the artifact open in the canvas ({aid, version, doc, target}): see canvas_web
     home: HomeIn | None = None  # the morning brief's place: « Ma ville », or a position rounded to ≈ 1 km (HomeIn)
     personal: PersonalIn | None = None  # « Instructions personnalisées », when the person turned them on
+    project: ProjectIn | None = None  # « Projets »: the conversation's project (never in a temporary chat)
     studio: dict | None = None  # a Bird AI Studio agent for this turn (birds/web/studio/spec.clean_payload)
     # the memo of repeated questions (birds/harness/answer_cache.py): the page says whether the chat is temporary
     # (absent: an older page, never written to the memo) and whether this is « Régénérer » (the memo is not read)
@@ -901,6 +914,10 @@ def create_app(
             pass  # same-origin images: "private, max-age=86400" set by birds.web.mapimg
         elif path.startswith("/api/"):
             response.headers["Cache-Control"] = "no-store"
+        if path.startswith("/s/"):  # a shared conversation's public page: no frame at all (birds/web/share.py)
+            from .share import SHARE_CSP
+
+            response.headers["Content-Security-Policy"] = SHARE_CSP
         if path == "/canvas/frame":
             from .canvas_web import frame_headers
 
@@ -1239,6 +1256,8 @@ def create_app(
             # the synced workspace and the memory offered on this deployment (docs/SYNC.md); never on Bird local
             "workspace": app.state.workspace.deploy() if hasattr(app.state, "workspace") and
             getattr(app.state, "bird_local", None) is None else {"sync": False, "memory": False},
+            # « Lien de partage » offered on this deployment (the person's own right: GET /api/share/state)
+            "share": bool(getattr(app.state, "share", None) and app.state.share.deploy(app)),
             "auth": sso.public(),  # how a person signs in: {"email": bool, "sso": ["google", "azure"]}
             "images": bool(getattr(shown, "images", False)),
             "site_url": "/a-propos/" if (SITE_DIR / "index.html").is_file() else None,
@@ -1682,7 +1701,8 @@ def create_app(
         eligible, why = answer_cache.eligibility(
             hosted=True, first=first, attachments=len(body.attachments), images=len(body.images),
             canvas=canvas_in is not None or body.canvas is not None,
-            personal=body.personal is not None or body.redo is not None,  # a « Refaire autrement » version: never shared
+            # a « Refaire autrement » version: never shared; « Projets »: the person's own words too
+            personal=body.personal is not None or body.redo is not None or body.project is not None,
             home=body.home is not None, agent=body.agent, plan=agent_plan is not None or agent_slice is not None,
             resume=resume is not None, studio=studio_in is not None, temporary=body.temporary, fresh=body.fresh,
             confirm=bool(body.approved or body.denied),
@@ -1705,6 +1725,12 @@ def create_app(
                                        backend=server, enabled=accounts.enabled),
         same_origin=same_origin, api_error=ApiError,
     )  # fmt: skip
+    # « Lien de partage » (birds/web/share.py, docs/SHARE.md): off unless BIRD_SHARE, never on Bird local's own page
+    from . import share as share_mod
+
+    share_mod.register(app, share_mod.config_from(s, store=getattr(app.state, "share_store", None),
+                                                  enabled=accounts.enabled),
+                       same_origin=same_origin, client_ip=client_ip)  # fmt: skip
 
     @app.post("/api/chat")
     async def chat(body: ChatBody, request: Request) -> StreamingResponse:
@@ -1757,6 +1783,7 @@ def create_app(
         total = sum(len(m.content) for m in body.messages) + sum(len(a.content) for a in texts)
         total += sum(len(k) + len(v) for a in body.attachments for k, v in (a.ocr or {}).items())
         total += len(body.personal.about) + len(body.personal.style) if body.personal else 0
+        total += len(body.project.instructions) if body.project else 0
         if total > s.max_request_chars:
             raise ApiError(413, "request_too_large", "the conversation is too long: start a new one")
         if body.approved and body.denied:
@@ -1937,6 +1964,10 @@ def create_app(
                               signed_in=someone is not None and accounts.enabled,
                               studio=studio_in is not None)  # fmt: skip
         personal_in, pref_candidate = g["personal"], g["candidate"]
+        # « Projets »: the project's instructions are context the person set for the whole project, not a
+        # personalization: « Pas cette fois » keeps them; a temporary chat never belongs to a project
+        if body.project is not None and not (body.temp or body.temporary is True):
+            personal_in = {**(personal_in or {"about": "", "style": ""}), "project": body.project.model_dump()}
         remember_of = getattr(app.state, "workspace_remember", None)
         if remember_of is not None and g["notes"]:
             notes, _rev = await asyncio.to_thread(remember_of, someone, body.mem_rev)
@@ -2093,6 +2124,9 @@ def create_app(
             thread = threading.Thread(target=worker, name="bird-chat", daemon=True)
             thread.start()
             charged_a, failed, answered, started, refunded = q_a, False, False, False, False
+            # « Lien de partage »: each answer and its receipt signed for the words this page sent (share.py)
+            sig_ring = getattr(getattr(app.state, "share", None), "ring", None)
+            asked = next((m.content for m in reversed(body.messages) if m.role == "user"), "")
 
             def refund() -> tuple[int, int] | None:
                 """What this turn gives back: a turn that failed on the server costs nothing; a mission is counted
@@ -2132,7 +2166,7 @@ def create_app(
                         elif sum(1 for m in body.messages if m.role == "user") == 1:
                             # an admitted first turn: one title call with the hosted model (POST /api/title)
                             event = {**event, "title_ticket": title_ticket()}
-                    yield _sse(apply_carbon(event, s.grid_intensity))
+                    yield _sse(share_mod.signed_event(sig_ring, apply_carbon(event, s.grid_intensity), asked))
                     failed, answered = failed or kind == "error", answered or kind == "answer"
                     started = started or kind == "agent_start"
                     if kind == "agent_start" and qp is not None and qp.agent and not charged_a and not q_next:
@@ -2205,7 +2239,8 @@ def create_app(
     @app.exception_handler(404)
     async def not_found(request: Request, exc: Exception) -> JSONResponse:
         detail = getattr(exc, "detail", None)
-        if request.url.path.startswith("/api/workspace") and isinstance(detail, dict):  # « sync_off », « memory_off »
+        # « sync_off », « memory_off », « share_off », « expired »: the page says which
+        if request.url.path.startswith(("/api/workspace", "/api/share", "/api/s/")) and isinstance(detail, dict):
             return JSONResponse({"detail": detail}, status_code=404)
         return JSONResponse({"detail": {"code": "not_found", "message": "not found"}}, status_code=404)
 

@@ -1,0 +1,59 @@
+# Migrations en attente (base de production)
+
+Ce que le propriétaire doit **relire puis appliquer lui-même** sur la base Supabase de production après la fusion de
+`merge/next3` (« Vos droits et démarches », « Lien de partage », « Projets »). Aucune de ces migrations n'a été
+appliquée en production : elles ont été vérifiées uniquement sur un Postgres 16 local jetable.
+
+Les migrations `0001` à `0011` sont supposées déjà en place. Si ce n'est pas le cas, les appliquer d'abord, dans
+l'ordre des numéros.
+
+## À appliquer, dans cet ordre
+
+| Ordre | Fichier | Ce qu'il fait |
+|---|---|---|
+| 1 | `deploy/supabase/migrations/0012_share_links.sql` | « Lien de partage » : tables `bird.share_links` (instantané scellé AES-256-GCM par le serveur, titre compris ; id aléatoire de 128 bits, expiration, compteur de vues) et `bird.share_daily` (plafond de liens par jour). RLS activée, **aucune politique**, `revoke all` pour `anon` et `authenticated`. Point d'entrée unique `public.bird_share(op, uid, args)` (`security definer`, `search_path` vide), exécutable par `service_role` seul ; opérations `create`, `list`, `get`, `revoke`, `revoke_all`, `revoke_conv`, `kill`. |
+| 2 | `deploy/supabase/migrations/0013_projects.sql` | « Projets » : table `bird.ws_projects` (corps scellé par le serveur, révision, horodatage client, pierres tombales gardées 90 jours). RLS activée, aucune politique, `revoke all` pour les rôles clients. Point d'entrée `public.bird_projects(op, uid, args)` (`service_role` seul ; `proj_list`, `proj_get`, `proj_put`, `proj_delete`, `proj_wipe`, `proj_rekey_page`, `proj_rekey_put`). **Redéfinit `public.bird_forget`** : la version de `0009` plus l'effacement des projets et des liens de partage (chaque table testée par `to_regclass`, donc sans erreur si `0012` manque). |
+
+Pourquoi deux numéros : les deux branches avaient chacune créé une migration `0012` (`0012_share_links.sql` et
+`0012_projects.sql`, fichiers différents, même numéro). À la fusion, « Projets » est devenu `0013_projects.sql` ;
+aucun contenu n'a été retiré, seul `bird_forget` efface en plus les liens de partage.
+
+Les deux fichiers sont idempotents (`create … if not exists`, `create or replace function`) : les rejouer ne change
+rien. Ils n'ont pas de dépendance l'un envers l'autre, mais `0013` doit passer **après** `0012` pour que la dernière
+version de `bird_forget` soit la sienne.
+
+## Vérifications faites (Postgres 16 local, jamais la production)
+
+- `0001` → `0013` appliquées dans l'ordre sur une base vierge, puis **une seconde fois** : aucune erreur.
+- `deploy/supabase/smoke/0012_share_links_smoke.sql` : toutes les vérifications passent.
+- `deploy/supabase/smoke/0013_projects_smoke.sql` (nouveau) : écriture, lecture, dernière écriture gagnante, quota,
+  cloisonnement entre deux personnes, pierre tombale, page de rechiffrement, `bird_forget` qui efface projets **et**
+  liens de partage, RLS active sans politique, aucun droit pour `anon` / `authenticated`. Tout dans une transaction
+  annulée à la fin.
+- `0013` appliquée seule (sans `0012`) : `bird_forget` fonctionne.
+
+Pour rejouer : préparer un Postgres jetable comme indiqué en tête de `0012_share_links_smoke.sql`, appliquer les
+migrations dans l'ordre, puis les deux fichiers de `deploy/supabase/smoke/`.
+
+## Ce qui se passe tant que rien n'est appliqué
+
+- **Lien de partage** : désactivé par défaut (`BIRD_SHARE=0`) : bouton masqué, routes `404 share_off`, page d'un lien
+  « indisponible ». Ne pas passer `BIRD_SHARE` à `owner` puis `1` avant d'avoir appliqué `0012` : sans la table, la
+  création d'un lien répondrait `502 store_error` (message clair dans l'interface, jamais de 500).
+  Mise en service complète : `docs/SHARE.md`, section « Mise en service ».
+- **Projets** : la fonction marche entièrement dans le navigateur (sans compte, Bird local, mode non synchronisé).
+  Pour une personne en espace synchronisé, l'envoi des projets échoue proprement (`502 store_error`) : le navigateur
+  garde ses projets et réessaie plus tard, rien n'est perdu ; « Effacer mes conversations synchronisées » efface
+  bien les conversations et le dit (`tests/test_projects.py`). Les projets suivent la personne d'un appareil à
+  l'autre dès que `0013` est appliquée.
+- **Vos droits et démarches** : **aucune migration SQL**. Le module `find_demarche` reste masqué (retiré des outils
+  offerts au modèle) tant que l'index DILA n'est pas importé : `scripts/demarches_import.py` (hebdomadaire, côté
+  serveur, par le garde d'egress). Rien à faire en base.
+
+## Après application
+
+1. `0012` puis `0013` appliquées en production par le propriétaire (SQL Editor ou `supabase db push`).
+2. Lancer les deux fichiers de `deploy/supabase/smoke/` **sur une base de test**, jamais en production (ils insèrent
+   puis annulent des lignes dans `auth.users`).
+3. `BIRD_SHARE=owner` pour tester avec les comptes administrateurs, puis `BIRD_SHARE=1`.
+4. Effacer ce fichier, ou le vider, une fois les deux migrations en place.

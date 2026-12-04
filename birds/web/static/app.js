@@ -96,6 +96,32 @@ import { foldersShown, loadFolders, renderFoldersChip } from "./folders.js"; // 
 import { loadAgentMode, saveAgentMode } from "./agent-mode.js"; // Mode Agent: Auto by default; Activé for this session only
 import * as pz from "./personal.js"; // custom instructions, temporary chat, pin / archive, read aloud
 import * as wsp from "./workspace.js"; // the synced workspace and the memory (signed in, with the person's yes)
+// « Projets » (projects.js: conversations, instructions and files grouped, docs/PROJECTS.md) come right after the first
+// screen, with import() like the conversation's modules (tests/test_lot3.py): `prj` is null until then, and what
+// shows projects is drawn again when they are here (projects())
+let prj = null;
+let prjAsk = null;
+let projectHooks = {};
+function projects() {
+  prjAsk ||= import("./projects.js").then(
+    (m) => {
+      prj = m;
+      m.setProjectHooks(projectHooks);
+      // the conversation restored before they came (init, loadConv) follows its index entry too: a sync may have
+      // moved it into a project or out of one since its stored copy was written
+      if (state.conv) m.reconcile(state.conv);
+      renderSidebar();
+      updateTop();
+      m.pull(); // the account's projects, when the sync is on (its first pull may have gone before they were here)
+      return m;
+    },
+    (err) => {
+      prjAsk = null; // asked again at the next need
+      throw err;
+    },
+  );
+  return prjAsk;
+}
 import { agentPlaceholder, initStudioPick, setStudioHooks, studioEvent, studioPayload, studioReady, syncPick, turnByline } from "./studio-pick.js"; // Bird AI Studio
 
 // ------------------------------------------------------------------ the conversation's modules, after the first screen
@@ -392,6 +418,7 @@ function saveConv(conv = state.conv) {
         : conv.turns.some((x) => (x.images || []).length)
           ? "image"
           : "",
+      ...(conv.project ? { project: conv.project } : {}), // « Projets »
     });
     state.convs = [entry, ...state.convs.filter((c) => c.id !== conv.id)];
     // while its answer is being written, a conversation's saves (a canvas version, an agent slice, a redraw) are
@@ -467,7 +494,7 @@ function loadConv(id) {
   if (!raw || !Array.isArray(raw.turns)) return null;
   raw.attachments = Array.isArray(raw.attachments) ? raw.attachments : [];
   raw.turns = loadTurns(raw.turns);
-  return raw;
+  return prj ? prj.reconcile(raw) : raw; // « Projets »: the index entry says which project (it follows the account)
 }
 
 /** Stored turns back in memory, their hidden versions included (a broken group is dropped, never half-shown). */
@@ -492,6 +519,7 @@ function loadTurns(list) {
                 ? { quotes: x.quotes.filter((q) => typeof q === "string" && q).slice(0, 3) }
                 : {}),
               ...(x.hidden ? { hidden: true } : {}),
+              ...(x.shared ? { shared: true } : {}), // copied from someone else's link (share.js): quoted, never replayed
               // asked from a workbook's Bird panel: the panel shows it again, the bubble names the range
               ...(x.scope?.kind === "workbook" && typeof x.scope.name === "string" && typeof x.scope.sheet === "string"
                 ? { scope: { kind: "workbook", name: x.scope.name.slice(0, 160), sheet: x.scope.sheet.slice(0, 64),
@@ -747,7 +775,11 @@ function renderSidebar() {
   delete document.documentElement.dataset.first; // theme.js's guess before this ran: the attributes above say it now
   // the title first, then the questions and answers (accents and case ignored); a match in the text shows its snippet
   const snippets = new Map();
+  // « Projets »: their conversations are listed on their page (a search finds them); before projects.js is here, every
+  // conversation that names a project waits for it (never listed, then moved away a moment later)
+  const inProjects = prj ? prj.knownIds() : { has: (id) => !!id };
   const items = state.convs.filter((c) => !c.arch && !(c.own && state.wsOwner && c.own !== state.wsOwner)).filter((c) => {
+    if (!q && c.project && inProjects.has(c.project)) return false;
     if (!q || findIn(c.title || "", q)) return true;
     const hit = findIn(searchText(c), q, 12);
     if (hit) snippets.set(c.id, hit);
@@ -758,9 +790,12 @@ function renderSidebar() {
     // ones points to them (« Archivées » in Réglages) instead of a bare « Aucun résultat »
     const arch = state.convs.filter((c) => c.arch);
     const archHits = q ? arch.filter((c) => findIn(c.title || "", q) || findIn(searchText(c), q, 12)).length : 0;
+    const projects = q ? null : prj?.sideSection();
     list.replaceChildren(
+      projects || "",
       h("p", {
         class: "side-empty",
+        hidden: !q && !arch.length && state.convs.some((c) => c.project && inProjects.has(c.project)),
         text: t(q ? "side.none" : arch.length ? "side.emptyActive" : "side.empty"),
       }),
       ...(archHits > 0 ? [h(
@@ -784,7 +819,7 @@ function renderSidebar() {
   const groups = pz.sideGroups(items, new Date().setHours(0, 0, 0, 0)); // « Épinglées » first, archived apart
   const row = (c) => {
     const title = c.title || t("side.untitled");
-    const current = state.conv?.id === c.id;
+    const current = state.conv?.id === c.id && state.view !== "project"; // a project's page: its own row is current
     if (renaming === c.id) {
       const input = h("input", {
         class: "rename",
@@ -938,11 +973,13 @@ function renderSidebar() {
             () => exportConv(c.id),
             { "data-conv-act": "export", role: "menuitem", tabindex: "-1" },
           ),
+          prj?.menuItem(c) || "", // « Déplacer vers un projet »
           ...pz.menuItems(c, (id) => {
             document.removeEventListener("pointerdown", convMenuOutside, true);
             menuFor = null;
             if (id) sideFocus = { id, what: "more" };
           }),
+          ...(V?.share.menuItems(c, () => closeConvMenu(false)) || []), // « Partager » (share.js)
           button(
             "btn-quiet btn-small btn-danger",
             "trash",
@@ -955,6 +992,7 @@ function renderSidebar() {
   };
   pz.syncArchivedLink();
   list.replaceChildren(
+    (!q && prj?.sideSection()) || "",
     ...groups
       .filter(([, g]) => g.length)
       .map(([label, g]) =>
@@ -978,6 +1016,7 @@ function renderSidebar() {
           : row?.querySelector(".conv-more");
     el?.focus({ preventScroll: true });
   }
+  prj?.decorate(list); // a conversation dragged onto a project (desktop)
 }
 
 function exportConv(id) {
@@ -1031,6 +1070,7 @@ function deleteConv(id, title) {
     if (state.convs.some((c) => c.id === id)) return;
     kept.drop(id);
     wsp.removed(id, entry); // the other devices delete it too
+    V?.share.forgetConvs([id]); // its public links stop opening too (share.js)
   }, 9000); // after « Annuler »
   toast(t("cx.side.deleted", { title }), "ok", {
     ms: 8000,
@@ -1062,13 +1102,16 @@ function deleteConv(id, title) {
 async function clearAll() {
   const ok = await cx.confirmDialog({
     title: t("cx.clear.title"),
-    text: wsp.syncing() ? `${t("cx.clear.text")} ${t("ws.clear.synced")}` : t("cx.clear.text"),
+    text: [t("cx.clear.text"), wsp.syncing() && t("ws.clear.synced"), prj?.liveProjects().length > 0 && t("prj.clear.keep")]
+      .filter(Boolean)
+      .join(" "), // « Projets » are not conversations: they stay, and the dialog says so
     ok: t("cx.clear.ok"),
     cancel: t("cx.clear.cancel"),
   });
   if (!ok) return;
   for (const r of running.values()) r.controller.abort();
   for (const c of state.convs) wsp.removed(c.id, c); // synced ones: deleted on the other devices too
+  V?.share.forgetConvs(state.convs.map((c) => c.id), { all: true }); // and every public link (share.js)
   for (const key of store.keys("bird.conv.")) store.set(key, null);
   for (const key of store.keys("bird.draft.")) store.set(key, null); // nor what was typed and not sent
   window.clearTimeout(draftTimer);
@@ -1194,7 +1237,7 @@ function showView(view, hash = VIEW_HASH[view]) {
   closeModelMenu(false);
   if (state.view === "studio" && view !== "studio") import("./studio.js").then((m) => m.leaveStudio()); // draft kept, test stopped
   state.view = view;
-  for (const name of ["chat", "footprint", "settings", "about", "studio", "api"])
+  for (const name of ["chat", "footprint", "settings", "about", "studio", "api", "project"])
     $(`view-${name}`).hidden = name !== view;
   $("dock").hidden = view !== "chat";
   $("btn-back").hidden = view === "chat";
@@ -1206,6 +1249,8 @@ function showView(view, hash = VIEW_HASH[view]) {
     import("./studio.js").then((m) => m.renderStudio(route)); // Bird AI Studio, on first need
   }
   if (view === "api") import("./api-console.js").then((m) => m.renderApiConsole()); // « Bird API », on first need
+  if (view === "project") prj?.renderPage(); // « Projets »: the project's page (only projects.js opens it)
+  if (view === "project" || document.querySelector(".prj-row.is-current")) renderSidebar(); // the current project's row
   updateTop();
   if (view !== "chat") {
     $("scroll").scrollTop = 0;
@@ -1311,6 +1356,7 @@ function updateTop() {
     about: t("about.title"),
     studio: t("studio.title"),
     api: t("apikeys.console.title"),
+    project: prj?.pageTitle() || "",
   };
   // an empty chat shows no top title (the page's own heading says it all) and a page (Réglages, Empreinte, Studio)
   // shows its title once, as its own heading below: the level-1 heading keeps the words for screen readers only
@@ -1322,6 +1368,7 @@ function updateTop() {
   if (quiet) top.replaceChildren(h("span", { class: "sr-only", text: title }));
   else top.textContent = title;
   top.classList.toggle("is-empty", !!quiet);
+  prj?.syncTop(); // « Projets »: the open conversation's project, one tap to its page
   document.querySelector(".top")?.classList.toggle("is-page", !!page);
   // the pencil: nothing to start on an empty chat (HOME-06)
   $("btn-new-top").disabled = empty && state.view === "chat";
@@ -1369,6 +1416,7 @@ function updateTop() {
   $("deliverables-n").textContent = deliv.length ? String(deliv.length) : "";
   if (V) syncFootprintChip(V.totals(V.convUsages(state.conv))); // no answer measured before views.js is here
   pz.syncTemp(); // « Conversation temporaire »: its switch on an empty chat, its banner
+  V?.share.syncButton(); // « Partager » (share.js, with the conversation's modules)
   syncTitle();
 }
 
@@ -2757,14 +2805,23 @@ function apiMessages(resend = false) {
   const messages = [];
   const turns = state.conv.turns;
   const lastUser = turns.map((x) => x.role).lastIndexOf("user");
+  // a conversation resumed from someone else's link (« Reprendre dans Bird »): its exchanges are quoted to the model as
+  // context it did not write, ahead of the visitor's first own message, never replayed as Bird's own turns
+  let quoted = V?.share.quotedContext(turns, state.prefs.lang) || "";
+  const withQuoted = (text) => {
+    const out = !quoted || V.share.startsQuoted(text) ? text : `${quoted}\n\n${text}`;
+    quoted = "";
+    return out;
+  };
   turns.forEach((turn, i) => {
+    if (turn.shared) return;
     if (turn.role === "user") {
       const answered =
         turns[i + 1]?.role === "assistant" && turns[i + 1].answer?.content;
       if (i !== lastUser && !answered) return; // a request that never got an answer is not history
       // the exact text the model received for that turn (image transcriptions and notes included)
       if (turn.sent && (i !== lastUser || resend)) {
-        messages.push({ role: "user", content: turn.sent });
+        messages.push({ role: "user", content: withQuoted(turn.sent) });
         return;
       }
       // past images are never sent again: only a mention (what Bird read in them is in its memo)
@@ -2776,8 +2833,9 @@ function apiMessages(resend = false) {
             );
       messages.push({
         role: "user",
-        // quoted passages: between Bird's markers, every line « > » (answer-menu-data.js withQuotes)
-        content: withQuotes([turn.content, ...notes].join("\n"), turn.quotes, state.conv.lang || state.prefs.lang),
+        // quoted passages: between Bird's markers, every line « > » (answer-menu-data.js withQuotes); a resumed
+        // shared conversation's exchanges ahead of the first own message (withQuoted)
+        content: withQuoted(withQuotes([turn.content, ...notes].join("\n"), turn.quotes, state.conv.lang || state.prefs.lang)),
       });
     } else if (turn.answer?.content) {
       const m = { role: "assistant", content: turn.answer.content };
@@ -3057,6 +3115,9 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
           : [], // syntax badges
         widgets: Array.isArray(event.widgets) ? event.widgets : [],
         figures: event.figures && typeof event.figures === "object" ? event.figures : null, // checked when drawn (figures.js)
+        // Bird's signature of this answer for its question (« Lien de partage »: share.py); a continued answer's
+        // words are two streams joined here, so it has none
+        ...(typeof event.sig === "string" && !turn.cont ? { sig: event.sig.slice(0, 80) } : {}),
         fallback: event.fallback ? String(event.fallback) : "", // written from the results, not by the model
         canvas: event.canvas?.aid ? canvasRef(event.canvas) : null,
         reflexion:
@@ -3268,7 +3329,12 @@ async function runTurn(turn, extra = {}) {
     // already there most often (asked for when the page was idle); without it the message still goes
     await lazy.load().catch(() => null);
     await studioReady(conv); // Bird AI Studio: the conversation's agent is known before the turn leaves (account)
+    // « Projets »: the project's files, read from this device (projects.js is here long before, most often)
+    if (conv.project) await projects().catch(() => null);
+    await prj?.ready(conv);
     const docs = conv.attachments.filter((a) => a.content && !a.lost);
+    // its files after the conversation's own, within the same limits
+    const inProject = prj ? prj.turnExtras(conv, docs) : { attachments: [], payload: {} };
     // the files this message brings: a table of an earlier message is analysed only when the turn asks for it
     const lastUser = conv.turns.filter((x) => x.role === "user").pop();
     const brought = new Set((lastUser?.attachments || []).map((a) => a.name));
@@ -3301,7 +3367,8 @@ async function runTurn(turn, extra = {}) {
         ...(lastUser?.scope?.name === name && lastUser.scope.range
           ? { selection: { sheet: lastUser.scope.sheet, range: lastUser.scope.range } }
           : {}),
-      })),
+      })).concat(inProject.attachments),
+      ...inProject.payload, // « Projets »: the project's name, instructions and files' names (quoted, never rules)
       ...(lazy.mods.canvas?.payload(conv) || {}), // the artifact open in the canvas, so « ajoute une slide » changes it
       ...placePayload(), // the morning brief's place: « Ma ville », or a position rounded to ≈ 1 km, once
       ...personalPayload(conv), // « Instructions personnalisées », « Votre ton », accepted defaults, one candidate
@@ -5067,6 +5134,28 @@ async function init() {
       refreshAll();
     },
   });
+  projectHooks = {
+    openConv,
+    // « Nouvelle conversation dans ce projet »: a new chat that belongs to it from its first message
+    newChat: (projectId) => {
+      openConv(null);
+      state.conv.project = projectId;
+      updateTop();
+      renderSidebar();
+      input().focus({ preventScroll: true });
+    },
+    showView,
+    renderSidebar,
+    saveIndex: () => {
+      store.set("bird.convs", JSON.stringify(state.convs));
+      renderSidebar();
+    },
+    closeMenu: () => {
+      document.removeEventListener("pointerdown", convMenuOutside, true);
+      menuFor = null;
+      renderSidebar();
+    },
+  };
   pz.setPersonalHooks({
     openConv,
     deleteConv,
@@ -5108,6 +5197,15 @@ async function init() {
     },
   });
   pz.initSpeech(() => (forgetRendered(), renderConversation())); // an on-device voice appeared: « Lire à voix haute »
+  // « Lien de partage » (share.js): « Reprendre dans Bird » makes the snapshot this visitor's own new conversation
+  onEngine(({ views }) => views.share.setShareHooks({
+    adopt: (conv) => {
+      saveConv(conv);
+      openConv(conv.id);
+    },
+    loadConv: (id) => loadConv(id),
+    busy: (conv) => !!conv && running.has(conv.id),
+  }));
   onEngine(({ views }) => views.setViewHooks({
     onFolders: () => foldersChip(),
     onClearAll: () => clearAll(),
@@ -5152,6 +5250,7 @@ async function init() {
     onSaved: updateTop,
     onImported: () => {
       state.convs = store.json("bird.convs", []).filter((c) => c && c.id); // as at start
+      prj?.reload(); // « Projets » came with the file (read at their arrival otherwise)
       renderSidebar();
     },
     onExample: (text) => send(text),
@@ -5237,6 +5336,7 @@ async function init() {
   renderChat();
   delete document.documentElement.dataset.restoring; // theme.js: the hero's place is the conversation's now
   booted = true;
+  projects().catch(() => null); // « Projets »: their section and chip come now (asked again at the next send if this failed)
   await loadHealth();
   healthSeenDone();
   renderChat();
@@ -5278,9 +5378,13 @@ async function init() {
   // on Save-Data or 2G, nothing ahead of need: the first touch, key or focus still loads the engine (lazy.thrifty)
   if (!lazy.thrifty()) idle(() => early().then(() => lazy.soon()), { timeout: 1500 });
   resendAfterReload();
+  // /?partage=<id>: « Reprendre dans Bird » from a shared page (share.js)
+  // (its own dialog says what Bird is: the welcome waits for a later visit, never on top of it)
+  const sharedIn = /[?&]partage=/.test(location.search);
+  if (sharedIn) engine().then(() => V.share.resume(), needEngine);
   if (openFromHash()) return; // a reloaded or shared #reglages / #empreinte opens that page
   const linked = quickFromLink();
-  if (!state.prefs.welcomed) engine().then(() => V.openWelcome(), needEngine);
+  if (!state.prefs.welcomed && !sharedIn) engine().then(() => V.openWelcome(), needEngine);
   else {
     // a touch screen opens on its one-line message box, unfocused (as ChatGPT): a focus there would expand it and
     // hide the notes before anyone touched it

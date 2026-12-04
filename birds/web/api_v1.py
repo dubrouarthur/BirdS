@@ -59,7 +59,7 @@ IP_RATE_PER_MIN = 120  # requests per minute per address before any key lookup
 WEB_TOOLS = ("web_search", "read_page", "find_places", "find_company", "convert_currency", "get_weather",
              "lookup_entity", "get_statistics", "find_tenders", "find_papers", "find_commune", "get_quote",
              "route_travel", "check_identifier", "water_quality", "work_calendar", "get_brief",
-             "energy_now")  # fmt: skip
+             "energy_now", "find_demarche")  # fmt: skip
 TOOL_SETS = {
     "web": WEB_TOOLS,
     "code": ("run_python",),

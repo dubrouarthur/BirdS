@@ -36,6 +36,11 @@ CONSENT_VERSION = 1
 ASK_AGAIN_DAYS = 14
 _ID = re.compile(r"^[\w-]{1,80}$", re.A)
 _MEM_ID = re.compile(r"^m[A-Za-z0-9_-]{4,24}$")
+_PROJECT_ID = re.compile(r"^p[A-Za-z0-9_-]{4,40}$")
+# one project, measured in BYTES while its caps are in characters: 4 text files of 60 000 characters and 4 000
+# characters of instructions, up to 3 bytes each in UTF-8 (a text in Greek, Arabic, Hindi, Chinese…) and JSON escapes
+MAX_PROJECT_JSON = 4 * 60_000 * 3 + 4_000 * 3 + 60_000
+CLOCK_SKEW_MS = 86_400_000  # a client's clock ahead by more than a day never locks a project (last write wins)
 
 
 def fail(status: int, code: str, **extra) -> HTTPException:
@@ -60,6 +65,7 @@ class Meta(BaseModel):
     att: Literal["", "doc", "image"] = ""
     pin: int | None = Field(default=None, ge=0)
     arch: int | None = Field(default=None, ge=0)
+    project: str = Field(default="", pattern=r"^(p[A-Za-z0-9_-]{4,40})?$")  # « Projets »: sealed with the title
 
 
 class PutBody(BaseModel):
@@ -73,8 +79,42 @@ class FlagsBody(BaseModel):
     pin: int | None = Field(default=None, ge=0)
     arch: int | None = Field(default=None, ge=0)
     title: str | None = Field(default=None, max_length=MAX_TITLE)
+    project: str | None = Field(default=None, pattern=r"^(p[A-Za-z0-9_-]{4,40})?$")
     at: int = Field(ge=0)
     model_config = ConfigDict(extra="ignore")
+
+
+class ProjectFile(BaseModel):
+    """A project's file. A text file travels with its words (the same cap as an attachment); a PDF or an office file
+    stays on the device that added it (IndexedDB, like a conversation's): only its name and size follow."""
+
+    model_config = ConfigDict(extra="ignore")
+    name: str = Field(min_length=1, max_length=160, pattern=r"^[^<>{}\[\]\\|\"\n\r\t/]+$")
+    size: int = Field(default=0, ge=0, le=50_000_000)
+    encoding: Literal["text", "base64"] = "text"
+    content: str | None = Field(default=None, max_length=60_000)
+
+
+class ProjectBody(BaseModel):
+    """« Projets » (docs/PROJECTS.md): what follows the person, sealed (the database sees no name, no instruction,
+    no file)."""
+
+    model_config = ConfigDict(extra="ignore")
+    name: str = Field(min_length=1, max_length=60)
+    emoji: str = Field(default="", max_length=8)
+    color: Literal["", "blue", "green", "amber", "rose", "violet", "slate"] = ""
+    instructions: str = Field(default="", max_length=4000)
+    files: list[ProjectFile] = Field(default_factory=list, max_length=8)
+    created: int | None = Field(default=None, ge=0)
+
+
+class ProjectPut(BaseModel):
+    updated: int = Field(ge=0)
+    project: ProjectBody
+
+
+class ProjectDelete(BaseModel):
+    updated: int = Field(ge=0)
 
 
 class WipeBody(BaseModel):
@@ -317,14 +357,16 @@ def register(app, cfg: WorkspaceConfig, *, same_origin, api_error) -> WorkspaceC
         return st
 
     def open_meta(uid: str, row: dict) -> dict:
-        meta = {"title": ""}
+        meta: dict = {"title": ""}
         if row.get("meta"):
             try:
                 meta = crypto.open_(cfg.ring, row["key_id"], crypto.unb64(row["meta"]), uid=uid, kind="meta", rid=row["id"])
             except crypto.SealError:
                 meta = {"title": "", "unreadable": True}
+        project = str(meta.get("project") or "")
         return {"title": str(meta.get("title") or "")[:MAX_TITLE], "created": row.get("created"), "n": row.get("n"),
                 "att": row.get("att") or "", "pin": row.get("pin"), "arch": row.get("arch"),
+                "project": project if _PROJECT_ID.fullmatch(project) else "",
                 **({"unreadable": True} if meta.get("unreadable") else {})}  # fmt: skip
 
     def open_body(uid: str, row: dict, kind: str, rid: str):
@@ -434,7 +476,7 @@ def register(app, cfg: WorkspaceConfig, *, same_origin, api_error) -> WorkspaceC
         st = await consented(member, "sync")
         del st
         kid, body_b64 = sealed(member.id, conv, "conv", cid)
-        _, meta_b64 = sealed(member.id, {"title": body.meta.title}, "meta", cid)
+        _, meta_b64 = sealed(member.id, {"title": body.meta.title, "project": body.meta.project}, "meta", cid)
         max_convs, max_bytes = cfg.quotas.get(member.tier, cfg.quotas["free"])
         got = await call("put", member.id, {
             "id": cid, "base_rev": body.base_rev, "updated": body.updated, "created": body.meta.created,
@@ -459,8 +501,9 @@ def register(app, cfg: WorkspaceConfig, *, same_origin, api_error) -> WorkspaceC
         for k in ("pin", "arch"):
             if k in sent:
                 args[k] = sent[k]
-        if body.title is not None:
-            args["key_id"], args["meta"] = sealed(member.id, {"title": body.title}, "meta", cid)
+        if body.title is not None or body.project is not None:  # the page sends both, sealed together
+            meta = {"title": body.title or "", "project": body.project or ""}
+            args["key_id"], args["meta"] = sealed(member.id, meta, "meta", cid)
         got = await call("flags", member.id, args)
         return {"rev": got["rev"]}
 
@@ -481,8 +524,102 @@ def register(app, cfg: WorkspaceConfig, *, same_origin, api_error) -> WorkspaceC
         if not body.confirm:
             raise fail(400, "confirm")
         got = await call("wipe", member.id, {"stop": body.stop})
-        print(json.dumps({"event": "workspace_wipe", "ok": True}), flush=True)
-        return {"ok": True, "epoch": got.get("epoch", 0)}
+        projects = True
+        try:
+            await call("proj_wipe", member.id, {})  # « Projets » go with them (the epoch moved: no device sends them)
+        except HTTPException:  # 0013 not applied yet, or the database is away: the conversations' wipe did happen
+            projects = False
+        print(json.dumps({"event": "workspace_wipe", "ok": True, "projects": projects}), flush=True)
+        return {"ok": True, "epoch": got.get("epoch", 0), **({} if projects else {"incomplete": ["projects"]})}
+
+    # ------------------------------------------------------------ « Projets » (docs/PROJECTS.md)
+
+    def clean_project(raw: ProjectBody) -> dict:
+        out = raw.model_dump()
+        out["name"] = " ".join(out["name"].split())[:60]
+        if not out["name"]:
+            raise fail(422, "invalid_project")
+        for f in out["files"]:
+            if f["encoding"] == "base64":
+                f["content"] = None  # a PDF or an office file stays on the device that added it
+        return out
+
+    def open_project(uid: str, row: dict) -> dict | None:
+        try:
+            got = crypto.open_(cfg.ring, row["key_id"], crypto.unb64(row["body"]), uid=uid, kind="project", rid=row["id"])
+        except (crypto.SealError, KeyError, TypeError, ValueError):
+            return None
+        try:
+            return clean_project(ProjectBody.model_validate(got))
+        except (ValidationError, HTTPException):
+            return None
+
+    async def keep_words(uid: str, pid: str, project: dict) -> None:
+        """A text file sent without its words (this device could not keep them): the server's copy keeps its own,
+        never wiped by a device that lacks them; a file the server does not know either is dropped."""
+        row = (await call("proj_get", uid, {"id": pid})).get("item")
+        old = open_project(uid, row) if row and not row.get("deleted") else None
+        words = {f["name"]: f["content"] for f in (old or {}).get("files") or [] if f.get("content")}
+        project["files"] = [
+            {**f, "content": words.get(f["name"])} if f["encoding"] == "text" and f["content"] is None else f
+            for f in project["files"]
+            if f["encoding"] != "text" or f["content"] is not None or f["name"] in words
+        ]
+
+    @app.get("/api/workspace/projects", include_in_schema=False)
+    async def ws_projects(request: Request) -> dict:
+        """Every project of the person, opened (a few dozens at most), and the tombstones of the deleted ones."""
+        member = gate(request, "read")
+        await consented(member, "sync")
+        got = await call("proj_list", member.id, {})
+        items = []
+        for row in got.get("items") or []:
+            item = {"id": row["id"], "rev": row["rev"], "updated": row.get("updated"), "deleted": bool(row.get("deleted"))}
+            if not item["deleted"]:
+                item["project"] = open_project(member.id, row)
+                if item["project"] is None:
+                    item["unreadable"] = True
+            items.append(item)
+        return {"items": items}
+
+    @app.put("/api/workspace/projects/{pid}", include_in_schema=False)
+    async def ws_project_put(pid: str, request: Request) -> dict:
+        member = gate(request, "write")
+        if not _PROJECT_ID.fullmatch(pid):
+            raise fail(422, "bad_id")
+        raw = await request.body()
+        if len(raw) > MAX_PROJECT_JSON:
+            raise fail(413, "too_large")
+        try:
+            body = ProjectPut.model_validate_json(raw)
+        except ValidationError:
+            raise fail(422, "invalid_request") from None
+        project = clean_project(body.project)
+        await consented(member, "sync")
+        if any(f["encoding"] == "text" and f["content"] is None for f in project["files"]):
+            await keep_words(member.id, pid, project)
+        kid, b64 = sealed(member.id, project, "project", pid)
+        updated = min(body.updated, int(time.time() * 1000) + CLOCK_SKEW_MS)
+        got = await call("proj_put", member.id, {"id": pid, "updated": updated, "key_id": kid, "body": b64,
+                                                "max_projects": store_mod.MAX_PROJECTS})  # fmt: skip
+        if got.get("ok") is False:
+            if got.get("code") == "quota":
+                raise fail(413, "quota", projects=got.get("projects"))
+            raise fail(409, "conflict", rev=got.get("rev"), updated=got.get("updated"), deleted=bool(got.get("deleted")))
+        return {"rev": got["rev"]}
+
+    @app.delete("/api/workspace/projects/{pid}", include_in_schema=False)
+    async def ws_project_delete(pid: str, body: ProjectDelete, request: Request) -> dict:
+        """A tombstone: the other devices take the project away too (its conversations stay, out of any project)."""
+        member = gate(request, "write")
+        if not _PROJECT_ID.fullmatch(pid):
+            raise fail(422, "bad_id")
+        await consented(member, "sync")
+        updated = min(body.updated, int(time.time() * 1000) + CLOCK_SKEW_MS)
+        got = await call("proj_delete", member.id, {"id": pid, "updated": updated})
+        if got.get("ok") is False:
+            raise fail(409, "conflict", rev=got.get("rev"), updated=got.get("updated"), deleted=bool(got.get("deleted")))
+        return {"rev": got["rev"]}
 
     # ------------------------------------------------------------ settings
 
@@ -580,6 +717,15 @@ def register(app, cfg: WorkspaceConfig, *, same_origin, api_error) -> WorkspaceC
             except Exception:  # noqa: BLE001
                 memory = []
             yield ',"memory":' + json.dumps([m for m in memory if m], ensure_ascii=False)
+            projects = []
+            try:  # « Projets »: the same shape as the page's own export (backup.js), re-imported there
+                for row in cfg.store.call("proj_list", uid, {}).get("items") or []:
+                    got = None if row.get("deleted") else open_project(uid, row)
+                    if got:
+                        projects.append({"id": row["id"], "updated": row.get("updated"), **got})
+            except Exception:  # noqa: BLE001
+                projects = []
+            yield ',"projects":' + json.dumps(projects, ensure_ascii=False)
             if incomplete:  # the page says « Export incomplet, réessayez » (workspace.js exportAll)
                 yield ',"incomplete":true,"error":"store_unreachable"'
             yield ',"consents":' + json.dumps(consents, ensure_ascii=False, default=str) + "}"

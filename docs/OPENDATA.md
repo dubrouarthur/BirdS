@@ -176,6 +176,44 @@ Non vérifié en direct : Hub'Eau était injoignable depuis l'environnement de d
 échantillon au schéma publié, marqué comme tel (`tests/fixtures/hubeau_qualite_eau_sample.json`) ; la démo n'affiche la
 fiche qu'après un enregistrement réel (`scripts/opendata_live.py --demo --record birds/web/demo_data/water.json`).
 
+## Vos droits et démarches (04/12/2026) : `find_demarche`, Service-Public.gouv.fr
+
+« Congé paternité salarié », « comment refaire ma carte d'identité ? », « je suis né à l'étranger, comment avoir mon
+casier judiciaire ? » : Bird affiche la **fiche officielle** de Service-Public.gouv.fr. Les jeux XML de la DILA
+(Particuliers et Entreprendre, `https://lecomarquage.service-public.fr/vdd/3.4/{part,pro}/zip/vosdroits-latest.zip`,
+Licence Ouverte 2.0) sont importés **chaque semaine côté serveur** par `scripts/demarches_import.py` (garde d'egress :
+un seul hôte autorisé, adresses publiques, taille et durée plafonnées ; un import trop court garde l'index précédent)
+dans un index compact (`birds/harness/demarches_index.py` : un zip, `meta.json` en mémoire pour la recherche BM25, une
+fiche JSON lue à la demande). Ordre de lecture : `BIRD_DEMARCHES_INDEX`, puis `$BIRD_HOME/demarches/index.zip` (Bird
+local : aucune requête au moment de la question), puis `birds/data/demarches/index.zip` (déploiement, ignoré par git).
+Code de sortie de l'import : 0, 2 (trop court, index précédent gardé), 3 (construit sans l'un des deux publics, dit dans
+le rapport `failed`), 1 (aucun téléchargement). Mode sécurisé : l'outil ne fait aucune requête, mais **aucun filtrage
+d'outils propre au mode sécurisé n'existe dans le code** ; « fonctionne hors ligne en mode sécurisé » est une propriété
+de l'outil (index local), pas une vérification du mode.
+**Sans import, le module n'est pas proposé** (catalogue et outils) : aucune règle n'est écrite à la main.
+
+Le modèle décide deux fois : l'entrée de catalogue `find_demarche` (famille `demarches`, besoin dans les mots de la
+personne, situation si elle la dit), puis le choix `{fiche_id, situation}` parmi les 6 meilleures fiches, par un appel
+structuré dont les valeurs ne peuvent être que celles des candidates (repli BM25 avec seuil). Le harnais construit
+ensuite la fiche à partir du XML seul : situations en onglets (celle de la personne ouverte), sections numérotées, cas,
+boutons CERFA (`ServiceEnLigne type="Formulaire"`), services en ligne, organisme compétent, délais écrits dans la fiche
+(cités tels quels ; une date n'est calculée que si la fiche dit que le délai court à partir d'un acte de la personne,
+« à partir de la date de la signature », « de la réception de la décision » ; jamais pour un délai avant un événement,
+une période passée ou un « nouveau délai » ; en jours ouvrés dans ce cas, une suite propose `work_calendar`), et
+« Mis à jour le … · Source : Service-Public.gouv.fr (DILA) · Licence Ouverte 2.0 ». 2-3 suites concrètes (autre
+situation, question de la fiche, formulaire ; en anglais, des suites en anglais). Appel natif du modèle comme appel
+prérempli : le même choix structuré ; sans modèle, le repli BM25 exige un score de 4 et une fiche qui nomme plus de la
+moitié de la demande (pondérée idf), sinon « aucune fiche ». L'analyseur `birds/harness/demarches_intents.py` n'est qu'un indice ; son
+veto écarte les quasi-pièges : rédiger sur une démarche, code (clé RSA, formulaire HTML), avis ou débat, chiffres (le
+taux de chômage est la fiche statistiques), autre pays, carte géographique, « déclaration des droits de l'homme »,
+« acte II », un document de la personne (« le préavis du contrat.txt »), sans bloquer « le document à fournir », un
+frontalier qui demande pour la France ni « la carte du combattant ». Entraînement : `scripts/build_tools_mix.py`
+(famille `demarches`) et `birds/synth/tools_v2.py` (`g_demarche`, `fu_demarche`). Mesures :
+`docs/measures/demarches-2026-12-04.md` (banc 14 691/14 691 → 15 982/15 982 → 15 985/15 985 après revue).
+
+Non vérifié en direct : les hôtes de la DILA étaient injoignables depuis l'environnement de développement. Tests sur 31
+fiches réelles d'une copie de février 2024 (`tests/fixtures/demarches/`, jamais lues en production).
+
 ## Fiche officielle de Bird (02/12/2026) : `about_bird`, dossier de presse
 
 « Qui est Arthur Dubrou ? », « qui t'a créé ? », « c'est quoi Bird AI ? », « contact presse de Bird » : la fiche vient

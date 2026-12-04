@@ -1335,6 +1335,11 @@ class Agent:
         off |= set() if getattr(self.cfg, "widgets", True) else set(EXTRA_TOOL_NAMES)
         # the personal recall tools: only with this person's own recall, bound by the server for this turn
         off |= set() if getattr(self, "_recall", None) is not None else set(RECALL_NAMES)
+        if "find_demarche" in self.cfg.allowed_tools:
+            from birds.harness import demarches_index
+
+            # « Vos droits et démarches »: only once the DILA index is imported (scripts/demarches_import.py)
+            off |= set() if demarches_index.ready() else {"find_demarche"}
         return (set(self.cfg.allowed_tools) - off) | set(getattr(self, "extras", None) or ())
 
     def _ladder(self, ladder, run: Run, ctx, content: str, attached: bool, deadline: float) -> list[tuple[dict, dict]]:
@@ -2340,6 +2345,14 @@ class Agent:
 
                 ctx.prev_drawing = _draw.previous_drawing(history) if history and not attached else None
                 ctx.drawer = self._drawer(cfg)
+            if prefill and "find_demarche" in (prefill.tool, getattr(second, "tool", None)):
+                # « Vos droits et démarches »: the model picks the fiche and the situation among the BM25 candidates
+                # in one structured call (birds/harness/tools/opendata/demarches.py), with the composer's model
+                ctx.drawer = self._drawer(cfg)
+            elif "find_demarche" in self._allowed():
+                # the model may call find_demarche itself: its pick among the candidates then uses the same model,
+                # resolved only if the tool runs (no router probe on turns that never call it)
+                ctx.drawer_of = lambda: self._drawer(cfg)
             if prefill and prefill.tool in self._allowed():
                 # "prefill": the harness makes the call the parser is sure of, before the first generation, on the
                 # same path as a model call (validation, gate, injection scan); the step is tagged auto for the UI

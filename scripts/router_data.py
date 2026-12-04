@@ -22,6 +22,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import bench_about as AB  # noqa: E402
 import bench_brief as BR  # noqa: E402
 import bench_clarify as CQ  # noqa: E402
+import bench_demarches as DM  # noqa: E402
 import bench_draw as DR  # noqa: E402
 import bench_energy as EN  # noqa: E402
 import bench_finance as FI  # noqa: E402
@@ -218,6 +219,13 @@ def items() -> list[dict]:
     out += [_item("energy", q, "no", en) for q in EN.ENERGY_NO]
     out += [_item("energy_router", q, "yes", en, {"tool": "energy_now", "args": {"when": w}})
             for q, w in EN.ENERGY_ROUTER_YES]  # fmt: skip
+    dm = ["find_demarche"]  # « Vos droits et démarches » (scripts/bench_demarches.py): the Service-Public fiche
+    # the asks another family already labels (an office prompt) stay that family's here: one label per message
+    out += [_item("demarches", q, "yes", dm, {"tool": "find_demarche", "args": a}) for q, a in DM.DEMARCHE_YES
+            if q not in DM.OTHER_FAMILIES_YES]  # fmt: skip
+    out += [_item("demarches", q, "no", dm) for q in DM.DEMARCHE_NO]
+    out += [_item("demarches_router", q, "yes", dm, {"tool": "find_demarche", "args": a})
+            for q, a in DM.DEMARCHE_ROUTER_YES]  # fmt: skip
     ab = ["about_bird"]  # Bird's own facts (scripts/bench_about.py): the press kit's card
     out += [_item("about", q, "yes", ab, {"tool": "about_bird", "args": {"about": a}}) for q, a in AB.ABOUT_YES]
     out += [_item("about", q, "no", ab) for q in AB.ABOUT_NO]
@@ -419,6 +427,8 @@ def args_ok(call, expect: dict) -> bool:
         return WA.args_match(call.args, want)
     if call.tool == "energy_now":  # the same window (next when not said)
         return EN.args_match(call.args, want)
+    if call.tool == "find_demarche":  # the need's words kept (the model may shorten it, never change it)
+        return DM.args_match(call.args, want)
     if call.tool == "get_brief":  # the day asked, and a town only when the user named one
         return BR.args_match(call.args, want)
     return all(k in call.args and _same(call.args[k], v) for k, v in want.items())
@@ -488,7 +498,9 @@ def oracle(item) -> dict:
         mods = [c.as_dict() for c in base.modules if c.tool in item["tools"]][:1]
         return {"modules": mods, "agent": "auto", "needs_web": False}
     if item["label"] == "yes" and exp and exp["tool"]:
-        args = dict(exp["args"])
+        # find_demarche is labelled by the words its query must keep: the router writes the need in the user's words
+        from birds.harness.demarches_intents import query_of
+        args = {"query": query_of(item["text"])} if exp["tool"] == "find_demarche" else dict(exp["args"])
         if exp["tool"] == "make_chart":
             args = {k: v for k, v in args.items() if k == "type"}
         if exp["tool"] == "find_places" and not args:  # the bench names no query: the parser's, else the words
@@ -557,6 +569,7 @@ class Imitator:
                     "get_quote": {"symbols": "CAC 40"}, "plot_function": {"expr": "x^2"},
                     "check_identifier": {"value": it["text"]},
                     "water_quality": {"commune": it["text"].split()[-1]}, "energy_now": {"when": "next"},
+                    "find_demarche": {"query": it["text"]},
                     "get_brief": {"day": "today"}, "about_bird": {"about": "bird"},
                     "draw_scene": {"subject": it["text"]}}.get(tool, {})  # fmt: skip
             return json.dumps({"modules": [{"tool": tool, "args": args}], "agent": "auto", "needs_web": False})

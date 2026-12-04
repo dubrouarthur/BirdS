@@ -23,12 +23,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from birds.web.workspace import crypto  # noqa: E402
 from birds.web.workspace.store import SupabaseWorkspace  # noqa: E402
 
-KIND = {"conv": "conv", "prefs": "prefs", "mem": "mem", "snap": "mem"}
+KIND = {"conv": "conv", "prefs": "prefs", "mem": "mem", "snap": "mem", "project": "project"}
 
 
-def rekey(store, ring: crypto.Keyring, batch: int) -> tuple[int, int, int]:
-    """(re-sealed, skipped, left) after one page."""
-    page = store.call("rekey_page", "", {"active": ring.active_id, "limit": batch})
+def rekey(store, ring: crypto.Keyring, batch: int, prefix: str = "") -> tuple[int, int, int]:
+    """(re-sealed, skipped, left) after one page. ``prefix`` "proj_": « Projets » (0013_projects.sql, its own entry
+    point public.bird_projects)."""
+    page = store.call(prefix + "rekey_page", "", {"active": ring.active_id, "limit": batch})
     done = skipped = 0
     for row in page.get("items") or []:
         table, uid, rid = row["table"], row["uid"], row["id"]
@@ -44,7 +45,7 @@ def rekey(store, ring: crypto.Keyring, batch: int) -> tuple[int, int, int]:
         except crypto.SealError:
             skipped += 1
             continue
-        ok = store.call("rekey_put", "", args).get("ok")
+        ok = store.call(prefix + "rekey_put", "", args).get("ok")
         done, skipped = done + bool(ok), skipped + (not ok)
     return done, skipped, int(page.get("left") or 0) - done
 
@@ -57,14 +58,18 @@ def main() -> None:
     if ring is None:
         sys.exit("BIRD_DATA_KEY is missing or invalid")
     store = SupabaseWorkspace(os.environ["BIRD_SUPABASE_URL"], os.environ["BIRD_SUPABASE_SECRET_KEY"], timeout=30)
-    total = 0
-    while True:
-        done, skipped, left = rekey(store, ring, args.batch)
-        total += done
-        print(json.dumps({"resealed": total, "skipped": skipped, "left": left}), flush=True)
-        if left <= 0 or done == 0:
-            break
-    print(f"{max(left, 0)} left")
+    left_all = 0
+    for prefix in ("", "proj_"):  # the workspace, then « Projets »
+        total = 0
+        while True:
+            done, skipped, left = rekey(store, ring, args.batch, prefix)
+            total += done
+            print(json.dumps({"table": prefix or "workspace", "resealed": total, "skipped": skipped, "left": left}),
+                  flush=True)  # fmt: skip
+            if left <= 0 or done == 0:
+                break
+        left_all += max(left, 0)
+    print(f"{left_all} left")
 
 
 if __name__ == "__main__":

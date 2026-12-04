@@ -2,6 +2,10 @@
 // format saveConv writes (app.js): the index « bird.convs » and each « bird.conv.<id> ». Nothing leaves the device but
 // the file the person saves. An import adds what is missing and keeps the newer copy of a conversation both have.
 // `store` is core.js's store (get / set / json / keys), passed in so node tests can use a plain one.
+// « Projets » (projects-data.js) travel in the same file: the list, the instructions and the text files' words; a PDF
+// or an office file of a project stays in this browser (IndexedDB) and is « à joindre de nouveau » after an import. An
+// import puts the text files' words in localStorage, and projects.js moves them to IndexedDB at once (reload()).
+import { exportList, importList, isId, KEY as PROJECTS_KEY, readProjects, textKey } from "./projects-data.js";
 
 import { merge as mergeRequests } from "./answer-menu-data.js"; // « Mes demandes » travel in the same file
 
@@ -10,7 +14,7 @@ export const VERSION = 1;
 const ID = /^[\w-]{1,80}$/;
 
 /** Everything kept, as one object ready for JSON.stringify. */
-export function exportData(store, now = new Date()) {
+export function exportData(store, now = new Date(), projectTexts = new Map()) {
   const index = (store.json("bird.convs", []) || []).filter(
     (c) => c && ID.test(String(c.id)),
   );
@@ -19,6 +23,14 @@ export function exportData(store, now = new Date()) {
     const conv = store.json(`bird.conv.${c.id}`, null);
     if (conv && Array.isArray(conv.turns)) conversations[c.id] = conv;
   }
+  const projects = readProjects(store.get(PROJECTS_KEY));
+  const texts = new Map(projectTexts); // the text files' words, read from IndexedDB by projects.js (exportTexts)
+  for (const p of projects)
+    for (const f of p.files)
+      if (f.encoding === "text") {
+        const v = store.get(textKey(p.id, f.name)); // a file not yet moved there
+        if (typeof v === "string" && !texts.has(`${p.id}/${f.name}`)) texts.set(`${p.id}/${f.name}`, v);
+      }
   return {
     format: FORMAT,
     version: VERSION,
@@ -26,6 +38,7 @@ export function exportData(store, now = new Date()) {
     index: index.filter((c) => conversations[c.id]),
     conversations,
     requests: store.json("bird.requests", []) || [], // « Mes demandes » (answer-menu.js)
+    projects: exportList(projects, texts),
   };
 }
 
@@ -53,6 +66,14 @@ export function importData(store, data) {
   const byId = new Map(index.map((c) => [c.id, c]));
   let added = 0;
   let updated = 0;
+  let projects = 0;
+  if (Array.isArray(data.projects) && data.projects.length) {
+    const got = importList(readProjects(store.get(PROJECTS_KEY)), data.projects);
+    if (store.set(PROJECTS_KEY, JSON.stringify(got.list))) {
+      for (const [id, name, content] of got.files) store.set(textKey(id, name), content);
+      projects = got.added;
+    }
+  }
   for (const entry of data.index) {
     const id = String(entry?.id ?? "");
     const conv = data.conversations[id];
@@ -77,6 +98,7 @@ export function importData(store, data) {
       // pinned / archived (personal.js): a timestamp each, kept when the file has one
       ...(Number(entry.pin) > 0 ? { pin: Number(entry.pin) } : {}),
       ...(Number(entry.arch) > 0 ? { arch: Number(entry.arch) } : {}),
+      ...(isId(entry.project) ? { project: entry.project } : {}), // « Projets »
     });
     if (have) updated += 1;
     else added += 1;
@@ -88,5 +110,5 @@ export function importData(store, data) {
   // « Mes demandes »: merged with this browser's (the newer copy of one both have), never a loss
   if (Array.isArray(data.requests) && data.requests.length)
     store.set("bird.requests", JSON.stringify(mergeRequests(store.json("bird.requests", []) || [], data.requests)));
-  return { added, updated };
+  return projects ? { added, updated, projects } : { added, updated };
 }
