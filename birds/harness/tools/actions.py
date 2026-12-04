@@ -35,10 +35,48 @@ def given_by_user(address: str, ctx) -> bool:
     return re.search(rf"(?<![\w.+-]){re.escape(address)}(?![\w-])", seen, re.I) is not None
 
 
+# the name slot a draft leaves at its end (« [Votre nom] », « [Ton prénom] », "[Your name]"): the person's first
+# name when « Votre ton » gives it, else a fillable « Signature » field on the card (never a bracket in the body)
+_NAME_SLOT = re.compile(
+    r"\n[ \t]*\[(?:votre|vos|ton|ta|your)?\s*(?:pr[ée]nom(?: et nom)?|nom(?: et pr[ée]nom)?|first name|full name|name|"
+    r"signature)\][ \t]*\s*$",
+    re.I,
+)
+
+
+def sign(body: str, name: str) -> tuple[str, bool]:
+    """(body, signature_missing): the final name slot replaced by ``name``, or taken out (the card asks for it).
+    A body with no slot is left as written (signed by the person, or by no one: their choice)."""
+    m = _NAME_SLOT.search(body or "")
+    if not m:
+        return body, False
+    head = body[: m.start()].rstrip()
+    return (head + "\n" + name, False) if name else (head, True)
+
+
+def guidance(lang: str, has_to: bool, version: int = 1) -> str:
+    """The tool result's guidance line, also the synth data's (corporate_v2_base.draft_result): one sentence on what
+    this version is (a first draft, or what changed), never a stock line repeated turn after turn."""
+    what = ("saying the draft is ready to review" if version <= 1 else
+            f"saying in a few words what version {version} of the draft changes")
+    return (
+        "\nDraft saved and shown as a card (copy buttons, open-in-mail-app link). You cannot send emails: never "
+        # the conversation's language, never the draft's (live 02/12/2026: « traduis-le en anglais » in a French
+        # conversation was answered « The draft is ready »)
+        f"offer to send it. Answer with one natural sentence in {'English' if lang == 'en' else 'French'} (the "
+        f"conversation's language, whatever the draft's) {what}"
+        + (" and that the recipient's address is to be added on the card" if not has_to else "")
+        + "; do not list To/Subject/Body, do not repeat the text and write no email address."
+    )
+
+
 # The tool result is all the model knows about the card, and a small model echoes its wording. It is written in the
 # run's language (the English « ready to review » came back as « prêt à votre review » in French answers), asks for
 # a one-line summary of what the draft says (the next turn knows it too), and no « not sent » disclaimer: the card
 # already shows it. Recorded live: docs/measures/followups-2026-11-28-verify.json (v_mail_pot, v_linkedin).
+# A change to the draft shown (ctx.active_draft, « fais-lui une blague ») is its next version: same recipients
+# unless new ones are given, and an answer that says what changed (owner's report 04/12/2026: the stock « Le
+# brouillon est prêt à relire » came back three turns in a row).
 def draft_email(args: dict, ctx) -> str:
     lang = getattr(ctx, "lang", "fr") or "fr"
     to, hint = recipients(list(args["to"]))
@@ -46,9 +84,20 @@ def draft_email(args: dict, ctx) -> str:
     to = [a for a in to if a not in made_up]
     from birds.harness.brandguard import unsign
 
-    # the user's mail, never signed « Bird » (« Merci,\nBird », brand bench 02/12): the user's name placeholder
-    body = unsign(str(args["body"]), getattr(ctx, "lang", "fr") or "fr")
-    draft = {"to": to, "subject": args["subject"], "body": body, "tone": args.get("tone") or "neutral"}
+    active = getattr(ctx, "active_draft", None) or None
+    subject = str(args["subject"])
+    same = " ".join(subject.lower().split()) == " ".join(str((active or {}).get("subject") or "").lower().split())
+    edit = bool(active) and (bool(getattr(ctx, "draft_edit", False)) or same)
+    if edit and not to and not hint:  # the recipients of the draft shown stay, when the user had given them
+        to = [a for a in active.get("to") or [] if _ADDRESS.fullmatch(a) and given_by_user(a, ctx)]
+    # the user's mail, never signed « Bird » (« Merci,\nBird », brand bench 02/12): the user's name, or a slot
+    body, unsigned = sign(unsign(str(args["body"]), lang), getattr(ctx, "user_name", "") or "")
+    version = int(active.get("version") or 1) + 1 if edit else 1
+    draft = {"to": to, "subject": subject, "body": body, "tone": args.get("tone") or "neutral"}
+    if version > 1:
+        draft["version"] = version
+    if unsigned:
+        draft["signature_missing"] = True  # the card shows a « Signature » field the copy and mailto: use
     if hint:
         draft["to_hint"] = hint  # shown on the card as a recipient to complete
     ctx.drafts.append(draft)  # shown by the UI; the harness has no way to send mail
@@ -56,19 +105,15 @@ def draft_email(args: dict, ctx) -> str:
         ctx.step_info = {**(getattr(ctx, "step_info", None) or {}), "rejected": made_up}  # never shown in the answer
     state = {"draft": "saved", "shown_as_card": True, "sent": False, "can_send": False,
              "recipient_missing": not to, "made_up_address_removed": bool(made_up)}  # fmt: skip
+    if version > 1:
+        state["version"] = version
+    if unsigned:
+        state["signature_on_card"] = True
     if hint:
         state["recipient_to_complete"] = hint
     # compact facts + one guidance line: the old « To: … Subject: … » template was copied as is into the answer
     # (« The note is ready to review. To: colleague@example.com. Subject: … Body: … », 3/3 EN brand-eval runs)
-    return (
-        json.dumps(state, ensure_ascii=False)
-        + "\nDraft saved and shown as a card (copy buttons, open-in-mail-app link). You cannot send emails: never "
-        # the conversation's language, never the draft's (live 02/12/2026: « traduis-le en anglais » in a French
-        # conversation was answered « The draft is ready »)
-        f"offer to send it. Answer with one natural sentence in {'English' if lang == 'en' else 'French'} (the "
-        "conversation's language, whatever the draft's) saying the draft is ready to review" + (" and that the recipient's address is to be added on the card" if not to else "")
-        + "; do not list To/Subject/Body, do not repeat the text and write no email address."
-    )
+    return json.dumps(state, ensure_ascii=False) + guidance(lang, bool(to), version)
 
 
 def _limits(cpu_s: int):

@@ -326,14 +326,35 @@ _FILLER = re.compile(
 )
 
 
+# A sentence of the reasoning that restates how the answer must be written (the tool result's or a note's guidance,
+# paraphrased): « je confirme son état en une phrase, sans relister les champs » (owner's report 04/12/2026, after a
+# draft_email result). Instructions to the model, never a step of its thinking worth showing in the Réflexion panel.
+_FORMAT_ECHO = re.compile(
+    r"\b(?:en|in)\s+(?:une|one|deux|two|1|2)\s+(?:seule\s+|single\s+|courte\s+|short\s+)?(?:phrases?|sentences?|lignes?|lines?)\b|"
+    r"\bsans\s+(?:re)?(?:lister|r[ée]p[ée]ter|recopier|citer|[ée]num[ée]rer|redonner|mentionner)\b|"
+    r"\b(?:ne\s+(?:pas|jamais)\s+(?:re)?(?:lister|r[ée]p[ée]ter|recopier)|do\s+not\s+(?:list|repeat|quote|restate)|"
+    r"don't\s+(?:list|repeat|quote|restate)|without\s+(?:listing|repeating|restating|quoting))\b|"
+    r"\b(?:les\s+champs|the\s+fields|to\s*/\s*subject\s*/\s*body|objet\s*/\s*corps)\b|"
+    r"\b(?:(?:la|une)\s+note\s+de\s+bird|bird's\s+note|le\s+r[ée]sultat\s+de\s+l'outil\s+(?:dit|demande)|"
+    r"the\s+tool\s+result\s+(?:says|asks))\b",
+    re.I,
+)
+
+
+def format_echo(sentence: str) -> bool:
+    """A reasoning sentence that only restates the answer's format instructions (see ``_FORMAT_ECHO``)."""
+    return bool(_FORMAT_ECHO.search(sentence or ""))
+
+
 def summary(reasoning: str, lang: str = "fr", n: int = 4) -> list[str]:
     """Up to ``n`` short lines of the model's own reasoning: the sentences that carry figures or conclusions first,
-    in their original order. Extractive only: nothing is rewritten, so nothing is invented."""
+    in their original order. Extractive only: nothing is rewritten, so nothing is invented. A sentence that restates
+    the answer's format instructions (« en une phrase, sans relister les champs ») is left out."""
     from birds.harness import guard
 
     text = guard.redact(re.sub(r"</?think>", "", reasoning or ""))
     parts = [" ".join(p.split()).strip(" -•*") for p in _SENT.split(text)]
-    parts = [p for p in parts if 12 <= len(p) and not p.startswith(tuple(CLOSE_NOTES))]
+    parts = [p for p in parts if 12 <= len(p) and not p.startswith(tuple(CLOSE_NOTES)) and not format_echo(p)]
     parts = [p for p in parts if not (_FILLER.match(p) and not re.search(r"\d", p))]  # « Bon, voyons. »
     if not parts:
         return []

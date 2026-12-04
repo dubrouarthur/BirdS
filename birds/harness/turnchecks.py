@@ -290,6 +290,72 @@ DRAFT_NUDGE = (
     "with the whole new text (subject and body); leave \"to\" empty ([]) when the address is not known: the card "
     "asks the user for it."
 )
+DRAFT_EDIT_NUDGE = (
+    "An email draft is shown and no new version was made in this turn. If the message asks to change it (add a "
+    "sentence, a joke, a time slot, a signature, another tone, a translation…), call draft_email now with the whole "
+    "new text (subject and body: the previous draft with the change applied, the same \"to\"); otherwise answer the "
+    "message itself, without repeating the draft's status."
+)
+# « Le brouillon est prêt à relire », "The draft is ready to review": the draft's status, true of an earlier draft too
+_DRAFT_STATUS = re.compile(
+    r"\b(?:brouillon|mail|e-?mail|courriel|draft|email)\b[^.!?\n]{0,30}\b(?:est\s+)?(?:pr[êe]t|ready|sauvegard[ée]|"
+    r"saved|affich[ée]|shown|disponible|available)\b",
+    re.I,
+)
+
+
+def draft_status(content: str) -> bool:
+    """The answer is a short draft status (« Le brouillon est prêt à relire ; ajoute l'adresse… »): two sentences at
+    most, one of them saying the draft is ready, saved or shown."""
+    text = " ".join((content or "").split())
+    return bool(text) and len(text) <= 260 and bool(_DRAFT_STATUS.search(text))
+
+
+def draft_describe(draft: dict, lang: str = "fr") -> str:
+    """The draft shown, for the router's « open element » line (router.messages caps it at 240 characters):
+    « brouillon de mail « Report de notre réunion » (version 2) : Bonjour, Je te propose… »."""
+    v = int(draft.get("version") or 1)
+    subject = " ".join(re.sub(r"[«»\"]", " ", str(draft.get("subject") or "")).split())[:80]
+    body = " ".join(str(draft.get("body") or "").split())[:140]
+    if lang == "en":
+        return f'email draft "{subject}"' + (f" (version {v})" if v > 1 else "") + (f": {body}" if body else "")
+    return f"brouillon de mail « {subject} »" + (f" (version {v})" if v > 1 else "") + (f" : {body}" if body else "")
+
+
+# The parsers' guess that a message changes the draft shown: only the router's hint and its fallback when it is off
+# (the model decides). Words said to the recipient (« dis-lui », « fais-lui une blague », "tell him"), an edit verb
+# (« ajoute », « enlève », « signe », « tutoie-le »), or the mail named with a change (« plus formel », « en anglais »).
+_TO_RECIPIENT = re.compile(r"(?:\b|-)(?:lui|leur|him|her|them)\b", re.I)
+_DRAFT_EDIT_VERB = re.compile(
+    r"\b(?:ajout\w*|rajout\w*|mets|met|mettre|change\w*|modifi\w*|remplace\w*|supprim\w*|enl[èe]v\w*|retir\w*|"
+    r"corrig\w*|raccourci\w*|allong\w*|tradui\w*|sign\w*|tutoi\w*|vouvoi\w*|reformul\w*|pr[ée]cise\w*|"
+    r"add|put|change|replace|remove|delete|shorten|translate|sign|rewrite|mention|include)\b|"
+    r"\bplus\s+(?:court|long|formel|poli|chaleureux|direct|ferme|simple|sympa|dr[ôo]le)\b|"
+    r"\b(?:shorter|longer|more\s+formal|warmer|friendlier|funnier|politer)\b",
+    re.I,
+)
+_OWN_ASK = re.compile(r"\b(?:raconte|dis|fais|donne|tell|give)[- ]?(?:moi|-moi|me|nous)\b", re.I)
+
+
+def draft_edit_hint(text: str) -> str:
+    """« edit » or « none »: the parsers' guess for the router's « open element » answer when a draft is shown.
+    « raconte-moi une blague » is for the user (« none »); « fais-lui une blague » is for the mail (« edit »)."""
+    t = " ".join((text or "").split())
+    if not t or _OWN_ASK.search(t) and not _TO_RECIPIENT.search(t):
+        return "none"
+    if _TO_RECIPIENT.search(t) or _DRAFT_EDIT_VERB.search(t):
+        return "edit"
+    return "none"
+
+
+def same_answer(a: str, b: str) -> bool:
+    """Two answers with the same words (case, spacing and punctuation aside): an answer given again as it was."""
+    def norm(s: str) -> str:
+        return " ".join(re.sub(r"[^\w]+", " ", (s or "").lower()).split())
+
+    return bool(norm(a)) and norm(a) == norm(b)
+
+
 DRAFT_ASK_NUDGE = (
     "Do not ask for details first: call draft_email now with a complete draft (subject and body) written from what "
     "the user said, with \"to\": [] (the card asks the user for the recipient). They can change it afterwards."

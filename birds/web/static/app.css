@@ -1934,6 +1934,83 @@ details[open] > summary > .chev {
   background: color-mix(in srgb, var(--accent) 14%, transparent);
   color: inherit;
 }
+/* « Version 3 »: a later version of the draft shown, beside its subject */
+.email-version {
+  display: inline-block;
+  vertical-align: middle;
+  margin-inline-start: 8px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--ink-2);
+  font-size: 0.74rem;
+  font-weight: 500;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+/* the signature the card asks for when no first name is known: one quiet field under the text */
+.email-sign {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin: 10px 14px 0;
+}
+.email-sign-label {
+  color: var(--ink-2);
+  font-size: 0.86rem;
+}
+.email-sign-input {
+  flex: 1 1 180px;
+  min-inline-size: 0;
+  max-inline-size: 320px;
+  padding: 6px 10px;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius-s);
+  background: var(--bg);
+  color: inherit;
+  font: inherit;
+  font-size: 0.94rem;
+}
+.email-sign-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  border-style: solid;
+}
+/* the earlier versions of the draft, folded under it (continuity: the history stays reachable) */
+.email-versions {
+  margin: 10px 14px 0;
+}
+.email-versions > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-block-size: 32px;
+  color: var(--ink-2);
+  font-size: 0.86rem;
+  cursor: pointer;
+  list-style: none;
+}
+.email-versions > summary::-webkit-details-marker {
+  display: none;
+}
+.email-versions[open] > summary .chev {
+  transform: rotate(90deg);
+}
+.email-version-old {
+  margin-block-start: 8px;
+}
+.email-version-old .email-body {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 0.9rem;
+}
+.email-version-head {
+  margin: 0 0 4px;
+  color: var(--ink-2);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
 .card-actions {
   display: flex;
   flex-wrap: wrap;
