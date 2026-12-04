@@ -10,7 +10,10 @@ on the real path (``router.decide``, hybrid mode, the parsers' hints merged, wit
   must be dropped. A request that names its subject, a date or its data, a knowledge question, small talk, « fais
   au mieux », a module the router filled (the weather in Lyon, a road route, a chart of the user's figures);
 - ``AFTER_ASK``: the reply to a question Bird just asked (an option, free text, « fais au mieux »): never a second
-  question, whatever the model writes.
+  question, whatever the model writes;
+- ``MERGE_YES`` / ``MERGE_NO``: that reply read with the request it answers (``clarify.merge``) only when it IS an
+  answer (an option, free words, « fais au mieux »; a skip phrase inside an answer keeps the answer); a no, a thanks,
+  a new question or a new request is passed as it is, for the router to read.
 
 The live measure of the model's own choice (does it ask when it should, and only then) is the router eval:
 ``.venv/bin/python scripts/router_eval.py`` on the « clarify » families (router_data.items()).
@@ -120,7 +123,67 @@ AFTER_ASK = [
     ("Tomorrow morning from Paris", _HIST_EN),
     ("Go ahead with your best guess.", _HIST_EN),
     ("next Tuesday", _HIST_EN),
+    # not an answer: a no, a thanks, a new question or a new request (the router decides, never a second question)
+    ("non laisse tomber", _HIST_FR),
+    ("merci", _HIST_FR),
+    ("Quel temps fait-il à Lyon demain ?", _HIST_FR),
+    ("fais plutôt une présentation sur la CSRD", _HIST_FR),
+    ("never mind", _HIST_EN),
+    ("write me a poem about the sea instead", _HIST_EN),
 ]
+
+# the reply read with the request it answers (clarify.merge): (reply, history, the words the turn is read with)
+_HIST_TRAIN = [{"role": "user", "content": "trouve-moi un train pour Lyon"},
+               {"role": "assistant", "content": "Pour quel jour, et depuis quelle gare ?",
+                "memo": clarify.memo(ASK_YES[3][1], "fr")}]  # fmt: skip
+_DOC, _TRAIN, _TRAIN_EN = "fais un document sur la directive", "trouve-moi un train pour Lyon", "find me a train to Lyon"
+MERGE_YES = [  # an answer: merged with the request (an option, free words, a skip phrase INSIDE an answer)
+    ("NIS2 (cybersécurité)", _HIST_FR, f"{_DOC} — NIS2 (cybersécurité)"),
+    ("CSRD", _HIST_FR, f"{_DOC} — CSRD"),
+    ("la directive sur les machines", _HIST_FR, f"{_DOC} — la directive sur les machines"),
+    ("non, plutôt la CSRD", _HIST_FR, f"{_DOC} — non, plutôt la CSRD"),
+    ("Samedi depuis Marseille, peu importe l'heure", _HIST_TRAIN,
+     f"{_TRAIN} — Samedi depuis Marseille, peu importe l'heure"),
+    ("vendredi, n'importe quelle gare de Paris", _HIST_TRAIN, f"{_TRAIN} — vendredi, n'importe quelle gare de Paris"),
+    ("Une autre date", _HIST_TRAIN, f"{_TRAIN} — Une autre date"),
+    ("Saturday, whatever time", _HIST_EN, f"{_TRAIN_EN} — Saturday, whatever time"),
+    ("next Tuesday from Marseille", _HIST_EN, f"{_TRAIN_EN} — next Tuesday from Marseille"),
+    # « fais au mieux »: the request as it was (the card's sentence, or a reply that is only a skip phrase)
+    ("Fais au mieux sans plus de précisions.", _HIST_FR, _DOC),
+    ("peu importe, choisis pour moi", _HIST_FR, _DOC),
+    ("whatever", _HIST_EN, _TRAIN_EN),
+    ("Go ahead with your best guess.", _HIST_EN, _TRAIN_EN),
+]  # fmt: skip
+MERGE_NO = [  # not an answer: passed as it is, the router reads it as the new message it is
+    ("non laisse tomber", _HIST_FR),
+    ("non merci", _HIST_FR),
+    ("laisse tomber", _HIST_FR),
+    ("merci", _HIST_FR),
+    ("ok merci", _HIST_FR),
+    ("Bonjour", _HIST_FR),
+    ("Quel temps fait-il à Lyon demain ?", _HIST_FR),
+    ("c'est quoi la CSRD ?", _HIST_FR),
+    ("fais plutôt une présentation sur la CSRD", _HIST_FR),
+    ("trouve-moi plutôt un hôtel à Lyon", _HIST_TRAIN),
+    ("explique-moi la directive NIS2", _HIST_FR),
+    ("no thanks", _HIST_EN),
+    ("never mind", _HIST_EN),
+    ("thanks!", _HIST_EN),
+    ("what's the weather in Lyon tomorrow?", _HIST_EN),
+    ("write me a poem about the sea instead", _HIST_EN),
+]
+
+
+def merged_right(item) -> bool:
+    """MERGE_YES: the reply is read with the request it answers, as expected."""
+    text, hist, want = item
+    return clarify.merge(hist, text, detect_lang(hist[0]["content"])) == want
+
+
+def merged(item) -> bool:
+    """MERGE_NO: True when a reply that is no answer is glued to the request anyway (wrong)."""
+    text, hist = item
+    return clarify.merge(hist, text, detect_lang(hist[0]["content"])) != text
 
 
 class _Says:
@@ -174,7 +237,9 @@ def asked_again(item) -> bool:
 
 if __name__ == "__main__":
     for name, rows, fn, want in (("ask_user", ASK_YES, kept, True), ("ask_user_no", ASK_NO, overasked, False),
-                                 ("ask_user_after", AFTER_ASK, asked_again, False)):  # fmt: skip
+                                 ("ask_user_after", AFTER_ASK, asked_again, False),
+                                 ("ask_user_merge", MERGE_YES, merged_right, True),
+                                 ("ask_user_merge_no", MERGE_NO, merged, False)):  # fmt: skip
         bad = [r for r in rows if fn(r) != want]
         for r in bad:
             print("  ERR", name, r if isinstance(r, str) else r[0])

@@ -5147,8 +5147,8 @@ async function init() {
   document.addEventListener("bird:saveconv", () => saveConv()); // a workbook's patch log changed (workbook.js)
   document.addEventListener("bird:ask", (e) => {
     const text = typeof e.detail === "string" ? e.detail.trim() : "";
-    if (text && text.length <= 300 && !state.busy && !pendingConfirm())
-      send(text);
+    if (text && text.length <= 300 && !state.busy && !pendingConfirm()) send(text);
+    else e.preventDefault(); // ask-user.js keeps its card open: nothing was sent
   });
   state.convs = store.json("bird.convs", []).filter((c) => c && c.id);
   // a reload for a newer version (update.js) reopens this tab's own conversation, even a new chat: « bird.current » is

@@ -78,8 +78,11 @@ export function renderAskUser(w, turn) {
       status.textContent = L.busy;
       return;
     }
-    settle(q);
-    document.dispatchEvent(new CustomEvent("bird:ask", { detail: q }));
+    // app.js cancels the event when it cannot send now (a confirmation pending): the card stays open and nothing
+    // is shown as sent that was not
+    const sent = document.dispatchEvent(new CustomEvent("bird:ask", { detail: q, cancelable: true }));
+    if (sent) settle(q);
+    else status.textContent = L.busy;
   };
   const options = w.options.slice(0, 4).map((o) => {
     const b = h(
@@ -141,8 +144,10 @@ export function renderAskUser(w, turn) {
     skip,
     status,
   );
+  // a later message closes the card; it is echoed as « the answer » only when it is one of the card's own answers
+  // (an option, « Passer »): a free reply may be a new request, read as such by the server (clarify.merge)
   const before = answeredWith(turn);
-  if (before) settle(before);
+  if (before) settle([...w.options.slice(0, 4).map(String), skipText].includes(before) ? before : "");
   return card;
 }
 

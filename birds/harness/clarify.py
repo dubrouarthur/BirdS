@@ -187,7 +187,7 @@ _DATE = re.compile(
 # a named thing after the first word: a capitalised word, an acronym, a figure or a quoted title
 _NAMED = re.compile(r"(?<!^)(?<![.!?]\s)\b(?:[A-ZÉÈÀÂÎÔÛ][\wÀ-ÿ'-]{1,}|[A-Z0-9]{2,}\w*)|«[^»]{2,}»|\"[^\"]{2,}\"|\d")
 _GENERIC_CAPS = {"je", "j", "tu", "il", "elle", "on", "nous", "vous", "i", "fais", "fait", "make", "write", "bird",
-                 "merci", "please", "stp", "svp", "ok", "bonjour", "hello", "hi"}  # fmt: skip
+                 "merci", "please", "stp", "svp", "ok", "bonjour", "hello", "hi", "i ll", "i m", "i d", "i ve"}  # fmt: skip
 _DATA = re.compile(r":\s*\S.{12,}|\d+(?:[.,]\d+)?\s*(?:%|€|\$|k€|m€|eur|usd|euros?|dollars?)|\n.{8,}", re.I | re.S)
 
 
@@ -243,6 +243,7 @@ def overasked(text: str, ask: dict, *, context: str = "", attached: bool = False
 
 _MEMO_HEAD = {"fr": "question de Bird", "en": "Bird asked"}
 _MEMO = re.compile(r"(?:question de Bird|Bird asked) : « ([^»\]]{1,160}) »")
+_MEMO_OPTS = re.compile(r"» ; (?:choix|options) : ([^\]]{1,200})\]")
 
 
 def memo(ask: dict, lang: str) -> str:
@@ -255,17 +256,28 @@ def memo(ask: dict, lang: str) -> str:
     return f"[{head} — {_MEMO_HEAD[lg]} : « {q} » ; {word} : {opts}]"
 
 
-def previous_question(history) -> str:
-    """The question Bird asked in the LAST assistant turn (read from its memo), or ''."""
+def _last_memo(history) -> str:
+    """The memo of the LAST turn when it is Bird's (its ``memo`` field only: the answer's text is the model's words,
+    a web page could have put « question de Bird : « … » » in it), or ''."""
     last = next((m for m in reversed(list(history or [])) if isinstance(m, dict)
                  and m.get("role") in ("assistant", "user")), None)  # fmt: skip
     if not last or last.get("role") != "assistant":
         return ""
-    for text in (last.get("memo"), last.get("content")):
-        m = _MEMO.search(str(text or "")[-600:])
-        if m:
-            return m.group(1).strip()
-    return ""
+    return str(last.get("memo") or "")[-600:]
+
+
+def previous_question(history) -> str:
+    """The question Bird asked in the LAST assistant turn (read from its memo), or ''."""
+    m = _MEMO.search(_last_memo(history))
+    return m.group(1).strip() if m else ""
+
+
+def previous_options(history) -> list[str]:
+    """The options of that question (its memo), [] when none."""
+    if not previous_question(history):
+        return []
+    m = _MEMO_OPTS.search(_last_memo(history))
+    return [o.strip() for o in m.group(1).split(" / ") if o.strip()] if m else []
 
 
 def summary_part(history, lang: str) -> str:
@@ -278,10 +290,62 @@ def asked_before(context: str) -> bool:
     return bool(re.search(r"(?:question de Bird|Bird asked) :", context or ""))
 
 
+# what may stand around a skip phrase in a reply that is only that (« ok, peu importe, choisis pour moi stp »)
+_FILLER = frozenset("ok oui yes alors bon ben bah eh merci thanks please stp svp et and just juste vraiment really "
+                    "toi pour moi me je te tu really honnetement honestly".split())  # fmt: skip
+# dropping the request itself (« laisse tomber », « oublie », « never mind »): a no, never an answer
+_DROP = re.compile(r"^\W*(?:laisse[sz]?\s+tomber|oublie[sz]?|annule[sz]?|on\s+arr[êe]te|stop|never\s*mind|"
+                   r"forget\s+(?:it|that)|cancel)\b", re.I)  # fmt: skip
+_THANKS = re.compile(r"^\W*(?:merci|thanks?|thank\s+you)\b", re.I)
+# a message that opens on an order of its own (« donne-moi une recette… », « show me… »): a new request
+_ORDER = re.compile(r"^\W*(?:donne|montre|envoie|calcule|traduis|raconte|dessine|liste|compare|ajoute|"
+                    r"give|show|send|tell|translate|calculate|compute|draw|list|compare|add)(?:[- ]?(?:moi|me|nous|us)\b|\s)",
+                    re.I)  # fmt: skip
+
+
+def is_skip(said: str) -> bool:
+    """« fais au mieux »: the fixed sentence of the card's « Passer » button, or a short reply that is ONLY a skip
+    phrase (« peu importe », « whatever », « choisis pour moi »). A skip phrase inside an answer (« samedi, peu importe
+    l'heure ») is part of that answer, never a skip."""
+    t = " ".join(str(said or "").split())
+    if not t:
+        return False
+    if fold(t) in (fold(SKIP["fr"]), fold(SKIP["en"])):
+        return True
+    if len(t.split()) > 8 or not _SKIP_WORDS.search(t):
+        return False
+    return all(w in _FILLER for w in fold(_SKIP_WORDS.sub(" ", t)).split())
+
+
+def reads_as_answer(said: str, options=()) -> bool:
+    """Whether the message after a question reads as its answer (a known non-answer is passed as it is, and the
+    router, which sees « question de Bird : … » in the previous turn, decides what it is). One of the options, or a
+    short reply with no request of its own: never a no, a thanks, small talk, a new question or a new piece of work
+    (« fais plutôt une présentation sur la CSRD »). A safety net around the model's reading, never a trigger."""
+    t = " ".join(str(said or "").split())
+    if not t:
+        return False
+    if fold(t) in {fold(o) for o in options or ()}:
+        return True
+    from birds.harness import followup, turnchecks
+
+    if followup.ACK.match(t) or turnchecks.small_talk(t) or _DROP.match(t):
+        return False
+    if (_DECLINE.match(t) or _THANKS.match(t)) and not (_named(t) or _DATE.search(t)):
+        # « non laisse tomber », « merci, je reviendrai »; « non, la CSRD » answers
+        return False
+    if t.endswith("?") and (len(t.split()) > 3 or _KNOWLEDGE.match(t) or _WORK.search(t)):
+        return False  # a question of its own (« Quel temps fait-il à Lyon demain ? »)
+    if _WORK.search(t) or _KNOWLEDGE.match(t) or _ORDER.match(t):
+        return False  # a request of its own: its own words, its own plan
+    return len(t.split()) <= 20
+
+
 def merge(history, answer: str, lang: str = "fr") -> str:
     """The words this turn is read with: the request Bird asked about, with the person's answer (« fais un document
     sur la directive — NIS2 »: no colon, so the deliverable's title keeps the answer); « fais au mieux » keeps the
-    request as it was. ``answer`` alone when the previous turn was not a question."""
+    request as it was. ``answer`` alone when the previous turn was not a question, or when the message is not an
+    answer (a no, a thanks, a new request: ``reads_as_answer``)."""
     if not previous_question(history):
         return answer
     users = [m for m in list(history or []) if isinstance(m, dict) and m.get("role") == "user"]
@@ -289,8 +353,10 @@ def merge(history, answer: str, lang: str = "fr") -> str:
     said = " ".join(str(answer or "").split())
     if not before or not said:
         return answer
-    if _SKIP_WORDS.search(said):
+    if is_skip(said):
         return before
+    if not reads_as_answer(said, previous_options(history)):
+        return answer
     return f"{before.rstrip(' .?!')} — {said[:300]}"
 
 

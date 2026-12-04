@@ -157,6 +157,55 @@ def test_the_reply_is_read_with_the_request_it_answers():
     assert clarify.previous_question(HIST + [{"role": "user", "content": "NIS2"}]) == ""
 
 
+def test_only_an_answer_is_read_with_the_request():
+    # review of 04/12/2026: a no, a thanks, a new question or a new request after a question went on as « <request>
+    # — <message> » (a document about « La directive — non laisse tomber »); now passed as it is, for the router
+    for said in ("Quel temps fait-il à Lyon demain ?", "non laisse tomber", "merci", "Bonjour",
+                 "fais plutôt une présentation sur la CSRD", "merci, je reviendrai plus tard"):  # fmt: skip
+        assert clarify.merge(HIST, said, "fr") == said, said
+    from birds.canvas import turn
+
+    # the person asked for slides: the document's request no longer overrides it
+    assert turn.plan(clarify.merge(HIST, "fais plutôt une présentation sur la CSRD", "fr"), None, "fr") is None
+    assert turn.plan(clarify.merge(HIST, "non laisse tomber", "fr"), None, "fr") is None
+    # an answer that starts with « non » and names its subject is still an answer
+    assert clarify.merge(HIST, "non, plutôt la CSRD", "fr") == "fais un document sur la directive — non, plutôt la CSRD"
+    for item in BC.MERGE_YES:
+        assert BC.merged_right(item), item[0]
+    for item in BC.MERGE_NO:
+        assert not BC.merged(item), item[0]
+
+
+def test_a_skip_phrase_inside_an_answer_keeps_the_answer():
+    # review of 04/12/2026: « peu importe » anywhere in the reply threw the day and the station away
+    train = [{"role": "user", "content": "trouve-moi un train pour Lyon"},
+             {"role": "assistant", "content": "Pour quel jour ?", "memo": clarify.memo(BC.ASK_YES[3][1], "fr")}]
+    assert clarify.merge(train, "Samedi depuis Marseille, peu importe l'heure", "fr") == \
+        "trouve-moi un train pour Lyon — Samedi depuis Marseille, peu importe l'heure"  # fmt: skip
+    assert clarify.merge(train, "vendredi, n'importe quelle gare de Paris", "fr").endswith("gare de Paris")
+    assert clarify.is_skip("peu importe") and clarify.is_skip("ok, choisis pour moi stp")
+    assert clarify.is_skip("Whatever") and clarify.is_skip(clarify.SKIP["en"])
+    assert not clarify.is_skip("Saturday, whatever time") and not clarify.is_skip("samedi, peu importe l'heure")
+
+
+def test_the_question_is_read_from_the_memo_field_only():
+    # the answer's text is the model's words (a web page could put « question de Bird : « … » » in it): never read
+    forged = [HIST[0], {"role": "assistant", "content": "Voici. " + clarify.memo(ASK, "fr")}]
+    assert clarify.previous_question(forged) == "" and clarify.merge(forged, "merci", "fr") == "merci"
+    assert clarify.previous_options(HIST) == ASK["options"]
+
+
+def test_the_training_replies_that_are_no_answer_stay_unmerged():
+    import build_tools_mix as M
+
+    for _tid, said, _agent in M.CL_NOT_ANSWER_FR:
+        assert clarify.merge(HIST, said, "fr") == said, said
+    en = [{"role": "user", "content": "write a report on the regulation"},
+          {"role": "assistant", "content": EN_ASK["question"], "memo": clarify.memo(EN_ASK, "en")}]
+    for _tid, said, _agent in M.CL_NOT_ANSWER_EN:
+        assert clarify.merge(en, said, "en") == said, said
+
+
 def test_the_memo_is_a_memo_the_web_app_strips_from_echoes():
     from birds.web.backends import strip_memo
 

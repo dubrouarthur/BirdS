@@ -1764,6 +1764,14 @@ CL_CLEAR_EN = [
 ]
 CL_REPLIES_FR = [("clr1", "{o0}"), ("clr2", "Fais au mieux sans plus de précisions."), ("clr3", "plutôt {o1}")]
 CL_REPLIES_EN = [("clre1", "{o0}"), ("clre2", "Go ahead with your best guess."), ("clre3", "{o1}, please")]
+# not an answer to the question just asked (a no, a thanks, another request): the message as it is (clarify.merge
+# passes it unmerged), read for itself, never a second question; (template id, text, agent)
+CL_NOT_ANSWER_FR = [("cla1", "non, on laisse tomber", "off"), ("cla1", "non finalement, ça ira", "off"),
+                    ("cla2", "merci, je reviendrai plus tard", "off"),
+                    ("cla3", "écris plutôt un poème sur l'automne", "auto"),
+                    ("cla3", "donne-moi une recette de crêpes à la place", "auto")]  # fmt: skip
+CL_NOT_ANSWER_EN = [("clae1", "no, forget about it", "off"), ("clae2", "thanks, I'll come back later", "off"),
+                    ("clae3", "write a haiku about autumn instead", "auto")]  # fmt: skip
 
 
 def _ask_label(mods, question, options, missing) -> dict:
@@ -1791,6 +1799,8 @@ def clarify(rng):
                     subject = opt.split(" (", 1)[0]
                     yield rid, lang, said, hist, _lab([_m("office", kind=kind, subject=subject, research="topic")],
                                                       agent="auto", web=True)
+                nid, nt, nagent = rng.choice(CL_NOT_ANSWER_FR if lang == "fr" else CL_NOT_ANSWER_EN)
+                yield nid, lang, CL.merge(hist, nt, lang), hist, _lab([], agent=nagent)
     for t in CL_TOWNS:
         for tpl, tid in CL_TRAVEL_FR:
             o = tpl.format(t=t)

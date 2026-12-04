@@ -13,9 +13,16 @@ globalThis.CustomEvent = class {
   constructor(type, init) {
     this.type = type;
     this.detail = init?.detail;
+    this.cancelable = Boolean(init?.cancelable);
   }
 };
-doc.dispatchEvent = (ev) => sent.push(ev);
+// app.js cancels « bird:ask » when it cannot send (a confirmation pending): ``refuse`` plays that
+let refuse = false;
+doc.dispatchEvent = (ev) => {
+  if (refuse) return !ev.cancelable;
+  sent.push(ev);
+  return true;
+};
 
 const { ASK_USER_STRINGS, askUserText, renderAskUser } = await import("../../birds/web/static/ask-user.js");
 const { state } = await import("../../birds/web/static/core.js");
@@ -100,6 +107,31 @@ test("an answered question (a later turn) is shown answered, never sendable agai
   assert.equal(el.querySelectorAll(".asku-opt")[0].getAttribute("aria-pressed"), "true");
   assert.ok(buttons(el).every((b) => b.disabled));
   state.conv = { turns: [] };
+});
+
+test("a later message that is not one of the card's answers closes it without echoing it as the answer", () => {
+  const turn = { role: "assistant" };
+  state.conv = { turns: [{ role: "user", content: "fais un document sur la directive" }, turn,
+                         { role: "user", content: "merci" }] }; // prettier-ignore
+  const el = renderAskUser(CARD, turn);
+  assert.ok(buttons(el).every((b) => b.disabled));
+  assert.ok(el.querySelectorAll(".asku-opt").every((b) => b.getAttribute("aria-pressed") === "false"));
+  assert.equal(el.querySelector(".asku-status").textContent, "");
+  state.conv = { turns: [] };
+});
+
+test("when the app cannot send (a confirmation pending), the card stays open and says nothing was sent", () => {
+  sent.length = 0;
+  refuse = true;
+  const el = renderAskUser(CARD, {});
+  el.querySelectorAll(".asku-opt")[0].click();
+  refuse = false;
+  assert.equal(sent.length, 0);
+  assert.ok(!el.classList.contains("is-answered"));
+  assert.ok(buttons(el).every((b) => !b.disabled));
+  assert.doesNotMatch(el.querySelector(".asku-status").textContent, /Réponse envoyée/);
+  el.querySelectorAll(".asku-opt")[0].click();
+  assert.equal(sent.length, 1);
 });
 
 test("a card without a question or two options is not drawn; the text export lists the options", () => {
