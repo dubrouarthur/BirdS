@@ -360,6 +360,10 @@ def veto_reason(call, text: str) -> str:
         from birds.harness.water_intents import veto as water_veto
 
         return water_veto(t)
+    if call.tool == "energy_now":  # the grid's mix now (energy_intents.py): colours, Bird's footprint, prices, abroad
+        from birds.harness.energy_intents import veto as energy_veto
+
+        return energy_veto(t)
     if call.tool == "get_brief":  # a brief to write, a debrief, a brief on a topic (brief_intents.py)
         from birds.harness.brief_intents import veto as veto_brief
 

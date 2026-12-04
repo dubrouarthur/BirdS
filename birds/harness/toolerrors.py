@@ -40,6 +40,7 @@ WHAT: dict[str, tuple[str, str]] = {
     "route_travel": ("Le calcul d'itinéraire", "The route planner"),
     "check_identifier": ("Le registre de vérification", "The verification register"),
     "water_quality": ("Les analyses d'eau (Hub'Eau)", "The water checks (Hub'Eau)"),
+    "energy_now": ("Les données éCO2mix de RTE", "RTE's éCO2mix data"),
     "read_page": ("La page demandée", "The requested page"),
 }
 NETWORK_TOOLS = frozenset(WHAT)

@@ -56,7 +56,8 @@ SOURCE, LICENSE = "bird_tools", "apache-2.0"
 NOW = datetime(2026, 11, 23, 10, 0, tzinfo=ZoneInfo("Europe/Paris"))
 NATIVE = {"get_weather", "find_places", "find_company", "convert_currency", "work_calendar", "lookup_entity",
           "get_statistics", "find_tenders", "find_papers", "find_commune", "get_quote", "plot_function",
-          "route_travel", "check_identifier", "water_quality", "get_brief", "about_bird", "draw_scene"}
+          "route_travel", "check_identifier", "water_quality", "get_brief", "about_bird", "draw_scene",
+          "energy_now"}
 
 # ---------------------------------------------------------------- slot lists
 TOWNS_FR = [
@@ -1451,6 +1452,58 @@ def water(rng):
         yield tid, "en" if tid.startswith("wane") else "fr", t, None, _lab([], web=False)
 
 
+# ---------------------------------------------------------------- the electricity mix now (family "energy")
+# templates worded apart from scripts/bench_energy.py (the evaluation set): the grid's mix now, the greener hours,
+# a heavy use to place in time; ``{w}`` is the window's words (``when`` follows them). The negatives are the
+# look-alikes: a colour, the figurative energy, Bird's own footprint, a price, a power cut, abroad, a lesson
+EN_NOW_FR = [("en1", "l'électricité française est verte là maintenant ?"),
+             ("en2", "il y a beaucoup de carbone dans le courant électrique en ce moment ?"),
+             ("en3", "taux de CO2 du réseau électrique actuellement"), ("en4", "on est sur une heure verte ?"),
+             ("en5", "mix électrique de la France maintenant"),
+             ("en6", "l'électricité du réseau est-elle bas carbone en ce moment ?"),
+             ("en7", "la production d'électricité est-elle propre actuellement ?")]  # fmt: skip
+EN_WHEN_FR = [("en8", "quand l'électricité sera-t-elle la moins carbonée {w} ?"),
+              ("en9", "je fais tourner le lave-linge quand {w} pour que ce soit plus vert ?"),
+              ("en10", "à quelle heure recharger la voiture {w} pour polluer moins ?"),
+              ("en11", "meilleur créneau pour lancer le lave-vaisselle {w} ?"),
+              ("en12", "quel est le créneau le plus vert pour l'électricité {w} ?")]  # fmt: skip
+EN_W_FR = {"tonight": ["ce soir", "cette nuit"], "tomorrow": ["demain"], "today": ["aujourd'hui", "cet après-midi"]}
+EN_NOW_EN = [("ene1", "is the electricity clean right now?"), ("ene2", "how much CO2 per kWh is the French grid "
+             "emitting now?"), ("ene3", "power mix in France at the moment")]  # fmt: skip
+EN_WHEN_EN = [("ene4", "when will the French grid be greenest {w}?"),
+              ("ene5", "best time to run the washing machine {w} for cleaner power?")]  # fmt: skip
+EN_W_EN = {"tonight": ["tonight"], "tomorrow": ["tomorrow"], "today": ["later today"]}
+EN_NEG = [("enn1", "mets ce texte en vert foncé"), ("enn2", "j'ai plus d'énergie depuis que je cours"),
+          ("enn3", "Bird consomme combien par question ?"), ("enn4", "prix du kWh en heures creuses"),
+          ("enn5", "y aura-t-il des coupures d'électricité cet hiver ?"),
+          ("enn6", "l'électricité est-elle verte en Espagne maintenant ?"),
+          ("enn7", "rédige une note sur l'électricité bas carbone"), ("enn8", "c'est quoi une heure creuse ?"),
+          ("enn9", "part des renouvelables dans l'électricité en 2022"),
+          ("enne1", "how much electricity do you consume per answer?"), ("enne2", "green tea or coffee?"),
+          ("enne3", "electricity bill too high, what to do?")]  # fmt: skip
+
+
+def energy(rng):
+    for tid, t in EN_NOW_FR:
+        m = _m("energy_now", when="next")
+        yield tid, "fr", t, None, _lab([m], native=m)
+    for tid, tpl in EN_WHEN_FR:
+        for win, words in EN_W_FR.items():
+            for w in words:
+                m = _m("energy_now", when=win)
+                yield tid, "fr", tpl.format(w=w), None, _lab([m], native=m)
+    for tid, t in EN_NOW_EN:
+        m = _m("energy_now", when="next")
+        yield tid, "en", t, None, _lab([m], native=m)
+    for tid, tpl in EN_WHEN_EN:
+        for win, words in EN_W_EN.items():
+            for w in words:
+                m = _m("energy_now", when=win)
+                yield tid, "en", tpl.format(w=w), None, _lab([m], native=m)
+    for tid, t in EN_NEG:
+        yield tid, "en" if tid.startswith("enne") else "fr", t, None, _lab([], web=False)
+
+
 # ---------------------------------------------------------------- Bird's own facts (family "about")
 # templates worded apart from scripts/bench_about.py (the evaluation set): who made Bird, Bird AI, its co-founder, the
 # press contact; the negatives are the look-alikes (another founder, another Arthur, writing to Arthur Dubrou)
@@ -1681,6 +1734,7 @@ FAMILIES = (
     routes,
     identifiers,
     water,
+    energy,
     briefs,
     about,
     draw,
@@ -1731,7 +1785,8 @@ def check(text: str, history, label: dict) -> bool:
             return False
         if m["tool"] == "event" and when.event_ask(text, NOW, detect_lang(text)) is None:
             return False
-        if catalog.BY_NAME[m["tool"]].family in ("opendata", "finance", "plot", "identifier", "water", "brief", "about", "draw") and R.veto_reason(R.Call(m["tool"], args),
+        if catalog.BY_NAME[m["tool"]].family in ("opendata", "finance", "plot", "identifier", "water", "brief", "about", "draw",
+                                                    "energy") and R.veto_reason(R.Call(m["tool"], args),
                                                                                         text):  # fmt: skip
             return False  # a label the harness would refuse is never taught
     return True
@@ -1769,7 +1824,7 @@ def native_record(text, lang, history, label, rid: str) -> dict | None:
 FAMILY_SHARE = {"weather": 0.09, "places": 0.10, "places_nocentre": 0.01, "company": 0.05, "fx": 0.08, "clock_items": 0.07, "events": 0.05,
                 "charts": 0.04, "images": 0.04, "office": 0.06, "followups": 0.06, "cards": 0.05,
                 "opendata": 0.09, "finance": 0.05, "plot": 0.04, "routes": 0.05,
-                "identifiers": 0.04, "water": 0.03, "briefs": 0.03, "about": 0.01, "draw": 0.03, "entity_define": 0.01,
+                "identifiers": 0.04, "water": 0.03, "energy": 0.02, "briefs": 0.03, "about": 0.01, "draw": 0.03, "entity_define": 0.01,
                 "multi": 0.02}  # fmt: skip
 
 

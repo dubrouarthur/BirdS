@@ -128,6 +128,15 @@ MODULES: tuple[Module, ...] = (
          ("nitrates dans l'eau de Quimper", {"commune": "Quimper"}),
          ("tap water quality in Lyon", {"commune": "Lyon"})),
     ),
+    Module(  # the electricity mix now (birds/harness/tools/opendata/energy.py): RTE éCO2mix, the greener slot
+        "energy_now", PREFILL, "energy",
+        "électricité en France maintenant (CO₂, mix), créneau plus vert",
+        "French power now (CO₂, mix), greener slot",
+        {"when": Arg("enum", True, ("next", "tonight", "today", "tomorrow"), fr="créneau", en="slot")},
+        (("l'électricité est-elle verte en ce moment ?", {"when": "next"}),
+         ("quand lancer ma machine à laver ce soir ?", {"when": "tonight"}),
+         ("is French power low-carbon right now?", {"when": "next"})),
+    ),
     Module(  # Bird's own facts (birds/harness/tools/opendata/about.py): the press kit, never Wikipedia or the web
         "about_bird", PREFILL, "about",
         "fiche officielle de Bird : qui t'a créé, Bird Models, Arthur Dubrou, contact presse",

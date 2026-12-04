@@ -43,6 +43,8 @@ CASES = [
     ("data.education.gouv.fr", "work_calendar", {"period": "2027-02", "school": "B"}, "fr"),
     # tap water (water.py): record with --record birds/web/demo_data/water.json, the demo loads it as is
     ("Hub'Eau (eau potable)", "water_quality", {"commune": "Roubaix"}, "fr"),
+    # the electricity mix now (energy.py): record with --record birds/web/demo_data/energy.json
+    ("RTE éCO2mix (ODRÉ)", "energy_now", {"when": "tonight"}, "fr"),
 ]
 
 # the scripted demo's asks (birds/web/backends.py, scenario_opendata) and the next asks their cards offer
@@ -134,6 +136,10 @@ def _summary(tool: str, ctx) -> str:
         s, y = w.get("sample") or {}, w.get("year") or {}
         return (f"{s.get('date')} {s.get('verdict')}, {len(s.get('params') or [])} key results, "
                 f"{y.get('samples')} samples in 12 months, {(w.get('networks') or {}).get('count')} network(s)")
+    if tool == "energy_now":
+        n, s = w.get("now") or {}, w.get("slot") or {}
+        return (f"{n.get('at')} {n.get('co2')} g/kWh {n.get('verdict')} (lag {n.get('lag_min')} min), "
+                f"{len(w.get('curve') or [])} hours measured, slot {s.get('start')} ≈ {s.get('co2')} g")
     return ""
 
 

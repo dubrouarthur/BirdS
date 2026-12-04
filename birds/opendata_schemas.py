@@ -207,6 +207,20 @@ OPENDATA_SCHEMAS.append(
         ["subject"],
     )
 )  # fmt: skip
+# the electricity mix now (birds/harness/tools/opendata/energy.py): RTE éCO2mix via ODRÉ, and the greener slot
+OPENDATA_SCHEMAS.append(
+    _fn(
+        "energy_now",
+        "The French national electricity mix right now (RTE éCO2mix, via ODRÉ): carbon intensity in g CO2/kWh "
+        "compared with the past week, production by source, the past 24 hours, and the next greener two-hour slot "
+        "(an estimate from the past week, not a forecast). For « is the electricity green now? », « when should I "
+        "run my washing machine tonight? ». Never for Bird's own consumption (that is the footprint panel).",
+        {"when": {"type": "string", "enum": ["next", "tonight", "today", "tomorrow"],
+                  "description": "Where to look for the greener slot: next (the coming 24 h, default), tonight, "
+                  "today (the rest of it), tomorrow."}},
+        ["when"],
+    )
+)  # fmt: skip
 OPENDATA_NAMES = [t["function"]["name"] for t in OPENDATA_SCHEMAS]
 OPENDATA_EXAMPLES = {
     "work_calendar": '{"period": "2027-05", "zone": "metropole"}',
@@ -220,6 +234,7 @@ OPENDATA_EXAMPLES = {
     "route_travel": '{"from": "Paris", "to": "Lyon", "mode": "car"}',
     "check_identifier": '{"value": "FR76 3000 6000 0112 3456 7890 189", "kind": "iban"}',
     "water_quality": '{"commune": "Lille"}',
+    "energy_now": '{"when": "tonight"}',
     "get_brief": '{"day": "today", "place": "Lyon"}',
     "about_bird": '{"about": "founder"}',
     "draw_scene": '{"subject": "un mouton dans un pré"}',
@@ -245,6 +260,10 @@ OPENDATA_TEXT = {
 OPENDATA_TEXT["water_quality"] = (
     "Qualité de l'eau du robinet par commune : contrôle sanitaire des ARS (Hub'Eau)",
     "Tap water quality by French commune: health agency checks (Hub'Eau)",
+)
+OPENDATA_TEXT["energy_now"] = (
+    "Électricité en France maintenant : intensité carbone, mix par source et prochain créneau plus vert (RTE éCO2mix)",
+    "French electricity right now: carbon intensity, mix by source and the next greener slot (RTE éCO2mix)",
 )
 OPENDATA_TEXT["get_quote"] = (
     "Cours de bourse, cryptoactifs et devises en fiche et graphique (Twelve Data, CoinGecko, BCE)",

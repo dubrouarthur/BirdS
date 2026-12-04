@@ -892,12 +892,14 @@ def detect(text: str, attached: bool = False, lang: str = "fr", today: date | No
     from birds.harness.about_intents import about  # Bird's own facts: « qui t'a créé ? », « qui est Arthur Dubrou ? »
     from birds.harness.brief_intents import brief  # the morning brief: « fais-moi mon brief du matin »
     from birds.harness.draw_intents import draw  # Bird's drawings: after the grapher (« dessine la courbe de x² »)
+    from birds.harness.energy_intents import energy  # the electricity mix now and the greener slot (RTE éCO2mix)
     from birds.harness.finance_intents import quote  # markets (get_quote): before statistics and entity cards
     from birds.harness.identifier_intents import identifier  # an IBAN, a VAT number, a SIREN to verify
     from birds.harness.plot_intents import plot  # the scientific grapher: a formula to draw comes first
     from birds.harness.water_intents import water  # tap water: before the commune card (« eau potable à Lille »)
 
     for fn in (lambda: about(text, lang), lambda: brief(text, lang), lambda: plot(text, lang), lambda: draw(text, lang), lambda: identifier(text, lang), lambda: water(text, lang),
+               lambda: energy(text, lang),
                lambda: papers(text, lang), lambda: tenders(text, lang),
                lambda: school_holidays(text, lang, today), lambda: calendar(text, lang, today),
                lambda: route(text, lang), lambda: commune(text, lang), lambda: quote(text, lang), lambda: statistics(text, lang, today),

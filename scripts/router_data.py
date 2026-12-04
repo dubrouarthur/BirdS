@@ -22,6 +22,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import bench_about as AB  # noqa: E402
 import bench_brief as BR  # noqa: E402
 import bench_draw as DR  # noqa: E402
+import bench_energy as EN  # noqa: E402
 import bench_finance as FI  # noqa: E402
 import bench_identifier as ID  # noqa: E402
 import bench_opendata as OD  # noqa: E402
@@ -211,6 +212,11 @@ def items() -> list[dict]:
     out += [_item("water", q, "yes", wa, {"tool": "water_quality", "args": a}) for q, a in WA.WATER_YES]
     out += [_item("water", q, "no", wa) for q in WA.WATER_NO]
     out += [_item("water_router", q, "yes", wa, {"tool": "water_quality", "args": a}) for q, a in WA.WATER_ROUTER_YES]
+    en = ["energy_now"]  # the electricity mix now (scripts/bench_energy.py)
+    out += [_item("energy", q, "yes", en, {"tool": "energy_now", "args": {"when": w}}) for q, w in EN.ENERGY_YES]
+    out += [_item("energy", q, "no", en) for q in EN.ENERGY_NO]
+    out += [_item("energy_router", q, "yes", en, {"tool": "energy_now", "args": {"when": w}})
+            for q, w in EN.ENERGY_ROUTER_YES]  # fmt: skip
     ab = ["about_bird"]  # Bird's own facts (scripts/bench_about.py): the press kit's card
     out += [_item("about", q, "yes", ab, {"tool": "about_bird", "args": {"about": a}}) for q, a in AB.ABOUT_YES]
     out += [_item("about", q, "no", ab) for q in AB.ABOUT_NO]
@@ -376,6 +382,8 @@ def args_ok(call, expect: dict) -> bool:
         return ID.args_match(call.args, want)
     if call.tool == "water_quality":  # the same commune, case and accents aside
         return WA.args_match(call.args, want)
+    if call.tool == "energy_now":  # the same window (next when not said)
+        return EN.args_match(call.args, want)
     if call.tool == "get_brief":  # the day asked, and a town only when the user named one
         return BR.args_match(call.args, want)
     return all(k in call.args and _same(call.args[k], v) for k, v in want.items())
@@ -505,7 +513,7 @@ class Imitator:
                     "find_commune": {"name": it["text"].split()[-1]},
                     "get_quote": {"symbols": "CAC 40"}, "plot_function": {"expr": "x^2"},
                     "check_identifier": {"value": it["text"]},
-                    "water_quality": {"commune": it["text"].split()[-1]},
+                    "water_quality": {"commune": it["text"].split()[-1]}, "energy_now": {"when": "next"},
                     "get_brief": {"day": "today"}, "about_bird": {"about": "bird"},
                     "draw_scene": {"subject": it["text"]}}.get(tool, {})  # fmt: skip
             return json.dumps({"modules": [{"tool": tool, "args": args}], "agent": "auto", "needs_web": False})

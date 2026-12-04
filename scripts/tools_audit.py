@@ -51,6 +51,7 @@ CASES: dict[str, dict] = {
     "route_travel": {"from": "Paris", "to": "Lyon", "mode": "car"},
     "check_identifier": {"value": "FR89383474814", "kind": "vat"},
     "water_quality": {"commune": "Lille"},
+    "energy_now": {"when": "tonight"},
     "read_page": {"url": "https://www.service-public.fr/particuliers/vosdroits/F1234"},
 }
 

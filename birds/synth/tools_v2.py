@@ -644,6 +644,30 @@ def g_water(rng, lang):
     return Ask(lang, tpl.format(c=c), [("water_quality", {"commune": c})], tid)
 
 
+def g_energy(rng, lang):
+    """The electricity mix now (energy_now): the grid's carbon now, or a heavy use to place in the greener hours."""
+    fr = lang == "fr"
+    when = rng.choice(["next", "next", "tonight", "today", "tomorrow"])
+    words = {"tonight": ("ce soir", "tonight"), "today": ("aujourd'hui", "later today"),
+             "tomorrow": ("demain", "tomorrow")}  # fmt: skip
+    if when == "next":
+        tpls = [("eg1", "l'électricité est verte en ce moment ?"), ("eg2", "le réseau électrique est décarboné là ?"),
+                ("eg3", "combien de CO2 par kWh en ce moment en France ?"), ("eg4", "c'est une heure verte maintenant ?"),
+                ("eg5", "le mix électrique français actuellement")] if fr else \
+            [("ege1", "is the French grid green right now?"), ("ege2", "carbon intensity of French electricity now"),
+             ("ege3", "is it a good time to use electricity now?")]  # fmt: skip
+        tid, text = _pick(rng, tpls)
+    else:
+        w = words[when][0 if fr else 1]
+        tpls = [("eg6", "quand lancer la machine à laver {w} ?"), ("eg7", "à quelle heure recharger ma voiture {w} ?"),
+                ("eg8", "quand l'électricité sera la plus verte {w} ?"),
+                ("eg9", "meilleur moment pour le lave-vaisselle {w} ?")] if fr else \
+            [("ege4", "when should I run the dishwasher {w}?"), ("ege5", "when is the grid greenest {w}?")]  # fmt: skip
+        tid, tpl = _pick(rng, tpls)
+        text = tpl.format(w=w)
+    return Ask(lang, text, [("energy_now", {"when": when})], tid)
+
+
 def g_brief(rng, lang):
     fr = lang == "fr"
     day = rng.choice(["today", "today", "tomorrow"])
@@ -874,12 +898,13 @@ GENERATORS = {
     "convert_currency": g_fx, "work_calendar": g_calendar, "lookup_entity": g_entity, "get_statistics": g_stats,
     "find_tenders": g_tenders, "find_papers": g_papers, "find_commune": g_commune, "get_quote": g_quote,
     "plot_function": g_plot, "check_identifier": g_identifier, "water_quality": g_water, "get_brief": g_brief,
+    "energy_now": g_energy,
     "about_bird": g_about, "draw_scene": g_draw, "make_chart": g_chart, "make_sheet": g_sheet,
     "web_search": g_search, "read_page": g_read_page, "read_file": g_read_file, "recall": g_recall,
     "open_deliverable": g_open_deliverable, "memory_lookup": g_memory_lookup, "memory_forget": g_memory_forget,
 }  # fmt: skip
 # per-tool share of PER_TOOL: the many-phrasing tools get more; the small closed sets less (their unique texts run out)
-TOOL_WEIGHT = {"about_bird": 0.25, "memory_lookup": 0.3, "get_brief": 0.6, "water_quality": 0.8, "find_commune": 0.9,
+TOOL_WEIGHT = {"about_bird": 0.25, "memory_lookup": 0.3, "get_brief": 0.6, "water_quality": 0.8, "energy_now": 0.5, "find_commune": 0.9,
                "memory_forget": 0.6, "open_deliverable": 0.7, "read_page": 0.8, "lookup_entity": 0.9}  # fmt: skip
 
 
@@ -901,6 +926,7 @@ TOOL_WHAT = {
     "plot_function": ("le tracé d'une fonction", "the plot of a function"),
     "check_identifier": ("la vérification d'un identifiant", "checking an identifier"),
     "water_quality": ("la qualité de l'eau du robinet", "tap water quality"),
+    "energy_now": ("le mix électrique français en ce moment", "the French electricity mix right now"),
     "get_brief": ("le brief du matin", "the morning brief"),
     "about_bird": ("des informations officielles sur Bird", "Bird's official facts"),
     "draw_scene": ("un dessin", "a drawing"),

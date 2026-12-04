@@ -4,7 +4,8 @@
 //   BIRD_URL=http://127.0.0.1:9483/ SHOTS=/tmp/shots node tests/e2e/brief.spec.js [case ...]
 // Uses the preinstalled Playwright (require('playwright')); never run `playwright install`.
 // Checks per ask: one brief card; the greeting line with the date and the town; the sections in order (weather,
-// headlines, the day, markets) separated by hairlines inside ONE card; each with its source; the privacy line; 2-3
+// headlines, the day, markets, energy: « unavailable » in the demo, which records no éCO2mix answer) separated by
+// hairlines inside ONE card; each with its source; the privacy line; 2-3
 // next asks; refresh and copy; a town the demo has no forecast for shows the place form, the other sections still
 // show; « Utiliser ma position » sends a position rounded to 2 decimals, once, and nothing after; look-alikes show
 // no card; no request to any third party, no CSP or script error, no horizontal scroll. Screenshots at 360 px and
@@ -22,13 +23,13 @@ const CASES = {
   brief: { ask: "Fais-moi mon brief du matin", has: ["Bonjour", "lundi 23 novembre", "Lyon", "MET Norway", "CC BY 4.0",
     "Partiellement nuageux, 5° à 9° · jour ouvré · Jour de Noël dans 32 j", "Exemples fictifs",
     "À la une", "Jour ouvré", "Jour de Noël", "Vacances de Noël", "EUR/USD", "BCE", "Titres de démonstration", "Lever 07:52"],
-    sections: ["weather", "news", "calendar", "markets"], chips: 3 },
+    sections: ["weather", "news", "calendar", "markets", "energy"], chips: 3 },
   nantes: { ask: "brief du jour à Nantes", has: ["Nantes", "Pays de la Loire", "Vacances scolaires (Zone B) : le calendrier ne répond pas", "Ville de votre message"],
-    sections: ["weather", "news", "calendar", "markets"], chips: 3 },
+    sections: ["weather", "news", "calendar", "markets", "energy"], chips: 3 },
   ask: { ask: "brief du matin à Brest", has: ["Aucun lieu trouvé pour « Brest »", "Votre ville", "Utiliser ma position",
     "À la une", "Jour ouvré"], form: true, chips: 1 },
   en: { ask: "Give me my morning brief", lang: "en", has: ["Good morning", "Monday 23 November", "Lyon", "Headlines", "Fictional examples",
-    "Working day", "Jour de Noël", "EUR/USD", "Demo headlines"], sections: ["weather", "news", "calendar", "markets"], chips: 3 },
+    "Working day", "Christmas Day", "EUR/USD", "Demo headlines"], sections: ["weather", "news", "calendar", "markets", "energy"], chips: 3 },
   "no-write": { ask: "rédige le brief créatif pour l'agence", none: true },
 }; // prettier-ignore
 

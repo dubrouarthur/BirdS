@@ -1,0 +1,333 @@
+/* « Énergie maintenant » card (energy.js) and the brief's energy section. Theme tokens only (light and dark come from
+   app.css: --eco / --warn pairs hold 4.5:1 on their soft backgrounds); 1px hairlines, tabular figures, thin marks
+   (2px line, dashed estimate, 2px surface gap between the mix's segments), no nested card and no shadow. */
+.widget-energy .en-head {
+  display: grid;
+  gap: 2px;
+}
+.en-place {
+  margin: 0;
+  font-size: 1.12rem;
+  font-weight: 650;
+  line-height: 1.3;
+}
+.en-meta,
+.en-facts,
+.en-flows {
+  margin: 0;
+  font-size: 0.85rem;
+}
+.en-hero {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 14px;
+}
+.en-figure {
+  display: grid;
+  justify-items: start;
+  margin: 0;
+  line-height: 1;
+}
+.en-figure-v {
+  font-size: 2.6rem;
+  font-weight: 650;
+  letter-spacing: -0.03em;
+  color: var(--ink);
+}
+.en-figure-u {
+  margin-block-start: 4px;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+.en-verdict {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-s);
+  background: var(--surface-2);
+  color: var(--ink);
+}
+.en-verdict.is-green {
+  background: var(--eco-soft);
+  color: var(--eco);
+}
+.en-verdict.is-higher {
+  background: var(--warn-bg);
+  border-color: var(--warn-line);
+  color: var(--warn-ink);
+}
+.en-verdict-icon {
+  display: grid;
+  place-items: center;
+  inline-size: 30px;
+  block-size: 30px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+}
+.en-verdict-icon .icon {
+  inline-size: 16px;
+  block-size: 16px;
+}
+.en-verdict-main {
+  margin: 0;
+  font-weight: 650;
+}
+.en-verdict-sub {
+  margin: 2px 0 0;
+  font-size: 0.86rem;
+  line-height: 1.4;
+}
+.en-label {
+  margin: 0;
+  font: inherit;
+  font-size: 0.75rem;
+  letter-spacing: 0.01em;
+  color: var(--muted);
+}
+.en-tag {
+  display: inline-block;
+  padding: 0 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  font-size: 0.7rem;
+  line-height: 1.5;
+}
+.en-slot-box {
+  display: grid;
+  gap: 2px;
+  padding-inline-start: 12px;
+  border-inline-start: 2px solid var(--eco);
+}
+.en-slot-box.is-now,
+.en-slot-box.is-none {
+  border-inline-start-color: var(--line-strong);
+}
+.en-slot-main {
+  margin: 0;
+  font-weight: 600;
+  font-size: 1.02rem;
+}
+.en-slot-sub {
+  margin: 0;
+  font-size: 0.85rem;
+}
+.en-block {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  min-inline-size: 0;
+}
+.en-curve {
+  display: block;
+  inline-size: 100%;
+  block-size: auto;
+  overflow: visible;
+}
+.en-grid {
+  stroke: var(--line);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+.en-base {
+  stroke: var(--line-strong);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+.en-axis {
+  fill: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.en-now-label {
+  fill: var(--ink-2);
+}
+.en-now-guide {
+  stroke: var(--line-strong);
+  stroke-dasharray: 2 3;
+}
+.en-line {
+  fill: none;
+  stroke: var(--eco);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+.en-line.is-est {
+  stroke: var(--muted);
+  stroke-dasharray: 4 4;
+}
+.en-slot {
+  fill: var(--eco-soft);
+}
+.en-now {
+  fill: var(--eco);
+  stroke: var(--surface);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+.en-hit {
+  fill: transparent;
+}
+.en-hit:hover {
+  fill: var(--line);
+  fill-opacity: 0.35;
+}
+.en-keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+.en-keys li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.en-key {
+  display: inline-block;
+  inline-size: 16px;
+  block-size: 0;
+  border-block-start: 2px solid var(--eco);
+}
+.en-key.is-est {
+  border-block-start: 2px dashed var(--muted);
+}
+.en-key.is-slot {
+  block-size: 10px;
+  inline-size: 12px;
+  border: 0;
+  border-radius: 3px;
+  background: var(--eco-soft);
+}
+.en-table summary {
+  cursor: pointer;
+  font-size: 0.85rem;
+  color: var(--link);
+}
+.en-table-scroll {
+  max-block-size: 240px;
+  overflow: auto;
+  margin-block-start: 6px;
+}
+.en-table table {
+  inline-size: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+.en-table th,
+.en-table td {
+  padding: 4px 8px;
+  border-block-end: 1px solid var(--line);
+  text-align: start;
+}
+.en-table th {
+  font-weight: 500;
+  color: var(--muted);
+}
+.en-mix-bar {
+  display: flex;
+  gap: 2px;
+  block-size: 14px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--surface);
+}
+.en-seg {
+  min-inline-size: 2px;
+}
+.en-legend {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  gap: 4px 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.85rem;
+}
+.en-legend li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+}
+.en-sw {
+  inline-size: 10px;
+  block-size: 10px;
+  border-radius: 3px;
+}
+.en-leg-v {
+  color: var(--ink-2);
+}
+.en-note {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+.en-note .icon {
+  flex: none;
+  inline-size: 16px;
+  block-size: 16px;
+  margin-block-start: 2px;
+  color: var(--eco);
+}
+.en-note-est {
+  margin: 0;
+  font-size: 0.8rem;
+}
+@media (max-width: 520px) {
+  .en-axis {
+    font-size: 19px;
+  }
+  .en-figure-v {
+    font-size: 2.2rem;
+  }
+  .en-hero {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+}
+@media (forced-colors: active) {
+  .en-line,
+  .en-now {
+    stroke: CanvasText;
+  }
+  .en-seg,
+  .en-sw {
+    forced-color-adjust: none;
+  }
+}
+
+/* the morning brief's energy section (brief.js) */
+.brief-en-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+.brief-en-v {
+  font-size: 1.3rem;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+.brief-en-u {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.brief-en-verdict {
+  font-size: 0.88rem;
+}
+.brief-en-verdict.is-green {
+  color: var(--eco);
+}
+.brief-en .en-curve {
+  max-block-size: 64px;
+}
