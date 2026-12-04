@@ -380,6 +380,29 @@ MODULES += (
     ),
 )  # fmt: skip
 
+# ---- « Mes comptes en 2 minutes » (birds/harness/analysis/ledger_*.py, docs/LEDGER.md): an attached FEC is read and
+# computed by the harness (SIG by a versioned PCG mapping, bank by month, DSO / DPO, top tiers, debit = credit per
+# journal); its own planner call chooses the turn's focus (ledger_planner.py), only when a FEC is attached: never in
+# the router's catalogue. Training records: scripts/build_ledger_examples.py; cases: scripts/ledger_eval.py.
+MODULES += (
+    Module(
+        "ledger", CARD, "data",
+        "bilan express d'un FEC joint : SIG, trésorerie du 512, DSO/DPO, top clients et fournisseurs, équilibre "
+        "des journaux, comparaison N-1, export .xlsx, diapos",
+        "express review of an attached FEC (French ledger): intermediate balances, bank by month, DSO/DPO, top "
+        "customers and suppliers, journals in balance, N-1, .xlsx export, slides",
+        {"intent": Arg("enum", True, choices=("overview", "sig", "cash", "tiers", "balance", "compare", "export",
+                                              "slides", "none"), fr="intention", en="intent")},
+        (("analyse mes comptes", {"intent": "overview"}),
+         ("quel est mon EBE ?", {"intent": "sig"}),
+         ("comment évolue ma trésorerie ?", {"intent": "cash"}),
+         ("who are my biggest customers?", {"intent": "tiers"}),
+         ("est-ce que mon FEC est équilibré ?", {"intent": "balance"}),
+         ("exporte en Excel avec les formules", {"intent": "export"})),
+        available=False,
+    ),
+)  # fmt: skip
+
 # ---- personal recall (birds/harness/tools/recall.py, docs/PERSONALIZATION.md § Rappel): the person's OWN synced
 # exchanges, deliverables, past cards and memory notes. Described here, offered only when the turn carries that
 # person's recall (router.available_names): an ordinary turn's catalogue is unchanged.

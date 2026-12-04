@@ -903,6 +903,9 @@ class DemoBackend:
         # the user's workbook edited, audited or explained (birds/harness/workbook): its own turn, never a new sheet
         if request.attachments and getattr(run.data_prep(), "workbook", False):
             return run.scenario_workbook(run.data_prep())
+        # a FEC (« Mes comptes en 2 minutes », birds/harness/analysis/ledger_hooks.py): the engine's card and text
+        if request.attachments and getattr(run.data_prep(), "ledger", False):
+            return run.scenario_ledger(run.data_prep())
         # a chip of the demo spreadsheet (open in the canvas too): its next version, before the canvas edits that
         # only script decks and documents
         sheet = None if request.attachments else sheet_state(request.messages[:-1])
@@ -1295,6 +1298,8 @@ class _DemoRun:
         prep = self.data_prep()
         if getattr(prep, "workbook", False):  # the workbook module's turn (birds/harness/workbook/hooks.py)
             return self.scenario_workbook(prep)
+        if getattr(prep, "ledger", False):  # « Mes comptes » (birds/harness/analysis/ledger_hooks.py)
+            return self.scenario_ledger(prep)
         t = self.t
         if prep.card["origin"] == "attachment":
             self.step("read_file", {"path": prep.name},
@@ -1341,6 +1346,31 @@ class _DemoRun:
         self.think("Le harnais a lu le classeur et fait le travail : je résume ce qu'il a fait.",
                    "The harness read the workbook and did the work: I sum up what it did.")  # fmt: skip
         self.finish(prep.text, charts=[], widgets=[card])
+
+    def scenario_ledger(self, prep) -> None:
+        """A FEC read and computed by the harness (no model in the demo): the harness's own exact text, the
+        « Carte comptes » card, and the .xlsx when the export is asked."""
+        card = prep.card
+        if card.get("error"):
+            self.step("read_file", {"path": prep.name}, card["error"], 0.4)
+            self.finish(prep.text, charts=[], widgets=[card])
+            return
+        c = card["counts"]
+        self.step("read_file", {"path": prep.name},
+                  self.t(f"FEC lu : {c['entries']} écritures, {c['lines']} lignes, {card['period']['label']}",
+                         f"FEC read: {c['entries']} entries, {c['lines']} lines, {card['period']['label']}"), 0.6)  # fmt: skip
+        self.think("Le harnais a calculé les SIG, la trésorerie, les délais et l'équilibre au centime : je résume.",
+                   "The harness computed the balances, cash, payment terms and balance check to the cent: I sum up.")  # fmt: skip
+        files = []
+        if prep.export:
+            name, data = prep.export
+            files = [{"name": name, "mime": MIME.get(".xlsx", "application/octet-stream"), "preview": None,
+                      "size": len(data), "data": base64.b64encode(data).decode("ascii")}]  # fmt: skip
+        from birds.harness.analysis.ledger_hooks import CHECKED, memo_line
+
+        card["check"] = {"figures": 0, "matched": 0, "dropped": 0, "harness": True}
+        self.data_memo = memo_line(prep)  # « Comparer à N-1 » next turn knows this one
+        self.finish(prep.text + CHECKED[prep.lang], charts=[], widgets=[card], files=files)
 
     # -- scenarios
     def scenario_image(self) -> None:
@@ -3756,7 +3786,9 @@ class HarnessBackend:
                         # page is made after the Mode Agent declined it (its research decks stay the team's)
                         joined = bool(new_names or image_texts)  # this message brings a file or an image
                         # (the user's workbook turn is never a new canvas sheet: birds/harness/workbook)
-                        cplan = None if (studio is not None or api or getattr(data_prep, "workbook", False)) \
+                        cplan = None if (studio is not None or api or getattr(data_prep, "workbook", False)
+                                         or (getattr(data_prep, "solo", False)
+                                             and (data_prep.plan or {}).get("intent") != "slides")) \
                             else canvas_web.plan_for(
                             request, words, rl, self.canvas, attached=joined, agent=agent, history=kept)
                         edit_turn = cplan is not None and cplan.mode in ("patch", "direct", "reopen")
@@ -3779,7 +3811,9 @@ class HarnessBackend:
                             run = canvas_web.run_canvas(agent, cplan, request, ctx, **canvas_kw)
                         else:
                             decision = crew_web.decide_for(request, words, len(new_names), len(image_texts), rl)
-                            if studio is not None or getattr(data_prep, "workbook", False):
+                            if studio is not None or getattr(data_prep, "workbook", False) or (
+                                    getattr(data_prep, "solo", False)
+                                    and (data_prep.plan or {}).get("intent") != "slides"):  # « Mes comptes »
                                 # a Studio agent answers by itself (its own tools, no team); the workbook module's
                                 # turn too: the harness did the work, the model sums it up
                                 decision = crew_web.no_team(decision)

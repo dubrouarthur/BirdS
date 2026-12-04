@@ -125,6 +125,12 @@ Format : nom — pourquoi — source — effort.
     de la personne interrogé, audité, corrigé et amélioré par patchs validés, rendu en .xlsx versionné. Reste : la
     mesure en ligne du planificateur (`scripts/workbook_eval.py --cases live8`), l'écriture OOXML chirurgicale pour
     garder formes et segments, 20 Mo avec Bird local, filtres en vue seule dans la grille — M.
+31. **Mes comptes en 2 minutes (FEC)** — fait le 04/12/2026 (`birds/harness/analysis/ledger_*.py`, `docs/LEDGER.md`) :
+    le FEC de la personne lu en flux (tabulation ou barre verticale, UTF-8 ou Windows-1252, jusqu'à 200 000 lignes),
+    SIG par une table PCG → SIG versionnée, trésorerie du 512 mois par mois, DSO / DPO, top 10 clients et
+    fournisseurs, débit = crédit par journal ; « Carte comptes », export .xlsx avec formules, commentaire réconcilié
+    chiffre par chiffre avec le moteur. Reste : la mesure en ligne du planificateur (`scripts/ledger_eval.py`),
+    les ratios sectoriels (ESANE, Insee) et l'écriture cliquable jusqu'à la ligne du FEC — M.
 
 ## Affinage ciblé du modèle (recommandé le 02/12/2026, à lancer quand le propriétaire le demande)
 

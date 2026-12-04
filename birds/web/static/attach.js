@@ -270,7 +270,7 @@ export async function readDocument(file) {
     /^text\//.test(file.type) ||
     file.type === "application/json"
   ) {
-    const text = await file.text();
+    const text = await decodeText(file);
     return {
       name: /\.[A-Za-z0-9]{1,8}$/.test(name) ? name : `${name}.txt`,
       size: file.size,
@@ -279,6 +279,18 @@ export async function readDocument(file) {
     };
   }
   return { error: "att.doc.type", name, size: file.size };
+}
+
+/** A text file's content: UTF-8, else Windows-1252 (a FEC from Sage or EBP, an old CSV), never U+FFFD in place of
+ * every accent. */
+export async function decodeText(file) {
+  if (typeof TextDecoder === "undefined" || !file.arrayBuffer) return file.text();
+  const buf = await file.arrayBuffer();
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(buf);
+  } catch {
+    return new TextDecoder("windows-1252").decode(buf);
+  }
 }
 
 export const isImageFile = (file) =>

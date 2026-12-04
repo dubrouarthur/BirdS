@@ -1,0 +1,29 @@
+JournalCode|JournalLib|EcritureNum|EcritureDate|CompteNum|CompteLib|CompAuxNum|CompAuxLib|PieceRef|PieceDate|EcritureLib|Debit|Credit|EcritureLet|DateLet|ValidDate|Montantdevise|Idevise
+AN|A nouveaux|AN1|20250101|512000|Banque|||AN|20250101|Reprise des soldes|5000,00|0,00|||20250101||
+AN|A nouveaux|AN1|20250101|101000|Capital|||AN|20250101|Reprise des soldes|0,00|5000,00|||20250101||
+VT|Ventes|VT1|20250210|411000|Clients|C010|Société Générale d'Études|E-01|20250210|Mission Société Générale d'Études|18000,00|0,00|||20250210||
+VT|Ventes|VT1|20250210|706000|Prestations de services|||E-01|20250210|Mission Société Générale d'Études|0,00|15000,00|||20250210||
+VT|Ventes|VT1|20250210|445710|TVA collectée|||E-01|20250210|Mission Société Générale d'Études|0,00|3000,00|||20250210||
+VT|Ventes|VT2|20250520|411000|Clients|C011|Hôtel Réal|E-02|20250520|Mission Hôtel Réal|6000,00|0,00|||20250520||
+VT|Ventes|VT2|20250520|706000|Prestations de services|||E-02|20250520|Mission Hôtel Réal|0,00|5000,00|||20250520||
+VT|Ventes|VT2|20250520|445710|TVA collectée|||E-02|20250520|Mission Hôtel Réal|0,00|1000,00|||20250520||
+AC|Achats|AC1|20250301|626000|Frais postaux et télécommunications|||T-11|20250301|Télécom Éco|1200,00|0,00|||20250301||
+AC|Achats|AC1|20250301|445660|TVA déductible|||T-11|20250301|Télécom Éco|240,00|0,00|||20250301||
+AC|Achats|AC1|20250301|401000|Fournisseurs|F010|Télécom Éco|T-11|20250301|Télécom Éco|0,00|1440,00|||20250301||
+AC|Achats|AC2|20250401|616000|Primes d'assurance|||S-12|20250401|Assurances des Amis|800,00|0,00|||20250401||
+AC|Achats|AC2|20250401|401000|Fournisseurs|F011|Assurances des Amis|S-12|20250401|Assurances des Amis|0,00|800,00|||20250401||
+BQ|Banque|BQ1|20250630|512000|Banque|||B-06|20250630|Subvention région|2000,00|0,00|||20250630||
+BQ|Banque|BQ1|20250630|740000|Subventions d'exploitation|||B-06|20250630|Subvention région|0,00|2000,00|||20250630||
+BQ|Banque|BQ2|20250315|512000|Banque|||B-03|20250315|Règlement Société Générale d'Études|18000,00|0,00|||20250315||
+BQ|Banque|BQ2|20250315|411000|Clients|C010|Société Générale d'Études|B-03|20250315|Règlement Société Générale d'Études|0,00|18000,00|||20250315||
+BQ|Banque|BQ3|20250731|641000|Rémunérations du personnel|||B-07|20250731|Salaires et charges|9000,00|0,00|||20250731||
+BQ|Banque|BQ3|20250731|645000|Charges sociales|||B-07|20250731|Salaires et charges|4000,00|0,00|||20250731||
+BQ|Banque|BQ3|20250731|512000|Banque|||B-07|20250731|Salaires et charges|0,00|13000,00|||20250731||
+BQ|Banque|BQ4|20250415|401000|Fournisseurs|F010|Télécom Éco|B-04|20250415|Paiement Télécom Éco|1440,00|0,00|||20250415||
+BQ|Banque|BQ4|20250415|512000|Banque|||B-04|20250415|Paiement Télécom Éco|0,00|1440,00|||20250415||
+BQ|Banque|BQ5|20250930|512000|Banque|||B-09|20250930|Intérêts créditeurs|50,00|0,00|||20250930||
+BQ|Banque|BQ5|20250930|768000|Autres produits financiers|||B-09|20250930|Intérêts créditeurs|0,00|50,00|||20250930||
+BQ|Banque|BQ6|20251130|671200|Pénalités et amendes|||B-11|20251130|Pénalité de retard|300,00|0,00|||20251130||
+BQ|Banque|BQ6|20251130|512000|Banque|||B-11|20251130|Pénalité de retard|0,00|300,00|||20251130||
+BQ|Banque|BQ7|20251201|658800|Charges diverses de gestion courante|||B-12|20251201|Cotisation professionnelle|100,00|0,00|||20251201||
+BQ|Banque|BQ7|20251201|512000|Banque|||B-12|20251201|Cotisation professionnelle|0,00|100,00|||20251201||

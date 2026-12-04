@@ -1,0 +1,25 @@
+﻿JournalCode	JournalLib	EcritureNum	EcritureDate	CompteNum	CompteLib	CompAuxNum	CompAuxLib	PieceRef	PieceDate	EcritureLib	Montant	Sens	EcritureLet	DateLet	ValidDate	Montantdevise	Idevise
+AN	A nouveaux	AN1	20240701	512000	Banque			AN	20240701	Reprise des soldes	8000.00	D			20240701		
+AN	A nouveaux	AN1	20240701	101000	Capital			AN	20240701	Reprise des soldes	8000.00	C			20240701		
+VT	Ventes	VT1	20240915	411000	Clients	C200	Mairie de Vannes	MO-01	20240915	Mairie de Vannes	30000.00	D			20240915		
+VT	Ventes	VT1	20240915	701000	Ventes de produits finis			MO-01	20240915	Mairie de Vannes	25000.00	C			20240915		
+VT	Ventes	VT1	20240915	445710	TVA collectée			MO-01	20240915	Mairie de Vannes	5000.00	C			20240915		
+VT	Ventes	VT2	20250310	411000	Clients	C201	M. Le Goff	MO-02	20250310	M. Le Goff	6000.00	D			20250310		
+VT	Ventes	VT2	20250310	701000	Ventes de produits finis			MO-02	20250310	M. Le Goff	5000.00	C			20250310		
+VT	Ventes	VT2	20250310	445710	TVA collectée			MO-02	20250310	M. Le Goff	1000.00	C			20250310		
+AC	Achats	AC1	20240801	601000	Achats de matières premières			BM-01	20240801	Bois du Morbihan	10000.00	D			20240801		
+AC	Achats	AC1	20240801	445660	TVA déductible			BM-01	20240801	Bois du Morbihan	2000.00	D			20240801		
+AC	Achats	AC1	20240801	401000	Fournisseurs	F200	Bois du Morbihan	BM-01	20240801	Bois du Morbihan	12000.00	C			20240801		
+OD	Opérations diverses	OD1	20250630	355000	Stocks de produits finis			INV	20250630	Production stockée	1000.00	D			20250630		
+OD	Opérations diverses	OD1	20250630	713500	Variation des stocks de produits			INV	20250630	Production stockée	1000.00	C			20250630		
+BQ	Banque	BQ1	20241031	512000	Banque			BQ-10	20241031	Règlement Mairie de Vannes	30000.00	D			20241031		
+BQ	Banque	BQ1	20241031	411000	Clients	C200	Mairie de Vannes	BQ-10	20241031	Règlement Mairie de Vannes	30000.00	C			20241031		
+BQ	Banque	BQ2	20240901	401000	Fournisseurs	F200	Bois du Morbihan	BQ-09	20240901	Paiement Bois du Morbihan	12000.00	D			20240901		
+BQ	Banque	BQ2	20240901	512000	Banque			BQ-09	20240901	Paiement Bois du Morbihan	12000.00	C			20240901		
+BQ	Banque	BQ3	20250131	641000	Rémunérations du personnel			BQ-01	20250131	Salaires et charges	12000.00	D			20250131		
+BQ	Banque	BQ3	20250131	645000	Charges sociales			BQ-01	20250131	Salaires et charges	5000.00	D			20250131		
+BQ	Banque	BQ3	20250131	512000	Banque			BQ-01	20250131	Salaires et charges	17000.00	C			20250131		
+OD	Opérations diverses	OD2	20250630	681100	Dotations aux amortissements			AMO	20250630	Dotation aux amortissements	2000.00	D			20250630		
+OD	Opérations diverses	OD2	20250630	281000	Amortissements			AMO	20250630	Dotation aux amortissements	2000.00	C			20250630		
+OD	Opérations diverses	OD3	20250630	695000	Impôt sur les bénéfices			IS	20250630	Impôt sur les sociétés	500.00	D			20250630		
+OD	Opérations diverses	OD3	20250630	444000	État, impôt sur les bénéfices			IS	20250630	Impôt sur les sociétés	500.00	C			20250630		

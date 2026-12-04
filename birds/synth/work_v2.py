@@ -34,7 +34,9 @@ Sub-families (task tag in the record, target count at scale 1, ``TARGETS``):
                        (``subject``, ``research``), and none for the person's own material or fiction;
 - ``places_ask``       « autour de moi » with no known position: one short question, no place suggested;
 - ``brief_call``       ``get_brief`` calls (place, day, markets); 30 % with reasoning;
-- ``card_call``        ``lookup_entity`` for an encyclopedia entry (a breed, a species, a landmark); 30 % with reasoning.
+- ``card_call``        ``lookup_entity`` for an encyclopedia entry (a breed, a species, a landmark); 30 % with reasoning;
+- ``ledger``           the « Mes comptes » planner (birds/harness/analysis/ledger_planner.py) on an attached FEC: one
+                       intent of nine, follow-ups and hints the rules get wrong (birds/synth/ledger_examples.py).
 
 Every example is validated before it is kept, by the harness's own checks (``intent.check`` + ``intent.apply``,
 ``patch.parse_patch`` + ``patch.apply_all`` and the intended effect, ``draw.apply_ops``, ``normalize_chart`` and the
@@ -62,6 +64,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from birds.synth import work_v2_banks as K
+from birds.synth.ledger_examples import gen_ledger
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE, LICENSE, FAMILY = "bird_work_v2", "apache-2.0", "work"
@@ -84,6 +87,7 @@ TARGETS = {
     "places_ask": 280,
     "brief_call": 200,  # bounded by the bank of towns × phrasings; the teacher widens it
     "card_call": 120,  # bounded by the bank of entries
+    "ledger": 150,  # « Mes comptes »: the FEC planner's intent (birds/synth/ledger_examples.py)
 }
 MAX_PER_ASK = 3  # the same words on at most 3 different documents, charts or tables
 EVAL_SHARE = 0.04  # a slice of every sub-family, by request hash, written to eval.jsonl
@@ -1673,10 +1677,11 @@ GENERATORS = {
     "places_ask": gen_places_ask,
     "brief_call": gen_brief_call,
     "card_call": gen_card_call,
+    "ledger": gen_ledger,
 }
 TEACHER_SUBS = {"next_steps", "calc_code"}  # written by the teacher (work_v2_teacher.py), checked here too
 _JSON_TASKS = {"next_steps", "edit_intent", "router", "draw_compose", "draw_edit", "data_plan", "workbook_plan", "memory_extract",
-               "memory_classify", "codekit", "code_pictures"}  # fmt: skip
+               "memory_classify", "codekit", "code_pictures", "ledger_plan"}  # fmt: skip
 
 
 # ================================================================ validation, build

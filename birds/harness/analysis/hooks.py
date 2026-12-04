@@ -19,6 +19,7 @@ from birds.harness.analysis import planner
 from birds.harness.analysis.ask import refers_to_table
 from birds.harness.analysis.card import build_card, explain, profile_text, result_text
 from birds.harness.analysis.charts import chart_from_result
+from birds.harness.analysis.ledger_hooks import MARKERS as LEDGER_MARKERS
 from birds.harness.analysis.profile import Frame, frame_of, profile_table
 from birds.harness.analysis.query import QueryError, result_numbers, run_query
 from birds.harness.analysis.suggest import relevant, slim_result, suggestions
@@ -76,7 +77,8 @@ def _quotes_file(text: str, allowed: list[float]) -> bool:
 
 
 MARKERS = ("\n\n[Bird a analysé « ", "\n\n[Bird analysed '", "\n\n[Bird a lu « ", "\n\n[Bird read '",
-           *WORKBOOK_MARKERS)  # the workbook module's notes (birds/harness/workbook/hooks.py)
+           *WORKBOOK_MARKERS,  # the workbook module's notes (birds/harness/workbook/hooks.py)
+           *LEDGER_MARKERS)  # « Mes comptes » (birds/harness/analysis/ledger_hooks.py)
 
 
 def strip_note(text: str) -> str:
@@ -154,8 +156,15 @@ def prepare(workspace: Path, names: list[str], words: str, lang: str = "fr", *, 
     (``brought``), None for all of them; a table brought by an earlier message is only used when the planner asks
     for an analysis of it (« Quelle est la population de Canberra ? » next is answered by the model alone)."""
     lang = "en" if lang == "en" else "fr"
+    from birds.harness.analysis import ledger_hooks
     from birds.harness.workbook import hooks as workbook_hooks
 
+    # a FEC (« Mes comptes en 2 minutes »): its own module, never profiled as a plain table
+    fec = ledger_hooks.prepare(workspace, names, words, lang, llm=llm, tok=tok, history=history, mode=mode,
+                               structured=structured, budget=min(budget, ledger_hooks.P.BUDGET_S),
+                               cache_salt=cache_salt, fresh=fresh)  # fmt: skip
+    if fec is not None:
+        return fec or None
     try:
         loaded = _load(workspace, names, words)
         if loaded is None:
@@ -345,6 +354,10 @@ def next_steps(f: Frame, result: dict, lang: str = "fr") -> list[dict]:
 
 def memo_line(prep: Prep | None) -> str:
     """The analysis spec of this turn, for the memo (a follow-up edits it), or ''."""
+    if prep is not None and getattr(prep, "ledger", False):
+        from birds.harness.analysis import ledger_hooks
+
+        return ledger_hooks.memo_line(prep)
     if prep is None or not prep.plan or getattr(prep, "workbook", False):
         return ""
     line = planner.memo_line(prep.name, prep.plan, prep.lang)
@@ -373,6 +386,11 @@ def _profile_numbers(prof: dict) -> list[float]:
 def finish(run, prep: Prep | None, request: str = "") -> None:
     """Chart, card and the number check, on the finished ``run`` (an agent Run)."""
     if prep is None:
+        return
+    if getattr(prep, "ledger", False):  # « Mes comptes »: the commentary reconciled with the engine's output
+        from birds.harness.analysis import ledger_hooks
+
+        ledger_hooks.finish(run, prep, request)
         return
     if getattr(prep, "workbook", False):  # the workbook module's turn: its own number check
         from birds.harness.workbook import hooks as workbook_hooks

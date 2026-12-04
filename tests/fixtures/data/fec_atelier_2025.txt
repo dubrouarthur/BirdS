@@ -1,0 +1,56 @@
+JournalCode	JournalLib	EcritureNum	EcritureDate	CompteNum	CompteLib	CompAuxNum	CompAuxLib	PieceRef	PieceDate	EcritureLib	Debit	Credit	EcritureLet	DateLet	ValidDate	Montantdevise	Idevise
+AN	A nouveaux	AN1	20250101	512000	Banque			AN	20250101	Reprise des soldes	20000,00	0,00			20250101		
+AN	A nouveaux	AN1	20250101	101000	Capital			AN	20250101	Reprise des soldes	0,00	20000,00			20250101		
+VT	Ventes	VT1	20250115	411000	Clients	C001	Dupont SA	F2025-001	20250115	Facture Dupont SA	12000,00	0,00			20250115		
+VT	Ventes	VT1	20250115	707000	Ventes de marchandises			F2025-001	20250115	Facture Dupont SA	0,00	10000,00			20250115		
+VT	Ventes	VT1	20250115	445710	TVA collectée			F2025-001	20250115	Facture Dupont SA	0,00	2000,00			20250115		
+VT	Ventes	VT2	20250310	411000	Clients	C002	Martin SARL	F2025-002	20250310	Facture Martin SARL	6000,00	0,00			20250310		
+VT	Ventes	VT2	20250310	707000	Ventes de marchandises			F2025-002	20250310	Facture Martin SARL	0,00	5000,00			20250310		
+VT	Ventes	VT2	20250310	445710	TVA collectée			F2025-002	20250310	Facture Martin SARL	0,00	1000,00			20250310		
+VT	Ventes	VT3	20250620	411000	Clients	C001	Dupont SA	F2025-003	20250620	Facture Dupont SA	24000,00	0,00			20250620		
+VT	Ventes	VT3	20250620	707000	Ventes de marchandises			F2025-003	20250620	Facture Dupont SA	0,00	20000,00			20250620		
+VT	Ventes	VT3	20250620	445710	TVA collectée			F2025-003	20250620	Facture Dupont SA	0,00	4000,00			20250620		
+VT	Ventes	VT4	20250905	411000	Clients	C003	Bernard & Fils	F2025-004	20250905	Prestation Bernard & Fils	3600,00	0,00			20250905		
+VT	Ventes	VT4	20250905	706000	Prestations de services			F2025-004	20250905	Prestation Bernard & Fils	0,00	3000,00			20250905		
+VT	Ventes	VT4	20250905	445710	TVA collectée			F2025-004	20250905	Prestation Bernard & Fils	0,00	600,00			20250905		
+VT	Ventes	VT5	20251128	411000	Clients	C002	Martin SARL	F2025-005	20251128	Facture Martin SARL	9600,00	0,00			20251128		
+VT	Ventes	VT5	20251128	707000	Ventes de marchandises			F2025-005	20251128	Facture Martin SARL	0,00	8000,00			20251128		
+VT	Ventes	VT5	20251128	445710	TVA collectée			F2025-005	20251128	Facture Martin SARL	0,00	1600,00			20251128		
+AC	Achats	AC1	20250120	607000	Achats de marchandises			A-881	20250120	Grossiste Nord	15000,00	0,00			20250120		
+AC	Achats	AC1	20250120	445660	TVA déductible			A-881	20250120	Grossiste Nord	3000,00	0,00			20250120		
+AC	Achats	AC1	20250120	401000	Fournisseurs	F001	Grossiste Nord	A-881	20250120	Grossiste Nord	0,00	18000,00			20250120		
+AC	Achats	AC2	20250412	606400	Fournitures administratives			A-882	20250412	Imprimerie Ouest	1000,00	0,00			20250412		
+AC	Achats	AC2	20250412	445660	TVA déductible			A-882	20250412	Imprimerie Ouest	200,00	0,00			20250412		
+AC	Achats	AC2	20250412	401000	Fournisseurs	F002	Imprimerie Ouest	A-882	20250412	Imprimerie Ouest	0,00	1200,00			20250412		
+AC	Achats	AC3	20250701	607000	Achats de marchandises			A-883	20250701	Grossiste Nord	6000,00	0,00			20250701		
+AC	Achats	AC3	20250701	445660	TVA déductible			A-883	20250701	Grossiste Nord	1200,00	0,00			20250701		
+AC	Achats	AC3	20250701	401000	Fournisseurs	F001	Grossiste Nord	A-883	20250701	Grossiste Nord	0,00	7200,00			20250701		
+AC	Achats	AC4	20250201	613200	Locations immobilières			A-884	20250201	Loyer annuel SCI Bureaux	6000,00	0,00			20250201		
+AC	Achats	AC4	20250201	445660	TVA déductible			A-884	20250201	Loyer annuel SCI Bureaux	1200,00	0,00			20250201		
+AC	Achats	AC4	20250201	401000	Fournisseurs	F003	SCI Bureaux	A-884	20250201	Loyer annuel SCI Bureaux	0,00	7200,00			20250201		
+BQ	Banque	BQ1	20250215	512000	Banque			REL-02	20250215	Règlement Dupont SA	12000,00	0,00			20250215		
+BQ	Banque	BQ1	20250215	411000	Clients	C001	Dupont SA	REL-02	20250215	Règlement Dupont SA	0,00	12000,00			20250215		
+BQ	Banque	BQ2	20250225	401000	Fournisseurs	F001	Grossiste Nord	REL-02	20250225	Paiement Grossiste Nord	18000,00	0,00			20250225		
+BQ	Banque	BQ2	20250225	512000	Banque			REL-02	20250225	Paiement Grossiste Nord	0,00	18000,00			20250225		
+BQ	Banque	BQ3	20250531	641000	Rémunérations du personnel			REL-05	20250531	Salaires et charges	8000,00	0,00			20250531		
+BQ	Banque	BQ3	20250531	645000	Charges sociales			REL-05	20250531	Salaires et charges	3000,00	0,00			20250531		
+BQ	Banque	BQ3	20250531	512000	Banque			REL-05	20250531	Salaires et charges	0,00	11000,00			20250531		
+BQ	Banque	BQ4	20250415	512000	Banque			REL-04	20250415	Règlement Martin SARL	6000,00	0,00			20250415		
+BQ	Banque	BQ4	20250415	411000	Clients	C002	Martin SARL	REL-04	20250415	Règlement Martin SARL	0,00	6000,00			20250415		
+BQ	Banque	BQ5	20250715	512000	Banque			REL-07	20250715	Règlement Dupont SA	24000,00	0,00			20250715		
+BQ	Banque	BQ5	20250715	411000	Clients	C001	Dupont SA	REL-07	20250715	Règlement Dupont SA	0,00	24000,00			20250715		
+BQ	Banque	BQ6	20250801	401000	Fournisseurs	F001	Grossiste Nord	REL-08	20250801	Paiements fournisseurs	7200,00	0,00			20250801		
+BQ	Banque	BQ6	20250801	401000	Fournisseurs	F003	SCI Bureaux	REL-08	20250801	Paiements fournisseurs	7200,00	0,00			20250801		
+BQ	Banque	BQ6	20250801	512000	Banque			REL-08	20250801	Paiements fournisseurs	0,00	14400,00			20250801		
+BQ	Banque	BQ7	20251015	635000	Impôts et taxes			REL-10	20251015	CFE	500,00	0,00			20251015		
+BQ	Banque	BQ7	20251015	512000	Banque			REL-10	20251015	CFE	0,00	500,00			20251015		
+BQ	Banque	BQ8	20251215	661000	Charges d'intérêts			REL-12	20251215	Agios	100,00	0,00			20251215		
+BQ	Banque	BQ8	20251215	512000	Banque			REL-12	20251215	Agios	0,00	100,00			20251215		
+BQ	Banque	BQ9	20251010	512000	Banque			REL-10	20251010	Règlement Bernard & Fils	3600,00	0,00			20251010		
+BQ	Banque	BQ9	20251010	411000	Clients	C003	Bernard & Fils	REL-10	20251010	Règlement Bernard & Fils	0,00	3600,00			20251010		
+OD	Opérations diverses	OD1	20251231	370000	Stocks de marchandises			INV	20251231	Variation de stock	2000,00	0,00			20251231		
+OD	Opérations diverses	OD1	20251231	603700	Variation des stocks de marchandises			INV	20251231	Variation de stock	0,00	2000,00			20251231		
+OD	Opérations diverses	OD2	20251231	681100	Dotations aux amortissements			AMO	20251231	Dotation aux amortissements	1500,00	0,00			20251231		
+OD	Opérations diverses	OD2	20251231	281000	Amortissements			AMO	20251231	Dotation aux amortissements	0,00	1500,00			20251231		
+OD	Opérations diverses	OD3	20251231	695000	Impôt sur les bénéfices			IS	20251231	Impôt sur les sociétés	1000,00	0,00			20251231		
+OD	Opérations diverses	OD3	20251231	444000	État, impôt sur les bénéfices			IS	20251231	Impôt sur les sociétés	0,00	1000,00			20251231		
