@@ -4236,3 +4236,47 @@ ol.cv-list > li::before {
 .cv-compact .cv-a4 {
   line-height: 1.45;
 }
+/* a slide's citation « [n] »: the source's mark, a small pill in the theme's accent (canvas.js citeMark; the
+   Sources slide lists it) — never the brackets printed raw */
+.cv-cite {
+  display: inline-block;
+  margin-inline-start: 0.2em;
+  padding: 0.08em 0.42em;
+  border-radius: 1em;
+  background: color-mix(in srgb, var(--t-accent) 14%, transparent);
+  color: var(--t-accent);
+  font: 700 0.62em/1.25 var(--deck-sans, var(--sans));
+  vertical-align: 0.45em;
+  font-variant-numeric: tabular-nums;
+}
+:is(.cv-L-section, .cv-L-closing, .cv-L-image-full, .cvt-night) .cv-cite {
+  background: rgb(255 255 255 / 0.16);
+  color: inherit;
+}
+/* a card with no letter to show: a plain dot, never « < » or « ? » */
+.cv-step-n.is-dot::after {
+  content: "";
+  inline-size: 32%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: currentColor;
+}
+/* a slide's body never spills over its title: when it is taller than its room it starts under the title and is cut
+   at the foot, never centred upwards over the heading (a long comparison, live 04/12/2026) */
+.cv-slide-body {
+  justify-content: safe center;
+  overflow: hidden;
+}
+/* … and when it is still too tall, canvas.js fitSlides draws it a little smaller, step by step */
+.cv-fit-1 > * {
+  zoom: 0.92;
+}
+.cv-fit-2 > * {
+  zoom: 0.85;
+}
+.cv-fit-3 > * {
+  zoom: 0.78;
+}
+.cv-fit-4 > * {
+  zoom: 0.72;
+}

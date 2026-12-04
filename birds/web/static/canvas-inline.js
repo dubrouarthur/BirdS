@@ -36,3 +36,29 @@ export const plainText = (text) =>
   inlineRuns(text)
     .map((r) => r[1])
     .join("");
+
+// « [n] » after words (a deck's citation, citations.attach): the source's mark, never printed raw. A « [n] » that
+// opens the text (« [1] Titre — https://… », the Sources slide) is the list itself, left as written.
+const CITE = /\s?\[(\d{1,3})\]/g;
+
+/** [[kind, text]] with kind "" (text) or "cite" (text = the number). */
+export function citeSplit(text) {
+  const s = String(text ?? "");
+  const out = [];
+  let pos = 0;
+  for (const m of s.matchAll(CITE)) {
+    if (!s.slice(0, m.index).trim()) continue;
+    if (m.index > pos) out.push(["", s.slice(pos, m.index)]);
+    out.push(["cite", m[1]]);
+    pos = m.index + m[0].length;
+  }
+  if (pos < s.length) out.push(["", s.slice(pos)]);
+  return out;
+}
+
+/** The letter a card's badge shows: the first letter or digit of its title (« <Entreprises> » → « E »), "" when
+ * there is none (the badge is then a plain dot, never « < », « ? » or « [ »). */
+export function initialOf(title) {
+  const m = /[\p{L}\p{N}]/u.exec(plainText(String(title ?? "").replace(CITE, "")));
+  return m ? m[0].toLocaleUpperCase() : "";
+}

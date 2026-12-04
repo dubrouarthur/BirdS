@@ -25,6 +25,8 @@ def part_texts(p: dict) -> list[str]:
     out = [str(p.get(k) or "") for k in ("text", "by")]
     for it in p.get("items") or []:
         out += [str(v) for v in (it.values() if isinstance(it, dict) else [it])]
+    for col in p.get("columns") or []:  # a comparison's points cite too (they were renumbered, never counted)
+        out += [str(x) for x in (col.get("items") or [] if isinstance(col, dict) else [])]
     return out
 
 

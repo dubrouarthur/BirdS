@@ -44,10 +44,11 @@ SPEC = {
             "Varie les diapositives : un bloc au plus par diapositive, choisi selon le contenu :\n"
             "::: kpi\n<chiffre> | <ce qu'il mesure>\n:::\n"
             '::: chart type=bar unit="<unité>"\n<libellé>: <nombre donné dans la demande>\n:::\n<message clé en une phrase>\n'
-            "::: timeline\n<date> : <étape>\n:::\n"
-            "::: steps\n<étape> : <ce qu'on y fait>\n:::\n"
-            "::: compare\n<option A> | <option B>\n<point A> | <point B>\n:::\n"
-            "::: cards\n<nom> : <description courte>\n:::\n"
+            "Les blocs suivants sont des exemples sur d'autres sujets : garde leur forme, écris tes propres mots.\n"
+            "::: timeline\nJanvier : lancement du pilote\nJuin : premier bilan\n:::\n"
+            "::: steps\nCadrer : objectifs, équipe, calendrier\nTester : un pilote de six semaines\n:::\n"
+            "::: compare\nTélétravail | Bureau\nPas de trajet quotidien | Échanges spontanés\nHoraires plus souples | Matériel sur place\n:::\n"
+            "::: cards\nAccueil : un référent pour chaque arrivée\nSuivi : un point d'étape à trois mois\n:::\n"
             '::: image query="<2 à 4 mots en anglais pour chercher une photo>"\n:::\n'
             "> « citation » — auteur\n\n"
             "Une diapositive avec un titre seul ouvre une partie. "
@@ -64,10 +65,11 @@ SPEC = {
             "Vary the slides: at most one block per slide, chosen from the content:\n"
             "::: kpi\n<figure> | <what it measures>\n:::\n"
             '::: chart type=bar unit="<unit>"\n<label>: <number given in the request>\n:::\n<key message in one sentence>\n'
-            "::: timeline\n<date>: <step>\n:::\n"
-            "::: steps\n<step>: <what happens>\n:::\n"
-            "::: compare\n<option A> | <option B>\n<point A> | <point B>\n:::\n"
-            "::: cards\n<name>: <short description>\n:::\n"
+            "The next blocks are examples on other subjects: keep their shape, write your own words.\n"
+            "::: timeline\nJanuary: pilot launched\nJune: first review\n:::\n"
+            "::: steps\nFrame: goals, team, schedule\nTest: a six-week pilot\n:::\n"
+            "::: compare\nRemote work | Office\nNo daily commute | Spontaneous exchanges\nMore flexible hours | Equipment on site\n:::\n"
+            "::: cards\nWelcome: a buddy for every newcomer\nFollow-up: a check-in after three months\n:::\n"
             '::: image query="<2 to 4 words to search a photo>"\n:::\n'
             '> "quotation" — author\n\n'
             "A slide with a title only opens a part. "
@@ -816,6 +818,9 @@ def finish_doc(doc: dict, kind: str, words: str, lang: str, repairs: list[str] |
                                                   "Presentation" if kind == "deck" else "Document")  # fmt: skip
     if kind in ("deck", "doc") and not doc.get("theme"):
         doc["theme"] = office.pick_theme(words + " " + doc["title"])
+    from . import placeholders
+
+    placeholders.clean(doc, repairs)  # the format's slots, empty cards, repeated points, dead « [n] »: never shown
     photo_queries(doc, repairs)
     if kind == "deck":
         from . import layouts
@@ -1399,6 +1404,10 @@ def compute_for(p: Plan, words: str, lang: str, settle: bool = False) -> Callabl
         def create(text: str) -> dict | None:
             _, content, _ = dsl.split_answer(text)
             doc = dsl.parse(content, kind, lang)
+            if doc["blocks"]:
+                from . import placeholders
+
+                placeholders.clean(doc)  # the preview never shows « <option A> », even while it is written
             return doc if doc["blocks"] else None
 
         return create
