@@ -26,6 +26,7 @@ from birds.harness.analysis.suggest import relevant, slim_result, suggestions
 from birds.harness.analysis.table import TableError, is_tabular, looks_like_table, read_table, read_text_table
 from birds.harness.analysis.verify import check_numbers
 from birds.harness.guard import ToolError
+from birds.harness.textcodec import read_text
 from birds.harness.workbook.hooks import MARKERS as WORKBOOK_MARKERS
 
 log = logging.getLogger(__name__)
@@ -50,6 +51,10 @@ CHECKED = {
     "en": "\n\n_Figures recomputed by Bird from '{name}'._",
 }
 
+
+# a run that ended without a usable answer (birds/harness/giveup.py writes its line): the data hook answers instead
+GAVE_UP = frozenset({"timeout", "max_steps", "invalid_tool_calls", "loop", "empty_output", "malformed_output",
+                     "repetition"})  # fmt: skip
 
 UNCOMPUTED = {
     "fr": "J'ai lu « {name} » ({rows} lignes × {cols} colonnes) : la fiche ci-dessous montre chaque colonne, le "
@@ -114,7 +119,7 @@ def _load(workspace: Path, names: list[str], words: str) -> tuple[str, object, s
             if is_tabular(p.name):
                 return p.name, read_table(p), "attachment"
             if p.suffix.lower() in (".txt", ".md") and p.stat().st_size < 3_000_000:
-                text = p.read_text(encoding="utf-8", errors="replace")
+                text = read_text(p)  # UTF-8, UTF-16, Windows-1252… (birds/harness/textcodec)
                 if looks_like_table(text):
                     return p.name, read_text_table(text, p.name), "attachment"
         except TableError:
@@ -401,6 +406,21 @@ def finish(run, prep: Prep | None, request: str = "") -> None:
         workbook_hooks.finish(run, prep, request)
         return
     lang = prep.lang
+    if getattr(run, "stop_reason", "answer") in GAVE_UP and not getattr(run, "partial", 0) and \
+            (prep.result is not None or prep.about):  # fmt: skip
+        # the model looped or ran out of steps, but the harness HAS the answer (the computed result, or the card it
+        # read): never « Je repars sur une base nette » in place of a doable answer (owner's report, 04/12/2026)
+        if prep.result is not None:
+            run.answer = explain(prep.result, lang, prep.name) + CHECKED[lang].format(name=prep.name)
+        else:
+            run.answer = UNCOMPUTED[lang].format(name=prep.name, rows=prep.frame.n, cols=len(prep.frame.columns))
+        run.report = {**(getattr(run, "report", None) or {}), "data_check": {"rescued": run.stop_reason}}
+        run.stop_reason = "answer"
+        if getattr(run, "plan", None):  # the checklist ticked from the answer the harness just wrote
+            from birds.harness import plan as taskplan
+
+            run.plan = taskplan.settle(run.plan, run.answer)
+        return
     # the chart of the result is drawn in the data card (with « Modifier le graphique »), not a second time below
     answer = str(getattr(run, "answer", "") or "")
     if prep.result is None and not prep.about:
@@ -412,7 +432,7 @@ def finish(run, prep: Prep | None, request: str = "") -> None:
     bad = check_numbers(answer, allowed, request) if answer else []
     if prep.result is not None and (bad or not answer.strip()):
         log.info("answer numbers not in the computed result: %s", bad[:5])
-        run.answer = explain(prep.result, lang) + CHECKED[lang].format(name=prep.name)
+        run.answer = explain(prep.result, lang, prep.name) + CHECKED[lang].format(name=prep.name)
         run.report = {**(getattr(run, "report", None) or {}), "data_check": {"replaced": True, "unverified": bad[:10]}}
     elif bad:
         # no computed result (the card only): the sentences carrying a number found nowhere are taken out; when

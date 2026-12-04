@@ -42,9 +42,10 @@ def suggestions(f: Frame, lang: str = "fr", limit: int = 5, source_label: str = 
     en = lang == "en"
     m = main_measure(f)
     times = [c for c in f.columns if c.type == "date" and _distinct(c) >= 2]
-    dims = sorted([c for c in f.columns if c.type in ("category", "bool") and 2 <= _distinct(c) <= 40],
+    dims = sorted([c for c in f.columns if c.type in ("category", "bool") and 2 <= _distinct(c) <= 40
+                   and not c.clock],
                   key=lambda c: (_distinct(c) > 12, not _PREFERRED.search(plain(c.name)), _distinct(c)))  # fmt: skip
-    longs = [c for c in f.columns if c.type in ("category", "id", "text") and _distinct(c) > 6]
+    longs = [c for c in f.columns if c.type in ("category", "id", "text") and _distinct(c) > 6 and not c.clock]
     nums = [c for c in f.columns if c.type == "number"]
     out: list[tuple[str, str, str, dict]] = []  # (id, label, icon, query)
     if m and times:
@@ -56,9 +57,17 @@ def suggestions(f: Frame, lang: str = "fr", limit: int = 5, source_label: str = 
                                              "period": g}))  # fmt: skip
     if m and dims:
         d = dims[0]
-        label = f"Total by {_short(d.name).lower()}" if en else f"Total par {_short(d.name).lower()}"
+        head = ("Hours" if en else "Heures") if m.unit == "h" else "Total"  # « Heures par appareil »
+        label = f"{head} by {_short(d.name).lower()}" if en else f"{head} par {_short(d.name).lower()}"
         # no sort given: a ranking by value, except for periods (« T1 … T4 »), kept in order (query.normalize)
         out.append(("by", label, "bar", {"op": "aggregate", "measure": m.name, "agg": "sum", "by": d.name}))
+    parts = [c for c in nums if c is not m and m is not None and c.unit == m.unit and c.unit == "h"
+             and any(v for v in c.values if v)]  # fmt: skip
+    if len(parts) >= 2:
+        # a logbook or a timesheet: the hours split by kind (night, IFR, pilot in command, dual…), side by side
+        label = "Hours by kind" if en else "Heures par catégorie"
+        out.append(("parts", label, "bar", {"op": "aggregate", "agg": "sum", "measures": [c.name for c in parts][:12],
+                                            "sort": "desc"}))  # fmt: skip
     if m and longs:
         c = next((x for x in longs if x not in dims[:1]), longs[0])
         n = 10 if _distinct(c) > 10 else 5
@@ -96,7 +105,7 @@ def suggestions(f: Frame, lang: str = "fr", limit: int = 5, source_label: str = 
         out.append(("count", (f"Rows by {d.name}" if en else f"Lignes par {d.name}"), "bar",
                     {"op": "aggregate", "agg": "count", "by": d.name, "sort": "desc"}))  # fmt: skip
     # keep the most useful: trend, by, top, yoy, share, corr, dist (at most ``limit``)
-    rank = {"trend": 0, "by": 1, "top": 2, "share": 3, "yoy": 4, "corr": 5, "dist": 6, "count": 7}
+    rank = {"trend": 0, "by": 1, "parts": 2, "top": 3, "share": 4, "yoy": 5, "corr": 6, "dist": 7, "count": 8}
     out.sort(key=lambda x: rank[x[0]])
     done = []
     for sid, label, icon, q in out:
@@ -127,6 +136,8 @@ def _angle(q: dict) -> tuple:
         return ("corr", q.get("x"), q.get("y"))
     if op == "describe":
         return ("describe", q.get("measure"))
+    if q.get("measures"):
+        return ("measures", tuple(q["measures"]))
     if q.get("time"):
         return ("time", q.get("time"))
     if q.get("by"):

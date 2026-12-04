@@ -59,8 +59,19 @@ function s(tag, attrs, ...children) {
 const num = (v) => typeof v === "number" && Number.isFinite(v);
 const locale = (lang) => (lang === "en" ? "en-GB" : "fr-FR");
 
+/** Hours as a pilot or a timesheet writes them: « 177 h 05 », « 12 h » (never « 177,08 h »). */
+export function fmtHours(v, lang) {
+  const minutes = Math.round(Math.abs(v) * 60);
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  const whole = new Intl.NumberFormat(locale(lang), { maximumFractionDigits: 0 }).format(h);
+  const sign = v < 0 && minutes ? "-" : "";
+  return m ? `${sign}${whole} h ${String(m).padStart(2, "0")}` : `${sign}${whole} h`;
+}
+
 export function fmtValue(v, unit, lang, compact = false) {
   if (!num(v)) return "—";
+  if (unit === "h") return fmtHours(v, lang);
   const abs = Math.abs(v);
   const opts = compact && abs >= 10000
     ? { notation: "compact", maximumFractionDigits: 1 }
@@ -1558,7 +1569,7 @@ export function renderChart2(
   );
   const meta = h("p", { class: "card-meta" });
   const metaText = () =>
-    [w[type], spec.unit, spec.source_label].filter(Boolean).join(" · ");
+    [w[type], spec.unit === "h" ? (lang === "en" ? "hours" : "heures") : spec.unit, spec.source_label].filter(Boolean).join(" · ");
   meta.textContent = metaText();
   const srcTag = h("span", {
     class: `tag ${spec.source === "model" ? "tag-estimated" : "c2-tag-ok"}`,

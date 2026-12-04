@@ -250,6 +250,98 @@ export const busyImages = () =>
 
 // ------------------------------------------------------------------ documents (conversation-wide)
 
+/** The share of a text made of Latin-script characters (a UTF-16 guess that gives CJK-looking noise is wrong). */
+function latinShare(text) {
+  if (!text) return 0;
+  let ok = 0;
+  for (const ch of text) {
+    const c = ch.codePointAt(0);
+    if (c < 0x250 || (c >= 0x2000 && c <= 0x20cf) || c === 0xfeff || c === 0x2116) ok++;
+  }
+  return ok / [...text].length;
+}
+
+/** "utf-16le" / "utf-16be" / "utf-32le" / "utf-32be" for BOM-less wide text, from where its NUL bytes are. */
+function nulGuess(b) {
+  const s = b.subarray(0, 8192);
+  let nuls = 0;
+  for (const x of s) if (x === 0) nuls++;
+  if (s.length < 4 || nuls < 0.2 * s.length) return null;
+  const quads = Math.floor(s.length / 4);
+  if (quads >= 2) {
+    let le = 0;
+    let be = 0;
+    for (let i = 0; i < quads * 4; i += 4) {
+      if (!s[i + 1] && !s[i + 2] && !s[i + 3]) le++;
+      if (!s[i] && !s[i + 1] && !s[i + 2]) be++;
+    }
+    if (le >= 0.9 * quads) return "utf-32le";
+    if (be >= 0.9 * quads) return "utf-32be";
+  }
+  let even = 0;
+  let odd = 0;
+  for (let i = 0; i < s.length; i++) if (s[i] === 0) i % 2 ? odd++ : even++;
+  const pairs = Math.floor(s.length / 2);
+  if (odd >= 0.6 * pairs && odd >= 4 * Math.max(1, even)) return "utf-16le";
+  if (even >= 0.6 * pairs && even >= 4 * Math.max(1, odd)) return "utf-16be";
+  return null;
+}
+
+function utf32(b, little) {
+  const view = new DataView(b.buffer, b.byteOffset, b.length - (b.length % 4));
+  let out = "";
+  for (let i = 0; i + 3 < view.byteLength; i += 4) {
+    const c = view.getUint32(i, little);
+    out += c <= 0x10ffff ? String.fromCodePoint(c) : "�";
+  }
+  return out;
+}
+
+const tidy = (text) => text.replace(/\0/g, "").replace(/^﻿/, "").normalize("NFC");
+
+/** The text of a file's bytes whatever its encoding, as birds/harness/textcodec.py reads it: a BOM (UTF-8, UTF-16,
+ *  UTF-32), BOM-less UTF-16 / UTF-32 (its NUL bytes), strict UTF-8, else Windows-1252. NFC, no BOM, no NUL. */
+export function decodeText(bytes) {
+  const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || []);
+  const dec = (enc, part, fatal = false) => new TextDecoder(enc, { fatal }).decode(part);
+  const at = (...xs) => xs.every((x, i) => b[i] === x);
+  if (at(0xff, 0xfe, 0, 0)) return tidy(utf32(b.subarray(4), true));
+  if (at(0, 0, 0xfe, 0xff)) return tidy(utf32(b.subarray(4), false));
+  if (at(0xef, 0xbb, 0xbf)) return tidy(dec("utf-8", b.subarray(3)));
+  if (at(0xff, 0xfe)) return tidy(dec("utf-16le", b.subarray(2)));
+  if (at(0xfe, 0xff)) return tidy(dec("utf-16be", b.subarray(2)));
+  let utf8 = null;
+  try {
+    utf8 = dec("utf-8", b, true);
+  } catch {
+    /* not UTF-8 */
+  }
+  const wide = nulGuess(b);
+  if (wide) {
+    const text = wide.startsWith("utf-32")
+      ? utf32(b, wide === "utf-32le")
+      : dec(wide, b.subarray(0, b.length - (b.length % 2)));
+    // ASCII in UTF-16 is valid UTF-8 too: then not one character may look foreign
+    if (latinShare(text.slice(0, 4000)) >= (utf8 !== null ? 1 : 0.95)) return tidy(text);
+  }
+  if (utf8 !== null) return tidy(utf8);
+  // nearly UTF-8 (a large export with one stray byte): keep every accent, the stray byte becomes U+FFFD; Windows-1252
+  // only when the invalid bytes are the accents themselves
+  const loose = dec("utf-8", b);
+  let bad = 0;
+  let good = 0;
+  for (const ch of loose) {
+    if (ch === "\uFFFD") bad += 1;
+    else if (ch.codePointAt(0) > 127) good += 1;
+  }
+  if (good >= 4 * bad) return tidy(loose);
+  try {
+    return tidy(dec("windows-1252", b));
+  } catch {
+    return tidy(dec("latin1", b));
+  }
+}
+
 export async function readDocument(file) {
   const name = safeName(file.name, "document.txt");
   if (BINARY_EXT.test(name)) {
@@ -270,7 +362,9 @@ export async function readDocument(file) {
     /^text\//.test(file.type) ||
     file.type === "application/json"
   ) {
-    const text = await decodeText(file);
+    // never file.text(): it reads UTF-8 only, and a UTF-16 export (Aerogest, Excel « Unicode text ») came out as
+    // « D□a□t□e » with its accents lost (owner's report, 04/12/2026)
+    const text = decodeText(new Uint8Array(await file.arrayBuffer()));
     return {
       name: /\.[A-Za-z0-9]{1,8}$/.test(name) ? name : `${name}.txt`,
       size: file.size,
@@ -281,29 +375,8 @@ export async function readDocument(file) {
   return { error: "att.doc.type", name, size: file.size };
 }
 
-/** A text file's content: UTF-8, else Windows-1252 (a FEC from Sage or EBP, an old CSV), never U+FFFD in place of
- * every accent. */
-export async function decodeText(file) {
-  if (typeof TextDecoder === "undefined" || !file.arrayBuffer) return file.text();
-  return decodeBytes(await file.arrayBuffer());
-}
-
-/** UTF-8 when the bytes are UTF-8, or nearly (a large UTF-8 export with one stray byte keeps every accent, the stray
- * byte becomes U+FFFD); Windows-1252 when the invalid bytes are the accents themselves. */
-export function decodeBytes(buf) {
-  try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(buf);
-  } catch {
-    const loose = new TextDecoder("utf-8").decode(buf);
-    let bad = 0;
-    let good = 0;
-    for (const ch of loose) {
-      if (ch === "\uFFFD") bad += 1;
-      else if (ch.codePointAt(0) > 127) good += 1;
-    }
-    return good >= 4 * bad ? loose : new TextDecoder("windows-1252").decode(buf);
-  }
-}
+/** decodeText on an ArrayBuffer (the FEC reader's name for it). */
+export const decodeBytes = (buf) => decodeText(new Uint8Array(buf));
 
 export const isImageFile = (file) =>
   IMAGE_TYPES.test(file.type || "") || IMAGE_EXT.test(file.name || "");

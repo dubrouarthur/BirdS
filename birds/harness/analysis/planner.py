@@ -144,6 +144,10 @@ def columns_text(f: Frame, lang: str = "fr") -> str:
         if c.type == "date":
             ds = [v for v in c.values if v is not None]
             extra = f"{min(ds).strftime('%d/%m/%Y')} → {max(ds).strftime('%d/%m/%Y')}" if ds else ""
+        elif c.type == "number" and getattr(c, "duration", False):
+            # hours read from « 1:25 »: the model must know it is a duration it can add up
+            out.append(f"{c.name} ({'duration, hours' if lang == 'en' else 'durée, heures'})")
+            continue
         elif c.type == "number":
             extra = c.unit
         else:

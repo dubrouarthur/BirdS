@@ -577,6 +577,33 @@ DATA_PLAN = [
 ]  # fmt: skip
 LIVE_8 = ("units_seller", "moving_avg", "pivot", "top_filter", "pct_change", "compare_by", "share", "summary_no")
 
+# Durations (owner's report 04/12/2026: a pilot logbook in UTF-16, « Analyse mon total d'heures de vol »): the hours
+# written « 01:25 », « 7h30 », « 7,5 » are added up. (id, fixture, message, previous, gold, charts); synthetic files
+# of tests/fixtures/data (make_fixtures.py: logbook, timesheet). « by »: None asks for one number, no group.
+LOGBOOK = "carnet_vol_synthetique_utf16le_bom.csv"
+TIMESHEET = "feuille_temps_synthetique.csv"
+DATA_PLAN_DURATIONS = [
+    ("logbook_total", LOGBOOK, "Analyse mon total d'heures de vol", None,
+     {"op": "aggregate", "measure": "Temps Total", "agg": "sum", "by": None, "time": None}, {"auto", "bar", "kpi"}),
+    ("logbook_by_type", LOGBOOK, "Combien d'heures de vol par type d'appareil ?", None,
+     {"op": "aggregate", "measure": "Temps Total", "agg": "sum", "by": "Type Appareil"}, {"bar", "hbar", "auto"}),
+    ("logbook_year", LOGBOOK, "Mes heures de vol par année", None,
+     {"op": "aggregate", "measure": "Temps Total", "time": "Date", "period": "year"}, {"bar", "line", "area", "auto"}),
+    ("logbook_night", LOGBOOK, "Total de mes heures de nuit", None,
+     {"op": "aggregate", "measure": "Temps Nuit", "agg": "sum", "by": None}, {"auto", "bar", "kpi"}),
+    ("logbook_pic", LOGBOOK, "Combien d'heures en tant que CDB ?", None,
+     {"op": "aggregate", "measure": "Temps CDB", "agg": "sum", "by": None}, {"auto", "bar", "kpi"}),
+    ("logbook_reg", LOGBOOK, "Heures de vol par immatriculation", None,
+     {"op": "aggregate", "measure": "Temps Total", "agg": "sum", "by": "Immatriculation"}, {"bar", "hbar", "auto"}),
+    ("timesheet_person", TIMESHEET, "Total des heures par collaborateur", None,
+     {"op": "aggregate", "measure": "Durée", "agg": "sum", "by": "Collaborateur"}, {"bar", "hbar", "auto"}),
+    ("timesheet_total", TIMESHEET, "Combien d'heures au total ?", None,
+     {"op": "aggregate", "measure": "Durée", "agg": "sum", "by": None}, {"auto", "bar", "kpi"}),
+    ("timesheet_overtime", TIMESHEET, "Heures sup. par projet", None,
+     {"op": "aggregate", "measure": "Heures sup.", "agg": "sum", "by": "Projet"}, {"bar", "hbar", "auto"}),
+    ("timesheet_summary", TIMESHEET, "Résume cette feuille de temps en deux phrases", None, None, set()),
+]  # fmt: skip
+
 
 def data_judge(plan: dict | None, gold: dict | None, charts: set[str]) -> dict:
     """{"ok": the right analysis, "chart_ok": an accepted chart (or no computation when none is due)}."""

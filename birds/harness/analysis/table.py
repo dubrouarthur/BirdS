@@ -45,15 +45,10 @@ class Table:
 
 
 def _decode(raw: bytes) -> tuple[str, str]:
-    for enc in ("utf-8-sig", "utf-8"):
-        try:
-            return raw.decode(enc), "utf-8"
-        except UnicodeDecodeError:
-            continue
-    try:
-        return raw.decode("cp1252"), "windows-1252"
-    except UnicodeDecodeError:
-        return raw.decode("latin-1"), "latin-1"
+    """(text, encoding): UTF-8, UTF-16 / UTF-32 (BOM, or NUL bytes), Windows-1252, Latin-1 (birds/harness/textcodec)."""
+    from birds.harness.textcodec import decode_bytes
+
+    return decode_bytes(raw)
 
 
 def sniff_separator(lines: list[str]) -> str:
@@ -94,7 +89,10 @@ def _markdown_rows(lines: list[str]) -> list[list[str]] | None:
 
 def read_text_table(text: str, name: str = "table.csv") -> Table:
     """A table from text: CSV/TSV (separator sniffed) or a Markdown table."""
-    text = text.replace("\r\n", "\n").replace("\r", "\n").lstrip("﻿")
+    from birds.harness.textcodec import clean_text
+
+    # a text already decoded the wrong way (UTF-16 read as 8-bit: NULs between the letters) is repaired first
+    text = clean_text(text).replace("\r\n", "\n").replace("\r", "\n")
     lines = text.split("\n")
     md = _markdown_rows(lines)
     if md:

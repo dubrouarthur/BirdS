@@ -256,6 +256,91 @@ def classeur_pertes() -> None:
     tmp.unlink()
 
 
+LOGBOOK_COLUMNS = [
+    "Date", "Lieu Départ", "Heure Départ", "Lieu Arrivée", "Heure Arrivée", "Type Appareil", "Immatriculation",
+    "Monomoteur", "Multimoteur", "Temps Total", "Nom CDB", "Atterrissages Jour", "Atterrissages Nuit", "Temps Nuit",
+    "Temps IFR", "Temps CDB", "Temps Copilote", "Temps Double Commande", "Temps Instructeur", "Simulateur Date",
+    "Simulateur Type", "Simulateur Temps", "Remarques",
+]  # fmt: skip
+LOGBOOK_NAMES = {  # the four encodings a logbook export arrives in (owner's report, 04/12/2026)
+    "utf-16le-bom": "carnet_vol_synthetique_utf16le_bom.csv",
+    "utf-16le": "carnet_vol_synthetique_utf16le.csv",
+    "utf-8-bom": "carnet_vol_synthetique_utf8_bom.csv",
+    "cp1252": "carnet_vol_synthetique_cp1252.csv",
+}
+
+
+def _hm(minutes: int) -> str:
+    return f"{minutes // 60:02d}:{minutes % 60:02d}" if minutes else ""
+
+
+def logbook_rows() -> tuple[list[list[str]], int]:
+    """SYNTHETIC DATA ONLY: a pilot logbook shaped like an Aerogest « Liste des vols » export (23 columns, « ; »,
+    times written HH:MM, empty cells for zero). No real pilot, aircraft or flight. Returns (rows, total minutes)."""
+    random.seed(1204)
+    fields = ["LFPN", "LFPT", "LFOX", "LFFE", "LFAQ", "LFAW", "LFRK", "LFOP"]
+    planes = [("DR400", "F-GZZA", 1), ("DR400", "F-GZZB", 1), ("C172", "F-HZZC", 1), ("PA34", "F-GZZD", 2),
+              ("TB20", "F-GZZE", 1)]  # synthetic registrations (ZZ)  # fmt: skip
+    rows, total = [], 0
+    d = dt.date(2023, 3, 4)
+    for i in range(121):
+        d += dt.timedelta(days=random.randint(2, 9))
+        typ, reg, engines = random.choice(planes)
+        a, b = random.sample(fields, 2)
+        if random.random() < 0.3:
+            b = a  # a local flight (tour de piste)
+        dur = random.choice([25, 35, 45, 55, 65, 75, 85, 95, 110, 125, 150, 185])
+        start = random.randint(7 * 60, 18 * 60)
+        end = start + dur
+        night = dur if start >= 17 * 60 and random.random() < 0.6 else 0
+        ifr = random.choice([0, 0, 0, 20, 35]) if typ in ("TB20", "PA34") else 0
+        dc = dur if i < 30 else 0  # dual instruction at the start of the book
+        pic = 0 if dc else dur
+        mono, multi = (dur, 0) if engines == 1 else (0, dur)
+        rem = "" if random.random() < 0.75 else random.choice(["Navigation", "Tours de piste", "Vol local",
+                                                               "Lâcher solo", "Voyage"])  # fmt: skip
+        sim = ["", "", ""]
+        if i % 40 == 7:
+            sim = [d.strftime("%d/%m/%Y"), "FNPT II", _hm(60)]
+        rows.append([
+            d.strftime("%d/%m/%Y"), a, _hm(start), b, _hm(end % (24 * 60)), typ, reg, _hm(mono), _hm(multi), _hm(dur),
+            "INSTRUCTEUR X" if dc else "PILOTE SYNTHÉTIQUE", "0" if night else str(random.randint(1, 3)),
+            str(random.randint(1, 2)) if night else "0", _hm(night), _hm(ifr), _hm(pic), "", _hm(dc), "", *sim, rem,
+        ])  # fmt: skip
+        total += dur
+    return rows, total
+
+
+def logbook() -> None:
+    """The same synthetic logbook in UTF-16LE with and without BOM, UTF-8 with BOM and Windows-1252."""
+    rows, _ = logbook_rows()
+    text = "\r\n".join(";".join(r) for r in [LOGBOOK_COLUMNS, *rows]) + "\r\n"
+    (HERE / LOGBOOK_NAMES["utf-16le-bom"]).write_bytes(b"\xff\xfe" + text.encode("utf-16-le"))
+    (HERE / LOGBOOK_NAMES["utf-16le"]).write_bytes(text.encode("utf-16-le"))
+    (HERE / LOGBOOK_NAMES["utf-8-bom"]).write_bytes(b"\xef\xbb\xbf" + text.encode("utf-8"))
+    (HERE / LOGBOOK_NAMES["cp1252"]).write_bytes(text.encode("cp1252"))
+
+
+def timesheet() -> None:
+    """SYNTHETIC DATA ONLY: a team's timesheet with durations written « 7h30 », « 7,5 » and « 0:45 »."""
+    random.seed(77)
+    people = ["Alice", "Bruno", "Chloé", "David"]
+    projects = ["Refonte site", "Audit énergie", "Support"]
+    lines = ["Date;Collaborateur;Projet;Début;Fin;Durée;Heures sup."]
+    d = dt.date(2026, 10, 1)
+    for i in range(60):
+        d += dt.timedelta(days=1 if d.weekday() < 4 else 3)
+        start = random.choice([8 * 60, 8 * 60 + 30, 9 * 60])
+        dur = random.choice([390, 420, 450, 465, 480, 510])
+        written = random.choice([f"{dur // 60}h{dur % 60:02d}" if dur % 60 else f"{dur // 60}h",
+                                 f"{dur / 60:.2f}".rstrip("0").rstrip(".").replace(".", ","),
+                                 f"{dur // 60}:{dur % 60:02d}"])  # fmt: skip
+        extra = random.choice(["", "", "0:45", "1h15"])
+        lines.append(f"{d.strftime('%d/%m/%Y')};{people[i % 4]};{random.choice(projects)};{_hm(start)};"
+                     f"{_hm(start + dur + 60)};{written};{extra}")  # fmt: skip
+    (HERE / "feuille_temps_synthetique.csv").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
 def ventes_50k(path: Path) -> None:
     """A 50 000-row CSV (generated when needed, not committed): the grid's virtual scroll and the size limits."""
     random.seed(11)
@@ -322,3 +407,5 @@ if __name__ == "__main__":
     classeur_ventes()
     classeur_macros()
     classeur_pertes()
+    logbook()
+    timesheet()

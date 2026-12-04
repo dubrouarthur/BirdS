@@ -17,10 +17,10 @@ const WORDS = {
     exitFull: "Quitter le plein écran", loadAll: "Charger les {n} lignes", loading: "Chargement…", of: "sur",
     total: "Total", mean: "Moyenne", count: "Valeurs", column: "colonne", row: "ligne", missing: "vides",
     distinct: "valeurs", sum: "Σ", noRow: "Aucune ligne ne correspond", sortAsc: "Tri croissant", sortDesc: "Tri décroissant",
-    refCol: "Ajouter « colonne {name} » au message", refCell: "Ajouter cette cellule au message", sep: "séparateur",
+    refCol: "Ajouter « colonne {name} » au message", refCell: "Ajouter cette cellule au message", sep: "séparateur", enc: "encodage",
     sheet: "feuille", header2: "en-tête sur 2 lignes", totalRow: "ligne « Total » mise à part", skipped: "{n} lignes de titre ignorées", skipped1: "1 ligne de titre ignorée",
     truncated: "fichier tronqué à 50 000 lignes", lost: "Joignez à nouveau le fichier pour voir toutes ses lignes",
-    types: { number: "Nombre", date: "Date", category: "Catégorie", text: "Texte", bool: "Oui / non", id: "Identifiant" },
+    types: { number: "Nombre", date: "Date", category: "Catégorie", text: "Texte", bool: "Oui / non", id: "Identifiant", duration: "Durée" },
     op: { contains: "contient", eq: "=", gt: ">", lt: "<" }, value: "valeur", result: "Résultat", more: "+ {n} lignes",
     asked: "Votre question", outliers: "{n} valeurs extrêmes", outliers1: "1 valeur extrême", source: "Source : {name} — analyse calculée par Bird, sans modèle",
     edit: "Modifier le graphique", version: "Version {n}", tableOf: "Tableau complet ({n} lignes)",
@@ -33,10 +33,10 @@ const WORDS = {
     exitFull: "Exit full screen", loadAll: "Load all {n} rows", loading: "Loading…", of: "of", total: "Total",
     mean: "Mean", count: "Values", column: "column", row: "row", missing: "empty", distinct: "values", sum: "Σ",
     noRow: "No row matches", sortAsc: "Sorted ascending", sortDesc: "Sorted descending",
-    refCol: "Add “column {name}” to the message", refCell: "Add this cell to the message", sep: "separator",
+    refCol: "Add “column {name}” to the message", refCell: "Add this cell to the message", sep: "separator", enc: "encoding",
     sheet: "sheet", header2: "2-row header", totalRow: "“Total” row set aside", skipped: "{n} title lines skipped", skipped1: "1 title line skipped",
     truncated: "file cut at 50,000 rows", lost: "Attach the file again to see all its rows",
-    types: { number: "Number", date: "Date", category: "Category", text: "Text", bool: "Yes / no", id: "Identifier" },
+    types: { number: "Number", date: "Date", category: "Category", text: "Text", bool: "Yes / no", id: "Identifier", duration: "Duration" },
     op: { contains: "contains", eq: "=", gt: ">", lt: "<" }, value: "value", result: "Result", more: "+ {n} rows",
     asked: "Your question", outliers: "{n} outliers", outliers1: "1 outlier", source: "Source: {name} — analysis computed by Bird, no model",
     edit: "Edit the chart", version: "Version {n}", tableOf: "Full table ({n} rows)",
@@ -164,6 +164,9 @@ function miniTop(top, count) {
   );
 }
 
+/** « Durée » for hours read from « 1:25 » (birds/harness/analysis/profile.py), else the column's type. */
+const typeName = (c, w) => (c.duration ? w.types.duration : w.types[c.type] || c.type);
+
 function columnStat(c, lang) {
   const w = L(lang);
   if (c.type === "number" && c.stats) {
@@ -182,7 +185,7 @@ function columnStat(c, lang) {
 function columnTitle(c, lang) {
   const w = L(lang);
   const lines = [
-    `${c.name} — ${w.types[c.type] || c.type}${c.unit ? ` (${c.unit})` : ""}`,
+    `${c.name} — ${typeName(c, w)}${c.unit ? ` (${c.unit})` : ""}`,
   ];
   if (c.stats) {
     const st = c.stats;
@@ -633,6 +636,7 @@ export function renderDataCard(card) {
   const meta = card.meta || {};
   const notes = [
     meta.separator && `${w.sep} « ${meta.separator} »`,
+    meta.encoding && meta.encoding !== "utf-8" && `${w.enc} ${String(meta.encoding).toUpperCase()}`,
     meta.sheet && `${w.sheet} « ${meta.sheet} »`,
     meta.header_rows === 2 && w.header2,
     meta.total_row && w.totalRow,
@@ -659,7 +663,7 @@ export function renderDataCard(card) {
 
   const chips = h("ul", { class: "dk-cols", "aria-label": w.cols },
     card.columns.map((c) => h("li", null, h("button", { type: "button", class: `dk-col is-${c.type}`, title: columnTitle(c, lang),
-      "aria-label": `${fill(w.refCol, { name: c.name })} — ${w.types[c.type] || c.type}, ${columnStat(c, lang)}`,
+      "aria-label": `${fill(w.refCol, { name: c.name })} — ${typeName(c, w)}, ${columnStat(c, lang)}`,
       onclick: () => composerInsert(`${w.column} « ${c.name} »`) },
       h("span", { class: "dk-col-top" }, typeGlyph(c.type), h("span", { class: "dk-col-name", text: c.name }),
         c.missing ? h("span", { class: "dk-miss", text: `${c.missing} ${w.missing}` }) : null),
@@ -767,7 +771,7 @@ export function dataCardText(card, lang = "fr") {
   ];
   for (const c of card.columns || [])
     lines.push(
-      `- ${c.name} (${w.types[c.type] || c.type}${c.unit ? `, ${c.unit}` : ""}) : ${columnStat(c, lang)}`,
+      `- ${c.name} (${typeName(c, w)}${c.unit ? `, ${c.unit}` : ""}) : ${columnStat(c, lang)}`,
     );
   return lines.join("\n");
 }

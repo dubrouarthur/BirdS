@@ -1314,7 +1314,7 @@ class _DemoRun:
             "The harness profiled the table and computed the result: I only have to explain it.",
         )
         if prep.result is not None:
-            text = explain(prep.result, self.lang) + t(
+            text = explain(prep.result, self.lang, prep.name) + t(
                 "\n\nLe calcul est fait par Bird sur le fichier, sans modèle ; le graphique et le tableau détaillé "
                 "sont juste en dessous. Cliquez sur une barre pour creuser.",
                 "\n\nBird computed this on the file itself, without a model; the chart and the detailed table are "
@@ -2979,7 +2979,9 @@ def document_text(path: Path, lang: str) -> str:
             return "\n\n".join(parts)
         if path.suffix.lower() in READERS:
             return READERS[path.suffix.lower()](path)
-        return path.read_bytes().decode("utf-8", errors="replace")
+        from birds.harness.textcodec import decode_bytes
+
+        return decode_bytes(path.read_bytes())[0]
     except Exception:  # noqa: BLE001
         return ""
 
