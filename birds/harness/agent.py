@@ -543,6 +543,22 @@ EVENT_NOTE = {
     "Confirm this slot in one sentence, with this exact day; write an e-mail or a document only if the request says "
     "so; invent no place or participant.)",
 }
+# a draft is shown and the router read a change to it (« fais-lui une blague », « dis-lui aussi … »): its next version
+DRAFT_EDIT_NOTE = {
+    "fr": "\n\n(Note de Bird : ce message change le brouillon de mail affiché (« {subject} »). Appelle draft_email avec "
+    "le texte entier de la nouvelle version : le brouillon précédent, la demande appliquée (une phrase, une blague, "
+    "un ton, une signature…), les mêmes destinataires.)",
+    "en": "\n\n(Bird's note: this message changes the email draft shown (\"{subject}\"). Call draft_email with the "
+    "whole text of the new version: the previous draft, the change asked applied (a sentence, a joke, a tone, a "
+    "signature…), the same recipients.)",
+}
+
+
+def _quote_note(text: str) -> str:
+    """A subject inside a note: one short line, no quotes or brackets that could close the note."""
+    return " ".join(re.sub(r"[«»\"()\[\]<>]", " ", text).split())[:100]
+
+
 _DAYS = {
     "fr": ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"),
     "en": ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"),
@@ -1267,6 +1283,25 @@ class Agent:
             return turnchecks.DRAFT_NUDGE
         if getattr(ctx, "email_ask", False) and turnchecks.asks_details(content):
             return turnchecks.DRAFT_ASK_NUDGE
+        if getattr(ctx, "active_draft", None):
+            # a draft is shown and this turn made none (owner's report 04/12/2026: « fais-lui une blague » answered
+            # « Le brouillon est prêt à relire » alone, twice): the router read a change to the draft and the answer
+            # is no question back, or the answer only repeats the draft's status
+            def last(role: str) -> str:
+                return next((str(m.get("content") or "") for m in reversed(history or []) if m.get("role") == role), "")
+
+            # a decline (« je préfère ne pas ajouter ce genre de blague ») is the answer: never pushed to comply
+            if refusal.declines(content):
+                return ""
+            if getattr(ctx, "draft_edit", False) and not content.rstrip().endswith("?"):
+                ctx.draft_edit_nudged = True  # a draft_email after this reminder is the draft's next version
+                return turnchecks.DRAFT_EDIT_NUDGE
+            # the status alone, given again word for word, or to the same request asked again (« fais-lui une
+            # blague » twice): the router's « none » is sent back once, the model decides again
+            if turnchecks.draft_status(content) and (turnchecks.same_answer(content, last("assistant"))
+                                                     or turnchecks.same_answer(ctx.request, last("user"))):
+                ctx.draft_edit_nudged = True
+                return turnchecks.DRAFT_EDIT_NUDGE
         return ""
 
     @staticmethod
@@ -1824,6 +1859,10 @@ class Agent:
             )
             ctx.home = getattr(self, "_home", None)  # the morning brief's place, from the browser (tools/opendata/brief.py)
             ctx.recall = getattr(self, "_recall", None)  # the person's own recall (birds/web/workspace/recall.py)
+            # the email draft still shown (history.active_draft) and the person's first name (« Votre ton »), set by
+            # the web app: draft_email makes the draft's next version and signs it (tools/actions.py)
+            ctx.active_draft = getattr(self, "_active_draft", None)
+            ctx.user_name = str(getattr(self, "_user_name", "") or "")
             self._brand = (run.lang, ctx.request)  # the brand guard of what this run streams (brandguard.py)
             # the structured chart the app sends back with a message (followup.previous_chart) is data for the
             # harness, never shown to the model as is
@@ -2061,6 +2100,20 @@ class Agent:
                 # « Reformule plus poliment : « envoie-moi le rapport ce soir » »: reworded inline, never a draft card
                 routed.add("draft_email")
                 ctx.email_ask = False
+            elif ctx.active_draft and not ctx.translate_only and any(
+                    t["function"]["name"] == "draft_email" for t in self.tools):
+                # a draft is shown (history.active_draft): the router says whether this message changes it (its
+                # « edit » of the open element; the parsers' guess when it is off). « fais-lui une blague »,
+                # « dis-lui aussi … », « signe Marc »: the draft's next version, made by draft_email
+                hint = (getattr(self, "_open_artifact", None) or ("", ""))[1]
+                by_router = bool(plan.active and plan.decision.canvas)
+                said = plan.decision.canvas if by_router else hint
+                ctx.draft_edit = said == "edit"
+                ctx.draft_said_by = "router" if by_router else "hint"
+                if ctx.draft_edit:
+                    routed.discard("draft_email")
+                    messages[-1]["content"] += DRAFT_EDIT_NOTE["en" if run.lang == "en" else "fr"].format(
+                        subject=_quote_note(str(ctx.active_draft.get("subject") or "")))
             nudged, withdrawn, file_nudged = False, set(routed), False
             refusal_nudged = False  # one retry after an answer that refuses what a tool could do (refusal.py)
             ladder = persist.Ladder()  # the retry ladder before a « not found » (persist.py)
@@ -2897,7 +2950,8 @@ class Agent:
                 rinfo["checks"]["fixed"] = True
             all_reasoning = "\n".join(reasonings)
             rinfo["think_chars"] = rinfo.get("think_chars", 0) + len(all_reasoning)
-            rinfo["summary"] = reflex.summary(all_reasoning, run.lang) if all_reasoning else rinfo.get("summary", [])
+            rinfo["summary"] = (reflex.summary(all_reasoning, run.lang, drafted=bool(ctx.drafts)) if all_reasoning
+                                else rinfo.get("summary", []))
             run.reflexion = rinfo
         if (run.stop_reason == "answer" and content and getattr(cfg, "canvas_sink", None) is None
                 and chartedit.chart_turn(ctx.request, content, ctx.prev_chart, bool(ctx.charts))):

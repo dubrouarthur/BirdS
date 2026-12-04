@@ -385,6 +385,18 @@ export function suggestions(answer) {
   // the other language than the one it is written in (an English mail is never offered « En anglais »)
   if (answer.draft_email) {
     const body = String(answer.draft_email.body || "");
+    const fr = textLang(`${answer.draft_email.subject || ""} ${body}`) !== "en";
+    // a French mail that says « tu » (« Je te propose… »): the formal version is a real next step; a mail already
+    // in « vous » gets none (owner's report 04/12/2026: chips that had nothing to do with the mail)
+    if (fr && /(?:^|[\s,.;:!?(«"])(?:tu|te|toi|ton|ta|tes|t['’])(?=[\s,.;:!?)»"]|$)/i.test(body))
+      add(L("Plus formel", "More formal"), L("Rends ce mail plus formel, au vouvoiement.",
+        "Make this e-mail more formal."), "mail", ["formel", "vouvoi", "formal"]);
+    // a day named without an hour (« décaler la réunion de lundi à mardi »): the time slot to add, typed by the user
+    const day = /\b(?:lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|monday|tuesday|wednesday|thursday|friday|saturday|sunday|demain|tomorrow)\b/i;
+    const hour = /\b\d{1,2}\s?(?:h\s?\d{0,2}|heures?|:\d{2}|am|pm)\b|\b(?:midi|minuit|noon|matin|après-midi|morning|afternoon)\b/i;
+    if (day.test(body) && !hour.test(body))
+      add(L("Ajoute un créneau horaire", "Add a time slot"), L("Ajoute au mail un créneau horaire : ",
+        "Add a time slot to the e-mail: "), "fill", ["creneau", "horaire", "heure", "slot", "time"]);
     if (body.length >= SHORT_TEXT)
       add(L("Plus court", "Shorter"), L("Rends ce mail plus court.", "Make this e-mail shorter."), "mail",
         ["court", "raccourci", "abrege", "concis", "short", "condense"]);

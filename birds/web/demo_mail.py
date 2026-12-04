@@ -24,6 +24,21 @@ _EDITS = {
     "to_en": re.compile(r"(?:tradui\w*|translat\w*).{0,30}\b(?:en anglais|into english|to english)", re.I),
     "to_fr": re.compile(r"(?:tradui\w*|translat\w*).{0,30}\b(?:en fran[çc]ais|into french|to french)", re.I),
 }
+# words added to the draft shown (owner's report 04/12/2026): « dis-lui aussi qu'il faudra apporter des pains au
+# chocolat » adds that sentence, in the user's own words; « fais-lui une blague » adds a short, kind joke (a fixed one,
+# work-appropriate: creative content, never a fact). Each is a new version, as many times as asked.
+_ADD = re.compile(r"\b(?:dis[- ]?(?:lui|leur)|ajoute|rajoute|pr[ée]cise|tell (?:him|her|them)|add)\b[^\n]*?"
+                  r"\b(?:que|qu['’]|that)\s*(?P<what>[^\n]{3,160})$", re.I)
+_JOKE = re.compile(r"\b(?:blague|joke|trait d'humour|pun)\b", re.I)
+JOKES = {
+    "fr": ["Et pour finir sur une note légère : pourquoi les plongeurs plongent-ils toujours en arrière ? Parce que "
+           "sinon, ils tombent dans le bateau !",
+           "Et une deuxième pour la route : quel est le comble pour un électricien ? De ne pas être au courant !",
+           "Et la dernière, promis : que dit une imprimante dans l'eau ? « J'ai papier ! »"],
+    "en": ["And to end on a light note: why don't skeletons ever fight each other? They don't have the guts.",
+           "And one more for the road: what do you call a fake noodle? An impasta!",
+           "And the last one, promise: why did the scarecrow win an award? He was outstanding in his field."],
+}
 _MAIL = re.compile(r"\b(?:e-?mails?|mails?|courriels?)\b", re.I)
 _CAMILLE = re.compile(r"camille|\boffre\b|\boffer\b|fournisseur|supplier", re.I)
 _MOVE = re.compile(r"d[ée]cal\w*|d[ée]plac\w*|report\w*|avanc\w*|\bmov\w*|reschedul\w*|push\w*|postpon\w*", re.I)
@@ -52,6 +67,8 @@ CHIPS = {
            "to_fr": ("In French", "Translate this e-mail into French.")},
 }
 SAID = {
+    "joke": ("une blague avant la signature", "a joke before the signature"),
+    "add": ("votre phrase ajoutée avant la signature", "your sentence added before the signature"),
     "warm": ("un ton plus chaleureux", "a warmer tone"),
     "formal": ("un ton plus formel", "a more formal tone"),
     "deadline": ("une date limite de réponse, vendredi", "a reply deadline, Friday"),
@@ -66,11 +83,28 @@ def _plain(text: str) -> str:
 
 
 def edit_of(text: str) -> str:
-    """The chip a message applies to the draft shown ('' : none)."""
+    """The chip a message applies to the draft shown ('' : none); « add » and « joke » only for words said to the
+    mail (turnchecks.draft_edit_hint: « raconte-moi une blague » is for the user, not the mail)."""
     for name, rx in _EDITS.items():
         if rx.search(text or ""):
             return name
+    from birds.harness.turnchecks import draft_edit_hint
+
+    if draft_edit_hint(text) == "edit":
+        if _JOKE.search(text or ""):
+            return "joke"
+        if _ADD.search(" ".join((text or "").split())):
+            return "add"
     return ""
+
+
+def added_sentence(text: str) -> str:
+    """« dis-lui aussi qu'il faudra apporter des pains au chocolat » → « Il faudra apporter des pains au chocolat. »"""
+    m = _ADD.search(" ".join((text or "").split()))
+    if not m:
+        return ""
+    s = m.group("what").strip().rstrip(" .!;,")
+    return (s[:1].upper() + s[1:] + ".") if s else ""
 
 
 def _days(text: str) -> list[str]:
@@ -135,9 +169,18 @@ def draft(messages: list[dict], lang: str) -> dict:
                 "lang": "en" if lang == "en" else "fr", "base": "other"}
     applied: list[str] = []  # every change, in order (the version count)
     held: set[str] = set()  # what the draft holds now: a deadline, shorter, and one tone (warm or formal) at most
+    extras: list[tuple[str, str]] = []  # (kind, words) added after the core, in order: the user's sentence, a joke
     lg = "en" if lang == "en" else "fr"
     for text in users[start + 1:]:
         e = edit_of(text)
+        if e == "add":
+            extras.append(("add", added_sentence(text)))
+            applied.append(e)
+            continue
+        if e == "joke":
+            extras.append(("joke", str(sum(1 for k, _ in extras if k == "joke"))))
+            applied.append(e)
+            continue
         if e in ("to_en", "to_fr"):
             if lg == ("en" if e == "to_en" else "fr"):
                 continue  # already in that language: no new version
@@ -164,9 +207,10 @@ def draft(messages: list[dict], lang: str) -> dict:
     if "short" in held:
         lines = [re.split(r"(?<=[.?!])\s", lines[0])[0]] + lines[1:]
         greet = greet.split("\n\n")[0]
-    body = greet + "\n\n" + " ".join(lines) + "\n\n" + close
+    added = [w if k == "add" else JOKES[lg][int(w) % len(JOKES[lg])] for k, w in extras if w]
+    body = greet + "\n\n" + " ".join(lines) + "".join("\n\n" + a for a in added) + "\n\n" + close
     return {"to": to, "subject": subject, "body": body, "version": 1 + len(applied), "applied": applied,
-            "held": sorted(held), "lang": lg, "base": base["kind"]}
+            "held": sorted(held), "lang": lg, "base": base["kind"], "last_added": added[-1] if added else ""}
 
 
 def chips(d: dict, lang: str) -> list[tuple[str, str]]:
@@ -218,5 +262,7 @@ def said(d: dict, lang: str) -> str:
                 "**delivery time** and the **payment terms**.\n\n"
                 "Read it, then send it yourself: Bird sends nothing.")  # fmt: skip
     last = SAID[d["applied"][-1]][0 if fr else 1]
+    if d["applied"][-1] == "joke" and d["applied"].count("joke") > 1:  # the same ask again: another joke, said so
+        last = "une autre blague avant la signature" if fr else "another joke before the signature"
     return (f"Version {d['version']} du brouillon, avec {last}. Relisez-la sur la carte : Bird n'envoie rien." if fr
             else f"Version {d['version']} of the draft, with {last}. Read it on the card: Bird sends nothing.")

@@ -185,6 +185,42 @@ SUMMARY_CAP = 2100
 SUMMARY_LINE = 300  # one dropped turn in the summary note, at most
 
 
+def _version_tag(draft: dict) -> str:
+    """« v2 » after the draft label when the draft is a later version of the one shown before (version 1: nothing, so
+    a first draft's memo stays byte for byte what it was)."""
+    try:
+        v = int(draft.get("version") or 1)
+    except (TypeError, ValueError):
+        v = 1
+    return f" v{v}" if v > 1 else ""
+
+
+# the draft line of a memo, read back: « brouillon de mail v2 : « Objet » (non envoyé ; …) », then the body part
+_DRAFT_LINE = re.compile(r"(?:brouillon de mail|email draft)(?: v(?P<v>\d+))? : « (?P<subject>[^«»]*) » \(")
+_DRAFT_BODY = re.compile(r"\| (?:(?:à|to) : (?P<to>[^|\]]*?) ; )?(?:corps|body) : (?P<body>[^|\]]*)\]\s*$")
+
+
+def memo_draft(memo_text: str) -> dict | None:
+    """The email draft a turn's memo records ({to, subject, body, version}), or None. The body comes back on one line
+    (the memo keeps none of its line breaks): it is what the model reads, never what the card shows."""
+    head = str(memo_text or "").split("\n", 1)[0]
+    m = _DRAFT_LINE.search(head)
+    if not m:
+        return None
+    b = _DRAFT_BODY.search(head)
+    to = [a.strip().strip('"') for a in (b.group("to") or "").split(",") if a.strip()] if b else []
+    return {"to": to, "subject": m.group("subject").strip(), "body": (b.group("body").strip() if b else ""),
+            "version": int(m.group("v") or 1)}
+
+
+def active_draft(history: list[dict] | None) -> dict | None:
+    """The email draft still shown at the end of the conversation: the one the last answer's memo records (a draft
+    made then, or one a draft-less answer carried on), or None. « fais-lui une blague » two turns after the draft
+    still means that draft (owner's report, 04/12/2026)."""
+    last = next((m for m in reversed(history or []) if isinstance(m, dict) and m.get("role") == "assistant"), None)
+    return memo_draft(str((last or {}).get("memo") or "")) if last else None
+
+
 def memo(
     lang: str,
     steps: list[dict],
@@ -260,7 +296,8 @@ def memo(
         ctx_part = memo_part(context, lang)
     fixed = {
         "files": f"{lab['files']} : " + ", ".join(_field(f, 80) for f in files[:6]) if files else "",
-        "draft": f"{lab['draft']} : « {_field(draft.get('subject'), 120)} » ({lab['notsent']} ; {lab['redraft']})" if draft else "",
+        "draft": f"{lab['draft']}{_version_tag(draft)} : « {_field(draft.get('subject'), 120)} » ({lab['notsent']} ; "
+                 f"{lab['redraft']})" if draft else "",
         "context": ctx_part,
         "todo": f"{lab['todo']} : " + ", ".join(_field(t, 40) for t in todo[:4]) if todo else "",
     }

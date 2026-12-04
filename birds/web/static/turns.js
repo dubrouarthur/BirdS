@@ -846,15 +846,62 @@ function renderEmail(turn) {
     .map((s) => s.trim())
     .filter((s) => s && !isPlaceholder(s));
   const addresses = parts.filter(isAddress);
+  // no first name known (« Votre ton »): the draft ends at its closing line and the card asks for the signature; the
+  // copy and the mailto: link carry what is typed there, never a « [Votre nom] » left in the text
+  turn.ui = turn.ui || {};
+  // the signature typed on an earlier version of this draft stays on the next ones (review 04/12/2026)
+  if (draft.signature_missing && turn.ui.signature === undefined) {
+    const before = (state.conv?.turns || []).slice(0, Math.max(0, (state.conv?.turns || []).indexOf(turn)));
+    const typed = before
+      .filter((x) => x?.answer?.draft_email && typeof x.ui?.signature === "string" && x.ui.signature.trim())
+      .pop();
+    if (typed) turn.ui.signature = typed.ui.signature;
+  }
+  const signed = () => {
+    const sig = String(turn.ui.signature ?? "").trim();
+    return draft.signature_missing && sig ? `${body.replace(/\s+$/, "")}\n${sig}` : body;
+  };
   // A mailto: link the user chooses to click. It only opens their own mail app with the draft: nothing is sent.
-  const mailto = `mailto:${addresses
-    .map((s) => encodeURIComponent(s))
-    .join(
-      ",",
-    )}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  const mailtoOf = () =>
+    `mailto:${addresses.map((s) => encodeURIComponent(s)).join(",")}?subject=${encodeURIComponent(subject)}` +
+    `&body=${encodeURIComponent(signed())}`;
+  const mailto = mailtoOf();
+  let mailLink = null;
+  const sigField =
+    draft.signature_missing &&
+    h(
+      "label",
+      { class: "email-sign" },
+      h("span", { class: "email-sign-label", text: t("email.sign") }),
+      h("input", {
+        type: "text",
+        class: "email-sign-input",
+        autocomplete: "name",
+        maxlength: "60",
+        value: String(turn.ui.signature ?? ""),
+        placeholder: t("email.sign.ph"),
+        "aria-label": t("email.sign.aria"),
+        oninput: (e) => {
+          turn.ui.signature = e.target.value;
+          if (mailLink) mailLink.href = mailtoOf();
+        },
+      }),
+    );
+  // continuity: each change to the draft is its next version; the earlier ones stay one tap away on the card
+  const version = Math.max(1, Number(draft.version) || 1);
+  const all = state.conv?.turns || [];
+  const here = all.indexOf(turn);
+  const earlier =
+    version > 1 && here > 0
+      ? all
+          .slice(0, here)
+          .filter((x) => x?.answer?.draft_email && typeof x.answer.draft_email === "object")
+          .slice(-(version - 1))
+          .map((x, i, arr) => ({ n: version - arr.length + i, d: x.answer.draft_email }))
+      : [];
   return h(
     "section",
-    { class: "card email-card", "aria-label": t("email.title") },
+    { class: "card email-card", "aria-label": t("email.title"), "data-version": String(version) },
     h(
       "header",
       { class: "card-head" },
@@ -862,7 +909,12 @@ function renderEmail(turn) {
       h(
         "div",
         { class: "card-title" },
-        h("p", { class: "card-name", text: subject || t("email.title") }),
+        h(
+          "p",
+          { class: "card-name" },
+          h("span", { text: subject || t("email.title") }),
+          version > 1 && h("span", { class: "email-version", text: t("email.version", { n: version }) }),
+        ),
         h(
           "p",
           { class: "card-meta email-to", "data-email-to": addresses.length ? "set" : "missing" },
@@ -885,6 +937,25 @@ function renderEmail(turn) {
       ),
     ),
     h("div", { class: "email-body" }, fillMarks(body)),
+    sigField,
+    earlier.length > 0 &&
+      details(
+        "email-versions",
+        Boolean(turn.ui.versionsOpen),
+        (v) => (turn.ui.versionsOpen = v),
+        [icon("chevron", "chev"), t("email.versions", { n: earlier.length })],
+        ...earlier
+          .slice()
+          .reverse()
+          .map(({ n, d }) =>
+            h(
+              "div",
+              { class: "email-version-old", "data-version": String(n) },
+              h("p", { class: "email-version-head", text: t("email.version", { n }) }),
+              h("div", { class: "email-body" }, fillMarks(String(d.body ?? ""))),
+            ),
+          ),
+      ),
     h(
       "div",
       { class: "card-actions" },
@@ -892,10 +963,10 @@ function renderEmail(turn) {
         copyText(subject),
       ),
       button("btn-outline btn-small", "copy", t("email.copy.body"), () =>
-        copyText(body),
+        copyText(signed()),
       ),
       mailto.length < 1900 &&
-        h(
+        (mailLink = h(
           "a",
           {
             class: "btn btn-outline btn-small",
@@ -904,7 +975,7 @@ function renderEmail(turn) {
           },
           icon("mail"),
           h("span", { class: "btn-label", text: t("email.open") }),
-        ),
+        )),
     ),
     h(
       "p",

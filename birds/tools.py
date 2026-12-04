@@ -63,7 +63,9 @@ BIRD_TOOLS: list[dict] = [
     ),
     _fn(
         "draft_email",
-        "Prepare an email draft for the user to review. Nothing is sent: Bird cannot send it.",
+        "Prepare an email draft for the user to review. Nothing is sent: Bird cannot send it. Also to change the "
+        "draft shown (add a sentence or a joke, a time slot, another tone, a signature, a translation): call it again "
+        "with the whole new text.",
         {
             "to": {"type": "array", "items": _STR, "description": "Recipient email addresses."},
             "subject": {"type": "string", "description": "Subject line."},

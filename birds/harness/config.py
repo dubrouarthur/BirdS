@@ -116,6 +116,15 @@ class Context:
     want_sources: bool = False  # the « card » module chose source cards: the pages read are shown as cards
     found: list[str] = field(default_factory=list)  # URLs the search backend returned (trusted for read_page)
     drafts: list[dict] = field(default_factory=list)  # email drafts for the UI (never sent)
+    # the email draft still shown from an earlier turn ({to, subject, body, version}: history.active_draft), and
+    # whether this message changes it (the router's « edit » of that draft, or the parsers' guess when it is off)
+    active_draft: dict | None = None
+    draft_edit: bool = False
+    # what decided it: "router" (the router's own edit | new | none) or "hint" (the parsers' guess, router off), and
+    # whether the reminder to make the next version was sent (a draft_email after it is that next version)
+    draft_said_by: str = ""
+    draft_edit_nudged: bool = False
+    user_name: str = ""  # the first name the person gave in « Votre ton » (personal.clean_name): a mail's signature
     files: list[str] = field(default_factory=list)  # generated files
     bytes_fetched: int = 0
     step_info: dict | None = None  # set by a tool for the UI (e.g. which search backend answered); moved to the step

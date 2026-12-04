@@ -1286,6 +1286,58 @@ def draft_carried(q: str) -> bool:
     return seen and "draft_email" not in route(q) and not hijack and not followup.chart_retype(q)
 
 
+# an edit of the draft shown said without the word « mail » (owner's report 04/12/2026: « fais-lui une blague » made
+# no draft): draft_email stays offered, the body is carried, no widget starts, and the parsers' hint to the router is
+# « edit » (the router's own answer decides live). The negatives are for the user, not the mail: no « edit » hint.
+DRAFT_EDIT_NO_MAIL_WORD = [
+    "fais lui une blague",
+    "dis-lui aussi qu'il faudra apporter des pains au chocolat",
+    "ajoute une blague",
+    "tutoie-le",
+    "signe Marc",
+    "mets-le au vouvoiement",
+    "ajoute un créneau à 14 h",
+    "add a joke",
+    "tell him to bring croissants",
+    "rends-le plus formel",
+    "traduis-le en anglais",
+    "souhaite-lui un bon anniversaire",
+    "enlève la dernière phrase",
+    "make it shorter",
+    "also tell her I'll be late",
+    "rajoute un PS",
+    "demande-lui s'il est dispo",
+]
+DRAFT_EDIT_NO_MAIL_WORD_NO = [
+    "raconte-moi une blague",
+    "quelle heure est-il à Tokyo ?",
+    "merci !",
+    "tell me a joke",
+    # review 04/12/2026: none of these changes the draft (nothing is sent either way)
+    "envoie-lui",
+    "Envoie-le-lui maintenant",
+    "transmets-lui le mail",
+    "Add 3 and 4",
+    "Parle-moi de lui : qui est Victor Hugo ?",
+    "tell me about them",
+    "Traduis cette phrase en anglais : bonjour",
+    "Change de sujet : parle-moi de Rome",
+    "Peux-tu me donner la météo à Paris et mettre un rappel",
+    "Que lui répondre ?",
+    "Sign up for newsletter: what is it?",
+    "Écris un nouveau mail pour annoncer la réunion",
+    "ajoute un créneau à mon agenda",
+    "mets-moi un rappel demain",
+    "start a new email to Bob",
+]
+
+
+def draft_edit_hinted(q: str) -> bool:
+    from birds.harness import turnchecks
+
+    return draft_carried(q) and turnchecks.draft_edit_hint(q) == "edit"
+
+
 def followup_ok(item) -> bool:
     prev, q, want = item
     return _follow(prev, q) == want
@@ -1797,6 +1849,7 @@ if __name__ == "__main__":
         ("office_agent", OFFICE_AGENT_YES, OFFICE_AGENT_NO, agent_on),
         ("followups", FOLLOWUP_YES, FOLLOWUP_NO, followup_ok, followup_touched),
         ("draft_edits", DRAFT_EDIT_YES, [], draft_carried),
+        ("draft_edit_no_mail_word", DRAFT_EDIT_NO_MAIL_WORD, DRAFT_EDIT_NO_MAIL_WORD_NO, draft_edit_hinted),
         ("images", IMAGES_YES, IMAGES_NO, images_ok),
         ("realistic", REALISTIC_YES, OFFICE_NO, realistic_ok, anything),
         ("chart_howto", [], CHART_HOWTO_NO, chart_touched),

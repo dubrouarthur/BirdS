@@ -94,6 +94,12 @@ test("follow-up chips depend on what the answer is", () => {
   assert.deepEqual(mail("Hi Sam, thank you so much for your help with the launch. Best regards, Lea", "Thanks"), ["En français"]);
   assert.deepEqual(mail("Bonjour, ".repeat(80)), ["Plus court"]);
   assert.deepEqual(mail(""), []);
+  // the owner's mail (04/12/2026): it says « tu » and names a day without an hour, so the formal version and the time
+  // slot are real next steps, then the other language
+  assert.deepEqual(mail("Bonjour,\n\nJe te propose de décaler notre réunion de lundi à mardi. Dis-moi si ce créneau te "
+    + "convient.\n\nMerci,", "Report de notre réunion"), ["Plus formel", "Ajoute un créneau horaire", "En anglais"]);
+  assert.deepEqual(mail("Bonjour à tous,\n\nJe vous propose de décaler la réunion à mardi 14 h.\n\nBien cordialement,"),
+    ["En anglais"]);
   const table = suggestions({ content: "| Mois | CA |\n|---|---|\n| Janvier | 120 |\n| Février | 135 |" });
   assert.equal(table[0].prompt, "mets ça sous forme de graphique");
   // a table already drawn as a chart: the chart's own chips, never « En graphique »

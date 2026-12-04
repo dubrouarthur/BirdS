@@ -874,7 +874,8 @@ def test_static_payload_budget():
     # too tall; fix/deck-placeholders, 04/12/2026): measured 3480070
     # with the deck placeholder guard merged on top (04/12/2026): measured 3527970
     # with the persistence ladder merged (04/12/2026): measured 3530409
-    assert total < 3535000, f"static payload is {total} bytes"
+    # with the email draft versions + signature merged (04/12/2026): measured 3537072
+    assert total < 3540000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
