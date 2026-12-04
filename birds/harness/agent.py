@@ -1450,6 +1450,13 @@ class Agent:
             choice = getattr(self.cfg, "canvas_research", None)
             if choice is None or not choice.subject:
                 return ""
+        elif getattr(self.cfg, "canvas_kind", "") == "code":
+            # a new web page about a real subject (« un mini-site sur Biarritz »): the code kit's decision names it
+            # (codekit.decide, the model's; the words' hint only on a real card), never the router's office module
+            choice = getattr(self.cfg, "canvas_research", None)
+            if choice is None or not choice.subject:
+                return ""
+            allowed = allowed | set(getattr(self.cfg, "canvas_research_tools", ()) or ())
         else:
             office = plan.decision.get("office") if plan.active else None
             if office is not None and office.args.get("kind") not in ("slides", "document"):
@@ -1463,6 +1470,9 @@ class Agent:
         sub.sources, sub.fetched, sub.used, sub.found, sub.images = [], [], [], [], []
         clone = copy.copy(self)
         clone.hooks = Hooks()
+        if not allowed <= set(self.cfg.allowed_tools):  # a page's research tools, for the harness's lookup only
+            clone.cfg = copy.copy(self.cfg)
+            clone.cfg.allowed_tools = tuple(sorted(set(self.cfg.allowed_tools) | allowed))
         steps: list[Step] = []
 
         def tool(name: str, args: dict, ctx=None):
@@ -1498,6 +1508,11 @@ class Agent:
         ctx.used += [s.tool for s in steps if not s.error]
         ctx.fetched += [x for x in sub.fetched]
         numbers = {i: od_http.cite(ctx, s["url"]) for i, s in enumerate(sheet.sources, 1)}
+        # what a web page written on this sheet is checked against, and its « Sources » footer (canvas_web): kept
+        # off the run's fields (never serialized with it)
+        run.research = {"found": True, "subject": sheet.subject, "corpus": sheet.corpus,
+                        "sources": [{"n": numbers.get(i, i), "url": s.get("url"), "title": s.get("title"),
+                                     "licence": s.get("licence")} for i, s in enumerate(sheet.sources, 1)]}  # fmt: skip
         return "\n\n" + grounding.note(sheet, run.lang, numbers)
 
     def _plan_event(self, tplan, run: Run, ctx: Context, content: str, *, offered_names: set[str], final=False):

@@ -1827,6 +1827,11 @@ if __name__ == "__main__":
         # a request about the whole deck or document (« ajoute des images »: owner's report 02/12/2026)
         ("canvas_whole", bench_canvas_whole.CASES, [], bench_canvas_whole.case_ok),
         ("code_pictures", bench_code_pictures.YES, bench_code_pictures.NO, bench_code_pictures.planned),
+        # a new page with pictures and its subject researched (live 04/12/2026: « mini-site sur biarritz avec des
+        # images » came back with an emoji), and the picture edits of the next turns (add / replace / remove)
+        ("code_create_pictures", bench_code_pictures.CREATE_YES, bench_code_pictures.CREATE_NO,
+         bench_code_pictures.create_planned, bench_code_pictures.create_touched),
+        ("code_picture_edits", bench_code_pictures.EDITS, [], bench_code_pictures.edit_ok),
         ("quick_actions", QUICK_YES, [], quick_ok),
         # charts (scripts/bench_charts.py, live report of 02/12/2026): the type from the shape of the data, a change to
         # the chart just shown as a new version, a chart written as text read back and never shown

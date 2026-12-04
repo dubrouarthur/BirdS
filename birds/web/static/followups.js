@@ -156,7 +156,24 @@ export function suggestions(answer) {
   for (const c of answer.canvas?.next || []) add(c.label, c.prompt, c.kind === "fill" ? "fill" : "canvas");
   const code = answer.canvas?.kind === "code" ? answer.canvas.hints : null;
   if (code?.web) {
-    // the next steps of a page, from what its files already have (canvas_web.ref: code.hints)
+    // the next steps of a page, from what its files already have (canvas_web.ref: code.hints). Its pictures first
+    // (live 04/12/2026: « Ajouter des images » came fifth and fell behind two mail chips): Bird searches
+    // free-licence ones and credits them (codemedia), changes the top one, or gathers them in a gallery
+    if (code.images === false) add(
+      L("Ajouter des images", "Add pictures"),
+      L("Ajoute des images libres de droits à la page.", "Add free-licence pictures to the page."),
+      "canvas",
+    );
+    if (code.pictures >= 1) add(
+      L("Changer l'image du haut", "Change the top picture"),
+      L("Change l'image du haut de la page.", "Change the top picture of the page."),
+      "canvas",
+    );
+    if (code.pictures >= 2 && !code.gallery) add(
+      L("Ajouter une galerie", "Add a gallery"),
+      L("Regroupe les images de la page dans une galerie.", "Gather the page's pictures in a gallery."),
+      "canvas",
+    );
     if (!code.mobile)
       add(
         L("Version mobile", "Mobile layout"),
@@ -180,12 +197,6 @@ export function suggestions(answer) {
     if (!code.motion) add(
       L("Animations douces", "Subtle animations"),
       L("Ajoute des animations douces à la page.", "Add subtle animations to the page."),
-      "canvas",
-    );
-    // pictures: Bird searches free-licence ones and credits them (codemedia); never offered once the page has some
-    if (code.images === false) add(
-      L("Ajouter des images", "Add pictures"),
-      L("Ajoute des images libres de droits à la page.", "Add free-licence pictures to the page."),
       "canvas",
     );
     // once those are spent, a section the page lacks or another colour: always two next steps (audit 4)
@@ -517,6 +528,16 @@ export function chipItems(answer, played = "", earlier = []) {
     .filter((x) => x.repeat || !done || fold(x.prompt) !== done)
     .filter((x) => x.repeat || !doneBefore(x, before))
     .slice(0, own.length ? 2 : 3);
+  // a web page in the canvas: its own next steps lead (pictures, gallery, section, palette: built from its files),
+  // Bird's words fill up (live 04/12/2026: two mail chips stood before « Ajouter des images » under a minisite)
+  if (answer.canvas?.kind === "code" && answer.canvas?.hints?.web) {
+    for (const w of suggestions(answer)) {
+      if (items.length >= (own.length ? 2 : 3)) break;
+      if ((done && fold(w.prompt) === done) || doneBefore(w, before)) continue;
+      if (items.some((x) => fold(x.prompt) === fold(w.prompt) || fold(x.label) === fold(w.label))) continue;
+      items.push(w);
+    }
+  }
   for (const x of own) {
     if (items.length >= 3) break;
     if (items.some((c) => fold(c.prompt) === fold(x.prompt) || fold(c.label) === fold(x.label) ||

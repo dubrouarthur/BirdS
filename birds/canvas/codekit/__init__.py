@@ -39,7 +39,7 @@ HERE = Path(__file__).resolve().parent
 KIT_NAME = "kit.css"
 MAX_PATTERNS = 3
 MAX_APIS = 2
-MAX_TOKENS = 60
+MAX_TOKENS = 100  # {"template", "patterns", "apis", "images", "subject"}: about 45 tokens
 BUDGET_S = 3.0
 MAX_MESSAGE_CHARS = 400
 STOP = ["<|im_end|>", "<|endoftext|>", "\n\n"]
@@ -235,13 +235,33 @@ _A_HINTS = {
 
 
 def hint(words: str) -> dict:
-    """The keyword reading of the request: {'template', 'patterns', 'apis'} (a hint, never the last word)."""
+    """The keyword reading of the request: {'template', 'patterns', 'apis', 'images', 'subject'} (a hint, never the
+    last word). ``images``: the words ask for pictures (codemedia.wants); ``subject``: the real thing the page is
+    about as the words name it (« sur biarritz » → « biarritz »), researched only when Wikipedia has its card."""
+    from birds.canvas import codemedia
+
     w = fold(words)[:MAX_MESSAGE_CHARS]
     template = next((n for n, rx in _T_ORDER if re.search(rx, w)), NONE)
     has = set(BY_NAME[template].has) if template in BY_NAME else set()
     patterns = [n for n, rx in _P_HINTS.items() if n not in has and re.search(rx, w)][:MAX_PATTERNS]
     apis = [n for n, rx in _A_HINTS.items() if re.search(rx, w)][:MAX_APIS]
-    return {"template": template, "patterns": patterns, "apis": apis}
+    images = template != NONE and codemedia.wants(words)
+    return {"template": template, "patterns": patterns, "apis": apis, "images": images,
+            "subject": subject_hint(words) if template in SUBJECT_TEMPLATES else ""}
+
+
+# the families a page about a real subject takes (a place, an animal, a monument, an event): the others are about
+# the person's own data or tool, never researched
+SUBJECT_TEMPLATES = ("minisite", "landing", "event", "portfolio")
+
+
+def subject_hint(words: str) -> str:
+    """« Crée un mini-site sur biarritz avec des images » → « biarritz »: the words after « sur / about », without
+    what the page should have; '' for one's own business (« pour ma boulangerie ») or anything that does not look
+    like a public name (grounding's own guards, the capital aside: kept only on a real Wikipedia card)."""
+    from birds.harness import grounding
+
+    return grounding.hint(words, loose=True)
 
 
 # ---------------------------------------------------------------- the decision (structured output)
@@ -259,8 +279,13 @@ def schema() -> dict:
                 "maxItems": MAX_PATTERNS,
             },  # fmt: skip
             "apis": {"type": "array", "items": {"type": "string", "enum": list(APIS)}, "maxItems": MAX_APIS},
+            # free-licence photos of a real subject (asked, or a place, a monument or an animal a photo shows)
+            "images": {"type": "boolean"},
+            # the real subject to research before writing (a place, an animal, a monument, a public person); "" for
+            # one's own business, a tool or fiction
+            "subject": {"type": "string", "maxLength": 80},
         },
-        "required": ["template", "patterns", "apis"],
+        "required": ["template", "patterns", "apis", "images", "subject"],
         "additionalProperties": False,
     }
 
@@ -290,34 +315,65 @@ def check(obj) -> tuple[dict | None, str]:
 
     has = set(BY_NAME[t].has) if t in BY_NAME else set()
     patterns = [p for p in names("patterns", PATTERNS, MAX_PATTERNS + 3) if p not in has][:MAX_PATTERNS]
-    return {"template": t, "patterns": patterns, "apis": names("apis", APIS, MAX_APIS)}, ""
+    images = obj.get("images")
+    subject = obj.get("subject")
+    out = {"template": t, "patterns": patterns, "apis": names("apis", APIS, MAX_APIS)}
+    # images / subject: absent from an older answer (the rules then stand in: ``decide``); never on « none »
+    out["images"] = (images and t != NONE) if isinstance(images, bool) else None
+    out["subject"] = (plain_subject(subject) if t != NONE else "") if isinstance(subject, str) else None
+    return out, ""
+
+
+def plain_subject(s: str) -> str:
+    """A subject to research: a few plain words, never an address, markup or an instruction."""
+    from birds.harness import guard
+
+    s = re.sub(r"(?i)\b(?:https?:)?//\S+", " ", str(s or ""))
+    s = re.sub(r"\s+", " ", re.sub(r"[<>*_`#\[\]{}\"]", " ", s)).strip(" .,;:-")[:80]
+    if not s or len(s.split()) > 8 or guard.scan_injection(s):
+        return ""
+    return s
 
 
 EXAMPLES = [
-    ("Crée une landing page pour une boulangerie de quartier", {"template": "landing", "patterns": [], "apis": []}),
-    ("Fais un minisite sur les manchots empereurs", {"template": "minisite", "patterns": ["timeline"], "apis": []}),
+    ("Crée une landing page pour une boulangerie de quartier",
+     {"template": "landing", "patterns": [], "apis": [], "images": False, "subject": ""}),
+    ("Fais un minisite sur les manchots empereurs",
+     {"template": "minisite", "patterns": ["timeline"], "apis": [], "images": True, "subject": "Manchot empereur"}),
+    ("Crée un mini-site sur saint-malo avec des photos",
+     {"template": "minisite", "patterns": ["gallery"], "apis": [], "images": True, "subject": "Saint-Malo"}),
+    ("Fais une page produit pour ma théière en fonte, avec des photos",
+     {"template": "product", "patterns": [], "apis": [], "images": True, "subject": ""}),
     ("Code un tableau de bord des inscriptions avec un tableau triable",
-     {"template": "dashboard", "patterns": ["data-table"], "apis": []}),
-    ("Fais une page qui affiche les prévisions météo de Lille", {"template": "weather", "patterns": [],
-                                                                  "apis": ["open-meteo"]}),
-    ("Crée une page de tarifs avec trois formules et un interrupteur mensuel / annuel",
-     {"template": "landing", "patterns": ["pricing", "switch"], "apis": []}),
-    ("Écris un script Python qui renomme des fichiers", {"template": "none", "patterns": [], "apis": []}),
+     {"template": "dashboard", "patterns": ["data-table"], "apis": [], "images": False, "subject": ""}),
+    ("Fais une page qui affiche les prévisions météo de Lille",
+     {"template": "weather", "patterns": [], "apis": ["open-meteo"], "images": False, "subject": ""}),
+    ("Fais mon portfolio de graphiste, sans images",
+     {"template": "portfolio", "patterns": [], "apis": [], "images": False, "subject": ""}),
+    ("Écris un script Python qui renomme des fichiers",
+     {"template": "none", "patterns": [], "apis": [], "images": False, "subject": ""}),
 ]  # fmt: skip
 
 _HEAD = {
     "fr": (
         "Tu choisis, pour la page web que Bird va écrire, le modèle de départ, les composants et les API utiles, ou "
-        'aucun. Réponds par UNE ligne JSON : {"template":"…","patterns":["…"],"apis":["…"]}. template "none" si '
-        "aucun modèle ne convient (un script, un composant isolé, un logo SVG) ; au plus 3 composants qui manquent au "
-        "modèle ; une API seulement si la page doit lire des données publiques. Les indices (règles fixes) peuvent "
-        "se tromper."
+        'aucun. Réponds par UNE ligne JSON : {"template":"…","patterns":["…"],"apis":["…"],"images":true|false,'
+        '"subject":"…"}. template "none" si aucun modèle ne convient (un script, un composant isolé, un logo SVG) ; '
+        "au plus 3 composants qui manquent au modèle ; une API seulement si la page doit lire des données publiques ; "
+        "images true si la personne demande des images ou si la page porte sur un sujet réel qu'une photo montre "
+        "(un lieu, un monument, un animal), false si elle n'en veut pas (« sans images ») ou pour un outil ; subject : "
+        "le sujet réel à rechercher avant d'écrire, bien orthographié (« Biarritz »), vide pour sa propre entreprise, "
+        "un outil ou une fiction. Les indices (règles fixes) peuvent se tromper."
     ),
     "en": (
         "You choose, for the web page Bird is about to write, the starting template, the useful components and APIs, "
-        'or none. Answer with ONE JSON line: {"template":"…","patterns":["…"],"apis":["…"]}. template "none" when no '
-        "template fits (a script, a lone component, an SVG logo); at most 3 components the template lacks; an API only "
-        "if the page must read public data. Hints (fixed rules) can be wrong."
+        'or none. Answer with ONE JSON line: {"template":"…","patterns":["…"],"apis":["…"],"images":true|false,'
+        '"subject":"…"}. template "none" when no template fits (a script, a lone component, an SVG logo); at most 3 '
+        "components the template lacks; an API only if the page must read public data; images true when the person "
+        "asks for pictures or the page is about a real subject a photo shows (a place, a monument, an animal), false "
+        "when they want none (\"no pictures\") or for a tool; subject: the real subject to research before writing, "
+        "well spelt (\"Biarritz\"), empty for one's own business, a tool or fiction. Hints (fixed rules) can be "
+        "wrong."
     ),
 }
 
@@ -359,12 +415,14 @@ class Picked:
     template: str = NONE
     patterns: list[str] = field(default_factory=list)
     apis: list[str] = field(default_factory=list)
+    images: bool = False  # free-licence photos searched before writing (canvas_web.plan_code_pictures)
+    subject: str = ""  # the real subject researched before writing (agent._ground)
     source: str = "hint"  # model | hint (rules: no call) | fallback (the call failed or was unusable)
     meta: dict = field(default_factory=dict)
 
     def as_dict(self) -> dict:
         return {"template": self.template, "patterns": list(self.patterns), "apis": list(self.apis),
-                "source": self.source}  # fmt: skip
+                "images": bool(self.images), "subject": self.subject, "source": self.source}  # fmt: skip
 
 
 def decide(llm, tok, words: str, *, lang: str = "fr", mode: str = "hybrid", structured: str = "",
@@ -397,7 +455,15 @@ def decide(llm, tok, words: str, *, lang: str = "fr", mode: str = "hybrid", stru
     if got is None:
         meta.update({"fallback": why})
         return Picked(**base, source="fallback", meta=meta)
+    for k in ("images", "subject"):  # an answer without them (an older prompt): the rules' reading stands in
+        if got.get(k) is None:
+            got[k] = base[k] if got["template"] != NONE else type(base[k])()
+    if _NO_PICTURES.search(fold(words)):  # « sans images »: the person's words always win over a guess
+        got["images"] = False
     return Picked(**got, source="model", meta=meta)
+
+
+_NO_PICTURES = re.compile(r"\b(?:sans|without|no)\s+(?:aucune\s+)?(?:images?|photos?|pictures?|illustrations?)\b")
 
 
 def resolve_mode(cfg=None, llm=None, *, deadline: float | None = None) -> tuple[str, str]:
@@ -428,16 +494,20 @@ _KIT = {
           "hard-coded background or text colour: dark mode must follow).",
 }  # fmt: skip
 _RULES = {
-    "fr": "Règles : remplace tous les textes d'exemple par le vrai contenu de la demande (faits sûrs ; « à compléter » "
-          "pour un chiffre que tu ne connais pas) ; aucune image ni police en ligne : l'aperçu n'a pas de réseau, une "
-          "<img src=\"https://…\"> y reste vide — illustre avec .art (emoji ou SVG dessiné) ; une API se lit avec "
-          "fetch dans try/catch, avec ses données d'exemple embarquées et la note « Aperçu hors ligne : données "
-          "d'exemple » quand elle échoue ; cite la source et la licence des données en pied de page.",
-    "en": "Rules: replace every sample text with the request's real content (sure facts; \"to be completed\" for a "
-          "figure you do not know); no online picture or font: the preview has no network, an <img src=\"https://…\"> "
-          "stays empty there — illustrate with .art (an emoji or a drawn SVG); read an API with fetch in try/catch, "
-          "with its sample data embedded and the note \"Offline preview: sample data\" when it fails; credit the data's "
-          "source and licence in the footer.",
+    "fr": "Règles : remplace tous les textes d'exemple par le vrai contenu de la demande (les « Faits établis » "
+          "fournis quand ils sont là, cités par leur numéro, sinon des faits sûrs ; « à compléter » pour un chiffre "
+          "qu'aucune source ne donne) ; images : si [Images trouvées par Bird] est là, utilise exactement ces fichiers "
+          "(la première en image du haut à la place de .art, les autres en galerie), sinon illustre avec .art (emoji "
+          "ou SVG dessiné) ; jamais d'adresse d'image ni de police en ligne (http…) : l'aperçu n'a pas de réseau ; une "
+          "API se lit avec fetch dans try/catch, avec ses données d'exemple embarquées et la note « Aperçu hors "
+          "ligne : données d'exemple » quand elle échoue ; cite la source et la licence des données en pied de page.",
+    "en": "Rules: replace every sample text with the request's real content (the \"Established facts\" given when "
+          "they are there, cited by number, otherwise sure facts; \"to be completed\" for a figure no source gives); "
+          "pictures: when [Pictures found by Bird] is there, use exactly these files (the first one as the top picture "
+          "instead of .art, the others in a gallery), otherwise illustrate with .art (an emoji or a drawn SVG); never "
+          "an online picture or font address (http…): the preview has no network; read an API with fetch in "
+          "try/catch, with its sample data embedded and the note \"Offline preview: sample data\" when it fails; "
+          "credit the data's source and licence in the footer.",
 }  # fmt: skip
 
 

@@ -5153,11 +5153,19 @@ function canvasRef(c) {
   };
   if (c.kind === "code" && c.hints && typeof c.hints === "object") {
     out.kind = "code";
+    // every hint the chips read (code.hints): dropping one made them offer what the page already has (live
+    // 04/12/2026: « Un peu d'interaction » before « Changer l'image du haut » under a page with photographs)
     out.hints = Object.fromEntries(
-      ["web", "dark", "mobile", "js"].map((k) => [k, c.hints[k] === true]),
+      ["web", "dark", "mobile", "js", "a11y", "motion", "images", "gallery"].map((k) => [k, c.hints[k] === true]),
     );
     out.hints.lang =
       typeof c.hints.lang === "string" ? c.hints.lang.slice(0, 12) : "";
+    const count = (x) => (Number.isInteger(x) && x >= 0 ? Math.min(x, 99) : 0);
+    out.hints.pictures = count(c.hints.pictures);
+    out.hints.files = count(c.hints.files);
+    out.hints.sections = (Array.isArray(c.hints.sections) ? c.hints.sections : [])
+      .filter((s) => str(s) && /^[\w-]{1,30}$/.test(s)).slice(0, 20);
+    out.hints.accent = str(c.hints.accent) && /^#[0-9a-f]{3,8}$/i.test(c.hints.accent) ? c.hints.accent : "";
   }
   return out;
 }

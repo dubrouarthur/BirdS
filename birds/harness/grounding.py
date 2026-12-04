@@ -207,7 +207,7 @@ HINT_WORDS = 5
 _NAMED = re.compile(r"\b(?:nomm[ée]e?s?|appel[ée]e?s?|surnomm[ée]e?s?|named|called)\b", re.I)
 
 
-def _safe_hint(s: str, words: str) -> bool:
+def _safe_hint(s: str, words: str, loose: bool = False) -> bool:
     from birds.harness import guard
 
     if not s or len(s) < 3 or len(s.split()) > HINT_WORDS:
@@ -219,10 +219,17 @@ def _safe_hint(s: str, words: str) -> bool:
     m = re.search(re.escape(s), words or "", re.I)
     if not m or re.search(r"\b(?:un|une|a|an|d['’]un|d['’]une)\s*$", (words or "")[: m.start()], re.I):
         return False  # « sur un dragon », « about a startup »: something, not someone or somewhere named
+    if loose:  # « un mini-site sur biarritz »: a name typed without its capital, kept only on a real card
+        return not _COMMON.search(s)
     return bool(re.search(r"(?:^|[\s'’-])[A-ZÀ-Ý]", m.group(0)))  # a capital as the user wrote it
 
 
-def hint(words: str) -> str:
+# a loose hint is a name, never what a page is made of (« sur la page », « sur mobile », « sur le thème »)
+_COMMON = re.compile(r"(?i)^(?:la |le |les |l['’])?(?:page|site|mobile|th[eè]me|sujet|ce|cela|[çc]a|tout|"
+                     r"ordinateur|t[ée]l[ée]phone|web|internet|base|mesure)\b")
+
+
+def hint(words: str, loose: bool = False) -> str:
     """The subject the words name (« fais un powerpoint sur Marie Curie » -> « Marie Curie »), for the router-off
     fallback only: kept if Wikipedia has a real card for it (``build(..., hint_only=True)``). '' when it does not
     look like a public name (see ``_safe_hint``): nothing is sent then."""
@@ -234,7 +241,7 @@ def hint(words: str) -> str:
     s = convert.subject(m.group(0))
     s = re.split(r"\s+(?:pour|for|en \d|in \d|de \d+|of \d+|avec|with)\b|\s*[,;(]", s)[0]
     s = _LEAD.sub("", s).strip(" ,;:.!?\"'«»")[:80]
-    return s if _safe_hint(s, words) else ""
+    return s if _safe_hint(s, words, loose) else ""
 
 
 @dataclass

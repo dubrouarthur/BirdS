@@ -1481,7 +1481,9 @@ def gen_codekit(rng):
     btm = _btm()
     from birds.canvas import codekit as CK
 
-    more = {"animal": ["les ours polaires", "les pieuvres", "les chouettes", "les dauphins", "les tortues marines"],
+    # an animal or a place is a real subject: (the words said, the subject Bird researches and pictures)
+    more = {"animal": [("les ours polaires", "Ours polaire"), ("les pieuvres", "Pieuvre"), ("les chouettes", "Chouette"),
+                       ("les dauphins", "Dauphin"), ("les tortues marines", "Tortue marine")],
             "shop": ["un salon de coiffure", "une épicerie bio", "une agence de voyages", "un garage"],
             "item": ["une gourde isotherme", "un clavier mécanique", "une plante d'intérieur"],
             "city": ["Lille", "Toulouse", "Nice", "Dijon"], "fest": ["une fête de quartier", "un marché de Noël"],
@@ -1489,11 +1491,21 @@ def gen_codekit(rng):
     slots = {k: list(v) + more.get(k, []) for k, v in btm.CK_SLOTS.items()}
     while True:
         tid, lang, phrasings, choice = rng.choice(btm.CK_TEMPLATES)
-        target = {"template": choice["template"], "patterns": choice.get("patterns", []), "apis": choice.get("apis", [])}
+        target = {"template": choice["template"], "patterns": choice.get("patterns", []), "apis": choice.get("apis", []),
+                  "images": choice.get("images", False), "subject": ""}  # fmt: skip
+        said: dict[str, str] = {}
+
+        def fill(m, said=said):
+            v = rng.choice(slots[m.group(1)])
+            words, subject = v if isinstance(v, tuple) else (v, "")
+            said[m.group(1)] = subject
+            return words
+
+        text = re.sub(r"\{(\w+)\}", fill, rng.choice(phrasings))
+        target["subject"] = next((said[k] for k in str(choice.get("subject") or "").split("|") if said.get(k)), "")
         got, _why = CK.check(target)
         if got != target:
             continue
-        text = re.sub(r"\{(\w+)\}", lambda m: rng.choice(slots[m.group(1)]), rng.choice(phrasings))
         if rng.random() < 0.25:
             text = rng.choice(["Stp, ", "Dis, ", "Allez, "]) + text[:1].lower() + text[1:] if lang == "fr" \
                 else "Please " + text[:1].lower() + text[1:]  # fmt: skip
