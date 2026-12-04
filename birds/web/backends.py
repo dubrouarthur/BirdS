@@ -344,6 +344,9 @@ class ChatRequest:
     # the Bird API (birds/web/api_v1.py): {"task": "run"|"extract"|"ask"|"summarize"|"ocr", "config": {allowed
     # harness overrides}, "ocr_verbatim": bool}. None: the chat, unchanged
     api: dict | None = None
+    # « Refaire autrement » (birds/harness/redo.py): "shorter" | "longer" | "web", and the previous version's words
+    redo: str | None = None
+    redo_words: int | None = None
 
 
 def reflexion_info(request: ChatRequest, run, lang: str) -> dict | None:
@@ -3278,6 +3281,8 @@ def prepare_turn(
     clock: Callable[[], datetime] = paris_now,
     earlier_names: Sequence[str] = (),
     personal: dict | None = None,
+    redo: str | None = None,
+    redo_words: int | None = None,
 ):
     """Pure: (system, kept history, user_sent, stats) for one request. user_sent is EXACTLY the text the model gets
     as this turn's user message; the client stores it and sends it back as that turn's content afterwards.
@@ -3288,9 +3293,13 @@ def prepare_turn(
     for a file whose note the history window cut, named once as available only if the request is about it.
 
     ``personal`` (« Instructions personnalisées »): the person's preferences, quoted in a delimited block of the system
-    message (birds.harness.personal), never as Bird's rules; their size comes out of the history budget."""
+    message (birds.harness.personal), never as Bird's rules; their size comes out of the history budget.
+
+    ``redo`` (« Refaire autrement », birds.harness.redo): the harness's own sentence for the intent the person chose,
+    at the end of the system message (before the date line), for this turn only."""
     from birds.harness import guard
     from birds.harness import personal as personal_mod
+    from birds.harness import redo as redo_mod
     from birds.harness.history import tokens as est_tokens
     from birds.harness.history import window
     from birds.sources.identity import DEFAULT_SYSTEM
@@ -3318,6 +3327,10 @@ def prepare_turn(
     user_sent = guard.defang(user)
     kept = [{**m, "content": guard.defang(m["content"])} for m in kept]
     system = DEFAULT_SYSTEM[conv] + ("\n\n" + prefs if prefs else "") + ("\n\n" + summary if summary else "")
+    again = redo_mod.note(redo, conv, redo_words)
+    if again:
+        system += "\n\n" + again
+        stats["redo"] = redo
     system += "\n\n" + date_line(conv, clock())  # last: a small model otherwise guesses "today" with confidence
     return system, kept, user_sent, stats
 
@@ -3397,6 +3410,7 @@ class HarnessBackend:
                 setattr(cfg, k, api_cfg[k] if k != "max_tokens" else min(cfg.max_tokens, api_cfg[k]))
         if isinstance(api_cfg.get("read_pages"), dict):
             cfg.read_pages = dict(api_cfg["read_pages"])
+        cfg.redo_web = getattr(request, "redo", None) == "web"  # « Vérifier sur le web »: a search in the checklist
         return cfg
 
     @staticmethod
@@ -3715,6 +3729,8 @@ class HarnessBackend:
                     *(request.history_cap or (self.history_tokens, self.msg_cap_tokens)),
                     earlier_names=old_names,
                     personal=request.personal,
+                    redo=getattr(request, "redo", None),
+                    redo_words=getattr(request, "redo_words", None),
                 )
                 user_sent = with_canvas_note(user_sent, canvas_files, request, rl)
                 if hist_stats.get("personal_applied"):  # « Personnalisé · Pourquoi ? »: what shaped this answer

@@ -23,6 +23,7 @@
     <link rel="stylesheet" href="/static/account.css" />
     <link rel="stylesheet" href="/static/workspace.css" />
     <link rel="stylesheet" href="/static/studio-chip.css" />
+    <link rel="stylesheet" href="/static/answer-menu.css" />
     <script src="/static/theme.js"></script>
     <script type="module" src="/static/app.js"></script>
   </head>
@@ -159,6 +160,7 @@
                 <span data-i18n="composer.editing">Modification du dernier message</span>
                 <button id="editing-cancel" class="link" type="button" data-i18n="composer.editing.cancel">Annuler</button>
               </p>
+              <div id="quotes" class="am-quotes-box" hidden></div>
               <div id="attachments" class="attachments" hidden></div>
               <div class="drop-hint" aria-hidden="true"><svg class="icon" viewBox="0 0 20 20" focusable="false"><path d="M10 3.500v9M6 9l4 4 4-4M4 16.500h12" /></svg><span data-i18n="att.drop">Déposez ici : images (PNG, JPEG, WebP), PDF, Word, Excel, PowerPoint, texte</span></div>
               <label class="sr-only" for="composer-input" data-i18n="composer.label">Votre message</label>

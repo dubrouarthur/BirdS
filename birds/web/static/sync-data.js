@@ -3,7 +3,7 @@
 // message: a « copy from this device » when both moved), how the index merges the server's changes, which bodies the
 // browser may drop when its storage is full (the ones safely on the server), and when to ask or to run the memory.
 
-export const SETTINGS_KEYS = ["lang", "theme", "thinking", "reflexion", "custom", "agent", "brief_city", "footprint", "voice", "defaults"];
+export const SETTINGS_KEYS = ["lang", "theme", "thinking", "reflexion", "custom", "agent", "brief_city", "footprint", "voice", "defaults", "requests"];
 export const LOCAL_MODES = ["local", "user"]; // Bird local's and one's own endpoint's turns never leave the device
 export const KEEP_FILE_B64 = 400_000; // app.js: larger generated files are not kept, here either
 export const MAX_CONV_BYTES = 3_000_000; // the server's cap on one conversation (JSON)
@@ -178,6 +178,9 @@ export function settingsOut(prefs, extra = {}) {
   if (["auto", "on", "off"].includes(extra.agent)) out.agent = extra.agent;
   if (typeof extra.brief_city === "string" && extra.brief_city) out.brief_city = extra.brief_city.slice(0, 200);
   if (extra.footprint && typeof extra.footprint === "object") out.footprint = extra.footprint;
+  // « Mes demandes » (answer-menu-data.js): the person's own words, typed fields only, sealed like the instructions
+  if (Array.isArray(extra.requests) && extra.requests.length)
+    out.requests = extra.requests.slice(0, 30).map(({ id, name, cmd, text, at, used }) => ({ id, name, cmd, text, at: at | 0, used: used | 0 }));
   // « Votre ton » and the accepted defaults (docs/PERSONALIZATION.md): typed fields only, the server checks them again
   if (prefs?.voice && typeof prefs.voice === "object") out.voice = { ...prefs.voice };
   if (prefs?.defaults && typeof prefs.defaults === "object") out.defaults = { ...prefs.defaults };

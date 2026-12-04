@@ -35,6 +35,7 @@ import { betaCard, betaClosed } from "./beta.js"; // Bird local in closed beta: 
 import { foldersPanel } from "./folders.js"; // « Mon ordinateur · bêta »: only when linked to Bird local
 import { apiKeysPanel } from "./api-keys.js"; // « Clés API »: the Bird API beta, only when the deployment opens it
 import { STARTERS } from "./quick-actions.js"; // the one catalogue of quick actions
+import { requestsPanel } from "./answer-menu.js"; // « Mes demandes »: the kept requests, editable
 import { CHOICES } from "./reflexion-data.js"; // the composer's reasoning levels, the default chosen in Settings
 import { energyLink, legalLinks, sitePage } from "./account-data.js"; // the « À propos » site: legal pages, energy page
 import { archivedPanel, personalPanel } from "./personal.js"; // « Personnalisation », « Conversations archivées »
@@ -1354,6 +1355,7 @@ export function renderSettings() {
     // « Mon ordinateur · bêta »: the folders Bird local may read (never on the hosted chat alone)
     foldersPanel({ onChange: () => hooks.onFolders?.() }),
     apiKeysPanel(),
+    requestsPanel(),
     toolsPanel(),
     h(
       "section",
@@ -1824,6 +1826,7 @@ export function openShortcuts() {
       row([state.prefs.lang === "en" ? "Esc" : "Échap"], t("keys.stop")),
       row(["↑"], t("keys.editLast")),
       row([mod, state.prefs.lang === "en" ? "Shift" : "Maj", ";"], t("keys.copyLast")),
+      row(["Alt", state.prefs.lang === "en" ? "Shift" : "Maj", "C"], t("keys.quote")),
       row([mod, state.prefs.lang === "en" ? "Shift" : "Maj", "F"], t("keys.search")),
       row([mod, "B"], t("keys.side")),
       row(["?"], t("keys.help")),

@@ -109,7 +109,7 @@ export function inlineEditor(text, { onSend, onCancel, keeps = false }) {
 
 // ------------------------------------------------------------------ dialogs (no native confirm())
 
-function dialogShell(cls, label) {
+export function dialogShell(cls, label) {
   const dialog = h("dialog", { class: `cx-dialog ${cls}`, "aria-label": label });
   dialog.addEventListener("close", () => {
     const back = dialog.returnTo;

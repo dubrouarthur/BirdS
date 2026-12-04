@@ -30,6 +30,8 @@ import {
   uid,
 } from "./core.js";
 import * as qa from "./quick-actions.js"; // the one catalogue: starters, « / », « + Outils », welcome
+import * as am from "./answer-menu.js"; // « Mes demandes », quotes, branches (docs/UX.md § Menu des réponses)
+import { agentSeed, branchAttachments, branchTitle, branchTurns, firstZone, matchRequests, redoBody, redoOf, touched as touchedRequest, withQuotes, wordCount } from "./answer-menu-data.js";
 import { CUT_REASONS, droppedTurn, errorText, keepPartial, retryAfter } from "./errors.js";
 import {
   clearQuotaStop,
@@ -1510,6 +1512,7 @@ function renderChat() {
   renderEmpty();
   renderConversation();
   renderAttachments();
+  renderQuotes();
   updateComposer();
   updateTop();
 }
@@ -2078,12 +2081,20 @@ let slashBrowse = false; // « + Outils » (or « Plus d'outils »): the whole l
 const withDoc = () => (state.conv?.attachments || []).length > 0;
 const docNames = () => (state.conv?.attachments || []).map((a) => a.name);
 const docOpts = () => ({ withDoc: withDoc(), sheet: docNames().some((n) => qa.SHEET_FILE.test(n)) });
+/** The rows of « / » and « + Outils »: the person's kept requests first (« Mes demandes »), then Bird's actions. */
 function slashMatches() {
-  if (slashBrowse) return qa.slashList("", t, docOpts());
-  const value = input().value;
-  if (!/^\/[^\s]*$/.test(value)) return null;
-  return qa.slashList(value.slice(1), t, docOpts());
+  let q = "";
+  if (!slashBrowse) {
+    const value = input().value;
+    if (!/^\/[^\s]*$/.test(value)) return null;
+    q = value.slice(1);
+  }
+  const mine = matchRequests(am.loadRequests(), q).map((r) => ({ key: `req-${r.id}`, req: r }));
+  return [...mine, ...qa.slashList(q, t, docOpts())];
 }
+/** Every « / » word Bird's own actions answer to (a kept request never takes one). */
+const actionWords = () =>
+  qa.ACTIONS.flatMap((a) => [a.cmd, a.cmdFr, a.cmdEn, ...(a.aliases || [])]).filter(Boolean);
 function updateSlash() {
   const menu = $("slash-menu");
   const matches = slashMatches();
@@ -2100,30 +2111,42 @@ function updateSlash() {
     return input().removeAttribute("aria-activedescendant");
   }
   slashIndex = Math.min(slashIndex, matches.length - 1);
+  const row = (a, i) =>
+    h(
+      "li",
+      {
+        role: "option",
+        id: `slash-${a.key}`,
+        class: `${i === slashIndex ? "is-active" : ""}${a.featured ? " is-featured" : ""}${a.req ? " is-mine" : ""}`,
+        "aria-selected": String(i === slashIndex),
+        onmousedown: (e) => (e.preventDefault(), pickSlash(a.key)),
+      },
+      h("span", { class: "chip-icon" }, icon(a.req ? "star" : a.icon)),
+      h("span", { class: "slash-name", text: `/${a.req ? a.req.cmd : qa.cmdOf(a, state.prefs.lang)}` }),
+      h("span", { class: "slash-title", text: a.req ? a.req.name : t(`qa.${a.key}`) }),
+      h("span", { class: "slash-hint", text: a.req ? a.req.text.replace(/\s+/g, " ") : t(`qa.${a.key}.p`) }),
+    );
+  const mine = matches.filter((a) => a.req).length;
+  // with kept requests: two labelled groups in the one list (« Mes demandes », then Bird's actions)
+  const group = (id, label, list, from) =>
+    h(
+      "li",
+      { role: "group", class: "slash-group", "aria-labelledby": id },
+      h("p", { class: "eyebrow", id, role: "presentation", text: label }),
+      h("ul", { role: "none" }, list.map((a, k) => row(a, from + k))),
+    );
   menu.replaceChildren(
-    h("p", {
-      class: "eyebrow",
-      text: t(withDoc() ? "qa.withdoc" : "qa.title"),
-    }),
+    ...(mine ? [] : [h("p", { class: "eyebrow", text: t(withDoc() ? "qa.withdoc" : "qa.title") })]),
     h(
       "ul",
       { role: "listbox", id: "slash-list", "aria-label": t("qa.title") },
-      matches.map((a, i) =>
-        h(
-          "li",
-          {
-            role: "option",
-            id: `slash-${a.key}`,
-            class: `${i === slashIndex ? "is-active" : ""}${a.featured ? " is-featured" : ""}`,
-            "aria-selected": String(i === slashIndex),
-            onmousedown: (e) => (e.preventDefault(), pickSlash(a.key)),
-          },
-          h("span", { class: "chip-icon" }, icon(a.icon)),
-          h("span", { class: "slash-name", text: `/${qa.cmdOf(a, state.prefs.lang)}` }),
-          h("span", { class: "slash-title", text: t(`qa.${a.key}`) }),
-          h("span", { class: "slash-hint", text: t(`qa.${a.key}.p`) }),
-        ),
-      ),
+      mine
+        ? [
+            group("slash-g-mine", t("am.slash.mine"), matches.slice(0, mine), 0),
+            matches.length > mine &&
+              group("slash-g-bird", t(withDoc() ? "qa.withdoc" : "am.slash.bird"), matches.slice(mine), mine),
+          ]
+        : matches.map(row),
     ),
   );
   input().setAttribute(
@@ -2144,6 +2167,7 @@ function openTools() {
  * with a document attached too: « 5 diapositives » selected, Enter sends; UX audit 03/12/2026). */
 function pickSlash(key) {
   slashBrowse = false;
+  if (String(key).startsWith("req-")) return useRequest(am.loadRequests().find((r) => `req-${r.id}` === key));
   const el = input();
   const tpl = qa.template(key, t, {
     withDoc: withDoc() && !!qa.byKey(key)?.doc,
@@ -2164,6 +2188,98 @@ function pickSlash(key) {
   // « Tableur »: the request waits, the file picker opens (not when the file is already attached: the request is
   // about it, Enter sends)
   if (qa.byKey(key)?.pick && !withDoc()) $("file-input")?.click();
+}
+
+/** « Mes demandes »: a kept request fills the message box (its zones asked first in a small form); never sent. */
+function useRequest(req) {
+  if (!req) return;
+  const el = input();
+  el.value = "";
+  updateSlash();
+  if (state.view !== "chat") showView("chat");
+  am.saveRequests(touchedRequest(am.loadRequests(), req.id));
+  am.fillDialog(req, (text) => {
+    el.value = text;
+    autosize();
+    updateComposer();
+    draftSoon();
+    el.focus();
+    const zone = firstZone(text); // a zone left empty stays selected, to type over
+    if (zone) el.setSelectionRange(zone.from, zone.to);
+    else el.setSelectionRange(text.length, text.length);
+    announce(t("am.fill.done"));
+  });
+}
+
+/** « Citer un passage »: the quotes waiting above the message box, sent with the next message. */
+function renderQuotes() {
+  const box = $("quotes");
+  if (!box) return;
+  const list = state.conv?.quotes || [];
+  box.hidden = !list.length;
+  box.replaceChildren(
+    ...(list.length
+      ? [am.quoteChips(list, (i) => {
+          state.conv.quotes.splice(i, 1);
+          announce(t("am.quote.removed"));
+          renderQuotes();
+          // the focus never falls to the page: the next chip's « Retirer », else the message box
+          (box.querySelectorAll('[data-act="quote-remove"]')[Math.min(i, state.conv.quotes.length - 1)] || input()).focus();
+        })]
+      : []),
+  );
+}
+function addQuote(text, prompt = "") {
+  if (!state.conv || state.busy) return;
+  state.conv.quotes = am.pushQuote(state.conv.quotes || [], text);
+  renderQuotes();
+  const el = input();
+  if (prompt && !el.value.trim()) {
+    el.value = prompt;
+    autosize();
+    el.setSelectionRange(0, prompt.length);
+  }
+  updateComposer();
+  el.focus();
+  announce(t("am.quote.added"));
+}
+
+/** « Ramifier ici »: a new conversation holding the history up to this answer; the original stays as it was. No
+ * model call (0 Wh): the turns, their documents and the canvas as this branch left it are copied in this browser. */
+function branchAt(turn) {
+  const from = state.conv;
+  if (!from || state.busy || pz.isTemp(from)) return toast(t("am.branch.temp"), "info");
+  const i = from.turns.indexOf(turn);
+  const turns = branchTurns(from.turns, i);
+  if (!turns.length) return;
+  flushBodies();
+  const conv = newConv();
+  conv.title = branchTitle(from.title || autoTitle(from.turns[0]?.content || ""), state.prefs.lang);
+  conv.titled = true;
+  conv.turns = turns;
+  conv.attachments = branchAttachments(from.attachments, turns);
+  if (from.lang) (conv.lang = from.lang), (conv.langFrom = from.langFrom);
+  if (from.canvas) conv.canvas = JSON.parse(JSON.stringify(from.canvas));
+  conv.branchFrom = { id: from.id, title: from.title || "", turn: turn.id };
+  turn.branches = [...(turn.branches || []), { id: conv.id, title: conv.title }].slice(-6);
+  saveConv(from);
+  if (state.conv && !state.editing) setDraft(state.conv, input().value);
+  state.conv = conv;
+  lazy.mods.canvas?.followBranch(conv); // the deliverable shows the version this branch ended on
+  saveConv(conv);
+  input().value = "";
+  autosize();
+  syncBusy();
+  forgetRendered();
+  showView("chat");
+  renderChat();
+  renderSidebar();
+  scrollToEnd(true);
+  closeDrawer();
+  const msg = `${t("am.branch.done")} ${t("am.branch.zero")}`;
+  toast(msg, "ok");
+  announce(msg);
+  input().focus();
 }
 
 // the placeholder of an empty chat shows three concrete requests in turn (one of them a site); fixed when the
@@ -2608,7 +2724,8 @@ function apiMessages(resend = false) {
             );
       messages.push({
         role: "user",
-        content: [turn.content, ...notes].join("\n"),
+        // quoted passages: between Bird's markers, every line « > » (answer-menu-data.js withQuotes)
+        content: withQuotes([turn.content, ...notes].join("\n"), turn.quotes, state.conv.lang || state.prefs.lang),
       });
     } else if (turn.answer?.content) {
       const m = { role: "assistant", content: turn.answer.content };
@@ -3396,11 +3513,14 @@ function send(text, opts = {}) {
   const turn = newAssistantTurn();
   if (opts.agent) turn.agent = opts.agent; // « Envoyer en mode simple »
   const newDocs = conv.attachments.filter((a) => !a.sent && !a.lost);
+  const quotes = (conv.quotes || []).slice(); // « Citer un passage »: shown apart, sent delimited (withQuotes)
+  conv.quotes = [];
   conv.turns.push(
     {
       role: "user",
       id: uid("u"),
       content,
+      ...(quotes.length ? { quotes } : {}),
       attachments: newDocs.map(({ name, size, encoding, content: c }) => ({
         name,
         size: size || (c ? c.length : 0),
@@ -3425,6 +3545,7 @@ function send(text, opts = {}) {
   pending.images = [];
   input().value = "";
   setDraft(conv, "");
+  renderQuotes();
   autosize();
   renderChat();
   scrollToEnd(true);
@@ -3453,7 +3574,7 @@ function againFor(user) {
 
 /** A new answer to the question before turns[at] (the last answer by default). The answer it replaces stays one
  * click away: the « ‹ 1/2 › » pager under the answer. */
-function regenerate(at) {
+function regenerate(at, intent = "retry") {
   if (state.busy) return;
   const conv = state.conv;
   const turns = conv.turns;
@@ -3462,13 +3583,23 @@ function regenerate(at) {
   const failed = turns[i].status === "error";
   const dropped = turns[i];
   const turn = newAssistantTurn();
+  // « Refaire autrement »: the intent of this version (a bird for « Avec réflexion » / « Plus sobre », a typed
+  // request field for the others, birds/harness/redo.py); kept on the version, measured under it (« 412 → 128 mots »)
+  const r = redoOf(intent);
+  const prevText = dropped.answer?.content || "";
+  if (r.reflexion) {
+    turn.reflexion = r.reflexion;
+    turn.thinking = thinks(r.reflexion);
+  }
+  if (r.key !== "retry") turn.redo = { key: r.key, from: r.redo === "shorter" || r.redo === "longer" ? wordCount(prevText) || null : null };
+  const asked = redoBody(r.key, prevText);
   fork(turns, i, [turn]);
   lazy.mods.canvas?.followBranch(conv, dropped); // its deck or document edit starts again from the same version
   if ($("scroll").contains(document.activeElement)) keepFocus(); // the Regenerate button is about to be redrawn
   renderChat();
   scrollToEnd(true);
-  announce(t(failed ? "cx.retry.note" : "toast.regenerated"));
-  runTurn(turn, { ...againFor(turns[i - 1]), fresh: true }); // « Régénérer »: a new generation, never a replay
+  announce(r.key === "retry" ? t(failed ? "cx.retry.note" : "toast.regenerated") : t("am.redo.asked", { what: t(`am.redo.${r.key}`) }));
+  runTurn(turn, { ...againFor(turns[i - 1]), fresh: true, ...asked }); // « Régénérer »: a new generation, never a replay
 }
 
 /** What goes between the words written before Stop and the ones « Continuer » adds. */
@@ -4616,6 +4747,18 @@ let healthSeenDone = () => {};
 const healthSeen = new Promise((done) => (healthSeenDone = done));
 async function init() {
   cx.ensureStyles();
+  // the answers' menu (docs/UX.md): « Mes demandes » follow the synced settings; « Transformer en agent » opens Bird
+  // AI Studio on a new agent prefilled with the request; a passage selected in an answer can be quoted
+  am.setRequestHooks({
+    changed: () => wsp.prefsChanged(),
+    taken: actionWords,
+    use: (r) => useRequest(r),
+    agent: (r) => {
+      studioRoute = { seed: agentSeed(r, state.prefs.lang) };
+      showView("studio");
+    },
+  });
+  am.initQuotes({ onQuote: addQuote, busy: () => !!state.busy || state.view !== "chat" });
   setStudioHooks({
     ready: () => healthSeen, // the library's idle load waits for the first health (Bird local's pairing header)
     headers: () => requestHeaders(),
@@ -4676,6 +4819,12 @@ async function init() {
   onEngine(({ turns }) => turns.setHandlers({
     onConfirm: answerConfirm,
     onRegenerate: (turn) => regenerate(state.conv.turns.indexOf(turn)),
+    onRedo: (turn, key) => regenerate(state.conv.turns.indexOf(turn), key), // « Refaire autrement »
+    onBranch: branchAt, // « Ramifier ici »
+    canBranch: () => !pz.isTemp(state.conv),
+    onKeep: (turn) => am.keepDialog({ text: turn.content }), // « ☆ Garder cette demande »
+    onOpenConv: (id) => openConv(id),
+    convExists: (id) => id === state.conv?.id || running.has(id) || state.convs.some((c) => c.id === id),
     onRetry: (turn) => regenerate(state.conv.turns.indexOf(turn)),
     onVersion: showVersion,
     onEdit: editLast,
@@ -4813,6 +4962,7 @@ async function init() {
       agent: state.agent,
       brief_city: store.get("bird.brief.city") || "",
       footprint: { totals: store.json("bird.footprint.totals", null), ledger: store.json("bird.ledger", null) },
+      requests: am.loadRequests(), // « Mes demandes »: sealed with the settings (docs/SYNC.md)
     }),
     applySettings: (p) => {
       if (p.reflexion) {
@@ -4823,6 +4973,7 @@ async function init() {
       }
       if (p.agent) state.agent = saveAgentMode(p.agent, globalThis.localStorage, globalThis.sessionStorage);
       if (p.brief_city) store.set("bird.brief.city", p.brief_city);
+      if (Array.isArray(p.requests)) am.mergeRequests(p.requests); // merged, never a request lost
       prefsThinking = !!state.prefs.thinking;
       refreshAll();
     },

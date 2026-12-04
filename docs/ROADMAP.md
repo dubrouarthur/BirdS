@@ -11,6 +11,14 @@ Objectif : le niveau d'OpenAI dans les usages de bureau, porté par un petit mod
   chiffres clés, liste de tâches, calculatrice, cartes de sources, glossaire), suggestions de suite, transformations en un clic.
   **Fusionné dans le déploiement le 28/11/2026** (`w1-modules`, docs/HARNESS.md, section 14) : petits modules = module
   `card` du catalogue, choisi par le routeur ; reste : évaluation routeur en réel de la famille `cards` (endpoint en pause).
+- Menu des réponses (niveau ChatGPT / Claude) : « Mes demandes » (☆ sous une question, `/commande`, zones {champ} /
+  [champ] remplies par un petit formulaire, Réglages, synchro et export, « Transformer en agent »), « Refaire
+  autrement » (Réessayer, Plus court, Plus détaillé, Avec recherche web, Avec réflexion, Plus sobre : une version
+  ‹ n/m › mesurée, jamais un nouveau tour), « Citer un passage » (bulle sur la sélection, Alt+Maj+C, citation
+  délimitée envoyée comme contenu de la personne), « Ramifier ici » (nouvelle conversation, liens dans les deux sens,
+  0 Wh). **Fait sur `feat/answer-menu` le 04/12/2026** (docs/UX.md, § Menu des réponses) ; reste : mesurer en réel
+  l'effet des consignes Plus court / Plus détaillé (cible de mots tenue ou non) quand l'endpoint répond, ramifier
+  depuis une question.
 
 ## Vague 2 (dès la vague 1 fusionnée)
 

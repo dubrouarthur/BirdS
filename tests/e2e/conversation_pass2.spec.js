@@ -101,7 +101,8 @@ async function run(cfg) {
   const regen = await page.locator('.turn-bird [data-act="regenerate"]').count();
   if (regen !== 2) fail(`regenerate buttons: ${regen} (want 2)`);
   else ok("regenerate under both answers");
-  await page.locator('.turn-bird [data-act="regenerate"]').first().click();
+  await page.locator('.turn-bird [data-act="regenerate"]').first().click(); // « Refaire autrement » opens its menu
+  await page.locator('.turn-bird [data-act="redo-retry"]').first().click();
   await idle(page);
   if (await page.locator(".turn-user").count() !== 1) fail("regenerating the first answer did not branch from there");
   else if (!(await page.locator(".cx-pager").count())) fail("no version pager after regenerating answer 1");

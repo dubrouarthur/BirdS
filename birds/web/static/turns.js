@@ -39,6 +39,8 @@ import { enhanceAnswer } from "./modules.js";
 import { renderChips, transforms } from "./followups.js";
 import { inlineEditor, versionPager } from "./conversation.js"; // « ‹ 1/2 › », editing a question in place
 import { versionInfo } from "./conversation-data.js";
+import { REDO, redoNote } from "./answer-menu-data.js"; // « Refaire autrement »: the intents, the version's measure
+import { branchBanner, branchNotes, quotedBlocks } from "./answer-menu.js"; // quotes, branches (docs/UX.md)
 import { noteHabit, personalBadge, prefChip, speakButton } from "./personal.js"; // read aloud, « Pourquoi ? », proposals
 import { birdIcon, flightTag, flyingBird, flyingText, renderFlight } from "./reflexion.js"; // Mode Réflexion
 import { REWRITE_GLYPHS, copyAnswer, feedbackPanel, feedbackThanks, glyph, serialize, setSourcesOpen, treeOf, typeset } from "./answers.js"; // math, citations, rich copy, feedback (chat audit C2)
@@ -1304,13 +1306,12 @@ function renderActions(turn, isLast) {
     (isLast || turn.ui?.whyOpen) && personalBadge(turn), // « Personnalisé · Pourquoi ? »: the last answer only (calm)
     // every answer can be drawn again (a new version from there, the pager keeps the others); an earlier answer does
     // not read the busy state, so a send redraws only the last turn: the CSS hides its button while one is written
+    // « Refaire autrement »: Réessayer, Plus court, Plus détaillé, Avec recherche web, Avec réflexion, Plus sobre;
+    // each makes a new version of this answer (the pager keeps the others), never a new turn (docs/UX.md)
     (!isLast || !busyNow()) &&
-      button(
-        "btn-quiet btn-icon btn-small",
-        "retry",
-        t("act.regenerate"),
-        () => handlers.onRegenerate(turn),
-        { "data-act": "regenerate", ...(isLast ? {} : { "data-idle-only": "" }) },
+      moreMenu(
+        REDO.map((r) => [r.icon, t(`am.redo.${r.key}`), `redo-${r.key}`, () => handlers.onRedo(turn, r.key), null, t(`am.redo.${r.key}.p`)]),
+        { iconName: "retry", label: t("am.redo"), act: "regenerate", extra: isLast ? {} : { "data-idle-only": "" } },
       ),
     h("span", { class: "actions-sep", "aria-hidden": "true" }),
     button(
@@ -1339,6 +1340,8 @@ function renderActions(turn, isLast) {
       ["markdown", t("act.copy.md"), "copy-md", () => copyText(turn.answer.content, t("toast.copied.md"))],
       ["word", t("act.export.docx.item"), "export-docx", () => handlers.onExport(turn, "docx")],
       ["download", t("act.export.md.item"), "export-md", () => handlers.onExport(turn, "md")],
+      // « Ramifier ici »: a new conversation with the history up to this answer, the original untouched (0 Wh)
+      ...(handlers.onBranch && handlers.canBranch?.() ? [["branch", t("am.branch"), "branch", () => handlers.onBranch(turn)]] : []),
       // one-click transforms of the last answer (followups.js): a new request, as if typed, grouped behind
       // « Réécrire » with a drawing each (shorter, longer, formal, translate, table, list)
       ...(isLast && !busyNow() && handlers.onSuggest
@@ -1357,6 +1360,36 @@ function renderActions(turn, isLast) {
   );
 }
 
+/** « Plus court · 412 → 128 mots »: the intent of a version made with « Refaire autrement », measured. */
+function redoTag(turn) {
+  const n = redoNote(turn);
+  if (!n) return null;
+  const words = n.from && n.to !== null;
+  const missed = n.kept === false;
+  return h(
+    "p",
+    { class: `am-redo-tag${missed ? " is-missed" : ""}`, "data-redo": n.key },
+    h("span", { text: t(`am.redo.tag.${n.key}`) }),
+    words && h("span", { class: "am-redo-words num", "aria-hidden": "true", text: ` · ${t("am.redo.words", { from: n.from, to: n.to })}` }),
+    words && h("span", { class: "sr-only", text: `, ${t("am.redo.words.sr", { from: n.from, to: n.to })}` }),
+    missed && h("span", { class: "am-redo-missed", text: ` · ${t(n.key === "longer" ? "am.redo.missed.longer" : "am.redo.missed")}` }),
+  );
+}
+
+let bannerKey = "";
+let bannerEl = null;
+/** The branch banner, kept while its words are the same (a redraw never moves the focus out of it). */
+function bannerFor(conv) {
+  const from = conv?.branchFrom;
+  if (!from?.id) return null;
+  const key = `${conv.id}|${from.id}|${from.title}|${handlers.convExists(from.id)}|${state.prefs.lang}`;
+  if (key !== bannerKey || !bannerEl) {
+    bannerKey = key;
+    bannerEl = branchBanner(conv, { onOpen: handlers.onOpenConv, exists: handlers.convExists });
+  }
+  return bannerEl;
+}
+
 /** The versions of a turn that has no actions row (failed, stopped before any word), or null. */
 function pagerRow(turn) {
   const turns = state.conv?.turns || [];
@@ -1366,21 +1399,22 @@ function pagerRow(turn) {
 }
 
 /** "Plus": a menu button (arrow keys, Home/End, Escape back to the button, closes on outside click). */
-function moreMenu(items) {
+function moreMenu(items, { iconName = "more", label = t("act.more"), act = "more", extra = {} } = {}) {
   let menu = null;
-  const trigger = button("btn-quiet btn-icon btn-small", "more", t("act.more"), () => (menu.hidden ? openMenu(0) : closeMenu(false)), {
+  const trigger = button("btn-quiet btn-icon btn-small", iconName, label, () => (menu.hidden ? openMenu(0) : closeMenu(false)), {
     "aria-haspopup": "menu",
     "aria-expanded": "false",
-    "data-act": "more",
+    "data-act": act,
+    ...extra,
   });
   // [icon, label, act, run, sub?]: an entry with sub opens its list in place (« Réécrire » and its rewrites), with
   // « Retour » first: the menu stays short and every rewrite has its own drawing (answers.js glyph)
   const make = (list, back) => {
-    const out = list.map(([ico, label, act, run, sub]) =>
+    const out = list.map(([ico, label, act, run, sub, hint]) =>
       h(
         "button",
         {
-          class: `menu-item${sub ? " menu-parent" : ""}`,
+          class: `menu-item${sub ? " menu-parent" : ""}${hint ? " menu-two" : ""}`,
           type: "button",
           role: "menuitem",
           tabindex: "-1",
@@ -1389,7 +1423,7 @@ function moreMenu(items) {
           onclick: () => (sub ? show(make(sub, act), 0) : (closeMenu(true), run())),
         },
         typeof ico === "string" ? icon(ico) : ico,
-        h("span", { text: label }),
+        hint ? h("span", { class: "menu-text" }, h("span", { text: label }), h("span", { class: "menu-hint", text: hint })) : h("span", { text: label }),
         sub && icon("chevron", "menu-sub-chev"),
       ),
     );
@@ -1436,7 +1470,7 @@ function moreMenu(items) {
       class: "menu",
       role: "menu",
       hidden: true,
-      "aria-label": t("act.more"),
+      "aria-label": label,
       onkeydown: (e) => {
         const i = entries.indexOf(document.activeElement);
         const go = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: entries.length - 1 }[e.key];
@@ -2033,7 +2067,9 @@ function fillAssistant(el, turn, isLast) {
             ? button("btn-outline btn-small", "send", t("cx.continue"), () => handlers.onContinue(turn), { "data-act": "continue" })
             : button("btn-outline btn-small", "retry", t("turn.restart"), () => handlers.onRetry(turn), { "data-act": "restart" })),
       ),
+    turn.answer && turn.status !== "running" && redoTag(turn), // « Plus court · 412 → 128 mots », above the actions
     renderActions(turn, isLast),
+    turn.answer && handlers.onOpenConv && branchNotes(turn, { onOpen: handlers.onOpenConv, exists: handlers.convExists }),
     turn.ui?.fbOpen &&
       turn.answer &&
       feedbackPanel(turn, {
@@ -2183,6 +2219,7 @@ function renderUser(turn, i) {
               ),
             ),
           ),
+        quotedBlocks(turn.quotes), // « Citer un passage »: what the person quoted, apart from their words
         h("p", { class: "bubble-text", text: turn.content }),
         (turn.attachments || []).length > 0 &&
           h(
@@ -2209,6 +2246,9 @@ function renderUser(turn, i) {
         "data-act": "edit",
         "data-idle-only": "", // hidden while an answer is written (#conversation.is-busy, app.css)
       }),
+      // « ☆ Garder cette demande »: kept for « / » and « + Outils » (answer-menu.js), never sent on its own
+      handlers.onKeep &&
+        button("btn-quiet btn-icon btn-small", "star", t("am.keep"), () => handlers.onKeep(turn), { "data-act": "keep" }),
     ),
   );
 }
@@ -2383,7 +2423,9 @@ export function renderConversation() {
     rendered.set(turn, { ...out, sig, busyWas: busy });
     return out.el;
   });
-  reconcile(root, nodes);
+  // a branch says where it comes from, with the way back (« Ramifiée depuis … · Revenir à l'original »)
+  const banner = handlers.onOpenConv && bannerFor(state.conv);
+  reconcile(root, banner ? [banner, ...nodes] : nodes);
   root.classList.toggle("is-busy", busy);
   handlers.onEditing?.(!!editingTurn && !busyNow() && turns.includes(editingTurn));
   handlers.onDrawn?.(); // every path that draws (an idle slice of a long conversation too): the messages' language

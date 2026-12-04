@@ -31,7 +31,7 @@ MAX_REQUEST = 4_000_000  # Vercel's 4.5 MB request cap, with room
 MAX_CONV_JSON = 3_000_000
 MAX_TURNS = 2000
 MAX_TITLE = 200
-MAX_PREFS = 16_000
+MAX_PREFS = 96_000  # « Mes demandes »: 30 requests of 2 000 characters at most
 CONSENT_VERSION = 1
 ASK_AGAIN_DAYS = 14
 _ID = re.compile(r"^[\w-]{1,80}$", re.A)
@@ -113,6 +113,19 @@ class DefaultsPrefs(BaseModel):
     prov: dict[Literal["theme_deck", "reflexion"], dict] = Field(default_factory=dict)
 
 
+class SavedRequestPrefs(BaseModel):
+    """« Mes demandes » (birds/web/static/answer-menu-data.js): a request the person kept, its « / » word, its text with
+    {zones} to fill. Their own words, sealed like the custom instructions; never read by the server for anything."""
+
+    model_config = ConfigDict(extra="ignore")
+    id: str = Field(pattern=r"^r[a-z0-9]{6,20}$")
+    name: str = Field(min_length=1, max_length=60)
+    cmd: str = Field(min_length=1, max_length=24, pattern=r"^[a-z0-9-]+$")
+    text: str = Field(min_length=1, max_length=2000)
+    at: int = Field(default=0, ge=0)
+    used: int = Field(default=0, ge=0)
+
+
 class Prefs(BaseModel):
     """The settings that follow the person (an allowlist): never an endpoint, a token, an access code, a mode, a
     model or anything tied to this device (pairing, the open conversation, the sidebar)."""
@@ -128,6 +141,7 @@ class Prefs(BaseModel):
     footprint: dict | None = None
     voice: VoicePrefs | None = None
     defaults: DefaultsPrefs | None = None
+    requests: list[SavedRequestPrefs] | None = Field(default=None, max_length=30)  # « Mes demandes »
 
 
 class PrefsBody(BaseModel):

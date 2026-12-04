@@ -12039,3 +12039,54 @@ html.acct-walled #empty .empty-title {
 #empty[data-temp] > #demo-note:not([hidden]) {
   margin-block-end: var(--sp-6);
 }
+
+/* Menu des réponses (answer-menu.js, docs/UX.md): the app's menus and « / » list, extended */
+/* an earlier answer's menus (« Refaire autrement », ⋯) open over the next turns: the off-screen turns' paint
+   containment (content-visibility above) is lifted while one of its menus is open, never clipped */
+.conversation > .turn:has(.menu:not([hidden])) {
+  content-visibility: visible;
+  position: relative;
+  z-index: 3;
+}
+
+/* ------------------------------------------------------------ menus with a second line (« Refaire autrement ») */
+.menu-item.menu-two {
+  min-block-size: 48px;
+  padding-block: 6px;
+}
+.menu-text {
+  display: grid;
+  min-inline-size: 0;
+  line-height: 1.3;
+}
+.menu-hint {
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+.menu:has(.menu-two) {
+  min-inline-size: 18.5rem;
+}
+
+/* the « / » menu: the person's own requests, then Bird's actions, each group labelled */
+.slash li.slash-group {
+  display: block;
+  min-block-size: 0;
+  padding: 0;
+  cursor: default;
+}
+.slash li.slash-group:hover {
+  background: none;
+}
+.slash li.slash-group + li.slash-group {
+  margin-block-start: 4px;
+  padding-block-start: 4px;
+  border-block-start: 1px solid var(--line);
+}
+.slash li.is-mine .chip-icon {
+  color: var(--accent);
+}
+@media (max-width: 520px) {
+  .slash li.slash-group {
+    display: block;
+  }
+}

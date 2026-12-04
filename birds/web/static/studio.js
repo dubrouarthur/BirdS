@@ -93,6 +93,15 @@ export async function renderStudio(open) {
   L.loadQuick(); // at once: the browser's copy, or this session's copy of the account's library
   if (!unsubscribe) unsubscribe = L.onChange(onLibrary);
   if (!L.lib.loaded) L.load();
+  // « Transformer en agent » (« Mes demandes », answer-menu.js): a new agent prefilled with the request, kept as a
+  // draft even if left untouched (the person asked for it)
+  if (open && typeof open === "object" && open.seed) {
+    const base = D.emptyAgent(L.lib.info?.default_tools || D.DEFAULT_TOOLS);
+    const seed = open.seed;
+    edit(null, D.cleanAgent({ ...base, name: seed.name, description: seed.description, instructions: seed.instructions, starters: seed.starters, id: base.id }, L.lib.info?.tools || null));
+    view.pristine = false;
+    return;
+  }
   const route = String(open || "");
   if (route === "new") return edit(null);
   const id = route.startsWith("agent/") ? route.slice(6) : route;

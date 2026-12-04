@@ -1936,6 +1936,7 @@ class Agent:
             # instead of running (live 02/12/2026: 16 needless searches in 52 turns). The tool block stays as it is
             # (prefix cache); a real lookup (a name, a date, a price) is never stopped
             ctx.web_needless = bool(plan.active and not plan.decision.needs_web and not prefill
+                                    and not getattr(cfg, "redo_web", False)  # the person asked for the web (redo.py)
                                     and not getattr(run, "privacy", False) and turnchecks.self_contained(req, attached))
             office = plan.decision.get("office") if plan.active else None
             ctx.email_ask = bool(office is not None and office.args.get("kind") == "email")
@@ -2024,9 +2025,12 @@ class Agent:
                 and "web_search" not in routed
                 and ctx.search is not None
                 and (
-                    (plan.decision.needs_web and not plan.decision.get("office"))
-                    if plan.active
-                    else taskplan.asks_now(req)
+                    getattr(cfg, "redo_web", False)  # the person asked this version checked on the web (redo.py)
+                    or (
+                        (plan.decision.needs_web and not plan.decision.get("office"))
+                        if plan.active
+                        else taskplan.asks_now(req)
+                    )
                 )
             ):
                 # the router says the answer needs the web (« qui est le Premier ministre en ce moment ? »): a

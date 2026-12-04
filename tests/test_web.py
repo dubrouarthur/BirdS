@@ -836,7 +836,9 @@ def test_static_payload_budget():
     # chat/canvas/data reviews + platform, demo and systems of audit 4, merged (03/12/2026): measured 3286342
     # the hosted model paused says « en maintenance », one's own server « ne répond pas » (03/12/2026, owner's ask:
     # turns.js card, downKey in core.js, i18n.js): measured 3291137
-    assert total < 3294000, f"static payload is {total} bytes"
+    # menu des réponses (04/12/2026: « Mes demandes », « Refaire autrement », « Citer un passage », « Ramifier ici »:
+    # answer-menu*.js, answer-menu.css, ~63 kB with comments): measured 3354737
+    assert total < 3358000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
@@ -884,10 +886,14 @@ def test_i18n_dictionaries_have_the_same_keys_and_cover_the_code():
     for name, prefix in (("api-keys-i18n.js", "apikeys"), ("api-console-i18n.js", "apic")):
         ak = (STATIC_DIR / name).read_text().split("\n  en: {", 1)[0]
         fr |= set(re.findall(rf'^\s+"({prefix}\.[\w.]+)":', ak, re.M))
+    # the answers' menu (answer-menu-i18n.js, am.* keys and the shortcut's keys.quote; parity in
+    # tests/js/answer-menu.test.mjs)
+    am = (STATIC_DIR / "answer-menu-i18n.js").read_text().split("\n  en: {", 1)[0]
+    fr |= set(re.findall(r'^\s+"((?:am|keys)\.[\w.]+)":', am, re.M))
     used = set()
     for name in ["app.js", "turns.js", "views.js", "core.js", "previews.js", "chart.js", "widgets.js", "editor.js",
                  "conversation.js", "answers.js", "personal.js", "studio.js", "studio-pick.js", "waking.js",
-                 "api-keys.js", "api-console.js"]:
+                 "api-keys.js", "api-console.js", "answer-menu.js"]:
         used |= set(re.findall(r'\bt\(\s*"([\w.]+)"', (STATIC_DIR / name).read_text()))
     used |= set(re.findall(r'data-i18n(?:-aria|-placeholder)?="([\w.]+)"', (STATIC_DIR / "index.html").read_text()))
     assert not used - fr, sorted(used - fr)

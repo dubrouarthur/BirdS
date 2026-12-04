@@ -2806,3 +2806,6 @@ body.rp-open {
   margin-block: var(--sp-2) var(--sp-1);
   text-align: center;
 }
+.am-quotes-box {
+  padding: 8px 8px 0;
+}

@@ -17,6 +17,7 @@ class Config:
     cache_salt: str | None = None  # vLLM prefix-cache isolation, one value per conversation (backends.cache_salt)
     route_tools: bool = True  # hide web tools for a plain "make me a file" request (agent.route)
     task_plan: bool = True  # checklist of the deliverables asked, checked before the final answer (plan.py)
+    redo_web: bool = False  # « Refaire autrement · Avec recherche web » (redo.py): this run's checklist holds a search
     # loop limits
     max_steps: int = 6  # model generations per run
     max_calls_per_step: int = 3
