@@ -853,7 +853,10 @@ def create_app(
     img_limiter = RateLimiter(s.img_rate_limit)
     img_cache = ImageCache()
 
-    app = FastAPI(title="Bird", docs_url=None, redoc_url=None, openapi_url=None)
+    # FastAPI's own OpenTelemetry off: Bird exports no telemetry, and on Vercel the runtime's logger provider made
+    # every request crash (get_logger TypeError, 04/12/2026)
+    app = FastAPI(title="Bird", docs_url=None, redoc_url=None, openapi_url=None,
+                  telemetry={"tracing": False, "metrics": False, "logs": False, "operation_spans": False})  # fmt: skip
     app.state.chat_streams = chat_streams
     # the first screen's files travel compressed; never /api/ (the SSE stream of /api/chat must not be buffered,
     # whatever the installed Starlette excludes on its own)

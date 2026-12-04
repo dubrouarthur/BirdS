@@ -188,6 +188,10 @@ def test_a_later_web_search_tries_the_corrected_form_too(tmp_path, monkeypatch):
 def test_nothing_found_the_answer_carries_no_token_no_mark_and_a_fitting_question(tmp_path, monkeypatch):
     """No card, the web names nobody: the note never says « [n] », asks for an era or a field, not a company."""
     _wiki(monkeypatch)
+    # this test reads the last word on a « nothing found »: the retry ladder (tests/test_persist.py) stays out
+    from birds.harness import persist
+
+    monkeypatch.setattr(persist, "exempt", lambda *a, **k: "test")
     rows = [{"title": "Brassen (homonymie)", "url": "https://x.test/1", "snippet": "Brassen est un nom."},
             {"title": "Sète tourisme", "url": "https://x.test/2", "snippet": "Visiter Sète."}]  # fmt: skip
     search = _Rec(rows)
