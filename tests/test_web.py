@@ -879,6 +879,10 @@ def test_static_payload_budget():
     # its review (04/12/2026: steps past the second folded, the case of the situation open, Formulaires / En ligne
     # apart, À savoir / Rappel named in FR and EN): measured 3315075
     # with « Vos droits et démarches » merged on top (merge/next3, 04/12/2026): measured 3530409
+    # « Lien de partage » (04/12/2026: share.js, share-page.js, share-data.js, share-i18n.js, share.css; loaded with
+    # the conversation's modules, never on the first screen): +59 kB raw; its review fixes (signed answers, resume
+    # dialog, quoted context, plurals, report link): +13 kB, measured 3366685
+    # with « Lien de partage » merged on top (merge/next3, 04/12/2026): measured MEASURE_SHARE
     assert total < 3535000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
