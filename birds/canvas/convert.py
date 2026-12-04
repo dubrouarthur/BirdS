@@ -77,6 +77,8 @@ def enrich(doc: dict) -> dict:
     if doc.get("kind") != "deck":
         return doc
     for b in doc.get("blocks") or []:
+        if str(b.get("title") or "").strip().lower() in ("sources", "références", "references"):
+            continue  # « [1] Titre — https://… » is a reference, never a key figure « 1 » (citations.attach)
         parts = b.get("parts") or []
         lists = [p for p in parts if p.get("t") == "list"]
         others = [p for p in parts if p.get("t") not in ("list", "image", "text")]

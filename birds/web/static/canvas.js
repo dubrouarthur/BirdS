@@ -31,7 +31,7 @@ import * as cc from "./canvas-code.js";
 import * as cm from "./canvas-media.js";
 import * as kept from "./keep.js";
 import { highlight } from "./richcode.js";
-import { hasInline, inlineRuns } from "./canvas-inline.js";
+import { hasInline, initialOf, inlineSpans } from "./canvas-inline.js";
 import { branchMoves } from "./canvas-branch.js";
 import { popShift, roveIndex } from "./canvas-keys.js";
 import { addVersion, canUndo } from "./canvas-history.js";
@@ -2043,20 +2043,34 @@ function paintField(el, text, marks) {
  * never the stars themselves (canvas-inline.js). Built from text nodes: nothing is parsed as HTML. */
 function paintInline(el, text) {
   const s = String(text ?? "");
-  if (!hasInline(s)) {
+  const runs = inlineSpans(s); // the Markdown first, then the citations in its runs (« **52 % [1]** » stays bold)
+  if (!hasInline(s) && !runs.some((r) => r[0] === "cite")) {
     el.textContent = s;
     return;
   }
   el.replaceChildren(
-    ...inlineRuns(s).map(([style, chunk]) =>
-      style === "b"
-        ? h("strong", { text: chunk })
-        : style === "code"
-          ? h("code", { text: chunk })
-          : document.createTextNode(chunk),
+    ...runs.map(([style, chunk]) =>
+      style === "cite"
+        ? citeMark(chunk)
+        : style === "b"
+          ? h("strong", { text: chunk })
+          : style === "code"
+            ? h("code", { text: chunk })
+            : document.createTextNode(chunk),
     ),
   );
 }
+
+/** A citation « [n] » drawn as the source's mark (the Sources slide lists it), never printed raw. */
+const citeMark = (n) =>
+  h("sup", { class: "cv-cite" }, h("span", { class: "sr-only", text: `${t("cv.cite")} ` }), String(n));
+
+/** A text the reader cannot edit in place, drawn as an editable one is (inline Markdown, citations). */
+const painted = (tag, cls, text) => {
+  const el = h(tag, cls ? { class: cls } : null);
+  paintInline(el, text);
+  return el;
+};
 
 /** Write ``value`` at ``path`` ("title", "subtitle", "b3:title", "b3:p0:text", "b3:p1:i2", "b3:p0:k1:value",
  * "b3:p0:t1:what", "b3:p0:r1:c2", "b3:p0:by") in the document. Returns false when the path does not exist. */
@@ -3146,7 +3160,42 @@ function deckView(a, doc) {
       ),
     );
   });
-  return h("div", { class: "cv-deck" }, slides);
+  const deck = h("div", { class: "cv-deck" }, slides);
+  requestAnimationFrame(() => fitSlides(deck));
+  document.fonts?.ready?.then(() => fitSlides(deck)).catch(() => {});
+  if (typeof ResizeObserver === "function") {
+    // the pane resized, the phone turned: fitted again (the slide's width sets its text size)
+    let width = 0;
+    let queued = false;
+    new ResizeObserver(([entry]) => {
+      const w = Math.round(entry.contentRect.width);
+      if (w === width || queued) return;
+      width = w;
+      queued = true;
+      requestAnimationFrame(() => {
+        queued = false;
+        fitSlides(deck);
+      });
+    }).observe(deck);
+  }
+  return deck;
+}
+
+/** A slide whose body is taller than its room (a long comparison under a three-line title, live 04/12/2026): its
+ * content is drawn a little smaller, step by step (canvas.css .cv-fit-n), never spilled over the title. */
+const FIT_STEPS = 4;
+export function fitSlides(root) {
+  for (const body of root.querySelectorAll(".cv-slide-body")) {
+    for (let k = 1; k <= FIT_STEPS; k++) body.classList.remove(`cv-fit-${k}`);
+    body.classList.remove("cv-fit-over");
+    if (!body.clientHeight) continue; // not laid out (hidden, detached)
+    for (let k = 1; k <= FIT_STEPS && body.scrollHeight > body.clientHeight + 1; k++) {
+      if (k > 1) body.classList.remove(`cv-fit-${k - 1}`);
+      body.classList.add(`cv-fit-${k}`);
+    }
+    // still taller at the smallest step: its foot fades out (canvas.css), never cut as if it ended there
+    body.classList.toggle("cv-fit-over", body.scrollHeight > body.clientHeight + 1);
+  }
 }
 
 // ------------------------------------------------------------------ drag to reorder (the arrows do the same by keyboard)
@@ -3497,12 +3546,12 @@ function slide(doc, b, index, layout, sections) {
               { class: "cv-col" },
               own
                 ? editable("h4", "cv-col-title", c.title, `${b.id}:p${k}:c${j}:title`)
-                : h("h4", { class: "cv-col-title", text: c.title }),
+                : painted("h4", "cv-col-title", c.title),
               h(
                 "ul",
                 { class: "cv-list" },
                 (c.items || []).map((x, i) =>
-                  own ? editable("li", "", x, `${b.id}:p${k}:c${j}:i${i}`) : h("li", { text: x }),
+                  own ? editable("li", "", x, `${b.id}:p${k}:c${j}:i${i}`) : painted("li", "", x),
                 ),
               ),
             ),
@@ -3519,25 +3568,29 @@ function slide(doc, b, index, layout, sections) {
         h(
           "ol",
           { class: `cv-${layout} n${items.length}` },
-          items.map((it, i) =>
-            h(
+          items.map((it, i) => {
+            // a card's badge: the first letter of its title, a plain dot when it has none (never « < », « ? »)
+            const mark = layout === "steps" ? String(i + 1) : initialOf(it.title || it.text);
+            return h(
               "li",
               null,
               h("span", {
-                class: "cv-step-n",
+                class: `cv-step-n${mark ? "" : " is-dot"}`,
                 "aria-hidden": "true",
-                text: layout === "steps" ? String(i + 1) : (it.title || "?").trim().slice(0, 1).toUpperCase(),
+                text: mark,
               }),
-              own
-                ? editable("strong", "cv-step-t", it.title, `${b.id}:p${k}:s${i}:title`)
-                : h("strong", { class: "cv-step-t", text: it.title }),
+              it.title
+                ? own
+                  ? editable("strong", "cv-step-t", it.title, `${b.id}:p${k}:s${i}:title`)
+                  : painted("strong", "cv-step-t", it.title)
+                : null,
               it.text
                 ? own
                   ? editable("span", "cv-step-d", it.text, `${b.id}:p${k}:s${i}:text`)
-                  : h("span", { class: "cv-step-d", text: it.text })
+                  : painted("span", "cv-step-d", it.text)
                 : null,
-            ),
-          ),
+            );
+          }),
         ),
       );
     }

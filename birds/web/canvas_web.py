@@ -1081,6 +1081,10 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
         from birds.canvas import convert as cv
 
         cv.enrich(doc)
+    if p.mode != "create" and kind in ("deck", "doc"):
+        from birds.canvas import placeholders
+
+        placeholders.clean(doc, repairs)  # an edit is checked as a creation is: no slot, no empty card, no dead [n]
     if kind in ("deck", "doc"):
         from birds.canvas import figures
 
