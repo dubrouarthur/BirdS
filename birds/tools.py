@@ -63,9 +63,7 @@ BIRD_TOOLS: list[dict] = [
     ),
     _fn(
         "draft_email",
-        "Prepare an email draft for the user to review. Nothing is sent: Bird cannot send it. Also to change the "
-        "draft shown (add a sentence or a joke, a time slot, another tone, a signature, a translation): call it again "
-        "with the whole new text.",
+        "Prepare an email draft for the user to review. Nothing is sent: Bird cannot send it.",
         {
             "to": {"type": "array", "items": _STR, "description": "Recipient email addresses."},
             "subject": {"type": "string", "description": "Subject line."},
@@ -120,11 +118,7 @@ BIRD_TOOLS: list[dict] = [
     ),
     _fn(
         "make_sheet",
-        "Create a spreadsheet file (.xlsx) from a title, column names and rows of values, filled: use it when the "
-        "person asks for a spreadsheet or Excel file, or gives data rows to put in one. A table of explanations, a "
-        "comparison or a list of items with their purpose (« un tableau des X et de leur intérêt ») is answered "
-        "inline as a filled Markdown table instead. Never an empty sheet: every row comes from the request or "
-        "from your answer's content.",
+        "Create a spreadsheet from a title, column names and rows of values.",
         {
             "title": {"type": "string", "description": "Title of the spreadsheet."},
             "columns": {"type": "array", "items": _STR, "description": "Column names."},
