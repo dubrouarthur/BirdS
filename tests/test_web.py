@@ -851,7 +851,8 @@ def test_static_payload_budget():
     # L'heure verte (04/12/2026: « Énergie maintenant », energy.js and energy.css, lazy like every rich card, and the
     # brief's energy section): measured 3324238; its review (curve placed in time, honest verdict and slot lines, the
     # short window said, FR/EN): measured 3327159
-    assert total < BUDGET_PLACEHOLDER, f"static payload is {total} bytes"
+    # all four merged on 04/12/2026 (menu des réponses, Mes comptes, Zéro chiffre inventé, L'heure verte): measured 3469719
+    assert total < 3475000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
