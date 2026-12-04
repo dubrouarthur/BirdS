@@ -848,6 +848,9 @@ def test_static_payload_budget():
     # faites » card for one answer: figures.js, figures-data.js, agents.css, answers-i18n.js): measured 3316976
     # its review (04/12/2026: each mark placed on the server's occurrence, « Repère historique », popover focus,
     # next steps under the closed card, omitted count, arith note): measured 3321820
+    # L'heure verte (04/12/2026: « Énergie maintenant », energy.js and energy.css, lazy like every rich card, and the
+    # brief's energy section): measured 3324238; its review (curve placed in time, honest verdict and slot lines, the
+    # short window said, FR/EN): measured 3327159
     assert total < BUDGET_PLACEHOLDER, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)

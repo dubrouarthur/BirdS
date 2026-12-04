@@ -8,6 +8,7 @@ import { button, copyText, h, icon, state } from "./core.js";
 import { safeUrl } from "./markdown.js";
 import { BRIEF_STRINGS } from "./brief-i18n.js";
 import { saveCity, savedCity, usePositionOnce } from "./brief-place.js";
+import { et as energyT, hm, renderCurve, slotText } from "./energy.js";
 
 const lang = () => (state.prefs.lang === "en" ? "en" : "fr");
 const locale = () => (lang() === "en" ? "en-GB" : "fr-FR");
@@ -167,6 +168,8 @@ export function briefText(w, markdown = false) {
   if (cl.length) lines.push(`${bt(w.day === "tomorrow" ? "tomorrow" : "today")}${sep}${cl.join(" ; ")}`);
   if (ok(w.markets))
     lines.push(`${bt("markets")}${sep}${(w.markets.items || []).map((it) => { const m = marketLine(it); return `${m.name} ${m.last}${m.change ? ` (${m.change})` : ""}, ${m.asof}`; }).join(" ; ")}`);
+  const el = energyLines(w);
+  if (el.length) lines.push(`${bt(w.day === "tomorrow" ? "energy.tomorrow" : "energy")}${sep}${el.join(" ; ")}`);
   if (w.demo) lines.push(bt("demo.note", { date: dayName(w.demo.recorded, { day: "numeric", month: "long", year: "numeric" }) }));
   return lines.join("\n");
 }
@@ -381,6 +384,45 @@ function marketsSection(w) {
   );
 }
 
+/** « L'énergie aujourd'hui »: the intensity now and the day's greener slot (estimated), or a calm line; nothing for
+ * a town abroad (the national mix is mainland France's). */
+export function energyLines(w) {
+  const e = w?.energy;
+  if (!ok(e)) return [];
+  const verdict = energyT(`verdict.${["green", "usual", "higher"].includes(e.verdict) ? e.verdict : "unknown"}`);
+  const out = [`${e.co2} ${energyT("unit")} ${bt("en.now", { time: hm(e.at) })} · ${verdict}`];
+  const s = e.slot;
+  if (s?.better) out.push(bt("en.slot", { when: slotText(s, e.at), v: s.co2 }));
+  else if (s) out.push(bt(["green", "usual"].includes(e.verdict) ? "en.slot.none" : "en.slot.flat"));
+  return out;
+}
+
+function energySection(w) {
+  const e = w.energy || {};
+  if (!e.why && !e.ok) return null; // an older card: no section
+  if (e.why === "country") return null;
+  const head = h("p", { class: "brief-label", text: bt(w.day === "tomorrow" ? "energy.tomorrow" : "energy") });
+  if (!ok(e)) return h("div", { class: "brief-sec brief-en", "data-sec": "energy" }, head, calm(bt("en.unavailable")));
+  const v = ["green", "usual", "higher"].includes(e.verdict) ? e.verdict : "unknown";
+  const s = e.slot;
+  const spark = renderCurve({ curve: e.curve, estimate: e.estimate, slot: s, asof: e.at }, { width: 600, height: 64, compact: true });
+  return h(
+    "div",
+    { class: "brief-sec brief-en", "data-sec": "energy" },
+    head,
+    h(
+      "p",
+      { class: "brief-en-head num" },
+      h("span", { class: "brief-en-v", text: String(e.co2) }),
+      h("span", { class: "brief-en-u", text: `${energyT("unit")} ${bt("en.now", { time: hm(e.at) })}` }),
+      h("span", { class: `brief-en-verdict is-${v}`, text: energyT(`verdict.${v}`) }),
+    ),
+    s && h("p", { class: "brief-line num", text: s.better ? bt("en.slot", { when: slotText(s, e.at), v: s.co2 }) : bt(["green", "usual"].includes(e.verdict) ? "en.slot.none" : "en.slot.flat") }),
+    spark,
+    sourceLine(srcLink(e.source), licLink(e.license), bt("en.note")),
+  );
+}
+
 function privacyLine(w) {
   const via = w.place?.via || "none";
   const place = placeName(w);
@@ -488,6 +530,7 @@ export function renderBrief(w) {
     newsSection(w),
     calendarSection(w),
     marketsSection(w),
+    energySection(w),
     w.demo && h("p", { class: "brief-src brief-demo-note", text: [bt("demo.note", { date: dayName(w.demo.recorded, { day: "numeric", month: "long", year: "numeric" }) }), w.demo.position ? bt("demo.position") : ""].filter(Boolean).join(" ") }),
     h("div", { class: "brief-sec brief-foot" }, privacyLine(w)),
   );

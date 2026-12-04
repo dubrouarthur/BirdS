@@ -39,6 +39,7 @@ import bench_code_pictures  # noqa: E402  (pictures of an open code page: search
 import bench_deck_charts  # noqa: E402  (charts in decks and documents: true, sensible, sourced, in every format)
 import bench_doc_followups  # noqa: E402  (a chart, a table or a named section on an open document or deck)
 import bench_draw  # noqa: E402  (Bird's drawings: illustrations, scenes, logo sketches; edits of the drawing shown)
+import bench_energy  # noqa: E402  (the electricity mix now and the greener slot: RTE éCO2mix)
 import bench_entity_define  # noqa: E402  (« c'est quoi un Maine Coon ? »: the encyclopedia card, first turn)
 import bench_exchange_grounding  # noqa: E402  (checks that never eat a correct answer; citations footer)
 import bench_finance  # noqa: E402  (markets: shares, indices, crypto, currency pairs)
@@ -1614,9 +1615,20 @@ def about_cross_no() -> list[str]:
     seen = set(out)
     extra = [q if isinstance(q, str) else q[0] for q in bench_opendata.OPENDATA_YES + bench_opendata.OPENDATA_NO
              + bench_finance.FINANCE_YES + bench_finance.FINANCE_NO + bench_water.WATER_YES + bench_water.WATER_NO
-             + bench_brief.BRIEF_YES + bench_brief.BRIEF_NO]  # fmt: skip
+             + bench_brief.BRIEF_YES + bench_brief.BRIEF_NO + bench_energy.ENERGY_YES + bench_energy.ENERGY_NO]  # fmt: skip
     for q in extra:
         if isinstance(q, str) and q not in seen and q not in bench_about.OTHER_FAMILIES_YES:
+            seen.add(q)
+            out.append(q)
+    return out
+
+
+def energy_cross_no() -> list[str]:
+    """Every "no" and every ask of the other families, Bird's own facts included: never the energy card."""
+    mine = {q for q, _ in bench_energy.ENERGY_YES} | set(bench_energy.ENERGY_NO)
+    out, seen = [], set()
+    for q in about_cross_no() + [x if isinstance(x, str) else x[0] for x in bench_about.ABOUT_YES + bench_about.ABOUT_NO]:
+        if isinstance(q, str) and q not in seen and q not in mine and q not in bench_energy.OTHER_FAMILIES_YES:
             seen.add(q)
             out.append(q)
     return out
@@ -1942,6 +1954,11 @@ if __name__ == "__main__":
         ("about", bench_about.ABOUT_YES, bench_about.ABOUT_NO, bench_about.started, bench_about.touched),
         # every "no" and every ask of the other families: no Bird card
         ("about_cross", [], about_cross_no(), bench_about.touched),
+        # the electricity mix now (scripts/bench_energy.py): is the grid green, when to run a heavy use; never a
+        # colour, the figurative energy, Bird's own footprint, a price, a power cut, another country, a lesson
+        ("energy", bench_energy.ENERGY_YES, bench_energy.ENERGY_NO, bench_energy.started, bench_energy.touched),
+        # every "no" and every ask of the other families (a forecast, a holiday, a brief, tap water…): no energy card
+        ("energy_cross", [], energy_cross_no(), bench_energy.touched),
         # person lookups (scripts/bench_person.py, live 02/12/2026 « Arthur Dubrou » → « arthur du roi »): the card is
         # the name asked or none; a private individual's home, phone and email are never looked up; first names
         # alone are not cards; follow-ups stay on the person

@@ -17,7 +17,10 @@ Every section comes from a tool result, never from the model:
   they go to the card, NOT to the model (no prompt injection can ride on them), and the model is told to write no
   news of its own;
 - markets (optional): the ECB's EUR/USD reference rate (free reuse, source quoted), and the CAC 40's last close when
-  the licensed feed is configured (``finance._twelve``); nothing scraped.
+  the licensed feed is configured (``finance._twelve``); nothing scraped;
+- the energy of the day (« L'énergie aujourd'hui », mainland France only): the national electricity mix now and the
+  day's greener two-hour slot, ESTIMATED from the past week (``energy.brief_section``: RTE éCO2mix via ODRÉ, Licence
+  Ouverte 2.0). The grid's mix, never Bird's own electricity.
 
 A section that fails says so calmly in the card (``{"ok": false, "why": …}``); the others still show.
 """
@@ -412,16 +415,30 @@ def _brief(args: dict, ctx, lang: str, now: datetime, tomorrow: bool, query: str
         calendar = {"ok": False, "why": "unavailable"}
     news = news_section(ctx, place["name"], lang, now, zone)
     markets = markets_section(ctx, now, lang) if args.get("markets") != "no" else {"ok": False, "why": "off"}
+    energy = energy_section(ctx, now, lang, place, tomorrow)
     w = {
         "type": "brief", "v": V, "date": day.isoformat(), "day": "tomorrow" if tomorrow else "today", "tz": zone_name,
         "at": now.astimezone(zone).strftime("%H:%M"), "place": place, "weather": weather, "sun": sun,
-        "calendar": calendar, "news": news, "markets": markets,
+        "calendar": calendar, "news": news, "markets": markets, "energy": energy,
     }  # fmt: skip
     ok = sum(1 for k in ("weather", "calendar", "news", "markets") if w[k].get("ok"))
     if not ok and not sun.get("ok"):
         raise ToolError("none of the brief's sources answered: say so calmly and offer to try again in a minute")
     ctx.step_info = {"widget": w, "label": _t(lang, "Brief du matin", "Morning brief"), "found": ok}
     return _text(w, lang, ctx)
+
+
+def energy_section(ctx, now: datetime, lang: str, place: dict, tomorrow: bool) -> dict:
+    """The day's energy (energy.brief_section): only where the national mix is the grid's, mainland France. A town
+    abroad shows no section at all (``why: country``), nor a town whose country is unknown; with no town at all, the
+    national mix is shown (the brief speaks French first). A failure, a calm « unavailable »."""
+    from . import energy
+
+    unknown = place.get("name") and place.get("cc") != "FR"  # a town found, its country not: never assume France
+    if unknown or place.get("cc") not in ("", "FR") or (place.get("region") and re.search(
+            r"guadeloupe|martinique|guyane|r[ée]union|mayotte|corse", _fold(place["region"]))):  # fmt: skip
+        return {"ok": False, "why": "country"}
+    return energy.brief_section(ctx, now, lang, tomorrow)
 
 
 def _country_code(country: str) -> str:
@@ -440,6 +457,7 @@ def _text(w: dict, lang: str, ctx) -> str:
     """What the model reads: the day's facts with their numbers, and how to write about them. No headline."""
     d = date.fromisoformat(w["date"])
     p, wx, sun, c, news, mk = w["place"], w["weather"], w["sun"], w["calendar"], w["news"], w["markets"]
+    en = w.get("energy") or {}
     fr = lang == "fr"
     bits = [(f"Brief du {_day_words(d, lang)}" if fr else f"Brief for {_day_words(d, lang)}")
             + (f", {p['name']}" if p["name"] else "")]  # fmt: skip
@@ -494,6 +512,17 @@ def _text(w: dict, lang: str, ctx) -> str:
                          + (f", {'+' if ch > 0 else ''}{_num(ch, lang)} %" if ch is not None else "") + ")")  # fmt: skip
         n = http.cite(ctx, mk["sources"][0]["url"])
         bits.append(("Marchés : " if fr else "Markets: ") + "; ".join(parts) + f" [{n}]")
+    if en.get("ok"):
+        from .energy import hm
+
+        n = http.cite(ctx, en["source"]["url"])
+        s = en.get("slot") or {}
+        line = (f"Énergie (mix électrique national, RTE éCO2mix) : {en['co2']} g CO₂/kWh à {hm(en['at'], lang)}"
+                if fr else f"Energy (national electricity mix, RTE éCO2mix): {en['co2']} g CO₂/kWh at {hm(en['at'], lang)}")
+        if s.get("better"):
+            line += (f", créneau plus vert estimé {hm(s['start'], lang)}-{hm(s['end'], lang)} (≈ {s['co2']} g)" if fr
+                     else f", estimated greener slot {hm(s['start'], lang)}-{hm(s['end'], lang)} (≈ {s['co2']} g)")
+        bits.append(line + f" [{n}]")
     k = len(news.get("items") or [])
     if fr:
         news_line = (f"{k} titres de presse des dernières 24 h sont listés dans la fiche, avec leurs liens. Ne les "

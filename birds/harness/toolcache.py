@@ -51,6 +51,7 @@ SHARED_HOSTS = frozenset({
     "fr.wikipedia.org", "en.wikipedia.org", "www.wikidata.org", "commons.wikimedia.org",
     "ec.europa.eu", "api.worldbank.org", "api.insee.fr", "api.openalex.org", "api.crossref.org",
     "geo.api.gouv.fr", "data.geopf.fr", "data.education.gouv.fr", "hubeau.eaufrance.fr",
+    "odre.opendatasoft.com",
     "boamp-datadila.opendatasoft.com",
     "www.ecb.europa.eu", "data-api.ecb.europa.eu", "api.coingecko.com",
     "api.met.no", "api-adresse.data.gouv.fr", "nominatim.openstreetmap.org", "photon.komoot.io",

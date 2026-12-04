@@ -75,6 +75,9 @@ def answer(tool: str, widgets: list[dict], charts: list[dict], info: dict, lang:
     wq = next((x for x in widgets if x.get("type") == "water"), None)
     if tool == "water_quality" and wq is not None:  # tap water (tools/opendata/water.py)
         return _water(wq, lang), {wq["source"]["url"]: wq["source"]["label"]}
+    en = next((x for x in widgets if x.get("type") == "energy"), None)
+    if tool == "energy_now" and en is not None:  # the electricity mix now (tools/opendata/energy.py)
+        return _energy(en, lang), {en["source"]["url"]: en["source"]["label"]}
     r = next((x for x in widgets if x.get("type") == "route"), None)
     if tool == "route_travel" and r is not None:  # road routes (tools/opendata/route.py)
         return _route(r, lang), {r["source"]["url"]: r["source"]["label"]}
@@ -472,6 +475,31 @@ def _water(w: dict, lang: str) -> str:
         f"In **{name}**, the latest sanitary check of the tap water ({_day(s['date'], lang)}) is {verdict} [1]. Over "
         f"twelve months, {good} of {y['samples']} sample(s) met the quality limits.",
     )
+
+
+def _energy(w: dict, lang: str) -> str:
+    """The intensity and the verdict as the card says them, then the estimated greener slot."""
+    from birds.harness.tools.opendata.energy import hm
+
+    n, s = w["now"], w.get("slot")
+    verdict = {"green": _t(lang, "parmi les heures les plus décarbonées de la semaine", "among the greenest hours of "
+                           "the week"),
+               "usual": _t(lang, "dans la moyenne de la semaine", "around the week's average"),
+               "higher": _t(lang, "plus carbonée que d'habitude", "more carbon than usual")}.get(n["verdict"], "")
+    v = f", {verdict}" if verdict else ""
+    head = _t(lang, f"En ce moment, l'électricité produite en France émet **{n['co2']} g de CO₂ par kWh**{v} [1].",
+              f"Right now, electricity produced in France emits **{n['co2']} g of CO₂ per kWh**{v} [1].")
+    if s and s.get("better"):
+        return head + _t(lang, f" Créneau plus vert estimé : de {hm(s['start'], 'fr')} à {hm(s['end'], 'fr')} "
+                               f"(environ {s['co2']} g).",
+                         f" Estimated greener slot: {hm(s['start'], 'en')} to {hm(s['end'], 'en')} (about {s['co2']} g).")
+    if s and n["verdict"] in ("green", "usual"):  # « a good time » only when the verdict says so
+        return head + _t(lang, " C'est déjà un bon moment pour vos usages lourds.",
+                         " It is already a good time for heavy uses.")
+    if s:
+        return head + _t(lang, " Aucune heure nettement plus verte n'est estimée sur cette période.",
+                         " No clearly greener hour is estimated over this period.")
+    return head
 
 
 def _identifier(w: dict, lang: str) -> str:

@@ -56,6 +56,9 @@ Objectif : le niveau d'OpenAI dans les usages de bureau, porté par un petit mod
    Eau du robinet (Hub'Eau, `water_quality`) : fait le 02/12/2026 (`docs/OPENDATA.md`), reste l'enregistrement réel
    de la démo et la mesure du routeur en réel ; qualité de l'air : aucune source sans clé à licence compatible (voir
    « Écartées ») ; reste : catalogue data.gouv.fr, hauteurs des rivières.
+   L'heure verte, lot 1 (RTE éCO2mix, `energy_now`, fiche « Énergie maintenant » et section du brief) : fait le
+   04/12/2026 (`docs/OPENDATA.md`) ; reste l'appel réel et l'enregistrement de la démo ; lot 2 (programmer une tâche
+   au créneau plus vert) à venir.
    Marchés (`finance-api`, `docs/FINANCE.md`) : fiche de cours et historique (cryptoactifs CoinGecko, devises BCE
    sans clé ; actions et indices via Twelve Data dès que `BIRD_TWELVEDATA_API_KEY` d'une offre avec droit d'affichage
    est fournie) ; reste : la clé, et revérifier en réel « dois-je acheter … ».

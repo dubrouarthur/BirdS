@@ -194,7 +194,8 @@ def test_the_catalogue_offers_the_six_open_data_modules_with_valid_grounded_exam
     # the market module, the scientific grapher and the drawings have their own families (tests/test_finance.py,
     # tests/test_plot.py, tests/test_draw.py)
     assert names == set(OPENDATA_TOOLS) - {"get_quote", "plot_function", "route_travel", "check_identifier",
-                                           "water_quality", "get_brief", "about_bird", "draw_scene"}  # fmt: skip
+                                           "water_quality", "get_brief", "about_bird", "draw_scene",
+                                           "energy_now"}  # fmt: skip
     for n in names:
         assert f"- {n}(" in catalog.text("fr") and f"- {n}(" in catalog.text("en")
     assert names <= R.available_names(Config(workspace=Path(".")))

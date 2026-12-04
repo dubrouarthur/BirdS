@@ -18,6 +18,7 @@ réseau.
 | **Publications** | `find_papers` | « articles les plus cités sur le deep learning », « vérifie ce DOI 10.1038/nature14539 » | OpenAlex (recherche), Crossref (DOI) | CC0 ; métadonnées libres Crossref |
 | **Commune / adresse** | `find_commune` | « code postal de Roubaix », « normalise l'adresse 8 bd du port 95000 cergy » | geo.api.gouv.fr ; Base Adresse Nationale (Géoplateforme IGN) | Licence Ouverte 2.0 |
 | **Eau du robinet** : dernier contrôle sanitaire, verdict officiel, résultats clés et limites, 12 mois de prélèvements, réseau | `water_quality` (famille `water`) | « l'eau du robinet est-elle potable à Lille ? », « nitrates dans l'eau de Quimper », « tap water quality in Lyon » | Hub'Eau, qualité de l'eau potable (contrôle sanitaire des ARS, ministère de la Santé) ; geo.api.gouv.fr | Licence Ouverte 2.0 |
+| **Énergie maintenant** (« L'heure verte ») : intensité carbone du mix électrique national, verdict par rapport à la semaine, mix par source, 24 h mesurées puis estimées, créneau plus vert estimé | `energy_now` (famille `energy`) | « l'électricité est-elle verte en ce moment ? », « quand lancer ma machine ce soir ? », « is the French grid green right now? » | RTE éCO2mix, données nationales temps réel (ODRÉ, jeu `eco2mix-national-tr`) | Licence Ouverte 2.0 |
 
 Chaque fiche : clair et sombre, 360 px et bureau, structure accessible (titres, `dl`, tableaux avec en-têtes, listes
 ordonnées, textes alternatifs, contrastes du thème), ligne « Données : source · licence » avec les deux liens, et
@@ -187,6 +188,50 @@ deux). Données locales : même fiche en ligne, en Bird local et en démo. C'est
 Arthur, un autre fondateur, un autre « Bird », ni pour un mail ou une présentation à rédiger. Après un `lookup_entity`
 sans fiche, la recherche web revient dans le bloc d'outils quand elle est configurée ; sinon Bird le dit calmement
 (« la recherche web n'est pas disponible pour le moment »). Mesures : `docs/measures/about-bird-2026-12-02.md`.
+
+## L'heure verte (04/12/2026) : `energy_now`, RTE éCO2mix
+
+**Rapprocher les besoins de l'énergie disponible**, au quotidien : « l'électricité est-elle verte en ce moment ? »,
+« quand lancer ma machine / mon calcul ce soir ? ». **Une** requête ODRÉ (export JSON du jeu `eco2mix-national-tr` :
+8 derniers jours, champs utiles seulement, fuseau Europe/Paris), en cache partagé 15 minutes (type de cache `energy`),
+hôte `odre.opendatasoft.com` ajouté à la liste blanche du garde de sortie ; le navigateur ne contacte personne.
+
+La fiche « Énergie maintenant » : l'intensité carbone du dernier point publié (g CO₂/kWh) avec l'heure et le délai de
+publication ; un **verdict en mots et en icône** (parmi les heures les plus décarbonées de la semaine, dans la moyenne,
+plus carboné que d'habitude : rang parmi les heures des 7 derniers jours) ; la fourchette de la semaine et la part bas
+carbone ; le **créneau plus vert** de 2 h dans la fenêtre demandée (24 h, ce soir et cette nuit, d'ici ce soir, demain),
+marqué « estimé » et retenu seulement s'il est au moins 10 % sous la mesure actuelle ; la courbe des 24 h mesurées
+(trait plein) puis estimées (tirets), le créneau en bande, une bulle par heure et le tableau heure par heure ; le mix
+par source en barre segmentée avec légende, consommation et échanges ; « Copier » ; 2 demandes suivantes (une autre
+fenêtre) et le brief ; la ligne « Données : RTE éCO2mix · ODRÉ · Licence Ouverte v2.0 (Etalab) ».
+
+Honnêteté : l'estimation est la **médiane de la même heure sur les 7 derniers jours** (une habitude du réseau, jamais
+une prévision de RTE, dit sur la fiche et au modèle) ; c'est le mix du **réseau national** (France métropolitaine),
+**pas l'électricité de Bird** (dit sur la fiche, dans le brief et dans l'instruction au modèle, qui ne doit ni ajouter
+de chiffre ni culpabiliser). Aucune programmation de tâche ici (lot 2).
+
+Brief du matin : section « L'énergie aujourd'hui » après les marchés (intensité à l'heure du brief, verdict, créneau
+plus vert estimé du jour, petite courbe, source), seulement pour une ville de France métropolitaine ; ailleurs (pays
+étranger, DROM, Corse : autre réseau) aucune section ; si éCO2mix ne répond pas, une ligne calme.
+
+Le modèle décide (entrée de catalogue `energy_now`, famille `energy`, argument `when` obligatoire) ; l'analyseur
+`birds/harness/energy_intents.py` n'est qu'un indice et un repli, et son veto écarte les quasi-pièges connus : le vert
+couleur, l'énergie au sens figuré, la consommation de Bird ou d'une IA (panneau Empreinte), prix, tarifs et heures
+creuses, compteur de l'utilisateur, coupures, panneaux solaires, historique, rédaction ou leçon, pays étranger. Mesures :
+`docs/measures/energy-2026-12-04.md` (banc 14 691/14 691 → 16 312/16 312, `energy` 78/78, `energy_cross` 1 235/1 235).
+
+Calcul (relecture du 04/12) : toute l'arithmétique du temps se fait en UTC, Paris seulement à l'affichage (délai juste
+au changement d'heure, deux heures de 2 h à l'automne, aucune heure inexistante au printemps) ; un créneau peut finir
+pile à la fin de la fenêtre (6-8 h pour la nuit, 22-24 h pour demain) ; « ce soir » demandé à l'aube vise la soirée ;
+une fenêtre de moins de 2 h (« aujourd'hui » après 22 h) cherche sur les 24 h à venir et le dit ; « maintenant est déjà
+un bon moment » seulement si le verdict est vert ou dans la moyenne ; le verdict ne nomme aucune cause non calculée ;
+nombres non finis ou démesurés ignorés ; la courbe place chaque point à son heure (une heure manquante reste un trou)
+et le point « maintenant » est la mesure affichée ; le brief fait une seule requête et une section ne peut jamais le
+casser ; une ville au pays inconnu n'a pas la section française.
+
+Non vérifié en direct : ODRÉ était injoignable depuis l'environnement de développement (proxy de sortie). Tests sur un
+échantillon au schéma publié, marqué comme tel (`tests/fixtures/eco2mix_national_tr_sample.json`) ; la démo n'affiche
+la fiche qu'après un enregistrement réel (`scripts/opendata_live.py`).
 
 ## Non vérifié
 

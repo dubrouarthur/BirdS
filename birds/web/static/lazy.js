@@ -47,6 +47,7 @@ export function load(quiet = false) {
     sheet("identifier.css"),
     sheet("water.css"),
     sheet("ledger.css"),
+    sheet("energy.css"),
     sheet("brief.css"),
   ]).then(([canvas, widgets, chart, editor]) => {
     Object.assign(mods, { canvas, widgets, chart, editor });

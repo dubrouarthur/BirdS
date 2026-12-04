@@ -1120,7 +1120,8 @@ _EDIT_VERB = re.compile(
 )
 # modules that answer on their own and never write into the open deliverable
 _NOT_CONTENT = frozenset({"get_weather", "event", "clock", "find_places", "convert_currency", "find_company",
-                          "route_travel", "get_brief", "about_bird", "work_calendar", "water_quality"})  # fmt: skip
+                          "route_travel", "get_brief", "about_bird", "work_calendar", "water_quality",
+                          "energy_now"})  # fmt: skip
 
 
 def canvas_not_edit(d: Decision, base: Decision, text: str) -> str:

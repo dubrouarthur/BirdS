@@ -55,6 +55,9 @@ HOSTS: dict[str, tuple[float, float]] = {
     # tap water (water.py): Hub'Eau, the sanitary checks of the regional health agencies, keyless (Etalab 2.0);
     # new results arrive a few times a month: one day
     "hubeau.eaufrance.fr": (0.3, DAY),
+    # the electricity mix now (energy.py): RTE éCO2mix as ODRÉ publishes it (Opendatasoft Explore v2.1), keyless
+    # (Licence Ouverte 2.0); a new point every quarter of an hour: 15 minutes
+    "odre.opendatasoft.com": (0.3, 900.0),
 }
 for _host, (_gap, _) in HOSTS.items():
     geo.INTERVALS.setdefault(_host, _gap)

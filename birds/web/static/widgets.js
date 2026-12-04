@@ -25,6 +25,7 @@ import { ROUTE_RENDER, routeAsks, routeText, useRouteMap } from "./route.js"; //
 import { IDENT_RENDER, identifierAsks, identifierText } from "./identifier.js"; // identifiers: the verification card
 import { WATER_RENDER, waterAsks, waterText } from "./water.js"; // tap water: the sanitary-check card
 import { LEDGER_RENDER, ledgerAsks, ledgerText } from "./ledger.js"; // « Mes comptes »: the FEC's accounts card
+import { ENERGY_RENDER, energyAsks, energyText } from "./energy.js"; // the electricity mix now (energy_now)
 import { BRIEF_RENDER, briefAsks, briefText, useBriefIcons } from "./brief.js"; // the morning brief card
 import { TOOLDOWN_RENDER, unavailableText } from "./tooldown.js"; // a data source down: the calm card
 import { RECALL_RENDER, recallText } from "./recall.js"; // the person's own past exchanges and notes (personal recall)
@@ -2563,6 +2564,8 @@ export function widgetAsks(w) {
       return plain(waterAsks(w));
     case "ledger": // « Comparer à N-1 », « 3 diapos pour le CA », « Exporter en .xlsx » (the engine's own asks)
       return plain(ledgerAsks(w));
+    case "energy":
+      return plain(energyAsks(w));
     case "brief":
       return plain(briefAsks(w));
     case "identifier":
@@ -2650,6 +2653,7 @@ const RENDER = {
   ...IDENT_RENDER, // identifiers (identifier.js)
   ...WATER_RENDER, // tap water (water.js)
   ...LEDGER_RENDER, // the FEC's accounts card (ledger.js)
+  ...ENERGY_RENDER, // the electricity mix now (energy.js)
   ...BRIEF_RENDER, // the morning brief (brief.js)
   ...TOOLDOWN_RENDER, // a data source down (tooldown.js)
   ...RECALL_RENDER, // the personal recall: past exchanges, deliverables, notes (recall.js)
@@ -2761,6 +2765,8 @@ export function widgetsText(turn, markdown = false) {
       out.push(waterText(w, markdown)); // tap water (water.js)
     } else if (w.type === "ledger") {
       out.push(ledgerText(w, markdown)); // the FEC's accounts card (ledger.js)
+    } else if (w.type === "energy") {
+      out.push(energyText(w, markdown)); // the electricity mix now (energy.js)
     } else if (w.type === "unavailable" || w.type === "place_alts") {
       out.push(unavailableText(w)); // a data source down (tooldown.js)
     } else if (w.type === "route") {
