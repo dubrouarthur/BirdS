@@ -187,4 +187,71 @@ def examples(seed: int = 7, per_lang: int = 150) -> list[dict]:
     return out
 
 
-__all__ = ["examples"]
+# asked from the workbook's Bird panel: (fr, en, the kind of selection the request is about)
+_SCOPED = [
+    ("mets en euros", "format as euros", "money"), ("en pourcentage", "as a percentage", "money"),
+    ("explique cette formule", "explain this formula", "formula"), ("que calcule cette cellule ?", "what does this cell compute?", "formula"),
+    ("fais un graphique", "make a chart", "block"), ("crée un graphique de cette sélection", "chart this selection", "block"),
+    ("nettoie ça", "clean this up", "region"), ("trouve les erreurs ici", "find the errors here", "region"),
+    ("analyse", "analyse this", "region"),
+    ("merci", "thanks", "region"), ("écris un mail à Paul", "write an email to Paul", "block"),
+]  # fmt: skip
+
+
+def scoped_examples(seed: int = 11, per_lang: int = 40) -> list[dict]:
+    """Planner records asked from the Bird panel: the request with its « Sélection » line → the plan on that range.
+    The target is the harness's own plan for that selection, kept only when ``planner.check`` accepts it (« none »
+    for the requests that are not about the sheet)."""
+    from birds.harness.workbook import audit as A
+    from birds.harness.workbook import planner as P
+    from birds.harness.workbook.model import map_text, open_book
+    from birds.harness.workbook.ops import State
+    from birds.harness.workbook.refs import Area
+
+    rng = random.Random(seed)
+    books = []
+    for name in ("classeur_ventes.xlsx", "classeur_macros.xlsm"):
+        st = State(open_book(FIXTURES / name))
+        g = st.map.main_region()
+        if g is not None:
+            books.append((st, g, A.run(st.book, st.map)))
+    none = {"intent": "none", "query": None, "patch": None, "explain": None, "chart": "none", "analysis": None}
+    out: list[dict] = []
+    for lang in ("fr", "en"):
+        made, tries = 0, 0
+        while made < per_lang and tries < per_lang * 30:
+            tries += 1
+            st, g, findings = rng.choice(books)
+            fr, en, kind = rng.choice(_SCOPED)
+            cols = g.columns
+            nums = [ci for ci in cols if ci.type == "number" and not ci.formulas]
+            last = g.total_row - 1 if g.total_row else g.r1
+            if kind == "money" and nums:
+                ci = rng.choice(nums)
+                a = Area(g.sheet, g.header + 1, ci.c, last, ci.c)
+            elif kind == "formula" and any(ci.formulas for ci in cols):
+                ci = rng.choice([ci for ci in cols if ci.formulas])
+                r = rng.randint(g.header + 1, last)
+                a = Area(g.sheet, r, ci.c, r, ci.c)
+            elif kind == "block" and nums:
+                ci = rng.choice(nums)
+                a = Area(g.sheet, g.header, max(g.c0, ci.c - 1), last, ci.c)
+            elif kind == "region":
+                a = Area(g.sheet, g.header + 1, g.c0, last, g.c1)
+            else:
+                continue
+            ask = fr if lang == "fr" else en
+            plan = P.rule_plan(st, ask, findings, lang, selection=a)
+            target = {**none, **plan} if plan else dict(none)
+            if plan:
+                _, why = P.check(st, target)
+                if why:
+                    continue
+            msgs = P.messages(map_text(st.map, findings, lang), ask, lang=lang, selection=P.selection_line(st, a))
+            out.append({"lang": lang, "kind": target["intent"], "ask": ask, "scoped": True, "messages": msgs,
+                        "target": json.dumps(target, ensure_ascii=False, separators=(",", ":"))})  # fmt: skip
+            made += 1
+    return out
+
+
+__all__ = ["examples", "scoped_examples"]

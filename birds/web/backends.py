@@ -301,6 +301,15 @@ def sanitize_filename(name: str) -> str:
     return base if base and SAFE_NAME.match(base) else "fichier"
 
 
+def workbook_selection(attachments) -> dict:
+    """{file name: {"sheet", "range"}}: the range selected in the workbook's Bird panel (workbook.js, sheet-assist.js),
+    sent with the turn the panel asks. Shape-checked by the API (server.Attachment), validated against the workbook by
+    the planner (``planner.scope_of``), which ignores an invalid one."""
+    return {sanitize_filename(a["name"]): {"sheet": a["selection"]["sheet"], "range": a["selection"]["range"]}
+            for a in attachments or [] if isinstance(a, dict) and isinstance(a.get("selection"), dict)
+            and isinstance(a["selection"].get("sheet"), str) and isinstance(a["selection"].get("range"), str)}  # fmt: skip
+
+
 def workbook_patches(attachments) -> dict:
     """{file name: patch log} of the workbooks the browser sent (birds/harness/workbook): replayed, never stored."""
     return {sanitize_filename(a["name"]): a["patches"] for a in attachments or []
@@ -1284,6 +1293,7 @@ class _DemoRun:
                 history=self.req.messages[:-1],
                 fresh=data_hooks.brought(self.req.attachments, self.req.messages[:-1]),
                 patches=workbook_patches(self.req.attachments),
+                selection=workbook_selection(self.req.attachments) or None,
             )
             # rules only: no model in the demo
         finally:
@@ -3466,7 +3476,8 @@ class HarnessBackend:
             mode, kind = "rules", ""
         return {"llm": agent.llm, "tok": agent.tok, "history": request.messages[:-1], "mode": mode,
                 "structured": kind, "cache_salt": cfg.cache_salt,
-                "patches": workbook_patches(request.attachments)}  # fmt: skip
+                "patches": workbook_patches(request.attachments),
+                "selection": workbook_selection(request.attachments) or None}  # fmt: skip
 
     @staticmethod
     def _ocr_answer(image_texts, image_usage, lang: str, cfg, wall: float):

@@ -133,7 +133,96 @@ def window(st, sheet: str, r0: int, r1: int, lang: str) -> dict:
     return {"sheet": s.name, "r0": r0, "r1": r1, "rows": rows}
 
 
-def _sheets(st) -> list[dict]:
+MAX_CHARTS = 8
+MAX_CHART_POINTS = 200
+
+
+def _chart_title(ch) -> str:
+    t = getattr(ch, "title", None)
+    if isinstance(t, str):
+        return t[:120]
+    try:
+        return "".join(r.t or "" for p in t.tx.rich.p for r in (p.r or []))[:120]
+    except AttributeError:
+        return ""
+
+
+def _chart_ref(st, f: str | None):
+    """« 'Ventes'!$D$4:$D$15 » → an Area of a real sheet, or None."""
+    from birds.harness.workbook.refs import RefError, parse_area
+
+    if not f:
+        return None
+    try:
+        a = parse_area(f.replace("$", ""))
+    except (RefError, ValueError):
+        return None
+    if not a.sheet or not st.book.has_sheet(a.sheet) or a.size > MAX_CHART_POINTS * 2:
+        return None
+    return a
+
+
+def _charts(st, sheet: str, lang: str) -> list[dict]:
+    """The charts of a sheet, drawn by the grid as overlays: their type, title, anchor and DATA, read by the engine
+    from the cells their series point at (the values Excel will show; nothing is computed in the browser)."""
+    from birds.harness.analysis.charts import normalize_spec
+    from birds.harness.workbook.refs import cell_name, parse_cell
+
+    out = []
+    ws = st.wb[sheet] if sheet in st.wb.sheetnames else None
+    book = st.book
+    for ch in (getattr(ws, "_charts", None) or [])[:MAX_CHARTS]:
+        try:
+            tag = getattr(ch, "tagname", "")
+            kind = {"lineChart": "line", "pieChart": "pie", "doughnutChart": "donut", "areaChart": "area"}.get(tag)
+            if tag == "barChart":
+                kind = "hbar" if getattr(ch, "type", "col") == "bar" else "stacked" if getattr(
+                    ch, "grouping", "") in ("stacked", "percentStacked") else "bar"  # fmt: skip
+            if not kind or not ch.series:
+                continue
+            labels: list[str] = []
+            series = []
+            refs = []
+            for sr in list(ch.series)[:6]:
+                val = _chart_ref(st, sr.val.numRef.f if sr.val is not None and sr.val.numRef is not None else None)
+                if val is None or (val.rows > 1 and val.cols > 1):
+                    continue
+                cells = list(val.cells())[:MAX_CHART_POINTS]
+                vals = []
+                for r, c in cells:
+                    v = book.value(val.sheet, r, c)
+                    vals.append(float(v) if isinstance(v, int | float) and not isinstance(v, bool) else None)
+                cat = None
+                if sr.cat is not None:
+                    cat = _chart_ref(st, (sr.cat.numRef or sr.cat.strRef).f if (sr.cat.numRef or sr.cat.strRef) else None)
+                if not labels:
+                    if cat is not None:
+                        labels = [book.display(cat.sheet, r, c, lang) for r, c in list(cat.cells())[:len(vals)]]
+                    labels += [str(i + 1) for i in range(len(labels), len(vals))]
+                name_ref = _chart_ref(st, sr.tx.strRef.f if sr.tx is not None and sr.tx.strRef is not None else None)
+                name = book.display(name_ref.sheet, name_ref.r0, name_ref.c0, lang) if name_ref else ""
+                series.append({"name": name or f"{'Série' if lang != 'en' else 'Series'} {len(series) + 1}",
+                               "values": vals[:len(labels)]})  # fmt: skip
+                refs.append(val.text())
+            if not series or not labels:
+                continue
+            a = ch.anchor
+            if isinstance(a, str):
+                r, c = parse_cell(a)
+            else:
+                r, c = a._from.row + 1, a._from.col + 1
+            spec = normalize_spec({"title": _chart_title(ch), "type": kind, "labels": labels[:MAX_CHART_POINTS],
+                                   "series": [{**s, "values": s["values"][:MAX_CHART_POINTS]} for s in series]}, lang)
+            spec["source"] = "file"
+            spec["source_label"] = st.name[:80]
+            out.append({"at": cell_name(r, c), "r": r, "c": c, "w": round(float(ch.width or 15), 1),
+                        "h": round(float(ch.height or 7.5), 1), "data": ", ".join(refs[:3]), "spec": spec})  # fmt: skip
+        except Exception:  # noqa: BLE001 - a chart the reader cannot follow (external ref, pivot chart): not drawn
+            continue
+    return out
+
+
+def _sheets(st, lang: str = "fr") -> list[dict]:
     from birds.harness.workbook.refs import parse_cell
 
     out = []
@@ -151,7 +240,8 @@ def _sheets(st) -> list[dict]:
                     "freeze": freeze, "hidden": s.hidden,
                     "widths": {k: round(float(v), 1) for k, v in s.widths.items() if v},
                     "merged": [[m.r0, m.c0, m.r1, m.c1] for m in s.merged[:200]],
-                    "headers": _headers(st, s.name), "region": _region(st, s.name)})  # fmt: skip
+                    "headers": _headers(st, s.name), "region": _region(st, s.name),
+                    "charts": _charts(st, s.name, lang)})  # fmt: skip
     return out
 
 
@@ -177,7 +267,7 @@ def _open_payload(st, body: WbBody, err: str) -> dict:
     card = H.base_card(st, findings, body.lang)
     names = [s.name for s in st.book.sheets]
     sheet = body.sheet if body.sheet in names else (st.map.main_region().sheet if st.map.main_region() else names[0])
-    return {"ok": True, "name": st.name, "kind": st.kind, "version": st.version, "sheets": _sheets(st),
+    return {"ok": True, "name": st.name, "kind": st.kind, "version": st.version, "sheets": _sheets(st, body.lang),
             "active": sheet, "window": window(st, sheet, body.r0, body.r1, body.lang), "audit": card["audit"],
             "preservation": card["preservation"], "versions": card["versions"], "stats": card["stats"],
             "names": st.book.names, "tables": list(st.book.tables), "unchecked": card["unchecked"],
@@ -246,7 +336,7 @@ def register(app, guard_request, check_access, api_error) -> None:
             return {"ok": True, "dry_run": body.dry_run, "patch": stored, "lines": lines, "version": st.version,
                     "diff": H._slim_diff(res["diff"]), "unchecked": res["unchecked"][:20],
                     "next": S.next_steps(st, res["facts"], left, body.lang), "audit": card["audit"],
-                    "versions": card["versions"], "sheets": _sheets(st), "active": sheet,
+                    "versions": card["versions"], "sheets": _sheets(st, body.lang), "active": sheet,
                     "window": window(st, sheet, body.r0, body.r1, body.lang)}  # fmt: skip
         finally:
             shutil.rmtree(tmp, ignore_errors=True)

@@ -12102,3 +12102,28 @@ html.acct-walled #empty .empty-title {
     display: block;
   }
 }
+
+/* a question asked from a workbook's Bird panel: the range it was about (turns.js), drawn before workbook.css loads */
+.bubble-scope {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-inline-size: 100%;
+  margin: 0 0 6px;
+  padding: 3px 8px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.bubble-scope .icon {
+  flex: none;
+  inline-size: 14px;
+  block-size: 14px;
+  color: var(--eco);
+}

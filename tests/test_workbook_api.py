@@ -189,3 +189,44 @@ def test_explain_and_audit_turns(client):
     answer = next(e for e in events(client.post("/api/chat", json=chat)) if e["type"] == "answer")
     card = answer["widgets"][0]
     assert card["intent"] == "audit" and len(card["audit"]["items"]) == 12 and card["audit"]["fixable"] == 11
+
+
+# ---------------------------------------------------------------- the workbook's Bird panel
+
+
+def test_a_preview_is_the_same_answer_as_applying_it(client):
+    p = {"ops": [{"op": "dedupe", "region": "Ventes!A3:H15"}]}
+    d = client.post("/api/workbook/apply", json=body(patch=p, confirmed=True, dry_run=True)).json()
+    assert d["ok"] and d["dry_run"] and d["version"] == 2 and d["diff"]["total"] > 0
+    # the server keeps nothing: the browser's log is what makes a version (« Appliquer » adds the patch)
+    again = client.post("/api/workbook/open", json=body()).json()
+    assert again["version"] == 1
+
+
+def test_charts_are_listed_with_the_values_the_engine_reads(client):
+    d = client.post("/api/workbook/open", json=body()).json()
+    before = d["sheets"][0]["charts"]
+    p = {"ops": [{"op": "add_chart", "data": "Ventes!C3:D15", "type": "bar"}]}
+    a = client.post("/api/workbook/apply", json=body(patch=p)).json()
+    assert a["ok"], a
+    charts = next(s for s in a["sheets"] if s["name"] == "Ventes")["charts"]
+    assert len(charts) == len(before) + 1
+    new = charts[-1]
+    assert new["data"] == "Ventes!D4:D15" and new["spec"]["source"] == "file"  # the values, under their header
+    values = [v for s in new["spec"]["series"] for v in s["values"]]
+    assert values[:3] == [12, 5, None]  # the cells' values; D6 is « 8 » stored as text: no bar, nothing made up
+    # never drawn over a chart already there
+    for old in before:
+        assert abs(old["r"] - new["r"]) >= 18 or abs(old["c"] - new["c"]) >= 9
+
+
+def test_a_panel_turn_sends_its_selection(client):
+    chat = {"messages": [{"role": "user", "content": "mets en euros"}], "lang": "fr",
+            "attachments": [{"name": "classeur_ventes.xlsx", "content": B64, "encoding": "base64", "fresh": True,
+                             "selection": {"sheet": "Ventes", "range": "D4:D15"}}]}  # fmt: skip
+    card = next(e for e in events(client.post("/api/chat", json=chat)) if e["type"] == "answer")["widgets"][0]
+    assert card["patch"]["applied"] and card["patch"]["ops"]["ops"][0]["range"] == "Ventes!D4:D15"
+    # a selection that is not an A1 range is refused before anything runs
+    for bad in ({"sheet": "Ventes", "range": "=HYPERLINK(1)"}, {"sheet": "", "range": "A1"}, {"sheet": "V", "range": "A" * 50}):
+        chat["attachments"][0]["selection"] = bad
+        assert client.post("/api/chat", json=chat).status_code == 422, bad

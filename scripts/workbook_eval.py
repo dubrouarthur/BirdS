@@ -99,6 +99,47 @@ def run_rules(cases) -> dict:
     return summarize(rows)
 
 
+def run_scoped(cases) -> dict:
+    """The Bird panel's cases (WORKBOOK_SCOPED): the same scoring, the selection given to the planner, and every op
+    of the plan kept inside it (« in_selection »)."""
+    st = _state()
+    findings = A.run(st.book, st.map)
+    rows = []
+    for _id, ask, rng, intent, checks in cases:
+        sheet, ref = rng.split("!")
+        planned = P.decide(None, None, _state(), ask, findings, mode="rules", selection={"sheet": sheet, "range": ref})
+        row = {"id": _id, "model_only": bool(checks.get("model")), **score((_id, ask, intent, checks), planned)}
+        patch = (planned.plan or {}).get("patch")
+        refs = [o.get("range") or o.get("region") or o.get("data") or "" for o in (patch or {}).get("ops", [])]
+        if checks.get("range") and patch:
+            row["in_selection"] = all(r.startswith(checks["range"]) for r in refs)
+        sel = P.scope_of(_state(), {"sheet": sheet, "range": ref})
+        if checks.get("wide"):  # the workbook was asked: some op outside the selection (never cut down to it)
+            row["scope_ok"] = bool(patch) and any(not _inside(sel, r) for r in refs)
+        if checks.get("nofix"):  # nothing fixable in the selection: no change at all, said so
+            row["scope_ok"] = not patch and (planned.plan or {}).get("nofix") == sel.text()
+        if checks.get("title_not"):
+            titles = [o.get("title", "") for o in (patch or {}).get("ops", []) if o.get("op") == "add_chart"]
+            row["scope_ok"] = bool(titles) and all(checks["title_not"] not in t for t in titles)
+        rows.append(row)
+    out = summarize(rows)
+    out["scope_ok"] = f"{sum(1 for r in rows if r.get('scope_ok'))}/{sum(1 for r in rows if 'scope_ok' in r)}"
+    out["in_selection"] = f"{sum(1 for r in rows if r.get('in_selection'))}/{sum(1 for r in rows if 'in_selection' in r)}"
+    return out
+
+
+def _inside(sel, ref: str) -> bool:
+    """A « Ventes!F9 » op range inside the selection (an Area)."""
+    from birds.harness.workbook.refs import parse_area, split_sheet
+
+    try:
+        sh, a = split_sheet(ref)
+        x = parse_area(a)
+    except Exception:  # noqa: BLE001
+        return False
+    return sh == sel.sheet and sel.r0 <= x.r0 and x.r1 <= sel.r1 and sel.c0 <= x.c0 and x.c1 <= sel.c1
+
+
 def summarize(rows) -> dict:
     def rate(rs, key):
         rs = [r for r in rs if key in r]
@@ -147,6 +188,9 @@ def main() -> None:
         result["ops"] = run_ops()
     if args.rules or not os.environ.get("BIRD_BASE_URL"):
         result["rules"] = run_rules(cases)
+        scoped = run_scoped(D.WORKBOOK_SCOPED)
+        scoped.pop("rows")
+        result["scoped"] = scoped
     else:
         from birds.harness.llm import OpenAIClient  # noqa: F401 - the live run (endpoint may be paused)
 
