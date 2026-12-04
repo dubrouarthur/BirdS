@@ -578,3 +578,15 @@ test("code languages: a « c# » fence is a code block, its download a .cs file"
   assert.match(html, /data-lang="csharp"/);
   assert.match(html, /data-file="bird-csharp\.cs"/);
 });
+
+test("a citation template's token never shows, even while streaming; task boxes, links, code and real marks stay", () => {
+  // live 04/12/2026: « Je n'ai rien trouvé de fiable sur « george brassen » [n]. »
+  for (const o of [{ cites: [1] }, { cites: [], citesPending: true, final: false }]) {
+    const out = text(md("Rien de fiable sur « george brassen » [n]. Un fait [ ], un autre[k] et [source].", o));
+    assert.doesNotMatch(out, /\[(?:n|k| |source)\]/, JSON.stringify(o));
+  }
+  assert.match(md("Paris est grand [1].", { cites: [1] }), /<sup class="cite">/);
+  assert.match(text(md("Le code `a[n] = 0` reste.")), /a\[n\] = 0/);
+  assert.match(md("Voir [x](https://exemple.fr)."), /href="https:\/\/exemple\.fr\/?"/);
+  assert.match(text(md("- [ ] relire\n- [x] envoyer")), /\[ \] relire[\s\S]*\[x\] envoyer/);
+});

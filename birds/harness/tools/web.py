@@ -225,6 +225,16 @@ def web_search(args: dict, ctx) -> str:
     query = " ".join(str(args.get("query") or "").split())
     alt = " ".join(str(args.get("alt_query") or "").split())[:120]
     alt = alt if alt and S.R.fold(alt) != S.R.fold(query) else ""
+    fix = getattr(ctx, "spelling", None) or {}
+    if fix.get("from") and fix.get("to"):
+        # « george brassen » resolved to Georges Brassens by the card this turn: the corrected form is searched too,
+        # in the alternative query (its own words corrected when it holds the misspelling, else the main one's)
+        from birds.harness import spelling
+
+        swapped = spelling.swap(query, str(fix["from"]), str(fix["to"]))
+        if swapped:
+            alt = (spelling.swap(alt, str(fix["from"]), str(fix["to"])) if alt else "") or swapped
+            alt = alt[:120]
     if tainted(ctx):
         check_untrusted_query(query, ctx)
         if alt:

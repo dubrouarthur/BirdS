@@ -13,7 +13,7 @@ import re
 from urllib.parse import quote
 
 from birds.harness import cachepolicy, geo, wikimedia
-from birds.harness.guard import ToolError
+from birds.harness.guard import Blocked, ToolError
 
 from . import http
 
@@ -347,7 +347,69 @@ def _spelled(ctx, name: str, lang: str) -> str:
         if cand and _close(name, cand):
             # the suggestion is lowercase (« sophie bernard »): the article's own title when a result is that page
             return next((f for f in found if _fold(f) == _fold(cand)), cand)
+    return _variant(ctx, name, lang)
+
+
+def _variant(ctx, name: str, lang: str) -> str:
+    """Wikipedia's search had no suggestion: the titles a final « s » added or taken away makes (« george brassen »
+    → « Georges Brassens »), asked in one request; the first one that is a page (or a redirect to one), or ''."""
+    from birds.harness import spelling
+
+    cands = spelling.variants(name)
+    if not cands:
+        return ""
+    try:
+        data = http.get(ctx, http.url(WP_API.format(lang=lang), {"action": "query", "format": "json",
+                                                               "formatversion": "2", "titles": "|".join(cands),
+                                                               "redirects": 1}))  # fmt: skip
+    except (ToolError, Blocked):  # a bonus guess: unreachable is no guess
+        return ""
+    q = data.get("query") if isinstance(data, dict) else None
+    if not isinstance(q, dict):
+        return ""
+    there = {str(p.get("title") or "") for p in q.get("pages") or [] if isinstance(p, dict)
+             and not p.get("missing") and not p.get("invalid")}  # fmt: skip
+    moved = {str(r.get("from") or ""): str(r.get("to") or "") for r in q.get("redirects") or [] if isinstance(r, dict)}
+    norm = {str(r.get("from") or ""): str(r.get("to") or "") for r in q.get("normalized") or [] if isinstance(r, dict)}
+    for c in cands:
+        t = norm.get(c, c)
+        t = moved.get(t, t)
+        if t in there and _close(name, c):
+            return c
     return ""
+
+
+def _famous(ctx, qid: str) -> bool:
+    """The item is read in many Wikipedia editions (spelling.FAMOUS): a celebrity's name is what a near typo means.
+    Its sitelinks, every wiki (the card's own request keeps two); unknown (Wikidata busy) is not famous."""
+    from birds.harness import spelling
+
+    if not re.fullmatch(r"Q\d{1,12}", qid or ""):
+        return False
+    try:
+        data = http.get(ctx, http.url(WD_API, {"action": "wbgetentities", "ids": qid, "props": "sitelinks",
+                                               "format": "json"}))  # fmt: skip
+    except (ToolError, Blocked):  # unknown (Wikidata busy, egress refused) is not famous
+        return False
+    ent = ((data.get("entities") or {}) if isinstance(data, dict) else {}).get(qid) or {}
+    return spelling.famous(ent)
+
+
+def _typo_of_famous(ctx, asked: str, via: str, title: str, qid: str, summary: dict, words: list[str]) -> bool:
+    """« george brassen » for Georges Brassens: the user's words are a near typo of the name Wikipedia (or the model)
+    gave (spelling.typo_of), the page is read in many languages (a celebrity, not a namesake), and the user's own
+    context words, if any, are on the page (« george brassen, plombier à Lyon » is someone else)."""
+    from birds.harness import spelling
+
+    if not (spelling.typo_of(asked, via) or spelling.typo_of(asked, title)):
+        return False
+    page = _fold(" ".join(str(summary.get(k) or "") for k in ("title", "description", "extract"))).split()
+    if words and not any(_fold(w) in page for w in words) and (
+            len(words) >= 2 or any(w[:1].isupper() for w in words)):  # fmt: skip
+        # « plombier à Lyon », « de Bird AI »: who the user means is not on the page (« et ses chansons ? » is a
+        # question about the page, not a description of someone else)
+        return False
+    return _famous(ctx, qid)
 
 
 def _usable(summary: dict | None) -> bool:
@@ -438,18 +500,24 @@ def _miss(ctx, lang: str, name: str, asked: str, *, suggest: dict | None = None,
     # no web search for this turn: say so calmly and accurately (never « je n'ai pas accès à un moteur de
     # recherche », a self-deprecation), and offer what Bird can do with more context
     agent_off = flag is False and getattr(ctx, "search", None) is not None  # configured, not for this agent
+    # what to ask fits what was asked about (person.clarify): « son époque ou son domaine » for « qui était … ? »,
+    # never « son entreprise » for a singer of the 1950s; the business register only for a living person
+    kind = person.clarify_kind(request, who)
+    ask = person.clarify(request, lang, who)
     if en:
         why = "web search is not turned on for this agent" if agent_off else "web search is not available right now"
+        then = (f"with some context ({ask}) you can look up their company in the business register or help write a "
+                "message" if kind == "person" else f"ask for {ask}")  # fmt: skip
         return (f"{head} Say so calmly in one sentence (\"I found no public entry for {asked}, and {why}.\"), "
-                "without saying you have no access to a search engine; then offer a useful next step: with some "
-                "context (company, field, town) you can look up their company in the business register or help "
-                "write a message; invent nothing.")  # fmt: skip
+                f"without saying you have no access to a search engine; then offer a useful next step: {then}; cite "
+                "nothing; invent nothing.")  # fmt: skip
     why = "cet agent n'a pas la recherche web activée" if agent_off else \
         "la recherche web n'est pas disponible pour le moment"  # fmt: skip
+    then = (f"avec un contexte ({ask}), tu peux chercher sa société dans le registre des entreprises ou l'aider à "
+            "rédiger un message" if kind == "person" else f"demande de préciser {ask}")  # fmt: skip
     return (f"{head} Dis-le simplement et calmement, en une phrase (« Je n'ai pas trouvé de fiche publique sur "
             f"{asked}, et {why}. »), sans dire que tu n'as pas accès à un moteur de recherche ; puis propose une "
-            "suite utile : avec un contexte (entreprise, domaine, ville), tu peux chercher sa société dans le "
-            "registre des entreprises ou l'aider à rédiger un message ; n'invente rien.")  # fmt: skip
+            f"suite utile : {then} ; ne cite aucune source ; n'invente rien.")  # fmt: skip
 
 
 def _lookup(args: dict, ctx) -> str:
@@ -472,6 +540,7 @@ def _lookup(args: dict, ctx) -> str:
     summary = _summary(ctx, name, lang)
     hits: list[dict] = []
     corrected = False  # the title came from a spelling suggestion or from a hit that is not the name asked
+    fixed = ""
     if not _usable(summary):
         disamb = bool(summary) and summary.get("type") == "disambiguation"
         if disamb and person.first_name_only(name):  # « Arthur » alone: whose? never the legendary king's card
@@ -528,9 +597,11 @@ def _lookup(args: dict, ctx) -> str:
     # the name asked reached this page by itself (Wikipedia's own redirect: « Einstein » → « Albert Einstein »), or
     # it was changed on the way (a spelling suggestion, the model's correction of the user's words)
     changed = corrected or not person.same_name(asked, name)
-    if human and changed and not person.same_name(asked, title):
+    respelt = changed and not person.same_name(asked, title)  # the card bears another spelling than the user's
+    if human and respelt and not _typo_of_famous(ctx, asked, fixed or name, title, qid, summary, words):
         # a person: a different name (Wikipedia's suggestion, the model's correction, a near hit) is a suggestion,
-        # never the card of the answer (live 02/12/2026: « Arthur Dubrou » became « arthur du roi »)
+        # never the card of the answer (live 02/12/2026: « Arthur Dubrou » became « arthur du roi »); a near typo
+        # of a famous name is the exception (live 04/12/2026: « george brassen » is Georges Brassens)
         return _miss(ctx, lang, name, asked, person_like=True,
                      suggest={"title": title, "description": http.clean(summary.get("description"), 120)})  # fmt: skip
     kind = _kind(ent) if ent else "other"
@@ -562,16 +633,26 @@ def _lookup(args: dict, ctx) -> str:
     }  # fmt: skip
     if not (extract or facts):  # an empty entry answers nothing: the same way as no entry (the web)
         return _miss(ctx, lang, name, _asked(name, ctx), person_like=kind == "human", empty=True)
+    if respelt:  # « george brassen » → « Georges Brassens »: the card and the answer say it, lightly
+        w["corrected"] = {"from": http.clean(asked, 80)}
     ctx.step_info = {"widget": w, "label": "Wikipédia / Wikidata", "found": 1}
+    if respelt:
+        ctx.step_info["corrected"] = {"from": asked, "to": w["title"]}
+        ctx.spelling = {"from": asked, "to": w["title"]}  # a later web search this turn tries the corrected form
     n_src = http.cite(ctx, page or wd_url)
     lines = "; ".join(f"{f['label']} : {f['value']}" + (f" ({f['date']})" if f["date"] else "") for f in facts)
+    fixed_fr = (f"\nOrthographe corrigée : l'utilisateur a écrit « {asked} ». Nomme « {w['title']} » en le disant "
+                f"en passant, une seule fois (« {w['title']} (orthographe corrigée) »), sans insister."
+                if respelt else "")  # fmt: skip
+    fixed_en = (f"\nSpelling corrected: the user wrote '{asked}'. Name '{w['title']}' and say it in passing, once "
+                f"('{w['title']} (spelling corrected)'), without dwelling on it." if respelt else "")  # fmt: skip
     if lang == "fr":
-        return (f"Fiche « {w['title']} »" + (f" — {w['description']}" if w["description"] else "") + "."
+        return (f"Fiche « {w['title']} »" + (f" — {w['description']}" if w["description"] else "") + "." + fixed_fr
                 + (f" Résumé Wikipédia : {extract}" if extract else "")
                 + (f"\nFaits Wikidata : {lines}." if lines else "") + "\nUne fiche est "
                 "affichée sous ta réponse (résumé, image, faits, sources) : réponds en 2 ou 3 phrases à partir de ces "
                 f"éléments seulement, sans tout recopier. Source à citer : [{n_src}].")  # fmt: skip
-    return (f"Entry '{w['title']}'" + (f" — {w['description']}" if w["description"] else "") + "."
+    return (f"Entry '{w['title']}'" + (f" — {w['description']}" if w["description"] else "") + "." + fixed_en
             + (f" Wikipedia summary: {extract}" if extract else "")
             + (f"\nWikidata facts: {lines}." if lines else "") + "\nA card is shown under your "
             "answer (summary, picture, facts, sources): answer in 2 or 3 sentences from these facts only, without "

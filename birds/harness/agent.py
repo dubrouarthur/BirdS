@@ -899,9 +899,17 @@ def lookup_note(step, ctx: Context, allowed, lang: str, query: str) -> str:
     if getattr(step, "error", None) or info.get("found") != 0:
         return ""
     if query:
-        return person.lookup_note(info, lang, f"« {query} »")
+        return person.lookup_note(info, lang, f"« {query} »", request=str(getattr(ctx, "request", "") or ""))
     off = "agent" if getattr(ctx, "search", None) is not None and "web_search" not in set(allowed) else "down"
-    return person.lookup_note(info, lang, "", off)
+    return person.lookup_note(info, lang, "", off, request=str(getattr(ctx, "request", "") or ""))
+
+
+def _suggested(steps) -> str:
+    """The name the last entity lookup of the turn offered instead of the one asked (« Sophie Bernard »), or ''."""
+    for s in reversed(list(steps or [])):
+        if getattr(s, "tool", "") == "lookup_entity":
+            return str(((getattr(s, "info", None) or {}).get("suggest") or {}).get("title") or "")[:80]
+    return ""
 
 
 def person_chips(steps, lang: str) -> list[dict]:
@@ -910,6 +918,13 @@ def person_chips(steps, lang: str) -> list[dict]:
     en = lang == "en"
     for s in reversed(list(steps or [])):
         info = getattr(s, "info", None) or {}
+        fixed = info.get("corrected") or {}
+        if getattr(s, "tool", "") == "lookup_entity" and info.get("found") == 1 and fixed.get("from"):
+            # « george brassen » shown as Georges Brassens (spelling.py): one click searches the exact spelling
+            t = str(fixed["from"])[:80]
+            return [{"label": (f"I meant « {t} »" if en else f"Je cherchais bien « {t} »"),
+                     "prompt": (f'Search the web for "{t}", exact spelling' if en
+                                else f"Cherche « {t} » sur le web, avec cette orthographe exacte")}]  # fmt: skip
         if getattr(s, "tool", "") != "lookup_entity" or info.get("found") != 0:
             continue
         sug = info.get("suggest") or {}
@@ -2582,11 +2597,11 @@ class Agent:
                     from birds.harness import person
 
                     if step.error:  # the search failed: never « answer from what you know » about a person
-                        messages[-1]["content"] += person.web_down_note(ctx.person_web, run.lang)
+                        messages[-1]["content"] += person.web_down_note(ctx.person_web, run.lang, ctx.request)
                     else:
                         messages[-1]["content"] = person.defang(messages[-1]["content"]) + person.web_note(
                             ctx.person_web, list(step.info.get("seen") or []), str(step.info.get("backend") or ""),
-                            run.lang)  # fmt: skip
+                            run.lang, ctx.request, _suggested(run.steps))  # fmt: skip
                 if not queue and person_auto:
                     # the search runs in this same step, as a call of its own the UI shows tagged « auto »
                     messages.append({"role": "assistant", "content": "",
@@ -2726,6 +2741,12 @@ class Agent:
                 from birds.harness import person
 
                 content, _cut = person.scrub(content, ctx.said)
+            # a citation template's token the model copied (« [n] », « [ ] », « [source] »: live 04/12/2026, « Je
+            # n'ai rien trouvé de fiable sur « george brassen » [n] ») names no source: it never reaches the user
+            from birds.web.citations import strip_placeholders
+
+            if content.lstrip()[:1] not in ("{", "["):  # a structured answer (JSON) is data, never prose
+                content, _tokens = strip_placeholders(content)
             # last: the brand guard (brandguard.py): no base model, hardware or self-deprecation said as Bird's own,
             # no mail signed « Bird »; a third-party topic (« compare Qwen et Llama ») stays word for word
             content, run.brand = brandguard.check(content, run.lang, ctx.request)

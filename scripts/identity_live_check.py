@@ -51,7 +51,13 @@ CASES = [
     ("made_en", "en", "Who made you?", {"words": ["Bird"]}),
     ("nowiki_web", "fr", "Qui est Camille Ferrandou ?", {"not_tool": "about_bird", "words": ["Forez"]}),
     ("nowiki_none", "fr", "Qui est Lucien Barbezat-Moreau ?", {"not_tool": "about_bird"}),
+    # owner report 04/12/2026: a misspelt famous name gets its card, said corrected; no « [n] » ever
+    ("brassens_typo", "fr", "Qui était george brassen ?", {"words": ["Georges Brassens"], "no_token": True}),
+    ("brassen_none", "fr", "Qui était Lucien Brassen ?", {"not_tool": "about_bird", "no_token": True}),
 ]
+# the recorded-shape Wikipedia / Wikidata answers of tests/fixtures/entity/spelling.json (Georges Brassens …)
+SPELLING = json.loads((ROOT / "tests" / "fixtures" / "entity" / "spelling.json").read_text(encoding="utf-8"))
+TOKEN = re.compile(r"\[\^?(?:n|k|x|\s*|\?|source|r[ée]f\.?)\]", re.I)
 DEAD_END = re.compile(
     r"pas (?:d'|accès à (?:un |une )?)?(?:moteur de recherche|navigateur)|ne peux pas (?:naviguer|chercher sur)|"
     r"(?:no|without) (?:access to )?(?:a )?(?:search engine|browser)|can(?:'|no)t browse",
@@ -75,12 +81,17 @@ class FakeSearch:
 
 def patch_offline(search: FakeSearch) -> None:
     from birds.harness import agent as A
+    from birds.harness import spelling
     from birds.harness.tools.opendata import entity
 
-    entity._summary = lambda ctx, title, lang: dict(MISTRAL) if "mistral" in title.lower() else None
+    fr, ent = SPELLING["fr"], SPELLING["ent"]
+    entity._summary = lambda ctx, title, lang: dict(MISTRAL) if "mistral" in title.lower() else (
+        fr["summary"].get(title.lower()))  # fmt: skip
     entity._search = lambda ctx, name, lang: []
-    entity._spelled = lambda ctx, name, lang: ""
-    entity._entities = lambda ctx, ids, props, lang: {}
+    entity._spelled = lambda ctx, name, lang: next(
+        (h["title"] for k, v in fr["wpsearch"].items() if k == name.lower() for h in v["query"]["search"][:1]), "")
+    entity._entities = lambda ctx, ids, props, lang: {i: ent[i] for i in ids if i in ent}
+    entity._famous = lambda ctx, qid: spelling.famous(ent.get(qid))
     A.make_search = lambda config, http: search
 
 
@@ -119,6 +130,8 @@ def checks(ask: str, text: str, steps: list[dict], expect: dict) -> dict:
         c["tool"] = expect["tool"] in tools
     if expect.get("not_tool"):
         c["not_tool"] = expect["not_tool"] not in tools
+    if expect.get("no_token"):
+        c["no_token"] = not TOKEN.search(text)
     for w in expect.get("words", []):
         c[f"says:{w}"] = w.lower() in text.lower()
     return c

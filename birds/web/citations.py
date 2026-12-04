@@ -147,6 +147,61 @@ def _holds(sentence: str, text: str, figures: set[float]) -> bool:
     return cc.support(sentence, text) >= 0.34
 
 
+# ------------------------------------------------------------------ marks that point to nothing by construction
+
+# « [n] », « [k] », « [x] », « [ ] », « [?] », « [source] », « [réf.] », « [^n] »: a citation template's token the
+# model copied (live 04/12/2026, « Je n'ai rien trouvé de fiable sur « george brassen » [n]. »). A token after a word
+# or a punctuation mark only: « - [ ] tâche » and « - [x] fait » (task lists) and « [x](url) » (links) stay
+_PLACEHOLDER = re.compile(
+    r"(?:(?<=[^\s\[(|-])[ \t ]{0,2}|(?<=[.,;:!?»”)]))"
+    r"\[\^?(?:[nNkKxX]|[ \u00a0]+|\?+|…|\.{2,3}|n°|no?\.?|r[ée]f\.?|refs?|sources?|citations?|cite|num[ée]ro|"
+    r"number|\d{1,2}\s*[-–]\s*[nN])\](?!\()"
+)
+_TASK = re.compile(r"^\s*(?:[-*+]|\d{1,9}[.)])\s+\[[ xX]\]")
+# a sentence that says nothing was found: no page backs it, it carries no mark (« Je n'ai rien trouvé de fiable »)
+_NOTHING = re.compile(
+    r"\b(?:n['’]ai\s+(?:rien|pas|aucun\w*)\s+trouv|rien\s+(?:de\s+fiable\s+)?(?:n['’]est\s+sorti|trouv)|aucun\s+"
+    r"(?:r[ée]sultat|source|page|fiche)\w*\s+(?:fiable\s+)?(?:ne\s+)?(?:nomme|parle|mentionne|trouv|correspond)|"
+    r"found\s+nothing|(?:did\s*n['’]?t|could\s*n['’]?t|could\s+not|did\s+not)\s+find|no\s+(?:reliable\s+)?"
+    r"(?:results?|sources?|information)\s+(?:about|on|for|names?|mentions?))",
+    re.I,
+)
+
+
+def _says_nothing(sentence: str) -> bool:
+    """The sentence only says nothing was found: no figure, no « mais … » that goes on with a finding."""
+    bare = _CITE.sub(" ", sentence)
+    return bool(_NOTHING.search(bare)) and not cc.figures(bare) and not re.search(
+        r"\b(?:mais|cependant|toutefois|en revanche|but|however|although)\b", bare, re.I)
+
+
+def strip_placeholders(content: str) -> tuple[str, int]:
+    """(content without the citation tokens that name no source, tokens removed). Never in code (fences and
+    inline code), never a task list's box nor a Markdown link. The harness's last word on « [n] »: a mark the user
+    sees is a number the sources panel lists, or nothing."""
+    if not content or "[" not in content:
+        return content, 0
+    removed = 0
+    lines, fenced = content.split("\n"), False
+    for i, line in enumerate(lines):
+        if _FENCE.match(line):
+            fenced = not fenced
+            continue
+        if fenced or "[" not in line:
+            continue
+        box = _TASK.match(line)  # « 1. [ ] tâche »: the list's box is kept as written
+        head, line = (box.group(0), line[box.end():]) if box else ("", line)
+        parts = re.split(r"(`[^`]*`)", line)
+        for j, p in enumerate(parts):
+            if p.startswith("`"):
+                continue
+            new, n = _PLACEHOLDER.subn("", p)
+            if n:
+                parts[j], removed = new, removed + n
+        lines[i] = head + "".join(parts)
+    return "\n".join(lines), removed
+
+
 def _place(part: str, n: int) -> str:
     """``part`` with « [n] » before its final punctuation."""
     core = part.rstrip()
@@ -324,6 +379,13 @@ def reconcile(
                 new.append(part)
                 continue
             marks = [int(x) for x in _MARK.findall(part)]
+            if _says_nothing(part):  # « Je n'ai rien trouvé de fiable sur X [1]. »: no page says that
+                if marks:
+                    stats["checked"] += len(marks)
+                    stats["dropped"] += len(marks)
+                    part = re.sub(r"[ \t ]*" + _MARK.pattern, "", part)
+                new.append(part)
+                continue
             if not marks:
                 if len(part.strip()) >= 40 and not part.lstrip().startswith("|"):
                     c = pool.best(part, snippets_ok)
@@ -384,7 +446,8 @@ def attribute(content: str, sources: list[dict], texts: dict[int, str]) -> tuple
     for i, parts, prose in _sentences(content):
         new = []
         for part, check in zip(parts, prose, strict=True):
-            if check and not _CITE.search(part) and len(part.strip()) >= 40 and not part.lstrip().startswith("|"):
+            if check and not _CITE.search(part) and len(part.strip()) >= 40 and not part.lstrip().startswith("|") \
+                    and not _says_nothing(part):  # fmt: skip
                 c = pool.best(part, snippets=False)
                 if c is not None:
                     part = _place(part, c[1])
@@ -439,7 +502,9 @@ def _reference_rest(rest: str) -> bool:
 def strip_footer(content: str, sources: list[dict]) -> tuple[str, int]:
     """(content without the reference list the model wrote at its end, lines removed). The sources panel lists
     the sources; a number of a real source named there and cited nowhere else is kept inline, on the last
-    sentence before the list. A line that names a tool is always dropped."""
+    sentence before the list. A line that names a tool is always dropped. A citation template's token (« [n] »,
+    « [ ] ») goes first (``strip_placeholders``): the chat path's first look at the marks."""
+    content, _tokens = strip_placeholders(content)
     if not content or ("[" not in content and not re.search(r"(?i)sources?|r[ée]f[ée]rences?", content[-300:])):
         return content, 0
     known = {int(s["n"]) for s in sources or [] if str(s.get("n", "")).isdigit()}
