@@ -7,6 +7,10 @@ every operation is from a fixed list, so a question can be turned into one witho
     {"op": "compare", "measure": "CA", "time": "Date", "years": [2024, 2025], "by": "Produit"}
     {"op": "corr", "x": "Prix", "y": "Volume"}
     {"op": "aggregate", "measure": "CA", "agg": "sum", "time": "Date", "period": "month", "window": 3, "change": true}
+    {"op": "aggregate", "measures": ["Temps Nuit", "Temps IFR", "Temps CDB"], "agg": "sum"}
+
+``measures`` (2 to 12 numeric columns of the same unit, no group) gives one row per column: the hours of a logbook
+split into night, IFR, pilot in command… side by side.
 
 ``window`` adds a moving average over that many periods, ``change`` the percent change from the previous period
 (both on a time series without pivot). The model writes such a query as structured output (``planner.py``); the
@@ -36,6 +40,10 @@ _AGG_EN = {"sum": "Total", "mean": "Average", "median": "Median", "count": "Coun
            "max": "Maximum", "distinct": "Distinct count"}  # fmt: skip
 _PERIOD_FR = {"day": "jour", "week": "semaine", "month": "mois", "quarter": "trimestre", "year": "année"}
 _PERIOD_EN = {"day": "day", "week": "week", "month": "month", "quarter": "quarter", "year": "year"}
+
+
+_TOTAL_WORD = __import__("re").compile(r"\b(?:total|totale|totaux|cumul|sum)\b")
+MAX_MEASURES = 12
 
 
 class QueryError(ValueError):
@@ -157,6 +165,8 @@ def _title(q: dict, lang: str) -> str:
     period = q.get("period")
     if q["agg"] in ("count", "distinct") and not measure:
         head = "Nombre de lignes" if lang != "en" else "Row count"
+    elif q["agg"] == "sum" and _TOTAL_WORD.search(plain(str(measure))):
+        head = str(measure)  # « Temps Total », « Total HT »: never « Total Temps Total »
     elif q["agg"] == "sum":
         head = f"{aggs['sum']} {measure}"
     elif lang == "en":
@@ -201,6 +211,20 @@ def normalize(f: Frame, q: dict) -> dict:
     agg = q.get("agg", "sum")
     if agg not in AGGS:
         raise QueryError(f"agg must be one of {', '.join(AGGS)}")
+    if q.get("measures") is not None:
+        names = q["measures"]
+        if not isinstance(names, list) or not 2 <= len(names) <= MAX_MEASURES:
+            raise QueryError(f"measures is a list of 2 to {MAX_MEASURES} numeric columns")
+        if agg in ("count", "distinct") or any(q.get(k) for k in ("by", "period", "pivot", "measure", "top")):
+            raise QueryError("measures takes no measure, by, period, pivot or top, and agg sum, mean, median, min, max")
+        cols = [_col(f, x, ("number",)) for x in names]
+        if len({c.unit for c in cols}) > 1:
+            raise QueryError("measures must share one unit")
+        out.update({"measures": list(dict.fromkeys(c.name for c in cols)), "agg": agg,
+                    "sort": q.get("sort") if q.get("sort") in ("desc", "asc", "natural") else "natural"})
+        if q.get("share"):
+            out["share"] = True
+        return out
     measure = q.get("measure")
     if measure is not None:
         mc = _col(f, measure, ("number",) if agg not in ("count", "distinct") else None)
@@ -271,6 +295,8 @@ def run_query(f: Frame, q: dict, lang: str = "fr") -> dict:
         return _describe(f, q, keep, lang)
     if q["op"] == "compare":
         return _compare(f, q, keep, lang)
+    if q.get("measures"):
+        return _measures(f, q, keep, lang)
     measure = f.col(q["measure"]) if q.get("measure") else None
     unit = measure.unit if measure and q["agg"] not in ("count", "distinct") else ""
     vals = (lambda i: measure.values[i]) if measure else (lambda i: 1.0)
@@ -395,6 +421,32 @@ def _time_extras(out: dict, q: dict, lang: str) -> None:
                      else None)  # fmt: skip
     out["columns"] = cols
     out["kind"] = "time"
+
+
+def _measures(f: Frame, q: dict, keep: list[int], lang: str) -> dict:
+    """One row per measure: the same aggregate of several columns of one unit (night, IFR, PIC hours…)."""
+    aggs, _ = _names(lang)
+    cols = [f.col(n) for n in q["measures"]]
+    rows = []
+    for c in cols:
+        rows.append([c.name, _r(_agg([c.values[i] for i in keep if c.values[i] is not None], q["agg"]))])
+    if q["sort"] in ("desc", "asc"):
+        rows.sort(key=lambda r: (r[1] is None, -(r[1] or 0) if q["sort"] == "desc" else (r[1] or 0)))
+    word = "Colonne" if lang != "en" else "Column"
+    if cols[0].unit == "h" and q["agg"] == "sum":
+        title = "Heures par catégorie" if lang != "en" else "Hours by kind"
+    else:
+        title = f"{aggs[q['agg']]} par colonne" if lang != "en" else f"{aggs[q['agg']]} by column"
+    out = {"title": title, "kind": "category", "columns": [word, aggs[q["agg"]]], "rows": rows, "unit": cols[0].unit,
+           "n": len(keep), "query": q, "folded": 0,
+           "facts": [f"{r[0]}: {r[1]}" for r in rows]}  # fmt: skip
+    if q.get("share"):
+        total = math.fsum(r[1] or 0 for r in rows)
+        if total > 0:
+            out["columns"] = [*out["columns"], "Part (%)" if lang != "en" else "Share (%)"]
+            out["rows"] = [[*r, _r(100 * (r[1] or 0) / total, 1)] for r in rows]
+            out["kind"] = "share"
+    return out
 
 
 def _compare(f: Frame, q: dict, keep: list[int], lang: str) -> dict:

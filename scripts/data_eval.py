@@ -1,7 +1,9 @@
-"""Before / after of the data planner on fixed cases (scripts/router_data.py: DATA_PLAN, LIVE_8).
+"""Before / after of the data planner on fixed cases (scripts/router_data.py: DATA_PLAN, LIVE_8,
+DATA_PLAN_DURATIONS: a pilot logbook in UTF-16 and a timesheet, hours written « 01:25 », « 7h30 »).
 
   # the fixed rules only (no network): the « before »
   .venv/bin/python scripts/data_eval.py --rules
+  .venv/bin/python scripts/data_eval.py --rules --cases durations
   # Bird chooses the analysis (one structured call per case), scored against the rules; --answers also runs the
   # answer of each case (the engine's result + the model's comment) and checks every number of it
   BIRD_BASE_URL=https://…/v1 .venv/bin/python scripts/data_eval.py --cases live8 --answers --out out/data_eval.jsonl
@@ -66,16 +68,19 @@ def main(argv=None) -> int:
     ap.add_argument("--base-url", default=os.environ.get("BIRD_BASE_URL", ""))
     ap.add_argument("--model", default=os.environ.get("BIRD_MODEL", "bird-s-4b"))
     ap.add_argument("--rules", action="store_true", help="the fixed rules only, no network")
-    ap.add_argument("--cases", choices=["all", "live8"], default="all")
+    ap.add_argument("--cases", choices=["all", "live8", "durations"], default="all")
     ap.add_argument("--structured", default="structured_outputs", help="none, or one of router.STRUCTURED_KINDS")
     ap.add_argument("--mode", choices=["model", "hybrid"], default="hybrid")
     ap.add_argument("--answers", action="store_true", help="also run the answer of each case and check its numbers")
     ap.add_argument("--budget", type=float, default=60.0, help="seconds per planner call (a waking endpoint)")
     ap.add_argument("--out", default="")
     a = ap.parse_args(argv)
-    f = frame_of(read_table(DATA / "ventes.csv"))
     tok = TemplateTokenizer()
-    cases = [c for c in D.DATA_PLAN if a.cases == "all" or c[0] in D.LIVE_8]
+    if a.cases == "durations":
+        cases = [(cid, text, prev, gold, charts, fx) for cid, fx, text, prev, gold, charts in D.DATA_PLAN_DURATIONS]
+    else:
+        cases = [(*c, "ventes.csv") for c in D.DATA_PLAN if a.cases == "all" or c[0] in D.LIVE_8]
+    frames = {fx: frame_of(read_table(DATA / fx)) for fx in {c[5] for c in cases}}
     llm = None
     if not a.rules:
         if not a.base_url:
@@ -85,7 +90,8 @@ def main(argv=None) -> int:
         llm = CompletionsClient(a.base_url, a.model, os.environ.get("BIRD_API_KEY") or None, timeout=180.0)
     structured = "" if a.structured == "none" else a.structured
     rows = []
-    for cid, text, prev, gold, charts in cases:
+    for cid, text, prev, gold, charts, fx in cases:
+        f = frames[fx]
         hist = history_of(prev)
         rules = P.rule_plan(f, text, P.previous_spec(hist))
         row = {"id": cid, "text": text, "rules": D.data_judge(rules, gold, charts),
@@ -98,7 +104,7 @@ def main(argv=None) -> int:
                         "model": D.data_judge(got.plan, gold, charts),
                         "model_plan": got.plan and {"query": got.plan["query"], "chart": got.plan.get("chart")}})  # fmt: skip
             if a.answers and rec.last is not None:
-                row["answer"] = answer_of(llm, tok, text, hist, Replay(rec.last), a.mode, structured)
+                row["answer"] = answer_of(llm, tok, text, hist, Replay(rec.last), a.mode, structured, fx)
         rows.append(row)
         print(json.dumps({k: row.get(k) for k in ("id", "rules", "model", "source", "seconds")}, ensure_ascii=False),
               file=sys.stderr, flush=True)  # fmt: skip
@@ -123,7 +129,7 @@ def main(argv=None) -> int:
     return 0
 
 
-def answer_of(llm, tok, text: str, hist, replay, mode: str, structured: str) -> dict:
+def answer_of(llm, tok, text: str, hist, replay, mode: str, structured: str, fixture: str = "ventes.csv") -> dict:
     """The answer turn as the server runs it: the data hook (planner answer replayed), then the model comments."""
     from birds.harness.agent import Agent
     from birds.harness.config import Config
@@ -131,8 +137,8 @@ def answer_of(llm, tok, text: str, hist, replay, mode: str, structured: str) -> 
     os.environ["BIRD_ROUTER"] = "regex"  # no module-router call here: one answer generation per case
     with tempfile.TemporaryDirectory() as tmp:
         ws = Path(tmp)
-        (ws / "ventes.csv").write_bytes((DATA / "ventes.csv").read_bytes())
-        prep = hooks.prepare(ws, ["ventes.csv"], text, "fr", llm=replay, tok=tok, history=hist, mode=mode,
+        (ws / fixture).write_bytes((DATA / fixture).read_bytes())
+        prep = hooks.prepare(ws, [fixture], text, "fr", llm=replay, tok=tok, history=hist, mode=mode,
                              structured=structured)  # fmt: skip
         agent = Agent(llm, tok, Config(workspace=ws, max_steps=2), confirm=lambda tool, args: False)
         user = text + (prep.note if prep else "")

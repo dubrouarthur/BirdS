@@ -235,6 +235,56 @@ def parse_date(value, order: str = "dmy") -> tuple[dt.datetime | None, str]:
     raise ValueError("not a date")
 
 
+# ---------------------------------------------------------------- durations
+
+# « 1:25 », « 01:25:00 », « 123:45 » (a logbook's running total), « 1h25 », « 1 h 25 min », « 7h », « 45 min »
+_DUR_COLON = re.compile(r"^(\d{1,5}):([0-5]\d)(?::([0-5]\d))?$")
+_DUR_H = re.compile(r"^(\d{1,5}(?:[.,]\d+)?)\s*h(?:eures?|rs?|ours?)?\s*(?:([0-5]?\d)\s*(?:min|mn|m)?)?$")
+_DUR_MIN = re.compile(r"^(\d{1,5})\s*(?:min|mn|minutes?)$")
+
+
+def parse_duration(value) -> float | None:
+    """Hours (a float) of a cell written as a duration: « 1:25 » is 1.4167, « 1h25 » too, « 45 min » is 0.75.
+    ``None`` for a gap; raises ValueError for anything else (a bare number is not a duration by itself)."""
+    if value is None or isinstance(value, bool):
+        raise ValueError("not a duration")
+    if isinstance(value, dt.timedelta):
+        return value.total_seconds() / 3600
+    if isinstance(value, dt.time):  # an Excel cell formatted [h]:mm under 24 h comes back as a time of day
+        return value.hour + value.minute / 60 + value.second / 3600
+    if not isinstance(value, str):
+        raise ValueError("not a duration")
+    s = " ".join(value.strip().lower().split())
+    if plain(s) in GAPS:
+        return None
+    neg = s[:1] in "-−"
+    s = s.lstrip("-−").strip()
+    m = _DUR_COLON.match(s)
+    if m:
+        h = int(m.group(1)) + int(m.group(2)) / 60 + int(m.group(3) or 0) / 3600
+    else:
+        m = _DUR_H.match(s)
+        if m:
+            h = float(m.group(1).replace(",", ".")) + int(m.group(2) or 0) / 60
+        else:
+            m = _DUR_MIN.match(s)
+            if not m:
+                raise ValueError("not a duration")
+            h = int(m.group(1)) / 60
+    return -h if neg else h
+
+
+def fmt_duration(hours: float, lang: str = "fr") -> str:
+    """« 123 h 45 » (whole hours: « 12 h »): what a pilot or a timesheet writes, never « 123,75 h »."""
+    if hours is None:
+        return "—"
+    minutes = round(abs(float(hours)) * 60)
+    h, m = divmod(minutes, 60)
+    sign = "-" if hours < 0 and minutes else ""
+    whole = fmt_number(h, lang)
+    return f"{sign}{whole} h {m:02d}" if m else f"{sign}{whole} h"
+
+
 def parse_bool(value) -> bool | None:
     s = plain(value) if value is not None else ""
     if s in ("oui", "yes", "vrai", "true", "ok", "✓"):
@@ -269,6 +319,8 @@ def fmt_number(v, lang: str = "fr", digits: int | None = None) -> str:
 
 
 def fmt_value(v, unit: str = "", lang: str = "fr") -> str:
+    if unit == "h" and isinstance(v, int | float) and not isinstance(v, bool):
+        return fmt_duration(v, lang)  # hours: « 177 h 05 »
     text = fmt_number(v, lang)
     if not unit:
         return text

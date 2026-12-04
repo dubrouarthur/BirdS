@@ -138,6 +138,7 @@ class Item:
     label: str
     at: int  # where the request names it (the checklist follows the request's order)
     path: str = ""  # read: the attached file
+    done: bool = False  # already done by the harness before the run (a table it read and computed on)
 
 
 _COORD = re.compile(r"(?:\bet|\bpuis|\bainsi\s+qu['’]?e?|\band|\bthen|\bplus|\bavec|\bwith)\s+"
@@ -245,6 +246,11 @@ def extract(request: str, lang: str = "fr", message: str = "", chart: bool = Fal
     if names:
         short = names[0].rsplit("/", 1)[-1]
         add("read", -1, LABELS["read"][en].format(name=short), names[0])
+        # a table the harness read and computed on (birds/harness/analysis/hooks.py: its note is in the message):
+        # read already, never « lecture … manque » nor a reminder to call read_file (owner's report, 04/12/2026)
+        if any(f"{w} {q}{short}" in (message or "") for w in ("[Bird a analysé", "[Bird a lu", "[Bird analysed",
+                                                                  "[Bird read") for q in ("« ", "'")):  # fmt: skip
+            items["read"].done = True
     return sorted(items.values(), key=lambda i: i.at)
 
 
@@ -326,7 +332,9 @@ def status(items: list[Item], steps, text: str, offered: set[str], figures_ok: b
     out = []
     for it in items:
         tools = KINDS[it.kind][1] if it.kind in KINDS else TOOLS_OF.get(it.kind, ())
-        if tools:
+        if getattr(it, "done", False):
+            st = "done"
+        elif tools:
             if any(t in ok for t in tools):
                 st = "done"
             elif it.kind == "table" and (_table(text) or "make_sheet" in ok):
@@ -392,6 +400,31 @@ def to_dict(statuses: list[dict], lang: str, final: bool = False) -> dict:
     if final and left:
         out["missing"] = left
         out["partial"] = True
+    return out
+
+
+def settle(plan: dict | None, text: str) -> dict | None:
+    """The final checklist (``to_dict(final=True)``) ticked again after the harness wrote the answer itself (a
+    computed table result in place of a model that gave up): what that answer holds is done."""
+    if not plan or not plan.get("items"):
+        return plan
+    items = []
+    for s in plan["items"]:
+        s = dict(s)
+        if s.get("status") != "done" and (
+            s.get("kind") == "read"
+            or (s.get("kind") == "totals" and _totals(text))
+            or (s.get("kind") == "table" and _table(text))
+            or (s.get("kind") in ("summary", "compare") and text.strip())
+        ):
+            s["status"] = "done"
+        items.append(s)
+    out = {**plan, "items": items, "done": sum(s["status"] == "done" for s in items)}
+    left = [s["label"] for s in items if s["status"] != "done"]
+    out.pop("missing", None)
+    out.pop("partial", None)
+    if out.get("final") and left:
+        out["missing"], out["partial"] = left, True
     return out
 
 

@@ -45,6 +45,8 @@ class Column:
     grain: str = ""  # date columns: day / month / quarter / year
     order: list[str] = field(default_factory=list)  # categories with a natural order (month names)
     decimal: str = ","
+    duration: bool = False  # hours read from « 1:25 », « 1h25 » (unit « h »): shown « 1 h 25 », added up
+    clock: bool = False  # times of day (« 08:15 » under « Heure Départ »): text, never a dimension of an analysis
 
     @property
     def role(self) -> str:
@@ -103,6 +105,10 @@ def type_column(name: str, raw: list) -> Column:
     if ok_dates >= max(1, 0.9 * n) and not all(isinstance(v, int | float) for v in filled):
         grain = grains.most_common(1)[0][0] if grains else "day"
         return Column(name, "date", dates, grain=grain)
+    hours = _durations(pname, raw, filled)
+    if isinstance(hours, list):
+        return Column(name, "number", hours, unit="h", duration=True)
+    clock = hours == "clock"  # « Heure Départ 08:15 »: kept as written, never a group to rank or a share
     if bool_column(texts) and len(texts) == n:
         return Column(name, "bool", [None if is_gap(v) else parse_bool(v) for v in raw])
     months = [_month_word(v) for v in filled]
@@ -136,11 +142,54 @@ def type_column(name: str, raw: list) -> Column:
         return Column(name, "number", nums, unit=unit, decimal=style)
     values = [None if is_gap(v) else " ".join(str(v).split()) for v in raw]
     if _ID_NAME.search(pname) or (distinct == n and n >= 20 and all(len(str(v)) <= 24 for v in filled)):
-        return Column(name, "id", values)
+        return Column(name, "id", values, clock=clock)
     avg = sum(len(str(v)) for v in filled) / n
     if avg <= 40 and (distinct <= 30 or distinct <= 0.5 * n):
-        return Column(name, "category", values)
-    return Column(name, "text", values)
+        return Column(name, "category", values, clock=clock)
+    return Column(name, "text", values, clock=clock)
+
+
+# a time of day (« Heure Départ 08:15 », « Début », « Fin ») is not a duration to add up; « Temps », « Durée »,
+# « Heures de vol », « Total » are, and a header that says neither (« Nuit », « IFR », « CDB » in a logbook) holding
+# « 1:25 » is a duration too
+_CLOCK_NAME = re.compile(r"\b(?:heure|hour|horaire|clock|depart|departure|arrivee|arrival|debut|fin|start|end|"
+                         r"decollage|takeoff|take-off|landing|rdv|rendez-vous|ouverture|fermeture)\b")  # fmt: skip
+_DURATION_NAME = re.compile(r"\b(?:duree|durees|duration|temps|heures|hours|total|totale|cumul|elapsed|"
+                            r"time\s+(?:total|spent)|(?:total|flight|block|night|duty)\s+time)\b")  # fmt: skip
+
+
+def _durations(pname: str, raw: list, filled: list) -> list | str | None:
+    """Hours per row when the column holds durations (« 1:25 », « 1h25 », « 45 min »; bare numbers beside them are
+    hours: « 7,5 » next to « 7h30 »), « clock » for times of day (text, never summed), else None."""
+    from birds.harness.analysis.cells import parse_duration
+
+    texts = [v for v in filled if isinstance(v, str)]
+    if not texts:
+        return None
+    explicit = bare = 0
+    out: list = []
+    for v in raw:
+        if is_gap(v):
+            out.append(None)
+            continue
+        try:
+            out.append(parse_duration(v))
+            explicit += 1
+            continue
+        except ValueError:
+            pass
+        x = as_float(v)
+        if x is None:
+            return None
+        out.append(x)
+        bare += 1
+    n = len(filled)
+    if explicit < max(1, 0.3 * n) or explicit + bare < 0.9 * n:
+        return None
+    over_a_day = any(x is not None and x >= 24 for x in out)
+    if _CLOCK_NAME.search(pname) and not _DURATION_NAME.search(pname) and not over_a_day:
+        return "clock"
+    return out
 
 
 def _sequential(nums: list) -> bool:
@@ -283,6 +332,10 @@ def profile_column(c: Column, n: int) -> dict:
             out["avg_len"] = _r(sum(len(str(v)) for v in filled) / len(filled), 1)
     if c.order:
         out["order"] = c.order
+    if c.duration:
+        out["duration"] = True
+    if c.clock:
+        out["clock"] = True
     return out
 
 

@@ -355,7 +355,9 @@ def read_file(args: dict, ctx) -> str:
             except ValueError as e:
                 raise ToolError(str(e)) from None
     elif suffix in TEXT_SUFFIXES or not suffix:
-        text = p.read_bytes().decode("utf-8", errors="replace")
+        from birds.harness.textcodec import decode_bytes
+
+        text = decode_bytes(p.read_bytes())[0]  # a UTF-16 export reads as text, never « D\x00a\x00t\x00e »
     else:
         raise ToolError(f"unsupported file type: {suffix}")
     return text.strip() or "(the file has no extractable text)"

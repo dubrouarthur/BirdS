@@ -1,0 +1,61 @@
+Date;Collaborateur;Projet;Début;Fin;Durée;Heures sup.
+02/10/2026;Alice;Refonte site;08:30;17:00;7h30;
+05/10/2026;Bruno;Refonte site;08:00;16:30;7,5;
+06/10/2026;Chloé;Audit énergie;09:00;18:30;8:30;
+07/10/2026;David;Support;08:00;16:45;7h45;
+08/10/2026;Alice;Refonte site;08:30;16:30;7;0:45
+09/10/2026;Bruno;Refonte site;08:00;17:00;8;1h15
+12/10/2026;Chloé;Refonte site;08:00;16:00;7h;
+13/10/2026;David;Refonte site;09:00;18:00;8;
+14/10/2026;Alice;Refonte site;09:00;18:30;8h30;0:45
+15/10/2026;Bruno;Support;08:00;17:00;8;
+16/10/2026;Chloé;Audit énergie;08:00;16:30;7,5;
+19/10/2026;David;Refonte site;09:00;16:30;6,5;
+20/10/2026;Alice;Audit énergie;09:00;17:45;7,75;
+21/10/2026;Bruno;Support;08:00;15:30;6h30;1h15
+22/10/2026;Chloé;Refonte site;08:00;17:30;8,5;1h15
+23/10/2026;David;Refonte site;08:30;17:30;8:00;1h15
+26/10/2026;Alice;Refonte site;09:00;17:45;7:45;
+27/10/2026;Bruno;Audit énergie;08:30;17:30;8h;
+28/10/2026;Chloé;Refonte site;08:30;17:15;7:45;
+29/10/2026;David;Refonte site;08:30;16:30;7h;
+30/10/2026;Alice;Audit énergie;08:00;17:30;8,5;
+02/11/2026;Bruno;Audit énergie;08:30;16:00;6h30;
+03/11/2026;Chloé;Refonte site;08:00;15:30;6h30;
+04/11/2026;David;Support;08:00;15:30;6h30;1h15
+05/11/2026;Alice;Audit énergie;09:00;18:30;8:30;1h15
+06/11/2026;Bruno;Audit énergie;09:00;17:30;7:30;
+09/11/2026;Chloé;Audit énergie;09:00;17:45;7,75;0:45
+10/11/2026;David;Refonte site;08:30;16:30;7h;1h15
+11/11/2026;Alice;Refonte site;08:00;15:30;6:30;
+12/11/2026;Bruno;Support;08:00;17:30;8h30;
+13/11/2026;Chloé;Support;08:00;16:45;7h45;
+16/11/2026;David;Support;08:30;17:00;7,5;1h15
+17/11/2026;Alice;Audit énergie;09:00;17:45;7h45;1h15
+18/11/2026;Bruno;Audit énergie;08:30;16:00;6:30;0:45
+19/11/2026;Chloé;Support;08:00;16:30;7,5;1h15
+20/11/2026;David;Audit énergie;09:00;18:00;8;1h15
+23/11/2026;Alice;Refonte site;08:30;18:00;8:30;0:45
+24/11/2026;Bruno;Refonte site;08:30;18:00;8h30;
+25/11/2026;Chloé;Support;08:30;18:00;8h30;
+26/11/2026;David;Support;09:00;18:00;8:00;
+27/11/2026;Alice;Support;08:00;17:30;8:30;
+30/11/2026;Bruno;Support;09:00;17:00;7;
+01/12/2026;Chloé;Refonte site;08:30;16:00;6:30;1h15
+02/12/2026;David;Audit énergie;09:00;17:30;7h30;0:45
+03/12/2026;Alice;Refonte site;09:00;18:00;8:00;
+04/12/2026;Bruno;Audit énergie;08:30;18:00;8h30;1h15
+07/12/2026;Chloé;Refonte site;09:00;16:30;6,5;
+08/12/2026;David;Support;08:00;16:45;7h45;
+09/12/2026;Alice;Support;08:30;17:30;8;
+10/12/2026;Bruno;Support;09:00;16:30;6h30;
+11/12/2026;Chloé;Refonte site;09:00;17:45;7:45;
+14/12/2026;David;Audit énergie;09:00;17:45;7h45;0:45
+15/12/2026;Alice;Support;08:30;16:30;7h;1h15
+16/12/2026;Bruno;Audit énergie;08:30;17:30;8;
+17/12/2026;Chloé;Support;09:00;16:30;6h30;0:45
+18/12/2026;David;Refonte site;09:00;17:30;7,5;1h15
+21/12/2026;Alice;Audit énergie;09:00;18:00;8;
+22/12/2026;Bruno;Support;08:30;16:30;7h;0:45
+23/12/2026;Chloé;Audit énergie;08:00;16:30;7:30;1h15
+24/12/2026;David;Audit énergie;08:30;17:15;7h45;

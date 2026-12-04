@@ -388,7 +388,9 @@ def _reader_text(p: Path) -> str:
     if suffix in READERS:
         return READERS[suffix](p)
     if suffix in TEXT_SUFFIXES or not suffix:
-        return p.read_bytes().decode("utf-8", errors="replace")
+        from birds.harness.textcodec import decode_bytes
+
+        return decode_bytes(p.read_bytes())[0]
     if p.with_name(p.name + ".txt").is_file():  # an image: what the vision model read in it
         return p.with_name(p.name + ".txt").read_text(encoding="utf-8")
     raise ValueError("unsupported")

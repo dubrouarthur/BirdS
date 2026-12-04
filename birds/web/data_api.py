@@ -107,4 +107,4 @@ def register(app, guard_request, check_access, api_error) -> None:
         chart["id"] = (
             "q-" + hashlib.sha256(json.dumps(res["query"], sort_keys=True, default=str).encode()).hexdigest()[:10]
         )
-        return {"ok": True, "result": slim_result(res, 200), "chart": chart, "text": explain(res, body.lang)}
+        return {"ok": True, "result": slim_result(res, 200), "chart": chart, "text": explain(res, body.lang, name)}

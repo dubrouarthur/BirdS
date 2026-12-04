@@ -88,17 +88,43 @@ def _v(v, unit, lang):
     return fmt_value(v, unit, lang) if isinstance(v, int | float) else "—"
 
 
-def explain(res: dict, lang: str = "fr") -> str:
+_GENERIC = {"liste", "list", "listes", "export", "exports", "extraction", "donnees", "data", "fichier", "fichiers",
+            "files", "tableau", "tableaux", "tables", "lignes", "rows", "records", "logbook", "releve", "releves",
+            "synthese", "copie", "brouillon", "version", "versions", "details", "detail", "jours",
+            # singular words that end in s or x (« feuille_temps », « prix »)
+            "temps", "prix", "mois", "poids", "fois", "cours", "corps", "repas", "taux", "choix", "voix", "pays",
+            "status", "news", "series", "analysis", "stats"}  # fmt: skip
+
+
+def row_noun(name: str, lang: str = "fr") -> str:
+    """What one row of the file is, read in its name (« Liste-Vols-…csv » -> « vols », « ventes.csv » -> « ventes »),
+    else « lignes ». Only a plural word of the name counts: the name is the user's, never guessed beyond it."""
+    import re
+
+    from birds.harness.analysis.cells import plain
+
+    stem = re.sub(r"\.[A-Za-z0-9]{1,5}$", "", str(name or ""))
+    for w in re.split(r"[^a-z]+", plain(stem)):
+        if len(w) >= 4 and w.endswith(("s", "x")) and not w.endswith(("ss", "us", "is")) and w not in _GENERIC:
+            return w
+    return "rows" if lang == "en" else "lignes"
+
+
+def explain(res: dict, lang: str = "fr", name: str = "") -> str:
     """A short, exact statement of a computed result (used when there is no model, or when the model's numbers do
-    not match the result)."""
+    not match the result). ``name``: the file's name, for what its rows are (« sur 121 vols »)."""
     en = lang == "en"
     unit = res.get("unit") or ""
     rows = res.get("rows") or []
     title = res.get("title") or ""
     kind = res.get("kind")
     if kind == "scalar":
+        noun = row_noun(name, lang)
+        if res["query"].get("agg") == "sum" and unit == "h":  # « Temps Total : 177 h 05 sur 121 vols. »
+            return f"**{title}** : {_v(res.get('scalar'), unit, lang)}" + (
+                f" sur {res.get('n')} {noun}." if not en else f" over {res.get('n')} {noun}.")  # fmt: skip
         return f"**{title}** : {_v(res.get('scalar'), unit, lang)}" + (
-            f" ({res.get('n')} lignes)" if not en else f" ({res.get('n')} rows)"
+            f" ({res.get('n')} {noun})" if not en else f" ({res.get('n')} {noun})"
         )
     if kind == "scatter":
         r = res.get("r")
@@ -165,12 +191,23 @@ def _exact(v, lang: str) -> str:
 
 
 def result_text(res: dict, lang: str = "fr", max_rows: int = 24) -> str:
-    """The result as compact text lines for the model (what it may quote)."""
+    """The result as compact text lines for the model (what it may quote). Hours are written « 177 h 05 », as the
+    reader expects them (never « 177,08 »)."""
     cols = res.get("columns") or []
+    hours = res.get("unit") == "h"
     lines = [" | ".join(str(c) for c in cols)]
+
+    def cell(j: int, v) -> str:
+        if v is None:
+            return "—"
+        if not isinstance(v, int | float) or isinstance(v, bool):
+            return str(v)
+        if hours and j >= 1 and "%" not in str(cols[j] if j < len(cols) else ""):
+            return fmt_value(v, "h", lang)
+        return _exact(v, lang)
+
     for r in (res.get("rows") or [])[:max_rows]:
-        lines.append(" | ".join("—" if v is None else (_exact(v, lang) if isinstance(v, int | float) else str(v))
-                                for v in r))  # fmt: skip
+        lines.append(" | ".join(cell(j, v) for j, v in enumerate(r)))
     more = len(res.get("rows") or []) - max_rows
     if more > 0:
         lines.append(f"… (+{more})")
@@ -178,7 +215,7 @@ def result_text(res: dict, lang: str = "fr", max_rows: int = 24) -> str:
     for k, label in (("total", "total"), ("change_pct", "évolution %" if lang != "en" else "change %"),
                      ("scalar", "valeur" if lang != "en" else "value"), ("r", "r")):  # fmt: skip
         if isinstance(res.get(k), int | float):
-            extra.append(f"{label} = {fmt_value(res[k], '', lang)}")
+            extra.append(f"{label} = {fmt_value(res[k], 'h' if hours and k in ('total', 'scalar') else '', lang)}")
     if res.get("totals"):
         extra.append(" / ".join(fmt_value(x, "", lang) for x in res["totals"] if isinstance(x, int | float)))
     return "\n".join(lines + extra)
@@ -193,8 +230,9 @@ def profile_text(profile: dict, lang: str = "fr") -> str:
         d = f"{c['name']} ({c['type']}{', ' + c['unit'] if c.get('unit') else ''}"
         st = c.get("stats")
         if st:
-            d += f", min {fmt_value(st['min'], '', lang)}, max {fmt_value(st['max'], '', lang)}, " + \
-                ("total" if not en else "sum") + f" {fmt_value(st['sum'], '', lang)}"  # fmt: skip
+            u = "h" if c.get("unit") == "h" else ""  # durations: « total 177 h 05 »
+            d += f", min {fmt_value(st['min'], u, lang)}, max {fmt_value(st['max'], u, lang)}, " + \
+                ("total" if not en else "sum") + f" {fmt_value(st['sum'], u, lang)}"  # fmt: skip
         elif c.get("span"):
             d += f", {c['span']['start']} → {c['span']['end']}"
         elif c.get("top"):

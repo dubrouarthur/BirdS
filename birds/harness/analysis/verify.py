@@ -19,10 +19,27 @@ _SCALE_WORD = {"millions": 1e6, "million": 1e6, "milliards": 1e9, "milliard": 1e
                "thousand": 1e3, "billion": 1e9}  # fmt: skip
 
 
+# a duration: « 177 h 05 », « 177h05 », « 1 h 25 min », « 123:45 » (hours), read as one number of hours
+_DURATION = re.compile(r"(?<![\w.,:])[-\u2212]?(\d{1,3}(?:[ \u00a0\u202f\u2009]\d{3})*|\d+)\s?h\s?([0-5]\d)(?:\s?min\b)?"
+                       r"(?!\d|[,.]\d)|(?<![\w.,:/])(\d{1,6}):([0-5]\d)(?![\d:/])")  # fmt: skip
+
+
+def is_duration(raw: str) -> bool:
+    return bool(_DURATION.fullmatch(raw.strip()))
+
+
 def numbers_in(text: str) -> list[tuple[float, str]]:
-    """(value, as written) of every number in a text. « 1,2 M€ » -> 1 200 000; « 12,5 % » -> 12.5; « 2024 » -> 2024."""
+    """(value, as written) of every number in a text. « 1,2 M€ » -> 1 200 000; « 12,5 % » -> 12.5; « 2024 » -> 2024;
+    « 177 h 05 » -> 177.083 (hours)."""
     out = []
-    for m in _NUM.finditer(text or ""):
+    text = text or ""
+    for m in _DURATION.finditer(text):
+        h, mm = (m.group(1), m.group(2)) if m.group(1) is not None else (m.group(3), m.group(4))
+        v = int(re.sub(r"\D", "", h)) + int(mm) / 60
+        out.append((-v if m.group(0).lstrip()[:1] in "-−" else v, m.group(0).strip()))
+    if out:  # the durations are read: their digits are not read again as two numbers (« 177 » and « 05 »)
+        text = _DURATION.sub(lambda m: " " * len(m.group(0)), text)
+    for m in _NUM.finditer(text):
         raw = m.group(0).strip()
         s = raw.replace(" ", " ").replace(" ", " ").replace(" ", " ").strip()
         scale = 1.0
@@ -59,6 +76,8 @@ def _decimals(raw: str) -> int:
 def _tolerance(value: float, raw: str) -> float:
     """How far a written number may be from the true one: half a unit of its last written digit, or 2 % of it when it
     is scaled (« 1,2 M€ », « 244 k€ »), at least the rounding to a whole number."""
+    if is_duration(raw):
+        return 0.5 / 60 + 1e-6  # to the minute
     d = _decimals(raw)
     tol = 0.5 * 10 ** (-d)
     if re.search(_SCALED, raw):
@@ -77,7 +96,7 @@ _SCALED = r"\d\s?(?:k|K|M|Md|Mds|Mrd|bn|millions?|milliards?|milliers?|thousand|
 
 def _bare(raw: str) -> bool:
     """A number with no unit (%, a currency, a scale) and no decimals: may be a count or a year."""
-    return not re.search(r"[%€$£]", raw) and not re.search(_SCALED, raw) and _decimals(raw) == 0
+    return not re.search(r"[%€$£]", raw) and not re.search(_SCALED, raw) and _decimals(raw) == 0 and not is_duration(raw)
 
 
 def _scale_of(raw: str) -> float:

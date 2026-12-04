@@ -97,7 +97,10 @@ SYNONYMS = [
     {"salaire", "salaires", "salary", "remuneration"},
     {"note", "notes", "score", "scores", "satisfaction", "nps"},
     {"commande", "commandes", "order", "orders"},
+    # durations (« total d'heures de vol » names « Temps Total » or « Durée »)
+    {"heure", "heures", "hour", "hours", "temps", "duree", "durees", "duration", "durations"},
 ]
+_HOUR_WORDS = SYNONYMS[-1]
 _MAIN_MEASURE = re.compile(r"\b(?:ca|chiffre|ventes?|montant|revenue|sales|total|turnover|recettes?|amount)\b")
 _ASK = re.compile(
     r"\b(?:moyen(?:ne)?s?|average|mean|avg|m[ée]dian\w*|totale?s?|somme|cumul\w*|sum|combien|how\s+(?:many|much)|"
@@ -208,6 +211,9 @@ def main_measure(f: Frame) -> Column | None:
     for c in nums:
         if c.unit in ("€", "$", "£", "k€", "M€", "CHF"):
             return c
+    hours = [c for c in nums if c.unit == "h"]
+    if hours:  # a logbook, a timesheet: the total column is at least each of its parts (night, IFR…)
+        return max(hours, key=lambda c: sum(v for v in c.values if v is not None))
     return next((c for c in nums if c.unit != "%"), nums[0])
 
 
@@ -332,6 +338,8 @@ def plan_question(f: Frame, text: str) -> dict | None:
         agg = "mean"
     count = _COUNT.search(text)
     count_col = None
+    if count and set(tokens(count.group(1) or "")) & _HOUR_WORDS and any(c.unit == "h" for c in f.columns):
+        count = None  # « combien d'heures en CDB ? » asks for a sum of hours, never a count of departure times
     if count:
         what = set(tokens(count.group(1) or ""))
         count_col = _named(f, what | words, ("category", "id", "text"))
