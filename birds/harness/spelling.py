@@ -128,3 +128,22 @@ def swap(query: str, asked: str, title: str) -> str:
             first, last = words[k][0], words[k + len(want) - 1][0]
             return "".join(tokens[:first]) + clean + "".join(tokens[last + 1:])
     return ""
+
+
+# the chip « Je cherchais bien « george brassen » » (agent.person_chips) sends this prompt: that turn, the user's
+# spelling is the one searched, never corrected again (review of 04/12/2026)
+_EXACT = re.compile(r"[«\"]\s*([^«»\"]{2,80}?)\s*[»\"][^\n]{0,60}?\b(?:avec\s+cette\s+orthographe\s+exacte|"
+                    r"exact\s+spelling|orthographe\s+exacte)", re.I)  # fmt: skip
+
+
+def exact_request(request: str) -> str:
+    """The name the user asked to search as written (« Cherche « george brassen » sur le web, avec cette orthographe
+    exacte »), or ''."""
+    m = _EXACT.search(str(request or ""))
+    return m.group(1).strip() if m else ""
+
+
+def keeps(request: str, name: str) -> bool:
+    """The user asked for ``name`` with its exact spelling this turn: no correction of it."""
+    exact = exact_request(request)
+    return bool(exact) and fold(exact) == fold(name)

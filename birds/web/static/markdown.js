@@ -195,6 +195,8 @@ function inline(raw, ctx, mode = {}) {
   let text = String(raw).replace(/`([^`\n]+)`/g, (_, code) =>
     keep(codeSpan(code, ctx, mode)),
   );
+  // a citation template's token (« [n] »): hidden while an answer streams only (the server strips the final text)
+  if (ctx.citesPending && text.includes("[")) text = stripPlaceholders(text);
   if (ctx.rich) text = text.replace(RE_MATH_INLINE, (whole, a, b, c, d) => {
     const tex = a ?? b ?? c ?? d;
     // a lone $…$ is math only with TeX inside (x^2, \alpha, a_{n}, a single letter): « 5 $ et 10 $ » stays text
@@ -253,10 +255,6 @@ function inline(raw, ctx, mode = {}) {
     .replace(/(^|[^\w_])__([^_\n]+?)__(?![\w_])/g, "$1<strong>$2</strong>")
     .replace(/(^|[^\w_])_([^_\s][^_\n]*?)_(?![\w_])/g, "$1<em>$2</em>");
 
-  // A citation template's token (« [n] », « [ ] », « [source] ») names no source: never shown, not even while the
-  // answer streams (the server strips it from the final text too: birds/web/citations.py strip_placeholders)
-  if (text.includes("[")) text = text.replace(RE_PLACEHOLDER_CITE, "");
-
   // Citations [n] -> link to the matching entry of the sources list.
   // The badge stays with the word before it and the punctuation after it: the space before it becomes a no-break
   // space and a word joiner (U+2060) follows it, so a narrow screen never starts a line with « ¹. » or « . ».
@@ -278,9 +276,33 @@ function inline(raw, ctx, mode = {}) {
 // ------------------------------------------------------------------ block grammar
 
 const RE_FENCE = /^\s{0,3}(```|~~~)\s*([\w+#-]*)\s*$/;
-// after a word or a punctuation mark only: a list's « [ ] » box at the start of an item and « [x](url) » stay
-const RE_PLACEHOLDER_CITE =
-  /(?:(?<=[^\s[(|-])[  ]{0,2}|(?<=[.,;:!?»”)]))\[\^?(?:[nNkKxX]|[ \u00a0]+|\?+|…|\.{2,3}|n°|r[ée]f\.?|refs?|sources?|citations?|num[ée]ro)\](?!\()/g;
+// _PLACEHOLDER of birds/web/citations.py, letter for letter (tests/test_spelling.py)
+const PH_WORD = String.raw`[0-9A-Za-z\u00C0-\u024F_*%'’)]`;
+const PH_TOKEN =
+  String.raw`\^?n|\?+|#|n°|num[ée]ro|number|r[ée]f[ée]rences?|r[ée]f\.?(?:[ \u00a0]+n[ée]cessaire)?|refs?|` +
+  String.raw`sources?|citations?(?:[ \u00a0]+(?:n[ée]cessaire|needed))?|cite|\d{1,2}[ \u00a0]*[-–][ \u00a0]*n`;
+const RE_PLACEHOLDER_CITE = new RegExp(
+  String.raw`(?:(?<=${PH_WORD})[ \t\u00a0\u202f]{1,2}|(?<=[.!?;»”])[ \t\u00a0\u202f]{0,2}|^[ \t]*)` +
+    String.raw`(?:\[(?:${PH_TOKEN})\](?=$|[\s.,;:!?…»”)\[])|\[[ \u00a0]+\](?=[.!?…]|[ \u00a0]?\[\d))`,
+  "gi",
+);
+const RE_DATA_LINE = /[{}]|"\s*:|\s=\s|==|=>/;
+
+/** Text without citation tokens; the space before one stays when a real mark follows. */
+export function stripPlaceholders(text) {
+  return String(text)
+    .split("\n")
+    .map((line) => {
+      if (!line.includes("[") || RE_DATA_LINE.test(line)) return line;
+      const indent = line.length - line.replace(/^[ \t]+/, "").length;
+      const out = line.replace(RE_PLACEHOLDER_CITE, (whole, offset, all) => {
+        const lead = whole.slice(0, whole.length - whole.replace(/^[ \t  ]+/, "").length);
+        return lead && all[offset + whole.length] === "[" ? lead : "";
+      });
+      return out === line ? line : out.slice(0, indent) + out.slice(indent).replace(/^[ \t]+/, "");
+    })
+    .join("\n");
+}
 const RE_HEADING = /^\s{0,3}(#{1,6})\s+(.+?)\s*#*\s*$/;
 const RE_HR = /^\s{0,3}([-*_])(\s*\1){2,}\s*$/;
 const RE_ITEM = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/;

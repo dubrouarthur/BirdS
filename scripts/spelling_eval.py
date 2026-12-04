@@ -52,15 +52,20 @@ def recorded(w: dict):
             if r is None:
                 raise ToolError("HTTP 404")
             return r
-        if p.netloc.endswith("wikipedia.org") and q.get("list") == "search":
-            return w.get("wpsearch", {}).get(q["srsearch"].lower(), {"query": {"search": []}})
-        if p.netloc.endswith("wikipedia.org") and q.get("titles"):
-            asked = q["titles"].split("|")
+        known = w.get("titles", {})
+        if p.netloc.endswith("wikipedia.org") and q.get("titles") and not q.get("list"):
             if q.get("prop"):  # the Action API's twin of the summary: same answers as the REST one
                 return {"query": {"pages": [{"missing": True}]}}
-            known = w.get("titles", {})
-            pages = [{"title": known[t]} if t in known else {"title": t, "missing": True} for t in asked]
-            return {"query": {"pages": pages}}
+            # the « s » variants asked on their own (the code of f967dd1, measured before / after)
+            return {"query": {"pages": [{"title": known[t]} if t in known else {"title": t, "missing": True}
+                                        for t in q["titles"].split("|")]}}  # fmt: skip
+        if p.netloc.endswith("wikipedia.org") and q.get("list") == "search":
+            out = json.loads(json.dumps(w.get("wpsearch", {}).get(q["srsearch"].lower(), {"query": {"search": []}})))
+            if q.get("titles"):  # the « s » variants, asked in the same request (entity._spelled)
+                out.setdefault("query", {})["pages"] = [
+                    {"title": known[t]} if t in known else {"title": t, "missing": True}
+                    for t in q["titles"].split("|")]  # fmt: skip
+            return out
         if q.get("action") == "wbsearchentities":
             return {"search": w.get("wd", {}).get(q["search"].lower(), [])}
         if q.get("action") == "wbgetentities":
@@ -105,11 +110,22 @@ TOKENS = [  # (answer, what the user must see)
     ("Georges Brassens est un chanteur français [n].", "Georges Brassens est un chanteur français."),
     ("Il est né à Sète [ ].", "Il est né à Sète."),
     ("Selon la source [source], il a écrit 200 chansons.", "Selon la source, il a écrit 200 chansons."),
-    ("Victor Hugo est né en 1802[k].", "Victor Hugo est né en 1802."),
-    ("Un fait [?] et un autre [x].", "Un fait et un autre."),
+    ("Un fait [?] et un autre [N].", "Un fait et un autre."),
     ("Voir la note [réf.].", "Voir la note."),
     ("Marseille compte 870 000 habitants [^n].", "Marseille compte 870 000 habitants."),
-    # kept: a task list, a link, code, a real mark
+    # review of 04/12/2026: capitals, other usual forms, a token at the start of a line, before a real mark
+    ("Il est né à Sète [Source].", "Il est né à Sète."),
+    ("Il est né à Sète [Réf.].", "Il est né à Sète."),
+    ("Il est né à Sète [citation nécessaire].", "Il est né à Sète."),
+    ("Il est né à Sète [réf. nécessaire].", "Il est né à Sète."),
+    ("Il est né à Sète [#].", "Il est né à Sète."),
+    ("Il est né à Sète [N°].", "Il est né à Sète."),
+    ("Il est né à Sète.\n[n] Wikipédia", "Il est né à Sète.\nWikipédia"),
+    ("Il est né [n][1].", "Il est né [1]."),
+    ("[Georges Brassens](https://fr.wikipedia.org/wiki/Georges_Brassens) est né à Sète [n].",
+     "[Georges Brassens](https://fr.wikipedia.org/wiki/Georges_Brassens) est né à Sète."),
+    ("Brassens [1] et Brel [n] et Ferré [2].", "Brassens [1] et Brel et Ferré [2]."),
+    # kept: a task list, a link, code, a real mark, data
     ("- [ ] relire\n- [x] envoyer", "- [ ] relire\n- [x] envoyer"),
     ("1. [ ] premier point", "1. [ ] premier point"),
     ("Voir [x](https://exemple.fr).", "Voir [x](https://exemple.fr)."),
@@ -118,6 +134,22 @@ TOKENS = [  # (answer, what the user must see)
     ("Paris compte 2,1 millions d'habitants [1].", "Paris compte 2,1 millions d'habitants [1]."),
     ('{"summary": "Un texte.", "key_points": []}', '{"summary": "Un texte.", "key_points": []}'),
     ("La liste est vide : [].", "La liste est vide : []."),
+    # kept, review of 04/12/2026: real bracket text (a cut quotation, maths, chemistry, a form, a reference link)
+    ("je suis venu […] et vu", "je suis venu […] et vu"),
+    ("Le signal x[n] vaut 0.", "Le signal x[n] vaut 0."),
+    ("La DFT X[k] = somme.", "La DFT X[k] = somme."),
+    ("Concentration [X] en mol/L", "Concentration [X] en mol/L"),
+    ("Formulaire : Oui [x] Non [ ]", "Formulaire : Oui [x] Non [ ]"),
+    ("Cocher : [ ] Oui", "Cocher : [ ] Oui"),
+    ("Remplissez le champ Nom : [...]", "Remplissez le champ Nom : [...]"),
+    ("Écrire [no] pour refuser", "Écrire [no] pour refuser"),
+    ("tableau a[1-n]", "tableau a[1-n]"),
+    ("Voir [Wikipédia][n]", "Voir [Wikipédia][n]"),
+    ("Victor Hugo est né en 1802[k].", "Victor Hugo est né en 1802[k]."),
+    # kept: JSON or code in the middle of prose
+    ('Voici le JSON : {"key_points": [ ]}', 'Voici le JSON : {"key_points": [ ]}'),
+    ('{"m": ["a", [ ]]}', '{"m": ["a", [ ]]}'),
+    ("m = [n] if ok else [ ]", "m = [n] if ok else [ ]"),
 ]
 
 
@@ -138,6 +170,31 @@ CLARIFY = [  # (request, words that must be there, words that must not)
     ("who was george brassen?", ["era"], ["company", "town"]),
 ]
 
+CLARIFY_MISS = [  # (lang, request, name, the kind of question): a lookup with no card, the question its kind asks
+    ("fr", "c'est quoi l'entreprise Zorbatech ?", "Zorbatech", "company"),
+    ("fr", "où se trouve Trifouillis-les-Oies ?", "Trifouillis-les-Oies", "place"),
+    ("en", "what is the company Zorbatech?", "Zorbatech", "company"),
+    ("fr", "c'est quoi le zorglubisme ?", "zorglubisme", "other"),
+]
+
+
+def clarify_miss_ok(lang: str, request: str, name: str, kind: str) -> bool:
+    """No web for this agent: the lookup's own text asks the question of the kind (« son secteur » for a company)."""
+    from birds.harness import person
+
+    if not hasattr(person, "clarify"):  # before the fix: one sentence for every kind
+        return False
+    ctx = Context(config=Config(workspace=ROOT, audit_file=None), http=None, lang=lang, request=request)
+    ctx.recorded = recorded(world(lang))
+    ctx.search, ctx.web_ok = None, False
+    try:
+        text = OPENDATA_TOOLS["lookup_entity"]({"name": name}, ctx)
+    except Exception:  # noqa: BLE001 - a crash is a failed case
+        return False
+    info = ctx.step_info or {}
+    want = person.clarify(request, lang, False, kind)
+    return info.get("found") == 0 and info.get("kind", kind) == kind and want in text
+
 
 def clarify_ok(request: str, must: list[str], never: list[str]) -> bool:
     from birds.harness import person
@@ -157,8 +214,9 @@ def main() -> int:
     data = json.loads(FIXTURE.read_text(encoding="utf-8"))
     out = {}
     fails = []
-    yes = [c for c in data["cases"] if c["expect"] == "card" and c.get("corrected")]
-    no = [c for c in data["cases"] if not (c["expect"] == "card" and c.get("corrected"))]
+    cases = [c for c in data["cases"] if not c.get("risk")]
+    yes = [c for c in cases if c["expect"] == "card" and c.get("corrected")]
+    no = [c for c in cases if not (c["expect"] == "card" and c.get("corrected"))]
     for name, group in (("lookup_corrected", yes), ("lookup_kept", no)):
         n = 0
         for c in group:
@@ -173,8 +231,16 @@ def main() -> int:
     c = sum(clarify_ok(*x) for x in CLARIFY)
     fails += [f"[clarify] {x[0]!r}" for x in CLARIFY if not clarify_ok(*x)]
     out["clarify"] = [c, len(CLARIFY)]
+    c = sum(clarify_miss_ok(*x) for x in CLARIFY_MISS)
+    fails += [f"[clarify_miss] {x[1]!r}" for x in CLARIFY_MISS if not clarify_miss_ok(*x)]
+    out["clarify_miss"] = [c, len(CLARIFY_MISS)]
+    # accepted risk (measured, not scored): a near-celebrity name with no context gets the celebrity's card, said
+    # corrected, with the « Je cherchais bien … » chip (« Jean Gabain », « Michel Platine », « Tom Hank »)
+    risk = [c for c in data["cases"] if c.get("risk")]
+    shown = sum(1 for c in risk if lookup_ok(c)[0])
     total = [sum(v[0] for v in out.values()), sum(v[1] for v in out.values())]
     out["total"] = total
+    out["accepted_risk_card_shown"] = [shown, len(risk)]
     if "--json" in sys.argv:
         print(json.dumps(out))
     else:

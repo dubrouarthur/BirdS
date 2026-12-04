@@ -1,5 +1,5 @@
 {
- "_note": "Réponses Wikipédia (REST page/summary, action=query list=search / titles) et Wikidata (wbgetentities) reconstituées au format des API pour les tests hors ligne (réseau fermé dans le bac à sable) ; sitelinks : nombre d'éditions de Wikipédia, ordre de grandeur réel (Brassens, Hugo, Einstein, Macron ≥ 60), homonymes fictifs (Q9000xx).",
+ "_note": "Réponses Wikipédia (REST page/summary, action=query list=search / titles) et Wikidata (wbgetentities) reconstituées au format des API pour les tests hors ligne (réseau fermé dans le bac à sable) ; sitelinks : nombre d'éditions de Wikipédia, ordre de grandeur réel (Brassens, Hugo, Einstein, Macron ≥ 60), homonymes fictifs (Q9000xx). Ajouts du 04/12 (revue) : Jean Gabin, Michel Platini, Tom Hanks et « Lydia » ont des identifiants fictifs (Q9001xx) ; leurs nombres de sitelinks sont des ordres de grandeur.",
  "ent": {
   "Q41380": {
    "id": "Q41380",
@@ -2467,6 +2467,1220 @@
      "title": "Category:Marie Curie"
     }
    }
+  },
+  "Q900101": {
+   "id": "Q900101",
+   "labels": {
+    "fr": {
+     "value": "Jean Gabin"
+    },
+    "en": {
+     "value": "Jean Gabin"
+    }
+   },
+   "descriptions": {
+    "fr": {
+     "value": "acteur français"
+    }
+   },
+   "claims": {
+    "P31": [
+     {
+      "rank": "normal",
+      "mainsnak": {
+       "datavalue": {
+        "value": {
+         "id": "Q5"
+        }
+       }
+      }
+     }
+    ],
+    "P570": [
+     {
+      "rank": "normal",
+      "mainsnak": {
+       "datavalue": {
+        "value": {
+         "time": "+1976-11-15T00:00:00Z",
+         "precision": 11
+        }
+       }
+      }
+     }
+    ]
+   },
+   "sitelinks": {
+    "aawiki": {
+     "site": "aawiki",
+     "title": "Jean Gabin"
+    },
+    "abwiki": {
+     "site": "abwiki",
+     "title": "Jean Gabin"
+    },
+    "acwiki": {
+     "site": "acwiki",
+     "title": "Jean Gabin"
+    },
+    "adwiki": {
+     "site": "adwiki",
+     "title": "Jean Gabin"
+    },
+    "aewiki": {
+     "site": "aewiki",
+     "title": "Jean Gabin"
+    },
+    "afwiki": {
+     "site": "afwiki",
+     "title": "Jean Gabin"
+    },
+    "agwiki": {
+     "site": "agwiki",
+     "title": "Jean Gabin"
+    },
+    "ahwiki": {
+     "site": "ahwiki",
+     "title": "Jean Gabin"
+    },
+    "aiwiki": {
+     "site": "aiwiki",
+     "title": "Jean Gabin"
+    },
+    "ajwiki": {
+     "site": "ajwiki",
+     "title": "Jean Gabin"
+    },
+    "akwiki": {
+     "site": "akwiki",
+     "title": "Jean Gabin"
+    },
+    "alwiki": {
+     "site": "alwiki",
+     "title": "Jean Gabin"
+    },
+    "amwiki": {
+     "site": "amwiki",
+     "title": "Jean Gabin"
+    },
+    "anwiki": {
+     "site": "anwiki",
+     "title": "Jean Gabin"
+    },
+    "aowiki": {
+     "site": "aowiki",
+     "title": "Jean Gabin"
+    },
+    "apwiki": {
+     "site": "apwiki",
+     "title": "Jean Gabin"
+    },
+    "aqwiki": {
+     "site": "aqwiki",
+     "title": "Jean Gabin"
+    },
+    "arwiki": {
+     "site": "arwiki",
+     "title": "Jean Gabin"
+    },
+    "aswiki": {
+     "site": "aswiki",
+     "title": "Jean Gabin"
+    },
+    "atwiki": {
+     "site": "atwiki",
+     "title": "Jean Gabin"
+    },
+    "auwiki": {
+     "site": "auwiki",
+     "title": "Jean Gabin"
+    },
+    "avwiki": {
+     "site": "avwiki",
+     "title": "Jean Gabin"
+    },
+    "awwiki": {
+     "site": "awwiki",
+     "title": "Jean Gabin"
+    },
+    "axwiki": {
+     "site": "axwiki",
+     "title": "Jean Gabin"
+    },
+    "aywiki": {
+     "site": "aywiki",
+     "title": "Jean Gabin"
+    },
+    "azwiki": {
+     "site": "azwiki",
+     "title": "Jean Gabin"
+    },
+    "bawiki": {
+     "site": "bawiki",
+     "title": "Jean Gabin"
+    },
+    "bbwiki": {
+     "site": "bbwiki",
+     "title": "Jean Gabin"
+    },
+    "bcwiki": {
+     "site": "bcwiki",
+     "title": "Jean Gabin"
+    },
+    "bdwiki": {
+     "site": "bdwiki",
+     "title": "Jean Gabin"
+    },
+    "bewiki": {
+     "site": "bewiki",
+     "title": "Jean Gabin"
+    },
+    "bfwiki": {
+     "site": "bfwiki",
+     "title": "Jean Gabin"
+    },
+    "bgwiki": {
+     "site": "bgwiki",
+     "title": "Jean Gabin"
+    },
+    "bhwiki": {
+     "site": "bhwiki",
+     "title": "Jean Gabin"
+    },
+    "biwiki": {
+     "site": "biwiki",
+     "title": "Jean Gabin"
+    },
+    "bjwiki": {
+     "site": "bjwiki",
+     "title": "Jean Gabin"
+    },
+    "bkwiki": {
+     "site": "bkwiki",
+     "title": "Jean Gabin"
+    },
+    "blwiki": {
+     "site": "blwiki",
+     "title": "Jean Gabin"
+    },
+    "bmwiki": {
+     "site": "bmwiki",
+     "title": "Jean Gabin"
+    },
+    "bnwiki": {
+     "site": "bnwiki",
+     "title": "Jean Gabin"
+    },
+    "bowiki": {
+     "site": "bowiki",
+     "title": "Jean Gabin"
+    },
+    "bpwiki": {
+     "site": "bpwiki",
+     "title": "Jean Gabin"
+    },
+    "bqwiki": {
+     "site": "bqwiki",
+     "title": "Jean Gabin"
+    },
+    "brwiki": {
+     "site": "brwiki",
+     "title": "Jean Gabin"
+    },
+    "bswiki": {
+     "site": "bswiki",
+     "title": "Jean Gabin"
+    },
+    "frwiki": {
+     "site": "frwiki",
+     "title": "Jean Gabin"
+    }
+   }
+  },
+  "Q900102": {
+   "id": "Q900102",
+   "labels": {
+    "fr": {
+     "value": "Michel Platini"
+    },
+    "en": {
+     "value": "Michel Platini"
+    }
+   },
+   "descriptions": {
+    "fr": {
+     "value": "footballeur français"
+    }
+   },
+   "claims": {
+    "P31": [
+     {
+      "rank": "normal",
+      "mainsnak": {
+       "datavalue": {
+        "value": {
+         "id": "Q5"
+        }
+       }
+      }
+     }
+    ]
+   },
+   "sitelinks": {
+    "aawiki": {
+     "site": "aawiki",
+     "title": "Michel Platini"
+    },
+    "abwiki": {
+     "site": "abwiki",
+     "title": "Michel Platini"
+    },
+    "acwiki": {
+     "site": "acwiki",
+     "title": "Michel Platini"
+    },
+    "adwiki": {
+     "site": "adwiki",
+     "title": "Michel Platini"
+    },
+    "aewiki": {
+     "site": "aewiki",
+     "title": "Michel Platini"
+    },
+    "afwiki": {
+     "site": "afwiki",
+     "title": "Michel Platini"
+    },
+    "agwiki": {
+     "site": "agwiki",
+     "title": "Michel Platini"
+    },
+    "ahwiki": {
+     "site": "ahwiki",
+     "title": "Michel Platini"
+    },
+    "aiwiki": {
+     "site": "aiwiki",
+     "title": "Michel Platini"
+    },
+    "ajwiki": {
+     "site": "ajwiki",
+     "title": "Michel Platini"
+    },
+    "akwiki": {
+     "site": "akwiki",
+     "title": "Michel Platini"
+    },
+    "alwiki": {
+     "site": "alwiki",
+     "title": "Michel Platini"
+    },
+    "amwiki": {
+     "site": "amwiki",
+     "title": "Michel Platini"
+    },
+    "anwiki": {
+     "site": "anwiki",
+     "title": "Michel Platini"
+    },
+    "aowiki": {
+     "site": "aowiki",
+     "title": "Michel Platini"
+    },
+    "apwiki": {
+     "site": "apwiki",
+     "title": "Michel Platini"
+    },
+    "aqwiki": {
+     "site": "aqwiki",
+     "title": "Michel Platini"
+    },
+    "arwiki": {
+     "site": "arwiki",
+     "title": "Michel Platini"
+    },
+    "aswiki": {
+     "site": "aswiki",
+     "title": "Michel Platini"
+    },
+    "atwiki": {
+     "site": "atwiki",
+     "title": "Michel Platini"
+    },
+    "auwiki": {
+     "site": "auwiki",
+     "title": "Michel Platini"
+    },
+    "avwiki": {
+     "site": "avwiki",
+     "title": "Michel Platini"
+    },
+    "awwiki": {
+     "site": "awwiki",
+     "title": "Michel Platini"
+    },
+    "axwiki": {
+     "site": "axwiki",
+     "title": "Michel Platini"
+    },
+    "aywiki": {
+     "site": "aywiki",
+     "title": "Michel Platini"
+    },
+    "azwiki": {
+     "site": "azwiki",
+     "title": "Michel Platini"
+    },
+    "bawiki": {
+     "site": "bawiki",
+     "title": "Michel Platini"
+    },
+    "bbwiki": {
+     "site": "bbwiki",
+     "title": "Michel Platini"
+    },
+    "bcwiki": {
+     "site": "bcwiki",
+     "title": "Michel Platini"
+    },
+    "bdwiki": {
+     "site": "bdwiki",
+     "title": "Michel Platini"
+    },
+    "bewiki": {
+     "site": "bewiki",
+     "title": "Michel Platini"
+    },
+    "bfwiki": {
+     "site": "bfwiki",
+     "title": "Michel Platini"
+    },
+    "bgwiki": {
+     "site": "bgwiki",
+     "title": "Michel Platini"
+    },
+    "bhwiki": {
+     "site": "bhwiki",
+     "title": "Michel Platini"
+    },
+    "biwiki": {
+     "site": "biwiki",
+     "title": "Michel Platini"
+    },
+    "bjwiki": {
+     "site": "bjwiki",
+     "title": "Michel Platini"
+    },
+    "bkwiki": {
+     "site": "bkwiki",
+     "title": "Michel Platini"
+    },
+    "blwiki": {
+     "site": "blwiki",
+     "title": "Michel Platini"
+    },
+    "bmwiki": {
+     "site": "bmwiki",
+     "title": "Michel Platini"
+    },
+    "bnwiki": {
+     "site": "bnwiki",
+     "title": "Michel Platini"
+    },
+    "bowiki": {
+     "site": "bowiki",
+     "title": "Michel Platini"
+    },
+    "bpwiki": {
+     "site": "bpwiki",
+     "title": "Michel Platini"
+    },
+    "bqwiki": {
+     "site": "bqwiki",
+     "title": "Michel Platini"
+    },
+    "brwiki": {
+     "site": "brwiki",
+     "title": "Michel Platini"
+    },
+    "bswiki": {
+     "site": "bswiki",
+     "title": "Michel Platini"
+    },
+    "btwiki": {
+     "site": "btwiki",
+     "title": "Michel Platini"
+    },
+    "buwiki": {
+     "site": "buwiki",
+     "title": "Michel Platini"
+    },
+    "bvwiki": {
+     "site": "bvwiki",
+     "title": "Michel Platini"
+    },
+    "bwwiki": {
+     "site": "bwwiki",
+     "title": "Michel Platini"
+    },
+    "bxwiki": {
+     "site": "bxwiki",
+     "title": "Michel Platini"
+    },
+    "bywiki": {
+     "site": "bywiki",
+     "title": "Michel Platini"
+    },
+    "bzwiki": {
+     "site": "bzwiki",
+     "title": "Michel Platini"
+    },
+    "cawiki": {
+     "site": "cawiki",
+     "title": "Michel Platini"
+    },
+    "cbwiki": {
+     "site": "cbwiki",
+     "title": "Michel Platini"
+    },
+    "ccwiki": {
+     "site": "ccwiki",
+     "title": "Michel Platini"
+    },
+    "cdwiki": {
+     "site": "cdwiki",
+     "title": "Michel Platini"
+    },
+    "cewiki": {
+     "site": "cewiki",
+     "title": "Michel Platini"
+    },
+    "cfwiki": {
+     "site": "cfwiki",
+     "title": "Michel Platini"
+    },
+    "cgwiki": {
+     "site": "cgwiki",
+     "title": "Michel Platini"
+    },
+    "chwiki": {
+     "site": "chwiki",
+     "title": "Michel Platini"
+    },
+    "frwiki": {
+     "site": "frwiki",
+     "title": "Michel Platini"
+    }
+   }
+  },
+  "Q900103": {
+   "id": "Q900103",
+   "labels": {
+    "en": {
+     "value": "Tom Hanks"
+    }
+   },
+   "descriptions": {
+    "en": {
+     "value": "American actor"
+    }
+   },
+   "claims": {
+    "P31": [
+     {
+      "rank": "normal",
+      "mainsnak": {
+       "datavalue": {
+        "value": {
+         "id": "Q5"
+        }
+       }
+      }
+     }
+    ]
+   },
+   "sitelinks": {
+    "aawiki": {
+     "site": "aawiki",
+     "title": "Tom Hanks"
+    },
+    "abwiki": {
+     "site": "abwiki",
+     "title": "Tom Hanks"
+    },
+    "acwiki": {
+     "site": "acwiki",
+     "title": "Tom Hanks"
+    },
+    "adwiki": {
+     "site": "adwiki",
+     "title": "Tom Hanks"
+    },
+    "aewiki": {
+     "site": "aewiki",
+     "title": "Tom Hanks"
+    },
+    "afwiki": {
+     "site": "afwiki",
+     "title": "Tom Hanks"
+    },
+    "agwiki": {
+     "site": "agwiki",
+     "title": "Tom Hanks"
+    },
+    "ahwiki": {
+     "site": "ahwiki",
+     "title": "Tom Hanks"
+    },
+    "aiwiki": {
+     "site": "aiwiki",
+     "title": "Tom Hanks"
+    },
+    "ajwiki": {
+     "site": "ajwiki",
+     "title": "Tom Hanks"
+    },
+    "akwiki": {
+     "site": "akwiki",
+     "title": "Tom Hanks"
+    },
+    "alwiki": {
+     "site": "alwiki",
+     "title": "Tom Hanks"
+    },
+    "amwiki": {
+     "site": "amwiki",
+     "title": "Tom Hanks"
+    },
+    "anwiki": {
+     "site": "anwiki",
+     "title": "Tom Hanks"
+    },
+    "aowiki": {
+     "site": "aowiki",
+     "title": "Tom Hanks"
+    },
+    "apwiki": {
+     "site": "apwiki",
+     "title": "Tom Hanks"
+    },
+    "aqwiki": {
+     "site": "aqwiki",
+     "title": "Tom Hanks"
+    },
+    "arwiki": {
+     "site": "arwiki",
+     "title": "Tom Hanks"
+    },
+    "aswiki": {
+     "site": "aswiki",
+     "title": "Tom Hanks"
+    },
+    "atwiki": {
+     "site": "atwiki",
+     "title": "Tom Hanks"
+    },
+    "auwiki": {
+     "site": "auwiki",
+     "title": "Tom Hanks"
+    },
+    "avwiki": {
+     "site": "avwiki",
+     "title": "Tom Hanks"
+    },
+    "awwiki": {
+     "site": "awwiki",
+     "title": "Tom Hanks"
+    },
+    "axwiki": {
+     "site": "axwiki",
+     "title": "Tom Hanks"
+    },
+    "aywiki": {
+     "site": "aywiki",
+     "title": "Tom Hanks"
+    },
+    "azwiki": {
+     "site": "azwiki",
+     "title": "Tom Hanks"
+    },
+    "bawiki": {
+     "site": "bawiki",
+     "title": "Tom Hanks"
+    },
+    "bbwiki": {
+     "site": "bbwiki",
+     "title": "Tom Hanks"
+    },
+    "bcwiki": {
+     "site": "bcwiki",
+     "title": "Tom Hanks"
+    },
+    "bdwiki": {
+     "site": "bdwiki",
+     "title": "Tom Hanks"
+    },
+    "bewiki": {
+     "site": "bewiki",
+     "title": "Tom Hanks"
+    },
+    "bfwiki": {
+     "site": "bfwiki",
+     "title": "Tom Hanks"
+    },
+    "bgwiki": {
+     "site": "bgwiki",
+     "title": "Tom Hanks"
+    },
+    "bhwiki": {
+     "site": "bhwiki",
+     "title": "Tom Hanks"
+    },
+    "biwiki": {
+     "site": "biwiki",
+     "title": "Tom Hanks"
+    },
+    "bjwiki": {
+     "site": "bjwiki",
+     "title": "Tom Hanks"
+    },
+    "bkwiki": {
+     "site": "bkwiki",
+     "title": "Tom Hanks"
+    },
+    "blwiki": {
+     "site": "blwiki",
+     "title": "Tom Hanks"
+    },
+    "bmwiki": {
+     "site": "bmwiki",
+     "title": "Tom Hanks"
+    },
+    "bnwiki": {
+     "site": "bnwiki",
+     "title": "Tom Hanks"
+    },
+    "bowiki": {
+     "site": "bowiki",
+     "title": "Tom Hanks"
+    },
+    "bpwiki": {
+     "site": "bpwiki",
+     "title": "Tom Hanks"
+    },
+    "bqwiki": {
+     "site": "bqwiki",
+     "title": "Tom Hanks"
+    },
+    "brwiki": {
+     "site": "brwiki",
+     "title": "Tom Hanks"
+    },
+    "bswiki": {
+     "site": "bswiki",
+     "title": "Tom Hanks"
+    },
+    "btwiki": {
+     "site": "btwiki",
+     "title": "Tom Hanks"
+    },
+    "buwiki": {
+     "site": "buwiki",
+     "title": "Tom Hanks"
+    },
+    "bvwiki": {
+     "site": "bvwiki",
+     "title": "Tom Hanks"
+    },
+    "bwwiki": {
+     "site": "bwwiki",
+     "title": "Tom Hanks"
+    },
+    "bxwiki": {
+     "site": "bxwiki",
+     "title": "Tom Hanks"
+    },
+    "bywiki": {
+     "site": "bywiki",
+     "title": "Tom Hanks"
+    },
+    "bzwiki": {
+     "site": "bzwiki",
+     "title": "Tom Hanks"
+    },
+    "cawiki": {
+     "site": "cawiki",
+     "title": "Tom Hanks"
+    },
+    "cbwiki": {
+     "site": "cbwiki",
+     "title": "Tom Hanks"
+    },
+    "ccwiki": {
+     "site": "ccwiki",
+     "title": "Tom Hanks"
+    },
+    "cdwiki": {
+     "site": "cdwiki",
+     "title": "Tom Hanks"
+    },
+    "cewiki": {
+     "site": "cewiki",
+     "title": "Tom Hanks"
+    },
+    "cfwiki": {
+     "site": "cfwiki",
+     "title": "Tom Hanks"
+    },
+    "cgwiki": {
+     "site": "cgwiki",
+     "title": "Tom Hanks"
+    },
+    "chwiki": {
+     "site": "chwiki",
+     "title": "Tom Hanks"
+    },
+    "ciwiki": {
+     "site": "ciwiki",
+     "title": "Tom Hanks"
+    },
+    "cjwiki": {
+     "site": "cjwiki",
+     "title": "Tom Hanks"
+    },
+    "ckwiki": {
+     "site": "ckwiki",
+     "title": "Tom Hanks"
+    },
+    "clwiki": {
+     "site": "clwiki",
+     "title": "Tom Hanks"
+    },
+    "cmwiki": {
+     "site": "cmwiki",
+     "title": "Tom Hanks"
+    },
+    "cnwiki": {
+     "site": "cnwiki",
+     "title": "Tom Hanks"
+    },
+    "cowiki": {
+     "site": "cowiki",
+     "title": "Tom Hanks"
+    },
+    "cpwiki": {
+     "site": "cpwiki",
+     "title": "Tom Hanks"
+    },
+    "cqwiki": {
+     "site": "cqwiki",
+     "title": "Tom Hanks"
+    },
+    "crwiki": {
+     "site": "crwiki",
+     "title": "Tom Hanks"
+    },
+    "cswiki": {
+     "site": "cswiki",
+     "title": "Tom Hanks"
+    },
+    "ctwiki": {
+     "site": "ctwiki",
+     "title": "Tom Hanks"
+    },
+    "cuwiki": {
+     "site": "cuwiki",
+     "title": "Tom Hanks"
+    },
+    "cvwiki": {
+     "site": "cvwiki",
+     "title": "Tom Hanks"
+    },
+    "cwwiki": {
+     "site": "cwwiki",
+     "title": "Tom Hanks"
+    },
+    "cxwiki": {
+     "site": "cxwiki",
+     "title": "Tom Hanks"
+    },
+    "cywiki": {
+     "site": "cywiki",
+     "title": "Tom Hanks"
+    },
+    "czwiki": {
+     "site": "czwiki",
+     "title": "Tom Hanks"
+    },
+    "dawiki": {
+     "site": "dawiki",
+     "title": "Tom Hanks"
+    },
+    "dbwiki": {
+     "site": "dbwiki",
+     "title": "Tom Hanks"
+    },
+    "dcwiki": {
+     "site": "dcwiki",
+     "title": "Tom Hanks"
+    },
+    "ddwiki": {
+     "site": "ddwiki",
+     "title": "Tom Hanks"
+    },
+    "dewiki": {
+     "site": "dewiki",
+     "title": "Tom Hanks"
+    },
+    "dfwiki": {
+     "site": "dfwiki",
+     "title": "Tom Hanks"
+    },
+    "dgwiki": {
+     "site": "dgwiki",
+     "title": "Tom Hanks"
+    },
+    "dhwiki": {
+     "site": "dhwiki",
+     "title": "Tom Hanks"
+    },
+    "diwiki": {
+     "site": "diwiki",
+     "title": "Tom Hanks"
+    },
+    "djwiki": {
+     "site": "djwiki",
+     "title": "Tom Hanks"
+    },
+    "dkwiki": {
+     "site": "dkwiki",
+     "title": "Tom Hanks"
+    },
+    "dlwiki": {
+     "site": "dlwiki",
+     "title": "Tom Hanks"
+    },
+    "enwiki": {
+     "site": "enwiki",
+     "title": "Tom Hanks"
+    }
+   }
+  },
+  "Q900104": {
+   "id": "Q900104",
+   "labels": {
+    "fr": {
+     "value": "Lydia"
+    },
+    "en": {
+     "value": "Lydia"
+    }
+   },
+   "descriptions": {
+    "fr": {
+     "value": "royaume antique d'Asie Mineure"
+    }
+   },
+   "claims": {
+    "P31": [
+     {
+      "rank": "normal",
+      "mainsnak": {
+       "datavalue": {
+        "value": {
+         "id": "Q3024240"
+        }
+       }
+      }
+     }
+    ]
+   },
+   "sitelinks": {
+    "aawiki": {
+     "site": "aawiki",
+     "title": "Lydia"
+    },
+    "abwiki": {
+     "site": "abwiki",
+     "title": "Lydia"
+    },
+    "acwiki": {
+     "site": "acwiki",
+     "title": "Lydia"
+    },
+    "adwiki": {
+     "site": "adwiki",
+     "title": "Lydia"
+    },
+    "aewiki": {
+     "site": "aewiki",
+     "title": "Lydia"
+    },
+    "afwiki": {
+     "site": "afwiki",
+     "title": "Lydia"
+    },
+    "agwiki": {
+     "site": "agwiki",
+     "title": "Lydia"
+    },
+    "ahwiki": {
+     "site": "ahwiki",
+     "title": "Lydia"
+    },
+    "aiwiki": {
+     "site": "aiwiki",
+     "title": "Lydia"
+    },
+    "ajwiki": {
+     "site": "ajwiki",
+     "title": "Lydia"
+    },
+    "akwiki": {
+     "site": "akwiki",
+     "title": "Lydia"
+    },
+    "alwiki": {
+     "site": "alwiki",
+     "title": "Lydia"
+    },
+    "amwiki": {
+     "site": "amwiki",
+     "title": "Lydia"
+    },
+    "anwiki": {
+     "site": "anwiki",
+     "title": "Lydia"
+    },
+    "aowiki": {
+     "site": "aowiki",
+     "title": "Lydia"
+    },
+    "apwiki": {
+     "site": "apwiki",
+     "title": "Lydia"
+    },
+    "aqwiki": {
+     "site": "aqwiki",
+     "title": "Lydia"
+    },
+    "arwiki": {
+     "site": "arwiki",
+     "title": "Lydia"
+    },
+    "aswiki": {
+     "site": "aswiki",
+     "title": "Lydia"
+    },
+    "atwiki": {
+     "site": "atwiki",
+     "title": "Lydia"
+    },
+    "auwiki": {
+     "site": "auwiki",
+     "title": "Lydia"
+    },
+    "avwiki": {
+     "site": "avwiki",
+     "title": "Lydia"
+    },
+    "awwiki": {
+     "site": "awwiki",
+     "title": "Lydia"
+    },
+    "axwiki": {
+     "site": "axwiki",
+     "title": "Lydia"
+    },
+    "aywiki": {
+     "site": "aywiki",
+     "title": "Lydia"
+    },
+    "azwiki": {
+     "site": "azwiki",
+     "title": "Lydia"
+    },
+    "bawiki": {
+     "site": "bawiki",
+     "title": "Lydia"
+    },
+    "bbwiki": {
+     "site": "bbwiki",
+     "title": "Lydia"
+    },
+    "bcwiki": {
+     "site": "bcwiki",
+     "title": "Lydia"
+    },
+    "bdwiki": {
+     "site": "bdwiki",
+     "title": "Lydia"
+    },
+    "bewiki": {
+     "site": "bewiki",
+     "title": "Lydia"
+    },
+    "bfwiki": {
+     "site": "bfwiki",
+     "title": "Lydia"
+    },
+    "bgwiki": {
+     "site": "bgwiki",
+     "title": "Lydia"
+    },
+    "bhwiki": {
+     "site": "bhwiki",
+     "title": "Lydia"
+    },
+    "biwiki": {
+     "site": "biwiki",
+     "title": "Lydia"
+    },
+    "bjwiki": {
+     "site": "bjwiki",
+     "title": "Lydia"
+    },
+    "bkwiki": {
+     "site": "bkwiki",
+     "title": "Lydia"
+    },
+    "blwiki": {
+     "site": "blwiki",
+     "title": "Lydia"
+    },
+    "bmwiki": {
+     "site": "bmwiki",
+     "title": "Lydia"
+    },
+    "bnwiki": {
+     "site": "bnwiki",
+     "title": "Lydia"
+    },
+    "bowiki": {
+     "site": "bowiki",
+     "title": "Lydia"
+    },
+    "bpwiki": {
+     "site": "bpwiki",
+     "title": "Lydia"
+    },
+    "bqwiki": {
+     "site": "bqwiki",
+     "title": "Lydia"
+    },
+    "brwiki": {
+     "site": "brwiki",
+     "title": "Lydia"
+    },
+    "bswiki": {
+     "site": "bswiki",
+     "title": "Lydia"
+    },
+    "btwiki": {
+     "site": "btwiki",
+     "title": "Lydia"
+    },
+    "buwiki": {
+     "site": "buwiki",
+     "title": "Lydia"
+    },
+    "bvwiki": {
+     "site": "bvwiki",
+     "title": "Lydia"
+    },
+    "bwwiki": {
+     "site": "bwwiki",
+     "title": "Lydia"
+    },
+    "bxwiki": {
+     "site": "bxwiki",
+     "title": "Lydia"
+    },
+    "bywiki": {
+     "site": "bywiki",
+     "title": "Lydia"
+    },
+    "bzwiki": {
+     "site": "bzwiki",
+     "title": "Lydia"
+    },
+    "cawiki": {
+     "site": "cawiki",
+     "title": "Lydia"
+    },
+    "cbwiki": {
+     "site": "cbwiki",
+     "title": "Lydia"
+    },
+    "ccwiki": {
+     "site": "ccwiki",
+     "title": "Lydia"
+    },
+    "cdwiki": {
+     "site": "cdwiki",
+     "title": "Lydia"
+    },
+    "cewiki": {
+     "site": "cewiki",
+     "title": "Lydia"
+    },
+    "cfwiki": {
+     "site": "cfwiki",
+     "title": "Lydia"
+    },
+    "cgwiki": {
+     "site": "cgwiki",
+     "title": "Lydia"
+    },
+    "chwiki": {
+     "site": "chwiki",
+     "title": "Lydia"
+    },
+    "ciwiki": {
+     "site": "ciwiki",
+     "title": "Lydia"
+    },
+    "cjwiki": {
+     "site": "cjwiki",
+     "title": "Lydia"
+    },
+    "ckwiki": {
+     "site": "ckwiki",
+     "title": "Lydia"
+    },
+    "clwiki": {
+     "site": "clwiki",
+     "title": "Lydia"
+    },
+    "cmwiki": {
+     "site": "cmwiki",
+     "title": "Lydia"
+    },
+    "cnwiki": {
+     "site": "cnwiki",
+     "title": "Lydia"
+    },
+    "cowiki": {
+     "site": "cowiki",
+     "title": "Lydia"
+    },
+    "cpwiki": {
+     "site": "cpwiki",
+     "title": "Lydia"
+    },
+    "cqwiki": {
+     "site": "cqwiki",
+     "title": "Lydia"
+    },
+    "crwiki": {
+     "site": "crwiki",
+     "title": "Lydia"
+    },
+    "frwiki": {
+     "site": "frwiki",
+     "title": "Lydia"
+    }
+   }
   }
  },
  "fr": {
@@ -2612,6 +3826,42 @@
     "content_urls": {
      "desktop": {
       "page": "https://fr.wikipedia.org/wiki/Marie_Curie"
+     }
+    }
+   },
+   "jean gabin": {
+    "title": "Jean Gabin",
+    "description": "acteur français",
+    "extract": "Jean Gabin est un acteur français, né en 1904 et mort en 1976.",
+    "wikibase_item": "Q900101",
+    "type": "standard",
+    "content_urls": {
+     "desktop": {
+      "page": "https://fr.wikipedia.org/wiki/Jean_Gabin"
+     }
+    }
+   },
+   "michel platini": {
+    "title": "Michel Platini",
+    "description": "footballeur français",
+    "extract": "Michel Platini est un footballeur français, né en 1955.",
+    "wikibase_item": "Q900102",
+    "type": "standard",
+    "content_urls": {
+     "desktop": {
+      "page": "https://fr.wikipedia.org/wiki/Michel_Platini"
+     }
+    }
+   },
+   "lydia": {
+    "title": "Lydia",
+    "description": "royaume antique d'Asie Mineure",
+    "extract": "La Lydia est un royaume antique d'Asie Mineure, capitale Sardes.",
+    "wikibase_item": "Q900104",
+    "type": "standard",
+    "content_urls": {
+     "desktop": {
+      "page": "https://fr.wikipedia.org/wiki/Lydia"
      }
     }
    }
@@ -2789,12 +4039,47 @@
      },
      "search": []
     }
+   },
+   "jean gabain": {
+    "query": {
+     "searchinfo": {
+      "totalhits": 0,
+      "suggestion": "jean gabin"
+     },
+     "search": [
+      {
+       "title": "Jean Gabin"
+      }
+     ]
+    }
+   },
+   "michel platine": {
+    "query": {
+     "searchinfo": {
+      "totalhits": 0,
+      "suggestion": "michel platini"
+     },
+     "search": [
+      {
+       "title": "Michel Platini"
+      }
+     ]
+    }
+   },
+   "lydias": {
+    "query": {
+     "searchinfo": {
+      "totalhits": 0
+     },
+     "search": []
+    }
    }
   },
   "titles": {
    "Georges Brassens": "Georges Brassens",
    "Victor Hugo": "Victor Hugo",
-   "Marseille": "Marseille"
+   "Marseille": "Marseille",
+   "Lydia": "Lydia"
   },
   "wd": {}
  },
@@ -2809,6 +4094,18 @@
     "content_urls": {
      "desktop": {
       "page": "https://en.wikipedia.org/wiki/Georges_Brassens"
+     }
+    }
+   },
+   "tom hanks": {
+    "title": "Tom Hanks",
+    "description": "American actor",
+    "extract": "Tom Hanks is an American actor and filmmaker.",
+    "wikibase_item": "Q900103",
+    "type": "standard",
+    "content_urls": {
+     "desktop": {
+      "page": "https://en.wikipedia.org/wiki/Tom_Hanks"
      }
     }
    }
@@ -2826,6 +4123,19 @@
       {
        "ns": 0,
        "title": "Georges Brassens"
+      }
+     ]
+    }
+   },
+   "tom hank": {
+    "query": {
+     "searchinfo": {
+      "totalhits": 0,
+      "suggestion": "tom hanks"
+     },
+     "search": [
+      {
+       "title": "Tom Hanks"
       }
      ]
     }
@@ -2975,6 +4285,53 @@
    "expect": "card",
    "title": "Albert Einstein",
    "corrected": false
+  },
+  {
+   "id": "gabain-risk",
+   "lang": "fr",
+   "request": "qui est Jean Gabain ?",
+   "name": "Jean Gabain",
+   "expect": "card",
+   "title": "Jean Gabin",
+   "corrected": true,
+   "risk": true
+  },
+  {
+   "id": "platine-risk",
+   "lang": "fr",
+   "request": "qui est Michel Platine ?",
+   "name": "Michel Platine",
+   "expect": "card",
+   "title": "Michel Platini",
+   "corrected": true,
+   "risk": true
+  },
+  {
+   "id": "hank-risk-en",
+   "lang": "en",
+   "request": "who is Tom Hank?",
+   "name": "Tom Hank",
+   "expect": "card",
+   "title": "Tom Hanks",
+   "corrected": true,
+   "risk": true
+  },
+  {
+   "id": "lydias-thing",
+   "lang": "fr",
+   "request": "c'est quoi Lydias ?",
+   "name": "Lydias",
+   "expect": "suggest",
+   "title": "Lydia"
+  },
+  {
+   "id": "lydias-context",
+   "lang": "fr",
+   "request": "c'est quoi Lydias, le royaume antique ?",
+   "name": "Lydias",
+   "expect": "card",
+   "title": "Lydia",
+   "corrected": true
   }
  ]
 }

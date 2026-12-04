@@ -158,6 +158,9 @@ class Context:
     # a misspelt famous name the entity card resolved (birds/harness/spelling.py): {"from": "george brassen", "to":
     # "Georges Brassens"}; a web search the model runs later this turn tries the corrected form too
     spelling: dict | None = None
+    # how the last entity lookup's spelling fix was found: « variant » (a final « s » added or taken away, no word from
+    # Wikipedia), else '' (entity._spelled)
+    respelt_by: str = ""
 
     @property
     def workspace(self) -> Path:

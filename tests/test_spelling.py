@@ -258,3 +258,139 @@ def test_no_note_teaches_a_literal_token():
     named = person.web_note("Camille Lefébure", [{"title": "Camille Lefébure, journaliste", "snippet": ""},
                                                  {"title": "Autre", "snippet": ""}], "searxng", "fr")  # fmt: skip
     assert "([1])" in named and "[n]" not in named
+
+
+# ---------------------------------------------------------------- review of 04/12/2026
+
+
+PAIRS = Path(__file__).resolve().parent / "js" / "fixtures" / "placeholder_pairs.json"
+
+
+def test_the_js_pair_fixture_is_what_the_server_does():
+    """tests/js/rich.test.mjs runs markdown.js's stripPlaceholders on these pairs: they are the server's own output,
+    so the two patterns are tested as a pair (regenerate the file when TOKENS changes)."""
+    pairs = json.loads(PAIRS.read_text(encoding="utf-8"))
+    want = [[a, citations.strip_placeholders(a)[0]] for a, _w in spelling_eval.TOKENS
+            if "`" not in a and a.lstrip()[:1] != "{" and not a.lstrip().startswith(("- [", "1. ["))]  # fmt: skip
+    assert pairs == want
+
+
+def test_the_two_patterns_are_written_alike():
+    """The token list and the anchors are the same text in birds/web/citations.py and markdown.js."""
+    import re
+
+    js = (Path(citations.__file__).parent / "static" / "markdown.js").read_text(encoding="utf-8")
+    js_tokens = "".join(re.findall(r'String\.raw`([^`]*)`', js.split("const PH_TOKEN =", 1)[1].split(";", 1)[0]))
+    assert js_tokens == citations._PH_TOKEN
+    assert re.search(r"const PH_WORD = String\.raw`([^`]*)`", js).group(1) == citations._PH_WORD
+
+
+def test_an_answer_that_starts_with_a_link_is_cleaned_on_the_agent_path(tmp_path):
+    llm = FakeClient(["[Georges Brassens](https://fr.wikipedia.org/wiki/Georges_Brassens) est né à Sète [n]."])
+    run = Agent(llm, Tok(), Config(workspace=tmp_path), http=httpx.Client()).run("Parle-moi de Brassens")
+    assert "[n]" not in run.answer and run.answer.startswith("[Georges Brassens](")
+
+
+def test_a_json_answer_is_left_alone():
+    for raw in ('{"key_points": [ ], "n": "[n]"}', '[{"a": [n]}]'.replace("[n]", "[]")):
+        assert citations.strip_placeholders(raw) == (raw, 0)
+
+
+@pytest.mark.parametrize("case", spelling_eval.CLARIFY_MISS, ids=[c[1] for c in spelling_eval.CLARIFY_MISS])
+def test_a_miss_asks_the_question_of_its_kind(case):
+    assert spelling_eval.clarify_miss_ok(*case)
+
+
+def test_a_dead_near_entry_asks_for_the_era_even_in_the_present_tense(monkeypatch):
+    """« qui est george brassen » with Wikidata busy (no fame known): the chip stays, and the question is the era."""
+    from birds.harness.tools.opendata import OPENDATA_TOOLS, entity
+
+    _wiki(monkeypatch)
+    monkeypatch.setattr(entity, "_famous", lambda ctx, qid: False)
+    monkeypatch.setattr(entity, "_entities", lambda *a, **k: {})
+    ctx = Context(config=Config(workspace=Path("."), audit_file=None), http=None, lang="fr",
+                  request="qui est george brassen ?")  # fmt: skip
+    ctx.search = object()
+    OPENDATA_TOOLS["lookup_entity"]({"name": "George Brassen"}, ctx)
+    assert ctx.step_info["found"] == 0 and ctx.step_info["kind"] == "person_past"
+
+
+def _counting(monkeypatch, lang="fr"):
+    rec = spelling_eval.recorded(spelling_eval.world(lang))
+    calls: list[str] = []
+
+    def get(ctx, u, **k):
+        calls.append(u)
+        return rec(u)
+
+    monkeypatch.setattr(odhttp, "get", get)
+    return calls
+
+
+def _lookup(name, request, lang="fr"):
+    from birds.harness.tools.opendata import OPENDATA_TOOLS
+
+    ctx = Context(config=Config(workspace=Path("."), audit_file=None), http=None, lang=lang, request=request)
+    ctx.search = object()
+    OPENDATA_TOOLS["lookup_entity"]({"name": name}, ctx)
+    return ctx
+
+
+def test_a_private_person_miss_costs_one_wikipedia_search_request(monkeypatch):
+    """The « s » variants ride on the search request: no extra round trip before the web search (review 04/12)."""
+    calls = _counting(monkeypatch)
+    ctx = _lookup("Lucien Barbezat", "qui est Lucien Barbezat ?")
+    assert ctx.step_info["found"] == 0
+    action = [u for u in calls if "wikipedia.org/w/api.php" in u]
+    assert len(action) == 1 and "list=search" in action[0] and "titles=" in action[0]
+
+
+def test_the_fame_is_read_on_the_cards_own_wikidata_request(monkeypatch):
+    calls = _counting(monkeypatch)
+    ctx = _lookup("George Brassen", "Qui était george brassen ?")
+    assert ctx.step_info["found"] == 1
+    wd = [u for u in calls if "wbgetentities" in u]
+    assert not any("props=sitelinks&" in u or u.endswith("props=sitelinks") for u in wd)  # no second fame request
+    assert any("sitelinks" in u and "sitefilter" not in u for u in wd)
+
+
+def test_a_thing_found_by_a_final_s_alone_is_a_question_unless_the_context_fits(monkeypatch):
+    _wiki(monkeypatch)
+    ctx = _lookup("Lydias", "c'est quoi Lydias ?")
+    assert ctx.step_info["found"] == 0 and ctx.step_info["suggest"]["title"] == "Lydia"
+    ctx = _lookup("Lydias", "c'est quoi Lydias, le royaume antique ?")
+    assert ctx.step_info["found"] == 1
+
+
+def test_the_exact_spelling_chip_is_never_corrected_again(monkeypatch):
+    _wiki(monkeypatch)
+    prompt = person_chips([type("S", (), {"tool": "lookup_entity", "info": {
+        "found": 1, "corrected": {"from": "george brassen"}}})()], "fr")[0]["prompt"]  # fmt: skip
+    assert spelling.exact_request(prompt) == "george brassen"
+    ctx = _lookup("george brassen", prompt)
+    assert ctx.step_info["found"] == 0 and not ctx.spelling
+    en = person_chips([type("S", (), {"tool": "lookup_entity", "info": {
+        "found": 1, "corrected": {"from": "tom hank"}}})()], "en")[0]["prompt"]  # fmt: skip
+    assert spelling.keeps(en, "Tom Hank")
+
+
+def test_the_correction_chip_comes_with_a_step_on_the_subject():
+    class S:
+        tool = "lookup_entity"
+        info = {"found": 1, "corrected": {"from": "george brassen"},
+                "widget": {"title": "Georges Brassens", "kind": "human"}}
+
+    chips = person_chips([S()], "fr")
+    assert [c["label"] for c in chips] == ["Je cherchais bien « george brassen »", "Ses œuvres et faits marquants"]
+    assert "Georges Brassens" in chips[1]["prompt"]
+
+
+def test_the_models_own_alternative_query_is_kept(tmp_path, monkeypatch):
+    from birds.harness.tools.web import web_search
+
+    search = _Rec([{"title": "t", "url": "https://x.test/1", "snippet": "s"}])
+    ctx = Context(config=Config(workspace=tmp_path, audit_file=None), http=None, search=search, lang="fr",
+                  request="Qui était george brassen ?")  # fmt: skip
+    ctx.spelling = {"from": "george brassen", "to": "Georges Brassens"}
+    web_search({"query": "george brassen chansons", "alt_query": "chanteur sétois moustache"}, ctx)
+    assert search.queries == ["george brassen chansons", "chanteur sétois moustache"]

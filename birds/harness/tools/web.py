@@ -233,8 +233,9 @@ def web_search(args: dict, ctx) -> str:
 
         swapped = spelling.swap(query, str(fix["from"]), str(fix["to"]))
         if swapped:
-            alt = (spelling.swap(alt, str(fix["from"]), str(fix["to"])) if alt else "") or swapped
-            alt = alt[:120]
+            # the model's own alternative is kept: corrected when it holds the misspelling, else left as written;
+            # the corrected main query fills the slot only when the model gave none (review of 04/12/2026)
+            alt = ((spelling.swap(alt, str(fix["from"]), str(fix["to"])) or alt) if alt else swapped)[:120]
     if tainted(ctx):
         check_untrusted_query(query, ctx)
         if alt:

@@ -912,6 +912,31 @@ def _suggested(steps) -> str:
     return ""
 
 
+def _missed_kind(steps) -> str:
+    """What the last entity lookup with no card knew of the thing asked (« person_past », « company »…), or ''."""
+    for s in reversed(list(steps or [])):
+        if getattr(s, "tool", "") == "lookup_entity":
+            return str((getattr(s, "info", None) or {}).get("kind") or "")
+    return ""
+
+
+_CARD_CHIPS = {  # one next step on a card's subject, by its kind (label, prompt), fr / en
+    "human": (("Ses œuvres et faits marquants", "Quelles sont les œuvres et réalisations marquantes de {t} ?"),
+              ("Key works and milestones", "What are the key works and achievements of {t}?")),
+    "company": (("Ses chiffres clés", "Quels sont les chiffres clés de {t} ?"),
+                ("Key figures", "What are the key figures of {t}?")),
+    "city": (("Que voir sur place ?", "Que voir et que faire à {t} ?"), ("What to see there?", "What to see in {t}?")),
+    "country": (("Les repères essentiels", "Quels sont les repères essentiels sur {t} ?"),
+                ("Key facts", "What are the key facts about {t}?")),
+    "other": (("En savoir plus", "Dis-m'en plus sur {t}"), ("Tell me more", "Tell me more about {t}")),
+}  # fmt: skip
+
+
+def _card_chip(title: str, kind: str, en: bool) -> dict:
+    label, prompt = _CARD_CHIPS.get(kind, _CARD_CHIPS["other"])[1 if en else 0]
+    return {"label": label, "prompt": prompt.format(t=title)}
+
+
 def person_chips(steps, lang: str) -> list[dict]:
     """« Vouliez-vous dire Georges Pompidou ? », the namesakes of « Pierre Martin »: the names an entity lookup
     found instead of the one asked, as next steps the user clicks (from the tool's results, never the model's)."""
@@ -921,10 +946,16 @@ def person_chips(steps, lang: str) -> list[dict]:
         fixed = info.get("corrected") or {}
         if getattr(s, "tool", "") == "lookup_entity" and info.get("found") == 1 and fixed.get("from"):
             # « george brassen » shown as Georges Brassens (spelling.py): one click searches the exact spelling
+            # (that prompt turns the correction off for the turn: spelling.keeps), then one step on the card's subject
             t = str(fixed["from"])[:80]
-            return [{"label": (f"I meant « {t} »" if en else f"Je cherchais bien « {t} »"),
-                     "prompt": (f'Search the web for "{t}", exact spelling' if en
-                                else f"Cherche « {t} » sur le web, avec cette orthographe exacte")}]  # fmt: skip
+            out = [{"label": (f"I meant « {t} »" if en else f"Je cherchais bien « {t} »"),
+                    "prompt": (f'Search the web for "{t}", exact spelling' if en
+                               else f"Cherche « {t} » sur le web, avec cette orthographe exacte")}]  # fmt: skip
+            w = info.get("widget") or {}
+            title = str(w.get("title") or "")[:80]
+            if title:
+                out.append(_card_chip(title, str(w.get("kind") or ""), en))
+            return out
         if getattr(s, "tool", "") != "lookup_entity" or info.get("found") != 0:
             continue
         sug = info.get("suggest") or {}
@@ -2597,11 +2628,12 @@ class Agent:
                     from birds.harness import person
 
                     if step.error:  # the search failed: never « answer from what you know » about a person
-                        messages[-1]["content"] += person.web_down_note(ctx.person_web, run.lang, ctx.request)
+                        messages[-1]["content"] += person.web_down_note(ctx.person_web, run.lang, ctx.request,
+                                                                        _missed_kind(run.steps))
                     else:
                         messages[-1]["content"] = person.defang(messages[-1]["content"]) + person.web_note(
                             ctx.person_web, list(step.info.get("seen") or []), str(step.info.get("backend") or ""),
-                            run.lang, ctx.request, _suggested(run.steps))  # fmt: skip
+                            run.lang, ctx.request, _suggested(run.steps), _missed_kind(run.steps))  # fmt: skip
                 if not queue and person_auto:
                     # the search runs in this same step, as a call of its own the UI shows tagged « auto »
                     messages.append({"role": "assistant", "content": "",
@@ -2745,8 +2777,8 @@ class Agent:
             # n'ai rien trouvé de fiable sur « george brassen » [n] ») names no source: it never reaches the user
             from birds.web.citations import strip_placeholders
 
-            if content.lstrip()[:1] not in ("{", "["):  # a structured answer (JSON) is data, never prose
-                content, _tokens = strip_placeholders(content)
+            # (a whole JSON answer is data and is left alone there; « [Brassens](url) est né [n]. » is prose)
+            content, _tokens = strip_placeholders(content)
             # last: the brand guard (brandguard.py): no base model, hardware or self-deprecation said as Bird's own,
             # no mail signed « Bird »; a third-party topic (« compare Qwen et Llama ») stays word for word
             content, run.brand = brandguard.check(content, run.lang, ctx.request)

@@ -88,3 +88,68 @@ d'accès au modèle depuis le bac à sable).
   fiche de la célébrité, avec « orthographe corrigée » et la puce « Je cherchais bien … » pour revenir à son nom.
 - Le routeur par règles n'offre pas la fiche pour un nom tout en minuscules après « qui était » (le modèle la
   choisit en production) : volontairement inchangé, c'est au modèle de décider.
+
+## Revue contradictoire du 4 décembre (après `f967dd1`)
+
+La revue a montré que le retrait des jetons était trop large : il effaçait du vrai texte entre crochets (« x[n] »,
+« X[k] », « [X] », « […] », « Oui [x] Non [ ] », « [no] »), y compris dans les documents du canevas et du studio,
+et cassait du JSON écrit au milieu d'une phrase. Corrigé :
+
+- **Motif resserré, identique côté serveur et navigateur.** Jetons retirés : `[n]`, `[^n]`, `[?]`, `[#]`, `[N°]`,
+  `[numéro]`, `[source(s)]`, `[réf.]`, `[réf. nécessaire]`, `[citation (nécessaire)]`, `[1-n]`, sans distinction de
+  casse. Seulement après un mot suivi d'une espace, juste après une ponctuation finale, ou en début de ligne, et
+  seulement si une espace, une ponctuation ou une vraie marque suit. Jamais après « : », « , », « = », « ( », jamais
+  sur une ligne qui ressemble à des données ou du code (`{`, `":`, ` = `). `[ ]` n'est retiré que devant une
+  ponctuation ou une vraie marque. `[k]`, `[x]`, `[…]`, `[...]`, `[no]` ne sont plus des jetons. « né [n][1] » garde
+  son espace (« né [1] »).
+- **JSON détecté pour de vrai** (`json.loads`), dans `strip_placeholders` lui-même : une réponse qui commence par un
+  lien (« [Georges Brassens](…) est né [n]. ») est nettoyée sur le chemin de l'agent.
+- **Navigateur : seulement pendant le flux d'une réponse** (`citesPending`), jamais dans un canevas, le studio ou un
+  document de l'utilisateur. `markdown.js` exporte `stripPlaceholders` ; `tests/js/fixtures/placeholder_pairs.json`
+  (33 paires, sortie du serveur) est rejoué en JS, et un test vérifie que les deux listes de jetons sont le même texte.
+- **Clarification par type en production.** `entity._miss` calcule le type (Wikidata, description de l'entrée
+  proche, mots de la demande : « l'entreprise », « où se trouve ») et le range dans l'étape (`info["kind"]`) ; les
+  notes `lookup_note`, `web_note`, `web_down_note` le lisent. Une personne proche décédée (date de mort Wikidata, ou
+  dates du résumé si Wikidata est indisponible), sans mot de contexte, donne « son époque ou son domaine » même au
+  présent (« qui est george brassen »).
+- **Aucune requête de plus.** Les variantes au « s » partent dans la même requête que la recherche Wikipédia
+  (l'API Action répond à `list=search` et `titles=` ensemble) ; la notoriété se lit sur la requête Wikidata de la
+  fiche (tous les sitelinks, seulement quand le nom a été corrigé). Requêtes HTTP par recherche de fiche, sur le jeu
+  fixe (20 cas, réponses reconstituées) :
+
+  | | `c54dc96` | `f967dd1` | Après la revue |
+  |---|---|---|---|
+  | p50 / p95 / max | 5 / 5 / 5 | 6 / 6 / 7 | **5 / 5 / 5** |
+  | Personne privée sans fiche (« Lucien Barbezat ») | 3 | 4 | **3** |
+  | « george brassen » (suggestion) | 5 | 6 | **5** |
+  | « georges brassen » (variante au « s ») | 3 (non résolu) | 7 | **5** |
+
+  Le réseau du bac à sable n'atteint pas Wikipédia : le nombre d'allers-retours est mesuré, pas la latence réelle.
+- **Une chose (pas une personne) trouvée seulement par la variante au « s »** devient une puce « Vouliez-vous
+  dire … ? », sauf si un mot de contexte de l'utilisateur est sur la page (« Lydias » → puce ; « Lydias, le royaume
+  antique » → fiche).
+- **Requête alternative du modèle conservée** : corrigée si elle contient la faute, laissée telle quelle sinon ; la
+  forme corrigée ne prend la place que s'il n'y en avait pas.
+- **Puce « Je cherchais bien … »** : son texte (« … avec cette orthographe exacte ») coupe la correction pour ce tour
+  (`spelling.keeps`, lu par `entity._lookup`), et une deuxième puce porte sur le sujet de la fiche (par type).
+- **Risque accepté mesuré** : trois quasi-célébrités sans contexte (« Jean Gabain », « Michel Platine », EN « Tom
+  Hank ») reçoivent la fiche de la célébrité, marquée « orthographe corrigée » : 3/3, compté à part
+  (`accepted_risk_card_shown`), hors total.
+
+| `scripts/spelling_eval.py` (jeu élargi, 65 cas) | `c54dc96` | `f967dd1` | Après la revue |
+|---|---|---|---|
+| noms mal orthographiés résolus | 0/10 | 10/10 | **10/10** |
+| gardés en question / non corrigés | 7/8 | 7/8 | **8/8** |
+| jetons retirés / vrai texte intact | 22/39 | 17/39 | **39/39** |
+| clarification (note web) | 0/4 | 4/4 | **4/4** |
+| clarification d'un échec par type (entreprise, lieu, autre) | 0/4 | 1/4 | **4/4** |
+| **Total** | **29/65** | **39/65** | **65/65** |
+| Banc des déclenchements | 14691/14691 | 14736/14736 | **14757/14757** (`citation_tokens` 38/38, dont 24 négatifs) |
+
+Contrôles après la revue : `ruff check birds tests scripts` propre ; `node --test tests/js/*.mjs` 532/533 (seul
+échec : le test de performance du rendu, 55 à 103 ms sous une charge de ~45, identique sur `c54dc96`) ;
+`pytest -q -n 4` 7923 réussis, 8 échecs : `test_static_payload_budget` (+1 012 octets de `markdown.js`, budget
+relevé à 3 297 000 avec la mesure notée, repasse), `test_deploy`, `test_draw`, `test_search_review`,
+`test_web_images` (passent relancés seuls), `test_demo_studio_turn_starts_fast`, `test_rich_renderer_node_unit_tests`
+(durée, comme avant) et `test_harness_time_budget_ends_with_a_clean_answer` (échoue de même sur `c54dc96` et
+`f967dd1`).

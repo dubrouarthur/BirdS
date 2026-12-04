@@ -221,7 +221,7 @@ def test_a_hit_that_is_not_the_name_asked_still_tries_the_spelling(monkeypatch):
     monkeypatch.setattr(entity, "_summary", lambda ctx, title, lang: good if title == "Victor Hugo" else None)
     monkeypatch.setattr(entity, "_search", lambda *a: [{"id": "Q999", "label": "Hugot", "description": "patronyme"}])
     monkeypatch.setattr(entity, "_spelled", lambda ctx, name, lang: "Victor Hugo")
-    monkeypatch.setattr(entity, "_entities", lambda *a: {})
+    monkeypatch.setattr(entity, "_entities", lambda *a, **k: {})
     ctx = _ctx(Path(tempfile.gettempdir()))
     assert "1802" in entity.lookup_entity({"name": "Victor Hugot"}, ctx) and ctx.step_info["found"] == 1
 
@@ -235,7 +235,7 @@ def test_an_alias_matched_exactly_costs_no_spelling_lookup(monkeypatch):
         raise AssertionError("not needed")
 
     monkeypatch.setattr(entity, "_spelled", no_spelling)
-    monkeypatch.setattr(entity, "_entities", lambda *a: {})
+    monkeypatch.setattr(entity, "_entities", lambda *a, **k: {})
     entity.lookup_entity({"name": "OCDE"}, _ctx(Path(tempfile.gettempdir())))
 
 

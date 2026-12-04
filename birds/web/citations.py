@@ -21,6 +21,7 @@ results' snippets), never fetched again.
 
 from __future__ import annotations
 
+import json
 import re
 from urllib.parse import urlsplit
 
@@ -149,14 +150,24 @@ def _holds(sentence: str, text: str, figures: set[float]) -> bool:
 
 # ------------------------------------------------------------------ marks that point to nothing by construction
 
-# « [n] », « [k] », « [x] », « [ ] », « [?] », « [source] », « [réf.] », « [^n] »: a citation template's token the
-# model copied (live 04/12/2026, « Je n'ai rien trouvé de fiable sur « george brassen » [n]. »). A token after a word
-# or a punctuation mark only: « - [ ] tâche » and « - [x] fait » (task lists) and « [x](url) » (links) stay
+# « [n] », « [^n] », « [?] », « [source] », « [réf.] », « [citation nécessaire] », « [#] », « [N°] »: a citation
+# template's token the model copied (live 04/12/2026, « Je n'ai rien trouvé de fiable sur « george brassen » [n]. »).
+# Narrow on purpose (review of 04/12): « x[n] », « X[k] », « [X] » (a concentration), « […] » (a cut quotation),
+# « Oui [x] Non [ ] » (a form) and « [no] » are real text and stay. A token goes only after a word and a space, right
+# after a closing punctuation mark, or at the start of a line, and only when a space, a punctuation mark or a real
+# mark follows. Never after « : », « , », « = » or « ( » (« "key_points": [ ] » is data). « [ ] » goes only when a
+# punctuation mark or a real « [1] » follows it (« … à Sète [ ]. »). The same pattern, letter for letter, is
+# RE_PLACEHOLDER_CITE in birds/web/static/markdown.js (tests/test_spelling.py checks the pair on every eval case).
+_PH_WORD = r"[0-9A-Za-z\u00C0-\u024F_*%'’)]"
+_PH_TOKEN = (r"\^?n|\?+|#|n°|num[ée]ro|number|r[ée]f[ée]rences?|r[ée]f\.?(?:[ \u00a0]+n[ée]cessaire)?|refs?|"
+             r"sources?|citations?(?:[ \u00a0]+(?:n[ée]cessaire|needed))?|cite|\d{1,2}[ \u00a0]*[-–][ \u00a0]*n")
 _PLACEHOLDER = re.compile(
-    r"(?:(?<=[^\s\[(|-])[ \t ]{0,2}|(?<=[.,;:!?»”)]))"
-    r"\[\^?(?:[nNkKxX]|[ \u00a0]+|\?+|…|\.{2,3}|n°|no?\.?|r[ée]f\.?|refs?|sources?|citations?|cite|num[ée]ro|"
-    r"number|\d{1,2}\s*[-–]\s*[nN])\](?!\()"
+    r"(?:(?<=" + _PH_WORD + r")[ \t\u00a0\u202f]{1,2}|(?<=[.!?;»”])[ \t\u00a0\u202f]{0,2}|^[ \t]*)"
+    r"(?:\[(?:" + _PH_TOKEN + r")\](?=$|[\s.,;:!?…»”)\[])|\[[ \u00a0]+\](?=[.!?…]|[ \u00a0]?\[\d))",
+    re.I | re.M,
 )
+# a line that is data or code, not prose: nothing is taken out of it (« {"m": ["a", [ ]]} », « m = [n] if ok »)
+_DATA_LINE = re.compile(r'[{}]|"\s*:|\s=\s|==|=>')
 _TASK = re.compile(r"^\s*(?:[-*+]|\d{1,9}[.)])\s+\[[ xX]\]")
 # a sentence that says nothing was found: no page backs it, it carries no mark (« Je n'ai rien trouvé de fiable »)
 _NOTHING = re.compile(
@@ -175,11 +186,32 @@ def _says_nothing(sentence: str) -> bool:
         r"\b(?:mais|cependant|toutefois|en revanche|but|however|although)\b", bare, re.I)
 
 
+def _drop_token(m: re.Match) -> str:
+    """The token goes; the space before it stays when a real mark follows (« né [n][1] » → « né [1] »)."""
+    whole, after = m.group(0), m.string[m.end():m.end() + 1]
+    lead = whole[: len(whole) - len(whole.lstrip(" \t\u00a0\u202f"))]
+    return lead if lead and after == "[" else ""
+
+
+def _is_json(content: str) -> bool:
+    """The whole answer is a JSON value (an object or a list), not prose that starts with « [ » (a link)."""
+    text = content.strip()
+    if text[:1] not in ("{", "["):
+        return False
+    try:
+        json.loads(text)
+    except ValueError:
+        return False
+    return True
+
+
 def strip_placeholders(content: str) -> tuple[str, int]:
     """(content without the citation tokens that name no source, tokens removed). Never in code (fences and
     inline code), never a task list's box nor a Markdown link. The harness's last word on « [n] »: a mark the user
     sees is a number the sources panel lists, or nothing."""
     if not content or "[" not in content:
+        return content, 0
+    if _is_json(content):  # a structured answer is data, never prose (« "key_points": [] »)
         return content, 0
     removed = 0
     lines, fenced = content.split("\n"), False
@@ -191,14 +223,21 @@ def strip_placeholders(content: str) -> tuple[str, int]:
             continue
         box = _TASK.match(line)  # « 1. [ ] tâche »: the list's box is kept as written
         head, line = (box.group(0), line[box.end():]) if box else ("", line)
-        parts = re.split(r"(`[^`]*`)", line)
-        for j, p in enumerate(parts):
-            if p.startswith("`"):
-                continue
-            new, n = _PLACEHOLDER.subn("", p)
-            if n:
-                parts[j], removed = new, removed + n
-        lines[i] = head + "".join(parts)
+        spans: list[str] = []  # inline code is set aside: the pattern sees the line whole (« ^ », the char before)
+
+        def _keep(m: re.Match, spans=spans) -> str:
+            spans.append(m.group(0))
+            return f"\x00{len(spans) - 1}\x00"
+
+        prose = re.sub(r"`[^`\n]*`", _keep, line)
+        if _DATA_LINE.search(prose):
+            continue
+        indent = len(prose) - len(prose.lstrip(" \t"))
+        prose, n = _PLACEHOLDER.subn(_drop_token, prose)
+        if n:
+            removed += n
+            prose = prose[:indent] + prose[indent:].lstrip(" \t")  # « [n] Wikipédia » → « Wikipédia »
+            lines[i] = head + re.sub(r"\x00(\d+)\x00", lambda m, spans=spans: spans[int(m.group(1))], prose)
     return "\n".join(lines), removed
 
 

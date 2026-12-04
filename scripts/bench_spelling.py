@@ -7,7 +7,8 @@ Owner report of 04/12/2026 (« Qui était george brassen ? » → « … [n] »)
   one. Whether the typo is corrected also needs the name to be famous (Wikidata sitelinks: entity._lookup, measured
   by scripts/spelling_eval.py on recorded-shape answers);
 - ``TOKEN_YES`` / ``TOKEN_NO``: an answer holding a citation template's token (« [n] », « [ ] », « [source] ») is
-  changed by ``citations.strip_placeholders``; a task list, a link, code or a real mark is left alone.
+  changed by ``citations.strip_placeholders``; a task list, a link, code, a real mark, data and real bracket text
+  (« x[n] », « […] », « Oui [x] Non [ ] », review of 04/12/2026) are left alone.
 """
 
 from __future__ import annotations
@@ -49,12 +50,17 @@ TOKEN_YES = [
     "Je n'ai rien trouvé de fiable sur « george brassen » [n].",
     "Il est né à Sète [ ].",
     "Selon la source [source], il a écrit 200 chansons.",
-    "Victor Hugo est né en 1802[k].",
     "Un fait [?].",
     "Voir la note [réf.].",
     "Marseille compte 870 000 habitants [^n].",
     "He was born in Sète [n].",
-    "Le taux est de 2 % [x].",
+    "Le taux est de 2 % [n].",
+    "Il est né à Sète [Source].",
+    "Il est né à Sète [citation nécessaire].",
+    "Il est né à Sète [#].",
+    "Il est né [n][1].",
+    "[Georges Brassens](https://fr.wikipedia.org/wiki/Georges_Brassens) est né [n].",
+    "Il est né à Sète.\n[n] Wikipédia",
 ]
 TOKEN_NO = [
     "- [ ] relire\n- [x] envoyer",
@@ -65,6 +71,23 @@ TOKEN_NO = [
     "Paris compte 2,1 millions d'habitants [1].",
     "[1] Source : Insee",
     "Il est né à Sète.",
+    # review of 04/12/2026: real bracket text in an answer or a document is never a token
+    "Victor Hugo est né en 1802[k].",
+    "Le taux est de 2 % [x].",
+    "je suis venu […] et vu",
+    "Le signal x[n] vaut 0.",
+    "La DFT X[k] = somme.",
+    "Concentration [X] en mol/L",
+    "Formulaire : Oui [x] Non [ ]",
+    "Cocher : [ ] Oui",
+    "Remplissez le champ Nom : [...]",
+    "Écrire [no] pour refuser",
+    "tableau a[1-n]",
+    "Voir [Wikipédia][n]",
+    'Voici le JSON : {"key_points": [ ]}',
+    '{"m": ["a", [ ]]}',
+    "m = [n] if ok else [ ]",
+    '{"summary": "Un texte.", "key_points": []}',
 ]
 
 

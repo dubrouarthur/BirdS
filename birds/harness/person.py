@@ -232,16 +232,39 @@ _ASKS = {  # what the user can add, per kind of thing asked about, (fr, en)
 }  # fmt: skip
 
 
+# hints only (the kind the encyclopedia gives wins): what the request or a near entry's description says the thing is
+_COMPANY = re.compile(r"\b(?:entreprises?|soci[ée]t[ée]s?|start-?ups?|bo[iî]tes?|marques?|groupe|enseigne|"
+                      r"companies|company|firms?|brands?|corporation|retailer)\b", re.I)  # fmt: skip
+_PLACE = re.compile(r"\b(?:o[uù]\s+(?:se\s+(?:trouve|situe)|est|c'est)|villes?|villages?|communes?|r[ée]gions?|"
+                    r"d[ée]partements?|pays|where\s+is|towns?|city|cities|villages?|country|region)\b", re.I)  # fmt: skip
+_GONE = re.compile(r"\b(?:1\d{3}|20[0-2]\d)\s*[-–]\s*(?:1\d{3}|20[0-2]\d)\b|\b(?:mort|morte|d[ée]c[ée]d[ée]e?|"
+                   r"died|deceased|late)\b", re.I)  # fmt: skip
+
+
+def kind_hint(text: str, person_like: bool = False) -> str:
+    """« entreprise française » → company, « commune du Var » → place, « (1921-1981) » → a person of the past; ''
+    when the words say nothing. For a person, only the past is read (« fondateur de l'entreprise X » is a person)."""
+    text = str(text or "").replace("’", "'")
+    if person_like:
+        return "person_past" if _GONE.search(text) else ""
+    if _COMPANY.search(text):
+        return "company"
+    if _PLACE.search(text):
+        return "place"
+    return ""
+
+
 def clarify_kind(request: str, person_like: bool = True, kind: str = "") -> str:
     """Which question fits what was asked about: a person of the past (« qui était … ? »), a living person, a
-    company, a place, anything else. Never « l'entreprise ou la ville » for a singer of the 1950s."""
-    if kind in ("company", "place", "other"):
+    company, a place, anything else. Never « l'entreprise ou la ville » for a singer of the 1950s. ``kind`` is what
+    the lookup knew (Wikidata's kind, a near entry's description: entity._miss); else the request's own words."""
+    if kind in ("company", "place", "other", "person_past"):
         return kind
-    if kind == "city" or kind == "country":
+    if kind in ("city", "country"):
         return "place"
-    if person_like or kind == "human":
+    if person_like or kind in ("human", "person"):
         return "person_past" if _PAST.search(str(request or "").replace("’", "'")) else "person"
-    return "other"
+    return kind_hint(request) or "other"
 
 
 def clarify(request: str, lang: str, person_like: bool = True, kind: str = "") -> str:
@@ -283,7 +306,7 @@ def lookup_note(info: dict, lang: str, searching: str, web_off: str = "", reques
         why = {"agent": ("this agent does not have web search turned on", "cet agent n'a pas la recherche web activée"),
                "down": ("web search is not available right now", "la recherche web n'est pas disponible pour le "
                         "moment")}[web_off]  # fmt: skip
-        ask = clarify(request, lang, bool(info.get("person", True)))
+        ask = clarify(request, lang, bool(info.get("person", True)), str(info.get("kind") or ""))
         lines.append(f"Say it calmly in one sentence (\"I found no public entry for {name}, and {why[0]}.\"), never "
                      f"that you have no search engine; then offer a useful next step (to add {ask}). Cite nothing. "
                      "Invent nothing." if en else
@@ -295,14 +318,15 @@ def lookup_note(info: dict, lang: str, searching: str, web_off: str = "", reques
     return ("\n\n[Bird's note] " if en else "\n\n[Note de Bird] ") + " ".join(lines)
 
 
-def web_note(name: str, results: list[dict], backend: str, lang: str, request: str = "", suggest: str = "") -> str:
+def web_note(name: str, results: list[dict], backend: str, lang: str, request: str = "", suggest: str = "",
+             kind: str = "") -> str:
     """The rules of an answer about a person with no encyclopedia entry, from the web search Bird ran: public
     professional facts that a cited result states, nothing private; the results that do not name the person (a
     namesake's surname, an encyclopedia page about something else) are said to be so."""
     en = lang == "en"
     rows = [r for r in results or [] if isinstance(r, dict)]
     naming = [i for i, r in enumerate(rows, 1) if names_it(name, r.get("title"), r.get("snippet"))]
-    ask = clarify(request, lang, True)
+    ask = clarify(request, lang, True, kind)
     cite_en = f"citing each fact by its result's number ({_cites(naming[:3])})" if naming else "citing nothing"
     cite_fr = f"en citant chaque fait par le numéro de son résultat ({_cites(naming[:3])})" if naming else \
         "sans citer de source"  # fmt: skip
@@ -341,10 +365,10 @@ def web_note(name: str, results: list[dict], backend: str, lang: str, request: s
     return ("\n\n[Bird's note — person] " if en else "\n\n[Note de Bird — personne] ") + " ".join(parts)
 
 
-def web_down_note(name: str, lang: str, request: str = "") -> str:
+def web_down_note(name: str, lang: str, request: str = "", kind: str = "") -> str:
     """The web search Bird ran for a person with no encyclopedia entry failed: the search tool's own message says
     « answer from what you know », which, about a private individual, is an invention; say it calmly instead."""
-    ask = clarify(request, lang, True)
+    ask = clarify(request, lang, True, kind)
     if lang == "en":
         return (f"\n\n[Bird's note — person] The web search for « {name} » did not go through. Say calmly in one "
                 f"sentence that you found no public entry for {name} and could not check online right now; never "

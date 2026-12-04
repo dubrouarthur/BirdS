@@ -90,7 +90,7 @@ def patch_offline(search: FakeSearch) -> None:
     entity._search = lambda ctx, name, lang: []
     entity._spelled = lambda ctx, name, lang: next(
         (h["title"] for k, v in fr["wpsearch"].items() if k == name.lower() for h in v["query"]["search"][:1]), "")
-    entity._entities = lambda ctx, ids, props, lang: {i: ent[i] for i in ids if i in ent}
+    entity._entities = lambda ctx, ids, props, lang, **k: {i: ent[i] for i in ids if i in ent}
     entity._famous = lambda ctx, qid: spelling.famous(ent.get(qid))
     A.make_search = lambda config, http: search
 
