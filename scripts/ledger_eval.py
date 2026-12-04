@@ -1,6 +1,6 @@
 """Before / after of « Mes comptes en 2 minutes » (birds/harness/analysis/ledger_*.py) on fixed cases.
 
-  # the fixed rules only (no network): intent accuracy on the 40 cases, and the engine on the five FEC fixtures
+  # the fixed rules only (no network): intent accuracy on the 48 cases, and the engine on the five FEC fixtures
   .venv/bin/python scripts/ledger_eval.py --rules
   # Bird plans (one structured call per case), scored like the rules: needs a live endpoint
   BIRD_BASE_URL=https://…/v1 .venv/bin/python scripts/ledger_eval.py --out out/ledger_eval.jsonl
@@ -72,6 +72,19 @@ CASES: tuple[tuple[str, str, str, str], ...] = (
     ("fu5", "sig", "et maintenant ?", "sig"),
 )  # fmt: skip
 
+# (id, message, other files brought by this message, intent): the FEC attached with or before them; the message is
+# about them unless it names the accounts (review finding 1). Scored like ``CASES``, the planner sees ``others``.
+OTHER_CASES: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
+    ("oth1", "analyse ce fichier", ("ventes.csv",), "none"),
+    ("oth2", "résume ce document", ("rapport.pdf",), "none"),
+    ("oth3", "quel est le CA par région ?", ("ventes.csv",), "none"),
+    ("oth4", "ça marche ?", ("ventes.csv",), "none"),
+    ("oth5", "fais un graphique du CA par mois", (), "none"),
+    ("oth6", "et dans mes comptes, quelle est la trésorerie ?", ("ventes.csv",), "cash"),
+    ("oth7", "analyse mon FEC, pas le CSV", ("ventes.csv",), "overview"),
+    ("oth8", "merci !", (), "none"),
+)  # fmt: skip
+
 # (file, turnover, EBE, net result, bank at the close, DSO, DPO, debit = credit gap), worked out by hand
 ENGINE: tuple[tuple[str, int, int, int, int, float, float, int], ...] = (
     ("fec_atelier_2025.txt", 46000, 8500, 5900, 21600, 63.5, 13.0, 0),
@@ -134,6 +147,17 @@ def main(argv=None) -> int:
             t0 = time.monotonic()
             got = P.decide(llm, tok, rep, text, history=hist, mode="hybrid", structured=a.structured,
                            budget=a.budget, fresh=not prev)  # fmt: skip
+            row.update({"model": got.intent or "none", "model_ok": judge(got.intent, want), "source": got.source,
+                        "seconds": round(time.monotonic() - t0, 2)})  # fmt: skip
+        rows.append(row)
+    for cid, text, others, want in OTHER_CASES:
+        rules = P.rule_intent(text, None, fresh=True, others=bool(others))
+        row = {"id": cid, "text": text, "others": list(others), "want": want, "rules": rules or "none",
+               "rules_ok": judge(rules, want)}  # fmt: skip
+        if llm is not None:
+            t0 = time.monotonic()
+            got = P.decide(llm, tok, rep, text, mode="hybrid", structured=a.structured, budget=a.budget,
+                           others=list(others))  # fmt: skip
             row.update({"model": got.intent or "none", "model_ok": judge(got.intent, want), "source": got.source,
                         "seconds": round(time.monotonic() - t0, 2)})  # fmt: skip
         rows.append(row)

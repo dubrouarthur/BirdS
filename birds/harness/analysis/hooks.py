@@ -163,8 +163,11 @@ def prepare(workspace: Path, names: list[str], words: str, lang: str = "fr", *, 
     fec = ledger_hooks.prepare(workspace, names, words, lang, llm=llm, tok=tok, history=history, mode=mode,
                                structured=structured, budget=min(budget, ledger_hooks.P.BUDGET_S),
                                cache_salt=cache_salt, fresh=fresh)  # fmt: skip
-    if fec is not None:
-        return fec or None
+    if fec:
+        return fec
+    if fec is False:  # a FEC is attached but the turn is about something else: the other attachments, never the FEC
+        fecs = {p.name for p in ledger_hooks.find_fecs(workspace, names)}
+        names = [n for n in names if Path(n).name not in fecs]
     try:
         loaded = _load(workspace, names, words)
         if loaded is None:

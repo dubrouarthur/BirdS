@@ -3,6 +3,16 @@
    minus sign (colour only supports it); an imbalance is a banner in words with its icon, first in the card. */
 .widget-ledger {
   gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
+}
+/* a wide table never widens the card: every grid child may shrink, the table scrolls in its own box */
+.widget-ledger > *,
+.lg-block,
+.lg-block > *,
+.lg-more,
+.lg-method {
+  min-inline-size: 0;
+  max-inline-size: 100%;
 }
 .lg-head {
   display: grid;
@@ -318,6 +328,11 @@
   font-weight: 600;
   font-size: 0.92rem;
 }
+.lg-alarm.lg-warn {
+  border-color: var(--line);
+  background: var(--accent-soft);
+  color: var(--ink);
+}
 .lg-alarm-dot {
   display: grid;
   place-items: center;
@@ -330,6 +345,7 @@
 }
 .lg-scroll {
   overflow-x: auto;
+  inline-size: 100%;
   max-inline-size: 100%;
 }
 .lg-table {
@@ -349,6 +365,7 @@
   text-align: start;
   font-weight: 500;
   white-space: normal;
+  overflow-wrap: anywhere;
 }
 .lg-table thead th {
   font-weight: 600;
@@ -439,6 +456,13 @@
   }
   .lg-kpis {
     grid-template-columns: 1fr 1fr;
+  }
+  .lg-table {
+    font-size: 0.78rem;
+  }
+  .lg-table th,
+  .lg-table td {
+    padding: 5px 4px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

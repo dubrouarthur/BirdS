@@ -6,8 +6,8 @@
   "now": "2026-12-03T09:00:00+01:00",
   "gate": {
     "files": 108,
-    "strings": 9522,
-    "ngrams": 32566
+    "strings": 9552,
+    "ngrams": 32600
   },
   "subs": {
     "ledger": {
@@ -15,38 +15,44 @@
       "kept": 150,
       "train": 150,
       "eval": 0,
-      "tries": 167,
+      "tries": 160,
       "rejected": {
-        "duplicate": 16
+        "duplicate": 9
       },
-      "fr": 111,
-      "en": 39,
+      "fr": 108,
+      "en": 42,
       "thinking": 0,
       "distinct_answers": 9,
       "templates": {
-        "ledger_overview_hint_wrong": 23,
-        "ledger_tiers_plain": 14,
+        "ledger_overview_hint_wrong": 18,
+        "ledger_balance_plain": 13,
         "ledger_sig_plain": 12,
-        "ledger_none_plain": 12,
-        "ledger_export_plain": 10,
-        "ledger_cash_plain": 10,
-        "ledger_cash_hint_wrong": 9,
-        "ledger_compare_hint_wrong": 8,
-        "ledger_slides_plain": 7,
-        "ledger_sig_hint_wrong": 6,
-        "ledger_balance_plain": 6,
-        "ledger_export_followup": 5,
-        "ledger_compare_followup": 4,
+        "ledger_none_plain": 11,
+        "ledger_tiers_plain": 11,
+        "ledger_export_plain": 9,
+        "ledger_none_others": 9,
+        "ledger_cash_hint_wrong": 8,
+        "ledger_cash_plain": 7,
+        "ledger_compare_hint_wrong": 6,
+        "ledger_cash_followup": 4,
+        "ledger_export_followup": 4,
+        "ledger_overview_plain": 4,
         "ledger_balance_hint_wrong": 4,
-        "ledger_tiers_followup": 4,
-        "ledger_cash_followup": 3,
-        "ledger_compare_plain": 3,
-        "ledger_slides_followup": 2,
-        "ledger_overview_plain": 2,
+        "ledger_compare_followup": 3,
+        "ledger_sig_others": 3,
+        "ledger_sig_followup": 3,
+        "ledger_slides_plain": 3,
+        "ledger_sig_hint_wrong": 2,
+        "ledger_tiers_followup": 2,
+        "ledger_compare_plain": 2,
+        "ledger_overview_others": 2,
         "ledger_none_followup": 2,
-        "ledger_none_hint_wrong": 2,
+        "ledger_cash_others": 2,
+        "ledger_none_notcard": 2,
+        "ledger_tiers_hint_wrong": 1,
+        "ledger_none_hint_wrong": 1,
         "ledger_balance_followup": 1,
-        "ledger_sig_followup": 1
+        "ledger_slides_followup": 1
       }
     }
   },
@@ -54,11 +60,11 @@
     "train": 150,
     "eval": 0,
     "thinking": 0,
-    "fr": 111,
-    "en": 39
+    "fr": 108,
+    "en": 42
   },
   "files": {
-    "train.jsonl": "f8f914fa6c993be90a78adedf0acb90942217cdf20eb6f3f0786fcb64a56aefb",
+    "train.jsonl": "33a4f4fcab866b9cefb1374992b277b9ab948a154e0f4e480215f427c9b88da9",
     "eval.jsonl": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
   }
 }

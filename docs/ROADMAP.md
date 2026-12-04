@@ -129,7 +129,9 @@ Format : nom — pourquoi — source — effort.
     le FEC de la personne lu en flux (tabulation ou barre verticale, UTF-8 ou Windows-1252, jusqu'à 200 000 lignes),
     SIG par une table PCG → SIG versionnée, trésorerie du 512 mois par mois, DSO / DPO, top 10 clients et
     fournisseurs, débit = crédit par journal ; « Carte comptes », export .xlsx avec formules, commentaire réconcilié
-    chiffre par chiffre avec le moteur. Reste : la mesure en ligne du planificateur (`scripts/ledger_eval.py`),
+    chiffre par chiffre avec le moteur (par unité : €, %, jours, mois). Revue du 04/12/2026 traitée : un FEC joint plus
+    tôt ne prend plus la main sur un autre fichier, lignes illisibles et écritures de clôture signalées, carte tenue à
+    360 px, lecture mise en cache. Reste : la mesure en ligne du planificateur (`scripts/ledger_eval.py`),
     les ratios sectoriels (ESANE, Insee) et l'écriture cliquable jusqu'à la ligne du FEC — M.
 
 ## Affinage ciblé du modèle (recommandé le 02/12/2026, à lancer quand le propriétaire le demande)

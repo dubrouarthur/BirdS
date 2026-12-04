@@ -81,6 +81,11 @@ export const LEDGER_STRINGS = {
     "variant.debit_credit": "colonnes Débit et Crédit",
     "variant.amount_sens": "colonnes Montant et Sens",
     skipped: "{n} lignes illisibles ignorées (première : ligne {line}).",
+    "skipped.alarm": "{n} lignes du FEC illisibles, laissées de côté (première : ligne {line}) : les totaux ne les comptent pas",
+    "skipped.alarm1": "1 ligne du FEC illisible, laissée de côté (ligne {line}) : les totaux ne la comptent pas",
+    closing: "{n} écritures de clôture (classes 6 et 7 soldées en 120/129) écartées : les soldes montrent l'activité de l'exercice",
+    closing1: "1 écriture de clôture (classes 6 et 7 soldées en 120/129) écartée : les soldes montrent l'activité de l'exercice",
+    "compare.earlier": "Comparé à {label} (exercice antérieur, pas l'exercice juste avant)",
     source: "Source",
     error: "Ce FEC n'a pas pu être lu",
     copy: "Copier",
@@ -156,6 +161,11 @@ export const LEDGER_STRINGS = {
     "variant.debit_credit": "Debit and Credit columns",
     "variant.amount_sens": "Amount and Direction columns",
     skipped: "{n} unreadable lines skipped (first: line {line}).",
+    "skipped.alarm": "{n} lines of the FEC could not be read and were left out (first: line {line}): the totals do not count them",
+    "skipped.alarm1": "1 line of the FEC could not be read and was left out (line {line}): the totals do not count it",
+    closing: "{n} closing entries (classes 6 and 7 cleared to 120/129) left out: the balances show the year's activity",
+    closing1: "1 closing entry (classes 6 and 7 cleared to 120/129) left out: the balances show the year's activity",
+    "compare.earlier": "Compared with {label} (an earlier year, not the one just before)",
     source: "Source",
     error: "This FEC could not be read",
     copy: "Copy",
@@ -421,6 +431,19 @@ function balanceBlock(w, lg) {
   ); // prettier-ignore
 }
 
+function warnings(w, lg) {
+  const out = [];
+  const sk = w.counts?.skipped || 0;
+  if (sk > 0)
+    out.push(h("p", { class: "lg-alarm lg-warn", role: "status", "data-alarm": "skipped" },
+      h("span", { class: "lg-alarm-dot", "aria-hidden": "true", text: "!" }),
+      h("span", { text: `${lt(sk === 1 ? "skipped.alarm1" : "skipped.alarm", { n: sk, line: (w.counts.skipped_lines || [])[0] || "" }, lg)}.` }))); // prettier-ignore
+  const cl = w.closing?.count || 0;
+  if (cl > 0)
+    out.push(h("p", { class: "lg-note", "data-alarm": "closing", text: `${lt(cl === 1 ? "closing1" : "closing", { n: cl }, lg)}.` }));
+  return out;
+}
+
 function alarm(w, lg) {
   const b = w.balance;
   if (!b || b.ok) return null;
@@ -440,7 +463,7 @@ function compareBlock(w, lg) {
   return h(
     "section",
     { class: "lg-block", "data-block": "compare" },
-    h("h5", { class: "lg-label", text: lt("compare", { label: c.label }, lg) }),
+    h("h5", { class: "lg-label", text: lt(c.adjacent === false ? "compare.earlier" : "compare", { label: c.label }, lg) }),
     h("div", { class: "lg-scroll" },
       h("table", { class: "lg-table num lg-cmp" },
         h("thead", {}, h("tr", {}, h("th", { scope: "col", text: "" }), ["compare.col.n1", "compare.col.n", "compare.col.d"].map((k) => h("th", { scope: "col", text: lt(k, {}, lg) })))),
@@ -530,6 +553,7 @@ export function renderLedger(w) {
       h("p", { class: "lg-meta muted num", text: [lt("span", { start: fmtDate(p.start, lg), end: fmtDate(p.end, lg) }, lg), lt("counts", w.counts || {}, lg)].join(" · ") }),
     ),
     alarm(w, lg),
+    warnings(w, lg),
     kpis(w, lg),
     w.intent !== "compare" && w.compare_missing ? compareBlock(w, lg) : null,
     order.map((k) => blocks[k]?.()),
@@ -560,6 +584,7 @@ export function ledgerText(w, markdown = false) {
   const sep = lg === "en" ? ": " : " : ";
   const b = markdown ? (x) => `**${x}**` : (x) => x;
   const lines = [`${b(lt("title", {}, lg))} — ${cap(w.period?.label || "")} (${lt("counts", w.counts || {}, lg)})`];
+  if (w.counts?.skipped > 0) lines.push(`${lt(w.counts.skipped === 1 ? "skipped.alarm1" : "skipped.alarm", { n: w.counts.skipped, line: (w.counts.skipped_lines || [])[0] || "" }, lg)}.`);
   lines.push(`${lt("turnover", {}, lg)}${sep}${money(w.turnover, lg)}`);
   for (const r of w.sig || []) lines.push(`${r.label}${sep}${money(r.value, lg)}`);
   if (w.cash?.months?.length) lines.push(`${lt("cash", {}, lg)}${sep}${money(w.cash.closing, lg)}`);

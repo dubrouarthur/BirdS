@@ -96,9 +96,10 @@ def _days(balance: int, flow: int, days: int) -> dict | None:
 def summarize(led: Ledger, lang: str = "fr") -> dict:
     lang = "en" if lang == "en" else "fr"
     p = period_of(led)
-    heads, accounts = S.headings_from_balances(led.balances)
+    result_bal = led.result_balances()  # the closing entries (6 / 7 cleared to 120 / 129) taken back out
+    heads, accounts = S.headings_from_balances(result_bal)
     vals = S.cascade(heads)
-    checks = S.identities(led.balances, vals)
+    checks = S.identities(result_bal, vals)
     # bank: the closing balance of every month of the year (opening entries included in their month)
     run, months = 0, []
     for key in _months(p):
@@ -122,7 +123,9 @@ def summarize(led: Ledger, lang: str = "fr") -> dict:
         "name": led.name,
         "period": {**p, "label": period_label(p, lang)},
         "counts": {"lines": led.lines, "entries": len(led.entries), "journals": len(led.journals),
-                   "skipped": len(led.skipped), "skipped_lines": led.skipped[:10]},
+                   "skipped": len(led.skipped), "skipped_lines": led.skipped[:10],
+                   "skip_reasons": dict(sorted(led.skip_reasons.items()))},
+        "closing": {"count": len(led.closing), "entries": led.closing[:MAX_UNBALANCED]},
         "format": {"encoding": led.encoding, "separator": {"\t": "tab", "|": "pipe", ";": "semicolon"}.get(led.separator,
                    led.separator), "variant": led.variant},  # fmt: skip
         "turnover": eur(vals[S.TURNOVER[0]]),
@@ -146,33 +149,61 @@ def summarize(led: Ledger, lang: str = "fr") -> dict:
     }
 
 
-def numbers(rep: dict) -> list[float]:
-    """Every figure the engine computed for this FEC: what the model's commentary may quote (rounded)."""
-    out: list[float] = []
+# keys whose figures are no amount of money: counts, FEC line numbers, the year; they go in their own pools
+_COUNT_KEYS = frozenset({"lines", "entries", "journals", "skipped", "count", "accounts", "unbalanced_count"})
+_SKIP_KEYS = frozenset({"found", "accounts", "skipped_lines", "skip_reasons", "line", "num", "year", "days",
+                        "period_days", "start", "end", "mapping", "identities", "share", "pct", "m", "key"})
 
-    def walk(x):
+
+def numbers(rep: dict) -> dict[str, list[float]]:
+    """Every figure the engine computed for this FEC, by unit (``ledger_check``'s pools): what the model's
+    commentary may quote, rounded. Line numbers, the year and the days of the year are never an amount."""
+    pools: dict[str, list[float]] = {"amount": [], "pct": [], "change": [], "days": [], "months": [], "count": []}
+
+    def walk(x, key: str = ""):
         if isinstance(x, bool):
             return
         if isinstance(x, int | float):
-            out.append(float(x))
+            if key in _COUNT_KEYS:
+                pools["count"].append(float(x))
+            elif key not in _SKIP_KEYS:
+                pools["amount"].append(float(x))
         elif isinstance(x, dict):
             for k, v in x.items():
-                if k not in ("found", "accounts", "skipped_lines"):
-                    walk(v)
+                walk(v, k)
         elif isinstance(x, list):
             for v in x:
-                walk(v)
+                walk(v, key)
 
-    walk({k: v for k, v in rep.items() if k != "mapping"})
-    # the derived figures a reader writes: days rounded, a margin in % of turnover, thousands
+    walk({k: v for k, v in rep.items() if k not in ("mapping", "identities", "period", "format")})
+    c = rep.get("counts") or {}
+    pools["count"] += [float(c.get(k) or 0) for k in ("lines", "entries", "journals", "skipped")]
+    b = rep.get("balance") or {}
+    pools["count"] += [float(e["line"]) for e in b.get("unbalanced") or []]  # « ligne 21 » of an unbalanced entry
+    pools["count"] += [float(b.get("unbalanced_count") or 0), float((rep.get("closing") or {}).get("count") or 0)]
+    pools["count"] += [float(len((rep.get("cash") or {}).get("months") or []))]
+    pools["months"] += [float(len((rep.get("cash") or {}).get("months") or []))]
+    # the shares a reader writes: a margin in % of turnover, a customer's share
     t = rep.get("turnover") or 0
     for row in rep.get("sig") or []:
         if t:
-            out.append(round(100 * row["value"] / t, 1))
+            pools["pct"].append(round(100 * row["value"] / t, 1))
+    for k in ("customers", "suppliers"):
+        pools["pct"] += [float(x["share"]) for x in rep.get(k) or [] if x.get("share") is not None]
     for k in ("dso", "dpo"):
         if rep.get(k):
-            out.append(float(round(rep[k]["days"])))
+            pools["days"] += [float(rep[k]["days"]), float(round(rep[k]["days"])), float(rep[k]["period_days"])]
+    if rep.get("period"):
+        pools["days"].append(float(rep["period"]["days"]))
+    return pools
+
+
+def merge_pools(*pools: dict) -> dict[str, list[float]]:
+    out: dict[str, list[float]] = {}
+    for p in pools:
+        for k, v in (p or {}).items():
+            out.setdefault(k, []).extend(v)
     return out
 
 
-__all__ = ["eur", "month_label", "numbers", "period_label", "sig_rows", "summarize"]
+__all__ = ["eur", "merge_pools", "month_label", "numbers", "period_label", "sig_rows", "summarize"]

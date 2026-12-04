@@ -383,7 +383,8 @@ MODULES += (
 # ---- « Mes comptes en 2 minutes » (birds/harness/analysis/ledger_*.py, docs/LEDGER.md): an attached FEC is read and
 # computed by the harness (SIG by a versioned PCG mapping, bank by month, DSO / DPO, top tiers, debit = credit per
 # journal); its own planner call chooses the turn's focus (ledger_planner.py), only when a FEC is attached: never in
-# the router's catalogue. Training records: scripts/build_ledger_examples.py; cases: scripts/ledger_eval.py.
+# the router's catalogue. Training records: birds/synth/ledger_examples.py (work_v2, sub-family ``ledger``);
+# cases: scripts/ledger_eval.py.
 MODULES += (
     Module(
         "ledger", CARD, "data",

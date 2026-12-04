@@ -89,6 +89,9 @@ def detect_text(text: str) -> bool:
     return _split_header(first) is not None
 
 
+_THOUSANDS = re.compile(r"[1-9]\d{0,2}\.\d{3}")
+
+
 def cents(raw: str) -> int:
     """« 1 234,56 », « 1234.56 », « 1.234,56 », « -50,00 », « 12,5 » → integer cents (« » → 0)."""
     s = str(raw or "").strip().replace(" ", "").replace(" ", "").replace(" ", "").replace("'", "")
@@ -100,9 +103,12 @@ def cents(raw: str) -> int:
         dec = "," if s.rfind(",") > s.rfind(".") else "."
         s = s.replace("." if dec == "," else ",", "").replace(dec, ".")
     elif "," in s:  # the FEC's own decimal comma (« 1234,56 »); several commas are thousands marks
-        s = s.replace(",", ".") if s.count(",") == 1 else s.replace(",", "")
-    elif s.count(".") > 1:
-        s = s.replace(".", "")
+        if s.count(",") > 1 or _THOUSANDS.fullmatch(s.replace(",", ".")):
+            s = s.replace(",", "")  # « 1,234 » alone: a thousands mark (a FEC writes cents with 2 decimals)
+        else:
+            s = s.replace(",", ".")
+    elif s.count(".") > 1 or _THOUSANDS.fullmatch(s):
+        s = s.replace(".", "")  # « 1.234 »: one thousand two hundred and thirty-four euros, not 12,34 €
     if not re.fullmatch(r"\d+(?:\.\d+)?", s):
         raise ValueError(f"not an amount: {raw!r}")
     value = int((Decimal(s) * 100).quantize(Decimal(1), rounding=ROUND_HALF_UP))
@@ -110,9 +116,15 @@ def cents(raw: str) -> int:
 
 
 def parse_date(raw: str) -> dt.date | None:
+    """« 20250115 », « 15/01/2025 », « 2025-01-15 »…, with or without a time after it (« 15/01/2025 00:00 »,
+    « 2025-01-15T00:00:00 », « 20250115 000000 »)."""
     s = str(raw or "").strip()
     if not s:
         return None
+    if len(s) > 8 and s[:8].isdigit():
+        s = s[:8]
+    elif len(s) > 10:
+        s = s[:10].strip()
     for fmt in ("%Y%m%d", "%d/%m/%Y", "%Y-%m-%d", "%d.%m.%Y", "%d-%m-%Y", "%d/%m/%y"):
         try:
             return dt.datetime.strptime(s[:10] if "-" in s[:10] and fmt == "%Y-%m-%d" else s, fmt).date()
@@ -153,6 +165,25 @@ class Ledger:
     suppliers: dict[str, Tier] = field(default_factory=dict)
     debit_total: int = 0
     credit_total: int = 0
+    skip_reasons: dict[str, int] = field(default_factory=dict)  # date | amount | account | columns → lines
+    entry_67: dict[tuple[str, str], dict[str, int]] = field(default_factory=dict)  # entry → {class 6/7 account: net}
+    entry_12: set = field(default_factory=set)  # entries that move the result accounts (120, 129)
+    closing: list[dict] = field(default_factory=list)  # the result-determination entries found (left out of the SIG)
+
+    def skip(self, line_no: int, why: str) -> None:
+        self.skipped.append(line_no)
+        self.skip_reasons[why] = self.skip_reasons.get(why, 0) + 1
+
+    def result_balances(self) -> dict[str, int]:
+        """The balances the SIG reads: the closing entries (classes 6 and 7 cleared to 120 / 129) taken back out,
+        so a FEC exported after closing still shows the year's charges and products."""
+        if not self.closing:
+            return self.balances
+        out = dict(self.balances)
+        for c in self.closing:
+            for acc, net in self.entry_67.get((c["journal"], c["num"]), {}).items():
+                out[acc] = out.get(acc, 0) - net
+        return out
 
 
 def _tier(book: dict, key: str, label: str) -> Tier:
@@ -226,30 +257,93 @@ def read_lines(it, name: str, *, encoding: str = "utf-8", max_lines: int = MAX_L
                               .replace(",", " "),
                               f"This FEC has more than {max_lines:,} lines: Bird reads up to {max_lines:,}.")  # fmt: skip
         cells = row.split(sep)
-        if len(cells) < width - 2:  # a short line (a label holding the separator is rarer: kept when it fits)
-            led.skipped.append(line_no)
+        if len(cells) < width - 2:  # a short line
+            led.skip(line_no, "columns")
             continue
+        if len(cells) > width:  # a label holding the separator: put it back together, or skip the line
+            cells = _fit(cells, width, idx, sep, led.variant)
+            if cells is None:
+                led.skip(line_no, "columns")
+                continue
         get = lambda k, cells=cells: cells[idx[k]].strip() if k in idx and idx[k] < len(cells) else ""  # noqa: E731
         try:
-            if led.variant == "debit_credit":
-                debit, credit = cents(get("debit")), cents(get("credit"))
-            else:
-                amt, sens = cents(get("amount")), get("sens").upper()[:1]
-                debit, credit = (amt, 0) if sens in ("D", "+", "1") else (0, amt)
+            debit, credit = _amounts(get, led.variant)
         except ValueError:
-            led.skipped.append(line_no)
+            led.skip(line_no, "amount")
             continue
         date = parse_date(get("date"))
         account = get("account").replace(" ", "")
         journal = get("journal") or "?"
-        if not account or date is None:
-            led.skipped.append(line_no)
+        if date is None:
+            led.skip(line_no, "date")
+            continue
+        if not account:
+            led.skip(line_no, "account")
             continue
         _add(led, line_no, journal, get("journal_lib"), get("num") or f"L{line_no}", date, account,
              get("account_lib"), get("aux"), get("aux_lib"), debit, credit)  # fmt: skip
-    if led.lines == 0 or led.start is None:
+    if led.lines == 0:
         raise LedgerError("empty", "Ce FEC ne contient aucune écriture.", "This FEC holds no entry.")
+    if led.start is None:  # every line skipped: say why, never « no entry »
+        why = max(led.skip_reasons, key=led.skip_reasons.get) if led.skip_reasons else "columns"
+        first = led.skipped[0] if led.skipped else 2
+        fr = {"date": "dates illisibles", "amount": "montants illisibles", "account": "numéros de compte absents",
+              "columns": "colonnes décalées"}[why]  # fmt: skip
+        en = {"date": "unreadable dates", "amount": "unreadable amounts", "account": "missing account numbers",
+              "columns": "shifted columns"}[why]  # fmt: skip
+        raise LedgerError("unreadable", f"Bird n'a pu lire aucune ligne de ce FEC ({fr}, ligne {first}).",
+                          f"Bird could not read any line of this FEC ({en}, line {first}).")  # fmt: skip
+    led.closing = _closing(led)
     return led
+
+
+def _amounts(get, variant: str) -> tuple[int, int]:
+    if variant == "debit_credit":
+        return cents(get("debit")), cents(get("credit"))
+    amt, sens = cents(get("amount")), get("sens").upper()[:1]
+    return (amt, 0) if sens in ("D", "+", "1") else (0, amt)
+
+
+_TEXT_COLS = ("label", "account_lib", "aux_lib", "journal_lib", "piece")
+_ACCOUNT = re.compile(r"[0-9A-Za-z]{1,40}")
+
+
+def _fit(cells: list[str], width: int, idx: dict[str, int], sep: str, variant: str) -> list[str] | None:
+    """A row with more cells than the header: either a trailing separator (empty cells at the end), or one text
+    column holding the separator (« Facture 12|34 »). Every reading is scored on what a FEC row must hold (amounts
+    that read, both amount cells filled, the entry, piece and validation dates, an account number); the best wins,
+    a tie keeps the trailing-separator reading. None: no reading has readable amounts, a date and an account."""
+    cands = []
+    if not any(c.strip() for c in cells[width:]):
+        cands.append(cells[:width])
+    extra = len(cells) - width
+    for col in _TEXT_COLS:
+        i = idx.get(col)
+        if i is not None:
+            cands.append(cells[:i] + [sep.join(cells[i:i + extra + 1])] + cells[i + extra + 1:])
+    best, top = None, 0
+    for cand in cands:
+        get = lambda k, c=cand: c[idx[k]].strip() if k in idx and idx[k] < len(c) else ""  # noqa: E731
+        try:
+            _amounts(get, variant)
+        except ValueError:
+            continue
+        if not parse_date(get("date")) or not _ACCOUNT.fullmatch(get("account").replace(" ", "")):
+            continue
+        keys = ("debit", "credit") if variant == "debit_credit" else ("amount", "sens")
+        score = 1 + sum(bool(get(k)) for k in keys) + sum(bool(parse_date(get(k))) for k in ("piece_date", "valid"))
+        if score > top:
+            best, top = cand, score
+    return best
+
+
+def _closing(led: Ledger) -> list[dict]:
+    """The result-determination entries: one entry that moves 120 / 129 against accounts of classes 6 and 7."""
+    out = []
+    for key in sorted(led.entry_12 & led.entry_67.keys(), key=lambda k: led.entries[k][2]):
+        moved = led.entry_67[key]
+        out.append({"journal": key[0], "num": key[1], "line": led.entries[key][2], "accounts": len(moved)})
+    return out
 
 
 def is_opening(journal: str, journal_lib: str) -> bool:
@@ -282,6 +376,11 @@ def _add(led: Ledger, line_no: int, journal: str, journal_lib: str, num: str, da
         e[0] += debit
         e[1] += credit
     opening = j["opening"]
+    if account[:1] in "67":
+        m = led.entry_67.setdefault((journal, num), {})
+        m[account] = m.get(account, 0) + net
+    elif account.startswith(("120", "129")):
+        led.entry_12.add((journal, num))
     if account.startswith("512"):
         if opening:
             led.bank_opening += net

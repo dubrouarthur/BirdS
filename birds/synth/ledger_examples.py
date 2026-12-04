@@ -131,6 +131,26 @@ BANK_EN: tuple[tuple[str, str, str], ...] = (
     ("tiers", "rather the bank", "cash"),
 )  # fmt: skip
 
+# (ask, other files brought by the same message, intent, lang): the message is about them unless the accounts are
+# named; a chart the card does not draw, a thank-you, is not the card's turn either (review of 04/12/2026)
+BANK_OTHERS: tuple[tuple[str, tuple[str, ...], str, str], ...] = (
+    ("analyse-moi ce tableau", ("export_ventes.csv",), "none", "fr"),
+    ("fais-moi la synthèse de ce compte rendu", ("compte_rendu.pdf",), "none", "fr"),
+    ("quel est le CA par magasin ?", ("ventes_magasins.xlsx",), "none", "fr"),
+    ("regarde ce fichier et dis-moi ce que tu en penses", ("devis.pdf",), "none", "fr"),
+    ("et dans ma compta, le résultat net ?", ("ventes_magasins.xlsx",), "sig", "fr"),
+    ("compare le CA du CSV avec mes comptes", ("export_ventes.csv",), "sig", "fr"),
+    ("fais la synthèse du FEC, pas du CSV", ("export_ventes.csv",), "overview", "fr"),
+    ("trace un graphique de mes ventes par mois", (), "none", "fr"),
+    ("fais une courbe du chiffre d'affaires mensuel", (), "none", "fr"),
+    ("merci beaucoup, c'est clair", (), "none", "fr"),
+    ("summarise this report", ("board_report.pdf",), "none", "en"),
+    ("what is the turnover per shop in this sheet?", ("sales.csv",), "none", "en"),
+    ("and in my accounts, the cash at year end?", ("sales.csv",), "cash", "en"),
+    ("plot my monthly sales", (), "none", "en"),
+    ("thanks, that's great", (), "none", "en"),
+)  # fmt: skip
+
 FILES = (
     ("123456789FEC20251231.txt", "exercice 2025", "financial year 2025", (22, 55)),
     ("FEC_2025.txt", "exercice 2025", "financial year 2025", (412, 1280)),
@@ -148,8 +168,19 @@ def gen_ledger(rng):
 
     bank = [(p, q, i, "fr") for p, q, i in BANK_FR] + [(p, q, i, "en") for p, q, i in BANK_EN]
     while True:
-        prev, ask, intent, lang = rng.choice(bank)
         name, fr, en, (entries, lines) = rng.choice(FILES)
+        if rng.random() < 0.12:  # another file with the message, a chart, a thank-you
+            ask, others, intent, lang = rng.choice(BANK_OTHERS)
+            file = f"{name} · {fr if lang == 'fr' else en} · {entries} " + ("écritures" if lang == "fr" else "entries") + \
+                f", {lines} " + ("lignes" if lang == "fr" else "lines")  # fmt: skip
+            hint = P.rule_intent(ask, None, fresh=True, others=bool(others))
+            msgs = P.messages(file, ask, hint=hint, lang=lang, others=list(others))
+            msgs.append({"role": "assistant", "content": _dump({"intent": intent})})
+            kind = "others" if others else "notcard"
+            yield ask + " |" + name + "|" + ",".join(others), record("ledger", "ledger_plan", lang, msgs,
+                                                                   template=f"ledger_{intent}_{kind}")  # fmt: skip
+            continue
+        prev, ask, intent, lang = rng.choice(bank)
         file = f"{name} · {fr if lang == 'fr' else en} · {entries} " + ("écritures" if lang == "fr" else "entries") + \
             f", {lines} " + ("lignes" if lang == "fr" else "lines")  # fmt: skip
         previous_year = intent == "compare" and rng.random() < 0.6
@@ -161,4 +192,4 @@ def gen_ledger(rng):
                                                                template=f"ledger_{intent}_{kind}")  # fmt: skip
 
 
-__all__ = ["BANK_EN", "BANK_FR", "FILES", "gen_ledger"]
+__all__ = ["BANK_EN", "BANK_FR", "BANK_OTHERS", "FILES", "gen_ledger"]

@@ -15,9 +15,13 @@ then says how many figures were found.
 
 from __future__ import annotations
 
+import copy
+import datetime as dt
 import hashlib
 import logging
+import re
 import tempfile
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -25,7 +29,7 @@ from birds.harness.analysis import ledger_planner as P
 from birds.harness.analysis import ledger_sig as S
 from birds.harness.analysis.ledger_check import reconcile_figures
 from birds.harness.analysis.ledger_fec import LedgerError, detect, read_fec
-from birds.harness.analysis.ledger_report import numbers, summarize
+from birds.harness.analysis.ledger_report import merge_pools, numbers, summarize
 
 log = logging.getLogger("bird.ledger")
 
@@ -60,6 +64,12 @@ ASK = {
     "slides": {"fr": "Le message demande des diapos : fais-les avec ces chiffres uniquement. ",
                "en": "The message asks for slides: make them with these figures only. "},
 }  # fmt: skip
+# notions the engine never computes: a sentence that gives one a figure is taken out, whatever the figure
+NOT_COMPUTED = re.compile(r"\bBFR\b|besoin en fonds de roulement|fonds de roulement|working capital|\bCAF\b|"
+                          r"capacit[ée] d'autofinancement|seuil de rentabilit[ée]|point mort|break[- ]even|"
+                          r"\bROE\b|\bROI\b|\bROCE\b|endettement|gearing|leverage|solvabilit[ée]|"
+                          r"capitaux propres|equity|valorisation|valuation|mois de (?:salaires?|charges?|ventes|CA)|"
+                          r"months? of (?:salar|wages|costs|sales)", re.I)  # fmt: skip
 CHECKED = {"fr": "\n\n_Chiffres calculés par Bird au centime à partir de votre FEC._",
            "en": "\n\n_Figures computed by Bird to the cent from your FEC._"}  # fmt: skip
 
@@ -70,7 +80,7 @@ class LedgerPrep:
     card: dict
     note: str
     text: str  # the harness's own exact answer (the demo, and the fallback of finish)
-    allowed: list[float] = field(default_factory=list)
+    allowed: dict = field(default_factory=dict)  # the engine's figures by unit (``ledger_report.numbers``)
     lang: str = "fr"
     plan: dict | None = None  # {"intent": …} (the memo line, the next turn's « previous »)
     planned: dict = field(default_factory=dict)
@@ -115,8 +125,22 @@ def _pct(v: float, lang: str) -> str:
     return f"{s.replace('.', ',')} %" if lang != "en" else f"{s}%"
 
 
+_CTRL = re.compile(r"[\x00-\x1f\x7f-\x9f\[\]{}<>`|\\]")
+
+
+def quoted(text, limit: int = 40) -> str:
+    """A label read from the user's FEC, as data in the model's note: no brackets, braces or control characters (the
+    note's own delimiters), at most ``limit`` characters, between « »."""
+    s = " ".join(_CTRL.sub(" ", str(text or "")).split())
+    s = s.replace("«", "\"").replace("»", "\"")
+    if len(s) > limit:
+        s = s[: limit - 1].rstrip() + "…"
+    return f"« {s} »"
+
+
 def facts(rep: dict, intent: str, lang: str = "fr", prev: dict | None = None) -> str:
-    """The lines of the model's note for this focus: the figures it may quote, as the card shows them."""
+    """The lines of the model's note for this focus: the figures it may quote, as the card shows them. Every label
+    that comes from the file (customers, suppliers, journals, entry numbers) is quoted as data, cut short."""
     en = lang == "en"
     out = [("Turnover" if en else "Chiffre d'affaires") + f" = {money(rep['turnover'], lang)}",
            f"{S.label('resultat_net', lang)} = {money(rep['net'], lang)}"]  # fmt: skip
@@ -146,7 +170,7 @@ def facts(rep: dict, intent: str, lang: str = "fr", prev: dict | None = None) ->
         for k, title in (("customers", "Customers" if en else "Clients"), ("suppliers", "Suppliers" if en else "Fournisseurs")):
             if rep[k]:
                 out.append(f"{title} : " + "; ".join(
-                    f"{t['label']} {money(t['amount'], lang)}" + (f" ({_pct(t['share'], lang)})" if t.get("share") else "")
+                    f"{quoted(t['label'])} {money(t['amount'], lang)}" + (f" ({_pct(t['share'], lang)})" if t.get("share") else "")
                     for t in rep[k][:n]))  # fmt: skip
     b = rep["balance"]
     if b["ok"]:
@@ -158,16 +182,68 @@ def facts(rep: dict, intent: str, lang: str = "fr", prev: dict | None = None) ->
         if intent in ("balance", "overview"):
             for j in b["journals"]:
                 if j["gap"]:
-                    out.append(f"  {'Journal'} {j['code']} : {'gap' if en else 'écart'} {money(j['gap'], lang, True)}")
+                    out.append(f"  Journal {quoted(j['code'], 12)} : {'gap' if en else 'écart'} {money(j['gap'], lang, True)}")
             for e in b["unbalanced"][:3]:
-                out.append(f"  {'Entry' if en else 'Écriture'} {e['journal']} {e['num']} ({'FEC line' if en else 'ligne'} "
+                out.append(f"  {'Entry' if en else 'Écriture'} {quoted(e['journal'], 12)} {quoted(e['num'], 20)} "
+                           f"({'FEC line' if en else 'ligne'} "
                            f"{e['line']}) : {money(e['gap'], lang, True)}")  # fmt: skip
+    out += notices(rep, lang)
     if prev:
-        out.append(("Previous year " if en else "Exercice précédent ") + f"({prev['period']['label']}) :")
+        head = ("Previous year " if en else "Exercice précédent ") if adjacent(rep, prev) else (
+            "Earlier year " if en else "Exercice antérieur ")  # fmt: skip
+        out.append(head + f"({prev['period']['label']}) :")
         for row in compare_rows(rep, prev, lang)[:9]:
             ch = f", {'+' if row['pct'] > 0 else ''}{_pct(row['pct'], lang)}" if row.get("pct") is not None else ""
             out.append(f"  {row['label']} : {money(row['n1'], lang)} → {money(row['n'], lang)}{ch}")
     return "\n".join(out)
+
+
+def _lignes_fr(n: int) -> str:
+    return f"{n} ligne{'s' if n > 1 else ''}"
+
+
+def _lines_en(n: int) -> str:
+    return f"{n} line{'s' if n != 1 else ''}"
+
+
+def notices(rep: dict, lang: str = "fr") -> list[str]:
+    """What the reader must know before any figure: lines skipped, closing entries left out of the SIG."""
+    en = lang == "en"
+    out = []
+    c = rep["counts"]
+    if c.get("skipped"):
+        first = ", ".join(str(n) for n in c.get("skipped_lines", [])[:5])
+        n = c["skipped"]
+        out.append(f"WARNING: {_lines_en(n)} of the FEC could not be read (line {first}): every total leaves "
+                   f"{'it' if n == 1 else 'them'} out." if en else
+                   f"ATTENTION : {_lignes_fr(n)} du FEC illisible{'s' if n > 1 else ''} (ligne {first}) : tous les "
+                   f"totaux {'la' if n == 1 else 'les'} laissent de côté.")  # fmt: skip
+    cl = rep.get("closing") or {}
+    if cl.get("count"):
+        n, s_ = cl["count"], "s" if cl["count"] > 1 else ""
+        out.append(f"{n} closing entr{'y' if n == 1 else 'ies'} (classes 6 and 7 cleared to 120/129) detected and left "
+                   "out of the intermediate balances." if en else
+                   f"{n} écriture{s_} de clôture (classes 6 et 7 soldées en 120/129) détectée{s_} et écartée{s_} des "
+                   "soldes intermédiaires.")  # fmt: skip
+    return out
+
+
+def adjacent(rep: dict, prev: dict) -> bool:
+    """Whether ``prev`` is the year just before ``rep`` (it closes at most ~45 days before ``rep`` opens)."""
+    try:
+        gap = (dt.date.fromisoformat(rep["period"]["start"]) - dt.date.fromisoformat(prev["period"]["end"])).days
+    except (KeyError, ValueError):
+        return False
+    return 0 < gap <= 45
+
+
+_SIREN = re.compile(r"^(\d{9})FEC", re.I)
+
+
+def same_company(a: str, b: str) -> bool:
+    """Two FECs named by the legal rule (« SIRENFECAAAAMMJJ ») with two different SIREN are two companies."""
+    x, y = _SIREN.match(Path(a).name), _SIREN.match(Path(b).name)
+    return not (x and y and x.group(1) != y.group(1))
 
 
 def compare_rows(rep: dict, prev: dict, lang: str = "fr") -> list[dict]:
@@ -198,12 +274,30 @@ def harness_text(rep: dict, intent: str, lang: str = "fr", prev: dict | None = N
     per = rep["period"]["label"]
     b = rep["balance"]
     out = []
+    sk = rep["counts"].get("skipped")
+    if sk:
+        first = rep["counts"]["skipped_lines"][0]
+        out.append(f"**Warning: {_lines_en(sk)} of your FEC could not be read** (line {first}); the figures below "
+                   f"leave {'it' if sk == 1 else 'them'} out." if en else
+                   f"**Attention : {_lignes_fr(sk)} de votre FEC illisible{'s' if sk > 1 else ''}** (ligne {first}) ; "
+                   f"les chiffres ci-dessous ne {'la' if sk == 1 else 'les'} comptent pas.")  # fmt: skip
+    if (rep.get("closing") or {}).get("count"):
+        out.append("Closing entries were found in the FEC: Bird left them out so the intermediate balances show the "
+                   "year's activity." if en else
+                   "Le FEC contient des écritures de clôture : Bird les a écartées pour que les soldes intermédiaires "
+                   "montrent l'activité de l'exercice.")  # fmt: skip
+    lead = len(out)
     if intent == "export" and export:
         out.append(f"Here is **{export}**: the intermediate balances with their formulas, the bank month by month and "
                    "the payment terms, computed from your FEC." if en else
                    f"Voici **{export}** : les soldes intermédiaires avec leurs formules, la trésorerie mois par mois et "
                    "les délais de paiement, calculés à partir de votre FEC.")  # fmt: skip
     elif intent == "compare" and prev:
+        if not adjacent(rep, prev):
+            out.append(f"Note: {prev['period']['label']} is not the year just before, the comparison spans more than "
+                       "one year." if en else
+                       f"À noter : l'{prev['period']['label']} n'est pas l'exercice juste avant, la comparaison porte sur "
+                       "plus d'un an.")  # fmt: skip
         rows = {r["key"]: r for r in compare_rows(rep, prev, lang)}
         t = rows.get(S.TURNOVER[0])
         r = rows.get("resultat_net")
@@ -220,7 +314,7 @@ def harness_text(rep: dict, intent: str, lang: str = "fr", prev: dict | None = N
         out.append("To compare with the previous year, attach its FEC too: Bird computes both the same way." if en else
                    "Pour comparer à l'exercice précédent, joignez aussi son FEC : Bird calcule les deux de la même "
                    "façon.")  # fmt: skip
-    if not out or intent in ("overview", "sig", "slides") or (intent == "compare" and missing_prev):
+    if len(out) == lead or intent in ("overview", "sig", "slides") or (intent == "compare" and missing_prev):
         ebe = rep["values"].get("ebe", 0.0)
         out.append(f"Over {per}, turnover reaches **{money(rep['turnover'], lang)}** for a net result of "
                     f"**{money(rep['net'], lang)}**; EBITDA stands at {money(ebe, lang)}." if en else
@@ -268,6 +362,9 @@ def _asks(intent: str, rep: dict, lang: str, has_prev: bool) -> list[dict]:
     """2-3 concrete next steps (the continuity rule), from the engine's output: never the model's text."""
     en = lang == "en"
     out = []
+    if rep["counts"].get("skipped"):
+        out.append(("Which lines were skipped?", "Which lines of my FEC could not be read, and why?") if en else
+                   ("Quelles lignes sont illisibles ?", "Quelles lignes de mon FEC sont illisibles, et pourquoi ?"))  # fmt: skip
     if not rep["balance"]["ok"] and intent != "balance":
         out.append(("See the unbalanced entries", "Show the unbalanced entries of my FEC") if en else
                    ("Voir les écritures déséquilibrées", "Montre les écritures déséquilibrées de mon FEC"))  # fmt: skip
@@ -313,6 +410,7 @@ def build_card(rep: dict, intent: str, lang: str, *, prev: dict | None = None, m
         "customers": rep["customers"],
         "suppliers": rep["suppliers"],
         "balance": rep["balance"],
+        "closing": rep.get("closing") or {"count": 0, "entries": []},
         "method": {"version": rep["mapping"]["version"],
                    "headings": [h for h in rep["mapping"]["headings"] if h["found"]]},  # fmt: skip
         "asks": _asks(intent, rep, lang, prev is not None),
@@ -322,7 +420,8 @@ def build_card(rep: dict, intent: str, lang: str, *, prev: dict | None = None, m
         "license": {"label": "Your data, computed by Bird" if en else "Vos données, calculées par Bird"},
     }
     if prev is not None:
-        card["compare"] = {"name": prev["name"], "label": prev["period"]["label"], "rows": compare_rows(rep, prev, lang)}
+        card["compare"] = {"name": prev["name"], "label": prev["period"]["label"], "adjacent": adjacent(rep, prev),
+                           "rows": compare_rows(rep, prev, lang)}  # fmt: skip
     if missing_prev:
         card["compare_missing"] = True
     if export:
@@ -385,7 +484,9 @@ def export_xlsx(rep: dict, lang: str = "fr", prev: dict | None = None) -> tuple[
             f"{what} ÷ {flow} × {'days' if en else 'jours'}")  # fmt: skip
     if prev is not None:
         rows.append(["", None, ""])
-        add("prev_h", ("Previous year" if en else "Exercice précédent") + f" ({prev['period']['label']})", None, "")
+        head = ("Previous year" if en else "Exercice précédent") if adjacent(rep, prev) else (
+            "Earlier year" if en else "Exercice antérieur")  # fmt: skip
+        add("prev_h", head + f" ({prev['period']['label']})", None, "")
         for r in compare_rows(rep, prev, lang):
             if r.get("unit") == "days":
                 continue
@@ -405,35 +506,86 @@ def export_xlsx(rep: dict, lang: str = "fr", prev: dict | None = None) -> tuple[
 # ---------------------------------------------------------------- the hooks
 
 
+_CACHE: dict[tuple, dict | LedgerError] = {}
+_CACHE_LOCK = threading.Lock()
+CACHE_SIZE = 8
+
+
+def report_of(path: Path, lang: str = "fr") -> dict:
+    """``summarize(read_fec(path))``, kept by (path, size, mtime, lang): a later turn of the conversation does not
+    read the FEC again. Raises ``LedgerError`` like ``read_fec``."""
+    st = path.stat()
+    key = (str(path.resolve()), st.st_size, st.st_mtime_ns, lang)
+    with _CACHE_LOCK:
+        hit = _CACHE.get(key)
+    if hit is None:
+        try:
+            hit = summarize(read_fec(path), lang)
+        except LedgerError as e:
+            hit = e
+        with _CACHE_LOCK:
+            _CACHE[key] = hit
+            while len(_CACHE) > CACHE_SIZE:
+                _CACHE.pop(next(iter(_CACHE)))
+    if isinstance(hit, LedgerError):
+        raise hit
+    return copy.deepcopy(hit)
+
+
 def prepare(workspace: Path, names: list[str], words: str, lang: str = "fr", *, llm=None, tok=None, history=None,
             mode: str = "rules", structured: str = "", budget: float = P.BUDGET_S, cache_salt: str | None = None,
             fresh: list[str] | None = None) -> LedgerPrep | bool | None:  # fmt: skip
-    """The ledger turn; ``False`` when a FEC is attached but the turn is about something else (the FEC is never
-    read as a plain table); None when there is no FEC."""
+    """The ledger turn; ``False`` when a FEC is attached but the turn is about something else (the caller then
+    reads the other attachments, never the FEC as a plain table); None when there is no FEC.
+
+    A FEC brought by an earlier message is only read again when the turn is about it: when another file comes with
+    this message, the accounts must be named (« mes comptes », « le FEC »…); otherwise the rules or the previous
+    ledger turn must point to it. The planner then chooses from the file's name alone, and the FEC is read (or taken
+    from the cache) only once a focus is chosen."""
     lang = "en" if lang == "en" else "fr"
     fecs = find_fecs(workspace, names)
     if not fecs:
         return None
     try:
-        reps = []
-        for p in fecs[:2]:
-            try:
-                reps.append(summarize(read_fec(p), lang))
-            except LedgerError as e:
-                if not reps and p == fecs[0]:
-                    return _refused(p.name, e, lang)
-        if not reps:
-            return False
-        reps.sort(key=lambda r: r["period"]["end"], reverse=True)
-        rep = reps[0]
-        prev = reps[1] if len(reps) > 1 and reps[1]["period"]["end"] < rep["period"]["end"] else None
-        brought = fresh is None or any(Path(n).name == rep["name"] for n in fresh)
-        planned = P.decide(llm if mode != "rules" else None, tok, rep, words or "", history=history, lang=lang,
-                           mode=mode, structured=structured, budget=budget, cache_salt=cache_salt, fresh=brought,
-                           previous_year=prev is not None)  # fmt: skip
+        fresh_names = None if fresh is None else {Path(n).name for n in fresh}
+        fec_names = {p.name for p in fecs}
+        others = [] if fresh_names is None else sorted(fresh_names - fec_names)
+        brought = fresh_names is None or bool(fresh_names & fec_names)
+        previous, _ = P.previous_intent(history)
+        first = fecs[0]
+        if not brought:
+            # the safety net against known false triggers: a FEC of an earlier message never takes over a turn
+            # about a file this message brings, or a turn nothing points to the accounts
+            if others and not P.explicit(words, first.name):
+                return False
+            if previous is None and P.rule_intent(words, None, False, False, first.name) is None:
+                return False
+        light = None
+        if not brought:  # the planner chooses from the name; the FEC is read once a focus is chosen
+            light = {"name": first.name}
+        else:
+            reps = _reports(fecs, lang)
+            if isinstance(reps, LedgerPrep):
+                return reps
+            if not reps:
+                return False
+        planned = P.decide(llm if mode != "rules" else None, tok, light or reps[0], words or "", history=history,
+                           lang=lang, mode=mode, structured=structured, budget=budget, cache_salt=cache_salt,
+                           fresh=brought, previous_year=len(fecs) > 1, others=others)  # fmt: skip
         intent = planned.intent
         if intent is None:
             return False
+        if light is not None:
+            reps = _reports(fecs, lang)
+            if isinstance(reps, LedgerPrep):
+                return reps
+            if not reps:
+                return False
+        rep = reps[0]
+        prev = None
+        if len(reps) > 1 and reps[1]["period"]["end"] < rep["period"]["start"] and same_company(rep["name"],
+                                                                                                  reps[1]["name"]):
+            prev = reps[1]
         missing_prev = intent == "compare" and prev is None
         export = None
         if intent == "export":
@@ -445,14 +597,17 @@ def prepare(workspace: Path, names: list[str], words: str, lang: str = "fr", *, 
                           missing_prev=missing_prev, export=export[0] if export else "")  # fmt: skip
         focus = intent if not missing_prev else "compare_missing"
         shown_prev = prev if intent in ("compare", "slides") else None
-        note = NOTE[lang].format(name=rep["name"], period=rep["period"]["label"], entries=rep["counts"]["entries"],
-                                 lines=rep["counts"]["lines"], facts=facts(rep, "overview" if missing_prev else intent,
-                                                                           lang, shown_prev),
+        note = NOTE[lang].format(name=quoted(rep["name"], 80)[2:-2], period=rep["period"]["label"],
+                                 entries=rep["counts"]["entries"], lines=rep["counts"]["lines"],
+                                 facts=facts(rep, "overview" if missing_prev else intent, lang, shown_prev),
                                  ask=ASK[focus][lang].format(file=export[0] if export else ""))  # fmt: skip
-        allowed = numbers(rep) + (numbers(prev) if prev else [])
+        allowed = merge_pools(numbers(rep), numbers(prev) if prev else {})
         if prev:
             for r in compare_rows(rep, prev, lang):
-                allowed += [x for x in (r["delta"], r.get("pct")) if isinstance(x, int | float)]
+                if isinstance(r.get("delta"), int | float):
+                    allowed.setdefault("days" if r.get("unit") == "days" else "amount", []).append(r["delta"])
+                if isinstance(r.get("pct"), int | float):
+                    allowed.setdefault("change", []).append(r["pct"])
         text = harness_text(rep, intent, lang, shown_prev, export[0] if export else "", missing_prev)
         meta = {"source": planned.source, **planned.meta, "intent": intent}
         return LedgerPrep(rep["name"], card, note, text, allowed, lang, {"intent": intent}, meta, rep, export,
@@ -462,14 +617,28 @@ def prepare(workspace: Path, names: list[str], words: str, lang: str = "fr", *, 
         return False
 
 
+def _reports(fecs: list[Path], lang: str) -> list[dict] | LedgerPrep:
+    """The reports of the (at most two) FECs, the latest first; the refusal when the first cannot be used."""
+    reps = []
+    for p in fecs[:2]:
+        try:
+            reps.append(report_of(p, lang))
+        except LedgerError as e:
+            if not reps and p == fecs[0]:
+                return _refused(p.name, e, lang)
+    reps.sort(key=lambda r: r["period"]["end"], reverse=True)
+    return reps
+
+
 def _refused(name: str, e: LedgerError, lang: str) -> LedgerPrep:
     """A FEC the reader cannot use (too long…): the harness says why, no card of figures."""
     text = (e.en if lang == "en" else e.fr)
-    note = (f"\n\n[Bird read the FEC '{name}' and could not use it: {e.en} Say so in one sentence.]" if lang == "en"
-            else f"\n\n[Bird a lu le FEC « {name} » sans pouvoir l'exploiter : {e.fr} Dis-le en une phrase.]")  # fmt: skip
+    shown = quoted(name, 80)[2:-2]
+    note = (f"\n\n[Bird read the FEC '{shown}' and could not use it: {e.en} Say so in one sentence.]" if lang == "en"
+            else f"\n\n[Bird a lu le FEC « {shown} » sans pouvoir l'exploiter : {e.fr} Dis-le en une phrase.]")  # fmt: skip
     card = {"type": "ledger", "v": 1, "id": "lg-x" + hashlib.sha256(name.encode()).hexdigest()[:8], "lang": lang,
             "name": name, "error": text, "asks": []}  # fmt: skip
-    return LedgerPrep(name, card, note, text, [], lang, None, {"refused": e.code})
+    return LedgerPrep(name, card, note, text, {}, lang, None, {"refused": e.code})
 
 
 def memo_line(prep: LedgerPrep) -> str:
@@ -486,7 +655,7 @@ def finish(run, prep: LedgerPrep, request: str = "") -> None:
     if prep.report is None:  # a FEC refused: the harness's sentence
         run.answer = answer.strip() or prep.text
         return
-    rec = reconcile_figures(answer, prep.allowed, request)
+    rec = reconcile_figures(answer, prep.allowed, request, forbid=NOT_COMPUTED)
     if not answer.strip():
         run.answer = prep.text + CHECKED[lang]
         prep.card["check"] = {"figures": 0, "matched": 0, "dropped": 0, "harness": True}
@@ -515,5 +684,6 @@ def finish(run, prep: LedgerPrep, request: str = "") -> None:
         run.files = files
 
 
-__all__ = ["MARKERS", "LedgerPrep", "build_card", "compare_rows", "export_xlsx", "facts", "find_fecs", "finish",
-           "harness_text", "memo_line", "money", "prepare"]  # fmt: skip
+__all__ = ["MARKERS", "NOT_COMPUTED", "LedgerPrep", "adjacent", "build_card", "compare_rows", "export_xlsx", "facts",
+           "find_fecs", "finish", "harness_text", "memo_line", "money", "notices", "prepare", "quoted", "report_of",
+           "same_company"]  # fmt: skip

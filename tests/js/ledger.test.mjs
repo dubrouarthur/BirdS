@@ -97,3 +97,43 @@ test("asks, English card, plain text, errors", () => {
   assert.equal(renderLedger({ type: "water" }), null);
   assert.ok(renderLedger({ type: "ledger", error: "Ce fichier n'est pas un FEC.", name: "x.txt" }).textContent.includes("pas un FEC"));
 });
+
+test("skipped lines and closing entries are banners up front, never only in « Méthode » (review findings 5, 7)", () => {
+  const w = structuredClone(CARDS.atelier);
+  w.counts = { ...w.counts, skipped: 3, skipped_lines: [7, 9, 12] };
+  w.closing = { count: 1, entries: [{ journal: "OD", num: "CL1", line: 50, accounts: 9 }] };
+  const el = renderLedger(w);
+  const byAlarm = (root, k) => root.querySelectorAll("[data-alarm]").find((x) => x.getAttribute("data-alarm") === k);
+  const warn = byAlarm(el, "skipped");
+  assert.ok(warn && flat(warn.textContent).includes("3 lignes du FEC illisibles") && warn.textContent.includes("ligne 7"));
+  assert.equal(warn.getAttribute("role"), "status");
+  assert.ok(flat(byAlarm(el, "closing").textContent).includes("1 écriture de clôture"));
+  // before the figures: the banner comes ahead of the headline numbers
+  const kids = el.children;
+  assert.ok(kids.indexOf(warn) >= 0 && kids.indexOf(warn) < kids.findIndex((c) => String(c.className).includes("lg-kpis")));
+  assert.ok(flat(ledgerText(w)).includes("3 lignes du FEC illisibles"));
+  w.counts.skipped = 1;
+  assert.ok(flat(byAlarm(renderLedger(w), "skipped").textContent).includes("1 ligne du FEC illisible"));
+});
+
+test("an earlier year that is not N-1 is labelled as such (review finding 10)", () => {
+  const w = structuredClone(CARDS.atelier);
+  w.intent = "compare";
+  w.compare = { name: "fec_2022.txt", label: "exercice 2022", adjacent: false, rows: [{ key: "chiffre_affaires", label: "Chiffre d'affaires", n: 46000, n1: 30000, delta: 16000, pct: 53.3 }] };
+  assert.ok(flat(renderLedger(w).textContent).includes("exercice antérieur, pas l'exercice juste avant"));
+  w.compare.adjacent = true;
+  assert.ok(flat(renderLedger(w).textContent).includes("Comparé à exercice 2022"));
+});
+
+test("text attachments: UTF-8 with one stray byte keeps its accents; Windows-1252 is read as such (finding 13)", async () => {
+  const { decodeBytes } = await import("../../birds/web/static/attach.js");
+  const utf8 = new TextEncoder().encode("Société Générale d'Études — écriture équilibrée\n".repeat(50));
+  const stray = new Uint8Array(utf8.length + 1);
+  stray.set(utf8);
+  stray[utf8.length] = 0xff;
+  const loose = decodeBytes(stray.buffer);
+  assert.ok(loose.startsWith("Société Générale d'Études") && !loose.includes("Ã©"));
+  const cp = Uint8Array.from([0x53, 0x6f, 0x63, 0x69, 0xe9, 0x74, 0xe9, 0x20, 0xc9, 0x74, 0x75, 0x64, 0x65, 0x73]); // « Société Études »
+  assert.equal(decodeBytes(cp.buffer), "Société Études");
+  assert.equal(decodeBytes(utf8.buffer).slice(0, 7), "Société");
+});

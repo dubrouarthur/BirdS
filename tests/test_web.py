@@ -838,7 +838,9 @@ def test_static_payload_budget():
     # turns.js card, downKey in core.js, i18n.js): measured 3291137
     # « Mes comptes en 2 minutes » (04/12/2026: the « Carte comptes », ledger.js and ledger.css loaded on first need,
     # cp1252 attachments read as text in attach.js): measured 3329498
-    assert total < 3332000, f"static payload is {total} bytes"
+    # its review (04/12/2026: banners for unreadable lines and closing entries, an earlier year named as such, a UTF-8
+    # file with one stray byte kept as UTF-8 in attach.js): measured 3332603
+    assert total < 3334000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

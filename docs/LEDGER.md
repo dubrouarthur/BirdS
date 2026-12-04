@@ -57,10 +57,35 @@ serveur. C'est une lecture de gestion de vos propres comptes, pas une liasse fis
 
 ## Comparer à N-1
 
-Joignez les deux FEC. Bird les range lui-même par date de clôture, et le plus ancien devient N-1.
+Joignez les deux FEC. Bird les range lui-même par date de clôture, et le plus ancien devient N-1 s'il clôt juste
+avant l'ouverture du plus récent (45 jours au plus) ; sinon la carte le nomme « exercice antérieur ». Deux FEC nommés
+selon la règle légale (`SIRENFECAAAAMMJJ`) avec deux SIREN différents ne sont jamais comparés.
 
 L'évolution en pourcentage n'est donnée que si les deux valeurs sont positives : jamais un « +250 % » sur une perte.
 Si un seul FEC est joint, la carte propose de joindre l'autre.
+
+## Robustesse (revue du 04/12/2026)
+
+- **Un FEC joint plus tôt ne prend jamais la main** sur un fichier que le message apporte : il faut alors nommer les
+  comptes (« mes comptes », « le FEC », « ma compta »…). Sans fichier nouveau, seuls les mots des comptes (EBE,
+  trésorerie, DSO, débit = crédit) ou un tour « comptes » juste avant le rappellent. « ça » n'est jamais « CA » ; un
+  graphique que la carte ne trace pas (« le CA par mois ») revient au module de données ou au modèle.
+- Le planificateur voit la liste des autres fichiers joints au message ; un FEC joint plus tôt n'est lu (ou repris du
+  cache, par chemin, taille et date) qu'une fois un angle choisi. Un tour suivant coûte 1 ms au lieu de 5 s sur
+  200 000 lignes.
+- **Contrôle des chiffres par unité** : un montant en € n'est cherché que parmi les montants, un % parmi les parts
+  (ou, après « progresse », « hausse », « vs »…, parmi les évolutions N-1), des jours parmi DSO / DPO, des mois parmi
+  les mois de l'exercice. Les numéros de ligne, l'année et les 365 jours ne valent jamais un montant. Une phrase qui
+  chiffre une notion que Bird ne calcule pas (BFR, CAF, seuil de rentabilité, « 2 mois de salaires »…) est retirée.
+- **Lignes illisibles** : bandeau en tête de carte, dans la note du modèle et dans le texte de Bird ; si aucune ligne
+  ne se lit, une erreur précise (« dates illisibles, ligne 2 »). Les dates avec heure (« 15/01/2025 00:00 ») sont lues.
+- **Libellé contenant le séparateur** : la ligne est recollée sur la colonne de texte qui le contient (la lecture
+  qui donne montants, dates et compte valides l'emporte), sinon écartée et signalée ; jamais de colonnes décalées.
+- **Écritures de clôture** (classes 6 et 7 soldées en 120 / 129) : détectées, retirées des soldes intermédiaires et
+  signalées sur la carte.
+- Les libellés venus du fichier (clients, journaux, numéros) entrent dans la note du modèle entre « », coupés à 40
+  caractères, sans crochets ni caractères de contrôle.
+- « 1.234 » et « 1,234 » seuls se lisent 1 234 € (séparateur de milliers), jamais 12,34 €.
 
 ## Mesures (04/12/2026)
 
@@ -68,11 +93,14 @@ Si un seul FEC est joint, la carte propose de joindre l'autre.
 |---|---|---|
 | Banc des déclenchements (`scripts/trigger_bench.py`) | 14 691 / 14 691 | 14 729 / 14 729 (+ famille `ledger` 38 / 38) |
 | Évaluation, règles seules (`scripts/ledger_eval.py --rules`) | — | intention 39 / 40 ; moteur exact 5 / 5, contrôles comptables 5 / 5 |
+| Après la revue : banc des déclenchements | 14 729 / 14 729 | 14 754 / 14 754 (famille `ledger` 63 / 63 : 28 oui, 35 non) |
+| Après la revue : évaluation, règles seules | 39 / 40 | 47 / 48 (8 cas « autre fichier joint », graphique, merci) |
 
 Le seul cas manqué par les règles (« est-ce que je gagne de l'argent ? ») revient au modèle : la mesure en ligne
 reste à faire avec `BIRD_BASE_URL=… scripts/ledger_eval.py`.
 
-Données d'entraînement : la sous-famille `ledger` de la famille work, soit 150 exemples (111 FR, 39 EN).
+Données d'entraînement : la sous-famille `ledger` de la famille work, soit 150 exemples (108 FR, 42 EN), dont des messages accompagnés d'un autre fichier (`others` dans le
+prompt du planificateur) et des demandes que la carte ne sert pas.
 - Générateur : `birds/synth/ledger_examples.py`.
 - Jeu complet : `docs/data/ledger/train.jsonl`.
 - Échantillon et manifeste : à côté, dans `docs/data/ledger/`.
