@@ -4280,3 +4280,7 @@ ol.cv-list > li::before {
 .cv-fit-4 > * {
   zoom: 0.72;
 }
+/* still too tall at the smallest step: the foot fades out, a sign that the slide goes on (open it to read all) */
+.cv-fit-over {
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 2.2em), transparent);
+}

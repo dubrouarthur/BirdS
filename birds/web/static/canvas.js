@@ -31,7 +31,7 @@ import * as cc from "./canvas-code.js";
 import * as cm from "./canvas-media.js";
 import * as kept from "./keep.js";
 import { highlight } from "./richcode.js";
-import { citeSplit, hasInline, initialOf, inlineRuns } from "./canvas-inline.js";
+import { hasInline, initialOf, inlineSpans } from "./canvas-inline.js";
 import { branchMoves } from "./canvas-branch.js";
 import { popShift, roveIndex } from "./canvas-keys.js";
 import { addVersion, canUndo } from "./canvas-history.js";
@@ -1908,22 +1908,20 @@ function editable(
  * never the stars themselves (canvas-inline.js). Built from text nodes: nothing is parsed as HTML. */
 function paintInline(el, text) {
   const s = String(text ?? "");
-  const runs = citeSplit(s);
+  const runs = inlineSpans(s); // the Markdown first, then the citations in its runs (« **52 % [1]** » stays bold)
   if (!hasInline(s) && !runs.some((r) => r[0] === "cite")) {
     el.textContent = s;
     return;
   }
   el.replaceChildren(
-    ...runs.flatMap(([kind, part]) =>
-      kind === "cite"
-        ? [citeMark(part)]
-        : inlineRuns(part).map(([style, chunk]) =>
-            style === "b"
-              ? h("strong", { text: chunk })
-              : style === "code"
-                ? h("code", { text: chunk })
-                : document.createTextNode(chunk),
-          ),
+    ...runs.map(([style, chunk]) =>
+      style === "cite"
+        ? citeMark(chunk)
+        : style === "b"
+          ? h("strong", { text: chunk })
+          : style === "code"
+            ? h("code", { text: chunk })
+            : document.createTextNode(chunk),
     ),
   );
 }
@@ -2733,6 +2731,21 @@ function deckView(a, doc) {
   const deck = h("div", { class: "cv-deck" }, slides);
   requestAnimationFrame(() => fitSlides(deck));
   document.fonts?.ready?.then(() => fitSlides(deck)).catch(() => {});
+  if (typeof ResizeObserver === "function") {
+    // the pane resized, the phone turned: fitted again (the slide's width sets its text size)
+    let width = 0;
+    let queued = false;
+    new ResizeObserver(([entry]) => {
+      const w = Math.round(entry.contentRect.width);
+      if (w === width || queued) return;
+      width = w;
+      queued = true;
+      requestAnimationFrame(() => {
+        queued = false;
+        fitSlides(deck);
+      });
+    }).observe(deck);
+  }
   return deck;
 }
 
@@ -2742,11 +2755,14 @@ const FIT_STEPS = 4;
 export function fitSlides(root) {
   for (const body of root.querySelectorAll(".cv-slide-body")) {
     for (let k = 1; k <= FIT_STEPS; k++) body.classList.remove(`cv-fit-${k}`);
+    body.classList.remove("cv-fit-over");
     if (!body.clientHeight) continue; // not laid out (hidden, detached)
     for (let k = 1; k <= FIT_STEPS && body.scrollHeight > body.clientHeight + 1; k++) {
       if (k > 1) body.classList.remove(`cv-fit-${k - 1}`);
       body.classList.add(`cv-fit-${k}`);
     }
+    // still taller at the smallest step: its foot fades out (canvas.css), never cut as if it ended there
+    body.classList.toggle("cv-fit-over", body.scrollHeight > body.clientHeight + 1);
   }
 }
 

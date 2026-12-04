@@ -813,14 +813,17 @@ def finish_doc(doc: dict, kind: str, words: str, lang: str, repairs: list[str] |
     from birds.harness import office
 
     repairs = repairs if repairs is not None else []
-    if not doc.get("title"):
-        doc["title"] = convert.subject(words) or ("Présentation" if kind == "deck" and lang != "en" else
-                                                  "Presentation" if kind == "deck" else "Document")  # fmt: skip
-    if kind in ("deck", "doc") and not doc.get("theme"):
-        doc["theme"] = office.pick_theme(words + " " + doc["title"])
     from . import placeholders
 
-    placeholders.clean(doc, repairs)  # the format's slots, empty cards, repeated points, dead « [n] »: never shown
+    default = convert.subject(words) or ("Présentation" if kind == "deck" and lang != "en" else
+                                         "Presentation" if kind == "deck" else "Document")  # fmt: skip
+    # first the format's slots, empty cards, repeated points, dead « [n] » (never shown), so a title that was only a
+    # slot (« # <Titre> ») takes the default below and never stays blank
+    placeholders.clean(doc, repairs, title=default)
+    if not doc.get("title"):
+        doc["title"] = default
+    if kind in ("deck", "doc") and not doc.get("theme"):
+        doc["theme"] = office.pick_theme(words + " " + doc["title"])
     photo_queries(doc, repairs)
     if kind == "deck":
         from . import layouts
@@ -1407,7 +1410,7 @@ def compute_for(p: Plan, words: str, lang: str, settle: bool = False) -> Callabl
             if doc["blocks"]:
                 from . import placeholders
 
-                placeholders.clean(doc)  # the preview never shows « <option A> », even while it is written
+                placeholders.clean(doc, calls=False)  # the preview never shows « <option A> », even while it is written
             return doc if doc["blocks"] else None
 
         return create

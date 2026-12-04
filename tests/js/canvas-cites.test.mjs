@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { citeSplit, initialOf } from "../../birds/web/static/canvas-inline.js";
+import { citeSplit, initialOf, inlineSpans } from "../../birds/web/static/canvas-inline.js";
 
 test("a citation after words becomes a mark, the words keep their text", () => {
   assert.deepEqual(citeSplit("Un rapport audité [1]"), [["", "Un rapport audité"], ["cite", "1"]]);
@@ -30,4 +30,18 @@ test("a card's badge: the first letter or digit, never a chevron, a bracket or a
   assert.equal(initialOf(""), "");
   assert.equal(initialOf(undefined), "");
   assert.equal(initialOf("? —"), "");
+});
+
+test("a citation inside bold stays a mark, the bold stays bold (review 04/12/2026)", () => {
+  assert.deepEqual(inlineSpans("**Hausse de 52 % [1]**"), [["b", "Hausse de 52 %"], ["cite", "1"]]);
+  assert.deepEqual(inlineSpans("**Gras** [3] fin"), [["b", "Gras"], ["cite", "3"], ["", " fin"]]);
+});
+
+test("code, a link's label and an index are never a citation", () => {
+  assert.deepEqual(inlineSpans("Lire `arr[1]` puis"), [["", "Lire "], ["code", "arr[1]"], ["", " puis"]]);
+  assert.deepEqual(inlineSpans("Voir [ici](https://example.com) [2]"), [["", "Voir "], ["", "ici"], ["cite", "2"]]);
+  assert.deepEqual(inlineSpans("[1](https://example.com)"), [["", "1"]]);
+  assert.deepEqual(citeSplit("Matrice M[2] [1]"), [["", "Matrice M[2]"], ["cite", "1"]]);
+  assert.deepEqual(citeSplit("Il a dit [sic] que"), [["", "Il a dit [sic] que"]]);
+  assert.deepEqual(inlineSpans("[1] Directive CSRD — https://eur-lex.europa.eu"), [["", "[1] Directive CSRD — https://eur-lex.europa.eu"]]);
 });

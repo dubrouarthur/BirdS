@@ -166,3 +166,98 @@ def test_the_format_shows_examples_not_slots_for_text_blocks():
             assert "<" not in body and body.count("\n") >= 2
         assert "<" not in hints
     assert placeholders.is_slot("option A") and placeholders.is_slot("ce qu'on y fait")
+
+
+# ---- review of 04/12/2026: what the net must never take for a slot, a repeat or a citation
+
+
+def test_compare_keeps_its_rows_a_cell_like_its_neighbour_is_not_a_repeat():
+    doc = dsl.parse("# Offres\n::: compare\nOffre Libre | Offre Pro\nSupport e-mail | Support e-mail\nOui | Non\n"
+                    "Oui | Oui\n10 Go | 50 Go\nOui | Non\n:::\n", "deck", "fr")
+    repairs = placeholders.clean(doc)
+    cols = doc["blocks"][0]["parts"][0]["columns"]
+    assert [c["title"] for c in cols] == ["Offre Libre", "Offre Pro"]
+    assert cols[0]["items"] == ["Support e-mail", "Oui", "Oui", "10 Go"]  # the whole row said twice: once
+    assert cols[1]["items"] == ["Support e-mail", "Non", "Oui", "50 Go"]
+    assert repairs == ["repeated row removed (1)"]
+
+
+def test_compare_with_slot_cells_keeps_its_rows_in_line():
+    doc = dsl.parse("# Offres\n::: compare\nAvant | Après\n<point A> | Un seul espace\nDes outils épars | <point B>\n"
+                    "Lent | Rapide\n:::\n", "deck", "fr")
+    placeholders.clean(doc)
+    cols = doc["blocks"][0]["parts"][0]["columns"]
+    assert cols[0]["items"] == ["", "Des outils épars", "Lent"]
+    assert cols[1]["items"] == ["Un seul espace", "", "Rapide"]
+
+
+def test_a_compared_point_is_never_taken_for_the_column_titles():
+    doc = dsl.parse("# S\n::: compare\n<option A> | <option B>\nPrix bas | Prix élevé\nQualité moyenne | Qualité haute\n"
+                    ":::\n", "deck", "fr")
+    placeholders.clean(doc)
+    part = doc["blocks"][0]["parts"][0]
+    assert part["t"] == "list" and "Prix bas" in part["items"] and "Qualité haute" in part["items"]
+    doc = dsl.parse("# S\n::: compare\n<option A> | <option B>\n2024 | 2026\nUn | Deux\n:::\n", "deck", "fr")
+    placeholders.clean(doc)
+    assert doc["blocks"][0]["parts"][0]["t"] == "list"
+
+
+def test_brackets_that_are_not_citations_are_left_alone():
+    cases = {
+        "Il a dit [sic] que": "Il a dit [sic] que",
+        "Tâche [x] faite": "Tâche [x] faite",
+        "Version [beta]": "Version [beta]",
+        "[A] Option": "[A] Option",
+        "Matrice M[2] [1]": "Matrice M[2]",
+        "Utiliser `arr[i]` et `a[1]`": "Utiliser `arr[i]` et `a[1]`",
+        "Voir [ici](https://example.com)": "Voir [ici](https://example.com)",
+        "Lien [1](https://example.com) seul": "Lien [1](https://example.com) seul",
+        "Fait sans source [3]": "Fait sans source",
+    }
+    for raw, want in cases.items():
+        doc = dsl.parse(f"# S\n- {raw}\n- Autre point\n", "deck", "fr")
+        placeholders.clean(doc)
+        assert doc["blocks"][0]["parts"][0]["items"][0] == want, raw
+    doc = dsl.parse("# Note\nCode `x[i]` et `y[2]`, texte [3].\n", "doc", "fr")
+    placeholders.clean(doc)
+    assert doc["blocks"][0]["parts"][0]["text"] == "Code `x[i]` et `y[2]`, texte."
+
+
+def test_html_tags_and_variables_are_content_slots_in_words_are_not():
+    doc = dsl.parse('# Les balises\n- <header>\n- </div>\n- <a>\n- <x>\n- <div class="hero">\n', "deck", "fr")
+    placeholders.clean(doc)
+    assert doc["blocks"][0]["parts"][0]["items"] == ["<header>", "</div>", "<a>", "<x>", '<div class="hero">']
+    for slot in ("<nom de la rue>", "<ce qu'il coûte>", "<what it measures>", "<option C>", "<xx>", "<étape suivante>"):
+        assert placeholders.unwrap(slot) == ("", "slot"), slot
+    assert placeholders.unwrap("<pollinisation naturelle>") == ("pollinisation naturelle", "unwrapped")
+
+
+def test_titles_that_were_slots_are_never_left_blank():
+    doc = dsl.parse("# <Titre>\n\n## <titre>\n- Point un\n- Point deux\n", "deck", "fr")
+    turn.finish_doc(doc, "deck", "fais une présentation sur le vélo", "fr")
+    assert doc["title"] == "Le vélo"
+    assert all(b["title"] for b in doc["blocks"])
+    assert "<" not in _texts(doc)
+
+
+def test_the_progressive_preview_is_cleaned_while_it_is_written():
+    from birds.canvas import progressive
+
+    sent: list[dict] = []
+
+    class Env:
+        aid, kind, pause = "a1", "deck", 0
+
+        def emit(self, ev: dict) -> None:
+            sent.append(ev)
+
+    pipe = progressive.Pipeline.__new__(progressive.Pipeline)
+    pipe.env = Env()
+    doc = dsl.parse("# Ce qui change\n::: compare\n<option A> | <option B>\nUn rapport audité [1] | <point B>\n:::\n"
+                    "# Qui\n::: cards\n<nom> : <description courte>\nPME : dès 2026 [1]\n:::\n", "deck", "fr")
+    before = dsl.clone(doc)
+    pipe.snapshot(doc)
+    shown = json.dumps(sent[-1]["doc"], ensure_ascii=False)
+    assert "option A" not in shown and "<" not in shown and "description courte" not in shown
+    assert "[1]" in shown  # the sources are listed at the end: the final pass decides
+    assert doc == before  # the document being written is left as it is

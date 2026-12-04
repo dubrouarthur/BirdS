@@ -855,7 +855,9 @@ def test_static_payload_budget():
     # an attached file decoded whatever its encoding (04/12/2026, owner's report: a UTF-16 logbook read as
     # « D□a□t□e »; decodeText in attach.js, hours « 177 h 05 » in charts2.js, Durée type in datakit.js): measured 3296851
     # with the encoding fix merged on top of the four (04/12/2026): measured 3473600
-    assert total < 3475000, f"static payload is {total} bytes"
+    # the format's slots and citations of a deck (badges, « [1] » marks in bold, a fading foot when a slide is still
+    # too tall; fix/deck-placeholders, 04/12/2026): measured 3480070
+    assert total < 3490000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

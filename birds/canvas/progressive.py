@@ -993,10 +993,16 @@ class Pipeline:
         return doc
 
     def snapshot(self, doc: dict) -> None:
+        import copy
+
         from birds.web.canvas_web import public
 
+        from . import placeholders
+
+        shown = copy.deepcopy(doc)
+        placeholders.clean(shown, calls=False)  # while it is written too: never « <option A> », a slot card, a dead « [n] »
         self.env.emit({"type": "canvas", "phase": "stream", "aid": self.env.aid, "base": None,
-                       "kind": self.env.kind, "label": "", "open": True, "doc": public(doc)})  # fmt: skip
+                       "kind": self.env.kind, "label": "", "open": True, "doc": public(shown)})  # fmt: skip
         if self.env.pause:
             time.sleep(self.env.pause)
 
