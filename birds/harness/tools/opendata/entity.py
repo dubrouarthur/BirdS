@@ -603,7 +603,14 @@ def _lookup(args: dict, ctx) -> str:
     if not _usable(summary):
         if not hits:
             return _miss(ctx, lang, name, asked)
-        qid = str(hits[0]["id"])
+        top = hits[0]
+        said_top = str((top.get("match") or {}).get("text") or top.get("label") or "")
+        if not (corrected or _fold(said_top) == _fold(name) or _fold(str(top.get("label") or "")) == _fold(name)
+                or _close(name, said_top) or _close(name, str(top.get("label") or ""))):  # fmt: skip
+            # Wikidata's first hit for a vague name (« directive européenne pay gap ») is not the name asked: no card
+            # rather than another subject's (review 04/12/2026: the copyright directive's card on a pay-gap request)
+            return _miss(ctx, lang, name, asked)
+        qid = str(top["id"])
         reach = corrected or not person.same_name(asked, name)  # a correction: its fame is read on the same answer
         ent = _entities(ctx, [qid], "claims|labels|descriptions|sitelinks", lang, all_sites=reach).get(qid) or {}
         site = (ent.get("sitelinks") or {}).get(f"{lang}wiki") or {}

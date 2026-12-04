@@ -36,6 +36,8 @@ import bench_canvas_leftovers  # noqa: E402  (moves of another object, picture t
 import bench_canvas_whole  # noqa: E402  (a request about the whole deck or document: pictures, theme)
 import bench_charts  # noqa: E402  (chart type from the data, edits of the chart shown, charts written as text)
 import bench_code_pictures  # noqa: E402  (pictures of an open code page: searched, never invented)
+import bench_compile  # noqa: E402  (« fais pour tous les episodes »: a table compiled from public sources, 04/12/2026)
+import bench_correction  # noqa: E402  (« pas du tout, c'est … », « non »: re-research, never a replay; 04/12/2026)
 import bench_deck_charts  # noqa: E402  (charts in decks and documents: true, sensible, sourced, in every format)
 import bench_demarches  # noqa: E402  (« Vos droits et démarches »: the Service-Public fiche of a procedure)
 import bench_doc_followups  # noqa: E402  (a chart, a table or a named section on an open document or deck)
@@ -1287,6 +1289,58 @@ def draft_carried(q: str) -> bool:
     return seen and "draft_email" not in route(q) and not hijack and not followup.chart_retype(q)
 
 
+# an edit of the draft shown said without the word « mail » (owner's report 04/12/2026: « fais-lui une blague » made
+# no draft): draft_email stays offered, the body is carried, no widget starts, and the parsers' hint to the router is
+# « edit » (the router's own answer decides live). The negatives are for the user, not the mail: no « edit » hint.
+DRAFT_EDIT_NO_MAIL_WORD = [
+    "fais lui une blague",
+    "dis-lui aussi qu'il faudra apporter des pains au chocolat",
+    "ajoute une blague",
+    "tutoie-le",
+    "signe Marc",
+    "mets-le au vouvoiement",
+    "ajoute un créneau à 14 h",
+    "add a joke",
+    "tell him to bring croissants",
+    "rends-le plus formel",
+    "traduis-le en anglais",
+    "souhaite-lui un bon anniversaire",
+    "enlève la dernière phrase",
+    "make it shorter",
+    "also tell her I'll be late",
+    "rajoute un PS",
+    "demande-lui s'il est dispo",
+]
+DRAFT_EDIT_NO_MAIL_WORD_NO = [
+    "raconte-moi une blague",
+    "quelle heure est-il à Tokyo ?",
+    "merci !",
+    "tell me a joke",
+    # review 04/12/2026: none of these changes the draft (nothing is sent either way)
+    "envoie-lui",
+    "Envoie-le-lui maintenant",
+    "transmets-lui le mail",
+    "Add 3 and 4",
+    "Parle-moi de lui : qui est Victor Hugo ?",
+    "tell me about them",
+    "Traduis cette phrase en anglais : bonjour",
+    "Change de sujet : parle-moi de Rome",
+    "Peux-tu me donner la météo à Paris et mettre un rappel",
+    "Que lui répondre ?",
+    "Sign up for newsletter: what is it?",
+    "Écris un nouveau mail pour annoncer la réunion",
+    "ajoute un créneau à mon agenda",
+    "mets-moi un rappel demain",
+    "start a new email to Bob",
+]
+
+
+def draft_edit_hinted(q: str) -> bool:
+    from birds.harness import turnchecks
+
+    return draft_carried(q) and turnchecks.draft_edit_hint(q) == "edit"
+
+
 def followup_ok(item) -> bool:
     prev, q, want = item
     return _follow(prev, q) == want
@@ -1810,6 +1864,7 @@ if __name__ == "__main__":
         ("office_agent", OFFICE_AGENT_YES, OFFICE_AGENT_NO, agent_on),
         ("followups", FOLLOWUP_YES, FOLLOWUP_NO, followup_ok, followup_touched),
         ("draft_edits", DRAFT_EDIT_YES, [], draft_carried),
+        ("draft_edit_no_mail_word", DRAFT_EDIT_NO_MAIL_WORD, DRAFT_EDIT_NO_MAIL_WORD_NO, draft_edit_hinted),
         ("images", IMAGES_YES, IMAGES_NO, images_ok),
         ("realistic", REALISTIC_YES, OFFICE_NO, realistic_ok, anything),
         ("chart_howto", [], CHART_HOWTO_NO, chart_touched),
@@ -1986,6 +2041,13 @@ if __name__ == "__main__":
         # the name asked or none; a private individual's home, phone and email are never looked up; first names
         # alone are not cards; follow-ups stay on the person
         # the harness's own checks (birds/harness/turnchecks.py, harness pass 02/12/2026)
+        # a table compiled from public sources (scripts/bench_compile.py, owner report 04/12/2026): a set of rows
+        # asked right after a turn that searched gets the compile_table hint on the conversation's subject and the
+        # web; the same words after the user's own data, a card or a draft get none
+        ("compile", bench_compile.COMPILE_YES, bench_compile.COMPILE_NO, bench_compile.started, bench_compile.touched),
+        ("compile_web", bench_compile.WEB_LIFTED, bench_compile.WEB_KEPT_NEEDLESS, bench_compile.web_lifted),
+        ("compile_repeat", bench_compile.REPEAT_YES, bench_compile.REPEAT_NO, bench_compile.repeat),
+        ("compile_asks_public", bench_compile.ASKS_PUBLIC_YES, bench_compile.ASKS_PUBLIC_NO, bench_compile.asks_public),
         ("check_promise", PROMISE_YES, PROMISE_NO, promise_fires),
         ("check_chart_capability", [], CHART_CAPABILITY_NO, chart_ask),
         ("check_web_needless", WEB_NEEDLESS_YES, WEB_NEEDLESS_NO, web_needless),
@@ -2019,6 +2081,20 @@ if __name__ == "__main__":
         # off; another Bird (the film, the animal, Twitter's bird, the scooters) or another Arthur never gets it
         ("grounding_own", bench_grounding.OWN_YES, bench_grounding.OWN_NO, bench_grounding.own_correct,
          bench_grounding.own_touched),
+        # the owner's « directive pay gap » transcript (scripts/bench_correction.py, 04/12/2026): only the text the
+        # query is about is kept (two acts never mixed), the router's standalone query reaches the research, a
+        # correction reads as one (hint) and never on a follow-up, the grounded-QA give-up is caught, the router's
+        # « redo » rebuilds the open document as its next version
+        ("grounding_relevance", bench_correction.RELEVANCE, [], bench_correction.relevance_ok),
+        ("grounding_query", bench_correction.QUERY, bench_correction.QUERY_BAD, bench_correction.query_ok,
+         bench_correction.query_touched),
+        ("correction_hint", bench_correction.HINT_YES, bench_correction.hint_no(), bench_correction.hinted),
+        ("correction_turn", bench_correction.TURN_YES, bench_correction.TURN_NO, bench_correction.turn_ok),
+        ("correction_replay", bench_correction.REPLAY_YES, bench_correction.REPLAY_NO, bench_correction.replay_ok),
+        ("check_insufficient", bench_correction.GIVEUP_YES, bench_correction.GIVEUP_NO, bench_correction.gave_up),
+        ("check_leak", bench_correction.LEAK, [], bench_correction.leak_ok),
+        ("canvas_redo", bench_correction.REDO_YES, bench_correction.REDO_NO, bench_correction.redo_ok,
+         bench_correction.redo_touched),
         # grounding (scripts/bench_exchange_grounding.py, audit 02/12/2026): a check of the harness never eats a correct answer
         ("grounding_canvas_claim", bench_exchange_grounding.CANVAS_CLAIM_YES, bench_exchange_grounding.CANVAS_CLAIM_NO,
          bench_exchange_grounding.canvas_claim),

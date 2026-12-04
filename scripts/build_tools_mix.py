@@ -638,6 +638,37 @@ ENTITIES = [
 ]
 ENTITIES_EN = [("Alan Turing", "entity"), ("SpaceX", "entity"), ("the Berlin Wall", "entity"),
                ("Frida Kahlo", "entity"), ("the history of the London Underground", "topic"), ("Nokia", "entity")]
+# colloquial, typo'd, mixed-language requests, anglicisms and acronyms (review 04/12/2026, « c quoila directive pay
+# gap en france fait un document » researched as the copyright directive's « value gap »): the subject stays in the
+# user's words, the ``query`` is the standalone, disambiguated search (official name, acronym spelt out, the term in
+# the user's language). (request, subject, query, kind, research). None of these is an eval phrasing
+# (scripts/bench_grounding.py QUERY_YES, tests/test_research_correction.py).
+QUERY_BANK = [
+    ("c koi le burn out fait moi un doc", "burn-out", "syndrome d'épuisement professionnel burn-out définition "
+     "prévention", "document", "topic"),
+    ("fais un powerpoint sur le quiet quitting stp", "quiet quitting", "quiet quitting démission silencieuse "
+     "désengagement au travail", "slides", "topic"),
+    ("jveux un doc sur la CSRD pour ma boite", "CSRD", "directive CSRD (UE) 2022/2464 reporting de durabilité "
+     "des entreprises", "document", "topic"),
+    ("présentation sur l'AI act", "AI Act", "règlement (UE) 2024/1689 sur l'intelligence artificielle AI Act",
+     "slides", "topic"),
+    ("fais un doc sur NIS2 en france", "NIS2", "directive (UE) 2022/2555 NIS2 cybersécurité transposition France",
+     "document", "topic"),
+    ("rédige un document sur le RGPD et les cookies", "RGPD et cookies", "RGPD règlement (UE) 2016/679 cookies "
+     "consentement CNIL", "document", "topic"),
+    ("c quoi le devoir de vigilance fait un rapport", "devoir de vigilance", "directive (UE) 2024/1760 devoir de "
+     "vigilance des entreprises CS3D", "document", "topic"),
+    ("fais une prez sur le green deal européen", "green deal européen", "pacte vert pour l'Europe Green Deal "
+     "Commission européenne", "slides", "topic"),
+]
+QUERY_BANK_EN = [
+    ("whats the right to repair thing in the EU make a doc", "EU right to repair", "EU right to repair Directive "
+     "(EU) 2024/1799 repair of goods", "document", "topic"),
+    ("make slides on the DMA", "DMA", "DMA Digital Markets Act Regulation (EU) 2022/1925", "slides",
+     "topic"),
+    ("write a doc about MiCA crypto rules", "MiCA", "Markets in Crypto-Assets Regulation (EU) 2023/1114 MiCA",
+     "document", "topic"),
+]
 GROUND_NEG = [  # the user's own material, a template, fiction: an office file, nothing to research
     ("fais une présentation sur nos résultats du semestre : CA 2,4 M€, marge 9 %", "slides"),
     ("rédige un document à partir de mes notes ci-dessous", "document"),
@@ -692,6 +723,11 @@ def office(rng):
     for text, kind in GROUND_NEG:
         yield "og2", "fr" if not text.startswith(("a ", "make", "write")) else "en", text, None, _lab(
             [_m("office", kind=kind)])
+    for lang, bank in (("fr", QUERY_BANK), ("en", QUERY_BANK_EN)):
+        for text, subject, query, kind, research in bank:
+            yield ("ogq", lang, text, None,
+                   _lab([_m("office", kind=kind, subject=subject, query=query, research=research)], agent="auto",
+                        web=True))  # fmt: skip
     for s in STUDY:
         yield (
             "ag1",
@@ -1814,6 +1850,73 @@ def entity_define(rng):
         yield "edne2", "en", t, None, _lab()
 
 
+# ---------------------------------------------------------------- compiled tables (owner report 04/12/2026)
+# After a sourced answer on a public subject, « fais pour tous les episodes » asks for a table compiled from public
+# sources (compile_table, agent on, the web): never « donnez-moi les dates ». The same words after the user's own data
+# compile nothing. Subjects and phrasings apart from scripts/bench_compile.py (the bench stays unseen).
+CO_SUBJECTS = [  # (request, query, subject, rows, host)
+    ("quelles audiences pour Koh-Lanta 2026 ?", "audiences Koh-Lanta 2026", "audiences Koh-Lanta 2026", "episode",
+     "audiences.test"),
+    ("audiences de The Voice 2026 sur TF1", "audiences The Voice 2026", "audiences The Voice 2026", "episode",
+     "tvmag.test"),
+    ("prix du SP95 en mars 2025 en France", "prix SP95 mars 2025", "prix du SP95 en France 2025", "date",
+     "carburants.test"),
+    ("taux du livret A en 2024", "taux livret A 2024", "taux du livret A", "date", "banque.test"),
+    ("score de l'OM à la 3e journée de Ligue 1 2025-2026", "OM 3e journée Ligue 1",
+     "scores de l'OM en Ligue 1 2025-2026", "item", "foot.test"),
+    ("chômage en France au 2e trimestre 2025 selon l'Insee", "chômage T2 2025 Insee", "chômage en France 2025",
+     "date", "insee.test"),
+    ("audiences de Plus belle la vie, encore plus belle cette semaine", "audiences Plus belle la vie",
+     "audiences Plus belle la vie", "episode", "ecrans.test"),
+    ("vainqueur de la 1re étape du Giro 2025", "Giro 2025 étape 1 vainqueur", "vainqueurs des étapes du Giro 2025",
+     "item", "velo.test"),
+]
+CO_FOLLOW = [
+    ("co1", "fais-le pour chaque episode", "episode"), ("co1", "pour tous les épisodes stp", "episode"),
+    ("co2", "et pour toutes les semaines ?", "date"), ("co2", "fais pareil mois par mois", "date"),
+    ("co3", "fais un tableau avec toutes les dates", "date"), ("co3", "un récap de toute la saison", "episode"),
+    ("co4", "complète pour les autres journées", "item"), ("co4", "et les autres étapes ?", "item"),
+    ("co5", "tous les episodes", "episode"), ("co5", "fais le pour tous", None),
+]
+CO_FOLLOW_EN = [("coe1", "same for each episode please", "episode"), ("coe2", "now month by month please", "date"),
+                ("coe3", "make a table with all of them", None)]
+CO_OWN = [  # (template id, history ask, history answer, follow-up): the user's material, nothing to search
+    ("con1", "voici mes ventes : janvier 140, février 152, mars 160",
+     "Vos ventes progressent de 14 % sur le trimestre.", "fais pour tous les mois"),
+    ("con2", "mes notes de frais : 12/03 taxi 24 €, 14/03 hôtel 98 €", "Total : 122 €.",
+     "fais un tableau de toutes les lignes"),
+    ("con3", "rédige un mail à l'équipe pour la réunion de jeudi", "Voici le mail : …",
+     "pareil pour toutes les équipes"),
+    ("con4", "résume ce texte : …", "Le texte décrit trois étapes.", "fais pour chaque étape"),
+]
+
+
+def _co_history(ask: str, query: str, host: str) -> list[dict]:
+    from birds.harness.history import memo
+
+    url = f"https://{host}/page"
+    m = memo("fr", [{"tool": "web_search", "arguments": {"query": query}},
+                    {"tool": "read_page", "arguments": {"url": url}}],
+             [{"n": 1, "title": query.capitalize(), "url": url}], [], None)  # fmt: skip
+    return [{"role": "user", "content": ask},
+            {"role": "assistant", "content": "D'après les sources, voici le chiffre demandé [1].", "memo": m}]
+
+
+def compile_records(rng):
+    for ask, query, subject, rows, host in CO_SUBJECTS:
+        h = _co_history(ask, query, host)
+        for tid, t, r in rng.sample(CO_FOLLOW, 4):
+            m = _m("compile_table", subject=subject, rows=r or rows)
+            yield tid, "fr", t, h, _lab([m], agent="on", web=True)
+        tid, t, r = rng.choice(CO_FOLLOW_EN)
+        yield tid, "en", t, h, _lab([_m("compile_table", subject=subject, rows=r or rows)], agent="on", web=True)
+        for t in rng.sample(FU_UNRELATED, 1):  # an acknowledgment compiles nothing
+            yield "co_ack", "fr", t, h, _lab()
+    for tid, ask, ans, t in CO_OWN:
+        h = [{"role": "user", "content": ask}, {"role": "assistant", "content": ans}]
+        yield tid, "fr", t, h, _lab()
+
+
 FAMILIES = (
     weather,
     places,
@@ -1843,6 +1946,7 @@ FAMILIES = (
     draw,
     entity_define,
     multi,
+    compile_records,
 )
 
 
@@ -2465,6 +2569,52 @@ CV_TEMPLATES = [
 ]
 
 
+# ---- redo: the user says the open deliverable is about the wrong thing (review 04/12/2026, « pas du tout c'est
+# l'analyse du pay gap entre employés »): the same deliverable made again as its next version, the subject and the
+# standalone query rewritten from the earlier request and the correction. (lang, kind, earlier request, the open
+# deliverable's title, correction, subject, query). The owner's own phrasings (tests/test_research_correction.py,
+# scripts/bench_doc_followups.py REDO) never reach train.
+CV_REDO = [
+    ("fr", "doc", "fais un doc sur le burn out", "Burn-out : le film", "non je parlais du burn out au travail, le "
+     "syndrome", "burn-out professionnel", "syndrome d'épuisement professionnel burn-out au travail"),
+    ("fr", "deck", "présentation sur la loi climat", "Loi climat (Canada)", "c'est pas le bon pays, la loi climat "
+     "française de 2021", "loi Climat et résilience", "loi Climat et résilience 2021 France"),
+    ("fr", "doc", "rédige un doc sur Mercure", "Mercure (planète)", "pas du tout, je voulais dire le dieu romain",
+     "Mercure dieu romain", "Mercure dieu romain mythologie"),
+    ("fr", "deck", "fais une présentation sur le CSE", "CSE : Conseil scientifique", "non c'est le comité social et "
+     "économique en entreprise", "comité social et économique", "comité social et économique CSE entreprise"),
+    ("fr", "doc", "doc sur la directive retour", "Directive retour (immigration)", "mauvais sujet, je parlais du "
+     "droit de rétractation des consommateurs", "droit de rétractation", "droit de rétractation consommateur 14 "
+     "jours directive 2011/83/UE"),
+    ("en", "doc", "make a doc on Jaguar", "Jaguar (animal)", "no, I meant the car company", "Jaguar Cars",
+     "Jaguar Cars British car manufacturer"),
+    ("en", "deck", "slides about the Green Deal", "Green New Deal (US)", "wrong one, the European Green Deal",
+     "European Green Deal", "European Green Deal European Commission climate"),
+]
+
+
+def redo_records(rng) -> list[tuple[str, dict]]:
+    """(lang, record messages + label) of the redo phrasings, each with its accentless lowercase variant."""
+    out = []
+    for lang, kind, before, title, said, subject, query in CV_REDO:
+        name = {"doc": "document", "deck": "présentation" if lang == "fr" else "deck"}[kind]
+        unit = "sections" if kind == "doc" else ("diapositives" if lang == "fr" else "slides")
+        artifact = f"{name} « {title} » v1 ({rng.randint(3, 7)} {unit})"
+        history = [{"role": "user", "content": before}, {"role": "assistant", "content": "…"}]
+        for v in dict.fromkeys((said, _no_accents(said).lower())):
+            hints = R.regex_decision(v, lang=lang, now=NOW)
+            hints.canvas = "redo"
+            msgs = R.messages(v, history=history, hints=hints if rng.random() >= 0.3 else None, lang=lang,
+                              artifact=artifact)  # fmt: skip
+            label = {"modules": [{"tool": "office", "args": {"kind": "document" if kind == "doc" else "slides",
+                                                             "subject": subject, "query": query,
+                                                             "research": "topic"}}],
+                     "agent": "auto", "needs_web": True, "canvas": "redo"}  # fmt: skip
+            msgs.append({"role": "assistant", "content": json.dumps(label, ensure_ascii=False, separators=(",", ":"))})
+            out.append((lang, msgs))
+    return out
+
+
 def _cv_artifact(kind: str, lang: str, rng) -> str:
     title, parts = rng.choice(CV_ARTIFACTS[kind])
     if kind == "code":
@@ -2507,6 +2657,10 @@ def canvas_records(seed: int = 0, heldout_share: float = 0.15) -> dict:
                 out[split].append({"id": f"{SOURCE}-{split}-cv{len(out[split]):06d}", "source": SOURCE,
                                    "license": LICENSE, "lang": lang, "task": "router", "thinking": False,
                                    "messages": msgs, "template": tid})  # fmt: skip
+    for lang, msgs in redo_records(rng):  # a redo is always trained: the eval cases are the owner's own phrasings
+        out["train"].append({"id": f"{SOURCE}-train-cv{len(out['train']):06d}", "source": SOURCE, "license": LICENSE,
+                             "lang": lang, "task": "router", "thinking": False, "messages": msgs,
+                             "template": "cv_redo"})  # fmt: skip
     return out
 
 

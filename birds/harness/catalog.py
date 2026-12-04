@@ -28,16 +28,25 @@ AGENT_MODES = ("off", "auto", "on")
 # with a deliverable open in the canvas (a page, a document, a deck), the router also says what the message does to
 # it: « edit » (a new version of it), « new » (another deliverable), « none » (a question, another task). Asked only
 # then (the field is added to the schema and the turn names the deliverable): an ordinary turn is unchanged.
-CANVAS_CHOICES = ("edit", "new", "none")
+# « redo » (review 04/12/2026, « directive pay gap »): the user says the deliverable is about the wrong thing (« pas du
+# tout, c'est X », « non, je parlais de… »): the same deliverable rebuilt as its next version, researched on the
+# subject the correction names (office.subject / office.query), the rejected sources set aside
+CANVAS_CHOICES = ("edit", "new", "none", "redo")
 CANVAS_LINE = {
     "fr": ('Livrable ouvert : {what}. Ajoute "canvas" : "edit" si le message change CE livrable ou demande d\'y '
            "mettre le contenu d'un tour précédent (« ajoute une section sur … », « ok ajoute-le au site », « code ça "
            'et mets à jour le code »), "new" s\'il demande un autre livrable (autre type ou autre sujet), "none" '
-           'pour une question ou une autre tâche. Sur "edit", agent "off" sauf recherche approfondie demandée.'),
+           'pour une question ou une autre tâche, "redo" si le message dit que CE livrable porte sur le mauvais sujet ou '
+           "se trompe de sens (« pas du tout, c'est … », « non, je parlais de … », « ce n'est pas le bon sujet ») : "
+           "il est refait en nouvelle version, avec office.subject et office.query réécrits d'après la conversation et "
+           'la correction. Sur "edit", agent "off" sauf recherche approfondie demandée.'),
     "en": ('Open deliverable: {what}. Add "canvas": "edit" when the message changes THIS deliverable or asks to put '
            "an earlier turn's content into it (\"add a section about …\", \"ok put it in the site\", \"update the "
            'code with that"), "new" when it asks for another deliverable (another kind or subject), "none" for a '
-           'question or another task. On "edit", agent "off" unless a deep research is asked.'),
+           'question or another task, "redo" when the message says THIS deliverable is about the wrong subject or '
+           "got the meaning wrong (\"no, I meant …\", \"not at all, it's about …\", \"wrong topic\"): it is rebuilt as a "
+           "new version, with office.subject and office.query rewritten from the conversation and the correction. "
+           'On "edit", agent "off" unless a deep research is asked.'),
 }  # fmt: skip
 # the small modules of one « card » (birds.harness.modules.card): the harness builds it from the user's own data
 # (or the run's sources), never from the model's text; no data, no card
@@ -327,11 +336,12 @@ MODULES: tuple[Module, ...] = (
     Module(
         "office", HINT, "office",
         "un fichier ou un brouillon : présentation, document, tableur, mail ; subject : sujet réel à rechercher, "
-        "jamais ses données ni une fiction",
+        "jamais ses données ni une fiction ; query : requête de recherche autonome, sans ambiguïté",
         "a file or a draft: slides, document, spreadsheet, email; subject: a real subject to research, never their "
-        "own data nor fiction",
+        "own data nor fiction; query: a standalone, unambiguous search query",
         {"kind": Arg("enum", choices=("slides", "document", "sheet", "email"), fr="type", en="kind"),
          "subject": Arg("str", fr="sujet à rechercher", en="subject to research", soft=True),
+         "query": Arg("str", fr="requête de recherche", en="search query", soft=True),
          "research": Arg("enum", choices=("entity", "topic", "none"), fr="recherche", en="research", soft=True)},
         (("fais un powerpoint sur Marie Curie", {"kind": "slides", "subject": "Marie Curie", "research": "entity"}),
          ("fais une présentation de 4 slides sur le télétravail", {"kind": "slides", "subject": "télétravail",
@@ -341,7 +351,12 @@ MODULES: tuple[Module, ...] = (
          ("prépare une présentation sur Bird Models", {"kind": "slides", "subject": "Bird Models",
                                                        "research": "entity"}),
          ("write a document about Arthur Dubrou", {"kind": "document", "subject": "Arthur Dubrou",
-                                                   "research": "entity"})),
+                                                   "research": "entity"}),
+         # colloquial, an acronym: the subject in the user's words, the query disambiguated (review 04/12/2026; the
+         # owner's « directive pay gap » stays held out for the live eval, never an example)
+         ("c koi le DMA fais un doc", {"kind": "document", "subject": "DMA",
+                                       "query": "DMA Digital Markets Act règlement (UE) 2022/1925",
+                                       "research": "topic"})),
     ),
     Module(
         "data_analysis", HINT, "data",
@@ -465,6 +480,23 @@ MODULES += (
         (("oublie que je travaille chez SFR", {"query": "je travaille chez SFR"}),
          ("forget that I work at Acme", {"query": "I work at Acme"})),
         available=False,
+    ),
+)  # fmt: skip
+
+# ---- a table compiled from public sources (birds/harness/compile_table.py, owner report 04/12/2026): « fais pour
+# tous les episodes » after a sourced answer on a TV show's audiences. The team searches per row (episode, date, item),
+# reads the pages and keeps each row with its quote and source; a cell not found says so. The subject is the
+# conversation's (grounded in the user's words or the previous turn's server memo, router.ground), never invented.
+MODULES += (
+    Module(
+        "compile_table", HINT, "compile",
+        "tableau de données publiques, une ligne par épisode, date ou élément",
+        "a table of public data, one row per episode, date or item",
+        {"subject": Arg("str", True, fr="sujet à chercher", en="subject to search"),
+         "rows": Arg("enum", choices=("episode", "date", "item"), fr="lignes", en="rows", soft=True)},
+        (("audiences de chaque épisode de Star Academy", {"subject": "audiences Star Academy", "rows": "episode"}),
+         ("prix du gazole mois par mois en 2025", {"subject": "prix du gazole 2025", "rows": "date"}),
+         ("results of every Ligue 1 matchday this season", {"subject": "Ligue 1 results", "rows": "date"})),
     ),
 )  # fmt: skip
 

@@ -148,6 +148,10 @@ RECIPES = {
     "doc_research": {"auto": True, "tool": "make_document"},  # studies, monitoring, reports with sources (live A/B 2026-11-27, docs/HARNESS.md)
     "sheet_pasted": {"auto": False, "tool": "make_sheet"},
     "deep_research": {"auto": True, "tool": None},  # explicit asks only (birds.harness.research.ask)
+    # a table compiled from public sources (birds.harness.compile_table): started by the router's compile_table, or
+    # its parsers' hint (birds.web.crew_web.compile_decision), never by decide's own words (« fais pour tous les
+    # épisodes » names no subject)
+    "compile_table": {"auto": True, "tool": None},
     "generic": {"auto": False, "tool": None},
 }
 REASONS = {
@@ -159,6 +163,7 @@ REASONS = {
         "sheet_pasted": "tableur à partir de données collées",
         "generic": "plan, puis deux versions comparées",
         "deep_research": "recherche approfondie : plan, sources, vérification",
+        "compile_table": "tableau compilé de sources publiques : recherches, lecture, lignes vérifiées",
         "no_deliverable": "Rien à répartir : réponse en mode simple",
     },
     "en": {
@@ -169,6 +174,7 @@ REASONS = {
         "sheet_pasted": "a spreadsheet from pasted data",
         "generic": "a plan, then two versions compared",
         "deep_research": "deep research: plan, sources, checks",
+        "compile_table": "a table compiled from public sources: searches, reading, checked rows",
         "no_deliverable": "Nothing to split up: answered in simple mode",
     },
 }
@@ -404,6 +410,10 @@ def team(agent, decision: Decision, **kw):
         from birds.harness.research import Research
 
         return Research(agent, decision, **kw)
+    if decision.recipe == "compile_table":
+        from birds.harness.compile_table import Compile
+
+        return Compile(agent, decision, **kw)
     return Crew(agent, decision, **kw)
 
 

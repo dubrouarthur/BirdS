@@ -78,7 +78,7 @@ class Decision:
     needs_web: bool = False
     source: str = "model"  # model | hybrid | regex (router off) | fallback (router failed: parsers)
     meta: dict = field(default_factory=dict)
-    canvas: str = ""  # with a deliverable open: edit | new | none (catalog.CANVAS_CHOICES); '' when none is open
+    canvas: str = ""  # with a deliverable open: edit | new | none | redo (catalog.CANVAS_CHOICES); '' when none open
 
     def tools(self) -> list[str]:
         return [c.tool for c in self.modules]
@@ -217,7 +217,12 @@ def regex_decision(
             agent = "on"
     except Exception:  # the crew's own heuristics must never break routing
         pass
-    return Decision(mods[: catalog.MAX_MODULES], agent, bool(A._NEEDS_WEB.search(text)), "regex")
+    web = bool(A._NEEDS_WEB.search(text))
+    if not attached and history and len(mods) < catalog.MAX_MODULES and (comp := compile_call(text, history, lang)):
+        # « fais pour tous les episodes » after a sourced answer: a table compiled from the web (a hint)
+        mods.append(comp)
+        agent, web = "on", True
+    return Decision(mods[: catalog.MAX_MODULES], agent, web, "regex")
 
 
 # ---------------------------------------------------------------- grounding: arguments come from the user's words
@@ -292,6 +297,10 @@ def ground(call: Call, text: str, context: str, lang: str = "fr") -> str:
 
     if call.tool in recall_intents.NAMES:
         return recall_intents.ground(call.tool, a, text, context)
+    if call.tool == "compile_table":
+        # « fais pour tous les episodes »: the subject comes from the conversation (the previous request, the
+        # server's search memo, both in ``context``), never from the model's own knowledge (owner report 04/12/2026)
+        return "" if grounded(a["subject"], text, context) else "subject not in the user's words"
     if call.tool == "get_weather":
         return "" if grounded(a["place"], text, context) else "place not in the user's words"
     if call.tool == "find_places":
@@ -693,12 +702,34 @@ def _office_subject(args: dict, text: str, dropped: list, context: str = "") -> 
             dropped.append(("office.subject", "subject not in the user's words"))
             subject, research = "", "none"
             args = {k: v for k, v in args.items() if k != "research"}  # a dropped subject: nothing decided
-    out = {k: v for k, v in args.items() if k not in ("subject", "research")}
+    out = {k: v for k, v in args.items() if k not in ("subject", "research", "query")}
     if subject and research != "none":
         out.update(subject=subject[:80], research=research)
+        query = _office_query(str(args.get("query") or ""), subject, text, context, dropped)
+        if query:
+            out["query"] = query
     elif args.get("research") == "none":
         out["research"] = "none"
     return out
+
+
+def _office_query(query: str, subject: str, text: str, context: str, dropped: list) -> str:
+    """The standalone search query the router wrote beside the subject (« directive (UE) 2023/970 transparence des
+    rémunérations » for « c quoi la directive pay gap »): the model disambiguates, code only checks it. Kept when it
+    shares one meaningful word with the user's words or the subject (never another topic), carries no instruction,
+    and fits a name's length; else dropped and the subject is searched as before."""
+    from birds.harness import guard
+
+    query = " ".join((query or "").split())
+    if not query:
+        return ""
+    said = set(fold(text + " " + (context or "") + " " + subject).split())
+    words = [w for w in fold(query).split() if w not in _LINK_WORDS and len(w) >= 2]
+    if not words or not any(w in said or (len(w) >= 5 and any(x[:5] == w[:5] for x in said)) for w in words) \
+            or guard.scan_injection(query):  # fmt: skip
+        dropped.append(("office.query", "query not about the user's words"))
+        return ""
+    return query[:catalog.MAX_STR]
 
 
 # ---------------------------------------------------------------- the prompt
@@ -741,6 +772,16 @@ _FEW_SHOT = {
         ("Livrable ouvert : document « Rapport » (5 sections)\nMessage : quelle météo demain à Lyon ?",
          '{"modules":[{"tool":"get_weather","args":{"place":"Lyon","day":"demain"}}],"agent":"off",'
          '"needs_web":false,"canvas":"none"}'),
+        # review 04/12/2026: a colloquial acronym gets a disambiguated query; a correction of the deliverable's
+        # subject is a « redo » with the subject and the query rewritten from the conversation. The owner's own case
+        # (« directive pay gap ») is never a few-shot: it stays held out for the live eval (scripts/refusal_eval.py)
+        ("Message : c koi le DMA fé un doc", '{"modules":[{"tool":"office","args":{"kind":"document","subject":'
+         '"DMA","query":"DMA Digital Markets Act règlement (UE) 2022/1925 marchés numériques","research":"topic"}}],'
+         '"agent":"auto","needs_web":true}'),
+        ("Tour précédent : demande : fais un document sur Orange\nLivrable ouvert : document « Orange (fruit) » (5 "
+         "sections)\nMessage : pas du tout c'est l'entreprise de télécoms", '{"modules":[{"tool":"office","args":'
+         '{"kind":"document","subject":"Orange entreprise de télécoms","query":"Orange opérateur de télécommunications '
+         'entreprise française","research":"topic"}}],"agent":"auto","needs_web":true,"canvas":"redo"}'),
     ),
     "en": (
         ("Message: will it rain in Berlin on Friday?", '{"modules":[{"tool":"get_weather","args":{"place":"Berlin",'
@@ -770,6 +811,10 @@ _FEW_SHOT = {
         ("Open deliverable: deck \"Remote work\" (6 slides)\nMessage: write a report about cargo bikes",
          '{"modules":[{"tool":"office","args":{"kind":"document","subject":"cargo bikes","research":"topic"}}],'
          '"agent":"auto","needs_web":true,"canvas":"new"}'),
+        ("Previous turn: request: make a doc on Python\nOpen deliverable: document \"Python (snake)\" (5 "
+         "sections)\nMessage: no, I meant the programming language", '{"modules":[{"tool":"office","args":{"kind":'
+         '"document","subject":"Python programming language","query":"Python programming language history '
+         'features","research":"topic"}}],"agent":"auto","needs_web":true,"canvas":"redo"}'),
     ),
 }  # fmt: skip
 
@@ -806,6 +851,7 @@ def previous_summary(history: list[dict] | None, lang: str = "fr") -> str:
     ask = next((m for m in reversed(history) if m.get("role") == "user"), None)
     if ask and isinstance(ask.get("content"), str):
         parts.append(("demande : " if lang != "en" else "request: ") + " ".join(ask["content"].split())[:160])
+    parts.append(subject_line(history, lang))
     return " | ".join(p for p in parts if p)
 
 
@@ -1089,10 +1135,15 @@ def decide(
     meta.update({"dropped": dropped, "vetoed": [t for t, _ in vetoed], "repaired": not structured})
     d.meta = meta
     if artifact and not d.canvas:
-        d.canvas = base.canvas  # the model left it out (prompt mode): the parsers' guess
+        # the model left it out (prompt mode): the parsers' guess, never « redo » (a rebuilt deliverable is the
+        # model's decision only: the correction hint is a hint, review 2 of 04/12/2026)
+        d.canvas = "none" if base.canvas == "redo" else base.canvas
         meta["canvas_fallback"] = True
     elif not artifact:
         d.canvas = ""
+    if artifact and d.canvas == "redo" and {c.tool for c in d.modules} & _NOT_CONTENT:
+        d.canvas = "none"  # « non, la météo à Lyon » is a module's request, never the deliverable rebuilt
+        meta["canvas_veto"] = "a module's request"
     if artifact and d.canvas == "edit" and base.canvas != "edit":
         why = canvas_not_edit(d, base, text)
         if why:
@@ -1332,3 +1383,80 @@ def available_names(cfg, agent=None) -> set[str]:
     if agent is not None and getattr(agent, "_recall", None) is not None:
         names |= set(catalog.RECALL_MODULES)  # the person's own recall, bound for this turn (recall_intents.py)
     return names
+
+
+# ---------------------------------------------------------------- the conversation's subject (owner report 04/12/2026)
+# « fais pour tous les episodes » after a sourced answer on the Star Academy 2026 audiences: the router saw only
+# « demande : Je peux préparer un tableau … » (Bird's own offer, pasted back) and said needs_web false. The subject the
+# conversation searched now reaches it, built by the SERVER (the user's request that named it, the memo's queries and
+# source sites), never from the model's prose.
+
+_ROWS = (("episode", re.compile(r"\b(?:[ée]pisodes?|primes?|[ée]missions?|saisons?|shows?)\b", re.I)),
+         ("date", re.compile(r"\b(?:semaines?|mois|jours?|journ[ée]es?|dates?|ann[ée]es?|weeks?|months?|days?|"
+                             r"matchdays?|years?|20\d\d)\b", re.I)))  # fmt: skip
+_ASK_HEAD = re.compile(r"^\W*(?:(?:quelles?|quels?)\s+(?:sont|ont\s+[ée]t[ée]|pour)\s+|what\s+(?:are|were)\s+|"
+                       r"donne[- ]moi\s+|cherche\s+|(?:et\s+)?(?:les|la|le)\s+(?=\w))", re.I)  # fmt: skip
+_BAD = re.compile(r"[\[\]{}<>|\\\n\r\t\"]")
+
+
+def subject_line(history: list[dict] | None, lang: str = "fr") -> str:
+    """« sujet de la conversation : … ; recherches : « … » ; sources : … », only when the conversation searched the
+    web (turnchecks.searched_before); at most 240 characters."""
+    from birds.harness import turnchecks
+
+    if not history or not turnchecks.searched_before(history):
+        return ""
+    subject = turnchecks.conversation_subject(history, lang)
+    memo = turnchecks.web_memo(history, lang)
+    if not (subject or memo):
+        return ""
+    head = "sujet de la conversation : " if lang != "en" else "conversation subject: "
+    line = head + " ; ".join(p for p in (subject[:120], memo) if p)
+    return line if len(line) <= 240 else line[:239].rsplit(" ", 1)[0] + "…"
+
+
+def compile_subject(history: list[dict] | None, lang: str = "fr") -> str:
+    """The conversation's subject as a compile_table argument: the server's subject (turnchecks.conversation_subject)
+    without its question words, at most catalog.MAX_STR characters, cut at a word."""
+    from birds.harness import turnchecks
+
+    subject = " ".join(_BAD.sub(" ", turnchecks.conversation_subject(history, lang)).split())
+    for _ in range(2):  # « Quelles sont les audiences … » → « audiences … »
+        subject = _ASK_HEAD.sub("", subject).strip(" ?!.:;,")
+    if len(subject) > catalog.MAX_STR:
+        subject = subject[: catalog.MAX_STR].rsplit(" ", 1)[0]
+    return subject
+
+
+def compile_call(text: str, history: list[dict] | None, lang: str = "fr") -> Call | None:
+    """The parsers' compile_table hint: a set of rows asked right after a turn that searched (turnchecks.compile_ask),
+    on the conversation's subject. None when no subject reads back (the model decides alone)."""
+    from birds.harness import turnchecks
+
+    if not turnchecks.compile_ask(text, history):
+        return None
+    subject = compile_subject(history, lang)
+    if not subject:
+        return None
+    rows = next((k for k, rx in _ROWS if rx.search(text)), None) or next(
+        (k for k, rx in _ROWS if rx.search(subject)), "item")
+    args, _why = catalog.check_args("compile_table", {"subject": subject, "rows": rows})
+    return Call("compile_table", args) if args else None
+
+
+# the router's examples of a compiled table, appended here (the lists above stay as they are)
+_FEW_SHOT = {
+    "fr": (*_FEW_SHOT["fr"],
+           ("Tour précédent : demande : Quelles audiences pour la Star Academy 2026 ? | sujet de la conversation : "
+            "Quelles audiences pour la Star Academy 2026 ? ; recherches : « audiences Star Academy 2026 » ; sources : "
+            "puremedias.com\nMessage : fais pour tous les episodes",
+            '{"modules":[{"tool":"compile_table","args":{"subject":"audiences Star Academy 2026","rows":"episode"}}],'
+            '"agent":"on","needs_web":true}'),
+           ("Tour précédent : demande : voici mes ventes : janvier 120, février 135\nMessage : fais pour toutes les "
+            "lignes", '{"modules":[],"agent":"auto","needs_web":false}')),
+    "en": (*_FEW_SHOT["en"],
+           ("Previous turn: request: diesel price in France in January 2025? | conversation subject: diesel price in "
+            "France in January 2025 ; searches: « diesel price France January 2025 »\nMessage: do it for every "
+            "month", '{"modules":[{"tool":"compile_table","args":{"subject":"diesel price in France 2025","rows":'
+            '"date"}}],"agent":"on","needs_web":true}'),),
+}  # fmt: skip

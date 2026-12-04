@@ -890,7 +890,10 @@ def test_static_payload_budget():
     # with « Projets » merged on top as well (merge/next3, 04/12/2026): measured 3708395
     # « Projets » loaded right after the first screen (import(), test_lot3: 45 eager modules), merge/next3: measured
     # 3709600
-    assert total < 3710000, f"static payload is {total} bytes"
+    # with the email draft versions + signature merged (04/12/2026): measured 3537072
+    # merge/next3-r2 (04/12/2026: the target's email drafts, research correction and compiled table merged under the
+    # three modules above, the ledger sheet on the shared page, the restored conversation reconciled): measured 3716505
+    assert total < 3720000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

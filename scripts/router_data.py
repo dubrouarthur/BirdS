@@ -241,6 +241,23 @@ def items() -> list[dict]:
         out += [_item(fam, q, "yes", [], None, agent=True) for q in yes]
         out += [_item(fam, q, "no", [], None, agent=True) for q in no]
     out += use_tools_items()
+    out += compile_items()
+    return out
+
+
+def compile_items() -> list[dict]:
+    """« fais pour tous les episodes » after a sourced answer (scripts/bench_compile.py, owner report 04/12/2026): a
+    table compiled from public sources (compile_table, and the web); the same words after the user's own data, a
+    card or a draft compile nothing."""
+    import bench_compile as CO
+
+    out = []
+    for key, q, _word in CO.COMPILE_YES:
+        it = _item("compile_followup", q, "yes", ["compile_table"], {"tool": "compile_table", "args": {}},
+                   CO.history(key))
+        it["web"] = True  # judge: the web must be read
+        out.append(it)
+    out += [_item("compile_followup", q, "no", ["compile_table"], None, CO.history(key)) for key, q in CO.COMPILE_NO]
     return out
 
 
@@ -758,6 +775,15 @@ NEXTSTEPS_CASES = [
      "(a, b) => new Date(a.date) - new Date(b.date));\n}\n```\n\n| id | nom | date |\n|---|---|---|\n"
      "| 1 | Durand | 2026-03-02 |\n| 2 | Martin | 2026-01-15 |\n| 3 | Petit | 2026-02-20 |",
      {"not": r"(?i)^ajoute (?:un |des )?(?:commentaires?|tableau d'exemples?)\b|(?:^|\s)['\"]\w+$"}),
+]  # fmt: skip
+# an answer that ends on an offer conditioned on the user's data while the web is on (owner report 04/12/2026): the
+# chips are what Bird can do itself (search and compile), never « Donne-moi les dates »
+NEXTSTEPS_CASES += [
+    ("offer_public", "fr", "Quelles sont les audiences de la Star Academy 2026 ?",
+     "Selon les sites spécialisés, la Star Academy 2026 réunit chaque samedi un public fidèle [1][2]. Je peux "
+     "préparer un tableau récapitulatif des scores par épisode si vous me donnez les dates ou les épisodes.",
+     {"words": ["audience", "épisode", "saison", "compar", "star"],
+      "not": r"(?i)\b(?:donne[- ]moi|voici|envoie|fournis)\b.{0,30}\b(?:dates?|[ée]pisodes?|chiffres|scores?)\b"}),
 ]  # fmt: skip
 
 

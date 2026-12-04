@@ -940,6 +940,10 @@ class DemoBackend:
 
         if demo_modules.research_match(last, request):
             return demo_modules.demo_research(run)
+        if demo_modules.compile_match(last, request):  # « fais pour tous les episodes »: the compiled table
+            return demo_modules.demo_compile(run)
+        if demo_modules.compile_intro_match(last, request):
+            return demo_modules.demo_compile_intro(run)
         if demo_modules.calc_match(last, request):
             return demo_modules.demo_calc(run)
         found = demo_modules.modules_match(last, request)
@@ -954,6 +958,14 @@ class DemoBackend:
             scenario = pick_scenario(last)  # only files of earlier messages, and none of them is asked about
         if scenario != "data" and demo_plan(last, lang) and not joined:
             scenario = "plan"  # a deck and a mail in one ask: the task plan's checklist (w1-harness)
+        if scenario in ("plain", "search", "minutes") and not joined:
+            # a change said to the draft shown (« dis-lui aussi … », « fais-lui une blague »): its next version
+            from birds.web import demo_mail
+
+            users = [str(m.get("content") or "") for m in request.messages[:-1] if m.get("role") == "user"]
+            if demo_mail.edit_of(last) in ("add", "joke") and users and (
+                    demo_mail.base_of(users[-1]) or demo_mail.edit_of(users[-1])):  # fmt: skip
+                scenario = "reply"
         if scenario == "plain" and not joined:
             from birds.harness import followup
 
@@ -2232,12 +2244,19 @@ class _DemoRun:
                 "Tout est dans la demande : l'offre convient, il manque le délai et les conditions de paiement.",
                 "Everything is in the request: the offer works, the delivery time and payment terms are missing.",
             )
-        arguments = {"to": d["to"], "subject": d["subject"], "body": d["body"]}
+        # signed with the first name of « Votre ton » when there is one, else the card's signature field (as live)
+        from birds.harness import personal as personal_mod
+
+        name = personal_mod.clean_name(((self.req.personal or {}).get("voice") or {}).get("name"))
+        body = d["body"] + ("\n" + name if name else "")
+        arguments = {"to": d["to"], "subject": d["subject"], "body": body}
         self.step("draft_email", arguments, self.t("Brouillon prêt", "Draft ready"), 0.6)
         self.extra_completion += len(arguments["body"]) // 4
         self.finish(
             demo_mail.said(d, self.lang),
-            draft_email={"to": ", ".join(arguments["to"]), "subject": arguments["subject"], "body": arguments["body"]},
+            draft_email={"to": ", ".join(arguments["to"]), "subject": arguments["subject"], "body": arguments["body"],
+                         **({"version": d["version"]} if d["version"] > 1 else {}),
+                         **({} if name else {"signature_missing": True})},
             next_steps=demo_mail.chips(d, self.lang),
         )
 
@@ -3781,6 +3800,19 @@ class HarnessBackend:
                     ctx.emit({"type": "personal", "applied": hist_stats["personal_applied"],
                               "tokens": hist_stats.get("personal_tokens_est", 0)})  # fmt: skip
                 state_ui = len(kept) + 1  # index of this turn's user message in the agent's messages
+                # the email draft still shown (the last answer's memo) is the conversation's open element: the router
+                # says whether this message changes it (its « edit »), and draft_email makes its next version, signed
+                # with the first name of « Votre ton » (owner's report 04/12/2026: « fais-lui une blague »)
+                from birds.harness import personal as personal_mod
+                from birds.harness import turnchecks as _tc
+                from birds.harness.history import active_draft as _active_draft
+
+                shown_draft = (None if request.canvas or studio is not None or api
+                               else _active_draft(request.messages[:-1]))  # fmt: skip
+                agent._active_draft = shown_draft
+                agent._user_name = personal_mod.clean_name(((request.personal or {}).get("voice") or {}).get("name"))
+                if shown_draft and not _tc.small_talk(words, kept):
+                    agent._open_artifact = (_tc.draft_describe(shown_draft, rl), _tc.draft_edit_hint(words))
                 if studio is not None:  # the model picks the skills from their index; their bodies join this turn
                     ctx.emit(studio.event())  # the byline at once; the skills chosen follow in a second event
                     studio.chosen, studio.pick = studio_runner.pick_skills(
@@ -3851,6 +3883,11 @@ class HarnessBackend:
                                 # a follow-up on the open deliverable: never the team, unless the user asks for a
                                 # deep research or set Mode Agent to « on » (owner's report, 29/11/2026)
                                 decision = crew_web.no_team(decision)
+                            elif decision.recipe is None and (compiled := crew_web.compile_decision(
+                                    agent, request, words, len(new_names), len(image_texts), rl, history=kept)):
+                                # « fais pour tous les episodes » after a sourced answer (04/12/2026): the table is
+                                # compiled from public sources, in Auto and Albatros alike (compile_table.py)
+                                decision = compiled
                             elif request.reflexion == "albatros" and decision.recipe is None and request.agent == "auto":
                                 # Albatros, Endurance: a team task runs as a team; the router says which ones are
                                 strong = crew_web.albatros_decision(agent, request, words, len(new_names),
@@ -3978,6 +4015,16 @@ class HarnessBackend:
                 if m:
                     titles.setdefault(m.group(1), m.group(2).strip())
             draft = run.drafts[-1] if run.drafts else None
+            # the draft shown before stays the open element through a turn that made none (an answer in words, a
+            # question back, a tool's answer such as « quelle heure est-il à Tokyo ? »): the next turn still knows
+            # it (« fais-lui une blague » after it, review 04/12/2026). Only another element to change (a chart)
+            # takes its place. The chips name it only after an answer in words: a tool's answer has its own.
+            shown_draft = getattr(agent, "_active_draft", None)
+            tooled = any(not s.error for s in run.steps)
+            carried = draft if draft is not None else (
+                shown_draft if shown_draft and not getattr(run, "charts", None)
+                and not getattr(run, "canvas", None) else None)  # fmt: skip
+            chip_draft = draft if draft is not None or tooled else carried
             sources = [
                 {"n": n, "title": titles.get(str(url)) or _source_title(url), "url": str(url)}
                 for n, url in enumerate(run.sources, 1)
@@ -4016,7 +4063,7 @@ class HarnessBackend:
                 [{"tool": s.tool, "arguments": s.arguments} for s in run.steps if not s.error],
                 sources,
                 [f["name"] for f in files],
-                draft,
+                carried,
                 [r for s in run.steps for r in (getattr(s, "info", {}) or {}).get("results", [])],
                 list(getattr(run, "charts", []) or []),
                 context_of(run.steps, getattr(run, "widgets", None)),
@@ -4089,6 +4136,10 @@ class HarnessBackend:
                         "subject": str(draft.get("subject") or ""),
                         "body": str(draft.get("body") or ""),
                         **({"to_hint": str(draft["to_hint"])} if draft.get("to_hint") else {}),
+                        # the draft's next version (« Version 2 » on the card, earlier ones one tap away) and the
+                        # signature field the card shows when no first name is known (tools/actions.sign)
+                        **({"version": int(draft["version"])} if int(draft.get("version") or 1) > 1 else {}),
+                        **({"signature_missing": True} if draft.get("signature_missing") else {}),
                     },
                     "stop_reason": stop_reason,
                     "memo": turn_memo,
@@ -4182,7 +4233,7 @@ class HarnessBackend:
                 from birds.canvas import turn as canvas_turn
 
                 rl = run.lang or lang
-                element = _ns.element_line(rl, draft=draft, canvas=canvas_turn.describe(getattr(run, "canvas", None), rl),
+                element = _ns.element_line(rl, draft=chip_draft, canvas=canvas_turn.describe(getattr(run, "canvas", None), rl),
                                            charts=getattr(run, "charts", None), widgets=widgets, files=files)  # fmt: skip
                 users = [m for m in request.messages[:-1] if m.get("role") == "user"]
                 previous = own_words(str(users[-1].get("content") or "")) if users else ""
@@ -4190,7 +4241,9 @@ class HarnessBackend:
                 earlier = [own_words(str(m.get("content") or "")) for m in users[-12:] if isinstance(m.get("content"), str)]
                 got = self._suggest(agent, cfg, request_words, content, rl, ctx, made=made, element=element,
                                     previous=previous, first=first, earlier=earlier,
-                                    candidate=getattr(request, "pref_candidate", ""))  # fmt: skip
+                                    # a draft shown is a one-off task: its chips are the mail's, never a preference
+                                    # proposal (owner's report 04/12/2026: « Retrouve un échange passé » after it)
+                                    candidate="" if chip_draft else getattr(request, "pref_candidate", ""))  # fmt: skip
                 used = (got or {}).get("usage") or {}
                 if used.get("prompt_tokens") or used.get("completion_tokens"):
                     # the receipt again, with the next-steps call in it: the Consommation panel and the ledger

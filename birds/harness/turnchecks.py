@@ -290,6 +290,143 @@ DRAFT_NUDGE = (
     "with the whole new text (subject and body); leave \"to\" empty ([]) when the address is not known: the card "
     "asks the user for it."
 )
+DRAFT_EDIT_NUDGE = (
+    "An email draft is shown and no new version was made in this turn. If the message asks to change it (add a "
+    "sentence, a joke, a time slot, a signature, another tone, a translation…), call draft_email now with the whole "
+    "new text (subject and body: the previous draft with the change applied, the same \"to\"); otherwise answer the "
+    "message itself, without repeating the draft's status."
+)
+# « Le brouillon est prêt à relire », "The draft is ready to review": the draft's status, true of an earlier draft too
+_DRAFT_STATUS = re.compile(
+    r"\b(?:brouillon|mail|e-?mail|courriel|draft|email)\b[^.!?\n]{0,30}\b(?:est\s+)?(?:pr[êe]t|ready|sauvegard[ée]|"
+    r"saved|affich[ée]|shown|disponible|available)\b",
+    re.I,
+)
+
+
+def draft_status(content: str) -> bool:
+    """The answer is a short draft status (« Le brouillon est prêt à relire ; ajoute l'adresse… »): two sentences at
+    most, one of them saying the draft is ready, saved or shown."""
+    text = " ".join((content or "").split())
+    return bool(text) and len(text) <= 260 and bool(_DRAFT_STATUS.search(text))
+
+
+def draft_describe(draft: dict, lang: str = "fr") -> str:
+    """The draft shown, for the router's « open element » line (router.messages caps it at 240 characters):
+    « brouillon de mail « Report de notre réunion » (version 2) : Bonjour, Je te propose… »."""
+    v = int(draft.get("version") or 1)
+    subject = " ".join(re.sub(r"[«»\"]", " ", str(draft.get("subject") or "")).split())[:80]
+    body = " ".join(str(draft.get("body") or "").split())[:140]
+    if lang == "en":
+        return f'email draft "{subject}"' + (f" (version {v})" if v > 1 else "") + (f": {body}" if body else "")
+    return f"brouillon de mail « {subject} »" + (f" (version {v})" if v > 1 else "") + (f" : {body}" if body else "")
+
+
+# The parsers' guess that a message changes the draft shown: only the router's hint and its fallback when it is off
+# (the model decides). Narrow on purpose (review 04/12/2026: « envoie-lui », « Add 3 and 4 », « Parle-moi de lui »,
+# « Traduis cette phrase en anglais : bonjour », « Change de sujet » were all read as edits): words said to the
+# recipient through an imperative (« dis-lui », « fais-lui une blague », "tell him"), an edit verb on a part of a
+# mail (« ajoute une blague », « signe Marc », « tutoie-le », "translate it"), or the mail named with a change.
+_SEND_VERB = r"(?:envoi\w*|envoy\w*|renvoi\w*|transf[èe]r\w*|transmet\w*|exp[ée]di\w*|fais[- ]le[- ]suivre|forward)"
+_TO_RECIPIENT = re.compile(
+    r"\b(?!(?:le|la|les|l|de|que|qu|à|a|pour|avec|sans|chez|sur|et|ou)\b)(?P<verb>[a-zàâçéèêëîïôûù]{2,})[- ]+(?:lui|leur)\b"
+    r"(?![- ]+(?:répondre|repondre|dire|écrire|ecrire)\s*\?)|"
+    r"(?:^|[,;:]\s*|\b(?:also|and|please|then)\s+)(?:tell|ask|remind|wish|thank|let)\s+(?:him|her|them)\b(?!\s+about\b)",
+    re.I,
+)
+# the imperatives that take « lui » for the recipient of the mail (« dis-lui », « fais-lui », « souhaite-lui »)
+_TO_RECIPIENT_VERBS = re.compile(
+    r"^(?:dis|fais|ajoute|rajoute|rappelle|pr[ée]cise|demande|propose|souhaite|[ée]cris|explique|annonce|raconte|"
+    r"mets|glisse|indique|signale|remercie|offre|r[ée]ponds|donne|laisse|parle|pose|sugg[èe]re|confirme|apprends|"
+    r"fixe)$",
+    re.I,
+)
+_EDIT_VERB = (
+    r"(?:ajout\w*|rajout\w*|mets|mettre|met|change\w*|modifi\w*|remplace\w*|supprim\w*|enl[èe]v\w*|retir\w*|"
+    r"corrig\w*|raccourci\w*|allong\w*|tradui\w*|sign\w*|reformul\w*|r[ée][ée]cri\w*|pr[ée]cise\w*|ins[èe]r\w*|"
+    r"glisse\w*|termine\w*|commence\w*|add|put|change|replace|remove|delete|drop|shorten|lengthen|translate|sign|"
+    r"rewrite|reword|mention|include|insert|end|start|make)"
+)
+# the parts of a mail an edit verb can act on, or the mail itself
+_DRAFT_PART = (
+    r"(?:mail|e-?mail|courriel|brouillon|message|texte|lettre|draft|note|"
+    r"blague|plaisanterie|phrase|paragraphe|ligne|signature|formule|salutations?|politesse|p\.?\s?s\.?|"
+    r"post-?scriptum|intro\w*|conclusion|objet|cr[ée]neau|horaire|ton|remerciements?|excuses?|bisous?|smiley|"
+    r"emoji|[ée]moji|mot\s+(?:gentil|doux|pour)|"
+    r"joke|sentence|paragraph|line|greeting|closing|sign-?off|subject(?:\s+line)?|time\s+slot|slot|tone|"
+    r"thanks|apology|p\.?s\.?)"
+)
+_DRAFT_EDIT = re.compile(
+    rf"\b{_EDIT_VERB}\b(?:[- ]+(?:le|la|les|lui|leur|y|en))?[^.?!:;\n]{{0,25}}?\b{_DRAFT_PART}\b|"
+    # the draft as a pronoun: « tutoie-le », « traduis-le », « signe-le », "translate it", "make it shorter"
+    r"\b(?:tutoi\w*|vouvoi\w*)\b|"
+    rf"\b{_EDIT_VERB}[- ]+(?:le|la)\b|"
+    r"\b(?:translate|shorten|sign|rewrite|reword|make|end|start)\s+it\b|"
+    # « signe Marc », "sign it Marc": a short message, a name after the verb (never « sign up »)
+    r"^\s*(?:signe|signez|sign)\s+(?:(?:avec|par|with|as)\s+)?(?!up\b)[\w'-]+(?:\s+[\w'-]+)?\s*[.!]?\s*$|"
+    r"\bplus\s+(?:court|long|formel|poli|chaleureux|direct|ferme|simple|sympa|dr[ôo]le|concis|pro\w*)\b|"
+    r"\b(?:shorter|longer|more\s+formal|warmer|friendlier|funnier|politer|more\s+polite|more\s+concise)\b|"
+    r"^\s*(?:en|in)\s+(?:anglais|fran[çc]ais|english|french|espagnol|spanish|allemand|german|italien|italian)\s*[.!]?\s*$",
+    re.I,
+)
+# for the user, not the mail: « raconte-moi », « parle-moi de lui », "tell me about them", « change de sujet »,
+# a text given inline to work on (« Traduis cette phrase en anglais : bonjour »)
+_OWN_ASK = re.compile(
+    r"\b(?:raconte|dis|fais|donne|parle|explique|montre|apprends|tell|give|show|explain)[- ]?(?:moi|-moi|me|nous|us)\b|"
+    r"\bchange(?:ons|r)?\s+de\s+sujet\b|\b(?:change|switch)\s+(?:the\s+)?(?:subject|topic)\b|"
+    r"\bautre\s+(?:sujet|chose)\b|\bsomething\s+else\b",
+    re.I,
+)
+# another mail asked (« écris un nouveau mail », "start a new email"): never the draft shown
+NEW_MAIL = re.compile(r"\b(?:nouveau|nouvel|autre|new|another|second|deuxi[èe]me)\s+(?:mail|e-?mail|courriel|message|"
+                      r"brouillon|draft|lettre|letter)\b", re.I)
+_INLINE_TEXT = re.compile(r":\s*\S|«[^»]{2,}»|“[^”]{2,}”|\"[^\"]{2,}\"")
+_ELSEWHERE = re.compile(r"\b(?:agenda|calendrier|calendar|rappels?|reminders?|liste|list|tableau|table|graphique|chart|"
+                        r"document|diapos?|slides?|deck|site|carte|map|panier|cart)\b", re.I)
+_MAIL_WORD = re.compile(r"\b(?:mail|e-?mail|courriel|brouillon|draft|le\s+message|this\s+message|the\s+message)\b", re.I)
+
+
+def _to_recipient(t: str) -> bool:
+    for m in _TO_RECIPIENT.finditer(t):
+        verb = m.group("verb")
+        if verb is None:
+            return True  # "tell him …"
+        if re.fullmatch(_SEND_VERB, verb, re.I):
+            continue  # « envoie-lui », « transmets-lui »: nothing can be sent, and no change to the draft
+        if _TO_RECIPIENT_VERBS.match(verb):
+            return True
+    return False
+
+
+def draft_edit_hint(text: str) -> str:
+    """« edit » or « none »: the parsers' guess for the router's « open element » answer when a draft is shown.
+    « raconte-moi une blague » is for the user (« none »); « fais-lui une blague » is for the mail (« edit »);
+    « envoie-lui » sends nothing and changes nothing (« none »)."""
+    t = " ".join((text or "").split())
+    if not t:
+        return "none"
+    if NEW_MAIL.search(t):
+        return "none"
+    mail = bool(_MAIL_WORD.search(t))
+    if _OWN_ASK.search(t) and not (mail and _DRAFT_EDIT.search(t)):
+        return "none"
+    if (_INLINE_TEXT.search(t) or _ELSEWHERE.search(t)) and not mail:
+        return "none"  # a text given to work on, or another place (« ajoute un créneau à mon agenda »)
+    if re.search(rf"^\s*{_SEND_VERB}\b", t, re.I) and not _DRAFT_EDIT.search(t):
+        return "none"
+    if _to_recipient(t) or _DRAFT_EDIT.search(t):
+        return "edit"
+    return "none"
+
+
+def same_answer(a: str, b: str) -> bool:
+    """Two answers with the same words (case, spacing and punctuation aside): an answer given again as it was."""
+    def norm(s: str) -> str:
+        return " ".join(re.sub(r"[^\w]+", " ", (s or "").lower()).split())
+
+    return bool(norm(a)) and norm(a) == norm(b)
+
+
 DRAFT_ASK_NUDGE = (
     "Do not ask for details first: call draft_email now with a complete draft (subject and body) written from what "
     "the user said, with \"to\": [] (the card asks the user for the recipient). They can change it afterwards."
@@ -362,6 +499,8 @@ _GREET_THANKS = re.compile(
 # ---------------------------------------------------------------- a translation is never a mail draft
 
 _TRANSLATE_ASK = re.compile(r"\b(?:tradui[st]\w*|traduction|translat\w*)\b", re.I)
+_ELSEWHERE = re.compile(r"\b(?:agenda|calendrier|calendar|rappels?|reminders?|liste|list|tableau|table|graphique|chart|"
+                        r"document|diapos?|slides?|deck|site|carte|map|panier|cart)\b", re.I)
 _MAIL_WORD = re.compile(r"\b(?:brouillon|mail|e-?mails?|courriels?|draft|lettre|letter|message)\b", re.I)
 
 def no_draft_translation(target: str) -> str:
@@ -379,3 +518,279 @@ def translate_only(request: str, history: list[dict] | None = None) -> bool:
         return False
     recent = " ".join(str(m.get("content") or "") + " " + str(m.get("memo") or "") for m in (history or [])[-2:])
     return not _MAIL_WORD.search(recent)
+
+
+# ---------------------------------------------------------------- a follow-up on the conversation's subject
+# Owner report 04/12/2026 (« on a un gros souci »): after a sourced answer on the Star Academy 2026 audiences, « fais
+# pour tous les episodes » was judged on its own words (no name, no date: « self-contained »), the web was refused,
+# and Bird answered four times the same « Ce que je vous demande : dates, épisodes, scores » block, each time asking
+# the user for public data it could search. These are HINTS: the router's ``needs_web`` and the model stay the
+# deciders; they only lift a false « no web » block, and say when an answer repeats itself or asks for searchable data.
+
+_BACK = re.compile(
+    r"\b(?:tou(?:s|tes)\s+les\b|chaque\b|chacun\w*|le\s+reste\b|les\s+autres\b|(?:les|des)\s+suivant\w*|pareil\b|"
+    r"idem\b|de\s+m[êe]me\b|la\s+m[êe]me\s+chose|fai[st]?[- ](?:le|la|les|en|pareil)\b|refai[st]\w*|continue\w*|"
+    r"poursui[st]\w*|compl[èe]te\w*|toute\s+la\s+(?:saison|s[ée]rie|liste|p[ée]riode|ann[ée]e)|"
+    r"tout\s+le\s+(?:reste|tableau|mois|championnat)|et\s+pour\b|pour\s+(?:tous|toutes|chaque)\b|vas[- ]y\b|"
+    r"go\s+ahead|every\b|each\b|all\s+(?:the|of\s+the|episodes|weeks|months|matchdays|days)\b|the\s+rest\b|"
+    r"the\s+others\b|same\s+for\b|do\s+(?:it|that|the\s+same)\b|keep\s+going|complete\s+(?:it|the)\b|and\s+for\b|"
+    r"for\s+(?:all|every|each)\b|par\s+(?:[ée]pisode|semaine|mois|jour|journ[ée]e|ann[ée]e|prime|match|course|"
+    r"[ée]tape)\b|(?P<unit>mois|semaine|jour|ann[ée]e|month|week|day|year)\s+(?:par|by|after)\s+(?P=unit)\b|"
+    r"^\W*(?:(?:fais|fait|dresse|pr[ée]pare|donne)[- ]?(?:moi\s+)?)?(?:un|le|ton)\s+tableau\b)",
+    re.I,
+)
+# a SET of rows asked (« tous les épisodes », « chaque semaine », « toute la saison », « par mois », « pareil pour
+# 2024 »): what makes a follow-up a table to compile, not a rewording (« fais-le en anglais »)
+_SET = re.compile(
+    r"\b(?:tou(?:s|tes)\s+les\b|chaque\b|pour\s+(?:tous|toutes)\b|le\s+reste\b|les\s+autres\b|(?:les|des)\s+suivant\w*|"
+    r"toute\s+la\s+(?:saison|s[ée]rie|liste|p[ée]riode|ann[ée]e)|tout\s+le\s+(?:championnat|mois|reste)|"
+    r"par\s+(?:[ée]pisode|semaine|mois|jour|journ[ée]e|ann[ée]e|prime|match|course|[ée]tape)|"
+    r"(?:pareil|idem|same)\s+(?:pour|for)\s+\S+|tableau|r[ée]cap\w*|every\b|each\b|all\s+(?:the|of\s+the)\b|"
+    r"the\s+rest\b|the\s+others\b|for\s+(?:all|every|each)\b|per\s+(?:episode|week|month|day|year|matchday)|"
+    r"(?P<unit>mois|semaine|jour|ann[ée]e|month|week|day|year)\s+(?:par|by|after)\s+(?P=unit)\b)",
+    re.I,
+)
+_TOOL_MEMO = re.compile(r"\b(?:web_search|read_page|lookup_entity|get_statistics)\b|(?:Mémo de ce tour|Memo of this "
+                        r"turn) — [^\]]*\b(?:sources|résultats de recherche|search results) : ")  # fmt: skip
+
+
+def _last_assistants(history: list[dict] | None, n: int = 3) -> list[str]:
+    out = []
+    for m in reversed(history or []):
+        if m.get("role") == "assistant":
+            out.append(str(m.get("content") or "") + "\n" + str(m.get("memo") or ""))
+            if len(out) >= n:
+                break
+    return out
+
+
+def searched_before(history: list[dict] | None) -> bool:
+    """One of the last three answers searched the web or read pages (its server memo says so: « web_search « … » »,
+    « sources : [1] … »). The model's own prose is never read for this."""
+    return any(_TOOL_MEMO.search(t) for t in _last_assistants(history))
+
+
+def leans_on_history(request: str, history: list[dict] | None) -> bool:
+    """« fais pour tous les episodes », « et pour chaque semaine ? », « pareil pour 2024 », « continue »: a short
+    message that points back at the conversation (a quantifier or an anaphora), right after an answer."""
+    t = " ".join(str(request or "").split())
+    if not t or not any(m.get("role") == "assistant" for m in history or []):
+        return False
+    return len(t.split()) <= 16 and bool(_BACK.search(t))
+
+
+# a rewording, a transformation or a check of what is already on screen (« traduis tout le tableau en anglais »,
+# « résume chaque source », « vérifie chaque chiffre », « refais le tableau en plus court »): no new rows to gather
+_RESHAPE = re.compile(
+    r"\b(?:tradui[st]\w*|tradu(?:ire|ction)|translat\w*|r[ée]sum\w*|summar\w*|expli\w*|explain\w*|v[ée]rifi\w*|"
+    r"verif\w*|check\w*|reformul\w*|r[ée][ée]cri[st]\w*|rephras\w*|rewrit\w*|raccourci\w*|shorten\w*|"
+    r"corrig\w*|correct\w*|fix\b|mets?\b|mettez\b|souligne\w*|surligne\w*|colore\w*|trie\w*|tri\b|sort\b|"
+    r"supprim\w*|enl[èe]v\w*|retir\w*|remov\w*|delete\b|ajoute\s+une\s+colonne|exporte?\w*|t[ée]l[ée]charg\w*|"
+    r"download\w*|copie\w*|imprim\w*|print\b|"
+    r"en\s+(?:anglais|fran[çc]ais|espagnol|allemand|italien|gras|italique|majuscules?|plus\s+(?:court|long|simple)|"
+    r"bref|couleur|pdf|csv|excel)|in\s+(?:english|french|spanish|german|bold|italics?|short|pdf|csv|excel)|"
+    r"plus\s+court|shorter|plus\s+simple|simpler)\b",
+    re.I,
+)
+# a question of its own on the subject (« et les autres candidats, ils viennent d'où ? »): an answer, not a table
+# (« qui a gagné chaque étape ? », « how many viewers for each episode? » are still a set of rows)
+_WH = re.compile(r"\b(?:d['’]o[uù]|pourquoi|comment|o[uù]\s+(?:est|sont|vivent|habitent|se\s+trouve\w*)|"
+                 r"c['’]est\s+quoi|qu['’]est[- ]ce|where|why|how\s+(?:come|does|do|did|is|are|was|were))\b",
+                 re.I)  # fmt: skip
+
+
+def own_matter(request: str) -> bool:
+    """« fais un tableau de mes ventes par mois », « nos dépenses par mois », « my sales »: the user's own data."""
+    return bool(_OWN.search(request or ""))
+
+
+def follows_search(request: str, history: list[dict] | None) -> bool:
+    """A follow-up that leans on a turn that searched (``leans_on_history``, ``searched_before``) and could need the
+    web again: never the user's own matter nor a rewording of what is on screen. Lifts the « no web » block only."""
+    return (leans_on_history(request, history) and searched_before(history) and not own_matter(request)
+            and not _RESHAPE.search(request or ""))  # fmt: skip
+
+
+def compile_ask(request: str, history: list[dict] | None) -> bool:
+    """The follow-up asks for a set of rows on the subject the conversation searched (« tous les épisodes » after a
+    sourced answer on a TV show's audiences): a table to compile from public sources. Never after the user's own data
+    (a pasted table, a drafted mail, a card): those turns searched nothing; never on the user's own matter (« mes
+    ventes par mois »), a rewording (« traduis tout le tableau ») or a question of its own (« ils viennent d'où ? »)."""
+    return (follows_search(request, history) and bool(_SET.search(request or ""))
+            and not _WH.search(request or ""))  # fmt: skip
+
+
+_MEMO_TAIL = re.compile(r"\[(?:Mémo de ce tour|Memo of this turn) — .*$", re.S)
+_QUERY = re.compile(r"web_search « ([^»]{3,80}) »")
+
+
+def conversation_subject(history: list[dict] | None, lang: str = "fr") -> str:
+    """The subject the conversation searched, built by the SERVER: the last user request that carried a real subject
+    (a name, a quoted word or a year), else the last web query of the memo. Never the model's prose (its offers
+    included: « Je peux préparer un tableau … » pasted back carries no subject). '' when none."""
+    for m in reversed(history or []):
+        if m.get("role") != "user":
+            continue
+        t = " ".join(re.sub(r"\[(?:Fichier joint|Attached file)[^\]]*\]", " ", str(m.get("content") or "")).split())
+        if not t or len(t) > 400 or re.match(r"(?i)je\s+peux\b|i\s+can\b", t):
+            continue
+        if _names(t) or re.search(r"«[^»]{3,}»|\b(?:19|20)\d\d\b", t):
+            return t[:160]
+    for text in _last_assistants(history):
+        q = _QUERY.findall(text)
+        if q:
+            return q[-1][:120]
+    return ""
+
+
+def web_memo(history: list[dict] | None, lang: str = "fr") -> str:
+    """The last searches and source sites of the conversation, from the server's memo: « recherches : « … » ; sources :
+    puremedias.com, … ». '' when the conversation searched nothing."""
+    from birds.harness.history import memo_sources
+
+    queries, sites = [], []
+    for text in _last_assistants(history):
+        for q in _QUERY.findall(text):
+            if q not in queries:
+                queries.append(q)
+        for s in memo_sources(text):
+            host = re.sub(r"^www\.", "", re.sub(r"^https?://([^/]+).*$", r"\1", s["url"]))
+            if host not in sites:
+                sites.append(host)
+    en = lang == "en"
+    parts = []
+    if queries:
+        parts.append(("searches: " if en else "recherches : ") + " ; ".join(f"« {q} »" for q in queries[:2]))
+    if sites:
+        parts.append(("sources: " if en else "sources : ") + ", ".join(sites[:3]))
+    return " ; ".join(parts)
+
+
+# ---------------------------------------------------------------- an answer that asks for public data
+
+_ASKS_DATA = re.compile(
+    r"\bsi\s+vous\s+me\s+(?:les\s+)?(?:donnez|fournissez|communiquez|transmettez|envoyez|indiquez|pr[ée]cisez|"
+    r"collez)\b|\bsi\s+tu\s+me\s+(?:les\s+)?(?:donnes|fournis|envoies|indiques|colles)\b|"
+    r"\bce\s+que\s+je\s+vous\s+demande\b|\bce\s+qu['’]il\s+me\s+faut\s*:|"
+    r"\b(?:donnez|envoyez|fournissez|communiquez|indiquez|collez)[- ]moi\s+(?:les|la|le|vos|des)\s+(?:dates?|chiffres|"
+    r"donn[ée]es|scores?|liste|valeurs?|r[ée]sultats|audiences?|num[ée]ros?|[ée]pisodes?)\b|"
+    r"\bje\s+ne\s+(?:peux|pourrai)\s+pas\s+(?:\S+\s+){0,5}sans\s+(?:les\s+|vos\s+|ces\s+)?(?:donn[ée]es|chiffres|"
+    r"dates|informations|valeurs|scores)\b|"
+    r"\bif\s+you\s+(?:give|send|provide|share|paste)\s+me\b|\b(?:send|give|provide)\s+me\s+(?:the|your)\s+"
+    r"(?:dates|figures|data|numbers|list|values|scores)\b|\bi\s+(?:can(?:no|['’])t|cannot)\s+(?:\S+\s+){0,5}without\s+"
+    r"(?:the\s+|your\s+)?(?:data|figures|dates|numbers)\b",
+    re.I,
+)
+# the user's own matter (« mes ventes », « notre budget », « my sales »): asking for it is right
+_OWN = re.compile(r"\b(?:mes|mon|ma|nos|notre|my|our)\s+\w+", re.I)
+
+
+def asks_user_data(content: str) -> bool:
+    """« Je ne peux pas produire le tableau sans les données. Ce que je vous demande : … », « si vous me donnez les
+    dates »: the answer asks the user for data instead of looking it up. « Quelle période voulez-vous couvrir ? »
+    alone is a clarifying question, never this."""
+    return bool(_ASKS_DATA.search(content or ""))
+
+
+def asks_public_data(content: str, request: str, history: list[dict] | None, needs_web: bool = False) -> bool:
+    """The answer asks the user for data the web holds: it asks for data (``asks_user_data``), the subject is public
+    (the router said the web is needed, or the conversation searched it) and the request is not about the user's own
+    matter (« fais un tableau de mes ventes » must still ask, or ask for the file)."""
+    if not asks_user_data(content) or _OWN.search(request or ""):
+        return False
+    if any(_OWN.search(str(m.get("content") or "")) for m in (history or [])[-2:] if m.get("role") == "user"):
+        return False
+    return bool(needs_web or searched_before(history))
+
+
+_OFFER_SENT = re.compile(r"[^.!?\n]*(?:\bsi\s+vous\s+me\s+(?:les\s+)?(?:donnez|fournissez|communiquez|transmettez|"
+                         r"envoyez|indiquez)\b|\bif\s+you\s+(?:give|send|provide|share)\s+me\b)[^.!?\n]*[.!?]?",
+                         re.I)  # fmt: skip
+
+
+def drop_data_offer(content: str) -> str:
+    """The answer without its closing offers conditioned on the user's data (« Je peux préparer un tableau … si vous
+    me donnez les dates. »), when Bird could look the data up itself: such an offer is one Bird cannot keep as
+    worded. Only the last paragraph is touched; an answer left almost empty is returned as it was."""
+    text = (content or "").rstrip()
+    head, sep, last = text.rpartition("\n\n")
+    tail = last if sep else text
+    new_tail = _OFFER_SENT.sub("", tail).strip()
+    if new_tail == tail.strip():
+        return content
+    out = (head + ("\n\n" + new_tail if new_tail else "")) if sep else new_tail
+    return out if len(out.strip()) >= 20 else content
+
+
+# ---------------------------------------------------------------- the same answer twice
+
+
+def _answer_text(text: str) -> str:
+    from birds.harness import crew_checks as cc
+
+    return cc.fold(_MEMO_TAIL.sub("", str(text or "")))
+
+
+def repeat_of(content: str, previous: str) -> bool:
+    """The answer is (almost) the previous assistant answer again: 6-word shingles (crew_checks.near_duplicate,
+    Jaccard ≥ 0.8), or a short answer ≥ 90 % the same. Live 04/12/2026: the same « Ce que je vous demande » block
+    sent four times in a row."""
+    from difflib import SequenceMatcher
+
+    from birds.harness import crew_checks as cc
+
+    a, b = _answer_text(content), _answer_text(previous)
+    if len(a) < 60 or len(b) < 60:
+        return False
+    if a == b or cc.near_duplicate(a, b, 0.8):
+        return True
+    return len(a.split()) < 60 and SequenceMatcher(None, a, b, autojunk=False).ratio() >= 0.9
+
+
+# the user asked for the same answer again (« tu peux me la répéter ? », « redis-moi », « say it again »): repeating
+# is the right answer, never guarded
+_REPEAT_ASK = re.compile(
+    r"\b(?:r[ée]p[èée]t\w*|redi[st]\b|redis[- ]moi|redire|encore\s+une\s+fois|une\s+nouvelle\s+fois|de\s+nouveau|"
+    r"[àa]\s+nouveau|recopi\w*|renvoi\w*|remets?\b|r[ée]affiche\w*|rappelle[- ]moi|repeat\w*|again\b|once\s+more|"
+    r"resend|re-?send|one\s+more\s+time)\b",
+    re.I,
+)
+
+
+def stuck_repeat(content: str, previous: str, request: str = "") -> bool:
+    """The answer repeats the previous one (``repeat_of``) AND that answer asks the user for data (« Ce que je vous
+    demande : dates, épisodes, scores », ``asks_user_data``): the loop of the report, never a recipe, a greeting or a
+    definition the user asked again, nor an answer the user asked to have repeated (« tu peux me la répéter ? »)."""
+    if _REPEAT_ASK.search(request or ""):
+        return False
+    return asks_user_data(content) and repeat_of(content, previous)
+
+
+REPEAT_NUDGE = (
+    "The user asked again, and your answer repeats your previous answer almost word for word. Never send the same "
+    "answer twice. {act}Only if the request is truly ambiguous, ask ONE short precise question instead (one line)."
+)
+REPEAT_ACT = (
+    "Act now with your tools: search the conversation's subject ({subject}) with web_search (one query per date, "
+    "week or item when a list is asked), read the best pages with read_page, and build what was asked from the "
+    "results, each figure with its source [n], « non trouvé » for what you could not find. "
+)
+PUBLIC_DATA_NUDGE = (
+    "Your answer asks the user for data that is public and can be searched ({subject}). Do not ask for it: search it "
+    "now with web_search (one query per date, week or item when needed), read the best pages with read_page, then "
+    "build the answer from the results: for a table, one row per item with its source [n], « non trouvé » for a "
+    "missing cell, and say how many items you found. Never write an example row with made-up values."
+)
+NO_REPEAT = {
+    "fr": "Je ne vais pas vous renvoyer la même réponse. Pour avancer, dites-moi en une ligne ce que je dois chercher"
+    "{about} : la période, ou les éléments à couvrir ?",
+    "en": "I won't send you the same answer again. To move forward, tell me in one line what I should look up"
+    "{about}: the period, or the items to cover?",
+}
+# the same, when Bird cannot search this turn (web off, secure mode): it never promises a search
+NO_REPEAT_OFFLINE = {
+    "fr": "Je ne vais pas vous renvoyer la même réponse. Pour avancer, dites-moi en une ligne ce qu'il vous faut"
+    "{about} : la période, ou les éléments à couvrir ?",
+    "en": "I won't send you the same answer again. To move forward, tell me in one line what you need"
+    "{about}: the period, or the items to cover?",
+}

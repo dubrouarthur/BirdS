@@ -109,6 +109,34 @@ def albatros_decision(agent, request: ChatRequest, words: str, n_docs: int, n_im
     return dataclasses.replace(strong, forced=False) if team else None
 
 
+def compile_decision(agent, request: ChatRequest, words: str, n_docs: int, n_images: int, lang: str, history=None):
+    """A table compiled from public sources (birds.harness.compile_table), in Auto and in Albatros alike (Albatros
+    only raises the budgets): owner report 04/12/2026, « fais pour tous les episodes » after a sourced answer on the
+    Star Academy 2026 audiences. The model decides: the router's compile_table module (its subject grounded in the
+    user's words or the previous turn's server memo). Its parsers' hint stands in only when the router is unavailable.
+    A cheap prefilter first (a set of rows asked right after a turn that searched, turnchecks.compile_ask), so an
+    ordinary turn costs nothing. None: the single agent answers (its turn note and checks still push to search)."""
+    from birds.harness import router, turnchecks
+    from birds.harness.crew import REASONS, RECIPES, Decision
+
+    if (n_docs or n_images or getattr(request, "agent", "auto") == "off" or not history
+            or not turnchecks.compile_ask(words, history)):  # fmt: skip
+        return None
+    plan = router.plan_turn(agent, words, history, attached=False, lang=lang, deadline=time.monotonic() + 30.0)
+    d = plan.decision
+    call = d.get("compile_table") if d is not None else None
+    if d is not None and d.source in ("model", "hybrid") and call is None:
+        return None  # the model saw the conversation and chose otherwise
+    if call is None:
+        call = router.compile_call(words, history, lang)
+    if call is None or not RECIPES.get("compile_table", {}).get("auto"):
+        return None
+    lg = "en" if lang == "en" else "fr"
+    return Decision("compile_table", REASONS[lg]["compile_table"], getattr(request, "agent", "auto") or "auto", False,
+                    None, {"subject": call.args.get("subject", ""), "rows": call.args.get("rows", "item"),
+                           "web": True})  # fmt: skip
+
+
 def run_crew(
     agent, decision, request: ChatRequest, ctx: RunContext, *, user_sent, words, system, lang, names, workspace,
     history=None,

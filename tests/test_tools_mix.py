@@ -55,13 +55,14 @@ def test_router_labels_are_schema_valid_grounded_decisions(mix):
         assert words
 
 
-def test_canvas_records_teach_the_three_choices_and_never_the_bench(mix):
+def test_canvas_records_teach_the_four_choices_and_never_the_bench(mix):
     import bench_canvas_followups as BC
 
     recs = [x for x in mix["train"] if x["task"] == "router" and ("Livrable ouvert" in _user(x)
                                                                   or "Open deliverable" in _user(x))]  # fmt: skip
     got = {json.loads(r["messages"][-1]["content"])["canvas"] for r in recs}
-    assert got == {"edit", "new", "none"} and mix["stats"]["train"]["canvas"] == len(recs) > 150
+    # « redo » (review 04/12/2026): the deliverable is about the wrong subject, rebuilt as its next version
+    assert got == {"edit", "new", "none", "redo"} and mix["stats"]["train"]["canvas"] == len(recs) > 150
     banned = {R.fold(t[0]) for t in BC.FOLLOWUPS + BC.MODEL_ONLY}
     assert not [r for r in recs if R.fold(_user(r).rsplit("Message", 1)[-1].lstrip(" :")) in banned]
 

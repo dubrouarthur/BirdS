@@ -917,8 +917,11 @@ def _think(lang: str, fr: str, en: str, rng: random.Random, p: float = 0.33) -> 
 
 def gen_tool_decision(rng: random.Random, lang: str, failure: str) -> dict | None:
     """wrong_tool / missed_tool / invalid_args: the prompt ends on the request, the chosen side is the right call."""
-    kind = rng.choice(["weather", "fx", "company", "places", "web", "loan", "read_page", "email", "followup_web"])
+    kind = rng.choice(["weather", "fx", "company", "places", "web", "loan", "read_page", "email", "followup_web",
+                       "correction_requery"])
     sys = _sys(lang, rng)
+    if kind == "email" and rng.random() < 0.5:
+        kind = "email_redraft"  # half of the mail pairs: a change to the draft shown (owner's report 04/12/2026)
     if kind == "weather":
         tid, t = rng.choice(WEATHER_ASK[lang])
         town = rng.choice(TOWNS if lang == "fr" else TOWNS_EN + TOWNS)
@@ -1023,6 +1026,50 @@ def gen_tool_decision(rng: random.Random, lang: str, failure: str) -> dict | Non
                 else "The page explains the main lines of the topic and gives several practical recommendations.")  # fmt: skip
         tool, why = "read_page", ("L'utilisateur donne un lien : je lis cette page, telle quelle.",
                                   "The user gives a link: I read that page, as is.")
+    elif kind == "email_redraft":
+        # a change to the draft shown, said to its recipient, never the word « mail » (owner's report 04/12/2026):
+        # chosen, the draft's next version with the whole text; rejected, the stock status sentence and no call
+        d_from, d_to = rng.sample(["lundi", "mardi", "mercredi", "jeudi", "vendredi"], 2)
+        if lang == "fr":
+            tid = "erd1"
+            first_ask = f"Rédige un mail pour décaler la réunion de {d_from} à {d_to}"
+            body = (f"Bonjour,\n\nJe te propose de décaler notre réunion de {d_from} à {d_to}. Dis-moi si ce créneau te "
+                    "convient.\n\nMerci,\n[Votre nom]")
+            subject, status = "Report de notre réunion", ("Le brouillon est prêt à relire ; ajoute l'adresse du "
+                                                         "destinataire sur la carte.")
+            ask, extra = rng.choice([
+                ("fais lui une blague", "Et une petite blague : quel est le comble pour un électricien ? De ne pas être "
+                                        "au courant !"),
+                ("dis-lui aussi qu'il faudra apporter des pains au chocolat", "Il faudra apporter des pains au chocolat."),
+                ("ajoute une blague", "Et pour finir sur une note légère : pourquoi les plongeurs plongent-ils en "
+                                      "arrière ? Parce que sinon, ils tombent dans le bateau !"),
+            ])  # fmt: skip
+        else:
+            d_from = DOW["en"][DOW["fr"].index(d_from)]
+            d_to = DOW["en"][DOW["fr"].index(d_to)]
+            tid = "erde1"
+            first_ask = f"Write an email to move the meeting from {d_from} to {d_to}"
+            body = f"Hi,\n\nCould we move our meeting from {d_from} to {d_to}? Let me know if that works.\n\nThanks,\n[Your name]"
+            subject, status = "Moving our meeting", "The draft is ready to review; add the recipient's address on the card."
+            ask, extra = rng.choice([
+                ("add a joke", "And a little joke: what do you call a fake noodle? An impasta!"),
+                ("tell him to bring croissants", "Please bring croissants."),
+            ])  # fmt: skip
+        parts = body.split("\n\n")
+        good = {"to": [], "subject": subject, "body": "\n\n".join([*parts[:-1], extra, parts[-1]]), "tone": "friendly"}
+        first_args = {"to": [], "subject": subject, "body": body, "tone": "friendly"}
+        from birds.synth.corporate_v2_base import draft_result
+
+        prev = [{"role": "user", "content": first_ask}, _asst("", [_call("draft_email", first_args)]),
+                {"role": "tool", "content": draft_result(lang, has_to=False)},
+                {"role": "assistant", "content": status}]  # fmt: skip
+        if failure == "wrong_tool":
+            return None
+        wrong, memo = None, status  # missed_tool: the stock sentence again, no new version
+        bad_args = {"subject": subject, "body": good["body"]}  # invalid_args: « to » left out
+        sys = sys + prev
+        tool, why = "draft_email", ("La demande modifie le brouillon affiché : je le réécris en entier avec l'ajout.",
+                                    "The request changes the draft shown: I rewrite it whole with the addition.")
     elif kind == "email":
         (name, local), dom = rng.choice(PEOPLE), rng.choice(DOMAINS)
         addr = f"{local}@{dom}"
@@ -1050,6 +1097,23 @@ def gen_tool_decision(rng: random.Random, lang: str, failure: str) -> dict | Non
         wrong = memo = None
         tool, why = "draft_email", ("Un brouillon de mail à une adresse donnée : l'outil brouillon.",
                                     "An email draft to a given address: the draft tool.")
+    elif kind == "correction_requery":
+        # review 04/12/2026 (« directive pay gap »): the user rejects the previous answer; the chosen call is a search
+        # rewritten from the conversation and the correction, the rejected one the previous query again (invalid_args)
+        # or the grounded-QA fallback « avec les seuls éléments fournis » (missed_tool)
+        tid, before, answer, said, good_q, bad_q = rng.choice(CORRECTIONS[lang])
+        memo = GQA_GIVEUP[lang]
+        prev = [{"role": "user", "content": before},
+                {"role": "assistant", "content": f"{answer}\n[{'Mémo de ce tour — outils' if lang == 'fr' else 'Memo of this turn — tools'} : "
+                                                 f"web_search « {bad_q} »]"}]  # fmt: skip
+        ask = said
+        good = {"query": good_q}
+        bad_args = {"query": bad_q}
+        wrong = None
+        sys = sys + prev
+        tool, why = "web_search", ("L'utilisateur rejette la réponse : nouvelle requête autonome d'après sa correction, "
+                                   "sans reprendre l'entité écartée.", "The user rejects the answer: a new standalone "
+                                   "query from the correction, without the rejected entity.")  # fmt: skip
     else:  # followup_web: a pronoun the query must resolve
         name = rng.choice(REAL_COMPANIES)
         if lang == "fr":
@@ -1093,6 +1157,36 @@ def gen_tool_decision(rng: random.Random, lang: str, failure: str) -> dict | Non
         rejected = _asst("", [_call(tool, bad_args)], reasoning)
     return make_pair(failure=failure, family=f"decision-{kind}-{tid}", lang=lang, prompt=prompt, chosen=chosen,
                      rejected=rejected, expect={"call": tool, "args": good})  # fmt: skip
+
+
+# the corrections of a wrong subject (gen_tool_decision « correction_requery »): (id, earlier request, the answer on the
+# wrong entity, the correction, the rewritten query, the earlier query). The owner's own phrasings stay in the evals
+# (tests/test_research_correction.py).
+CORRECTIONS = {
+    "fr": [
+        ("cr1", "c'est quoi la loi climat ?", "La loi climat du Canada fixe la neutralité carbone en 2050.",
+         "non je parlais de la loi française de 2021", "loi Climat et résilience 2021 France", "loi climat"),
+        ("cr2", "explique-moi le burn out", "Burn Out est un film de Yann Gozlan sorti en 2018.",
+         "pas du tout, le burn out au travail", "burn-out syndrome d'épuisement professionnel travail", "burn out"),
+        ("cr3", "c'est quoi le CSE ?", "Le Conseil scientifique de l'environnement est un organe consultatif.",
+         "c'est pas ça, le comité en entreprise", "comité social et économique CSE entreprise", "CSE"),
+        ("cr4", "parle-moi de la PAC", "La politique agricole commune soutient les agriculteurs européens.",
+         "mauvais sujet, je voulais dire la pompe à chaleur pour chauffer la maison",
+         "pompe à chaleur chauffage maison fonctionnement aides", "PAC"),
+    ],
+    "en": [
+        ("cre1", "what's Jaguar?", "The jaguar is a large cat native to the Americas.", "no, I meant the car brand",
+         "Jaguar Cars British car manufacturer", "Jaguar"),
+        ("cre2", "tell me about the Green Deal", "The Green New Deal is a US resolution proposed in 2019.",
+         "wrong one, the European Green Deal", "European Green Deal European Commission", "Green Deal"),
+    ],
+}
+GQA_GIVEUP = {
+    "fr": "Je ne peux pas répondre avec les seuls éléments fournis : il faudrait que je cherche sur le web avec une "
+          "requête autonome.",
+    "en": "I cannot answer based only on the provided elements: I would need to search the web with a standalone "
+          "query.",
+}  # fmt: skip
 
 
 # ---------------------------------------------------------------- false triggers: a written answer, no tool

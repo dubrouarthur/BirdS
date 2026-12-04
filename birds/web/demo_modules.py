@@ -276,3 +276,158 @@ def demo_modules(run, found: list[dict]) -> None:
     time.sleep(0)
     run.finish(run.t(f"**Scénario de démonstration** : voici {what}, construit(e) à partir de vos données "
                      "uniquement.", f"**Demo scenario**: here is {what}, built from your data only."), widgets=found)  # fmt: skip
+
+
+# ---------------------------------------------------------------- compiled table (owner report 04/12/2026)
+# « fais pour tous les episodes » after a sourced answer: birds.harness.compile_table.Compile itself (plan, searches,
+# reading, rows checked word for word against their page, the table written by code) on two fictional pages about a
+# fictional programme, « La Grande Académie ». The first turn is a short sourced answer whose next step is the table.
+_SHOW = "La Grande Académie"
+_CPAGES = {
+    "https://example.org/demo/grande-academie-audiences": (
+        "La Grande Académie : les audiences des premiers primes (page de démonstration)",
+        "La Grande Académie, émission fictive de démonstration. Le premier prime, le 10 octobre 2026, a réuni 4,1 "
+        "millions de téléspectateurs, soit 21,3 % de part d'audience. Le deuxième prime, le 17 octobre 2026, a "
+        "rassemblé 3,8 millions de téléspectateurs. La saison compte 12 primes.",
+    ),
+    "https://example.net/demo/grande-academie-primes-3-4": (
+        "Primes 3 et 4 : La Grande Académie tient bon (page de démonstration)",
+        "Émission fictive de démonstration. Le troisième prime, le 24 octobre 2026, a attiré 3,9 millions de "
+        "téléspectateurs (20,8 %). Le quatrième prime, le 31 octobre 2026, a réuni 4,0 millions de téléspectateurs "
+        "et 21,0 % de part d'audience.",
+    ),
+}
+_CROWS = {  # page → rows as a small model would record them (the quote copied from the page)
+    1: [("Prime 1", "10 octobre 2026", ["4,1 millions", "21,3 %"],
+         "Le premier prime, le 10 octobre 2026, a réuni 4,1 millions de téléspectateurs, soit 21,3 % de part "
+         "d'audience."),
+        ("Prime 2", "17 octobre 2026", ["3,8 millions", "20,1 %"],  # 20,1 % is in no page: the check blanks it
+         "Le deuxième prime, le 17 octobre 2026, a rassemblé 3,8 millions de téléspectateurs.")],
+    2: [("Prime 3", "24 octobre 2026", ["3,9 millions", "20,8 %"],
+         "Le troisième prime, le 24 octobre 2026, a attiré 3,9 millions de téléspectateurs (20,8 %)."),
+        ("Prime 4", "31 octobre 2026", ["4,0 millions", "21,0 %"],
+         "Le quatrième prime, le 31 octobre 2026, a réuni 4,0 millions de téléspectateurs et 21,0 % de part "
+         "d'audience.")],
+}
+
+
+def _show_in(messages) -> bool:
+    return any(m.get("role") == "assistant" and _SHOW.lower() in str(m.get("content", "")).lower() for m in messages)
+
+
+def compile_intro_match(text: str, request) -> bool:
+    return not request.attachments and not request.images and "grande acad" in text.lower() and "audience" in text.lower()
+
+
+def compile_match(text: str, request) -> bool:
+    """A set of rows asked right after the demo's sourced answer on the fictional programme (the demo's memos carry no
+    search steps, so the answer itself says the turn was sourced)."""
+    from birds.harness import turnchecks
+
+    if getattr(request, "agent", "auto") == "off" or request.images or request.attachments:
+        return False
+    hist = request.messages[:-1]
+    return (_show_in(hist) and turnchecks.leans_on_history(text, hist) and bool(turnchecks._SET.search(text))
+            and not turnchecks.own_matter(text) and not turnchecks._RESHAPE.search(text)
+            and not turnchecks._WH.search(text))  # fmt: skip
+
+
+def demo_compile_intro(run) -> None:
+    """Turn 1: a short sourced answer from the first page, and the table as the next step Bird does itself."""
+    url = next(iter(_CPAGES))
+    run.step("web_search", {"query": "audiences La Grande Académie"}, run.t("2 résultats (exemple)",
+             "2 results (example)"), 0.8)  # fmt: skip
+    run.step("read_page", {"url": url}, run.t("Page lue (exemple)", "Page read (example)"), 0.9)
+    run.finish(run.t(
+        "**Scénario de démonstration** (émission et pages fictives). Le premier prime de La Grande Académie a réuni "
+        "4,1 millions de téléspectateurs le 10 octobre 2026, soit 21,3 % de part d'audience [1] ; la saison compte 12 "
+        "primes [1].",
+        "**Demo scenario** (fictional programme and pages). The first live show of La Grande Académie drew 4.1 "
+        "million viewers on 10 October 2026, a 21.3% share [1]; the season has 12 live shows [1]."),
+        sources=[{"n": 1, "title": _CPAGES[url][0], "url": url}],
+        next_steps=[run.t(("Compile tous les épisodes", "fais pour tous les episodes"),
+                          ("Compile every episode", "do it for all the episodes"))])  # fmt: skip
+
+
+class _CompileScripted(_Scripted):
+    def generate(self, prompt, max_tokens, stop, *, on_token=None, **_):
+        p = json.loads(prompt)
+        tools, user = p["tools"], p["messages"][-1]["content"]
+        if tools == ["plan_search"]:
+            out = _call("plan_search", sub_questions=[
+                {"question": "Audiences des premiers primes de La Grande Académie",
+                 "query": "La Grande Académie audiences primes"},
+                {"question": "Audiences des primes suivants", "query": "La Grande Académie prime 3 prime 4 audience"}])  # fmt: skip
+            self.pause(0.8)
+        elif tools == ["record_rows"]:
+            mine = [n for n in (1, 2) if f"[{n}] " in user]
+            rows = [{"key": k, "date": d, "values": v, "source": n, "quote": q} for n in mine for k, d, v, q in
+                    _CROWS[n]]  # fmt: skip
+            args = {"columns": ["Téléspectateurs", "Part d'audience"], "rows": rows}
+            if 1 in mine:
+                args["total"] = {"count": 12, "source": 1, "quote": "La saison compte 12 primes."}
+            out = _call("record_rows", **args)
+            self.pause(0.9)
+        else:
+            out = "…"
+        if on_token:
+            on_token(out[:40])
+        return {"text": out, "prompt_tokens": len(prompt) // 4, "completion_tokens": len(out) // 4, "seconds": 0.5,
+                "busy_seconds": 0.5}  # fmt: skip
+
+
+def demo_compile(run) -> None:
+    """« fais pour tous les episodes »: the real Compile team on the recorded fictional pages."""
+    import tempfile
+    from pathlib import Path
+
+    from birds.harness import Agent, Config
+    from birds.harness import compile_table as CT
+    from birds.harness.crew import Decision
+    from birds.web.backends import step_event
+    from birds.web.crew_web import on_agent
+
+    t, lang, ctx = run.t, run.lang, run.ctx
+    words = next((m["content"] for m in reversed(run.req.messages) if m["role"] == "user"), "")
+    base = run.steps
+    emit = on_agent(ctx, lang, lambda: base, lambda i, s, lg: step_event(
+        i, s.tool, s.arguments, "error" if s.error else "done", t("Page lue (exemple)", "Page read (example)")
+        if s.tool == "read_page" else t("2 résultats (exemple)", "2 results (example)"), s.seconds))  # fmt: skip
+
+    def on(ev):
+        if ev.get("type") == "agent_start":
+            ev = {**ev, "demo": t("scénario de démonstration", "demo scenario")}
+        emit(ev)
+
+    agent = Agent(_CompileScripted(run.pause), _Tok(), Config(workspace=Path(tempfile.gettempdir()), audit_file=None),
+                  hooks=Hooks(on_agent=on, on_token=lambda _t: None))  # fmt: skip
+
+    class DemoCompile(CT.Compile):
+        def _tool(self, lane, name, args, *, forced=None, index=None):  # the recorded pages instead of the network
+            if index is None:
+                index = self._announce(lane, name, args)
+            run.pause(0.5 if name == "read_page" else 0.6)
+            if name == "web_search":
+                text = "Résultats (exemple) :\n" + "\n".join(f"{i}. {ti}\n   {u}" for i, (u, (ti, _)) in
+                                                                enumerate(_CPAGES.items(), 1))  # fmt: skip
+            else:
+                u = str(args.get("url"))
+                title, body = _CPAGES.get(u, ("", ""))
+                text = f"URL: {u}\nTitle: {title}\n\n{body}"
+                run.bytes += len(body)
+            step = Step(generation=0, tool=name, arguments=args, result=text[:200], seconds=0.4, chars=len(text))
+            with self.lock:
+                self.steps.append((index, step))
+            self._emit({"kind": "tool_end", "index": index, "step": step, "agent": lane})
+            return index, step, text, None
+
+    d = Decision("compile_table", CT.REASON["en" if lang == "en" else "fr"], "auto", False, None,
+                 {"subject": f"audiences de {_SHOW}", "rows": "episode", "web": True})  # fmt: skip
+    out = DemoCompile(agent, d, lang=lang).run(words, words, history=run.req.messages[:-1])
+    run.steps += len(out.steps)
+    titles = {u: ti for u, (ti, _) in _CPAGES.items()}
+    sources = [{"n": i, "title": titles.get(u, u), "url": u} for i, u in enumerate(out.sources, 1)]
+    run.finish(t("**Scénario de démonstration** (émission et pages fictives ; aucun modèle ne tourne ici).\n\n",
+                 "**Demo scenario** (fictional programme and pages; no model runs here).\n\n") + out.answer,
+               sources=sources, widgets=out.widgets,
+               next_steps=[(c["label"], c["prompt"]) for c in out.chips])  # fmt: skip
