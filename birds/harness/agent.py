@@ -19,6 +19,7 @@ from birds.harness import (
     brandguard,
     calc,
     chartedit,
+    correction,
     facts,
     followup,
     giveup,
@@ -787,6 +788,17 @@ def _followup(request: str) -> bool:
     return bool(_FOLLOWUP.search(req)) or len(req.split()) <= 3
 
 
+def _args_of(call: dict) -> dict:
+    """A parsed call's arguments as a dict (they may come as a JSON string)."""
+    a = call.get("arguments")
+    if isinstance(a, str):
+        try:
+            a = json.loads(a)
+        except ValueError:
+            return {}
+    return a if isinstance(a, dict) else {}
+
+
 def _previous_answer(history: list[dict]) -> str:
     """The last assistant answer in ``history``, its chart memo (« … — T1 120 ; T2 135 ») as one row per line."""
     last = next((m for m in reversed(history or []) if m.get("role") == "assistant" and m.get("content")), None)
@@ -1114,6 +1126,7 @@ class Run:
     # the retry ladder run before a « not found » reached the user (persist.py): its rungs, how they were chosen,
     # or why none ran ({"skipped": reason}); empty when the answer never gave up
     persist: dict = field(default_factory=dict)
+    correction: str = ""  # a turn that rejected the previous answer: replay_refused | research | clarified (correction.py)
     privacy: bool = False  # a person's private contact details were asked: nothing looked up (person.py)
     picture_subject: str = ""  # the pictures the harness searched this turn (« une image » after a topic: the router's)
     grounding: dict | None = None  # research before writing (grounding.py): this turn's subject sheet, as counts
@@ -1591,6 +1604,8 @@ class Agent:
             choice = getattr(self.cfg, "canvas_research", None)
             if choice is None or not choice.subject:
                 return ""
+        elif getattr(self.cfg, "canvas_redo", None) is not None:
+            choice = self.cfg.canvas_redo  # a redo: the subject the correction names, the rejected sources avoided
         else:
             office = plan.decision.get("office") if plan.active else None
             if office is not None and office.args.get("kind") not in ("slides", "document"):
@@ -1830,6 +1845,7 @@ class Agent:
             budget, side_effects, bad_streak = st["budget"], st["side_effects"], st["bad_streak"]
             nudged = bool(st.get("nudged", False))
             promise_nudged = True  # a resumed run never re-nudges
+            correcting, before_calls, correction_nudged = False, set(), True  # a resumed run is no new correction
             make_retried = True
             refusal_nudged, spare = True, 0
             chartable = False
@@ -1873,6 +1889,11 @@ class Agent:
             seen, queue = set(), []
             budget, side_effects, bad_streak, content = cfg.max_context_chars, 0, 0, ""
             words = req = user if request_text is None else request_text
+            # the user rejects the previous answer (« pas du tout, c'est … », « non »: birds/harness/correction.py,
+            # review 04/12/2026): its calls are never replayed and its answer never delivered again
+            correcting = bool(history) and correction.correction_turn(req, history)
+            before_calls = correction.previous_calls(history) if correcting else set()
+            correction_nudged = False
             routed = route(words, attached) if cfg.route_tools else (route(words) & {"make_chart"})
             # widget tools (find_places, find_company, convert_currency) are offered only when the user's own words
             # ask for them: an ordinary turn keeps the trained tool block byte for byte (see intents.py)
@@ -1994,6 +2015,11 @@ class Agent:
                     lg = "en" if run.lang == "en" else "fr"
                     messages[0] = {**messages[0], "content": str(messages[0]["content"]).replace(
                         _redo.note("web", lg), _redo.note("web", lg, search=False))}  # fmt: skip
+            if correcting:  # the rejected turn's card or search, prefilled again: not run (the model rewrites)
+                if prefill is not None and correction.replays(prefill.tool, prefill.args, before_calls):
+                    prefill = None
+                if second is not None and correction.replays(second.tool, second.args, before_calls):
+                    second = None
             # « et son âge ? », « où travaille-t-il ? » after a person: a current job is a fact of today, the web
             # stays offered with the card (followup.resolve gives the person's own title back)
             if prefill and prefill.tool == "lookup_entity" and again is not None and _person.current(req):
@@ -2012,6 +2038,8 @@ class Agent:
             # --- end open data
             if prefill and not prefill.keep_web and (own_answer or not _NEEDS_WEB.search(req)):
                 routed |= {"web_search", "read_page"}
+            if correcting and not run.privacy:
+                routed -= {"web_search", "read_page"}  # a correction is researched again, on a rewritten query
             # ---- maps: « une pharmacie autour de moi »: Bird does not know where the user is; nothing is looked up,
             # the model asks for a place and the memo keeps the kind for the reply (« gare de Lyon »)
             # A kind of place with no centre (« il me faut une pizza », the router's find_places {"query": "pizza"}):
@@ -2461,6 +2489,37 @@ class Agent:
                         messages.append({"role": "tool", "content": draft_why})
                         gen += 1
                         continue
+                    gave_up = run.stop_reason == "answer" and not canvas and (
+                        (refusal.insufficient(content) and not attached)
+                        or (correcting and correction.similar(content, correction.previous_answer(history))))
+                    if gave_up and not correction_nudged and "web_search" in self._allowed() and \
+                            gen < cfg.max_steps + spare and time.monotonic() < deadline - 10:  # fmt: skip
+                        # « Je ne peux pas répondre avec les seuls éléments fournis … une requête autonome » (the
+                        # grounded-QA fallback), or the rejected answer again: once, search on a rewritten query
+                        correction_nudged = True
+                        spare = max(spare, gen + 2 - cfg.max_steps)
+                        withdrawn.discard("web_search")
+                        routed.discard("web_search")
+                        if stream is not None and stream.streamed and hooks.on_reset:
+                            self._reset("check")
+                        messages.append({"role": "assistant", "content": parsed["content"],
+                                         "reasoning_content": parsed["reasoning"]})  # fmt: skip
+                        messages.append({"role": "tool", "content": correction.nudge(run.lang, correcting)})
+                        run.correction = "research"
+                        gen += 1
+                        continue
+                    if gave_up:
+                        # still nothing new after the retry: one short question with the user's own words as chips,
+                        # never the internal sentence, never the rejected answer word for word
+                        if stream is not None and stream.streamed and hooks.on_reset:
+                            self._reset("check")
+                        content, run.chips = correction.clarify(req, history, run.lang, rejected=correcting)
+                        run.correction = "clarified"
+                    elif run.stop_reason == "answer" and not attached and refusal.LEAK.search(content or ""):
+                        # a file attached: « les éléments fournis » are the user's own, the sentence stays (review 2)
+                        if stream is not None and stream.streamed and hooks.on_reset:
+                            self._reset("check")
+                        content = refusal.strip_leak(content)
                     if (
                         run.stop_reason == "answer"
                         and not refusal_nudged
@@ -2720,6 +2779,27 @@ class Agent:
                     break
                 if gen == cfg.max_steps - 1:
                     run.stop_reason = "max_steps"  # the last allowed generation still asks for tools: they are not run
+                    break
+                replay = [c for c in calls if correcting and correction.replays(c["name"], _args_of(c), before_calls)]
+                if replay and not correction_nudged and gen < cfg.max_steps - 1 and time.monotonic() < deadline:
+                    # the very call the rejected answer came from (« directive pay gap » searched again after « pas du
+                    # tout, c'est … »): told once, the model rewrites its query or asks one short question
+                    correction_nudged = True
+                    spare = max(spare, gen + 2 - cfg.max_steps)
+                    messages.append(
+                        {"role": "assistant", "content": parsed["content"], "reasoning_content": parsed["reasoning"],
+                         "tool_calls": [{"type": "function", "function": dict(c)} for c in calls]}
+                    )  # fmt: skip
+                    for c in calls:
+                        messages.append({"role": "tool", "content": correction.replayed(c["name"], run.lang) if c in replay
+                                         else "Not run: rewrite the rejected call first."})  # fmt: skip
+                    run.correction = "replay_refused"
+                    gen += 1
+                    continue
+                if replay:  # told already, the same call again: never run, never the rejected answer replayed
+                    run.stop_reason = "answer"
+                    content, run.chips = correction.clarify(req, history, run.lang)
+                    run.correction = "clarified"
                     break
                 keys = [repair.canonical(c["name"], c["arguments"]) for c in calls]
                 if any(k in seen for k in keys) or len(set(keys)) < len(keys):

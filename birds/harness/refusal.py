@@ -164,6 +164,76 @@ NUDGE = (
 )
 
 
+# « not enough material » (review 04/12/2026, « directive pay gap »): the grounded-QA fallback of the training data
+# (« Je ne peux pas répondre avec les seuls éléments fournis », « l'information n'y figure pas ») said to a person in
+# chat, with tool-choice reasoning leaking (« que je cherche sur le web avec une requête autonome »). A hint only: the
+# final check sends the model back once to search with a rewritten query, or ends with one short question.
+INSUFFICIENT = re.compile(
+    r"\bavec\s+les\s+seul(?:s|es)\s+(?:[ée]l[ée]ments|extraits|documents|informations|sources|r[ée]sultats)\s+"
+    r"fourni|\b(?:les\s+)?(?:[ée]l[ée]ments|extraits|documents|informations|sources|r[ée]sultats)\s+fourni(?:s|es)\s+"
+    r"(?:ne\s+(?:permettent|contiennent|parlent|portent|mentionnent)|parlent\s+d|portent\s+sur)|"
+    r"\bl['’]information\s+n['’]y\s+figure\s+pas|\bil\s+(?:faudrait|faut)\s+(?:soit\s+)?que\s+je\s+cherche|"
+    r"\brequ[êe]te\s+autonome\b|"
+    r"\b(?:the\s+)?(?:provided|given)\s+(?:documents?|elements?|excerpts?|context|sources|results)\s+(?:do\s+not|don['’]t)"
+    r"|\bbased\s+(?:only|solely)\s+on\s+the\s+(?:provided|given)\b|\bi\s+(?:can(?:no|['’])t|cannot)\s+answer\s+"
+    r"(?:from|with|based\s+on)\s+the\s+(?:provided|given)\b|\bstandalone\s+(?:search\s+)?query\b",
+    re.I,
+)
+# a give-up in general words (« je ne peux pas répondre à partir de ce document », « je n'ai pas assez
+# d'informations », "I don't have enough information"): the same fallback only when it asks the user nothing. A
+# clarifying question (« je n'ai pas suffisamment d'éléments : combien de parts fiscales avez-vous ? », "which OS?")
+# or a hedge (« je ne peux pas répondre avec certitude, mais … ») is the model doing its job (review 2, 04/12/2026)
+WEAK = re.compile(
+    r"\bje\s+ne\s+peux\s+pas\s+r[ée]pondre\s+(?:avec|à\s+partir|en\s+me\s+basant\s+sur|uniquement\s+(?:avec|sur|à))\s+"
+    r"(?:les|ces|ce|cette|des|de\s+ces|de\s+ce|de\s+cette|du|mes|seul)\b|"
+    r"\bje\s+n['’]ai\s+pas\s+(?:assez|suffisamment)\s+d['’]\s*(?:informations?|[ée]l[ée]ments)|"
+    r"\bi\s+(?:can(?:no|['’])t|cannot)\s+answer\s+(?:from|with|based\s+on)\s+(?:the|these|this|my)\b|"
+    r"\bi\s+(?:do\s+not|don['’]t)\s+have\s+enough\s+information\b",
+    re.I,
+)
+# the meta-language of the training data that must never reach the person, whatever the answer
+LEAK = re.compile(
+    r"[^.!?\n]*(?:\b(?:les\s+)?(?:[ée]l[ée]ments|extraits)\s+fournis\b|\brequ[êe]te\s+autonome\b|"
+    r"\bje\s+cherche\s+sur\s+le\s+web\s+avec\b|\b(?:provided|given)\s+(?:elements|excerpts)\b|"
+    r"\bstandalone\s+(?:search\s+)?query\b)[^.!?\n]*[.!?]?",
+    re.I,
+)
+# « D'après les éléments fournis, … », "Based on the provided excerpts, …": the frame alone, the sentence kept
+_FRAME = re.compile(
+    r"\b(?:d['’]apr[èe]s|selon|au\s+vu\s+d(?:es|e\s+ces)|dans|à\s+partir\s+d(?:es|e\s+ces))\s+(?:les|ces)\s+"
+    r"(?:[ée]l[ée]ments|extraits)\s+fournis(?:\s+par\s+[^,.;:]{1,60})?\s*[,:]\s*(?P<next>\w?)|"
+    r"\b(?:based\s+on|according\s+to|from|in)\s+the\s+(?:provided|given)\s+(?:elements|excerpts)\s*[,:]\s*(?P<next2>\w?)",
+    re.I,
+)
+_DIGIT = re.compile(r"\d")
+
+
+def insufficient(text: str) -> bool:
+    """The answer gives up for lack of material in « the provided elements » (a hint for the final check); a general
+    give-up only when it asks the user no question."""
+    t = text or ""
+    return bool(INSUFFICIENT.search(t)) or (bool(WEAK.search(t)) and "?" not in t)
+
+
+def strip_leak(text: str) -> str:
+    """The answer without the training data's meta-language (« éléments fournis », « requête autonome »): a framing
+    phrase (« D'après les éléments fournis, … ») is removed and its sentence kept; a sentence that carries a figure
+    (« Les extraits fournis par l'Insee montrent un chômage de 7,4 % ») is kept as is; only a sentence of pure
+    meta-language is removed. The text as it was when nothing else is left."""
+    src = text or ""
+
+    def frame(m: re.Match) -> str:  # at a sentence start, the next word takes the capital (« le loyer » → « Le »)
+        nxt = m.group("next") or m.group("next2") or ""
+        start = not m.string[: m.start()].rstrip() or m.string[: m.start()].rstrip()[-1] in ".!?\n"
+        return nxt.upper() if start else nxt
+
+    out = _FRAME.sub(frame, src)
+    out = LEAK.sub(lambda m: m.group(0) if _DIGIT.search(m.group(0)) else "", out)
+    out = re.sub(r"[ \t]{2,}", " ", out)
+    out = re.sub(r"\n{3,}", "\n\n", out).strip()
+    return out if len(out) >= 20 else src
+
+
 # a refusal that is about the web itself (« pas de recherche en ligne », « I can't browse the web »)
 _WEB = re.compile(r"\b(?:recherches?|moteurs?\s+de\s+recherche|internet|web|en\s+ligne|en\s+direct|search|browse|"
                   r"browsing|online)\b", re.I)  # fmt: skip

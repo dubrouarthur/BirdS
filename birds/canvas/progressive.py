@@ -747,6 +747,8 @@ class Env:
     research_source: str = ""
     hint_only: bool = False
     own: str = ""  # Bird itself (about_intents.research_subject): Bird's official card, Bird's own visuals
+    query: str = ""  # the router's standalone search query (office.query), searched in place of the subject
+    avoid: tuple = ()  # the sources of a version the user rejected (a redo): never researched again
     unavailable: str = ""
     said: str = ""  # the user's earlier messages: their dates and figures are evidence, never removed by the audit
     stream_plan: bool = False  # send the plan sentence as the first words of the answer (the web app)
@@ -894,7 +896,8 @@ class Pipeline:
             return
         self.step("research", "running", ("Recherche sur « " if self.fr else "Research on \"") + e.subject[:30] +
                   (" »" if self.fr else "\""))  # fmt: skip
-        choice = grounding.Choice(e.subject, e.research, e.research_source or "model", e.hint_only, own=e.own)
+        choice = grounding.Choice(e.subject, e.research, e.research_source or "model", e.hint_only, own=e.own,
+                                  query=e.query, avoid=tuple(e.avoid or ()))
         full = depth_of(e.level) == "full"
         left = (e.deadline - time.monotonic() - 30.0) if e.deadline else 99.0
         budget = max(0.0, min(grounding.BUDGET_FULL_S if full else grounding.BUDGET_FAST_S, left))

@@ -36,6 +36,7 @@ import bench_canvas_leftovers  # noqa: E402  (moves of another object, picture t
 import bench_canvas_whole  # noqa: E402  (a request about the whole deck or document: pictures, theme)
 import bench_charts  # noqa: E402  (chart type from the data, edits of the chart shown, charts written as text)
 import bench_code_pictures  # noqa: E402  (pictures of an open code page: searched, never invented)
+import bench_correction  # noqa: E402  (« pas du tout, c'est … », « non »: re-research, never a replay; 04/12/2026)
 import bench_deck_charts  # noqa: E402  (charts in decks and documents: true, sensible, sourced, in every format)
 import bench_doc_followups  # noqa: E402  (a chart, a table or a named section on an open document or deck)
 import bench_draw  # noqa: E402  (Bird's drawings: illustrations, scenes, logo sketches; edits of the drawing shown)
@@ -2054,6 +2055,20 @@ if __name__ == "__main__":
         # off; another Bird (the film, the animal, Twitter's bird, the scooters) or another Arthur never gets it
         ("grounding_own", bench_grounding.OWN_YES, bench_grounding.OWN_NO, bench_grounding.own_correct,
          bench_grounding.own_touched),
+        # the owner's « directive pay gap » transcript (scripts/bench_correction.py, 04/12/2026): only the text the
+        # query is about is kept (two acts never mixed), the router's standalone query reaches the research, a
+        # correction reads as one (hint) and never on a follow-up, the grounded-QA give-up is caught, the router's
+        # « redo » rebuilds the open document as its next version
+        ("grounding_relevance", bench_correction.RELEVANCE, [], bench_correction.relevance_ok),
+        ("grounding_query", bench_correction.QUERY, bench_correction.QUERY_BAD, bench_correction.query_ok,
+         bench_correction.query_touched),
+        ("correction_hint", bench_correction.HINT_YES, bench_correction.hint_no(), bench_correction.hinted),
+        ("correction_turn", bench_correction.TURN_YES, bench_correction.TURN_NO, bench_correction.turn_ok),
+        ("correction_replay", bench_correction.REPLAY_YES, bench_correction.REPLAY_NO, bench_correction.replay_ok),
+        ("check_insufficient", bench_correction.GIVEUP_YES, bench_correction.GIVEUP_NO, bench_correction.gave_up),
+        ("check_leak", bench_correction.LEAK, [], bench_correction.leak_ok),
+        ("canvas_redo", bench_correction.REDO_YES, bench_correction.REDO_NO, bench_correction.redo_ok,
+         bench_correction.redo_touched),
         # grounding (scripts/bench_exchange_grounding.py, audit 02/12/2026): a check of the harness never eats a correct answer
         ("grounding_canvas_claim", bench_exchange_grounding.CANVAS_CLAIM_YES, bench_exchange_grounding.CANVAS_CLAIM_NO,
          bench_exchange_grounding.canvas_claim),

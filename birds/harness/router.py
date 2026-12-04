@@ -78,7 +78,7 @@ class Decision:
     needs_web: bool = False
     source: str = "model"  # model | hybrid | regex (router off) | fallback (router failed: parsers)
     meta: dict = field(default_factory=dict)
-    canvas: str = ""  # with a deliverable open: edit | new | none (catalog.CANVAS_CHOICES); '' when none is open
+    canvas: str = ""  # with a deliverable open: edit | new | none | redo (catalog.CANVAS_CHOICES); '' when none open
 
     def tools(self) -> list[str]:
         return [c.tool for c in self.modules]
@@ -693,12 +693,34 @@ def _office_subject(args: dict, text: str, dropped: list, context: str = "") -> 
             dropped.append(("office.subject", "subject not in the user's words"))
             subject, research = "", "none"
             args = {k: v for k, v in args.items() if k != "research"}  # a dropped subject: nothing decided
-    out = {k: v for k, v in args.items() if k not in ("subject", "research")}
+    out = {k: v for k, v in args.items() if k not in ("subject", "research", "query")}
     if subject and research != "none":
         out.update(subject=subject[:80], research=research)
+        query = _office_query(str(args.get("query") or ""), subject, text, context, dropped)
+        if query:
+            out["query"] = query
     elif args.get("research") == "none":
         out["research"] = "none"
     return out
+
+
+def _office_query(query: str, subject: str, text: str, context: str, dropped: list) -> str:
+    """The standalone search query the router wrote beside the subject (« directive (UE) 2023/970 transparence des
+    rémunérations » for « c quoi la directive pay gap »): the model disambiguates, code only checks it. Kept when it
+    shares one meaningful word with the user's words or the subject (never another topic), carries no instruction,
+    and fits a name's length; else dropped and the subject is searched as before."""
+    from birds.harness import guard
+
+    query = " ".join((query or "").split())
+    if not query:
+        return ""
+    said = set(fold(text + " " + (context or "") + " " + subject).split())
+    words = [w for w in fold(query).split() if w not in _LINK_WORDS and len(w) >= 2]
+    if not words or not any(w in said or (len(w) >= 5 and any(x[:5] == w[:5] for x in said)) for w in words) \
+            or guard.scan_injection(query):  # fmt: skip
+        dropped.append(("office.query", "query not about the user's words"))
+        return ""
+    return query[:catalog.MAX_STR]
 
 
 # ---------------------------------------------------------------- the prompt
@@ -741,6 +763,16 @@ _FEW_SHOT = {
         ("Livrable ouvert : document « Rapport » (5 sections)\nMessage : quelle météo demain à Lyon ?",
          '{"modules":[{"tool":"get_weather","args":{"place":"Lyon","day":"demain"}}],"agent":"off",'
          '"needs_web":false,"canvas":"none"}'),
+        # review 04/12/2026: a colloquial acronym gets a disambiguated query; a correction of the deliverable's
+        # subject is a « redo » with the subject and the query rewritten from the conversation. The owner's own case
+        # (« directive pay gap ») is never a few-shot: it stays held out for the live eval (scripts/refusal_eval.py)
+        ("Message : c koi le DMA fé un doc", '{"modules":[{"tool":"office","args":{"kind":"document","subject":'
+         '"DMA","query":"DMA Digital Markets Act règlement (UE) 2022/1925 marchés numériques","research":"topic"}}],'
+         '"agent":"auto","needs_web":true}'),
+        ("Tour précédent : demande : fais un document sur Orange\nLivrable ouvert : document « Orange (fruit) » (5 "
+         "sections)\nMessage : pas du tout c'est l'entreprise de télécoms", '{"modules":[{"tool":"office","args":'
+         '{"kind":"document","subject":"Orange entreprise de télécoms","query":"Orange opérateur de télécommunications '
+         'entreprise française","research":"topic"}}],"agent":"auto","needs_web":true,"canvas":"redo"}'),
     ),
     "en": (
         ("Message: will it rain in Berlin on Friday?", '{"modules":[{"tool":"get_weather","args":{"place":"Berlin",'
@@ -770,6 +802,10 @@ _FEW_SHOT = {
         ("Open deliverable: deck \"Remote work\" (6 slides)\nMessage: write a report about cargo bikes",
          '{"modules":[{"tool":"office","args":{"kind":"document","subject":"cargo bikes","research":"topic"}}],'
          '"agent":"auto","needs_web":true,"canvas":"new"}'),
+        ("Previous turn: request: make a doc on Python\nOpen deliverable: document \"Python (snake)\" (5 "
+         "sections)\nMessage: no, I meant the programming language", '{"modules":[{"tool":"office","args":{"kind":'
+         '"document","subject":"Python programming language","query":"Python programming language history '
+         'features","research":"topic"}}],"agent":"auto","needs_web":true,"canvas":"redo"}'),
     ),
 }  # fmt: skip
 
@@ -1089,10 +1125,15 @@ def decide(
     meta.update({"dropped": dropped, "vetoed": [t for t, _ in vetoed], "repaired": not structured})
     d.meta = meta
     if artifact and not d.canvas:
-        d.canvas = base.canvas  # the model left it out (prompt mode): the parsers' guess
+        # the model left it out (prompt mode): the parsers' guess, never « redo » (a rebuilt deliverable is the
+        # model's decision only: the correction hint is a hint, review 2 of 04/12/2026)
+        d.canvas = "none" if base.canvas == "redo" else base.canvas
         meta["canvas_fallback"] = True
     elif not artifact:
         d.canvas = ""
+    if artifact and d.canvas == "redo" and {c.tool for c in d.modules} & _NOT_CONTENT:
+        d.canvas = "none"  # « non, la météo à Lyon » is a module's request, never the deliverable rebuilt
+        meta["canvas_veto"] = "a module's request"
     if artifact and d.canvas == "edit" and base.canvas != "edit":
         why = canvas_not_edit(d, base, text)
         if why:

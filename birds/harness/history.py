@@ -253,7 +253,7 @@ def memo(
         used = []
         for s in steps[:8]:
             tool, a = _field(s.get("tool") or "", 40), s.get("arguments") or {}
-            key = a.get("query") or a.get("url") or a.get("path") or a.get("title") or a.get("subject") or ""
+            key = a.get("query") or a.get("url") or a.get("path") or a.get("title") or a.get("subject") or a.get("name") or ""
             if key and a.get("url") == key:
                 key = _url(key, 80 if level == 0 else 50, compact=level > 0)
             used.append(f"{tool} « {_field(key, 80 if level == 0 else 40)} »" if key else tool)
