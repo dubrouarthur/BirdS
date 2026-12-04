@@ -576,7 +576,31 @@ def make_document(args: dict, ctx) -> str:
     ) + grounded
 
 
+# the person asked for a sheet to fill in themselves (« un modèle vide », « à remplir », « a blank template »): the
+# one case where a sheet with no rows is the deliverable (a hint read on the request, never a trigger)
+# (« modèle » alone is not one: « les métriques d'entraînement du modèle »)
+_BLANK_ASK = re.compile(r"(?i)\b(?:vierges?|vides?|[àa]\s+(?:remplir|compl[ée]ter)|blank|empty|to\s+fill(?:\s+in)?|"
+                        r"fill[\s-]in)\b")
+EMPTY_SHEET = ("The sheet has no rows: never an empty spreadsheet. Write the rows from the content you know (one row "
+               "per item, every column filled), or answer inline with a filled Markdown table if no spreadsheet "
+               "file was asked for.")
+
+
+def sheet_rows_empty(args: dict) -> bool:
+    """No row with a value: a sheet of headers only (« tableau des métriques », live 04/12/2026: 0 ligne)."""
+    rows = args.get("rows") if isinstance(args, dict) else None
+    return not any(isinstance(r, list) and any(str(c if c is not None else "").strip() for c in r)
+                   for r in (rows if isinstance(rows, list) else []))  # fmt: skip
+
+
+def blank_sheet_asked(request: str) -> bool:
+    return bool(_BLANK_ASK.search(request or ""))
+
+
 def make_sheet(args: dict, ctx) -> str:
+    if sheet_rows_empty(args) and not blank_sheet_asked(getattr(ctx, "request", "") or ""):
+        # the harness refuses the empty deliverable; the model retries with its rows or a Markdown table
+        raise ToolError(EMPTY_SHEET)
     if (sink := getattr(ctx.config, "canvas_sink", None)) is not None:  # a canvas turn (birds.canvas.turn)
         return sink("make_sheet", args, ctx)
     _need("openpyxl", "openpyxl")

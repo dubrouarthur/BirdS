@@ -165,6 +165,14 @@ PATCH = {
         "Same format as the document. Write no block that does not change."
     ),
 }
+SHEET_PATCH = {
+    "fr": "[Canevas] Le tableau ouvert ({n} lignes, {m} colonnes) :\n{table}\nÉcris le tableau complet mis à jour, en "
+          "un seul tableau Markdown : la ligne des colonnes, puis toutes les lignes (les anciennes gardées, les "
+          "nouvelles remplies, aucune cellule laissée vide sans raison). Une phrase courte avant, rien d'autre.",
+    "en": "[Canvas] The open sheet ({n} rows, {m} columns):\n{table}\nWrite the complete updated sheet as one Markdown "
+          "table: the column row, then every row (the old ones kept, the new ones filled, no cell left empty "
+          "without reason). One short sentence before it, nothing else.",
+}  # fmt: skip
 TARGET = {
     "fr": "[Canevas] Le bloc à modifier :\n{block}\nRéécris uniquement ce bloc, complet, dans le même format.",
     "en": "[Canvas] The block to change:\n{block}\nRewrite only this block, complete, in the same format.",
@@ -355,6 +363,127 @@ def same_doc(a: dict | None, b: dict | None) -> bool:
         return False
     ba, bb = a.get("blocks") or [], b.get("blocks") or []
     return [(x.get("id"), _content(x)) for x in ba] == [(x.get("id"), _content(x)) for x in bb]
+
+
+def sheet_from_answer(text: str, base: dict | None) -> dict | None:
+    """The sheet's next version from the model's answer: its first Markdown table (the column row, then the rows),
+    under the base's title and language. None when the answer holds no table with a row."""
+    lines = str(text or "").replace("\r\n", "\n").split("\n")
+    start = next((i for i, ln in enumerate(lines) if ln.strip().startswith("|") or ln.count("|") >= 2), None)
+    if start is None:
+        return None
+    block = []
+    for ln in lines[start:]:
+        if "|" not in ln:
+            break
+        block.append(ln.strip())
+    cells = [[dsl._cut(dsl._clean_inline(c), 300) for c in ln.strip("|").split("|")]
+             for ln in block if not dsl._SEP_ROW.match(ln)]  # fmt: skip
+    if len(cells) < 2:
+        return None
+    cols = cells[0][: dsl.MAX_SHEET_COLS]
+    rows = [(r + [""] * len(cols))[: len(cols)] for r in cells[1:]][: dsl.MAX_SHEET_ROWS]
+    doc = dsl.clone(base) if isinstance(base, dict) and base.get("kind") == "sheet" else dsl.empty("sheet", "fr")
+    doc.pop("blocks", None)
+    doc["sheet"] = {"columns": cols, "rows": rows}
+    return doc
+
+
+def _sheet(doc: dict | None) -> tuple[list, list]:
+    sh = (doc or {}).get("sheet") or {}
+    return [str(c) for c in sh.get("columns") or []], [[str(c) for c in r] for r in sh.get("rows") or []]
+
+
+def same_sheet(a: dict | None, b: dict | None) -> bool:
+    return isinstance(a, dict) and isinstance(b, dict) and _sheet(a) == _sheet(b) and \
+        (a.get("title") or "") == (b.get("title") or "")  # fmt: skip
+
+
+def sheet_what(doc: dict, fr: bool) -> str:
+    """« 5 lignes, 2 colonnes »: a sheet counted as its card shows it."""
+    cols, rows = _sheet(doc)
+    n, m = len(rows), len(cols)
+    if fr:
+        return f"{n} ligne{'s' if n > 1 else ''}, {m} colonne{'s' if m > 1 else ''}"
+    return f"{n} row{'s' if n != 1 else ''}, {m} column{'s' if m != 1 else ''}"
+
+
+def describe_sheet_change(base: dict | None, new: dict | None, lang: str) -> tuple[str, str]:
+    """(sentence, label) naming what a sheet's new version changed (rows added or removed, columns added or removed,
+    cells changed), built from the two sheets, never from the model's text; ('', '') when they are equal."""
+    fr = lang != "en"
+    c0, r0 = _sheet(base)
+    c1, r1 = _sheet(new)
+    q = (lambda t: f"« {t} »") if fr else (lambda t: f"“{t}”")
+    bits: list[str] = []
+    for cols, fr_verb, en_verb in ((([c for c in c1 if c not in c0]), "ajoutée", "added"),
+                                   (([c for c in c0 if c not in c1]), "supprimée", "removed")):  # fmt: skip
+        if cols:
+            s_ = "s" if len(cols) > 1 else ""
+            names = ", ".join(q(c) for c in cols[:3])
+            bits.append(f"Colonne{s_} {names} {fr_verb}{s_}" if fr else f"Column{s_} {names} {en_verb}")
+    key0 = [r[0] if r else "" for r in r0]
+    key1 = [r[0] if r else "" for r in r1]
+    plus = len([k for k in key1 if k not in key0])
+    minus = len([k for k in key0 if k not in key1])
+    if plus == minus == 0 and len(r1) != len(r0):  # rows of the same label (« », « Total ») counted by number
+        plus, minus = max(0, len(r1) - len(r0)), max(0, len(r0) - len(r1))
+    for k, fr_verb, en_verb in ((plus, "ajoutée", "added"), (minus, "supprimée", "removed")):
+        if k:
+            s_ = "s" if k > 1 else ""
+            bits.append(f"{k} ligne{s_} {fr_verb}{s_}" if fr else f"{k} row{s_} {en_verb}")
+    if not bits and (c0, r0) != (c1, r1):
+        bits.append("Cellules modifiées" if fr else "Cells changed")
+    title = (new or {}).get("title") or ""
+    if title and title != ((base or {}).get("title") or ""):
+        bits.append(f"Titre : {q(title)}" if fr else f"Title: {q(title)}")
+    if not bits:
+        return "", ""
+    sent = ", ".join([bits[0]] + [b[:1].lower() + b[1:] for b in bits[1:]])
+    return sent + ".", bits[0]
+
+
+_NUM = re.compile(r"^\s*[-+]?\d[\d\s.,]*\s*(?:%|€|\$|k€|m€)?\s*$|^=", re.I)
+
+
+def sheet_chips(doc: dict, lang: str) -> list[dict]:
+    """Two or three next steps of a sheet, built from its own columns and rows (never a deck's « Ajoute une
+    section » or « Change la couleur », live 04/12/2026): fill it when it is empty, a Total row and a chart when a
+    column holds figures, a sort by its first column, one more row of the same kind."""
+    fr = lang != "en"
+    cols, rows = _sheet(doc)
+    title = str(doc.get("title") or "")[:60]
+    q = (lambda t: f"« {t} »") if fr else (lambda t: f"“{t}”")
+    the = (f"au tableau {q(title)}" if title else "au tableau") if fr else (f"to the {q(title)} sheet" if title
+                                                                          else "to the sheet")  # fmt: skip
+    chips: list[dict] = []
+    if not rows:
+        chips.append({"label": "Remplis le tableau" if fr else "Fill the sheet",
+                      "prompt": (f"Remplis le tableau {q(title)} : une ligne par élément, chaque colonne remplie."
+                                 if fr else f"Fill the {q(title)} sheet: one row per item, every column filled.")})
+    numeric = [i for i in range(len(cols)) if rows and sum(1 for r in rows if i < len(r) and _NUM.match(r[i] or ""))
+               >= max(1, len(rows) // 2)]  # fmt: skip
+    if numeric and not any((r[0] if r else "").strip().lower() in ("total", "totaux", "somme") for r in rows):
+        chips.append({"label": "Ajoute une ligne Total" if fr else "Add a Total row",
+                      "prompt": f"Ajoute une ligne Total {the}." if fr else f"Add a Total row {the}."})
+    if numeric and cols:
+        c = cols[numeric[0]][:40]
+        chips.append({"label": "Fais-en un graphique" if fr else "Make it a chart",
+                      "prompt": f"Fais un graphique de la colonne {q(c)} du tableau." if fr
+                      else f"Make a chart of the {q(c)} column of the sheet."})  # fmt: skip
+    if rows:
+        chips.append({"label": "Ajoute trois lignes" if fr else "Add three rows",
+                      "prompt": f"Ajoute trois lignes du même type {the}, chaque colonne remplie." if fr
+                      else f"Add three rows of the same kind {the}, every column filled."})  # fmt: skip
+    if len(rows) > 2 and cols:
+        c = cols[numeric[0] if numeric else 0][:40]
+        chips.append({"label": (f"Trie par {c}" if fr else f"Sort by {c}")[:48],
+                      "prompt": f"Trie le tableau par {q(c)}." if fr else f"Sort the sheet by {q(c)}."})
+    if rows and len(cols) < 6 and not any(c.lower().startswith(("exemple", "example")) for c in cols):
+        chips.append({"label": "Ajoute une colonne Exemple" if fr else "Add an Example column",
+                      "prompt": f"Ajoute une colonne « Exemple » {the}, remplie pour chaque ligne." if fr
+                      else f"Add an “Example” column {the}, filled for every row."})  # fmt: skip
+    return chips[:3]
 
 
 _LANG_NAME = {"fr": ("français", "French"), "en": ("anglais", "English")}
@@ -596,6 +725,8 @@ def chat_text(kind: str, doc: dict, lang: str, before: str = "", after: str = ""
         what = f"{n} diapositive{'s' if n > 1 else ''}" if fr else f"{n} slide{'s' if n != 1 else ''}"
     elif kind == "doc":
         what = f"{n} section{'s' if n > 1 else ''}" if fr else f"{n} section{'s' if n != 1 else ''}"
+    elif kind == "sheet":
+        what = sheet_what(doc, fr)  # never « (code) »: a sheet is counted in rows and columns
     else:
         what = code_what(doc, fr)
     name = NAMES.get(kind, NAMES["doc"])["fr" if fr else "en"]
@@ -636,6 +767,11 @@ def chat_text(kind: str, doc: dict, lang: str, before: str = "", after: str = ""
         tip = (f"Cliquez sur un bloc pour le modifier, ou demandez-moi un changement (« ajoute {unit} sur… », "
                "« plus court »)." if fr else
                f"Click a block to edit it, or ask me for a change (\"add {unit} on…\", \"shorter\").")  # fmt: skip
+        if kind == "sheet":
+            tip = ("Cliquez sur une cellule pour la modifier, ou demandez-moi un changement (« ajoute une ligne Total », "
+                   "« trie par … »). Téléchargez-le en .xlsx ou en CSV depuis la carte." if fr else
+                   "Click a cell to edit it, or ask me for a change (\"add a Total row\", \"sort by…\"). Download it "
+                   "as .xlsx or CSV from the card.")  # fmt: skip
         if kind == "code":
             tip = ("L'aperçu l'exécute à part, sans réseau ; la console et « Corriger avec Bird » sont juste dessous."
                    if fr else "The preview runs it apart, with no network; the console and \"Fix with Bird\" are "
@@ -744,6 +880,10 @@ def memo_line(info: dict | None, lang: str = "fr") -> str:
     if doc.get("kind") == "code":
         names = ", ".join(f["name"] for f in codefiles.files_of(doc))[:160]
         return f"[canvas code v{info.get('version', '?')} « {doc.get('title', '')[:80]} »: {names}]"
+    if doc.get("kind") == "sheet":
+        cols, rows = _sheet(doc)
+        return (f"[canvas sheet v{info.get('version', '?')} « {doc.get('title', '')[:80]} »: {len(rows)} rows; "
+                f"columns {', '.join(c[:30] for c in cols[:8])}]")  # fmt: skip
     return f"[canvas {doc.get('kind')} « {doc.get('title', '')[:80]} »]"
 
 
@@ -762,6 +902,18 @@ def describe(canvas: dict | None, lang: str = "fr") -> str:
     if kind == "code":
         names = ", ".join(f["name"] for f in codefiles.files_of(doc))[:120]
         return f"{head} ({names})"
+    if kind == "sheet":
+        # its columns, rows and first labels, so that the next steps are a sheet's (fill it, a column, a chart)
+        cols, rows = _sheet(doc)
+        firsts = "; ".join(r[0][:30] for r in rows[:5] if r and r[0])
+        out = f"{head} ({sheet_what(doc, fr)}"
+        if cols:
+            out += (" : " if fr else ": ") + ", ".join(c[:30] for c in cols[:8])
+        if firsts:
+            out += (" ; lignes : " if fr else "; rows: ") + firsts
+        if not rows:
+            out += " ; vide, à remplir" if fr else "; empty, to fill"
+        return out + ")"
     blocks = doc.get("blocks") or []
     unit = ("diapositives" if fr else "slides") if kind == "deck" else "sections"
     titles = "; ".join(str(b.get("title") or "")[:30] for b in blocks[:6] if b.get("title"))
@@ -1361,6 +1513,10 @@ def turn_message(p: Plan, user_sent: str, lang: str) -> str:
         shown, _ = codefiles.prompt_files(codefiles.files_of(doc))
         return user_sent + "\n\n" + CODE_PATCH[lg].format(files=shown) + ("\n\n" + p.hint if p.hint else "")
     more = ("\n\n" + p.offer if p.offer else "") + ("\n\n" + p.hint if p.hint else "")
+    if doc.get("kind") == "sheet":
+        sh = doc.get("sheet") or {}
+        return user_sent + "\n\n" + SHEET_PATCH[lg].format(n=len(sh.get("rows") or []), m=len(sh.get("columns") or []),
+                                                          table=dsl.to_dsl(doc).strip()) + more  # fmt: skip
     if p.target:
         b = next(x for x in doc.get("blocks") or [] if x.get("id") == p.target)
         if p.variants:
@@ -1419,6 +1575,9 @@ def compute_for(p: Plan, words: str, lang: str, settle: bool = False) -> Callabl
             return doc if doc["blocks"] else None
 
         return create
+
+    if (p.base or {}).get("kind") == "sheet":
+        return lambda text: sheet_from_answer(text, p.base)
 
     def patched(text: str) -> dict | None:
         ops, _ = patch.parse_patch(text, p.base, words, p.target)
@@ -1492,6 +1651,8 @@ def settle_patch(p: Plan, doc: dict, words: str, lang: str) -> tuple[str, str] |
     """After a deck or document patch: the language a translation asked for is set on the new version (its exports
     follow it), then what changed is named — (sentence, label) for the chat and the version list. None when the new
     version is identical to its base: no version, and the answer says so (never « Nouvelle version »)."""
+    if (p.base or {}).get("kind") == "sheet" or doc.get("kind") == "sheet":
+        return None if same_sheet(p.base, doc) else describe_sheet_change(p.base, doc, lang)
     to = intents.translate_to(words)
     if to and to != (doc.get("lang") or "fr") and not p.target and _whole(p.base, doc):
         doc["lang"] = to

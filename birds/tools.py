@@ -120,7 +120,11 @@ BIRD_TOOLS: list[dict] = [
     ),
     _fn(
         "make_sheet",
-        "Create a spreadsheet from a title, column names and rows of values.",
+        "Create a spreadsheet file (.xlsx) from a title, column names and rows of values, filled: use it when the "
+        "person asks for a spreadsheet or Excel file, or gives data rows to put in one. A table of explanations, a "
+        "comparison or a list of items with their purpose (« un tableau des X et de leur intérêt ») is answered "
+        "inline as a filled Markdown table instead. Never an empty sheet: every row comes from the request or "
+        "from your answer's content.",
         {
             "title": {"type": "string", "description": "Title of the spreadsheet."},
             "columns": {"type": "array", "items": _STR, "description": "Column names."},

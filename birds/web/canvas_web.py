@@ -1081,6 +1081,12 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
                 doc = dsl.parse(content, p.kind, lang, repairs)
             if not _enough(doc):
                 doc = None
+        elif (p.base or {}).get("kind") == "sheet":
+            # a sheet's edit is its whole table written again (turn.SHEET_PATCH): rows added, a column, a total
+            doc = turn.sheet_from_answer(text, p.base)
+            if doc is not None:
+                before = text.split("|", 1)[0].strip()  # the sentence before the table; the table is the card
+                repairs.append("sheet patch: the table written in the answer became the next version")
         else:
             mark = len(repairs)
             ops, how = patch.parse_patch(text, p.base, words, p.target, repairs)
@@ -1149,14 +1155,14 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
         tidy_code(p, doc, lang, repairs)
         guard_code_pictures(ctx, p, doc, run, words, history, lang, mode, agent, pics, repairs)
     change = label = ""
-    if p.mode == "patch" and kind in ("deck", "doc"):
+    if p.mode == "patch" and kind in ("deck", "doc", "sheet"):
         settled_doc = turn.settle_patch(p, doc, words, lang)
         if settled_doc is None:  # the operations left it as it was: no « new version » identical to the base
             if stream.doc is not None:
                 emit_doc(ctx, p, None, "abort", lang)
             name = turn.NAMES.get(kind, turn.NAMES["doc"])[turn._lang2(lang)]
             run.answer = turn.UNCHANGED[turn._lang2(lang)].format(name=name)
-            if turn.intents.picture_treatment(words):  # « l'image de la diapo 1 en noir et blanc »: said, with next steps
+            if kind != "sheet" and turn.intents.picture_treatment(words):  # « l'image de la diapo 1 en noir et blanc »
                 run.answer, run.chips = turn.treatment_said(words, p.base or doc, lang)
             repairs.append("patch left the document unchanged: no version")
             run.stop_reason = "answer"
@@ -1185,6 +1191,8 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
         run.answer += _research_line({"research": run.grounding}, lang)  # the harness says it, not the model
     if kind == "code" and (said := code_pictures_said(doc, pics, lang)):
         run.answer += "\n\n" + said
+    if kind == "sheet":
+        run.chips = turn.sheet_chips(doc, lang)  # a sheet's own next steps, from its columns and rows
     if settled is not None and settled[1]:
         # really left undone after the second try: say which file and in what state, never « la fin peut manquer »
         lg = turn._lang2(lang)
@@ -1633,8 +1641,8 @@ def _adopt(run, ctx, lang: str, words: str = "", open_canvas: dict | None = None
         if s.tool not in turn.FILE_TOOLS or s.error or not isinstance(s.arguments, dict):
             continue
         doc = convert.from_tool(s.tool, s.arguments, lang)
-        if doc is not None:
-            docs.append(doc)
+        if doc is not None and not _empty_sheet(doc):
+            docs.append(doc)  # a sheet of headers only is never the turn's whole deliverable (live 04/12/2026)
     if not docs:
         page = _page_in_answer(str(getattr(run, "answer", "") or ""), lang)
         if page is not None:
@@ -1692,7 +1700,17 @@ def _adopt(run, ctx, lang: str, words: str = "", open_canvas: dict | None = None
             run.canvas["files"] = [n.rsplit("/", 1)[-1] for n in names]
             if hasattr(run, "answer"):
                 run.answer = strip_file_lines(str(run.answer or ""), run.canvas["files"])
+                if not run.answer.strip():  # the answer was only the file's line: the harness says what the card holds
+                    run.answer = turn.chat_text(kind, doc, lang, verb="create")
+        if kind == "sheet" and not (getattr(run, "chips", None) or []):
+            run.chips = turn.sheet_chips(doc, lang)  # « Ajoute une ligne Total », « Fais-en un graphique »
         return
+
+
+def _empty_sheet(doc: dict) -> bool:
+    if doc.get("kind") != "sheet":
+        return False
+    return not any(any(str(c).strip() for c in r) for r in (doc.get("sheet") or {}).get("rows") or [])
 
 
 def _same_deliverable(open_canvas, doc: dict) -> tuple[str, int] | None:
@@ -1734,18 +1752,37 @@ def _page_in_answer(answer: str, lang: str):
 
 _FILE_LINE = re.compile(
     r"(?im)^[ \t>*_-]*(?:\*\*|__)?(?:fichier|file|document|t[ée]l[ée]chargement|download)\s*(?:\*\*|__)?\s*:"
-    r"(?:\*\*|__)?\s*`?[^\n`]*\.(?:docx|pptx)`?\s*\.?[ \t]*$\n?")
+    r"(?:\*\*|__)?\s*`?[^\n`]*\.(?:docx|pptx|xlsx)`?\s*\.?[ \t]*$\n?")
+# a deliverable's name written as a link to nowhere (« [métriques-….xlsx](//) », live 04/12/2026): the card is the
+# download, so the label alone stays where the sentence needs it
+FILE_LINK = re.compile(r"\[([^\]\n]{1,160}?\.(?:docx|pptx|xlsx|pdf|csv))\]\((?!https?://)[^)\s]{0,200}\)", re.I)
+
+
+def _fold(s: str) -> str:
+    import unicodedata
+
+    return unicodedata.normalize("NFKD", s or "").encode("ascii", "ignore").decode().casefold()
 
 
 def strip_file_lines(text: str, names: list[str]) -> str:
     """The answer around a document shown in the canvas: no « Fichier : note.docx » line, no bare file name (the
-    card is the deliverable)."""
+    card is the deliverable). The name is compared without accents: the model writes « métriques-….xlsx » for the
+    file the harness named « metriques-….xlsx »."""
     out = _FILE_LINE.sub("", text or "")
-    for n in names:
-        if n:
-            out = re.sub(rf"(?im)^[^\n]*`?{re.escape(n)}`?[^\n]*$\n?", "", out) if len(out.split(n)[0]) < 4000 \
-                else out  # fmt: skip
-    return re.sub(r"\n{3,}", "\n\n", out).strip()
+    if len(out) > 8000:
+        return re.sub(r"\n{3,}", "\n\n", FILE_LINK.sub(r"\1", out)).strip()
+    # the deliverable linked to nowhere in the model's own spelling (« [métriques-d…-20261204.xlsx](//) » for the
+    # harness's « metriques-d-…-20261204-162931.xlsx »): a dead link to a file of the card's type is the card's line
+    exts = {n.rsplit(".", 1)[-1].lower() for n in names if n and "." in n}
+    keep = []
+    for line in out.split("\n"):
+        f = _fold(line)
+        if any(n and _fold(n) in f for n in names):
+            continue
+        if any(m.group(1).rsplit(".", 1)[-1].lower() in exts for m in FILE_LINK.finditer(line)):
+            continue
+        keep.append(FILE_LINK.sub(r"\1", line))  # any other dead file link: its name alone, as text
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(keep)).strip()
 
 
 def memo_with_canvas(memo: str, run, lang: str) -> str:

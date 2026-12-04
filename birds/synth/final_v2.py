@@ -89,6 +89,7 @@ PLAN: dict[str, tuple[str, int]] = {
     "corp:corporate_translate": ("entreprise", 600),
     "corp:corporate_clarify": ("entreprise", 400),
     "corp:corporate_bird": ("entreprise", 200),
+    "corp:corporate_table": ("entreprise", 300),  # a table of knowledge: inline, filled (never an empty sheet)
     "corp:corporate_minutes": ("documents", 900),
     "corp:corporate_deck": ("documents", 800),
     "pref_chosen": ("entreprise", 3000),
