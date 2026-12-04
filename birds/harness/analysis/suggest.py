@@ -46,7 +46,7 @@ def suggestions(f: Frame, lang: str = "fr", limit: int = 5, source_label: str = 
                    and not c.clock],
                   key=lambda c: (_distinct(c) > 12, not _PREFERRED.search(plain(c.name)), _distinct(c)))  # fmt: skip
     longs = [c for c in f.columns if c.type in ("category", "id", "text") and _distinct(c) > 6 and not c.clock]
-    nums = [c for c in f.columns if c.type == "number"]
+    nums = [c for c in f.columns if c.type == "number" and not c.cumulative]
     out: list[tuple[str, str, str, dict]] = []  # (id, label, icon, query)
     if m and times:
         t = times[0]
@@ -61,8 +61,9 @@ def suggestions(f: Frame, lang: str = "fr", limit: int = 5, source_label: str = 
         label = f"{head} by {_short(d.name).lower()}" if en else f"{head} par {_short(d.name).lower()}"
         # no sort given: a ranking by value, except for periods (« T1 … T4 »), kept in order (query.normalize)
         out.append(("by", label, "bar", {"op": "aggregate", "measure": m.name, "agg": "sum", "by": d.name}))
+    # running totals (« Total cumulé ») are never parts; times of day are not hours (typed as text, see profile)
     parts = [c for c in nums if c is not m and m is not None and c.unit == m.unit and c.unit == "h"
-             and any(v for v in c.values if v)]  # fmt: skip
+             and not c.cumulative and any(v for v in c.values if v)]  # fmt: skip
     if len(parts) >= 2:
         # a logbook or a timesheet: the hours split by kind (night, IFR, pilot in command, dual…), side by side
         label = "Hours by kind" if en else "Heures par catégorie"

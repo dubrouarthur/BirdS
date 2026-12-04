@@ -76,3 +76,23 @@ test("hours are shown as a pilot writes them", () => {
   assert.equal(fmtValue(1234.25, "h", "en"), "1,234 h 15");
   assert.equal(fmtValue(-1.5, "h", "fr", true), "-1 h 30");
 });
+
+test("BOM-less UTF-16 in any script, a UTF-16 text saved again as UTF-8, a legacy 8-bit file (review 04/12/2026)", () => {
+  const le = (t) => new Uint8Array(Buffer.from(t, "utf16le"));
+  const be = (t) => {
+    const b = Buffer.from(t, "utf16le");
+    for (let i = 0; i + 1 < b.length; i += 2) [b[i], b[i + 1]] = [b[i + 1], b[i]];
+    return new Uint8Array(b);
+  };
+  for (const t of ["Дата;Место вылета;Время\n01.02.2025;Москва;1:25\n", "日本語のテキスト;東京\n",
+    "Date;Note\n01/02;✓ fait\n", "Date;Lieu Départ\n" + "αβγδεζηθ".repeat(20) + "\n"]) {
+    assert.equal(decodeText(le(t)), t);
+    assert.equal(decodeText(be(t)), t);
+  }
+  // « ÿþD\0a\0t\0e\0 » : UTF-16 read as 8-bit and saved as UTF-8, recovered whole (as clean_text on the server)
+  const garbled = "ÿþ" + Array.from("Date;Lieu Départ\n", (c) => c + "\0").join("");
+  assert.equal(decodeText(new Uint8Array(Buffer.from(garbled, "utf8"))), "Date;Lieu Départ\n");
+  // plain Windows-1252 stays Windows-1252
+  assert.equal(decodeText(new Uint8Array(Buffer.from("Pr\xe9nom;Ville\n\xc9lodie;Orl\xe9ans\n", "latin1"))),
+    "Prénom;Ville\nÉlodie;Orléans\n");
+});

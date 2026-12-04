@@ -101,6 +101,8 @@ SYNONYMS = [
     {"heure", "heures", "hour", "hours", "temps", "duree", "durees", "duration", "durations"},
 ]
 _HOUR_WORDS = SYNONYMS[-1]
+_TOTAL_TIME = re.compile(r"\b(?:duree|duration|temps|total|totale|elapsed|(?:block|flight|total)\s+time|heures)\b")
+_TOTAL_WORD = re.compile(r"\b(?:total|totale|totaux|block|flight)\b")
 _MAIN_MEASURE = re.compile(r"\b(?:ca|chiffre|ventes?|montant|revenue|sales|total|turnover|recettes?|amount)\b")
 _ASK = re.compile(
     r"\b(?:moyen(?:ne)?s?|average|mean|avg|m[ée]dian\w*|totale?s?|somme|cumul\w*|sum|combien|how\s+(?:many|much)|"
@@ -202,18 +204,23 @@ def _named(f: Frame, words: set[str], kinds: tuple[str, ...], exclude: set[str] 
 
 
 def main_measure(f: Frame) -> Column | None:
-    nums = [c for c in f.columns if c.type == "number"]
+    nums = [c for c in f.columns if c.type == "number" and not c.cumulative] or \
+        [c for c in f.columns if c.type == "number"]  # fmt: skip
     if not nums:
         return None
+    hours = [c for c in nums if c.unit == "h"]
+    if hours:
+        # a logbook, a timesheet: the column named as the total time (« Temps Total », « Durée », « Block time »)
+        # first, else the largest sum (the total is at least each of its parts: night, IFR…)
+        named = [c for c in hours if _TOTAL_TIME.search(plain(c.name))]
+        return max(named or hours, key=lambda c: (bool(_TOTAL_WORD.search(plain(c.name))),
+                                                   sum(v for v in c.values if v is not None)))  # fmt: skip
     for c in nums:
         if _MAIN_MEASURE.search(plain(c.name)):
             return c
     for c in nums:
         if c.unit in ("€", "$", "£", "k€", "M€", "CHF"):
             return c
-    hours = [c for c in nums if c.unit == "h"]
-    if hours:  # a logbook, a timesheet: the total column is at least each of its parts (night, IFR…)
-        return max(hours, key=lambda c: sum(v for v in c.values if v is not None))
     return next((c for c in nums if c.unit != "%"), nums[0])
 
 

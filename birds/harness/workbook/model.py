@@ -246,6 +246,8 @@ def book_from_openpyxl(wb, name: str, kind: str = "xlsx") -> Book:
             v = cell.value
             if isinstance(v, ArrayFormula):
                 v = v.text
+            elif isinstance(v, dt.timedelta):  # « [h]:mm » 30:00: Excel's value, a number of days (1.25)
+                v = v.total_seconds() / 86400
             elif v is not None and not isinstance(v, str | int | float | bool | dt.datetime | dt.date | dt.time):
                 v = str(getattr(v, "text", v))
             if isinstance(v, dt.time):

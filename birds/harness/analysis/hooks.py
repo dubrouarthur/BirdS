@@ -18,6 +18,7 @@ from pathlib import Path
 from birds.harness.analysis import planner
 from birds.harness.analysis.ask import refers_to_table
 from birds.harness.analysis.card import build_card, explain, profile_text, result_text
+from birds.harness.analysis.cells import plain
 from birds.harness.analysis.charts import chart_from_result
 from birds.harness.analysis.profile import Frame, frame_of, profile_table
 from birds.harness.analysis.query import QueryError, result_numbers, run_query
@@ -76,8 +77,10 @@ def _quotes_file(text: str, allowed: list[float]) -> bool:
     """Whether ``text`` quotes at least one figure of the file (a small count or a year alone does not count)."""
     from birds.harness.analysis.verify import numbers_in
 
-    figures = [v for v, raw in numbers_in(text) if not (float(v).is_integer() and (0 <= v <= 12 or 1900 <= v <= 2100))]
-    return any(not check_numbers(f"{v}", allowed) for v in figures)
+    figures = [raw for v, raw in numbers_in(text)
+               if not (float(v).is_integer() and (0 <= v <= 12 or 1900 <= v <= 2100))]  # fmt: skip
+    # each figure as written (« 124 158 € » is 124 157,54 rounded), never re-printed with a tighter precision
+    return any(not check_numbers(raw, allowed) for raw in figures)
 
 
 MARKERS = ("\n\n[Bird a analysé « ", "\n\n[Bird analysed '", "\n\n[Bird a lu « ", "\n\n[Bird read '",
@@ -201,6 +204,8 @@ def prepare(workspace: Path, names: list[str], words: str, lang: str = "fr", *, 
                 chart["id"] = "a1"
             except (QueryError, ToolError):
                 result = chart = plan = None
+        if result is not None:
+            result["breakdowns"] = breakdowns(f, result, lang)
         if result is None and not new:
             return None  # a table of an earlier message, and no analysis asked of it: not this turn's topic
         previous = planner.previous_spec(history)
@@ -227,6 +232,48 @@ def prepare(workspace: Path, names: list[str], words: str, lang: str = "fr", *, 
     except Exception:  # noqa: BLE001 - the analysis must never lose the turn
         log.warning("data analysis failed", exc_info=True)
         return None
+
+
+def breakdowns(f: Frame, result: dict, lang: str = "fr") -> list[dict]:
+    """A single total of hours (« Temps Total : 177 h 05 ») with what a pilot reads next, computed on the file: by
+    aircraft (the main dimension), by year (or month), and by kind (night, IFR, PIC…). Nothing for other results."""
+    from birds.harness.analysis.ask import main_dimension, main_measure
+
+    q = result.get("query") or {}
+    m = main_measure(f)
+    if result.get("kind") != "scalar" or result.get("unit") != "h" or q.get("agg") != "sum" or m is None or \
+            q.get("measure") != m.name or any(q.get(k) for k in ("where", "filters", "filter", "by", "time")):  # fmt: skip
+        return []
+    en = lang == "en"
+    wanted: list[tuple[str, dict]] = []
+    dims = [c for c in f.columns if c.type in ("category", "bool") and not c.clock
+            and 2 <= len({v for v in c.values if v is not None}) <= 40]  # fmt: skip
+    d = next((c for c in dims if re.search(r"\b(?:type|appareil|avion|aircraft|model|modele|machine|projet|project|"
+                                          r"client|activite|activity)\b", plain(c.name))), None) or main_dimension(f)
+    if d is not None and not d.clock:
+        wanted.append(((f"By {d.name.lower()}" if en else f"Par {d.name.lower()}"),
+                       {"op": "aggregate", "measure": m.name, "agg": "sum", "by": d.name, "sort": "desc"}))  # fmt: skip
+    t = next((c for c in f.columns if c.type == "date"), None)
+    if t is not None:
+        years = {v.year for v in t.values if v is not None}
+        g = "year" if len(years) >= 2 else "month"
+        label = ("By year" if en else "Par année") if g == "year" else ("By month" if en else "Par mois")
+        wanted.append((label, {"op": "aggregate", "measure": m.name, "agg": "sum", "time": t.name, "period": g}))
+    parts = [c.name for c in f.columns if c.type == "number" and c.unit == "h" and c is not m and not c.cumulative
+             and any(v for v in c.values if v)]  # fmt: skip
+    if len(parts) >= 2:
+        wanted.append((("By kind" if en else "Par catégorie"),
+                       {"op": "aggregate", "agg": "sum", "measures": parts[:12], "sort": "desc"}))  # fmt: skip
+    out = []
+    for label, query in wanted[:3]:
+        try:
+            r = run_query(f, query, lang)
+        except QueryError:
+            continue
+        if len(r.get("rows") or []) >= 2 or query.get("measures"):
+            out.append({"label": label, "title": r["title"], "kind": r["kind"], "unit": r.get("unit") or "",
+                        "rows": (r.get("rows") or [])[:12], "query": r["query"]})  # fmt: skip
+    return out
 
 
 def _from_handoff(handoff, f: Frame, question: str, history, lang: str):
@@ -303,8 +350,12 @@ def next_steps(f: Frame, result: dict, lang: str = "fr") -> list[dict]:
     kind = result.get("kind")
     rows = result.get("rows") or []
     dates = [c for c in f.columns if c.type == "date"]
+    from birds.harness.analysis.suggest import _PREFERRED
+
     cats = [c for c in f.columns if c.type in ("category", "bool") and c.name not in (q.get("by"), q.get("pivot"))
-            and 2 <= len({v for v in c.values if v is not None}) <= 12]  # fmt: skip
+            and not c.clock and 2 <= len({v for v in c.values if v is not None}) <= 12]  # fmt: skip
+    # the dimension a reader breaks down first (« Type appareil », « Région »), as the one-click analyses do
+    cats.sort(key=lambda c: (not _PREFERRED.search(plain(c.name)), len({v for v in c.values if v is not None})))
     out: list[str] = []
     if kind == "time" and not q.get("pivot"):
         out.append(w["quarter"] if q.get("period") != "quarter" else w["month"])
@@ -375,6 +426,20 @@ def _profile_numbers(prof: dict) -> list[float]:
     return out
 
 
+# an answer that gives up or refuses: replaced whole by the computed result, never kept beside it
+_NO_ANSWER = re.compile(r"base nette|clean slate|je ne (?:peux|parviens|suis pas en mesure)|i (?:can(?:no|')t|am "
+                        r"unable)|impossible de|désolé|sorry", re.I)  # fmt: skip
+
+
+def _settle(run) -> None:
+    """The task checklist ticked again from the answer the harness just wrote (never « totaux manquent » beside a
+    computed total)."""
+    if getattr(run, "plan", None):
+        from birds.harness import plan as taskplan
+
+        run.plan = taskplan.settle(run.plan, run.answer)
+
+
 def finish(run, prep: Prep | None, request: str = "") -> None:
     """Chart, card and the number check, on the finished ``run`` (an agent Run)."""
     if prep is None:
@@ -385,7 +450,11 @@ def finish(run, prep: Prep | None, request: str = "") -> None:
         workbook_hooks.finish(run, prep, request)
         return
     lang = prep.lang
-    if getattr(run, "stop_reason", "answer") in GAVE_UP and not getattr(run, "partial", 0) and \
+    said = str(getattr(run, "answer", "") or "")
+    kept_loop = getattr(run, "stop_reason", "") == "repetition" and said.strip() and \
+        not check_numbers(said, prep.allowed + [float(prep.frame.n)], request) and \
+        (prep.result is None or _quotes_file(said, prep.allowed))  # fmt: skip
+    if getattr(run, "stop_reason", "answer") in GAVE_UP and not getattr(run, "partial", 0) and not kept_loop and \
             (prep.result is not None or prep.about):  # fmt: skip
         # the model looped or ran out of steps, but the harness HAS the answer (the computed result, or the card it
         # read): never « Je repars sur une base nette » in place of a doable answer (owner's report, 04/12/2026)
@@ -395,10 +464,7 @@ def finish(run, prep: Prep | None, request: str = "") -> None:
             run.answer = UNCOMPUTED[lang].format(name=prep.name, rows=prep.frame.n, cols=len(prep.frame.columns))
         run.report = {**(getattr(run, "report", None) or {}), "data_check": {"rescued": run.stop_reason}}
         run.stop_reason = "answer"
-        if getattr(run, "plan", None):  # the checklist ticked from the answer the harness just wrote
-            from birds.harness import plan as taskplan
-
-            run.plan = taskplan.settle(run.plan, run.answer)
+        _settle(run)
         return
     # the chart of the result is drawn in the data card (with « Modifier le graphique »), not a second time below
     answer = str(getattr(run, "answer", "") or "")
@@ -413,6 +479,15 @@ def finish(run, prep: Prep | None, request: str = "") -> None:
         log.info("answer numbers not in the computed result: %s", bad[:5])
         run.answer = explain(prep.result, lang, prep.name) + CHECKED[lang].format(name=prep.name)
         run.report = {**(getattr(run, "report", None) or {}), "data_check": {"replaced": True, "unverified": bad[:10]}}
+        _settle(run)
+    elif prep.result is not None and not _quotes_file(answer, allowed):
+        # the result was computed but the answer gives none of it (« je repars sur une base nette », a refusal, a
+        # vague paragraph): the computed answer comes first, the model's words after it when they say something
+        fact = explain(prep.result, lang, prep.name) + CHECKED[lang].format(name=prep.name)
+        short = len(answer.split()) < 25 or _NO_ANSWER.search(answer)
+        run.answer = fact if short else f"{fact}\n\n{answer.strip()}"
+        run.report = {**(getattr(run, "report", None) or {}), "data_check": {"completed": True}}
+        _settle(run)
     elif bad:
         # no computed result (the card only): the sentences carrying a number found nowhere are taken out; when
         # little is left, the harness says what it read and asks for the computation (never an invented figure)
@@ -424,6 +499,7 @@ def finish(run, prep: Prep | None, request: str = "") -> None:
             run.answer = UNCOMPUTED[lang].format(name=prep.name, rows=prep.frame.n, cols=len(prep.frame.columns))
         run.report = {**(getattr(run, "report", None) or {}),
                       "data_check": {"unverified": bad[:10], "stripped": dropped}}  # fmt: skip
+        _settle(run)
     else:
         run.report = {**(getattr(run, "report", None) or {}), "data_check": {"ok": True}}
 

@@ -125,5 +125,10 @@ def check_numbers(answer: str, allowed, request: str = "", extra_ok: int = 12) -
             continue
         if "%" in raw and any(abs(v - a * 100) <= tol for a in pool if abs(a) <= 1):
             continue
+        if ":" in raw and is_duration(raw):
+            # « 2:10 » may be a score, a time of day or « 42:15 » minutes: then its two numbers are checked as before
+            parts = re.findall(r"\d+", raw)
+            if parts and not check_numbers(" ; ".join(parts), pool, request, extra_ok):
+                continue
         bad.append(raw)
     return bad

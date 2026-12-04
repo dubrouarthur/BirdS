@@ -47,6 +47,7 @@ class Column:
     decimal: str = ","
     duration: bool = False  # hours read from « 1:25 », « 1h25 » (unit « h »): shown « 1 h 25 », added up
     clock: bool = False  # times of day (« 08:15 » under « Heure Départ »): text, never a dimension of an analysis
+    cumulative: bool = False  # a running total (« Total cumulé 123:45 »): never added up row by row
 
     @property
     def role(self) -> str:
@@ -81,7 +82,7 @@ def _month_word(v) -> str | None:
     return s if s in _MONTH_ONLY else None
 
 
-def type_column(name: str, raw: list) -> Column:
+def type_column(name: str, raw: list, force_clock: bool = False) -> Column:
     filled = [v for v in raw if not is_gap(v)]
     n = len(filled)
     texts = [v for v in filled if isinstance(v, str)]
@@ -105,7 +106,7 @@ def type_column(name: str, raw: list) -> Column:
     if ok_dates >= max(1, 0.9 * n) and not all(isinstance(v, int | float) for v in filled):
         grain = grains.most_common(1)[0][0] if grains else "day"
         return Column(name, "date", dates, grain=grain)
-    hours = _durations(pname, raw, filled)
+    hours = _durations(pname, raw, filled, force_clock)
     if isinstance(hours, list):
         return Column(name, "number", hours, unit="h", duration=True)
     clock = hours == "clock"  # « Heure Départ 08:15 »: kept as written, never a group to rank or a share
@@ -151,21 +152,39 @@ def type_column(name: str, raw: list) -> Column:
 
 # a time of day (« Heure Départ 08:15 », « Début », « Fin ») is not a duration to add up; « Temps », « Durée »,
 # « Heures de vol », « Total » are, and a header that says neither (« Nuit », « IFR », « CDB » in a logbook) holding
-# « 1:25 » is a duration too
+# « 1:25 » is a duration too, unless its values read as times of day (« OFF 08:15 », « ON 17:40 », see _clockish)
 _CLOCK_NAME = re.compile(r"\b(?:heure|hour|horaire|clock|depart|departure|arrivee|arrival|debut|fin|start|end|"
-                         r"decollage|takeoff|take-off|landing|rdv|rendez-vous|ouverture|fermeture)\b")  # fmt: skip
+                         r"decollage|takeoff|take-off|landing|atterr|atterrissage|rdv|rendez-vous|ouverture|"
+                         r"fermeture|off|on|out|in|bloc\s+(?:off|on)|block\s+(?:off|on|out|in)|utc|lt|tu)\b")  # fmt: skip
 _DURATION_NAME = re.compile(r"\b(?:duree|durees|duration|temps|heures|hours|total|totale|cumul|elapsed|"
                             r"time\s+(?:total|spent)|(?:total|flight|block|night|duty)\s+time)\b")  # fmt: skip
+# decimal hours (« 1,42 ») are hours only under a header that says so (« Total » alone may be euros)
+_HOURS_NAME = re.compile(r"\b(?:duree|durees|duration|temps|heures|hours|hrs|elapsed|"
+                         r"(?:flight|block|night|duty|ifr|pic|dual)\s+time|time\s+spent)\b")  # fmt: skip
+# « 42:15 » under « Chrono », « Allure », « Score »: minutes:seconds or a score, never hours
+_MINSEC_NAME = re.compile(r"\b(?:chrono|chronometre|allure|pace|score|scores|resultat|result|lap|tour|split|"
+                          r"min\s*/\s*km|minutes?|secondes?|seconds?|mm:ss|ratio|format)\b")  # fmt: skip
+_MONEY = re.compile(r"[€$£]|\b(?:eur|euros?|ht|ttc|prix|price|montant|amount|cout|cost)\b")
 
 
-def _durations(pname: str, raw: list, filled: list) -> list | str | None:
+def _clockish(hours: list) -> bool:
+    """Values that read as times of day, not durations: all under 24 h and most of the day covered (a median past
+    10 h, or a quarter of them past noon). « 1:25 », « 0:45 », a 7 h 30 working day are durations."""
+    xs = [x for x in hours if x is not None]
+    if len(xs) < 3 or max(xs) >= 24 or min(xs) < 0:
+        return False
+    return statistics.median(xs) >= 10 or sum(x >= 12 for x in xs) >= 0.25 * len(xs)
+
+
+def _durations(pname: str, raw: list, filled: list, force_clock: bool = False) -> list | str | None:
     """Hours per row when the column holds durations (« 1:25 », « 1h25 », « 45 min »; bare numbers beside them are
-    hours: « 7,5 » next to « 7h30 »), « clock » for times of day (text, never summed), else None."""
+    hours: « 7,5 » next to « 7h30 »; only bare decimals under « Temps de vol », « Heures »), « clock » for times of
+    day (text, never summed), else None."""
     from birds.harness.analysis.cells import parse_duration
 
-    texts = [v for v in filled if isinstance(v, str)]
-    if not texts:
+    if _MINSEC_NAME.search(pname):
         return None
+    texts = [v for v in filled if isinstance(v, str)]
     explicit = bare = 0
     out: list = []
     for v in raw:
@@ -184,10 +203,21 @@ def _durations(pname: str, raw: list, filled: list) -> list | str | None:
         out.append(x)
         bare += 1
     n = len(filled)
-    if explicit < max(1, 0.3 * n) or explicit + bare < 0.9 * n:
+    if not n or explicit + bare < 0.9 * n:
         return None
+    if force_clock and explicit:
+        return "clock"
+    if explicit < max(1, 0.3 * n):
+        # « Temps de vol 1,42 », « Heures 7,5 »: decimal hours, said by the header, each row within a day
+        xs = [x for x in out if x is not None]
+        named = _HOURS_NAME.search(pname) and not _MONEY.search(pname)
+        if not (named and texts and xs and min(xs) >= 0 and sum(x <= 24 for x in xs) >= 0.95 * len(xs)):
+            return None
+        if not any(not float(x).is_integer() for x in xs):
+            return None  # « Heures 8, 7, 8 »: counts as well as hours, left a plain number
+        return out
     over_a_day = any(x is not None and x >= 24 for x in out)
-    if _CLOCK_NAME.search(pname) and not _DURATION_NAME.search(pname) and not over_a_day:
+    if not _DURATION_NAME.search(pname) and not over_a_day and (_CLOCK_NAME.search(pname) or _clockish(out)):
         return "clock"
     return out
 
@@ -219,10 +249,59 @@ def _unit_from_name(name: str) -> str:
 
 
 def frame_of(table: Table) -> Frame:
-    cols = []
+    cols, raws = [], []
     for j, name in enumerate(table.columns):
-        cols.append(type_column(name, [r[j] if j < len(r) else None for r in table.rows]))
+        raw = [r[j] if j < len(r) else None for r in table.rows]
+        raws.append(raw)
+        cols.append(type_column(name, raw))
+    for j in _clock_pairs(cols):  # « OFF 08:15 », « ON 09:40 » beside « Durée 1:25 »: times of day
+        cols[j] = type_column(cols[j].name, raws[j], force_clock=True)
+    _mark_running_totals(cols)
     return Frame(table.name, cols, len(table.rows), dict(table.meta))
+
+
+def _clock_pairs(cols: list[Column]) -> set[int]:
+    """Indexes of hour columns A, B (named neither as a duration nor a time) where B − A is, row by row, another hour
+    column C (to the minute, past midnight too): A and B are a departure and an arrival time, C the flight time."""
+    hours = [j for j, c in enumerate(cols) if c.duration]
+    free = [j for j in hours if not _DURATION_NAME.search(plain(cols[j].name))]
+    out: set[int] = set()
+    for a in free:
+        for b in free:
+            if a == b or a in out or b in out:
+                continue
+            for k in hours:
+                if k in (a, b):
+                    continue
+                va, vb, vc = cols[a].values, cols[b].values, cols[k].values
+                trio = [(x, y, z) for x, y, z in zip(va, vb, vc, strict=False)
+                        if x is not None and y is not None and z]  # fmt: skip
+                if len(trio) < 3:
+                    continue
+                ok = sum(abs(((y - x) % 24) - z) <= 2 / 60 for x, y, z in trio)
+                if ok >= 0.8 * len(trio):
+                    out |= {a, b}
+                    break
+    return out
+
+
+def _mark_running_totals(cols: list[Column]) -> None:
+    """A column that only grows, row after row (in date order when there is a date), and ends far above its typical
+    value is a running total (« Total cumulé », « Heures totales » carried forward): summing it means nothing."""
+    when = next((c.values for c in cols if c.type == "date"), None)
+    for c in cols:
+        if c.type != "number" or not (c.unit == "h" or re.search(r"\bcumul|running|carried|report", plain(c.name))):
+            continue
+        idx = [i for i, v in enumerate(c.values) if v is not None]
+        if len(idx) < 6:
+            continue
+        if when is not None and all(when[i] is not None for i in idx):
+            idx.sort(key=lambda i: when[i])
+        xs = [c.values[i] for i in idx]
+        ups = sum(b >= a for a, b in zip(xs, xs[1:], strict=False))
+        if ups >= 0.95 * (len(xs) - 1) and xs[-1] > 0 and xs[-1] >= 3 * statistics.median(xs[: max(1, len(xs) // 4)]) \
+                and len(set(xs)) >= 0.8 * len(xs) and xs[-1] - xs[0] > 0:  # fmt: skip
+            c.cumulative = True
 
 
 # ---------------------------------------------------------------- statistics

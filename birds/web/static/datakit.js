@@ -17,7 +17,7 @@ const WORDS = {
     exitFull: "Quitter le plein écran", loadAll: "Charger les {n} lignes", loading: "Chargement…", of: "sur",
     total: "Total", mean: "Moyenne", count: "Valeurs", column: "colonne", row: "ligne", missing: "vides",
     distinct: "valeurs", sum: "Σ", noRow: "Aucune ligne ne correspond", sortAsc: "Tri croissant", sortDesc: "Tri décroissant",
-    refCol: "Ajouter « colonne {name} » au message", refCell: "Ajouter cette cellule au message", sep: "séparateur", enc: "encodage",
+    refCol: "Ajouter « colonne {name} » au message", refCell: "Ajouter cette cellule au message", sep: "séparateur", enc: "encodage", encDoubt: "incertain, vérifiez les accents",
     sheet: "feuille", header2: "en-tête sur 2 lignes", totalRow: "ligne « Total » mise à part", skipped: "{n} lignes de titre ignorées", skipped1: "1 ligne de titre ignorée",
     truncated: "fichier tronqué à 50 000 lignes", lost: "Joignez à nouveau le fichier pour voir toutes ses lignes",
     types: { number: "Nombre", date: "Date", category: "Catégorie", text: "Texte", bool: "Oui / non", id: "Identifiant", duration: "Durée" },
@@ -33,7 +33,7 @@ const WORDS = {
     exitFull: "Exit full screen", loadAll: "Load all {n} rows", loading: "Loading…", of: "of", total: "Total",
     mean: "Mean", count: "Values", column: "column", row: "row", missing: "empty", distinct: "values", sum: "Σ",
     noRow: "No row matches", sortAsc: "Sorted ascending", sortDesc: "Sorted descending",
-    refCol: "Add “column {name}” to the message", refCell: "Add this cell to the message", sep: "separator", enc: "encoding",
+    refCol: "Add “column {name}” to the message", refCell: "Add this cell to the message", sep: "separator", enc: "encoding", encDoubt: "uncertain, check the accents",
     sheet: "sheet", header2: "2-row header", totalRow: "“Total” row set aside", skipped: "{n} title lines skipped", skipped1: "1 title line skipped",
     truncated: "file cut at 50,000 rows", lost: "Attach the file again to see all its rows",
     types: { number: "Number", date: "Date", category: "Category", text: "Text", bool: "Yes / no", id: "Identifier", duration: "Duration" },
@@ -636,7 +636,8 @@ export function renderDataCard(card) {
   const meta = card.meta || {};
   const notes = [
     meta.separator && `${w.sep} « ${meta.separator} »`,
-    meta.encoding && meta.encoding !== "utf-8" && `${w.enc} ${String(meta.encoding).toUpperCase()}`,
+    meta.encoding && meta.encoding !== "utf-8" &&
+      `${w.enc} ${String(meta.encoding).toUpperCase()}${meta.encoding_doubt ? ` (${w.encDoubt})` : ""}`,
     meta.sheet && `${w.sheet} « ${meta.sheet} »`,
     meta.header_rows === 2 && w.header2,
     meta.total_row && w.totalRow,

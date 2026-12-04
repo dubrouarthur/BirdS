@@ -88,24 +88,34 @@ def _v(v, unit, lang):
     return fmt_value(v, unit, lang) if isinstance(v, int | float) else "—"
 
 
-_GENERIC = {"liste", "list", "listes", "export", "exports", "extraction", "donnees", "data", "fichier", "fichiers",
-            "files", "tableau", "tableaux", "tables", "lignes", "rows", "records", "logbook", "releve", "releves",
-            "synthese", "copie", "brouillon", "version", "versions", "details", "detail", "jours",
-            # singular words that end in s or x (« feuille_temps », « prix »)
-            "temps", "prix", "mois", "poids", "fois", "cours", "corps", "repas", "taux", "choix", "voix", "pays",
-            "status", "news", "series", "analysis", "stats"}  # fmt: skip
+# what one row of a file can be, read in its name (« Liste-Vols-…csv »): a known noun only, in the answer's language
+# (« mes_heures.csv » is not « 60 heures », « Bordeaux_2025.csv » not « 121 bordeaux », « vols » never in English)
+_ROW_NOUNS = {
+    "fr": {"vols", "ventes", "commandes", "factures", "clients", "transactions", "achats", "depenses", "operations",
+           "mouvements", "ecritures", "paiements", "produits", "articles", "salaries", "employes", "contrats",
+           "interventions", "livraisons", "missions", "trajets", "deplacements", "sessions", "inscriptions",
+           "reservations", "tickets", "incidents", "projets", "taches", "visites", "appels", "contacts", "prospects",
+           "dons", "adherents", "membres", "eleves", "etudiants", "patients", "consultations", "sinistres", "devis",
+           "courses", "sorties", "seances", "evenements", "lots", "stocks", "biens", "logements", "vehicules"},
+    "en": {"flights", "sales", "orders", "invoices", "customers", "clients", "transactions", "purchases", "expenses",
+           "payments", "products", "items", "employees", "contracts", "deliveries", "trips", "sessions", "bookings",
+           "reservations", "tickets", "incidents", "projects", "tasks", "visits", "calls", "contacts", "leads",
+           "donations", "members", "students", "patients", "claims", "quotes", "runs", "rides", "events", "vehicles",
+           "properties", "shipments", "entries"},
+}  # fmt: skip
 
 
 def row_noun(name: str, lang: str = "fr") -> str:
     """What one row of the file is, read in its name (« Liste-Vols-…csv » -> « vols », « ventes.csv » -> « ventes »),
-    else « lignes ». Only a plural word of the name counts: the name is the user's, never guessed beyond it."""
+    else « lignes » / « rows ». Only a known noun of the answer's language counts: never guessed beyond the name."""
     import re
 
     from birds.harness.analysis.cells import plain
 
+    lang = "en" if lang == "en" else "fr"
     stem = re.sub(r"\.[A-Za-z0-9]{1,5}$", "", str(name or ""))
     for w in re.split(r"[^a-z]+", plain(stem)):
-        if len(w) >= 4 and w.endswith(("s", "x")) and not w.endswith(("ss", "us", "is")) and w not in _GENERIC:
+        if w in _ROW_NOUNS[lang]:
             return w
     return "rows" if lang == "en" else "lignes"
 
@@ -122,7 +132,8 @@ def explain(res: dict, lang: str = "fr", name: str = "") -> str:
         noun = row_noun(name, lang)
         if res["query"].get("agg") == "sum" and unit == "h":  # « Temps Total : 177 h 05 sur 121 vols. »
             return f"**{title}** : {_v(res.get('scalar'), unit, lang)}" + (
-                f" sur {res.get('n')} {noun}." if not en else f" over {res.get('n')} {noun}.")  # fmt: skip
+                f" sur {res.get('n')} {noun}." if not en else f" over {res.get('n')} {noun}.") + \
+                "".join(f"\n- {_line(b, lang)}" for b in res.get("breakdowns") or [])  # fmt: skip
         return f"**{title}** : {_v(res.get('scalar'), unit, lang)}" + (
             f" ({res.get('n')} {noun})" if not en else f" ({res.get('n')} {noun})"
         )
@@ -190,6 +201,17 @@ def _exact(v, lang: str) -> str:
     return fmt_number(v, lang, 0 if float(v).is_integer() else 2)
 
 
+def _line(res: dict, lang: str, top: int = 4) -> str:
+    """One breakdown as a line: « Par type appareil : DR400 77 h 15, PA34 47 h 45, C172 28 h 30 (+2) »."""
+    rows = [r for r in res.get("rows") or [] if len(r) >= 2 and isinstance(r[1], int | float)]
+    if res.get("kind") == "time":
+        rows = rows[-top:]  # the latest periods, in order
+    shown = ", ".join(f"{r[0]} {_v(r[1], res.get('unit') or '', lang)}" for r in rows[:top])
+    more = len(res.get("rows") or []) - top
+    return f"{res.get('label') or res.get('title')} : {shown}" + (f" (+{more})" if more > 0 and res.get("kind") != "time"
+                                                                  else "")  # fmt: skip
+
+
 def result_text(res: dict, lang: str = "fr", max_rows: int = 24) -> str:
     """The result as compact text lines for the model (what it may quote). Hours are written « 177 h 05 », as the
     reader expects them (never « 177,08 »)."""
@@ -218,6 +240,8 @@ def result_text(res: dict, lang: str = "fr", max_rows: int = 24) -> str:
             extra.append(f"{label} = {fmt_value(res[k], 'h' if hours and k in ('total', 'scalar') else '', lang)}")
     if res.get("totals"):
         extra.append(" / ".join(fmt_value(x, "", lang) for x in res["totals"] if isinstance(x, int | float)))
+    for b in res.get("breakdowns") or []:
+        extra.append(_line(b, lang, top=8))
     return "\n".join(lines + extra)
 
 
