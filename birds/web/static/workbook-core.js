@@ -154,15 +154,28 @@ export function dataEdge(filled, at, dr, dc, rows, cols) {
 /** The log of an attachment: [{id, title, ops, origin}], never shared across files. */
 export const logOf = (att) => (Array.isArray(att?.wb?.patches) ? att.wb.patches : []);
 
-/** Append a patch once (by id); the log only grows from its end (version N+1 follows version N). */
-export function appendPatch(att, patch, version) {
+/** The ids of the patches the person undid (« Annuler », a version restored): kept with the file, so drawing a card
+ * of the conversation again never puts its version back (only « Rétablir » does). */
+export const undoneOf = (att) => (Array.isArray(att?.wb?.undone) ? att.wb.undone : []);
+const MAX_UNDONE = 200;
+
+/** Append a patch once (by id); the log only grows from its end (version N+1 follows version N). A patch the person
+ * undid stays out unless `redo` (the « Rétablir » button). */
+export function appendPatch(att, patch, version, { redo = false } = {}) {
   if (!att || !patch) return false;
   const log = logOf(att);
   if (log.some((p) => p.id && p.id === patch.id)) return false;
+  const undone = undoneOf(att);
+  if (patch.id && undone.includes(patch.id) && !redo) return false;
   if (version && version !== log.length + 2) return false; // an older card, or a regenerated turn: not the next one
-  att.wb = { ...(att.wb || {}), patches: [...log, patch] };
+  att.wb = { ...(att.wb || {}), patches: [...log, patch], undone: undone.filter((x) => x !== patch.id) };
   return true;
 }
+
+const dropped = (att, gone) => {
+  const ids = gone.map((p) => p?.id).filter(Boolean);
+  return [...undoneOf(att).filter((x) => !ids.includes(x)), ...ids].slice(-MAX_UNDONE);
+};
 
 /** Undo: the last patch goes (it must be this one when an id is given). */
 export function undoPatch(att, id = null) {
@@ -170,7 +183,7 @@ export function undoPatch(att, id = null) {
   if (!log.length) return null;
   const last = log[log.length - 1];
   if (id && last.id !== id) return null;
-  att.wb = { ...(att.wb || {}), patches: log.slice(0, -1) };
+  att.wb = { ...(att.wb || {}), patches: log.slice(0, -1), undone: dropped(att, [last]) };
   return last;
 }
 
@@ -178,8 +191,17 @@ export function undoPatch(att, id = null) {
 export function restoreVersion(att, n) {
   const log = logOf(att);
   const k = Math.max(0, Math.min(log.length, n - 1));
-  att.wb = { ...(att.wb || {}), patches: log.slice(0, k) };
+  att.wb = { ...(att.wb || {}), patches: log.slice(0, k), undone: dropped(att, log.slice(k)) };
   return k;
+}
+
+/** What a card's patch is now in the file's log: "last" (« Annuler » possible), "in" (an older version), "undone"
+ * (« Rétablir » possible when it would be the next version again), or "out" (another branch, a file attached again). */
+export function patchState(att, id, version) {
+  const log = logOf(att);
+  const i = log.findIndex((p) => p.id === id);
+  if (i >= 0) return i === log.length - 1 ? "last" : "in";
+  return undoneOf(att).includes(id) && version === log.length + 2 ? "undone" : "out";
 }
 
 // ------------------------------------------------------------------ diff, copy, status
@@ -372,7 +394,7 @@ export const WORDS = {
     lost: { shapes: "{n} forme(s)", slicers: "{n} segment(s)", timelines: "{n} chronologie(s)", sparklines: "{n} graphique(s) sparkline",
       form_controls: "{n} contrôle(s) de formulaire", x14_rules: "{n} règle(s) avancée(s)", threaded_comments: "{n} fil(s) de commentaires",
       chart_styles: "{n} style(s) de graphique", custom_xml: "{n} partie(s) XML personnalisée(s)" },
-    confirmQ: "Appliquer ?", refused: "Modification refusée : {why}", unchanged: "Rien à changer : {where} est déjà comme demandé.", rowsHead: "Numéros de ligne", fileGone: "Joignez à nouveau le fichier pour l'ouvrir ou le télécharger.",
+    confirmQ: "Appliquer ?", refused: "Modification refusée : {why}", unchanged: "Rien à changer : {where} est déjà comme demandé.", nofix: "Aucun point corrigeable dans {where} : rien n'a été modifié.", rowsHead: "Numéros de ligne", fileGone: "Joignez à nouveau le fichier pour l'ouvrir ou le télécharger.",
     before: "avant", after: "après", changed: "Changements", explain: "Formule de {ref}", value: "Valeur", precedents: "Antécédents",
     englishNames: "Noms anglais", nameBox: "Cellule", formulaBar: "Formule ou valeur", close: "Fermer", sheetsTabs: "Feuilles",
     sum: "Somme", mean: "Moyenne", count: "Nb", askBird: "Demander à Bird", askPrefix: "Sur {range} : ", loading: "Ouverture du classeur…",
@@ -395,6 +417,9 @@ export const WORDS = {
       show: "Voir", restore: "Revenir à la v{n}", confirm: "Cette modification demande votre accord avant d'être appliquée.",
       busy: "Bird répond déjà : un instant, puis réessayez.", offline: "Hors ligne : réessayez quand la connexion revient.",
       confirmWait: "Une confirmation attend dans la conversation.", refused: "Message non envoyé.",
+      editing: "Un message est en cours de modification dans la conversation : terminez-le d'abord.",
+      lost: "Un fichier de la conversation est à joindre à nouveau : faites-le dans le chat, puis réessayez.",
+      quota: "Limite de messages atteinte : la conversation indique comment continuer.",
       error: "Bird n'a pas pu répondre.", retry: "Réessayer", stopped: "Réponse arrêtée.", chart: "Graphique ajouté sur la feuille {sheet}",
       inChat: "Cet échange est aussi dans la conversation.", resize: "Largeur du panneau Bird", grab: "Agrandir ou réduire le panneau",
       energy: "Énergie de cette réponse", sources: "Calculé par Bird sur {range}", more: "Voir tout dans la conversation",
@@ -423,7 +448,7 @@ export const WORDS = {
     lost: { shapes: "{n} shape(s)", slicers: "{n} slicer(s)", timelines: "{n} timeline(s)", sparklines: "{n} sparkline group(s)",
       form_controls: "{n} form control(s)", x14_rules: "{n} advanced rule(s)", threaded_comments: "{n} comment thread(s)",
       chart_styles: "{n} chart style(s)", custom_xml: "{n} custom XML part(s)" },
-    confirmQ: "Apply?", refused: "Change refused: {why}", unchanged: "Nothing to change: {where} is already as asked.", rowsHead: "Row numbers", fileGone: "Attach the file again to open or download it.",
+    confirmQ: "Apply?", refused: "Change refused: {why}", unchanged: "Nothing to change: {where} is already as asked.", nofix: "Nothing to fix in {where}: nothing was changed.", rowsHead: "Row numbers", fileGone: "Attach the file again to open or download it.",
     before: "before", after: "after", changed: "Changes", explain: "Formula of {ref}", value: "Value", precedents: "Precedents",
     englishNames: "English names", nameBox: "Cell", formulaBar: "Formula or value", close: "Close", sheetsTabs: "Sheets",
     sum: "Sum", mean: "Average", count: "Count", askBird: "Ask Bird", askPrefix: "On {range}: ", loading: "Opening the workbook…",
@@ -446,6 +471,9 @@ export const WORDS = {
       show: "Show", restore: "Back to v{n}", confirm: "This change needs your approval before it is applied.",
       busy: "Bird is already answering: wait a moment, then try again.", offline: "Offline: try again when the connection is back.",
       confirmWait: "A confirmation is waiting in the conversation.", refused: "Message not sent.",
+      editing: "A message is being edited in the conversation: finish it first.",
+      lost: "A file of the conversation must be attached again: do it in the chat, then try again.",
+      quota: "Message limit reached: the conversation says how to continue.",
       error: "Bird could not answer.", retry: "Try again", stopped: "Answer stopped.", chart: "Chart added on the sheet {sheet}",
       inChat: "This exchange is also in the conversation.", resize: "Width of the Bird panel", grab: "Expand or collapse the panel",
       energy: "Energy of this answer", sources: "Computed by Bird on {range}", more: "See it all in the conversation",

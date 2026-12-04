@@ -45,3 +45,22 @@ ajouté sur la feuille sans chevaucher celui du fichier, formule expliquée, Éc
 rouvre, F6 grille ↔ panneau, erreur puis « Réessayer », feuille du bas repliable, pas de défilement horizontal,
 questions dans la conversation avec leur plage ; axe-core 4.10.2 : 0 violation ; aucune requête tierce, aucune
 erreur CSP.
+
+## Passe de revue (même jour)
+
+Corrections de la revue adverse : annulation durable (identifiants des patchs annulés gardés avec le fichier),
+corrections bornées à la demande (« ici » / « tout »), envoi du panneau refusé pendant l'édition d'un message,
+focus gardé, journal non live, aperçu périmé rejoué, feuille du bas abaissée sur téléphone, titre de graphique sans
+« par », tri des erreurs après les valeurs.
+
+| Mesure | Avant (50917ab) | Après |
+|---|---|---|
+| `trigger_bench.py` total | 14703/14703 | **14703/14703** |
+| `workbook_eval.py --rules`, 50 cas `WORKBOOK_PLAN` | intent 44/50, ops 29/29 | identique |
+| cas du panneau `WORKBOOK_SCOPED` (19 cas : +4) — intention | 18/19 | **19/19** |
+| `scope_ok` (correction « ici » sans point corrigeable → rien ; « Corriger les 11 points restants », « fix all » → le classeur ; titre de graphique sans « par ») | 0/4 | **4/4** |
+| ops dans la sélection (`in_selection`) | 8/8 | 8/8 |
+| `node --test tests/js/*.mjs` | 536/537 | **539/540** (même échec de durée de `rich.test.mjs`, charge ~33) |
+| `pytest -q` (6 lots, mémoire du conteneur) | — | **7804 passés** ; `test_studio::test_demo_studio_turn_starts_fast` en échec de durée (1,1 s pour 0,35 s, charge ~33), en échec aussi sur 50917ab ; budget statique 3358000 → 3367000 (mesuré 3363511) |
+| `ruff check birds tests scripts` | propre | propre |
+| e2e `sheet_assist.spec.js` (4 configurations, axe 4.10.2) | passe | **passe** (+ focus après Appliquer / Annuler, annulation qui survit au panneau redessiné et au journal stocké, un seul « Annuler » après v3, « Rien à changer » dit une fois, feuille abaissée sur téléphone) |

@@ -65,6 +65,10 @@ NOTES = {
                       "une phrase et propose une autre façon de faire.]",
                 "en": "\n\n[The change asked could not be applied to '{name}': {why}. Explain it in one sentence "
                       "and suggest another way.]"},
+    "nofix": {"fr": "\n\n[Bird n'a trouvé aucun point corrigeable dans {where} de « {name} » : rien n'a été modifié, "
+                    "aucune nouvelle version. Dis-le en une phrase.]",
+              "en": "\n\n[Bird found nothing it can fix in {where} of '{name}': nothing was changed, no new version. "
+                    "Say so in one sentence.]"},
     "unchanged": {"fr": "\n\n[Bird n'a rien eu à modifier dans « {name} » : {where} est déjà comme demandé, aucune "
                         "nouvelle version. Dis-le en une phrase.]",
                   "en": "\n\n[Bird had nothing to change in '{name}': {where} is already as asked, no new version. "
@@ -86,6 +90,8 @@ TEXT = {
               "en": "Computed by Bird on **{name}** ({source}): {title}."},
     "refused": {"fr": "Je n'ai pas pu appliquer cette modification à **{name}** : {why}.",
                 "en": "I could not apply this change to **{name}**: {why}."},
+    "nofix": {"fr": "Aucun point corrigeable dans {where} : rien n'a été modifié dans **{name}**.",
+              "en": "Nothing to fix in {where}: **{name}** was not changed."},
     "unchanged": {"fr": "Rien à changer dans **{name}** : {where} est déjà comme demandé.",
                   "en": "Nothing to change in **{name}**: {where} is already as asked."},
 }  # fmt: skip
@@ -231,6 +237,7 @@ def _do(st, plan: dict, findings: list[dict], words: str, lang: str, meta: dict)
             # nothing to do (« mets en euros » on cells already in euros): no empty version in the history
             where = ", ".join(dict.fromkeys(str(f["range"]) for f in res["facts"] if f.get("range")))[:120] or name
             card["unchanged"] = where
+            allowed += _nums(where)  # « E4:E15 » named by the answer is not an invented number
             card["next"] = S.next_steps(st, [], findings, lang, asked=words)
             return _prep(st, card, "unchanged", lang, {"where": where}, allowed, plan, meta)
         left = A.run(st.book, st.map, lang)
@@ -268,6 +275,11 @@ def _do(st, plan: dict, findings: list[dict], words: str, lang: str, meta: dict)
                                               "version": st.version}, allowed, plan, meta)  # fmt: skip
     if intent == "audit":
         card["next"] = S.next_steps(st, [], findings, lang, asked=words)
+        if plan.get("nofix"):
+            # « corrige les erreurs ici » with nothing fixable in the selection: nothing changes, no version
+            card["nofix"] = plan["nofix"]
+            allowed += _nums(plan["nofix"])
+            return _prep(st, card, "nofix", lang, {"where": plan["nofix"]}, allowed, plan, meta)
         if not findings:
             return _prep(st, card, "clean", lang, {}, allowed, plan, meta)
         line = A.summary_line(findings, lang)

@@ -109,13 +109,35 @@ def run_scoped(cases) -> dict:
         sheet, ref = rng.split("!")
         planned = P.decide(None, None, _state(), ask, findings, mode="rules", selection={"sheet": sheet, "range": ref})
         row = {"id": _id, "model_only": bool(checks.get("model")), **score((_id, ask, intent, checks), planned)}
-        if checks.get("range") and planned.plan and planned.plan.get("patch"):
-            refs = [o.get("range") or o.get("region") or o.get("data") or "" for o in planned.plan["patch"]["ops"]]
+        patch = (planned.plan or {}).get("patch")
+        refs = [o.get("range") or o.get("region") or o.get("data") or "" for o in (patch or {}).get("ops", [])]
+        if checks.get("range") and patch:
             row["in_selection"] = all(r.startswith(checks["range"]) for r in refs)
+        sel = P.scope_of(_state(), {"sheet": sheet, "range": ref})
+        if checks.get("wide"):  # the workbook was asked: some op outside the selection (never cut down to it)
+            row["scope_ok"] = bool(patch) and any(not _inside(sel, r) for r in refs)
+        if checks.get("nofix"):  # nothing fixable in the selection: no change at all, said so
+            row["scope_ok"] = not patch and (planned.plan or {}).get("nofix") == sel.text()
+        if checks.get("title_not"):
+            titles = [o.get("title", "") for o in (patch or {}).get("ops", []) if o.get("op") == "add_chart"]
+            row["scope_ok"] = bool(titles) and all(checks["title_not"] not in t for t in titles)
         rows.append(row)
     out = summarize(rows)
+    out["scope_ok"] = f"{sum(1 for r in rows if r.get('scope_ok'))}/{sum(1 for r in rows if 'scope_ok' in r)}"
     out["in_selection"] = f"{sum(1 for r in rows if r.get('in_selection'))}/{sum(1 for r in rows if 'in_selection' in r)}"
     return out
+
+
+def _inside(sel, ref: str) -> bool:
+    """A « Ventes!F9 » op range inside the selection (an Area)."""
+    from birds.harness.workbook.refs import parse_area, split_sheet
+
+    try:
+        sh, a = split_sheet(ref)
+        x = parse_area(a)
+    except Exception:  # noqa: BLE001
+        return False
+    return sh == sel.sheet and sel.r0 <= x.r0 and x.r1 <= sel.r1 and sel.c0 <= x.c0 and x.c1 <= sel.c1
 
 
 def summarize(rows) -> dict:

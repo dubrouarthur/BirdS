@@ -70,6 +70,30 @@ test("the patch log: appended once and in order, undone from its end, cut to res
   assert.deepEqual(K.logOf(att), []);
 });
 
+test("an undone version stays undone when its card is drawn again (a reload, the conversation redrawn)", () => {
+  const att = { name: "classeur.xlsx" };
+  assert.ok(K.appendPatch(att, { id: "p1", ops: [] }, 2));
+  assert.equal(K.patchState(att, "p1", 2), "last");
+  assert.equal(K.undoPatch(att, "p1").id, "p1");
+  // renderWorkbookCard / the panel draw the v2 card again: the log does not take it back
+  assert.equal(K.appendPatch(att, { id: "p1", ops: [] }, 2), false);
+  assert.deepEqual(K.logOf(att), []);
+  assert.equal(K.patchState(att, "p1", 2), "undone");
+  // « Rétablir » only
+  assert.ok(K.appendPatch(att, { id: "p1", ops: [] }, 2, { redo: true }));
+  assert.deepEqual(K.undoneOf(att), []);
+  assert.ok(K.appendPatch(att, { id: "p2", ops: [] }, 3));
+  assert.equal(K.patchState(att, "p1", 2), "in"); // an older version: no « Annuler » on its card
+  // a version restored: the versions after it never come back by themselves either
+  assert.equal(K.restoreVersion(att, 1), 0);
+  assert.equal(K.appendPatch(att, { id: "p1", ops: [] }, 2), false);
+  assert.equal(K.appendPatch(att, { id: "p2", ops: [] }, 3), false);
+  assert.deepEqual(K.undoneOf(att).sort(), ["p1", "p2"]);
+  assert.equal(K.patchState(att, "p2", 3), "out"); // not the next version: nothing to redo from its card
+  // a new change after the undo: an ordinary patch, appended
+  assert.ok(K.appendPatch(att, { id: "p9", ops: [] }, 2));
+});
+
 test("cell edits become patch ops, never a formula injection in a value", () => {
   assert.deepEqual(K.editOp("Ventes", 9, 6, "=D9*E9"), { op: "set_formula", range: "Ventes!F9", formula: "=D9*E9", fill: "none" });
   assert.deepEqual(K.editOp("Ventes", 9, 6, ""), { op: "clear", range: "Ventes!F9" });

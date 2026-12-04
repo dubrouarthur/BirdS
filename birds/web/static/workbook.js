@@ -187,23 +187,27 @@ function editSection(card, lang, att, live, root) {
       data.unchecked?.length ? h("p", { class: "wb-note" }, icon("info"), h("span", { text: w.unchecked })) : null,
       usable(att) ? h("div", { class: "wb-row" }, undo, show) : null,
     ].filter(Boolean));
-    const doUndo = () => {
-      if (!att || !K.undoPatch(att, data.patchId)) return;
-      save();
+    const drawUndone = () => {
       const msg = fill(w.undone, { n: data.version, m: data.version - 1 });
       sec.replaceChildren(
         h("h4", { class: "wb-h" }, h("span", { text: fill(w.versionLong, { n: data.version }) }), chip(w.undo, "wb-off")),
         h("p", { class: "wb-muted", text: msg }),
         h("div", { class: "wb-row" }, h("button", { type: "button", class: "btn btn-quiet wb-btn",
-          onclick: () => { if (K.appendPatch(att, data.stored, data.version)) { save(); showApplied(data); announce(fill(w.saved, { n: data.version, title: data.lines[0] || "" })); } } },
+          onclick: () => { if (K.appendPatch(att, data.stored, data.version, { redo: true })) { save(); showApplied({ ...data, undone: false }); announce(fill(w.saved, { n: data.version, title: data.lines[0] || "" })); } } },
           icon("retry"), h("span", { text: w.redo })))); // prettier-ignore
       root.querySelector(".wb-ver")?.classList.add("is-wboff");
-      live.textContent = msg;
+      return msg;
     };
+    const doUndo = () => {
+      if (!att || !K.undoPatch(att, data.patchId)) return;
+      save();
+      live.textContent = drawUndone();
+    };
+    if (data.undone) drawUndone(); // undone earlier (kept with the file): drawn again as undone, never re-applied
   };
   if (p.applied) {
     showApplied({ version: card.version, lines: p.lines, diff: p.diff, unchecked: p.unchecked, patchId: p.id, query: !!card.query,
-      stored: { ...p.ops, id: p.id } }); // prettier-ignore
+      stored: { ...p.ops, id: p.id }, undone: !!att && K.patchState(att, p.id, card.version) === "undone" }); // prettier-ignore
   } else if (p.confirm) {
     const apply = h("button", { type: "button", class: "btn btn-primary wb-btn", text: w.apply });
     const cancel = h("button", { type: "button", class: "btn btn-quiet wb-btn", text: w.cancel });
@@ -349,6 +353,7 @@ export function renderWorkbookCard(card, turn) {
   const parts = [header(card, lang, att)];
   if (card.error) parts.push(h("p", { class: "wb-error" }, icon("alert"), h("span", { text: fill(w.refused, { why: card.error }) })));
   if (card.unchanged) parts.push(h("p", { class: "wb-muted wb-same" }, icon("check"), h("span", { text: fill(w.unchanged, { where: card.unchanged }) })));
+  if (card.nofix) parts.push(h("p", { class: "wb-muted wb-same" }, icon("check"), h("span", { text: fill(w.nofix, { where: card.nofix }) })));
   if (card.patch) parts.push(editSection(card, lang, att, live, root));
   if (card.intent === "audit") parts.push(auditSection(card, lang, true));
   if (card.explain) parts.push(explainSection(card, lang));
@@ -377,8 +382,8 @@ export function workbookText(card) {
 
 let viewer = null;
 
-/** Open the user's workbook full screen. `at`: {sheet, ref} to select; `assist`: with the Bird panel open. */
-export async function openViewer(name, { lang = langOf({}), at = null, changed = null, assist = false } = {}) {
+/** Open the user's workbook full screen. `at`: {sheet, ref} to select. */
+export async function openViewer(name, { lang = langOf({}), at = null, changed = null } = {}) {
   await ensureCss();
   const w = L(lang);
   const att = record(name);
@@ -386,7 +391,6 @@ export async function openViewer(name, { lang = langOf({}), at = null, changed =
   viewer?.close();
   viewer = new Viewer(att, lang, at);
   viewer.changedFrom = changed;
-  viewer.openAssist = assist;
   return viewer.open();
 }
 
@@ -426,7 +430,6 @@ class Viewer {
       const ref = this.at?.ref && K.parseRef(this.at.ref);
       this.select(ref || this.firstData(), false);
       this.grid.focus({ preventScroll: true });
-      if (this.openAssist) await this.togglePanel(true);
     } catch (err) {
       this.dialog.replaceChildren(h("p", { class: "wb-error" }, icon("alert"), h("span", { text: String(err.message || err) })),
         h("button", { type: "button", class: "btn btn-quiet", text: w.close, onclick: () => this.close() })); // prettier-ignore
@@ -1005,6 +1008,7 @@ class Viewer {
   // -- changes: every one is a patch (the formula gate refuses an error), then a new version
   async commit(op, title = "", confirmed = false) {
     const w = this.w;
+    if (this.previewing) await this.endPreview(); // an edit lands on the real cells, never on a preview's
     try {
       const res = await (await call("apply", this.att, this.lang, { patch: { ops: [op], origin: "user", ...(title ? { title } : {}) },
         sheet: this.sheet.name, r0: 1, r1: 160, confirmed })).json(); // prettier-ignore
@@ -1029,6 +1033,7 @@ class Viewer {
     const w = this.w;
     this.previewing = false;
     this.render(res, opts);
+    this.assist?.syncCards?.(); // a new version: the panel's older cards lose « Annuler »
     const msg = fill(w.saved, { n: res.version, title: res.lines?.[0] || res.patch?.title || "" });
     this.live.textContent = msg;
     announce(msg);
@@ -1045,6 +1050,7 @@ class Viewer {
     const want = res.window?.sheet || this.sheet.name;
     this.sheet = this.sheets.find((s) => s.name === want) || this.sheets[0];
     if (!this.previewing) {
+      this.banner.hidden = true; // the real state again: no « Aperçu » banner over it
       // a preview is drawn, never counted: the versions stay the applied ones
       this.version = res.version;
       this.versions = res.versions || this.versions;
@@ -1087,6 +1093,7 @@ class Viewer {
     const sheet = at?.sheet || chartSheet || this.sheet.name;
     const d = await (await call("open", this.att, this.lang, { sheet, r0: 1, r1: 160 })).json();
     this.previewing = false;
+    this.banner.hidden = true;
     this.load(d);
     this.changed = changed ? new Set(changed.filter((x) => x[0] === this.sheet.name).map((x) => `${x[1]}:${x[2]}`)) : null;
     this.build();
@@ -1096,6 +1103,7 @@ class Viewer {
     else if (ref) this.select(ref, false, true);
     else this.keepSelection(sel, keep, was);
     if (chartSheet && chartSheet === this.sheet.name) this.revealChart();
+    this.assist?.syncCards?.();
     this.refocus();
   }
 

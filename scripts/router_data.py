@@ -876,4 +876,11 @@ WORKBOOK_SCOPED = [
     ("s_words_win", "mets la colonne CA en euros", "Ventes!B4:B6", "edit", {"ops": {"number_format"}, "range": "Ventes!F4"}),
     ("s_none_thanks", "merci", "Ventes!B4:D15", "none", {}),
     ("s_none_mail", "écris un mail à Paul", "Ventes!B4:D15", "none", {}),
+    # both directions of a fix asked from the panel: « ici » with nothing fixable there changes nothing (never the
+    # whole workbook instead); a next step « Corriger les 11 points restants » or « corrige tout » is the workbook
+    ("s_fix_here_none", "corrige les erreurs ici", "Ventes!B4:C10", "audit", {"nofix": True}),
+    ("s_fix_rest", "Corriger les 11 points restants", "Ventes!F4:F10", "edit", {"ops": {"set_formula"}, "wide": True}),
+    ("s_fix_all_en", "fix all the errors", "Ventes!F4:F10", "edit", {"ops": {"set_formula"}, "wide": True}),
+    # a chart of the rows as they are: never titled « par Produit » (it is not a total by product)
+    ("s_chart_title", "fais un graphique", "Ventes!B4:D15", "edit", {"ops": {"add_chart"}, "title_not": " par "}),
 ]  # fmt: skip

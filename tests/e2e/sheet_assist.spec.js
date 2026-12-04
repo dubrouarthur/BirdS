@@ -138,8 +138,10 @@ async function axe(page, problems, name, label) {
     // ---- « mets en euros » on prices already in euros: nothing to change, no empty version
     await selectRange(page, { r: 4, c: 5 }, { r: 15, c: 5 });
     let msg = await ask(page, "mets en euros");
-    const same = await msg.locator(".wb-as-same").innerText().catch(() => "");
-    if (!/Rien à changer/.test(same)) problems.push(`${name}: « mets en euros » on euros reads « ${same} »`);
+    // said once: by the answer, or by the card's line when the answer does not say it
+    const same = await msg.innerText().catch(() => "");
+    const times = (same.match(/Rien à changer/g) || []).length;
+    if (times !== 1) problems.push(`${name}: « mets en euros » on euros: « Rien à changer » said ${times} times (« ${same.slice(0, 120)} »)`);
     if ((await dlg.locator(".wb-vtop .wb-ver").innerText()) !== "v1") problems.push(`${name}: a version made for nothing`);
 
     // ---- « nettoie ça » on A4:D15: applied, cells marked, counted, the receipt's energy, then « Annuler ». The demo
@@ -170,6 +172,22 @@ async function axe(page, problems, name, label) {
     await page.waitForFunction(() => document.querySelector(".wb-viewer .wb-vtop .wb-ver")?.textContent === "v1", null, { timeout: 15000 })
       .catch(() => problems.push(`${name}: « Annuler » did not go back to v1`));
     if (await dlg.locator(".wb-c.is-wbchanged").count()) problems.push(`${name}: cells still marked after « Annuler »`);
+    await page.waitForTimeout(300);
+    const onRedo = await page.evaluate(() => document.activeElement?.closest?.(".wb-assist") && document.activeElement.textContent);
+    if (!/Rétablir/.test(onRedo || "")) problems.push(`${name}: after « Annuler » the focus is on « ${onRedo} », not « Rétablir »`);
+    // the undo is kept with the file: the panel and the conversation drawn again never put v2 back
+    await page.keyboard.press("Control+i");
+    await page.waitForTimeout(200);
+    await page.keyboard.press("Control+i");
+    await page.waitForTimeout(400);
+    if ((await dlg.locator(".wb-vtop .wb-ver").innerText()) !== "v1") problems.push(`${name}: v2 came back after a redraw`);
+    const undoneCard = panel.locator(".wb-as-msg.is-bird").last();
+    if (!(await undoneCard.locator(".wb-btn", { hasText: "Rétablir" }).count())) problems.push(`${name}: the undone card lost « Rétablir »`);
+    const logLen = await page.evaluate(() => {
+      const c = JSON.parse(localStorage.getItem(`bird.conv.${localStorage.getItem("bird.current")}`) || "null");
+      return c ? (c.attachments || []).map((a) => [(a.wb?.patches || []).length, (a.wb?.undone || []).length]) : null;
+    });
+    if (logLen && !logLen.some(([n, u]) => n === 0 && u === 1)) problems.push(`${name}: stored log after undo ${JSON.stringify(logLen)}`);
 
     // ---- a calculated column (the suggestion starts the request, the person finishes it)
     await selectRange(page, { r: 4, c: 6 }, { r: 15, c: 6 });
@@ -198,6 +216,14 @@ async function axe(page, problems, name, label) {
       await page.waitForFunction(() => document.querySelector(".wb-viewer .wb-vtop .wb-ver")?.textContent === "v3", null, { timeout: 15000 })
         .catch(() => problems.push(`${name}: « Appliquer » did not make v3`));
       if (await dlg.locator(".wb-preview:not([hidden])").count()) problems.push(`${name}: preview banner left after applying`);
+      await page.waitForTimeout(300);
+      const onUndo = await page.evaluate(() => document.activeElement?.closest?.(".wb-assist") && document.activeElement.textContent);
+      if (!/Annuler/.test(onUndo || "")) problems.push(`${name}: after « Appliquer » the focus is on « ${onUndo} »`);
+      if (phone && !(await panel.evaluate((p) => p.classList.contains("is-peek")))) problems.push(`${name}: the sheet did not lower after « Appliquer »`);
+      await page.screenshot({ path: path.join(OUT, `sa-confirmed-${name}.png`) });
+      // only the last version offers « Annuler »: the card of v2 no longer does
+      const undos = await panel.locator(".wb-as-change .wb-btn", { hasText: "Annuler" }).count();
+      if (undos !== 1) problems.push(`${name}: ${undos} « Annuler » in the panel after v3`);
     }
 
     // ---- a chart on the sheet, from the selection's suggestion
@@ -226,7 +252,10 @@ async function axe(page, problems, name, label) {
     // ---- a formula explained inline
     await selectRange(page, { r: 5, c: 7 }, { r: 5, c: 7 }); // G5
     const ex = panel.locator('.wb-as-sug[data-sugg="explain"]');
-    if (!(await ex.count())) problems.push(`${name}: no « Expliquer cette formule » on G5`);
+    if (!(await ex.count())) {
+      problems.push(`${name}: no « Expliquer cette formule » on G5 (chip « ${await panel.locator(".wb-as-chip").innerText().catch(() => "")} », ${JSON.stringify(await panel.locator(".wb-as-sug").allInnerTexts())})`);
+      await page.screenshot({ path: path.join(OUT, `sa-explain-missing-${name}.png`) });
+    }
     else {
       await ex.click();
       await page.waitForFunction(() => !document.querySelector('.wb-assist .wb-as-msg.is-bird[aria-busy="true"]'), null, { timeout: 60000 });

@@ -1040,7 +1040,8 @@ def op_sort_range(state, op, touched):
         out = []
         for c, desc in keys:
             v = book.value(g.sheet, r, c)
-            out.append((v is None, _SortKey(v, desc)))
+            # as Excel: errors after the values, blanks last, in both orders
+            out.append((v is None, isinstance(v, V.XLError), _SortKey(v, desc)))
         return out
 
     order = sorted(rows, key=key_for)

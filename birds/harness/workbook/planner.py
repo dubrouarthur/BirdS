@@ -342,6 +342,12 @@ _EXPLAIN_HERE = re.compile(r"\b(explique[rz]?|explain|que fait|que calcule|what 
 _CHART = re.compile(r"\b(graphiques?|graph|charts?|diagrammes?|courbes?|camemberts?|histogrammes?|plot)\b")
 _CLEAN = re.compile(r"\b(nettoie[rz]?|nettoyer|nettoyage|clean(?:\s+up)?|tidy)\b")
 _ERRORS_HERE = re.compile(r"\b(erreurs?|errors?|problemes?|issues?|anomalies?|incoherences?)\b")
+# the words that point at the selection (« ici », « ça », « cette sélection », « here », « this ») and those that ask
+# for the whole workbook (« tout », « all », « les 11 points »): only the first narrow a fix to the selection
+_HERE = re.compile(r"\b(ici|ca|cela|ceci|cette (?:plage|zone|colonne|ligne)|ces (?:cellules|lignes|colonnes)|"
+                   r"selection|selectionnee?s?|here|this|these|selected)\b")  # fmt: skip
+_EVERYWHERE = re.compile(r"\b(tout|toutes|tous|all|every|classeur|fichier|workbook|file|restants?|remaining)\b|\b\d+ "
+                         r"(?:points?|erreurs?|errors?|issues?)\b")  # fmt: skip
 _ANALYSE = re.compile(r"\b(analyse[rz]?|analyze|analysis|resume[rz]?|summari[sz]e|statistiques?|stats)\b")
 
 
@@ -394,7 +400,7 @@ def selection_line(state, selection) -> str:
     if a is None:
         return ""
     g = _scope_region(state, a)
-    heads = [f"{ci.letter} {ci.header}" for ci in (g.columns if g else []) if a.c0 <= ci.c <= a.c1][:8]
+    heads = [f"{ci.letter} {ci.header[:40]}" for ci in (g.columns if g else []) if a.c0 <= ci.c <= a.c1][:8]
     return a.text() + (f" ({', '.join(heads)})" if heads else "")
 
 
@@ -425,7 +431,12 @@ def _scoped_rules(state, t: str, a, findings: list[dict], lang: str) -> dict | N
                 kind = "line" if re.search(r"\b(courbe|line|evolution)\b", t) else "pie" if re.search(
                     r"\b(camembert|pie|secteurs?|parts?)\b", t) else "bar"  # fmt: skip
                 data = Area(g.sheet, r0, first.c, r1, rest[-1].c).text()
-                title = ", ".join(c.header for c in nums[:2]) + (" par " if lang != "en" else " by ") + first.header
+                # the rows as they are, one bar per row (never a total by label): the title says which rows, not
+                # « par Produit », which would read as a grouped sum
+                d0 = r0 + 1 if r0 == g.header else r0
+                rows_ = (f"lignes {d0}-{r1}" if lang != "en" else f"rows {d0}-{r1}") if r1 > d0 else (
+                    f"ligne {d0}" if lang != "en" else f"row {d0}")  # fmt: skip
+                title = ", ".join(c.header[:40] for c in nums[:2]) + f" ({rows_})"
                 return _plan("edit", patch={"title": "Graphique" if lang != "en" else "Chart", "ops": [
                     {"op": "add_chart", "data": data, "type": kind, "title": title[:80]}]})  # fmt: skip
     if _CLEAN.search(t):
@@ -496,9 +507,13 @@ def rule_plan(state, words: str, findings: list[dict], lang: str = "fr", selecti
     if _FIX_ALL.search(t) or scope is not None and re.search(r"\b(corrige[rz]?|repare[rz]?|fix|repair)\b", t) and \
             _ERRORS_HERE.search(t):  # fmt: skip
         fixable = [f for f in findings if f["fixable"] and f["code"] != "DUP"]
-        if scope is not None:  # « corrige les erreurs ici »: the points inside the selection, when it holds some
+        if scope is not None and _HERE.search(t) and not _EVERYWHERE.search(t):
+            # « corrige les erreurs ici »: the points inside the selection only; none there, nothing changes (never
+            # the whole workbook in its place). « Corriger les 11 points restants », « tout corriger »: the workbook
             inside = [f for f in fixable if f["sheet"] == scope.sheet and any(scope.contains(r, c) for r, c in f["cells"])]
-            fixable = inside or fixable
+            if not inside:
+                return _plan("audit", chart="none", nofix=scope.text())
+            fixable = inside
         if fixable:
             ops_fix = [{"op": "fix", "finding": f["id"]} for f in fixable][:20]
             return _plan("edit", patch={"title": "Corrections", "ops": ops_fix})
@@ -608,8 +623,11 @@ def _measure_in(g, t: str):
 
 
 def _plan(intent: str, **kw) -> dict:
-    return {"intent": intent, "query": kw.get("query"), "patch": kw.get("patch"), "explain": kw.get("explain"),
-            "chart": kw.get("chart", "auto")}  # fmt: skip
+    out = {"intent": intent, "query": kw.get("query"), "patch": kw.get("patch"), "explain": kw.get("explain"),
+           "chart": kw.get("chart", "auto")}  # fmt: skip
+    if kw.get("nofix"):
+        out["nofix"] = kw["nofix"]  # a fix asked on the selection, with nothing fixable in it: nothing changes
+    return out
 
 
 # ---------------------------------------------------------------- the decision
@@ -629,6 +647,8 @@ def decide(llm, tok, state, words: str, findings: list[dict], *, lang: str = "fr
         base_checked, why = check(state, base)
         if why:
             log.info("rule plan refused: %s", why)
+        elif base.get("nofix"):
+            base_checked["nofix"] = base["nofix"]  # « rien à corriger dans la sélection »: kept past the schema
     meta: dict = {"mode": mode, "structured": structured or "prompt", "hint": bool(base),
                   **({"scoped": True} if scope is not None else {})}  # fmt: skip
     if mode == "rules" or llm is None:

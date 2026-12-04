@@ -71,12 +71,24 @@ l'améliore et le rend en nouvelle version téléchargeable — son propre class
   par le même patch validé et le même journal : version « v3 », nombre de cellules modifiées (marquées sur la
   grille, qui deviennent la sélection), « Voir », « Annuler » / « Rétablir » ; une suppression demande l'accord
   avec « Aperçu » (le patch rejoué en `dry_run`, rien n'est gardé côté serveur), « Appliquer », « Ignorer ». Une
-  demande sans effet (« mets en euros » sur des euros) ne crée pas de version vide : « Rien à changer ». Les
+  demande sans effet (« mets en euros » sur des euros) ne crée pas de version vide : « Rien à changer ». Une
+  correction ne dépasse jamais la demande : « corrige les erreurs ici » ne touche que la sélection (aucun point
+  corrigeable dedans : « Aucun point corrigeable dans B4:C10 », rien n'est modifié), « Corriger les 11 points
+  restants » ou « corrige tout » portent sur le classeur (les suites proposées par Bird partent sans la plage).
+  Une version annulée le reste (identifiants des patchs annulés gardés avec le fichier : la carte redessinée, un
+  rechargement ou une version restaurée ne la remettent jamais ; seul « Rétablir » le fait) ; « Annuler » n'est
+  offert que sur la dernière version. Un aperçu se termine dès qu'on modifie une cellule, et « Appliquer » rejoue
+  le `dry_run` s'il ne suit plus le journal. Les
   graphiques du fichier et ceux ajoutés sont dessinés sur la feuille, à leur ancre, avec les valeurs lues par le
   moteur (jamais deux graphiques l'un sur l'autre) ; une formule est expliquée dans le panneau, ses antécédents
   en chasse fixe. Ligne d'énergie discrète sous chaque réponse quand le reçu en porte une, « Réessayer » en cas
   d'erreur. Clavier : Ctrl/⌘+I ouvre / ferme, F6 passe de la grille au panneau, Échap ferme le panneau seul ;
-  annonces `aria-live` ; largeur réglable (300-560 px, clavier et souris).
+  le journal du panneau n'est pas une région live (la réponse est lue une fois, terminée, par `aria-live`) ; le
+  focus reste sur l'action redessinée (« Annuler » après « Appliquer », « Rétablir » après « Annuler ») ; largeur
+  réglable (300-560 px, clavier et souris). Téléphone : feuille du bas à 46 % de la hauteur, abaissée à 34 % après
+  un aperçu ou un changement (la grille montre ce qui change), bandeau d'aperçu en haut de la grille. Un graphique
+  des lignes sélectionnées s'intitule « Qté (lignes 4-15) », jamais « par Produit » (une barre par ligne, pas un
+  total). Le tri place les erreurs après les valeurs, les vides en dernier, dans les deux sens (comme Excel).
 - **Accueil** : « Tableur » dans « Commencer par » et « / » ; la demande attend dans la zone de saisie et le
   sélecteur de fichier s'ouvre. Les fiches de données d'un Excel ou CSV offrent « Ouvrir comme classeur ».
 

@@ -193,3 +193,37 @@ def test_panel_training_examples_carry_the_selection_and_valid_targets():
             _, why = P.check(state(), t)
             assert not why, (e["ask"], why)
     assert all(json.loads(e["target"])["intent"] == "none" for e in ex if e["ask"] in ("merci", "thanks"))
+
+
+def test_a_fix_from_the_panel_never_reaches_past_what_was_asked():
+    # « ici » with nothing fixable in the selection: nothing changes (never the whole workbook in its place)
+    st = state()
+    got = P.decide(None, None, st, "corrige les erreurs ici", A.run(st.book, st.map), mode="rules",
+                   selection={"sheet": "Ventes", "range": "B4:C10"})  # fmt: skip
+    assert got.plan["intent"] == "audit" and got.plan["patch"] is None and got.plan["nofix"] == "Ventes!B4:C10"
+    sel = {"classeur_ventes.xlsx": {"sheet": "Ventes", "range": "B4:C10"}}
+    got = hooks.prepare(DATA, ["classeur_ventes.xlsx"], "corrige les erreurs ici", mode="rules", selection=sel)
+    assert got.card["nofix"] == "Ventes!B4:C10" and "patch" not in got.card and got.card["version"] == 1
+    assert got.text.startswith("Aucun point corrigeable dans Ventes!B4:C10")
+    # a next step « Corriger les 11 points restants », « fix all »: the workbook, never cut down to the selection
+    for ask in ("Corriger les 11 points restants", "fix all the errors", "corrige tout"):
+        ops = _rules(ask, "F4:F10")["patch"]["ops"]
+        assert any(not o["range"].startswith("Ventes!F") for o in ops), ask
+    # « ici » with points inside: only those
+    assert all(o["range"].startswith("Ventes!F") for o in _rules("corrige les erreurs ici", "F4:F16")["patch"]["ops"])
+
+
+def test_a_chart_of_the_selected_rows_is_not_titled_as_a_total_by_label():
+    op = _rules("fais un graphique", "B4:D15")["patch"]["ops"][0]
+    assert op["title"] == "Qté (lignes 4-15)" and " par " not in op["title"]
+    st = state()
+    p = P.rule_plan(st, "make a chart", A.run(st.book, st.map, "en"), "en", selection={"sheet": "Ventes", "range": "B4:D15"})
+    assert p["patch"]["ops"][0]["title"] == "Qté (rows 4-15)"
+
+
+def test_selection_line_caps_each_header():
+    st = state()
+    g = st.map.main_region()
+    g.columns[1].header = "x" * 300  # a cell's text: never more than 40 characters in the planner's line
+    line = P.selection_line(st, {"sheet": "Ventes", "range": "B4:D15"})
+    assert "x" * 40 in line and "x" * 41 not in line

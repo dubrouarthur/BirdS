@@ -838,7 +838,9 @@ def test_static_payload_budget():
     # turns.js card, downKey in core.js, i18n.js): measured 3291137
     # the Bird panel inside the workbook (04/12/2026, feat/sheet-chat: sheet-assist.js, loaded only when « Demander à
     # Bird » is clicked, the panel's styles in workbook.css, the charts drawn on the sheet): measured 3354528
-    assert total < 3358000, f"static payload is {total} bytes"
+    # its review pass (undo kept with the file, focus kept, the phone's lowered sheet, the panel's own refusals in
+    # FR/EN, « bubble-scope » moved to app.css): measured 3363511
+    assert total < 3367000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

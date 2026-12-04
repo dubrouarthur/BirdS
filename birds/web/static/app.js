@@ -3403,14 +3403,14 @@ function send(text, opts = {}) {
       upd.beforeSend(content, state.conv.turns.length ? state.conv.id : ""))
     return;
   const conv = state.conv;
-  const edited = !!state.editing;
+  const edited = !!state.editing && !scope;
   const prev = conv.turns[conv.turns.length - 1];
   if (prev?.status === "plan" && prev.crewPlan) {
     prev.crewPlan.status = "declined"; // a new message instead of « Lancer »: the plan is set aside
     prev.status = "done";
     prev.crewNote = t("agent.plan.declined");
   }
-  if (state.editing) {
+  if (edited) {
     while (
       conv.turns.length &&
       conv.turns[conv.turns.length - 1].role !== "user"
@@ -3422,7 +3422,8 @@ function send(text, opts = {}) {
   if (!conv.turns.length) conv.title = autoTitle(content);
   const turn = newAssistantTurn();
   if (opts.agent) turn.agent = opts.agent; // « Envoyer en mode simple »
-  const newDocs = conv.attachments.filter((a) => !a.sent && !a.lost);
+  // the files waiting in the message box go with the next message typed there, never with a panel's question
+  const newDocs = scope ? [] : conv.attachments.filter((a) => !a.sent && !a.lost);
   conv.turns.push(
     {
       role: "user",
@@ -4985,6 +4986,11 @@ async function init() {
     if (state.busy) return void (d.status = "busy");
     if (!state.online) return void (d.status = "offline");
     if (pendingConfirm()) return void (d.status = "confirm");
+    // a message being edited in the chat: the panel never cuts the conversation under it (nor takes its files)
+    if (state.editing) return void (d.status = "editing");
+    if (busyImages()) return void (d.status = "busy");
+    if ((state.conv.attachments || []).some((a) => a.lost)) return void (d.status = "lost");
+    if (activeMode() === "server" && quotaStop()) return void (d.status = "quota");
     const scope = { kind: "workbook", name: sc.name, sheet: sc.sheet, ...(sc.range ? { range: sc.range } : {}) };
     const before = state.conv.turns.length;
     send(text, { scope });

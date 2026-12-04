@@ -46,3 +46,25 @@ test("« Demander à Bird » opens the panel, the workbook stays open", () => {
   // Escape closes the panel only, never the workbook
   assert.match(SA, /e\.stopPropagation\(\); \/\/ the panel closes, never the workbook/);
 });
+
+test("a panel question never cuts a message being edited, nor takes the files waiting in the message box", () => {
+  assert.match(APP, /if \(state\.editing\) return void \(d\.status = "editing"\);/);
+  assert.match(APP, /const edited = !!state\.editing && !scope;/);
+  assert.match(APP, /const newDocs = scope \? \[\] : conv\.attachments\.filter/);
+  assert.match(APP, /return void \(d\.status = "quota"\)/);
+  assert.match(APP, /return void \(d\.status = "lost"\)/);
+});
+
+test("the panel: next steps for the workbook, a retry on its first range, a quiet log, undo read from the log", () => {
+  assert.match(SA, /this\.send\(n\.ask \|\| n\.label, \{ scoped: false \}\)/);
+  assert.match(SA, /this\.send\(asked, \{ scope: u\.scope \}\)/);
+  assert.match(SA, /role: "log", "aria-live": "off"/);
+  assert.match(SA, /old\.replaceChildren\(\.\.\.el\.childNodes\)/); // the streaming article is renewed in place
+  assert.match(SA, /K\.patchState\(this\.v\.att, p\.id, card\.version\)/);
+  assert.match(SA, /\{ redo: true \}/);
+  assert.match(WB, /undone: !!att && K\.patchState\(att, p\.id, card\.version\) === "undone"/);
+  // a preview gone stale is run again; an edit ends a preview first; the banner never stays over the real cells
+  assert.match(SA, /this\.previewRes\.version === K\.logOf\(this\.v\.att\)\.length \+ 2/);
+  assert.match(WB, /if \(this\.previewing\) await this\.endPreview\(\);/);
+  assert.match(WB, /this\.banner\.hidden = true; \/\/ the real state again/);
+});

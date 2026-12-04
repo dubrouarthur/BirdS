@@ -51,16 +51,19 @@ export class SheetAssist {
     this.useSel = true; // the chip's ×: the whole workbook instead of the selection
     this.live = new Set(); // the answers asked from this panel while it is open: their changes reach the grid
     this.adopted = new Set();
-    this.undone = new Set();
     this.drawn = new Map(); // turn id -> its article (redrawn in place while it streams)
     this.onTurn = (e) => this.turnChanged(e.detail?.turn);
+    this.unpeek = () => this.root.classList.remove("is-peek"); // the person works again: the sheet grows back
+    this.onGrid = (e) => e.target?.closest?.(".wb-grid") && this.unpeek(); // the grid is drawn again on each version
     this.build();
   }
 
   // ---------------------------------------------------------------- layout
   build() {
     const a = this.a;
-    this.log = h("div", { class: "wb-as-log", role: "log", "aria-label": a.panel, tabindex: "-1" });
+    // a log, never a live region: the answer grows frame by frame and a redraw rebuilds the history; what a screen
+    // reader hears is said once, through `tell` (the end of a turn, a change applied or undone)
+    this.log = h("div", { class: "wb-as-log", role: "log", "aria-live": "off", "aria-label": a.panel, tabindex: "-1" });
     this.empty = h("div", { class: "wb-as-empty" },
       h("span", { class: "wb-as-mark", "aria-hidden": "true" }, icon("spark")),
       h("p", { text: a.empty }),
@@ -70,6 +73,7 @@ export class SheetAssist {
     this.input = h("textarea", { class: "wb-as-input", rows: "1", "aria-label": a.placeholder, placeholder: a.placeholder,
       maxlength: "2000", spellcheck: "true" }); // prettier-ignore
     this.input.addEventListener("input", () => this.autosize());
+    this.input.addEventListener("focus", () => this.unpeek());
     this.input.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
         e.preventDefault();
@@ -143,12 +147,16 @@ export class SheetAssist {
   }
 
   setCollapsed(on) {
+    this.unpeek();
     this.root.classList.toggle("is-collapsed", on);
     this.grab.setAttribute("aria-expanded", String(!on));
   }
 
   mount() {
     document.addEventListener("bird:turn", this.onTurn);
+    this.v.dialog.addEventListener("pointerdown", this.onGrid, true);
+    this.v.dialog.addEventListener("keydown", this.onGrid, true);
+    requestAnimationFrame(() => this.resizer.setAttribute("aria-valuenow", String(Math.round(this.width()))));
     this.redraw();
     this.selectionChanged();
     this.syncBusy();
@@ -156,6 +164,8 @@ export class SheetAssist {
 
   unmount() {
     document.removeEventListener("bird:turn", this.onTurn);
+    this.v.dialog.removeEventListener("pointerdown", this.onGrid, true);
+    this.v.dialog.removeEventListener("keydown", this.onGrid, true);
   }
 
   focus() {
@@ -215,10 +225,13 @@ export class SheetAssist {
     }
   }
 
-  send(text) {
-    const chip = this.useSel ? this.chip : null;
-    const sheet = this.ctx?.sheet || this.v.sheet?.name;
-    const detail = { text, scope: { kind: "workbook", name: this.name, sheet, ...(chip ? { range: chip.range } : {}) } };
+  /** `scoped`: false for a next step of the harness (« Corriger les 11 points restants »: the workbook, never cut to the
+   * selection); `scope`: the scope a turn was first asked with (« Réessayer »). */
+  send(text, { scoped = true, scope = null } = {}) {
+    const chip = scoped && this.useSel ? this.chip : null;
+    const sheet = scope?.sheet || this.ctx?.sheet || this.v.sheet?.name;
+    const range = scope ? scope.range : chip?.range;
+    const detail = { text, scope: { kind: "workbook", name: this.name, sheet, ...(range ? { range } : {}) } };
     document.dispatchEvent(new CustomEvent("bird:send-scoped", { detail }));
     const a = this.a;
     if (detail.status === "sent" || detail.status === "queued") {
@@ -229,7 +242,7 @@ export class SheetAssist {
       this.syncBusy(true);
       return true;
     }
-    const why = { busy: a.busy, offline: a.offline, confirm: a.confirmWait }[detail.status] || a.refused;
+    const why = { busy: a.busy, offline: a.offline, confirm: a.confirmWait, editing: a.editing, lost: a.lost, quota: a.quota }[detail.status] || a.refused;
     this.note.textContent = why;
     return false;
   }
@@ -275,12 +288,20 @@ export class SheetAssist {
     if (!(u?.scope?.kind === "workbook" && u.scope.name === this.name)) return;
     const old = this.drawn.get(turn.id);
     if (!old) return this.redraw();
-    const el = this.turnNode(turn);
-    old.replaceWith(el);
-    this.drawn.set(turn.id, el);
-    if (turn.status !== "running") this.syncBusy(false);
     const near = this.log.scrollHeight - this.log.scrollTop - this.log.clientHeight < 120;
+    const was = old.getAttribute("aria-busy") === "true";
+    const el = this.turnNode(turn);
+    // the same article, its content renewed (never a new node in the log while it streams)
+    old.className = el.className;
+    old.setAttribute("aria-busy", el.getAttribute("aria-busy"));
+    old.replaceChildren(...el.childNodes);
+    const done = turn.status !== "running";
+    if (done) this.syncBusy(false);
     if (near || this.live.has(turn.id)) this.scrollEnd(); // an answer asked here stays in view as it grows
+    if (done && was && this.live.has(turn.id) && !K.cardOf(turn)?.patch?.applied) {
+      const said = old.querySelector(".wb-as-md")?.textContent?.trim() || "";
+      if (said) this.tell(said.slice(0, 300)); // the answer read once, when it is complete
+    }
     this.adopt(turn);
   }
 
@@ -307,16 +328,14 @@ export class SheetAssist {
       md.innerHTML = renderMarkdown(running ? stabilize(text) : text); // escaped by the renderer (markdown.js)
       kids.push(md);
     }
-    if (card) {
-      const turns = state.conv?.turns || [];
-      kids.push(this.cardNode(card, turns[turns.indexOf(t) - 1]?.scope || null, t.id));
-    }
+    const turns = state.conv?.turns || [];
+    const u = turns[turns.indexOf(t) - 1];
+    if (card) kids.push(this.cardNode(card, u?.scope || null, t.id, text));
     if (t.status === "error") {
-      // the same question again, on the selection as it is now (the question stays in the history as asked)
-      const turns = state.conv?.turns || [];
-      const asked = turns[turns.indexOf(t) - 1]?.content || "";
+      // the same question again, on the range it was asked about (not the selection as it is now)
+      const asked = u?.content || "";
       kids.push(h("p", { class: "wb-as-error" }, icon("alert"), h("span", { text: a.error }),
-        asked ? h("button", { type: "button", class: "btn btn-quiet wb-btn wb-as-retry", onclick: () => this.send(asked) },
+        asked ? h("button", { type: "button", class: "btn btn-quiet wb-btn wb-as-retry", onclick: () => this.send(asked, { scope: u.scope }) },
           icon("retry"), h("span", { text: a.retry })) : null)); // prettier-ignore
     }
     if (t.status === "stopped") kids.push(h("p", { class: "wb-as-small", text: a.stopped }));
@@ -324,7 +343,7 @@ export class SheetAssist {
       const next = (card?.next || []).slice(0, 3);
       if (next.length)
         kids.push(h("div", { class: "wb-as-next", role: "group", "aria-label": a.next },
-          next.map((n) => h("button", { type: "button", class: "wb-as-sug", text: n.label, onclick: () => this.send(n.ask || n.label) })))); // prettier-ignore
+          next.map((n) => h("button", { type: "button", class: "wb-as-sug", text: n.label, onclick: () => this.send(n.ask || n.label, { scoped: false }) })))); // prettier-ignore
       if (hasEnergy(t.usage))
         kids.push(h("p", { class: "wb-as-energy", title: a.energy }, icon("leaf"),
           h("span", { text: fmtEnergy(t.usage.energy_wh, t.usage.energy_kind) }))); // prettier-ignore
@@ -334,12 +353,14 @@ export class SheetAssist {
   }
 
   // ---------------------------------------------------------------- the harness's card, compact
-  cardNode(card, scope, tid = "") {
+  cardNode(card, scope, tid = "", said = "") {
     const parts = [];
     if (card.error)
       parts.push(h("p", { class: "wb-as-error" }, icon("alert"), h("span", { text: fill(this.w.refused, { why: card.error }) })));
-    if (card.unchanged)
-      parts.push(h("p", { class: "wb-as-small wb-as-same" }, icon("check"), h("span", { text: fill(this.w.unchanged, { where: card.unchanged }) })));
+    // « Rien à changer », « Aucun point corrigeable »: once, when the answer does not already say it
+    const same = card.unchanged ? fill(this.w.unchanged, { where: card.unchanged }) : card.nofix ? fill(this.w.nofix, { where: card.nofix }) : "";
+    if (same && !said.includes(card.unchanged || card.nofix))
+      parts.push(h("p", { class: "wb-as-small wb-as-same" }, icon("check"), h("span", { text: same })));
     if (card.patch?.applied) parts.push(this.appliedNode(card));
     else if (card.patch?.confirm) {
       const done = settled.get(tid);
@@ -348,7 +369,7 @@ export class SheetAssist {
     }
     if (card.explain) parts.push(this.explainNode(card));
     if (card.query) parts.push(this.queryNode(card));
-    if (card.intent === "audit") parts.push(this.auditNode(card, scope));
+    if (card.intent === "audit" && !card.nofix) parts.push(this.auditNode(card, scope));
     return h("div", { class: "wb-as-card" }, parts);
   }
 
@@ -361,21 +382,25 @@ export class SheetAssist {
   appliedNode(card) {
     const a = this.a;
     const p = card.patch;
-    const key = `${p.id}:${card.version}`;
     const chart = (p.ops?.ops || []).find((o) => o.op === "add_chart");
     const lines = (p.lines || []).slice(0, SHOW_LINES);
-    const box = h("div", { class: "wb-as-change" });
+    const box = h("div", { class: "wb-as-change", "data-patch": p.id });
     const draw = () => {
-      const undone = this.undone.has(key);
+      // read from the file's log (kept with the file): « Annuler » for its last version only, « Rétablir » for one
+      // undone that would be the next version again; an older version goes back through the versions menu
+      const now = K.patchState(this.v.att, p.id, card.version);
+      const undone = now === "undone";
       const head = h("p", { class: "wb-as-ver" },
         h("span", { class: `wb-chip wb-ver${undone ? " is-wboff" : ""}`, text: fill(this.w.version, { n: card.version }) }),
         h("strong", { text: chart && !K.diffCount(p.diff) ? fill(a.chart, { sheet: opSheet(p.ops, this.v.sheet?.name) }) : this.countText(p.diff) })); // prettier-ignore
       const list = h("ul", { class: "wb-as-lines" }, lines.map((x) => h("li", null, icon("check"), h("span", { text: x }))));
       const show = h("button", { type: "button", class: "btn btn-quiet wb-btn", onclick: () => this.v.showChange(p.diff, chart && opSheet(p.ops)) },
         icon("eye"), h("span", { text: a.show })); // prettier-ignore
-      const undo = h("button", { type: "button", class: "btn btn-quiet wb-btn", onclick: () => this.undo(card, key) },
-        icon(undone ? "retry" : "back"), h("span", { text: undone ? this.w.redo : a.undo })); // prettier-ignore
-      box.replaceChildren(head, list, h("div", { class: "wb-row" }, undone ? null : show, undo));
+      const undo = now === "last" || undone
+        ? h("button", { type: "button", class: "btn btn-quiet wb-btn", "data-act": "undo", onclick: () => this.undo(card) },
+          icon(undone ? "retry" : "back"), h("span", { text: undone ? this.w.redo : a.undo }))
+        : null; // prettier-ignore
+      box.replaceChildren(head, list, h("div", { class: "wb-row" }, undone || now === "out" ? null : show, undo));
     };
     draw();
     box._redraw = draw;
@@ -397,6 +422,7 @@ export class SheetAssist {
         this.previewRes._for = p.id;
         box.querySelector(".wb-as-count")?.remove();
         preview.after(h("span", { class: "wb-as-count", text: this.countText(this.previewRes.diff) }));
+        this.collapsePeek(box);
       } catch (err) {
         toast(fill(this.w.refused, { why: err.message }), "error");
       } finally {
@@ -406,7 +432,9 @@ export class SheetAssist {
     apply.addEventListener("click", async () => {
       lock(true);
       try {
-        const res = this.previewRes?._for === p.id ? this.previewRes : await this.v.previewPatch(p.ops, { show: false });
+        // the dry run of « Aperçu » when it still follows the file's log (no edit, undo or change since), else again
+        const fresh = this.previewRes?._for === p.id && this.previewRes.version === K.logOf(this.v.att).length + 2;
+        const res = fresh ? this.previewRes : await this.v.previewPatch(p.ops, { show: false });
         this.previewRes = null;
         if (!K.appendPatch(this.v.att, res.patch, res.version)) throw new Error(this.w.fileGone);
         this.v.saveLog();
@@ -414,7 +442,10 @@ export class SheetAssist {
         const applied = { ...card, version: res.version, patch: { ...p, applied: true, confirm: null, id: res.patch.id,
           ops: res.patch, lines: res.lines, diff: res.diff }, next: res.next }; // prettier-ignore
         if (tid) settled.set(tid, applied);
-        box.replaceWith(this.appliedNode(applied));
+        const node = this.appliedNode(applied);
+        box.replaceWith(node);
+        this.collapsePeek(node);
+        this.refocus(node); // the focus stays in the card, on its new « Annuler »
         this.tell(fill(a.applied, { n: res.version, what: this.countText(res.diff) }));
       } catch (err) {
         lock(false);
@@ -428,6 +459,7 @@ export class SheetAssist {
       }
       if (tid) settled.set(tid, "skipped");
       box.replaceChildren(h("p", { class: "wb-as-small", text: a.skipped }));
+      this.focus(); // the pressed button is gone: the message box
     });
     box.append(
       h("p", { class: "wb-as-ver" }, icon("alert"), h("strong", { text: a.confirm })),
@@ -495,28 +527,61 @@ export class SheetAssist {
     if (K.appendPatch(this.v.att, { ...p.ops, id: p.id }, card.version)) this.v.saveLog();
     const chart = (p.ops.ops || []).some((o) => o.op === "add_chart");
     await this.v.reload({ changed: p.diff?.changed, at: chart ? null : p.diff?.cells?.[0], chartSheet: chart ? opSheet(p.ops) : null });
+    const box = this.drawn.get(turn.id)?.querySelector(`[data-patch="${p.id}"]`);
+    box?._redraw?.(); // its « Annuler » follows the log
+    this.collapsePeek(box); // the card (count, Voir, Annuler) in view once the grid is drawn again
     this.tell(fill(this.a.applied, { n: card.version, what: chart && !K.diffCount(p.diff) ? fill(this.a.chart, { sheet: opSheet(p.ops) }) : this.countText(p.diff) }));
   }
 
-  async undo(card, key) {
+  async undo(card) {
     const p = card.patch;
     const a = this.a;
     const att = this.v.att;
-    if (this.undone.has(key)) {
-      if (!K.appendPatch(att, { ...p.ops, id: p.id }, card.version)) return toast(this.w.fileGone, "info");
-      this.undone.delete(key);
+    if (K.patchState(att, p.id, card.version) === "undone") {
+      if (!K.appendPatch(att, { ...p.ops, id: p.id }, card.version, { redo: true })) return toast(this.w.fileGone, "info");
       this.v.saveLog();
       await this.v.reload({ changed: p.diff?.changed });
       this.tell(fill(a.applied, { n: card.version, what: this.countText(p.diff) }));
     } else {
       // only the last version can be undone from here; an older one goes back through the versions menu
       if (!K.undoPatch(att, p.id)) return toast(fill(a.restore, { n: card.version - 1 }), "info");
-      this.undone.add(key);
       this.v.saveLog();
       await this.v.reload();
       this.tell(fill(a.undone, { n: card.version, m: card.version - 1 }));
     }
     this.redraw();
+    this.refocus(this.log.querySelector(`[data-patch="${p.id}"]`));
+  }
+
+  /** The cards' « Annuler » / « Rétablir » again from the log (after Ctrl+Z on the grid, a version restored). */
+  syncCards() {
+    for (const box of this.log.querySelectorAll("[data-patch]")) box._redraw?.();
+  }
+
+  /** The focus after a button it was on is drawn again: the same action in `box`, else the message box. */
+  refocus(box) {
+    const btn = box?.querySelector('[data-act="undo"]');
+    if (btn) btn.focus({ preventScroll: false });
+    else this.focus();
+  }
+
+  /** A phone: after a change or a preview, the bottom sheet goes down to a low height (its last card still in view,
+   * workbook.css « is-peek ») so the grid shows what changed; it grows back when the person types or drags it. */
+  collapsePeek(box = null) {
+    this.root.classList.add("is-peek");
+    if (box) this.reveal(box);
+    else this.scrollEnd();
+  }
+
+  /** The log scrolled to a card: its top, or its actions (the bottom: « Appliquer », « Annuler ») when the card is
+   * taller than the log. */
+  reveal(box) {
+    requestAnimationFrame(() => {
+      if (!box.isConnected) return;
+      const b = box.getBoundingClientRect();
+      const l = this.log.getBoundingClientRect();
+      this.log.scrollTop += b.height + 16 > l.height ? b.bottom - l.bottom + 8 : b.top - l.top - 8;
+    });
   }
 
   tell(msg) {
