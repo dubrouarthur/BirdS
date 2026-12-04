@@ -87,6 +87,7 @@ test("« Transformer en agent »: the name, the request as instructions, one sta
 test("the .json export carries the kept requests and an import merges them", () => {
   const mem = new Map();
   const store = {
+    get: (k) => (mem.has(k) ? mem.get(k) : null), // core.js's store has it: « Projets » read their list with it
     json: (k, d) => (mem.has(k) ? JSON.parse(mem.get(k)) : d),
     set: (k, v) => (v === null ? mem.delete(k) : mem.set(k, v), true),
   };

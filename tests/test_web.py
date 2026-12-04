@@ -888,6 +888,8 @@ def test_static_payload_budget():
     # « Projets », review fixes (04/12/2026: the consent before a project made signed out is sent, files in IndexedDB,
     # held projects said once, the epoch, the export from IndexedDB): measured 3373806
     # with « Projets » merged on top as well (merge/next3, 04/12/2026): measured 3708395
+    # « Projets » loaded right after the first screen (import(), test_lot3: 45 eager modules), merge/next3: measured
+    # 3709600
     assert total < 3710000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
