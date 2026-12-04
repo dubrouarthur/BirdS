@@ -187,7 +187,8 @@ class Plan:
 
 
 def _steps(recipe: str, deliverable: str | None, lang: str) -> list[dict]:
-    lab = LABELS["en" if lang == "en" else "fr"]["steps" if recipe != "deep_research" else "steps_deep"]
+    lab = LABELS["en" if lang == "en" else "fr"]["steps_deep" if recipe in ("deep_research", "compile_table")
+                                                  else "steps"]  # fmt: skip
     ids = {
         "deck_research": ["research", "read", "drafts", "check", "build"],
         "doc_research": ["research", "read", "drafts", "check", "build"],
@@ -195,6 +196,7 @@ def _steps(recipe: str, deliverable: str | None, lang: str) -> list[dict]:
         "minutes_actions": ["read_notes", "drafts", "check", "build"],
         "sheet_pasted": ["read_table", "draft_one", "check", "build"],
         "deep_research": ["plan", "research", "read", "drafts", "check"],  # birds.harness.research: no file
+        "compile_table": ["plan", "research", "read", "check"],  # birds.harness.compile_table: the table by code
     }.get(recipe, ["plan", "research", "drafts", "check", "build"])
     return [{"id": i, "label": lab[i]} for i in ids]
 
@@ -224,7 +226,7 @@ def make_plan(decision, own: str = "", lang: str = "fr") -> Plan:
     tool = {"deck_research": "make_slides", "doc_research": "make_document", "minutes_actions": "make_document",
             "sheet_pasted": "make_sheet"}.get(recipe) or decision.deliverable  # fmt: skip
     p = Plan(recipe=recipe, deliverable=tool, steps=_steps(recipe, tool, lang))
-    p.web = recipe in ("deck_research", "doc_research", "generic", "deep_research")
+    p.web = recipe in ("deck_research", "doc_research", "generic", "deep_research", "compile_table")
     if tool == "make_slides":
         m = re.search(r"(\d{1,2})\s*(?:slides?|diapo\w*|diapositives?)", own or "", re.I)
         p.n_slides = max(3, min(12, int(m.group(1)))) if m else 6

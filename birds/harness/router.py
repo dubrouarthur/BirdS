@@ -217,7 +217,12 @@ def regex_decision(
             agent = "on"
     except Exception:  # the crew's own heuristics must never break routing
         pass
-    return Decision(mods[: catalog.MAX_MODULES], agent, bool(A._NEEDS_WEB.search(text)), "regex")
+    web = bool(A._NEEDS_WEB.search(text))
+    if not attached and history and len(mods) < catalog.MAX_MODULES and (comp := compile_call(text, history, lang)):
+        # « fais pour tous les episodes » after a sourced answer: a table compiled from the web (a hint)
+        mods.append(comp)
+        agent, web = "on", True
+    return Decision(mods[: catalog.MAX_MODULES], agent, web, "regex")
 
 
 # ---------------------------------------------------------------- grounding: arguments come from the user's words
@@ -292,6 +297,10 @@ def ground(call: Call, text: str, context: str, lang: str = "fr") -> str:
 
     if call.tool in recall_intents.NAMES:
         return recall_intents.ground(call.tool, a, text, context)
+    if call.tool == "compile_table":
+        # « fais pour tous les episodes »: the subject comes from the conversation (the previous request, the
+        # server's search memo, both in ``context``), never from the model's own knowledge (owner report 04/12/2026)
+        return "" if grounded(a["subject"], text, context) else "subject not in the user's words"
     if call.tool == "get_weather":
         return "" if grounded(a["place"], text, context) else "place not in the user's words"
     if call.tool == "find_places":
@@ -842,6 +851,7 @@ def previous_summary(history: list[dict] | None, lang: str = "fr") -> str:
     ask = next((m for m in reversed(history) if m.get("role") == "user"), None)
     if ask and isinstance(ask.get("content"), str):
         parts.append(("demande : " if lang != "en" else "request: ") + " ".join(ask["content"].split())[:160])
+    parts.append(subject_line(history, lang))
     return " | ".join(p for p in parts if p)
 
 
@@ -1368,3 +1378,80 @@ def available_names(cfg, agent=None) -> set[str]:
     if agent is not None and getattr(agent, "_recall", None) is not None:
         names |= set(catalog.RECALL_MODULES)  # the person's own recall, bound for this turn (recall_intents.py)
     return names
+
+
+# ---------------------------------------------------------------- the conversation's subject (owner report 04/12/2026)
+# « fais pour tous les episodes » after a sourced answer on the Star Academy 2026 audiences: the router saw only
+# « demande : Je peux préparer un tableau … » (Bird's own offer, pasted back) and said needs_web false. The subject the
+# conversation searched now reaches it, built by the SERVER (the user's request that named it, the memo's queries and
+# source sites), never from the model's prose.
+
+_ROWS = (("episode", re.compile(r"\b(?:[ée]pisodes?|primes?|[ée]missions?|saisons?|shows?)\b", re.I)),
+         ("date", re.compile(r"\b(?:semaines?|mois|jours?|journ[ée]es?|dates?|ann[ée]es?|weeks?|months?|days?|"
+                             r"matchdays?|years?|20\d\d)\b", re.I)))  # fmt: skip
+_ASK_HEAD = re.compile(r"^\W*(?:(?:quelles?|quels?)\s+(?:sont|ont\s+[ée]t[ée]|pour)\s+|what\s+(?:are|were)\s+|"
+                       r"donne[- ]moi\s+|cherche\s+|(?:et\s+)?(?:les|la|le)\s+(?=\w))", re.I)  # fmt: skip
+_BAD = re.compile(r"[\[\]{}<>|\\\n\r\t\"]")
+
+
+def subject_line(history: list[dict] | None, lang: str = "fr") -> str:
+    """« sujet de la conversation : … ; recherches : « … » ; sources : … », only when the conversation searched the
+    web (turnchecks.searched_before); at most 240 characters."""
+    from birds.harness import turnchecks
+
+    if not history or not turnchecks.searched_before(history):
+        return ""
+    subject = turnchecks.conversation_subject(history, lang)
+    memo = turnchecks.web_memo(history, lang)
+    if not (subject or memo):
+        return ""
+    head = "sujet de la conversation : " if lang != "en" else "conversation subject: "
+    line = head + " ; ".join(p for p in (subject[:120], memo) if p)
+    return line if len(line) <= 240 else line[:239].rsplit(" ", 1)[0] + "…"
+
+
+def compile_subject(history: list[dict] | None, lang: str = "fr") -> str:
+    """The conversation's subject as a compile_table argument: the server's subject (turnchecks.conversation_subject)
+    without its question words, at most catalog.MAX_STR characters, cut at a word."""
+    from birds.harness import turnchecks
+
+    subject = " ".join(_BAD.sub(" ", turnchecks.conversation_subject(history, lang)).split())
+    for _ in range(2):  # « Quelles sont les audiences … » → « audiences … »
+        subject = _ASK_HEAD.sub("", subject).strip(" ?!.:;,")
+    if len(subject) > catalog.MAX_STR:
+        subject = subject[: catalog.MAX_STR].rsplit(" ", 1)[0]
+    return subject
+
+
+def compile_call(text: str, history: list[dict] | None, lang: str = "fr") -> Call | None:
+    """The parsers' compile_table hint: a set of rows asked right after a turn that searched (turnchecks.compile_ask),
+    on the conversation's subject. None when no subject reads back (the model decides alone)."""
+    from birds.harness import turnchecks
+
+    if not turnchecks.compile_ask(text, history):
+        return None
+    subject = compile_subject(history, lang)
+    if not subject:
+        return None
+    rows = next((k for k, rx in _ROWS if rx.search(text)), None) or next(
+        (k for k, rx in _ROWS if rx.search(subject)), "item")
+    args, _why = catalog.check_args("compile_table", {"subject": subject, "rows": rows})
+    return Call("compile_table", args) if args else None
+
+
+# the router's examples of a compiled table, appended here (the lists above stay as they are)
+_FEW_SHOT = {
+    "fr": (*_FEW_SHOT["fr"],
+           ("Tour précédent : demande : Quelles audiences pour la Star Academy 2026 ? | sujet de la conversation : "
+            "Quelles audiences pour la Star Academy 2026 ? ; recherches : « audiences Star Academy 2026 » ; sources : "
+            "puremedias.com\nMessage : fais pour tous les episodes",
+            '{"modules":[{"tool":"compile_table","args":{"subject":"audiences Star Academy 2026","rows":"episode"}}],'
+            '"agent":"on","needs_web":true}'),
+           ("Tour précédent : demande : voici mes ventes : janvier 120, février 135\nMessage : fais pour toutes les "
+            "lignes", '{"modules":[],"agent":"auto","needs_web":false}')),
+    "en": (*_FEW_SHOT["en"],
+           ("Previous turn: request: diesel price in France in January 2025? | conversation subject: diesel price in "
+            "France in January 2025 ; searches: « diesel price France January 2025 »\nMessage: do it for every "
+            "month", '{"modules":[{"tool":"compile_table","args":{"subject":"diesel price in France 2025","rows":'
+            '"date"}}],"agent":"on","needs_web":true}'),),
+}  # fmt: skip

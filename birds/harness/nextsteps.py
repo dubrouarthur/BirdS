@@ -1021,3 +1021,30 @@ def demo(kind: str, lang: str = "fr", doc: dict | None = None, words: str = "") 
         pool = list(DEMO_CHART[lg]) + pool  # a chart shown: what to do with it first, when it fits this version
     out = [{"label": a, "prompt": b} for a, b, need in pool if _step_fits(b, need, doc, words, a)]
     return out[: max(len(base), 2)][:3]
+
+
+# an answer that ended on an offer conditioned on the user's data while the subject is public (owner report
+# 04/12/2026: « … si vous me donnez les dates ou les épisodes »): the next steps are what Bird does itself, with the web
+_SHOTS = {
+    "fr": (*_SHOTS["fr"], (
+        "Quelles audiences pour la saison de Koh-Lanta ?",
+        "Selon les sites spécialisés, Koh-Lanta réunit chaque mardi un large public [1][2]. Je peux préparer un "
+        "tableau des audiences par épisode si vous me donnez les dates.",
+        [
+            ("web", "Compile les audiences de chaque épisode",
+             "Cherche et compile dans un tableau les audiences de chaque épisode de Koh-Lanta, avec les sources."),
+            ("web", "Compare avec la saison précédente",
+             "Compare les audiences de cette saison de Koh-Lanta avec celles de la saison précédente, sources à "
+             "l'appui."),
+        ],
+    )),
+    "en": (*_SHOTS["en"], (
+        "How are the ratings for the new Bake Off season?",
+        "Trade sites report a steady audience every Tuesday [1]. I can build a table of ratings per episode if you "
+        "give me the air dates.",
+        [
+            ("web", "Compile ratings for every episode",
+             "Search and compile the ratings of every episode of the new Bake Off season in a table, with sources."),
+        ],
+    )),
+}  # fmt: skip

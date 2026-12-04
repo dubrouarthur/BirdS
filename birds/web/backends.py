@@ -940,6 +940,10 @@ class DemoBackend:
 
         if demo_modules.research_match(last, request):
             return demo_modules.demo_research(run)
+        if demo_modules.compile_match(last, request):  # « fais pour tous les episodes »: the compiled table
+            return demo_modules.demo_compile(run)
+        if demo_modules.compile_intro_match(last, request):
+            return demo_modules.demo_compile_intro(run)
         if demo_modules.calc_match(last, request):
             return demo_modules.demo_calc(run)
         found = demo_modules.modules_match(last, request)
@@ -3879,6 +3883,11 @@ class HarnessBackend:
                                 # a follow-up on the open deliverable: never the team, unless the user asks for a
                                 # deep research or set Mode Agent to « on » (owner's report, 29/11/2026)
                                 decision = crew_web.no_team(decision)
+                            elif decision.recipe is None and (compiled := crew_web.compile_decision(
+                                    agent, request, words, len(new_names), len(image_texts), rl, history=kept)):
+                                # « fais pour tous les episodes » after a sourced answer (04/12/2026): the table is
+                                # compiled from public sources, in Auto and Albatros alike (compile_table.py)
+                                decision = compiled
                             elif request.reflexion == "albatros" and decision.recipe is None and request.agent == "auto":
                                 # Albatros, Endurance: a team task runs as a team; the router says which ones are
                                 strong = crew_web.albatros_decision(agent, request, words, len(new_names),

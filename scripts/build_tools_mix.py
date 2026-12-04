@@ -1751,6 +1751,73 @@ def entity_define(rng):
         yield "edne2", "en", t, None, _lab()
 
 
+# ---------------------------------------------------------------- compiled tables (owner report 04/12/2026)
+# After a sourced answer on a public subject, « fais pour tous les episodes » asks for a table compiled from public
+# sources (compile_table, agent on, the web): never « donnez-moi les dates ». The same words after the user's own data
+# compile nothing. Subjects and phrasings apart from scripts/bench_compile.py (the bench stays unseen).
+CO_SUBJECTS = [  # (request, query, subject, rows, host)
+    ("quelles audiences pour Koh-Lanta 2026 ?", "audiences Koh-Lanta 2026", "audiences Koh-Lanta 2026", "episode",
+     "audiences.test"),
+    ("audiences de The Voice 2026 sur TF1", "audiences The Voice 2026", "audiences The Voice 2026", "episode",
+     "tvmag.test"),
+    ("prix du SP95 en mars 2025 en France", "prix SP95 mars 2025", "prix du SP95 en France 2025", "date",
+     "carburants.test"),
+    ("taux du livret A en 2024", "taux livret A 2024", "taux du livret A", "date", "banque.test"),
+    ("score de l'OM à la 3e journée de Ligue 1 2025-2026", "OM 3e journée Ligue 1",
+     "scores de l'OM en Ligue 1 2025-2026", "item", "foot.test"),
+    ("chômage en France au 2e trimestre 2025 selon l'Insee", "chômage T2 2025 Insee", "chômage en France 2025",
+     "date", "insee.test"),
+    ("audiences de Plus belle la vie, encore plus belle cette semaine", "audiences Plus belle la vie",
+     "audiences Plus belle la vie", "episode", "ecrans.test"),
+    ("vainqueur de la 1re étape du Giro 2025", "Giro 2025 étape 1 vainqueur", "vainqueurs des étapes du Giro 2025",
+     "item", "velo.test"),
+]
+CO_FOLLOW = [
+    ("co1", "fais-le pour chaque episode", "episode"), ("co1", "pour tous les épisodes stp", "episode"),
+    ("co2", "et pour toutes les semaines ?", "date"), ("co2", "fais pareil mois par mois", "date"),
+    ("co3", "fais un tableau avec toutes les dates", "date"), ("co3", "un récap de toute la saison", "episode"),
+    ("co4", "complète pour les autres journées", "item"), ("co4", "et les autres étapes ?", "item"),
+    ("co5", "tous les episodes", "episode"), ("co5", "fais le pour tous", None),
+]
+CO_FOLLOW_EN = [("coe1", "same for each episode please", "episode"), ("coe2", "now month by month please", "date"),
+                ("coe3", "make a table with all of them", None)]
+CO_OWN = [  # (template id, history ask, history answer, follow-up): the user's material, nothing to search
+    ("con1", "voici mes ventes : janvier 140, février 152, mars 160",
+     "Vos ventes progressent de 14 % sur le trimestre.", "fais pour tous les mois"),
+    ("con2", "mes notes de frais : 12/03 taxi 24 €, 14/03 hôtel 98 €", "Total : 122 €.",
+     "fais un tableau de toutes les lignes"),
+    ("con3", "rédige un mail à l'équipe pour la réunion de jeudi", "Voici le mail : …",
+     "pareil pour toutes les équipes"),
+    ("con4", "résume ce texte : …", "Le texte décrit trois étapes.", "fais pour chaque étape"),
+]
+
+
+def _co_history(ask: str, query: str, host: str) -> list[dict]:
+    from birds.harness.history import memo
+
+    url = f"https://{host}/page"
+    m = memo("fr", [{"tool": "web_search", "arguments": {"query": query}},
+                    {"tool": "read_page", "arguments": {"url": url}}],
+             [{"n": 1, "title": query.capitalize(), "url": url}], [], None)  # fmt: skip
+    return [{"role": "user", "content": ask},
+            {"role": "assistant", "content": "D'après les sources, voici le chiffre demandé [1].", "memo": m}]
+
+
+def compile_records(rng):
+    for ask, query, subject, rows, host in CO_SUBJECTS:
+        h = _co_history(ask, query, host)
+        for tid, t, r in rng.sample(CO_FOLLOW, 4):
+            m = _m("compile_table", subject=subject, rows=r or rows)
+            yield tid, "fr", t, h, _lab([m], agent="on", web=True)
+        tid, t, r = rng.choice(CO_FOLLOW_EN)
+        yield tid, "en", t, h, _lab([_m("compile_table", subject=subject, rows=r or rows)], agent="on", web=True)
+        for t in rng.sample(FU_UNRELATED, 1):  # an acknowledgment compiles nothing
+            yield "co_ack", "fr", t, h, _lab()
+    for tid, ask, ans, t in CO_OWN:
+        h = [{"role": "user", "content": ask}, {"role": "assistant", "content": ans}]
+        yield tid, "fr", t, h, _lab()
+
+
 FAMILIES = (
     weather,
     places,
@@ -1779,6 +1846,7 @@ FAMILIES = (
     draw,
     entity_define,
     multi,
+    compile_records,
 )
 
 
