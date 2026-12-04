@@ -580,6 +580,103 @@ SHORT_INTRO = {"fr": ["Version plus courte :", "Voici une version resserrée :"]
                "en": ["Shorter version:", "Here's a tighter version:"]}  # fmt: skip
 
 
+# A change to the draft shown said without the word « mail » (owner's report 04/12/2026: « fais-lui une blague » got the
+# stock « Le brouillon est prêt à relire » and no draft, twice): the next version through draft_email, the whole text
+# with the change, and one sentence saying what changed. Live, the harness adds the note below when its router reads
+# a change to the draft (birds/harness/agent.py DRAFT_EDIT_NOTE): half the examples carry it, half do not.
+JOKES = {
+    "fr": ["Et pour finir sur une note légère : pourquoi les plongeurs plongent-ils en arrière ? Parce que sinon, ils "
+           "tombent dans le bateau !",
+           "Petite blague pour la route : quel est le comble pour un électricien ? De ne pas être au courant !",
+           "Et une blague, pour la bonne humeur : que dit une imprimante dans l'eau ? « J'ai papier ! »"],
+    "en": ["And to end on a light note: why don't skeletons ever fight each other? They don't have the guts.",
+           "A little joke for the road: what do you call a fake noodle? An impasta!",
+           "And one for good cheer: why did the scarecrow win an award? He was outstanding in his field."],
+}  # fmt: skip
+ADDS = {
+    "fr": [("il faudra apporter des pains au chocolat", "Il faudra apporter des pains au chocolat."),
+           ("la réunion aura lieu en salle B", "La réunion aura lieu en salle B."),
+           ("le café sera offert", "Le café sera offert."),
+           ("il faudra venir avec son ordinateur", "Il faudra venir avec son ordinateur.")],
+    "en": [("they should bring croissants", "Please bring croissants."),
+           ("the meeting will be in room B", "The meeting will be in room B."),
+           ("coffee is on us", "Coffee is on us."),
+           ("they should bring their laptop", "Please bring your laptop.")],
+}  # fmt: skip
+EDIT_ASKS = {
+    "joke": {"fr": ["Fais-lui une blague", "fais lui une blague", "Ajoute une petite blague", "ajoute une blague à la fin"],
+             "en": ["Add a joke", "add a little joke for them", "Put a joke in it"]},
+    "add": {"fr": ["Dis-lui aussi que {x}", "dis lui aussi qu'{x}", "Ajoute que {x}", "Précise que {x}"],
+            "en": ["Tell them {x}", "Also say that {x}", "Add that {x}"]},
+}  # fmt: skip
+EDIT_DONE = {
+    "joke": ("J'ai ajouté une petite blague avant la signature.", "I've added a short joke before the sign-off."),
+    "joke2": ("J'ai ajouté une deuxième blague avant la signature.", "I've added a second joke before the sign-off."),
+    "add": ("J'ai ajouté la phrase « {s} » avant la signature.", "I've added « {s} » before the sign-off."),
+}
+EDIT_THINK = {
+    "joke": ("La demande modifie le brouillon affiché : je le réécris en entier avec une blague courte et bienveillante "
+             "avant la formule de politesse.",
+             "The request changes the draft shown: I rewrite it whole with a short, kind joke before the sign-off."),
+    "add": ("La demande modifie le brouillon affiché : je reprends tout le texte et j'ajoute cette phrase avant la "
+            "formule de politesse.",
+            "The request changes the draft shown: I take the whole text and add that sentence before the sign-off."),
+}
+OWN_JOKE = {"fr": ["Raconte-moi une blague", "raconte moi une blague", "Tu connais une blague ?"],
+            "en": ["Tell me a joke", "Do you know a joke?"]}  # fmt: skip
+
+
+def with_paragraph(text: str, para: str) -> str:
+    """The email with one more paragraph before its sign-off (the last paragraph: closing words and signature)."""
+    parts = text.split("\n\n")
+    return "\n\n".join([*parts[:-1], para, parts[-1]]) if len(parts) > 1 else text + "\n\n" + para
+
+
+def edit_turns(c: Ctx, sc: dict, args: dict, addr: str, think: bool) -> list[dict]:
+    """One or two later turns that change the draft shown, words said to its recipient, never the word « mail »:
+    each is the draft's next version (version 2, 3) with the whole text; or, one time in five, a joke asked for the
+    user (« Raconte-moi une blague »), answered inline with no call."""
+    from birds.harness.agent import DRAFT_EDIT_NOTE
+
+    rng, lg = c.rng, c.lang
+    if rng.random() < 0.2:  # not for the mail: answered as itself, the draft untouched
+        joke = rng.choice(JOKES[lg]).split(":", 1)[1].strip()
+        joke = joke[:1].upper() + joke[1:]
+        a = {"role": "assistant", "content": joke}
+        if think:
+            a["reasoning_content"] = c.t("Une blague pour la personne elle-même, pas pour le brouillon : je réponds "
+                                         "directement, sans toucher au mail.", "A joke for the user, not for the draft: "
+                                         "I answer directly and leave the email as it is.")  # fmt: skip
+        return [{"role": "user", "content": rng.choice(OWN_JOKE[lg])}, a]
+    kind = rng.choice(["joke", "add"])
+    body, out = args["body"], []
+    jokes = rng.sample(JOKES[lg], 2)
+    turns = [kind] + (["joke2"] if kind == "joke" and rng.random() < 0.35 else [])
+    for version, k in enumerate(turns, 2):
+        if k == "add":
+            x, s = rng.choice(ADDS[lg])
+            tpl = rng.choice(EDIT_ASKS["add"][lg])
+            if "qu'{x}" in tpl and not x.startswith(("il ", "elle ", "on ")):
+                tpl = tpl.replace("qu'{x}", "que {x}")
+            ask = tpl.format(x=x)
+            body = with_paragraph(body, s)
+            done = EDIT_DONE["add"][0 if c.fr else 1].format(s=s)
+        else:  # the same ask again (« fais-lui une blague » twice, « Encore une ! »): one more joke, version 3
+            ask = rng.choice(EDIT_ASKS["joke"][lg]) if k == "joke" else rng.choice(
+                [EDIT_ASKS["joke"][lg][0], c.t("Encore une !", "Another one!")])
+            body = with_paragraph(body, jokes[0 if k == "joke" else 1])
+            done = EDIT_DONE[k][0 if c.fr else 1]
+        note = DRAFT_EDIT_NOTE[lg].format(subject=sc["subject"]) if rng.random() < 0.5 else ""
+        new = {**args, "body": body}
+        call_msg = {"role": "assistant", "content": "", "tool_calls": [call("draft_email", new)]}
+        if think:
+            call_msg["reasoning_content"] = c.t(*EDIT_THINK["joke" if k.startswith("joke") else "add"])
+        out += [{"role": "user", "content": ask + note}, call_msg,
+                {"role": "tool", "content": draft_result(lg, has_to=bool(addr), version=version)},
+                {"role": "assistant", "content": done}]
+    return out
+
+
 def inline(c: Ctx, sc: dict, paras: list[str], named: bool, intro: list[str], short: bool = False) -> str:
     head = c.rng.choice(intro)
     text = email_text(c, sc, paras, named, short)
@@ -607,9 +704,23 @@ def build(c: Ctx, think: bool) -> Ex:
     msgs = [*system_msg(c), {"role": "user", "content": user}]
     used = {"draft_email"} if draft else set()
     reason = sc["think"] if think else None
+    first = ""
+    if draft and not named and rng.random() < 0.3:
+        # the first name of « Votre ton » (the live prompt's « Prénom : X » line): the draft is signed with it
+        from birds.harness import personal
+
+        first = c.me.name.split()[0]
+        block = personal.block({"voice": {"name": first}}, c.lang)
+        if msgs[0]["role"] == "system":
+            msgs[0] = {**msgs[0], "content": msgs[0]["content"] + "\n\n" + block}
+        else:
+            msgs.insert(0, {"role": "system", "content": block})
     if draft:
-        args = {"to": [addr] if addr else [], "subject": sc["subject"],
-                "body": email_text(c, sc, sc["paras"], named), "tone": TONE[sc["tone"]]}  # fmt: skip
+        text = email_text(c, sc, sc["paras"], named)
+        if first:
+            text = text.replace(signature(c, False), first)
+        args = {"to": [addr] if addr else [], "subject": sc["subject"], "body": text,
+                "tone": TONE[sc["tone"]]}  # fmt: skip
         a = {"role": "assistant", "content": "", "tool_calls": [call("draft_email", args)]}
         if reason:
             a["reasoning_content"] = reason
@@ -628,15 +739,21 @@ def build(c: Ctx, think: bool) -> Ex:
         if reason:
             a["reasoning_content"] = reason
         msgs.append(a)
-    if rng.random() < 0.18 and sc["short"] != sc["paras"]:
+    if draft and rng.random() < 0.22:
+        msgs += edit_turns(c, sc, args, addr, think)
+    elif rng.random() < 0.18 and sc["short"] != sc["paras"]:
         msgs.append({"role": "user", "content": rng.choice(SHORTER[c.lang])})
         if draft:
-            args = {"to": [addr] if addr else [], "subject": sc["subject"],
-                    "body": email_text(c, sc, sc["short"], named, short=True), "tone": TONE[sc["tone"]]}  # fmt: skip
+            short_text = email_text(c, sc, sc["short"], named, short=True)
+            if first:
+                short_text = short_text.replace(signature(c, False), first)
+            args = {"to": [addr] if addr else [], "subject": sc["subject"], "body": short_text,
+                    "tone": TONE[sc["tone"]]}  # fmt: skip
+            # the same subject: live, the draft's version 2 (tools/actions.py), and a sentence on what changed
             msgs += [{"role": "assistant", "content": "", "tool_calls": [call("draft_email", args)]},
-                     {"role": "tool", "content": draft_result(c.lang, has_to=bool(addr))},
-                     {"role": "assistant", "content": c.t("Le brouillon raccourci est prêt à relire.",
-                                                          "The shorter draft is ready to review.")}]  # fmt: skip
+                     {"role": "tool", "content": draft_result(c.lang, has_to=bool(addr), version=2)},
+                     {"role": "assistant", "content": c.t("J'ai raccourci le brouillon : il va à l'essentiel.",
+                                                          "I've shortened the draft to the essentials.")}]  # fmt: skip
         else:
             msgs.append({"role": "assistant", "content": inline(c, sc, sc["short"], named, SHORT_INTRO[c.lang], short=True)})
         if think:

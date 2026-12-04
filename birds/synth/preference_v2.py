@@ -917,7 +917,8 @@ def _think(lang: str, fr: str, en: str, rng: random.Random, p: float = 0.33) -> 
 
 def gen_tool_decision(rng: random.Random, lang: str, failure: str) -> dict | None:
     """wrong_tool / missed_tool / invalid_args: the prompt ends on the request, the chosen side is the right call."""
-    kind = rng.choice(["weather", "fx", "company", "places", "web", "loan", "read_page", "email", "followup_web"])
+    kind = rng.choice(["weather", "fx", "company", "places", "web", "loan", "read_page", "email", "followup_web",
+                       "email_redraft"])
     sys = _sys(lang, rng)
     if kind == "weather":
         tid, t = rng.choice(WEATHER_ASK[lang])
@@ -1050,6 +1051,50 @@ def gen_tool_decision(rng: random.Random, lang: str, failure: str) -> dict | Non
         wrong = memo = None
         tool, why = "draft_email", ("Un brouillon de mail à une adresse donnée : l'outil brouillon.",
                                     "An email draft to a given address: the draft tool.")
+    elif kind == "email_redraft":
+        # a change to the draft shown, said to its recipient, never the word « mail » (owner's report 04/12/2026):
+        # chosen, the draft's next version with the whole text; rejected, the stock status sentence and no call
+        d_from, d_to = rng.sample(["lundi", "mardi", "mercredi", "jeudi", "vendredi"], 2)
+        if lang == "fr":
+            tid = "erd1"
+            first_ask = f"Rédige un mail pour décaler la réunion de {d_from} à {d_to}"
+            body = (f"Bonjour,\n\nJe te propose de décaler notre réunion de {d_from} à {d_to}. Dis-moi si ce créneau te "
+                    "convient.\n\nMerci,\n[Votre nom]")
+            subject, status = "Report de notre réunion", ("Le brouillon est prêt à relire ; ajoute l'adresse du "
+                                                         "destinataire sur la carte.")
+            ask, extra = rng.choice([
+                ("fais lui une blague", "Et une petite blague : quel est le comble pour un électricien ? De ne pas être "
+                                        "au courant !"),
+                ("dis-lui aussi qu'il faudra apporter des pains au chocolat", "Il faudra apporter des pains au chocolat."),
+                ("ajoute une blague", "Et pour finir sur une note légère : pourquoi les plongeurs plongent-ils en "
+                                      "arrière ? Parce que sinon, ils tombent dans le bateau !"),
+            ])  # fmt: skip
+        else:
+            d_from = DOW["en"][DOW["fr"].index(d_from)]
+            d_to = DOW["en"][DOW["fr"].index(d_to)]
+            tid = "erde1"
+            first_ask = f"Write an email to move the meeting from {d_from} to {d_to}"
+            body = f"Hi,\n\nCould we move our meeting from {d_from} to {d_to}? Let me know if that works.\n\nThanks,\n[Your name]"
+            subject, status = "Moving our meeting", "The draft is ready to review; add the recipient's address on the card."
+            ask, extra = rng.choice([
+                ("add a joke", "And a little joke: what do you call a fake noodle? An impasta!"),
+                ("tell him to bring croissants", "Please bring croissants."),
+            ])  # fmt: skip
+        parts = body.split("\n\n")
+        good = {"to": [], "subject": subject, "body": "\n\n".join([*parts[:-1], extra, parts[-1]]), "tone": "friendly"}
+        first_args = {"to": [], "subject": subject, "body": body, "tone": "friendly"}
+        from birds.synth.corporate_v2_base import draft_result
+
+        prev = [{"role": "user", "content": first_ask}, _asst("", [_call("draft_email", first_args)]),
+                {"role": "tool", "content": draft_result(lang, has_to=False)},
+                {"role": "assistant", "content": status}]  # fmt: skip
+        if failure == "wrong_tool":
+            return None
+        wrong, memo = None, status  # missed_tool: the stock sentence again, no new version
+        bad_args = {"subject": subject, "body": good["body"]}  # invalid_args: « to » left out
+        sys = sys + prev
+        tool, why = "draft_email", ("La demande modifie le brouillon affiché : je le réécris en entier avec l'ajout.",
+                                    "The request changes the draft shown: I rewrite it whole with the addition.")
     else:  # followup_web: a pronoun the query must resolve
         name = rng.choice(REAL_COMPANIES)
         if lang == "fr":

@@ -433,17 +433,17 @@ def chart_result(args: dict) -> str:
             "Do not draw it again or list its figures, in text or as a table: comment on it in 1 to 3 sentences.")
 
 
-def draft_result(lang: str, has_to: bool = True) -> str:
+def draft_result(lang: str, has_to: bool = True, version: int = 1, signature_on_card: bool = False) -> str:
+    """What the live draft_email tool returns (birds/harness/tools/actions.py), byte for byte."""
+    from birds.harness.tools.actions import guidance
+
     state = {"draft": "saved", "shown_as_card": True, "sent": False, "can_send": False,
              "recipient_missing": not has_to, "made_up_address_removed": False}  # fmt: skip
-    return (
-        json.dumps(state, ensure_ascii=False)
-        + "\nDraft saved and shown as a card (copy buttons, open-in-mail-app link). You cannot send emails: never "
-        f"offer to send it. Answer with one natural sentence in {'English' if lang == 'en' else 'French'} (the "
-        "conversation's language, whatever the draft's) saying the draft is ready to review"
-        + (" and that the recipient's address is to be added on the card" if not has_to else "")
-        + "; do not list To/Subject/Body, do not repeat the text and write no email address."
-    )
+    if version > 1:
+        state["version"] = version
+    if signature_on_card:
+        state["signature_on_card"] = True
+    return json.dumps(state, ensure_ascii=False) + guidance(lang, has_to, version)
 
 
 def file_read_result(path: str, text: str) -> str:
