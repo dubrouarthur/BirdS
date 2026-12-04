@@ -1813,7 +1813,7 @@ function editable(
   cls,
   text,
   path,
-  { multiline = false, label = "" } = {},
+  { multiline = false, label = "", unchanged = null } = {},
 ) {
   const el = h(tag, {
     class: `${cls} cv-ed`,
@@ -1845,7 +1845,12 @@ function editable(
     )
       return;
     const before = String(text ?? "");
-    el.textContent = before; // the raw text, markers included, is what one edits
+    // the raw text, markers included, is what one edits; a footnote call stays the page's superscript: one atom that
+    // Backspace removes whole and that names its note (never a « [^1] » in the middle of the line, owner 04/12/2026)
+    const notes = noteMarks();
+    el.replaceChildren(
+      ...pages.refRuns(before, notes.marks).map((r) => (r[0] === "fn" ? refChip(r[1], notes) : r[1])),
+    );
     el.contentEditable = "plaintext-only";
     if (el.contentEditable !== "plaintext-only") el.contentEditable = "true";
     el.classList.add("is-editing");
@@ -1858,15 +1863,19 @@ function editable(
     const finish = (save) => {
       el.removeEventListener("blur", onBlur);
       el.removeEventListener("keydown", onKey);
+      for (const ev of ["copy", "cut"]) el.removeEventListener(ev, onCopy);
+      el.removeEventListener("paste", onPaste);
       el.contentEditable = "false";
       el.removeAttribute("contenteditable");
       el.classList.remove("is-editing");
-      const value = el.textContent
+      const value = pages
+        .sourceOf(el) // each superscript back to its « [^key] »: the stored Markdown keeps its notes
         .replace(/ /g, " ")
         .replace(/\s+\n/g, "\n")
         .trim();
       if (!save || value === before.trim()) {
-        paintInline(el, before);
+        paintField(el, before, notes.marks);
+        unchanged?.();
         return;
       }
       commit(
@@ -1891,8 +1900,25 @@ function editable(
         e.stopPropagation(); // « / », « ? » are text here, never the page's shortcuts
       }
     };
+    // a copy keeps its calls as « [^1] » (the superscript alone would paste a bare « 1 »); a pasted call to a note
+    // this document does not have is dropped. Both go through the editing commands: Ctrl+Z still undoes them
+    const onCopy = (e) => {
+      const sel = window.getSelection();
+      if (!sel?.rangeCount || sel.isCollapsed || !e.clipboardData) return;
+      e.preventDefault();
+      e.clipboardData.setData("text/plain", pages.sourceOf(sel.getRangeAt(0).cloneContents()));
+      if (e.type === "cut") document.execCommand("delete");
+    };
+    const onPaste = (e) => {
+      const s = e.clipboardData?.getData("text/plain");
+      if (!s || !/\[\^/.test(s)) return;
+      e.preventDefault();
+      document.execCommand("insertText", false, pages.pastedRefs(s, notes.marks));
+    };
     el.addEventListener("blur", onBlur);
     el.addEventListener("keydown", onKey);
+    for (const ev of ["copy", "cut"]) el.addEventListener(ev, onCopy);
+    el.addEventListener("paste", onPaste);
   };
   el.addEventListener("click", start);
   el.addEventListener("keydown", (e) => {
@@ -1902,6 +1928,32 @@ function editable(
     }
   });
   return el;
+}
+
+/** The footnotes of the document shown, as its pages number them (a Word-like document only: a deck's « [1] »
+ * sources are not footnotes): {marks: key → number, texts: key → its note}. */
+function noteMarks() {
+  const doc = current(art(view.aid));
+  const notes = doc?.kind === "doc" ? pages.footnotes(doc) : [];
+  return { marks: new Map(notes.map((x) => [x.key, x.n])), texts: new Map(notes.map((x) => [x.key, x.text])) };
+}
+
+/** A footnote call in a field being edited: the page's own superscript (pages.withMarks), not editable, its note
+ * as its name and tooltip. */
+function refChip(key, { marks, texts }) {
+  const chip = pages.withMarks(`[^${key}]`, marks)[0];
+  const name = t("cv.doc.fn", { n: marks.get(key), text: texts.get(key) || "" });
+  chip.contentEditable = "false";
+  chip.title = name;
+  chip.setAttribute("aria-label", name);
+  return chip;
+}
+
+/** A field drawn again after an edit that changed nothing (Échap, a blur): its inline Markdown and, in a document,
+ * its footnote calls as superscripts, as the page first drew it. */
+function paintField(el, text, marks) {
+  paintInline(el, text);
+  if (marks?.size) pages.markTextNodes(el, marks);
 }
 
 /** A field's text with its inline Markdown drawn as the exported file draws it (bold, code, a link's label),
@@ -3352,12 +3404,24 @@ function mdBlock(text, path) {
     raw.textContent = text;
     box.replaceChildren(raw);
     box.classList.add("is-raw");
-    const ed = editable("p", "cv-para", text, path, { multiline: true });
+    const ed = editable("p", "cv-para", text, path, {
+      multiline: true,
+      // nothing changed (Échap, a blur): the rendered Markdown comes back, footnote calls as superscripts
+      unchanged: () => {
+        const had = ed === document.activeElement;
+        box.innerHTML = renderMarkdown(text);
+        const { marks } = noteMarks();
+        if (marks.size) pages.markTextNodes(box, marks);
+        box.classList.remove("is-raw");
+        if (had) box.focus({ preventScroll: true });
+      },
+    });
     box.replaceChildren(ed);
     ed.click();
   };
   box.addEventListener("click", (e) => {
-    if (e.target.closest("a")) return;
+    // a click inside the text being edited places the caret, it never starts the edit over
+    if (e.target.closest("a") || box.classList.contains("is-raw")) return;
     start();
   });
   box.addEventListener("keydown", (e) => {

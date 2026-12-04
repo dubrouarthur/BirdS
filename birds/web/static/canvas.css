@@ -2558,6 +2558,12 @@ ol.cv-list > li::before {
   font-weight: 700;
   padding-inline-start: 1px;
 }
+/* a text being edited keeps its calls as the same superscripts: one atom (Backspace removes it whole), its note on
+   hover; no style of its own beyond the pointer */
+.cv-ed.is-editing .cv-fn {
+  cursor: help;
+  user-select: all;
+}
 .cv-notes-title {
   margin-block-start: 2em;
   padding-block-start: 0.8em;

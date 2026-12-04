@@ -73,19 +73,59 @@ export function numbering(doc) {
   return { heads, subs, figs };
 }
 
-/** Text with its footnote calls as superscript numbers (text nodes and <sup>, nothing parsed). */
+/** Text with its footnote calls as superscript numbers (text nodes and <sup>, nothing parsed). Each <sup> keeps its
+ * note's key (data-fn): the editor turns it back into « [^key] » (sourceOf). */
 export function withMarks(text, marks) {
+  return refRuns(text, marks, { keepUnknown: false }).map((r) =>
+    r[0] === "fn" ? h("sup", { class: "cv-fn", "data-fn": r[1], text: String(r[2]) }) : r[1],
+  );
+}
+
+/** Text split around its footnote calls: [["text", s] | ["fn", key, n]]. A call to a note the document does not
+ * have is dropped on the page (keepUnknown false) but stays text in the editor: a typed « [^9] » is never lost. */
+export function refRuns(text, marks, { keepUnknown = true } = {}) {
   const out = [];
   let pos = 0;
-  const s = String(text || "");
+  const s = String(text ?? "");
+  const push = (x) => {
+    if (!x) return;
+    const last = out.at(-1);
+    if (last?.[0] === "text") last[1] += x;
+    else out.push(["text", x]);
+  };
   for (const m of s.matchAll(FOOT)) {
-    if (m.index > pos) out.push(s.slice(pos, m.index));
-    const n = marks.get(m[1]);
-    if (n) out.push(h("sup", { class: "cv-fn", text: String(n) }));
+    push(s.slice(pos, m.index));
+    const n = marks?.get(m[1]);
+    if (n) out.push(["fn", m[1], n]);
+    else if (keepUnknown) push(m[0]);
     pos = m.index + m[0].length;
   }
-  if (pos < s.length) out.push(s.slice(pos));
+  push(s.slice(pos));
   return out;
+}
+
+/** The source text of a field being edited: its text, each footnote call (a <sup data-fn>) back to « [^key] », a
+ * line break as « \n ». Any node tree (the field, a copied DocumentFragment, a test double). */
+export function sourceOf(node) {
+  let out = "";
+  for (const c of node?.childNodes || []) {
+    if (c.nodeType === 3) out += c.nodeValue;
+    else if (c.nodeType !== 1) continue;
+    else if (c.getAttribute?.("data-fn")) out += `[^${c.getAttribute("data-fn")}]`;
+    else if (c.tagName === "BR") out += "\n";
+    else {
+      // a line the browser wrapped in its own <div> (contenteditable="true" where plaintext-only is missing)
+      if (/^(DIV|P)$/.test(c.tagName) && out && !out.endsWith("\n")) out += "\n";
+      out += sourceOf(c);
+    }
+  }
+  return out;
+}
+
+/** A pasted text in a field: the calls to this document's notes kept, any other « [^x] » dropped (a passage copied
+ * from another document never points to a note that is not there). */
+export function pastedRefs(text, marks) {
+  return String(text ?? "").replace(FOOT, (m, k) => (marks?.has(k) ? m : ""));
 }
 
 /** Footnote calls inside rendered Markdown: walk its text nodes and split them around « [^x] ». */
