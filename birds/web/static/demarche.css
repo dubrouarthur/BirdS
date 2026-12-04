@@ -244,3 +244,48 @@
     padding-inline: 8px;
   }
 }
+/* sections past the second: their titles only, one click opens them (the card stays short) */
+.dm-fold > summary {
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-block-size: 32px;
+}
+.dm-fold > summary::-webkit-details-marker {
+  display: none;
+}
+.dm-fold > summary::after {
+  content: "";
+  inline-size: 7px;
+  block-size: 7px;
+  margin-inline-start: auto;
+  border-inline-end: 1.5px solid var(--muted);
+  border-block-end: 1.5px solid var(--muted);
+  transform: rotate(45deg) translateY(-2px);
+  transition: transform 0.15s ease;
+  flex: 0 0 auto;
+}
+.dm-fold[open] > summary::after {
+  transform: rotate(225deg) translateY(-1px);
+}
+.dm-fold > summary:hover {
+  color: var(--link);
+}
+.dm-fold > summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: var(--radius-s);
+}
+.dm-fold[open] > summary {
+  margin-block-end: 4px;
+}
+.dm-fold > :not(summary) + :not(summary) {
+  margin-block-start: 6px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dm-fold > summary::after {
+    transition: none;
+  }
+}

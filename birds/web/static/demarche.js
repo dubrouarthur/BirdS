@@ -32,7 +32,12 @@ export const DEMARCHE_STRINGS = {
     copied: "Fiche copiée",
     source: "Source",
     note_k: "À noter",
+    "note.ANoter": "À noter",
+    "note.ASavoir": "À savoir",
+    "note.Rappel": "Rappel",
     attention: "Attention",
+    essentials: "Présentation",
+    "step.more": "Voir cette étape",
     "kind.Fiche pratique": "Fiche pratique",
     "kind.Question-réponse": "Question-réponse",
   },
@@ -57,8 +62,13 @@ export const DEMARCHE_STRINGS = {
     copied: "Fiche copied",
     source: "Source",
     note_k: "Note",
+    "note.ANoter": "Note",
+    "note.ASavoir": "Good to know",
+    "note.Rappel": "Reminder",
     attention: "Warning",
-    "kind.Fiche pratique": "Practical fiche",
+    essentials: "Overview",
+    "step.more": "Show this step",
+    "kind.Fiche pratique": "Fact sheet",
     "kind.Question-réponse": "Question and answer",
   },
 };
@@ -109,7 +119,7 @@ export function demarcheText(w, markdown = false) {
   const out = [`${dt("title")} — ${w.title || ""}${s.title ? ` (${s.title})` : ""}`];
   if (w.intro) out.push(w.intro);
   (s.steps || []).forEach((st, i) => {
-    out.push(`${i + 1}. ${st.title || ""}`);
+    out.push(`${i + 1}. ${st.title || dt("essentials")}`);
     for (const ln of st.lines || []) if (ln.t !== "svc" && ln.t !== "body") out.push(`   - ${lineText(ln)}`);
     for (const c of st.cases || []) out.push(`   - ${c.title}${sep}${(c.lines || []).map(lineText).join(" ")}`);
   });
@@ -154,7 +164,7 @@ export function lineNodes(lines) {
         h(
           "p",
           { class: `dm-note${ln.k === "Attention" ? " dm-note-warn" : ""}` },
-          h("strong", { text: `${ln.k === "Attention" ? dt("attention") : dt("note_k")} ` }),
+          h("strong", { text: `${ln.k === "Attention" ? dt("attention") : DEMARCHE_STRINGS.fr[`note.${ln.k}`] ? dt(`note.${ln.k}`) : dt("note_k")} ` }),
           lineText(ln),
         ),
       );
@@ -165,50 +175,86 @@ export function lineNodes(lines) {
   return out;
 }
 
-function stepNode(st, i) {
+const OPEN_STEPS = 2; // sections shown whole; the next ones by their titles (one click), an uncluttered card
+
+const STOP = new Set(["vous", "etes", "avez", "votre", "vos", "pour", "dans", "avec", "sans", "une", "des", "cas", "your", "with"]);
+const words = (s) =>
+  String(s || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .split(/[^a-z0-9]+/)
+    .filter((x) => x.length > 3 && !STOP.has(x));
+
+/** The case opened first: the one whose title shares a word with the person's situation, else the first of one or
+ * two cases (« Quelle est la durée… »: the answer is never behind a click), else none. */
+export function openCase(cases, situation) {
+  const n = Array.isArray(cases) ? cases.length : 0;
+  if (!n) return -1;
+  const want = new Set(words(situation));
+  const hit = want.size ? cases.findIndex((c) => words(c?.title).some((x) => want.has(x))) : -1;
+  if (hit >= 0) return hit;
+  return n <= 2 ? 0 : -1;
+}
+
+/** How many of a section's lines show before « Lire la suite »: SHOWN, past a run of sub-headings, and never a
+ * line ending on « : » without the list it announces. */
+export function shownCount(lines) {
+  const all = Array.isArray(lines) ? lines : [];
+  let k = Math.min(SHOWN, all.length);
+  while (k < all.length && all[k - 1].t === "h") k += 1;
+  if (k > 0 && k < all.length && /:\s*$/.test(lineText(all[k - 1])) && all[k].t === "li")
+    while (k < all.length && all[k].t === "li") k += 1;
+  return k;
+}
+
+function stepNode(st, i, situation) {
   const lines = st.lines || [];
-  // the first paragraphs, past any run of sub-headings (« Conditions », « Cas général »): never headings alone
-  let k = Math.min(SHOWN, lines.length);
-  while (k < lines.length && lines[k - 1].t === "h") k += 1;
+  const k = shownCount(lines);
   const head = lines.slice(0, k);
   const rest = lines.slice(k);
   const cases = st.cases || [];
+  const open = openCase(cases, situation);
+  const title = st.title || dt("essentials");
+  const body = [
+    ...lineNodes(head),
+    cases.length > 0 &&
+      h(
+        "div",
+        { class: "dm-cases" },
+        cases.map((c, j) => h("details", { class: "dm-case", ...(j === open ? { open: true } : {}) }, h("summary", { text: c.title }), ...lineNodes(c.lines))),
+      ),
+    (rest.length > 0 || st.more) &&
+      h(
+        "details",
+        { class: "dm-more" },
+        h("summary", { text: dt("more") }),
+        ...lineNodes(rest),
+        st.more && h("p", { class: "dm-p muted", text: dt("more.n") }),
+      ),
+  ];
+  const folded = i >= OPEN_STEPS;
   return h(
     "li",
-    { class: "dm-step" },
+    { class: `dm-step${folded ? " dm-step-folded" : ""}` },
     h("span", { class: "dm-num num", "aria-hidden": "true", text: String(i + 1) }),
-    h(
-      "div",
-      { class: "dm-step-body", lang: "fr" },
-      h("h5", { class: "dm-step-title", text: st.title || "" }),
-      ...lineNodes(head),
-      cases.length > 0 &&
-        h(
-          "div",
-          { class: "dm-cases" },
-          cases.map((c, k) =>
-            h(
-              "details",
-              { class: "dm-case", ...(k === 0 && cases.length === 1 ? { open: true } : {}) },
-              h("summary", { text: c.title }),
-              ...lineNodes(c.lines),
-            ),
-          ),
-        ),
-      (rest.length > 0 || st.more) &&
-        h(
+    folded
+      ? h(
           "details",
-          { class: "dm-more" },
-          h("summary", { text: dt("more") }),
-          ...lineNodes(rest),
-          st.more && h("p", { class: "dm-p muted", text: dt("more.n") }),
-        ),
-    ),
+          { class: "dm-step-body dm-fold", lang: "fr" },
+          h("summary", { class: "dm-step-title", title: dt("step.more") }, h("span", { text: title })),
+          ...body,
+        )
+      : h("div", { class: "dm-step-body", lang: "fr" }, h("h5", { class: "dm-step-title", text: title }), ...body),
   );
 }
 
 function panel(s, id, hidden) {
-  const el = h("div", { class: "dm-panel", role: "tabpanel", id, tabindex: "0" }, h("ol", { class: "dm-steps" }, (s.steps || []).map(stepNode)));
+  const el = h(
+    "div",
+    { class: "dm-panel", role: "tabpanel", id, tabindex: "0" },
+    h("ol", { class: "dm-steps" }, (s.steps || []).map((st, i) => stepNode(st, i, s.title))),
+  );
   el.hidden = hidden; // the property, as the tabs then switch it
   return el;
 }
@@ -262,9 +308,8 @@ export function renderDemarche(w) {
   const services = Array.isArray(w.services) ? w.services : [];
   const deadlines = Array.isArray(w.deadlines) ? w.deadlines : [];
   const kind = w.kind ? dt(`kind.${w.kind}`) : "";
-  const meta = [DEMARCHE_STRINGS.fr[`kind.${w.kind}`] ? kind : w.kind, w.audience, w.updated ? dt("updated", { date: fmtDay(w.updated) }) : ""]
-    .filter(Boolean)
-    .join(" · ");
+  // the date of the fiche is said once, in the footer with the source and the licence
+  const meta = [DEMARCHE_STRINGS.fr[`kind.${w.kind}`] ? kind : w.kind, w.audience].filter(Boolean).join(" · ");
   return h(
     "section",
     { class: "widget widget-demarche od-card", "aria-labelledby": id, "data-widget": "demarche", "data-fiche": w.id || "" },
@@ -279,11 +324,11 @@ export function renderDemarche(w) {
     bar,
     h("h5", { class: "dm-label muted", text: dt("steps") }),
     ...panels,
-    (cerfa.length > 0 || services.length > 0) &&
+    cerfa.length > 0 &&
       h(
         "div",
         { class: "dm-block" },
-        h("h5", { class: "dm-label muted", text: cerfa.length ? dt("forms") : dt("services") }),
+        h("h5", { class: "dm-label muted", text: dt("forms") }),
         h(
           "ul",
           { class: "dm-forms" },
@@ -295,6 +340,16 @@ export function renderDemarche(w) {
               h("span", { class: "dm-form-title muted", lang: "fr", text: c.title || "" }),
             ),
           ),
+        ),
+      ),
+    services.length > 0 &&
+      h(
+        "div",
+        { class: "dm-block" },
+        h("h5", { class: "dm-label muted", text: dt("services") }),
+        h(
+          "ul",
+          { class: "dm-forms" },
           services.map((s) =>
             h("li", { class: "dm-form" }, ext(s.url, s.title || "", "widget-link dm-service"), s.source && h("span", { class: "dm-form-title muted", lang: "fr", text: s.source })),
           ),

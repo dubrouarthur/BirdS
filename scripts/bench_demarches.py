@@ -47,6 +47,10 @@ DEMARCHE_YES = [
     ("how do I register to vote in France?", ["register to vote"]),
     ("on veut se marier à la mairie l'été prochain, par quoi on commence ?", ["marier"]),
     ("I lost my French driving licence, what should I do?", ["driving licence"]),
+    # real procedures the first veto blocked (review of 2026-12-04): « le document », a neighbour country, « carte du »
+    ("quel est le document à fournir pour une carte d'identité ?", ["carte", "identit"]),
+    ("je suis frontalier suisse, comment toucher le chômage en France ?", ["chomage"]),
+    ("comment obtenir la carte du combattant ?", ["combattant"]),
 ]  # fmt: skip
 
 DEMARCHE_NO = [

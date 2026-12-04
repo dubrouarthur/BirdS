@@ -29,6 +29,8 @@ import json
 import math
 import os
 import re
+import tempfile
+import threading
 import unicodedata
 import xml.etree.ElementTree as ET
 import zipfile
@@ -244,7 +246,8 @@ def _lines(e: ET.Element, acc: _Acc, out: list, cases: list | None = None, depth
 
 
 def _sections(texte: ET.Element | None, acc: _Acc, fallback_title: str, conds: frozenset = frozenset()) -> list[dict]:
-    """The numbered sections (« étapes ») of a text: one per ``Chapitre``; loose paragraphs form one section."""
+    """The numbered sections (« étapes ») of a text: one per ``Chapitre``; loose paragraphs form one section, titled
+    ``fallback_title`` ('' : the card then says « Présentation », never the tab's or the fiche's title again)."""
     if texte is None:
         return []
     steps: list[dict] = []
@@ -267,6 +270,15 @@ def _sections(texte: ET.Element | None, acc: _Acc, fallback_title: str, conds: f
     if loose or loose_cases:
         steps.insert(0, {"title": fallback_title, "lines": loose, "cases": loose_cases})
     return [_trim_step(s) for s in steps if s["lines"] or s["cases"]][:MAX_STEPS]
+
+
+def _join(main: list[dict], own: list[dict]) -> list[dict]:
+    """The fiche's common sections then the situation's; two untitled runs of paragraphs side by side (the fiche's
+    and the situation's own) are one section, never two « Présentation » in a row."""
+    if main and own and not main[-1]["title"] and not own[0]["title"]:
+        head = {**main[-1], "lines": main[-1]["lines"] + own[0]["lines"], "cases": main[-1]["cases"] + own[0]["cases"]}
+        return [*main[:-1], head, *own[1:]]
+    return [*main, *own]
 
 
 def cut(lines: list[dict], n: int) -> list[dict]:
@@ -313,12 +325,12 @@ def parse_fiche(data: bytes, audience_hint: str = "") -> dict | None:
     if ls is not None:
         for s in ls.findall("Situation")[:MAX_SITUATIONS]:
             st = _title(s)
-            steps = _sections(s.find("Texte"), acc, st, _vars(s))
+            steps = _sections(s.find("Texte"), acc, "", _vars(s))  # loose paragraphs: no heading (never the tab's)
             if st and steps:
                 situations.append({"title": st, "steps": steps})
-    main = _sections(root.find("Texte"), acc, title)
+    main = _sections(root.find("Texte"), acc, "")
     if main and situations:
-        situations = [{"title": s["title"], "steps": main + s["steps"]} for s in situations]
+        situations = [{"title": s["title"], "steps": _join(main, s["steps"])} for s in situations]
     elif main:
         situations = [{"title": "", "steps": main}]
     if not situations:
@@ -397,18 +409,27 @@ def write(path: str | Path, index: dict) -> Path:
     """The zip above, written atomically (a reader never sees half a file)."""
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_name(p.name + ".tmp")
+    fd, name = tempfile.mkstemp(prefix=p.name + ".", suffix=".tmp", dir=p.parent)  # two imports never share it
+    tmp = Path(name)
     meta = {k: v for k, v in index.items() if k != "fiches"}
     meta["docs"] = {fid: _brief(f) for fid, f in index["fiches"].items()}
 
     def dump(o) -> str:
         return json.dumps(o, ensure_ascii=False, separators=(",", ":"))
 
-    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
-        zf.writestr("meta.json", dump(meta))
-        for fid, f in index["fiches"].items():
-            zf.writestr(f"{fid}.json", dump(f))
-    os.replace(tmp, p)
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            with zipfile.ZipFile(fh, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
+                zf.writestr("meta.json", dump(meta))
+                for fid, f in index["fiches"].items():
+                    zf.writestr(f"{fid}.json", dump(f))
+            fh.flush()
+            os.fsync(fh.fileno())  # on disk before it replaces the good index
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, p)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
     return p
 
 
@@ -465,6 +486,7 @@ class Index:
     _lens: dict = field(default_factory=dict, repr=False)
     _avg: float = 1.0
     _cache: dict = field(default_factory=dict, repr=False)
+    _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)  # the server's threads share the cache
 
     def __post_init__(self):
         for fid, d in self.docs.items():
@@ -490,16 +512,24 @@ class Index:
         fid = str(fid or "").strip().upper()
         if fid not in self.docs:
             return None
-        if fid not in self._cache:
-            try:
-                with zipfile.ZipFile(self.path) as zf:
-                    got = json.loads(zf.read(f"{fid}.json").decode("utf-8"))
-            except (OSError, KeyError, ValueError, zipfile.BadZipFile):
-                return None
-            if len(self._cache) >= 32:
+        with self._lock:
+            got = self._cache.get(fid)
+        if got is not None:
+            return got
+        try:
+            with zipfile.ZipFile(self.path) as zf:
+                got = json.loads(zf.read(f"{fid}.json").decode("utf-8"))
+        except (OSError, KeyError, ValueError, zipfile.BadZipFile):
+            return None
+        with self._lock:
+            while len(self._cache) >= 32:
                 self._cache.pop(next(iter(self._cache)))
             self._cache[fid] = got
-        return self._cache[fid]
+        return got
+
+    def df(self, token: str) -> int:
+        """How many fiches hold this (folded, 6-letter) content word."""
+        return len(self._postings.get(token) or ())
 
     def search(self, query: str, k: int = 6, k1: float = 1.2, b: float = 0.75) -> list[tuple[str, float]]:
         n = len(self.docs)
@@ -583,21 +613,43 @@ def _whole(text: str, cut: bool) -> str:
     return t
 
 
+# a delay that is not one to meet from now: it runs before an event (« 3 jours avant le 1er tour »), looks back
+# (« dans les 12 mois précédant votre inscription ») or is a new period the fiche opens (« Un nouveau délai de 3 ans »)
+_BACK = re.compile(r"^[\s,]*(?:\([^)]{0,60}\)\s*)?(?:qui\s+)?(?:avant|pr[ée]c[ée]d\w*|ant[ée]rieur\w*)\b", re.I)
+_NEW = re.compile(r"\bnouveaux?\s+$|\bnouvelle\s+p[ée]riode\s+(?:de\s+)?$", re.I)
+# the only delays a date is computed for: the fiche says they run from an act of the person or the answer they get
+# (« 14 jours calendaires à partir de la date de la signature », « 2 mois à partir de la réception de la décision »)
+_FROM_NOW = re.compile(r"^\s*(?:calendaires\s+)?(?:[àa]\s+(?:partir|compter)\s+de\s+(?:la\s+date\s+de\s+)?(?:la\s+|l'|votre\s+)?"
+                       r"(?:r[ée]ception|signature|demande|d[ée]p[ôo]t|envoi|notification))\b", re.I)
+
+
 def deadlines(steps: list[dict], limit: int = 3) -> list[dict]:
     """The delays the fiche writes (« dans les 15 jours qui suivent la naissance »), in its words: [{text, n, unit,
-    step}]. Never a computed obligation: a sentence of the fiche, with its number and unit read from it."""
+    step, from_now}]. Never a computed obligation: a sentence of the fiche, with its number and unit read from it.
+    A delay that runs before an event, looks back or is a new period is left out; ``from_now`` is True only when
+    the fiche says the delay runs from the person's own act or the answer they receive (the card may then date it,
+    « si le délai court à partir d'aujourd'hui »); every other delay is quoted alone."""
     out: list[dict] = []
     for i, st in enumerate(steps):
-        for ln in st.get("lines") or []:
-            for m in DEADLINE.finditer(ln.get("x", "")):
+        lines = list(st.get("lines") or []) + [ln for c in st.get("cases") or [] for ln in c.get("lines") or []]
+        for ln in lines:
+            x = ln.get("x", "")
+            for m in DEADLINE.finditer(x):
                 n = int(m.group(1))
                 if not 1 <= n <= 400:
                     continue
-                x = ln.get("x", "")
+                tail = x[m.end(2):]
+                if _BACK.match(tail) or _NEW.search(x[max(0, m.start() - 20):m.start()]):
+                    continue
                 text = _whole(m.group(0), m.end() < len(x) and x[m.end()] not in ".;:")  # the 90 characters ran out
+                if len(text) < 30:  # « dans les 3 mois » alone says nothing: the start of its sentence too
+                    lead = re.split(r"[.;:!?]\s", x[:m.start()])[-1].strip()
+                    if lead and len(lead) <= 70:
+                        text = _whole(f"{lead} {text}", False)
                 if any(d["text"] == text for d in out):
                     continue
-                out.append({"text": text, "n": n, "unit": _unit(m.group(2)), "step": i + 1})
+                out.append({"text": text, "n": n, "unit": _unit(m.group(2)), "step": i + 1,
+                            "from_now": bool(_FROM_NOW.match(tail))})  # fmt: skip
                 if len(out) >= limit:
                     return out
     return out

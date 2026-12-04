@@ -22,6 +22,8 @@ TOPIC = re.compile(
     r"\bmaladie\s+professionnelle|\bd[ée]missionn?\w*|\brupture\s+conventionnelle|\blicenci[ée]\w*|\bpr[ée]avis\b|"
     r"\b(?:allocations?|indemnisation|droits?|inscri\w+|inscription)\b[^.?!]{0,30}\bch[ôo]mage\b|"
     r"\bch[ôo]mage\b[^.?!]{0,20}\b(?:droits?|toucher|inscri\w*|allocation|indemni\w*|calcul)|\bfrance\s+travail\b|"
+    r"\btoucher\s+(?:le\s+|les\s+)?(?:ch[ôo]mage|allocations?\s+ch[ôo]mage)|\bcarte\s+(?:du\s+combattant|de\s+famille\s+"
+    r"nombreuse|(?:de\s+)?mobilit[ée]\s+inclusion|de\s+stationnement)\b|"
     r"\bcarte\s+(?:d'identit[ée]|nationale\s+d'identit[ée]|grise|vitale)\b|\bcni\b|\bpasseports?\b|"
     r"\bpermis\s+(?:de\s+conduire|de\s+construire)\b|\bcertificat\s+d'immatriculation|\btitres?\s+de\s+s[ée]jour|"
     r"\bnaturalisation|\bcasier\s+judiciaire|\bactes?\s+de\s+(?:naissance|mariage|d[ée]c[èe]s)\b|\blivret\s+de\s+famille|"
@@ -76,18 +78,37 @@ NOT = re.compile(
     r"chose)|r[ée]forme\s+des\s+retraites|gr[èe]ves?|manifs?\b|manifestations?|actualit[ée]|polémique|"
     r"taux\s+de\s+ch[ôo]mage|nombre\s+de\s+(?:ch[ôo]meurs|demandeurs|b[ée]n[ée]ficiaires|mariages|pacs|divorces)|"
     r"statistiques?|[ée]volution\s+du|graphique|courbe|histoire\s+du|historique\s+du|origine\s+du|"
-    r"belgique|belge|suisse|qu[ée]bec|canada|luxembourg|maroc|tunisie|alg[ée]rie|allemagne|espagne|italie|"
-    r"royaume[- ]uni|angleterre|[ée]tats[- ]unis|usa\b|uk\b|us\b|germany|spain|italy|belgium|switzerland|"
-    r"in\s+the\s+(?:us|uk|usa)|american|british|"
     r"d[ée]claration\s+(?:d'amour|des\s+droits|universelle|d'ind[ée]pendance)|droits\s+de\s+l'homme|"
-    r"droits?\s+d'auteur|copyright|carte\s+(?:du|de\s+la|des|routi[èe]re|bancaire|bleue|graphique|m[èe]re|son|"
+    r"droits?\s+d'auteur|copyright|carte\s+(?:(?:du|de\s+la|des)\s+(?!combattant|famille|stationnement|mobilit|invalidit|r[ée]sident|s[ée]jour)|routi[èe]re|bancaire|bleue|graphique|m[èe]re|son|"
     r"cadeau|postale|de\s+visite|de\s+v[œo]ux|de\s+fid[ée]lit[ée])|carte\s+(?:de\s+)?(?:france|europe|paris)|"
     r"acte\s+(?:i|ii|iii|1|2|3|de\s+bravoure|manqu[ée])|en\s+mode\s+avion|"
     # the person's own document: « le préavis du contrat.txt », « ce contrat », « le fichier joint »
-    r"\w+\.(?:txt|pdf|docx?|odt|md|xlsx?|csv|pptx?)|(?:ce|cette|le|du|dans\s+le)\s+(?:document|fichier|pdf|pi[èe]ce\s+"
-    r"jointe)|\bce\s+contrat|\bcontrat\s+(?:joint|ci-joint|attach[ée])|pi[èe]ce\s+jointe)\b",
+    r"\w+\.(?:txt|pdf|docx?|odt|md|xlsx?|csv|pptx?)|(?:ce|cette|du|dans\s+(?:le|ce))\s+(?:document|fichier|pdf)\b"
+    r"(?!\s+(?:[àa]\s+fournir|n[ée]cessaire|demand[ée]|officiel|d'identit))|\ble\s+(?:fichier|pdf)\b|"
+    r"\b(?:document|fichier)\s+(?:joint|ci-joint|attach[ée])|\bce\s+contrat|\bcontrat\s+(?:joint|ci-joint|attach[ée])|"
+    r"pi[èe]ce\s+jointe)\b",
     re.I,
 )
+# another country's rules: not a French fiche, unless the ask says France (« je suis frontalier suisse, comment toucher
+# le chômage en France ? », « je rentre d'Espagne, comment refaire ma carte d'identité française ? »)
+ABROAD = re.compile(
+    r"\b(?:belgique|belge|suisse|qu[ée]bec|canada|luxembourg|maroc|tunisie|alg[ée]rie|allemagne|espagne|italie|"
+    r"royaume[- ]uni|angleterre|[ée]tats[- ]unis|usa|uk|us|germany|spain|italy|belgium|switzerland|"
+    r"in\s+the\s+(?:us|uk|usa)|american|british)\b",
+    re.I,
+)
+IN_FRANCE = re.compile(
+    r"\b(?:en|in)\s+france\b|\bfrontali[eè]re?s?\b|\bcross[- ]border\b|\bfrench\s+(?:id|identity|passport|driving|"
+    r"residence|nationality|citizen)|\b(?:carte\s+d'identit[ée]|passeport|nationalit[ée]|permis\s+de\s+conduire)\s+fran[çc]ais",
+    re.I,
+)
+
+
+def abroad(t: str) -> bool:
+    """Another country's rules (« congé paternité en Belgique »), never an ask about France from abroad."""
+    return bool(ABROAD.search(t)) and not IN_FRANCE.search(t)
+
+
 _LEAD = re.compile(r"^(?:(?:bonjour|bonsoir|salut|hello|hi)\b[\s,!]*|(?:dis[- ]moi|explique[- ]moi|je\s+voudrais\s+"
                    r"savoir|est[- ]ce\s+que\s+tu\s+(?:peux|sais)\s+me\s+dire|tell\s+me|can\s+you\s+tell\s+me)\s*,?\s*)+",
                    re.I)  # fmt: skip
@@ -105,7 +126,7 @@ def query_of(text: str) -> str:
 
 def demarche(text: str, lang: str = "fr") -> Intent | None:
     t = " ".join(str(text or "").replace("’", "'").split())
-    if not t or len(t) > 240 or not TOPIC.search(t) or NOT.search(t) or WRITING.search(t):
+    if not t or len(t) > 240 or not TOPIC.search(t) or NOT.search(t) or abroad(t) or WRITING.search(t):
         return None
     if not ASK.search(t) and len(t.split()) > 6:
         return None  # a long statement with no ask (« mon congé paternité commence lundi, on fête ça ») is a chat
@@ -123,14 +144,18 @@ def veto(text: str) -> str:
     if WRITING.search(t):
         return "demarche false trigger (writing, code or a lesson)"
     if NOT.search(t):
-        return "demarche false trigger (an opinion, figures, news or another country)"
+        return "demarche false trigger (an opinion, figures, news or the person's own document)"
+    if abroad(t):
+        return "demarche false trigger (another country's rules)"
     return ""
 
 
 def grounded(query: str, src: str) -> bool:
-    """The model's query shares a content word with the user's words (or their context), or the user's words hold the
-    family's topic itself: « congé pat salarié » → « congé de paternité salarié du privé »."""
+    """The model's query shares a content word with the user's words (or their context): « congé pat salarié » →
+    « congé de paternité salarié du privé ». A query the user did not say (« naturalisation » when they asked about
+    their paternity leave) is refused, whatever the topic of their words; an empty query rests on the topic."""
     from birds.harness.demarches_index import tokens
+    from birds.harness.tools.opendata.demarches import search_words  # an English ask, read with its French words
 
-    q, s = set(tokens(query)), set(tokens(src))
-    return bool(q and (q & s or TOPIC.search(src or "")))
+    q, s = set(tokens(query)), set(tokens(search_words(src or "")))
+    return bool(q & s) if q else bool(TOPIC.search(src or ""))

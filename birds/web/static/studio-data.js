@@ -29,7 +29,7 @@ export const TOOL_GROUPS = [
   {
     key: "data",
     tools: ["find_company", "lookup_entity", "convert_currency", "get_quote", "get_statistics", "work_calendar",
-      "find_tenders", "find_papers", "check_identifier"],
+      "find_tenders", "find_papers", "check_identifier", "find_demarche"],
   },
 ];
 export const DEFAULT_TOOLS = ["web_search", "read_page", "read_file", "make_chart"];

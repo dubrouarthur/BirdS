@@ -644,6 +644,25 @@ def g_water(rng, lang):
     return Ask(lang, tpl.format(c=c), [("water_quality", {"commune": c})], tid)
 
 
+def g_demarche(rng, lang):
+    """« Vos droits et démarches »: an administrative need in France, the official fiche as the card; the query keeps
+    the need's words, the situation is set only when the person says it."""
+    fr = lang == "fr"
+    need, query = rng.choice(B.DEMARCHE_FR if fr else B.DEMARCHE_EN)
+    tpls = [("dv1", "comment {n} ?"), ("dv2", "quelles étapes pour {n} ?"), ("dv3", "je dois {n}, je fais comment"),
+            ("dv4", "les papiers à fournir pour {n} ?"), ("dv5", "il me faut quel formulaire pour {n} ?"),
+            ("dv6", "{s}, comment {n} ?")] if fr else \
+        [("dve1", "how do I {n}?"), ("dve2", "what are the steps to {n}?"), ("dve3", "which forms do I need to {n}?"),
+         ("dve4", "{s}: how do I {n}?")]  # fmt: skip
+    tid, tpl = _pick(rng, tpls)
+    args = {"query": query}
+    said, sit = rng.choice(B.DEMARCHE_SIT_FR if fr else B.DEMARCHE_SIT_EN)
+    if "{s}" in tpl:
+        args["situation"] = sit
+    text = tpl.format(n=need, s=_cap(said))
+    return Ask(lang, text, [("find_demarche", args)], tid)
+
+
 def g_brief(rng, lang):
     fr = lang == "fr"
     day = rng.choice(["today", "today", "tomorrow"])
@@ -874,12 +893,13 @@ GENERATORS = {
     "convert_currency": g_fx, "work_calendar": g_calendar, "lookup_entity": g_entity, "get_statistics": g_stats,
     "find_tenders": g_tenders, "find_papers": g_papers, "find_commune": g_commune, "get_quote": g_quote,
     "plot_function": g_plot, "check_identifier": g_identifier, "water_quality": g_water, "get_brief": g_brief,
-    "about_bird": g_about, "draw_scene": g_draw, "make_chart": g_chart, "make_sheet": g_sheet,
+    "find_demarche": g_demarche, "about_bird": g_about, "draw_scene": g_draw, "make_chart": g_chart, "make_sheet": g_sheet,
     "web_search": g_search, "read_page": g_read_page, "read_file": g_read_file, "recall": g_recall,
     "open_deliverable": g_open_deliverable, "memory_lookup": g_memory_lookup, "memory_forget": g_memory_forget,
 }  # fmt: skip
 # per-tool share of PER_TOOL: the many-phrasing tools get more; the small closed sets less (their unique texts run out)
 TOOL_WEIGHT = {"about_bird": 0.25, "memory_lookup": 0.3, "get_brief": 0.6, "water_quality": 0.8, "find_commune": 0.9,
+               "find_demarche": 0.8,
                "memory_forget": 0.6, "open_deliverable": 0.7, "read_page": 0.8, "lookup_entity": 0.9}  # fmt: skip
 
 
@@ -901,6 +921,7 @@ TOOL_WHAT = {
     "plot_function": ("le tracé d'une fonction", "the plot of a function"),
     "check_identifier": ("la vérification d'un identifiant", "checking an identifier"),
     "water_quality": ("la qualité de l'eau du robinet", "tap water quality"),
+    "find_demarche": ("la fiche officielle d'une démarche administrative", "the official fiche of a procedure"),
     "get_brief": ("le brief du matin", "the morning brief"),
     "about_bird": ("des informations officielles sur Bird", "Bird's official facts"),
     "draw_scene": ("un dessin", "a drawing"),
@@ -1370,6 +1391,24 @@ def fu_water(rng, lang):
     return a, tpl.format(c=c), [("water_quality", {"commune": c})]
 
 
+def fu_demarche(rng, lang):
+    """The same procedure for another situation (the card's other tab, a new version), or another procedure."""
+    fr = lang == "fr"
+    a = g_demarche(rng, lang)
+    q = a.calls[0][1]["query"]
+    if rng.random() < 0.6:
+        said, sit = _other_pair(rng, B.DEMARCHE_SIT_FR if fr else B.DEMARCHE_SIT_EN, a.calls[0][1].get("situation"))
+        tpl = rng.choice(["et si {s} ?", "{s}, ça change quoi ?"] if fr else ["and if {s}?", "what if {s}?"])
+        return a, tpl.format(s=said[:1].lower() + said[1:] if fr else said), [("find_demarche", {"query": q, "situation": sit})]
+    need, query = _other_pair(rng, B.DEMARCHE_FR if fr else B.DEMARCHE_EN, q)
+    tpl = rng.choice(["et pour {n} ?", "même chose pour {n}"] if fr else ["and to {n}?", "same for: {n}"])
+    return a, tpl.format(n=need), [("find_demarche", {"query": query})]
+
+
+def _other_pair(rng, pool, not_this):
+    return rng.choice([p for p in pool if p[1] != not_this])
+
+
 COLORS = {"fr": ["bleu", "vert", "orange", "rouge", "violet", "jaune", "gris"],
           "en": ["blue", "green", "orange", "red", "purple", "yellow", "grey"]}  # fmt: skip
 
@@ -1426,10 +1465,11 @@ def fu_chart(rng, lang):
 
 FOLLOWUPS = {"get_weather": fu_weather, "convert_currency": fu_fx, "find_places": fu_places, "find_company": fu_company,
              "get_quote": fu_quote, "get_statistics": fu_stats, "route_travel": fu_route, "plot_function": fu_plot,
-             "draw_scene": fu_draw, "lookup_entity": fu_entity, "water_quality": fu_water, "edit_chart": fu_chart}  # fmt: skip
+             "draw_scene": fu_draw, "lookup_entity": fu_entity, "water_quality": fu_water, "edit_chart": fu_chart,
+             "find_demarche": fu_demarche}  # fmt: skip
 FU_WEIGHT = {"get_weather": 3, "convert_currency": 2, "find_places": 2, "edit_chart": 3, "get_quote": 1.5,
              "get_statistics": 1, "find_company": 1, "route_travel": 1, "plot_function": 1, "draw_scene": 1.5,
-             "lookup_entity": 0.7, "water_quality": 0.5}  # fmt: skip
+             "lookup_entity": 0.7, "water_quality": 0.5, "find_demarche": 0.5}  # fmt: skip
 ACKS = {"fr": ["top, merci beaucoup", "génial, c'est parfait", "nickel merci pour l'info", "super, je note",
                "parfait, ça me va", "impeccable", "très bien, merci Bird", "cool merci", "ah super, merci !",
                "ça marche, merci", "génial merci !", "top", "excellent, merci", "c'est exactement ce qu'il me fallait",

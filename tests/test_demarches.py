@@ -9,6 +9,7 @@ Ouverte 2.0): tests/fixtures/demarches/README.md says where it comes from. No le
 
 from __future__ import annotations
 
+import copy
 import io
 import json
 import os
@@ -124,7 +125,7 @@ def test_a_conditioned_fragment_is_kept_only_where_it_repeats_its_block_s_own_an
 def test_text_is_read_whole_inline_tags_joined_without_gaps(fiches):
     text = json.dumps(fiches["F3156"], ensure_ascii=False)
     assert "naissance (sauf" in text and "naissance(sauf" not in text
-    dl = D.deadlines(fiches["F3156"]["situations"][0]["steps"])[0]["text"]
+    dl = next(d["text"] for d in D.deadlines(fiches["F3156"]["situations"][0]["steps"]) if d["text"].startswith("dans les"))
     assert dl.startswith("dans les 6 mois qui suivent la naissance") and dl.endswith("de l'enfant…")  # whole words
     assert [d["text"] for d in D.deadlines(fiches["F171"]["situations"][0]["steps"])][1] == \
         "dans les 48 heures (dimanches et jours fériés non compris)"
@@ -256,7 +257,8 @@ def test_the_tool_shows_the_card_cites_the_fiche_and_bounds_the_answer():
                            "url": "https://www.service-public.fr/particuliers/vosdroits/F1420"}  # fmt: skip
     assert w["license"]["label"] == "Licence Ouverte 2.0" and w["updated"] == "2023-08-11" and w["asof"] == "2026-12-04"
     assert w["cerfa"][0]["num"] == "10071*16" and not w["partial"]  # its fragments only repeat the situation
-    assert w["deadlines"][0]["date"] == "2026-12-18"  # « dans un délai de 2 semaines maximum » from today
+    # « dans un délai de 2 semaines maximum » says neither from when nor that it runs from today: quoted, never dated
+    assert w["deadlines"][0]["text"] == "dans un délai de 2 semaines maximum" and w["deadlines"][0]["date"] == ""
     assert ctx.step_info["pick"] == "model" and ctx.sources
     assert "mise à jour le 2023-08-11" in text and "[1]" in text and "ces faits seulement" in text
     assert "10071*16" in text and "Vous êtes né à l'étranger" in text
@@ -271,13 +273,64 @@ def test_the_card_offers_two_or_three_next_asks_from_the_fiche_itself(fiches):
                                      "je suis né en outre-mer"
 
 
+def test_in_english_the_next_asks_are_english_and_the_notes_are_named(fiches):
+    w = T.card(fiches["F2883"], "CDD", TODAY, "en")
+    assert 2 <= len(w["asks"]) <= 3
+    assert w["asks"][0] == {"label": "Case: CDI", "prompt": "Procedure “Démission d'un salarié”: my situation is “CDI”"}
+    assert all("Démarche" not in a["prompt"] and "ouvrés" not in a["prompt"] for a in w["asks"])
+    assert {"label": "Steps in English", "prompt": "Procedure “Démission d'un salarié”: explain each step in English"} \
+        in w["asks"]
+    assert sum(2 <= len(T.card(f, "", TODAY)["asks"]) <= 3 for f in fiches.values()) == 30  # every fiche, in French
+
+
+def test_a_section_of_loose_paragraphs_never_repeats_the_tab_s_title(fiches):
+    for f in fiches.values():
+        for s in f["situations"]:
+            assert all(st["title"] != s["title"] or not s["title"] for st in s["steps"]), f["id"]
+            assert all(st["title"] != f["title"] for st in s["steps"]), f["id"]
+            assert all(a["title"] or b["title"] for a, b in zip(s["steps"], s["steps"][1:], strict=False)), f["id"]  # one run
+
+
+def test_the_card_always_fits_even_a_huge_fiche(fiches):
+    big = copy.deepcopy(fiches["F1420"])
+    long = [{"t": "p", "x": "Un paragraphe officiel assez long pour remplir la fiche. " * 6} for _ in range(30)]
+    big["situations"] = [{"title": f"Situation {i}", "steps": [{"title": f"Étape {j}", "lines": list(long), "cases": [
+        {"title": f"Cas {k}", "lines": list(long)} for k in range(6)]} for j in range(12)]} for i in range(6)]
+    w = T.card(big, "Situation 4", TODAY)
+    assert T._size(w) <= T.CARD_BYTES
+    assert w["situations"][w["selected"]]["title"] == "Situation 4"
+
+
 def test_a_delay_in_working_days_is_left_to_the_calendar_never_computed_here():
-    steps = [{"title": "Délai", "lines": [{"t": "p", "x": "L'employeur répond dans les 15 jours ouvrés."}], "cases": []}]
+    steps = [{"title": "Délai", "lines": [{"t": "p", "x": "L'employeur répond dans les 15 jours ouvrés à partir de la "
+                                                         "réception de votre demande."}], "cases": []}]  # fmt: skip
     f = {"id": "F1", "title": "Exemple", "url": "https://www.service-public.fr/particuliers/vosdroits/F1",
          "situations": [{"title": "", "steps": steps}], "related": []}  # fmt: skip
     w = T.card(f, "", TODAY)
     assert w["deadlines"][0]["unit"] == "workdays" and w["deadlines"][0]["date"] == ""
     assert {"label": "Date à J+15 ouvrés", "prompt": "J+15 ouvrés à partir du 2026-12-04"} in w["asks"]
+
+
+def test_a_delay_is_dated_only_when_the_fiche_says_it_runs_from_the_person_s_own_act(fiches):
+    """The review of 2026-12-04: a date from today for « 3 jours avant le 1er tour » or « dans les 12 mois précédant
+    votre inscription » is a date the fiche never wrote."""
+    def dls(fid, si=0):
+        return {d["text"]: d["date"] for d in T.card(fiches[fid], fiches[fid]["situations"][si]["title"], TODAY)["deadlines"]}
+
+    texts = " ".join(" ".join(dls(f, i)) for f in fiches for i in range(len(fiches[f]["situations"])))
+    for gone in ("avant le 1er tour", "avant la date de congé", "précédant votre inscription", "12 mois précédents",
+                 "délai de 3 ans est ouvert"):  # before an event, a look-back, a new period: no delay to meet
+        assert gone not in texts
+    assert set(dls("F1367").values()) <= {""} and set(dls("F2265").values()) <= {""}
+    assert all(not d for d in dls("F14860").values())  # « dans les 12 mois suivant la fin de votre contrat »: quoted
+    assert all(not d for d in dls("F930").values())  # « l'année qui suit l'expiration du délai de 10 jours »
+    assert all(not d for d in dls("F3156").values())  # from the birth, not from today
+    assert all(not d for f in ("F1341", "F21089") for d in dls(f).values())  # from when the card is ready
+    assert dls("F2441")["dans un délai de 14 jours calendaires à partir de la date de la signature"] == "2026-12-18"
+    assert dls("F2882")["dans un délai de 2 mois à partir de la réception de la décision que vous souhaitez "
+                        "contester"] == "2027-02-04"  # fmt: skip
+    # a delay in working days with no start of the person's own: no « J+n ouvrés » ask either
+    assert not any("ouvrés" in a["label"] for a in T.card(fiches["F1050"], "", TODAY)["asks"])
 
 
 def test_no_fiche_says_so_and_shows_no_card():
@@ -345,6 +398,63 @@ def test_the_veto_blocks_the_known_look_alikes_even_when_the_model_proposes_them
     assert opendata_route.veto_reason(R.Call("find_demarche", {"query": q[:80]}), q) != "", q
 
 
+@pytest.mark.parametrize("q", ["quel est le document à fournir pour une carte d'identité ?",
+                               "je suis frontalier suisse, comment toucher le chômage en France ?",
+                               "comment obtenir la carte du combattant ?",
+                               "how do I renew my French passport in the US?"])
+def test_the_veto_never_blocks_a_real_procedure_the_model_calls(q):
+    """Review of 2026-12-04: « le document à fournir », a neighbour country with « en France », « la carte du
+    combattant » are procedures, not look-alikes."""
+    assert opendata_route.veto_reason(R.Call("find_demarche", {"query": q[:80]}), q) == "", q
+
+
+def test_the_veto_still_blocks_another_country_and_the_person_s_own_document():
+    for q in ("congé paternité en Suisse pour un français", "congé paternité en Belgique",
+              "quel est le préavis du contrat.txt ?", "résume le document joint sur la rupture conventionnelle"):
+        assert opendata_route.veto_reason(R.Call("find_demarche", {"query": q[:80]}), q) != "", q
+
+
+def test_grounding_needs_a_word_of_the_user_even_when_their_words_are_on_topic():
+    assert not demarches_intents.grounded("naturalisation", "congé paternité salarié")
+    assert demarches_intents.grounded("carte d'identité", "how do I renew my French ID card?")  # its French words
+    assert demarches_intents.grounded("", "congé paternité salarié")
+
+
+# without a model, the BM25 order alone: these asks reached a wrong fiche (the identity card for a passport, the
+# birth for a death…); the fixture has no fiche for them, so « none » is the right answer (calibration recorded in
+# docs/measures/demarches-2026-12-04.md)
+WRONG_WITHOUT_MODEL = ["comment faire un passeport ?", "déclarer un décès", "divorce par consentement mutuel",
+                       "renouveler mon titre de séjour", "carte vitale perdue", "perte de mon permis",
+                       "comment obtenir la carte du combattant ?",
+                       "je suis frontalier suisse, comment toucher le chômage en France ?"]  # fmt: skip
+
+
+@pytest.mark.parametrize("q", WRONG_WITHOUT_MODEL + ["how do I renew my passport"])
+def test_the_fallback_says_none_rather_than_a_fiche_about_something_else(q):
+    lang = "en" if q.startswith("how") else "fr"
+    idx = D.load()
+    cands = [(fid, idx.brief(fid), s) for fid, s in idx.search(T.search_words(q), T.K)]
+    assert T.choose(None, q, "", cands, lang, idx)[0] == "", q
+
+
+def test_the_fallback_keeps_the_clear_asks_of_the_bench():
+    idx = D.load()
+    got = 0
+    for q, _ in B.DEMARCHE_YES:
+        lang = "en" if q[:4] in ("how ", "I lo") else "fr"
+        cands = [(fid, idx.brief(fid), s) for fid, s in idx.search(T.search_words(q), T.K)]
+        got += bool(cands and T.choose(None, q, "", cands, lang, idx)[0])
+    assert got >= 25, got  # 26 of 33 on the 30-fiche fixture (the others have no fiche here, or a wrong one)
+
+
+def test_a_native_call_gets_the_model_s_pick_too():
+    llm = FakeLLM('{"fiche_id": "F1420", "situation": ""}')
+    ctx = _ctx()
+    ctx.drawer_of = lambda: {"llm": llm, "tok": Tok(), "structured": "structured_outputs"}
+    T.find_demarche({"query": "casier judiciaire"}, ctx)
+    assert ctx.step_info["pick"] == "model" and llm.prompts
+
+
 def test_the_bench_family_passes_whole():
     assert all(B.started(it) for it in B.DEMARCHE_YES)
     assert not [q for q in B.DEMARCHE_NO if B.touched(q)]
@@ -389,3 +499,23 @@ def test_demarche_node_unit_tests():
     r = subprocess.run(["node", "--test", str(ROOT / "tests" / "js" / "demarche.test.mjs")], capture_output=True,
                        text=True, timeout=60, env={**os.environ, "CI": "1"})  # fmt: skip
     assert r.returncode == 0, r.stdout[-3000:] + r.stderr[-1000:]
+
+
+def test_the_retrain_teaches_the_call_with_examples_apart_from_the_bench():
+    """Review of 2026-12-04: PRODUCT_TOOLS offers find_demarche in every v2 system prompt, so the v2 mix must hold
+    calls of it (else it learns never to call it); none copies an evaluation item."""
+    import random
+
+    from birds.synth import contam_gate, tools_v2
+
+    assert "find_demarche" in tools_v2.GENERATORS and "find_demarche" in tools_v2.FOLLOWUPS
+    assert "find_demarche" in tools_v2.SCHEMAS
+    gate, rng, n = contam_gate.default_index(), random.Random(7), 0
+    for i in range(240):
+        lang = "en" if i % 3 == 0 else "fr"
+        rec = tools_v2.call_record(tools_v2.g_demarche(rng, lang), rng) if i % 4 else \
+            tools_v2.followup_record("find_demarche", rng)
+        assert not tools_v2.validate(rec), tools_v2.validate(rec)
+        assert not contam_gate.record_hit(rec, gate)
+        n += "find_demarche" in rec["meta"]["calls"]
+    assert n == 240

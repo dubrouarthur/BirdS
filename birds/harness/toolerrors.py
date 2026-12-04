@@ -42,6 +42,8 @@ WHAT: dict[str, tuple[str, str]] = {
     "water_quality": ("Les analyses d'eau (Hub'Eau)", "The water checks (Hub'Eau)"),
     "read_page": ("La page demandée", "The requested page"),
 }
+# find_demarche is not listed: it reads the local Service-Public index (scripts/demarches_import.py), never the
+# network at question time, so no upstream can fail; a missing index is said by the tool itself
 NETWORK_TOOLS = frozenset(WHAT)
 
 # the cause, then what to do (FR, EN)

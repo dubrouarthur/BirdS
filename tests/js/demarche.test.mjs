@@ -10,8 +10,18 @@ install();
 globalThis.CustomEvent = class {};
 
 const { state } = await import("../../birds/web/static/core.js");
-const { DEMARCHE_STRINGS, demarcheText, fmtDay, formLabel, lineNodes, renderDemarche, selectedIndex, sourceLine } =
-  await import("../../birds/web/static/demarche.js");
+const {
+  DEMARCHE_STRINGS,
+  demarcheText,
+  fmtDay,
+  formLabel,
+  lineNodes,
+  openCase,
+  renderDemarche,
+  selectedIndex,
+  shownCount,
+  sourceLine,
+} = await import("../../birds/web/static/demarche.js");
 
 state.prefs.lang = "fr";
 
@@ -179,4 +189,62 @@ test("one situation: no tabs; nothing to show: no card", () => {
   assert.equal(one.querySelectorAll(".dm-partial").length, 0);
   assert.equal(renderDemarche({ type: "demarche", situations: [] }), null);
   assert.equal(renderDemarche({ type: "water" }), null);
+});
+
+// the review of 2026-12-04: the answer the person asked for is never behind a click, the card stays short, the date
+// is said once, and the labels are the reader's language
+test("a step with one or two cases opens the first one, or the case of the person's situation", () => {
+  const two = [{ title: "Naissance d'un seul enfant" }, { title: "Naissances multiples" }];
+  assert.equal(openCase(two, ""), 0);
+  assert.equal(openCase([...two, { title: "Adoption" }], ""), -1);
+  assert.equal(openCase([...two, { title: "Adoption" }], "Adoption"), 2);
+  assert.equal(openCase([], "x"), -1);
+});
+
+test("a line ending on « : » never hides the list it announces", () => {
+  const ln = (t, x) => ({ t, x });
+  const lines = [ln("p", "Un."), ln("p", "Deux."), ln("p", "Vous devez remplir les conditions suivantes :"), ln("li", "a"), ln("li", "b"), ln("p", "Après.")];
+  assert.equal(shownCount(lines), 5);
+  assert.equal(shownCount([ln("p", "Un."), ln("p", "Deux."), ln("p", "Trois."), ln("li", "a")]), 3);
+  assert.equal(shownCount([ln("h", "Titre"), ln("h", "Sous-titre"), ln("h", "Cas"), ln("p", "Texte.")]), 4);
+});
+
+test("sections past the second show by title; a step with no title says « Présentation »; the date only in the footer", () => {
+  const w = {
+    ...W,
+    selected: 0,
+    situations: [{ title: "", steps: [step("", 1), step("Conditions", 1), step("Démarche", 2), step("Délais", 1)] }],
+  };
+  state.prefs.lang = "fr";
+  const el = renderDemarche(w);
+  const steps = el.querySelectorAll(".dm-step");
+  assert.equal(steps.length, 4);
+  assert.equal(steps[0].querySelector(".dm-step-title").textContent, "Présentation");
+  assert.equal(steps[1].querySelector(".dm-fold"), null);
+  const fold = steps[2].querySelector(".dm-fold");
+  assert.ok(fold && !fold.open);
+  assert.equal(fold.querySelector("summary").textContent, "Démarche");
+  assert.equal(steps[2].querySelector(".dm-num").textContent, "3");
+  assert.doesNotMatch(el.querySelector(".dm-meta").textContent, /Mis à jour/);
+  assert.match(el.querySelector("footer").textContent, /Mis à jour le 11 août 2023/);
+  assert.match(demarcheText(w), /\n1\. Présentation/);
+});
+
+test("forms and online services under their own labels; every note kind in both languages", () => {
+  const w = {
+    ...W,
+    services: [{ title: "Demande en ligne", url: "https://www.service-public.fr/x", kind: "Téléservice", source: "Ministère" }],
+  };
+  state.prefs.lang = "en";
+  const el = renderDemarche(w);
+  const labels = el.querySelectorAll(".dm-label").map((x) => x.textContent);
+  assert.ok(labels.includes("Forms") && labels.includes("Online"));
+  const notes = lineNodes([{ t: "note", k: "ASavoir", x: "a" }, { t: "note", k: "Rappel", x: "b" }, { t: "note", k: "ANoter", x: "c" }]);
+  assert.deepEqual(notes.map((n) => n.textContent), ["Good to know a", "Reminder b", "Note c"]);
+  assert.match(el.querySelector(".dm-meta").textContent, /^Fact sheet/);
+  state.prefs.lang = "fr";
+  assert.deepEqual(
+    lineNodes([{ t: "note", k: "ASavoir", x: "a" }, { t: "note", k: "Rappel", x: "b" }]).map((n) => n.textContent),
+    ["À savoir a", "Rappel b"],
+  );
 });

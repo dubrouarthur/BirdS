@@ -838,7 +838,9 @@ def test_static_payload_budget():
     # turns.js card, downKey in core.js, i18n.js): measured 3291137
     # « Vos droits et démarches » (04/12/2026: demarche.js and demarche.css, the « Fiche démarche » card, lazy CSS):
     # measured 3311583
-    assert total < 3314000, f"static payload is {total} bytes"
+    # its review (04/12/2026: steps past the second folded, the case of the situation open, Formulaires / En ligne
+    # apart, À savoir / Rappel named in FR and EN): measured 3315075
+    assert total < 3318000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

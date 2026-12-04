@@ -83,6 +83,7 @@ def main(argv=None) -> int:
         aud, _, path = z.partition("=")
         zips[aud] = Path(path)
     t0 = time.monotonic()
+    failed: dict[str, str] = {}
     if not zips:
         for aud in [x.strip() for x in a.audience.split(",") if x.strip() in D.DATASETS]:
             last = None
@@ -93,12 +94,16 @@ def main(argv=None) -> int:
                 except Exception as e:  # noqa: BLE001 - the next mirror, then a clear report
                     last = f"{type(e).__name__}: {e}"
             if aud not in zips:
+                failed[aud] = str(last)  # said in the report; the other audience is still built (--min decides)
                 print(json.dumps({"error": f"{aud}: {last}"}), file=sys.stderr)
-                return 1
+        if not zips:
+            return 1
     report = run(out, zips, a.min)
+    if failed:
+        report["failed"] = failed
     report["seconds"] = round(time.monotonic() - t0, 1)
     print(json.dumps(report, ensure_ascii=False))
-    return 0 if not report["kept_previous"] else 2
+    return 2 if report["kept_previous"] else 3 if failed else 0  # 3: built, but an audience is missing
 
 
 if __name__ == "__main__":

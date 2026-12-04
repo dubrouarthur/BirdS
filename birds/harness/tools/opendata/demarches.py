@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import copy
 import json
+import math
 import re
 from datetime import date, timedelta
 
@@ -24,7 +25,8 @@ from birds.harness.guard import ToolError
 from . import http
 
 K = 6  # candidates shown to the model
-MIN_SCORE = 2.5  # BM25 below this: no fiche is a match (the fallback's threshold; the model may also say « none »)
+MIN_SCORE = 4.0  # BM25 below this: no fiche is a match (the fallback's threshold; the model may also say « none »)
+MIN_COVER = 0.5  # the fallback's fiche must name more than half of the request (idf-weighted): see cover()
 BUDGET_S = 4.0
 MAX_TOKENS = 60
 _FID = re.compile(r"^F\d{1,7}$")
@@ -107,9 +109,27 @@ def situation_of(titles: list[str], words: str) -> int:
     return at
 
 
-def choose(drawer, query: str, situation: str, cands: list[tuple[str, dict, float]], lang: str = "fr") -> tuple[str, str, dict]:
+def cover(idx, words: str, brief: dict, lang: str = "fr") -> float:
+    """How much of the request the fiche names, 0..1: each content word weighs its idf (a word of the request that no
+    fiche holds weighs the most: « passeport », « décès » when no fiche is about them), counted whole when it is in the
+    fiche's title or situations, half when only in its summary or section titles. In English, the words no fiche
+    holds are the untranslated English ones and are left out. Calibrated on the bench asks (docs/measures/
+    demarches-2026-12-04.md): the BM25 fallback alone gave « comment faire un passeport ? » the identity card."""
+    n = max(1, len(idx.docs))
+    toks = [t for t in dict.fromkeys(D.tokens(words)) if idx.df(t) or lang != "en"]
+    if not toks:
+        return 0.0
+    own = set(D.tokens(" ".join([brief.get("title", ""), *(brief.get("situations") or [])])))
+    full = set(D.tokens(D._doc_text(brief)))
+    w = {t: math.log(1 + (n - idx.df(t) + 0.5) / (idx.df(t) + 0.5)) for t in toks}
+    return sum(v * (1.0 if t in own else 0.5 if t in full else 0.0) for t, v in w.items()) / sum(w.values())
+
+
+def choose(drawer, query: str, situation: str, cands: list[tuple[str, dict, float]], lang: str = "fr",
+           idx=None) -> tuple[str, str, dict]:
     """(fiche id or '', situation title or '', meta). The model's structured choice; the BM25 order when no model
-    answers (router off, endpoint down, invalid JSON)."""
+    answers (router off, endpoint down, invalid JSON), and then only a fiche that scores ``MIN_SCORE`` and names
+    more than ``MIN_COVER`` of the request (« none » otherwise: no card beats a wrong one)."""
     ids = [c[0] for c in cands]
     sits = list(dict.fromkeys(s for _, d, _ in cands for s in d.get("situations") or []))
     meta: dict = {"candidates": len(cands)}
@@ -130,6 +150,10 @@ def choose(drawer, query: str, situation: str, cands: list[tuple[str, dict, floa
     fid, d, score = cands[0]
     if score < MIN_SCORE:
         return "", "", meta
+    if idx is not None:
+        meta["cover"] = round(cover(idx, search_words(f"{query} {situation}"), d, lang), 2)
+        if meta["cover"] <= MIN_COVER:
+            return "", "", meta
     titles = d.get("situations") or []
     sit = titles[situation_of(titles, f"{situation} {query}")] if titles and _overlap(" ".join(titles), f"{situation} {query}") else ""
     return fid, sit, meta
@@ -161,42 +185,55 @@ def _say_situation(t: str) -> str:
 
 def asks(f: dict, sel: int, dls: list[dict], today: date, lang: str) -> list[dict]:
     """2-3 next asks from the fiche itself: another situation (a new version of the card on that tab), the date of
-    a delay in working days (work_calendar, holidays counted), a related question of the same fiche."""
+    a delay in working days (work_calendar, holidays counted), a related question of the same fiche. In English, the
+    prompts are English (the fiche's own titles stay quoted in French) and the French-only labels (related questions,
+    section titles) give way to « Steps in English »."""
+    fr = lang != "en"
+    title = f["title"]
+    pre = f"Démarche « {title} » : " if fr else f"Procedure “{title}”: "
     out: list[dict] = []
     titles = [s["title"] for s in f["situations"] if s.get("title")]
     for i, t in enumerate(titles):
         if i != sel and len(out) < 1:
             short = t if len(t) <= 34 else t[:33].rsplit(" ", 1)[0] + "…"
-            out.append({"label": ("Cas : " if lang == "fr" else "Case: ") + short,
-                        "prompt": f"Démarche « {f['title']} » : {_say_situation(t)}"})  # fmt: skip
-    work = next((d for d in dls if d["unit"] in ("workdays", "workable")), None)
+            out.append({"label": ("Cas : " if fr else "Case: ") + short,
+                        "prompt": pre + (_say_situation(t) if fr else f"my situation is “{t}”")})  # fmt: skip
+    work = next((d for d in dls if d["unit"] in ("workdays", "workable") and d.get("from_now")), None)
     if work and work["unit"] == "workdays":
-        out.append({"label": (f"Date à J+{work['n']} ouvrés" if lang == "fr" else f"Date {work['n']} working days on"),
-                    "prompt": f"J+{work['n']} ouvrés à partir du {today.isoformat()}"})  # fmt: skip
-    for r in f.get("related") or []:
-        if len(out) >= 3:
-            break
-        t = r["title"].rstrip(" ?")
-        if 8 <= len(t) <= 38:
-            out.append({"label": t, "prompt": f"Démarche : {r['title']}"})
-    # then the fiche's own questions (its section titles): « Quelle est la durée du préavis de démission ? »
-    steps = f["situations"][sel]["steps"] if f.get("situations") else []
-    for st in steps[1:] + steps[:1]:
-        if len(out) >= 3:
-            break
-        t = st.get("title", "").strip()
-        label = t if len(t) <= 48 else t[:47].rsplit(" ", 1)[0] + "…"
-        if t.endswith("?") and len(t) >= 12 and not any(a["label"] == label for a in out):
-            out.append({"label": label, "prompt": f"Démarche « {f['title']} » : {t}"})
+        out.append({"label": (f"Date à J+{work['n']} ouvrés" if fr else f"Date {work['n']} working days on"),
+                    "prompt": (f"J+{work['n']} ouvrés à partir du {today.isoformat()}" if fr else
+                               f"{work['n']} working days from {today.isoformat()}")})  # fmt: skip
+    if fr:
+        for r in f.get("related") or []:
+            if len(out) >= 3:
+                break
+            t = r["title"].rstrip(" ?")
+            if 8 <= len(t) <= 38:
+                out.append({"label": t, "prompt": f"Démarche : {r['title']}"})
+        # then the fiche's own questions (its section titles): « Quelle est la durée du préavis de démission ? »
+        steps = f["situations"][sel]["steps"] if f.get("situations") else []
+        for st in steps[1:] + steps[:1]:
+            if len(out) >= 3:
+                break
+            t = st.get("title", "").strip()
+            label = t if len(t) <= 48 else t[:47].rsplit(" ", 1)[0] + "…"
+            if t.endswith("?") and len(t) >= 12 and not any(a["label"] == label for a in out):
+                out.append({"label": label, "prompt": pre + t})
+    else:
+        out.append({"label": "Steps in English", "prompt": pre + "explain each step in English"})
     # a fiche with few sections: its form and its competent body, both written in the fiche
     form = next((c for c in f.get("cerfa") or [] if c.get("num")), None)
     if form and len(out) < 2:
-        out.append({"label": (f"Remplir le cerfa n° {form['num']}" if lang == "fr" else f"Filling in form {form['num']}"),
-                    "prompt": f"Démarche « {f['title']} » : comment remplir le formulaire cerfa n° {form['num']} ?"})  # fmt: skip
+        out.append({"label": (f"Remplir le cerfa n° {form['num']}" if fr else f"Filling in form {form['num']}"),
+                    "prompt": pre + (f"comment remplir le formulaire cerfa n° {form['num']} ?" if fr else
+                                     f"how do I fill in form cerfa no. {form['num']}?")})  # fmt: skip
     body = (f.get("helpers") or f.get("bodies") or [None])[0]
     if body and len(out) < 2:
-        out.append({"label": ("Qui contacter ?" if lang == "fr" else "Who to contact?"),
-                    "prompt": f"Démarche « {f['title']} » : quel organisme contacter ?"})  # fmt: skip
+        out.append({"label": ("Qui contacter ?" if fr else "Who to contact?"),
+                    "prompt": pre + ("quel organisme contacter ?" if fr else "which body should I contact?")})
+    if len(out) < 2 and dls:  # no question, no form: the delays the fiche writes
+        out.append({"label": ("Les délais" if fr else "The delays"),
+                    "prompt": pre + ("quels délais respecter ?" if fr else "which delays apply?")})
     return out[:3]
 
 
@@ -204,8 +241,8 @@ def card(f: dict, situation: str, today: date, lang: str = "fr") -> dict:
     sits = copy.deepcopy(f["situations"])  # the index caches the fiche: the card trims its own copy
     sel = next((i for i, s in enumerate(sits) if s["title"] and s["title"] == situation), 0)
     dls = D.deadlines(sits[sel]["steps"])
-    for d in dls:
-        d["date"] = _from_today(d["n"], d["unit"], today)
+    for d in dls:  # a date only where the fiche says the delay runs from the person's own act (« Rien n'est inventé »)
+        d["date"] = _from_today(d["n"], d["unit"], today) if d.get("from_now") else ""
     body = (f.get("helpers") or f.get("bodies") or [None])[0]
     return fit({
         "type": "demarche", "id": f["id"], "title": f["title"], "intro": f.get("intro", ""),
@@ -265,6 +302,22 @@ def fit(w: dict, cap: int = CARD_BYTES) -> dict:
         trim(s["steps"], 1)
         for st in s["steps"]:
             st["cases"] = st["cases"][:3]
+    if _size(w) <= cap:
+        return w
+    # last resort (a real fiche with many long situations): the person's situation alone, its first sections; the
+    # other tabs stay one click away on the full fiche
+    w["situations"], w["selected"] = [w["situations"][sel]], 0
+    for n in (3, 2, 1):
+        if _size(w) <= cap:
+            return w
+        w["situations"][0]["steps"] = w["situations"][0]["steps"][:n]
+        for st in w["situations"][0]["steps"]:
+            st["more"] = True
+    if _size(w) > cap:  # never a card the history would refuse: the intro and the side blocks give way last
+        w["intro"], w["bodies"], w["services"] = D.clean(w["intro"], 200), [], []
+        for st in w["situations"][0]["steps"]:
+            st["lines"] = [{**ln, "x": D.clean(ln.get("x", ""), 200)} for ln in st["lines"][:1]]
+            st["cases"] = []
     return w
 
 
@@ -306,7 +359,13 @@ def find_demarche(args: dict, ctx) -> str:
         ctx.step_info = {"found": 0}
         return (f"Aucune fiche officielle ne correspond à « {q} ». Dis-le ; n'invente ni démarche ni formulaire."
                 if lang == "fr" else f"No official fiche matches '{q}'. Say so; invent no procedure and no form.")  # fmt: skip
-    fid, sit, meta = choose(getattr(ctx, "drawer", None), q, sit_words, cands, lang)
+    drawer = getattr(ctx, "drawer", None)
+    if drawer is None and callable(getattr(ctx, "drawer_of", None)):
+        try:
+            drawer = ctx.drawer_of()  # a native call: the model picks too, not only the prefilled one
+        except Exception:  # noqa: BLE001 - the BM25 fallback then
+            drawer = None
+    fid, sit, meta = choose(drawer, q, sit_words, cands, lang, idx)
     f = idx.get(fid) if fid else None
     if f is None:
         ctx.step_info = {"found": 0, "pick": meta.get("by")}
