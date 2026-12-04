@@ -58,9 +58,9 @@ def test_check_validates_for_real_and_repair_once():
 
 
 def test_model_edit_then_fallback_on_garbage():
-    llm = Scripted({"intent": "edit", "patch": {"ops": [{"op": "number_format", "range": "Ventes!F4:F15",
+    llm = Scripted({"intent": "edit", "patch": {"ops": [{"op": "number_format", "range": "Ventes!D4:D15",
                                                          "format": "currency_eur"}]}}, "pas du json")  # fmt: skip
-    p = hooks.prepare(DATA, ["classeur_ventes.xlsx"], "mets le CA en euros", llm=llm, tok=TOK, mode="hybrid")
+    p = hooks.prepare(DATA, ["classeur_ventes.xlsx"], "mets les quantités en euros", llm=llm, tok=TOK, mode="hybrid")
     assert p.workbook and p.planned["source"] == "model" and p.card["patch"]["lines"][0].startswith("Format monétaire")
     p2 = hooks.prepare(DATA, ["classeur_ventes.xlsx"], "corrige les formules", llm=llm, tok=TOK, mode="hybrid")
     assert p2.planned["source"] == "fallback" and p2.card["patch"]["applied"]  # the rules' plan, never a guess
@@ -105,3 +105,125 @@ def test_training_examples_are_valid_and_balanced():
         if "classeur_ventes" in e["messages"][1]["content"] or "Ventes!" in e["target"]:
             _, why = P.check(st, json.loads(e["target"])) if "Ventes!" in e["target"] else (None, "")
             assert not why, (e["ask"], why)
+
+
+# ---------------------------------------------------------------- the selection of the workbook's Bird panel
+
+
+def _rules(words, rng, sheet="Ventes"):
+    st = state()
+    f = A.run(st.book, st.map, "fr")
+    p = P.rule_plan(st, words, f, "fr", selection={"sheet": sheet, "range": rng} if rng else None)
+    if p is not None:
+        p, why = P.check(st, p)
+        assert not why, why
+    return p
+
+
+def test_the_selection_is_a_real_range_or_nothing():
+    st = state()
+    assert P.scope_of(st, {"sheet": "Ventes", "range": "B4:D15"}).text() == "Ventes!B4:D15"
+    assert P.scope_of(st, {"sheet": "Ventes", "range": "B4:D9999"}).text() == "Ventes!B4:D16"  # clipped to the data
+    for bad in ({"sheet": "Nope", "range": "A1"}, {"sheet": "Ventes", "range": "A1; DROP"},
+                {"sheet": "Ventes", "range": "Prix!A1:B2:C3"}, {"sheet": "Ventes", "range": "ZZ900:ZZ901"},
+                {"sheet": "Ventes"}, "Ventes!A1", None):  # fmt: skip
+        assert P.scope_of(st, bad) is None, bad
+    line = P.selection_line(st, {"sheet": "Ventes", "range": "B4:D15"})
+    assert line == "Ventes!B4:D15 (B Région, C Produit, D Qté)"
+    msgs = P.messages("carte", "fais un graphique", selection=line)
+    assert "Sélection : Ventes!B4:D15 (B Région, C Produit, D Qté)" in msgs[-1]["content"]
+    assert "Selection: x" in P.messages("map", "q", lang="en", selection="x")[-1]["content"]
+    assert "Sélection" not in P.messages("carte", "fais un graphique")[-1]["content"]
+
+
+def test_rules_act_on_the_selection():
+    p = _rules("explique cette formule", "G5")
+    assert p["intent"] == "explain" and "G5" in json.dumps(p)
+    p = _rules("mets en euros", "D4:D15")
+    assert p["patch"]["ops"] == [{"op": "number_format", "range": "Ventes!D4:D15", "format": "currency_eur"}]
+    p = _rules("fais un graphique", "B4:D15")
+    op = p["patch"]["ops"][0]
+    assert op["op"] == "add_chart" and op["data"] == "Ventes!C3:D15"  # labels then numbers, the header row in
+    p = _rules("nettoie ça", "A4:D15")
+    assert {"text_to_date", "text_to_number", "trim"} <= {d for o in p["patch"]["ops"] for d in o["do"]}
+    assert _rules("trouve les erreurs ici", "F4:H15")["intent"] == "audit"
+    fixed = _rules("corrige les erreurs ici", "F4:F16")["patch"]["ops"]
+    assert fixed and all(o["range"].startswith("Ventes!F") for o in fixed)  # only the errors of the selection
+    assert _rules("analyse", "B4:F15")["intent"] == "query"
+    # the person's words win over the selection; a request that is not about the sheet stays out
+    assert _rules("mets la colonne CA en euros", "B4:B6")["patch"]["ops"][0]["range"].startswith("Ventes!F")
+    assert _rules("merci", "B4:D15") is None
+    assert _rules("écris un mail à Paul", "B4:D15") is None
+
+
+def test_decide_reads_the_selection_and_says_it_to_the_model():
+    llm = Scripted({"intent": "edit", "patch": {"ops": [{"op": "number_format", "range": "Ventes!D4:D15",
+                                                         "format": "currency_eur"}]}})  # fmt: skip
+    st = state()
+    got = P.decide(llm, TOK, st, "mets en euros", A.run(st.book, st.map), selection={"sheet": "Ventes", "range": "D4:D15"})
+    assert got.source == "model" and got.meta["scoped"] and "Sélection : Ventes!D4:D15 (D Qté)" in llm.calls[0]["prompt"]
+    llm = Scripted("pas du json")
+    got = P.decide(llm, TOK, st, "mets en euros", A.run(st.book, st.map), selection={"sheet": "Ventes", "range": "x"})
+    assert "scoped" not in got.meta and "Sélection" not in llm.calls[0]["prompt"]
+
+
+def test_a_scoped_request_with_nothing_to_do_makes_no_version():
+    sel = {"classeur_ventes.xlsx": {"sheet": "Ventes", "range": "E4:E15"}}
+    p = hooks.prepare(DATA, ["classeur_ventes.xlsx"], "mets en euros", mode="rules", selection=sel)
+    assert p.card["unchanged"] == "Ventes!E4:E15" and "patch" not in p.card and p.card["version"] == 1
+    assert p.text.startswith("Rien à changer dans **classeur_ventes.xlsx**")
+    # a scoped audit is answered, even when the file was already checked this conversation
+    sel = {"classeur_ventes.xlsx": {"sheet": "Ventes", "range": "F4:H15"}}
+    p = hooks.prepare(DATA, ["classeur_ventes.xlsx"], "trouve les erreurs ici", mode="rules", selection=sel)
+    assert p.workbook and p.card["intent"] == "audit"
+
+
+def test_panel_training_examples_carry_the_selection_and_valid_targets():
+    from birds.synth.workbook_specs import scoped_examples
+
+    ex = scoped_examples()
+    assert len(ex) == 80 and sum(e["lang"] == "fr" for e in ex) == 40
+    kinds = {e["kind"] for e in ex}
+    assert {"edit", "explain", "audit", "query", "none"} <= kinds, kinds
+    for e in ex:
+        last = e["messages"][-1]["content"]
+        assert ("Sélection : " if e["lang"] == "fr" else "Selection: ") in last, e["ask"]
+        t = json.loads(e["target"])
+        if t["intent"] == "edit" and "Ventes!" in e["target"]:
+            _, why = P.check(state(), t)
+            assert not why, (e["ask"], why)
+    assert all(json.loads(e["target"])["intent"] == "none" for e in ex if e["ask"] in ("merci", "thanks"))
+
+
+def test_a_fix_from_the_panel_never_reaches_past_what_was_asked():
+    # « ici » with nothing fixable in the selection: nothing changes (never the whole workbook in its place)
+    st = state()
+    got = P.decide(None, None, st, "corrige les erreurs ici", A.run(st.book, st.map), mode="rules",
+                   selection={"sheet": "Ventes", "range": "B4:C10"})  # fmt: skip
+    assert got.plan["intent"] == "audit" and got.plan["patch"] is None and got.plan["nofix"] == "Ventes!B4:C10"
+    sel = {"classeur_ventes.xlsx": {"sheet": "Ventes", "range": "B4:C10"}}
+    got = hooks.prepare(DATA, ["classeur_ventes.xlsx"], "corrige les erreurs ici", mode="rules", selection=sel)
+    assert got.card["nofix"] == "Ventes!B4:C10" and "patch" not in got.card and got.card["version"] == 1
+    assert got.text.startswith("Aucun point corrigeable dans Ventes!B4:C10")
+    # a next step « Corriger les 11 points restants », « fix all »: the workbook, never cut down to the selection
+    for ask in ("Corriger les 11 points restants", "fix all the errors", "corrige tout"):
+        ops = _rules(ask, "F4:F10")["patch"]["ops"]
+        assert any(not o["range"].startswith("Ventes!F") for o in ops), ask
+    # « ici » with points inside: only those
+    assert all(o["range"].startswith("Ventes!F") for o in _rules("corrige les erreurs ici", "F4:F16")["patch"]["ops"])
+
+
+def test_a_chart_of_the_selected_rows_is_not_titled_as_a_total_by_label():
+    op = _rules("fais un graphique", "B4:D15")["patch"]["ops"][0]
+    assert op["title"] == "Qté (lignes 4-15)" and " par " not in op["title"]
+    st = state()
+    p = P.rule_plan(st, "make a chart", A.run(st.book, st.map, "en"), "en", selection={"sheet": "Ventes", "range": "B4:D15"})
+    assert p["patch"]["ops"][0]["title"] == "Qté (rows 4-15)"
+
+
+def test_selection_line_caps_each_header():
+    st = state()
+    g = st.map.main_region()
+    g.columns[1].header = "x" * 300  # a cell's text: never more than 40 characters in the planner's line
+    line = P.selection_line(st, {"sheet": "Ventes", "range": "B4:D15"})
+    assert "x" * 40 in line and "x" * 41 not in line

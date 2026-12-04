@@ -698,8 +698,30 @@ def _near_twin(a: str, b: str) -> bool:
     return bool(wa and wb) and len(wa & wb) / len(wa | wb) >= 0.7
 
 
+# a mail next step on a web page shown (live 04/12/2026: « Fais un brouillon de mail de lancement » under a minisite
+# about Biarritz): the step is about another element, unless the person spoke of a mail
+_MAIL_STEP = re.compile(r"(?i)\b(?:mail|e-?mail|courriel|newsletter|brouillon de mail|mailing|emailing)s?\b")
+_WEB_ELEMENT = re.compile(r"(?i)\b(?:page web|web page|code «)")
+# writing a mail (« brouillon de mail », « rédige un e-mail d'annonce », « draft an email »), never a mail feature
+# of the page (« un formulaire newsletter », « un lien mailto vers l'office de tourisme »: review 04/12/2026)
+_WRITE_MAIL = re.compile(
+    r"(?i)\b(?:brouillon|draft|r[ée]dig\w*|[ée]cri[rst]\w*|write|compose\w*|envo[iy]\w*|send|pr[ée]par\w*|fai[st]|"
+    r"make)\b(?:\s+(?:moi|me|nous|us))?\s+(?:(?:un|une|le|la|l['’]|ton|votre|mon|an?|the|your|my)\s*)?"
+    r"(?:(?:brouillon|draft)\s+(?:de|d['’]|of)\s*(?:un\s+|an?\s+)?)?(?:e-?mails?|mails?|courriels?|newsletters?|"
+    r"emailings?|mailings?)\b|\bbrouillon\s+(?:de\s+)?(?:mail|e-?mail|courriel)|\b(?:e-?mail|mail)\s+draft\b")
+
+
+def off_element(label: str, prompt: str, needs: str | None, element: str, request: str = "") -> bool:
+    """A next step about something the element shown is not: a mail under a web page (the canvas' own chips say
+    what a page can gain: a gallery, a section, a palette)."""
+    if not element or not _WEB_ELEMENT.search(element) or _MAIL_STEP.search(request or ""):
+        return False
+    return needs == "draft_email" or bool(_WRITE_MAIL.search(f"{label} {prompt}"))
+
+
 def validate(obj, *, lang: str = "fr", available: set[str] | None = None, request: str = "",
-             answer: str = "", earlier: list[str] | tuple[str, ...] = ()) -> tuple[list[dict], list[tuple[str, str]]]:  # fmt: skip
+             answer: str = "", earlier: list[str] | tuple[str, ...] = (),
+             element: str = "") -> tuple[list[dict], list[tuple[str, str]]]:  # fmt: skip
     """(kept suggestions, dropped [(label, reason)]). ``available``: the modules and tools on (None: all);
     ``request`` / ``answer``: the turn the steps follow (a step that asks again for what the request had: « asked »);
     ``earlier``: the user's earlier requests in this conversation (a step already done there: « done »; a recall of
@@ -749,6 +771,8 @@ def validate(obj, *, lang: str = "fr", available: set[str] | None = None, reques
             why = "done"  # « Montre-moi des photos de Maine Coon » right after the photos of Maine Coon
         elif recall_here(label, prompt, needs, " ".join([*earlier, request, answer])):
             why = "on_screen"  # « Retrouve l'échange sur les chats » inside the exchange on cats
+        elif off_element(label, prompt, needs, element, request):
+            why = "off_element"  # « Fais un brouillon de mail de lancement » under a web page
         if not why:
             k = fold(prompt)
             if any(k == s or fold(label) == s for s in seen):
@@ -817,7 +841,8 @@ def generate(llm, tok, request: str, answer: str, *, lang: str = "fr", names: se
     if obj is None:
         return {**out_meta, "seconds": seconds, "why": "invalid_json", "usage": usage}
     earlier = list(earlier) if earlier is not None else ([previous] if previous.strip() else [])
-    items, dropped = validate(obj, lang=lang, available=available, request=request, answer=answer, earlier=earlier)
+    items, dropped = validate(obj, lang=lang, available=available, request=request, answer=answer, earlier=earlier,
+                              element=element)  # fmt: skip
     if not made and len(str(answer).strip()) < SHORT_ANSWER:
         # « Fais une version courte » under a five-line answer: the known passe-partout, never offered there
         dropped += [(x["label"], "already_short") for x in items if _SHORTEN.search(x["label"] + " " + x["prompt"])]

@@ -65,6 +65,14 @@ NOTES = {
                       "une phrase et propose une autre façon de faire.]",
                 "en": "\n\n[The change asked could not be applied to '{name}': {why}. Explain it in one sentence "
                       "and suggest another way.]"},
+    "nofix": {"fr": "\n\n[Bird n'a trouvé aucun point corrigeable dans {where} de « {name} » : rien n'a été modifié, "
+                    "aucune nouvelle version. Dis-le en une phrase.]",
+              "en": "\n\n[Bird found nothing it can fix in {where} of '{name}': nothing was changed, no new version. "
+                    "Say so in one sentence.]"},
+    "unchanged": {"fr": "\n\n[Bird n'a rien eu à modifier dans « {name} » : {where} est déjà comme demandé, aucune "
+                        "nouvelle version. Dis-le en une phrase.]",
+                  "en": "\n\n[Bird had nothing to change in '{name}': {where} is already as asked, no new version. "
+                        "Say so in one sentence.]"},
 }  # fmt: skip
 TEXT = {
     "edit": {"fr": "Voici la version {version} de **{name}** :", "en": "Here is version {version} of **{name}**:"},
@@ -82,7 +90,13 @@ TEXT = {
               "en": "Computed by Bird on **{name}** ({source}): {title}."},
     "refused": {"fr": "Je n'ai pas pu appliquer cette modification à **{name}** : {why}.",
                 "en": "I could not apply this change to **{name}**: {why}."},
+    "nofix": {"fr": "Aucun point corrigeable dans {where} : rien n'a été modifié dans **{name}**.",
+              "en": "Nothing to fix in {where}: **{name}** was not changed."},
+    "unchanged": {"fr": "Rien à changer dans **{name}** : {where} est déjà comme demandé.",
+                  "en": "Nothing to change in **{name}**: {where} is already as asked."},
 }  # fmt: skip
+# ops whose whole effect is on the cells' values or formats: no changed cell means nothing was done
+SAME_WITHOUT_DIFF = frozenset({"number_format", "clean", "fill_blanks", "sort_range", "dedupe", "set_values"})
 
 
 @dataclass
@@ -121,6 +135,13 @@ def _patches_for(patches: dict | None, name: str) -> list:
     return got if isinstance(got, list) else []
 
 
+def _selection_for(selection: dict | None, name: str) -> dict | None:
+    if not isinstance(selection, dict):
+        return None
+    got = selection.get(name) or selection.get(Path(name).name)
+    return got if isinstance(got, dict) else None
+
+
 def load(path: Path, name: str, patches: list, lang: str = "fr"):
     """(state, replay error or ''): the workbook with the browser's patch log replayed."""
     from birds.harness.workbook.ops import PatchError, State, apply, validate
@@ -140,9 +161,11 @@ def load(path: Path, name: str, patches: list, lang: str = "fr"):
 def prepare(workspace: Path, names: list[str], words: str, lang: str = "fr", *, llm=None, tok=None, history=None,
             mode: str = "rules", structured: str = "", budget: float | None = None, cache_salt: str | None = None,
             fresh: list[str] | None = None, patches: dict | None = None,
-            frame=None) -> WbPrep | Handoff | None:  # fmt: skip
+            frame=None, selection: dict | None = None) -> WbPrep | Handoff | None:  # fmt: skip
     """The workbook turn; a ``Handoff`` when the turn is a plain computation (or none) for the data card; None when
-    there is no workbook. ``frame``: the main table as the data card reads it (the analysis part of the schema)."""
+    there is no workbook. ``frame``: the main table as the data card reads it (the analysis part of the schema).
+    ``selection``: {file name: {"sheet", "range"}}, the range selected in the workbook's Bird panel (a turn sent from
+    the panel is about the workbook: the planner reads it, the rules take it as the default range)."""
     from birds.harness.workbook import planner
 
     lang = "en" if lang == "en" else "fr"
@@ -155,9 +178,10 @@ def prepare(workspace: Path, names: list[str], words: str, lang: str = "fr", *, 
     try:
         st, replay_err = load(path, name, _patches_for(patches, name), lang)
         findings = A.run(st.book, st.map, lang)
+        scope = planner.scope_of(st, _selection_for(selection, name)) if selection else None
         planned = planner.decide(llm if mode != "rules" else None, tok, st, words or "", findings, lang=lang, mode=mode,
                                  structured=structured, budget=budget or planner.BUDGET_S,
-                                 cache_salt=cache_salt, frame=frame, history=history)  # fmt: skip
+                                 cache_salt=cache_salt, frame=frame, history=history, selection=scope)  # fmt: skip
     except WorkbookError:
         return None
     except Exception:  # noqa: BLE001 - the workbook must never lose the turn
@@ -171,7 +195,9 @@ def prepare(workspace: Path, names: list[str], words: str, lang: str = "fr", *, 
             return Handoff(None, planned.source, {"workbook": planned.source, **planned.meta})
         obj = plan.get("analysis") if plan and plan["intent"] == "query" else {"analysis": None, "chart": "auto"}
         return Handoff(obj, "model", {"workbook": "model", **planned.meta})
-    if not new and plan["intent"] == "audit" and not re.search(r"fichier|classeur|tableau|excel|feuille|formule|workbook|"
+    if scope is not None:
+        meta["selection"] = scope.text()
+    if not new and scope is None and plan["intent"] == "audit" and not re.search(r"fichier|classeur|tableau|excel|feuille|formule|workbook|"
                                                                r"file|sheet|spreadsheet", (words or "").lower()):  # fmt: skip
         return None
     try:
@@ -207,6 +233,13 @@ def _do(st, plan: dict, findings: list[dict], words: str, lang: str, meta: dict)
             card["error"] = reason
             card["next"] = S.next_steps(st, [], findings, lang, asked=words)
             return _prep(st, card, "refused", lang, {"why": reason}, allowed, plan, meta)
+        if not res["diff"]["total"] and all(op["op"] in SAME_WITHOUT_DIFF for op in patch["ops"]):
+            # nothing to do (« mets en euros » on cells already in euros): no empty version in the history
+            where = ", ".join(dict.fromkeys(str(f["range"]) for f in res["facts"] if f.get("range")))[:120] or name
+            card["unchanged"] = where
+            allowed += _nums(where)  # « E4:E15 » named by the answer is not an invented number
+            card["next"] = S.next_steps(st, [], findings, lang, asked=words)
+            return _prep(st, card, "unchanged", lang, {"where": where}, allowed, plan, meta)
         left = A.run(st.book, st.map, lang)
         lines = S.lines(res["facts"], lang) or [S.title_of(res["facts"], lang)]
         stored = {**patch, "title": S.title_of(res["facts"], lang)}
@@ -242,6 +275,11 @@ def _do(st, plan: dict, findings: list[dict], words: str, lang: str, meta: dict)
                                               "version": st.version}, allowed, plan, meta)  # fmt: skip
     if intent == "audit":
         card["next"] = S.next_steps(st, [], findings, lang, asked=words)
+        if plan.get("nofix"):
+            # « corrige les erreurs ici » with nothing fixable in the selection: nothing changes, no version
+            card["nofix"] = plan["nofix"]
+            allowed += _nums(plan["nofix"])
+            return _prep(st, card, "nofix", lang, {"where": plan["nofix"]}, allowed, plan, meta)
         if not findings:
             return _prep(st, card, "clean", lang, {}, allowed, plan, meta)
         line = A.summary_line(findings, lang)

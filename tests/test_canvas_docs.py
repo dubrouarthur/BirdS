@@ -200,9 +200,12 @@ def test_docx_export_is_the_outline_of_the_preview():
     assert "Budget par année" in caps[1]
     xml = D.element.xml
     assert xml.count('w:instr="SEQ Figure') == 2 and 'w:instr="PAGE"' in D.sections[0].footer._element.xml
-    # the footnote: a superscript call in the text, the note at the end, same number
+    # the footnote: a real Word footnote call in the text whose mark is our number (customMarkFollows: Word would
+    # renumber by order of appearance, a table's superscript and the Sources list would disagree), same number at
+    # the end
     sup = [r for p in D.paragraphs for r in p.runs if r.font.superscript]
-    assert [r.text for r in sup] == ["1", "1"]
+    assert [r.text for r in sup] == ["1", "1"] and xml.count("w:footnoteReference") == 1
+    assert 'w:customMarkFollows="1"' in xml
     assert paras[-1] == ("Bird Source", "1 Inventaire interne, 2026.")
 
 

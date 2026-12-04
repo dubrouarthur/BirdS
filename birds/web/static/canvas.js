@@ -31,7 +31,7 @@ import * as cc from "./canvas-code.js";
 import * as cm from "./canvas-media.js";
 import * as kept from "./keep.js";
 import { highlight } from "./richcode.js";
-import { hasInline, initialOf, inlineSpans } from "./canvas-inline.js";
+import { hasInline, inlineSpans } from "./canvas-inline.js";
 import { branchMoves } from "./canvas-branch.js";
 import { popShift, roveIndex } from "./canvas-keys.js";
 import { addVersion, canUndo } from "./canvas-history.js";
@@ -85,6 +85,7 @@ export function setup(h_) {
   handlers = { ...handlers, ...h_ };
   cm.reset(kept, lighten);
   window.addEventListener("message", onFrameMessage);
+  watchCiteTips();
   window.addEventListener("keydown", (e) => {
     if (!panel || panel.hidden || e.defaultPrevented) return;
     if (e.key !== "Escape") return rove(e);
@@ -1799,6 +1800,7 @@ function bodyOf(a, doc) {
   const kind = doc.kind || a.kind;
   if (kind === "code") return codeView(a, doc);
   if (kind === "sheet") return sheetView(a, doc);
+  citeSources = doc.sources || []; // every view names its own sources in its chips, never another artifact's
   return withTokens(
     h(
       "div",
@@ -1838,6 +1840,10 @@ function editHintId() {
   hint.textContent = t("cv.edit.key");
   return "cv-edit-hint";
 }
+
+// the controls inside a slide that act by themselves (a source chip, a link, a credit's ⓘ): neither the editing of
+// the text around them nor a phone's « touch the slide to present » may swallow them
+const OWN_CONTROLS = "a, summary, details, .cv-cite, .cv-slide-src, button";
 
 function editable(
   tag,
@@ -1972,8 +1978,13 @@ function editable(
     for (const ev of ["copy", "cut"]) el.addEventListener(ev, onCopy);
     el.addEventListener("paste", onPaste);
   };
-  el.addEventListener("click", start);
+  // a source chip, a link or a credit inside the text is its own control: it opens, it never starts the editing
+  el.addEventListener("click", (e) => {
+    if (!el.isContentEditable && e.target.closest?.(OWN_CONTROLS)) return;
+    start(e); // the caret where the person clicked (never all of the text selected)
+  });
   el.addEventListener("keydown", (e) => {
+    if (!el.isContentEditable && e.target !== el && e.target.closest?.(OWN_CONTROLS)) return;
     if (!el.isContentEditable && (e.key === "Enter" || e.key === "F2")) {
       e.preventDefault();
       start();
@@ -2051,7 +2062,7 @@ function paintInline(el, text) {
   el.replaceChildren(
     ...runs.map(([style, chunk]) =>
       style === "cite"
-        ? citeMark(chunk)
+        ? citeChip(chunk)
         : style === "b"
           ? h("strong", { text: chunk })
           : style === "code"
@@ -2061,11 +2072,205 @@ function paintInline(el, text) {
   );
 }
 
-/** A citation « [n] » drawn as the source's mark (the Sources slide lists it), never printed raw. */
-const citeMark = (n) =>
-  h("sup", { class: "cv-cite" }, h("span", { class: "sr-only", text: `${t("cv.cite")} ` }), String(n));
+// the cited sources of the deck being drawn (doc.sources, birds/canvas/citations.py): a chip names its source
+let citeSources = [];
 
-/** A text the reader cannot edit in place, drawn as an editable one is (inline Markdown, citations). */
+/** « [2] » in a slide: a small numbered chip, its source named for a screen reader and on hover, a link to it.
+ * Built from text nodes: nothing is parsed as HTML. */
+function citeChip(n) {
+  const src = citeSources.find((x) => String(x.n) === String(n));
+  const name = src ? [src.title, src.site].filter(Boolean).join(", ") : "";
+  const label = name ? t("cv.cite.label", { n, name }) : t("cv.cite.n", { n });
+  const tip = src ? [src.title, [src.site, src.licence].filter(Boolean).join(" · ")].filter(Boolean).join(" — ") : "";
+  const url = src && /^https:\/\//.test(src.url || "") ? src.url : null;
+  return h(
+    "sup",
+    { class: "cv-cite" },
+    url
+      ? h("a", { href: url, target: "_blank", rel: "noopener noreferrer", "aria-label": label, "data-tip": tip, text: String(n) })
+      : h("span", { "data-tip": tip || null, tabindex: tip ? "0" : null }, h("span", { "aria-hidden": "true", text: String(n) }), h("span", { class: "sr-only", text: label })),
+  );
+}
+
+/** Where a chip's tooltip goes: centred above the chip, below it when there is no room above, always inside the
+ * viewport (8 px margin). Pure, for tests/js/canvas-cite.test.mjs. */
+export function citeTipPlace(r, w, ht, vw, vh, m = 8) {
+  const x = Math.min(Math.max(m, r.left + r.width / 2 - w / 2), Math.max(m, vw - w - m));
+  const above = r.top - ht - 6;
+  const y = above >= m ? above : Math.min(r.bottom + 6, Math.max(m, vh - ht - m));
+  return { x: Math.round(x), y: Math.round(y) };
+}
+
+// a chip's tooltip: one tip drawn over the page, never inside the slide (the slide body clips what overflows it: a
+// tip at the slide's right edge was cut, review 04/12/2026); aria-hidden, the chip's own label names its source
+let citeTip = null;
+let citeTipOf = null; // the chip the tip names
+function showCiteTip(chip) {
+  const text = chip?.getAttribute?.("data-tip");
+  if (!text) return;
+  citeTipOf = chip;
+  const host = document.fullscreenElement || document.body;
+  citeTip ??= h("div", { class: "cv-cite-tip", "aria-hidden": "true" });
+  if (citeTip.parentNode !== host) host.append(citeTip);
+  citeTip.textContent = text;
+  citeTip.hidden = false;
+  const de = document.documentElement;
+  const { x, y } = citeTipPlace(chip.getBoundingClientRect(), citeTip.offsetWidth, citeTip.offsetHeight, de.clientWidth, de.clientHeight);
+  citeTip.style.left = `${x}px`;
+  citeTip.style.top = `${y}px`;
+}
+function hideCiteTip() {
+  citeTipOf = null;
+  if (citeTip) citeTip.hidden = true;
+}
+/** A scroll (the focus bringing a chip into view, the panel scrolled under the pointer): the tip follows its chip,
+ * and goes when the chip leaves the screen. */
+function followCiteTip() {
+  const chip = citeTipOf;
+  if (!chip || citeTip?.hidden) return;
+  const r = chip.isConnected ? chip.getBoundingClientRect() : null;
+  if (!r || r.bottom < 0 || r.top > document.documentElement.clientHeight) return hideCiteTip();
+  showCiteTip(chip);
+}
+const TIP_CHIP = ".cv-cite > [data-tip]";
+function watchCiteTips() {
+  document.addEventListener("pointerover", (e) => {
+    const chip = e.target?.closest?.(TIP_CHIP);
+    if (chip && e.pointerType !== "touch") showCiteTip(chip);
+  });
+  document.addEventListener("pointerout", (e) => {
+    const chip = e.target?.closest?.(TIP_CHIP);
+    if (chip && !chip.contains(e.relatedTarget) && !chip.matches(":focus-visible")) hideCiteTip();
+  });
+  document.addEventListener("focusin", (e) => {
+    const chip = e.target?.closest?.(TIP_CHIP);
+    // the keyboard only (as :focus-visible): a touch on a chip opens its source, no tip left over the slide
+    if (chip?.matches?.(":focus-visible")) showCiteTip(chip);
+    else hideCiteTip();
+  });
+  document.addEventListener("focusout", (e) => {
+    if (e.target?.closest?.(TIP_CHIP)) hideCiteTip();
+  });
+  // Escape dismisses a shown tip first (WCAG 1.4.13), the panel stays open
+  document.addEventListener(
+    "keydown",
+    (e) => {
+      if (e.key !== "Escape" || !citeTipOf) return;
+      hideCiteTip();
+      e.preventDefault();
+    },
+    true,
+  );
+  document.addEventListener("scroll", followCiteTip, { capture: true, passive: true });
+  document.addEventListener("fullscreenchange", hideCiteTip);
+}
+
+/** « Photo : Pymouss, F. Lamiot · CC BY-SA 3.0 · Wikimedia Commons » from « author — licence — host ». */
+export function creditText(credit) {
+  const bits = String(credit || "").split(" — ").map((x) => x.trim()).filter(Boolean);
+  return bits.length ? t("cv.photo", { credit: bits.join(" · ") }) : "";
+}
+
+/** A slide's one source, said once in its footer: « Source : Wikipédia · CC BY-SA 4.0 », linked. */
+function slideSource(doc, b) {
+  const n = (b.cite || [])[0];
+  const src = n ? (doc.sources || []).find((x) => x.n === n) : null;
+  if (!src) return null;
+  const text = t("cv.cite.foot", { site: [src.site || src.domain, src.licence].filter(Boolean).join(" · ") });
+  return /^https:\/\//.test(src.url || "")
+    ? h("a", { class: "cv-slide-src", href: src.url, target: "_blank", rel: "noopener noreferrer", title: src.title || null, text })
+    : h("span", { class: "cv-slide-src", text });
+}
+
+/** « fr.wikipedia.org/wiki/Boulogne_(rivière) »: decoded, no scheme, cut in the middle (citations.short_link). */
+export function shortLink(url, limit = 48) {
+  let s = "";
+  try {
+    const u = new URL(url);
+    s = (u.hostname + decodeURIComponent(u.pathname)).replace(/\/$/, "");
+  } catch {
+    return "";
+  }
+  s = s.replace(/^www\./, "");
+  return [...s].length <= limit ? s : `${[...s].slice(0, limit - 12).join("")}…${[...s].slice(-11).join("")}`;
+}
+
+/** The last slide: the cited sources (title, site · licence, a short readable link) and the pictures' credits. */
+function sourcesSlide(doc, b, foot) {
+  // a « Sources (suite) » slide shows its own rows (b.range, citations.sources_blocks); the credits close the last one
+  const all = doc.sources || [];
+  const [lo, hi] = Array.isArray(b.range) ? b.range : [1, Infinity];
+  const mine = all.filter((x) => x.n >= lo && x.n <= hi);
+  const last = !all.length || hi >= Math.max(...all.map((x) => x.n));
+  const rows = all.length
+    ? mine.map((src) =>
+        h(
+          "li",
+          { value: String(src.n) },
+          h("span", { class: "cv-src-n", text: String(src.n) }), // read aloud: the list's own markers are hidden
+          h(
+            "div",
+            { class: "cv-src-body" },
+            h("strong", { class: "cv-src-t", text: src.title || src.site || "" }),
+            h("span", { class: "cv-src-m", text: [src.site, src.licence].filter(Boolean).join(" · ") }),
+            /^https:\/\//.test(src.url || "")
+              ? h("a", { class: "cv-src-u", href: src.url, target: "_blank", rel: "noopener noreferrer", text: shortLink(src.url) })
+              : null,
+          ),
+        ),
+      )
+    : (b.parts?.[0]?.items || []).map((x, i) =>
+        h("li", null, h("span", { class: "cv-src-n", "aria-hidden": "true", text: String(i + 1) }), h("div", { class: "cv-src-body" }, h("strong", { class: "cv-src-t", text: x }))),
+      );
+  const used = new Set();
+  for (const x of doc.blocks || []) for (const p of x.parts || []) if (p.t === "image" && p.media) used.add(p.media);
+  if (doc.cover?.media && !doc.cover.off) used.add(doc.cover.media);
+  const pics = last
+    ? [...used].map((id) => ({ id, meta: mediaMeta(doc, id) })).filter((x) => x.meta && x.meta.kind !== "user" && (x.meta.credit || x.meta.kind === "gen"))
+    : [];
+  return h(
+    "div",
+    { class: `cv-slide cv-L-sources${rows.length > 3 ? " cv-src-2col" : ""}`, "data-layout": "sources" },
+    editable("h3", "cv-slide-title", b.title, `${b.id}:title`, { label: t("cv.edit.title") }),
+    h("div", { class: "cv-slide-rule", "aria-hidden": "true" }),
+    h(
+      "div",
+      { class: "cv-slide-body cv-sources" },
+      h("ol", { class: "cv-src-list", start: String(Number.isFinite(lo) ? lo : 1), "aria-label": t("cv.sources.list") }, rows),
+      pics.length
+        ? h(
+            "div",
+            { class: "cv-src-pics" },
+            h("h4", { class: "cv-src-h", text: t("cv.sources.photos") }),
+            h(
+              "ul",
+              { class: "cv-src-pics-list" },
+              pics.map(({ id, meta }) => {
+                const url = mediaUrl(id, doc);
+                return h(
+                  "li",
+                  null,
+                  url ? h("img", { src: url, alt: "", loading: "lazy", decoding: "async" }) : null,
+                  h(
+                    "span",
+                    null,
+                    meta.kind === "gen" ? t("cv.image.gen") : String(meta.credit || "").split(" — ").join(" · "),
+                    /^https:\/\//.test(meta.source || "")
+                      ? [" · ", h("a", { href: meta.source, target: "_blank", rel: "noopener noreferrer", text: t("cv.source") })]
+                      : null,
+                  ),
+                );
+              }),
+            ),
+          )
+        : null,
+    ),
+    foot(),
+  );
+}
+
+/** A text the reader cannot edit in place, drawn as an editable one is (inline Markdown, its citations as
+ * the same named chip, citeChip). */
 const painted = (tag, cls, text) => {
   const el = h(tag, cls ? { class: cls } : null);
   paintInline(el, text);
@@ -2371,8 +2576,9 @@ function blockTools(a, doc, b, index, layout = null) {
       ),
       imgMenu,
     ),
-    layout && layoutMenu(a, b, layout, toggle),
-    h(
+    // the « Sources » slide is a record drawn from doc.sources: no layout to pick, no text to ask Bird to rewrite
+    layout && b.role !== "sources" && layoutMenu(a, b, layout, toggle),
+    b.role !== "sources" && h(
       "span",
       { class: "cv-menu-wrap cv-ask-wrap" },
       button(
@@ -2617,7 +2823,7 @@ function picture(doc, b, part, { cls = "", eager = false } = {}) {
       ),
     );
   }
-  const credit = meta?.credit ? `${meta.credit}` : "";
+  const credit = meta?.credit ? creditText(meta.credit) : "";
   return h(
     "figure",
     { class: `cv-img ${cls}` },
@@ -2630,23 +2836,7 @@ function picture(doc, b, part, { cls = "", eager = false } = {}) {
       loading: eager ? "eager" : "lazy",
       decoding: "async",
     }),
-    (credit || meta?.kind === "gen") &&
-      h(
-        "figcaption",
-        { class: "cv-credit" },
-        meta?.kind === "gen" ? t("cv.image.gen") : credit,
-        meta?.source && /^https:\/\//.test(meta.source)
-          ? [
-              " · ",
-              h("a", {
-                href: meta.source,
-                target: "_blank",
-                rel: "noopener noreferrer",
-                text: t("cv.source"),
-              }),
-            ]
-          : null,
-      ),
+    (credit || meta?.kind === "gen") && creditBox(meta, meta?.kind === "gen" ? t("cv.image.gen") : credit, "figcaption", "cv-credit"),
   );
 }
 
@@ -3132,6 +3322,7 @@ export function present(start = 0) {
 const isPhone = () => !!window.matchMedia?.("(max-width: 640px)").matches;
 
 function deckView(a, doc) {
+  citeSources = doc.sources || [];
   const slides = [coverSlide(a, doc)];
   const total = doc.blocks.length;
   let sections = 0;
@@ -3148,7 +3339,7 @@ function deckView(a, doc) {
           ondragover: (e) => dragOver(e, b.id),
           // a phone: touching a slide shows it full screen (its tools are behind ⋯)
           onclick: (e) => {
-            if (!isPhone() || e.target.closest(".cv-block-tools, .cv-pop")) return;
+            if (!isPhone() || e.target.closest(`.cv-block-tools, .cv-pop, ${OWN_CONTROLS}`)) return;
             present(i + 1);
           },
           ondragleave: (e) => e.currentTarget.classList.remove("is-drop-before", "is-drop-after"),
@@ -3324,15 +3515,27 @@ function docHeader(a, doc) {
 
 function creditLine(meta, cls = "") {
   if (!meta) return null;
-  const text = meta.kind === "gen" ? t("cv.image.gen") : meta.credit || "";
+  const text = meta.kind === "gen" ? t("cv.image.gen") : creditText(meta.credit);
   if (!text) return null;
+  return creditBox(meta, text, "span", `cv-credit ${cls}`);
+}
+
+/** A picture's credit: the line itself, and on a narrow slide a small ⓘ that opens it (never a band over a third
+ * of the picture on a phone: audit 04/12/2026). */
+function creditBox(meta, text, tag, cls) {
+  const link = meta?.source && /^https:\/\//.test(meta.source)
+    ? () => [" · ", h("a", { href: meta.source, target: "_blank", rel: "noopener noreferrer", text: t("cv.source") })]
+    : () => null;
   return h(
-    "span",
-    { class: `cv-credit ${cls}` },
-    text,
-    meta.source && /^https:\/\//.test(meta.source)
-      ? [" · ", h("a", { href: meta.source, target: "_blank", rel: "noopener noreferrer", text: t("cv.source") })]
-      : null,
+    tag,
+    { class: cls },
+    h("span", { class: "cv-credit-line" }, text, link()),
+    h(
+      "details",
+      { class: "cv-credit-i" },
+      h("summary", { "aria-label": t("cv.photo.credit"), title: t("cv.photo.credit") }, h("span", { "aria-hidden": "true", text: "i" })),
+      h("span", { class: "cv-credit-pop" }, text, link()),
+    ),
   );
 }
 
@@ -3398,8 +3601,10 @@ function slide(doc, b, index, layout, sections) {
       "footer",
       { class: "cv-slide-foot" },
       h("span", { text: doc.title || "" }),
+      slideSource(doc, b),
       h("span", { text: slideFoot(index, total) }),
     );
+  if (b.role === "sources") return sourcesSlide(doc, b, foot);
   const k = main ? b.parts.indexOf(main) : -1;
   const shell = (body, extra = {}) =>
     h(
@@ -3569,16 +3774,12 @@ function slide(doc, b, index, layout, sections) {
           "ol",
           { class: `cv-${layout} n${items.length}` },
           items.map((it, i) => {
-            // a card's badge: the first letter of its title, a plain dot when it has none (never « < », « ? »)
-            const mark = layout === "steps" ? String(i + 1) : initialOf(it.title || it.text);
+            // a step is numbered; a card carries no badge (no meaningless initial in a circle): its title leads under
+            // an accent edge, as the exported .pptx draws it (deck_pptx.draw_cards)
             return h(
               "li",
               null,
-              h("span", {
-                class: `cv-step-n${mark ? "" : " is-dot"}`,
-                "aria-hidden": "true",
-                text: mark,
-              }),
+              layout === "steps" ? h("span", { class: "cv-step-n", "aria-hidden": "true", text: String(i + 1) }) : null,
               it.title
                 ? own
                   ? editable("strong", "cv-step-t", it.title, `${b.id}:p${k}:s${i}:title`)
@@ -3924,6 +4125,60 @@ function docPart(doc, b, p, k) {
   if (p.t === "image") return picture(doc, b, p, { cls: "cv-figure" });
   if (p.t === "code")
     return h("pre", { class: "cv-pre" }, h("code", { text: p.text }));
+  // a document draws every part the model may write (audit 04/12/2026: steps, comparisons and cards were lost
+  // in the preview and in the .docx): steps a numbered list, a comparison a table, cards a definition list
+  if (p.t === "steps")
+    return h(
+      "ol",
+      { class: "cv-doc-steps" },
+      (p.items || []).map((it, i) =>
+        h(
+          "li",
+          null,
+          editable("strong", "", it.title, `${path}:s${i}:title`),
+          it.text ? [" : ", editable("span", "", it.text, `${path}:s${i}:text`)] : null,
+        ),
+      ),
+    );
+  if (p.t === "cards")
+    return h(
+      "dl",
+      { class: "cv-doc-cards" },
+      (p.items || []).map((it, i) =>
+        h(
+          "div",
+          null,
+          editable("dt", "", it.title, `${path}:s${i}:title`),
+          it.text ? editable("dd", "", it.text, `${path}:s${i}:text`) : null,
+        ),
+      ),
+    );
+  if (p.t === "compare") {
+    const cols = p.columns || [];
+    const rows = Math.max(0, ...cols.map((c) => (c.items || []).length));
+    return h(
+      "div",
+      { class: "cv-table-wrap" },
+      h(
+        "table",
+        { class: "cv-table cv-doc-compare" },
+        h("thead", null, h("tr", null, cols.map((c, j) => editable("th", "", c.title, `${path}:c${j}:title`)))),
+        h(
+          "tbody",
+          null,
+          Array.from({ length: rows }, (_, r) =>
+            h(
+              "tr",
+              null,
+              cols.map((c, j) =>
+                c.items?.[r] !== undefined ? editable("td", "", c.items[r], `${path}:c${j}:i${r}`) : h("td", null),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
   return null;
 }
 
@@ -5321,7 +5576,7 @@ function printDoc(doc, a = art(view.aid)) {
         id: "cv-print",
         class: `cv-print cv-print-${kind} cvt-${doc.theme || "corporate"}`,
       },
-      kind === "deck"
+      ((citeSources = doc.sources || []), kind === "deck")
         ? deckView({ ...a, draft: null }, doc)
         : pages.docView({ ...a, draft: null, pending: null }, doc, docApi),
     ),
@@ -5349,3 +5604,20 @@ function printDoc(doc, a = art(view.aid)) {
   window.addEventListener("afterprint", done);
   window.setTimeout(() => window.print(), 50);
 }
+
+// the citation pieces, for tests/js/canvas-cite.test.mjs (pure DOM builders: no state but the chips' sources)
+export const citeParts = {
+  citeChip,
+  citeTipPlace,
+  showCiteTip,
+  hideCiteTip,
+  slideSource,
+  sourcesSlide,
+  creditBox,
+  blockTools,
+  editable,
+  OWN_CONTROLS,
+  setSources: (s) => {
+    citeSources = s || [];
+  },
+};

@@ -1,11 +1,20 @@
 [
  {"text": "**Étendre le réseau de pistes cyclables** : prioriser les axes majeurs", "runs": [["b", "Étendre le réseau de pistes cyclables"], ["", " : prioriser les axes majeurs"]]},
  {"text": "**Habitants** : jardiniers, animateurs, bénévoles", "runs": [["b", "Habitants"], ["", " : jardiniers, animateurs, bénévoles"]]},
- {"text": "Les coursiers parcourent en moyenne **50 à 60 kilomètres par jour** [1]", "runs": [["", "Les coursiers parcourent en moyenne "], ["b", "50 à 60 kilomètres par jour"], ["", " [1]"]]},
+ {"text": "Les coursiers parcourent en moyenne **50 à 60 kilomètres par jour** [1]", "runs": [["", "Les coursiers parcourent en moyenne "], ["b", "50 à 60 kilomètres par jour"], ["cite", "1"]]},
  {"text": "Un texte sans marque", "runs": [["", "Un texte sans marque"]]},
  {"text": "Lancer `npm install` puis __vérifier__ le résultat", "runs": [["", "Lancer "], ["code", "npm install"], ["", " puis "], ["b", "vérifier"], ["", " le résultat"]]},
  {"text": "Voir [le rapport](https://example.org/r.pdf) pour le détail", "runs": [["", "Voir "], ["", "le rapport"], ["", " pour le détail"]]},
  {"text": "Un mot *en italique* et 2 * 3 = 6", "runs": [["", "Un mot en italique et 2 * 3 = 6"]]},
  {"text": "**non fermé et *seul", "runs": [["", "**non fermé et *seul"]]},
- {"text": "", "runs": []}
+ {"text": "", "runs": []},
+ {"text": "Elle alimente le lac de Grand-Lieu [1]", "runs": [["", "Elle alimente le lac de Grand-Lieu"], ["cite", "1"]]},
+ {"text": "Deux sources [1] [2] et une fin.[3]", "runs": [["", "Deux sources"], ["cite", "1"], ["cite", "2"], ["", " et une fin."], ["cite", "3"]]},
+ {"text": "Array[2] reste du code", "runs": [["", "Array[2] reste du code"]], "spans": [["", "Array"], ["cite", "2"], ["", " reste du code"]]},
+ {"text": "Voir [2](https://example.org) puis [12]", "runs": [["", "Voir "], ["", "2"], ["", " puis"], ["cite", "12"]]},
+ {"text": "**Hausse de 52 % [1]**", "runs": [["b", "Hausse de 52 % [1]"]], "spans": [["b", "Hausse de 52 %"], ["cite", "1"]]},
+ {"text": "Glued word[1] here", "runs": [["", "Glued word[1] here"]], "spans": [["", "Glued word"], ["cite", "1"], ["", " here"]]},
+ {"text": "Baisse [2]", "runs": [["", "Baisse"], ["cite", "2"]]},
+ {"text": "Un indice M[2] reste écrit", "runs": [["", "Un indice M[2] reste écrit"]]},
+ {"text": "`arr[1]` reste du code", "runs": [["code", "arr[1]"], ["", " reste du code"]]}
 ]

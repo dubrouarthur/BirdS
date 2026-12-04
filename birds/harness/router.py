@@ -50,7 +50,8 @@ from birds.harness import catalog
 log = logging.getLogger("bird.router")
 
 MODES = ("model", "hybrid", "regex")
-MAX_TOKENS = 80
+# 80 for the modules, and room for an optional clarifying question (clarify.py), written only when one is asked
+MAX_TOKENS = 170
 BUDGET_S = 3.0  # latency budget of one router call; beyond it the turn goes on with the parsers
 PROBE_S = 6.0
 PROBE_TOKENS = 40  # vLLM 0.32 answers the probe pretty-printed ('{\n  "probe": …\n}', 20 tokens): 16 cut it short
@@ -79,6 +80,9 @@ class Decision:
     source: str = "model"  # model | hybrid | regex (router off) | fallback (router failed: parsers)
     meta: dict = field(default_factory=dict)
     canvas: str = ""  # with a deliverable open: edit | new | none | redo (catalog.CANVAS_CHOICES); '' when none open
+    # a clarifying question the model asked, checked (clarify.parse) and not an over-ask (clarify.overasked):
+    # {"question", "options", "missing"}; None for every ordinary turn
+    ask: dict | None = None
 
     def tools(self) -> list[str]:
         return [c.tool for c in self.modules]
@@ -90,6 +94,8 @@ class Decision:
         out = {"modules": [c.as_dict() for c in self.modules], "agent": self.agent, "needs_web": self.needs_web}
         if self.canvas:
             out["canvas"] = self.canvas
+        if self.ask:
+            out["ask"] = dict(self.ask)
         return out
 
 
@@ -622,6 +628,12 @@ def validate(
                  _bool(obj.get("needs_web", False)), "model")  # fmt: skip
     canvas = str(obj.get("canvas") or "").strip().lower()
     d.canvas = canvas if canvas in catalog.CANVAS_CHOICES else ""
+    from birds.harness import clarify
+
+    ask, why = clarify.parse(obj.get("ask"), lang)
+    if why:
+        dropped.append(("ask", why))
+    d.ask = ask
     if any("the news" in why for _t, why in vetoed):
         d.needs_web = True  # « les actualités du jour »: a news search, not the brief (brief_intents.NEWS)
     return d, dropped, vetoed
@@ -848,6 +860,11 @@ def previous_summary(history: list[dict] | None, lang: str = "fr") -> str:
                                                            str(last.get("content") or "")[-600:]):  # fmt: skip
         # a drawing shown (birds/harness/draw.py): « ajoute un soleil » is a change to it (draw_scene, edit)
         parts.append("dessin affiché (draw_scene)" if lang != "en" else "a drawing was shown (draw_scene)")
+    from birds.harness import clarify
+
+    asked = clarify.summary_part(history, lang)  # Bird asked a question last turn: this message is its answer
+    if asked:
+        parts.append(asked)
     ask = next((m for m in reversed(history) if m.get("role") == "user"), None)
     if ask and isinstance(ask.get("content"), str):
         parts.append(("demande : " if lang != "en" else "request: ") + " ".join(ask["content"].split())[:160])
@@ -860,10 +877,13 @@ def messages(text: str, *, history=None, hints: Decision | None = None, lang: st
     """[system, user]: the catalogue and the fixed examples (static: the endpoint reuses them from its prefix
     cache), then this turn. The examples sit in the system message, not as earlier turns, so a training record
     built from these messages (scripts/build_tools_mix.py) has a single assistant turn to learn."""
+    from birds.harness import clarify
+
     lg = "en" if lang == "en" else "fr"
-    shots = "\n".join(q.replace("\n", " / ") + " → " + a for q, a in _FEW_SHOT[lg])
+    shots = "\n".join(q.replace("\n", " / ") + " → " + a for q, a in (*_FEW_SHOT[lg], *clarify.EXAMPLES[lg]))
     head = "Examples:" if lg == "en" else "Exemples :"
-    msgs = [{"role": "system", "content": catalog.text(lg, names) + "\n" + head + "\n" + shots}]
+    msgs = [{"role": "system", "content": catalog.text(lg, names) + "\n" + clarify.RULE[lg] + "\n" + head + "\n"
+             + shots}]
     sep = ": " if lg == "en" else " : "
     turn = []
     prev = previous_summary(history, lg)
@@ -997,7 +1017,13 @@ _TEXT_TASK = re.compile(
     r"(?:sms|textos?|messages?|mails?|e-mails?|courriels?|r[ée]ponses?|mots?|text|email|note)|"
     r"r[ée]sum\w*|synth[ée]tis\w*|corrig\w*|tradui\w*|reformul\w*|r[ée][ée]cri\w*|relis|relire|relecture|"
     r"analys\w*|am[ée]lior\w*|simplifi\w*|raccourci\w*|summari[sz]\w*|translat\w*|proofread\w*|rewrit\w*|"
-    r"rephras\w*|correct\b|fix the (?:typos|grammar)|analy[sz]e|improve|shorten|simplify|tl;?dr)\b",
+    r"rephras\w*|correct\b|fix the (?:typos|grammar)|analy[sz]e|improve|shorten|simplify|tl;?dr|"
+    # a deliverable made from what the user hands over (« fais une présentation à partir de ce texte : … »): the
+    # text after « : » is the content, never an edit or a module request (audit 04/12/2026)
+    r"(?:[àa]\s+partir|sur\s+la\s+base|en\s+t'appuyant\s+sur)\s+(?:de\s+|du\s+|des\s+)?(?:ce|cet|cette|ces|mon|ma|mes|"
+    r"du|des|le|la|les)\s+(?:textes?|notes?|contenus?|mails?|e-mails?|courriels?|documents?|articles?|extraits?|"
+    r"comptes?[- ]rendus?|brouillons?)|(?:from|based\s+on|using)\s+(?:this|these|my|the\s+following|the)\s+"
+    r"(?:texts?|notes?|content|emails?|documents?|articles?|excerpts?|drafts?))\b",
     re.I,
 )
 _QUOTED = re.compile(r"«[^»]{12,}»?|“[^”]{12,}”?|\"[^\"]{12,}\"?|```.{12,}?(?:```|$)", re.S)
@@ -1062,7 +1088,7 @@ def merge(model: Decision, base: Decision, own: Decision | None = None) -> Decis
             continue
         mods.append(c)
     return Decision(mods[: catalog.MAX_MODULES], model.agent, model.needs_web or base.needs_web, "hybrid",
-                    dict(model.meta), model.canvas or base.canvas)  # fmt: skip
+                    dict(model.meta), model.canvas or base.canvas, model.ask)  # fmt: skip
 
 
 def own_decision(text: str, **kw) -> Decision | None:
@@ -1109,7 +1135,8 @@ def decide(
         extra["cache_salt"] = cache_salt
     t0 = time.monotonic()
     try:
-        out = llm.generate(prompt, MAX_TOKENS + (16 if artifact else 0), STOP, deadline=t0 + budget, extra=extra)
+        out = llm.generate(prompt, MAX_TOKENS + (16 if artifact else 0), STOP, deadline=t0 + budget,
+                           extra=extra)
     except EndpointError as e:
         return _fallback(base, e.kind, {**meta, "seconds": round(time.monotonic() - t0, 3)})
     except Exception as e:  # a client bug must not break the turn
@@ -1152,6 +1179,17 @@ def decide(
     _keep_list(d, base)
     if mode == "hybrid":
         d = merge(d, base, own_decision(text, history=history, attached=attached, lang=lang))
+    if d.ask is not None:
+        # the model asked; a known over-ask (the request names what was asked, a module has its arguments, Bird
+        # asked just before, « fais au mieux »…) is dropped and the turn goes on as if none was asked
+        from birds.harness import clarify
+
+        why = clarify.overasked(text, d.ask, context=context, attached=attached, modules=d.modules, history=history)
+        if not why and artifact and d.canvas == "edit":
+            why = "an edit of the open deliverable"
+        if why:
+            d.meta["ask_dropped"] = why
+            d.ask = None
     d.meta.update({"tools": d.tools(), "arg_keys": {c.tool: sorted(c.args) for c in d.modules}, "agent": d.agent,
                    "needs_web": d.needs_web, "source": d.source, "canvas": d.canvas})  # fmt: skip
     return d
@@ -1208,6 +1246,9 @@ def log_meta(d: Decision) -> dict:
         "needs_web": d.needs_web,
         "canvas": d.canvas or None,
         "canvas_hint": m.get("canvas_hint"),
+        # the question asked, as metadata only (what was missing, how many options): never its words
+        "ask": {"missing": d.ask.get("missing"), "options": len(d.ask.get("options") or [])} if d.ask else None,
+        "ask_dropped": m.get("ask_dropped"),
         "seconds": m.get("seconds"),
         "fallback": m.get("fallback"),
         "dropped": [[t, w] for t, w in m.get("dropped", [])],
@@ -1314,6 +1355,10 @@ class Plan:
 
     def chart(self, chartable: bool) -> bool:
         return chartable if not self.active else self.decision.get("make_chart") is not None
+
+    def ask(self) -> dict | None:
+        """The clarifying question the model asked and the harness kept (clarify.py), or None."""
+        return self.decision.ask if self.active and self.decision.ask else None
 
 
 def plan_turn(agent, req: str, history, *, attached: bool, lang: str, deadline: float) -> Plan:

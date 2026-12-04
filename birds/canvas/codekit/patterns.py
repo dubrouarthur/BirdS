@@ -179,6 +179,17 @@ document.getElementById("yearly").addEventListener("change", (e) => document.que
   <figcaption>Légende courte.</figcaption></figure>
 <!-- ou un SVG simple : <svg viewBox="0 0 100 60" role="img" aria-label="…"><ellipse cx="50" cy="36" rx="30" ry="16" fill="currentColor"/></svg> -->""",
     },
+    "gallery": {
+        "fr": "galerie de photos (fichiers images/… trouvés par Bird, sous licence libre) : grille, légendes, texte "
+              "alternatif, chargement différé",
+        "en": "photo gallery (images/… files Bird found, free licence): grid, captions, alt text, lazy loading",
+        "code": """<section class="section" id="galerie" data-section="gallery"><div class="wrap"><h2>En images</h2>
+  <div class="gallery">
+    <figure><img src="images/sujet.jpg" alt="Ce que montre la photo" loading="lazy" decoding="async"><figcaption>Légende courte.</figcaption></figure>
+  </div>
+</div></section>
+<!-- seulement les fichiers listés par Bird dans [Images trouvées par Bird] ; jamais d'adresse http -->""",
+    },
     "fetch-fallback": {
         "fr": "appel d'une API publique avec données d'exemple embarquées et note visible quand le réseau manque (l'aperçu)",
         "en": "public API call with embedded sample data and a visible note when there is no network (the preview)",

@@ -7,6 +7,7 @@ from __future__ import annotations
 import base64
 import io
 import json
+import re
 import threading
 from pathlib import Path
 from types import SimpleNamespace
@@ -54,12 +55,26 @@ class LLM:
         if "[Plan]" in prompt:
             return {"text": json.dumps(self.plan), "completion_tokens": 300, "prompt_tokens": 500}
         title = prompt.split("« ", 2)[2].split(" »", 1)[0] if "diapositive" in prompt else "Section"
-        body = (
-            f"# {title}\n- La métropole de Lyon compte 1 400 km d'aménagements cyclables [1]\n"
-            "- La Part-Dieu accueille la plus grande vélostation de France\n"
-            "- Les Voies lyonnaises relieront 12 lignes d'ici 2026\n- Des rues scolaires devant 40 écoles\n"
-        )
+        slide = re.search(r"(?:diapositive|section) (\d+) sur \d+ : « (.+?) »", prompt)
+        if slide is None or slide.group(2) == "Pourquoi agir":
+            body = (
+                f"# {title}\n- La métropole de Lyon compte 1 400 km d'aménagements cyclables [1]\n"
+                "- La Part-Dieu accueille la plus grande vélostation de France\n"
+                "- Les Voies lyonnaises relieront 12 lignes d'ici 2026\n- Des rues scolaires devant 40 écoles\n"
+            )
+        else:  # every slide its own points: a fact said twice is removed (progressive.dedupe_across)
+            title, k = slide.group(2), 6 * int(slide.group(1))
+            words = [_NOUNS[(k + j) % len(_NOUNS)] for j in range(6)]
+            body = f"# {title}\n" + "".join(f"- {title} : {words[2 * j]} et {words[2 * j + 1]} au quotidien\n"
+                                             for j in range(3))  # fmt: skip
         return {"text": body, "completion_tokens": 120, "prompt_tokens": 400}
+
+
+_NOUNS = ["tramways", "trottoirs", "stationnements", "squares", "passerelles", "quais", "marchés", "gares", "places",
+          "pistes", "budgets", "crèches", "jardins", "parvis", "ruelles", "berges", "halles", "carrefours", "fontaines",
+          "tunnels", "écluses", "remparts", "kiosques", "bassins", "terrasses", "allées", "hangars", "pontons",
+          "chantiers", "musées", "lycées", "stades", "piscines", "bibliothèques", "théâtres", "jetées", "phares",
+          "moulins", "vergers", "étangs", "collines", "prairies"]  # fmt: skip
 
 
 def _jpeg() -> bytes:
@@ -168,7 +183,7 @@ def test_a_document_has_full_sections_and_a_fast_level_reads_no_web():
 def test_the_write_prompt_asks_for_specific_content():
     o = pg.parse_outline(json.dumps(PLAN), "deck", "mobilité douce", "fr")
     msg = pg.write_message(o, 5, "mobilité douce", "fr", pg.Gathered())
-    assert "4 à 6 points précis" in msg and "jamais une généralité" in msg
+    assert "3 à 5 points précis" in msg and "jamais une généralité" in msg
     o2 = pg.parse_outline(json.dumps({**PLAN, "sections": PLAN["slides"][:4]}), "doc", "x", "en")
     assert "2 to 4 paragraphs" in pg.write_message(o2, 0, "x", "en", pg.Gathered())
 
@@ -370,13 +385,16 @@ def test_a_fast_level_researches_the_subject_once_before_the_plan():
     writes = [c for c in e.llm.calls if "[Plan]" not in c]
     assert writes and all(c.index("Faits établis") < c.index("[Canevas]") for c in writes)  # right after the ask
     src = {s["url"]: s for s in res.doc["sources"]}
-    assert src["https://fr.wikipedia.org/wiki/Marie_Curie"]["licence"] == "CC BY-SA 4.0"
+    assert src["https://fr.wikipedia.org/wiki/Marie_Curie"]["licence"] == "CC BY-SA 4.0 · données CC0"
     sources_slide = next(b for b in res.doc["blocks"] if b["title"] == "Sources")
-    assert "(CC BY-SA 4.0)" in sources_slide["parts"][0]["items"][0]
+    assert sources_slide["parts"][0]["items"][0].endswith("· CC BY-SA 4.0 · données CC0")  # title — site · licence
     assert res.counts["research"]["status"] == "found"
     text = json.dumps([b for b in res.doc["blocks"] if b["title"] != "Sources"], ensure_ascii=False)
     assert "Varsovie en 1867" in text and "1925" not in text and "auteur inconnu" not in text
-    assert res.counts["removed"] >= 2 * 6 and res.counts["removed_quote_author"] >= 6
+    # six lines on the sheet: four slides at most (progressive.evidence_cap), each one cleaned
+    n = len(res.outline.items)
+    assert res.counts["evidence_cap"] == n == 4
+    assert res.counts["removed"] >= 2 * n and res.counts["removed_quote_author"] >= n
 
 
 def test_a_planned_fact_no_source_carries_is_an_intention_never_a_fact():

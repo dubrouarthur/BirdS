@@ -21,6 +21,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 import bench_about as AB  # noqa: E402
 import bench_brief as BR  # noqa: E402
+import bench_clarify as CQ  # noqa: E402
 import bench_demarches as DM  # noqa: E402
 import bench_draw as DR  # noqa: E402
 import bench_energy as EN  # noqa: E402
@@ -242,6 +243,7 @@ def items() -> list[dict]:
         out += [_item(fam, q, "no", [], None, agent=True) for q in no]
     out += use_tools_items()
     out += compile_items()
+    out += clarify_items()
     return out
 
 
@@ -258,6 +260,22 @@ def compile_items() -> list[dict]:
         it["web"] = True  # judge: the web must be read
         out.append(it)
     out += [_item("compile_followup", q, "no", ["compile_table"], None, CO.history(key)) for key, q in CO.COMPILE_NO]
+    return out
+
+
+def clarify_items() -> list[dict]:
+    """Bird's clarifying question (birds/harness/clarify.py): the model asks on a request that misses what the work
+    needs (« yes »: an ``ask`` is expected) and never on a clear one (« no »): the bench's clear asks, every creation
+    ask of the canvas bench (a subject given) and the office prompts, and a reply to a question just asked. Judged on
+    the ``ask`` alone (``judge``); the modules are the other families' business."""
+    out = [{**_item("clarify", q, "yes", [], {"tool": "", "args": {}, "ask": a, "kind": k}), "ask": True}
+           for q, a, k in CQ.ASK_YES]  # fmt: skip
+    out += [{**_item("clarify", q, "no", []), "ask": True} for q in CQ.ASK_NO]
+    out += [{**_item("clarify_after", q, "no", [], None, h), "ask": True} for q, h in CQ.AFTER_ASK]
+    # over-asking on clear look-alikes: what only the model can tell (the harness's guard does not see a subject in
+    # « une présentation sur le télétravail »)
+    out += [{**_item("clarify_clear", q, "no", []), "ask": True} for q, _ in B.CANVAS_YES]
+    out += [{**_item("clarify_clear", q, "no", []), "ask": True} for q in B.OFFICE_NO]
     return out
 
 
@@ -418,6 +436,9 @@ def args_ok(call, expect: dict) -> bool:
 
 def judge(decision, item) -> dict:
     """{"pred": the family fired, "ok": the item is right (tool and, where labelled, arguments)}."""
+    if item.get("ask"):  # a clarifying question (clarify families): asked or not, as labelled
+        pred = getattr(decision, "ask", None) is not None
+        return {"pred": pred, "ok": pred == (item["label"] == "yes"), "args": True}
     if item["agent"]:
         pred = decision.agent == "on"
         return {"pred": pred, "ok": pred == (item["label"] == "yes"), "args": True}
@@ -467,6 +488,11 @@ def oracle(item) -> dict:
     """The decision the labels call for, as the router would write it."""
     mods = []
     exp = item["expect"]
+    if item.get("ask"):  # a clarifying question: the labelled one on a « yes », none on a « no »
+        if item["label"] == "yes" and exp:
+            office = [{"tool": "office", "args": {"kind": exp["kind"]}}] if exp.get("kind") else []
+            return {"modules": office, "agent": "auto", "needs_web": False, "ask": dict(exp["ask"])}
+        return {"modules": [], "agent": "auto", "needs_web": False}
     if item["label"] == "yes" and exp and not exp["tool"]:  # company_fx without labelled args: the parser's call
         base = R.regex_decision(item["text"], history=item["history"])
         mods = [c.as_dict() for c in base.modules if c.tool in item["tools"]][:1]
@@ -931,3 +957,30 @@ WORKBOOK_PLAN = [
     ("m_why", "pourquoi G5 renvoie une erreur ?", "explain", {"model": True}),
 ]  # fmt: skip
 WORKBOOK_LIVE_8 = ("fix_all", "money_col", "pivot", "explain", "audit_start", "m_join", "m_cf", "none_mail")
+# ---- asked from the workbook's Bird panel (birds/web/static/sheet-assist.js): the same, with the selected range
+# (« Sélection » line of the planner, the rules' default range). checks["range"]: every op's range / region / data
+# starts with it (the selection was used, not the whole sheet); "none": the request is not about the sheet
+WORKBOOK_SCOPED = [
+    ("s_money", "mets en euros", "Ventes!D4:D15", "edit", {"ops": {"number_format"}, "range": "Ventes!D4:D15"}),
+    ("s_money_en", "format as currency", "Ventes!D4:D15", "edit", {"ops": {"number_format"}, "range": "Ventes!D4:D15"}),
+    ("s_pct", "en pourcentage", "Ventes!H4:H15", "edit", {"ops": {"number_format"}, "range": "Ventes!H4:H15"}),
+    ("s_explain", "explique cette formule", "Ventes!G5", "explain", {}),
+    ("s_explain_en", "what does this formula do?", "Ventes!F9", "explain", {}),
+    ("s_chart", "fais un graphique", "Ventes!B4:D15", "edit", {"ops": {"add_chart"}, "range": "Ventes!C"}),
+    ("s_chart_chip", "Crée un graphique de cette sélection", "Ventes!C3:D14", "edit", {"ops": {"add_chart"}, "range": "Ventes!C"}),
+    ("s_chart_line", "fais une courbe", "Ventes!C3:F15", "edit", {"ops": {"add_chart"}}),
+    ("s_clean", "nettoie ça", "Ventes!A4:D15", "edit", {"ops": {"clean"}, "range": "Ventes!"}),
+    ("s_errors", "trouve les erreurs ici", "Ventes!F4:H15", "audit", {}),
+    ("s_fix_here", "corrige les erreurs ici", "Ventes!F4:F16", "edit", {"ops": {"set_formula"}, "range": "Ventes!F"}),
+    ("s_analyse", "analyse", "Ventes!B4:F15", "query", {}),
+    ("s_words_win", "mets la colonne CA en euros", "Ventes!B4:B6", "edit", {"ops": {"number_format"}, "range": "Ventes!F4"}),
+    ("s_none_thanks", "merci", "Ventes!B4:D15", "none", {}),
+    ("s_none_mail", "écris un mail à Paul", "Ventes!B4:D15", "none", {}),
+    # both directions of a fix asked from the panel: « ici » with nothing fixable there changes nothing (never the
+    # whole workbook instead); a next step « Corriger les 11 points restants » or « corrige tout » is the workbook
+    ("s_fix_here_none", "corrige les erreurs ici", "Ventes!B4:C10", "audit", {"nofix": True}),
+    ("s_fix_rest", "Corriger les 11 points restants", "Ventes!F4:F10", "edit", {"ops": {"set_formula"}, "wide": True}),
+    ("s_fix_all_en", "fix all the errors", "Ventes!F4:F10", "edit", {"ops": {"set_formula"}, "wide": True}),
+    # a chart of the rows as they are: never titled « par Produit » (it is not a total by product)
+    ("s_chart_title", "fais un graphique", "Ventes!B4:D15", "edit", {"ops": {"add_chart"}, "title_not": " par "}),
+]  # fmt: skip

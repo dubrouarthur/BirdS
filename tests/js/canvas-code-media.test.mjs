@@ -71,3 +71,28 @@ test("a page without pictures is offered « Ajouter des images », a page with p
   assert.ok(items.some((c) => c.label === "Thème bleu"));
   assert.ok(!justDone({ canvas: { kind: "code", hints: { ...hints, images: false } } }, own));
 });
+
+test("live 04/12/2026: a page's own chips lead, pictures first; a page with pictures offers the top one and a gallery", () => {
+  const hints = { web: true, lang: "html", dark: true, mobile: true, js: true, a11y: false, motion: false };
+  const mails = [
+    { label: "Fais un brouillon de mail de lancement", prompt: "Fais un brouillon de mail de lancement." },
+    { label: "Fais un brouillon de mail de relance", prompt: "Fais un brouillon de mail de relance." },
+  ];
+  const bare = { canvas: { kind: "code", aid: "a1", hints: { ...hints, images: false, pictures: 0 } }, suggestions: mails };
+  const row = chipItems(bare, "Crée un mini-site sur biarritz avec des images");
+  assert.equal(row[0].label, "Ajouter des images");
+  assert.equal(row.length, 3);
+  const shown = { canvas: { kind: "code", aid: "a1", hints: { ...hints, images: true, pictures: 3, gallery: false } } };
+  assert.deepEqual(suggestions(shown).map((c) => c.label).slice(0, 2), ["Changer l'image du haut", "Ajouter une galerie"]);
+  const gathered = { canvas: { kind: "code", aid: "a1", hints: { ...hints, images: true, pictures: 3, gallery: true } } };
+  assert.ok(!suggestions(gathered).some((c) => c.label === "Ajouter une galerie"));
+});
+
+test("CREDITS.md links each licence to its deed, as the page's credit footer does (codemedia.deed)", () => {
+  assert.equal(cc.licenceDeed("CC BY-SA 4.0"), "https://creativecommons.org/licenses/by-sa/4.0/deed.fr");
+  assert.equal(cc.licenceDeed("CC BY 2.0", true), "https://creativecommons.org/licenses/by/2.0/deed.en");
+  assert.equal(cc.licenceDeed("Domaine public"), "https://creativecommons.org/publicdomain/mark/1.0/deed.fr");
+  assert.equal(cc.licenceDeed("CC0"), "https://creativecommons.org/publicdomain/zero/1.0/deed.fr");
+  assert.equal(cc.licenceDeed("Tous droits réservés"), "");
+  assert.match(cc.creditsFile(page).text, /creativecommons\.org\/licenses\/by-sa\/4\.0\/deed\.fr/);
+});

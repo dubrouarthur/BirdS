@@ -778,3 +778,57 @@ chaque tour de code : toute adresse d'image qui ne vient ni de la personne ni d'
 libre du même sujet ou retirée, et la réponse le dit. Documents : une image écrite dans une phrase devient une figure
 cherchée. Les tours de canevas ont un niveau de Mode Réflexion (plancher Faucon quand des étapes sont planifiées,
 Hirondelle sinon). Mesures avant / après : `docs/measures/canvas-media-2026-12-03.md`.
+
+## 16. Présentations et documents : sources, faits, images (04/12/2026)
+
+Audit « la Boulogne (rivière) » : citations en pastilles (une seule source par diapositive : une ligne « Source : … »
+liée dans le pied), diapositive Sources structurée (titre, site · licence, lien court, crédits photos ; jamais
+d'adresse brute), un fait une seule fois dans la présentation, chiffre clé seulement pour un vrai chiffre, garde
+contre l'écho du prompt et des intentions du plan, image ancrée sur l'entité recherchée (homonymes refusés, pas
+d'image plutôt qu'une fausse), crédits courts et liés, étapes / comparaison / cartes dans le document et le .docx,
+vraies notes de bas de page Word avec liens, titre propre à chaque moitié d'une diapositive découpée, chiffres
+calculés depuis les tableaux de la demande permis, texte collé après « à partir de ce texte : » lu comme contenu.
+Banc fixe `scripts/deck_quality_bench.py` (5 cas, `evals/decks/quality_cases.json`) ; mesures avant / après :
+`docs/measures/deck-quality-2026-12-04.md`.
+Deuxième passe : sources tenues à jour à chaque modification ou traduction (`citations.refresh`, `[n]` rendus au
+modèle dans sa vue), « Sources (suite) » au-delà de 6 sources, pied « Source » seulement si chaque point est cité,
+notes de la personne jamais prises pour un écho, une diapositive d'un seul point cité fusionnée avec sa voisine,
+correspondance d'images déterministe FR/EN, notes Word au même numéro que la liste ; banc étendu à 7 cas.
+
+### Pages neuves avec images, recherche et suites (04/12/2026)
+
+Rapport live : « Crée un mini-site sur biarritz avec des images » → emoji dans `.art`, « à compléter », puces mail.
+- **Décision par le modèle** : `codekit` (sortie structurée validée par schéma) choisit aussi `images` (la page en veut)
+  et `subject` (de quoi elle parle) ; `codekit.hint` (règles) n'est que le secours, « sans images » reste un garde-fou.
+  Exemples d'entraînement dans `scripts/build_tools_mix.py` (ck_minisite, ck_place, ck_landing_photos,
+  ck_portfolio_noimg…), cas d'évaluation dans `evals/canvas_media.json` (`create_cases`, `edit_cases`).
+- **Recherche avant rédaction** : un sujet réel passe par la fiche de recherche (`agent._ground`, Wikipédia via le
+  garde d'egress) ; la page cite les « Faits établis » par numéro, un pied « Sources » est écrit, une phrase sans appui
+  est retirée (`codemedia.audit_page`), « à compléter » seulement quand aucune source ne donne le chiffre.
+- **Images** : Bird choisit ce que montre chaque photo (`codemedia.create_messages` : la première = le sujet entier,
+  les suivantes = ses parties, cherchées avec son nom), le harnais les cherche (Openverse / Commons), Pillow réencode
+  (EXIF retiré, 1200 px, 110 Ko). La première remplace `.art` (`.hero-media`, `fetchpriority="high"`), les autres vont
+  dans une galerie « En images » (`loading="lazy"`), `alt` en français, pied « Crédits des images », `CREDITS.md` dans
+  le .zip. Le harnais les place même si le modèle les oublie (`codemedia.place_unused`).
+- **Tours suivants** (`codemedia.ask_edit`, structuré ; règles en secours) : « toujours pas d'images » ajoute,
+  « change l'image du haut » cherche une autre photo (nouveau fichier `-2.jpg`, crédit à jour, jamais la même source),
+  « sans images » retire images, galerie vide et crédits — exécutés par le harnais, sans réécriture par le modèle.
+- **Suites** : sous une page web, les puces de la page passent d'abord (« Ajouter des images », « Changer l'image du
+  haut », « Ajouter une galerie ») ; une suite mail est écartée (`nextsteps.validate`, raison `off_element`).
+- Hôtes d'egress (déjà autorisés) : api.openverse.org, commons.wikimedia.org, upload.wikimedia.org,
+  fr/en.wikipedia.org, www.wikidata.org. Le navigateur ne contacte aucun tiers (images en `data:` dans l'aperçu).
+- Mesures avant / après : `docs/measures/canvas-code-create-images-2026-12-04.md` (`pictures_asked` 0/2 → 2/2,
+  `researched` 0/1 → 1/1, tours suivants 0/3 → 3/3, puces mail écartées 0/1 → 1/1 ; banc 14691 → 14725, sans
+  régression). E2E : `tests/e2e/canvas_code_create_pictures.spec.js`.
+- **Revue du 04/12/2026** : un refus (« pas d'images », « je ne veux pas d'images », « no pictures », « sans les
+  photos ») retire les images, jamais n'en ajoute (`codemedia.refused`, `settle_edit`), et reste valable aux tours
+  suivants tant que la personne ne redemande pas d'images (`refused_since` : le garde retire une adresse inventée sans la
+  remplacer) ; « retire toutes les images » lu par le modèle retire tout (`check_edit`), jamais la seule image du haut.
+  Sur une page qui a des images, toute demande qui parle d'images passe par la lecture du modèle (`ask_edit`) avant les
+  règles. L'audit lit une tuile de chiffre, une définition (`dt`/`dd`) ou une ligne de tableau comme une seule
+  affirmation, chiffres vérifiés tels qu'écrits dans la fiche ; sans appui, elle part entière (jamais un nouveau « à
+  compléter ») ; une légende sans appui devient le texte alternatif de la photo ; une question sans réponse ou une
+  section réduite à son titre part aussi (avec son lien de menu). « Sans images » rend au héros son illustration
+  `.art` ; une image remplacée change aussi de légende ; une galerie d'une seule photo l'affiche large (`.gallery.one`) ;
+  la licence des crédits renvoie à sa page Creative Commons (`codemedia.deed`) ; la ligne « Sources : à citer » du
+  modèle de page disparaît quand Bird écrit son pied « Sources ». Mesures : même document, section « Revue ».

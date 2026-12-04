@@ -301,6 +301,15 @@ def sanitize_filename(name: str) -> str:
     return base if base and SAFE_NAME.match(base) else "fichier"
 
 
+def workbook_selection(attachments) -> dict:
+    """{file name: {"sheet", "range"}}: the range selected in the workbook's Bird panel (workbook.js, sheet-assist.js),
+    sent with the turn the panel asks. Shape-checked by the API (server.Attachment), validated against the workbook by
+    the planner (``planner.scope_of``), which ignores an invalid one."""
+    return {sanitize_filename(a["name"]): {"sheet": a["selection"]["sheet"], "range": a["selection"]["range"]}
+            for a in attachments or [] if isinstance(a, dict) and isinstance(a.get("selection"), dict)
+            and isinstance(a["selection"].get("sheet"), str) and isinstance(a["selection"].get("range"), str)}  # fmt: skip
+
+
 def workbook_patches(attachments) -> dict:
     """{file name: patch log} of the workbooks the browser sent (birds/harness/workbook): replayed, never stored."""
     return {sanitize_filename(a["name"]): a["patches"] for a in attachments or []
@@ -691,6 +700,36 @@ def widget_scenario(text: str) -> str:
     return ""
 
 
+# the model's clarifying questions, recorded for the scripted demo (the live app has the router decide them):
+# a request that misses what the work needs, FR and EN; each goes through clarify.parse like a live one
+_DEMO_ASKS = {
+    "fais un document sur la directive": {
+        "question": "Sur quelle directive voulez-vous le document ?",
+        "options": ["NIS2 (cybersécurité)", "CSRD (durabilité)", "Directive Machines"], "missing": "subject"},
+    "trouve-moi un train pour lyon": {
+        "question": "Pour quel jour, et depuis quelle gare ?",
+        "options": ["Demain matin depuis Paris", "Ce week-end depuis Paris", "Une autre date"], "missing": "date"},
+    "write a report on the regulation": {
+        "question": "Which regulation should the report cover?",
+        "options": ["GDPR (data protection)", "EU AI Act", "DORA (finance)"], "missing": "subject"},
+    "find me a train to lyon": {
+        "question": "For which day, and from which station?",
+        "options": ["Tomorrow morning from Paris", "This weekend from Paris", "Another date"], "missing": "date"},
+}  # fmt: skip
+
+
+def demo_ask(text: str, history=None) -> dict | None:
+    """The recorded question of a demo request (``_DEMO_ASKS``), checked like the model's, or None. Never right after
+    a question (Bird asks once)."""
+    from birds.harness import clarify
+
+    raw = _DEMO_ASKS.get(" ".join(str(text or "").lower().split()).rstrip(" ?.!"))
+    if raw is None or clarify.previous_question(history):
+        return None
+    got, _why = clarify.parse(raw, "en" if raw["question"].startswith(("Which", "For which")) else "fr")
+    return got
+
+
 def pick_scenario(text: str, has_attachment: bool = False) -> str:
     """Map the last user message to a scripted scenario (deterministic keyword match). Test scenarios need an
     explicit phrase; then a named file format wins over the topic ("présentation pptx sur notre budget": slides)."""
@@ -915,11 +954,19 @@ class DemoBackend:
         sheet = None if request.attachments else sheet_state(request.messages[:-1])
         if sheet is not None and sheet_edit_ask(own_words(last)):
             return run.scenario_sheet_edit(sheet, sheet_edit_ask(own_words(last)))
-        cplan = canvas_web.plan_for(request, own_words(last), lang, attached=bool(request.attachments))  # scripted
+        # Bird's clarifying question (birds/harness/clarify.py): the demo replays the model's recorded asks; the reply
+        # that follows is read with the request it answers, as in the live app
+        from birds.harness import clarify
+
+        asked = None if request.attachments else demo_ask(own_words(last), request.messages[:-1])
+        if asked is not None:
+            return run.scenario_ask_user(asked)
+        said = own_words(last) if request.attachments else clarify.merge(request.messages[:-1], own_words(last), lang)
+        cplan = canvas_web.plan_for(request, said, lang, attached=bool(request.attachments))  # scripted
         if cplan is not None and (cplan.mode != "create" or not crew_web.demo_match(last, request)):
             from birds.web import canvas_demo
 
-            return canvas_demo.run(run, cplan, own_words(last))
+            return canvas_demo.run(run, cplan, said)
         if crew_web.demo_match(last, request):
             return crew_web.demo_crew(run)  # Mode Agent, scripted
         from birds.harness import chartedit
@@ -1296,6 +1343,7 @@ class _DemoRun:
                 history=self.req.messages[:-1],
                 fresh=data_hooks.brought(self.req.attachments, self.req.messages[:-1]),
                 patches=workbook_patches(self.req.attachments),
+                selection=workbook_selection(self.req.attachments) or None,
             )
             # rules only: no model in the demo
         finally:
@@ -2004,6 +2052,17 @@ class _DemoRun:
                 "It is " + ", ".join(f"**{r['local'][11:]}** in {r['name']}" for r in others or rows) + ".",
             )
         self.finish(text, widgets=[w])
+
+    def scenario_ask_user(self, asked: dict) -> None:
+        """Bird's clarifying question: the question as the answer, the card with its options under it, the memo
+        the next turn reads its reply with (birds/harness/clarify.py)."""
+        from birds.harness import clarify
+
+        card = clarify.card(asked, self.lang, self._last())
+        self.think("Il manque une information sans laquelle je devrais deviner : je pose une seule question.",
+                   "One piece of information is missing and I would have to guess: I ask one question.")
+        self.data_memo = clarify.memo(asked, self.lang)
+        self.finish(asked["question"], widgets=[card] if card else [])
 
     def scenario_ask_place(self) -> None:
         """« il me faut une pizza »: no place said, no position shared: one short question and the « Où chercher ? »
@@ -2854,6 +2913,7 @@ _OCR_PROMPT = {
 }
 MAX_SCAN_PAGES = 6  # scanned PDF pages read as images in one request (about 10 s each on one GPU)
 _IMAGE_NOTE = {"fr": "Image jointe", "en": "Attached image"}
+_EMPTY_SHEET = "The sheet has no rows"  # the start of tools/files.EMPTY_SHEET (tests/test_tables.py)
 _SEARCH_CODES = {
     "search_quota": ("Quota de recherche atteint", "Search quota reached"),
     "search_budget": ("Budget mensuel de recherche atteint", "Monthly search budget reached"),
@@ -3487,7 +3547,8 @@ class HarnessBackend:
             mode, kind = "rules", ""
         return {"llm": agent.llm, "tok": agent.tok, "history": request.messages[:-1], "mode": mode,
                 "structured": kind, "cache_salt": cfg.cache_salt,
-                "patches": workbook_patches(request.attachments)}  # fmt: skip
+                "patches": workbook_patches(request.attachments),
+                "selection": workbook_selection(request.attachments) or None}  # fmt: skip
 
     @staticmethod
     def _ocr_answer(image_texts, image_usage, lang: str, cfg, wall: float):
@@ -3747,6 +3808,12 @@ class HarnessBackend:
                     getattr(request, "conv_lang_src", None),
                 )  # fmt: skip
                 words = own_words(last["content"])
+                if not api:
+                    # Bird asked a question last turn (birds/harness/clarify.py): this message is its answer, read
+                    # with the request it answers (« fais un document sur la directive (précision : NIS2) »)
+                    from birds.harness import clarify
+
+                    words = clarify.merge(request.messages[:-1], words, rl)
                 # the API names its task (« ocr »): no regex guess for its callers (the chat keeps ocr_only)
                 pure_ocr = api.get("task") == "ocr" if api else ocr_only(words)
                 if request.images:
@@ -4071,6 +4138,10 @@ class HarnessBackend:
                 todo=list((getattr(run, "plan", None) or {}).get("missing") or []),
             )
             turn_memo = canvas_web.memo_with_canvas(turn_memo, run, out)
+            if getattr(run, "ask", None):  # a clarifying question: the next turn reads its reply with this request
+                from birds.harness import clarify
+
+                turn_memo = clarify.memo(run.ask, run.lang or out)
             if data_prep is not None and data_prep.plan:  # the analysis spec, for « en courbe plutôt » next turn
                 turn_memo = (turn_memo + "\n" + data_hooks.memo_line(data_prep)).strip()
             widgets = self._widgets(run, request, ctx, out, draft)
@@ -4215,7 +4286,8 @@ class HarnessBackend:
             # three next steps from the harness already fill the row: the model's call would add nothing (its items
             # only fill up to three), so it is not made (one completion less per turn)
             later = (stop_reason == "length" or (stop_reason == "answer" and _ns.wanted(content, shown, request_words))) \
-                and bool(content.strip()) and not api and len(first) < 3 and self._suggest_on(ctx)
+                and bool(content.strip()) and not api and len(first) < 3 and self._suggest_on(ctx) \
+                and not getattr(run, "ask", None)  # a question's card holds its answers: no next-steps row under it
             if stop_reason not in ("answer", "confirm", "length") and not api and content.strip() and not ctx.cancel.is_set():
                 # no full answer (cut by the time budget, the step budget, a loop): never a dead end, the next
                 # steps are written here, without the model (birds/harness/giveup.py)
@@ -4408,6 +4480,11 @@ class HarnessBackend:
         if decision.startswith("denied"):
             status = "denied"
             summary = _t(lang, *_DENIED_SUMMARY.get(decision, _DENIED_SUMMARY["denied_unconfirmed"]))
+        elif step.error and step.tool == "make_sheet" and str(step.error).startswith(_EMPTY_SHEET):
+            # the harness set aside a sheet with no row (tools/files.EMPTY_SHEET): a neutral mark, never « Le
+            # fichier n'a pas été créé » with a retry of the empty sheet (live 04/12/2026)
+            status = "empty"
+            summary = _t(lang, "Tableur sans aucune ligne écarté", "Sheet with no rows set aside")
         elif step.error:
             status, summary = "error", str(step.error)[:300]
             code = info.get("code")

@@ -25,6 +25,12 @@ WORKBOOK_YES = [
     ("explique la formule de E9", "explain"), ("explain the formula in G5", "explain"),
     ("que fait la cellule F16 ?", "explain"), ("vérifie mon fichier Excel", "audit"),
     ("Analyse ou améliore mon fichier Excel", "audit"), ("check my workbook for errors", "audit"),
+    # asked from the workbook's Bird panel, a range selected (birds/web/static/sheet-assist.js): the selection is the
+    # request's object (« mets en euros », « explique cette formule », « fais un graphique »)
+    ("mets en euros", "edit", "D4:D15"), ("en pourcentage", "edit", "H4:H15"), ("explique cette formule", "explain", "G5"),
+    ("what does this formula do?", "explain", "F9"), ("fais un graphique", "edit", "B4:D15"),
+    ("nettoie ça", "edit", "A4:D15"), ("trouve les erreurs ici", "audit", "F4:H15"),
+    ("corrige les erreurs ici", "edit", "F4:F16"),
 ]  # fmt: skip
 WORKBOOK_NO = [
     # the false friends, no file in the turn
@@ -45,25 +51,29 @@ WORKBOOK_NO = [
     ("parle-moi du tableau de Monet Impression soleil levant", True), ("explique la formule de Bayes", True),
     ("fais-moi un tableau de bord de ma semaine", False), ("donne-moi la table de multiplication de 7", False),
     ("parle-moi du tableau de Monet Impression soleil levant", False),
+    # the panel's false friends: a range selected, the turn about something else
+    ("merci", True, "B4:D15"), ("écris un mail à Paul", True, "B4:D15"), ("bonjour", True, "G5"),
+    ("quelle heure est-il à Tokyo ?", True, "E4:E15"),
 ]  # fmt: skip
 
 
-def _prepare(q: str, with_file: bool = True, fresh=None):
+def _prepare(q: str, with_file: bool = True, fresh=None, rng: str = ""):
     from birds.harness.analysis import hooks
 
-    return hooks.prepare(DATA, [FILE] if with_file else [], q, fresh=fresh)
+    sel = {FILE: {"sheet": "Ventes", "range": rng}} if rng and with_file else None
+    return hooks.prepare(DATA, [FILE] if with_file else [], q, fresh=fresh, selection=sel)
 
 
 def started(item) -> bool:
-    q, intent = item
-    prep = _prepare(q)
+    q, intent, rng = (*item, "")[:3]
+    prep = _prepare(q, rng=rng)
     return getattr(prep, "workbook", False) and prep.card.get("intent") == intent
 
 
 def touched(item) -> bool:
-    q, with_file = item if isinstance(item, tuple) else (item, True)
-    return getattr(_prepare(q, with_file, fresh=[] if with_file else None), "workbook", False) or bool(
-        with_file and getattr(_prepare(q, True), "workbook", False))  # fmt: skip
+    q, with_file, rng = (*item, "")[:3] if isinstance(item, tuple) else (item, True, "")
+    return getattr(_prepare(q, with_file, fresh=[] if with_file else None, rng=rng), "workbook", False) or bool(
+        with_file and getattr(_prepare(q, True, rng=rng), "workbook", False))  # fmt: skip
 
 
 __all__ = ["WORKBOOK_NO", "WORKBOOK_YES", "started", "touched"]

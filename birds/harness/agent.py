@@ -1133,6 +1133,7 @@ class Run:
     grounding: dict | None = None  # research before writing (grounding.py): this turn's subject sheet, as counts
     chips: list[dict] = field(default_factory=list)  # next steps the harness knows ([{label, prompt}]), shown first
     brand: list[str] = field(default_factory=list)  # what the brand guard fixed in the answer (brandguard.check)
+    ask: dict | None = None  # a clarifying question asked instead of an answer (clarify.py): question, options
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -1612,6 +1613,13 @@ class Agent:
                 return ""
         elif getattr(self.cfg, "canvas_redo", None) is not None:
             choice = self.cfg.canvas_redo  # a redo: the subject the correction names, the rejected sources avoided
+        elif getattr(self.cfg, "canvas_kind", "") == "code":
+            # a new web page about a real subject (« un mini-site sur Biarritz »): the code kit's decision names it
+            # (codekit.decide, the model's; the words' hint only on a real card), never the router's office module
+            choice = getattr(self.cfg, "canvas_research", None)
+            if choice is None or not choice.subject:
+                return ""
+            allowed = allowed | set(getattr(self.cfg, "canvas_research_tools", ()) or ())
         else:
             office = plan.decision.get("office") if plan.active else None
             if office is not None and office.args.get("kind") not in ("slides", "document"):
@@ -1625,6 +1633,9 @@ class Agent:
         sub.sources, sub.fetched, sub.used, sub.found, sub.images = [], [], [], [], []
         clone = copy.copy(self)
         clone.hooks = Hooks()
+        if not allowed <= set(self.cfg.allowed_tools):  # a page's research tools, for the harness's lookup only
+            clone.cfg = copy.copy(self.cfg)
+            clone.cfg.allowed_tools = tuple(sorted(set(self.cfg.allowed_tools) | allowed))
         steps: list[Step] = []
 
         def tool(name: str, args: dict, ctx=None):
@@ -1660,6 +1671,11 @@ class Agent:
         ctx.used += [s.tool for s in steps if not s.error]
         ctx.fetched += [x for x in sub.fetched]
         numbers = {i: od_http.cite(ctx, s["url"]) for i, s in enumerate(sheet.sources, 1)}
+        # what a web page written on this sheet is checked against, and its « Sources » footer (canvas_web): kept
+        # off the run's fields (never serialized with it)
+        run.research = {"found": True, "subject": sheet.subject, "corpus": sheet.corpus,
+                        "sources": [{"n": numbers.get(i, i), "url": s.get("url"), "title": s.get("title"),
+                                     "licence": s.get("licence")} for i, s in enumerate(sheet.sources, 1)]}  # fmt: skip
         return "\n\n" + grounding.note(sheet, run.lang, numbers)
 
     def _plan_event(self, tplan, run: Run, ctx: Context, content: str, *, offered_names: set[str], final=False):
@@ -2021,6 +2037,12 @@ class Agent:
                 run.router = router.log_meta(plan.decision)
                 if plan.decision.meta.get("usage"):
                     run.usage.append({**plan.decision.meta["usage"], "kind": "router"})
+            # ---- a clarifying question (birds/harness/clarify.py): the model said ONE thing the work needs is
+            # missing; the harness checked it. Bird asks instead of guessing: no generation, the question is the
+            # answer and the card under it carries the options (the reply is read with this request next turn)
+            asked = plan.ask() if getattr(cfg, "widgets", True) and not attached else None
+            if asked is not None:
+                return self._ask_user(run, ctx, messages, asked, t0)
             found, clock_words = plan.found(found), plan.clock_words(clock_words)
             routed = plan.routed(routed)
             if plan.active and getattr(self, "_recall", None) is not None and not attached and not any(i.args for i in found):
@@ -3238,6 +3260,21 @@ class Agent:
             drafts=len(run.drafts),
             **run.report,
         )
+        return run
+
+    def _ask_user(self, run: Run, ctx, messages: list[dict], asked: dict, t0: float) -> Run:
+        """The turn of a clarifying question: the checked question as the answer and the « ask_user » card (its
+        options, « Passer, fais au mieux », a field). Nothing generated, nothing looked up."""
+        from birds.harness import clarify
+
+        card = clarify.card(asked, run.lang, ctx.request)
+        run.answer, run.stop_reason, run.ask = asked["question"], "answer", dict(asked)
+        messages.append({"role": "assistant", "content": run.answer})
+        run.messages, run.widgets = messages, [card] if card else []
+        run.report = meter.report(run.usage, wall_seconds=time.monotonic() - t0, tool_calls=0, bytes_fetched=0,
+                                  measured_wh=None, **meter.energy_options(self.cfg))  # fmt: skip
+        self.audit.log("run", stop_reason=run.stop_reason, lang=run.lang, flagged=False, sources=[], files=[],
+                       drafts=0, asked=asked.get("missing"), **run.report)  # fmt: skip
         return run
 
     def _call(

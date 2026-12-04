@@ -311,7 +311,8 @@ def test_a_list_beside_a_block_drawn_alone_gets_its_own_slide():
     d = dsl.parse(text, "deck")
     turn.finish_doc(d, "deck", "x", "fr")
     assert [(b["title"], [p["t"] for p in b["parts"]]) for b in d["blocks"]] == [
-        ("Contexte", ["list"]), ("Contexte", ["cards"]), ("Chiffre", ["list", "kpi"])]  # the figure slide draws its points too
+        # each half its own title (audit 04/12/2026); the figure slide draws its points too
+        ("Contexte", ["list"]), ("Contexte : l'essentiel", ["cards"]), ("Chiffre", ["list", "kpi"])]  # fmt: skip
     assert len({b["id"] for b in d["blocks"]}) == 3
     bl = d["blocks"]
     assert [layouts.pick(b, k, 3) for k, b in enumerate(bl)] == ["bullets", "cards", "figure"]

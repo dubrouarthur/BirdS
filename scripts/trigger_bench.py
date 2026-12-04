@@ -35,6 +35,7 @@ import bench_canvas_followups  # noqa: E402  (follow-ups on an open page, docume
 import bench_canvas_leftovers  # noqa: E402  (moves of another object, picture treatments and copies, no-op moves)
 import bench_canvas_whole  # noqa: E402  (a request about the whole deck or document: pictures, theme)
 import bench_charts  # noqa: E402  (chart type from the data, edits of the chart shown, charts written as text)
+import bench_clarify  # noqa: E402  (Bird's clarifying question: kept when it is needed, dropped when it over-asks)
 import bench_code_pictures  # noqa: E402  (pictures of an open code page: searched, never invented)
 import bench_compile  # noqa: E402  (« fais pour tous les episodes »: a table compiled from public sources, 04/12/2026)
 import bench_correction  # noqa: E402  (« pas du tout, c'est … », « non »: re-research, never a replay; 04/12/2026)
@@ -1781,6 +1782,30 @@ SORT_YES = [  # (words, ascending)
 ]  # fmt: skip
 
 
+# a sheet with no rows (live 04/12/2026: « fait un tableau des metriques d'entrainement et de leur interet » → an empty
+# make_sheet): refused unless the person asked for a sheet to fill in themselves (tools/files.blank_sheet_asked)
+BLANK_SHEET_YES = [
+    "Fais-moi un tableur vide avec les colonnes Nom, Date, Montant", "un modèle de tableau à remplir pour les congés",
+    "Crée un tableau vierge de suivi des candidatures", "make a blank spreadsheet with columns Name and Email",
+    "an empty sheet I can fill in for the team rota", "prépare une grille à compléter pour l'inventaire",
+    "un tableau de suivi à remplir par l'équipe", "a fill-in template for expenses",
+]
+BLANK_SHEET_NO = [
+    "fait un tableau des metriques d'entrainement et de leur interet",
+    "Fais un tableau des métriques d'entraînement du modèle", "tableau comparatif des méthodes agiles",
+    "make a table of the main HTTP status codes and what they mean", "un tableau des avantages et inconvénients du vélo",
+    "Fais un tableur de budget", "mets ces chiffres dans un tableur : T1 120, T2 135", "tableau des modèles de voitures "
+    "électriques et de leur autonomie", "compare the data formats in a table", "un tableau des pays et de leur capitale",
+    "fais-moi un modèle de budget prévisionnel", "a table of the planets and their moons",
+]
+
+
+def blank_sheet(q: str) -> bool:
+    from birds.harness.tools.files import blank_sheet_asked
+
+    return blank_sheet_asked(q)
+
+
 def promise_fires(item) -> bool:
     from birds.harness import turnchecks
     from birds.harness.agent import _PROMISE
@@ -1849,6 +1874,34 @@ def sort_right(item) -> bool:
     return chartedit.ascending(words) is asc
 
 
+# a deck or a document made FROM pasted text (audit 04/12/2026): the text after « à partir de ce texte : » is the
+# content, never an edit of the open deliverable nor a module request (router.own_words); real edits stay edits
+PASTED_CONTENT_YES = [
+    "Fais une présentation à partir de ce texte : Le télétravail a progressé de 30 % en 2024. Il faut ajouter des "
+    "outils de visio et modifier l'organisation des réunions.",
+    "Rédige un document à partir de ces notes : ventes T1 120, T2 140 ; ajouter un graphique au rapport du comité",
+    "Crée des diapos à partir de mon brouillon : la météo à Lyon a retardé le chantier, change le planning",
+    "Fais un compte rendu sur la base de ce mail : bonjour, peux-tu ajouter la carte de Paris au dossier ?",
+    "Make a deck from these notes: sales grew 12% in Q2, add a slide about hiring and update the roadmap",
+    "Write a report based on this text: the board wants to replace the logo and change the colors by May",
+]
+PASTED_CONTENT_NO = [
+    "ajoute une diapo sur les outils de visio",
+    "modifie le titre de la diapo 3",
+    "à partir de la diapo 3, mets les points en deux colonnes",
+    "fais un graphique à partir de ces données : 120, 140, 160, 180",
+    "Fais une présentation sur le télétravail",
+    "add a slide about hiring",
+]
+
+
+def pasted_content(q: str) -> bool:
+    from birds.harness import router
+
+    own = router.own_words(q)
+    return own is not None and ":" not in own and len(own) < len(q) // 2
+
+
 if __name__ == "__main__":
     total = [0, 0]
     for args in (
@@ -1910,6 +1963,11 @@ if __name__ == "__main__":
         # a request about the whole deck or document (« ajoute des images »: owner's report 02/12/2026)
         ("canvas_whole", bench_canvas_whole.CASES, [], bench_canvas_whole.case_ok),
         ("code_pictures", bench_code_pictures.YES, bench_code_pictures.NO, bench_code_pictures.planned),
+        # a new page with pictures and its subject researched (live 04/12/2026: « mini-site sur biarritz avec des
+        # images » came back with an emoji), and the picture edits of the next turns (add / replace / remove)
+        ("code_create_pictures", bench_code_pictures.CREATE_YES, bench_code_pictures.CREATE_NO,
+         bench_code_pictures.create_planned, bench_code_pictures.create_touched),
+        ("code_picture_edits", bench_code_pictures.EDITS, [], bench_code_pictures.edit_ok),
         ("quick_actions", QUICK_YES, [], quick_ok),
         # charts (scripts/bench_charts.py, live report of 02/12/2026): the type from the shape of the data, a change to
         # the chart just shown as a new version, a chart written as text read back and never shown
@@ -2060,6 +2118,10 @@ if __name__ == "__main__":
         ("check_give_up", bench_giveup.GIVEUP_YES, bench_giveup.GIVEUP_NO, persist.gives_up),
         ("check_give_up_private", bench_giveup.PRIVATE_YES, bench_giveup.PRIVATE_NO, persist.private_ask),
         ("check_give_up_own_data", bench_giveup.OWN_YES, bench_giveup.OWN_NO, persist.own_data),
+        ("sheet_blank", BLANK_SHEET_YES, BLANK_SHEET_NO, blank_sheet),
+        # every office prompt (OFFICE_NO): an empty sheet is never allowed by accident
+        ("sheet_blank_cross", [], [q for q in OFFICE_NO if q not in BLANK_SHEET_YES], blank_sheet),
+        ("canvas_pasted_content", PASTED_CONTENT_YES, PASTED_CONTENT_NO, pasted_content),
         ("person_names", bench_person.SAME, bench_person.DIFFERENT, bench_person.same),
         ("person_privacy", bench_person.PRIVATE_YES, bench_person.PRIVATE_NO, bench_person.private),
         ("person_first_name", bench_person.FIRST_YES, bench_person.FIRST_NO, bench_person.first_vetoed),
@@ -2114,6 +2176,18 @@ if __name__ == "__main__":
         ("recall_veto", [], bench_recall.RECALL_NO, lambda q: not bench_recall.vetoed_everywhere(q)),
         # every "no" and every ask of the other families: never the person's past
         ("recall_cross", [], about_cross_no(), bench_recall.touched),
+        # Bird's clarifying question (scripts/bench_clarify.py, birds/harness/clarify.py): the model decides to ask;
+        # its question reaches the person on an ambiguous request and is dropped on known over-asks (a named subject,
+        # a date, small talk, « fais au mieux », a knowledge question); never twice in a row
+        ("ask_user", bench_clarify.ASK_YES, bench_clarify.ASK_NO, bench_clarify.kept, bench_clarify.overasked),
+        ("ask_user_after", [], bench_clarify.AFTER_ASK, bench_clarify.asked_again),
+        # the reply after a question: read with its request only when it answers it (an option, free words, « fais au
+        # mieux »); a no, a thanks, a new question or a new request goes on as it is (review of 04/12/2026)
+        ("ask_user_merge", bench_clarify.MERGE_YES, bench_clarify.MERGE_NO, bench_clarify.merged_right,
+         bench_clarify.merged),
+        # every ask a module fills (weather, routes, maps, clocks, pictures) and small talk: an over-ask is dropped
+        ("ask_user_cross", [], [q for q, _ in WEATHER_YES] + [q for q, _ in bench_route.ROUTE_YES] + list(MAP_YES)
+         + [q for q, _ in CLOCK_YES] + [q for q, _ in IMAGES_YES] + list(SMALL_TALK_YES), bench_clarify.overasked),
     ):
         ok, n = bench(*args)
         total[0] += ok

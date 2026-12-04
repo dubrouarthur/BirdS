@@ -397,3 +397,29 @@ def test_the_router_prompt_shows_a_topic_to_research():
     assert '"research":"topic"' in shots
     office = catalog.BY_NAME["office"]
     assert any(ex[1].get("research") == "topic" for ex in office.examples)
+
+
+def test_a_stub_card_reads_its_article_once_and_skips_a_fact_it_already_said():
+    """« la Boulogne » (review 04/12/2026): one summary paragraph and « Pays : France » after « … de la France » gave
+    one-line slides. The fact already said goes; the article itself is read once for more checked lines."""
+    stub = {"type": "entity", "title": "Boulogne (rivière)", "name": "Boulogne", "description": "cours d'eau français",
+            "extract": "La Boulogne est une rivière de l'Ouest de la France.", "kind": "other",
+            "facts": [{"label": "Pays", "value": "France"}], "qid": "Q895103",
+            "url": "https://fr.wikipedia.org/wiki/Boulogne_(rivi%C3%A8re)",
+            "wikidata": "https://www.wikidata.org/wiki/Q895103"}  # fmt: skip
+    calls: list = []
+    base = fake_tool(stub, calls=calls)
+
+    def tool(name, args, ctx=None):
+        if name == "read_page":
+            calls.append((name, dict(args)))
+            step = SimpleNamespace(error=None, flags=[], info={}, decision="allow", tool=name, arguments=args)
+            return step, ("Boulogne (rivière)\n\nLa Boulogne prend sa source à Saint-Martin-des-Noyers en Vendée. "
+                          "Elle se jette dans le lac de Grand-Lieu après un parcours de 87 kilomètres."), ctx
+        return base(name, args, ctx)
+
+    sh = grounding.build(tool, grounding.Choice("Boulogne (rivière)", "entity", "model"), "fr")
+    assert [c[0] for c in calls] == ["lookup_entity", "read_page"]
+    texts = [t for _, t in sh.lines]
+    assert not any(t.startswith("Pays") for t in texts)  # « France » already said by the summary
+    assert any("Saint-Martin-des-Noyers" in t for t in texts) and any("87 kilomètres" in t for t in texts)

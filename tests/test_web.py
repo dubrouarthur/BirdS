@@ -893,7 +893,26 @@ def test_static_payload_budget():
     # with the email draft versions + signature merged (04/12/2026): measured 3537072
     # merge/next3-r2 (04/12/2026: the target's email drafts, research correction and compiled table merged under the
     # three modules above, the ledger sheet on the shared page, the restored conversation reconciled): measured 3716505
-    assert total < 3720000, f"static payload is {total} bytes"
+    # « Question de Bird » (04/12/2026: the model's clarifying question, ask-user.js and app.css .asku, drawn with the
+    # answer, never lazy: it IS the answer): measured 3484649
+    # with the clarifying-question card merged on top (04/12/2026): measured 3546766
+    # the Bird panel inside the workbook (04/12/2026, feat/sheet-chat: sheet-assist.js, loaded only when « Demander à
+    # Bird » is clicked, the panel's styles in workbook.css, the charts drawn on the sheet): measured 3354528
+    # its review pass (undo kept with the file, focus kept, the phone's lowered sheet, the panel's own refusals in
+    # FR/EN, « bubble-scope » moved to app.css): measured 3363511
+    # merged with the split view (04/12/2026, merge/sheet-chat: the panel in both of the viewer's places): measured 3596779
+    # with the sheet panel merged on top of the email, research, tables and clarify merges (04/12/2026): measured 3621919
+    # decks and documents audit (04/12/2026: citation chips, the Sources slide, linked footer source, picture credit
+    # ⓘ, steps / compare / cards in a document, linked notes: canvas.js, canvas.css, canvas-doc.js): measured 3308194
+    # with decks-docs-quality merged on top of the placeholder guard (04/12/2026: one named citation chip): measured 3545484
+    # with the decks and documents quality merged on top (one citation chip, its tip above the slide; 04/12/2026):
+    # measured 3642281
+    # a web page's picture chips first (« Changer l'image du haut », « Ajouter une galerie ») and every page hint
+    # kept on the turn (canvasRef), 04/12/2026: measured 3294424
+    # with the mini-site pictures merged on top (04/12/2026): measured 3645025
+    # merge/next3-r2 with the target's clarifying question, sheet panel, decks and documents quality and mini-site
+    # pictures merged on top as well (04/12/2026): measured 3824458
+    assert total < 3830000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

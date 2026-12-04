@@ -100,7 +100,14 @@ export function fits(b, name) {
   switch (name) {
     case "section":
     case "closing":
-      return mt === null && text.length <= 2 && imgs.length <= 1;
+      // a divider: a title and a short line at most (layouts.fits): six points are a list, whatever the hint
+      return (
+        mt === null &&
+        text.length <= 2 &&
+        imgs.length <= 1 &&
+        listItems(b).length <= (name === "closing" ? 4 : 1) &&
+        text.filter((p) => p.t !== "list").reduce((n, p) => n + plen(p.text || ""), 0) <= 220
+      );
     case "statement":
       return mt === null && shortText(b, 220) && imgs.length <= 1;
     case "agenda":
