@@ -137,6 +137,16 @@ MODULES: tuple[Module, ...] = (
          ("c'est quoi Bird AI ?", {"about": "company"}), ("who made you?", {"about": "bird"}),
          ("press contact for Bird", {"about": "contact"})),
     ),
+    Module(  # « Vos droits et démarches » (birds/harness/tools/opendata/demarches.py): Service-Public.gouv.fr (DILA)
+        "find_demarche", PREFILL, "demarches",
+        "démarche ou droit en France : fiche Service-Public (étapes, cerfa)",
+        "a procedure or a right in France: Service-Public fiche (steps, forms)",
+        {"query": Arg("str", True, fr="le besoin, ses mots", en="the need, their words"),
+         "situation": Arg("str", fr="sa situation (salarié, né à l'étranger)", en="their situation", soft=True)},
+        (("congé paternité, je suis salarié", {"query": "congé paternité", "situation": "salarié"}),
+         ("comment refaire ma carte d'identité ?", {"query": "refaire ma carte d'identité"}),
+         ("how do I get a criminal record extract in France?", {"query": "criminal record extract"})),
+    ),
     Module(
         "find_company", PREFILL, "company_fx",
         "fiche d'entreprise française (SIREN, dirigeants, adresse)",

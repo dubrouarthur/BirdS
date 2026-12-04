@@ -207,6 +207,22 @@ OPENDATA_SCHEMAS.append(
         ["subject"],
     )
 )  # fmt: skip
+# « Vos droits et démarches » (birds/harness/tools/opendata/demarches.py): the official Service-Public.gouv.fr fiche,
+# from Bird's local index of the DILA's datasets (no network at question time)
+OPENDATA_SCHEMAS.append(
+    _fn(
+        "find_demarche",
+        "The official Service-Public.gouv.fr fiche (DILA) for an administrative procedure or a right in France, as a "
+        "card: its situations, numbered steps, conditions, CERFA forms with their links, the competent body, the "
+        "delays it writes and the date it was updated. For leaves, identity papers, civil status, benefits, work, "
+        "housing, taxes, elections. Never state a rule, an amount or a delay the fiche does not give.",
+        {
+            "query": {**_S, "description": "The need in the user's words, e.g. congé paternité salarié."},
+            "situation": {**_S, "description": "Optional: the user's situation in their words, e.g. né à l'étranger."},
+        },
+        ["query"],
+    )
+)  # fmt: skip
 OPENDATA_NAMES = [t["function"]["name"] for t in OPENDATA_SCHEMAS]
 OPENDATA_EXAMPLES = {
     "work_calendar": '{"period": "2027-05", "zone": "metropole"}',
@@ -220,6 +236,7 @@ OPENDATA_EXAMPLES = {
     "route_travel": '{"from": "Paris", "to": "Lyon", "mode": "car"}',
     "check_identifier": '{"value": "FR76 3000 6000 0112 3456 7890 189", "kind": "iban"}',
     "water_quality": '{"commune": "Lille"}',
+    "find_demarche": '{"query": "congé paternité salarié"}',
     "get_brief": '{"day": "today", "place": "Lyon"}',
     "about_bird": '{"about": "founder"}',
     "draw_scene": '{"subject": "un mouton dans un pré"}',
@@ -245,6 +262,10 @@ OPENDATA_TEXT = {
 OPENDATA_TEXT["water_quality"] = (
     "Qualité de l'eau du robinet par commune : contrôle sanitaire des ARS (Hub'Eau)",
     "Tap water quality by French commune: health agency checks (Hub'Eau)",
+)
+OPENDATA_TEXT["find_demarche"] = (
+    "Vos droits et démarches : la fiche officielle de Service-Public.gouv.fr (DILA), ses étapes, cerfa et délais",
+    "Your rights and procedures in France: the official Service-Public.gouv.fr fiche (DILA), steps, forms, delays",
 )
 OPENDATA_TEXT["get_quote"] = (
     "Cours de bourse, cryptoactifs et devises en fiche et graphique (Twelve Data, CoinGecko, BCE)",

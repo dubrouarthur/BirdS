@@ -56,7 +56,8 @@ SOURCE, LICENSE = "bird_tools", "apache-2.0"
 NOW = datetime(2026, 11, 23, 10, 0, tzinfo=ZoneInfo("Europe/Paris"))
 NATIVE = {"get_weather", "find_places", "find_company", "convert_currency", "work_calendar", "lookup_entity",
           "get_statistics", "find_tenders", "find_papers", "find_commune", "get_quote", "plot_function",
-          "route_travel", "check_identifier", "water_quality", "get_brief", "about_bird", "draw_scene"}
+          "route_travel", "check_identifier", "water_quality", "get_brief", "about_bird", "draw_scene",
+          "find_demarche"}
 
 # ---------------------------------------------------------------- slot lists
 TOWNS_FR = [
@@ -1451,6 +1452,105 @@ def water(rng):
         yield tid, "en" if tid.startswith("wane") else "fr", t, None, _lab([], web=False)
 
 
+# ---------------------------------------------------------------- « Vos droits et démarches » (family "demarches")
+# templates worded apart from scripts/bench_demarches.py (the evaluation set): a need of everyday administrative life
+# (the need in the user's words as the query, their situation when they say it); the negatives are the look-alikes:
+# writing about a procedure, code, an opinion, figures, another country, a chat about one's own leave.
+DM_NEEDS_FR = [  # (need, query): the router keeps the need's words, shortened, never changed
+    ("renouveler mon passeport", "renouveler mon passeport"),
+    ("refaire ma carte vitale", "refaire ma carte vitale"),
+    ("changer l'adresse de ma carte grise", "adresse carte grise"),
+    ("demander un titre de séjour", "titre de séjour"),
+    ("demander la naturalisation française", "naturalisation"),
+    ("avoir une copie de mon acte de mariage", "copie acte de mariage"),
+    ("déclarer le décès d'un proche", "déclarer un décès"),
+    ("obtenir un duplicata du livret de famille", "duplicata livret de famille"),
+    ("faire une demande d'APL", "demande d'APL"),
+    ("toucher la prime d'activité", "prime d'activité"),
+    ("demander l'AAH", "AAH"),
+    ("prendre un congé parental", "congé parental"),
+    ("prendre un congé proche aidant", "congé proche aidant"),
+    ("poser un congé sabbatique", "congé sabbatique"),
+    ("déclarer une maladie professionnelle", "maladie professionnelle"),
+    ("envoyer mon arrêt de travail", "arrêt de travail"),
+    ("contester un licenciement", "contester un licenciement"),
+    ("m'inscrire à France Travail", "inscription France Travail"),
+    ("calculer mes droits au chômage", "droits au chômage"),
+    ("déclarer mes impôts en ligne", "déclarer mes impôts"),
+    ("demander un logement HLM", "logement HLM"),
+    ("faire un changement d'adresse", "changement d'adresse"),
+    ("divorcer par consentement mutuel", "divorcer par consentement mutuel"),
+    ("se pacser en mairie", "se pacser"),
+    ("voter par procuration", "voter par procuration"),
+    ("créer une micro-entreprise", "créer une micro-entreprise"),
+    ("demander un permis de construire", "permis de construire"),
+    ("refaire mon permis de conduire perdu", "permis de conduire perdu"),
+    ("préparer ma demande de retraite", "demande de retraite"),
+    ("bénéficier de la complémentaire santé solidaire", "complémentaire santé solidaire"),
+]
+DM_TPL_FR = [("dm1", "comment {n} ?"), ("dm2", "{n} : quelles sont les étapes ?"), ("dm3", "je veux {n}, je m'y prends comment"),
+             ("dm4", "quels documents fournir pour {n} ?"), ("dm5", "{n}, il y a un formulaire ?"),
+             ("dm6", "c'est quoi la procédure pour {n}")]  # fmt: skip
+DM_SITUATED = [  # (text, query, situation): the person's situation said, the fiche's own tab chosen with it
+    ("dms1", "congé parental quand on est fonctionnaire ?", "congé parental", "fonctionnaire"),
+    ("dms1", "arrêt maladie quand on est indépendant, quelles démarches ?", "arrêt maladie", "indépendant"),
+    ("dms2", "je suis étudiant, ai-je droit aux aides au logement ?", "aides au logement", "étudiant"),
+    ("dms2", "je suis retraité, comment déclarer mes revenus ?", "déclarer mes revenus", "retraité"),
+    ("dms3", "démissionner d'un CDI : quel préavis ?", "démissionner", "CDI"),
+    ("dms3", "rupture conventionnelle en CDD, c'est possible ?", "rupture conventionnelle", "CDD"),
+    ("dms4", "mon enfant est né à l'étranger, comment le déclarer ?", "déclarer une naissance à l'étranger",
+     "né à l'étranger"),
+    ("dms4", "je vis à l'étranger, comment avoir mon casier judiciaire ?", "casier judiciaire", "vit à l'étranger"),
+]  # fmt: skip
+DM_EN = [  # (template id, text, query)
+    ("dme1", "how do I apply for a French residence permit?", "residence permit"),
+    ("dme1", "how do I apply for French nationality?", "French nationality"),
+    ("dme2", "steps to declare my taxes in France: the tax return", "tax return"),
+    ("dme2", "steps to get unemployment benefits in France", "unemployment benefits"),
+    ("dme3", "what forms do I need for maternity leave in France?", "maternity leave"),
+    ("dme3", "what forms do I need for a proxy vote in France?", "proxy vote"),
+    ("dme4", "my French birth certificate: how do I get a copy?", "birth certificate"),
+    ("dme4", "I need social housing in France, where do I apply?", "social housing"),
+    ("dme5", "how to swap my licence for a French driving licence?", "French driving licence"),
+    ("dme5", "how to claim housing benefit in France as a student?", "housing benefit"),
+]  # fmt: skip
+DM_NEG = [
+    ("dmn1", "fr", "écris une lettre de motivation pour un poste à la CAF"),
+    ("dmn1", "fr", "rédige un post LinkedIn sur mon congé parental"),
+    ("dmn2", "fr", "fais un résumé de la loi sur le congé de naissance"),
+    ("dmn2", "fr", "prépare des diapos sur le droit du travail"),
+    ("dmn3", "fr", "code un formulaire HTML d'inscription"),
+    ("dmn3", "fr", "génère une paire de clés RSA en Node"),
+    ("dmn4", "fr", "ton avis sur le RSA sous conditions ?"),
+    ("dmn4", "fr", "pour ou contre la suppression des APL étudiantes ?"),
+    ("dmn5", "fr", "statistiques des divorces en France"),
+    ("dmn5", "fr", "graphique du nombre de bénéficiaires du RSA"),
+    ("dmn6", "fr", "passeport en Suisse : combien ça coûte ?"),
+    ("dmn6", "fr", "congé maternité au Québec"),
+    ("dmn7", "fr", "j'ai enfin reçu mon passeport, on part en Grèce samedi !"),
+    ("dmn7", "fr", "la carte de France des départements"),
+    ("dmne1", "en", "write a poem about filling in forms"),
+    ("dmne1", "en", "how long is paternity leave in Germany?"),
+    ("dmne2", "en", "what do you think of the French pension reform?"),
+    ("dmne2", "en", "explain how a tax return works in the US"),
+]  # fmt: skip
+
+
+def demarches(rng):
+    for need, query in DM_NEEDS_FR:
+        for tid, tpl in rng.sample(DM_TPL_FR, 3):
+            m = _m("find_demarche", query=query)
+            yield tid, "fr", tpl.format(n=need), None, _lab([m], native=m)
+    for tid, text, query, situation in DM_SITUATED:
+        m = _m("find_demarche", query=query, situation=situation)
+        yield tid, "fr", text, None, _lab([m], native=m)
+    for tid, text, query in DM_EN:
+        m = _m("find_demarche", query=query)
+        yield tid, "en", text, None, _lab([m], native=m)
+    for tid, lang, text in DM_NEG:
+        yield tid, lang, text, None, _lab([], web=False)
+
+
 # ---------------------------------------------------------------- Bird's own facts (family "about")
 # templates worded apart from scripts/bench_about.py (the evaluation set): who made Bird, Bird AI, its co-founder, the
 # press contact; the negatives are the look-alikes (another founder, another Arthur, writing to Arthur Dubrou)
@@ -1681,6 +1781,7 @@ FAMILIES = (
     routes,
     identifiers,
     water,
+    demarches,
     briefs,
     about,
     draw,
@@ -1731,7 +1832,8 @@ def check(text: str, history, label: dict) -> bool:
             return False
         if m["tool"] == "event" and when.event_ask(text, NOW, detect_lang(text)) is None:
             return False
-        if catalog.BY_NAME[m["tool"]].family in ("opendata", "finance", "plot", "identifier", "water", "brief", "about", "draw") and R.veto_reason(R.Call(m["tool"], args),
+        if catalog.BY_NAME[m["tool"]].family in ("opendata", "finance", "plot", "identifier", "water", "brief", "about", "draw",
+                                                  "demarches") and R.veto_reason(R.Call(m["tool"], args),
                                                                                         text):  # fmt: skip
             return False  # a label the harness would refuse is never taught
     return True
@@ -1769,7 +1871,7 @@ def native_record(text, lang, history, label, rid: str) -> dict | None:
 FAMILY_SHARE = {"weather": 0.09, "places": 0.10, "places_nocentre": 0.01, "company": 0.05, "fx": 0.08, "clock_items": 0.07, "events": 0.05,
                 "charts": 0.04, "images": 0.04, "office": 0.06, "followups": 0.06, "cards": 0.05,
                 "opendata": 0.09, "finance": 0.05, "plot": 0.04, "routes": 0.05,
-                "identifiers": 0.04, "water": 0.03, "briefs": 0.03, "about": 0.01, "draw": 0.03, "entity_define": 0.01,
+                "identifiers": 0.04, "water": 0.03, "demarches": 0.03, "briefs": 0.03, "about": 0.01, "draw": 0.03, "entity_define": 0.01,
                 "multi": 0.02}  # fmt: skip
 
 

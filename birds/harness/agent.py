@@ -1233,6 +1233,11 @@ class Agent:
         off |= set() if getattr(self.cfg, "widgets", True) else set(EXTRA_TOOL_NAMES)
         # the personal recall tools: only with this person's own recall, bound by the server for this turn
         off |= set() if getattr(self, "_recall", None) is not None else set(RECALL_NAMES)
+        if "find_demarche" in self.cfg.allowed_tools:
+            from birds.harness import demarches_index
+
+            # « Vos droits et démarches »: only once the DILA index is imported (scripts/demarches_import.py)
+            off |= set() if demarches_index.ready() else {"find_demarche"}
         return (set(self.cfg.allowed_tools) - off) | set(getattr(self, "extras", None) or ())
 
     @staticmethod
@@ -2046,6 +2051,10 @@ class Agent:
                 from birds.harness import draw as _draw
 
                 ctx.prev_drawing = _draw.previous_drawing(history) if history and not attached else None
+                ctx.drawer = self._drawer(cfg)
+            if prefill and "find_demarche" in (prefill.tool, getattr(second, "tool", None)):
+                # « Vos droits et démarches »: the model picks the fiche and the situation among the BM25 candidates
+                # in one structured call (birds/harness/tools/opendata/demarches.py), with the composer's model
                 ctx.drawer = self._drawer(cfg)
             if prefill and prefill.tool in self._allowed():
                 # "prefill": the harness makes the call the parser is sure of, before the first generation, on the

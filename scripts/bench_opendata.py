@@ -290,8 +290,9 @@ def touched(q: str) -> bool:
     """Any open-data call started (a "no" must start none)."""
     from birds.harness import opendata_intents
 
-    # get_quote is the market family's (bench_finance.py), route_travel the road routes' (bench_route.py)
-    return any(i.args and i.tool not in ("get_quote", "route_travel")
+    # get_quote is the market family's (bench_finance.py), route_travel the road routes' (bench_route.py),
+    # find_demarche the Service-Public fiches' (bench_demarches.py, with its own cross family)
+    return any(i.args and i.tool not in ("get_quote", "route_travel", "find_demarche")
                for i in opendata_intents.detect(q, False, "en" if _en(q) else "fr", today=TODAY))  # fmt: skip
 
 

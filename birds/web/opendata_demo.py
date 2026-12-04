@@ -75,6 +75,9 @@ def answer(tool: str, widgets: list[dict], charts: list[dict], info: dict, lang:
     wq = next((x for x in widgets if x.get("type") == "water"), None)
     if tool == "water_quality" and wq is not None:  # tap water (tools/opendata/water.py)
         return _water(wq, lang), {wq["source"]["url"]: wq["source"]["label"]}
+    dm = next((x for x in widgets if x.get("type") == "demarche"), None)
+    if tool == "find_demarche" and dm is not None:  # « Vos droits et démarches » (tools/opendata/demarches.py)
+        return _demarche(dm, lang), {dm["source"]["url"]: dm["source"]["label"]}
     r = next((x for x in widgets if x.get("type") == "route"), None)
     if tool == "route_travel" and r is not None:  # road routes (tools/opendata/route.py)
         return _route(r, lang), {r["source"]["url"]: r["source"]["label"]}
@@ -471,6 +474,23 @@ def _water(w: dict, lang: str) -> str:
         f"Sur douze mois, {good} prélèvement(s) sur {y['samples']} respectent les limites de qualité.",
         f"In **{name}**, the latest sanitary check of the tap water ({_day(s['date'], lang)}) is {verdict} [1]. Over "
         f"twelve months, {good} of {y['samples']} sample(s) met the quality limits.",
+    )
+
+
+def _demarche(w: dict, lang: str) -> str:
+    """The fiche as the card shows it: its title, the situation picked, how many sections, its form, its date."""
+    sits = w.get("situations") or [{}]
+    s = sits[w.get("selected") or 0] if (w.get("selected") or 0) < len(sits) else sits[0]
+    n = len(s.get("steps") or [])
+    form = next((c["num"] for c in w.get("cerfa") or [] if c.get("num")), "")
+    case = f" ({s['title']})" if s.get("title") else ""
+    upd = _day(w["updated"], lang) if w.get("updated") else ""
+    return _t(
+        lang,
+        f"Voici la fiche officielle de Service-Public.gouv.fr « **{w['title']}** »{case} [1] : {n} étape(s) détaillée(s)"
+        + (f", le formulaire cerfa n° {form}" if form else "") + (f", mise à jour le {upd}" if upd else "") + ".",
+        f"Here is the official Service-Public.gouv.fr fiche « **{w['title']}** »{case} [1]: {n} section(s) in detail"
+        + (f", form cerfa no. {form}" if form else "") + (f", updated on {upd}" if upd else "") + ".",
     )
 
 

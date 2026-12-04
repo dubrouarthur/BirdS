@@ -1,0 +1,246 @@
+/* « Fiche démarche » (demarche.js): the official Service-Public.gouv.fr fiche. Theme tokens only (light and dark),
+   1px hairlines, numbered sections, situations as underline tabs that wrap at 360 px, the CERFA forms as
+   outline buttons, no nested card and no shadow. */
+.widget-demarche .dm-head {
+  display: grid;
+  gap: 2px;
+}
+.dm-title {
+  margin: 0;
+  font-size: 1.12rem;
+  font-weight: 650;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.dm-meta,
+.dm-intro {
+  margin: 0;
+  font-size: 0.85rem;
+}
+.dm-intro {
+  font-size: 0.92rem;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+.dm-label {
+  margin: 0;
+  font: inherit;
+  font-size: 0.75rem;
+  letter-spacing: 0.01em;
+}
+.dm-tabs {
+  display: flex;
+  flex-wrap: wrap; /* every situation in view, the one asked included, at 360 px too */
+  gap: 2px;
+  border-block-end: 1px solid var(--line);
+}
+.dm-tab {
+  appearance: none;
+  flex: 0 0 auto;
+  max-inline-size: 16rem;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 0.88rem;
+  line-height: 1.3;
+  padding: 8px 10px;
+  min-block-size: 40px;
+  color: var(--muted);
+  text-align: start;
+  white-space: normal;
+  border-block-end: 2px solid transparent;
+  margin-block-end: -1px;
+  cursor: pointer;
+}
+.dm-tab:hover {
+  color: var(--ink);
+}
+.dm-tab[aria-selected="true"] {
+  color: var(--ink);
+  font-weight: 600;
+  border-block-end-color: var(--accent);
+}
+.dm-tab:focus-visible,
+.dm-panel:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.dm-panel[hidden] {
+  display: none;
+}
+.dm-steps {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dm-step {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr);
+  gap: 10px;
+  padding: 10px 0;
+  border-block-end: 1px solid var(--line);
+}
+.dm-step:last-child {
+  border-block-end: 0;
+}
+.dm-num {
+  display: grid;
+  place-items: center;
+  inline-size: 24px;
+  block-size: 24px;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.dm-step-body {
+  display: grid;
+  gap: 6px;
+  min-inline-size: 0;
+  font-size: 0.92rem;
+  line-height: 1.5;
+}
+.dm-step-title {
+  margin: 1px 0 0;
+  font-size: 0.95rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.dm-p,
+.dm-sub,
+.dm-svc,
+.dm-note {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.dm-sub {
+  font-weight: 600;
+  font-size: 0.88rem;
+}
+.dm-note {
+  padding-inline-start: 10px;
+  border-inline-start: 2px solid var(--line-strong);
+  font-size: 0.88rem;
+  color: var(--ink-2);
+}
+.dm-note-warn {
+  border-inline-start-color: var(--warn-line);
+}
+.dm-list {
+  margin: 0;
+  padding-inline-start: 1.1rem;
+  display: grid;
+  gap: 2px;
+}
+.dm-cases {
+  display: grid;
+  gap: 4px;
+}
+.dm-case,
+.dm-more {
+  border-radius: var(--radius-s);
+}
+.dm-case {
+  border: 1px solid var(--line);
+  padding: 0 10px;
+}
+.dm-case[open] {
+  padding-block-end: 8px;
+}
+.dm-case > summary,
+.dm-more > summary {
+  cursor: pointer;
+  min-block-size: 36px;
+  display: flex;
+  align-items: center;
+  font-size: 0.88rem;
+}
+.dm-case > summary {
+  font-weight: 600;
+}
+.dm-case > :not(summary) + :not(summary) {
+  margin-block-start: 6px;
+}
+.dm-more > summary {
+  color: var(--link);
+}
+.dm-more[open] > summary {
+  margin-block-end: 4px;
+}
+.dm-more > :not(summary) + :not(summary) {
+  margin-block-start: 6px;
+}
+.dm-block {
+  display: grid;
+  gap: 6px;
+}
+.dm-forms,
+.dm-deadlines {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dm-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-inline-size: 0;
+}
+.dm-cerfa {
+  text-decoration: none;
+  font-variant-numeric: tabular-nums;
+}
+.dm-form-title {
+  font-size: 0.85rem;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.dm-deadline {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+  font-size: 0.9rem;
+}
+.dm-deadline-icon {
+  color: var(--ink-2);
+  padding-block-start: 2px;
+}
+.dm-deadline-icon .icon {
+  inline-size: 16px;
+  block-size: 16px;
+}
+.dm-deadline-text::first-letter {
+  text-transform: uppercase;
+}
+.dm-deadline-date {
+  display: block;
+  font-size: 0.8rem;
+}
+.dm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.dm-open {
+  text-decoration: none;
+}
+@media (max-width: 480px) {
+  .dm-step {
+    grid-template-columns: 22px minmax(0, 1fr);
+    gap: 8px;
+  }
+  .dm-num {
+    inline-size: 22px;
+    block-size: 22px;
+  }
+  .dm-tab {
+    max-inline-size: 100%;
+    padding-inline: 8px;
+  }
+}

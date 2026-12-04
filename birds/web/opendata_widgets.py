@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from urllib.parse import urlsplit
 
-TYPES = ("calendar", "entity", "tenders", "papers", "commune", "quote", "plot", "route", "identifier", "water", "brief", "draw")  # quote: markets; plot: the grapher; route: road routes
+TYPES = ("calendar", "entity", "tenders", "papers", "commune", "quote", "plot", "route", "identifier", "water", "brief", "draw", "demarche")  # quote: markets; plot: the grapher; route: road routes
 IMAGE_TTL = 7 * 86400.0
 _IMAGE_HOSTS = {"upload.wikimedia.org"}
 

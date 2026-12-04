@@ -5,6 +5,7 @@ ouvertes » and birds/opendata_schemas.py for the schemas the model sees when th
 from .about import about_bird
 from .calendar import work_calendar
 from .commune import find_commune
+from .demarches import find_demarche
 from .entity import lookup_entity
 from .finance import get_quote
 from .identifier import check_identifier
@@ -27,6 +28,7 @@ OPENDATA_TOOLS = {
     "route_travel": route_travel,
     "check_identifier": check_identifier,  # IBAN, SIREN/SIRET, VAT: computed here, VIES for VAT
     "water_quality": water_quality,  # tap water: the health agencies' checks (Hub'Eau)
+    "find_demarche": find_demarche,  # Service-Public.gouv.fr fiches (DILA): the local weekly index, no network
     "about_bird": about_bird,  # Bird's own company facts (the press kit): local, no network
 }
 from .brief import get_brief  # noqa: E402  (the morning brief: the tools above, cut to one card)
