@@ -285,7 +285,10 @@ def test_a_looping_reasoning_is_closed_not_thrown_away(tmp_path):
     assert run.answer == "Le total est 240 €."
 
 
-def test_chouette_reviews_its_draft_without_streaming_ok(tmp_path):
+def test_chouette_reviews_its_draft_without_streaming_ok(tmp_path, monkeypatch):
+    # « deux ans » is no figure: 357,60 € and 298 € are found nowhere and the figure check (figures.py) would send
+    # them back first; it has its own tests (tests/test_figures.py), this one is about the review alone
+    monkeypatch.setenv("BIRD_FIGURES", "off")
     shown = []
     from birds.harness.agent import Hooks
 

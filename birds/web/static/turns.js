@@ -36,6 +36,7 @@ import { renderAgents, renderChecks } from "./agents.js";
 import { footprintAnswer } from "./footprint.js";
 import { renderPlan } from "./plan.js"; // task plan checklist (w1-harness)
 import { enhanceAnswer } from "./modules.js";
+import { markFigures, renderFigures, wireFigures } from "./figures.js"; // « Zéro chiffre inventé »
 import { renderChips, transforms } from "./followups.js";
 import { inlineEditor, versionPager } from "./conversation.js"; // « ‹ 1/2 › », editing a question in place
 import { versionInfo } from "./conversation-data.js";
@@ -1231,6 +1232,10 @@ function paintMarkdown(turn, entry) {
   md.style.opacity = redraft ? "0.55" : "";
   if (md.querySelector(".md-math")) typeset(md); // self-hosted KaTeX, loaded the first time a formula shows
   if (turn.answer) enhanceAnswer(md, turn); // task boxes, sortable tables, glossary (modules.js)
+  if (turn.answer?.figures && !cut) {
+    markFigures(md, turn); // « Zéro chiffre inventé »: each figure underlined with where Bird found it (figures.js)
+    wireFigures(md, turn);
+  }
 }
 
 function mdLabels() {
@@ -1988,6 +1993,7 @@ function fillAssistant(el, turn, isLast) {
     renderWebImages(turn),
     !quoteFirst(turn) && widgetsFor(turn, entry),
     turn.crew?.done && renderChecks(turn), // « Vérifications faites »: the team's checks, figure by figure
+    !turn.crew && renderFigures(turn, isLast && !busyNow() && handlers.onSuggest), // the same card for one answer: its figures
     (turn.canvasLive || turn.answer?.canvas) && heavy() && lazy.mods.canvas.canvasCard(turn), // the deck, document, page or sheet of this turn, in the canvas
     basedOn(turn),
     (!turn.crew || turn.crew.done || turn.live?.state === "waking") && liveLine(turn),

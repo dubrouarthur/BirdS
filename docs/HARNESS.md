@@ -1597,3 +1597,86 @@ Mesures hors ligne sur un jeu fixe de 46 demandes (`docs/measures/drawing-v2-202
 - styles appliqués : 0 / 5 → 5 / 5 ;
 - `trigger_bench` : 14 145 / 14 145.
 
+
+## 24. « Zéro chiffre inventé » : chaque chiffre de la réponse relu dans les résultats (04/12/2026)
+
+Chaque chiffre d'une réponse est retrouvé, recalculé ou signalé. Le module `birds/harness/figures.py` est
+déterministe et n'appelle aucun modèle. Il extrait les nombres, pourcentages, montants, quantités, dates et heures,
+en formats français et anglais. Il les rapproche ensuite des résultats du tour : calculatrice, tableaux analysés,
+fichiers lus (avec la page), résultats d'outils (avec la source et la licence de la fiche), le message de la
+personne et ses messages précédents.
+
+**Statuts.**
+
+| statut | quand | couleur |
+| --- | --- | --- |
+| **retrouvé** | la valeur est dans un résultat, arrondi toléré (une demi-unité du dernier chiffre écrit, plus large après « environ ») | vert |
+| **calculé** | une valeur simple refaite par Bird : différence ou somme de deux nombres voisins d'un même résultat, part d'un total, variation en %, écart en points, taux appliqué sur une ligne de taux (TVA, remise), total d'une colonne, écart de deux chiffres retrouvés dans la même phrase, calcul « a × b = c » écrit dans la réponse et juste. La formule est affichée. | vert |
+| **connu** | date ou année historique stable (au moins deux ans) | gris, neutre |
+| **non vérifié** | tout le reste | ambre, jamais vert |
+
+Garde-fous contre les faux verts :
+
+- un chiffre court (deux chiffres significatifs au plus) n'est dit calculé qu'à partir de deux nombres proches dans
+  un même résultat ;
+- un arrondi court exige un mot du sujet en commun entre la phrase de la réponse et la ligne du résultat ;
+- un chiffre à un seul chiffre significatif n'est jamais « arrondi » ;
+- pas de somme de températures, de pourcentages ou de vitesses ;
+- un identifiant (n° de devis, code postal, téléphone, IBAN, version) n'est jamais un opérande.
+
+**API publique**, réutilisable par le module FEC :
+
+- `extract(text, lang)` ;
+- `reconcile(text, evidence, lang, today=)` ;
+- `Evidence` ;
+- `evidence_of(messages, steps, widgets, sources, lang)` ;
+- `check(...)`, qui renvoie le rapport porté par l'événement `answer` sous `figures` ;
+- `unmatched`, `repair_nudge`.
+
+**Interface** (`figures.js`, `figures-data.js`, styles dans `agents.css`, à côté de la carte de l'équipe, textes FR/EN dans `answers-i18n.js`) :
+
+- **Soulignement.** Chaque chiffre est souligné en pointillé, de la couleur de son statut.
+- **Clavier.** Un seul arrêt de tabulation pour les chiffres d'une réponse, les flèches passent de l'un à l'autre.
+- **Origine.** Entrée ou un toucher ouvre l'origine : statut, résultat, page du fichier, ligne citée, formule, lien
+  de la source, licence. Échap la ferme et rend le focus au chiffre.
+- **Carte « Vérifications faites ».** Elle affiche le badge « 8/9 chiffres retrouvés », les chiffres à vérifier en
+  premier, et trois suites quand un chiffre n'est pas vérifié : sourcer, recalculer, réponse sans eux.
+- **Ce qui est affiché.** Tout vient du rapport du serveur, rien du texte du modèle.
+
+**Tour de réparation**, seulement en Faucon, Chouette et Albatros :
+
+- Après la vérification du Mode Réflexion, si des chiffres ne sont retrouvés nulle part, le brouillon repart une
+  fois au modèle. Le message nomme ces chiffres et demande de les recopier depuis leur résultat, de les calculer avec
+  `run_python` ou de les retirer.
+- Pas de réparation après une correction de Réflexion, ni sur une question, ni au-delà du budget du niveau.
+- Colibri et Hirondelle ne réparent jamais : ils affichent seulement le rapport.
+
+**Mesures.** Jeu fixe de 155 réponses et 403 chiffres annotés, plus deux jeux de contrôle. Détail dans
+`docs/measures/figures-2026-12-04.md`.
+
+| mesure | avant (contrôle exact) | après |
+| --- | --- | --- |
+| précision | 98,56 % | **100 %** |
+| rappel | 63,86 % | **94,39 %** |
+| non rapprochés | 47,06 % | **23,39 %** |
+| inventés attrapés | 96,15 % | **98,72 %** |
+
+- **Seuil de lancement atteint** (précision ≥ 98 %) : le module est actif par défaut, et `BIRD_FIGURES=off` le
+  coupe.
+- `holdout2.py`, mesuré règles figées : précision 100 %, rappel 87,3 %.
+
+**Limites connues.** Ces cas ne sont pas reconnus et restent « non vérifié » :
+
+- produits et divisions par un facteur absent des résultats (× 24 mois, moitié) ;
+- écarts entre dates ;
+- calculs en deux étapes ;
+- durées et petits entiers sans unité (moins de 13), qui ne sont pas extraits.
+
+Commandes :
+
+```
+.venv/bin/python scripts/figures_eval.py [--set annotated|holdout|holdout2] [--before] [-v] [--json …]
+.venv/bin/python -m pytest -q tests/test_figures.py
+node --test tests/js/figures.test.mjs
+node tests/e2e/figures.spec.js
+```

@@ -1171,3 +1171,191 @@
 .crew-now-time:empty::before {
   content: none;
 }
+
+/* ---------------------------------------------------------------- « Zéro chiffre inventé » (figures.js): the same
+   « Vérifications faites » card as the team's, for one answer */
+
+/* each figure of the answer: a dotted underline in its status colour; green only for found or computed */
+.fig-mark {
+  --fig-c: var(--eco);
+  display: inline;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: inherit;
+  cursor: pointer;
+  text-decoration: underline dotted var(--fig-c);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.22em;
+  text-decoration-skip-ink: none;
+}
+.fig-mark.is-known {
+  --fig-c: var(--muted);
+}
+.fig-mark.is-unverified {
+  --fig-c: var(--warn-ink);
+  text-decoration-style: dashed;
+}
+.fig-mark:hover,
+.fig-mark[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--fig-c) 14%, transparent);
+}
+.fig-mark:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.fig-pop {
+  position: fixed;
+  z-index: 60;
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-lg);
+  font-size: 0.86rem;
+  line-height: 1.4;
+}
+.fig-pop p,
+.fig-pop blockquote {
+  margin: 0;
+}
+.fig-pop-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 650;
+}
+.fig-dot {
+  display: grid;
+  place-items: center;
+  flex: none;
+  inline-size: 20px;
+  block-size: 20px;
+  border-radius: 50%;
+  background: var(--eco-soft);
+  color: var(--eco);
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+.fig-pop.is-known .fig-dot,
+.fig-item.is-known .vc-state {
+  background: var(--surface-2);
+  color: var(--muted);
+}
+.fig-pop.is-unverified .fig-dot {
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+}
+.fig-pop-status {
+  flex: 1;
+  min-inline-size: 0;
+}
+.fig-pop-raw {
+  color: var(--muted);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.fig-where {
+  font-weight: 600;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+.fig-pop .fig-line,
+.fig-item .fig-line {
+  margin-block-start: 0;
+}
+.fig-formula {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  font-size: 0.8rem;
+  color: var(--ink-2);
+}
+.fig-formula code {
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 0.78rem;
+  overflow-wrap: anywhere;
+}
+.fig-ref {
+  font-size: 0.78rem;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+.fig-ref-k {
+  margin-inline-end: 6px;
+  font-weight: 650;
+  color: var(--muted);
+}
+.fig-ref a {
+  color: var(--link);
+}
+.fig-why {
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+.fig-item .vc-body {
+  display: grid;
+  gap: 4px;
+}
+.fig-item .vc-body p,
+.fig-item .vc-body blockquote {
+  margin: 0;
+}
+.fig-item .fig-where {
+  font-size: 0.86rem;
+  font-weight: 500;
+  color: var(--ink);
+}
+.fig-item.is-known .vc-value {
+  background: var(--surface-2);
+  color: var(--muted);
+}
+.fig-item.is-unverified .vc-value,
+.fig-item.is-unverified .vc-state {
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+}
+.fig-item.is-unverified .fig-line {
+  border-inline-start-color: color-mix(in srgb, var(--warn-ink) 55%, var(--line));
+}
+.fig-card.is-some .vc-badge {
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+}
+/* one column of values for the whole list, whatever the length of each figure */
+.fig-card .vc-list {
+  grid-template-columns: max-content minmax(0, 1fr) auto;
+  column-gap: 10px;
+}
+.fig-card .fig-item {
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
+.fig-chips {
+  margin-block-start: 12px;
+}
+@media (max-width: 420px) {
+  .fig-card .vc-list {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .fig-item .vc-value {
+    justify-self: start;
+  }
+  .fig-item .vc-body {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+}
+@media (forced-colors: active) {
+  .fig-mark {
+    text-decoration-color: LinkText;
+  }
+}

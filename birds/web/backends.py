@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import base64
 import json
+import logging
 import re
 import shutil
 import tempfile
@@ -3990,6 +3991,19 @@ class HarnessBackend:
             tidied.repairs.extend(f"brand_guard:{k}" for k in brand_hits)
             if data_prep is not None:
                 widgets = [data_prep.card, *widgets]  # data analysis hook: the data card first
+            # « Zéro chiffre inventé » (birds/harness/figures.py): every figure of the answer, found again in this
+            # turn's tool results, files, cards and the user's words, or recomputed, or marked « non vérifié »; the
+            # page draws the « Vérifications faites » card and the underline of each figure from this report
+            figure_report = None
+            if not api and stop_reason in ("answer", "length") and content.strip():
+                from birds.harness import figures as figcheck
+
+                try:
+                    figure_report = figcheck.check(
+                        content, figcheck.evidence_of(run.messages, run.steps, widgets, sources, run.lang or lang),
+                        run.lang or lang)  # fmt: skip
+                except Exception:  # a check never costs the answer
+                    logging.getLogger("bird.figures").exception("figure check failed")
             ctx.emit(
                 {
                     "type": "answer",
@@ -4016,6 +4030,7 @@ class HarnessBackend:
                     "stop_reason": stop_reason,
                     "memo": turn_memo,
                     "code_checks": code_checks(content),
+                    **({"figures": figure_report} if figure_report else {}),
                     "tidy": tidied.repairs,
                     "images": [{"name": n, "text": t[:4000]} for n, t in image_texts],
                     "plan": _plain(getattr(run, "plan", None)),  # final checklist (None for a one-thing request)

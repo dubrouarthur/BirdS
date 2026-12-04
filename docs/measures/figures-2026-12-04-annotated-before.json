@@ -1,0 +1,31 @@
+{
+ "set": "evals/figures/annotated.py (v1) — before: exact values only",
+ "scenarios": 40,
+ "answers": 155,
+ "figures_annotated": 403,
+ "by_label": {
+  "f": 260,
+  "c": 61,
+  "k": 4,
+  "x": 78
+ },
+ "precision": 0.9856,
+ "precision_found": 0.9856,
+ "precision_computed": null,
+ "recall": 0.6386,
+ "recall_found": 0.7846,
+ "recall_computed": 0.0164,
+ "caught": 0.9615,
+ "unmatched": 0.4706,
+ "false_alarm": 0.3583,
+ "known_ok": 0.0,
+ "extraction_missed": 1,
+ "extraction_noise": 23,
+ "wrong_green": [
+  "invoice-fr#4 « 12 % » found",
+  "search-snippets#3 « 2 % » found",
+  "history-en#2 « 21.5 kg » found"
+ ],
+ "gate": 0.98,
+ "passes_gate": true
+}
