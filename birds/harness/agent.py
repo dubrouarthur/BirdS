@@ -1053,6 +1053,7 @@ class Run:
     grounding: dict | None = None  # research before writing (grounding.py): this turn's subject sheet, as counts
     chips: list[dict] = field(default_factory=list)  # next steps the harness knows ([{label, prompt}]), shown first
     brand: list[str] = field(default_factory=list)  # what the brand guard fixed in the answer (brandguard.check)
+    ask: dict | None = None  # a clarifying question asked instead of an answer (clarify.py): question, options
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -1797,6 +1798,12 @@ class Agent:
                 run.router = router.log_meta(plan.decision)
                 if plan.decision.meta.get("usage"):
                     run.usage.append({**plan.decision.meta["usage"], "kind": "router"})
+            # ---- a clarifying question (birds/harness/clarify.py): the model said ONE thing the work needs is
+            # missing; the harness checked it. Bird asks instead of guessing: no generation, the question is the
+            # answer and the card under it carries the options (the reply is read with this request next turn)
+            asked = plan.ask() if getattr(cfg, "widgets", True) and not attached else None
+            if asked is not None:
+                return self._ask_user(run, ctx, messages, asked, t0)
             found, clock_words = plan.found(found), plan.clock_words(clock_words)
             routed = plan.routed(routed)
             if plan.active and getattr(self, "_recall", None) is not None and not attached and not any(i.args for i in found):
@@ -2834,6 +2841,21 @@ class Agent:
             drafts=len(run.drafts),
             **run.report,
         )
+        return run
+
+    def _ask_user(self, run: Run, ctx, messages: list[dict], asked: dict, t0: float) -> Run:
+        """The turn of a clarifying question: the checked question as the answer and the « ask_user » card (its
+        options, « Passer, fais au mieux », a field). Nothing generated, nothing looked up."""
+        from birds.harness import clarify
+
+        card = clarify.card(asked, run.lang, ctx.request)
+        run.answer, run.stop_reason, run.ask = asked["question"], "answer", dict(asked)
+        messages.append({"role": "assistant", "content": run.answer})
+        run.messages, run.widgets = messages, [card] if card else []
+        run.report = meter.report(run.usage, wall_seconds=time.monotonic() - t0, tool_calls=0, bytes_fetched=0,
+                                  measured_wh=None, **meter.energy_options(self.cfg))  # fmt: skip
+        self.audit.log("run", stop_reason=run.stop_reason, lang=run.lang, flagged=False, sources=[], files=[],
+                       drafts=0, asked=asked.get("missing"), **run.report)  # fmt: skip
         return run
 
     def _call(

@@ -865,6 +865,7 @@ class Plan:
     chips: list | None = None  # 2-3 next steps of a design edit (intent.Edit.chips), shown under the answer
     hint: str = ""  # a design edit the model writes (a component's block, a kit pattern): one line for its prompt
     design: dict | None = None  # the EditIntent(s) of this turn and their source (model | rules), for the logs
+    ask: dict | None = None  # mode « ask » from the model's clarifying question (harness/clarify.py): its card
 
 
 def design_plan(words: str, doc: dict, kind: str, aid: str, ver: int, target: str | None, lang: str,

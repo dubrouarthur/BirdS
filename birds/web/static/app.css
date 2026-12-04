@@ -2528,6 +2528,127 @@ details[open] > summary > .chev {
 .askp-status:empty {
   display: none;
 }
+/* « Question de Bird » (ask-user.js): one question, its 2-4 answers as large targets, a field, « Passer » */
+.asku {
+  display: grid;
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.asku-kicker {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+.asku-kicker .icon {
+  inline-size: 14px;
+  block-size: 14px;
+  color: var(--accent);
+}
+.asku-q {
+  margin: 0;
+  font-size: var(--fs-m);
+  font-weight: 600;
+  line-height: 1.4;
+}
+.asku-opts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.asku-opt {
+  min-block-size: 44px;
+  padding: 8px 16px;
+  border: 1px solid var(--control-line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-s);
+  font-weight: 500;
+  text-align: start;
+  cursor: pointer;
+  transition:
+    border-color var(--dur-1) var(--ease),
+    background-color var(--dur-1) var(--ease);
+}
+.asku-opt:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.asku-opt:focus-visible,
+.asku-skip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.asku-opt[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+.asku-opt:disabled,
+.asku-skip:disabled {
+  cursor: default;
+}
+.asku.is-answered .asku-opt:not([aria-pressed="true"]),
+.asku.is-answered .asku-form,
+.asku.is-answered .asku-skip {
+  opacity: 0.55;
+}
+.asku-form .input-row input {
+  flex: 1;
+  min-inline-size: 0;
+  min-block-size: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--control-line);
+  border-radius: var(--radius-s);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-s);
+}
+.asku-form .input-row input:focus-visible {
+  border-color: var(--accent);
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.asku-form .btn {
+  min-block-size: 44px;
+}
+.asku-skip {
+  justify-self: start;
+  min-block-size: 44px;
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: var(--link);
+  font: inherit;
+  font-size: var(--fs-s);
+  font-weight: 500;
+  cursor: pointer;
+}
+.asku-skip:hover:not(:disabled) {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.asku-status {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+.asku-status:empty {
+  display: none;
+}
 .stopped {
   display: flex;
   flex-wrap: wrap;

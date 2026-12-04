@@ -28,6 +28,7 @@ import { LEDGER_RENDER, ledgerAsks, ledgerText } from "./ledger.js"; // « Mes c
 import { ENERGY_RENDER, energyAsks, energyText } from "./energy.js"; // the electricity mix now (energy_now)
 import { BRIEF_RENDER, briefAsks, briefText, useBriefIcons } from "./brief.js"; // the morning brief card
 import { TOOLDOWN_RENDER, unavailableText } from "./tooldown.js"; // a data source down: the calm card
+import { ASK_USER_RENDER, askUserText } from "./ask-user.js"; // Bird's clarifying question (clarify.py)
 import { RECALL_RENDER, recallText } from "./recall.js"; // the person's own past exchanges and notes (personal recall)
 import { unknownTypes } from "./update-data.js"; // a card this page is too old to draw (a deployment since)
 
@@ -2584,6 +2585,7 @@ export function widgetAsks(w) {
       return unavailableAsks(w);
     case "clock":
       return clockAsks(w);
+    case "ask_user": // the options ARE the answer to Bird's question, in its card: never repeated as next steps
     default:
       return [];
   }
@@ -2656,6 +2658,7 @@ const RENDER = {
   ...ENERGY_RENDER, // the electricity mix now (energy.js)
   ...BRIEF_RENDER, // the morning brief (brief.js)
   ...TOOLDOWN_RENDER, // a data source down (tooldown.js)
+  ...ASK_USER_RENDER, // Bird's clarifying question (ask-user.js)
   ...RECALL_RENDER, // the personal recall: past exchanges, deliverables, notes (recall.js)
 };
 useBriefIcons(wxIcon); // the morning brief draws the weather card's own glyphs
@@ -2773,6 +2776,8 @@ export function widgetsText(turn, markdown = false) {
       out.push(routeText(w, markdown)); // road routes (route.js)
     } else if (w.type === "recall" || w.type === "memory_notes") {
       out.push(recallText(w)); // the personal recall (recall.js)
+    } else if (w.type === "ask_user") {
+      out.push(askUserText(w)); // Bird's clarifying question (ask-user.js)
     } else out.push(opendataText(w, markdown)); // open data ("" for other types)
   }
   return out.filter(Boolean).join("\n");
