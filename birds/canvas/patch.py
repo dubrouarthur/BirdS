@@ -1271,6 +1271,13 @@ def rewrite(old: dict, new: dict) -> dict:
     out = dsl.clone(old)
     out["title"] = new.get("title") or old.get("title") or ""
     out["subtitle"] = new.get("subtitle") or old.get("subtitle") or ""
+    if old.get("kind") == "sheet" and new.get("kind") == "sheet":
+        # a sheet is its columns and rows: the new ones are the version (live 04/12/2026: they were dropped, and
+        # the « new version » was the empty base)
+        sh = new.get("sheet") or {}
+        out["sheet"] = {"columns": list(sh.get("columns") or []), "rows": [list(r) for r in sh.get("rows") or []]}
+        out.pop("blocks", None)
+        return out
     out["theme"] = new.get("theme") or old.get("theme")
     if new.get("footnotes"):
         out["footnotes"] = new["footnotes"]

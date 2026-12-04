@@ -1712,6 +1712,30 @@ SORT_YES = [  # (words, ascending)
 ]  # fmt: skip
 
 
+# a sheet with no rows (live 04/12/2026: « fait un tableau des metriques d'entrainement et de leur interet » → an empty
+# make_sheet): refused unless the person asked for a sheet to fill in themselves (tools/files.blank_sheet_asked)
+BLANK_SHEET_YES = [
+    "Fais-moi un tableur vide avec les colonnes Nom, Date, Montant", "un modèle de tableau à remplir pour les congés",
+    "Crée un tableau vierge de suivi des candidatures", "make a blank spreadsheet with columns Name and Email",
+    "an empty sheet I can fill in for the team rota", "prépare une grille à compléter pour l'inventaire",
+    "un tableau de suivi à remplir par l'équipe", "a fill-in template for expenses",
+]
+BLANK_SHEET_NO = [
+    "fait un tableau des metriques d'entrainement et de leur interet",
+    "Fais un tableau des métriques d'entraînement du modèle", "tableau comparatif des méthodes agiles",
+    "make a table of the main HTTP status codes and what they mean", "un tableau des avantages et inconvénients du vélo",
+    "Fais un tableur de budget", "mets ces chiffres dans un tableur : T1 120, T2 135", "tableau des modèles de voitures "
+    "électriques et de leur autonomie", "compare the data formats in a table", "un tableau des pays et de leur capitale",
+    "fais-moi un modèle de budget prévisionnel", "a table of the planets and their moons",
+]
+
+
+def blank_sheet(q: str) -> bool:
+    from birds.harness.tools.files import blank_sheet_asked
+
+    return blank_sheet_asked(q)
+
+
 def promise_fires(item) -> bool:
     from birds.harness import turnchecks
     from birds.harness.agent import _PROMISE
@@ -1970,6 +1994,9 @@ if __name__ == "__main__":
         ("check_task_refusal", TASK_REFUSAL_YES, TASK_REFUSAL_NO, task_refused),
         ("check_translate_only", TRANSLATE_ONLY_YES, TRANSLATE_ONLY_NO, translate_only),
         ("check_sort_order", SORT_YES, [], sort_right),
+        ("sheet_blank", BLANK_SHEET_YES, BLANK_SHEET_NO, blank_sheet),
+        # every office prompt (OFFICE_NO): an empty sheet is never allowed by accident
+        ("sheet_blank_cross", [], [q for q in OFFICE_NO if q not in BLANK_SHEET_YES], blank_sheet),
         ("person_names", bench_person.SAME, bench_person.DIFFERENT, bench_person.same),
         ("person_privacy", bench_person.PRIVATE_YES, bench_person.PRIVATE_NO, bench_person.private),
         ("person_first_name", bench_person.FIRST_YES, bench_person.FIRST_NO, bench_person.first_vetoed),

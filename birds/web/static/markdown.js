@@ -218,7 +218,9 @@ function inline(raw, ctx, mode = {}) {
     /\[([^\]\n]+)\]\(([^()\s]+)\)/g,
     (whole, label, target) => {
       const href = safeUrl(unescapeHtml(target));
-      return href ? keep(linkHtml(href, label)) : whole;
+      if (href) return keep(linkHtml(href, label));
+      // a file's name linked to nowhere (« [tableau.xlsx](//) »): the card downloads it, the label alone is read
+      return /\.(?:docx|pptx|xlsx|pdf|csv)$/i.test(label) ? label : whole;
     },
   );
   // Bare URLs.

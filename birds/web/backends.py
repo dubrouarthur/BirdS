@@ -2835,6 +2835,7 @@ _OCR_PROMPT = {
 }
 MAX_SCAN_PAGES = 6  # scanned PDF pages read as images in one request (about 10 s each on one GPU)
 _IMAGE_NOTE = {"fr": "Image jointe", "en": "Attached image"}
+_EMPTY_SHEET = "The sheet has no rows"  # the start of tools/files.EMPTY_SHEET (tests/test_tables.py)
 _SEARCH_CODES = {
     "search_quota": ("Quota de recherche atteint", "Search quota reached"),
     "search_budget": ("Budget mensuel de recherche atteint", "Monthly search budget reached"),
@@ -4353,6 +4354,11 @@ class HarnessBackend:
         if decision.startswith("denied"):
             status = "denied"
             summary = _t(lang, *_DENIED_SUMMARY.get(decision, _DENIED_SUMMARY["denied_unconfirmed"]))
+        elif step.error and step.tool == "make_sheet" and str(step.error).startswith(_EMPTY_SHEET):
+            # the harness set aside a sheet with no row (tools/files.EMPTY_SHEET): a neutral mark, never « Le
+            # fichier n'a pas été créé » with a retry of the empty sheet (live 04/12/2026)
+            status = "empty"
+            summary = _t(lang, "Tableur sans aucune ligne écarté", "Sheet with no rows set aside")
         elif step.error:
             status, summary = "error", str(step.error)[:300]
             code = info.get("code")

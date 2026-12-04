@@ -13,7 +13,10 @@ Families (``task`` = ``corporate_<family>``, share in ``FAMILIES``):
                  slide list only, and two next steps;
 - ``chart``      the user's figures → ``make_chart`` (line over time, bars to compare, pie for shares) run by the
                  REAL harness tool → 1 to 3 sentences with figures computed from the user's;
-- ``sheet``      an action plan or a budget → ``make_sheet``;
+- ``sheet``      an action plan or a budget, the user's own rows → ``make_sheet`` (a spreadsheet asked for);
+- ``table``      a table of knowledge (« un tableau des métriques et de leur intérêt », a comparison): answered
+                 inline as a filled Markdown table, the tools offered and none called (live 04/12/2026: an empty
+                 ``make_sheet`` in its place);
 - ``translate``  an email translated FR → EN or EN → FR: both sides are the same scenario rendered from one seed, so
                  every name, amount and date matches;
 - ``clarify``    nothing to work from (« fais le compte rendu » with no notes, a results deck with no figure): ask for
@@ -52,6 +55,7 @@ from birds.synth.corporate_v2_base import (
     MONTHS,
     SOURCE,
     TOOLS_BY_NAME,
+    TU,
     Ctx,
     Ex,
     call,
@@ -71,10 +75,10 @@ from birds.synth.corporate_v2_base import (
 
 ROOT = Path(__file__).resolve().parents[2]
 FAMILIES = (("mail", 0.27), ("minutes", 0.13), ("deck", 0.12), ("chart", 0.13), ("sheet", 0.09), ("translate", 0.08),
-            ("clarify", 0.08), ("bird", 0.10))  # fmt: skip
+            ("clarify", 0.08), ("bird", 0.10), ("table", 0.05))  # fmt: skip
 # share of records with a reasoning trace (docs/CADRAGE.md § 3.2: none for a short mail, a short one for the steps)
 THINK = {"mail": 0.2, "minutes": 0.35, "deck": 0.55, "chart": 0.55, "sheet": 0.4, "translate": 0.0, "clarify": 0.4,
-         "bird": 0.3}  # fmt: skip
+         "bird": 0.3, "table": 0.3}  # fmt: skip
 
 
 def cap(s: str) -> str:
@@ -461,13 +465,13 @@ def gen_sheet(c: Ctx, think: bool) -> Ex:
         items = [c.t(f"{p.first} doit {t} avant le {d}", f"{p.first} to {t} by {d}") for p, t, d
                  in zip(people, tasks, dates, strict=True)]  # fmt: skip
         who = ", ".join(p.name for p in people)
-        ask = c.t(f"Fais-moi un tableau de suivi de notre plan d'action. Équipe : {who}. Actions : {' ; '.join(items)}.",
-                  f"Make me a tracking sheet for our action plan. Team: {who}. Actions: {'; '.join(items)}.")
+        ask = c.t(f"Mets notre plan d'action dans un tableur de suivi. Équipe : {who}. Actions : {' ; '.join(items)}.",
+                  f"Put our action plan in a tracking spreadsheet. Team: {who}. Actions: {'; '.join(items)}.")
         title = c.t("Plan d'action – suivi", "Action plan – tracking")
         cols = [c.t("Action", "Action"), c.t("Responsable", "Owner"), c.t("Échéance", "Due"), c.t("Statut", "Status")]
         rows = [[cap(t), p.name, d, c.t("À faire", "To do")] for p, t, d in zip(people, tasks, dates, strict=True)]
         c.derive(str(k))
-        say = c.r(c.t(f"Le tableau de suivi est prêt : {k} actions, avec responsable, échéance et un statut « À faire » "
+        say = c.r(c.t(f"Le tableur de suivi est prêt : {k} actions, avec responsable, échéance et un statut « À faire » "
                       "à mettre à jour au fil de l'eau.",
                       f"The tracking sheet is ready: {k} actions with owner, due date and a « To do » status to update "
                       "as you go."))  # fmt: skip
@@ -501,6 +505,105 @@ def gen_sheet(c: Ctx, think: bool) -> Ex:
     msgs = [*system_msg(c), {"role": "user", "content": style_prompt(c, ask)}, a,
             {"role": "tool", "content": sheet_result(title, cols, rows)}, {"role": "assistant", "content": say}]
     return Ex("sheet", msgs, tools_for(c, {"make_sheet"}), think, {"kind": kind})
+
+
+# ---------------------------------------------------------------- table (knowledge, inline)
+
+# (subject FR, subject EN, columns FR, columns EN, rows FR, rows EN): general knowledge, stable, no figure
+KNOWLEDGE_TABLES = [
+    ("métriques d'entraînement d'un modèle", "training metrics of a model",
+     ["Métrique", "Intérêt"], ["Metric", "What it tells you"],
+     [["Loss d'entraînement", "Mesure l'écart entre les prédictions et les cibles sur les données vues"],
+      ["Loss de validation", "Révèle le surapprentissage quand elle remonte alors que la loss d'entraînement baisse"],
+      ["Perplexité", "Exponentielle de la loss moyenne par token, plus lisible pour un modèle de langage"],
+      ["Exactitude (accuracy)", "Part des prédictions justes, simple mais trompeuse si les classes sont déséquilibrées"],
+      ["Score F1", "Équilibre précision et rappel, utile quand une classe est rare"],
+      ["Norme du gradient", "Repère une explosion ou une disparition du gradient"],
+      ["Taux d'apprentissage", "Vérifie que le planning (montée puis décroissance) se déroule comme prévu"]],
+     [["Training loss", "Measures the gap between predictions and targets on the data seen"],
+      ["Validation loss", "Reveals overfitting when it rises while the training loss keeps falling"],
+      ["Perplexity", "The exponential of the mean loss per token, easier to read for a language model"],
+      ["Accuracy", "Share of correct predictions, simple but misleading when classes are imbalanced"],
+      ["F1 score", "Balances precision and recall, useful when one class is rare"],
+      ["Gradient norm", "Spots exploding or vanishing gradients"],
+      ["Learning rate", "Checks that the schedule (warmup then decay) runs as planned"]]),
+    ("méthodes de gestion de projet", "project management methods",
+     ["Méthode", "Principe", "Quand l'utiliser"], ["Method", "Principle", "When to use it"],
+     [["Cycle en V", "Phases successives, chaque étape de conception a son étape de test", "Besoin stable et "
+       "exigences de conformité"],
+      ["Scrum", "Sprints courts, revue et rétrospective à chaque fin de sprint", "Produit qui évolue avec les "
+       "retours des utilisateurs"],
+      ["Kanban", "Flux continu, travail en cours limité par colonne", "Demandes au fil de l'eau (support, maintenance)"],
+      ["Gantt", "Planning des tâches et de leurs dépendances dans le temps", "Projet aux jalons fixes et aux "
+       "équipes multiples"]],
+     [["V-model", "Successive phases, each design step has its matching test step", "Stable needs and "
+       "compliance requirements"],
+      ["Scrum", "Short sprints, a review and a retrospective at the end of each", "A product that evolves with "
+       "user feedback"],
+      ["Kanban", "Continuous flow, work in progress limited per column", "Requests arriving over time (support, "
+       "maintenance)"],
+      ["Gantt", "Tasks and their dependencies laid out over time", "Fixed milestones and several teams"]]),
+    ("formats de fichiers de données", "data file formats",
+     ["Format", "Atout", "Limite"], ["Format", "Strength", "Limit"],
+     [["CSV", "Lisible partout, léger", "Pas de types ni de formules, encodage parfois ambigu"],
+      ["XLSX", "Formules, mise en forme, plusieurs feuilles", "Lourd à traiter en masse"],
+      ["JSON", "Données imbriquées, standard des API", "Verbeux pour de grands tableaux"],
+      ["Parquet", "Colonnes compressées, lecture rapide pour l'analyse", "Illisible sans outil dédié"]],
+     [["CSV", "Readable everywhere, lightweight", "No types or formulas, encoding sometimes ambiguous"],
+      ["XLSX", "Formulas, formatting, several sheets", "Heavy to process in bulk"],
+      ["JSON", "Nested data, the standard of APIs", "Verbose for large tables"],
+      ["Parquet", "Compressed columns, fast reads for analytics", "Unreadable without a dedicated tool"]]),
+    ("sources d'électricité", "electricity sources",
+     ["Source", "Atout", "Limite"], ["Source", "Strength", "Limit"],
+     [["Solaire", "Production en journée, installation modulable", "Intermittente, nulle la nuit"],
+      ["Éolien", "Bas carbone, production aussi en hiver", "Dépend du vent"],
+      ["Hydraulique", "Pilotable, stockage possible par pompage", "Sites limités"],
+      ["Nucléaire", "Bas carbone, production stable", "Peu flexible à court terme, déchets à gérer"]],
+     [["Solar", "Daytime output, scalable installations", "Intermittent, none at night"],
+      ["Wind", "Low carbon, produces in winter too", "Depends on the wind"],
+      ["Hydro", "Dispatchable, storage through pumping", "Few suitable sites"],
+      ["Nuclear", "Low carbon, steady output", "Little short-term flexibility, waste to manage"]]),
+]
+TABLE_ASKS = [
+    ("Fais un tableau des {s} et de leur intérêt.", "Make a table of the {s} and what each one is for."),
+    ("Tu peux me faire un tableau qui résume les {s} ?", "Can you put the {s} in a table?"),
+    ("Tableau comparatif des {s}, s'il te plaît.", "A comparison table of the {s}, please."),
+    ("Présente les {s} sous forme de tableau.", "Show the {s} as a table."),
+]
+
+
+def md_table(cols: list[str], rows: list[list[str]]) -> str:
+    return "\n".join(["| " + " | ".join(cols) + " |", "|" + "---|" * len(cols)]
+                     + ["| " + " | ".join(r) + " |" for r in rows])  # fmt: skip
+
+
+def gen_table(c: Ctx, think: bool) -> Ex:
+    """A table of knowledge asked in the chat: the answer is the filled Markdown table itself (sortable in the chat),
+    never an empty spreadsheet; the tools are offered and none is called."""
+    rng = c.rng
+    sf, se, cf, ce, rf, re_ = rng.choice(KNOWLEDGE_TABLES)
+    subject, cols, rows = c.t(sf, se), c.t(cf, ce), c.t(rf, re_)
+    k = rng.randint(min(4, len(rows)), len(rows))
+    rows = rows[:k]
+    c.derive(*re.findall(r"\d+", " ".join(x for r in rows for x in r)))  # « Score F1 »: a name, not a figure
+    fr_ask, en_ask = rng.choice(TABLE_ASKS)
+    ask = c.t(fr_ask, en_ask).format(s=subject)
+    if c.fr and c.tu is False:
+        ask = ask.replace("Tu peux me", "Pouvez-vous me").replace("s'il te plaît", "s'il vous plaît")
+    lead = c.t(f"Voici les {subject} en un tableau :", f"Here are the {subject} in one table:")
+    user = style_prompt(c, ask)
+    tu = c.fr and (bool(TU.search(user)) or user.startswith("Salut"))  # Bird mirrors the register the user wrote
+    tail = c.t("Dis-moi si tu veux ce tableau en tableur, ou une ligne de plus." if tu else
+               "Dites-moi si vous voulez ce tableau en tableur, ou une ligne de plus.",
+               "Tell me if you want this table as a spreadsheet, or one more row.")  # fmt: skip
+    say = lead + "\n\n" + md_table(cols, rows) + "\n\n" + tail
+    why = c.t("Un tableau de connaissances, pas de données à mettre en fichier : je l'écris rempli dans la réponse.",
+              "A table of knowledge, no data to put in a file: write it filled in the answer.")
+    a = {"role": "assistant", "content": say}
+    if think:
+        a["reasoning_content"] = why
+    msgs = [*system_msg(c), {"role": "user", "content": user}, a]
+    return Ex("table", msgs, tools_for(c, set(), always=True), think, {"kind": "knowledge"})
 
 
 # ---------------------------------------------------------------- translate
@@ -815,7 +918,7 @@ def contaminated(rec: dict) -> bool:
 # ---------------------------------------------------------------- generation
 
 GEN = {"mail": M.build, "minutes": gen_minutes, "deck": gen_deck, "chart": gen_chart, "sheet": gen_sheet,
-       "clarify": gen_clarify, "bird": gen_bird}  # fmt: skip
+       "clarify": gen_clarify, "bird": gen_bird, "table": gen_table}  # fmt: skip
 
 
 def one(rng: random.Random, family: str, lang: str) -> tuple[Ex, Ctx]:
