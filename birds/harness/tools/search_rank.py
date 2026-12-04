@@ -2,7 +2,10 @@
 engine's answer, reciprocal rank fusion, BM25 for tie-breaks and for read_page's passages, dates.
 
 - ``quality``: an answer is weak with fewer than 3 results, fewer than 2 distinct domains, fewer than 40 % of the
-  results holding a word of the query (accents folded, stop words out, 5-letter prefixes), or more than half of the
+  top results about the query (``on_topic``: one of its content words, two when it has five or more unless the
+  title holds one; accents folded, stop words, years, numbers and generic words such as « meilleurs », « gratuit »,
+  « en ligne » out unless part of a name (« Top 14 », « Fox News »), 5-letter prefixes: a page that shares only
+  « 2026 » is off topic, live 04/12/2026), or more than half of the
   engines asked unresponsive with fewer than 5 results. A weak answer is kept and merged with the next engine's
   instead of being passed on as it is (the production answer of 02/12: one Wikidata page for « prix du gazole »).
 - ``rrf``: Σ w / (k + rank), k = 60 (Cormack, Clarke and Büttcher, SIGIR 2009): engines merge without normalising
@@ -215,16 +218,101 @@ def dedupe(results: list[dict]) -> list[dict]:
     return list(rows.values())
 
 
-def coverage(query: str, results: list[dict]) -> float:
+# words that say what kind of page is wanted, not what it is about: an off-topic page shares them as easily as a
+# year (« Généalogie gratuite en ligne : les 4 meilleurs sites en 2026 » for « Star Academy audiences 2026 », live
+# 04/12/2026). As 5-letter prefixes, like ``terms``.
+GENERIC = set("""meill best top gratu free ligne onlin site sites liste list guide tuto tutor actua news info infos
+nouve new lates derni recen aujou today annee year years mois month semai week jour day jours days tout savoir pdf
+avis review revie""".split())  # fmt: skip
+
+
+def _is_year(tok: str) -> bool:
+    return len(tok) == 4 and tok.isdigit() and tok[:2] in ("19", "20")
+
+
+def _names(query: str) -> list[str]:
+    """The generic words that are part of a name, as folded phrases: next to a number that is not a year (« Top 14 »,
+    « Info 3 »), or capitalised after a capitalised word (« Fox News », « Radio Free Europe »). Matched as a phrase
+    in a result, never as a lone word (review 04/12/2026: « Top 14 classement » left with « classement » alone)."""
+    toks = re.findall(r"\w+", str(query or ""))
+    out: list[str] = []
+    for i, tok in enumerate(toks):
+        f = fold(tok)
+        if f[:5] not in GENERIC:
+            continue
+        nxt = toks[i + 1] if i + 1 < len(toks) else ""
+        prev = toks[i - 1] if i else ""
+        if nxt.isdigit() and not _is_year(nxt):
+            phrase = f"{f} {nxt}"
+        elif prev and tok[:1].isupper() and prev[:1].isupper() and not prev.isdigit():
+            phrase = f"{fold(prev)} {f}"
+        else:
+            continue
+        if phrase not in out:
+            out.append(phrase)
+    return out
+
+
+def content_terms(query: str) -> list[str]:
+    """The query's terms that say what it is about: no year, no number, no generic word, but the names that hold one
+    (« top 14 », « fox news », matched as phrases). A query made only of those (« meilleurs sites 2026 ») keeps its
+    terms."""
     q = terms(query)
-    if not q or not results:
-        return 0.0 if results else 0.0
-    hit = 0
-    for r in results:
-        text = set(t for t in terms(f"{r.get('title', '')} {r.get('snippet', '')} {r.get('url', '')}"))
-        if any(t in text for t in q):
-            hit += 1
-    return hit / len(results)
+    names = _names(query)
+    inside = {w[:5] for n in names for w in n.split()}
+    kept = [t for t in q if not t.isdigit() and t not in GENERIC and t not in inside]
+    return (names + kept) or q
+
+
+def _need(content: list[str]) -> int:
+    """Content terms a result must hold to be on topic: one for a query of up to four content words (« autre
+    question sur le gazole », « Bundestagswahl Ergebnisse Wahlkreis München »), two from five (« résultats
+    élections municipales 2026 Lyon Villeurbanne »), or one in the title."""
+    return 1 if len(content) <= 4 else 2
+
+
+def _flat(text: str) -> str:
+    return " " + " ".join(re.findall(r"[a-z0-9]+", fold(text))) + " "
+
+
+def _hits(content: list[str], text: str) -> int:
+    words, flat = set(terms(text)), None
+    n = 0
+    for t in content:
+        if " " in t:
+            flat = flat if flat is not None else _flat(text)
+            n += f" {t} " in flat
+        else:
+            n += t in words
+    return n
+
+
+def on_topic(query: str, row: dict, content: list[str] | None = None) -> bool:
+    content = content_terms(query) if content is None else content
+    if not content:
+        return True
+    need = _need(content)
+    title = str(row.get("title", ""))
+    if _hits(content, f"{title} {row.get('snippet', '')} {row.get('url', '')}") >= need:
+        return True
+    return need > 1 and _hits(content, title) >= 1
+
+
+def coverage(query: str, results: list[dict], loose: bool = False) -> float:
+    """The share of results about the query: each holds its content terms (``on_topic``); ``loose``: any term of
+    the query, a year or a generic word included (the check before 04/12/2026, kept to name why a page is weak)."""
+    if not terms(query) or not results:
+        return 0.0
+    if loose:
+        q = terms(query)
+        hit = 0
+        for r in results:
+            text = set(terms(f"{r.get('title', '')} {r.get('snippet', '')} {r.get('url', '')}"))
+            if any(t in text for t in q):
+                hit += 1
+        return hit / len(results)
+    content = content_terms(query)
+    return sum(1 for r in results if on_topic(query, r, content)) / len(results)
 
 
 YEAR = re.compile(r"\b(20\d\d)\b")
@@ -246,16 +334,21 @@ def year_share(query: str, results: list[dict]) -> float | None:
     return hit / len(results)
 
 
-def quality(query: str, results: list[dict], down=(), asked=()) -> tuple[bool, list[str]]:
-    """(good enough, reasons it is weak). ``down``: engines that did not answer; ``asked``: engines asked."""
+def quality(query: str, results: list[dict], down=(), asked=(), top: int | None = None) -> tuple[bool, list[str]]:
+    """(good enough, reasons it is weak). ``down``: engines that did not answer; ``asked``: engines asked; ``top``:
+    the results the model will read (the topic and the year are judged on them, never on the tail of the list).
+    ``off_topic_year_only``: the results share only the year or a generic word with the query."""
     reasons = []
     if len(results) < MIN_RESULTS:
         reasons.append("few_results")
     if len({site(r.get("url") or "") for r in results}) < MIN_DOMAINS:
         reasons.append("few_domains")
-    if terms(query) and coverage(query, results) < MIN_COVERAGE:
-        reasons.append("off_topic")
-    share = year_share(query, results)
+    head = results[: max(top, MIN_RESULTS)] if top else results
+    if terms(query) and coverage(query, head) < MIN_COVERAGE:
+        # « off_topic_year_only » only when the query has a year, a number or a generic word to share
+        loose = coverage(query, head, loose=True) >= MIN_COVERAGE and len(content_terms(query)) < len(terms(query))
+        reasons.append("off_topic_year_only" if loose else "off_topic")
+    share = year_share(query, head)
     if share is not None and share < MIN_YEAR_SHARE:  # « barème 2026 » answered with 2024 and 2025 pages
         reasons.append("wrong_year")
     asked = set(asked) | set(down)

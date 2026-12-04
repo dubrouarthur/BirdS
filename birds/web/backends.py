@@ -2885,6 +2885,8 @@ def search_trail(tried, lang: str) -> str:
     rows = [t for t in tried or [] if isinstance(t, dict) and str(t.get("label") or "").strip()]
     for i, t in enumerate(rows):
         label = " ".join(str(t.get("label") or "").split())[:40]
+        if t.get("wide"):  # the SearXNG tier asked again without the freshness window (search._without_recency)
+            label += _t(lang, ", sans filtre de date", ", without the date filter")
         code = str(t.get("code") or "")
         final = i == len(rows) - 1 and code == "low_quality"  # the engine whose results were given: no remark
         words = _TRAIL_WORDS.get(code, ("erreur", "error")) if code not in ("ok", "") and not final else None

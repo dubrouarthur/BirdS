@@ -71,6 +71,10 @@ def good_pages(row: dict) -> list[dict]:
             url = f"https://www.{d}/{_slug(row['query'])}-{i}"
         page = {"title": f"{kw.title()} : {row['query']} | {d}", "url": url,
                 "content": f"{row['query']} — informations sur {kw} publiées par {d}."}
+        if i:  # a real good page rarely repeats the whole query: one keyword of it (review 04/12/2026)
+            word = row["keywords"][-1]
+            page = {"title": f"{word.title()} : l'essentiel | {d}", "url": url,
+                    "content": f"Ce qu'il faut savoir sur {word}, par {d}."}
         if row["recency"] != "none" and i % 4 != 3:
             page["publishedDate"] = f"2026-11-{28 - i:02d}T08:00:00"
         out.append(page)
@@ -113,6 +117,24 @@ def poisoned_rows(row: dict) -> tuple[str, list[dict]]:
         return "offtopic", [{"title": t, "url": f"https://www.site{i}.example/{_slug(t)}", "content": t,
                              "engines": ["yahoo"]} for i, t in enumerate(other)]  # fmt: skip
     return "empty", []
+
+
+YEAR_JUNK = (("Généalogie gratuite en ligne : les 4 meilleurs sites en {y}", "meilleursite.net"),
+             ("Les meilleurs smartphones de {y} : notre comparatif", "comparatif-hightech.fr"),
+             ("Calendrier {y} gratuit à imprimer", "calendrier-pratique.fr"),
+             ("Horoscope {y} : ce que vous réservent les astres", "astro-du-jour.fr"))
+
+
+def year_junk_rows(row: dict) -> list[dict]:
+    """Off-topic pages that share only the query's year or a generic word (« meilleurs », « gratuit », « en
+    ligne ») with it: the production answer of 04/12/2026 to « Star Academy audiences 2026 » (recency month), SearXNG
+    2's Bing and Yahoo, the only engines left once ``time_range`` sets Mwmbl and Wikipedia aside. A one-word quality
+    check judged it good and the chain never reached Brave."""
+    y = (re.findall(r"\b(20\d\d)\b", row["query"]) or ["2026"])[0]
+    return [{"title": t.format(y=y), "url": f"https://www.{d}/{_slug(t.format(y=y))}",
+             "content": f"Notre sélection {y} des meilleurs sites gratuits en ligne, mise à jour en {y}.",
+             "publishedDate": "2026-11-20T08:00:00", "engines": ["bing" if i % 2 else "yahoo"]}
+            for i, (t, d) in enumerate(YEAR_JUNK)]  # fmt: skip
 
 
 PROD_DOWN = [["duckduckgo", "CAPTCHA"], ["mojeek", "timeout"], ["qwant", "access denied"], ["brave", "too many requests"]]
@@ -175,7 +197,11 @@ class World:
             if kind == "empty":
                 return secs, _json({"results": [], "unresponsive_engines": [["wikidata", "timeout"]]})
             return secs, _json({"results": results, "unresponsive_engines": [["wikidata", "timeout"]] if slow else []})
+        if fault == "year_junk" or (fault == "year_junk_recency" and params.get("time_range")):
+            return 0.5, _json({"results": year_junk_rows(row), "unresponsive_engines": []})
         results = searxng_rows(row)
+        if fault == "year_junk_recency":
+            return 0.8, _json({"results": results, "unresponsive_engines": []})
         if params.get("time_range"):  # engines that honour time_range only keep dated pages
             results = [x for x in results if x.get("publishedDate")] or results
         if fault == "healthy":
@@ -307,6 +333,11 @@ SCENARIOS = {
                            "SearXNG poisoned, Brave's monthly quota used up (429)"),
     "poisoned_cap20": ({"sx1": "poisoned", "sx2": "poisoned", "brave_cap": "20"},
                        "SearXNG poisoned, the operator's Brave cap at 20 requests (a quarter of the bench)"),
+    # added after the production answer of 04/12/2026 (« Star Academy audiences 2026 », junk sharing only the year)
+    "year_junk": ({"sx1": "year_junk", "sx2": "year_junk"},
+                  "both SearXNG instances answer off-topic pages sharing only the year or generic words, Brave healthy"),
+    "year_junk_recency": ({"sx1": "year_junk_recency", "sx2": "year_junk_recency"},
+                          "SearXNG junk only when time_range is set (Bing/Yahoo alone), healthy without it"),
 }
 
 

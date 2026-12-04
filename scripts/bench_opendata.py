@@ -299,3 +299,53 @@ def _en(q: str) -> bool:
     from birds.harness.agent import detect_lang
 
     return detect_lang(q) == "en"
+
+
+# the router's veto of the papers family (opendata_route.veto_reason): the model picked find_papers, the request
+# names a scholarly word (yes) or only a web search, a news article, a « publié » (no). Live 04/12/2026: « Relance la
+# recherche … Star Academy et ses audiences cette année » showed a 6-paper OpenAlex card.
+PAPERS_VETO_YES = [
+    "articles scientifiques sur les batteries sodium-ion",
+    "publications récentes sur le microbiote intestinal",
+    "quelles recherches récentes sur la pompe à chaleur ?",
+    "des études sur le jeûne intermittent",
+    "research on sleep deprivation and memory",
+    "find papers on CRISPR gene editing",
+    "les travaux de recherche sur le graphène",
+    "thèses sur la permaculture",
+    "littérature scientifique sur le télétravail",
+    "vérifie ce DOI 10.1038/nature14539",
+    # the field's own phrasings (review 04/12/2026: vetoed by the first rewrite)
+    "Quoi de neuf dans la recherche sur Alzheimer ?",
+    "État de la recherche sur la fusion nucléaire",
+    "Les derniers articles de Yann LeCun",
+    "Qu'est-ce qui a été publié sur le covid long ?",
+    "What does the research say about intermittent fasting?",
+    "les articles publiés par Hinton en 2024",
+    "où en est la recherche sur le cancer du pancréas ?",
+]
+PAPERS_VETO_NO = [
+    "Relance la recherche sur la Star Academy et ses audiences cette année",
+    "Relance la recherche, je veux Star Academy et ses audiences cette année",
+    "fais une recherche sur la Star Academy",
+    "fais des recherches sur les audiences de TF1",
+    "quelles sont les audiences publiées par Médiamétrie hier ?",
+    "lis cet article du Monde sur la réforme des retraites",
+    "trouve des articles sur le match d'hier",
+    "how it works, the new iPhone",
+    "search the web for Star Academy ratings",
+    "nouvelle recherche : prix du gazole",
+    "refais la recherche sur le gazole",
+    "lance une nouvelle recherche sur les audiences",
+    "explique la photosynthèse",
+    "c'est quoi une hypothèse",
+    "prix d'une prothèse dentaire",
+]
+
+
+def papers_allowed(q: str) -> bool:
+    """The router's find_papers call survives the veto."""
+    from birds.harness import opendata_route
+    from birds.harness.router import Call
+
+    return not opendata_route.veto_reason(Call("find_papers", {"query": "x"}), q)

@@ -1908,6 +1908,9 @@ if __name__ == "__main__":
                               if q not in DRAW_ASKS], bench_draw.touched),
         ("draw_vs_chart", [], [q if isinstance(q, str) else q[0] for q in CHART_YES + CHART_YES2], bench_draw.touched),
         ("draw_vs_diagram", [], [q for q, _ in CANVAS_YES], bench_draw.touched),
+        # the router's find_papers call: a scholarly word in the request, never a bare « recherche » (04/12/2026)
+        ("papers_veto", bench_opendata.PAPERS_VETO_YES, bench_opendata.PAPERS_VETO_NO, bench_opendata.papers_allowed,
+         bench_opendata.papers_allowed),
         # the router's veto keeps the look-alikes away even when the model picks the drawing tool
         ("draw_veto", bench_draw.DRAW_YES + bench_draw.DRAW_ROUTER_YES, bench_draw.DRAW_NO, bench_draw.not_vetoed,
          lambda q: not bench_draw.vetoed(q)),
