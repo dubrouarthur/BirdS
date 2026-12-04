@@ -1730,14 +1730,18 @@ Ce qui suit est rejoué sur les quatre tours dans `tests/test_compile_followup.p
   - recherches, puis lecture des pages ;
   - relevé `record_rows`, chaque ligne avec sa citation ;
   - vérification par le code : la citation doit figurer dans la page, avec la clé de la ligne (chiffres ou ordinaux)
-    et ses chiffres ; sinon la case est vidée ;
-  - tableau écrit par le code : colonne Source, « non trouvé », au plus 60 lignes, « N trouvés sur M diffusés » ;
+    et ses chiffres ; sinon la case est vidée. Les dates de la citation (jour, année) et le numéro de la clé ne
+    comptent jamais comme valeur d'une case, ni comme numéro d'épisode (`_value_text`, `_key_ok`) ;
+  - tableau écrit par le code : colonne Source, « non trouvé », au plus 60 lignes, « N trouvés sur M au total »
+    (jamais « diffusés » : un total annoncé compte des épisodes pas encore diffusés) ;
   - carte tableau `matrix` et section « Ce que Bird a fait ».
 
   L'application web la lance par `crew_web.compile_decision` : le routeur décide, l'indice ne sert qu'en repli.
 - **Garde-fous de fin de tour** (`agent._gather_check`) :
   - une réponse quasi identique à la précédente est renvoyée une fois, avec le web de nouveau proposé ; la deuxième
-    est remplacée par une question courte et précise (`NO_REPEAT`) ;
+    est remplacée par une question courte et précise (`NO_REPEAT`, ou `NO_REPEAT_OFFLINE` sans web). Seule la
+    boucle du signalement est visée (`turnchecks.stuck_repeat`) : une réponse qui demande des données à la personne,
+    répétée. Jamais une recette, une salutation, ni une réponse que la personne a demandé de répéter ;
   - une réponse qui demande des données publiques est renvoyée une fois (`PUBLIC_DATA_NUDGE`) ;
   - une offre « si vous me donnez… » finale est retirée quand le web est proposé.
 

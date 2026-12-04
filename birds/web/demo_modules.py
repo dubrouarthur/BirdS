@@ -327,7 +327,9 @@ def compile_match(text: str, request) -> bool:
     if getattr(request, "agent", "auto") == "off" or request.images or request.attachments:
         return False
     hist = request.messages[:-1]
-    return _show_in(hist) and turnchecks.leans_on_history(text, hist) and bool(turnchecks._SET.search(text))
+    return (_show_in(hist) and turnchecks.leans_on_history(text, hist) and bool(turnchecks._SET.search(text))
+            and not turnchecks.own_matter(text) and not turnchecks._RESHAPE.search(text)
+            and not turnchecks._WH.search(text))  # fmt: skip
 
 
 def demo_compile_intro(run) -> None:

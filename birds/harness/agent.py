@@ -1567,7 +1567,9 @@ class Agent:
         demande : dates, épisodes, scores » after a sourced answer, turnchecks.asks_public_data). The words are hints:
         the reminder sends the model back once with the web tools offered, and the model decides; a second
         near-identical answer is replaced by one short question (``_no_repeat``), never sent again."""
-        repeated = turnchecks.repeat_of(content, _previous_answer(history))
+        # the loop of the report only: an answer asking the user for data, sent again (never a recipe the user
+        # asked to have repeated, a greeting, a definition asked twice: turnchecks.stuck_repeat)
+        repeated = turnchecks.stuck_repeat(content, _previous_answer(history), ctx.request)
         if st.get("sent"):
             if repeated:
                 run.gather_guard = "replaced"
@@ -1601,13 +1603,15 @@ class Agent:
     def _no_repeat(self, ctx: Context, history: list[dict], run: Run) -> str:
         """One short precise question instead of the same answer again, and the chips Bird can do itself."""
         lang = "en" if run.lang == "en" else "fr"
-        subject = turnchecks.conversation_subject(history, lang)
+        subject = router.compile_subject(history, lang) or turnchecks.conversation_subject(history, lang)
         about = ((f" about « {subject[:80]} »" if lang == "en" else f" sur « {subject[:80]} »") if subject else "")
-        if subject and ctx.search is not None and "web_search" in self._allowed():
+        can_web = ctx.search is not None and "web_search" in self._allowed()
+        if subject and can_web:
             run.chips = [{"label": "Search the web" if lang == "en" else "Chercher sur le web",
                           "prompt": (f"Search the web for {subject[:80]} and build the table with its sources" if lang == "en"
                                      else f"Cherche sur le web {subject[:80]} et fais le tableau avec ses sources")}]  # fmt: skip
-        return turnchecks.NO_REPEAT[lang].format(about=about)
+        # web off or secure mode: the question never speaks of searching
+        return (turnchecks.NO_REPEAT if can_web else turnchecks.NO_REPEAT_OFFLINE)[lang].format(about=about)
 
     def _review(self, messages, parsed, content: str, run: Run, rinfo: dict, deadline: float) -> str:
         """Chouette and Albatros: the model re-reads its draft once (no tools, not streamed) and answers « OK » or
@@ -1996,7 +2000,7 @@ class Agent:
             # (prefix cache); a real lookup (a name, a date, a price) is never stopped
             # « fais pour tous les episodes » after a sourced answer (owner report 04/12/2026): the message names
             # nothing, the conversation does; a follow-up that leans on a turn that searched is never « self-contained »
-            leans = bool(history) and turnchecks.leans_on_history(req, history) and turnchecks.searched_before(history)
+            leans = bool(history) and turnchecks.follows_search(req, history)
             ctx.web_needless = bool(plan.active and not plan.decision.needs_web and not prefill
                                     and not getattr(cfg, "redo_web", False)  # the person asked for the web (redo.py)
                                     and not getattr(run, "privacy", False) and not leans
@@ -2090,12 +2094,12 @@ class Agent:
                 and ctx.search is not None
                 and (
                     getattr(cfg, "redo_web", False)  # the person asked this version checked on the web (redo.py)
-                    # « tous les épisodes » after a sourced answer: a set of rows on the subject searched (04/12/2026)
-                    or (bool(history) and turnchecks.compile_ask(req, history))
                     or (
                         (plan.decision.needs_web and not plan.decision.get("office"))
-                        if plan.active
-                        else taskplan.asks_now(req)
+                        if plan.active  # the router decides: its needs_web, never a hint over it (« mes ventes »)
+                        # router off: « tous les épisodes » after a sourced answer, a set of rows on the subject
+                        # searched (04/12/2026; never the user's own matter nor a rewording, turnchecks.compile_ask)
+                        else (taskplan.asks_now(req) or (bool(history) and turnchecks.compile_ask(req, history)))
                     )
                 )
             ):

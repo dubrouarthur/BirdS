@@ -7,14 +7,19 @@ searched. This module writes the examples that teach the opposite, from the harn
 
 - ``trajectories``: SFT records of the gathering loop: the follow-up, ``web_search`` calls on the conversation's subject,
   ``read_page`` on the results, ``record_rows`` with a quote per row, then the answer (table with a Source column,
-  « non trouvé » for a missing cell, « N trouvés sur M diffusés », the sources, what Bird did). The pages are test
+  « non trouvé » for a missing cell, « N trouvés sur M au total », the sources, what Bird did). The pages are test
   pages (``.test`` domains): the figures belong to them, never to a real programme.
 - ``pairs``: DPO pairs on the real failure. Chosen: search, then the table. Rejected: the template answer as Bird
   wrote it (verbatim from scripts/bench_compile.py), and its near-identical repeat on the next turn.
+- ``router_negatives``: router records after a SOURCED answer where nothing is compiled and nothing searched: a
+  rewording, a check, a question of its own, the user's own matter (« fais un tableau de mes dépenses par semaine »).
+  The parsers' hints are shown when they misfire, so the model learns to overrule them (review 04/12/2026). Kept out
+  of scripts/build_tools_mix.py so its seeded sample stays the same.
 - ``downweight``: the rule for final_v2 « Suites possibles » records whose chips are conditioned on the user's data
   (« si vous me donnez … ») while the subject is public: weight 0.2, flagged for the v4 mix.
 
-Run ``python -m birds.synth.compile_v4 --out data/v4`` to write ``compile_table.jsonl`` and ``compile_pairs.jsonl``.
+Run ``python -m birds.synth.compile_v4 --out data/v4`` to write ``compile_table.jsonl``, ``compile_pairs.jsonl`` and
+``compile_router_neg.jsonl``.
 Subjects and phrasings stay apart from scripts/bench_compile.py (the bench stays unseen; checked at write time).
 """
 
@@ -172,6 +177,46 @@ def downweight(record: dict) -> float:
     return 0.2 if _COND.search(last or "") and not _OWN.search(ask or "") else 1.0
 
 
+# after a sourced answer: no table to compile, no search (worded apart from scripts/bench_compile.py COMPILE_NO)
+AFTER_SEARCH_NO = [
+    ("fr", "traduis chaque ligne en espagnol"), ("fr", "raccourcis tout le texte"),
+    ("fr", "relis chaque ligne et corrige les fautes"), ("fr", "explique-moi chaque colonne"),
+    ("fr", "et les autres participants, ils viennent d'où ?"),
+    ("fr", "fais un tableau de mes dépenses par semaine"), ("fr", "range nos factures par mois"),
+    ("en", "rewrite every sentence in plain English"), ("en", "make a table of my expenses per week"),
+]  # fmt: skip
+NO_DECISION = '{"modules":[],"agent":"off","needs_web":false}'
+
+
+def _searched(s: dict, lang: str) -> list[dict]:
+    """The sourced turn as the server keeps it: the answer and its memo (searches, pages read)."""
+    from birds.harness.history import memo
+
+    url = f"https://{s['host']}/page"
+    m = memo(lang, [{"tool": "web_search", "arguments": {"query": s["subject"]}},
+                    {"tool": "read_page", "arguments": {"url": url}}],
+             [{"n": 1, "title": s["subject"], "url": url}], [], None)  # fmt: skip
+    ask, said = _history(s, lang)
+    return [ask, {**said, "memo": m}]
+
+
+def router_negatives() -> list[dict]:
+    """Router records: after a sourced answer, the follow-up compiles nothing and searches nothing. Twice when the
+    parsers' hints misfire (with them, then without), once otherwise."""
+    from birds.harness import router as R
+
+    out = []
+    for i, (lang, text) in enumerate(AFTER_SEARCH_NO):
+        h = _searched(SUBJECTS[i % len(SUBJECTS)], lang)
+        hints = R.regex_decision(text, history=h, lang=lang)
+        for with_hints in [True, False] if hints.modules else [False]:
+            msgs = R.messages(text, history=h, hints=hints if with_hints else None, lang=lang)
+            msgs.append({"role": "assistant", "content": NO_DECISION})
+            out.append({"id": _rid("neg", text, str(with_hints)), "source": SOURCE, "license": LICENSE, "lang": lang,
+                        "task": "router", "thinking": False, "messages": msgs})
+    return out
+
+
 def build() -> tuple[list[dict], list[dict]]:
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
     import bench_compile as BC  # the bench's own words: kept out, and the verbatim template
@@ -195,11 +240,13 @@ def main(argv=None) -> int:
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     traj, prefs = build()
-    for name, rows in (("compile_table.jsonl", traj), ("compile_pairs.jsonl", prefs)):
+    neg = router_negatives()
+    for name, rows in (("compile_table.jsonl", traj), ("compile_pairs.jsonl", prefs),
+                       ("compile_router_neg.jsonl", neg)):
         with open(out / name, "w", encoding="utf-8") as f:
             for r in rows:
                 f.write(json.dumps(r, ensure_ascii=False) + "\n")
-    print(json.dumps({"trajectories": len(traj), "pairs": len(prefs)}))
+    print(json.dumps({"trajectories": len(traj), "pairs": len(prefs), "router_negatives": len(neg)}))
     return 0
 
 

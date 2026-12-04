@@ -440,11 +440,45 @@ def leans_on_history(request: str, history: list[dict] | None) -> bool:
     return len(t.split()) <= 16 and bool(_BACK.search(t))
 
 
+# a rewording, a transformation or a check of what is already on screen (« traduis tout le tableau en anglais »,
+# « résume chaque source », « vérifie chaque chiffre », « refais le tableau en plus court »): no new rows to gather
+_RESHAPE = re.compile(
+    r"\b(?:tradui[st]\w*|tradu(?:ire|ction)|translat\w*|r[ée]sum\w*|summar\w*|expli\w*|explain\w*|v[ée]rifi\w*|"
+    r"verif\w*|check\w*|reformul\w*|r[ée][ée]cri[st]\w*|rephras\w*|rewrit\w*|raccourci\w*|shorten\w*|"
+    r"corrig\w*|correct\w*|fix\b|mets?\b|mettez\b|souligne\w*|surligne\w*|colore\w*|trie\w*|tri\b|sort\b|"
+    r"supprim\w*|enl[èe]v\w*|retir\w*|remov\w*|delete\b|ajoute\s+une\s+colonne|exporte?\w*|t[ée]l[ée]charg\w*|"
+    r"download\w*|copie\w*|imprim\w*|print\b|"
+    r"en\s+(?:anglais|fran[çc]ais|espagnol|allemand|italien|gras|italique|majuscules?|plus\s+(?:court|long|simple)|"
+    r"bref|couleur|pdf|csv|excel)|in\s+(?:english|french|spanish|german|bold|italics?|short|pdf|csv|excel)|"
+    r"plus\s+court|shorter|plus\s+simple|simpler)\b",
+    re.I,
+)
+# a question of its own on the subject (« et les autres candidats, ils viennent d'où ? »): an answer, not a table
+# (« qui a gagné chaque étape ? », « how many viewers for each episode? » are still a set of rows)
+_WH = re.compile(r"\b(?:d['’]o[uù]|pourquoi|comment|o[uù]\s+(?:est|sont|vivent|habitent|se\s+trouve\w*)|"
+                 r"c['’]est\s+quoi|qu['’]est[- ]ce|where|why|how\s+(?:come|does|do|did|is|are|was|were))\b",
+                 re.I)  # fmt: skip
+
+
+def own_matter(request: str) -> bool:
+    """« fais un tableau de mes ventes par mois », « nos dépenses par mois », « my sales »: the user's own data."""
+    return bool(_OWN.search(request or ""))
+
+
+def follows_search(request: str, history: list[dict] | None) -> bool:
+    """A follow-up that leans on a turn that searched (``leans_on_history``, ``searched_before``) and could need the
+    web again: never the user's own matter nor a rewording of what is on screen. Lifts the « no web » block only."""
+    return (leans_on_history(request, history) and searched_before(history) and not own_matter(request)
+            and not _RESHAPE.search(request or ""))  # fmt: skip
+
+
 def compile_ask(request: str, history: list[dict] | None) -> bool:
     """The follow-up asks for a set of rows on the subject the conversation searched (« tous les épisodes » after a
     sourced answer on a TV show's audiences): a table to compile from public sources. Never after the user's own data
-    (a pasted table, a drafted mail, a card): those turns searched nothing."""
-    return leans_on_history(request, history) and bool(_SET.search(request or "")) and searched_before(history)
+    (a pasted table, a drafted mail, a card): those turns searched nothing; never on the user's own matter (« mes
+    ventes par mois »), a rewording (« traduis tout le tableau ») or a question of its own (« ils viennent d'où ? »)."""
+    return (follows_search(request, history) and bool(_SET.search(request or ""))
+            and not _WH.search(request or ""))  # fmt: skip
 
 
 _MEMO_TAIL = re.compile(r"\[(?:Mémo de ce tour|Memo of this turn) — .*$", re.S)
@@ -470,7 +504,7 @@ def conversation_subject(history: list[dict] | None, lang: str = "fr") -> str:
     return ""
 
 
-def web_memo(history: list[dict] | None) -> str:
+def web_memo(history: list[dict] | None, lang: str = "fr") -> str:
     """The last searches and source sites of the conversation, from the server's memo: « recherches : « … » ; sources :
     puremedias.com, … ». '' when the conversation searched nothing."""
     from birds.harness.history import memo_sources
@@ -484,11 +518,12 @@ def web_memo(history: list[dict] | None) -> str:
             host = re.sub(r"^www\.", "", re.sub(r"^https?://([^/]+).*$", r"\1", s["url"]))
             if host not in sites:
                 sites.append(host)
+    en = lang == "en"
     parts = []
     if queries:
-        parts.append("recherches : " + " ; ".join(f"« {q} »" for q in queries[:2]))
+        parts.append(("searches: " if en else "recherches : ") + " ; ".join(f"« {q} »" for q in queries[:2]))
     if sites:
-        parts.append("sources : " + ", ".join(sites[:3]))
+        parts.append(("sources: " if en else "sources : ") + ", ".join(sites[:3]))
     return " ; ".join(parts)
 
 
@@ -573,6 +608,25 @@ def repeat_of(content: str, previous: str) -> bool:
     return len(a.split()) < 60 and SequenceMatcher(None, a, b, autojunk=False).ratio() >= 0.9
 
 
+# the user asked for the same answer again (« tu peux me la répéter ? », « redis-moi », « say it again »): repeating
+# is the right answer, never guarded
+_REPEAT_ASK = re.compile(
+    r"\b(?:r[ée]p[èée]t\w*|redi[st]\b|redis[- ]moi|redire|encore\s+une\s+fois|une\s+nouvelle\s+fois|de\s+nouveau|"
+    r"[àa]\s+nouveau|recopi\w*|renvoi\w*|remets?\b|r[ée]affiche\w*|rappelle[- ]moi|repeat\w*|again\b|once\s+more|"
+    r"resend|re-?send|one\s+more\s+time)\b",
+    re.I,
+)
+
+
+def stuck_repeat(content: str, previous: str, request: str = "") -> bool:
+    """The answer repeats the previous one (``repeat_of``) AND that answer asks the user for data (« Ce que je vous
+    demande : dates, épisodes, scores », ``asks_user_data``): the loop of the report, never a recipe, a greeting or a
+    definition the user asked again, nor an answer the user asked to have repeated (« tu peux me la répéter ? »)."""
+    if _REPEAT_ASK.search(request or ""):
+        return False
+    return asks_user_data(content) and repeat_of(content, previous)
+
+
 REPEAT_NUDGE = (
     "The user asked again, and your answer repeats your previous answer almost word for word. Never send the same "
     "answer twice. {act}Only if the request is truly ambiguous, ask ONE short precise question instead (one line)."
@@ -592,5 +646,12 @@ NO_REPEAT = {
     "fr": "Je ne vais pas vous renvoyer la même réponse. Pour avancer, dites-moi en une ligne ce que je dois chercher"
     "{about} : la période, ou les éléments à couvrir ?",
     "en": "I won't send you the same answer again. To move forward, tell me in one line what I should look up"
+    "{about}: the period, or the items to cover?",
+}
+# the same, when Bird cannot search this turn (web off, secure mode): it never promises a search
+NO_REPEAT_OFFLINE = {
+    "fr": "Je ne vais pas vous renvoyer la même réponse. Pour avancer, dites-moi en une ligne ce qu'il vous faut"
+    "{about} : la période, ou les éléments à couvrir ?",
+    "en": "I won't send you the same answer again. To move forward, tell me in one line what you need"
     "{about}: the period, or the items to cover?",
 }

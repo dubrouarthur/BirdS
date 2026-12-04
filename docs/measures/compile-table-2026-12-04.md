@@ -29,7 +29,7 @@ renvoyé quatre fois le même bloc « Ce que je vous demande / Format utile / Su
 | --- | --- |
 | Le sujet de la conversation est donné au routeur : la dernière demande qui le nomme, sinon la dernière recherche du mémo. Le routeur reçoit aussi le module `compile_table` (indice), ses exemples, un exemple négatif (« voici mes ventes ») et un indice des analyseurs. Le modèle décide ; l'indice ne sert qu'en repli. | `router.py` (fin du fichier), `catalog.py`, `turnchecks.conversation_subject` |
 | Le web n'est plus retiré à une suite de conversation qui s'appuie sur un tour sourcé. Le plan ajoute une recherche. | `agent.py`, `turnchecks.leans_on_history / compile_ask` |
-| Équipe **Compile** (Mode Agent), en boucle bornée : plan d'au plus 8 requêtes, recherches, lecture des pages, relevé des lignes avec citation (`record_rows`), vérification par le code. Une citation doit figurer mot pour mot dans sa page, avec la clé et les chiffres de la ligne. Le code écrit le tableau : une colonne Source, « non trouvé » pour une case absente, au plus 60 lignes. La ligne de compte donne « N trouvés sur M diffusés » quand une source donne le total. On y trouve aussi la carte de recherche, la carte tableau (`matrix`) et « Ce que Bird a fait ». | `compile_table.py`, `crew.py`, `crew_plan.py`, `crew_web.compile_decision`, `backends.py` |
+| Équipe **Compile** (Mode Agent), en boucle bornée : plan d'au plus 8 requêtes, recherches, lecture des pages, relevé des lignes avec citation (`record_rows`), vérification par le code. Une citation doit figurer mot pour mot dans sa page, avec la clé et les chiffres de la ligne. Le code écrit le tableau : une colonne Source, « non trouvé » pour une case absente, au plus 60 lignes. La ligne de compte donne « N trouvés sur M au total » quand une source donne le total. On y trouve aussi la carte de recherche, la carte tableau (`matrix`) et « Ce que Bird a fait ». | `compile_table.py`, `crew.py`, `crew_plan.py`, `crew_web.compile_decision`, `backends.py` |
 | Une réponse quasi identique à la précédente est renvoyée une fois, avec le web proposé. La deuxième est remplacée par une question courte et précise. Une réponse qui demande des données publiques est aussi renvoyée une fois. Une offre « si vous me donnez… » est retirée de la fin de la réponse quand le web est proposé. Les données de la personne (« mes ventes ») sont toujours demandées. | `agent._gather_check`, `turnchecks.repeat_of / asks_public_data / drop_data_offer` |
 | « je ne peux pas produire le tableau » est traité comme un refus (indice) : le relanceur repart avec les outils. | `refusal.py` |
 | Suites proposées : un exemple qui propose ce que Bird fait lui-même (chercher et compiler), jamais « donnez-moi les dates ». | `nextsteps.py` (fin du fichier), `router_data.NEXTSTEPS_CASES` |
@@ -90,6 +90,43 @@ horizontal de la page, aucune erreur dans la console.
   carte, la page ne défile pas.
 - `compile-table-2026-12-04/board-m360-light.png` : le tableau de bord en direct (sous-questions, requêtes, sources
   retenues).
+
+## Relecture du 04/12/2026 : cinq défauts corrigés
+
+1. **Confidentialité.** Après un tour sourcé, « fais un tableau de mes ventes par mois » ajoutait une « recherche
+   web » au plan et cherchait « mes ventes par mois », alors que le routeur avait dit `needs_web=false`. Désormais, le
+   routeur décide : l'indice `compile_ask` ne sert que quand le routeur est éteint, et il exclut les données de la
+   personne (`turnchecks.own_matter`).
+2. **L'indice `compile_table` se déclenchait à tort** sur des reformulations et sur les données de la personne
+   (« traduis tout le tableau en anglais », « vérifie chaque chiffre », « ils viennent d'où ? », « nos dépenses »).
+   `turnchecks.follows_search` et `compile_ask` excluent maintenant reformulations, vérifications, questions propres
+   (`_RESHAPE`, `_WH`) et données de la personne. Le banc `compile` passe de 13 à 27 négatifs.
+3. **Le garde-fou anti-répétition** remplaçait une recette que la personne avait demandé de répéter.
+   `turnchecks.stuck_repeat` ne vise plus que la boucle du signalement : une réponse qui demande des données,
+   répétée, sauf si la personne demande de répéter. Sans web, la question ne parle plus de chercher.
+4. **Cases inventées.** Le jour ou l'année d'une date passaient pour une audience, et « Prime 24 » pour un épisode
+   pris dans la date. Les dates de la citation et le numéro de la clé sont maintenant retirés avant la vérification
+   des chiffres.
+5. **« diffusés »** devient « au total » (« in all ») : un total annoncé en milieu de saison compte des épisodes pas
+   encore diffusés.
+
+Mineur : le mémo du routeur en anglais écrit « searches: » et « sources: ».
+
+| Mesure | avant | après |
+| --- | --- | --- |
+| banc des déclenchements | 16 453 / 16 453 | **16 474 / 16 474** |
+| `scripts/bench_compile.py` | 78 / 78 | **99 / 99** (compile 48, compile_web 30, compile_repeat 12, asks_public 9) |
+| `tests/test_compile_followup.py` | 68 réussis | **110 réussis** |
+| capture de démo (`compile_ui_smoke.js`) | 40 / 40 | **40 / 40**, captures refaites (« 4 épisodes trouvés sur 12 au total ») |
+
+Lot ciblé `test_router`, `test_harness_pass2`, `test_no_refusals`, `test_crew`, `test_crew_w2`, `test_tools_mix`,
+`test_nextsteps`, `test_router_live_fixes`, `test_search_pass2`, `test_demo_continuity_audit4` : réussi. `ruff` :
+propre.
+
+Exemples ajoutés (aucun entraînement) : `data/v4/compile_router_neg.jsonl`, 9 enregistrements de routeur. Ce sont des
+reformulations et des demandes sur les données de la personne après un tour sourcé, avec la décision « aucun module,
+pas de web ». Ils sont écrits par `compile_v4.router_negatives` et non par `build_tools_mix`, pour que l'échantillon
+de ce dernier, tiré avec une graine fixe, reste le même.
 
 ## Données d'entraînement (fichiers seulement, aucun entraînement lancé)
 

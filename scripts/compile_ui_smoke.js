@@ -1,7 +1,7 @@
 // Compiled table UI spec on the demo server (owner report 04/12/2026, « fais pour tous les episodes »): a sourced
 // answer on a fictional programme, then the follow-up runs the real Compile team on two fictional pages. Checks: the
 // live board shows what Bird does, the answer holds a table with a Source column, « non trouvé » and the « N trouvés
-// sur M diffusés » count, the table card (mod-matrix) and the research card are under it, the next steps are things
+// sur M au total » count (never « diffusés »: an announced total holds episodes not yet shown), the table card (mod-matrix) and the research card are under it, the next steps are things
 // Bird does itself (never « donnez-moi les dates »), no third-party request, no horizontal scroll; light / dark,
 // 360 px and desktop.
 //
@@ -79,7 +79,7 @@ async function run(browser, size, theme) {
   const body = await page.locator("main, body").first().innerText();
   check(/Source/.test(body) && /Prime 1/.test(body), `${tag}: a table with a Source column`);
   check(/non trouvé/.test(body), `${tag}: a missing cell says « non trouvé »`);
-  check(/4 épisodes trouvés sur 12 diffusés/.test(body), `${tag}: the count found against the count aired`);
+  check(/4 épisodes trouvés sur 12 au total/.test(body), `${tag}: the count found against the total a source writes`);
   check(/Ce que Bird a fait/.test(body), `${tag}: what Bird did`);
   check(!/Ce que je vous demande|donnez-moi les dates/i.test(body), `${tag}: never asks for the public data`);
   const kinds = await page.locator(".widget.mod").evaluateAll((els) => els.map((e) => e.className.split(" ").pop()));

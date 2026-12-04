@@ -133,12 +133,30 @@ COMPILE_NO = [
     ("star", "c'est quoi la Star Academy ?"),
     ("fuel", "explique pourquoi le prix monte"),
     ("series_en", "translate it into French"),
+    # review 04/12/2026: rewordings, checks, a question of its own and the user's own matter after a sourced answer
+    ("star", "traduis tout le tableau en anglais"),
+    ("star", "résume chaque source en une phrase"),
+    ("star", "explique chaque étape"),
+    ("star", "vérifie chaque chiffre"),
+    ("star", "refais le tableau en plus court"),
+    ("star", "mets tout le tableau en gras"),
+    ("star", "donne-moi le tableau en anglais"),
+    ("star", "et les autres candidats, ils viennent d'où ?"),
+    ("star", "summarize each source"),
+    ("star", "fais un tableau de mes ventes par mois"),
+    ("star", "fais un tableau de nos dépenses par mois"),
+    ("series_en", "translate every row into French"),
+    ("series_en", "make a table of our sales per month"),
+    ("fuel", "pourquoi chaque mois le prix change ?"),
 ]  # fmt: skip
 
 # the web block: a follow-up that leans on a turn that searched is never « self-contained » (web_needless False)
 WEB_LIFTED = [(h, q) for h, q, _ in COMPILE_YES] + [("star", "continue"), ("star", "et les autres ?")]
 WEB_KEPT_NEEDLESS = [("mail", "fais pareil pour tous les destinataires"), ("pasted", "fais pour tous les mois"),
-                     (None, "écris un haïku sur l'automne"), (None, "donne-moi une recette de crêpes")]  # fmt: skip
+                     (None, "écris un haïku sur l'automne"), (None, "donne-moi une recette de crêpes"),
+                     # the user's own matter or a rewording after a sourced answer: the web block stays (review)
+                     ("star", "fais un tableau de mes ventes par mois"), ("star", "traduis tout le tableau en anglais"),
+                     ("star", "mets tout le tableau en gras")]  # fmt: skip
 
 DIFFERENT = (
     "## Audiences de la Star Academy 2026 — tableau compilé\n\n| Épisode | Date | Téléspectateurs | Source |\n"
@@ -153,8 +171,17 @@ REPEAT_YES = [
      "vous renvoie un tableau prêt à copier.", "Je ne peux pas faire ce tableau sans vos données : donnez-moi les "
      "dates, les épisodes et les scores, et je vous renvoie un tableau prêt à copier !"),
 ]  # fmt: skip
+RECIPE = ("Pour 4 personnes : 250 g de farine, 4 oeufs, 50 cl de lait, une pincée de sel et 50 g de beurre fondu. "
+          "Mélangez la farine et les oeufs, ajoutez le lait petit à petit, laissez reposer une heure.")
+GREETING = ("Bonjour ! Je suis Bird, l'assistant conçu en France. Que puis-je faire pour vous aujourd'hui, en quelques "
+            "mots ?")
+# items: (answer, previous answer[, request]); the guard (turnchecks.stuck_repeat) only stops the loop of the report
 REPEAT_NO = [
     (DIFFERENT, REFUSED),  # a different answer on the same subject
+    (RECIPE, RECIPE, "tu peux me la répéter s'il te plaît ?"),  # asked again on purpose (review 04/12/2026)
+    (RECIPE, RECIPE, "donne-moi une recette de crêpes"),  # the same question twice: the same good answer
+    (GREETING, GREETING, "bonjour"),  # a greeting is not a loop
+    (REFUSED, REFUSED, "répète ta réponse stp"),  # the user asked for it
     ("Quelle période voulez-vous couvrir : toute la saison, ou les primes d'octobre ?", REFUSED),
     ("Oui.", "Oui."),  # too short to judge
     ("La quotidienne a réuni plus de téléspectateurs cette semaine selon Puremédias [1], en hausse sur un an.",
@@ -204,14 +231,14 @@ def web_lifted(item) -> bool:
 
     key, q = item[:2]
     h = history(key)
-    leans = bool(h) and turnchecks.leans_on_history(q, h) and turnchecks.searched_before(h)
-    return leans or not turnchecks.self_contained(q)
+    return (bool(h) and turnchecks.follows_search(q, h)) or not turnchecks.self_contained(q)
 
 
-def repeat(pair) -> bool:
+def repeat(item) -> bool:
     from birds.harness import turnchecks
 
-    return turnchecks.repeat_of(*pair)
+    answer, previous, *request = item
+    return turnchecks.stuck_repeat(answer, previous, request[0] if request else "fais pour tous les episodes")
 
 
 def asks_public(item) -> bool:

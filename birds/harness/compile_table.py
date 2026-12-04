@@ -10,8 +10,9 @@ gathering loop the harness runs and the model drives, one short typed generation
     -> searches in parallel -> up to 10 pages read (the research caps) -> 3 row extractors in parallel (record_rows:
     each row with its source number and the exact quote holding its values) -> checks in code (the quote is in its
     page, every figure of a cell is in its quote; a cell that fails becomes « non trouvé ») -> the table by code:
-    one row per key (deduplicated), a Source column ([n] per row), « N épisodes trouvés sur M diffusés » (M only when a
-    source writes it), the sources and what Bird did.
+    one row per key (deduplicated), a Source column ([n] per row), « N épisodes trouvés sur M au total » (M only when
+    a source writes it; « au total », never « diffusés »: a season's announced count holds episodes not yet shown),
+    the sources and what Bird did.
 
 Nothing the model writes outside a quote found in a page reaches the table: no example row, no figure from memory.
 Budget: the research's (6 generations at most, 4 used here; t0 + 240 s; reading stops at t0 + 110 s), progress on
@@ -79,10 +80,10 @@ RECORD_ROWS = _fn(
 )
 
 ROWS = {
-    "fr": {"episode": ("Épisode", "épisode", "épisodes", "trouvés", "diffusés"),
+    "fr": {"episode": ("Épisode", "épisode", "épisodes", "trouvés", "au total"),
            "date": ("Date", "date", "dates", "trouvées", "au total"),
            "item": ("Élément", "ligne", "lignes", "trouvées", "au total")},
-    "en": {"episode": ("Episode", "episode", "episodes", "found", "aired"),
+    "en": {"episode": ("Episode", "episode", "episodes", "found", "in all"),
            "date": ("Date", "date", "dates", "found", "in all"),
            "item": ("Item", "row", "rows", "found", "in all")},
 }  # fmt: skip
@@ -176,6 +177,40 @@ def _key_in(key: str, text: str) -> bool:
     return True
 
 
+_MONTH = (r"janvier|f[ée]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[ée]cembre|january|"
+          r"february|march|april|june|july|august|september|october|november|december")
+# a date written in a quote (« samedi 24 octobre 2026 », « 24/10/2026 », « 2026-10-24 », « octobre 2026 », « 2026 »):
+# its day and year are never a cell's value, nor an episode's number
+_DATE_SPAN = re.compile(
+    rf"\b(?:[0-3]?\d(?:er|st|nd|rd|th)?\s+)?(?:{_MONTH})(?:\s+[0-3]?\d(?:st|nd|rd|th)?,?)?(?:\s+(?:1[89]|20)\d\d)?\b|"
+    r"\b[0-3]?\d[/.-][01]?\d[/.-](?:\d{4}|\d{2})\b|\b(?:1[89]|20)\d\d-[01]\d-[0-3]\d\b|\b(?:1[89]|20)\d\d\b",
+    re.I,
+)
+_ROW_WORD = (r"(?:[ée]pisodes?|primes?|[ée]missions?|semaines?|journ[ée]es?|[ée]tapes?|matchs?|weeks?|matchdays?|"
+             r"stages?|n°|#|ep\.?)")
+
+
+def _no_dates(text: str) -> str:
+    return _DATE_SPAN.sub(" ", text or "")
+
+
+def _key_ok(key: str, quote: str) -> bool:
+    """The key is in its quote: its date part (« 24 octobre 2026 ») among the quote's numbers, its other numbers
+    (« Prime 24 ») outside the quote's dates, as figures or ordinals (``_key_in``)."""
+    dates = " ".join(m.group(0) for m in _DATE_SPAN.finditer(key))
+    return (not dates or numbers_in(dates, quote)) and _key_in(_no_dates(key), _no_dates(quote))
+
+
+def _value_text(key: str, quote: str) -> str:
+    """The part of the quote a value may come from: its dates out (« diffusé le samedi 24 octobre 2026 » gives no
+    audience of 24 nor a share of 2026) and the key's own number out (« le prime 3 » gives no value of 3)."""
+    text = _no_dates(quote)
+    for _raw, v, _y in nums(_no_dates(key)):
+        if float(v).is_integer():
+            text = re.sub(rf"(\b{_ROW_WORD}\s*){int(v)}(?![\d,.])", r"\1 ", text, flags=re.I)
+    return text
+
+
 def check_rows(raw, pages: dict[int, dict]) -> tuple[list[dict], dict]:
     """Keep the rows whose quote is in their page; a value whose figures are not all in the quote is blanked (« non
     trouvé »), a row left with no value is dropped. The key's numbers must be in the quote, as figures or ordinals
@@ -195,17 +230,18 @@ def check_rows(raw, pages: dict[int, dict]) -> tuple[list[dict], dict]:
         if page is None or not key or not quoted(quote, page["text"]):
             stats["no_quote"] += 1
             continue
-        if not _key_in(key, quote):  # the quote holds the row: its key's numbers too
+        if not _key_ok(key, quote):  # the quote holds the row: its key's numbers too, never a date's
             stats["no_quote"] += 1
             continue
+        allowed = _value_text(key, quote)
         date = _clean(r.get("date"), 40)
         if date and not numbers_in(date, quote, years_from=page["text"]):
             date = ""
         values = []
         for v in (r.get("values") or [])[:MAX_COLS] if isinstance(r.get("values"), list) else []:
             v = _clean(v, 40)
-            if v and (not re.search(r"\d", v) or not numbers_in(v, quote)):
-                stats["blanked"] += 1  # a figure not in its quote, or a word where a figure was asked
+            if v and (not re.search(r"\d", v) or not numbers_in(v, allowed)):
+                stats["blanked"] += 1  # a figure not in its quote (its dates and key number out), or a word
                 v = ""
             values.append(v)
         if not any(values):
@@ -298,11 +334,9 @@ def count_line(found: int, total: dict | None, kind: str, lang: str) -> str:
     elif lg == "fr" and found <= 1:
         got = "trouvée"
     if total:
-        if kind == "episode":
-            return (f"**{found} {noun} {got} sur {total['count']} {of}** [{total['n']}]" if lg == "fr" else
-                    f"**{found} {noun} {got} out of {total['count']} {of}** [{total['n']}]")
-        return (f"**{found} {noun} {got} sur {total['count']}** [{total['n']}]" if lg == "fr" else
-                f"**{found} {noun} {got} out of {total['count']}** [{total['n']}]")
+        # « au total » / « in all »: the count a source writes (an announced season included), never « diffusés »
+        return (f"**{found} {noun} {got} sur {total['count']} {of}** [{total['n']}]" if lg == "fr" else
+                f"**{found} {noun} {got} out of {total['count']} {of}** [{total['n']}]")
     return (f"**{found} {noun} {got}** ; nombre total non trouvé dans les sources" if lg == "fr" else
             f"**{found} {noun} {got}**; total count not found in the sources")
 

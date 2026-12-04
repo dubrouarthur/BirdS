@@ -1361,7 +1361,7 @@ def subject_line(history: list[dict] | None, lang: str = "fr") -> str:
     if not history or not turnchecks.searched_before(history):
         return ""
     subject = turnchecks.conversation_subject(history, lang)
-    memo = turnchecks.web_memo(history)
+    memo = turnchecks.web_memo(history, lang)
     if not (subject or memo):
         return ""
     head = "sujet de la conversation : " if lang != "en" else "conversation subject: "
@@ -1410,7 +1410,7 @@ _FEW_SHOT = {
             "lignes", '{"modules":[],"agent":"auto","needs_web":false}')),
     "en": (*_FEW_SHOT["en"],
            ("Previous turn: request: diesel price in France in January 2025? | conversation subject: diesel price in "
-            "France in January 2025 ; recherches : « diesel price France January 2025 »\nMessage: do it for every "
+            "France in January 2025 ; searches: « diesel price France January 2025 »\nMessage: do it for every "
             "month", '{"modules":[{"tool":"compile_table","args":{"subject":"diesel price in France 2025","rows":'
             '"date"}}],"agent":"on","needs_web":true}'),),
 }  # fmt: skip

@@ -139,12 +139,12 @@ def test_the_models_compile_table_is_grounded_in_the_conversation():
 
 @pytest.mark.parametrize("pair", BC.REPEAT_YES)
 def test_the_same_answer_twice_is_seen(pair):
-    assert turnchecks.repeat_of(*pair)
+    assert turnchecks.repeat_of(*pair[:2]) and BC.repeat(pair)
 
 
 @pytest.mark.parametrize("pair", BC.REPEAT_NO)
 def test_a_different_answer_is_not_a_repeat(pair):
-    assert not turnchecks.repeat_of(*pair)
+    assert not BC.repeat(pair)
 
 
 @pytest.mark.parametrize("item", BC.ASKS_PUBLIC_YES)
@@ -304,7 +304,7 @@ def test_the_team_compiles_the_table_from_the_pages(tmp_path):
     assert "| Prime 2 | 24 octobre 2026 | 3,8 millions | non trouvé | [1] |" in a  # 19,9 %: not in its quote
     assert "| Prime 3 | 31 octobre 2026 | 3,9 millions | 20,1 % | [2] |" in a
     assert "Prime 4" not in a and "19,9" not in a and a.count("| Prime 1 |") == 1
-    assert "**3 épisodes trouvés sur 12 diffusés** [1]" in a
+    assert "**3 épisodes trouvés sur 12 au total** [1]" in a
     assert "### Sources" in a and "### Ce que Bird a fait" in a
     assert "10/10/2026" not in a and "Ce que je vous demande" not in a  # never the example row
     types_ = [w["type"] for w in run.widgets]
@@ -334,7 +334,7 @@ def test_rows_are_checked_in_code():
 
 def test_the_count_line_says_what_was_not_found():
     assert ct.count_line(3, None, "episode", "fr") == "**3 épisodes trouvés** ; nombre total non trouvé dans les sources"
-    assert ct.count_line(1, {"count": 12, "n": 2}, "episode", "fr") == "**1 épisode trouvé sur 12 diffusés** [2]"
+    assert ct.count_line(1, {"count": 12, "n": 2}, "episode", "fr") == "**1 épisode trouvé sur 12 au total** [2]"
     assert ct.count_line(2, None, "date", "en") == "**2 dates found**; total count not found in the sources"
 
 
@@ -380,7 +380,7 @@ def test_the_demo_compiles_the_table_after_a_sourced_answer():
     text = got["content"]
     assert "| Prime 1 | 10 octobre 2026 | 4,1 millions | 21,3 % | [1] |" in text, text
     assert "| Prime 2 | 17 octobre 2026 | 3,8 millions | non trouvé | [1] |" in text  # 20,1 % is in no page
-    assert "**4 épisodes trouvés sur 12 diffusés** [1]" in text and "Ce que je vous demande" not in text
+    assert "**4 épisodes trouvés sur 12 au total** [1]" in text and "Ce que je vous demande" not in text
     assert [w.get("type") for w in got.get("widgets") or []][-1] == "matrix"
     assert {"agent_start", "agent_research", "agent_done"} <= {e.get("type") for e in evs}  # the live board
 
@@ -408,3 +408,100 @@ def test_the_v4_examples_hold_the_harness_checks():
                                       {"role": "assistant", "content": "… si vous me donnez les dates."}]}) == 0.2
     assert V.downweight({"messages": [{"role": "user", "content": "mes ventes de mars"},
                                       {"role": "assistant", "content": "… si vous me donnez les chiffres."}]}) == 1.0
+
+
+# ---------------------------------------------------------------- review 04/12/2026: the hints stay hints
+
+REVIEW_NO = [q for k, q in BC.COMPILE_NO if k == "star"]
+
+
+@pytest.mark.parametrize("q", REVIEW_NO)
+def test_a_rewording_or_the_users_own_matter_after_a_search_compiles_nothing(q):
+    d = R.regex_decision(q, history=BC.history("star"))
+    assert d.get("compile_table") is None and not turnchecks.compile_ask(q, BC.history("star"))
+
+
+@pytest.mark.parametrize("q", ["fais un tableau de mes ventes par mois", "fais un tableau de nos dépenses par mois"])
+def test_the_users_own_data_after_a_search_is_never_searched(tmp_path, monkeypatch, q):
+    """The router said no web: no « recherche web » item, no compile note, no reminder, no search of « mes ventes »."""
+    routed_as_live(monkeypatch)
+    ask = "Envoyez-moi vos chiffres de ventes et je fais le tableau."
+    agent, llm = make(tmp_path, [ask, "x"])
+    run = agent.run(q, history=BC.history("star"), lang="fr")
+    turn = json.loads(llm.prompts[0])["messages"][-1]["content"]
+    assert "recherche web" not in turn and "Tableau à compiler" not in turn
+    assert run.answer == ask and run.gather_guard == "" and len(llm.prompts) == 1 and not run.steps
+
+
+def test_the_router_off_still_forces_the_search_on_a_set_of_rows(tmp_path, monkeypatch):
+    monkeypatch.setattr(R, "plan_turn", lambda *a, **k: R.Plan(None))
+    agent, llm = make(tmp_path, ["Je cherche."])
+    agent.run("fais pour tous les episodes", history=BC.history("star"), lang="fr")
+    turn = json.loads(llm.prompts[0])["messages"][-1]["content"]
+    assert "Tableau à compiler" in turn
+
+
+def test_an_answer_the_user_asked_to_repeat_is_repeated(tmp_path, monkeypatch):
+    routed_as_live(monkeypatch)
+    h = [{"role": "user", "content": "donne-moi une recette de crêpes"}, {"role": "assistant", "content": BC.RECIPE}]
+    agent, llm = make(tmp_path, [BC.RECIPE, BC.RECIPE])
+    run = agent.run("tu peux me la répéter s'il te plaît ?", history=h, lang="fr")
+    assert run.answer == BC.RECIPE and run.gather_guard == "" and len(llm.prompts) == 1
+    agent, llm = make(tmp_path, [BC.GREETING, BC.GREETING])
+    run = agent.run("bonjour", history=[{"role": "user", "content": "salut"},
+                                        {"role": "assistant", "content": BC.GREETING}], lang="fr")  # fmt: skip
+    assert run.answer == BC.GREETING and run.gather_guard == ""
+
+
+def test_the_no_repeat_question_never_promises_a_search_without_the_web(tmp_path, monkeypatch):
+    routed_as_live(monkeypatch)
+    agent = Agent(FakeClient([BC.REFUSED, BC.REFUSED]), Tok(), Config(workspace=tmp_path, audit_file=None))
+    agent.search = None  # no web this turn (web off, secure mode)
+    run = agent.run("tous les episodes", history=BC.history("star_repeat"), lang="fr")
+    assert run.gather_guard == "replaced" and "chercher" not in run.answer and not run.chips
+    assert run.answer.startswith("Je ne vais pas vous renvoyer la même réponse")
+
+
+def test_a_date_or_the_key_is_never_a_cells_value():
+    q = ("Le deuxième prime, diffusé le samedi 24 octobre 2026, a réuni 3,8 millions de téléspectateurs, soit 14 % de "
+         "part d'audience.")
+    pages = {1: {"text": "Audiences. " + q}}
+    got, stats = ct.check_rows([
+        {"key": "Prime 2", "values": ["24", "2026"], "source": 1, "quote": q},  # the day and the year: no values
+        {"key": "Prime 24", "values": ["3,8", "14"], "source": 1, "quote": q},  # an episode keyed on the date
+        {"key": "Prime 2", "date": "24 octobre 2026", "values": ["3,8 millions", "14 %"], "source": 1, "quote": q},
+    ], pages)  # fmt: skip
+    assert [(r["key"], r["values"], r["date"]) for r in got] == [("Prime 2", ["3,8 millions", "14 %"],
+                                                                  "24 octobre 2026")]
+    assert stats == {"seen": 3, "no_quote": 1, "blanked": 2, "empty": 1}
+    q3 = "Le prime 3 a réuni 3,9 millions de téléspectateurs le 31 octobre 2026."
+    got, _ = ct.check_rows([{"key": "Prime 3", "values": ["3", "3,9 millions"], "source": 1, "quote": q3},
+                            {"key": "31 octobre 2026", "values": ["3,9 millions"], "source": 1, "quote": q3}],
+                           {1: {"text": q3}})  # fmt: skip
+    assert [r["values"] for r in got] == [["", "3,9 millions"], ["3,9 millions", ""]]
+
+
+def test_the_count_line_never_says_aired():
+    assert "diffus" not in ct.count_line(3, {"count": 12, "n": 1}, "episode", "fr")
+    assert ct.count_line(3, {"count": 12, "n": 1}, "episode", "en") == "**3 episodes found out of 12 in all** [1]"
+
+
+def test_the_routers_subject_line_speaks_english_in_english():
+    line = R.subject_line(BC.history("series_en"), "en")
+    assert "searches: " in line and "recherches" not in line
+
+
+def test_the_v4_router_negatives_compile_nothing_after_a_search():
+    """birds/synth/compile_v4.router_negatives: after a sourced answer, a rewording or the user's own matter routes to
+    no module and no web; the parsers' compile hint never fires on them, and the phrasings stay apart from the bench."""
+    from birds.synth import compile_v4 as V
+
+    recs = V.router_negatives()
+    assert len(recs) >= len(V.AFTER_SEARCH_NO) and {r["lang"] for r in recs} == {"fr", "en"}
+    assert all(json.loads(r["messages"][-1]["content"]) == {"modules": [], "agent": "off", "needs_web": False}
+               for r in recs)  # fmt: skip
+    bench = {q for _k, q in BC.COMPILE_NO}
+    for i, (lang, text) in enumerate(V.AFTER_SEARCH_NO):
+        h = V._searched(V.SUBJECTS[i % len(V.SUBJECTS)], lang)
+        assert text not in bench and turnchecks.searched_before(h) and not turnchecks.compile_ask(text, h)
+        assert R.regex_decision(text, history=h, lang=lang).get("compile_table") is None
