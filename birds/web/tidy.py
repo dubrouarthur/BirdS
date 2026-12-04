@@ -246,6 +246,26 @@ def _trim_loop(lines: list[str], mask: list[bool], repairs: list[str]) -> list[s
     return None
 
 
+# a preposition left hanging before a colon after a quoted name: the model stitched the head of a tool's note into its
+# sentence (live 04/12/2026, « Je n'ai rien trouvé de fiable sur « maradonna » à : aucune fiche ne porte exactement ce
+# nom »). Only after a closing quote mark: « Rendez-vous à : » in a form stays as written.
+_DANGLING = re.compile(r"(?<=[»”\"])[ \t\u00a0]+(?:à|sur|de|pour|avec|to|on|about|for|with)[ \t\u00a0]*:(?=[ \t\u00a0]+\S)",
+                       re.I)
+
+
+def _dangling_prepositions(lines: list[str], mask: list[bool], repairs: list[str]) -> list[str]:
+    out, hit = [], False
+    for line, code in zip(lines, mask, strict=True):
+        if not code and ":" in line:
+            new = _DANGLING.sub(" :", line)
+            hit = hit or new != line
+            line = new
+        out.append(line)
+    if hit:
+        repairs.append("dangling_preposition")
+    return out
+
+
 def tidy(text: str, stop_reason: str | None = None) -> Tidied:
     """Repair what is structurally broken; return the same text (and no repairs) when nothing matched."""
     original = text
@@ -275,6 +295,7 @@ def tidy(text: str, stop_reason: str | None = None) -> Tidied:
     if "|" in text:
         lines, mask = _repair_tables(lines, mask, repairs)
     lines, mask = _dedupe_headings(lines, mask, repairs)
+    lines = _dangling_prepositions(lines, mask, repairs)
     new_stop = stop_reason
     if stop_reason in ("length", "repetition"):
         trimmed = _trim_loop(lines, mask, repairs)

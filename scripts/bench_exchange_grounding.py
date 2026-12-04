@@ -115,6 +115,10 @@ FOOTER_YES = [
     "L'inflation est de 1,4 %.\n\nBibliographie :\n[1] Insee",
     "Inflation was 1.4% in November 2026.\n\nFurther reading:\n[1] Insee",
     "L'inflation est de 1,4 %.\n\n(Source : [1])",
+    # a reference list the model numbered itself (live 04/12/2026: « 1. 1 Puremédias … [2] » once renumbered)
+    "Les audiences sont bonnes [1].\n\n**Sources :**\n1. [1] Puremédias – audiences du prime\n2. [2] Écran total",
+    "Les audiences sont bonnes [1].\n\nSources :\n1. Puremédias (ozap) – audiences du prime [1]\n2. Écran total [2]",
+    "Audiences were strong [1].\n\nSources:\n1) Puremédias [1]\n2) Télé-Loisirs [2]",
 ]
 # (answer): no reference list to remove
 FOOTER_NO = [
@@ -125,6 +129,8 @@ FOOTER_NO = [
     "Source : [1]",  # the whole answer: kept, nothing to say instead
     "Pour en savoir plus, consultez le site de l'Insee.",
     "Further reading is not needed for this exercise.",
+    # numbered items with marks but no « Sources : » heading: the answer's own list, kept
+    "Les trois temps forts :\n1. Le lancement à 5,1 millions [1]\n2. La demi-finale à 4,2 millions [2]",
 ]
 
 # ---------------------------------------------------------------- web search pass 2 (02/12/2026)

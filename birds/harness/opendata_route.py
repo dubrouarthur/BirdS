@@ -300,9 +300,17 @@ _CUES = {
         r"commande\s+publique|boamp|tenders?",
         re.I,
     ),
+    # a scholarly word, never a bare « recherche » / « article » / « publié » / « works »: « relance la recherche sur
+    # la Star Academy et ses audiences » is a web search, « les audiences publiées par Médiamétrie » a news question
+    # (live 04/12/2026: a 6-paper OpenAlex card on a TV-audience question)
     "find_papers": re.compile(
-        r"articles?|publi\w+|[ée]tudes?|papers?|recherches?|research|scientifi|acad[ée]mi|"
-        r"\bdoi\b|10\.\d{4,9}/|openalex|crossref|th[èe]ses?|litt[ée]rature|studies|works",
+        r"articles?\s+(?:scientifi|de\s+recherche|acad|de\s+revue|peer|relu)|(?:scholarly|journal|research|"
+        r"scientific|academic)\s+(?:articles?|papers?)|publications?|publi[ée]e?s?\s+dans\s+(?:une\s+|des\s+|la\s+)?"
+        r"(?:revue|journal|nature|science|the\s+lancet)|published\s+in|[ée]tudes?|papers?|scientifi|"
+        r"acad[ée]mi(?:que|c)|universitaires?|travaux\s+de\s+recherche|recherches?\s+(?:scientifi|acad|universit|"
+        r"m[ée]dical|clinique|r[ée]centes?)|\b(?:quelles|derni[èe]res)\s+recherches\b|les\s+plus\s+cit[ée]s|"
+        r"most\s+cited|research\s+(?:on|into|about|in)\b|\bdoi\b|10\.\d{4,9}/|openalex|crossref|"
+        r"th[èe]ses?|litt[ée]rature|studies|works\s+(?:by|of)\b|peer[- ]review|preprints?|arxiv|pubmed",
         re.I,
     ),
     "get_quote": re.compile(

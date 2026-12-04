@@ -309,10 +309,11 @@ def reconcile(
     ``extra``: the run's other searches' results, credited by content, never by position.
 
     Counts: ``checked`` marks, ``moved`` to another number, ``dropped``, ``added`` by attribution, ``snippets``
-    listed as sources."""
+    listed as sources, ``unsourced_figures``: unmarked sentences whose figures no page nor snippet holds (left
+    unmarked; the figures check shows them as unverified)."""
     content = split_groups(content) if content else content
     pool = _Pool(sources, texts, results or [], extra)
-    stats = {"checked": 0, "moved": 0, "dropped": 0, "added": 0, "snippets": 0}
+    stats = {"checked": 0, "moved": 0, "dropped": 0, "added": 0, "snippets": 0, "unsourced_figures": 0}
     if not content or not _MARK.search(content) and not pool.texts and not pool.snips:
         return content, pool.sources, stats
     snippets_ok = not pool.texts  # unmarked sentences go to snippets only when no page was read
@@ -327,9 +328,18 @@ def reconcile(
             if not marks:
                 if len(part.strip()) >= 40 and not part.lstrip().startswith("|"):
                     c = pool.best(part, snippets_ok)
+                    figs = cc.figures(_CITE.sub(" ", part))
+                    if c is None and figs and not snippets_ok:
+                        # a sentence with figures no page read holds: a search result's snippet may (« Saison 14 :
+                        # 3,5 millions, 21,5 % », live 04/12/2026, left with no mark); ``_backs`` asks every figure
+                        c = pool.best(part, True)
                     if c is not None:
                         part = _place(part, pool.number(c))
                         stats["added"] += 1
+                    elif figs:
+                        # no source holds its figures: no mark (a mark would vouch for them); « Zéro chiffre
+                        # inventé » (birds/harness/figures.py) shows them as unverified, counted here
+                        stats["unsourced_figures"] += 1
                 new.append(part)
                 continue
             mapping: dict[int, int | None] = {}
@@ -411,6 +421,10 @@ _SOURCES_TAIL = re.compile(
     re.I,
 )
 _LIST_ITEM = re.compile(r"^\s*(?:[-*•]|\d{1,2}[.)])\s+.{0,240}$")
+# « 1. [1] Puremédias – audiences du prime », « 2. Écran total – bilan [2] », « - Télé-Loisirs [3] »: an item of a
+# reference list the model numbered itself (live 04/12/2026: « 1. 1 Puremédias … [2] », the list's numbers and
+# the marks out of step once the marks were renumbered). Taken as the list only under a « Sources : » heading.
+_REF_ITEM = re.compile(r"^\s*(?:[-*•]|\d{1,2}[.)])\s+(?:\[\d{1,2}\].{0,240}|.{0,240}?\[\d{1,2}\][\s.,;)]*)$")
 _TOOL_TALK = re.compile(r"\b(?:l['’]outil|the\s+tool|tool\s+(?:result|response|output))\b", re.I)
 
 
@@ -447,6 +461,7 @@ def strip_footer(content: str, sources: list[dict]) -> tuple[str, int]:
     marks: list[int] = []
     cut = len(lines)
     j = len(lines) - 1
+    pending: list[int] = []  # marks of numbered items read so far: the list's only once a « Sources : » heads them
     while j >= 0:
         line = lines[j]
         if not line.strip():
@@ -454,14 +469,20 @@ def strip_footer(content: str, sources: list[dict]) -> tuple[str, int]:
             continue
         ref = _REF_LINE.match(line)
         head = _SOURCES_HEAD.match(line)
-        if ref:
+        if ref and not pending:
             marks.append(int(ref.group(1)))
         elif head and _reference_rest(head.group("rest") or "") and not (
                 head.group("more") and _CITE.sub("", head.group("rest") or "").strip(" ,;.")):
             # « Pour en savoir plus : [2] » is a list; « Pour en savoir plus : appelez le 3939 » is the answer
-            marks += [int(x) for x in _CITE.findall(head.group("rest") or "")]
-        elif _LIST_ITEM.match(line) and re.search(r"https?://", line):
+            marks += [int(x) for x in _CITE.findall(head.group("rest") or "")] + pending
+            pending = []
+        elif _LIST_ITEM.match(line) and re.search(r"https?://", line) and not pending:
             pass  # « - https://… » under a « Sources : » line
+        elif _REF_ITEM.match(line) or (ref and pending) or (pending and _LIST_ITEM.match(line)
+                                                             and re.search(r"https?://", line)):
+            pending += [int(x) for x in _CITE.findall(line)]
+            j -= 1
+            continue
         else:
             break
         cut = j
@@ -483,7 +504,7 @@ def strip_footer(content: str, sources: list[dict]) -> tuple[str, int]:
     if not removed:
         return content, 0
     text = "\n".join(body)
-    keep = [n for n in dict.fromkeys(marks) if n in known and f"[{n}]" not in text]
+    keep = sorted(n for n in set(marks) if n in known and f"[{n}]" not in text)
     if keep and body:
         last = len(body) - 1
         while last > 0 and (not body[last].strip() or _FENCE.match(body[last]) or _SOURCES_HEAD.match(body[last])):
