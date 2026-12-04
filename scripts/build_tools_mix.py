@@ -1466,12 +1466,15 @@ EN_WHEN_FR = [("en8", "quand l'électricité sera-t-elle la moins carbonée {w} 
               ("en9", "je fais tourner le lave-linge quand {w} pour que ce soit plus vert ?"),
               ("en10", "à quelle heure recharger la voiture {w} pour polluer moins ?"),
               ("en11", "meilleur créneau pour lancer le lave-vaisselle {w} ?"),
-              ("en12", "quel est le créneau le plus vert pour l'électricité {w} ?")]  # fmt: skip
+              ("en12", "quel est le créneau le plus vert pour l'électricité {w} ?"),
+              ("en13", "je dois faire tourner un gros calcul Python {w}, à quelle heure le réseau sera le moins "
+                       "carboné ?")]  # fmt: skip
 EN_W_FR = {"tonight": ["ce soir", "cette nuit"], "tomorrow": ["demain"], "today": ["aujourd'hui", "cet après-midi"]}
 EN_NOW_EN = [("ene1", "is the electricity clean right now?"), ("ene2", "how much CO2 per kWh is the French grid "
              "emitting now?"), ("ene3", "power mix in France at the moment")]  # fmt: skip
 EN_WHEN_EN = [("ene4", "when will the French grid be greenest {w}?"),
-              ("ene5", "best time to run the washing machine {w} for cleaner power?")]  # fmt: skip
+              ("ene5", "best time to run the washing machine {w} for cleaner power?"),
+              ("ene6", "what time should my code batch job run {w} so the grid is least carbon-heavy?")]  # fmt: skip
 EN_W_EN = {"tonight": ["tonight"], "tomorrow": ["tomorrow"], "today": ["later today"]}
 EN_NEG = [("enn1", "mets ce texte en vert foncé"), ("enn2", "j'ai plus d'énergie depuis que je cours"),
           ("enn3", "Bird consomme combien par question ?"), ("enn4", "prix du kWh en heures creuses"),

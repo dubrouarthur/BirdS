@@ -283,10 +283,10 @@
   margin: 0;
   font-size: 0.8rem;
 }
+.en-curve.en-narrow .en-axis {
+  font-size: 13px;
+}
 @media (max-width: 520px) {
-  .en-axis {
-    font-size: 19px;
-  }
   .en-figure-v {
     font-size: 2.2rem;
   }

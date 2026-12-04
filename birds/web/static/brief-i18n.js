@@ -87,6 +87,7 @@ export const BRIEF_STRINGS = {
     "en.now": "à {time}, mix électrique national",
     "en.slot": "Créneau plus vert estimé : {when} (≈ {v} g)",
     "en.slot.none": "Pas de créneau nettement plus vert estimé : maintenant est déjà un bon moment.",
+    "en.slot.flat": "Pas d'heure nettement plus verte estimée sur la journée.",
     "en.unavailable": "Les données éCO2mix ne répondent pas pour le moment.",
     "en.note": "Mix du réseau, pas l'électricité de Bird ; estimation d'après les 7 derniers jours.",
     // markets
@@ -192,6 +193,7 @@ export const BRIEF_STRINGS = {
     "en.now": "at {time}, national electricity mix",
     "en.slot": "Estimated greener slot: {when} (≈ {v} g)",
     "en.slot.none": "No clearly greener slot estimated: now is already a good time.",
+    "en.slot.flat": "No clearly greener hour estimated over the day.",
     "en.unavailable": "The éCO2mix data are not answering right now.",
     "en.note": "The grid's mix, not Bird's electricity; estimated from the past 7 days.",
     markets: "Markets",

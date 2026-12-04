@@ -220,6 +220,15 @@ couleur, l'énergie au sens figuré, la consommation de Bird ou d'une IA (pannea
 creuses, compteur de l'utilisateur, coupures, panneaux solaires, historique, rédaction ou leçon, pays étranger. Mesures :
 `docs/measures/energy-2026-12-04.md` (banc 14 691/14 691 → 16 312/16 312, `energy` 78/78, `energy_cross` 1 235/1 235).
 
+Calcul (relecture du 04/12) : toute l'arithmétique du temps se fait en UTC, Paris seulement à l'affichage (délai juste
+au changement d'heure, deux heures de 2 h à l'automne, aucune heure inexistante au printemps) ; un créneau peut finir
+pile à la fin de la fenêtre (6-8 h pour la nuit, 22-24 h pour demain) ; « ce soir » demandé à l'aube vise la soirée ;
+une fenêtre de moins de 2 h (« aujourd'hui » après 22 h) cherche sur les 24 h à venir et le dit ; « maintenant est déjà
+un bon moment » seulement si le verdict est vert ou dans la moyenne ; le verdict ne nomme aucune cause non calculée ;
+nombres non finis ou démesurés ignorés ; la courbe place chaque point à son heure (une heure manquante reste un trou)
+et le point « maintenant » est la mesure affichée ; le brief fait une seule requête et une section ne peut jamais le
+casser ; une ville au pays inconnu n'a pas la section française.
+
 Non vérifié en direct : ODRÉ était injoignable depuis l'environnement de développement (proxy de sortie). Tests sur un
 échantillon au schéma publié, marqué comme tel (`tests/fixtures/eco2mix_national_tr_sample.json`) ; la démo n'affiche
 la fiche qu'après un enregistrement réel (`scripts/opendata_live.py`).

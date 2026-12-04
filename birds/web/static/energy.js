@@ -24,8 +24,9 @@ export const ENERGY_STRINGS = {
     "verdict.higher": "Plus carboné que d'habitude",
     "verdict.unknown": "Sans comparaison",
     "sub.green": "Parmi les heures les plus décarbonées de la semaine : un bon moment pour vos usages lourds.",
-    "sub.usual": "Dans la moyenne des heures de la semaine.",
-    "sub.higher": "Plus de gaz que d'habitude sur le réseau : un créneau plus vert arrive.",
+    "sub.usual": "Ni parmi les heures les plus vertes, ni parmi les plus carbonées de la semaine (médiane\u00a0: {m}\u00a0g).",
+    "sub.higher": "Plus carboné que la plupart des heures de la semaine (médiane\u00a0: {m}\u00a0g).",
+    "sub.slot": "Un créneau plus vert est estimé plus tard : voir ci-dessous.",
     "sub.unknown": "Pas assez d'heures publiées pour comparer à la semaine.",
     week: "Semaine : de {min} à {max} g",
     low: "{p} bas carbone",
@@ -34,7 +35,9 @@ export const ENERGY_STRINGS = {
     "slot.when": "{day} de {from} à {to}",
     "slot.value": "≈ {v} g ({d} par rapport à maintenant)",
     "slot.none": "Pas de créneau nettement plus vert d'ici là : maintenant est déjà un bon moment.",
-    "slot.unknown": "Estimation indisponible : pas assez de jours publiés.",
+    "slot.flat": "Pas d'heure nettement plus verte estimée sur cette période.",
+    "slot.unknown": "Estimation indisponible : pas assez de jours publiés à ces heures.",
+    "slot.short": "Il reste moins de 2 h aujourd'hui : créneau cherché sur les 24 h à venir.",
     today: "aujourd'hui",
     tomorrow: "demain",
     "win.next": "sur 24 h",
@@ -67,7 +70,7 @@ export const ENERGY_STRINGS = {
     "ask.tomorrow": "Et demain ?",
     "ask.tomorrow.q": "Quand l'électricité sera-t-elle la plus verte demain ?",
     "ask.next": "Sur les 24 h",
-    "ask.next.q": "L'électricité est-elle verte en ce moment ?",
+    "ask.next.q": "Quel est le créneau le plus vert pour l'électricité sur les 24 h ?",
     "ask.brief": "Mon brief du matin",
     "ask.brief.q": "Fais-moi mon brief du matin",
   },
@@ -83,8 +86,9 @@ export const ENERGY_STRINGS = {
     "verdict.higher": "More carbon than usual",
     "verdict.unknown": "No comparison",
     "sub.green": "Among the greenest hours of the week: a good time for your heavy uses.",
-    "sub.usual": "Around the average of the week's hours.",
-    "sub.higher": "More gas than usual on the grid: a greener slot is coming.",
+    "sub.usual": "Neither among the week's greenest hours nor among its most carbon-heavy (median: {m}\u00a0g).",
+    "sub.higher": "More carbon than most of the week's hours (median: {m}\u00a0g).",
+    "sub.slot": "A greener slot is estimated later: see below.",
     "sub.unknown": "Not enough published hours to compare with the week.",
     week: "Week: {min} to {max} g",
     low: "{p} low-carbon",
@@ -93,7 +97,9 @@ export const ENERGY_STRINGS = {
     "slot.when": "{day} from {from} to {to}",
     "slot.value": "≈ {v} g ({d} vs now)",
     "slot.none": "No clearly greener slot ahead: now is already a good time.",
-    "slot.unknown": "Estimate unavailable: not enough published days.",
+    "slot.flat": "No clearly greener hour estimated over this period.",
+    "slot.unknown": "Estimate unavailable: not enough published days at those hours.",
+    "slot.short": "Less than 2 h left today: slot looked for over the next 24 hours.",
     today: "today",
     tomorrow: "tomorrow",
     "win.next": "next 24 h",
@@ -126,7 +132,7 @@ export const ENERGY_STRINGS = {
     "ask.tomorrow": "And tomorrow?",
     "ask.tomorrow.q": "When will electricity be greenest tomorrow?",
     "ask.next": "Next 24 hours",
-    "ask.next.q": "Is French electricity green right now?",
+    "ask.next.q": "When is electricity greenest over the next 24 hours?",
     "ask.brief": "My morning brief",
     "ask.brief.q": "Give me my morning brief",
   },
@@ -138,6 +144,21 @@ export const et = (key, vars = {}) =>
 const VERDICTS = ["green", "usual", "higher", "unknown"];
 const verdictOf = (v) => (VERDICTS.includes(v) ? v : "unknown");
 const VERDICT_ICON = { green: "leaf", usual: "minus", higher: "alert", unknown: "info" };
+// « now is already a good time » only when the verdict says so (green or usual), never at a carbon-heavy hour
+const goodNow = (w) => ["green", "usual"].includes(w?.now?.verdict);
+/** The slot box's line when there is no greener slot: a good time now, no greener hour, or no estimate. */
+export function slotNone(w) {
+  if (!w?.slot) return et("slot.unknown");
+  return et(goodNow(w) ? "slot.none" : "slot.flat");
+}
+/** The verdict's second line: never a cause the tool did not compute (gas, wind…), a coming slot only when there is one. */
+export function verdictSub(w) {
+  const v = verdictOf(w?.now?.verdict);
+  const m = w?.week?.median;
+  const base = (v === "usual" || v === "higher") && m == null ? "" : et(`sub.${v}`, { m });
+  return [base, v === "higher" && w.slot?.better ? et("sub.slot") : ""].filter(Boolean).join(" ");
+}
+const winOf = (w) => w.slot_window || w.when || "next";
 // a colour per source (the entity, never its rank): the theme's series tokens, low-carbon first
 export const SOURCE_COLOR = {
   nucleaire: "var(--series-6)",
@@ -212,8 +233,8 @@ export function energyText(w, markdown = false) {
   if (w.week?.min != null) lines.push(et("week", { min: w.week.min, max: w.week.max }));
   if (n.mix?.low_carbon_share != null) lines.push(et("low", { p: pct(n.mix.low_carbon_share) }));
   const s = w.slot;
-  if (s?.better) lines.push(`${et("slot")} (${et("slot.est")}, ${et(`win.${w.when || "next"}`)})${sep}${slotText(s, w.asof)}, ${et("slot.value", { v: s.co2, d: signed(s.vs_now_pct) })}`);
-  else if (s) lines.push(et("slot.none"));
+  if (s?.better) lines.push(`${et("slot")} (${et("slot.est")}, ${et(`win.${winOf(w)}`)})${sep}${slotText(s, w.asof)}, ${et("slot.value", { v: s.co2, d: signed(s.vs_now_pct) })}`);
+  else lines.push(slotNone(w));
   const parts = (n.mix?.parts || []).map((p) => `${p.name} ${pct(p.share)}`);
   if (parts.length) lines.push(`${et("mix")}${sep}${parts.join(", ")}`);
   lines.push(et("note"));
@@ -235,27 +256,40 @@ function svg(tag, attrs, ...children) {
   return el;
 }
 
-/** The points of the curve: measured hours then estimated ones, each {t, co2, est}. */
+const HOUR_MS = 3600 * 1000;
+const tms = (t) => Date.parse(`${t}:00Z`); // a local « YYYY-MM-DDTHH:MM » as a number: only for an older card
+
+/** The points of the curve: measured hours then estimated ones, each {t, co2, est, x} where x is the hours from the
+ * latest measure (the server's, in real time: a missing hour stays a gap, never squeezed out). The estimate is cut
+ * at 24 points, or further when the greener slot lies further (« demain 22 h » asked at 11 h). */
 export function curvePoints(w) {
-  const measured = (w?.curve || []).filter((p) => Number.isFinite(p?.co2)).map((p) => ({ t: p.t, co2: p.co2, est: false }));
+  const measured = (w?.curve || []).filter((p) => Number.isFinite(p?.co2)).map((p) => ({ t: p.t, co2: p.co2, est: false, x: p.x }));
   const last = measured.length ? measured[measured.length - 1].t : "";
-  const est = (w?.estimate || []).filter((p) => Number.isFinite(p?.co2) && p.t > last).slice(0, 24).map((p) => ({ t: p.t, co2: p.co2, est: true }));
-  return [...measured, ...est];
+  let est = (w?.estimate || []).filter((p) => Number.isFinite(p?.co2) && p.t > last).map((p) => ({ t: p.t, co2: p.co2, est: true, x: p.x }));
+  const k = w?.slot?.better ? est.findIndex((p) => p.t === w.slot.start) : -1;
+  est = est.slice(0, Math.max(24, k + 2));
+  const pts = [...measured, ...est];
+  const ref = tms(last);
+  for (const p of pts) if (!Number.isFinite(p.x)) p.x = Number.isFinite(ref) && Number.isFinite(tms(p.t)) ? (tms(p.t) - ref) / HOUR_MS : NaN;
+  return pts.filter((p) => Number.isFinite(p.x));
 }
 
-/** The 24 h curve (measured solid, estimate dashed, the slot as a band), with a tooltip per hour. */
-export function renderCurve(w, { width = 600, height = 170, compact = false } = {}) {
+/** The 24 h curve (measured solid, estimate dashed, the slot as a band), with a tooltip per hour. The points sit at
+ * their time; a missing hour (two hours between points) breaks the line. */
+export function renderCurve(w, { width = 600, height = 170, compact = false, narrow = false } = {}) {
   const pts = curvePoints(w);
   if (pts.length < 2) return null;
   const pad = { l: compact ? 6 : 30, r: 8, t: compact ? 8 : 24, b: compact ? 6 : 22 };
   const max = Math.max(...pts.map((p) => p.co2)) * 1.15 || 1;
-  const x = (i) => pad.l + (i * (width - pad.l - pad.r)) / (pts.length - 1);
+  const x0 = Math.min(...pts.map((p) => p.x));
+  const x1 = Math.max(...pts.map((p) => p.x));
+  const perH = (width - pad.l - pad.r) / (x1 - x0 || 1);
+  const x = (p) => pad.l + (p.x - x0) * perH;
   const y = (v) => pad.t + (1 - v / max) * (height - pad.t - pad.b);
-  const path = (list) => list.map((p, i) => `${i ? "L" : "M"}${x(p.i).toFixed(1)} ${y(p.co2).toFixed(1)}`).join("");
-  const idx = pts.map((p, i) => ({ ...p, i }));
-  const meas = idx.filter((p) => !p.est);
-  const est = idx.filter((p) => p.est);
-  const nowI = meas.length ? meas[meas.length - 1].i : 0;
+  const path = (list) => list.map((p, i) => `${i && p.x - list[i - 1].x < 1.9 ? "L" : "M"}${x(p).toFixed(1)} ${y(p.co2).toFixed(1)}`).join("");
+  const meas = pts.filter((p) => !p.est);
+  const est = pts.filter((p) => p.est);
+  const nowP = meas.length ? meas[meas.length - 1] : pts[0];
   const g = svg("g", {});
   // recessive grid: two lines with their values
   if (!compact)
@@ -266,51 +300,44 @@ export function renderCurve(w, { width = 600, height = 170, compact = false } = 
       lab.textContent = String(v);
       g.append(lab);
     }
-  // the slot band
+  // the slot band: its two hours, drawn only when they are on the curve (the legend and the label follow)
   const s = w.slot;
-  if (s?.start && s?.better) {
-    const a = idx.findIndex((p) => p.est && p.t === s.start);
-    if (a >= 0) {
-      const b = Math.min(idx.length - 1, a + 1);
-      const half = (width - pad.l - pad.r) / (pts.length - 1) / 2;
-      g.append(svg("rect", { class: "en-slot", x: x(a) - half, y: pad.t - 6, width: x(b) - x(a) + 2 * half, height: height - pad.t - pad.b + 6, rx: 4 }));
-    }
-  }
+  const a = s?.start && s?.better ? est.find((p) => p.t === s.start) : null;
+  if (a) g.append(svg("rect", { class: "en-slot", x: x(a) - perH / 2, y: pad.t - 6, width: 2 * perH, height: height - pad.t - pad.b + 6, rx: 4 }));
   g.append(svg("line", { class: "en-base", x1: pad.l, x2: width - pad.r, y1: height - pad.b, y2: height - pad.b }));
   if (meas.length > 1) g.append(svg("path", { class: "en-line", d: path(meas) }));
-  if (est.length) g.append(svg("path", { class: "en-line is-est", d: path([idx[nowI], ...est]) }));
-  // now: a marker with a surface ring
-  g.append(svg("circle", { class: "en-now", cx: x(nowI), cy: y(idx[nowI].co2), r: 4.5 }));
+  if (est.length) g.append(svg("path", { class: "en-line is-est", d: path([nowP, ...est]) }));
+  // now: a marker with a surface ring, on the latest measure itself (the big figure's value)
+  g.append(svg("circle", { class: "en-now", cx: x(nowP), cy: y(nowP.co2), r: 4.5 }));
   if (!compact) {
-    for (const p of idx)
+    for (const p of pts)
       if (/T(00|06|12|18):00/.test(p.t)) {
-        const lab = svg("text", { class: "en-axis", x: x(p.i), y: height - 6, "text-anchor": "middle" });
+        const lab = svg("text", { class: "en-axis", x: x(p), y: height - 6, "text-anchor": "middle" });
         lab.textContent = hm(p.t);
         g.append(lab);
       }
     // « maintenant » above the plot, joined to its point by a hairline: never over the curve
-    g.append(svg("line", { class: "en-grid en-now-guide", x1: x(nowI), x2: x(nowI), y1: pad.t - 4, y2: y(idx[nowI].co2) - 6 }));
-    const nowLab = svg("text", { class: "en-axis en-now-label", x: x(nowI), y: pad.t - 8, "text-anchor": "middle" });
+    g.append(svg("line", { class: "en-grid en-now-guide", x1: x(nowP), x2: x(nowP), y1: pad.t - 4, y2: y(nowP.co2) - 6 }));
+    const nowLab = svg("text", { class: "en-axis en-now-label", x: x(nowP), y: pad.t - 8, "text-anchor": "middle" });
     nowLab.textContent = et("now");
     g.append(nowLab);
     // hover: one hit column per hour, wider than the mark, with its value
-    const step = (width - pad.l - pad.r) / (pts.length - 1);
-    for (const p of idx) {
-      const hit = svg("rect", { class: "en-hit", x: x(p.i) - step / 2, y: 0, width: step, height });
+    for (const p of pts) {
+      const hit = svg("rect", { class: "en-hit", x: x(p) - perH / 2, y: 0, width: perH, height });
       const tip = svg("title", {});
       tip.textContent = `${dayWord(p.t, w.asof)} ${hm(p.t)} · ${Math.round(p.co2)} ${et("unit")}${p.est ? ` (${et("legend.estimate").toLowerCase()})` : ""}`;
       hit.append(tip);
       g.append(hit);
     }
   }
-  const last = idx[nowI];
   return svg(
     "svg",
     {
-      class: `en-curve${compact ? " is-compact" : ""}`,
+      class: `en-curve${compact ? " is-compact" : ""}${narrow ? " en-narrow" : ""}`,
       viewBox: `0 0 ${width} ${height}`,
       role: "img",
-      "aria-label": et("curve.label", { n: meas.length, last: hm(last.t), v: Math.round(last.co2), slot: s?.better ? slotText(s, w.asof) : "—" }),
+      "data-slot": a ? "1" : null,
+      "aria-label": et("curve.label", { n: meas.length, last: hm(nowP.t), v: Math.round(nowP.co2), slot: a ? slotText(s, w.asof) : "—" }),
     },
     g,
   );
@@ -377,13 +404,15 @@ const ext = (href, label) => {
 
 function slotBlock(w) {
   const s = w.slot;
-  const head = h("p", { class: "en-label" }, et("slot"), " ", h("span", { class: "en-tag", text: et("slot.est") }), h("span", { class: "muted", text: ` · ${et(`win.${w.when || "next"}`)}` }));
-  if (!s) return h("div", { class: "en-slot-box is-none" }, head, h("p", { class: "en-slot-main", text: et("slot.unknown") }));
-  if (!s.better) return h("div", { class: "en-slot-box is-now" }, head, h("p", { class: "en-slot-main", text: et("slot.none") }));
+  const head = h("p", { class: "en-label" }, et("slot"), " ", h("span", { class: "en-tag", text: et("slot.est") }), h("span", { class: "muted", text: ` · ${et(`win.${winOf(w)}`)}` }));
+  const short = w.slot_note === "short_window" && h("p", { class: "en-slot-sub muted", text: et("slot.short") });
+  if (!s) return h("div", { class: "en-slot-box is-none" }, head, h("p", { class: "en-slot-main", text: slotNone(w) }), short);
+  if (!s.better) return h("div", { class: `en-slot-box ${goodNow(w) ? "is-now" : "is-none"}` }, head, h("p", { class: "en-slot-main", text: slotNone(w) }), short);
   return h(
     "div",
     { class: "en-slot-box" },
     head,
+    short,
     h("p", { class: "en-slot-main num", text: slotText(s, w.asof) }),
     h("p", { class: "en-slot-sub muted num", text: et("slot.value", { v: s.co2, d: signed(s.vs_now_pct) }) }),
   );
@@ -396,9 +425,9 @@ export function renderEnergy(w) {
   const v = verdictOf(n.verdict);
   const meta = [et("measured", { time: hm(n.at) }), lagText(n.lag_min)].filter(Boolean).join(" · ");
   const facts = [w.week?.min != null && et("week", { min: w.week.min, max: w.week.max }), n.mix?.low_carbon_share != null && et("low", { p: pct(n.mix.low_carbon_share) })].filter(Boolean);
-  // a phone gets a taller drawing (same 600 width, so the axis text keeps its size): the hours stay readable
+  // a phone gets a narrower, taller drawing: drawn near its real size, the axis text stays readable
   const narrow = typeof matchMedia === "function" && matchMedia("(max-width: 520px)").matches;
-  const curve = renderCurve(w, { height: narrow ? 250 : 170 });
+  const curve = narrow ? renderCurve(w, { width: 340, height: 200, narrow: true }) : renderCurve(w);
   return h(
     "section",
     { class: "widget widget-energy od-card", "aria-labelledby": id, "data-widget": "energy", "data-verdict": v },
@@ -412,7 +441,7 @@ export function renderEnergy(w) {
         "div",
         { class: `en-verdict is-${v}`, role: "status" },
         h("span", { class: "en-verdict-icon", "aria-hidden": "true" }, icon(VERDICT_ICON[v])),
-        h("div", {}, h("p", { class: "en-verdict-main", text: et(`verdict.${v}`) }), h("p", { class: "en-verdict-sub", text: et(`sub.${v}`) })),
+        h("div", {}, h("p", { class: "en-verdict-main", text: et(`verdict.${v}`) }), h("p", { class: "en-verdict-sub", text: verdictSub(w) })),
       ),
     ),
     facts.length > 0 && h("p", { class: "en-facts muted num", text: facts.join(" · ") }),
@@ -428,7 +457,7 @@ export function renderEnergy(w) {
           { class: "en-keys", "aria-hidden": "true" },
           h("li", {}, h("span", { class: "en-key is-measured" }), et("legend.measured")),
           h("li", {}, h("span", { class: "en-key is-est" }), et("legend.estimate")),
-          w.slot?.better && h("li", {}, h("span", { class: "en-key is-slot" }), et("legend.slot")),
+          curve.getAttribute("data-slot") === "1" && h("li", {}, h("span", { class: "en-key is-slot" }), et("legend.slot")),
         ),
         curveTable(w),
       ),

@@ -113,6 +113,12 @@ ENERGY_ROUTER_YES = [
     ("en ce moment la France produit surtout avec quoi, nucléaire, éolien, gaz ?", "next"),
     ("on veut faire tourner notre four industriel aux heures où le réseau émet le moins, c'est quand demain ?",
      "tomorrow"),
+    # the veto's former false blocks (code, « je consomme », "the grid uses", a summary of the mix now)
+    ("quand lancer mon script Python ce soir quand l'électricité est la plus verte ?", "tonight"),
+    ("when should I run my training script tonight when the grid is greenest?", "tonight"),
+    ("Est-ce que tu sais si l'électricité que je consomme en ce moment est verte ?", "next"),
+    ("Can you tell me when the grid uses the least gas today?", "today"),
+    ("Résume-moi le mix électrique actuel", "next"),
 ]  # fmt: skip
 
 # asks of this family that sit in another family's "no" list: none today

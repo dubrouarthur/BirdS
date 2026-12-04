@@ -486,13 +486,20 @@ def _energy(w: dict, lang: str) -> str:
                            "the week"),
                "usual": _t(lang, "dans la moyenne de la semaine", "around the week's average"),
                "higher": _t(lang, "plus carbonée que d'habitude", "more carbon than usual")}.get(n["verdict"], "")
-    head = _t(lang, f"En ce moment, l'électricité produite en France émet **{n['co2']} g de CO₂ par kWh**, {verdict} [1].",
-              f"Right now, electricity produced in France emits **{n['co2']} g of CO₂ per kWh**, {verdict} [1].")
+    v = f", {verdict}" if verdict else ""
+    head = _t(lang, f"En ce moment, l'électricité produite en France émet **{n['co2']} g de CO₂ par kWh**{v} [1].",
+              f"Right now, electricity produced in France emits **{n['co2']} g of CO₂ per kWh**{v} [1].")
     if s and s.get("better"):
         return head + _t(lang, f" Créneau plus vert estimé : de {hm(s['start'], 'fr')} à {hm(s['end'], 'fr')} "
                                f"(environ {s['co2']} g).",
                          f" Estimated greener slot: {hm(s['start'], 'en')} to {hm(s['end'], 'en')} (about {s['co2']} g).")
-    return head + _t(lang, " C'est déjà un bon moment pour vos usages lourds.", " It is already a good time for heavy uses.")
+    if s and n["verdict"] in ("green", "usual"):  # « a good time » only when the verdict says so
+        return head + _t(lang, " C'est déjà un bon moment pour vos usages lourds.",
+                         " It is already a good time for heavy uses.")
+    if s:
+        return head + _t(lang, " Aucune heure nettement plus verte n'est estimée sur cette période.",
+                         " No clearly greener hour is estimated over this period.")
+    return head
 
 
 def _identifier(w: dict, lang: str) -> str:

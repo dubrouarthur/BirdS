@@ -837,8 +837,9 @@ def test_static_payload_budget():
     # the hosted model paused says « en maintenance », one's own server « ne répond pas » (03/12/2026, owner's ask:
     # turns.js card, downKey in core.js, i18n.js): measured 3291137
     # L'heure verte (04/12/2026: « Énergie maintenant », energy.js and energy.css, lazy like every rich card, and the
-    # brief's energy section): measured 3324238
-    assert total < 3327000, f"static payload is {total} bytes"
+    # brief's energy section): measured 3324238; its review (curve placed in time, honest verdict and slot lines, the
+    # short window said, FR/EN): measured 3327159
+    assert total < 3330000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

@@ -393,7 +393,7 @@ export function energyLines(w) {
   const out = [`${e.co2} ${energyT("unit")} ${bt("en.now", { time: hm(e.at) })} · ${verdict}`];
   const s = e.slot;
   if (s?.better) out.push(bt("en.slot", { when: slotText(s, e.at), v: s.co2 }));
-  else if (s) out.push(bt("en.slot.none"));
+  else if (s) out.push(bt(["green", "usual"].includes(e.verdict) ? "en.slot.none" : "en.slot.flat"));
   return out;
 }
 
@@ -417,7 +417,7 @@ function energySection(w) {
       h("span", { class: "brief-en-u", text: `${energyT("unit")} ${bt("en.now", { time: hm(e.at) })}` }),
       h("span", { class: `brief-en-verdict is-${v}`, text: energyT(`verdict.${v}`) }),
     ),
-    s && h("p", { class: "brief-line num", text: s.better ? bt("en.slot", { when: slotText(s, e.at), v: s.co2 }) : bt("en.slot.none") }),
+    s && h("p", { class: "brief-line num", text: s.better ? bt("en.slot", { when: slotText(s, e.at), v: s.co2 }) : bt(["green", "usual"].includes(e.verdict) ? "en.slot.none" : "en.slot.flat") }),
     spark,
     sourceLine(srcLink(e.source), licLink(e.license), bt("en.note")),
   );

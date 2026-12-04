@@ -81,6 +81,44 @@ def test_the_cache_is_shared_and_lasts_fifteen_minutes():
     assert KINDS["energy"].ttl == 15 * 60
 
 
+def _independent(rows, now):
+    """The card's figures recomputed apart from energy.py (plain loops over the fixture)."""
+    U = ZoneInfo("UTC")
+    pts = sorted((datetime.fromisoformat(r["date_heure"]).astimezone(U), r["taux_co2"]) for r in rows
+                 if r.get("taux_co2") is not None and datetime.fromisoformat(r["date_heure"]) <= now)  # fmt: skip
+    t_last, v_last = pts[-1]
+    buckets: dict = {}
+    for t, v in pts:
+        buckets.setdefault(t.replace(minute=0), []).append(v)
+    means = {h: sum(v) / len(v) for h, v in buckets.items()}
+    past = sorted(v for h, v in means.items() if t_last - timedelta(days=7) <= h < t_last)
+    below = sum(1 for v in past if v < v_last) / len(past)
+    by_hour: dict = {}
+    last_hour = t_last.replace(minute=0)
+    for h, v in means.items():
+        if last_hour - timedelta(days=7) <= h < last_hour:
+            by_hour.setdefault(h.astimezone(P).hour, []).append(v)
+    med = {k: sorted(v)[len(v) // 2] if len(v) % 2 else sum(sorted(v)[len(v) // 2 - 1: len(v) // 2 + 1]) / 2
+           for k, v in by_hour.items() if len(v) >= 3}  # fmt: skip
+    return t_last, v_last, past, below, med
+
+
+def test_the_card_s_figures_match_an_independent_computation():
+    t_last, v_last, past, below, med = _independent(ROWS, NOW)
+    w = E.card(ROWS, NOW, "fr", "next")
+    n = w["now"]
+    assert n["co2"] == round(v_last) and n["lag_min"] == int((NOW - t_last).total_seconds() // 60)
+    assert (w["week"]["min"], w["week"]["max"], w["week"]["hours"]) == (round(past[0]), round(past[-1]), len(past))
+    assert n["verdict"] == ("green" if below <= 1 / 3 else "usual" if below <= 2 / 3 else "higher")
+    # the slot: brute force over the window's two-hour runs of the independent profile
+    a, b = E.window("next", NOW)
+    hrs = [a + timedelta(hours=i) for i in range(int((b - a).total_seconds() // 3600))]
+    runs = [(h, (med[h.astimezone(P).hour] + med[(h + timedelta(hours=1)).astimezone(P).hour]) / 2)
+            for h in hrs if h + timedelta(hours=2) <= b]  # fmt: skip
+    best = min(runs, key=lambda r: r[1])
+    assert w["slot"]["start"] == best[0].astimezone(P).strftime("%Y-%m-%dT%H:%M") and w["slot"]["co2"] == round(best[1])
+
+
 def test_the_card_shows_the_measure_the_verdict_the_mix_and_the_estimated_slot():
     text, ctx = _run({"when": "next"})
     w = ctx.step_info["widget"]
@@ -114,12 +152,12 @@ def test_the_slot_is_looked_for_in_the_asked_window(when, first, last):
     a, b = E.window(when, NOW)
     assert (E._iso(a), E._iso(b)) == (first, last)
     w = E.card(ROWS, NOW, "fr", when)
-    if w["slot"]:
-        assert first <= w["slot"]["start"] and w["slot"]["end"] <= last
+    assert w["slot"] is not None and w["slot_note"] is None, when  # eight days published: always a slot
+    assert first <= w["slot"]["start"] and w["slot"]["end"] <= last
 
 
 def test_tonight_asked_after_midnight_is_what_is_left_of_the_night():
-    a, b = E.window("tonight", datetime(2026, 12, 4, 2, 10, tzinfo=P))
+    a, b = (t.astimezone(P) for t in E.window("tonight", datetime(2026, 12, 4, 2, 10, tzinfo=P)))
     assert (a.hour, b.hour, a.date() == b.date()) == (3, 8, True)
 
 
@@ -248,3 +286,171 @@ def test_energy_node_unit_tests():
     r = subprocess.run(["node", "--test", str(ROOT / "tests" / "js" / "energy.test.mjs")], capture_output=True,
                        text=True, timeout=60, env={**os.environ, "CI": "1"})  # fmt: skip
     assert r.returncode == 0, r.stdout[-3000:] + r.stderr[-1000:]
+
+
+# ---------------------------------------------------------------- windows, slots, numbers, time zones: the edges
+
+
+U = ZoneInfo("UTC")
+
+
+def _synth(fn, end, days=8, step=30, drop=()):
+    """Rows every ``step`` minutes over ``days`` days up to ``end``, the intensity fn(local time); the hours in ``drop``
+    (local datetimes at :00) are missing upstream."""
+    out, t = [], end.astimezone(U) - timedelta(days=days)
+    while t <= end.astimezone(U):
+        loc = t.astimezone(P)
+        if loc.replace(minute=0) not in drop:
+            out.append({"date_heure": t.isoformat(), "nucleaire": 45000, "gaz": 3000, "consommation": 55000,
+                        "ech_physiques": -5000, "taux_co2": fn(loc)})  # fmt: skip
+        t += timedelta(minutes=step)
+    return out
+
+
+def _est(start_local, values):
+    return [((start_local + timedelta(hours=i)).astimezone(U), v) for i, v in enumerate(values)]
+
+
+def test_a_slot_that_ends_exactly_at_the_window_s_end_is_found():
+    est = _est(datetime(2026, 12, 5, 0, 0, tzinfo=P), [50, 50, 50, 50, 50, 50, 10, 10])
+    s = E._slot(est, est[0][0], est[0][0] + timedelta(hours=8), 50)
+    assert (s["start"], s["end"], s["co2"]) == ("2026-12-05T06:00", "2026-12-05T08:00", 10)
+    # tomorrow's last two hours, 22-24 h
+    est = _est(datetime(2026, 12, 5, 0, 0, tzinfo=P), [40] * 22 + [12, 12])
+    s = E._slot(est, est[0][0], est[0][0] + timedelta(hours=24), 40)
+    assert (s["start"], s["end"]) == ("2026-12-05T22:00", "2026-12-06T00:00")
+
+
+def test_a_gap_in_the_estimate_never_makes_a_slot():
+    est = [p for i, p in enumerate(_est(datetime(2026, 12, 5, 0, 0, tzinfo=P), [10, 50, 10])) if i != 1]
+    assert E._slot(est, est[0][0], est[0][0] + timedelta(hours=3), 50) is None  # 0 h and 2 h are not one slot
+
+
+def test_today_asked_late_still_gets_its_last_two_hours_then_the_next_24_h_said_so():
+    at = datetime(2026, 12, 3, 21, 40, tzinfo=P)
+    a, b = E.window("today", at)
+    assert (E._iso(a), E._iso(b)) == ("2026-12-03T22:00", "2026-12-04T00:00")
+    w = E.card(ROWS, at, "fr", "today")
+    assert w["slot"] is not None and w["slot"]["start"] == "2026-12-03T22:00" and w["slot_note"] is None
+    late = datetime(2026, 12, 3, 22, 30, tzinfo=P)
+    w = E.card(ROWS, late, "fr", "today")
+    assert w["slot_note"] == "short_window" and w["slot_window"] == "next" and w["slot"] is not None
+    assert w["window"] == {"start": "2026-12-03T23:00", "end": "2026-12-04T23:00"}
+    text, _ = _run({"when": "today"}, now=late)
+    assert "24 h à venir" in text
+
+
+@pytest.mark.parametrize("hh,mm,first,last", [(5, 10, "2026-12-04T06:00", "2026-12-04T08:00"),
+                                              (6, 10, "2026-12-04T18:00", "2026-12-05T08:00"),
+                                              (7, 20, "2026-12-04T18:00", "2026-12-05T08:00")])  # fmt: skip
+def test_tonight_asked_at_dawn_is_this_evening_when_too_little_night_is_left(hh, mm, first, last):
+    at = datetime(2026, 12, 4, hh, mm, tzinfo=P)
+    a, b = E.window("tonight", at)
+    assert (E._iso(a), E._iso(b)) == (first, last) and b - a >= timedelta(hours=E.SLOT_HOURS)
+
+
+def test_now_is_a_good_time_only_when_the_verdict_says_so():
+    end = datetime(2026, 12, 4, 11, 20, tzinfo=P)
+    # the whole week at 48 g, now 50 g: more carbon than every hour, and no hour 10 % lower: no « good time »
+    rows = _synth(lambda t: 48, end)
+    rows[-1]["taux_co2"] = 50
+    w = E.card(rows, end, "fr", "next")
+    assert w["now"]["verdict"] == "higher" and w["slot"] and not w["slot"]["better"]
+    for lang, bad, said in (("fr", "bon moment", "Aucune heure nettement plus verte"),
+                            ("en", "good time", "No clearly greener hour")):  # fmt: skip
+        text, _ = _run({"when": "next"}, data=rows, now=end, lang=lang)
+        assert said in text and f"déjà un {bad}" not in text and f"already a {bad}" not in text
+    # the same week at 52 g: now is greener than usual, « a good time » is true
+    rows = _synth(lambda t: 52, end)
+    rows[-1]["taux_co2"] = 50
+    text, _ = _run({"when": "next"}, data=rows, now=end)
+    assert "maintenant est déjà un bon moment" in text
+
+
+def test_no_slot_says_too_few_days_and_invents_none():
+    end = datetime(2026, 12, 4, 11, 20, tzinfo=P)
+    w = E.card(_synth(lambda t: 40, end, days=2), end, "fr", "next")
+    assert w["slot"] is None and w["slot_why"] == "few_days" and w["estimate"] == []
+    text, _ = _run({"when": "next"}, data=_synth(lambda t: 40, end, days=2), now=end)
+    assert "Pas d'estimation" in text and "Créneau" not in text
+
+
+def test_infinite_and_nan_numbers_from_upstream_are_dropped_not_crashing():
+    rows = json.loads(json.dumps(ROWS))
+    rows[-1] |= {"nucleaire": float("inf"), "consommation": float("nan"), "ech_physiques": float("-inf")}
+    rows[-2] |= {"taux_co2": float("nan")}
+    rows[-3] |= {"eolien": 10**9}
+    w = E.card(rows, NOW, "fr")
+    mix = w["now"]["mix"]
+    assert "nucleaire" not in [p["key"] for p in mix["parts"]] and mix["consumption_mw"] is None
+    assert mix["imports_mw"] == 0 and mix["exports_mw"] == 0
+    # through the JSON parser too (Python's json.loads reads « Infinity » and « NaN »)
+    raw = json.loads(json.dumps(ROWS[-1]).replace("46783", "Infinity").replace("58186", "NaN"))
+    assert E.card([*ROWS[:-1], raw], NOW, "fr") is not None
+
+
+def test_the_brief_makes_one_request_and_one_broken_section_never_breaks_it(monkeypatch):
+    seen: list[str] = []
+    late = datetime(2026, 12, 3, 22, 30, tzinfo=P)
+    sec = energy_section(_ctx(seen=seen, now=late), late, "fr", {"cc": "FR", "region": ""}, False)
+    assert len(seen) == 1 and sec["ok"] and sec["slot"] is not None
+
+    def boom(*a, **k):
+        raise OverflowError("cannot convert float infinity to integer")
+
+    monkeypatch.setattr(E, "card", boom)
+    assert energy_section(_ctx(), NOW, "fr", {"cc": "FR", "region": ""}, False) == {"ok": False, "why": "unavailable"}
+
+
+def test_a_town_whose_country_is_unknown_gets_no_french_section():
+    assert energy_section(_ctx(), NOW, "fr", {"name": "Springfield", "cc": "", "region": ""}, False)["why"] == "country"
+    assert energy_section(_ctx(), NOW, "fr", {"name": "", "cc": "", "region": ""}, False)["ok"]
+
+
+def test_a_missing_hour_stays_a_gap_on_the_curve_and_the_last_point_is_the_figure():
+    end = datetime(2026, 12, 4, 11, 20, tzinfo=P)
+    rows = _synth(lambda t: 30 + t.hour, end, drop={datetime(2026, 12, 4, 8, 0, tzinfo=P)})
+    w = E.card(rows, end, "fr", "next")
+    xs = [p["x"] for p in w["curve"]]
+    assert xs[-1] == 0 and w["curve"][-1]["co2"] == w["now"]["co2"] and w["curve"][-1]["t"] == w["now"]["at"]
+    assert any(b - a == 2 for a, b in zip(xs, xs[1:], strict=False))  # 7 h then 9 h: the 8 h gap is kept
+    # the estimate starts at the hour after the latest measured one (the current hour too), placed in real time
+    assert w["estimate"][0]["t"] == "2026-12-04T12:00" and w["estimate"][0]["x"] == 0.67  # last point 11:20
+
+
+def test_the_autumn_change_keeps_two_2_am_hours_and_the_true_lag():
+    now = datetime(2026, 10, 25, 2, 15, fold=1, tzinfo=P)  # the second 2:15 (CET)
+    rows = _synth(lambda t: 30, datetime(2026, 10, 25, 1, 45, tzinfo=P))  # last point 1:45 CEST, 90 min earlier
+    w = E.card(rows, now, "fr", "next")
+    assert w["now"]["lag_min"] == 90
+    rows = _synth(lambda t: 30, datetime(2026, 10, 25, 4, 0, tzinfo=P))
+    hours = E.hourly(E.rows_of(rows))
+    twos = [h for h in hours if h.astimezone(P).date().isoformat() == "2026-10-25" and h.astimezone(P).hour == 2]
+    assert len(twos) == 2
+
+
+def test_the_spring_change_estimates_no_hour_that_does_not_exist():
+    at = datetime(2027, 3, 27, 12, 0, tzinfo=P)
+    w = E.card(_synth(lambda t: 30 + t.hour, at), at, "fr", "tomorrow")
+    ts = [p["t"] for p in w["estimate"]]
+    assert "2027-03-28T02:00" not in ts and "2027-03-28T01:00" in ts and "2027-03-28T03:00" in ts
+    a, b = E.window("tomorrow", at)
+    assert b - a == timedelta(hours=23)
+
+
+@pytest.mark.parametrize("q,want", [
+    ("quand lancer mon script Python ce soir quand l'électricité est la plus verte ?", "tonight"),
+    ("when should I run my training script tonight when the grid is greenest?", "tonight"),
+    ("Est-ce que tu sais si l'électricité que je consomme en ce moment est verte ?", "next"),
+    ("Can you tell me when the grid uses the least gas today?", "today"),
+    ("Résume-moi le mix électrique actuel", "next")])  # fmt: skip
+def test_the_veto_never_blocks_the_model_s_right_calls(q, want):
+    assert veto(q) == "" and opendata_route.veto_reason(R.Call("energy_now", {"when": want}), q) == ""
+    assert (q, want) in B.ENERGY_ROUTER_YES
+
+
+@pytest.mark.parametrize("q", ["Bird consomme combien d'électricité ?", "does Bird really use a lot of power?",
+                               "écris un script python qui trace le mix électrique",
+                               "résume ce rapport sur l'énergie nucléaire"])  # fmt: skip
+def test_the_veto_still_blocks_bird_s_own_use_and_code_without_a_time(q):
+    assert veto(q)

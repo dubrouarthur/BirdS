@@ -75,8 +75,10 @@ NOT = re.compile(
     re.I,
 )
 # Bird's own consumption, or an AI's: the footprint panel answers (« Bird consomme combien ? »), never the grid card
+# the consumer is the subject, right before its verb (« Bird consomme », "do you really use"): never « l'électricité
+# que je consomme » nor "the grid uses", the person's own use and the grid's mix
 SELF = re.compile(
-    r"\b(?:bird|chatgpt|claude|mistral|une\s+ia|l'ia|ia|ai|toi|you|tu)\b[^.?!]{0,40}\b(?:consomm\w*|uses?|consumes?)\b|"
+    r"\b(?:bird|chatgpt|claude|mistral|une\s+ia|l'ia|ia|ai|you|tu)\s+(?:\w+\s+)?(?:consomm\w*|uses?|consumes?)\b|"
     r"\bconsomm\w*[^.?!]{0,40}\b(?:bird|chatgpt|ia|ai|une\s+requ[êe]te|une\s+question|un\s+prompt)\b|"
     r"\b(?:how\s+much|combien)\b[^.?!]{0,40}\b(?:bird|you|tu|une\s+ia|an?\s+ai|requ[êe]te|query|prompt)\b",
     re.I,
@@ -84,10 +86,14 @@ SELF = re.compile(
 # writing, code, a lesson or a definition: energy is a subject there, never a card
 WRITING = re.compile(
     r"\b(?:r[ée]dig\w*|[ée]cri(?:s|re|vez|t)\b|article|expos[ée]|dissertation|mail|e-mail|courriel|lettre|post|"
-    r"tradui\w*|translat\w*|draft|write|essay|r[ée]sum\w*|summari[sz]\w*|pr[ée]sentation|diapo\w*|slides?|"
-    r"script|python|code|fonction|function|quiz|cours\s+sur|le[çc]on|exercice|po[èe]me|slogan|greenwashing)\b",
+    r"tradui\w*|translat\w*|draft|write|essay|pr[ée]sentation|diapo\w*|slides?|"
+    r"quiz|cours\s+sur|le[çc]on|exercice|po[èe]me|slogan|greenwashing)\b",
     re.I,
 )
+# code and summaries: a subject only without a time cue (« quand lancer mon script ce soir ? » is the card's ask, as
+# « résume-moi le mix électrique actuel »)
+CODE = re.compile(r"\b(?:script|python|code|fonction|function|r[ée]sum\w*|summari[sz]\w*)\b", re.I)
+CURRENT = re.compile(r"\bactuel(?:le)?s?\b|\blatest\b|\bcurrent\b", re.I)
 HOWTO = re.compile(
     r"\b(?:comment\s+(?:fonctionne|marche|est\s+produite?|produit-on|calcule)|pourquoi|explique\w*|c'est\s+quoi|"
     r"qu'est-ce\s+qu|d[ée]finition|d[ée]finis|how\s+(?:does|is|do)|why|explain|what\s+is|what's)\b",
@@ -138,7 +144,7 @@ def when_of(text: str) -> str:
 def asked(text: str) -> bool:
     """The words ask for the grid's mix now or a greener time for a heavy use (the bench's « started »)."""
     t = " ".join(str(text or "").replace("’", "'").split())
-    if not t or len(t) > 220 or NOT.search(t) or SELF.search(t) or WRITING.search(t) or abroad(t):
+    if not t or len(t) > 220 or NOT.search(t) or SELF.search(t) or WRITING.search(t) or CODE.search(t) or abroad(t):
         return False
     if HOWTO.search(t) and not NOW.search(t):
         return False
@@ -172,6 +178,8 @@ def veto(text: str) -> str:
         return "energy false trigger (a colour, Bird's own footprint, a price or tariff, a power cut, history)"
     if WRITING.search(t):
         return "energy false trigger (writing, code or a lesson)"
+    if CODE.search(t) and not (NOW.search(t) or TIMING.search(t) or CURRENT.search(t)):
+        return "energy false trigger (code or a summary about energy, no time asked)"
     if abroad(t):
         return "energy false trigger (another country's grid: the card covers mainland France)"
     if HOWTO.search(t) and not NOW.search(t):

@@ -18,7 +18,7 @@ doc.createElementNS = (_ns, tag) => {
 globalThis.CustomEvent = class {};
 
 const { state } = await import("../../birds/web/static/core.js");
-const { ENERGY_STRINGS, curvePoints, energyAsks, energyText, hm, lagText, renderCurve, renderEnergy, slotText } =
+const { ENERGY_STRINGS, curvePoints, energyAsks, energyText, hm, lagText, renderCurve, renderEnergy, slotNone, slotText, verdictSub } =
   await import("../../birds/web/static/energy.js");
 const { energyLines } = await import("../../birds/web/static/brief.js");
 const { BRIEF_STRINGS } = await import("../../birds/web/static/brief-i18n.js");
@@ -151,7 +151,77 @@ test("the brief's energy lines: the measure, then the estimated slot or a calm l
   assert.equal(lines.length, 2);
   assert.match(lines[0], /36 g CO₂\/kWh à 7 h 30/);
   assert.match(lines[1], /Créneau plus vert estimé : aujourd'hui de 12 h à 14 h/);
-  assert.match(energyLines({ energy: { ...e, slot: { ...W.slot, better: false } } })[1], /déjà un bon moment/);
+  // « already a good time » only when the verdict says so: never at a carbon-heavy hour
+  assert.match(energyLines({ energy: { ...e, verdict: "usual", slot: { ...W.slot, better: false } } })[1], /déjà un bon moment/);
+  assert.doesNotMatch(energyLines({ energy: { ...e, slot: { ...W.slot, better: false } } })[1], /bon moment/);
   assert.deepEqual(energyLines({ energy: { ok: false, why: "country" } }), []);
   assert.deepEqual(energyLines({}), []);
+});
+
+test("the curve sits on time: a missing hour stays a gap, the now marker is the latest measure", () => {
+  const curve = [
+    { t: "2026-12-04T07:00", x: -3.5, co2: 40 },
+    { t: "2026-12-04T08:00", x: -2.5, co2: 38 },
+    // 09:00 missing upstream
+    { t: "2026-12-04T10:30", x: 0, co2: 33 },
+  ];
+  const estimate = [
+    { t: "2026-12-04T11:00", x: 0.5, co2: 31 },
+    { t: "2026-12-04T12:00", x: 1.5, co2: 25 },
+    { t: "2026-12-04T13:00", x: 2.5, co2: 24 },
+  ];
+  const w = { ...W, curve, estimate };
+  const pts = curvePoints(w);
+  assert.deepEqual(pts.map((p) => p.x), [-3.5, -2.5, 0, 0.5, 1.5, 2.5]);
+  const svg = renderCurve(w);
+  const d = svg.querySelectorAll(".en-line")[0].getAttribute("d");
+  assert.equal((d.match(/M/g) || []).length, 2); // the gap breaks the measured line
+  const now = svg.querySelectorAll(".en-now")[0];
+  const perH = (600 - 30 - 8) / 6;
+  assert.ok(Math.abs(Number(now.getAttribute("cx")) - (30 + 3.5 * perH)) < 0.01);
+  // an older card without x: placed from the times
+  const old = curvePoints({ ...w, curve: curve.map(({ x, ...p }) => p), estimate: estimate.map(({ x, ...p }) => p) });
+  assert.deepEqual(old.map((p) => p.x), [-3.5, -2.5, 0, 0.5, 1.5, 2.5]);
+});
+
+test("a slot beyond the drawn hours: the curve reaches it, else no band, no legend key, no label for it", () => {
+  const far = hours(11, 36, true);
+  const slot = { start: far[33].t, end: far[35].t, co2: 20, vs_now_pct: -40, better: true };
+  const w = { ...W, estimate: far, slot };
+  const pts = curvePoints(w);
+  assert.ok(pts.some((p) => p.t === slot.start) && pts.filter((p) => p.est).length === 35);
+  assert.equal(renderCurve(w).getAttribute("data-slot"), "1");
+  const gone = { ...W, slot: { ...slot, start: "2026-12-09T03:00" } };
+  const svg = renderCurve(gone);
+  assert.equal(svg.querySelectorAll(".en-slot").length, 0);
+  assert.equal(svg.getAttribute("data-slot"), null);
+  assert.match(svg.getAttribute("aria-label"), /créneau plus vert —/);
+  assert.ok(!renderEnergy(gone).querySelectorAll(".en-key").some((k) => k.className.includes("is-slot")));
+});
+
+test("the verdict's line states only what was computed; the slot box gives the true reason", () => {
+  const hi = { ...W, now: { ...W.now, verdict: "higher" } };
+  assert.doesNotMatch(verdictSub(hi), /gaz|arrive/);
+  assert.match(verdictSub(hi), /médiane\u00a0: 31\u00a0g/);
+  assert.match(verdictSub(hi), /créneau plus vert est estimé/);
+  assert.doesNotMatch(verdictSub({ ...hi, slot: null }), /créneau/);
+  assert.notEqual(verdictSub(W), ENERGY_STRINGS.fr["verdict.usual"]); // never the verdict said twice
+  assert.match(slotNone({ ...W, slot: { ...W.slot, better: false } }), /déjà un bon moment/);
+  assert.doesNotMatch(slotNone({ ...hi, slot: { ...W.slot, better: false } }), /bon moment/);
+  assert.match(slotNone({ ...W, slot: null }), /pas assez de jours/);
+  const short = renderEnergy({ ...W, when: "today", slot_window: "next", slot_note: "short_window" }).textContent;
+  assert.match(short, /moins de 2 h aujourd'hui/);
+  assert.match(short, /sur 24 h/);
+});
+
+test("each next ask sends what its label says", () => {
+  for (const lang of ["fr", "en"]) {
+    state.prefs.lang = lang;
+    try {
+      const a = energyAsks({ ...W, when: "tonight" }).find((x) => x.label === ENERGY_STRINGS[lang]["ask.next"]);
+      assert.ok(a && /24/.test(a.prompt), lang);
+    } finally {
+      state.prefs.lang = "fr";
+    }
+  }
 });

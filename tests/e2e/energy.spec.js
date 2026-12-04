@@ -2,7 +2,8 @@
 //   BIRD_RATE_LIMIT=0 .venv/bin/python scripts/serve.py --demo --port 9487 &
 //   ENERGY_FIXTURE=widgets.json BIRD_URL=http://127.0.0.1:9487/ SHOTS=/tmp/shots node tests/e2e/energy.spec.js
 // ENERGY_FIXTURE holds the cards the real tool computed on the schema sample (tests/fixtures/
-// eco2mix_national_tr_sample.json): { card_fr, card_en, card_tonight_fr, card_tonight_en, brief_fr }, so the browser
+// eco2mix_national_tr_sample.json): { card_fr, card_en, card_tonight_fr, card_tonight_en, card_late_fr, brief_fr }
+// (card_late_fr: « aujourd'hui » asked at 22:30, the slot looked for over the next 24 h and said so), so the browser
 // draws tool output, never hand-written widgets. Uses the preinstalled Playwright (require('playwright')); never run
 // `playwright install`.
 // Checks per width (360 px, 1280 px) and scheme (light, dark), FR and EN: one card per widget with the figure, the
@@ -93,10 +94,20 @@ async function run() {
         const name = `${lang}-${width}-${scheme}`;
         console.log(name);
         const { ctx, page } = await open(browser, width, scheme, lang);
-        const widgets = lang === "fr" ? [FIX.card_fr, FIX.card_tonight_fr, FIX.brief_fr] : [FIX.card_en, FIX.card_tonight_en];
+        const late = lang === "fr" && FIX.card_late_fr ? [FIX.card_late_fr] : [];
+        const widgets = lang === "fr" ? [FIX.card_fr, FIX.card_tonight_fr, ...late, FIX.brief_fr] : [FIX.card_en, FIX.card_tonight_en];
         await gallery(page, widgets);
         const cards = page.locator("#en-gallery .widget-energy");
-        check((await cards.count()) === 2, `${name}: two energy cards`);
+        check((await cards.count()) === 2 + late.length, `${name}: ${2 + late.length} energy cards`);
+        if (late.length) check(/moins de 2 h aujourd'hui/.test(await cards.nth(2).innerText()), `${name}: the short window said`);
+        // the slot's legend key only where its band is drawn
+        for (let i = 0; i < (await cards.count()); i++) {
+          const c = cards.nth(i);
+          check((await c.locator(".en-slot").count()) === (await c.locator(".en-key.is-slot").count()), `${name}: card ${i} slot key follows its band`);
+        }
+        // the axis text is drawn near its real size (never below 10 px on screen)
+        const axis = await cards.first().locator(".en-axis").first().evaluate((el) => el.getBoundingClientRect().height);
+        check(axis >= 10, `${name}: axis text ${axis.toFixed(1)} px`);
         const t = await cards.first().innerText();
         check(t.includes(String(FIX.card_fr.now.co2)), `${name}: the figure`);
         check(/RTE éCO2mix/.test(t), `${name}: the source`);
@@ -119,7 +130,7 @@ async function run() {
         await page.mouse.move(0, 0); // no hover column in the pictures
         const shots = page.locator("#en-gallery .en-shot");
         const n = await shots.count();
-        const kinds = lang === "fr" ? ["card", "tonight", "brief"] : ["card", "tonight"];
+        const kinds = lang === "fr" ? ["card", "tonight", ...(late.length ? ["late"] : []), "brief"] : ["card", "tonight"];
         for (let i = 0; i < n; i++)
           await shots.nth(i).screenshot({ path: path.join(OUT, `energy-${kinds[i]}-${name}.png`) });
         check(!page.errors.length, `${name}: script errors ${page.errors}`);

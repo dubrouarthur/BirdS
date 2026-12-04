@@ -430,10 +430,12 @@ def _brief(args: dict, ctx, lang: str, now: datetime, tomorrow: bool, query: str
 
 def energy_section(ctx, now: datetime, lang: str, place: dict, tomorrow: bool) -> dict:
     """The day's energy (energy.brief_section): only where the national mix is the grid's, mainland France. A town
-    abroad shows no section at all (``why: country``); a failure, a calm « unavailable »."""
+    abroad shows no section at all (``why: country``), nor a town whose country is unknown; with no town at all, the
+    national mix is shown (the brief speaks French first). A failure, a calm « unavailable »."""
     from . import energy
 
-    if place.get("cc") not in ("", "FR") or (place.get("region") and re.search(
+    unknown = place.get("name") and place.get("cc") != "FR"  # a town found, its country not: never assume France
+    if unknown or place.get("cc") not in ("", "FR") or (place.get("region") and re.search(
             r"guadeloupe|martinique|guyane|r[ée]union|mayotte|corse", _fold(place["region"]))):  # fmt: skip
         return {"ok": False, "why": "country"}
     return energy.brief_section(ctx, now, lang, tomorrow)
