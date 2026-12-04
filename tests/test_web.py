@@ -873,6 +873,7 @@ def test_static_payload_budget():
     # the format's slots and citations of a deck (badges, « [1] » marks in bold, a fading foot when a slide is still
     # too tall; fix/deck-placeholders, 04/12/2026): measured 3480070
     # with the deck placeholder guard merged on top (04/12/2026): measured 3527970
+    # with the persistence ladder merged (04/12/2026): measured 3530409
     # « Vos droits et démarches » (04/12/2026: demarche.js and demarche.css, the « Fiche démarche » card, lazy CSS):
     # measured 3311583
     # its review (04/12/2026: steps past the second folded, the case of the situation open, Formulaires / En ligne

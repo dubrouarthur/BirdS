@@ -140,6 +140,8 @@ class Context:
     attached: bool = False  # the request comes with a document or an image (find_places: the user's words only)
     geo_calls: int = 0  # upstream geocoder requests of this run (cap: geo.MAX_LOOKUPS_PER_RUN)
     empty_searches: int = 0  # web_search calls of this run that found nothing or failed (2: stop searching)
+    ladder: bool = False  # the harness is running its retry ladder (persist.py): its searches have their own cap
+    ladder_searches: int = 0  # web searches of the ladder this run (persist.LADDER_SEARCHES)
     place_calls: int = 0  # successful find_places calls of this run
     widgets: list[dict] = field(default_factory=list)  # cards the harness computed itself, no tool (world clock)
     places: list[dict] = field(default_factory=list)  # places find_places showed in this run (maps in office files)
