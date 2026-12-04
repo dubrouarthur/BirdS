@@ -165,3 +165,69 @@ test("synced index: the membership travels in the sealed meta and comes back", (
   ({ index } = mergeIndex([], [{ id: "c2", rev: 3, updated: 3, meta: { title: "U", project: "pBBBB2" } }], "o"));
   assert.equal(index[0].project, "pBBBB2");
 });
+
+test("adoption: a project made signed out (or imported) is never sent before the person's yes", () => {
+  const O = "0123456789abcdef";
+  const made = D.create([], { name: "Hors ligne" }, 1, "pLOCAL1").list; // signed out: no owner, dirty
+  const imported = D.importList(made, [{ id: "pIMP001", name: "Importé", updated: 2 }], 3).list;
+  const synced = [...imported, D.cleanProject({ id: "pMINE01", name: "Compte", own: O, dirty: true, updated: 4 })];
+  assert.deepEqual(D.toSend(synced, O).map((p) => p.id), ["pMINE01"]); // only the account's own
+  assert.deepEqual(D.toSend(synced, "").map((p) => p.id), []);
+  assert.deepEqual(D.adoptable(synced).map((p) => p.id), ["pLOCAL1", "pIMP001"]);
+  // « Garder sur cet appareil seulement »: kept, never sent, never asked again (and it survives a reload)
+  const no = D.readProjects(JSON.stringify(D.adopt(synced, false, O)));
+  assert.deepEqual(D.toSend(no, O).map((p) => p.id), ["pMINE01"]);
+  assert.deepEqual(D.adoptable(no), []);
+  assert.equal(no.find((p) => p.id === "pLOCAL1").device, true);
+  // « Ajouter »: the account's, sent
+  const yes = D.adopt(synced, true, O);
+  assert.deepEqual(D.toSend(yes, O).map((p) => p.id).sort(), ["pIMP001", "pLOCAL1", "pMINE01"]);
+  assert.deepEqual(D.adoptable(yes), []);
+  // another account signed in on this device: still not sent
+  assert.deepEqual(D.toSend(yes, "fedcba9876543210"), []);
+});
+
+test("epoch: wiped or turned off, the account's projects stay here unlinked and are asked about again", () => {
+  const O = "0123456789abcdef";
+  const list = D.readProjects([
+    { id: "pMINE01", name: "A", own: O, rev: 9, updated: 5 },
+    { id: "pTOMB01", name: "B", own: O, rev: 3, deleted: 6, dirty: true },
+    { id: "pOTHR01", name: "C", own: "fedcba9876543210", rev: 4 },
+    { id: "pDEV001", name: "D", device: true },
+  ]);
+  const got = D.unlink(list, O);
+  assert.equal(got.changed, true);
+  assert.deepEqual(got.list.map((p) => p.id), ["pMINE01", "pOTHR01", "pDEV001"]); // the tombstone goes
+  const mine = got.list[0];
+  assert.equal(mine.rev ?? mine.own ?? mine.dirty, undefined);
+  assert.deepEqual(D.adoptable(got.list).map((p) => p.id), ["pMINE01"]); // re-asked when the sync comes back
+  assert.equal(got.list[1].own, "fedcba9876543210"); // another account's: untouched
+  assert.equal(D.unlink(list, "").changed, false);
+});
+
+test("held: a refused project is marked, kept, and sent again at its next change; the byte cap counts UTF-8", () => {
+  const p = D.cleanProject({ id: "pAAAA1", name: "P", own: "0123456789abcdef", held: "too_large", updated: 1 });
+  assert.equal(p.held, "too_large");
+  assert.equal(D.cleanProject({ ...p, held: "<x>" }).held, undefined);
+  const next = D.update([p], "pAAAA1", { instructions: "plus court" }, 2)[0];
+  assert.equal(next.held, undefined);
+  assert.equal(next.dirty, true);
+  // 4 files of 60 000 characters in a non-Latin script (3 bytes each) fit; the cap is in bytes, not characters
+  const big = D.cleanProject({ id: "pBIG001", name: "Big", files: [1, 2, 3, 4].map((i) => ({ name: `f${i}.txt`, encoding: "text" })) });
+  const words = new Map([1, 2, 3, 4].map((i) => [`f${i}.txt`, { content: "語".repeat(60_000) }]));
+  const body = D.forSync({ ...big, instructions: "語".repeat(4000) }, words);
+  assert.ok(D.bytesOf(body) > 600_000 && D.bytesOf(body) <= D.MAX_SYNC_BYTES);
+});
+
+test("ids: 12 characters from the platform's cryptographic source", () => {
+  const ids = new Set(Array.from({ length: 200 }, () => D.newId()));
+  assert.equal(ids.size, 200);
+  for (const id of ids) assert.ok(D.isId(id) && id.length === 13);
+  assert.equal(D.newId((n) => new Uint8Array(n)), "paaaaaaaaaaaa");
+});
+
+test("a text file this device lacks goes without its words (the server keeps its own), never as empty words", () => {
+  const p = D.cleanProject({ id: "pAAAA1", name: "P", files: [{ name: "a.txt", encoding: "text" }] });
+  const out = D.forSync(p, new Map());
+  assert.equal("content" in out.project.files[0], false);
+});

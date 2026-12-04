@@ -838,7 +838,9 @@ def test_static_payload_budget():
     # turns.js card, downKey in core.js, i18n.js): measured 3291137
     # « Projets » (04/12/2026: sidebar section, project page, dialogs, sync; projects.js, projects-data.js,
     # projects-i18n.js, projects.css, docs/PROJECTS.md): measured 3362367 + the CSS renames
-    assert total < 3366000, f"static payload is {total} bytes"
+    # « Projets », review fixes (04/12/2026: the consent before a project made signed out is sent, files in IndexedDB,
+    # held projects said once, the epoch, the export from IndexedDB): measured 3373806
+    assert total < 3378000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
@@ -886,6 +888,9 @@ def test_i18n_dictionaries_have_the_same_keys_and_cover_the_code():
     for name, prefix in (("api-keys-i18n.js", "apikeys"), ("api-console-i18n.js", "apic")):
         ak = (STATIC_DIR / name).read_text().split("\n  en: {", 1)[0]
         fr |= set(re.findall(rf'^\s+"({prefix}\.[\w.]+)":', ak, re.M))
+    # « Projets » (projects-i18n.js, prj.* keys, merged at load by projects.js; parity in tests/js/projects.test.mjs)
+    pj = (STATIC_DIR / "projects-i18n.js").read_text().split("\n  en: {", 1)[0]
+    fr |= set(re.findall(r'^\s+"(prj\.[\w.]+)":', pj, re.M))
     used = set()
     for name in ["app.js", "turns.js", "views.js", "core.js", "previews.js", "chart.js", "widgets.js", "editor.js",
                  "conversation.js", "answers.js", "personal.js", "studio.js", "studio-pick.js", "waking.js",

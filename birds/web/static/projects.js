@@ -23,7 +23,7 @@ export const setProjectHooks = (value) => (hooks = value || {});
 let list = D.readProjects(store.get(D.KEY));
 let openId = ""; // the project whose page is shown
 const contents = new Map(); // project id -> Map(file name -> {content, encoding}): what this device holds
-const sync = { timer: 0, pushing: false, pulling: false, again: false };
+const sync = { timer: 0, pushing: false, pulling: null, again: false, told: new Set() };
 const OPEN_KEY = "bird.projects.open";
 const KEEP = (id) => `project:${id}`;
 
@@ -41,11 +41,13 @@ export const pageId = () => openId;
 function save() {
   if (!store.set(D.KEY, JSON.stringify(list))) toast(t("toast.storage"), "error");
 }
-/** After an import (backup.js wrote the list): read it again. */
+/** After an import (backup.js wrote the list): read it again; its text files move to IndexedDB; while syncing, the
+ * imported projects join the account only after the person's yes. */
 export function reload() {
   list = D.readProjects(store.get(D.KEY));
   contents.clear();
   changed(false);
+  moveLegacy().then(() => wsp.askAdoption());
 }
 
 /** Redraw what shows projects, save, and send to the account when the sync is on. */
@@ -97,36 +99,53 @@ export function moveConv(convId, projectId) {
 
 // ------------------------------------------------------------------ files
 
-const textOf = (id, name) => store.get(D.textKey(id, name));
+// Every file's content is kept in IndexedDB (keep.js « project:<id> »), never in localStorage: the conversations
+// need its few megabytes, and the files of 100 projects would fill it.
+const keepText = (id, name, content) =>
+  kept.keep(KEEP(id), "doc", name, { content, encoding: "text", size: content.length }).catch(() => false);
 
-/** The files' contents this device holds (text from localStorage, PDFs and office files from IndexedDB). */
-async function loadContents(p) {
-  const map = new Map();
-  for (const f of p.files)
-    if (f.encoding === "text") {
-      const v = textOf(p.id, f.name);
-      if (typeof v === "string") map.set(f.name, { content: v, encoding: "text" });
+/** An earlier version (and an imported file, backup.js) left text files' words in localStorage: they move to
+ * IndexedDB, and the room is freed. */
+async function moveLegacy() {
+  for (const key of store.keys("bird.pfile.")) {
+    const m = /^bird\.pfile\.(p[A-Za-z0-9_-]{4,40})\/(.+)$/.exec(key);
+    const v = store.get(key);
+    if (!m || typeof v !== "string" || !D.find(list, m[1])) {
+      store.set(key, null);
+      continue;
     }
-  if (p.files.some((f) => f.encoding === "base64")) {
-    const got = await kept.load(KEEP(p.id)).catch(() => new Map());
-    for (const f of p.files)
-      if (f.encoding === "base64") {
-        const v = got.get(`doc/${f.name}`);
-        if (v?.content) map.set(f.name, { content: v.content, encoding: "base64" });
-      }
+    if (await keepText(m[1], m[2], v)) store.set(key, null);
+    contents.delete(m[1]);
+  }
+}
+moveLegacy();
+
+/** The files' contents this device holds (a text file not yet moved is read from localStorage). */
+async function loadContents(p) {
+  const got = await kept.load(KEEP(p.id)).catch(() => new Map());
+  const map = new Map();
+  for (const f of p.files) {
+    const v = got.get(`doc/${f.name}`);
+    if (typeof v?.content === "string" && v.content) map.set(f.name, { content: v.content, encoding: f.encoding });
+    else if (f.encoding === "text") {
+      const old = store.get(D.textKey(p.id, f.name));
+      if (typeof old === "string") map.set(f.name, { content: old, encoding: "text" });
+    }
   }
   contents.set(p.id, map);
   return map;
 }
 
-const textMap = (p) => {
-  const map = new Map();
-  for (const f of p.files) if (f.encoding === "text") {
-    const v = textOf(p.id, f.name);
-    if (typeof v === "string") map.set(f.name, { content: v, encoding: "text" });
-  } // prettier-ignore
-  return map;
-};
+/** Every live project's text files' words (the export file, backup.js): "<id>/<name>" -> words. */
+export async function exportTexts() {
+  const out = new Map();
+  for (const p of D.live(list))
+    if (p.files.some((f) => f.encoding === "text")) {
+      const have = contents.get(p.id) || (await loadContents(p));
+      for (const f of p.files) if (f.encoding === "text" && have.has(f.name)) out.set(`${p.id}/${f.name}`, have.get(f.name).content);
+    }
+  return out;
+}
 
 function dropFiles(id) {
   for (const k of store.keys(`bird.pfile.${id}/`)) store.set(k, null);
@@ -159,9 +178,7 @@ async function addFiles(p, files) {
     const ext = name.slice(stem.length);
     for (let n = 2; cur.files.some((f) => f.name === name); n++) name = `${stem}-${n}${ext}`;
     const encoding = doc.encoding === "base64" || BINARY_EXT.test(name) ? "base64" : "text";
-    const ok = encoding === "text"
-      ? store.set(D.textKey(p.id, name), doc.content)
-      : await kept.keep(KEEP(p.id), "doc", name, { content: doc.content, encoding, size: doc.size }); // prettier-ignore
+    const ok = await kept.keep(KEEP(p.id), "doc", name, { content: doc.content, encoding, size: doc.size }).catch(() => false);
     if (!ok) {
       toast(t("prj.page.files.nokeep"), "error");
       continue;
@@ -176,8 +193,8 @@ async function addFiles(p, files) {
 function removeFile(p, name) {
   const f = p.files.find((x) => x.name === name);
   if (!f) return;
-  if (f.encoding === "text") store.set(D.textKey(p.id, name), null);
-  else kept.remove(KEEP(p.id), "doc", name);
+  store.set(D.textKey(p.id, name), null);
+  kept.remove(KEEP(p.id), "doc", name);
   list = D.update(list, p.id, { files: p.files.filter((x) => x.name !== name) });
   contents.delete(p.id);
   changed();
@@ -198,7 +215,7 @@ const toldSkipped = new Set(); // one toast per conversation when the limits lea
 export function turnExtras(conv, docs) {
   const p = conv?.project && !conv.temp ? projectById(conv.project) : null;
   if (!p) return { attachments: [], payload: {} };
-  const have = contents.get(p.id) || textMap(p);
+  const have = contents.get(p.id) || new Map(); // ready() read them before the turn
   const got = D.turnFiles(p, docs, have, state.health?.limits || {});
   const limited = got.skipped.filter((n) => have.has(n));
   if (limited.length && !toldSkipped.has(conv.id)) {
@@ -435,7 +452,7 @@ export function openForm(project = null, then = null) {
     dialog.returnTo = null;
     dialog.close();
     changed();
-    toast(t("prj.created", { name: got.project.name }), "ok");
+    announce(t("prj.created", { name: got.project.name })); // the page (or the move's own message) shows it
     if (then) then(got.project);
     else openPage(got.project.id, { fresh: true });
   };
@@ -577,14 +594,14 @@ export function renderPage() {
     button("btn-outline btn-small", "", t("prj.page.edit"), () => openForm(p), { "data-act": "prj-edit" }),
     button("btn-quiet btn-small btn-danger", "trash", t("prj.page.delete"), () => deleteProject(p), { "data-act": "prj-delete" }),
   );
-  // « Pour bien démarrer »: a new project's three next steps (gone once each is done)
+  // « Pour bien démarrer »: a new project's two next steps, beside the primary button (gone once one is done)
   const steps = [
     !p.instructions && ["instr", () => $("prj-instr")?.focus()],
     !p.files.length && ["file", () => $("prj-file-input")?.click()],
-    !convs.length && ["chat", start],
   ].filter(Boolean);
   const startRow =
-    steps.length === 3 &&
+    steps.length === 2 &&
+    !convs.length &&
     h(
       "nav",
       { class: "prj-steps", "aria-label": t("prj.page.start") },
@@ -598,19 +615,29 @@ export function renderPage() {
     instructionsPanel(p),
     filesPanel(p),
     convsPanel(p, convs),
-    h("p", { class: "prj-where hint" }, icon("shield"), h("span", { text: t(wsp.syncing() ? "prj.page.where.sync" : "prj.page.where.local") })),
+    h("p", { class: "prj-where hint" }, icon("shield"), h("span", { text: whereText(p) })),
   );
   if (freshPage) {
     freshPage = false;
-    requestAnimationFrame(() => $("prj-instr")?.focus({ preventScroll: true }));
+    // a phone: the page first (its title), not a keyboard over a page not yet seen
+    const touch = window.matchMedia?.("(pointer: coarse)").matches;
+    requestAnimationFrame(() => (touch ? $("prj-title") : $("prj-instr"))?.focus({ preventScroll: true }));
   }
-  if (p.files.some((f) => f.encoding === "base64") && !contents.has(p.id))
+  if (p.files.length && !contents.has(p.id))
     loadContents(p).then(() => state.view === "project" && openId === p.id && renderPage());
+}
+
+/** Where the project lives: this browser, the account, or this device only (the person's « no », or refused). */
+function whereText(p) {
+  if (!wsp.syncing()) return t("prj.page.where.local");
+  if (p.held) return t(`prj.page.where.${p.held === "quota" ? "quota" : "large"}`);
+  if (p.own === owner()) return t("prj.page.where.sync");
+  return t("prj.page.where.device");
 }
 
 function instructionsPanel(p) {
   const count = h("p", { class: "pz-count num", "aria-hidden": "true" });
-  const said = h("span", { class: "sr-only", id: "prj-instr-said", "aria-live": "polite" });
+  const said = h("span", { class: "prj-said hint", id: "prj-instr-said", role: "status" }); // one message, beside the button
   const area = h("textarea", {
     id: "prj-instr",
     rows: "5",
@@ -626,12 +653,14 @@ function instructionsPanel(p) {
     count.textContent = `${n.toLocaleString()} / ${D.MAX_INSTRUCTIONS.toLocaleString()}`;
     count.classList.toggle("is-low", n > D.MAX_INSTRUCTIONS - 200);
     saveBtn.disabled = area.value === (projectById(p.id)?.instructions ?? "");
+    if (!saveBtn.disabled) said.textContent = "";
   };
   const commit = () => {
     list = D.update(list, p.id, { instructions: area.value });
-    changed();
-    said.textContent = t("prj.page.instr.saved");
-    toast(t("prj.page.instr.saved"), "ok");
+    saveBtn.disabled = true;
+    changed(); // the page is drawn again: the message goes on the new line, read once
+    const line = $("prj-instr-said");
+    if (line) line.textContent = t("prj.page.instr.saved");
   };
   area.addEventListener("input", sync);
   area.addEventListener("keydown", (e) => {
@@ -646,7 +675,7 @@ function instructionsPanel(p) {
     { class: "panel prj-panel", "aria-labelledby": "prj-instr-title" },
     h("h3", { id: "prj-instr-title" }, h("label", { for: "prj-instr", text: t("prj.page.instr") })),
     h("p", { class: "hint", id: "prj-instr-hint", text: t("prj.page.instr.hint") }),
-    h("div", { class: "field pz-field prj-instr-field" }, area, h("div", { class: "prj-under" }, count, saveBtn), said),
+    h("div", { class: "field pz-field prj-instr-field" }, area, h("div", { class: "prj-under" }, count, said, saveBtn)),
   );
 }
 
@@ -669,9 +698,9 @@ function filesPanel(p) {
     if (files.length) addFiles(p, files);
   });
   const status = (f) => {
-    if (f.encoding !== "base64") return null;
     if (!have) return null;
-    return have.has(f.name) ? { kind: "ok", text: t("prj.page.files.local") } : { kind: "err", text: t("prj.page.files.lost") };
+    if (!have.has(f.name)) return { kind: "err", text: t("prj.page.files.lost") };
+    return f.encoding === "base64" ? { kind: "ok", text: t("prj.page.files.local") } : null;
   };
   return h(
     "section",
@@ -692,8 +721,8 @@ function filesPanel(p) {
                   status: status(f),
                   onRemove: () => removeFile(p, f.name),
                   onOpen:
-                    f.encoding === "text"
-                      ? () => import("./conversation.js").then((m) => m.previewDialog({ name: f.name, encoding: "text", content: textOf(p.id, f.name) || "" }))
+                    f.encoding === "text" && have?.has(f.name)
+                      ? () => import("./conversation.js").then((m) => m.previewDialog({ name: f.name, encoding: "text", content: have.get(f.name)?.content || "" }))
                       : null,
                 },
               ),
@@ -763,38 +792,49 @@ async function api(path, method = "GET", body) {
   }
 }
 
-/** The account's projects merged into this device's (after each sync pull of the conversations). */
-export async function pull() {
-  if (!wsp.syncing() || sync.pulling) return;
-  sync.pulling = true;
-  try {
-    const r = await api("/api/workspace/projects");
-    if (!r.ok || !Array.isArray(r.data?.items)) return;
-    const got = D.mergeRemote(list, r.data.items, owner());
-    let adopted = false;
-    for (const p of got.list)
-      if (!p.own && !p.deleted) {
-        p.own = owner(); // made here before the sync (or signed out): it joins the account
-        p.dirty = true;
-        adopted = true;
-      }
-    list = got.list;
-    for (const [id, name, content] of got.files) {
-      store.set(D.textKey(id, name), content);
-      contents.delete(id);
-    }
-    for (const id of got.drop) dropFiles(id);
-    if (got.changed || adopted) changed(false);
-    save();
-    if (list.some((p) => p.dirty && mine(p))) schedulePush(400);
-  } finally {
-    sync.pulling = false;
+/** The account's projects merged into this device's (after each sync pull of the conversations). The projects made
+ * here before (signed out, before the sync, imported) are not sent: the person is asked first (adoptProviders). */
+export function pull() {
+  if (!wsp.syncing()) return Promise.resolve();
+  if (!sync.pulling) sync.pulling = pullNow().finally(() => (sync.pulling = null));
+  return sync.pulling;
+}
+
+async function pullNow() {
+  const r = await api("/api/workspace/projects");
+  if (!r.ok || !Array.isArray(r.data?.items)) return;
+  const got = D.mergeRemote(list, r.data.items, owner());
+  list = got.list;
+  let lost = 0;
+  for (const [id, name, content] of got.files) {
+    store.set(D.textKey(id, name), null);
+    if (!(await keepText(id, name, content))) lost += 1; // the server keeps its words: never sent back empty
+    contents.delete(id);
   }
+  if (lost) toast(t("prj.sync.nokeep", { n: lost }), "error");
+  for (const id of got.drop) dropFiles(id);
+  if (got.changed) changed(false);
+  save();
+  if (D.toSend(list, owner()).length) schedulePush(400);
 }
 
 function schedulePush(ms) {
   clearTimeout(sync.timer);
   sync.timer = setTimeout(push, ms);
+}
+
+/** The server refused a project (too large, the 100 reached, invalid): it stays on this device, the person is told
+ * once, and it is sent again at its next change. */
+function hold(id, code) {
+  const cur = list.find((x) => x.id === id);
+  if (!cur) return;
+  cur.held = code === "quota" ? "quota" : code === "too_large" ? "too_large" : "invalid";
+  delete cur.dirty;
+  if (!sync.told.has(`${id}:${cur.held}`)) {
+    sync.told.add(`${id}:${cur.held}`);
+    toast(t(cur.held === "quota" ? "prj.held.quota" : "prj.held.large", { name: cur.name }), "error", { ms: 9000 });
+  }
+  if (state.view === "project" && openId === id) renderPage();
 }
 
 async function push() {
@@ -803,26 +843,30 @@ async function push() {
   sync.pushing = true;
   let pullAfter = false;
   try {
-    for (const p of list.filter((x) => x.dirty && mine(x))) {
+    for (const p of D.toSend(list, owner())) {
       const sent = p.updated;
-      const r = p.deleted
-        ? p.rev
-          ? await api(`/api/workspace/projects/${encodeURIComponent(p.id)}`, "DELETE", { updated: p.updated })
-          : { ok: true, status: 200, data: {} }
-        : await api(`/api/workspace/projects/${encodeURIComponent(p.id)}`, "PUT", D.forSync(p, textMap(p)));
+      let r;
+      if (p.deleted) r = p.rev ? await api(`/api/workspace/projects/${encodeURIComponent(p.id)}`, "DELETE", { updated: p.updated }) : { ok: true, status: 200, data: {} };
+      else {
+        // a text file whose words this device lacks goes without them: the server keeps its own (api.py keep_words)
+        const body = D.forSync(p, contents.get(p.id) || (await loadContents(p)));
+        r = D.bytesOf(body) > D.MAX_SYNC_BYTES
+          ? { ok: false, status: 413, data: { detail: { code: "too_large" } } }
+          : await api(`/api/workspace/projects/${encodeURIComponent(p.id)}`, "PUT", body); // prettier-ignore
+      }
       const cur = list.find((x) => x.id === p.id);
       if (r.ok || (p.deleted && r.status === 404)) {
         if (p.deleted) list = list.filter((x) => x.id !== p.id);
         else if (cur) {
           cur.rev = r.data?.rev || cur.rev;
-          cur.own = owner();
+          delete cur.held;
           if (cur.updated === sent) delete cur.dirty;
         }
       } else if (r.status === 409) pullAfter = true; // the server's copy is newer: it wins
       else if (r.status === 0 || r.status >= 429) {
         schedulePush(30_000);
         break;
-      } else if (cur) delete cur.dirty; // refused (too large, quota, invalid): it stays on this device
+      } else hold(p.id, r.status === 413 ? r.data?.detail?.code : "invalid");
     }
   } finally {
     save();
@@ -835,6 +879,33 @@ async function push() {
   }
 }
 
+// the projects made on this device join the account with the conversations' question (workspace.js, step 2)
+wsp.adoptProviders.add({
+  ready: () => pull(),
+  count: () => D.adoptable(list).length,
+  note: (nConvs) => {
+    const k = D.adoptable(list).length;
+    return t(`prj.adopt.${nConvs ? "with" : "alone"}${k === 1 ? ".one" : ""}`, { k });
+  },
+  add: () => {
+    const k = D.adoptable(list).length;
+    return t(k === 1 ? "prj.adopt.add.one" : "prj.adopt.add", { k });
+  },
+  settle: (yes) => {
+    list = D.adopt(list, yes, owner());
+    changed(false);
+    save();
+    if (yes) schedulePush(300);
+  },
+});
+// « Effacer mes conversations synchronisées » (here or elsewhere) or the sync turned off: unlinked, kept here
+wsp.keepListeners.add(({ owner: who }) => {
+  const got = D.unlink(list, who);
+  if (!got.changed) return;
+  list = got.list;
+  changed(false);
+  save();
+});
 wsp.pullListeners.add(() => pull());
 wsp.signOutListeners.add(({ remove, owner: who }) => {
   if (!remove || !who) return;

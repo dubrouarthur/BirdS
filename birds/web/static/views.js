@@ -1364,9 +1364,11 @@ export function renderSettings() {
       h(
         "div",
         { class: "data-row" },
-        button("btn-outline", "download", t("set.data.export"), () => {
+        button("btn-outline", "download", t("set.data.export"), async () => {
           const now = new Date();
-          download(exportName(now), "application/json", JSON.stringify(exportData(store, now), null, 1));
+          // « Projets »: their text files' words live in IndexedDB (projects.js reads them)
+          const texts = await import("./projects.js").then((m) => m.exportTexts()).catch(() => new Map());
+          download(exportName(now), "application/json", JSON.stringify(exportData(store, now, texts), null, 1));
           announce(t("set.data.exported"));
         }),
         importButton(),

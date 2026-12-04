@@ -233,12 +233,16 @@ PROJECT_LABELS = {
 PROJECT_END = {"fr": "[Fin du projet.]", "en": "[End of the project.]"}
 
 
+_NAME_QUOTES = str.maketrans({c: " " for c in "«»‹›\"“”„"})
+
+
 def clean_project(raw: object) -> dict | None:
     """{"name", "instructions", "files"} cleaned and capped (the name on one line, the files' names only, never
     their content: the content travels as attachments), or None when there is no name and no instruction."""
     if not isinstance(raw, dict):
         return None
-    name = " ".join(clean(raw.get("name"), MAX_PROJECT_NAME).split())
+    # the name sits inside Bird's own framing line, between « »: no guillemet or quote can close it early
+    name = " ".join(clean(raw.get("name"), MAX_PROJECT_NAME).translate(_NAME_QUOTES).split())
     instructions = clean(raw.get("instructions"), MAX_PROJECT_CHARS)
     files: list[str] = []
     for f in raw.get("files") if isinstance(raw.get("files"), list) else []:

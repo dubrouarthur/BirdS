@@ -103,22 +103,22 @@
 .prj-dot[data-color="none"] {
   color: var(--muted);
 }
-[data-color="blue"] {
+:is(.prj-badge, .prj-swatch)[data-color="blue"] {
   --prj: var(--paint-blue);
 }
-[data-color="green"] {
+:is(.prj-badge, .prj-swatch)[data-color="green"] {
   --prj: var(--paint-green);
 }
-[data-color="amber"] {
+:is(.prj-badge, .prj-swatch)[data-color="amber"] {
   --prj: var(--paint-yellow);
 }
-[data-color="rose"] {
+:is(.prj-badge, .prj-swatch)[data-color="rose"] {
   --prj: var(--paint-pink);
 }
-[data-color="violet"] {
+:is(.prj-badge, .prj-swatch)[data-color="violet"] {
   --prj: var(--paint-purple);
 }
-[data-color="slate"] {
+:is(.prj-badge, .prj-swatch)[data-color="slate"] {
   --prj: var(--paint-grey);
 }
 .prj-dot:not([data-color="none"]) {
@@ -212,6 +212,15 @@
   justify-content: space-between;
   gap: 8px;
   margin-block-start: 6px;
+}
+.prj-said {
+  flex: 1 1 100%;
+  order: 3; /* its own line under the counter and the button, at 360 px as on a desktop */
+  margin: 0;
+  color: var(--muted);
+}
+.prj-said:empty {
+  display: none;
 }
 .prj-files {
   display: grid;
@@ -423,6 +432,9 @@
 @media (max-width: 520px) {
   .prj-chip {
     padding-inline: 10px;
+    border: 1px solid var(--control-line);
+    border-radius: 999px;
+    background: var(--surface);
   }
   .prj-chip-name {
     display: none;

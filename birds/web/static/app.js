@@ -1061,7 +1061,9 @@ function deleteConv(id, title) {
 async function clearAll() {
   const ok = await cx.confirmDialog({
     title: t("cx.clear.title"),
-    text: wsp.syncing() ? `${t("cx.clear.text")} ${t("ws.clear.synced")}` : t("cx.clear.text"),
+    text: [t("cx.clear.text"), wsp.syncing() && t("ws.clear.synced"), prj.liveProjects().length > 0 && t("prj.clear.keep")]
+      .filter(Boolean)
+      .join(" "), // « Projets » are not conversations: they stay, and the dialog says so
     ok: t("cx.clear.ok"),
     cancel: t("cx.clear.cancel"),
   });

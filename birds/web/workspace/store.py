@@ -21,7 +21,7 @@ OPS = (
     "mem_get", "mem_set", "mem_item_put", "mem_item_delete", "mem_clear", "mem_pause", "mem_claim", "mem_snapshot",
     "rekey_page", "rekey_put", "mem_touch",
     # « Projets » (docs/PROJECTS.md): their own entry point, public.bird_projects (0012_projects.sql)
-    "proj_list", "proj_put", "proj_delete", "proj_wipe",
+    "proj_list", "proj_get", "proj_put", "proj_delete", "proj_wipe", "proj_rekey_page", "proj_rekey_put",
 )  # fmt: skip
 MAX_PROJECTS = 100  # live projects per person (the SQL function's own cap)
 TOMB_DAYS = 90
@@ -359,6 +359,18 @@ class MemoryWorkspace:
     def _projects(self, b: dict, op: str, args: dict) -> dict:
         """0012_projects.sql in memory: one sealed row per project, last write wins on the client's clock
         (``updated``), a tombstone for a deleted one (purged after TOMB_DAYS), at most MAX_PROJECTS live ones."""
+        if op == "proj_rekey_page":  # across people, like rekey_page (scripts/rekey_workspace.py)
+            out = [{"table": "project", "uid": who, "id": r["id"], "rev": r["rev"], "key_id": r["key_id"],
+                    "body": r["body"]}
+                   for who, bx in self.people.items() for r in bx.get("projects", {}).values()
+                   if not r["deleted"] and r["key_id"] != args["active"]]  # fmt: skip
+            return {"items": out[: int(args.get("limit") or 200)], "left": len(out)}
+        if op == "proj_rekey_put":
+            row = self._box(args["uid"])["projects"].get(args["id"])
+            if row is None or row["deleted"] or row["key_id"] != args["old_key"] or row["rev"] != args["rev"]:
+                return {"ok": False}
+            row["key_id"], row["body"] = args["key_id"], args["body"]
+            return {"ok": True}
         rows = b["projects"]
         old = self.clock() - TOMB_DAYS * 86400
         for pid in [k for k, r in rows.items() if r["deleted"] and r["server_at"] < old]:
@@ -370,6 +382,10 @@ class MemoryWorkspace:
         if op == "proj_wipe":
             rows.clear()
             return {"ok": True}
+        if op == "proj_get":
+            row = rows.get(str(args.get("id") or ""))
+            keep = ("id", "rev", "deleted", "updated", "key_id", "body")
+            return {"item": {k: row[k] for k in keep} if row else None}
         pid, updated = str(args.get("id") or ""), int(args.get("updated") or 0)
         cur = rows.get(pid)
         if cur is not None and updated < cur["updated"]:

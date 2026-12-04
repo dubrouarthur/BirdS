@@ -13,8 +13,9 @@
 -- Same conventions as 0003/0004/0006/0007/0008: private schema `bird`, row level security ON and NO policy (anon and
 -- authenticated can neither read nor write a row, even their own: only this server, with the secret key, through
 -- the function below), one security-definer entry point with an empty search_path, executable by service_role only.
--- bytea crosses JSON as base64. Deleting the account cascades (auth.users); « Effacer mes conversations
--- synchronisées » calls op `proj_wipe` here too. Idempotent.
+-- bytea crosses JSON as base64. Deleting the account cascades (auth.users) and bird_forget (redefined at the end,
+-- 0009's version plus this table) removes the rows first; « Effacer mes conversations synchronisées » calls op
+-- `proj_wipe` here too. Key rotation: scripts/rekey_workspace.py re-seals these rows too (proj_rekey_*). Idempotent.
 
 create schema if not exists bird;
 create sequence if not exists bird.ws_rev;
@@ -37,11 +38,14 @@ create index if not exists ws_projects_key on bird.ws_projects (key_id);
 alter table bird.ws_projects enable row level security;
 revoke all on bird.ws_projects from public, anon, authenticated;
 
--- ops: list | put | delete | wipe (prefixed proj_ by the server: birds/web/workspace/store.py)
+-- ops: list | get | put | delete | wipe | rekey_page | rekey_put (prefixed proj_ by the server: store.py)
 --   proj_list   {}                                         -> {items: [{id, rev, deleted, updated, key_id, body}]}
+--   proj_get    {id}                                       -> {item: {id, rev, deleted, updated, key_id, body} | null}
 --   proj_put    {id, updated, key_id, body, max_projects}  -> {ok, rev} | {ok: false, code: conflict|quota, ...}
 --   proj_delete {id, updated}                              -> {ok, rev} | {ok: false, code: conflict, ...}
 --   proj_wipe   {}                                         -> {ok}
+--   proj_rekey_page {active, limit} / proj_rekey_put {uid, id, rev, old_key, key_id, body}: across people, uid
+--   ignored (scripts/rekey_workspace.py), compare-and-swap on the old key and the revision (which does not move)
 create or replace function public.bird_projects(op text, uid uuid, args jsonb)
 returns jsonb
 language plpgsql
@@ -54,8 +58,24 @@ declare
   v_updated bigint;
   v_live integer;
   v_id text;
+  v_ok boolean;
 begin
   args := coalesce(args, '{}'::jsonb);
+  if op = 'proj_rekey_page' then
+    v_live := least(500, greatest(1, coalesce((args->>'limit')::integer, 200)));
+    return jsonb_build_object('items', coalesce((
+      select jsonb_agg(jsonb_build_object('table', 'project', 'uid', t.user_id, 'id', t.id, 'rev', t.rev,
+                                          'key_id', t.key_id, 'body', encode(t.body, 'base64')))
+        from (select * from bird.ws_projects w where not w.deleted and w.key_id <> args->>'active'
+              limit v_live) t), '[]'::jsonb),
+      'left', (select count(*) from bird.ws_projects w where not w.deleted and w.key_id <> args->>'active'));
+  elsif op = 'proj_rekey_put' then
+    update bird.ws_projects w set key_id = args->>'key_id', body = decode(args->>'body', 'base64')
+     where w.user_id = (args->>'uid')::uuid and w.id = args->>'id' and w.key_id = args->>'old_key'
+       and w.rev = (args->>'rev')::bigint and not w.deleted
+    returning true into v_ok;
+    return jsonb_build_object('ok', coalesce(v_ok, false));
+  end if;
   if uid is null or not exists (select 1 from auth.users u where u.id = uid) then
     raise exception 'not_found: user';
   end if;
@@ -77,6 +97,12 @@ begin
   if v_id is null or v_id !~ '^p[A-Za-z0-9_-]{4,40}$' then
     raise exception 'bad_request: id';
   end if;
+  if op = 'proj_get' then
+    return jsonb_build_object('item', (
+      select jsonb_build_object('id', w.id, 'rev', w.rev, 'deleted', w.deleted, 'updated', w.updated,
+                                'key_id', w.key_id, 'body', encode(w.body, 'base64'))
+        from bird.ws_projects w where w.user_id = uid and w.id = v_id));
+  end if;
   v_updated := coalesce((args->>'updated')::bigint, 0);
   select * into r from bird.ws_projects w where w.user_id = uid and w.id = v_id for update;
   if found and v_updated < r.updated then
@@ -86,6 +112,8 @@ begin
 
   if op = 'proj_put' then
     if not found or r.deleted then
+      -- one new project at a time per person: two devices creating the 100th at once never make it 101
+      perform pg_advisory_xact_lock(hashtextextended('bird_projects:' || uid::text, 0));
       select count(*) into v_live from bird.ws_projects w where w.user_id = uid and not w.deleted;
       if v_live >= coalesce((args->>'max_projects')::integer, 100) then
         return jsonb_build_object('ok', false, 'code', 'quota', 'projects', v_live);
@@ -115,3 +143,57 @@ $$;
 
 revoke all on function public.bird_projects(text, uuid, jsonb) from public, anon, authenticated;
 grant execute on function public.bird_projects(text, uuid, jsonb) to service_role;
+
+-- bird_forget (0009's version) plus « Projets »: the projects go first; the auth cascade removes them anyway.
+create or replace function public.bird_forget(uid uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  perform set_config('bird.forget', 'on', true);
+  if to_regclass('bird.ws_projects') is not null then
+    execute 'delete from bird.ws_projects where user_id = $1' using uid;
+  end if;
+  if to_regclass('bird.ws_convs') is not null then
+    delete from bird.ws_convs where user_id = uid;
+    delete from bird.ws_prefs where user_id = uid;
+    delete from bird.memory_items where user_id = uid;
+    delete from bird.memory_snapshots where user_id = uid;
+    delete from bird.memory_state where user_id = uid;
+    delete from bird.consents where user_id = uid;
+  end if;
+  if to_regclass('bird.api_calls') is not null then
+    execute 'delete from bird.api_calls where owner = $1' using uid;
+  end if;
+  if to_regclass('bird.wallets') is not null then
+    -- the remaining credits stay in the accounts as one anonymous row (no owner, no e-mail)
+    insert into bird.wallet_closures (balance_left)
+    select w.balance from bird.wallets w where w.owner = uid and w.balance > 0;
+    delete from bird.api_idempotency where owner = uid;
+    delete from bird.wallet_ledger where owner = uid;
+    delete from bird.wallets where owner = uid;
+    delete from bird.api_keys where owner = uid;
+    delete from bird.api_beta_requests where user_id = uid;
+    delete from bird.api_beta where email = (select lower(email) from auth.users where id = uid);
+  end if;
+  if to_regclass('bird.usage_daily') is not null then
+    execute 'delete from bird.usage_daily where user_id = $1' using uid;
+  end if;
+  if to_regclass('bird.beta_requests') is not null then
+    execute 'delete from bird.beta_requests where user_id = $1' using uid;
+  end if;
+  if to_regclass('bird.local_installs') is not null then
+    execute 'delete from bird.local_installs where owner = $1' using uid;
+  end if;
+  if to_regclass('bird.profiles') is not null then
+    execute 'delete from bird.profiles where id = $1' using uid;
+  end if;
+  perform set_config('bird.forget', 'off', true);
+  return jsonb_build_object('ok', true);
+end;
+$$;
+
+revoke all on function public.bird_forget(uuid) from public, anon, authenticated;
+grant execute on function public.bird_forget(uuid) to service_role;

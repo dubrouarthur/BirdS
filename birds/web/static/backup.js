@@ -3,7 +3,8 @@
 // the file the person saves. An import adds what is missing and keeps the newer copy of a conversation both have.
 // `store` is core.js's store (get / set / json / keys), passed in so node tests can use a plain one.
 // « Projets » (projects-data.js) travel in the same file: the list, the instructions and the text files' words; a PDF
-// or an office file of a project stays in this browser (IndexedDB) and is « à joindre de nouveau » after an import.
+// or an office file of a project stays in this browser (IndexedDB) and is « à joindre de nouveau » after an import. An
+// import puts the text files' words in localStorage, and projects.js moves them to IndexedDB at once (reload()).
 import { exportList, importList, isId, KEY as PROJECTS_KEY, readProjects, textKey } from "./projects-data.js";
 
 export const FORMAT = "bird.conversations";
@@ -11,7 +12,7 @@ export const VERSION = 1;
 const ID = /^[\w-]{1,80}$/;
 
 /** Everything kept, as one object ready for JSON.stringify. */
-export function exportData(store, now = new Date()) {
+export function exportData(store, now = new Date(), projectTexts = new Map()) {
   const index = (store.json("bird.convs", []) || []).filter(
     (c) => c && ID.test(String(c.id)),
   );
@@ -21,12 +22,12 @@ export function exportData(store, now = new Date()) {
     if (conv && Array.isArray(conv.turns)) conversations[c.id] = conv;
   }
   const projects = readProjects(store.get(PROJECTS_KEY));
-  const texts = new Map();
+  const texts = new Map(projectTexts); // the text files' words, read from IndexedDB by projects.js (exportTexts)
   for (const p of projects)
     for (const f of p.files)
       if (f.encoding === "text") {
-        const v = store.get(textKey(p.id, f.name));
-        if (typeof v === "string") texts.set(`${p.id}/${f.name}`, v);
+        const v = store.get(textKey(p.id, f.name)); // a file not yet moved there
+        if (typeof v === "string" && !texts.has(`${p.id}/${f.name}`)) texts.set(`${p.id}/${f.name}`, v);
       }
   return {
     format: FORMAT,

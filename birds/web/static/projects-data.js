@@ -1,10 +1,13 @@
 // « Projets » (docs/PROJECTS.md), pure logic (node tests: tests/js/projects.test.mjs); projects.js draws them.
 // A project groups conversations, the person's instructions for all of them and a few files reused as context.
 //   - kept in this browser: the list in localStorage « bird.projects » (names, instructions, the files' names and
-//     sizes), the files' contents in IndexedDB (keep.js, under « project:<id> »); which conversation belongs to which
+//     sizes), every file's content in IndexedDB (keep.js, under « project:<id> »: never in localStorage, which the
+//     conversations need, and whose few megabytes 100 projects of files would fill); which conversation belongs to which
 //     project is the « project » field of its sidebar index entry (« bird.convs ») and of its stored body;
 //   - signed in with the synced workspace: each project follows the person (sealed by the server, last write wins on
-//     the client's clock, a tombstone for a deleted one); the conversation's project is sealed with its title;
+//     the client's clock, a tombstone for a deleted one); the conversation's project is sealed with its title. A
+//     project made signed out (or before the sync, or brought by an import) joins the account only after the person's
+//     yes (the same question as the conversations, workspace.js); « no » keeps it on this device (`device`);
 //   - in a turn: the instructions are quoted in their own block (birds.harness.personal.project_block), never Bird's
 //     rules; the files travel as the conversation's attachments, within the very same limits (count, size).
 
@@ -17,15 +20,18 @@ export const COLORS = ["", "blue", "green", "amber", "rose", "violet", "slate"];
 export const EMOJIS = ["", "📁", "📊", "⚖️", "🏗️", "🌱", "💡", "🧾", "🎓", "🤝"];
 const ID = /^p[A-Za-z0-9_-]{4,40}$/;
 export const isId = (id) => ID.test(String(id || ""));
-/** Where a project's text file keeps its words (localStorage, like a conversation's text attachments; PDFs and office
- * files go to IndexedDB, keep.js « project:<id> »). */
+/** Where an earlier version (and an imported file, backup.js) put a text file's words in localStorage: projects.js
+ * moves them to IndexedDB (keep.js « project:<id> ») and frees the room. */
 export const textKey = (id, name) => `bird.pfile.${id}/${name}`;
+/** A project's body as sent, in bytes (the server's MAX_PROJECT_JSON, birds/web/workspace/api.py). */
+export const MAX_SYNC_BYTES = 4 * 60_000 * 3 + 4_000 * 3 + 60_000;
+export const bytesOf = (value) => new TextEncoder().encode(JSON.stringify(value)).length;
 
-/** A new project id: « p » and 12 random characters (never shown). */
-export function newId(rand = Math.random) {
+/** A new project id: « p » and 12 random characters (never shown), from the platform's cryptographic source. */
+export function newId(bytes = (n) => globalThis.crypto.getRandomValues(new Uint8Array(n))) {
   const abc = "abcdefghijklmnopqrstuvwxyz0123456789";
   let s = "p";
-  for (let i = 0; i < 12; i++) s += abc[Math.floor(rand() * abc.length)];
+  for (const b of bytes(12)) s += abc[b % abc.length];
   return s;
 }
 
@@ -87,7 +93,44 @@ export function cleanProject(p) {
   for (const k of ["rev", "deleted"]) if (Number(p[k]) > 0) out[k] = Number(p[k]);
   if (p.dirty) out.dirty = true;
   if (typeof p.own === "string" && /^[0-9a-f]{16}$/.test(p.own)) out.own = p.own;
+  else if (p.device) out.device = true; // the person said « no »: it never leaves this device
+  if (HELD.includes(p.held)) out.held = p.held;
   return out;
+}
+/** Why the server refused a project (it stays on this device until it changes): too large, or the 100 are there. */
+const HELD = ["too_large", "quota", "invalid"];
+
+/** The projects made on this device that may join the account, once the person says yes. */
+export const adoptable = (list) => (list || []).filter((p) => !p.deleted && !p.own && !p.device);
+
+/** The person's yes (`own` set: sent) or no (kept on this device only). */
+export function adopt(list, yes, owner) {
+  return (list || []).map((p) => {
+    if (p.deleted || p.own || p.device) return p;
+    return yes && owner ? { ...p, own: owner, dirty: true } : { ...p, device: true };
+  });
+}
+
+/** What may be sent: a change of the account's own project (never one made signed out, never another account's). */
+export const toSend = (list, owner) => (owner ? (list || []).filter((p) => p.dirty && p.own === owner) : []);
+
+/** The workspace's epoch moved (« Effacer mes conversations synchronisées », or the sync turned off): the account's
+ * projects stay here, unlinked from the server (no revision, no owner), and come back on the account only after the
+ * person's yes again; the tombstones waiting to be sent go (there is nothing left to delete). */
+export function unlink(list, owner) {
+  let changed = false;
+  const out = [];
+  for (const p of list || []) {
+    if (!owner || p.own !== owner) {
+      out.push(p);
+      continue;
+    }
+    changed = true;
+    if (p.deleted) continue;
+    const { own, rev, dirty, held, ...rest } = p;
+    out.push(rest);
+  }
+  return { list: out, changed };
 }
 
 /** The kept list (tombstones of deleted projects waiting to be sent included). */
@@ -131,7 +174,7 @@ export function create(list, { name, emoji = "", color = "" } = {}, now = Date.n
 export function update(list, id, patch, now = Date.now()) {
   return (list || []).map((p) => {
     if (p.id !== id || p.deleted) return p;
-    const next = cleanProject({ ...p, ...patch, id, updated: Math.max(now, (p.updated || 0) + 1) });
+    const next = cleanProject({ ...p, ...patch, id, updated: Math.max(now, (p.updated || 0) + 1), held: "" });
     if (!next) return p;
     if (patch.name !== undefined && !cleanName(patch.name)) next.name = p.name; // an emptied name keeps the old one
     next.dirty = true;

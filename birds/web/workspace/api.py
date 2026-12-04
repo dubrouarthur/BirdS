@@ -37,7 +37,10 @@ ASK_AGAIN_DAYS = 14
 _ID = re.compile(r"^[\w-]{1,80}$", re.A)
 _MEM_ID = re.compile(r"^m[A-Za-z0-9_-]{4,24}$")
 _PROJECT_ID = re.compile(r"^p[A-Za-z0-9_-]{4,40}$")
-MAX_PROJECT_JSON = 600_000  # one project: its instructions and its text files (4 x 60 000 characters), with room
+# one project, measured in BYTES while its caps are in characters: 4 text files of 60 000 characters and 4 000
+# characters of instructions, up to 3 bytes each in UTF-8 (a text in Greek, Arabic, Hindi, Chinese…) and JSON escapes
+MAX_PROJECT_JSON = 4 * 60_000 * 3 + 4_000 * 3 + 60_000
+CLOCK_SKEW_MS = 86_400_000  # a client's clock ahead by more than a day never locks a project (last write wins)
 
 
 def fail(status: int, code: str, **extra) -> HTTPException:
@@ -507,9 +510,13 @@ def register(app, cfg: WorkspaceConfig, *, same_origin, api_error) -> WorkspaceC
         if not body.confirm:
             raise fail(400, "confirm")
         got = await call("wipe", member.id, {"stop": body.stop})
-        await call("proj_wipe", member.id, {})  # « Projets » go with them
-        print(json.dumps({"event": "workspace_wipe", "ok": True}), flush=True)
-        return {"ok": True, "epoch": got.get("epoch", 0)}
+        projects = True
+        try:
+            await call("proj_wipe", member.id, {})  # « Projets » go with them (the epoch moved: no device sends them)
+        except HTTPException:  # 0012 not applied yet, or the database is away: the conversations' wipe did happen
+            projects = False
+        print(json.dumps({"event": "workspace_wipe", "ok": True, "projects": projects}), flush=True)
+        return {"ok": True, "epoch": got.get("epoch", 0), **({} if projects else {"incomplete": ["projects"]})}
 
     # ------------------------------------------------------------ « Projets » (docs/PROJECTS.md)
 
@@ -532,6 +539,18 @@ def register(app, cfg: WorkspaceConfig, *, same_origin, api_error) -> WorkspaceC
             return clean_project(ProjectBody.model_validate(got))
         except (ValidationError, HTTPException):
             return None
+
+    async def keep_words(uid: str, pid: str, project: dict) -> None:
+        """A text file sent without its words (this device could not keep them): the server's copy keeps its own,
+        never wiped by a device that lacks them; a file the server does not know either is dropped."""
+        row = (await call("proj_get", uid, {"id": pid})).get("item")
+        old = open_project(uid, row) if row and not row.get("deleted") else None
+        words = {f["name"]: f["content"] for f in (old or {}).get("files") or [] if f.get("content")}
+        project["files"] = [
+            {**f, "content": words.get(f["name"])} if f["encoding"] == "text" and f["content"] is None else f
+            for f in project["files"]
+            if f["encoding"] != "text" or f["content"] is not None or f["name"] in words
+        ]
 
     @app.get("/api/workspace/projects", include_in_schema=False)
     async def ws_projects(request: Request) -> dict:
@@ -563,8 +582,11 @@ def register(app, cfg: WorkspaceConfig, *, same_origin, api_error) -> WorkspaceC
             raise fail(422, "invalid_request") from None
         project = clean_project(body.project)
         await consented(member, "sync")
+        if any(f["encoding"] == "text" and f["content"] is None for f in project["files"]):
+            await keep_words(member.id, pid, project)
         kid, b64 = sealed(member.id, project, "project", pid)
-        got = await call("proj_put", member.id, {"id": pid, "updated": body.updated, "key_id": kid, "body": b64,
+        updated = min(body.updated, int(time.time() * 1000) + CLOCK_SKEW_MS)
+        got = await call("proj_put", member.id, {"id": pid, "updated": updated, "key_id": kid, "body": b64,
                                                 "max_projects": store_mod.MAX_PROJECTS})  # fmt: skip
         if got.get("ok") is False:
             if got.get("code") == "quota":
@@ -579,7 +601,8 @@ def register(app, cfg: WorkspaceConfig, *, same_origin, api_error) -> WorkspaceC
         if not _PROJECT_ID.fullmatch(pid):
             raise fail(422, "bad_id")
         await consented(member, "sync")
-        got = await call("proj_delete", member.id, {"id": pid, "updated": body.updated})
+        updated = min(body.updated, int(time.time() * 1000) + CLOCK_SKEW_MS)
+        got = await call("proj_delete", member.id, {"id": pid, "updated": updated})
         if got.get("ok") is False:
             raise fail(409, "conflict", rev=got.get("rev"), updated=got.get("updated"), deleted=bool(got.get("deleted")))
         return {"rev": got["rev"]}

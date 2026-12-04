@@ -1677,7 +1677,8 @@ def create_app(
         first = sum(1 for m in body.messages if m.role == "user") == 1 and resume is None
         eligible, why = answer_cache.eligibility(
             hosted=True, first=first, attachments=len(body.attachments), images=len(body.images),
-            canvas=canvas_in is not None or body.canvas is not None, personal=body.personal is not None,
+            canvas=canvas_in is not None or body.canvas is not None,
+            personal=body.personal is not None or body.project is not None,  # « Projets »: the person's own words too
             home=body.home is not None, agent=body.agent, plan=agent_plan is not None or agent_slice is not None,
             resume=resume is not None, studio=studio_in is not None, temporary=body.temporary, fresh=body.fresh,
             confirm=bool(body.approved or body.denied),

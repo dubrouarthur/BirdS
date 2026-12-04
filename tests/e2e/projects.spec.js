@@ -5,8 +5,9 @@
 // Checks:
 //   - the sidebar's « Projets » section: absent on a first visit, then one label and a single « + » while there is
 //     no project; the creation dialog (a name is required, icon and colour optional, Échap closes it);
-//   - the project page: instructions (counter, cap, saved), a text file added (kept in this browser), « Pour bien
-//     démarrer », « Nouvelle conversation dans ce projet »;
+//   - the project page: instructions (counter, cap, saved: said once, beside the button), a text file added (kept in
+//     IndexedDB, never localStorage), « Pour bien démarrer » (two steps), no toast over a new page, the title focused
+//     on a phone (no keyboard at once), « Nouvelle conversation dans ce projet »;
 //   - a turn of a project's conversation carries the project's name, instructions and file names, and the file as
 //     an attachment (fresh: false), within the attachments' limits; the top bar's chip opens the project's page;
 //   - the conversation is listed under its project, not with the dates; « Déplacer vers un projet » (keyboard) and,
@@ -112,8 +113,12 @@ const stored = (page) =>
       await page.click('[data-act="prj-save"]');
       await page.waitForFunction(() => document.getElementById("view-project")?.hidden === false, null, { timeout: 5000 });
       if (!/Appel d'offres Lyon/.test(await page.locator("#prj-title").innerText())) problems.push(`${name}: the page has no title`);
-      if ((await page.locator(".prj-step").count()) !== 3) problems.push(`${name}: no « Pour bien démarrer » steps`);
-      if ((await page.evaluate(() => document.activeElement?.id)) !== "prj-instr") problems.push(`${name}: a new project does not focus its instructions`);
+      if ((await page.locator(".prj-step").count()) !== 2) problems.push(`${name}: not two « Pour bien démarrer » steps`);
+      if (await page.locator('.prj-step[data-step="chat"]').count()) problems.push(`${name}: a step repeats the primary button`);
+      // a phone: the page's title first (no keyboard over a page not yet seen); a desktop: the instructions
+      const focusWant = narrow ? "prj-title" : "prj-instr";
+      if ((await page.evaluate(() => document.activeElement?.id)) !== focusWant) problems.push(`${name}: a new project does not focus #${focusWant}`);
+      if (/créé/.test(await page.locator("#toasts").innerText().catch(() => ""))) problems.push(`${name}: a toast covers the new page`);
       await page.waitForTimeout(400); // the drawer's closing (a phone) and the toast's arrival
       await shot("page-new");
       await noScroll(page, `${name}/page`, problems);
@@ -123,13 +128,30 @@ const stored = (page) =>
       await page.fill("#prj-instr", instr);
       if ((await page.locator("#prj-instr").getAttribute("maxlength")) !== "4000") problems.push(`${name}: no 4 000 cap`);
       await page.click('[data-act="prj-instr-save"]');
+      if (!/Consignes enregistrées/.test(await page.locator("#prj-instr-said").innerText())) problems.push(`${name}: the save is not said beside its button`);
+      if (/Consignes enregistrées/.test(await page.locator("#toasts").innerText().catch(() => ""))) problems.push(`${name}: the save is said twice (a toast too)`);
       await page.setInputFiles("#prj-file-input", { name: "cctp.txt", mimeType: "text/plain", buffer: Buffer.from("Article 4 : le délai d'exécution est de 30 jours.") });
       await page.waitForSelector('.prj-files [data-att="cctp.txt"]', { timeout: 5000 });
       let st = await stored(page);
       const p = st.projects[0];
       if (!p || p.instructions !== instr || p.files?.[0]?.name !== "cctp.txt" || p.emoji !== "📊" || p.color !== "blue")
         problems.push(`${name}: the project is not stored: ${JSON.stringify(p)}`);
-      if (!(await page.evaluate((id) => localStorage.getItem(`bird.pfile.${id}/cctp.txt`), p?.id))) problems.push(`${name}: the file's words are not kept`);
+      // the words live in IndexedDB (keep.js « project:<id> »), never in localStorage
+      const keptWords = await page.evaluate(
+        (id) =>
+          new Promise((resolve) => {
+            const req = indexedDB.open("bird-files");
+            req.onsuccess = () => {
+              const get = req.result.transaction("files").objectStore("files").get(`project:${id}/doc/cctp.txt`);
+              get.onsuccess = () => resolve(get.result?.value?.content || "");
+              get.onerror = () => resolve("");
+            };
+            req.onerror = () => resolve("");
+          }),
+        p?.id,
+      );
+      if (!/30 jours/.test(keptWords)) problems.push(`${name}: the file's words are not kept in IndexedDB`);
+      if (await page.evaluate(() => Object.keys(localStorage).some((k) => k.startsWith("bird.pfile.")))) problems.push(`${name}: a project file in localStorage`);
       await page.waitForTimeout(300);
       await shot("page", page);
       await page.screenshot({ path: path.join(OUT, `projects-page-full-${name}.png`), fullPage: true });
