@@ -643,6 +643,13 @@ _NOTE = re.compile(r"\[(?!\^?\d{1,2}\])[^\[\]\n]{3,}\]|<[^<>\n]{2,40}>")
 
 
 def _clean(text: str) -> str:
+    from . import placeholders
+
+    # a field that is all one « <…> »: the net decides (placeholders.unwrap). « <Grandes entreprises> », a card's
+    # name in chevrons (the owner's CSRD screenshot), keeps its words; « <étape> », a slot of the format, goes
+    s, what = placeholders.unwrap(text)
+    if what:
+        text = s
     return re.sub(r"\s{2,}", " ", _NOTE.sub(" ", text)).strip(" :–—-")
 
 

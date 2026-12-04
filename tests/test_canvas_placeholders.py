@@ -337,3 +337,18 @@ def test_an_edit_turn_refreshes_the_sources_after_the_net_keeping_valid_markers(
     src = (ROOT / "birds/web/canvas_web.py").read_text(encoding="utf-8")
     at = src.index("placeholders.clean(doc, repairs)  # an edit")
     assert at < src.index("citations.refresh(doc, p.base)", at)
+
+
+def test_the_writing_pass_keeps_a_card_name_in_chevrons():
+    """progressive.scrub ran before the net and dropped « <Grandes entreprises> » whole (a 2-40 character « <…> »
+    was a note): the card lost its name and showed a plain dot. The net decides now, the same in both passes."""
+    from birds.canvas import progressive
+
+    block = {"id": "b1", "title": "Qui est concerné", "parts": [{"t": "cards", "items": [
+        {"title": "<Grandes entreprises>", "text": "plus de 250 salariés [1]"},
+        {"title": "<étape>", "text": "<ce qu'on y fait>"},
+        {"title": "Pays tiers", "text": "à partir de 2028 <date> [2]"}]}]}  # fmt: skip
+    progressive.scrub(block)
+    items = block["parts"][0]["items"]
+    assert items == [{"title": "Grandes entreprises", "text": "plus de 250 salariés [1]"},
+                     {"title": "Pays tiers", "text": "à partir de 2028 [2]"}]  # fmt: skip
