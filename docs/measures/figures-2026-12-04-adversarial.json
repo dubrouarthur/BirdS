@@ -1,0 +1,16 @@
+{
+ "set": "adversarial (made-up figures next to 10 to 80 random values, seed 20261204)",
+ "cases": 1189,
+ "false_green": 0.0008,
+ "false_computed": 0.0008,
+ "by_layout": {
+  "lines": 0.0,
+  "oneline": 0.0042,
+  "page": 0.0,
+  "pct": 0.0,
+  "table": 0.0
+ },
+ "seconds": 37.4,
+ "gate": 0.01,
+ "passes_gate": true
+}

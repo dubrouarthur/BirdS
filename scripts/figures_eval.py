@@ -10,9 +10,10 @@ scenario's evidence, and this script scores the result.
     unmatched   of the figures checked, the share marked « non vérifié »
     false_alarm of the figures really backed, the share marked « non vérifié » (the anxious badge)
 
-Launch gate: precision >= 98 %. Run:
+Launch gate: precision >= 98 % on the annotated sets, and at most 1 % of made-up figures shown green on the
+adversarial set (random results of 10 to 80 values, --set adversarial). Run:
 
-    .venv/bin/python scripts/figures_eval.py [--json docs/measures/figures-YYYY-MM-DD.json] [-v]
+    .venv/bin/python scripts/figures_eval.py [--set annotated|holdout|holdout2|adversarial] [--json …] [-v]
 """
 
 from __future__ import annotations
@@ -144,6 +145,89 @@ def score(verbose: bool = False, name: str = "annotated", before: bool = False) 
     return out
 
 
+# ------------------------------------------------------------------ the adversarial set
+
+ADV_GATE = 0.01  # at most 1 % of made-up figures shown green next to large results
+ADV_SEED = 20261204
+
+
+def _fr(v: float, dec: int) -> str:
+    s = f"{v:,.{dec}f}" if dec else f"{round(v):,}"
+    return s.replace(",", "\u202f").replace(".", ",")
+
+
+def adversarial_cases(n_per: int = 60) -> list[tuple[str, str, list[F.Evidence], float]]:
+    """Made-up figures next to large results (the review of 04/12/2026): lists, one-line lists, tables and percentage
+    lines of 10 to 80 random values, an answer sentence with one figure found nowhere, with and without a word
+    shared with every line. Fixed seed: the same set every run. Returns (layout, answer, evidence, invented)."""
+    import random
+
+    rng = random.Random(ADV_SEED)
+    out = []
+    layouts = ("lines", "oneline", "table", "pct", "page")
+    for layout in layouts:
+        for size in (10, 20, 40, 80):
+            for k in range(n_per):
+                shared = k % 2 == 1
+                if layout == "pct":
+                    vals = [round(rng.uniform(1, 60), 1) for _ in range(size)]
+                    text = "\n".join(f"Ligne {i} : {_fr(v, 1)} %" for i, v in enumerate(vals))
+                    inv = round(rng.uniform(1, 60), 1)
+                    if inv in vals:
+                        continue
+                    ans = (f"Le taux de la ligne observée est de {_fr(inv, 1)} %." if shared else
+                           f"Le taux observé est de {_fr(inv, 1)} %.")  # fmt: skip
+                else:
+                    dec = 2 if k % 3 == 0 else 0
+                    vals = [round(rng.uniform(100, 9999), dec) for _ in range(size)]
+                    if layout == "lines":
+                        text = "\n".join(f"Facture {i} : {_fr(v, dec)} €" for i, v in enumerate(vals))
+                    elif layout == "oneline":
+                        text = "Ventes : " + " ; ".join(f"{_fr(v, dec)} €" for v in vals)
+                    elif layout == "table":
+                        half = size // 2
+                        text = "| Poste | 2025 | 2024 |\n|---|---|---|\n" + "\n".join(
+                            f"| Poste {i} | {_fr(vals[i], dec)} € | {_fr(vals[half + i], dec)} € |" for i in range(half))
+                    else:
+                        text = " ".join(f"Le magasin {i} a vendu pour {_fr(v, dec)} € en novembre." for i, v in
+                                        enumerate(vals))  # fmt: skip
+                    inv = round(rng.uniform(100, 19999), dec)
+                    if inv in vals:
+                        continue
+                    word = {"lines": "factures", "oneline": "ventes", "table": "postes", "page": "magasins"}[layout]
+                    ans = (f"Le montant des {word} retenu est de {_fr(inv, dec)} €." if shared else
+                           f"Le montant dû est de {_fr(inv, dec)} €.")  # fmt: skip
+                out.append((layout, ans, [F.Evidence(text, origin="tool", label="Résultat")], inv))
+    return out
+
+
+def adversarial(verbose: bool = False) -> dict:
+    """The false-green rate of made-up figures next to large results: the share marked found or computed."""
+    import time
+
+    rows = []
+    t0 = time.monotonic()
+    for layout, ans, ev, _inv in adversarial_cases():
+        rep = F.reconcile(ans, ev, "fr", today=date(2026, 12, 4))
+        st = rep["items"][0]["status"] if rep["items"] else "missed"
+        rows.append((layout, st, ans, rep["items"][0].get("formula", "") if rep["items"] else ""))
+        if verbose and st in ("found", "computed"):
+            print(f"  adversarial {layout:<8} {st:<9} {ans} {rows[-1][3]}")
+    green = [r for r in rows if r[1] in ("found", "computed")]
+    out = {
+        "set": f"adversarial (made-up figures next to 10 to 80 random values, seed {ADV_SEED})",
+        "cases": len(rows),
+        "false_green": round(len(green) / len(rows), 4),
+        "false_computed": round(sum(1 for r in green if r[1] == "computed") / len(rows), 4),
+        "by_layout": {k: round(sum(1 for r in green if r[0] == k) / max(1, sum(1 for r in rows if r[0] == k)), 4)
+                      for k in sorted({r[0] for r in rows})},  # fmt: skip
+        "seconds": round(time.monotonic() - t0, 1),
+        "gate": ADV_GATE,
+    }
+    out["passes_gate"] = out["false_green"] <= ADV_GATE
+    return out
+
+
 def _ratio(a: list, b: list) -> float | None:
     return round(len(a) / len(b), 4) if b else None
 
@@ -152,9 +236,16 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--json", help="write the scores to this file")
     ap.add_argument("-v", "--verbose", action="store_true", help="print every miss, false green and noise")
-    ap.add_argument("--set", default="annotated", choices=sorted(SETS))
+    ap.add_argument("--set", default="annotated", choices=[*sorted(SETS), "adversarial"])
     ap.add_argument("--before", action="store_true", help="score the exact-value check the harness had before")
     a = ap.parse_args()
+    if a.set == "adversarial":
+        out = adversarial(a.verbose)
+        for k, v in out.items():
+            print(f"{k}: {v}")
+        if a.json:
+            Path(a.json).write_text(json.dumps(out, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        return 0
     out = score(a.verbose, a.set, a.before)
     for k, v in out.items():
         if k != "wrong_green":

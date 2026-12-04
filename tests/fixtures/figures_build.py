@@ -53,6 +53,20 @@ TURNS = [
         "| B — Menuiserie Brière | 3 950 € | 4 740 € |\n\nAttention : le devis B ne comprend pas la pose, comptez "
         "environ 600 € de plus. Le devis A annonce une livraison le 15 janvier 2027 ; l'atelier existe depuis 1998.",
     },
+    {
+        # English, and a figure whose digits first appear in a reference the server skips (« Section 1500 »): the
+        # page must underline the rent, not the section number (review of 04/12/2026)
+        "lang": "en",
+        "ask": "What does the lease say about the rent?",
+        "steps": [{"tool": "read_file", "arguments": {"path": "lease.pdf"}, "summary": "1 page read"}],
+        "evidence": [
+            {"origin": "file", "label": "lease.pdf", "tool": "read_file", "text":
+             "[page 1]\nResidential lease — Flat 4B\nMonthly rent: 1500\nSecurity deposit: 3000\nTerm: 12 months from "
+             "01/02/2027"},
+        ],
+        "answer": "Section 1500 of the housing code does not apply here. The monthly rent is 1500 and the security "
+        "deposit 3000, as in the lease; utilities add about 120 a month.",
+    },
 ]
 
 
@@ -61,7 +75,7 @@ def main() -> int:
     for k, scn in enumerate(TURNS):
         ev = [F.Evidence(e["text"], origin=e["origin"], label=e["label"], tool=e["tool"], source=e.get("source"),
                          license=e.get("license")) for e in scn["evidence"]]  # fmt: skip
-        report = F.reconcile(scn["answer"], ev, "fr", today=TODAY)
+        report = F.reconcile(scn["answer"], ev, scn.get("lang", "fr"), today=TODAY)
         report["v"] = 1
         turns.append({"role": "user", "content": scn["ask"]})
         turns.append({
@@ -75,6 +89,7 @@ def main() -> int:
                        "images": [], "charts": [], "web_images": [], "code_checks": [], "widgets": [], "fallback": "",
                        "canvas": None, "reflexion": None, "figures": report},  # fmt: skip
             "_evidence": scn["evidence"],
+            "_lang": scn.get("lang", "fr"),
         })
     OUT.write_text(json.dumps({"title": "Prix et devis", "today": TODAY.isoformat(), "turns": turns},
                               ensure_ascii=False, indent=1) + "\n", encoding="utf-8")  # fmt: skip

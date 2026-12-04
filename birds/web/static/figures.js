@@ -6,14 +6,13 @@
 // Space opens the origin, Escape closes it.
 import { h, t } from "./core.js";
 import { safeUrl } from "./markdown.js";
-import { GREEN, ariaOf, figureChips, figureCounts, figureGroups, locate, whereOf } from "./figures-data.js";
+import { GREEN, ariaOf, figureChips, figureCounts, figureGroups, locate, omittedOf, underlined, whereOf } from "./figures-data.js";
 
 const SKIP = "pre, code, a, sup, .md-math, .katex, .fig-mark, .code-block, button, [data-no-figures]";
 const ICON = {
   shield:
     '<path d="M10 3l6 2.2v4.3c0 3.6-2.4 6.3-6 7.5-3.6-1.2-6-3.9-6-7.5V5.2z"/><path d="M7.5 10l1.8 1.8 3.2-3.6"/>',
   chevron: '<path d="M6 8l4 4 4-4"/>',
-  quote: '<path d="M5 6.5h4v4H6.5c0 1.6.6 2.6 2 3M11 6.5h4v4h-2.5c0 1.6.6 2.6 2 3"/>',
 };
 const svg = (paths) => {
   const wrap = document.createElement("span");
@@ -38,7 +37,9 @@ export function markFigures(md, turn) {
     nodes.push({ node: n, at: text.length });
     text += `${n.data}\n`; // a break between nodes: a table cell never runs into the next one (« Loire4 280 € »)
   }
-  const spots = locate(text, fig.items);
+  // every figure is placed on the occurrence the server read (« l'article 1500 » is not « un loyer de 1500 € »);
+  // the years Bird found are not underlined (clutter), the card lists them
+  const spots = locate(text, fig.items, turn.answer.content || "").filter((s) => underlined(fig.items[s.i]));
   let marked = 0;
   // from the last to the first: splitting a text node keeps the offsets of the figures before it right
   for (const spot of spots.reverse()) {
@@ -75,6 +76,7 @@ function closePop(refocus = false) {
   const { el, mark } = pop;
   mark.setAttribute("aria-expanded", "false");
   mark.removeAttribute("aria-controls");
+  mark.removeAttribute("aria-describedby");
   el.remove();
   pop = null;
   if (refocus) mark.focus();
@@ -109,25 +111,26 @@ export function originBody(item) {
   const where = whereOf(item, t);
   return [
     where && h("p", { class: "fig-where", text: where }),
-    item.line &&
-      h("blockquote", { class: "vc-line fig-line" }, svg(ICON.quote), h("span", { text: item.line })),
+    item.line && h("blockquote", { class: "vc-line fig-line" }, h("span", { text: item.line })),
     item.formula && h("p", { class: "fig-formula" }, h("span", { class: "fig-ref-k", text: t("fig.formula") }), h("code", { text: item.formula })),
-    item.status === "unverified" && h("p", { class: "fig-why", text: t("fig.why.unverified") }),
+    item.status === "unverified" && h("p", { class: "fig-why", text: t(item.note === "arith" ? "fig.why.arith" : "fig.why.unverified") }),
     item.status === "known" && h("p", { class: "fig-why", text: t("fig.why.known") }),
     link(item.source, "fig.source"),
     link(item.license, "fig.license"),
   ];
 }
 
-function openPop(mark, turn) {
+function openPop(mark, turn, byKeyboard = false) {
   const item = turn?.answer?.figures?.items?.[Number(mark.dataset.fig)];
   if (!item) return;
   if (pop?.mark === mark) return;
   closePop();
   const id = `figpop-${turn.id || "t"}-${mark.dataset.fig}`;
+  // a dialog that takes the focus when opened from the keyboard (its origin is read out, its links reachable by Tab);
+  // the mark is also described by it, for a reader that stays on the mark
   const el = h(
     "div",
-    { class: `fig-pop is-${item.status}`, id, role: "dialog", "aria-label": ariaOf(item, t) },
+    { class: `fig-pop is-${item.status}`, id, role: "dialog", "aria-label": ariaOf(item, t), tabindex: "-1" },
     h(
       "p",
       { class: "fig-pop-head" },
@@ -147,7 +150,9 @@ function openPop(mark, turn) {
   place(el, mark);
   mark.setAttribute("aria-expanded", "true");
   mark.setAttribute("aria-controls", id);
+  mark.setAttribute("aria-describedby", id);
   pop = { el, mark };
+  if (byKeyboard) el.focus({ preventScroll: true });
 }
 
 /** Wires one answer's marks: click or Enter opens the origin, arrows move between figures (roving tabindex). */
@@ -161,7 +166,7 @@ export function wireFigures(md, turn) {
     if (!mark) return;
     e.preventDefault();
     if (pop?.mark === mark) closePop();
-    else openPop(mark, md.figTurn);
+    else openPop(mark, md.figTurn, e.detail === 0); // detail 0: Enter or Space, not a pointer
   });
   md.addEventListener("keydown", (e) => {
     const mark = e.target.closest?.(".fig-mark");
@@ -237,6 +242,7 @@ export function renderFigures(turn, onSuggest) {
     c.known > 0 && h("span", { class: "vc-count" }, h("b", { class: "num", text: String(c.known) }), ` ${t("fig.count.known", { n: c.known })}`),
   ];
   const chips = onSuggest ? figureChips(fig, t) : [];
+  const omitted = omittedOf(fig);
   const box = h(
     "details",
     { class: `vc fig-card${all ? " is-all" : " is-some"}`, "data-figures": "", open: turn.ui.figOpen || null },
@@ -268,26 +274,32 @@ export function renderFigures(turn, onSuggest) {
           h("ol", { class: "vc-list" }, list.map(row)),
         ),
       ),
-      chips.length > 0 &&
-        h(
-          "div",
-          { class: "chips-row fig-chips", role: "group", "aria-label": t("fig.chips") },
-          chips.map((it) =>
-            h(
-              "button",
-              { class: `mchip mchip-fig-${it.kind}`, type: "button", "data-act": `fig-${it.kind}`, title: it.prompt, onclick: () => onSuggest(it.prompt) },
-              h("span", { class: "mchip-arrow", "aria-hidden": "true" }, "↳"),
-              h("span", { class: "mchip-text" }, it.label),
-            ),
-          ),
-        ),
+      omitted > 0 && h("p", { class: "vc-foot fig-omitted", "data-fig-omitted": String(omitted), text: t("fig.omitted", { n: omitted }) }),
       h("p", { class: "vc-foot", text: t("fig.foot") }),
     ),
   );
   box.addEventListener("toggle", () => {
     turn.ui.figOpen = box.open;
   });
-  return box;
+  if (!chips.length) return box;
+  // the next steps for the figures not verified show under the card, open or closed: no need to open it to act
+  return h(
+    "div",
+    { class: "fig-wrap" },
+    box,
+    h(
+      "div",
+      { class: "chips-row fig-chips", role: "group", "aria-label": t("fig.chips") },
+      chips.map((it) =>
+        h(
+          "button",
+          { class: `mchip mchip-fig-${it.kind}`, type: "button", "data-act": `fig-${it.kind}`, title: it.prompt, onclick: () => onSuggest(it.prompt) },
+          h("span", { class: "mchip-arrow", "aria-hidden": "true" }, "↳"),
+          h("span", { class: "mchip-text" }, it.label),
+        ),
+      ),
+    ),
+  );
 }
 
 export { GREEN };

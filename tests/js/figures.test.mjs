@@ -12,7 +12,10 @@ import {
   figureChips,
   figureCounts,
   figureGroups,
+  flat,
   locate,
+  omittedOf,
+  underlined,
   whereOf,
 } from "../../birds/web/static/figures-data.js";
 
@@ -86,6 +89,32 @@ test("each figure is placed in the painted answer, whatever the spaces, in order
   const two = locate("Le prix est de 10 € puis 20 €.", [{ raw: "15 €" }, { raw: "20 €" }]);
   assert.equal(two.length, 1);
   assert.equal(two[0].i, 1);
+});
+
+test("a figure is placed on the occurrence the server read, not on the same digits in a reference before it", () => {
+  // review of 04/12/2026: « l'article 1500 » is skipped by the server, the « 1500 » of the rent is the claim
+  const source = "Voir l'[article 1500](https://ex.fr/1500) du code, puis l'article 1500 bis. Le loyer est de 1500 et la caution 800 €.";
+  // the painted text, as markFigures reads it: a link's words are never marked, so they are not in it
+  const text = flat("Voir l'\n du code, puis l'article 1500 bis. Le loyer est de 1500 et la caution 800 €.");
+  const at = source.lastIndexOf("1500");
+  const spots = locate(text, [{ raw: "1500", start: at }, { raw: "800 €", start: source.indexOf("800") }], source);
+  assert.equal(spots[0].start, text.lastIndexOf("1500"));
+  assert.equal(text.slice(spots[1].start, spots[1].end), "800 €");
+  // without the source (an older stored report), the first free occurrence, as before
+  assert.equal(locate(text, [{ raw: "1500" }])[0].start, text.indexOf("1500"));
+});
+
+test("years Bird found are listed but not underlined; a cut list says how many figures it left out", () => {
+  assert.equal(underlined({ kind: "year", status: "found" }), false);
+  assert.equal(underlined({ kind: "year", status: "known" }), false);
+  assert.equal(underlined({ kind: "year", status: "unverified" }), true);
+  assert.equal(underlined({ kind: "amount", status: "found" }), true);
+  const fig = cleanFigures({ ...REPORT, omitted: 40, items: [{ ...REPORT.items[2], note: "arith", end: 54 }] });
+  assert.equal(omittedOf(fig), 40);
+  assert.equal(fig.items[0].note, "arith");
+  assert.equal(fig.items[0].end, 54);
+  assert.equal(omittedOf(cleanFigures({ ...REPORT, omitted: "x" })), 0);
+  assert.equal(t("fig.omitted", { n: 40 }), "+ 40 autres chiffres non listés (réponse longue).");
 });
 
 test("the origin in words and what a screen reader hears", () => {

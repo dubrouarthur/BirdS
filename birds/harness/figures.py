@@ -22,8 +22,11 @@ Two public functions, deterministic, no model call:
 
 from __future__ import annotations
 
+import bisect
+import math
 import os
 import re
+import time
 from dataclasses import dataclass, field
 from datetime import date
 
@@ -45,6 +48,23 @@ def enabled() -> bool:
 
 # levels of Mode Réflexion where an unmatched figure is sent back to the model once (reflexion.LEVELS)
 REPAIR_LEVELS = ("faucon", "chouette", "albatros")
+
+
+def repair_enabled() -> bool:
+    """The repair turn (a figure found nowhere goes back to the model once) has its own flag, off by default: it
+    costs a generation and may take a right figure out, so it ships only once measured live (answer length, figures
+    removed wrongly). BIRD_FIGURES_REPAIR=on turns it on, for Faucon and above; the card and underlines do not
+    depend on it."""
+    return enabled() and os.environ.get("BIRD_FIGURES_REPAIR", "").strip().lower() in ("1", "on", "true", "yes")
+
+
+# bounds that keep the check fast whatever a turn holds (a pasted 120 000-character CSV, a 5 000-line file)
+_MAX_DIGITS = 24  # a « number » written with more digits is an identifier or noise
+EVIDENCE_CHARS = 40_000  # the text of one piece of evidence read (its head: where tools put what matters)
+FIGURES_CAP = 2_000  # figures read from one text
+ANSWER_CAP = 300  # figures of one answer checked
+OPS_PER_EVIDENCE = 60  # numbers of one result a derived value may be computed from
+TIME_BUDGET = 1.5  # seconds: past it, the report stops and says how many figures it left out
 
 # ------------------------------------------------------------------ patterns
 
@@ -89,7 +109,7 @@ _FIG = re.compile(
     rf"(?P<cur_before>[€$£]{_SP}?|(?:EUR|USD|GBP|CHF){_SP})?(?P<sign>(?<![\w.,])[-+−–](?=\d))?(?P<num>{_NUMBER})"
     rf"(?:{_SP}?(?P<scale>{_SCALE})(?![\w]))?"
     rf"(?:{_SP}?(?P<pct>{_PCT_AFTER})|{_SP}?(?P<cur>{_CUR_AFTER})|{_SP}(?P<pts>{_PTS_AFTER})|"
-    rf"{_SP}?(?P<unit>{_UNIT_AFTER}))?",
+    rf"{_SP}?(?P<unit>{_UNIT_AFTER})(?!['’]))?",
 )
 # words before a number that make it a reference, not a claim (« article 12 », « page 3 », « étape 4 », « n° 5 »)
 _REF_BEFORE = re.compile(
@@ -107,7 +127,7 @@ _URL = re.compile(r"https?://\S+|www\.\S+|\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b|\]\([
 _CODE = re.compile(r"```.*?(?:```|$)|`[^`\n]*`|\$\$.*?\$\$|\\\(.*?\\\)|\\\[.*?\\\]", re.S)
 _CITE = re.compile(r"\[\d{1,2}(?:\s*[,;–-]\s*\d{1,2})*\]|\^\d+")
 _LIST_NUM = re.compile(r"(?m)^[ \t>]*(?:#{1,6}[ \t]+)?\d{1,2}[.)](?=[ \t])")
-_VERSIONISH = re.compile(r"\d+\.\d+\.\d+")
+_VERSIONISH = re.compile(r"(?<![\d.])\d+\.\d+\.\d+")
 _TIMES_100 = re.compile(r"[×*x]\s?100(?=\s*\)?\s*=)")  # « … × 100 = 5,66 % »: the constant of a percentage
 _APPROX = re.compile(r"(?:\b(?:environ|approximativement|quelque|pr[èe]s\s+de|autour\s+de|de\s+l['’]ordre\s+de|"
                      r"about|around|approximately|roughly|nearly|almost|some)|~|≈)\s*[€$£]?\s*$", re.I)
@@ -130,6 +150,7 @@ class Figure:
     approx: bool = False  # « environ 3 300 », « about $3,300 »: rounded to its last significant digit
     ident: bool = False  # « 08412345 »: an identifier written with a leading zero
     labelled: bool = False  # « Taux : 22 », « | 22 | »: a value written after a label or in a table cell
+    alt_iso: str = ""  # « 12/04/2026 »: the other reading of a numeric date (day and month swapped)
 
     @property
     def scaled(self) -> tuple[float, ...]:
@@ -145,9 +166,12 @@ class Figure:
         return len(s)
 
 
-def _readings(num: str) -> tuple[float, int, tuple[float, ...]]:
-    """(main value, decimals written, every reading) of the digits of one number."""
+def _readings(num: str) -> tuple[float, int, tuple[float, ...]] | None:
+    """(main value, decimals written, every reading) of the digits of one number, or None when the digits are no
+    finite number (« 999…9 » written over hundreds of digits: an identifier or noise, never a claim to check)."""
     s = re.sub(_SP, "", num)
+    if len(re.sub(r"\D", "", s)) > _MAX_DIGITS:
+        return None
     cands: list[tuple[float, int]] = []
     if re.fullmatch(r"\d{1,3}(?:,\d{3})+(?:\.\d+)?", s):  # 1,284.37 (English) — or a French decimal « 1,284 »
         dec = s.split(".")[1] if "." in s else ""
@@ -162,6 +186,8 @@ def _readings(num: str) -> tuple[float, int, tuple[float, ...]]:
     else:
         dec = re.split(r"[.,]", s)[1] if re.search(r"[.,]", s) else ""
         cands.append((float(s.replace(",", ".")), len(dec)))
+    if not all(math.isfinite(v) for v, _ in cands):
+        return None
     main, decimals = cands[0]
     return main, decimals, tuple(dict.fromkeys(v for v, _ in cands))
 
@@ -214,29 +240,55 @@ def _masked(text: str) -> str:
     return "".join(out)
 
 
-def _dates(text: str, lang: str | None) -> list[Figure]:
+class _Taken:
+    """The spans already read as a figure: a bitmap, so a 160 kB text of numbers stays linear."""
+
+    def __init__(self, n: int) -> None:
+        self.bits = bytearray(n + 1)
+
+    def free(self, a: int, b: int) -> bool:
+        return not any(self.bits[a:b])
+
+    def take(self, a: int, b: int) -> None:
+        self.bits[a:b] = b"\x01" * (b - a)
+
+
+# what makes « N h » a clock time and not a duration (« à 14 h », « de 9 h à 18 h »; « 3 h de route » is a duration)
+_CLOCK_BEFORE = re.compile(r"(?:\b(?:[àa]|vers|d[èe]s|jusqu['’][àa]|avant|apr[èe]s|at|by|until|till|before|after|"
+                           r"ouvert|ouvre|ferme|opens?|closes?|rdv|rendez-vous|d[ée]part|arriv[ée]e|horaires?|"
+                           r"heure|time)|[-–—])\s*$", re.I)  # fmt: skip
+_CLOCK_RANGE_BEFORE = re.compile(r"\b(?:de|du|entre|from|between)\s*$", re.I)
+_CLOCK_RANGE_AFTER = re.compile(r"^\s*(?:[àa]|-|–|—|et|to|and)\s*\d{1,2}\s?h", re.I)
+
+
+def _clock(text: str, a: int, b: int) -> bool:
+    before = text[max(0, a - 24) : a]
+    if _CLOCK_BEFORE.search(before):
+        return True
+    return bool(_CLOCK_RANGE_BEFORE.search(before) and _CLOCK_RANGE_AFTER.match(text[b : b + 14]))
+
+
+def _dates(text: str, lang: str | None, taken: _Taken) -> list[Figure]:
     out: list[Figure] = []
-    taken: list[tuple[int, int]] = []
 
-    def free(a: int, b: int) -> bool:
-        return all(b <= x or a >= y for x, y in taken)
-
-    def add(m: re.Match, kind: str, iso: str) -> None:
-        if not iso or not free(m.start(), m.end()):
+    def add(m: re.Match, kind: str, iso: str, alt: str = "") -> None:
+        if not iso or not taken.free(m.start(), m.end()):
             return
-        taken.append((m.start(), m.end()))
-        out.append(Figure(m.group(0), m.start(), m.end(), kind, iso=iso))
+        taken.take(m.start(), m.end())
+        out.append(Figure(m.group(0), m.start(), m.end(), kind, iso=iso, alt_iso=alt))
 
     for m in _DATE_ISO.finditer(text):
         add(m, "date", _iso(int(m["y"]), int(m["m"]), int(m["d"])))
     for m in _DATE_NUM.finditer(text):
         a, b, y = int(m["a"]), int(m["b"]), _year(m["y"])
-        day, month = (b, a) if lang == "en" and a <= 12 and b > 12 else (a, b)
-        if lang == "en" and a <= 12 and b <= 31 and not (b <= 12):
-            day, month = b, a
+        # « 12/04/2026 »: 12 April in French, December 4 in English; when both read, the other one is kept too
+        day, month = (b, a) if lang == "en" and a <= 12 else (a, b)
         if not (1 <= month <= 12 and 1 <= day <= 31):
-            continue
-        add(m, "date", _iso(y, month, day))
+            day, month = month, day
+            if not (1 <= month <= 12 and 1 <= day <= 31):
+                continue
+        alt = _iso(y, day, month) if day <= 12 and day != month else ""
+        add(m, "date", _iso(y, month, day), alt)
     for rx in (_DATE_FR, _DATE_EN):
         for m in rx.finditer(text):
             mon = _MONTH_NUM.get(m["m"].lower())
@@ -250,25 +302,64 @@ def _dates(text: str, lang: str | None) -> list[Figure]:
             add(m, "month", _iso(int(m["y"]), mon, None))
     for m in _TIME.finditer(text):
         h, mm = int(m["h"]), int(m["mh"] or m["mc"] or 0)
-        raw = m.group(0)
-        if raw.lower().endswith("h") and not m["mh"]:
-            # « 14 h » / « 9h »: a time; « 24 h » or « 48 h » are durations, kept as quantities below
-            if h > 23:
+        if not (m["mh"] or m["mc"]):
+            # « 14 h » / « à 9h »: a clock time only with a clock word before it; « 3 h », « 2h de pause », « environ
+            # 4 h de route » are durations, read below as quantities
+            if h > 23 or not _clock(text, m.start(), m.end()):
                 continue
         add(m, "time", f"{h:02d}:{mm:02d}")
     return out
 
 
-def extract(text: str, lang: str | None = None, *, lenient: bool = False) -> list[Figure]:
-    """The figures of ``text`` in reading order. ``lenient`` (evidence): every number is kept, the small counts,
-    the references and the list numbers too (the answer's « 3 » may be the result's « 3 »)."""
+# what makes a bare four-digit number a year (« en 2024 », « depuis 1998 », « l'exercice 2025 », « (2019) »,
+# « de 2020 à 2024 »); without it « 1800 exposants » or « 1650 par mois » stay numbers, checked as such
+_YEAR_WORD = re.compile(
+    r"\b(?:en|depuis|d[èe]s|ann[ée]es?|an|exercice|saison|mill[ée]sime|cru|cuv[ée]e|rentr[ée]e|promotion|promo|"
+    r"[ée]dition|budget|bilan|rapport|recensement|fin|d[ée]but|courant|avant|apr[èe]s|jusqu['’]en|circa|"
+    r"in|since|until|till|by|before|after|during|years?|fiscal|fy|class\s+of|census|report|edition|season|"
+    r"vintage|early|late|mid|[TQSH][1-4])\s*$",
+    re.I,
+)  # fmt: skip
+_YEAR_START = re.compile(r"(?:^|\n)[ \t>]*(?:[-*•][ \t]+)?(?:\*\*)?$|[(\[]\s*$")
+_RANGE_LINK = re.compile(r"^\s*(?:[-–—]|[àa]|au|et|to|and)\s*$", re.I)
+_DE_BEFORE = re.compile(r"\b(?:de|du|entre|from|between)\s*$", re.I)
+_YEAR_RANGE_AFTER = re.compile(r"^\s*(?:[-–—]|[àa]|au|et|to|and)\s*(?:1[5-9]|20)\d\d\b(?!\s+[^\W\d_]{4,})",
+                               re.I)  # fmt: skip
+
+
+def _is_year(text: str, a: int, b: int, prev_year_end: int) -> bool:
+    before, after = text[max(0, a - 24) : a], text[b : b + 24]
+    if prev_year_end >= 0 and a - prev_year_end <= 6 and _RANGE_LINK.match(text[prev_year_end:a]):
+        return True  # the end of « 2020-2024 », « de 2020 à 2024 »
+    if _DE_BEFORE.search(before):
+        # « de 2020 à 2024 », « la Révolution de 1789 », never « de 1650 par mois »
+        return bool(_YEAR_RANGE_AFTER.match(after) or _HISTORY.search(text[max(0, a - 60) : a]))
+    if _YEAR_WORD.search(before):
+        return True
+    if _YEAR_START.search(text[max(0, a - 12) : a]):
+        return not re.match(r"\s*[^\W\d_]", after) or bool(re.match(r"\s*[-–—:,]", after))  # « 2024 : … », « (2019) »
+    if re.search(r"\|\s*$", before) and re.match(r"\s*\|", after):
+        # a table cell: a year when the row is the header or it is the row's first cell (« | 2024 | 1,2 M€ | »)
+        line_start = text.rfind("\n", 0, a) + 1
+        line_end = text.find("\n", b)
+        nxt = text[line_end + 1 : line_end + 80] if line_end >= 0 else ""
+        return text.count("|", line_start, a) <= 1 or bool(re.match(r"\s*\|?\s*:?-{3,}", nxt))
+    return False
+
+
+def extract(text: str, lang: str | None = None, *, lenient: bool = False, cap: int = FIGURES_CAP) -> list[Figure]:
+    """The figures of ``text`` in reading order (the first ``cap``). ``lenient`` (evidence): every number is kept,
+    the small counts, the references and the list numbers too (the answer's « 3 » may be the result's « 3 »)."""
     src = str(text or "")
     masked = src if lenient else _masked(src)
-    found = _dates(masked, lang)
-    taken = [(f.start, f.end) for f in found]
+    taken = _Taken(len(masked))
+    found = _dates(masked, lang, taken)
+    last_year = -1
     for m in _FIG.finditer(masked):
+        if len(found) >= cap:
+            break
         a, b = m.start("num"), m.end()
-        if any(not (b <= x or a >= y) for x, y in taken):
+        if not taken.free(a, b):
             continue
         num = m["num"]
         before = masked[max(0, a - 1) : a]
@@ -282,7 +373,10 @@ def extract(text: str, lang: str | None = None, *, lenient: bool = False) -> lis
                 continue  # 24/7, 3/4, 12/12
             if _REF_BEFORE.search(masked[max(0, a - 22) : a]):
                 continue  # article 12, page 3, étape 4
-        main, decimals, readings = _readings(num)
+        parsed = _readings(num)
+        if parsed is None:
+            continue
+        main, decimals, readings = parsed
         scale = _scale_of(m["scale"])
         unit = (m["pct"] and "%") or (m["pts"] and "pts") or (m["cur"] or (m["cur_before"] or "").strip()) or \
             (m["unit"] or "")  # fmt: skip
@@ -301,9 +395,11 @@ def extract(text: str, lang: str | None = None, *, lenient: bool = False) -> lis
         sign = -1.0 if m["sign"] and m["sign"] in "-−–" else 1.0
         if not lenient and kind == "number" and not m["scale"]:
             whole = float(main).is_integer() and decimals == 0
-            if whole and re.fullmatch(r"(?:1[5-9]|20)\d\d", num):
+            if whole and re.fullmatch(r"(?:1[5-9]|20)\d\d", num) and not m["sign"] and \
+                    _is_year(masked, a, m.end("num"), last_year):  # fmt: skip
                 found.append(Figure(raw, start, raw_end, "year", value=main, iso=num, readings=(main,)))
-                taken.append((start, raw_end))
+                taken.take(start, raw_end)
+                last_year = m.end("num")
                 continue
             if whole and main < 13 and not m["sign"]:
                 continue  # « 3 devis », « 2 options »: counts, not claims (« -1 », « +4 » are values)
@@ -314,9 +410,9 @@ def extract(text: str, lang: str | None = None, *, lenient: bool = False) -> lis
         found.append(Figure(raw, start, raw_end, kind, value=sign * main, scale=scale, decimals=decimals, unit=unit,
                             readings=tuple(sign * r for r in readings), approx=approx, ident=ident,
                             labelled=labelled))  # fmt: skip
-        taken.append((start, raw_end))
+        taken.take(start, raw_end)
     found.sort(key=lambda f: f.start)
-    return found
+    return found[:cap]
 
 
 # ------------------------------------------------------------------ evidence
@@ -340,8 +436,9 @@ class Evidence:
     _figs: list[Figure] | None = field(default=None, repr=False)
 
     def figures(self) -> list[Figure]:
+        """The figures of the evidence's head (EVIDENCE_CHARS, FIGURES_CAP): what a tool puts first is what counts."""
         if self._figs is None:
-            self._figs = extract(self.text, lenient=True)
+            self._figs = extract(self.text[:EVIDENCE_CHARS], lenient=True)
         return self._figs
 
 
@@ -422,6 +519,8 @@ def _direct(a: Figure, e: Figure) -> str:
     """« exact », « rounded » (the evidence's number rounded as the answer writes it) or "" (no match)."""
     if e.value is None or a.value is None or not _compatible(a, e):
         return ""
+    if _family(a) and not _family(e) and not (e.labelled or e.decimals > 0 or abs(e.value * e.scale) >= 100):
+        return ""  # « 13,0 % » or « 13 € » is not the « 13 » of « Ligne 13 »: a bare small number names, it is no value
     weak = a.digits <= 2  # « 2 % », « 15 »: a short figure needs more than a chance number to match
     for av in a.readings:
         tol = _tolerance(a) if av == a.value else 0.5 * 10 ** (-a.decimals)
@@ -444,9 +543,15 @@ def _direct(a: Figure, e: Figure) -> str:
     return ""
 
 
+# words that say nothing of what a figure is about: units, periods and grammar (« 3 200 € par mois » and « 3 200 €
+# par mois » share « mois », not a subject)
 _STOP = frozenset("avec pour dans plus sont cette votre vous nous elle elles leur leurs mais donc ainsi soit "
                   "environ entre depuis apres avant sous chez tout tous toute toutes comme aussi from with that this "
-                  "about around which their there have will your than into over were been more less".split())
+                  "about around which their there have will your than into over were been more less "
+                  "euro euros dollar dollars livres mois jour jours heure heures minute minutes semaine semaines "
+                  "annee annees month months year years days hours week weeks soit sera seront etait serait "
+                  "fait font faire cela ceci celui celle would could should being millier milliers million "
+                  "millions milliard milliards thousand thousands billion billions".split())  # fmt: skip
 
 
 def _fold(s: str) -> str:
@@ -457,20 +562,33 @@ def _fold(s: str) -> str:
 
 def _words(s: str) -> set[str]:
     """The content words of a sentence, folded and cut to five letters (« péages » and « péage » meet; « pass »
-    and « passed » too, compared as prefixes)."""
-    return {w[:5] for w in re.findall(r"[a-z]{4,}", _fold(s)) if w not in _STOP}
+    and « passed » too, compared as prefixes), and its acronyms (« TTC », « HT », « TVA »)."""
+    return {w[:5] for w in re.findall(r"[a-z]{4,}", _fold(s)) if w not in _STOP} | {
+        "#" + w.lower() for w in re.findall(r"\b[A-Z]{2,5}\b", s)}
+
+
+def _overlap(mine: set[str], theirs: set[str]) -> bool:
+    return any(x == y or (x[0] != "#" and y[0] != "#" and (x.startswith(y) or y.startswith(x)))
+               for x in mine for y in theirs)  # fmt: skip
 
 
 def _same_subject(answer: str, a: Figure, ev: Evidence, e: Figure) -> bool:
     """The sentence of the answer and the line of the evidence share a content word: a short rounded figure
-    (« environ 33 € ») is taken for the result's 33,40 € only when both speak of the same thing (« péages »)."""
-    mine, theirs = _words(_line_of(answer, a.start)), _words(_line_of(ev.text, e.start))
-    return any(x.startswith(y) or y.startswith(x) for x in mine for y in theirs)
+    (« environ 33 € ») is taken for the result's 33,40 € only when both speak of the same thing (« péages »). A short
+    message of the person counts as one line (« Charges 2024 / 2025 … Total | 58 650 | 62 580 »)."""
+    theirs = _words(_line_of(ev.text, e.start))
+    if ev.origin in ("request", "conversation") and len(ev.text) <= 600:
+        theirs |= _words(ev.text)
+    return _overlap(_words(_line_of(answer, a.start)), theirs)
 
 
 def _labelled(e: Figure) -> bool:
     """A bare number of the evidence that stands as a value (« taux : 22 », a table cell), not a list number."""
     return e.digits >= 3 or e.decimals > 0 or e.labelled
+
+
+def _flat_raw(s: str) -> str:
+    return re.sub(r"\s+", " ", re.sub(_SP, " ", s)).strip().lower()
 
 
 def _date_match(a: Figure, e: Figure) -> bool:
@@ -479,6 +597,8 @@ def _date_match(a: Figure, e: Figure) -> bool:
     if a.kind == e.kind and a.iso == e.iso:
         return True
     if a.kind == "date" and e.kind == "date":
+        if _flat_raw(a.raw) == _flat_raw(e.raw):
+            return True  # « 12/04/2026 » written the same in an English answer and a result read day first
         return (a.iso.startswith("--") and e.iso.endswith(a.iso[1:])) or (
             e.iso.startswith("--") and a.iso.endswith(e.iso[1:]))  # fmt: skip
     if a.kind == "month" and e.kind == "date":
@@ -498,6 +618,73 @@ def _fmt(v: float, lang: str = "fr") -> str:
     return s.replace(",", " ").replace(".", ",")
 
 
+_DATEISH = ("date", "month", "year", "time")
+
+
+class _Index:
+    """The figures of the evidence, by value and by date: an answer figure is compared with the few numbers it may
+    match, never with every number of a 5 000-line file."""
+
+    def __init__(self, evidence: list[Evidence], order: list[int]) -> None:
+        nums: list[tuple[float, int, int]] = []
+        self.dates: dict[str, list[tuple[int, int]]] = {}
+        for r, i in enumerate(order):
+            for j, e in enumerate(evidence[i].figures()):
+                if e.kind in _DATEISH:
+                    keys = []
+                    if e.iso[:4].isdigit():
+                        keys.append("y:" + e.iso[:4])
+                    if e.kind == "date":
+                        keys += ["md:" + e.iso[-5:], "raw:" + _flat_raw(e.raw)]
+                    if e.kind == "time":
+                        keys.append("t:" + e.iso)
+                    for k in keys:
+                        self.dates.setdefault(k, []).append((r, j))
+                    continue
+                if e.value is None:
+                    continue
+                for ev in e.readings:
+                    keys = {abs(ev), abs(ev * e.scale)}
+                    if e.kind == "number" and 0 < abs(ev) <= 1.5 and e.decimals >= 2:
+                        keys.add(abs(ev) * 100)
+                    for k in keys:
+                        nums.append((k, r, j))
+        nums.sort()
+        self.keys = [k for k, _, _ in nums]
+        self.nums = nums
+
+    def near(self, f: Figure) -> list[tuple[int, int]]:
+        out: set[tuple[int, int]] = set()
+        if f.kind in _DATEISH:
+            keys = []
+            if f.kind == "time":
+                keys.append("t:" + f.iso)
+            elif f.kind == "date":
+                keys += ["md:" + f.iso[-5:], "raw:" + _flat_raw(f.raw)]
+                if f.iso[:4].isdigit():
+                    keys.append("y:" + f.iso[:4])
+            elif f.iso[:4].isdigit():
+                keys.append("y:" + f.iso[:4])
+            for k in keys:
+                out.update(self.dates.get(k, ()))
+            if f.kind == "year" and f.value is not None:
+                out.update(self._around(f.value, 0.0))
+            return sorted(out)
+        if f.value is None:
+            return []
+        tol = max(_tolerance(f), 0.5 * 10 ** (-f.decimals))
+        for av in f.readings:
+            out.update(self._around(abs(av), tol))
+            if f.scale != 1:
+                out.update(self._around(abs(av * f.scale), tol * f.scale))
+        return sorted(out)
+
+    def _around(self, x: float, tol: float) -> list[tuple[int, int]]:
+        eps = tol + 1e-9 * max(1.0, x)
+        a, b = bisect.bisect_left(self.keys, x - eps), bisect.bisect_right(self.keys, x + eps)
+        return [(r, j) for _, r, j in self.nums[a : min(b, a + 400)]]
+
+
 @dataclass
 class _Op:
     """A number of the evidence a derived value may come from."""
@@ -510,7 +697,10 @@ class _Op:
     cut: bool  # on a line that names a discount or a fall (a rate applied downwards)
     rate: bool  # a percentage on a line that names a rate (TVA, taux, remise, commission)
     sentence: int  # the sentence or line it is written in
+    line: int  # its line
     column: int = -1  # its column in a table written « a | b | c » (-1: not in a table)
+    words: frozenset = frozenset()  # the content words of its line (and of its column's header)
+    own: frozenset = frozenset()  # the content words of its own segment (« production nucléaire : 45 120 MW »)
 
 
 _TOTAL_LINE = re.compile(r"\b(?:sous[- ]?total|total|totaux|ensemble|cumul|sum|subtotal|grand\s+total|"
@@ -527,141 +717,287 @@ _CUT_LINE = re.compile(r"\b(?:remise|r[ée]duction|rabais|ristourne|baisse|solde
 def _operand(f: Figure) -> bool:
     """A number worth computing from: a unit, three significant digits or decimals; never an identifier, a date or
     a small bare count (« 5 », « (60) », « 12 rue »)."""
-    if f.value is None or f.ident or f.kind in ("date", "month", "year", "time"):
+    if f.value is None or f.ident or f.kind in _DATEISH:
         return False
+    if f.kind == "number" and re.fullmatch(r"(?:1[5-9]|20)\d\d", f.raw):
+        return False  # « 2022 » written bare, without a thousands space: a year far more often than a value
     return bool(_family(f)) or abs(f.value * f.scale) >= 100 or f.decimals > 0
 
 
 def _line_of(text: str, pos: int) -> str:
-    a = max(text.rfind("\n", 0, pos), text.rfind(";", 0, pos), text.rfind(". ", 0, pos)) + 1
-    ends = [i for i in (text.find("\n", pos), text.find(";", pos)) if i >= 0]
-    return text[a : min(ends) if ends else len(text)]
+    lo = max(0, pos - 400)
+    a = max(text.rfind("\n", lo, pos), text.rfind(";", lo, pos), text.rfind(". ", lo, pos), lo - 1) + 1
+    ends = [i for i in (text.find("\n", pos, pos + 400), text.find(";", pos, pos + 400)) if i >= 0]
+    return text[a : min(ends) if ends else min(len(text), pos + 400)]
 
 
-def _ops(evidence: list[Evidence], cap: int = 80) -> list[_Op]:
+def _full_line(text: str, pos: int) -> tuple[int, int]:
+    a = text.rfind("\n", max(0, pos - 600), pos) + 1 or max(0, pos - 600)
+    b = text.find("\n", pos, pos + 600)
+    return a, (b if b >= 0 else min(len(text), pos + 600))
+
+
+def _ops(evidence: list[Evidence], per_ev: int = OPS_PER_EVIDENCE) -> list[_Op]:
+    """The operands of each result, at most ``per_ev`` per result: a long page never crowds out a short card."""
     out: list[_Op] = []
-    seen = set()
     for i, ev in enumerate(evidence):
+        text = ev.text[:EVIDENCE_CHARS]
         figs = [f for f in ev.figures() if _operand(f)]
         if not figs:
             continue
+        ends = [m.start() for m in _SENTENCE_END.finditer(text)]
+        lines = [m.start() for m in re.finditer("\n", text)]
         top = max(abs(f.value * f.scale) for f in figs)
+        seen = set()
+        n = 0
         for f in figs:
             v = f.value * f.scale
-            key = (round(v, 6), _family(f), i)
+            key = (round(v, 6), _family(f))
             if v == 0 or key in seen:
                 continue
             seen.add(key)
-            line = _line_of(ev.text, f.start)
-            out.append(_Op(f, i, v, _family(f), abs(v) == top or bool(_TOTAL_LINE.search(line)),
-                           bool(_CUT_LINE.search(line)), bool(_RATE_LINE.search(line)),
-                           len(_SENTENCE_END.findall(ev.text, 0, f.start)), _column(ev.text, f.start)))  # fmt: skip
-            if len(out) >= cap:
-                return out
+            a, b = _full_line(text, f.start)
+            line = text[a:b]
+            col = text.count("|", a, f.start) if "|" in line else -1
+            words = _words(line)
+            if col >= 0:
+                words |= _words(_header_cell(text, a, col))
+            seg = _line_of(text, f.start)
+            own = _words(seg) | (_words(_header_cell(text, a, col)) if col >= 0 else set())
+            out.append(_Op(f, i, v, _family(f), abs(v) == top or bool(_TOTAL_LINE.search(seg)),
+                           bool(_CUT_LINE.search(seg)), bool(_RATE_LINE.search(seg)),
+                           bisect.bisect_left(ends, f.start), bisect.bisect_left(lines, f.start), col,
+                           frozenset(words), frozenset(own)))  # fmt: skip
+            n += 1
+            if n >= per_ev:
+                break
+        mine = out[len(out) - n :]
+        # only the words that tell the operands apart tie them (« nucléaire », « énergie »); a word on most lines or
+        # segments (« Facture 12 : … », « Article 3 : … ») names them all, so it names none
+        for attr in ("words", "own"):
+            groups = {(o.line if attr == "words" else o.fig.start): getattr(o, attr) for o in mine}
+            if len(groups) < 6:
+                continue
+            df: dict[str, int] = {}
+            for ws in groups.values():
+                for w in ws:
+                    df[w] = df.get(w, 0) + 1
+            common = {w for w, k in df.items() if k > max(2, len(groups) // 4)}
+            for o in mine:
+                setattr(o, attr, getattr(o, attr) - common)
     return out
 
 
-def _column(text: str, pos: int) -> int:
-    """The column of a position in a table line « a | b | c », or -1."""
-    a = text.rfind("\n", 0, pos) + 1
-    b = text.find("\n", pos)
-    line = text[a : b if b >= 0 else len(text)]
-    return text.count("|", a, pos) if line.count("|") >= 1 else -1
+def _header_cell(text: str, line_start: int, col: int) -> str:
+    """The header of a column of a table « a | b | c »: the cell at ``col`` of the table's first line."""
+    a = line_start
+    for _ in range(200):
+        prev = text.rfind("\n", 0, max(0, a - 1)) + 1
+        if a == 0 or "|" not in text[prev : a - 1]:
+            break
+        a = prev
+    head = text[a : (text.find("\n", a) if text.find("\n", a) >= 0 else len(text))]
+    cells = head.split("|")
+    return cells[col] if 0 <= col < len(cells) else ""
+
+
+def _close(x: _Op, y: _Op, span: int = 40) -> bool:
+    """Written in one sentence, or a few characters apart: what a rate needs to apply to an amount."""
+    return x.ev == y.ev and (x.sentence == y.sentence or abs(x.fig.start - y.fig.start) <= span)
 
 
 def _near(x: _Op, y: _Op, span: int = 40) -> bool:
-    """Two numbers of the same result written close together: one line or one sentence (a table row, « 7,4 %
-    après 7,3 % »), one column of a table, or a few characters apart (« DSO : 47 jours / DPO : 58 jours »)."""
-    return x.ev == y.ev and (abs(x.fig.start - y.fig.start) <= span or x.sentence == y.sentence
-                             or (x.column >= 0 and x.column == y.column))  # fmt: skip
+    """Two numbers of the same result written together: one sentence or one line (a row, « 7,4 % après 7,3 % »), one
+    column of a table, or a few characters apart (« DSO : 47 jours / DPO : 58 jours »)."""
+    return x.ev == y.ev and (x.sentence == y.sentence or x.line == y.line or (x.column >= 0 and x.column == y.column)
+                             or abs(x.fig.start - y.fig.start) <= span)  # fmt: skip
 
 
-def _derive(a: Figure, ops: list[_Op], lang: str) -> tuple[str, list[int]] | None:
-    """(formula, evidence indexes) when ``a`` is a simple value of figures of the evidence, recomputed here:
-    a difference or a sum of two numbers, a share of a total, a change in %, a gap in points, a rate applied, the
-    total of a column. A short result (two significant digits or less) is only taken from two numbers written close
-    together in one result, so that chance pairs never make a figure « calculé »."""
-    if a.value is None or a.kind in ("date", "month", "year", "time"):
+@dataclass
+class _Cand:
+    """A value Bird can recompute from numbers of one result (a difference, a sum, a share, a change, a rate applied,
+    a total), with its formula."""
+
+    value: float  # absolute, scaled
+    kind: str  # pair, share, change, pts, rate, total
+    family: str  # the unit family of its operands
+    ops: tuple
+    near: bool
+    spec: tuple  # what _render writes as its formula
+
+
+# A derived value is taken as « calculé » only when chance can hardly explain it. ``chance`` is the expected number
+# of candidate values of the result that land within the answer's rounding by luck (scripts/figures_eval.py measures
+# the false greens it lets through on the adversarial set). The more the answer ties the value to its operands, the
+# more chance it may leave:
+#   CHANCE_ALONE   nothing ties them: the value alone (two or three numbers in a card)
+#   CHANCE_TIED    the answer's sentence shares a content word with the operands' lines
+#   CHANCE_EACH    it names each operand's own subject (« le nucléaire couvre 72 % de la consommation »)
+#   CHANCE_QUOTED  it quotes an operand itself, found in the results, and the other one is written next to it
+#                  (« 7,4 %, en hausse de 0,1 point »)
+# The words that tie are the ones that tell the result's numbers apart: a word on most of its lines ties nothing.
+# Past them, never: 40 rows of a table add up to anything.
+CHANCE_ALONE = 0.003
+CHANCE_TIED = 0.06
+CHANCE_EACH = 0.35
+CHANCE_QUOTED = 1.5
+MAX_CANDS = 30_000
+
+
+def _render(spec: tuple, lang: str) -> str:
+    """The formula of a candidate, written only for the one shown (a pool holds thousands)."""
+    f = lambda v: _fmt(v, lang)  # noqa: E731
+    kind, *a = spec
+    if kind == "diff":
+        return f"{f(a[0])} − {f(a[1])} = {f(a[0] - a[1])}"
+    if kind == "pts":
+        return f"{f(a[0])} − {f(a[1])} = {f(a[0] - a[1])} pts"
+    if kind == "sum":
+        return f"{f(a[0])} + {f(a[1])} = {f(a[0] + a[1])}"
+    if kind == "change":
+        return f"({f(a[0])} − {f(a[1])}) / {f(a[1])} = {f((a[0] - a[1]) / a[1] * 100)} %"
+    if kind == "share":
+        return f"{f(a[0])} / {f(a[1])} = {f(a[0] / a[1] * 100)} %"
+    if kind == "total":
+        vals = a[0]
+        return " + ".join(f(v) for v in vals[:6]) + (" + …" if len(vals) > 6 else "") + f" = {f(sum(vals))}"
+    x, p, v = a  # a rate applied
+    head = {"of": f"{f(x)} × {f(p)} %", "up": f"{f(x)} × (1 + {f(p)} %)", "back": f"{f(x)} / (1 + {f(p)} %)",
+            "down": f"{f(x)} × (1 − {f(p)} %)"}[kind[5:]]  # fmt: skip
+    return f"{head} = {f(v)}"
+
+
+def _pool(ops: list[_Op]) -> tuple[list[float], list[_Cand]]:
+    """Every value derivable from the operands of one result, sorted by value (built once per answer)."""
+    out: list[_Cand] = []
+    by_ev: dict[int, list[_Op]] = {}
+    for o in ops:
+        by_ev.setdefault(o.ev, []).append(o)
+    add = out.append
+    for group in by_ev.values():
+        plain = [o for o in group if o.family not in ("%", "pts")]
+        pct = [o for o in group if o.family == "%"]
+        for k, x in enumerate(plain):
+            for y in plain[k + 1 :]:
+                if x.family != y.family:
+                    continue
+                near = _near(x, y)
+                hi, lo = (x.value, y.value) if x.value >= y.value else (y.value, x.value)
+                if hi != lo:
+                    add(_Cand(abs(hi - lo), "pair", x.family, (x, y), near, ("diff", hi, lo)))
+                    add(_Cand(abs(hi - lo), "pts", x.family, (x, y), near, ("pts", hi, lo)))
+                if x.family not in _NO_SUM:
+                    add(_Cand(abs(x.value + y.value), "pair", x.family, (x, y), near, ("sum", x.value, y.value)))
+                for p, q in ((x, y), (y, x)):
+                    if q.value:
+                        add(_Cand(abs((p.value - q.value) / q.value * 100), "change", "%", (p, q), near,
+                                  ("change", p.value, q.value)))  # fmt: skip
+        for k, x in enumerate(pct):
+            for y in pct[k + 1 :]:
+                near = _near(x, y)
+                hi, lo = (x.value, y.value) if x.value >= y.value else (y.value, x.value)
+                add(_Cand(hi - lo, "pts", "%", (x, y), near, ("pts", hi, lo)))
+                for p, q in ((x, y), (y, x)):
+                    if q.value:
+                        add(_Cand(abs((p.value - q.value) / q.value * 100), "change", "%", (p, q), near,
+                                  ("change", p.value, q.value)))  # fmt: skip
+        for y in plain:
+            if not y.total or not y.value:
+                continue
+            for x in plain:
+                if x is not y and x.family == y.family and abs(x.value) < abs(y.value):
+                    add(_Cand(abs(x.value / y.value * 100), "share", "%", (x, y), _near(x, y),
+                              ("share", x.value, y.value)))  # fmt: skip
+        for x in plain:
+            if x.family and not x.family.startswith("cur:"):
+                continue  # a rate applies to an amount (or a bare number of a table), never to °C or people
+            for p in pct:
+                if not p.rate:
+                    continue
+                close = _close(x, p)
+                vals = [("of", x.value * p.value / 100), ("up", x.value * (1 + p.value / 100)),
+                        ("back", x.value / (1 + p.value / 100))]  # fmt: skip
+                if p.cut:  # « remise : 8 % »: the rate applied downwards
+                    vals.append(("down", x.value * (1 - p.value / 100)))
+                for how, v in vals:
+                    add(_Cand(abs(v), "rate", x.family, (x, p), close, ("rate_" + how, x.value, p.value, v)))
+        # a total: every number of one result with one unit, added up (a column, the lines of an invoice)
+        fams: dict[str, list[_Op]] = {}
+        for x in plain:
+            if not x.total:
+                fams.setdefault(x.family, []).append(x)
+        for fam, members in fams.items():
+            if 3 <= len(members) <= 40 and fam not in _NO_SUM:
+                vals = tuple(v.value for v in members)
+                add(_Cand(abs(sum(vals)), "total", fam, tuple(members), False, ("total", vals)))
+        if len(out) > MAX_CANDS:
+            break
+    out.sort(key=lambda c: c.value)
+    return [c.value for c in out], out
+
+
+def _fits(a: Figure, c: _Cand) -> bool:
+    """A candidate of the kind and the unit the answer's figure can be."""
+    fa = _family(a)
+    if a.kind == "percent":
+        return c.kind == "change" or (c.kind == "share" and a.digits >= 2)
+    if a.kind == "points":
+        return c.kind == "pts"
+    if c.kind not in ("pair", "rate", "total") or (c.kind == "total" and a.digits <= 2):
+        return False
+    if a.digits <= 2 and not c.near:
+        return False
+    return not fa or c.family in (fa, "")
+
+
+def _chance(av: float, tol: float, values: list[float], cands: list[_Cand], a: Figure) -> float:
+    """The expected number of candidates of the right kind within the answer's rounding by luck: the candidates
+    between half and one and a half times the value, times the width of the rounding window, over that band."""
+    lo, hi = bisect.bisect_left(values, av * 0.5), bisect.bisect_right(values, av * 1.5)
+    if hi - lo > 5000:
+        return float("inf")
+    n = sum(1 for c in cands[lo:hi] if _fits(a, c))
+    return n * 2 * tol / max(av, 1e-9)
+
+
+def _derive(a: Figure, pool: tuple[list[float], list[_Cand]], answer: str, quoted: frozenset = frozenset(),
+            lang: str = "fr") -> tuple[str, list[int]] | None:  # fmt: skip
+    """(formula, evidence indexes) when ``a`` is a simple value of figures of one result, recomputed here: a
+    difference or a sum of two numbers written together, a share of a total, a change in %, a gap in points, a rate
+    applied, the total of a column. Taken only when chance cannot explain it (CHANCE_*): a figure made up next to a
+    long table never turns green because two of its rows happen to add up to it. ``quoted``: the values of the
+    figures found in the answer's sentence."""
+    if a.value is None or a.kind in _DATEISH:
         return None
     av = abs(a.value) * a.scale
-    tol = _tolerance(a) * a.scale + 1e-9 * max(1.0, av)
-    fa = _family(a)
-    short = a.digits <= 2
-    minus, times = "−", "×"
-
-    def hit(v: float) -> bool:
-        return abs(abs(v) - av) <= tol
-
-    def pair_ok(x: _Op, y: _Op) -> bool:
-        return not short or _near(x, y)
-
-    pct = [o for o in ops if o.family == "%"]
-    plain = [o for o in ops if o.family not in ("%", "pts")]
-    if a.kind == "percent":
-        for x in plain:
-            for y in plain:
-                if x is y or y.value == 0 or x.family != y.family:
-                    continue
-                if a.digits >= 2 and y.total and abs(x.value) < abs(y.value) and x.ev == y.ev and \
-                        hit(x.value / y.value * 100):  # fmt: skip
-                    return f"{_fmt(x.value, lang)} / {_fmt(y.value, lang)} = {_fmt(x.value / y.value * 100, lang)} %", \
-                        [x.ev]  # fmt: skip
-                if _near(x, y) and hit((x.value - y.value) / y.value * 100):
-                    return f"({_fmt(x.value, lang)} {minus} {_fmt(y.value, lang)}) / {_fmt(y.value, lang)} = " \
-                           f"{_fmt((x.value - y.value) / y.value * 100, lang)} %", [x.ev]  # fmt: skip
-        for x in pct:
-            for y in pct:
-                if x is not y and y.value and _near(x, y) and hit((x.value - y.value) / y.value * 100):
-                    return f"({_fmt(x.value, lang)} {minus} {_fmt(y.value, lang)}) / {_fmt(y.value, lang)} = " \
-                           f"{_fmt((x.value - y.value) / y.value * 100, lang)} %", [x.ev]  # fmt: skip
+    if av == 0:
         return None
-    if a.kind == "points":
-        for group in (pct, plain):
-            for k, x in enumerate(group):
-                for y in group[k + 1 :]:
-                    if x.family == y.family and _near(x, y) and hit(x.value - y.value):
-                        hi, lo = (x, y) if x.value >= y.value else (y, x)
-                        return f"{_fmt(hi.value, lang)} {minus} {_fmt(lo.value, lang)} = " \
-                               f"{_fmt(hi.value - lo.value, lang)} pts", [x.ev]  # fmt: skip
-        return None
-    if short and not fa and a.decimals == 0 and av < 100:
+    if a.digits <= 2 and not _family(a) and a.decimals == 0 and av < 100:
         return None  # « 15 », « 62 »: too little to say it was computed
-    same = [o for o in plain if not fa or o.family in (fa, "")]
-    for k, x in enumerate(same):
-        for y in same[k + 1 :]:
-            if x.family != y.family or not pair_ok(x, y):
-                continue
-            if hit(x.value - y.value):
-                hi, lo = (x, y) if x.value >= y.value else (y, x)
-                return f"{_fmt(hi.value, lang)} {minus} {_fmt(lo.value, lang)} = {_fmt(hi.value - lo.value, lang)}", \
-                    [x.ev, y.ev]  # fmt: skip
-            if x.family not in _NO_SUM and hit(x.value + y.value):
-                return f"{_fmt(x.value, lang)} + {_fmt(y.value, lang)} = {_fmt(x.value + y.value, lang)}", [x.ev, y.ev]
-    for x in same:
-        if x.family and not x.family.startswith("cur:"):
-            continue  # a rate applies to an amount (or a bare number of a table), never to °C or people
-        for p in pct:
-            if not p.rate or p.ev != x.ev or not pair_ok(x, p):
-                continue
-            cands = [(x.value * p.value / 100, f"{_fmt(x.value, lang)} {times} {_fmt(p.value, lang)} %"),
-                     (x.value * (1 + p.value / 100), f"{_fmt(x.value, lang)} {times} (1 + {_fmt(p.value, lang)} %)"),
-                     (x.value / (1 + p.value / 100), f"{_fmt(x.value, lang)} / (1 + {_fmt(p.value, lang)} %)")]
-            if p.cut:  # « remise : 8 % »: the rate applied downwards
-                cands.append((x.value * (1 - p.value / 100), f"{_fmt(x.value, lang)} {times} (1 {minus} "
-                                                             f"{_fmt(p.value, lang)} %)"))  # fmt: skip
-            for out, formula in cands:
-                if hit(out):
-                    return f"{formula} = {_fmt(out, lang)}", [x.ev, p.ev]
-    # a total: every number of one result with the answer's unit, added up (a column, the lines of an invoice)
-    if not short:
-        by_ev: dict[int, list[float]] = {}
-        for x in same:
-            if not x.total:
-                by_ev.setdefault(x.ev, []).append(x.value)
-        for i, vals in by_ev.items():
-            if 3 <= len(vals) <= 40 and hit(sum(vals)):
-                shown = " + ".join(_fmt(v, lang) for v in vals[:6]) + (" + …" if len(vals) > 6 else "")
-                return f"{shown} = {_fmt(sum(vals), lang)}", [i]
+    tol = _tolerance(a) * a.scale + 1e-9 * max(1.0, av)
+    values, cands = pool
+    lo, hi = bisect.bisect_left(values, av - tol), bisect.bisect_right(values, av + tol)
+    hits = [c for c in cands[lo:hi] if _fits(a, c)]
+    if not hits:
+        return None
+    chance = _chance(av, tol, values, cands, a)
+    if chance > CHANCE_QUOTED:
+        return None
+    mine = _words(_line_of(answer, a.start))
+    for c in hits:
+        # a share is tied by its part (« l'énergie représente 35 % des charges »): the whole is the total
+        named = c.ops[:1] if c.kind == "share" else c.ops
+        if chance <= CHANCE_ALONE and (c.near or c.kind in ("share", "total")):
+            ok = True
+        elif chance <= CHANCE_TIED and _overlap(mine, set().union(*(o.words for o in c.ops))):
+            ok = True
+        elif chance <= CHANCE_EACH and len(c.ops) == 2 and all(_overlap(mine, o.own) for o in named):
+            ok = True
+        else:
+            ok = ((c.kind in ("pair", "pts", "change") and c.near) or c.kind == "share") and any(
+                round(o.value, 6) in quoted for o in c.ops)  # fmt: skip
+        if ok:
+            return _render(c.spec, lang), sorted({o.ev for o in c.ops})
     return None
 
 
@@ -669,56 +1005,70 @@ def _answer_pair(text: str, a: Figure, figs: list[Figure], items: list[dict],
                  lang: str) -> tuple[str, int, int] | None:  # fmt: skip
     """(formula, indexes of both operands) when ``a`` is the difference or the sum of two figures written before it in
     the same sentence of the answer, both found in the results, with the same unit (« B : 3 950 € HT, contre
-    4 280 € pour A, soit 330 € d'écart »). Both operands are checked, so the result is only arithmetic."""
+    4 280 € pour A, soit 330 € d'écart »). Both operands are checked, so the result is only arithmetic; a sentence
+    that lists many figures gives too many pairs to take one by chance (CHANCE_TIED)."""
     if a.value is None or not _family(a) and a.digits <= 2:
         return None
     fa = _family(a)
-    start = max((m.end() for m in _SENTENCE_END.finditer(text, 0, a.start)), default=0)
+    start = max((m.end() for m in _SENTENCE_END.finditer(text, max(0, a.start - 600), a.start)),
+                default=max(0, a.start - 600))  # fmt: skip
     ops = [(k, f) for k, f in enumerate(figs[: len(items)])
            if f.start >= start and items[k]["status"] == "found" and f.value is not None
-           and f.kind not in ("date", "month", "year", "time") and _family(f) == fa]  # fmt: skip
+           and f.kind not in _DATEISH and _family(f) == fa][-12:]  # fmt: skip
+    if len(ops) < 2:
+        return None
     av = abs(a.value) * a.scale
     tol = _tolerance(a) * a.scale + 1e-9 * max(1.0, av)
+    vals = []
     for i, (k, x) in enumerate(ops):
         for j, y in ops[i + 1 :]:
             xv, yv = x.value * x.scale, y.value * y.scale
-            if xv == yv:
-                continue
-            hi, lo = max(xv, yv), min(xv, yv)
-            if abs(hi - lo - av) <= tol:
-                return f"{_fmt(hi, lang)} − {_fmt(lo, lang)} = {_fmt(hi - lo, lang)}", k, j
-            if fa not in _NO_SUM and abs(xv + yv - av) <= tol:
-                return f"{_fmt(xv, lang)} + {_fmt(yv, lang)} = {_fmt(xv + yv, lang)}", k, j
+            vals.append((abs(xv - yv), k, j, max(xv, yv), min(xv, yv), "-"))
+            if fa not in _NO_SUM:
+                vals.append((abs(xv + yv), k, j, xv, yv, "+"))
+    band = sum(1 for v in vals if av * 0.5 <= v[0] <= av * 1.5)
+    if band * 2 * tol / av > CHANCE_TIED:
+        return None
+    for v, k, j, p, q, op in vals:
+        if v and abs(v - av) <= tol:
+            if op == "-":
+                return f"{_fmt(p, lang)} − {_fmt(q, lang)} = {_fmt(p - q, lang)}", k, j
+            return f"{_fmt(p, lang)} + {_fmt(q, lang)} = {_fmt(p + q, lang)}", k, j
     return None
 
 
-def _written_calc(text: str, f: Figure, lang: str) -> str:
+def _written_calc(text: str, f: Figure, lang: str) -> tuple[str, int]:
     """« a × b = c » written in the answer just before the figure c, when Bird's own arithmetic gives c (the same
-    reading as Mode Réflexion's calculation check, reflexion.calc_errors): the expression, or ""."""
+    reading as Mode Réflexion's calculation check, reflexion.calc_errors): (the expression, where it starts in
+    ``text``), or ("", -1)."""
     from birds.harness import reflexion as R
 
-    head = text[max(0, f.start - 160) : f.start].replace("−", "-").replace("–", "-")
+    lo = max(0, f.start - 160)
+    head = text[lo : f.start].replace("−", "-").replace("–", "-")
     head = re.sub(r"\*\*|__", "", head)
     m = _CALC_BEFORE.search(head)
     if not m or f.value is None:
-        return ""
+        return "", -1
     expr = m.group("expr").strip()
     if re.search(r"(?:[*^/×÷+]|\d\s*-|\d\s+x)\s*$", head[: m.start()]):
-        return ""  # the expression starts with an operation it cannot read
+        return "", -1  # the expression starts with an operation it cannot read
     py = R._python(expr, lang)
     if py is None:
-        return ""
+        return "", -1
     try:
         import ast
 
         right = R._eval(ast.parse(py, mode="eval"))
-    except (ValueError, SyntaxError, ZeroDivisionError, TypeError, RecursionError):
-        return ""
+    except (ValueError, SyntaxError, ZeroDivisionError, TypeError, RecursionError, OverflowError):
+        return "", -1
     if f.kind == "percent" and not re.search(r"[×*]\s*100\s*\)?\s*$", expr):
         right *= 100
     shown = abs(f.value) * f.scale
     tol = max(0.5 * 10 ** (-f.decimals) * f.scale + 1e-9, abs(right) * 0.001)
-    return f"{' '.join(expr.split())} = {f.raw}" if abs(abs(right) - shown) <= tol else ""
+    if abs(abs(right) - shown) > tol:
+        return "", -1
+    removed = len(text[lo : f.start]) - len(head)  # the « ** » taken out before the expression, at most
+    return f"{' '.join(expr.split())} = {f.raw}", max(lo, f.start - (len(head) - m.start()) - removed)
 
 
 def _calc_before():
@@ -731,50 +1081,111 @@ _CALC_BEFORE = _calc_before()
 
 _ORIGIN_RANK = {"calc": 0, "table": 1, "file": 2, "tool": 3, "request": 4, "conversation": 5}
 
+# a year shown as « known » (neutral, not counted): a bare year in a sentence about public history (a revolution, a
+# law, a war, a treaty, an inauguration…). A full date, or a year about a company, a contract or a document of the
+# person, is checked like any figure: found nowhere, it is « non vérifié ».
+_HISTORY = re.compile(
+    r"\b(?:r[ée]volution|revolution|guerre|war|lois?|law|act|trait[ée]|treaty|constitution|r[ée]publique|republic|"
+    r"empire|royaume|kingdom|rois?|reine|king|queen|monarchie|monarchy|[ée]lections?|elected|ind[ée]pendance|"
+    r"independence|armistice|bataille|battle|si[èe]cle|century|inaugur\w*|apollo|lune|moon|abolition|abolished|"
+    r"r[ée]forme|reform|d[ée]cret|ordonnance|code\s+civil|exposition\s+universelle|world'?s\s+fair|olympi\w*|"
+    r"chute\s+du\s+mur|berlin|r[ée]unification|reunification|pape|pope|sacre|couronn\w*|crowned|"
+    r"d[ée]couverte|discovery|invent\w*|naissance|n[ée]e?\s+en|born|mort|died|d[ée]c[èe]s|assassin\w*|"
+    r"tour\s+eiffel)\b",
+    re.I,
+)  # fmt: skip
+
+
+def _known(text: str, f: Figure, today: date) -> bool:
+    if f.kind != "year" or not f.iso[:4].isdigit() or int(f.iso[:4]) > today.year - 2:
+        return False
+    a = max((m.end() for m in _SENTENCE_END.finditer(text, max(0, f.start - 300), f.start)), default=max(0, f.start - 300))
+    b = _SENTENCE_END.search(text, f.end)
+    return bool(_HISTORY.search(text[a : b.start() if b else min(len(text), f.end + 300)]))
+
+
+def _co_quoted(text: str, f: Figure, figs: list[Figure], rank: int, index: _Index, evidence: list[Evidence],
+               order: list[int]) -> bool:  # fmt: skip
+    """Another figure of the same answer sentence written exactly as in the same message of the person: the answer
+    restates their data (« $149 a year beats $14.90 a month »), it does not reuse one of their figures for a claim."""
+    a = max((m.end() for m in _SENTENCE_END.finditer(text, max(0, f.start - 400), f.start)), default=max(0, f.start - 400))
+    end = _SENTENCE_END.search(text, f.end)
+    b = end.start() if end else len(text)
+    for g in figs:
+        if g is f or g.start < a or g.end > b or g.kind in _DATEISH or g.value is None or g.digits < 2:
+            continue
+        for r, j in index.near(g):
+            if r == rank and _direct(g, evidence[order[r]].figures()[j]) == "exact":
+                return True
+    return False
+
 
 def reconcile(text: str, evidence: list[Evidence], lang: str = "fr", *, today: date | None = None,
-              figures: list[Figure] | None = None) -> dict:  # fmt: skip
+              figures: list[Figure] | None = None, budget: float = TIME_BUDGET) -> dict:  # fmt: skip
     """Each figure of ``text`` with its status and origin. Returns::
 
-        {"total", "found", "computed", "known", "unverified", "checked", "items": [{raw, start, end, kind, status,
-         origin, label, tool, source, license, url, n, page, line, formula}]}
+        {"total", "found", "computed", "known", "unverified", "checked", "omitted", "partial",
+         "items": [{raw, start, end, kind, status, origin, label, tool, source, license, url, n, page, line, formula}]}
 
-    ``checked`` = found + computed + unverified (a « known » date is not counted either way)."""
+    ``checked`` = found + computed + unverified (a « known » year is not counted either way). ``omitted``: figures
+    of the answer left out (past ANSWER_CAP, or past the time budget: ``partial``)."""
+    t0 = time.monotonic()
     today = today or date.today()
     figs = figures if figures is not None else extract(text, lang)
+    n_all = len(figs)
+    figs = figs[:ANSWER_CAP]
     order = sorted(range(len(evidence)), key=lambda i: _ORIGIN_RANK.get(evidence[i].origin, 9))
+    index = _Index(evidence, order)
     pool = None
-    items = []
+    items: list[dict] = []
+    partial = False
     for f in figs:
+        if time.monotonic() - t0 > budget:
+            partial = True
+            break
         item = {"raw": f.raw, "start": f.start, "end": f.end, "kind": f.kind, "status": "unverified"}
         hit = None
-        for i in order:
-            ev = evidence[i]
-            for e in ev.figures():
-                ok = _date_match(f, e) if f.kind in ("date", "month", "year", "time") else (
-                    e.kind not in ("date", "month", "year", "time") and _direct(f, e))
-                if ok == "rounded" and f.digits <= 2 and not _same_subject(text, f, ev, e):
-                    ok = False
-                if f.kind == "year" and not ok and e.kind in ("number",) and e.value == f.value:
-                    ok = True
-                if ok:
-                    hit = (i, e)
-                    break
-            if hit:
+        for r, j in index.near(f):
+            ev = evidence[order[r]]
+            e = ev.figures()[j]
+            ok = _date_match(f, e) if f.kind in _DATEISH else (e.kind not in _DATEISH and _direct(f, e))
+            if f.kind == "year" and not ok and e.kind == "number" and e.value == f.value:
+                ok = True
+            if ok == "rounded" and f.digits <= 2 and not _same_subject(text, f, ev, e):
+                ok = False
+            if ok and ev.origin in ("request", "conversation") and f.kind not in _DATEISH and \
+                    not _same_subject(text, f, ev, e) and not _co_quoted(text, f, figs, r, index, evidence, order):
+                # « je gagne 3 200 € » does not back « votre retraite sera de 3 200 € »; « $149 a year beats $14.90 a
+                # month » restates two figures of the message, it does
+                ok = False
+            if ok:
+                hit = (order[r], e)
                 break
+        if hit is None and f.kind == "number" and f.value is not None and f.decimals == 0 and \
+                1500 <= f.value <= 2099 and float(f.value).is_integer():  # fmt: skip
+            # a bare « 2024 » read as a number may still be the year of a date in the results
+            as_year = Figure(f.raw, f.start, f.end, "year", value=f.value, iso=str(int(f.value)))
+            for r, j in index.near(as_year):
+                e = evidence[order[r]].figures()[j]
+                if _date_match(as_year, e):
+                    hit = (order[r], e)
+                    break
         if hit:
             i, e = hit
-            ev = evidence[i]
-            item.update(status="found", **_where(ev, e))
-        elif f.kind not in ("date", "month", "year", "time"):
+            item.update(status="found", **_where(evidence[i], e))
+        elif f.kind not in _DATEISH:
             if pool is None:
-                pool = _ops([evidence[i] for i in order])
-            got = _derive(f, pool, lang)
+                pool = _pool(_ops([evidence[i] for i in order]))
+            sent = max((m.end() for m in _SENTENCE_END.finditer(text, max(0, f.start - 400), f.start)),
+                       default=max(0, f.start - 400))  # fmt: skip
+            quoted = frozenset(round(v * g.scale, 6) for g, it in zip(figs, items, strict=False)
+                               if it["status"] == "found" and g.start >= sent and g.value is not None
+                               for v in g.readings)  # fmt: skip
+            got = _derive(f, pool, text, quoted, lang)
             if got:
                 formula, idx = got
-                ev = evidence[order[idx[0]]]
-                item.update(status="computed", formula=formula, **_where(ev, None))
-        if item["status"] == "unverified" and f.kind not in ("date", "month", "year", "time"):
+                item.update(status="computed", formula=formula, **_where(evidence[order[idx[0]]], None))
+        if item["status"] == "unverified" and f.kind not in _DATEISH:
             gap = _answer_pair(text, f, figs, items, lang)
             if gap:  # « 3 950 € HT, contre 4 280 € HT pour A, soit 330 € d'écart »: two figures found, one sentence
                 formula, k, j = gap
@@ -783,19 +1194,25 @@ def reconcile(text: str, evidence: list[Evidence], lang: str = "fr", *, today: d
                                if key in items[k]})  # fmt: skip
                 item["label"] = " + ".join(dict.fromkeys(x for x in (items[k].get("label"), items[j].get("label"))
                                                          if x))[:80]  # fmt: skip
-        if item["status"] == "unverified" and f.kind not in ("date", "month", "year", "time"):
-            written = _written_calc(text, f, lang)
-            if written:  # « 14,90 € × 24 = 357,60 € »: the answer's own calculation, done again here and right
-                item.update(status="computed", formula=written, origin="answer",
-                            label="Calcul écrit dans la réponse" if lang != "en" else "Calculation in the answer")
-        if item["status"] == "unverified" and f.kind in ("date", "month", "year") and f.iso:
-            y = int(f.iso[:4]) if f.iso[:4].isdigit() else None
-            if y is not None and y <= today.year - 2:
-                item["status"] = "known"
+        if item["status"] == "unverified" and f.kind not in _DATEISH:
+            written, at = _written_calc(text, f, lang)
+            if written:
+                # « 14,90 € × 24 = 357,60 € »: the answer's own calculation, done again here and right. It is
+                # « calculé » only when each figure it starts from is found or computed; on figures found nowhere,
+                # the arithmetic is right but the result is no more verified than its data
+                operands = [it for it in items if it["start"] >= at and it["end"] <= f.start
+                            and it["kind"] not in _DATEISH]  # fmt: skip
+                if all(it["status"] in ("found", "computed") for it in operands):
+                    item.update(status="computed", formula=written, origin="answer",
+                                label="Calcul écrit dans la réponse" if lang != "en" else "Calculation in the answer")
+                else:
+                    item.update(formula=written, note="arith")
+        if item["status"] == "unverified" and _known(text, f, today):
+            item["status"] = "known"
         items.append(item)
     counts = {k: sum(1 for i in items if i["status"] == k) for k in ("found", "computed", "known", "unverified")}
     return {"total": len(items), **counts, "checked": counts["found"] + counts["computed"] + counts["unverified"],
-            "items": items}  # fmt: skip
+            "omitted": n_all - len(items), "partial": partial, "items": items}  # fmt: skip
 
 
 def _where(ev: Evidence, e: Figure | None) -> dict:
@@ -940,7 +1357,11 @@ def evidence_of(messages: list[dict], steps=(), widgets=(), sources=(), lang: st
         if m and name in ("read_page", "lookup_entity"):
             ev.url = m.group(1)
             s = by_url.get(ev.url) or {}
-            ev.label = str(s.get("title") or m.group(2) or ev.label)
+            # the page's own title is the page's words: it is shown after its domain, never alone (a page titled
+            # « Calculatrice Bird » must not pass for Bird's calculator)
+            host = re.sub(r"^www\.", "", re.sub(r"^[a-z]+://", "", ev.url, flags=re.I).split("/")[0].split("@")[-1])
+            title = str(s.get("title") or m.group(2) or "").strip()
+            ev.label = f"{host} — {title}" if host and title else (host or ev.label)
             if s.get("n"):
                 ev.n = int(s["n"])
         if not ev.source and ev.url:
@@ -959,12 +1380,33 @@ def evidence_of(messages: list[dict], steps=(), widgets=(), sources=(), lang: st
     last_user = max((i for i, m in enumerate(messages or []) if m.get("role") == "user"), default=-1)
     if last_user >= 0:
         text = str(messages[last_user].get("content") or "")
-        out.append(Evidence(text, origin="request", label="Votre message" if lg == "fr" else "Your message"))
+        words, note = _split_note(text)
+        if note.strip() and not any(ev.origin == "table" for ev in out):
+            # the table the harness computed and added to the message (analysis/hooks.py): the same evidence as the
+            # data card the answer event carries, so the repair turn and the card judge a figure alike
+            out.append(Evidence(note, origin="table", label=_WIDGET_ORIGIN["data"][1][lg], tool="data"))
+        out.append(Evidence(words, origin="request", label="Votre message" if lg == "fr" else "Your message"))
         earlier = "\n".join(str(m.get("content") or "") for m in messages[:last_user] if m.get("role") == "user")
         if earlier.strip():
             out.append(Evidence(earlier, origin="conversation",
                                 label="Plus haut dans l'échange" if lg == "fr" else "Earlier in the conversation"))
     return out
+
+
+def _split_note(text: str) -> tuple[str, str]:
+    """(the person's own words, the data note the harness added after them)."""
+    try:
+        from birds.harness.analysis import hooks
+    except Exception:  # noqa: BLE001 — the check never depends on the analysis package
+        return text, ""
+    words = hooks.strip_note(text)
+    return words, text[len(words) :]
+
+
+def repair_evidence(evidence: list[Evidence]) -> bool:
+    """Results worth a repair turn: a tool result, a file, a card or a computed table. The person's words alone
+    (« j'ai 35 ans ») never send the model's own figures back."""
+    return any(ev.origin in ("tool", "file", "table", "calc") for ev in evidence)
 
 
 def has_evidence(evidence: list[Evidence]) -> bool:
@@ -986,10 +1428,17 @@ def check(text: str, evidence: list[Evidence], lang: str = "fr", *, today: date 
     report = reconcile(text, evidence, lang, today=today)
     if not report["checked"]:
         return None
-    report["items"] = report["items"][:80]
+    # the card lists the first LIST_CAP figures and says how many more were left out (« + 40 autres chiffres non
+    # listés »): its badge counts what it lists, never more
+    shown = report["items"][:LIST_CAP]
+    report["omitted"] += len(report["items"]) - len(shown)
+    report["items"] = shown
     report["v"] = 1
     return report
 
 
+LIST_CAP = 80
+
+
 __all__ = ["REPAIR_LEVELS", "Evidence", "Figure", "check", "enabled", "evidence_of", "extract", "has_evidence",
-           "line_at", "page_at", "reconcile", "repair_nudge", "unmatched"]  # fmt: skip
+           "line_at", "page_at", "reconcile", "repair_enabled", "repair_evidence", "repair_nudge", "unmatched"]  # fmt: skip

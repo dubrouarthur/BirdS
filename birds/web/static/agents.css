@@ -1194,8 +1194,12 @@
   text-underline-offset: 0.22em;
   text-decoration-skip-ink: none;
 }
+/* three statuses, three underline styles, not only three colours (WCAG 1.4.1): dotted found or computed, a thin
+   solid line for a historical year, dashed not verified */
 .fig-mark.is-known {
   --fig-c: var(--muted);
+  text-decoration-style: solid;
+  text-decoration-thickness: 1px;
 }
 .fig-mark.is-unverified {
   --fig-c: var(--warn-ink);
@@ -1226,6 +1230,17 @@
 .fig-pop p,
 .fig-pop blockquote {
   margin: 0;
+}
+.fig-pop:focus {
+  outline: none;
+}
+.fig-pop:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+/* the quoted line: a plain text block under its green rule (no icon) */
+.fig-line {
+  grid-template-columns: minmax(0, 1fr);
 }
 .fig-pop-head {
   display: flex;
@@ -1332,7 +1347,8 @@
 }
 /* one column of values for the whole list, whatever the length of each figure */
 .fig-card .vc-list {
-  grid-template-columns: max-content minmax(0, 1fr) auto;
+  /* each group is its own list: a shared minimum keeps the value column aligned from one group to the next */
+  grid-template-columns: minmax(8.5rem, max-content) minmax(0, 1fr) auto;
   column-gap: 10px;
 }
 .fig-card .fig-item {
@@ -1341,6 +1357,12 @@
 }
 .fig-chips {
   margin-block-start: 12px;
+}
+.fig-wrap > .vc {
+  margin-block-end: 0;
+}
+.fig-wrap > .fig-chips {
+  margin-block: 8px 6px;
 }
 @media (max-width: 420px) {
   .fig-card .vc-list {

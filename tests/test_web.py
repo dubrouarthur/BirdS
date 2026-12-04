@@ -838,7 +838,9 @@ def test_static_payload_budget():
     # turns.js card, downKey in core.js, i18n.js): measured 3291137
     # « Zéro chiffre inventé » (04/12/2026: each figure of an answer underlined with its origin, the « Vérifications
     # faites » card for one answer: figures.js, figures-data.js, agents.css, answers-i18n.js): measured 3316976
-    assert total < 3320000, f"static payload is {total} bytes"
+    # its review (04/12/2026: each mark placed on the server's occurrence, « Repère historique », popover focus,
+    # next steps under the closed card, omitted count, arith note): measured 3321820
+    assert total < 3325000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

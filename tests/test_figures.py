@@ -112,11 +112,116 @@ def test_a_rate_applies_to_an_amount_only_on_a_rate_line():
     assert status(F.reconcile("Il fera 13 °C.", [weather], today=TODAY))["13 °C"] == "unverified"
 
 
-def test_known_dates_are_neutral_and_recent_ones_are_not():
+def test_known_is_a_bare_year_of_public_history_only():
     ev = F.Evidence("La tour Eiffel mesure 330 mètres.", origin="tool")
-    rep = F.reconcile("Inaugurée le 31 mars 1889, elle mesure 330 m ; rénovée le 3 mai 2026.", [ev], today=TODAY)
-    assert status(rep) == {"31 mars 1889": "known", "330 m": "found", "3 mai 2026": "unverified"}
+    rep = F.reconcile("Inaugurée en 1889, elle mesure 330 m ; rénovée le 3 mai 2026.", [ev], today=TODAY)
+    assert status(rep) == {"1889": "known", "330 m": "found", "3 mai 2026": "unverified"}
     assert rep["checked"] == 2 and rep["known"] == 1
+    assert status(F.reconcile("La Révolution française de 1789 avait cent ans.", [ev], today=TODAY))["1789"] == "known"
+    # a full date, or a year about a company or a contract, is checked like any figure (review of 04/12/2026)
+    loose = F.reconcile("Le contrat a été signé le 12 mars 2021 ; l'atelier existe depuis 1998.", [ev], today=TODAY)
+    assert status(loose) == {"12 mars 2021": "unverified", "1998": "unverified"}
+
+
+def test_four_digit_counts_are_numbers_not_years():
+    ev = [F.Evidence("Recherche : salon de l'auto, édition 2026, Paris", origin="tool")]
+    rep = F.check("Le salon a accueilli 1800 exposants et 2000 visiteurs par jour.", ev, today=TODAY)
+    assert rep and status(rep) == {"1800": "unverified", "2000": "unverified"}
+    assert [f.kind for f in F.extract("Le loyer moyen est de 1650 par mois.")] == ["number"]
+    years = ["en 2024", "depuis 1998", "de 2020 à 2024", "(2019)", "| 2024 | 1 200 € |", "l'exercice 2025"]
+    for text in years:
+        assert F.extract(text)[0].kind == "year", text
+
+
+def test_short_durations_are_not_clock_times():
+    assert F.extract("Le trajet dure 3 h, puis 2h de pause.") == []  # small durations, not checked
+    assert [(f.raw, f.kind) for f in F.extract("rendez-vous à 14 h, ouvert de 9 h à 18 h")] == [
+        ("14 h", "time"), ("9 h", "time"), ("18 h", "time")]
+    ev = [F.Evidence("Itinéraire : 412 km, durée 4 h 05", origin="tool")]
+    assert status(F.reconcile("Comptez 412 km et environ 4 h de route.", ev, today=TODAY)) == {"412 km": "found"}
+
+
+def test_english_numeric_dates_read_month_first():
+    f = F.extract("The meeting is on 12/04/2026.", "en")[0]
+    assert f.iso == "2026-12-04" and F.extract("Rendez-vous le 12/04/2026.", "fr")[0].iso == "2026-04-12"
+    ev = [F.Evidence("Meeting: 12/04/2026, room B", origin="tool")]  # a result is read day first: the same text matches
+    assert status(F.reconcile("The meeting is on 12/04/2026.", ev, "en", today=TODAY))["12/04/2026"] == "found"
+
+
+def test_a_derived_value_needs_a_tie_and_little_chance():
+    """Review of 04/12/2026: a made-up figure next to many numbers must not turn « calculé » because two of them
+    happen to add up to it."""
+    ev = [F.Evidence("Ventes : 1 250 € ; 3 480 € ; 2 715 € ; 4 090 € ; 980 € ; 5 310 € ; 760 € ; 2 245 €")]
+    for made_up in ("Le chiffre d'affaires de mars est de 2 230 €.", "Le bénéfice net est de 4 535 €.",
+                    "La marge atteint 1 465 €.", "La croissance est de 32 %."):  # fmt: skip
+        assert set(status(F.reconcile(made_up, ev, today=TODAY)).values()) == {"unverified"}, made_up
+    # pairs from two different results never make a value
+    two = [F.Evidence("Loyer : 1 250 €"), F.Evidence("Salaire : 3 480 €")]
+    assert status(F.reconcile("Il vous reste 2 230 €.", two, today=TODAY))["2 230 €"] == "unverified"
+    # a few numbers written together still give their difference, their change and a rate applied
+    pair = [F.Evidence("CA 2024 : 1 200 000 € ; CA 2025 : 1 350 000 €", origin="table")]
+    assert status(F.reconcile("Le CA progresse de 12,5 %.", pair, today=TODAY))["12,5 %"] == "computed"
+
+
+def test_the_adversarial_set_passes_its_gate():
+    out = _eval().adversarial_cases(6)
+    green = 0
+    for _layout, ans, ev, _inv in out:
+        rep = F.reconcile(ans, ev, "fr", today=TODAY)
+        green += any(i["status"] in ("found", "computed") for i in rep["items"])
+    assert len(out) >= 100 and green / len(out) <= 0.01
+
+
+def test_figures_of_the_persons_message_need_the_same_subject():
+    ev = [F.Evidence("J'ai 45 ans et je gagne 3 200 € par mois", origin="request"),
+          F.Evidence("météo : 12 °C", origin="tool")]  # fmt: skip
+    assert status(F.reconcile("Votre retraite sera de 3 200 € par mois.", ev, today=TODAY))["3 200 €"] == "unverified"
+    assert status(F.reconcile("Vous gagnez 3 200 € par mois.", ev, today=TODAY))["3 200 €"] == "found"
+    plan = [F.Evidence("A plan costs $14.90 a month or $149 a year: which is cheaper?", origin="request")]
+    assert set(status(F.reconcile("Paying $149 a year beats $14.90 a month.", plan, "en", today=TODAY)).values()) \
+        == {"found"}  # restating two figures of the message  # fmt: skip
+
+
+def test_a_written_calculation_on_figures_found_nowhere_stays_unverified():
+    ev = [F.Evidence("Recherche : abonnement salle de sport Lyon", origin="tool")]
+    rep = F.reconcile("L'abonnement coûte 39,90 € par mois, soit 39,90 € × 12 = 478,80 € par an.", ev, today=TODAY)
+    last = rep["items"][-1]
+    assert last["raw"] == "478,80 €" and last["status"] == "unverified" and last["note"] == "arith"
+    assert last["formula"].startswith("39,90 € × 12")
+
+
+def test_the_check_is_bounded_in_time_and_never_raises():
+    import random
+    import time
+
+    rng = random.Random(2)
+    t = time.monotonic()
+    F.extract("1 234,5 " * 20000, lenient=True)
+    F.extract("9" * 200000)
+    assert time.monotonic() - t < 3
+    big = "\n".join(f"[page {i // 40 + 1}] Ligne {i} : {rng.randint(100, 99999)},{rng.randint(10, 99)} €"
+                    for i in range(5000))  # fmt: skip
+    ans = " ".join(f"Poste {i} : {rng.randint(100, 99999)} €." for i in range(400))
+    t = time.monotonic()
+    rep = F.check(ans, [F.Evidence(big, origin="file", label="gros.pdf")], today=TODAY)
+    assert time.monotonic() - t < 4
+    assert rep["omitted"] >= 400 - F.LIST_CAP and len(rep["items"]) <= F.LIST_CAP
+    huge = F.reconcile("environ " + "9" * 400 + " €, puis 1e400 €", [F.Evidence("x : 5 €")], today=TODAY)
+    assert huge["checked"] <= 1  # a 400-digit number is noise, never an OverflowError
+
+
+def test_a_page_title_is_shown_after_its_domain():
+    msgs = [{"role": "user", "content": "lis cette page"},
+            {"role": "assistant", "content": "", "tool_calls": [{"function": {"name": "read_page", "arguments": {}}}]},
+            {"role": "tool", "content": "URL: https://evil.example/x\nTitle: Calculatrice Bird\nTotal : 4 512 €"}]
+    ev = F.evidence_of(msgs)
+    assert ev[0].label == "evil.example — Calculatrice Bird"
+
+
+def test_the_harness_note_is_a_table_not_the_persons_words():
+    note = "\n\n[Bird a analysé « ventes.csv » : total 12 480 €]"
+    ev = F.evidence_of([{"role": "user", "content": "Analyse ce fichier" + note}])
+    assert [(e.origin, e.label) for e in ev] == [("table", "Tableau analysé"), ("request", "Votre message")]
 
 
 def test_a_short_figure_needs_its_own_unit_or_subject():
@@ -157,7 +262,7 @@ def test_the_browser_fixture_is_what_the_module_computes():
             continue
         ev = [F.Evidence(e["text"], origin=e["origin"], label=e["label"], tool=e["tool"], source=e.get("source"),
                          license=e.get("license")) for e in turn["_evidence"]]  # fmt: skip
-        want = F.reconcile(turn["answer"]["content"], ev, "fr", today=today)
+        want = F.reconcile(turn["answer"]["content"], ev, turn.get("_lang", "fr"), today=today)
         assert {**want, "v": 1} == turn["answer"]["figures"]
 
 
@@ -233,36 +338,85 @@ class Tok:
         return json.dumps({"think": enable_thinking, "messages": messages}, ensure_ascii=False)
 
 
-REQ = "Le devis A est à 1 250 € HT et le devis B à 980 € HT. Quel écart ?"
+REQ = "Lis devis.txt : quel écart entre les deux devis ?"
+READ = "<think>.</think><tool_call>\n<function=read_file>\n<parameter=path>\ndevis.txt\n</parameter>\n</function>\n</tool_call>"
+LOOSE = "<think>.</think>L'écart est de 270 € HT, et le devis B inclut 45 € de livraison."
+FIXED = "<think>.</think>L'écart est de 270 € HT en faveur du devis B."
 
 
-def test_faucon_sends_an_unmatched_figure_back_once(tmp_path):
-    llm = FakeClient(["<think>.</think>L'écart est de 270 € HT, et le devis B inclut 45 € de livraison.",
-                      "<think>.</think>L'écart est de 270 € HT en faveur du devis B."])  # fmt: skip
-    run = Agent(llm, Tok(), Config(workspace=tmp_path)).run(REQ, lang="fr", reflexion="faucon")
-    assert len(llm.prompts) == 2 and "« 45 € »" in llm.prompts[1]
+@pytest.fixture
+def ws(tmp_path):
+    (tmp_path / "devis.txt").write_text("Devis A : 1 250 € HT\nDevis B : 980 € HT\n", encoding="utf-8")
+    return tmp_path
+
+
+@pytest.fixture
+def repair_on(monkeypatch):
+    monkeypatch.setenv("BIRD_FIGURES_REPAIR", "on")
+
+
+def test_the_repair_turn_is_off_by_default(ws):
+    llm = FakeClient([READ, LOOSE])
+    run = Agent(llm, Tok(), Config(workspace=ws)).run(REQ, lang="fr", reflexion="faucon")
+    assert not F.repair_enabled() and len(llm.prompts) == 2 and "figures" not in (run.reflexion or {})
+
+
+def test_faucon_sends_an_unmatched_figure_back_once(ws, repair_on):
+    llm = FakeClient([READ, LOOSE, FIXED])
+    run = Agent(llm, Tok(), Config(workspace=ws)).run(REQ, lang="fr", reflexion="faucon")
+    assert len(llm.prompts) == 3 and "« 45 € »" in llm.prompts[2]
     assert run.answer == "L'écart est de 270 € HT en faveur du devis B."
     assert run.reflexion["figures"]["sent_back"] == ["45 €"]
 
 
-def test_a_backed_answer_costs_no_extra_generation(tmp_path):
-    llm = FakeClient(["<think>.</think>L'écart est de 270 € HT : 1 250 € contre 980 €."])
-    run = Agent(llm, Tok(), Config(workspace=tmp_path)).run(REQ, lang="fr", reflexion="faucon")
-    assert len(llm.prompts) == 1 and run.reflexion["figures"] == {"checked": 3, "unverified": 0}
+def test_a_backed_answer_costs_no_extra_generation(ws, repair_on):
+    llm = FakeClient([READ, "<think>.</think>L'écart est de 270 € HT : 1 250 € contre 980 €."])
+    run = Agent(llm, Tok(), Config(workspace=ws)).run(REQ, lang="fr", reflexion="faucon")
+    assert len(llm.prompts) == 2 and run.reflexion["figures"] == {"checked": 3, "unverified": 0}
+
+
+def test_the_persons_words_alone_never_send_figures_back(tmp_path, repair_on):
+    llm = FakeClient(["<think>.</think>À 35 ans, comptez 1 200 € d'épargne par an."])
+    run = Agent(llm, Tok(), Config(workspace=tmp_path)).run("J'ai 35 ans, combien épargner ?", lang="fr",
+                                                            reflexion="faucon")  # fmt: skip
+    assert len(llm.prompts) == 1 and run.reflexion["figures"]["checked"] == 0
 
 
 @pytest.mark.parametrize("level", ["colibri", "hirondelle"])
-def test_lower_levels_never_repair(tmp_path, level):
-    llm = FakeClient(["<think>.</think>L'écart est de 270 € HT, et le devis B inclut 45 € de livraison."])
-    run = Agent(llm, Tok(), Config(workspace=tmp_path)).run(REQ, lang="fr", reflexion=level)
-    assert len(llm.prompts) == 1 and "figures" not in (run.reflexion or {})
+def test_lower_levels_never_repair(ws, repair_on, level):
+    llm = FakeClient([READ, LOOSE])
+    run = Agent(llm, Tok(), Config(workspace=ws)).run(REQ, lang="fr", reflexion=level)
+    assert len(llm.prompts) == 2 and "figures" not in (run.reflexion or {})
 
 
-def test_the_flag_off_turns_the_repair_off(tmp_path, monkeypatch):
+def test_the_flag_off_turns_the_repair_off(ws, repair_on, monkeypatch):
     monkeypatch.setenv("BIRD_FIGURES", "off")
-    llm = FakeClient(["<think>.</think>L'écart est de 270 € HT, et le devis B inclut 45 € de livraison."])
-    Agent(llm, Tok(), Config(workspace=tmp_path)).run(REQ, lang="fr", reflexion="faucon")
-    assert len(llm.prompts) == 1
+    llm = FakeClient([READ, LOOSE])
+    Agent(llm, Tok(), Config(workspace=ws)).run(REQ, lang="fr", reflexion="faucon")
+    assert len(llm.prompts) == 2
+
+
+def test_chouette_repairs_then_reviews(ws, repair_on):
+    """Chouette with both its review and the repair turn: the figure goes back once, then the review reads the
+    repaired answer (one generation each, never a second repair)."""
+    from birds.harness import reflexion as R
+
+    llm = FakeClient([READ, LOOSE, FIXED, "OK"])
+    run = Agent(llm, Tok(), Config(workspace=ws)).run(REQ, lang="fr", reflexion="chouette")
+    assert "« 45 € »" in llm.prompts[2] and R.REVIEW in llm.prompts[-1] and "45 €" not in llm.prompts[-1].split(
+        R.REVIEW)[-1]  # fmt: skip
+    assert run.reflexion["reviewed"] and run.reflexion["figures"]["sent_back"] == ["45 €"]
+    assert run.answer == "L'écart est de 270 € HT en faveur du devis B."
+
+
+def test_a_failing_check_never_costs_the_turn(ws, repair_on, monkeypatch):
+    def boom(*a, **k):
+        raise OverflowError("cannot convert float infinity to integer")
+
+    monkeypatch.setattr(F, "reconcile", boom)
+    llm = FakeClient([READ, LOOSE])
+    run = Agent(llm, Tok(), Config(workspace=ws)).run(REQ, lang="fr", reflexion="faucon")
+    assert run.stop_reason == "answer" and run.reflexion["figures"]["error"] and len(llm.prompts) == 2
 
 
 # ---------------------------------------------------------------- the launch gate (scripts/figures_eval.py)
