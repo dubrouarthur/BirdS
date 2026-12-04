@@ -54,7 +54,8 @@ def test_cards_unwrapped_and_empty_card_dropped():
     slide = next(b for b in doc["blocks"] if b["title"] == "Qui est concerné")
     cards = next(p for p in slide["parts"] if p["t"] == "cards")["items"]
     assert [c["title"] for c in cards] == ["Entreprises", "Grandes entreprises"]
-    assert cards[0]["text"] == "Elles couvrent les entreprises cotées ou non [1]"
+    # every card cites the one source: it is said once, in the slide's footer (citations.attach, decks-docs-quality)
+    assert cards[0]["text"] == "Elles couvrent les entreprises cotées ou non" and slide["cite"] == [1]
     assert all(c["title"][:1].isalnum() for c in cards)  # the initial drawn from it is a letter
     assert "<" not in _texts(doc) and ">" not in _texts(doc).replace("->", "")
 
@@ -74,8 +75,8 @@ def test_marker_with_a_source_kept_without_removed():
     slide = next(b for b in doc["blocks"] if b["title"] == "Ce qui change")
     items = [x for p in slide["parts"] if p["t"] == "list" for x in p["items"]]
     assert items[0].endswith(" [1]") and len(items) == 2
-    assert doc["blocks"][-1]["title"] == "Sources"
-    assert doc["blocks"][-1]["parts"][0]["items"][0].startswith("[1] CSRD")  # the list of sources left as is
+    assert doc["blocks"][-1]["title"] == "Sources" and doc["blocks"][-1]["role"] == "sources"
+    assert doc["blocks"][-1]["parts"][0]["items"] == ["CSRD — example.org"]  # the list of sources left as is
     raw = dsl.parse("# A\n- Un fait [1]\n- Un autre [7]\n", "deck", "fr")
     raw["sources"] = [{"n": 1}]
     placeholders.clean(raw)
@@ -261,3 +262,93 @@ def test_the_progressive_preview_is_cleaned_while_it_is_written():
     assert "option A" not in shown and "<" not in shown and "description courte" not in shown
     assert "[1]" in shown  # the sources are listed at the end: the final pass decides
     assert doc == before  # the document being written is left as it is
+
+
+def test_a_row_said_again_with_a_slot_cell_is_a_repeat():
+    """The owner's CSRD « Ce qui change »: the format's header, the real one, then the first row again with
+    « <point B> » for its second cell: shown once, the rows that differ kept in line."""
+    doc = dsl.parse("# Ce qui change\n::: compare\n<option A> | <option B>\nAvant : NFRD | Après : CSRD\n"
+                    "Sans audit [1] | Audité [1]\nEnviron 11 700 entreprises [2] | Près de 50 000 [2]\n"
+                    "Sans audit [1] | <point B>\n:::\n", "deck", "fr")
+    doc["sources"] = [{"n": 1}, {"n": 2}]
+    placeholders.clean(doc)
+    cols = doc["blocks"][0]["parts"][0]["columns"]
+    assert [c["title"] for c in cols] == ["Avant : NFRD", "Après : CSRD"]
+    assert cols[0]["items"] == ["Sans audit [1]", "Environ 11 700 entreprises [2]"]
+    assert cols[1]["items"] == ["Audité [1]", "Près de 50 000 [2]"]
+
+
+def test_a_key_figure_of_the_format_turned_into_a_point_is_dropped():
+    """dsl.settle_kpi makes « <chiffre> | <ce qu'il mesure> » a point « <ce qu'il mesure> : <chiffre> »: each side is
+    read as a field, so the slot point goes and a real one keeps its words."""
+    doc = dsl.parse("# A\n::: kpi\n<chiffre> | <ce qu'il mesure>\n50 000 | entreprises concernées\n:::\n"
+                    "- <Pays> : France\n", "deck", "fr")
+    placeholders.clean(doc)
+    s = _texts(doc)
+    assert "<" not in s and "chiffre" not in s and "50 000" in s and "Pays : France" in s
+    assert placeholders.leaks({"blocks": [{"parts": [{"t": "list", "items": ["<nom> : <chiffre>"]}]}]}) == 1
+
+
+def _sources(n: int) -> list[dict]:
+    return [{"n": i, "title": f"Rapport {i}", "site": "europa.eu", "domain": "europa.eu", "licence": "CC BY 4.0",
+             "url": f"https://europa.eu/r{i}"} for i in range(1, n + 1)]  # fmt: skip
+
+
+def test_the_sources_slides_are_a_record_the_net_never_touches():
+    """Role « sources » (whatever its title) and « Sources (suite) » / « Sources (cont.) »: their rows are left as
+    the harness wrote them (merge of fix/deck-placeholders with feat/decks-docs-quality, 04/12/2026)."""
+    doc = {"kind": "deck", "title": "CSRD", "sources": _sources(8), "blocks": [
+        {"id": "b1", "title": "Ce qui change", "parts": [{"t": "list", "items": ["Un fait [1]", "Un autre [2]"]}]},
+        *citations.sources_blocks({"blocks": []}, _sources(8), "fr"),
+        {"id": "b9", "title": "Sources (cont.)", "parts": [{"t": "list", "items": ["[42] Annexe <option A>"]}]},
+        {"id": "b10", "role": "sources", "title": "Pour aller plus loin",
+         "parts": [{"t": "list", "items": ["<Rapport> — site [77]"]}]},
+    ]}  # fmt: skip
+    doc["blocks"][1]["parts"][0]["items"][0] += " [99]"  # a row of the record, never a call to check
+    before = json.loads(json.dumps(doc["blocks"][1:]))
+    assert [b["title"] for b in before[:2]] == ["Sources", "Sources (suite)"]
+    placeholders.clean(doc)
+    assert doc["blocks"][1:] == before
+    assert all(placeholders.is_sources(b) for b in doc["blocks"][1:])
+    assert not placeholders.is_sources(doc["blocks"][0])
+
+
+def test_an_edit_turn_refreshes_the_sources_after_the_net_keeping_valid_markers():
+    """canvas_web: patch.apply_all, then placeholders.clean, then citations.refresh. A dead « [7] » goes, every
+    marker a listed source answers stays (as a chip, or as the slide's footer when it is the only one)."""
+    base = {"kind": "deck", "title": "CSRD", "sources": _sources(2), "blocks": [
+        {"id": "b1", "title": "Ce qui change", "parts": [{"t": "compare", "columns": [
+            {"title": "Avant", "items": ["NFRD : 500 entreprises [1]", "Pas d'audit [2]"]},
+            {"title": "Après", "items": ["CSRD : 50 000 entreprises [1] [7]", "Audit obligatoire [2]"]}]}]},
+        {"id": "b2", "title": "Qui est concerné", "parts": [{"t": "list", "items": [
+            "Grandes entreprises [1]", "<option A>", "PME cotées [1] [7]"]}]},
+    ]}  # fmt: skip
+    base["blocks"] += citations.sources_blocks(base, _sources(2), "fr")
+    doc = json.loads(json.dumps(base))
+    placeholders.clean(doc)
+    citations.refresh(doc, base)
+    compare = doc["blocks"][0]["parts"][0]
+    assert compare["columns"][1]["items"] == ["CSRD : 50 000 entreprises [1]", "Audit obligatoire [2]"]
+    assert compare["columns"][0]["items"] == ["NFRD : 500 entreprises [1]", "Pas d'audit [2]"]
+    assert "cite" not in doc["blocks"][0]  # two sources on one slide: the chips stay
+    assert doc["blocks"][1]["parts"][0]["items"] == ["Grandes entreprises", "PME cotées"]
+    assert doc["blocks"][1]["cite"] == [1]  # one source said once, in the footer
+    assert doc["blocks"][-1]["role"] == "sources" and len(doc["blocks"][-1]["parts"][0]["items"]) == 2
+    src = (ROOT / "birds/web/canvas_web.py").read_text(encoding="utf-8")
+    at = src.index("placeholders.clean(doc, repairs)  # an edit")
+    assert at < src.index("citations.refresh(doc, p.base)", at)
+
+
+def test_the_writing_pass_keeps_a_card_name_in_chevrons():
+    """progressive.scrub ran before the net and dropped « <Grandes entreprises> » whole (a 2-40 character « <…> »
+    was a note): the card lost its name and showed a plain dot. The net decides now, the same in both passes."""
+    from birds.canvas import progressive
+
+    block = {"id": "b1", "title": "Qui est concerné", "parts": [{"t": "cards", "items": [
+        {"title": "<Grandes entreprises>", "text": "plus de 250 salariés [1]"},
+        {"title": "<étape>", "text": "<ce qu'on y fait>"},
+        {"title": "Pays tiers", "text": "à partir de 2028 <date> [2]"}]}]}  # fmt: skip
+    progressive.scrub(block)
+    items = block["parts"][0]["items"]
+    assert items == [{"title": "Grandes entreprises", "text": "plus de 250 salariés [1]"},
+                     {"title": "Pays tiers", "text": "à partir de 2028 [2]"}]  # fmt: skip

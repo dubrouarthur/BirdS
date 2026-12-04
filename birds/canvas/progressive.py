@@ -83,6 +83,16 @@ def bounds(kind: str, words: str = "") -> tuple[int, int]:
     if _SHORT.search(w):
         return 3, 5
     return lo, hi
+def evidence_cap(kind: str, words: str, lines: int) -> int | None:
+    """The most slides a researched subject can fill with distinct facts: about two sourced facts a slide (a
+    Wikipedia stub of six lines makes 3 or 4 slides, never ten that repeat the same five facts: seen live
+    04/12/2026, « la Boulogne »). None when the request names a count or the sheet is rich enough."""
+    if not lines or bounds(kind, words) != BOUNDS[kind]:
+        return None
+    cap = max(3, (lines + 1) // 2 + 1)
+    return cap if cap < BOUNDS[kind][1] else None
+
+
 PLAN_TOKENS = 1600
 WRITE_TOKENS = {"deck": 460, "doc": 900}
 WORKERS = 5
@@ -156,8 +166,9 @@ PLAN = {
             'pour comparer, pie pour les parts d\'un tout (5 au plus)>","search": "<requête web, si data=web>", '
             '"facts": ["<un fait de la demande à reprendre>"]}}]}}\n'
             "Règles : {lo} à {hi} diapositives, une idée chacune, dans un ordre qui raconte une histoire ; un "
-            "visuel sur la plupart des diapositives, varié (image sur 2 à 4 diapositives, chiffres clés, frise, "
-            "étapes, comparaison…) ; un graphique seulement à partir de vraies données : data=statistics pour une "
+            "visuel là où il aide, varié (image sur 2 à 4 diapositives, chiffres clés s'il y a de vrais chiffres, "
+            "frise s'il y a des dates, étapes pour une méthode ou un processus, comparaison) ; visual=none convient "
+            "très bien ; un graphique seulement à partir de vraies données : data=statistics pour une "
             "série officielle (chômage, inflation, PIB, croissance, population, prix de l'électricité, exportations, "
             "créations d'entreprises), data=request pour les chiffres donnés dans la demande ; data=web quand la "
             "diapositive a besoin de faits ou de chiffres précis ; aucun chiffre dans facts qui ne soit dans la "
@@ -175,8 +186,9 @@ PLAN = {
             'data=statistics>", "since": "<start year>", "chart_type": "<if visual=chart: line for a trend over time, bar to '
             'compare, pie for the parts of a whole (5 at most)>","search": "<web query, if data=web>", '
             '"facts": ["<a fact of the request to use>"]}}]}}\n'
-            "Rules: {lo} to {hi} slides, one idea each, in an order that tells a story; a visual on most slides, "
-            "varied (a picture on 2 to 4 slides, key figures, timeline, steps, comparison…); a chart only from real "
+            "Rules: {lo} to {hi} slides, one idea each, in an order that tells a story; a visual where it helps, "
+            "varied (a picture on 2 to 4 slides, key figures when there are real figures, a timeline when there are "
+            "dates, steps for a method or a process, comparison); visual=none is fine; a chart only from real "
             "data: data=statistics for an official series (unemployment, inflation, GDP, growth, population, "
             "electricity prices, exports, business start-ups), data=request for figures given in the request; "
             "data=web when the slide needs precise facts or figures; no figure in facts that is not in the request. A photo "
@@ -224,10 +236,13 @@ PLAN = {
 }
 
 
-def plan_message(words: str, kind: str, lang: str, depth: str = "full", sheet: str = "") -> str:
+def plan_message(words: str, kind: str, lang: str, depth: str = "full", sheet: str = "", cap: int | None = None) -> str:
     lo, hi = bounds(kind, words)
     if depth == "fast" and (lo, hi) == BOUNDS[kind]:
         hi = min(hi, lo + 2)
+    if cap:
+        hi = min(hi, cap)
+        lo = min(lo, max(3, hi - 1))
     lg = "en" if lang == "en" else "fr"
     return words + "\n\n" + (sheet + "\n" if sheet else "") + PLAN[kind][lg].format(lo=lo, hi=hi, layouts="|".join(LAYOUTS),
                                                     indicators="|".join(INDICATORS))  # fmt: skip
@@ -307,7 +322,7 @@ def _names_series(indicator: str, text: str) -> bool:
 
 
 def parse_outline(
-    raw: str, kind: str, words: str, lang: str = "fr", repairs: list[str] | None = None
+    raw: str, kind: str, words: str, lang: str = "fr", repairs: list[str] | None = None, cap: int | None = None
 ) -> Outline | None:
     """The plan the model wrote, validated: every field typed and capped, enums enforced, the counts bounded, the
     facts kept only when their figures are in the request. None when it is not a usable plan (fewer than 3 items)."""
@@ -324,6 +339,8 @@ def parse_outline(
         return None
     allowed = cc.allowed_figures(words)
     lo, hi = bounds(kind, words)
+    if cap:
+        hi, lo = min(hi, cap), min(lo, max(3, min(hi, cap) - 1))
     items: list[Item] = []
     seen: set[str] = set()
     used_queries: set[str] = set()
@@ -416,7 +433,7 @@ WRITE = {
         "fr": (
             "[Canevas] Présentation « {title} »{audience}. Message clé : {message}\n"
             "Écris uniquement la diapositive {i} sur {n} : « {stitle} ». Objectif : {intent}\n{facts}"
-            "Format :\n# {stitle}\n- 4 à 6 points précis, 25 mots au plus chacun : chacun porte un fait, un nom, un lieu, une "
+            "Format :\n# {stitle}\n- 3 à 5 points précis, 25 mots au plus chacun, jamais un point d'une autre diapositive : chacun porte un fait, un nom, un lieu, une "
             "date, un chiffre des faits ou un exemple concret, jamais une généralité ni une formule creuse\n{visual}"
             "Règles : rien d'autre que cette diapositive (pas d'introduction, pas de titre de présentation) ; "
             "n'invente aucun chiffre : seulement ceux des faits ci-dessus ou de la demande{cite}."
@@ -424,7 +441,7 @@ WRITE = {
         "en": (
             '[Canvas] Deck "{title}"{audience}. Key message: {message}\n'
             'Write only slide {i} of {n}: "{stitle}". Goal: {intent}\n{facts}'
-            "Format:\n# {stitle}\n- 4 to 6 precise points, 25 words at most each: each one carries a fact, a name, a place, a "
+            "Format:\n# {stitle}\n- 3 to 5 precise points, 25 words at most each, never a point of another slide: each one carries a fact, a name, a place, a "
             "date, a figure of the facts or a concrete example, never a generality or an empty phrase\n{visual}"
             "Rules: nothing but this slide (no introduction, no deck title); invent no figure: only those of the "
             "facts above or of the request{cite}."
@@ -479,6 +496,10 @@ VISUAL_HINT = {
 }  # fmt: skip
 
 
+_CITE_RULE = {"fr": "; cite la source d'un fait par son numéro entre crochets, par exemple [2]",
+              "en": "; cite a fact's source by its number in brackets, for example [2]"}
+
+
 @dataclass
 class Fact:
     text: str
@@ -519,15 +540,7 @@ def write_message(o: Outline, i: int, words: str, lang: str, got: Gathered, lead
     )
     if visual == "chart_request" and it.chart_type in dsl.CHART_TYPES:
         hint = hint.replace("type=bar", f"type={it.chart_type}")  # the planner's choice (checked by chartsense)
-    cite = (
-        (
-            "; cite la source d'un fait par son numéro entre crochets, par exemple [2]"
-            if fr
-            else "; cite a fact's source by its number in brackets, for example [2]"
-        )
-        if any(n for n, _ in facts) or re.search(r"^\[\d+\]", lead, re.M)
-        else ""
-    )
+    cite = _CITE_RULE[lg] if any(n for n, _ in facts) or re.search(r"^\[\d+\]", lead, re.M) else ""
     aud = (f" pour {o.audience}" if fr else f" for {o.audience}") if o.audience else ""
     intent = it.intent or it.title
     if it.ideas:  # what the plan wanted to say without a source: an intention, to check or to leave out
@@ -630,6 +643,13 @@ _NOTE = re.compile(r"\[(?!\^?\d{1,2}\])[^\[\]\n]{3,}\]|<[^<>\n]{2,40}>")
 
 
 def _clean(text: str) -> str:
+    from . import placeholders
+
+    # a field that is all one « <…> »: the net decides (placeholders.unwrap). « <Grandes entreprises> », a card's
+    # name in chevrons (the owner's CSRD screenshot), keeps its words; « <étape> », a slot of the format, goes
+    s, what = placeholders.unwrap(text)
+    if what:
+        text = s
     return re.sub(r"\s{2,}", " ", _NOTE.sub(" ", text)).strip(" :–—-")
 
 
@@ -711,6 +731,233 @@ def balance(block: dict, kind: str) -> int:
             p["text"] = " ".join(sents[:2])
             cuts += 1
     return cuts
+
+
+# the prompt's own instructions written back as content (seen live 04/12/2026: an « Étapes » slide reading « citer la
+# source par son numéro entre crochets », « ne mettre que des faits du texte fourni »): the shapes of an instruction
+_INSTRUCTION = re.compile(
+    r"\b(?:cite[rz]?\s+(?:la|les|une|ses|leur)\s+sources?|cite\s+(?:the|a|its)\s+sources?|entre\s+crochets|in\s+brackets|"
+    r"par\s+(?:son|leur)\s+num[ée]ro|by\s+(?:its|their)\s+number|texte\s+fourni|(?:provided|given)\s+text|"
+    r"ne\s+(?:mets?|mettre|mettez|garde[rz]?|donne[rz]?|[ée]cri[st]?|[ée]crire)\s+(?:que|rien)|n['’]invente[rz]?|"
+    r"invent\s+no|only\s+(?:use\s+)?(?:the\s+)?facts|faits\s+(?:ci-dessus|fournis)|"
+    r"facts\s+(?:above|provided)|r[èe]gles?\s*:|rules?\s*:|format\s*:)",
+    re.I,
+)
+
+
+def _grams(text: str, n: int = 3) -> set[tuple[str, ...]]:
+    from birds.harness import crew_checks as cc
+
+    w = re.findall(r"[a-z0-9']{2,}", cc.fold(text))
+    return {tuple(w[i : i + n]) for i in range(len(w) - n + 1)}
+
+
+def prompt_grams(lang: str) -> set[tuple[str, ...]]:
+    """The word triples of the write prompts and their hints (placeholders out): what an echo shares with them."""
+    lg = "en" if lang == "en" else "fr"
+    text = " ".join([WRITE["deck"][lg], WRITE["doc"][lg], *VISUAL_HINT[lg].values(), _CITE_RULE[lg]])
+    return _grams(re.sub(r"\{[^{}]*\}|<[^<>]*>", " ", text))
+
+
+class Own:
+    """The user's own words (the request, the notes pasted after « à partir de ce texte : », earlier messages) and
+    the plan's intents, as word triples: a line found there is content the person gave, never an echo."""
+
+    def __init__(self, text: str = "", intents: set[str] | None = None):
+        from birds.harness import crew_checks as cc
+
+        self.grams = _grams(text)
+        self.folded = " ".join(re.findall(r"[a-z0-9']+", cc.fold(text)))
+        self.intent_grams = set().union(*[_grams(x) for x in intents or ()]) if intents else set()
+
+
+def is_echo(text: str, intents: set[str], grams: set[tuple[str, ...]], own: Own | None = None) -> bool:
+    """A line that repeats the instructions: three words in a row of the prompt, twice, or a plan's intent word for
+    word (« montrer l'appartenance au bassin de la Loire »: what to do, not a fact). The shape of an instruction
+    (« cite la source… », « Règles : ») is only a hint: it counts with one triple of the prompt or of a plan intent
+    beside it, and never on a line the person wrote themselves (« Règles : chaque joueur reçoit 7 cartes » in the
+    notes of a game deck, « Respectez la loi : ne donnez rien sans reçu » in their text)."""
+    from birds.harness import crew_checks as cc
+
+    bare = _CITE.sub(" ", str(text or ""))
+    folded = cc.fold(bare).strip(" .:;-")
+    g = _grams(bare)
+    if own is not None and folded:
+        words = " ".join(re.findall(r"[a-z0-9']+", folded))
+        if (words.count(" ") >= 2 and words in own.folded) or (g and len(g & own.grams) >= 0.6 * len(g)):
+            return False  # the person's own text
+    if folded in intents:
+        return True
+    hit = len(g & grams)
+    if hit >= 2 and hit >= 0.4 * max(1, len(g)):
+        return True
+    plan = len(g & own.intent_grams) if own is not None else 0
+    if plan >= 2 and plan >= 0.6 * len(g):
+        return True  # a plan intent, reworded a little
+    return bool(_INSTRUCTION.search(bare)) and (hit >= 1 or plan >= 1)
+
+
+def drop_echo(block: dict, intents: set[str], grams: set[tuple[str, ...]], own: Own | None = None) -> int:
+    """Every item, point or sentence that echoes the instructions goes (a safety net: logged as a repair)."""
+    n = 0
+    keep = []
+    for p in block.get("parts") or []:
+        t = p.get("t")
+        if t in ("text", "callout", "quote"):
+            sents = re.split(r"(?<=[.!?])\s+", p.get("text") or "")
+            kept = [x for x in sents if not is_echo(x, intents, grams, own)]
+            n += len(sents) - len(kept)
+            if not " ".join(kept).strip():
+                continue
+            p["text"] = " ".join(kept)
+        elif isinstance(p.get("items"), list) and t != "chart":
+            items = p["items"]
+            kept = [x for x in items if not is_echo(" ".join(str(v) for v in (x.values() if isinstance(x, dict)
+                                                                             else [x])), intents, grams, own)]  # fmt: skip
+            n += len(items) - len(kept)
+            if not kept:
+                continue
+            p["items"] = kept
+        elif t == "compare":
+            for col in p.get("columns") or []:
+                before = len(col.get("items") or [])
+                col["items"] = [x for x in col.get("items") or [] if not is_echo(x, intents, grams, own)]
+                n += before - len(col["items"])
+        keep.append(p)
+    block["parts"] = keep
+    return n
+
+
+_STOP = set("""les des une est sont elle elles ils qui que dont pour par sur dans avec aux the and for are its
+this that with from""".split())
+
+
+def _content(text: str) -> set[str]:
+    from birds.harness import crew_checks as cc
+
+    bare = cc.fold(_CITE.sub(" ", str(text or "")))
+    # every figure counts, short ones too (« 7 % » and « 9 % » are two facts): « #7 », « #7.3 »
+    nums = {"#" + n.replace(",", ".") for n in re.findall(r"\d+(?:[.,]\d+)?", bare)}
+    return {w for w in re.findall(r"[a-z][a-z0-9]{2,}", bare) if w not in _STOP} | nums
+
+
+def _same_point(a: set[str], b: set[str]) -> bool:
+    """The same fact: most content words shared, and no figure of one that the other lacks (« 1 895 k€ de chiffre
+    d'affaires » is new beside « le chiffre d'affaires passe de 412 à 530 k€ », « 7 % en 2023 » beside « 9 % »)."""
+    na, nb = {w for w in a if w[:1] == "#"}, {w for w in b if w[:1] == "#"}
+    if na != nb:  # other figures: another fact, unless one point is the other one minus a detail
+        small, big = (a, b) if len(a) <= len(b) else (b, a)
+        ns, nbig = (na, nb) if small is a else (nb, na)
+        return ns <= nbig and len(small) >= 3 and len(small & big) >= 0.9 * len(small)
+    return len(a) >= 2 and len(b) >= 2 and len(a & b) >= 0.7 * min(len(a), len(b))
+
+
+# a slide that sums up on purpose (« À retenir », « Conclusion », « Key takeaways »): its repeats are its job. A hint
+# beside the plan's own « closing » layout, never the only signal
+_RECAP = re.compile(r"^\s*(?:conclusions?|en conclusion|pour conclure|[àa] retenir|ce qu'il faut retenir|en r[ée]sum[ée]|"
+                    r"r[ée]sum[ée]|synth[èe]se|r[ée]cap\w*|bilan|en bref|l'essentiel|key takeaways?|takeaways?|"
+                    r"summary|in summary|wrap[- ]up|to remember|recap\w*)\b", re.I)  # fmt: skip
+
+
+def is_recap(b: dict) -> bool:
+    return b.get("layout") == "closing" or b.get("role") == "recap" or bool(_RECAP.match(str(b.get("title") or "")))
+
+
+def merge_thin(doc: dict) -> int:
+    """A slide left with one researched point and nothing else (« PAYS / Pays : France [1] », seen in the review of
+    04/12/2026: a thin card gave three one-line slides) joins its neighbour's list: the previous slide's, else the
+    next one's, when it has room. A one-point slide the model wrote as a statement (no citation), a picture found,
+    a recap or a chart keeps its own slide. Returns how many slides were merged."""
+    blocks = doc.get("blocks") or []
+    merged = 0
+
+    def lone(b: dict) -> str | None:
+        if is_recap(b) or b.get("role") or b.get("layout") in ("section", "statement", "quote"):
+            return None
+        body = [p for p in b.get("parts") or [] if not (p.get("t") == "image" and not p.get("media"))]
+        if len(body) != 1 or body[0].get("t") != "list" or len(body[0].get("items") or []) != 1:
+            return None
+        x = body[0]["items"][0]
+        return x if isinstance(x, str) and _CITE.search(x) else None
+
+    def room(b: dict) -> dict | None:  # a plain list slide only: a point never lands beside a chart or key figures
+        if is_recap(b) or b.get("role") or lone(b) is not None or b.get("layout") in ("statement", "quote") or \
+                any(p.get("t") not in ("list", "text", "image")
+                                                                      for p in b.get("parts") or []):  # fmt: skip
+            return None
+        return next((p for p in b.get("parts") or [] if p.get("t") == "list" and not p.get("ordered") and
+                     len(p.get("items") or []) < MAX_POINTS["deck"]), None)  # fmt: skip
+
+    i = 0
+    while i < len(blocks):
+        x = lone(blocks[i])
+        to = None
+        if x is not None:
+            to = (room(blocks[i - 1]) if i > 0 else None) or (room(blocks[i + 1]) if i + 1 < len(blocks) else None)
+        if to is not None:
+            to["items"].append(x)
+            blocks.pop(i)
+            merged += 1
+            continue
+        i += 1
+    return merged
+
+
+def _is_own(p: dict, j: int, own: Own) -> bool:
+    from birds.harness import crew_checks as cc
+
+    x = p["items"][j]
+    text = " ".join(str(v) for v in (x.values() if isinstance(x, dict) else [x]))
+    words = " ".join(re.findall(r"[a-z0-9']+", cc.fold(_CITE.sub(" ", text))))
+    g = _grams(text)
+    return words.count(" ") >= 2 and (words in own.folded or (bool(g) and len(g & own.grams) >= 0.6 * len(g)))
+
+
+def dedupe_across(doc: dict, own: Own | None = None) -> int:
+    """A fact is said once in a deck (seen live: the same five facts on eight slides of ten). The points, cards,
+    steps and key figures that say the same thing (folded content words, overlap ≥ 0.7, the same figures) are one
+    fact: it stays on the slide whose title speaks of it most (« Elle est située dans… » on « Situation »), the
+    first one on a tie, and goes everywhere else. Returns how many were removed."""
+    occ = []  # (block index, part, item, words)
+    for bi, b in enumerate(doc.get("blocks") or []):
+        if is_recap(b):  # a recap repeats on purpose: never emptied, and never the reason another slide loses a point
+            continue
+        for p in b.get("parts") or []:
+            if p.get("t") in ("list", "steps", "cards", "kpi") and isinstance(p.get("items"), list):
+                for j, x in enumerate(p["items"]):
+                    occ.append((bi, p, j, _content(" ".join(str(v) for v in (x.values() if isinstance(x, dict)
+                                                                                 else [x])))))  # fmt: skip
+    groups: list[list[int]] = []
+    for k, (_, _, _, w) in enumerate(occ):
+        g = next((g for g in groups if _same_point(w, occ[g[0]][3])), None) if len(w) >= 2 else None
+        if g is None:
+            groups.append([k])
+        else:
+            g.append(k)
+    blocks = doc.get("blocks") or []
+
+    def stems(text: str) -> set[str]:
+        return {w[:4] for w in _content(text)}
+
+    drop: set[int] = set()
+    for g in groups:
+        if len(g) < 2:
+            continue
+        best = max(g, key=lambda k: (len(stems(blocks[occ[k][0]].get("title") or "") & {w[:4] for w in occ[k][3]}),
+                                     len(occ[k][3]), -k))  # fmt: skip  (on a tie, the fuller point stays)
+        drop |= {k for k in g if k != best}
+    if own is not None:  # the person's own notes said it twice: theirs to cut, not ours
+        drop = {k for k in drop if not _is_own(occ[k][1], occ[k][2], own)}
+    if not drop:
+        return 0
+    gone = {(id(occ[k][1]), occ[k][2]) for k in drop}
+    for b in blocks:
+        for p in b.get("parts") or []:
+            if p.get("t") in ("list", "steps", "cards", "kpi") and isinstance(p.get("items"), list):
+                p["items"] = [x for j, x in enumerate(p["items"]) if (id(p), j) not in gone]
+        b["parts"] = [p for p in b.get("parts") or [] if not (isinstance(p.get("items"), list) and not p["items"]
+                                                              and p.get("t") in ("list", "steps", "cards", "kpi"))]
+    return len(drop)
 
 
 def has_visual(block: dict) -> bool:
@@ -810,6 +1057,7 @@ class Pipeline:
         self.sheet = None  # grounding.Sheet: the subject's checked facts (research before writing)
         self.sheet_n: dict[int, int] = {}  # the sheet's source index -> this deck's source number
         self.steps: dict[str, dict] = {}  # the checklist shown in the chat (plan event): research, plan, write, check
+        self.assigned: list[list[tuple[int, str]]] | None = None  # the sheet's lines, each given to one slide
 
     # ---- generations
     def generate(self, message: str, max_tokens: int, schema_: dict | None = None, temperature: float = 0.4) -> str:
@@ -844,10 +1092,15 @@ class Pipeline:
         e = self.env
         depth = depth_of(e.level)
         self.progress.set("plan", "Plan en cours…" if self.fr else "Planning…", "running")
-        raw = self.generate(plan_message(e.words, e.kind, e.lang, depth, self._sheet_note()), PLAN_TOKENS,
+        sh = self.sheet
+        cap = evidence_cap(e.kind, e.words, len(sh.lines)) if sh is not None and sh.found and not sh.own and \
+            sh.widget is not None else None  # fmt: skip
+        if cap:
+            self.res.counts["evidence_cap"] = cap
+        raw = self.generate(plan_message(e.words, e.kind, e.lang, depth, self._sheet_note(), cap), PLAN_TOKENS,
                             schema(e.kind, e.words), 0.3)  # fmt: skip
         self.res.raw_plan = raw
-        o = parse_outline(raw, e.kind, e.words, e.lang, self.res.repairs)
+        o = parse_outline(raw, e.kind, e.words, e.lang, self.res.repairs, cap)
         if o is None:
             return None
         if not o.title:
@@ -864,6 +1117,10 @@ class Pipeline:
             e.emit({"type": "delta", "content": self.res.lead + "\n\n"})
         if self.sheet is not None:  # a researched subject: the plan's memory is an intention, never a fact
             self.demote(o)
+            if self.sheet.found and not self.sheet.own:
+                from birds.harness import grounding
+
+                self.assigned = grounding.assign_lines(self.sheet, [it.title for it in o.items])
         return o
 
     def facts_fallback(self, o: Outline) -> None:
@@ -935,13 +1192,18 @@ class Pipeline:
         else:
             self.step("research", "failed", "aucune source trouvée" if self.fr else "no source found")
 
-    def _sheet_note(self, title: str | None = None) -> str:
+    def _sheet_note(self, title: str | None = None, index: int | None = None) -> str:
+        """The sheet for the plan (all of it), or for one slide: its own lines only (each line of the sheet is
+        given to one slide, ``grounding.assign_lines``), so that two slides never get the same facts to write."""
         from birds.harness import grounding
 
         sh = self.sheet
         if sh is None:
             return ""
-        lines = grounding.lines_for(sh, title, 3) if title is not None and sh.found else None
+        if index is not None and self.assigned is not None and index < len(self.assigned):
+            lines = self.assigned[index]
+        else:
+            lines = grounding.lines_for(sh, title, 3) if title is not None and sh.found else None
         return grounding.note(sh, self.env.lang, self.sheet_n, lines)
 
     def demote(self, o: Outline) -> None:
@@ -1055,18 +1317,28 @@ class Pipeline:
                 self.used_pictures.add(m.source)
             return images.to_entry(m, query)
         try:
-            for _ in range(2):
+            terms = self._terms()
+            # the cover, or a picture of the subject itself: a picture of THIS subject, never a namesake's
+            # (« Boulogne » found a painting of Boulogne-sur-Mer, the cover an « eutrophication&hypoxia » photo)
+            anchored = terms is not None and (mid == "w0" or images.names_subject(query, terms))
+            refused: list[str] = []
+            for _ in range(3 if anchored else 2):
                 with self.lock:
-                    used = sorted(self.used_pictures)
+                    used = sorted(self.used_pictures) + refused
                 m = self.env.finder(query, used, mid)
                 if m is None and retry:
                     short = images.short_query(query)
-                    if short and short != query:
+                    if short and short != query and not (anchored and not images.names_subject(short, terms)):
                         m = self.env.finder(short, used, mid)
                 if own and brand.a_bird(m):  # a stock bird never stands for Bird: a placeholder rather
                     return None
                 if m is None:
                     return None
+                if anchored and not images.on_subject(m.title, terms):
+                    refused.append(m.source or m.title or m.id)
+                    with self.lock:
+                        self.res.counts["pictures_off_subject"] = self.res.counts.get("pictures_off_subject", 0) + 1
+                    continue
                 key = m.source or m.title or m.id
                 with self.lock:
                     if key not in self.used_pictures:
@@ -1075,6 +1347,13 @@ class Pipeline:
             return None
         except Exception:  # noqa: BLE001 - a picture search that fails is a placeholder, never a broken turn
             return None
+
+    def _terms(self) -> dict | None:
+        """What tells the researched subject apart from its namesakes (images.subject_terms), from its card."""
+        sh = self.sheet
+        if sh is None or not sh.found or sh.own or not sh.widget:
+            return None
+        return images.subject_terms(sh.widget, sh.subject, [t for _, t in sh.lines])
 
     def statistics(self, it: Item) -> tuple[dict | None, list[Fact]]:
         step, text, ctx = self.env.tool("get_statistics", {"indicator": it.indicator, "places": it.places or "",
@@ -1191,7 +1470,7 @@ class Pipeline:
         repairs: list[str] = []
         try:
             text = self.generate(write_message(o, i, self.env.words, self.env.lang, got,
-                                               self._sheet_note(o.items[i].title)), WRITE_TOKENS[o.kind])  # fmt: skip
+                                               self._sheet_note(o.items[i].title, i)), WRITE_TOKENS[o.kind])  # fmt: skip
         except Exception as e:  # noqa: BLE001 - a slide the endpoint failed to write is filled by the check
             repairs.append(f"slide {i + 1} not written ({type(e).__name__})")
             text = ""
@@ -1387,6 +1666,14 @@ class Pipeline:
             [] if self.sheet is not None else [f for it in o.items for f in it.facts])
         chart_vals = [str(v) for g in gathered.values() if g.chart for r in g.chart["rows"] for v in r[1:]]
         allowed = cc.allowed_figures(self.env.words, self.env.said, *facts_all, *self.fetched, " ".join(chart_vals))
+        # a sum, an average or a growth computed from the request's own table is a figure of the request (seen: the
+        # sales deck lost « 1 895 k€ », « +29 % », « 32,5 % » that the chart's takeaway itself printed)
+        allowed |= cc.derived_figures(self.env.words + "\n" + self.env.said)
+        intents = {cc.fold(it.intent).strip(" .:;-") for it in o.items if it.intent} | {
+            cc.fold(x).strip(" .:;-") for it in o.items for x in it.ideas}
+        grams = prompt_grams(self.env.lang)
+        own = Own(self.env.words + "\n" + self.env.said, intents)
+        echoed = 0
         dropped = cuts = filled = 0
         # dates and quotations too, once there is something to check them against (a subject sheet or web facts)
         sh = self.sheet
@@ -1398,6 +1685,7 @@ class Pipeline:
         for i, b in enumerate(doc["blocks"]):
             b.pop("pending", None)
             scrub(b)
+            echoed += drop_echo(b, intents, grams, own)
             if o.kind == "deck":
                 cuts += dedupe_visual(b)
             dropped += check_figures(b, allowed, o.kind)
@@ -1419,9 +1707,27 @@ class Pipeline:
                     b["parts"].insert(0, {"t": "list", "items": [_s(x, POINT_CHARS) for x in pts], "ordered": False})
                 elif pts:
                     b["parts"].insert(0, {"t": "text", "text": " ".join(pts)})
-                elif o.items[i].intent:
-                    b["parts"].insert(0, {"t": "text", "text": o.items[i].intent})
-                filled += 1
+                # never the plan's intent as text (« résumer » shown as a key message, seen live): no fact, no slide
+                filled += bool(pts)
+        if echoed:
+            self.res.repairs.append(f"{echoed} instruction echo(es) removed")
+            self.res.counts["echo_removed"] = echoed
+        if o.kind == "deck":
+            repeated = dedupe_across(doc, own)
+            if repeated:
+                self.res.counts["repeated_removed"] = repeated
+                self.res.repairs.append(f"{repeated} point(s) said on an earlier slide removed")
+        if o.kind == "deck" and sh is not None:  # researched: a one-fact slide joins its neighbour
+            thin = merge_thin(doc)
+            if thin:
+                self.res.counts["thin_merged"] = thin
+                self.res.repairs.append(f"{thin} one-point slide(s) merged into a neighbour")
+        before = len(doc["blocks"])
+        doc["blocks"] = [b for b in doc["blocks"] if any(p.get("t") != "image" or p.get("media") for p in
+                                                          b.get("parts") or [])] or doc["blocks"][:1]  # fmt: skip
+        if len(doc["blocks"]) < before:
+            self.res.counts["empty_dropped"] = before - len(doc["blocks"])
+            self.res.repairs.append(f"{before - len(doc['blocks'])} empty slide(s) or section(s) dropped")
         removed = audit.removed if audit is not None else 0
         if audit is not None:
             self.res.counts.update(audit.as_dict())
@@ -1441,7 +1747,7 @@ class Pipeline:
         cited = citations.attach(doc, self.sources, o.kind)
         self.res.sources = self.sources
         missing = sum(1 for b in doc["blocks"] for p in b["parts"] if p.get("t") == "image" and p.get("missing"))
-        body = [b for b in doc["blocks"] if b.get("title") != "Sources"]
+        body = [b for b in doc["blocks"] if b.get("role") != "sources"]
         self.res.counts.update(figures_dropped=dropped, balanced=cuts, filled=filled, missing_images=missing,
                                with_visual=sum(1 for b in body if has_visual(b)), slides=len(body),
                                cited=len(cited), read=len(self.sources))  # fmt: skip

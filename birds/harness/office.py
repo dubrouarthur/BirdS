@@ -140,11 +140,14 @@ def parse_markdown(text: str) -> list[Block]:
     return out
 
 
-_INLINE = re.compile(r"(\*\*[^*\n]+\*\*|__[^_\n]+__|`[^`\n]+`|\[[^\]\n]+\]\([^)\s]+\))")
+# a citation follows a space or a punctuation mark (« Array[2] » is code, « [2](…) » a link): canvas-inline.js
+_CITE_RUN = r"(?:\s|(?<=[.,;:!?»”)]))\[\d{1,2}\](?!\()"
+_INLINE = re.compile(rf"(\*\*[^*\n]+\*\*|__[^_\n]+__|`[^`\n]+`|\[[^\]\n]+\]\([^)\s]+\)|{_CITE_RUN})")
 
 
 def inline_runs(text: str) -> list[tuple[str, str]]:
-    """[(style, text)] with style in '', 'b', 'code'. Links keep their label; italics markers are dropped."""
+    """[(style, text)] with style in '', 'b', 'code', 'cite' (the number of a citation « [2] », drawn as a small
+    superscript chip). Links keep their label; italics markers are dropped."""
     runs = []
     for part in _INLINE.split(text):
         if not part:
@@ -153,6 +156,8 @@ def inline_runs(text: str) -> list[tuple[str, str]]:
             runs.append(("b", part[2:-2]))
         elif _INLINE.fullmatch(part) and part.startswith("`"):
             runs.append(("code", part[1:-1]))
+        elif re.fullmatch(r"\s?\[\d{1,2}\]", part):
+            runs.append(("cite", part.strip()[1:-1]))
         elif _INLINE.fullmatch(part) and part.startswith("["):
             runs.append(("", part[1 : part.index("](")]))
         else:
@@ -160,8 +165,53 @@ def inline_runs(text: str) -> list[tuple[str, str]]:
     return runs
 
 
+# « [n] » after words (a deck's citation): the source's mark, also glued to a word (« Hausse[1] ») and inside bold
+# (« **Hausse de 52 % [1]** »). Never a « [n] » that opens the text (« [1] Titre — https://… », the Sources slide),
+# a link's label « [1](https://…) », an index glued to a one-letter name « M[2] », nor anything in `code`.
+# canvas-inline.js citeSplit / inlineSpans: the same rule (tests/fixtures/canvas_inline.json, « spans »).
+_CALL = re.compile(r"\s?\[(\d{1,3})\](?!\()")
+
+
+def _is_call(s: str, m: re.Match) -> bool:
+    i = m.start()
+    if m.group(0)[:1].isspace() or i == 0 or not s[i - 1].isalnum():
+        return True
+    return i >= 2 and s[i - 2].isalnum()
+
+
+def cite_split(text: str, after: bool = False) -> list[tuple[str, str]]:
+    """[(kind, text)] with kind '' (text) or 'cite' (text = the number). ``after``: words come before this text (a
+    run of a longer field), so a « [n] » at its start is a call too."""
+    s, out, pos = str(text or ""), [], 0
+    for m in _CALL.finditer(s):
+        if (not after and not s[: m.start()].strip()) or not _is_call(s, m):
+            continue
+        if m.start() > pos:
+            out.append(("", s[pos : m.start()]))
+        out.append(("cite", m.group(1)))
+        pos = m.end()
+    if pos < len(s):
+        out.append(("", s[pos:]))
+    return out
+
+
+def inline_spans(text: str) -> list[tuple[str, str]]:
+    """[(style, text)]: the inline Markdown first (inline_runs), then the citations inside its runs, so
+    « **Hausse de 52 % [1]** » is bold then a chip and « `arr[1]` » stays code. What the preview draws
+    (canvas-inline.js inlineSpans) and what the .pptx / .docx write."""
+    out, after = [], False
+    for style, chunk in inline_runs(text):
+        if style in ("code", "cite"):
+            out.append((style, chunk))
+        else:
+            out.extend(("cite", part) if k == "cite" else (style, part) for k, part in cite_split(chunk, after))
+        if chunk.strip():
+            after = True
+    return out
+
+
 def plain(text: str) -> str:
-    return "".join(t for _, t in inline_runs(text))
+    return "".join(f" [{t}]" if s == "cite" else t for s, t in inline_runs(text))
 
 
 # ------------------------------------------------------------------ .pptx
@@ -195,11 +245,23 @@ def _bullet(paragraph, level: int, char: str = "•") -> None:
 def _runs(p, text: str, size: float, color: str, bold: bool = False, font: str = FONT) -> None:
     from pptx.util import Pt
 
-    for style, chunk in inline_runs(text):
+    for style, chunk in inline_spans(text):
         r = p.add_run()
         r.text = nbsp(chunk)
-        r.font.size, r.font.name, r.font.bold = Pt(size), font, bold or style == "b"
-        r.font.color.rgb = _rgb(color)
+        r.font.size, r.font.name, r.font.bold = Pt(size * (0.62 if style == "cite" else 1)), font, bold or style == "b"
+        # the chip in the accent blue, except on a dark band (light text): there, the text's own colour (contrast)
+        r.font.color.rgb = _rgb(C.BLUE if style == "cite" and not _light(color) else color)
+        if style == "cite":  # a small superscript number, as in the preview's chip
+            r.font._rPr.set("baseline", "30000")
+
+
+def _light(color: str) -> bool:
+    """A light colour (text drawn on a dark band): relative luminance above one half."""
+    h = str(color or "").lstrip("#")
+    if not re.fullmatch(r"[0-9a-fA-F]{6}", h):
+        return False
+    r, g, b = (int(h[i : i + 2], 16) / 255 for i in (0, 2, 4))
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.5
 
 
 # French typography: no line break inside '3 200', before '%', '€', ':', '?', '!' or after '«'
@@ -1393,9 +1455,11 @@ def _furniture(doc, title: str) -> None:
 def _add_runs(par, text: str, code_size: float = 9.5) -> None:
     from docx.shared import Pt
 
-    for style, chunk in inline_runs(text):
+    for style, chunk in inline_spans(text):
         r = par.add_run(chunk)
-        if style == "b":
+        if style == "cite":
+            r.font.superscript = True
+        elif style == "b":
             r.bold = True
         elif style == "code":
             r.font.name, r.font.size = "Consolas", Pt(code_size)

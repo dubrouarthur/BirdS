@@ -49,6 +49,17 @@ _PHRASE = re.compile(rf"^(?:{_NOUNS}s?\b|ce qu|ce qui|what |how |who |which )", 
 FORMER = ("<option A> <option B> <point A> <point B> <étape> <ce qu'on y fait> <nom> <description courte> <date> "
           "<step> <what happens> <name> <short description>")
 SOURCES_TITLES = ("sources", "références", "references", "bibliographie", "bibliography")
+# « Sources (suite) », « Sources (cont.) »: the next slides of the list (citations.sources_blocks)
+_MORE_SOURCES = re.compile(r"^(?:sources?|references?|bibliograph(?:ie|y))\s*\((?:suite|cont(?:inued|\.)?)\)$")
+
+
+def is_sources(b: dict) -> bool:
+    """The list of sources (its role, set by citations.attach, or its title, « Sources (suite) » included): « [1]
+    Titre — url » is its definition, never a call, and its rows are a record the harness wrote, never touched here."""
+    if b.get("role") == "sources":
+        return True
+    t = _fold(b.get("title") or "")
+    return t in SOURCES_TITLES or bool(_MORE_SOURCES.match(t))
 # the elements of HTML: « <header> », « </div> », « <a href=…> » in a deck about the web are content, never a slot
 HTML_TAGS = frozenset(
     "a abbr address article aside audio b base blockquote body br button canvas caption cite code col dd details "
@@ -160,7 +171,7 @@ def known_marks(doc: dict) -> tuple[set[str], set[str]]:
     """The numbers a « [n] » may point to (the deck's listed sources), the keys a « [^n] » may (the footnotes)."""
     plain = {str(s.get("n")) for s in doc.get("sources") or [] if isinstance(s, dict)}
     for b in doc.get("blocks") or []:
-        if _fold(b.get("title") or "") in SOURCES_TITLES:
+        if isinstance(b, dict) and is_sources(b):
             for p in b.get("parts") or []:
                 for it in p.get("items") or []:
                     m = re.match(r"\s*\[(\d{1,3})\]", str(it))
@@ -235,6 +246,24 @@ def _header_row(row: list[str]) -> bool:
     return all(not (words[i] & words[j]) for i in range(len(words)) for j in range(i + 1, len(words)))
 
 
+def _sides(run: _Run, text: str) -> str:
+    """« <ce qu'il mesure> : <chiffre> » (a key figure of the format's example turned into a point,
+    dsl.settle_kpi): each side of « label : value » read as a field of its own, a slot side dropped, chevrons around
+    words removed. A point with no slot on either side is returned as it is."""
+    bits = text.split(" : ")
+    if len(bits) != 2:
+        return text
+    got = [unwrap(x) for x in bits]
+    if not any(what for _, what in got):
+        return text
+    for _, what in got:
+        if what == "slot":
+            run.note("format slot dropped")
+        elif what == "unwrapped":
+            run.note("chevrons removed")
+    return " : ".join(x.strip() for x, _ in got if x.strip())
+
+
 def _list_part(items: list[str]) -> dict:
     return {"t": "list", "items": items, "ordered": False}
 
@@ -262,7 +291,7 @@ def _part(run: _Run, p: dict, seen: set[str]) -> list[dict]:
         items = []
         for it in p.get("items") or []:
             indent = re.match(r"\s*", str(it)).group(0)
-            s = run.field(it)
+            s = run.field(_sides(run, str(it)))
             if not wordless(s) and fresh(s):
                 items.append(indent + s)
         p["items"] = items
@@ -342,7 +371,9 @@ def _part(run: _Run, p: dict, seen: set[str]) -> list[dict]:
             k = tuple(_key(x) for x in r)
             if not any(k):
                 continue  # a row with nothing in it
-            if k in keys:
+            if k in keys or any(all(not x or x == y for x, y in zip(k, o, strict=True)) for o in keys):
+                # the same row, or the same row with a cell left empty (« Sans audit [1] | <point B> » after
+                # « Sans audit [1] | Audité [1] », the owner's CSRD slide): said twice on one slide
                 run.note("repeated row removed")
                 continue
             keys.add(k)
@@ -400,8 +431,8 @@ def clean(doc: dict, repairs: list[str] | None = None, title: str = "", calls: b
     for b in doc.get("blocks") or []:
         if not isinstance(b, dict):
             continue
-        if _fold(b.get("title") or "") in SOURCES_TITLES:
-            continue  # the list of sources: « [1] Title — url » is its definition, never a call
+        if is_sources(b):
+            continue  # the list of sources (« Sources (suite) » too): « [1] Title — url » is its definition, never a call
         was = str(b.get("title") or "").strip()
         b["title"] = run.field(was)
         if was and not b["title"] and doc.get("kind") == "deck" and doc.get("title"):
@@ -423,8 +454,8 @@ def leaks(doc: dict) -> int:
 
     def look(s: object) -> None:
         nonlocal n
-        if unwrap(s)[1]:
-            n += 1
+        if unwrap(s)[1] or any(unwrap(x)[1] for x in str(s or "").split(" : ") if " : " in str(s or "")):
+            n += 1  # a field, or a side of a « label : value » point, that is a slot or chevrons
 
     for key in ("title", "subtitle"):
         look(doc.get(key))

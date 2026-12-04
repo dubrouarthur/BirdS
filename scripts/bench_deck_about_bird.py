@@ -288,7 +288,9 @@ def measure(q: str, kind: str, *, router: str = "routed", live=None, writer=None
     doc = res.doc or {}
     body = json.dumps([b for b in doc.get("blocks") or [] if b.get("title") not in ("Sources",)], ensure_ascii=False)
     low = body.lower()
-    prose = cc.flat_text([b for b in doc.get("blocks") or [] if b.get("title") not in ("Sources",)])
+    # the slide's source number (``cite``, a footer line since 04/12/2026) is a reference, not a figure of the deck
+    prose = cc.flat_text([{k: v for k, v in b.items() if k != "cite"} for b in doc.get("blocks") or []
+                          if b.get("title") not in ("Sources",)])  # fmt: skip
     if os.environ.get("BENCH_DUMP"):
         print(prose, file=sys.stderr)
     plan_prompt = next((c for c in getattr(llm, "calls", []) if "[Plan]" in c), "")

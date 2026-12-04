@@ -1,0 +1,606 @@
+{
+ "about": "Fixed deck / document cases for scripts/deck_quality_bench.py: what the live model wrote (« la Boulogne »: the owner's paste of 04/12/2026), the research tools' answers and the pictures the live search returned (credits as seen live). Offline.",
+ "cases": [
+  {
+   "id": "boulogne",
+   "ask": "Fais une présentation sur la Boulogne (rivière)",
+   "kind": "deck",
+   "plan": {
+    "title": "Boulogne",
+    "subtitle": "Rivière de l'Ouest de la France",
+    "audience": "grand public",
+    "message": "La Boulogne est une rivière de l'Ouest de la France qui alimente le lac de Grand-Lieu.",
+    "cover_image": "Boulogne river France",
+    "slides": [
+     {
+      "title": "Boulogne",
+      "intent": "présenter la rivière",
+      "layout": "section",
+      "visual": "none",
+      "data": "none"
+     },
+     {
+      "title": "Pays",
+      "intent": "le pays",
+      "layout": "figure",
+      "visual": "kpi",
+      "data": "none"
+     },
+     {
+      "title": "Cours d'eau français",
+      "intent": "décrire",
+      "layout": "bullets",
+      "visual": "none",
+      "data": "none"
+     },
+     {
+      "title": "Situation",
+      "intent": "situer",
+      "layout": "image-right",
+      "visual": "image",
+      "image_query": "Boulogne",
+      "data": "none"
+     },
+     {
+      "title": "Bassin de la Loire",
+      "intent": "montrer l'appartenance au bassin de la Loire",
+      "layout": "steps",
+      "visual": "steps",
+      "data": "none"
+     },
+     {
+      "title": "Alimentation du lac de Grand-Lieu",
+      "intent": "le lac",
+      "layout": "figure",
+      "visual": "image",
+      "image_query": "Lac de Grand-Lieu",
+      "data": "none"
+     },
+     {
+      "title": "Synthèse",
+      "intent": "résumer",
+      "layout": "cards",
+      "visual": "cards",
+      "data": "none"
+     }
+    ]
+   },
+   "writes": {
+    "Boulogne": "# Boulogne\n- Boulogne (rivière) : cours d'eau français [1]\n- La Boulogne est une rivière de l'Ouest de la France [1]\n- Elle est située dans les départements de la Loire-Atlantique et de la Vendée [1]\n- Elle alimente le lac de Grand-Lieu [1]\n- Elle fait partie du bassin de la Loire, par l'Acheneau [1]\n- Pays : France [2]",
+    "Pays": "# Pays\n::: kpi\nPays | Pays : France [1]\n:::\n- Pays : France [1]\n- La Boulogne est une rivière de l'Ouest de la France [1]\n- Elle alimente le lac de Grand-Lieu [1]\n- Elle fait partie du bassin de la Loire [1]\n- Elle traverse les départements de la Loire-Atlantique et de la Vendée [1]",
+    "Cours d'eau français": "# Cours d'eau français\n- Boulogne (rivière) : cours d'eau français [1]\n- La Boulogne est une rivière de l'Ouest de la France [1]\n- Elle alimente le lac de Grand-Lieu [1]\n- Elle fait partie du bassin de la Loire, par l'Acheneau [1]\n- Elle est située dans les départements de la Loire-Atlantique et de la Vendée [1]",
+    "Situation": "# Situation\n- La Boulogne est une rivière de l'Ouest de la France [1]\n- Elle est située dans les départements de la Loire-Atlantique et de la Vendée [1]\n- Elle alimente le lac de Grand-Lieu [1]",
+    "Bassin de la Loire": "# Bassin de la Loire\n- Elle alimente le lac de Grand-Lieu [1]\n- Elle fait partie du bassin de la Loire [1]\n- Par l'Acheneau [1]\n- Rivière de l'Ouest de la France [1]\n- Départements Loire-Atlantique et Vendée [1]\n::: steps\nmontrer l'appartenance au bassin de la Loire\nciter la source par son numéro entre crochets\nne mettre que des faits du texte fourni\n:::",
+    "Alimentation du lac de Grand-Lieu": "# Alimentation du lac de Grand-Lieu\n::: kpi\n1 | Elle alimente le lac [ ]\n:::",
+    "Synthèse": "# Synthèse\n::: cards\nBoulogne (rivière) : cours d'eau français [1]\nLa Boulogne : rivière de l'Ouest de la France [1]\nDépartements : Loire-Atlantique et Vendée [1]\nLac de Grand-Lieu : alimenté par la Boulogne [1]\nBassin de la Loire : connexion par l'Acheneau [1]\nPays : France [2]\n:::"
+   },
+   "research": [
+    "Boulogne (rivière)",
+    "entity"
+   ],
+   "widget": {
+    "type": "entity",
+    "v": 1,
+    "title": "Boulogne (rivière)",
+    "name": "Boulogne",
+    "description": "cours d'eau français",
+    "extract": "La Boulogne est une rivière de l'Ouest de la France. Elle est située dans les départements de la Loire-Atlantique et de la Vendée. Elle alimente le lac de Grand-Lieu. Elle fait partie du bassin de la Loire, par l'Acheneau.",
+    "kind": "river",
+    "facts": [
+     {
+      "label": "Pays",
+      "value": "France",
+      "date": ""
+     }
+    ],
+    "image": null,
+    "url": "https://fr.wikipedia.org/wiki/Boulogne_(rivi%C3%A8re)",
+    "qid": "Q895103",
+    "wikidata": "https://www.wikidata.org/wiki/Q895103",
+    "source": {
+     "label": "Wikipédia",
+     "url": "https://fr.wikipedia.org/wiki/Boulogne_(rivi%C3%A8re)"
+    },
+    "license": "CC BY-SA 4.0",
+    "data_license": "CC0"
+   }
+  },
+  {
+   "id": "ventes",
+   "ask": "Prépare une présentation trimestrielle des ventes à partir de ce tableau :\n| Trimestre | CA (k€) | Marge (%) |\n| T1 2026 | 412 | 31 |\n| T2 2026 | 455 | 33 |\n| T3 2026 | 498 | 32 |\n| T4 2026 | 530 | 34 |",
+   "kind": "deck",
+   "plan": {
+    "title": "Ventes 2026 : bilan trimestriel",
+    "subtitle": "Comité de direction",
+    "audience": "le comité de direction",
+    "message": "Le chiffre d'affaires progresse chaque trimestre et la marge se maintient au-dessus de 31 %.",
+    "cover_image": "office team meeting",
+    "slides": [
+     {
+      "title": "Le chiffre d'affaires par trimestre",
+      "intent": "évolution",
+      "layout": "chart",
+      "visual": "chart",
+      "data": "request",
+      "chart_type": "bar"
+     },
+     {
+      "title": "Les chiffres clés de l'année",
+      "intent": "résumer",
+      "layout": "kpis",
+      "visual": "kpi",
+      "data": "request"
+     },
+     {
+      "title": "La marge",
+      "intent": "marge",
+      "layout": "chart",
+      "visual": "chart",
+      "data": "request",
+      "chart_type": "line"
+     },
+     {
+      "title": "Ce qui a porté la croissance",
+      "intent": "explications",
+      "layout": "bullets",
+      "visual": "none",
+      "data": "none"
+     },
+     {
+      "title": "Plan d'action 2027",
+      "intent": "suite",
+      "layout": "steps",
+      "visual": "steps",
+      "data": "none"
+     },
+     {
+      "title": "Décisions attendues",
+      "intent": "décider",
+      "layout": "bullets",
+      "visual": "none",
+      "data": "none"
+     }
+    ]
+   },
+   "writes": {
+    "Le chiffre d'affaires par trimestre": "# Le chiffre d'affaires par trimestre\n- Le chiffre d'affaires passe de 412 k€ au T1 à 530 k€ au T4 2026\n- Chaque trimestre progresse sur le précédent\n::: chart type=bar unit=\"k€\"\nT1 2026: 412\nT2 2026: 455\nT3 2026: 498\nT4 2026: 530\n:::",
+    "Les chiffres clés de l'année": "# Les chiffres clés de l'année\n::: kpi\n1 895 k€ | Chiffre d'affaires 2026\n+29 % | Croissance du T1 au T4\n32,5 % | Marge moyenne\n:::",
+    "La marge": "# La marge\n- La marge reste comprise entre 31 % et 34 %\n- Le T4 atteint le plus haut niveau de l'année, 34 %\n::: chart type=line unit=\"%\"\nT1 2026: 31\nT2 2026: 33\nT3 2026: 32\nT4 2026: 34\n:::",
+    "Ce qui a porté la croissance": "# Ce qui a porté la croissance\n- Une hausse continue du chiffre d'affaires sur les quatre trimestres\n- Une marge stable autour de 32 %\n- Le T4 réalise le meilleur trimestre de l'année avec 530 k€\n- La progression du T3 au T4 est de 32 k€",
+    "Plan d'action 2027": "# Plan d'action 2027\n::: steps\nAnalyser : identifier les produits les plus rentables\nCibler : concentrer l'effort commercial sur les meilleurs segments\nSuivre : un tableau de bord mensuel des ventes et de la marge\n:::",
+    "Décisions attendues": "# Décisions attendues\n- Valider l'objectif de chiffre d'affaires 2027\n- Arbitrer le budget commercial du premier semestre\n- Fixer le seuil de marge minimal par offre"
+   },
+   "research": null,
+   "widget": null
+  },
+  {
+   "id": "teletravail",
+   "ask": "Rédige une note de synthèse sur le télétravail en France",
+   "kind": "doc",
+   "plan": {
+    "title": "Le télétravail en France",
+    "subtitle": "Note de synthèse",
+    "audience": "la direction des ressources humaines",
+    "message": "Le télétravail est devenu une pratique durable, encadrée par un accord national et par l'accord d'entreprise.",
+    "sections": [
+     {
+      "title": "Contexte et chiffres",
+      "intent": "l'ampleur",
+      "layout": "bullets",
+      "visual": "kpi",
+      "data": "web",
+      "search": "télétravail France part des salariés DARES"
+     },
+     {
+      "title": "Cadre juridique",
+      "intent": "le droit",
+      "layout": "bullets",
+      "visual": "none",
+      "data": "web",
+      "search": "télétravail code du travail L1222-9 accord national interprofessionnel 2020"
+     },
+     {
+      "title": "Avantages et risques",
+      "intent": "bilan",
+      "layout": "bullets",
+      "visual": "compare",
+      "data": "web",
+      "search": "télétravail avantages risques salariés étude"
+     },
+     {
+      "title": "Recommandations",
+      "intent": "que faire",
+      "layout": "bullets",
+      "visual": "steps",
+      "data": "none"
+     }
+    ]
+   },
+   "writes": {
+    "Contexte et chiffres": "# Contexte et chiffres\nEn 2023, 22 % des salariés du secteur privé pratiquaient le télétravail au moins une fois par mois, selon la DARES [1]. Cette pratique concerne surtout les cadres : près de six cadres sur dix télétravaillent [1]. Depuis la crise sanitaire, le télétravail s'est installé durablement dans les organisations [2].\n\n::: kpi\n22 % | des salariés du privé télétravaillent au moins une fois par mois [1]\n:::\n\nLe télétravail reste très inégal selon les métiers et les territoires : il est concentré en Île-de-France et dans les grandes métropoles [1].",
+    "Cadre juridique": "# Cadre juridique\nLe télétravail est défini par l'article L1222-9 du Code du travail [3]. Il peut être mis en place par un accord collectif ou, à défaut, une charte élaborée par l'employeur [3]. L'accord national interprofessionnel du 26 novembre 2020 précise les modalités de sa mise en œuvre [2].\n\nEn l'absence d'accord ou de charte, le salarié et l'employeur peuvent formaliser leur accord par tout moyen [3]. L'employeur qui refuse le télétravail à un salarié occupant un poste éligible doit motiver sa réponse [3].",
+    "Avantages et risques": "# Avantages et risques\nLe télétravail réduit les temps de trajet et améliore l'équilibre entre vie professionnelle et vie personnelle [2]. Il peut aussi favoriser l'isolement et brouiller la frontière entre travail et repos [2].\n\n::: compare\nAvantages | Risques\nMoins de trajets [2] | Isolement [2]\nMeilleure concentration [2] | Frontière floue entre travail et repos [2]\n:::",
+    "Recommandations": "# Recommandations\n::: steps\nNégocier : un accord collectif qui fixe les jours et les règles\nÉquiper : un poste de travail adapté au domicile\nPrévenir : un droit à la déconnexion explicite\n:::"
+   },
+   "research": [
+    "télétravail en France",
+    "topic"
+   ],
+   "widget": null
+  },
+  {
+   "id": "bastille",
+   "ask": "Fais une présentation sur la prise de la Bastille pour des collégiens",
+   "kind": "deck",
+   "plan": {
+    "title": "La prise de la Bastille",
+    "subtitle": "14 juillet 1789",
+    "audience": "des élèves de collège",
+    "message": "Le 14 juillet 1789, la prise de la Bastille devient le symbole de la Révolution française.",
+    "cover_image": "storming of the Bastille",
+    "slides": [
+     {
+      "title": "Paris en juillet 1789",
+      "intent": "contexte",
+      "layout": "bullets",
+      "visual": "none",
+      "data": "none"
+     },
+     {
+      "title": "La journée du 14 juillet",
+      "intent": "déroulé",
+      "layout": "timeline",
+      "visual": "timeline",
+      "data": "none"
+     },
+     {
+      "title": "La forteresse",
+      "intent": "montrer",
+      "layout": "image-left",
+      "visual": "image",
+      "image_query": "Bastille fortress Paris",
+      "data": "none"
+     },
+     {
+      "title": "Un bilan en chiffres",
+      "intent": "chiffres",
+      "layout": "kpis",
+      "visual": "kpi",
+      "data": "none"
+     },
+     {
+      "title": "Un symbole",
+      "intent": "mémoire",
+      "layout": "quote",
+      "visual": "quote",
+      "data": "none"
+     },
+     {
+      "title": "La fête nationale",
+      "intent": "aujourd'hui",
+      "layout": "bullets",
+      "visual": "none",
+      "data": "none"
+     }
+    ]
+   },
+   "writes": {
+    "Paris en juillet 1789": "# Paris en juillet 1789\n- Le renvoi de Necker le 11 juillet 1789 provoque la colère des Parisiens [1]\n- Les Parisiens cherchent des armes et de la poudre [1]\n- Le matin du 14 juillet, la foule prend des fusils aux Invalides [1]\n- La Bastille est une forteresse qui sert de prison d'État [1]",
+    "La journée du 14 juillet": "# La journée du 14 juillet\n::: timeline\nMatin : la foule s'empare des fusils aux Invalides [1]\nAprès-midi : les assaillants attaquent la Bastille [1]\nFin d'après-midi : le gouverneur de Launay capitule [1]\n:::",
+    "La forteresse": "# La forteresse\n- La Bastille est une forteresse construite au XIVe siècle [1]\n- Elle sert de prison d'État sous l'Ancien Régime [1]\n- Le 14 juillet 1789, elle ne compte que sept prisonniers [1]",
+    "Un bilan en chiffres": "# Un bilan en chiffres\n::: kpi\n7 | prisonniers libérés [1]\n98 | assaillants tués [1]\n1789 | année de la prise [1]\n:::",
+    "Un symbole": "# Un symbole\n> « La prise de la Bastille devient le symbole de la fin de l'Ancien Régime. » — Wikipédia [1]",
+    "La fête nationale": "# La fête nationale\n- Le 14 juillet devient la fête nationale française en 1880 [1]\n- Elle commémore aussi la fête de la Fédération du 14 juillet 1790 [1]\n- Un défilé militaire a lieu chaque année sur les Champs-Élysées [1]"
+   },
+   "research": [
+    "Prise de la Bastille",
+    "entity"
+   ],
+   "widget": {
+    "type": "entity",
+    "v": 1,
+    "title": "Prise de la Bastille",
+    "name": "Prise de la Bastille",
+    "description": "événement de la Révolution française, le 14 juillet 1789",
+    "extract": "La prise de la Bastille, survenue le mardi 14 juillet 1789 à Paris, est l'un des événements inauguraux et emblématiques de la Révolution française. Le renvoi de Necker le 11 juillet 1789 provoque la colère des Parisiens, qui cherchent des armes et de la poudre. Le matin du 14 juillet, la foule prend des fusils aux Invalides. La Bastille est une forteresse construite au XIVe siècle qui sert de prison d'État ; elle ne compte que sept prisonniers. Le gouverneur de Launay capitule en fin d'après-midi. 98 assaillants sont tués. Le 14 juillet devient la fête nationale française en 1880 ; elle commémore aussi la fête de la Fédération du 14 juillet 1790. Un défilé militaire a lieu chaque année sur les Champs-Élysées.",
+    "kind": "event",
+    "facts": [
+     {
+      "label": "Date",
+      "value": "14 juillet 1789",
+      "date": ""
+     },
+     {
+      "label": "Lieu",
+      "value": "Paris",
+      "date": ""
+     }
+    ],
+    "image": null,
+    "url": "https://fr.wikipedia.org/wiki/Prise_de_la_Bastille",
+    "qid": "Q6539",
+    "wikidata": "https://www.wikidata.org/wiki/Q6539",
+    "source": {
+     "label": "Wikipédia",
+     "url": "https://fr.wikipedia.org/wiki/Prise_de_la_Bastille"
+    },
+    "license": "CC BY-SA 4.0",
+    "data_license": "CC0"
+   }
+  },
+  {
+   "id": "seminaire",
+   "ask": "Fais un document à partir de ces notes : Séminaire annuel les 12 et 13 novembre 2026 à Nantes, 42 collaborateurs. Trois priorités : satisfaction des clients, modernisation des outils, recrutement. Décisions : Claire lance une enquête de satisfaction clients en février 2027 ; Hugo choisit un nouvel outil de tickets d'ici juin 2027 ; Inès recrute deux développeurs pour septembre 2027.",
+   "kind": "doc",
+   "plan": {
+    "title": "Séminaire annuel 2027",
+    "subtitle": "Compte rendu des décisions",
+    "audience": "les équipes",
+    "message": "Trois priorités pour 2027 : clients, outils, recrutement.",
+    "sections": [
+     {
+      "title": "Objectifs du séminaire",
+      "intent": "rappel",
+      "layout": "bullets",
+      "visual": "none",
+      "data": "none"
+     },
+     {
+      "title": "Décisions",
+      "intent": "décisions",
+      "layout": "bullets",
+      "visual": "table",
+      "data": "request"
+     },
+     {
+      "title": "Calendrier",
+      "intent": "dates",
+      "layout": "bullets",
+      "visual": "timeline",
+      "data": "request"
+     },
+     {
+      "title": "Prochaines étapes",
+      "intent": "suite",
+      "layout": "bullets",
+      "visual": "steps",
+      "data": "none"
+     }
+    ]
+   },
+   "writes": {
+    "Objectifs du séminaire": "# Objectifs du séminaire\nLe séminaire annuel s'est tenu les 12 et 13 novembre 2026 à Nantes. Il a réuni 42 collaborateurs autour de trois priorités : la satisfaction des clients, la modernisation des outils et le recrutement.",
+    "Décisions": "# Décisions\n| Décision | Responsable | Échéance |\n| Lancer une enquête de satisfaction clients | Claire | Février 2027 |\n| Remplacer l'outil de gestion des tickets | Hugo | Juin 2027 |\n| Recruter deux développeurs | Inès | Septembre 2027 |",
+    "Calendrier": "# Calendrier\n::: timeline\nFévrier 2027 : enquête de satisfaction clients\nJuin 2027 : nouvel outil de gestion des tickets\nSeptembre 2027 : arrivée des deux développeurs\n:::",
+    "Prochaines étapes": "# Prochaines étapes\n- Claire envoie le questionnaire aux clients avant fin janvier\n- Hugo présente trois outils au comité de mars\n- Inès publie les deux offres d'emploi en décembre"
+   },
+   "research": null,
+   "widget": null
+  },
+  {
+   "id": "distance",
+   "ask": "Fais une présentation sur le travail à distance des salariés français pour le comité de direction",
+   "kind": "deck",
+   "plan": {
+    "title": "Le travail à distance",
+    "subtitle": "Point pour le comité de direction",
+    "audience": "le comité de direction",
+    "message": "Le travail à distance est durable et encadré : il se négocie et se prévient.",
+    "cover_image": "office meeting",
+    "slides": [
+     {
+      "title": "Contexte et chiffres",
+      "intent": "l'ampleur",
+      "layout": "bullets",
+      "visual": "none",
+      "data": "web",
+      "search": "télétravail France part des salariés DARES"
+     },
+     {
+      "title": "Cadre juridique",
+      "intent": "le droit",
+      "layout": "bullets",
+      "visual": "none",
+      "data": "web",
+      "search": "télétravail code du travail L1222-9 accord national interprofessionnel 2020"
+     },
+     {
+      "title": "Avantages et risques",
+      "intent": "bilan",
+      "layout": "bullets",
+      "visual": "none",
+      "data": "web",
+      "search": "télétravail avantages risques salariés étude"
+     },
+     {
+      "title": "À retenir",
+      "intent": "conclure",
+      "layout": "closing",
+      "visual": "none",
+      "data": "none"
+     }
+    ]
+   },
+   "writes": {
+    "Contexte et chiffres": "# Contexte et chiffres\n- En 2023, 22 % des salariés du privé télétravaillent au moins une fois par mois [1]\n- Près de six cadres sur dix télétravaillent [1]\n- La pratique s'est installée durablement depuis la crise sanitaire [2]\n- Elle reste concentrée en Île-de-France et dans les grandes métropoles [1]",
+    "Cadre juridique": "# Cadre juridique\n- L'article L1222-9 du Code du travail définit le télétravail [3]\n- Un accord collectif ou une charte de l'employeur le met en place [3]\n- L'accord national interprofessionnel du 26 novembre 2020 en précise les modalités [2]\n- Un refus pour un poste éligible doit être motivé [3]",
+    "Avantages et risques": "# Avantages et risques\n- Moins de temps de trajet et un meilleur équilibre de vie [2]\n- Un risque d'isolement pour les salariés [2]\n- Une frontière floue entre travail et repos [2]\n- 22 % des salariés du privé concernés chaque mois [1]",
+    "À retenir": "# À retenir\n- 22 % des salariés du privé télétravaillent au moins une fois par mois [1]\n- L'article L1222-9 du Code du travail définit le télétravail [3]\n- Un droit à la déconnexion explicite protège du risque d'isolement [2]"
+   },
+   "research": [
+    "télétravail en France",
+    "topic"
+   ],
+   "widget": null
+  },
+  {
+   "id": "loire_en",
+   "ask": "Make a presentation about the Loire river",
+   "kind": "deck",
+   "lang": "en",
+   "plan": {
+    "title": "The Loire",
+    "subtitle": "France's longest river",
+    "audience": "general public",
+    "message": "The Loire is France's longest river and a World Heritage valley.",
+    "cover_image": "Loire river",
+    "slides": [
+     {
+      "title": "France's longest river",
+      "intent": "introduce",
+      "layout": "bullets",
+      "visual": "none",
+      "data": "none"
+     },
+     {
+      "title": "Its course",
+      "intent": "the course",
+      "layout": "image-right",
+      "visual": "image",
+      "image_query": "Loire river Orleans",
+      "data": "none"
+     },
+     {
+      "title": "The valley",
+      "intent": "heritage",
+      "layout": "bullets",
+      "visual": "none",
+      "data": "none"
+     },
+     {
+      "title": "Key figures",
+      "intent": "figures",
+      "layout": "kpis",
+      "visual": "kpi",
+      "data": "none"
+     }
+    ]
+   },
+   "writes": {
+    "France's longest river": "# France's longest river\n- The Loire is the longest river in France, at 1,006 km [1]\n- It rises at Mont Gerbier de Jonc in the Massif Central [1]\n- It flows into the Atlantic Ocean at Saint-Nazaire [1]",
+    "Its course": "# Its course\n- It flows north, then west, through Orléans, Tours and Nantes [1]\n- Cite the source by its number in brackets [1]",
+    "The valley": "# The valley\n- The Loire Valley between Sully-sur-Loire and Chalonnes is a World Heritage site since 2000 [1]\n- The valley is known for its castles, such as Chambord and Chenonceau [1]\n- The Loire is the longest river in France [1]",
+    "Key figures": "# Key figures\n::: kpi\n1,006 km | length [1]\n117,000 km² | drainage basin [1]\n:::"
+   },
+   "research": [
+    "Loire",
+    "entity"
+   ],
+   "widget": {
+    "type": "entity",
+    "v": 1,
+    "title": "Loire",
+    "name": "Loire",
+    "label_en": "Loire",
+    "description": "longest river in France",
+    "extract": "The Loire is the longest river in France, at 1,006 km. It rises at Mont Gerbier de Jonc in the Massif Central and flows north, then west, through Orléans, Tours and Nantes. It flows into the Atlantic Ocean at Saint-Nazaire. Its drainage basin covers 117,000 km². The Loire Valley between Sully-sur-Loire and Chalonnes is a World Heritage site since 2000. The valley is known for its castles, such as Chambord and Chenonceau.",
+    "kind": "other",
+    "facts": [
+     {
+      "label": "Country",
+      "value": "France",
+      "date": ""
+     }
+    ],
+    "image": null,
+    "url": "https://en.wikipedia.org/wiki/Loire",
+    "qid": "Q1469",
+    "wikidata": "https://www.wikidata.org/wiki/Q1469",
+    "source": {
+     "label": "Wikipedia",
+     "url": "https://en.wikipedia.org/wiki/Loire"
+    },
+    "license": "CC BY-SA 4.0",
+    "data_license": "CC0"
+   }
+  }
+ ],
+ "pictures": [
+  {
+   "keys": [
+    "boulogne river",
+    "river france"
+   ],
+   "file": "8e07c36bbaebfdf2.webp",
+   "title": "eutrophication&hypoxia",
+   "credit": "eutrophication&hypoxia — CC BY 2.0 — Flickr via Openverse",
+   "licence": "CC BY 2.0",
+   "source": "https://www.flickr.com/photos/48722974@N07/4598744932",
+   "off_topic_for": [
+    "boulogne"
+   ]
+  },
+  {
+   "keys": [
+    "boulogne"
+   ],
+   "file": "msm-3.webp",
+   "title": "The Hotel Christol, Boulogne Art.IWMART3324",
+   "credit": "Ernest Procter — Public domain — Wikimedia Commons",
+   "licence": "Public domain",
+   "source": "https://commons.wikimedia.org/wiki/File:The_Hotel_Christol,_Boulogne_Art.IWMART3324.jpg",
+   "off_topic_for": [
+    "boulogne"
+   ]
+  },
+  {
+   "keys": [
+    "grand-lieu",
+    "grand lieu"
+   ],
+   "file": "msm-1.webp",
+   "title": "Lac de Grand-Lieu",
+   "credit": "Lac_de_Grand-Lieu.jpg: Pymouss derivative work: F. Lamiot (talk) — CC BY-SA 3.0 — Wikimedia via Openverse",
+   "licence": "CC BY-SA 3.0",
+   "source": "https://commons.wikimedia.org/w/index.php?curid=11204368"
+  },
+  {
+   "keys": [
+    "bastille"
+   ],
+   "file": "msm-2.webp",
+   "title": "Prise de la Bastille",
+   "credit": "Jean-Pierre Houël — Domaine public — Wikimedia Commons",
+   "licence": "Domaine public",
+   "source": "https://commons.wikimedia.org/wiki/File:Prise_de_la_Bastille.jpg"
+  },
+  {
+   "keys": [
+    "office",
+    "meeting"
+   ],
+   "file": "e60672f7c76c3f3d.webp",
+   "title": "Team meeting",
+   "credit": "Christina Morillo — CC0 — Openverse",
+   "licence": "CC0",
+   "source": "https://www.flickr.com/photos/x/1"
+  },
+  {
+   "keys": [
+    "loire"
+   ],
+   "file": "msm-1.webp",
+   "title": "The Loire at Orléans",
+   "credit": "Jean Dupont — CC BY-SA 4.0 — Wikimedia Commons",
+   "licence": "CC BY-SA 4.0",
+   "source": "https://commons.wikimedia.org/wiki/File:Loire_Orleans.jpg"
+  }
+ ],
+ "pages": [
+  {
+   "url": "https://dares.travail-emploi.gouv.fr/publication/le-teletravail-en-2023",
+   "title": "Le télétravail en 2023 — DARES",
+   "text": "En 2023, 22 % des salariés du secteur privé pratiquaient le télétravail au moins une fois par mois. Près de six cadres sur dix télétravaillent. Le télétravail est concentré en Île-de-France et dans les grandes métropoles, et reste très inégal selon les métiers."
+  },
+  {
+   "url": "https://www.anact.fr/teletravail-avantages-et-risques",
+   "title": "Télétravail : avantages et risques — Anact",
+   "text": "Depuis la crise sanitaire, le télétravail s'est installé durablement dans les organisations. Le télétravail réduit les temps de trajet et améliore l'équilibre entre vie professionnelle et vie personnelle. Il peut aussi favoriser l'isolement et brouiller la frontière entre travail et repos. L'accord national interprofessionnel du 26 novembre 2020 précise les modalités de sa mise en œuvre. Meilleure concentration."
+  },
+  {
+   "url": "https://www.service-public.fr/particuliers/vosdroits/F13851",
+   "title": "Télétravail dans le secteur privé — Service-Public.fr",
+   "text": "Le télétravail est défini par l'article L1222-9 du Code du travail. Il peut être mis en place par un accord collectif ou, à défaut, une charte élaborée par l'employeur. En l'absence d'accord ou de charte, le salarié et l'employeur peuvent formaliser leur accord par tout moyen. L'employeur qui refuse le télétravail à un salarié occupant un poste éligible doit motiver sa réponse."
+  }
+ ]
+}

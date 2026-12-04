@@ -1017,7 +1017,13 @@ _TEXT_TASK = re.compile(
     r"(?:sms|textos?|messages?|mails?|e-mails?|courriels?|r[ée]ponses?|mots?|text|email|note)|"
     r"r[ée]sum\w*|synth[ée]tis\w*|corrig\w*|tradui\w*|reformul\w*|r[ée][ée]cri\w*|relis|relire|relecture|"
     r"analys\w*|am[ée]lior\w*|simplifi\w*|raccourci\w*|summari[sz]\w*|translat\w*|proofread\w*|rewrit\w*|"
-    r"rephras\w*|correct\b|fix the (?:typos|grammar)|analy[sz]e|improve|shorten|simplify|tl;?dr)\b",
+    r"rephras\w*|correct\b|fix the (?:typos|grammar)|analy[sz]e|improve|shorten|simplify|tl;?dr|"
+    # a deliverable made from what the user hands over (« fais une présentation à partir de ce texte : … »): the
+    # text after « : » is the content, never an edit or a module request (audit 04/12/2026)
+    r"(?:[àa]\s+partir|sur\s+la\s+base|en\s+t'appuyant\s+sur)\s+(?:de\s+|du\s+|des\s+)?(?:ce|cet|cette|ces|mon|ma|mes|"
+    r"du|des|le|la|les)\s+(?:textes?|notes?|contenus?|mails?|e-mails?|courriels?|documents?|articles?|extraits?|"
+    r"comptes?[- ]rendus?|brouillons?)|(?:from|based\s+on|using)\s+(?:this|these|my|the\s+following|the)\s+"
+    r"(?:texts?|notes?|content|emails?|documents?|articles?|excerpts?|drafts?))\b",
     re.I,
 )
 _QUOTED = re.compile(r"«[^»]{12,}»?|“[^”]{12,}”?|\"[^\"]{12,}\"?|```.{12,}?(?:```|$)", re.S)

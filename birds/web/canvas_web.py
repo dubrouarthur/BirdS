@@ -1164,6 +1164,13 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
         from birds.canvas import placeholders
 
         placeholders.clean(doc, repairs)  # an edit is checked as a creation is: no slot, no empty card, no dead [n]
+        if kind == "deck":
+            from birds.canvas import citations
+
+            # then the sources once more, on what the reader will see: a slide whose last other marker the net
+            # dropped says its one source in its footer, the « Sources » slides stay the record (patch.apply_all ran
+            # it before the net)
+            citations.refresh(doc, p.base)
     if kind in ("deck", "doc"):
         from birds.canvas import figures
 

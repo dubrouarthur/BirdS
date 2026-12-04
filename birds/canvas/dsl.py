@@ -94,6 +94,7 @@ CODE_LANGS = ("html", "svg", "css", "js", "python", "mermaid", "markdown", "json
 MAX_BLOCKS = 40
 MAX_PARTS = 14
 MAX_ITEMS = 14
+_URL = re.compile(r"^https?://[^\s<>\"']{3,600}$")
 MAX_TEXT = 4000
 MAX_TITLE = 200
 MAX_CODE = 60_000
@@ -262,8 +263,11 @@ def kpi_item(line: str) -> dict | None:
     cells = [c.strip() for c in s.strip("|").split("|")] if "|" in s else []
     value, label, delta = "", "", ""
     if len(cells) >= 2:
-        nums = [c for c in cells if _NUM.search(c)]
-        value = next((c for c in cells if _NUM.search(c) and not _DELTA.match(c)), nums[0] if nums else cells[0])
+        nums = [c for c in cells if _NUM.search(_MARKS.sub("", c))]  # a citation « [1] » is no figure
+        # the figure is the cell that starts with it (« +29 % »), never a label with a digit in it (« du T1 au T4 »)
+        lead = [c for c in nums if re.match(r"^\s*[+\-−~≈]?\s?\d", c)]
+        value = next((c for c in lead if not _DELTA.match(c)), lead[0] if lead else next(
+            (c for c in nums if not _DELTA.match(c)), nums[0] if nums else cells[0]))
         rest = [c for c in cells if c is not value]
         delta = next((c for c in rest if _DELTA.match(c)), "")
         label = " ".join(c for c in rest if c is not delta and c)
@@ -287,6 +291,76 @@ def kpi_item(line: str) -> dict | None:
     label = re.sub(r"\s{2,}", " ", label).strip(" :–—-")
     return {"value": _cut(value.strip(), 40), "label": _cut(label[:1].upper() + label[1:], 120),
             "delta": _cut(delta, 24)}  # fmt: skip
+
+
+_YEAR = re.compile(r"^(?:1[0-9]{3}|20[0-9]{2})$")
+_EMPTY_CITE = re.compile(r"\[\s*\^?\s*\]")
+_MARKS = re.compile(r"\s?\[\^?\d{1,2}\]")
+# a label that counts something (« 1500 salariés », « 2024 habitants »): its four digits are a figure, not a year
+_COUNTED = re.compile(r"\b(?:nombre|effectif|salari|employ|habitant|visiteur|personne|membre|utilisateur|[ée]l[èe]ve|"
+                      r"[ée]tudiant|lits?\b|places?\b|km|kilom|m[èe]tres?|tonnes?|litres?|euros?|dollars?|unit[ée]s?|"
+                      r"people|inhabitants|employees|members|users|students|visitors|units|tons|miles)|[€$%]", re.I)
+_PRONOUN = re.compile(r"^(?:elle|il|ils|elles|on|ce|cette|cet|ces|it|they|he|she|this|these|there)\b", re.I)
+
+
+def figure_ok(k: dict) -> bool:
+    """A key figure is a real figure: a number (citation markers aside), not a bare year (a date is a timeline),
+    never a citation read as a figure (« 1 · Elle alimente le lac [ ] », seen live 04/12/2026: the « [1] » of a
+    plain point had been taken for the figure, leaving an empty « [ ] » in the label)."""
+    value, label = str(k.get("value") or ""), str(k.get("label") or "")
+    v = _MARKS.sub("", value).strip()
+    if not _NUM.search(v) or (_YEAR.match(v) and not _COUNTED.search(label)):
+        return False
+    if _EMPTY_CITE.search(label) or _EMPTY_CITE.search(value):
+        return False
+    return not (re.fullmatch(r"\d{1,2}", v) and _PRONOUN.match(label.strip()))
+
+
+def settle_kpi(part: dict) -> list[dict]:
+    """A kpi part as it may be drawn: its real figures stay tiles, every other item becomes a point (« Pays :
+    France », « 1789 : année de la prise »), nothing lost and no empty « [ ] ». Returns the parts (0 to 2)."""
+    keep, points = [], []
+    for k in part.get("items") or []:
+        if not isinstance(k, dict):
+            continue
+        if figure_ok(k):
+            keep.append(k)
+            continue
+        marks = "".join(dict.fromkeys(m.strip() for m in _MARKS.findall(f"{k.get('label')} {k.get('value')}")))
+        value = _EMPTY_CITE.sub("", _MARKS.sub("", str(k.get("value") or ""))).strip()
+        label = _EMPTY_CITE.sub("", _MARKS.sub("", str(k.get("label") or ""))).strip()
+        bare = re.sub(r"\W+", " ", label).strip().lower()
+        if value and re.fullmatch(r"\d{1,2}", value) and not _YEAR.match(value):
+            value = ""  # a citation number taken for a figure: the point keeps its words only
+        line = label if not value or value.lower() in bare else (f"{value} : {label}" if _YEAR.match(value)
+                                                                  and not _COUNTED.search(label)
+                                                                  else f"{label} : {value}")  # fmt: skip
+        line = re.sub(r"\s{2,}", " ", line).strip(" :")
+        if line:
+            points.append(f"{line} {marks}".strip() if marks else line)
+    out = []
+    if keep:
+        out.append({**part, "items": keep})
+    if points:
+        out.append({"t": "list", "items": points[:MAX_ITEMS], "ordered": False})
+    return out
+
+
+def settle_kpis(doc: dict) -> int:
+    """Every kpi part of a deck or document through ``settle_kpi`` (in place). Returns the items turned into points."""
+    n = 0
+    for b in doc.get("blocks") or []:
+        parts, out = b.get("parts") or [], []
+        for p in parts:
+            if p.get("t") != "kpi":
+                out.append(p)
+                continue
+            got = settle_kpi(p)
+            kept = len(got[0]["items"]) if got and got[0].get("t") == "kpi" else 0
+            n += len(p.get("items") or []) - kept
+            out += got
+        b["parts"] = out
+    return n
 
 
 def chart_part(lines: list[str], attrs: dict, words: str = "", title: str = "") -> dict | None:
@@ -440,7 +514,7 @@ def _directive_part(kind: str, word: str, rest: str, body: list[str], title: str
         return " ".join(_clean_inline(ln) for ln in text_lines)[:MAX_TEXT]
     if kind == "kpi":
         items = [k for k in (kpi_item(ln) for ln in text_lines) if k]
-        return [{"t": "kpi", "items": items[:6]}] if items else []
+        return settle_kpi({"t": "kpi", "items": items[:6]}) if items else []
     if kind == "image":
         query = attrs.get("query") or attrs.get("q") or attrs.get("recherche") or attrs.get("search") or left
         if not query and text_lines:
@@ -1319,7 +1393,11 @@ def to_dsl(doc: dict, ids: bool = True) -> str:
         head.append(f"image: {doc['cover']['query']}")
     head.append("---")
     notes = "".join(f"[^{x['n']}]: {x['text']}\n" for x in doc.get("footnotes") or [])
-    return "\n".join(head) + "\n" + "\n".join(block_dsl(b, ids) for b in doc.get("blocks") or []) + (
+    from .citations import unfold
+
+    # a patch turn sees « [n] » after each point of a slide whose footer carries its source: a rewrite keeps them
+    shown = [unfold(b) for b in doc.get("blocks") or []] if ids else list(doc.get("blocks") or [])
+    return "\n".join(head) + "\n" + "\n".join(block_dsl(b, ids) for b in shown) + (
         "\n" + notes if notes else "")
 
 
@@ -1544,6 +1622,14 @@ def validate(doc) -> dict:
             }
             if b.get("layout") in LAYOUT_NAMES:
                 blk["layout"] = b["layout"]
+            if b.get("role") == "sources":  # the list of the cited sources (birds/canvas/citations.py)
+                blk["role"] = "sources"
+                rng = b.get("range")
+                if isinstance(rng, list) and len(rng) == 2 and all(isinstance(n, int) and 0 < n < 100 for n in rng):
+                    blk["range"] = [int(rng[0]), int(rng[1])]  # the rows of a « Sources (suite) » slide
+            cite = b.get("cite")
+            if isinstance(cite, list) and cite and all(isinstance(n, int) and 0 < n < 100 for n in cite[:3]):
+                blk["cite"] = [int(n) for n in cite[:3]]  # the slide's one source, said once in its footer
             out["blocks"].append(blk)
         cover = doc.get("cover")
         if isinstance(cover, dict) and (cover.get("query") or cover.get("media")):
@@ -1554,6 +1640,12 @@ def validate(doc) -> dict:
                 out["cover"]["off"] = True
         if kind == "doc":
             _doc_fields(doc, out)
+        if doc.get("sources"):
+            from .citations import clean_sources
+
+            src = clean_sources(doc.get("sources"))
+            if src:
+                out["sources"] = src
     elif kind == "code":
         from .code import normalize
 
@@ -1604,7 +1696,8 @@ def _doc_fields(doc: dict, out: dict) -> None:
             out[key] = _str(doc.get(key), n)
     notes = doc.get("footnotes")
     if isinstance(notes, list):
-        clean = [{"n": _str(x.get("n"), 8), "text": _str(x.get("text"), 600)}
+        clean = [{"n": _str(x.get("n"), 8), "text": _str(x.get("text"), 600),
+                  **({"url": x["url"]} if _URL.match(str(x.get("url") or "")) else {})}
                  for x in notes[:MAX_FOOTNOTES] if isinstance(x, dict) and x.get("text")]  # fmt: skip
         if clean:
             out["footnotes"] = clean
@@ -1624,7 +1717,9 @@ def footnote_order(doc: dict) -> list[dict]:
                     if m.group(1) in defs and m.group(1) not in order:
                         order.append(m.group(1))
     order += [k for k in defs if k not in order]
-    return [{"key": k, "n": i, "text": defs[k]} for i, k in enumerate(order, 1)]
+    urls = {str(x.get("n")): x.get("url") or "" for x in doc.get("footnotes") or []}
+    return [{"key": k, "n": i, "text": defs[k], **({"url": urls[k]} if urls.get(k) else {})}
+            for i, k in enumerate(order, 1)]
 
 
 def clone(doc: dict) -> dict:

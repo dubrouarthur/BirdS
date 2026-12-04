@@ -194,9 +194,29 @@ def head(c: _Ctx, slide, title: str, x=M, w=CW, color=None):
     box(slide, x, _i(1.66), _i(0.7), _i(0.06), c.p["accent"])
 
 
+def slide_source(c: _Ctx) -> dict | None:
+    """The one source a slide cites (``block.cite``, set by citations.attach): its entry in ``doc.sources``."""
+    cite = (getattr(c, "block", None) or {}).get("cite") or []
+    if len(cite) != 1:
+        return None
+    return next((x for x in c.doc.get("sources") or [] if x.get("n") == cite[0]), None)
+
+
+def source_label(src: dict, lang: str) -> str:
+    """« Source : Wikipédia · CC BY-SA 4.0 » (EN « Source: … »)."""
+    bits = " · ".join(x for x in (src.get("site") or src.get("domain"), src.get("licence")) if x)
+    return ("Source: " if lang == "en" else "Source : ") + bits
+
+
 def footer(c: _Ctx, slide, n: int, dark=False, x0=M, x1=W - M):
     color = c.p["on-dark"] if dark else c.p["muted"]
-    text(slide, x0, _i(6.93), (x1 - x0) - _i(1.3), _i(0.26), o._cut(c.doc.get("title") or "", 80), 10, color)
+    src = slide_source(c)
+    if src:  # the slide's single source, linked, in place of the deck title (the preview's footer line)
+        tb = text(slide, x0, _i(6.93), (x1 - x0) - _i(1.3), _i(0.26), o._cut(source_label(src, c.lang), 90), 10, color)
+        link_runs(tb, src.get("url"))
+        tb.name = "source"
+    else:
+        text(slide, x0, _i(6.93), (x1 - x0) - _i(1.3), _i(0.26), o._cut(c.doc.get("title") or "", 80), 10, color)
     from pptx.enum.text import PP_ALIGN
 
     text(slide, x1 - _i(1.2), _i(6.93), _i(1.2), _i(0.26), f"{n} / {c.total}", 10, color, align=PP_ALIGN.RIGHT)
@@ -207,13 +227,53 @@ def bg(slide, color: str):
     slide.background.fill.fore_color.rgb = o._rgb(color)
 
 
-def picture(c: _Ctx, slide, mid: str | None, x, y, w, h, credit=True):
+def credit_line(m: Media, lang: str, limit: int = 120) -> str:
+    """« Photo : Pymouss, F. Lamiot · CC BY-SA 3.0 · Wikimedia Commons »: the author is shortened first, the
+    licence and the host are never cut (seen: « … CC BY-SA 3.0 — » in the .pptx)."""
+    bits = [x.strip() for x in str(m.credit or "").split(" — ") if x.strip()]
+    line = od._credit_line(m, lang)
+    if len(line) <= limit or len(bits) < 3:
+        return line.replace(" — ", " · ")
+    author, tail = bits[0], " · ".join(bits[1:])
+    room = max(12, limit - (len(line) - len(m.credit)) - len(tail) - 3)
+    author = author if len(author) <= room else author[:room].rsplit(" ", 1)[0].rstrip(" ,;") + "…"
+    return od._credit_line(Media(**{**m.__dict__, "credit": f"{author} — {tail}"}), lang).replace(" — ", " · ")
+
+
+def link_runs(tb, url: str) -> None:
+    """Every run of a text box opens ``url`` (an https address only)."""
+    if not str(url or "").startswith("https://"):
+        return
+    for p in tb.text_frame.paragraphs:
+        for r in p.runs:
+            r.hyperlink.address = url
+
+
+def credit(c: _Ctx, slide, m: Media, x, y, w, h=None, *, band=True, color="FFFFFF", align=None):
+    """A picture's credit as one small linked line; on a dark band at the picture's foot when ``band``."""
+    value = credit_line(m, c.lang)
+    if not value:
+        return None
+    if band:
+        hh = _i(0.26)
+        b = o._box(slide, x, y - hh, w, hh, "000000")
+        od._alpha(b, 0.45)
+        tb = o._tb(slide, x + _i(0.12), y - hh, w - _i(0.24), hh, od._anchor("m"))
+        o._par(tb.text_frame, value, 8, color)
+    else:
+        tb = text(slide, x, y, w, h or _i(0.25), value, 8, color, align=align)
+    link_runs(tb, m.source)
+    tb.name = "credit"
+    return tb
+
+
+def picture(c: _Ctx, slide, mid: str | None, x, y, w, h, credit_on=True, **kw):
     m = c.media.get(mid or "")
     if m is None:
         return None
     od._picture(slide, m, x, y, w, h, focus=0.4)
-    if credit and m.credit:
-        od._credit(slide, m, x, y + h, w, c.lang)
+    if kw.get("credit", credit_on) and m.credit:
+        credit(c, slide, m, x, y + h, w)
     return m
 
 
@@ -360,8 +420,8 @@ def draw_closing(c, s, b, n):
         if m.credit:
             from pptx.enum.text import PP_ALIGN
 
-            text(s, _i(6.5), _i(0.3), W - _i(6.5) - M, _i(0.25), o._cut(od._credit_line(m, c.lang), 120), 8,
-                 c.p["on-dark"], align=PP_ALIGN.RIGHT)  # fmt: skip
+            credit(c, s, m, _i(6.5), _i(0.3), W - _i(6.5) - M, _i(0.25), band=False, color=c.p["on-dark"],
+               align=PP_ALIGN.RIGHT)
     else:
         od._alpha(oval(s, -_i(2.2), _i(3.4), _i(6.4), c.p["accent"]), 0.22)
     box(s, M, _i(2.25), _i(0.9), _i(0.08), c.p["accent2"])
@@ -399,7 +459,9 @@ def draw_figure(c, s, b, n):
     k = (main.get("items") or [{}])[0]
     img = next(iter(_images(b)), None)
     m = c.media.get((img or {}).get("media") or "")
-    w = _i(6.4) if m else CW
+    rest = [p for p in _text_parts(b)]
+    # the figure keeps its half when text or a picture sits on the right (audit: the value ran under the list)
+    w = _i(6.4) if m is not None or rest else CW
     if m is not None:
         picture(c, s, img.get("media"), _i(7.6), 0, W - _i(7.6), H)
     value = k.get("value") or ""
@@ -413,7 +475,6 @@ def draw_figure(c, s, b, n):
         pill.name = "delta"
         text(s, M, _i(5.75), _i(1.6), _i(0.45), k["delta"], 14, _pill(c, down)[1], bold=True,
              align=PP_ALIGN.CENTER, anchor=od._anchor("m"))  # fmt: skip
-    rest = [p for p in _text_parts(b)]
     if rest and m is None:
         items_list(c, s, rest, _i(7.4), _i(2.3), W - _i(7.4) - M, _i(3.6), 18)
     footer(c, s, n, x1=_i(7.2) if m else W - M)
@@ -528,8 +589,6 @@ def draw_steps(c, s, b, n):
 
 
 def draw_cards(c, s, b, n):
-    from pptx.enum.text import PP_ALIGN
-
     head(c, s, b.get("title"))
     items = layouts.items_of(b)[:6]
     k = len(items)
@@ -542,17 +601,14 @@ def draw_cards(c, s, b, n):
         r, col = divmod(j, per)
         x, y = M + col * (cw + gap), _i(2.1) + r * (ch + gap)
         box(s, x, y, cw, ch, c.p["tint"], 0.06)
-        d = _i(0.55)
-        oval(s, x + _i(0.3), y + _i(0.3), d, c.p["accent"])
-        initial = (it.get("title") or "?").strip()[:1].upper()
-        text(s, x + _i(0.3), y + _i(0.3), d, d, initial, 18, "FFFFFF", bold=True, align=PP_ALIGN.CENTER,
-             anchor=od._anchor("m"), font=c.head_font)  # fmt: skip
+        bar = box(s, x, y, cw, _i(0.07), c.p["accent"])  # an accent edge, no initial badge (audit 04/12/2026)
+        bar.name = "card-edge"
         t = it.get("title") or ""
-        text(s, x + _i(0.3), y + _i(1.0), cw - _i(0.6), _i(0.5), t, fit(t, cw - _i(0.6), _i(0.5), 19, 13), c.p["head"],
+        text(s, x + _i(0.3), y + _i(0.35), cw - _i(0.6), _i(0.6), t, fit(t, cw - _i(0.6), _i(0.6), 19, 13), c.p["head"],
              bold=True, font=c.head_font)  # fmt: skip
         if it.get("text"):
-            hh = max(_i(0.3), ch - _i(1.6))
-            text(s, x + _i(0.3), y + _i(1.5), cw - _i(0.6), hh, it["text"], fit(it["text"], cw - _i(0.6), hh, 15, 10),
+            hh = max(_i(0.3), ch - _i(1.2))
+            text(s, x + _i(0.3), y + _i(1.0), cw - _i(0.6), hh, it["text"], fit(it["text"], cw - _i(0.6), hh, 15, 10),
                  c.p["muted"], spacing=1.1)  # fmt: skip
 
 
@@ -600,8 +656,8 @@ def draw_image_full(c, s, b, n):
     if m is not None and m.credit:
         from pptx.enum.text import PP_ALIGN
 
-        text(s, _i(5.5), _i(0.3), W - _i(5.5) - M, _i(0.25), o._cut(od._credit_line(m, c.lang), 140), 8, "FFFFFF",
-             align=PP_ALIGN.RIGHT)  # fmt: skip
+        credit(c, s, m, _i(5.5), _i(0.3), W - _i(5.5) - M, _i(0.25), band=False, color="FFFFFF",
+               align=PP_ALIGN.RIGHT)
     t = o._cut(b.get("title") or "", TITLE_MAX)
     box(s, M, _i(4.35), _i(0.7), _i(0.06), c.p["accent2"])
     title_box(c, s, t, M, _i(4.55), _i(10.5), _i(1.2), fit(t, _i(10.5), _i(1.2), 40, 18, 0.95), "FFFFFF", anchor="t")
@@ -733,8 +789,8 @@ def draw_cover(c: _Ctx, s) -> None:
         if m.credit:
             from pptx.enum.text import PP_ALIGN
 
-            text(s, _i(5.5), _i(0.3), W - _i(5.5) - M, _i(0.25), o._cut(od._credit_line(m, c.lang), 140), 8,
-                 c.p["on-dark"], align=PP_ALIGN.RIGHT)  # fmt: skip
+            credit(c, s, m, _i(5.5), _i(0.3), W - _i(5.5) - M, _i(0.25), band=False, color=c.p["on-dark"],
+               align=PP_ALIGN.RIGHT)
     else:
         disc = oval(s, W - _i(5.4), -_i(2.4), _i(7.6), c.p["accent"])
         od._alpha(disc, 0.35)
@@ -786,6 +842,74 @@ def notes_for(c: _Ctx, b: dict) -> str:
     return "\n".join(x for x in out if x).strip()
 
 
+def used_media(c: _Ctx) -> list[Media]:
+    """The pictures the deck shows (cover first), once each: the ones the Sources slide credits."""
+    ids = [(c.doc.get("cover") or {}).get("media")] if not (c.doc.get("cover") or {}).get("off") else []
+    for b in c.doc.get("blocks") or []:
+        ids += [p.get("media") for p in _images(b)]
+    seen, out = set(), []
+    for i in ids:
+        m = c.media.get(i or "")
+        if m is not None and m.credit and m.id not in seen:
+            seen.add(m.id)
+            out.append(m)
+    return out
+
+
+def draw_sources(c, s, b, n):
+    """The Sources slide: one numbered row per source (title, then site · licence, the whole row linked) and the
+    picture credits under « Crédits photos », each linked to its page. No raw address on the slide."""
+    head(c, s, b.get("title"))
+    every = c.doc.get("sources") or []
+    if not every:  # an older deck: its list as written
+        items_list(c, s, _text_parts(b), M, _i(2.05), CW, _i(4.6), 18)
+        return
+    # a « Sources (suite) » slide draws its own rows (citations.sources_blocks: never a row cut off)
+    lo, hi = b.get("range") or (1, 99)
+    srcs = [x for x in every if lo <= int(x.get("n") or 0) <= hi]
+    last = hi >= max(int(x.get("n") or 0) for x in every)
+    pics = used_media(c) if last else []
+    shown = pics[:8]
+    lines = (len(shown) + 1) // 2 if len(shown) > 4 else len(shown)  # past four credits: two columns
+    room = _i(4.65) - (_i(0.45) + _i(0.3) * lines if shown else 0)
+    row = max(_i(0.34), min(_i(0.5), room // max(1, len(srcs))))
+    size = 15 if row >= _i(0.45) else 13 if row >= _i(0.38) else 11
+    y = _i(2.05)
+    for x in srcs:
+        num = text(s, M, y, _i(0.5), row, str(x.get("n")), size, c.p["accent"], bold=True, font=c.head_font)
+        num.name = "source-n"
+        tb = o._tb(s, M + _i(0.5), y, CW - _i(0.5), row, None)
+        p = par(tb.text_frame, o._cut(x.get("title") or "", 90), size, c.p["ink"], bold=True)
+        site = " · ".join(v for v in (x.get("site") or x.get("domain"), x.get("licence")) if v)
+        if site:
+            r = p.add_run()
+            r.text = "  " + site
+            r.font.size, r.font.bold, r.font.name = _pt(size * 0.85), False, FONT
+            r.font.color.rgb = o._rgb(c.p["muted"])
+        link_runs(tb, x.get("url"))
+        tb.name = "source"
+        y += row
+    if pics:
+        y += _i(0.15)
+        text(s, M, y, CW, _i(0.3), "Picture credits" if c.lang == "en" else "Crédits photos", 12, c.p["muted"],
+             bold=True)  # fmt: skip
+        y += _i(0.32)
+        two = len(shown) > 4
+        w = (CW - _i(0.3)) // 2 if two else CW
+        for k, m in enumerate(shown):
+            col, line = (k % 2, k // 2) if two else (0, k)
+            credit(c, s, m, M + col * (w + _i(0.3)), y + line * _i(0.3), w, _i(0.28), band=False, color=c.p["muted"])
+        if len(pics) > len(shown):  # never silently: the rest are named in the speaker notes
+            text(s, M, y + lines * _i(0.3), CW, _i(0.28), (f"+ {len(pics) - len(shown)} " + (
+                "more in the notes" if c.lang == "en" else "autres dans les notes")), 10, c.p["muted"])  # fmt: skip
+
+
+def _pt(size: float):
+    from pptx.util import Pt
+
+    return Pt(size)
+
+
 def build(path, doc: dict, media: list[Media]) -> dict:
     """Write the deck; returns {'layouts': [...], 'theme'} (what was drawn, for tests and the measure)."""
     from pptx import Presentation
@@ -809,10 +933,21 @@ def build(path, doc: dict, media: list[Media]) -> dict:
         s.notes_slide.notes_text_frame.text = od._credit_line(m, c.lang) + (f" ({m.source})" if m.source else "")
     blocks = doc.get("blocks") or []
     for k, b in enumerate(blocks):
+        if any(p.get("missing") and p.get("media") not in c.media for p in _images(b)):
+            # a picture searched and not found (« Image à ajouter » in the preview, where it can be searched or
+            # imported): the file draws the slide without it, never an empty panel (audit 04/12/2026)
+            b = {**b, "parts": [p for p in b.get("parts") or [] if not (p.get("t") == "image" and p.get("missing")
+                                                                       and p.get("media") not in c.media)]}  # fmt: skip
+            if str(b.get("layout") or "").startswith("image"):
+                b.pop("layout")
         name = layouts.pick(b, k, len(blocks))
         s = prs.slides.add_slide(c.layout)
         n = k + 2
-        DRAW[name](c, s, b, n)
+        c.block = b  # the footer's « Source : … » line reads the slide's citation
+        if b.get("role") == "sources":
+            draw_sources(c, s, b, n)
+        else:
+            DRAW[name](c, s, b, n)
         if name not in OWN_FOOTER and name != "image-grid":
             footer(c, s, n)
         elif name == "image-grid":

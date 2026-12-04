@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { hasInline, inlineRuns, plainText } from "../../birds/web/static/canvas-inline.js";
+import { hasInline, inlineRuns, inlineSpans, plainText } from "../../birds/web/static/canvas-inline.js";
 
 const cases = JSON.parse(
   readFileSync(new URL("../fixtures/canvas_inline.json", import.meta.url), "utf8"),
@@ -11,6 +11,10 @@ const cases = JSON.parse(
 
 test("the preview reads the same runs as the exported file", () => {
   for (const c of cases) assert.deepEqual(inlineRuns(c.text), c.runs, c.text);
+});
+
+test("the preview finds the citations the exported file finds (in bold, glued to a word)", () => {
+  for (const c of cases) assert.deepEqual(inlineSpans(c.text), c.spans ?? c.runs, c.text);
 });
 
 test("a bullet of a live answer shows its words in bold, never its stars", () => {
