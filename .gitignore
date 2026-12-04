@@ -13,3 +13,7 @@ tests/e2e/shots/
 # Playwright run output
 test-results/
 /shots/
+
+# « Vos droits et démarches »: the index built by scripts/demarches_import.py (several MB, rebuilt weekly)
+birds/data/demarches/*.zip
+birds/data/demarches/*.tmp

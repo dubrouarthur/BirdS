@@ -873,7 +873,12 @@ def test_static_payload_budget():
     # the format's slots and citations of a deck (badges, « [1] » marks in bold, a fading foot when a slide is still
     # too tall; fix/deck-placeholders, 04/12/2026): measured 3480070
     # with the deck placeholder guard merged on top (04/12/2026): measured 3527970
-    assert total < 3530000, f"static payload is {total} bytes"
+    # « Vos droits et démarches » (04/12/2026: demarche.js and demarche.css, the « Fiche démarche » card, lazy CSS):
+    # measured 3311583
+    # its review (04/12/2026: steps past the second folded, the case of the situation open, Formulaires / En ligne
+    # apart, À savoir / Rappel named in FR and EN): measured 3315075
+    # with « Vos droits et démarches » merged on top (merge/next3, 04/12/2026): measured 3530409
+    assert total < 3535000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

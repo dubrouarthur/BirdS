@@ -271,3 +271,53 @@ ABOUT_ME = {"fr": ["Je suis comptable dans un cabinet à Nantes.", "Je dirige un
                    "I teach physics in a secondary school.", "I work in procurement for a manufacturer."]}
 STYLE_ME = {"fr": ["Réponses courtes, sans fioritures.", "Tutoie-moi.", "Va droit au but.", "Des listes à puces si possible."],
             "en": ["Short answers please.", "Get to the point.", "Bullet points when it helps."]}
+# « Vos droits et démarches » (find_demarche): a need of everyday administrative life as typed, and the query that
+# keeps its words (shortened, never changed); worded apart from scripts/bench_demarches.py (the contamination gate)
+DEMARCHE_FR = [("refaire mon passeport qui expire", "refaire mon passeport"),
+               ("remplacer ma carte vitale abîmée", "remplacer ma carte vitale"),
+               ("mettre à jour l'adresse sur ma carte grise", "adresse carte grise"),
+               ("renouveler ma carte de séjour", "renouveler carte de séjour"),
+               ("devenir français par naturalisation", "naturalisation"),
+               ("récupérer un extrait d'acte de mariage", "extrait d'acte de mariage"),
+               ("déclarer le décès de mon père", "déclarer le décès"),
+               ("refaire un livret de famille égaré", "livret de famille"),
+               ("toucher les APL pour mon studio", "APL"),
+               ("demander la prime d'activité", "prime d'activité"),
+               ("faire une demande d'AAH", "AAH"),
+               ("partir en congé parental d'éducation", "congé parental d'éducation"),
+               ("m'occuper de ma mère avec un congé de proche aidant", "congé de proche aidant"),
+               ("prendre un congé sabbatique d'un an", "congé sabbatique"),
+               ("faire reconnaître une maladie professionnelle", "maladie professionnelle"),
+               ("transmettre un arrêt de travail à mon employeur", "arrêt de travail"),
+               ("contester mon licenciement", "contester mon licenciement"),
+               ("m'inscrire comme demandeur d'emploi", "demandeur d'emploi"),
+               ("connaître mes droits au chômage après un CDD", "droits au chômage"),
+               ("faire ma déclaration d'impôts en ligne", "déclaration d'impôts en ligne"),
+               ("obtenir un logement HLM", "logement HLM"),
+               ("signaler mon déménagement aux administrations", "signaler mon déménagement"),
+               ("divorcer à l'amiable", "divorcer à l'amiable"),
+               ("conclure un PACS", "conclure un PACS"),
+               ("donner procuration à ma sœur pour voter", "procuration pour voter"),
+               ("lancer ma micro-entreprise", "micro-entreprise"),
+               ("déposer un permis de construire pour une extension", "permis de construire"),
+               ("refaire mon permis de conduire volé", "permis de conduire volé"),
+               ("demander ma retraite de base", "retraite de base"),
+               ("avoir la complémentaire santé solidaire", "complémentaire santé solidaire"),
+               ("faire une carte d'identité pour mon fils", "carte d'identité pour mon fils"),
+               ("faire la demande de carte du combattant de mon grand-père", "carte du combattant")]  # fmt: skip
+DEMARCHE_EN = [("get a French passport for my baby", "French passport"),
+               ("apply for French citizenship", "French citizenship"),
+               ("file my first income tax return in France", "income tax return"),
+               ("claim unemployment benefits in France after my contract ends", "unemployment benefits"),
+               ("take parental leave in France", "parental leave"),
+               ("get a copy of my French birth certificate", "birth certificate"),
+               ("apply for social housing in Paris", "social housing"),
+               ("exchange my foreign licence for a French driving licence", "French driving licence"),
+               ("register my used car in France", "register used car"),
+               ("renew my residence permit in France", "residence permit")]  # fmt: skip
+# the person's situation as typed, and the words kept as the call's situation
+DEMARCHE_SIT_FR = [("je suis fonctionnaire", "fonctionnaire"), ("je suis en CDD", "CDD"),
+                   ("je suis indépendant", "indépendant"), ("je suis étudiant", "étudiant"),
+                   ("je vis à l'étranger", "vis à l'étranger"), ("je suis retraité", "retraité")]  # fmt: skip
+DEMARCHE_SIT_EN = [("I'm a civil servant", "civil servant"), ("I'm self-employed", "self-employed"),
+                   ("I live abroad", "live abroad"), ("I'm a student", "student")]  # fmt: skip

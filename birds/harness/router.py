@@ -1121,7 +1121,7 @@ _EDIT_VERB = re.compile(
 # modules that answer on their own and never write into the open deliverable
 _NOT_CONTENT = frozenset({"get_weather", "event", "clock", "find_places", "convert_currency", "find_company",
                           "route_travel", "get_brief", "about_bird", "work_calendar", "water_quality",
-                          "energy_now"})  # fmt: skip
+                          "energy_now", "find_demarche"})  # fmt: skip
 
 
 def canvas_not_edit(d: Decision, base: Decision, text: str) -> str:
@@ -1322,6 +1322,11 @@ def available_names(cfg, agent=None) -> set[str]:
             names.discard(tool)
     if "web_search" not in allowed:
         names.discard("images")
+    if "find_demarche" in names:
+        from birds.harness import demarches_index
+
+        if not demarches_index.ready():
+            names.discard("find_demarche")  # « Vos droits et démarches »: offered only once the DILA index is imported
     if getattr(cfg, "allow_python", False):
         names.add("data_analysis")
     if agent is not None and getattr(agent, "_recall", None) is not None:

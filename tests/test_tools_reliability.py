@@ -131,8 +131,10 @@ def test_every_networked_tool_of_the_catalogue_is_in_the_audit():
 
     # about_bird: local data (the press kit), no network; draw_scene: Bird's own shapes, no network
     # the personal recall (recall, open_deliverable, memory_*): the person's own synced data, never a public network
+    # find_demarche: the local Service-Public index, imported weekly by scripts/demarches_import.py, read offline
     networked = {m.name for m in catalog.MODULES if m.kind == catalog.PREFILL} - {"plot_function", "get_brief", "about_bird",
-                                                                                "draw_scene", *catalog.RECALL_MODULES}
+                                                                                "draw_scene", "find_demarche",
+                                                                                *catalog.RECALL_MODULES}
     assert networked <= set(TA.CASES), networked - set(TA.CASES)
 
 

@@ -53,6 +53,9 @@ Objectif : le niveau d'OpenAI dans les usages de bureau, porté par un petit mod
 4. Modules du catalogue (`docs/research/rich-catalogue-2026-11.json`), 3 lots : structure de réponse, données, documents métier.
    Données ouvertes : **fusionné le 28/11/2026** (`open-apis`, `docs/OPENDATA.md`, 12 sources sans clé, 6 fiches
    choisies par le routeur ; catalogue du routeur 985 jetons) ; reste : mesure du routeur en réel ; prochain lot : Hub'Eau, qualité de l'air, catalogue data.gouv.fr.
+   Vos droits et démarches (Service-Public.gouv.fr, DILA, `find_demarche`) : fait le 04/12/2026 (`docs/OPENDATA.md`),
+   reste le premier import réel (hôte lecomarquage.service-public.fr à autoriser, import hebdomadaire à planifier), le
+   jeu CERFA séparé et la mesure du routeur en réel.
    Eau du robinet (Hub'Eau, `water_quality`) : fait le 02/12/2026 (`docs/OPENDATA.md`), reste l'enregistrement réel
    de la démo et la mesure du routeur en réel ; qualité de l'air : aucune source sans clé à licence compatible (voir
    « Écartées ») ; reste : catalogue data.gouv.fr, hauteurs des rivières.

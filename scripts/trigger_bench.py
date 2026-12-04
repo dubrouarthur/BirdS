@@ -37,6 +37,7 @@ import bench_canvas_whole  # noqa: E402  (a request about the whole deck or docu
 import bench_charts  # noqa: E402  (chart type from the data, edits of the chart shown, charts written as text)
 import bench_code_pictures  # noqa: E402  (pictures of an open code page: searched, never invented)
 import bench_deck_charts  # noqa: E402  (charts in decks and documents: true, sensible, sourced, in every format)
+import bench_demarches  # noqa: E402  (« Vos droits et démarches »: the Service-Public fiche of a procedure)
 import bench_doc_followups  # noqa: E402  (a chart, a table or a named section on an open document or deck)
 import bench_draw  # noqa: E402  (Bird's drawings: illustrations, scenes, logo sketches; edits of the drawing shown)
 import bench_energy  # noqa: E402  (the electricity mix now and the greener slot: RTE éCO2mix)
@@ -1633,6 +1634,18 @@ def energy_cross_no() -> list[str]:
             seen.add(q)
             out.append(q)
     return out
+def demarches_cross_no() -> list[str]:
+    """Every "no" and every ask of the other families (a holiday, a forecast, a person's card, a route, tap water, a
+    brief…): never a Service-Public fiche."""
+    out = [q for q in about_cross_no() if q not in bench_demarches.OTHER_FAMILIES_YES]
+    seen = set(out)
+    extra = [q if isinstance(q, str) else q[0] for q in bench_route.ROUTE_YES + bench_route.ROUTE_NO
+             + bench_identifier.IDENT_YES + bench_identifier.IDENT_NO + bench_about.ABOUT_YES + bench_about.ABOUT_NO]
+    for q in extra:
+        if isinstance(q, str) and q not in seen and q not in bench_demarches.OTHER_FAMILIES_YES:
+            seen.add(q)
+            out.append(q)
+    return out
 
 
 DRAW_ASKS = {q for q, _ in bench_draw.DRAW_YES}  # a drawing asked in another family's "no" (« dessine-moi un mouton »)
@@ -1949,6 +1962,11 @@ if __name__ == "__main__":
              if q not in bench_water.OTHER_FAMILIES_YES],
             bench_water.touched,
         ),
+        # « Vos droits et démarches » (scripts/bench_demarches.py): the official fiche of a procedure in France
+        ("demarches", bench_demarches.DEMARCHE_YES, bench_demarches.DEMARCHE_NO, bench_demarches.started,
+         bench_demarches.touched),
+        # every "no" and every other family's ask (weather, open data, markets, routes, water, a brief): no fiche
+        ("demarches_cross", [], demarches_cross_no(), bench_demarches.touched),
         # the morning brief (scripts/bench_brief.py): the day's card, never a brief to write or a topic's summary
         ("brief", bench_brief.BRIEF_YES, bench_brief.BRIEF_NO, bench_brief.started, bench_brief.touched),
         # every "no" and every other family's ask (weather, open data, markets, routes): no brief
