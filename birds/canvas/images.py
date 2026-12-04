@@ -100,61 +100,95 @@ def _fold(s: str) -> str:
     return "".join(c for c in flat if not unicodedata.combining(c))
 
 
+def _common_noun(name: str, extract: str) -> bool:
+    """The subject is a thing of everyday words, not a name (« Le télétravail est… »): its name is written in small
+    letters inside its own article. A picture of it is never titled with its name, and has no namesake to refuse."""
+    first = name.split(" ")[0]
+    if not extract or len(first) < 3:
+        return False
+    seen = [m for m in re.finditer(rf"(?<![\w-]){re.escape(first)}(?![\w-])", extract, re.I)]
+    low = [m for m in seen if m.group(0)[:1].islower()]
+    caps = [m for m in seen if m.group(0)[:1].isupper() and not re.search(r"(?:^|[.!?»]\s*)$", extract[: m.start()])]
+    return bool(low) and not caps
+
+
 def subject_terms(widget: dict | None, subject: str = "", lines: list[str] | tuple = ()) -> dict | None:
     """What tells this subject apart from its namesakes (from the research card, never the model's words): its
-    name, the qualifier of its title (« Boulogne (rivière) ») or the first noun of its description (« cours d'eau
-    français ») with its usual translations, and the other proper names of its checked lines (« Grand-Lieu »,
-    « Vendée »). None when there is no card."""
+    name in French and in English (the card's labels: « Grande Muraille » is « Great Wall of China »), the qualifier
+    of its title (« Boulogne (rivière) ») or the first noun of its description (« cours d'eau français ») with its
+    usual translations, and the other proper names of its checked lines and of its article (« Grand-Lieu »,
+    « Vendée », « Rouen »). None when there is no card, or when the subject is a common noun (« Télétravail »):
+    nothing to anchor a picture on."""
     if not widget:
         return None
     title = str(widget.get("title") or subject or "")
     name = str(widget.get("name") or re.sub(r"\s*\([^)]*\)\s*$", "", title)).strip()
     if not name:
         return None
+    extract = str(widget.get("extract") or "")
+    if widget.get("kind") not in ("human", "city", "country", "company") and _common_noun(name, extract):
+        return None
     qual = re.search(r"\(([^)]+)\)\s*$", title)
     q = _fold(qual.group(1)) if qual else ""
     head = _fold(str(widget.get("description") or "")).split(" ")[:3]
     keys = [k for k in _QUALIFIERS if k == q or k in head or q.startswith(k)]
     distinct = {w for k in keys for w in _QUALIFIERS[k]} | ({q} if q else set())
+    forms = []  # each form of the name, its words in order (the French title, the English label)
+    for form in (name, re.sub(r"\s*\([^)]*\)\s*$", "", str(widget.get("label_en") or "")).strip()):
+        ws = [w for w in re.findall(r"[a-z0-9]{3,}", _fold(form)) if w in om.words(form)]
+        if ws and ws not in forms:
+            forms.append(ws)
     own = set(om.words(name))
-    for ln in lines or ():
+    every = {w for f in forms for w in f}
+    for ln in [*(lines or ()), extract]:
         for w in re.findall(r"\b[A-ZÀ-Ý][\w'-]{3,}", str(ln)):
             fw = _fold(w)
-            if fw not in own and fw not in _VAGUE and not fw.startswith(("elle", "il", "les", "cette", "dans")):
+            if fw not in every and fw not in _VAGUE and not fw.startswith(("elle", "il", "les", "cette", "dans")):
                 distinct.add(fw)
-    return {"name": name, "words": own, "distinct": {_fold(d) for d in distinct}, "qualified": bool(qual)}
+    return {"name": name, "words": own, "forms": forms, "human": widget.get("kind") == "human",
+            "distinct": {_fold(d) for d in distinct}, "qualified": bool(qual)}  # fmt: skip
 
 
 def names_subject(query: str, terms: dict | None) -> bool:
-    """The query is about the subject itself (its name's main word is in it)."""
+    """The query is about the subject itself (a word of one of its names is in it)."""
     if not terms:
         return False
     want = om.words(query)
-    return bool(terms["words"]) and bool(terms["words"] & want)
+    return any(set(f) & want for f in terms.get("forms") or [sorted(terms["words"])])
+
+
+def _has(word: str, have: set[str]) -> bool:
+    return word in have or any(same_word(word, h) for h in have)
 
 
 def on_subject(title: str, terms: dict | None) -> bool:
-    """A picture of the subject, not of a namesake: its title names the subject (every word of a short name, the
-    longest one of a long name); a name used as part of another one (« Boulogne-sur-Mer », « Boulogne-Billancourt »)
-    is a namesake; a subject whose title has a qualifier (« (rivière) ») needs a distinguishing word in the
-    picture's title too (« river », « Grand-Lieu »…). « The Hotel Christol, Boulogne Art » is not the river."""
+    """A picture of the subject, not of a namesake. Deterministic (no set order): its title names the subject — every
+    word of one of its names (French or English), or a person's family name (« Portrait of Mme Curie », never
+    « Marie Antoinette »); a name used as part of another one (« Boulogne-sur-Mer », « Boulogne-Billancourt ») is a
+    namesake; a subject whose title has a qualifier (« (rivière) ») needs a distinguishing word in the picture's
+    title too (« river », « Grand-Lieu », a place its article names). « The Hotel Christol, Boulogne Art » is not
+    the river. A hint, not a verdict: a picture refused here leaves a slot the person fills (« Chercher »)."""
     if not terms:
         return True
     raw = clean_title(title)
     have = om.words(raw)
-    name_words = terms["words"]
-    if not name_words:
+    forms = terms.get("forms") or [sorted(terms["words"])]
+    if not any(terms["words"]) and not any(forms):
         return True
-    key = max(name_words, key=len)
-    if key not in have and not any(same_word(key, h) for h in have):
+    if terms.get("human"):
+        ok = any(f and _has(f[-1], have) for f in forms)
+    else:
+        ok = any(f and all(_has(w, have) for w in f) for f in forms)
+    if not ok:
         return False
     # the name glued to another word: a namesake (« Boulogne-sur-Mer »)
+    name_words = {w for f in forms for w in f} | set(terms["words"])
     name_re = re.escape(_fold(terms["name"]).split(" ")[0] if " " not in terms["name"] else _fold(terms["name"]))
     if re.search(rf"\b{name_re}-(?!{'|'.join(map(re.escape, sorted(name_words)))})[a-z]", _fold(raw)):
         return False
     if terms["qualified"]:
         flat = _fold(raw)
-        return any(re.search(rf"\b{re.escape(d)}", flat) for d in terms["distinct"] if len(d) >= 3)
+        return any(re.search(rf"\b{re.escape(d)}", flat) for d in sorted(terms["distinct"]) if len(d) >= 3)
     return True
 
 

@@ -13,8 +13,8 @@ from birds.harness import office, router
 
 WIKI = [{"n": 1, "url": "https://fr.wikipedia.org/wiki/Boulogne_(rivi%C3%A8re)",
          "title": "Boulogne (rivière) — Wikipédia", "domain": "fr.wikipedia.org", "licence": "CC BY-SA 4.0"},
-        {"n": 2, "url": "https://www.wikidata.org/wiki/Q1", "title": "Boulogne", "domain": "wikidata.org",
-         "licence": "CC0"}]  # fmt: skip
+        {"n": 2, "url": "https://www.wikidata.org/wiki/Q1", "title": "Boulogne (rivière) — Wikidata",
+         "domain": "wikidata.org", "licence": "CC0"}]  # fmt: skip  (as grounding.build names them)
 
 
 def _deck(*blocks):
@@ -35,6 +35,70 @@ def test_one_source_per_slide_folds_into_the_footer_and_the_sources_slide_has_no
     # Wikidata folds into its Wikipédia page: one source, the site says both
     assert len(doc["sources"]) == 1 and doc["sources"][0]["site"] == "Wikipédia · Wikidata"
     assert doc["sources"][0]["title"] == "Boulogne (rivière)"
+    # the card's data keep their own licence beside the article's (review 04/12/2026: CC0 was shown as CC BY-SA)
+    assert doc["sources"][0]["licence"] == "CC BY-SA 4.0 · données CC0"
+
+
+def test_a_wikidata_item_about_another_subject_is_its_own_source():
+    srcs = [{"n": 1, "url": "https://fr.wikipedia.org/wiki/Loire", "title": "Loire — Wikipédia", "licence": "CC BY-SA 4.0"},
+            {"n": 2, "url": "https://www.wikidata.org/wiki/Q1471", "title": "Seine — Wikidata", "licence": "CC0"}]  # fmt: skip
+    doc = _deck({"id": "b1", "title": "Fleuves", "parts": [{"t": "list", "items": ["La Seine passe à Paris [2]",
+                                                                                   "La Loire passe à Tours [1]"]}]})  # fmt: skip
+    citations.attach(doc, srcs)
+    assert [(s["title"], s["site"], s["licence"]) for s in doc["sources"]] == [
+        ("Seine", "Wikidata", "CC0"), ("Loire", "Wikipédia", "CC BY-SA 4.0")]  # fmt: skip
+    assert doc["blocks"][0]["parts"][0]["items"] == ["La Seine passe à Paris [1]", "La Loire passe à Tours [2]"]
+
+
+def test_one_cited_point_never_makes_the_slide_look_sourced():
+    doc = _deck({"id": "b1", "title": "Avis", "parts": [{"t": "list", "items": [
+        "Fait sourcé [1]", "Opinion non sourcée", "Autre affirmation"]}]})  # fmt: skip
+    citations.attach(doc, WIKI)
+    b = doc["blocks"][0]
+    assert "cite" not in b and b["parts"][0]["items"][0] == "Fait sourcé [1]"  # the chip stays on its own point
+
+
+def test_a_follow_up_edit_keeps_where_the_facts_came_from():
+    from birds.canvas import patch
+
+    doc = _deck({"id": "b1", "title": "Situation", "parts": [{"t": "list", "items": [
+        "Elle alimente le lac de Grand-Lieu [1]", "Elle traverse la Vendée [1]"]}]})  # fmt: skip
+    citations.attach(doc, WIKI)
+    shown = dsl.to_dsl(doc, ids=True)
+    assert "Elle alimente le lac de Grand-Lieu [1]" in shown  # the model sees the source after each point
+    # the model rewrites the slide and keeps the markers: the footer comes back
+    new = {"title": "Situation", "parts": [{"t": "list", "items": ["Elle se jette dans le lac de Grand-Lieu [1]",
+                                                                 "Elle arrose la Vendée [1]"]}]}  # fmt: skip
+    out = patch.apply_all(doc, [{"op": "replace", "id": "b1", "block": new}])[0]
+    assert out["blocks"][0]["cite"] == [1] and "[1]" not in out["blocks"][0]["parts"][0]["items"][0]
+    # it drops the markers but says the same facts: the footer is carried
+    new2 = {"title": "Situation", "parts": [{"t": "list", "items": ["Elle alimente le lac de Grand-Lieu",
+                                                                  "Elle traverse la Vendée"]}]}  # fmt: skip
+    out = patch.apply_all(doc, [{"op": "replace", "id": "b1", "block": new2}])[0]
+    assert out["blocks"][0]["cite"] == [1]
+    # new, unsourced content: no footer
+    new3 = {"title": "Situation", "parts": [{"t": "list", "items": ["Un avis personnel sur la pêche locale"]}]}
+    out = patch.apply_all(doc, [{"op": "replace", "id": "b1", "block": new3}])[0]
+    assert "cite" not in out["blocks"][0]
+    # a translation of the whole deck: the Sources slide is still the record, rebuilt from doc.sources
+    en = {"title": "Boulogne", "blocks": [{"title": "Location", "parts": [{"t": "list", "items": [
+        "It feeds Lake Grand-Lieu [1]"]}]}, {"title": "Sources", "parts": [{"t": "list", "items": ["whatever"]}]}]}  # fmt: skip
+    out = patch.apply_all(doc, [{"op": "rewrite", "doc": en}])[0]
+    assert citations.is_sources(out["blocks"][-1]) and "Boulogne (rivière)" in out["blocks"][-1]["parts"][0]["items"][0]
+    assert out["blocks"][0]["cite"] == [1]
+
+
+def test_a_long_source_list_continues_on_another_slide():
+    srcs = [{"n": k, "url": f"https://site{k}.org/p", "title": f"Page {k} — Site {k}"} for k in range(1, 17)]
+    doc = _deck({"id": "b1", "title": "Tout", "parts": [{"t": "list", "items": [f"Fait {k} [{k}]" for k in range(1, 15)]}]},
+                {"id": "b2", "title": "Suite", "parts": [{"t": "list", "items": ["Fait 15 [15]", "Fait 16 [16]"]}]})  # fmt: skip
+    citations.attach(doc, srcs)
+    src = [b for b in doc["blocks"] if citations.is_sources(b)]
+    assert [b["title"] for b in src] == ["Sources", "Sources (suite)", "Sources (suite)"]
+    assert [b["range"] for b in src] == [[1, 6], [7, 12], [13, 16]]
+    assert sum(len(b["parts"][0]["items"]) for b in src) == 16  # nothing cut
+    assert len({b["id"] for b in doc["blocks"]}) == len(doc["blocks"])
+    assert dsl.validate(doc)["blocks"][-1]["range"] == [13, 16]
 
 
 def test_empty_and_repeated_markers_go():
@@ -71,6 +135,7 @@ def test_inline_runs_read_a_citation_after_a_word_or_a_full_stop():
     ({"value": "1789", "label": "Prise de la Bastille"}, False),  # a year is a date, not a key figure
     ({"value": "1", "label": "Elle alimente le lac [ ]"}, False),  # a citation read as a figure
     ({"value": "France", "label": "Pays"}, False),
+    ({"value": "1500", "label": "Salariés"}, True),  # four digits that count something: a figure, not a year
 ])  # fmt: skip
 def test_a_key_figure_is_a_real_figure(item, ok):
     assert dsl.figure_ok(item) is ok
@@ -103,6 +168,46 @@ def test_an_instruction_or_a_plan_intent_never_reaches_the_page():
     assert block["parts"][0]["items"] == ["La Boulogne se jette dans le lac de Grand-Lieu [1]"]
 
 
+@pytest.mark.parametrize("line", [
+    "Ne gardez que les expériences pertinentes", "Règles : chaque joueur reçoit 7 cartes",
+    "Format : A4 paysage, 12 pages", "Il n'invente rien, il recombine",
+    "Respectez la loi : ne donnez rien sans reçu", "Le texte fourni par le client fait foi",
+])  # fmt: skip
+def test_content_shaped_like_an_instruction_is_kept(line):
+    """The shape of an instruction is a hint only: without a triple of the prompt or of the plan beside it, it is
+    content (review 04/12/2026: six real lines were dropped)."""
+    grams = progressive.prompt_grams("fr")
+    assert not progressive.is_echo(line, set(), grams, progressive.Own("Fais un deck sur le jeu", set()))
+
+
+def test_the_users_own_notes_are_never_an_echo():
+    grams = progressive.prompt_grams("fr")
+    notes = "Fais une présentation à partir de ces notes : cite la source par son numéro entre crochets dans ton mémoire."
+    own = progressive.Own(notes, set())
+    assert progressive.is_echo("Citer la source par son numéro entre crochets", set(), grams, progressive.Own("", set()))
+    assert not progressive.is_echo("Cite la source par son numéro entre crochets dans ton mémoire", set(), grams, own)
+
+
+def test_two_small_figures_are_two_facts():
+    doc = _deck({"id": "b1", "title": "Chômage", "parts": [{"t": "list", "items": ["Chômage à 7 % en 2023"]}]},
+                {"id": "b2", "title": "Région", "parts": [{"t": "list", "items": ["Chômage à 9 % en 2023"]}]},
+                {"id": "b3", "title": "Salariés", "parts": [{"t": "list", "items": [
+                    "22 % des salariés télétravaillent", "40 % des salariés télétravaillent"]}]})  # fmt: skip
+    assert progressive.dedupe_across(doc) == 0
+
+
+def test_a_recap_slide_and_the_users_own_repeats_stay():
+    fact = "Le compost réduit les déchets de cuisine de moitié"
+    doc = _deck({"id": "b1", "title": "Pourquoi composter", "parts": [{"t": "list", "items": [fact, "Un sol plus riche"]}]},
+                {"id": "b2", "title": "À retenir", "parts": [{"t": "list", "items": [fact]}]})  # fmt: skip
+    assert progressive.dedupe_across(doc) == 0 and doc["blocks"][1]["parts"][0]["items"] == [fact]
+    mine = "Ma présentation à partir de ces notes : " + fact + ". Encore : " + fact + "."
+    doc = _deck({"id": "b1", "title": "Intro", "parts": [{"t": "list", "items": [fact]}]},
+                {"id": "b2", "title": "Suite", "parts": [{"t": "list", "items": [fact]}]})  # fmt: skip
+    assert progressive.dedupe_across(doc, progressive.Own(mine, set())) == 0
+    assert progressive.dedupe_across(doc) == 1  # not the person's words: said once
+
+
 def test_a_fact_is_said_once_on_the_slide_that_speaks_of_it():
     fact = "Elle est située dans les départements de la Loire-Atlantique et de la Vendée"
     doc = _deck({"id": "b1", "title": "Présentation", "parts": [{"t": "list", "items": [fact, "Une rivière"]}]},
@@ -133,6 +238,26 @@ def test_a_picture_of_a_namesake_is_refused():
     assert not images.on_subject("The Hotel Christol, Boulogne Art, France", terms)
     assert not images.on_subject("Eutrophisation d'un lac", terms)
     assert images.on_subject("Boulogne river near Grand-Lieu", terms)
+
+
+def test_picture_matching_is_stable_and_knows_both_languages():
+    import os
+    import subprocess
+    import sys
+
+    code = ("from birds.canvas import images as I; t = I.subject_terms({'title': 'Marie Curie', 'kind': 'human', "
+            "'extract': 'Marie Curie est une physicienne.'}); "
+            "print(I.on_subject('Marie Antoinette portrait', t), I.on_subject('Portrait of Mme Curie', t))")  # fmt: skip
+    seen = {subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True,
+                           env={**os.environ, "PYTHONHASHSEED": str(k)}).stdout.strip() for k in range(1, 5)}  # fmt: skip
+    assert seen == {"False True"}  # the same verdict under any hash seed (review: 2 runs in 6 differed)
+    wall = images.subject_terms({"title": "Grande Muraille", "label_en": "Great Wall of China",
+                                 "extract": "La Grande Muraille est un ensemble de fortifications."})  # fmt: skip
+    assert images.on_subject("Great Wall of China at Mutianyu", wall)
+    assert images.subject_terms({"title": "Télétravail", "extract": "Le télétravail désigne une organisation."}) is None
+    seine = images.subject_terms({"title": "Seine (fleuve)", "description": "fleuve français",
+                                  "extract": "La Seine traverse Paris et Rouen avant la Manche."})  # fmt: skip
+    assert images.on_subject("La Seine à Rouen", seine) and not images.on_subject("Seine-Saint-Denis, mairie", seine)
 
 
 def test_a_credit_is_short_and_whole():
@@ -223,3 +348,17 @@ def test_a_picture_not_found_leaves_no_empty_panel_in_the_pptx():
     with tempfile.TemporaryDirectory() as d:
         drawn = deck_pptx.build(Path(d) / "a.pptx", doc, [])["layouts"]
     assert not drawn[1].startswith("image")  # the file draws the text, never a pale empty panel
+
+
+def test_a_one_fact_slide_joins_a_neighbour_list_never_a_chart_or_a_statement():
+    doc = _deck({"id": "b1", "title": "La rivière", "parts": [{"t": "list", "items": ["Elle alimente le lac [1]",
+                                                                                    "Elle coule vers l'ouest [1]"]}]},
+                {"id": "b2", "title": "Pays", "parts": [{"t": "list", "items": ["Pays : France [1]"]},
+                                                        {"t": "image", "query": "x", "missing": True}]},
+                {"id": "b3", "title": "Chiffres", "parts": [{"t": "kpi", "items": [{"value": "87 km", "label": "Long"}]}]},
+                {"id": "b4", "title": "Un fait", "parts": [{"t": "list", "items": ["Seul point [1]"]}]},
+                {"id": "b5", "title": "Merci", "layout": "statement", "parts": [{"t": "list", "items": ["Une idée [1]"]}]})  # fmt: skip
+    assert progressive.merge_thin(doc) == 1
+    assert [b["id"] for b in doc["blocks"]] == ["b1", "b3", "b4", "b5"]
+    assert doc["blocks"][0]["parts"][0]["items"][-1] == "Pays : France [1]"
+    # « Seul point » sits between key figures and a statement: no plain list beside it, it keeps its slide

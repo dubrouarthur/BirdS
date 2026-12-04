@@ -1768,6 +1768,7 @@ function bodyOf(a, doc) {
   const kind = doc.kind || a.kind;
   if (kind === "code") return codeView(a, doc);
   if (kind === "sheet") return sheetView(a, doc);
+  citeSources = doc.sources || []; // every view names its own sources in its chips, never another artifact's
   return withTokens(
     h(
       "div",
@@ -1807,6 +1808,10 @@ function editHintId() {
   hint.textContent = t("cv.edit.key");
   return "cv-edit-hint";
 }
+
+// the controls inside a slide that act by themselves (a source chip, a link, a credit's ⓘ): neither the editing of
+// the text around them nor a phone's « touch the slide to present » may swallow them
+const OWN_CONTROLS = "a, summary, details, .cv-cite, .cv-slide-src, button";
 
 function editable(
   tag,
@@ -1894,8 +1899,13 @@ function editable(
     el.addEventListener("blur", onBlur);
     el.addEventListener("keydown", onKey);
   };
-  el.addEventListener("click", start);
+  // a source chip, a link or a credit inside the text is its own control: it opens, it never starts the editing
+  el.addEventListener("click", (e) => {
+    if (!el.isContentEditable && e.target.closest?.(OWN_CONTROLS)) return;
+    start();
+  });
   el.addEventListener("keydown", (e) => {
+    if (!el.isContentEditable && e.target !== el && e.target.closest?.(OWN_CONTROLS)) return;
     if (!el.isContentEditable && (e.key === "Enter" || e.key === "F2")) {
       e.preventDefault();
       start();
@@ -1941,7 +1951,7 @@ function citeChip(n) {
     { class: "cv-cite" },
     url
       ? h("a", { href: url, target: "_blank", rel: "noopener noreferrer", "aria-label": label, "data-tip": tip, text: String(n) })
-      : h("span", { "aria-label": label, "data-tip": tip || null, text: String(n) }),
+      : h("span", { "data-tip": tip || null, tabindex: tip ? "0" : null }, h("span", { "aria-hidden": "true", text: String(n) }), h("span", { class: "sr-only", text: label })),
   );
 }
 
@@ -1977,12 +1987,17 @@ export function shortLink(url, limit = 48) {
 
 /** The last slide: the cited sources (title, site · licence, a short readable link) and the pictures' credits. */
 function sourcesSlide(doc, b, foot) {
-  const rows = (doc.sources || []).length
-    ? doc.sources.map((src) =>
+  // a « Sources (suite) » slide shows its own rows (b.range, citations.sources_blocks); the credits close the last one
+  const all = doc.sources || [];
+  const [lo, hi] = Array.isArray(b.range) ? b.range : [1, Infinity];
+  const mine = all.filter((x) => x.n >= lo && x.n <= hi);
+  const last = !all.length || hi >= Math.max(...all.map((x) => x.n));
+  const rows = all.length
+    ? mine.map((src) =>
         h(
           "li",
-          null,
-          h("span", { class: "cv-src-n", "aria-hidden": "true", text: String(src.n) }),
+          { value: String(src.n) },
+          h("span", { class: "cv-src-n", text: String(src.n) }), // read aloud: the list's own markers are hidden
           h(
             "div",
             { class: "cv-src-body" },
@@ -2000,18 +2015,18 @@ function sourcesSlide(doc, b, foot) {
   const used = new Set();
   for (const x of doc.blocks || []) for (const p of x.parts || []) if (p.t === "image" && p.media) used.add(p.media);
   if (doc.cover?.media && !doc.cover.off) used.add(doc.cover.media);
-  const pics = [...used]
-    .map((id) => ({ id, meta: mediaMeta(doc, id) }))
-    .filter((x) => x.meta && x.meta.kind !== "user" && (x.meta.credit || x.meta.kind === "gen"));
+  const pics = last
+    ? [...used].map((id) => ({ id, meta: mediaMeta(doc, id) })).filter((x) => x.meta && x.meta.kind !== "user" && (x.meta.credit || x.meta.kind === "gen"))
+    : [];
   return h(
     "div",
-    { class: "cv-slide cv-L-sources", "data-layout": "sources" },
+    { class: `cv-slide cv-L-sources${rows.length > 3 ? " cv-src-2col" : ""}`, "data-layout": "sources" },
     editable("h3", "cv-slide-title", b.title, `${b.id}:title`, { label: t("cv.edit.title") }),
     h("div", { class: "cv-slide-rule", "aria-hidden": "true" }),
     h(
       "div",
       { class: "cv-slide-body cv-sources" },
-      h("ol", { class: "cv-src-list", "aria-label": t("cv.sources.list") }, rows),
+      h("ol", { class: "cv-src-list", start: String(Number.isFinite(lo) ? lo : 1), "aria-label": t("cv.sources.list") }, rows),
       pics.length
         ? h(
             "div",
@@ -2343,8 +2358,9 @@ function blockTools(a, doc, b, index, layout = null) {
       ),
       imgMenu,
     ),
-    layout && layoutMenu(a, b, layout, toggle),
-    h(
+    // the « Sources » slide is a record drawn from doc.sources: no layout to pick, no text to ask Bird to rewrite
+    layout && b.role !== "sources" && layoutMenu(a, b, layout, toggle),
+    b.role !== "sources" && h(
       "span",
       { class: "cv-menu-wrap cv-ask-wrap" },
       button(
@@ -2808,7 +2824,7 @@ function deckView(a, doc) {
           ondragover: (e) => dragOver(e, b.id),
           // a phone: touching a slide shows it full screen (its tools are behind ⋯)
           onclick: (e) => {
-            if (!isPhone() || e.target.closest(".cv-block-tools, .cv-pop")) return;
+            if (!isPhone() || e.target.closest(`.cv-block-tools, .cv-pop, ${OWN_CONTROLS}`)) return;
             present(i + 1);
           },
           ondragleave: (e) => e.currentTarget.classList.remove("is-drop-before", "is-drop-after"),
@@ -4962,7 +4978,7 @@ function printDoc(doc, a = art(view.aid)) {
         id: "cv-print",
         class: `cv-print cv-print-${kind} cvt-${doc.theme || "corporate"}`,
       },
-      kind === "deck"
+      ((citeSources = doc.sources || []), kind === "deck")
         ? deckView({ ...a, draft: null }, doc)
         : pages.docView({ ...a, draft: null, pending: null }, doc, docApi),
     ),
@@ -4990,3 +5006,17 @@ function printDoc(doc, a = art(view.aid)) {
   window.addEventListener("afterprint", done);
   window.setTimeout(() => window.print(), 50);
 }
+
+// the citation pieces, for tests/js/canvas-cite.test.mjs (pure DOM builders: no state but the chips' sources)
+export const citeParts = {
+  citeChip,
+  slideSource,
+  sourcesSlide,
+  creditBox,
+  blockTools,
+  editable,
+  OWN_CONTROLS,
+  setSources: (s) => {
+    citeSources = s || [];
+  },
+};

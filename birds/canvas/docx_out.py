@@ -100,13 +100,19 @@ def _marks(doc: dict) -> _Marks:
 
 
 def _footnote_call(par, n: int) -> None:
-    """A real Word footnote call (w:footnoteReference): Word numbers it and puts the note under the page."""
+    """A real Word footnote call (w:footnoteReference), the note under the page. Its mark is OUR number
+    (customMarkFollows): Word would renumber notes by order of appearance, while a table cell, a key figure or a
+    later call shows the same source as a plain superscript n, and the closing « Sources » list is numbered n too —
+    one number per source everywhere (review 04/12/2026)."""
     r, rpr, st, ref = o._w("w:r"), o._w("w:rPr"), o._w("w:vertAlign"), o._w("w:footnoteReference")
     o._set(st, val="superscript")
-    o._set(ref, id=n)
+    o._set(ref, id=n, customMarkFollows="1")
     rpr.append(st)
     r.append(rpr)
     r.append(ref)
+    mark = o._w("w:t")
+    mark.text = str(n)
+    r.append(mark)
     par._p.append(r)
 
 
@@ -167,7 +173,7 @@ def _footnotes_part(d, notes: list[dict], called: list[int]) -> int:
                     f'<w:color w:val="{C.BLUE}"/><w:sz w:val="18"/><w:u w:val="single"/></w:rPr><w:t>{label}</w:t>'
                     "</w:r></w:hyperlink>")  # fmt: skip
         body.append(f'<w:footnote w:id="{n}"><w:p><w:pPr><w:spacing w:after="0"/></w:pPr><w:r><w:rPr>'
-                    '<w:vertAlign w:val="superscript"/><w:sz w:val="18"/></w:rPr><w:footnoteRef/></w:r>'
+                    f'<w:vertAlign w:val="superscript"/><w:sz w:val="18"/></w:rPr><w:t>{n}</w:t></w:r>'
                     f'<w:r>{small}<w:t xml:space="preserve"> {_esc(x["text"])}</w:t></w:r>{link}</w:p></w:footnote>')
     body.append("</w:footnotes>")
     part._blob = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' + "".join(body)).encode("utf-8")

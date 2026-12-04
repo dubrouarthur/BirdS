@@ -63,8 +63,9 @@ def allowed_figures(*texts: str) -> set[float]:
 
 
 def derived_figures(text: str) -> set[float]:
-    """The sum, average, extremes, change and growth of each numeric column of the tables in ``text`` (a Markdown
-    table or « label : value » lines): figures computed from the user's own figures are figures of the request."""
+    """The sum, average, extremes, change and growth (first to last) of each numeric column of the Markdown tables
+    in ``text``: figures computed from the user's own table are figures of the request. Tables only, and only those
+    six: a « label : value » list or every difference of two rows would let almost any figure through."""
     out: set[float] = set()
     columns: list[list[float]] = []
     rows = [ln for ln in (text or "").splitlines() if ln.strip().startswith("|") and ln.count("|") >= 3]
@@ -78,16 +79,11 @@ def derived_figures(text: str) -> set[float]:
                     vals.append(to_float(_NUM.search(r[j]).group(0)))
             if len(vals) >= 2:
                 columns.append(vals)
-    series = [to_float(m.group(1)) for m in re.finditer(r"(?m)^\s*[-*]?\s*[^:\n|]{1,40}:\s*([+\-−]?\d[\d\s  ]*(?:[.,]\d+)?)\s*$",
-                                                        text or "")]  # fmt: skip
-    if len(series) >= 3:
-        columns.append(series)
     for vals in columns:
         total, first, last = sum(vals), vals[0], vals[-1]
-        cands = [total, total / len(vals), max(vals), min(vals), last - first, max(vals) - min(vals)]
+        cands = [total, total / len(vals), max(vals), min(vals), last - first]
         if first:
             cands.append((last - first) / abs(first) * 100)
-        cands += [b - a for a, b in zip(vals, vals[1:], strict=False)]
         for v in cands:
             out |= {round(v, 6), round(v, 1), float(round(v))}
     return out

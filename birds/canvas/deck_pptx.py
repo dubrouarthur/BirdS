@@ -860,18 +860,22 @@ def draw_sources(c, s, b, n):
     """The Sources slide: one numbered row per source (title, then site · licence, the whole row linked) and the
     picture credits under « Crédits photos », each linked to its page. No raw address on the slide."""
     head(c, s, b.get("title"))
-    srcs = c.doc.get("sources") or []
-    if not srcs:  # an older deck: its list as written
+    every = c.doc.get("sources") or []
+    if not every:  # an older deck: its list as written
         items_list(c, s, _text_parts(b), M, _i(2.05), CW, _i(4.6), 18)
         return
-    pics = used_media(c)
-    room = _i(4.65) - (_i(0.45) + _i(0.3) * min(len(pics), 4) if pics else 0)
+    # a « Sources (suite) » slide draws its own rows (citations.sources_blocks: never a row cut off)
+    lo, hi = b.get("range") or (1, 99)
+    srcs = [x for x in every if lo <= int(x.get("n") or 0) <= hi]
+    last = hi >= max(int(x.get("n") or 0) for x in every)
+    pics = used_media(c) if last else []
+    shown = pics[:8]
+    lines = (len(shown) + 1) // 2 if len(shown) > 4 else len(shown)  # past four credits: two columns
+    room = _i(4.65) - (_i(0.45) + _i(0.3) * lines if shown else 0)
     row = max(_i(0.34), min(_i(0.5), room // max(1, len(srcs))))
     size = 15 if row >= _i(0.45) else 13 if row >= _i(0.38) else 11
     y = _i(2.05)
     for x in srcs:
-        if y + row > _i(2.05) + room:
-            break
         num = text(s, M, y, _i(0.5), row, str(x.get("n")), size, c.p["accent"], bold=True, font=c.head_font)
         num.name = "source-n"
         tb = o._tb(s, M + _i(0.5), y, CW - _i(0.5), row, None)
@@ -890,9 +894,14 @@ def draw_sources(c, s, b, n):
         text(s, M, y, CW, _i(0.3), "Picture credits" if c.lang == "en" else "Crédits photos", 12, c.p["muted"],
              bold=True)  # fmt: skip
         y += _i(0.32)
-        for m in pics[:4]:
-            credit(c, s, m, M, y, CW, _i(0.28), band=False, color=c.p["muted"])
-            y += _i(0.3)
+        two = len(shown) > 4
+        w = (CW - _i(0.3)) // 2 if two else CW
+        for k, m in enumerate(shown):
+            col, line = (k % 2, k // 2) if two else (0, k)
+            credit(c, s, m, M + col * (w + _i(0.3)), y + line * _i(0.3), w, _i(0.28), band=False, color=c.p["muted"])
+        if len(pics) > len(shown):  # never silently: the rest are named in the speaker notes
+            text(s, M, y + lines * _i(0.3), CW, _i(0.28), (f"+ {len(pics) - len(shown)} " + (
+                "more in the notes" if c.lang == "en" else "autres dans les notes")), 10, c.p["muted"])  # fmt: skip
 
 
 def _pt(size: float):

@@ -12,7 +12,8 @@ Counts (lower is better unless marked ↑):
 - ``markers``: citation markers drawn inside a slide's text when the whole slide has one source (one footer says it);
 - ``empty_cites``: « [ ] », « [] » or « [^] » left in the text;
 - ``raw_urls``: an address printed in the body text (the Sources slide included);
-- ``repeated``: a point already said on an earlier slide (folded content words, overlap ≥ 0.7);
+- ``repeated``: a point already said on an earlier slide (folded content words, overlap ≥ 0.7; a recap slide's
+  points are its job, not counted);
 - ``kpi_no_figure``: a key figure with no number, a bare year or a citation read as the figure;
 - ``echo``: a line that repeats the prompt's instructions or a plan intent;
 - ``dup_titles``: two slides in a row with the same title;
@@ -23,6 +24,19 @@ Counts (lower is better unless marked ↑):
 - ``links`` ↑: hyperlinks in the .pptx and the .docx (sources, credits);
 - ``footnotes`` ↑: real Word footnotes in the .docx;
 - ``made`` ↑: cases that produced their deck or document.
+
+Counts added after the review of 04/12/2026 (independent of the fixes' own rules, so a « 0 » is evidence):
+- ``near_repeats``: a point whose 5-letter stems overlap half of an earlier slide's point (paraphrases included:
+  a stricter, different rule than the fix's own 0.7 overlap of words; a recap slide is not counted);
+- ``one_point``: content slides with a single point and nothing else (thin slides);
+- ``lost``: a fact the model wrote that is nowhere in the final document (instruction echoes and figures the
+  request does not hold excepted: those are meant to go);
+- ``images`` ↑: pictures placed (cover included);
+- ``chips`` ↑: citation chips left on slides that mix sources (the multi-source path).
+
+Cases: the five of the audit, a deck that mixes three web sources and ends with an « À retenir » recap
+(``distance``), and an English deck (``loire_en``). A deck with more than PER_SLIDE sources is covered by
+tests/test_deck_quality.py (the replay cannot make sixteen sources).
 """
 
 from __future__ import annotations
@@ -59,6 +73,18 @@ def fold(s: str) -> str:
 def words(s: str) -> set[str]:
     s = re.sub(r"\[\^?\d{1,2}\]", " ", str(s or ""))
     return {w for w in re.findall(r"[a-z0-9]{3,}", fold(s)) if w not in _STOP}
+
+
+def stems(s: str) -> set[str]:
+    return {w[:5] for w in words(s) if not w.isdigit()}
+
+
+def near(a: set[str], b: set[str]) -> bool:
+    """A paraphrase of the same point: half the 5-letter stems shared (a looser rule than the fix's own)."""
+    return len(a) >= 3 and len(b) >= 3 and len(a & b) >= 0.5 * min(len(a), len(b))
+
+
+_RECAP = re.compile(r"^\s*(?:conclusion|[àa] retenir|en r[ée]sum[ée]|synth[èe]se|key takeaways?|summary|recap)", re.I)
 
 
 def same(a: set[str], b: set[str]) -> bool:
@@ -103,6 +129,9 @@ def _install(case_by_id: dict):
         t = fold(text)
         for cid, c in case_by_id.items():
             if fold(c["ask"])[:60] in t or fold(c["plan"]["title"]) in t:
+                return cid
+        for cid, c in case_by_id.items():  # the entity looked up by its name alone (« Loire »)
+            if c.get("research") and fold(c["research"][0]) == t.strip():
                 return cid
         for cid, key in (("boulogne", "boulogne"), ("ventes", "ventes"), ("teletravail", "teletravail"),
                          ("bastille", "bastille"), ("seminaire", "seminaire")):  # fmt: skip
@@ -172,9 +201,11 @@ def _install(case_by_id: dict):
                 c = case_by_id.get(topic(content))
                 out = json.dumps(c["plan"], ensure_ascii=False) if c else "{}"
             elif "[Canevas]" in content or "[Canvas]" in content:
-                m = re.search(r"(?:diapositive|section) \d+ sur \d+ : « (.+?) »", content)
-                title = m.group(1) if m else ""
-                req = re.search(r"Demande de l'utilisateur : « (.+?) »", content, re.S)
+                m = re.search(r"(?:diapositive|section) \d+ sur \d+ : « (.+?) »|(?:slide|section) \d+ of \d+: \"(.+?)\"",
+                              content)  # fmt: skip
+                title = (m.group(1) or m.group(2)) if m else ""
+                req = re.search(r"Demande de l'utilisateur : « (.+?) »|The user's request: \"(.+?)\"", content, re.S)
+                req = SimpleNamespace(group=lambda _k, r=req: (r.group(1) or r.group(2))) if req else None
                 c = case_by_id.get(topic(req.group(1) if req else content))
                 out = (c or {}).get("writes", {}).get(title, "")
             self.outputs = [out]
@@ -185,7 +216,7 @@ def _install(case_by_id: dict):
 
 def run_case(client, case: dict) -> dict:
     r = client.post("/api/chat", json={"messages": [{"role": "user", "content": case["ask"]}],
-                                       "reflexion": "faucon"})  # fmt: skip
+                                       "reflexion": "faucon", "lang": case.get("lang", "fr")})  # fmt: skip
     events = [json.loads(f[6:]) for f in r.text.split("\n\n") if f.startswith("data: ")]
     final = next((e for e in events if e.get("type") == "canvas" and e.get("phase") == "final"), None)
     media = {}
@@ -194,7 +225,14 @@ def run_case(client, case: dict) -> dict:
             for m in e.get("media") or []:
                 media[m["id"]] = m
     answer = next((e for e in events if e.get("type") == "answer"), {})
-    return {"doc": final["doc"] if final else None, "media": media, "answer": answer}
+    planned = 0  # how many slides or sections the plan kept (a researched subject caps it)
+    for e in events:
+        for ln in e.get("lines") or [] if e.get("type") == "canvas_progress" else []:
+            m = re.search(r"(\d+) (?:diapositives?|sections?|slides?)", str(ln.get("text") or "")) if \
+                ln.get("k") == "plan" else None  # fmt: skip
+            if m:
+                planned = int(m.group(1))
+    return {"doc": final["doc"] if final else None, "media": media, "answer": answer, "planned": planned}
 
 
 def export(doc: dict, media: dict, fmt: str) -> bytes:
@@ -221,7 +259,8 @@ def xml_text(blob: bytes, prefix: str) -> str:
 def measure(case: dict, got: dict, keep: Path | None) -> dict:
     doc = got["doc"]
     out = {k: 0 for k in ("markers", "empty_cites", "raw_urls", "repeated", "kpi_no_figure", "echo", "dup_titles",
-                          "off_topic", "raw_credits", "lost_parts", "cut_credits", "links", "footnotes")}  # fmt: skip
+                          "off_topic", "raw_credits", "lost_parts", "cut_credits", "links", "footnotes",
+                          "near_repeats", "one_point", "lost", "images", "chips")}  # fmt: skip
     out["made"] = int(doc is not None)
     if doc is None:
         return out
@@ -230,6 +269,7 @@ def measure(case: dict, got: dict, keep: Path | None) -> dict:
     blocks = doc.get("blocks") or []
     out["slides"] = len(blocks)
     seen: list[set[str]] = []
+    seen_stems: list[set[str]] = []
     prev_title = None
     for b in blocks:
         sources_block = b.get("role") == "sources" or (b.get("title") in ("Sources", "Références") and b is blocks[-1])
@@ -245,6 +285,20 @@ def measure(case: dict, got: dict, keep: Path | None) -> dict:
         nums = re.findall(r"\[(\d{1,2})\]", joined)
         if doc.get("kind") == "deck" and nums and len(set(nums)) == 1:
             out["markers"] += len(nums)
+        if doc.get("kind") == "deck" and len(set(nums)) >= 2:
+            out["chips"] += len(nums)
+        body = [p for p in b.get("parts") or [] if not (p.get("t") == "image" and not p.get("media"))]
+        if doc.get("kind") == "deck" and len(body) == 1 and len(item_texts(body[0])) == 1 and \
+                body[0].get("t") in ("list", "text"):  # fmt: skip
+            out["one_point"] += 1
+        recap = bool(_RECAP.match(b.get("title") or "")) or b.get("layout") == "closing"
+        if doc.get("kind") == "deck" and not recap:
+            for p in b.get("parts") or []:
+                for t in item_texts(p):
+                    st = stems(t)
+                    if any(near(st, x) for x in seen_stems):
+                        out["near_repeats"] += 1
+            seen_stems += [stems(t) for p in b.get("parts") or [] for t in item_texts(p)]
         here: list[set[str]] = []
         for p in b.get("parts") or []:
             if p.get("t") == "kpi":
@@ -258,7 +312,7 @@ def measure(case: dict, got: dict, keep: Path | None) -> dict:
                     out["echo"] += 1
                 if p.get("t") in ("list", "steps", "cards", "kpi"):
                     w = words(t)
-                    if len(w) >= 2 and any(same(w, s) for s in seen):
+                    if len(w) >= 2 and not recap and any(same(w, s) for s in seen):
                         out["repeated"] += 1
                     here.append(w)
         seen += [w for w in here if len(w) >= 2]
@@ -270,6 +324,29 @@ def measure(case: dict, got: dict, keep: Path | None) -> dict:
                 used.add(p["media"])
     if (doc.get("cover") or {}).get("media"):
         used.add(doc["cover"]["media"])
+    out["images"] = len(used)
+    # facts the model wrote that are nowhere in the final document (echoes and unsupported figures are meant to go)
+    final = [words(t) for b in blocks for p in b.get("parts") or [] for t in item_texts(p)]
+    final += [words(x) for b in blocks for p in b.get("parts") or [] for t in item_texts(p)
+              for x in re.split(r"(?<=[.!?])\s+", t)]  # fmt: skip
+    wrote: list[set[str]] = []
+    order = [x.get("title") for x in case["plan"].get("slides") or case["plan"].get("sections") or []]
+    kept = order[: got.get("planned") or len(order)]  # the slides the plan kept: a capped plan never asked the rest
+    for title, text in (case.get("writes") or {}).items():
+        if title not in kept:
+            continue
+        for ln in text.splitlines():
+            ln = re.sub(r"^\s*(?:[-*]|\d+\.)\s+|^#.*$|^:::.*$|^>\s*", "", ln).strip()
+            for x in ([ln] if "|" in ln or len(ln) < 200 else re.split(r"(?<=[.!?])\s+", ln)):
+                x = x.replace("|", " ")
+                if not x.strip() or ECHO.search(x) or fold(re.sub(r"\[\^?\d+\]", "", x)).strip(" .") in intents:
+                    continue
+                w = words(x)
+                if len(w) >= 3 and not any(same(w, y) for y in wrote):
+                    wrote.append(w)
+    for w in wrote:
+        if not any(len(w & f) >= 0.6 * min(len(w), len(f)) for f in final if len(f) >= 2):
+            out["lost"] += 1
     for mid in used:
         m = (doc.get("media") or {}).get(mid) or got["media"].get(mid) or {}
         out["off_topic"] += int(m.get("source") in off)

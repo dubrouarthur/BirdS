@@ -30,6 +30,7 @@ from dataclasses import dataclass, field
 from birds.harness import crew_checks as cc
 
 MAX_LINES = 6
+STUB_LINES = 4  # fewer card lines than this: the article itself is read once (a stub card)
 MAX_CHARS = 900
 MAX_LINES_OWN = 12  # Bird's own card: its whole « Repères » table (the press kit's facts, nothing else)
 MAX_CHARS_OWN = 1500
@@ -356,20 +357,28 @@ def _names_it(title: str, subject: str) -> bool:
 
 
 def _card(widget: dict, k_extract: int = 3, k_facts: int = 4) -> list[tuple[str, str]]:
-    """(source key, text) lines from an entity card: identity, the summary's first sentences, dated facts."""
+    """(source key, text) lines from an entity card: identity, the summary's first sentences, dated facts. A fact the
+    description or the summary already says (« Pays : France » after « … de l'Ouest de la France ») gives its place
+    to the summary's next sentence: one fact, one line."""
     title = str(widget.get("title") or "")
     out: list[tuple[str, str]] = []
     desc = str(widget.get("description") or "")
     if desc:
         out.append(("wp", f"{title} : {desc}"))
-    for s in _sentences(str(widget.get("extract") or ""), k_extract):
-        out.append(("wp", s))
+    sents = _sentences(str(widget.get("extract") or ""), k_extract + k_facts)
+    said = {w[:4] for w in _fold_words(desc + " " + " ".join(sents[:k_extract])) if len(w) >= 4}
+    facts = []
     for f in (widget.get("facts") or [])[:k_facts]:
         if not isinstance(f, dict) or not f.get("value"):
             continue
+        val = {w[:4] for w in _fold_words(str(f["value"])) if len(w) >= 4}
+        if val and val <= said and not f.get("date"):
+            continue  # already said
         line = f"{f.get('label', '')} : {f['value']}" + (f" ({f['date']})" if f.get("date") else "")
-        out.append(("wd", line.strip(" :")))
-    return out
+        facts.append(("wd", line.strip(" :")))
+    skipped = min(k_facts, len(widget.get("facts") or [])) - len(facts)
+    out += [("wp", x) for x in sents[: k_extract + max(0, skipped)]]
+    return out + facts
 
 
 def _descriptor(words: str, subject: str) -> set[str]:
@@ -499,6 +508,27 @@ def build(tool, choice: Choice, lang: str = "fr", *, full: bool = False, budget_
             pieces = _card(w)
             sh.corpus += "\n" + str(w.get("extract") or "") + "\n" + str(w.get("description") or "") + "\n" + \
                 "\n".join(t for _, t in pieces)  # fmt: skip
+    # a') a stub card (« la Boulogne »: one summary paragraph, one fact): the article itself, read once, gives the
+    # plan enough checked lines for more than one slide (review 04/12/2026: a thin card made one-line slides)
+    if sh.widget is not None and not choice.own and len(pieces) < STUB_LINES and str(sh.widget.get("url") or "") \
+            .startswith("https://") and until - time.monotonic() > 1.5:  # fmt: skip
+        step3, page, _ = call("read_page", {"url": str(sh.widget["url"])})
+        if step3 is not None and not getattr(step3, "error", None) and not getattr(step3, "flags", None) and page:
+            body = page.split("\n\n", 1)[-1]
+            want = _fold_words(str(sh.widget.get("name") or choice.subject))
+            seen = {cc.fold(t)[:60] for _, t in pieces}
+            more = []
+            for sent in re.split(r"(?<=[.!?])\s+|\n+", body):
+                c = _clean_snippet(sent)
+                if c and 40 <= len(c) <= 260 and cc.fold(c)[:60] not in seen and (want & _fold_words(c) or
+                                                                               re.match(r"^(?:Elle|Il|It|She|He)\b", c)):
+                    more.append(("wp", c))
+                    seen.add(cc.fold(c)[:60])
+                if len(more) >= STUB_LINES:
+                    break
+            if more:
+                pieces += more
+                sh.corpus += "\n" + body[:20000]
     # b) a topic, or no card: one web search (snippets), one page at full depth
     if not choice.own and not choice.hint_only and (not pieces or choice.research == "topic") and \
             time.monotonic() < until:  # fmt: skip

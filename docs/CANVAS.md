@@ -772,3 +772,7 @@ vraies notes de bas de page Word avec liens, titre propre à chaque moitié d'un
 calculés depuis les tableaux de la demande permis, texte collé après « à partir de ce texte : » lu comme contenu.
 Banc fixe `scripts/deck_quality_bench.py` (5 cas, `evals/decks/quality_cases.json`) ; mesures avant / après :
 `docs/measures/deck-quality-2026-12-04.md`.
+Deuxième passe : sources tenues à jour à chaque modification ou traduction (`citations.refresh`, `[n]` rendus au
+modèle dans sa vue), « Sources (suite) » au-delà de 6 sources, pied « Source » seulement si chaque point est cité,
+notes de la personne jamais prises pour un écho, une diapositive d'un seul point cité fusionnée avec sa voisine,
+correspondance d'images déterministe FR/EN, notes Word au même numéro que la liste ; banc étendu à 7 cas.

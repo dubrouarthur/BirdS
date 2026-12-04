@@ -752,21 +752,45 @@ def prompt_grams(lang: str) -> set[tuple[str, ...]]:
     return _grams(re.sub(r"\{[^{}]*\}|<[^<>]*>", " ", text))
 
 
-def is_echo(text: str, intents: set[str], grams: set[tuple[str, ...]]) -> bool:
-    """A line that repeats an instruction (its shape, or three words in a row of the prompt, twice) or a plan's
-    intent word for word (« montrer l'appartenance au bassin de la Loire »: what to do, not a fact)."""
+class Own:
+    """The user's own words (the request, the notes pasted after « à partir de ce texte : », earlier messages) and
+    the plan's intents, as word triples: a line found there is content the person gave, never an echo."""
+
+    def __init__(self, text: str = "", intents: set[str] | None = None):
+        from birds.harness import crew_checks as cc
+
+        self.grams = _grams(text)
+        self.folded = " ".join(re.findall(r"[a-z0-9']+", cc.fold(text)))
+        self.intent_grams = set().union(*[_grams(x) for x in intents or ()]) if intents else set()
+
+
+def is_echo(text: str, intents: set[str], grams: set[tuple[str, ...]], own: Own | None = None) -> bool:
+    """A line that repeats the instructions: three words in a row of the prompt, twice, or a plan's intent word for
+    word (« montrer l'appartenance au bassin de la Loire »: what to do, not a fact). The shape of an instruction
+    (« cite la source… », « Règles : ») is only a hint: it counts with one triple of the prompt or of a plan intent
+    beside it, and never on a line the person wrote themselves (« Règles : chaque joueur reçoit 7 cartes » in the
+    notes of a game deck, « Respectez la loi : ne donnez rien sans reçu » in their text)."""
     from birds.harness import crew_checks as cc
 
     bare = _CITE.sub(" ", str(text or ""))
-    if _INSTRUCTION.search(bare):
-        return True
-    if cc.fold(bare).strip(" .:;-") in intents:
-        return True
+    folded = cc.fold(bare).strip(" .:;-")
     g = _grams(bare)
-    return len(g & grams) >= 2 and len(g & grams) >= 0.4 * max(1, len(g))
+    if own is not None and folded:
+        words = " ".join(re.findall(r"[a-z0-9']+", folded))
+        if (words.count(" ") >= 2 and words in own.folded) or (g and len(g & own.grams) >= 0.6 * len(g)):
+            return False  # the person's own text
+    if folded in intents:
+        return True
+    hit = len(g & grams)
+    if hit >= 2 and hit >= 0.4 * max(1, len(g)):
+        return True
+    plan = len(g & own.intent_grams) if own is not None else 0
+    if plan >= 2 and plan >= 0.6 * len(g):
+        return True  # a plan intent, reworded a little
+    return bool(_INSTRUCTION.search(bare)) and (hit >= 1 or plan >= 1)
 
 
-def drop_echo(block: dict, intents: set[str], grams: set[tuple[str, ...]]) -> int:
+def drop_echo(block: dict, intents: set[str], grams: set[tuple[str, ...]], own: Own | None = None) -> int:
     """Every item, point or sentence that echoes the instructions goes (a safety net: logged as a repair)."""
     n = 0
     keep = []
@@ -774,7 +798,7 @@ def drop_echo(block: dict, intents: set[str], grams: set[tuple[str, ...]]) -> in
         t = p.get("t")
         if t in ("text", "callout", "quote"):
             sents = re.split(r"(?<=[.!?])\s+", p.get("text") or "")
-            kept = [x for x in sents if not is_echo(x, intents, grams)]
+            kept = [x for x in sents if not is_echo(x, intents, grams, own)]
             n += len(sents) - len(kept)
             if not " ".join(kept).strip():
                 continue
@@ -782,7 +806,7 @@ def drop_echo(block: dict, intents: set[str], grams: set[tuple[str, ...]]) -> in
         elif isinstance(p.get("items"), list) and t != "chart":
             items = p["items"]
             kept = [x for x in items if not is_echo(" ".join(str(v) for v in (x.values() if isinstance(x, dict)
-                                                                             else [x])), intents, grams)]  # fmt: skip
+                                                                             else [x])), intents, grams, own)]  # fmt: skip
             n += len(items) - len(kept)
             if not kept:
                 continue
@@ -790,7 +814,7 @@ def drop_echo(block: dict, intents: set[str], grams: set[tuple[str, ...]]) -> in
         elif t == "compare":
             for col in p.get("columns") or []:
                 before = len(col.get("items") or [])
-                col["items"] = [x for x in col.get("items") or [] if not is_echo(x, intents, grams)]
+                col["items"] = [x for x in col.get("items") or [] if not is_echo(x, intents, grams, own)]
                 n += before - len(col["items"])
         keep.append(p)
     block["parts"] = keep
@@ -804,24 +828,93 @@ this that with from""".split())
 def _content(text: str) -> set[str]:
     from birds.harness import crew_checks as cc
 
-    return {w for w in re.findall(r"[a-z0-9]{3,}", cc.fold(_CITE.sub(" ", str(text or "")))) if w not in _STOP}
+    bare = cc.fold(_CITE.sub(" ", str(text or "")))
+    # every figure counts, short ones too (« 7 % » and « 9 % » are two facts): « #7 », « #7.3 »
+    nums = {"#" + n.replace(",", ".") for n in re.findall(r"\d+(?:[.,]\d+)?", bare)}
+    return {w for w in re.findall(r"[a-z][a-z0-9]{2,}", bare) if w not in _STOP} | nums
 
 
 def _same_point(a: set[str], b: set[str]) -> bool:
     """The same fact: most content words shared, and no figure of one that the other lacks (« 1 895 k€ de chiffre
-    d'affaires » is new beside « le chiffre d'affaires passe de 412 à 530 k€ »)."""
-    if {w for w in a if w.isdigit()} != {w for w in b if w.isdigit()}:
-        return False
+    d'affaires » is new beside « le chiffre d'affaires passe de 412 à 530 k€ », « 7 % en 2023 » beside « 9 % »)."""
+    na, nb = {w for w in a if w[:1] == "#"}, {w for w in b if w[:1] == "#"}
+    if na != nb:  # other figures: another fact, unless one point is the other one minus a detail
+        small, big = (a, b) if len(a) <= len(b) else (b, a)
+        ns, nbig = (na, nb) if small is a else (nb, na)
+        return ns <= nbig and len(small) >= 3 and len(small & big) >= 0.9 * len(small)
     return len(a) >= 2 and len(b) >= 2 and len(a & b) >= 0.7 * min(len(a), len(b))
 
 
-def dedupe_across(doc: dict) -> int:
+# a slide that sums up on purpose (« À retenir », « Conclusion », « Key takeaways »): its repeats are its job. A hint
+# beside the plan's own « closing » layout, never the only signal
+_RECAP = re.compile(r"^\s*(?:conclusions?|en conclusion|pour conclure|[àa] retenir|ce qu'il faut retenir|en r[ée]sum[ée]|"
+                    r"r[ée]sum[ée]|synth[èe]se|r[ée]cap\w*|bilan|en bref|l'essentiel|key takeaways?|takeaways?|"
+                    r"summary|in summary|wrap[- ]up|to remember|recap\w*)\b", re.I)  # fmt: skip
+
+
+def is_recap(b: dict) -> bool:
+    return b.get("layout") == "closing" or b.get("role") == "recap" or bool(_RECAP.match(str(b.get("title") or "")))
+
+
+def merge_thin(doc: dict) -> int:
+    """A slide left with one researched point and nothing else (« PAYS / Pays : France [1] », seen in the review of
+    04/12/2026: a thin card gave three one-line slides) joins its neighbour's list: the previous slide's, else the
+    next one's, when it has room. A one-point slide the model wrote as a statement (no citation), a picture found,
+    a recap or a chart keeps its own slide. Returns how many slides were merged."""
+    blocks = doc.get("blocks") or []
+    merged = 0
+
+    def lone(b: dict) -> str | None:
+        if is_recap(b) or b.get("role") or b.get("layout") in ("section", "statement", "quote"):
+            return None
+        body = [p for p in b.get("parts") or [] if not (p.get("t") == "image" and not p.get("media"))]
+        if len(body) != 1 or body[0].get("t") != "list" or len(body[0].get("items") or []) != 1:
+            return None
+        x = body[0]["items"][0]
+        return x if isinstance(x, str) and _CITE.search(x) else None
+
+    def room(b: dict) -> dict | None:  # a plain list slide only: a point never lands beside a chart or key figures
+        if is_recap(b) or b.get("role") or lone(b) is not None or b.get("layout") in ("statement", "quote") or \
+                any(p.get("t") not in ("list", "text", "image")
+                                                                      for p in b.get("parts") or []):  # fmt: skip
+            return None
+        return next((p for p in b.get("parts") or [] if p.get("t") == "list" and not p.get("ordered") and
+                     len(p.get("items") or []) < MAX_POINTS["deck"]), None)  # fmt: skip
+
+    i = 0
+    while i < len(blocks):
+        x = lone(blocks[i])
+        to = None
+        if x is not None:
+            to = (room(blocks[i - 1]) if i > 0 else None) or (room(blocks[i + 1]) if i + 1 < len(blocks) else None)
+        if to is not None:
+            to["items"].append(x)
+            blocks.pop(i)
+            merged += 1
+            continue
+        i += 1
+    return merged
+
+
+def _is_own(p: dict, j: int, own: Own) -> bool:
+    from birds.harness import crew_checks as cc
+
+    x = p["items"][j]
+    text = " ".join(str(v) for v in (x.values() if isinstance(x, dict) else [x]))
+    words = " ".join(re.findall(r"[a-z0-9']+", cc.fold(_CITE.sub(" ", text))))
+    g = _grams(text)
+    return words.count(" ") >= 2 and (words in own.folded or (bool(g) and len(g & own.grams) >= 0.6 * len(g)))
+
+
+def dedupe_across(doc: dict, own: Own | None = None) -> int:
     """A fact is said once in a deck (seen live: the same five facts on eight slides of ten). The points, cards,
     steps and key figures that say the same thing (folded content words, overlap ≥ 0.7, the same figures) are one
     fact: it stays on the slide whose title speaks of it most (« Elle est située dans… » on « Situation »), the
     first one on a tie, and goes everywhere else. Returns how many were removed."""
     occ = []  # (block index, part, item, words)
     for bi, b in enumerate(doc.get("blocks") or []):
+        if is_recap(b):  # a recap repeats on purpose: never emptied, and never the reason another slide loses a point
+            continue
         for p in b.get("parts") or []:
             if p.get("t") in ("list", "steps", "cards", "kpi") and isinstance(p.get("items"), list):
                 for j, x in enumerate(p["items"]):
@@ -844,8 +937,10 @@ def dedupe_across(doc: dict) -> int:
         if len(g) < 2:
             continue
         best = max(g, key=lambda k: (len(stems(blocks[occ[k][0]].get("title") or "") & {w[:4] for w in occ[k][3]}),
-                                     -k))  # fmt: skip
+                                     len(occ[k][3]), -k))  # fmt: skip  (on a tie, the fuller point stays)
         drop |= {k for k in g if k != best}
+    if own is not None:  # the person's own notes said it twice: theirs to cut, not ours
+        drop = {k for k in drop if not _is_own(occ[k][1], occ[k][2], own)}
     if not drop:
         return 0
     gone = {(id(occ[k][1]), occ[k][2]) for k in drop}
@@ -1561,6 +1656,7 @@ class Pipeline:
         intents = {cc.fold(it.intent).strip(" .:;-") for it in o.items if it.intent} | {
             cc.fold(x).strip(" .:;-") for it in o.items for x in it.ideas}
         grams = prompt_grams(self.env.lang)
+        own = Own(self.env.words + "\n" + self.env.said, intents)
         echoed = 0
         dropped = cuts = filled = 0
         # dates and quotations too, once there is something to check them against (a subject sheet or web facts)
@@ -1573,7 +1669,7 @@ class Pipeline:
         for i, b in enumerate(doc["blocks"]):
             b.pop("pending", None)
             scrub(b)
-            echoed += drop_echo(b, intents, grams)
+            echoed += drop_echo(b, intents, grams, own)
             if o.kind == "deck":
                 cuts += dedupe_visual(b)
             dropped += check_figures(b, allowed, o.kind)
@@ -1601,10 +1697,15 @@ class Pipeline:
             self.res.repairs.append(f"{echoed} instruction echo(es) removed")
             self.res.counts["echo_removed"] = echoed
         if o.kind == "deck":
-            repeated = dedupe_across(doc)
+            repeated = dedupe_across(doc, own)
             if repeated:
                 self.res.counts["repeated_removed"] = repeated
                 self.res.repairs.append(f"{repeated} point(s) said on an earlier slide removed")
+        if o.kind == "deck" and sh is not None:  # researched: a one-fact slide joins its neighbour
+            thin = merge_thin(doc)
+            if thin:
+                self.res.counts["thin_merged"] = thin
+                self.res.repairs.append(f"{thin} one-point slide(s) merged into a neighbour")
         before = len(doc["blocks"])
         doc["blocks"] = [b for b in doc["blocks"] if any(p.get("t") != "image" or p.get("media") for p in
                                                           b.get("parts") or [])] or doc["blocks"][:1]  # fmt: skip

@@ -296,6 +296,10 @@ def kpi_item(line: str) -> dict | None:
 _YEAR = re.compile(r"^(?:1[0-9]{3}|20[0-9]{2})$")
 _EMPTY_CITE = re.compile(r"\[\s*\^?\s*\]")
 _MARKS = re.compile(r"\s?\[\^?\d{1,2}\]")
+# a label that counts something (« 1500 salariés », « 2024 habitants »): its four digits are a figure, not a year
+_COUNTED = re.compile(r"\b(?:nombre|effectif|salari|employ|habitant|visiteur|personne|membre|utilisateur|[ée]l[èe]ve|"
+                      r"[ée]tudiant|lits?\b|places?\b|km|kilom|m[èe]tres?|tonnes?|litres?|euros?|dollars?|unit[ée]s?|"
+                      r"people|inhabitants|employees|members|users|students|visitors|units|tons|miles)|[€$%]", re.I)
 _PRONOUN = re.compile(r"^(?:elle|il|ils|elles|on|ce|cette|cet|ces|it|they|he|she|this|these|there)\b", re.I)
 
 
@@ -305,7 +309,7 @@ def figure_ok(k: dict) -> bool:
     plain point had been taken for the figure, leaving an empty « [ ] » in the label)."""
     value, label = str(k.get("value") or ""), str(k.get("label") or "")
     v = _MARKS.sub("", value).strip()
-    if not _NUM.search(v) or _YEAR.match(v):
+    if not _NUM.search(v) or (_YEAR.match(v) and not _COUNTED.search(label)):
         return False
     if _EMPTY_CITE.search(label) or _EMPTY_CITE.search(value):
         return False
@@ -329,6 +333,7 @@ def settle_kpi(part: dict) -> list[dict]:
         if value and re.fullmatch(r"\d{1,2}", value) and not _YEAR.match(value):
             value = ""  # a citation number taken for a figure: the point keeps its words only
         line = label if not value or value.lower() in bare else (f"{value} : {label}" if _YEAR.match(value)
+                                                                  and not _COUNTED.search(label)
                                                                   else f"{label} : {value}")  # fmt: skip
         line = re.sub(r"\s{2,}", " ", line).strip(" :")
         if line:
@@ -1388,7 +1393,11 @@ def to_dsl(doc: dict, ids: bool = True) -> str:
         head.append(f"image: {doc['cover']['query']}")
     head.append("---")
     notes = "".join(f"[^{x['n']}]: {x['text']}\n" for x in doc.get("footnotes") or [])
-    return "\n".join(head) + "\n" + "\n".join(block_dsl(b, ids) for b in doc.get("blocks") or []) + (
+    from .citations import unfold
+
+    # a patch turn sees « [n] » after each point of a slide whose footer carries its source: a rewrite keeps them
+    shown = [unfold(b) for b in doc.get("blocks") or []] if ids else list(doc.get("blocks") or [])
+    return "\n".join(head) + "\n" + "\n".join(block_dsl(b, ids) for b in shown) + (
         "\n" + notes if notes else "")
 
 
@@ -1615,6 +1624,9 @@ def validate(doc) -> dict:
                 blk["layout"] = b["layout"]
             if b.get("role") == "sources":  # the list of the cited sources (birds/canvas/citations.py)
                 blk["role"] = "sources"
+                rng = b.get("range")
+                if isinstance(rng, list) and len(rng) == 2 and all(isinstance(n, int) and 0 < n < 100 for n in rng):
+                    blk["range"] = [int(rng[0]), int(rng[1])]  # the rows of a « Sources (suite) » slide
             cite = b.get("cite")
             if isinstance(cite, list) and cite and all(isinstance(n, int) and 0 < n < 100 for n in cite[:3]):
                 blk["cite"] = [int(n) for n in cite[:3]]  # the slide's one source, said once in its footer

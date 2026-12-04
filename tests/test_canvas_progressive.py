@@ -385,9 +385,9 @@ def test_a_fast_level_researches_the_subject_once_before_the_plan():
     writes = [c for c in e.llm.calls if "[Plan]" not in c]
     assert writes and all(c.index("Faits établis") < c.index("[Canevas]") for c in writes)  # right after the ask
     src = {s["url"]: s for s in res.doc["sources"]}
-    assert src["https://fr.wikipedia.org/wiki/Marie_Curie"]["licence"] == "CC BY-SA 4.0"
+    assert src["https://fr.wikipedia.org/wiki/Marie_Curie"]["licence"] == "CC BY-SA 4.0 · données CC0"
     sources_slide = next(b for b in res.doc["blocks"] if b["title"] == "Sources")
-    assert sources_slide["parts"][0]["items"][0].endswith("· CC BY-SA 4.0")  # title — site · licence, no address
+    assert sources_slide["parts"][0]["items"][0].endswith("· CC BY-SA 4.0 · données CC0")  # title — site · licence
     assert res.counts["research"]["status"] == "found"
     text = json.dumps([b for b in res.doc["blocks"] if b["title"] != "Sources"], ensure_ascii=False)
     assert "Varsovie en 1867" in text and "1925" not in text and "auteur inconnu" not in text

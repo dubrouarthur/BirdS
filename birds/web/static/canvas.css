@@ -4284,7 +4284,9 @@ ol.cv-list > li::before {
   max-inline-size: 22em;
   padding: 0.5em 0.75em;
   border-radius: 0.5em;
-  background: var(--t-navy);
+  /* a fixed dark tip in every theme (--t-navy is white on the night theme: white on white) */
+  background: #161b26;
+  border: 1px solid rgb(255 255 255 / 0.16);
   color: #fff;
   font-weight: 500;
   font-size: max(1.4em, 11px);
@@ -4401,6 +4403,15 @@ ol.cv-list > li::before {
   display: grid;
   gap: 1.6cqi;
   font-size: 1.75cqi;
+}
+/* past three sources: two columns, smaller type (six rows a slide, citations.PER_SLIDE; never clipped) */
+.cv-src-2col .cv-src-list {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 3cqi;
+  font-size: 1.5cqi;
+}
+.cv-src-2col .cv-src-t {
+  font-size: 1.7cqi;
 }
 .cv-src-list > li {
   display: grid;

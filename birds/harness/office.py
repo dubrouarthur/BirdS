@@ -204,9 +204,19 @@ def _runs(p, text: str, size: float, color: str, bold: bool = False, font: str =
         r = p.add_run()
         r.text = nbsp(chunk)
         r.font.size, r.font.name, r.font.bold = Pt(size * (0.62 if style == "cite" else 1)), font, bold or style == "b"
-        r.font.color.rgb = _rgb(C.BLUE if style == "cite" else color)
+        # the chip in the accent blue, except on a dark band (light text): there, the text's own colour (contrast)
+        r.font.color.rgb = _rgb(C.BLUE if style == "cite" and not _light(color) else color)
         if style == "cite":  # a small superscript number, as in the preview's chip
             r.font._rPr.set("baseline", "30000")
+
+
+def _light(color: str) -> bool:
+    """A light colour (text drawn on a dark band): relative luminance above one half."""
+    h = str(color or "").lstrip("#")
+    if not re.fullmatch(r"[0-9a-fA-F]{6}", h):
+        return False
+    r, g, b = (int(h[i : i + 2], 16) / 255 for i in (0, 2, 4))
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.5
 
 
 # French typography: no line break inside '3 200', before '%', '€', ':', '?', '!' or after '«'

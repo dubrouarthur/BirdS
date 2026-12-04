@@ -85,3 +85,51 @@ modification ni une demande de module ; les vraies modifications restent des mod
 - Les images du banc sont des fichiers de démonstration sous les titres et crédits vus en production : le banc
   vérifie l'ancrage par le titre, pas le contenu de l'image.
 - Dans le .pptx, les liens prennent la couleur de lien du thème Office (LibreOffice les souligne en bleu).
+
+## Deuxième passe (revue, 04/12/2026)
+
+Corrections après revue : banc étendu à 7 cas (`distance` : trois sources web, pastilles et diapositive « À retenir » ;
+`loire_en` : entité en anglais) et à de nouvelles mesures (`near_repeats` : points proches, racines de 5 lettres
+≥ 50 % ; `one_point` : diapositive de contenu à un seul point ; `lost` : diapositive prévue par le plan et
+disparue ; `images` ; `chips` : pastilles). `deck-quality-2026-12-04-after.json` est remplacé par cette mesure.
+
+| Cas | Diapositives | Défauts (11 compteurs) | links | footnotes | near_repeats | one_point | lost | images | chips |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| boulogne | 2 | 0 | 3 | 0 | 0 | 0 | 0 | 0 | 0 |
+| ventes | 6 | 0 | 1 | 0 | 2 | 0 | 0 | 1 | 0 |
+| teletravail | 4 | 0 | 10 | 3 | 0 | 0 | 0 | 0 | 0 |
+| bastille | 5 | 0 | 8 | 0 | 2 | 1 | 2 | 1 | 0 |
+| seminaire | 4 | 0 | 4 | 0 | 0 | 0 | 0 | 0 | 0 |
+| distance | 5 | 0 | 8 | 0 | 1 | 0 | 0 | 1 | 15 |
+| loire_en | 4 | 0 | 7 | 0 | 0 | 0 | 0 | 1 | 0 |
+| **Total** | **30** | **0** | **41** | **3** | **5** | **1** | **2** | **4** | **15** |
+
+Ce qui a changé :
+
+- **Sources après une modification** : `citations.refresh` termine chaque tour de modification (`patch.apply_all`) :
+  marques inconnues retirées, diapositive Sources reconstruite depuis `doc.sources`, pied « Source : … » gardé quand
+  un point réécrit dit la même chose (`_carry_sources`) ; la vue du modèle (`dsl.to_dsl(ids=True)`) remet les
+  « [n] » pour qu'il les conserve ; une traduction garde la diapositive Sources.
+- **Pied de source** seulement quand chaque point est cité ; Wikidata fusionne avec Wikipédia seulement pour le même
+  sujet (licence « CC BY-SA 4.0 · données CC0 »).
+- **Longues listes** : 6 sources par diapositive, « Sources (suite) », plages `range` dans l'aperçu (`ol start`) et
+  le .pptx ; crédits photos sur la dernière seulement (8 au plus, puis « + n autres dans les notes »).
+- **Écho** : le texte de la personne (notes collées) n'est jamais un écho ; une ligne en forme de consigne n'est
+  retirée que si elle reprend le prompt ou le plan.
+- **Doublons** : deux chiffres différents restent deux faits ; la récapitulation (« À retenir ») et les éléments
+  répétés par la personne ne sont pas dédoublonnés ; une diapositive d'un seul point cité rejoint sa voisine
+  (`merge_thin`, recherches seulement).
+- **Images** : sujet nom commun non ancré ; correspondance déterministe (nom de famille d'une personne, tous les mots
+  d'une forme FR ou EN), stable quel que soit `PYTHONHASHSEED`.
+- **Fiche** : les faits déjà dits par le résumé ne sont pas répétés ; une fiche maigre lit l'article une fois
+  (`STUB_LINES`).
+- **Word** : appel de note `customMarkFollows` (numéro identique à la liste Sources).
+- **Interface** : pastilles lisibles en sombre, liens et pastilles cliquables sans entrer en édition, lecteur
+  d'écran (« source n »), pas de menu de mise en page ni de « Demander à Bird » sur Sources, « Image : … ».
+- **Chiffres calculés** limités aux tableaux Markdown (total, moyenne, extrêmes, écart, croissance).
+
+Restes mesurés : la Bastille garde une diapositive d'un seul point (« La forteresse », mise en page image, image
+refusée faute de correspondance) et perd 2 diapositives prévues (fiche trop courte, réparties) ; `near_repeats` = 5
+(paraphrases sous le seuil de 0,7, comme « 22 % des salariés » sur deux diapositives de « distance »).
+Banc des déclenchements : 14 703 / 14 703.
+

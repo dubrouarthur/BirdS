@@ -376,6 +376,143 @@
    },
    "research": null,
    "widget": null
+  },
+  {
+   "id": "distance",
+   "ask": "Fais une présentation sur le travail à distance des salariés français pour le comité de direction",
+   "kind": "deck",
+   "plan": {
+    "title": "Le travail à distance",
+    "subtitle": "Point pour le comité de direction",
+    "audience": "le comité de direction",
+    "message": "Le travail à distance est durable et encadré : il se négocie et se prévient.",
+    "cover_image": "office meeting",
+    "slides": [
+     {
+      "title": "Contexte et chiffres",
+      "intent": "l'ampleur",
+      "layout": "bullets",
+      "visual": "none",
+      "data": "web",
+      "search": "télétravail France part des salariés DARES"
+     },
+     {
+      "title": "Cadre juridique",
+      "intent": "le droit",
+      "layout": "bullets",
+      "visual": "none",
+      "data": "web",
+      "search": "télétravail code du travail L1222-9 accord national interprofessionnel 2020"
+     },
+     {
+      "title": "Avantages et risques",
+      "intent": "bilan",
+      "layout": "bullets",
+      "visual": "none",
+      "data": "web",
+      "search": "télétravail avantages risques salariés étude"
+     },
+     {
+      "title": "À retenir",
+      "intent": "conclure",
+      "layout": "closing",
+      "visual": "none",
+      "data": "none"
+     }
+    ]
+   },
+   "writes": {
+    "Contexte et chiffres": "# Contexte et chiffres\n- En 2023, 22 % des salariés du privé télétravaillent au moins une fois par mois [1]\n- Près de six cadres sur dix télétravaillent [1]\n- La pratique s'est installée durablement depuis la crise sanitaire [2]\n- Elle reste concentrée en Île-de-France et dans les grandes métropoles [1]",
+    "Cadre juridique": "# Cadre juridique\n- L'article L1222-9 du Code du travail définit le télétravail [3]\n- Un accord collectif ou une charte de l'employeur le met en place [3]\n- L'accord national interprofessionnel du 26 novembre 2020 en précise les modalités [2]\n- Un refus pour un poste éligible doit être motivé [3]",
+    "Avantages et risques": "# Avantages et risques\n- Moins de temps de trajet et un meilleur équilibre de vie [2]\n- Un risque d'isolement pour les salariés [2]\n- Une frontière floue entre travail et repos [2]\n- 22 % des salariés du privé concernés chaque mois [1]",
+    "À retenir": "# À retenir\n- 22 % des salariés du privé télétravaillent au moins une fois par mois [1]\n- L'article L1222-9 du Code du travail définit le télétravail [3]\n- Un droit à la déconnexion explicite protège du risque d'isolement [2]"
+   },
+   "research": [
+    "télétravail en France",
+    "topic"
+   ],
+   "widget": null
+  },
+  {
+   "id": "loire_en",
+   "ask": "Make a presentation about the Loire river",
+   "kind": "deck",
+   "lang": "en",
+   "plan": {
+    "title": "The Loire",
+    "subtitle": "France's longest river",
+    "audience": "general public",
+    "message": "The Loire is France's longest river and a World Heritage valley.",
+    "cover_image": "Loire river",
+    "slides": [
+     {
+      "title": "France's longest river",
+      "intent": "introduce",
+      "layout": "bullets",
+      "visual": "none",
+      "data": "none"
+     },
+     {
+      "title": "Its course",
+      "intent": "the course",
+      "layout": "image-right",
+      "visual": "image",
+      "image_query": "Loire river Orleans",
+      "data": "none"
+     },
+     {
+      "title": "The valley",
+      "intent": "heritage",
+      "layout": "bullets",
+      "visual": "none",
+      "data": "none"
+     },
+     {
+      "title": "Key figures",
+      "intent": "figures",
+      "layout": "kpis",
+      "visual": "kpi",
+      "data": "none"
+     }
+    ]
+   },
+   "writes": {
+    "France's longest river": "# France's longest river\n- The Loire is the longest river in France, at 1,006 km [1]\n- It rises at Mont Gerbier de Jonc in the Massif Central [1]\n- It flows into the Atlantic Ocean at Saint-Nazaire [1]",
+    "Its course": "# Its course\n- It flows north, then west, through Orléans, Tours and Nantes [1]\n- Cite the source by its number in brackets [1]",
+    "The valley": "# The valley\n- The Loire Valley between Sully-sur-Loire and Chalonnes is a World Heritage site since 2000 [1]\n- The valley is known for its castles, such as Chambord and Chenonceau [1]\n- The Loire is the longest river in France [1]",
+    "Key figures": "# Key figures\n::: kpi\n1,006 km | length [1]\n117,000 km² | drainage basin [1]\n:::"
+   },
+   "research": [
+    "Loire",
+    "entity"
+   ],
+   "widget": {
+    "type": "entity",
+    "v": 1,
+    "title": "Loire",
+    "name": "Loire",
+    "label_en": "Loire",
+    "description": "longest river in France",
+    "extract": "The Loire is the longest river in France, at 1,006 km. It rises at Mont Gerbier de Jonc in the Massif Central and flows north, then west, through Orléans, Tours and Nantes. It flows into the Atlantic Ocean at Saint-Nazaire. Its drainage basin covers 117,000 km². The Loire Valley between Sully-sur-Loire and Chalonnes is a World Heritage site since 2000. The valley is known for its castles, such as Chambord and Chenonceau.",
+    "kind": "other",
+    "facts": [
+     {
+      "label": "Country",
+      "value": "France",
+      "date": ""
+     }
+    ],
+    "image": null,
+    "url": "https://en.wikipedia.org/wiki/Loire",
+    "qid": "Q1469",
+    "wikidata": "https://www.wikidata.org/wiki/Q1469",
+    "source": {
+     "label": "Wikipedia",
+     "url": "https://en.wikipedia.org/wiki/Loire"
+    },
+    "license": "CC BY-SA 4.0",
+    "data_license": "CC0"
+   }
   }
  ],
  "pictures": [
@@ -437,6 +574,16 @@
    "credit": "Christina Morillo — CC0 — Openverse",
    "licence": "CC0",
    "source": "https://www.flickr.com/photos/x/1"
+  },
+  {
+   "keys": [
+    "loire"
+   ],
+   "file": "msm-1.webp",
+   "title": "The Loire at Orléans",
+   "credit": "Jean Dupont — CC BY-SA 4.0 — Wikimedia Commons",
+   "licence": "CC BY-SA 4.0",
+   "source": "https://commons.wikimedia.org/wiki/File:Loire_Orleans.jpg"
   }
  ],
  "pages": [
