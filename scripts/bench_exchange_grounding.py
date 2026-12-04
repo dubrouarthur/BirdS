@@ -131,7 +131,18 @@ FOOTER_NO = [
     "Further reading is not needed for this exercise.",
     # numbered items with marks but no « Sources : » heading: the answer's own list, kept
     "Les trois temps forts :\n1. Le lancement à 5,1 millions [1]\n2. La demi-finale à 4,2 millions [2]",
+    # the answer itself under a « Sources » heading (of energy, of vitamin D): items that name no source (review
+    # 04/12/2026)
+    "Le mix électrique repose sur plusieurs filières.\n\n## Sources\n1. Le nucléaire a produit 65 % en 2025 [1]\n"
+    "2. L'hydraulique 12 % [2]\n3. L'éolien 9 % [3]",
+    "La vitamine D vient surtout du soleil [1].\n\n**Sources :**\n1. Les poissons gras comme le saumon [1]\n"
+    "2. Le jaune d'œuf [2]",
+    "Audiences were strong [1].\n\nSources:\n1) Prime one drew 3.5 million [1]\n2) The final 4 million [2]",
 ]
+# the sources of the search behind the audience answers: a reference entry names the source its mark points to
+MEDIA = [{"n": 1, "url": "https://www.ozap.com/a", "title": "Puremédias"},
+         {"n": 2, "url": "https://www.ecran-total.fr/b", "title": "Écran total"},
+         {"n": 3, "url": "https://www.programme-tv.net/c", "title": "Télé-Loisirs"}]  # fmt: skip
 
 # ---------------------------------------------------------------- web search pass 2 (02/12/2026)
 # (user's words, the model's query, the window the hint must give): the safety net of web_search's ``recency``,
@@ -206,10 +217,15 @@ def now(q: str) -> bool:
     return plan.asks_now(q)
 
 
+def footer_sources(answer: str) -> list[dict]:
+    """The run's sources: the audience answers come from a web search, the rest from a map."""
+    return MEDIA if "udiences" in answer else OSM
+
+
 def footer(answer: str) -> bool:
     from birds.web import citations
 
-    return citations.strip_footer(answer, OSM)[1] > 0
+    return citations.strip_footer(answer, footer_sources(answer))[1] > 0
 
 
 def recency_ok(case) -> bool:

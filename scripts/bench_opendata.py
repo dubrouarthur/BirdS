@@ -315,6 +315,14 @@ PAPERS_VETO_YES = [
     "thèses sur la permaculture",
     "littérature scientifique sur le télétravail",
     "vérifie ce DOI 10.1038/nature14539",
+    # the field's own phrasings (review 04/12/2026: vetoed by the first rewrite)
+    "Quoi de neuf dans la recherche sur Alzheimer ?",
+    "État de la recherche sur la fusion nucléaire",
+    "Les derniers articles de Yann LeCun",
+    "Qu'est-ce qui a été publié sur le covid long ?",
+    "What does the research say about intermittent fasting?",
+    "les articles publiés par Hinton en 2024",
+    "où en est la recherche sur le cancer du pancréas ?",
 ]
 PAPERS_VETO_NO = [
     "Relance la recherche sur la Star Academy et ses audiences cette année",
@@ -327,6 +335,11 @@ PAPERS_VETO_NO = [
     "how it works, the new iPhone",
     "search the web for Star Academy ratings",
     "nouvelle recherche : prix du gazole",
+    "refais la recherche sur le gazole",
+    "lance une nouvelle recherche sur les audiences",
+    "explique la photosynthèse",
+    "c'est quoi une hypothèse",
+    "prix d'une prothèse dentaire",
 ]
 
 

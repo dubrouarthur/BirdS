@@ -144,6 +144,34 @@ def test_a_weak_answer_for_a_window_asks_searxng_again_without_time_range_before
     assert got and not any("meilleursite" in r["url"] for r in got)
 
 
+def test_a_weak_answer_for_a_day_goes_to_brave_and_its_date_filter():
+    for recency in ("day", "week"):
+        S.reset_state()
+        e = Engines("junk_recency")
+        got, info = _search(e).search_with_info(Q, 5, lang="fr", recency=recency)
+        assert e.calls[0] == "searxng+time_range" and "searxng" not in e.calls  # never last year's pages
+        assert "brave" in e.calls and not info.get("recency_relaxed")
+        assert got and not any("meilleursite" in r["url"] for r in got)
+
+
+def test_names_and_long_queries_keep_their_good_results():
+    def rows(*titles):
+        return [{"title": t, "url": f"https://site{i}.example/a", "snippet": ""} for i, t in enumerate(titles)]
+
+    top14 = rows("Top 14 : Toulouse bat Toulon 30-20", "Top 14 : résultats de la 12e journée", "Top 14 programme TV")
+    assert R.quality("Top 14 classement", top14) == (True, [])
+    assert R.content_terms("Top 14 classement") == ["top 14", "class"]
+    assert not R.on_topic("Top 14 classement", {"title": "Les 14 meilleurs sites gratuits", "snippet": "", "url": ""})
+    assert R.quality("Fox News", rows("Fox News - Breaking News", "Fox News Channel", "Fox News ratings"))[0]
+    wahl = rows("Bundestagswahl: So hat München gewählt", "Wahlergebnisse Bundestagswahl", "Wahl in Bayern: CSU vorn")
+    assert R.quality("Bundestagswahl Ergebnisse Wahlkreis München", wahl) == (True, [])
+    long_q = "étude impact réseaux sociaux santé mentale adolescents"  # seven content words: two, or one in the title
+    assert R.on_topic(long_q, {"title": "Instagram et les adolescents", "snippet": "", "url": ""})
+    assert not R.on_topic(long_q, {"title": "Horoscope", "snippet": "Une étude sur les astres", "url": ""})
+    ok, why = R.quality("Bundestagswahl Ergebnisse Wahlkreis München", rows("Horoscope", "Recette", "Météo"))
+    assert not ok and "off_topic" in why and "off_topic_year_only" not in why  # no year nor generic word to share
+
+
 def test_the_relaxed_ask_says_so_in_the_tool_result_and_the_trail():
     from pathlib import Path
 

@@ -71,6 +71,10 @@ def good_pages(row: dict) -> list[dict]:
             url = f"https://www.{d}/{_slug(row['query'])}-{i}"
         page = {"title": f"{kw.title()} : {row['query']} | {d}", "url": url,
                 "content": f"{row['query']} — informations sur {kw} publiées par {d}."}
+        if i:  # a real good page rarely repeats the whole query: one keyword of it (review 04/12/2026)
+            word = row["keywords"][-1]
+            page = {"title": f"{word.title()} : l'essentiel | {d}", "url": url,
+                    "content": f"Ce qu'il faut savoir sur {word}, par {d}."}
         if row["recency"] != "none" and i % 4 != 3:
             page["publishedDate"] = f"2026-11-{28 - i:02d}T08:00:00"
         out.append(page)

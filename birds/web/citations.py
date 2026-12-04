@@ -22,6 +22,7 @@ results' snippets), never fetched again.
 from __future__ import annotations
 
 import re
+import unicodedata
 from urllib.parse import urlsplit
 
 from birds.harness import crew_checks as cc
@@ -426,6 +427,32 @@ _LIST_ITEM = re.compile(r"^\s*(?:[-*•]|\d{1,2}[.)])\s+.{0,240}$")
 # the marks out of step once the marks were renumbered). Taken as the list only under a « Sources : » heading.
 _REF_ITEM = re.compile(r"^\s*(?:[-*•]|\d{1,2}[.)])\s+(?:\[\d{1,2}\].{0,240}|.{0,240}?\[\d{1,2}\][\s.,;)]*)$")
 _TOOL_TALK = re.compile(r"\b(?:l['’]outil|the\s+tool|tool\s+(?:result|response|output))\b", re.I)
+_ITEM_HEAD = re.compile(r"^\s*(?:[-*•]|\d{1,2}[.)])\s+")
+# a figure in an item (a share, an amount, a count): an answer's line, never a reference's title; a year may be in one
+_FIGURE = re.compile(r"%|€|\$|\b(?!(?:19|20)\d\d\b)\d+")
+
+
+def _words(text: str) -> set[str]:
+    folded = "".join(c for c in unicodedata.normalize("NFD", text.lower()) if unicodedata.category(c) != "Mn")
+    return {w[:5] for w in re.findall(r"[a-z0-9]+", folded) if len(w) >= 4}
+
+
+def _names_its_source(line: str, by_n: dict[int, dict]) -> bool:
+    """« 2. Écran total – bilan [2] » is a reference entry: a short title, no figure but a year, that shares a word
+    with the title or the site of a source of the run (any: the list's numbers and the marks may be out of step).
+    « 1. Le nucléaire a produit 65 % [1] » or « 1. Les poissons gras [1] » under « ## Sources » (of energy, of
+    vitamin D) is the answer itself (review 04/12/2026)."""
+    marks = [int(x) for x in _CITE.findall(line)]
+    rest = _CITE.sub(" ", _ITEM_HEAD.sub("", line, count=1))
+    rest = re.sub(r"https?://\S+", " ", rest).strip(" \t.,;:–—-()")
+    if not marks or len(rest) > 100 or _FIGURE.search(rest):
+        return False
+    words = _words(rest)
+    for src in by_n.values():
+        host = urlsplit(str(src.get("url") or "")).hostname or ""
+        if words & _words(f"{src.get('title') or ''} {host.removeprefix('www.')}"):
+            return True
+    return False
 
 
 def _tool_names() -> set[str]:
@@ -457,6 +484,7 @@ def strip_footer(content: str, sources: list[dict]) -> tuple[str, int]:
     if not content or ("[" not in content and not re.search(r"(?i)sources?|r[ée]f[ée]rences?", content[-300:])):
         return content, 0
     known = {int(s["n"]) for s in sources or [] if str(s.get("n", "")).isdigit()}
+    by_n = {int(s["n"]): s for s in sources or [] if str(s.get("n", "")).isdigit()}
     lines = content.rstrip().split("\n")
     marks: list[int] = []
     cut = len(lines)
@@ -478,7 +506,7 @@ def strip_footer(content: str, sources: list[dict]) -> tuple[str, int]:
             pending = []
         elif _LIST_ITEM.match(line) and re.search(r"https?://", line) and not pending:
             pass  # « - https://… » under a « Sources : » line
-        elif _REF_ITEM.match(line) or (ref and pending) or (pending and _LIST_ITEM.match(line)
+        elif (_REF_ITEM.match(line) and _names_its_source(line, by_n)) or (ref and pending) or (pending and _LIST_ITEM.match(line)
                                                              and re.search(r"https?://", line)):
             pending += [int(x) for x in _CITE.findall(line)]
             j -= 1

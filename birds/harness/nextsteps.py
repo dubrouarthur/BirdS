@@ -456,12 +456,17 @@ _CANT_DO = re.compile(
     # the user asked for public figures Bird can search itself (live 04/12/2026, Star Academy's audiences:
     # « Fournissez les chiffres de 2023 pour comparer »): Bird's voice to the user (vous, infinitive, « si vous
     # avez »), never « Donne-moi les chiffres de 2023 », the user's own request to Bird
-    r"^(?:fournissez|donnez|indiquez|partagez|communiquez|transmettez|saisissez|ajoutez|fournir|donner|indiquer|"
-    r"partager|communiquer|transmettre|saisir)(?:-nous| nous)? (?:les |des |vos |tes |the )?(?:\w+ ){0,2}?"
+    # « Partager les résultats en PDF », « Saisir les données dans un tableur », « Ajoutez les chiffres de 2023 au
+    # graphique » are tasks for Bird: those verbs only with « vos / tes » (review 04/12/2026)
+    r"^(?:fournissez|donnez|indiquez|communiquez|transmettez|fournir|donner|indiquer|communiquer|transmettre)"
+    r"(?:-nous| nous)? (?:les |des |vos |tes )?(?:\w+ ){0,2}?"
+    r"(?:chiffres|donn[ée]es|statistiques|audiences|r[ée]sultats|valeurs|montants)\b|"
+    r"^(?:partagez|partager|saisissez|saisir|ajoutez|ajouter)(?:-nous| nous)? (?:vos|tes) (?:\w+ ){0,2}?"
     r"(?:chiffres|donn[ée]es|statistiques|audiences|r[ée]sultats|valeurs|montants)\b|"
     r"\b(?:si (?:vous avez|vous disposez|tu as|tu disposes)|if you have)\b[^.]{0,40}\b(?:chiffres|donn[ée]es|"
     r"statistiques|audiences|r[ée]sultats|figures|data|numbers|statistics)\b|"
-    r"^(?:provide|share|enter|upload) (?:the |your )?(?:\w+ ){0,2}?(?:figures|data|numbers|statistics|results)\b|"
+    r"^(?:provide (?:the |your )?|(?:share|enter|upload) your )(?:\w+ ){0,2}?"
+    r"(?:figures|data|numbers|statistics|results)\b|"
     # facts only the user has, asked of Bird (« Liste mes accomplissements » after Bird asked for them)
     r"^(?:liste|[ée]num[èe]re|r[ée]capitule|list|enumerate) (?:mes|my) (?:accomplissements|r[ée]alisations|"
     r"objectifs|t[âa]ches|r[ée]ussites|achievements|accomplishments|goals|tasks)\b|"

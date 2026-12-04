@@ -37,8 +37,10 @@ On passe au niveau suivant sur une erreur, une liste vide **ou une réponse faib
 la requête nomme une année (« aides rénovation 2026 ») — moins de 40 % des résultats qui portent cette année dans
 leur titre, extrait, URL ou date (`wrong_year` : les barèmes changent chaque janvier). « Sur le sujet » se lit sur les
 **mots de contenu** de la requête : accents et mots vides retirés, et aussi les années, les nombres et les mots
-génériques (« meilleurs », « gratuit », « en ligne », « site », « actualité », « pdf »…) ; un résultat en porte un
-(deux quand la requête a quatre mots de contenu ou plus). Une page qui ne partage que l'année est hors sujet
+génériques (« meilleurs », « gratuit », « en ligne », « site », « actualité », « pdf »…), sauf quand ils font partie
+d'un nom (« Top 14 », « Fox News » : cherchés comme expression) ; un résultat en porte un (deux quand la requête a
+cinq mots de contenu ou plus, ou un seul dans le titre : « Bundestagswahl Ergebnisse Wahlkreis München » garde
+« Wahlergebnisse Bundestagswahl »). Une page qui ne partage que l'année est hors sujet
 (`off_topic_year_only`) : le 04/12/2026, « Star Academy audiences 2026 » a reçu de SearXNG 2 « Généalogie gratuite
 en ligne : les 4 meilleurs sites en 2026 », jugé bon par l'ancien test (un mot quelconque, l'année comprise) ; la
 chaîne s'arrêtait là, sans demander Brave. Une réponse faible n'est pas jetée : elle est **fusionnée** avec la
@@ -48,10 +50,12 @@ le top 5 par la fusion).
 
 **Fenêtre de fraîcheur.** Avec `time_range`, SearXNG écarte les moteurs qui ne savent pas filtrer par date (Mwmbl,
 Wikipédia) : seuls Bing et Yahoo répondent, les deux dont l'index dépend de l'IP de sortie. Quand la réponse de
-SearXNG pour une fenêtre (jour, semaine, mois, année) est faible ou vide, le niveau SearXNG est **redemandé une fois
+SearXNG pour une fenêtre d'un **mois ou d'un an** est faible ou vide, le niveau SearXNG est **redemandé une fois
 sans `time_range`**, avant Brave, dans le même budget (s'il reste 1,5 s au-delà de la part de Brave ; jamais pour la
 requête alternative). Ses résultats sont marqués : web_search dit au modèle que ce sont des résultats plus anciens
-(vérifier chaque date) et la trace affiche « SearXNG, sans filtre de date ».
+(vérifier chaque date) et la trace affiche « SearXNG, sans filtre de date ». Pour un **jour ou une semaine**, Brave
+(qui filtre lui-même par date, `freshness=pd`/`pw`) passe avant : le prix du gazole d'aujourd'hui ne vient pas des
+pages de l'an dernier ; SearXNG n'est redemandé sans filtre que s'il est le dernier niveau.
 
 - **Dédoublonnage** par URL canonique : `www.`, `m.`, `mobile.`, `amp.` et un label mobile au milieu de l'hôte
   (`fr.m.wikipedia.org`), copie du cache AMP de Google (`*.cdn.ampproject.org/c/s/…`) déballée, `/amp/`, `.amp.html`,
@@ -276,7 +280,9 @@ la phrase absente de la page (texte, ligne `Date:`, date de l'extrait) fait tomb
 marque ; une position « [k] » désigne toujours la dernière recherche. Les listes de références écrites par le modèle
 sont retirées en français et en anglais (« Sources used », « Bibliographie », « Further reading », une ligne
 « (Source : [n]) »), y compris une liste **numérotée** sous un titre « Sources : » (« 1. [1] Puremédias… »,
-« 2. Écran total [2] ») ; sans ce titre, une liste numérotée est celle de la réponse et reste. Une phrase non marquée
+« 2. Écran total [2] ») quand chaque entrée est un titre court, sans chiffre autre qu'une année, qui nomme une
+source du tour (titre ou site) ; sans ce titre, ou sous « ## Sources » quand les entrées sont la réponse (« 1. Le
+nucléaire a produit 65 % [1] », « 1. Les poissons gras [1] » : sources d'énergie, de vitamine D), la liste reste. Une phrase non marquée
 qui porte des chiffres qu'aucune page lue ne contient est attribuée à l'extrait de recherche qui les porte tous ; sinon
 elle reste sans marque (une marque se porterait garante) et « Zéro chiffre inventé » la montre non vérifiée
 (compteur `unsourced_figures`). Le mémo du tour est construit **après** cette vérification : « la source 1 » au tour suivant est

@@ -208,13 +208,13 @@ def test_the_recorded_tool_footer_never_reaches_the_user():
 
 @pytest.mark.parametrize("answer", B.FOOTER_YES)
 def test_reference_lines_are_removed(answer):
-    out, removed = C.strip_footer(answer, B.OSM)
+    out, removed = C.strip_footer(answer, B.footer_sources(answer))
     assert removed and "Source :" not in out and "Références" not in out and "https://" not in out
 
 
 @pytest.mark.parametrize("answer", B.FOOTER_NO)
 def test_an_answer_that_only_speaks_of_sources_keeps_its_words(answer):
-    assert C.strip_footer(answer, B.OSM) == (answer, 0)
+    assert C.strip_footer(answer, B.footer_sources(answer)) == (answer, 0)
 
 
 def test_the_answer_event_runs_the_footer_and_citation_checks():

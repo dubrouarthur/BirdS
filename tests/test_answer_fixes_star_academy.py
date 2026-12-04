@@ -102,3 +102,36 @@ def test_a_dangling_preposition_before_a_colon_is_mended():
     assert got.repairs == ["dangling_preposition"]
     for ok in ("Le mot « chat » : un animal.", "Rendez-vous à : la gare.", '```\nx = "a" to: b\n```'):
         assert tidy(ok).text == ok
+
+
+# ---------------------------------------------------------------- review 04/12/2026: what must stay
+
+
+def test_an_answer_listed_under_a_sources_heading_is_kept():
+    src = [{"n": i, "title": f"Page {i}", "url": f"https://site{i}.fr/a"} for i in range(1, 4)]
+    energy = ("Le mix électrique français repose sur plusieurs filières.\n\n## Sources\n1. Le nucléaire a produit 65 % "
+              "de l'électricité en 2025 [1]\n2. L'hydraulique 12 % [2]\n3. L'éolien 9 % [3]")  # fmt: skip
+    assert citations.strip_footer(energy, src) == (energy, 0)
+    vit = [{"n": 1, "title": "Vitamine D : où la trouver ? - Ameli", "url": "https://www.ameli.fr/a"},
+           {"n": 2, "title": "Les aliments riches en vitamine D", "url": "https://www.anses.fr/b"}]
+    body = ("La vitamine D vient surtout du soleil [1].\n\n**Sources :**\n1. Les poissons gras comme le saumon [1]\n"
+            "2. Le jaune d'œuf [2]")  # fmt: skip
+    assert citations.strip_footer(body, vit) == (body, 0)
+
+
+def test_the_research_on_a_subject_may_open_the_papers_card():
+    for text in ("Quoi de neuf dans la recherche sur Alzheimer ?", "État de la recherche sur la fusion nucléaire",
+                 "Les derniers articles de Yann LeCun", "Qu'est-ce qui a été publié sur le covid long ?",
+                 "What does the research say about intermittent fasting?", "les articles publiés par Hinton en 2024"):
+        assert not OR.veto_reason(Call("find_papers", {"query": "x"}), text), text
+    for text in ("refais la recherche sur le gazole", "lance une nouvelle recherche sur les audiences",
+                 "explique la photosynthèse", "c'est quoi une hypothèse", "prix d'une prothèse dentaire"):
+        assert OR.veto_reason(Call("find_papers", {"query": "x"}), text), text
+
+
+def test_chips_that_are_tasks_for_bird_are_kept():
+    for text in ("Partager les résultats en PDF", "Saisir les données dans un tableur",
+                 "Ajoutez les chiffres de 2023 au graphique", "Share the results as PDF"):
+        assert not nextsteps._CANT_DO.search(text), text
+    for text in ("Partagez vos données de 2023", "Share your figures for 2023", "Provide the figures for 2023"):
+        assert nextsteps._CANT_DO.search(text), text

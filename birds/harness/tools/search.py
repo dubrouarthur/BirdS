@@ -1345,8 +1345,12 @@ def _without_recency(b, query, n, lang, deadline, recency, last) -> dict | None:
     empty: with ``time_range`` SearXNG sets aside the engines that cannot filter by date (Mwmbl, Wikipedia) and only
     Bing and Yahoo answer, the two whose index depends on the egress IP (live 04/12/2026, « Star Academy audiences
     2026 », month: off-topic pages). Before the paid tier, within the same budget, never on the alternative query;
-    the answer is flagged ``relaxed`` so web_search says the results may be older than asked."""
+    the answer is flagged ``relaxed`` so web_search says the results may be older than asked. For a day or a week
+    only when no tier follows: the paid backup filters by date itself (Brave ``freshness=pd``), and today's diesel
+    price is better from it than from last year's pages (review 04/12/2026)."""
     if not recency or recency not in _TIME_RANGE or getattr(b, "name", "") != "searxng" or deadline_bonus(deadline):
+        return None
+    if recency in ("day", "week") and not last:
         return None
     left = deadline.left()
     room = left if last else left - deadline.total * (1 - POOL_SHARE)
