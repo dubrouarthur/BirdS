@@ -878,12 +878,17 @@ def test_static_payload_budget():
     # measured 3311583
     # its review (04/12/2026: steps past the second folded, the case of the situation open, Formulaires / En ligne
     # apart, À savoir / Rappel named in FR and EN): measured 3315075
-    # with « Vos droits et démarches » merged on top (merge/next3, 04/12/2026): measured 3530409
+    # with « Vos droits et démarches » merged on top (merge/next3, 04/12/2026): measured 3552924
     # « Lien de partage » (04/12/2026: share.js, share-page.js, share-data.js, share-i18n.js, share.css; loaded with
     # the conversation's modules, never on the first screen): +59 kB raw; its review fixes (signed answers, resume
     # dialog, quoted context, plurals, report link): +13 kB, measured 3366685
-    # with « Lien de partage » merged on top (merge/next3, 04/12/2026): measured MEASURE_SHARE
-    assert total < 3535000, f"static payload is {total} bytes"
+    # with « Lien de partage » merged on top (merge/next3, 04/12/2026): measured 3627149
+    # « Projets » (04/12/2026: sidebar section, project page, dialogs, sync; projects.js, projects-data.js,
+    # projects-i18n.js, projects.css, docs/PROJECTS.md): measured 3362367 + the CSS renames
+    # « Projets », review fixes (04/12/2026: the consent before a project made signed out is sent, files in IndexedDB,
+    # held projects said once, the epoch, the export from IndexedDB): measured 3373806
+    # with « Projets » merged on top as well (merge/next3, 04/12/2026): measured 3708395
+    assert total < 3710000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
@@ -935,6 +940,9 @@ def test_i18n_dictionaries_have_the_same_keys_and_cover_the_code():
     # tests/js/answer-menu.test.mjs)
     am = (STATIC_DIR / "answer-menu-i18n.js").read_text().split("\n  en: {", 1)[0]
     fr |= set(re.findall(r'^\s+"((?:am|keys)\.[\w.]+)":', am, re.M))
+    # « Projets » (projects-i18n.js, prj.* keys, merged at load by projects.js; parity in tests/js/projects.test.mjs)
+    pj = (STATIC_DIR / "projects-i18n.js").read_text().split("\n  en: {", 1)[0]
+    fr |= set(re.findall(r'^\s+"(prj\.[\w.]+)":', pj, re.M))
     used = set()
     for name in ["app.js", "turns.js", "views.js", "core.js", "previews.js", "chart.js", "widgets.js", "editor.js",
                  "conversation.js", "answers.js", "personal.js", "studio.js", "studio-pick.js", "waking.js",

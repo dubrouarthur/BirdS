@@ -27,7 +27,7 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 VERSION = b"\x01"
-KINDS = ("conv", "meta", "prefs", "mem", "share", "share_meta")  # share*: birds/web/share.py (docs/SHARE.md)
+KINDS = ("conv", "meta", "prefs", "mem", "share", "share_meta", "project")  # share*: birds/web/share.py (docs/SHARE.md)
 _KEY_ID = re.compile(r"^[a-z0-9]{1,8}$")
 MAX_PLAIN = 16_000_000  # a decompressed record is never larger than this (a zlib bomb stops here)
 

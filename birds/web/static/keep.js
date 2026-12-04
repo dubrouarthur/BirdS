@@ -74,8 +74,22 @@ export function drop(conv) {
   });
 }
 
-export function dropAll() {
-  return run("readwrite", (s) => s.clear());
+/** One record (a project's file taken away). */
+export function remove(conv, kind, name) {
+  return run("readwrite", (s) => s.delete(`${conv}/${kind}/${name}`));
+}
+
+/** « Projets » keep their files under « project:<id> »: the person added them on purpose, for every conversation
+ * of the project, so neither « Effacer les conversations » nor the pruning below takes them (projects.js bounds
+ * them: a few files per project, each within an attachment's limits). */
+export const isProjectRow = (r) => String(r?.conv || "").startsWith("project:");
+
+/** Every conversation's files (the projects' stay). */
+export async function dropAll() {
+  const rows = await run("readonly", (s) => s.getAll());
+  if (!Array.isArray(rows)) return run("readwrite", (s) => s.clear());
+  const gone = rows.filter((r) => !isProjectRow(r)).map((r) => r.key);
+  return run("readwrite", (s) => gone.forEach((k) => s.delete(k)));
 }
 
 /** Older than KEEP_DAYS, then the oldest until the total fits KEEP_BYTES. */
@@ -88,6 +102,7 @@ export async function prune(now = Date.now()) {
 
 /** Pure: the keys to delete. */
 export function planPrune(rows, now = Date.now(), limit = KEEP_BYTES, days = KEEP_DAYS) {
+  rows = rows.filter((r) => !isProjectRow(r));
   const old = now - days * 86_400_000;
   const gone = rows.filter((r) => r.at < old).map((r) => r.key);
   const left = rows.filter((r) => r.at >= old).sort((a, b) => a.at - b.at);

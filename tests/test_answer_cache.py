@@ -503,3 +503,13 @@ def test_the_k_counters_of_one_day_cannot_be_linked_to_the_next(served, monkeypa
     say(served, "bob", "bonjour")
     seen = {k.split(":")[2] for k in served.store.data if k.startswith("ak:")}
     assert len(seen) == 2  # one topic HMAC per day for the same question
+
+
+def test_a_project_turn_never_enters_the_answer_memo(served, monkeypatch):
+    """« Projets » (docs/PROJECTS.md): a project's instructions are the person's own words, never in the memo."""
+    seen = []
+    real = answer_cache.eligibility
+    monkeypatch.setattr(answer_cache, "eligibility", lambda **kw: seen.append(real(**kw)) or seen[-1])
+    say(served, "alice", project={"name": "Lyon", "instructions": "Ton formel."})
+    say(served, "bob")
+    assert seen == [(False, "personal"), (True, "")]
