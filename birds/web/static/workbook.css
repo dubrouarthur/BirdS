@@ -411,10 +411,24 @@
   color: var(--ink);
   box-shadow: var(--shadow-lg);
   overflow: hidden;
+  container: wbpane / inline-size;
 }
-.wb-viewer[open] {
+.wb-viewer[open],
+.wb-viewer.is-docked {
   display: grid;
+  grid-template-columns: minmax(0, 1fr); /* never wider than its place: the grid scrolls inside */
   grid-template-rows: auto auto minmax(0, 1fr) auto;
+}
+/* beside the chat: the grid fills the canvas panel (canvas.js host), the divider sets its width */
+.wb-viewer.is-docked {
+  position: relative;
+  flex: 1;
+  inline-size: auto;
+  block-size: auto;
+  min-block-size: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
 }
 .wb-viewer::backdrop {
   background: var(--backdrop);
@@ -425,6 +439,7 @@
   color: var(--muted);
 }
 .wb-vtop {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -461,8 +476,16 @@
   font: inherit;
   font-size: 0.85rem;
 }
-.wb-close {
+.wb-close,
+.wb-mode,
+.wb-more {
   flex: none;
+}
+.wb-more {
+  display: none;
+}
+.wb-mode[hidden] {
+  display: none;
 }
 .wb-formula {
   display: flex;
@@ -502,6 +525,11 @@
   font-family: var(--mono);
   font-size: 0.85rem;
 }
+.wb-en-short {
+  display: none;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
 .wb-en {
   display: inline-flex;
   align-items: center;
@@ -528,7 +556,7 @@
   position: sticky;
   inset-block-start: 0;
   z-index: 4;
-  block-size: 28px;
+  block-size: var(--wb-rowh, 28px);
   background: var(--surface-2);
   border-block-end: 1px solid var(--line-strong);
 }
@@ -593,8 +621,37 @@
   position: absolute;
   inset-inline-start: 0;
   inset-block-start: 0;
-  block-size: 28px;
+  block-size: var(--wb-rowh, 28px);
   inline-size: 100%;
+}
+/* the row number and the frozen columns (the file's freeze panes): one block that stays at the left */
+.wb-fix {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 2;
+  inline-size: var(--wb-fixw, var(--wb-rhw, 46px));
+  block-size: 100%;
+}
+.wb-fix > .wb-corner,
+.wb-fix > .wb-rh {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+}
+.wb-fix > .wb-ch {
+  background: var(--surface-2);
+}
+.wb-fix > .wb-c {
+  background: var(--surface);
+}
+.wb-fix > .wb-c.is-wbsel {
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+}
+.wb-fix > .wb-c.is-wbchanged {
+  background: color-mix(in srgb, var(--eco) 14%, var(--surface));
+}
+.wb-grid.has-wbfc .wb-fix {
+  box-shadow: 1px 0 0 var(--line-strong);
 }
 .wb-r.is-frozen {
   position: sticky;
@@ -771,18 +828,110 @@
   .wb-vsel {
     max-inline-size: 150px;
   }
-  .wb-en span {
+  .wb-en-long {
     display: none;
   }
-  .wb-colhead,
-  .wb-r {
-    block-size: 36px;
+  .wb-en-short {
+    display: inline;
   }
   .wb-tabs {
     display: none;
   }
   .wb-tabsel {
     display: block;
+  }
+}
+
+/* phones and tablets: full screen only (no « beside the chat » to go back to) */
+@media (max-width: 1000px) {
+  .wb-mode {
+    display: none;
+  }
+}
+
+/* a pane beside the chat (or a narrow window): the tools give way by width — words first, then into « ⋯ » */
+.wb-viewer.is-docked .wb-vtools {
+  flex-wrap: nowrap;
+  min-inline-size: 0;
+}
+.wb-viewer.is-docked .wb-vsel {
+  max-inline-size: 200px;
+}
+@container wbpane (max-width: 1100px) {
+  .wb-viewer.is-docked .wb-vtools .wb-btn span {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .wb-viewer.is-docked .wb-vsel {
+    max-inline-size: 170px;
+  }
+}
+@container wbpane (max-width: 640px) {
+  .wb-viewer.is-docked .wb-en-long {
+    display: none;
+  }
+  .wb-viewer.is-docked .wb-en-short {
+    display: inline;
+  }
+}
+@container wbpane (max-width: 560px) {
+  .wb-viewer.is-docked .wb-vtitle {
+    flex: 1;
+  }
+  .wb-viewer.is-docked .wb-more {
+    display: inline-flex;
+  }
+  .wb-viewer.is-docked .wb-vtools {
+    display: none;
+  }
+  .wb-viewer.is-docked .wb-vtop.is-wbmore .wb-vtools {
+    position: absolute;
+    inset-block-start: calc(100% - 4px);
+    inset-inline-end: 8px;
+    z-index: 30;
+    display: grid;
+    justify-items: stretch;
+    gap: 2px;
+    grid-template-columns: minmax(0, 1fr);
+    inline-size: min(300px, calc(100cqi - 16px));
+    padding: 6px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-s);
+    background: var(--surface);
+    box-shadow: var(--shadow-lg);
+  }
+  .wb-viewer.is-docked .wb-vtop.is-wbmore .wb-vtools .wb-btn {
+    justify-content: flex-start;
+  }
+  .wb-viewer.is-docked .wb-vtop.is-wbmore .wb-vtools .wb-btn span {
+    position: static;
+    inline-size: auto;
+    block-size: auto;
+    overflow: visible;
+    clip-path: none;
+  }
+  .wb-viewer.is-docked .wb-vtop.is-wbmore .wb-vsel {
+    inline-size: 100%;
+    max-inline-size: none;
+    margin-block-end: 4px;
+  }
+  .wb-viewer.is-docked .wb-vtop.is-wbmore .wb-dl-menu {
+    inset-inline-end: auto;
+    inset-inline-start: 0;
+  }
+}
+@container wbpane (max-width: 480px) {
+  .wb-viewer.is-docked .wb-tabs {
+    display: none;
+  }
+  .wb-viewer.is-docked .wb-tabsel {
+    display: block;
+  }
+  .wb-viewer.is-docked .wb-ver {
+    display: none;
   }
 }
 

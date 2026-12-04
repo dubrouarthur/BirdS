@@ -156,7 +156,7 @@
   display: flex;
   flex-direction: column;
   flex: none;
-  inline-size: clamp(380px, 46vw, 860px);
+  inline-size: var(--cv-w, clamp(380px, 46vw, 860px)); /* --cv-w: the divider's width (canvas.js fitWidth) */
   min-block-size: 0;
   background: var(--bg);
   border-inline-start: 1px solid var(--line);
@@ -164,6 +164,90 @@
 }
 .cv[hidden] {
   display: none;
+}
+
+/* the divider between the chat and the canvas: no width of its own (it straddles the panel's border), a 10 px grip
+   (20 px for a finger), a quiet 1 px line at rest, an accent pill on hover, on focus and while dragging */
+.cv-resizer {
+  position: relative;
+  z-index: 6;
+  flex: none;
+  inline-size: 0;
+  outline: none;
+  touch-action: none;
+  cursor: col-resize;
+}
+.cv-resizer[hidden] {
+  display: none;
+}
+.cv-resizer::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline: -4px -6px;
+  cursor: col-resize;
+}
+.cv-resizer::after {
+  content: "";
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: -2px;
+  inline-size: 4px;
+  block-size: 40px;
+  border-radius: 4px;
+  background: var(--accent);
+  opacity: 0;
+  translate: 0 -50%;
+  transition:
+    opacity 150ms ease,
+    block-size 150ms ease;
+  pointer-events: none;
+}
+.cv-resizer:hover::after,
+html.cv-resizing .cv-resizer::after {
+  opacity: 1;
+}
+.cv-resizer:hover::before,
+html.cv-resizing .cv-resizer::before {
+  background: linear-gradient(to right, transparent 3px, var(--accent-soft) 3px, var(--accent-soft) 6px, transparent 6px);
+}
+html.cv-resizing .cv-resizer::after {
+  block-size: 64px;
+}
+.cv-resizer:focus-visible::after {
+  opacity: 1;
+  block-size: 56px;
+  box-shadow:
+    0 0 0 2px var(--bg),
+    0 0 0 4px var(--accent);
+}
+@media (pointer: coarse) {
+  .cv-resizer::before {
+    inset-inline: -10px;
+  }
+  .cv-resizer::after {
+    opacity: 0.55;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cv-resizer::after {
+    transition: none;
+  }
+}
+/* while dragging: the frames of a code preview never take the pointer, nothing is selected, one cursor everywhere */
+html.cv-resizing,
+html.cv-resizing * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+html.cv-resizing .cv iframe {
+  pointer-events: none;
+}
+html.cv-resizing .cv::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 100;
 }
 @media (max-width: 1000px) {
   .cv {
@@ -1827,9 +1911,20 @@ ol.cv-list > li::before {
 }
 .cv-sheet-tools {
   display: flex;
+  flex: none;
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
+}
+.cv-sheet-extra {
+  display: contents;
+}
+.cv-sheet-morebtn {
+  display: none;
+}
+/* beside the chat, the grid takes the panel's height (it scrolls inside, its header row and row numbers stay) */
+.cv-body.cv-sheetbody {
+  padding-block-end: 12px;
 }
 .cv-ref {
   min-inline-size: 3.2rem;
@@ -1852,11 +1947,16 @@ ol.cv-list > li::before {
   font: 0.88rem var(--mono);
 }
 .cv-grid-wrap {
+  flex: 0 1 auto;
   overflow: auto;
-  max-block-size: 60vh;
+  min-block-size: 0;
   border: 1px solid var(--line);
   border-radius: var(--radius-s);
   background: var(--surface);
+}
+/* a chart under the grid: the grid keeps a useful height, the panel scrolls */
+.cv-grid-wrap:has(+ .cv-sheet-chart) {
+  min-block-size: min(14rem, 45vh);
 }
 .cv-grid {
   border-collapse: separate;
@@ -1977,7 +2077,33 @@ ol.cv-list > li::before {
 .cv-grid td.is-cur {
   box-shadow: inset 0 0 0 2px var(--accent);
 }
+/* a narrow panel (the divider moved, a small laptop): the formula bar keeps its row, the rest behind « ⋯ » */
+@container cvpanel (max-width: 540px) {
+  .cv-sheet-morebtn {
+    display: inline-flex;
+  }
+  .cv-sheet-extra {
+    display: none;
+  }
+  .cv-sheet-tools.is-open .cv-sheet-extra {
+    display: flex;
+    flex-basis: 100%;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .cv-grid.is-fit {
+    inline-size: auto;
+    table-layout: auto;
+  }
+  .cv-grid.is-fit th:not(.cv-corner, .cv-rownum),
+  .cv-grid.is-fit td {
+    min-inline-size: 6.5rem;
+    max-inline-size: 10rem;
+  }
+}
 .cv-sheet-chart {
+  flex: none;
   padding: 8px;
   border: 1px solid var(--line);
   border-radius: var(--radius-s);

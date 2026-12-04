@@ -944,6 +944,9 @@ html[data-restoring] #empty {
 /* ------------------------------------------------------------ turns */
 .conversation {
   display: grid;
+  /* the column, never its turns' remembered width: a turn out of view (content-visibility below) keeps its last
+     size, which would hold the whole conversation wide when the chat narrows (the canvas divider, « Agrandir ») */
+  grid-template-columns: minmax(0, 1fr);
   gap: 30px;
   padding-block-end: 56px; /* the last line and its actions can always scroll clear of « Aller à la fin » */
 }

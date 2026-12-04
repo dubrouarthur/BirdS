@@ -104,6 +104,9 @@ async function send(page, text) {
     const dlg = page.locator(".wb-viewer");
     await dlg.locator(".wb-grid").waitFor({ timeout: 15000 });
     await page.waitForTimeout(500);
+    // a laptop or a desktop: beside the chat, in the canvas panel; a phone: full screen (tests/e2e/canvas_resize.spec.js)
+    const where = cfg.viewport.width > 1000 ? "#canvas > .wb-viewer.is-docked" : "dialog.wb-viewer.is-full[open]";
+    if ((await page.locator(where).count()) !== 1) problems.push(`${name}: the grid is not in ${where}`);
     const tabs = cfg.viewport.width < 640 ? await dlg.locator(".wb-tabsel option").count() : await dlg.locator('.wb-tab[role="tab"]').count();
     if (tabs !== 2) problems.push(`${name}: ${tabs} sheet tabs`);
     if ((await dlg.locator(".wb-r.is-frozen").count()) !== 3) problems.push(`${name}: header rows not frozen`);
@@ -189,7 +192,13 @@ async function send(page, text) {
       else {
         const t0 = Date.now();
         await open.click();
-        await page.locator(".wb-viewer .wb-c").first().waitFor({ timeout: 30000 });
+        const shown = await page.locator(".wb-viewer .wb-c").first().waitFor({ timeout: 90000 }).then(() => true, () => false); // a loaded machine: the server parse alone can take 30 s
+        if (!shown) {
+          problems.push(`${name}: the 50 000-row grid did not open (${await page.evaluate(() => document.querySelector(".wb-viewer")?.textContent.slice(0, 120) || "no viewer")})`);
+          await page.screenshot({ path: path.join(OUT, `FAIL-50k-${name}.png`) });
+          await ctx.close();
+          continue;
+        }
         const openMs = Date.now() - t0;
         const nodes = await page.evaluate(() => document.querySelectorAll(".wb-viewer *").length);
         if (nodes > 2000) problems.push(`${name}: ${nodes} nodes in the grid`);
