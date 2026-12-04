@@ -1918,8 +1918,129 @@ function paintInline(el, text) {
         ? h("strong", { text: chunk })
         : style === "code"
           ? h("code", { text: chunk })
-          : document.createTextNode(chunk),
+          : style === "cite"
+            ? citeChip(chunk)
+            : document.createTextNode(chunk),
     ),
+  );
+}
+
+// the cited sources of the deck being drawn (doc.sources, birds/canvas/citations.py): a chip names its source
+let citeSources = [];
+
+/** « [2] » in a slide: a small numbered chip, its source named for a screen reader and on hover, a link to it.
+ * Built from text nodes: nothing is parsed as HTML. */
+function citeChip(n) {
+  const src = citeSources.find((x) => String(x.n) === String(n));
+  const name = src ? [src.title, src.site].filter(Boolean).join(", ") : "";
+  const label = name ? t("cv.cite.label", { n, name }) : t("cv.cite.n", { n });
+  const tip = src ? [src.title, [src.site, src.licence].filter(Boolean).join(" · ")].filter(Boolean).join(" — ") : "";
+  const url = src && /^https:\/\//.test(src.url || "") ? src.url : null;
+  return h(
+    "sup",
+    { class: "cv-cite" },
+    url
+      ? h("a", { href: url, target: "_blank", rel: "noopener noreferrer", "aria-label": label, "data-tip": tip, text: String(n) })
+      : h("span", { "aria-label": label, "data-tip": tip || null, text: String(n) }),
+  );
+}
+
+/** « Photo : Pymouss, F. Lamiot · CC BY-SA 3.0 · Wikimedia Commons » from « author — licence — host ». */
+export function creditText(credit) {
+  const bits = String(credit || "").split(" — ").map((x) => x.trim()).filter(Boolean);
+  return bits.length ? t("cv.photo", { credit: bits.join(" · ") }) : "";
+}
+
+/** A slide's one source, said once in its footer: « Source : Wikipédia · CC BY-SA 4.0 », linked. */
+function slideSource(doc, b) {
+  const n = (b.cite || [])[0];
+  const src = n ? (doc.sources || []).find((x) => x.n === n) : null;
+  if (!src) return null;
+  const text = t("cv.cite.foot", { site: [src.site || src.domain, src.licence].filter(Boolean).join(" · ") });
+  return /^https:\/\//.test(src.url || "")
+    ? h("a", { class: "cv-slide-src", href: src.url, target: "_blank", rel: "noopener noreferrer", title: src.title || null, text })
+    : h("span", { class: "cv-slide-src", text });
+}
+
+/** « fr.wikipedia.org/wiki/Boulogne_(rivière) »: decoded, no scheme, cut in the middle (citations.short_link). */
+export function shortLink(url, limit = 48) {
+  let s = "";
+  try {
+    const u = new URL(url);
+    s = (u.hostname + decodeURIComponent(u.pathname)).replace(/\/$/, "");
+  } catch {
+    return "";
+  }
+  s = s.replace(/^www\./, "");
+  return [...s].length <= limit ? s : `${[...s].slice(0, limit - 12).join("")}…${[...s].slice(-11).join("")}`;
+}
+
+/** The last slide: the cited sources (title, site · licence, a short readable link) and the pictures' credits. */
+function sourcesSlide(doc, b, foot) {
+  const rows = (doc.sources || []).length
+    ? doc.sources.map((src) =>
+        h(
+          "li",
+          null,
+          h("span", { class: "cv-src-n", "aria-hidden": "true", text: String(src.n) }),
+          h(
+            "div",
+            { class: "cv-src-body" },
+            h("strong", { class: "cv-src-t", text: src.title || src.site || "" }),
+            h("span", { class: "cv-src-m", text: [src.site, src.licence].filter(Boolean).join(" · ") }),
+            /^https:\/\//.test(src.url || "")
+              ? h("a", { class: "cv-src-u", href: src.url, target: "_blank", rel: "noopener noreferrer", text: shortLink(src.url) })
+              : null,
+          ),
+        ),
+      )
+    : (b.parts?.[0]?.items || []).map((x, i) =>
+        h("li", null, h("span", { class: "cv-src-n", "aria-hidden": "true", text: String(i + 1) }), h("div", { class: "cv-src-body" }, h("strong", { class: "cv-src-t", text: x }))),
+      );
+  const used = new Set();
+  for (const x of doc.blocks || []) for (const p of x.parts || []) if (p.t === "image" && p.media) used.add(p.media);
+  if (doc.cover?.media && !doc.cover.off) used.add(doc.cover.media);
+  const pics = [...used]
+    .map((id) => ({ id, meta: mediaMeta(doc, id) }))
+    .filter((x) => x.meta && x.meta.kind !== "user" && (x.meta.credit || x.meta.kind === "gen"));
+  return h(
+    "div",
+    { class: "cv-slide cv-L-sources", "data-layout": "sources" },
+    editable("h3", "cv-slide-title", b.title, `${b.id}:title`, { label: t("cv.edit.title") }),
+    h("div", { class: "cv-slide-rule", "aria-hidden": "true" }),
+    h(
+      "div",
+      { class: "cv-slide-body cv-sources" },
+      h("ol", { class: "cv-src-list", "aria-label": t("cv.sources.list") }, rows),
+      pics.length
+        ? h(
+            "div",
+            { class: "cv-src-pics" },
+            h("h4", { class: "cv-src-h", text: t("cv.sources.photos") }),
+            h(
+              "ul",
+              { class: "cv-src-pics-list" },
+              pics.map(({ id, meta }) => {
+                const url = mediaUrl(id, doc);
+                return h(
+                  "li",
+                  null,
+                  url ? h("img", { src: url, alt: "", loading: "lazy", decoding: "async" }) : null,
+                  h(
+                    "span",
+                    null,
+                    meta.kind === "gen" ? t("cv.image.gen") : String(meta.credit || "").split(" — ").join(" · "),
+                    /^https:\/\//.test(meta.source || "")
+                      ? [" · ", h("a", { href: meta.source, target: "_blank", rel: "noopener noreferrer", text: t("cv.source") })]
+                      : null,
+                  ),
+                );
+              }),
+            ),
+          )
+        : null,
+    ),
+    foot(),
   );
 }
 
@@ -2468,7 +2589,7 @@ function picture(doc, b, part, { cls = "", eager = false } = {}) {
       ),
     );
   }
-  const credit = meta?.credit ? `${meta.credit}` : "";
+  const credit = meta?.credit ? creditText(meta.credit) : "";
   return h(
     "figure",
     { class: `cv-img ${cls}` },
@@ -2481,23 +2602,7 @@ function picture(doc, b, part, { cls = "", eager = false } = {}) {
       loading: eager ? "eager" : "lazy",
       decoding: "async",
     }),
-    (credit || meta?.kind === "gen") &&
-      h(
-        "figcaption",
-        { class: "cv-credit" },
-        meta?.kind === "gen" ? t("cv.image.gen") : credit,
-        meta?.source && /^https:\/\//.test(meta.source)
-          ? [
-              " · ",
-              h("a", {
-                href: meta.source,
-                target: "_blank",
-                rel: "noopener noreferrer",
-                text: t("cv.source"),
-              }),
-            ]
-          : null,
-      ),
+    (credit || meta?.kind === "gen") && creditBox(meta, meta?.kind === "gen" ? t("cv.image.gen") : credit, "figcaption", "cv-credit"),
   );
 }
 
@@ -2686,6 +2791,7 @@ export function present(start = 0) {
 const isPhone = () => !!window.matchMedia?.("(max-width: 640px)").matches;
 
 function deckView(a, doc) {
+  citeSources = doc.sources || [];
   const slides = [coverSlide(a, doc)];
   const total = doc.blocks.length;
   let sections = 0;
@@ -2843,15 +2949,27 @@ function docHeader(a, doc) {
 
 function creditLine(meta, cls = "") {
   if (!meta) return null;
-  const text = meta.kind === "gen" ? t("cv.image.gen") : meta.credit || "";
+  const text = meta.kind === "gen" ? t("cv.image.gen") : creditText(meta.credit);
   if (!text) return null;
+  return creditBox(meta, text, "span", `cv-credit ${cls}`);
+}
+
+/** A picture's credit: the line itself, and on a narrow slide a small ⓘ that opens it (never a band over a third
+ * of the picture on a phone: audit 04/12/2026). */
+function creditBox(meta, text, tag, cls) {
+  const link = meta?.source && /^https:\/\//.test(meta.source)
+    ? () => [" · ", h("a", { href: meta.source, target: "_blank", rel: "noopener noreferrer", text: t("cv.source") })]
+    : () => null;
   return h(
-    "span",
-    { class: `cv-credit ${cls}` },
-    text,
-    meta.source && /^https:\/\//.test(meta.source)
-      ? [" · ", h("a", { href: meta.source, target: "_blank", rel: "noopener noreferrer", text: t("cv.source") })]
-      : null,
+    tag,
+    { class: cls },
+    h("span", { class: "cv-credit-line" }, text, link()),
+    h(
+      "details",
+      { class: "cv-credit-i" },
+      h("summary", { "aria-label": t("cv.photo.credit"), title: t("cv.photo.credit") }, h("span", { "aria-hidden": "true", text: "i" })),
+      h("span", { class: "cv-credit-pop" }, text, link()),
+    ),
   );
 }
 
@@ -2917,8 +3035,10 @@ function slide(doc, b, index, layout, sections) {
       "footer",
       { class: "cv-slide-foot" },
       h("span", { text: doc.title || "" }),
+      slideSource(doc, b),
       h("span", { text: slideFoot(index, total) }),
     );
+  if (b.role === "sources") return sourcesSlide(doc, b, foot);
   const k = main ? b.parts.indexOf(main) : -1;
   const shell = (body, extra = {}) =>
     h(
@@ -3091,11 +3211,7 @@ function slide(doc, b, index, layout, sections) {
             h(
               "li",
               null,
-              h("span", {
-                class: "cv-step-n",
-                "aria-hidden": "true",
-                text: layout === "steps" ? String(i + 1) : (it.title || "?").trim().slice(0, 1).toUpperCase(),
-              }),
+              layout === "steps" ? h("span", { class: "cv-step-n", "aria-hidden": "true", text: String(i + 1) }) : null,
               own
                 ? editable("strong", "cv-step-t", it.title, `${b.id}:p${k}:s${i}:title`)
                 : h("strong", { class: "cv-step-t", text: it.title }),
@@ -3426,6 +3542,60 @@ function docPart(doc, b, p, k) {
   if (p.t === "image") return picture(doc, b, p, { cls: "cv-figure" });
   if (p.t === "code")
     return h("pre", { class: "cv-pre" }, h("code", { text: p.text }));
+  // a document draws every part the model may write (audit 04/12/2026: steps, comparisons and cards were lost
+  // in the preview and in the .docx): steps a numbered list, a comparison a table, cards a definition list
+  if (p.t === "steps")
+    return h(
+      "ol",
+      { class: "cv-doc-steps" },
+      (p.items || []).map((it, i) =>
+        h(
+          "li",
+          null,
+          editable("strong", "", it.title, `${path}:s${i}:title`),
+          it.text ? [" : ", editable("span", "", it.text, `${path}:s${i}:text`)] : null,
+        ),
+      ),
+    );
+  if (p.t === "cards")
+    return h(
+      "dl",
+      { class: "cv-doc-cards" },
+      (p.items || []).map((it, i) =>
+        h(
+          "div",
+          null,
+          editable("dt", "", it.title, `${path}:s${i}:title`),
+          it.text ? editable("dd", "", it.text, `${path}:s${i}:text`) : null,
+        ),
+      ),
+    );
+  if (p.t === "compare") {
+    const cols = p.columns || [];
+    const rows = Math.max(0, ...cols.map((c) => (c.items || []).length));
+    return h(
+      "div",
+      { class: "cv-table-wrap" },
+      h(
+        "table",
+        { class: "cv-table cv-doc-compare" },
+        h("thead", null, h("tr", null, cols.map((c, j) => editable("th", "", c.title, `${path}:c${j}:title`)))),
+        h(
+          "tbody",
+          null,
+          Array.from({ length: rows }, (_, r) =>
+            h(
+              "tr",
+              null,
+              cols.map((c, j) =>
+                c.items?.[r] !== undefined ? editable("td", "", c.items[r], `${path}:c${j}:i${r}`) : h("td", null),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
   return null;
 }
 

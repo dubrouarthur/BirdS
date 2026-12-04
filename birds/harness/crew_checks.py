@@ -62,6 +62,37 @@ def allowed_figures(*texts: str) -> set[float]:
     return out
 
 
+def derived_figures(text: str) -> set[float]:
+    """The sum, average, extremes, change and growth of each numeric column of the tables in ``text`` (a Markdown
+    table or « label : value » lines): figures computed from the user's own figures are figures of the request."""
+    out: set[float] = set()
+    columns: list[list[float]] = []
+    rows = [ln for ln in (text or "").splitlines() if ln.strip().startswith("|") and ln.count("|") >= 3]
+    cells = [[c.strip() for c in r.strip().strip("|").split("|")] for r in rows if not re.fullmatch(r"[|\s:-]+", r)]
+    if cells:
+        width = max(len(r) for r in cells)
+        for j in range(width):
+            vals = []
+            for r in cells:
+                if j < len(r) and re.fullmatch(r"[+\-−]?\d[\d\s  ]*(?:[.,]\d+)?\s*%?\s*(?:k?€|M€)?", r[j]):
+                    vals.append(to_float(_NUM.search(r[j]).group(0)))
+            if len(vals) >= 2:
+                columns.append(vals)
+    series = [to_float(m.group(1)) for m in re.finditer(r"(?m)^\s*[-*]?\s*[^:\n|]{1,40}:\s*([+\-−]?\d[\d\s  ]*(?:[.,]\d+)?)\s*$",
+                                                        text or "")]  # fmt: skip
+    if len(series) >= 3:
+        columns.append(series)
+    for vals in columns:
+        total, first, last = sum(vals), vals[0], vals[-1]
+        cands = [total, total / len(vals), max(vals), min(vals), last - first, max(vals) - min(vals)]
+        if first:
+            cands.append((last - first) / abs(first) * 100)
+        cands += [b - a for a, b in zip(vals, vals[1:], strict=False)]
+        for v in cands:
+            out |= {round(v, 6), round(v, 1), float(round(v))}
+    return out
+
+
 def on_page(v: float, allowed: set[float]) -> bool:
     """The figure itself is in the set, as written (no difference or ratio of two others)."""
     return any(abs(v - a) <= max(0.005, abs(a) * 1e-4) for a in allowed)

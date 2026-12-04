@@ -571,6 +571,26 @@ def lines_for(sheet: Sheet, title: str, k: int = 3) -> list[tuple[int, str]]:
     return [head] + ranked[:k]
 
 
+def assign_lines(sheet: Sheet, titles: list[str], per: int = 3) -> list[list[tuple[int, str]]]:
+    """Each line of the sheet given to ONE slide (the one whose title shares the most words with it, the least
+    served first on a tie), the identity line to every slide: two slides never get the same facts to write (seen
+    live 04/12/2026: the identity line and the same top three lines on every slide of « la Boulogne », so the same
+    five facts were written eight times). A slide may get none: it then has its identity line only."""
+    if not sheet.lines or not titles:
+        return [[] for _ in titles]
+    head, rest = sheet.lines[0], sheet.lines[1:]
+    out: list[list[tuple[int, str]]] = [[head] for _ in titles]
+    want = [_fold_words(t) for t in titles]
+    for line in rest:
+        have = _fold_words(line[1])
+        free = [i for i in range(len(titles)) if len(out[i]) <= per]
+        if not free:
+            break
+        best = max(free, key=lambda i: (len(want[i] & have), -len(out[i]), -i))
+        out[best].append(line)
+    return out
+
+
 def note(sheet: Sheet, lang: str, numbers: dict[int, int] | None = None, lines: list | None = None) -> str:
     """The sheet as a prompt block (``numbers`` maps the sheet's source index to the turn's citation number); with
     no sheet, the honest instruction."""

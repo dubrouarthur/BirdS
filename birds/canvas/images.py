@@ -19,6 +19,7 @@ import hashlib
 import io
 import re
 import time
+import unicodedata
 from contextlib import contextmanager
 from urllib.parse import quote, urlsplit
 
@@ -37,8 +38,124 @@ GEN_CREDIT = {
 def to_entry(m: om.Media, query: str = "") -> dict:
     """What the browser keeps of one picture: the bytes (base64) and everything the credit needs."""
     return {"id": m.id, "kind": m.kind, "data": base64.b64encode(m.data).decode("ascii"), "fmt": m.fmt,
-            "w": m.w, "h": m.h, "alt": m.alt[:160], "title": m.title[:120], "credit": m.credit[:300],
+            "w": m.w, "h": m.h, "alt": m.alt[:160], "title": m.title[:120], "credit": tidy_credit(m.credit)[:300],
             "licence": m.licence[:120], "source": m.source[:300], "query": query[:120]}  # fmt: skip
+
+
+# ------------------------------------------------------------------ a credit a reader can read
+
+_FILE_NAME = re.compile(r"(?i)^\s*[^:—]{1,120}?\.(?:jpe?g|png|gif|tiff?|webp|svg)\s*:\s*")
+_AUTHOR_NOISE = re.compile(r"(?i)\s*\((?:talk|discussion|disc\.?|d|contribs?|contributions?|user|utilisateur)\)|"
+                           r"\s*\[\[[^\]]*\]\]|<[^<>]{1,80}>|https?://\S+|\bUser:|\bUtilisateur:")  # fmt: skip
+_DERIVATIVE = re.compile(r"(?i)\s*(?:derivative work|travail dérivé|œuvre dérivée|oeuvre derivee)\s*:\s*")
+_HOSTS = (("wikimedia", "Wikimedia Commons"), ("commons", "Wikimedia Commons"), ("flickr", "Flickr"),
+          ("pexels", "Pexels"), ("openverse", "Openverse"))  # fmt: skip
+AUTHOR_CHARS = 60
+
+
+def clean_author(author: str) -> str:
+    """« Lac_de_Grand-Lieu.jpg: Pymouss derivative work: F. Lamiot (talk) » -> « Pymouss, F. Lamiot »: a person's
+    name, never a file name, a wiki's « (talk) » or an address; at most ``AUTHOR_CHARS`` characters."""
+    a = _FILE_NAME.sub("", str(author or ""))
+    a = _AUTHOR_NOISE.sub(" ", a)
+    a = _DERIVATIVE.sub(", ", a)
+    a = re.sub(r"[_\s]+", " ", a).strip(" ,;:—–-")
+    a = re.sub(r"\s*,\s*", ", ", a)
+    if len(a) > AUTHOR_CHARS:
+        a = a[:AUTHOR_CHARS].rsplit(" ", 1)[0].rstrip(" ,;:") + "…"
+    return a
+
+
+def tidy_credit(credit: str) -> str:
+    """« author — licence — host » with a clean author and a plain host (« Wikimedia via Openverse » is Wikimedia
+    Commons): short enough for a caption, never cut mid-licence by a renderer. A generated picture's or a user's
+    credit (one part) is kept as it is."""
+    bits = [b.strip() for b in str(credit or "").split(" — ")]
+    if len(bits) < 3:
+        return str(credit or "").strip()
+    author, lic, host = " — ".join(bits[:-2]), bits[-2], bits[-1]
+    low = host.lower()
+    host = next((name for key, name in _HOSTS if key in low), host)
+    author = clean_author(author)
+    return " — ".join(x for x in (author, lic, host) if x)
+
+
+# ------------------------------------------------------------------ a picture of THIS subject, not a namesake
+
+_QUALIFIERS = {
+    "riviere": ("river", "riviere", "rivière", "cours d'eau", "stream"), "fleuve": ("river", "fleuve"),
+    "lac": ("lake", "lac"), "ville": ("city", "town", "ville"), "commune": ("town", "village", "commune"),
+    "montagne": ("mountain", "montagne", "mont"), "chateau": ("castle", "chateau", "château"),
+    "ile": ("island", "ile", "île"), "eglise": ("church", "eglise", "église"), "cathedrale": ("cathedral",),
+    "pont": ("bridge", "pont"), "foret": ("forest", "foret", "forêt"),
+}  # fmt: skip
+
+
+# a place too wide to tell a namesake apart (« Boulogne Art, France »)
+_VAGUE = set("france europe monde world ouest nord sud est west north south east centre center".split())
+
+
+def _fold(s: str) -> str:
+    flat = unicodedata.normalize("NFKD", str(s or "").lower())
+    return "".join(c for c in flat if not unicodedata.combining(c))
+
+
+def subject_terms(widget: dict | None, subject: str = "", lines: list[str] | tuple = ()) -> dict | None:
+    """What tells this subject apart from its namesakes (from the research card, never the model's words): its
+    name, the qualifier of its title (« Boulogne (rivière) ») or the first noun of its description (« cours d'eau
+    français ») with its usual translations, and the other proper names of its checked lines (« Grand-Lieu »,
+    « Vendée »). None when there is no card."""
+    if not widget:
+        return None
+    title = str(widget.get("title") or subject or "")
+    name = str(widget.get("name") or re.sub(r"\s*\([^)]*\)\s*$", "", title)).strip()
+    if not name:
+        return None
+    qual = re.search(r"\(([^)]+)\)\s*$", title)
+    q = _fold(qual.group(1)) if qual else ""
+    head = _fold(str(widget.get("description") or "")).split(" ")[:3]
+    keys = [k for k in _QUALIFIERS if k == q or k in head or q.startswith(k)]
+    distinct = {w for k in keys for w in _QUALIFIERS[k]} | ({q} if q else set())
+    own = set(om.words(name))
+    for ln in lines or ():
+        for w in re.findall(r"\b[A-ZÀ-Ý][\w'-]{3,}", str(ln)):
+            fw = _fold(w)
+            if fw not in own and fw not in _VAGUE and not fw.startswith(("elle", "il", "les", "cette", "dans")):
+                distinct.add(fw)
+    return {"name": name, "words": own, "distinct": {_fold(d) for d in distinct}, "qualified": bool(qual)}
+
+
+def names_subject(query: str, terms: dict | None) -> bool:
+    """The query is about the subject itself (its name's main word is in it)."""
+    if not terms:
+        return False
+    want = om.words(query)
+    return bool(terms["words"]) and bool(terms["words"] & want)
+
+
+def on_subject(title: str, terms: dict | None) -> bool:
+    """A picture of the subject, not of a namesake: its title names the subject (every word of a short name, the
+    longest one of a long name); a name used as part of another one (« Boulogne-sur-Mer », « Boulogne-Billancourt »)
+    is a namesake; a subject whose title has a qualifier (« (rivière) ») needs a distinguishing word in the
+    picture's title too (« river », « Grand-Lieu »…). « The Hotel Christol, Boulogne Art » is not the river."""
+    if not terms:
+        return True
+    raw = clean_title(title)
+    have = om.words(raw)
+    name_words = terms["words"]
+    if not name_words:
+        return True
+    key = max(name_words, key=len)
+    if key not in have and not any(same_word(key, h) for h in have):
+        return False
+    # the name glued to another word: a namesake (« Boulogne-sur-Mer »)
+    name_re = re.escape(_fold(terms["name"]).split(" ")[0] if " " not in terms["name"] else _fold(terms["name"]))
+    if re.search(rf"\b{name_re}-(?!{'|'.join(map(re.escape, sorted(name_words)))})[a-z]", _fold(raw)):
+        return False
+    if terms["qualified"]:
+        flat = _fold(raw)
+        return any(re.search(rf"\b{re.escape(d)}", flat) for d in terms["distinct"] if len(d) >= 3)
+    return True
 
 
 OPENVERSE_API = "https://api.openverse.org/v1/images/"

@@ -1,13 +1,16 @@
 // Inline Markdown of a canvas field (a list item, a callout, a bullet of a slide, a table cell…), drawn the way
 // the exported file draws it: the same rule as office.inline_runs (bold, `code`, a link's label, italic markers
-// dropped). A small model writes « **Habitants** : jardiniers… » in its bullets (live, 28/11/2026): the preview
-// showed the stars, the .docx / .pptx showed bold. Pure, no DOM: tests/js/canvas-inline.test.mjs and
-// tests/test_canvas_inline.py run the same cases (tests/fixtures/canvas_inline.json).
+// dropped, a citation « [2] » as its own run). A small model writes « **Habitants** : jardiniers… » in its
+// bullets (live, 28/11/2026): the preview showed the stars, the .docx / .pptx showed bold. Pure, no DOM:
+// tests/js/canvas-inline.test.mjs and tests/test_canvas_inline.py run the same cases
+// (tests/fixtures/canvas_inline.json).
 
-const INLINE = /(\*\*[^*\n]+\*\*|__[^_\n]+__|`[^`\n]+`|\[[^\]\n]+\]\([^)\s]+\))/;
+// a citation follows a space or a punctuation mark (« Array[2] » is code, « [2](…) » a link)
+const CITE = "(?:\\s|(?<=[.,;:!?»”)]))\\[\\d{1,2}\\](?!\\()";
+const INLINE = new RegExp(`(\\*\\*[^*\\n]+\\*\\*|__[^_\\n]+__|\`[^\`\\n]+\`|\\[[^\\]\\n]+\\]\\([^)\\s]+\\)|${CITE})`);
 const ITALIC = /(?<![\w*])\*(?!\s)([^*\n]+?)\*(?![\w*])/g;
 
-/** [[style, text]] with style in "", "b", "code" (office.inline_runs). */
+/** [[style, text]] with style in "", "b", "code", "cite" (office.inline_runs); a « cite » run is the number. */
 export function inlineRuns(text) {
   const out = [];
   const whole = new RegExp(`^${INLINE.source}$`);
@@ -18,6 +21,8 @@ export function inlineRuns(text) {
       out.push(["b", part.slice(2, -2)]);
     else if (marked && part.startsWith("`"))
       out.push(["code", part.slice(1, -1)]);
+    else if (/^\s?\[\d{1,2}\]$/.test(part))
+      out.push(["cite", part.trim().slice(1, -1)]);
     else if (marked && part.startsWith("["))
       out.push(["", part.slice(1, part.indexOf("]("))]);
     else out.push(["", part.replace(ITALIC, "$1")]);
@@ -31,8 +36,8 @@ export const hasInline = (text) => {
   return INLINE.test(s) || new RegExp(ITALIC.source).test(s);
 };
 
-/** The text without its markers (what a reader sees). */
+/** The text without its markers (what a reader sees); a citation keeps its « [n] ». */
 export const plainText = (text) =>
   inlineRuns(text)
-    .map((r) => r[1])
+    .map((r) => (r[0] === "cite" ? ` [${r[1]}]` : r[1]))
     .join("");

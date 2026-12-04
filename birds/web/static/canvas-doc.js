@@ -38,6 +38,7 @@ export function look(doc) {
 /** The footnotes as numbered on the page (dsl.footnote_order): by first call, then the ones never called. */
 export function footnotes(doc) {
   const defs = new Map((doc?.footnotes || []).map((x) => [String(x.n), x.text || ""]));
+  const urls = new Map((doc?.footnotes || []).map((x) => [String(x.n), x.url || ""]));
   const order = [];
   const scan = (s) => {
     for (const m of String(s || "").matchAll(FOOT))
@@ -50,7 +51,7 @@ export function footnotes(doc) {
       for (const r of p.rows || []) for (const c of r) if (typeof c === "string") scan(c);
     }
   for (const k of defs.keys()) if (!order.includes(k)) order.push(k);
-  return order.map((key, i) => ({ key, n: i + 1, text: defs.get(key) }));
+  return order.map((key, i) => ({ key, n: i + 1, text: defs.get(key), url: urls.get(key) || "" }));
 }
 
 /** Heading numbers and figure numbers, as docx_out.outline gives them: {heads: {bid: "2."}, subs: Map, figs: Map}. */
@@ -151,7 +152,18 @@ export function docView(a, doc, api) {
       h(
         "ol",
         { class: "cv-notes" },
-        notes.map((x) => h("li", { value: String(x.n) }, h("sup", { class: "cv-fn", text: String(x.n) }), " ", x.text)),
+        notes.map((x) =>
+          h(
+            "li",
+            { value: String(x.n) },
+            h("sup", { class: "cv-fn", text: String(x.n) }),
+            " ",
+            x.text,
+            /^https:\/\//.test(x.url || "")
+              ? [" — ", h("a", { class: "cv-note-link", href: x.url, target: "_blank", rel: "noopener noreferrer", text: shortLink(x.url) })]
+              : null,
+          ),
+        ),
       ),
     );
   const front = [];
@@ -227,11 +239,30 @@ function part(doc, b, p, k, { api, num, marks, lk }) {
       caption(n, p.title || b.title || "", p.source ? { credit: p.source, source: p.src?.url || "" } : null),
     );
   }
-  return api.docPart(doc, b, p, k);
+  // key figures, steps, comparison, cards, timeline: their footnote calls as superscript numbers, never « [^1] »
+  const el = api.docPart(doc, b, p, k);
+  if (el) markTextNodes(el, marks);
+  return el;
+}
+
+/** « fr.wikipedia.org/wiki/Boulogne_(rivière) »: decoded, no scheme, cut in the middle. */
+export function shortLink(url, limit = 48) {
+  let s = "";
+  try {
+    const u = new URL(url);
+    s = (u.hostname + decodeURIComponent(u.pathname)).replace(/\/$/, "");
+  } catch {
+    return "";
+  }
+  s = s.replace(/^www\./, "");
+  const c = [...s];
+  return c.length <= limit ? s : `${c.slice(0, limit - 12).join("")}…${c.slice(-11).join("")}`;
 }
 
 function caption(n, text, meta) {
-  const credit = [meta?.credit, meta?.licence].filter(Boolean).join(" · ");
+  const raw = String(meta?.credit || "").split(" — ").map((x) => x.trim()).filter(Boolean);
+  if (meta?.licence && !raw.includes(meta.licence)) raw.push(meta.licence);
+  const credit = raw.join(" · ");
   return h(
     "figcaption",
     { class: "cv-caption" },

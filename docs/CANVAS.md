@@ -760,3 +760,15 @@ chaque tour de code : toute adresse d'image qui ne vient ni de la personne ni d'
 libre du même sujet ou retirée, et la réponse le dit. Documents : une image écrite dans une phrase devient une figure
 cherchée. Les tours de canevas ont un niveau de Mode Réflexion (plancher Faucon quand des étapes sont planifiées,
 Hirondelle sinon). Mesures avant / après : `docs/measures/canvas-media-2026-12-03.md`.
+
+## 16. Présentations et documents : sources, faits, images (04/12/2026)
+
+Audit « la Boulogne (rivière) » : citations en pastilles (une seule source par diapositive : une ligne « Source : … »
+liée dans le pied), diapositive Sources structurée (titre, site · licence, lien court, crédits photos ; jamais
+d'adresse brute), un fait une seule fois dans la présentation, chiffre clé seulement pour un vrai chiffre, garde
+contre l'écho du prompt et des intentions du plan, image ancrée sur l'entité recherchée (homonymes refusés, pas
+d'image plutôt qu'une fausse), crédits courts et liés, étapes / comparaison / cartes dans le document et le .docx,
+vraies notes de bas de page Word avec liens, titre propre à chaque moitié d'une diapositive découpée, chiffres
+calculés depuis les tableaux de la demande permis, texte collé après « à partir de ce texte : » lu comme contenu.
+Banc fixe `scripts/deck_quality_bench.py` (5 cas, `evals/decks/quality_cases.json`) ; mesures avant / après :
+`docs/measures/deck-quality-2026-12-04.md`.

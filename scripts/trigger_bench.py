@@ -1767,6 +1767,34 @@ def sort_right(item) -> bool:
     return chartedit.ascending(words) is asc
 
 
+# a deck or a document made FROM pasted text (audit 04/12/2026): the text after « à partir de ce texte : » is the
+# content, never an edit of the open deliverable nor a module request (router.own_words); real edits stay edits
+PASTED_CONTENT_YES = [
+    "Fais une présentation à partir de ce texte : Le télétravail a progressé de 30 % en 2024. Il faut ajouter des "
+    "outils de visio et modifier l'organisation des réunions.",
+    "Rédige un document à partir de ces notes : ventes T1 120, T2 140 ; ajouter un graphique au rapport du comité",
+    "Crée des diapos à partir de mon brouillon : la météo à Lyon a retardé le chantier, change le planning",
+    "Fais un compte rendu sur la base de ce mail : bonjour, peux-tu ajouter la carte de Paris au dossier ?",
+    "Make a deck from these notes: sales grew 12% in Q2, add a slide about hiring and update the roadmap",
+    "Write a report based on this text: the board wants to replace the logo and change the colors by May",
+]
+PASTED_CONTENT_NO = [
+    "ajoute une diapo sur les outils de visio",
+    "modifie le titre de la diapo 3",
+    "à partir de la diapo 3, mets les points en deux colonnes",
+    "fais un graphique à partir de ces données : 120, 140, 160, 180",
+    "Fais une présentation sur le télétravail",
+    "add a slide about hiring",
+]
+
+
+def pasted_content(q: str) -> bool:
+    from birds.harness import router
+
+    own = router.own_words(q)
+    return own is not None and ":" not in own and len(own) < len(q) // 2
+
+
 if __name__ == "__main__":
     total = [0, 0]
     for args in (
@@ -1949,6 +1977,7 @@ if __name__ == "__main__":
         ("check_task_refusal", TASK_REFUSAL_YES, TASK_REFUSAL_NO, task_refused),
         ("check_translate_only", TRANSLATE_ONLY_YES, TRANSLATE_ONLY_NO, translate_only),
         ("check_sort_order", SORT_YES, [], sort_right),
+        ("canvas_pasted_content", PASTED_CONTENT_YES, PASTED_CONTENT_NO, pasted_content),
         ("person_names", bench_person.SAME, bench_person.DIFFERENT, bench_person.same),
         ("person_privacy", bench_person.PRIVATE_YES, bench_person.PRIVATE_NO, bench_person.private),
         ("person_first_name", bench_person.FIRST_YES, bench_person.FIRST_NO, bench_person.first_vetoed),

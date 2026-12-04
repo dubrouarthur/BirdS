@@ -3,7 +3,8 @@
 Same rules as the page drawn by canvas-doc.js: the template's look (cover page with the template's name, title,
 subtitle, date and author; a table of contents; numbered headings « 1. », « 1.1 »; or a letter), heading levels 1-3,
 callouts by tone (« À retenir », « Attention », « Info »), tables with their header row, figures numbered with their
-caption and credit (« Figure 2 – … · Source : … »), the footnotes as numbered notes at the end, page numbers.
+caption and credit (« Figure 2 – … · Source : … »), the sources cited as real Word footnotes (each one's title, site, licence and link) and listed with their links at
+the end, page numbers.
 ``outline(doc)`` is that shared plan (pure, no Word): the tests compare the .docx with it, and the preview draws the
 same numbers.
 """
@@ -23,9 +24,11 @@ from . import dsl, templates, tokens
 _TEXT_CM = 16.2
 LABELS = {
     "fr": {"key": "À retenir", "ok": "À retenir", "warn": "Attention", "info": "Info", "notes": "Notes",
-           "toc": "Sommaire", "figure": "Figure", "source": "Source", "object": "Objet"},
+           "toc": "Sommaire", "figure": "Figure", "source": "Source", "object": "Objet", "biblio": "Sources",
+           "indicator": "Indicateur", "value": "Valeur"},
     "en": {"key": "Key point", "ok": "Key point", "warn": "Warning", "info": "Note", "notes": "Notes",
-           "toc": "Contents", "figure": "Figure", "source": "Source", "object": "Subject"},
+           "toc": "Contents", "figure": "Figure", "source": "Source", "object": "Subject", "biblio": "Sources",
+           "indicator": "Indicator", "value": "Value"},
 }  # fmt: skip
 _SUP = str.maketrans("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹")
 
@@ -83,23 +86,93 @@ def outline(doc: dict) -> list[dict]:
     return out
 
 
-def _marks(doc: dict) -> dict[str, int]:
-    return {x["key"]: x["n"] for x in dsl.footnote_order(doc)}
+class _Marks(dict):
+    """The footnote numbers by key, and the ones already called in the text (a real Word footnote is called once;
+    a later call of the same note is its number in superscript)."""
+
+    def __init__(self, *a, **kw):
+        super().__init__(*a, **kw)
+        self.called: list[int] = []
+
+
+def _marks(doc: dict) -> _Marks:
+    return _Marks({x["key"]: x["n"] for x in dsl.footnote_order(doc)})
+
+
+def _footnote_call(par, n: int) -> None:
+    """A real Word footnote call (w:footnoteReference): Word numbers it and puts the note under the page."""
+    r, rpr, st, ref = o._w("w:r"), o._w("w:rPr"), o._w("w:vertAlign"), o._w("w:footnoteReference")
+    o._set(st, val="superscript")
+    o._set(ref, id=n)
+    rpr.append(st)
+    r.append(rpr)
+    r.append(ref)
+    par._p.append(r)
 
 
 def _runs(par, text: str, marks: dict[str, int]) -> None:
-    """Inline Markdown (bold, code) with the footnote calls as superscript numbers."""
+    """Inline Markdown (bold, code) with the footnote calls: a real footnote the first time, a superscript number
+    after."""
     pos = 0
     for m in dsl.FOOTNOTE_REF.finditer(text or ""):
         if m.start() > pos:
             o._add_runs(par, text[pos : m.start()])
         n = marks.get(m.group(1))
-        if n is not None:
+        if n is not None and isinstance(marks, _Marks) and n not in marks.called:
+            marks.called.append(n)
+            _footnote_call(par, n)
+        elif n is not None:
             r = par.add_run(str(n))
             r.font.superscript = True
         pos = m.end()
     if pos < len(text or ""):
         o._add_runs(par, text[pos:])
+
+
+_FOOTNOTES_CT = "application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml"
+
+
+def _esc(text: str) -> str:
+    return (str(text or "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;"))
+
+
+def _footnotes_part(d, notes: list[dict], called: list[int]) -> int:
+    """The footnotes.xml part with the notes called in the text: « Title — Site (licence) » and its link (a real
+    hyperlink). Returns how many notes were written."""
+    from docx.opc.constants import RELATIONSHIP_TYPE as RT
+    from docx.opc.packuri import PackURI
+    from docx.opc.part import Part
+
+    by_n = {x["n"]: x for x in notes}
+    want = [n for n in called if n in by_n]
+    if not want:
+        return 0
+    part = Part(PackURI("/word/footnotes.xml"), _FOOTNOTES_CT, b"", d.part.package)
+    ns = ('xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '
+          'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"')  # fmt: skip
+    body = [f"<w:footnotes {ns}>",
+            '<w:footnote w:type="separator" w:id="-1"><w:p><w:pPr><w:spacing w:after="0" w:line="240" '
+            'w:lineRule="auto"/></w:pPr><w:r><w:separator/></w:r></w:p></w:footnote>',
+            '<w:footnote w:type="continuationSeparator" w:id="0"><w:p><w:pPr><w:spacing w:after="0" w:line="240" '
+            'w:lineRule="auto"/></w:pPr><w:r><w:continuationSeparator/></w:r></w:p></w:footnote>']  # fmt: skip
+    small = '<w:rPr><w:sz w:val="18"/></w:rPr>'
+    for n in want:
+        x = by_n[n]
+        link = ""
+        url = str(x.get("url") or "")
+        if url.startswith(("https://", "http://")):
+            rid = part.relate_to(url, RT.HYPERLINK, is_external=True)
+            label = _esc(re.sub(r"^https?://(www\.)?", "", url)[:70])
+            link = (f'<w:r>{small}<w:t xml:space="preserve"> — </w:t></w:r><w:hyperlink r:id="{rid}"><w:r><w:rPr>'
+                    f'<w:color w:val="{C.BLUE}"/><w:sz w:val="18"/><w:u w:val="single"/></w:rPr><w:t>{label}</w:t>'
+                    "</w:r></w:hyperlink>")  # fmt: skip
+        body.append(f'<w:footnote w:id="{n}"><w:p><w:pPr><w:spacing w:after="0"/></w:pPr><w:r><w:rPr>'
+                    '<w:vertAlign w:val="superscript"/><w:sz w:val="18"/></w:rPr><w:footnoteRef/></w:r>'
+                    f'<w:r>{small}<w:t xml:space="preserve"> {_esc(x["text"])}</w:t></w:r>{link}</w:p></w:footnote>')
+    body.append("</w:footnotes>")
+    part._blob = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' + "".join(body)).encode("utf-8")
+    d.part.relate_to(part, RT.FOOTNOTES)
+    return len(want)
 
 
 def _plain_marks(text: str, marks: dict[str, int]) -> str:
@@ -389,13 +462,18 @@ def _build(path, doc: dict, media: dict[str, Media], pal=None) -> dict:
         elif k == "figure":
             stats["figures"] += _figure(d, x, media, lang)
         elif k == "notes":
-            par = d.add_paragraph(LABELS[lang]["notes"], style="Heading 3" if lk["letter"] else "Heading 2")
+            linked = all(it.get("url") for it in x["items"])
+            par = d.add_paragraph(LABELS[lang]["biblio" if linked else "notes"],
+                                  style="Heading 3" if lk["letter"] else "Heading 2")  # fmt: skip
             del par
             for it in x["items"]:
                 par = d.add_paragraph(style="Bird Source")
                 r = par.add_run(str(it["n"]))
                 r.font.superscript = True
                 par.add_run(" " + it["text"])
+                if str(it.get("url") or "").startswith(("https://", "http://")):
+                    par.add_run(" — ")
+                    od.link(par, it["url"], re.sub(r"^https?://(www\.)?", "", it["url"])[:80])
                 stats["notes"] += 1
         else:
             p = x["part"]
@@ -420,11 +498,28 @@ def _build(path, doc: dict, media: dict[str, Media], pal=None) -> dict:
                 if p.get("by"):
                     par.add_run(" — " + p["by"]).italic = True
             elif k == "kpi":
-                rows = [["Indicateur" if lang != "en" else "Indicator", "Valeur" if lang != "en" else "Value"]]
-                rows += [[x2.get("label") or "", " ".join(v for v in (x2.get("value"), x2.get("delta")) if v)]
+                rows = [[LABELS[lang]["indicator"], LABELS[lang]["value"]]]
+                rows += [[_plain_marks(x2.get("label") or "", marks), " ".join(
+                    _plain_marks(v, marks) for v in (x2.get("value"), x2.get("delta")) if v)]
                          for x2 in p.get("items") or []]  # fmt: skip
                 o._table(d, rows)
                 stats["tables"] += 1
+            elif k == "steps":
+                _list(d, {"ordered": True, "items": [f"**{i.get('title')}** : {i.get('text')}" if i.get("text") else
+                                                     f"**{i.get('title')}**" for i in p.get("items") or []]},
+                      marks)  # fmt: skip
+            elif k == "cards":
+                _list(d, {"items": [f"**{i.get('title')}** : {i.get('text')}" if i.get("text") else
+                                    f"**{i.get('title')}**" for i in p.get("items") or []]}, marks)  # fmt: skip
+            elif k == "compare":
+                cols = p.get("columns") or []
+                if cols:
+                    depth = max(len(c.get("items") or []) for c in cols)
+                    rows = [[c.get("title") or "" for c in cols]] + [
+                        [_plain_marks((c.get("items") or [])[r] if r < len(c.get("items") or []) else "", marks)
+                         for c in cols] for r in range(depth)]  # fmt: skip
+                    o._table(d, rows)
+                    stats["tables"] += 1
             elif k == "timeline":
                 _list(d, {"items": [f"**{i.get('when')}** : {i.get('what')}" if i.get("when") else i.get("what", "")
                                     for i in p.get("items") or []]}, marks)  # fmt: skip
@@ -433,6 +528,13 @@ def _build(path, doc: dict, media: dict[str, Media], pal=None) -> dict:
                 par.paragraph_format.left_indent = Cm(0.5)
                 r = par.add_run(p.get("text") or "")
                 r.font.name, r.font.size = "Consolas", Pt(9)
+    notes = dsl.footnote_order(doc)
+    if notes and isinstance(marks, _Marks):
+        stats["footnotes"] = _footnotes_part(d, [{**x, "url": _note_url(doc, x["key"])} for x in notes], marks.called)
     o._finish(d)
     d.save(str(path))
     return stats
+
+
+def _note_url(doc: dict, key: str) -> str:
+    return next((str(x.get("url") or "") for x in doc.get("footnotes") or [] if str(x.get("n")) == key), "")
