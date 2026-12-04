@@ -1048,6 +1048,7 @@ class Run:
     figures: list[list[str]] = field(default_factory=list)  # labelled totals read by the tools ([label, amount])
     reflexion: dict | None = None  # Mode Réflexion (reflexion.py): level, who chose it, budget, checks, summary
     refusal_retry: bool = False  # the final check sent a refusal back once (refusal.py), for the evaluation
+    gather_guard: str = ""  # « repeat » | « public_data » | « replaced »: the answer was sent back (_gather_check)
     privacy: bool = False  # a person's private contact details were asked: nothing looked up (person.py)
     picture_subject: str = ""  # the pictures the harness searched this turn (« une image » after a topic: the router's)
     grounding: dict | None = None  # research before writing (grounding.py): this turn's subject sheet, as counts
@@ -1560,6 +1561,54 @@ class Agent:
             reasons.add("lang")
         return " ".join(parts), reasons
 
+    def _gather_check(self, content: str, ctx: Context, plan, history: list[dict], run: Run, st: dict) -> str:
+        """'' | the one reminder | « replace ». Owner report 04/12/2026: an answer that repeats the previous one
+        almost word for word (turnchecks.repeat_of), or that asks the user for data the web holds (« Ce que je vous
+        demande : dates, épisodes, scores » after a sourced answer, turnchecks.asks_public_data). The words are hints:
+        the reminder sends the model back once with the web tools offered, and the model decides; a second
+        near-identical answer is replaced by one short question (``_no_repeat``), never sent again."""
+        repeated = turnchecks.repeat_of(content, _previous_answer(history))
+        if st.get("sent"):
+            if repeated:
+                run.gather_guard = "replaced"
+                return "replace"
+            return ""
+        needs_web = bool(plan is not None and plan.active and plan.decision.needs_web)
+        can_web = ctx.search is not None and "web_search" in self._allowed()
+        subject = self._conversation_subject(plan, history, run)
+        if repeated:
+            st["sent"] = True
+            run.gather_guard = "repeat"
+            public = can_web and (needs_web or turnchecks.searched_before(history)) and not getattr(run, "privacy", False)
+            act = turnchecks.REPEAT_ACT.format(subject=subject or "the subject of the previous turns") if public else ""
+            return turnchecks.REPEAT_NUDGE.format(act=act)
+        if can_web and not getattr(run, "privacy", False) and turnchecks.asks_public_data(
+                content, ctx.request, history, needs_web):  # fmt: skip
+            st["sent"] = True
+            run.gather_guard = "public_data"
+            return turnchecks.PUBLIC_DATA_NUDGE.format(subject=subject or "the subject of the conversation")
+        return ""
+
+    @staticmethod
+    def _conversation_subject(plan, history, run: Run) -> str:
+        """The subject to search: the router's compile_table subject (grounded in the user's words or the previous
+        turn's server memo), else the one the server reads in the conversation (turnchecks.conversation_subject)."""
+        call = plan.decision.get("compile_table") if plan is not None and plan.active and plan.decision else None
+        if call is not None and call.args.get("subject"):
+            return str(call.args["subject"])
+        return turnchecks.conversation_subject(history, run.lang)
+
+    def _no_repeat(self, ctx: Context, history: list[dict], run: Run) -> str:
+        """One short precise question instead of the same answer again, and the chips Bird can do itself."""
+        lang = "en" if run.lang == "en" else "fr"
+        subject = turnchecks.conversation_subject(history, lang)
+        about = ((f" about « {subject[:80]} »" if lang == "en" else f" sur « {subject[:80]} »") if subject else "")
+        if subject and ctx.search is not None and "web_search" in self._allowed():
+            run.chips = [{"label": "Search the web" if lang == "en" else "Chercher sur le web",
+                          "prompt": (f"Search the web for {subject[:80]} and build the table with its sources" if lang == "en"
+                                     else f"Cherche sur le web {subject[:80]} et fais le tableau avec ses sources")}]  # fmt: skip
+        return turnchecks.NO_REPEAT[lang].format(about=about)
+
     def _review(self, messages, parsed, content: str, run: Run, rinfo: dict, deadline: float) -> str:
         """Chouette and Albatros: the model re-reads its draft once (no tools, not streamed) and answers « OK » or
         the corrected text. A changed answer replaces the one shown; the review never adds a turn to the history."""
@@ -1660,6 +1709,7 @@ class Agent:
         deadline = t0 + cfg.timeout_s
         self._think_chars, self._extra_tokens = None, 0
         choice: reflex.Choice | None = None
+        plan = None  # the router's plan of this turn (a resumed run has none: its checks read no decision)
         if resume is not None:
             st = copy.deepcopy(resume)
             thinking = bool(st["thinking"])
@@ -1944,9 +1994,13 @@ class Agent:
             # summary of a pasted text): a web_search the model still calls gets a short « not needed » result
             # instead of running (live 02/12/2026: 16 needless searches in 52 turns). The tool block stays as it is
             # (prefix cache); a real lookup (a name, a date, a price) is never stopped
+            # « fais pour tous les episodes » after a sourced answer (owner report 04/12/2026): the message names
+            # nothing, the conversation does; a follow-up that leans on a turn that searched is never « self-contained »
+            leans = bool(history) and turnchecks.leans_on_history(req, history) and turnchecks.searched_before(history)
             ctx.web_needless = bool(plan.active and not plan.decision.needs_web and not prefill
                                     and not getattr(cfg, "redo_web", False)  # the person asked for the web (redo.py)
-                                    and not getattr(run, "privacy", False) and turnchecks.self_contained(req, attached))
+                                    and not getattr(run, "privacy", False) and not leans
+                                    and turnchecks.self_contained(req, attached))
             office = plan.decision.get("office") if plan.active else None
             ctx.email_ask = bool(office is not None and office.args.get("kind") == "email")
             # « Traduis en anglais : « Je serai en retard » » with no mail in sight: a draft_email call would show a card
@@ -1959,6 +2013,7 @@ class Agent:
                 ctx.email_ask = False
             nudged, withdrawn, file_nudged = False, set(routed), False
             refusal_nudged = False  # one retry after an answer that refuses what a tool could do (refusal.py)
+            gather_state: dict = {}  # the repeat / public-data check (_gather_check): sent once per turn
             spare = 0  # generations granted past max_steps: the refusal retry's own (and a last answer after it)
             promise_nudged = False
             make_retried = False  # one retry after a make_* call refused by validation, answered in words
@@ -2035,6 +2090,8 @@ class Agent:
                 and ctx.search is not None
                 and (
                     getattr(cfg, "redo_web", False)  # the person asked this version checked on the web (redo.py)
+                    # « tous les épisodes » after a sourced answer: a set of rows on the subject searched (04/12/2026)
+                    or (bool(history) and turnchecks.compile_ask(req, history))
                     or (
                         (plan.decision.needs_web and not plan.decision.get("office"))
                         if plan.active
@@ -2047,6 +2104,15 @@ class Agent:
                 tplan = taskplan.with_search(tplan, run.lang, len(req))
             if taskplan.active(tplan):
                 messages[-1]["content"] += taskplan.note(tplan, run.lang)
+            # ---- a table compiled from public sources, answered by the single agent (no team: API, router off…):
+            # the turn names the conversation's subject and the order to search it (compile_table.NOTE, 04/12/2026)
+            comp = plan.decision.get("compile_table") if plan.active else (
+                router.compile_call(req, history, run.lang) if history and not attached else None)
+            if comp is not None and not prefill and ctx.search is not None and "web_search" in self._allowed():
+                from birds.harness import compile_table
+
+                messages[-1]["content"] += compile_table.note(str(comp.args.get("subject") or ""),
+                                                              str(comp.args.get("rows") or "item"), run.lang)
             # ---- research before writing (grounding.py): a deck or a document about something real gets its
             # subject sheet first (Wikipedia / Wikidata, else one web search), numbered in the turn message; the web
             # tools stay withheld from the model (HARNESS.md: offered them, it searched and never made the file)
@@ -2300,6 +2366,32 @@ class Agent:
                         messages.append({"role": "assistant", "content": parsed["content"],
                                          "reasoning_content": parsed["reasoning"]})  # fmt: skip
                         messages.append({"role": "tool", "content": draft_why})
+                        gen += 1
+                        continue
+                    gather = "" if canvas or run.stop_reason != "answer" or not history else self._gather_check(
+                        content, ctx, plan, history, run, gather_state)
+                    if gather and gather != "replace" and run.gather_guard == "repeat" and not (
+                            gen < cfg.max_steps + spare and time.monotonic() < deadline - 10):  # fmt: skip
+                        gather = "replace"  # no budget left for a retry: the same text is still never sent twice
+                    if gather == "replace":
+                        # the second near-identical answer in a row: never sent again; one short precise question
+                        content = self._no_repeat(ctx, history, run)
+                    elif gather and gen < cfg.max_steps + spare and time.monotonic() < deadline - 10:
+                        # owner report 04/12/2026: « fais pour tous les episodes » answered four times with the same
+                        # « Ce que je vous demande : dates, épisodes, scores » block. The web tools are offered again
+                        # (a false « no web » block is lifted) and the model is sent back once; it still decides
+                        web = {"web_search", "read_page"} & self._allowed()
+                        if ctx.search is not None and web:
+                            withdrawn -= web
+                            routed -= web
+                            ctx.web_needless = False
+                        spare = max(spare, gen + 2 - cfg.max_steps)
+                        refusal_nudged = True  # one retry for the turn: the refusal check does not send it back again
+                        if stream is not None and stream.streamed and hooks.on_reset:
+                            self._reset("check")
+                        messages.append({"role": "assistant", "content": parsed["content"],
+                                         "reasoning_content": parsed["reasoning"]})  # fmt: skip
+                        messages.append({"role": "tool", "content": gather})
                         gen += 1
                         continue
                     if (
@@ -2768,6 +2860,12 @@ class Agent:
             # « cest quoi un maine coon » → « Attention au piège : … n'est pas un animal sauvage »: a premise nobody
             # stated, corrected with invented filler (owner report 02/12/2026); only on a plain question or lookup
             content = turnchecks.drop_invented_caveats(content, ctx.request)
+        if (run.stop_reason == "answer" and content and ctx.search is not None and "web_search" in self._allowed()
+                and turnchecks.asks_public_data(content, ctx.request, history,
+                                                bool(plan is not None and plan.active and plan.decision.needs_web))):  # fmt: skip
+            # « Je peux préparer un tableau … si vous me donnez les dates. » (live 04/12/2026): an offer Bird cannot
+            # keep as worded when it can look the data up itself; the next-step chips offer the search instead
+            content = turnchecks.drop_data_offer(content)
         if run.stop_reason == "confirm":
             run.answer = ""
         elif run.stop_reason == "answer":

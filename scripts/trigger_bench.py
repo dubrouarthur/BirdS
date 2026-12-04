@@ -36,6 +36,7 @@ import bench_canvas_leftovers  # noqa: E402  (moves of another object, picture t
 import bench_canvas_whole  # noqa: E402  (a request about the whole deck or document: pictures, theme)
 import bench_charts  # noqa: E402  (chart type from the data, edits of the chart shown, charts written as text)
 import bench_code_pictures  # noqa: E402  (pictures of an open code page: searched, never invented)
+import bench_compile  # noqa: E402  (« fais pour tous les episodes »: a table compiled from public sources, 04/12/2026)
 import bench_deck_charts  # noqa: E402  (charts in decks and documents: true, sensible, sourced, in every format)
 import bench_doc_followups  # noqa: E402  (a chart, a table or a named section on an open document or deck)
 import bench_draw  # noqa: E402  (Bird's drawings: illustrations, scenes, logo sketches; edits of the drawing shown)
@@ -1963,6 +1964,13 @@ if __name__ == "__main__":
         # the name asked or none; a private individual's home, phone and email are never looked up; first names
         # alone are not cards; follow-ups stay on the person
         # the harness's own checks (birds/harness/turnchecks.py, harness pass 02/12/2026)
+        # a table compiled from public sources (scripts/bench_compile.py, owner report 04/12/2026): a set of rows
+        # asked right after a turn that searched gets the compile_table hint on the conversation's subject and the
+        # web; the same words after the user's own data, a card or a draft get none
+        ("compile", bench_compile.COMPILE_YES, bench_compile.COMPILE_NO, bench_compile.started, bench_compile.touched),
+        ("compile_web", bench_compile.WEB_LIFTED, bench_compile.WEB_KEPT_NEEDLESS, bench_compile.web_lifted),
+        ("compile_repeat", bench_compile.REPEAT_YES, bench_compile.REPEAT_NO, bench_compile.repeat),
+        ("compile_asks_public", bench_compile.ASKS_PUBLIC_YES, bench_compile.ASKS_PUBLIC_NO, bench_compile.asks_public),
         ("check_promise", PROMISE_YES, PROMISE_NO, promise_fires),
         ("check_chart_capability", [], CHART_CAPABILITY_NO, chart_ask),
         ("check_web_needless", WEB_NEEDLESS_YES, WEB_NEEDLESS_NO, web_needless),

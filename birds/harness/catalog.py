@@ -458,6 +458,23 @@ MODULES += (
     ),
 )  # fmt: skip
 
+# ---- a table compiled from public sources (birds/harness/compile_table.py, owner report 04/12/2026): « fais pour
+# tous les episodes » after a sourced answer on a TV show's audiences. The team searches per row (episode, date, item),
+# reads the pages and keeps each row with its quote and source; a cell not found says so. The subject is the
+# conversation's (grounded in the user's words or the previous turn's server memo, router.ground), never invented.
+MODULES += (
+    Module(
+        "compile_table", HINT, "compile",
+        "tableau de données publiques, une ligne par épisode, date ou élément",
+        "a table of public data, one row per episode, date or item",
+        {"subject": Arg("str", True, fr="sujet à chercher", en="subject to search"),
+         "rows": Arg("enum", choices=("episode", "date", "item"), fr="lignes", en="rows", soft=True)},
+        (("audiences de chaque épisode de Star Academy", {"subject": "audiences Star Academy", "rows": "episode"}),
+         ("prix du gazole mois par mois en 2025", {"subject": "prix du gazole 2025", "rows": "date"}),
+         ("results of every Ligue 1 matchday this season", {"subject": "Ligue 1 results", "rows": "date"})),
+    ),
+)  # fmt: skip
+
 BY_NAME = {m.name: m for m in MODULES}
 
 # research before writing (birds/harness/grounding.py): the tools a deck or a document's research may call, by the

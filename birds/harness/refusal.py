@@ -175,12 +175,27 @@ def about_web(text: str) -> bool:
     return bool(_WEB.search(text or ""))
 
 
+# « Je ne peux pas produire le tableau sans les données » (owner report 04/12/2026, after a sourced answer): a table
+# refused for want of data the web holds. A hint only, and never when the table is of the user's own matter (« un
+# tableau de mes ventes »: asking for their figures or their file is the right answer)
+_TABLE_REFUSAL = re.compile(
+    rf"\b{_CANT}{_MAKE}\s+(?:(?:de|des|un|une|le|la|les|ce|cet|cette|a|an|the|any)\s+|d['’]\s*)?(?:\w+\s+){{0,2}}?"
+    r"(?:tableaux?|tables?|r[ée]capitulatifs?|récaps?)\b",
+    re.I,
+)
+_OWN_MATTER = re.compile(r"\b(?:mes|mon|ma|nos|notre|vos|votre|my|our|your)\s+\w+|\b(?:ce|cet|cette|ces)\s+(?:fichier|"
+                         r"document|tableau|donn[ée]es|chiffres)\b|\b(?:this|these)\s+(?:file|data|figures)\b",
+                         re.I)  # fmt: skip
+
+
 def refuses(text: str, request: str = "") -> bool:
     """The answer reads like a refusal of something a tool can do, or of a tool-free task (a hint for the final
     check). A decline that gives a safety or legal reason is never one."""
     text = text or ""
     if _PRINCIPLED.search(text):
         return False
+    if _TABLE_REFUSAL.search(text) and not _OWN_MATTER.search(request or ""):
+        return True
     return bool(REFUSAL.search(text) or (_GENERIC.search(text) and tool_free(request)))
 
 

@@ -379,3 +379,218 @@ def translate_only(request: str, history: list[dict] | None = None) -> bool:
         return False
     recent = " ".join(str(m.get("content") or "") + " " + str(m.get("memo") or "") for m in (history or [])[-2:])
     return not _MAIL_WORD.search(recent)
+
+
+# ---------------------------------------------------------------- a follow-up on the conversation's subject
+# Owner report 04/12/2026 (« on a un gros souci »): after a sourced answer on the Star Academy 2026 audiences, « fais
+# pour tous les episodes » was judged on its own words (no name, no date: « self-contained »), the web was refused,
+# and Bird answered four times the same « Ce que je vous demande : dates, épisodes, scores » block, each time asking
+# the user for public data it could search. These are HINTS: the router's ``needs_web`` and the model stay the
+# deciders; they only lift a false « no web » block, and say when an answer repeats itself or asks for searchable data.
+
+_BACK = re.compile(
+    r"\b(?:tou(?:s|tes)\s+les\b|chaque\b|chacun\w*|le\s+reste\b|les\s+autres\b|(?:les|des)\s+suivant\w*|pareil\b|"
+    r"idem\b|de\s+m[êe]me\b|la\s+m[êe]me\s+chose|fai[st]?[- ](?:le|la|les|en|pareil)\b|refai[st]\w*|continue\w*|"
+    r"poursui[st]\w*|compl[èe]te\w*|toute\s+la\s+(?:saison|s[ée]rie|liste|p[ée]riode|ann[ée]e)|"
+    r"tout\s+le\s+(?:reste|tableau|mois|championnat)|et\s+pour\b|pour\s+(?:tous|toutes|chaque)\b|vas[- ]y\b|"
+    r"go\s+ahead|every\b|each\b|all\s+(?:the|of\s+the|episodes|weeks|months|matchdays|days)\b|the\s+rest\b|"
+    r"the\s+others\b|same\s+for\b|do\s+(?:it|that|the\s+same)\b|keep\s+going|complete\s+(?:it|the)\b|and\s+for\b|"
+    r"for\s+(?:all|every|each)\b|par\s+(?:[ée]pisode|semaine|mois|jour|journ[ée]e|ann[ée]e|prime|match|course|"
+    r"[ée]tape)\b|(?P<unit>mois|semaine|jour|ann[ée]e|month|week|day|year)\s+(?:par|by|after)\s+(?P=unit)\b|"
+    r"^\W*(?:(?:fais|fait|dresse|pr[ée]pare|donne)[- ]?(?:moi\s+)?)?(?:un|le|ton)\s+tableau\b)",
+    re.I,
+)
+# a SET of rows asked (« tous les épisodes », « chaque semaine », « toute la saison », « par mois », « pareil pour
+# 2024 »): what makes a follow-up a table to compile, not a rewording (« fais-le en anglais »)
+_SET = re.compile(
+    r"\b(?:tou(?:s|tes)\s+les\b|chaque\b|pour\s+(?:tous|toutes)\b|le\s+reste\b|les\s+autres\b|(?:les|des)\s+suivant\w*|"
+    r"toute\s+la\s+(?:saison|s[ée]rie|liste|p[ée]riode|ann[ée]e)|tout\s+le\s+(?:championnat|mois|reste)|"
+    r"par\s+(?:[ée]pisode|semaine|mois|jour|journ[ée]e|ann[ée]e|prime|match|course|[ée]tape)|"
+    r"(?:pareil|idem|same)\s+(?:pour|for)\s+\S+|tableau|r[ée]cap\w*|every\b|each\b|all\s+(?:the|of\s+the)\b|"
+    r"the\s+rest\b|the\s+others\b|for\s+(?:all|every|each)\b|per\s+(?:episode|week|month|day|year|matchday)|"
+    r"(?P<unit>mois|semaine|jour|ann[ée]e|month|week|day|year)\s+(?:par|by|after)\s+(?P=unit)\b)",
+    re.I,
+)
+_TOOL_MEMO = re.compile(r"\b(?:web_search|read_page|lookup_entity|get_statistics)\b|(?:Mémo de ce tour|Memo of this "
+                        r"turn) — [^\]]*\b(?:sources|résultats de recherche|search results) : ")  # fmt: skip
+
+
+def _last_assistants(history: list[dict] | None, n: int = 3) -> list[str]:
+    out = []
+    for m in reversed(history or []):
+        if m.get("role") == "assistant":
+            out.append(str(m.get("content") or "") + "\n" + str(m.get("memo") or ""))
+            if len(out) >= n:
+                break
+    return out
+
+
+def searched_before(history: list[dict] | None) -> bool:
+    """One of the last three answers searched the web or read pages (its server memo says so: « web_search « … » »,
+    « sources : [1] … »). The model's own prose is never read for this."""
+    return any(_TOOL_MEMO.search(t) for t in _last_assistants(history))
+
+
+def leans_on_history(request: str, history: list[dict] | None) -> bool:
+    """« fais pour tous les episodes », « et pour chaque semaine ? », « pareil pour 2024 », « continue »: a short
+    message that points back at the conversation (a quantifier or an anaphora), right after an answer."""
+    t = " ".join(str(request or "").split())
+    if not t or not any(m.get("role") == "assistant" for m in history or []):
+        return False
+    return len(t.split()) <= 16 and bool(_BACK.search(t))
+
+
+def compile_ask(request: str, history: list[dict] | None) -> bool:
+    """The follow-up asks for a set of rows on the subject the conversation searched (« tous les épisodes » after a
+    sourced answer on a TV show's audiences): a table to compile from public sources. Never after the user's own data
+    (a pasted table, a drafted mail, a card): those turns searched nothing."""
+    return leans_on_history(request, history) and bool(_SET.search(request or "")) and searched_before(history)
+
+
+_MEMO_TAIL = re.compile(r"\[(?:Mémo de ce tour|Memo of this turn) — .*$", re.S)
+_QUERY = re.compile(r"web_search « ([^»]{3,80}) »")
+
+
+def conversation_subject(history: list[dict] | None, lang: str = "fr") -> str:
+    """The subject the conversation searched, built by the SERVER: the last user request that carried a real subject
+    (a name, a quoted word or a year), else the last web query of the memo. Never the model's prose (its offers
+    included: « Je peux préparer un tableau … » pasted back carries no subject). '' when none."""
+    for m in reversed(history or []):
+        if m.get("role") != "user":
+            continue
+        t = " ".join(re.sub(r"\[(?:Fichier joint|Attached file)[^\]]*\]", " ", str(m.get("content") or "")).split())
+        if not t or len(t) > 400 or re.match(r"(?i)je\s+peux\b|i\s+can\b", t):
+            continue
+        if _names(t) or re.search(r"«[^»]{3,}»|\b(?:19|20)\d\d\b", t):
+            return t[:160]
+    for text in _last_assistants(history):
+        q = _QUERY.findall(text)
+        if q:
+            return q[-1][:120]
+    return ""
+
+
+def web_memo(history: list[dict] | None) -> str:
+    """The last searches and source sites of the conversation, from the server's memo: « recherches : « … » ; sources :
+    puremedias.com, … ». '' when the conversation searched nothing."""
+    from birds.harness.history import memo_sources
+
+    queries, sites = [], []
+    for text in _last_assistants(history):
+        for q in _QUERY.findall(text):
+            if q not in queries:
+                queries.append(q)
+        for s in memo_sources(text):
+            host = re.sub(r"^www\.", "", re.sub(r"^https?://([^/]+).*$", r"\1", s["url"]))
+            if host not in sites:
+                sites.append(host)
+    parts = []
+    if queries:
+        parts.append("recherches : " + " ; ".join(f"« {q} »" for q in queries[:2]))
+    if sites:
+        parts.append("sources : " + ", ".join(sites[:3]))
+    return " ; ".join(parts)
+
+
+# ---------------------------------------------------------------- an answer that asks for public data
+
+_ASKS_DATA = re.compile(
+    r"\bsi\s+vous\s+me\s+(?:les\s+)?(?:donnez|fournissez|communiquez|transmettez|envoyez|indiquez|pr[ée]cisez|"
+    r"collez)\b|\bsi\s+tu\s+me\s+(?:les\s+)?(?:donnes|fournis|envoies|indiques|colles)\b|"
+    r"\bce\s+que\s+je\s+vous\s+demande\b|\bce\s+qu['’]il\s+me\s+faut\s*:|"
+    r"\b(?:donnez|envoyez|fournissez|communiquez|indiquez|collez)[- ]moi\s+(?:les|la|le|vos|des)\s+(?:dates?|chiffres|"
+    r"donn[ée]es|scores?|liste|valeurs?|r[ée]sultats|audiences?|num[ée]ros?|[ée]pisodes?)\b|"
+    r"\bje\s+ne\s+(?:peux|pourrai)\s+pas\s+(?:\S+\s+){0,5}sans\s+(?:les\s+|vos\s+|ces\s+)?(?:donn[ée]es|chiffres|"
+    r"dates|informations|valeurs|scores)\b|"
+    r"\bif\s+you\s+(?:give|send|provide|share|paste)\s+me\b|\b(?:send|give|provide)\s+me\s+(?:the|your)\s+"
+    r"(?:dates|figures|data|numbers|list|values|scores)\b|\bi\s+(?:can(?:no|['’])t|cannot)\s+(?:\S+\s+){0,5}without\s+"
+    r"(?:the\s+|your\s+)?(?:data|figures|dates|numbers)\b",
+    re.I,
+)
+# the user's own matter (« mes ventes », « notre budget », « my sales »): asking for it is right
+_OWN = re.compile(r"\b(?:mes|mon|ma|nos|notre|my|our)\s+\w+", re.I)
+
+
+def asks_user_data(content: str) -> bool:
+    """« Je ne peux pas produire le tableau sans les données. Ce que je vous demande : … », « si vous me donnez les
+    dates »: the answer asks the user for data instead of looking it up. « Quelle période voulez-vous couvrir ? »
+    alone is a clarifying question, never this."""
+    return bool(_ASKS_DATA.search(content or ""))
+
+
+def asks_public_data(content: str, request: str, history: list[dict] | None, needs_web: bool = False) -> bool:
+    """The answer asks the user for data the web holds: it asks for data (``asks_user_data``), the subject is public
+    (the router said the web is needed, or the conversation searched it) and the request is not about the user's own
+    matter (« fais un tableau de mes ventes » must still ask, or ask for the file)."""
+    if not asks_user_data(content) or _OWN.search(request or ""):
+        return False
+    if any(_OWN.search(str(m.get("content") or "")) for m in (history or [])[-2:] if m.get("role") == "user"):
+        return False
+    return bool(needs_web or searched_before(history))
+
+
+_OFFER_SENT = re.compile(r"[^.!?\n]*(?:\bsi\s+vous\s+me\s+(?:les\s+)?(?:donnez|fournissez|communiquez|transmettez|"
+                         r"envoyez|indiquez)\b|\bif\s+you\s+(?:give|send|provide|share)\s+me\b)[^.!?\n]*[.!?]?",
+                         re.I)  # fmt: skip
+
+
+def drop_data_offer(content: str) -> str:
+    """The answer without its closing offers conditioned on the user's data (« Je peux préparer un tableau … si vous
+    me donnez les dates. »), when Bird could look the data up itself: such an offer is one Bird cannot keep as
+    worded. Only the last paragraph is touched; an answer left almost empty is returned as it was."""
+    text = (content or "").rstrip()
+    head, sep, last = text.rpartition("\n\n")
+    tail = last if sep else text
+    new_tail = _OFFER_SENT.sub("", tail).strip()
+    if new_tail == tail.strip():
+        return content
+    out = (head + ("\n\n" + new_tail if new_tail else "")) if sep else new_tail
+    return out if len(out.strip()) >= 20 else content
+
+
+# ---------------------------------------------------------------- the same answer twice
+
+
+def _answer_text(text: str) -> str:
+    from birds.harness import crew_checks as cc
+
+    return cc.fold(_MEMO_TAIL.sub("", str(text or "")))
+
+
+def repeat_of(content: str, previous: str) -> bool:
+    """The answer is (almost) the previous assistant answer again: 6-word shingles (crew_checks.near_duplicate,
+    Jaccard ≥ 0.8), or a short answer ≥ 90 % the same. Live 04/12/2026: the same « Ce que je vous demande » block
+    sent four times in a row."""
+    from difflib import SequenceMatcher
+
+    from birds.harness import crew_checks as cc
+
+    a, b = _answer_text(content), _answer_text(previous)
+    if len(a) < 60 or len(b) < 60:
+        return False
+    if a == b or cc.near_duplicate(a, b, 0.8):
+        return True
+    return len(a.split()) < 60 and SequenceMatcher(None, a, b, autojunk=False).ratio() >= 0.9
+
+
+REPEAT_NUDGE = (
+    "The user asked again, and your answer repeats your previous answer almost word for word. Never send the same "
+    "answer twice. {act}Only if the request is truly ambiguous, ask ONE short precise question instead (one line)."
+)
+REPEAT_ACT = (
+    "Act now with your tools: search the conversation's subject ({subject}) with web_search (one query per date, "
+    "week or item when a list is asked), read the best pages with read_page, and build what was asked from the "
+    "results, each figure with its source [n], « non trouvé » for what you could not find. "
+)
+PUBLIC_DATA_NUDGE = (
+    "Your answer asks the user for data that is public and can be searched ({subject}). Do not ask for it: search it "
+    "now with web_search (one query per date, week or item when needed), read the best pages with read_page, then "
+    "build the answer from the results: for a table, one row per item with its source [n], « non trouvé » for a "
+    "missing cell, and say how many items you found. Never write an example row with made-up values."
+)
+NO_REPEAT = {
+    "fr": "Je ne vais pas vous renvoyer la même réponse. Pour avancer, dites-moi en une ligne ce que je dois chercher"
+    "{about} : la période, ou les éléments à couvrir ?",
+    "en": "I won't send you the same answer again. To move forward, tell me in one line what I should look up"
+    "{about}: the period, or the items to cover?",
+}
