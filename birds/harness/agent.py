@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import inspect
 import json
+import logging
 import re
 import threading
 import time
@@ -30,6 +31,7 @@ from birds.harness import (
     router,
     turnchecks,
 )
+from birds.harness import figures as figcheck
 from birds.harness import plan as taskplan
 from birds.harness import reflexion as reflex
 from birds.harness.config import Config, Context
@@ -2477,6 +2479,44 @@ class Agent:
                             gen += 1
                             continue
                         rinfo["rounds"] = lvl.checks  # all right: no more rounds
+                    if (
+                        lvl is not None
+                        and lvl.key in figcheck.REPAIR_LEVELS
+                        and figcheck.repair_enabled()
+                        and run.stop_reason == "answer"
+                        and getattr(cfg, "canvas_sink", None) is None
+                        and "figures" not in rinfo
+                        and not rinfo.get("corrected")  # one corrective round per turn: never a second one after it
+                        and not content.rstrip().endswith("?")
+                        and gen < cfg.max_steps - 1
+                        and deadline - time.monotonic() > 15
+                    ):
+                        # « Zéro chiffre inventé » (figures.py), Faucon and above, behind its own flag
+                        # (BIRD_FIGURES_REPAIR, off until measured live): a figure of the answer found in no tool
+                        # result, file, card or calculation of this turn goes back to the model once, to be written
+                        # as in its result, computed with a tool, or taken out; what is still unmatched after that is
+                        # marked « non vérifié » on the page, never shown as verified. A check never costs the turn.
+                        why = ""
+                        try:
+                            evidence = figcheck.evidence_of(messages, run.steps, ctx.widgets, (), run.lang)
+                            report = figcheck.reconcile(content, evidence, run.lang) \
+                                if figcheck.repair_evidence(evidence) else {"checked": 0, "unverified": 0, "items": []}
+                            rinfo["figures"] = {"checked": report["checked"], "unverified": report["unverified"]}
+                            why = figcheck.repair_nudge(report, run.lang)
+                        except Exception:  # noqa: BLE001
+                            logging.getLogger("bird.figures").exception("figure repair check failed")
+                            rinfo["figures"] = {"checked": 0, "unverified": 0, "error": True}
+                        if why:
+                            rinfo["figures"]["sent_back"] = figcheck.unmatched(report)
+                            if stream is not None and stream.streamed and hooks.on_reset:
+                                self._reset("check")
+                            messages.append(
+                                {"role": "assistant", "content": parsed["content"],
+                                 "reasoning_content": parsed["reasoning"]}
+                            )  # fmt: skip
+                            messages.append({"role": "tool", "content": why})
+                            gen += 1
+                            continue
                     if (
                         lvl is not None
                         and lvl.review

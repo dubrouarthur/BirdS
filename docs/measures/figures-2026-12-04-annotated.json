@@ -1,0 +1,27 @@
+{
+ "set": "evals/figures/annotated.py (v1)",
+ "scenarios": 40,
+ "answers": 155,
+ "figures_annotated": 403,
+ "by_label": {
+  "f": 260,
+  "c": 61,
+  "k": 4,
+  "x": 78
+ },
+ "precision": 1.0,
+ "precision_found": 1.0,
+ "precision_computed": 1.0,
+ "recall": 0.9408,
+ "recall_found": 0.9962,
+ "recall_computed": 0.7049,
+ "caught": 1.0,
+ "unmatched": 0.2453,
+ "false_alarm": 0.0561,
+ "known_ok": 0.25,
+ "extraction_missed": 1,
+ "extraction_noise": 23,
+ "wrong_green": [],
+ "gate": 0.98,
+ "passes_gate": true
+}

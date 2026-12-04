@@ -1597,3 +1597,115 @@ Mesures hors ligne sur un jeu fixe de 46 demandes (`docs/measures/drawing-v2-202
 - styles appliqués : 0 / 5 → 5 / 5 ;
 - `trigger_bench` : 14 145 / 14 145.
 
+
+## 24. « Zéro chiffre inventé » : chaque chiffre de la réponse relu dans les résultats (04/12/2026)
+
+Chaque chiffre d'une réponse est retrouvé, recalculé ou signalé. Le module `birds/harness/figures.py` est
+déterministe et n'appelle aucun modèle. Il extrait les nombres, pourcentages, montants, quantités, dates et heures,
+en formats français et anglais. Il les rapproche ensuite des résultats du tour : calculatrice, tableaux analysés,
+fichiers lus (avec la page), résultats d'outils (avec la source et la licence de la fiche), le message de la
+personne et ses messages précédents.
+
+**Statuts.**
+
+| statut | quand | couleur |
+| --- | --- | --- |
+| **retrouvé** | la valeur est dans un résultat, arrondi toléré (une demi-unité du dernier chiffre écrit, plus large après « environ ») | vert |
+| **calculé** | une valeur simple refaite par Bird à partir des nombres d'**un même** résultat : différence ou somme de deux nombres, part d'un total, variation en %, écart en points, taux appliqué sur une ligne de taux (TVA, remise), total d'une colonne ; ou écart de deux chiffres retrouvés dans la même phrase ; ou calcul « a × b = c » écrit dans la réponse, juste, **dont chaque donnée est retrouvée**. La formule est affichée. | vert |
+| **repère historique** | une **année seule**, vieille d'au moins deux ans, dans une phrase d'histoire publique (révolution, loi, guerre, traité, inauguration…) | gris, trait plein fin |
+| **non vérifié** | tout le reste, y compris une date complète ou une année sur une entreprise, un contrat, un document de la personne ; un calcul juste sur des données non retrouvées est dit « calcul juste, données non vérifiées » | ambre, tirets, jamais vert |
+
+Garde-fous contre les faux verts (revue du 04/12/2026) :
+
+- **Hasard mesuré.** Une valeur n'est dite calculée que si le hasard l'explique mal : on compte les valeurs
+  dérivables du résultat qui tombent près d'elle (bande de ±50 %) et on en déduit le nombre attendu de coïncidences
+  dans la fenêtre d'arrondi. Plus la réponse lie la valeur à ses opérandes, plus ce nombre peut être grand : seul
+  ≤ 0,003 (opérandes écrits ensemble) ; mot du sujet en commun ≤ 0,06 ; sujet propre de chaque opérande nommé ≤ 0,35 ;
+  un opérande cité dans la même phrase et retrouvé ≤ 1,5. Au-delà, jamais : 40 lignes d'un tableau s'additionnent
+  en n'importe quoi. Seuls comptent les mots qui distinguent les lignes (« Facture 12 », présent partout, ne lie rien).
+- **Jamais entre deux résultats.** Les paires viennent d'un même résultat ; un taux ne s'applique qu'à un montant de
+  la même phrase.
+- **Le message de la personne** ne confirme un chiffre que s'il parle du même sujet (« je gagne 3 200 € » ne confirme
+  pas « votre retraite sera de 3 200 € ») ou si la réponse en reprend un autre chiffre dans la même phrase.
+- **Années.** Un nombre de 1500 à 2099 n'est une année qu'avec un contexte d'année (« en », « depuis », « exercice »,
+  « de 2020 à 2024 », « (2019) », en-tête de tableau) ; sinon « 1800 exposants » ou « 1650 par mois » restent des
+  nombres vérifiés comme tels.
+- **Durées.** « 3 h », « 2h de pause » sont des durées, pas des heures ; une heure demande un contexte (« à 14 h »,
+  « de 9 h à 18 h »).
+- un arrondi court exige un mot du sujet en commun ; un chiffre à un seul chiffre significatif n'est jamais
+  « arrondi » ; pas de somme de températures, de pourcentages ou de vitesses ; un identifiant n'est jamais un
+  opérande ; un « % » n'est jamais le « 13 » de « Ligne 13 ».
+- **Titre de page.** L'origine d'une page lue s'affiche « domaine — titre », jamais le seul titre de la page.
+
+**Bornes de temps.** Extraction linéaire (carte de positions), résultats lus sur leurs 40 000 premiers caractères,
+2 000 chiffres par texte, 300 chiffres par réponse, 60 opérandes par résultat, index des valeurs (recherche
+dichotomique), budget de 1,5 s : au-delà, le rapport dit combien de chiffres il a laissés (`omitted`, `partial`).
+Mesuré : fichier de 5 000 lignes et réponse de 300 chiffres 24 s → 0,8 s ; CSV collé de 88 ko 8,6 s → < 1 s ;
+200 ko de chiffres 52 s → 0,2 s. Un nombre de plus de 24 chiffres est ignoré (jamais d'`OverflowError`).
+
+**API publique**, réutilisable par le module FEC :
+
+- `extract(text, lang)` ;
+- `reconcile(text, evidence, lang, today=)` ;
+- `Evidence` ;
+- `evidence_of(messages, steps, widgets, sources, lang)` ;
+- `check(...)`, qui renvoie le rapport porté par l'événement `answer` sous `figures` ;
+- `unmatched`, `repair_nudge`.
+
+**Interface** (`figures.js`, `figures-data.js`, styles dans `agents.css`, à côté de la carte de l'équipe, textes FR/EN dans `answers-i18n.js`) :
+
+- **Soulignement.** Chaque chiffre est souligné de la couleur **et** du style de son statut (pointillé retrouvé ou
+  calculé, trait plein fin repère historique, tirets non vérifié). Les années retrouvées ne sont pas soulignées
+  (encombrement), la carte les liste. Chaque chiffre est posé sur l'occurrence lue par le serveur (`start`) : le
+  « 1500 » d'un loyer, pas celui de « l'article 1500 » qui le précède.
+- **Clavier.** Un seul arrêt de tabulation pour les chiffres d'une réponse, les flèches passent de l'un à l'autre.
+- **Origine.** Entrée ou un toucher ouvre l'origine : statut, résultat, page du fichier, ligne citée, formule, lien
+  de la source, licence. Au clavier, l'origine prend le focus (lue par le lecteur d'écran) et décrit le chiffre
+  (`aria-describedby`) ; Échap la ferme et rend le focus au chiffre.
+- **Carte « Vérifications faites ».** Elle affiche le badge « 8/10 chiffres retrouvés », les chiffres à vérifier en
+  premier, et, sous la carte même fermée, trois suites quand un chiffre n'est pas vérifié : sourcer, recalculer,
+  réponse sans eux. Une réponse longue liste ses 80 premiers chiffres et dit combien elle en laisse.
+- **Ce qui est affiché.** Tout vient du rapport du serveur, rien du texte du modèle.
+
+**Tour de réparation**, seulement en Faucon, Chouette et Albatros, **derrière son propre drapeau, coupé par défaut**
+(`BIRD_FIGURES_REPAIR=on`) tant qu'il n'est pas mesuré en réel (longueur des réponses, chiffres retirés à tort) :
+
+- Après la vérification du Mode Réflexion, si des chiffres ne sont retrouvés nulle part, le brouillon repart une
+  fois au modèle. Le message nomme ces chiffres et demande de les recopier depuis leur résultat, de les calculer avec
+  `run_python` ou de les retirer.
+- Pas de réparation après une correction de Réflexion, ni sur une question, ni au-delà du budget du niveau, ni quand
+  le tour n'a que les mots de la personne (aucun résultat d'outil, fichier, fiche ou tableau calculé).
+- La note de données ajoutée au message par le harnais (tableau analysé) compte comme « tableau », comme la fiche de
+  données de l'événement `answer` : le tour de réparation et la carte jugent un chiffre de la même façon.
+- Une erreur de la vérification ne coûte jamais le tour (elle est journalisée, la réparation est sautée).
+- Colibri et Hirondelle ne réparent jamais : ils affichent seulement le rapport.
+
+**Mesures.** Jeu fixe de 155 réponses et 403 chiffres annotés, plus deux jeux de contrôle. Détail dans
+`docs/measures/figures-2026-12-04.md`.
+
+| mesure | avant (contrôle exact) | v1 | après la revue |
+| --- | --- | --- | --- |
+| précision | 98,56 % | 100 % | **100 %** |
+| rappel | 63,86 % | 94,39 % | **94,08 %** |
+| non rapprochés | 47,06 % | 23,39 % | **24,53 %** |
+| inventés attrapés | 96,15 % | 98,72 % | **100 %** |
+| faux verts, jeu adverse (1 189 chiffres inventés à côté de 10 à 80 valeurs) | — | 8,41 % | **0,08 %** |
+
+- **Seuils de lancement atteints** (précision ≥ 98 % sur les jeux annotés, faux verts ≤ 1 % sur le jeu adverse) : le
+  module est actif par défaut, et `BIRD_FIGURES=off` le coupe.
+
+**Limites connues.** Ces cas ne sont pas reconnus et restent « non vérifié » :
+
+- produits et divisions par un facteur absent des résultats (× 24 mois, moitié) ;
+- écarts entre dates ;
+- calculs en deux étapes ;
+- durées et petits entiers sans unité (moins de 13), qui ne sont pas extraits.
+
+Commandes :
+
+```
+.venv/bin/python scripts/figures_eval.py [--set annotated|holdout|holdout2|adversarial] [--before] [-v] [--json …]
+.venv/bin/python -m pytest -q tests/test_figures.py
+node --test tests/js/figures.test.mjs
+node tests/e2e/figures.spec.js
+```

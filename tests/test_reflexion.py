@@ -285,7 +285,9 @@ def test_a_looping_reasoning_is_closed_not_thrown_away(tmp_path):
     assert run.answer == "Le total est 240 €."
 
 
-def test_chouette_reviews_its_draft_without_streaming_ok(tmp_path):
+def test_chouette_reviews_its_draft_without_streaming_ok(tmp_path, monkeypatch):
+    # the figure repair turn is off by default (BIRD_FIGURES_REPAIR); Chouette with both the repair and the review is
+    # tested in tests/test_figures.py (test_chouette_repairs_then_reviews)
     shown = []
     from birds.harness.agent import Hooks
 

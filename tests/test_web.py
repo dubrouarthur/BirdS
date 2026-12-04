@@ -844,6 +844,10 @@ def test_static_payload_budget():
     # cp1252 attachments read as text in attach.js): measured 3329498
     # its review (04/12/2026: banners for unreadable lines and closing entries, an earlier year named as such, a UTF-8
     # file with one stray byte kept as UTF-8 in attach.js): measured 3332603
+    # « Zéro chiffre inventé » (04/12/2026: each figure of an answer underlined with its origin, the « Vérifications
+    # faites » card for one answer: figures.js, figures-data.js, agents.css, answers-i18n.js): measured 3316976
+    # its review (04/12/2026: each mark placed on the server's occurrence, « Repère historique », popover focus,
+    # next steps under the closed card, omitted count, arith note): measured 3321820
     assert total < BUDGET_PLACEHOLDER, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)

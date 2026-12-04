@@ -1,0 +1,27 @@
+{
+ "set": "evals/figures/holdout.py (v1)",
+ "scenarios": 12,
+ "answers": 42,
+ "figures_annotated": 97,
+ "by_label": {
+  "f": 59,
+  "c": 12,
+  "k": 2,
+  "x": 24
+ },
+ "precision": 1.0,
+ "precision_found": 1.0,
+ "precision_computed": 1.0,
+ "recall": 0.9296,
+ "recall_found": 0.9831,
+ "recall_computed": 0.6667,
+ "caught": 1.0,
+ "unmatched": 0.3204,
+ "false_alarm": 0.0704,
+ "known_ok": 0.0,
+ "extraction_missed": 0,
+ "extraction_noise": 6,
+ "wrong_green": [],
+ "gate": 0.98,
+ "passes_gate": true
+}

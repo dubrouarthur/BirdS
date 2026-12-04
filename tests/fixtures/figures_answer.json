@@ -1,0 +1,571 @@
+{
+ "title": "Prix et devis",
+ "today": "2026-12-04",
+ "turns": [
+  {
+   "role": "user",
+   "content": "Quel est le prix de l'immobilier à Nantes ?"
+  },
+  {
+   "role": "assistant",
+   "id": "figfix0",
+   "status": "done",
+   "mode": "server",
+   "thinking": true,
+   "reflexion": "auto",
+   "flight": {
+    "level": "faucon",
+    "auto": true
+   },
+   "files": [],
+   "error": null,
+   "confirm": null,
+   "feedback": null,
+   "reasoning": "",
+   "counted": true,
+   "ts": 1795870196655,
+   "steps": [
+    {
+     "type": "step",
+     "index": 0,
+     "tool": "get_statistics",
+     "arguments": {
+      "query": "prix immobilier Nantes"
+     },
+     "status": "done",
+     "summary": "Prix médians DVF, Nantes",
+     "seconds": 0.2,
+     "flags": [],
+     "repairs": [],
+     "info": {},
+     "code": null,
+     "preview": ""
+    }
+   ],
+   "answer": {
+    "content": "À Nantes, le prix médian des appartements est de **3 412 €/m²** en 2025, en baisse de 4,4 % sur un an (3 568 €/m² en 2024).\n\n- **Ventes** : 4 186 appartements vendus en 2025.\n- **Maisons** : 3 905 €/m², soit 493 € de plus au mètre carré que les appartements.",
+    "sources": [],
+    "draft_email": null,
+    "stop_reason": "answer",
+    "memo": "",
+    "images": [],
+    "charts": [],
+    "web_images": [],
+    "code_checks": [],
+    "widgets": [],
+    "fallback": "",
+    "canvas": null,
+    "reflexion": null,
+    "figures": {
+     "total": 9,
+     "found": 7,
+     "computed": 2,
+     "known": 0,
+     "unverified": 0,
+     "checked": 9,
+     "omitted": 0,
+     "partial": false,
+     "items": [
+      {
+       "raw": "3 412 €",
+       "start": 51,
+       "end": 58,
+       "kind": "amount",
+       "status": "found",
+       "origin": "tool",
+       "label": "Statistiques publiques",
+       "tool": "get_statistics",
+       "source": {
+        "label": "DVF — DGFiP",
+        "url": "https://www.data.gouv.fr/fr/datasets/demandes-de-valeurs-foncieres/"
+       },
+       "license": {
+        "label": "Licence Ouverte 2.0"
+       },
+       "line": "Nantes (44109) — appartements, 2025 : prix médian 3 412 €/m² ; 2024 : 3 568 €/m². Nombre de ventes 2025 : 4 186. Maisons, 2025 : prix médian 3 905 …"
+      },
+      {
+       "raw": "2025",
+       "start": 67,
+       "end": 71,
+       "kind": "year",
+       "status": "found",
+       "origin": "tool",
+       "label": "Statistiques publiques",
+       "tool": "get_statistics",
+       "source": {
+        "label": "DVF — DGFiP",
+        "url": "https://www.data.gouv.fr/fr/datasets/demandes-de-valeurs-foncieres/"
+       },
+       "license": {
+        "label": "Licence Ouverte 2.0"
+       },
+       "line": "Nantes (44109) — appartements, 2025 : prix médian 3 412 €/m² ; 2024 : 3 568 €/m². Nombre de ventes 2025 : 4 186. Maisons, 202 …"
+      },
+      {
+       "raw": "4,4 %",
+       "start": 86,
+       "end": 91,
+       "kind": "percent",
+       "status": "computed",
+       "formula": "(3 412 − 3 568) / 3 568 = -4,37 %",
+       "origin": "tool",
+       "label": "Statistiques publiques",
+       "tool": "get_statistics",
+       "source": {
+        "label": "DVF — DGFiP",
+        "url": "https://www.data.gouv.fr/fr/datasets/demandes-de-valeurs-foncieres/"
+       },
+       "license": {
+        "label": "Licence Ouverte 2.0"
+       }
+      },
+      {
+       "raw": "3 568 €",
+       "start": 103,
+       "end": 110,
+       "kind": "amount",
+       "status": "found",
+       "origin": "tool",
+       "label": "Statistiques publiques",
+       "tool": "get_statistics",
+       "source": {
+        "label": "DVF — DGFiP",
+        "url": "https://www.data.gouv.fr/fr/datasets/demandes-de-valeurs-foncieres/"
+       },
+       "license": {
+        "label": "Licence Ouverte 2.0"
+       },
+       "line": "Nantes (44109) — appartements, 2025 : prix médian 3 412 €/m² ; 2024 : 3 568 €/m². Nombre de ventes 2025 : 4 186. Maisons, 2025 : prix médian 3 905 €/m²."
+      },
+      {
+       "raw": "2024",
+       "start": 117,
+       "end": 121,
+       "kind": "year",
+       "status": "found",
+       "origin": "tool",
+       "label": "Statistiques publiques",
+       "tool": "get_statistics",
+       "source": {
+        "label": "DVF — DGFiP",
+        "url": "https://www.data.gouv.fr/fr/datasets/demandes-de-valeurs-foncieres/"
+       },
+       "license": {
+        "label": "Licence Ouverte 2.0"
+       },
+       "line": "Nantes (44109) — appartements, 2025 : prix médian 3 412 €/m² ; 2024 : 3 568 €/m². Nombre de ventes 2025 : 4 186. Maisons, 2025 : prix médian 3 905 €/m²."
+      },
+      {
+       "raw": "4 186",
+       "start": 140,
+       "end": 145,
+       "kind": "number",
+       "status": "found",
+       "origin": "tool",
+       "label": "Statistiques publiques",
+       "tool": "get_statistics",
+       "source": {
+        "label": "DVF — DGFiP",
+        "url": "https://www.data.gouv.fr/fr/datasets/demandes-de-valeurs-foncieres/"
+       },
+       "license": {
+        "label": "Licence Ouverte 2.0"
+       },
+       "line": "… appartements, 2025 : prix médian 3 412 €/m² ; 2024 : 3 568 €/m². Nombre de ventes 2025 : 4 186. Maisons, 2025 : prix médian 3 905 €/m²."
+      },
+      {
+       "raw": "2025",
+       "start": 169,
+       "end": 173,
+       "kind": "year",
+       "status": "found",
+       "origin": "tool",
+       "label": "Statistiques publiques",
+       "tool": "get_statistics",
+       "source": {
+        "label": "DVF — DGFiP",
+        "url": "https://www.data.gouv.fr/fr/datasets/demandes-de-valeurs-foncieres/"
+       },
+       "license": {
+        "label": "Licence Ouverte 2.0"
+       },
+       "line": "Nantes (44109) — appartements, 2025 : prix médian 3 412 €/m² ; 2024 : 3 568 €/m². Nombre de ventes 2025 : 4 186. Maisons, 202 …"
+      },
+      {
+       "raw": "3 905 €",
+       "start": 191,
+       "end": 198,
+       "kind": "amount",
+       "status": "found",
+       "origin": "tool",
+       "label": "Statistiques publiques",
+       "tool": "get_statistics",
+       "source": {
+        "label": "DVF — DGFiP",
+        "url": "https://www.data.gouv.fr/fr/datasets/demandes-de-valeurs-foncieres/"
+       },
+       "license": {
+        "label": "Licence Ouverte 2.0"
+       },
+       "line": "… 412 €/m² ; 2024 : 3 568 €/m². Nombre de ventes 2025 : 4 186. Maisons, 2025 : prix médian 3 905 €/m²."
+      },
+      {
+       "raw": "493 €",
+       "start": 208,
+       "end": 213,
+       "kind": "amount",
+       "status": "computed",
+       "formula": "3 905 − 3 412 = 493",
+       "origin": "tool",
+       "label": "Statistiques publiques",
+       "tool": "get_statistics",
+       "source": {
+        "label": "DVF — DGFiP",
+        "url": "https://www.data.gouv.fr/fr/datasets/demandes-de-valeurs-foncieres/"
+       },
+       "license": {
+        "label": "Licence Ouverte 2.0"
+       }
+      }
+     ],
+     "v": 1
+    }
+   },
+   "_evidence": [
+    {
+     "origin": "tool",
+     "label": "Statistiques publiques",
+     "tool": "get_statistics",
+     "text": "Nantes (44109) — appartements, 2025 : prix médian 3 412 €/m² ; 2024 : 3 568 €/m². Nombre de ventes 2025 : 4 186. Maisons, 2025 : prix médian 3 905 €/m².",
+     "source": {
+      "label": "DVF — DGFiP",
+      "url": "https://www.data.gouv.fr/fr/datasets/demandes-de-valeurs-foncieres/"
+     },
+     "license": {
+      "label": "Licence Ouverte 2.0"
+     }
+    }
+   ],
+   "_lang": "fr"
+  },
+  {
+   "role": "user",
+   "content": "Compare ces deux devis de cuisine."
+  },
+  {
+   "role": "assistant",
+   "id": "figfix1",
+   "status": "done",
+   "mode": "server",
+   "thinking": true,
+   "reflexion": "auto",
+   "flight": {
+    "level": "faucon",
+    "auto": true
+   },
+   "files": [],
+   "error": null,
+   "confirm": null,
+   "feedback": null,
+   "reasoning": "",
+   "counted": true,
+   "ts": 1795870196656,
+   "steps": [
+    {
+     "type": "step",
+     "index": 0,
+     "tool": "read_file",
+     "arguments": {
+      "path": "devis-A.pdf"
+     },
+     "status": "done",
+     "summary": "2 pages lues",
+     "seconds": 0.2,
+     "flags": [],
+     "repairs": [],
+     "info": {},
+     "code": null,
+     "preview": ""
+    },
+    {
+     "type": "step",
+     "index": 1,
+     "tool": "read_file",
+     "arguments": {
+      "path": "devis-B.pdf"
+     },
+     "status": "done",
+     "summary": "1 page lue",
+     "seconds": 0.2,
+     "flags": [],
+     "repairs": [],
+     "info": {},
+     "code": null,
+     "preview": ""
+    }
+   ],
+   "answer": {
+    "content": "Le **devis B** est le moins cher : **3 950 € HT**, contre 4 280 € HT pour le devis A, soit 330 € d'écart.\n\n| Devis | HT | TTC |\n| --- | --- | --- |\n| A — Atelier Loire | 4 280 € | 5 136 € |\n| B — Menuiserie Brière | 3 950 € | 4 740 € |\n\nAttention : le devis B ne comprend pas la pose, comptez environ 600 € de plus. Le devis A annonce une livraison le 15 janvier 2027 ; l'atelier existe depuis 1998.",
+    "sources": [],
+    "draft_email": null,
+    "stop_reason": "answer",
+    "memo": "",
+    "images": [],
+    "charts": [],
+    "web_images": [],
+    "code_checks": [],
+    "widgets": [],
+    "fallback": "",
+    "canvas": null,
+    "reflexion": null,
+    "figures": {
+     "total": 10,
+     "found": 7,
+     "computed": 1,
+     "known": 0,
+     "unverified": 2,
+     "checked": 10,
+     "omitted": 0,
+     "partial": false,
+     "items": [
+      {
+       "raw": "3 950 €",
+       "start": 37,
+       "end": 44,
+       "kind": "amount",
+       "status": "found",
+       "origin": "file",
+       "label": "devis-B.pdf",
+       "tool": "read_file",
+       "line": "Total HT : 3 950,00 €",
+       "page": 1
+      },
+      {
+       "raw": "4 280 €",
+       "start": 58,
+       "end": 65,
+       "kind": "amount",
+       "status": "found",
+       "origin": "file",
+       "label": "devis-A.pdf",
+       "tool": "read_file",
+       "line": "Total HT : 4 280,00 €",
+       "page": 2
+      },
+      {
+       "raw": "330 €",
+       "start": 91,
+       "end": 96,
+       "kind": "amount",
+       "status": "computed",
+       "formula": "4 280 − 3 950 = 330",
+       "origin": "file",
+       "tool": "read_file",
+       "label": "devis-B.pdf + devis-A.pdf"
+      },
+      {
+       "raw": "4 280 €",
+       "start": 170,
+       "end": 177,
+       "kind": "amount",
+       "status": "found",
+       "origin": "file",
+       "label": "devis-A.pdf",
+       "tool": "read_file",
+       "line": "Total HT : 4 280,00 €",
+       "page": 2
+      },
+      {
+       "raw": "5 136 €",
+       "start": 180,
+       "end": 187,
+       "kind": "amount",
+       "status": "found",
+       "origin": "file",
+       "label": "devis-A.pdf",
+       "tool": "read_file",
+       "line": "Total TTC : 5 136,00 €",
+       "page": 2
+      },
+      {
+       "raw": "3 950 €",
+       "start": 216,
+       "end": 223,
+       "kind": "amount",
+       "status": "found",
+       "origin": "file",
+       "label": "devis-B.pdf",
+       "tool": "read_file",
+       "line": "Total HT : 3 950,00 €",
+       "page": 1
+      },
+      {
+       "raw": "4 740 €",
+       "start": 226,
+       "end": 233,
+       "kind": "amount",
+       "status": "found",
+       "origin": "file",
+       "label": "devis-B.pdf",
+       "tool": "read_file",
+       "line": "Total TTC : 4 740,00 €",
+       "page": 1
+      },
+      {
+       "raw": "600 €",
+       "start": 301,
+       "end": 306,
+       "kind": "amount",
+       "status": "unverified"
+      },
+      {
+       "raw": "15 janvier 2027",
+       "start": 352,
+       "end": 367,
+       "kind": "date",
+       "status": "found",
+       "origin": "file",
+       "label": "devis-A.pdf",
+       "tool": "read_file",
+       "line": "Livraison prévue : 15/01/2027",
+       "page": 2
+      },
+      {
+       "raw": "1998",
+       "start": 394,
+       "end": 398,
+       "kind": "year",
+       "status": "unverified"
+      }
+     ],
+     "v": 1
+    }
+   },
+   "_evidence": [
+    {
+     "origin": "file",
+     "label": "devis-A.pdf",
+     "tool": "read_file",
+     "text": "[page 1]\nCuisine Atelier Loire — devis n° 2026-118\n[page 2]\nTotal HT : 4 280,00 €\nTVA 20 % : 856,00 €\nTotal TTC : 5 136,00 €\nLivraison prévue : 15/01/2027"
+    },
+    {
+     "origin": "file",
+     "label": "devis-B.pdf",
+     "tool": "read_file",
+     "text": "[page 1]\nMenuiserie Brière — devis 4471\nTotal HT : 3 950,00 €\nTVA 20 % : 790,00 €\nTotal TTC : 4 740,00 €\nPose non comprise."
+    }
+   ],
+   "_lang": "fr"
+  },
+  {
+   "role": "user",
+   "content": "What does the lease say about the rent?"
+  },
+  {
+   "role": "assistant",
+   "id": "figfix2",
+   "status": "done",
+   "mode": "server",
+   "thinking": true,
+   "reflexion": "auto",
+   "flight": {
+    "level": "faucon",
+    "auto": true
+   },
+   "files": [],
+   "error": null,
+   "confirm": null,
+   "feedback": null,
+   "reasoning": "",
+   "counted": true,
+   "ts": 1795870196657,
+   "steps": [
+    {
+     "type": "step",
+     "index": 0,
+     "tool": "read_file",
+     "arguments": {
+      "path": "lease.pdf"
+     },
+     "status": "done",
+     "summary": "1 page read",
+     "seconds": 0.2,
+     "flags": [],
+     "repairs": [],
+     "info": {},
+     "code": null,
+     "preview": ""
+    }
+   ],
+   "answer": {
+    "content": "Section 1500 of the housing code does not apply here. The monthly rent is 1500 and the security deposit 3000, as in the lease; utilities add about 120 a month.",
+    "sources": [],
+    "draft_email": null,
+    "stop_reason": "answer",
+    "memo": "",
+    "images": [],
+    "charts": [],
+    "web_images": [],
+    "code_checks": [],
+    "widgets": [],
+    "fallback": "",
+    "canvas": null,
+    "reflexion": null,
+    "figures": {
+     "total": 3,
+     "found": 2,
+     "computed": 0,
+     "known": 0,
+     "unverified": 1,
+     "checked": 3,
+     "omitted": 0,
+     "partial": false,
+     "items": [
+      {
+       "raw": "1500",
+       "start": 74,
+       "end": 78,
+       "kind": "number",
+       "status": "found",
+       "origin": "file",
+       "label": "lease.pdf",
+       "tool": "read_file",
+       "line": "Monthly rent: 1500",
+       "page": 1
+      },
+      {
+       "raw": "3000",
+       "start": 104,
+       "end": 108,
+       "kind": "number",
+       "status": "found",
+       "origin": "file",
+       "label": "lease.pdf",
+       "tool": "read_file",
+       "line": "Security deposit: 3000",
+       "page": 1
+      },
+      {
+       "raw": "120",
+       "start": 147,
+       "end": 150,
+       "kind": "number",
+       "status": "unverified"
+      }
+     ],
+     "v": 1
+    }
+   },
+   "_evidence": [
+    {
+     "origin": "file",
+     "label": "lease.pdf",
+     "tool": "read_file",
+     "text": "[page 1]\nResidential lease — Flat 4B\nMonthly rent: 1500\nSecurity deposit: 3000\nTerm: 12 months from 01/02/2027"
+    }
+   ],
+   "_lang": "en"
+  }
+ ]
+}
