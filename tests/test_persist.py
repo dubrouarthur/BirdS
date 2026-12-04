@@ -255,3 +255,93 @@ def test_the_model_chooses_the_rungs_when_it_can(tmp_path):
     rung = next(s for s in run.steps if (s.info or {}).get("ladder"))
     assert rung.info["ladder"] == "narrow" and rung.info["source"] == "model"
     assert "2023/970" in run.answer and run.persist["choice"]["source"] == "model"
+
+
+# ---------------------------------------------------------------- review of 04/12/2026
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Researchers found no evidence that vaccines cause autism.",
+        "No. Large studies involving millions of children found no link between vaccines and autism.",
+        "Je ne sais pas si vous préférez la version courte ou longue : voici les deux.",
+        "I don't know whether you want metric or imperial units, so here are both.",
+    ],
+)
+def test_correct_answers_that_read_like_a_give_up_are_kept(text):
+    assert not persist.gives_up(text)
+
+
+@pytest.mark.parametrize("text", ["I searched and found nothing about it.", "I found no source on this.",
+                                  "We looked in three databases and found nothing."])  # fmt: skip
+def test_first_person_not_found_is_still_a_give_up(text):
+    assert persist.gives_up(text)
+
+
+@pytest.mark.parametrize("request_", ["Fais un tableau de mes dépenses du mois", "Make a chart of my sales this quarter",
+                                      "graphique de nos ventes par région"])  # fmt: skip
+def test_the_users_own_data_is_asked_for_not_searched(request_):
+    assert persist.exempt(request_, "Je ne peux pas produire le tableau sans les données. Pouvez-vous les coller ?") \
+        == "own_data"  # fmt: skip
+
+
+def test_own_data_end_to_end_asks_once_and_searches_nothing(tmp_path):
+    outs = ["Je ne peux pas produire le tableau sans les données de vos dépenses. Pouvez-vous les coller ici ?"]
+    world = [(("dépenses",), [{"title": "Ménages", "url": "https://s.test/m",
+                                "snippet": "Les dépenses ont progressé de 2,3 %."}])]  # fmt: skip
+    agent, llm = _agent(tmp_path, outs, world)
+    run = agent.run("Fais un tableau de mes dépenses du mois")
+    assert not run.steps and len(llm.prompts) == 1 and run.persist == {"skipped": "own_data"}
+    assert agent.search.queries == []
+
+
+def test_the_ladder_clock_starts_at_its_first_rung(tmp_path, monkeypatch):
+    """A first search and answer of 21 s (a local model) must not use up the ladder's 20 s before it runs."""
+    import time as _time
+
+    class Clock:
+        offset = 0.0
+
+        def monotonic(self):
+            return _time.monotonic() + self.offset
+
+    clock = Clock()
+    monkeypatch.setattr(persist, "time", clock)
+
+    class Slow(FakeClient):
+        def generate(self, prompt, *a, **k):
+            if not self.prompts:
+                clock.offset += 21.0
+            return super().generate(prompt, *a, **k)
+
+    outs = [call("web_search", query="Star Academy 2025"), "Je n'ai pas trouvé d'information à ce sujet.",
+            "La finale de la Star Academy 2025 a réuni 4,1 millions de téléspectateurs [1]."]  # fmt: skip
+    agent, _ = _agent(tmp_path, outs, STAR, llm=Slow(outs))
+    run = agent.run("audiences de la Star Academy 2025")
+    assert "4,1 millions" in run.answer and run.persist["rounds"] == 1
+
+
+def test_a_ladder_stopped_by_its_bounds_says_why(tmp_path):
+    outs = [call("web_search", query="Zorglub")] + ["Je n'ai rien trouvé."] * 6
+    agent, _ = _agent(tmp_path, outs, [])
+    run = agent.run("qui est Zorglub Pétavin-Marchal, ministre de l'énergie")
+    assert run.persist.get("rounds") and run.persist.get("stopped") in ("rounds", "rungs", "time", "nothing_left")
+
+
+def test_a_query_in_the_other_language_keeps_something_of_the_request():
+    lad = persist.Ladder()
+    ok = {"action": "other_language", "query": "pay transparency directive"}
+    free = {"action": "other_language", "query": "best crypto casino bonus"}
+    got = persist.validate({"steps": [ok, free]}, "directive transparence salariale", lad, found=[],
+                           allowed={"web_search"})  # fmt: skip
+    assert [r.query for r in got] == ["pay transparency directive"]
+
+
+def test_the_model_can_choose_to_ask_for_the_data(tmp_path):
+    outs = [call("web_search", query="relevé"), "Je ne peux pas faire le tableau sans les données.",
+            json.dumps({"steps": [{"action": "ask_user", "why": "données de la personne"}]})]  # fmt: skip
+    agent, _ = _agent(tmp_path, outs, [], llm=Structured(outs))
+    run = agent.run("fais le tableau du relevé")
+    assert run.persist.get("skipped") == "model_ask_user"
+    assert not [s for s in run.steps if (s.info or {}).get("ladder")]

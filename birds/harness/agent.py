@@ -1260,11 +1260,11 @@ class Agent:
         if not why and content.rstrip().endswith("?") and retrieved >= 2 and not ladder.rounds:
             why = "asked"  # two lookups already, and the answer asks its one precise question (« Vouliez-vous dire »)
         if why:
-            if not ladder.rounds:
-                run.persist = {"skipped": why}
+            run.persist = {"skipped": why} if not ladder.rounds else {**run.persist, "stopped": why}
             return []
         for t, kind in persist.tried_from(run.steps):
             ladder.mark(t, kind)
+        ladder.start()  # its own clock starts here, never at the start of the turn
         rungs = persist.choose(self.llm, self.tok, ctx.request, content, ladder, steps=run.steps,
                                found=list(ctx.found), allowed=tools, lang=run.lang,
                                said=str(getattr(ctx, "said", "") or ""), deadline=deadline)  # fmt: skip
@@ -1272,8 +1272,11 @@ class Agent:
             run.usage.append({**ladder.choice["usage"], "kind": "persist"})
         pairs = persist.calls(rungs, tools)
         if not pairs:
-            if not ladder.rounds:
-                run.persist = {"skipped": "nothing_left", "choice": dict(ladder.choice)}
+            # the model chose to ask its one question or to answer as it is (``ask_user`` / ``answer``): kept
+            chose = next((r.action for r in rungs if r.action in ("ask_user", "answer")), "")
+            why = f"model_{chose}" if chose else "nothing_left"
+            run.persist = ({"skipped": why, "choice": dict(ladder.choice)} if not ladder.rounds
+                           else {**run.persist, "stopped": why})  # fmt: skip
             return []
         persist.record(ladder, rungs)
         ladder.rounds += 1
@@ -1282,6 +1285,15 @@ class Agent:
             logging.getLogger("bird.persist").info(json.dumps({"event": "persist_fallback", "why": ladder.choice.get("why"),
                                  "actions": [r.action for r in rungs]}))  # fmt: skip
         return pairs
+
+    @staticmethod
+    def _ladder_stopped(ladder, run: Run) -> bool:
+        """The ladder's bounds are reached (rounds, rungs, its own time): the give-up is delivered as it is, and
+        ``run.persist`` says why (never a silent stop)."""
+        why = ladder.stop_reason()
+        if why:
+            run.persist = {**(run.persist or {}), "stopped": why}
+        return bool(why)
 
     @staticmethod
     def _no_file(content: str, run: Run, ctx) -> str:
@@ -2354,10 +2366,8 @@ class Agent:
                         run.stop_reason == "answer"
                         and not refusal_nudged
                         and not canvas
-                        and ladder.rounds < persist.MAX_ROUNDS
-                        and ladder.room() > 0
-                        and ladder.left() > 0
                         and persist.gives_up(content)
+                        and not self._ladder_stopped(ladder, run)
                     ):
                         # « je n'ai rien trouvé », « je ne peux pas produire le tableau sans les données » (live
                         # 04/12/2026, after one weak search or none): before it reaches the user, the harness tries

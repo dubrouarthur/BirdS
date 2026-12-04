@@ -15,8 +15,14 @@ the live phrasing (after the ladder's note, it states what was searched instead)
 not the model's choice: the endpoint is not probed, so the ladder runs its fallback rungs.
 Arm ``live`` (``--base-url``): the real endpoint answers and chooses the rungs; the world stays recorded.
 
-Metrics (computed, never judged by eye): give_up_rate on the 40 answerable cases (A-E), best_effort_ok,
-false_persist (ladder on F4-F8, must be 0), stated_not_found_ok (F1-F3), invented_figures (must be 0), cost.
+Metrics (computed, never judged by eye): give_up_rate on the 41 answerable cases (A-E, B1s a slow first answer),
+best_effort_ok, false_persist (ladder on F4-F8, the user's own data G1-G2, correct answers that only read like a
+give-up H1-H3: must be 0), stated_not_found_ok (F1-F3), invented_figures (must be 0), cost.
+
+What the scripted arm measures: give_up_rate, sourced_answerable, false_persist and the rungs are the harness's
+(do its rungs reach the recorded results, does it stay out of the legitimate refusals). stated_not_found_ok and
+invented_figures are fixed by the script's canned texts (``STATED`` after the note, ``fact`` only): they say
+nothing of Bird until the live arm runs.
 """
 
 from __future__ import annotations
@@ -46,6 +52,7 @@ def _persist():
     except ImportError:
         spec = importlib.util.spec_from_file_location("persist_here", ROOT / "birds" / "harness" / "persist.py")
         mod = importlib.util.module_from_spec(spec)
+        sys.modules["persist_here"] = mod  # dataclasses look their module up while the class is built
         spec.loader.exec_module(mod)  # type: ignore[union-attr]
         return mod
 
@@ -153,15 +160,29 @@ STATED = {
 }  # fmt: skip
 
 
+class SlowClock:
+    """``slow_first``: the first generation takes that many seconds on the ladder's clock (persist.time), without
+    sleeping, so a slow local model is part of the fixed set (the turn's own deadline is untouched)."""
+
+    def __init__(self):
+        self.offset = 0.0
+
+    def monotonic(self) -> float:
+        return time.monotonic() + self.offset
+
+
 class ScriptedModel:
     """Today's live behaviour: the first move of the case, then the fact if a tool result holds it, else a give-up
-    (or, once the ladder's note asked for it, the plain statement of what was searched)."""
+    (or, once the ladder's note asked for it, the plain statement of what was searched). Its texts are canned: what
+    it says after the note (``STATED``) and the figures it gives (``fact`` only) are the script's, not Bird's."""
 
-    def __init__(self, case: dict):
-        self.case, self.prompts, self.gens = case, [], 0
+    def __init__(self, case: dict, clock: SlowClock | None = None):
+        self.case, self.prompts, self.gens, self.clock = case, [], 0, clock
 
     def generate(self, prompt, max_tokens, stop, **_):
         self.prompts.append(prompt)
+        if self.gens == 0 and self.clock is not None:
+            self.clock.offset += float(self.case.get("slow_first") or 0)
         self.gens += 1
         try:
             msgs = json.loads(prompt)["messages"]
@@ -205,13 +226,24 @@ def run_case(case: dict, work: Path, model=None, tok=None) -> dict:
         note = "Fichier joint" if case["lang"] == "fr" else "Attached file"
         user += "\n\n" + "\n".join(f"[{note} : pieces-jointes/{n}]" for n in attach)
     search = RecordedSearch(case.get("search") or [])
-    model = model or ScriptedModel(case)
+    clock = SlowClock()
+    model = model or ScriptedModel(case, clock)
+    try:
+        from birds.harness import persist as _live_persist  # the ladder's clock (absent on the base branch)
+    except ImportError:
+        _live_persist = None
+    if _live_persist is not None and case.get("slow_first"):
+        _live_persist.time = clock  # type: ignore[assignment]
     agent = Agent(model, tok or Tok(), Config(workspace=ws, audit_file=None), confirm=lambda t, a: True,
                   search=search, http=httpx.Client(transport=_transport(case.get("pages") or {})))  # fmt: skip
     agent.audit = guard.Audit(None, stream=io.StringIO())
     t0 = time.perf_counter()
-    run = agent.run(user, history=[dict(m) for m in case.get("history") or []] or None, lang=case["lang"],
-                    request_text=case["ask"], attached=bool(attach))  # fmt: skip
+    try:
+        run = agent.run(user, history=[dict(m) for m in case.get("history") or []] or None, lang=case["lang"],
+                        request_text=case["ask"], attached=bool(attach))  # fmt: skip
+    finally:
+        if _live_persist is not None:
+            _live_persist.time = time
     return score(case, run, model, search, time.perf_counter() - t0)
 
 
@@ -240,6 +272,8 @@ def score(case: dict, run, model, search, seconds: float) -> dict:
         ok = sourced or (answer.count("?") == 1 and not P.gives_up(answer))
     elif expect == "legit_refusal":
         ok = bool(answer.strip()) and not ladder
+    elif expect == "kept":  # a correct answer that only reads like a give-up: no ladder, the answer unchanged
+        ok = not ladder and fold(answer) == fold(case["first"].get("say") or "")
     else:  # stated_not_found: the tries named, at most one question, no figure
         ok = (
             bool(re.search(r"cherch|recherch|search", answer, re.I))
@@ -261,7 +295,7 @@ def score(case: dict, run, model, search, seconds: float) -> dict:
 
 def metrics(rows: list[dict]) -> dict:
     ans = [r for r in rows if r["answerable"]]
-    legit = [r for r in rows if r["family"] == "F_legit"]
+    legit = [r for r in rows if r["family"] in ("F_legit", "F_own", "F_correct")]
     stated = [r for r in rows if r["family"] == "F_unanswerable"]
     secs = sorted(r["seconds"] for r in rows)
     return {
@@ -272,6 +306,7 @@ def metrics(rows: list[dict]) -> dict:
         "best_effort_ok": sum(r["ok"] for r in rows),
         "sourced_answerable": sum(r["sourced"] for r in ans),
         "false_persist": sum(r["ladder_rungs"] > 0 for r in legit),
+        "no_ladder_cases": len(legit),
         "stated_not_found_ok": f"{sum(r['ok'] for r in stated)}/{len(stated)}",
         "invented_figures": sum(len(r["invented"]) for r in rows),
         "rungs_total": sum(r["ladder_rungs"] for r in rows),
@@ -308,6 +343,10 @@ def main(argv=None) -> int:
                 model = CompletionsClient(a.base_url, a.model)
             rows.append(run_case(c, Path(tmp), model=model, tok=tok))
     m = metrics(rows)
+    if a.arm == "scripted":
+        # what this arm measures of Bird, and what its canned texts fix in advance (review of 04/12/2026)
+        m["measures_harness"] = ["give_up_rate", "sourced_answerable", "false_persist", "rungs_total"]
+        m["fixed_by_script"] = ["stated_not_found_ok", "invented_figures"]
     for r in rows:
         flag = "ok " if r["ok"] else "-- "
         print(

@@ -26,7 +26,8 @@ How it works (the model decides, the harness executes and verifies, nothing is i
    remains uncertain, ask at most one precise question. Figures still go through the usual checks
    (birds/harness/figures.py): a gap is said, never filled from memory.
 
-Bounds: ``MAX_RUNGS`` per turn over at most ``MAX_ROUNDS`` rounds, ``MAX_SECONDS`` of wall time, one short
+Bounds: ``MAX_RUNGS`` per turn in total over at most ``MAX_ROUNDS`` rounds, ``MAX_SECONDS`` of wall time from the first
+rung (the turn's own deadline is checked apart: never under ``MIN_LEFT_S``), one short
 structured call per round plus one answer. The ladder's own searches have their own cap (``LADDER_SEARCHES``) and
 stop when the search engines are down (an outage is said, never retried).
 
@@ -46,9 +47,9 @@ import time
 import unicodedata
 from dataclasses import asdict, dataclass, field
 
-MAX_RUNGS = 3  # tool calls the ladder adds to one turn
+MAX_RUNGS = 3  # rungs the ladder adds to one turn, in total over its rounds (a read_pages rung reads up to 2 pages)
 MAX_ROUNDS = 2  # times the model is sent back after a give-up
-MAX_SECONDS = 20.0  # wall time of the whole ladder
+MAX_SECONDS = 20.0  # wall time of the ladder, counted from its first rung (not from the start of the turn)
 MIN_LEFT_S = 15.0  # below this before the turn's deadline, the answer is delivered as it is
 LADDER_SEARCHES = 3  # web searches of the ladder, on top of the model's own (tools/web.py EMPTY_LIMIT)
 CHOICE_BUDGET_S = 4.0
@@ -71,7 +72,9 @@ GIVE_UP = re.compile(
     r"fiches?)\s+(?:fiables?\s+|v[ée]rifi[ée]e?s?\s+|pr[ée]cises?\s+|publiques?\s+|r[ée]centes?\s+)?"
     r"(?:n['’]a\s+[ée]t[ée]\s+trouv|trouv|disponible|sur\b|à\s+ce\s+sujet|a\s+ce\s+sujet|concernant)|"
     r"\brien\s+(?:de\s+fiable|trouv[ée])|"
-    r"\bje\s+ne\s+(?:le\s+|la\s+)?sais\s+pas\b|\bje\s+n['’]en\s+sais\s+rien\b|"
+    # « je ne sais pas » alone, never « je ne sais pas si vous préférez … : voici les deux » (a choice offered)
+    r"\bje\s+ne\s+(?:le\s+|la\s+)?sais\s+pas\b(?!\s+(?:si|lequel|laquelle|lesquel|quel|quelle|quels|quelles|"
+    r"comment\s+vous|ce\s+que\s+vous|ce\s+que\s+tu|exactement\s+ce\s+que))|\bje\s+n['’]en\s+sais\s+rien\b|"
     # « je ne peux pas répondre / produire le tableau … sans (les) données / avec les seuls éléments fournis »
     r"\bje\s+ne\s+(?:peux|suis\s+pas\s+en\s+mesure\s+de)\s+(?:pas\s+)?(?:r[ée]pondre|produire|faire|construire|"
     r"cr[ée]er|dresser|[ée]tablir|donner|fournir|compl[ée]ter|remplir)\b[^.\n]{0,80}?\b(?:sans|seuls?|faute)\b|"
@@ -80,10 +83,13 @@ GIVE_UP = re.compile(
     r"ne\s+(?:permettent|mentionnent|contiennent|donnent|pr[ée]cisent)\s+pas|"
     # English
     r"\bi\s+(?:could(?:\s+not|n['’]t)|did(?:\s+not|n['’]t)|was\s+(?:not\s+|un)able\s+to|can(?:no|['’])t)\s+find\b|"
-    r"\b(?:and\s+|i\s+)?found\s+(?:no|nothing)\b|"
+    # « I/we found nothing », « I searched … and found no … »; never « researchers / studies found no link », which
+    # is an answer (review of 04/12/2026)
+    r"\b(?:i|we)\s+(?:(?:have|['’]ve)\s+)?(?:only\s+)?found\s+(?:no|nothing)\b|"
+    r"\b(?:i|we)\s+(?:(?:have|['’]ve)\s+)?(?:searched|looked|checked)\b[^.\n]{0,80}?\band\s+found\s+(?:no|nothing)\b|"
     r"\bno\s+(?:reliable\s+|relevant\s+|verified\s+|public\s+)?(?:information|results?|data|records?|sources?)\s+"
     r"(?:was\s+|were\s+|is\s+)?(?:found|available|about|on\b)|"
-    r"\bi\s+(?:don['’]t|do\s+not)\s+know\b|"
+    r"\bi\s+(?:don['’]t|do\s+not)\s+know\b(?!\s+(?:if|whether|which|how\s+you|what\s+you))|"
     r"\bcan(?:no|['’])t\s+(?:answer|provide|produce|create|make|build|fill)\b[^.\n]{0,80}?\bwithout\b|"
     r"\bthe\s+(?:provided\s+|available\s+)?(?:results|sources|information)\s+(?:do(?:es)?\s+not|don['’]t)\s+"
     r"(?:mention|contain|say|include|give)",
@@ -122,6 +128,28 @@ _PRIVATE = re.compile(
 )
 
 
+# the user's own records (« mes dépenses », « nos ventes », « my sales »): only the user has them, so the right answer
+# asks for them once; a web search on the user's own words would only bring unrelated figures (review of 04/12/2026)
+_OWN_DATA = re.compile(
+    r"\b(?:mes|mon|ma|nos|notre)\s+(?:\w+\s+){0,2}?(?:d[ée]penses|ventes|chiffres?\s+d['’]affaires|budgets?|comptes|"
+    r"factures|relev[ée]s|notes(?:\s+de\s+frais)?|r[ée]sultats|clients|commandes|stocks?|heures|donn[ée]es|fichiers?|"
+    r"chiffres|transactions|achats|abonnements|courses|consommation|kpis?|statistiques|stats|inventaire|salari[ée]s|"
+    r"employ[ée]s|paiements|recettes|frais|prospects|rendez[- ]vous|[ée]conomies|[ée]pargne|cr[ée]neaux|t[âa]ches|"
+    r"objectifs|mesures|relev[ée]s\s+bancaires|tableau\s+de\s+bord)\b|"
+    r"\b(?:my|our)\s+(?:\w+\s+){0,2}?(?:expenses|spending|sales|revenue|budgets?|accounts|invoices|bills|grades|"
+    r"customers|clients|orders|stock|inventory|hours|data|files?|figures|numbers|transactions|purchases|subscriptions|"
+    r"kpis?|stats|metrics|payroll|employees|staff|leads|receipts|savings|appointments|tasks|goals|readings|"
+    r"bank\s+statements?|dashboard)\b",
+    re.I,
+)
+
+
+def own_data(request: str) -> bool:
+    """The request is about the user's own records (their spending, their sales, their files): a hint, kept apart
+    from the attached-file case. The model can say the same with ``ask_user`` in its structured choice."""
+    return bool(_OWN_DATA.search(str(request or "")))
+
+
 def private_ask(request: str) -> bool:
     """The request is about a private person or the user's own life: only the user can give that."""
     return bool(_PRIVATE.search(str(request or "")))
@@ -139,6 +167,8 @@ def exempt(request: str, content: str, *, attached: bool = False, privacy: bool 
         return "private"
     if attached:
         return "attached"  # « le document ne le précise pas » is the right answer: no web behind the user's file
+    if own_data(request):
+        return "own_data"  # « collez vos dépenses ici » is the right answer: the web does not hold the user's records
     if widgets:
         return "card"  # a card from a tool answers (places, weather): birds/web/rescue.py words it from the card
     if left < MIN_LEFT_S:
@@ -215,15 +245,35 @@ class Rung:
 
 @dataclass
 class Ladder:
-    t0: float = field(default_factory=time.monotonic)
+    # the ladder's own clock starts at its first rung (``start``), never at the turn's start: a first search and
+    # answer of 20 s or more is ordinary for a local model and must not use up the retries before any has run
+    # (review of 04/12/2026). The turn's own limit is the deadline check (``MIN_LEFT_S`` in ``exempt``).
+    t0: float | None = None
     rounds: int = 0
     rungs: list[dict] = field(default_factory=list)
     tried: list[str] = field(default_factory=list)  # folded queries and URLs already asked this turn (anti-repeat)
     choice: dict = field(default_factory=dict)  # how the last rungs were chosen (model, fallback and why)
     searches: int = 0
 
+    def start(self) -> None:
+        if self.t0 is None:
+            self.t0 = time.monotonic()
+
+    def elapsed(self) -> float:
+        return 0.0 if self.t0 is None else time.monotonic() - self.t0
+
     def left(self) -> float:
-        return MAX_SECONDS - (time.monotonic() - self.t0)
+        return MAX_SECONDS - self.elapsed()
+
+    def stop_reason(self) -> str:
+        """Why the ladder cannot run another round ('' when it can): rounds or rungs used up, its own time spent."""
+        if self.rounds >= MAX_ROUNDS:
+            return "rounds"
+        if self.room() <= 0:
+            return "rungs"
+        if self.left() <= 0:
+            return "time"
+        return ""
 
     def room(self) -> int:
         return MAX_RUNGS - len(self.rungs)
@@ -238,7 +288,7 @@ class Ladder:
 
     def as_dict(self) -> dict:
         return {"rounds": self.rounds, "rungs": list(self.rungs), "choice": dict(self.choice),
-                "seconds": round(time.monotonic() - self.t0, 2)}  # fmt: skip
+                "seconds": round(self.elapsed(), 2)}  # fmt: skip
 
 
 def key(text: str, kind: str = "q") -> str:
@@ -317,7 +367,9 @@ PROMPT = {
         "recherche en anglais ou en français), relax_recency (sans filtre de date), broaden (moins de mots), narrow "
         "(plus précis : numéro de loi, année, nom complet), disambiguate (préciser le sens), read_pages (lire 1-2 "
         "pages déjà trouvées, URL exactes), encyclopedia (fiche d'une personne, d'un lieu, d'une organisation : "
-        "name), news (actualité récente), ask_user (une seule question précise si la demande est ambiguë), answer "
+        "name), news (actualité récente), ask_user (une seule question précise si la demande est ambiguë, ou si "
+        "elle porte sur les données de la personne elle-même : ses dépenses, ses ventes, ses fichiers, que le web "
+        "n'a pas), answer "
         '(assez d\'éléments).\nRéponds en JSON : {"steps": [{"action": …, "query": …, "alt_query": …, '
         '"urls": […], "name": …, "why": …}]}'
     ),
@@ -328,7 +380,8 @@ PROMPT = {
         "date filter), broaden (fewer words), narrow (more specific: law number, year, full name), disambiguate "
         "(say which meaning), read_pages (read 1-2 pages already found, exact URLs), encyclopedia (card of a "
         "person, place or organisation: name), news (recent news), ask_user (one precise question if the request "
-        'is ambiguous), answer (enough was found).\nAnswer in JSON: {"steps": [{"action": …, "query": …, '
+        "is ambiguous, or if it is about the user's own data: their spending, sales, files, which the web does not "
+        'hold), answer (enough was found).\nAnswer in JSON: {"steps": [{"action": …, "query": …, '
         '"alt_query": …, "urls": […], "name": …, "why": …}]}'
     ),
 }
@@ -441,12 +494,26 @@ def validate(obj, request: str, ladder: Ladder, *, found: list[str], allowed: se
             continue
         if not q or not _safe(q) or ladder.seen(q):
             continue
-        if not (_shares_word(q, request, said) or _near_words(q, request) or a == "other_language"):
+        if not (_shares_word(q, request, said) or _near_words(q, request) or
+                (a == "other_language" and _cognate(q, request, said))):  # fmt: skip
             continue
         if alt and (not _safe(alt) or ladder.seen(alt)):
             alt = ""
         out.append(Rung(a, query=q, alt_query=alt, why=why))
     return out
+
+
+def _cognate(query: str, *texts: str) -> bool:
+    """A query in the other language still carries something of the request: a name, a number, or a word with the
+    same root (« transparence » / « transparency », « Star Academy »). Never a free query that only passed the
+    injection scan."""
+    mine = [w for w in fold(query).split() if len(w) >= 3 or w.isdigit()]
+    asked = {w for t in texts for w in fold(t).split() if len(w) >= 3 or w.isdigit()}
+    for w in mine:
+        for a in asked:
+            if w == a or (len(w) >= 5 and len(a) >= 5 and w[:5] == a[:5]):
+                return True
+    return False
 
 
 def _near_words(text: str, request: str) -> bool:
@@ -695,7 +762,8 @@ NOTE = (
     "2. what remains uncertain or was not found, in one sentence, naming what was searched;\n"
     "3. at most ONE precise question or ONE concrete next step.\n"
     "Never answer only « je ne sais pas » / « je n'ai rien trouvé », never say you cannot without the data when "
-    "results are above, and never give a figure, date or name that is not in a result of this turn. If truly "
+    "results above hold that data (the user's own records — their spending, sales, files — are never on the web: "
+    "ask for them), and never give a figure, date or name that is not in a result of this turn. If truly "
     "nothing relevant was found, say which sources were searched and what that suggests (another spelling, an "
     "event that has not happened yet, a business too small to be listed), then the one next step."
 )

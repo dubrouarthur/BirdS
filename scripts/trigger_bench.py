@@ -1975,6 +1975,7 @@ if __name__ == "__main__":
         # (birds/harness/persist.py), and the private asks it never runs on
         ("check_give_up", bench_giveup.GIVEUP_YES, bench_giveup.GIVEUP_NO, persist.gives_up),
         ("check_give_up_private", bench_giveup.PRIVATE_YES, bench_giveup.PRIVATE_NO, persist.private_ask),
+        ("check_give_up_own_data", bench_giveup.OWN_YES, bench_giveup.OWN_NO, persist.own_data),
         ("person_names", bench_person.SAME, bench_person.DIFFERENT, bench_person.same),
         ("person_privacy", bench_person.PRIVATE_YES, bench_person.PRIVATE_NO, bench_person.private),
         ("person_first_name", bench_person.FIRST_YES, bench_person.FIRST_NO, bench_person.first_vetoed),

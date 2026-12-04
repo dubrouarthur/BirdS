@@ -56,9 +56,9 @@ def _no_figures(lang: str) -> str:
     )
     est = "« estimation, non vérifiée »" if lang != "en" else "“estimate, not verified”"
     return (
-        f"Search unavailable: {EMPTY_LIMIT} searches in this answer found nothing. Do not search again yourself: "
-        f"Bird tries other approaches on its own (corrected spelling, the other language, an encyclopedia card, a "
-        f"page to read) before anything is concluded. Answer with what the results of this turn do say; for what "
+        f"Search unavailable: {EMPTY_LIMIT} searches in this answer found nothing. Do not search again yourself, "
+        f"and do not promise further searches or other attempts in your answer. Answer with what the results of "
+        f"this turn do say; for what "
         f"they do not, say in one plain sentence what was searched, e.g. {said} Give no price, time, rate, date or "
         f"statistic as a "
         f"fact and cite no source. If you give an order of magnitude from general knowledge, label each one as "
