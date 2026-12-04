@@ -1286,12 +1286,17 @@ class Agent:
             def last(role: str) -> str:
                 return next((str(m.get("content") or "") for m in reversed(history or []) if m.get("role") == role), "")
 
+            # a decline (« je préfère ne pas ajouter ce genre de blague ») is the answer: never pushed to comply
+            if refusal.declines(content):
+                return ""
             if getattr(ctx, "draft_edit", False) and not content.rstrip().endswith("?"):
+                ctx.draft_edit_nudged = True  # a draft_email after this reminder is the draft's next version
                 return turnchecks.DRAFT_EDIT_NUDGE
             # the status alone, given again word for word, or to the same request asked again (« fais-lui une
             # blague » twice): the router's « none » is sent back once, the model decides again
             if turnchecks.draft_status(content) and (turnchecks.same_answer(content, last("assistant"))
                                                      or turnchecks.same_answer(ctx.request, last("user"))):
+                ctx.draft_edit_nudged = True
                 return turnchecks.DRAFT_EDIT_NUDGE
         return ""
 
@@ -2043,8 +2048,10 @@ class Agent:
                 # « edit » of the open element; the parsers' guess when it is off). « fais-lui une blague »,
                 # « dis-lui aussi … », « signe Marc »: the draft's next version, made by draft_email
                 hint = (getattr(self, "_open_artifact", None) or ("", ""))[1]
-                said = plan.decision.canvas if plan.active and plan.decision.canvas else hint
+                by_router = bool(plan.active and plan.decision.canvas)
+                said = plan.decision.canvas if by_router else hint
                 ctx.draft_edit = said == "edit"
+                ctx.draft_said_by = "router" if by_router else "hint"
                 if ctx.draft_edit:
                     routed.discard("draft_email")
                     messages[-1]["content"] += DRAFT_EDIT_NOTE["en" if run.lang == "en" else "fr"].format(
@@ -2846,7 +2853,8 @@ class Agent:
                 rinfo["checks"]["fixed"] = True
             all_reasoning = "\n".join(reasonings)
             rinfo["think_chars"] = rinfo.get("think_chars", 0) + len(all_reasoning)
-            rinfo["summary"] = reflex.summary(all_reasoning, run.lang) if all_reasoning else rinfo.get("summary", [])
+            rinfo["summary"] = (reflex.summary(all_reasoning, run.lang, drafted=bool(ctx.drafts)) if all_reasoning
+                                else rinfo.get("summary", []))
             run.reflexion = rinfo
         if (run.stop_reason == "answer" and content and getattr(cfg, "canvas_sink", None) is None
                 and chartedit.chart_turn(ctx.request, content, ctx.prev_chart, bool(ctx.charts))):

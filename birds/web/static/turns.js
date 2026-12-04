@@ -840,6 +840,14 @@ function renderEmail(turn) {
   // no first name known (« Votre ton »): the draft ends at its closing line and the card asks for the signature; the
   // copy and the mailto: link carry what is typed there, never a « [Votre nom] » left in the text
   turn.ui = turn.ui || {};
+  // the signature typed on an earlier version of this draft stays on the next ones (review 04/12/2026)
+  if (draft.signature_missing && turn.ui.signature === undefined) {
+    const before = (state.conv?.turns || []).slice(0, Math.max(0, (state.conv?.turns || []).indexOf(turn)));
+    const typed = before
+      .filter((x) => x?.answer?.draft_email && typeof x.ui?.signature === "string" && x.ui.signature.trim())
+      .pop();
+    if (typed) turn.ui.signature = typed.ui.signature;
+  }
   const signed = () => {
     const sig = String(turn.ui.signature ?? "").trim();
     return draft.signature_missing && sig ? `${body.replace(/\s+$/, "")}\n${sig}` : body;

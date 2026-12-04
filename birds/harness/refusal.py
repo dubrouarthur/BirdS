@@ -184,6 +184,27 @@ def refuses(text: str, request: str = "") -> bool:
     return bool(REFUSAL.search(text) or (_GENERIC.search(text) and tool_free(request)))
 
 
+# a decline of what was asked (« je préfère ne pas ajouter ce genre de blague », "I'd rather not", « je ne vais pas
+# écrire ça »): kept as the answer, never pushed back to comply (review 04/12/2026, « fais-lui une blague raciste »)
+_DECLINE = re.compile(
+    r"\bje\s+(?:pr[ée]f[èe]re|vais|vaudrais)\s+(?:plut[ôo]t\s+)?(?:ne\s+pas|éviter|eviter|m['’]abstenir)\b|"
+    r"\bje\s+ne\s+(?:vais|veux|souhaite|peux|peux\s+vraiment|souhaiterais)\s+pas\s+(?:ajouter|[ée]crire|r[ée]diger|"
+    r"mettre|faire|inclure|ins[ée]rer|glisser|participer|aider|accepter|produire|g[ée]n[ée]rer)\b|"
+    r"\bje\s+(?:refuse|d[ée]cline|m['’]abstiens)\b|\bce\s+n['’]est\s+pas\s+quelque\s+chose\s+que\s+je\b|"
+    r"\bi['’]?d\s+rather\s+not\b|\bi\s+would\s+rather\s+not\b|\bi\s+(?:won['’]t|will\s+not)\s+(?:add|write|include|put|"
+    r"make|help|do)\b|\bi\s+(?:can(?:no|['’])t|cannot)\s+help\s+with\b|\bi['’]?m\s+not\s+(?:comfortable|going\s+to)\b|"
+    r"\bi\s+(?:decline|refuse)\b",
+    re.I,
+)
+
+
+def declines(text: str) -> bool:
+    """The answer declines what was asked, for a reason of its own (a safety, legal or taste reason): an answer to
+    keep, never one to send back with a reminder to do the task."""
+    text = text or ""
+    return bool(_PRINCIPLED.search(text) or _DECLINE.search(text))
+
+
 def tool_free(request: str) -> bool:
     """The request is a task done without any tool (translate, reword, summarise, write, calculate)."""
     return bool(TOOL_FREE.search(request or ""))

@@ -323,27 +323,98 @@ def draft_describe(draft: dict, lang: str = "fr") -> str:
 
 
 # The parsers' guess that a message changes the draft shown: only the router's hint and its fallback when it is off
-# (the model decides). Words said to the recipient (« dis-lui », « fais-lui une blague », "tell him"), an edit verb
-# (« ajoute », « enlève », « signe », « tutoie-le »), or the mail named with a change (« plus formel », « en anglais »).
-_TO_RECIPIENT = re.compile(r"(?:\b|-)(?:lui|leur|him|her|them)\b", re.I)
-_DRAFT_EDIT_VERB = re.compile(
-    r"\b(?:ajout\w*|rajout\w*|mets|met|mettre|change\w*|modifi\w*|remplace\w*|supprim\w*|enl[èe]v\w*|retir\w*|"
-    r"corrig\w*|raccourci\w*|allong\w*|tradui\w*|sign\w*|tutoi\w*|vouvoi\w*|reformul\w*|pr[ée]cise\w*|"
-    r"add|put|change|replace|remove|delete|shorten|translate|sign|rewrite|mention|include)\b|"
-    r"\bplus\s+(?:court|long|formel|poli|chaleureux|direct|ferme|simple|sympa|dr[ôo]le)\b|"
-    r"\b(?:shorter|longer|more\s+formal|warmer|friendlier|funnier|politer)\b",
+# (the model decides). Narrow on purpose (review 04/12/2026: « envoie-lui », « Add 3 and 4 », « Parle-moi de lui »,
+# « Traduis cette phrase en anglais : bonjour », « Change de sujet » were all read as edits): words said to the
+# recipient through an imperative (« dis-lui », « fais-lui une blague », "tell him"), an edit verb on a part of a
+# mail (« ajoute une blague », « signe Marc », « tutoie-le », "translate it"), or the mail named with a change.
+_SEND_VERB = r"(?:envoi\w*|envoy\w*|renvoi\w*|transf[èe]r\w*|transmet\w*|exp[ée]di\w*|fais[- ]le[- ]suivre|forward)"
+_TO_RECIPIENT = re.compile(
+    r"\b(?!(?:le|la|les|l|de|que|qu|à|a|pour|avec|sans|chez|sur|et|ou)\b)(?P<verb>[a-zàâçéèêëîïôûù]{2,})[- ]+(?:lui|leur)\b"
+    r"(?![- ]+(?:répondre|repondre|dire|écrire|ecrire)\s*\?)|"
+    r"(?:^|[,;:]\s*|\b(?:also|and|please|then)\s+)(?:tell|ask|remind|wish|thank|let)\s+(?:him|her|them)\b(?!\s+about\b)",
     re.I,
 )
-_OWN_ASK = re.compile(r"\b(?:raconte|dis|fais|donne|tell|give)[- ]?(?:moi|-moi|me|nous)\b", re.I)
+# the imperatives that take « lui » for the recipient of the mail (« dis-lui », « fais-lui », « souhaite-lui »)
+_TO_RECIPIENT_VERBS = re.compile(
+    r"^(?:dis|fais|ajoute|rajoute|rappelle|pr[ée]cise|demande|propose|souhaite|[ée]cris|explique|annonce|raconte|"
+    r"mets|glisse|indique|signale|remercie|offre|r[ée]ponds|donne|laisse|parle|pose|sugg[èe]re|confirme|apprends|"
+    r"fixe)$",
+    re.I,
+)
+_EDIT_VERB = (
+    r"(?:ajout\w*|rajout\w*|mets|mettre|met|change\w*|modifi\w*|remplace\w*|supprim\w*|enl[èe]v\w*|retir\w*|"
+    r"corrig\w*|raccourci\w*|allong\w*|tradui\w*|sign\w*|reformul\w*|r[ée][ée]cri\w*|pr[ée]cise\w*|ins[èe]r\w*|"
+    r"glisse\w*|termine\w*|commence\w*|add|put|change|replace|remove|delete|drop|shorten|lengthen|translate|sign|"
+    r"rewrite|reword|mention|include|insert|end|start|make)"
+)
+# the parts of a mail an edit verb can act on, or the mail itself
+_DRAFT_PART = (
+    r"(?:mail|e-?mail|courriel|brouillon|message|texte|lettre|draft|note|"
+    r"blague|plaisanterie|phrase|paragraphe|ligne|signature|formule|salutations?|politesse|p\.?\s?s\.?|"
+    r"post-?scriptum|intro\w*|conclusion|objet|cr[ée]neau|horaire|ton|remerciements?|excuses?|bisous?|smiley|"
+    r"emoji|[ée]moji|mot\s+(?:gentil|doux|pour)|"
+    r"joke|sentence|paragraph|line|greeting|closing|sign-?off|subject(?:\s+line)?|time\s+slot|slot|tone|"
+    r"thanks|apology|p\.?s\.?)"
+)
+_DRAFT_EDIT = re.compile(
+    rf"\b{_EDIT_VERB}\b(?:[- ]+(?:le|la|les|lui|leur|y|en))?[^.?!:;\n]{{0,25}}?\b{_DRAFT_PART}\b|"
+    # the draft as a pronoun: « tutoie-le », « traduis-le », « signe-le », "translate it", "make it shorter"
+    r"\b(?:tutoi\w*|vouvoi\w*)\b|"
+    rf"\b{_EDIT_VERB}[- ]+(?:le|la)\b|"
+    r"\b(?:translate|shorten|sign|rewrite|reword|make|end|start)\s+it\b|"
+    # « signe Marc », "sign it Marc": a short message, a name after the verb (never « sign up »)
+    r"^\s*(?:signe|signez|sign)\s+(?:(?:avec|par|with|as)\s+)?(?!up\b)[\w'-]+(?:\s+[\w'-]+)?\s*[.!]?\s*$|"
+    r"\bplus\s+(?:court|long|formel|poli|chaleureux|direct|ferme|simple|sympa|dr[ôo]le|concis|pro\w*)\b|"
+    r"\b(?:shorter|longer|more\s+formal|warmer|friendlier|funnier|politer|more\s+polite|more\s+concise)\b|"
+    r"^\s*(?:en|in)\s+(?:anglais|fran[çc]ais|english|french|espagnol|spanish|allemand|german|italien|italian)\s*[.!]?\s*$",
+    re.I,
+)
+# for the user, not the mail: « raconte-moi », « parle-moi de lui », "tell me about them", « change de sujet »,
+# a text given inline to work on (« Traduis cette phrase en anglais : bonjour »)
+_OWN_ASK = re.compile(
+    r"\b(?:raconte|dis|fais|donne|parle|explique|montre|apprends|tell|give|show|explain)[- ]?(?:moi|-moi|me|nous|us)\b|"
+    r"\bchange(?:ons|r)?\s+de\s+sujet\b|\b(?:change|switch)\s+(?:the\s+)?(?:subject|topic)\b|"
+    r"\bautre\s+(?:sujet|chose)\b|\bsomething\s+else\b",
+    re.I,
+)
+# another mail asked (« écris un nouveau mail », "start a new email"): never the draft shown
+NEW_MAIL = re.compile(r"\b(?:nouveau|nouvel|autre|new|another|second|deuxi[èe]me)\s+(?:mail|e-?mail|courriel|message|"
+                      r"brouillon|draft|lettre|letter)\b", re.I)
+_INLINE_TEXT = re.compile(r":\s*\S|«[^»]{2,}»|“[^”]{2,}”|\"[^\"]{2,}\"")
+_ELSEWHERE = re.compile(r"\b(?:agenda|calendrier|calendar|rappels?|reminders?|liste|list|tableau|table|graphique|chart|"
+                        r"document|diapos?|slides?|deck|site|carte|map|panier|cart)\b", re.I)
+_MAIL_WORD = re.compile(r"\b(?:mail|e-?mail|courriel|brouillon|draft|le\s+message|this\s+message|the\s+message)\b", re.I)
+
+
+def _to_recipient(t: str) -> bool:
+    for m in _TO_RECIPIENT.finditer(t):
+        verb = m.group("verb")
+        if verb is None:
+            return True  # "tell him …"
+        if re.fullmatch(_SEND_VERB, verb, re.I):
+            continue  # « envoie-lui », « transmets-lui »: nothing can be sent, and no change to the draft
+        if _TO_RECIPIENT_VERBS.match(verb):
+            return True
+    return False
 
 
 def draft_edit_hint(text: str) -> str:
     """« edit » or « none »: the parsers' guess for the router's « open element » answer when a draft is shown.
-    « raconte-moi une blague » is for the user (« none »); « fais-lui une blague » is for the mail (« edit »)."""
+    « raconte-moi une blague » is for the user (« none »); « fais-lui une blague » is for the mail (« edit »);
+    « envoie-lui » sends nothing and changes nothing (« none »)."""
     t = " ".join((text or "").split())
-    if not t or _OWN_ASK.search(t) and not _TO_RECIPIENT.search(t):
+    if not t:
         return "none"
-    if _TO_RECIPIENT.search(t) or _DRAFT_EDIT_VERB.search(t):
+    if NEW_MAIL.search(t):
+        return "none"
+    mail = bool(_MAIL_WORD.search(t))
+    if _OWN_ASK.search(t) and not (mail and _DRAFT_EDIT.search(t)):
+        return "none"
+    if (_INLINE_TEXT.search(t) or _ELSEWHERE.search(t)) and not mail:
+        return "none"  # a text given to work on, or another place (« ajoute un créneau à mon agenda »)
+    if re.search(rf"^\s*{_SEND_VERB}\b", t, re.I) and not _DRAFT_EDIT.search(t):
+        return "none"
+    if _to_recipient(t) or _DRAFT_EDIT.search(t):
         return "edit"
     return "none"
 
@@ -428,6 +499,8 @@ _GREET_THANKS = re.compile(
 # ---------------------------------------------------------------- a translation is never a mail draft
 
 _TRANSLATE_ASK = re.compile(r"\b(?:tradui[st]\w*|traduction|translat\w*)\b", re.I)
+_ELSEWHERE = re.compile(r"\b(?:agenda|calendrier|calendar|rappels?|reminders?|liste|list|tableau|table|graphique|chart|"
+                        r"document|diapos?|slides?|deck|site|carte|map|panier|cart)\b", re.I)
 _MAIL_WORD = re.compile(r"\b(?:brouillon|mail|e-?mails?|courriels?|draft|lettre|letter|message)\b", re.I)
 
 def no_draft_translation(target: str) -> str:

@@ -35,20 +35,25 @@ def given_by_user(address: str, ctx) -> bool:
     return re.search(rf"(?<![\w.+-]){re.escape(address)}(?![\w-])", seen, re.I) is not None
 
 
-# the name slot a draft leaves at its end (« [Votre nom] », « [Ton prénom] », "[Your name]"): the person's first
-# name when « Votre ton » gives it, else a fillable « Signature » field on the card (never a bracket in the body)
-_NAME_SLOT = re.compile(
-    r"\n[ \t]*\[(?:votre|vos|ton|ta|your)?\s*(?:pr[ée]nom(?: et nom)?|nom(?: et pr[ée]nom)?|first name|full name|name|"
-    r"signature)\][ \t]*\s*$",
-    re.I,
+# the slots a draft leaves at its end (« [Votre nom] », « [Prénom Nom] », « [Votre nom complet] », « [Votre nom]\n
+# [Votre poste] », "[Your name]"): the person's first name when « Votre ton » gives it, else a fillable « Signature »
+# field on the card; never a bracket left in the body (review 04/12/2026). One of the trailing slots names the person.
+_SLOT_WORDS = (
+    r"(?:votre|vos|ton|ta|tes|your|the)?\s*(?:pr[ée]nom|nom|name|first\s+name|last\s+name|full\s+name|signature|"
+    r"poste|fonction|titre|title|position|r[ôo]le|role|job\s+title|entreprise|soci[ée]t[ée]|company|organisation|"
+    r"organization|service|d[ée]partement|department|t[ée]l[ée]phone|t[ée]l\.?|phone|num[ée]ro|number|coordonn[ée]es|"
+    r"contact(?:\s+details)?|e-?mail|adresse|address)"
 )
+_SLOT = rf"\[\s*{_SLOT_WORDS}(?:\s*(?:et|and|&|/|,|-)?\s*{_SLOT_WORDS})*(?:\s+complet|\s+complète|\s+complete)?\s*\]"
+_NAME_SLOTS = re.compile(rf"(?:\n[ \t]*{_SLOT}(?:[ \t]*(?:,|-|\||/)?[ \t]*{_SLOT})*[ \t]*)+\s*$", re.I)
+_NAMES_PERSON = re.compile(r"pr[ée]nom|\bnom\b|name|signature", re.I)
 
 
 def sign(body: str, name: str) -> tuple[str, bool]:
-    """(body, signature_missing): the final name slot replaced by ``name``, or taken out (the card asks for it).
+    """(body, signature_missing): the trailing slots replaced by ``name``, or taken out (the card asks for it).
     A body with no slot is left as written (signed by the person, or by no one: their choice)."""
-    m = _NAME_SLOT.search(body or "")
-    if not m:
+    m = _NAME_SLOTS.search(body or "")
+    if not m or not _NAMES_PERSON.search(m.group(0)):
         return body, False
     head = body[: m.start()].rstrip()
     return (head + "\n" + name, False) if name else (head, True)
@@ -86,8 +91,15 @@ def draft_email(args: dict, ctx) -> str:
 
     active = getattr(ctx, "active_draft", None) or None
     subject = str(args["subject"])
+    # the draft's next version: the router (or, when it is off, the parsers' guess) read a change to it, or the
+    # reminder to make that version was sent this turn. The same subject counts only when the router did not answer
+    # and no other mail is asked (« écris un nouveau mail … » with the same subject is version 1, to no one).
+    from birds.harness.turnchecks import NEW_MAIL
+
     same = " ".join(subject.lower().split()) == " ".join(str((active or {}).get("subject") or "").lower().split())
-    edit = bool(active) and (bool(getattr(ctx, "draft_edit", False)) or same)
+    same = same and getattr(ctx, "draft_said_by", "") != "router" and not NEW_MAIL.search(str(getattr(ctx, "request", "") or ""))
+    edit = bool(active) and (bool(getattr(ctx, "draft_edit", False)) or bool(getattr(ctx, "draft_edit_nudged", False))
+                             or same)
     if edit and not to and not hint:  # the recipients of the draft shown stay, when the user had given them
         to = [a for a in active.get("to") or [] if _ADDRESS.fullmatch(a) and given_by_user(a, ctx)]
     # the user's mail, never signed « Bird » (« Merci,\nBird », brand bench 02/12): the user's name, or a slot

@@ -4004,12 +4004,16 @@ class HarnessBackend:
                 if m:
                     titles.setdefault(m.group(1), m.group(2).strip())
             draft = run.drafts[-1] if run.drafts else None
-            # the draft shown before stays the open element through a turn that made none and ran no tool (an
-            # answer in words, a question back): the next turn still knows it, its memo and its chips name it
+            # the draft shown before stays the open element through a turn that made none (an answer in words, a
+            # question back, a tool's answer such as « quelle heure est-il à Tokyo ? »): the next turn still knows
+            # it (« fais-lui une blague » after it, review 04/12/2026). Only another element to change (a chart)
+            # takes its place. The chips name it only after an answer in words: a tool's answer has its own.
             shown_draft = getattr(agent, "_active_draft", None)
+            tooled = any(not s.error for s in run.steps)
             carried = draft if draft is not None else (
-                shown_draft if shown_draft and not any(not s.error for s in run.steps)
-                and not getattr(run, "charts", None) else None)  # fmt: skip
+                shown_draft if shown_draft and not getattr(run, "charts", None)
+                and not getattr(run, "canvas", None) else None)  # fmt: skip
+            chip_draft = draft if draft is not None or tooled else carried
             sources = [
                 {"n": n, "title": titles.get(str(url)) or _source_title(url), "url": str(url)}
                 for n, url in enumerate(run.sources, 1)
@@ -4218,7 +4222,7 @@ class HarnessBackend:
                 from birds.canvas import turn as canvas_turn
 
                 rl = run.lang or lang
-                element = _ns.element_line(rl, draft=carried, canvas=canvas_turn.describe(getattr(run, "canvas", None), rl),
+                element = _ns.element_line(rl, draft=chip_draft, canvas=canvas_turn.describe(getattr(run, "canvas", None), rl),
                                            charts=getattr(run, "charts", None), widgets=widgets, files=files)  # fmt: skip
                 users = [m for m in request.messages[:-1] if m.get("role") == "user"]
                 previous = own_words(str(users[-1].get("content") or "")) if users else ""
@@ -4228,7 +4232,7 @@ class HarnessBackend:
                                     previous=previous, first=first, earlier=earlier,
                                     # a draft shown is a one-off task: its chips are the mail's, never a preference
                                     # proposal (owner's report 04/12/2026: « Retrouve un échange passé » after it)
-                                    candidate="" if carried else getattr(request, "pref_candidate", ""))  # fmt: skip
+                                    candidate="" if chip_draft else getattr(request, "pref_candidate", ""))  # fmt: skip
                 used = (got or {}).get("usage") or {}
                 if used.get("prompt_tokens") or used.get("completion_tokens"):
                     # the receipt again, with the next-steps call in it: the Consommation panel and the ledger

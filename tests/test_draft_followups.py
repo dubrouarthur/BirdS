@@ -67,7 +67,7 @@ class Conversation:
             monkeypatch.setattr(R, "plan_turn", lambda *a, **k: R.Plan(plan))
         run = agent.run(words, history=list(self.history), lang="fr")
         draft = run.drafts[-1] if run.drafts else None
-        carried = draft if draft is not None else (shown if not any(not s.error for s in run.steps) else None)
+        carried = draft if draft is not None else (shown if not getattr(run, "charts", None) else None)
         m = memo("fr", [{"tool": s.tool, "arguments": s.arguments} for s in run.steps if not s.error], [], [], carried)
         self.history += [{"role": "user", "content": words}, {"role": "assistant", "content": run.answer, "memo": m}]
         return run, llm
@@ -162,9 +162,44 @@ def test_the_parsers_hint_an_edit_of_the_draft(q):
     assert turnchecks.draft_edit_hint(q) == "edit"
 
 
-@pytest.mark.parametrize("q", ["raconte-moi une blague", "quelle heure est-il à Tokyo ?", "tell me a joke"])
+@pytest.mark.parametrize("q", ["rends-le plus formel", "traduis-le en anglais", "souhaite-lui un bon anniversaire",
+                               "enlève la dernière phrase", "make it shorter", "also tell her I'll be late",
+                               "rajoute un PS", "demande-lui s'il est dispo", "Peux-tu ajouter une blague ?"])  # fmt: skip
+def test_the_parsers_hint_more_edits(q):
+    assert turnchecks.draft_edit_hint(q) == "edit"
+
+
+# review 04/12/2026: each of these was read as an edit, and nudged into an identical next version
+@pytest.mark.parametrize("q", ["raconte-moi une blague", "quelle heure est-il à Tokyo ?", "tell me a joke",
+                               "envoie-lui", "Envoie-le-lui maintenant", "transmets-lui le mail", "Add 3 and 4",
+                               "Parle-moi de lui : qui est Victor Hugo ?", "tell me about them",
+                               "Traduis cette phrase en anglais : bonjour", "Change de sujet : parle-moi de Rome",
+                               "Peux-tu me donner la météo à Paris et mettre un rappel", "Que lui répondre ?",
+                               "Sign up for newsletter: what is it?", "Écris un nouveau mail pour annoncer la réunion",
+                               "ajoute un créneau à mon agenda", "start a new email to Bob"])  # fmt: skip
 def test_the_parsers_hint_no_edit(q):
     assert turnchecks.draft_edit_hint(q) == "none"
+
+
+@pytest.mark.parametrize("ask,answer", [
+    ("envoie-lui", "Je ne peux pas envoyer de mail : utilise « Ouvrir dans ma messagerie »."),
+    ("Add 3 and 4", "3 + 4 = 7."),
+    ("Parle-moi de lui : qui est Victor Hugo ?", "Victor Hugo est un écrivain français du XIXe siècle."),
+])  # fmt: skip
+def test_a_message_that_does_not_change_the_draft_gets_no_note_and_no_version(tmp_path, ask, answer):
+    conv = Conversation(tmp_path)
+    conv.turn(T1, [_draft(BODY1), STOCK])
+    run, llm = conv.turn(ask, [answer, _draft(BODY1), "Version 2."])
+    assert run.answer == answer and not run.drafts and len(llm.prompts) == 1
+    assert DRAFT_EDIT_NOTE["fr"].split("(")[0] not in user_said(llm, 0)
+
+
+def test_a_declined_edit_is_not_pushed_to_comply(tmp_path):
+    conv = Conversation(tmp_path)
+    conv.turn(T1, [_draft(BODY1), STOCK])
+    no = "Je préfère ne pas ajouter ce genre de blague au mail."
+    run, llm = conv.turn("fais-lui une blague raciste", [no, _draft(BODY1 + "\nblague"), "Version 2."])
+    assert run.answer == no and not run.drafts and len(llm.prompts) == 1
 
 
 def test_status_and_repeat_checks():
@@ -195,6 +230,13 @@ def test_the_chips_name_the_draft_shown():
     assert "Report de notre réunion" in line
 
 
+@pytest.mark.parametrize("end", ["[Prénom Nom]", "[Nom Prénom]", "[Votre nom complet]", "[Votre nom]\n[Votre poste]",
+                                 "[Your Name], [Your Title]", "[Votre prénom et nom]"])  # fmt: skip
+def test_sign_fills_every_name_slot_form(end):
+    assert sign(f"Merci,\n{end}", "Arthur") == ("Merci,\nArthur", False)
+    assert sign(f"Merci,\n{end}", "") == ("Merci,", True)
+
+
 def test_sign_replaces_or_takes_out_the_name_slot():
     assert sign("Bonjour,\n\nMerci,\n[Votre nom]", "Arthur") == ("Bonjour,\n\nMerci,\nArthur", False)
     assert sign("Bonjour,\n\nMerci,\n[Votre nom]", "") == ("Bonjour,\n\nMerci,", True)
@@ -220,16 +262,48 @@ def test_a_new_mail_while_a_draft_is_shown_is_version_one(tmp_path):
     assert "version" not in ctx.drafts[0]
 
 
+def test_a_new_mail_with_the_same_subject_is_version_one_to_no_one(tmp_path):
+    ctx = Context(config=Config(workspace=tmp_path), http=httpx.Client(), lang="fr")
+    ctx.said = "écris à paul@exemple.fr"
+    ctx.request = "Écris un nouveau mail pour annoncer la réunion"
+    ctx.active_draft = {"to": ["paul@exemple.fr"], "subject": "Réunion", "body": BODY1, "version": 1}
+    ctx.draft_said_by = "hint"
+    draft_email({"to": [], "subject": "Réunion", "body": "Bonjour à tous,"}, ctx)
+    assert "version" not in ctx.drafts[0] and ctx.drafts[0]["to"] == []
+    # the router's « new » (or « none ») decides as well, whatever the subject
+    ctx.request, ctx.draft_said_by, ctx.drafts = "Écris un mail pour annoncer la réunion", "router", []
+    draft_email({"to": [], "subject": "Réunion", "body": "Bonjour à tous,"}, ctx)
+    assert "version" not in ctx.drafts[0] and ctx.drafts[0]["to"] == []
+
+
+def test_a_redraft_after_the_reminder_is_the_next_version_whatever_its_subject(tmp_path):
+    ctx = Context(config=Config(workspace=tmp_path), http=httpx.Client(), lang="fr")
+    ctx.said = "écris à paul@exemple.fr"
+    ctx.active_draft = {"to": ["paul@exemple.fr"], "subject": SUBJECT, "body": BODY2, "version": 2}
+    ctx.draft_said_by, ctx.draft_edit_nudged = "router", True
+    draft_email({"to": [], "subject": SUBJECT + " (avec blague)", "body": BODY3}, ctx)
+    assert ctx.drafts[0]["version"] == 3 and ctx.drafts[0]["to"] == ["paul@exemple.fr"]
+
+
 # ---------------------------------------------------------------- the Réflexion panel
 
 
 def test_the_reflexion_summary_leaves_out_format_instructions():
     said = ("Le brouillon est sauvegardé : je confirme son état en une phrase, sans relister les champs. "
             "La demande modifie le brouillon affiché : je le réécris avec la blague.")
-    got = reflexion.summary(said, "fr")
+    got = reflexion.summary(said, "fr", drafted=True)
     assert got == ["La demande modifie le brouillon affiché : je le réécris avec la blague."]
     assert not reflexion.summary("I'll answer in one sentence and do not list To/Subject/Body.", "en")
     assert reflexion.summary("Le total fait 3 × 4 = 12 €, donc 12 € par personne.", "fr")
+
+
+# review 04/12/2026: reasoning steps with figures, dropped on every turn by the format filter
+@pytest.mark.parametrize("step", ["Les champs de blé couvrent 4,5 millions d'hectares en France en 2023.",
+                                  "The fields of the CSV are name, age and city, so the average age is 41.",
+                                  "Sans répéter l'erreur de calcul, le total est 1 250 €.",
+                                  "In one line, the loop sums 1 to 10 and gives 55."])  # fmt: skip
+def test_the_reflexion_summary_keeps_reasoning_off_draft_turns(step):
+    assert step in reflexion.summary(f"Je calcule. {step} Le résultat final est donc correct et vérifié.", "fr")
 
 
 # ---------------------------------------------------------------- the demo plays the owner's four turns
@@ -310,3 +384,35 @@ def test_the_router_is_told_about_the_draft_shown():
     shown = {"to": [], "subject": SUBJECT, "body": BODY2, "version": 2}
     msgs = R.messages(T3, artifact=turnchecks.draft_describe(shown, "fr"), lang="fr")
     assert "Livrable ouvert : brouillon de mail « Report de notre réunion » (version 2)" in msgs[-1]["content"]
+
+
+def test_the_draft_stays_open_through_a_tool_turn(monkeypatch):
+    """Review 04/12/2026: a draft, then a question answered by a tool, then « fais-lui une blague »: the draft was
+    dropped after the tool turn, so the edit had nothing to change."""
+    from fastapi.testclient import TestClient
+
+    from tests.test_web import _tool_call, harness_app, one, post_chat
+
+    m = memo("fr", [{"tool": "draft_email", "arguments": {"subject": SUBJECT}}], [], [],
+             {"to": [], "subject": SUBJECT, "body": BODY1})
+    history = [{"role": "user", "content": T1}, {"role": "assistant", "content": STOCK, "memo": m},
+               {"role": "user", "content": "quels sont les jours fériés en mai 2027 en France ?"}]  # fmt: skip
+    from birds.harness import tools as harness_tools
+
+    # the holiday table, offline: one tool step that succeeds
+    monkeypatch.setitem(harness_tools.TOOLS, "work_calendar", lambda args, ctx: "1er mai, 6 mai (Ascension), 8 mai.")
+    app, _ = harness_app([_tool_call("work_calendar", zone="France", period="mai 2027"),
+                          "Trois jours fériés en mai 2027."])  # fmt: skip
+    with TestClient(app) as client:
+        answer = one(post_chat(client, {"messages": history}), "answer")
+    assert answer["draft_email"] is None and memo_draft(answer["memo"])["subject"] == SUBJECT
+    assert "work_calendar" in answer["memo"]
+    history += [{"role": "assistant", "content": answer["content"], "memo": answer["memo"]},
+                {"role": "user", "content": T3}]  # fmt: skip
+    edited = BODY1.replace("Merci,", JOKE + "\n\nMerci,")
+    app, llm = harness_app([_tool_call("draft_email", to=[], subject=SUBJECT, body=edited), "J'ai ajouté une blague."])
+    with TestClient(app) as client:
+        after = one(post_chat(client, {"messages": history}), "answer")
+    note = "Note de Bird : ce message change le brouillon de mail affiché"
+    assert note in json.loads(llm.prompts[0])["messages"][-1]["content"]
+    assert after["draft_email"]["version"] == 2

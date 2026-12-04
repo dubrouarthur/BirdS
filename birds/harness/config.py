@@ -120,6 +120,10 @@ class Context:
     # whether this message changes it (the router's « edit » of that draft, or the parsers' guess when it is off)
     active_draft: dict | None = None
     draft_edit: bool = False
+    # what decided it: "router" (the router's own edit | new | none) or "hint" (the parsers' guess, router off), and
+    # whether the reminder to make the next version was sent (a draft_email after it is that next version)
+    draft_said_by: str = ""
+    draft_edit_nudged: bool = False
     user_name: str = ""  # the first name the person gave in « Votre ton » (personal.clean_name): a mail's signature
     files: list[str] = field(default_factory=list)  # generated files
     bytes_fetched: int = 0

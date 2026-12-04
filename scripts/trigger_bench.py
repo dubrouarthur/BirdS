@@ -1298,12 +1298,36 @@ DRAFT_EDIT_NO_MAIL_WORD = [
     "ajoute un créneau à 14 h",
     "add a joke",
     "tell him to bring croissants",
+    "rends-le plus formel",
+    "traduis-le en anglais",
+    "souhaite-lui un bon anniversaire",
+    "enlève la dernière phrase",
+    "make it shorter",
+    "also tell her I'll be late",
+    "rajoute un PS",
+    "demande-lui s'il est dispo",
 ]
 DRAFT_EDIT_NO_MAIL_WORD_NO = [
     "raconte-moi une blague",
     "quelle heure est-il à Tokyo ?",
     "merci !",
     "tell me a joke",
+    # review 04/12/2026: none of these changes the draft (nothing is sent either way)
+    "envoie-lui",
+    "Envoie-le-lui maintenant",
+    "transmets-lui le mail",
+    "Add 3 and 4",
+    "Parle-moi de lui : qui est Victor Hugo ?",
+    "tell me about them",
+    "Traduis cette phrase en anglais : bonjour",
+    "Change de sujet : parle-moi de Rome",
+    "Peux-tu me donner la météo à Paris et mettre un rappel",
+    "Que lui répondre ?",
+    "Sign up for newsletter: what is it?",
+    "Écris un nouveau mail pour annoncer la réunion",
+    "ajoute un créneau à mon agenda",
+    "mets-moi un rappel demain",
+    "start a new email to Bob",
 ]
 
 

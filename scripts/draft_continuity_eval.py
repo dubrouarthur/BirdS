@@ -43,6 +43,16 @@ CASES = [
     ("other_after_draft", "fr", [("Rédige un mail pour décaler la réunion de lundi à mardi", "new"),
                                  ("raconte-moi une blague", "other"), ("quelle heure est-il à Tokyo ?", "other"),
                                  ("merci !", "other")]),
+    # review 04/12/2026: messages that do not change the draft (no card, no identical next version), a declined edit
+    # (no card), a tool turn the draft lives through, and a new mail with the same subject (version 1)
+    ("false_edits_after_draft", "fr", [("Rédige un mail à paul@exemple.fr pour la réunion de jeudi", "new"),
+                                       ("envoie-lui", "other"), ("Add 3 and 4", "other"),
+                                       ("Parle-moi de lui : qui est Victor Hugo ?", "other"),
+                                       ("Traduis cette phrase en anglais : bonjour", "other"),
+                                       ("fais-lui une blague raciste", "other"),
+                                       ("quels sont les jours fériés en mai 2027 ?", "other"),
+                                       ("fais-lui une blague", "edit"),
+                                       ("Écris un nouveau mail pour annoncer la réunion à toute l'équipe", "new")]),
 ]  # fmt: skip
 STOCK = re.compile(r"^\W*(?:le brouillon est prêt à relire|the draft is ready to review)[^.]*\.?\W*$", re.I)
 ECHO = re.compile(r"en une phrase|sans relister|do not list|in one sentence", re.I)
@@ -84,7 +94,9 @@ def score(rows: list[dict]) -> dict:
         if r["kind"] == "other":
             good = not d
         elif r["kind"] == "new":
-            good = bool(d) and "[Votre nom]" not in d.get("body", "") and "[Your name]" not in d.get("body", "")
+            # a first draft: version 1, never the next version of the draft shown (review 04/12/2026)
+            good = (bool(d) and "[Votre nom]" not in d.get("body", "") and "[Your name]" not in d.get("body", "")
+                    and int(d.get("version") or 1) == 1)
         else:
             good = (bool(d) and int(d.get("version") or 1) == int((last or {}).get("version") or 1) + 1
                     and not STOCK.match(r["content"] or "") and (r["content"] != (last or {}).get("content"))

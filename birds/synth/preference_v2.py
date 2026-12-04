@@ -917,9 +917,10 @@ def _think(lang: str, fr: str, en: str, rng: random.Random, p: float = 0.33) -> 
 
 def gen_tool_decision(rng: random.Random, lang: str, failure: str) -> dict | None:
     """wrong_tool / missed_tool / invalid_args: the prompt ends on the request, the chosen side is the right call."""
-    kind = rng.choice(["weather", "fx", "company", "places", "web", "loan", "read_page", "email", "followup_web",
-                       "email_redraft"])
+    kind = rng.choice(["weather", "fx", "company", "places", "web", "loan", "read_page", "email", "followup_web"])
     sys = _sys(lang, rng)
+    if kind == "email" and rng.random() < 0.5:
+        kind = "email_redraft"  # half of the mail pairs: a change to the draft shown (owner's report 04/12/2026)
     if kind == "weather":
         tid, t = rng.choice(WEATHER_ASK[lang])
         town = rng.choice(TOWNS if lang == "fr" else TOWNS_EN + TOWNS)
@@ -1024,33 +1025,6 @@ def gen_tool_decision(rng: random.Random, lang: str, failure: str) -> dict | Non
                 else "The page explains the main lines of the topic and gives several practical recommendations.")  # fmt: skip
         tool, why = "read_page", ("L'utilisateur donne un lien : je lis cette page, telle quelle.",
                                   "The user gives a link: I read that page, as is.")
-    elif kind == "email":
-        (name, local), dom = rng.choice(PEOPLE), rng.choice(DOMAINS)
-        addr = f"{local}@{dom}"
-        first = name.split()[0]
-        d_from, d_to = rng.sample(["lundi", "mardi", "mercredi", "jeudi", "vendredi"], 2)
-        hour = rng.choice(["9 h", "10 h 30", "14 h", "16 h"])
-        if lang == "fr":
-            tid, ask = "em1", f"Prépare un mail à {addr} pour décaler notre réunion de {d_from} à {d_to} {hour}."
-            good = {"to": [addr], "subject": f"Report de notre réunion à {d_to} {hour}",
-                    "body": f"Bonjour {first},\n\nSerait-il possible de décaler notre réunion de {d_from} à {d_to} "
-                            f"{hour} ? Dites-moi si ce créneau vous convient.\n\nMerci,\n[Votre nom]",
-                    "tone": "neutral"}  # fmt: skip
-        else:
-            d_from = DOW["en"][DOW["fr"].index(d_from)]
-            d_to = DOW["en"][DOW["fr"].index(d_to)]
-            hour = {"9 h": "9am", "10 h 30": "10:30am", "14 h": "2pm", "16 h": "4pm"}[hour]
-            tid, ask = "eme1", f"Draft an email to {addr} to move our meeting from {d_from} to {d_to} at {hour}."
-            good = {"to": [addr], "subject": f"Moving our meeting to {d_to} at {hour}",
-                    "body": f"Hi {first},\n\nCould we move our meeting from {d_from} to {d_to} at {hour}? Let me know "
-                            "if that time works for you.\n\nThanks,\n[Your name]", "tone": "neutral"}  # fmt: skip
-        if failure != "invalid_args":
-            return None  # writing the mail as text is a fair answer too: only the arguments are judged here
-        bad_args = rng.choice([{**good, "to": addr}, {**good, "tone": "polite"}, {**good, "to": [name]},
-                               {"to": [addr], "body": good["body"]}])  # fmt: skip
-        wrong = memo = None
-        tool, why = "draft_email", ("Un brouillon de mail à une adresse donnée : l'outil brouillon.",
-                                    "An email draft to a given address: the draft tool.")
     elif kind == "email_redraft":
         # a change to the draft shown, said to its recipient, never the word « mail » (owner's report 04/12/2026):
         # chosen, the draft's next version with the whole text; rejected, the stock status sentence and no call
@@ -1095,6 +1069,33 @@ def gen_tool_decision(rng: random.Random, lang: str, failure: str) -> dict | Non
         sys = sys + prev
         tool, why = "draft_email", ("La demande modifie le brouillon affiché : je le réécris en entier avec l'ajout.",
                                     "The request changes the draft shown: I rewrite it whole with the addition.")
+    elif kind == "email":
+        (name, local), dom = rng.choice(PEOPLE), rng.choice(DOMAINS)
+        addr = f"{local}@{dom}"
+        first = name.split()[0]
+        d_from, d_to = rng.sample(["lundi", "mardi", "mercredi", "jeudi", "vendredi"], 2)
+        hour = rng.choice(["9 h", "10 h 30", "14 h", "16 h"])
+        if lang == "fr":
+            tid, ask = "em1", f"Prépare un mail à {addr} pour décaler notre réunion de {d_from} à {d_to} {hour}."
+            good = {"to": [addr], "subject": f"Report de notre réunion à {d_to} {hour}",
+                    "body": f"Bonjour {first},\n\nSerait-il possible de décaler notre réunion de {d_from} à {d_to} "
+                            f"{hour} ? Dites-moi si ce créneau vous convient.\n\nMerci,\n[Votre nom]",
+                    "tone": "neutral"}  # fmt: skip
+        else:
+            d_from = DOW["en"][DOW["fr"].index(d_from)]
+            d_to = DOW["en"][DOW["fr"].index(d_to)]
+            hour = {"9 h": "9am", "10 h 30": "10:30am", "14 h": "2pm", "16 h": "4pm"}[hour]
+            tid, ask = "eme1", f"Draft an email to {addr} to move our meeting from {d_from} to {d_to} at {hour}."
+            good = {"to": [addr], "subject": f"Moving our meeting to {d_to} at {hour}",
+                    "body": f"Hi {first},\n\nCould we move our meeting from {d_from} to {d_to} at {hour}? Let me know "
+                            "if that time works for you.\n\nThanks,\n[Your name]", "tone": "neutral"}  # fmt: skip
+        if failure != "invalid_args":
+            return None  # writing the mail as text is a fair answer too: only the arguments are judged here
+        bad_args = rng.choice([{**good, "to": addr}, {**good, "tone": "polite"}, {**good, "to": [name]},
+                               {"to": [addr], "body": good["body"]}])  # fmt: skip
+        wrong = memo = None
+        tool, why = "draft_email", ("Un brouillon de mail à une adresse donnée : l'outil brouillon.",
+                                    "An email draft to a given address: the draft tool.")
     else:  # followup_web: a pronoun the query must resolve
         name = rng.choice(REAL_COMPANIES)
         if lang == "fr":

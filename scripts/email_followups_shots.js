@@ -56,16 +56,18 @@ const last4 = (p) => p.locator(".turn-bird").last();
           version: (await card.count()) ? await card.getAttribute("data-version") : null,
           body: (await card.count()) ? (await card.locator(":scope > .email-body").innerText()).slice(-160) : null,
           sign: await card.locator(".email-sign-input").count(),
+          // the signature typed on version 1 stays on the next versions (review 04/12/2026)
+          signValue: await card.locator(".email-sign-input").inputValue().catch(() => null),
           answer: (await last.locator(".answer, .md, .bubble").first().innerText().catch(() => "")).slice(0, 160),
           chips: await last.locator(".chips-row .mchip-text").allInnerTexts().catch(() => []),
           note: (await card.count()) ? await card.locator(".card-note").innerText() : null,
         };
         rows.push(row);
+        if (i === 0) await card.locator(".email-sign-input").fill("Camille Martin").catch(() => {});
         console.log(name, JSON.stringify(row));
       }
-      // the last card: its signature typed, the earlier versions opened
+      // the last card: its signature carried from version 1 (never typed again), the earlier versions opened
       const card = p.locator(".turn-bird").last().locator(".email-card");
-      await card.locator(".email-sign-input").fill("Camille Martin").catch(() => {});
       const href = await card.locator("a[data-mailto]").getAttribute("href").catch(() => "");
       // the head of the last card (subject, « Version 4 », recipient) under its answer, then its foot (signature,
       // earlier versions, actions, chips)
@@ -83,9 +85,10 @@ const last4 = (p) => p.locator(".turn-bird").last();
       // the whole exchange, for the record
       await p.screenshot({ path: `${OUT}/${name}-full.png`, fullPage: true }).catch(() => {});
       const overflow = await p.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
-      const summary = { name, rows, signedMailto: /Camille%20Martin/.test(href || ""), overflow, outside, errors };
+      const signCarried = rows.slice(1).every((r) => r.signValue === "Camille Martin");
+      const summary = { name, rows, signCarried, signedMailto: /Camille%20Martin/.test(href || ""), overflow, outside, errors };
       fs.writeFileSync(`${OUT}/${name}.json`, JSON.stringify(summary, null, 2));
-      console.log(JSON.stringify({ name, signedMailto: summary.signedMailto, overflow, outside: outside.length, errors }));
+      console.log(JSON.stringify({ name, signCarried, signedMailto: summary.signedMailto, overflow, outside: outside.length, errors }));
       await b.close();
     }
   }
