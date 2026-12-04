@@ -21,6 +21,9 @@ const DEBOUNCE_MS = 2000;
 // runningIds(), currentId(), settings() {reflexion, agent, brief_city, footprint}, applySettings(obj)
 let hooks = {};
 export const setWorkspaceHooks = (value) => (hooks = value || {});
+/** « Projets » (projects.js) follows the same sync: called after each pull, and after a sign-out ({remove}). */
+export const pullListeners = new Set();
+export const signOutListeners = new Set();
 
 const ws = {
   account: null, // {email, tier}
@@ -169,6 +172,7 @@ export function signingOut() {
 /** After the sign-out: the synced bodies leave this device when asked (the device-only ones always stay). */
 export function signedOut(remove) {
   const synced = !!ws.info?.sync?.on;
+  const oldOwner = ws.owner;
   if (remove && ws.owner) {
     for (const e of state.convs) if (e.own === ws.owner) store.set(`bird.conv.${e.id}`, null);
     state.convs = state.convs.filter((e) => e.own !== ws.owner);
@@ -179,6 +183,7 @@ export function signedOut(remove) {
   for (const timer of ws.timers.values()) clearTimeout(timer);
   ws.timers.clear();
   Object.assign(ws, { account: null, info: null, owner: "", st: null, memory: null, stopped: false, deviceCustom: null });
+  for (const fn of signOutListeners) fn({ remove, owner: oldOwner });
   state.wsOwner = "";
   if (remove && synced && state.prefs.custom) {
     // the custom instructions followed the account (they are on it): they leave a shared computer with it
@@ -220,6 +225,7 @@ export function pull() {
   })().finally(() => {
     pulling = null;
     paintSync();
+    for (const fn of pullListeners) fn();
   });
   return pulling;
 }
@@ -360,7 +366,7 @@ async function sendOne(id) {
   if (op === "flags") {
     const r = await api(`/api/workspace/convs/${encodeURIComponent(id)}/flags`, {
       method: "PATCH",
-      body: { pin: entry.pin || null, arch: entry.arch || null, title: entry.title || "", at: entry.flagsAt || Date.now() },
+      body: { pin: entry.pin || null, arch: entry.arch || null, title: entry.title || "", project: entry.project || "", at: entry.flagsAt || Date.now() },
     });
     if (r.ok) entry.rev = r.data.rev;
     store.set("bird.convs", JSON.stringify(state.convs));

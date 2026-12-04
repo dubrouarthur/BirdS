@@ -94,6 +94,7 @@ import { foldersShown, loadFolders, renderFoldersChip } from "./folders.js"; // 
 import { loadAgentMode, saveAgentMode } from "./agent-mode.js"; // Mode Agent: Auto by default; Activé for this session only
 import * as pz from "./personal.js"; // custom instructions, temporary chat, pin / archive, read aloud
 import * as wsp from "./workspace.js"; // the synced workspace and the memory (signed in, with the person's yes)
+import * as prj from "./projects.js"; // « Projets »: conversations, instructions and files grouped (docs/PROJECTS.md)
 import { agentPlaceholder, initStudioPick, setStudioHooks, studioEvent, studioPayload, studioReady, syncPick, turnByline } from "./studio-pick.js"; // Bird AI Studio
 
 // ------------------------------------------------------------------ the conversation's modules, after the first screen
@@ -390,6 +391,7 @@ function saveConv(conv = state.conv) {
         : conv.turns.some((x) => (x.images || []).length)
           ? "image"
           : "",
+      ...(conv.project ? { project: conv.project } : {}), // « Projets »
     });
     state.convs = [entry, ...state.convs.filter((c) => c.id !== conv.id)];
     // while its answer is being written, a conversation's saves (a canvas version, an agent slice, a redraw) are
@@ -465,7 +467,7 @@ function loadConv(id) {
   if (!raw || !Array.isArray(raw.turns)) return null;
   raw.attachments = Array.isArray(raw.attachments) ? raw.attachments : [];
   raw.turns = loadTurns(raw.turns);
-  return raw;
+  return prj.reconcile(raw); // « Projets »: the index entry says which project (it follows the account)
 }
 
 /** Stored turns back in memory, their hidden versions included (a broken group is dropped, never half-shown). */
@@ -736,7 +738,9 @@ function renderSidebar() {
   delete document.documentElement.dataset.first; // theme.js's guess before this ran: the attributes above say it now
   // the title first, then the questions and answers (accents and case ignored); a match in the text shows its snippet
   const snippets = new Map();
+  const inProjects = prj.knownIds(); // « Projets »: their conversations are listed on their page (a search finds them)
   const items = state.convs.filter((c) => !c.arch && !(c.own && state.wsOwner && c.own !== state.wsOwner)).filter((c) => {
+    if (!q && c.project && inProjects.has(c.project)) return false;
     if (!q || findIn(c.title || "", q)) return true;
     const hit = findIn(searchText(c), q, 12);
     if (hit) snippets.set(c.id, hit);
@@ -747,9 +751,12 @@ function renderSidebar() {
     // ones points to them (« Archivées » in Réglages) instead of a bare « Aucun résultat »
     const arch = state.convs.filter((c) => c.arch);
     const archHits = q ? arch.filter((c) => findIn(c.title || "", q) || findIn(searchText(c), q, 12)).length : 0;
+    const projects = q ? null : prj.sideSection();
     list.replaceChildren(
+      projects || "",
       h("p", {
         class: "side-empty",
+        hidden: !q && !arch.length && state.convs.some((c) => c.project && inProjects.has(c.project)),
         text: t(q ? "side.none" : arch.length ? "side.emptyActive" : "side.empty"),
       }),
       ...(archHits > 0 ? [h(
@@ -773,7 +780,7 @@ function renderSidebar() {
   const groups = pz.sideGroups(items, new Date().setHours(0, 0, 0, 0)); // « Épinglées » first, archived apart
   const row = (c) => {
     const title = c.title || t("side.untitled");
-    const current = state.conv?.id === c.id;
+    const current = state.conv?.id === c.id && state.view !== "project"; // a project's page: its own row is current
     if (renaming === c.id) {
       const input = h("input", {
         class: "rename",
@@ -927,6 +934,7 @@ function renderSidebar() {
             () => exportConv(c.id),
             { "data-conv-act": "export", role: "menuitem", tabindex: "-1" },
           ),
+          prj.menuItem(c), // « Déplacer vers un projet »
           ...pz.menuItems(c, (id) => {
             document.removeEventListener("pointerdown", convMenuOutside, true);
             menuFor = null;
@@ -944,6 +952,7 @@ function renderSidebar() {
   };
   pz.syncArchivedLink();
   list.replaceChildren(
+    (!q && prj.sideSection()) || "",
     ...groups
       .filter(([, g]) => g.length)
       .map(([label, g]) =>
@@ -967,6 +976,7 @@ function renderSidebar() {
           : row?.querySelector(".conv-more");
     el?.focus({ preventScroll: true });
   }
+  prj.decorate(list); // a conversation dragged onto a project (desktop)
 }
 
 function exportConv(id) {
@@ -1183,7 +1193,7 @@ function showView(view, hash = VIEW_HASH[view]) {
   closeModelMenu(false);
   if (state.view === "studio" && view !== "studio") import("./studio.js").then((m) => m.leaveStudio()); // draft kept, test stopped
   state.view = view;
-  for (const name of ["chat", "footprint", "settings", "about", "studio", "api"])
+  for (const name of ["chat", "footprint", "settings", "about", "studio", "api", "project"])
     $(`view-${name}`).hidden = name !== view;
   $("dock").hidden = view !== "chat";
   $("btn-back").hidden = view === "chat";
@@ -1195,6 +1205,8 @@ function showView(view, hash = VIEW_HASH[view]) {
     import("./studio.js").then((m) => m.renderStudio(route)); // Bird AI Studio, on first need
   }
   if (view === "api") import("./api-console.js").then((m) => m.renderApiConsole()); // « Bird API », on first need
+  if (view === "project") prj.renderPage(); // « Projets »: the project's page
+  if (view === "project" || document.querySelector(".prj-row.is-current")) renderSidebar(); // the current project's row
   updateTop();
   if (view !== "chat") {
     $("scroll").scrollTop = 0;
@@ -1300,6 +1312,7 @@ function updateTop() {
     about: t("about.title"),
     studio: t("studio.title"),
     api: t("apikeys.console.title"),
+    project: prj.pageTitle(),
   };
   // an empty chat shows no top title (the page's own heading says it all) and a page (Réglages, Empreinte, Studio)
   // shows its title once, as its own heading below: the level-1 heading keeps the words for screen readers only
@@ -1311,6 +1324,7 @@ function updateTop() {
   if (quiet) top.replaceChildren(h("span", { class: "sr-only", text: title }));
   else top.textContent = title;
   top.classList.toggle("is-empty", !!quiet);
+  prj.syncTop(); // « Projets »: the open conversation's project, one tap to its page
   document.querySelector(".top")?.classList.toggle("is-page", !!page);
   // the pencil: nothing to start on an empty chat (HOME-06)
   $("btn-new-top").disabled = empty && state.view === "chat";
@@ -3083,7 +3097,9 @@ async function runTurn(turn, extra = {}) {
     // already there most often (asked for when the page was idle); without it the message still goes
     await lazy.load().catch(() => null);
     await studioReady(conv); // Bird AI Studio: the conversation's agent is known before the turn leaves (account)
+    await prj.ready(conv); // « Projets »: the project's files, read from this device
     const docs = conv.attachments.filter((a) => a.content && !a.lost);
+    const inProject = prj.turnExtras(conv, docs); // its files after the conversation's own, within the same limits
     // the files this message brings: a table of an earlier message is analysed only when the turn asks for it
     const lastUser = conv.turns.filter((x) => x.role === "user").pop();
     const brought = new Set((lastUser?.attachments || []).map((a) => a.name));
@@ -3112,7 +3128,8 @@ async function runTurn(turn, extra = {}) {
         ...(ocr && encoding === "base64" ? { ocr } : {}),
         // the workbook's patch log (workbook.js): the server replays it, the file stays the original
         ...(wb?.patches?.length ? { patches: wb.patches } : {}),
-      })),
+      })).concat(inProject.attachments),
+      ...inProject.payload, // « Projets »: the project's name, instructions and files' names (quoted, never rules)
       ...(lazy.mods.canvas?.payload(conv) || {}), // the artifact open in the canvas, so « ajoute une slide » changes it
       ...placePayload(), // the morning brief's place: « Ma ville », or a position rounded to ≈ 1 km, once
       ...personalPayload(conv), // « Instructions personnalisées », « Votre ton », accepted defaults, one candidate
@@ -4827,6 +4844,28 @@ async function init() {
       refreshAll();
     },
   });
+  prj.setProjectHooks({
+    openConv,
+    // « Nouvelle conversation dans ce projet »: a new chat that belongs to it from its first message
+    newChat: (projectId) => {
+      openConv(null);
+      state.conv.project = projectId;
+      updateTop();
+      renderSidebar();
+      input().focus({ preventScroll: true });
+    },
+    showView,
+    renderSidebar,
+    saveIndex: () => {
+      store.set("bird.convs", JSON.stringify(state.convs));
+      renderSidebar();
+    },
+    closeMenu: () => {
+      document.removeEventListener("pointerdown", convMenuOutside, true);
+      menuFor = null;
+      renderSidebar();
+    },
+  });
   pz.setPersonalHooks({
     openConv,
     deleteConv,
@@ -4912,6 +4951,7 @@ async function init() {
     onSaved: updateTop,
     onImported: () => {
       state.convs = store.json("bird.convs", []).filter((c) => c && c.id); // as at start
+      prj.reload(); // « Projets » came with the file
       renderSidebar();
     },
     onExample: (text) => send(text),

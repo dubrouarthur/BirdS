@@ -317,9 +317,11 @@ def test_every_store_op_is_in_the_latest_migration():
 
     from birds.web.workspace.store import OPS
 
-    sql = (Path(__file__).parent.parent / "deploy/supabase/migrations/0011_memory_rev.sql").read_text()
+    migrations = Path(__file__).parent.parent / "deploy/supabase/migrations"
+    sql = (migrations / "0011_memory_rev.sql").read_text()
+    projects = (migrations / "0012_projects.sql").read_text()  # « Projets »: their own table and entry point
     for op in OPS:
-        assert f"'{op}'" in sql, op
+        assert f"'{op}'" in (projects if op.startswith("proj_") else sql), op
     assert "uses" in sql and "last_used" in sql and "security definer" in sql
     # audit 4: the memory's writes carry the revision they were built from, under a lock, and never revive notes
     assert "for update" in sql and "base_rev" in sql and "'conflict'" in sql and "p.memory_on is not true" in sql

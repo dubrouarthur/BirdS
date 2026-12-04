@@ -1,0 +1,448 @@
+/* « Projets » (docs/PROJECTS.md): the sidebar section, the top bar's chip, the project page and its dialogs. The
+   app's tokens only (light and dark come with them), the sidebar's own row metrics (36 px, 8 px radius), 360 px
+   and desktop. */
+
+/* ------------------------------------------------------------------ the sidebar */
+.prj-side {
+  margin-block-end: var(--sp-4);
+}
+.prj-side-head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-block-size: 32px;
+}
+.prj-side-label {
+  flex: 1;
+  margin: 0;
+  padding: var(--sp-1) 10px;
+}
+.prj-side-toggle {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-block-size: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: none;
+  color: var(--muted);
+  text-align: start;
+  cursor: pointer;
+}
+.prj-side-toggle:hover {
+  background: var(--hover);
+}
+.prj-side-toggle .prj-eyebrow {
+  padding: 0;
+}
+.prj-chev {
+  inline-size: 14px;
+  block-size: 14px;
+  transition: transform 0.15s var(--ease);
+}
+.prj-side-toggle[aria-expanded="true"] .prj-chev {
+  transform: rotate(90deg);
+}
+.prj-side-add {
+  flex: none;
+  color: var(--muted);
+}
+.prj-side-add:hover {
+  color: var(--ink);
+}
+.prj-side-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.prj-open {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.prj-open .prj-name {
+  flex: 1;
+  min-inline-size: 0;
+}
+.prj-n {
+  flex: none;
+  padding-inline-end: 6px;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+/* a conversation dragged over a project (desktop): the row says where it lands */
+.prj-dragging .prj-row {
+  outline: 1px dashed var(--line-strong);
+  outline-offset: -1px;
+}
+.prj-row.prj-drop {
+  background: var(--accent-soft);
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.prj-drag {
+  opacity: 0.5;
+}
+
+/* the badge: an emoji, or the folder in the project's colour */
+.prj-badge {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  inline-size: 20px;
+  block-size: 20px;
+  font-size: 0.95rem;
+  line-height: 1;
+}
+.prj-dot .icon {
+  inline-size: 18px;
+  block-size: 18px;
+}
+.prj-dot[data-color="none"] {
+  color: var(--muted);
+}
+[data-color="blue"] {
+  --prj: var(--paint-blue);
+}
+[data-color="green"] {
+  --prj: var(--paint-green);
+}
+[data-color="amber"] {
+  --prj: var(--paint-yellow);
+}
+[data-color="rose"] {
+  --prj: var(--paint-pink);
+}
+[data-color="violet"] {
+  --prj: var(--paint-purple);
+}
+[data-color="slate"] {
+  --prj: var(--paint-grey);
+}
+.prj-dot:not([data-color="none"]) {
+  color: var(--prj);
+}
+.prj-dot:not([data-color="none"]) .icon {
+  fill: color-mix(in srgb, var(--prj) 22%, transparent);
+}
+
+/* ------------------------------------------------------------------ the top bar */
+.prj-chip {
+  flex: none;
+  gap: 6px;
+  max-inline-size: min(14rem, 34vw);
+  padding-inline: 8px;
+}
+.prj-chip .prj-badge {
+  inline-size: 18px;
+  block-size: 18px;
+  font-size: 0.85rem;
+}
+.prj-chip-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------------------------ the page */
+.prj-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+.prj-badge-l {
+  inline-size: 32px;
+  block-size: 32px;
+  font-size: 1.5rem;
+}
+.prj-badge-l.prj-dot .icon {
+  inline-size: 28px;
+  block-size: 28px;
+}
+.prj-lead {
+  margin: -10px 0 0;
+  color: var(--muted);
+}
+.prj-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.prj-start {
+  min-block-size: 44px;
+  padding-inline: 16px;
+}
+.prj-steps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.prj-steps-label {
+  font-size: var(--fs-xs);
+  color: var(--muted);
+  margin-inline-end: 2px;
+}
+.prj-step {
+  min-block-size: 32px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 0.82rem;
+}
+.prj-step:hover {
+  border-color: var(--line-strong);
+  background: var(--hover);
+}
+.prj-panel h3 label {
+  cursor: text;
+}
+.prj-instr-field textarea {
+  inline-size: 100%;
+  border: 1px solid var(--control-line);
+  background: var(--surface);
+}
+.prj-under {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-block-start: 6px;
+}
+.prj-files {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.prj-file > * {
+  inline-size: 100%;
+}
+.prj-files-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.prj-empty {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+.prj-conv-list {
+  display: grid;
+  margin: 0 -8px;
+  padding: 0;
+  list-style: none;
+}
+.prj-conv {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  inline-size: 100%;
+  min-block-size: 44px;
+  padding: 8px;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: none;
+  color: var(--ink);
+  text-align: start;
+  cursor: pointer;
+}
+.prj-conv:hover {
+  background: var(--hover);
+}
+.prj-conv .icon {
+  flex: none;
+  color: var(--muted);
+}
+.prj-conv-title {
+  flex: 1;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-s);
+}
+.prj-conv-date {
+  flex: none;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+.prj-where {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+}
+.prj-where .icon {
+  flex: none;
+}
+
+/* ------------------------------------------------------------------ the dialogs */
+.prj-form-body {
+  display: grid;
+  gap: 14px;
+}
+.prj-form-body .prj-form-lead {
+  margin: -6px 0 0;
+}
+.prj-form-body .prj-form-acts {
+  margin-block-start: 6px;
+}
+.prj-field {
+  display: grid;
+  gap: 6px;
+}
+.prj-field label {
+  font-weight: 600;
+  font-size: var(--fs-s);
+}
+.prj-field input {
+  min-block-size: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--control-line);
+  border-radius: var(--radius-s);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}
+.prj-field input:focus-visible {
+  border-color: var(--accent);
+  outline: 2px solid color-mix(in srgb, var(--accent) 30%, transparent);
+  outline-offset: 1px;
+}
+.prj-err {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--danger-ink);
+}
+.prj-pick {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-inline-size: 0;
+}
+.prj-pick legend {
+  margin-block-end: 6px;
+  padding: 0;
+  font-weight: 600;
+  font-size: var(--fs-s);
+}
+.prj-pick-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.prj-opt {
+  position: relative;
+  display: inline-grid;
+  cursor: pointer;
+}
+.prj-opt input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.prj-opt-face {
+  display: grid;
+  place-items: center;
+  inline-size: 40px;
+  block-size: 40px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  font-size: 1.15rem;
+  color: var(--muted);
+}
+.prj-opt:hover .prj-opt-face {
+  background: var(--hover);
+}
+.prj-opt input:checked + .prj-opt-face {
+  border-color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--ink);
+  background: var(--selected);
+}
+.prj-opt input:focus-visible + .prj-opt-face {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.prj-swatch::after {
+  content: "";
+  inline-size: 18px;
+  block-size: 18px;
+  border-radius: 50%;
+  background: var(--prj, transparent);
+  border: 2px solid var(--prj, var(--line-strong));
+}
+.prj-move-list {
+  display: grid;
+  gap: 2px;
+  max-block-size: min(50dvh, 22rem);
+  overflow-y: auto;
+  margin: 14px -6px 0;
+  padding: 0;
+  border: 0;
+}
+.prj-move-opt {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-block-size: 44px;
+  padding: 0 8px;
+  border-radius: var(--radius-s);
+  cursor: pointer;
+}
+.prj-move-opt:hover {
+  background: var(--hover);
+}
+.prj-move-opt input {
+  flex: none;
+  inline-size: 18px;
+  block-size: 18px;
+  margin: 0;
+  accent-color: var(--ink);
+}
+.prj-move-name {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.prj-move-new {
+  margin-block-start: 10px;
+  min-block-size: 36px;
+}
+
+/* a phone: the chip keeps its icon (its name is in its label), the conversation's title keeps the room */
+@media (max-width: 520px) {
+  .prj-chip {
+    padding-inline: 10px;
+  }
+  .prj-chip-name {
+    display: none;
+  }
+}
+@media (max-width: 640px) {
+  .prj-acts .prj-start {
+    inline-size: 100%;
+    justify-content: center;
+  }
+  .prj-field input {
+    font-size: max(16px, 1rem);
+  }
+  .prj-side-add {
+    min-inline-size: 44px;
+    min-block-size: 44px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .prj-chev {
+    transition: none;
+  }
+}

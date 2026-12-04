@@ -20,7 +20,10 @@ OPS = (
     "state", "consent", "changes", "get", "put", "flags", "delete", "wipe", "prefs_get", "prefs_put", "export_page",
     "mem_get", "mem_set", "mem_item_put", "mem_item_delete", "mem_clear", "mem_pause", "mem_claim", "mem_snapshot",
     "rekey_page", "rekey_put", "mem_touch",
+    # « Projets » (docs/PROJECTS.md): their own entry point, public.bird_projects (0012_projects.sql)
+    "proj_list", "proj_put", "proj_delete", "proj_wipe",
 )  # fmt: skip
+MAX_PROJECTS = 100  # live projects per person (the SQL function's own cap)
 TOMB_DAYS = 90
 SNAPSHOTS = 3
 MAX_MEMORY = 20
@@ -53,8 +56,9 @@ class SupabaseWorkspace:
     def call(self, op: str, uid: str, args: dict) -> dict:
         if op not in OPS:
             raise WorkspaceError("bad_request")
+        fn = "bird_projects" if op.startswith("proj_") else "bird_workspace"
         r = self._http().post(
-            self.url + "/rest/v1/rpc/bird_workspace",
+            self.url + f"/rest/v1/rpc/{fn}",
             json={"op": op, "uid": uid, "args": args},
             headers={"apikey": self._key, "Authorization": f"Bearer {self._key}"},
             timeout=self.timeout,
@@ -95,7 +99,7 @@ class MemoryWorkspace:
             "profile": {"sync_on": None, "sync_decided": None, "memory_on": None, "memory_paused": False,
                         "memory_decided": None, "ws_epoch": 0, "ws_floor": 0, "ws_asked": 0, "ws_later_at": None,
                         "footprint_sync": False},
-            "consents": [], "convs": {}, "prefs": None, "mem": {}, "mem_state": {"rev": 0, "last_run": None,
+            "consents": [], "convs": {}, "projects": {}, "prefs": None, "mem": {}, "mem_state": {"rev": 0, "last_run": None,
             "runs_day": None, "runs": 0, "manual_day": None}, "snaps": {},
         })  # fmt: skip
 
@@ -212,6 +216,8 @@ class MemoryWorkspace:
                                           "server_at": self.clock(), "flags_at": 0}  # fmt: skip
                 del c
                 return {"rev": rev}
+            if op.startswith("proj_"):
+                return self._projects(b, op, args)
             if op == "wipe":
                 b["convs"].clear()
                 b["prefs"] = None
@@ -349,6 +355,38 @@ class MemoryWorkspace:
                     row["meta"] = args["meta"]
                 return {"ok": True}
             raise WorkspaceError("bad_request")
+
+    def _projects(self, b: dict, op: str, args: dict) -> dict:
+        """0012_projects.sql in memory: one sealed row per project, last write wins on the client's clock
+        (``updated``), a tombstone for a deleted one (purged after TOMB_DAYS), at most MAX_PROJECTS live ones."""
+        rows = b["projects"]
+        old = self.clock() - TOMB_DAYS * 86400
+        for pid in [k for k, r in rows.items() if r["deleted"] and r["server_at"] < old]:
+            del rows[pid]
+        if op == "proj_list":
+            keep = ("id", "rev", "deleted", "updated", "key_id", "body")
+            return {"items": [{k: r[k] for k in keep} for r in sorted(copy.deepcopy(list(rows.values())),
+                                                                       key=lambda r: r["rev"])]}  # fmt: skip
+        if op == "proj_wipe":
+            rows.clear()
+            return {"ok": True}
+        pid, updated = str(args.get("id") or ""), int(args.get("updated") or 0)
+        cur = rows.get(pid)
+        if cur is not None and updated < cur["updated"]:
+            return {"ok": False, "code": "conflict", "rev": cur["rev"], "updated": cur["updated"],
+                    "deleted": cur["deleted"]}  # fmt: skip
+        if op == "proj_put":
+            live = sum(1 for r in rows.values() if not r["deleted"])
+            if (cur is None or cur["deleted"]) and live >= int(args.get("max_projects") or MAX_PROJECTS):
+                return {"ok": False, "code": "quota", "projects": live}
+            rows[pid] = {"id": pid, "rev": self._next(), "deleted": False, "updated": updated,
+                         "key_id": args["key_id"], "body": args["body"], "server_at": self.clock()}  # fmt: skip
+            return {"ok": True, "rev": rows[pid]["rev"]}
+        if op == "proj_delete":
+            rows[pid] = {"id": pid, "rev": self._next(), "deleted": True, "updated": updated, "key_id": None,
+                         "body": None, "server_at": self.clock()}  # fmt: skip
+            return {"ok": True, "rev": rows[pid]["rev"]}
+        raise WorkspaceError("bad_request")
 
     def _bump(self, b: dict, args: dict) -> dict:
         """The person edited, paused or deleted a note: the new snapshot is the only one left (0009)."""

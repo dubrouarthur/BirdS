@@ -2,6 +2,9 @@
 // format saveConv writes (app.js): the index « bird.convs » and each « bird.conv.<id> ». Nothing leaves the device but
 // the file the person saves. An import adds what is missing and keeps the newer copy of a conversation both have.
 // `store` is core.js's store (get / set / json / keys), passed in so node tests can use a plain one.
+// « Projets » (projects-data.js) travel in the same file: the list, the instructions and the text files' words; a PDF
+// or an office file of a project stays in this browser (IndexedDB) and is « à joindre de nouveau » after an import.
+import { exportList, importList, isId, KEY as PROJECTS_KEY, readProjects, textKey } from "./projects-data.js";
 
 export const FORMAT = "bird.conversations";
 export const VERSION = 1;
@@ -17,12 +20,21 @@ export function exportData(store, now = new Date()) {
     const conv = store.json(`bird.conv.${c.id}`, null);
     if (conv && Array.isArray(conv.turns)) conversations[c.id] = conv;
   }
+  const projects = readProjects(store.get(PROJECTS_KEY));
+  const texts = new Map();
+  for (const p of projects)
+    for (const f of p.files)
+      if (f.encoding === "text") {
+        const v = store.get(textKey(p.id, f.name));
+        if (typeof v === "string") texts.set(`${p.id}/${f.name}`, v);
+      }
   return {
     format: FORMAT,
     version: VERSION,
     exported: now.toISOString(),
     index: index.filter((c) => conversations[c.id]),
     conversations,
+    projects: exportList(projects, texts),
   };
 }
 
@@ -50,6 +62,14 @@ export function importData(store, data) {
   const byId = new Map(index.map((c) => [c.id, c]));
   let added = 0;
   let updated = 0;
+  let projects = 0;
+  if (Array.isArray(data.projects) && data.projects.length) {
+    const got = importList(readProjects(store.get(PROJECTS_KEY)), data.projects);
+    if (store.set(PROJECTS_KEY, JSON.stringify(got.list))) {
+      for (const [id, name, content] of got.files) store.set(textKey(id, name), content);
+      projects = got.added;
+    }
+  }
   for (const entry of data.index) {
     const id = String(entry?.id ?? "");
     const conv = data.conversations[id];
@@ -74,6 +94,7 @@ export function importData(store, data) {
       // pinned / archived (personal.js): a timestamp each, kept when the file has one
       ...(Number(entry.pin) > 0 ? { pin: Number(entry.pin) } : {}),
       ...(Number(entry.arch) > 0 ? { arch: Number(entry.arch) } : {}),
+      ...(isId(entry.project) ? { project: entry.project } : {}), // « Projets »
     });
     if (have) updated += 1;
     else added += 1;
@@ -82,5 +103,5 @@ export function importData(store, data) {
     (a, b) => (Number(b.updated) || 0) - (Number(a.updated) || 0),
   );
   store.set("bird.convs", JSON.stringify(merged));
-  return { added, updated };
+  return projects ? { added, updated, projects } : { added, updated };
 }

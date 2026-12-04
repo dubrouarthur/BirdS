@@ -74,8 +74,10 @@ export function metaOf(entry, conv) {
     att: ["", "doc", "image"].includes(entry?.att) ? entry.att : "",
     pin: entry?.pin || null,
     arch: entry?.arch || null,
+    project: PROJECT_ID.test(entry?.project || "") ? entry.project : "", // « Projets »: sealed with the title
   };
 }
+const PROJECT_ID = /^p[A-Za-z0-9_-]{4,40}$/;
 
 const textLen = (t) =>
   String(t?.role === "user" ? (t.content ?? "") : (t?.answer?.content ?? t?.content ?? "")).length;
@@ -136,6 +138,8 @@ export function mergeIndex(local, changes, owner, pending = {}) {
       if (meta[f]) next[f] = meta[f];
       else delete next[f];
     }
+    if (PROJECT_ID.test(meta.project || "")) next.project = meta.project; // « Projets » (projects.js)
+    else if ("project" in meta) delete next.project;
     if (pending[item.id] === "put" && cur) {
       // our own edit is waiting: keep our words; the push will meet the server's revision (conflict → resolve)
       index[i] = { ...cur, own: owner };
