@@ -1220,6 +1220,16 @@ details[open] > summary > .chev {
   font-weight: 600;
   font-size: 0.92rem;
 }
+/* a rung of the retry ladder (persist.py): « nouvel essai · orthographe corrigée », in the step's title: it wraps
+   under the name on a narrow screen and is cut only past the line (the title says it in full) */
+.badge-ladder {
+  align-self: center;
+  min-inline-size: 0;
+  max-inline-size: min(22em, 100%);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: inline-block;
+}
 /* on a phone the step's name keeps its line: the « contenu suspect » badge shrinks to its icon (the warning
    inside the step says it in full) */
 @media (max-width: 640px) {

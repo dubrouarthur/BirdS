@@ -15,7 +15,7 @@ from datetime import datetime  # noqa: E402
 from zoneinfo import ZoneInfo  # noqa: E402
 
 from birds.canvas import intents as canvas_intents  # noqa: E402
-from birds.harness import clock, crew, followup, intents, when  # noqa: E402
+from birds.harness import clock, crew, followup, intents, persist, when  # noqa: E402
 from birds.harness.agent import (  # noqa: E402
     _previous_answer,
     chart_ask,
@@ -43,6 +43,7 @@ import bench_energy  # noqa: E402  (the electricity mix now and the greener slot
 import bench_entity_define  # noqa: E402  (« c'est quoi un Maine Coon ? »: the encyclopedia card, first turn)
 import bench_exchange_grounding  # noqa: E402  (checks that never eat a correct answer; citations footer)
 import bench_finance  # noqa: E402  (markets: shares, indices, crypto, currency pairs)
+import bench_giveup  # noqa: E402  (answers that give up: the retry ladder of birds/harness/persist.py)
 import bench_grounding  # noqa: E402  (research before writing: a deck or a document about something real)
 import bench_identifier  # noqa: E402  (IBAN, SIREN / SIRET, VAT numbers to verify)
 import bench_ledger  # noqa: E402  (« Mes comptes en 2 minutes »: the user's FEC, the SIG, cash, tiers, balance)
@@ -1970,6 +1971,10 @@ if __name__ == "__main__":
         ("check_task_refusal", TASK_REFUSAL_YES, TASK_REFUSAL_NO, task_refused),
         ("check_translate_only", TRANSLATE_ONLY_YES, TRANSLATE_ONLY_NO, translate_only),
         ("check_sort_order", SORT_YES, [], sort_right),
+        # « je n'ai rien trouvé » after one weak search (live 04/12/2026): the hint that starts the retry ladder
+        # (birds/harness/persist.py), and the private asks it never runs on
+        ("check_give_up", bench_giveup.GIVEUP_YES, bench_giveup.GIVEUP_NO, persist.gives_up),
+        ("check_give_up_private", bench_giveup.PRIVATE_YES, bench_giveup.PRIVATE_NO, persist.private_ask),
         ("person_names", bench_person.SAME, bench_person.DIFFERENT, bench_person.same),
         ("person_privacy", bench_person.PRIVATE_YES, bench_person.PRIVATE_NO, bench_person.private),
         ("person_first_name", bench_person.FIRST_YES, bench_person.FIRST_NO, bench_person.first_vetoed),

@@ -113,7 +113,7 @@ def test_two_empty_searches_stop_with_an_honest_directive():
     backend = Fixed("searxng")
     ctx = ctx_with(backend)
     first = web.web_search({"query": "temps train Paris Lyon"}, ctx)
-    assert first.startswith("No results.") and "Try once more" in first
+    assert first.startswith("No results.") and "Search again with other words" in first
     second = web.web_search({"query": "durée TGV Paris Lyon"}, ctx)
     assert second.startswith("Search unavailable:") and "Do not search again" in second
     assert "aucun chiffre vérifié" in second and "estimation, non vérifiée" in second
@@ -165,8 +165,8 @@ def test_agent_comparison_after_empty_searches_gets_the_directive(tmp_path):
     llm = FakeClient(outs)
     agent = Agent(llm, Tok(), Config(workspace=tmp_path), search=Fixed("searxng"), http=httpx.Client())
     run = agent.run("Train ou avion entre Paris et Lyon : lequel est le plus rapide et le moins cher ?")
-    searches = [s for s in run.steps if s.tool == "web_search"]
-    assert len(searches) == 3
+    searches = [s for s in run.steps if s.tool == "web_search" and not (s.info or {}).get("ladder")]
+    assert len(searches) == 3 and run.persist.get("rounds")  # then Bird tries again itself (persist.py)
     assert searches[2].error and "Do not search again" in searches[2].error
     import json
 

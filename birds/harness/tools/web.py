@@ -56,8 +56,11 @@ def _no_figures(lang: str) -> str:
     )
     est = "« estimation, non vérifiée »" if lang != "en" else "“estimate, not verified”"
     return (
-        f"Search unavailable: {EMPTY_LIMIT} searches in this answer found nothing. Do not search again. "
-        f"Tell the user so in one plain sentence, e.g. {said} Give no price, time, rate, date or statistic as a "
+        f"Search unavailable: {EMPTY_LIMIT} searches in this answer found nothing. Do not search again yourself: "
+        f"Bird tries other approaches on its own (corrected spelling, the other language, an encyclopedia card, a "
+        f"page to read) before anything is concluded. Answer with what the results of this turn do say; for what "
+        f"they do not, say in one plain sentence what was searched, e.g. {said} Give no price, time, rate, date or "
+        f"statistic as a "
         f"fact and cite no source. If you give an order of magnitude from general knowledge, label each one as "
         f"an estimate ({est}) and suggest where the user can check it (the official site of the operator or "
         f"the agency)."
@@ -211,6 +214,15 @@ def _trail(tried: list[dict]) -> list[dict]:
             for t in tried or []][:8]  # fmt: skip
 
 
+def _ladder_search(ctx, backend) -> bool:
+    """A search of the harness's retry ladder (birds/harness/persist.py): it has its own cap, on top of the model's
+    EMPTY_LIMIT, and never runs while the engines are set aside (an outage is said, not retried)."""
+    from birds.harness.persist import LADDER_SEARCHES
+
+    return bool(getattr(ctx, "ladder", False)) and getattr(ctx, "ladder_searches", 0) < LADDER_SEARCHES and not \
+        _breaker_wait(backend)  # fmt: skip
+
+
 def web_search(args: dict, ctx) -> str:
     if ctx.search is None:
         raise ToolError("web search is not configured on this deployment")
@@ -218,7 +230,10 @@ def web_search(args: dict, ctx) -> str:
 
     backend = ctx.search
     lang = getattr(ctx, "lang", "fr")
-    if getattr(ctx, "empty_searches", 0) >= EMPTY_LIMIT:
+    ladder = _ladder_search(ctx, backend)
+    if ladder:
+        ctx.ladder_searches = getattr(ctx, "ladder_searches", 0) + 1
+    if getattr(ctx, "empty_searches", 0) >= EMPTY_LIMIT and not ladder:
         ctx.step_info = {"backend": getattr(backend, "name", "?"), "label": getattr(backend, "label", ""),
                          "code": "search_exhausted"}  # fmt: skip
         raise ToolError(f"{UNAVAILABLE} {_no_figures(lang)}")
@@ -315,9 +330,12 @@ def web_search(args: dict, ctx) -> str:
     if not results:
         ctx.step_info["code"] = "empty"  # the UI: « Aucun résultat », never the line written for the model
         ctx.empty_searches = getattr(ctx, "empty_searches", 0) + 1
+        if ladder:
+            return NO_RESULTS  # the harness's own retry: what to say comes with its note (persist.NOTE)
         if ctx.empty_searches >= EMPTY_LIMIT:
             return _no_figures(lang)
-        return f"{NO_RESULTS} Try once more with fewer, simpler keywords, or answer without the search."
+        return (f"{NO_RESULTS} Search again with other words before concluding: the corrected spelling of a name, "
+                f"the other language (French/English), fewer keywords, or no date.")
     from birds.harness.tools.search_rank import years
 
     asked = years(query)

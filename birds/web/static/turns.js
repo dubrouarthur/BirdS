@@ -283,6 +283,14 @@ function renderSteps(turn) {
             { class: "step-title" },
             h("span", { class: "step-label", text: toolLabel(stepTool(step)) }),
             what && h("span", { class: "step-target", text: what }),
+            // a rung of the retry ladder (birds/harness/persist.py): Bird tried again before concluding. Inside the
+            // title, so that on a phone it wraps under the step's name instead of squeezing it
+            step.info?.ladder &&
+              h("span", {
+                class: "badge badge-auto badge-ladder",
+                title: t("step.ladder.title"),
+                text: t(`step.ladder.${step.info.ladder}`),
+              }),
           ),
           step.info?.label &&
             h("span", {
@@ -297,6 +305,7 @@ function renderSteps(turn) {
               text: step.info.label,
             }),
           step.info?.auto &&
+            !step.info?.ladder &&
             h("span", { class: "badge badge-auto", title: t("step.auto.title"), text: t("step.auto") }),
           injection &&
             h(
