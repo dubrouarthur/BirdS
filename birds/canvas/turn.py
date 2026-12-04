@@ -1030,6 +1030,7 @@ class Plan:
     # new subject and query, the rejected sources in its ``avoid``), never on the version being replaced
     redo: bool = False
     research: object = None  # grounding.Choice of a redo
+    ask: dict | None = None  # mode « ask » from the model's clarifying question (harness/clarify.py): its card
 
 
 def design_plan(words: str, doc: dict, kind: str, aid: str, ver: int, target: str | None, lang: str,

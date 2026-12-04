@@ -21,6 +21,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 import bench_about as AB  # noqa: E402
 import bench_brief as BR  # noqa: E402
+import bench_clarify as CQ  # noqa: E402
 import bench_draw as DR  # noqa: E402
 import bench_energy as EN  # noqa: E402
 import bench_finance as FI  # noqa: E402
@@ -234,6 +235,7 @@ def items() -> list[dict]:
         out += [_item(fam, q, "no", [], None, agent=True) for q in no]
     out += use_tools_items()
     out += compile_items()
+    out += clarify_items()
     return out
 
 
@@ -250,6 +252,22 @@ def compile_items() -> list[dict]:
         it["web"] = True  # judge: the web must be read
         out.append(it)
     out += [_item("compile_followup", q, "no", ["compile_table"], None, CO.history(key)) for key, q in CO.COMPILE_NO]
+    return out
+
+
+def clarify_items() -> list[dict]:
+    """Bird's clarifying question (birds/harness/clarify.py): the model asks on a request that misses what the work
+    needs (« yes »: an ``ask`` is expected) and never on a clear one (« no »): the bench's clear asks, every creation
+    ask of the canvas bench (a subject given) and the office prompts, and a reply to a question just asked. Judged on
+    the ``ask`` alone (``judge``); the modules are the other families' business."""
+    out = [{**_item("clarify", q, "yes", [], {"tool": "", "args": {}, "ask": a, "kind": k}), "ask": True}
+           for q, a, k in CQ.ASK_YES]  # fmt: skip
+    out += [{**_item("clarify", q, "no", []), "ask": True} for q in CQ.ASK_NO]
+    out += [{**_item("clarify_after", q, "no", [], None, h), "ask": True} for q, h in CQ.AFTER_ASK]
+    # over-asking on clear look-alikes: what only the model can tell (the harness's guard does not see a subject in
+    # « une présentation sur le télétravail »)
+    out += [{**_item("clarify_clear", q, "no", []), "ask": True} for q, _ in B.CANVAS_YES]
+    out += [{**_item("clarify_clear", q, "no", []), "ask": True} for q in B.OFFICE_NO]
     return out
 
 
@@ -408,6 +426,9 @@ def args_ok(call, expect: dict) -> bool:
 
 def judge(decision, item) -> dict:
     """{"pred": the family fired, "ok": the item is right (tool and, where labelled, arguments)}."""
+    if item.get("ask"):  # a clarifying question (clarify families): asked or not, as labelled
+        pred = getattr(decision, "ask", None) is not None
+        return {"pred": pred, "ok": pred == (item["label"] == "yes"), "args": True}
     if item["agent"]:
         pred = decision.agent == "on"
         return {"pred": pred, "ok": pred == (item["label"] == "yes"), "args": True}
@@ -457,6 +478,11 @@ def oracle(item) -> dict:
     """The decision the labels call for, as the router would write it."""
     mods = []
     exp = item["expect"]
+    if item.get("ask"):  # a clarifying question: the labelled one on a « yes », none on a « no »
+        if item["label"] == "yes" and exp:
+            office = [{"tool": "office", "args": {"kind": exp["kind"]}}] if exp.get("kind") else []
+            return {"modules": office, "agent": "auto", "needs_web": False, "ask": dict(exp["ask"])}
+        return {"modules": [], "agent": "auto", "needs_web": False}
     if item["label"] == "yes" and exp and not exp["tool"]:  # company_fx without labelled args: the parser's call
         base = R.regex_decision(item["text"], history=item["history"])
         mods = [c.as_dict() for c in base.modules if c.tool in item["tools"]][:1]

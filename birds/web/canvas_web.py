@@ -117,6 +117,11 @@ def plan_for(request, words: str, lang: str, enabled: bool = True, attached: boo
                     f"Quel livrable dois-je modifier ? Rien n'est ouvert pour l'instant : rouvrez-le depuis la "
                     f"conversation, ou donnez-moi le sujet et je fais {name}.")  # fmt: skip
             return turn.Plan("ask", p.kind, p.aid, said=said)
+    if p is not None and p.mode == "create" and agent is not None and not attached and not p.prior and \
+            not isinstance((canvas or {}).get("doc"), dict):  # fmt: skip
+        asked = _create_ask(agent, p, words, lang, history)
+        if asked is not None:
+            return asked
     if agent is None or not isinstance((canvas or {}).get("doc"), dict) or (canvas or {}).get("target"):
         return p
     try:
@@ -161,6 +166,20 @@ def redo_plan(canvas: dict, doc: dict, kind: str, words: str, lang: str, got, hi
     _LOG.info(json.dumps({"event": "canvas_router", "canvas": "redo", "subject": bool(choice.subject),
                           "query": bool(choice.query), "avoid": len(choice.avoid)}))  # fmt: skip
     return p
+def _create_ask(agent, p: turn.Plan, words: str, lang: str, history) -> turn.Plan | None:
+    """A new deliverable whose request misses what it needs (« fais un document sur la directive »): the model's
+    clarifying question (birds/harness/clarify.py) is asked before anything is written. The router's call is the one
+    the turn makes anyway (memoised: ``Agent.run`` reuses it)."""
+    from birds.harness import router
+
+    try:
+        got = router.plan_turn(agent, words, history, attached=False, lang=lang, deadline=time.monotonic() + 30.0)
+    except Exception:  # noqa: BLE001 - a question is never worth breaking the turn
+        return None
+    asked = got.ask()
+    if asked is None:
+        return None
+    return turn.Plan("ask", p.kind, p.aid, said=asked["question"], ask=dict(asked))
 
 
 def decider(agent, lang: str):
@@ -954,7 +973,7 @@ def run_reopen(p: turn.Plan, ctx, agent, lang: str):
     return run
 
 
-def run_said(p: turn.Plan, agent, lang: str | None = None):
+def run_said(p: turn.Plan, agent, lang: str | None = None, words: str = ""):
     """One short question, no model call (an edit asked with nothing open and no earlier subject; a restyle that
     names no colour), with its chips when it has some."""
     from birds.harness import meter
@@ -964,6 +983,11 @@ def run_said(p: turn.Plan, agent, lang: str | None = None):
     run = Run(lang="en" if lg == "en" else "fr", answer=p.said, stop_reason="answer")
     if p.chips:
         run.chips = list(p.chips)
+    if p.ask:  # the model's clarifying question: its card carries the options (birds/harness/clarify.py)
+        from birds.harness import clarify
+
+        card = clarify.card(p.ask, run.lang, words)
+        run.ask, run.widgets = dict(p.ask), [card] if card else []
     run.report = meter.report([], wall_seconds=0.0, tool_calls=0, bytes_fetched=0, measured_wh=None,
                               **meter.energy_options(agent.cfg))  # fmt: skip
     return run
@@ -989,7 +1013,7 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
     if p.mode == "restore":
         return run_restore(p, ctx, agent, lang)
     if p.mode == "ask":
-        return run_said(p, agent, lang)
+        return run_said(p, agent, lang, words)
     if p.mode == "create" and p.prior:
         # the subject is the earlier request's; this message says what to change in the new version
         words, user_sent = f"{p.prior}\n{words}", f"{p.prior}\n\n{user_sent}"

@@ -639,8 +639,31 @@ def gen_translate(rng: random.Random, lang: str) -> Ex:
 
 def gen_clarify(c: Ctx, think: bool) -> Ex:
     rng = c.rng
-    k = rng.choice(["minutes", "deck", "reminder"])
-    if k == "minutes":
+    k = rng.choice(["minutes", "deck", "reminder", "subject"])
+    if k == "subject":
+        # a vague subject (« la directive »): ONE short question and its likely answers, never a guess. With the
+        # router on, the harness asks this itself (birds/harness/clarify.py, the « Question de Bird » card); this
+        # is the model's own way when it answers alone (router off, Bird local without the router)
+        vague = rng.choice([
+            (("la directive", "Sur quelle directive <<veux-tu|voulez-vous>> travailler : NIS2 (cybersécurité), CSRD (durabilité), "
+              "la directive Machines, ou une autre ?"),
+             ("the directive", "Which directive should it cover: NIS2 (cybersecurity), CSRD "
+              "(sustainability), the Machinery Directive, or another one?")),
+            (("la norme", "De quelle norme s'agit-il : ISO 27001, ISO 9001, ISO 14001, ou une autre ?"),
+             ("the standard", "Which standard do you mean: ISO 27001, ISO 9001, ISO 14001, or another one?")),
+            (("le règlement européen", "Quel règlement européen <<veux-tu|voulez-vous>> couvrir : le RGPD, l'AI Act, DORA, ou un "
+              "autre ?"),
+             ("the EU regulation", "Which EU regulation should it cover: the GDPR, the AI Act, DORA, or another one?")),
+        ])  # fmt: skip
+        what = rng.choice([("un document", "a document"), ("une note", "a briefing note"),
+                           ("une présentation", "a presentation")])  # fmt: skip
+        ask = c.t(f"Fais {what[0]} sur {vague[0][0]}.", f"Make {what[1]} on {vague[1][0]}.")
+        say = c.t(vague[0][1] + " <<Dis-le-moi|Dites-le-moi>> et je m'y mets ; sinon, je pars sur l'option la plus courante.",
+                  vague[1][1] + " Tell me and I'll get going; otherwise I will go with the most common option.")
+        why = c.t("Le sujet est une catégorie : deviner donnerait un document faux. Une seule question, avec les "
+                  "réponses probables.", "The subject is a category: a guess would give a wrong document. One "
+                  "question, with the likely answers.")  # fmt: skip
+    elif k == "minutes":
         mt = rng.choice(MEETINGS)[0 if c.fr else 1]
         ask = c.t(f"Fais le compte rendu de la réunion ({mt}) de ce matin.", f"Write up the minutes of this morning's "
                                                                               f"{mt}.")  # fmt: skip

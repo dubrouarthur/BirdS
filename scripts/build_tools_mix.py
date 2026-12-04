@@ -1816,6 +1816,107 @@ def compile_records(rng):
     for tid, ask, ans, t in CO_OWN:
         h = [{"role": "user", "content": ask}, {"role": "assistant", "content": ans}]
         yield tid, "fr", t, h, _lab()
+# ---------------------------------------------------------------- a clarifying question (family "clarify")
+# The router's optional « ask » (birds/harness/clarify.py): ONE question with 2-4 short options when a request for
+# work misses what it needs (which directive, which day for the train); never on a clear request, a knowledge
+# question, small talk, or right after Bird asked. The eval phrasings (scripts/bench_clarify.py) never reach train.
+CL_VAGUE_FR = [  # (vague object, question, options): the subject is a category, a guess would be wrong
+    ("la directive européenne", "Quelle directive européenne voulez-vous traiter ?",
+     ["NIS2 (cybersécurité)", "CSRD (durabilité)", "Directive Machines"]),
+    ("la norme", "De quelle norme s'agit-il ?", ["ISO 27001", "ISO 9001", "ISO 14001"]),
+    ("la nouvelle loi", "Quelle loi voulez-vous traiter ?", ["Loi Climat et résilience", "Loi Industrie verte",
+                                                             "Une autre loi"]),
+    ("le décret", "De quel décret parlez-vous ?", ["Décret tertiaire", "Décret BACS", "Un autre décret"]),
+    ("la certification", "Quelle certification visez-vous ?", ["Qualiopi", "ISO 9001", "B Corp"]),
+    ("la convention collective", "Quelle convention collective vous concerne ?", ["Syntec", "Métallurgie",
+                                                                                  "Commerce de détail"]),
+    ("le règlement européen", "Quel règlement européen voulez-vous couvrir ?", ["RGPD", "AI Act", "DORA"]),
+]
+CL_VAGUE_EN = [
+    ("the directive", "Which directive should it cover?", ["NIS2 (cybersecurity)", "CSRD (sustainability)",
+                                                          "Machinery Directive"]),
+    ("the standard", "Which standard do you mean?", ["ISO 27001", "ISO 9001", "ISO 14001"]),
+    ("the new law", "Which law should it cover?", ["The EU AI Act", "The Digital Services Act", "Another law"]),
+    ("the certification", "Which certification are you aiming for?", ["ISO 9001", "B Corp", "SOC 2"]),
+    ("the policy", "Which policy is this about?", ["Remote work policy", "Travel policy", "Security policy"]),
+]
+CL_KIND_FR = [("document", "fais un document sur {o}", "cl1"), ("slides", "prépare une présentation sur {o}", "cl2"),
+              ("document", "rédige une note de synthèse sur {o}", "cl3"), ("document", "écris un guide sur {o}", "cl4")]
+CL_KIND_EN = [("document", "write a document on {o}", "cle1"), ("slides", "make a deck about {o}", "cle2"),
+              ("document", "draft a briefing note on {o}", "cle3")]
+CL_TRAVEL_FR = [("un train pour {t}", "cl5"), ("un vol pour {t}", "cl6"), ("un covoiturage pour {t}", "cl7")]
+CL_TRAVEL_EN = [("a train to {t}", "cle5"), ("a flight to {t}", "cle6")]
+CL_TOWNS = ["Marseille", "Bordeaux", "Nantes", "Strasbourg", "Lille", "Toulouse", "Rennes", "Nice"]
+CL_CLEAR_FR = [  # (template id, text): the same shapes, clear; a knowledge question; a reply to go ahead
+    ("cln1", "fais un document sur la directive NIS2"), ("cln1", "prépare une présentation sur le RGPD"),
+    ("cln1", "rédige une note de synthèse sur la norme ISO 27001"), ("cln1", "écris un guide sur le décret tertiaire"),
+    ("cln2", "trouve un train Paris-Marseille vendredi à 9 h"), ("cln2", "un vol pour Nice le 14 février"),
+    ("cln2", "un covoiturage pour Lille demain matin"),
+    ("cln3", "c'est quoi la directive CSRD ?"), ("cln3", "explique la norme ISO 9001"),
+    ("cln3", "que dit le décret tertiaire ?"), ("cln3", "pourquoi la loi Climat a été votée ?"),
+    ("cln4", "écris un poème sur la mer"), ("cln4", "donne-moi une recette de crêpes"),
+    ("cln4", "rédige un mail pour remercier l'équipe du séminaire"),
+]
+CL_CLEAR_EN = [
+    ("clne1", "write a document on the NIS2 directive"), ("clne1", "make a deck about ISO 27001"),
+    ("clne2", "find a train from Paris to Lyon on Friday at 9am"), ("clne2", "a flight to Rome on March 3"),
+    ("clne3", "what is the CSRD?"), ("clne3", "explain the EU AI Act"),
+    ("clne4", "write a haiku about autumn"), ("clne4", "draft an email thanking the team for the offsite"),
+]
+CL_REPLIES_FR = [("clr1", "{o0}"), ("clr2", "Fais au mieux sans plus de précisions."), ("clr3", "plutôt {o1}")]
+CL_REPLIES_EN = [("clre1", "{o0}"), ("clre2", "Go ahead with your best guess."), ("clre3", "{o1}, please")]
+# not an answer to the question just asked (a no, a thanks, another request): the message as it is (clarify.merge
+# passes it unmerged), read for itself, never a second question; (template id, text, agent)
+CL_NOT_ANSWER_FR = [("cla1", "non, on laisse tomber", "off"), ("cla1", "non finalement, ça ira", "off"),
+                    ("cla2", "merci, je reviendrai plus tard", "off"),
+                    ("cla3", "écris plutôt un poème sur l'automne", "auto"),
+                    ("cla3", "donne-moi une recette de crêpes à la place", "auto")]  # fmt: skip
+CL_NOT_ANSWER_EN = [("clae1", "no, forget about it", "off"), ("clae2", "thanks, I'll come back later", "off"),
+                    ("clae3", "write a haiku about autumn instead", "auto")]  # fmt: skip
+
+
+def _ask_label(mods, question, options, missing) -> dict:
+    return {**_lab(mods, agent="auto"), "ask": {"question": question, "options": list(options), "missing": missing}}
+
+
+def clarify(rng):
+    from birds.harness import clarify as CL
+
+    for vague, lang, kinds in ((CL_VAGUE_FR, "fr", CL_KIND_FR), (CL_VAGUE_EN, "en", CL_KIND_EN)):
+        for o, q, opts in vague:
+            for kind, tpl, tid in kinds:
+                text = tpl.format(o=o)
+                yield tid, lang, text, None, _ask_label([_m("office", kind=kind)], q, opts, "subject")
+                # the reply to that question, read with its request as the app sends it (clarify.merge): never a
+                # second question; an option names the subject (« CSRD »), « fais au mieux » keeps the request
+                hist = [{"role": "user", "content": text},
+                        {"role": "assistant", "content": q, "memo": CL.memo({"question": q, "options": opts}, lang)}]
+                rid, rt = rng.choice(CL_REPLIES_FR if lang == "fr" else CL_REPLIES_EN)
+                opt = opts[1] if "{o1}" in rt else opts[0]
+                said = CL.merge(hist, rt.format(o0=opts[0], o1=opts[1]), lang)
+                if said == text:
+                    yield rid, lang, said, hist, _lab([_m("office", kind=kind)], agent="auto")
+                else:
+                    subject = opt.split(" (", 1)[0]
+                    yield rid, lang, said, hist, _lab([_m("office", kind=kind, subject=subject, research="topic")],
+                                                      agent="auto", web=True)
+                nid, nt, nagent = rng.choice(CL_NOT_ANSWER_FR if lang == "fr" else CL_NOT_ANSWER_EN)
+                yield nid, lang, CL.merge(hist, nt, lang), hist, _lab([], agent=nagent)
+    for t in CL_TOWNS:
+        for tpl, tid in CL_TRAVEL_FR:
+            o = tpl.format(t=t)
+            yield tid, "fr", f"trouve-moi {o}", None, _ask_label(
+                [], "Pour quel jour, et depuis où partez-vous ?",
+                ["Demain matin depuis Paris", "Ce week-end depuis Paris", "Une autre date"], "date")
+        for tpl, tid in CL_TRAVEL_EN:
+            o = tpl.format(t=t)
+            yield tid, "en", f"find me {o}", None, _ask_label(
+                [], "For which day, and from where?", ["Tomorrow morning from Paris", "This weekend from Paris",
+                                                      "Another date"], "date")
+    for tid, t in CL_CLEAR_FR:
+        yield tid, "fr", t, None, _lab([], agent="auto")
+    for tid, t in CL_CLEAR_EN:
+        yield tid, "en", t, None, _lab([], agent="auto")
 
 
 FAMILIES = (
@@ -1847,6 +1948,7 @@ FAMILIES = (
     entity_define,
     multi,
     compile_records,
+    clarify,
 )
 
 
@@ -1884,6 +1986,14 @@ def variants(text: str, lang: str, label: dict, rng) -> list[str]:
 def check(text: str, history, label: dict) -> bool:
     """The label is valid (arguments), grounded in these words, and the harness can build its card."""
     ctx = R.previous_summary(history)
+    if label.get("ask"):  # a question the harness would drop (an over-ask, a bad shape) is never taught
+        from birds.harness import clarify as CL
+
+        lang = detect_lang(text)
+        got, _why = CL.parse(label["ask"], lang)
+        if got is None or CL.overasked(text, got, context=ctx, history=history,
+                                       modules=[R.Call(m["tool"], m["args"]) for m in label["modules"]]):
+            return False
     for m in label["modules"]:
         args, why = catalog.check_args(m["tool"], m["args"])
         if args is None or R.ground(R.Call(m["tool"], args), text, ctx, detect_lang(text)):
@@ -1901,6 +2011,8 @@ def check(text: str, history, label: dict) -> bool:
 
 def decision_json(label: dict) -> str:
     d = {"modules": label["modules"], "agent": label["agent"], "needs_web": label["needs_web"]}
+    if label.get("ask"):  # a clarifying question (birds/harness/clarify.py): last, as the schema orders it
+        d["ask"] = label["ask"]
     return json.dumps(d, ensure_ascii=False, separators=(",", ":"))
 
 
@@ -1931,13 +2043,13 @@ def native_record(text, lang, history, label, rid: str) -> dict | None:
 FAMILY_SHARE = {"weather": 0.09, "places": 0.10, "places_nocentre": 0.01, "company": 0.05, "fx": 0.08, "clock_items": 0.07, "events": 0.05,
                 "charts": 0.04, "images": 0.04, "office": 0.06, "followups": 0.06, "cards": 0.05,
                 "opendata": 0.09, "finance": 0.05, "plot": 0.04, "routes": 0.05,
-                "identifiers": 0.04, "water": 0.03, "energy": 0.02, "briefs": 0.03, "about": 0.01, "draw": 0.03, "entity_define": 0.01,
+                "identifiers": 0.04, "water": 0.03, "energy": 0.02, "briefs": 0.03, "about": 0.01, "draw": 0.03, "entity_define": 0.01, "clarify": 0.02,
                 "multi": 0.02}  # fmt: skip
 
 
 def _negative(label: dict) -> bool:
-    """No rich module (an office file or nothing): the false triggers, office prompts and chat."""
-    return all(catalog.BY_NAME[m["tool"]].kind == catalog.HINT for m in label["modules"])
+    """No rich module (an office file or nothing) and no question: the false triggers, office prompts and chat."""
+    return all(catalog.BY_NAME[m["tool"]].kind == catalog.HINT for m in label["modules"]) and not label.get("ask")
 
 
 def _key(text: str, history) -> str:
@@ -2133,9 +2245,13 @@ def build(n: int = 6000, seed: int = 0, heldout_share: float = 0.12) -> dict:
         pos = [x for x in items if not _negative(x[5])]
         # a negative the parsers misread comes twice, with their (wrong) hints and without: the model learns to
         # overrule them
-        picked = [(x, True) for x in neg]
-        picked += [(x, False) for x in neg if R.regex_decision(x[3], history=x[4], lang=x[2], now=NOW).modules]
         budget = n if split == "train" else max(1, n // 8)
+        # negatives take at most half the budget: with the compiled-table and clarifying-question families (04/12/2026)
+        # they alone filled a small build, and no positive (nor any native call) was left
+        cap = max(1, budget // 2)
+        picked = [(x, True) for x in neg][:cap]
+        picked += [(x, False) for x in neg[:cap] if R.regex_decision(x[3], history=x[4], lang=x[2], now=NOW).modules]
+        picked = picked[:cap]
         share = {f: max(1, int(budget * w)) for f, w in FAMILY_SHARE.items()}
         for x in pos:
             if share.get(x[0], 0) > 0 and len(picked) < budget:

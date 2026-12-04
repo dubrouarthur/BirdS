@@ -35,6 +35,7 @@ import bench_canvas_followups  # noqa: E402  (follow-ups on an open page, docume
 import bench_canvas_leftovers  # noqa: E402  (moves of another object, picture treatments and copies, no-op moves)
 import bench_canvas_whole  # noqa: E402  (a request about the whole deck or document: pictures, theme)
 import bench_charts  # noqa: E402  (chart type from the data, edits of the chart shown, charts written as text)
+import bench_clarify  # noqa: E402  (Bird's clarifying question: kept when it is needed, dropped when it over-asks)
 import bench_code_pictures  # noqa: E402  (pictures of an open code page: searched, never invented)
 import bench_compile  # noqa: E402  (« fais pour tous les episodes »: a table compiled from public sources, 04/12/2026)
 import bench_correction  # noqa: E402  (« pas du tout, c'est … », « non »: re-research, never a replay; 04/12/2026)
@@ -2123,6 +2124,18 @@ if __name__ == "__main__":
         ("recall_veto", [], bench_recall.RECALL_NO, lambda q: not bench_recall.vetoed_everywhere(q)),
         # every "no" and every ask of the other families: never the person's past
         ("recall_cross", [], about_cross_no(), bench_recall.touched),
+        # Bird's clarifying question (scripts/bench_clarify.py, birds/harness/clarify.py): the model decides to ask;
+        # its question reaches the person on an ambiguous request and is dropped on known over-asks (a named subject,
+        # a date, small talk, « fais au mieux », a knowledge question); never twice in a row
+        ("ask_user", bench_clarify.ASK_YES, bench_clarify.ASK_NO, bench_clarify.kept, bench_clarify.overasked),
+        ("ask_user_after", [], bench_clarify.AFTER_ASK, bench_clarify.asked_again),
+        # the reply after a question: read with its request only when it answers it (an option, free words, « fais au
+        # mieux »); a no, a thanks, a new question or a new request goes on as it is (review of 04/12/2026)
+        ("ask_user_merge", bench_clarify.MERGE_YES, bench_clarify.MERGE_NO, bench_clarify.merged_right,
+         bench_clarify.merged),
+        # every ask a module fills (weather, routes, maps, clocks, pictures) and small talk: an over-ask is dropped
+        ("ask_user_cross", [], [q for q, _ in WEATHER_YES] + [q for q, _ in bench_route.ROUTE_YES] + list(MAP_YES)
+         + [q for q, _ in CLOCK_YES] + [q for q, _ in IMAGES_YES] + list(SMALL_TALK_YES), bench_clarify.overasked),
     ):
         ok, n = bench(*args)
         total[0] += ok

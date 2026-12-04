@@ -587,8 +587,9 @@ def module_schema(m: Module) -> dict:
 
 
 def decision_schema(names: set[str] | None = None, canvas: bool = False) -> dict:
-    """What the router must answer. Key order (modules, agent, needs_web[, canvas]) is the order the model writes
-    them. ``canvas``: a deliverable is open, the router also says what the message does to it."""
+    """What the router must answer. Key order (modules, agent, needs_web[, canvas][, ask]) is the order the model
+    writes them. ``canvas``: a deliverable is open, the router also says what the message does to it. ``ask``
+    (optional): one clarifying question with 2-4 options, when the request misses what the work needs."""
     mods = available(names)
     items = {"anyOf": [module_schema(m) for m in mods]} if mods else {"type": "object"}
     props = {
@@ -598,7 +599,13 @@ def decision_schema(names: set[str] | None = None, canvas: bool = False) -> dict
     }
     if canvas:
         props["canvas"] = {"type": "string", "enum": list(CANVAS_CHOICES)}
-    return {"type": "object", "properties": props, "required": list(props), "additionalProperties": False}
+    required = list(props)
+    # optional, last: a clarifying question when ONE piece the work needs is missing (birds/harness/clarify.py);
+    # the model decides, the harness checks it (clarify.parse, clarify.overasked)
+    from birds.harness import clarify
+
+    props["ask"] = clarify.schema()
+    return {"type": "object", "properties": props, "required": required, "additionalProperties": False}
 
 
 # ---------------------------------------------------------------- validation of what the model wrote

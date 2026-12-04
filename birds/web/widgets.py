@@ -261,6 +261,14 @@ def ask_place_card(w: dict, lang: str) -> dict | None:
     return {"type": "ask_place", "v": 1, "kind": kind, "kinds": kinds, "lang": lang, "ask": ask}
 
 
+def ask_user_card(w: dict, lang: str) -> dict | None:
+    """« Question de Bird » (birds/harness/clarify.py): the question the model asked, as the harness checked it, its
+    2-4 options and the fixed « skip » sentence; rebuilt from its shape, never passed on as it came."""
+    from birds.harness import clarify
+
+    return clarify.card(w, w.get("lang") or lang, str(w.get("ask") or ""))
+
+
 def build_widgets(steps, request_text: str, lang: str, now: datetime, secret: bytes, *, draft: dict | None = None,
                   holidays=None, layer: str = "osm", geo_on: bool = True, extra=None) -> list[dict]:  # fmt: skip
     """``extra``: cards the harness computed itself without a tool (the world clock), kept as they are."""
@@ -304,6 +312,9 @@ def build_widgets(steps, request_text: str, lang: str, now: datetime, secret: by
             out.append(json.loads(json.dumps(w)))
         elif isinstance(w, dict) and w.get("type") == "ask_place" and "find_places" not in done:
             if card := ask_place_card(w, lang):
+                out.append(card)
+        elif isinstance(w, dict) and w.get("type") == "ask_user":
+            if card := ask_user_card(w, lang):
                 out.append(card)
     place = next((p for w in out if w["type"] == "places" for p in w.get("places", [])[:1]), None)
     ev = event_widget(request_text, now, lang, draft=draft, place=place, holidays=holidays)
