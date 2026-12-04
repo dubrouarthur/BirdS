@@ -26,6 +26,7 @@ from birds.harness import (
     intents,
     meter,
     outbound,
+    persist,
     refusal,
     repair,
     router,
@@ -1094,6 +1095,9 @@ class Run:
     figures: list[list[str]] = field(default_factory=list)  # labelled totals read by the tools ([label, amount])
     reflexion: dict | None = None  # Mode Réflexion (reflexion.py): level, who chose it, budget, checks, summary
     refusal_retry: bool = False  # the final check sent a refusal back once (refusal.py), for the evaluation
+    # the retry ladder run before a « not found » reached the user (persist.py): its rungs, how they were chosen,
+    # or why none ran ({"skipped": reason}); empty when the answer never gave up
+    persist: dict = field(default_factory=dict)
     privacy: bool = False  # a person's private contact details were asked: nothing looked up (person.py)
     picture_subject: str = ""  # the pictures the harness searched this turn (« une image » after a topic: the router's)
     grounding: dict | None = None  # research before writing (grounding.py): this turn's subject sheet, as counts
@@ -1282,6 +1286,60 @@ class Agent:
         # the personal recall tools: only with this person's own recall, bound by the server for this turn
         off |= set() if getattr(self, "_recall", None) is not None else set(RECALL_NAMES)
         return (set(self.cfg.allowed_tools) - off) | set(getattr(self, "extras", None) or ())
+
+    def _ladder(self, ladder, run: Run, ctx, content: str, attached: bool, deadline: float) -> list[tuple[dict, dict]]:
+        """The next rungs of the retry ladder after an answer that gives up (persist.py), as (call, step tag) pairs;
+        [] when the give-up is legitimate or nothing is left to try (``run.persist`` says why)."""
+        tools = self._allowed() & {"web_search", "read_page", "lookup_entity"}
+        if ctx.search is None:
+            tools.discard("web_search")
+        # the engines themselves failed this turn (not « nothing found »): that is said, never retried
+        if any(s.tool == "web_search" and s.error and (s.info or {}).get("code") not in ("empty", "search_exhausted")
+               for s in run.steps):  # fmt: skip
+            tools -= {"web_search", "read_page"}
+        retrieved = sum(s.tool in ("web_search", "lookup_entity", "read_page") and not s.error for s in run.steps)
+        cards = bool(ctx.widgets) or any(s.tool in ("find_places", "get_weather", "find_company") and not s.error
+                                         for s in run.steps)  # fmt: skip
+        why = persist.exempt(ctx.request, content, attached=bool(attached or ctx.attached),
+                             privacy=bool(getattr(run, "privacy", False)), widgets=cards,
+                             left=deadline - time.monotonic(), tools=tools)  # fmt: skip
+        if not why and content.rstrip().endswith("?") and retrieved >= 2 and not ladder.rounds:
+            why = "asked"  # two lookups already, and the answer asks its one precise question (« Vouliez-vous dire »)
+        if why:
+            run.persist = {"skipped": why} if not ladder.rounds else {**run.persist, "stopped": why}
+            return []
+        for t, kind in persist.tried_from(run.steps):
+            ladder.mark(t, kind)
+        ladder.start()  # its own clock starts here, never at the start of the turn
+        rungs = persist.choose(self.llm, self.tok, ctx.request, content, ladder, steps=run.steps,
+                               found=list(ctx.found), allowed=tools, lang=run.lang,
+                               said=str(getattr(ctx, "said", "") or ""), deadline=deadline)  # fmt: skip
+        if ladder.choice.get("usage"):
+            run.usage.append({**ladder.choice["usage"], "kind": "persist"})
+        pairs = persist.calls(rungs, tools)
+        if not pairs:
+            # the model chose to ask its one question or to answer as it is (``ask_user`` / ``answer``): kept
+            chose = next((r.action for r in rungs if r.action in ("ask_user", "answer")), "")
+            why = f"model_{chose}" if chose else "nothing_left"
+            run.persist = ({"skipped": why, "choice": dict(ladder.choice)} if not ladder.rounds
+                           else {**run.persist, "stopped": why})  # fmt: skip
+            return []
+        persist.record(ladder, rungs)
+        ladder.rounds += 1
+        run.persist = ladder.as_dict()
+        if ladder.choice.get("source") == "fallback":
+            logging.getLogger("bird.persist").info(json.dumps({"event": "persist_fallback", "why": ladder.choice.get("why"),
+                                 "actions": [r.action for r in rungs]}))  # fmt: skip
+        return pairs
+
+    @staticmethod
+    def _ladder_stopped(ladder, run: Run) -> bool:
+        """The ladder's bounds are reached (rounds, rungs, its own time): the give-up is delivered as it is, and
+        ``run.persist`` says why (never a silent stop)."""
+        why = ladder.stop_reason()
+        if why:
+            run.persist = {**(run.persist or {}), "stopped": why}
+        return bool(why)
 
     @staticmethod
     def _no_file(content: str, run: Run, ctx) -> str:
@@ -2005,6 +2063,8 @@ class Agent:
                 ctx.email_ask = False
             nudged, withdrawn, file_nudged = False, set(routed), False
             refusal_nudged = False  # one retry after an answer that refuses what a tool could do (refusal.py)
+            ladder = persist.Ladder()  # the retry ladder before a « not found » (persist.py)
+            ladder_tags: list[dict] = []  # the tag of each queued ladder call (its step shows the action)
             spare = 0  # generations granted past max_steps: the refusal retry's own (and a last answer after it)
             promise_nudged = False
             make_retried = False  # one retry after a make_* call refused by validation, answered in words
@@ -2352,6 +2412,36 @@ class Agent:
                         run.stop_reason == "answer"
                         and not refusal_nudged
                         and not canvas
+                        and persist.gives_up(content)
+                        and not self._ladder_stopped(ladder, run)
+                    ):
+                        # « je n'ai rien trouvé », « je ne peux pas produire le tableau sans les données » (live
+                        # 04/12/2026, after one weak search or none): before it reaches the user, the harness tries
+                        # again, on rungs the model chooses (persist.py), then sends it back once to answer with what
+                        # was found. Legitimate refusals (safety, private data, the attached file) are left as they are
+                        pairs = self._ladder(ladder, run, ctx, content, attached, deadline)
+                        if pairs:
+                            if stream is not None and stream.streamed and hooks.on_reset:
+                                self._reset("check")
+                            todo = [c for c, _ in pairs]
+                            # the give-up is not kept: the next answer starts from the new results
+                            messages.append({"role": "assistant", "content": "",
+                                             "tool_calls": [{"type": "function", "function": dict(c)} for c in todo]})
+                            queue, ok = [dict(c) for c in todo], 0
+                            ladder_tags = [t for _, t in pairs]
+                            auto_calls += len(queue)
+                            names = {c["name"] for c in todo}
+                            withdrawn -= names
+                            routed -= names
+                            ctx.ladder = True
+                            gen += 1
+                            spare = max(spare, gen + 1 - cfg.max_steps)  # the answer after the ladder
+                            continue
+                    if (
+                        run.stop_reason == "answer"
+                        and not refusal_nudged
+                        and not ladder.rounds  # one sending-back mechanism per turn
+                        and not canvas
                         and refusal.refuses(content, ctx.request)
                         and time.monotonic() < deadline - 10
                     ):
@@ -2643,6 +2733,8 @@ class Agent:
                 forced = None
                 if auto_calls:
                     step.info["auto"], auto_calls = True, auto_calls - 1  # each prefilled call (up to two)
+                    if ladder_tags:  # a rung of the retry ladder: « Ce que Bird a fait » names its action
+                        step.info.update(ladder_tags.pop(0))
                 if step.decision == "pause":
                     paused = True
                     break
@@ -2694,6 +2786,11 @@ class Agent:
                     auto_calls += len(queue)
                     withdrawn -= {"web_search", "read_page"}
                     routed -= {"web_search", "read_page"}
+            if not paused and ctx.ladder and not queue and messages and messages[-1]["role"] == "tool":
+                # the ladder's results are in: the model answers with its best effort (persist.NOTE)
+                ctx.ladder, ladder_tags = False, []
+                messages[-1]["content"] += persist.note(ladder, run.lang)
+                run.persist = ladder.as_dict()
             if not paused and taskplan.active(tplan) and messages and messages[-1]["role"] == "tool":
                 # the checklist, ticked from what really happened, after the last result of the step
                 shown = self._plan_event(tplan, run, ctx, "", offered_names=self._offered(withdrawn))
