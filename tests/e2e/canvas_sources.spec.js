@@ -32,7 +32,9 @@ async function ask(page, words) {
 
 async function run(name, options, scheme) {
   console.log(`${name} ${scheme}`);
-  const browser = await chromium.launch();
+  // a loaded machine: no /dev/shm, one process (BIRD_E2E_LIGHT=1)
+  const light = process.env.BIRD_E2E_LIGHT ? ["--disable-dev-shm-usage", "--single-process", "--no-zygote"] : [];
+  const browser = await chromium.launch({ args: light });
   const ctx = await browser.newContext({ ...options, locale: "fr-FR", colorScheme: scheme });
   await ctx.addInitScript(() => localStorage.setItem("bird.prefs", JSON.stringify({ lang: "fr", welcomed: true })));
   const page = await ctx.newPage();
@@ -83,12 +85,39 @@ async function run(name, options, scheme) {
     await page.waitForTimeout(300);
     const tipChip = page.locator("#canvas .cv-slide .cv-cite > [data-tip]").first();
     await tipChip.hover();
-    const tip = await tipChip.evaluate((el) => {
-      const s = getComputedStyle(el, "::after");
-      return [s.backgroundColor, s.color];
+    await page.waitForTimeout(150);
+    const tip = await page.evaluate(() => {
+      const el = document.querySelector(".cv-cite-tip:not([hidden])");
+      const s = el && getComputedStyle(el);
+      return el ? [s.backgroundColor, s.color] : [];
     });
     check(tip[0] === "rgb(22, 27, 38)" && tip[1] === "rgb(255, 255, 255)", `desktop: the tooltip reads on the night theme (${tip})`);
+    // 3b. a chip near the slide's right edge: the whole tip shows, never cut by the slide body (review 04/12/2026);
+    // the focus scrolls the chip into view, the tip follows it
     await page.locator("#canvas .cv-slide-wrap").nth(1).screenshot({ path: `${SHOTS}/chips-night-${tag}.png` });
+    await page.mouse.click(1020, 78); // a press beside the theme menu closes it
+    await page.keyboard.press("Shift"); // the keyboard in use: a focused chip shows its tip (:focus-visible)
+    await page.evaluate(() => {
+      const chips = [...document.querySelectorAll("#canvas .cv-slide .cv-cite > [data-tip]")];
+      const right = (el) => el.getBoundingClientRect().right;
+      chips.sort((a, b) => right(b) - right(a))[0].focus();
+    });
+    await page.waitForTimeout(400);
+    const edge = await page.evaluate(() => {
+      const chip = document.activeElement;
+      const right = (el) => el.getBoundingClientRect().right;
+      const t = document.querySelector(".cv-cite-tip:not([hidden])");
+      if (!t) return null;
+      const r = t.getBoundingClientRect();
+      const body = chip.closest(".cv-slide-body").getBoundingClientRect();
+      return { left: r.left, right: r.right, vw: document.documentElement.clientWidth, body: body.right, chip: right(chip), text: t.textContent, tip: chip.dataset.tip };
+    });
+    check(!!edge && edge.text === edge.tip && edge.left >= 0 && edge.right <= edge.vw,
+          `desktop: a chip by the slide's edge shows its whole tip (${edge && [Math.round(edge.left), Math.round(edge.right), edge.vw, Math.round(edge.body)]})`); // prettier-ignore
+    await page.screenshot({ path: `${SHOTS}/chip-edge-${tag}.png` });
+    await page.keyboard.press("Escape");
+    check((await page.locator(".cv-cite-tip:not([hidden])").count()) === 0, "desktop: Escape hides the tip");
+    check(await page.locator("#canvas .cv-slide").first().isVisible(), "desktop: … and leaves the panel open");
   } else {
     // 4. a phone: a touch on a slide presents it (the control), a touch on a chip opens the source instead
     const slideOf = page.locator("#canvas .cv-slide-wrap").filter({ has: page.locator(".cv-cite a") }).first();

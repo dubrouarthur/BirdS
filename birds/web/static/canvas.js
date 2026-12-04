@@ -31,7 +31,7 @@ import * as cc from "./canvas-code.js";
 import * as cm from "./canvas-media.js";
 import * as kept from "./keep.js";
 import { highlight } from "./richcode.js";
-import { hasInline, initialOf, inlineSpans } from "./canvas-inline.js";
+import { hasInline, inlineSpans } from "./canvas-inline.js";
 import { branchMoves } from "./canvas-branch.js";
 import { popShift, roveIndex } from "./canvas-keys.js";
 import { addVersion, canUndo } from "./canvas-history.js";
@@ -85,6 +85,7 @@ export function setup(h_) {
   handlers = { ...handlers, ...h_ };
   cm.reset(kept, lighten);
   window.addEventListener("message", onFrameMessage);
+  watchCiteTips();
   window.addEventListener("keydown", (e) => {
     if (!panel || panel.hidden || e.defaultPrevented) return;
     if (e.key !== "Escape") return rove(e);
@@ -2091,6 +2092,79 @@ function citeChip(n) {
   );
 }
 
+/** Where a chip's tooltip goes: centred above the chip, below it when there is no room above, always inside the
+ * viewport (8 px margin). Pure, for tests/js/canvas-cite.test.mjs. */
+export function citeTipPlace(r, w, ht, vw, vh, m = 8) {
+  const x = Math.min(Math.max(m, r.left + r.width / 2 - w / 2), Math.max(m, vw - w - m));
+  const above = r.top - ht - 6;
+  const y = above >= m ? above : Math.min(r.bottom + 6, Math.max(m, vh - ht - m));
+  return { x: Math.round(x), y: Math.round(y) };
+}
+
+// a chip's tooltip: one tip drawn over the page, never inside the slide (the slide body clips what overflows it: a
+// tip at the slide's right edge was cut, review 04/12/2026); aria-hidden, the chip's own label names its source
+let citeTip = null;
+let citeTipOf = null; // the chip the tip names
+function showCiteTip(chip) {
+  const text = chip?.getAttribute?.("data-tip");
+  if (!text) return;
+  citeTipOf = chip;
+  const host = document.fullscreenElement || document.body;
+  citeTip ??= h("div", { class: "cv-cite-tip", "aria-hidden": "true" });
+  if (citeTip.parentNode !== host) host.append(citeTip);
+  citeTip.textContent = text;
+  citeTip.hidden = false;
+  const de = document.documentElement;
+  const { x, y } = citeTipPlace(chip.getBoundingClientRect(), citeTip.offsetWidth, citeTip.offsetHeight, de.clientWidth, de.clientHeight);
+  citeTip.style.left = `${x}px`;
+  citeTip.style.top = `${y}px`;
+}
+function hideCiteTip() {
+  citeTipOf = null;
+  if (citeTip) citeTip.hidden = true;
+}
+/** A scroll (the focus bringing a chip into view, the panel scrolled under the pointer): the tip follows its chip,
+ * and goes when the chip leaves the screen. */
+function followCiteTip() {
+  const chip = citeTipOf;
+  if (!chip || citeTip?.hidden) return;
+  const r = chip.isConnected ? chip.getBoundingClientRect() : null;
+  if (!r || r.bottom < 0 || r.top > document.documentElement.clientHeight) return hideCiteTip();
+  showCiteTip(chip);
+}
+const TIP_CHIP = ".cv-cite > [data-tip]";
+function watchCiteTips() {
+  document.addEventListener("pointerover", (e) => {
+    const chip = e.target?.closest?.(TIP_CHIP);
+    if (chip && e.pointerType !== "touch") showCiteTip(chip);
+  });
+  document.addEventListener("pointerout", (e) => {
+    const chip = e.target?.closest?.(TIP_CHIP);
+    if (chip && !chip.contains(e.relatedTarget) && !chip.matches(":focus-visible")) hideCiteTip();
+  });
+  document.addEventListener("focusin", (e) => {
+    const chip = e.target?.closest?.(TIP_CHIP);
+    // the keyboard only (as :focus-visible): a touch on a chip opens its source, no tip left over the slide
+    if (chip?.matches?.(":focus-visible")) showCiteTip(chip);
+    else hideCiteTip();
+  });
+  document.addEventListener("focusout", (e) => {
+    if (e.target?.closest?.(TIP_CHIP)) hideCiteTip();
+  });
+  // Escape dismisses a shown tip first (WCAG 1.4.13), the panel stays open
+  document.addEventListener(
+    "keydown",
+    (e) => {
+      if (e.key !== "Escape" || !citeTipOf) return;
+      hideCiteTip();
+      e.preventDefault();
+    },
+    true,
+  );
+  document.addEventListener("scroll", followCiteTip, { capture: true, passive: true });
+  document.addEventListener("fullscreenchange", hideCiteTip);
+}
+
 /** « Photo : Pymouss, F. Lamiot · CC BY-SA 3.0 · Wikimedia Commons » from « author — licence — host ». */
 export function creditText(credit) {
   const bits = String(credit || "").split(" — ").map((x) => x.trim()).filter(Boolean);
@@ -3700,16 +3774,12 @@ function slide(doc, b, index, layout, sections) {
           "ol",
           { class: `cv-${layout} n${items.length}` },
           items.map((it, i) => {
-            // a card's badge: the first letter of its title, a plain dot when it has none (never « < », « ? »)
-            const mark = layout === "steps" ? String(i + 1) : initialOf(it.title || it.text);
+            // a step is numbered; a card carries no badge (no meaningless initial in a circle): its title leads under
+            // an accent edge, as the exported .pptx draws it (deck_pptx.draw_cards)
             return h(
               "li",
               null,
-              h("span", {
-                class: `cv-step-n${mark ? "" : " is-dot"}`,
-                "aria-hidden": "true",
-                text: mark,
-              }),
+              layout === "steps" ? h("span", { class: "cv-step-n", "aria-hidden": "true", text: String(i + 1) }) : null,
               it.title
                 ? own
                   ? editable("strong", "cv-step-t", it.title, `${b.id}:p${k}:s${i}:title`)
@@ -5538,6 +5608,9 @@ function printDoc(doc, a = art(view.aid)) {
 // the citation pieces, for tests/js/canvas-cite.test.mjs (pure DOM builders: no state but the chips' sources)
 export const citeParts = {
   citeChip,
+  citeTipPlace,
+  showCiteTip,
+  hideCiteTip,
   slideSource,
   sourcesSlide,
   creditBox,

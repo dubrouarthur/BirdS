@@ -3538,10 +3538,6 @@ ol.cv-list > li::before {
   border-radius: 1.4cqi;
   background: var(--t-tint);
 }
-.cv-cards .cv-step-n {
-  inline-size: 4.1cqi;
-  font-size: 1.9cqi;
-}
 .cv-cards .cv-step-d {
   font-size: 1.6cqi;
 }
@@ -4410,13 +4406,9 @@ ol.cv-list > li::before {
 .cv-compact .cv-a4 {
   line-height: 1.45;
 }
-/* a card with no letter to show: a plain dot, never « < » or « ? » */
-.cv-step-n.is-dot::after {
-  content: "";
-  inline-size: 32%;
-  aspect-ratio: 1;
-  border-radius: 50%;
-  background: currentColor;
+/* cards carry no meaningless initial in a circle: the title leads under an accent edge (deck_pptx.draw_cards) */
+.cv-cards li {
+  border-block-start: 0.45cqi solid var(--t-accent);
 }
 /* a slide's body never spills over its title: when it is taller than its room it starts under the title and is cut
    at the foot, never centred upwards over the heading (a long comparison, live 04/12/2026) */
@@ -4456,6 +4448,7 @@ ol.cv-list > li::before {
 .cv-cite > span {
   position: relative;
   display: inline-block;
+  line-height: 1; /* the sup's line-height 0 would squash the pill to a line, the digit above it */
   min-inline-size: 1.5em;
   padding: 0.15em 0.35em;
   border-radius: 999px;
@@ -4482,29 +4475,27 @@ ol.cv-list > li::before {
   color: #fff;
   outline: none;
 }
-.cv-cite > [data-tip]:hover::after,
-.cv-cite > [data-tip]:focus-visible::after {
-  content: attr(data-tip);
-  position: absolute;
-  inset-block-end: calc(100% + 0.5em);
-  inset-inline-start: 50%;
-  translate: -50% 0;
-  z-index: 3;
+/* a chip's tooltip (canvas.js showCiteTip): drawn over the page, never inside the slide body that clips what
+   overflows it, kept inside the viewport */
+.cv-cite-tip {
+  position: fixed;
+  z-index: 300;
   inline-size: max-content;
-  max-inline-size: 22em;
-  padding: 0.5em 0.75em;
-  border-radius: 0.5em;
+  max-inline-size: min(22rem, calc(100vw - 16px));
+  padding: 6px 10px;
+  border-radius: 8px;
   /* a fixed dark tip in every theme (--t-navy is white on the night theme: white on white) */
   background: #161b26;
   border: 1px solid rgb(255 255 255 / 0.16);
   color: #fff;
-  font-weight: 500;
-  font-size: max(1.4em, 11px);
-  line-height: 1.35;
-  white-space: normal;
+  font: 500 12.5px/1.4 var(--sans, system-ui), sans-serif;
   text-align: start;
+  overflow-wrap: anywhere;
   box-shadow: 0 6px 18px rgb(0 0 0 / 0.18);
   pointer-events: none;
+}
+.cv-cite-tip[hidden] {
+  display: none;
 }
 .cv-slide-foot {
   gap: 1.5cqi;

@@ -165,6 +165,51 @@ def inline_runs(text: str) -> list[tuple[str, str]]:
     return runs
 
 
+# « [n] » after words (a deck's citation): the source's mark, also glued to a word (« Hausse[1] ») and inside bold
+# (« **Hausse de 52 % [1]** »). Never a « [n] » that opens the text (« [1] Titre — https://… », the Sources slide),
+# a link's label « [1](https://…) », an index glued to a one-letter name « M[2] », nor anything in `code`.
+# canvas-inline.js citeSplit / inlineSpans: the same rule (tests/fixtures/canvas_inline.json, « spans »).
+_CALL = re.compile(r"\s?\[(\d{1,3})\](?!\()")
+
+
+def _is_call(s: str, m: re.Match) -> bool:
+    i = m.start()
+    if m.group(0)[:1].isspace() or i == 0 or not s[i - 1].isalnum():
+        return True
+    return i >= 2 and s[i - 2].isalnum()
+
+
+def cite_split(text: str, after: bool = False) -> list[tuple[str, str]]:
+    """[(kind, text)] with kind '' (text) or 'cite' (text = the number). ``after``: words come before this text (a
+    run of a longer field), so a « [n] » at its start is a call too."""
+    s, out, pos = str(text or ""), [], 0
+    for m in _CALL.finditer(s):
+        if (not after and not s[: m.start()].strip()) or not _is_call(s, m):
+            continue
+        if m.start() > pos:
+            out.append(("", s[pos : m.start()]))
+        out.append(("cite", m.group(1)))
+        pos = m.end()
+    if pos < len(s):
+        out.append(("", s[pos:]))
+    return out
+
+
+def inline_spans(text: str) -> list[tuple[str, str]]:
+    """[(style, text)]: the inline Markdown first (inline_runs), then the citations inside its runs, so
+    « **Hausse de 52 % [1]** » is bold then a chip and « `arr[1]` » stays code. What the preview draws
+    (canvas-inline.js inlineSpans) and what the .pptx / .docx write."""
+    out, after = [], False
+    for style, chunk in inline_runs(text):
+        if style in ("code", "cite"):
+            out.append((style, chunk))
+        else:
+            out.extend(("cite", part) if k == "cite" else (style, part) for k, part in cite_split(chunk, after))
+        if chunk.strip():
+            after = True
+    return out
+
+
 def plain(text: str) -> str:
     return "".join(f" [{t}]" if s == "cite" else t for s, t in inline_runs(text))
 
@@ -200,7 +245,7 @@ def _bullet(paragraph, level: int, char: str = "•") -> None:
 def _runs(p, text: str, size: float, color: str, bold: bool = False, font: str = FONT) -> None:
     from pptx.util import Pt
 
-    for style, chunk in inline_runs(text):
+    for style, chunk in inline_spans(text):
         r = p.add_run()
         r.text = nbsp(chunk)
         r.font.size, r.font.name, r.font.bold = Pt(size * (0.62 if style == "cite" else 1)), font, bold or style == "b"
@@ -1410,7 +1455,7 @@ def _furniture(doc, title: str) -> None:
 def _add_runs(par, text: str, code_size: float = 9.5) -> None:
     from docx.shared import Pt
 
-    for style, chunk in inline_runs(text):
+    for style, chunk in inline_spans(text):
         r = par.add_run(chunk)
         if style == "cite":
             r.font.superscript = True

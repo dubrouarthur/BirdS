@@ -82,9 +82,3 @@ export function inlineSpans(text) {
   return out;
 }
 
-/** The letter a card's badge shows: the first letter or digit of its title (« <Entreprises> » → « E »), "" when
- * there is none (the badge is then a plain dot, never « < », « ? » or « [ »). */
-export function initialOf(title) {
-  const m = /[\p{L}\p{N}]/u.exec(plainText(String(title ?? "").replace(CALL, "")));
-  return m ? m[0].toLocaleUpperCase() : "";
-}

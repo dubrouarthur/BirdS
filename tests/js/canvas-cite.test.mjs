@@ -99,10 +99,40 @@ test("a chip, a link or a credit is its own control: the editing and the present
 
 test("the chip's tooltip is a fixed dark tip in every theme (white on white on the night theme before)", () => {
   const css = readFileSync(new URL("../../birds/web/static/canvas.css", import.meta.url), "utf8");
-  const at = css.indexOf(".cv-cite > [data-tip]:hover::after");
+  const at = css.indexOf(".cv-cite-tip {");
   const rule = css.slice(at, css.indexOf("}", at));
   assert.match(rule, /background: #161b26;/);
   assert.doesNotMatch(rule, /background: var\(--t-navy\)/);
+});
+
+test("a chip's tooltip is drawn over the page, inside the viewport, never clipped by the slide body", () => {
+  const { citeTipPlace } = citeParts;
+  // a chip at the right of the screen: the tip ends 8 px before the edge (it spanned 1051-1293 in a 1231 px body)
+  assert.deepEqual(citeTipPlace({ left: 1160, right: 1172, top: 400, bottom: 412, width: 12 }, 242, 40, 1280, 900), { x: 1030, y: 354 });
+  // a chip at the left: the tip starts 8 px in
+  assert.deepEqual(citeTipPlace({ left: 4, right: 16, top: 400, bottom: 412, width: 12 }, 242, 40, 360, 800), { x: 8, y: 354 });
+  // a chip on the first line of the screen: the tip goes below it
+  assert.deepEqual(citeTipPlace({ left: 100, right: 112, top: 20, bottom: 32, width: 12 }, 100, 40, 360, 800), { x: 56, y: 38 });
+  const css = readFileSync(new URL("../../birds/web/static/canvas.css", import.meta.url), "utf8");
+  assert.doesNotMatch(css, /\[data-tip\]:hover::after/); // a pseudo-element inside the slide was clipped by it
+  const tip = css.slice(css.indexOf(".cv-cite-tip {"), css.indexOf("}", css.indexOf(".cv-cite-tip {")));
+  assert.match(tip, /position: fixed;/);
+  assert.match(tip, /pointer-events: none;/);
+});
+
+test("the chip is a pill around its number, never a thin line under it (sup's line-height 0)", () => {
+  const css = readFileSync(new URL("../../birds/web/static/canvas.css", import.meta.url), "utf8");
+  const at = css.indexOf(".cv-cite > a,\n.cv-cite > span {");
+  assert.ok(at > 0);
+  assert.match(css.slice(at, css.indexOf("}", at)), /line-height: 1;/);
+});
+
+test("a card carries no initial in a circle, as in the .pptx: an accent edge (steps keep their numbers)", () => {
+  const src = readFileSync(new URL("../../birds/web/static/canvas.js", import.meta.url), "utf8");
+  const css = readFileSync(new URL("../../birds/web/static/canvas.css", import.meta.url), "utf8");
+  assert.match(src, /layout === "steps" \? h\("span", \{ class: "cv-step-n"/);
+  assert.doesNotMatch(src, /initialOf|is-dot/);
+  assert.match(css, /\.cv-cards li \{\n  border-block-start: 0\.45cqi solid var\(--t-accent\);/);
 });
 
 test("FR/EN parity of the new strings", () => {
