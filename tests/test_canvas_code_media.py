@@ -263,7 +263,7 @@ def test_reasoning_floor_of_canvas_turns():
     from birds.web import canvas_web
 
     p = turn.Plan("patch", "code", "a1", DOC, 3)
-    assert canvas_web.reasoning_floor(p, 2) == "faucon" and canvas_web.reasoning_floor(p, 0) == "hirondelle"
+    assert canvas_web.reasoning_floor(p, 2) == "faucon" and canvas_web.reasoning_floor(p, 0) == "faucon"
     assert canvas_web.reasoning_floor(turn.Plan("direct", "doc", "a1"), 0) is None
 
 

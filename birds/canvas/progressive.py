@@ -95,6 +95,8 @@ def evidence_cap(kind: str, words: str, lines: int) -> int | None:
 
 PLAN_TOKENS = 1600
 WRITE_TOKENS = {"deck": 460, "doc": 900}
+REWRITE_ROOM = 1.8  # a write cut by the length limit is written again once with this much more room
+REWRITE_MIN_S = 20.0  # … when the pipeline still has this long
 WORKERS = 5
 GATHER_SECONDS = 38.0  # web + statistics, all slides together (Faucon / Chouette)
 MAX_READS = 6  # pages read in one deck (one per slide that needs facts, the first ones)
@@ -573,6 +575,97 @@ def read_block(text: str, o: Outline, i: int, lang: str, repairs: list[str]) -> 
     if doc.get("footnotes"):
         block["_notes"] = doc["footnotes"]
     return block
+
+
+# ------------------------------------------------------------------ 3 bis. the review (the model re-reads the whole)
+
+REVIEW_TOKENS = 260
+REVIEW_MAX = 3  # slides or sections written again after the review, at most
+REVIEW_MIN_S = 45.0  # the review runs only with this much of the pipeline's budget left
+REVIEW_KEEP = 0.6  # a rewrite lighter than this share of the first version is not kept
+REVIEW_BLOCK_CHARS = 700
+REDO_NOTE = {
+    "fr": ("\n\nCette partie a déjà été rédigée une fois, puis relue. Défaut à corriger : {problem}\n"
+           "Réécris-la entièrement, complète, en corrigeant ce défaut et en gardant ce qui était juste."),
+    "en": ("\n\nThis part was already written once, then re-read. Defect to fix: {problem}\n"
+           "Write it again in full, complete, fixing this defect and keeping what was right."),
+}
+_REVIEW_GUIDE = {
+    "fr": (
+        "[Relecture] Tu relis {what} que Bird vient de rédiger, contre la demande de la personne, avant qu'il soit "
+        'montré. Réponds en JSON : {{"verdict": "ok" | "revise", "parts": [{{"n": numéro, "problem": "…"}}]}}.\n'
+        "Signale une partie seulement pour un défaut précis : elle est vide ou s'arrête au milieu d'une phrase ; "
+        "elle ne traite pas ce que son titre annonce ; elle répète une autre partie ; elle est trop mince pour ce "
+        "que la demande attend (une ou deux phrases là où il faut développer) ; elle contredit une autre partie ou "
+        "la demande. Jamais pour le style. Trois parties au plus, les plus importantes. « problem » : une phrase "
+        'précise qui dit quoi corriger. Si tout convient : {{"verdict":"ok","parts":[]}}.'
+    ),
+    "en": (
+        "[Review] You re-read {what} Bird has just written, against the person's request, before it is shown. "
+        'Answer in JSON: {{"verdict": "ok" | "revise", "parts": [{{"n": number, "problem": "…"}}]}}.\n'
+        "Flag a part only for a precise defect: it is empty or stops in the middle of a sentence; it does not deal "
+        "with what its title announces; it repeats another part; it is too thin for what the request expects (one "
+        "or two sentences where it must be developed); it contradicts another part or the request. Never for "
+        'style. Three parts at most, the most important. "problem": one precise sentence saying what to fix. If '
+        'everything is fine: {{"verdict":"ok","parts":[]}}.'
+    ),
+}
+
+
+def review_schema(n: int) -> dict:
+    return {
+        "type": "object",
+        "properties": {
+            "verdict": {"type": "string", "enum": ["ok", "revise"]},
+            "parts": {
+                "type": "array",
+                "maxItems": REVIEW_MAX,
+                "items": {
+                    "type": "object",
+                    "properties": {"n": {"type": "integer", "minimum": 1, "maximum": n},
+                                   "problem": {"type": "string", "maxLength": 200}},
+                    "required": ["n", "problem"],
+                    "additionalProperties": False,
+                },
+            },
+        },
+        "required": ["verdict", "parts"],
+        "additionalProperties": False,
+    }  # fmt: skip
+
+
+def review_message(o: Outline, doc: dict, words: str, lang: str) -> str:
+    fr = lang != "en"
+    what = (("le diaporama" if fr else "the deck") if o.kind == "deck" else ("le document" if fr else "the document"))
+    unit = ("Diapositive" if fr else "Slide") if o.kind == "deck" else "Section"
+    parts = []
+    for i, b in enumerate(doc.get("blocks") or []):
+        body = dsl.block_dsl(b, ids=False).strip()
+        if len(body) > REVIEW_BLOCK_CHARS:
+            body = body[: REVIEW_BLOCK_CHARS * 2 // 3] + " […] " + body[-REVIEW_BLOCK_CHARS // 3 :]
+        parts.append(f"--- {unit} {i + 1} ---\n{body or ('(vide)' if fr else '(empty)')}")
+    return (_REVIEW_GUIDE["fr" if fr else "en"].format(what=what) + "\n\n"
+            + ("Demande de la personne : « " if fr else "The person's request: \"") + words.strip()[:1200]
+            + (" »\n\n" if fr else "\"\n\n") + "\n\n".join(parts))  # fmt: skip
+
+
+def review_parse(obj, n: int) -> list[tuple[int, str]]:
+    """[(index, problem)] the review asks to write again: valid part numbers, a problem really named, once each."""
+    if not isinstance(obj, dict) or obj.get("verdict") != "revise" or not isinstance(obj.get("parts"), list):
+        return []
+    out: list[tuple[int, str]] = []
+    for x in obj["parts"]:
+        if not isinstance(x, dict) or isinstance(x.get("n"), bool) or not isinstance(x.get("n"), int):
+            continue
+        i, why = x["n"] - 1, " ".join(str(x.get("problem") or "").split())[:200]
+        if 0 <= i < n and len(why) >= 8 and i not in {j for j, _ in out}:
+            out.append((i, why))
+    return out[:REVIEW_MAX]
+
+
+def _weight(block: dict) -> int:
+    """How much a block says: the characters of its DSL without the title line."""
+    return len(dsl.block_dsl({**block, "title": ""}, ids=False).strip())
 
 
 # ------------------------------------------------------------------ 4. the checks (code, no model)
@@ -1060,7 +1153,10 @@ class Pipeline:
         self.assigned: list[list[tuple[int, str]]] | None = None  # the sheet's lines, each given to one slide
 
     # ---- generations
-    def generate(self, message: str, max_tokens: int, schema_: dict | None = None, temperature: float = 0.4) -> str:
+    def generate(self, message: str, max_tokens: int, schema_: dict | None = None, temperature: float = 0.4,
+                 info: dict | None = None) -> str:  # fmt: skip
+        """One generation. ``info`` (optional) receives its ``finish_reason``: a write cut by the length limit is
+        written again with more room (``write``), never kept half a sentence long."""
         from birds.harness import router
         from birds.harness.llm import STOP
         from birds.render import prompt as render_prompt
@@ -1085,6 +1181,8 @@ class Pipeline:
             self.res.usage.append({k: out.get(k) for k in ("prompt_tokens", "completion_tokens", "seconds",
                                                             "busy_seconds", "cached_tokens", "finish_reason")
                                    if k in out})  # fmt: skip
+        if info is not None:
+            info["finish_reason"] = out.get("finish_reason")
         return str(out.get("text") or "")
 
     # ---- 1. plan
@@ -1466,11 +1564,27 @@ class Pipeline:
             got.error = type(e).__name__
         return got
 
-    def write(self, o: Outline, i: int, got: Gathered) -> dict:
+    def write(self, o: Outline, i: int, got: Gathered, redo: str = "") -> dict:
+        """``redo``: what the review found wrong with the first version of this slide or section (``review``)."""
         repairs: list[str] = []
+        info: dict = {}
         try:
-            text = self.generate(write_message(o, i, self.env.words, self.env.lang, got,
-                                               self._sheet_note(o.items[i].title, i)), WRITE_TOKENS[o.kind])  # fmt: skip
+            message = write_message(o, i, self.env.words, self.env.lang, got, self._sheet_note(o.items[i].title, i))
+            if redo:
+                message += REDO_NOTE["fr" if self.fr else "en"].format(problem=redo)
+            text = self.generate(message, WRITE_TOKENS[o.kind], info=info)
+            cut = info.get("finish_reason") == "length"
+            left = self.env.deadline - time.monotonic() if self.env.deadline else 120
+            if (cut or not text.strip()) and left > REWRITE_MIN_S:
+                # cut by the length limit (the last sentence or point stops mid-way), or nothing came back: written
+                # once more, with more room. Before, a cut slide was kept as it was and an empty one filled by rote
+                again = self.generate(message, int(WRITE_TOKENS[o.kind] * REWRITE_ROOM), info=info)
+                if again.strip() and (info.get("finish_reason") != "length" or len(again) > len(text)):
+                    text = again
+                repairs.append(f"slide {i + 1} {'cut by the length limit' if cut else 'came back empty'}: written again"
+                               + ("" if info.get("finish_reason") != "length" else ", still cut"))  # fmt: skip
+                with self.lock:
+                    self.res.counts["rewritten"] = self.res.counts.get("rewritten", 0) + 1
         except Exception as e:  # noqa: BLE001 - a slide the endpoint failed to write is filled by the check
             repairs.append(f"slide {i + 1} not written ({type(e).__name__})")
             text = ""
@@ -1595,11 +1709,59 @@ class Pipeline:
             if i not in written:
                 doc["blocks"][i] = {"id": f"b{i + 1}", "title": o.items[i].title, "parts": [], "notes": ""}
         self.step("write", "done")
+        self.review(o, doc, gathered, written)
         self.check(o, doc, gathered, full)
         self.res.doc = doc
         self.res.counts["seconds"] = round(time.monotonic() - t0, 1)
         self.res.lines = self.progress.lines
         return self.res
+
+    def review(self, o: Outline, doc: dict, gathered: dict, written: dict) -> None:
+        """Bird re-reads the whole deck or document against the request before it is checked and shown: ONE short
+        structured call names up to ``REVIEW_MAX`` slides or sections that do not do their job (empty, cut, beside
+        the request, repeating another one, too thin for what was asked), and each is written again once, told why.
+        A rewrite that comes back thinner than the first version is not kept. Fails open: an unreadable verdict,
+        an endpoint error or too little time leave the document as written. Before 06/12/2026 nothing re-read a
+        document: every check was code that removed content, none improved it."""
+        e, n = self.env, len(o.items)
+        left = e.deadline - time.monotonic() if e.deadline else 120
+        if left < REVIEW_MIN_S or n < 2:
+            return
+        try:
+            raw = self.generate(review_message(o, doc, e.words, e.lang), REVIEW_TOKENS, review_schema(n), 0.0)
+        except Exception as ex:  # noqa: BLE001 - the review never costs the document
+            self.res.repairs.append(f"review skipped ({type(ex).__name__})")
+            return
+        flagged = review_parse(_json(raw), n)
+        self.res.counts["reviewed"] = 1
+        if not flagged:
+            return
+        self.progress.set("check", "Relecture : passages à reprendre…" if self.fr else "Review: rewriting passages…",
+                          "running")  # fmt: skip
+        pool = ThreadPoolExecutor(max_workers=min(WORKERS, len(flagged)))
+        try:
+            jobs = {pool.submit(self.write, o, i, gathered.get(i) or Gathered(), why): (i, why) for i, why in flagged}
+            for fut, (i, why) in jobs.items():
+                wait_s = max(1.0, (e.deadline - time.monotonic() - 10) if e.deadline else 90.0)
+                try:
+                    block = fut.result(timeout=wait_s)
+                except Exception:  # noqa: BLE001 - a rewrite that failed or ran late: the first version stays
+                    self.res.repairs.append(f"review: slide {i + 1} not rewritten in time")
+                    continue
+                old = doc["blocks"][i]
+                if _weight(block) < REVIEW_KEEP * _weight(old) or not block.get("parts"):
+                    self.res.repairs.append(f"review: slide {i + 1} rewrite thinner than the first version, not kept")
+                    continue
+                kept = [p for p in old.get("parts") or [] if p.get("t") == "image"]  # the picture found stays
+                if kept and not any(p.get("t") == "image" for p in block["parts"]):
+                    block["parts"] = block["parts"] + kept
+                doc["blocks"][i] = block
+                written[i] = block
+                self.res.counts["review_rewritten"] = self.res.counts.get("review_rewritten", 0) + 1
+                self.res.repairs.append(f"review: slide {i + 1} rewritten ({why[:80]})")
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)
+        self.snapshot(doc)
 
     def _place_image(self, o: Outline, doc: dict, i: int, block: dict) -> None:
         it = o.items[i]

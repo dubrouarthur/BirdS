@@ -174,24 +174,21 @@ def parse(raw: str, prefix: str = "", can_search: bool = True) -> Critique | Non
     return Critique(False, issues, action, "model")
 
 
-def judge(llm, tok, request: str, draft: str, *, steps=(), lang: str = "fr", can_search: bool = True,
-          deadline: float | None = None, cache_salt: str | None = None, structured: str | None = None) -> Critique:  # fmt: skip
-    """One short structured call: is this draft good to send? Never raises; « ok / skipped » when it cannot ask."""
+def _ask(llm, tok, msgs: list[dict], *, can_search: bool, deadline: float | None, cache_salt: str | None,
+         structured: str | None, min_left: float = MIN_LEFT_S) -> Critique:  # fmt: skip
     from birds.harness import router
     from birds.harness.llm import EndpointError
     from birds.render import prompt as render_prompt
 
     t0 = time.monotonic()
-    if not (draft or "").strip():
-        return Critique(why="empty")
     if not router.probeable(llm):
         return Critique(why="no_endpoint")
-    budget = BUDGET_S if deadline is None else min(BUDGET_S, deadline - t0 - MIN_LEFT_S + BUDGET_S)
+    budget = BUDGET_S if deadline is None else min(BUDGET_S, deadline - t0 - min_left + BUDGET_S)
     if budget < 1.0:
         return Critique(why="no_time")
     try:
         kind = router.structured_kind(llm, deadline=t0 + budget) if structured is None else structured
-        p = render_prompt(tok, messages(request, draft, evidence(steps), lang), [], False) + ("" if kind else PREFIX)
+        p = render_prompt(tok, msgs, [], False) + ("" if kind else PREFIX)
         extra = {"temperature": 0, **router.structured_extra(kind, schema(can_search))}
         if cache_salt:
             extra["cache_salt"] = cache_salt
@@ -207,6 +204,76 @@ def judge(llm, tok, request: str, draft: str, *, steps=(), lang: str = "fr", can
         return Critique(why="invalid", seconds=time.monotonic() - t0, usage=usage)
     got.seconds, got.usage = time.monotonic() - t0, usage
     return got
+
+
+def judge(llm, tok, request: str, draft: str, *, steps=(), lang: str = "fr", can_search: bool = True,
+          deadline: float | None = None, cache_salt: str | None = None, structured: str | None = None) -> Critique:  # fmt: skip
+    """One short structured call: is this draft good to send? Never raises; « ok / skipped » when it cannot ask."""
+    if not (draft or "").strip():
+        return Critique(why="empty")
+    return _ask(llm, tok, messages(request, draft, evidence(steps), lang), can_search=can_search, deadline=deadline,
+                cache_salt=cache_salt, structured=structured)  # fmt: skip
+
+
+# ---------------------------------------------------------------- an edit of an open deliverable
+
+_EDIT_GUIDE = {
+    "fr": (
+        "Tu vérifies une modification que Bird vient de faire dans un document ouvert, contre ce que la personne a "
+        'demandé. Réponds en JSON : {"verdict": "ok" | "revise", "issues": [...], "action": "rewrite"}.\n'
+        "« revise » seulement pour un défaut précis :\n"
+        "- la modification ne fait pas ce qui est demandé, ou n'en fait qu'une partie (dis ce qui manque) ;\n"
+        "- elle touche des parties que la demande ne concernait pas, ou réécrit tout le document alors qu'une "
+        "partie seulement était visée (dis lesquelles doivent rester comme avant) ;\n"
+        "- elle supprime du contenu que la personne n'a pas demandé d'enlever ;\n"
+        "- le texte ajouté est vide, coupé au milieu d'une phrase, ou laisse un passage à compléter ;\n"
+        "- une opération que la personne demandait a été refusée et rien ne la remplace.\n"
+        "Jamais pour le style. Chaque défaut : une phrase précise qui dit quoi faire. Si la modification "
+        'convient : {"verdict":"ok","issues":[],"action":"rewrite"}.'
+    ),
+    "en": (
+        "You check a change Bird has just made in an open document, against what the person asked. Answer in "
+        'JSON: {"verdict": "ok" | "revise", "issues": [...], "action": "rewrite"}.\n'
+        '"revise" only for a precise defect:\n'
+        "- the change does not do what was asked, or only part of it (say what is missing);\n"
+        "- it touches parts the request was not about, or rewrites the whole document although only one part was "
+        "meant (say which must stay as they were);\n"
+        "- it deletes content the person did not ask to remove;\n"
+        "- the text added is empty, cut in the middle of a sentence, or leaves a passage to fill in;\n"
+        "- an operation the person asked for was refused and nothing replaces it.\n"
+        "Never for style. Each defect: one precise sentence saying what to do. If the change is fine: "
+        '{"verdict":"ok","issues":[],"action":"rewrite"}.'
+    ),
+}
+_EDIT_LABELS = {
+    "fr": ("Demande", "Document avant (plan)", "Ce qui a changé (calculé par Bird, pas par le rédacteur)",
+           "Parties modifiées ou ajoutées, telles qu'elles sont maintenant", "Opérations refusées", "(aucune)"),
+    "en": ("Request", "Document before (outline)", "What changed (computed by Bird, not by the writer)",
+           "Parts changed or added, as they are now", "Operations refused", "(none)"),
+}
+MAX_EDIT_CHARS = 3600
+
+
+def edit_messages(request: str, before: str, change: str, after: str, failed=(), lang: str = "fr") -> list[dict]:
+    lg = "en" if lang == "en" else "fr"
+    req_l, before_l, change_l, after_l, failed_l, none_l = _EDIT_LABELS[lg]
+    a = (after or "").strip()
+    if len(a) > MAX_EDIT_CHARS:
+        a = a[: MAX_EDIT_CHARS * 2 // 3] + "\n[…]\n" + a[-MAX_EDIT_CHARS // 3 :]
+    refused = "\n".join(f"- {str(f)[:160]}" for f in list(failed or [])[:6]) or none_l
+    user = (f"{req_l} :\n<<<\n{(request or '').strip()[:MAX_REQUEST_CHARS]}\n>>>\n\n{before_l} :\n"
+            f"{(before or '').strip()[:1800]}\n\n{change_l} :\n{(change or '').strip()[:600] or none_l}\n\n"
+            f"{after_l} :\n<<<\n{a or none_l}\n>>>\n\n{failed_l} :\n{refused}")  # fmt: skip
+    return [{"role": "system", "content": _EDIT_GUIDE[lg]}, {"role": "user", "content": user}]
+
+
+def judge_edit(llm, tok, request: str, before: str, change: str, after: str, *, failed=(), lang: str = "fr",
+               deadline: float | None = None, cache_salt: str | None = None, structured: str | None = None,
+               min_left: float = MIN_LEFT_S) -> Critique:  # fmt: skip
+    """One short structured call: does this change of the open deliverable do what was asked, and only that? The
+    change is described by the harness from the two versions (never the writer's own words). Fails open."""
+    return _ask(llm, tok, edit_messages(request, before, change, after, failed, lang), can_search=False,
+                deadline=deadline, cache_salt=cache_salt, structured=structured, min_left=min_left)  # fmt: skip
 
 
 @dataclass

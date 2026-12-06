@@ -1069,13 +1069,14 @@ def shifted(hooks, k: int) -> dict:
 
 
 def reasoning_floor(p: turn.Plan, steps: int) -> str | None:
-    """The least reasoning « Auto » gives a canvas turn the model writes: Faucon (4 000 characters of reasoning,
-    budget-forced, no answer self-check on files) when the harness planned steps for it (pictures searched: they
-    must be placed in the right files), Hirondelle (1 500) for any other edit or creation. Before, a canvas turn ran
-    with no level at all. A bird the person chose is never changed (agent.run: « auto » only)."""
+    """The least reasoning « Auto » gives a canvas turn the model writes: Faucon (reasoning opened on a method:
+    what is asked, which parts it concerns, what must stay as it is) for every edit, every creation and every turn
+    the harness planned steps for. Until 06/12/2026 an edit ran at Hirondelle (1 500 characters, no method): the
+    model answered before it had read which block the request was about (owner report: « ne comprend pas les
+    actions demandées »). A bird the person chose is never changed (agent.run: « auto » only)."""
     if p.mode not in ("patch", "create"):
         return None
-    return "faucon" if steps else "hirondelle"
+    return "faucon"
 
 
 def pick_kit(agent, words: str, lang: str, ctx=None) -> dict | None:
@@ -1353,9 +1354,25 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
         else:
             mark = len(repairs)
             ops, how = patch.parse_patch(text, p.base, words, p.target, repairs)
-            doc = patch.apply_all(p.base, ops)[0] if ops else None
+            applied = patch.apply_all(p.base, ops) if ops else None
+            doc = applied[0] if applied else None
             repairs.append(f"patch mode: {how}")
-            if doc is None and rejected_edit(p, text):
+            retried = doc is None and rejected_edit(p, text)
+            if doc is not None and kind in ("deck", "doc"):
+                # the model re-reads what its edit really changed against the request (selfcheck.judge_edit): an
+                # edit that does something else, only part of it, or rewrites what was not asked goes back once
+                issues = edit_issues(agent, p, doc, words, lang, ctx, applied[2], repairs)
+                if issues:
+                    run3, text3, doc3 = retry_rejected_patch(
+                        agent, p, run, text, issues, ctx, request, user_sent=user_sent, words=words, system=system,
+                        history=history, lang=lang, attached=attached, hide=hide, kind=kind, captured=captured,
+                        repairs=repairs, note=EDIT_NOTE)
+                    if run3 is not run:  # both generations counted, whichever version is kept
+                        run3.stop_reason = run3.stop_reason if doc3 is not None else run.stop_reason
+                        run = run3
+                    if doc3 is not None and not turn.same_doc(p.base, doc3):
+                        doc, text = doc3, text3 or text
+            if retried:
                 # a clear ask, operations the harness refused (« plus court » answered by a longer slide, a new one
                 # and a deletion: live 27/11/2026): once more, told why, before any question to the person
                 run, text2, doc = retry_rejected_patch(agent, p, run, text, repairs[mark:], ctx, request,
@@ -1520,6 +1537,57 @@ def rejected_edit(p: turn.Plan, text: str) -> bool:
     return any(patch._is_op_line(ln) for ln in text.split("\n")) or bool(turn.CHANGE_CLAIM.search(text))
 
 
+EDIT_NOTE = (
+    "Your edit was applied and re-read against the request (\"{words}\"), and it is not right yet: {why}. Start "
+    "again from the document as it was before your edit (shown above) and answer with patch operations that do "
+    "exactly what the user asked, all of it and nothing else: change only the blocks the request concerns, keep "
+    "every other block word for word, and write each new passage in full. Write the operations, never a sentence "
+    "saying it is done."
+)
+EDIT_CHECK_MIN_SECONDS = 50.0  # the check and its one retry need this much of the turn
+
+
+def changed_text(base: dict | None, doc: dict, limit: int = 3600) -> str:
+    """The blocks of ``doc`` that are new or differ from ``base``, as the model writes them (their tags kept)."""
+    old = {b.get("id"): dsl.block_dsl(b) for b in (base or {}).get("blocks") or []}
+    out, size = [], 0
+    for b in doc.get("blocks") or []:
+        text = dsl.block_dsl(b)
+        if old.get(b.get("id")) == text:
+            continue
+        text = text if len(text) <= 1400 else text[:900] + "\n[…]\n" + text[-400:]
+        if size + len(text) > limit:
+            out.append("[…]")
+            break
+        out.append(text)
+        size += len(text)
+    return "\n\n".join(out)
+
+
+def edit_issues(agent, p: turn.Plan, doc: dict, words: str, lang: str, ctx, failed, repairs: list[str]) -> list[str]:
+    """What the model finds wrong with the edit just applied ([]: good, or the check could not run). Never raises."""
+    from birds.harness import selfcheck
+
+    try:
+        if p.mode != "patch" or p.variants or turn.same_doc(p.base, doc):
+            return []
+        left = ctx.seconds_left() if hasattr(ctx, "seconds_left") else 120.0
+        if left < EDIT_CHECK_MIN_SECONDS:
+            return []
+        change = turn.describe_change(p.base, doc, lang)[0]
+        got = selfcheck.judge_edit(agent.llm, agent.tok, words, dsl.outline(p.base, 1800), change,
+                                   changed_text(p.base, doc), failed=failed, lang=lang,
+                                   deadline=time.monotonic() + left, cache_salt=getattr(agent.cfg, "cache_salt", None),
+                                   min_left=CONTINUE_MIN_SECONDS)  # fmt: skip
+    except Exception:  # noqa: BLE001 - the check never costs the edit
+        _LOG.warning("edit check failed", exc_info=True)
+        return []
+    if got.source != "model":
+        return []
+    repairs.append("edit checked by the model: " + ("ok" if got.ok else f"{len(got.issues)} issue(s)"))
+    return [] if got.ok else got.issues
+
+
 RETRY_NOTE = (
     "Your answer changed nothing: {why}. Answer again with patch operations that do exactly what the user asked "
     "(\"{words}\"): change only the blocks it concerns, keep every other block as it is, add or delete a block only if "
@@ -1530,7 +1598,7 @@ RETRY_NOTE = (
 
 def retry_rejected_patch(agent, p: turn.Plan, run, text: str, refused: list[str], ctx, request, *, user_sent: str,
                          words: str, system, history, lang: str, attached: bool, hide: tuple[str, ...], kind: str,
-                         captured: list[dict], repairs: list[str]):  # fmt: skip
+                         captured: list[dict], repairs: list[str], note: str = ""):  # fmt: skip
     """One more generation after a refused edit, told why (the harness's own repairs, in the model's language of
     instructions). Returns (the run to answer with — both generations counted —, its text, the new document or
     None). Never a second retry; nothing when the turn has too little time left."""
@@ -1545,17 +1613,20 @@ def retry_rejected_patch(agent, p: turn.Plan, run, text: str, refused: list[str]
     hooks = dataclasses.replace(agent.hooks, on_token=stream.feed, on_reset=stream.reset)
     a3 = turn.derive_agent(agent, hooks, turn.sink_for(captured), hide=hide, kind=kind,
                            max_tokens=turn.answer_tokens(p))  # fmt: skip
-    ask = turn.turn_message(p, user_sent, lang) + "\n\n" + RETRY_NOTE.format(why=why[:400], words=words[:200])
+    a3.cfg.reflexion_floor = reasoning_floor(p, 0)  # the second try reasons like the first (before: no level at all)
+    ask = turn.turn_message(p, user_sent, lang) + "\n\n" + (note or RETRY_NOTE).format(why=why[:600], words=words[:200])
     try:
         run2 = a3.run(ask, history=history or None, system=system, thinking=request.thinking, lang=lang,
-                      request_text=words, attached=attached, tz=request.tz)  # fmt: skip
+                      request_text=words, attached=attached, tz=request.tz,
+                      reflexion=getattr(request, "reflexion", None))  # fmt: skip
     except EndpointError:
         return run, "", None
     stream.flush()
     text2 = str(run2.answer or "") if run2.stop_reason in ("answer", "length", "repetition") else ""
     ops = patch.parse_patch(text2, p.base, words, p.target, repairs)[0] if text2 and not captured else []
     doc = patch.apply_all(p.base, ops)[0] if ops else None
-    repairs.append("edit refused: asked again once" + (", applied" if doc is not None else ", refused again"))
+    repairs.append(("edit checked: asked again once" if note else "edit refused: asked again once")
+                   + (", applied" if doc is not None else ", refused again"))
     if doc is None and stream.doc is not None:
         emit_doc(ctx, p, None, "abort", lang)
     run2.usage = list(run.usage) + list(run2.usage)  # the receipt counts both generations
@@ -1627,11 +1698,13 @@ def finish_cut_patch(agent, p: turn.Plan, run, text: str, ctx, request, *, user_
     hooks = dataclasses.replace(agent.hooks, on_token=stream.feed, on_reset=stream.reset)
     a3 = turn.derive_agent(agent, hooks, turn.sink_for(captured), hide=hide, kind=kind,
                            max_tokens=turn.answer_tokens(p2))  # fmt: skip
+    a3.cfg.reflexion_floor = reasoning_floor(p2, 0)  # the continuation reasons like the first try
     ask = turn.turn_message(p2, user_sent, lang) + "\n\n" + turn.CODE_CONTINUE[lg].format(
         file=name, state=turn.CODE_CONTINUE_STATE[lg][bool(edits and doc is not None)])  # fmt: skip
     try:
         run2 = a3.run(ask, history=history or None, system=system, thinking=request.thinking, lang=lang,
-                      request_text=words, attached=attached, tz=request.tz)  # fmt: skip
+                      request_text=words, attached=attached, tz=request.tz,
+                      reflexion=getattr(request, "reflexion", None))  # fmt: skip
     except EndpointError:
         return run, text, (doc, name, edits and doc is not None)  # what was finished stands
     stream.flush()
@@ -1962,6 +2035,14 @@ def _adopt(run, ctx, lang: str, words: str = "", open_canvas: dict | None = None
         # sheet too (one deliverable, one card: its card downloads the .xlsx and the CSV)
         run.canvas = {"aid": p.aid, "version": 1, "doc": doc, "adopted": True, "repairs": repairs}
         same = _same_deliverable(open_canvas, doc)
+        if same is None:
+            merged = _edit_of_open(run, open_canvas, doc)
+            if merged is not None:
+                # « rédige une conclusion » with the report open, answered by the file tool: the open report's next
+                # version, with the conclusion in it — never a second document that holds only the conclusion
+                doc, same = merged
+                run.canvas["doc"] = doc
+                repairs.append("file tool called with a deliverable of the same kind open: its next version")
         if same is not None:
             # the file tool made again the deliverable open in the canvas (« ajoute une ligne Total » to the sheet):
             # its next version, never a second deliverable of the same name (the history stays in one place)
@@ -1986,6 +2067,34 @@ def _empty_sheet(doc: dict) -> bool:
     if doc.get("kind") != "sheet":
         return False
     return not any(any(str(c).strip() for c in r) for r in (doc.get("sheet") or {}).get("rows") or [])
+
+
+def _edit_of_open(run, open_canvas, doc: dict) -> tuple[dict, tuple[str, int]] | None:
+    """(the open deliverable's next version, (aid, version)) when the file tool made a deck or a document while one
+    of the same kind is open and nothing said « a new one »: the parsers saw no creation (else the turn would be a
+    canvas creation, never this ordinary turn) and the router did not answer ``canvas: new``. Owner report
+    06/12/2026: « quand on demande des modifications, parfois le modèle crée un autre document ». What the tool
+    wrote is merged as an edit is: most of the document written again → its rewrite (ids, theme and pictures
+    kept); a part only (a conclusion, a section) → inserted at the end of the open document, whose title stays."""
+    if not isinstance(open_canvas, dict) or open_canvas.get("ref") or not isinstance(open_canvas.get("doc"), dict):
+        return None
+    aid, old = open_canvas.get("aid"), open_canvas["doc"]
+    kind = doc.get("kind")
+    if not (isinstance(aid, str) and aid) or kind not in ("deck", "doc") or old.get("kind") != kind:
+        return None
+    if (getattr(run, "router", None) or {}).get("canvas") == "new":
+        return None
+    new_blocks, old_blocks = doc.get("blocks") or [], old.get("blocks") or []
+    if not new_blocks or not old_blocks:
+        return None
+    if len(new_blocks) >= max(2, int(len(old_blocks) * 0.6)):
+        merged = patch.rewrite(old, doc)
+    else:
+        ops = [{"op": "insert", "after": "end" if i == 0 else "__last__", "block": b} for i, b in enumerate(new_blocks)]
+        merged = patch.apply_all(old, ops)[0]
+    if turn.same_doc(old, merged):
+        return None
+    return merged, (aid, int(open_canvas.get("version") or 1))
 
 
 def _same_deliverable(open_canvas, doc: dict) -> tuple[str, int] | None:

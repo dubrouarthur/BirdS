@@ -382,7 +382,7 @@ def test_a_fast_level_researches_the_subject_once_before_the_plan():
     assert calls == ["lookup_entity"]  # Hirondelle: the subject sheet only, never a per-slide web search
     plan_prompt = next(c for c in e.llm.calls if "[Plan]" in c)
     assert "Faits établis sur « Marie Curie »" in plan_prompt and "physicienne et chimiste" in plan_prompt
-    writes = [c for c in e.llm.calls if "[Plan]" not in c]
+    writes = [c for c in e.llm.calls if "[Plan]" not in c and "[Relecture]" not in c]
     assert writes and all(c.index("Faits établis") < c.index("[Canevas]") for c in writes)  # right after the ask
     src = {s["url"]: s for s in res.doc["sources"]}
     assert src["https://fr.wikipedia.org/wiki/Marie_Curie"]["licence"] == "CC BY-SA 4.0 · données CC0"
@@ -472,3 +472,73 @@ def test_the_canvas_asks_the_router_with_the_conversation():
     finally:
         R.plan_turn = old
     assert seen == [hist] and c.subject == "Simone Veil"
+
+
+# ---------------------------------------------------------------- the review: Bird re-reads the whole (06/12/2026)
+
+
+class Reviewing(LLM):
+    """Flags slide 2 once at the review; the rewrite of a flagged slide is longer and says so."""
+
+    def __init__(self, verdict, cut_first=False, thin=False):
+        super().__init__()
+        self.verdict, self.cut_first, self.thin, self.cut_done = verdict, cut_first, thin, False
+
+    def generate(self, prompt, max_tokens, stop, deadline=None, extra=None):
+        if "[Relecture]" in prompt:
+            with self.lock:
+                self.calls.append(prompt)
+            return {"text": json.dumps(self.verdict), "completion_tokens": 40, "prompt_tokens": 900}
+        if "Défaut à corriger" in prompt:
+            with self.lock:
+                self.calls.append(prompt)
+            body = "# Réécrit\n- Un seul point\n" if self.thin else (
+                "# Réécrit\n- La partie reprise développe son sujet avec des passerelles neuves\n"
+                "- Elle ajoute les kiosques et les fontaines du centre\n- Elle détaille les vergers et les étangs\n"
+                "- Elle conclut sur les collines et les prairies voisines\n")
+            return {"text": body, "completion_tokens": 120, "prompt_tokens": 500}
+        out = super().generate(prompt, max_tokens, stop, deadline, extra)
+        if self.cut_first and "[Plan]" not in prompt and not self.cut_done:
+            self.cut_done = True
+            return {**out, "text": out["text"][:40], "finish_reason": "length"}
+        return out
+
+
+def _run(llm):
+    e = env()
+    e.llm = llm
+    return pg.Pipeline(e).run(), e
+
+
+def test_the_review_sends_a_flagged_slide_back_once_with_what_is_wrong():
+    res, e = _run(Reviewing({"verdict": "revise", "parts": [{"n": 2, "problem": "La partie est trop mince."},
+                                                           {"n": 99, "problem": "hors document"},
+                                                           {"n": 3, "problem": "x"}]}))
+    redo = [c for c in e.llm.calls if "Défaut à corriger" in c]
+    assert len(redo) == 1 and "La partie est trop mince." in redo[0]  # the valid part only, told why
+    assert res.counts["reviewed"] == 1 and res.counts["review_rewritten"] == 1
+    assert any("passerelles neuves" in json.dumps(b, ensure_ascii=False) for b in res.doc["blocks"])
+    assert any(r.startswith("review: slide 2 rewritten") for r in res.repairs)
+    review = next(c for c in e.llm.calls if "[Relecture]" in c)
+    assert "--- Diapositive 1 ---" in review and "mobilité douce à Lyon" in review
+
+
+def test_a_review_that_says_ok_or_nothing_readable_changes_nothing():
+    for verdict in ({"verdict": "ok", "parts": []}, "pas du json"):
+        res, e = _run(Reviewing(verdict))
+        assert not [c for c in e.llm.calls if "Défaut à corriger" in c] and "review_rewritten" not in res.counts
+    assert pg.review_parse({"verdict": "revise", "parts": [{"n": True, "problem": "un vrai problème"}]}, 5) == []
+    assert pg.review_schema(6)["properties"]["parts"]["maxItems"] == pg.REVIEW_MAX
+
+
+def test_a_thinner_rewrite_is_never_kept():
+    res, _ = _run(Reviewing({"verdict": "revise", "parts": [{"n": 2, "problem": "La partie est trop mince."}]},
+                            thin=True))
+    assert "review_rewritten" not in res.counts and any("not kept" in r for r in res.repairs)
+    assert not any("Un seul point" in json.dumps(b, ensure_ascii=False) for b in res.doc["blocks"])
+
+
+def test_a_slide_cut_by_the_length_limit_is_written_again_with_more_room():
+    res, e = _run(Reviewing({"verdict": "ok", "parts": []}, cut_first=True))
+    assert res.counts["rewritten"] == 1 and any("cut by the length limit: written again" in r for r in res.repairs)
+    assert all(b.get("parts") for b in res.doc["blocks"])
