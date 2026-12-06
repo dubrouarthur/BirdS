@@ -9,6 +9,7 @@ import pytest
 
 from birds.harness import Agent, Config, FakeClient
 from birds.harness import reflexion as R
+from birds.harness import selfcheck as SC
 from birds.harness.template import TemplateTokenizer
 
 TOK = TemplateTokenizer()
@@ -26,10 +27,11 @@ class Routed(FakeClient):
     router_structured = "structured_outputs"
     url = "https://m.test/v1/completions"
 
-    def __init__(self, outputs, level="faucon", router='{"modules":[],"agent":"off","needs_web":false}'):
+    def __init__(self, outputs, level="faucon", router='{"modules":[],"agent":"off","needs_web":false}', critic=()):
         super().__init__(outputs)
         self.level, self.router, self.calls, self.lock = level, router, [], threading.Lock()
         self.max_tokens = []
+        self.critic = list(critic)  # the self-check's verdicts, in order; « ok » once they run out
 
     def generate(self, prompt, max_tokens, stop, **kw):
         with self.lock:
@@ -37,12 +39,28 @@ class Routed(FakeClient):
                 self.calls.append(("level", kw.get("extra")))
                 return {"text": R.decision_json(self.level), "prompt_tokens": 300, "completion_tokens": 6,
                         "seconds": 0.2}  # fmt: skip
+            if "Tu relis le brouillon" in prompt or "You re-read Bird's draft" in prompt:
+                self.calls.append(("critic", prompt))
+                text = self.critic.pop(0) if self.critic else OK
+                return {"text": text, "prompt_tokens": 500, "completion_tokens": 20, "seconds": 0.2}
             if "Indices" in prompt or "Hints" in prompt:
                 self.calls.append(("router", None))
                 return {"text": self.router, "prompt_tokens": 800, "completion_tokens": 12, "seconds": 0.3}
             self.calls.append(("gen", None))
             self.max_tokens.append(max_tokens)
         return super().generate(prompt, max_tokens, stop, **kw)
+
+
+OK = '{"verdict":"ok","issues":[],"action":"rewrite"}'
+
+
+def revise(*issues, action="rewrite"):
+    return json.dumps({"verdict": "revise", "issues": list(issues), "action": action}, ensure_ascii=False)
+
+
+def sent(prompt: str) -> dict:
+    """The rendered prompt of the fake tokenizer, without the reasoning opener the harness may add after it."""
+    return json.JSONDecoder().raw_decode(prompt)[0]
 
 
 # ---------------------------------------------------------------- levels
@@ -52,7 +70,9 @@ def test_five_birds_with_real_budgets():
     assert R.KEYS == ("colibri", "hirondelle", "faucon", "chouette", "albatros")
     budgets = [R.LEVELS[k].think_chars for k in R.KEYS]
     assert budgets == sorted(budgets) and budgets[0] == 0 and not R.LEVELS["colibri"].thinking
-    assert [R.LEVELS[k].checks for k in R.KEYS] == [0, 0, 1, 2, 2]
+    assert [R.LEVELS[k].checks for k in R.KEYS] == [0, 1, 2, 2, 3]
+    assert [R.LEVELS[k].critic for k in R.KEYS] == [0, 1, 2, 3, 3]  # the model re-reads every reasoned answer
+    assert [R.LEVELS[k].scaffold for k in R.KEYS] == [False, False, True, True, True]
     assert R.LEVELS["faucon"].think_tokens > 1500 and R.LEVELS["colibri"].think_tokens == 0
     assert R.label_line("faucon") == "Bird a pris son vol en Faucon"
     assert R.label_line("chouette", "en") == "Bird took flight as an Owl"
@@ -216,9 +236,11 @@ def test_auto_runs_the_level_choice_and_sets_the_budget(tmp_path):
                                                              reflexion="auto")  # fmt: skip
     kinds = [k for k, _ in llm.calls]
     assert kinds.count("level") == 1 and kinds.count("router") == 1 and kinds.count("gen") == 1
+    assert kinds.count("critic") == 1  # the model re-read its draft once: good to send, no more rounds
     assert run.reflexion["level"] == "faucon" and run.reflexion["auto"] and run.reflexion["source"] == "model"
     assert llm.max_tokens == [1024 + R.LEVELS["faucon"].think_tokens]
-    assert json.loads(llm.prompts[0])["think"] is True
+    assert sent(llm.prompts[0])["think"] is True and llm.prompts[0].endswith(R.scaffold(R.LEVELS["faucon"]))
+    assert run.reflexion["reviewed"] and not run.reflexion["review_changed"]
     assert run.reflexion["checks"]["calcs"] == 1 and run.reflexion["checks"]["calc_wrong"] == 0
     assert any(u.get("kind") == "reflexion" for u in run.usage)
     assert run.answer.startswith("Sur deux ans")
@@ -239,7 +261,7 @@ def test_faucon_corrects_a_wrong_calculation_once(tmp_path):
     assert len(llm.prompts) == 2 and "357,60 (not 375,60)" in llm.prompts[1]
     assert run.answer == "Sur deux ans : 14,90 € × 24 = 357,60 €."
     assert run.reflexion["corrected"] and run.reflexion["checks"]["calc_wrong"] == 0
-    assert run.reflexion["checks"]["fixed"] and run.reflexion["rounds"] == 1
+    assert run.reflexion["checks"]["fixed"] and run.reflexion["rounds"] == R.LEVELS["faucon"].checks
     assert run.reflexion["calc_fixed"] and not run.reflexion["points_fixed"]
 
 
@@ -253,9 +275,17 @@ def test_a_missing_point_fixed_is_never_reported_as_a_calculation_fixed(tmp_path
     assert pub["points_fixed"] and not pub["calc_fixed"] and pub["checks"]["calc_wrong"] == 0
 
 
-def test_hirondelle_does_not_check(tmp_path):
-    llm = FakeClient(["<think>.</think>14,90 € × 24 = 375,60 €."])
+def test_hirondelle_checks_too(tmp_path):
+    # until 06/12/2026 the level « Auto » gives most requests checked nothing at all
+    llm = FakeClient(["<think>.</think>14,90 € × 24 = 375,60 €.", "<think>.</think>14,90 € × 24 = 357,60 €."])
     run = Agent(llm, Tok(), Config(workspace=tmp_path)).run("Combien ?", lang="fr", reflexion="hirondelle")
+    assert len(llm.prompts) == 2 and run.reflexion["corrected"] and run.answer.endswith("357,60 €.")
+
+
+def test_hirondelle_stays_lean_where_the_local_server_cannot_hold_a_second_draft(tmp_path):
+    llm = FakeClient(["<think>.</think>14,90 € × 24 = 375,60 €."])
+    cfg = Config(workspace=tmp_path, reflexion_levels=("colibri", "hirondelle"))
+    run = Agent(llm, Tok(), cfg).run("Combien ?", lang="fr", reflexion="hirondelle")
     assert len(llm.prompts) == 1 and not run.reflexion["corrected"]
 
 
@@ -267,7 +297,10 @@ def test_a_correct_answer_costs_no_extra_generation(tmp_path):
 
 
 def test_budget_forcing_keeps_what_was_reasoned(tmp_path):
-    long_think = "<think>" + " ".join(f"Hypothèse {i} : le coût {i * 37} € change la marge." for i in range(400))
+    words = ("loyer", "salaires", "énergie", "transport", "stock", "publicité", "assurance", "impôts", "outillage")
+    long_think = "<think>" + " ".join(
+        f"Hypothèse {i} : avec {words[i % 9]} à {i * 37} €, {words[(i * 5 + 2) % 9]} pèse {i * 13 % 97} % de la marge."
+        for i in range(400))
     llm = FakeClient([long_think, "La marge baisse de 3 points."])
     run = Agent(llm, Tok(), Config(workspace=tmp_path)).run("Analyse la marge.", lang="fr", reflexion="hirondelle")
     assert run.think_cut and run.reflexion["cut"] == "think_budget"
@@ -322,18 +355,119 @@ def test_a_looping_cut_rewrite_never_replaces_the_direct_answer(tmp_path):
     assert run.usage[-1]["finish_reason"] == "repetition" and not run.reflexion["review_changed"]
 
 
-def test_chouette_reviews_its_draft_without_streaming_ok(tmp_path, monkeypatch):
-    # the figure repair turn is off by default (BIRD_FIGURES_REPAIR); Chouette with both the repair and the review is
-    # tested in tests/test_figures.py (test_chouette_repairs_then_reviews)
+def test_the_self_check_call_is_never_shown(tmp_path):
     shown = []
     from birds.harness.agent import Hooks
 
-    llm = FakeClient(["<think>a</think>Le mensuel revient à 357,60 € sur deux ans, l'annuel à 298 €.", "OK"])
+    llm = Routed(["<think>a</think>Le mensuel revient à 357,60 € sur deux ans, l'annuel à 298 €."])
     agent = Agent(llm, Tok(), Config(workspace=tmp_path), hooks=Hooks(on_token=shown.append))
     run = agent.run("Mensuel à 14,90 € ou annuel à 149 € ?", lang="fr", reflexion="chouette")
-    assert len(llm.prompts) == 2 and R.REVIEW in llm.prompts[1]
+    assert [k for k, _ in llm.calls].count("critic") == 1 and len(llm.prompts) == 1
     assert run.reflexion["reviewed"] and not run.reflexion["review_changed"]
-    assert "OK" not in "".join(shown) and run.answer.startswith("Le mensuel")
+    assert "verdict" not in "".join(shown) and run.answer.startswith("Le mensuel")
+    assert R.public(run.reflexion)["critic"] == {"rounds": 0, "asked": 1, "issues": 0, "searched": False,
+                                                 "kept": False}  # fmt: skip
+
+
+def test_an_incomplete_draft_goes_back_with_what_is_missing(tmp_path):
+    from birds.harness.agent import Hooks
+
+    shown, resets = [], []
+    llm = Routed(
+        ["<think>a</think>Le télétravail réduit les trajets.",
+         "<think>b</think>Le télétravail réduit les trajets et les coûts de bureau ; en revanche il isole les "
+         "équipes et complique l'intégration des nouveaux. Conseil : deux jours fixes sur site."],
+        critic=[revise("Les inconvénients demandés ne sont pas traités.", "Aucune recommandation n'est donnée.")])
+    agent = Agent(llm, Tok(), Config(workspace=tmp_path), hooks=Hooks(on_token=shown.append, on_reset=resets.append))
+    run = agent.run("Donne les avantages et les inconvénients du télétravail, puis une recommandation.", lang="fr",
+                    reflexion="hirondelle")
+    assert len(llm.prompts) == 2 and "1. Les inconvénients demandés ne sont pas traités." in llm.prompts[1]
+    assert "Self-review before you answer" in llm.prompts[1] and resets == ["check"]
+    assert run.answer.startswith("Le télétravail réduit les trajets et les coûts")
+    pub = R.public(run.reflexion)
+    assert pub["review_changed"] and pub["critic"]["rounds"] == 1 and pub["critic"]["issues"] == 2
+    assert [k for k, _ in llm.calls].count("critic") == 1  # Hirondelle: one round, the rewrite is not judged again
+    # the critic read the request, what the turn did and the draft, delimited
+    assert "Le télétravail réduit les trajets." in llm.calls[-2][1] or any(
+        k == "critic" and "Le télétravail réduit les trajets." in p for k, p in llm.calls)
+
+
+def test_a_stub_rewrite_never_replaces_the_draft(tmp_path):
+    draft = ("Le télétravail réduit les trajets et les coûts de bureau, mais il isole les équipes et complique "
+             "l'intégration des nouveaux arrivants dans l'entreprise.")
+    llm = Routed(["<think>a</think>" + draft, "<think>b</think>D'accord."], critic=[revise("Il manque un exemple.")])
+    run = Agent(llm, Tok(), Config(workspace=tmp_path)).run("Avantages et limites du télétravail ?", lang="fr",
+                                                             reflexion="hirondelle")  # fmt: skip
+    assert run.answer == draft and run.reflexion["critic"]["kept"]
+
+
+def test_the_same_issues_twice_stop_the_rounds(tmp_path):
+    again = revise("La conclusion manque.")
+    llm = Routed(["<think>a</think>Première version assez longue pour être une vraie réponse à la question posée.",
+                  "<think>b</think>Deuxième version assez longue pour être une vraie réponse à la question posée.",
+                  "<think>c</think>jamais demandée"], critic=[again, again, again])
+    run = Agent(llm, Tok(), Config(workspace=tmp_path)).run("Explique la marge brute.", lang="fr", reflexion="chouette")
+    assert run.answer.startswith("Deuxième version") and len(llm.prompts) == 2
+    assert run.reflexion["critic"]["rounds"] == 1 and run.reflexion["critic"]["asked"] == 2
+
+
+def test_a_cut_answer_is_continued_from_its_last_word(tmp_path):
+    from birds.harness.agent import Hooks
+
+    class Cut(FakeClient):
+        def generate(self, prompt, max_tokens, stop, **kw):
+            out = super().generate(prompt, max_tokens, stop, **kw)
+            return {**out, "finish_reason": "length"} if len(self.prompts) <= 2 else out
+
+    shown = []
+    llm = Cut(["<think>plan</think>Les trois étapes sont : 1. cadrer le besoin ; 2. chiffrer",
+               " les options ; 3. décider", " avec le client."])
+    agent = Agent(llm, Tok(), Config(workspace=tmp_path), hooks=Hooks(on_token=shown.append))
+    run = agent.run("Quelles sont les étapes ?", lang="fr", reflexion="hirondelle")
+    assert run.stop_reason == "answer" and run.reflexion["continued"] == 2
+    assert run.answer == "Les trois étapes sont : 1. cadrer le besoin ; 2. chiffrer les options ; 3. décider avec le client."
+    assert "".join(shown) == run.answer  # streamed as one text, the spaces between the parts kept
+    assert llm.prompts[1].endswith("plan\n</think>\n\nLes trois étapes sont : 1. cadrer le besoin ; 2. chiffrer")
+    assert [u.get("kind") for u in run.usage].count("continue") == 2
+
+
+def test_auto_never_answers_a_real_request_without_reasoning(tmp_path):
+    llm = Routed(["<think>.</think>Ottawa."], level="colibri")
+    run = Agent(llm, Tok(), Config(workspace=tmp_path)).run("Quelle est la capitale du Canada ?", lang="fr",
+                                                             reflexion="auto")  # fmt: skip
+    assert run.reflexion["level"] == "hirondelle" and run.reflexion["decide"]["why"] == "floor:colibri"
+    llm = Routed(["Bonjour !"], level="faucon")
+    run = Agent(llm, Tok(), Config(workspace=tmp_path)).run("bonjour", lang="fr", reflexion="auto")
+    assert run.reflexion["level"] == "colibri"  # small talk: no call, no reasoning
+
+
+def test_the_scaffold_opens_the_reasoning_and_can_be_switched_off(tmp_path, monkeypatch):
+    llm = FakeClient(["la demande tient en un point.</think>Réponse."])
+    run = Agent(llm, Tok(), Config(workspace=tmp_path)).run("Explique la TVA.", lang="fr", reflexion="faucon")
+    opener = R.scaffold(R.LEVELS["faucon"], "fr")
+    assert llm.prompts[0].endswith(opener) and run.reasoning.startswith(opener.split("\n")[0])
+    assert all(not line.startswith("Je prends le temps") for line in run.reflexion["summary"])
+    assert R.scaffold(R.LEVELS["hirondelle"]) == "" and R.scaffold(R.LEVELS["chouette"], "en", "after").startswith("I take stock")
+    monkeypatch.setenv("BIRD_THINK_SCAFFOLD", "off")
+    llm = FakeClient(["<think>x</think>Réponse."])
+    Agent(llm, Tok(), Config(workspace=tmp_path)).run("Explique la TVA.", lang="fr", reflexion="faucon")
+    assert json.loads(llm.prompts[0])["think"] is True
+
+
+def test_selfcheck_parse_and_fail_open():
+    assert SC.parse(OK).ok and SC.parse("pas du json") is None
+    c = SC.parse(revise("Le point 2 n'est pas traité.", "Le point 2 n'est pas traité.", "x"))
+    assert not c.ok and c.issues == ["Le point 2 n'est pas traité."]  # duplicates and stubs dropped
+    assert SC.parse('{"verdict":"revise","issues":[],"action":"rewrite"}').ok  # nothing named: nothing to send back
+    assert SC.parse(revise("Chercher encore.", action="search"), can_search=False).action == "rewrite"
+    assert SC.parse('revise","issues":["Il manque la date limite."],"action":"search"}', SC.PREFIX).action == "search"
+    got = SC.judge(FakeClient([]), TOK, "q", "a")
+    assert got.ok and got.source == "skipped" and got.why == "no_endpoint"
+    assert SC.schema(False)["properties"]["action"]["enum"] == ["rewrite"]
+    assert SC.keeps("un brouillon complet et long " * 5, "") and not SC.keeps("court", "plus long que le brouillon")
+    assert not SC.keeps("un brouillon complet et long " * 5, "ok", worked=True)
+    m = SC.messages("Ma demande", "Mon brouillon", "", "fr")
+    assert m[0] == SC.messages("Autre", "Autre", "", "fr")[0] and "<<<\nMon brouillon\n>>>" in m[1]["content"]
 
 
 def test_resume_keeps_the_level(tmp_path, monkeypatch):
@@ -349,7 +483,7 @@ def test_resume_keeps_the_level(tmp_path, monkeypatch):
     assert first.stop_reason == "confirm" and first.state["reflexion"] == "faucon"
     again = agent.run(resume=json.loads(json.dumps(first.state)), decision=True)
     assert again.reflexion["level"] == "faucon" and again.answer == "C'est prêt."
-    assert json.loads(llm.prompts[-1])["think"] is True
+    assert sent(llm.prompts[-1])["think"] is True
 
 
 def test_public_field_for_the_interface():

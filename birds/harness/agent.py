@@ -31,6 +31,7 @@ from birds.harness import (
     refusal,
     repair,
     router,
+    selfcheck,
     turnchecks,
 )
 from birds.harness import figures as figcheck
@@ -1789,13 +1790,13 @@ class Agent:
         return (turnchecks.NO_REPEAT if can_web else turnchecks.NO_REPEAT_OFFLINE)[lang].format(about=about)
 
     def _review(self, messages, parsed, content: str, run: Run, rinfo: dict, deadline: float) -> str:
-        """One non-streamed draft review. Chouette and Albatros may answer « OK »; after cut reasoning every level
-        gets one direct rewrite instead, so budget forcing cannot make a placeholder the final answer. Neither path
-        adds a turn to the history, and a failed or empty review keeps the draft."""
+        """One non-streamed direct rewrite of an answer forced out of a cut reasoning, so budget forcing cannot make
+        a placeholder the final answer. It adds no turn to the history, and a failed or empty rewrite keeps the
+        draft. (The review of a complete draft is the model's self-check: selfcheck.py.)"""
         rinfo["reviewed"] = True
-        cut = bool(rinfo.get("cut") or run.think_cut)
+        cut = True
         draft = [{"role": "assistant", "content": parsed["content"], "reasoning_content": parsed["reasoning"]},
-                 {"role": "tool", "content": reflex.CUT_REVIEW if cut else reflex.REVIEW}]  # fmt: skip
+                 {"role": "tool", "content": reflex.CUT_REVIEW}]  # fmt: skip
         try:
             out, _ = self._generate(
                 render_prompt(self.tok, [*messages, *draft], [], not cut), not cut, deadline, quiet=True
@@ -1819,6 +1820,32 @@ class Agent:
             self.hooks.on_token(brandguard.check(new, *(self._brand or (run.lang, "")))[0])
         return new
 
+    CONTINUE_MAX = 3  # times an answer cut by the length limit is continued before it is delivered as cut
+
+    def _continue_cut(self, messages, offered, parsed, out, run: Run, deadline: float) -> tuple[dict, dict, int]:
+        """(parsed, last output, continuations made) for an answer ``max_tokens`` cut: the prompt is rendered again
+        with the reasoning closed and the text written so far, and the model goes on from the last word. Stops when
+        a generation ends by itself, adds nothing, opens a tool call or loops, or when time runs short."""
+        text, n = parsed["content"], 0
+        head = render_prompt(self.tok, messages, offered, True)
+        think = (parsed["reasoning"] or "").strip()
+        while n < self.CONTINUE_MAX and out.get("finish_reason") == "length" and deadline - time.monotonic() > 20:
+            try:
+                nxt, stream = self._generate(head + (think + "\n" if think else "") + "</think>\n\n" + text, True,
+                                             deadline, lead=True, cont=True)  # fmt: skip
+            except EndpointError:
+                break
+            run.usage.append({**{k: nxt.get(k) for k in ("prompt_tokens", "completion_tokens", "seconds",
+                                                         "busy_seconds", "finish_reason") if k in nxt},
+                              "kind": "continue"})  # fmt: skip
+            more = (nxt.get("text") or "").split(_TOOL_OPEN, 1)[0]
+            if stream is not None:
+                stream.finish()
+            if not more.strip() or nxt.get("finish_reason") == "repetition" or text.rstrip().endswith(more.strip()):
+                break  # nothing new, a loop, or the same words again: what was written stays as it is
+            text, out, n = text + more, nxt, n + 1
+        return {**parsed, "content": text}, out, n
+
     _live: AnswerStream | None = None  # the stream of the generation in progress
     _brand: tuple[str, str] | None = None  # (lang, request) of the run: the brand guard of the streamed text
 
@@ -1838,10 +1865,12 @@ class Agent:
     _extra_tokens = 0  # output tokens added for the reasoning (reflexion.Level.think_tokens)
 
     def _generate(
-        self, prompt: str, thinking: bool, deadline: float, *, quiet: bool = False, lead: bool = False
-    ) -> tuple[dict, AnswerStream | None]:
+        self, prompt: str, thinking: bool, deadline: float, *, quiet: bool = False, lead: bool = False,
+        cont: bool = False,
+    ) -> tuple[dict, AnswerStream | None]:  # fmt: skip
         """One generation. ``quiet``: nothing is streamed (the review of a draft); ``lead``: the prompt already
-        closed the reasoning (budget forcing), the output is answer text from its first character."""
+        closed the reasoning (budget forcing), the output is answer text from its first character; ``cont``: the
+        prompt ends inside the answer (a cut answer continued), the output goes on from its last word."""
         hooks = self.hooks
         budget = self._think_chars or self.cfg.think_chars
         can_cut = thinking and not lead and accepts(self.llm.generate, "think_limit")
@@ -1852,6 +1881,8 @@ class Agent:
             return self.llm.generate(prompt, max_tokens, STOP, **limit), None
         stream = AnswerStream(hooks.on_token, thinking and not lead, self._brand) \
             if hooks.on_token and not quiet else None  # fmt: skip
+        if stream is not None and cont:
+            stream.state = "text"  # the middle of an answer: its leading space is text, never trimmed
         self._live = stream  # what was shown so far survives an endpoint timeout mid-stream (Run.partial)
         out = self.llm.generate(
             prompt,
@@ -2034,6 +2065,13 @@ class Agent:
                     reflex.BUDGET_S, None, "join_timeout")  # fmt: skip
                 if choice.usage:
                     run.usage.append({**choice.usage, "kind": "reflexion"})
+            if (reflexion == "auto" and choice is not None and choice.source in ("model", "hint")
+                    and choice.why != "small_talk"
+                    and reflex.KEYS.index(choice.level) < reflex.KEYS.index(reflex.AUTO_FLOOR)):
+                # a real request is never answered without reasoning nor self-check: Colibri is small talk's level
+                lifted = reflex.auto_within(reflex.AUTO_FLOOR, getattr(cfg, "reflexion_levels", None))
+                if lifted != choice.level:
+                    choice = reflex.Choice(lifted, choice.source, choice.seconds, choice.usage, f"floor:{choice.level}")
             floor = getattr(cfg, "reflexion_floor", None)
             if (reflexion == "auto" and choice is not None and floor in reflex.LEVELS
                     and reflex.KEYS.index(choice.level) < reflex.KEYS.index(floor)):
@@ -2403,6 +2441,11 @@ class Agent:
                 rinfo = {"level": lvl.key, "auto": choice.source in ("model", "hint", "local", "canvas"), "source": choice.source,
                          "decide": choice.meta(), "think_chars": 0, "cut": None, "rounds": 0, "corrected": False,
                          "reviewed": False, "review_changed": False, "checks": {}}  # fmt: skip
+        # the model's own self-check before the answer leaves (selfcheck.py): rounds from the level
+        lean = lvl is not None and lvl.key == "hirondelle" and reflex.lean(getattr(cfg, "reflexion_levels", None))
+        critic = selfcheck.Critic(rounds=lvl.critic if lvl is not None and not lean else 0)
+        critic_steps = 0  # tool steps made when the draft was last sent back (a rewrite after new work is new)
+        redo = False  # the next generation rewrites a draft the checks sent back
         reasonings: list[str] = []
         gpu = meter.GpuMeter(enabled=cfg.measure_gpu or getattr(self.llm, "local", False))
         pre_notes: list[list[str]] = []  # argument repairs made before validation, one list per queued call
@@ -2420,10 +2463,20 @@ class Agent:
                 try:
                     with gpu:
                         offered = [t for t in self.tools if t["function"]["name"] not in withdrawn]
+                        # Faucon and above: the reasoning opens on a method the model continues (reflexion.SCAFFOLD)
+                        opener = reflex.scaffold(lvl, run.lang, "redo" if redo else "after" if run.steps else "first") \
+                            if step_thinking else ""  # fmt: skip
+                        redo = False
                         out, stream = self._generate(
-                            render_prompt(self.tok, messages, offered, step_thinking), step_thinking, deadline
+                            render_prompt(self.tok, messages, offered, step_thinking) + opener, step_thinking, deadline
                         )
-                        stuck = out.get("finish_reason") in ("think_budget", "repetition")
+                        if opener:
+                            got = out.get("text") or ""
+                            got = got.lstrip()[len("<think>"):].lstrip("\n") if got.lstrip().startswith("<think>") else got
+                            out = {**out, "text": opener + got}
+                        # « length »: max_tokens ran out inside the reasoning. Closed like a spent budget, so the
+                        # step still answers (before: an empty answer, « empty_output »)
+                        stuck = out.get("finish_reason") in ("think_budget", "repetition", "length")
                         if step_thinking and stuck and "</think>" not in (out.get("text") or ""):
                             # the reasoning ran on, or looped, with no answer in sight: count it, then answer this
                             # step directly instead of showing nothing
@@ -2444,6 +2497,7 @@ class Agent:
                             # and the model answers from there (a loop is cut at its start by the client)
                             run.think_cut = True
                             reason = out.get("finish_reason") or "think_budget"
+                            reason = "think_budget" if reason == "length" else reason
                             if rinfo:
                                 rinfo["cut"] = reason
                             if stream is not None and hooks.on_reset:
@@ -2518,6 +2572,16 @@ class Agent:
                         run.stop_reason = "answer" if content else "empty_output"
                         if content and out.get("finish_reason") == "length":
                             run.stop_reason = "length"  # cut by max_tokens: kept, but marked as interrupted
+                            if getattr(cfg, "canvas_kind", None) != "code":  # a cut code edit: canvas_web settles it
+                                # never shipped half-written: the model goes on from the last word, in the same
+                                # answer (up to CONTINUE_MAX times), before any check reads it
+                                parsed, out, more = self._continue_cut(messages, offered, parsed, out, run, deadline)
+                                if more:
+                                    content = guard.redact(parsed["content"])
+                                    if rinfo:
+                                        rinfo["continued"] = rinfo.get("continued", 0) + more
+                                    if out.get("finish_reason") != "length":
+                                        run.stop_reason = "answer"
                     if out.get("finish_reason") == "repetition":
                         run.stop_reason = "repetition"  # the model looped: stopped early, one copy kept
                     canvas = getattr(cfg, "canvas_sink", None) is not None  # the canvas shows the content
@@ -2843,6 +2907,7 @@ class Agent:
                         and run.stop_reason == "answer"
                         and getattr(cfg, "canvas_sink", None) is None  # files: the harness checks them (coderepair)
                         and rinfo.get("rounds", 0) < lvl.checks
+                        and not lean
                         and not content.rstrip().endswith("?")
                         and gen < cfg.max_steps - 1
                         and deadline - time.monotonic() > 10
@@ -2910,16 +2975,71 @@ class Agent:
                             gen += 1
                             continue
                     if (
-                        (lvl is not None or run.think_cut)
-                        and ((lvl is not None and lvl.review) or rinfo.get("cut") or run.think_cut)
+                        (rinfo.get("cut") or run.think_cut)
                         and run.stop_reason == "answer"
                         and getattr(cfg, "canvas_sink", None) is None
                         and not rinfo.get("reviewed")
                         and not content.rstrip().endswith("?")
-                        and gen < cfg.max_steps - 1
+                        and gen < cfg.max_steps + spare
                         and deadline - time.monotonic() > 20
                     ):
+                        # the answer was forced out of a cut reasoning: one direct rewrite (never « OK »)
                         content = self._review(messages, parsed, content, run, rinfo, deadline)
+                        parsed = {**parsed, "content": content}
+                    if (
+                        critic.draft
+                        and run.stop_reason == "answer"
+                        and selfcheck.keeps(critic.draft, content, worked=len(run.steps) > critic_steps)
+                    ):
+                        # the rewrite asked by the self-check came back empty or as a stub: the draft is the answer
+                        content, critic.kept, critic.closed = critic.draft, True, True
+                        parsed = {**parsed, "content": content}
+                        if stream is not None and hooks.on_reset and hooks.on_token:
+                            self._reset("check")
+                            hooks.on_token(brandguard.check(content, *(self._brand or (run.lang, "")))[0])
+                    if (
+                        critic.open()
+                        and run.stop_reason == "answer"
+                        and getattr(cfg, "canvas_sink", None) is None  # a canvas turn is judged on its document
+                        and not run.chips
+                        and not content.rstrip().endswith("?")
+                        and deadline - time.monotonic() > selfcheck.MIN_LEFT_S
+                    ):
+                        # Auto-vérification (selfcheck.py): the model re-reads its draft against the request in one
+                        # short structured call and names what is wrong; the draft then goes back once per round,
+                        # with the web tools offered again when it says another search could still find the answer
+                        can_web = (ctx.search is not None and "web_search" in self._allowed()
+                                   and not getattr(run, "privacy", False))  # fmt: skip
+                        critic.asked += 1
+                        verdict_c = selfcheck.judge(self.llm, self.tok, ctx.request, content, steps=run.steps,
+                                                    lang=run.lang, can_search=can_web, deadline=deadline,
+                                                    cache_salt=cfg.cache_salt)  # fmt: skip
+                        if verdict_c.usage:
+                            run.usage.append({**verdict_c.usage, "kind": "selfcheck"})
+                        critic.skipped = verdict_c.why if verdict_c.source != "model" else ""
+                        if verdict_c.source == "model":
+                            rinfo["reviewed"] = True
+                        if not verdict_c.ok and not critic.stalled(verdict_c):
+                            critic.note(verdict_c, content)
+                            critic_steps, redo = len(run.steps), True
+                            rinfo["review_changed"] = True
+                            if verdict_c.action == "search":
+                                web = {"web_search", "read_page"} & self._allowed()
+                                withdrawn -= web
+                                routed -= web
+                                ctx.web_needless = False
+                            # the round has its own generations: a search and the answer after it, or the rewrite
+                            spare = max(spare, gen + (3 if verdict_c.action == "search" else 2) - cfg.max_steps)
+                            if stream is not None and stream.streamed and hooks.on_reset:
+                                self._reset("check")
+                            messages.append(
+                                {"role": "assistant", "content": parsed["content"],
+                                 "reasoning_content": parsed["reasoning"]}
+                            )  # fmt: skip
+                            messages.append({"role": "tool", "content": selfcheck.nudge(verdict_c, run.lang)})
+                            gen += 1
+                            continue
+                        critic.closed = True  # good to send (or the same issues again): no more rounds
                     break
                 if gen == cfg.max_steps - 1:
                     run.stop_reason = "max_steps"  # the last allowed generation still asks for tools: they are not run
@@ -3133,6 +3253,10 @@ class Agent:
                 run.steps.append(step)
                 if hooks.on_step_end:
                     hooks.on_step_end(len(run.steps) - 1, step)
+        if critic.draft and run.stop_reason not in ("answer", "confirm"):
+            # the rewrite asked by the self-check never arrived whole (cut, timed out, lost in tool calls): the
+            # complete draft is delivered, never a fragment nor a generic line
+            content, run.stop_reason, run.partial, critic.kept = critic.draft, "answer", False, True
         # a timeout too, when the endpoint's own per-call limit ended a generation and the turn still has time
         salvage = (
             (run.stop_reason in _SALVAGE or run.stop_reason == "timeout")
@@ -3172,6 +3296,10 @@ class Agent:
                 rinfo["checks"] = {**rinfo["checks"], **{k: v for k, v in reflex.verify(
                     ctx.request, content, "", run.lang).as_dict().items() if k in ("calc_wrong", "missing")}}  # fmt: skip
                 rinfo["checks"]["fixed"] = True
+            if critic.asked:
+                rinfo["critic"] = critic.public()
+                if critic.issues:  # what was named, for the evaluation (scripts/reasoning_scenarios.py); never shown
+                    rinfo.setdefault("issues", []).extend({"selfcheck": i[:4]} for i in critic.issues)
             all_reasoning = "\n".join(reasonings)
             rinfo["think_chars"] = rinfo.get("think_chars", 0) + len(all_reasoning)
             rinfo["summary"] = (reflex.summary(all_reasoning, run.lang, drafted=bool(ctx.drafts)) if all_reasoning

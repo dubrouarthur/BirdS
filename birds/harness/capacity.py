@@ -66,7 +66,9 @@ def needs(max_tokens: int) -> list[Need]:
     base = PROMPT_TOKENS + tool_result_tokens() + max_tokens  # prompt, one tool result, the previous answer
     for key, lv in rx.LEVELS.items():
         gen = max_tokens + lv.think_tokens
-        redo = max_tokens if (lv.checks or lv.review) else 0  # the draft goes back once (check or review)
+        # the draft goes back once (a check, the model's own self-check). Hirondelle's row has no redo: where
+        # Faucon does not fit, Hirondelle runs without its checks (reflexion.lean), so it still fits an 8 k context
+        redo = max_tokens if (lv.checks or lv.review or lv.critic) and key != "hirondelle" else 0
         rows.append(Need(key, base + gen + redo, gen + redo))
     return rows
 

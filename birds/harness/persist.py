@@ -47,11 +47,11 @@ import time
 import unicodedata
 from dataclasses import asdict, dataclass, field
 
-MAX_RUNGS = 3  # rungs the ladder adds to one turn, in total over its rounds (a read_pages rung reads up to 2 pages)
-MAX_ROUNDS = 2  # times the model is sent back after a give-up
-MAX_SECONDS = 20.0  # wall time of the ladder, counted from its first rung (not from the start of the turn)
+MAX_RUNGS = 5  # rungs the ladder adds to one turn, in total over its rounds (a read_pages rung reads up to 2 pages)
+MAX_ROUNDS = 3  # times the model is sent back after a give-up
+MAX_SECONDS = 45.0  # wall time of the ladder, counted from its first rung (not from the start of the turn)
 MIN_LEFT_S = 15.0  # below this before the turn's deadline, the answer is delivered as it is
-LADDER_SEARCHES = 3  # web searches of the ladder, on top of the model's own (tools/web.py EMPTY_LIMIT)
+LADDER_SEARCHES = 5  # web searches of the ladder, on top of the model's own (tools/web.py EMPTY_LIMIT)
 CHOICE_BUDGET_S = 4.0
 CHOICE_TOKENS = 160
 

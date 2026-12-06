@@ -19,7 +19,7 @@ class Config:
     task_plan: bool = True  # checklist of the deliverables asked, checked before the final answer (plan.py)
     redo_web: bool = False  # « Refaire autrement · Avec recherche web » (redo.py): this run's checklist holds a search
     # loop limits
-    max_steps: int = 6  # model generations per run
+    max_steps: int = 10  # model generations per run (6 until 06/12/2026: checks and searches ran out of steps)
     max_calls_per_step: int = 3
     max_result_chars: int = 6000  # per tool result
     max_context_chars: int = 24000  # all tool results of a run together

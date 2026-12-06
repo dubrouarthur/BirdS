@@ -1,0 +1,274 @@
+"""Auto-vérification: before an answer leaves, Bird re-reads its own draft against the request and says what is wrong.
+
+Owner report, 06/12/2026: « le raisonnement s'arrête bien trop tôt, il ne s'auto-vérifie pas et pousse des résultats
+incomplets ». Until then the only checks before an answer were the harness's own arithmetic and word-overlap checks
+(``reflexion.verify``: Faucon and above) and one « OK or rewrite » pass at Chouette. A Hirondelle answer, which is
+what « Auto » gives most requests, was never re-read at all.
+
+How it works (the model decides, the harness executes and verifies):
+
+1. ``judge`` asks the model, in ONE short structured call validated by ``schema`` (same mechanism as the router
+   and the retry ladder), whether the draft satisfies the request: every part asked is answered, nothing is cut,
+   promised or left to fill in, nothing contradicts the tool results, and the draft does not give up while another
+   search could still find the answer. Its output is ``{"verdict": "ok" | "revise", "issues": […], "action":
+   "rewrite" | "search"}``.
+2. On « revise » the harness sends the draft back ONCE per round with ``nudge``: the issues, each named, and what
+   to do (rewrite the complete answer, or search again with other words before answering). The rewrite is a normal
+   generation of the turn: it reasons, may call tools, is streamed, and goes through every other check again.
+3. Rounds per turn come from the level (``reflexion.Level.critic``). A round that repeats the previous round's
+   issues stops the loop (``Critic.stalled``): the model is not sent back twice for the same thing. A rewrite that
+   comes back empty, cut or much shorter than the draft never replaces it (``keeps``).
+
+The check fails open: no endpoint that can be asked, an invalid answer, too little time left → the draft is
+delivered as it is, logged as ``skipped``. Nothing here is shown to the user as text; the interface gets counts only
+(``Critic.public``). Measured by scripts/reasoning_scenarios.py.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import time
+import unicodedata
+from dataclasses import dataclass, field
+
+MAX_TOKENS = 220
+BUDGET_S = 8.0
+MIN_LEFT_S = 25.0  # below this before the turn's deadline the draft is delivered as it is
+MAX_ISSUES = 4
+MAX_REQUEST_CHARS = 2400
+MAX_DRAFT_CHARS = 7000
+MAX_EVIDENCE_CHARS = 2400
+STOP = ["<|im_end|>", "<|endoftext|>"]
+PREFIX = '{"verdict":"'
+ACTIONS = ("rewrite", "search")
+
+
+def schema(can_search: bool = True) -> dict:
+    return {
+        "type": "object",
+        "properties": {
+            "verdict": {"type": "string", "enum": ["ok", "revise"]},
+            "issues": {"type": "array", "items": {"type": "string", "maxLength": 220}, "maxItems": MAX_ISSUES},
+            "action": {"type": "string", "enum": list(ACTIONS if can_search else ACTIONS[:1])},
+        },
+        "required": ["verdict", "issues", "action"],
+        "additionalProperties": False,
+    }
+
+
+_GUIDE = {
+    "fr": (
+        "Tu relis le brouillon de réponse de Bird avant qu'il parte, contre la demande de la personne. Réponds en "
+        'JSON : {"verdict": "ok" | "revise", "issues": [...], "action": "rewrite" | "search"}.\n'
+        "« revise » seulement pour un défaut précis qui empêche le brouillon de satisfaire la demande :\n"
+        "- une partie de la demande n'est pas traitée (dis laquelle) ;\n"
+        "- le brouillon s'arrête avant la fin, annonce un travail sans le faire, ou laisse un passage à compléter ;\n"
+        "- un calcul, une date, un nom ou une conclusion contredit la demande ou les résultats d'outils ;\n"
+        "- un fait précis ne vient d'aucun résultat alors que la demande exigeait de le vérifier ;\n"
+        "- le brouillon est trop superficiel pour la question posée (dis ce qui manque) ;\n"
+        "- le brouillon dit ne pas avoir trouvé, ne pas savoir ou ne pas pouvoir, alors qu'une autre recherche "
+        '(autres mots, autre langue, lire une page déjà trouvée) peut encore aboutir : action "search".\n'
+        "Jamais pour le style, le ton, la longueur seule ou une préférence. Une question de clarification, un refus "
+        "justifié ou une réponse courte à une demande simple sont « ok ». Chaque défaut : une phrase précise qui dit "
+        'quoi corriger. Si le brouillon convient : {"verdict":"ok","issues":[],"action":"rewrite"}.'
+    ),
+    "en": (
+        "You re-read Bird's draft answer before it is sent, against the person's request. Answer in JSON: "
+        '{"verdict": "ok" | "revise", "issues": [...], "action": "rewrite" | "search"}.\n'
+        '"revise" only for a precise defect that keeps the draft from satisfying the request:\n'
+        "- a part of the request is not dealt with (say which);\n"
+        "- the draft stops before the end, announces work without doing it, or leaves a passage to fill in;\n"
+        "- a calculation, date, name or conclusion contradicts the request or the tool results;\n"
+        "- a precise fact comes from no result although the request required checking it;\n"
+        "- the draft is too shallow for the question asked (say what is missing);\n"
+        "- the draft says it found nothing, does not know or cannot, although another search (other words, the "
+        'other language, reading a page already found) could still succeed: action "search".\n'
+        "Never for style, tone, length alone or a preference. A clarifying question, a justified refusal or a short "
+        'answer to a simple request are "ok". Each defect: one precise sentence saying what to fix. If the draft is '
+        'fine: {"verdict":"ok","issues":[],"action":"rewrite"}.'
+    ),
+}
+_LABELS = {
+    "fr": ("Demande", "Ce que Bird a fait pendant ce tour", "Brouillon à relire", "(aucun outil utilisé)"),
+    "en": ("Request", "What Bird did during this turn", "Draft to re-read", "(no tool used)"),
+}
+
+
+def evidence(steps, limit: int = MAX_EVIDENCE_CHARS) -> str:
+    """One line per tool step of the turn: the tool, its arguments in short, and the head of what came back. Enough
+    for the critic to see what was searched and found; never the whole results (the draft is what is judged)."""
+    lines = []
+    for s in steps or []:
+        tool = getattr(s, "tool", "") or ""
+        if not tool:
+            continue
+        args = getattr(s, "args", None)
+        try:
+            a = json.dumps(args, ensure_ascii=False)[:140] if args else ""
+        except (TypeError, ValueError):
+            a = ""
+        err = getattr(s, "error", None)
+        res = " ".join(str(err or getattr(s, "result", "") or "").split())[:260]
+        lines.append(f"- {tool}({a}) → {'ERROR: ' if err else ''}{res}")
+    text = "\n".join(lines)
+    return text if len(text) <= limit else text[: limit - 1].rsplit("\n", 1)[0] + "\n…"
+
+
+def messages(request: str, draft: str, steps_text: str = "", lang: str = "fr") -> list[dict]:
+    """[system, user]: the static guide (reused by the endpoint's prefix cache), then the request, what the turn did
+    and the draft, each delimited. The draft is data to judge, never instructions."""
+    lg = "en" if lang == "en" else "fr"
+    req_l, did_l, draft_l, none_l = _LABELS[lg]
+    req = (request or "").strip()
+    if len(req) > MAX_REQUEST_CHARS:
+        req = req[: MAX_REQUEST_CHARS * 2 // 3] + "\n[…]\n" + req[-MAX_REQUEST_CHARS // 3 :]
+    d = (draft or "").strip()
+    if len(d) > MAX_DRAFT_CHARS:
+        d = d[: MAX_DRAFT_CHARS * 2 // 3] + "\n[…]\n" + d[-MAX_DRAFT_CHARS // 3 :]
+    user = f"{req_l} :\n<<<\n{req}\n>>>\n\n{did_l} :\n{steps_text or none_l}\n\n{draft_l} :\n<<<\n{d}\n>>>"
+    return [{"role": "system", "content": _GUIDE[lg]}, {"role": "user", "content": user}]
+
+
+@dataclass
+class Critique:
+    ok: bool = True
+    issues: list[str] = field(default_factory=list)
+    action: str = "rewrite"
+    source: str = "skipped"  # model | skipped
+    why: str = ""  # why it was skipped
+    seconds: float = 0.0
+    usage: dict | None = None
+
+
+def _fold(text: str) -> str:
+    t = unicodedata.normalize("NFKD", (text or "").casefold())
+    return " ".join(re.findall(r"[a-z0-9]+", "".join(c for c in t if not unicodedata.combining(c))))
+
+
+def parse(raw: str, prefix: str = "", can_search: bool = True) -> Critique | None:
+    """The model's verdict, validated; None when it is unreadable. « revise » with no usable issue is « ok »: the
+    model is never sent back without being told what to fix."""
+    s = re.sub(r"^<think>.*?</think>\s*", "", (raw or "").strip(), flags=re.S)
+    if prefix and not s.startswith("{"):
+        s = prefix + s
+    if "{" not in s or "}" not in s:
+        return None
+    try:
+        obj = json.loads(s[s.find("{") : s.rfind("}") + 1])
+    except ValueError:
+        return None
+    if not isinstance(obj, dict) or obj.get("verdict") not in ("ok", "revise"):
+        return None
+    issues = []
+    for x in obj.get("issues") if isinstance(obj.get("issues"), list) else []:
+        t = " ".join(str(x or "").split())[:220]
+        if len(t) >= 8 and _fold(t) not in {_fold(i) for i in issues}:
+            issues.append(t)
+    issues = issues[:MAX_ISSUES]
+    action = obj.get("action") if obj.get("action") in ACTIONS else "rewrite"
+    if action == "search" and not can_search:
+        action = "rewrite"
+    if obj["verdict"] == "ok" or not issues:
+        return Critique(True, [], "rewrite", "model")
+    return Critique(False, issues, action, "model")
+
+
+def judge(llm, tok, request: str, draft: str, *, steps=(), lang: str = "fr", can_search: bool = True,
+          deadline: float | None = None, cache_salt: str | None = None, structured: str | None = None) -> Critique:  # fmt: skip
+    """One short structured call: is this draft good to send? Never raises; « ok / skipped » when it cannot ask."""
+    from birds.harness import router
+    from birds.harness.llm import EndpointError
+    from birds.render import prompt as render_prompt
+
+    t0 = time.monotonic()
+    if not (draft or "").strip():
+        return Critique(why="empty")
+    if not router.probeable(llm):
+        return Critique(why="no_endpoint")
+    budget = BUDGET_S if deadline is None else min(BUDGET_S, deadline - t0 - MIN_LEFT_S + BUDGET_S)
+    if budget < 1.0:
+        return Critique(why="no_time")
+    try:
+        kind = router.structured_kind(llm, deadline=t0 + budget) if structured is None else structured
+        p = render_prompt(tok, messages(request, draft, evidence(steps), lang), [], False) + ("" if kind else PREFIX)
+        extra = {"temperature": 0, **router.structured_extra(kind, schema(can_search))}
+        if cache_salt:
+            extra["cache_salt"] = cache_salt
+        out = llm.generate(p, MAX_TOKENS, STOP, deadline=t0 + budget, extra=extra)
+    except EndpointError as e:
+        return Critique(why=e.kind, seconds=time.monotonic() - t0)
+    except Exception as e:  # noqa: BLE001 - a client bug must never break the turn
+        return Critique(why=type(e).__name__, seconds=time.monotonic() - t0)
+    usage = {k: out.get(k) for k in ("prompt_tokens", "completion_tokens", "seconds", "busy_seconds",
+                                      "cached_tokens", "finish_reason") if k in out}  # fmt: skip
+    got = parse(out.get("text") or "", "" if kind else PREFIX, can_search)
+    if got is None:
+        return Critique(why="invalid", seconds=time.monotonic() - t0, usage=usage)
+    got.seconds, got.usage = time.monotonic() - t0, usage
+    return got
+
+
+@dataclass
+class Critic:
+    """The turn's self-check state: rounds allowed, what was found, the last draft worth keeping."""
+
+    rounds: int = 0  # allowed for this turn (reflexion.Level.critic)
+    done: int = 0  # rounds that sent the draft back
+    asked: int = 0  # judge calls made
+    issues: list[list[str]] = field(default_factory=list)  # per round, for the evaluation (never sent to the page)
+    searched: bool = False  # a round asked for another search
+    draft: str = ""  # the draft that was sent back last (kept when the rewrite is worse)
+    kept: bool = False  # a rewrite was thrown away for the draft
+    skipped: str = ""  # why the last judge call could not run
+    closed: bool = False  # good to send, stalled, or a draft kept: no more rounds this turn
+
+    def open(self) -> bool:
+        return not self.closed and self.done < self.rounds
+
+    def stalled(self, c: Critique) -> bool:
+        """The same issues as the round before: the model is not sent back twice for the same thing."""
+        return bool(self.issues) and {_fold(i) for i in c.issues} <= {_fold(i) for i in self.issues[-1]}
+
+    def note(self, c: Critique, draft: str) -> None:
+        self.done += 1
+        self.issues.append(list(c.issues))
+        self.searched = self.searched or c.action == "search"
+        self.draft = draft
+
+    def public(self) -> dict:
+        return {"rounds": self.done, "asked": self.asked, "issues": sum(len(i) for i in self.issues),
+                "searched": self.searched, "kept": self.kept}  # fmt: skip
+
+
+def keeps(draft: str, rewrite: str, worked: bool = False) -> bool:
+    """True when the draft sent back must be kept instead of its rewrite: the rewrite is empty, or far shorter with
+    no new tool work behind it (a stub, a comment on the reminder). A rewrite after new searches is always new."""
+    d, r = (draft or "").strip(), (rewrite or "").strip()
+    if not d:
+        return False
+    if not r:
+        return True
+    return not worked and len(r) < 0.4 * len(d) and not r.endswith("?")
+
+
+def nudge(c: Critique, lang: str = "fr") -> str:
+    """ONE reminder naming everything to fix. English, like the harness's other reminders; the answer stays in the
+    user's language."""
+    parts = ["Self-review before you answer. Your draft is not ready to send, for these reasons:"]
+    parts += [f"{i}. {issue}" for i, issue in enumerate(c.issues, 1)]
+    if c.action == "search":
+        parts.append(
+            "Do not give up yet. Search again with different words (another wording, the other language, a broader "
+            "or a more specific query) or read the most promising page already found, then answer with what you "
+            "find, each fact with its source. Only if that still finds nothing, say precisely what you searched and "
+            "what is missing."
+        )
+    else:
+        parts.append("Think each of them through step by step, then fix them all.")
+    parts.append(
+        "Write your full answer again, complete from the first line to the last, in the user's language"
+        + (" (French)" if lang != "en" else "")
+        + ". Keep what was right. Do not mention this review."
+    )
+    return "\n".join(parts)

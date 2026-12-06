@@ -1,9 +1,9 @@
 """Mode Réflexion: how long Bird thinks before answering, as five birds, and what it checks before it answers.
 
     Colibri · Instantané   no reasoning, immediate answer (greetings, simple questions, rewording)
-    Hirondelle · Rapide    short reasoning (emails, summaries, most tasks)
-    Faucon · Précis        standard reasoning, then a self-check (calculations, comparisons, code)
-    Chouette · Approfondi  long reasoning, self-check, then the model re-reads its draft (analyses, hard problems)
+    Hirondelle · Rapide    short reasoning, then one self-check round (emails, summaries, most tasks)
+    Faucon · Précis        reasoning on a method, two self-check rounds (calculations, comparisons, code)
+    Chouette · Approfondi  long reasoning on a method, three self-check rounds (analyses, hard problems)
     Albatros · Endurance   long tasks: the Mode Agent team when the request is one, else Chouette with more time
 
 « Auto » lets Bird choose: ONE short call (≤ 16 output tokens, temperature 0, schema-enforced when the endpoint
@@ -20,9 +20,15 @@ What each level really changes, measured on Bird S 4B (vLLM, 28/11/2026, docs/HA
 - the self-check (``checks`` rounds): every « a × b = c » written in the answer is recomputed by the harness, and a
   request with several questions or a list of points is checked point by point; anything wrong or missing goes
   back to the model in ONE reminder that names it (« 14,90 × 24 = 357,60, not 375,60 »), and the model rewrites;
-- the review (Chouette, Albatros): one more generation in which the model re-reads its draft against the request
-  and answers « OK » or the corrected text. After reasoning was cut, every level gets one direct, non-streamed
-  rewrite instead: « OK » cannot validate a forced placeholder, and a failed rewrite keeps the direct answer.
+- the model's own self-check (``critic`` rounds, Hirondelle and above, selfcheck.py): one short structured call in
+  which the model re-reads its draft against the request and names what is wrong (a part not answered, an answer
+  cut or promised, a give-up while another search could still find it); the draft then goes back with the issues,
+  and the web tools when a search is asked. After reasoning was cut, every level first gets one direct, non-streamed
+  rewrite: a forced placeholder is never judged as an answer, and a failed rewrite keeps the direct answer;
+- the method (Faucon and above, ``SCAFFOLD``): the reasoning opens on « what is asked, point by point » and the
+  model continues, instead of the 150 to 500 characters it reasons when left to itself;
+- an answer cut by the length limit is continued from its last word (agent._continue_cut), never shipped as cut
+  while a continuation can still be generated.
 
 ``summary`` turns the reasoning into three or four readable lines for the interface (extractive: the model's own
 sentences, never invented). Nothing here sends anything to the browser: the server builds the ``reflexion`` field
@@ -54,7 +60,9 @@ class Level:
     thinking: bool
     think_chars: int  # reasoning budget, in characters
     checks: int  # self-check rounds before the answer is accepted
-    review: bool = False  # the model re-reads its draft once
+    review: bool = False  # shown as « relue » in the interface (the model re-read its draft)
+    critic: int = 0  # self-check rounds by the model itself (selfcheck.py): the draft goes back with what is wrong
+    scaffold: bool = False  # the reasoning opens on a method (« what is asked, what I know, what to verify »)
     endurance: bool = False  # Albatros: the Mode Agent team, longer run
 
     @property
@@ -71,17 +79,22 @@ LEVELS: dict[str, Level] = {
     "colibri": Level("colibri", {"fr": "Colibri", "en": "Hummingbird"}, {"fr": "Instantané", "en": "Instant"},
                      thinking=False, think_chars=0, checks=0),
     "hirondelle": Level("hirondelle", {"fr": "Hirondelle", "en": "Swallow"}, {"fr": "Rapide", "en": "Quick"},
-                        thinking=True, think_chars=1500, checks=0),
+                        thinking=True, think_chars=2400, checks=1, critic=1),
     "faucon": Level("faucon", {"fr": "Faucon", "en": "Falcon"}, {"fr": "Précis", "en": "Precise"},
-                    thinking=True, think_chars=4000, checks=1),
+                    thinking=True, think_chars=5000, checks=2, critic=2, scaffold=True),
     "chouette": Level("chouette", {"fr": "Chouette", "en": "Owl"}, {"fr": "Approfondi", "en": "Deep"},
-                      thinking=True, think_chars=9000, checks=2, review=True),
+                      thinking=True, think_chars=9600, checks=2, review=True, critic=3, scaffold=True),
     "albatros": Level("albatros", {"fr": "Albatros", "en": "Albatross"}, {"fr": "Endurance", "en": "Endurance"},
-                      thinking=True, think_chars=12000, checks=2, review=True, endurance=True),
+                      thinking=True, think_chars=14000, checks=3, review=True, critic=3, scaffold=True,
+                      endurance=True),
 }  # fmt: skip
 KEYS = tuple(LEVELS)
 CHOICES = ("auto", *KEYS)
 AUTO_LEVELS = ("colibri", "hirondelle", "faucon", "chouette")  # Albatros is the team's (crew.decide), never guessed
+# « Auto » never answers a real request without reasoning: Colibri is kept for small talk (a greeting, a thanks:
+# turnchecks.small_talk, decided before any call). A « simple question » the level call sent to Colibri was answered
+# with no reasoning and no check at all (owner report 06/12/2026: « il s'arrête bien trop tôt »).
+AUTO_FLOOR = "hirondelle"
 
 MAX_TOKENS = 16
 BUDGET_S = 2.5
@@ -97,6 +110,12 @@ def normalize(value, default: str = "auto") -> str:
     v = str(value or "").strip().lower()
     v = {"on": "hirondelle", "off": "colibri", "true": "hirondelle", "false": "colibri"}.get(v, v)
     return v if v in CHOICES else default
+
+
+def lean(levels) -> bool:
+    """A Bird local whose model server holds Hirondelle but not Faucon (capacity.py): there is no room in its
+    context to send a draft back, so Hirondelle runs there without its checks, as it always did."""
+    return levels is not None and "faucon" not in levels
 
 
 def level(key: str) -> Level:
@@ -289,7 +308,46 @@ def decide(llm, tok, text: str, *, lang: str = "fr", budget: float = BUDGET_S, c
     return Choice(auto_within(got, levels), "model", seconds, usage, "" if got in allowed else "local_limit")
 
 
-# ---------------------------------------------------------------- reasoning: budget forcing, loops, summary
+# ---------------------------------------------------------------- reasoning: method, budget forcing, loops, summary
+
+# How the reasoning OPENS at Faucon and above: the harness writes the first words of the reasoning block and the
+# model continues from there. Left to itself Bird S reasons for 150 to 500 characters whatever the budget (measured
+# 28/11/2026, § 16): the budget was a ceiling that never bit, and the reasoning stopped before the request had been
+# read point by point. The opening is a method, never content: what is asked, what is known, what must be checked.
+# BIRD_THINK_SCAFFOLD=off removes it (the reasoning then opens empty, as before).
+SCAFFOLD = {
+    "first": {
+        "fr": "Je prends le temps de raisonner avant de répondre, étape par étape.\n"
+              "1. Ce qui est demandé exactement, point par point : ",
+        "en": "I take the time to reason before answering, step by step.\n"
+              "1. What exactly is asked, point by point: ",
+    },
+    "after": {
+        "fr": "Je fais le point avant de continuer.\n"
+              "1. Ce que les résultats obtenus établissent, et ce qui manque encore pour répondre à toute la demande : ",
+        "en": "I take stock before going on.\n"
+              "1. What the results obtained establish, and what is still missing to answer the whole request: ",
+    },
+    "redo": {
+        "fr": "Je reprends mon brouillon point par point.\n1. Ce qui n'allait pas, et comment je le corrige : ",
+        "en": "I go through my draft again point by point.\n1. What was wrong, and how I fix it: ",
+    },
+}  # fmt: skip
+
+
+def scaffold_on() -> bool:
+    import os
+
+    return os.environ.get("BIRD_THINK_SCAFFOLD", "").strip().lower() not in ("off", "0", "false", "no")
+
+
+def scaffold(lvl: Level | None, lang: str = "fr", stage: str = "first") -> str:
+    """The first words of the reasoning block for this generation ('' below Faucon, or when switched off).
+    ``stage``: « first » (nothing done yet), « after » (tool results came back), « redo » (a draft was sent back)."""
+    if lvl is None or not lvl.scaffold or not lvl.thinking or not scaffold_on():
+        return ""
+    return SCAFFOLD.get(stage, SCAFFOLD["first"])["en" if lang == "en" else "fr"]
+
 
 CLOSE = {
     "think_budget": {
@@ -365,7 +423,8 @@ def summary(reasoning: str, lang: str = "fr", n: int = 4, drafted: bool = False)
 
     text = guard.redact(re.sub(r"</?think>", "", reasoning or ""))
     parts = [" ".join(p.split()).strip(" -•*") for p in _SENT.split(text)]
-    parts = [p for p in parts if 12 <= len(p) and not p.startswith(tuple(CLOSE_NOTES)) and not format_echo(p, drafted)]
+    parts = [p for p in parts if 12 <= len(p) and not p.startswith(tuple(CLOSE_NOTES)) and not format_echo(p, drafted)
+             and not p.startswith(SCAFFOLD_OPENERS)]
     parts = [p for p in parts if not (_FILLER.match(p) and not re.search(r"\d", p))]  # « Bon, voyons. »
     if not parts:
         return []
@@ -389,6 +448,8 @@ def summary(reasoning: str, lang: str = "fr", n: int = 4, drafted: bool = False)
 
 
 CLOSE_NOTES = tuple(v for d in CLOSE.values() for v in d.values())
+# the method's own first sentence is the harness's, never a line of the model's reasoning worth showing
+SCAFFOLD_OPENERS = tuple(v.split("\n", 1)[0] for d in SCAFFOLD.values() for v in d.values())
 
 # ---------------------------------------------------------------- self-check: calculations and asked points
 
@@ -649,12 +710,6 @@ def nudge(v: Verdict, lang: str = "fr") -> str:
     return " ".join(parts)
 
 
-REVIEW = (
-    "Re-read your answer once against the request: redo each calculation, check that every point asked is "
-    "answered and that nothing is invented. If everything is right, reply with exactly: OK. Otherwise write the "
-    "full corrected answer, in the user's language, without mentioning this review."
-)
-
 # Budget forcing guarantees an answer, not a sufficient one. After a cut, do not let « OK » validate a placeholder:
 # ask for one complete rewrite, without another reasoning generation that could hit the same budget again.
 CUT_REVIEW = (
@@ -713,6 +768,10 @@ def public(info: dict | None, lang: str = "fr") -> dict | None:
         "corrected": bool(info.get("corrected")),
         "calc_fixed": bool(info.get("calc_fixed")),  # a wrong calculation was sent back to the model
         "points_fixed": bool(info.get("points_fixed")),  # a point left unanswered was sent back to the model
+        # the model's own self-check (selfcheck.py): rounds that sent the draft back, issues named, another search
+        "critic": {k: (bool(v) if isinstance(v, bool) else int(v or 0)) for k, v in (info.get("critic") or {}).items()
+                   if k in ("rounds", "asked", "issues", "searched", "kept")},
+        "continued": int(info.get("continued") or 0),  # an answer cut by the length limit was continued, not shipped
         "reviewed": bool(info.get("reviewed")),
         "review_changed": bool(info.get("review_changed")),
         "seconds": round(float(info.get("seconds") or 0.0), 2),

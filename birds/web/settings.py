@@ -224,7 +224,7 @@ class Settings:
     max_attachments: int = 4
     max_attachment_chars: int = 60_000
     max_binary_chars: int = 3_400_000  # base64 of PDF/Office files + images per request (Vercel caps bodies at 4.5 MB)
-    max_steps: int = 6
+    max_steps: int = 10
     max_calls_per_step: int = 3
     cache_isolation: bool = True  # cache_salt per conversation (privacy) vs a prefix shared by all (energy)
     # caches for repeated questions (docs/CACHES.md): the shared L2 of public API answers (birds/harness/toolcache.py),

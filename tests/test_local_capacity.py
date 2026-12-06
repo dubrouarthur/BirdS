@@ -40,13 +40,13 @@ def test_the_table_comes_from_the_harness_budgets():
     base = C.PROMPT_TOKENS + tool + MAX  # prompt, one tool result, the previous answer
     assert rows["colibri"].context == base + MAX and rows["colibri"].output == MAX
     hiro = R.LEVELS["hirondelle"]
-    assert rows["hirondelle"].context == base + MAX + hiro.think_tokens  # no check, no review: no redo
+    assert rows["hirondelle"].context == base + MAX + hiro.think_tokens  # lean where Faucon does not fit: no redo
     for key in ("faucon", "chouette", "albatros"):  # a self-check or a review sends the draft back once
         assert rows[key].context == base + MAX + R.LEVELS[key].think_tokens + MAX
     ctx = [r.context for r in rows.values()]
     assert ctx == sorted(ctx) and [r.output for r in rows.values()] == sorted(r.output for r in rows.values())
     # the figures of the note (docs/measures/local-reflexion-2026-11-29.md)
-    assert [r.context for r in rows.values()] == [6387, 7076, 9654, 11737, 12987]
+    assert [r.context for r in rows.values()] == [6387, 7451, 10071, 11987, 13821]
     team_ctx, team_speed = C.team_need()
     assert team_ctx == C.PROMPT_TOKENS + -(-crew.LONG_TOTAL_CAP // 3.5) + -(-crew.Crew.HISTORY_CAP // 3.5) + 2300
     assert team_speed == (crew.DRAFT_TOKENS + crew.DRAFT_THINK_TOKENS) / (crew.DRAFTS_END_S - crew.BRIEF_S) == 23.0
@@ -59,9 +59,9 @@ def test_the_table_comes_from_the_harness_budgets():
         (8192, 50, ("colibri", "hirondelle"), False),  # FP8 on an 8 GB card, llama.cpp -c 8192
         (12288, 50, ("colibri", "hirondelle", "faucon", "chouette"), False),
         (16384, 50, R.KEYS, True),  # llama.cpp -c 16384, vLLM --max-model-len 16384, a fast card
-        (16384, 30, ("colibri", "hirondelle", "faucon", "chouette"), False),  # Albatros: 8 136 tokens in 240 s
+        (16384, 30, ("colibri", "hirondelle", "faucon", "chouette"), False),  # Albatros: 8 970 tokens in 240 s
         (32768, 22, ("colibri", "hirondelle", "faucon"), False),  # a slow machine: Chouette would pass 240 s
-        (32768, 12, ("colibri", "hirondelle"), False),  # CPU only: Faucon (4 803 tokens) would pass 240 s
+        (32768, 12, ("colibri", "hirondelle"), False),  # CPU only: Faucon (5 220 tokens) would pass 240 s
         (32768, None, R.KEYS, False),  # speed not measured yet: no time rule, the team waits for a measure
         (None, None, R.KEYS, False),
     ],
@@ -75,7 +75,7 @@ def test_thresholds(context, speed, levels, agent):
 
 def test_reasons_say_context_or_speed():
     f = C.fit(8192, 50, max_tokens=MAX, max_seconds=SECS)
-    assert f.off["faucon"] == {"why": "context", "need": 9654, "seconds": 96} and f.agent_why == "level"
+    assert f.off["faucon"] == {"why": "context", "need": 10071, "seconds": 104} and f.agent_why == "level"
     f = C.fit(32768, 20, max_tokens=MAX, max_seconds=SECS)
     assert f.off["chouette"]["why"] == "speed" and f.off["chouette"]["seconds"] > SECS
     assert C.fit(16384, None, max_tokens=MAX, max_seconds=SECS).agent_why == "unmeasured"
@@ -91,7 +91,7 @@ def test_within_brings_a_level_down_to_the_nearest_allowed():
 def test_history_is_bounded_to_the_context():
     f = C.fit(8192, 50, max_tokens=MAX, max_seconds=SECS)
     hist, cap = C.history_budget(f, "auto", max_tokens=MAX, history_tokens=6000, msg_cap_tokens=3168)
-    assert hist == 8192 - (7076 - MAX) and cap == hist  # Auto: room for the biggest level allowed (Hirondelle)
+    assert hist == 8192 - (7451 - MAX) and cap == hist  # Auto: room for the biggest level allowed (Hirondelle)
     f = C.fit(4096, 50, max_tokens=MAX, max_seconds=SECS)
     assert C.history_budget(f, "colibri", max_tokens=MAX, history_tokens=6000, msg_cap_tokens=3168) == (512, 512)
     f = C.fit(262144, 50, max_tokens=MAX, max_seconds=SECS)
@@ -253,7 +253,7 @@ def test_server_clamps_the_level_restricts_auto_and_keeps_the_team_off():
     got = [(r.reflexion, r.reflexion_levels, r.agent) for r in rec.requests]
     assert got == [("hirondelle", ("colibri", "hirondelle"), "off"), ("auto", ("colibri", "hirondelle"), "off"),
                    ("colibri", ("colibri", "hirondelle"), "off")]  # fmt: skip
-    assert rec.requests[1].history_cap == (8192 - (7076 - MAX),) * 2
+    assert rec.requests[1].history_cap == (8192 - (7451 - MAX),) * 2
     assert rec.requests[0].thinking is True and rec.requests[2].thinking is False
 
 

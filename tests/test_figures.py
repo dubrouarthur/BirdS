@@ -396,16 +396,13 @@ def test_the_flag_off_turns_the_repair_off(ws, repair_on, monkeypatch):
     assert len(llm.prompts) == 2
 
 
-def test_chouette_repairs_then_reviews(ws, repair_on):
-    """Chouette with both its review and the repair turn: the figure goes back once, then the review reads the
-    repaired answer (one generation each, never a second repair)."""
-    from birds.harness import reflexion as R
-
-    llm = FakeClient([READ, LOOSE, FIXED, "OK"])
+def test_chouette_repairs_once(ws, repair_on):
+    """Chouette with the repair turn: the figure goes back once, never a second repair (the review of the repaired
+    answer is the model's self-check, tests/test_reflexion.py)."""
+    llm = FakeClient([READ, LOOSE, FIXED])
     run = Agent(llm, Tok(), Config(workspace=ws)).run(REQ, lang="fr", reflexion="chouette")
-    assert "« 45 € »" in llm.prompts[2] and R.REVIEW in llm.prompts[-1] and "45 €" not in llm.prompts[-1].split(
-        R.REVIEW)[-1]  # fmt: skip
-    assert run.reflexion["reviewed"] and run.reflexion["figures"]["sent_back"] == ["45 €"]
+    assert "« 45 € »" in llm.prompts[2] and len(llm.prompts) == 3
+    assert run.reflexion["figures"]["sent_back"] == ["45 €"]
     assert run.answer == "L'écart est de 270 € HT en faveur du devis B."
 
 
