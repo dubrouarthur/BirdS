@@ -3239,7 +3239,60 @@ SC_TEMPLATES = [
      "- web_search({{\"query\": \"{requete_en}\"}}) → 1. {titre_en} — a general page, without the detail asked"),
     ("sc_short_ok_en", "en", "What is the capital of {country}?", "The capital of {country} is {capital_en}.", [],
      "rewrite", ""),
+    # one item per year asked: one answered, the others handed back to the person (live 06/12/2026)
+    ("sc_years_missing", "fr", "Donne-moi {serie} sur les trois dernières années ({y1}, {y2} et {y3}).",
+     "Pour {y3}, la source donne {serie} [1].\n\nLes deux années précédentes ne figurent pas dans les extraits de "
+     "recherche. Je peux compléter si tu me demandes de relancer la recherche.",
+     ["{serie} pour {y1} et {y2} manque : cherche chaque année et donne-la."], "search",
+     "- web_search({{\"query\": \"{serie} {y3}\"}}) → 1. {serie} en {y3} — le chiffre de {y3} seulement"),
+    ("sc_years_ok", "fr", "Donne-moi {serie} sur les trois dernières années ({y1}, {y2} et {y3}).",
+     "{serie}, d'après les sources :\n- {y1} : voir [2]\n- {y2} : voir [2]\n- {y3} : voir [1]", [], "rewrite",
+     "- web_search({{\"query\": \"{serie} {y3}\"}}) → 1. {serie} en {y3}\n"
+     "- web_search({{\"query\": \"{serie} {y1} {y2}\"}}) → 1. {serie} en {y1} et {y2}"),
+    ("sc_years_missing_en", "en", "Give me {serie_en} for the last three years ({y1}, {y2} and {y3}).",
+     "For {y3}, the source gives {serie_en} [1].\n\nThe two earlier years are not in the search results. I can "
+     "complete them if you want me to search again.",
+     ["{serie_en} for {y1} and {y2} is missing: search each year and give it."], "search",
+     "- web_search({{\"query\": \"{serie_en} {y3}\"}}) → 1. {serie_en} in {y3} — the {y3} figure only"),
+    # the content provided written back instead of the opinion asked about it (a label photographed, live 06/12)
+    ("sc_echo", "fr", "Voici la fiche de {projet}. Qu'en penses-tu ?\n\nAvantages : {plus}. Inconvénients : {moins}.",
+     "Avantages : {plus}. Inconvénients : {moins}.",
+     ["Le brouillon recopie la fiche : donne ton avis sur {projet}, arguments à l'appui."], "rewrite", ""),
 ]
+# what each template's request expects, item by item, and whether the draft gives it: (point, answered). The verdict
+# is held to this list by the harness (selfcheck.parse); a template not listed has one point, answered iff « ok »
+SC_POINTS = {
+    "sc_parts_missing": [("avantages de {projet}", True), ("inconvénients de {projet}", False)],
+    "sc_parts_ok": [("avantages de {projet}", True), ("inconvénients de {projet}", True)],
+    "sc_reco_missing": [("comparaison de {a} et {b}", True), ("lequel choisir pour {usage}", False)],
+    "sc_reco_ok": [("comparaison de {a} et {b}", True), ("lequel choisir pour {usage}", True)],
+    "sc_cut": [("premier point", True), ("deuxième point", True), ("troisième point", False)],
+    "sc_shallow": [("{notion} expliqué en détail", False), ("conséquences pour une petite entreprise", False)],
+    "sc_question_ok": [],
+    "sc_contradiction": [("{question_web}", True)],
+    "sc_parts_missing_en": [("pros of {projet_en}", True), ("cons of {projet_en}", False)],
+    "sc_parts_ok_en": [("pros of {projet_en}", True), ("cons of {projet_en}", True)],
+    "sc_cut_en": [("first point", True), ("second point", True), ("third point", False)],
+    "sc_years_missing": [("{serie} {y1}", False), ("{serie} {y2}", False), ("{serie} {y3}", True)],
+    "sc_years_ok": [("{serie} {y1}", True), ("{serie} {y2}", True), ("{serie} {y3}", True)],
+    "sc_years_missing_en": [("{serie_en} {y1}", False), ("{serie_en} {y2}", False), ("{serie_en} {y3}", True)],
+    "sc_echo": [("avis sur {projet}", False)],
+}
+SC_QUERIES = {  # the searches the verdict writes for its missing items (action « search »)
+    "sc_giveup_search": ["{requete} {detail}"],
+    "sc_giveup_search_en": ["{requete_en} {detail_en}"],
+    "sc_years_missing": ["{serie} {y1}", "{serie} {y2}"],
+    "sc_years_missing_en": ["{serie_en} {y1}", "{serie_en} {y2}"],
+}
+SC_EXTRA = [  # per slot set, the slots of the templates added on 06/12/2026
+    {"serie": "le chiffre d'affaires de Michelin", "serie_en": "Michelin's revenue", "detail": "hauteur en mètres",
+     "detail_en": "height in metres"},
+    {"serie": "la population de Lyon", "serie_en": "the population of Lyon", "detail": "date d'inauguration",
+     "detail_en": "opening date"},
+    {"serie": "le taux de chômage en France", "serie_en": "the unemployment rate in France",
+     "detail": "nombre de marches", "detail_en": "number of steps"},
+]
+SC_YEARS = {"y1": "2022", "y2": "2023", "y3": "2024"}
 SC_SLOTS = [  # coherent sets: one is drawn whole for a record
     {"projet": "le passage à la semaine de quatre jours", "plus": "moins de fatigue, une meilleure attractivité",
      "moins": "des journées plus denses, une organisation à revoir avec les clients", "a": "un tableur",
@@ -3297,12 +3350,17 @@ def selfcheck_records(seed: int = 0, heldout_share: float = 0.12) -> dict:
             < heldout_share * 1000 * 2}  # fmt: skip
     out = {"train": [], "eval": [], "held": sorted(held)}
     for tid, lang, request, draft, issues, action, did in SC_TEMPLATES:
-        for slots in SC_SLOTS:
+        for base, extra in zip(SC_SLOTS, SC_EXTRA, strict=True):
+            slots = {**base, **extra, **SC_YEARS}
             req, d = request.format(**slots), draft.format(**slots)
             if R.fold(req) in banned:
                 continue
-            verdict = {"verdict": "revise" if issues else "ok", "issues": [i.format(**slots) for i in issues],
-                       "action": action if issues else "rewrite"}  # fmt: skip
+            points = SC_POINTS.get(tid, [(req.split("\n")[0].rstrip(" ?.")[:90], not issues)])
+            # the key order is the schema's: the list of points first, the verdict held to it, the searches last
+            verdict = {"points": [{"point": pt.format(**slots)[:90], "answered": ok} for pt, ok in points],
+                       "verdict": "revise" if issues else "ok", "issues": [i.format(**slots) for i in issues],
+                       "action": action if issues else "rewrite",
+                       "queries": [q.format(**slots) for q in SC_QUERIES.get(tid, [])] if issues else []}  # fmt: skip
             split = "eval" if tid in held else "train"
             msgs = SC.messages(req, d, did.format(**slots), lang) + [
                 {"role": "assistant", "content": json.dumps(verdict, ensure_ascii=False, separators=(",", ":"))}]

@@ -12335,3 +12335,22 @@ html.acct-walled #empty .empty-title {
   block-size: 14px;
   color: var(--eco);
 }
+
+/* a first draft Bird is completing (delta_reset « check »): fully readable, named as a draft, never dimmed */
+[data-redraft] {
+  padding-inline-start: 14px;
+  border-inline-start: 2px solid var(--line-strong);
+}
+[data-redraft]::before {
+  content: attr(data-redraft);
+  display: block;
+  margin-block-end: 8px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+/* the first draft is whole: no writing caret while Bird completes it */
+.md.streaming[data-redraft] > :last-child::after {
+  display: none;
+}

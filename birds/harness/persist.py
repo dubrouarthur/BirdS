@@ -98,10 +98,29 @@ GIVE_UP = re.compile(
 _CITED = re.compile(r"\[\d{1,2}\]")
 
 
+# the answer hands Bird's own work back to the person: « si tu me demandes de relancer la recherche », « donne-moi
+# les sources et je complète », "if you want me to search again". Never a best-effort answer, however long and
+# cited: the search is Bird's to continue (owner's screenshot, 06/12/2026: one year out of five, then this offer).
+# A safety net only: the self-check (selfcheck.py) lists the missing items itself when the endpoint can be asked
+DEFERS = re.compile(
+    r"(?i)\bsi\s+(?:tu|vous)\s+(?:me\s+)?(?:le\s+)?(?:demande[sz]?|souhaite[sz]?|veux|voulez)\b[^.\n]{0,60}?"
+    r"\b(?:relancer|refaire|poursuivre|continuer|approfondir|[ée]largir)\s+(?:la|ma|une|cette)\s+recherche|"
+    r"\b(?:je\s+peux|je\s+pourrai[s]?)\b[^.\n]{0,80}?\bsi\s+(?:tu|vous)\s+me\s+(?:donne[sz]?|fourni[sr]\w*|"
+    r"indique[sz]?|transmet\w*)\s+(?:les|des|une|la)\s+sources?|"
+    r"\bne\s+figurent?\s+pas\s+dans\s+les\s+(?:extraits|r[ée]sultats)|"
+    r"\bif\s+you\s+(?:want|would\s+like|ask)\s+me\s+to\s+(?:search|look)\s+(?:again|further|more)|"
+    r"\bif\s+you\s+(?:give|provide|send)\s+me\s+(?:the\s+)?sources?\b|"
+    r"\b(?:is|are)\s+not\s+in\s+the\s+(?:search\s+)?(?:results|excerpts|snippets)"
+)
+
+
 def gives_up(text: str) -> bool:
     """The answer reads like « not found / cannot answer » (a hint for the final check). A long answer that cites
-    its sources and only says what is missing is a best-effort answer already, not a give-up."""
+    its sources and only says what is missing is a best-effort answer already, not a give-up — unless it hands the
+    search back to the person (``DEFERS``)."""
     t = str(text or "")
+    if DEFERS.search(t):
+        return True
     if not GIVE_UP.search(t):
         return False
     return not (_CITED.search(t) and len(t) > 250)
@@ -389,10 +408,17 @@ PREFIX = '{"steps":'
 STOP = ["<|im_end|>", "<|endoftext|>", "\n\n"]
 
 
+def _ends(answer: str, head: int = 220, tail: int = 260) -> str:
+    """The answer's beginning and its end: what is missing is usually said last (« les quatre années précédentes ne
+    figurent pas… »), beyond the first 300 characters the planner used to see."""
+    a = " ".join(str(answer or "").split())
+    return a if len(a) <= head + tail else a[:head] + " […] " + a[-tail:]
+
+
 def _prompt_messages(request: str, answer: str, tried: list[str], found: list[str], lang: str) -> list[dict]:
     en = lang == "en"
     lines = [f"{'Request' if en else 'Demande'} : {str(request or '')[:400]}",
-             f"{'Answer that gives up' if en else 'Réponse qui abandonne'} : {str(answer or '')[:300]}",
+             f"{'Answer that gives up' if en else 'Réponse qui abandonne'} : {_ends(answer)}",
              f"{'Already tried' if en else 'Déjà essayé'} : {'; '.join(tried[:8]) or '—'}",
              f"{'Pages found' if en else 'Pages trouvées'} : {'; '.join(found[:6]) or '—'}"]  # fmt: skip
     return [{"role": "system", "content": PROMPT["en" if en else "fr"]}, {"role": "user", "content": "\n".join(lines)}]

@@ -79,7 +79,7 @@ LEVELS: dict[str, Level] = {
     "colibri": Level("colibri", {"fr": "Colibri", "en": "Hummingbird"}, {"fr": "Instantané", "en": "Instant"},
                      thinking=False, think_chars=0, checks=0),
     "hirondelle": Level("hirondelle", {"fr": "Hirondelle", "en": "Swallow"}, {"fr": "Rapide", "en": "Quick"},
-                        thinking=True, think_chars=2400, checks=1, critic=1),
+                        thinking=True, think_chars=2400, checks=1, critic=2),
     "faucon": Level("faucon", {"fr": "Faucon", "en": "Falcon"}, {"fr": "Précis", "en": "Precise"},
                     thinking=True, think_chars=5000, checks=2, critic=2, scaffold=True),
     "chouette": Level("chouette", {"fr": "Chouette", "en": "Owl"}, {"fr": "Approfondi", "en": "Deep"},

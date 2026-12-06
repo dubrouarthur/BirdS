@@ -1388,6 +1388,40 @@ class Agent:
                                  "actions": [r.action for r in rungs]}))  # fmt: skip
         return pairs
 
+    def _critic_search(self, c, ladder, run: Run, ctx, content: str, attached: bool, deadline: float):
+        """The searches of a self-check round, run by the harness itself (never left to the model's goodwill): the
+        queries the model wrote for the items its draft does not answer, validated like the ladder's rungs (a word
+        of the request, not tried yet, no instruction in them) and bounded by the ladder's own limits; when none is
+        usable, the ladder's planner chooses from the missing items. [] when nothing can run."""
+        tools = self._allowed() & {"web_search", "read_page", "lookup_entity"}
+        if ctx.search is None or "web_search" not in tools or self._ladder_stopped(ladder, run):
+            return []
+        if any(s.tool == "web_search" and s.error and (s.info or {}).get("code") not in ("empty", "search_exhausted")
+               for s in run.steps):  # fmt: skip
+            return []  # the engines themselves failed this turn: said, never retried
+        if deadline - time.monotonic() < persist.MIN_LEFT_S + 10:
+            return []
+        for t, kind in persist.tried_from(run.steps):
+            ladder.mark(t, kind)
+        said = str(getattr(ctx, "said", "") or "")
+        rungs = []
+        for q in c.queries:
+            if (persist._safe(q) and not ladder.seen(q)
+                    and (persist._shares_word(q, ctx.request, said) or persist._near_words(q, ctx.request))):  # fmt: skip
+                rungs.append(persist.Rung("narrow", query=q, why="; ".join(c.missing)[:120], source="model"))
+                ladder.mark(q)
+        rungs = rungs[: max(0, min(selfcheck.MAX_QUERIES, ladder.room()))]
+        if not rungs:
+            gap = ("Missing: " + " ; ".join(c.missing) + ". ") if c.missing else ""
+            return self._ladder(ladder, run, ctx, gap + content, attached, deadline)
+        ladder.start()
+        pairs = persist.calls(rungs, tools)
+        if pairs:
+            persist.record(ladder, rungs)
+            ladder.rounds += 1
+            run.persist = ladder.as_dict()
+        return pairs
+
     @staticmethod
     def _ladder_stopped(ladder, run: Run) -> bool:
         """The ladder's bounds are reached (rounds, rungs, its own time): the give-up is delivered as it is, and
@@ -1849,17 +1883,20 @@ class Agent:
     _live: AnswerStream | None = None  # the stream of the generation in progress
     _brand: tuple[str, str] | None = None  # (lang, request) of the run: the brand guard of the streamed text
 
-    def _reset(self, why: str) -> None:
-        """Withdraw the text streamed so far, saying why when the hook takes a reason (Hooks.on_reset)."""
+    def _reset(self, why: str, detail: dict | None = None) -> None:
+        """Withdraw the text streamed so far, saying why when the hook takes a reason (Hooks.on_reset), and what the
+        check found when it takes that too (``detail``: the page says what Bird is completing, never a greyed text
+        with no word)."""
         fn = self.hooks.on_reset
         if fn is None:
             return
         try:
-            takes = any(p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD, p.VAR_POSITIONAL)
-                        for p in inspect.signature(fn).parameters.values())  # fmt: skip
+            ps = [p for p in inspect.signature(fn).parameters.values()
+                  if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD, p.VAR_POSITIONAL)]  # fmt: skip
+            takes = len(ps) if not any(p.kind == p.VAR_POSITIONAL for p in ps) else 2
         except (TypeError, ValueError):
-            takes = False
-        fn(why) if takes else fn()
+            takes = 0
+        fn(why, detail) if takes >= 2 and detail else fn(why) if takes else fn()
 
     _think_chars: int | None = None  # this run's reasoning budget (Mode Réflexion), else cfg.think_chars
     _extra_tokens = 0  # output tokens added for the reasoning (reflexion.Level.think_tokens)
@@ -3022,7 +3059,10 @@ class Agent:
                         verdict_c = selfcheck.judge(self.llm, self.tok, ctx.request, content, steps=run.steps,
                                                     lang=run.lang, can_search=can_web, deadline=deadline,
                                                     cache_salt=cfg.cache_salt,
-                                                    seen=selfcheck.context(history, bool(ctx.attached), run.lang))  # fmt: skip
+                                                    seen=selfcheck.context(
+                                                        history, bool(attached or ctx.attached), run.lang,
+                                                        selfcheck.echo(content, user.replace(ctx.request, " ", 1)
+                                                                       if ctx.request != user else "")))  # fmt: skip
                         if verdict_c.usage:
                             run.usage.append({**verdict_c.usage, "kind": "selfcheck"})
                         critic.skipped = verdict_c.why if verdict_c.source != "model" else ""
@@ -3040,7 +3080,27 @@ class Agent:
                             # the round has its own generations: a search and the answer after it, or the rewrite
                             spare = max(spare, gen + (3 if verdict_c.action == "search" else 2) - cfg.max_steps)
                             if stream is not None and stream.streamed and hooks.on_reset:
-                                self._reset("check")
+                                self._reset("check", {"action": verdict_c.action,
+                                                      "missing": [m[:60] for m in verdict_c.missing[:4]]})  # fmt: skip
+                            pairs = (self._critic_search(verdict_c, ladder, run, ctx, content, attached, deadline)
+                                     if verdict_c.action == "search" else [])  # fmt: skip
+                            if pairs:
+                                # « cherche encore » is not left to the model: the harness runs the searches for
+                                # the missing items now, and the model answers from all the results (live
+                                # 06/12/2026: one search, one year out of five, « relance la recherche »)
+                                todo = [c for c, _ in pairs]
+                                messages.append({"role": "assistant", "content": "",
+                                                 "tool_calls": [{"type": "function", "function": dict(c)}
+                                                                for c in todo]})  # fmt: skip
+                                queue, ok = [dict(c) for c in todo], 0
+                                ladder_tags = [t for _, t in pairs]
+                                auto_calls += len(queue)
+                                names = {c["name"] for c in todo}
+                                withdrawn -= names
+                                routed -= names
+                                ctx.ladder, critic.searching, critic.last = True, True, verdict_c
+                                gen += 1
+                                continue
                             messages.append(
                                 {"role": "assistant", "content": parsed["content"],
                                  "reasoning_content": parsed["reasoning"]}
@@ -3195,7 +3255,11 @@ class Agent:
             if not paused and ctx.ladder and not queue and messages and messages[-1]["role"] == "tool":
                 # the ladder's results are in: the model answers with its best effort (persist.NOTE)
                 ctx.ladder, ladder_tags = False, []
-                messages[-1]["content"] += persist.note(ladder, run.lang)
+                if critic.searching:  # a self-check round: the complete answer, item by item, from all the results
+                    critic.searching = False
+                    messages[-1]["content"] += selfcheck.after_search(critic.last, persist.summary(ladder, "en"))
+                else:
+                    messages[-1]["content"] += persist.note(ladder, run.lang)
                 run.persist = ladder.as_dict()
             if not paused and taskplan.active(tplan) and messages and messages[-1]["role"] == "tool":
                 # the checklist, ticked from what really happened, after the last result of the step

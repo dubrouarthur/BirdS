@@ -2,21 +2,21 @@
  "summary": {
   "root": "branche claude/serene-mendel-mz1ohw",
   "mode": "offline",
-  "passed": 28,
-  "n": 28,
+  "passed": 29,
+  "n": 29,
   "by_family": {
    "incomplete": "6/6",
    "shallow": "1/1",
    "promise": "1/1",
    "calculation": "2/2",
    "cut": "3/3",
-   "give_up": "2/2",
+   "give_up": "3/3",
    "guard": "6/6",
    "edit": "5/5",
    "document": "2/2"
   },
-  "generations": 78,
-  "selfchecks": 26
+  "generations": 84,
+  "selfchecks": 34
  },
  "rows": [
   {
@@ -27,11 +27,11 @@
    "stop": "answer",
    "level": "hirondelle",
    "generations": 2,
-   "selfchecks": 1,
+   "selfchecks": 2,
    "sent_back": 1,
    "continued": 0,
    "think_chars": 83,
-   "seconds": 0.27
+   "seconds": 0.26
   },
   {
    "id": "cooking_ratatouille",
@@ -41,7 +41,7 @@
    "stop": "answer",
    "level": "hirondelle",
    "generations": 2,
-   "selfchecks": 1,
+   "selfchecks": 2,
    "sent_back": 1,
    "continued": 0,
    "think_chars": 28,
@@ -55,7 +55,7 @@
    "stop": "answer",
    "level": "hirondelle",
    "generations": 2,
-   "selfchecks": 1,
+   "selfchecks": 2,
    "sent_back": 1,
    "continued": 0,
    "think_chars": 27,
@@ -69,7 +69,7 @@
    "stop": "answer",
    "level": "hirondelle",
    "generations": 2,
-   "selfchecks": 1,
+   "selfchecks": 2,
    "sent_back": 1,
    "continued": 0,
    "think_chars": 59,
@@ -83,7 +83,7 @@
    "stop": "answer",
    "level": "hirondelle",
    "generations": 2,
-   "selfchecks": 1,
+   "selfchecks": 2,
    "sent_back": 1,
    "continued": 0,
    "think_chars": 32,
@@ -125,7 +125,7 @@
    "stop": "answer",
    "level": "hirondelle",
    "generations": 2,
-   "selfchecks": 1,
+   "selfchecks": 2,
    "sent_back": 1,
    "continued": 0,
    "think_chars": 28,
@@ -208,11 +208,25 @@
    "missing": [],
    "stop": "answer",
    "level": "hirondelle",
-   "generations": 5,
+   "generations": 6,
    "selfchecks": 1,
    "sent_back": 1,
    "continued": 0,
    "think_chars": 66,
+   "seconds": 0.06
+  },
+  {
+   "id": "hermes_five_years",
+   "family": "give_up",
+   "ok": true,
+   "missing": [],
+   "stop": "answer",
+   "level": "hirondelle",
+   "generations": 5,
+   "selfchecks": 1,
+   "sent_back": 1,
+   "continued": 0,
+   "think_chars": 45,
    "seconds": 0.03
   },
   {
@@ -223,11 +237,11 @@
    "stop": "answer",
    "level": "hirondelle",
    "generations": 4,
-   "selfchecks": 1,
+   "selfchecks": 2,
    "sent_back": 1,
    "continued": 0,
    "think_chars": 40,
-   "seconds": 0.01
+   "seconds": 0.02
   },
   {
    "id": "guard_stub_rewrite",
@@ -255,7 +269,7 @@
    "sent_back": 0,
    "continued": 0,
    "think_chars": 9,
-   "seconds": 0.02
+   "seconds": 0.1
   },
   {
    "id": "guard_small_talk",

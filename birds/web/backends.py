@@ -2913,6 +2913,14 @@ _OCR_PROMPT = {
 }
 MAX_SCAN_PAGES = 6  # scanned PDF pages read as images in one request (about 10 s each on one GPU)
 _IMAGE_NOTE = {"fr": "Image jointe", "en": "Attached image"}
+_IMAGE_ASK = {
+    "fr": "[Demande à traiter à partir de cette image : « {ask} ». Réponds à cette demande toi-même (analyse, avis, "
+          "explication, calcul), avec ce que l'image contient et ce que tu sais du sujet ; ne recopie son texte que "
+          "si c'est ce qui est demandé.]",
+    "en": "[Request to answer from this image: “{ask}”. Answer that request yourself (analysis, opinion, "
+          "explanation, calculation), with what the image holds and what you know of the subject; copy its text "
+          "out only if that is what is asked.]",
+}  # fmt: skip
 _EMPTY_SHEET = "The sheet has no rows"  # the start of tools/files.EMPTY_SHEET (tests/test_tables.py)
 _SEARCH_CODES = {
     "search_quota": ("Quota de recherche atteint", "Search quota reached"),
@@ -3431,6 +3439,11 @@ def prepare_turn(
     for name, text in image_texts:
         t = guard.truncate(text or "", IMAGE_TEXT_CHARS)
         user += f"\n\n[{_IMAGE_NOTE[rl]} : {name}]\n{guard.UNTRUSTED_NOTE[rl]}\n{t or '(illisible)'}"
+    asked = " ".join(str(last["content"] or "").split())
+    if image_texts and asked and _IMAGE_ASK[rl].split("«")[0] not in user:
+        # the request again, after the image's text: a small model given a short question and then a page of
+        # transcription wrote the transcription back (live 06/12/2026: « La composition t'as l'air bien ? »)
+        user += "\n\n" + _IMAGE_ASK[rl].format(ask=asked[:300])
     # a regenerated turn comes back as the exact text sent before: its notes are already there, never twice
     lines = [f"[{_ATTACH_NOTE[rl]} : {n}]" for n in attachment_names]
     lines = [ln for ln in lines if ln not in user]
@@ -3759,7 +3772,8 @@ class HarnessBackend:
 
             hooks = Hooks(
                 on_token=lambda text: ctx.emit({"type": "delta", "content": text}),
-                on_reset=lambda why="tool": ctx.emit({"type": "delta_reset", "why": why}),
+                on_reset=lambda why="tool", detail=None: ctx.emit(
+                    {"type": "delta_reset", "why": why, **(detail if isinstance(detail, dict) else {})}),
                 on_step_start=on_step_start,
                 on_step_end=on_step_end,
                 on_status=lambda state, info: ctx.emit({"type": "status", "state": state, **(info or {})}),

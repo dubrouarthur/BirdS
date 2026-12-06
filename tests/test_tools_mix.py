@@ -145,9 +145,14 @@ def test_selfcheck_records_teach_the_verdict_on_the_exact_prompt(mix):
     assert all(v is not None for v in verdicts)  # every target passes the harness's own validation
     assert 0.25 < sum(v.ok for v in verdicts) / len(verdicts) < 0.6  # « ok » is taught as often as it should be said
     assert any(v.action == "search" for v in verdicts)
+    assert any(len(v.missing) >= 2 and len(v.queries) >= 2 for v in verdicts)  # one search per missing year
     for x in rec:
         assert x["messages"][0] == SC.messages("", "", "", x["lang"])[0]  # the exact static guide of selfcheck.judge
-        assert json.loads(x["messages"][-1]["content"]).keys() == {"verdict", "issues", "action"}
+        got = json.loads(x["messages"][-1]["content"])
+        assert list(got) == ["points", "verdict", "issues", "action", "queries"]  # the schema's order
+        # the verdict taught agrees with its own list (what the harness enforces: selfcheck.parse)
+        assert got["verdict"] == "revise" or all(pt["answered"] for pt in got["points"])
+        assert not got["queries"] or got["action"] == "search"
     import reasoning_data as RD
 
     asked = {R.fold(sc["user"]) for sc in RD.CHAT}  # the evaluation scenarios never reach train

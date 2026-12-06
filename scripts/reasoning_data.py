@@ -366,6 +366,66 @@ CHAT = [
         "must": [r"1 min 11"],
     },
     {
+        # live 06/12/2026 (owner's screenshot): one search, one year out of five, « je peux les compléter si tu me
+        # demandes de relancer la recherche ». The model never calls the search again by itself here: the harness
+        # runs the searches the self-check wrote for the missing years, and the answer covers the five
+        "id": "hermes_five_years",
+        "family": "give_up",
+        "lang": "fr",
+        "level": "hirondelle",
+        "user": "donne moi les resultats des 5 dernieres annees du groupe hermes",
+        "gens": [
+            ("Je cherche.", call("web_search", query="résultats groupe Hermès 5 dernières années")),
+            (
+                "Une seule année.",
+                "Le résultat net part du groupe Hermès en 2025 s'établit à 4,5 Mds€ [1].\n\nLes résultats des "
+                "quatre années précédentes ne figurent pas dans les extraits de recherche fournis. Je peux te les "
+                "compléter si tu me donnes les sources ou si tu me demandes de relancer la recherche.",
+            ),
+            (
+                "Les cinq années.",
+                "Résultat net part du groupe Hermès :\n- 2025 : 4,5 Mds€ [1]\n- 2024 : 4,6 Mds€ [2]\n"
+                "- 2023 : 4,3 Mds€ [3]\n- 2022 : 3,4 Mds€ [3]\n- 2021 : 2,4 Mds€ [4]",
+            ),
+        ],
+        "critic": [
+            json.dumps(
+                {
+                    "points": [
+                        {"point": "résultats 2025", "answered": True},
+                        {"point": "résultats 2024", "answered": False},
+                        {"point": "résultats 2023", "answered": False},
+                        {"point": "résultats 2022", "answered": False},
+                        {"point": "résultats 2021", "answered": False},
+                    ],
+                    # the small model's habit: the draft is « honest », so « ok ». Its own list says otherwise
+                    "verdict": "ok",
+                    "issues": [],
+                    "action": "search",
+                    "queries": [
+                        "Hermès résultats annuels 2024 résultat net",
+                        "Hermès résultats annuels 2023 2022 résultat net",
+                        "Hermès résultats annuels 2021 résultat net",
+                    ],
+                },
+                ensure_ascii=False,
+            )
+        ],
+        "search": {
+            "2024": [{"title": "Hermès : résultats 2024", "url": "https://example.org/h2024",
+                      "snippet": "Résultat net part du groupe 2024 : 4,6 Mds€."}],
+            "2023": [{"title": "Hermès : résultats 2023", "url": "https://example.org/h2023",
+                      "snippet": "Résultat net 2023 : 4,3 Mds€, après 3,4 Mds€ en 2022."}],
+            "2021": [{"title": "Hermès : résultats 2021", "url": "https://example.org/h2021",
+                      "snippet": "Résultat net part du groupe 2021 : 2,4 Mds€."}],
+            "": [{"title": "Hermès : résultats 2025", "url": "https://example.org/h2025",
+                  "snippet": "Résultat net part du groupe 2025 : 4,5 Mds€, +5,5 %."}],
+        },  # fmt: skip
+        "must": [r"2021 : 2,4", r"2022 : 3,4", r"2023 : 4,3", r"2024 : 4,6", r"2025 : 4,5"],
+        "must_not": [r"relancer la recherche"],
+        "min_searches": 4,
+    },
+    {
         "id": "book_author_en",
         "family": "give_up",
         "lang": "en",

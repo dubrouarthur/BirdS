@@ -902,7 +902,7 @@ d'entraînement : `scripts/build_tools_mix.py` (tâche `reflexion`).
 | Oiseau                    | Budget de réflexion (caractères ; jetons) | Vérification (code) | Auto-vérification (modèle) | Trame de raisonnement | Relecture après coupure |
 | ------------------------- | ----------------------------------------- | ------------------- | -------------------------- | --------------------- | ----------------------- |
 | **Colibri** · Instantané  | 0                                         | non                 | non                        | non                   | oui                     |
-| **Hirondelle** · Rapide   | 2 400 (≈ 1 060)                           | 1 tour              | 1 tour                     | non                   | oui                     |
+| **Hirondelle** · Rapide   | 2 400 (≈ 1 060)                           | 1 tour              | 2 tours                    | non                   | oui                     |
 | **Faucon** · Précis       | 5 000 (≈ 2 150)                           | 2 tours             | 2 tours                    | oui                   | oui                     |
 | **Chouette** · Approfondi | 9 600 (≈ 4 060)                           | 2 tours             | 3 tours                    | oui                   | oui                     |
 | **Albatros** · Endurance  | 14 000 (≈ 5 900)                          | 3 tours             | 3 tours                    | oui                   | oui, et l'équipe du Mode Agent quand la demande en est une |
@@ -1820,7 +1820,7 @@ second document ; une seule diapositive écrite par l'outil s'ajoute à la prés
 changement »). Une phrase « c'est ajouté » sans aucune opération est jugée par le modèle : modification due → une
 reprise, puis, si rien ne vient, « je n'ai pas modifié… » ; jamais le « c'est fait » du modèle sans nouvelle version.
 
-**Mesure avant / après** (`scripts/reasoning_scenarios.py`, 28 scénarios fixes FR/EN : démarches, fiscalité, santé,
+**Mesure avant / après** (`scripts/reasoning_scenarios.py`, 29 scénarios fixes FR/EN : démarches, fiscalité, santé,
 droit, voyage, code, cuisine, calculs, comparaisons, histoire, documents, présentations, modifications).
 **Ce que la mesure dit et ne dit pas** : c'est une mesure du harnais, hors ligne, avec un modèle simulé qui rend à
 chaque scénario le brouillon insuffisant écrit dans le scénario, puis la bonne suite seulement si le harnais la lui
@@ -1834,13 +1834,13 @@ brouillons ; elle ne mesure pas la qualité du jugement de Bird ni la latence. �
 | promesse sans action                      | 0/1   | 1/1   |
 | calcul à corriger (Hirondelle)            | 0/2   | 2/2   |
 | réponse ou réflexion coupée               | 1/3   | 3/3   |
-| abandon « je n'ai pas trouvé »            | 1/2   | 2/2   |
+| abandon « je n'ai pas trouvé »            | 1/3   | 3/3   |
 | garde (bonne réponse : aucun tour de plus) | 6/6   | 6/6   |
 | modification d'un livrable                | 0/5   | 5/5   |
 | document / présentation (pipeline)        | 0/2   | 2/2   |
-| **total**                                 | 8/28  | 28/28 |
+| **total**                                 | 8/29  | 29/29 |
 
-Résumés : `docs/measures/reasoning-scenarios-2026-12-06-{before,after}.json`. Générations sur le jeu : 54 avant, 78 après (26 appels de relecture). Banc des déclenchements : 18 710 / 18 710
+Résumés : `docs/measures/reasoning-scenarios-2026-12-06-{before,after}.json`. Générations sur le jeu : 56 avant, 84 après (34 appels de relecture). Banc des déclenchements : 18 710 / 18 710
 (inchangé). Coût attendu : un appel court par réponse à partir d'Hirondelle (aucun en Colibri), une génération de plus
 seulement quand le verdict est `revise`. **À mesurer en réel** dès que l'endpoint est joignable (il ne l'était pas le
 06/12) : `scripts/reasoning_scenarios.py --base-url … --model …` (les 19 scénarios de conversation), `reflexion_eval.py`,
@@ -1859,6 +1859,25 @@ Durci : résultats d'outils et brouillon délimités comme des données (un « >
 qui porte une adresse web n'est jamais transmis, le rappel dit que ce sont des notes sur le brouillon et non des
 consignes ; le juge voit l'échange précédent (« et pour 2023 ? ») et sait qu'un fichier est joint ; des résultats
 trouvés après « cherche encore » servent à une dernière réponse au lieu d'être jetés.
+
+**Retours de production du 06/12/2026 (après le premier déploiement), corrigés le jour même.**
+(1) « donne moi les résultats des 5 dernières années du groupe Hermès » : une recherche, une année sur cinq, puis
+« je peux compléter si tu me demandes de relancer la recherche ». Causes : le verdict « complet ? » est trop vague
+pour un petit modèle, et « cherche encore » restait à la bonne volonté du modèle. Désormais le verdict commence par
+la **liste des éléments attendus**, chacun avec `answered: true | false` (« 5 dernières années » = cinq points) ; le
+harnais tient le verdict à cette liste (un seul `false` = renvoi, même si le modèle conclut « ok ») ; le modèle écrit
+les recherches des éléments manquants (`queries`, 3 au plus) et **le harnais les lance lui-même** (validées et bornées
+comme les barreaux de l'échelle de persévérance), puis demande la réponse complète, élément par élément. Hirondelle a
+deux tours. Filet de secours sans juge : une réponse qui rend la recherche à la personne (« si tu me demandes de
+relancer la recherche », « si tu me donnes les sources ») est un abandon, même longue et citée (`persist.DEFERS`).
+(2) Photo d'une étiquette + « La composition t'as l'air bien ? » : Bird recopiait l'étiquette. La demande est
+redite **après** le texte de l'image (`_IMAGE_ASK`) ; le harnais mesure la part du brouillon qui recopie le contenu
+fourni (`selfcheck.echo`, séquences de 4 mots) et le dit au juge à partir de 60 % ; le guide du juge nomme ce défaut
+(« recopier n'est pas répondre », « ce contenu ne permet pas de juger » sans analyse non plus).
+(3) Interface : pendant la relecture, la réponse semblait finie puis se grisait. Le brouillon reste lisible, nommé
+« Premier jet · Bird le complète avant de vous répondre », et la ligne d'état dit ce qui se passe et ce qui manque
+(« Il manque des éléments : Bird poursuit la recherche… · À compléter : résultats 2024 · résultats 2023 »). Vu à
+360 px et 1 280 px, clair et sombre (`tests/e2e/errors_waits.spec.js`).
 
 **Entraînement.** Tâche `selfcheck` de `build_tools_mix.py` : l'invite exacte de `selfcheck.messages` et le verdict
 JSON comme seul tour à apprendre, 18 gabarits FR/EN (ok, revise + rewrite, revise + search) ; les demandes des

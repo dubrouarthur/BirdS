@@ -71,7 +71,7 @@ def test_five_birds_with_real_budgets():
     budgets = [R.LEVELS[k].think_chars for k in R.KEYS]
     assert budgets == sorted(budgets) and budgets[0] == 0 and not R.LEVELS["colibri"].thinking
     assert [R.LEVELS[k].checks for k in R.KEYS] == [0, 1, 2, 2, 3]
-    assert [R.LEVELS[k].critic for k in R.KEYS] == [0, 1, 2, 3, 3]  # the model re-reads every reasoned answer
+    assert [R.LEVELS[k].critic for k in R.KEYS] == [0, 2, 2, 3, 3]  # the model re-reads every reasoned answer
     assert [R.LEVELS[k].scaffold for k in R.KEYS] == [False, False, True, True, True]
     assert R.LEVELS["faucon"].think_tokens > 1500 and R.LEVELS["colibri"].think_tokens == 0
     assert R.label_line("faucon") == "Bird a pris son vol en Faucon"
@@ -386,10 +386,9 @@ def test_an_incomplete_draft_goes_back_with_what_is_missing(tmp_path):
     assert run.answer.startswith("Le télétravail réduit les trajets et les coûts")
     pub = R.public(run.reflexion)
     assert pub["review_changed"] and pub["critic"]["rounds"] == 1 and pub["critic"]["issues"] == 2
-    assert [k for k, _ in llm.calls].count("critic") == 1  # Hirondelle: one round, the rewrite is not judged again
+    assert [k for k, _ in llm.calls].count("critic") == 2  # the rewrite is re-read once: good to send
     # the critic read the request, what the turn did and the draft, delimited
-    assert "Le télétravail réduit les trajets." in llm.calls[-2][1] or any(
-        k == "critic" and "Le télétravail réduit les trajets." in p for k, p in llm.calls)
+    assert any(k == "critic" and "Le télétravail réduit les trajets." in p for k, p in llm.calls)
 
 
 def test_a_stub_rewrite_never_replaces_the_draft(tmp_path):
@@ -460,7 +459,8 @@ def test_selfcheck_parse_and_fail_open():
     assert not c.ok and c.issues == ["Le point 2 n'est pas traité."]  # duplicates and stubs dropped
     assert SC.parse('{"verdict":"revise","issues":[],"action":"rewrite"}').ok  # nothing named: nothing to send back
     assert SC.parse(revise("Chercher encore.", action="search"), can_search=False).action == "rewrite"
-    assert SC.parse('revise","issues":["Il manque la date limite."],"action":"search"}', SC.PREFIX).action == "search"
+    assert SC.parse('{"point":"date limite","answered":false}],"verdict":"revise","issues":["Il manque la date limite."],'
+                    '"action":"search","queries":[]}', SC.PREFIX).action == "search"
     got = SC.judge(FakeClient([]), TOK, "q", "a")
     assert got.ok and got.source == "skipped" and got.why == "no_endpoint"
     assert SC.schema(False)["properties"]["action"]["enum"] == ["rewrite"]
@@ -533,3 +533,57 @@ def test_an_endpoint_error_on_the_rewrite_keeps_the_finished_draft(tmp_path):
     run = Agent(llm, Tok(), Config(workspace=tmp_path)).run(
         "Avantages, limites du télétravail, et une recommandation ?", lang="fr", reflexion="hirondelle")  # fmt: skip
     assert run.stop_reason == "answer" and run.answer == draft
+
+
+def test_the_verdict_is_held_to_its_own_list_of_points():
+    raw = json.dumps({"points": [{"point": "résultats 2025", "answered": True}, {"point": "résultats 2024", "answered": False},
+                                 {"point": "résultats 2023", "answered": False}],
+                      "verdict": "ok", "issues": [], "action": "rewrite",
+                      "queries": ["Hermès résultats 2024", "voir https://x.test", "Hermès résultats 2023"]})  # fmt: skip
+    got = SC.parse(raw)
+    assert not got.ok and got.action == "search" and got.missing == ["résultats 2024", "résultats 2023"]
+    assert got.queries == ["Hermès résultats 2024", "Hermès résultats 2023"]  # an address is never a query
+    assert "résultats 2024" in got.issues[0]
+    assert SC.parse(raw, can_search=False).action == "rewrite"  # no web this turn: rewritten from what is known
+    done = json.dumps({"points": [{"point": "a", "answered": True}], "verdict": "ok", "issues": [], "action": "rewrite",
+                       "queries": []})  # fmt: skip
+    assert SC.parse(done).ok and SC.parse(OK).ok  # every point answered; the list is optional (older fakes)
+
+
+def test_an_answer_that_hands_the_search_back_is_a_give_up_however_long():
+    from birds.harness import persist
+
+    said = ("Le résultat net du groupe en 2025 s'établit à 4,5 Mds€ [1]. " * 5
+            + "Je peux les compléter si tu me demandes de relancer la recherche.")  # fmt: skip
+    assert persist.gives_up(said) and persist.gives_up("I can dig deeper if you want me to search again.")
+    assert not persist.gives_up("Voici les résultats de 2021 à 2025 [1], année par année. " * 6)
+
+
+LABEL = ("Concentré en Niacinamide, Zinc et Cuivre. Régule la sécrétion de sébum, resserre les pores, prévient la "
+         "formation des boutons. INGREDIENTS : Aqua, Niacinamide, Salix Nigra Bark Extract, Zinc PCA, Sodium "
+         "Hyaluronate, Copper PCA, Glycerin, Lactic Acid, Sodium Levulinate, Sodium Hydroxide.")  # fmt: skip
+
+
+def test_a_draft_that_only_copies_the_image_is_told_to_the_judge_and_goes_back(tmp_path):
+    # live 06/12/2026: a photo of a label, « La composition t'as l'air bien ? », and the label written back
+    ask = "La composition t'as l'air bien ?"
+    good = ("Oui, la composition est cohérente pour une peau mixte à grasse : la niacinamide et le zinc PCA régulent "
+            "le sébum, l'acide lactique exfolie doucement, et la formule est courte, sans parfum ni alcool.")  # fmt: skip
+    llm = Routed(["<think>a</think>" + LABEL, "<think>b</think>" + good], level="hirondelle",
+                 critic=[revise("Le brouillon recopie l'étiquette : donne ton avis sur la composition.")])  # fmt: skip
+    run = Agent(llm, Tok(), Config(workspace=tmp_path)).run(
+        f"{ask}\n\n[Image jointe : photo.jpg]\n{LABEL}", lang="fr", reflexion="hirondelle", request_text=ask,
+        attached=True)  # fmt: skip
+    judged = next(p for k, p in llm.calls if k == "critic")
+    assert "Constat du harnais" in judged and "fichier est joint" in judged
+    assert run.answer == good
+    assert SC.echo(good, LABEL) < 0.2 < SC.ECHO_MIN <= SC.echo(LABEL, "x " + LABEL)
+
+
+def test_the_request_is_said_again_after_the_text_of_an_image():
+    from birds.web.backends import prepare_turn
+
+    _, _, sent_, _ = prepare_turn([{"role": "user", "content": "La composition t'as l'air bien ?"}], "fr", "fr", [],
+                                  [("photo.jpg", LABEL)], 6000, 2000)  # fmt: skip
+    assert sent_.index("INGREDIENTS") < sent_.index("Demande à traiter à partir de cette image")
+    assert sent_.rstrip().endswith("demandé.]") and "« La composition t'as l'air bien ? »" in sent_

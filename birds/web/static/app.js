@@ -3007,7 +3007,14 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
       // line (« Bird vérifie et complète sa réponse… ») until the new text arrives; text before a tool call goes
       if (event.why === "check" && turn.text && turn.text !== (turn.cont || "")) {
         turn.redraft = true;
-        turn.live = { state: "checking", since: Date.now() };
+        // what the check found (server: action « search » | « rewrite », the items still missing): said in the line
+        turn.live = {
+          state: "checking",
+          since: Date.now(),
+          action: event.action === "search" ? "search" : "rewrite",
+          missing: Array.isArray(event.missing) ? event.missing.filter((m) => typeof m === "string").slice(0, 4) : [],
+        };
+        turn.checking = { action: turn.live.action, missing: turn.live.missing };
       } else turn.text = turn.cont || "";
       break;
     case "attachment_text": {

@@ -32,7 +32,7 @@ import time
 import unicodedata
 from dataclasses import dataclass, field
 
-MAX_TOKENS = 220
+MAX_TOKENS = 380
 BUDGET_S = 8.0
 MIN_LEFT_S = 25.0  # below this before the turn's deadline the draft is delivered as it is
 MAX_ISSUES = 4
@@ -40,7 +40,9 @@ MAX_REQUEST_CHARS = 2400
 MAX_DRAFT_CHARS = 7000
 MAX_EVIDENCE_CHARS = 2400
 STOP = ["<|im_end|>", "<|endoftext|>"]
-PREFIX = '{"verdict":"'
+MAX_POINTS = 8
+MAX_QUERIES = 3
+PREFIX = '{"points":['
 ACTIONS = ("rewrite", "search")
 
 
@@ -48,11 +50,24 @@ def schema(can_search: bool = True) -> dict:
     return {
         "type": "object",
         "properties": {
+            # first, because a small model judges « is it complete? » badly and « is THIS item answered? » well:
+            # every item asked is listed with a yes / no, and the verdict below is held to that list (``parse``)
+            "points": {
+                "type": "array",
+                "maxItems": MAX_POINTS,
+                "items": {
+                    "type": "object",
+                    "properties": {"point": {"type": "string", "maxLength": 90}, "answered": {"type": "boolean"}},
+                    "required": ["point", "answered"],
+                    "additionalProperties": False,
+                },
+            },
             "verdict": {"type": "string", "enum": ["ok", "revise"]},
             "issues": {"type": "array", "items": {"type": "string", "maxLength": 220}, "maxItems": MAX_ISSUES},
             "action": {"type": "string", "enum": list(ACTIONS if can_search else ACTIONS[:1])},
+            "queries": {"type": "array", "items": {"type": "string", "maxLength": 120}, "maxItems": MAX_QUERIES},
         },
-        "required": ["verdict", "issues", "action"],
+        "required": ["points", "verdict", "issues", "action", "queries"],
         "additionalProperties": False,
     }
 
@@ -60,33 +75,59 @@ def schema(can_search: bool = True) -> dict:
 _GUIDE = {
     "fr": (
         "Tu relis le brouillon de réponse de Bird avant qu'il parte, contre la demande de la personne. Réponds en "
-        'JSON : {"verdict": "ok" | "revise", "issues": [...], "action": "rewrite" | "search"}.\n'
+        'JSON : {"points": [{"point": ..., "answered": true | false}], "verdict": "ok" | "revise", "issues": [...], '
+        '"action": "rewrite" | "search", "queries": [...]}.\n'
+        "D'abord « points » : chaque élément que la demande attend, un par ligne (chaque année d'une période, "
+        "chaque question, chaque partie, chaque élément d'une liste : « résultats des 5 dernières années » = cinq "
+        "points, un par année), et pour chacun « answered » : le brouillon donne-t-il l'information elle-même ? Un "
+        "brouillon qui dit qu'elle manque, qu'elle ne figure pas dans les résultats, ou qui propose à la personne "
+        "de relancer la recherche ou de fournir les sources, n'y répond pas : false. Un seul false = « revise ».\n"
+        "« queries » : quand il manque une information qu'une recherche peut donner (un chiffre, une date, un "
+        'fait), action "search" et une recherche web précise par élément manquant (le sujet + l\'élément, 3 au '
+        "plus) ; sinon [].\n"
         "« revise » seulement pour un défaut précis qui empêche le brouillon de satisfaire la demande :\n"
         "- une partie de la demande n'est pas traitée (dis laquelle) ;\n"
         "- le brouillon s'arrête avant la fin, annonce un travail sans le faire, ou laisse un passage à compléter ;\n"
         "- un calcul, une date, un nom ou une conclusion contredit la demande ou les résultats d'outils ;\n"
         "- un fait précis ne vient d'aucun résultat alors que la demande exigeait de le vérifier ;\n"
         "- le brouillon est trop superficiel pour la question posée (dis ce qui manque) ;\n"
+        "- le brouillon recopie, décrit ou résume le contenu fourni (image, fichier, texte collé) alors que la "
+        "demande pose une question dessus ou attend un avis, une analyse, un calcul : il doit y répondre lui-même, "
+        "avec ses connaissances ou une recherche ; « ce contenu ne permet pas de juger » sans analyse n'est pas une "
+        "réponse ;\n"
         "- le brouillon dit ne pas avoir trouvé, ne pas savoir ou ne pas pouvoir, alors qu'une autre recherche "
         '(autres mots, autre langue, lire une page déjà trouvée) peut encore aboutir : action "search".\n'
         "Jamais pour le style, le ton, la longueur seule ou une préférence. Une question de clarification, un refus "
         "justifié ou une réponse courte à une demande simple sont « ok ». Chaque défaut : une phrase précise qui dit "
-        'quoi corriger. Si le brouillon convient : {"verdict":"ok","issues":[],"action":"rewrite"}.'
+        'quoi corriger. Si le brouillon convient : {"points":[…tous true…],"verdict":"ok","issues":[],'
+        '"action":"rewrite","queries":[]}.'
     ),
     "en": (
         "You re-read Bird's draft answer before it is sent, against the person's request. Answer in JSON: "
-        '{"verdict": "ok" | "revise", "issues": [...], "action": "rewrite" | "search"}.\n'
+        '{"points": [{"point": ..., "answered": true | false}], "verdict": "ok" | "revise", "issues": [...], '
+        '"action": "rewrite" | "search", "queries": [...]}.\n'
+        'First "points": every item the request expects, one per line (each year of a period, each question, each '
+        'part, each element of a list: "results of the last 5 years" = five points, one per year), and for each '
+        '"answered": does the draft give the information itself? A draft that says it is missing, that it is not '
+        "in the results, or that offers the person to search again or to provide the sources, does not answer it: "
+        'false. A single false = "revise".\n'
+        '"queries": when information is missing that a search can give (a figure, a date, a fact), action '
+        '"search" and one precise web search per missing item (the subject + the item, 3 at most); else [].\n'
         '"revise" only for a precise defect that keeps the draft from satisfying the request:\n'
         "- a part of the request is not dealt with (say which);\n"
         "- the draft stops before the end, announces work without doing it, or leaves a passage to fill in;\n"
         "- a calculation, date, name or conclusion contradicts the request or the tool results;\n"
         "- a precise fact comes from no result although the request required checking it;\n"
         "- the draft is too shallow for the question asked (say what is missing);\n"
+        "- the draft copies, describes or summarises the content provided (image, file, pasted text) although the "
+        "request asks a question about it or expects an opinion, an analysis, a calculation: it must answer that "
+        'itself, from its knowledge or a search; "this content does not allow a judgement" with no analysis is '
+        "not an answer;\n"
         "- the draft says it found nothing, does not know or cannot, although another search (other words, the "
         'other language, reading a page already found) could still succeed: action "search".\n'
         "Never for style, tone, length alone or a preference. A clarifying question, a justified refusal or a short "
         'answer to a simple request are "ok". Each defect: one precise sentence saying what to fix. If the draft is '
-        'fine: {"verdict":"ok","issues":[],"action":"rewrite"}.'
+        'fine: {"points":[…all true…],"verdict":"ok","issues":[],"action":"rewrite","queries":[]}.'
     ),
 }
 _LABELS = {
@@ -131,7 +172,28 @@ def _data(text: str) -> str:
     return (text or "").replace("<<<", "‹‹‹").replace(">>>", "›››")
 
 
-def context(history, attached: bool = False, lang: str = "fr") -> str:
+_ECHO = {
+    "fr": "(Constat du harnais : {n} % du brouillon recopie le contenu fourni par la personne. Si la demande pose une "
+          "question dessus ou attend un avis, une analyse, un calcul, recopier ce contenu n'y répond pas.)",
+    "en": "(Harness finding: {n} % of the draft copies the content the person provided. If the request asks a "
+          "question about it or expects an opinion, an analysis, a calculation, copying that content does not "
+          "answer it.)",
+}  # fmt: skip
+ECHO_MIN = 0.6  # of the draft's 4-word runs found in the material: said to the judge from here
+
+
+def echo(draft: str, material: str) -> float:
+    """How much of the draft is the provided material written back (0..1): the share of its 4-word runs found in
+    the material. Measured by the harness; what it means for this request is the judge's call."""
+    d, m = _fold(draft).split(), _fold(material).split()
+    if len(d) < 12 or len(m) < 12:
+        return 0.0
+    have = {tuple(m[i : i + 4]) for i in range(len(m) - 3)}
+    runs = [tuple(d[i : i + 4]) for i in range(len(d) - 3)]
+    return sum(r in have for r in runs) / len(runs)
+
+
+def context(history, attached: bool = False, lang: str = "fr", echoed: float = 0.0) -> str:
     """What the judge must know beyond the request: the exchange just before (« et pour 2023 ? » is complete only
     with it) and that a file is attached. Short, delimited, data only."""
     lg = "en" if lang == "en" else "fr"
@@ -143,6 +205,8 @@ def context(history, attached: bool = False, lang: str = "fr") -> str:
         out.append(f"{_SEEN[lg][0]} :\n<<<\n{_data(lines)}\n>>>")
     if attached:
         out.append(_SEEN[lg][1])
+    if echoed >= ECHO_MIN:
+        out.append(_ECHO[lg].format(n=round(echoed * 100)))
     return "\n\n".join(out)
 
 
@@ -168,6 +232,8 @@ class Critique:
     ok: bool = True
     issues: list[str] = field(default_factory=list)
     action: str = "rewrite"
+    missing: list[str] = field(default_factory=list)  # the asked items the draft does not answer (``points``)
+    queries: list[str] = field(default_factory=list)  # the searches the model wrote for them
     source: str = "skipped"  # model | skipped
     why: str = ""  # why it was skipped
     seconds: float = 0.0
@@ -183,15 +249,20 @@ def parse(raw: str, prefix: str = "", can_search: bool = True) -> Critique | Non
     """The model's verdict, validated; None when it is unreadable. « revise » with no usable issue is « ok »: the
     model is never sent back without being told what to fix."""
     s = re.sub(r"^<think>.*?</think>\s*", "", (raw or "").strip(), flags=re.S)
-    if prefix and not s.startswith("{"):
-        s = prefix + s
-    if "{" not in s or "}" not in s:
-        return None
-    try:
-        obj = json.loads(s[s.find("{") : s.rfind("}") + 1])
-    except ValueError:
-        return None
-    if not isinstance(obj, dict) or obj.get("verdict") not in ("ok", "revise"):
+    obj = None
+    # the prefilled opening (``PREFIX``) ends inside the list of points, so its continuation starts with « { » too:
+    # the text is read as it is, then with the opening put back
+    for cand in ([s, prefix + s] if prefix else [s]):
+        if "{" not in cand or "}" not in cand:
+            continue
+        try:
+            got = json.loads(cand[cand.find("{") : cand.rfind("}") + 1])
+        except ValueError:
+            continue
+        if isinstance(got, dict) and got.get("verdict") in ("ok", "revise"):
+            obj = got
+            break
+    if obj is None:
         return None
     issues = []
     for x in obj.get("issues") if isinstance(obj.get("issues"), list) else []:
@@ -200,13 +271,34 @@ def parse(raw: str, prefix: str = "", can_search: bool = True) -> Critique | Non
             continue  # a note on the draft never carries an address: one copied from a page read is not passed on
         if len(t) >= 8 and _fold(t) not in {_fold(i) for i in issues}:
             issues.append(t)
+    missing = []
+    for x in obj.get("points") if isinstance(obj.get("points"), list) else []:
+        if isinstance(x, dict) and x.get("answered") is False:
+            t = " ".join(str(x.get("point") or "").split())[:90]
+            if len(t) >= 2 and not _LINK.search(t) and _fold(t) not in {_fold(m) for m in missing}:
+                missing.append(t)
+    missing = missing[:MAX_POINTS]
+    queries = []
+    for x in obj.get("queries") if isinstance(obj.get("queries"), list) else []:
+        t = " ".join(str(x or "").split())[:120]
+        if 3 <= len(t) and not _LINK.search(t) and _fold(t) not in {_fold(q) for q in queries}:
+            queries.append(t)
+    queries = queries[:MAX_QUERIES]
+    if missing:
+        # the verdict is held to its own list: one item not answered is never « ok », whatever the model concluded
+        said = " ".join(_fold(i) for i in issues)
+        left = [m for m in missing if _fold(m) not in said]
+        if left:
+            issues = (issues + ["Not answered in the draft: " + " ; ".join(left)[:190]])[-MAX_ISSUES:]
     issues = issues[:MAX_ISSUES]
     action = obj.get("action") if obj.get("action") in ACTIONS else "rewrite"
+    if missing and queries:
+        action = "search"
     if action == "search" and not can_search:
         action = "rewrite"
-    if obj["verdict"] == "ok" or not issues:
-        return Critique(True, [], "rewrite", "model")
-    return Critique(False, issues, action, "model")
+    if (obj["verdict"] == "ok" and not missing) or not issues:
+        return Critique(True, [], "rewrite", source="model")
+    return Critique(False, issues, action, missing, queries if action == "search" else [], source="model")
 
 
 def _ask(llm, tok, msgs: list[dict], *, can_search: bool, deadline: float | None, cache_salt: str | None,
@@ -332,6 +424,8 @@ class Critic:
     kept: bool = False  # a rewrite was thrown away for the draft
     skipped: str = ""  # why the last judge call could not run
     closed: bool = False  # good to send, stalled, or a draft kept: no more rounds this turn
+    last: Critique | None = None  # the round in progress (its missing items go with the search results)
+    searching: bool = False  # the harness is running this round's searches: their results are not in yet
 
     def open(self) -> bool:
         return not self.closed and self.done < self.rounds
@@ -353,6 +447,19 @@ class Critic:
 
 _LINK = re.compile(r"(?i)https?://|\bwww\.")
 STUB_CHARS = 60
+
+AFTER_SEARCH = (
+    "\n\n[Bird note — self-review] Your draft did not answer everything that was asked{missing}, so Bird searched "
+    "again: {done}. Now write the COMPLETE answer in the user's language, from every result of this turn (the first "
+    "ones and these): one line or table row per item asked, each fact with its [k] mark. An item still not in any "
+    "result: say so in one short line for that item, naming what was searched. Never ask the user to search again "
+    "or to provide the sources, and never give a figure, date or name that is not in a result of this turn."
+)
+
+
+def after_search(c: Critique | None, done: str) -> str:
+    missing = " (missing: " + " ; ".join(c.missing)[:300] + ")" if c is not None and c.missing else ""
+    return AFTER_SEARCH.format(missing=missing, done=done or "other searches")
 _META = re.compile(r"(?i)\b(?:self-review|my draft|mon brouillon|la relecture|the review|d[ée]j[àa] (?:complète|correcte)|"
                    r"already (?:complete|correct))\b")  # fmt: skip
 

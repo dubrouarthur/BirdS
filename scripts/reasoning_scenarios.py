@@ -121,6 +121,9 @@ def run_chat(sc: dict, llm=None, tok=None) -> dict:
             row["ok"], row["missing"] = False, miss + [f"stop_reason {run.stop_reason} != {sc['stop']}"]
         if sc.get("max_gens") and sim.n > sc["max_gens"]:
             row["ok"], row["missing"] = False, row["missing"] + [f"{sim.n} generations > {sc['max_gens']}"]
+        if sc.get("min_searches") and (search is None or len(search.queries) < sc["min_searches"]):
+            row["ok"] = False
+            row["missing"] = row["missing"] + [f"{len(search.queries) if search else 0} searches < {sc['min_searches']}"]
         if sc.get("no_selfcheck") and sim.selfchecks:
             row["ok"], row["missing"] = False, row["missing"] + ["a self-check call on small talk"]
     return row

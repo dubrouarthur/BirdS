@@ -4,7 +4,7 @@
 //   BIRD_URL=http://127.0.0.1:9231/ SHOTS=/tmp/shots node tests/e2e/errors_waits.spec.js
 // Uses the preinstalled Playwright (require('playwright')); never run `playwright install`.
 // Checks: (1) the server fails mid-answer: the words stay, « Continuer » leads, « Réessayer » follows, the text
-// survives a reload and no « Mode Agent » chip appears; (2) a draft sent back for a check stays, dimmed, under
+// survives a reload and no « Mode Agent » chip appears; (2) a draft sent back for a check stays, named « Premier jet », under
 // « Bird vérifie et complète sa réponse… » until the new text replaces it; (3) a timeout after some words: the
 // cut row with « Continuer » and three next steps; (4) the give-up line has its chips and no jargon. No CSP or
 // script error, no horizontal scroll; screenshots at 360 px and 1280 px, light and dark (look at them).
@@ -35,7 +35,7 @@ const SCRIPTS = {
   midfail: [[0, { type: "user", conv_lang: "fr" }], [200, { type: "delta", content: WORDS }],
     [200, { type: "error", code: "server", message: "Upstream 502" }]],
   // a whole draft, sent back once to be checked, then the checked answer
-  check: [[0, { type: "delta", content: WORDS + "fort." }], [300, { type: "delta_reset", why: "check" }],
+  check: [[0, { type: "delta", content: WORDS + "fort." }], [300, { type: "delta_reset", why: "check", action: "search", missing: ["résultats 2024", "résultats 2023"] }],
     [2500, { type: "delta", content: "Voici la version vérifiée : trésorerie solide, commandes en hausse." }],
     [100, { type: "answer", content: "Voici la version vérifiée : trésorerie solide, commandes en hausse.", stop_reason: "answer" }],
     [0, usage], [0, { type: "final", pending: [] }], [0, { type: "done" }]],
@@ -122,10 +122,10 @@ async function idle(page) {
 
     // (2) a draft checked
     await ask(page, "check", "Et maintenant ?");
-    await page.waitForFunction(() => /vérifie et complète/.test(document.querySelector(".turn-bird:last-of-type .live")?.innerText || ""),
+    await page.waitForFunction(() => /relit sa réponse|poursuit la recherche/.test(document.querySelector(".turn-bird:last-of-type .live")?.innerText || ""),
       null, { timeout: 5000 }); // prettier-ignore
     const dimmed = await page.locator(".turn-bird").last().locator("[data-redraft]").count();
-    check(dimmed === 1, "the draft stays, dimmed, under « Bird vérifie et complète sa réponse… »");
+    check(dimmed === 1, "the draft stays, named « Premier jet », under « Bird relit sa réponse et la complète… »");
     await page.screenshot({ path: path.join(OUT, `errors-check-${cfg.name}.png`) });
     await idle(page);
     const checked = await page.locator(".turn-bird").last().innerText();

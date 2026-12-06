@@ -103,7 +103,12 @@ function liveLine(turn) {
     sub = t("live.waking.sub");
     calm = true;
   } else if (turn.live?.state === "checking" && !running) {
-    text = t("live.checking"); // a full draft went back to the model once: never an erased answer, silently
+    // a full draft went back to the model once: the line says what Bird is doing about it and what was missing
+    // (never a greyed answer with no word: owner report 06/12/2026)
+    text = t(turn.live.action === "search" ? "live.checking.search" : "live.checking");
+    sub = turn.live.missing?.length
+      ? t("live.checking.missing", { items: turn.live.missing.join(" · ") })
+      : t("live.checking.sub");
   } else if (running) {
     const key = `live.${stepTool(running)}`;
     const label = t(key) === key ? t("live.tool") : t(key);
@@ -1309,9 +1314,10 @@ function paintMarkdown(turn, entry) {
   entry.blocks = blocks;
   md.classList.toggle("streaming", streaming);
   // a draft Bird is checking (delta_reset « check »): it stays readable, dimmed, until the new text replaces it
+  // it is labelled « Premier jet » and stays fully readable (it was dimmed: it read as a finished answer going grey)
   const redraft = streaming && !!turn.redraft;
-  md.toggleAttribute("data-redraft", redraft);
-  md.style.opacity = redraft ? "0.55" : "";
+  if (redraft) md.setAttribute("data-redraft", t("live.draft"));
+  else md.removeAttribute("data-redraft");
   if (md.querySelector(".md-math")) typeset(md); // self-hosted KaTeX, loaded the first time a formula shows
   if (turn.answer) enhanceAnswer(md, turn); // task boxes, sortable tables, glossary (modules.js)
   if (turn.answer?.figures && !cut) {
