@@ -1099,7 +1099,7 @@ class Run:
     answer: str = ""
     stop_reason: str = ""
     salvaged: bool = False  # the loop failed and the answer came from one last generation without tools
-    think_cut: bool = False  # the reasoning ran past cfg.think_chars and the step was redone without it
+    think_cut: bool = False  # reasoning hit its budget/loop guard and was closed before a direct answer
     partial: bool = False  # the time budget ended while the answer streamed: the text shown is kept, as cut
     lang: str = "en"
     steps: list[Step] = field(default_factory=list)
@@ -1789,19 +1789,27 @@ class Agent:
         return (turnchecks.NO_REPEAT if can_web else turnchecks.NO_REPEAT_OFFLINE)[lang].format(about=about)
 
     def _review(self, messages, parsed, content: str, run: Run, rinfo: dict, deadline: float) -> str:
-        """Chouette and Albatros: the model re-reads its draft once (no tools, not streamed) and answers « OK » or
-        the corrected text. A changed answer replaces the one shown; the review never adds a turn to the history."""
+        """One non-streamed draft review. Chouette and Albatros may answer « OK »; after cut reasoning every level
+        gets one direct rewrite instead, so budget forcing cannot make a placeholder the final answer. Neither path
+        adds a turn to the history, and a failed or empty review keeps the draft."""
         rinfo["reviewed"] = True
+        cut = bool(rinfo.get("cut") or run.think_cut)
         draft = [{"role": "assistant", "content": parsed["content"], "reasoning_content": parsed["reasoning"]},
-                 {"role": "tool", "content": reflex.REVIEW}]  # fmt: skip
+                 {"role": "tool", "content": reflex.CUT_REVIEW if cut else reflex.REVIEW}]  # fmt: skip
         try:
-            out, _ = self._generate(render_prompt(self.tok, [*messages, *draft], [], True), True, deadline, quiet=True)
+            out, _ = self._generate(
+                render_prompt(self.tok, [*messages, *draft], [], not cut), not cut, deadline, quiet=True
+            )
         except EndpointError:
             return content
         run.usage.append({**{k: out.get(k) for k in ("prompt_tokens", "completion_tokens", "seconds", "busy_seconds",
                                                     "finish_reason") if k in out}, "kind": "review"})  # fmt: skip
+        if out.get("finish_reason") in ("think_budget", "repetition", "length"):
+            return content  # never replace a complete draft with another cut or degenerate generation
         text = out.get("text") or ""
-        got = parse_output(text if "</think>" in text else "<think>" + text + "</think>")
+        if not cut and "</think>" not in text:
+            text = "<think>" + text + "</think>"  # an unfinished review is reasoning, never answer text
+        got = parse_output(text)
         if got["tool_calls"] or _TOOL_OPEN in got["content"]:
             return content
         new, changed = reflex.review_kept(content, guard.redact(got["content"]))
@@ -2902,8 +2910,8 @@ class Agent:
                             gen += 1
                             continue
                     if (
-                        lvl is not None
-                        and lvl.review
+                        (lvl is not None or run.think_cut)
+                        and ((lvl is not None and lvl.review) or rinfo.get("cut") or run.think_cut)
                         and run.stop_reason == "answer"
                         and getattr(cfg, "canvas_sink", None) is None
                         and not rinfo.get("reviewed")
