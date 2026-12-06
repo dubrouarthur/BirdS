@@ -8,7 +8,7 @@ the answer and of the files), and before the final answer reminds the model ONCE
 cannot be done is reported plainly (« partiellement fait : mail manque »), never claimed.
 
 Only deliverables named with a verb of making or an indefinite article count (« prépare un mail », « et un
-tableur »): « résume ce mail » or « d'après le tableau » name an input, not a deliverable. Two kinds are enforced
+tablesur »): « résume ce mail » or « d'après le tableau » name an input, not a deliverable. Two kinds are enforced
 even alone, because answering without them is answering before the result: reading an attached document, and an
 explicit search ask (« cherche … » as an imperative, « sur internet », « fais une recherche »; never « je
 cherche à comprendre » or « je recherche un stagiaire »). Any other plan is used only when it has two items or
@@ -59,10 +59,10 @@ KINDS = {  # kind -> (noun pattern, tools that make it, FR label, EN label)
     "mail": (r"e-?mails?|mails?|courriels?|messages?(?=\s+(?:à|a|au|aux|pour|to|for)\b)|r[ée]ponses?(?=\s+(?:à|au)\b)",
              ("draft_email",), "mail", "email"),
     "slides": (r"pr[ée]sentations?|diaporamas?|diapo\w*|(?:\d+-)?slides?|decks?|powerpoints?|pptx",
-               ("make_slides",), "présentation", "slides"),
+               ("make_slides", "edit_document"), "présentation", "slides"),
     "document": (r"documents?(?:\s+word)?|docx|compte[- ]rendus?|comptes[- ]rendus|rapports?|reports?|"
                  r"notes?\s+de\s+(?:synth[èe]se|cadrage|service|frais)|proc[ée]dures?|m[ée]mos?|minutes|"
-                 r"word\b", ("make_document",), "document", "document"),
+                 r"word\b", ("make_document", "edit_document"), "document", "document"),
     "sheet": (r"tableurs?|excel|xlsx|spreadsheets?|feuilles?\s+de\s+calcul|classeurs?",
               ("make_sheet",), "tableur", "spreadsheet"),
     "table": (r"tableaux?(?!\s+de\s+bord)|tables?(?!\s+ronde)", (), "tableau", "table"),
@@ -117,8 +117,8 @@ TOOLS_OF = {
 # shown to the model, after a tool result, when the plan has two items or more
 WHAT_TO_DO = {
     "mail": "call draft_email",
-    "slides": "call make_slides",
-    "document": "call make_document",
+    "slides": "call make_slides for a new deck, or edit_document to modify the existing one",
+    "document": "call make_document for a new document, or edit_document to modify the existing one",
     "sheet": "call make_sheet",
     "chart": "call make_chart",
     "table": "write it as a Markdown table in your answer (or put it in the file you make)",
@@ -323,12 +323,19 @@ def _totals(text: str) -> bool:
     return bool(re.search(r"(?is)\b(?:tota\w*|somme|sum)\b.{0,40}?\d|\d[^\n]{0,30}\b(?:au\s+)?total\b", text or ""))
 
 
-def status(items: list[Item], steps, text: str, offered: set[str], figures_ok: bool = True) -> list[dict]:
-    """[{kind, label, status}] with status done / todo / failed (the tool ran and failed) / unavailable (the tool
-    is not offered on this turn). ``text`` is the answer plus the content of drafts and files made in the run."""
-    ok = {s.tool for s in steps if not s.error and s.decision in ("allow", "confirmed")}
+def status(items: list[Item], steps, text: str, offered: set[str], figures_ok: bool = True,
+           evidence: dict | None = None) -> list[dict]:
+    """[{kind, label, status}] with status done / todo / failed / unavailable.
+
+    ``text`` is the answer plus files made. ``evidence`` is the optional structured series assessment: a search or
+    chart that ran but did not obtain the requested periods is still actionable work, never a tick of completion.
+    """
+    ok = {s.tool for s in steps if not s.error and s.decision in ("allow", "confirmed")
+          and (s.tool != "edit_document" or s.arguments.get("apply"))}  # a dry run is not a completed edit
     tried = {s.tool for s in steps}
-    made = any(t.startswith("make_") and t != "make_chart" for t in ok) or "draft_email" in ok
+    made = any((t.startswith("make_") and t != "make_chart") or
+               (t == "edit_document" and any(s.tool == t and s.arguments.get("apply") and not s.error for s in steps))
+               for t in ok) or "draft_email" in ok
     out = []
     for it in items:
         tools = KINDS[it.kind][1] if it.kind in KINDS else TOOLS_OF.get(it.kind, ())
@@ -351,11 +358,24 @@ def status(items: list[Item], steps, text: str, offered: set[str], figures_ok: b
             st = "done" if _totals(text) and figures_ok else "todo"
         else:  # summary, compare: written in the answer; never a reason for a reminder on their own
             st = "done" if text.strip() or made else "todo"
-        out.append({"kind": it.kind, "label": it.label, "status": st})
+        row = {"kind": it.kind, "label": it.label, "status": st}
+        series = evidence and evidence.get("public") and evidence.get("years")
+        if series and it.kind in ("search", "chart") and not evidence.get("complete"):
+            missing_years = list(evidence.get("missing") or [])
+            conflicts = list(evidence.get("conflicts") or [])
+            if st in ("done", "failed"):
+                row["status"] = "todo"
+            if missing_years:
+                row["missing_periods"] = missing_years
+            if conflicts:
+                row["conflicts"] = conflicts
+        out.append(row)
     return out
 
 
 def missing(statuses: list[dict], enforced_only: bool = False) -> list[dict]:
+    """Actionable work, not every failed call. An infrastructure outage is a fact to report, not a reason to loop;
+    evidence gaps and validation failures are made ``todo`` explicitly when a distinct corrective action exists."""
     return [s for s in statuses if s["status"] == "todo" and (not enforced_only or s["kind"] in ENFORCED_ALONE)]
 
 
@@ -381,6 +401,13 @@ def nudge(todo: list[dict], figures: str = "", read_path: str = "") -> str:
     parts = []
     for s in todo:
         what = WHAT_TO_DO[s["kind"]]
+        periods = s.get("missing_periods") or []
+        if s["kind"] == "search" and periods:
+            what = ("obtain sourced observations for the missing years " + ", ".join(map(str, periods)) +
+                    ": read an official annual report or reformulate; a search alone is not completion")
+        elif s["kind"] == "chart" and periods:
+            what = ("do not claim a complete chart yet; sourced observations are still missing for years " +
+                    ", ".join(map(str, periods)) + "; gather them first, then call make_chart with validated values")
         if s["kind"] == "totals" and figures:
             what += f" from the results: {figures}"
         if s["kind"] == "read" and read_path:
