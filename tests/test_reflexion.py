@@ -285,6 +285,43 @@ def test_a_looping_reasoning_is_closed_not_thrown_away(tmp_path):
     assert run.answer == "Le total est 240 €."
 
 
+def test_an_incomplete_answer_forced_by_cut_reasoning_is_rewritten_once(tmp_path):
+    from birds.harness.agent import Hooks
+
+    long_think = "<think>" + " ".join(f"Hypothèse {i} : il reste des risques à examiner." for i in range(400))
+    llm = FakeClient([
+        long_think,
+        "Voici la réponse.",
+        "Les trois risques principaux sont la baisse des ventes, la hausse des coûts et le retard de livraison. "
+        "Pour chacun, suivez un indicateur et définissez un seuil d'action.",
+    ])
+    shown, resets = [], []
+    agent = Agent(llm, Tok(), Config(workspace=tmp_path), hooks=Hooks(on_token=shown.append, on_reset=resets.append))
+    run = agent.run("Analyse les trois principaux risques du projet.", lang="fr", reflexion="hirondelle")
+    assert run.think_cut and run.reflexion["cut"] == "think_budget"
+    assert len(llm.prompts) == 3 and R.CUT_REVIEW in llm.prompts[-1]
+    assert run.reflexion["reviewed"] and run.reflexion["review_changed"]
+    assert run.answer.startswith("Les trois risques principaux") and run.stop_reason == "answer"
+    assert resets[-1] == "check" and run.answer in "".join(shown)  # the streamed placeholder is replaced
+
+
+def test_a_failed_cut_rewrite_keeps_the_direct_answer_and_stops(tmp_path):
+    long_think = "<think>" + " ".join(f"Hypothèse {i} : la marge évolue." for i in range(400))
+    llm = FakeClient([long_think, "La marge baisse de 3 points.", "OK"])
+    run = Agent(llm, Tok(), Config(workspace=tmp_path)).run("Analyse la marge.", lang="fr", reflexion="hirondelle")
+    assert len(llm.prompts) == 3 and run.answer == "La marge baisse de 3 points."
+    assert run.reflexion["reviewed"] and not run.reflexion["review_changed"]
+
+
+def test_a_looping_cut_rewrite_never_replaces_the_direct_answer(tmp_path):
+    long_think = "<think>" + " ".join(f"Hypothèse {i} : la marge évolue." for i in range(400))
+    looping = "Réponse. " + "La marge baisse et il faut suivre les coûts avec attention chaque mois. " * 100
+    llm = FakeClient([long_think, "La marge baisse de 3 points.", looping])
+    run = Agent(llm, Tok(), Config(workspace=tmp_path)).run("Analyse la marge.", lang="fr", reflexion="faucon")
+    assert len(llm.prompts) == 3 and run.answer == "La marge baisse de 3 points."
+    assert run.usage[-1]["finish_reason"] == "repetition" and not run.reflexion["review_changed"]
+
+
 def test_chouette_reviews_its_draft_without_streaming_ok(tmp_path, monkeypatch):
     # the figure repair turn is off by default (BIRD_FIGURES_REPAIR); Chouette with both the repair and the review is
     # tested in tests/test_figures.py (test_chouette_repairs_then_reviews)

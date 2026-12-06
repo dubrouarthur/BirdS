@@ -95,6 +95,7 @@ def main(argv=None) -> int:
                 "generations": len(gens), "completion_tokens": sum(int(u.get("completion_tokens") or 0) for u in gens),
                 "stop": run.stop_reason, "level": rx.get("level"), "source": rx.get("source"),
                 "checks": rx.get("checks"), "issues": rx.get("issues"), "corrected": rx.get("corrected"), "cut": rx.get("cut"),
+                "reviewed": rx.get("reviewed"), "review_changed": rx.get("review_changed"),
                 "think_chars": rx.get("think_chars", len(run.reasoning or "")), "answer": (run.answer or "")[:400],
             })  # fmt: skip
             print(json.dumps({k: v for k, v in rows[-1].items() if k != "answer"}, ensure_ascii=False), flush=True)

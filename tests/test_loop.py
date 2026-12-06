@@ -120,11 +120,11 @@ def test_soft_loops_are_caught_and_data_lists_are_not():
 
 def test_reasoning_that_never_ends_is_cut_and_the_step_answers_directly(tmp_path):
     long_think = "<think>" + " ".join(f"Hypothèse {i} : le coût {i * 37} € change la marge de {i % 9} points." for i in range(400))
-    llm = FakeClient([long_think, "Voici la réponse."])
+    llm = FakeClient([long_think, "Voici la réponse.", "OK"])
     agent = Agent(llm, Tok(), Config(workspace=tmp_path, think_chars=3000))
     run = agent.run("Question difficile ?", lang="fr", thinking=True)
     assert run.think_cut and run.answer == "Voici la réponse." and run.stop_reason == "answer"
-    assert len(llm.prompts) == 2
+    assert len(llm.prompts) == 3  # one bounded rewrite attempt, even on the legacy thinking path
 
 
 def test_a_reasoning_loop_also_falls_back_to_a_direct_answer(tmp_path):

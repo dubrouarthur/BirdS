@@ -919,6 +919,10 @@ tourne en rond (coupée au début de la boucle par le client), n'est plus jetée
 harnais garde ce qui a été établi (jusqu'à la dernière phrase complète), écrit « (Budget de réflexion atteint : je
 m'arrête là et je réponds avec ce que j'ai établi.) » ou « (Je tourne en rond : …) », ferme `</think>` et le modèle
 répond à partir de là (budget forcing). Une génération de plus, comme avant, mais elle part du raisonnement.
+Cette réponse forcée n'est pas acceptée comme forcément suffisante : à tous les niveaux (et sur l'ancien chemin
+`thinking=True`), une dernière génération directe, sans outils ni flux, la réécrit contre la demande initiale. Elle
+ne peut pas répondre « OK » ; une relecture vide, en boucle ou tronquée garde le brouillon. Une seule tentative,
+dans les limites de générations et de temps existantes ; les réponses sans coupure ne paient aucun appel de plus.
 
 **Auto : le modèle décide.** Un appel court (≤ 16 jetons, température 0, schéma `{"level": colibri | hirondelle |
 faucon | chouette}` imposé quand l'endpoint le permet, même détection que le routeur ; invite statique en préfixe,
@@ -940,7 +944,8 @@ n'est qu'un recouvrement de mots (un synonyme passe pour un oubli) : il déclenc
 dans l'en-tête. Ce qui ne va pas part en **un** rappel qui le
 nomme (« 14,90 € × 24 = 357,60 (not 375,60) »), le modèle réécrit. **Relecture** (Chouette, Albatros) : une
 génération sans outils ni flux relit le brouillon et répond « OK » ou le texte corrigé (un « OK » ou une réponse
-trop courte garde le brouillon). **Résumé lisible** : trois ou quatre phrases de la réflexion du modèle lui-même
+trop courte garde le brouillon ; après une coupure, la réécriture directe de tous les niveaux suit la règle ci-dessus).
+**Résumé lisible** : trois ou quatre phrases de la réflexion du modèle lui-même
 (celles qui portent des chiffres ou une conclusion, dans leur ordre), jamais réécrites.
 
 **Interface.** Le bouton « Réflexion » devient un sélecteur : Auto et les cinq oiseaux, chacun son dessin SVG maison,

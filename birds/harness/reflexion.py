@@ -21,7 +21,8 @@ What each level really changes, measured on Bird S 4B (vLLM, 28/11/2026, docs/HA
   request with several questions or a list of points is checked point by point; anything wrong or missing goes
   back to the model in ONE reminder that names it (« 14,90 × 24 = 357,60, not 375,60 »), and the model rewrites;
 - the review (Chouette, Albatros): one more generation in which the model re-reads its draft against the request
-  and answers « OK » or the corrected text.
+  and answers « OK » or the corrected text. After reasoning was cut, every level gets one direct, non-streamed
+  rewrite instead: « OK » cannot validate a forced placeholder, and a failed rewrite keeps the direct answer.
 
 ``summary`` turns the reasoning into three or four readable lines for the interface (extractive: the model's own
 sentences, never invented). Nothing here sends anything to the browser: the server builds the ``reflexion`` field
@@ -652,6 +653,16 @@ REVIEW = (
     "Re-read your answer once against the request: redo each calculation, check that every point asked is "
     "answered and that nothing is invented. If everything is right, reply with exactly: OK. Otherwise write the "
     "full corrected answer, in the user's language, without mentioning this review."
+)
+
+# Budget forcing guarantees an answer, not a sufficient one. After a cut, do not let « OK » validate a placeholder:
+# ask for one complete rewrite, without another reasoning generation that could hit the same budget again.
+CUT_REVIEW = (
+    "Your reasoning was interrupted before this answer was written, so the draft may be incomplete or unsupported. "
+    "Write the best complete answer to the original request now. Answer every point asked directly, redo each "
+    "calculation, remove repetition and do not invent missing facts. If essential information is missing, say so "
+    "briefly instead. Return only the full answer in the user's language; do not reply OK and do not mention the "
+    "interruption or this instruction."
 )
 
 
