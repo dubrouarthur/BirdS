@@ -1793,7 +1793,7 @@ class Agent:
         """One non-streamed direct rewrite of an answer forced out of a cut reasoning, so budget forcing cannot make
         a placeholder the final answer. It adds no turn to the history, and a failed or empty rewrite keeps the
         draft. (The review of a complete draft is the model's self-check: selfcheck.py.)"""
-        rinfo["reviewed"] = True
+        rinfo["reviewed"] = rinfo["cut_reviewed"] = True
         cut = True
         draft = [{"role": "assistant", "content": parsed["content"], "reasoning_content": parsed["reasoning"]},
                  {"role": "tool", "content": reflex.CUT_REVIEW}]  # fmt: skip
@@ -2507,6 +2507,14 @@ class Agent:
                             out, stream = self._generate(head + closed, True, deadline, lead=True)
                             out = {**out, "text": closed.replace("\n</think>\n\n", "</think>") + (out.get("text") or "")}
                 except EndpointError as e:
+                    if e.kind != "timeout" and critic.draft:
+                        # the generation the self-check asked for failed (a longer prompt the endpoint refuses, a
+                        # server error): the finished draft is the answer, never an error card in its place
+                        content, run.stop_reason = critic.draft, "answer"
+                        critic.kept = True
+                        if rinfo is not None:
+                            rinfo.setdefault("issues", []).append({"kind": "selfcheck", "detail": f"endpoint:{e.kind}"})
+                        break
                     if e.kind != "timeout":
                         raise
                     run.stop_reason = "timeout"  # the endpoint was still answering when the budget ran out
@@ -2978,7 +2986,7 @@ class Agent:
                         (rinfo.get("cut") or run.think_cut)
                         and run.stop_reason == "answer"
                         and getattr(cfg, "canvas_sink", None) is None
-                        and not rinfo.get("reviewed")
+                        and not rinfo.get("cut_reviewed")  # once a turn, whichever generation was cut
                         and not content.rstrip().endswith("?")
                         and gen < cfg.max_steps + spare
                         and deadline - time.monotonic() > 20
@@ -3013,7 +3021,8 @@ class Agent:
                         critic.asked += 1
                         verdict_c = selfcheck.judge(self.llm, self.tok, ctx.request, content, steps=run.steps,
                                                     lang=run.lang, can_search=can_web, deadline=deadline,
-                                                    cache_salt=cfg.cache_salt)  # fmt: skip
+                                                    cache_salt=cfg.cache_salt,
+                                                    seen=selfcheck.context(history, bool(ctx.attached), run.lang))  # fmt: skip
                         if verdict_c.usage:
                             run.usage.append({**verdict_c.usage, "kind": "selfcheck"})
                         critic.skipped = verdict_c.why if verdict_c.source != "model" else ""
@@ -3253,7 +3262,13 @@ class Agent:
                 run.steps.append(step)
                 if hooks.on_step_end:
                     hooks.on_step_end(len(run.steps) - 1, step)
-        if critic.draft and run.stop_reason not in ("answer", "confirm"):
+        # the self-check sent Bird back to search and new results came in before the loop ran out: they are worth one
+        # last answer written from them (the salvage below), the draft only if that fails
+        found_more = (critic.draft and len(run.steps) > critic_steps and run.stop_reason in _SALVAGE
+                      and deadline - time.monotonic() > 8)  # fmt: skip
+        if found_more:
+            content = ""
+        elif critic.draft and run.stop_reason not in ("answer", "confirm"):
             # the rewrite asked by the self-check never arrived whole (cut, timed out, lost in tool calls): the
             # complete draft is delivered, never a fragment nor a generic line
             content, run.stop_reason, run.partial, critic.kept = critic.draft, "answer", False, True
@@ -3278,6 +3293,8 @@ class Agent:
                 )
             if last:
                 content, run.stop_reason, run.salvaged = last, "answer", True
+        if found_more and not (content or "").strip():
+            content, run.stop_reason, run.partial, critic.kept = critic.draft, "answer", False, True
         if run.stop_reason == "answer" and earlier is not None:
             content = strip_rewrite_lead(content)  # « Here is the same answer, now entirely in English: »
             if _META_ACK.match(content.strip()):

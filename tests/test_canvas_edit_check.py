@@ -215,3 +215,13 @@ def test_one_slide_written_by_the_file_tool_is_added_to_the_open_deck():
 def test_the_summary_never_shows_the_harness_openers():
     t = R.SCAFFOLD["first"]["fr"] + "le loyer et les charges. 2. Le loyer fait 800 € donc 9 600 € par an."
     assert not any("point par point" in line or "prends le temps" in line for line in R.summary(t))
+
+
+def test_two_new_sections_never_replace_a_three_section_report():
+    from birds.web import canvas_web as W
+
+    old = dsl.parse("# Rapport annuel 2026\n\n## Introduction\nA.\n\n## Résultats\nB.\n\n## Analyse\nC.\n", "doc", "fr")
+    part = dsl.parse("# Conclusion\n\n## Conclusion\nD.\n\n## Perspectives\nE.\n", "doc", "fr")
+    merged = W.merge_tool_doc(old, part)
+    assert merged["title"] == "Rapport annuel 2026"
+    assert [b["title"] for b in merged["blocks"]] == ["Introduction", "Résultats", "Analyse", "Conclusion", "Perspectives"]

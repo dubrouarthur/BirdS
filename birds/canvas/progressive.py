@@ -1578,7 +1578,13 @@ class Pipeline:
             if (cut or not text.strip()) and left > REWRITE_MIN_S:
                 # cut by the length limit (the last sentence or point stops mid-way), or nothing came back: written
                 # once more, with more room. Before, a cut slide was kept as it was and an empty one filled by rote
-                again = self.generate(message, int(WRITE_TOKENS[o.kind] * REWRITE_ROOM), info=info)
+                first = dict(info)
+                try:
+                    again = self.generate(message, int(WRITE_TOKENS[o.kind] * REWRITE_ROOM), info=info)
+                except Exception as e:  # noqa: BLE001 - the longer try failed: the first text, cut, is still a slide
+                    again = ""
+                    info.update(first)
+                    repairs.append(f"slide {i + 1} second write failed ({type(e).__name__}): first version kept")
                 if again.strip() and (info.get("finish_reason") != "length" or len(again) > len(text)):
                     text = again
                 repairs.append(f"slide {i + 1} {'cut by the length limit' if cut else 'came back empty'}: written again"
@@ -1752,6 +1758,12 @@ class Pipeline:
                 if _weight(block) < REVIEW_KEEP * _weight(old) or not block.get("parts"):
                     self.res.repairs.append(f"review: slide {i + 1} rewrite thinner than the first version, not kept")
                     continue
+                g = gathered.get(i)
+                if g is not None and g.chart:  # the official series stays the slide's chart, as after the first write
+                    block["parts"] = [p for p in block["parts"] if p.get("t") != "chart"] + [g.chart]
+                elif any(p.get("t") == "chart" for p in old.get("parts") or []) and not any(
+                        p.get("t") == "chart" for p in block["parts"]):  # fmt: skip
+                    block["parts"] = block["parts"] + [p for p in old["parts"] if p.get("t") == "chart"]
                 kept = [p for p in old.get("parts") or [] if p.get("t") == "image"]  # the picture found stays
                 if kept and not any(p.get("t") == "image" for p in block["parts"]):
                     block["parts"] = block["parts"] + kept

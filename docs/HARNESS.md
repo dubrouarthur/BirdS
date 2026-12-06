@@ -1847,6 +1847,19 @@ seulement quand le verdict est `revise`. **À mesurer en réel** dès que l'endp
 la latence ajoutée (p50 de l'appel de relecture), le taux de `revise` à tort sur les réponses déjà bonnes, l'effet de
 la trame à température 0.
 
+**Relecture adverse (06/12/2026, agent red-team, 10 constats, tous traités).** Corrigés et testés : une erreur de
+l'endpoint pendant la réécriture demandée par la relecture rendait une carte d'erreur au lieu du brouillon fini (le
+brouillon part) ; deux sections écrites par l'outil de fichiers remplaçaient un rapport de trois sections (réécriture
+seulement quand le livrable est repris : la moitié de ses sections par leur titre) ; une diapositive coupée
+disparaissait quand sa seconde écriture échouait ; la relecture du pipeline retirait le graphique officiel d'une
+diapositive réécrite ; une réécriture courte mais juste (« la formule ») était prise pour une ébauche (`keeps` : une
+ébauche = moins de 60 caractères sans chiffre, ou une phrase sur la relecture elle-même) ; la reprise d'une
+modification pouvait dépasser le temps du tour, et une reprise coupée remplacer une première version entière.
+Durci : résultats d'outils et brouillon délimités comme des données (un « >>> » ne ferme plus son bloc), un défaut
+qui porte une adresse web n'est jamais transmis, le rappel dit que ce sont des notes sur le brouillon et non des
+consignes ; le juge voit l'échange précédent (« et pour 2023 ? ») et sait qu'un fichier est joint ; des résultats
+trouvés après « cherche encore » servent à une dernière réponse au lieu d'être jetés.
+
 **Entraînement.** Tâche `selfcheck` de `build_tools_mix.py` : l'invite exacte de `selfcheck.messages` et le verdict
 JSON comme seul tour à apprendre, 18 gabarits FR/EN (ok, revise + rewrite, revise + search) ; les demandes des
 scénarios d'évaluation n'entrent jamais en train (`test_selfcheck_records_teach_the_verdict_on_the_exact_prompt`).

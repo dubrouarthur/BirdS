@@ -542,3 +542,33 @@ def test_a_slide_cut_by_the_length_limit_is_written_again_with_more_room():
     res, e = _run(Reviewing({"verdict": "ok", "parts": []}, cut_first=True))
     assert res.counts["rewritten"] == 1 and any("cut by the length limit: written again" in r for r in res.repairs)
     assert all(b.get("parts") for b in res.doc["blocks"])
+
+
+def test_a_cut_slide_survives_a_failed_second_write():
+    import re
+
+    class CutThenFail(LLM):
+        def __init__(self):
+            super().__init__()
+            self.state = {}
+
+        def generate(self, prompt, max_tokens, stop, deadline=None, extra=None):
+            if "[Relecture]" in prompt:
+                return {"text": '{"verdict":"ok","parts":[]}'}
+            out = super().generate(prompt, max_tokens, stop, deadline, extra)
+            if "[Plan]" in prompt or not re.search(r"(?:diapositive|section) 6 sur", prompt):
+                return out
+            k = self.state.get("d", 0)
+            self.state["d"] = k + 1
+            if k == 0:
+                return {**out, "finish_reason": "length"}  # most of the slide is there, the last point cut
+            raise TimeoutError("endpoint slow on the retry")
+
+    res, _ = _run(CutThenFail())
+    assert any("au quotidien" in json.dumps(p, ensure_ascii=False) for p in res.doc["blocks"][5]["parts"])
+    assert any("second write failed" in r for r in res.repairs)
+
+
+def test_a_reviewed_chart_slide_keeps_its_chart():
+    res, _ = _run(Reviewing({"verdict": "revise", "parts": [{"n": 3, "problem": "La partie est trop mince pour la demande."}]}))
+    assert [b["title"] for b in res.doc["blocks"] for p in b["parts"] if p["t"] == "chart"]

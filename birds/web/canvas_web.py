@@ -1375,10 +1375,13 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
                         agent, p, run, text, issues, ctx, request, user_sent=user_sent, words=words, system=system,
                         history=history, lang=lang, attached=attached, hide=hide, kind=kind, captured=captured,
                         repairs=repairs, note=EDIT_NOTE)
+                    # a second version cut by the length limit holds part of the operations: the first, whole, stays
+                    whole = getattr(run3, "stop_reason", "") != "length" or same
+                    adopt = doc3 is not None and not turn.same_doc(p.base, doc3) and whole
                     if run3 is not run:  # both generations counted, whichever version is kept
-                        run3.stop_reason = run3.stop_reason if doc3 is not None else run.stop_reason
+                        run3.stop_reason = run3.stop_reason if adopt else run.stop_reason
                         run = run3
-                    if doc3 is not None and not turn.same_doc(p.base, doc3):
+                    if adopt:
                         doc, text = doc3, text3 or text
             if doc is None and not retried and kind in ("deck", "doc") and not captured:
                 # prose and no operation on an edit turn (« La diapositive de l'équipe est ajoutée. » while nothing
@@ -1666,6 +1669,8 @@ def retry_rejected_patch(agent, p: turn.Plan, run, text: str, refused: list[str]
     a3 = turn.derive_agent(agent, hooks, turn.sink_for(captured), hide=hide, kind=kind,
                            max_tokens=turn.answer_tokens(p))  # fmt: skip
     a3.cfg.reflexion_floor = reasoning_floor(p, 0)  # the second try reasons like the first (before: no level at all)
+    if hasattr(ctx, "seconds_left"):  # the second try gets what is left of the turn, never the turn's whole budget
+        a3.cfg.timeout_s = max(5.0, min(a3.cfg.timeout_s, left - 5.0))
     ask = turn.turn_message(p, user_sent, lang) + "\n\n" + (note or RETRY_NOTE).format(why=why[:600], words=words[:200])
     try:
         run2 = a3.run(ask, history=history or None, system=system, thinking=request.thinking, lang=lang,
@@ -2146,11 +2151,19 @@ def _edit_of_open(run, open_canvas, doc: dict) -> tuple[dict, tuple[str, int]] |
 
 
 def merge_tool_doc(old: dict, doc: dict) -> dict:
-    """What a file tool wrote while ``old`` (same kind) is open, as the next version of ``old``: most of it written
-    again (at least two blocks and 60 % of its blocks) → the rewrite, ids, theme and pictures kept; a part only → its
-    blocks inserted at the end, the open deliverable's title and every block kept."""
+    """What a file tool wrote while ``old`` (same kind) is open, as the next version of ``old``: the deliverable
+    written again (half of its sections found by title, or as many blocks under its title) → the rewrite, ids, theme
+    and pictures kept; a part only → its blocks inserted at the end, the open deliverable's title and every block
+    kept."""
     new_blocks, old_blocks = doc.get("blocks") or [], old.get("blocks") or []
-    if not new_blocks or not old_blocks or len(new_blocks) >= max(2, int(len(old_blocks) * 0.6)):
+    fold = lambda x: re.sub(r"\W+", " ", str(x or "")).strip().casefold()  # noqa: E731
+    had = {fold(b.get("title")) for b in old_blocks} - {""}
+    kept = sum(1 for b in new_blocks if fold(b.get("title")) in had)
+    # written again = it holds the open deliverable: most of its sections by name, or as many blocks under the same
+    # title. Two new sections on a three-section report are an addition, never the report replaced by them
+    again = (had and kept >= max(1, (len(had) + 1) // 2)) or (
+        len(new_blocks) >= len(old_blocks) and fold(doc.get("title")) == fold(old.get("title")))
+    if not new_blocks or not old_blocks or again:
         return patch.rewrite(old, doc)
     ops = [{"op": "insert", "after": "end" if i == 0 else "__last__", "block": b} for i, b in enumerate(new_blocks)]
     return patch.apply_all(old, ops)[0]
