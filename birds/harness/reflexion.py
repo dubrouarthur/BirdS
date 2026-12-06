@@ -120,6 +120,20 @@ def auto_within(key: str, levels=None) -> str:
     return below[-1] if below else allowed[0]
 
 
+def next_auto(key: str, levels=None) -> str:
+    """One available level above ``key``, or ``key`` when Auto cannot go higher.
+
+    Escalation follows an observed failure; it never jumps to Albatros nor outside the local server's capacity.
+    """
+    if key == "albatros":
+        return key
+    allowed = auto_levels(levels)
+    if key not in KEYS:
+        return auto_within(key, levels)
+    above = [k for k in allowed if KEYS.index(k) > KEYS.index(key)]
+    return above[0] if above else auto_within(key, levels)
+
+
 def schema(levels=None) -> dict:
     return {
         "type": "object",
@@ -715,5 +729,6 @@ def public(info: dict | None, lang: str = "fr") -> dict | None:
         "points_fixed": bool(info.get("points_fixed")),  # a point left unanswered was sent back to the model
         "reviewed": bool(info.get("reviewed")),
         "review_changed": bool(info.get("review_changed")),
+        "escalated": dict(info.get("escalated") or {}) or None,
         "seconds": round(float(info.get("seconds") or 0.0), 2),
     }
