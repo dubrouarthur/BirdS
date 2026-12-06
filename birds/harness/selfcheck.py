@@ -228,6 +228,9 @@ _EDIT_GUIDE = {
         "- elle supprime du contenu que la personne n'a pas demandé d'enlever ;\n"
         "- le texte ajouté est vide, coupé au milieu d'une phrase, ou laisse un passage à compléter ;\n"
         "- une opération que la personne demandait a été refusée et rien ne la remplace.\n"
+        "- rien n'a été modifié alors que la personne demandait un changement (Bird a seulement répondu par une "
+        "phrase) : dis quel changement reste à faire. Si la demande était une simple question sur le document et "
+        "que la phrase y répond, c'est « ok ».\n"
         "Jamais pour le style. Chaque défaut : une phrase précise qui dit quoi faire. Si la modification "
         'convient : {"verdict":"ok","issues":[],"action":"rewrite"}.'
     ),
@@ -241,6 +244,9 @@ _EDIT_GUIDE = {
         "- it deletes content the person did not ask to remove;\n"
         "- the text added is empty, cut in the middle of a sentence, or leaves a passage to fill in;\n"
         "- an operation the person asked for was refused and nothing replaces it.\n"
+        "- nothing was changed although the person asked for a change (Bird only answered with a sentence): say "
+        "which change is still to be made. If the request was only a question about the document and the "
+        'sentence answers it, the verdict is "ok".\n'
         "Never for style. Each defect: one precise sentence saying what to do. If the change is fine: "
         '{"verdict":"ok","issues":[],"action":"rewrite"}.'
     ),

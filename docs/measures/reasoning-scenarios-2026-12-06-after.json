@@ -2,8 +2,8 @@
  "summary": {
   "root": "branche claude/serene-mendel-mz1ohw",
   "mode": "offline",
-  "passed": 25,
-  "n": 25,
+  "passed": 28,
+  "n": 28,
   "by_family": {
    "incomplete": "6/6",
    "shallow": "1/1",
@@ -12,11 +12,11 @@
    "cut": "3/3",
    "give_up": "2/2",
    "guard": "6/6",
-   "edit": "2/2",
+   "edit": "5/5",
    "document": "2/2"
   },
-  "generations": 72,
-  "selfchecks": 25
+  "generations": 78,
+  "selfchecks": 26
  },
  "rows": [
   {
@@ -31,7 +31,7 @@
    "sent_back": 1,
    "continued": 0,
    "think_chars": 83,
-   "seconds": 0.22
+   "seconds": 0.27
   },
   {
    "id": "cooking_ratatouille",
@@ -255,7 +255,7 @@
    "sent_back": 0,
    "continued": 0,
    "think_chars": 9,
-   "seconds": 0.01
+   "seconds": 0.02
   },
   {
    "id": "guard_small_talk",
@@ -302,6 +302,33 @@
    "generations": 2,
    "selfchecks": 0,
    "version": 3
+  },
+  {
+   "id": "edit_same_text_is_not_done",
+   "family": "edit",
+   "ok": true,
+   "missing": [],
+   "generations": 2,
+   "selfchecks": 0,
+   "version": null
+  },
+  {
+   "id": "edit_said_done_nothing_made",
+   "family": "edit",
+   "ok": true,
+   "missing": [],
+   "generations": 2,
+   "selfchecks": 1,
+   "version": null
+  },
+  {
+   "id": "edit_one_slide_by_the_tool_keeps_the_deck",
+   "family": "edit",
+   "ok": true,
+   "missing": [],
+   "generations": 2,
+   "selfchecks": 0,
+   "version": null
   },
   {
    "id": "edit_right_first_time",

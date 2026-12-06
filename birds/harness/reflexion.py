@@ -422,6 +422,8 @@ def summary(reasoning: str, lang: str = "fr", n: int = 4, drafted: bool = False)
     from birds.harness import guard
 
     text = guard.redact(re.sub(r"</?think>", "", reasoning or ""))
+    for opener in SCAFFOLD_TEXTS:  # the method's openers are the harness's words, never the model's reasoning
+        text = text.replace(opener, " ")
     parts = [" ".join(p.split()).strip(" -•*") for p in _SENT.split(text)]
     parts = [p for p in parts if 12 <= len(p) and not p.startswith(tuple(CLOSE_NOTES)) and not format_echo(p, drafted)
              and not p.startswith(SCAFFOLD_OPENERS)]
@@ -449,6 +451,7 @@ def summary(reasoning: str, lang: str = "fr", n: int = 4, drafted: bool = False)
 
 CLOSE_NOTES = tuple(v for d in CLOSE.values() for v in d.values())
 # the method's own first sentence is the harness's, never a line of the model's reasoning worth showing
+SCAFFOLD_TEXTS = tuple(v.strip() for d in SCAFFOLD.values() for v in d.values())
 SCAFFOLD_OPENERS = tuple(v.split("\n", 1)[0] for d in SCAFFOLD.values() for v in d.values())
 
 # ---------------------------------------------------------------- self-check: calculations and asked points

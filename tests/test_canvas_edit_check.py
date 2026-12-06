@@ -156,3 +156,62 @@ def test_a_new_document_stays_new_when_the_router_said_so_or_the_kind_differs():
         canvas=None, answer="Prêt.", files=["t.pptx"], router=None)  # fmt: skip
     canvas_web.adopt_files(deck, None, "fr", "", _open_report())
     assert deck.canvas["aid"] != "a0123456789ab" and deck.canvas["doc"]["kind"] == "deck"
+
+
+SAID = "je lis la demande.</think>La diapositive sur les risques est ajoutée."
+
+
+def _answer(events):
+    return next(e for e in events if e["type"] == "answer")
+
+
+def test_a_sentence_saying_done_with_no_operation_is_asked_again(monkeypatch):
+    llm = Probe([SAID, FULL], edit=[revise("Aucune diapositive n'a été ajoutée : ajoute celle des risques.")])
+    base, doc, events = _turn(monkeypatch, llm)
+    assert doc is not None and len(doc["blocks"]) == len(base["blocks"]) + 1
+    assert "exactly as it was before" in llm.seen[0] and "est ajoutée" in llm.seen[0]  # what the judge was shown
+    assert "est ajoutée" not in _answer(events)["content"] or _answer(events)["canvas"]
+
+
+def test_done_said_twice_and_nothing_made_is_never_passed_on(monkeypatch):
+    llm = Probe([SAID, SAID], edit=[revise("Aucune diapositive n'a été ajoutée.")])
+    _, doc, events = _turn(monkeypatch, llm)
+    answer = _answer(events)
+    assert doc is None and not answer.get("canvas")
+    assert "est ajoutée" not in answer["content"] and "pas modifié" in answer["content"]
+
+
+def test_prose_the_model_judges_a_fair_answer_is_kept(monkeypatch):
+    # an « edit » turn that was a question about the deck: the judge says ok, the sentence is the answer, no retry
+    said = "je lis.</think>La diapositive 2 présente déjà les risques principaux du projet."
+    llm = Probe([said], edit=[OK])
+    _, doc, events = _turn(monkeypatch, llm)
+    assert doc is None and "présente déjà les risques" in _answer(events)["content"]
+    assert len(llm.seen) == 1
+
+
+def test_the_same_text_written_back_is_asked_again_without_a_judge_call(monkeypatch):
+    from scripts.canvas_eval import BASE_DECK
+
+    base = dsl.parse(BASE_DECK, "deck", "fr")
+    same = "je lis.</think>@replace b2\n" + dsl.block_dsl(base["blocks"][1]) + "\n"
+    llm = Probe([same, FULL])
+    _, doc, _ = _turn(monkeypatch, llm)
+    assert doc is not None and any(b["title"] == "Risques" for b in doc["blocks"])
+    assert llm.seen == []  # the harness sees the two versions are identical: no model call for that
+
+
+def test_one_slide_written_by_the_file_tool_is_added_to_the_open_deck():
+    from birds.web import canvas_web as W
+
+    old = dsl.parse("# Offre\n\n## A\n- un\n\n## B\n- deux\n\n## C\n- trois\n", "deck", "fr")
+    part = dsl.parse("# Équipe\n\n## L'équipe\n- une cheffe de projet\n", "deck", "fr")
+    merged = W.merge_tool_doc(old, part)
+    assert [b["title"] for b in merged["blocks"]] == ["A", "B", "C", "L'équipe"] and merged["title"] == "Offre"
+    whole = dsl.parse("# Offre\n\n## A\n- un bis\n\n## B\n- deux bis\n\n## D\n- quatre\n", "deck", "fr")
+    assert [b["title"] for b in W.merge_tool_doc(old, whole)["blocks"]] == ["A", "B", "D"]  # written again: its rewrite
+
+
+def test_the_summary_never_shows_the_harness_openers():
+    t = R.SCAFFOLD["first"]["fr"] + "le loyer et les charges. 2. Le loyer fait 800 € donc 9 600 € par an."
+    assert not any("point par point" in line or "prends le temps" in line for line in R.summary(t))

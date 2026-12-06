@@ -848,5 +848,12 @@ Rapport live : « Crée un mini-site sur biarritz avec des images » → emoji d
 - Quand un livrable est ouvert et que le modèle répond à une demande de modification par l'outil de fichiers, le
   résultat devient la **version suivante du livrable ouvert** (`_edit_of_open` : réécriture si au moins 60 % des
   blocs changent, sinon ajout), sauf si le routeur a lu « un nouveau document ». L'historique des versions reste.
-- Tests : `tests/test_canvas_edit_check.py` (7), `tests/test_canvas_progressive.py` (relecture, réécriture),
+- Une seule diapositive (ou section) écrite par l'outil de fichiers pendant une modification **s'ajoute** au
+  livrable ouvert (`merge_tool_doc`) ; avant, elle remplaçait toute la présentation.
+- Des opérations qui recopient le texte tel quel (aucun bloc changé) sont redemandées une fois, avec la raison, avant
+  tout « précisez le changement ».
+- Une phrase sans opération (« La diapositive de l'équipe est ajoutée. ») : le modèle juge si elle répond à la
+  demande (une question sur le livrable) ou si une modification reste due ; due → une reprise ; toujours rien →
+  « Je n'ai pas modifié… », jamais l'annonce du modèle sans nouvelle version.
+- Tests : `tests/test_canvas_edit_check.py` (13), `tests/test_canvas_progressive.py` (relecture, réécriture),
   scénarios `edit_*` et `deck_*` de `scripts/reasoning_data.py`. Mesure : docs/HARNESS.md § 26 (hors ligne ; en réel à faire).

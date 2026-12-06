@@ -1234,6 +1234,7 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
         if run is not None:
             return run
     captured: list[dict] = []
+    unmade: list[str] = []
     if p.mode == "create" and p.kind == "code":
         p.kit = pick_kit(agent, words, lang, ctx)  # Bird chooses the template, components and APIs it is shown
     # « ajoute des images » on a code page: the harness plans and searches the pictures first (steps shown), the
@@ -1321,7 +1322,10 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
     if captured:
         doc = convert.from_tool(captured[-1]["tool"], captured[-1]["args"], lang)
         if p.mode != "create" and doc is not None and doc.get("kind") == (p.base or {}).get("kind"):
-            doc = patch.rewrite(p.base, doc)
+            # the tool wrote the whole deliverable again → its rewrite; a part only (« ajoute une diapositive
+            # sur l'équipe » answered by a one-slide make_presentation) → added to it, never the deck replaced
+            # by that one slide
+            doc = merge_tool_doc(p.base, doc)
         before = text
         repairs.append(f"model called {captured[-1]['tool']}: its arguments became the document")
     elif text and p.variants:
@@ -1361,7 +1365,11 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
             if doc is not None and kind in ("deck", "doc"):
                 # the model re-reads what its edit really changed against the request (selfcheck.judge_edit): an
                 # edit that does something else, only part of it, or rewrites what was not asked goes back once
-                issues = edit_issues(agent, p, doc, words, lang, ctx, applied[2], repairs)
+                # operations that leave every block as it was are not « nothing to do »: the request was clear,
+                # the model copied the text back. Once more, told so, before any « say what to change »
+                same = turn.same_doc(p.base, doc)
+                issues = ([SAME_WHY] if same else
+                          edit_issues(agent, p, doc, words, lang, ctx, applied[2], repairs))  # fmt: skip
                 if issues:
                     run3, text3, doc3 = retry_rejected_patch(
                         agent, p, run, text, issues, ctx, request, user_sent=user_sent, words=words, system=system,
@@ -1372,6 +1380,15 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
                         run = run3
                     if doc3 is not None and not turn.same_doc(p.base, doc3):
                         doc, text = doc3, text3 or text
+            if doc is None and not retried and kind in ("deck", "doc") and not captured:
+                # prose and no operation on an edit turn (« La diapositive de l'équipe est ajoutée. » while nothing
+                # was): the model judges whether that answers the request (a question about the deliverable does)
+                # or an edit is still owed; owed → asked again once, and never the prose passed on as « done »
+                unmade = no_edit_issues(agent, p, text, words, lang, ctx, repairs)
+                if unmade:
+                    mark, retried = len(repairs), True
+                    repairs.append("no patch operation was written: the document was left unchanged")
+                    repairs.extend(unmade[:3])
             if retried:
                 # a clear ask, operations the harness refused (« plus court » answered by a longer slide, a new one
                 # and a deletion: live 27/11/2026): once more, told why, before any question to the person
@@ -1388,6 +1405,12 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
             lg = turn._lang2(lang)
             run.answer = turn.CODE_LEFT[lg].format(file=settled[1] or "le fichier",
                                                    state=turn.CODE_LEFT_STATE[lg][0])  # fmt: skip
+            run.stop_reason = "answer"
+        elif unmade:
+            # an edit was owed, asked twice, and none came: said plainly, never the model's « it is done »
+            name = turn.NAMES.get((p.base or {}).get("kind") or "doc", turn.NAMES["doc"])[turn._lang2(lang)]
+            run.answer = turn.UNCHANGED[turn._lang2(lang)].format(name=name)
+            repairs.append("edit owed, none made after a second try")
             run.stop_reason = "answer"
         elif p.mode == "patch" and text and (p.base or {}).get("kind") in ("deck", "doc") and rejected_edit(p, text):
             # still refused after the second try: ONE question, with one chip per block it may concern
@@ -1544,6 +1567,8 @@ EDIT_NOTE = (
     "every other block word for word, and write each new passage in full. Write the operations, never a sentence "
     "saying it is done."
 )
+SAME_WHY = ("your operations left the document exactly as it was (the same text written back): nothing the user "
+            "asked for was changed")
 EDIT_CHECK_MIN_SECONDS = 50.0  # the check and its one retry need this much of the turn
 
 
@@ -1586,6 +1611,33 @@ def edit_issues(agent, p: turn.Plan, doc: dict, words: str, lang: str, ctx, fail
         return []
     repairs.append("edit checked by the model: " + ("ok" if got.ok else f"{len(got.issues)} issue(s)"))
     return [] if got.ok else got.issues
+
+
+def no_edit_issues(agent, p: turn.Plan, text: str, words: str, lang: str, ctx, repairs: list[str]) -> list[str]:
+    """An edit turn answered by prose and no operation: what the model says is still owed ([]: the prose answers the
+    request, or the check could not run). Never raises."""
+    from birds.harness import selfcheck
+
+    try:
+        if p.mode != "patch" or p.variants or not (text or "").strip():
+            return []
+        left = ctx.seconds_left() if hasattr(ctx, "seconds_left") else 120.0
+        if left < EDIT_CHECK_MIN_SECONDS:
+            return []
+        said = " ".join((text or "").split())[:300]
+        got = selfcheck.judge_edit(
+            agent.llm, agent.tok, words, dsl.outline(p.base, 1800), "", "",
+            failed=["no patch operation was written: the document is exactly as it was before",
+                    f"Bird only answered: « {said} »"],
+            lang=lang, deadline=time.monotonic() + left, cache_salt=getattr(agent.cfg, "cache_salt", None),
+            min_left=CONTINUE_MIN_SECONDS)  # fmt: skip
+    except Exception:  # noqa: BLE001 - the check never costs the turn
+        _LOG.warning("edit check failed", exc_info=True)
+        return []
+    if got.source != "model" or got.ok:
+        return []
+    repairs.append("prose instead of an edit, judged by the model: an edit is owed")
+    return got.issues or ["the requested change was not made"]
 
 
 RETRY_NOTE = (
@@ -2087,14 +2139,21 @@ def _edit_of_open(run, open_canvas, doc: dict) -> tuple[dict, tuple[str, int]] |
     new_blocks, old_blocks = doc.get("blocks") or [], old.get("blocks") or []
     if not new_blocks or not old_blocks:
         return None
-    if len(new_blocks) >= max(2, int(len(old_blocks) * 0.6)):
-        merged = patch.rewrite(old, doc)
-    else:
-        ops = [{"op": "insert", "after": "end" if i == 0 else "__last__", "block": b} for i, b in enumerate(new_blocks)]
-        merged = patch.apply_all(old, ops)[0]
+    merged = merge_tool_doc(old, doc)
     if turn.same_doc(old, merged):
         return None
     return merged, (aid, int(open_canvas.get("version") or 1))
+
+
+def merge_tool_doc(old: dict, doc: dict) -> dict:
+    """What a file tool wrote while ``old`` (same kind) is open, as the next version of ``old``: most of it written
+    again (at least two blocks and 60 % of its blocks) → the rewrite, ids, theme and pictures kept; a part only → its
+    blocks inserted at the end, the open deliverable's title and every block kept."""
+    new_blocks, old_blocks = doc.get("blocks") or [], old.get("blocks") or []
+    if not new_blocks or not old_blocks or len(new_blocks) >= max(2, int(len(old_blocks) * 0.6)):
+        return patch.rewrite(old, doc)
+    ops = [{"op": "insert", "after": "end" if i == 0 else "__last__", "block": b} for i, b in enumerate(new_blocks)]
+    return patch.apply_all(old, ops)[0]
 
 
 def _same_deliverable(open_canvas, doc: dict) -> tuple[str, int] | None:

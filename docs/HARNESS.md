@@ -1815,9 +1815,12 @@ creux, une réécriture plus pauvre est refusée. Modification : la version appl
 demande (`selfcheck.judge_edit` : avant, changement, après, opérations refusées) et reprise une fois si elle ne fait
 pas ce qui était demandé. Et un document ou une présentation que le modèle recrée par l'outil de fichiers alors qu'un
 livrable du même type est ouvert devient la **version suivante du livrable ouvert** (`_edit_of_open`), jamais un
-second document.
+second document ; une seule diapositive écrite par l'outil s'ajoute à la présentation au lieu de la remplacer
+(`merge_tool_doc`). Des opérations qui recopient le texte tel quel sont redemandées une fois (avant : « précisez le
+changement »). Une phrase « c'est ajouté » sans aucune opération est jugée par le modèle : modification due → une
+reprise, puis, si rien ne vient, « je n'ai pas modifié… » ; jamais le « c'est fait » du modèle sans nouvelle version.
 
-**Mesure avant / après** (`scripts/reasoning_scenarios.py`, 25 scénarios fixes FR/EN : démarches, fiscalité, santé,
+**Mesure avant / après** (`scripts/reasoning_scenarios.py`, 28 scénarios fixes FR/EN : démarches, fiscalité, santé,
 droit, voyage, code, cuisine, calculs, comparaisons, histoire, documents, présentations, modifications).
 **Ce que la mesure dit et ne dit pas** : c'est une mesure du harnais, hors ligne, avec un modèle simulé qui rend à
 chaque scénario le brouillon insuffisant écrit dans le scénario, puis la bonne suite seulement si le harnais la lui
@@ -1833,11 +1836,11 @@ brouillons ; elle ne mesure pas la qualité du jugement de Bird ni la latence. �
 | réponse ou réflexion coupée               | 1/3   | 3/3   |
 | abandon « je n'ai pas trouvé »            | 1/2   | 2/2   |
 | garde (bonne réponse : aucun tour de plus) | 6/6   | 6/6   |
-| modification d'un livrable                | 0/2   | 2/2   |
+| modification d'un livrable                | 0/5   | 5/5   |
 | document / présentation (pipeline)        | 0/2   | 2/2   |
-| **total**                                 | 8/25  | 25/25 |
+| **total**                                 | 8/28  | 28/28 |
 
-Résumés : `docs/measures/reasoning-scenarios-2026-12-06-{before,after}.json`. Générations sur le jeu : 50 avant, 72 après (25 appels de relecture). Banc des déclenchements : 18 710 / 18 710
+Résumés : `docs/measures/reasoning-scenarios-2026-12-06-{before,after}.json`. Générations sur le jeu : 54 avant, 78 après (26 appels de relecture). Banc des déclenchements : 18 710 / 18 710
 (inchangé). Coût attendu : un appel court par réponse à partir d'Hirondelle (aucun en Colibri), une génération de plus
 seulement quand le verdict est `revise`. **À mesurer en réel** dès que l'endpoint est joignable (il ne l'était pas le
 06/12) : `scripts/reasoning_scenarios.py --base-url … --model …` (les 19 scénarios de conversation), `reflexion_eval.py`,

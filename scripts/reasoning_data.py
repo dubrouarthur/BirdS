@@ -484,6 +484,11 @@ REPORT = (
     "- Gagner dix clients\n- Lancer l'offre Pro\n\n## Budget\nLe budget reste à arbitrer.\n"
 )
 
+DECK = (
+    "# Lancer l'offre Pro\n\n## Le constat\n- Les clients demandent un support dédié\n\n## L'offre\n"
+    "- Support en 4 h\n- Tableau de bord\n\n## Le calendrier\n- Mars : lancement\n"
+)
+
 CANVAS = [
     {
         "id": "edit_partial_goes_back",
@@ -529,6 +534,72 @@ CANVAS = [
             ("Fait.", "La conclusion est rédigée."),
         ],
         "must": [r"Trois priorit[ée]s pour 2027", r"Le march[ée] progresse"],
+        "same_aid": True,
+        "blocks": 4,
+    },
+    {
+        "id": "edit_same_text_is_not_done",
+        "family": "edit",
+        "lang": "fr",
+        "level": "hirondelle",
+        "base": ("doc", REPORT),
+        "user": "reformule la section Contexte en une phrase plus percutante",
+        "gens": [
+            ("Je reformule.", "@replace b1\n# Contexte\nLe marché progresse de 4 % par an.\n"),
+            (
+                "Plus percutant.",
+                "@replace b1\n# Contexte\nUn marché en croissance de 4 % par an : c'est maintenant qu'il faut "
+                "accélérer.\n",
+            ),
+        ],
+        "must": [r"c'est maintenant qu'il faut acc[ée]l[ée]rer", r"Gagner dix clients"],
+        "same_aid": True,
+        "blocks": 3,
+    },
+    {
+        "id": "edit_said_done_nothing_made",
+        "family": "edit",
+        "lang": "fr",
+        "level": "hirondelle",
+        "base": ("deck", DECK),
+        "user": "ajoute une diapositive sur l'équipe projet",
+        "gens": [
+            ("Je fais.", "La diapositive de l'équipe est ajoutée."),
+            (
+                "Les opérations.",
+                "@after b3\n# L'équipe projet\n- Une cheffe de projet à mi-temps\n- Deux conseillers du support "
+                "formés en février\n",
+            ),
+        ],
+        "edit": [revise("Aucune diapositive n'a été ajoutée : ajoute la diapositive sur l'équipe projet.")],
+        "must": [r"Deux conseillers du support", r"Support en 4 h"],
+        "same_aid": True,
+        "blocks": 4,
+    },
+    {
+        "id": "edit_one_slide_by_the_tool_keeps_the_deck",
+        "family": "edit",
+        "lang": "en",
+        "level": "hirondelle",
+        "base": ("deck", DECK),
+        "user": "add a slide about the project team",
+        "gens": [
+            (
+                "With the tool.",
+                call(
+                    "make_slides",
+                    title="Team",
+                    slides=[
+                        {
+                            "title": "The project team",
+                            "bullets": ["A part-time project lead", "Two support advisers trained in February"],
+                        }
+                    ],
+                ),
+            ),
+            ("Done.", "The team slide is added."),
+        ],
+        "must": [r"Two support advisers", r"Support en 4 h", r"Mars : lancement"],
         "same_aid": True,
         "blocks": 4,
     },
