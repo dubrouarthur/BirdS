@@ -8,7 +8,7 @@ the answer and of the files), and before the final answer reminds the model ONCE
 cannot be done is reported plainly (« partiellement fait : mail manque »), never claimed.
 
 Only deliverables named with a verb of making or an indefinite article count (« prépare un mail », « et un
-tablesur »): « résume ce mail » or « d'après le tableau » name an input, not a deliverable. Two kinds are enforced
+tableur »): « résume ce mail » or « d'après le tableau » name an input, not a deliverable. Two kinds are enforced
 even alone, because answering without them is answering before the result: reading an attached document, and an
 explicit search ask (« cherche … » as an imperative, « sur internet », « fais une recherche »; never « je
 cherche à comprendre » or « je recherche un stagiaire »). Any other plan is used only when it has two items or
@@ -476,7 +476,7 @@ def _rows(text: str) -> list[str]:
     out = []
     for line in (text or "").splitlines():
         if re.match(r"^\s*\|.*\|\s*$", line) and not _SEP.match(line):
-            out.append("|".join(" ".join(c.split()).lower() for c in line.strip().strip("|").split("|")))
+            out.append("|".join(" ".join(" ".join(c.split()).lower() for c in line.strip().strip("|").split("|")))
     return out
 
 
