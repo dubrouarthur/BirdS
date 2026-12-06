@@ -34,22 +34,26 @@ de `history.py`, prudent).
 | Niveau     | Réflexion (jetons) | Contexte nécessaire | Sortie au pire | Débit minimal (240 s) |
 | ---------- | ------------------ | ------------------- | -------------- | --------------------- |
 | Colibri    | 0                  | 6 387               | 1 536          | 6,4 jetons/s          |
-| Hirondelle | 689                | 7 076               | 2 225          | 9,3 jetons/s          |
-| Faucon     | 1 731              | 9 654               | 4 803          | 20,0 jetons/s         |
-| Chouette   | 3 814              | 11 737              | 6 886          | 28,7 jetons/s         |
-| Albatros   | 5 064              | 12 987              | 8 136          | 33,9 jetons/s         |
+| Hirondelle | 1 064              | 7 451               | 2 600          | 10,8 jetons/s         |
+| Faucon     | 2 148              | 10 071              | 5 220          | 21,8 jetons/s         |
+| Chouette   | 4 064              | 11 987              | 7 136          | 29,7 jetons/s         |
+| Albatros   | 5 898              | 13 821              | 8 970          | 37,4 jetons/s         |
+
+Table recalculée le 06/12/2026 (budgets de réflexion relevés, auto-vérification : docs/HARNESS.md § 26). Hirondelle
+relit sa réponse une fois quand le contexte le permet : sur un serveur qui tient Hirondelle mais pas Faucon
+(8 192), elle garde sa réflexion et ne relit pas (`reflexion.lean`), donc sa ligne ne compte pas de brouillon renvoyé.
 
 **Mode Agent** (équipe) : Albatros permis, plus le contexte du plus long rédacteur (invite 1 600 + sources d'une tâche
 longue `LONG_TOTAL_CAP` 20 000 car. = 5 715 + résumé de la conversation `HISTORY_CAP` 2 000 car. = 572 + une version
 avec réflexion `DRAFT_TOKENS` 1 500 + `DRAFT_THINK_TOKENS` 800 = **10 187 jetons**), et un débit **mesuré** d'au moins
-2 300 jetons / (`DRAFTS_END_S` 190 − `BRIEF_S` 90) = **23 jetons/s** (Albatros en exige déjà 33,9). Tant que le débit
+2 300 jetons / (`DRAFTS_END_S` 190 − `BRIEF_S` 90) = **23 jetons/s** (Albatros en exige déjà 37,4). Tant que le débit
 n'est pas mesuré, l'équipe attend.
 
 Colibri reste toujours permis (le plancher : `llm.py` borne `max_tokens` au contexte) ; « Auto » toujours proposé.
 
 ## Les seuils qui en sortent
 
-| Contexte du serveur                         | Niveaux permis (débit ≥ 34 jetons/s) | Mode Agent          |
+| Contexte du serveur                         | Niveaux permis (débit ≥ 38 jetons/s) | Mode Agent          |
 | ------------------------------------------- | ------------------------------------ | ------------------- |
 | 4 096 (installeur, mode minimal)            | Auto, Colibri                        | non                 |
 | 8 192 (FP8 sur 8 Go, llama.cpp `-c 8192`)   | Auto, Colibri, Hirondelle            | non                 |
@@ -58,7 +62,7 @@ Colibri reste toujours permis (le plancher : `llm.py` borne `max_tokens` au cont
 
 Le débit retire à son tour : 30 jetons/s → sans Albatros ; 22 → Colibri, Hirondelle, Faucon ; 12 (processeur seul) →
 Colibri, Hirondelle. Écart avec la proposition de départ (< 6 k : Colibri, Hirondelle ; ≥ 32 k pour Albatros) : les
-budgets du code donnent 7 076 jetons à Hirondelle (au-dessus de 4 096 et de 6 k) et 12 987 à Albatros (16 k suffit si
+budgets du code donnent 7 451 jetons à Hirondelle (au-dessus de 4 096 et de 6 k) et 13 821 à Albatros (16 k suffit si
 le débit suit) ; on garde les chiffres calculés.
 
 ## Ce que le serveur applique (source de vérité)

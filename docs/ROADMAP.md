@@ -31,6 +31,10 @@ Objectif : le niveau d'OpenAI dans les usages de bureau, porté par un petit mod
    quand la réflexion tourne en rond ; mesuré avant / après sur un jeu fixe.
    **Fusionné le 28/11/2026** (`reflexion`, docs/HARNESS.md, section 16) ; reste : relancer `reflexion_eval` en réel
    (pourcentages, demandes à plusieurs questions) quand l'endpoint reprend.
+   **06/12/2026** : Bird se relit avant de répondre (auto-vérification par le modèle dès Hirondelle, recherche
+   relancée au lieu d'un abandon, réponses coupées continuées, trame de raisonnement, relecture des présentations,
+   modifications jugées, plus de second document) : docs/HARNESS.md § 26, 25 scénarios fixes 8/25 → 25/25 hors ligne ;
+   reste : la mesure en réel (latence de la relecture, faux `revise`) et le fine-tuning de la tâche `selfcheck`.
    Niveaux de réflexion illustrés par des oiseaux (icônes SVG maison, petite animation de vol, clair/sombre) :
    - **Colibri** · Instantané : pas de réflexion, réponse immédiate (questions simples, reformulations) ;
    - **Hirondelle** · Rapide : réflexion courte (mails, résumés, la plupart des tâches) ;

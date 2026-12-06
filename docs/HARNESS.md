@@ -899,13 +899,17 @@ Code : `birds/harness/reflexion.py` (branché dans `agent.py`), `birds/web/stati
 `scripts/reflexion_eval.py` · cas : `scripts/router_data.py` (`REFLEXION_LEVELS`, `REFLEXION_CALC`) · exemples
 d'entraînement : `scripts/build_tools_mix.py` (tâche `reflexion`).
 
-| Oiseau                    | Réflexion | Budget (caractères ; jetons ajoutés à `max_tokens`) | Vérification | Relecture                                                                            |
-| ------------------------- | --------- | --------------------------------------------------- | ------------ | ------------------------------------------------------------------------------------ |
-| **Colibri** · Instantané  | non       | 0                                                   | non          | non                                                                                  |
-| **Hirondelle** · Rapide   | oui       | 1 500 (≈ 690)                                       | non          | non                                                                                  |
-| **Faucon** · Précis       | oui       | 4 000 (≈ 1 730)                                     | 1 tour       | non                                                                                  |
-| **Chouette** · Approfondi | oui       | 9 000 (≈ 3 820)                                     | 2 tours      | oui                                                                                  |
-| **Albatros** · Endurance  | oui       | 12 000 (≈ 5 070)                                    | 2 tours      | oui, et l'équipe du Mode Agent quand la demande en est une (`crew.decide` en « on ») |
+| Oiseau                    | Budget de réflexion (caractères ; jetons) | Vérification (code) | Auto-vérification (modèle) | Trame de raisonnement | Relecture après coupure |
+| ------------------------- | ----------------------------------------- | ------------------- | -------------------------- | --------------------- | ----------------------- |
+| **Colibri** · Instantané  | 0                                         | non                 | non                        | non                   | oui                     |
+| **Hirondelle** · Rapide   | 2 400 (≈ 1 060)                           | 1 tour              | 1 tour                     | non                   | oui                     |
+| **Faucon** · Précis       | 5 000 (≈ 2 150)                           | 2 tours             | 2 tours                    | oui                   | oui                     |
+| **Chouette** · Approfondi | 9 600 (≈ 4 060)                           | 2 tours             | 3 tours                    | oui                   | oui                     |
+| **Albatros** · Endurance  | 14 000 (≈ 5 900)                          | 3 tours             | 3 tours                    | oui                   | oui, et l'équipe du Mode Agent quand la demande en est une |
+
+Tableau à jour du 06/12/2026 (§ 26 : auto-vérification par le modèle, trame, plancher d'Auto, réponse coupée
+reprise). Les paragraphes ci-dessous décrivent le socle du 28/11 ; là où ils disent « Faucon et au-delà » pour la
+vérification ou « Relecture (Chouette, Albatros) », le § 26 fait foi.
 
 **Ce que l'endpoint permet (mesuré le 28/11/2026, vLLM, Bird S 4B).** La réflexion passe par le gabarit
 (`<think>` ouvert dans l'invite) ; aucun budget de jetons de réflexion côté serveur n'est utilisé : le budget est
@@ -1763,4 +1767,89 @@ Mesures, détail dans `docs/measures/compile-table-2026-12-04.md` :
 .venv/bin/python scripts/bench_compile.py
 .venv/bin/python scripts/compile_live.py --json out/compile_live.json [--team]   # point d'accès réel
 node scripts/compile_ui_smoke.js                                                # serveur --demo
+```
+
+## 26. Bird se relit avant de répondre : auto-vérification, raisonnement tenu, réponses jamais coupées (06/12/2026)
+
+Code : `birds/harness/selfcheck.py` (nouveau), `reflexion.py`, `agent.py`, `persist.py`, `canvas/progressive.py`,
+`web/canvas_web.py` · tests : `tests/test_reflexion.py`, `tests/test_canvas_edit_check.py`,
+`tests/test_canvas_progressive.py`, `tests/test_reasoning_scenarios.py` · scénarios : `scripts/reasoning_data.py`,
+`scripts/reasoning_scenarios.py` · entraînement : `build_tools_mix.py` (tâche `selfcheck`).
+
+**L'audit (ce qui s'arrêtait trop tôt).** (1) La vérification avant réponse n'était que du code : calculs refaits et
+recouvrement de mots, à partir de Faucon ; Hirondelle (la plupart des demandes) et Colibri ne vérifiaient rien, et une
+réponse qui couvrait un point sur trois, promettait « je vais chercher » ou concluait « je n'ai pas trouvé » partait
+telle quelle. (2) Le budget de réflexion ne mordait jamais : Bird réfléchit 150 à 520 caractères de lui-même, puis
+répond. (3) Une réponse coupée par `max_tokens` était livrée coupée ; une réflexion coupée par la longueur donnait une
+réponse vide. (4) Auto pouvait choisir Colibri pour une vraie question. (5) Canevas : aucune relecture du plan par
+diapositive, une diapositive coupée restait coupée, une modification à moitié appliquée était annoncée comme faite,
+les reprises tournaient sans niveau de réflexion, et une modification à laquelle le modèle répondait par l'outil de
+fichiers créait un **second document**.
+
+**Auto-vérification par le modèle** (`selfcheck.judge`). Après le brouillon, un appel court en sortie structurée
+(≤ 220 jetons, température 0, schéma `{"verdict": ok | revise, "issues": [...], "action": none | rewrite | search}`
+validé par `selfcheck.parse`, invite statique en préfixe pour le cache) relit la réponse contre la demande et contre
+ce que les outils ont rendu : demande entièrement couverte ? rien d'annoncé sans être fait ? un abandon alors qu'une
+recherche reste possible ? Le modèle juge ; le code ne fait que valider le format. `revise` → **un** rappel qui cite
+les défauts, et le modèle réécrit ; `search` rouvre les outils web retirés et Bird cherche encore au lieu de dire
+« je n'ai pas trouvé ». 1 tour en Hirondelle, 2 en Faucon, 3 en Chouette et Albatros ; un tour qui ne trouve rien de
+neuf s'arrête (`Critic.stalled`) ; une réécriture plus pauvre que le brouillon est refusée (`selfcheck.keeps`).
+Ouverture garantie : endpoint sans sorties structurées, verdict illisible, moins de 25 s restantes, appel de plus de
+8 s → le brouillon part, jamais d'erreur. Le champ `answer.reflexion` porte `critic` (tours, défauts trouvés, recherche
+relancée) ; l'état « Bird vérifie et complète sa réponse… » s'affiche pendant le tour.
+
+**Raisonnement tenu.** Budgets relevés (tableau du § 16). **Trame** (Faucon et au-delà) : la réflexion s'ouvre sur
+une amorce écrite par le harnais (« Je prends le temps de raisonner avant de répondre, étape par étape. 1. Ce qui
+est demandé exactement, point par point : » ; après un résultat d'outil, ce que les résultats établissent et ce qui
+manque encore ; après un rappel, ce qui n'allait pas et comment le corriger : `reflexion.SCAFFOLD`) ; c'est le modèle qui raisonne, l'amorce l'empêche de sauter à la réponse. `BIRD_THINK_SCAFFOLD=off` la
+retire (bras « avant » d'une mesure). **Plancher d'Auto** : une vraie question n'est plus traitée en Colibri (Auto
+remonte à Hirondelle, sauf salutation ou remerciement ; le choix explicite de Colibri reste respecté).
+**Réponse coupée** : une réponse arrêtée par `max_tokens` est continuée là où elle s'arrête (jusqu'à 3 reprises,
+`_continue_cut`, arrêt sur répétition) ; une réflexion coupée par la longueur est fermée proprement et Bird répond.
+`max_steps` 6 → 10 ; l'échelle de persévérance après un abandon : 5 barreaux, 3 tours, 45 s, 5 recherches.
+
+**Canevas.** Création et modification en Faucon au moins, reprises comprises. Pipeline progressif : une diapositive
+ou section coupée ou vide est réécrite une fois ; avant la vérification du code, une **relecture** par le modèle
+(sortie structurée : numéros des diapositives faibles et le défaut de chacune, 3 au plus) fait réécrire ce qui est
+creux, une réécriture plus pauvre est refusée. Modification : la version appliquée est jugée par le modèle contre la
+demande (`selfcheck.judge_edit` : avant, changement, après, opérations refusées) et reprise une fois si elle ne fait
+pas ce qui était demandé. Et un document ou une présentation que le modèle recrée par l'outil de fichiers alors qu'un
+livrable du même type est ouvert devient la **version suivante du livrable ouvert** (`_edit_of_open`), jamais un
+second document.
+
+**Mesure avant / après** (`scripts/reasoning_scenarios.py`, 25 scénarios fixes FR/EN : démarches, fiscalité, santé,
+droit, voyage, code, cuisine, calculs, comparaisons, histoire, documents, présentations, modifications).
+**Ce que la mesure dit et ne dit pas** : c'est une mesure du harnais, hors ligne, avec un modèle simulé qui rend à
+chaque scénario le brouillon insuffisant écrit dans le scénario, puis la bonne suite seulement si le harnais la lui
+demande ; les verdicts de relecture y sont écrits d'avance. Elle prouve que le harnais ne laisse plus passer ces
+brouillons ; elle ne mesure pas la qualité du jugement de Bird ni la latence. « Avant » = ee59c6b, même script.
+
+| famille                                   | avant | après |
+| ----------------------------------------- | ----- | ----- |
+| réponse incomplète (points oubliés)       | 0/6   | 6/6   |
+| réponse superficielle                     | 0/1   | 1/1   |
+| promesse sans action                      | 0/1   | 1/1   |
+| calcul à corriger (Hirondelle)            | 0/2   | 2/2   |
+| réponse ou réflexion coupée               | 1/3   | 3/3   |
+| abandon « je n'ai pas trouvé »            | 1/2   | 2/2   |
+| garde (bonne réponse : aucun tour de plus) | 6/6   | 6/6   |
+| modification d'un livrable                | 0/2   | 2/2   |
+| document / présentation (pipeline)        | 0/2   | 2/2   |
+| **total**                                 | 8/25  | 25/25 |
+
+Résumés : `docs/measures/reasoning-scenarios-2026-12-06-{before,after}.json`. Générations sur le jeu : 50 avant, 72 après (25 appels de relecture). Banc des déclenchements : 18 710 / 18 710
+(inchangé). Coût attendu : un appel court par réponse à partir d'Hirondelle (aucun en Colibri), une génération de plus
+seulement quand le verdict est `revise`. **À mesurer en réel** dès que l'endpoint est joignable (il ne l'était pas le
+06/12) : `scripts/reasoning_scenarios.py --base-url … --model …` (les 19 scénarios de conversation), `reflexion_eval.py`,
+la latence ajoutée (p50 de l'appel de relecture), le taux de `revise` à tort sur les réponses déjà bonnes, l'effet de
+la trame à température 0.
+
+**Entraînement.** Tâche `selfcheck` de `build_tools_mix.py` : l'invite exacte de `selfcheck.messages` et le verdict
+JSON comme seul tour à apprendre, 18 gabarits FR/EN (ok, revise + rewrite, revise + search) ; les demandes des
+scénarios d'évaluation n'entrent jamais en train (`test_selfcheck_records_teach_the_verdict_on_the_exact_prompt`).
+
+```
+.venv/bin/python -m pytest -q tests/test_reasoning_scenarios.py tests/test_reflexion.py tests/test_canvas_edit_check.py
+.venv/bin/python scripts/reasoning_scenarios.py --out out/reasoning.json
+.venv/bin/python scripts/reasoning_scenarios.py --base-url http://… --model … --out out/reasoning_live.json
 ```

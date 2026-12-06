@@ -2409,6 +2409,13 @@ def build(n: int = 6000, seed: int = 0, heldout_share: float = 0.12) -> dict:
         st[split]["records"] += len(rx[split])
         st[split]["fr"] += sum(r["lang"] == "fr" for r in rx[split])
     st["held_out_templates"] = sorted(set(st["held_out_templates"]) | set(rx["held"]))
+    sc = selfcheck_records(seed)  # Auto-vérification: the draft re-read before sending (task « selfcheck »)
+    for split in ("train", "eval"):
+        out[split] += sc[split]
+        st[split]["selfcheck"] = len(sc[split])
+        st[split]["records"] += len(sc[split])
+        st[split]["fr"] += sum(r["lang"] == "fr" for r in sc[split])
+    st["held_out_templates"] = sorted(set(st["held_out_templates"]) | set(sc["held"]))
     ns = nextsteps_records(seed)  # next steps under an answer (task « nextsteps »)
     for split in ("train", "eval"):
         out[split] += ns[split]
@@ -3176,6 +3183,132 @@ def reflexion_records(seed: int = 0, heldout_share: float = 0.12) -> dict:
                     out[split].append({"id": f"{SOURCE}-{split}-x{len(out[split]):06d}", "source": SOURCE,
                                        "license": LICENSE, "lang": lang, "task": "reflexion", "thinking": False,
                                        "messages": msgs, "template": tid})  # fmt: skip
+    return out
+
+
+# ---------------------------------------------------------------- Auto-vérification: the draft re-read before sending
+# (birds/harness/selfcheck.py). The exact prompt (selfcheck.messages) and the verdict as the one assistant turn:
+# « ok » for a draft that satisfies the request (a short answer to a simple question, a clarifying question, a
+# justified refusal included), « revise » with each defect named, « search » when the draft gives up after one weak
+# search. The requests of scripts/reasoning_data.py (the evaluation scenarios) never reach train.
+# (template id, lang, request, draft, issues ([] = ok), action, what the turn did)
+SC_TEMPLATES = [
+    ("sc_parts_missing", "fr", "Donne les avantages et les inconvénients de {projet}.",
+     "Les avantages de {projet} : {plus}.", ["Les inconvénients demandés ne sont pas traités."], "rewrite", ""),
+    ("sc_parts_ok", "fr", "Donne les avantages et les inconvénients de {projet}.",
+     "**Avantages** : {plus}.\n\n**Inconvénients** : {moins}.", [], "rewrite", ""),
+    ("sc_reco_missing", "fr", "Compare {a} et {b}, puis dis-moi lequel choisir pour {usage}.",
+     "{a} est plus simple à prendre en main ; {b} offre plus de réglages et demande plus de temps.",
+     ["Aucune recommandation n'est donnée pour {usage}."], "rewrite", ""),
+    ("sc_reco_ok", "fr", "Compare {a} et {b}, puis dis-moi lequel choisir pour {usage}.",
+     "{a} est plus simple à prendre en main ; {b} offre plus de réglages. Pour {usage}, choisissez {a} : vous "
+     "serez opérationnel plus vite.", [], "rewrite", ""),
+    ("sc_cut", "fr", "Explique {notion} en trois points.",
+     "1. {p1}.\n2. {p2}.\n3. Enfin, il faut aussi tenir compte de",
+     ["Le troisième point s'arrête au milieu d'une phrase : termine-le."], "rewrite", ""),
+    ("sc_promise", "fr", "Prépare {livrable} pour {usage}.",
+     "Très bien. Je vais structurer cela en trois parties, en commençant par le contexte.",
+     ["Le brouillon annonce le travail sans le faire : écris {livrable}."], "rewrite", ""),
+    ("sc_shallow", "fr", "Explique en détail {notion} et ses conséquences pour une petite entreprise.",
+     "{p1}.", ["La réponse tient en une phrase : développe {notion}.",
+               "Les conséquences pour une petite entreprise ne sont pas traitées."], "rewrite", ""),
+    ("sc_short_ok", "fr", "Quelle est la capitale {de_pays} ?", "La capitale {de_pays} est {capitale}.", [],
+     "rewrite", ""),
+    ("sc_question_ok", "fr", "Rédige la réponse au client.",
+     "De quel client et de quel message s'agit-il ? Collez-le ici et je rédige la réponse.", [], "rewrite", ""),
+    ("sc_giveup_search", "fr", "{question_web}", "Je n'ai pas trouvé cette information dans les résultats.",
+     ["Le brouillon abandonne après une seule recherche : cherche encore avec d'autres mots."], "search",
+     "- web_search({{\"query\": \"{requete}\"}}) → 1. {titre} — page générale, sans le détail demandé"),
+    ("sc_found_ok", "fr", "{question_web}", "{reponse_web} [1].", [], "rewrite",
+     "- web_search({{\"query\": \"{requete}\"}}) → 1. {titre} — {reponse_web}"),
+    ("sc_contradiction", "fr", "{question_web}", "{reponse_fausse} [1].",
+     ["Le brouillon contredit le résultat de la recherche : reprends ce que dit la source."], "rewrite",
+     "- web_search({{\"query\": \"{requete}\"}}) → 1. {titre} — {reponse_web}"),
+    ("sc_parts_missing_en", "en", "Give me the pros and cons of {projet_en}.",
+     "The pros of {projet_en}: {plus_en}.", ["The cons that were asked for are not covered."], "rewrite", ""),
+    ("sc_parts_ok_en", "en", "Give me the pros and cons of {projet_en}.",
+     "**Pros**: {plus_en}.\n\n**Cons**: {moins_en}.", [], "rewrite", ""),
+    ("sc_cut_en", "en", "Explain {notion_en} in three points.",
+     "1. {p1_en}.\n2. {p2_en}.\n3. Finally, you should also keep in mind that the",
+     ["The third point stops in the middle of a sentence: finish it."], "rewrite", ""),
+    ("sc_promise_en", "en", "Prepare {livrable_en} for {usage_en}.",
+     "Sure. I will structure it in three parts, starting with the context.",
+     ["The draft announces the work without doing it: write {livrable_en}."], "rewrite", ""),
+    ("sc_giveup_search_en", "en", "{question_web_en}", "I could not find this in the results.",
+     ["The draft gives up after a single search: search again with other words."], "search",
+     "- web_search({{\"query\": \"{requete_en}\"}}) → 1. {titre_en} — a general page, without the detail asked"),
+    ("sc_short_ok_en", "en", "What is the capital of {country}?", "The capital of {country} is {capital_en}.", [],
+     "rewrite", ""),
+]
+SC_SLOTS = [  # coherent sets: one is drawn whole for a record
+    {"projet": "le passage à la semaine de quatre jours", "plus": "moins de fatigue, une meilleure attractivité",
+     "moins": "des journées plus denses, une organisation à revoir avec les clients", "a": "un tableur",
+     "b": "un logiciel de gestion de projet", "usage": "une équipe de cinq personnes", "notion": "le besoin en fonds "
+     "de roulement", "p1": "C'est l'argent immobilisé entre ce que l'on paie et ce que l'on encaisse",
+     "p2": "Il augmente quand les clients paient tard", "livrable": "un plan de réunion", "de_pays": "du Portugal",
+     "capitale": "Lisbonne", "question_web": "Quelle est la hauteur du viaduc de Millau ?",
+     "requete": "viaduc de Millau", "titre": "Viaduc de Millau", "reponse_web": "Le viaduc de Millau culmine à "
+     "343 mètres", "reponse_fausse": "Le viaduc de Millau culmine à 243 mètres",
+     "projet_en": "a four-day week", "plus_en": "less fatigue, easier hiring", "moins_en": "denser days, client "
+     "coverage to rethink", "notion_en": "working capital", "p1_en": "It is the cash tied up between paying and "
+     "being paid", "p2_en": "It grows when customers pay late", "livrable_en": "a meeting agenda",
+     "usage_en": "a team of five", "question_web_en": "How tall is the Millau Viaduct?",
+     "requete_en": "Millau Viaduct", "titre_en": "Millau Viaduct", "country": "Portugal", "capital_en": "Lisbon"},
+    {"projet": "l'ouverture d'une boutique en ligne", "plus": "des ventes à toute heure, une clientèle plus large",
+     "moins": "la logistique des retours, la concurrence sur les prix", "a": "une newsletter",
+     "b": "une campagne sur les réseaux sociaux", "usage": "un commerce de quartier", "notion": "l'amortissement",
+     "p1": "Il répartit le coût d'un équipement sur sa durée d'usage", "p2": "Il réduit le résultat imposable chaque "
+     "année", "livrable": "un programme de formation", "de_pays": "du Canada", "capitale": "Ottawa",
+     "question_web": "En quelle année le pont de Normandie a-t-il été inauguré ?", "requete": "pont de Normandie",
+     "titre": "Pont de Normandie", "reponse_web": "Le pont de Normandie a été inauguré en 1995",
+     "reponse_fausse": "Le pont de Normandie a été inauguré en 1988",
+     "projet_en": "opening an online shop", "plus_en": "sales around the clock, a wider audience",
+     "moins_en": "returns to handle, price competition", "notion_en": "depreciation", "p1_en": "It spreads the cost "
+     "of equipment over its useful life", "p2_en": "It lowers taxable profit every year",
+     "livrable_en": "a training outline", "usage_en": "a neighbourhood shop",
+     "question_web_en": "In which year did the Normandy Bridge open?", "requete_en": "Normandy Bridge",
+     "titre_en": "Pont de Normandie", "country": "Canada", "capital_en": "Ottawa"},
+    {"projet": "le recours à un alternant", "plus": "un coût maîtrisé, un regard neuf sur les méthodes",
+     "moins": "du temps de tutorat, une présence à mi-temps", "a": "une visioconférence",
+     "b": "une réunion sur place", "usage": "un point hebdomadaire", "notion": "le seuil de rentabilité",
+     "p1": "C'est le chiffre d'affaires à partir duquel l'activité couvre ses charges",
+     "p2": "Il baisse quand les charges fixes diminuent", "livrable": "une check-list d'accueil",
+     "de_pays": "de la Norvège", "capitale": "Oslo", "question_web": "Combien de marches compte la tour Eiffel ?",
+     "requete": "tour Eiffel", "titre": "Tour Eiffel", "reponse_web": "La tour Eiffel compte 1 665 marches jusqu'au "
+     "sommet", "reponse_fausse": "La tour Eiffel compte 965 marches jusqu'au sommet",
+     "projet_en": "hiring an apprentice", "plus_en": "a contained cost, a fresh look at our methods",
+     "moins_en": "mentoring time, part-time presence", "notion_en": "the break-even point",
+     "p1_en": "It is the revenue from which the business covers its costs", "p2_en": "It falls when fixed costs go "
+     "down", "livrable_en": "an onboarding checklist", "usage_en": "a weekly check-in",
+     "question_web_en": "How many steps does the Eiffel Tower have?", "requete_en": "Eiffel Tower",
+     "titre_en": "Eiffel Tower", "country": "Norway", "capital_en": "Oslo"},
+]  # fmt: skip
+
+
+def selfcheck_records(seed: int = 0, heldout_share: float = 0.12) -> dict:
+    """{"train": […], "eval": […], "held": [template ids]}: one record per template and slot set, templates held out
+    whole like the router's."""
+    import reasoning_data as RD
+
+    from birds.harness import selfcheck as SC
+
+    banned = {R.fold(sc["user"]) for sc in RD.CHAT}
+    held = {t for t, *_ in SC_TEMPLATES if int(hashlib.sha1(f"{seed}{t}".encode()).hexdigest(), 16) % 1000
+            < heldout_share * 1000 * 2}  # fmt: skip
+    out = {"train": [], "eval": [], "held": sorted(held)}
+    for tid, lang, request, draft, issues, action, did in SC_TEMPLATES:
+        for slots in SC_SLOTS:
+            req, d = request.format(**slots), draft.format(**slots)
+            if R.fold(req) in banned:
+                continue
+            verdict = {"verdict": "revise" if issues else "ok", "issues": [i.format(**slots) for i in issues],
+                       "action": action if issues else "rewrite"}  # fmt: skip
+            split = "eval" if tid in held else "train"
+            msgs = SC.messages(req, d, did.format(**slots), lang) + [
+                {"role": "assistant", "content": json.dumps(verdict, ensure_ascii=False, separators=(",", ":"))}]
+            out[split].append({"id": f"{SOURCE}-{split}-s{len(out[split]):06d}", "source": SOURCE, "license": LICENSE,
+                               "lang": lang, "task": "selfcheck", "thinking": False, "messages": msgs,
+                               "template": tid})  # fmt: skip
     return out
 
 

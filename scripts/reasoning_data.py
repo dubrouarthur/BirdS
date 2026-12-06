@@ -1,0 +1,636 @@
+"""Conversation scenarios for the reasoning harness (scripts/reasoning_scenarios.py): what a small model gets wrong
+when it stops too early, on every kind of subject, and what the answer must hold once the harness has done its work.
+
+Each scenario scripts the model the way the failure was seen: a first draft with the flaw (a part of the request
+left out, an answer cut by the length limit, a give-up after one weak search, a wrong calculation, work announced
+and not done, an edit that does only part of the ask, a second document made for an edit), then what the model
+writes when it is sent back. ``critic`` / ``edit`` / ``review`` are the verdicts of the model's own short self-check
+calls, in order (none left: « ok »). The offline run measures the harness (does the flawed draft still reach the
+user?), never the model: accuracy on the real endpoint is the ``--base-url`` run of the same scenarios, scored on
+the same ``must`` / ``must_not`` patterns.
+
+Fields: id, family, lang, user, level (what the model's « Auto » call answers), history, gens [(reasoning, answer)
+| answer], cut (indexes of generations the length limit cuts), critic, search {keyword: [results]}, must, must_not,
+max_gens (a scenario that must not cost a generation more), kind ("chat" | "canvas" | "pipeline").
+"""
+
+from __future__ import annotations
+
+import json
+
+
+def revise(*issues: str, action: str = "rewrite") -> str:
+    return json.dumps({"verdict": "revise", "issues": list(issues), "action": action}, ensure_ascii=False)
+
+
+def call(name: str, **args) -> str:
+    params = "".join(f"<parameter={k}>\n{v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)}\n</parameter>\n"
+                     for k, v in args.items())  # fmt: skip
+    return f"<tool_call>\n<function={name}>\n{params}</function>\n</tool_call>"
+
+
+CHAT = [
+    # ---------------------------------------------------------------- a part of the request left out
+    {
+        "id": "hr_remote_work",
+        "family": "incomplete",
+        "lang": "fr",
+        "level": "hirondelle",
+        "user": "Donne les avantages et les inconvénients du télétravail, puis une recommandation pour une PME de 30 personnes.",
+        "gens": [
+            (
+                "Le télétravail a des avantages.",
+                "Le télétravail réduit les trajets, élargit le recrutement et "
+                "améliore la concentration sur les tâches de fond.",
+            ),
+            (
+                "Il manquait les inconvénients et la recommandation.",
+                "**Avantages** : moins de trajets, recrutement "
+                "élargi, meilleure concentration.\n\n**Inconvénients** : isolement, intégration plus lente des "
+                "nouveaux, coordination plus coûteuse.\n\n**Recommandation pour une PME de 30 personnes** : deux jours "
+                "fixes sur site, communs à toute l'équipe, et un point d'équipe hebdomadaire.",
+            ),
+        ],
+        "critic": [
+            revise(
+                "Les inconvénients demandés ne sont pas traités.",
+                "Aucune recommandation pour une PME de 30 personnes n'est donnée.",
+            )
+        ],
+        "must": [r"inconv[ée]nients", r"recommandation", r"30 personnes"],
+    },
+    {
+        "id": "cooking_ratatouille",
+        "family": "incomplete",
+        "lang": "en",
+        "level": "hirondelle",
+        "user": "Give me a recipe for ratatouille, tell me the total cooking time, and suggest a wine to serve with it.",
+        "gens": [
+            (
+                "A recipe.",
+                "Slice aubergines, courgettes, peppers and tomatoes. Soften onions and garlic in olive "
+                "oil, add the vegetables with thyme, and let everything stew gently, stirring now and then.",
+            ),
+            (
+                "Add time and wine.",
+                "Slice aubergines, courgettes, peppers and tomatoes. Soften onions and garlic in "
+                "olive oil, add the vegetables with thyme and stew gently.\n\n**Total cooking time**: about 55 minutes "
+                "(10 to soften, 45 to stew).\n\n**Wine**: a chilled Provence rosé, or a light Côtes-du-Rhône red.",
+            ),
+        ],
+        "critic": [revise("The total cooking time is not given.", "No wine is suggested.")],
+        "must": [r"\b55 minutes\b", r"ros[ée]|C[oô]tes-du-Rh[oô]ne"],
+    },
+    {
+        "id": "cars_compare",
+        "family": "incomplete",
+        "lang": "en",
+        "level": "hirondelle",
+        "user": "Compare electric and petrol cars on three things: purchase price, running cost, and range.",
+        "gens": [
+            (
+                "Compare.",
+                "Electric cars cost more to buy but far less to run: electricity per kilometre is cheaper "
+                "than petrol and servicing is lighter.",
+            ),
+            (
+                "Range was missing.",
+                "**Purchase price**: electric cars cost more to buy.\n**Running cost**: electric "
+                "is cheaper per kilometre, with lighter servicing.\n**Range**: a petrol car covers 600 to 900 km on a "
+                "tank and refuels in minutes; most electric cars cover 300 to 500 km and need 20 to 40 minutes on a "
+                "fast charger.",
+            ),
+        ],
+        "critic": [revise("Range, the third point asked, is not compared.")],
+        "must": [r"\brange\b", r"\b300 to 500 km\b"],
+    },
+    {
+        "id": "health_iron",
+        "family": "incomplete",
+        "lang": "fr",
+        "level": "hirondelle",
+        "user": "Quels sont les symptômes d'une carence en fer, quels aliments en apportent, et quand faut-il consulter ?",
+        "gens": [
+            (
+                "Symptômes.",
+                "Une carence en fer se manifeste par une fatigue persistante, une pâleur, un "
+                "essoufflement à l'effort et parfois des ongles cassants.",
+            ),
+            (
+                "J'ajoute les aliments et le moment de consulter.",
+                "**Symptômes** : fatigue persistante, pâleur, "
+                "essoufflement à l'effort, ongles cassants.\n\n**Aliments** : boudin noir, viandes rouges, lentilles, "
+                "pois chiches, épinards (avec de la vitamine C pour mieux l'absorber).\n\n**Quand consulter** : si la "
+                "fatigue dure plus de deux à trois semaines, en cas de règles abondantes, de grossesse ou "
+                "d'essoufflement inhabituel ; seul un bilan sanguin confirme la carence.",
+            ),
+        ],
+        "critic": [
+            revise("Les aliments riches en fer ne sont pas donnés.", "Le moment de consulter n'est pas indiqué.")
+        ],
+        "must": [r"lentilles", r"consulter", r"bilan sanguin"],
+    },
+    {
+        "id": "vat_followup",
+        "family": "incomplete",
+        "lang": "fr",
+        "level": "hirondelle",
+        "history": [
+            {"role": "user", "content": "Explique-moi la TVA en deux phrases."},
+            {
+                "role": "assistant",
+                "content": "La TVA est un impôt sur la consommation, collecté par les "
+                "entreprises pour l'État. L'entreprise facture la TVA à ses clients et déduit celle qu'elle a payée.",
+            },
+        ],
+        "user": "Et pour une micro-entreprise, il existe une franchise ? Que se passe-t-il si je dépasse le seuil ?",
+        "gens": [
+            (
+                "La franchise.",
+                "Oui : la franchise en base dispense une micro-entreprise de facturer la TVA tant que "
+                "son chiffre d'affaires reste sous le seuil fixé par l'administration.",
+            ),
+            (
+                "Et le dépassement.",
+                "Oui : la franchise en base dispense une micro-entreprise de facturer la TVA tant "
+                "que son chiffre d'affaires reste sous le seuil fixé par l'administration.\n\nEn cas de dépassement, "
+                "vous devenez redevable de la TVA : vous la facturez à vos clients, vous la déclarez, et vous pouvez "
+                "déduire celle de vos achats. Vérifiez le seuil en vigueur sur impots.gouv.fr, il est révisé "
+                "régulièrement.",
+            ),
+        ],
+        "critic": [revise("La seconde question (ce qui se passe en cas de dépassement du seuil) n'est pas traitée.")],
+        "must": [r"d[ée]passement", r"redevable"],
+    },
+    {
+        "id": "sky_two_questions",
+        "family": "incomplete",
+        "lang": "en",
+        "level": "colibri",
+        "user": "Why is the sky blue? And why are sunsets red?",
+        "gens": [
+            (
+                "Rayleigh.",
+                "The sky is blue because air molecules scatter short blue wavelengths of sunlight far "
+                "more than long red ones (Rayleigh scattering).",
+            ),
+            (
+                "Sunsets too.",
+                "The sky is blue because air molecules scatter short blue wavelengths of sunlight far "
+                "more than long red ones (Rayleigh scattering).\n\nSunsets are red because the light then crosses much "
+                "more atmosphere: most of the blue has been scattered away on the path, and what reaches you is the "
+                "remaining orange and red.",
+            ),
+        ],
+        "critic": [revise("The second question, why sunsets are red, is not answered.")],
+        "must": [r"[Ss]unsets are red", r"more atmosphere"],
+    },
+    # ---------------------------------------------------------------- too shallow, or work announced and not done
+    {
+        "id": "law_notice_period",
+        "family": "shallow",
+        "lang": "fr",
+        "level": "faucon",
+        "user": "Explique le préavis de démission en CDI et ce qui se passe si le salarié ne le respecte pas.",
+        "gens": [
+            ("Préavis.", "Le préavis est le délai entre la démission et le départ."),
+            (
+                "Je développe.",
+                "Le préavis est le délai entre la notification de la démission et la fin du contrat. "
+                "Sa durée vient de la convention collective, des usages ou du contrat (souvent un mois pour un "
+                "employé, trois pour un cadre).\n\nSi le salarié part sans l'exécuter et sans dispense de "
+                "l'employeur, celui-ci peut lui réclamer une indemnité compensatrice égale au salaire de la période "
+                "non effectuée, voire des dommages et intérêts si le départ lui a causé un préjudice.\n\nL'employeur "
+                "peut aussi dispenser le salarié de préavis : le contrat prend alors fin plus tôt.",
+            ),
+        ],
+        "critic": [
+            revise(
+                "La réponse tient en une phrase : la durée, ses sources et la dispense ne sont pas expliquées.",
+                "Les conséquences d'un préavis non respecté ne sont pas traitées.",
+            )
+        ],
+        "must": [r"indemnit[ée] compensatrice", r"convention collective"],
+    },
+    {
+        "id": "travel_lisbon",
+        "family": "promise",
+        "lang": "fr",
+        "level": "hirondelle",
+        "user": "Prépare un programme de 3 jours à Lisbonne pour un couple qui aime marcher.",
+        "gens": [
+            (
+                "Plan.",
+                "Très bonne idée de destination. L'organisation tiendra en trois temps : les quartiers "
+                "historiques, Belém, puis une échappée hors de la ville.",
+            ),
+            (
+                "Le programme lui-même.",
+                "**Jour 1** : Alfama à pied, le château Saint-Georges, le miradouro de "
+                "Santa Luzia, dîner dans la Mouraria.\n**Jour 2** : Belém (tour, monastère des Hiéronymites), retour "
+                "à pied le long du Tage jusqu'au LX Factory.\n**Jour 3** : Sintra en train, montée à pied au palais "
+                "de Pena, retour par le Chiado.",
+            ),
+        ],
+        "critic": [revise("Le brouillon annonce une organisation mais ne donne aucun programme jour par jour.")],
+        "must": [r"Jour 1", r"Jour 3", r"Sintra|Bel[ée]m"],
+    },
+    # ---------------------------------------------------------------- a wrong calculation at the level Auto gives most requests
+    {
+        "id": "loan_total",
+        "family": "calculation",
+        "lang": "fr",
+        "level": "hirondelle",
+        "user": "J'ai emprunté 12 000 € et je rembourse 275 € par mois pendant 4 ans. Combien aurai-je payé au total ?",
+        "gens": [
+            ("275 × 48.", "Sur 4 ans, soit 48 mensualités : 275 € × 48 = 13 400 €."),
+            ("Je recalcule.", "Sur 4 ans, soit 48 mensualités : 275 € × 48 = 13 200 €, dont 1 200 € d'intérêts."),
+        ],
+        "must": [r"13 200"],
+        "must_not": [r"13 400"],
+    },
+    {
+        "id": "discount_vat",
+        "family": "calculation",
+        "lang": "en",
+        "level": "hirondelle",
+        "user": "A laptop costs 950 before tax. With a 12% discount and then 20% tax, what is the final price?",
+        "gens": [
+            ("Discount then tax.", "After the discount: 950 × 0.88 = 836. With tax: 836 × 1.2 = 1,013.20."),
+            ("Recomputed.", "After the discount: 950 × 0.88 = 836. With tax: 836 × 1.2 = 1,003.20."),
+        ],
+        "must": [r"1,003\.20"],
+        "must_not": [r"1,013\.20"],
+    },
+    # ---------------------------------------------------------------- cut by the length limit
+    {
+        "id": "code_iban",
+        "family": "cut",
+        "lang": "fr",
+        "level": "faucon",
+        "user": "Écris une fonction Python qui valide un IBAN, avec un test.",
+        "gens": [
+            (
+                "mod 97.",
+                "```python\ndef iban_valide(iban: str) -> bool:\n    s = iban.replace(' ', '').upper()\n"
+                "    if len(s) < 15:\n        return False\n    r = s[4:] + s[:4]\n    n = ''.join(str(int(c, 36)) "
+                "for c in r)\n    return int(n) % 97 == 1\n\n\ndef test_iban",
+            ),
+            "_valide():\n    assert iban_valide('FR76 3000 6000 0112 3456 7890 189')\n    assert not "
+            "iban_valide('FR76 0000')\n```\n\nLa fonction applique le contrôle modulo 97 de la norme ISO 13616.",
+        ],
+        "cut": [0],
+        "must": [r"def test_iban_valide\(\)", r"modulo 97"],
+        "stop": "answer",
+    },
+    {
+        "id": "history_revolution",
+        "family": "cut",
+        "lang": "fr",
+        "level": "hirondelle",
+        "user": "Raconte les grandes étapes de la Révolution française, de 1789 à 1799.",
+        "gens": [
+            (
+                "Chronologie.",
+                "**1789** : États généraux, serment du Jeu de paume, prise de la Bastille, abolition "
+                "des privilèges.\n**1791-1792** : monarchie constitutionnelle, fuite à Varennes, chute de la royauté",
+            ),
+            ", proclamation de la République.\n**1793-1794** : exécution de Louis XVI, la Terreur, chute de "
+            "Robespierre",
+            ".\n**1795-1799** : le Directoire, puis le coup d'État du 18 Brumaire qui porte Bonaparte au pouvoir.",
+        ],
+        "cut": [0, 1],
+        "must": [r"18 Brumaire", r"Robespierre\.", r"chute de la royauté, proclamation"],
+        "stop": "answer",
+    },
+    {
+        "id": "philosophy_reasoning_cut",
+        "family": "cut",
+        "lang": "fr",
+        "level": "faucon",
+        "user": "Le libre arbitre est-il compatible avec le déterminisme ?",
+        "gens": [
+            "Trois positions existent et il faut les distinguer avant de conclure, en commençant par la plus "
+            "ancienne des trois, celle qui nie tout simplement la liberté",
+            "Les compatibilistes (Hume, Frankfurt) répondent oui : être libre, c'est agir selon ses propres "
+            "raisons sans contrainte, même si ces raisons ont des causes. Les incompatibilistes répondent non : "
+            "soit le déterminisme est vrai et la liberté une illusion, soit nous sommes libres et il est faux.",
+        ],
+        "cut": [0],
+        "must": [r"compatibilistes", r"Hume"],
+        "stop": "answer",
+    },
+    # ---------------------------------------------------------------- gives up after one weak search
+    {
+        "id": "tour_2019_gap",
+        "family": "give_up",
+        "lang": "fr",
+        "level": "hirondelle",
+        "user": "Qui a remporté le Tour de France 2019 et avec quelle avance sur le deuxième ?",
+        "gens": [
+            ("Je cherche.", call("web_search", query="Tour de France 2019")),
+            (
+                "Peu de détails.",
+                "Le Tour de France 2019 a été remporté par Egan Bernal ; les résultats ne "
+                "précisent pas son avance sur le deuxième.",
+            ),
+            ("Je cherche l'écart.", call("web_search", query="Egan Bernal Tour de France 2019 écart Geraint Thomas")),
+            (
+                "L'écart est donné.",
+                "Egan Bernal a remporté le Tour de France 2019, avec 1 min 11 s d'avance sur Geraint Thomas [2].",
+            ),
+        ],
+        "critic": [
+            revise(
+                "L'avance sur le deuxième, demandée, n'est pas donnée alors qu'une recherche plus précise "
+                "peut la trouver.",
+                action="search",
+            )
+        ],
+        "search": {
+            "écart": [
+                {
+                    "title": "Classement général du Tour de France 2019",
+                    "url": "https://example.org/tdf2019",
+                    "snippet": "Egan Bernal s'impose avec 1 min 11 s d'avance sur Geraint Thomas.",
+                }
+            ],
+            "": [
+                {
+                    "title": "Tour de France 2019",
+                    "url": "https://example.org/tdf",
+                    "snippet": "La 106e édition du Tour de France a été remportée par le Colombien Egan Bernal.",
+                }
+            ],
+        },
+        "must": [r"1 min 11"],
+    },
+    {
+        "id": "book_author_en",
+        "family": "give_up",
+        "lang": "en",
+        "level": "hirondelle",
+        "user": "Who wrote the novel The Leopard and in which year was it first published?",
+        "gens": [
+            ("Search.", call("web_search", query="The Leopard novel")),
+            (
+                "Partial.",
+                "The Leopard was written by Giuseppe Tomasi di Lampedusa. The search results do not give "
+                "its publication year.",
+            ),
+            ("Search the year.", call("web_search", query="The Leopard Lampedusa first published year")),
+            (
+                "Found.",
+                "The Leopard was written by Giuseppe Tomasi di Lampedusa and first published in 1958, a "
+                "year after his death [2].",
+            ),
+        ],
+        "critic": [
+            revise(
+                "The year of first publication, which was asked, is missing although a more specific search "
+                "could find it.",
+                action="search",
+            )
+        ],
+        "search": {
+            "year": [
+                {
+                    "title": "The Leopard - publication history",
+                    "url": "https://example.org/leopard",
+                    "snippet": "Il Gattopardo was first published posthumously in 1958 by Feltrinelli.",
+                }
+            ],
+            "": [
+                {
+                    "title": "The Leopard",
+                    "url": "https://example.org/gattopardo",
+                    "snippet": "The Leopard is a novel by Giuseppe Tomasi di Lampedusa set in Sicily.",
+                }
+            ],
+        },
+        "must": [r"\b1958\b"],
+    },
+    # ---------------------------------------------------------------- guards: what the self-check must never cost or break
+    {
+        "id": "guard_stub_rewrite",
+        "family": "guard",
+        "lang": "fr",
+        "level": "hirondelle",
+        "user": "Comment tailler un rosier grimpant ?",
+        "gens": [
+            (
+                "Taille.",
+                "Taillez à la fin de l'hiver, hors gel : supprimez le bois mort, gardez cinq à sept "
+                "charpentières bien réparties, palissez-les à l'horizontale et raccourcissez les pousses latérales à "
+                "deux ou trois yeux.",
+            ),
+            ("Hm.", "D'accord."),
+        ],
+        "critic": [revise("Il manque un exemple de calendrier.")],
+        "must": [r"charpenti[èe]res", r"deux ou trois yeux"],
+        "must_not": [r"^D'accord\.$"],
+    },
+    {
+        "id": "guard_right_first_time",
+        "family": "guard",
+        "lang": "fr",
+        "level": "hirondelle",
+        "user": "Quelle est la capitale de l'Australie ?",
+        "gens": [("Canberra.", "La capitale de l'Australie est Canberra.")],
+        "must": [r"Canberra"],
+        "max_gens": 1,
+    },
+    {
+        "id": "guard_small_talk",
+        "family": "guard",
+        "lang": "fr",
+        "level": "faucon",
+        "user": "bonjour !",
+        "gens": ["Bonjour ! Que puis-je faire pour vous ?"],
+        "must": [r"Bonjour"],
+        "max_gens": 1,
+        "no_selfcheck": True,
+    },
+    {
+        "id": "guard_same_issue_twice",
+        "family": "guard",
+        "lang": "en",
+        "level": "chouette",
+        "user": "Explain what gross margin is.",
+        "gens": [
+            ("Define.", "Gross margin is revenue minus the cost of goods sold, usually given as a share of revenue."),
+            (
+                "Again.",
+                "Gross margin is revenue minus the cost of goods sold, usually given as a share of revenue: "
+                "selling for 100 what cost 60 to make leaves a gross margin of 40, or 40%.",
+            ),
+            ("Never asked.", "This third version must never be generated."),
+        ],
+        "critic": [
+            revise("An example with figures is missing."),
+            revise("An example with figures is missing."),
+            revise("An example with figures is missing."),
+        ],
+        "must": [r"gross margin of 40"],
+        "must_not": [r"third version"],
+        "max_gens": 2,
+    },
+]
+
+# ---------------------------------------------------------------- an open deliverable: edits, never a second document
+
+REPORT = (
+    "# Plan marketing 2027\n\n## Contexte\nLe marché progresse de 4 % par an.\n\n## Objectifs\n"
+    "- Gagner dix clients\n- Lancer l'offre Pro\n\n## Budget\nLe budget reste à arbitrer.\n"
+)
+
+CANVAS = [
+    {
+        "id": "edit_partial_goes_back",
+        "family": "edit",
+        "lang": "fr",
+        "level": "hirondelle",
+        "base": ("doc", REPORT),
+        "user": "ajoute une section sur les risques avec trois risques",
+        "gens": [
+            ("J'ajoute.", "@after b3\n# Risques\n- Divers aléas\n"),
+            (
+                "Trois risques.",
+                "@after b3\n# Risques\n- Retard du lancement de l'offre Pro\n- Hausse du coût "
+                "d'acquisition client\n- Dépendance à un seul canal de vente\n",
+            ),
+        ],
+        "edit": [revise("La section ajoutée ne contient qu'un point vague : écris les trois risques demandés.")],
+        "must": [r"Retard du lancement", r"D[ée]pendance [àa] un seul canal"],
+        "same_aid": True,
+        "blocks": 4,
+    },
+    {
+        "id": "edit_never_a_second_document",
+        "family": "edit",
+        "lang": "fr",
+        "level": "hirondelle",
+        "base": ("doc", REPORT),
+        "user": "rédige une conclusion",
+        "gens": [
+            (
+                "Avec l'outil.",
+                call(
+                    "make_document",
+                    title="Conclusion",
+                    sections=[
+                        {
+                            "heading": "Conclusion",
+                            "content": "Trois priorités pour 2027 : l'offre Pro, dix clients, un budget arbitré.",
+                        }
+                    ],
+                ),
+            ),
+            ("Fait.", "La conclusion est rédigée."),
+        ],
+        "must": [r"Trois priorit[ée]s pour 2027", r"Le march[ée] progresse"],
+        "same_aid": True,
+        "blocks": 4,
+    },
+    {
+        "id": "edit_right_first_time",
+        "family": "guard",
+        "lang": "fr",
+        "level": "hirondelle",
+        "base": ("doc", REPORT),
+        "user": "ajoute une section sur le calendrier",
+        "gens": [
+            (
+                "J'ajoute.",
+                "@after b3\n# Calendrier\n- Janvier : cadrage\n- Mars : lancement de l'offre Pro\n"
+                "- Juin : premier bilan\n",
+            )
+        ],
+        "must": [r"Calendrier", r"Mars : lancement"],
+        "same_aid": True,
+        "blocks": 4,
+        "max_gens": 1,
+    },
+]
+
+# ---------------------------------------------------------------- a deck written slide by slide: re-read as a whole
+
+DECK_PLAN = {
+    "title": "Réussir l'arrivée d'un nouveau collègue",
+    "subtitle": "Guide du manager",
+    "audience": "les managers",
+    "message": "Une intégration préparée fidélise.",
+    "cover_image": "",
+    "slides": [
+        {"title": t, "intent": i, "layout": "bullets", "visual": "none", "data": "none"}
+        for t, i in (
+            ("Avant le premier jour", "préparer"),
+            ("La première semaine", "accueillir"),
+            ("Le premier mois", "accompagner"),
+            ("Les erreurs à éviter", "prévenir"),
+            ("Mesurer la réussite", "suivre"),
+            ("Passer à l'action", "décider"),
+        )
+    ],
+}
+SLIDE_BODY = {
+    "Avant le premier jour": ["Préparer le poste et les accès", "Prévenir toute l'équipe", "Désigner un parrain"],
+    "La première semaine": [
+        "Accueil par le manager le matin",
+        "Tour des équipes et des outils",
+        "Un premier objectif simple",
+    ],
+    "Le premier mois": [
+        "Point hebdomadaire de quinze minutes",
+        "Formation aux méthodes maison",
+        "Rapport d'étonnement",
+    ],
+    "Les erreurs à éviter": [
+        "Laisser la personne seule le midi",
+        "Noyer sous la documentation",
+        "Reporter les entretiens",
+    ],
+    "Mesurer la réussite": ["Autonomie sur les tâches courantes", "Retour du parrain", "Entretien de fin de période"],
+    "Passer à l'action": ["Adopter la liste de préparation", "Nommer les parrains", "Planifier les points"],
+}
+
+PIPELINE = [
+    {
+        "id": "deck_thin_slide_rewritten",
+        "family": "document",
+        "lang": "fr",
+        "kind": "deck",
+        "user": "Fais une présentation pour aider les managers à réussir l'arrivée d'un nouveau collègue",
+        "thin": "Le premier mois",
+        "review": {
+            "verdict": "revise",
+            "parts": [
+                {
+                    "n": 3,
+                    "problem": "La diapositive ne contient qu'un point alors que le plan annonce l'accompagnement du premier mois.",
+                }
+            ],
+        },
+        "must": [r"Rapport d'[ée]tonnement", r"Point hebdomadaire"],
+    },
+    {
+        "id": "deck_cut_slide_rewritten",
+        "family": "document",
+        "lang": "fr",
+        "kind": "deck",
+        "user": "Fais une présentation pour aider les managers à réussir l'arrivée d'un nouveau collègue",
+        "cut_slide": "Les erreurs à éviter",
+        "review": {"verdict": "ok", "parts": []},
+        "must": [r"Reporter les entretiens", r"Noyer sous la documentation"],
+    },
+    {
+        "id": "deck_right_first_time",
+        "family": "guard",
+        "lang": "fr",
+        "kind": "deck",
+        "user": "Fais une présentation pour aider les managers à réussir l'arrivée d'un nouveau collègue",
+        "review": {"verdict": "ok", "parts": []},
+        "must": [r"D[ée]signer un parrain"],
+        "max_writes": 6,
+    },
+]

@@ -136,6 +136,24 @@ def test_reflexion_records_teach_the_level_decision(mix):
         assert R.fold(_user(x).split(":", 1)[-1]) not in evals
 
 
+def test_selfcheck_records_teach_the_verdict_on_the_exact_prompt(mix):
+    from birds.harness import selfcheck as SC
+
+    rec = [x for x in mix["train"] + mix["eval"] if x["task"] == "selfcheck"]
+    assert len(rec) >= 40 and mix["stats"]["train"]["selfcheck"] + mix["stats"]["eval"]["selfcheck"] == len(rec)
+    verdicts = [SC.parse(x["messages"][-1]["content"]) for x in rec]
+    assert all(v is not None for v in verdicts)  # every target passes the harness's own validation
+    assert 0.25 < sum(v.ok for v in verdicts) / len(verdicts) < 0.6  # « ok » is taught as often as it should be said
+    assert any(v.action == "search" for v in verdicts)
+    for x in rec:
+        assert x["messages"][0] == SC.messages("", "", "", x["lang"])[0]  # the exact static guide of selfcheck.judge
+        assert json.loads(x["messages"][-1]["content"]).keys() == {"verdict", "issues", "action"}
+    import reasoning_data as RD
+
+    asked = {R.fold(sc["user"]) for sc in RD.CHAT}  # the evaluation scenarios never reach train
+    assert not any(R.fold(sc_user) in asked for x in rec for sc_user in [_user(x).split("<<<")[1].split(">>>")[0]])
+
+
 def test_nextsteps_records_teach_the_users_voice(mix):
     from birds.harness import nextsteps as N
 

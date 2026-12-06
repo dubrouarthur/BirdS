@@ -492,6 +492,10 @@ génération unique) se fait en quatre temps, avant l'équipe du Mode Agent (Mod
    (un fait, un nom, une date, un chiffre des faits) par diapositive, 2 à 4 paragraphes par section. Chaque
    diapositive apparaît dans le canevas dès qu'elle est écrite ; les lignes de progression disent « Plan :
    7 diapositives », « 1 graphique à partir de Eurostat », « 3 images trouvées », « Rédaction : 4/7 ».
+3 bis. **Relecture** (modèle, 06/12/2026) — une diapositive ou section coupée ou vide est réécrite une fois ; puis un
+   appel court en sortie structurée désigne au plus 3 diapositives faibles (creuses, hors sujet, redites) avec leur
+   défaut, chacune est réécrite avec ce défaut en consigne ; une réécriture plus pauvre que l'original est refusée.
+   Rien quand il reste moins de 45 s. Détail et mesure : docs/HARNESS.md § 26.
 4. **Vérification** (code) — tout chiffre absent de la demande, des faits lus et des séries est retiré ; la notation
    du modèle (« [Graphique des données officielles : …] », « <étape> ») et un point qui ne fait qu'annoncer le
    graphique sont retirés ; une liste qui répète la frise de la même diapositive part ; sources numérotées dans
@@ -832,3 +836,17 @@ Rapport live : « Crée un mini-site sur biarritz avec des images » → emoji d
   `.art` ; une image remplacée change aussi de légende ; une galerie d'une seule photo l'affiche large (`.gallery.one`) ;
   la licence des crédits renvoie à sa page Creative Commons (`codemedia.deed`) ; la ligne « Sources : à citer » du
   modèle de page disparaît quand Bird écrit son pied « Sources ». Mesures : même document, section « Revue ».
+
+## 17. Modifications relues, jamais de second document (06/12/2026)
+
+- Création et modification tournent en **Faucon au moins** (`reasoning_floor`), reprises d'un patch refusé ou coupé
+  comprises (elles tournaient sans niveau de réflexion).
+- Une modification appliquée à une présentation ou un document est **jugée par le modèle** contre la demande
+  (`selfcheck.judge_edit` : avant, changement, après, opérations refusées ; sortie structurée validée). Verdict
+  `revise` → une reprise qui cite le défaut (« la diapositive 3 n'a pas été raccourcie »), puis la nouvelle version
+  s'affiche. Pas de jugement sous 50 s restantes, ni sur un endpoint sans sorties structurées (la version part).
+- Quand un livrable est ouvert et que le modèle répond à une demande de modification par l'outil de fichiers, le
+  résultat devient la **version suivante du livrable ouvert** (`_edit_of_open` : réécriture si au moins 60 % des
+  blocs changent, sinon ajout), sauf si le routeur a lu « un nouveau document ». L'historique des versions reste.
+- Tests : `tests/test_canvas_edit_check.py` (7), `tests/test_canvas_progressive.py` (relecture, réécriture),
+  scénarios `edit_*` et `deck_*` de `scripts/reasoning_data.py`. Mesure : docs/HARNESS.md § 26 (hors ligne ; en réel à faire).

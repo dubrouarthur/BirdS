@@ -291,7 +291,7 @@ Bird local lit ce que le serveur du modèle peut tenir, au démarrage puis à ch
 `/v1/models` → `max_model_len` ; llama.cpp `/props` → `n_ctx` ; Ollama `/api/ps` → `context_length`) et le débit (une courte génération au démarrage, puis
 chaque vraie génération). Une seule table, calculée à partir des budgets du harnais (`birds/harness/capacity.py`,
 `scripts/local_levels.py`), dit quels oiseaux du Mode Réflexion tiennent : contexte 4 096 → Colibri ; 8 192 → Colibri,
-Hirondelle ; 12 288 → + Faucon, Chouette ; 16 384 et un débit d'au moins 34 jetons/s → les cinq et le Mode Agent.
+Hirondelle ; 12 288 → + Faucon, Chouette ; 16 384 et un débit d'au moins 38 jetons/s → les cinq et le Mode Agent.
 « Auto » choisit seulement parmi eux. Le serveur applique la politique (niveau ramené au plus proche permis, Mode Agent
 non déclenché, historique borné au contexte) ; la page passe sur « Auto » avec une ligne discrète (« Bird local :
 réflexion adaptée à votre carte »), grise les oiseaux hors de portée avec la raison au survol et dans l'aide
