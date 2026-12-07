@@ -29,6 +29,17 @@ def call(_tool: str, **args) -> str:
     return f"<tool_call>\n<function={_tool}>\n{params}</function>\n</tool_call>"
 
 
+_ROWS = [(f"Poste {i}", f"{1000 + 37 * i} €", n) for i, n in enumerate(
+    ["Alice", "Bruno", "Chloé", "David", "Emma", "Farid", "Gaëlle", "Hugo", "Inès", "Jules", "Karim", "Léa"], 1)]  # fmt: skip
+_T1 = "Voici le budget par poste.\n\n| Poste | Budget | Responsable |\n|---|---|---|\n" + "\n".join(
+    f"| {a} | {b} | {c} |" for a, b, c in _ROWS)  # fmt: skip
+_T2 = "| Poste | Budget | Responsable | Statut |\n|---|---|---|---|\n" + "\n".join(
+    f"| {a} | {b} | {c} | À définir |" for a, b, c in _ROWS)  # fmt: skip
+_T2_CUT = "| Poste | Budget | Responsable | Statut |\n|---|---|---|---|\n" + "\n".join(
+    f"| {a} | {b} | {c} | À définir |" for a, b, c in _ROWS[:4])  # fmt: skip
+_T_HIST = [{"role": "user", "content": "Fais un tableau du budget par poste avec le responsable"},
+           {"role": "assistant", "content": _T1}]  # fmt: skip
+
 CHAT = [
     # ---------------------------------------------------------------- a part of the request left out
     {
@@ -554,6 +565,49 @@ CHAT = [
         ],
         "must": [r"(?m)^10\. "],
         "must_not": [r"[Vv]oulez-vous que je continue"],
+    },
+    # ---------------------------------------------------------------- a table of the chat changed by the next message
+    {
+        "id": "inline_edit_done_without_element",
+        "family": "edit",
+        "lang": "fr",
+        "level": "hirondelle",
+        "history": _T_HIST,
+        "user": "ajoute une colonne Statut",
+        "gens": [
+            ("Fait.", "C'est fait, j'ai ajouté la colonne Statut au tableau."),
+            ("Je le réaffiche en entier.", "Voici le tableau à jour.\n\n" + _T2),
+        ],
+        "must": [r"Statut", r"Poste 1 \|", r"Poste 7 \|", r"Poste 12 \|", r"Léa"],
+        "max_gens": 2,
+    },
+    {
+        "id": "inline_edit_rows_dropped",
+        "family": "edit",
+        "lang": "fr",
+        "level": "hirondelle",
+        "history": _T_HIST,
+        "user": "ajoute une colonne Statut",
+        "gens": [
+            ("J'ajoute.", "Voici le tableau avec la colonne Statut.\n\n" + _T2_CUT),
+            ("En entier.", "Voici le tableau complet.\n\n" + _T2),
+        ],
+        "must": [r"Statut", r"Poste 7 \|", r"Poste 12 \|", r"Léa"],
+        "max_gens": 2,
+    },
+    {
+        # guard: rows the person asked to remove are gone, and that is the answer (one generation)
+        "id": "inline_edit_rows_removed_on_request",
+        "family": "guard",
+        "lang": "fr",
+        "level": "hirondelle",
+        "history": _T_HIST,
+        "user": "supprime les postes 5 à 12",
+        "gens": [("Je retire.", "| Poste | Budget | Responsable |\n|---|---|---|\n" + "\n".join(
+            f"| {a} | {b} | {c} |" for a, b, c in _ROWS[:4]))],  # fmt: skip
+        "must": [r"Poste 4 \|"],
+        "must_not": [r"Poste 5 \|"],
+        "max_gens": 1,
     },
     {
         # live, 07/12/2026: « donne moi les resultats de l'entreprise total les 5 dernieres annees et fait un

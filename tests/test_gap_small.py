@@ -42,3 +42,26 @@ def test_an_answer_that_ends_on_a_question_is_not_a_bare_question():
     assert not turnchecks.bare_question("1. Un livre\n2. Une plante\n\nVoulez-vous que je continue avec les 8 autres ?")
     assert not turnchecks.bare_question("| a | b |\n|---|---|\n| 1 | 2 |\n\nÇa vous convient ?")
     assert not turnchecks.bare_question("Voici la réponse.")
+
+
+def test_a_changed_table_comes_back_whole():
+    from birds.harness import inline_edit
+
+    rows = [f"| Poste {i} | {1000 + i} € |" for i in range(1, 13)]
+    prev = "Voici.\n\n| Poste | Budget |\n|---|---|\n" + "\n".join(rows)
+    cut = "| Poste | Budget | Statut |\n|---|---|---|\n" + "\n".join(r + " ok |" for r in rows[:4])
+    full = "| Poste | Budget | Statut |\n|---|---|---|\n" + "\n".join(r + " ok |" for r in rows)
+    assert "Poste 5" in inline_edit.gap(prev, "ajoute une colonne Statut", cut)
+    assert "WHOLE table" in inline_edit.gap(prev, "ajoute une colonne Statut", "C'est fait, j'ai ajouté la colonne.")
+    for request, draft in (
+        ("ajoute une colonne Statut", full),
+        ("garde seulement les 4 premiers", cut),
+        ("supprime les postes 5 à 12", cut),
+        ("et le total ?", "Le total est de 12 078 €."),
+        ("ajoute une colonne Statut", "Quel statut voulez-vous pour chaque poste ?"),
+        ("fais un tableau des planètes", "| Planète | Rayon |\n|---|---|\n| Mars | 3 390 km |\n| Vénus | 6 052 km |"),
+        ("traduis en anglais", "| Item | Budget |\n|---|---|\n" + "\n".join(rows).replace("Poste", "Item")),
+    ):
+        assert inline_edit.gap(prev, request, draft) == "", request
+    assert inline_edit.gap("Bonjour.", "ajoute une colonne", "C'est fait.") == ""
+    assert inline_edit.table("```\n| a | b |\n|---|---|\n| 1 | 2 |\n```") is None

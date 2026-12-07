@@ -24,6 +24,7 @@ from birds.harness import (
     followup,
     giveup,
     guard,
+    inline_edit,
     intents,
     meter,
     outbound,
@@ -1181,6 +1182,7 @@ class Run:
     # or why none ran ({"skipped": reason}); empty when the answer never gave up
     persist: dict = field(default_factory=dict)
     correction: str = ""  # a turn that rejected the previous answer: replay_refused | research | clarified (correction.py)
+    inline_edit: str = ""  # « sent_back »: a changed table came back without its rows, or not at all (inline_edit.py)
     gather_guard: str = ""  # « repeat » | « public_data » | « replaced »: the answer was sent back (_gather_check)
     privacy: bool = False  # a person's private contact details were asked: nothing looked up (person.py)
     picture_subject: str = ""  # the pictures the harness searched this turn (« une image » after a topic: the router's)
@@ -2130,6 +2132,7 @@ class Agent:
             make_retried = True
             refusal_nudged, spare = True, 0
             blind_nudged = True
+            inline_nudged = True
             chartable = False
             file_nudged = bool(st.get("file_nudged", False))
             withdrawn = set(st.get("withdrawn", []))
@@ -2446,6 +2449,7 @@ class Agent:
             nudged, withdrawn, file_nudged = False, set(routed), False
             refusal_nudged = False  # one retry after an answer that refuses what a tool could do (refusal.py)
             blind_nudged = False  # one retry after « I cannot see the image » when its text is in the message
+            inline_nudged = False  # one reminder to show the whole table again after a change (inline_edit.py)
             ladder = persist.Ladder()  # the retry ladder before a « not found » (persist.py)
             ladder_tags: list[dict] = []  # the tag of each queued ladder call (its step shows the action)
             gather_state: dict = {}  # the repeat / public-data check (_gather_check): sent once per turn
@@ -2849,6 +2853,21 @@ class Agent:
                         messages.append({"role": "assistant", "content": parsed["content"],
                                          "reasoning_content": parsed["reasoning"]})  # fmt: skip
                         messages.append({"role": "tool", "content": draft_why})
+                        gen += 1
+                        continue
+                    inline_why = "" if inline_nudged or canvas or not history else inline_edit.gap(
+                        _previous_answer(history), ctx.request, content)
+                    if inline_why and gen < cfg.max_steps + spare and time.monotonic() < deadline - 10:
+                        # « ajoute une colonne Statut » → « C'est fait » with no table, or the table with 4 of its 12
+                        # rows: every change of an element shows the whole element again (continuity rule), once
+                        inline_nudged = True
+                        run.inline_edit = "sent_back"
+                        spare = max(spare, gen + 2 - cfg.max_steps)
+                        if stream is not None and stream.streamed and hooks.on_reset:
+                            self._reset("check")
+                        messages.append({"role": "assistant", "content": parsed["content"],
+                                         "reasoning_content": parsed["reasoning"]})  # fmt: skip
+                        messages.append({"role": "tool", "content": inline_why})
                         gen += 1
                         continue
                     if (not blind_nudged and not canvas and turnchecks.blind_to_image(content, user)

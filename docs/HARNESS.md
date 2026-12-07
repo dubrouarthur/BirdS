@@ -1990,3 +1990,16 @@ Seize comportements reproduits hors ligne (sondes dans le bloc-notes de session)
   (`repair._near_tool` : un seul candidat, jamais deviné vers un outil qui écrit ou exécute).
 
 Tests : `tests/test_gap_small.py`. Scénarios 35/35, banc 18710/18710, suite complète verte.
+
+### 26.7 Un tableau du chat modifié au tour suivant revient entier (07/12/2026)
+
+Règle de continuité appliquée aux tableaux de la réponse elle-même (`birds/harness/inline_edit.py`) : après « ajoute une
+colonne Statut », un brouillon qui annonce le changement sans réafficher le tableau, ou qui réaffiche le même tableau
+(mêmes en-têtes) avec des lignes en moins que personne n'a demandé de retirer, est renvoyé **une fois** avec les lignes
+manquantes nommées. Jamais sur une demande de réduction (« garde les 4 premiers », « supprime… »), une question, une
+traduction (toutes les clés changent) ou un autre tableau. De même, une réponse qui se termine seulement par une
+question (liste partielle + « voulez-vous que je continue ? ») passe désormais à l'auto-vérification
+(`turnchecks.bare_question`).
+
+Mesure : scénarios hors ligne 35/35 → 39/39 (`short_request_partial_list_offer`, `inline_edit_done_without_element`,
+`inline_edit_rows_dropped`, garde `inline_edit_rows_removed_on_request`), banc 18710/18710.
