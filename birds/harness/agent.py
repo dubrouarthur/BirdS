@@ -730,6 +730,40 @@ def chart_title(request: str) -> str:
     return t[:1].upper() + t[1:80]
 
 
+_MARK_HOLDER = re.compile(r"[ \t]*(?<![\w\])])\[(?:k|n|x|N|K)\](?!\()")  # never « t[k] », an index in a formula
+_EMPTY_CELL = re.compile(r"^\s*(?:[-–—]|n/?a)?\s*$", re.I)
+
+
+def placeholders_out(text: str) -> str:
+    """A citation mark copied as a placeholder (« [k] », live 07/12/2026: a table whose « Source » column read [k] on
+    every row) is no source: the marks go, and a table column they leave empty goes with them. Text without such a
+    mark is returned as it is."""
+    if not text or "```" in text or not _MARK_HOLDER.search(text):
+        return text  # code is left alone
+    out, block = [], []
+
+    def flush():
+        if not block:
+            return
+        rows = [[c for c in ln.strip().strip("|").split("|")] for ln in block]
+        width = max(len(r) for r in rows)
+        body = [r for i, r in enumerate(rows) if i != 1]
+        drop = {j for j in range(width) if len(rows) > 2 and all(
+            j >= len(r) or _EMPTY_CELL.match(r[j]) for r in body[1:])}  # fmt: skip
+        for r in rows:
+            out.append("|" + "|".join(c for j, c in enumerate(r) if j not in drop) + "|")
+        block.clear()
+
+    for ln in _MARK_HOLDER.sub("", text).split("\n"):
+        if ln.strip().startswith("|"):
+            block.append(ln)
+        else:
+            flush()
+            out.append(ln)
+    flush()
+    return "\n".join(out)
+
+
 def lead_title(text: str) -> str:
     """The line that introduces the figures of an answer (« Résultat net de TotalEnergies, en milliards de
     dollars : »), as a chart title: the last short line ending on a colon before the first row. '' when none."""
@@ -3469,6 +3503,8 @@ class Agent:
                 content, run.stop_reason, run.salvaged = last, "answer", True
         if found_more and not (content or "").strip():
             content, run.stop_reason, run.partial, critic.kept = critic.draft, "answer", False, True
+        if run.stop_reason == "answer":
+            content = placeholders_out(content)
         if (run.stop_reason == "answer" and chartable and not ctx.charts and "make_chart" in self._allowed()
                 and getattr(cfg, "canvas_sink", None) is None):
             # a chart was asked and the model answered with a table or a list of figures instead of drawing it:

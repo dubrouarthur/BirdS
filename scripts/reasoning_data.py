@@ -456,6 +456,35 @@ CHAT = [
         "max_gens": 3,
     },
     {
+        # live, 07/12/2026: « Fais un tableau des abonnements foreflight » gave a table « Plan | Source » whose every
+        # source read « [k] » (the harness note's own placeholder, copied), then « Les prix et les caractéristiques
+        # de chaque abonnement ne figurent pas dans les résultats ». The ladder now searches the subject again with
+        # the words the answer says are missing, and a placeholder mark never reaches the person
+        "id": "table_missing_figures",
+        "family": "give_up",
+        "lang": "fr",
+        "level": "hirondelle",
+        "user": "Fais un tableau des abonnements foreflight",
+        "gens": [
+            ("Je cherche.", call("web_search", query="abonnements ForeFlight")),
+            ("Pas de prix.", "| Plan | Source |\n|---|---|\n| Starter | [k] |\n| Essential | [k] |\n"
+             "| Premium | [k] |\n\nLes prix et les caractéristiques de chaque abonnement ne figurent pas dans les "
+             "résultats de recherche fournis."),
+            ("Avec les prix.", "| Plan | Prix annuel | Source |\n|---|---|---|\n| Starter | 125 $ | [k] |\n"
+             "| Essential | 250 $ | [k] |\n| Premium | 370 $ | [k] |"),
+        ],  # fmt: skip
+        "search": {
+            "prix": [{"title": "ForeFlight pricing", "url": "https://example.org/ff-pricing",
+                      "snippet": "Starter 125 $ par an, Essential 250 $ par an, Premium 370 $ par an."}],
+            "": [{"title": "ForeFlight plans", "url": "https://example.org/ff",
+                  "snippet": "ForeFlight propose les abonnements Starter, Essential et Premium."}],
+        },  # fmt: skip
+        "must": [r"Starter \| 125", r"Premium \| 370"],
+        "must_not": [r"\[k\]", r"ne figurent pas", r"Source"],
+        "min_searches": 2,
+        "max_gens": 3,
+    },
+    {
         # live, 07/12/2026: « donne moi les resultats de l'entreprise total les 5 dernieres annees et fait un
         # graphique » ended on « peux-tu préciser la période et le type de résultat ? » after searches anchored on a
         # namesake's SIREN. A draft that asks what the request already says is judged; the harness runs the

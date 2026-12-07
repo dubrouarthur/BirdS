@@ -466,7 +466,7 @@ def choose(llm, tok, request: str, answer: str, ladder: Ladder, *, steps=(), fou
             why = "no_endpoint"
     except Exception as e:  # noqa: BLE001 - an endpoint failure or a client bug never breaks the turn
         why = type(e).__name__
-    rungs = fallback(request, steps, found, ladder, allowed, lang)[:room]
+    rungs = fallback(request, steps, found, ladder, allowed, lang, answer)[:room]
     ladder.choice = {**ladder.choice, "source": "fallback", "why": why}
     return rungs
 
@@ -608,7 +608,34 @@ def _ranked(found: list[str], steps, request: str) -> list[str]:
     return sorted(seen, key=lambda u: -seen[u]) if seen else list(found)
 
 
-def fallback(request: str, steps, found: list[str], ladder: Ladder, allowed: set[str], lang: str) -> list[Rung]:
+# « Les prix et les caractéristiques de chaque abonnement ne figurent pas dans les résultats » : what the answer
+# itself says is missing, in the answer's own words
+_MISSING = re.compile(
+    r"(?i)(?:^|[.\n:;]\s*)([^.\n|:;]{4,140}?)\s+(?:ne\s+(?:figurent?|sont|est|apparaissent?)\s+pas\s+"
+    r"(?:dans|pr[ée]cis|indiqu|mentionn|disponible|donn|fourni)|(?:is|are)\s+not\s+(?:in\s+the|given|listed|"
+    r"mentioned|available|provided|stated))"
+)
+_FILLER = {"chaque", "chacun", "chacune", "leurs", "autres", "cette", "these", "those", "each", "every", "their",
+           "other", "exact", "exacts", "exactes", "precis", "precises", "detailles", "details"}  # fmt: skip
+
+
+def missing_words(answer: str, subject: str, limit: int = 3) -> list[str]:
+    """The words of what a give-up says is missing, those of the subject left out (« prix », « caractéristiques »)."""
+    m = _MISSING.search(str(answer or ""))
+    if not m:
+        return []
+    have, said, out = set(terms(subject)), fold(subject).split(), []
+    for w in re.findall(r"[^\W\d_]{4,}", m.group(1)):
+        stem = terms(w)
+        if any(x.startswith(fold(w)) or fold(w).startswith(x) for x in said if len(x) > 3):
+            continue  # « plan » when the subject says « plans »
+        if stem and stem[0] not in have and fold(w) not in _FILLER and w.lower() not in [o.lower() for o in out]:
+            out.append(w.lower())
+    return out[:limit]
+
+
+def fallback(request: str, steps, found: list[str], ladder: Ladder, allowed: set[str], lang: str,
+             answer: str = "") -> list[Rung]:  # fmt: skip
     """Rungs chosen without the model (logged as ``persist_fallback``): the spelling the turn found, the
     encyclopedia for a name never looked up, the user's own words without date filter, then broader, then the most
     promising pages already found."""
@@ -643,6 +670,12 @@ def fallback(request: str, steps, found: list[str], ladder: Ladder, allowed: set
             if not ladder.seen(v, "n"):
                 card.append(Rung("spell_fix", name=v, why="variant", source="fallback"))
     words: list[Rung] = []
+    lacking = missing_words(answer, subject) if web and subject else []
+    if lacking:
+        # the answer named what it lacks: the subject is searched again with those words, before anything broader
+        q = f"{subject} {' '.join(lacking)}"[:120]
+        if not ladder.seen(q):
+            words.append(Rung("narrow", query=q, why="missing_words", source="fallback"))
     if web and subject and not ladder.seen(subject):
         words.append(Rung("reformulate", query=subject, why="user_words", source="fallback"))
     # « qui était maradonna »: the card first; « audiences de la Star Academy »: the user's own words first
@@ -784,7 +817,7 @@ def summary(ladder: Ladder, lang: str) -> str:
 NOTE = (
     "\n\n[Bird note — persistence] Before answering « not found », Bird tried again: {done}. Now write your best "
     "answer in the user's language, from the results of this turn only:\n"
-    "1. what the results do say, each fact with its [k] mark (a table or chart only from these figures);\n"
+    "1. what the results do say, each fact followed by the number of its result in brackets, [1] or [2] (a table or chart only from these figures);\n"
     "2. what remains uncertain or was not found, in one sentence, naming what was searched;\n"
     "3. at most ONE precise question or ONE concrete next step.\n"
     "Never answer only « je ne sais pas » / « je n'ai rien trouvé », never say you cannot without the data when "

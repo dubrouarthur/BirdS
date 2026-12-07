@@ -1934,3 +1934,23 @@ l'annuaire quand un nom court a un homonyme célèbre n'est pas traité ici.
   réponses d'annuaire simulées ; pas encore vérifié contre l'annuaire réel.
 
 Jeu fixe hors ligne : 32/32 scénarios. Banc des déclenchements : 18 710 / 18 710.
+
+### 26.3 Retour du 07/12/2026 : « [k] » dans la colonne Source, chiffres manquants cherchés
+
+Constat en production : « Fais un tableau des abonnements foreflight » rendait un tableau « Plan | Source » où chaque
+source valait « [k] », puis « Les prix et les caractéristiques de chaque abonnement ne figurent pas dans les
+résultats ». La même demande pour Duolingo, dont les extraits portent les prix, donnait le bon tableau.
+
+- **Cause du « [k] »** : deux notes du harnais (`persist.NOTE`, `selfcheck.AFTER_SEARCH`) demandaient « each fact with
+  its [k] mark » ; le modèle recopiait le symbole. Les notes disent désormais « le numéro de son résultat entre
+  crochets, [1] ou [2] ».
+- **Filet** : `agent.placeholders_out` retire d'une réponse finale les marques « [k] / [n] / [x] » (jamais dans un bloc
+  de code, jamais collées à un mot) et supprime une colonne de tableau restée vide.
+- **Ce qui manque est cherché** : quand la réponse dit elle-même ce qui lui manque (« Les prix et les caractéristiques…
+  ne figurent pas dans… », « … are not in the results »), l'échelle de relance (`persist.missing_words`, barreau
+  `narrow`, raison `missing_words`) relance le sujet avec ces mots (« abonnements foreflight prix caractéristiques »)
+  avant toute recherche plus large. Les mots viennent du texte du modèle, pas d'une liste écrite à la main.
+
+Mesure (jeu fixe hors ligne, `scripts/reasoning_scenarios.py`) : 32/32 → 33/33 avec le nouveau scénario
+`table_missing_figures` (échoue sans le correctif : « [k] » et colonne Source livrés) ;
+`docs/measures/reasoning-scenarios-2026-12-07-after-2.json`. Banc des déclenchements : 18710/18710.
