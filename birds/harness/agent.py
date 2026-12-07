@@ -2129,6 +2129,7 @@ class Agent:
             ladder, ladder_tags, gather_state = persist.Ladder(), [], {"sent": True}  # no new retry after a resume
             make_retried = True
             refusal_nudged, spare = True, 0
+            blind_nudged = True
             chartable = False
             file_nudged = bool(st.get("file_nudged", False))
             withdrawn = set(st.get("withdrawn", []))
@@ -2444,6 +2445,7 @@ class Agent:
                         subject=_quote_note(str(ctx.active_draft.get("subject") or "")))
             nudged, withdrawn, file_nudged = False, set(routed), False
             refusal_nudged = False  # one retry after an answer that refuses what a tool could do (refusal.py)
+            blind_nudged = False  # one retry after « I cannot see the image » when its text is in the message
             ladder = persist.Ladder()  # the retry ladder before a « not found » (persist.py)
             ladder_tags: list[dict] = []  # the tag of each queued ladder call (its step shows the action)
             gather_state: dict = {}  # the repeat / public-data check (_gather_check): sent once per turn
@@ -2847,6 +2849,19 @@ class Agent:
                         messages.append({"role": "assistant", "content": parsed["content"],
                                          "reasoning_content": parsed["reasoning"]})  # fmt: skip
                         messages.append({"role": "tool", "content": draft_why})
+                        gen += 1
+                        continue
+                    if (not blind_nudged and not canvas and turnchecks.blind_to_image(content, user)
+                            and gen < cfg.max_steps + spare and time.monotonic() < deadline - 10):  # fmt: skip
+                        # « Je ne peux pas voir le contenu de l'image … j'ai besoin du chemin du fichier » (live
+                        # 07/12/2026) while the image's text is in the message: sent back once to work from it
+                        blind_nudged = True
+                        spare = max(spare, gen + 2 - cfg.max_steps)
+                        if stream is not None and stream.streamed and hooks.on_reset:
+                            self._reset("check")
+                        messages.append({"role": "assistant", "content": parsed["content"],
+                                         "reasoning_content": parsed["reasoning"]})  # fmt: skip
+                        messages.append({"role": "tool", "content": turnchecks.IMAGE_SEEN_NUDGE})
                         gen += 1
                         continue
                     # a plain give-up the retry ladder can take (persist.py: the model picks the rungs) goes to the

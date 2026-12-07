@@ -1968,3 +1968,11 @@ et je te prépare le tableau », sans une recherche ; puis « Prix » → un tab
 - `make_sheet` refuse un tableur dont toutes les cellules sont des « à compléter » (`HOLDER_SHEET`).
 
 Mesure : scénarios hors ligne 33/33 → 35/35 (`hands_work_back`, `placeholder_table`), banc 18710/18710, suite complète verte.
+
+### 26.5 Retour du 07/12/2026 : « Je ne peux pas voir le contenu de l'image »
+
+Constat : photo d'un tableau jointe, « Recrée le premier tableau » → « Je ne peux pas voir le contenu de l'image… j'ai
+besoin du chemin du fichier. Colle-le ici… », alors que le texte lu dans l'image était dans le message.
+`turnchecks.blind_to_image` (le message porte « [Image jointe : …] » et la réponse dit ne pas voir l'image ou demande le
+fichier) renvoie le modèle une fois, avec la consigne de travailler depuis ce texte et de dire ce qui est illisible.
+Test : `tests/test_stuck_turn.py::test_an_image_already_read_is_never_asked_for_again`.

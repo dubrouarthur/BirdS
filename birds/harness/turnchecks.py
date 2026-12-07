@@ -678,11 +678,10 @@ _ASKS_DATA = re.compile(
     r"dates|informations|valeurs|scores)\b|"
     # « Colle-les ici ou indique-moi les critères et je te prépare le tableau » : the work handed back, then promised
     r"\b(?:colle[sz]?|indique[sz]?|donne[sz]?|envoie|envoyez|fourni[st]\w*|pr[ée]cise[sz]?|partage[sz]?|transmet\w*|"
-    r"dis|dites)\b(?:[^.!?\n]|\.(?=[),])){0,160}?\bet\s+je\s+(?:te|vous)\s+(?:le\s+|la\s+|les\s+)?(?:\w+\s+){0,2}?(?:pr[ée]par\w+|"
-    r"remet\w*|fais|ferai|compl[èe]te\w*|rempli\w*|construi\w+|g[ée]n[èe]re\w*|dresse\w*|renvoie\w*|cr[ée]e\w*|"
-    r"mets?\b|mettrai)|"
+    r"dis|dites)\b(?:[^.!?\n]|\.(?=[),])){0,160}?\bet\s+je\s+(?:(?:te|vous|le|la|les)\s+)*"
+    r"(?!(?:te|vous|le|la|les)\b)(?!conseille|recommande|sugg[èe]re|pense|crois|sais|suis|comprends)[a-zà-ÿ]{3,}|"
     r"\b(?:paste|send|give|share|tell|provide)\b(?:[^.!?\n]|\.(?=[),])){0,160}?\band\s+i(?:['’]ll|\s+will|\s+can)\s+"
-    r"(?:\w+\s+){0,2}?(?:build|make|prepare|fill|complete|create|draw|put|send|write)\b|"
+    r"(?!recommend|suggest|advise|think)[a-z]{3,}|"
     r"\bif\s+you\s+(?:give|send|provide|share|paste)\s+me\b|\b(?:send|give|provide)\s+me\s+(?:the|your)\s+"
     r"(?:dates|figures|data|numbers|list|values|scores)\b|\bi\s+(?:can(?:no|['’])t|cannot)\s+(?:\S+\s+){0,5}without\s+"
     r"(?:the\s+|your\s+)?(?:data|figures|dates|numbers)\b",
@@ -801,3 +800,29 @@ NO_REPEAT_OFFLINE = {
     "en": "I won't send you the same answer again. To move forward, tell me in one line what you need"
     "{about}: the period, or the items to cover?",
 }
+
+
+# ---------------------------------------------------------------- « I cannot see the image » when its text is there
+
+_BLIND = re.compile(
+    r"\bje\s+ne\s+(?:peux|parviens|suis)\s+pas\s+(?:en\s+mesure\s+de\s+|à\s+)?(?:voir|lire|ouvrir|acc[ée]der|"
+    r"consulter|analyser|visualiser)\b[^.\n]{0,60}?\b(?:image|photo|capture|fichier|pi[èe]ce\s+jointe|document)|"
+    r"\b(?:chemin|nom)\s+du\s+fichier\b|"
+    r"\bi\s+(?:can(?:no|['’])t|cannot|am\s+(?:not\s+able|unable)\s+to)\s+(?:see|view|read|open|access|analy[sz]e)\b"
+    r"[^.\n]{0,60}?\b(?:image|picture|photo|screenshot|file|attachment|document)|\bfile\s+path\b",
+    re.I,
+)
+_IMAGE_BLOCK = re.compile(r"\[(?:Image jointe|Attached image) : [^\]\n]+\]")
+IMAGE_SEEN_NUDGE = (
+    "The image was already read for you: its text is in the user's message above, right after the line "
+    "« [Image jointe : …] » / “[Attached image: …]”. Do the request now from that text, yourself: never ask for the "
+    "file, its path or a paste. If a part is illegible, do everything that is legible and say which part is not."
+)
+
+
+def blind_to_image(content: str, user: str) -> bool:
+    """The user's message carries what was read in its image, and the answer says it cannot see the image or asks
+    for the file (« Je ne peux pas voir le contenu de l'image … j'ai besoin du chemin du fichier »)."""
+    if not _IMAGE_BLOCK.search(user or ""):
+        return False
+    return bool(_BLIND.search(content or "")) or asks_user_data(content)

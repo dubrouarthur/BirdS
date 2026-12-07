@@ -179,3 +179,27 @@ def test_a_sheet_of_placeholders_is_refused():
     assert files.sheet_rows_placeholders({"rows": rows})
     assert not files.sheet_rows_placeholders({"rows": [["Free", "0 €"], ["Plus", "à compléter"]]})
     assert not files.sheet_rows_placeholders({"rows": [["Free", "0 €"]]})
+
+
+def test_an_image_already_read_is_never_asked_for_again(tmp_path):
+    from birds.harness import Agent, Config, FakeClient, turnchecks
+    from birds.harness.template import TemplateTokenizer
+
+    blind = (
+        "Je ne peux pas voir le contenu de l’image : je l’analyse avec l’outil mes outils, qui a besoin du chemin "
+        "du fichier. Colle-le ici ou indique-le, et je recrée le premier tableau."
+    )
+    user = (
+        "Recrée le premier tableau\n\n[Image jointe : photo.jpg]\n| Étape | Carburant |\n|---|---|\n| Roulage | 5 |"
+        "\n| Trajet | 42 |"
+    )
+    assert turnchecks.blind_to_image(blind, user)
+    assert not turnchecks.blind_to_image(blind, "Recrée le premier tableau")
+    assert not turnchecks.blind_to_image("| Étape | Carburant |\n|---|---|\n| Roulage | 5 |", user)
+    table = "| Étape | Carburant |\n|---|---|\n| Roulage | 5 |\n| Trajet | 42 |"
+    llm = FakeClient([blind, table])
+    agent = Agent(llm, TemplateTokenizer(), Config(workspace=tmp_path, audit_file=None, search_default="none"),
+                  confirm=lambda *_: False)  # fmt: skip
+    run = agent.run(user, lang="fr")
+    assert "Trajet | 42" in run.answer and "chemin du fichier" not in run.answer
+    assert any(turnchecks.IMAGE_SEEN_NUDGE in str(m.get("content")) for m in run.messages)
