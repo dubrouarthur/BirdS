@@ -1210,7 +1210,7 @@ _EDIT_VERB = re.compile(
 # modules that answer on their own and never write into the open deliverable
 _NOT_CONTENT = frozenset({"get_weather", "event", "clock", "find_places", "convert_currency", "find_company",
                           "route_travel", "get_brief", "about_bird", "work_calendar", "water_quality",
-                          "energy_now", "find_demarche"})  # fmt: skip
+                          "energy_now", "find_demarche", "find_recipe"})  # fmt: skip
 
 
 def canvas_not_edit(d: Decision, base: Decision, text: str) -> str:
@@ -1418,6 +1418,7 @@ def available_names(cfg, agent=None) -> set[str]:
             names.discard(tool)
     if "web_search" not in allowed:
         names.discard("images")
+        names.discard("find_recipe")  # recipes come from Bird's web search and the pages it opens
     if "find_demarche" in names:
         from birds.harness import demarches_index
 

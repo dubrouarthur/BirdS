@@ -1,0 +1,224 @@
+/* « Fiche recette » (recipe.js): a recipe read from a web page's own schema.org/Recipe data. Theme tokens only
+   (light and dark), 1px hairlines, no nested card and no shadow. At 360 px everything stacks; from 640 px the
+   dish's picture sits beside the title. Checked ingredients are struck through AND dimmed (never colour alone). */
+.widget-recipe .rc-top {
+  display: grid;
+  gap: 12px;
+}
+.rc-top-text {
+  display: grid;
+  gap: 6px;
+  min-inline-size: 0;
+}
+.rc-name {
+  margin: 0;
+  font-size: 1.2rem;
+  font-weight: 650;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+}
+.rc-from,
+.rc-desc,
+.rc-yield {
+  margin: 0;
+  font-size: 0.86rem;
+  overflow-wrap: anywhere;
+}
+.rc-desc {
+  font-size: 0.92rem;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+.rc-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 22px;
+  margin: 4px 0 0;
+}
+.rc-fact {
+  display: grid;
+  gap: 1px;
+}
+.rc-fact dt {
+  font-size: 0.74rem;
+  letter-spacing: 0.01em;
+}
+.rc-fact dd {
+  margin: 0;
+  font-size: 0.98rem;
+  font-weight: 600;
+}
+.rc-figure {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: calc(var(--radius) - 4px);
+  background: var(--surface-2);
+  aspect-ratio: 16 / 9;
+}
+.rc-img {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+}
+.rc-block {
+  display: grid;
+  gap: 8px;
+  padding-block-start: 12px;
+  border-block-start: 1px solid var(--line);
+}
+.rc-label {
+  margin: 0;
+  font: inherit;
+  font-size: 0.95rem;
+  font-weight: 650;
+}
+.rc-ing-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.rc-servings {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.9rem;
+}
+.rc-step.btn {
+  inline-size: 36px;
+  block-size: 36px;
+  min-inline-size: 36px;
+  padding: 0;
+  border-radius: 50%;
+  justify-content: center;
+}
+.rc-sign {
+  font-size: 1.15rem;
+  line-height: 1;
+}
+.rc-step.btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.rc-count {
+  min-inline-size: 6.2rem;
+  text-align: center;
+  font-weight: 600;
+}
+.rc-ings {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rc-ing-label {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+  padding: 7px 0;
+  min-block-size: 36px;
+  border-block-end: 1px solid var(--line);
+  font-size: 0.94rem;
+  line-height: 1.45;
+  cursor: pointer;
+}
+.rc-ing:last-child .rc-ing-label {
+  border-block-end: 0;
+}
+.rc-check {
+  inline-size: 18px;
+  block-size: 18px;
+  margin: 2px 0 0;
+  accent-color: var(--accent);
+}
+.rc-ing-text {
+  overflow-wrap: anywhere;
+}
+.rc-check:checked + .rc-ing-text {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.rc-scaled {
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+.rc-scaled[hidden],
+.rc-reset[hidden] {
+  display: none;
+}
+.rc-reset.btn {
+  justify-self: start;
+}
+.rc-section {
+  display: grid;
+  gap: 4px;
+}
+.rc-section-title {
+  margin: 6px 0 0;
+  font: inherit;
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.rc-steps {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rc-step-row {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr);
+  gap: 10px;
+  padding: 8px 0;
+}
+.rc-num {
+  display: grid;
+  place-items: center;
+  inline-size: 24px;
+  block-size: 24px;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.rc-step-text {
+  margin: 1px 0 0;
+  font-size: 0.94rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.rc-nutri-list .rc-fact dd {
+  font-size: 0.9rem;
+}
+.rc-rights {
+  white-space: normal;
+}
+@media (min-width: 640px) {
+  .widget-recipe .rc-top.rc-pictured {
+    grid-template-columns: minmax(0, 1fr) 200px;
+    align-items: start;
+  }
+  .rc-figure {
+    aspect-ratio: 4 / 3;
+  }
+  .rc-ings {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 28px;
+  }
+  .rc-ing:nth-last-child(2):nth-child(odd) .rc-ing-label {
+    border-block-end: 0;
+  }
+}
+@media print {
+  .rc-servings .btn,
+  .rc-actions,
+  .rc-reset {
+    display: none;
+  }
+}

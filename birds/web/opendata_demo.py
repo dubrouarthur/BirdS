@@ -81,6 +81,16 @@ def answer(tool: str, widgets: list[dict], charts: list[dict], info: dict, lang:
     dm = next((x for x in widgets if x.get("type") == "demarche"), None)
     if tool == "find_demarche" and dm is not None:  # « Vos droits et démarches » (tools/opendata/demarches.py)
         return _demarche(dm, lang), {dm["source"]["url"]: dm["source"]["label"]}
+    rc = next((x for x in widgets if x.get("type") == "recipe"), None)
+    if tool == "find_recipe":  # recipes (tools/opendata/recipe.py): the page's own recipe, or a calm « not recorded »
+        if rc is None:
+            return (_t(lang, "Cette recette ne fait pas partie de l'enregistrement de démonstration. Avec le vrai "
+                       "modèle, Bird cherche la recette sur le web et affiche sa fiche : ingrédients à cocher, étapes, "
+                       "quantités recalculées, source citée.",
+                       "This recipe is not part of the demo recording. With the real model, Bird searches the web "
+                       "for the recipe and shows its card: checkable ingredients, steps, rescaled quantities, the "
+                       "source cited."), {})  # fmt: skip
+        return _recipe(rc, info, lang), {rc["source"]["url"]: rc["source"]["label"]}
     r = next((x for x in widgets if x.get("type") == "route"), None)
     if tool == "route_travel" and r is not None:  # road routes (tools/opendata/route.py)
         return _route(r, lang), {r["source"]["url"]: r["source"]["label"]}
@@ -125,6 +135,7 @@ _SAME_TOOL = {
     ),
     "work_calendar": ([("Jours fériés 2027", "Jours fériés 2027")], [("Holidays in Germany", "Public holidays in Germany in 2027")]),
     "lookup_entity": ([("Fiche de l'Unesco", "C'est quoi l'Unesco ?")], []),  # no English entry recorded
+    "find_recipe": ([("Recette des crêpes", "Recette des crêpes")], [("Pancake recipe", "A recipe for pancakes")]),
 }  # fmt: skip
 _OTHER = (
     [("Fiche de l'Unesco", "C'est quoi l'Unesco ?"),
@@ -155,6 +166,33 @@ def recorded_asks(tool: str, lang: str) -> list[tuple[str, str]]:
         if item not in out and item[1] not in {p for _, p in out}:
             out.append(item)
     return out[:3]
+
+
+def _recipe(w: dict, info: dict, lang: str) -> str:
+    """Written from the card's own fields (the page's schema.org/Recipe): the dish, its publisher, the times and the
+    yield it gives; the shopping list is the recipe's ingredient lines as they are."""
+    from birds.harness.recipes import duration_text
+
+    t, y = w.get("times") or {}, w.get("yield") or {}
+    names = (("prep", "préparation", "prep"), ("cook", "cuisson", "cooking"), ("total", "en tout", "in all"))
+    times = ", ".join(f"{_t(lang, f, e)} {duration_text(t[k], lang)}" for k, f, e in names if t.get(k))
+    site = w.get("site") or w.get("host") or ""
+    if (info or {}).get("mode") == "shopping":
+        head = _t(lang, f"Liste de courses pour « {w['title']} » ({y.get('text') or 'la recette'}), d'après {site} [1] :",
+                  f"Shopping list for “{w['title']}” ({y.get('text') or 'the recipe'}), from {site} [1]:")  # fmt: skip
+        return head + "\n\n" + "\n".join(f"- {x}" for x in w["ingredients"])
+    out = _t(lang, f"Voici la recette « {w['title']} », publiée par {site} [1]",
+             f"Here is the recipe “{w['title']}”, published by {site} [1]")  # fmt: skip
+    out += (f" : {times}" if lang != "en" else f": {times}") if times else ""
+    out += "."
+    n = w.get("servings")
+    if n and y.get("n") and n != y["n"]:
+        out += _t(lang, f" La recette est écrite pour {y['text']} ; la fiche est réglée sur {n} et recalcule les quantités.",
+                  f" The recipe is written for {y['text']}; the card is set to {n} and rescales the quantities.")  # fmt: skip
+    elif y.get("text"):
+        out += _t(lang, f" Elle est écrite pour {y['text']}.", f" It is written for {y['text']}.")
+    return out + _t(lang, " La fiche ci-dessous donne les ingrédients à cocher et les étapes.",
+                    " The card below gives the checkable ingredients and the steps.")  # fmt: skip
 
 
 def _draw(w: dict, lang: str) -> str:

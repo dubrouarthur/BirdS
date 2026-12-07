@@ -39,5 +39,8 @@ OPENDATA_TOOLS["get_brief"] = get_brief
 from birds.harness.tools.draw import draw_scene  # noqa: E402  (Bird's drawings: named shapes, no network)
 
 OPENDATA_TOOLS["draw_scene"] = draw_scene
+from .recipe import find_recipe  # noqa: E402  (recipes: Bird's search and guarded page fetch, schema.org/Recipe)
+
+OPENDATA_TOOLS["find_recipe"] = find_recipe
 
 __all__ = ["OPENDATA_TOOLS"]

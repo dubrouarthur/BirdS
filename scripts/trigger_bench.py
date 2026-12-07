@@ -56,6 +56,7 @@ import bench_opendata  # noqa: E402  (open data: holidays, entity cards, statist
 import bench_person  # noqa: E402  (person lookups: never another name's card, privacy, follow-ups; 02/12/2026)
 import bench_plot  # noqa: E402  (the scientific grapher: functions, parametric and polar curves)
 import bench_recall  # noqa: E402  (the personal recall: past exchanges, deliverables, notes)
+import bench_recipes  # noqa: E402  (recipes: the schema.org/Recipe of a web page as a card; never « recette fiscale »)
 import bench_route  # noqa: E402  (road routes: travel time and distance, IGN Géoplateforme)
 import bench_slide_numbers  # noqa: E402  (numbered edits: the cover is slide 1, as shown)
 import bench_spelling  # noqa: E402  (near typos of a name, citation tokens; owner report 04/12/2026)
@@ -1704,6 +1705,20 @@ def demarches_cross_no() -> list[str]:
     return out
 
 
+def recipes_cross_no() -> list[str]:
+    """Every "no" and every ask of the other families (a forecast, a holiday, a fiche, a route, a drawing, a
+    brief…): never a recipe card."""
+    out = [q for q in demarches_cross_no() if q not in bench_recipes.OTHER_FAMILIES_YES]
+    seen = set(out)
+    extra = [q if isinstance(q, str) else q[0] for q in bench_demarches.DEMARCHE_YES + bench_demarches.DEMARCHE_NO
+             + bench_draw.DRAW_YES + bench_draw.DRAW_NO + bench_energy.ENERGY_YES + bench_energy.ENERGY_NO]  # fmt: skip
+    for q in extra:
+        if isinstance(q, str) and q not in seen and q not in bench_recipes.OTHER_FAMILIES_YES:
+            seen.add(q)
+            out.append(q)
+    return out
+
+
 DRAW_ASKS = {q for q, _ in bench_draw.DRAW_YES}  # a drawing asked in another family's "no" (« dessine-moi un mouton »)
 
 
@@ -2081,6 +2096,15 @@ if __name__ == "__main__":
          bench_demarches.touched),
         # every "no" and every other family's ask (weather, open data, markets, routes, water, a brief): no fiche
         ("demarches_cross", [], demarches_cross_no(), bench_demarches.touched),
+        # recipes (scripts/bench_recipes.py): a recipe to cook, read from a web page's schema.org/Recipe; never the
+        # other senses of « recette » (« recette fiscale », « les recettes de l'État », « taux de recette », « la
+        # recette du succès »), writing about a recipe, nor the person's own recipe
+        ("recipes", bench_recipes.RECIPE_YES, bench_recipes.RECIPE_NO, bench_recipes.started, bench_recipes.touched),
+        # the router's veto keeps the look-alikes away even when the model picks the recipe tool
+        ("recipes_veto", bench_recipes.RECIPE_YES + bench_recipes.RECIPE_ROUTER_YES, bench_recipes.RECIPE_NO,
+         bench_recipes.not_vetoed, lambda q: not bench_recipes.vetoed(q)),
+        # every "no" and every other family's ask (weather, open data, markets, routes, a fiche, a drawing): no recipe
+        ("recipes_cross", [], recipes_cross_no(), bench_recipes.touched),
         # the morning brief (scripts/bench_brief.py): the day's card, never a brief to write or a topic's summary
         ("brief", bench_brief.BRIEF_YES, bench_brief.BRIEF_NO, bench_brief.started, bench_brief.touched),
         # every "no" and every other family's ask (weather, open data, markets, routes): no brief

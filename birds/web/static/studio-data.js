@@ -21,7 +21,7 @@ export const COLORS = ["cobalt", "teal", "amber", "rose", "violet", "slate"];
 export const REFLEXION = ["auto", "colibri", "hirondelle", "faucon", "chouette", "albatros"];
 // Bird's built-in tools, in groups the person reads (the toggles); run_python is never offered (not a sandbox)
 export const TOOL_GROUPS = [
-  { key: "web", tools: ["web_search", "read_page"] },
+  { key: "web", tools: ["web_search", "read_page", "find_recipe"] },
   { key: "files", tools: ["read_file", "make_document", "make_slides", "make_sheet"] },
   { key: "mail", tools: ["draft_email"] },
   { key: "charts", tools: ["make_chart", "plot_function", "draw_scene"] },

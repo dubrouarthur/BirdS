@@ -333,6 +333,17 @@ MODULES: tuple[Module, ...] = (
          ("draw a house with a tree and a sun", {"subject": "a house with a tree and a sun"}),
          ("ajoute un soleil", {"subject": "un soleil", "edit": "change"})),
     ),
+    # ---- recipes (birds/harness/tools/opendata/recipe.py): the schema.org/Recipe a web page publishes, as a card
+    Module(
+        "find_recipe", PREFILL, "recipes",
+        "recette de cuisine du web en fiche (jamais recette fiscale, de projet)",
+        "a cooking recipe from the web as a card (never revenue, a figure of speech)",
+        {"query": Arg("str", True, fr="le plat", en="the dish"),
+         "servings": Arg("num", fr="personnes", en="people", soft=True)},
+        (("recette de la blanquette de veau", {"query": "blanquette de veau"}),
+         ("comment faire des crêpes pour 6 ?", {"query": "crêpes", "servings": 6}),
+         ("a recipe for banana bread", {"query": "banana bread"})),
+    ),
     Module(
         "office", HINT, "office",
         "un fichier ou un brouillon : présentation, document, tableur, mail ; subject : sujet réel à rechercher, "

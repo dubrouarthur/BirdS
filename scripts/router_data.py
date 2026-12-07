@@ -29,6 +29,7 @@ import bench_finance as FI  # noqa: E402
 import bench_identifier as ID  # noqa: E402
 import bench_opendata as OD  # noqa: E402
 import bench_plot as PL  # noqa: E402
+import bench_recipes as RC  # noqa: E402
 import bench_route as RT  # noqa: E402
 import bench_water as WA  # noqa: E402
 import trigger_bench as B  # noqa: E402
@@ -226,6 +227,11 @@ def items() -> list[dict]:
     out += [_item("demarches", q, "no", dm) for q in DM.DEMARCHE_NO]
     out += [_item("demarches_router", q, "yes", dm, {"tool": "find_demarche", "args": a})
             for q, a in DM.DEMARCHE_ROUTER_YES]  # fmt: skip
+    rc = ["find_recipe"]  # recipes (scripts/bench_recipes.py): a web page's schema.org/Recipe as a card
+    out += [_item("recipes", q, "yes", rc, {"tool": "find_recipe", "args": a}) for q, a in RC.RECIPE_YES]
+    out += [_item("recipes", q, "no", rc) for q in RC.RECIPE_NO]
+    out += [_item("recipes_router", q, "yes", rc, {"tool": "find_recipe", "args": a})
+            for q, a in RC.RECIPE_ROUTER_YES]  # fmt: skip
     ab = ["about_bird"]  # Bird's own facts (scripts/bench_about.py): the press kit's card
     out += [_item("about", q, "yes", ab, {"tool": "about_bird", "args": {"about": a}}) for q, a in AB.ABOUT_YES]
     out += [_item("about", q, "no", ab) for q in AB.ABOUT_NO]
@@ -429,6 +435,8 @@ def args_ok(call, expect: dict) -> bool:
         return EN.args_match(call.args, want)
     if call.tool == "find_demarche":  # the need's words kept (the model may shorten it, never change it)
         return DM.args_match(call.args, want)
+    if call.tool == "find_recipe":  # the dish's words kept, the number of people when said
+        return RC.args_match(call.args, want)
     if call.tool == "get_brief":  # the day asked, and a town only when the user named one
         return BR.args_match(call.args, want)
     return all(k in call.args and _same(call.args[k], v) for k, v in want.items())
@@ -501,6 +509,13 @@ def oracle(item) -> dict:
         # find_demarche is labelled by the words its query must keep: the router writes the need in the user's words
         from birds.harness.demarches_intents import query_of
         args = {"query": query_of(item["text"])} if exp["tool"] == "find_demarche" else dict(exp["args"])
+        if exp["tool"] == "find_recipe":  # labelled by the words the dish must keep: the dish as the person wrote it
+            from birds.harness import recipe_intents
+
+            hit = recipe_intents.recipe(item["text"], RC._lang(item["text"]))  # router-only: the dish's words
+            args = {"query": hit.args["query"] if hit else " ".join(exp["args"]["query"])}
+            if exp["args"].get("servings"):
+                args["servings"] = exp["args"]["servings"]
         if exp["tool"] == "make_chart":
             args = {k: v for k, v in args.items() if k == "type"}
         if exp["tool"] == "find_places" and not args:  # the bench names no query: the parser's, else the words
@@ -569,7 +584,7 @@ class Imitator:
                     "get_quote": {"symbols": "CAC 40"}, "plot_function": {"expr": "x^2"},
                     "check_identifier": {"value": it["text"]},
                     "water_quality": {"commune": it["text"].split()[-1]}, "energy_now": {"when": "next"},
-                    "find_demarche": {"query": it["text"]},
+                    "find_demarche": {"query": it["text"]}, "find_recipe": {"query": it["text"]},
                     "get_brief": {"day": "today"}, "about_bird": {"about": "bird"},
                     "draw_scene": {"subject": it["text"]}}.get(tool, {})  # fmt: skip
             return json.dumps({"modules": [{"tool": tool, "args": args}], "agent": "auto", "needs_web": False})

@@ -924,7 +924,9 @@ def test_static_payload_budget():
     # progress (activity.js, activity-data.js, turns.js, answers.css, i18n.js: +40 kB): measured 3920251
     # « Bird dans mon entreprise » in « À propos » (07/12/2026: company.js, company-i18n.js in French and English,
     # its app.css section, the #a-propos-entreprise address: +14 kB, loaded with the pages): measured 3934005
-    assert total < 3955000, f"static payload is {total} bytes"
+    # the recipe card (07/12/2026: recipe.js +21.6 kB, recipe.css +4.1 kB loaded when a recipe card is shown, Bird's
+    # two demo recipe pages +5.8 kB, strings and wiring +0.8 kB; +38.9 kB in all): measured 3972903
+    assert total < 3995000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

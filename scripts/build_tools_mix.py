@@ -57,7 +57,7 @@ NOW = datetime(2026, 11, 23, 10, 0, tzinfo=ZoneInfo("Europe/Paris"))
 NATIVE = {"get_weather", "find_places", "find_company", "convert_currency", "work_calendar", "lookup_entity",
           "get_statistics", "find_tenders", "find_papers", "find_commune", "get_quote", "plot_function",
           "route_travel", "check_identifier", "water_quality", "get_brief", "about_bird", "draw_scene",
-          "energy_now", "find_demarche"}
+          "energy_now", "find_demarche", "find_recipe"}
 
 # ---------------------------------------------------------------- slot lists
 TOWNS_FR = [
@@ -1642,6 +1642,65 @@ def demarches(rng):
         yield tid, lang, text, None, _lab([], web=False)
 
 
+# ---------------------------------------------------------------- recipes (family "recipes")
+# templates and dishes worded apart from scripts/bench_recipes.py (the evaluation set): a dish to cook, its own name
+# as the query, the number of people when said; the negatives are the look-alikes: the other senses of « recette »
+# (takings, software acceptance), figures of speech, writing about a dish, the person's own recipe, a how-to that is
+# no dish.
+RC_DISHES_FR = [("gratin dauphinois", "un gratin dauphinois"), ("soupe à l'oignon", "une soupe à l'oignon"),
+                ("tarte aux pommes", "une tarte aux pommes"), ("clafoutis aux cerises", "un clafoutis aux cerises"),
+                ("hachis parmentier", "un hachis parmentier"), ("poulet basquaise", "un poulet basquaise"),
+                ("velouté de potimarron", "un velouté de potimarron"), ("pain perdu", "du pain perdu"),
+                ("taboulé", "un taboulé"), ("far breton", "un far breton"), ("salade niçoise", "une salade niçoise"),
+                ("flan pâtissier", "un flan pâtissier"), ("cake au citron", "un cake au citron"),
+                ("tartiflette", "une tartiflette"), ("riz au lait", "du riz au lait"),
+                ("fondue savoyarde", "une fondue savoyarde")]  # fmt: skip
+RC_TPL_FR = [("rc1", "t'aurais une recette de {d} ?", 0), ("rc2", "la recette pour {a}, s'il te plaît", 0),
+             ("rc3", "comment on prépare {a} ?", 0), ("rc4", "comment cuisiner {a} ?", 0),
+             ("rc5", "il me faut une recette de {d} pour 6 personnes", 6),
+             ("rc6", "j'aimerais cuisiner {a} ce soir, tu as une recette ?", 0),
+             ("rc7", "recette de {d} pour 10", 10), ("rc8", "une bonne recette de {d} maison", 0)]  # fmt: skip
+RC_DISHES_EN = ["shepherd's pie", "apple crumble", "french toast", "scones", "brownies", "guacamole", "tomato soup",
+                "mac and cheese", "carrot cake", "fried rice", "beef stew", "focaccia"]  # fmt: skip
+RC_TPL_EN = [("rce1", "got a recipe for {d}?", 0), ("rce2", "how do you make {d}?", 0),
+             ("rce3", "{d} recipe for 8 people", 8), ("rce4", "I'd like to cook {d} tonight, do you have a recipe?", 0),
+             ("rce5", "what's a good recipe for {d}?", 0)]  # fmt: skip
+RC_NEG = [  # (template id, language, text, the web is needed)
+    ("rcn1", "fr", "prévision des recettes de l'impôt sur le revenu", True),
+    ("rcn1", "fr", "les recettes du budget de la Sécurité sociale", True),
+    ("rcn1", "fr", "recette brute du restaurant ce week-end : 4 200 € et 3 850 €, fais le total", False),
+    ("rcn2", "fr", "plan de recette pour la version 2 du logiciel", False),
+    ("rcn2", "fr", "modèle de PV de recette pour un site e-commerce", False),
+    ("rcn3", "fr", "la recette d'une bonne équipe, selon toi ?", False),
+    ("rcn3", "fr", "quelle est la recette d'un pitch réussi ?", False),
+    ("rcn4", "fr", "écris une chanson sur la raclette", False),
+    ("rcn4", "fr", "rédige un article de blog sur ma recette de tarte aux fraises", False),
+    ("rcn5", "fr", "corrige ma recette : 300 g de farine, 2 œufs, 40 cl de lait", False),
+    ("rcn5", "fr", "voici la recette de ma grand-mère, réécris-la proprement : farine, beurre, sucre", False),
+    ("rcn6", "fr", "comment faire un nœud de cravate", False),
+    ("rcn6", "fr", "comment préparer un marathon", False),
+    ("rcne1", "en", "tax receipts of Germany in 2023", True),
+    ("rcne2", "en", "what's the recipe for a great team culture?", False),
+    ("rcne3", "en", "write a song about pizza", False),
+    ("rcne3", "en", "rewrite my recipe more clearly: 2 cups flour, 1 egg, 1 cup milk", False),
+    ("rcne4", "en", "how to make a resume", False),
+]  # fmt: skip
+
+
+def recipes(rng):
+    for d, a in RC_DISHES_FR:
+        for tid, tpl, n in rng.sample(RC_TPL_FR, 3):
+            m = _m("find_recipe", query=d, **({"servings": n} if n else {}))
+            text = tpl.format(d=d, a=a).replace(" de a", " d'a").replace(" de h", " d'h")
+            yield tid, "fr", text, None, _lab([m], native=m)
+    for d in RC_DISHES_EN:
+        for tid, tpl, n in rng.sample(RC_TPL_EN, 2):
+            m = _m("find_recipe", query=d, **({"servings": n} if n else {}))
+            yield tid, "en", tpl.format(d=d), None, _lab([m], native=m)
+    for tid, lang, text, web in RC_NEG:
+        yield tid, lang, text, None, _lab([], web=web)
+
+
 # ---------------------------------------------------------------- Bird's own facts (family "about")
 # templates worded apart from scripts/bench_about.py (the evaluation set): who made Bird, Bird AI, its co-founder, the
 # press contact; the negatives are the look-alikes (another founder, another Arthur, writing to Arthur Dubrou)
@@ -2042,6 +2101,7 @@ FAMILIES = (
     water,
     energy,
     demarches,
+    recipes,
     briefs,
     about,
     draw,
@@ -2103,7 +2163,7 @@ def check(text: str, history, label: dict) -> bool:
         if m["tool"] == "event" and when.event_ask(text, NOW, detect_lang(text)) is None:
             return False
         if catalog.BY_NAME[m["tool"]].family in ("opendata", "finance", "plot", "identifier", "water", "brief", "about", "draw",
-                                                    "energy", "demarches") and R.veto_reason(R.Call(m["tool"], args),
+                                                    "energy", "demarches", "recipes") and R.veto_reason(R.Call(m["tool"], args),
                                                                                         text):  # fmt: skip
             return False  # a label the harness would refuse is never taught
     return True
@@ -2143,7 +2203,7 @@ def native_record(text, lang, history, label, rid: str) -> dict | None:
 FAMILY_SHARE = {"weather": 0.09, "places": 0.10, "places_nocentre": 0.01, "company": 0.05, "fx": 0.08, "clock_items": 0.07, "events": 0.05,
                 "charts": 0.04, "images": 0.04, "office": 0.06, "followups": 0.06, "cards": 0.05,
                 "opendata": 0.09, "finance": 0.05, "plot": 0.04, "routes": 0.05,
-                "identifiers": 0.04, "water": 0.03, "energy": 0.02, "demarches": 0.03, "briefs": 0.03, "about": 0.01, "draw": 0.03,
+                "identifiers": 0.04, "water": 0.03, "energy": 0.02, "demarches": 0.03, "recipes": 0.03, "briefs": 0.03, "about": 0.01, "draw": 0.03,
                 "entity_define": 0.01, "clarify": 0.02,
                 "multi": 0.02}  # fmt: skip
 

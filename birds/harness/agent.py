@@ -1408,7 +1408,7 @@ class Agent:
     def _allowed(self) -> set[str]:
         """Tools shown to the model: the deployment allowlist, minus what is switched off or not configured."""
         off = set() if self.cfg.allow_python else {"run_python"}
-        off |= set() if self.search else {"web_search"}
+        off |= set() if self.search else {"web_search", "find_recipe"}  # recipes are read from the web's pages
         off |= set() if getattr(self.cfg, "widgets", True) else set(EXTRA_TOOL_NAMES)
         # the personal recall tools: only with this person's own recall, bound by the server for this turn
         off |= set() if getattr(self, "_recall", None) is not None else set(RECALL_NAMES)

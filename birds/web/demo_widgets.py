@@ -74,8 +74,35 @@ def _opendata(url: str):
     return got
 
 
+# recipes (find_recipe): the demo's two recipe pages are Bird's own (written by the team for the demo, served by this
+# app under /static/demo/), read from disk as the page a search would have opened. Never a publisher's recipe copied
+# by hand
+RECIPE_PAGES = (
+    {"file": "recette-crepes.html", "url": "https://www.askbird.io/static/demo/recette-crepes.html",
+     "title": "Crêpes : recette de démonstration de Bird",
+     "snippet": "La pâte à crêpes de base : farine, œufs, lait, beurre fondu. Pour 4 personnes."},
+    {"file": "recipe-pancakes.html", "url": "https://www.askbird.io/static/demo/recipe-pancakes.html",
+     "title": "Pancakes: Bird's demo recipe",
+     "snippet": "Basic fluffy pancakes: flour, baking powder, milk, egg, melted butter. 4 servings."},
+)  # fmt: skip
+
+
+def _recipe(key: str):
+    """``search:<dish>`` → the demo pages whose title names the dish; ``page:<url>`` → that page's HTML."""
+    from birds.harness import recipes
+
+    kind, _, rest = key.partition(":")
+    if kind == "search":
+        return [{"title": p["title"], "url": p["url"], "snippet": p["snippet"]} for p in RECIPE_PAGES
+                if recipes.match(rest, {"title": p["title"].split(":")[0]}) >= 0.66]  # fmt: skip
+    page = next((p for p in RECIPE_PAGES if p["url"] == rest), None)
+    return (STATIC_DEMO / page["file"]).read_text(encoding="utf-8") if page else None
+
+
 def recorded(url: str):
     """The recorded answer for a provider URL built by the tools (unknown queries: nothing found)."""
+    if url.startswith("bird-recipe:"):
+        return _recipe(url[len("bird-recipe:"):])
     from birds.harness.tools.opendata.http import HOSTS as OPENDATA_HOSTS
 
     u = urlsplit(url)

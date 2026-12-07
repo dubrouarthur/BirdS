@@ -24,6 +24,7 @@ export const ANSWER_STRINGS = {
     "tool.water_quality": "Qualité de l'eau du robinet",
     "tool.energy_now": "Énergie maintenant",
     "tool.find_demarche": "Vos droits et démarches",
+    "tool.find_recipe": "Recette",
     "tool.get_brief": "Brief du matin",
     "tool.unknown": "Outil",
     "md.math.copy": "Copier la formule (TeX)",
@@ -74,6 +75,7 @@ export const ANSWER_STRINGS = {
     "live.get_quote": "Bird consulte le cours",
     "live.plot_function": "Bird trace la courbe",
     "live.draw_scene": "Bird dessine",
+    "live.find_recipe": "Bird cherche la recette",
     // « Zéro chiffre inventé » (figures.js): each figure of the answer and where Bird found it
     "fig.title": "Vérifications faites",
     "fig.badge.one": "chiffre retrouvé",
@@ -133,6 +135,7 @@ export const ANSWER_STRINGS = {
     "tool.water_quality": "Tap water quality",
     "tool.energy_now": "Energy now",
     "tool.find_demarche": "Your rights and procedures",
+    "tool.find_recipe": "Recipe",
     "tool.get_brief": "Morning brief",
     "tool.unknown": "Tool",
     "md.math.copy": "Copy the formula (TeX)",
@@ -183,6 +186,7 @@ export const ANSWER_STRINGS = {
     "live.get_quote": "Bird is checking the quote",
     "live.plot_function": "Bird is plotting the curve",
     "live.draw_scene": "Bird is drawing",
+    "live.find_recipe": "Bird is looking for the recipe",
     // « Zero invented figures » (figures.js)
     "fig.title": "Checks done",
     "fig.badge.one": "figure found",

@@ -58,6 +58,7 @@ TOOL_ARGS = {
     "get_brief": ("place", "day"),
     "web_search": ("query", "recency"),
     "find_demarche": ("query", "situation"),
+    "find_recipe": ("query", "servings"),
 }
 log = logging.getLogger("bird.repeat")
 _LOCK = threading.Lock()

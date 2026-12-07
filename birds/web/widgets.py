@@ -332,6 +332,7 @@ def build_widgets(steps, request_text: str, lang: str, now: datetime, secret: by
         cap = MAX_PLOT_BYTES if w.get("type") == "brief" else cap  # the morning brief: five sections (≈ 4 kB)
         # a Service-Public fiche: its situations and sections, fitted to 15 kB by the tool (opendata/demarches.py fit)
         cap = MAX_PLOT_BYTES if w.get("type") == "demarche" else cap
+        cap = MAX_PLOT_BYTES if w.get("type") == "recipe" else cap  # a recipe: fitted to 15 kB by recipes.fit
         cap = MAX_DRAW_BYTES if w.get("type") == "draw" else cap  # a drawing (draw.py: trimmed to fit already)
         n = _size(w)
         if n > cap and cap == MAX_LIST_BYTES:
