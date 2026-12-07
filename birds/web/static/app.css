@@ -12341,6 +12341,23 @@ html.acct-walled #empty .empty-title {
 .att-wrap > .att-card {
   padding-inline-end: 40px;
 }
+/* a long file name is cut in the middle by the layout (attach.js nameEl): the start ends in « … », the end and the
+   extension stay, whatever the card's width (it was « notes-de-reunio…dece… » on a phone) */
+.att-card .att-name-cut {
+  display: flex;
+  text-overflow: clip;
+}
+.att-name-cut > .att-name-head {
+  flex: 0 1 auto;
+  min-inline-size: 3ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+.att-name-tail {
+  flex: none;
+  white-space: pre;
+}
 .att-wrap > .att-x {
   inset-block-start: 50%;
   inset-inline-end: 6px;
@@ -12493,5 +12510,62 @@ html.acct-walled #empty .empty-title {
     flex: 0 1 calc(100% - 28px);
     min-inline-size: 0;
     text-align: start;
+  }
+}
+/* ------------------------------------------------------------ UX pass 2, 07/12/2026 (docs/UX.md « Passe 2 du 07/12 ») */
+@media (max-width: 640px) {
+  /* two columns: an even number of starters, never one card alone on its line (the seventh is in « + Outils ») */
+  .starters > li:last-child:nth-child(odd) {
+    display: none;
+  }
+  /* « + Outils » on a phone: every tool in view without a sliced last row, and the home screen steps back behind it
+     (its title and note were cut mid-line by the menu's edge, as if two screens were printed on each other) */
+  .slash {
+    max-block-size: min(calc(var(--vvh, 100dvh) * 0.6), 460px);
+  }
+  body:has(#slash-menu:not([hidden])) #empty {
+    opacity: 0.28;
+  }
+  /* a long message being typed on the home screen: the starters step aside, never half a card behind the box */
+  html.composer-tall #empty :is(.fi-try, .starters, .local-strip) {
+    visibility: hidden;
+  }
+}
+@media (max-width: 640px) and (prefers-reduced-motion: no-preference) {
+  #empty {
+    transition: opacity 0.15s;
+  }
+}
+/* a table's bar (Tableur, Copier, CSV, Excel) comes when the answer is whole: its place is kept while the answer
+   writes, so the table does not drop by a row under the reader's eyes at the last word */
+.md.streaming > .table-wrap::before {
+  content: "";
+  display: block;
+  position: sticky;
+  inset-inline-start: 0;
+  box-sizing: border-box;
+  block-size: 37px;
+  border-block-end: 1px solid var(--line);
+  background: var(--surface-2);
+}
+.tbl-head {
+  box-sizing: border-box;
+  min-block-size: 37px;
+}
+@media (pointer: coarse) {
+  .md.streaming > .table-wrap::before {
+    block-size: 49px;
+  }
+  .tbl-head {
+    min-block-size: 49px;
+  }
+  /* the home screen's legal links: 12 px words, a 44 px area to the finger around them (the line keeps its height) */
+  .dock-legal a {
+    position: relative;
+  }
+  .dock-legal a::after {
+    content: "";
+    position: absolute;
+    inset: -10px -3px;
   }
 }

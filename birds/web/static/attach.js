@@ -54,6 +54,22 @@ export function middle(name, max = 26) {
   return `${s.slice(0, Math.ceil(keep * 0.55))}…${s.slice(s.length - Math.floor(keep * 0.45))}`;
 }
 
+/**
+ * A file's name on its card: whole when it fits, else cut in the MIDDLE by the layout itself (the start ends in
+ * « … », the last characters and the extension always stay): never « notes-de-reunio…dece… », a name already
+ * shortened that a narrow card cut a second time. The text is the whole name (copy, screen readers).
+ */
+export function nameEl(name) {
+  const s = String(name);
+  const tail = s.length > 24 ? s.slice(-9) : ""; // a shorter name fits its card whole
+  return h(
+    "span",
+    { class: `att-name${tail ? " att-name-cut" : ""}` },
+    h("span", { class: "att-name-head", text: tail ? s.slice(0, -9) : s }),
+    tail && h("span", { class: "att-name-tail", text: tail }),
+  );
+}
+
 // ------------------------------------------------------------------ pending images (this message only)
 
 export const pending = { images: [] };
@@ -446,10 +462,7 @@ export function docCard(doc, { onRemove, status, compact, excerpt, onOpen } = {}
     h(
       "span",
       { class: "att-meta" },
-      h("span", {
-        class: "att-name",
-        text: middle(doc.name, compact ? 24 : 28),
-      }),
+      nameEl(doc.name),
       h(
         "span",
         { class: "att-sub" },
@@ -521,7 +534,7 @@ export function imageCard(img, { onRemove, onOpen, compact } = {}) {
       h(
         "span",
         { class: "att-meta" },
-        h("span", { class: "att-name", text: middle(img.name, 22) }),
+        nameEl(img.name),
         h(
           "span",
           { class: "att-sub" },

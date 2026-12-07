@@ -90,33 +90,40 @@ export function renderPlan(turn) {
   const items = running ? plan.items : plan.items.map((i) => (i.status === "running" ? { ...i, status: "todo" } : i));
   // what is still missing, said by the harness's last word only (an answer that failed has its own notice)
   const left = !running && partial && plan.final ? leftText(plan) : "";
+  const title = h("span", { class: "tplan-title", text: t("plan.title") });
+  // ONE count, the same words for the eye and for a screen reader (never « 1 / 2 » beside « 1 sur 2 faites »)
+  const count = h("span", { class: "tplan-count num", text: t("plan.count.short", { done, total: plan.items.length }) });
   const box = h(
     "details",
     {
       class: `tplan${running ? "" : " tplan-quiet"}${partial ? " tplan-partial" : ""}${plan.final && !partial ? " tplan-done" : ""}`,
       open,
     },
-    h(
-      "summary",
-      { "data-act": "plan" },
-      running && icon("chevron", "chev"),
-      head === "check" && icon(head, "tplan-head-icon"),
-      h("span", { class: "tplan-title", text: t("plan.title") }),
-      // the item Bird is on, said only when the harness saw it start (never guessed)
-      busy && h("span", { class: "tplan-now", text: plan.items[current].label }),
-      running &&
-        h(
-          "span",
-          { class: "tplan-bar", "aria-hidden": "true" },
-          plan.items.map((item, i) =>
-            h("span", { class: `tplan-seg is-${item.status}${i === current ? " is-current" : ""}` }),
+    running
+      ? h(
+          "summary",
+          { "data-act": "plan" },
+          icon("chevron", "chev"),
+          title,
+          // the item Bird is on, said only when the harness saw it start (never guessed)
+          busy && h("span", { class: "tplan-now", text: plan.items[current].label }),
+          h(
+            "span",
+            { class: "tplan-bar", "aria-hidden": "true" },
+            plan.items.map((item, i) =>
+              h("span", { class: `tplan-seg is-${item.status}${i === current ? " is-current" : ""}` }),
+            ),
           ),
+          count,
+        )
+      : h(
+          "summary",
+          { "data-act": "plan" },
+          head === "check" && icon(head, "tplan-head-icon"),
+          // one sentence that wraps as text (« · » never starts a line: a no-break space holds it)
+          h("span", { class: "tplan-line" }, title, " · ", count, left && [" · ", h("span", { class: "tplan-left", text: left })]),
+          icon("chevron", "chev"),
         ),
-      // ONE count, the same words for the eye and for a screen reader (never « 1 / 2 » beside « 1 sur 2 faites »)
-      h("span", { class: "tplan-count num", text: t("plan.count.short", { done, total: plan.items.length }) }),
-      left && h("span", { class: "tplan-left", text: left }),
-      !running && icon("chevron", "chev"),
-    ),
     h(
       "ol",
       { class: "tplan-list" },

@@ -28,7 +28,7 @@ import { renderBlocks, renderMarkdown, safeUrl, stabilize } from "./markdown.js"
 import { wrapPref } from "./richcode.js";
 import { docCard, imageCard, kindOf, middle } from "./attach.js";
 import { deckPreview, docPreview, sheetPreview } from "./previews.js";
-import { modelDownCard, unreachableCard } from "./local.js";
+import { localOffered, modelDownCard, unreachableCard } from "./local.js";
 import { MODEL_DOWN } from "./local-data.js";
 import { CONFIG_ERRORS, continuable, errorText, isCut } from "./errors.js";
 import * as lazy from "./lazy.js"; // canvas, widgets, charts, editor: loaded on first need (SYS-03)
@@ -1770,11 +1770,13 @@ function renderError(turn, isLast) {
   const demoWay =
     isLast && calm && hosted && !!state.health?.modes?.demo && !state.health?.modes?.server && activeMode() !== "demo";
   // the hosted model paused, unreachable or the limit reached: Bird on the person's own computer can take over
-  // (offered where this deployment offers Bird local; one click when it runs, else its install card)
+  // (offered where this deployment offers Bird local; one click when it runs, else its install card). In the closed
+  // beta the server answers « offered: false »: nothing proposes Bird local to someone who is not invited, an error
+  // card included (a browser that already uses it keeps it: local.js localOffered)
   const localWay =
     isLast &&
     hosted &&
-    !!state.health?.local_bird &&
+    localOffered() &&
     activeMode() !== "local" &&
     (calm || ["rate_limited", "quota_reached", "unreachable", "timeout", "server"].includes(code));
   // « Me prévenir »: a quiet check every 30 s, then the message goes on its own (first and primary under maintenance)

@@ -178,13 +178,14 @@
 .cx-user-acts:has(.cx-pager) {
   opacity: 1;
 }
-/* touch screens: Copier / Modifier under the last question, a question with versions, or one tapped (.cx-show);
-   the others keep them for screen readers and the keyboard (focus-within), not a 44 px row under every bubble */
+/* touch screens: Copier / Modifier / Garder under a question that was tapped (.cx-show) or that has versions; the
+   others, the last one included, keep them for screen readers and the keyboard (focus-within), not a 44 px row of
+   three icons under every bubble (UX pass 2 of 07/12/2026: the row stood under the last question at all times) */
 @media (hover: none) {
   .cx-user-acts {
     opacity: 1;
   }
-  .cx-has-acts:has(~ .cx-has-acts):not(.cx-show, :focus-within) .cx-user-acts:not(:has(.cx-pager)) {
+  .cx-has-acts:not(.cx-show, :focus-within) .cx-user-acts:not(:has(.cx-pager)) {
     position: absolute;
     inline-size: 1px;
     block-size: 1px;

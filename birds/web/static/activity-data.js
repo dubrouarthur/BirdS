@@ -213,7 +213,10 @@ export function activityNow(turn) {
       ctx,
     };
   }
-  if (turn?.text)
+  // the answer writes, or is whole already (`answer`: the stream's text is emptied then, a few events before the
+  // turn ends): the folded summary stays. Without it the line came back for those frames as « Bird lit les résultats
+  // et rédige… » and pushed the whole answer down by a line, then up again.
+  if (turn?.text || turn?.answer)
     return { state: "writing", tool: "", key: "live.writing", vars: {}, ctx };
   if (steps.some((s) => s.status === "done"))
     return { state: "results", tool: "", key: "live.reading", vars: {}, ctx };
@@ -361,6 +364,7 @@ function plainThoughts(text) {
     .replace(/(\S)[*_`]{1,3}(?=$|[\s).,;:!?»"'])/g, "$1")
     .replace(/[*`]{1,3}/g, "")
     .replace(/\s+/g, " ")
+    .replace(/ ([.,])(?= |$)/g, "$1") // a removed tag leaves no « html . »
     .trim();
 }
 

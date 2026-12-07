@@ -10,6 +10,11 @@
 // always says what Bird does now, searches folded into one row, no red « échec » for an internal refusal, the plan's
 // compact progress, the folded summary once the answer writes, the « Premier jet » state, the long-wait line, one
 // polite live region, no layout jump when the activity changes, no horizontal scroll, no script or CSP error.
+// Sequences 10 to 15 come from the bug hunt of 07/12 (docs/UX.md « Chasse aux défauts »): a plan that ends short above
+// an answer that is only a question (one calm folded line, one count), Stop while a plan item is « en cours » (the
+// turn used to vanish on a script error), reasoning → tools → draft → check → reasoning → answer (kept heights, no
+// stale thought over the draft, the honest summary), a reasoning full of Markdown / a table / code / HTML, an error
+// while Bird thinks, and the English interface with reduced motion.
 // Screenshots at 1280 px light and 360 px dark (CONFIGS=all: the four of them) — look at them.
 const { chromium } = require("playwright");
 const path = require("path");
@@ -161,6 +166,14 @@ const plan = (a, b, c, extra = {}) => ({
   ...extra,
 });
 const Q = "TotalEnergies résultat net 2024";
+const PARTIAL = (a, b) => [
+  { kind: "table", label: "tableau", status: a },
+  { kind: "compare", label: "comparaison", status: b },
+];
+const TABLE = "Voici le comparatif.\n\n| Année | Résultat net |\n| --- | ---: |\n| 2024 | 15,8 Md$ |\n| 2023 | 21,4 Md$ |\n\nEn baisse sur un an.";
+const RICH =
+  "<think>Je dois comparer avec make_sheet.\n\n| Année | Résultat |\n| --- | --- |\n| 2024 | 15,8 |\n\n```python\nprint('x' * 3)\n```\n\n" +
+  "<script>window.__pwned = 1</script> <img src=x onerror=\"window.__pwned = 2\"> **gras** puis <b>html</b>.\n\n## Titre\n1. premier point";
 // the reasoning as the server streams it (« reasoning_live »: whole words, a piece about every 48 characters)
 const LIVE = [
   "<think>La question porte sur l'écart entre deux exercices. ",
@@ -407,6 +420,94 @@ const SCRIPTS = {
     [200, { type: "answer", content: ANSWER, stop_reason: "answer" }],
     ...end,
   ],
+  // (10) the plan ends short and the answer is only a question (production, 07/12)
+  partial: [
+    [0, { type: "plan", items: PARTIAL("todo", "running") }],
+    [0, { type: "reflexion", level: "faucon", auto: true }],
+    [50, { type: "reasoning_live", start: true }],
+    [30, { type: "reasoning_live", content: "Je compare les deux offres. " }],
+    gate("thinking"),
+    [50, { type: "reasoning", content: "Je compare les deux offres." }],
+    [50, { type: "plan", items: PARTIAL("todo", "done") }],
+    [50, { type: "delta", content: "Quelles offres voulez-vous " }],
+    gate("writing"),
+    [50, { type: "answer", content: "Quelles offres voulez-vous comparer ?", stop_reason: "answer", plan: { items: PARTIAL("todo", "done"), final: true, partial: true, missing: ["tableau"] } }],
+    ...end,
+  ],
+  // (11) Stop while a plan item is « en cours » and a search runs
+  stopplan: [
+    [0, { type: "plan", items: PARTIAL("running", "todo") }],
+    [50, search(0, Q, "running")],
+    gate("busy"),
+    gate("never"),
+  ],
+  // (12) everything the real server can chain in one turn
+  chain: [
+    [0, { type: "reflexion", level: "faucon", auto: true }],
+    [50, { type: "reasoning_live", start: true }],
+    [30, { type: "reasoning_live", content: "<think>Je cherche d'abord les chiffres. " }],
+    [30, { type: "reasoning_live", content: "Puis je compare." }],
+    gate("c-live"),
+    [50, { type: "reasoning", content: "Je cherche d'abord les chiffres. Puis je compare." }],
+    [50, search(0, Q, "running")],
+    gate("c-search"),
+    [50, search(0, Q, "done")],
+    [50, search(1, "TotalEnergies résultat net 2023", "running", { ladder: "narrow" })],
+    [50, search(1, "TotalEnergies résultat net 2023", "done", { ladder: "narrow" })],
+    [50, { type: "step", index: 2, tool: "make_sheet", arguments: { title: "Comparatif" }, status: "running", seconds: 0, summary: "", preview: "", flags: [], repairs: [], code: null, flagged_excerpt: "", info: {} }],
+    gate("c-sheet"),
+    [50, { type: "step", index: 2, tool: "make_sheet", arguments: { title: "Comparatif" }, status: "done", seconds: 1.2, summary: "", preview: "", flags: [], repairs: [], code: null, flagged_excerpt: "", info: {} }],
+    [50, { type: "reasoning_live", start: true }],
+    gate("c-live2-start"),
+    [30, { type: "reasoning_live", content: "Les résultats sont là, je rédige. " }],
+    gate("c-live2"),
+    [50, { type: "delta", content: ANSWER }],
+    gate("c-draft"),
+    [50, { type: "delta_reset", why: "check", action: "rewrite", missing: [] }],
+    gate("c-check"),
+    [50, { type: "reasoning_live", start: true }],
+    [30, { type: "reasoning_live", content: "Il manque 2022, je complète la réponse avec cette année. " }],
+    gate("c-check-live"),
+    [50, { type: "reasoning", content: "Il manque 2022, je complète." }],
+    gate("c-check-reasoned"),
+    [50, { type: "delta", content: "Version complète : " }],
+    gate("c-rewrite"),
+    [50, { type: "answer", content: ANSWER + "\n- 2021 : 16,0 Md$", stop_reason: "answer", sources: [...sources, ...sources.map((x) => ({ ...x, url: x.url + "/b" }))] }],
+    ...end,
+  ],
+  // (13) a reasoning full of Markdown, a table, code and HTML, then a very long one
+  rich: [
+    [0, { type: "reflexion", level: "chouette", auto: true }],
+    [50, { type: "reasoning_live", start: true }],
+    [30, { type: "reasoning_live", content: RICH }],
+    gate("r-rich"),
+    ...Array.from({ length: 120 }, (_, i) => [5, { type: "reasoning_live", content: `Pensée numéro ${i + 1} : je vérifie le point ${i + 1} avant de conclure. ` }]),
+    gate("r-long"),
+    [50, { type: "reasoning", content: RICH + "\n\n" + Array.from({ length: 120 }, (_, i) => `Pensée numéro ${i + 1} : je vérifie le point ${i + 1} avant de conclure. `).join("") }],
+    gate("r-whole"),
+    [50, { type: "delta", content: "Voici. " }],
+    [50, { type: "answer", content: "Voici la réponse.", stop_reason: "answer" }],
+    ...end,
+  ],
+  // (16) the whole answer is in, the turn's last events are still to come (the receipt, « final »)
+  settle: [
+    [0, search(0, Q, "running")],
+    [50, search(0, Q, "done")],
+    [50, { type: "delta", content: TABLE }],
+    gate("writing"),
+    [50, { type: "answer", content: TABLE, stop_reason: "answer", sources }],
+    gate("answered"),
+    ...end,
+  ],
+  // (14) the model fails while Bird thinks
+  fails: [
+    [0, { type: "reflexion", level: "faucon", auto: true }],
+    [50, { type: "reasoning_live", start: true }],
+    [30, { type: "reasoning_live", content: "Je commence à réfléchir à la question posée. " }],
+    gate("thinking"),
+    [50, { type: "error", code: "model_error", message: "Le modèle n'a pas répondu." }],
+    [0, { type: "done" }],
+  ],
 };
 
 function fakeFetch(scripts) {
@@ -420,8 +521,25 @@ function fakeFetch(scripts) {
     if (!url.includes("/api/chat") || !name) return real(input, init);
     const steps = scripts[name];
     const enc = new TextEncoder();
+    const signal = init && init.signal;
     const body = new ReadableStream({
       async start(ctrl) {
+        // Stop aborts the request: the stream fails as a real one does
+        signal?.addEventListener("abort", () => {
+          try {
+            ctrl.error(new DOMException("aborted", "AbortError"));
+          } catch {
+            /* already closed */
+          }
+        });
+        // the real server sends a heartbeat every 10 s: without one the page rightly calls a silent stream lost
+        const beat = setInterval(() => {
+          try {
+            ctrl.enqueue(enc.encode(": beat\n\n"));
+          } catch {
+            clearInterval(beat);
+          }
+        }, 5000);
         for (const [ms, ev] of steps) {
           if (ev.gate) {
             await new Promise((r) => {
@@ -432,8 +550,13 @@ function fakeFetch(scripts) {
             continue;
           }
           await new Promise((r) => setTimeout(r, ms));
-          ctrl.enqueue(enc.encode(`data: ${JSON.stringify(ev)}\n\n`));
+          try {
+            ctrl.enqueue(enc.encode(`data: ${JSON.stringify(ev)}\n\n`));
+          } catch {
+            return; // stopped
+          }
         }
+        clearInterval(beat);
         ctrl.close();
       },
     });
@@ -471,6 +594,16 @@ function fakeFetch(scripts) {
       ),
     );
     await pg.addInitScript(fakeFetch, SCRIPTS);
+    await pg.addInitScript(() => {
+      // what the one live region says, in order (each change once)
+      window.__said = [];
+      let prev = "";
+      new MutationObserver(() => {
+        const now = document.getElementById("live")?.textContent || "";
+        if (now && now !== prev) window.__said.push(now);
+        prev = now;
+      }).observe(document, { subtree: true, childList: true, characterData: true });
+    });
     await pg.goto(URL);
     await pg.waitForSelector("#composer-input");
     const last = () => pg.locator(".turn-bird").last();
@@ -543,8 +676,8 @@ function fakeFetch(scripts) {
     await at("start", async () => {
       await shot("quick-1-start");
       check(
-        /Bird prépare sa réponse|Réflexion/.test(await act()),
-        `one activity line from the first instant (${await act()})`,
+        /Bird prépare sa réponse/.test(await act()),
+        `one activity line from the first instant, and no « Réflexion » before a thought is seen (${await act()})`,
       );
       check(
         (await last()
@@ -738,8 +871,8 @@ function fakeFetch(scripts) {
     await at("plan0", async () => {
       await shot("plan-1-start");
       check(
-        /0\s*\/\s*3/.test(await last().locator(".tplan-count").innerText()),
-        "the plan's progress is compact (« 0 / 3 »)",
+        /^0 sur 3$/.test((await last().locator(".tplan-count").innerText()).trim()),
+        "the plan's progress is compact (« 0 sur 3 »)",
       );
       check(
         (await last().locator(".tplan-item.is-running").count()) === 1,
@@ -750,8 +883,8 @@ function fakeFetch(scripts) {
     await at("plan1", async () => {
       await shot("plan-2-one");
       check(
-        /1\s*\/\s*3/.test(await last().locator(".tplan-count").innerText()),
-        "« 1 / 3 »",
+        /^1 sur 3$/.test((await last().locator(".tplan-count").innerText()).trim()),
+        "« 1 sur 3 »",
       );
       check(
         !/à faire/.test(await last().locator(".tplan").innerText()),
@@ -838,7 +971,21 @@ function fakeFetch(scripts) {
       ),
       "the elapsed time shows after 8 s",
     );
-    await pg.clock.fastForward(20000);
+    // the timer only ever goes forward, one whole second at a time: never negative, frozen or back
+    const clock = async () => {
+      const raw = (await last().locator(".act-time").innerText().catch(() => "")).trim();
+      const m = /^(?:(\d+) min )?(\d+)(?: s)?$/.exec(raw);
+      return m ? Number(m[1] || 0) * 60 + Number(m[2]) : `« ${raw} »`;
+    };
+    const seen = [await clock()];
+    for (let i = 0; i < 5; i++) {
+      await pg.clock.fastForward(1000);
+      await pg.waitForTimeout(60);
+      seen.push(await clock());
+    }
+    // (the page's clock also runs in real time between two looks: a step of 1 or 2)
+    check(seen.every((v, i) => v >= 0 && (i === 0 || (v > seen[i - 1] && v <= seen[i - 1] + 2))), `the timer counts the seconds, forward (${seen})`);
+    await pg.clock.fastForward(15000);
     await pg.waitForTimeout(200);
     await shot("long-3-t32");
     check(
@@ -956,6 +1103,170 @@ function fakeFetch(scripts) {
     await shot("live-3-done");
     check(/A réfléchi \d+ s/.test(await text()) || !/A travaillé/.test(await text()), "a pure reasoning keeps « A réfléchi »");
 
+    // (10) the plan ends short above an answer that is only a question: ONE calm folded line, one count
+    const said0 = await pg.evaluate(() => window.__said.length);
+    await fresh();
+    await ask("partial", "Fais un tableau et une comparaison des offres");
+    await at("thinking");
+    await pg.clock.fastForward(3000);
+    await go();
+    await at("writing", async () => {
+      await shot("partial-1-writing");
+      check((await last().locator(".tplan-count").count()) === 1 && /^1 sur 2$/.test((await last().locator(".tplan-count").innerText()).trim()), "while it runs: ONE count (« 1 sur 2 »)");
+    });
+    await go();
+    await idle();
+    await shot("partial-2-done");
+    {
+      const box = last().locator(".tplan");
+      const words = (await last().locator(".tplan-wrap").evaluate((el) => el.querySelector("summary").textContent)).replace(/\s+/g, " ").trim();
+      check(words === "Étapes demandées · 1 sur 2 · Reste à faire : tableau", `the plan that ended short is one calm sentence (${words})`);
+      check((await box.getAttribute("open")) === null, "…folded: the answer is what matters");
+      const all = (await last().evaluate((el) => el.textContent)).replace(/\s+/g, " ");
+      check(!/1 \/ 2|sur 2 faites|Partiellement|manque/.test(all), "no doubled count (« 1 / 21 sur 2 faites »), no « Partiellement fait … manque » — in the accessible text either");
+      check((await last().locator(".tplan-wrap [role='status'], .tplan-wrap [role='alert'], .tplan-wrap .tplan-missing").count()) === 0, "no alert box, no live region that would be read again at each redraw");
+      const line = await last().locator(".tplan-wrap").evaluate((el) => Math.round(el.getBoundingClientRect().height));
+      check(line <= (cfg.isMobile ? 70 : 40), `compact: one line (two on a phone) — ${line} px`);
+      const order = await last().evaluate((el) => {
+        const kids = [...el.children];
+        return [kids.findIndex((k) => k.matches("details.reasoning")), kids.findIndex((k) => k.matches(".tplan-wrap")), kids.findIndex((k) => k.matches(".md"))];
+      });
+      check(order[0] >= 0 && order[0] < order[1] && order[1] < order[2], `the reasoning's line stays where the activity line was, the plan under it, then the answer (${order})`);
+      check(/A réfléchi \d+ s/.test(await last().locator("details.reasoning > summary").innerText()), "the reasoning's fold keeps the words of the folded line (« A réfléchi 1 s »), not a bare « Réflexion »");
+      await box.locator("summary").click();
+      await pg.waitForTimeout(200);
+      await shot("partial-3-open");
+      check((await last().locator(".tplan-item").count()) === 2 && (await box.getAttribute("open")) !== null, "the list is one click away");
+      check(!(await pg.evaluate((n) => window.__said.slice(n).some((x) => /Reste à faire|manque/.test(x)), said0)), "the missing step is not shouted to a screen reader");
+    }
+
+    // (11) Stop while a plan item is « en cours »: the turn stays (it vanished on a script error), nothing is « en cours »
+    await fresh();
+    await ask("stopplan", "Cherche les résultats et fais un tableau");
+    await at("busy", () => shot("stopplan-1-busy"));
+    await pg.locator("#btn-stop").click();
+    await idle();
+    await shot("stopplan-2-stopped");
+    {
+      const all = (await last().evaluate((el) => el.textContent)).replace(/\s+/g, " ");
+      check(/interrompu/.test(all) && /Étapes demandées · 0 sur 2/.test(all), `stopped with a step under way: the turn is drawn, with its plan (${all.slice(0, 120)})`);
+      check(!/en cours/.test(all) && (await last().locator("[aria-busy='true']").count()) === 0, "…and nothing is said to be « en cours » any more");
+      check(!/Reste à faire/.test(all), "…nor reproached: the reader stopped it");
+      await pg.reload();
+      await pg.waitForSelector("#composer-input");
+      await pg.waitForTimeout(600);
+      if (!(await pg.locator(".turn-bird").count())) await pg.locator("#history [data-conv], #history .conv-item, #history li").first().click().catch(() => {});
+      await pg.waitForTimeout(400);
+      check((await pg.locator(".turn-bird").count()) === 0 || /interrompu/.test(await text()), "after a reload the interrupted turn is still drawn");
+      await pg.evaluate(() => (window.__said = window.__said || []));
+    }
+
+    // (12) reasoning → tools → a draft → the check sends it back → reasoning → the answer
+    await fresh();
+    await ask("chain", "Compare 2023 et 2024 dans un tableur");
+    const heights = {};
+    const tops = {};
+    const leak = async (g) =>
+      check(!/Je cherche d'abord|Les résultats sont là|Il manque 2022|<think>/.test(await last().locator(".md").innerText().catch(() => "")), `${g}: nothing of the reasoning in the answer area`);
+    for (const g of ["c-live", "c-search", "c-sheet", "c-live2-start", "c-live2"]) {
+      await at(g, async () => {
+        await shot(`chain-${g}`);
+        heights[g] = await actTop();
+        if (g === "c-live2-start") check(/Puis je compare/.test(await last().locator(".act-peek").innerText()), "a new reasoning starts: the last thought stays until its first word (no blank flash)");
+      });
+      await go();
+    }
+    check(new Set(Object.values(heights).map(Math.round)).size === 1, `the line keeps ONE height through thinking, searching, a tool, thinking again (${Object.values(heights).map(Math.round)})`);
+    await at("c-draft", async () => {
+      await shot("chain-c-draft");
+      await leak("draft");
+    });
+    await go();
+    for (const g of ["c-check", "c-check-live", "c-check-reasoned"]) {
+      await at(g, async () => {
+        await shot(`chain-${g}`);
+        tops[g] = await last().locator(".md").evaluate((el) => Math.round(el.getBoundingClientRect().top));
+        check(!(await last().locator(".act-peek").isVisible().catch(() => false)), `${g}: no thought between « Relecture » and the draft (the older ones would be stale)`);
+        await leak(g);
+      });
+      await go();
+    }
+    check(new Set(Object.values(tops)).size === 1, `the draft does not move while Bird re-reads and thinks again (${Object.values(tops)})`);
+    await at("c-rewrite", () => leak("rewrite"));
+    await go();
+    await idle();
+    await shot("chain-done");
+    {
+      const sum = (await last().locator(".steps-count").first().innerText()).replace(/\s+/g, " ");
+      check(/^A travaillé \d+ s · 2 recherches · Tableur · 4 sources$/.test(sum), `the summary says what happened, « A travaillé » with tools (${sum})`);
+      await leak("done");
+      const said = await pg.evaluate(() => window.__said);
+      check(!said.some((x) => /Je cherche|Il manque 2022/.test(x)), "the reasoning is never read out by the live region");
+    }
+
+    // (13) a reasoning with Markdown, a table, code and HTML; then 120 thoughts
+    await fresh();
+    await ask("rich", "Analyse détaillée");
+    let tail = "";
+    await at("r-rich", async () => {
+      await shot("rich-1");
+      const peek = await last().locator(".act-peek").innerText();
+      check(!/[|<>`#*]|---|__pwned|print\(/.test(peek), `the live thoughts are plain words: no table bars, tags, code (${peek.slice(0, 90)})`);
+      check(/make_sheet/.test(peek) && /Année, Résultat/.test(peek), "…a tool's name keeps its underscore, a table is read as words");
+      check((await pg.evaluate(() => window.__pwned)) === undefined && (await last().locator("img, script, b").count()) === 0, "HTML in a reasoning is never an element");
+      heights.rich = await actTop();
+    });
+    await go();
+    await at("r-long", async () => {
+      await shot("rich-2-long");
+      tail = await last().locator(".act-peek").innerText();
+      check(/numéro 120/.test(tail) && Math.abs((await actTop()) - heights.rich) < 1, "a very long reasoning: the freshest thought, the same height");
+    });
+    await go();
+    await at("r-whole", async () => {
+      await shot("rich-3-whole");
+      const now = await last().locator(".act-peek").innerText();
+      check(now === tail && Math.abs((await actTop()) - heights.rich) < 1, `the whole reasoning arrives: the line does not jump back to an older sentence (${now.slice(0, 50)})`);
+    });
+    await go();
+    await idle();
+    await shot("rich-4-done");
+    check(!/Pensée numéro|make_sheet/.test(await last().locator(".md").innerText()), "none of it in the answer");
+
+    // (14) the model fails while Bird thinks: the notice, no leftover line, no thought left on screen
+    await fresh();
+    await ask("fails", "Question qui échoue");
+    await at("thinking");
+    await go();
+    await idle();
+    await shot("fails-done");
+    check((await last().locator(".act-wrap").count()) === 0 && !/Je commence à réfléchir/.test(await text()) && /Réessayer/.test(await text()), "an error mid-thinking: the calm notice, nothing of the live line left");
+
+    // (16) the answer is whole, the receipt still to come: the folded line stays, nothing under it moves — and the
+    // table's bar (Copier, CSV, Excel) takes a place that was kept for it
+    await fresh();
+    await ask("settle", "Compare le résultat net 2023 et 2024 dans un tableau");
+    const spot = () => last().evaluate((el) => ({ line: el.querySelector(".act-now, .steps-count")?.textContent || "", folded: !!el.querySelector(".act-folded, details.steps:not(.act)"), table: Math.round(el.querySelector(".md table").getBoundingClientRect().top - el.getBoundingClientRect().top), md: Math.round(el.querySelector(".md").getBoundingClientRect().top - el.getBoundingClientRect().top) }));
+    let was = null;
+    await at("writing", async () => {
+      was = await spot();
+      await shot("settle-1-writing");
+    });
+    await go();
+    await at("answered", async () => {
+      const now = await spot();
+      await shot("settle-2-answered");
+      check(now.folded && !/Bird lit|rédige/.test(now.line), `the answer is whole: the line stays folded, it does not come back as « Bird lit les résultats et rédige… » (${now.line})`);
+      check(now.md === was.md, `…and the answer does not move (${was.md} → ${now.md})`);
+    });
+    await go();
+    await idle();
+    {
+      const now = await spot();
+      await shot("settle-3-done");
+      check((await last().locator(".tbl-head").count()) === 1 && now.table === was.table, `the table's bar arrives in a place kept for it: the table stays where it was (${was.table} → ${now.table})`);
+    }
+
     check(
       (await pg.locator("#live[aria-live='polite']").count()) === 1,
       "one polite live region",
@@ -966,6 +1277,54 @@ function fakeFetch(scripts) {
     check(!wide, "no horizontal scroll");
     check(!problems.length, `no script or CSP error ${problems.join(" | ")}`);
     if (AUDIT && problems.length) console.log(problems);
+    await ctx.close();
+  }
+  // (15) the English interface, with reduced motion: the same calm line, in English; nothing moves
+  if (!AUDIT) {
+    console.log("en, reduced motion");
+    const ctx = await browser.newContext({ ...ALL[1], reducedMotion: "reduce", locale: "en-GB" });
+    const pg = await ctx.newPage();
+    const problems = [];
+    pg.on("pageerror", (e) => problems.push(String(e)));
+    await pg.addInitScript(() => localStorage.setItem("bird.prefs", JSON.stringify({ lang: "en", welcomed: true })));
+    await pg.addInitScript(fakeFetch, SCRIPTS);
+    await pg.goto(URL);
+    await pg.waitForSelector("#composer-input");
+    const last = () => pg.locator(".turn-bird").last();
+    const wait = (name) => pg.waitForFunction((n) => window.__gate === n, name, { timeout: 15000 });
+    const send = async (play, words) => {
+      await pg.evaluate((p) => (window.__play = p), play);
+      await pg.fill("#composer-input", words);
+      await pg.press("#composer-input", "Control+Enter");
+    };
+    await send("chain", "Compare 2023 and 2024 in a spreadsheet");
+    await wait("c-live");
+    await pg.waitForTimeout(200);
+    const still = await last().evaluate((el) => [".act-dot", ".act-now"].map((q) => getComputedStyle(el.querySelector(q)).animationName).join());
+    check(still === "none,none", `reduced motion: the dot does not breathe, the words do not slide (${still})`);
+    check(/Bird is taking flight|Thinking/.test(await last().locator(".act-now").innerText()), `the line is in English (${await last().locator(".act-now").innerText()})`);
+    for (const g of ["c-live", "c-search", "c-sheet", "c-live2-start", "c-live2", "c-draft", "c-check", "c-check-live", "c-check-reasoned", "c-rewrite"]) {
+      await wait(g);
+      await pg.evaluate(() => window.__go());
+    }
+    await pg.waitForFunction(() => !document.querySelector('.turn-bird[aria-busy="true"]'), null, { timeout: 20000 });
+    const sum = (await last().locator(".steps-count").first().innerText()).replace(/\s+/g, " ");
+    check(/^Worked for \d+ s · 2 searches · .+ · 4 sources$/.test(sum), `the summary in English (${sum})`);
+    await pg.evaluate(() => document.getElementById("btn-new-top")?.click());
+    await send("partial", "Make a table and compare the offers");
+    await wait("thinking");
+    await pg.waitForTimeout(1200);
+    await pg.evaluate(() => window.__go());
+    await wait("writing");
+    await pg.evaluate(() => window.__go());
+    await pg.waitForFunction(() => !document.querySelector('.turn-bird[aria-busy="true"]'), null, { timeout: 20000 });
+    await pg.waitForTimeout(300);
+    const words = (await last().locator(".tplan summary").evaluate((el) => el.textContent)).replace(/\s+/g, " ").trim();
+    check(words === "Steps asked · 1 of 2 · Still to do: tableau", `the plan that ended short, in English (${words})`);
+    check(/Thought for \d+ s/.test(await last().locator("details.reasoning > summary").innerText()), "« Thought for 1 s »");
+    await pg.screenshot({ path: path.join(OUT, "thinking-partial-en-m360-dark.png") });
+    check(!(await pg.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)), "no horizontal scroll");
+    check(!problems.length, `no script error ${problems.join(" | ")}`);
     await ctx.close();
   }
   await browser.close();

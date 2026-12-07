@@ -1672,6 +1672,9 @@ function autosize() {
   // never more than 28% of what is visible (the keyboard takes the rest on phones), never more than 240px
   const visible = window.visualViewport?.height || window.innerHeight || 857;
   el.style.height = `${Math.min(el.scrollHeight, Math.round(visible * 0.28), 240)}px`;
+  // a message of more than three lines: on a phone's home screen the starters step aside (app.css
+  // html.composer-tall) instead of showing half a card behind the message box
+  document.documentElement.classList.toggle("composer-tall", el.offsetHeight > 96);
 }
 
 // The app fills the visual viewport, so the dock stays above an on-screen keyboard.

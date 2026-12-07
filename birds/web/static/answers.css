@@ -516,6 +516,14 @@ a.cite-bubble-title {
     white-space: normal;
     overflow-wrap: anywhere;
   }
+  /* …but one line while Bird's thoughts show under it: the line and they keep ONE height from the first thought
+     to the answer, whatever the query's length (the whole query is in the opened list) */
+  .act-wrap:has(.act-peek:not([hidden])) .act-live .act-now {
+    -webkit-line-clamp: 1;
+    line-clamp: 1;
+    overflow-wrap: normal;
+    word-break: break-all;
+  }
 }
 @media (prefers-reduced-motion: no-preference) {
   .act-dot {
@@ -665,8 +673,7 @@ a.cite-bubble-title {
 }
 .tplan-quiet > summary {
   display: inline-flex;
-  flex-wrap: wrap;
-  gap: 0 6px;
+  gap: 6px;
   max-inline-size: 100%;
   min-block-size: 36px;
   padding: 4px 6px 4px 0;
@@ -680,18 +687,19 @@ a.cite-bubble-title {
 .tplan-quiet .tplan-title {
   font-weight: 500;
 }
-.tplan-quiet > summary > .tplan-count {
-  min-inline-size: 0;
-  font-size: inherit;
-  color: inherit;
-}
-.tplan-quiet > summary > .tplan-count::before,
-.tplan-left::before {
-  content: "· ";
-}
-.tplan-left {
+.tplan-line {
   min-inline-size: 0;
   overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.tplan-line > .tplan-count {
+  margin: 0;
+  font-size: inherit;
+  color: inherit;
+  white-space: normal;
+}
+.tplan-line > .tplan-title {
+  white-space: normal;
 }
 .tplan-quiet > .tplan-list {
   padding: 2px 0 6px;

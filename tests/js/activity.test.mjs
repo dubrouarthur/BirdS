@@ -90,6 +90,10 @@ test("the activity says what Bird is doing now, from the events only", () => {
   assert.equal(activityNow(turn({ thinking: true })).key, "live.starting");
   assert.equal(activityNow(turn({ thinking: true, thinkingLive: "" })).key, "act.thinking");
   assert.equal(activityNow(turn({ reasoning: "Je compare." })).key, "act.thinking");
+  // the whole answer is in (the stream's text is emptied a few events before the turn ends): still « writing », so
+  // the folded summary stays; it never comes back as « Bird lit les résultats et rédige… » over a finished answer
+  assert.equal(activityNow(turn({ steps: [search(0, "a")], text: "", answer: { content: "Voici." } })).state, "writing");
+  assert.equal(activityNow(turn({ text: "", answer: { content: "Voici." } })).state, "writing");
   assert.deepEqual(activityNow(turn({ flight: { level: "faucon" } })).vars, { level: "faucon" });
   // a search: its words; a retry: a quiet line (« 5ᵉ recherche », « nouvel essai · autre langue »)
   const now = activityNow(turn({ steps: SESSION }));
