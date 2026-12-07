@@ -62,7 +62,8 @@ def health_local(c) -> dict:
 
 
 def test_defaults_closed_on_the_hosted_deployment_open_elsewhere():
-    assert Settings.from_env({"VERCEL": "1"}).local_beta == "closed"
+    assert Settings.from_env({"VERCEL": "1"}).local_beta == "invite"  # by invitation only, since 07/12/2026
+    assert Settings.from_env({"VERCEL": "1", "BIRD_LOCAL_BETA": "closed"}).local_beta == "closed"
     assert Settings.from_env({"VERCEL": "1", "BIRD_LOCAL_BETA": "open"}).local_beta == "open"
     assert Settings.from_env({}).local_beta == "open" and Settings().local_beta == "open"
     s = Settings.from_env({"BIRD_LOCAL_BETA_EMAILS": " A@b.fr, nope ,c@d.fr"})
@@ -324,3 +325,24 @@ def test_bird_local_quotes_shares_through_the_relay():
     ctx = Context(config=cfg, http=Http(status=404), lang="fr", request="")
     with pytest.raises(finance.ToolError, match="not connected on this server"):  # a site without the feed
         finance.get_quote({"symbols": "LVMH"}, ctx)
+
+
+def test_invitation_only_offers_nothing_and_serves_no_script_to_the_uninvited():
+    # owner's decision, 07/12/2026: Bird local is no longer proposed; only invited people get an install command
+    app, fake = make(beta="invite")
+    with TestClient(app) as c:
+        assert health_local(c) == {"offered": False, "beta": "invite"}  # nothing for the page to show or ask
+        for path in ("/install.sh", "/install.ps1", "/install.ps1?t=abc.def"):
+            r = c.get(path)
+            assert r.status_code == 403 and "invitation" in r.text and "git clone" not in r.text, path
+            assert "github.com" not in r.text  # the 403 names no repository
+        sign_in(c)
+        assert health_local(c) == {"offered": False, "beta": "invite"}
+        assert c.post("/api/local/beta/request", json={}).status_code == 403  # no waitlist either
+        assert c.post("/api/local/beta/ticket").status_code == 403
+    app, fake = make(beta="invite", local_beta_emails=(EMAIL,))
+    with TestClient(app) as c:
+        sign_in(c)
+        assert health_local(c) == {"offered": True, "beta": "allowed"}  # an invited person keeps everything
+        tk = c.post("/api/local/beta/ticket").json()["ticket"]
+        assert c.get(f"/install.ps1?t={tk}").status_code == 200

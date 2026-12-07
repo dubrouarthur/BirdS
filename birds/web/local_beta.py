@@ -41,6 +41,8 @@ _TOKEN = re.compile(r"^brl_[A-Za-z0-9_-]{40,60}$")
 _HOST = re.compile(r"^[A-Za-z0-9.-]{1,253}(:\d{1,5})?$")
 CLOSED_FR = "Bird local est en bêta fermée : demandez l'accès sur {site} (Réglages → Modèle → Bird local)."
 CLOSED_EN = "Bird local is in closed beta: ask for access on {site} (Settings → Model → Bird local)."
+INVITE_FR = "Bird local est en bêta fermée, sur invitation uniquement. Ce lien d'installation n'est pas valide."
+INVITE_EN = "Bird local is in closed beta, by invitation only. This install link is not valid."
 
 
 def token_hash(token: str) -> str:
@@ -51,7 +53,11 @@ class LocalBeta:
     """The gate. ``closed`` False: everything is offered as before and nothing here is asked."""
 
     def __init__(self, s, accounts, *, monotonic=time.monotonic):
-        self.closed = str(getattr(s, "local_beta", "open")).lower() == "closed"
+        mode = str(getattr(s, "local_beta", "open")).lower()
+        self.closed = mode in ("closed", "invite")
+        # « invite » (the hosted default since 07/12/2026): by invitation only. Nothing is offered to someone not
+        # invited — no line on the home screen, no card, no waitlist — and the install scripts answer 403
+        self.invite = mode == "invite"
         self.accounts = accounts
         self.emails = frozenset(e.strip().lower() for e in getattr(s, "local_beta_emails", ()) if e and e.strip())
         self.key = hmac.new(s.signing_secret, b"bird-local-beta-v1", hashlib.sha256).digest()
@@ -118,6 +124,8 @@ class LocalBeta:
         st = self.status(user)
         if st["allowed"]:
             return {"offered": True, "beta": "allowed"}
+        if self.invite:
+            return {"offered": False, "beta": "invite"}  # nothing to show, nothing to ask
         return {"offered": False, "beta": "closed", "signed_in": user is not None, "requested": st["requested"]}
 
     # --- install tickets
@@ -236,7 +244,8 @@ def register(app, beta: LocalBeta, *, same_origin, client_ip, api_error, script_
         site = site_of(request)
         if p is None:
             lang_en = "en" in (request.headers.get("accept-language") or "")[:2]
-            msg = (CLOSED_EN if lang_en else CLOSED_FR).format(site=site)
+            msg = ((INVITE_EN if lang_en else INVITE_FR) if beta.invite
+                   else (CLOSED_EN if lang_en else CLOSED_FR).format(site=site))  # fmt: skip
             body = f"cat >&2 <<'BIRD'\n{msg}\nBIRD\nexit 1\n" if kind == "sh" else f'Write-Host "{msg}"; return\n'
             return PlainTextResponse(body, status_code=403, media_type=media, headers={"Cache-Control": "no-store"})
         return PlainTextResponse(script(text, request.query_params["t"], site, kind), media_type=media,
@@ -282,6 +291,8 @@ def register(app, beta: LocalBeta, *, same_origin, client_ip, api_error, script_
         same_origin(request)
         if not beta.windows["request"].allow(quota_mod.network(client_ip(request))):
             raise api_error(429, "rate_limited", "too many requests, wait a minute")
+        if beta.invite:
+            raise api_error(403, "beta_closed", "Bird local is by invitation only")
         user = require_user(request)
         if beta.db is None:
             raise api_error(503, "unavailable", "the waitlist is unavailable for a moment")

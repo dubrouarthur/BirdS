@@ -1,5 +1,12 @@
 # Bird local — le modèle sur votre machine
 
+> **Sur invitation uniquement (depuis le 07/12/2026).** Le site hébergé ne propose plus Bird local : ni ligne à
+> l'accueil, ni carte dans les Réglages, ni liste d'attente (`BIRD_LOCAL_BETA=invite`, valeur par défaut du
+> déploiement). Seule une personne invitée (`bird_beta_grant`, `BIRD_LOCAL_BETA_EMAILS`) voit la commande, avec son
+> ticket ; sans ticket valide, `install.sh` et `install.ps1` répondent 403 sans rien révéler. `BIRD_LOCAL_BETA=closed`
+> rétablit la liste d'attente, `open` l'accès à tous. **Limite : les scripts installent par `git clone` du dépôt ;
+> tant que le dépôt GitHub est public, le code reste téléchargeable sans passer par le site.**
+>
 > **Bêta fermée (depuis le 02/12/2026).** Sur le site hébergé, Bird local n'est proposé qu'aux personnes connectées
 > **et** invitées. Les commandes ci-dessous portent alors un ticket personnel (`install.sh?t=…`) que le site affiche
 > à la personne invitée (Réglages → Modèle → Bird local). Voir « Bêta fermée » en fin de page.

@@ -186,8 +186,10 @@ class Settings:
     # BIRD_AUTH_EMAIL=0, and is off by default once a provider is set (BIRD_AUTH_EMAIL=1 keeps both)
     sso_providers: tuple[str, ...] = ()
     auth_email: bool | None = None  # None: on without a provider, off with one
-    # Bird local in closed beta (birds/web/local_beta.py): "closed" on the hosted deployment by default
-    # (BIRD_LOCAL_BETA=open lifts it), "open" for a Settings built in code; BIRD_LOCAL_BETA_EMAILS bootstraps the list
+    # Bird local in closed beta (birds/web/local_beta.py): "invite" on the hosted deployment by default (by
+    # invitation only: nothing offered, no waitlist, install scripts 403 without an invited person's ticket);
+    # "closed" shows the waitlist; BIRD_LOCAL_BETA=open lifts it; "open" for a Settings built in code;
+    # BIRD_LOCAL_BETA_EMAILS bootstraps the list of invited people
     local_beta: str = "open"
     local_beta_emails: tuple[str, ...] = ()
     search_relay_token: str | None = field(default=None, repr=False)  # Bird local: its relay token (bird_local.py)
@@ -431,7 +433,7 @@ class Settings:
             sso_providers=tuple(dict.fromkeys(p.strip().lower() for p in (get("BIRD_SSO_PROVIDERS") or "").split(",")
                                               if p.strip().lower() in ("google", "azure", "apple"))),  # fmt: skip
             auth_email=_flag(get("BIRD_AUTH_EMAIL"), True) if (get("BIRD_AUTH_EMAIL") or "").strip() else None,
-            local_beta=(get("BIRD_LOCAL_BETA") or ("closed" if get("VERCEL") else "open")).strip().lower(),
+            local_beta=(get("BIRD_LOCAL_BETA") or ("invite" if get("VERCEL") else "open")).strip().lower(),
             local_beta_emails=tuple(
                 e.strip().lower() for e in (get("BIRD_LOCAL_BETA_EMAILS") or "").split(",") if "@" in e
             ),
