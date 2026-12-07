@@ -141,8 +141,13 @@ l'améliore et le rend en nouvelle version téléchargeable — son propre class
   un aperçu ou un changement (la grille montre ce qui change), bandeau d'aperçu en haut de la grille. Un graphique
   des lignes sélectionnées s'intitule « Qté (lignes 4-15) », jamais « par Produit » (une barre par ligne, pas un
   total). Le tri place les erreurs après les valeurs, les vides en dernier, dans les deux sens (comme Excel).
-- **Accueil** : « Tableur » dans « Commencer par » et « / » ; la demande attend dans la zone de saisie et le
-  sélecteur de fichier s'ouvre. Les fiches de données d'un Excel ou CSV offrent « Ouvrir comme classeur ».
+- **Accueil** : « Tableur » dans « / » et « + Outils » (pas de carte sur l'accueil : la grille reste à trois grandes
+  cartes et des rangées de quatre) ; la demande attend dans la zone de saisie et le sélecteur de fichier s'ouvre.
+- **Sélection, suites du 07/12.** Dix plages au plus : un onzième Ctrl + clic laisse la sélection telle quelle et
+  le dit (« Dix plages au plus dans une sélection : la vôtre est conservée. »), au lieu de remplacer la plage active
+  sans un mot. Une demande à Bird porte **une** plage (`planner.scope_of` lit `{sheet, range}`) : avec plusieurs
+  plages, la puce du panneau le dit (« plage active seule · 2 autres plages non transmises »). Ctrl/⌘+B met en gras
+  sans replier le panneau latéral du chat. Les fiches de données d'un Excel ou CSV offrent « Ouvrir comme classeur ».
 
 ## Limites (v1)
 

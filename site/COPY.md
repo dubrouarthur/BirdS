@@ -977,3 +977,60 @@ d'énergie visible dans les captures du compteur et de l'écran Empreinte (captu
 
 - Renvoi vers Sobriété : « Pourquoi Bird consomme moins d’énergie, et ce que nous mesurerons ensuite » / “Why Bird uses
   less energy, and what we will measure next”. Références de la littérature inchangées (aucune ne soutenait un chiffre retiré).
+
+## Bird dans mon entreprise — bloc publié (7 décembre 2026) / Bird in my company — published block (7 December 2026)
+
+Accueil FR / EN, section `#entreprises` (ancien bloc « Pour les entreprises · Bird apprend *vos* tâches. »), reprise de
+la section « Bird dans mon entreprise » d’« À propos » dans l’application. Objectif : donner envie d’avoir un petit
+modèle dans son entreprise. Composants existants seulement (`.biz-copy`, `.cards`, `.card`, `.ico`) : aucune règle CSS
+ajoutée. Aucun chiffre, aucun client, aucun prix, aucune certification, aucun lien d’installation (Bird local est en
+bêta fermée, sur invitation), aucune adresse (le lien « Nous écrire » reste caché tant que `CONTACT_EMAIL` est vide).
+Les quatre étapes détaillées (Collecter, Entraîner, Évaluer, Déployer) restent sur la page « Entraîner Bird » ; ici
+elles tiennent dans l’étape « Un pilote sur vos cas ». La phrase « Un petit modèle s’entraîne pour un coût bien
+inférieur » passe dans l’atout « Un coût bien inférieur. ».
+
+### FR
+
+Bird dans mon entreprise · conçu en France
+
+## Un petit modèle, *à la taille* de votre entreprise.
+
+Bird apprend vos documents, vos formats, votre ton et vos procédures, s’installe là où vous le décidez et fait le travail de tous les jours avec une fraction du calcul des géants.
+
+[Entraîner Bird sur vos tâches →] (/entrainer)  ·  Nous écrire → (seulement avec une adresse de contact)
+
+- **Vos données, sous contrôle.** Vous choisissez ce que Bird apprend. Votre version vous est réservée : ce qu’il apprend chez vous reste chez vous.
+- **Installé où vous voulez.** Chez vous ou dans le centre de données de votre choix, au plus près de l’énergie disponible.
+- **Un coût bien inférieur.** Un petit modèle s’entraîne vite, pour un coût bien inférieur à celui d’un grand. Une procédure change ? Il se met à jour sans repartir de zéro.
+- **Sobre et vif.** Moins de calcul à chaque mot : des réponses vives, une empreinte légère.
+- **À votre façon.** Vos modèles de documents, votre vocabulaire, vos procédures, et vos propres agents avec Bird AI Studio.
+- **Fiable, sources à l’appui.** Bird s’appuie sur des outils qui calculent et sur des sources qu’il cite, plutôt que de deviner. Chaque étape reste visible.
+
+En trois étapes :
+
+1. **On en parle.** Vos tâches, vos documents, vos contraintes.
+2. **Un pilote sur vos cas.** Quelques exemples collectés, Bird s’entraîne, puis on compare sur vos cas réels, avant toute mise en service.
+3. **Bird chez vous.** Votre version de Bird, prête pour votre équipe, là où vous l’avez décidé, mise en place avec l’équipe Bird.
+
+### EN
+
+Bird in my company · designed in France
+
+## A small model, *sized* for your company.
+
+Bird learns your documents, your formats, your tone and your procedures, installs where you decide and does everyday work with a fraction of the giants’ compute.
+
+[Train Bird on your tasks →] (/en/training)  ·  Write to us → (only with a contact address)
+
+- **Your data, under control.** You choose what Bird learns. Your version is yours alone: what it learns with you stays with you.
+- **Installed where you want.** On your premises or in the data centre you choose, as close as possible to available energy.
+- **A far lower cost.** A small model trains fast, at a far lower cost than a large one. A procedure changes? It updates without starting from scratch.
+- **Frugal and quick.** Less compute for every word: quick answers, a light footprint.
+- **Your way.** Your document templates, your vocabulary, your procedures, and your own agents with Bird AI Studio.
+- **Reliable, sources shown.** Bird relies on tools that compute and on sources it cites, rather than guessing. Every step stays visible.
+
+In three steps:
+
+1. **We talk.** Your tasks, your documents, your constraints.
+2. **A pilot on your cases.** A few examples collected, Bird trains, then we compare on your real cases, before anything goes live.
+3. **Bird, where you want it.** Your own version of Bird, ready for your team, where you decided, set up with the Bird team.

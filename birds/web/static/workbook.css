@@ -1599,6 +1599,12 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.wb-as-chipnote {
+  flex: 1 1 100%;
+  color: var(--ink-2);
+  font-size: 0.78rem;
+  line-height: 1.35;
+}
 .wb-as-chip.is-all {
   padding-inline-end: 8px;
   font-family: inherit;

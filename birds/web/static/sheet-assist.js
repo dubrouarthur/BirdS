@@ -189,7 +189,10 @@ export class SheetAssist {
       this.chipRow.replaceChildren(h("span", { class: "wb-as-chip", title: chip.full },
         icon("make_sheet"), h("span", { class: "wb-as-chiptext", text: chip.label }),
         h("button", { type: "button", class: "wb-as-chipx", "aria-label": fill(a.chipRemove, { range: chip.label }),
-          onclick: () => { this.useSel = false; this.selectionChanged(); this.focus(); } }, icon("cross")))); // prettier-ignore
+          onclick: () => { this.useSel = false; this.selectionChanged(); this.focus(); } }, icon("cross"))), // prettier-ignore
+        // a turn carries ONE range (the server's planner reads {sheet, range}): with several ranges selected, the
+        // chip says in plain words that Bird gets the active one only — nothing is sent that the chip does not show
+        ctx.extra > 0 ? h("span", { class: "wb-as-chipnote", role: "note", text: ctx.extra === 1 ? a.chipOnlyOne : fill(a.chipOnly, { n: ctx.extra }) }) : null);
       this.input.placeholder = a.placeholder;
     } else {
       this.chipRow.replaceChildren(h("span", { class: "wb-as-chip is-all" }, icon("make_sheet"), h("span", { text: a.chipAll })),

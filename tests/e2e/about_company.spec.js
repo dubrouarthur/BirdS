@@ -133,6 +133,19 @@ async function run(browser, lang, w, theme) {
   const again = await page.evaluate(() => document.getElementById("about-company").getBoundingClientRect().top - document.getElementById("scroll").getBoundingClientRect().top);
   check(again >= 0 && again < 80, `${tag}: the entry left the section at ${Math.round(again)} px`);
 
+  // Back leaves the page for the chat, Forward opens it on the section again
+  await page.goBack();
+  await page.waitForTimeout(300);
+  check(await page.locator("#view-chat").isVisible(), `${tag}: Back did not return to the chat`);
+  await page.goForward();
+  await page.waitForTimeout(500);
+  const fwd = await page.evaluate(() => {
+    const s = document.getElementById("about-company");
+    const view = !document.getElementById("view-about").hidden;
+    return { view, top: s ? s.getBoundingClientRect().top - document.getElementById("scroll").getBoundingClientRect().top : -1, hash: location.hash };
+  });
+  check(fwd.view && fwd.top >= 0 && fwd.top < 80 && fwd.hash === "#a-propos-entreprise", `${tag}: Forward gave ${JSON.stringify(fwd)}`);
+
   // « Voir l'empreinte »: the footprint page, in the app
   await section.locator('[data-act="biz-footprint"]').click();
   await page.waitForTimeout(300);

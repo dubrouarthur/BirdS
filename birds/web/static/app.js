@@ -1342,6 +1342,11 @@ function openFromHash() {
 cx.onForward((st) => {
   const hash = location.hash;
   if (st.birdLayer === "view" && state.view === "chat") {
+    if (hash === COMPANY_HASH) {
+      cx.adoptLayer("view");
+      showCompanySection(); // « À propos », on « Bird dans mon entreprise » again
+      return true;
+    }
     const route = /^#studio\/(new|agent\/[A-Za-z0-9_-]{6,64})$/.test(hash) ? hash.slice(8) : "";
     const view = route ? "studio" : hash === "#reglages-modele" ? "settings" : Object.keys(VIEW_HASH).find((v) => VIEW_HASH[v] === hash);
     if (!view) return false;
@@ -4783,6 +4788,9 @@ function bind() {
     const typing = inline || /^(INPUT|TEXTAREA|SELECT)$/.test(a?.tagName || "");
     const mod = e.ctrlKey || e.metaKey;
     if (inline && mod && /^[bk]$/i.test(e.key)) return;
+    // a module that took the shortcut for itself (the spreadsheet's grid: Ctrl+B is bold) keeps it: the sidebar
+    // does not fold at the same time
+    if (mod && e.defaultPrevented && /^[bk]$/i.test(e.key)) return;
     if (mod && e.key.toLowerCase() === "k") {
       e.preventDefault();
       openConv(null);

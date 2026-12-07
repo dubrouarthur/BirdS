@@ -101,7 +101,12 @@ placée après « Énergie ». Code : `company.js`, textes `company-i18n.js` (cl
   34 rem (requête de conteneur) ; jetons de couleur seulement (clair / sombre), aucune animation, cibles de 44 px au
   toucher, titres h3 › h4 › h5.
 - **Tests.** `tests/js/about-company.test.mjs` (parité, mots interdits, CTA, ordre) et
-  `tests/e2e/about_company.spec.js` (360 et 1280 px, clair et sombre, FR et EN : 159 vérifications, captures regardées).
+  `tests/e2e/about_company.spec.js` (360 et 1280 px, clair et sombre, FR et EN : 171 vérifications, Précédent / Suivant compris, captures regardées).
+- **Sur le site.** L'entrée « À propos » ouvrant le site en production, le même message est sur l'accueil du site
+  (`site/index.html`, `site/en/index.html`, section `#entreprises`) : titre, promesse, six atouts, trois étapes, bouton
+  vers « Entraîner Bird », avec les composants du site (`.cards`, `.card`, `.ico` ; aucune règle CSS ajoutée, donc le
+  poids des autres pages ne bouge pas). Texte de référence dans `site/COPY.md`, poids remesurés (206 Ko / 205 KB),
+  tests `tests/test_site_company.py`.
 
 ## Pendant que Bird travaille (07/12/2026)
 
@@ -175,6 +180,55 @@ Tests : `node --test tests/js/activity.test.mjs` (regroupement, choix de la phra
 one row, an internal refusal is a quiet note (never a red failure), the plan is one compact progress line, and the
 line folds into a summary (“Thought for 12 s · 5 searches · 1 page read”) when the answer starts to write. The
 elapsed time shows after 8 s, a truthful “still running” line after 20 s.
+
+### Suites du 07/12 : revue de la ligne d'activité, réflexion en direct, passe d'interface
+
+**Revue (points vérifiés dans le navigateur, puis corrigés ; `tests/e2e/thinking.spec.js` séquences 7 à 9).**
+
+- **État ouvert.** Le détail ouvert par la personne se refermait si un événement du flux arrivait entre son clic et
+  l'événement `toggle` (asynchrone). L'état est maintenant retenu au clic (`activity.js`, et le même correctif pour
+  les plis des tours terminés dans `turns.js`).
+- **Focus clavier.** Le focus posé sur la ligne d'activité tombait sur `<body>` à la fin du tour. La ligne du tour
+  terminé (étapes, réflexion) porte le même repère (`data-act="work"`) : le focus y passe ; pendant une demande
+  d'accord, il va sur la question, comme avant.
+- **Après un accord.** La ligne revenait avec l'ancien départ (« 46 s », « Bird y réfléchit toujours… » tout de
+  suite) : le départ de l'attente est remis à zéro avant le premier dessin (`runTurn`).
+- **Le mot juste.** « A réfléchi 12 s » comptait aussi le réveil du serveur, les outils et un premier jet. Le résumé
+  dit « **A travaillé** 12 s » (« Worked for 12 s ») dès que ce temps contient des outils ou un premier jet relu, et
+  « A réfléchi » seulement pour une réflexion pure ; le réveil du serveur n'est plus compté
+  (`activity-data.js beforeAnswer`).
+- **Tableur.** Ctrl/⌘+B dans la grille mettait en gras *et* repliait le panneau latéral du chat : un raccourci déjà
+  pris par un module n'est plus rejoué par la page. Voir aussi `docs/SPREADSHEET.md` (onzième plage, puce du panneau).
+
+**Réflexion en direct.** Le serveur envoie la réflexion pendant qu'elle s'écrit (`reasoning_live` : `start`, puis
+des morceaux de quelques mots). La ligne d'activité en montre les **trois dernières lignes** (la pensée la plus
+récente en bas, les plus anciennes sortent par le haut), en encre normale, sans balises, puces ni code
+(`thinkingTail`), dans une hauteur réservée dès le premier mot : rien ne bouge quand le texte grandit. Un seul
+redessin par image, au plus toutes les 150 ms ; aucun effet animé ; le texte en direct est caché aux lecteurs
+d'écran (l'annonce « Réflexion… » suffit). Il est transitoire (`turn.thinkingLive`) : jamais enregistré ni
+synchronisé, effacé dès que la réflexion entière (`reasoning`, la seule que le tour garde), la réponse, une erreur
+ou Arrêter arrive. Un serveur qui n'envoie pas `reasoning_live` donne exactement l'affichage d'avant. Le mode démo
+envoie aussi ces morceaux.
+
+**Passe d'interface** (parcours principal, 1 280 px clair et 360 px sombre : accueil, menu Outils, réponse courte,
+réponse longue avec fiche, sources et puces, erreur, panneau latéral, canevas, Réglages ; captures regardées avant
+et après). Corrigé :
+
+| Constat | Correction |
+| --- | --- |
+| Barre du haut d'une page (Réglages) à côté du canevas : « Bird S 4B · d… », « 1 répo… » coupés alors que la place existe | le titre vide ne réserve plus de largeur (`.top-title.is-empty`) |
+| Numéro de source rejeté seul en début de ligne à 360 px (« ¹. En tête… ») | le numéro est une boîte en ligne : l'espace insécable devant lui tient |
+| « › Réflexion » : chevron devant, alors que les autres lignes d'une réponse l'ont après | chevron après le mot, comme les étapes, le vol et le reçu |
+| Accueil à 360 px : l'icône de « Bird peut aussi tourner sur votre ordinateur » seule sur une ligne, le bouton collé à la zone de saisie | l'icône reste à côté de sa phrase, 10 px sous le bloc |
+| Résumé replié sur deux lignes avec un mot seul (« … · 1 / source ») ; note du mode démo (« … ne / tourne. ») | `text-wrap: balance` |
+| Sommaire d'un document sur téléphone : entrées de 33 px | 44 px au toucher (`canvas.css`), la page imprimée inchangée |
+| Tableur : onzième plage, plages multiples dans « Demander à Bird », Ctrl+B | voir plus haut et `docs/SPREADSHEET.md` |
+
+Vérifié sans défaut : aucun défilement horizontal sur les dix écrans, anneau de focus présent sur chaque arrêt
+clavier du fil et de la zone de saisie, cibles de 44 px (« Aller à la fin » et les liens de source ont déjà une zone
+de toucher élargie). Laissé pour une prochaine passe : les trois icônes sous chaque message de la personne sur
+téléphone (toujours visibles), le canevas d'un document qui s'ouvre sur la page en cours d'écriture plutôt que sur
+sa couverture, la carte seule sur sa ligne quand l'accueil a un nombre impair de cartes à 360 px.
 
 ## Menu des réponses (04/12/2026, `feat/answer-menu`)
 

@@ -12482,3 +12482,42 @@ html.acct-walled #empty .empty-title {
 .md.streaming[data-redraft] > :last-child::after {
   display: none;
 }
+
+/* ------------------------------------------------------------ UX pass, 07/12/2026 (docs/UX.md « Passe du 07/12 ») */
+/* a page view has no title in the top bar: its empty slot keeps no width, so the model and footprint chips are read
+   whole beside an open canvas (« Bird S 4B · d… », « 1 répo… » before) */
+.top-title.is-empty {
+  min-inline-size: 0;
+}
+/* « Réflexion » opens like the other lines of an answer (the steps, the flight, the receipt): the chevron after the words */
+.reasoning > summary > .chev {
+  order: 9;
+}
+/* a source's number is an inline box, not an atomic one: the no-break space in front of it holds, a narrow screen
+   never starts a line with « ¹. » (Chromium breaks before an inline-block whatever precedes it) */
+.cite a {
+  display: inline;
+  padding: 0.12em 0.5em;
+}
+/* the demo's note keeps no orphan word (« … aucun modèle ne / tourne. ») */
+.demo-note {
+  text-wrap: balance;
+}
+@media (max-width: 640px) {
+  /* the folded line read on two lines: balanced, never one word alone (« … · 1 / source ») */
+  .steps-count {
+    text-wrap: balance;
+  }
+}
+@media (max-width: 520px) {
+  /* Bird local on a phone's home screen: the icon stays beside its sentence (it sat alone on a line), the action
+     under them, and the block keeps clear of the message box */
+  .local-strip {
+    margin-block-end: 10px;
+  }
+  .local-strip .ls-text {
+    flex: 0 1 calc(100% - 28px);
+    min-inline-size: 0;
+    text-align: start;
+  }
+}

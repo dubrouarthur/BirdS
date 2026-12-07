@@ -188,6 +188,16 @@ const noSideScroll = (page) => page.evaluate(() => document.documentElement.scro
       if ((await nameBox()) !== "C:C") bad(`Ctrl+Space: « ${await nameBox()} »`);
       const nodes = await page.evaluate(() => document.querySelectorAll(".wb-viewer *").length);
       if (nodes > 2000) bad(`${nodes} nodes in the viewer`);
+      // ten ranges at most: an eleventh Ctrl + click keeps the selection as it is and says so (a toast)
+      await cell(4, 2).click();
+      for (let i = 0; i < 9; i++) await cell(4 + ((i + 1) % 5), 2 + ((i + 1) % 3)).click({ modifiers: ["Control"] });
+      const ten = await nameBox();
+      if (!/ \+9$/.test(ten)) bad(`ten Ctrl + clicks: the name box reads « ${ten} »`);
+      await cell(9, 5).click({ modifiers: ["Control"] });
+      await page.waitForTimeout(200);
+      if ((await nameBox()) !== ten) bad(`an 11th Ctrl + click changed the selection: « ${ten} » → « ${await nameBox()} »`);
+      if (!(await page.locator(".toast", { hasText: "Dix plages au plus" }).count())) bad("an 11th Ctrl + click says nothing in view");
+      await page.screenshot({ path: path.join(OUT, `sheet-ten-ranges-${name}.png`) });
     } else await page.screenshot({ path: path.join(OUT, `sheet-multi-${name}.png`) });
 
     // ---- 3. the button at the selection's corner
@@ -289,8 +299,10 @@ const noSideScroll = (page) => page.evaluate(() => document.documentElement.scro
       // the keyboard: Ctrl+B toggles bold on the selection, Ctrl+I stays « Demander à Bird »
       await v.locator(".wb-grid").focus();
       const before = await version();
+      const sideWas = await page.evaluate(() => document.body.classList.contains("side-open"));
       await page.keyboard.press("Control+b");
       await settle();
+      if ((await page.evaluate(() => document.body.classList.contains("side-open"))) !== sideWas) bad("Ctrl+B in the grid also folds or opens the chat's sidebar");
       if (/is-bold/.test(await cell(4, 2).getAttribute("class"))) bad("Ctrl+B did not remove the bold");
       if ((await version()) === before) bad("Ctrl+B made no version");
       // « Annuler » (Ctrl+Z) undoes a format like any change
@@ -348,6 +360,14 @@ const noSideScroll = (page) => page.evaluate(() => document.documentElement.scro
       await page.keyboard.press("Alt+i");
       await page.waitForTimeout(300);
       if (!(await panel.locator(".wb-as-chip:not(.is-all)").count())) bad("Alt+I does not bring the selection's chip");
+      // several ranges: a request carries the active one only, and the chip says so in plain words
+      if (await panel.locator(".wb-as-chipnote").count()) bad("one range selected: the chip has a note about other ranges");
+      await drag({ r: 4, c: 2 }, { r: 5, c: 2 });
+      await drag({ r: 4, c: 4 }, { r: 5, c: 4 }, ["Control"]);
+      await page.waitForTimeout(400);
+      const multi = (await panel.locator(".wb-as-ctx").innerText().catch(() => "")).replace(/\s+/g, " ");
+      if (!/D4:D5 · Ventes/.test(multi) || !/plage active seule · 1 autre plage non transmise/.test(multi)) bad(`two ranges selected: the panel's context reads « ${multi} »`);
+      await page.screenshot({ path: path.join(OUT, `sheet-ask-multi-${name}.png`) });
     }
     if (!(await noSideScroll(page))) bad("the page scrolls sideways");
     await browser.close();

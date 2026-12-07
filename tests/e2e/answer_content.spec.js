@@ -40,12 +40,14 @@ function seed(fixture) {
 const birds = (page) => page.locator(".turn-bird");
 
 async function shot(page, el, file) {
-  await el.scrollIntoViewIfNeeded();
+  // in the middle of the view: `scrollIntoViewIfNeeded` left a block at the very bottom, under the composer, where
+  // the clip's height came out as 0 (the math itself was typeset)
+  await el.evaluate((node) => node.scrollIntoView({ block: "center" }));
   await page.waitForTimeout(250);
   const box = await el.boundingBox();
   const vp = page.viewportSize();
-  const top = Math.max(0, box.y - 12);
-  await page.screenshot({ path: path.join(OUT, file), clip: { x: 0, y: top, width: vp.width, height: Math.min(vp.height - top, Math.max(box.height + 24, 200)) } });
+  const top = Math.min(Math.max(0, box.y - 12), vp.height - 40);
+  await page.screenshot({ path: path.join(OUT, file), clip: { x: 0, y: top, width: vp.width, height: Math.max(40, Math.min(vp.height - top, Math.max(box.height + 24, 200))) } });
 }
 
 (async () => {
@@ -181,7 +183,8 @@ async function shot(page, el, file) {
     // ---- R10: human tool labels, no tick on « 0 sur 2 faites »
     // textContent: past turns are « content-visibility: auto » (app.css, phone perf), and Chromium gives no innerText
     // for what it skipped off screen
-    const names = await page.locator(".steps-names").allTextContents();
+    // (the tools are named by the one summary line since the activity line: « 2 recherches · Fiche encyclopédique »)
+    const names = await page.locator(".steps-count").allTextContents();
     check(!names.some((x) => /\b[a-z]+_[a-z_]+\b/.test(x)), `${name}: tool id in the steps line: ${names.join(" / ")}`);
     check(names.some((x) => /Fiche encyclopédique/.test(x)), `${name}: no « Fiche encyclopédique » label`);
     const failed = birds(page).nth(3).locator(".tplan").first();
@@ -266,7 +269,8 @@ async function shot(page, el, file) {
     await more.scrollIntoViewIfNeeded();
     await more.click();
     await page.waitForTimeout(200);
-    const menu = birds(page).nth(6).locator(".menu");
+    // the « … » menu itself: the actions row also holds the « Refaire autrement » menu since the answer menu shipped
+    const menu = birds(page).nth(6).locator(".menu[aria-label=\"Plus d'actions\"]");
     const top = await menu.locator(".menu-item").count();
     check(top <= 5 && (await menu.locator('[data-act="rewrite"]').count()) === 1, `${name}: menu has ${top} items`);
     await shot(page, menu, `menu-${name}.png`);

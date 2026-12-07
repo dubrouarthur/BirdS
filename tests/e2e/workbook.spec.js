@@ -73,9 +73,14 @@ async function send(page, text) {
     });
     page.on("pageerror", (e) => problems.push(`${name}: pageerror ${e.message}`));
     await page.goto(URL, { waitUntil: "networkidle" });
-    // the welcome dialog: « Tableur » is offered, then « Commencer » (it blocks sending until dismissed)
-    if (!(await page.locator('[data-starter="sheet"]').count())) problems.push(`${name}: no « Tableur » in the welcome`);
+    // the welcome dialog is dismissed (it blocks sending). « Tableur » is offered by « / » and « + Outils », not by a
+    // card of « Commencer par » (quick-actions.js: no `starter` flag, the home grid stays three large cards and
+    // rows of four — tests/js/quick-actions.test.mjs)
     await page.locator("#welcome-start").click({ timeout: 6000 }).catch(() => {});
+    await page.fill("#composer-input", "/tab");
+    await page.waitForTimeout(300);
+    if (!(await page.locator("#slash-list #slash-sheet", { hasText: "/tableur" }).count())) problems.push(`${name}: no « /tableur » in the « / » menu`);
+    await page.fill("#composer-input", "");
     await page.setInputFiles("#file-input", XLSX);
     await page.waitForTimeout(500);
     await send(page, "corrige les formules");

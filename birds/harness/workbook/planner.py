@@ -41,7 +41,7 @@ _HEAD = {
         '{"intent":"query|edit|audit|explain|formula_help|none","query":{…}|null,"patch":{"title":…,"ops":[…]}|null,'
         '"explain":{"range":…}|null,"chart":"auto|bar|line|…|none"}.\n'
         "edit = un patch d'opérations (fix d'un point Fn, set_formula, number_format currency_eur|percent_1|date_fr…, "
-        "style, col_width, freeze, to_table, cond_format, validation_list, dedupe, sort_range, add_column, clean, "
+        "style bold|italic|underline|wrap|clear true/false, color et fill #RRGGBB, align left|center|right ; col_width, freeze, to_table, cond_format, validation_list, dedupe, sort_range, add_column, clean, "
         "replace_lookup xlookup|index_match, write_query vers une nouvelle feuille, add_sheet, rename_sheet…). "
         "Plages en A1 avec la feuille (Ventes!F4:F15) ; formules en anglais avec des virgules. "
         "query = étapes filter, join, lookup, compute, group, pivot, sort, top, distinct, select (null pour un simple "
@@ -53,8 +53,8 @@ _HEAD = {
         "by itself, you only choose WHAT to do. Answer with ONE JSON line: "
         '{"intent":"query|edit|audit|explain|formula_help|none","query":{…}|null,"patch":{"title":…,"ops":[…]}|null,'
         '"explain":{"range":…}|null,"chart":"auto|bar|line|…|none"}.\n'
-        "edit = a patch of ops (fix of a finding Fn, set_formula, number_format currency_eur|percent_1|date_fr…, style, "
-        "col_width, freeze, to_table, cond_format, validation_list, dedupe, sort_range, add_column, clean, "
+        "edit = a patch of ops (fix of a finding Fn, set_formula, number_format currency_eur|percent_1|date_fr…, "
+        "style bold|italic|underline|wrap|clear true/false, color and fill #RRGGBB, align left|center|right; col_width, freeze, to_table, cond_format, validation_list, dedupe, sort_range, add_column, clean, "
         "replace_lookup xlookup|index_match, write_query to a new sheet, add_sheet, rename_sheet…). Ranges in A1 with "
         "the sheet (Ventes!F4:F15); formulas in English with commas. query = steps filter, join, lookup, compute, "
         "group, pivot, sort, top, distinct, select (null for a plain computation on one column: the data analysis "

@@ -4711,3 +4711,11 @@ ol.cv-list > li::before {
   color: inherit;
   overflow-wrap: anywhere;
 }
+
+/* a finger on the table of contents: each entry is a 44 px target (33 px before), the printed page unchanged */
+@media (pointer: coarse) {
+  .cv-toc a {
+    min-block-size: 44px;
+    align-items: center;
+  }
+}

@@ -1044,7 +1044,7 @@ class Viewer {
    * the audit's points (hints only: the server reads the range again). */
   selectionContext() {
     if (!this.sheet) return null;
-    return { sheet: this.sheet.name, sel: { ...this.sel }, headers: this.sheet.headers || {},
+    return { sheet: this.sheet.name, sel: { ...this.sel }, extra: this.extra.length, headers: this.sheet.headers || {},
       cell: (r, c) => this.cell(r, c), findings: this.audit?.items || [] }; // prettier-ignore
   }
 
@@ -1399,42 +1399,49 @@ class Viewer {
     const s = this.sheet;
     const r = Math.min(Math.max(1, at.r), s.rows);
     const c = Math.min(Math.max(1, at.c), s.cols);
+    if (!extend && !this.keepRanges(add)) return false; // ten ranges already: the selection stays as it is
     this.cur = { r, c };
     if (extend) {
       this.sel.r1 = r;
       this.sel.c1 = c;
-    } else {
-      this.keepRanges(add);
-      this.sel = { r0: r, c0: c, r1: r, c1: c };
-    }
+    } else this.sel = { r0: r, c0: c, r1: r, c1: c };
     this.selected(scroll);
+    return true;
   }
 
   /** Ctrl / ⌘: the active range joins the kept ones (ten ranges at most); otherwise they are dropped. */
   keepRanges(add) {
-    if (!add) return void (this.extra = []);
-    if (this.extra.length >= K.MAX_RANGES - 1) return announce(this.w.selMax);
+    if (!add) return (this.extra = []), true;
+    if (this.extra.length >= K.MAX_RANGES - 1) {
+      // an eleventh range is refused in plain sight (a toast, read out too): the ten selected ones are kept, never
+      // silently replaced by the new one
+      if (!(Date.now() - (this.maxSaid || 0) < 1500)) toast(this.w.selMax, "info");
+      this.maxSaid = Date.now();
+      return false;
+    }
     this.extra = [...this.extra, { ...this.sel }];
+    return true;
   }
 
   /** A whole range at once (a column, a row, the sheet): `cur` is its active cell. */
   setRange(sel, cur, { add = false, scroll = false } = {}) {
     const s = this.sheet;
-    this.keepRanges(add);
+    if (!this.keepRanges(add)) return false;
     this.sel = { r0: Math.max(1, sel.r0), c0: Math.max(1, sel.c0), r1: Math.min(s.rows, sel.r1), c1: Math.min(s.cols, sel.c1) };
     this.cur = { r: Math.min(Math.max(1, cur.r), s.rows), c: Math.min(Math.max(1, cur.c), s.cols) };
     this.selected(scroll);
+    return true;
   }
 
   /** Whole columns c0..c1 (a click on a column's letter, Ctrl+Espace), whole rows (a row's number, Maj+Espace), the
    * sheet (the corner, Ctrl+A). The anchor is the first one named: Maj + click extends from it. */
   selectCols(c0, c1, opts) {
     const top = this.firstData().r;
-    this.setRange({ r0: 1, c0, r1: this.sheet.rows, c1 }, { r: Math.min(top, this.sheet.rows), c: c0 }, opts);
+    return this.setRange({ r0: 1, c0, r1: this.sheet.rows, c1 }, { r: Math.min(top, this.sheet.rows), c: c0 }, opts);
   }
 
   selectRows(r0, r1, opts) {
-    this.setRange({ r0, c0: 1, r1, c1: this.sheet.cols }, { r: r0, c: 1 }, opts);
+    return this.setRange({ r0, c0: 1, r1, c1: this.sheet.cols }, { r: r0, c: 1 }, opts);
   }
 
   selectAll() {
@@ -1621,10 +1628,10 @@ class Viewer {
     const el = t.closest?.(".wb-c");
     if (el) {
       const at = { r: Number(el.dataset.r), c: Number(el.dataset.c) };
-      this.select(at, e.shiftKey && !edit, false, { add });
+      const taken = this.select(at, e.shiftKey && !edit, false, { add });
       if (edit) return this.fbar.focus();
       focus();
-      if (!touch && e.type === "pointerdown") this.dragFrom(e, "cell");
+      if (taken && !touch && e.type === "pointerdown") this.dragFrom(e, "cell");
       return;
     }
     if (edit) return;
@@ -1634,7 +1641,7 @@ class Viewer {
       const c = Number(ch.dataset.c);
       // Maj: from the anchor column (sel.c0 stays the anchor, so the next Maj + click extends from it again)
       if (e.shiftKey) this.setRange({ r0: 1, c0: this.sel.c0, r1: s.rows, c1: c }, this.cur);
-      else this.selectCols(c, c, { add });
+      else if (this.selectCols(c, c, { add }) === false) return focus();
       focus();
       if (!touch) this.dragFrom(e, "col");
       return;
@@ -1643,7 +1650,7 @@ class Viewer {
     if (rh) {
       const r = Number(rh.dataset.r);
       if (e.shiftKey) this.setRange({ r0: this.sel.r0, c0: 1, r1: r, c1: s.cols }, this.cur);
-      else this.selectRows(r, r, { add });
+      else if (this.selectRows(r, r, { add }) === false) return focus();
       focus();
       if (!touch) this.dragFrom(e, "row");
       return;

@@ -301,6 +301,20 @@ def sanitize_filename(name: str) -> str:
     return base if base and SAFE_NAME.match(base) else "fichier"
 
 
+def _live_pieces(text: str, size: int = 48) -> list[str]:
+    """The demo's reasoning cut as the live stream sends it: whole words, a piece about every ``size`` characters
+    (the pieces joined give the text back)."""
+    pieces, cur = [], ""
+    for word in re.findall(r"\S+\s*", text):
+        cur += word
+        if len(cur) >= size:
+            pieces.append(cur)
+            cur = ""
+    if cur:
+        pieces.append(cur)
+    return pieces
+
+
 def workbook_selection(attachments) -> dict:
     """{file name: {"sheet", "range"}}: the range selected in the workbook's Bird panel (workbook.js, sheet-assist.js),
     sent with the turn the panel asks. Shape-checked by the API (server.Attachment), validated against the workbook by
@@ -1187,8 +1201,15 @@ class _DemoRun:
             self.flown = True
             self.ctx.emit({"type": "reflexion", "level": lv.key, "auto": self.req.reflexion == "auto"})
         if self.req.thinking if lv is None else lv.thinking:
-            self.pause(0.7)
+            self.pause(0.3)
             content = self.t(fr, en)
+            # the reasoning while it is written, as the real backend streams it (« reasoning_live »: a start, then a few
+            # whole words at a time); the whole text still comes once, below, and is the only one the turn keeps
+            self.ctx.emit({"type": "reasoning_live", "start": True})
+            pieces = _live_pieces(content)
+            for piece in pieces:
+                self.pause(0.4 / len(pieces))
+                self.ctx.emit({"type": "reasoning_live", "content": piece})
             self.extra_completion += len(content) // 4
             self.reasoned = getattr(self, "reasoned", "") + content
             self.ctx.emit({"type": "reasoning", "content": content})

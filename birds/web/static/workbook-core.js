@@ -633,7 +633,7 @@ export const WORDS = {
     chartsOn: "Graphiques de la feuille", chartCite: "Valeurs lues par Bird dans {range}",
     askSel: "Demander à Bird sur {range}", askAll: "Demander à Bird sur tout le classeur", copyMulti: "La copie ne fonctionne pas sur une sélection multiple : copiez une plage à la fois.",
     selAll: "Tout sélectionner", selCol: "Sélectionner la colonne {col}", selRow: "Sélectionner la ligne {row}", selMore: "{range} et {n} autre(s) plage(s)",
-    selMax: "Dix plages au plus dans une sélection.", selGrip: "Étendre la sélection", openSheet: "Ouvrir dans le tableur",
+    selMax: "Dix plages au plus dans une sélection : la vôtre est conservée.", selGrip: "Étendre la sélection", openSheet: "Ouvrir dans le tableur",
     fmt: {
       bar: "Mise en forme", bold: "Gras", italic: "Italique", underline: "Souligné", boldKey: "G", italicKey: "I", underlineKey: "S",
       color: "Couleur du texte", fill: "Couleur de remplissage", auto: "Automatique", noFill: "Aucun remplissage",
@@ -648,6 +648,7 @@ export const WORDS = {
       panel: "Bird dans le classeur", title: "Bird", sub: "agit dans votre classeur", close: "Fermer le panneau Bird",
       placeholder: "Demandez à Bird d'agir sur la sélection…", placeholderAll: "Demandez à Bird d'agir sur le classeur…",
       send: "Envoyer", stop: "Arrêter", chip: "Sélection {range}", chipRemove: "Retirer la sélection {range} du contexte",
+      chipOnly: "plage active seule · {n} autres plages non transmises", chipOnlyOne: "plage active seule · 1 autre plage non transmise",
       chipAll: "Tout le classeur", chipBack: "Utiliser la sélection", suggestions: "Suggestions pour la sélection",
       empty: "Demandez sur tout le classeur, ou sélectionnez des cellules et pressez le bouton Bird à leur coin. Bird agit directement dans la feuille : chaque changement est une nouvelle version, annulable.",
       working: "Bird travaille sur le classeur…", nCells: "{n} cellules modifiées", nCell1: "1 cellule modifiée",
@@ -702,7 +703,7 @@ export const WORDS = {
     chartsOn: "Charts of the sheet", chartCite: "Values read by Bird in {range}",
     askSel: "Ask Bird about {range}", askAll: "Ask Bird about the whole workbook", copyMulti: "Copy does not work on a multiple selection: copy one range at a time.",
     selAll: "Select all", selCol: "Select column {col}", selRow: "Select row {row}", selMore: "{range} and {n} more range(s)",
-    selMax: "Ten ranges at most in a selection.", selGrip: "Extend the selection", openSheet: "Open in the spreadsheet",
+    selMax: "Ten ranges at most in a selection: yours is kept.", selGrip: "Extend the selection", openSheet: "Open in the spreadsheet",
     fmt: {
       bar: "Formatting", bold: "Bold", italic: "Italic", underline: "Underline", boldKey: "B", italicKey: "I", underlineKey: "U",
       color: "Text colour", fill: "Fill colour", auto: "Automatic", noFill: "No fill",
@@ -717,6 +718,7 @@ export const WORDS = {
       panel: "Bird in the workbook", title: "Bird", sub: "works in your workbook", close: "Close the Bird panel",
       placeholder: "Ask Bird to act on the selection…", placeholderAll: "Ask Bird to act on the workbook…",
       send: "Send", stop: "Stop", chip: "Selection {range}", chipRemove: "Remove the selection {range} from the context",
+      chipOnly: "active range only · {n} other ranges not sent", chipOnlyOne: "active range only · 1 other range not sent",
       chipAll: "Whole workbook", chipBack: "Use the selection", suggestions: "Suggestions for the selection",
       empty: "Ask about the whole workbook, or select cells and press the Bird button at their corner. Bird acts right in the sheet: every change is a new version you can undo.",
       working: "Bird is working on the workbook…", nCells: "{n} cells changed", nCell1: "1 cell changed",
