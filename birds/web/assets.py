@@ -111,6 +111,12 @@ def version(root: Path = STATIC_DIR) -> str:
     return _state(root)[0]
 
 
+def current(root: Path = STATIC_DIR) -> str:
+    """The version the last page was given, without reading the directory again (a header on every API answer)."""
+    cached = _CACHE.get(root)
+    return cached[1] if cached else version(root)
+
+
 def served(ver: str, root: Path = STATIC_DIR) -> bool:
     """``ver`` is the version the last page was given (no new hash: a file request must stay cheap)."""
     cached = _CACHE.get(root)

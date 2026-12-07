@@ -73,10 +73,22 @@ async function open(browser, real, { width = 1440, scheme = "light", lang = "fr"
     if (url.endsWith("/answers-i18n.js")) body = (await res.text()).replace(/^\s*"tool\.draw_scene":.*$/gm, "");
     await route.fulfill({ response: res, body, headers: { ...res.headers(), "cache-control": "no-store" } });
   });
+  // every API answer carries the version (X-Bird-Version): the « server » of this page says its own on all of them
+  await page.route(
+    (u) => u.pathname.startsWith("/api/") && !["/api/health", "/api/chat"].includes(u.pathname),
+    async (route) => {
+      const res = await route.fetch();
+      await route.fulfill({ response: res, headers: { ...res.headers(), "x-bird-version": server.ver } });
+    },
+  );
   await page.route("**/api/health", async (route) => {
     const res = await route.fetch();
     const json = await res.json();
-    await route.fulfill({ response: res, json: { ...json, version: server.ver } });
+    await route.fulfill({
+      response: res,
+      json: { ...json, version: server.ver },
+      headers: { ...res.headers(), "x-bird-version": server.ver },
+    });
   });
   await page.route("**/api/chat", async (route) => {
     const res = await route.fetch();

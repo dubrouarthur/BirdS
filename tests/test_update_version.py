@@ -61,3 +61,28 @@ def test_update_node_unit_tests():
     result = subprocess.run(["node", "--test", str(ROOT / "js" / "update.test.mjs")], capture_output=True, text=True,
                             timeout=60)  # fmt: skip
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_every_api_answer_says_the_version_and_is_never_cached(client):
+    # a page left open learns of a deployment at its next request, whatever it is
+    for path in ("/api/health", "/api/does-not-exist"):
+        r = client.get(path)
+        assert r.headers["x-bird-version"] == assets.version(), path
+        assert r.headers["cache-control"] == "no-store", path
+
+
+def test_the_page_is_never_cached_and_its_files_are_cached_by_version(client):
+    page = client.get("/")
+    assert page.headers["cache-control"] == "no-cache"
+    ver = assets.version()
+    assert client.get(f"/static/v/{ver}/app.js").headers["cache-control"] == assets.IMMUTABLE
+    # an older page asking for its own version gets today's file, never stored as if it were that version
+    assert client.get("/static/v/000000000000/app.js").headers["cache-control"] == "no-cache"
+    # an unversioned URL is revalidated at every use
+    assert "max-age=0" in client.get("/static/app.js").headers["cache-control"]
+
+
+def test_the_page_asks_again_when_it_comes_back():
+    src = (assets.STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    assert 'addEventListener("pageshow"' in src and "e.persisted" in src  # back/forward cache
+    assert 'addEventListener("online"' in src and "window.fetch = async" in src

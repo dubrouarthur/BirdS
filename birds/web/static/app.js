@@ -33,7 +33,6 @@ import * as qa from "./quick-actions.js"; // the one catalogue: starters, « / �
 import * as am from "./answer-menu.js"; // « Mes demandes », quotes, branches (docs/UX.md § Menu des réponses)
 import { agentSeed, branchAttachments, branchTitle, branchTurns, firstZone, slashRequests, redoBody, redoOf, touched as touchedRequest, withQuotes, wordCount } from "./answer-menu-data.js";
 import { CUT_REASONS, droppedTurn, errorText, keepPartial, retryAfter } from "./errors.js";
-import { applyThinkEvent, endThinking } from "./activity-data.js"; // the reasoning while it is written
 import {
   clearQuotaStop,
   quotaEvent,
@@ -220,6 +219,9 @@ function drawPage(view) {
 // what turns.js draws: nothing to do before it is here when the conversation is empty; else its arrival draws it all
 const renderConversation = () => (T ? T.renderConversation() : state.conv?.turns?.length && needEngine());
 const updateTurn = (turn) => (T ? T.updateTurn(turn) : needEngine());
+// the reasoning while it is written (activity-data.js, through turns.js: the engine's modules stay out of the first screen)
+const applyThinkEvent = (turn, event) => !!T && T.applyThinkEvent(turn, event);
+const endThinking = (turn) => void (turn && delete turn.thinkingLive);
 /** The messages carry their own language when it is not the interface's (WCAG 3.1.2): a French conversation read
  * in the English interface is spoken with a French voice; the controls around them keep the page's language. Run by
  * turns.js after each drawing (onDrawn), the older exchanges of a long conversation drawn later included. */
@@ -5539,6 +5541,16 @@ function responseVersion(response) {
     /* no version: nothing to do */
   }
 }
+// every answer of this page's own server carries its version (X-Bird-Version on /api/*): a page left open learns of
+// a deployment at its next request, whatever it is. Seen this way it never reloads by itself (the line is offered)
+if (BAKED && typeof window.fetch === "function") {
+  const rawFetch = window.fetch.bind(window);
+  window.fetch = async (...args) => {
+    const response = await rawFetch(...args);
+    responseVersion(response);
+    return response;
+  };
+}
 async function checkVersion(now = true) {
   if (!BAKED || Date.now() - versionAt < 60000) return;
   versionAt = Date.now();
@@ -5555,6 +5567,15 @@ document.addEventListener("visibilitychange", () => {
 });
 // the window focused again (a click back from another window): asked, but never a reload under that click (the line)
 window.addEventListener("focus", () => booted && !state.stale && checkVersion(false));
+// a page brought back from the browser's back/forward cache, or a phone tab resumed after days: asked at once
+window.addEventListener("pageshow", (e) => {
+  if (!e.persisted || !booted || state.stale) return;
+  versionAt = 0;
+  checkVersion();
+});
+// the network is back, or the page stayed in view for a long time (a second screen): asked, never a reload by itself
+window.addEventListener("online", () => booted && !state.stale && checkVersion(false));
+setInterval(() => booted && !document.hidden && !state.stale && checkVersion(false), 30 * 60 * 1000);
 
 /** « probing »: ask the health again every 1.5 s (20 s at most) until the server knows; then show the real state. */
 function settleProbe(tries = 13) {

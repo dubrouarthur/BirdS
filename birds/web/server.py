@@ -914,6 +914,10 @@ def create_app(
             pass  # same-origin images: "private, max-age=86400" set by birds.web.mapimg
         elif path.startswith("/api/"):
             response.headers["Cache-Control"] = "no-store"
+        if path.startswith("/api/") and "X-Bird-Version" not in response.headers:
+            # every answer says the deployed front-end version: a page left open learns of a deployment at its next
+            # request, whatever it is (update.js), not only at its next chat message
+            response.headers["X-Bird-Version"] = assets.current()
         if path.startswith("/s/"):  # a shared conversation's public page: no frame at all (birds/web/share.py)
             from .share import SHARE_CSP
 
