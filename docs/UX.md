@@ -216,7 +216,7 @@ et après). Corrigé :
 
 | Constat | Correction |
 | --- | --- |
-| Barre du haut d'une page (Réglages) à côté du canevas : « Bird S 4B · d… », « 1 répo… » coupés alors que la place existe | le titre vide ne réserve plus de largeur (`.top-title.is-empty`) |
+| Barre du haut d'une page (Réglages) à côté du canevas : « Bird S 4B · d… », « 1 répo… » coupés alors que la place existe | le titre vide ne réserve plus de largeur (`canvas.css`, `#top-title.is-empty`) |
 | Numéro de source rejeté seul en début de ligne à 360 px (« ¹. En tête… ») | le numéro est une boîte en ligne : l'espace insécable devant lui tient |
 | « › Réflexion » : chevron devant, alors que les autres lignes d'une réponse l'ont après | chevron après le mot, comme les étapes, le vol et le reçu |
 | Accueil à 360 px : l'icône de « Bird peut aussi tourner sur votre ordinateur » seule sur une ligne, le bouton collé à la zone de saisie | l'icône reste à côté de sa phrase, 10 px sous le bloc |

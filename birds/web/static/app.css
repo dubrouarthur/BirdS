@@ -12484,11 +12484,6 @@ html.acct-walled #empty .empty-title {
 }
 
 /* ------------------------------------------------------------ UX pass, 07/12/2026 (docs/UX.md « Passe du 07/12 ») */
-/* a page view has no title in the top bar: its empty slot keeps no width, so the model and footprint chips are read
-   whole beside an open canvas (« Bird S 4B · d… », « 1 répo… » before) */
-.top-title.is-empty {
-  min-inline-size: 0;
-}
 /* « Réflexion » opens like the other lines of an answer (the steps, the flight, the receipt): the chevron after the words */
 .reasoning > summary > .chev {
   order: 9;
