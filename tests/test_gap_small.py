@@ -32,3 +32,13 @@ def test_a_near_miss_of_a_tool_name_is_read_as_the_tool():
     # never guessed: an unknown name, a name between two tools, a typo of a tool that writes or runs
     for raw in ("make_shxxt", "search_everything", "draft_emial", "run_pyhton", "make"):
         assert repair.resolve_tool(raw, offered)[0] == raw, raw
+
+
+def test_an_answer_that_ends_on_a_question_is_not_a_bare_question():
+    from birds.harness import turnchecks
+
+    assert turnchecks.bare_question("Sur quelle période ?")
+    assert turnchecks.bare_question("Bien sûr. Tu préfères un ton formel ou détendu ?")
+    assert not turnchecks.bare_question("1. Un livre\n2. Une plante\n\nVoulez-vous que je continue avec les 8 autres ?")
+    assert not turnchecks.bare_question("| a | b |\n|---|---|\n| 1 | 2 |\n\nÇa vous convient ?")
+    assert not turnchecks.bare_question("Voici la réponse.")

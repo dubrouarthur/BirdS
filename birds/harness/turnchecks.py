@@ -826,3 +826,17 @@ def blind_to_image(content: str, user: str) -> bool:
     if not _IMAGE_BLOCK.search(user or ""):
         return False
     return bool(_BLIND.search(content or "")) or asks_user_data(content)
+
+
+# ---------------------------------------------------------------- a question, or an answer that ends on one
+
+_BLOCK = re.compile(r"(?m)^\s*(?:[-*•]|\d+[.)])\s|^\s*\||^#{1,6}\s|```")
+
+
+def bare_question(content: str) -> bool:
+    """The draft IS a question to the person (« Sur quelle période ? »): short, no list, table, heading or code, at
+    most two sentences. « 1. … 2. … 3. … Voulez-vous que je continue ? » is an answer that ends on a question."""
+    t = (content or "").strip()
+    if not t.endswith("?"):
+        return False
+    return len(t) <= 220 and not _BLOCK.search(t) and len(re.findall(r"[.!?…](?:\s|$)", t)) <= 2

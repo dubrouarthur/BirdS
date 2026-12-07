@@ -535,6 +535,27 @@ CHAT = [
         "max_gens": 3,
     },
     {
+        # harness hunt 07/12/2026: a short request answered by a partial list that ends on « voulez-vous que je
+        # continue ? » was never judged (any draft ending with « ? » on a request under 8 words was skipped)
+        "id": "short_request_partial_list_offer",
+        "family": "give_up",
+        "lang": "fr",
+        "level": "hirondelle",
+        "user": "Donne-moi 10 idées de cadeaux",
+        "gens": [
+            ("Trois idées pour commencer.",
+             "1. Un livre\n2. Une plante\n3. Un jeu de société\n\nVoulez-vous que je continue avec les 7 autres ?"),
+            ("La liste complète.",
+             "1. Un livre\n2. Une plante\n3. Un jeu de société\n4. Un coffret de thé\n5. Une bougie parfumée\n"
+             "6. Un carnet\n7. Une écharpe\n8. Un puzzle\n9. Une place de concert\n10. Un panier gourmand"),
+        ],  # fmt: skip
+        "critic": [
+            revise("Seules 3 idées sur les 10 demandées sont données ; la question finale rend le travail à la personne.")
+        ],
+        "must": [r"(?m)^10\. "],
+        "must_not": [r"[Vv]oulez-vous que je continue"],
+    },
+    {
         # live, 07/12/2026: « donne moi les resultats de l'entreprise total les 5 dernieres annees et fait un
         # graphique » ended on « peux-tu préciser la période et le type de résultat ? » after searches anchored on a
         # namesake's SIREN. A draft that asks what the request already says is judged; the harness runs the

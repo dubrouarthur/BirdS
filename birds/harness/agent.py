@@ -3204,7 +3204,7 @@ class Agent:
                         # a draft that ends on a question is judged too when the turn worked or the request is a
                         # task: « peux-tu préciser la période ? » after « les 5 dernières années » is no answer (live
                         # 07/12/2026). A bare question to a bare message stays the model's
-                        and (not content.rstrip().endswith("?") or bool(run.steps) or len(ctx.request.split()) >= 8)
+                        and (not turnchecks.bare_question(content) or bool(run.steps) or len(ctx.request.split()) >= 8)
                         and deadline - time.monotonic() > selfcheck.MIN_LEFT_S
                     ):
                         # Auto-vérification (selfcheck.py): the model re-reads its draft against the request in one
