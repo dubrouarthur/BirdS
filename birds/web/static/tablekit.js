@@ -31,9 +31,10 @@ function safeCell(c) {
 }
 
 /** CSV (RFC 4180, comma, CRLF), formula-looking cells defused. `sep` lets a French Excel get « ; ». */
-export function toCsv(rows, sep = ",") {
+export function toCsv(rows, sep = ",", { defuse = true } = {}) {
   const quote = (s) => (/[",;\r\n]/.test(s) || s.includes(sep) ? `"${s.replace(/"/g, '""')}"` : s);
-  return rows.map((r) => r.map((c) => quote(safeCell(c))).join(sep)).join("\r\n") + "\r\n";
+  // defuse: false for Bird's own reader, which never runs a CSV cell (« @handle » stays « @handle », no apostrophe kept)
+  return rows.map((r) => r.map((c) => quote(defuse ? safeCell(c) : cellText(c))).join(sep)).join("\r\n") + "\r\n";
 }
 
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -60,8 +61,8 @@ export function fileBase(title, fallback = "tableau") {
 
 /** A table of an answer as a file the spreadsheet opens (« Ouvrir dans le tableur »): {name, content}, a CSV with « ; »
  * (so « 1 234,5 » and « 12,5 % » keep their comma; the server's reader types the columns: numbers stay numbers, « 12 % »
- * is 0,12 shown as a percentage, dates are dates) and the header row first. Cells are text as shown; a formula-looking
- * one is quoted, never run. null when the table has no body row. */
+ * keeps its number and its sign, dates are dates) and the header row first. Cells are text as shown; the server stores a
+ * formula-looking one as text, never run. null when the table has no body row. */
 export function workbookFile(title, rows, fallback = "tableau") {
   const clean = (rows || []).filter((r) => Array.isArray(r) && r.length);
   if (clean.length < 2) return null;
@@ -73,5 +74,5 @@ export function workbookFile(title, rows, fallback = "tableau") {
     while (out.length < width) out.push("");
     return out;
   });
-  return { name: `${fileBase(title, fallback)}.csv`, content: toCsv([head, ...body], ";") };
+  return { name: `${fileBase(title, fallback)}.csv`, content: toCsv([head, ...body], ";", { defuse: false }) };
 }

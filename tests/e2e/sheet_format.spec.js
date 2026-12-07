@@ -383,12 +383,12 @@ const noSideScroll = (page) => page.evaluate(() => document.documentElement.scro
       });
       if (got.head.join("|") !== "Produit|Quantité|Part|Prix moyen|Dernière vente" || !got.headBold) bad(`the header row is ${JSON.stringify(got.head)}`);
       if (got.qty !== "1 234,5" || !got.qtyNum) bad(`« 1 234,5 » opened as ${JSON.stringify([got.qty, got.qtyNum])}`);
-      if (got.part !== "12,0%" || !got.partNum) bad(`« 12 % » opened as ${JSON.stringify([got.part, got.partNum])}`);
+      if (got.part.replace(/\s/g, " ") !== "12,0 %" || !got.partNum) bad(`« 12 % » opened as ${JSON.stringify([got.part, got.partNum])}`);
       if (got.price !== "1 200,00 €" || !got.priceNum) bad(`« 1 200,00 € » opened as ${JSON.stringify([got.price, got.priceNum])}`);
       if (got.date !== "04/01/2026" || !got.dateNum) bad(`a date opened as ${JSON.stringify([got.date, got.dateNum])}`);
-      // the percentage is the number 0,12 (the formula bar), as Excel reads « 12 % »
+      // the percentage keeps its number (the formula bar): 12, shown with its sign
       await v2.locator("#wbc-2-3").click();
-      if ((await v2.locator(".wb-fbar").inputValue()) !== "0,12") bad(`« 12 % » holds ${await v2.locator(".wb-fbar").inputValue()}`);
+      if ((await v2.locator(".wb-fbar").inputValue()) !== "12") bad(`« 12 % » holds ${await v2.locator(".wb-fbar").inputValue()}`);
       await p2.screenshot({ path: path.join(OUT, `sheet-chat-table-open-${name}.png`) });
       // kept with the conversation as a document in context (never a file waiting in the composer), once
       await v2.locator(".wb-close").click();

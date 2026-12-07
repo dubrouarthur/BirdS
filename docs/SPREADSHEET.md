@@ -104,8 +104,8 @@ l'améliore et le rend en nouvelle version téléchargeable — son propre class
 - **Des tableaux du chat au tableur** : chaque tableau d'une réponse (barre du tableau : « Ouvrir dans le tableur »,
   « Tableur » sur téléphone) et chaque fiche de données collées complète s'ouvrent en un clic comme classeur (le
   tableau devient une pièce jointe CSV de la conversation, `tablekit.workbookFile`, événement `bird:table-workbook`),
-  première ligne en en-têtes. Les nombres restent des nombres : « 1 234,5 » → 1234,5 ; « 12 % » → 0,12 au format
-  pourcentage (`model.book_from_csv` : une colonne dont toutes les valeurs finissent par « % ») ; « 12,50 € » → 12,5
+  première ligne en en-têtes. Les nombres restent des nombres : « 1 234,5 » → 1234,5 ; « 12 % » → 12 affiché avec son
+  signe (`model.book_from_csv` : une colonne dont toutes les valeurs finissent par « % » ; le nombre n'est jamais divisé, donc une saisie, une formule et l'export CSV lisent ce qui est écrit) ; « 12,50 € » → 12,5
   au format euro ; dates reconnues. La règle de continuité ne change pas : les tours suivants réaffichent la carte.
 - **Panneau Bird dans le classeur** (`sheet-assist.js`, chargé au premier clic sur « Demander à Bird ») : on reste
   sur la feuille, Bird s'ouvre à côté de la grille (feuille du bas sur téléphone, repliable par sa poignée) et agit
@@ -214,7 +214,7 @@ Ctrl+Space, a touch grip; the status bar sums every range; copy stays single-ran
 the bar's button (Ctrl/⌘+I) asks about the whole workbook, with no selection chip; the Bird button at the
 selection's corner (« Ask Bird about B2:D14 », Alt+I) opens the panel with the chip. **Chat tables** carry « Open in
 the spreadsheet »: one click makes the table a workbook, header row kept, numbers kept as numbers (« 1 234,5 »,
-« 12 % » as 0.12 in a percent format, euros, dates). Limits: only a file's RGB colours are drawn (theme and indexed
+« 12 % » as 12 shown with its sign, euros, dates). Limits: only a file's RGB colours are drawn (theme and indexed
 colours are kept in the file, not guessed), wrap shows two lines at most, 8 + 8 colour palette, the planner does not
 yet know the new `style` keys (toolbar only; training examples and evaluation cases still to add), pasted data cards
 over 60 rows do not offer the button.

@@ -655,7 +655,10 @@ class Viewer {
       this.togglePanel();
       return;
     }
-    if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === "KeyI") {
+    // on a Mac, Option+I in a field is a letter being typed (the circumflex dead key): never taken there
+    const typing = /Mac|iPhone|iPad/.test(navigator.platform || "") &&
+      (/^(?:INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName || "") || !!e.target?.isContentEditable);
+    if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === "KeyI" && !typing) {
       // Alt+I: the selection's own « Demander à Bird » (the small button at its corner)
       e.preventDefault();
       this.askSelection();
@@ -948,7 +951,8 @@ class Viewer {
 
   /** The anchor cell of the active range: its look is what the buttons show and what a toggle inverts (Excel). */
   anchorLook() {
-    const { r0, c0 } = this.sel;
+    // the active cell (a column or sheet selection puts it on the first data row), never the header at sel.r0
+    const [r0, c0] = this.cur ? [this.cur.r, this.cur.c] : [this.sel.r0, this.sel.c0];
     const cell = this.cell(r0, c0);
     const look = this.look(r0, c0) || {};
     return { ...look, b: look.b || (cell && cell[2].includes("b") ? 1 : 0), cell };

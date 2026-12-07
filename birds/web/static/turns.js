@@ -298,7 +298,7 @@ function stepRow(turn, raw, asking) {
               text: t(`step.ladder.${step.info.ladder}`),
             }),
           // a real failure says why in the row itself, in the provider's calm sentence (never « échec » alone)
-          step.status === "error" && step.summary && isFailure(step) && h("span", { class: "step-why", text: step.summary }),
+          step.status === "error" && step.summary && step.info?.code && isFailure(step) && h("span", { class: "step-why", text: step.summary }),
         ),
         step.info?.label &&
           h("span", {
@@ -437,7 +437,7 @@ function groupRow(turn, row, asking) {
           h("span", { class: "step-label", text: label }),
           h("span", { class: "step-target", text: target(shown.tool, shown.arguments) }),
           // a page that did not answer, a search engine down: said in the row, in the provider's calm sentence
-          lost && lost.summary && h("span", { class: "step-why", text: `${target(lost.tool, lost.arguments)} — ${lost.summary}` }),
+          lost && lost.summary && lost.info?.code && h("span", { class: "step-why", text: `${target(lost.tool, lost.arguments)} — ${lost.summary}` }),
         ),
         h(
           "span",

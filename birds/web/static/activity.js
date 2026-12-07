@@ -77,7 +77,8 @@ function failureNote(turn) {
   const last = failed[failed.length - 1];
   if (!last) return "";
   const what = A.stepTarget(last) || toolLabel(stepTool(last));
-  return last.summary
+  // only the server's calm sentence (it comes with a code); a raw error text stays inside the opened step
+  return last.summary && last.info && last.info.code
     ? `${what} — ${last.summary}`
     : `${what} — ${t("status.error")}`;
 }

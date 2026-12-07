@@ -266,7 +266,7 @@ def test_window_carries_the_look_of_the_cells_and_the_export_keeps_it(client):
 def test_a_chat_table_opened_in_the_spreadsheet_keeps_numbers_percentages_and_headers(client):
     """« Ouvrir dans le tableur » on a table of an answer: the browser sends the table as a CSV (tablekit.js
     workbookFile: « ; », cells as shown, quoted when they hold a comma). French numbers are numbers, « 12 % » is
-    0,12 shown as a percentage, euros are euros, dates are dates, the first row is the header."""
+    the number 12 shown with its sign (never divided: edits, formulas and the CSV export read what was written), euros are euros, dates are dates, the first row is the header."""
     content = ('Produit;Quantité;Part;Prix;Date;Note\r\nAlpha;"1 234,5";12 %;"12,50 €";03/01/2026;\'=A1\r\n'
                'Bêta;2 000;"3,5 %";7 €;04/01/2026;ok\r\n')  # fmt: skip
     d = client.post("/api/workbook/open", json={"name": "ventes.csv", "content": content, "encoding": "text",
@@ -277,12 +277,12 @@ def test_a_chat_table_opened_in_the_spreadsheet_keeps_numbers_percentages_and_he
             for row in d["window"]["rows"]}  # fmt: skip
     assert rows[1][1][1] == "Produit" and "b" in rows[1][1][2]
     assert rows[2][2][1] == "1 234,5" and "n" in rows[2][2][2] and rows[3][2][1] == "2 000"
-    assert rows[2][3][1] == "12,0%" and rows[3][3][1] == "3,5%" and "n" in rows[3][3][2]
-    assert rows[2][3][3] == "0,12"  # the value itself, as Excel reads « 12 % »
+    assert rows[2][3][1] == "12,0 %" and rows[3][3][1] == "3,5 %" and "n" in rows[3][3][2]
+    assert rows[2][3][3] == "12"  # the value itself: the number as written
     assert rows[2][4][1] == "12,50 €" and rows[2][5][1] == "03/01/2026" and "n" in rows[2][5][2]
     assert rows[2][6][1] == "'=A1" and "f" not in rows[2][6][2]  # text, never a formula
     look = {(r, c): s for r, c, s in d["window"]["styles"]}
-    assert look[(1, 1)] == {"b": 1} and look[(2, 3)]["nf"] == "0.0%"
+    assert look[(1, 1)] == {"b": 1} and look[(2, 3)]["nf"] == '0.0" %"'
     # a « % » that is only in the header leaves the numbers as written
     d = client.post("/api/workbook/open", json={"name": "t.csv", "content": "Nom;Taux %\r\na;12\r\nb;3\r\n",
                                                  "encoding": "text", "lang": "fr"}).json()  # fmt: skip

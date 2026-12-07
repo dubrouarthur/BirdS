@@ -51,8 +51,9 @@ test("a table of an answer becomes a file the spreadsheet opens: header first, �
   const g = workbookFile("", [["Nom", ""], ["a", 1.5], ["b"]], "tableau");
   assert.equal(g.name, "tableau.csv");
   assert.equal(g.content, 'Nom;Colonne 2\r\na;"1,5"\r\nb;\r\n');
-  // a formula-looking cell is quoted, never run; « ; » inside a cell is quoted
-  assert.match(workbookFile("t", [["a"], ["=1+1"], ["x;y"]]).content, /'=1\+1\r\n"x;y"/);
+  // a formula-looking cell goes as written (Bird's reader stores it as text and never runs it: no apostrophe kept
+  // in the workbook, « @handle » stays « @handle »); « ; » inside a cell is quoted
+  assert.match(workbookFile("t", [["a"], ["=1+1"], ["@handle"], ["x;y"]]).content, /\n=1\+1\r\n@handle\r\n"x;y"/);
   assert.equal(workbookFile("t", [["a", "b"]]), null); // a header alone is not a table
   assert.equal(workbookFile("t", []), null);
 });
