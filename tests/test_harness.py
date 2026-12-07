@@ -148,7 +148,7 @@ def test_search_read_cited_answer(tmp_path):
 
 
 def test_malformed_call_then_recovery(tmp_path):
-    agent, llm = make(tmp_path, [call("web_search", foo="rates"), call("web_search", query="rates"), "Done."])
+    agent, llm = make(tmp_path, [call("read_page", foo="rates"), call("web_search", query="rates"), "Done."])
     run = agent.run("Find the rates")
     assert (
         run.stop_reason == "answer"
@@ -156,12 +156,12 @@ def test_malformed_call_then_recovery(tmp_path):
         and "invalid arguments" in run.steps[0].error
     )
     assert run.steps[1].error is None
-    assert json.loads(llm.prompts[1])["messages"][-1]["content"].startswith("Error: invalid arguments for web_search")
+    assert json.loads(llm.prompts[1])["messages"][-1]["content"].startswith("Error: invalid arguments for read_page")
 
 
 def test_invalid_calls_stop_after_one_retry(tmp_path):
     agent, llm = make(
-        tmp_path, [call("web_search", foo="a"), call("web_search", foo="b"), call("web_search", foo="c"), "never"]
+        tmp_path, [call("read_page", foo="a"), call("read_page", foo="b"), call("read_page", foo="c"), "never"]
     )
     run = agent.run("Find the rates")
     assert run.stop_reason == "invalid_tool_calls" and len(run.usage) == 3 and run.answer == agent_fallback("en")  # + the empty last answer

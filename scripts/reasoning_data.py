@@ -23,10 +23,10 @@ def revise(*issues: str, action: str = "rewrite") -> str:
     return json.dumps({"verdict": "revise", "issues": list(issues), "action": action}, ensure_ascii=False)
 
 
-def call(name: str, **args) -> str:
+def call(_tool: str, **args) -> str:
     params = "".join(f"<parameter={k}>\n{v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)}\n</parameter>\n"
                      for k, v in args.items())  # fmt: skip
-    return f"<tool_call>\n<function={name}>\n{params}</function>\n</tool_call>"
+    return f"<tool_call>\n<function={_tool}>\n{params}</function>\n</tool_call>"
 
 
 CHAT = [
@@ -424,6 +424,81 @@ CHAT = [
         "must": [r"2021 : 2,4", r"2022 : 3,4", r"2023 : 4,3", r"2024 : 4,6", r"2025 : 4,5"],
         "must_not": [r"relancer la recherche"],
         "min_searches": 4,
+    },
+    {
+        # live, 07/12/2026: « Qui était Marie Curie ? » then « elle a eu des enfants ? ». The model reached for the
+        # card again, with one argument too many, then alone: both refused (« not offered »), and the turn ended on
+        # « Je ne dispose pas de cette information ». The harness now looks the model's own subject up on the web
+        "id": "followup_refused_lookup",
+        "family": "give_up",
+        "lang": "fr",
+        "level": "hirondelle",
+        "history": [
+            {"role": "user", "content": "Qui était Marie Curie ?"},
+            {"role": "assistant", "content": "Marie Curie (1867-1934) est une physicienne et chimiste polonaise "
+             "naturalisée française, pionnière de la radioactivité, deux fois prix Nobel."},
+        ],  # fmt: skip
+        "user": "elle a eu des enfants ?",
+        "gens": [
+            ("Je regarde.", call("lookup_entity", name="Marie Curie", question="enfants")),
+            ("Le tour ne prend que « name » : je relance.", call("lookup_entity", name="Marie Curie")),
+            ("Avec le web.", "Oui : Marie Curie a eu deux filles, Irène (1897) et Ève (1904) [1]."),
+            ("Rien.", "Je ne dispose pas de cette information dans ce tour de conversation. Je peux me baser sur "
+             "ce que j'ai déjà trouvé ou te proposer des sources à consulter."),
+        ],  # fmt: skip
+        "search": {
+            "Marie Curie": [{"title": "Marie Curie", "url": "https://example.org/curie",
+                             "snippet": "Marie Curie a eu deux filles : Irène Joliot-Curie (1897) et Ève Curie (1904)."}],
+        },  # fmt: skip
+        "must": [r"Irène", r"Ève"],
+        "must_not": [r"ne dispose pas"],
+        "min_searches": 1,
+        "max_gens": 3,
+    },
+    {
+        # live, 07/12/2026: « donne moi les resultats de l'entreprise total les 5 dernieres annees et fait un
+        # graphique » ended on « peux-tu préciser la période et le type de résultat ? » after searches anchored on a
+        # namesake's SIREN. A draft that asks what the request already says is judged; the harness runs the
+        # self-check's searches and the answer covers the five years
+        "id": "asks_what_is_given",
+        "family": "give_up",
+        "lang": "fr",
+        "level": "hirondelle",
+        "user": "donne moi les resultats de l'entreprise total les 5 dernieres annees et fait un graphique",
+        "gens": [
+            ("Je cherche.", call("web_search", query="TOTAL SIREN 904 765 369 résultats annuels")),
+            ("Je demande.", "Je n'ai pas les résultats de Total sur cinq ans. Peux-tu préciser la période et le "
+             "type de résultat (chiffre d'affaires, résultat net) ?"),
+            ("Les cinq années.", "Résultat net de TotalEnergies (l'entreprise la plus connue de ce nom), en "
+             "milliards de dollars :\n- 2020 : -7,2 [2]\n- 2021 : 16,0 [2]\n- 2022 : 20,5 [1]\n- 2023 : 21,4 [1]\n"
+             "- 2024 : 15,8 [1]"),
+        ],  # fmt: skip
+        "critic": [
+            json.dumps(
+                {
+                    "points": [
+                        {"point": "résultats 2020 à 2024", "answered": False},
+                        {"point": "graphique", "answered": False},
+                    ],
+                    "verdict": "revise",
+                    "issues": ["Le brouillon demande la période alors que la demande la donne : les 5 dernières "
+                               "années."],
+                    "action": "search",
+                    "queries": ["TotalEnergies résultat net 2024 2023 2022", "TotalEnergies résultat net 2021 2020"],
+                },
+                ensure_ascii=False,
+            )
+        ],
+        "search": {
+            "2024": [{"title": "TotalEnergies : résultats annuels", "url": "https://example.org/t2024",
+                      "snippet": "Résultat net : 15,8 Md$ en 2024, 21,4 Md$ en 2023, 20,5 Md$ en 2022."}],
+            "2021": [{"title": "TotalEnergies : résultats 2021", "url": "https://example.org/t2021",
+                      "snippet": "Résultat net 2021 : 16,0 Md$, après -7,2 Md$ en 2020."}],
+            "": [{"title": "TOTAL SAS", "url": "https://example.org/sas", "snippet": "TOTAL SAS, Boulogne."}],
+        },  # fmt: skip
+        "must": [r"2020 : -7,2", r"2022 : 20,5", r"2024 : 15,8"],
+        "must_not": [r"préciser la période"],
+        "min_searches": 3,
     },
     {
         "id": "book_author_en",

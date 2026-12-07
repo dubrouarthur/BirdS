@@ -1888,3 +1888,30 @@ scénarios d'évaluation n'entrent jamais en train (`test_selfcheck_records_teac
 .venv/bin/python scripts/reasoning_scenarios.py --out out/reasoning.json
 .venv/bin/python scripts/reasoning_scenarios.py --base-url http://… --model … --out out/reasoning_live.json
 ```
+
+### 26.1 Retours de production du 07/12/2026 : un tour ne reste plus bloqué
+
+Deux conversations réelles ont fini sur une impasse ; chacune est devenue un scénario du jeu fixe
+(`scripts/reasoning_data.py` : `followup_refused_lookup`, `asks_what_is_given`).
+
+- **« Qui était Marie Curie ? » puis « elle a eu des enfants ? »** : le modèle a rappelé la fiche avec un argument
+  en trop, puis seule ; deux refus (« outil non proposé »), puis « Je ne dispose pas de cette information ».
+  Désormais : (1) un argument inconnu sur un outil de consultation est retiré et noté, l'appel part (les outils qui
+  écrivent, envoient ou dessinent gardent le contrôle strict) ; (2) quand le modèle rappelle la fiche du tour
+  précédent sur le même sujet, c'est sa décision, ancrée dans le mémo du tour : l'indice de routage s'efface
+  (`followup.same_subject`), le web reste offert ; (3) l'erreur « non proposé » nomme les outils disponibles ;
+  (4) après deux appels refusés d'affilée, le harnais cherche lui-même sur le web le sujet que le modèle a écrit dans
+  ses appels (« Marie Curie enfants »), une fois, avant de conclure.
+- **« donne-moi les résultats de l'entreprise total les 5 dernières années et fais un graphique »** : fiche d'un
+  homonyme, cinq recherches ancrées sur son SIREN, puis « peux-tu préciser la période ? ». Désormais : (1) un numéro
+  de registre venu d'une fiche et que la personne n'a pas écrit n'est plus un mot de recherche (`web.card_ids_out`) ;
+  (2) un brouillon qui se termine par une question est relu lui aussi, et le guide de relecture refuse la question
+  dont la demande contient déjà la réponse ou que Bird peut trancher seul (indicateur habituel, entreprise la plus
+  connue du nom) ; (3) la réécriture acceptée devient le brouillon de repli (une relance « aucun graphique » restée
+  vide ne ramène plus l'ancien brouillon) ; (4) une liste chiffrée avec citations (« 2024 : 15,8 [1] ») se trace,
+  titrée par la phrase qui l'introduit ; (5) « l'entreprise total » n'ajoute plus une étape « totaux » au plan.
+
+Mesure hors ligne, même jeu de 31 scénarios, modèle simulé : **29/31 avant → 31/31 après** (famille « abandon » :
+3/5 → 5/5), 89 → 91 générations, 34 → 36 relectures (`docs/measures/reasoning-scenarios-2026-12-07-*.json`). Banc
+des déclenchements inchangé : 18 710 / 18 710. Reste à mesurer en réel ; le choix de la bonne société par
+l'annuaire quand un nom court a un homonyme célèbre n'est pas traité ici.

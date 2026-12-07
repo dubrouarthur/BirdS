@@ -223,6 +223,32 @@ def _ladder_search(ctx, backend) -> bool:
         _breaker_wait(backend)  # fmt: skip
 
 
+_REG_ID = re.compile(r"(?i)\b(?:(?:n°|num[ée]ro|number)\s+)?(?:siren|siret|rcs)\b\s*:?\s*(?:\d[\d  .]{7,18}\d)?|"
+                     r"(?<![\d.,])\d{3}[  .]?\d{3}[  .]?\d{3}(?:[  .]?\d{5})?(?![\d.,])")
+
+
+def card_ids_out(query: str, ctx) -> str:
+    """A register number the person never wrote is no search word: « TOTAL SIREN 904 765 369 résultats 2024 » (the
+    model anchoring on the company card of the turn, live 07/12/2026: five searches on one wrong SIREN) is searched
+    as « TOTAL résultats 2024 ». A number of the request itself stays (« que vaut le SIREN 552 081 317 ? »)."""
+    if not query or not _REG_ID.search(query):
+        return query
+    asked = re.sub(r"\D", "", str(getattr(ctx, "request", "") or ""))
+    cards = {re.sub(r"\D", "", str(w.get(k) or "")) for w in getattr(ctx, "widgets", None) or [] if isinstance(w, dict)
+             for k in ("siren", "siret")} - {""}  # fmt: skip
+
+    def keep(m: re.Match) -> str:
+        digits = re.sub(r"\D", "", m.group(0))
+        if digits and digits in asked:
+            return m.group(0)
+        if m.group(0)[:1].isdigit() and not any(digits.startswith(c) or c.startswith(digits) for c in cards):
+            return m.group(0)  # a bare number that is no card's (« 100 000 000 euros »): an ordinary figure
+        return " "
+
+    out = " ".join(_REG_ID.sub(keep, query).split())
+    return out if len(out) >= 3 else query
+
+
 def web_search(args: dict, ctx) -> str:
     if ctx.search is None:
         raise ToolError("web search is not configured on this deployment")
@@ -237,8 +263,8 @@ def web_search(args: dict, ctx) -> str:
         ctx.step_info = {"backend": getattr(backend, "name", "?"), "label": getattr(backend, "label", ""),
                          "code": "search_exhausted"}  # fmt: skip
         raise ToolError(f"{UNAVAILABLE} {_no_figures(lang)}")
-    query = " ".join(str(args.get("query") or "").split())
-    alt = " ".join(str(args.get("alt_query") or "").split())[:120]
+    query = card_ids_out(" ".join(str(args.get("query") or "").split()), ctx)
+    alt = card_ids_out(" ".join(str(args.get("alt_query") or "").split()), ctx)[:120]
     alt = alt if alt and S.R.fold(alt) != S.R.fold(query) else ""
     fix = getattr(ctx, "spelling", None) or {}
     if fix.get("from") and fix.get("to"):

@@ -82,7 +82,7 @@ def test_chosen_tool_call_is_validated_like_the_runtime():
     it = item("outil", user="Quel temps fera-t-il demain à Rouen ?", tool="get_weather")
     assert G.chosen_problems(it, G.tool_call("get_weather", {"place": "Rouen", "day": "demain"}), TOOLS) == []
     assert G.chosen_problems(it, G.tool_call("get_weather", {"place": "Rouen", "unit": "C"}), TOOLS) == [
-        "arguments_invalides"]  # extra key refused (additionalProperties false)
+        "arguments_repares"]  # an extra key is dropped by the runtime (guard.validate_args): no clean sample
     assert G.chosen_problems(it, G.tool_call("web_search", {"query": "météo Rouen"}), TOOLS) == ["outil_inattendu"]
     assert G.chosen_problems(it, G.tool_call("get_weather", {"place": "Rouen", "day": "2026-12-09"}), TOOLS) == [
         "argument_invente"]

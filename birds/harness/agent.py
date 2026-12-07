@@ -642,7 +642,7 @@ _PAIR_REV = re.compile(
 )
 _LIST_ROW = re.compile(
     r"^\s*(?:[-*•]|\d+[.)])?\s*\**(?P<label>[^:\n|*]{1,40}?)\**\s*[:–—]\s*\**"
-    r"(?P<num>" + _NUM + r")\s*" + _UNIT + r"\**\s*(?:\(.*\))?\s*$",
+    r"(?P<num>" + _NUM + r")\s*" + _UNIT + r"\**\s*(?:\(.*\))?(?:\s*\[\d{1,2}\])*\s*$",  # « 2024 : 15,8 [1] »
     re.M | re.I,
 )
 _PIE = re.compile(r"camembert|r[ée]partition|\bparts?\b|share|pie", re.I)
@@ -730,8 +730,21 @@ def chart_title(request: str) -> str:
     return t[:1].upper() + t[1:80]
 
 
-def chart_call(request: str, data, lang: str) -> dict:
-    """The make_chart arguments for figures found by the harness (type from the ask and the labels)."""
+def lead_title(text: str) -> str:
+    """The line that introduces the figures of an answer (« Résultat net de TotalEnergies, en milliards de
+    dollars : »), as a chart title: the last short line ending on a colon before the first row. '' when none."""
+    head = re.split(r"\n\s*(?:[-*•]|\d+[.)]|\|)", str(text or ""), maxsplit=1)[0]
+    line = next((ln.strip() for ln in reversed(head.splitlines()) if ln.strip()), "")
+    if not line.endswith(":"):
+        return ""
+    line = re.sub(r"\s*\([^)]*\)", "", line.rstrip(": ")).strip(" *#")
+    line = re.sub(r"\s*\[\d{1,2}\]", "", line)
+    return line[:1].upper() + line[1:] if 4 <= len(line) <= 80 and not re.search(r"\d{3}", line) else ""
+
+
+def chart_call(request: str, data, lang: str, lead: str = "") -> dict:
+    """The make_chart arguments for figures found by the harness (type from the ask and the labels). ``lead``: the
+    answer's own line above the figures, the title when the request names none."""
     from birds.harness.tools.chart import NotANumber, chart_number, suggest_type
 
     columns, rows, unit = data
@@ -748,7 +761,7 @@ def chart_call(request: str, data, lang: str) -> dict:
                 values.append(None)
         kind = "line" if trend_ask(request) and len(rows) >= 2 else suggest_type([r[0] for r in rows], values, unit,
                                                                                     request)[0]  # fmt: skip
-    title = chart_title(request) or (
+    title = chart_title(request) or lead or (
         ("Vos chiffres" if lang != "en" else "Your figures") if columns[1] in ("Valeur", "Value") else columns[1]
     )
     args = {"title": title, "type": kind, "columns": columns, "rows": rows}
@@ -875,6 +888,9 @@ def _made_file(run, ctx: Context) -> bool:
     return bool(ctx.drafts) or any(
         s.tool.startswith("make_") and s.tool != "make_chart" and not s.error for s in run.steps
     )  # a chart is shown in the chat, it is not a file
+
+
+_PRONOUNS = frozenset("il elle ils elles lui leur son sa ses eu he she they his her their him them it its had has".split())
 
 
 def _lookup_down(step) -> bool:
@@ -1421,6 +1437,33 @@ class Agent:
             ladder.rounds += 1
             run.persist = ladder.as_dict()
         return pairs
+
+    def _stuck_query(self, run: Run, ctx, messages: list[dict]) -> str:
+        """The web search of a turn stuck on refused calls: the subject the model itself put in those calls (a name, a
+        query, a place), when the conversation holds it, with the words of the request. '' when this agent has no web
+        search, on a private ask, or when the calls name nothing usable."""
+        if ctx.search is None or "web_search" not in self._allowed() or getattr(run, "privacy", False):
+            return ""
+        if any(s.tool == "web_search" for s in run.steps):
+            return ""  # the web was tried already this turn: its own nets (ladder, self-check) take it from there
+        said = " ".join(str(m.get("content") or "") for m in messages if m.get("role") in ("user", "assistant"))
+        subject = ""
+        for s in reversed(run.steps[-3:]):
+            if s.decision != "rejected":
+                continue
+            for k in ("name", "query", "place", "topic", "title"):
+                v = " ".join(str((s.arguments or {}).get(k) or "").split())
+                if 2 <= len(v) <= 80 and persist._safe(v) and persist._shares_word(v, said):
+                    subject = v
+                    break
+            if subject:
+                break
+        if not subject:
+            return ""
+        have = set(persist.terms(subject))
+        extra = [w for w in persist.subject_query(ctx.request).split()
+                 if persist.terms(w) and not set(persist.terms(w)) & have and persist.fold(w) not in _PRONOUNS]
+        return " ".join([subject, *extra])[:120]
 
     @staticmethod
     def _ladder_stopped(ladder, run: Run) -> bool:
@@ -1996,6 +2039,8 @@ class Agent:
             budget, side_effects, bad_streak = st["budget"], st["side_effects"], st["bad_streak"]
             nudged = bool(st.get("nudged", False))
             promise_nudged = True  # a resumed run never re-nudges
+            follow_ctx = None
+            stuck_searched = True  # a resumed run: no new search of its own
             correcting, before_calls, correction_nudged = False, set(), True  # a resumed run is no new correction
             ladder, ladder_tags, gather_state = persist.Ladder(), [], {"sent": True}  # no new retry after a resume
             make_retried = True
@@ -2066,6 +2111,8 @@ class Agent:
             # the memo the server wrote after it (never from the model's text, see followup.py)
             prev = followup.previous(history) if history and getattr(cfg, "widgets", True) and not attached else None
             again = None if any(i.args for i in found) else followup.resolve(req, prev, run.lang)
+            follow_ctx = prev
+            stuck_searched = False
             clock_words = req
             if again is not None and again.tool == "clock":
                 clock_words = again.args["text"]
@@ -2630,6 +2677,12 @@ class Agent:
                     if out.get("finish_reason") == "repetition":
                         run.stop_reason = "repetition"  # the model looped: stopped early, one copy kept
                     canvas = getattr(cfg, "canvas_sink", None) is not None  # the canvas shows the content
+                    if (critic.draft and run.stop_reason == "answer" and not critic.searching
+                            and len((content or "").strip()) >= max(60, len(critic.draft) // 2)
+                            and not persist.gives_up(content) and not content.rstrip().endswith("?")):  # fmt: skip
+                        # the rewrite the self-check asked for is the best answer so far: a later nudge that comes
+                        # back empty (« no chart was shown ») falls back to it, never to the draft that was sent back
+                        critic.draft, critic_steps = content, len(run.steps)
                     if run.stop_reason == "answer" and not _made_file(run, ctx) and not canvas:
                         claims = bool(_FILE_CLAIM.search(content))
                         if not file_nudged and claims and _file_edit_ask(ctx.request, attached):
@@ -3047,7 +3100,10 @@ class Agent:
                         and run.stop_reason == "answer"
                         and getattr(cfg, "canvas_sink", None) is None  # a canvas turn is judged on its document
                         and not run.chips
-                        and not content.rstrip().endswith("?")
+                        # a draft that ends on a question is judged too when the turn worked or the request is a
+                        # task: « peux-tu préciser la période ? » after « les 5 dernières années » is no answer (live
+                        # 07/12/2026). A bare question to a bare message stays the model's
+                        and (not content.rstrip().endswith("?") or bool(run.steps) or len(ctx.request.split()) >= 8)
                         and deadline - time.monotonic() > selfcheck.MIN_LEFT_S
                     ):
                         # Auto-vérification (selfcheck.py): the model re-reads its draft against the request in one
@@ -3194,6 +3250,13 @@ class Agent:
                     messages.append({"role": "tool", "content": skip})
                     ctx.skipped = [*getattr(ctx, "skipped", []), str(c["name"])]
                     continue
+                if (c["name"] in routed and not auto_calls and not correcting and not getattr(run, "privacy", False)
+                        and followup.same_subject(follow_ctx, c["name"], c["arguments"])):  # fmt: skip
+                    # the model re-asks the previous turn's card on its own subject (« elle a eu des enfants ? »
+                    # after Marie Curie, live 07/12/2026: refused twice as « not offered », then a give-up): the
+                    # follow-up is its decision, grounded in the turn's memo; the route was only a hint
+                    routed.discard(c["name"])
+                    routed -= {"web_search", "read_page"}  # what the card does not say, the web may
                 step, result = self._call(c["name"], c["arguments"], gen - 1, run, ctx, side_effects, forced, routed,
                                           pre_notes=fixes)  # fmt: skip
                 forced = None
@@ -3311,21 +3374,29 @@ class Agent:
                 }
                 break
             bad_streak = 0 if ok else bad_streak + 1
+            if (bad_streak >= 2 and not stuck_searched and getattr(cfg, "canvas_sink", None) is None
+                    and time.monotonic() < deadline - 15):
+                # two refused calls in a row (a tool not offered, arguments it could not fix): the model said what it
+                # is after, so before the turn ends on « invalid calls » the harness looks that subject up on the web
+                # itself, once, and the model answers from the results (live 07/12/2026: « Je ne dispose pas de cette
+                # information » after two refused lookups, with the web one call away)
+                stuck_searched = True
+                q = self._stuck_query(run, ctx, messages)
+                if q:
+                    todo = {"name": "web_search", "arguments": {"query": q}}
+                    messages.append({"role": "assistant", "content": "",
+                                     "tool_calls": [{"type": "function", "function": dict(todo)}]})  # fmt: skip
+                    queue, ok, bad_streak = [todo], 0, 0
+                    auto_calls += 1
+                    withdrawn -= {"web_search", "read_page"}
+                    routed -= {"web_search", "read_page"}
+                    gen += 1
+                    spare = max(spare, gen + 1 - cfg.max_steps)
+                    continue
             if bad_streak >= 2:
                 run.stop_reason = "invalid_tool_calls"  # one retry after a malformed step, not more
                 break
 
-        if (run.stop_reason == "answer" and chartable and not ctx.charts and "make_chart" in self._allowed()
-                and getattr(cfg, "canvas_sink", None) is None):
-            # a chart was asked and the model answered with a table or a list of figures instead of drawing it:
-            # the harness draws that table (make_chart checks where the numbers come from and tags them)
-            found = figures_in(content)
-            if found:
-                step, _ = self._call("make_chart", chart_call(ctx.request, found, run.lang), gen, run, ctx, 0, None)
-                step.info = {**(step.info or {}), "auto": True}
-                run.steps.append(step)
-                if hooks.on_step_end:
-                    hooks.on_step_end(len(run.steps) - 1, step)
         # the self-check sent Bird back to search and new results came in before the loop ran out: they are worth one
         # last answer written from them (the salvage below), the draft only if that fails
         found_more = (critic.draft and len(run.steps) > critic_steps and run.stop_reason in _SALVAGE
@@ -3359,6 +3430,18 @@ class Agent:
                 content, run.stop_reason, run.salvaged = last, "answer", True
         if found_more and not (content or "").strip():
             content, run.stop_reason, run.partial, critic.kept = critic.draft, "answer", False, True
+        if (run.stop_reason == "answer" and chartable and not ctx.charts and "make_chart" in self._allowed()
+                and getattr(cfg, "canvas_sink", None) is None):
+            # a chart was asked and the model answered with a table or a list of figures instead of drawing it:
+            # the harness draws that table (make_chart checks where the numbers come from and tags them)
+            found = figures_in(content)
+            if found:
+                step, _ = self._call("make_chart", chart_call(ctx.request, found, run.lang, lead_title(content)),
+                                     gen, run, ctx, 0, None)  # fmt: skip
+                step.info = {**(step.info or {}), "auto": True}
+                run.steps.append(step)
+                if hooks.on_step_end:
+                    hooks.on_step_end(len(run.steps) - 1, step)
         if run.stop_reason == "answer" and earlier is not None:
             content = strip_rewrite_lead(content)  # « Here is the same answer, now entirely in English: »
             if _META_ACK.match(content.strip()):
@@ -3519,8 +3602,13 @@ class Agent:
         step = Step(generation=gen, tool=name, arguments=raw_args if isinstance(raw_args, dict) else {})
         step.repairs.extend(pre_notes or [])
         args, err = guard.validate_args(name, raw_args, self.cfg.allowed_tools, step.repairs)
-        if not err and name in routed:  # not offered for this request (route): calling it anyway is not allowed
-            err = f"unknown tool '{name}': it is not available for this request"
+        if name in routed and name in self.cfg.allowed_tools:
+            # not offered for this request (route): calling it anyway is not allowed, and the error names what IS
+            # offered (never « call it again » for a tool the next call would refuse too)
+            offered = sorted(t for t in self._allowed() - set(routed) if t in ("web_search", "read_page")) or \
+                sorted(self._allowed() - set(routed))[:6]
+            err = (f"unknown tool '{name}': it is not available for this request."
+                   + (f" Available now: {', '.join(offered)}." if offered else ""))
         if self.hooks.on_step_start and forced is None:
             self.hooks.on_step_start(len(run.steps), str(name), step.arguments if err else args)
         if err:

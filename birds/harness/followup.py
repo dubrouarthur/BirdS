@@ -69,6 +69,19 @@ def memo_part(context: dict | None, lang: str) -> str:
     return f"{LABEL['en' if lang == 'en' else 'fr']} : {context['tool']} {json.dumps(args, ensure_ascii=False)}"
 
 
+def same_subject(prev: dict | None, tool: str, args: object) -> bool:
+    """The model's own call re-asks the previous turn's rich result on the same subject (« elle a eu des enfants ? »
+    after Marie Curie's card: lookup_entity {name: "Marie Curie"}). The follow-up is then the model's decision,
+    grounded in the memo the server wrote: the routing hint yields to it (the regexes of ``resolve`` are only the
+    cases known in advance)."""
+    if not prev or prev.get("tool") != tool or tool == "clock" or not isinstance(args, dict):
+        return False
+    key = _KEYS[tool][0]
+    a, b = str((prev.get("args") or {}).get(key) or ""), str(args.get(key) or "")
+    fold = lambda t: " ".join(re.sub(r"\([^)]*\)", " ", t).casefold().split())  # noqa: E731
+    return bool(fold(a)) and fold(a) == fold(b)
+
+
 def context_of(steps, widgets=None) -> dict | None:
     """The rich result a follow-up can lean on: the last successful widget tool call of the turn, else the world
     clock the harness computed. Arguments only (never a tool result)."""

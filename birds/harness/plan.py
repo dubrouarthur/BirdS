@@ -68,7 +68,7 @@ KINDS = {  # kind -> (noun pattern, tools that make it, FR label, EN label)
     "table": (r"tableaux?(?!\s+de\s+bord)|tables?(?!\s+ronde)", (), "tableau", "table"),
 }  # fmt: skip
 _ANY_NOUN = re.compile(r"\b(?:" + "|".join(n for n, *_ in KINDS.values()) + r")\b", re.I)
-_TOTALS = re.compile(r"\b(?:totaux|totals?|sous-totaux|subtotals?|total\s+(?:ttc|ht|g[ée]n[ée]ral)|le\s+total|"
+_TOTALS = re.compile(r"\b(?:totaux|totals|(?:avec|with|et|and|un|a|mon|ton|son|notre|votre|leur|my|your|our|their)\s+total|sous-totaux|subtotals?|total\s+(?:ttc|ht|g[ée]n[ée]ral)|le\s+total|"
                      r"du\s+total|les\s+totaux|the\s+total|somme\s+(?:des|totale))\b", re.I)  # fmt: skip
 _SUMMARY = re.compile(r"\b(?:r[ée]sum\w*|synth[èe]se|synth[ée]tis\w*|summar\w*|tl;?dr)\b", re.I)
 _COMPARE = re.compile(r"\b(?:compar\w*|versus)\b", re.I)

@@ -619,10 +619,17 @@ def validate_args(tool: str, args, allowed, notes: list | None = None) -> tuple[
     for key, spec in schema["properties"].items():  # the XML parser JSON-decodes values: "42" arrives as 42
         if spec.get("type") == "string" and key in args and not isinstance(args[key], str):
             args[key] = json.dumps(args[key], ensure_ascii=False)
-    errors = sorted(
-        Draft202012Validator({**schema, "additionalProperties": False}).iter_errors(args),
-        key=lambda e: (len(list(e.absolute_path)), str(e)),
-    )
+    check = Draft202012Validator({**schema, "additionalProperties": False})
+    errors = sorted(check.iter_errors(args), key=lambda e: (len(list(e.absolute_path)), str(e)))
+    if errors and tool not in SIDE_EFFECT_TOOLS and not tool.startswith(("make_", "edit_", "memory_")):
+        # a look-up called with one key too many (« lookup_entity {name, question} », live 07/12/2026): the call is
+        # the model's decision and its known arguments are whole, so it runs on them; the stray key is noted, never
+        # a refusal that costs the turn. A tool that writes, sends or draws keeps the strict check (nothing dropped)
+        kept = {k: v for k, v in args.items() if k in schema["properties"]}
+        if kept and not fixed and len(kept) < len(args) and not any(check.iter_errors(kept)):
+            if notes is not None:
+                notes.extend(f"dropped unknown argument '{k}'" for k in args if k not in kept)
+            return kept, None
     if errors:
         return args, explain(tool, errors[0])
     return args, None

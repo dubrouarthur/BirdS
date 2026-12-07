@@ -96,8 +96,13 @@ _GUIDE = {
         "avec ses connaissances ou une recherche ; « ce contenu ne permet pas de juger » sans analyse n'est pas une "
         "réponse ;\n"
         "- le brouillon dit ne pas avoir trouvé, ne pas savoir ou ne pas pouvoir, alors qu'une autre recherche "
-        '(autres mots, autre langue, lire une page déjà trouvée) peut encore aboutir : action "search".\n'
-        "Jamais pour le style, le ton, la longueur seule ou une préférence. Une question de clarification, un refus "
+        '(autres mots, autre langue, lire une page déjà trouvée) peut encore aboutir : action "search" ;\n'
+        "- le brouillon demande à la personne ce que la demande dit déjà (la période, le sujet, le format) ou ce "
+        "que Bird peut choisir lui-même (l'indicateur habituel, la source officielle, l'entreprise la plus connue "
+        "de ce nom) au lieu de faire le travail : il doit avancer avec le choix le plus courant, dire lequel en "
+        "une ligne, et donner le résultat.\n"
+        "Jamais pour le style, le ton, la longueur seule ou une préférence. Une question de clarification qui "
+        "porte sur une vraie ambiguïté que rien ne permet de trancher, un refus "
         "justifié ou une réponse courte à une demande simple sont « ok ». Chaque défaut : une phrase précise qui dit "
         'quoi corriger. Si le brouillon convient : {"points":[…tous true…],"verdict":"ok","issues":[],'
         '"action":"rewrite","queries":[]}.'
@@ -124,8 +129,13 @@ _GUIDE = {
         'itself, from its knowledge or a search; "this content does not allow a judgement" with no analysis is '
         "not an answer;\n"
         "- the draft says it found nothing, does not know or cannot, although another search (other words, the "
-        'other language, reading a page already found) could still succeed: action "search".\n'
-        "Never for style, tone, length alone or a preference. A clarifying question, a justified refusal or a short "
+        'other language, reading a page already found) could still succeed: action "search";\n'
+        "- the draft asks the person what the request already says (the period, the subject, the format) or what "
+        "Bird can choose itself (the usual indicator, the official source, the best-known company of that name) "
+        "instead of doing the work: it must go ahead with the most common choice, say which in one line, and give "
+        "the result.\n"
+        "Never for style, tone, length alone or a preference. A clarifying question about a real ambiguity that "
+        "nothing settles, a justified refusal or a short "
         'answer to a simple request are "ok". Each defect: one precise sentence saying what to fix. If the draft is '
         'fine: {"points":[…all true…],"verdict":"ok","issues":[],"action":"rewrite","queries":[]}.'
     ),
