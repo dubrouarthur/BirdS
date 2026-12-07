@@ -516,6 +516,18 @@ _META = re.compile(r"(?i)\b(?:self-review|my draft|mon brouillon|la relecture|th
                    r"already (?:complete|correct))\b")  # fmt: skip
 
 
+def _rows_lost(draft: str, rewrite: str) -> bool:
+    """The draft showed a table of at least 3 rows and the rewrite names fewer than half of their first cells."""
+    from birds.harness import inline_edit
+
+    t = inline_edit.table(draft)
+    if not t or len(t["keys"]) < 3:
+        return False
+    r = _fold(rewrite)
+    kept = sum(1 for k in t["keys"] if _fold(k) and _fold(k) in r)
+    return kept * 2 < len(t["keys"])
+
+
 def keeps(draft: str, rewrite: str, worked: bool = False) -> bool:
     """True when the draft sent back must be kept instead of its rewrite: the rewrite is empty, or far shorter with
     no new tool work behind it (a stub, a comment on the reminder). A rewrite after new searches is always new."""
@@ -524,6 +536,10 @@ def keeps(draft: str, rewrite: str, worked: bool = False) -> bool:
         return False
     if not r:
         return True
+    if r.endswith("?") and not d.endswith("?") and len(d) >= 3 * STUB_CHARS and "|" not in r and len(r) < len(d) / 3:
+        return True  # a rewrite that is only a question never replaces a complete answer (the last round's risk)
+    if not worked and _rows_lost(d, r):
+        return True  # the same table with half its rows gone and no new search behind it: the draft is the better one
     if worked or r.endswith("?") or len(r) >= 0.4 * len(d):
         return False
     # far shorter is not worse by itself: « the formula was never given » answered by the formula is the fix. A stub

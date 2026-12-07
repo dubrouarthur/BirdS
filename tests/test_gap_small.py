@@ -65,3 +65,26 @@ def test_a_changed_table_comes_back_whole():
         assert inline_edit.gap(prev, request, draft) == "", request
     assert inline_edit.gap("Bonjour.", "ajoute une colonne", "C'est fait.") == ""
     assert inline_edit.table("```\n| a | b |\n|---|---|\n| 1 | 2 |\n```") is None
+
+
+def test_a_complete_draft_is_kept_over_a_question_or_a_poorer_table():
+    from birds.harness import selfcheck
+
+    draft = (
+        "| Forfait | Prix | Données |\n|---|---|---|\n| Free 5G | 19,99 € | 350 Go |\n| Sosh | 20,99 € | 140 Go |\n"
+        "| B&You | 18,99 € | 200 Go |\n\nPour un gros consommateur de données, Free 5G est le plus adapté : 350 Go "
+        "pour 19,99 € par mois, sans engagement, et la 5G incluse dans le prix. " * 2
+    )
+    assert selfcheck.keeps(draft, "Souhaitez-vous que je vérifie d'abord la couverture 5G à votre adresse ?")
+    assert selfcheck.keeps(
+        draft,
+        "| Forfait | Prix |\n|---|---|\n| Free 5G | 19,99 € |\n\nFree 5G est le plus adapté "
+        "pour un gros consommateur, avec 350 Go pour 19,99 € par mois et sans engagement de durée.",
+    )
+    better = draft + "\n\nCouverture : vérifiez la carte de l'Arcep pour votre adresse."
+    assert not selfcheck.keeps(draft, better)
+    # new searches behind the rewrite: it is new work, kept
+    assert not selfcheck.keeps(
+        draft, "| Forfait | Prix |\n|---|---|\n| Free 5G | 19,99 € |\n\n" + "Détail vérifié. " * 30, worked=True
+    )
+    assert not selfcheck.keeps("Quelle période ?", "Sur quelle période exactement ?")
