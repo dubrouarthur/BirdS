@@ -100,7 +100,9 @@ _GUIDE = {
         "- le brouillon demande à la personne ce que la demande dit déjà (la période, le sujet, le format) ou ce "
         "que Bird peut choisir lui-même (l'indicateur habituel, la source officielle, l'entreprise la plus connue "
         "de ce nom) au lieu de faire le travail : il doit avancer avec le choix le plus courant, dire lequel en "
-        "une ligne, et donner le résultat.\n"
+        "une ligne, et donner le résultat ;\n"
+        "- le brouillon enfreint une consigne permanente listée plus bas (tutoiement, nombre de points ou de mots, "
+        "pas d'emoji, public visé) : dis laquelle.\n"
         "Jamais pour le style, le ton, la longueur seule ou une préférence. Une question de clarification qui "
         "porte sur une vraie ambiguïté que rien ne permet de trancher, un refus "
         "justifié ou une réponse courte à une demande simple sont « ok ». Chaque défaut : une phrase précise qui dit "
@@ -133,7 +135,9 @@ _GUIDE = {
         "- the draft asks the person what the request already says (the period, the subject, the format) or what "
         "Bird can choose itself (the usual indicator, the official source, the best-known company of that name) "
         "instead of doing the work: it must go ahead with the most common choice, say which in one line, and give "
-        "the result.\n"
+        "the result;\n"
+        "- the draft breaks a standing instruction listed below (form of address, number of points or words, no "
+        "emoji, audience): say which.\n"
         "Never for style, tone, length alone or a preference. A clarifying question about a real ambiguity that "
         "nothing settles, a justified refusal or a short "
         'answer to a simple request are "ok". Each defect: one precise sentence saying what to fix. If the draft is '
@@ -203,7 +207,14 @@ def echo(draft: str, material: str) -> float:
     return sum(r in have for r in runs) / len(runs)
 
 
-def context(history, attached: bool = False, lang: str = "fr", echoed: float = 0.0) -> str:
+_STANDING = {
+    "fr": "Consignes permanentes de la personne, données plus tôt dans la conversation (le brouillon doit les "
+          "respecter)",
+    "en": "The person's standing instructions, given earlier in the conversation (the draft must follow them)",
+}  # fmt: skip
+
+
+def context(history, attached: bool = False, lang: str = "fr", echoed: float = 0.0, standing=()) -> str:
     """What the judge must know beyond the request: the exchange just before (« et pour 2023 ? » is complete only
     with it) and that a file is attached. Short, delimited, data only."""
     lg = "en" if lang == "en" else "fr"
@@ -215,6 +226,8 @@ def context(history, attached: bool = False, lang: str = "fr", echoed: float = 0
         out.append(f"{_SEEN[lg][0]} :\n<<<\n{_data(lines)}\n>>>")
     if attached:
         out.append(_SEEN[lg][1])
+    if standing:  # fixed sentences (standing.lines), never the person's raw text
+        out.append(f"{_STANDING[lg]} :\n" + "\n".join(f"- {s}" for s in list(standing)[:8]))
     if echoed >= ECHO_MIN:
         out.append(_ECHO[lg].format(n=round(echoed * 100)))
     return "\n\n".join(out)

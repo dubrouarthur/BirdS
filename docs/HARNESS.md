@@ -1916,3 +1916,21 @@ Mesure hors ligne, même jeu de 31 scénarios, modèle simulé : **29/31 avant �
 3/5 → 5/5), 89 → 91 générations, 34 → 36 relectures (`docs/measures/reasoning-scenarios-2026-12-07-*.json`). Banc
 des déclenchements inchangé : 18 710 / 18 710. Reste à mesurer en réel ; le choix de la bonne société par
 l'annuaire quand un nom court a un homonyme célèbre n'est pas traité ici.
+
+### 26.2 Suite du 07/12/2026 : raisonnement en direct, consignes tenues sur la durée, bonne entreprise
+
+- **Le raisonnement arrive pendant qu'il s'écrit** (`Hooks.on_think`, événement `reasoning_live`) : mots entiers,
+  par petits paquets, expurgés comme la réponse (un secret coupé entre deux morceaux n'est jamais montré), jamais
+  le balisage d'outil ; un nouveau raisonnement repart de zéro. Le raisonnement complet arrive toujours une fois à
+  la fin (`reasoning`), seul texte que le tour garde.
+- **Les consignes permanentes de toute la conversation sont données à la relecture** (`selfcheck.context(…,
+  standing=…)`, phrases figées de `standing.lines`, jamais le texte brut) : « tutoie-moi, 3 points maximum » dit au
+  premier tour reste la règle quinze tours plus tard, et le guide de relecture renvoie un brouillon qui l'oublie.
+  Scénario `standing_instruction_kept` (câblage ; le jugement lui-même reste à mesurer en réel).
+- **Annuaire : l'entreprise que tout le monde veut dire** (`company._well_known`) : pour un nom d'un seul mot dont
+  le premier résultat n'est pas une grande entreprise, la grande entreprise (catégorie INSEE « GE ») dont le nom d'un
+  seul mot commence par ce nom est affichée (« total » → TOTALENERGIES SE), l'homonyme exact reste proposé, et la
+  note demande au modèle de dire lequel il a retenu puis de continuer. 10 résultats lus au lieu de 3. Testé sur des
+  réponses d'annuaire simulées ; pas encore vérifié contre l'annuaire réel.
+
+Jeu fixe hors ligne : 32/32 scénarios. Banc des déclenchements : 18 710 / 18 710.

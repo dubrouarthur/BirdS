@@ -1109,6 +1109,9 @@ class Hooks:
     on_agent: Callable[[dict], None] | None = None  # Mode Agent (crew.py): agent_* events and the crew's tool steps
     on_plan: Callable[[dict], None] | None = None  # the task plan's checklist (plan.py), each time it changes
     on_reflexion: Callable[[dict], None] | None = None  # Mode Réflexion: the level chosen, before the first word
+    # the reasoning as it is written (redacted, whole words, a few at a time): the page shows Bird thinking while it
+    # thinks, not after. ``on_think("")`` first marks a new reasoning (a new generation): the page starts over
+    on_think: Callable[[str], None] | None = None
 
 
 @dataclass
@@ -1163,7 +1166,10 @@ class AnswerStream:
     after secret redaction of everything shown so far, so a credential split across chunks is not leaked.
     """
 
-    def __init__(self, emit: Callable[[str], None], thinking: bool, brand: tuple[str, str] | None = None):
+    THINK_STEP = 48  # reasoning characters between two releases to the page (a few words: live, never a flood)
+
+    def __init__(self, emit: Callable[[str], None], thinking: bool, brand: tuple[str, str] | None = None,
+                 think: Callable[[str], None] | None = None):  # fmt: skip
         # ``brand`` (lang, request): the text goes out through the brand guard, one checked sentence at a time
         # (brandguard.SentenceGate), so a leak never flashes on screen before the final answer replaces it
         self._gate = None
@@ -1173,11 +1179,16 @@ class AnswerStream:
             self._gate = SentenceGate(emit, *brand)
             emit = self._gate.feed
         self.emit, self.state, self.buf, self.shown = emit, ("think" if thinking else "lead"), "", ""
+        self.think, self.thought = think, 0  # the reasoning hook and how much of this reasoning it was given
+        if think is not None and thinking:
+            think("")
 
     def feed(self, piece: str) -> None:
         self.buf += piece
         if self.state == "think":
             end = self.buf.find("</think>")
+            if self.think is not None:
+                self._think(self.buf if end < 0 else self.buf[:end], done=end >= 0)
             if end < 0:
                 return
             self.buf, self.state = self.buf[end + len("</think>") :], "lead"
@@ -1185,6 +1196,9 @@ class AnswerStream:
             text = self.buf.lstrip()
             if text.startswith("<think>"):  # a reasoning block although none was asked for
                 self.buf, self.state = text[len("<think>") :], "think"
+                self.thought = 0
+                if self.think is not None:
+                    self.think("")
                 return self.feed("")
             if not text or (len(text) < len(_TOOL_OPEN) and _TOOL_OPEN.startswith(text)):
                 return  # nothing yet, or it may still become a tool call
@@ -1209,6 +1223,18 @@ class AnswerStream:
             self._release(self.buf)
         if self._gate is not None:
             self._gate.finish()
+
+    def _think(self, text: str, done: bool = False) -> None:
+        """The reasoning so far, given to the page a few whole words at a time, redacted like the answer (the last
+        word waits for its end: a secret split across chunks is never shown). Tool markup never goes through."""
+        if _TOOL_OPEN in text:
+            text = text.split(_TOOL_OPEN, 1)[0]
+        if not done:
+            text = text[: max(text.rfind(" "), text.rfind("\n")) + 1]
+        clean = guard.redact(text)
+        if len(clean) - self.thought >= (1 if done else self.THINK_STEP) and len(clean) > self.thought:
+            piece, self.thought = clean[self.thought :], len(clean)
+            self.think(piece)
 
     def _release(self, text: str) -> None:
         clean = guard.redact(text)
@@ -1437,6 +1463,17 @@ class Agent:
             ladder.rounds += 1
             run.persist = ladder.as_dict()
         return pairs
+
+    @staticmethod
+    def _standing_lines(history, request: str, lang: str) -> list[str]:
+        """The person's standing instructions over the whole conversation (« tutoie-moi », « 3 points maximum »,
+        said twenty turns ago), as fixed sentences for the self-check: a long conversation is judged on them too."""
+        from birds.harness import standing
+
+        try:
+            return standing.lines(standing.merge([*(history or []), {"role": "user", "content": request}]), lang)
+        except Exception:  # noqa: BLE001 - a reading aid never costs the turn
+            return []
 
     def _stuck_query(self, run: Run, ctx, messages: list[dict]) -> str:
         """The web search of a turn stuck on refused calls: the subject the model itself put in those calls (a name, a
@@ -1959,7 +1996,7 @@ class Agent:
         self._live = None
         if not self._llm_kwargs:
             return self.llm.generate(prompt, max_tokens, STOP, **limit), None
-        stream = AnswerStream(hooks.on_token, thinking and not lead, self._brand) \
+        stream = AnswerStream(hooks.on_token, thinking and not lead, self._brand, hooks.on_think) \
             if hooks.on_token and not quiet else None  # fmt: skip
         if stream is not None and cont:
             stream.state = "text"  # the middle of an answer: its leading space is text, never trimmed
@@ -3118,7 +3155,9 @@ class Agent:
                                                     seen=selfcheck.context(
                                                         history, bool(attached or ctx.attached), run.lang,
                                                         selfcheck.echo(content, user.replace(ctx.request, " ", 1)
-                                                                       if ctx.request != user else "")))  # fmt: skip
+                                                                       if ctx.request != user else ""),
+                                                        standing=self._standing_lines(history, ctx.request,
+                                                                                      run.lang)))  # fmt: skip
                         if verdict_c.usage:
                             run.usage.append({**verdict_c.usage, "kind": "selfcheck"})
                         critic.skipped = verdict_c.why if verdict_c.source != "model" else ""

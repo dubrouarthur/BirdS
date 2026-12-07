@@ -67,3 +67,45 @@ def test_cited_list_rows_can_be_charted_and_titled():
     assert A.lead_title("Voici.\n- a : 1") == ""
     call = A.chart_call("fais un graphique", (cols, rows, ""), "fr", A.lead_title(text))
     assert call["title"].startswith("Résultat net de TotalEnergies")
+
+
+def test_the_reasoning_reaches_the_page_while_it_is_written():
+    """Hooks.on_think: whole words, a few at a time, redacted, never the answer nor the tool markup; a new reasoning
+    is announced by an empty piece (the page starts its live text over)."""
+    said, thought = [], []
+    s = A.AnswerStream(said.append, True, None, thought.append)
+    text = ("Je dois trouver le résultat net de TotalEnergies pour chaque année, de 2020 à 2024, puis tracer la "
+            "courbe. Clé : sk-ant-api03-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA fin.</think>Voici la réponse. ")
+    for i in range(0, len(text), 7):
+        s.feed(text[i : i + 7])
+    s.finish()
+    assert thought[0] == "" and len(thought) >= 3
+    live = "".join(thought)
+    assert live.startswith("Je dois trouver le résultat net") and live.rstrip().endswith("fin.")
+    assert "sk-ant-api03" not in live and "Voici" not in live and "</think>" not in live
+    assert "".join(said).strip() == "Voici la réponse."
+
+
+def test_no_reasoning_hook_changes_nothing():
+    said = []
+    s = A.AnswerStream(said.append, True)
+    s.feed("réflexion</think>Bonjour à tous. ")
+    s.finish()
+    assert "".join(said).strip() == "Bonjour à tous."
+
+
+def test_the_self_check_is_given_the_standing_instructions_of_the_whole_conversation():
+    from birds.harness import selfcheck
+
+    history = [{"role": "user", "content": "Tutoie-moi et réponds en 3 points maximum, sans emoji."},
+               {"role": "assistant", "content": "Entendu."}] + [
+        m for k in range(12) for m in ({"role": "user", "content": f"Question {k} ?"},
+                                       {"role": "assistant", "content": f"Réponse {k}."})]  # fmt: skip
+    lines = A.Agent._standing_lines(history, "Et pour les congés payés ?", "fr")
+    assert "Tutoyer la personne." in lines and "Aucun emoji." in lines and any("3 points" in x for x in lines)
+    seen = selfcheck.context(history, False, "fr", 0.0, standing=lines)
+    assert "Consignes permanentes" in seen and "- Au plus 3 points par réponse." in seen
+    msgs = selfcheck.messages("Et pour les congés payés ?", "Voici six points…", "", "fr", seen=seen)
+    assert "Au plus 3 points" in " ".join(str(m["content"]) for m in msgs)
+    assert "consigne permanente" in selfcheck._GUIDE["fr"] and "standing instruction" in selfcheck._GUIDE["en"]
+    assert A.Agent._standing_lines([], "Bonjour", "fr") == []

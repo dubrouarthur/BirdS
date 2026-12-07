@@ -236,6 +236,27 @@ def _text(p: dict, lang: str, n_src: int) -> str:
     return "\n".join(lines)
 
 
+_FORMS = re.compile(r"\b(?:se|sa|sas|sasu|sarl|sca|snc|group|groupe|holding|france)\b")
+
+
+def _well_known(name: str, results: list[dict]) -> dict | None:
+    """The large company (INSEE category « GE ») a one-word name most likely means, when the first hit is not one: its
+    own one-word name starts with the name asked (« total » → TOTALENERGIES SE). None when the first hit is already
+    large, when the name asked has several words, or when no such company is in the results."""
+    asked = intents.normalise(name).lower().strip()
+    if not asked or " " in asked or len(asked) < 4 or not results:
+        return None
+    if str(results[0].get("categorie_entreprise") or "") == "GE":
+        return None
+    for r in results[1:]:
+        if str(r.get("categorie_entreprise") or "") != "GE":
+            continue
+        own = " ".join(_FORMS.sub(" ", intents.normalise(str(r.get("nom_complet") or "")).lower()).split())
+        if own and " " not in own and own.startswith(asked):
+            return r
+    return None
+
+
 def find_company(args: dict, ctx) -> str:
     lang = ctx.lang if ctx.lang in ("fr", "en") else "fr"
     name = " ".join(str(args.get("name") or "").split())[:100]
@@ -244,7 +265,7 @@ def find_company(args: dict, ctx) -> str:
     digits = re.sub(r"[\s. ]", "", name)
     q = digits if re.fullmatch(r"\d{9}|\d{14}", digits) else name
     base = ctx.config.company_url
-    url = base + ("&" if "?" in base else "?") + urlencode({"q": q, "per_page": 3, "page": 1})
+    url = base + ("&" if "?" in base else "?") + urlencode({"q": q, "per_page": 10, "page": 1})
     data = geo.get_json(ctx, url, count=False)  # one retry inside: the register's tunnel is flaky
     results = [r for r in (data.get("results") or []) if isinstance(r, dict)] if isinstance(data, dict) else []
     if q.isdigit():
@@ -256,11 +277,18 @@ def find_company(args: dict, ctx) -> str:
             if lang == "fr"
             else f"No company found for '{name}' in the official register. Say so; invent nothing."
         )
+    known = None if q.isdigit() else _well_known(name, results)
+    if known is not None:
+        # « l'entreprise total »: the register's first hit is a small namesake (TOTAL SAS), the group everyone means
+        # is in the list (TOTALENERGIES SE). The large company is shown, the exact namesake stays offered below
+        results = [known, *[r for r in results if r is not known]]
     best = _payload(results[0], lang)
     candidates = []
     if not q.isdigit() and len(results) > 1:
         top = intents.normalise(name).lower()
         same = [r for r in results if intents.normalise(str(r.get("nom_complet") or "")).lower() == top]
+        if known is not None:
+            same = [known, *[r for r in same if r is not known]]
         if len(same) > 1:
             candidates = [
                 {
@@ -278,7 +306,17 @@ def find_company(args: dict, ctx) -> str:
     n_src = ctx.sources.index(src) + 1
     ctx.step_info = {"widget": best, "found": len(results), "label": "Annuaire des entreprises"}
     text = _text(best, lang, n_src)
-    if candidates:
+    if candidates and known is not None:
+        others = "; ".join(f"{c['name']} (SIREN {_fmt_siren(c['siren'])}, {c['commune']})" for c in candidates[1:])
+        text += (
+            f"\nPlusieurs entreprises répondent à « {name} » ; la plus connue est affichée. Autre(s) : {others}. "
+            "Dis en une ligne laquelle tu as retenue et continue ; ne pose la question que si la demande vise "
+            "visiblement une autre."
+            if lang == "fr"
+            else f"\nSeveral companies match '{name}'; the best-known one is shown. Other(s): {others}. Say in one "
+            "line which one you kept and go on; ask only if the request clearly means another."
+        )
+    elif candidates:
         others = "; ".join(f"{c['name']} (SIREN {_fmt_siren(c['siren'])}, {c['commune']})" for c in candidates)
         text += (
             "\nPlusieurs entreprises portent ce nom : " + others + ". La première est affichée ; demande à "

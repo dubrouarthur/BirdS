@@ -501,6 +501,35 @@ CHAT = [
         "min_searches": 3,
     },
     {
+        # a long conversation: « 3 points maximum, tutoie-moi » said at its start is still the rule fifteen turns
+        # later. The self-check is given the standing instructions of the whole conversation and sends back a draft
+        # that forgot them
+        "id": "standing_instruction_kept",
+        "family": "incomplete",
+        "lang": "fr",
+        "level": "hirondelle",
+        "history": [
+            {"role": "user", "content": "Tutoie-moi et réponds toujours en 3 points maximum."},
+            {"role": "assistant", "content": "Entendu, je te tutoie et je m'en tiens à trois points."},
+            *[m for k in range(1, 15) for m in (
+                {"role": "user", "content": f"Question {k} sur l'organisation de mon équipe ?"},
+                {"role": "assistant", "content": f"Réponse {k} : trois points sur l'organisation."})],
+        ],  # fmt: skip
+        "user": "Comment préparer un entretien annuel ?",
+        "gens": [
+            ("Cinq points.", "Pour préparer votre entretien annuel :\n- Relisez vos objectifs.\n- Listez vos "
+             "réussites.\n- Notez vos difficultés.\n- Préparez vos demandes.\n- Pensez à votre formation."),
+            ("Trois points, tutoiement.", "Pour préparer ton entretien annuel :\n- Relis tes objectifs et liste "
+             "tes réussites.\n- Note tes difficultés et ce qui t'aiderait.\n- Prépare tes demandes (formation, "
+             "évolution)."),
+        ],  # fmt: skip
+        "critic": [revise("Le brouillon vouvoie et donne cinq points : la personne a demandé le tutoiement et "
+                          "trois points au plus.")],  # fmt: skip
+        "must": [r"ton entretien", r"^- Relis tes objectifs"],
+        "must_not": [r"votre", r"(?:^- .*\n?){4}"],
+        "max_gens": 2,
+    },
+    {
         "id": "book_author_en",
         "family": "give_up",
         "lang": "en",

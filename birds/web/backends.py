@@ -3781,6 +3781,11 @@ class HarnessBackend:
                 on_agent=crew_web.on_agent(ctx, lambda: out, lambda: offset, self._step_event),
                 on_plan=lambda plan: ctx.emit({"type": "plan", **_plain(plan)}),  # the task plan's live checklist
                 on_reflexion=lambda info: ctx.emit({"type": "reflexion", **info}),  # Mode Réflexion: the bird
+                # the reasoning while it is written (« reasoning_live »: content, or start for a new one); the whole
+                # reasoning still comes once at the end (« reasoning »), which is what the turn keeps
+                on_think=(lambda piece: ctx.emit({"type": "reasoning_live", "content": piece} if piece
+                                                 else {"type": "reasoning_live", "start": True}))
+                if request.thinking else None,
             )
             agent = Agent(
                 self.llm,
