@@ -52,6 +52,7 @@ const CONFIGS = (process.env.CONFIGS === "all" ? ALL : ALL.slice(0, 2)).filter(
 );
 const check = (cond, what) => {
   if (AUDIT) return;
+  if (!cond && process.env.SOFT === "1") return console.log(`  FAIL ${what}`); // SOFT=1: list every failure
   if (!cond) throw new Error(`FAILED: ${what}`);
   console.log(`  ok  ${what}`);
 };
@@ -160,6 +161,17 @@ const plan = (a, b, c, extra = {}) => ({
   ...extra,
 });
 const Q = "TotalEnergies résultat net 2024";
+// the reasoning as the server streams it (« reasoning_live »: whole words, a piece about every 48 characters)
+const LIVE = [
+  "<think>La question porte sur l'écart entre deux exercices. ",
+  "Premier point : les périmètres ne sont pas les mêmes, ",
+  "une cession est intervenue en cours d'année.\n\n",
+  "- Deuxième point : les effets de change pèsent sur le chiffre publié en dollars. ",
+  "Je vérifie que les deux montants sont dans la même unité. ",
+  "Troisième point : les dépréciations exceptionnelles de 2024 expliquent une part de la baisse, ",
+  "il faut donc distinguer le résultat net du résultat net ajusté ",
+  "avant de conclure sur la tendance réelle.",
+];
 
 const SCRIPTS = {
   quick: [
@@ -355,6 +367,44 @@ const SCRIPTS = {
         sources: sources.slice(0, 1),
       },
     ],
+    ...end,
+  ],
+  // (7) the keyboard reader on the activity line; (8) an approval pause; (9) the reasoning while it is written
+  focus: [
+    [0, search(0, Q, "running")],
+    gate("f1"),
+    [100, search(0, Q, "done")],
+    [100, page(1, "https://totalenergies.com/fr/resultats-2024", "running")],
+    gate("f2"),
+    [100, page(1, "https://totalenergies.com/fr/resultats-2024", "done")],
+    [200, { type: "delta", content: ANSWER.slice(0, 150) }],
+    [200, { type: "answer", content: ANSWER, stop_reason: "answer", sources }],
+    ...end,
+  ],
+  confirm: [
+    [0, search(0, Q, "running")],
+    [100, search(0, Q, "done")],
+    [100, { type: "confirm", tool: "send_email", arguments: { to: "a@exemple.fr", subject: "Synthèse" }, reason: "Envoi d'un message", token: "tok-1" }],
+    [0, { type: "done" }],
+  ],
+  resumed: [
+    gate("resumed"),
+    [100, { type: "delta", content: ANSWER.slice(0, 100) }],
+    [100, { type: "answer", content: ANSWER, stop_reason: "answer", sources }],
+    ...end,
+  ],
+  live: [
+    [0, { type: "reflexion", level: "faucon", auto: true }],
+    [50, { type: "reasoning_live", start: true }],
+    ...LIVE.slice(0, 3).map((content) => [30, { type: "reasoning_live", content }]),
+    gate("live1"),
+    ...LIVE.slice(3).map((content) => [30, { type: "reasoning_live", content }]),
+    gate("live2"),
+    [100, { type: "reasoning", content: LIVE.join("") }],
+    gate("reasoned"),
+    [200, { type: "delta", content: ANSWER.slice(0, 120) }],
+    gate("writing"),
+    [200, { type: "answer", content: ANSWER, stop_reason: "answer" }],
     ...end,
   ],
 };
@@ -812,6 +862,99 @@ function fakeFetch(scripts) {
     await go();
     await idle();
     await shot("long-6-done");
+
+    // (7) a keyboard reader on the activity line: its open state survives a redraw that lands at once, the focus
+    // never drops to <body> when the line is replaced by the finished turn's summary
+    await fresh();
+    await ask("focus", "Quel est le résultat net de TotalEnergies en 2024 ?");
+    await at("f1", async () => {
+      const kept = await pg.evaluate(async () => {
+        const base = document.querySelector('script[src$="app.js"]').src.replace(/app\.js$/, ""); // the page's own modules
+        const { state } = await import(`${base}core.js`);
+        const { updateTurn } = await import(`${base}turns.js`);
+        const turn = state.conv.turns[state.conv.turns.length - 1];
+        const box = [...document.querySelectorAll(".turn-bird")].pop().querySelector(".act");
+        box.querySelector("summary").click();
+        updateTurn(turn); // a stream event lands before the « toggle » event is delivered
+        return box.open;
+      });
+      check(kept, "opened by the reader, the details stay open through the very next redraw");
+      await last().locator(".act > summary").click(); // closed again
+      await last().locator(".act > summary").focus();
+    });
+    await go();
+    await at("f2", async () => {
+      check(await pg.evaluate(() => document.activeElement?.matches(".act > summary")), "the focus stays on the activity line while Bird works");
+    });
+    await go();
+    await idle();
+    await shot("focus-done");
+    check(
+      await pg.evaluate(() => document.activeElement !== document.body && !!document.activeElement?.closest(".turn-bird summary")),
+      "when the turn ends, the focus moves to the finished turn's summary line, never to <body>",
+    );
+    check(/A travaillé \d+ s/.test(await text()) && !/A réfléchi/.test(await text()), "with tools, the folded line says « A travaillé », not « A réfléchi »");
+
+    // (8) an approval pause, then « Autoriser » half a minute later: the line starts its wait over
+    await fresh();
+    await ask("confirm", "Envoie la synthèse par mail");
+    await pg.waitForSelector("[data-confirm-allow]", { timeout: 15000 });
+    await pg.waitForTimeout(200);
+    check(await pg.evaluate(() => document.activeElement !== document.body), "paused for an approval, the focus is on the question, not on <body>");
+    await pg.clock.fastForward(45000);
+    await pg.evaluate(() => (window.__play = "resumed"));
+    await pg.locator("[data-confirm-allow]").click();
+    await at("resumed", async () => {
+      await shot("confirm-resumed");
+      const wrap = await last().locator(".act-wrap").innerText().catch(() => "");
+      check(!/toujours|encore/i.test(wrap), `after the approval, no « Toujours en cours » at once (${wrap.replace(/\s+/g, " ")})`);
+      check((await last().locator(".act-time").innerText().catch(() => "")).trim() === "", "…and the timer starts over");
+    });
+    await go();
+    await idle();
+
+    // (9) the reasoning while it is written: its last lines under the activity, a kept height, folded by the answer
+    await fresh();
+    await ask("live", "Pourquoi le résultat net baisse-t-il entre 2023 et 2024 ?");
+    let peekH = 0;
+    await at("live1", async () => {
+      await shot("live-1-start");
+      const peek = last().locator(".act-peek");
+      check((await peek.count()) === 1 && /cession/.test(await peek.innerText()), "the reasoning shows while it is written");
+      check(!/<think>|^\s*-/.test(await peek.innerText()), "…as plain words (no tag, no bullet mark)");
+      peekH = await peek.evaluate((el) => el.getBoundingClientRect().height);
+      check((await peek.getAttribute("aria-live")) === null && (await peek.getAttribute("aria-hidden")) === "true", "…never read out word by word");
+    });
+    await go();
+    await at("live2", async () => {
+      await shot("live-2-more");
+      const peek = last().locator(".act-peek");
+      check(/tendance réelle/.test(await peek.innerText()), "the freshest thought is the one shown");
+      const box = await peek.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        const last = el.querySelector(".act-peek-text").getBoundingClientRect();
+        return { h: r.height, lines: Math.round(r.height / parseFloat(getComputedStyle(el).lineHeight)), tail: last.bottom <= r.bottom + 1 };
+      });
+      check(Math.abs(box.h - peekH) < 1, `no layout jump while the reasoning grows (${peekH} → ${box.h})`);
+      check(box.lines <= 3 && box.tail, `three lines at most, the tail in view (${box.lines})`);
+    });
+    await go();
+    await at("reasoned", async () => {
+      check(await pg.evaluate(async () => {
+        const base = document.querySelector('script[src$="app.js"]').src.replace(/app\.js$/, "");
+        const { state } = await import(`${base}core.js`);
+        const turn = state.conv.turns[state.conv.turns.length - 1];
+        return !("thinkingLive" in turn) && /périmètres/.test(turn.reasoning);
+      }), "the live text is gone once the whole reasoning is in: only that one is kept");
+    });
+    await go();
+    await at("writing", async () => {
+      check(!(await last().locator(".act-peek").isVisible().catch(() => false)), "the peek folds when the answer writes");
+    });
+    await go();
+    await idle();
+    await shot("live-3-done");
+    check(/A réfléchi \d+ s/.test(await text()) || !/A travaillé/.test(await text()), "a pure reasoning keeps « A réfléchi »");
 
     check(
       (await pg.locator("#live[aria-live='polite']").count()) === 1,

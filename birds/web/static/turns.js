@@ -82,10 +82,12 @@ function details(cls, open, remember, summaryChildren, ...body) {
     h("summary", null, ...summaryChildren),
     ...body,
   );
-  // Only remember toggles made by the user (the initial `open` also fires a toggle event).
-  let byUser = false;
-  el.firstChild.addEventListener("click", () => (byUser = true));
-  el.addEventListener("toggle", () => byUser && remember(el.open));
+  // Only the reader's own toggles are remembered, and at the click (the « toggle » event comes later, as a task: a
+  // redraw landing in between would read the old state and snap the details shut).
+  el.firstChild.addEventListener("click", (e) => !e.defaultPrevented && remember(!el.open));
+  // the turn's work (its steps, its reasoning) is one control across redraws: a keyboard reader who was on the
+  // activity line while Bird worked finds the focus on the finished turn's line, never on <body> (focusKey)
+  if (/^(steps|reasoning)\b/.test(cls)) el.firstChild.dataset.act = "work";
   return el;
 }
 
@@ -2087,7 +2089,12 @@ function restoreFocus(el, key) {
   if (!key || el.contains(document.activeElement)) return;
   const all = el.querySelectorAll(key.sel);
   // the way out of a team that just finished is gone: its folded line takes the focus, never <body>
-  const next = all[key.rank] || all[0] || (key.crew ? el.querySelector("[data-crew-summary]") : null);
+  // the activity line of a turn that kept nothing to open (no step, no reasoning): the answer's first action
+  const next =
+    all[key.rank] ||
+    all[0] ||
+    (key.crew ? el.querySelector("[data-crew-summary]") : null) ||
+    (key.sel === '[data-act="work"]' ? el.querySelector("details > summary, .actions-row button") : null);
   next?.focus({ preventScroll: true });
 }
 

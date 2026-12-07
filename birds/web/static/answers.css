@@ -475,6 +475,14 @@ a.cite-bubble-title {
   line-height: 1.5;
   color: var(--ink-2);
 }
+/* while the reasoning is written: three lines kept from its first word (nothing jumps as it grows), the freshest
+   at the bottom, the older ones leaving by the top */
+.act-peek-live {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  block-size: 4.5em;
+}
 .act-note {
   margin: 0;
   padding-inline-start: 22px;

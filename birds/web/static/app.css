@@ -4401,7 +4401,8 @@ kbd {
 .biz-headline {
   margin-block-start: 6px;
   font: 700 1.5rem / 1.2 var(--display);
-  letter-spacing: var(--track-tight);
+  letter-spacing: var(--track);
+  word-spacing: 0.08em;
   text-wrap: balance;
 }
 .biz-lead {
@@ -4459,6 +4460,9 @@ kbd {
 }
 .biz-cases {
   gap: 10px;
+}
+.biz-cases .chip-prompt {
+  display: block; /* two short lines at most by design: never cut with an ellipsis */
 }
 .biz-cta {
   display: flex;

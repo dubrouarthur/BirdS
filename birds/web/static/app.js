@@ -33,6 +33,7 @@ import * as qa from "./quick-actions.js"; // the one catalogue: starters, « / �
 import * as am from "./answer-menu.js"; // « Mes demandes », quotes, branches (docs/UX.md § Menu des réponses)
 import { agentSeed, branchAttachments, branchTitle, branchTurns, firstZone, slashRequests, redoBody, redoOf, touched as touchedRequest, withQuotes, wordCount } from "./answer-menu-data.js";
 import { CUT_REASONS, droppedTurn, errorText, keepPartial, retryAfter } from "./errors.js";
+import { applyThinkEvent, endThinking } from "./activity-data.js"; // the reasoning while it is written
 import {
   clearQuotaStop,
   quotaEvent,
@@ -391,7 +392,7 @@ function slimTurn(turn) {
         sent,
       })),
     };
-  const { ui, live, text, ...rest } = turn;
+  const { ui, live, text, thinkingLive, thinkDrawn, workFrom, ...rest } = turn; // transient: never stored
   return {
     ...rest,
     files: (rest.files || []).map((f) =>
@@ -2951,6 +2952,27 @@ function followSoon() {
       scrollToEnd(false);
     }, wait);
 }
+// the reasoning while it is written (« reasoning_live », a piece about every 48 characters): the turn is redrawn
+// once per frame at most, and no faster than every 150 ms (the eye reads lines, not letters)
+const thinkingTurns = new Map();
+function thinkSoon(turn) {
+  if (thinkingTurns.has(turn)) return;
+  const wait = Math.max(0, 150 - (Date.now() - (turn.thinkDrawn || 0)));
+  thinkingTurns.set(
+    turn,
+    window.setTimeout(
+      () =>
+        requestAnimationFrame(() => {
+          thinkingTurns.delete(turn);
+          if (turn.status !== "running" || typeof turn.thinkingLive !== "string" || !state.conv?.turns.includes(turn)) return;
+          turn.thinkDrawn = Date.now();
+          updateTurn(turn);
+        }),
+      wait,
+    ),
+  );
+}
+
 function paintSoon(turn) {
   turnNews(turn);
   if (painting.has(turn)) return;
@@ -2980,6 +3002,7 @@ function turnNews(turn) {
 function endWake(turn) {
   if (turn.wakeStart && !turn.wake_s)
     turn.wake_s = Math.round((Date.now() - turn.wakeStart) / 100) / 10;
+  if (turn.wakeStart) turn.workFrom = Date.now(); // the wake-up is not Bird's work: « A travaillé » starts here
   turn.wakeStart = 0;
   if (turn.live?.state === "waking") {
     turn.live = null;
@@ -2993,8 +3016,13 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
     case "delta":
       if (turn.mode === "server" && wakingShown()) wakingReady(); // the model writes: its machine runs, « Prêt »
       // the answer starts to write: how long Bird worked before it, for the folded line (« A réfléchi 12 s »)
-      if (turn.started && (turn.redraft || !turn.text || turn.text === (turn.cont || "")))
-        turn.thought_s = Math.round((Date.now() - turn.started) / 100) / 10;
+      // (activity-data.js beforeAnswer chooses the word: « A réfléchi » for a pure reasoning, « A travaillé » when
+      // the time also holds tools or a first draft; the server's wake-up is left out)
+      if (turn.started && (turn.redraft || !turn.text || turn.text === (turn.cont || ""))) {
+        turn.thought_s = Math.round((Date.now() - (turn.workFrom || turn.started)) / 100) / 10;
+        if (turn.redraft) turn.worked = true;
+      }
+      endThinking(turn);
       if (turn.redraft) {
         turn.text = turn.cont || ""; // the checked answer replaces the draft
         delete turn.redraft;
@@ -3115,12 +3143,19 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
     case "reflexion": // the bird the server chose or was given, before the first word (birds/harness/reflexion.py)
       turn.flight = { level: String(event.level || ""), auto: !!event.auto };
       break;
+    case "reasoning_live":
+      // the reasoning while it is written: shown by the activity line (its last lines), never kept nor announced;
+      // one redraw per frame at most
+      if (applyThinkEvent(turn, event) && state.conv === conv) thinkSoon(turn);
+      return;
     case "reasoning":
+      endThinking(turn); // the whole reasoning is in: the only one the turn keeps
       turn.reasoning +=
         (turn.reasoning ? "\n\n" : "") + String(event.content ?? "");
       break;
     case "answer":
       delete turn.redraft;
+      endThinking(turn);
       turn.answer = {
         content: turn.cont
           ? turn.cont +
@@ -3329,13 +3364,16 @@ async function runTurn(turn, extra = {}) {
   state.runDone = new Promise((resolve) => (release = resolve)); // awaited by « Revenir au mode simple »
   turn.status = "running";
   turn.error = null;
+  // before the first draw: a turn that goes on after an approval (or a slice) starts its wait over, or the
+  // activity line would come back with the old start (« 46 s », « Toujours en cours… » at once)
+  turn.started = turn.workFrom = Date.now();
+  endThinking(turn);
   updateComposer();
   updateTurn(turn);
   followTurn = turn.id;
   let finished = false;
   let late = false; // « final » came with events still to read (readLate)
   let events = null;
-  turn.started = Date.now();
   const ticker = window.setInterval(tick, 1000);
   // a stream that goes silent (tunnel, Wi-Fi to 4G handover, NAT timeout) never ends on its own: the server sends
   // a heartbeat every 10 s, so no byte for STALL_MS means the connection is gone
@@ -3559,6 +3597,8 @@ async function runTurn(turn, extra = {}) {
     // Stop, a lost connection or a server failure mid-answer: the words already shown are kept (saved, sent back
     // as interrupted history, « Continuer » picks them up), never thrown away for a « Réessayer » from scratch
     delete turn.redraft; // a draft being checked when the turn failed: a whole answer, kept as interrupted
+    endThinking(turn); // Stop, an error, a lost connection: the live reasoning goes with the wait
+    delete turn.workFrom;
     keepPartial(turn);
     if (turn.cont) {
       delete turn.cont; // « Continuer » is over: the answer is one text again

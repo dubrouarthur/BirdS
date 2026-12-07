@@ -916,7 +916,9 @@ def test_static_payload_budget():
     # tableur » on chat tables (07/12/2026: workbook.js, workbook-core.js and workbook.css, +48 kB, loaded only when a
     # workbook opens; +6 kB on the page for the table bar), measured in the same tree as the thinking-phase work in
     # progress (activity.js, activity-data.js, turns.js, answers.css, i18n.js: +40 kB): measured 3920251
-    assert total < 3940000, f"static payload is {total} bytes"
+    # « Bird dans mon entreprise » in « À propos » (07/12/2026: company.js, company-i18n.js in French and English,
+    # its app.css section, the #a-propos-entreprise address: +14 kB, loaded with the pages): measured 3934005
+    assert total < 3955000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

@@ -74,6 +74,35 @@ Tout vit en jetons dans `:root` en tête de `birds/web/static/app.css` ; les feu
   bordures gauches épaisses et colorées, préfixes `// 01`, scores inventés, capitales espacées, boîtes en pointillés
   pour une simple note, sérif dans l'interface.
 
+## À propos › « Bird dans mon entreprise » (07/12/2026)
+
+Une section d'« À propos » (vue de l'app, `#a-propos`) pour donner envie d'avoir un petit modèle dans son entreprise,
+placée après « Énergie ». Code : `company.js`, textes `company-i18n.js` (clés `biz.*`, FR / EN), règles dans `app.css`
+(« Bird dans mon entreprise »), insertion dans `views.js` `renderAbout`.
+
+- **Contenu.** Surtitre « Pour les entreprises · conçu en France », titre, accroche « Un petit modèle, à la taille de
+  votre entreprise. », six atouts avec une icône du jeu de l'app (données sous contrôle, installé où vous voulez, coût
+  bien inférieur, sobre et vif, à votre façon, fiable sources à l'appui), « En trois étapes » (on en parle, un pilote
+  sur vos cas, Bird chez vous), trois cas à essayer (les puces de l'accueil : réponse client, compte rendu, tableau de
+  suivi ; chacun ouvre une **nouvelle** conversation, comme la démo de protection), un seul bouton.
+- **Rien d'inventé.** Chaque phrase reprend une promesse déjà publiée (`site/entrainer.html`, `site/index.html`
+  « Pour les entreprises », `press/messages-cles-faq-fr.md`, « À propos » existant) : ni client, ni chiffre, ni prix, ni
+  certification. La sobriété renvoie à la page Empreinte (« Voir l'empreinte, chiffres sourcés ») plutôt que de citer
+  un nombre.
+- **Appel à l'action.** « Entraîner Bird sur vos tâches ↗ » ouvre la page du site (`/a-propos/entrainer`,
+  `/a-propos/en/training`, même origine, nouvel onglet). Sans site sur le déploiement : pas de bouton, les trois cas
+  restent. Aucune adresse n'est écrite dans l'app : le contact passe par le site (`CONTACT_EMAIL` de `site/config.js`).
+- **Bêta fermée.** Bird local est sur invitation : la section ne propose ni lien ni commande d'installation ; le
+  déploiement chez l'entreprise « se met en place avec l'équipe Bird ».
+- **Accès.** Bouton « Bird dans mon entreprise » en haut d'« À propos » (fait remonter la section, titre focalisé) et
+  adresse `#a-propos-entreprise`, à partager. Rappel : sur un déploiement avec le site, l'entrée « À propos » du menu
+  ouvre le site ; la vue de l'app reste accessible par son adresse.
+- **Mise en page.** Une carte, 1 colonne à 360 px, 2 colonnes d'atouts et 3 d'étapes / de cas dès que la carte fait
+  34 rem (requête de conteneur) ; jetons de couleur seulement (clair / sombre), aucune animation, cibles de 44 px au
+  toucher, titres h3 › h4 › h5.
+- **Tests.** `tests/js/about-company.test.mjs` (parité, mots interdits, CTA, ordre) et
+  `tests/e2e/about_company.spec.js` (360 et 1280 px, clair et sombre, FR et EN : 159 vérifications, captures regardées).
+
 ## Pendant que Bird travaille (07/12/2026)
 
 Demande : « Améliore UI et UX quand Bird est encore en train de réfléchir ». Trois sessions réelles ont servi de

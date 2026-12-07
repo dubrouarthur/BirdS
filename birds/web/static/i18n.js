@@ -409,6 +409,7 @@ export const STRINGS = {
     "act.slower":
       "Toujours en cours. Le bouton Arrêter reste disponible à tout moment.",
     "act.sum.thought": "A réfléchi {time}",
+    "act.sum.worked": "A travaillé {time}",
     "act.sum.search.one": "1 recherche",
     "act.sum.search.many": "{n} recherches",
     "act.sum.read.one": "1 page lue",
@@ -1932,6 +1933,7 @@ export const STRINGS = {
       "Bird is finishing its re-read: the complete answer is coming.",
     "act.slower": "Still running. The Stop button stays available at any time.",
     "act.sum.thought": "Thought for {time}",
+    "act.sum.worked": "Worked for {time}",
     "act.sum.search.one": "1 search",
     "act.sum.search.many": "{n} searches",
     "act.sum.read.one": "1 page read",

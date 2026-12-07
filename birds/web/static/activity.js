@@ -24,7 +24,7 @@ export function duration(seconds) {
 export function summaryText(turn) {
   return A.activitySummary(turn)
     .map((p) =>
-      p.key === "act.sum.thought"
+      p.key === "act.sum.thought" || p.key === "act.sum.worked"
         ? t(p.key, { time: duration(p.vars.s) })
         : p.key === "act.sum.tool"
           ? toolLabel(p.vars.tool)
@@ -115,7 +115,10 @@ function build(turn) {
     hidden: true,
   });
   const sub = h("p", { class: "live-sub act-sub" }, ctx, auto);
-  const peek = h("p", { class: "act-peek", hidden: true });
+  // the reasoning's summary; while it is being written, its last lines (never read out word by word: the one
+  // polite « Réflexion… » announcement is enough, so the live text is hidden from assistive technology)
+  const peekText = h("span", { class: "act-peek-text" });
+  const peek = h("p", { class: "act-peek", hidden: true }, peekText);
   const note = h("p", { class: "act-note", hidden: true });
   const el = h("div", { class: "act-wrap" }, box, sub, peek, note);
   const a = {
@@ -132,18 +135,19 @@ function build(turn) {
     ctx,
     auto,
     peek,
+    peekText,
     note,
     text: null,
     fill: null,
     turn,
   };
-  let byUser = false;
   summary.addEventListener("click", (e) => {
     if (box.classList.contains("act-flat")) return e.preventDefault(); // nothing to open yet
-    byUser = true;
+    // remembered at once (the « toggle » event comes later, as a task): a redraw that lands in between, on the next
+    // event of the stream, would read the old state and snap the details shut
+    if (!e.defaultPrevented) a.turn.ui.steps = !box.open;
   });
   box.addEventListener("toggle", () => {
-    if (byUser) a.turn.ui.steps = box.open;
     if (box.open && a.fill) body.replaceChildren(...a.fill());
   });
   return a;
@@ -201,9 +205,14 @@ export function activityEl(turn, entry, body) {
   const slow = writing ? "" : slowText(since, view.state);
   if (a.auto.textContent !== slow) a.auto.textContent = slow;
   a.auto.hidden = !slow;
-  const peek = writing ? "" : A.reasoningPeek(turn.reasoning);
-  if (a.peek.textContent !== peek) a.peek.textContent = peek;
-  a.peek.hidden = !peek;
+  // while the reasoning is written (« reasoning_live »), its freshest lines; then the summary of the whole one
+  const live = !writing && typeof turn.thinkingLive === "string";
+  const peek = writing ? "" : live ? A.thinkingTail(turn.thinkingLive) : A.reasoningPeek(turn.reasoning);
+  if (a.peekText.textContent !== peek) a.peekText.textContent = peek;
+  a.peek.classList.toggle("act-peek-live", live);
+  if (live) a.peek.setAttribute("aria-hidden", "true");
+  else a.peek.removeAttribute("aria-hidden");
+  a.peek.hidden = !peek && !live; // a live reasoning keeps its three lines from its first word: nothing jumps
   const note = writing ? "" : failureNote(turn); // hidden while the list is open (CSS): the step's row says it
   if (a.note.textContent !== note) a.note.textContent = note;
   a.note.hidden = !note;

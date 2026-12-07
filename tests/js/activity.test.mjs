@@ -11,6 +11,11 @@ import {
   TIME_AFTER_S,
   activityNow,
   activitySummary,
+  applyThinkEvent,
+  beforeAnswer,
+  endThinking,
+  LIVE_KEEP,
+  thinkingTail,
   groupSteps,
   hasWork,
   isFailure,
@@ -125,10 +130,10 @@ test("a draft sent back: re-reading, the complementary search named, what was mi
 
 test("the folded line counts what really happened: thought, searches, pages, sources, what did not come through", () => {
   const turn = { thought_s: 12.4, steps: [...SESSION.map((s) => ({ ...s, status: s.status === "running" ? "done" : s.status })), read(7, "https://a.fr"), failed(8)] };
-  const fr = (t) => activitySummary(t).map((p) => (p.key === "act.sum.thought" ? T.fr(p.key, { time: `${p.vars.s} s` }) : T.fr(p.key, p.vars))).join(" · ");
-  assert.equal(fr(turn), "A réfléchi 12 s · 5 recherches · 1 page lue · 1 étape sans résultat");
+  const fr = (t) => activitySummary(t).map((p) => (/^act\.sum\.(thought|worked)$/.test(p.key) ? T.fr(p.key, { time: `${p.vars.s} s` }) : T.fr(p.key, p.vars))).join(" · ");
+  assert.equal(fr(turn), "A travaillé 12 s · 5 recherches · 1 page lue · 1 étape sans résultat");
   // the sources are counted once the answer is here, never guessed while it writes
-  assert.equal(fr({ ...turn, answer: { sources: [{}, {}] } }), "A réfléchi 12 s · 5 recherches · 1 page lue · 2 sources · 1 étape sans résultat");
+  assert.equal(fr({ ...turn, answer: { sources: [{}, {}] } }), "A travaillé 12 s · 5 recherches · 1 page lue · 2 sources · 1 étape sans résultat");
   // refusals count for nothing; other tools are named (the caller writes their label)
   assert.deepEqual(activitySummary({ steps: [refused(0), refused(1)] }), []);
   assert.deepEqual(activitySummary({ steps: [{ tool: "make_chart", status: "done" }, { tool: "make_chart", status: "done" }] }), [{ key: "act.sum.tool", vars: { tool: "make_chart" } }]);
@@ -182,4 +187,59 @@ test("what a step is about; every activity word exists in both languages, calm a
     assert.ok(STRINGS.en[k], `EN ${k}`);
     for (const lang of ["fr", "en"]) assert.doesNotMatch(STRINGS[lang][k], /échec|erreur|failed|error|GPU|serveur|server/i, `${lang} ${k}`);
   }
+});
+
+test("« A réfléchi » only for a pure reasoning; « A travaillé » as soon as tools ran or a draft was sent back", () => {
+  const fr = (t) => activitySummary(t).map((p) => T.fr(p.key, { ...p.vars, time: `${p.vars.s} s` }))[0];
+  assert.equal(beforeAnswer({ steps: [], reasoning: "Je compare les périmètres." }), "thought");
+  assert.equal(fr({ thought_s: 6.2, steps: [], reasoning: "Je compare." }), "A réfléchi 6 s");
+  assert.equal(T.en("act.sum.thought", { time: "6 s" }), "Thought for 6 s");
+  // tools ran (an internal refusal too: its time is in the count), a first draft was re-read, or nothing was reasoned
+  assert.equal(beforeAnswer({ steps: [search(0, "a")], reasoning: "Je cherche." }), "worked");
+  assert.equal(beforeAnswer({ steps: [refused(0)], reasoning: "Je cherche." }), "worked");
+  assert.equal(beforeAnswer({ steps: [], reasoning: "Je relis.", worked: true }), "worked");
+  assert.equal(beforeAnswer({ steps: [], reasoning: "Je relis.", redraft: true }), "worked");
+  assert.equal(beforeAnswer({ steps: [], reasoning: "" }), "worked");
+  assert.equal(fr({ thought_s: 12.4, steps: [search(0, "a")], reasoning: "x" }), "A travaillé 12 s");
+  assert.equal(T.en("act.sum.worked", { time: "12 s" }), "Worked for 12 s");
+  // a team's steps are its own: they do not make the turn's line « worked »
+  assert.equal(beforeAnswer({ steps: [{ ...search(0, "a"), agent: "a1" }], reasoning: "Je compare." }), "thought");
+});
+
+test("the reasoning while it is written: pieces add up, « start » begins again, the end drops the live text", () => {
+  const turn = { reasoning: "" };
+  assert.equal(applyThinkEvent(turn, { type: "reasoning_live", start: true }), false, "nothing was shown yet");
+  assert.equal(turn.thinkingLive, "");
+  assert.ok(applyThinkEvent(turn, { type: "reasoning_live", content: "Je compare " }));
+  assert.ok(applyThinkEvent(turn, { type: "reasoning_live", content: "les périmètres." }));
+  assert.equal(turn.thinkingLive, "Je compare les périmètres.");
+  // a new generation: the live text starts over
+  assert.ok(applyThinkEvent(turn, { type: "reasoning_live", start: true }));
+  assert.equal(turn.thinkingLive, "");
+  // anything else changes nothing: another event, no content, a content that is not a text
+  for (const ev of [{ type: "reasoning", content: "x" }, { type: "reasoning_live" }, { type: "reasoning_live", content: 3 }, null])
+    assert.equal(applyThinkEvent(turn, ev), false);
+  assert.equal(turn.thinkingLive, "");
+  // memory is bounded: the tail is all the line shows
+  applyThinkEvent(turn, { type: "reasoning_live", content: "a".repeat(LIVE_KEEP) });
+  applyThinkEvent(turn, { type: "reasoning_live", content: " fin" });
+  assert.equal(turn.thinkingLive.length, LIVE_KEEP);
+  assert.ok(turn.thinkingLive.endsWith(" fin"));
+  endThinking(turn);
+  assert.ok(!("thinkingLive" in turn), "transient: gone with the whole reasoning, the answer, an error, Stop");
+  assert.equal(turn.reasoning, "", "the live text is never the reasoning the turn keeps");
+  endThinking(null); // an old server never sends reasoning_live: nothing to end
+});
+
+test("the live reasoning shows its freshest words, plain: the tail, no tag, no bullet, no code", () => {
+  assert.equal(thinkingTail(""), "");
+  assert.equal(thinkingTail("<think>Je compare **les périmètres**.\n\n- puis les `unités`\n2. enfin le change"), "Je compare les périmètres. puis les unités enfin le change");
+  assert.equal(thinkingTail("Je vérifie <thi"), "Je vérifie", "a tag cut by the stream is not shown");
+  assert.equal(thinkingTail("Avant ```python\nprint(1)\n``` après ```js\nlet a"), "Avant après", "code, even unfinished, is left out");
+  const long = Array.from({ length: 80 }, (_, i) => `mot${i}`).join(" ");
+  const tail = thinkingTail(long, 60);
+  assert.ok(tail.startsWith("…mot") && tail.endsWith("mot79") && tail.length <= 61, tail);
+  assert.ok(!/…mot\d*\s*$/.test(tail) && /^…mot\d+ /.test(tail), "cut at a whole word");
+  // the summary of a finished reasoning is unchanged
+  assert.equal(reasoningPeek("<think>Un.\n\n- Deux **points**"), "Deux points");
 });

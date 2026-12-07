@@ -253,7 +253,7 @@ export function activitySummary(turn) {
   const parts = [];
   const thought = Math.round(Number(turn?.thought_s) || 0);
   if (thought >= 1)
-    parts.push({ key: "act.sum.thought", vars: { s: thought } });
+    parts.push({ key: `act.sum.${beforeAnswer(turn)}`, vars: { s: thought } });
   const count = (kind) =>
     steps.filter((s) => stepKind(s) === kind && s.status !== "error").length;
   const searches = count("search");
@@ -289,6 +289,64 @@ export function activitySummary(turn) {
       vars: { n: failed },
     });
   return parts;
+}
+
+/**
+ * The honest word for the time before the answer began (`thought_s`, the server's wake-up left out): « thought »
+ * only when Bird did nothing but reason (a reasoning was read, no tool ran, no draft was sent back); « worked » as
+ * soon as that time also holds searches, pages, other tools or a first draft (`worked`, kept by app.js).
+ */
+export function beforeAnswer(turn) {
+  const tools = (turn?.steps || []).some((s) => !s.agent);
+  return !tools && !turn?.worked && !turn?.redraft && str(turn?.reasoning)
+    ? "thought"
+    : "worked";
+}
+
+/** Characters of the live reasoning kept in memory while it is written (its tail is all the line shows). */
+export const LIVE_KEEP = 4000;
+
+/**
+ * The reasoning while it is written (`reasoning_live` events): `{start: true}` begins a new one (a new generation:
+ * the live text starts over), `{content}` adds a few whole words. The text is transient (`turn.thinkingLive`): never
+ * saved, dropped by endThinking once the whole reasoning, the answer, an error or Stop arrives. True when it changed.
+ */
+export function applyThinkEvent(turn, event) {
+  if (!turn || !event || event.type !== "reasoning_live") return false;
+  if (event.start) {
+    const had = !!turn.thinkingLive;
+    turn.thinkingLive = "";
+    return had;
+  }
+  const piece = typeof event.content === "string" ? event.content : "";
+  if (!piece) return false;
+  turn.thinkingLive = `${turn.thinkingLive || ""}${piece}`.slice(-LIVE_KEEP);
+  return true;
+}
+
+/** The live reasoning is over (the whole one is in, the answer came, the turn failed or was stopped). */
+export function endThinking(turn) {
+  if (turn) delete turn.thinkingLive;
+}
+
+/**
+ * The freshest thoughts of a reasoning that is still being written, as plain words: no tags (an unfinished one
+ * neither), no bullets' marks, no code; the TAIL of the text, cut at a word, « … » in front when something came
+ * before. The line shows its last three lines (CSS).
+ */
+export function thinkingTail(text, max = 280) {
+  const flat = String(text || "")
+    .replace(/```[\s\S]*?(?:```|$)/g, " ")
+    .replace(/<\/?[a-z_|][^>\n]{0,40}>/gi, " ")
+    .replace(/<\/?[a-z_|][^>\n]{0,40}$/i, " ") // a tag cut by the stream: « <thi »
+    .replace(/^\s*(?:[-*•–]|#{1,6}|\d+[.)])\s+/gm, "")
+    .replace(/[*_`]{1,3}/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (flat.length <= max) return flat;
+  const cut = flat.slice(-max);
+  const at = cut.indexOf(" ");
+  return `…${(at >= 0 && at < 40 ? cut.slice(at + 1) : cut).trim()}`;
 }
 
 /** There is something to fold and to open again: steps, or a reasoning to read. A quick answer has neither. */

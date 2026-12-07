@@ -93,6 +93,16 @@ export function companyBlock({ siteUrl, lang, onTry, onFootprint } = {}) {
   );
 }
 
+/** The entry at the top of « À propos »: one press brings the section up. */
+export function companyEntry(onclick) {
+  return h(
+    "button",
+    { id: "about-company-go", class: "btn btn-quiet", type: "button", onclick },
+    icon("find_company"),
+    h("span", { class: "btn-label", text: t("biz.nav") }),
+  );
+}
+
 /** Brings the section to the top of the page's own scroller (never the window) and gives its title the focus. */
 export function showCompany(scroller) {
   const section = document.getElementById(COMPANY_ID);
