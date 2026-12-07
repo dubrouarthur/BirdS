@@ -1520,7 +1520,7 @@ class Agent:
         from birds.harness import standing
 
         try:
-            return standing.lines(standing.merge([*(history or []), {"role": "user", "content": request}]), lang)
+            return standing.over_window(history, request, lang)
         except Exception:  # noqa: BLE001 - a reading aid never costs the turn
             return []
 
