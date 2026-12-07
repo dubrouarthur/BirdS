@@ -656,6 +656,51 @@ a.cite-bubble-title {
 .tplan-wrap {
   grid-template-columns: minmax(0, 1fr); /* the line never grows past the turn (360 px): the item in hand ends in « … » */
 }
+/* once the turn has ended the checklist is ONE quiet line, folded, in the clothes of the steps' line: « Étapes
+   demandées · 1 sur 2 · Reste à faire : tableau ». Calm information, never an alert above the answer. */
+.tplan-quiet {
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+.tplan-quiet > summary {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0 6px;
+  max-inline-size: 100%;
+  min-block-size: 36px;
+  padding: 4px 6px 4px 0;
+  border-radius: 8px;
+  color: var(--muted);
+}
+.tplan-quiet > summary:hover,
+.tplan-quiet[open] > summary {
+  color: var(--ink-2);
+}
+.tplan-quiet .tplan-title {
+  font-weight: 500;
+}
+.tplan-quiet > summary > .tplan-count {
+  min-inline-size: 0;
+  font-size: inherit;
+  color: inherit;
+}
+.tplan-quiet > summary > .tplan-count::before,
+.tplan-left::before {
+  content: "· ";
+}
+.tplan-left {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.tplan-quiet > .tplan-list {
+  padding: 2px 0 6px;
+}
+@media (pointer: coarse) {
+  .tplan-quiet > summary {
+    min-block-size: 44px;
+  }
+}
 /* the short reasoning takes the quiet line's place when that one has nothing to say */
 .act-wrap:has(.act-peek:not([hidden])) .act-sub:has(.act-ctx:empty):has(.act-slow[hidden]) {
   display: none;

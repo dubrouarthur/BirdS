@@ -1,9 +1,9 @@
 // The task plan of a turn: a compact checklist of what the request asked for (« tableau », « totaux », « mail »),
 // ticked from what the harness saw really happen (birds/harness/plan.py), never from the model's text.
 // Shown only for a request that asked for two things or more. While the turn runs it is ONE compact line: the
-// progress (« 2 / 3 », a small bar) and the item in hand, the list one click away (never a wall of « à faire »:
-// owner, 07/12/2026); folded once everything is done; open with a plain « Partiellement fait : mail manque » when
-// something could not be done.
+// progress (« 2 sur 3 », a small bar) and the item in hand, the list one click away (never a wall of « à faire »:
+// owner, 07/12/2026). Once the turn has ended it is ONE quiet line, folded: « Étapes demandées · 1 sur 2 · Reste à
+// faire : tableau »: calm information (what was done, what is still missing), never an alert above the answer.
 import { h, icon, t } from "./core.js";
 import { planProgress } from "./activity-data.js";
 
@@ -51,14 +51,17 @@ export function planNews(before, after) {
     : "";
 }
 
-function missingText(plan) {
+/** « Reste à faire : tableau, mail »: what the harness saw left undone when the turn ended (never guessed). */
+export function leftText(plan) {
   const left = plan.missing.length
     ? plan.missing
     : plan.items.filter((i) => i.status !== "done").map((i) => i.label);
-  return left.length === 1
-    ? t("plan.partial.one", { item: left[0] })
-    : t("plan.partial.many", { items: left.join(", ") });
+  return left.length ? t("plan.left", { items: left.join(", ") }) : "";
 }
+
+/** « 1 sur 2 faites »: the count in whole words (the work line's heading). */
+export const planCount = (plan) =>
+  t("plan.count", { done: plan.items.filter((i) => i.status === "done").length, total: plan.items.length });
 
 /**
  * The head of the checklist: the check only when every item is done, the alert when the turn ended short (a final
@@ -80,40 +83,44 @@ export function renderPlan(turn) {
   if (!plan || !Array.isArray(plan.items) || plan.items.length < 2) return null;
   const { done, running, partial, icon: head } = planHead(plan, turn.status);
   turn.ui = turn.ui || {};
-  const open = turn.ui.planOpen ?? partial;
+  // folded unless the reader opened it: the line itself says what is left, the answer is what matters
+  const open = turn.ui.planOpen ?? false;
   const { current, busy } = planProgress(plan, running);
+  // once the turn is over nothing is « en cours »: an item the harness left running (Stop, a failure) is to do
+  const items = running ? plan.items : plan.items.map((i) => (i.status === "running" ? { ...i, status: "todo" } : i));
+  // what is still missing, said by the harness's last word only (an answer that failed has its own notice)
+  const left = !running && partial && plan.final ? leftText(plan) : "";
   const box = h(
     "details",
     {
-      class: `tplan${partial ? " tplan-partial" : ""}${plan.final && !partial ? " tplan-done" : ""}`,
+      class: `tplan${running ? "" : " tplan-quiet"}${partial ? " tplan-partial" : ""}${plan.final && !partial ? " tplan-done" : ""}`,
       open,
     },
     h(
       "summary",
       { "data-act": "plan" },
-      icon("chevron", "chev"),
-      head && icon(head, "tplan-head-icon"),
+      running && icon("chevron", "chev"),
+      head === "check" && icon(head, "tplan-head-icon"),
       h("span", { class: "tplan-title", text: t("plan.title") }),
       // the item Bird is on, said only when the harness saw it start (never guessed)
       busy && h("span", { class: "tplan-now", text: plan.items[current].label }),
-      h(
-        "span",
-        { class: "tplan-bar", "aria-hidden": "true" },
-        plan.items.map((item, i) =>
-          h("span", { class: `tplan-seg is-${item.status}${i === current ? " is-current" : ""}` }),
+      running &&
+        h(
+          "span",
+          { class: "tplan-bar", "aria-hidden": "true" },
+          plan.items.map((item, i) =>
+            h("span", { class: `tplan-seg is-${item.status}${i === current ? " is-current" : ""}` }),
+          ),
         ),
-      ),
-      h(
-        "span",
-        { class: "tplan-count num" },
-        h("span", { "aria-hidden": "true", text: t("plan.count.short", { done, total: plan.items.length }) }),
-        h("span", { class: "sr-only tplan-count-sr", text: t("plan.count", { done, total: plan.items.length }) }),
-      ),
+      // ONE count, the same words for the eye and for a screen reader (never « 1 / 2 » beside « 1 sur 2 faites »)
+      h("span", { class: "tplan-count num", text: t("plan.count.short", { done, total: plan.items.length }) }),
+      left && h("span", { class: "tplan-left", text: left }),
+      !running && icon("chevron", "chev"),
     ),
     h(
       "ol",
       { class: "tplan-list" },
-      plan.items.map((item, i) =>
+      items.map((item, i) =>
         h(
           "li",
           {
@@ -136,21 +143,7 @@ export function renderPlan(turn) {
       ),
     ),
   );
-  let byUser = false;
-  box.firstChild.addEventListener("click", () => (byUser = true));
-  box.addEventListener("toggle", () => byUser && (turn.ui.planOpen = box.open));
-  return h(
-    "div",
-    { class: "tplan-wrap" },
-    box,
-    // an answer that failed says so in its own notice: the « manquent » line is for a plan that ended short
-    partial &&
-      plan.final &&
-      h(
-        "p",
-        { class: "tplan-missing", role: "status" },
-        icon("alert"),
-        h("span", { text: missingText(plan) }),
-      ),
-  );
+  // remembered at the click (the « toggle » event comes later: a redraw landing in between would fold it again)
+  box.firstChild.addEventListener("click", (e) => !e.defaultPrevented && (turn.ui.planOpen = !box.open));
+  return h("div", { class: "tplan-wrap" }, box);
 }

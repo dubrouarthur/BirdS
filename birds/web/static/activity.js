@@ -206,13 +206,21 @@ export function activityEl(turn, entry, body) {
   if (a.auto.textContent !== slow) a.auto.textContent = slow;
   a.auto.hidden = !slow;
   // while the reasoning is written (« reasoning_live »), its freshest lines; then the summary of the whole one
-  const live = !writing && typeof turn.thinkingLive === "string";
-  const peek = writing ? "" : live ? A.thinkingTail(turn.thinkingLive) : A.reasoningPeek(turn.reasoning);
+  // While a first draft is re-read it is the draft that is on screen: no thoughts between the line and it (the
+  // ones from before the draft would be stale, new ones would push it down); they are in the opened line.
+  const quiet = writing || A.reviewing(turn);
+  const live = !quiet && typeof turn.thinkingLive === "string";
+  if (live) a.kept = true; // this turn's thoughts came live: their three lines stay reserved until the answer
+  const peek = quiet
+    ? ""
+    : a.kept
+      ? A.thinkingTail((live && turn.thinkingLive) || turn.reasoning) // a new reasoning starts: the last one stays
+      : A.reasoningPeek(turn.reasoning);
   if (a.peekText.textContent !== peek) a.peekText.textContent = peek;
-  a.peek.classList.toggle("act-peek-live", live);
+  a.peek.classList.toggle("act-peek-live", !quiet && !!a.kept);
   if (live) a.peek.setAttribute("aria-hidden", "true");
   else a.peek.removeAttribute("aria-hidden");
-  a.peek.hidden = !peek && !live; // a live reasoning keeps its three lines from its first word: nothing jumps
+  a.peek.hidden = quiet || (!peek && !a.kept); // three lines kept from the first live word: nothing jumps
   const note = writing ? "" : failureNote(turn); // hidden while the list is open (CSS): the step's row says it
   if (a.note.textContent !== note) a.note.textContent = note;
   a.note.hidden = !note;

@@ -86,7 +86,10 @@ test("groups follow the order of the work: searches, pages, another tool, search
 test("the activity says what Bird is doing now, from the events only", () => {
   const turn = (extra) => ({ status: "running", steps: [], text: "", reasoning: "", ...extra });
   assert.equal(activityNow(turn()).state, "starting");
-  assert.equal(activityNow(turn({ thinking: true })).key, "act.thinking");
+  // « Réflexion » once a reasoning is really seen; a turn only ALLOWED to reason says nothing it did not do
+  assert.equal(activityNow(turn({ thinking: true })).key, "live.starting");
+  assert.equal(activityNow(turn({ thinking: true, thinkingLive: "" })).key, "act.thinking");
+  assert.equal(activityNow(turn({ reasoning: "Je compare." })).key, "act.thinking");
   assert.deepEqual(activityNow(turn({ flight: { level: "faucon" } })).vars, { level: "faucon" });
   // a search: its words; a retry: a quiet line (« 5ᵉ recherche », « nouvel essai · autre langue »)
   const now = activityNow(turn({ steps: SESSION }));
@@ -163,8 +166,9 @@ test("the live reasoning is a short plain summary: no tags, no bullets, the last
   assert.equal(reasoningPeek("<think>\n- **Comparer** les périmètres\n- Vérifier l'unité\n</think>"), "Comparer les périmètres Vérifier l'unité");
   assert.equal(reasoningPeek("Premier temps.\n\nJe compare d'abord les périmètres."), "Je compare d'abord les périmètres.");
   assert.equal(reasoningPeek("<|channel|>analysis\n\n```json\n{\"a\":1}\n```\n\nPuis je conclus."), "Puis je conclus.");
-  const long = reasoningPeek("mot ".repeat(200));
-  assert.ok(long.length <= 321 && long.endsWith("…"));
+  // a long last thought shows its END (as the live text did): the line never jumps back to an older sentence
+  const long = reasoningPeek(`${"mot ".repeat(200)}la fin.`);
+  assert.ok(long.length <= 321 && long.startsWith("…") && long.endsWith("la fin."), long);
 });
 
 test("the checklist: « 2 / 3 », the item in hand, nothing claimed once the turn has ended", () => {
@@ -174,7 +178,14 @@ test("the checklist: « 2 / 3 », the item in hand, nothing claimed once the tur
   assert.deepEqual(planProgress(plan("done", "todo", "todo"), true), { done: 1, total: 3, current: 1, busy: false });
   assert.deepEqual(planProgress(plan("done", "done", "todo"), false), { done: 2, total: 3, current: -1, busy: false });
   assert.deepEqual(planProgress(null, true), { done: 0, total: 0, current: -1, busy: false });
-  assert.equal(T.fr("plan.count.short", { done: 2, total: 3 }), "2 / 3");
+  // Stop or a failure while an item was « en cours »: nothing is in hand any more (this crashed the turn's drawing)
+  assert.deepEqual(planProgress(plan("running", "todo"), false), { done: 0, total: 2, current: -1, busy: false });
+  // ONE count, the same words for the eye and the screen reader (was « 1 / 2 » beside « 1 sur 2 faites »)
+  assert.equal(T.fr("plan.count.short", { done: 2, total: 3 }), "2 sur 3");
+  assert.equal(T.en("plan.count.short", { done: 2, total: 3 }), "2 of 3");
+  assert.equal(T.fr("plan.left", { items: "tableau" }), "Reste à faire : tableau");
+  assert.equal(T.en("plan.left", { items: "table" }), "Still to do: table");
+  for (const lang of ["fr", "en"]) assert.doesNotMatch(STRINGS[lang]["plan.left"] + STRINGS[lang]["plan.status.failed"], /manque|missing|échec|failed|Partiellement|Partly/i);
 });
 
 test("what a step is about; every activity word exists in both languages, calm and without jargon", () => {
@@ -242,4 +253,10 @@ test("the live reasoning shows its freshest words, plain: the tail, no tag, no b
   assert.ok(!/…mot\d*\s*$/.test(tail) && /^…mot\d+ /.test(tail), "cut at a whole word");
   // the summary of a finished reasoning is unchanged
   assert.equal(reasoningPeek("<think>Un.\n\n- Deux **points**"), "Deux points");
+  // a tool's or a column's name keeps its underscores; a table is read as words, never as bars and rules; the inside
+  // of a script is not even text
+  assert.equal(thinkingTail("J'appelle `make_sheet` puis _vérifie_ résultat_net."), "J'appelle make_sheet puis vérifie résultat_net.");
+  assert.equal(thinkingTail("Voici :\n\n| Année | Résultat |\n| --- | ---: |\n| 2024 | 15,8 |\n\nFin."), "Voici : Année, Résultat. 2024, 15,8. Fin.");
+  assert.equal(thinkingTail("Avant <script>alert(1)</script> <b>après</b>"), "Avant après");
+  assert.equal(reasoningPeek("| a | b |\n|---|---|\n| 1 | 2 |"), "a, b. 1, 2.");
 });

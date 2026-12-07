@@ -34,7 +34,7 @@ import { CONFIG_ERRORS, continuable, errorText, isCut } from "./errors.js";
 import * as lazy from "./lazy.js"; // canvas, widgets, charts, editor: loaded on first need (SYS-03)
 import { renderAgents, renderChecks } from "./agents.js";
 import { footprintAnswer } from "./footprint.js";
-import { renderPlan } from "./plan.js"; // task plan checklist (w1-harness)
+import { planCount as planCountText, renderPlan } from "./plan.js"; // task plan checklist (w1-harness)
 import { enhanceAnswer } from "./modules.js";
 import { markFigures, renderFigures, wireFigures } from "./figures.js"; // « Zéro chiffre inventé »
 import { renderChips, transforms } from "./followups.js";
@@ -2108,7 +2108,7 @@ function restoreFocus(el, key) {
 function workLine(turn, plan, steps, flight) {
   const parts = [plan, steps, flight].filter(Boolean);
   if (parts.length < 2 || turn.status !== "done" || turn.crew) return null;
-  if (plan?.querySelector(".tplan-partial") || steps?.querySelector(".badge-warn, .badge-await")) return null;
+  if (steps?.querySelector(".badge-warn, .badge-await")) return null;
   const level = flight?.dataset.level;
   const own = turn.steps.filter((s) => !s.agent);
   const total = own.reduce((sum, s) => sum + (s.seconds || 0), 0);
@@ -2125,7 +2125,7 @@ function workLine(turn, plan, steps, flight) {
       box.querySelector(".work-h-rf")?.scrollIntoView({ block: "nearest", behavior: smooth() });
     });
   }
-  const planCount = plan?.querySelector(".tplan-count-sr")?.textContent || "";
+  const planCount = plan && turn.plan ? planCountText(turn.plan) : "";
   const flightHead = [flight?.querySelector(".rf-line")?.textContent, flight?.querySelector(".rf-meta")?.textContent]
     .filter(Boolean)
     .join(" · ");
@@ -2218,12 +2218,15 @@ function fillAssistant(el, turn, isLast) {
           "reasoning",
           turn.ui.reasoning ?? false,
           (value) => (turn.ui.reasoning = value),
-          [icon("chevron", "chev"), icon("spark"), t("reasoning.title")],
+          // the words of the line folded while the answer wrote (« A réfléchi 12 s »), at the same place
+          [icon("chevron", "chev"), icon("spark"), h("span", { class: "reasoning-label", text: summaryText(turn) || t("reasoning.title") })],
           h("div", { class: "reasoning-body", text: turn.reasoning }),
         )) ||
     null; // never "" (an empty reasoning): workLine reads the flight's dataset
-  // a finished answer opens on one folded line at most: the plan, the steps and the flight together (R25)
-  const work = workLine(turn, planEl, stepsEl, flightEl);
+  // a finished answer opens on one folded line at most: the plan, the steps and the flight together (R25); a plan
+  // that ended short keeps its own quiet line under it (« Étapes demandées · 1 sur 2 · Reste à faire : tableau »)
+  const short = planEl?.querySelector(".tplan-partial") ? planEl : null;
+  const work = workLine(turn, short ? null : planEl, stepsEl, flightEl);
   // while it runs (or when a part needs the reader), the steps and a plain reasoning share ONE disclosure: the
   // reasoning goes under the steps' timeline, never a second fold beside it (audit 03/12/2026 #21)
   let lone = flightEl;
@@ -2236,7 +2239,8 @@ function fillAssistant(el, turn, isLast) {
     renderAgents(turn, handlers),
     actEl,
     // the activity first, the checklist under it; a finished turn keeps that order (steps, then a partial plan)
-    ...(work ? [work] : [stepsEl, planEl, lone]),
+    // (the reasoning's fold before the checklist: where the activity line was while Bird worked)
+    ...(work ? [work, short] : [stepsEl, lone, planEl]),
     hasText && entry.md,
     turn.answer?.fallback && h("p", { class: "answer-note", "data-notice": "fallback", text: turn.answer.fallback }),
     // the model failed after the harness found data: the data stays, under one honest line (TURN-02)

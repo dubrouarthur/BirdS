@@ -9830,9 +9830,6 @@ span.wx-tile {
 .tplan-head-icon {
   color: var(--eco);
 }
-.tplan-partial .tplan-head-icon {
-  color: var(--warn-ink);
-}
 .tplan-list {
   display: flex;
   flex-wrap: wrap;
@@ -9893,24 +9890,6 @@ span.wx-tile {
 }
 .tplan-item.is-todo .tplan-mark {
   border-style: dashed;
-}
-.tplan.tplan-partial {
-  border-color: var(--warn-line);
-}
-.tplan-missing {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  margin: 0;
-  padding: 6px 12px;
-  border-radius: 10px;
-  background: var(--warn-bg);
-  color: var(--warn-ink);
-  font-size: 0.86rem;
-}
-.tplan-missing .icon {
-  flex: none;
-  margin-block-start: 2px;
 }
 @media (prefers-reduced-motion: no-preference) {
   .tplan-item.is-done .tplan-mark {

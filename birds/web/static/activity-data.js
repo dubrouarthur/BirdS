@@ -225,7 +225,9 @@ export function activityNow(turn) {
       vars: { level: turn.flight.level },
       ctx,
     };
-  if (turn?.thinking || str(turn?.reasoning))
+  // « Réflexion » only once a reasoning was really seen (its first live word, or the whole one): a turn merely
+  // ALLOWED to reason (`thinking`, the default) may well answer at once, and then nothing was thought
+  if (typeof turn?.thinkingLive === "string" || str(turn?.reasoning))
     return { state: "thinking", tool: "", key: "act.thinking", vars: {}, ctx };
   return { state: "starting", tool: "", key: "live.starting", vars: {}, ctx };
 }
@@ -335,14 +337,35 @@ export function endThinking(turn) {
  * before. The line shows its last three lines (CSS).
  */
 export function thinkingTail(text, max = 280) {
-  const flat = String(text || "")
-    .replace(/```[\s\S]*?(?:```|$)/g, " ")
-    .replace(/<\/?[a-z_|][^>\n]{0,40}>/gi, " ")
-    .replace(/<\/?[a-z_|][^>\n]{0,40}$/i, " ") // a tag cut by the stream: « <thi »
+  const flat = plainThoughts(
+    String(text || "")
+      .replace(/```[\s\S]*?(?:```|$)/g, " ")
+      .replace(/<\/?[a-z_|][^>\n]{0,40}$/i, " "), // a tag cut by the stream: « <thi »
+  );
+  return tailOf(flat, max);
+}
+
+/**
+ * A reasoning's Markdown as plain words on one line: no tags, no bullets' or headings' marks, no table rules nor
+ * cell bars, no emphasis marks. An underscore inside a word stays (« make_sheet », « résultat_net »): only the
+ * marks around a word go.
+ */
+function plainThoughts(text) {
+  return String(text || "")
+    .replace(/<(script|style)\b[^>]*>[\s\S]*?(?:<\/\1>|$)/gi, " ") // never the inside of a script, even as text
+    .replace(/<\/?[a-z_|][^>\n]{0,40}>/gi, " ") // « <think> », « <|channel|> »: scaffolding, never shown
+    .replace(/^\s*\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)*\|?\s*$/gm, " ") // a table's rule: « | --- | --- | »
+    .replace(/^\s*\|(.*)\|\s*$/gm, (_, row) => row.split("|").map((c) => c.trim()).filter(Boolean).join(", ") + ".")
     .replace(/^\s*(?:[-*•–]|#{1,6}|\d+[.)])\s+/gm, "")
-    .replace(/[*_`]{1,3}/g, "")
+    .replace(/(^|[\s(«"'])[*_`]{1,3}(?=\S)/g, "$1")
+    .replace(/(\S)[*_`]{1,3}(?=$|[\s).,;:!?»"'])/g, "$1")
+    .replace(/[*`]{1,3}/g, "")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+/** The end of a plain text, cut at a word, « … » in front when something came before. */
+function tailOf(flat, max) {
   if (flat.length <= max) return flat;
   const cut = flat.slice(-max);
   const at = cut.indexOf(" ");
@@ -357,21 +380,12 @@ export function hasWork(turn) {
 /** The last thoughts as a short plain summary: no tags, no bullets' marks, no code fences; the tail when long. */
 export function reasoningPeek(text, max = 320) {
   const flat = String(text || "")
-    .replace(/<\/?[a-z_|][^>\n]{0,40}>/gi, " ") // « <think> », « <|channel|> »: scaffolding, never shown
     .replace(/```[\s\S]*?```/g, " ")
     .split(/\n{2,}/)
-    .map((p) =>
-      p
-        .replace(/^\s*(?:[-*•–]|#{1,6}|\d+[.)])\s+/gm, "")
-        .replace(/[*_`]{1,3}/g, "")
-        .replace(/\s+/g, " ")
-        .trim(),
-    )
+    .map(plainThoughts)
     .filter(Boolean);
-  const last = flat[flat.length - 1] || "";
-  if (last.length <= max) return last;
-  const cut = last.slice(0, max);
-  return `${cut.slice(0, Math.max(cut.lastIndexOf(" "), max - 40)).trim()}…`;
+  // a long last thought shows its END, as the live text did (the line never jumps back to an older sentence)
+  return tailOf(flat[flat.length - 1] || "", max);
 }
 
 /** The checklist's compact progress: « 2 / 3 », and the item in hand (running, or else the next one to do). */
@@ -381,10 +395,12 @@ export function planProgress(plan, running) {
   let current = items.findIndex((i) => i.status === "running");
   if (current < 0 && running)
     current = items.findIndex((i) => i.status === "todo");
+  // once the turn is over (stopped, failed) no item is « in hand », even one the harness left « running »
+  if (!running) current = -1;
   return {
     done,
     total: items.length,
-    current: running ? current : -1,
+    current,
     busy: current >= 0 && items[current].status === "running",
   };
 }
