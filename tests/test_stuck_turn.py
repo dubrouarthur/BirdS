@@ -24,7 +24,9 @@ def test_a_lookup_missing_its_own_argument_is_still_refused():
 
 
 def test_a_tool_that_writes_keeps_the_strict_check():
-    _, err = guard.validate_args("draft_email", {"to": "a@b.fr", "subject": "s", "body": "b", "cc_all": True}, ALLOWED, [])
+    _, err = guard.validate_args(
+        "draft_email", {"to": "a@b.fr", "subject": "s", "body": "b", "cc_all": True}, ALLOWED, []
+    )
     assert err and "invalid arguments" in err
 
 
@@ -74,8 +76,10 @@ def test_the_reasoning_reaches_the_page_while_it_is_written():
     is announced by an empty piece (the page starts its live text over)."""
     said, thought = [], []
     s = A.AnswerStream(said.append, True, None, thought.append)
-    text = ("Je dois trouver le résultat net de TotalEnergies pour chaque année, de 2020 à 2024, puis tracer la "
-            "courbe. Clé : sk-ant-api03-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA fin.</think>Voici la réponse. ")
+    text = (
+        "Je dois trouver le résultat net de TotalEnergies pour chaque année, de 2020 à 2024, puis tracer la "
+        "courbe. Clé : sk-ant-api03-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA fin.</think>Voici la réponse. "
+    )
     for i in range(0, len(text), 7):
         s.feed(text[i : i + 7])
     s.finish()
@@ -109,3 +113,40 @@ def test_the_self_check_is_given_the_standing_instructions_of_the_whole_conversa
     assert "Au plus 3 points" in " ".join(str(m["content"]) for m in msgs)
     assert "consigne permanente" in selfcheck._GUIDE["fr"] and "standing instruction" in selfcheck._GUIDE["en"]
     assert A.Agent._standing_lines([], "Bonjour", "fr") == []
+
+
+def test_a_placeholder_citation_mark_is_no_source():
+    """Live, 07/12/2026 (« Fais un tableau des abonnements foreflight »): a « Source » column of [k] on every row."""
+    text = (
+        "| Plan | Source |\n|---|---|\n| Starter | [k] |\n| Essential | [k] |\n| Premium | [k] |\n\n"
+        "Les prix viennent du site [1], pas des extraits [k]."
+    )
+    out = A.placeholders_out(text)
+    assert "[k]" not in out and "Source" not in out and "| Starter|" in out.replace(" |", "|")
+    assert "[1]" in out
+    kept = "| Plan | Prix |\n|---|---|\n| Starter | 10 € [1] |\n| Pro | 20 € [k] |"
+    assert "Prix" in A.placeholders_out(kept) and "[1]" in A.placeholders_out(kept)
+    same = "Le tableau t[k] vaut 3 ; voir [1]."
+    assert A.placeholders_out(same) == same
+    from birds.harness import persist, selfcheck
+
+    assert (
+        "[k]" not in persist.NOTE[0] + persist.NOTE[1]
+        if isinstance(persist.NOTE, tuple)
+        else "[k]" not in str(persist.NOTE)
+    )
+    assert "[k]" not in selfcheck.AFTER_SEARCH
+
+
+def test_the_ladder_searches_what_the_answer_says_is_missing():
+    from birds.harness import persist
+
+    said = "| Plan |\n|---|\n| Starter |\n\nLes prix et les caractéristiques de chaque abonnement ne figurent pas dans les résultats."
+    assert persist.missing_words(said, "abonnements foreflight") == ["prix", "caractéristiques"]
+    assert persist.missing_words("The prices of each plan are not in the search results.", "foreflight plans") == [
+        "prices"
+    ]
+    assert persist.missing_words("Voici le tableau complet.", "abonnements foreflight") == []
+    ladder = persist.Ladder()
+    rungs = persist.fallback("Fais un tableau des abonnements foreflight", [], [], ladder, {"web_search"}, "fr", said)
+    assert rungs[0].action == "narrow" and rungs[0].query == "abonnements foreflight prix caractéristiques"

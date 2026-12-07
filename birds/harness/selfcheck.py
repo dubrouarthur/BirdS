@@ -474,7 +474,7 @@ STUB_CHARS = 60
 AFTER_SEARCH = (
     "\n\n[Bird note — self-review] Your draft did not answer everything that was asked{missing}, so Bird searched "
     "again: {done}. Now write the COMPLETE answer in the user's language, from every result of this turn (the first "
-    "ones and these): one line or table row per item asked, each fact with its [k] mark. An item still not in any "
+    "ones and these): one line or table row per item asked, each fact followed by the number of its result in brackets, [1] or [2]. An item still not in any "
     "result: say so in one short line for that item, naming what was searched. Never ask the user to search again "
     "or to provide the sources, and never give a figure, date or name that is not in a result of this turn."
 )
