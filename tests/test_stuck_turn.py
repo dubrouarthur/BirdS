@@ -150,3 +150,32 @@ def test_the_ladder_searches_what_the_answer_says_is_missing():
     ladder = persist.Ladder()
     rungs = persist.fallback("Fais un tableau des abonnements foreflight", [], [], ladder, {"web_search"}, "fr", said)
     assert rungs[0].action == "narrow" and rungs[0].query == "abonnements foreflight prix caractéristiques"
+
+
+def test_work_handed_back_is_a_give_up_and_a_legitimate_answer_is_not():
+    from birds.harness import persist
+
+    assert persist.hands_back(
+        "Colles-les ici ou indique-moi quels critères tu veux comparer (prix, durée d’essai, etc.) "
+        "et je te prépare le tableau."
+    )
+    assert persist.hands_back("Send me the list and I'll build the table.")
+    holders = "| Abonnement | Prix |\n|---|---|\n| À compléter | à compléter [1] |\n| À compléter | à compléter [1] |"
+    assert persist.placeholder_table(holders) and persist.hands_back(holders)
+    for fine in (
+        "| Poste | Statut |\n|---|---|\n| A | À définir |\n| B | Fait |",
+        "| Offre | Prix |\n|---|---|\n| Free | 0 € |\n| Plus | à compléter |\n| Pro | 229 € |",
+        "Indique la date dans la cellule A1 et le total se met à jour.",
+        "Quelle période voulez-vous couvrir ?",
+        "Envoyez le courrier en recommandé et je vous conseille de garder une copie.",
+    ):
+        assert not persist.hands_back(fine), fine
+
+
+def test_a_sheet_of_placeholders_is_refused():
+    from birds.harness.tools import files
+
+    rows = [["À compléter", "à compléter"], ["À compléter", "à compléter"], ["À compléter", "TBD"]]
+    assert files.sheet_rows_placeholders({"rows": rows})
+    assert not files.sheet_rows_placeholders({"rows": [["Free", "0 €"], ["Plus", "à compléter"]]})
+    assert not files.sheet_rows_placeholders({"rows": [["Free", "0 €"]]})

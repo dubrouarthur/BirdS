@@ -1954,3 +1954,17 @@ résultats ». La même demande pour Duolingo, dont les extraits portent les pri
 Mesure (jeu fixe hors ligne, `scripts/reasoning_scenarios.py`) : 32/32 → 33/33 avec le nouveau scénario
 `table_missing_figures` (échoue sans le correctif : « [k] » et colonne Source livrés) ;
 `docs/measures/reasoning-scenarios-2026-12-07-after-2.json`. Banc des déclenchements : 18710/18710.
+
+### 26.4 Retour du 07/12/2026 : le travail rendu à la personne (« Colles-les ici… et je te prépare le tableau »)
+
+Constat : « Crée un tableau pour comparer les abonnements a chat gpt » → « Colles-les ici ou indique-moi quels critères…
+et je te prépare le tableau », sans une recherche ; puis « Prix » → un tableau de « À compléter », livré aussi en tableur.
+
+- `persist.hands_back` : la réponse demande les données puis promet le travail (structure « donne-moi X et je fais Y »,
+  FR/EN), ou livre un tableau dont aucune cellule ne porte de valeur (`placeholder_table`).
+- Cela déclenche l'échelle de relance. Si le routeur a dit « web », ou si le tour ou la conversation a déjà cherché, le
+  repli sans modèle est permis ; sinon **seul le choix du modèle** envoie une recherche (`fallback_ok=False`) : « fais-moi
+  un graphique » sans données garde sa question.
+- `make_sheet` refuse un tableur dont toutes les cellules sont des « à compléter » (`HOLDER_SHEET`).
+
+Mesure : scénarios hors ligne 33/33 → 35/35 (`hands_work_back`, `placeholder_table`), banc 18710/18710, suite complète verte.

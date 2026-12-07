@@ -485,6 +485,56 @@ CHAT = [
         "max_gens": 3,
     },
     {
+        # live, 07/12/2026: « Crée un tableau pour comparer les abonnements a chat gpt » answered « Colles-les ici ou
+        # indique-moi quels critères … et je te prépare le tableau » without one search; then « Prix » gave a table
+        # of « À compléter ». The work handed back is a give-up: the ladder searches, the answer holds the values
+        "id": "hands_work_back",
+        "family": "give_up",
+        "lang": "fr",
+        "level": "hirondelle",
+        "user": "Crée un tableau pour comparer les abonnements a chat gpt",
+        "gens": [
+            ("Je demande.", "Colles-les ici ou indique-moi quels critères tu veux comparer (prix, fonctionnalités, "
+             "durée d’essai, etc.) et je te prépare le tableau."),
+            ("Avec les prix.", "| Abonnement | Prix |\n|---|---|\n| Free | 0 $ [1] |\n| Plus | 20 $ par mois [1] |\n"
+             "| Pro | 200 $ par mois [1] |"),
+        ],  # fmt: skip
+        # nothing says the subject is public (no search yet, the router silent): the model's own choice of rungs
+        "ladder": json.dumps({"steps": [{"action": "reformulate", "query": "abonnements ChatGPT prix",
+                                         "why": "données publiques"}]}, ensure_ascii=False),  # fmt: skip
+        "search": {"": [{"title": "ChatGPT — Forfaits et tarifs", "url": "https://example.org/pricing",
+                         "snippet": "Free 0 $, Plus 20 $ par mois, Pro 200 $ par mois."}]},  # fmt: skip
+        "must": [r"Plus \| 20", r"Pro \| 200"],
+        "must_not": [r"[Cc]olle", r"indique-moi"],
+        "min_searches": 1,
+        "max_gens": 2,
+    },
+    {
+        "id": "placeholder_table",
+        "family": "give_up",
+        "lang": "fr",
+        "level": "hirondelle",
+        "user": "Fais un tableau des prix des abonnements chat gpt",
+        "gens": [
+            ("Je cherche.", call("web_search", query="abonnements ChatGPT")),
+            ("À remplir.", "Voici le tableau, à compléter avec les valeurs officielles :\n\n| Abonnement | Prix |\n"
+             "|---|---|\n| À compléter | à compléter [1] |\n| À compléter | à compléter [1] |\n"
+             "| À compléter | à compléter [1] |"),
+            ("Avec les prix.", "| Abonnement | Prix |\n|---|---|\n| Free | 0 $ [1] |\n| Plus | 20 $ par mois [1] |\n"
+             "| Pro | 200 $ par mois [1] |"),
+        ],  # fmt: skip
+        "search": {
+            "prix": [{"title": "ChatGPT — Forfaits et tarifs", "url": "https://example.org/pricing",
+                      "snippet": "Free 0 $, Plus 20 $ par mois, Pro 200 $ par mois."}],
+            "": [{"title": "ChatGPT", "url": "https://example.org/chatgpt", "snippet": "ChatGPT propose plusieurs "
+                  "abonnements."}],
+        },  # fmt: skip
+        "must": [r"Plus \| 20"],
+        "must_not": [r"(?i)à compléter"],
+        "min_searches": 2,
+        "max_gens": 3,
+    },
+    {
         # live, 07/12/2026: « donne moi les resultats de l'entreprise total les 5 dernieres annees et fait un
         # graphique » ended on « peux-tu préciser la période et le type de résultat ? » after searches anchored on a
         # namesake's SIREN. A draft that asks what the request already says is judged; the harness runs the

@@ -114,6 +114,31 @@ DEFERS = re.compile(
 )
 
 
+# a table (or a list) whose cells still wait for their values: « | À compléter | à compléter | », « TBD », « … »
+_HOLDER = r"(?:[àa]\s+(?:compl[ée]ter|remplir|renseigner|pr[ée]ciser)|to\s+(?:be\s+)?(?:completed?|filled(?:\s+in)?)|tbd|tbc|\?\?+|…|\.\.\.)"
+_HOLDER_CELL = re.compile(rf"(?i)^\s*{_HOLDER}\s*(?:\[\d{{1,2}}\]\s*)*$")
+
+
+def placeholder_table(text: str) -> bool:
+    """The answer's table holds no value yet: at least two rows, and in every row no cell but placeholders after
+    the first (« à compléter », « TBD », « … »). A column the person asked to leave open among filled ones never
+    counts: a row with one real value is a row."""
+    rows = [ln.strip().strip("|").split("|") for ln in str(text or "").splitlines()
+            if ln.strip().startswith("|") and not re.fullmatch(r"[\s|:\-]+", ln.strip())][1:]  # fmt: skip
+    rows = [r for r in rows if len(r) >= 2]
+    return len(rows) >= 2 and all(all(_HOLDER_CELL.match(c) for c in r[1:]) for r in rows)
+
+
+def hands_back(text: str) -> bool:
+    """The answer asks the person for the data and promises the work after (« Colle-les ici … et je te prépare le
+    tableau »), or delivers a table of placeholders. Whether the web holds that data is the model's choice on the
+    ladder (``ask_user`` keeps the question: the person's own records)."""
+    from birds.harness import turnchecks
+
+    t = str(text or "")
+    return turnchecks.asks_user_data(t) or placeholder_table(t)
+
+
 def gives_up(text: str) -> bool:
     """The answer reads like « not found / cannot answer » (a hint for the final check). A long answer that cites
     its sources and only says what is missing is a best-effort answer already, not a give-up — unless it hands the
@@ -216,7 +241,7 @@ def terms(text: str) -> list[str]:
 # the words of a request that ask for a format or an action, not for a subject
 _COMMAND = re.compile(
     r"\b(?:fais(?:[- ]moi)?|fait|faites|faire|donne(?:[- ]moi)?|donnez(?:[- ]moi)?|montre(?:[- ]moi)?|dresse|"
-    r"cr[ée]e|g[ée]n[èe]re|compare|liste|dis(?:[- ]moi)?|trouve(?:[- ]moi)?|cherche|peux[- ]tu|pourrais[- ]tu|"
+    r"cr[ée]e[rz]?|g[ée]n[èe]re|compare[rz]?|liste|pour|dis(?:[- ]moi)?|trouve(?:[- ]moi)?|cherche|peux[- ]tu|pourrais[- ]tu|"
     r"un|une|des|le|la|les|l['’]|du|de|d['’]|en|au|aux|tableau|tableaux|graphique|graphe|courbe|camembert|"
     r"comparatif|liste|c['’]est|quoi|qui|quel(?:le)?s?|combien|est|sont|[ée]tait|stp|svp|s['’]il\s+te\s+pla[iî]t|"
     r"make|give|show|list|table|chart|graph|of|the|a|an|please|what|who|which|is|are|was|were|me|tell|"
@@ -426,7 +451,7 @@ def _prompt_messages(request: str, answer: str, tried: list[str], found: list[st
 
 def choose(llm, tok, request: str, answer: str, ladder: Ladder, *, steps=(), found: list[str] | None = None,
            allowed: set[str], lang: str = "fr", said: str = "", deadline: float | None = None,
-           structured: str | None = None) -> list[Rung]:  # fmt: skip
+           structured: str | None = None, fallback_ok: bool = True) -> list[Rung]:  # fmt: skip
     """The next rungs: the model's structured choice, validated; the fallback when the endpoint cannot enforce a
     schema or the choice is unusable. Never raises."""
     found = [u for u in (found or []) if u]
@@ -466,6 +491,10 @@ def choose(llm, tok, request: str, answer: str, ladder: Ladder, *, steps=(), fou
             why = "no_endpoint"
     except Exception as e:  # noqa: BLE001 - an endpoint failure or a client bug never breaks the turn
         why = type(e).__name__
+    if not fallback_ok:
+        # work handed back on a subject nothing says is public: only the model's own choice sends a search
+        ladder.choice = {**ladder.choice, "source": "none", "why": why}
+        return []
     rungs = fallback(request, steps, found, ladder, allowed, lang, answer)[:room]
     ladder.choice = {**ladder.choice, "source": "fallback", "why": why}
     return rungs

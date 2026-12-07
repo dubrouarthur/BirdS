@@ -676,6 +676,13 @@ _ASKS_DATA = re.compile(
     r"donn[ée]es|scores?|liste|valeurs?|r[ée]sultats|audiences?|num[ée]ros?|[ée]pisodes?)\b|"
     r"\bje\s+ne\s+(?:peux|pourrai)\s+pas\s+(?:\S+\s+){0,5}sans\s+(?:les\s+|vos\s+|ces\s+)?(?:donn[ée]es|chiffres|"
     r"dates|informations|valeurs|scores)\b|"
+    # « Colle-les ici ou indique-moi les critères et je te prépare le tableau » : the work handed back, then promised
+    r"\b(?:colle[sz]?|indique[sz]?|donne[sz]?|envoie|envoyez|fourni[st]\w*|pr[ée]cise[sz]?|partage[sz]?|transmet\w*|"
+    r"dis|dites)\b(?:[^.!?\n]|\.(?=[),])){0,160}?\bet\s+je\s+(?:te|vous)\s+(?:le\s+|la\s+|les\s+)?(?:\w+\s+){0,2}?(?:pr[ée]par\w+|"
+    r"remet\w*|fais|ferai|compl[èe]te\w*|rempli\w*|construi\w+|g[ée]n[èe]re\w*|dresse\w*|renvoie\w*|cr[ée]e\w*|"
+    r"mets?\b|mettrai)|"
+    r"\b(?:paste|send|give|share|tell|provide)\b(?:[^.!?\n]|\.(?=[),])){0,160}?\band\s+i(?:['’]ll|\s+will|\s+can)\s+"
+    r"(?:\w+\s+){0,2}?(?:build|make|prepare|fill|complete|create|draw|put|send|write)\b|"
     r"\bif\s+you\s+(?:give|send|provide|share|paste)\s+me\b|\b(?:send|give|provide)\s+me\s+(?:the|your)\s+"
     r"(?:dates|figures|data|numbers|list|values|scores)\b|\bi\s+(?:can(?:no|['’])t|cannot)\s+(?:\S+\s+){0,5}without\s+"
     r"(?:the\s+|your\s+)?(?:data|figures|dates|numbers)\b",

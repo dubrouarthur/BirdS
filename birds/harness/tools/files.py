@@ -593,6 +593,21 @@ def sheet_rows_empty(args: dict) -> bool:
                    for r in (rows if isinstance(rows, list) else []))  # fmt: skip
 
 
+HOLDER_SHEET = ("Every cell of the sheet is a placeholder (« à compléter », « TBD »): never a spreadsheet to fill in "
+                "by the person. Write the real values from the results (search or read a page first if they are "
+                "missing), and say plainly which value you could not find.")
+
+
+def sheet_rows_placeholders(args: dict) -> bool:
+    """At least two rows and no real value beyond the first column (« À compléter | à compléter »)."""
+    from birds.harness.persist import _HOLDER_CELL
+
+    rows = [r for r in (args.get("rows") if isinstance(args, dict) and isinstance(args.get("rows"), list) else [])
+            if isinstance(r, list) and len(r) >= 2]  # fmt: skip
+    return len(rows) >= 2 and all(all(_HOLDER_CELL.match(str(c if c is not None else "")) or not str(c or "").strip()
+                                      for c in r[1:]) for r in rows)  # fmt: skip
+
+
 def blank_sheet_asked(request: str) -> bool:
     return bool(_BLANK_ASK.search(request or ""))
 
@@ -601,6 +616,8 @@ def make_sheet(args: dict, ctx) -> str:
     if sheet_rows_empty(args) and not blank_sheet_asked(getattr(ctx, "request", "") or ""):
         # the harness refuses the empty deliverable; the model retries with its rows or a Markdown table
         raise ToolError(EMPTY_SHEET)
+    if sheet_rows_placeholders(args) and not blank_sheet_asked(getattr(ctx, "request", "") or ""):
+        raise ToolError(HOLDER_SHEET)
     if (sink := getattr(ctx.config, "canvas_sink", None)) is not None:  # a canvas turn (birds.canvas.turn)
         return sink("make_sheet", args, ctx)
     _need("openpyxl", "openpyxl")

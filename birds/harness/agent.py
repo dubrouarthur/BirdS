@@ -1419,7 +1419,19 @@ class Agent:
             off |= set() if demarches_index.ready() else {"find_demarche"}
         return (set(self.cfg.allowed_tools) - off) | set(getattr(self, "extras", None) or ())
 
-    def _ladder(self, ladder, run: Run, ctx, content: str, attached: bool, deadline: float) -> list[tuple[dict, dict]]:
+    def _handed_back(self, content: str, run: Run, plan, history) -> str:
+        """'' | 'public' | 'ask': the answer hands the work back (« Colle-les ici … et je te prépare le tableau », a
+        table of « à compléter ») without reading like a give-up. 'public': the router said the web is needed, or
+        the turn or the conversation searched; 'ask': nothing says so, the model alone chooses on the ladder."""
+        if persist.gives_up(content) or not persist.hands_back(content):
+            return ""
+        public = (bool(plan is not None and plan.active and plan.decision.needs_web)
+                  or any(s.tool in ("web_search", "read_page") for s in run.steps)
+                  or turnchecks.searched_before(history))  # fmt: skip
+        return "public" if public else "ask"
+
+    def _ladder(self, ladder, run: Run, ctx, content: str, attached: bool, deadline: float,
+                fallback_ok: bool = True) -> list[tuple[dict, dict]]:  # fmt: skip
         """The next rungs of the retry ladder after an answer that gives up (persist.py), as (call, step tag) pairs;
         [] when the give-up is legitimate or nothing is left to try (``run.persist`` says why)."""
         tools = self._allowed() & {"web_search", "read_page", "lookup_entity"}
@@ -1445,7 +1457,8 @@ class Agent:
         ladder.start()  # its own clock starts here, never at the start of the turn
         rungs = persist.choose(self.llm, self.tok, ctx.request, content, ladder, steps=run.steps,
                                found=list(ctx.found), allowed=tools, lang=run.lang,
-                               said=str(getattr(ctx, "said", "") or ""), deadline=deadline)  # fmt: skip
+                               said=str(getattr(ctx, "said", "") or ""), deadline=deadline,
+                               fallback_ok=fallback_ok)  # fmt: skip
         if ladder.choice.get("usage"):
             run.usage.append({**ladder.choice["usage"], "kind": "persist"})
         pairs = persist.calls(rungs, tools)
@@ -2838,7 +2851,8 @@ class Agent:
                         continue
                     # a plain give-up the retry ladder can take (persist.py: the model picks the rungs) goes to the
                     # ladder below; this path keeps the user's rejection, and the give-ups the ladder cannot take
-                    laddered = not correcting and not refusal_nudged and persist.gives_up(content) and \
+                    handed = "" if attached or canvas else self._handed_back(content, run, plan, history)
+                    laddered = not correcting and not refusal_nudged and (persist.gives_up(content) or handed) and \
                         not ladder.stop_reason()  # fmt: skip
                     gave_up = run.stop_reason == "answer" and not canvas and (
                         (refusal.insufficient(content) and not attached and not laddered)
@@ -2901,14 +2915,15 @@ class Agent:
                         run.stop_reason == "answer"
                         and not refusal_nudged
                         and not canvas
-                        and persist.gives_up(content)
+                        and (persist.gives_up(content) or handed)
                         and not self._ladder_stopped(ladder, run)
                     ):
                         # « je n'ai rien trouvé », « je ne peux pas produire le tableau sans les données » (live
                         # 04/12/2026, after one weak search or none): before it reaches the user, the harness tries
                         # again, on rungs the model chooses (persist.py), then sends it back once to answer with what
                         # was found. Legitimate refusals (safety, private data, the attached file) are left as they are
-                        pairs = self._ladder(ladder, run, ctx, content, attached, deadline)
+                        pairs = self._ladder(ladder, run, ctx, content, attached, deadline,
+                                             fallback_ok=handed != "ask")  # fmt: skip
                         if pairs:
                             if stream is not None and stream.streamed and hooks.on_reset:
                                 self._reset("check")

@@ -64,6 +64,9 @@ def make_sim(fake_client):
                 if any(m in prompt for m in EDIT_MARKS):
                     self.editchecks += 1
                     return {"text": self.edit.pop(0) if self.edit else OK, "completion_tokens": 30}
+                if self.sc.get("ladder") and ("planificateur de recherche de Bird" in prompt
+                                              or "Bird's search planner" in prompt):  # fmt: skip
+                    return {"text": self.sc["ladder"], "completion_tokens": 20}  # the model's own choice of rungs
                 if max_tokens <= 320:  # the router and the other short deciders: unusable, their fallbacks decide
                     return {"text": "", "completion_tokens": 0}
                 i, gens = self.n, self.sc.get("gens", [])
