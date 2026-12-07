@@ -1304,6 +1304,14 @@ function showModelSettings() {
   if (V) go();
   else engine().then(go, needEngine);
 }
+/** « À propos », on « Bird dans mon entreprise » (#a-propos-entreprise: an address to share with a decision-maker). */
+function showCompanySection() {
+  showView("about", COMPANY_HASH);
+  const go = () => state.view === "about" && import("./company.js").then((m) => m.showCompany($("scroll")));
+  if (V) go();
+  else engine().then(go, needEngine);
+}
+const COMPANY_HASH = "#a-propos-entreprise";
 let studioRoute = ""; // Bird AI Studio: the workspace of one agent (#studio/agent/<id>), or a new one (#studio/new)
 function openFromHash() {
   let hash = location.hash;
@@ -1314,6 +1322,8 @@ function openFromHash() {
   const view =
     hash === "#reglages-modele"
       ? "model"
+      : hash === COMPANY_HASH
+        ? "company"
       : hash === "#reglages-api" // « Demander l'accès » of the site (older links): the API console, where it lives
         ? "api"
         : Object.keys(VIEW_HASH).find((v) => VIEW_HASH[v] === hash);
@@ -1322,6 +1332,7 @@ function openFromHash() {
   // too: a reload keeps the page's old {birdLayer, depth}, which Back then read as a Forward (the page stayed open)
   setHash("", null);
   if (view === "model") showModelSettings();
+  else if (view === "company") showCompanySection();
   else showView(view);
   return true;
 }
@@ -4649,6 +4660,7 @@ function bind() {
     else location.assign(url);
   });
   document.addEventListener("bird:open-api", () => showView("api")); // « Ouvrir la console API » of Réglages
+  document.addEventListener("bird:open-footprint", () => showView("footprint")); // « Voir l'empreinte » of À propos
   $("btn-jump").addEventListener("click", () => scrollToEnd(true));
   document.addEventListener("visibilitychange", syncTitle);
   // only the person stops the following: a wheel, a touch, a key or the scrollbar just before the scroll. A layout

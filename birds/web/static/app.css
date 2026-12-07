@@ -4383,6 +4383,113 @@ kbd {
 .about-energy-lead {
   font-weight: 600;
 }
+/* « Bird dans mon entreprise » (company.js) : un titre fort, six atouts en grille (1 colonne au téléphone, 2 dès que
+   la carte fait 34 rem), trois étapes, trois cas à essayer (les puces de l'accueil), un seul bouton. Tailles fixes,
+   aucune animation : rien ne bouge à l'arrivée. */
+.biz {
+  container-type: inline-size;
+  gap: var(--sp-5);
+  padding-block: var(--sp-6);
+}
+.biz-head {
+  display: grid;
+  gap: 6px;
+}
+.biz-head h3:focus {
+  outline: none;
+}
+.biz-headline {
+  margin-block-start: 6px;
+  font: 700 1.5rem / 1.2 var(--display);
+  letter-spacing: var(--track-tight);
+  text-wrap: balance;
+}
+.biz-lead {
+  max-inline-size: 36rem;
+  color: var(--ink-2);
+}
+.biz-grid,
+.biz-steps,
+.biz-cases {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sp-4) var(--sp-5);
+}
+.biz-item {
+  display: flex;
+  gap: var(--sp-3);
+}
+.biz-text {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  min-inline-size: 0;
+}
+.biz-text h4,
+.biz-text h5 {
+  font: 600 0.95rem / 1.4 var(--sans);
+}
+.biz-text p {
+  font-size: var(--fs-s);
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+.biz-sub {
+  margin-block-end: calc(var(--sp-3) - var(--sp-5));
+  padding-block-start: var(--sp-5);
+  border-block-start: 1px solid var(--line);
+  font: 600 var(--fs-s) / 1.4 var(--sans);
+  color: var(--muted);
+}
+.biz-step {
+  display: flex;
+  gap: var(--sp-3);
+}
+.biz-n {
+  display: grid;
+  place-items: center;
+  flex: none;
+  inline-size: 26px;
+  block-size: 26px;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  font: 600 var(--fs-xs) / 1 var(--sans);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+}
+.biz-cases {
+  gap: 10px;
+}
+.biz-cta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-3) var(--sp-4);
+  padding-block-start: var(--sp-5);
+  border-block-start: 1px solid var(--line);
+}
+.biz-cta .hint {
+  flex: 1 1 14rem;
+}
+@container (min-width: 34rem) {
+  .biz-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--sp-5);
+  }
+  .biz-steps,
+  .biz-cases {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .biz-step {
+    flex-direction: column;
+  }
+}
+@media (pointer: coarse) {
+  .biz .link,
+  .biz-cta .btn {
+    min-block-size: 44px;
+  }
+}
 
 /* ============================================================ attachments: composer tray, cards, drop zone */
 .composer {

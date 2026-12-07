@@ -38,6 +38,7 @@ import { STARTERS } from "./quick-actions.js"; // the one catalogue of quick act
 import { requestsPanel } from "./answer-menu.js"; // « Mes demandes »: the kept requests, editable
 import { CHOICES } from "./reflexion-data.js"; // the composer's reasoning levels, the default chosen in Settings
 import { energyLink, legalLinks, sitePage } from "./account-data.js"; // the « À propos » site: legal pages, energy page
+import { companyBlock, showCompany } from "./company.js"; // « À propos » › « Bird dans mon entreprise »
 import { archivedPanel, personalPanel } from "./personal.js"; // « Personnalisation », « Conversations archivées »
 import { sharesPanel } from "./share.js"; // « Liens partagés »
 export * as share from "./share.js"; // « Lien de partage »: app.js reaches it once the conversation's modules are here
@@ -1501,6 +1502,13 @@ export function renderAbout() {
         icon("info"),
         h("span", { class: "btn-label", text: t("about.intro") }),
       ),
+      // « Bird dans mon entreprise », further down this page: one press brings the section up
+      h(
+        "button",
+        { id: "about-company-go", class: "btn btn-quiet", type: "button", onclick: () => showCompany($("scroll")) },
+        icon("find_company"),
+        h("span", { class: "btn-label", text: t("biz.nav") }),
+      ),
       // the corporate site, in a new tab: the chat (and an answer being written) stays where it is (SET-02)
       state.health?.site_url &&
         h("a", { class: "btn btn-quiet", href: sitePage(state.health.site_url, state.prefs.lang) || state.health.site_url, target: "_blank", rel: "noopener", text: t("about.site") }),
@@ -1509,6 +1517,12 @@ export function renderAbout() {
     block(t("about.deal"), h("p", { text: t("about.deal.p") })),
     block(t("about.where"), h("p", { text: t("about.where.p") })),
     energyBlock(),
+    companyBlock({
+      siteUrl: state.health?.site_url,
+      lang: state.prefs.lang,
+      onTry: (text) => hooks.onGuardDemo?.(text), // a fresh conversation, like the protection demo
+      onFootprint: () => document.dispatchEvent(new CustomEvent("bird:open-footprint")),
+    }),
     block(t("about.built"), h("p", { text: t("about.built.p") })),
     block(
       t("about.data"),

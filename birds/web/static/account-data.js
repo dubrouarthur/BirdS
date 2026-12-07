@@ -185,8 +185,8 @@ export function energyLink(siteUrl, lang) {
 
 // The other pages of the site the chat links to, in the page's language (site/empreinte.html, site/en/footprint.html…)
 const SITE_PATHS = {
-  fr: { home: "", footprint: "empreinte" },
-  en: { home: "en/", footprint: "en/footprint" },
+  fr: { home: "", footprint: "empreinte", training: "entrainer" },
+  en: { home: "en/", footprint: "en/footprint", training: "en/training" },
 };
 
 /** A page of the « À propos » site in the page's language ("home", "footprint"), or null without the site. One rule
