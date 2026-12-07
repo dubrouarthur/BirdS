@@ -42,6 +42,7 @@ WHAT: dict[str, tuple[str, str]] = {
     "water_quality": ("Les analyses d'eau (Hub'Eau)", "The water checks (Hub'Eau)"),
     "energy_now": ("Les données éCO2mix de RTE", "RTE's éCO2mix data"),
     "read_page": ("La page demandée", "The requested page"),
+    "find_recipe": ("La recherche de recettes", "The recipe search"),
 }
 # find_demarche is not listed: it reads the local Service-Public index (scripts/demarches_import.py), never the
 # network at question time, so no upstream can fail; a missing index is said by the tool itself

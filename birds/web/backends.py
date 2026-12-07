@@ -1886,7 +1886,8 @@ class _DemoRun:
         words = self._last()
         intent = self.followup or next(i for i in opendata_intents.merge(intents.detect(words), words) if i.args)
         charts: list = []
-        extra = {"request": words} if intent.tool == "draw_scene" else None  # a drawing: the user's own words
+        # a drawing: the user's own words; a recipe: « liste de courses pour … » is read in them (tools/opendata/recipe.py)
+        extra = {"request": words} if intent.tool in ("draw_scene", "find_recipe") else None
         widgets, urls, info = self._widget_step(intent.tool, intent.args, words, charts=charts, ctx_extra=extra)
         text, titles = opendata_demo.answer(intent.tool, widgets, charts, info, self.lang)
         shown = [w for w in widgets if w.get("type") != "event"]

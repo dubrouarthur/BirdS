@@ -897,11 +897,13 @@ def detect(text: str, attached: bool = False, lang: str = "fr", today: date | No
     from birds.harness.finance_intents import quote  # markets (get_quote): before statistics and entity cards
     from birds.harness.identifier_intents import identifier  # an IBAN, a VAT number, a SIREN to verify
     from birds.harness.plot_intents import plot  # the scientific grapher: a formula to draw comes first
+    from birds.harness.recipe_intents import recipe  # a recipe to cook (the page's schema.org/Recipe as a card)
     from birds.harness.water_intents import water  # tap water: before the commune card (« eau potable à Lille »)
 
     for fn in (lambda: about(text, lang), lambda: brief(text, lang), lambda: plot(text, lang), lambda: draw(text, lang), lambda: identifier(text, lang), lambda: water(text, lang),
                lambda: energy(text, lang),
                lambda: demarche(text, lang),
+               lambda: recipe(text, lang),
                lambda: papers(text, lang), lambda: tenders(text, lang),
                lambda: school_holidays(text, lang, today), lambda: calendar(text, lang, today),
                lambda: route(text, lang), lambda: commune(text, lang), lambda: quote(text, lang), lambda: statistics(text, lang, today),

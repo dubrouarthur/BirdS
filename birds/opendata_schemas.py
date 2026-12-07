@@ -237,6 +237,24 @@ OPENDATA_SCHEMAS.append(
         ["query"],
     )
 )  # fmt: skip
+# recipes (birds/harness/tools/opendata/recipe.py): the schema.org/Recipe a web page publishes, as a card
+OPENDATA_SCHEMAS.append(
+    _fn(
+        "find_recipe",
+        "A cooking recipe from the web, shown as a card built from the page's own structured data (schema.org/"
+        "Recipe): title, publisher and link, times, servings with a control that rescales the quantities, checkable "
+        "ingredients, numbered steps. For « recette de la blanquette de veau », « comment faire des crêpes ? », "
+        "\"a recipe for banana bread\". Never for the other senses of « recette » (tax receipts, takings, software "
+        "acceptance, « la recette du succès »), nor to write or adapt the user's own recipe. Never invent a recipe: "
+        "when no page publishes one, answer from the search results.",
+        {
+            "query": {**_S, "description": "The dish, in the user's words, e.g. blanquette de veau."},
+            "servings": {"type": "integer", "minimum": 1, "maximum": 100,
+                         "description": "Optional: the number of people asked, e.g. 8 (the card rescales)."},
+        },
+        ["query"],
+    )
+)  # fmt: skip
 OPENDATA_NAMES = [t["function"]["name"] for t in OPENDATA_SCHEMAS]
 OPENDATA_EXAMPLES = {
     "work_calendar": '{"period": "2027-05", "zone": "metropole"}',
@@ -255,6 +273,7 @@ OPENDATA_EXAMPLES = {
     "get_brief": '{"day": "today", "place": "Lyon"}',
     "about_bird": '{"about": "founder"}',
     "draw_scene": '{"subject": "un mouton dans un pré"}',
+    "find_recipe": '{"query": "blanquette de veau", "servings": 6}',
 }
 # what the settings panel says about each tool (birds.web.server.tools_info)
 OPENDATA_TEXT = {
@@ -293,6 +312,12 @@ OPENDATA_TEXT["get_quote"] = (
 OPENDATA_TEXT["plot_function"] = (
     "Graphique scientifique : fonctions, courbes paramétriques et polaires, racines et extrema (calcul de Bird)",
     "Scientific graph: functions, parametric and polar curves, roots and extrema (computed by Bird)",
+)
+OPENDATA_TEXT["find_recipe"] = (
+    "Recettes de cuisine du web en fiche : ingrédients à cocher, étapes, quantités recalculées selon le nombre de "
+    "personnes (données structurées de la page, source citée)",
+    "Cooking recipes from the web as a card: checkable ingredients, steps, quantities rescaled to the number of "
+    "people (the page's structured data, source cited)",
 )
 # a chart or a graph of their own (plot_function: the scientific grapher's card)
 CHART_TOOLS = {"get_statistics", "get_quote", "plot_function"}  # draw into answer.charts: make_chart is withdrawn for that turn

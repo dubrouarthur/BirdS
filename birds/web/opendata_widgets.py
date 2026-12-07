@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from urllib.parse import urlsplit
 
-TYPES = ("calendar", "entity", "tenders", "papers", "commune", "quote", "plot", "route", "identifier", "water", "brief", "draw", "energy", "demarche")  # quote: markets; plot: the grapher; route: road routes
+TYPES = ("calendar", "entity", "tenders", "papers", "commune", "quote", "plot", "route", "identifier", "water", "brief", "draw", "energy", "demarche", "recipe")  # quote: markets; plot: the grapher; route: road routes
 IMAGE_TTL = 7 * 86400.0
 _IMAGE_HOSTS = {"upload.wikimedia.org"}
 
@@ -48,4 +48,10 @@ def prepare(w: dict, secret: bytes, layer: str = "osm", geo_on: bool = True) -> 
         if len(b) == 4:
             pts += [(b[0], b[1]), (b[2], b[3])]
         w["map"] = _map_for(pts, secret, "", layer) if geo_on else None
+    elif w.get("type") == "recipe":
+        # the dish's picture, as the pictures of the pages read under a web answer: signed, served by this server
+        # (never by the publisher's host), credited by the card's source line; anything else is no picture
+        src = str(w.get("image") or "")
+        ok = src.startswith("https://") and len(src) < 1000
+        w["image"] = tokens.sign_image_url(src, secret, IMAGE_TTL) if ok else ""
     return w

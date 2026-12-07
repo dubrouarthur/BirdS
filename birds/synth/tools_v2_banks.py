@@ -321,3 +321,21 @@ DEMARCHE_SIT_FR = [("je suis fonctionnaire", "fonctionnaire"), ("je suis en CDD"
                    ("je vis à l'étranger", "vis à l'étranger"), ("je suis retraité", "retraité")]  # fmt: skip
 DEMARCHE_SIT_EN = [("I'm a civil servant", "civil servant"), ("I'm self-employed", "self-employed"),
                    ("I live abroad", "live abroad"), ("I'm a student", "student")]  # fmt: skip
+# recipes (find_recipe): a dish to cook as typed (plain name, then with its article); the query is the dish's own
+# name. Dishes and wordings apart from scripts/bench_recipes.py (the contamination gate)
+RECIPE_FR = [("gratin dauphinois", "un gratin dauphinois"), ("soupe à l'oignon", "une soupe à l'oignon"),
+             ("tarte aux pommes", "une tarte aux pommes"), ("clafoutis aux cerises", "un clafoutis aux cerises"),
+             ("hachis parmentier", "un hachis parmentier"), ("poulet basquaise", "un poulet basquaise"),
+             ("velouté de potimarron", "un velouté de potimarron"), ("madeleines", "des madeleines"),
+             ("pain perdu", "du pain perdu"), ("taboulé", "un taboulé"), ("far breton", "un far breton"),
+             ("salade niçoise", "une salade niçoise"), ("galette des rois", "une galette des rois"),
+             ("flan pâtissier", "un flan pâtissier"), ("cake au citron", "un cake au citron"),
+             ("gnocchis maison", "des gnocchis maison"), ("brioche tressée", "une brioche tressée"),
+             ("dahl de lentilles corail", "un dahl de lentilles corail"), ("chili sin carne", "un chili sin carne"),
+             ("soupe au pistou", "une soupe au pistou"), ("tartiflette", "une tartiflette"),
+             ("poireaux vinaigrette", "des poireaux vinaigrette"), ("riz au lait", "du riz au lait"),
+             ("fondue savoyarde", "une fondue savoyarde")]  # fmt: skip
+RECIPE_EN = ["shepherd's pie", "apple crumble", "french toast", "scones", "brownies", "guacamole", "tomato soup",
+             "mac and cheese", "carrot cake", "fried rice", "beef stew", "pad thai", "focaccia", "granola",
+             "minestrone", "lemon drizzle cake", "fish tacos", "vegetable stir fry"]  # fmt: skip
+RECIPE_SERVINGS = [2, 3, 5, 6, 8, 10, 12]

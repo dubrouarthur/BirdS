@@ -52,6 +52,7 @@ CASES: dict[str, dict] = {
     "check_identifier": {"value": "FR89383474814", "kind": "vat"},
     "water_quality": {"commune": "Lille"},
     "energy_now": {"when": "tonight"},
+    "find_recipe": {"query": "crêpes"},  # the search answers one page (below); the page fetch gets the failure
     "read_page": {"url": "https://www.service-public.fr/particuliers/vosdroits/F1234"},
 }
 
@@ -113,6 +114,10 @@ def run_case(tool: str, fault: str, lang: str) -> dict:
     geo.POLICY.reset()
     t = Transport(fault)
     ctx = _ctx(t, lang)
+    if tool == "find_recipe":
+        from birds.harness.tools import StaticBackend
+
+        ctx.search = StaticBackend([{"title": "Crêpes", "url": "https://recettes.example.org/crepes", "snippet": ""}])
     real_resolve = guard.resolve
     guard.resolve = (lambda h: (_ for _ in ()).throw(OSError("no dns"))) if fault == "dns" else (
         lambda h: ["93.184.216.34"])  # fmt: skip
