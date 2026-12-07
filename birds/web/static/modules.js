@@ -15,7 +15,7 @@ import {
 } from "./core.js";
 import { STRINGS } from "./i18n.js";
 import { safeUrl } from "./markdown.js";
-import { fileBase, tableMatrix, toCsv, toHtml, toTsv } from "./tablekit.js";
+import { fileBase, tableMatrix, toCsv, toHtml, toTsv, workbookFile } from "./tablekit.js";
 
 // ------------------------------------------------------------------ strings (FR first, EN parity)
 
@@ -64,6 +64,9 @@ const FR = {
   "mod.table.copied": "Tableau copié",
   "mod.table.csv.aria": "Télécharger le tableau en CSV",
   "mod.table.xlsx.aria": "Télécharger le tableau en Excel (.xlsx)",
+  "mod.table.open": "Ouvrir dans le tableur",
+  "mod.table.open.short": "Tableur",
+  "mod.table.open.aria": "Ouvrir ce tableau dans le tableur de Bird",
   "mod.matrix.best": "meilleure valeur",
   "mod.matrix.verdict": "Recommandé",
   "mod.matrix.copy": "Copier le tableau",
@@ -148,6 +151,9 @@ const EN = {
   "mod.table.copied": "Table copied",
   "mod.table.csv.aria": "Download the table as CSV",
   "mod.table.xlsx.aria": "Download the table as Excel (.xlsx)",
+  "mod.table.open": "Open in the spreadsheet",
+  "mod.table.open.short": "Spreadsheet",
+  "mod.table.open.aria": "Open this table in Bird's spreadsheet",
   "mod.matrix.best": "best value",
   "mod.matrix.verdict": "Recommended",
   "mod.matrix.copy": "Copy the table",
@@ -1580,6 +1586,12 @@ function tableBar(table, turn) {
     const [columns, ...rows] = tableMatrix(table);
     hooks.onTableXlsx?.(turn, { title: title(), columns, rows });
   };
+  // « Ouvrir dans le tableur »: the table as shown becomes a workbook in the grid beside the chat, in one click
+  // (app.js keeps it with the conversation and opens workbook.js)
+  const open = () => {
+    const file = workbookFile(title(), tableMatrix(table), state.prefs?.lang === "en" ? "table" : "tableau");
+    if (file) document.dispatchEvent(new CustomEvent("bird:table-workbook", { detail: file }));
+  };
   const btn = (iconName, label, aria, onclick) =>
     h(
       "button",
@@ -1587,6 +1599,13 @@ function tableBar(table, turn) {
       icon(iconName),
       h("span", { class: "code-btn-t", text: label }),
     );
+  const openBtn = h(
+    "button",
+    { class: "code-copy tbl-btn tbl-open", type: "button", "aria-label": t("mod.table.open.aria"), title: t("mod.table.open.aria"), onclick: open },
+    icon("make_sheet"),
+    h("span", { class: "code-btn-t tbl-long", text: t("mod.table.open") }),
+    h("span", { class: "code-btn-t tbl-short", "aria-hidden": "true", text: t("mod.table.open.short") }),
+  );
   return h(
     "div",
     { class: "code-head tbl-head", role: "group", "aria-label": t("mod.table.tools") },
@@ -1594,6 +1613,7 @@ function tableBar(table, turn) {
     h(
       "span",
       { class: "tbl-actions" },
+      openBtn,
       btn("copy", t("mod.table.copy"), t("mod.table.copy.aria"), copy),
       btn("download", "CSV", t("mod.table.csv.aria"), csv),
       hooks.onTableXlsx && btn("download", "Excel", t("mod.table.xlsx.aria"), xlsx),
@@ -1672,7 +1692,7 @@ export function enhanceAnswer(md, turn) {
   if (!md.classList.contains("streaming"))
     md.querySelectorAll(".table-wrap > table:not([data-bar])").forEach((table) => {
       table.dataset.bar = "1";
-      if ((table.tBodies[0]?.rows.length || 0) < 2) return;
+      if ((table.tBodies[0]?.rows.length || 0) < 1) return;
       // inside the wrap (one element per Markdown block: turns.js redraws by position), held at its left edge
       table.before(tableBar(table, turn));
     });

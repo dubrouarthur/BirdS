@@ -50,7 +50,9 @@ export class SheetAssist {
     this.w = L(viewer.lang);
     this.a = this.w.assist;
     this.name = viewer.att.name;
-    this.useSel = true; // the chip's ×: the whole workbook instead of the selection
+    // true: the request is about the selection (its chip); false: about the whole workbook. The viewer sets it when
+    // the panel opens (workbook.js togglePanel): the bar's button means the workbook, the selection's own button the range
+    this.useSel = false;
     this.live = new Set(); // the answers asked from this panel while it is open: their changes reach the grid
     this.adopted = new Set();
     this.drawn = new Map(); // turn id -> its article (redrawn in place while it streams)
@@ -199,6 +201,13 @@ export class SheetAssist {
     this.sugg.replaceChildren(...keys.map((k) => h("button", { type: "button", class: "wb-as-sug", "data-sugg": k,
       text: this.w.sugg[k], onclick: () => this.suggest(k) }))); // prettier-ignore
     this.sugg.hidden = !keys.length;
+  }
+
+  /** What the next request is about: the selection (the button at its corner, « Utiliser la sélection ») or the
+   * whole workbook (the bar's « Demander à Bird », the chip's ×). */
+  scopeTo(sel) {
+    this.useSel = !!sel;
+    this.selectionChanged();
   }
 
   suggest(key) {

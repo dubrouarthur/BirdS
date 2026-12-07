@@ -126,8 +126,8 @@ const refused = (index) => ({
   repairs: [],
   code: null,
   flagged_excerpt: "",
-  info: {},
-  internal: true,
+  info: { internal: true },
+
 });
 const ANSWER =
   "TotalEnergies a publié un **résultat net de 15,8 milliards de dollars** pour 2024, en baisse par rapport à 2023 " +
@@ -476,7 +476,7 @@ function fakeFetch(scripts) {
         .catch(() => "");
     const actTop = () =>
       last()
-        .locator(".act")
+        .locator(".act-wrap")
         .evaluate((el) => el.getBoundingClientRect().height)
         .catch(() => 0);
     const stop = async () =>
@@ -554,7 +554,7 @@ function fakeFetch(scripts) {
       check(
         !/Je compare d'abord/.test(
           await last()
-            .locator(".act")
+            .locator(".act-wrap")
             .innerText()
             .catch(() => ""),
         ),
@@ -598,8 +598,8 @@ function fakeFetch(scripts) {
       await shot("search-3-retries");
       const t3 = await text();
       check(
-        /5 recherches/.test(t3),
-        "consecutive searches fold into one row (« 5 recherches »)",
+        /5ᵉ recherche · nouvel essai · autre langue/.test(t3),
+        "a retry is a quiet line under the activity (« 5ᵉ recherche · nouvel essai · autre langue »)",
       );
       check(
         (await last().locator(".status-error").count()) === 0 &&
@@ -636,20 +636,23 @@ function fakeFetch(scripts) {
         "…and not as a red cross",
       );
     });
-    // the details, opened by the reader: the list of searches, the refusal as a quiet line
+    // the details, opened by the reader: ONE row for the searches, the refusal as a quiet line; the row opens on the
+    // list of the searches, each with its « nouvel essai » note
     if (!AUDIT) {
       await last().locator(".act > summary").click();
       await pg.waitForTimeout(250);
       await shot("search-5b-open");
       const open = await text();
-      check(
-        /nouvel essai/.test(open) && /net income 2024/.test(open),
-        "opened: each search with its quiet « nouvel essai » line",
-      );
-      check(
-        /Graphique.*non retenu|non retenu/.test(open),
-        "opened: the internal refusal is a quiet muted line",
-      );
+      check(/5 recherches/.test(open) && /net income 2024/.test(open), "opened: the searches fold into one row (« 5 recherches »), the last query shown");
+      check((await last().locator(".timeline > li.step:not(.step-quiet)").count()) === 2, "opened: two rows (the searches, the pages), not nine");
+      check(/Graphique : non retenu pour cette demande \(2 essais\)/.test(open), "opened: the internal refusal is one quiet muted line");
+      await last().locator(".step-group > details > summary").first().click();
+      await pg.waitForTimeout(250);
+      await shot("search-5c-tries");
+      const tries = await text();
+      check(/nouvel essai · plus précis/.test(tries) && (await last().locator(".step-group").first().locator(".tries > .try").count()) === 5, "the row opens on each search with its quiet « nouvel essai » line");
+      const focused = await pg.evaluate(() => document.activeElement?.closest(".step-group") !== null);
+      check(focused, "the reader's focus stays where it was");
       await last().locator(".act > summary").click();
     }
     await go();
@@ -664,7 +667,7 @@ function fakeFetch(scripts) {
         `the activity folds into one summary line once the answer writes (${sum.replace(/\s+/g, " ")})`,
       );
       check(
-        (await last().locator(".act").getAttribute("open")) === null,
+        (await last().locator(".act-wrap > details").getAttribute("open")) === null,
         "…folded",
       );
     });
@@ -706,7 +709,16 @@ function fakeFetch(scripts) {
       );
     });
     await go();
-    await at("plan2", () => shot("plan-3-two"));
+    await at("plan2", async () => {
+      await shot("plan-3-two");
+      if (AUDIT) return;
+      // the list, one click away: the item in hand stands out, the others stay quiet
+      await last().locator(".tplan > summary").click();
+      await pg.waitForTimeout(200);
+      await shot("plan-3b-open");
+      check(/Mail de synthèse/.test(await last().locator(".tplan-item.is-current").innerText()), "opened: the item in hand is highlighted");
+      await last().locator(".tplan > summary").click();
+    });
     await go();
     await at("writing", () => shot("plan-4-writing"));
     await go();
@@ -725,7 +737,7 @@ function fakeFetch(scripts) {
         "the draft stays, named « Premier jet »",
       );
       check(
-        /2021/.test(await last().locator(".act").innerText()),
+        /2021/.test(await last().locator(".act-wrap").innerText()),
         "the activity says what is missing (2021, 2020)",
       );
       check(
@@ -782,7 +794,7 @@ function fakeFetch(scripts) {
     check(
       /toujours|encore/.test(
         await last()
-          .locator(".act")
+          .locator(".act-wrap")
           .innerText()
           .catch(() => ""),
       ),

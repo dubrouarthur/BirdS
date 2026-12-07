@@ -216,3 +216,101 @@ test("the panel shows the turns asked from it, with their card", () => {
   assert.equal(K.cardOf({ widgets: [{ type: "chart" }] }), null);
   assert.deepEqual(K.panelTurns(null, "a.xlsx"), []);
 });
+
+// ------------------------------------------------------------------ several ranges, « Mise en forme »
+
+test("a selection of several ranges: membership, outline edges, each cell once", () => {
+  const rs = [K.normRange({ r0: 8, c0: 4, r1: 4, c1: 2 }), { r0: 6, c0: 3, r1: 10, c1: 6 }]; // B4:D8 (drawn upwards), C6:F10
+  assert.deepEqual(rs[0], { r0: 4, c0: 2, r1: 8, c1: 4 });
+  assert.ok(K.inRanges(rs, 4, 2) && K.inRanges(rs, 10, 6) && !K.inRanges(rs, 9, 2) && !K.inRanges(rs, 3, 3));
+  assert.equal(K.rangeEdges(rs, 3, 3), null);
+  assert.equal(K.rangeEdges(rs, 4, 2), "tl");
+  assert.equal(K.rangeEdges(rs, 5, 3), "");
+  assert.equal(K.rangeEdges(rs, 8, 4), "br"); // the first range's corner, inside the second one
+  assert.equal(K.rangeEdges([{ r0: 2, c0: 2, r1: 2, c1: 2 }], 2, 2), "tblr");
+  const seen = [];
+  const n = K.eachCell(rs, (r, c) => seen.push(`${r}:${c}`));
+  assert.equal(n, 15 + 20 - 6); // the 6 cells of the overlap count once: the status line never adds a cell twice
+  assert.equal(new Set(seen).size, seen.length);
+  assert.equal(K.eachCell([{ r0: 1, c0: 1, r1: 1000, c1: 100 }], () => {}, 500), 500); // capped
+});
+
+test("the name of a selection: a range, whole columns, whole rows", () => {
+  assert.equal(K.selLabel({ r0: 2, c0: 2, r1: 14, c1: 4 }, 500, 8), "B2:D14");
+  assert.equal(K.selLabel({ r0: 1, c0: 2, r1: 500, c1: 2 }, 500, 8), "B:B");
+  assert.equal(K.selLabel({ r0: 1, c0: 4, r1: 500, c1: 2 }, 500, 8), "B:D");
+  assert.equal(K.selLabel({ r0: 3, c0: 1, r1: 5, c1: 8 }, 500, 8), "3:5");
+  assert.equal(K.selLabel({ r0: 1, c0: 1, r1: 500, c1: 8 }, 500, 8), "A1:H500");
+  const left = K.lefts([50, 60, 70]);
+  assert.deepEqual([0, 49, 50, 109, 110, 179, 5000].map((x) => K.colAt(left, x)), [1, 1, 2, 2, 3, 3, 3]);
+});
+
+test("a formatting change is the ops of one patch: style per range, number formats by name, large ranges in bands", () => {
+  const two = [{ r0: 4, c0: 2, r1: 8, c1: 4 }, { r0: 10, c0: 6, r1: 12, c1: 7 }];
+  assert.deepEqual(K.formatOps("Ventes", two, { style: { bold: true } }).ops, [
+    { op: "style", range: "Ventes!B4:D8", bold: true },
+    { op: "style", range: "Ventes!F10:G12", bold: true },
+  ]);
+  assert.deepEqual(K.formatOps("Ventes", two.slice(0, 1), { style: { fill: "#FFF2CC" } }).ops, [{ op: "style", range: "Ventes!B4:D8", fill: "#FFF2CC" }]);
+  assert.deepEqual(K.formatOps("Ventes", two.slice(0, 1), { format: "euro" }).ops, [{ op: "number_format", range: "Ventes!B4:D8", format: "currency_eur" }]);
+  assert.deepEqual(K.formatOps("Ventes", two.slice(0, 1), { format: "general" }).ops, [{ op: "number_format", range: "Ventes!B4:D8", format: "custom", custom: "General" }]);
+  assert.deepEqual(K.formatOps("Ventes", two.slice(0, 1), { custom: "0.000" }).ops, [{ op: "number_format", range: "Ventes!B4:D8", format: "custom", custom: "0.000" }]);
+  assert.deepEqual(K.formatOps("Mes ventes", two.slice(0, 1), { clear: true }).ops, [{ op: "style", range: "'Mes ventes'!B4:D8", clear: true }]);
+  // a whole column of 50 000 rows: bands of 20 000 cells (the server's limit for one style op)
+  const col = K.formatOps("Ventes", [{ r0: 1, c0: 2, r1: 50000, c1: 2 }], { style: { italic: true } }).ops;
+  assert.deepEqual(col.map((o) => o.range), ["Ventes!B1:B20000", "Ventes!B20001:B40000", "Ventes!B40001:B50000"]);
+  // more than 20 ops: refused here, never a patch the server would reject
+  assert.equal(K.formatOps("Ventes", [{ r0: 1, c0: 1, r1: 1048576, c1: 2 }], { style: { bold: true } }).error, "tooMany");
+  assert.equal(K.formatOps("Ventes", [], { style: { bold: true } }).error, "empty");
+  // every preset of the bar is a format the server knows (birds/harness/workbook/numfmt.py PRESETS)
+  assert.deepEqual(K.NUMBER_FORMATS.map((f) => f[0]), ["general", "number", "thousands", "euro", "percent", "date"]);
+  assert.equal(K.formatKey('#,##0.00 "€"'), "euro");
+  assert.equal(K.formatKey(undefined), "general");
+  assert.equal(K.formatKey("0.000"), "custom");
+});
+
+test("one decimal more or fewer on Excel's format codes", () => {
+  assert.equal(K.shiftDecimals("#,##0.00", 1), "#,##0.000");
+  assert.equal(K.shiftDecimals("#,##0.00", -1), "#,##0.0");
+  assert.equal(K.shiftDecimals('#,##0.00 "€"', -1), '#,##0.0 "€"');
+  assert.equal(K.shiftDecimals('#,##0.00 "€";-#,##0.00 "€"', 1), '#,##0.000 "€";-#,##0.000 "€"');
+  assert.equal(K.shiftDecimals("[$€-40C] #,##0.0", -1), "[$€-40C] #,##0"); // the « 0 » of the currency tag is not a digit
+  assert.equal(K.shiftDecimals("0%", 1), "0.0%");
+  assert.equal(K.shiftDecimals("0.0%", -1), "0%");
+  assert.equal(K.shiftDecimals("#,##0.##", 1), "#,##0.000");
+  assert.equal(K.shiftDecimals("0", -1), null);
+  assert.equal(K.shiftDecimals("dd/mm/yyyy", 1), null);
+  assert.equal(K.shiftDecimals("@", 1), null);
+  // « Standard »: from the decimals the cell shows
+  assert.equal(K.shiftDecimals("General", 1, 0), "0.0");
+  assert.equal(K.shiftDecimals(undefined, -1, 2), "0.0");
+  assert.equal(K.shiftDecimals("General", -1, 0), null);
+  assert.equal(K.shownDecimals("1 204,50 €"), 2);
+  assert.equal(K.shownDecimals("1,204.5", "en"), 1);
+  assert.equal(K.shownDecimals("1 204"), 0);
+  assert.equal(K.shownDecimals("12 %"), 0);
+});
+
+test("the colours a cell is drawn with read on both themes", () => {
+  assert.deepEqual(K.cellColors({ bg: "#fff2cc" }), { bg: "#FFF2CC", fg: "#16161A", fgDark: null }); // Excel's automatic text
+  assert.deepEqual(K.cellColors({ bg: "#1F4E79" }), { bg: "#1F4E79", fg: "#FFFFFF", fgDark: null });
+  assert.deepEqual(K.cellColors({ bg: "#1F4E79", fg: "#FFF2CC" }), { bg: "#1F4E79", fg: "#FFF2CC", fgDark: null });
+  const blue = K.cellColors({ fg: "#1F4E79" });
+  assert.equal(blue.fg, "#1F4E79"); // the light theme: as written in the file
+  assert.ok(K.contrast(blue.fgDark, "#141418") >= 4.5 && K.contrast("#1F4E79", "#141418") < 3);
+  assert.deepEqual(K.cellColors({ fg: "#FFFFFF" }), { bg: null, fg: "#FFFFFF", fgDark: null });
+  assert.deepEqual(K.cellColors({ fg: "url(x)", bg: "red" }), { bg: null, fg: null, fgDark: null }); // only « #RRGGBB »
+  assert.deepEqual(K.cellColors(null), { bg: null, fg: null, fgDark: null });
+  for (const [hex] of [...K.TEXT_COLORS, ...K.FILL_COLORS]) assert.match(hex, /^#[0-9A-F]{6}$/);
+  for (const lang of ["fr", "en"])
+    for (const [, name] of [...K.TEXT_COLORS, ...K.FILL_COLORS]) assert.ok(K.L(lang).fmt.colors[name], `${lang} ${name}`);
+});
+
+test("the words of the format bar and of the selection exist in both languages", () => {
+  const keys = (o) => Object.keys(o).sort();
+  assert.deepEqual(keys(K.L("fr").fmt), keys(K.L("en").fmt));
+  for (const k of ["askSel", "askAll", "copyMulti", "selAll", "selMax", "selGrip", "openSheet"]) assert.ok(K.L("fr")[k] && K.L("en")[k], k);
+  assert.equal(K.L("fr").openWb, "Ouvrir dans le tableur");
+  assert.equal(K.L("en").openWb, "Open in the spreadsheet");
+  assert.equal(K.fill(K.L("fr").askSel, { range: "B2:D14" }), "Demander à Bird sur B2:D14");
+});

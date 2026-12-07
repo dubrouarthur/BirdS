@@ -57,3 +57,21 @@ export function fileBase(title, fallback = "tableau") {
       .slice(0, 50) || fallback
   );
 }
+
+/** A table of an answer as a file the spreadsheet opens (« Ouvrir dans le tableur »): {name, content}, a CSV with « ; »
+ * (so « 1 234,5 » and « 12,5 % » keep their comma; the server's reader types the columns: numbers stay numbers, « 12 % »
+ * is 0,12 shown as a percentage, dates are dates) and the header row first. Cells are text as shown; a formula-looking
+ * one is quoted, never run. null when the table has no body row. */
+export function workbookFile(title, rows, fallback = "tableau") {
+  const clean = (rows || []).filter((r) => Array.isArray(r) && r.length);
+  if (clean.length < 2) return null;
+  const width = Math.max(...clean.map((r) => r.length));
+  const head = clean[0].map((c, j) => cellText(c) || `${fallback === "table" ? "Column" : "Colonne"} ${j + 1}`);
+  while (head.length < width) head.push(`${fallback === "table" ? "Column" : "Colonne"} ${head.length + 1}`);
+  const body = clean.slice(1).map((r) => {
+    const out = r.map((c) => (typeof c === "number" && Number.isFinite(c) ? String(c).replace(".", ",") : c));
+    while (out.length < width) out.push("");
+    return out;
+  });
+  return { name: `${fileBase(title, fallback)}.csv`, content: toCsv([head, ...body], ";") };
+}

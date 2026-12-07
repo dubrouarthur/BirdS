@@ -5,6 +5,7 @@
 // 50 000 rows. A click on a column or a cell puts a reference in the composer (« colonne CA », « ligne 12 »).
 import { activeMode, h, icon, state, toast } from "./core.js";
 import { composerInsert, fmtValue, renderChart2 } from "./charts2.js";
+import { workbookFile } from "./tablekit.js";
 
 const NS = "http://www.w3.org/2000/svg";
 const ROW_H = 34;
@@ -25,7 +26,7 @@ const WORDS = {
     asked: "Votre question", outliers: "{n} valeurs extrêmes", outliers1: "1 valeur extrême", source: "Source : {name} — analyse calculée par Bird, sans modèle",
     edit: "Modifier le graphique", version: "Version {n}", tableOf: "Tableau complet ({n} lignes)",
     sourceAsked: "Source : {name} — analyse recalculée par Bird sur le fichier",
-    openWb: "Ouvrir comme classeur",
+    openWb: "Ouvrir dans le tableur",
   },
   en: {
     rows: "rows", cols: "columns", complete: "complete", read: "Read by Bird", suggestions: "One-click analyses",
@@ -41,7 +42,7 @@ const WORDS = {
     asked: "Your question", outliers: "{n} outliers", outliers1: "1 outlier", source: "Source: {name} — analysis computed by Bird, no model",
     edit: "Edit the chart", version: "Version {n}", tableOf: "Full table ({n} rows)",
     sourceAsked: "Source: {name} — analysis recomputed by Bird on the file",
-    openWb: "Open as workbook",
+    openWb: "Open in the spreadsheet",
   },
 }; // prettier-ignore
 const L = (lang) => WORDS[lang === "en" ? "en" : "fr"];
@@ -656,11 +657,20 @@ export function renderDataCard(card) {
         complete !== null && h("span", { class: `dk-complete${complete < 95 ? " is-low" : ""}`, text: `${fmtValue(complete, "%", lang)} ${w.complete}` }),
         notes.length ? h("span", { class: "dk-notes", text: notes.join(" · ") }) : null)),
     h("span", { class: "tag c2-tag-ok", text: w.read }),
-    // « Ouvrir comme classeur »: the same file in the workbook module's grid (workbook.js, loaded on first need)
+    // « Ouvrir dans le tableur »: the same file in the workbook module's grid (workbook.js, loaded on first need);
+    // a pasted table whose rows are all in the card opens as a workbook too (app.js keeps it with the conversation)
     card.origin === "attachment" && /\.(xlsx|xlsm|csv|tsv)$/i.test(card.name || "")
       ? h("button", { type: "button", class: "btn btn-quiet dk-open-wb", onclick: () =>
           import("./workbook.js").then((m) => m.openViewer(card.name, { lang })) },
-        icon("make_sheet"), h("span", { text: w.openWb })) : null); // prettier-ignore
+        icon("make_sheet"), h("span", { text: w.openWb }))
+      : card.origin !== "attachment" && card.complete_rows && (card.sample || []).length
+        ? h("button", { type: "button", class: "btn btn-quiet dk-open-wb", onclick: () => {
+            // the typed cells written as a French reader would (the unit of a column of euros or percentages kept)
+            const cell = (v, c) => (typeof v === "number" ? `${String(v).replace(".", ",")}${c?.unit === "%" || c?.unit === "€" ? ` ${c.unit}` : ""}` : (v ?? ""));
+            const rows = card.sample.map((r) => r.map((v, j) => cell(v, card.columns[j])));
+            const file = workbookFile(card.name, [card.columns.map((c) => c.name), ...rows], lang === "en" ? "table" : "tableau");
+            if (file) document.dispatchEvent(new CustomEvent("bird:table-workbook", { detail: file }));
+          } }, icon("make_sheet"), h("span", { text: w.openWb })) : null); // prettier-ignore
 
   const chips = h("ul", { class: "dk-cols", "aria-label": w.cols },
     card.columns.map((c) => h("li", null, h("button", { type: "button", class: `dk-col is-${c.type}`, title: columnTitle(c, lang),

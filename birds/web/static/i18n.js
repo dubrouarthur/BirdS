@@ -4,7 +4,8 @@
 export const STRINGS = {
   fr: {
     "app.title": "Bird — petit modèle, vrais usages",
-    "app.description": "Bird, le petit assistant de travail léger et rapide, conçu en France : mails, présentations, recherche, cartes et graphiques.",
+    "app.description":
+      "Bird, le petit assistant de travail léger et rapide, conçu en France : mails, présentations, recherche, cartes et graphiques.",
     skip: "Aller à la zone de saisie",
     "demo.badge": "démo",
     "demo.note":
@@ -20,7 +21,8 @@ export const STRINGS = {
     "nav.about": "À propos de Bird",
     // « Bird API »: the sidebar entry and the console page's head, in the page itself (api-keys-i18n.js comes later)
     "apikeys.console.title": "Bird API",
-    "apikeys.console.lead": "Bird Documents et le harnais complet de Bird, par API : vos clés, votre consommation, le journal de vos appels et des appels types prêts à copier.",
+    "apikeys.console.lead":
+      "Bird Documents et le harnais complet de Bird, par API : vos clés, votre consommation, le journal de vos appels et des appels types prêts à copier.",
     "apikeys.console.nav": "API",
     "nav.shortcuts": "Raccourcis clavier",
     "nav.back": "Retour à la conversation",
@@ -121,12 +123,16 @@ export const STRINGS = {
     "composer.attach.pasted": "Long texte collé : ajouté comme document joint.",
     "composer.pasted.name": "texte-colle",
     "composer.thinking": "Réflexion",
-    "composer.thinking.hint": "Plus de réflexion pour les demandes complexes, un peu plus d'énergie.",
+    "composer.thinking.hint":
+      "Plus de réflexion pour les demandes complexes, un peu plus d'énergie.",
     "composer.agent": "Agent",
     "composer.agent.aria": "Équipe d'agents",
-    "composer.agent.hint.auto": "Bird mobilise une équipe d'agents quand la demande le justifie.",
-    "composer.agent.hint.on": "Chaque demande est confiée à une équipe d'agents : plus complet, plus long.",
-    "composer.agent.hint.off": "Bird répond toujours seul, sans équipe d'agents.",
+    "composer.agent.hint.auto":
+      "Bird mobilise une équipe d'agents quand la demande le justifie.",
+    "composer.agent.hint.on":
+      "Chaque demande est confiée à une équipe d'agents : plus complet, plus long.",
+    "composer.agent.hint.off":
+      "Bird répond toujours seul, sans équipe d'agents.",
     "composer.agent.auto": "Auto",
     "composer.agent.on": "Activé",
     "composer.agent.off": "Désactivé",
@@ -170,13 +176,16 @@ export const STRINGS = {
     "agent.fallback": "Retour au mode simple",
     "agent.stopped": "Équipe interrompue",
     "agent.energy.union": "temps GPU partagé",
-    "agent.energy.hint": "Énergie estimée sur {s} s de GPU : les appels en parallèle sont comptés une fois. Somme des appels : {sum} s (borne haute).",
+    "agent.energy.hint":
+      "Énergie estimée sur {s} s de GPU : les appels en parallèle sont comptés une fois. Somme des appels : {sum} s (borne haute).",
     "agent.caveats": "{n} point(s) à vérifier",
     "agent.plan.title": "Plan de l'équipe",
-    "agent.plan.declined": "Plan non lancé : une nouvelle demande a été envoyée",
+    "agent.plan.declined":
+      "Plan non lancé : une nouvelle demande a été envoyée",
     "agent.plan.steps": "Étapes du plan",
     "agent.plan.say": "Plan prêt : vérifiez-le, puis lancez l'équipe.",
-    "agent.plan.say.auto": "Plan prêt : l'équipe démarre dans {n} secondes, sauf si vous le modifiez.",
+    "agent.plan.say.auto":
+      "Plan prêt : l'équipe démarre dans {n} secondes, sauf si vous le modifiez.",
     "agent.plan.deliverable": "Livrable",
     "agent.plan.audience": "Public",
     "agent.plan.length": "Longueur",
@@ -242,7 +251,8 @@ export const STRINGS = {
     "agent.note.kind": "Type de consigne",
     "agent.note.value": "Consigne",
     "agent.note.send": "Envoyer",
-    "agent.note.hint": "Appliquée entre deux étapes, sans interrompre l'équipe.",
+    "agent.note.hint":
+      "Appliquée entre deux étapes, sans interrompre l'équipe.",
     "agent.note.pick.exclude_site": "Exclure un site",
     "agent.note.pick.prefer_site": "Privilégier un site",
     "agent.note.pick.audience": "Changer de public",
@@ -267,7 +277,8 @@ export const STRINGS = {
     "agent.note.late": "trop tard pour ce livrable",
     "agent.note.say.applied": "Consigne appliquée par l'équipe",
     "agent.note.say.late": "Consigne arrivée trop tard pour ce livrable",
-    "agent.note.invalid": "Cette consigne n'est pas valide (un site s'écrit par exemple insee.fr).",
+    "agent.note.invalid":
+      "Cette consigne n'est pas valide (un site s'écrit par exemple insee.fr).",
     "agent.stop": "Arrêter",
     "agent.more": "Afficher le détail",
     "agent.less": "Masquer le détail",
@@ -287,20 +298,26 @@ export const STRINGS = {
     "agent.check.origin.request": "Dans votre texte",
     "agent.check.origin.computed": "Calculé par Bird à partir de vos chiffres",
     "agent.check.origin.none": "Source non retrouvée",
-    "agent.check.why.removed": "Aucune page lue ni votre texte ne contient ce chiffre : retiré avant la création du fichier.",
-    "agent.check.why.claim": "La page [{n}] contient le chiffre, mais pas l'essentiel de la phrase : relisez-la.",
-    "agent.check.why.derived": "Chiffre déduit d'autres chiffres lus, il n'est écrit tel quel dans aucune page : vérifiez le calcul.",
-    "agent.check.why.cited": "La page [{n}] citée ne contient pas ce chiffre : vérifiez la source.",
+    "agent.check.why.removed":
+      "Aucune page lue ni votre texte ne contient ce chiffre : retiré avant la création du fichier.",
+    "agent.check.why.claim":
+      "La page [{n}] contient le chiffre, mais pas l'essentiel de la phrase : relisez-la.",
+    "agent.check.why.derived":
+      "Chiffre déduit d'autres chiffres lus, il n'est écrit tel quel dans aucune page : vérifiez le calcul.",
+    "agent.check.why.cited":
+      "La page [{n}] citée ne contient pas ce chiffre : vérifiez la source.",
     "agent.check.verified.one.sr": "vérifié",
     "agent.check.removed.one.sr": "retiré",
     "agent.check.due": "échéance {d}",
     "agent.check.line": "ligne {n} des notes",
     "agent.check.more": "et {n} autres",
     "agent.check.more.one": "et 1 autre",
-    "agent.check.foot": "Contrôle fait par le code de Bird, sans modèle : chaque chiffre est cherché dans les pages lues et dans votre texte.",
+    "agent.check.foot":
+      "Contrôle fait par le code de Bird, sans modèle : chaque chiffre est cherché dans les pages lues et dans votre texte.",
     "agent.resume": "Reprendre la tâche",
     "agent.simple": "Répondre en mode simple",
-    "agent.resume.hint": "L'équipe avait fini ses recherches : elle reprend à la rédaction.",
+    "agent.resume.hint":
+      "L'équipe avait fini ses recherches : elle reprend à la rédaction.",
     "agent.notify.title": "Bird : livrable prêt",
     "agent.notify.body": "L'équipe a terminé : {t}",
     "agent.notify.ask": "M'avertir à la fin",
@@ -317,7 +334,8 @@ export const STRINGS = {
     "composer.count": "{chars} caractères, environ {tokens} jetons",
     "composer.count.long":
       "Message long : plus de jetons lus, donc plus d'énergie.",
-    "composer.caution": "Bird montre ses sources et ses étapes : vérifiez les points importants.",
+    "composer.caution":
+      "Bird montre ses sources et ses étapes : vérifiez les points importants.",
     "legal.privacy": "Confidentialité",
     "legal.terms": "Conditions d’utilisation",
     "composer.caution.short": "Bird cite ses sources : vérifiez l'essentiel.",
@@ -358,7 +376,8 @@ export const STRINGS = {
     "toast.deleted": "Conversation supprimée",
     "toast.cleared": "Données effacées",
     "toast.saved": "Réglages enregistrés",
-    "lazy.failed": "Une partie de Bird n'a pas pu se charger (hors ligne, ou une nouvelle version est en ligne).",
+    "lazy.failed":
+      "Une partie de Bird n'a pas pu se charger (hors ligne, ou une nouvelle version est en ligne).",
     "lazy.reload": "Recharger",
     "toast.feedback": "Avis noté dans ce navigateur",
     "toast.offline": "Hors ligne : Bird a besoin du réseau pour répondre.",
@@ -368,13 +387,16 @@ export const STRINGS = {
     "live.thinking": "Bird réfléchit…",
     "live.writing": "Bird écrit…",
     "live.checking": "Bird relit sa réponse et la complète…",
-    "live.checking.search": "Il manque des éléments : Bird poursuit la recherche…",
-    "live.checking.sub": "Le premier jet reste affiché. La réponse complète le remplace dès qu'elle est prête.",
+    "live.checking.search":
+      "Il manque des éléments : Bird poursuit la recherche…",
+    "live.checking.sub":
+      "Le premier jet reste affiché. La réponse complète le remplace dès qu'elle est prête.",
     "live.checking.missing": "À compléter : {items}",
     "live.draft": "Premier jet · Bird le complète avant de vous répondre",
     "live.starting": "Bird prépare sa réponse…",
     "live.waking": "Bird se réveille…",
-    "live.waking.sub": "Après une pause, le modèle se remet en route. Votre message partira tout seul dès qu'il sera prêt.",
+    "live.waking.sub":
+      "Après une pause, le modèle se remet en route. Votre message partira tout seul dès qu'il sera prêt.",
     "live.web_search": "Bird cherche sur le web",
     "live.read_page": "Bird lit la page",
     "live.read_file": "Bird lit le document",
@@ -387,6 +409,41 @@ export const STRINGS = {
     "live.sent": "Message envoyé. Bird travaille.",
     "live.answer": "Réponse de Bird reçue.",
     "live.confirm": "Bird demande votre autorisation.",
+    // the one activity line while Bird works (activity-data.js, docs/UX.md « Pendant que Bird travaille »)
+    "act.thinking": "Réflexion",
+    "act.search": "Recherche : {what}",
+    "act.search.bare": "Recherche sur le web",
+    "act.search.more": "Recherche complémentaire : {what}",
+    "act.search.more.bare": "Recherche complémentaire",
+    "act.read": "Lecture : {what}",
+    "act.read.bare": "Lecture de la page",
+    "act.read.many": "Lecture de {n} pages",
+    "act.review": "Relecture de la réponse",
+    "act.review.search": "Relecture de la réponse : Bird cherche ce qui manque",
+    "act.review.after": "Bird complète sa réponse",
+    "act.nth.search": "{n}ᵉ recherche",
+    "act.slow.think":
+      "Bird y réfléchit toujours : une demande riche prend un peu plus de temps.",
+    "act.slow.tool":
+      "Toujours en cours : Bird attend ce résultat avant de répondre.",
+    "act.slow.review":
+      "Bird termine sa relecture : la réponse complète arrive.",
+    "act.slower":
+      "Toujours en cours. Le bouton Arrêter reste disponible à tout moment.",
+    "act.sum.thought": "A réfléchi {time}",
+    "act.sum.search.one": "1 recherche",
+    "act.sum.search.many": "{n} recherches",
+    "act.sum.read.one": "1 page lue",
+    "act.sum.read.many": "{n} pages lues",
+    "act.sum.source.one": "1 source",
+    "act.sum.source.many": "{n} sources",
+    "act.sum.failed.one": "1 étape sans résultat",
+    "act.sum.failed.many": "{n} étapes sans résultat",
+    "act.quiet": "{tool} : non retenu pour cette demande",
+    "act.quiet.many": "{tool} : non retenu pour cette demande ({n} essais)",
+    "act.tries": "Les recherches de Bird",
+    "act.pages": "Les pages lues",
+    "plan.count.short": "{done} / {total}",
     "steps.title": "Ce que Bird a fait",
     "steps.count.one": "1 étape",
     "steps.count.many": "{n} étapes",
@@ -397,7 +454,7 @@ export const STRINGS = {
     "steps.result": "Aperçu du résultat",
     "status.running": "en cours",
     "status.done": "terminé",
-    "status.error": "échec",
+    "status.error": "sans résultat",
     "status.empty": "rien trouvé",
     "status.denied": "refusé",
     "status.awaiting": "attend votre accord",
@@ -406,7 +463,8 @@ export const STRINGS = {
     "steps.ignored": "Phrase ignorée",
     "steps.ignored.from": "Phrase ignorée, trouvée sur {host}",
     "confirm.refine": "Refuser et préciser…",
-    "confirm.refine.hint": "Refuse cette action et garde votre message pour dire ce qu'il faut changer",
+    "confirm.refine.hint":
+      "Refuse cette action et garde votre message pour dire ce qu'il faut changer",
     "confirm.refine.next": "Action refusée. Écrivez ce qu'il faut changer.",
     "composer.send.pending.see": "Voir la demande",
     "tool.web_search": "Recherche web",
@@ -431,7 +489,8 @@ export const STRINGS = {
       "{title}, {type}, {n} valeurs, {s} séries. Flèches pour parcourir.",
     "chart.max": "Maximum {label} : {value}",
     "chart.min": "Minimum {label} : {value}",
-    "chart.series.range": "{name} : plus bas {min} ({minLabel}), plus haut {max} ({maxLabel})",
+    "chart.series.range":
+      "{name} : plus bas {min} ({minLabel}), plus haut {max} ({maxLabel})",
     "chart.trend": "{name} : {first} {firstLabel} → {last} {lastLabel} {peak}",
     "chart.when.in": "en {x}",
     "chart.when.on": "le {x}",
@@ -508,10 +567,12 @@ export const STRINGS = {
     "email.open": "Ouvrir dans ma messagerie",
     // impersonal: the same card under « tu » and « vous » (owner's report 04/12/2026: « Vous relisez » under a
     // conversation in « tu »)
-    "email.notsent": "Rien n'est envoyé par Bird : relecture, puis envoi depuis la messagerie.",
+    "email.notsent":
+      "Rien n'est envoyé par Bird : relecture, puis envoi depuis la messagerie.",
     "email.sign": "Signature",
     "email.sign.ph": "Prénom et nom",
-    "email.sign.aria": "Signature du mail, ajoutée au texte copié et au mail ouvert",
+    "email.sign.aria":
+      "Signature du mail, ajoutée au texte copié et au mail ouvert",
     "email.version": "Version {n}",
     "email.versions": "Versions précédentes ({n})",
     "confirm.title": "Bird demande votre accord",
@@ -544,8 +605,10 @@ export const STRINGS = {
     "meter.thinking.on": "avec réflexion",
     "meter.thinking.off": "sans réflexion",
     "meter.detail": "D'où viennent ces chiffres",
-    "meter.memo": "Réponse déjà calculée aujourd'hui pour une question identique : 0 Wh de GPU.",
-    "meter.memo.saved": "Réponse déjà calculée aujourd'hui pour une question identique : 0 Wh de GPU (≈ {wh} évités).",
+    "meter.memo":
+      "Réponse déjà calculée aujourd'hui pour une question identique : 0 Wh de GPU.",
+    "meter.memo.saved":
+      "Réponse déjà calculée aujourd'hui pour une question identique : 0 Wh de GPU (≈ {wh} évités).",
     "meter.open": "Voir toute l'empreinte",
     "row.prompt": "Jetons lus",
     "row.completion": "Jetons écrits",
@@ -660,7 +723,8 @@ export const STRINGS = {
       "Ces totaux vivent dans ce navigateur. Rien n'est envoyé ailleurs, rien n'est stocké côté serveur.",
     "fp.reset": "Remettre l'historique d'empreinte à zéro",
     "fp.reset.title": "Remettre l'empreinte à zéro ?",
-    "fp.reset.confirm": "Sera perdu : l'historique d'empreinte de ce navigateur (énergie, émissions, réponses comptées). Vos conversations restent.",
+    "fp.reset.confirm":
+      "Sera perdu : l'historique d'empreinte de ce navigateur (énergie, émissions, réponses comptées). Vos conversations restent.",
     "fp.reset.ok": "Effacer l'historique",
     "set.title": "Réglages",
     "set.general": "Général",
@@ -684,16 +748,15 @@ export const STRINGS = {
     "set.mode.server.asleep": "En maintenance",
     "set.mode.server.off": "Aucun modèle n'est configuré sur ce serveur.",
     "set.mode.user": "Mon propre serveur (avancé)",
-    "set.endpoint.choose": "Choisissez « Mon propre serveur » pour saisir l'adresse et le jeton de votre propre serveur.",
-    "set.mode.user.hint":
-      "Votre propre serveur de modèle (adresse autorisée).",
+    "set.endpoint.choose":
+      "Choisissez « Mon propre serveur » pour saisir l'adresse et le jeton de votre propre serveur.",
+    "set.mode.user.hint": "Votre propre serveur de modèle (adresse autorisée).",
     "set.mode.user.off": "Désactivé sur cette instance par l'administrateur.",
     "set.endpoint.url": "Adresse du serveur",
     "set.endpoint.url.hint":
       "L'adresse https de votre serveur compatible OpenAI, avec ou sans /v1 (hôte autorisé par l'administrateur).",
     "set.endpoint.token": "Jeton d'accès",
-    "set.endpoint.token.hint":
-      "Le jeton autorisé à appeler votre serveur.",
+    "set.endpoint.token.hint": "Le jeton autorisé à appeler votre serveur.",
     "set.endpoint.show": "Afficher",
     "set.endpoint.hide": "Masquer",
     "set.endpoint.model": "Nom du modèle",
@@ -727,22 +790,28 @@ export const STRINGS = {
     "set.save": "Utiliser ce serveur",
     "about.title": "À propos de Bird",
     "about.site": "Découvrir Bird Models ↗",
-    "about.tagline": "Bird S 4B : S pour small, 4B pour quatre milliards de paramètres. Petit par la taille, complet par les usages.",
+    "about.tagline":
+      "Bird S 4B : S pour small, 4B pour quatre milliards de paramètres. Petit par la taille, complet par les usages.",
     "about.what": "Ce qu'il fait pour vous",
-    "about.what.p": "Un assistant de travail en français et en anglais : mails, comptes rendus, présentations .pptx, recherche web sourcée, cartes, graphiques, météo. Il livre des fichiers prêts à l'emploi et montre ses sources.",
+    "about.what.p":
+      "Un assistant de travail en français et en anglais : mails, comptes rendus, présentations .pptx, recherche web sourcée, cartes, graphiques, météo. Il livre des fichiers prêts à l'emploi et montre ses sources.",
     "about.deal": "Pourquoi petit",
     "about.where": "Installez-le où vous voulez",
-    "about.where.p": "Un modèle léger se déplace facilement : Bird s'installe chez vous ou dans le centre de données de votre choix, sur des sources d'énergie variées, au plus près d'une énergie propre.",
+    "about.where.p":
+      "Un modèle léger se déplace facilement : Bird s'installe chez vous ou dans le centre de données de votre choix, sur des sources d'énergie variées, au plus près d'une énergie propre.",
     "about.energy": "Énergie",
-    "about.energy.lead": "Bird, c'est une philosophie tournée autour de l'énergie : rapprocher les besoins de l'énergie disponible. Une technologie qui se voit changer le monde se doit d'être adaptée aux ressources.",
+    "about.energy.lead":
+      "Bird, c'est une philosophie tournée autour de l'énergie : rapprocher les besoins de l'énergie disponible. Une technologie qui se voit changer le monde se doit d'être adaptée aux ressources.",
     "about.energy.scale":
       "Passer l'IA à l'échelle dans les entreprises avec une technologie qui ne suit pas les évolutions de la consommation d'énergie est un non-sens au regard de nos objectifs carbone. Pour que l'IA soit utile à tous, il faut aussi rester pragmatique sur notre capacité à accueillir une nouvelle source de consommation d'énergie dans notre monde.",
     "about.energy.ambition":
       "Bird porte l'ambition d'investir parallèlement dans l'infrastructure, et avant tout dans l'infrastructure énergétique, pour produire une énergie renouvelable, pas seulement décarbonée, destinée aux centres de données. Léger, Bird s'installe déjà là où l'énergie est disponible.",
     "about.energy.more": "Notre philosophie de l'énergie ↗",
-    "about.deal.p": "Nous créons de tout petits modèles, performants et sobres, plutôt que toujours plus gros. Avec 4 milliards de paramètres, Bird demande une fraction du calcul des géants à chaque mot : des réponses vives, une empreinte légère.",
+    "about.deal.p":
+      "Nous créons de tout petits modèles, performants et sobres, plutôt que toujours plus gros. Avec 4 milliards de paramètres, Bird demande une fraction du calcul des géants à chaque mot : des réponses vives, une empreinte légère.",
     "about.built": "Conçu en France",
-    "about.built.p": "Bird est conçu et spécialisé par Bird Models, en France, pour le travail de bureau. Cette interface n'utilise aucune police distante, aucun traceur, aucun service tiers.",
+    "about.built.p":
+      "Bird est conçu et spécialisé par Bird Models, en France, pour le travail de bureau. Cette interface n'utilise aucune police distante, aucun traceur, aucun service tiers.",
     "about.data": "Où vont vos données",
     "about.data.browser":
       "Restent dans ce navigateur : vos conversations, vos réglages, votre jeton d'accès éventuel, votre historique d'empreinte et vos avis (pouces).",
@@ -755,7 +824,8 @@ export const STRINGS = {
       "Chaque réponse affiche ce qu'elle a coûté. Un chiffre est mesuré, estimé (et étiqueté), ou indisponible : jamais inventé.",
     "about.current": "Modèle actuel : {model} ({mode}).",
     "welcome.start": "Commencer",
-    "welcome.credo": "Bird, c'est d'abord la légèreté, et la liberté d'installer nos modèles où vous voulez.",
+    "welcome.credo":
+      "Bird, c'est d'abord la légèreté, et la liberté d'installer nos modèles où vous voulez.",
     "welcome.values": "Nos principes",
     "welcome.more": "En savoir plus",
     "welcome.lang": "Langue / Language",
@@ -772,7 +842,8 @@ export const STRINGS = {
     "code.less": "Réduire",
     "code.check.ok": "Syntaxe Python valide",
     "code.check.json": "Syntaxe JSON valide",
-    "code.check.title": "Syntaxe analysée sans exécuter le code : ni la logique ni le résultat ne sont vérifiés.",
+    "code.check.title":
+      "Syntaxe analysée sans exécuter le code : ni la logique ni le résultat ne sont vérifiés.",
     "code.check.err": "Syntaxe à vérifier, ligne {line}",
     "code.check.excerpt": "Extrait",
     "code.copy.formula": "Copier la formule",
@@ -808,7 +879,8 @@ export const STRINGS = {
       "La connexion s'est interrompue avant la fin de la réponse.",
     "error.health": "Le serveur ne répond pas. Vérifiez qu'il est lancé.",
     "error.waking.title": "Bird met un peu plus de temps à se réveiller",
-    "error.waking": "Le modèle redémarre encore après sa pause. Votre message est conservé : il repartira tel quel.",
+    "error.waking":
+      "Le modèle redémarre encore après sa pause. Votre message est conservé : il repartira tel quel.",
     "error.down.title": "Bird est momentanément indisponible",
     "error.down":
       "Le modèle ne répond pas pour le moment. Réessayez dans quelques minutes : votre conversation est conservée.",
@@ -818,7 +890,8 @@ export const STRINGS = {
     "error.toolong":
       "La conversation est trop longue pour ce serveur. Commencez-en une nouvelle.",
     "error.settings": "Ouvrir les réglages",
-    "error.internal": "Un souci de notre côté. Votre message est conservé : réessayez.",
+    "error.internal":
+      "Un souci de notre côté. Votre message est conservé : réessayez.",
     "error.unavailable":
       "Le serveur du modèle ne répond pas pour l'instant (il se réveille peut-être). Réessayez dans un instant.",
     "error.details": "Détails techniques",
@@ -833,8 +906,10 @@ export const STRINGS = {
     "att.photo": "Ajouter une photo",
     "att.photo.take": "Prendre une photo",
     "att.photo.pick": "Choisir une image",
-    "att.photo.note": "L'image est réduite ici, puis envoyée au modèle pour ce message seulement. Elle n'est pas conservée.",
-    "att.drop": "Déposez ici : images (PNG, JPEG, WebP), PDF, Word, Excel, PowerPoint, texte",
+    "att.photo.note":
+      "L'image est réduite ici, puis envoyée au modèle pour ce message seulement. Elle n'est pas conservée.",
+    "att.drop":
+      "Déposez ici : images (PNG, JPEG, WebP), PDF, Word, Excel, PowerPoint, texte",
     "att.drop.page": "Déposez vos fichiers ici",
     "att.tray": "Pièces jointes",
     "att.gallery": "Images envoyées",
@@ -848,22 +923,29 @@ export const STRINGS = {
     "att.excerpt": "Voir le contenu extrait",
     "att.send.one": "Envoyer avec 1 pièce jointe",
     "att.send.many": "Envoyer avec {n} pièces jointes",
-    "att.note.images": "Les images sont réduites dans votre navigateur et envoyées au serveur du modèle avec ce message, puis oubliées.",
+    "att.note.images":
+      "Les images sont réduites dans votre navigateur et envoyées au serveur du modèle avec ce message, puis oubliées.",
     "att.img.toomany": "{max} images au plus par message.",
     "att.img.skipped": "{n} images ignorées : {max} au plus par message.",
     "att.img.skipped1": "1 image ignorée : {max} au plus par message.",
-    "att.img.small": "trop petite pour être lue : au moins {px} pixels (par ex. {w} × {h})",
+    "att.img.small":
+      "trop petite pour être lue : au moins {px} pixels (par ex. {w} × {h})",
     "att.img.side": "trop petite pour être lue : au moins {side} px de côté",
-    "att.img.heic": "format HEIC illisible ici : choisissez JPEG (« Le plus compatible ») ou une capture",
+    "att.img.heic":
+      "format HEIC illisible ici : choisissez JPEG (« Le plus compatible ») ou une capture",
     "att.img.unreadable": "image illisible",
-    "att.img.unsupported": "Images indisponibles : le modèle de ce déploiement ne les lit pas (route /v1/chat/completions absente). « Tester la connexion » le vérifie pour votre endpoint.",
+    "att.img.unsupported":
+      "Images indisponibles : le modèle de ce déploiement ne les lit pas (route /v1/chat/completions absente). « Tester la connexion » le vérifie pour votre endpoint.",
     "att.img.notkept": "Image envoyée (non conservée)",
     "att.img.open": "Agrandir {name}",
     "att.img.note": "Image jointe",
-    "att.img.default": "Que montre cette image ? Relève les informations utiles.",
+    "att.img.default":
+      "Que montre cette image ? Relève les informations utiles.",
     "att.doc.toolarge": "{name} dépasse 2 Mo.",
-    "att.sheet.toolarge": "{name} : fichier trop volumineux, jusqu'à 2 Mo en ligne.",
-    "att.doc.type": "{name} : format non pris en charge (texte, CSV, Markdown, PDF, Word, Excel, PowerPoint ou image).",
+    "att.sheet.toolarge":
+      "{name} : fichier trop volumineux, jusqu'à 2 Mo en ligne.",
+    "att.doc.type":
+      "{name} : format non pris en charge (texte, CSV, Markdown, PDF, Word, Excel, PowerPoint ou image).",
     "att.doc.lost": "à joindre de nouveau (non conservé)",
     "att.doc.inconv": "dans la conversation",
     "att.has.doc": "Contient des pièces jointes",
@@ -875,21 +957,28 @@ export const STRINGS = {
     "title.maintenance": "Bird revient bientôt…",
     "meter.wake": "dont {s} de réveil",
     "live.slow": "Bird y travaille toujours…",
-    "live.slower": "Bird y travaille toujours. Vous pouvez l'arrêter à tout moment.",
+    "live.slower":
+      "Bird y travaille toujours. Vous pouvez l'arrêter à tout moment.",
     "live.search.via": "Recherche : {label}",
     "live.read_image": "Bird lit l'image",
-    "live.read_image.sub": "Lecture de l'image par le modèle, avant de répondre.",
+    "live.read_image.sub":
+      "Lecture de l'image par le modèle, avant de répondre.",
     "tool.read_image": "Lecture de l'image",
     "steps.via": "Résultats fournis par {label}",
-    "steps.fallback": "Recherche web ({from}) indisponible pour le moment : réponse à partir de {label}",
+    "steps.fallback":
+      "Recherche web ({from}) indisponible pour le moment : réponse à partir de {label}",
     "steps.trail": "Moteurs interrogés : {trail}",
-    "steps.repaired": "Arguments remis en forme automatiquement ({n}) avant vérification.",
+    "steps.repaired":
+      "Arguments remis en forme automatiquement ({n}) avant vérification.",
     "retry.step": "Créer le fichier",
     "retry.title": "Le fichier n'a pas été créé",
-    "retry.text": "L'étape « {tool} » a échoué. Bird peut la refaire avec le même contenu, sans relancer le modèle.",
+    "retry.text":
+      "L'étape « {tool} » a échoué. Bird peut la refaire avec le même contenu, sans relancer le modèle.",
     "retry.done": "Fichier créé.",
-    "retry.failed": "Le fichier n'a pas pu être créé. Bird peut le refaire à partir de la conversation.",
-    "retry.again": "L'étape « {tool} » n'a pas abouti. Bird peut refaire le fichier à partir de la conversation.",
+    "retry.failed":
+      "Le fichier n'a pas pu être créé. Bird peut le refaire à partir de la conversation.",
+    "retry.again":
+      "L'étape « {tool} » n'a pas abouti. Bird peut refaire le fichier à partir de la conversation.",
     "retry.ask": "Refaire avec Bird",
     "retry.ask.prompt": "Refais le fichier demandé, avec le même contenu.",
     "act.export.docx": ".docx",
@@ -941,68 +1030,94 @@ export const STRINGS = {
     "editor.working": "Génération…",
     "editor.done": "Fichier mis à jour",
     "editor.failed": "La mise à jour a échoué : {error}",
-    "editor.nofile": "Les images de la version précédente ne sont plus disponibles ici : le fichier sera refait sans elles.",
-    "editor.badimage": "Cette image ne peut pas être ajoutée (PNG, JPEG ou WebP).",
+    "editor.nofile":
+      "Les images de la version précédente ne sont plus disponibles ici : le fichier sera refait sans elles.",
+    "editor.badimage":
+      "Cette image ne peut pas être ajoutée (PNG, JPEG ou WebP).",
     "editor.credit": "Crédit : {credit}",
     "files.deck.close": "Fermer",
     "files.deck.rotate": "Tournez l'appareil pour agrandir la diapositive",
     "files.doc.all": "Voir tout",
     "files.doc.less": "Réduire",
-    "files.doc.more": "L'aperçu s'arrête ici : {n} autres blocs sont dans le fichier. Téléchargez-le pour tout lire.",
+    "files.doc.more":
+      "L'aperçu s'arrête ici : {n} autres blocs sont dans le fichier. Téléchargez-le pour tout lire.",
     "files.deck.more": "+{n} diapositives dans le fichier",
-    "files.deck.more.hint": "L'aperçu s'arrête ici. Téléchargez le fichier pour voir la suite.",
+    "files.deck.more.hint":
+      "L'aperçu s'arrête ici. Téléchargez le fichier pour voir la suite.",
     "meter.energy.upper": "GPU pendant la génération, borne haute",
     "meter.energy.tokens": "estimé d'après les jetons",
-    "why.energy.tokens": "Estimation, pas une mesure : {out} jetons écrits × {whout} Wh pour 1 000, plus {in} jetons lus × {whin} Wh pour 1 000{cached}. Écrire un jeton coûte environ 17 fois plus que le lire. Valeurs tirées de mesures publiées sur des serveurs d'inférence, ramenées à un modèle de 4 milliards de paramètres sur une carte graphique, en supposant que la carte sert une dizaine de requêtes à la fois (non mesuré){scope}.{range}",
-    "why.energy.tokens.cached": " ({n} jetons déjà en cache, non comptés : ils ne sont pas recalculés)",
-    "why.energy.tokens.scope": ", pour tout le service : GPU × {k} (machine hôte, capacité au repos, refroidissement), le périmètre de la référence publiée",
-    "why.energy.tokens.range": " Fourchette, au même périmètre que l'estimation : {low} sur un serveur bien chargé, {high} si votre requête occupait seule la carte à pleine puissance. Un serveur peu sollicité, qui ne sert qu'une requête à la fois, est plus proche de la valeur haute.",
+    "why.energy.tokens":
+      "Estimation, pas une mesure : {out} jetons écrits × {whout} Wh pour 1 000, plus {in} jetons lus × {whin} Wh pour 1 000{cached}. Écrire un jeton coûte environ 17 fois plus que le lire. Valeurs tirées de mesures publiées sur des serveurs d'inférence, ramenées à un modèle de 4 milliards de paramètres sur une carte graphique, en supposant que la carte sert une dizaine de requêtes à la fois (non mesuré){scope}.{range}",
+    "why.energy.tokens.cached":
+      " ({n} jetons déjà en cache, non comptés : ils ne sont pas recalculés)",
+    "why.energy.tokens.scope":
+      ", pour tout le service : GPU × {k} (machine hôte, capacité au repos, refroidissement), le périmètre de la référence publiée",
+    "why.energy.tokens.range":
+      " Fourchette, au même périmètre que l'estimation : {low} sur un serveur bien chargé, {high} si votre requête occupait seule la carte à pleine puissance. Un serveur peu sollicité, qui ne sert qu'une requête à la fois, est plus proche de la valeur haute.",
     "why.energy.sources": "Sources :",
     "row.first": "Premier mot",
-    "why.first": "Temps entre l'envoi au modèle et son premier jeton (mesuré par le serveur Bird).",
-    "why.energy.power": "Estimation, borne haute : puissance nominale de la carte graphique × {s} s pendant lesquelles le modèle générait pour vous (PUE {pue}, soit GPU seul si 1). La carte tourne rarement à pleine puissance et peut servir plusieurs requêtes à la fois : pendant la génération, la consommation réelle est en dessous (hors veille, réveil et reste de la machine).",
+    "why.first":
+      "Temps entre l'envoi au modèle et son premier jeton (mesuré par le serveur Bird).",
+    "why.energy.power":
+      "Estimation, borne haute : puissance nominale de la carte graphique × {s} s pendant lesquelles le modèle générait pour vous (PUE {pue}, soit GPU seul si 1). La carte tourne rarement à pleine puissance et peut servir plusieurs requêtes à la fois : pendant la génération, la consommation réelle est en dessous (hors veille, réveil et reste de la machine).",
     "tools.title": "Outils disponibles",
-    "tools.lead": "Ce que Bird peut faire sur ce déploiement. Les outils éteints ne sont pas proposés au modèle.",
-    "tools.demo": "En démo, les réponses sont écrites à l'avance ; voici les outils du vrai modèle sur ce déploiement.",
+    "tools.lead":
+      "Ce que Bird peut faire sur ce déploiement. Les outils éteints ne sont pas proposés au modèle.",
+    "tools.demo":
+      "En démo, les réponses sont écrites à l'avance ; voici les outils du vrai modèle sur ce déploiement.",
     "tools.on": "actif",
     "tools.off": "éteint",
     "tools.attach": "avec un fichier",
-    "tools.fallback": "Si {label} ne répond pas (quota, clé refusée), Bird bascule sur {fallback}.",
+    "tools.fallback":
+      "Si {label} ne répond pas (quota, clé refusée), Bird bascule sur {fallback}.",
     "mode.switched": "Bird répond avec le vrai modèle (Bird S 4B).",
     "save.title": "Ce que Bird économise",
     "save.compute.title": "Calcul par jeton",
-    "save.compute.label": "Calcul théorique par jeton, à conditions de service égales (≈ 2 × paramètres actifs).",
+    "save.compute.label":
+      "Calcul théorique par jeton, à conditions de service égales (≈ 2 × paramètres actifs).",
     "save.bird": "Bird ({b} Md)",
     "save.times": "{x} × plus",
-    "save.compute.here": "Pour les {n} jetons de cette période : ≈ {bird} avec Bird, contre ≈ {big} pour un {label}.",
+    "save.compute.here":
+      "Pour les {n} jetons de cette période : ≈ {bird} avec Bird, contre ≈ {big} pour un {label}.",
     "save.energy.title": "Énergie par réponse",
     "save.energy.bird": "Bird ici (moyenne, {kind}, sur {k} réponses sur {n})",
     "save.energy.kind.measured": "mesuré",
     "save.energy.kind.upper": "estimation, borne haute",
     "save.energy.kind.estimated": "estimé",
     "save.energy.kind.tokens": "estimé d'après les jetons",
-    "save.energy.less": "Sur ces réponses, Bird reste environ {x} fois sous la référence publiée (une estimation face à une mesure : voir la note ci-dessous).",
-    "save.energy.more": "Sur ces réponses, Bird dépasse la référence d'environ {x} fois : voir la note ci-dessous.",
+    "save.energy.less":
+      "Sur ces réponses, Bird reste environ {x} fois sous la référence publiée (une estimation face à une mesure : voir la note ci-dessous).",
+    "save.energy.more":
+      "Sur ces réponses, Bird dépasse la référence d'environ {x} fois : voir la note ci-dessous.",
     "save.energy.none": "Pas encore d'estimation d'énergie pour cette période.",
-    "save.energy.unset": "Comparaison d'énergie masquée : aucune référence sourcée n'est configurée (BIRD_REFERENCE_*).",
-    "save.energy.scope": "Périmètres différents : la référence compte tout le service (puces, machines au repos, refroidissement) ; Bird compte le GPU seul.",
-    "save.energy.scope.max": "Périmètres différents : la référence compte tout le service (puces, machines au repos, refroidissement) ; Bird compte le GPU seul, à puissance maximale.",
-    "save.energy.scope.tokens": "Périmètre comparable : la référence est mesurée sur tout le service ; l'estimation de Bird part du GPU et le multiplie par {k}, le rapport entre service complet et GPU que Google a mesuré sur son propre parc, bien chargé (machine hôte, capacité au repos, refroidissement). Le temps de veille et les réveils de ce serveur dédié ne sont pas comptés. Bird reste une estimation d'après les jetons, la référence une mesure.",
+    "save.energy.unset":
+      "Comparaison d'énergie masquée : aucune référence sourcée n'est configurée (BIRD_REFERENCE_*).",
+    "save.energy.scope":
+      "Périmètres différents : la référence compte tout le service (puces, machines au repos, refroidissement) ; Bird compte le GPU seul.",
+    "save.energy.scope.max":
+      "Périmètres différents : la référence compte tout le service (puces, machines au repos, refroidissement) ; Bird compte le GPU seul, à puissance maximale.",
+    "save.energy.scope.tokens":
+      "Périmètre comparable : la référence est mesurée sur tout le service ; l'estimation de Bird part du GPU et le multiplie par {k}, le rapport entre service complet et GPU que Google a mesuré sur son propre parc, bien chargé (machine hôte, capacité au repos, refroidissement). Le temps de veille et les réveils de ce serveur dédié ne sont pas comptés. Bird reste une estimation d'après les jetons, la référence une mesure.",
     "save.source": "Source de la référence",
-    "save.candid": "Moins de calcul par mot, mise en veille quand personne ne s'en sert, réponses courtes et précises : chaque réponse de Bird reste légère.",
+    "save.candid":
+      "Moins de calcul par mot, mise en veille quand personne ne s'en sert, réponses courtes et précises : chaque réponse de Bird reste légère.",
     "save.levers": "Les leviers, mesurés ici",
     "save.lever.small": "Petit modèle.",
-    "save.lever.small.p": "{b} milliards de paramètres, tous actifs : peu de calcul par jeton.",
+    "save.lever.small.p":
+      "{b} milliards de paramètres, tous actifs : peu de calcul par jeton.",
     "save.lever.zero": "Mise en veille.",
-    "save.lever.zero.p": "Le serveur du modèle se met en veille : le GPU s'arrête après un délai sans requête (au prix d'un réveil lent).",
+    "save.lever.zero.p":
+      "Le serveur du modèle se met en veille : le GPU s'arrête après un délai sans requête (au prix d'un réveil lent).",
     "save.lever.short": "Réponses courtes.",
-    "save.lever.short.p": "{n} jetons écrits en moyenne par réponse sans réflexion.",
+    "save.lever.short.p":
+      "{n} jetons écrits en moyenne par réponse sans réflexion.",
     "save.lever.short.none": "Pas encore de réponse sans réflexion ici.",
     "save.lever.think": "La réflexion, et ce qu’elle coûte.",
-    "save.lever.think.p": "{on} jetons écrits en moyenne avec réflexion, contre {off} sans ({ratio}, réponses sans outil).",
+    "save.lever.think.p":
+      "{on} jetons écrits en moyenne avec réflexion, contre {off} sans ({ratio}, réponses sans outil).",
     "save.lever.think.none": "Coupez-la sur une question pour comparer ici.",
     "welcome.france": "Conçu en France",
-  
+
     // widgets (birds/web/static/widgets.js)
     "widget.source": "Source",
     "widget.openOsm": "Ouvrir dans OpenStreetMap",
@@ -1078,8 +1193,10 @@ export const STRINGS = {
     "company.netIncome": "Résultat net {year}",
     "company.active": "Active",
     "company.closed": "Cessée le {date}",
-    "company.naturalPerson": "Entrepreneur individuel : ni adresse, ni carte, ni chiffres ne sont affichés (personne physique).",
-    "company.nonPublic": "Informations non diffusibles : l'entreprise a demandé que ses données ne soient pas publiées.",
+    "company.naturalPerson":
+      "Entrepreneur individuel : ni adresse, ni carte, ni chiffres ne sont affichés (personne physique).",
+    "company.nonPublic":
+      "Informations non diffusibles : l'entreprise a demandé que ses données ne soient pas publiées.",
     "company.pick": "Plusieurs entreprises portent ce nom\u00a0:",
     "company.official": "Fiche officielle",
     "company.directors": "Dirigeants",
@@ -1096,7 +1213,8 @@ export const STRINGS = {
     "fx.title": "Conversion",
     "fx.amount": "Montant",
     "fx.swap": "Inverser",
-    "fx.reference": "Taux de référence BCE du {date}, indicatif — pas un cours de marché en temps réel",
+    "fx.reference":
+      "Taux de référence BCE du {date}, indicatif — pas un cours de marché en temps réel",
     "fx.short": "taux de référence BCE du {date}",
     "weather.title": "Météo · prévision",
     "weather.forecast": "Prévision",
@@ -1116,7 +1234,8 @@ export const STRINGS = {
     "weather.rainMm": "pluie (mm)",
     "weather.days": "{n} jours",
     "weather.tileUnit": "max · min · pluie en mm",
-    "weather.stripAlt": "Prévision heure par heure : la température en courbe, la pluie en barres",
+    "weather.stripAlt":
+      "Prévision heure par heure : la température en courbe, la pluie en barres",
     "weather.stripRainAt": "{mm} à {at}",
     "weather.tileAria": "{day} : {max} / {min}, {rain}",
     "weather.ask.day": "Météo à {place} {day}",
@@ -1131,22 +1250,27 @@ export const STRINGS = {
     "clock.multi": "capitale, plusieurs fuseaux",
     "clock.board": "Heures de bureau, {day}",
     "clock.office": "9 h–18 h, lun.–ven.",
-    "clock.gridAlt": "Frise de 24 heures : heures de bureau de chaque ville et créneau commun",
+    "clock.gridAlt":
+      "Frise de 24 heures : heures de bureau de chaque ville et créneau commun",
     "clock.common": "Créneau commun",
     "clock.findSlot": "Trouver un créneau commun",
     "clock.none": "Aucun créneau commun aux heures de bureau",
-    "clock.wide": "Compromis en horaires élargis (7 h–21 h), tôt ou tard pour certains",
+    "clock.wide":
+      "Compromis en horaires élargis (7 h–21 h), tôt ou tard pour certains",
     "clock.wideShort": "Compromis (7 h–21 h)",
     "clock.noneAtAll": "Aucun créneau commun, même entre 7 h et 21 h.",
     "clock.yourTime": "heure de {city}",
     "clock.copy": "Copier le créneau",
     "clock.ics": "Ajouter à l'agenda (.ics)",
-    "clock.ics.hint": "Une heure au début du créneau. Fichier créé dans votre navigateur, rien n'est envoyé.",
+    "clock.ics.hint":
+      "Une heure au début du créneau. Fichier créé dans votre navigateur, rien n'est envoyé.",
     "clock.ics.title": "Réunion ({cities})",
     "clock.ics.common": "Créneau commun aux heures de bureau (9 h–18 h) :",
     "clock.ics.wide": "Compromis en horaires élargis (7 h–21 h) :",
-    "clock.weekend": "Ce jour tombe un week-end : pas d'heures de bureau (lun.–ven.). Demandez un jour de semaine.",
-    "clock.foot": "Calculé par Bird, sans réseau : fuseaux horaires officiels (IANA), heure d'été comprise.",
+    "clock.weekend":
+      "Ce jour tombe un week-end : pas d'heures de bureau (lun.–ven.). Demandez un jour de semaine.",
+    "clock.foot":
+      "Calculé par Bird, sans réseau : fuseaux horaires officiels (IANA), heure d'été comprise.",
     "event.weather": "{place} : {sky}, {min} / {max} (prévision)",
     "event.title": "Événement",
     "event.name": "Titre",
@@ -1162,12 +1286,15 @@ export const STRINGS = {
     "event.holiday": "Jour férié : {name}",
     "event.weekend": "Week-end ({day})",
     "event.matched": "Lu dans votre message : « {words} »",
-    "event.nothingSent": "Rien n'est envoyé : le fichier s'ouvre dans votre agenda.",
+    "event.nothingSent":
+      "Rien n'est envoyé : le fichier s'ouvre dans votre agenda.",
     "src.public": "Site public",
     "step.auto": "automatique",
-    "step.auto.title": "Lancé par Bird d'après vos mots, avant que le modèle écrive",
+    "step.auto.title":
+      "Lancé par Bird d'après vos mots, avant que le modèle écrive",
     "step.ladder": "nouvel essai",
-    "step.ladder.title": "Bird a réessayé avant de conclure : il ne s'arrête pas à une recherche infructueuse",
+    "step.ladder.title":
+      "Bird a réessayé avant de conclure : il ne s'arrête pas à une recherche infructueuse",
     "step.ladder.reformulate": "nouvel essai · autres mots",
     "step.ladder.spell_fix": "nouvel essai · orthographe corrigée",
     "step.ladder.other_language": "nouvel essai · autre langue",
@@ -1300,7 +1427,8 @@ export const STRINGS = {
     "empty.title.end": " usages.",
     "empty.sign": "Léger · Installable où vous voulez · Conçu en France",
     "empty.eco": "Performants et sobres : une fraction du calcul des géants",
-    "empty.eco.aria": "Performants et sobres : voir l'empreinte de vos réponses",
+    "empty.eco.aria":
+      "Performants et sobres : voir l'empreinte de vos réponses",
     "start.title": "Essayez",
     "start.aria": "Prépare la demande dans la zone de saisie",
     "start.mail": "Mail",
@@ -1315,16 +1443,20 @@ export const STRINGS = {
     "start.chart.p": "Vos chiffres, mis en forme",
     "start.weather": "Météo",
     "start.weather.p": "Heure par heure et sur 7 jours",
-    "start.map.tpl": "Montre sur une carte les restaurants près de la gare de Lyon",
+    "start.map.tpl":
+      "Montre sur une carte les restaurants près de la gare de Lyon",
     "start.map.sel": "la gare de Lyon",
-    "start.chart.tpl": "Fais un graphique : ventes par trimestre, T1 120, T2 150, T3 170, T4 210",
+    "start.chart.tpl":
+      "Fais un graphique : ventes par trimestre, T1 120, T2 150, T3 170, T4 210",
     "start.chart.sel": "ventes par trimestre, T1 120, T2 150, T3 170, T4 210",
     "start.weather.tpl": "Météo à Lyon cette semaine",
     "start.weather.sel": "Lyon",
     "welcome.light": "Léger",
-    "welcome.light.p": "Performant et sobre : une fraction du calcul des géants, à chaque mot.",
+    "welcome.light.p":
+      "Performant et sobre : une fraction du calcul des géants, à chaque mot.",
     "welcome.where": "Où vous voulez",
-    "welcome.where.p": "Chez vous ou dans le centre de votre choix, sur des sources d'énergie variées.",
+    "welcome.where.p":
+      "Chez vous ou dans le centre de votre choix, sur des sources d'énergie variées.",
     "welcome.clear": "Transparent",
     "welcome.clear.p": "Chaque réponse affiche ce qu'elle a coûté.",
     "qa.title": "Actions rapides",
@@ -1337,13 +1469,15 @@ export const STRINGS = {
     "qa.deck.p": "Des diapositives structurées, en .pptx",
     "qa.deck.tpl": "Fais une présentation sur la tour Eiffel",
     "qa.deck.sel": "la tour Eiffel",
-    "qa.deck.doc": "Fais une présentation de 5 diapositives à partir de ce document.",
+    "qa.deck.doc":
+      "Fais une présentation de 5 diapositives à partir de ce document.",
     "qa.deck.doc.sel": "5 diapositives",
     "qa.doc": "Document",
     "qa.doc.p": "Un rapport ou une note, prêt en .docx",
     "qa.doc.tpl": "Rédige une note de synthèse sur la Révolution française",
     "qa.doc.sel": "la Révolution française",
-    "qa.doc.doc": "Rédige un compte rendu structuré de ce document : décisions, actions, échéances.",
+    "qa.doc.doc":
+      "Rédige un compte rendu structuré de ce document : décisions, actions, échéances.",
     "qa.search": "Recherche",
     "qa.search.p": "Personnes et lieux, d'après Wikipédia",
     "qa.search.tpl": "Qui était Marie Curie ?",
@@ -1354,7 +1488,8 @@ export const STRINGS = {
     "qa.mail.p": "Un mail clair, prêt à envoyer",
     "qa.mail.tpl": "Rédige un mail pour décaler la réunion de lundi à mardi",
     "qa.mail.sel": "décaler la réunion de lundi à mardi",
-    "qa.mail.doc": "Rédige un mail qui présente ce document en quelques lignes.",
+    "qa.mail.doc":
+      "Rédige un mail qui présente ce document en quelques lignes.",
     "qa.sheet": "Tableur",
     "qa.sheet.p": "Votre Excel : formules, requêtes, mise en forme",
     "qa.sheet.tpl": "Analyse ou améliore mon fichier Excel",
@@ -1366,15 +1501,18 @@ export const STRINGS = {
     "qa.chart.sel": "du PIB de la France et du Japon depuis 2010",
     "qa.code": "Code",
     "qa.code.p": "Une fonction ou un script, testé dans un aperçu isolé",
-    "qa.code.tpl": "Écris une fonction Python qui vérifie qu'un IBAN est valide",
+    "qa.code.tpl":
+      "Écris une fonction Python qui vérifie qu'un IBAN est valide",
     "qa.code.sel": "vérifie qu'un IBAN est valide",
     "qa.cr": "Compte rendu",
     "qa.cr.p": "À partir de vos notes",
-    "qa.cr.tpl": "Fais le compte rendu de la réunion à partir de ces notes : budget validé, pilote lancé en mars, Paul gère le planning",
+    "qa.cr.tpl":
+      "Fais le compte rendu de la réunion à partir de ces notes : budget validé, pilote lancé en mars, Paul gère le planning",
     "qa.cr.sel": "budget validé, pilote lancé en mars, Paul gère le planning",
     "qa.map": "Carte",
     "qa.map.p": "Lieux et adresses, sur une carte",
-    "qa.map.tpl": "Montre sur une carte les restaurants près de la gare de Lyon",
+    "qa.map.tpl":
+      "Montre sur une carte les restaurants près de la gare de Lyon",
     "qa.map.sel": "la gare de Lyon",
     "qa.brief": "Brief du matin",
     "qa.brief.p": "Météo, titres, jour et marchés en une fiche",
@@ -1407,9 +1545,12 @@ export const STRINGS = {
     "model.state.own_down": "Votre serveur de modèle ne répond pas",
     "model.state.setup": "{model} : serveur à configurer",
     "model.setup": "à configurer",
-    "status.waking": "Bird démarre une machine : votre message partira dès que Bird est prêt.",
-    "status.down": "Bird est en maintenance et revient bientôt. Revenez un peu plus tard.",
-    "status.own_down": "Votre serveur de modèle ne répond pas. Vérifiez qu'il tourne, puis réessayez.",
+    "status.waking":
+      "Bird démarre une machine : votre message partira dès que Bird est prêt.",
+    "status.down":
+      "Bird est en maintenance et revient bientôt. Revenez un peu plus tard.",
+    "status.own_down":
+      "Votre serveur de modèle ne répond pas. Vérifiez qu'il tourne, puis réessayez.",
     "status.demo": "Mode démo",
     "mm.title": "Modèle",
     "mm.open": "Choisir le modèle",
@@ -1427,74 +1568,111 @@ export const STRINGS = {
     "mm.setup": "À configurer",
     "mm.off": "Indisponible ici",
     "mm.current": "Utilisé",
-    "error.partial": "Bird n'a pas pu rédiger la réponse ; voici les données trouvées.",
+    "error.partial":
+      "Bird n'a pas pu rédiger la réponse ; voici les données trouvées.",
     "error.pause.title": "Bird est en maintenance",
-    "error.pause": "Il revient très bientôt. Revenez un peu plus tard : votre message est conservé.",
+    "error.pause":
+      "Il revient très bientôt. Revenez un peu plus tard : votre message est conservé.",
     "error.pause.own.title": "Votre serveur de modèle est en pause",
-    "error.pause.own": "Relancez-le, puis réessayez : votre message est conservé.",
+    "error.pause.own":
+      "Relancez-le, puis réessayez : votre message est conservé.",
     "error.trydemo": "Essayer en mode démo",
     "error.uselocal": "Passer sur Bird local · bêta",
     "error.demo": "Mode démo : aucun modèle à joindre.",
     "error.notify": "Me prévenir",
-    "error.notify.on": "Nous réessayons toutes les 30 s : votre message partira tout seul dès que Bird répond.",
+    "error.notify.on":
+      "Nous réessayons toutes les 30 s : votre message partira tout seul dès que Bird répond.",
     "error.notify.cancel": "Ne plus attendre",
     "error.notify.sent": "Bird est de retour : votre message est envoyé.",
     "error.rate.wait": "Nouvel essai automatique dans {s} s.",
     "error.rate.sent": "Nouvel essai : votre message est renvoyé.",
-    "error.generic": "La demande n'a pas abouti. Réessayez ; si cela continue, ouvrez les réglages.",
-    "error.generic.hosted": "Bird reprend la main : réessayez, votre message est conservé.",
+    "error.generic":
+      "La demande n'a pas abouti. Réessayez ; si cela continue, ouvrez les réglages.",
+    "error.generic.hosted":
+      "Bird reprend la main : réessayez, votre message est conservé.",
     "title.back": "Bird est de retour",
-    "error.endpoint_down": "Bird est en maintenance et revient très bientôt. Revenez un peu plus tard : votre message est conservé.",
+    "error.endpoint_down":
+      "Bird est en maintenance et revient très bientôt. Revenez un peu plus tard : votre message est conservé.",
     "error.offline": "Hors ligne : Bird a besoin du réseau pour répondre.",
     "error.stopped": "Réponse arrêtée.",
-    "error.access_code": "Code d'accès manquant ou incorrect. Saisissez-le dans les réglages.",
+    "error.access_code":
+      "Code d'accès manquant ou incorrect. Saisissez-le dans les réglages.",
     "error.rate_limited": "Trop de demandes en peu de temps.",
-    "error.concurrency_limit": "Plusieurs réponses sont déjà en cours sur ce réseau.",
+    "error.concurrency_limit":
+      "Plusieurs réponses sont déjà en cours sur ce réseau.",
     "error.quota_reached": "Limite du jour atteinte.",
-    "error.confirm_invalid": "Cette confirmation a expiré. Renvoyez la demande.",
-    "error.agent_state_used": "Cette étape a déjà été lancée. Renvoyez la demande pour repartir.",
-    "error.unauthorized": "Le serveur du modèle refuse le jeton d'accès. Vérifiez-le dans les réglages.",
-    "error.wrong_route": "Cette adresse ne répond pas comme un serveur de modèle. Vérifiez-la dans les réglages.",
-    "error.unknown_model": "Le serveur ne connaît pas ce nom de modèle. Corrigez-le dans les réglages.",
-    "error.blocked": "Cette adresse n'est pas autorisée pour un serveur de modèle.",
+    "error.confirm_invalid":
+      "Cette confirmation a expiré. Renvoyez la demande.",
+    "error.agent_state_used":
+      "Cette étape a déjà été lancée. Renvoyez la demande pour repartir.",
+    "error.unauthorized":
+      "Le serveur du modèle refuse le jeton d'accès. Vérifiez-le dans les réglages.",
+    "error.wrong_route":
+      "Cette adresse ne répond pas comme un serveur de modèle. Vérifiez-la dans les réglages.",
+    "error.unknown_model":
+      "Le serveur ne connaît pas ce nom de modèle. Corrigez-le dans les réglages.",
+    "error.blocked":
+      "Cette adresse n'est pas autorisée pour un serveur de modèle.",
     "error.disabled": "Cette instance n'accepte pas de serveur personnel.",
-    "error.not_configured": "Aucun modèle n'est configuré sur ce serveur : essayez le mode démo.",
-    "error.host_not_allowed": "Cet hôte n'est pas autorisé. Choisissez une adresse autorisée dans les réglages.",
+    "error.not_configured":
+      "Aucun modèle n'est configuré sur ce serveur : essayez le mode démo.",
+    "error.host_not_allowed":
+      "Cet hôte n'est pas autorisé. Choisissez une adresse autorisée dans les réglages.",
     "error.https_only": "L'adresse du serveur doit commencer par https://.",
     "error.invalid_url": "L'adresse du serveur du modèle n'est pas valide.",
-    "error.address": "Cette adresse n'est pas autorisée (adresse privée ou introuvable).",
-    "error.bad_request": "Le serveur du modèle a refusé cette demande. Le détail technique ci-dessous en donne la raison.",
-    "error.context_too_long": "La réponse demandée ne tenait pas dans la mémoire de travail du modèle. Réessayez : Bird ajuste sa longueur.",
-    "error.context_full": "Cette conversation dépasse ce que le modèle peut lire d'un coup sur cette machine. Ouvrez une nouvelle conversation, ou choisissez un oiseau plus rapide.",
+    "error.address":
+      "Cette adresse n'est pas autorisée (adresse privée ou introuvable).",
+    "error.bad_request":
+      "Le serveur du modèle a refusé cette demande. Le détail technique ci-dessous en donne la raison.",
+    "error.context_too_long":
+      "La réponse demandée ne tenait pas dans la mémoire de travail du modèle. Réessayez : Bird ajuste sa longueur.",
+    "error.context_full":
+      "Cette conversation dépasse ce que le modèle peut lire d'un coup sur cette machine. Ouvrez une nouvelle conversation, ou choisissez un oiseau plus rapide.",
     "error.invalid_model": "Le nom du modèle a une forme inattendue.",
     "error.invalid_token": "Le jeton d'accès a une forme inattendue.",
     "error.port": "Seul le port https par défaut est accepté.",
-    "error.server": "Le serveur du modèle a répondu par une erreur. Réessayez dans un instant.",
-    "error.timeout": "Le modèle n'a pas répondu à temps. Réessayez ; si cela se répète, vérifiez la charge de votre serveur.",
-    "error.timeout.hosted": "La réponse a pris plus de temps que prévu. Réessayez : votre message est conservé.",
-    "error.unreachable": "Impossible de joindre le serveur du modèle pour le moment.",
+    "error.server":
+      "Le serveur du modèle a répondu par une erreur. Réessayez dans un instant.",
+    "error.timeout":
+      "Le modèle n'a pas répondu à temps. Réessayez ; si cela se répète, vérifiez la charge de votre serveur.",
+    "error.timeout.hosted":
+      "La réponse a pris plus de temps que prévu. Réessayez : votre message est conservé.",
+    "error.unreachable":
+      "Impossible de joindre le serveur du modèle pour le moment.",
     "error.attachment_invalid": "Ce fichier n'a pas pu être lu.",
-    "error.attachment_too_long": "Ce fichier est trop long pour être lu en entier.",
+    "error.attachment_too_long":
+      "Ce fichier est trop long pour être lu en entier.",
     "error.attachment_type": "Ce type de fichier n'est pas pris en charge.",
-    "error.cross_origin": "Cette demande ne vient pas de la page de Bird : rechargez la page.",
+    "error.cross_origin":
+      "Cette demande ne vient pas de la page de Bird : rechargez la page.",
     "error.image_invalid": "Cette image n'a pas pu être lue.",
     "error.image_too_large": "Cette image est trop grande.",
     "error.image_too_small": "Cette image est trop petite pour être lue.",
-    "error.image_type": "Ce format d'image n'est pas pris en charge (PNG, JPEG ou WebP).",
-    "error.invalid_mode": "Ce mode n'existe pas ici : choisissez-en un dans les réglages.",
-    "error.invalid_request": "La demande n'a pas une forme valide. Rechargez la page, puis réessayez.",
+    "error.image_type":
+      "Ce format d'image n'est pas pris en charge (PNG, JPEG ou WebP).",
+    "error.invalid_mode":
+      "Ce mode n'existe pas ici : choisissez-en un dans les réglages.",
+    "error.invalid_request":
+      "La demande n'a pas une forme valide. Rechargez la page, puis réessayez.",
     "error.message_too_long": "Ce message est trop long. Raccourcissez-le.",
-    "error.request_too_large": "La demande est trop volumineuse. Retirez une pièce jointe ou commencez une nouvelle conversation.",
+    "error.request_too_large":
+      "La demande est trop volumineuse. Retirez une pièce jointe ou commencez une nouvelle conversation.",
     "error.too_large": "C'est trop volumineux pour ce serveur.",
-    "error.too_many_attachments": "Trop de pièces jointes pour un seul message.",
-    "error.too_many_messages": "La conversation est trop longue pour ce serveur. Commencez-en une nouvelle.",
-    "error.pair_required": "Reliez d'abord ce navigateur à Bird local : ouvrez le lien affiché sur votre ordinateur.",
-    "error.pair_invalid": "La clé d'appairage n'est plus la bonne : rouvrez le dernier lien affiché par Bird local.",
-    "error.pair_locked": "Trop d'appels sans la clé d'appairage : ouvrez le lien affiché par Bird local sur votre ordinateur.",
+    "error.too_many_attachments":
+      "Trop de pièces jointes pour un seul message.",
+    "error.too_many_messages":
+      "La conversation est trop longue pour ce serveur. Commencez-en une nouvelle.",
+    "error.pair_required":
+      "Reliez d'abord ce navigateur à Bird local : ouvrez le lien affiché sur votre ordinateur.",
+    "error.pair_invalid":
+      "La clé d'appairage n'est plus la bonne : rouvrez le dernier lien affiché par Bird local.",
+    "error.pair_locked":
+      "Trop d'appels sans la clé d'appairage : ouvrez le lien affiché par Bird local sur votre ordinateur.",
   },
   en: {
     "app.title": "Bird — small model, real work",
-    "app.description": "Bird, the light and fast work assistant designed in France: emails, presentations, research, maps and charts.",
+    "app.description":
+      "Bird, the light and fast work assistant designed in France: emails, presentations, research, maps and charts.",
     skip: "Skip to the message box",
     "demo.badge": "demo",
     "demo.note":
@@ -1509,7 +1687,8 @@ export const STRINGS = {
     "nav.settings": "Settings",
     "nav.about": "About Bird",
     "apikeys.console.title": "Bird API",
-    "apikeys.console.lead": "Bird Documents and Bird's whole harness, by API: your keys, your usage, your call log and ready-to-copy quick-start calls.",
+    "apikeys.console.lead":
+      "Bird Documents and Bird's whole harness, by API: your keys, your usage, your call log and ready-to-copy quick-start calls.",
     "apikeys.console.nav": "API",
     "nav.shortcuts": "Keyboard shortcuts",
     "nav.back": "Back to the conversation",
@@ -1610,11 +1789,14 @@ export const STRINGS = {
       "Long pasted text: added as an attached document.",
     "composer.pasted.name": "pasted-text",
     "composer.thinking": "Thinking",
-    "composer.thinking.hint": "More reasoning for complex requests, a little more energy.",
+    "composer.thinking.hint":
+      "More reasoning for complex requests, a little more energy.",
     "composer.agent": "Agent",
     "composer.agent.aria": "Agent team",
-    "composer.agent.hint.auto": "Bird calls on a team of agents when the request needs it.",
-    "composer.agent.hint.on": "Every request goes to a team of agents: more complete, longer.",
+    "composer.agent.hint.auto":
+      "Bird calls on a team of agents when the request needs it.",
+    "composer.agent.hint.on":
+      "Every request goes to a team of agents: more complete, longer.",
     "composer.agent.hint.off": "Bird always answers alone, with no agent team.",
     "composer.agent.auto": "Auto",
     "composer.agent.on": "On",
@@ -1659,13 +1841,15 @@ export const STRINGS = {
     "agent.fallback": "Back to simple mode",
     "agent.stopped": "Team stopped",
     "agent.energy.union": "shared GPU time",
-    "agent.energy.hint": "Energy estimated over {s} s of GPU: parallel calls are counted once. Sum of the calls: {sum} s (upper bound).",
+    "agent.energy.hint":
+      "Energy estimated over {s} s of GPU: parallel calls are counted once. Sum of the calls: {sum} s (upper bound).",
     "agent.caveats": "{n} point(s) to check",
     "agent.plan.title": "The team's plan",
     "agent.plan.declined": "Plan not started: a new request was sent",
     "agent.plan.steps": "Plan steps",
     "agent.plan.say": "Plan ready: check it, then start the team.",
-    "agent.plan.say.auto": "Plan ready: the team starts in {n} seconds unless you edit it.",
+    "agent.plan.say.auto":
+      "Plan ready: the team starts in {n} seconds unless you edit it.",
     "agent.plan.deliverable": "Deliverable",
     "agent.plan.audience": "Audience",
     "agent.plan.length": "Length",
@@ -1756,7 +1940,8 @@ export const STRINGS = {
     "agent.note.late": "too late for this deliverable",
     "agent.note.say.applied": "Instruction applied by the team",
     "agent.note.say.late": "Instruction arrived too late for this deliverable",
-    "agent.note.invalid": "This instruction is not valid (a site is written like oecd.org).",
+    "agent.note.invalid":
+      "This instruction is not valid (a site is written like oecd.org).",
     "agent.stop": "Stop",
     "agent.more": "Show details",
     "agent.less": "Hide details",
@@ -1776,20 +1961,26 @@ export const STRINGS = {
     "agent.check.origin.request": "In your text",
     "agent.check.origin.computed": "Computed by Bird from your figures",
     "agent.check.origin.none": "Source not found",
-    "agent.check.why.removed": "No page read and none of your text holds this figure: removed before the file was built.",
-    "agent.check.why.claim": "Page [{n}] holds the figure but not most of the sentence: read it again.",
-    "agent.check.why.derived": "Worked out from other figures read, it is written as such on no page: check the calculation.",
-    "agent.check.why.cited": "The cited page [{n}] does not hold this figure: check the source.",
+    "agent.check.why.removed":
+      "No page read and none of your text holds this figure: removed before the file was built.",
+    "agent.check.why.claim":
+      "Page [{n}] holds the figure but not most of the sentence: read it again.",
+    "agent.check.why.derived":
+      "Worked out from other figures read, it is written as such on no page: check the calculation.",
+    "agent.check.why.cited":
+      "The cited page [{n}] does not hold this figure: check the source.",
     "agent.check.verified.one.sr": "checked",
     "agent.check.removed.one.sr": "removed",
     "agent.check.due": "due {d}",
     "agent.check.line": "line {n} of the notes",
     "agent.check.more": "and {n} more",
     "agent.check.more.one": "and 1 more",
-    "agent.check.foot": "Checked by Bird's code, without a model: every figure is looked up in the pages read and in your text.",
+    "agent.check.foot":
+      "Checked by Bird's code, without a model: every figure is looked up in the pages read and in your text.",
     "agent.resume": "Resume the task",
     "agent.simple": "Answer in simple mode",
-    "agent.resume.hint": "The team had finished its research: it resumes at the writing.",
+    "agent.resume.hint":
+      "The team had finished its research: it resumes at the writing.",
     "agent.notify.title": "Bird: deliverable ready",
     "agent.notify.body": "The team is done: {t}",
     "agent.notify.ask": "Notify me when done",
@@ -1805,7 +1996,8 @@ export const STRINGS = {
     "deliv.lost": "to rebuild (file not kept after a reload)",
     "composer.count": "{chars} characters, about {tokens} tokens",
     "composer.count.long": "Long message: more tokens read, so more energy.",
-    "composer.caution": "Bird shows its sources and steps: double-check what matters.",
+    "composer.caution":
+      "Bird shows its sources and steps: double-check what matters.",
     "legal.privacy": "Privacy",
     "legal.terms": "Terms of use",
     "composer.caution.short": "Bird cites its sources: check what matters.",
@@ -1827,7 +2019,7 @@ export const STRINGS = {
     "turn.stopped": "Answer stopped.",
     "turn.looped": "Answer stopped to avoid repetition.",
     "turn.cut": "The answer stops here: Bird can carry on.",
-    "turn.stopped.at": "You stopped Bird during the \"{step}\" step.",
+    "turn.stopped.at": 'You stopped Bird during the "{step}" step.',
     "turn.restart": "Restart",
     "turn.error": "The answer did not complete",
     "turn.retry": "Try again",
@@ -1846,7 +2038,8 @@ export const STRINGS = {
     "toast.deleted": "Conversation deleted",
     "toast.cleared": "Data cleared",
     "toast.saved": "Settings saved",
-    "lazy.failed": "Part of Bird could not load (offline, or a new version is online).",
+    "lazy.failed":
+      "Part of Bird could not load (offline, or a new version is online).",
     "lazy.reload": "Reload",
     "toast.feedback": "Feedback noted in this browser",
     "toast.offline": "Offline: Bird needs the network to answer.",
@@ -1857,12 +2050,14 @@ export const STRINGS = {
     "live.writing": "Bird is writing…",
     "live.checking": "Bird is re-reading its answer and completing it…",
     "live.checking.search": "Some items are missing: Bird keeps searching…",
-    "live.checking.sub": "The first draft stays on screen. The complete answer replaces it as soon as it is ready.",
+    "live.checking.sub":
+      "The first draft stays on screen. The complete answer replaces it as soon as it is ready.",
     "live.checking.missing": "To complete: {items}",
     "live.draft": "First draft · Bird is completing it before answering",
     "live.starting": "Bird is preparing its answer…",
     "live.waking": "Bird is waking up…",
-    "live.waking.sub": "After a pause, the model is starting up again. Your message will go out on its own as soon as it is ready.",
+    "live.waking.sub":
+      "After a pause, the model is starting up again. Your message will go out on its own as soon as it is ready.",
     "live.web_search": "Bird is searching the web",
     "live.read_page": "Bird is reading the page",
     "live.read_file": "Bird is reading the document",
@@ -1875,6 +2070,41 @@ export const STRINGS = {
     "live.sent": "Message sent. Bird is working.",
     "live.answer": "Answer from Bird received.",
     "live.confirm": "Bird is asking for your permission.",
+    // the one activity line while Bird works (activity-data.js, docs/UX.md « Pendant que Bird travaille »)
+    "act.thinking": "Thinking",
+    "act.search": "Searching: {what}",
+    "act.search.bare": "Searching the web",
+    "act.search.more": "Follow-up search: {what}",
+    "act.search.more.bare": "Follow-up search",
+    "act.read": "Reading: {what}",
+    "act.read.bare": "Reading the page",
+    "act.read.many": "Reading {n} pages",
+    "act.review": "Re-reading the answer",
+    "act.review.search":
+      "Re-reading the answer: Bird is looking for what is missing",
+    "act.review.after": "Bird is completing its answer",
+    "act.nth.search": "Search {n}",
+    "act.slow.think":
+      "Bird is still thinking: a rich request takes a little longer.",
+    "act.slow.tool":
+      "Still running: Bird waits for this result before answering.",
+    "act.slow.review":
+      "Bird is finishing its re-read: the complete answer is coming.",
+    "act.slower": "Still running. The Stop button stays available at any time.",
+    "act.sum.thought": "Thought for {time}",
+    "act.sum.search.one": "1 search",
+    "act.sum.search.many": "{n} searches",
+    "act.sum.read.one": "1 page read",
+    "act.sum.read.many": "{n} pages read",
+    "act.sum.source.one": "1 source",
+    "act.sum.source.many": "{n} sources",
+    "act.sum.failed.one": "1 step without a result",
+    "act.sum.failed.many": "{n} steps without a result",
+    "act.quiet": "{tool}: not used for this request",
+    "act.quiet.many": "{tool}: not used for this request ({n} tries)",
+    "act.tries": "Bird's searches",
+    "act.pages": "The pages read",
+    "plan.count.short": "{done} / {total}",
     "steps.title": "What Bird did",
     "steps.count.one": "1 step",
     "steps.count.many": "{n} steps",
@@ -1885,7 +2115,7 @@ export const STRINGS = {
     "steps.result": "Result preview",
     "status.running": "running",
     "status.done": "done",
-    "status.error": "failed",
+    "status.error": "no result",
     "status.empty": "nothing found",
     "status.denied": "denied",
     "status.awaiting": "waiting for your approval",
@@ -1894,7 +2124,8 @@ export const STRINGS = {
     "steps.ignored": "Ignored sentence",
     "steps.ignored.from": "Ignored sentence, found on {host}",
     "confirm.refine": "Deny and explain…",
-    "confirm.refine.hint": "Denies this action and keeps your message so you can say what to change",
+    "confirm.refine.hint":
+      "Denies this action and keeps your message so you can say what to change",
     "confirm.refine.next": "Action denied. Write what to change.",
     "composer.send.pending.see": "See the request",
     "tool.web_search": "Web search",
@@ -1919,7 +2150,8 @@ export const STRINGS = {
       "{title}, {type}, {n} values, {s} series. Use arrow keys to explore.",
     "chart.max": "Maximum {label}: {value}",
     "chart.min": "Minimum {label}: {value}",
-    "chart.series.range": "{name}: lowest {min} ({minLabel}), highest {max} ({maxLabel})",
+    "chart.series.range":
+      "{name}: lowest {min} ({minLabel}), highest {max} ({maxLabel})",
     "chart.trend": "{name}: {first} {firstLabel} → {last} {lastLabel} {peak}",
     "chart.when.in": "in {x}",
     "chart.when.on": "on {x}",
@@ -1992,10 +2224,12 @@ export const STRINGS = {
     "email.copy.subject": "Copy subject",
     "email.copy.body": "Copy text",
     "email.open": "Open in my mail app",
-    "email.notsent": "Bird sends nothing: proofread, then send it from your mail app.",
+    "email.notsent":
+      "Bird sends nothing: proofread, then send it from your mail app.",
     "email.sign": "Signature",
     "email.sign.ph": "First and last name",
-    "email.sign.aria": "Signature of the email, added to the copied text and to the email opened",
+    "email.sign.aria":
+      "Signature of the email, added to the copied text and to the email opened",
     "email.version": "Version {n}",
     "email.versions": "Earlier versions ({n})",
     "confirm.title": "Bird is asking for your approval",
@@ -2028,8 +2262,10 @@ export const STRINGS = {
     "meter.thinking.on": "with thinking",
     "meter.thinking.off": "no thinking",
     "meter.detail": "Where these numbers come from",
-    "meter.memo": "Answer already computed today for an identical question: 0 Wh of GPU.",
-    "meter.memo.saved": "Answer already computed today for an identical question: 0 Wh of GPU (≈ {wh} avoided).",
+    "meter.memo":
+      "Answer already computed today for an identical question: 0 Wh of GPU.",
+    "meter.memo.saved":
+      "Answer already computed today for an identical question: 0 Wh of GPU (≈ {wh} avoided).",
     "meter.open": "See the full footprint",
     "row.prompt": "Tokens read",
     "row.completion": "Tokens written",
@@ -2145,7 +2381,8 @@ export const STRINGS = {
       "These totals live in this browser. Nothing is sent elsewhere, nothing is stored on the server.",
     "fp.reset": "Reset the footprint history",
     "fp.reset.title": "Reset the footprint?",
-    "fp.reset.confirm": "You will lose the footprint history of this browser (energy, emissions, answers counted). Your conversations stay.",
+    "fp.reset.confirm":
+      "You will lose the footprint history of this browser (energy, emissions, answers counted). Your conversations stay.",
     "fp.reset.ok": "Clear the history",
     "set.title": "Settings",
     "set.general": "General",
@@ -2168,16 +2405,15 @@ export const STRINGS = {
     "set.mode.server.asleep": "Under maintenance",
     "set.mode.server.off": "No model is configured on this server.",
     "set.mode.user": "My own server (advanced)",
-    "set.endpoint.choose": "Choose \"My own server\" to enter the address and token of your own server.",
-    "set.mode.user.hint":
-      "Your own model server (an allowed address).",
+    "set.endpoint.choose":
+      'Choose "My own server" to enter the address and token of your own server.',
+    "set.mode.user.hint": "Your own model server (an allowed address).",
     "set.mode.user.off": "Disabled on this instance by the administrator.",
     "set.endpoint.url": "Server address",
     "set.endpoint.url.hint":
       "The https address of your OpenAI-compatible server, with or without /v1 (a host the administrator allows).",
     "set.endpoint.token": "Access token",
-    "set.endpoint.token.hint":
-      "The token allowed to call your server.",
+    "set.endpoint.token.hint": "The token allowed to call your server.",
     "set.endpoint.show": "Show",
     "set.endpoint.hide": "Hide",
     "set.endpoint.model": "Model name",
@@ -2211,22 +2447,28 @@ export const STRINGS = {
     "set.save": "Use this server",
     "about.title": "About Bird",
     "about.site": "Discover Bird Models ↗",
-    "about.tagline": "Bird S 4B: S for small, 4B for four billion parameters. Small in size, complete in use.",
+    "about.tagline":
+      "Bird S 4B: S for small, 4B for four billion parameters. Small in size, complete in use.",
     "about.what": "What it does for you",
-    "about.what.p": "A work assistant in French and English: emails, minutes, .pptx decks, sourced web research, maps, charts, weather. It delivers ready-to-use files and shows its sources.",
+    "about.what.p":
+      "A work assistant in French and English: emails, minutes, .pptx decks, sourced web research, maps, charts, weather. It delivers ready-to-use files and shows its sources.",
     "about.deal": "Why small",
     "about.where": "Install it wherever you want",
-    "about.where.p": "A light model travels easily: Bird installs on your premises or in the data centre you choose, on varied energy sources, as close as possible to clean energy.",
+    "about.where.p":
+      "A light model travels easily: Bird installs on your premises or in the data centre you choose, on varied energy sources, as close as possible to clean energy.",
     "about.energy": "Energy",
-    "about.energy.lead": "Bird is a philosophy built around energy: bringing needs closer to available energy. A technology that means to change the world must fit its resources.",
+    "about.energy.lead":
+      "Bird is a philosophy built around energy: bringing needs closer to available energy. A technology that means to change the world must fit its resources.",
     "about.energy.scale":
       "Scaling AI across companies with a technology that does not keep pace with progress in energy consumption makes no sense given our carbon targets. For AI to be useful to everyone, we must also stay pragmatic about our capacity to take on a new source of energy demand in our world.",
     "about.energy.ambition":
       "Bird carries the ambition to invest, in parallel, in infrastructure, and above all in energy infrastructure, to produce renewable energy, not only low-carbon energy, for data centres. Light, Bird already installs where energy is available.",
     "about.energy.more": "Our energy philosophy ↗",
-    "about.deal.p": "We build very small models, capable and frugal, rather than ever bigger ones. With 4 billion parameters, Bird needs a fraction of the giants' compute for every word: quick answers, a light footprint.",
+    "about.deal.p":
+      "We build very small models, capable and frugal, rather than ever bigger ones. With 4 billion parameters, Bird needs a fraction of the giants' compute for every word: quick answers, a light footprint.",
     "about.built": "Designed in France",
-    "about.built.p": "Bird is designed and specialised by Bird Models, in France, for office work. This interface uses no remote font, no tracker, no third-party service.",
+    "about.built.p":
+      "Bird is designed and specialised by Bird Models, in France, for office work. This interface uses no remote font, no tracker, no third-party service.",
     "about.data": "Where your data goes",
     "about.data.browser":
       "Stays in this browser: your conversations, your settings, your access token if any, your footprint history and your feedback (thumbs).",
@@ -2239,7 +2481,8 @@ export const STRINGS = {
       "Every answer shows what it cost. A number is measured, estimated (and labelled), or unavailable: never invented.",
     "about.current": "Current model: {model} ({mode}).",
     "welcome.start": "Get started",
-    "welcome.credo": "Bird is light by design, and gives you the freedom to install our models wherever you want.",
+    "welcome.credo":
+      "Bird is light by design, and gives you the freedom to install our models wherever you want.",
     "welcome.values": "Our principles",
     "welcome.more": "Learn more",
     "welcome.lang": "Language / Langue",
@@ -2256,7 +2499,8 @@ export const STRINGS = {
     "code.less": "Collapse",
     "code.check.ok": "Valid Python syntax",
     "code.check.json": "Valid JSON syntax",
-    "code.check.title": "Syntax parsed without running the code: neither the logic nor the result is checked.",
+    "code.check.title":
+      "Syntax parsed without running the code: neither the logic nor the result is checked.",
     "code.check.err": "Check syntax, line {line}",
     "code.check.excerpt": "Excerpt",
     "code.copy.formula": "Copy the formula",
@@ -2291,7 +2535,8 @@ export const STRINGS = {
     "error.dropped": "The connection dropped before the end of the answer.",
     "error.health": "The server is not responding. Check that it is running.",
     "error.waking.title": "Bird is taking a little longer to wake up",
-    "error.waking": "The model is still starting up after its pause. Your message is kept: it will be sent as it is.",
+    "error.waking":
+      "The model is still starting up after its pause. Your message is kept: it will be sent as it is.",
     "error.down.title": "Bird is briefly unavailable",
     "error.down":
       "The model is not answering right now. Try again in a few minutes: your conversation is kept.",
@@ -2300,7 +2545,8 @@ export const STRINGS = {
     "error.toolong":
       "The conversation is too long for this server. Start a new one.",
     "error.settings": "Open settings",
-    "error.internal": "Something went wrong on our side. Your message is kept: try again.",
+    "error.internal":
+      "Something went wrong on our side. Your message is kept: try again.",
     "error.unavailable":
       "The model server is not answering right now (it may be waking up). Try again in a moment.",
     "error.details": "Technical details",
@@ -2315,8 +2561,10 @@ export const STRINGS = {
     "att.photo": "Add a photo",
     "att.photo.take": "Take a photo",
     "att.photo.pick": "Choose an image",
-    "att.photo.note": "The image is downsized here, then sent to the model for this message only. It is not kept.",
-    "att.drop": "Drop here: images (PNG, JPEG, WebP), PDF, Word, Excel, PowerPoint, text",
+    "att.photo.note":
+      "The image is downsized here, then sent to the model for this message only. It is not kept.",
+    "att.drop":
+      "Drop here: images (PNG, JPEG, WebP), PDF, Word, Excel, PowerPoint, text",
     "att.drop.page": "Drop your files here",
     "att.tray": "Attachments",
     "att.gallery": "Images sent",
@@ -2330,22 +2578,27 @@ export const STRINGS = {
     "att.excerpt": "See the extracted content",
     "att.send.one": "Send with 1 attachment",
     "att.send.many": "Send with {n} attachments",
-    "att.note.images": "Images are downsized in your browser and sent to the model server with this message, then forgotten.",
+    "att.note.images":
+      "Images are downsized in your browser and sent to the model server with this message, then forgotten.",
     "att.img.toomany": "At most {max} images per message.",
     "att.img.skipped": "{n} images ignored: at most {max} per message.",
     "att.img.skipped1": "1 image ignored: at most {max} per message.",
     "att.img.small": "too small to read: at least {px} pixels (e.g. {w} × {h})",
     "att.img.side": "too small to read: at least {side} px on each side",
-    "att.img.heic": "HEIC cannot be read here: choose JPEG (\"Most Compatible\") or a screenshot",
+    "att.img.heic":
+      'HEIC cannot be read here: choose JPEG ("Most Compatible") or a screenshot',
     "att.img.unreadable": "unreadable image",
-    "att.img.unsupported": "Images unavailable: this deployment's model does not read them (no /v1/chat/completions route). \"Test connection\" checks it for your endpoint.",
+    "att.img.unsupported":
+      'Images unavailable: this deployment\'s model does not read them (no /v1/chat/completions route). "Test connection" checks it for your endpoint.',
     "att.img.notkept": "Image sent (not kept)",
     "att.img.open": "Enlarge {name}",
     "att.img.note": "Attached image",
-    "att.img.default": "What does this image show? Note the useful information.",
+    "att.img.default":
+      "What does this image show? Note the useful information.",
     "att.doc.toolarge": "{name} is larger than 2 MB.",
     "att.sheet.toolarge": "{name}: file too large, up to 2 MB online.",
-    "att.doc.type": "{name}: unsupported format (text, CSV, Markdown, PDF, Word, Excel, PowerPoint or image).",
+    "att.doc.type":
+      "{name}: unsupported format (text, CSV, Markdown, PDF, Word, Excel, PowerPoint or image).",
     "att.doc.lost": "attach again (not kept)",
     "att.doc.inconv": "in the conversation",
     "att.has.doc": "Has attachments",
@@ -2363,15 +2616,20 @@ export const STRINGS = {
     "live.read_image.sub": "The model reads the image before answering.",
     "tool.read_image": "Image reading",
     "steps.via": "Results from {label}",
-    "steps.fallback": "Web search ({from}) unavailable for now: answer from {label}",
+    "steps.fallback":
+      "Web search ({from}) unavailable for now: answer from {label}",
     "steps.trail": "Engines asked: {trail}",
-    "steps.repaired": "Arguments reshaped automatically ({n}) before validation.",
+    "steps.repaired":
+      "Arguments reshaped automatically ({n}) before validation.",
     "retry.step": "Create the file",
     "retry.title": "The file was not created",
-    "retry.text": "The \"{tool}\" step failed. Bird can redo it with the same content, without calling the model again.",
+    "retry.text":
+      'The "{tool}" step failed. Bird can redo it with the same content, without calling the model again.',
     "retry.done": "File created.",
-    "retry.failed": "The file could not be created. Bird can make it again from the conversation.",
-    "retry.again": "The \"{tool}\" step did not go through. Bird can make the file again from the conversation.",
+    "retry.failed":
+      "The file could not be created. Bird can make it again from the conversation.",
+    "retry.again":
+      'The "{tool}" step did not go through. Bird can make the file again from the conversation.',
     "retry.ask": "Redo it with Bird",
     "retry.ask.prompt": "Make the requested file again, with the same content.",
     "act.export.docx": ".docx",
@@ -2423,68 +2681,94 @@ export const STRINGS = {
     "editor.working": "Building…",
     "editor.done": "File updated",
     "editor.failed": "The update failed: {error}",
-    "editor.nofile": "The pictures of the previous version are no longer available here: the file will be rebuilt without them.",
+    "editor.nofile":
+      "The pictures of the previous version are no longer available here: the file will be rebuilt without them.",
     "editor.badimage": "This picture cannot be added (PNG, JPEG or WebP).",
     "editor.credit": "Credit: {credit}",
     "files.deck.close": "Close",
     "files.deck.rotate": "Turn your device to enlarge the slide",
     "files.doc.all": "Show all",
     "files.doc.less": "Show less",
-    "files.doc.more": "The preview stops here: {n} more blocks are in the file. Download it to read everything.",
+    "files.doc.more":
+      "The preview stops here: {n} more blocks are in the file. Download it to read everything.",
     "files.deck.more": "+{n} slides in the file",
-    "files.deck.more.hint": "The preview stops here. Download the file to see the rest.",
+    "files.deck.more.hint":
+      "The preview stops here. Download the file to see the rest.",
     "meter.energy.upper": "GPU while generating, upper bound",
     "meter.energy.tokens": "estimated from tokens",
-    "why.energy.tokens": "An estimate, not a measurement: {out} tokens written × {whout} Wh per 1,000, plus {in} tokens read × {whin} Wh per 1,000{cached}. Writing a token costs about 17 times more than reading one. Values drawn from published measurements of inference servers, scaled to a 4-billion-parameter model on a graphics card, assuming the card serves about 10 requests at once (not measured){scope}.{range}",
-    "why.energy.tokens.cached": " ({n} tokens already cached, not counted: they are not computed again)",
-    "why.energy.tokens.scope": ", for the whole service: GPU × {k} (host machine, idle capacity, cooling), the boundary of the published reference",
-    "why.energy.tokens.range": " Range, at the estimate's boundary: {low} on a well-loaded server, {high} if your request had the card to itself at full power. A quiet server that serves one request at a time is closer to the high value.",
+    "why.energy.tokens":
+      "An estimate, not a measurement: {out} tokens written × {whout} Wh per 1,000, plus {in} tokens read × {whin} Wh per 1,000{cached}. Writing a token costs about 17 times more than reading one. Values drawn from published measurements of inference servers, scaled to a 4-billion-parameter model on a graphics card, assuming the card serves about 10 requests at once (not measured){scope}.{range}",
+    "why.energy.tokens.cached":
+      " ({n} tokens already cached, not counted: they are not computed again)",
+    "why.energy.tokens.scope":
+      ", for the whole service: GPU × {k} (host machine, idle capacity, cooling), the boundary of the published reference",
+    "why.energy.tokens.range":
+      " Range, at the estimate's boundary: {low} on a well-loaded server, {high} if your request had the card to itself at full power. A quiet server that serves one request at a time is closer to the high value.",
     "why.energy.sources": "Sources:",
     "row.first": "First word",
-    "why.first": "Time between the request to the model and its first token (measured by the Bird server).",
-    "why.energy.power": "Estimate, upper bound: rated power of the graphics card × {s} s during which the model generated for you (PUE {pue}; 1 means GPU only). The card rarely runs at full power and may serve several requests at once: real use during generation is lower (idle time, wake-up and the rest of the machine not counted).",
+    "why.first":
+      "Time between the request to the model and its first token (measured by the Bird server).",
+    "why.energy.power":
+      "Estimate, upper bound: rated power of the graphics card × {s} s during which the model generated for you (PUE {pue}; 1 means GPU only). The card rarely runs at full power and may serve several requests at once: real use during generation is lower (idle time, wake-up and the rest of the machine not counted).",
     "tools.title": "Available tools",
-    "tools.lead": "What Bird can do on this deployment. Tools that are off are not offered to the model.",
-    "tools.demo": "The demo answers are scripted; these are the real model's tools on this deployment.",
+    "tools.lead":
+      "What Bird can do on this deployment. Tools that are off are not offered to the model.",
+    "tools.demo":
+      "The demo answers are scripted; these are the real model's tools on this deployment.",
     "tools.on": "on",
     "tools.off": "off",
     "tools.attach": "with a file",
-    "tools.fallback": "If {label} does not answer (quota, refused key), Bird falls back to {fallback}.",
+    "tools.fallback":
+      "If {label} does not answer (quota, refused key), Bird falls back to {fallback}.",
     "mode.switched": "Bird answers with the real model (Bird S 4B).",
     "save.title": "What Bird saves",
     "save.compute.title": "Compute per token",
-    "save.compute.label": "Theoretical compute per token, under equal serving conditions (≈ 2 × active parameters).",
+    "save.compute.label":
+      "Theoretical compute per token, under equal serving conditions (≈ 2 × active parameters).",
     "save.bird": "Bird ({b} B)",
     "save.times": "{x} × more",
-    "save.compute.here": "For the {n} tokens of this period: ≈ {bird} with Bird, versus ≈ {big} for a {label}.",
+    "save.compute.here":
+      "For the {n} tokens of this period: ≈ {bird} with Bird, versus ≈ {big} for a {label}.",
     "save.energy.title": "Energy per answer",
-    "save.energy.bird": "Bird here (average, {kind}, over {k} answers out of {n})",
+    "save.energy.bird":
+      "Bird here (average, {kind}, over {k} answers out of {n})",
     "save.energy.kind.measured": "measured",
     "save.energy.kind.upper": "upper-bound estimate",
     "save.energy.kind.estimated": "estimated",
     "save.energy.kind.tokens": "estimated from tokens",
-    "save.energy.less": "On these answers, Bird stays about {x} times below the published reference (an estimate against a measurement: see the note below).",
-    "save.energy.more": "On these answers, Bird is about {x} times above the reference: see the note below.",
+    "save.energy.less":
+      "On these answers, Bird stays about {x} times below the published reference (an estimate against a measurement: see the note below).",
+    "save.energy.more":
+      "On these answers, Bird is about {x} times above the reference: see the note below.",
     "save.energy.none": "No energy estimate for this period yet.",
-    "save.energy.unset": "Energy comparison hidden: no sourced reference is configured (BIRD_REFERENCE_*).",
-    "save.energy.scope": "Different boundaries: the reference counts the whole service (chips, idle machines, cooling); Bird counts the GPU only.",
-    "save.energy.scope.max": "Different boundaries: the reference counts the whole service (chips, idle machines, cooling); Bird counts the GPU only, at full power.",
-    "save.energy.scope.tokens": "Comparable boundary: the reference is measured over the whole service; Bird's estimate starts from the GPU and multiplies it by {k}, the whole-service-to-GPU ratio Google measured for its own well-loaded fleet (host machine, idle capacity, cooling). The idle time and wake-ups of this dedicated endpoint are not counted. Bird remains an estimate from tokens, the reference a measurement.",
+    "save.energy.unset":
+      "Energy comparison hidden: no sourced reference is configured (BIRD_REFERENCE_*).",
+    "save.energy.scope":
+      "Different boundaries: the reference counts the whole service (chips, idle machines, cooling); Bird counts the GPU only.",
+    "save.energy.scope.max":
+      "Different boundaries: the reference counts the whole service (chips, idle machines, cooling); Bird counts the GPU only, at full power.",
+    "save.energy.scope.tokens":
+      "Comparable boundary: the reference is measured over the whole service; Bird's estimate starts from the GPU and multiplies it by {k}, the whole-service-to-GPU ratio Google measured for its own well-loaded fleet (host machine, idle capacity, cooling). The idle time and wake-ups of this dedicated endpoint are not counted. Bird remains an estimate from tokens, the reference a measurement.",
     "save.source": "Reference source",
-    "save.candid": "Less compute per word, sleep mode when nobody is using it, short and precise answers: every Bird answer stays light.",
+    "save.candid":
+      "Less compute per word, sleep mode when nobody is using it, short and precise answers: every Bird answer stays light.",
     "save.levers": "The levers, measured here",
     "save.lever.small": "Small model.",
-    "save.lever.small.p": "{b} billion parameters, all active: little compute per token.",
+    "save.lever.small.p":
+      "{b} billion parameters, all active: little compute per token.",
     "save.lever.zero": "Scale to zero.",
-    "save.lever.zero.p": "The model server scales to zero: the GPU stops after a delay with no request (at the cost of a slow wake-up).",
+    "save.lever.zero.p":
+      "The model server scales to zero: the GPU stops after a delay with no request (at the cost of a slow wake-up).",
     "save.lever.short": "Short answers.",
-    "save.lever.short.p": "{n} tokens written on average per answer without reasoning.",
+    "save.lever.short.p":
+      "{n} tokens written on average per answer without reasoning.",
     "save.lever.short.none": "No answer without reasoning here yet.",
     "save.lever.think": "Reasoning, and what it costs.",
-    "save.lever.think.p": "{on} tokens written on average with reasoning, versus {off} without ({ratio}, answers with no tool).",
+    "save.lever.think.p":
+      "{on} tokens written on average with reasoning, versus {off} without ({ratio}, answers with no tool).",
     "save.lever.think.none": "Turn it off for one question to compare here.",
     "welcome.france": "Designed in France",
-  
+
     // widgets (birds/web/static/widgets.js)
     "widget.source": "Source",
     "widget.openOsm": "Open in OpenStreetMap",
@@ -2540,7 +2824,8 @@ export const STRINGS = {
     "places.itinerary": "Full route",
     "places.missing.one": "1 address not found: {list}",
     "places.missing.many": "{n} addresses not found: {list}",
-    "places.unchecked.one": "1 place not checked (map service unavailable): {list}",
+    "places.unchecked.one":
+      "1 place not checked (map service unavailable): {list}",
     "places.unchecked.many":
       "{n} places not checked (map service unavailable): {list}",
     "places.notShown.one": "1 place not shown on this map: {list}",
@@ -2559,8 +2844,10 @@ export const STRINGS = {
     "company.netIncome": "Net income {year}",
     "company.active": "Active",
     "company.closed": "Closed on {date}",
-    "company.naturalPerson": "Sole trader: no address, map or figures are shown (a natural person).",
-    "company.nonPublic": "Non-public record: the company asked for its data not to be published.",
+    "company.naturalPerson":
+      "Sole trader: no address, map or figures are shown (a natural person).",
+    "company.nonPublic":
+      "Non-public record: the company asked for its data not to be published.",
     "company.pick": "Several companies have this name:",
     "company.official": "Official record",
     "company.directors": "Directors",
@@ -2577,7 +2864,8 @@ export const STRINGS = {
     "fx.title": "Conversion",
     "fx.amount": "Amount",
     "fx.swap": "Swap",
-    "fx.reference": "ECB reference rate of {date}, indicative — not a live market quote",
+    "fx.reference":
+      "ECB reference rate of {date}, indicative — not a live market quote",
     "fx.short": "ECB reference rate of {date}",
     "weather.title": "Weather · forecast",
     "weather.forecast": "Forecast",
@@ -2612,22 +2900,27 @@ export const STRINGS = {
     "clock.multi": "capital, several zones",
     "clock.board": "Office hours, {day}",
     "clock.office": "9am–6pm, Mon–Fri",
-    "clock.gridAlt": "24-hour board: each city's office hours and the common slot",
+    "clock.gridAlt":
+      "24-hour board: each city's office hours and the common slot",
     "clock.common": "Common slot",
     "clock.findSlot": "Find a common slot",
     "clock.none": "No common office-hours slot",
-    "clock.wide": "Compromise within extended hours (7am–9pm), early or late for some",
+    "clock.wide":
+      "Compromise within extended hours (7am–9pm), early or late for some",
     "clock.wideShort": "Compromise (7am–9pm)",
     "clock.noneAtAll": "No common slot, even between 7am and 9pm.",
     "clock.yourTime": "{city} time",
     "clock.copy": "Copy the slot",
     "clock.ics": "Add to calendar (.ics)",
-    "clock.ics.hint": "One hour at the start of the slot. File made in your browser, nothing is sent.",
+    "clock.ics.hint":
+      "One hour at the start of the slot. File made in your browser, nothing is sent.",
     "clock.ics.title": "Meeting ({cities})",
     "clock.ics.common": "Common office-hours slot (9am–6pm):",
     "clock.ics.wide": "Compromise within extended hours (7am–9pm):",
-    "clock.weekend": "That day is at the weekend: no office hours (Mon–Fri). Ask for a weekday.",
-    "clock.foot": "Computed by Bird, offline: official time zones (IANA), daylight saving included.",
+    "clock.weekend":
+      "That day is at the weekend: no office hours (Mon–Fri). Ask for a weekday.",
+    "clock.foot":
+      "Computed by Bird, offline: official time zones (IANA), daylight saving included.",
     "event.weather": "{place}: {sky}, {min} / {max} (forecast)",
     "event.title": "Event",
     "event.name": "Title",
@@ -2646,9 +2939,11 @@ export const STRINGS = {
     "event.nothingSent": "Nothing is sent: the file opens in your calendar.",
     "src.public": "Public site",
     "step.auto": "automatic",
-    "step.auto.title": "Started by Bird from your words, before the model wrote",
+    "step.auto.title":
+      "Started by Bird from your words, before the model wrote",
     "step.ladder": "another try",
-    "step.ladder.title": "Bird tried again before concluding: one fruitless search is never the last word",
+    "step.ladder.title":
+      "Bird tried again before concluding: one fruitless search is never the last word",
     "step.ladder.reformulate": "another try · other words",
     "step.ladder.spell_fix": "another try · spelling corrected",
     "step.ladder.other_language": "another try · other language",
@@ -2798,14 +3093,17 @@ export const STRINGS = {
     "start.weather.p": "Hour by hour and over 7 days",
     "start.map.tpl": "Show restaurants near Gare de Lyon on a map",
     "start.map.sel": "Gare de Lyon",
-    "start.chart.tpl": "Make a chart of sales per quarter: Q1 120, Q2 150, Q3 170, Q4 210",
+    "start.chart.tpl":
+      "Make a chart of sales per quarter: Q1 120, Q2 150, Q3 170, Q4 210",
     "start.chart.sel": "sales per quarter: Q1 120, Q2 150, Q3 170, Q4 210",
     "start.weather.tpl": "Weather in Lyon this week",
     "start.weather.sel": "Lyon",
     "welcome.light": "Light",
-    "welcome.light.p": "Capable and frugal: a fraction of the giants' compute, for every word.",
+    "welcome.light.p":
+      "Capable and frugal: a fraction of the giants' compute, for every word.",
     "welcome.where": "Wherever you want",
-    "welcome.where.p": "On your premises or in the data centre you choose, on varied energy sources.",
+    "welcome.where.p":
+      "On your premises or in the data centre you choose, on varied energy sources.",
     "welcome.clear": "Transparent",
     "welcome.clear.p": "Every answer shows what it cost.",
     "qa.title": "Quick actions",
@@ -2824,7 +3122,8 @@ export const STRINGS = {
     "qa.doc.p": "A report or a memo, ready as a .docx",
     "qa.doc.tpl": "Write a short report on the French Revolution",
     "qa.doc.sel": "the French Revolution",
-    "qa.doc.doc": "Write structured minutes of this document: decisions, actions, deadlines.",
+    "qa.doc.doc":
+      "Write structured minutes of this document: decisions, actions, deadlines.",
     "qa.search": "Research",
     "qa.search.p": "People and places, from Wikipedia",
     "qa.search.tpl": "Who was Marie Curie?",
@@ -2851,8 +3150,10 @@ export const STRINGS = {
     "qa.code.sel": "checks an IBAN is valid",
     "qa.cr": "Minutes",
     "qa.cr.p": "From your notes",
-    "qa.cr.tpl": "Write a memo of the meeting from these notes: budget approved, pilot starts in March, Paul owns the schedule",
-    "qa.cr.sel": "budget approved, pilot starts in March, Paul owns the schedule",
+    "qa.cr.tpl":
+      "Write a memo of the meeting from these notes: budget approved, pilot starts in March, Paul owns the schedule",
+    "qa.cr.sel":
+      "budget approved, pilot starts in March, Paul owns the schedule",
     "qa.map": "Map",
     "qa.map.p": "Places and addresses, on a map",
     "qa.map.tpl": "Show restaurants near Gare de Lyon on a map",
@@ -2888,9 +3189,12 @@ export const STRINGS = {
     "model.state.own_down": "Your model server is not answering",
     "model.state.setup": "{model}: server to set up",
     "model.setup": "to set up",
-    "status.waking": "Bird is starting a machine: your message will go as soon as Bird is ready.",
-    "status.down": "Bird is under maintenance and will be back soon. Come back a little later.",
-    "status.own_down": "Your model server is not answering. Check that it is running, then try again.",
+    "status.waking":
+      "Bird is starting a machine: your message will go as soon as Bird is ready.",
+    "status.down":
+      "Bird is under maintenance and will be back soon. Come back a little later.",
+    "status.own_down":
+      "Your model server is not answering. Check that it is running, then try again.",
     "status.demo": "Demo mode",
     "mm.title": "Model",
     "mm.open": "Choose the model",
@@ -2908,70 +3212,100 @@ export const STRINGS = {
     "mm.setup": "To set up",
     "mm.off": "Not available here",
     "mm.current": "In use",
-    "error.partial": "Bird could not write the answer; here is the data it found.",
+    "error.partial":
+      "Bird could not write the answer; here is the data it found.",
     "error.pause.title": "Bird is under maintenance",
-    "error.pause": "It'll be back very soon. Come back a little later: your message is saved.",
+    "error.pause":
+      "It'll be back very soon. Come back a little later: your message is saved.",
     "error.pause.own.title": "Your model server is paused",
     "error.pause.own": "Restart it, then try again: your message is saved.",
     "error.trydemo": "Try the demo mode",
     "error.uselocal": "Switch to Bird local · beta",
     "error.demo": "Demo mode: there is no model to reach.",
     "error.notify": "Notify me",
-    "error.notify.on": "We try again every 30 s: your message goes out on its own as soon as Bird answers.",
+    "error.notify.on":
+      "We try again every 30 s: your message goes out on its own as soon as Bird answers.",
     "error.notify.cancel": "Stop waiting",
     "error.notify.sent": "Bird is back: your message is sent.",
     "error.rate.wait": "Automatic retry in {s} s.",
     "error.rate.sent": "Retrying: your message is sent again.",
-    "error.generic": "The request did not go through. Try again; if it keeps failing, open the settings.",
-    "error.generic.hosted": "Bird is back on it: try again, your message is kept.",
+    "error.generic":
+      "The request did not go through. Try again; if it keeps failing, open the settings.",
+    "error.generic.hosted":
+      "Bird is back on it: try again, your message is kept.",
     "title.back": "Bird is back",
-    "error.endpoint_down": "Bird is under maintenance and will be back very soon. Come back a little later: your message is saved.",
+    "error.endpoint_down":
+      "Bird is under maintenance and will be back very soon. Come back a little later: your message is saved.",
     "error.offline": "Offline: Bird needs the network to answer.",
     "error.stopped": "Answer stopped.",
-    "error.access_code": "Access code missing or wrong. Enter it in the settings.",
+    "error.access_code":
+      "Access code missing or wrong. Enter it in the settings.",
     "error.rate_limited": "Too many requests in a short time.",
-    "error.concurrency_limit": "Several answers are already running on this network.",
+    "error.concurrency_limit":
+      "Several answers are already running on this network.",
     "error.quota_reached": "Daily limit reached.",
-    "error.confirm_invalid": "This confirmation has expired. Send the request again.",
-    "error.agent_state_used": "This step was already started. Send the request again to restart it.",
-    "error.unauthorized": "The model server refuses the access token. Check it in the settings.",
-    "error.wrong_route": "This address does not answer like a model server. Check it in the settings.",
-    "error.unknown_model": "The server does not know this model name. Fix it in the settings.",
+    "error.confirm_invalid":
+      "This confirmation has expired. Send the request again.",
+    "error.agent_state_used":
+      "This step was already started. Send the request again to restart it.",
+    "error.unauthorized":
+      "The model server refuses the access token. Check it in the settings.",
+    "error.wrong_route":
+      "This address does not answer like a model server. Check it in the settings.",
+    "error.unknown_model":
+      "The server does not know this model name. Fix it in the settings.",
     "error.blocked": "This address is not allowed for a model server.",
     "error.disabled": "This instance does not accept a personal server.",
-    "error.not_configured": "No model is configured on this server: try the demo mode.",
-    "error.host_not_allowed": "This host is not allowed. Choose an allowed address in the settings.",
+    "error.not_configured":
+      "No model is configured on this server: try the demo mode.",
+    "error.host_not_allowed":
+      "This host is not allowed. Choose an allowed address in the settings.",
     "error.https_only": "The server address must start with https://.",
     "error.invalid_url": "The model server address is not valid.",
     "error.address": "This address is not allowed (private or not found).",
-    "error.bad_request": "The model server refused this request. The technical details below give the reason.",
-    "error.context_too_long": "The answer asked for did not fit in the model's working memory. Try again: Bird adjusts its length.",
-    "error.context_full": "This conversation is more than the model can read at once on this machine. Start a new conversation, or pick a faster bird.",
+    "error.bad_request":
+      "The model server refused this request. The technical details below give the reason.",
+    "error.context_too_long":
+      "The answer asked for did not fit in the model's working memory. Try again: Bird adjusts its length.",
+    "error.context_full":
+      "This conversation is more than the model can read at once on this machine. Start a new conversation, or pick a faster bird.",
     "error.invalid_model": "The model name has an unexpected shape.",
     "error.invalid_token": "The access token has an unexpected shape.",
     "error.port": "Only the default https port is accepted.",
-    "error.server": "The model server answered with an error. Try again in a moment.",
-    "error.timeout": "The model did not answer in time. Try again; if it happens again, check your server's load.",
-    "error.timeout.hosted": "The answer took longer than planned. Try again: your message is kept.",
+    "error.server":
+      "The model server answered with an error. Try again in a moment.",
+    "error.timeout":
+      "The model did not answer in time. Try again; if it happens again, check your server's load.",
+    "error.timeout.hosted":
+      "The answer took longer than planned. Try again: your message is kept.",
     "error.unreachable": "The model server cannot be reached right now.",
     "error.attachment_invalid": "This file could not be read.",
     "error.attachment_too_long": "This file is too long to be read in full.",
     "error.attachment_type": "This file type is not supported.",
-    "error.cross_origin": "This request does not come from Bird's page: reload the page.",
+    "error.cross_origin":
+      "This request does not come from Bird's page: reload the page.",
     "error.image_invalid": "This image could not be read.",
     "error.image_too_large": "This image is too large.",
     "error.image_too_small": "This image is too small to be read.",
-    "error.image_type": "This image format is not supported (PNG, JPEG or WebP).",
-    "error.invalid_mode": "This mode does not exist here: choose one in the settings.",
-    "error.invalid_request": "The request is not valid. Reload the page, then try again.",
+    "error.image_type":
+      "This image format is not supported (PNG, JPEG or WebP).",
+    "error.invalid_mode":
+      "This mode does not exist here: choose one in the settings.",
+    "error.invalid_request":
+      "The request is not valid. Reload the page, then try again.",
     "error.message_too_long": "This message is too long. Shorten it.",
-    "error.request_too_large": "The request is too large. Remove an attachment or start a new conversation.",
+    "error.request_too_large":
+      "The request is too large. Remove an attachment or start a new conversation.",
     "error.too_large": "This is too large for this server.",
     "error.too_many_attachments": "Too many attachments for one message.",
-    "error.too_many_messages": "The conversation is too long for this server. Start a new one.",
-    "error.pair_required": "Link this browser to Bird local first: open the link shown on your computer.",
-    "error.pair_invalid": "The pairing key is no longer the right one: open the latest link shown by Bird local.",
-    "error.pair_locked": "Too many calls without the pairing key: open the link Bird local shows on your computer.",
+    "error.too_many_messages":
+      "The conversation is too long for this server. Start a new one.",
+    "error.pair_required":
+      "Link this browser to Bird local first: open the link shown on your computer.",
+    "error.pair_invalid":
+      "The pairing key is no longer the right one: open the latest link shown by Bird local.",
+    "error.pair_locked":
+      "Too many calls without the pairing key: open the link Bird local shows on your computer.",
   },
 };
 
@@ -2990,19 +3324,24 @@ const RULES = {};
 export function pluralText(lang, key, n) {
   const table = STRINGS[lang] || STRINGS.fr;
   const other = table[`${key}.other`] ?? STRINGS.fr[`${key}.other`];
-  if (other === undefined || typeof n !== "number" || !Number.isFinite(n)) return null;
-  const rules = (RULES[lang] ||= new Intl.PluralRules(lang === "en" ? "en" : "fr"));
+  if (other === undefined || typeof n !== "number" || !Number.isFinite(n))
+    return null;
+  const rules = (RULES[lang] ||= new Intl.PluralRules(
+    lang === "en" ? "en" : "fr",
+  ));
   return table[`${key}.${rules.select(n)}`] ?? other;
 }
 
 export function makeT(getLang) {
   return (key, vars) => {
     const lang = getLang();
-    const counted = vars && typeof vars.n === "number" ? pluralText(lang, key, vars.n) : null;
+    const counted =
+      vars && typeof vars.n === "number" ? pluralText(lang, key, vars.n) : null;
     const own = counted ?? STRINGS[lang]?.[key];
     let text = own ?? STRINGS.fr[key] ?? key;
     // the French words (asked, or the fallback of a key not yet translated)
-    if (text !== key && (own === undefined || lang === "fr")) text = frenchSpaces(text);
+    if (text !== key && (own === undefined || lang === "fr"))
+      text = frenchSpaces(text);
     if (vars)
       for (const [name, value] of Object.entries(vars))
         text = text.replaceAll(`{${name}}`, String(value));

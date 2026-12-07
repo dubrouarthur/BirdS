@@ -1,8 +1,11 @@
 // The task plan of a turn: a compact checklist of what the request asked for (« tableau », « totaux », « mail »),
 // ticked from what the harness saw really happen (birds/harness/plan.py), never from the model's text.
-// Shown only for a request that asked for two things or more. Open while the turn runs; folded once everything
-// is done; open with a plain « Partiellement fait : mail manque » when something could not be done.
+// Shown only for a request that asked for two things or more. While the turn runs it is ONE compact line: the
+// progress (« 2 / 3 », a small bar) and the item in hand, the list one click away (never a wall of « à faire »:
+// owner, 07/12/2026); folded once everything is done; open with a plain « Partiellement fait : mail manque » when
+// something could not be done.
 import { h, icon, t } from "./core.js";
+import { planProgress } from "./activity-data.js";
 
 const MARK = {
   done: "check",
@@ -77,7 +80,8 @@ export function renderPlan(turn) {
   if (!plan || !Array.isArray(plan.items) || plan.items.length < 2) return null;
   const { done, running, partial, icon: head } = planHead(plan, turn.status);
   turn.ui = turn.ui || {};
-  const open = turn.ui.planOpen ?? (running || partial);
+  const open = turn.ui.planOpen ?? partial;
+  const { current, busy } = planProgress(plan, running);
   const box = h(
     "details",
     {
@@ -90,19 +94,30 @@ export function renderPlan(turn) {
       icon("chevron", "chev"),
       head && icon(head, "tplan-head-icon"),
       h("span", { class: "tplan-title", text: t("plan.title") }),
-      h("span", {
-        class: "tplan-count",
-        text: t("plan.count", { done, total: plan.items.length }),
-      }),
+      // the item Bird is on, said only when the harness saw it start (never guessed)
+      busy && h("span", { class: "tplan-now", text: plan.items[current].label }),
+      h(
+        "span",
+        { class: "tplan-bar", "aria-hidden": "true" },
+        plan.items.map((item, i) =>
+          h("span", { class: `tplan-seg is-${item.status}${i === current ? " is-current" : ""}` }),
+        ),
+      ),
+      h(
+        "span",
+        { class: "tplan-count num" },
+        h("span", { "aria-hidden": "true", text: t("plan.count.short", { done, total: plan.items.length }) }),
+        h("span", { class: "sr-only tplan-count-sr", text: t("plan.count", { done, total: plan.items.length }) }),
+      ),
     ),
     h(
       "ol",
       { class: "tplan-list" },
-      plan.items.map((item) =>
+      plan.items.map((item, i) =>
         h(
           "li",
           {
-            class: `tplan-item is-${item.status}`,
+            class: `tplan-item is-${item.status}${i === current ? " is-current" : ""}`,
             "aria-busy": item.status === "running" ? "true" : null,
           },
           h(

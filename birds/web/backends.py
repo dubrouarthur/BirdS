@@ -4502,6 +4502,11 @@ class HarnessBackend:
         elif step.error:
             status, summary = "error", str(step.error)[:300]
             code = info.get("code")
+            if decision == "rejected":
+                # the harness turned the model's call down (a tool not offered for this request, arguments it could
+                # not fix) and the model goes on: the page shows a quiet line, never a red failure the person can do
+                # nothing about (activity-data.js isInternal)
+                info["internal"] = True
             if step.tool == "web_search" or code in _SEARCH_CODES:  # never the model's directive or a raw error
                 summary = _t(lang, *_SEARCH_CODES.get(code, _SEARCH_DEFAULT)) + (
                     f" ({info.get('label')})" if info.get("label") and not info.get("tried") else "")  # fmt: skip

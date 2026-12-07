@@ -354,3 +354,319 @@ a.cite-bubble-title {
 .menu-back {
   color: var(--muted);
 }
+
+/* ---------------------------------------------------------------- while Bird works (activity.js, docs/UX.md)
+   ONE activity line under « Bird »: what it is doing now, a quiet line under it (its place is kept: nothing moves
+   when it fills), then the same line folded into a summary when the answer writes. The steps' fold of a finished
+   answer wears the same clothes: a quiet line, no box, opened on a ruled list. */
+.steps {
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+.steps > summary {
+  display: inline-flex;
+  max-inline-size: 100%;
+  min-block-size: 36px;
+  padding: 4px 6px 4px 0;
+  border-radius: 8px;
+  color: var(--muted);
+  cursor: pointer;
+}
+.steps > summary:hover,
+.steps[open] > summary {
+  color: var(--ink-2);
+}
+.steps > summary > .chev {
+  order: 9;
+  flex: none;
+}
+.steps-count {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 500;
+}
+.steps > .timeline,
+.steps > .work-body,
+.act-body {
+  margin: 2px 0 4px 5px;
+  padding: 2px 0 2px 10px;
+  border-inline-start: 2px solid var(--line);
+}
+.act-body > .timeline {
+  padding: 0;
+}
+.act-body:empty {
+  display: none;
+}
+.steps > .work-h,
+.steps > .reasoning-body {
+  margin-inline-start: 19px;
+}
+@media (pointer: coarse) {
+  .steps > summary {
+    min-block-size: 44px;
+  }
+}
+.act-wrap {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+}
+.act-live > summary {
+  color: var(--ink);
+  font-size: 0.94rem;
+}
+.act-flat > summary {
+  cursor: default;
+}
+.act-flat > summary > .chev {
+  display: none;
+}
+/* the dot breathes while Bird works; it stays attached across redraws, so it never stutters */
+.act-dot {
+  inline-size: 8px;
+  block-size: 8px;
+  margin-inline: 3px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.act-folded .act-dot {
+  display: none;
+}
+.act-now {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.act-folded .act-now {
+  font-weight: 500;
+}
+.act-time {
+  flex: none;
+}
+.act-time:empty {
+  display: none;
+}
+.act-sub {
+  min-block-size: 1.45em; /* kept while Bird works: the line fills and empties without moving the page */
+  margin: 0;
+  padding-inline-start: 22px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.act-ctx:not(:empty) + .act-slow:not([hidden])::before {
+  content: " · ";
+}
+/* the last thoughts, as a short readable summary: ink on the page, three lines at most, the whole one click away */
+.act-peek {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  margin: 4px 0 2px 6px;
+  padding-inline-start: 14px;
+  border-inline-start: 2px solid var(--line-strong);
+  overflow: hidden;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+.act-note {
+  margin: 0;
+  padding-inline-start: 22px;
+  font-size: 0.84rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.act-sub[hidden],
+.act-peek[hidden],
+.act-note[hidden] {
+  display: none;
+}
+@media (max-width: 640px) {
+  /* a long query keeps two lines on a phone, then « … » (the whole is in the opened list) */
+  .act-live > summary {
+    align-items: flex-start;
+    padding-block: 8px;
+  }
+  .act-live .act-dot {
+    margin-block-start: 7px;
+  }
+  .act-live > summary > .chev,
+  .act-live > summary > .act-time {
+    margin-block-start: 5px;
+  }
+  .act-live .act-now {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .act-dot {
+    animation: act-breathe 1.6s ease-in-out infinite;
+  }
+  .act-swap {
+    animation: act-in 0.22s ease-out;
+  }
+}
+@keyframes act-breathe {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: scale(0.8);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes act-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+}
+/* a failure in calm clothes: a muted mark and the provider's sentence, never a red cross */
+.status-failed {
+  color: var(--muted);
+}
+.step-why {
+  flex-basis: 100%;
+  font-size: 0.82rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+/* searches that followed each other, opened: one line each, the « nouvel essai » note under the query */
+.tries {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.try {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 0.88rem;
+}
+.try-mark {
+  display: grid;
+  place-items: center;
+  inline-size: 16px;
+  block-size: 21px;
+  flex: none;
+  color: var(--muted);
+}
+.try-mark .spinner {
+  inline-size: 11px;
+  block-size: 11px;
+}
+.try-text {
+  min-inline-size: 0;
+}
+.try-what {
+  margin: 0;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+.try-note {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+/* a call the harness turned down while Bird went on: one muted line, no mark, no rail */
+.step-quiet {
+  padding: 4px 6px 6px 45px;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+.step.step-quiet::before {
+  display: none;
+}
+/* the checklist while Bird works: one compact line (the progress, the item in hand), the list one click away */
+.tplan > summary {
+  gap: 10px;
+}
+.tplan-title {
+  white-space: nowrap;
+}
+.tplan-now {
+  flex: 1;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-2);
+}
+.tplan-bar {
+  display: inline-flex;
+  gap: 3px;
+  margin-inline-start: auto;
+  flex: none;
+}
+.tplan-seg {
+  inline-size: 16px;
+  block-size: 4px;
+  border-radius: 2px;
+  background: var(--line-strong);
+}
+.tplan-seg.is-done {
+  background: var(--eco);
+}
+.tplan-seg.is-current {
+  background: var(--accent);
+}
+.tplan-seg.is-failed {
+  background: var(--warn-ink);
+}
+.tplan > summary > .tplan-count {
+  margin-inline-start: 0;
+  min-inline-size: 2.4em;
+  text-align: end;
+}
+.tplan-item.is-current {
+  border-color: var(--accent);
+  color: var(--ink);
+}
+.tplan-item.is-todo:not(.is-current) {
+  color: var(--muted);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .tplan-seg.is-running {
+    animation: act-breathe 1.6s ease-in-out infinite;
+  }
+}
+.tplan-wrap {
+  grid-template-columns: minmax(0, 1fr); /* the line never grows past the turn (360 px): the item in hand ends in « … » */
+}
+/* the short reasoning takes the quiet line's place when that one has nothing to say */
+.act-wrap:has(.act-peek:not([hidden])) .act-sub:has(.act-ctx:empty):has(.act-slow[hidden]) {
+  display: none;
+}
+@media (max-width: 480px) {
+  .tplan-now {
+    display: none; /* no room for a name cut to two letters: the bar says where Bird is, the list names it */
+  }
+}
+@media (max-width: 640px) {
+  /* the folded summary is read whole on a phone: it wraps instead of ending in « … » */
+  .steps-count,
+  .act-folded .act-now {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+/* the list is open: the failure is said on its step's row, and an empty quiet line leaves no hole under it */
+.act[open] ~ .act-note,
+.act[open] ~ .act-sub:has(.act-ctx:empty):has(.act-slow[hidden]) {
+  display: none;
+}

@@ -33,6 +33,49 @@ function ensureCss() {
   return cssReady;
 }
 
+// ---- the look of a cell (« Mise en forme ») and of the selection, as classes: the grid draws what the file holds
+const SEL_CLASSES = ["is-wbsel", "is-wbcur", "sel-t", "sel-b", "sel-l", "sel-r"];
+/** `edges`: K.rangeEdges (null: not selected). */
+function selClass(edges, cur) {
+  if (edges === null) return cur ? " is-wbcur" : "";
+  let out = " is-wbsel";
+  for (const k of edges) out += ` sel-${k}`;
+  return cur ? `${out} is-wbcur` : out;
+}
+function lookClass(look) {
+  return `${look.i ? " is-ital" : ""}${look.u ? " is-under" : ""}${look.al ? ` al-${look.al}` : ""}`;
+}
+/** The file's fill and text colour on a cell (K.cellColors: readable on both themes). */
+function paintLook(el, look) {
+  const col = K.cellColors(look);
+  if (col.bg) {
+    el.classList.add("has-bg");
+    el.style.setProperty("--wbbg", col.bg);
+  }
+  if (col.fg) {
+    el.classList.add("has-fg");
+    el.style.setProperty("--wbfg", col.fg);
+    if (col.fgDark) el.style.setProperty("--wbfgd", col.fgDark);
+  }
+}
+const GLYPHS = {
+  left: '<path d="M3 5h14M3 9h9M3 13h14M3 17h9"/>',
+  center: '<path d="M3 5h14M5.500 9h9M3 13h14M5.500 17h9"/>',
+  right: '<path d="M3 5h14M8 9h9M3 13h14M8 17h9"/>',
+  wrap: '<path d="M3 5h14M3 10h11.500a2.500 2.500 0 0 1 0 5H11M3 15h4.500"/><path d="M12.500 13l-2 2 2 2"/>',
+  fill: '<path d="M9 3.500l6 6-5 5a1.800 1.800 0 0 1-2.500 0L4.500 11.500a1.800 1.800 0 0 1 0-2.500z"/><path d="M5 10.500h9.500M16.500 13.500s1.500 1.800 1.500 2.800a1.500 1.500 0 0 1-3 0c0-1 1.500-2.800 1.500-2.800z"/>',
+  more: '<path d="M3 15.500h.010M6 15.500h.010"/><path d="M9.500 9h3.500v6.500H9.500zM15 9h3v6.500h-3z"/><path d="M3 6h7M7.500 3.500L10 6 7.500 8.500"/>',
+  fewer: '<path d="M3 15.500h.010M6 15.500h.010"/><path d="M9.500 9h3.500v6.500H9.500z"/><path d="M10 6H3M5.500 3.500L3 6l2.500 2.500"/>',
+  clear: '<path d="M8.500 4h7l-4.500 9M5 16h8"/><path d="M4 4l12 12" />',
+  format: '<path d="M4 16l4.500-12h1L14 16M5.700 12h6.600"/><path d="M15 6.500l2 2M17 6.500l-2 2" />',
+};
+/** A small icon of the format bar (the same 20 × 20 stroke as core.js icons). */
+function glyph(name) {
+  const wrap = document.createElement("span");
+  wrap.innerHTML = `<svg class="icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false">${GLYPHS[name]}</svg>`;
+  return wrap.firstChild;
+}
+
 const langOf = (card) => (card?.lang === "en" ? "en" : state.prefs?.lang === "en" ? "en" : "fr");
 const record = (name) => (state.conv?.attachments || []).find((a) => a.name === name) || null;
 const usable = (att) => att && att.content && !att.lost;
@@ -811,6 +854,147 @@ class Viewer {
     this.layout(true);
   }
 
+  // -- « Mise en forme »: every button is a patch on the selection (one version, undone by « Annuler »)
+  formatBar(id) {
+    const f = this.w.fmt;
+    const tool = (key, label, kid, onclick, extra = {}) =>
+      h("button", { type: "button", class: "wb-fbtn", "data-fmt": key, "aria-label": label, title: label, tabindex: "-1", onclick, ...extra }, kid);
+    const letter = (cls, text) => h("span", { class: `wb-fletter ${cls}`, "aria-hidden": "true", text });
+    const toggle = (key, label, kid, shortcut = "") =>
+      tool(key, label, kid, () => this.toggleFormat(key), { "aria-pressed": "false", ...(shortcut ? { title: `${label} (${shortcut})`, "aria-keyshortcuts": shortcut.replace("Ctrl", "Control") } : {}) }); // prettier-ignore
+    const picker = (key, label, kid, none, colors) => {
+      const d = h("details", { class: "wb-fpick" },
+        h("summary", { class: "wb-fbtn wb-fsum", "data-fmt": key, "aria-label": label, title: label, tabindex: "-1" }, kid, icon("chevron")),
+        h("div", { class: "wb-fpop", role: "group", "aria-label": label },
+          h("button", { type: "button", class: "wb-fnone", text: none, onclick: () => choose(key === "color" ? "auto" : "none") }),
+          h("div", { class: "wb-swatches" }, colors.map(([hex, name]) => {
+            const sw = h("button", { type: "button", class: "wb-swatch", "aria-label": f.colors[name], title: f.colors[name], "data-color": hex,
+              onclick: () => choose(hex) }); // prettier-ignore
+            sw.style.setProperty("--sw", hex); // through the CSSOM: the page's CSP allows no style attribute
+            return sw;
+          })))); // prettier-ignore
+      const choose = (value) => {
+        d.open = false;
+        if (value.startsWith("#")) this[key === "color" ? "lastFg" : "lastBg"] = value;
+        this.format({ style: { [key]: value } }, key);
+      };
+      return d;
+    };
+    const bar = (cls, color) => {
+      const b = h("span", { class: `wb-fswatch ${cls}`, "aria-hidden": "true" });
+      if (color) b.style.setProperty("--sw", color);
+      return b;
+    };
+    this.numSel = h("select", { class: "wb-fnum", "data-fmt": "number", "aria-label": f.number, title: f.number, tabindex: "-1",
+      onchange: (e) => e.target.value !== "custom" && this.format({ format: e.target.value }, "number") },
+      K.NUMBER_FORMATS.map(([key]) => h("option", { value: key, text: f[key === "number" ? "num" : key] })),
+      h("option", { value: "custom", text: f.custom, hidden: true, disabled: true })); // prettier-ignore
+    const sep = () => h("span", { class: "wb-fsep", role: "separator", "aria-orientation": "vertical" });
+    // groups: side by side in the bar, each kept whole when the bar is a popover (a narrow pane)
+    const group = (...kids) => h("span", { class: "wb-fgroup", role: "presentation" }, kids);
+    const el = h("div", { class: "wb-fmt", id, role: "toolbar", "aria-label": f.bar, "aria-orientation": "horizontal" },
+      group(toggle("bold", f.bold, letter("is-b", f.boldKey), "Ctrl+B"),
+        toggle("italic", f.italic, letter("is-i", f.italicKey)),
+        toggle("underline", f.underline, letter("is-u", f.underlineKey), "Ctrl+U")),
+      sep(),
+      group(picker("color", f.color, h("span", { class: "wb-fstack" }, letter("is-a", "A"), bar("is-fg", this.lastFg)), f.auto, K.TEXT_COLORS),
+        picker("fill", f.fill, h("span", { class: "wb-fstack" }, glyph("fill"), bar("is-bg", this.lastBg)), f.noFill, K.FILL_COLORS)),
+      sep(),
+      group(tool("left", f.left, glyph("left"), () => this.setAlign("left"), { "aria-pressed": "false" }),
+        tool("center", f.center, glyph("center"), () => this.setAlign("center"), { "aria-pressed": "false" }),
+        tool("right", f.right, glyph("right"), () => this.setAlign("right"), { "aria-pressed": "false" }),
+        toggle("wrap", f.wrap, glyph("wrap"))),
+      sep(),
+      group(this.numSel,
+        tool("fewer", f.fewer, glyph("fewer"), () => this.decimals(-1)),
+        tool("more", f.more, glyph("more"), () => this.decimals(1))),
+      sep(),
+      group(tool("clear", f.clear, glyph("clear"), () => this.format({ clear: true }, "clear")))); // prettier-ignore
+    // one tab stop, the arrows move inside (a toolbar); a colour list closes when the focus or a press leaves it
+    const stops = () => [...el.querySelectorAll(".wb-fgroup > .wb-fbtn, .wb-fgroup > .wb-fpick > summary, .wb-fgroup > select")];
+    stops()[0].tabIndex = 0;
+    el.addEventListener("keydown", (e) => {
+      const d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : e.key === "Home" ? -99 : e.key === "End" ? 99 : 0;
+      if (!d || e.target.closest(".wb-fpop")) return;
+      const list = stops();
+      const i = list.indexOf(e.target);
+      if (i < 0) return;
+      e.preventDefault();
+      const next = list[Math.max(0, Math.min(list.length - 1, Math.abs(d) === 99 ? (d > 0 ? list.length - 1 : 0) : i + d))];
+      for (const x of list) x.tabIndex = x === next ? 0 : -1;
+      next.focus();
+    });
+    el.addEventListener("toggle", (e) => {
+      // one list at a time
+      if (e.target.open) for (const x of el.querySelectorAll("details[open]")) if (x !== e.target) x.open = false;
+    }, true); // prettier-ignore
+    if (this.fmtAway) document.removeEventListener("pointerdown", this.fmtAway, true);
+    this.fmtAway = (e) => {
+      for (const x of el.querySelectorAll("details[open]")) if (!x.contains(e.target)) x.open = false;
+      if (this.fmtOpen && !el.contains(e.target) && !this.fmtBtn?.contains(e.target)) this.setFmt(false);
+    };
+    document.addEventListener("pointerdown", this.fmtAway, true);
+    return el;
+  }
+
+  /** A narrow pane: the format bar is a popover under its button. */
+  setFmt(on, refocus = false) {
+    this.fmtOpen = on;
+    this.fwrap?.classList.toggle("is-fmtopen", on);
+    this.fmtBtn?.setAttribute("aria-expanded", String(on));
+    if (on) this.fmtBar.querySelector('[tabindex="0"]')?.focus();
+    else if (refocus) this.fmtBtn?.focus();
+  }
+
+  /** The anchor cell of the active range: its look is what the buttons show and what a toggle inverts (Excel). */
+  anchorLook() {
+    const { r0, c0 } = this.sel;
+    const cell = this.cell(r0, c0);
+    const look = this.look(r0, c0) || {};
+    return { ...look, b: look.b || (cell && cell[2].includes("b") ? 1 : 0), cell };
+  }
+
+  /** The buttons of the format bar follow the selection: pressed when the anchor cell has the look. */
+  syncFmt() {
+    const bar = this.fmtBar;
+    if (!bar || !this.sheet) return;
+    const look = this.anchorLook();
+    const on = { bold: !!look.b, italic: !!look.i, underline: !!look.u, wrap: !!look.w,
+      left: look.al === "l", center: look.al === "c", right: look.al === "r" }; // prettier-ignore
+    for (const [key, v] of Object.entries(on)) bar.querySelector(`[data-fmt="${key}"]`)?.setAttribute("aria-pressed", String(v));
+    const key = K.formatKey(look.nf);
+    const custom = this.numSel.querySelector('option[value="custom"]');
+    custom.hidden = key !== "custom";
+    this.numSel.value = key;
+  }
+
+  toggleFormat(key) {
+    const look = this.anchorLook();
+    const now = { bold: look.b, italic: look.i, underline: look.u, wrap: look.w }[key];
+    return this.format({ style: { [key]: !now } }, key);
+  }
+
+  /** Left, centre, right; pressing the one that is on gives the default alignment back. */
+  setAlign(side) {
+    const now = { l: "left", c: "center", r: "right" }[this.anchorLook().al];
+    return this.format({ style: { align: now === side ? "general" : side } }, side);
+  }
+
+  decimals(delta) {
+    const look = this.anchorLook();
+    const code = K.shiftDecimals(look.nf, delta, K.shownDecimals(look.cell?.[1], this.lang));
+    if (!code) return announce(this.w.fmt.noDecimals);
+    return this.format({ custom: code }, delta > 0 ? "more" : "fewer");
+  }
+
+  /** A formatting change on every range of the selection: the ops of one patch (K.formatOps), sent like any edit. */
+  async format(change, key = null) {
+    const got = K.formatOps(this.sheet.name, this.ranges(), change);
+    if (got.error) return toast(this.w.fmt.tooMany, "info");
+    this.fmtFocus = key && this.fmtBar.contains(document.activeElement) ? key : null;
+    await this.commit(got.ops, "", false, { plain: true });
+  }
+
   // -- the Bird panel (sheet-assist.js, loaded on first open)
   /** `sel`: what the request is about when the panel opens — false, the whole workbook (the bar's « Demander à
    * Bird », Ctrl+I: no selection chip); true, the selection (the button at its corner, Alt+I: its chip). */
@@ -1023,8 +1207,11 @@ class Viewer {
     const s = this.sheet;
     if (!s || !this.grid) return;
     const headH = this.rowH;
-    const vr = K.virtualRows(Math.max(0, this.grid.scrollTop), this.grid.clientHeight - headH, this.rowH, s.rows, 10);
-    const vc = K.virtualCols(this.grid.scrollLeft, this.grid.clientWidth - this.headW, this.ws, 2);
+    // the pane is measured once, before the rows are rebuilt: reading it again afterwards would force a layout
+    const g = this.grid;
+    const view = { left: g.scrollLeft, top: Math.max(0, g.scrollTop), width: g.clientWidth, height: g.clientHeight };
+    const vr = K.virtualRows(view.top, view.height - headH, this.rowH, s.rows, 10);
+    const vc = K.virtualCols(view.left, view.width - this.headW, this.ws, 2);
     const freezeR = s.freeze?.r || 0;
     const freezeC = this.frozenCols();
     this.painted = `${vr.first}:${vr.last}:${vc.first}:${vc.last}:${freezeC}`;
@@ -1077,6 +1264,8 @@ class Viewer {
           h("span", { class: "wb-t", text: cell ? cell[1] : "" })); // prettier-ignore
         if (look && (look.bg || look.fg) && !flags.includes("e")) paintLook(el, look);
         this.place(el, c, r);
+        // « Renvoyer à la ligne » shows when the text is longer than its cell (about 7 px a character)
+        if (look?.w && cell && String(cell[1]).length * 7 > parseFloat(el.style.width) - 14) el.classList.add("is-wrap");
         if (c <= freezeC) fix.append(el);
         else cells.push(el);
       }
@@ -1087,7 +1276,7 @@ class Viewer {
     }
     this.canvas.replaceChildren(...frag);
     this.placeCharts(freezeC);
-    this.placeFloat();
+    this.placeFloat(view);
     if (this.cur) this.grid.setAttribute("aria-activedescendant", `wbc-${this.cur.r}-${this.cur.c}`);
     const need = K.missingWindow((r) => this.rows.has(r), vr.first, vr.last, s.rows, 200);
     if (need) this.fetch(need.r0, need.r1);
@@ -1135,14 +1324,17 @@ class Viewer {
    * range, outside it when there is room (never over the selected cells' text), kept in view when the range is larger
    * than the pane, hidden while a cell is typed in, during a preview, and for one empty cell. Placed in the grid's
    * scrolled content: it follows the scroll with the cells. */
-  placeFloat() {
+  placeFloat(view) {
     const f = this.float;
     const s = this.sheet;
     if (!f || !s || !this.left) return;
     const x = K.normRange(this.sel);
     const single = x.r0 === x.r1 && x.c0 === x.c1 && !this.extra.length;
     const typing = document.activeElement === this.fbar;
-    const g = this.grid;
+    const el = this.grid;
+    const g = view
+      ? { scrollLeft: view.left, scrollTop: view.top, clientWidth: view.width, clientHeight: view.height }
+      : { scrollLeft: el.scrollLeft, scrollTop: el.scrollTop, clientWidth: el.clientWidth, clientHeight: el.clientHeight };
     const frR = Math.min(s.freeze?.r || 0, s.rows);
     const frC = this.frozenCols();
     const headH = this.rowH;
@@ -1164,8 +1356,8 @@ class Viewer {
       this.askSel.setAttribute("aria-label", label);
     }
     const touch = !!this.touch;
-    const size = touch ? 34 : 26;
-    const gap = touch ? 16 : 3;
+    const size = touch ? 34 : 24;
+    const gap = touch ? 16 : 2;
     const cornerIn = xr <= X1 && yb <= Y1 && xr >= X0 - 1 && yb >= Y0 - 1;
     this.grip.hidden = !(touch && cornerIn);
     if (!this.grip.hidden) this.grip.style.transform = `translate(${xr - 11}px, ${yb - 11}px)`;
@@ -1436,10 +1628,9 @@ class Viewer {
     const ch = t.closest?.(".wb-ch");
     if (ch) {
       const c = Number(ch.dataset.c);
+      // Maj: from the anchor column (sel.c0 stays the anchor, so the next Maj + click extends from it again)
       if (e.shiftKey) this.setRange({ r0: 1, c0: this.sel.c0, r1: s.rows, c1: c }, this.cur);
       else this.selectCols(c, c, { add });
-      // Maj: the anchor column stays first (sel.c0), so the next Maj + click still extends from it
-      if (e.shiftKey) this.sel = { r0: 1, c0: this.sel.c0 === Math.min(this.sel.c0, c) ? this.sel.c0 : this.sel.c1, r1: s.rows, c1: c };
       focus();
       if (!touch) this.dragFrom(e, "col");
       return;
@@ -1447,11 +1638,8 @@ class Viewer {
     const rh = t.closest?.(".wb-rh");
     if (rh) {
       const r = Number(rh.dataset.r);
-      if (e.shiftKey) {
-        const r0 = this.sel.r0;
-        this.setRange({ r0: Math.min(r0, r), c0: 1, r1: Math.max(r0, r), c1: s.cols }, this.cur);
-        this.sel = { r0, c0: 1, r1: r, c1: s.cols };
-      } else this.selectRows(r, r, { add });
+      if (e.shiftKey) this.setRange({ r0: this.sel.r0, c0: 1, r1: r, c1: s.cols }, this.cur);
+      else this.selectRows(r, r, { add });
       focus();
       if (!touch) this.dragFrom(e, "row");
       return;

@@ -44,6 +44,8 @@ import { redoChoices, redoNote } from "./answer-menu-data.js"; // « Refaire aut
 import { branchBanner, branchNotes, quotedBlocks } from "./answer-menu.js"; // quotes, branches (docs/UX.md)
 import { noteHabit, personalBadge, prefChip, speakButton } from "./personal.js"; // read aloud, « Pourquoi ? », proposals
 import { birdIcon, flightTag, flyingBird, flyingText, renderFlight } from "./reflexion.js"; // Mode Réflexion
+import { activityEl, slowText, summaryText, timeText } from "./activity.js"; // the one activity line while Bird works
+import { groupSteps, isFailure } from "./activity-data.js";
 import { REWRITE_GLYPHS, copyAnswer, feedbackPanel, feedbackThanks, glyph, serialize, setSourcesOpen, treeOf, typeset } from "./answers.js"; // math, citations, rich copy, feedback (chat audit C2)
 
 const cache = new Map(); // turn id -> { md, blocks }
@@ -180,10 +182,14 @@ function autoSub(started, first) {
 
 /** Called every second while a request runs: only the small timers change, nothing else is redrawn. */
 export function tick() {
-  for (const el of document.querySelectorAll("[data-since]")) el.textContent = elapsed(el.dataset.since);
+  // the activity line's timer shows once the wait is felt (data-after, activity-data.js); a wake-up's from the start
+  for (const el of document.querySelectorAll("[data-since]")) {
+    const text = el.dataset.after ? timeText(el.dataset.since, el.dataset.after) : elapsed(el.dataset.since);
+    if (el.textContent !== text) el.textContent = text;
+  }
   for (const el of document.querySelectorAll("[data-wake-since]")) el.style.inlineSize = `${wakeShare(el.dataset.wakeSince)}%`;
   for (const el of document.querySelectorAll("[data-auto-sub]")) {
-    const line = autoSub(Number(el.dataset.started), el.dataset.autoSub);
+    const line = el.dataset.kind ? slowText(el.dataset.started, el.dataset.kind) : autoSub(Number(el.dataset.started), el.dataset.autoSub);
     if (el.textContent !== line) el.textContent = line;
     el.hidden = !line;
   }
@@ -257,6 +263,220 @@ function renderFailedFiles(turn) {
   );
 }
 
+const STATUS_ICON = { done: "check", empty: "minus", error: "alert", denied: "ban", awaiting: "shield", stopped: "pause" };
+
+/** One step of the timeline: its name, what it was about, how it ended; open, the request and a preview. */
+function stepRow(turn, raw, asking) {
+  // a step paused on the approval sheet is waiting for you, not running
+  const step = asking && raw.status === "running" ? { ...raw, status: "awaiting" } : raw;
+  const injection = (step.flags || []).includes("possible_injection");
+  // a failure is said calmly (a muted mark and the provider's own sentence), never as a red cross
+  const statusIcon = { done: "check", empty: "minus", error: "alert", denied: "ban", awaiting: "shield", stopped: "pause" }[
+    step.status
+  ];
+  const what = target(step.tool, step.arguments);
+  return h(
+    "li",
+    { class: `step step-${step.status}${injection ? " step-flagged" : ""}` },
+    details(
+      "step-box",
+      turn.ui.stepOpen[step.index] ?? injection,
+      (value) => (turn.ui.stepOpen[step.index] = value),
+      [
+        h("span", { class: "step-icon" }, icon(step.tool)),
+        h(
+          "span",
+          { class: "step-title" },
+          h("span", { class: "step-label", text: toolLabel(stepTool(step)) }),
+          what && h("span", { class: "step-target", text: what }),
+          // a rung of the retry ladder (birds/harness/persist.py): Bird tried again before concluding. Inside the
+          // title, so that on a phone it wraps under the step's name instead of squeezing it
+          step.info?.ladder &&
+            h("span", {
+              class: "badge badge-auto badge-ladder",
+              title: t("step.ladder.title"),
+              text: t(`step.ladder.${step.info.ladder}`),
+            }),
+          // a real failure says why in the row itself, in the provider's calm sentence (never « échec » alone)
+          step.status === "error" && step.summary && isFailure(step) && h("span", { class: "step-why", text: step.summary }),
+        ),
+        step.info?.label &&
+          h("span", {
+            class: "badge badge-src", // a fallback is a calm line in the step, never a warning
+            title: step.info.fallback_from
+              ? t("steps.fallback", { from: step.info.fallback_from, label: step.info.label })
+              : t("steps.via", { label: step.info.label }),
+            // screen readers get the whole search trail, not only the engine that answered
+            "aria-label": step.info.trail
+              ? t("steps.trail", { trail: step.info.trail })
+              : t("steps.via", { label: step.info.label }),
+            text: step.info.label,
+          }),
+        step.info?.auto &&
+          !step.info?.ladder &&
+          h("span", { class: "badge badge-auto", title: t("step.auto.title"), text: t("step.auto") }),
+        injection &&
+          h(
+            "span",
+            { class: "badge badge-warn badge-flag", title: t("steps.flagged") },
+            icon("alert"),
+            h("span", { class: "badge-flag-text", text: t("steps.flagged") }),
+          ),
+        h(
+          "span",
+          { class: "step-status" },
+          step.status === "running"
+            ? h("span", { class: "spinner", "aria-hidden": "true" })
+            : icon(statusIcon || "check", `status-${step.status === "error" ? "failed" : step.status}`),
+          step.status === "awaiting"
+            ? h("span", { class: "step-await-text", text: t("status.awaiting") })
+            : h("span", { class: "sr-only", text: t(`status.${step.status}`) }),
+          step.status !== "running" &&
+            step.seconds > 0 &&
+            h("span", { class: "num", text: fmtSeconds(step.seconds) }),
+        ),
+        icon("chevron", "chev"),
+      ],
+      h(
+        "div",
+        { class: "step-body" },
+        injection &&
+          h(
+            "p",
+            { class: "step-warning" },
+            icon("shield"),
+            h("span", { text: t("steps.injection") }),
+          ),
+        injection && step.flagged_excerpt && ignoredQuote(step),
+        h("p", { class: "eyebrow", text: t("steps.args") }),
+        h("dl", { class: "kv" }, argRows(step.arguments)),
+        (step.preview || step.summary) &&
+          h("p", { class: "eyebrow", text: t("steps.result") }),
+        step.summary && h("p", { class: "step-summary", text: step.summary }),
+        step.preview && h("p", { class: "step-preview", text: step.preview }),
+        step.info?.fallback_from &&
+          !step.info?.trail &&
+          h("p", {
+            class: "hint",
+            text: t("steps.fallback", { from: step.info.fallback_from, label: step.info.label }),
+          }),
+        step.info?.trail &&
+          step.status !== "error" &&
+          h("p", { class: "hint step-trail", text: t("steps.trail", { trail: step.info.trail }) }),
+        (step.repairs || []).length > 0 &&
+          h("p", { class: "step-repairs" }, icon("check"), t("steps.repaired", { n: step.repairs.length })),
+        step.status === "error" &&
+          /^make_(slides|document|sheet)$/.test(step.tool) &&
+          turn.status !== "running" &&
+          button("btn-outline btn-small", "retry", t("retry.step"), () => handlers.onRetryStep(turn, step), {
+            "data-retry-step": String(step.index),
+          }),
+      ),
+    ),
+  );
+}
+
+/**
+ * Searches (or page readings) that followed each other, as ONE row: « 5 recherches » and the last query; open, each
+ * one on its line with its quiet « nouvel essai · plus précis » note (never five equal rows: owner, 07/12/2026).
+ */
+function groupRow(turn, row, asking) {
+  const first = row.steps[0];
+  const last = row.steps[row.steps.length - 1];
+  const n = row.steps.length;
+  const search = row.kind === "search";
+  const status = asking && row.status === "running" ? "awaiting" : row.status;
+  const total = row.steps.reduce((sum, s) => sum + (s.seconds || 0), 0);
+  const key = `g${first.index}`;
+  // « 5 recherches »; pages: « Lecture de 2 pages » while it reads, then the ones really read (« 1 page lue »)
+  const read = row.steps.filter((s) => s.status === "done").length;
+  const label = search
+    ? t("act.sum.search.many", { n })
+    : row.status === "running" || !read
+      ? t("act.read.many", { n })
+      : t(read === 1 ? "act.sum.read.one" : "act.sum.read.many", { n: read });
+  const lost = row.steps.filter(isFailure).pop();
+  const shown = row.steps.filter((s) => !isFailure(s)).pop() || last; // the last query, the last page really read
+  const tries = row.steps.map((step) => {
+    const failed = isFailure(step);
+    const note = [
+      step.info?.ladder && (t(`step.ladder.${step.info.ladder}`) === `step.ladder.${step.info.ladder}` ? t("step.ladder") : t(`step.ladder.${step.info.ladder}`)),
+      step.info?.label,
+      step.status === "empty" && t("status.empty"),
+    ].filter(Boolean).join(" · "); // prettier-ignore
+    return h(
+      "li",
+      { class: `try try-${step.status}` },
+      h(
+        "span",
+        { class: "try-mark", "aria-hidden": "true" },
+        step.status === "running" ? h("span", { class: "spinner" }) : icon(STATUS_ICON[step.status] || "check", `status-${failed ? "failed" : step.status}`),
+      ),
+      h(
+        "div",
+        { class: "try-text" },
+        h("p", { class: "try-what", text: target(step.tool, step.arguments) || toolLabel(stepTool(step)) }),
+        note && h("p", { class: "try-note", text: note }),
+        failed && step.summary && h("p", { class: "step-summary try-note", text: step.summary }),
+        h("span", { class: "sr-only", text: t(`status.${step.status}`) }),
+      ),
+    );
+  });
+  return h(
+    "li",
+    { class: `step step-group step-${status}` },
+    details(
+      "step-box",
+      turn.ui.stepOpen[key] ?? false,
+      (value) => (turn.ui.stepOpen[key] = value),
+      [
+        h("span", { class: "step-icon" }, icon(first.tool)),
+        h(
+          "span",
+          { class: "step-title" },
+          h("span", { class: "step-label", text: label }),
+          h("span", { class: "step-target", text: target(shown.tool, shown.arguments) }),
+          // a page that did not answer, a search engine down: said in the row, in the provider's calm sentence
+          lost && lost.summary && h("span", { class: "step-why", text: `${target(lost.tool, lost.arguments)} — ${lost.summary}` }),
+        ),
+        h(
+          "span",
+          { class: "step-status" },
+          status === "running"
+            ? h("span", { class: "spinner", "aria-hidden": "true" })
+            : icon(STATUS_ICON[status] || "check", `status-${status === "error" ? "failed" : status}`),
+          h("span", { class: "sr-only", text: t(`status.${status}`) }),
+          status !== "running" && total > 0 && h("span", { class: "num", text: fmtSeconds(total) }),
+        ),
+        icon("chevron", "chev"),
+      ],
+      h("div", { class: "step-body" }, h("ol", { class: "tries", "aria-label": t(search ? "act.tries" : "act.pages") }, tries)),
+    ),
+  );
+}
+
+/** The harness turned a call down and Bird went on (activity-data.js isInternal): one muted line, no mark. */
+function quietRow(row) {
+  return h(
+    "li",
+    { class: "step step-quiet" },
+    h("span", { class: "step-quiet-text", text: t(row.n > 1 ? "act.quiet.many" : "act.quiet", { tool: toolLabel(row.tool), n: row.n }) }),
+  );
+}
+
+/** The steps as the reader sees them: grouped (activity-data.js groupSteps), in the order they ran. */
+function timeline(turn) {
+  turn.ui.stepOpen = turn.ui.stepOpen || {};
+  const asking = turn.status === "confirm";
+  return h(
+    "ol",
+    { class: "timeline", "aria-label": t("steps.title") },
+    groupSteps(turn.steps).map((row) =>
+      row.quiet ? quietRow(row) : row.steps.length > 1 ? groupRow(turn, row, asking) : stepRow(turn, row.steps[0], asking),
+    ),
+  );
+}
+
 function renderSteps(turn) {
   if (!turn.steps.length) return null;
   const flagged = turn.steps.some((s) =>
@@ -264,130 +484,17 @@ function renderSteps(turn) {
   );
   const total = turn.steps.reduce((sum, s) => sum + (s.seconds || 0), 0);
   const n = turn.steps.length;
-  turn.ui.stepOpen = turn.ui.stepOpen || {};
   const asking = turn.status === "confirm";
-  const items = turn.steps.map((raw) => {
-    // a step paused on the approval sheet is waiting for you, not running
-    const step = asking && raw.status === "running" ? { ...raw, status: "awaiting" } : raw;
-    const injection = (step.flags || []).includes("possible_injection");
-    const statusIcon = { done: "check", empty: "minus", error: "cross", denied: "ban", awaiting: "shield", stopped: "pause" }[
-      step.status
-    ];
-    const what = target(step.tool, step.arguments);
-    return h(
-      "li",
-      { class: `step step-${step.status}${injection ? " step-flagged" : ""}` },
-      details(
-        "step-box",
-        turn.ui.stepOpen[step.index] ?? injection,
-        (value) => (turn.ui.stepOpen[step.index] = value),
-        [
-          h("span", { class: "step-icon" }, icon(step.tool)),
-          h(
-            "span",
-            { class: "step-title" },
-            h("span", { class: "step-label", text: toolLabel(stepTool(step)) }),
-            what && h("span", { class: "step-target", text: what }),
-            // a rung of the retry ladder (birds/harness/persist.py): Bird tried again before concluding. Inside the
-            // title, so that on a phone it wraps under the step's name instead of squeezing it
-            step.info?.ladder &&
-              h("span", {
-                class: "badge badge-auto badge-ladder",
-                title: t("step.ladder.title"),
-                text: t(`step.ladder.${step.info.ladder}`),
-              }),
-          ),
-          step.info?.label &&
-            h("span", {
-              class: "badge badge-src", // a fallback is a calm line in the step, never a warning
-              title: step.info.fallback_from
-                ? t("steps.fallback", { from: step.info.fallback_from, label: step.info.label })
-                : t("steps.via", { label: step.info.label }),
-              // screen readers get the whole search trail, not only the engine that answered
-              "aria-label": step.info.trail
-                ? t("steps.trail", { trail: step.info.trail })
-                : t("steps.via", { label: step.info.label }),
-              text: step.info.label,
-            }),
-          step.info?.auto &&
-            !step.info?.ladder &&
-            h("span", { class: "badge badge-auto", title: t("step.auto.title"), text: t("step.auto") }),
-          injection &&
-            h(
-              "span",
-              { class: "badge badge-warn badge-flag", title: t("steps.flagged") },
-              icon("alert"),
-              h("span", { class: "badge-flag-text", text: t("steps.flagged") }),
-            ),
-          h(
-            "span",
-            { class: "step-status" },
-            step.status === "running"
-              ? h("span", { class: "spinner", "aria-hidden": "true" })
-              : icon(statusIcon || "check", `status-${step.status}`),
-            step.status === "awaiting"
-              ? h("span", { class: "step-await-text", text: t("status.awaiting") })
-              : h("span", { class: "sr-only", text: t(`status.${step.status}`) }),
-            step.status !== "running" &&
-              step.seconds > 0 &&
-              h("span", { class: "num", text: fmtSeconds(step.seconds) }),
-          ),
-          icon("chevron", "chev"),
-        ],
-        h(
-          "div",
-          { class: "step-body" },
-          injection &&
-            h(
-              "p",
-              { class: "step-warning" },
-              icon("shield"),
-              h("span", { text: t("steps.injection") }),
-            ),
-          injection && step.flagged_excerpt && ignoredQuote(step),
-          h("p", { class: "eyebrow", text: t("steps.args") }),
-          h("dl", { class: "kv" }, argRows(step.arguments)),
-          (step.preview || step.summary) &&
-            h("p", { class: "eyebrow", text: t("steps.result") }),
-          step.summary && h("p", { class: "step-summary", text: step.summary }),
-          step.preview && h("p", { class: "step-preview", text: step.preview }),
-          step.info?.fallback_from &&
-            !step.info?.trail &&
-            h("p", {
-              class: "hint",
-              text: t("steps.fallback", { from: step.info.fallback_from, label: step.info.label }),
-            }),
-          step.info?.trail &&
-            step.status !== "error" &&
-            h("p", { class: "hint step-trail", text: t("steps.trail", { trail: step.info.trail }) }),
-          (step.repairs || []).length > 0 &&
-            h("p", { class: "step-repairs" }, icon("check"), t("steps.repaired", { n: step.repairs.length })),
-          step.status === "error" &&
-            /^make_(slides|document|sheet)$/.test(step.tool) &&
-            turn.status !== "running" &&
-            button("btn-outline btn-small", "retry", t("retry.step"), () => handlers.onRetryStep(turn, step), {
-              "data-retry-step": String(step.index),
-            }),
-        ),
-      ),
-    );
-  });
   return details(
     "steps",
     turn.ui.steps ??
       (turn.status === "running" || turn.status === "confirm" || flagged),
     (value) => (turn.ui.steps = value),
     [
-      icon("chevron", "chev"),
       h("span", {
         class: "steps-count",
-        text: n === 1 ? t("steps.count.one") : t("steps.count.many", { n }),
-      }),
-      h("span", {
-        class: "steps-names",
-        text: [...new Set(turn.steps.map((s) => toolLabel(s.tool)))].join(
-          " · ",
-        ),
+        // the same words as the line folded while the answer wrote (« 5 recherches · 1 page lue · 2 sources »)
+        text: summaryText(turn) || (n === 1 ? t("steps.count.one") : t("steps.count.many", { n })),
       }),
       flagged &&
         h(
@@ -399,10 +506,12 @@ function renderSteps(turn) {
       asking && h("span", { class: "badge badge-await" }, icon("shield"), t("steps.awaiting")),
       turn.status !== "running" &&
         !asking &&
+        !turn.thought_s &&
         total > 0 &&
         h("span", { class: "num steps-time", text: fmtSeconds(total) }),
+      icon("chevron", "chev"),
     ],
-    h("ol", { class: "timeline", "aria-label": t("steps.title") }, items),
+    timeline(turn),
   );
 }
 
@@ -1994,9 +2103,7 @@ function workLine(turn, plan, steps, flight) {
   if (plan?.querySelector(".tplan-partial") || steps?.querySelector(".badge-warn, .badge-await")) return null;
   const level = flight?.dataset.level;
   const own = turn.steps.filter((s) => !s.agent);
-  const n = own.length;
   const total = own.reduce((sum, s) => sum + (s.seconds || 0), 0);
-  const names = [...new Set(own.map((s) => toolLabel(s.tool)))].join(" · ");
   const badge = flight?.querySelector(".rf-badge")?.cloneNode(true);
   if (badge && level) {
     badge.title = t("rf.badge.tip", { label: t(`rf.level.${level}.label`) });
@@ -2010,23 +2117,20 @@ function workLine(turn, plan, steps, flight) {
       box.querySelector(".work-h-rf")?.scrollIntoView({ block: "nearest", behavior: smooth() });
     });
   }
-  const planCount = plan?.querySelector(".tplan-count")?.textContent || "";
+  const planCount = plan?.querySelector(".tplan-count-sr")?.textContent || "";
   const flightHead = [flight?.querySelector(".rf-line")?.textContent, flight?.querySelector(".rf-meta")?.textContent]
     .filter(Boolean)
     .join(" · ");
   return details(
     "steps worklog",
-    turn.ui.work ?? false,
+    turn.ui.work ?? turn.ui.steps ?? false, // opened while Bird worked: still open once the answer is here
     (value) => (turn.ui.work = value),
     [
-      icon("chevron", "chev"),
       badge,
-      h("span", { class: "steps-count", text: n ? (n === 1 ? t("steps.count.one") : t("steps.count.many", { n })) : planCount }),
-      h("span", {
-        class: "steps-names",
-        text: names,
-      }),
-      total > 0 && h("span", { class: "num steps-time", text: fmtSeconds(total) }),
+      // the same words as the line folded while the answer wrote: nothing changes under the reader's eyes at the end
+      h("span", { class: "steps-count", text: summaryText(turn) || planCount || t("steps.title") }),
+      !turn.thought_s && total > 0 && h("span", { class: "num steps-time", text: fmtSeconds(total) }),
+      icon("chevron", "chev"),
     ],
     h(
       "div",
@@ -2079,10 +2183,17 @@ function fillAssistant(el, turn, isLast) {
   if (hasText) paintMarkdown(turn, entry);
   const mode = turn.mode || activeMode();
   const planEl = renderPlan(turn);
-  const stepsEl = renderSteps(turn.crew ? { ...turn, steps: turn.steps.filter((s) => !s.agent) } : turn); // crew steps sit in their lane
+  // while Bird works, ONE activity line right under its name says what it is doing now; it folds into one summary
+  // line when the answer writes (activity.js). A team's turn and a wake-up keep their own lines.
+  const calm = turn.status === "running" && !turn.crew && turn.live?.state !== "waking";
+  const actEl = calm
+    ? activityEl(turn, entry, () => [turn.steps.length > 0 && timeline(turn), turn.reasoning?.trim() && reasoningSection(turn)].flat().filter(Boolean))
+    : ((entry.act = null), null);
+  const stepsEl = calm ? null : renderSteps(turn.crew ? { ...turn, steps: turn.steps.filter((s) => !s.agent) } : turn); // crew steps sit in their lane
   // Mode Réflexion: « Bird a pris son vol en Faucon », the reasoning summary, the checks, the full reasoning
-  const flightEl =
-    renderFlight(
+  const flightEl = calm
+    ? null // while Bird works, the reasoning is read from the activity line (its short summary, the whole when open)
+    : renderFlight(
       turn,
       details,
       saysMore(turn) &&
@@ -2115,7 +2226,9 @@ function fillAssistant(el, turn, isLast) {
   const children = [
     byline(entry, turn, mode),
     renderAgents(turn, handlers),
-    ...(work ? [work] : [planEl, stepsEl, lone]),
+    actEl,
+    // the activity first, the checklist under it; a finished turn keeps that order (steps, then a partial plan)
+    ...(work ? [work] : [stepsEl, planEl, lone]),
     hasText && entry.md,
     turn.answer?.fallback && h("p", { class: "answer-note", "data-notice": "fallback", text: turn.answer.fallback }),
     // the model failed after the harness found data: the data stays, under one honest line (TURN-02)
@@ -2132,7 +2245,7 @@ function fillAssistant(el, turn, isLast) {
     !turn.crew && renderFigures(turn, isLast && !busyNow() && handlers.onSuggest), // the same card for one answer: its figures
     (turn.canvasLive || turn.answer?.canvas) && heavy() && lazy.mods.canvas.canvasCard(turn), // the deck, document, page or sheet of this turn, in the canvas
     basedOn(turn),
-    (!turn.crew || turn.crew.done || turn.live?.state === "waking") && liveLine(turn),
+    !calm && (!turn.crew || turn.crew.done || turn.live?.state === "waking") && liveLine(turn),
     renderConfirm(turn),
     renderSources(turn),
     renderFailedFiles(turn),
@@ -2206,9 +2319,11 @@ function fillAssistant(el, turn, isLast) {
   ];
   const kids = children.filter(Boolean);
   if (kids[0] === entry.byline && el.firstChild === entry.byline) {
-    // the header stays attached (its wing animation keeps running); only what follows it is replaced
-    while (el.lastChild !== entry.byline) el.lastChild.remove();
-    el.append(...kids.slice(1));
+    // the header stays attached (its wing animation keeps running), and so does the activity line under it (its
+    // dot keeps turning, a reader's focus on it stays); only what follows them is replaced
+    const keep = kids[1] === entry.act?.el && el.children[1] === kids[1] ? kids[1] : entry.byline;
+    while (el.lastChild !== keep) el.lastChild.remove();
+    el.append(...kids.slice(keep === entry.byline ? 1 : 2));
   } else {
     el.replaceChildren(...kids);
   }
@@ -2558,6 +2673,8 @@ export function updateTurn(turn) {
 export function updateStream(turn) {
   const entry = cache.get(turn.id);
   if (!entry || !entry.md.isConnected) return updateTurn(turn);
+  // the answer starts to write (again, after a draft was re-read): the activity line folds into its summary once
+  if (entry.act && entry.act.el.dataset.state !== "writing" && !turn.redraft) return updateTurn(turn);
   paintMarkdown(turn, entry);
 }
 
@@ -2578,10 +2695,12 @@ export function exportMarkdown(conv) {
       continue;
     }
     lines.push(`## ${t("turn.bird")}`, "");
-    for (const s of turn.steps || [])
+    for (const s of turn.steps || []) {
+      if (s.status === "error" && s.info?.internal) continue; // a call Bird's harness turned down: not a step of the answer
       lines.push(
         `- ${toolLabel(s.tool)}${target(s.tool, s.arguments) ? ` : ${target(s.tool, s.arguments)}` : ""} (${t(`status.${s.status}`)})`,
       );
+    }
     if ((turn.steps || []).length) lines.push("");
     if (turn.answer) lines.push(turn.answer.content, "");
     for (const chart of turn.answer?.charts || turn.charts || [])

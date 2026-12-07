@@ -74,6 +74,79 @@ Tout vit en jetons dans `:root` en tête de `birds/web/static/app.css` ; les feu
   bordures gauches épaisses et colorées, préfixes `// 01`, scores inventés, capitales espacées, boîtes en pointillés
   pour une simple note, sérif dans l'interface.
 
+## Pendant que Bird travaille (07/12/2026)
+
+Demande : « Améliore UI et UX quand Bird est encore en train de réfléchir ». Trois sessions réelles ont servi de
+référence : un tour de 50 s qui affichait six étapes dont cinq recherches presque identiques (« nouvel essai · plus
+précis ») et une fiche « 1 sur 3 faites » ; deux « échec » de suite pour un refus interne ; une réponse qui semblait
+finie puis repartait en relecture. Code : `activity-data.js` (règles pures, testées), `activity.js` (la ligne),
+`turns.js` (la liste des étapes), `plan.js`, styles en fin de `answers.css`, mots `act.*` dans `i18n.js` (FR / EN).
+
+**Ce que l'audit a montré** (six séquences rejouées, 1 280 px clair et 360 px sombre, `tests/e2e/thinking.spec.js`) :
+
+- l'indication « en ce moment » changeait de place : sous la réponse quand Bird écrivait, absente pendant un outil
+  (seul un petit cercle tournait au bout de la ligne de l'étape), en bas de la liste entre deux outils ;
+- la liste des étapes s'ouvrait toute seule et grandissait : neuf lignes égales pour cinq recherches, deux refus et
+  deux pages, un écran entier à 360 px, la ligne d'état poussée sous la zone de saisie ;
+- deux croix rouges pour un appel que le harnais avait écarté lui-même, sans rien que la personne puisse y faire ;
+- pendant la recherche de complément, plus aucun mot sur la relecture : le premier jet restait seul à l'écran ;
+- la réflexion apparaissait comme un pli fermé « Réflexion » au-dessus d'une autre ligne d'état ;
+- le chronomètre tournait dès la première seconde ; rien de rassurant avant 25 s ;
+- trouvé au passage : un tour terminé avec une fiche d'étapes complète, des outils et aucune réflexion ne
+  s'affichait plus (`workLine` lisait `"".dataset`) ; corrigé.
+
+**Ce qui change.**
+
+- **Une seule ligne d'activité**, toujours au même endroit (juste sous « Bird », avant la fiche et la réponse), qui
+  dit en clair ce que Bird fait maintenant : « Bird prend son vol en Faucon… », « Recherche : TotalEnergies résultat
+  net 2024… », « Lecture : totalenergies.com… », « Lecture de 2 pages… », « Bird lit les résultats et rédige… »,
+  « Relecture de la réponse… », « Recherche complémentaire : … ». Un point qui respire (immobile avec
+  `prefers-reduced-motion`), le texte qui change en fondu, une ligne discrète réservée dessous (« 5ᵉ recherche ·
+  nouvel essai · autre langue », « À compléter : 2021 · 2020 ») : rien ne bouge quand elle se remplit. L'élément est
+  construit une fois par tour puis mis à jour en place : le point ne saccade pas, le focus et l'état ouvert restent.
+- **Le temps écoulé** ne s'affiche qu'après 8 s. Après 20 s, une phrase vraie selon ce qui tourne (« Bird y
+  réfléchit toujours… », « Toujours en cours : Bird attend ce résultat… », « Bird termine sa relecture… ») ; après
+  60 s, « Le bouton Arrêter reste disponible à tout moment ». Le bouton Arrêter ne quitte jamais la zone de saisie.
+- **Étapes regroupées, fermées par défaut.** Les recherches (ou lectures de pages) qui se suivent font une ligne :
+  « 5 recherches » et la dernière requête ; ouverte, chaque recherche sur sa ligne avec sa note « nouvel essai ·
+  plus précis ». Un refus interne (`info.internal`, posé par `backends._step_event` quand la décision du harnais est
+  « rejected ») devient une ligne grise « Graphique : non retenu pour cette demande (2 essais) », jamais une croix ;
+  il ne coupe pas le groupe. Une vraie panne de fournisseur reste visible, avec la phrase calme du serveur
+  (« lesechos.fr — La page n'a pas répondu à temps ») et une marque grise.
+- **Réflexion** : les dernières pensées en résumé lisible sous la ligne (encre normale, trois lignes au plus, sans
+  balises ni puces) ; le texte entier à l'ouverture.
+- **Fiche d'étapes demandées** : une ligne compacte pendant le tour (« 2 / 3 », une petite barre, l'élément en cours
+  nommé seulement quand le harnais l'a vu démarrer) ; la liste à un clic ; ouverte d'elle-même seulement si le tour
+  finit incomplet.
+- **Passage à la réponse** : au premier mot, la ligne se replie en un résumé (« A réfléchi 12 s · 5 recherches ·
+  1 page lue ») qui se rouvre ; les sources s'y ajoutent quand la réponse est là (jamais devinées) ; une réponse
+  rapide ne garde aucune ligne. Le tour terminé garde les mêmes mots au même endroit. La réponse n'est jamais grisée ;
+  le « Premier jet » reste nommé, sous la ligne « Relecture de la réponse… ».
+- **Lecteur d'écran** : une seule zone polie (`#live`) ; une annonce par changement de nature (une recherche, puis
+  une lecture, la relecture, la réponse), jamais une par recherche.
+
+Rien n'est inventé : chaque mot vient d'un événement du flux (`reflexion`, `step`, `plan`, `delta_reset`, `delta`).
+Le tour d'une équipe (Mode Agent) et le réveil du modèle gardent leurs propres lignes.
+
+**Mesures** (séquence « recherches », serveur de démo, flux rejoué) :
+
+| | avant | après |
+| --- | --- | --- |
+| lignes visibles pendant le tour (5 recherches, 2 refus, 2 pages) | 9 étapes + l'état | 1 ligne + 1 note |
+| hauteur prise à 360 px | plus d'un écran | 2 à 3 lignes |
+| croix rouges pour un refus interne | 2 | 0 |
+| places de l'indication « en ce moment » | 3 | 1 |
+| annonces au lecteur d'écran pour 5 recherches | 5 | 1 |
+
+Tests : `node --test tests/js/activity.test.mjs` (regroupement, choix de la phrase, résumé, attente longue, fiche),
+`tests/e2e/thinking.spec.js` (six séquences, captures à regarder), `tests/e2e/errors_waits.spec.js`,
+`tests/test_tools_reliability.py` (le drapeau `info.internal`).
+
+*EN summary.* While Bird works, one activity line right under its name says what it is doing now; searches fold into
+one row, an internal refusal is a quiet note (never a red failure), the plan is one compact progress line, and the
+line folds into a summary (“Thought for 12 s · 5 searches · 1 page read”) when the answer starts to write. The
+elapsed time shows after 8 s, a truthful “still running” line after 20 s.
+
 ## Menu des réponses (04/12/2026, `feat/answer-menu`)
 
 Quatre gestes au niveau de ChatGPT / Claude, sans rien ajouter à l'écran tant qu'ils ne servent pas : ils vivent

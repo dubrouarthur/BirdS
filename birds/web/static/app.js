@@ -2981,6 +2981,9 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
   switch (event.type) {
     case "delta":
       if (turn.mode === "server" && wakingShown()) wakingReady(); // the model writes: its machine runs, « Prêt »
+      // the answer starts to write: how long Bird worked before it, for the folded line (« A réfléchi 12 s »)
+      if (turn.started && (turn.redraft || !turn.text || turn.text === (turn.cont || "")))
+        turn.thought_s = Math.round((Date.now() - turn.started) / 100) / 10;
       if (turn.redraft) {
         turn.text = turn.cont || ""; // the checked answer replaces the draft
         delete turn.redraft;
@@ -3014,7 +3017,8 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
           action: event.action === "search" ? "search" : "rewrite",
           missing: Array.isArray(event.missing) ? event.missing.filter((m) => typeof m === "string").slice(0, 4) : [],
         };
-        turn.checking = { action: turn.live.action, missing: turn.live.missing };
+        turn.checking = { action: turn.live.action, missing: turn.live.missing, steps: turn.steps.length };
+        announce(t("act.review")); // one phase change, said once
       } else turn.text = turn.cont || "";
       break;
     case "attachment_text": {
@@ -3055,10 +3059,13 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
       if (i >= 0) turn.steps[i] = event;
       else turn.steps.push(event);
       turn.live = null;
-      if (event.status === "running")
+      // read out sparingly: when the kind of work changes (a search, then a reading), never each of five searches
+      if (event.status === "running" && turn.ui && turn.ui.saidTool !== stepTool(event)) {
+        turn.ui.saidTool = stepTool(event);
         announce(
           `${t(`live.${stepTool(event)}`) === `live.${stepTool(event)}` ? t("live.tool") : t(`live.${stepTool(event)}`)}…`,
         );
+      }
       break;
     }
     case "widget": {
@@ -5312,6 +5319,25 @@ async function init() {
     d.status = state.conv.turns.length > before ? "sent" : !T ? "queued" : "refused";
   });
   document.addEventListener("bird:stop", () => stop()); // the panel's « Arrêter »
+  // « Ouvrir dans le tableur » on a table of an answer (modules.js tableBar, a pasted table's data card): its rows, as
+  // a CSV (tablekit.js workbookFile), join the conversation's documents in context (never the composer's tray: the
+  // person attached nothing) and open in the workbook grid. The same table opened twice is the same file.
+  document.addEventListener("bird:table-workbook", (e) => {
+    const d = e.detail && typeof e.detail === "object" ? e.detail : {};
+    if (typeof d.name !== "string" || typeof d.content !== "string" || !d.content.trim()) return;
+    const list = state.conv.attachments;
+    let att = list.find((a) => !a.lost && (a.encoding || "text") === "text" && a.content === d.content);
+    if (!att) {
+      if (!addAttachment(d.name, d.content, "text")) return; // too many files, too large: said by the toast
+      att = list.find((a) => a.content === d.content);
+      if (!att) return;
+      att.sent = true;
+      renderAttachments();
+      updateComposer();
+      saveIfStarted();
+    }
+    import("./workbook.js").then((m) => m.openViewer(att.name, { lang: state.prefs.lang === "en" ? "en" : "fr" }));
+  });
   state.convs = store.json("bird.convs", []).filter((c) => c && c.id);
   // a reload for a newer version (update.js) reopens this tab's own conversation, even a new chat: « bird.current » is
   // shared by every tab and only follows conversations with turns

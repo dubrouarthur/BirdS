@@ -912,7 +912,11 @@ def test_static_payload_budget():
     # with the mini-site pictures merged on top (04/12/2026): measured 3645025
     # merge/next3-r2 with the target's clarifying question, sheet panel, decks and documents quality and mini-site
     # pictures merged on top as well (04/12/2026): measured 3824458
-    assert total < 3830000, f"static payload is {total} bytes"
+    # the spreadsheet's formatting bar, Excel-like multi-selection, the selection's Bird button and « Ouvrir dans le
+    # tableur » on chat tables (07/12/2026: workbook.js, workbook-core.js and workbook.css, +48 kB, loaded only when a
+    # workbook opens; +6 kB on the page for the table bar), measured in the same tree as the thinking-phase work in
+    # progress (activity.js, activity-data.js, turns.js, answers.css, i18n.js: +40 kB): measured 3920251
+    assert total < 3940000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

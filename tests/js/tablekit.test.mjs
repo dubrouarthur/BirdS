@@ -39,3 +39,20 @@ test("file names: letters, digits and dashes, a fallback when nothing is left", 
   assert.equal(fileBase("Comparaison : Python, Rust & Go"), "Comparaison-Python-Rust-Go");
   assert.equal(fileBase("«»", "table"), "table");
 });
+
+test("a table of an answer becomes a file the spreadsheet opens: header first, « ; », French numbers as shown", async () => {
+  const { workbookFile } = await import("../../birds/web/static/tablekit.js");
+  const rows = [["Produit", "Quantité", "Part", "Prix"], ["Alpha", "1 234,5", "12 %", "12,50 €"], ["Bêta", "2 000", "3,5 %", "7 €"]];
+  const f = workbookFile("Ventes du trimestre", rows);
+  assert.equal(f.name, "Ventes-du-trimestre.csv");
+  // a cell with a comma is quoted (RFC 4180): the reader gets « 1 234,5 » back whole
+  assert.equal(f.content, 'Produit;Quantité;Part;Prix\r\nAlpha;"1 234,5";12 %;"12,50 €"\r\nBêta;2 000;"3,5 %";7 €\r\n');
+  // typed numbers (a data card's rows) are written with a comma; short rows are padded; an empty header gets a name
+  const g = workbookFile("", [["Nom", ""], ["a", 1.5], ["b"]], "tableau");
+  assert.equal(g.name, "tableau.csv");
+  assert.equal(g.content, 'Nom;Colonne 2\r\na;"1,5"\r\nb;\r\n');
+  // a formula-looking cell is quoted, never run; « ; » inside a cell is quoted
+  assert.match(workbookFile("t", [["a"], ["=1+1"], ["x;y"]]).content, /'=1\+1\r\n"x;y"/);
+  assert.equal(workbookFile("t", [["a", "b"]]), null); // a header alone is not a table
+  assert.equal(workbookFile("t", []), null);
+});

@@ -145,6 +145,26 @@ def _agent(tmp_path, outputs):
     return Agent(FakeClient(outputs), TemplateTokenizer(), Config(workspace=tmp_path, search_default="none"))
 
 
+def test_an_internal_refusal_is_marked_for_the_page_and_a_provider_failure_is_not():
+    """A call the harness turned down (decision « rejected ») is flagged ``info.internal``: the page shows a quiet
+    line, never a red failure (activity-data.js isInternal). A provider's failure keeps its code and no flag."""
+    def step(**kw):
+        base = {"tool": "make_chart", "arguments": {"title": "x"}, "error": None, "decision": "allow", "info": {},
+                "seconds": 0.0, "flags": [], "result": "", "chars": 0}  # fmt: skip
+        return SimpleNamespace(**{**base, **kw})
+
+    refused = step(decision="rejected", error="Tool make_chart is not offered for this request.")
+    ev = backends.HarnessBackend._step_event(0, refused, "fr")
+    assert ev["status"] == "error" and ev["info"]["internal"] is True and ev["code"] is None
+    assert "internal" not in refused.info  # the step itself is untouched: the flag travels with the event only
+    down = step(tool="read_page", error="HTTP 503", info={"code": "page_timeout", "summary": "La page n'a pas répondu à temps"})
+    ev = backends.HarnessBackend._step_event(1, down, "fr")
+    assert ev["status"] == "error" and ev["code"] == "page_timeout" and "internal" not in ev["info"]
+    assert ev["summary"] == "La page n'a pas répondu à temps"
+    ok = backends.HarnessBackend._step_event(2, step(result="fine", chars=4), "fr")
+    assert ok["status"] == "done" and "internal" not in ok["info"]
+
+
 def test_a_provider_outage_reaches_the_model_as_a_rule_and_the_page_as_a_calm_card(tmp_path, monkeypatch):
     def down(args, ctx):
         raise guard.ToolError("HTTP 503")

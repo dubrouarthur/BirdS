@@ -12172,12 +12172,29 @@ body:has(#dock:not([hidden])) .toasts {
   inline-size: 15px;
   block-size: 15px;
 }
+/* « Ouvrir dans le tableur »: its full name on a wide screen, « Tableur » on a phone */
+.tbl-btn .tbl-short {
+  display: none;
+}
 @media (max-width: 560px) {
   .tbl-btn .code-btn-t {
     position: static; /* « CSV » and « Excel » tell the two downloads apart: kept on a phone */
     inline-size: auto;
     block-size: auto;
     clip-path: none;
+  }
+  .tbl-btn .tbl-long {
+    display: none;
+  }
+  .tbl-btn .tbl-short {
+    display: inline;
+  }
+  /* four actions on one line at 360 px: the group keeps its accessible name, the word « Tableau » steps aside */
+  .tbl-head .code-lang {
+    display: none;
+  }
+  .tbl-head .tbl-actions {
+    flex-wrap: nowrap;
   }
 }
 

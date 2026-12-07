@@ -248,7 +248,7 @@ async function shot(page, el, file) {
     const work = first.locator(":scope > details.worklog");
     // the level is no step (lot 3, TURN-05): the bird badge carries it in its tooltip, never joined to the tools
     const workText = await work.locator(":scope > summary").innerText().catch(() => "");
-    check((await work.count()) === 1 && /1 étape[\s\S]*Lecture du document/.test(workText) && !/Hirondelle/.test(workText), `${name}: work line text`);
+    check((await work.count()) === 1 && /Lecture du document/.test(workText) && !/Hirondelle/.test(workText), `${name}: work line text`);
     check((await work.locator(".rf-badge").count()) === 0, `${name}: no bird drawing in the work line (one logo only)`);
     await shot(page, first.locator(":scope > .md").locator("xpath=preceding-sibling::*[1]"), `work-closed-${name}.png`);
     if (await work.count()) {

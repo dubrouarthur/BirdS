@@ -492,13 +492,248 @@
 .wb-mode[hidden] {
   display: none;
 }
+/* the bars over the grid: « Mise en forme » (a toolbar; a popover in a narrow pane), then the formula line */
 .wb-formula {
+  position: relative;
+  z-index: 8; /* its colour lists and its popover open over the grid */
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  border-block-end: 1px solid var(--line);
+  background: var(--surface-2);
+}
+.wb-fline {
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 8px 12px;
+}
+.wb-fmt {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 5px 8px;
   border-block-end: 1px solid var(--line);
-  background: var(--surface-2);
+  background: var(--surface);
+}
+.wb-fgroup {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+.wb-fbtn {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  inline-size: 28px;
+  block-size: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--ink-2);
+  font: inherit;
+  cursor: pointer;
+}
+.wb-fbtn:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.wb-fbtn[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+.wb-fbtn:focus-visible,
+.wb-fnum:focus-visible,
+.wb-swatch:focus-visible,
+.wb-fnone:focus-visible,
+.wb-askfloat:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.wb-fbtn .icon {
+  inline-size: 17px;
+  block-size: 17px;
+}
+.wb-fletter {
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 1rem;
+  line-height: 1;
+}
+.wb-fletter.is-b {
+  font-weight: 700;
+}
+.wb-fletter.is-i {
+  font-style: italic;
+}
+.wb-fletter.is-u {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.wb-fletter.is-a {
+  font-family: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+.wb-fsep {
+  flex: none;
+  inline-size: 1px;
+  block-size: 18px;
+  margin-inline: 3px;
+  background: var(--line-strong);
+}
+.wb-fpick {
+  position: relative;
+  flex: none;
+}
+.wb-fsum {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  inline-size: 36px;
+  list-style: none;
+}
+.wb-fsum::-webkit-details-marker {
+  display: none;
+}
+.wb-fsum > .icon {
+  inline-size: 11px;
+  block-size: 11px;
+  color: var(--muted);
+}
+.wb-fpick[open] > .wb-fsum {
+  background: var(--selected);
+  color: var(--ink);
+}
+.wb-fstack {
+  display: grid;
+  justify-items: center;
+  gap: 1px;
+}
+.wb-fstack .icon {
+  inline-size: 15px;
+  block-size: 15px;
+}
+.wb-fswatch {
+  inline-size: 16px;
+  block-size: 3px;
+  border-radius: 1px;
+  background: var(--sw, var(--ink));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 18%, transparent);
+}
+.wb-fswatch.is-bg {
+  background: var(--sw, #fff2cc);
+}
+.wb-fpop {
+  position: absolute;
+  inset-block-start: calc(100% + 4px);
+  inset-inline-start: 0;
+  z-index: 30;
+  display: grid;
+  gap: 8px;
+  inline-size: 172px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+}
+.wb-fnone {
+  min-block-size: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.82rem;
+  text-align: start;
+  cursor: pointer;
+}
+.wb-fnone:hover {
+  background: var(--hover);
+}
+.wb-swatches {
+  display: grid;
+  grid-template-columns: repeat(4, 32px);
+  gap: 8px 9px;
+}
+.wb-swatch {
+  inline-size: 32px;
+  block-size: 32px;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--ink) 28%, transparent);
+  border-radius: 6px;
+  background: var(--sw);
+  cursor: pointer;
+}
+.wb-swatch:hover {
+  transform: scale(1.08);
+}
+.wb-fnum {
+  flex: none;
+  min-block-size: 28px;
+  inline-size: 108px;
+  margin-inline-end: 2px;
+  padding: 0 6px;
+  border: 1px solid var(--control-line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.82rem;
+}
+.wb-fmt-toggle {
+  display: none;
+  inline-size: 34px;
+  min-block-size: 34px;
+}
+.wb-formula.is-fmtopen .wb-fmt-toggle {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+/* a narrow pane (a phone, a slim pane beside the chat): the bar folds behind « Mise en forme », a popover in rows */
+@container wbpane (max-width: 540px) {
+  .wb-fmt {
+    display: none;
+  }
+  .wb-fmt-toggle {
+    display: inline-flex;
+  }
+  .wb-formula.is-fmtopen .wb-fmt {
+    position: absolute;
+    inset-block-start: calc(100% + 4px);
+    inset-inline-end: 8px;
+    z-index: 30;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    inline-size: min(300px, calc(100cqi - 16px));
+    padding: 8px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-s);
+    box-shadow: var(--shadow-lg);
+  }
+  .wb-formula.is-fmtopen .wb-fbtn {
+    inline-size: 36px;
+    block-size: 36px;
+  }
+  .wb-formula.is-fmtopen .wb-fsum {
+    inline-size: 46px;
+  }
+  .wb-formula.is-fmtopen .wb-fnum {
+    min-block-size: 36px;
+    inline-size: 132px;
+  }
+  .wb-formula.is-fmtopen .wb-fsep {
+    display: none;
+  }
+  .wb-formula.is-fmtopen .wb-fpick:nth-of-type(2) .wb-fpop {
+    inset-inline-start: auto;
+    inset-inline-end: -60px;
+  }
 }
 .wb-namebox {
   min-inline-size: 5.5em;
@@ -649,9 +884,6 @@
 .wb-fix > .wb-c {
   background: var(--surface);
 }
-.wb-fix > .wb-c.is-wbsel {
-  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
-}
 .wb-fix > .wb-c.is-wbchanged {
   background: color-mix(in srgb, var(--eco) 14%, var(--surface));
 }
@@ -721,11 +953,171 @@
   inline-size: 13px;
   block-size: 13px;
 }
-.wb-c.is-wbsel {
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
+/* the look the file holds (« Mise en forme »): its colours through variables, readable on both themes
+   (workbook-core.js cellColors) */
+.wb-c.is-ital {
+  font-style: italic;
 }
-.wb-c.is-wbcur {
-  box-shadow: inset 0 0 0 2px var(--accent);
+.wb-c.is-under .wb-t {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.wb-c.al-l .wb-t {
+  text-align: start;
+}
+.wb-c.al-c .wb-t {
+  text-align: center;
+}
+.wb-c.al-r .wb-t {
+  text-align: end;
+}
+/* « Renvoyer à la ligne »: a text longer than its column on two compact lines in the row's height (Excel grows the
+   row; the grid keeps its fixed rows). workbook.js sets the class only when the text does not fit on one line. */
+.wb-c.is-wrap {
+  white-space: normal;
+}
+.wb-c.is-wrap .wb-t {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  font-size: 0.74rem;
+  line-height: 1.12;
+  overflow-wrap: anywhere;
+}
+.wb-c.has-bg {
+  background: var(--wbbg);
+}
+.wb-c.has-fg {
+  color: var(--wbfg);
+}
+:root[data-theme="dark"] .wb-c.has-fg {
+  color: var(--wbfgd, var(--wbfg));
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .wb-c.has-fg {
+    color: var(--wbfgd, var(--wbfg));
+  }
+}
+/* the selection: a tint over the cells (their own fill shows through), an outline around each range, the active cell
+   left clear, the heads of its columns and rows marked */
+.wb-c.is-wbsel::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  pointer-events: none;
+}
+.wb-c.is-wbsel.is-wbcur::before {
+  background: none;
+}
+.wb-c.is-wbsel {
+  --st: 0px;
+  --sb: 0px;
+  --sl: 0px;
+  --sr: 0px;
+  box-shadow:
+    inset 0 var(--st) 0 0 var(--accent),
+    inset 0 calc(-1 * var(--sb)) 0 0 var(--accent),
+    inset var(--sl) 0 0 0 var(--accent),
+    inset calc(-1 * var(--sr)) 0 0 0 var(--accent);
+}
+.wb-c.sel-t {
+  --st: 2px;
+}
+.wb-c.sel-b {
+  --sb: 2px;
+}
+.wb-c.sel-l {
+  --sl: 2px;
+}
+.wb-c.sel-r {
+  --sr: 2px;
+}
+.wb-ch.is-on,
+.wb-rh.is-on {
+  background: color-mix(in srgb, var(--accent) 16%, var(--surface-2));
+  color: var(--accent-strong);
+}
+.wb-ch.is-on .wb-hname {
+  color: var(--accent-strong);
+}
+.wb-ch,
+.wb-rh,
+.wb-corner {
+  cursor: pointer;
+  user-select: none;
+}
+.wb-grid {
+  user-select: none; /* a drag draws a range, never a text selection */
+}
+/* at the selection's corner: « Demander à Bird sur … », and the grip a finger drags to extend the range */
+.wb-selfloat {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  z-index: 5;
+  inline-size: 0;
+  block-size: 0;
+}
+.wb-selfloat[hidden] {
+  display: none;
+}
+.wb-askfloat,
+.wb-selgrip {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  padding: 0;
+  cursor: pointer;
+}
+.wb-askfloat {
+  display: grid;
+  place-items: center;
+  inline-size: 24px;
+  block-size: 24px;
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--line));
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--accent-strong);
+  box-shadow: var(--shadow-lg);
+}
+.wb-askfloat:hover {
+  background: var(--accent-soft);
+}
+.wb-askfloat .icon {
+  inline-size: 15px;
+  block-size: 15px;
+}
+.wb-selgrip {
+  inline-size: 22px;
+  block-size: 22px;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  touch-action: none;
+}
+.wb-selgrip::after {
+  content: "";
+  position: absolute;
+  inset: 5px;
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+  background: var(--accent);
+}
+.wb-selgrip[hidden] {
+  display: none;
+}
+@media (pointer: coarse) {
+  .wb-askfloat {
+    inline-size: 34px;
+    block-size: 34px;
+    border-radius: 10px;
+  }
+  .wb-askfloat .icon {
+    inline-size: 18px;
+    block-size: 18px;
+  }
 }
 /* a cell this version changed: a tint and a corner mark (never colour alone) */
 .wb-c.is-wbchanged {

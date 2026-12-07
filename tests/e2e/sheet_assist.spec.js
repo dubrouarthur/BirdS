@@ -141,6 +141,11 @@ async function axe(page, problems, name, label) {
     if ((await askBtn.getAttribute("aria-expanded")) !== "true") problems.push(`${name}: aria-expanded not true`);
     const focused = await page.evaluate(() => document.activeElement?.className || "");
     if (!/wb-as-input/.test(focused)) problems.push(`${name}: focus is on « ${focused} », not the panel's input`);
+    // the bar's button asks about the whole workbook: no selection chip, « Utiliser la sélection » brings it
+    if (await panel.locator(".wb-as-chip:not(.is-all)").count()) problems.push(`${name}: « Demander à Bird » opened on the selection`);
+    if ((await panel.locator(".wb-as-chip.is-all").innerText().catch(() => "")).trim() !== "Tout le classeur") problems.push(`${name}: no « Tout le classeur »`);
+    await page.screenshot({ path: path.join(OUT, `sa-all-${name}.png`) });
+    await panel.locator(".wb-as-chipback").click();
     const chip = (await panel.locator(".wb-as-chip").innerText()).trim();
     if (chip !== "E4:E15 · Ventes") problems.push(`${name}: chip reads « ${chip} »`);
     await page.screenshot({ path: path.join(OUT, `sa-empty-${name}.png`) });
@@ -214,6 +219,11 @@ async function axe(page, problems, name, label) {
     await page.keyboard.press("Control+i");
     await page.waitForTimeout(400);
     if ((await dlg.locator(".wb-vtop .wb-ver").innerText()) !== "v1") problems.push(`${name}: v2 came back after a redraw`);
+    // Ctrl+I opens on the whole workbook; Alt+I is the selection's shortcut
+    if (await panel.locator(".wb-as-chip:not(.is-all)").count()) problems.push(`${name}: Ctrl+I reopened on the selection`);
+    await page.keyboard.press("Alt+i");
+    await page.waitForTimeout(200);
+    if (!(await panel.locator(".wb-as-chip:not(.is-all)").count())) problems.push(`${name}: Alt+I did not bring the selection's chip`);
     const undoneCard = panel.locator(".wb-as-msg.is-bird").last();
     if (!(await undoneCard.locator(".wb-btn", { hasText: "Rétablir" }).count())) problems.push(`${name}: the undone card lost « Rétablir »`);
     const logLen = await page.evaluate(() => {

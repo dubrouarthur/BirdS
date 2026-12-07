@@ -5,7 +5,7 @@
 // Uses the preinstalled Playwright (require('playwright')); never run `playwright install`.
 // Checks: (1) the server fails mid-answer: the words stay, « Continuer » leads, « Réessayer » follows, the text
 // survives a reload and no « Mode Agent » chip appears; (2) a draft sent back for a check stays, named « Premier jet », under
-// « Bird vérifie et complète sa réponse… » until the new text replaces it; (3) a timeout after some words: the
+// the activity line « Relecture de la réponse… » until the new text replaces it; (3) a timeout after some words: the
 // cut row with « Continuer » and three next steps; (4) the give-up line has its chips and no jargon. No CSP or
 // script error, no horizontal scroll; screenshots at 360 px and 1280 px, light and dark (look at them).
 const { chromium } = require("playwright");
@@ -122,10 +122,10 @@ async function idle(page) {
 
     // (2) a draft checked
     await ask(page, "check", "Et maintenant ?");
-    await page.waitForFunction(() => /relit sa réponse|poursuit la recherche/.test(document.querySelector(".turn-bird:last-of-type .live")?.innerText || ""),
+    await page.waitForFunction(() => /Relecture de la réponse/.test(document.querySelector(".turn-bird:last-of-type .act-wrap")?.innerText || ""),
       null, { timeout: 5000 }); // prettier-ignore
     const dimmed = await page.locator(".turn-bird").last().locator("[data-redraft]").count();
-    check(dimmed === 1, "the draft stays, named « Premier jet », under « Bird relit sa réponse et la complète… »");
+    check(dimmed === 1, "the draft stays, named « Premier jet », under « Relecture de la réponse… »");
     await page.screenshot({ path: path.join(OUT, `errors-check-${cfg.name}.png`) });
     await idle(page);
     const checked = await page.locator(".turn-bird").last().innerText();

@@ -1876,8 +1876,9 @@ fourni (`selfcheck.echo`, séquences de 4 mots) et le dit au juge à partir de 6
 (« recopier n'est pas répondre », « ce contenu ne permet pas de juger » sans analyse non plus).
 (3) Interface : pendant la relecture, la réponse semblait finie puis se grisait. Le brouillon reste lisible, nommé
 « Premier jet · Bird le complète avant de vous répondre », et la ligne d'état dit ce qui se passe et ce qui manque
-(« Il manque des éléments : Bird poursuit la recherche… · À compléter : résultats 2024 · résultats 2023 »). Vu à
-360 px et 1 280 px, clair et sombre (`tests/e2e/errors_waits.spec.js`).
+(depuis le 07/12 : la ligne d'activité « Relecture de la réponse : Bird cherche ce qui manque… · À compléter :
+résultats 2024 · résultats 2023 », puis « Recherche complémentaire : … » ; voir docs/UX.md « Pendant que Bird
+travaille »). Vu à 360 px et 1 280 px, clair et sombre (`tests/e2e/errors_waits.spec.js`, `thinking.spec.js`).
 
 **Entraînement.** Tâche `selfcheck` de `build_tools_mix.py` : l'invite exacte de `selfcheck.messages` et le verdict
 JSON comme seul tour à apprendre, 18 gabarits FR/EN (ok, revise + rewrite, revise + search) ; les demandes des
