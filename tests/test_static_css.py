@@ -41,7 +41,11 @@ def _classes(path) -> set[str]:
 SHARED = {
     "icon", "btn", "is-on", "is-done", "is-full", "is-open", "is-active", "is-failed", "is-todo", "is-unavailable",
     "is-busy", "is-error", "is-hidden", "is-current", "is-selected", "is-new", "sr-only", "visually-hidden",
-    "is-part", "is-bad", "is-ok", "is-low",
+    "is-part", "is-bad", "is-ok", "is-low", "is-running",
+    # the steps, the plan card and the reasoning fold (app.css), restyled inside the one activity line that
+    # answers.css owns (docs/UX.md « Pendant que Bird travaille ») : same scope, loaded after app.css
+    "chev", "reasoning-body", "spinner", "step", "steps", "steps-count", "tplan", "tplan-count", "tplan-item",
+    "tplan-title", "tplan-wrap",
     "sources", "cite",  # the answer's sources and [n] marks, that answers.css extends (pill, tap area, open state)
     "rf-badge", "rf-bird", "rf-body", "timeline",  # parts of the flight and the steps, set in the one work line (R25)
     # app components that agents.css / canvas.css extend on purpose (the composer, the modal, buttons)
