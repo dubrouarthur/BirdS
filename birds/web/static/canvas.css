@@ -4163,7 +4163,7 @@ ol.cv-list > li::before {
   }
   /* a page view (Réglages) has no title: its empty slot keeps no width, the chips are read whole (« Bird S 4B · d… »,
      « 1 répo… » before) */
-  html.cv-open #top-title.is-empty {
+  html.cv-open #top-title[class~="is-empty"] {
     min-inline-size: 0;
   }
   html.cv-open :is(#btn-model, #btn-deliverables, #btn-footprint) {

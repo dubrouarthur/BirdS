@@ -185,9 +185,15 @@ def test_demo_is_deterministic(client):
 
 def test_thinking_emits_reasoning_only_when_on(client):
     on = chat(client, "Bonjour", thinking=True)
-    assert types(on) == ["reasoning", "answer", "usage", "final", "suggestions", "done"]
+    # the reasoning while it is written (« reasoning_live »: a start, then whole words), then the whole one, once
+    live = [e for e in on if e["type"] == "reasoning_live"]
+    assert live and live[0] == {"type": "reasoning_live", "start": True}
+    assert "".join(e["content"] for e in live[1:]) == one(on, "reasoning")["content"]
+    assert [t for t in types(on) if t != "reasoning_live"] == ["reasoning", "answer", "usage", "final", "suggestions", "done"]
+    assert types(on).index("reasoning") > max(i for i, t in enumerate(types(on)) if t == "reasoning_live")
     assert one(on, "usage")["thinking"] is True
-    assert "reasoning" not in types(chat(client, "Bonjour", thinking=False))
+    off = types(chat(client, "Bonjour", thinking=False))
+    assert "reasoning" not in off and "reasoning_live" not in off
 
 
 def test_search_scenario_steps_sources_citations(client):
