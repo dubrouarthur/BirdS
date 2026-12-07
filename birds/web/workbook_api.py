@@ -130,7 +130,53 @@ def window(st, sheet: str, r0: int, r1: int, lang: str) -> dict:
                 cell.append(edit)
             by_row.setdefault(r, []).append(cell)
     rows = [{"r": r, "cells": sorted(by_row[r])} for r in sorted(by_row)]
-    return {"sheet": s.name, "r0": r0, "r1": r1, "rows": rows}
+    return {"sheet": s.name, "r0": r0, "r1": r1, "rows": rows, "styles": styles(st, s.name, r0, r1)}
+
+
+def _rgb(color) -> str | None:
+    """« #1F4E79 » for a colour stored as RGB in the file; a theme or indexed colour is not guessed (None)."""
+    v = getattr(color, "rgb", None) if getattr(color, "type", None) == "rgb" else None
+    if isinstance(v, str) and len(v) in (6, 8) and all(ch in "0123456789abcdefABCDEF" for ch in v):
+        return "#" + v[-6:].upper()
+    return None
+
+
+def styles(st, sheet: str, r0: int, r1: int) -> list[list]:
+    """The look of the cells of rows r0..r1, read in the file itself: [r, c, {b, i, u, fg, bg, al, w, nf}] for each
+    cell that is not plain (bold, italic, underline, text colour, fill, horizontal alignment, wrap, number format).
+    An empty cell with a fill is listed too: the grid draws what Excel would."""
+    ws = st.wb[sheet]
+    out: list[list] = []
+    for (r, c), cell in ws._cells.items():
+        if not (r0 <= r <= r1 and c <= MAX_COLS_WINDOW and cell.has_style):
+            continue
+        d: dict = {}
+        font, fill, al = cell.font, cell.fill, cell.alignment
+        if font is not None:
+            if font.bold:
+                d["b"] = 1
+            if font.italic:
+                d["i"] = 1
+            if font.underline:
+                d["u"] = 1
+            fg = _rgb(font.color) if font.color is not None else None
+            if fg and fg != "#000000":
+                d["fg"] = fg
+        if fill is not None and fill.fill_type == "solid":
+            bg = _rgb(fill.fgColor)
+            if bg:
+                d["bg"] = bg
+        if al is not None:
+            if al.horizontal in ("left", "center", "right"):
+                d["al"] = al.horizontal[0]
+            if al.wrap_text:
+                d["w"] = 1
+        if cell.number_format and cell.number_format != "General":
+            d["nf"] = cell.number_format
+        if d:
+            out.append([r, c, d])
+    out.sort(key=lambda x: (x[0], x[1]))
+    return out
 
 
 MAX_CHARTS = 8
@@ -362,4 +408,4 @@ def register(app, guard_request, check_access, api_error) -> None:
             "X-Bird-Report": rep, "X-Bird-Name": quote(name), "Cache-Control": "no-store"})  # fmt: skip
 
 
-__all__ = ["MAX_B64", "WbBody", "register", "window"]
+__all__ = ["MAX_B64", "WbBody", "register", "styles", "window"]

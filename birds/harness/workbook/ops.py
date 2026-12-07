@@ -49,12 +49,16 @@ OPS = ("set_values", "set_formula", "fix", "replace_lookup", "number_format", "s
 DESTRUCTIVE = ("delete_rows", "delete_cols", "dedupe", "delete_sheet")
 FILLS = {"header": ("DCE6F2", None), "accent": ("FFF2CC", None), "none": (None, None)}
 CF_FILLS = {"bad": ("FFC7CE", "9C0006"), "good": ("C6EFCE", "006100"), "neutral": ("FFEB9C", "9C5700")}
+ALIGNS = ("left", "center", "right", "general")
+BORDERS = ("bottom", "all", "none")
+_HEX = re.compile(r"#?([0-9A-Fa-f]{6})")
 _INJECTION = re.compile(r"^\s*[=+\-@]")
 _TABLE_NAME = re.compile(r"^[A-Za-z_\\À-ÿ][\w.À-ÿ]{0,250}$")
 _KEYS = {
     "set_values": {"range", "values"}, "set_formula": {"range", "formula", "fill"}, "fix": {"finding"},
     "replace_lookup": {"range", "to"}, "number_format": {"range", "format", "custom"},
-    "style": {"range", "bold", "italic", "fill", "align", "wrap", "border"}, "col_width": {"sheet", "cols", "width"},
+    "style": {"range", "bold", "italic", "underline", "color", "fill", "align", "wrap", "border", "clear"},
+    "col_width": {"sheet", "cols", "width"},
     "freeze": {"sheet", "cell"}, "to_table": {"range", "name", "style"},
     "cond_format": {"range", "rule", "value", "value2", "fill"}, "validation_list": {"range", "items", "from"},
     "insert_rows": {"sheet", "at", "count"}, "delete_rows": {"sheet", "at", "count"},
@@ -296,6 +300,8 @@ def validate(patch, state: State) -> dict:
                                          "une valeur ne peut pas commencer une formule (utilisez set_formula)")  # fmt: skip
                     if not (v is None or isinstance(v, str | int | float | bool)):
                         raise PatchError("values are text, numbers or booleans", "valeurs : texte, nombres, booléens")
+        if op["op"] == "style":
+            op = _check_style(op)
         for key in ("range", "region", "to", "data"):
             if key in op and op["op"] not in ("write_query",) and not isinstance(op[key], str):
                 raise PatchError(f"{key} must be a reference", f"{key} doit être une référence")
@@ -322,6 +328,39 @@ def validate(patch, state: State) -> dict:
     return {"title": title, "ops": out, "origin": "user" if patch.get("origin") == "user" else "bird",
             **({"id": str(patch["id"])[:40]} if patch.get("id") else {}),
             **({"confirmed": True} if patch.get("confirmed") else {})}  # fmt: skip
+
+
+def _check_style(op: dict) -> dict:
+    """A ``style`` op with its values checked and normalised (colours as « RRGGBB »), or PatchError: booleans for
+    bold / italic / underline / wrap / clear, a named fill or a hex colour, a hex text colour or « auto », a known
+    alignment and border. Nothing that is not one of these ever reaches openpyxl."""
+    out = dict(op)
+    for key in ("bold", "italic", "underline", "wrap", "clear"):
+        if key in out and not isinstance(out[key], bool):
+            raise PatchError(f"style: {key} is true or false", f"mise en forme : {key} vaut vrai ou faux")
+    if out.get("clear") is False:
+        del out["clear"]
+    for key, named in (("fill", tuple(FILLS)), ("color", ("auto",))):
+        if key not in out or out[key] is None:
+            out.pop(key, None)
+            continue
+        v = out[key]
+        if isinstance(v, str) and v.strip().lower() in named:
+            out[key] = v.strip().lower()
+            continue
+        m = _HEX.fullmatch(v.strip()) if isinstance(v, str) else None
+        if m is None:
+            raise PatchError(f"style: {key} is a colour like #1F4E79", f"mise en forme : {key} est une couleur du type #1F4E79")
+        out[key] = m.group(1).upper()
+    for key, allowed in (("align", ALIGNS), ("border", BORDERS)):
+        if key not in out or out[key] in (None, ""):
+            out.pop(key, None)
+        elif out[key] not in allowed:
+            raise PatchError(f"style: {key} is one of {', '.join(allowed)}",
+                             f"mise en forme : {key} vaut {', '.join(allowed)}")  # fmt: skip
+    if not set(out) - {"op", "range", "origin", "fix"}:
+        raise PatchError("style: nothing to change", "mise en forme : rien à changer")
+    return out
 
 
 def needs_confirm(patch: dict, state: State) -> str | None:
@@ -621,6 +660,8 @@ def op_number_format(state, op, touched):
 
 
 def op_style(state, op, touched):
+    """Bold, italic, underline, text colour, fill, alignment, wrap, border on a range; ``clear`` first puts the cells
+    back to the default look (font, fill, border, alignment, number format « Standard »), values untouched."""
     from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 
     a = resolve(state, op["range"], data=False)
@@ -628,16 +669,30 @@ def op_style(state, op, touched):
     if a.size > 20_000:
         raise PatchError("style: at most 20 000 cells", "mise en forme : 20 000 cellules au plus")
     fill = op.get("fill")
+    color = op.get("color")
     thin = Side(style="thin", color="8EA0B8")
+    font_keys = [k for k in ("bold", "italic", "underline", "color") if k in op]
     for r, c in a.cells():
-        cell = ws.cell(r, c)
-        if "bold" in op or "italic" in op:
+        if op.get("clear"):
+            cell = ws._cells.get((r, c))
+            if cell is None or not cell.has_style:
+                if not (font_keys or fill or op.get("align") or "wrap" in op or op.get("border")):
+                    continue  # nothing to clear, nothing to set: no empty cell is created
+                cell = ws.cell(r, c)
+            else:
+                cell.font, cell.fill, cell.border, cell.alignment = Font(), PatternFill(fill_type=None), Border(), Alignment()
+                cell.number_format = "General"
+        else:
+            cell = ws.cell(r, c)
+        if font_keys:
             f = copy.copy(cell.font)
+            under = ("single" if op["underline"] else None) if "underline" in op else f.underline
+            tint = f.color if "color" not in op else None if color == "auto" else "FF" + color
             cell.font = Font(name=f.name, size=f.size, bold=op.get("bold", f.bold), italic=op.get("italic", f.italic),
-                             color=f.color, underline=f.underline)  # fmt: skip
-        if fill in FILLS:
-            color = FILLS[fill][0]
-            cell.fill = PatternFill("solid", fgColor=color) if color else PatternFill(fill_type=None)
+                             color=tint, underline=under, strike=f.strike, vertAlign=f.vertAlign)  # fmt: skip
+        if fill:
+            rgb = FILLS[fill][0] if fill in FILLS else fill
+            cell.fill = PatternFill("solid", fgColor=rgb) if rgb else PatternFill(fill_type=None)
         if op.get("align") or "wrap" in op:
             al = copy.copy(cell.alignment)
             cell.alignment = Alignment(horizontal=op.get("align") or al.horizontal, vertical=al.vertical or "center",
@@ -649,7 +704,9 @@ def op_style(state, op, touched):
         elif op.get("border") == "none":
             cell.border = Border()
         touched.add((a.sheet, r, c))
-    return {"kind": "style", "n": a.size, "range": a.text(), "bold": op.get("bold"), "fill": fill}
+    return {"kind": "style", "n": a.size, "range": a.text(),
+            **{k: op[k] for k in ("bold", "italic", "underline", "color", "align", "wrap", "clear") if k in op},
+            "bold": op.get("bold"), "fill": fill}  # fmt: skip
 
 
 def op_col_width(state, op, touched):

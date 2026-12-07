@@ -48,6 +48,229 @@ export function rangeName(sheet, sel) {
   return `${plain ? sheet : `'${sheet.replace(/'/g, "''")}'`}!${ref}`;
 }
 
+// ------------------------------------------------------------------ the selection: several ranges, as in Excel
+
+/** A range with its corners in order: {r0, c0, r1, c1}, r0 ≤ r1 and c0 ≤ c1. */
+export function normRange(sel) {
+  return { r0: Math.min(sel.r0, sel.r1), c0: Math.min(sel.c0, sel.c1), r1: Math.max(sel.r0, sel.r1), c1: Math.max(sel.c0, sel.c1) }; // prettier-ignore
+}
+
+/** The most disjoint ranges a selection holds (Ctrl + click): a patch has 20 operations at most, and « effacer la
+ * mise en forme » takes two per range. */
+export const MAX_RANGES = 10;
+
+/** Is the cell in one of the ranges? */
+export function inRanges(ranges, r, c) {
+  for (const x of ranges) if (r >= x.r0 && r <= x.r1 && c >= x.c0 && c <= x.c1) return true;
+  return false;
+}
+
+/** The sides of the cell that are an edge of a range holding it: "tblr" letters (the selection's outline), or null
+ * when the cell is in no range. */
+export function rangeEdges(ranges, r, c) {
+  let inside = false;
+  let out = "";
+  for (const x of ranges) {
+    if (!(r >= x.r0 && r <= x.r1 && c >= x.c0 && c <= x.c1)) continue;
+    inside = true;
+    if (r === x.r0 && !out.includes("t")) out += "t";
+    if (r === x.r1 && !out.includes("b")) out += "b";
+    if (c === x.c0 && !out.includes("l")) out += "l";
+    if (c === x.c1 && !out.includes("r")) out += "r";
+  }
+  return inside ? out : null;
+}
+
+/** Each cell of the ranges once (a cell in two overlapping ranges counts once), `cap` cells at most. */
+export function eachCell(ranges, visit, cap = 50000) {
+  const many = ranges.length > 1;
+  const seen = many ? new Set() : null;
+  let n = 0;
+  for (const x of ranges)
+    for (let r = x.r0; r <= x.r1; r++)
+      for (let c = x.c0; c <= x.c1; c++) {
+        if (n >= cap) return n;
+        if (many) {
+          const k = r * (MAX_COL + 1) + c;
+          if (seen.has(k)) continue;
+          seen.add(k);
+        }
+        n += 1;
+        visit(r, c);
+      }
+  return n;
+}
+
+/** The name of a selection for the reader: « B2:D14 », « B:D » (whole columns), « 3:5 » (whole rows). */
+export function selLabel(sel, rows, cols) {
+  const x = normRange(sel);
+  const allRows = x.r0 === 1 && x.r1 >= rows && rows > 1;
+  const allCols = x.c0 === 1 && x.c1 >= cols && cols > 1;
+  if (allRows && !allCols) return `${colLetter(x.c0)}:${colLetter(x.c1)}`;
+  if (allCols && !allRows) return `${x.r0}:${x.r1}`;
+  return rangeName(null, x);
+}
+
+/** The column at a horizontal position (px from the first column's left edge), given lefts(widths). */
+export function colAt(left, x) {
+  const n = left.length - 2;
+  if (n < 1) return 1;
+  let lo = 1;
+  let hi = n;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (left[mid] <= x) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo;
+}
+
+// ------------------------------------------------------------------ « Mise en forme »: the look of the cells
+
+/** The number formats the grid offers (Excel's own codes, the ones of birds/harness/workbook/numfmt.py PRESETS):
+ * [key, code, the preset's name for the patch op `number_format` (null: sent as a custom code)]. */
+export const NUMBER_FORMATS = [
+  ["general", "General", null],
+  ["number", "#,##0.00", "number_2"],
+  ["thousands", "#,##0", "thousands"],
+  ["euro", '#,##0.00 "€"', "currency_eur"],
+  ["percent", "0%", "percent"],
+  ["date", "dd/mm/yyyy", "date_fr"],
+];
+
+/** The key of NUMBER_FORMATS a cell's format is, or "custom". */
+export function formatKey(code) {
+  const c = code || "General";
+  return (NUMBER_FORMATS.find((f) => f[1] === c) || ["custom"])[0];
+}
+
+const NUM_RUN = /[#0?][#0?,]*(?:\.([0#?]+))?/;
+
+/** One decimal more (delta 1) or fewer (−1) on a number format: « #,##0.00 "€" » → « #,##0.000 "€" », each section
+ * (positive;negative) alike. « Standard » starts from the decimals the cell shows (`shown`). null when the format
+ * has no number to round (text, a date) or cannot change (0 decimals already, 10 at most). */
+export function shiftDecimals(code, delta, shown = 0) {
+  const c = code || "General";
+  if (c === "General") {
+    const d = Math.max(0, Math.min(10, shown + delta));
+    return d === shown ? null : d ? `0.${"0".repeat(d)}` : "0";
+  }
+  if (c === "@") return null;
+  let changed = false;
+  let quoted = false;
+  // sections split on « ; » outside quotes
+  const parts = [];
+  let cur = "";
+  for (const ch of c) {
+    if (ch === '"') quoted = !quoted;
+    if (ch === ";" && !quoted) {
+      parts.push(cur);
+      cur = "";
+    } else cur += ch;
+  }
+  parts.push(cur);
+  const out = parts.map((sec) => {
+    // the literal parts ("€", [$€-40C], \x) are kept aside: only the digits' pattern changes
+    const lits = [];
+    const bare = sec.replace(/"[^"]*"|\[[^\]]*\]|\\./g, (m) => String.fromCharCode(0xe000 + lits.push(m) - 1));
+    if (/[dyhs]|(?<![#0])m/i.test(bare)) return sec; // a date or a time
+    const m = NUM_RUN.exec(bare);
+    if (!m) return sec;
+    const dec = (m[1] || "").length;
+    const want = dec + (delta > 0 ? 1 : -1);
+    if (want < 0 || want > 10) return sec;
+    const whole = dec ? m[0].slice(0, -dec - 1) : m[0];
+    changed = true;
+    return (bare.slice(0, m.index) + whole + (want ? `.${"0".repeat(want)}` : "") + bare.slice(m.index + m[0].length))
+      .replace(/[\ue000-\uf8ff]/g, (ch) => lits[ch.charCodeAt(0) - 0xe000]);
+  });
+  const res = out.join(";");
+  return changed && res.length <= 60 ? res : null;
+}
+
+/** How many decimals a displayed number shows (« 1 204,50 € » → 2 in French, « 1,204.50 » → 2 in English). */
+export function shownDecimals(text, lang = "fr") {
+  const m = (lang === "en" ? /\.(\d+)\D*$/ : /,(\d+)\D*$/).exec(String(text ?? ""));
+  return m ? m[1].length : 0;
+}
+
+const STYLE_CELLS = 20000; // one `style` op: 20 000 cells at most (birds/harness/workbook/ops.py)
+const MAX_OPS = 20;
+
+/** The ops of a formatting change on the selection's ranges, through the same patch as every other change:
+ * `change` is {style: {bold, italic, underline, color, fill, align, wrap}}, {format: key of NUMBER_FORMATS},
+ * {custom: an Excel format code} or {clear: true} (the default look and « Standard » again). A range of more than
+ * 20 000 cells is cut in bands of rows; {error: "tooMany"} when the patch would need more than 20 ops. */
+export function formatOps(sheet, ranges, change) {
+  const ops = [];
+  const bands = (x) => {
+    const cols = x.c1 - x.c0 + 1;
+    const step = Math.max(1, Math.floor(STYLE_CELLS / cols));
+    const out = [];
+    for (let r = x.r0; r <= x.r1; r += step) out.push({ r0: r, c0: x.c0, r1: Math.min(x.r1, r + step - 1), c1: x.c1 });
+    return out;
+  };
+  for (const raw of ranges) {
+    const x = normRange(raw);
+    if (change.style || change.clear) {
+      const style = change.clear ? { clear: true } : change.style;
+      if (x.c1 - x.c0 + 1 > STYLE_CELLS) return { error: "tooMany" };
+      for (const b of bands(x)) ops.push({ op: "style", range: rangeName(sheet, b), ...style });
+    } else {
+      const f = change.format ? NUMBER_FORMATS.find((k) => k[0] === change.format) : null;
+      const range = rangeName(sheet, x);
+      if (f && f[2]) ops.push({ op: "number_format", range, format: f[2] });
+      else ops.push({ op: "number_format", range, format: "custom", custom: f ? f[1] : String(change.custom || "General") });
+    }
+    if (ops.length > MAX_OPS) return { error: "tooMany" };
+  }
+  return ops.length ? { ops } : { error: "empty" };
+}
+
+const hexRgb = (hex) => {
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ""));
+  return m ? [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16)) : null;
+};
+const lum = (rgb) => {
+  const [r, g, b] = rgb.map((v) => {
+    const x = v / 255;
+    return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+/** WCAG contrast ratio of two « #RRGGBB » colours (1 to 21), 0 when one is not a colour. */
+export function contrast(a, b) {
+  const x = hexRgb(a);
+  const y = hexRgb(b);
+  if (!x || !y) return 0;
+  const [hi, lo] = [lum(x), lum(y)].sort((p, q) => q - p);
+  return (hi + 0.05) / (lo + 0.05);
+}
+const toHex = (rgb) => `#${rgb.map((v) => Math.round(v).toString(16).padStart(2, "0")).join("").toUpperCase()}`;
+
+const DARK_SURFACE = "#141418"; // app.css --surface of the dark theme
+
+/** The colours a cell is drawn with, from the file's own ({fg, bg} « #RRGGBB »): {bg, fg, fgDark}. On a fill with no
+ * text colour, the text is Excel's automatic black (white on a dark fill) in both themes; a text colour with no fill
+ * is kept as written on the light theme and lightened on the dark one until it reads (4.5:1) — the file keeps the
+ * exact colour either way. */
+export function cellColors(style) {
+  const bg = hexRgb(style?.bg) ? toHex(hexRgb(style.bg)) : null;
+  const fg = hexRgb(style?.fg) ? toHex(hexRgb(style.fg)) : null;
+  if (bg) return { bg, fg: fg || (lum(hexRgb(bg)) > 0.4 ? "#16161A" : "#FFFFFF"), fgDark: null };
+  if (!fg) return { bg: null, fg: null, fgDark: null };
+  let rgb = hexRgb(fg);
+  for (let i = 0; i < 12 && contrast(toHex(rgb), DARK_SURFACE) < 4.5; i++) rgb = rgb.map((v) => v + (255 - v) * 0.2);
+  const fgDark = toHex(rgb);
+  return { bg: null, fg, fgDark: fgDark === fg ? null : fgDark };
+}
+
+/** The palettes of the « Mise en forme » block: [« #RRGGBB », name key of WORDS.fmt.colors]. */
+export const TEXT_COLORS = [["#C00000", "red"], ["#C55A11", "orange"], ["#7F6000", "ochre"], ["#2E7D32", "green"],
+  ["#1F4E79", "blue"], ["#5B2C83", "purple"], ["#595959", "grey"], ["#FFFFFF", "white"]]; // prettier-ignore
+export const FILL_COLORS = [["#FFF2CC", "yellow"], ["#FCE4D6", "orange"], ["#FFC7CE", "red"], ["#C6EFCE", "green"],
+  ["#DCE6F2", "blue"], ["#E4DFEC", "purple"], ["#EDEDED", "grey"], ["#1F4E79", "navy"]]; // prettier-ignore
+
 // ------------------------------------------------------------------ the grid's geometry
 
 /** Excel column width (characters) → pixels. */
@@ -404,10 +627,23 @@ export const WORDS = {
     fmtInt: "Entier", colMenu: "Options de la colonne {col}", versions: "Versions", restore: "Revenir à cette version",
     original: "Fichier d'origine", grid: "Feuille {sheet}", textToNum: "texte → nombre", kind: { s: "texte", n: "nombre", d: "date", b: "booléen", e: "erreur" },
     error: "Erreur", edited: "modifiée", download_ok: "{name} téléchargé", next: "Pour continuer", report: "Rapport de conservation",
-    cells: "cellules", noChange: "Aucun changement de cellule", openWb: "Ouvrir comme classeur",
+    cells: "cellules", noChange: "Aucun changement de cellule", openWb: "Ouvrir dans le tableur",
     fullscreen: "Plein écran", dock: "Afficher à côté du chat", tools: "Autres outils du classeur",
     dockNoRoom: "La fenêtre est trop étroite pour afficher le classeur à côté du chat", synced: "Classeur à jour : version {n}",
     chartsOn: "Graphiques de la feuille", chartCite: "Valeurs lues par Bird dans {range}",
+    askSel: "Demander à Bird sur {range}", askAll: "Demander à Bird sur tout le classeur", copyMulti: "La copie ne fonctionne pas sur une sélection multiple : copiez une plage à la fois.",
+    selAll: "Tout sélectionner", selCol: "Sélectionner la colonne {col}", selRow: "Sélectionner la ligne {row}", selMore: "{range} et {n} autre(s) plage(s)",
+    selMax: "Dix plages au plus dans une sélection.", selGrip: "Étendre la sélection", openSheet: "Ouvrir dans le tableur",
+    fmt: {
+      bar: "Mise en forme", bold: "Gras", italic: "Italique", underline: "Souligné", boldKey: "G", italicKey: "I", underlineKey: "S",
+      color: "Couleur du texte", fill: "Couleur de remplissage", auto: "Automatique", noFill: "Aucun remplissage",
+      left: "Aligner à gauche", center: "Centrer", right: "Aligner à droite", wrap: "Renvoyer à la ligne",
+      number: "Format de nombre", general: "Standard", num: "Nombre", thousands: "Milliers", euro: "Euro (€)", percent: "Pourcentage",
+      date: "Date", custom: "Personnalisé", more: "Ajouter une décimale", fewer: "Réduire les décimales", clear: "Effacer la mise en forme",
+      noDecimals: "Ce format n'a pas de décimales à changer.", tooMany: "Sélection trop grande pour une mise en forme en une fois : réduisez-la.",
+      colors: { red: "Rouge", orange: "Orange", ochre: "Ocre", green: "Vert", blue: "Bleu", purple: "Violet", grey: "Gris", white: "Blanc",
+        yellow: "Jaune", navy: "Bleu nuit" },
+    },
     assist: {
       panel: "Bird dans le classeur", title: "Bird", sub: "agit dans votre classeur", close: "Fermer le panneau Bird",
       placeholder: "Demandez à Bird d'agir sur la sélection…", placeholderAll: "Demandez à Bird d'agir sur le classeur…",
@@ -460,10 +696,23 @@ export const WORDS = {
     fmtInt: "Integer", colMenu: "Column {col} options", versions: "Versions", restore: "Restore this version",
     original: "Original file", grid: "Sheet {sheet}", textToNum: "text → number", kind: { s: "text", n: "number", d: "date", b: "boolean", e: "error" },
     error: "Error", edited: "edited", download_ok: "{name} downloaded", next: "Next steps", report: "Preservation report",
-    cells: "cells", noChange: "No cell changed", openWb: "Open as workbook",
+    cells: "cells", noChange: "No cell changed", openWb: "Open in the spreadsheet",
     fullscreen: "Full screen", dock: "Show beside the chat", tools: "More workbook tools",
     dockNoRoom: "The window is too narrow to show the workbook beside the chat", synced: "Workbook up to date: version {n}",
     chartsOn: "Charts of the sheet", chartCite: "Values read by Bird in {range}",
+    askSel: "Ask Bird about {range}", askAll: "Ask Bird about the whole workbook", copyMulti: "Copy does not work on a multiple selection: copy one range at a time.",
+    selAll: "Select all", selCol: "Select column {col}", selRow: "Select row {row}", selMore: "{range} and {n} more range(s)",
+    selMax: "Ten ranges at most in a selection.", selGrip: "Extend the selection", openSheet: "Open in the spreadsheet",
+    fmt: {
+      bar: "Formatting", bold: "Bold", italic: "Italic", underline: "Underline", boldKey: "B", italicKey: "I", underlineKey: "U",
+      color: "Text colour", fill: "Fill colour", auto: "Automatic", noFill: "No fill",
+      left: "Align left", center: "Centre", right: "Align right", wrap: "Wrap text",
+      number: "Number format", general: "General", num: "Number", thousands: "Thousands", euro: "Euro (€)", percent: "Percent",
+      date: "Date", custom: "Custom", more: "Add a decimal", fewer: "Remove a decimal", clear: "Clear formatting",
+      noDecimals: "This format has no decimals to change.", tooMany: "The selection is too large to format in one go: make it smaller.",
+      colors: { red: "Red", orange: "Orange", ochre: "Ochre", green: "Green", blue: "Blue", purple: "Purple", grey: "Grey", white: "White",
+        yellow: "Yellow", navy: "Navy" },
+    },
     assist: {
       panel: "Bird in the workbook", title: "Bird", sub: "works in your workbook", close: "Close the Bird panel",
       placeholder: "Ask Bird to act on the selection…", placeholderAll: "Ask Bird to act on the workbook…",

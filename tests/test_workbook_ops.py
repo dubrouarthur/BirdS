@@ -318,3 +318,56 @@ def test_sort_puts_errors_after_the_values_in_both_orders():
         cas = [st.book.value("Ventes", r, 6) for r in range(4, 16)]
         errs = [i for i, v in enumerate(cas) if isinstance(v, V.XLError)]
         assert errs and errs == list(range(len(cas) - len(errs), len(cas))), (d, cas)  # as Excel: errors last
+
+
+def test_style_colours_underline_and_clear_are_validated_applied_and_saved():
+    """The grid's « Mise en forme » block: a free text colour, a free fill, underline, alignment, wrap and « clear
+    formatting » go through the same validated patch as every other change, and the .xlsx keeps them."""
+    st = state()
+    patch = O.validate({"ops": [
+        {"op": "style", "range": "Ventes!B4:C5", "bold": True, "italic": True, "underline": True, "color": "#c00000",
+         "fill": "fff2cc", "align": "center", "wrap": True},
+        {"op": "number_format", "range": "Ventes!D4:D5", "format": "custom", "custom": "0.000"},
+    ]}, st)  # fmt: skip
+    assert patch["ops"][0]["color"] == "C00000" and patch["ops"][0]["fill"] == "FFF2CC"  # normalised once
+    res = O.apply(st, patch)
+    ws = st.wb["Ventes"]
+    f = ws["B4"].font
+    assert f.b and f.i and f.underline == "single" and f.color.rgb == "FFC00000"
+    assert ws["C5"].fill.fill_type == "solid" and ws["C5"].fill.fgColor.rgb == "00FFF2CC"
+    assert ws["B4"].alignment.horizontal == "center" and ws["B4"].alignment.wrap_text
+    assert ws["D4"].number_format == "0.000"
+    line = S.lines(res["facts"], "fr")[0]
+    assert line.startswith("Mise en forme de Ventes!B4:C5") and "italique" in line and "texte #C00000" in line
+    assert "underlined" in S.lines(res["facts"], "en")[0]
+    # saved in the file, read back by Excel's own reader
+    data, _mime, _name, _report = E.save(st, "xlsx", None, "fr")
+    back = openpyxl.load_workbook(io.BytesIO(data))["Ventes"]
+    assert back["B4"].font.b and back["B4"].font.color.rgb == "FFC00000" and back["C5"].fill.fgColor.rgb == "00FFF2CC"
+    assert back["B4"].font.underline == "single" and back["D4"].number_format == "0.000"
+    # one property changed: the others stay (italic off keeps the colour, the bold and the underline)
+    O.apply(st, O.validate({"ops": [{"op": "style", "range": "Ventes!B4", "italic": False}]}, st))
+    f = st.wb["Ventes"]["B4"].font
+    assert not f.i and f.b and f.underline == "single" and f.color.rgb == "FFC00000"
+    O.apply(st, O.validate({"ops": [{"op": "style", "range": "Ventes!B4", "color": "auto", "underline": False,
+                                     "fill": "none"}]}, st))  # fmt: skip
+    cell = st.wb["Ventes"]["B4"]
+    assert cell.font.color is None and cell.font.underline is None and cell.fill.fill_type is None and cell.font.b
+    # clear: the default look again, the values untouched
+    value = st.wb["Ventes"]["D4"].value
+    res = O.apply(st, O.validate({"ops": [{"op": "style", "range": "Ventes!B4:D5", "clear": True}]}, st))
+    ws = st.wb["Ventes"]
+    assert not ws["B4"].font.b and ws["C5"].fill.fill_type is None and ws["B4"].alignment.horizontal is None
+    assert ws["D4"].number_format == "General" and ws["D4"].value == value
+    assert "mise en forme effacée" in S.lines(res["facts"], "fr")[0]
+
+
+@pytest.mark.parametrize("bad", [
+    {"color": "red"}, {"color": "#12345"}, {"fill": "javascript:1"}, {"fill": 7}, {"bold": "yes"}, {"underline": 1},
+    {"align": "justify-all"}, {"border": "thick"}, {"clear": "all"}, {"wrap": None}, {}, {"font": "Comic"},
+])  # fmt: skip
+def test_style_values_are_refused_before_anything_is_applied(bad):
+    st = state()
+    with pytest.raises(O.PatchError):
+        O.validate({"ops": [{"op": "style", "range": "Ventes!B4", **bad}]}, st)
+    assert not st.wb["Ventes"]["B4"].font.b  # nothing applied

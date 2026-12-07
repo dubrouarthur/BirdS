@@ -230,3 +230,34 @@ def test_a_panel_turn_sends_its_selection(client):
     for bad in ({"sheet": "Ventes", "range": "=HYPERLINK(1)"}, {"sheet": "", "range": "A1"}, {"sheet": "V", "range": "A" * 50}):
         chat["attachments"][0]["selection"] = bad
         assert client.post("/api/chat", json=chat).status_code == 422, bad
+
+
+def test_window_carries_the_look_of_the_cells_and_the_export_keeps_it(client):
+    """The « Mise en forme » block of the grid: a style patch is a version like any other, the window says how each
+    cell looks (read in the file, never guessed) and the downloaded .xlsx holds it."""
+    d = client.post("/api/workbook/apply", json=body(sheet="Ventes", patch={"origin": "user", "ops": [
+        {"op": "style", "range": "Ventes!B4:C4", "bold": True, "italic": True, "underline": True, "color": "#C00000",
+         "fill": "#FFF2CC", "align": "right", "wrap": True},
+        {"op": "number_format", "range": "Ventes!D4:D5", "format": "custom", "custom": "0.0"}]})).json()  # fmt: skip
+    assert d["ok"] and d["version"] == 2 and d["lines"][0].startswith("Mise en forme de Ventes!B4:C4")
+    look = {(r, c): s for r, c, s in d["window"]["styles"]}
+    assert look[(4, 2)] == {"b": 1, "i": 1, "u": 1, "fg": "#C00000", "bg": "#FFF2CC", "al": "r", "w": 1}
+    assert look[(4, 4)]["nf"] == "0.0" and (9, 2) not in look
+    # the log replayed (stateless server): the same look, then undone by dropping the patch
+    again = client.post("/api/workbook/open", json=body(patches=[d["patch"]])).json()
+    assert {(r, c): s for r, c, s in again["window"]["styles"]}[(4, 3)]["bg"] == "#FFF2CC"
+    plain = client.post("/api/workbook/open", json=body()).json()
+    assert "bg" not in {(r, c): s for r, c, s in plain["window"]["styles"]}.get((4, 3), {})
+    r = client.post("/api/workbook/export", json=body(patches=[d["patch"]]))
+    ws = openpyxl.load_workbook(io.BytesIO(r.content))["Ventes"]
+    assert ws["B4"].font.b and ws["B4"].font.i and ws["B4"].font.color.rgb == "FFC00000"
+    assert ws["C4"].fill.fgColor.rgb == "00FFF2CC" and ws["B4"].alignment.wrap_text and ws["D4"].number_format == "0.0"
+    # a colour that is not one is refused with a sentence, nothing applied
+    bad = client.post("/api/workbook/apply", json=body(patch={"ops": [
+        {"op": "style", "range": "Ventes!B4", "fill": "url(x)"}]})).json()  # fmt: skip
+    assert not bad["ok"] and "couleur" in bad["error"]
+    # clear formatting on a CSV opened as a workbook
+    csv = {"name": "t.csv", "content": "Produit,Prix\nA,12\nB,7\n", "encoding": "text", "lang": "fr"}
+    c = client.post("/api/workbook/apply", json={**csv, "patch": {"ops": [
+        {"op": "style", "range": "A1:B1", "clear": True}]}}).json()  # fmt: skip
+    assert c["ok"] and not any(s.get("b") for r, _c, s in c["window"]["styles"] if r == 1)

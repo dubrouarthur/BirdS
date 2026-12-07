@@ -345,10 +345,19 @@ def book_from_csv(path: Path, name: str) -> Book:
                 v is not None and not float(v).is_integer() for v in col.values) else None)  # fmt: skip
         elif col.type == "date":
             fmt = "dd/mm/yyyy" if col.grain != "year" else "yyyy"
+        # « 12 % » written in every cell is the number 0,12 shown as a percentage, as Excel reads it (a « % » that
+        # is only in the header leaves the numbers as they are written)
+        raws = [r[j] for r in rows if j < len(r) and r[j] not in (None, "")]
+        percent = col.type == "number" and col.unit == "%" and bool(raws) and all(
+            isinstance(x, str) and x.rstrip().endswith("%") for x in raws)  # fmt: skip
+        if percent:
+            deep = max((len(f"{abs(float(v)):.2f}".rstrip("0").split(".")[1]) for v in col.values if v is not None),
+                       default=0)  # fmt: skip
+            fmt = "0%" if not deep else "0." + "0" * deep + "%"
         for i, v in enumerate(col.values):
             raw = rows[i][j] if j < len(rows[i]) else None
             if col.type in ("number", "date") and v is not None:
-                val = v
+                val = round(float(v) / 100, 10) if percent else v
             else:
                 val = None if raw is None or raw == "" else (raw.strip() if isinstance(raw, str) else raw)
             if val is None:

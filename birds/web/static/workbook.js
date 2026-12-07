@@ -458,7 +458,9 @@ class Viewer {
     this.w = L(lang);
     this.at = at;
     this.rows = new Map(); // r -> Map(c -> cell)
-    this.sel = { r0: 1, c0: 1, r1: 1, c1: 1 };
+    this.sel = { r0: 1, c0: 1, r1: 1, c1: 1 }; // the active range (its anchor r0, c0); `extra`: the other ones
+    this.extra = []; // Ctrl + click: the disjoint ranges selected before the active one
+    this.styles = new Map(); // "r:c" -> the cell's look read in the file ({b, i, u, fg, bg, al, w, nf})
     this.cur = { r: 1, c: 1 };
     this.english = false;
     this.fetching = null;
@@ -590,6 +592,8 @@ class Viewer {
 
   gone() {
     this.ro?.disconnect();
+    this.endDrag?.();
+    if (this.fmtAway) document.removeEventListener("pointerdown", this.fmtAway, true);
     if (this.assistOpen) this.assist?.unmount();
     clearTimeout(this.selTimer);
     this.setMore(false);
@@ -606,6 +610,12 @@ class Viewer {
     if ((e.ctrlKey || e.metaKey) && !e.altKey && k === "i") {
       e.preventDefault();
       this.togglePanel();
+      return;
+    }
+    if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === "KeyI") {
+      // Alt+I: the selection's own « Demander à Bird » (the small button at its corner)
+      e.preventDefault();
+      this.askSelection();
       return;
     }
     if (e.key === "F6" && this.assistOpen) {
@@ -627,6 +637,10 @@ class Viewer {
       e.stopPropagation();
       menu.open = false;
       menu.querySelector("summary")?.focus();
+    } else if (this.fmtOpen) {
+      e.preventDefault();
+      e.stopPropagation();
+      this.setFmt(false, true);
     } else if (this.top?.classList.contains("is-wbmore")) {
       e.preventDefault();
       e.stopPropagation();
@@ -662,6 +676,7 @@ class Viewer {
     this.audit = data.audit || this.audit || null;
     this.sheet = this.sheets.find((s) => s.name === (data.window?.sheet || data.active)) || this.sheets[0];
     this.rows.clear();
+    this.styles.clear();
     this.take(data.window);
   }
 
@@ -673,6 +688,17 @@ class Viewer {
       for (const cell of row.cells) m.set(cell[0], cell);
       this.rows.set(row.r, m);
     }
+    for (const [r, c, look] of win.styles || []) this.styles.set(`${r}:${c}`, look);
+  }
+
+  /** The look of a cell as the file holds it (workbook_api.styles), or null for a plain one. */
+  look(r, c) {
+    return this.styles.get(`${r}:${c}`) || null;
+  }
+
+  /** Every range of the selection, corners in order: the ones added with Ctrl + click, then the active one. */
+  ranges() {
+    return [...this.extra, this.sel].map(K.normRange);
   }
 
   cell(r, c) {
@@ -715,7 +741,7 @@ class Viewer {
       // (sheet-assist.js); in the bar itself, never folded into « ⋯ »: an icon when the pane is narrow
       (this.askBtn = h("button", { type: "button", class: `btn btn-quiet wb-btn wb-ask${this.assistOpen ? " is-on" : ""}`,
         "aria-expanded": String(!!this.assistOpen), "aria-controls": "wb-assist", "aria-keyshortcuts": "Control+I Meta+I",
-        title: `${w.askBird} (Ctrl+I)`, onclick: () => this.togglePanel() }, icon("spark"), h("span", { text: w.askBird }))),
+        title: `${w.askAll} (Ctrl+I)`, onclick: () => this.togglePanel() }, icon("spark"), h("span", { text: w.askBird }))),
       this.moreBtn, this.modeBtn,
       h("button", { type: "button", class: "btn btn-quiet btn-icon wb-close", "aria-label": w.close, title: w.close, onclick: () => this.close() },
         icon("cross"))); // prettier-ignore
@@ -726,12 +752,27 @@ class Viewer {
     const names = h("label", { class: "wb-en", title: w.englishNames },
       h("input", { type: "checkbox", "aria-label": w.englishNames, onchange: (e) => this.setEnglish(e.target.checked) }),
       h("span", { class: "wb-en-long", text: w.englishNames }), h("span", { class: "wb-en-short", "aria-hidden": "true", text: "EN" })); // prettier-ignore
-    const fbar = h("div", { class: "wb-formula" }, this.nameBox, h("span", { class: "wb-fx", "aria-hidden": "true", text: "fx" }), this.fbar, names);
+    // « Mise en forme »: a toolbar over the formula line; in a narrow pane, a popover behind its own button
+    const fmtId = `wb-fmt-${seq}`;
+    this.fmtBar = this.formatBar(fmtId);
+    this.fmtBtn = h("button", { type: "button", class: "btn btn-quiet btn-icon wb-fmt-toggle", "aria-label": w.fmt.bar, title: w.fmt.bar,
+      "aria-expanded": String(!!this.fmtOpen), "aria-controls": fmtId, onclick: () => this.setFmt(!this.fmtOpen) }, glyph("format")); // prettier-ignore
+    this.fbar.addEventListener("focus", () => this.placeFloat()); // typing in a cell: the selection's button steps aside
+    this.fbar.addEventListener("blur", () => this.placeFloat());
+    const fbar = h("div", { class: `wb-formula${this.fmtOpen ? " is-fmtopen" : ""}` }, this.fmtBar,
+      h("div", { class: "wb-fline" }, this.nameBox, h("span", { class: "wb-fx", "aria-hidden": "true", text: "fx" }), this.fbar, this.fmtBtn, names)); // prettier-ignore
+    this.fwrap = fbar;
     this.grid = h("div", { class: "wb-grid", role: "grid", tabindex: "0", "aria-multiselectable": "true",
       onkeydown: (e) => this.key(e), onscroll: () => this.paint() }); // prettier-ignore
     this.canvas = h("div", { class: "wb-canvas", role: "presentation" });
     this.colHead = h("div", { class: "wb-colhead", role: "row", "aria-rowindex": "1" });
-    this.grid.append(this.colHead, this.canvas);
+    // at the selection's corner: « Demander à Bird sur B2:D14 », and a grip to extend the range with a finger
+    this.askSel = h("button", { type: "button", class: "wb-askfloat", "aria-keyshortcuts": "Alt+I",
+      onpointerdown: (e) => e.stopPropagation(), onclick: () => this.askSelection() }, icon("spark")); // prettier-ignore
+    this.grip = h("button", { type: "button", class: "wb-selgrip", tabindex: "-1", "aria-label": w.selGrip, title: w.selGrip,
+      onpointerdown: (e) => this.gripDown(e) }); // prettier-ignore
+    this.float = h("div", { class: "wb-selfloat", role: "presentation" }, this.grip, this.askSel);
+    this.grid.append(this.colHead, this.canvas, this.float);
     this.grid.addEventListener("pointerdown", (e) => this.pointer(e));
     this.grid.addEventListener("dblclick", (e) => this.pointer(e, true));
     this.tabs = h("div", { class: "wb-tabs", role: "tablist", "aria-label": w.sheetsTabs, onkeydown: (e) => this.tabKey(e) });
@@ -771,9 +812,14 @@ class Viewer {
   }
 
   // -- the Bird panel (sheet-assist.js, loaded on first open)
-  async togglePanel(on = !this.assistOpen) {
+  /** `sel`: what the request is about when the panel opens — false, the whole workbook (the bar's « Demander à
+   * Bird », Ctrl+I: no selection chip); true, the selection (the button at its corner, Alt+I: its chip). */
+  async togglePanel(on = !this.assistOpen, { sel = false } = {}) {
     if (on === !!this.assistOpen) {
-      if (on) this.assist?.focus();
+      if (on) {
+        if (sel) this.assist?.scopeTo(true);
+        this.assist?.focus();
+      }
       return;
     }
     if (on && !this.assist) {
@@ -782,6 +828,7 @@ class Viewer {
       if (!this.root?.isConnected || on === !!this.assistOpen) return;
       this.assist ||= new SheetAssist(this);
     }
+    if (on) this.assist.useSel = !!sel;
     this.assistOpen = on;
     this.root.classList.toggle("has-assist", on);
     this.askBtn?.classList.toggle("is-on", on);
@@ -798,6 +845,11 @@ class Viewer {
       this.askBtn?.focus();
     }
     requestAnimationFrame(() => this.resized()); // the grid is narrower or wider now
+  }
+
+  /** « Demander à Bird sur B2:D14 »: the panel opens (or stays open) with the selection's chip. */
+  askSelection() {
+    return this.togglePanel(true, { sel: true });
   }
 
   /** What the panel needs of the selection: the sheet, the range, the main region's headers, the loaded cells and
@@ -983,14 +1035,17 @@ class Viewer {
     for (let c = Math.max(vc.first, freezeC + 1); c <= vc.last; c++) cols.push(c);
     const headers = s.headers || {};
     // column heads: letter, header name, type glyph; the corner and the frozen ones in the sticky block
-    const fixHead = h("div", { class: "wb-fix" }, h("div", { class: "wb-corner", role: "columnheader", "aria-colindex": "1" },
+    const fixHead = h("div", { class: "wb-fix" }, h("div", { class: "wb-corner", role: "columnheader", "aria-colindex": "1", title: this.w.selAll },
       h("span", { class: "sr-only", text: this.w.rowsHead }))); // prettier-ignore
     const heads = [fixHead];
+    const rs = this.ranges();
+    const colOn = (c) => rs.some((x) => c >= x.c0 && c <= x.c1);
+    const rowOn = (r) => rs.some((x) => r >= x.r0 && r <= x.r1);
     for (const c of cols) {
       const L_ = K.colLetter(c);
       const info = headers[L_];
-      const el = h("div", { class: "wb-ch", role: "columnheader", "aria-colindex": String(c + 1),
-        title: info ? info[0] : L_ },
+      const el = h("div", { class: `wb-ch${colOn(c) ? " is-on" : ""}`, role: "columnheader", "aria-colindex": String(c + 1),
+        "data-c": String(c), title: info ? info[0] : L_ },
         h("span", { class: "wb-letter", text: L_ }), info ? h("span", { class: "wb-hname", text: info[0] }) : null,
         h("button", { type: "button", class: "wb-cmenu", "aria-label": fill(this.w.colMenu, { col: L_ }), tabindex: "-1",
           onclick: (e) => { e.stopPropagation(); this.colMenu(c, e.currentTarget); } }, icon("chevron"))); // prettier-ignore
@@ -1005,19 +1060,22 @@ class Viewer {
     for (let r = Math.max(vr.first, freezeR + 1); r <= vr.last; r++) rowsToDraw.push([r, false]);
     const frag = [];
     for (const [r, frozen] of rowsToDraw) {
-      const fix = h("div", { class: "wb-fix" }, h("div", { class: "wb-rh", role: "rowheader", "aria-colindex": "1", text: String(r) }));
+      const fix = h("div", { class: "wb-fix" }, h("div", { class: `wb-rh${rowOn(r) ? " is-on" : ""}`, role: "rowheader", "aria-colindex": "1",
+        "data-r": String(r), text: String(r) })); // prettier-ignore
       const cells = [fix];
       const row = this.rows.get(r);
       for (const c of cols) {
         const cell = row?.get(c);
         const flags = cell ? cell[2] : "";
         const id = `wbc-${r}-${c}`;
-        const selected = this.inSel(r, c);
-        const el = h("div", { id, class: `wb-c${flags.includes("n") ? " is-wbnum" : ""}${flags.includes("e") ? " is-wberr" : ""}${flags.includes("b") ? " is-bold" : ""}${flags.includes("f") ? " is-f" : ""}${this.changed?.has(`${r}:${c}`) ? " is-wbchanged" : ""}${selected ? " is-wbsel" : ""}${this.cur.r === r && this.cur.c === c ? " is-wbcur" : ""}`,
-          role: "gridcell", "aria-colindex": String(c + 1), "aria-selected": String(selected),
+        const edges = K.rangeEdges(rs, r, c);
+        const look = this.styles.get(`${r}:${c}`);
+        const el = h("div", { id, class: `wb-c${flags.includes("n") ? " is-wbnum" : ""}${flags.includes("e") ? " is-wberr" : ""}${flags.includes("b") || look?.b ? " is-bold" : ""}${flags.includes("f") ? " is-f" : ""}${this.changed?.has(`${r}:${c}`) ? " is-wbchanged" : ""}${look ? lookClass(look) : ""}${selClass(edges, this.cur.r === r && this.cur.c === c)}`,
+          role: "gridcell", "aria-colindex": String(c + 1), "aria-selected": String(edges !== null),
           "data-r": String(r), "data-c": String(c) },
           flags.includes("e") ? icon("alert", "wb-erricon") : null,
           h("span", { class: "wb-t", text: cell ? cell[1] : "" })); // prettier-ignore
+        if (look && (look.bg || look.fg) && !flags.includes("e")) paintLook(el, look);
         this.place(el, c, r);
         if (c <= freezeC) fix.append(el);
         else cells.push(el);
@@ -1029,6 +1087,7 @@ class Viewer {
     }
     this.canvas.replaceChildren(...frag);
     this.placeCharts(freezeC);
+    this.placeFloat();
     if (this.cur) this.grid.setAttribute("aria-activedescendant", `wbc-${this.cur.r}-${this.cur.c}`);
     const need = K.missingWindow((r) => this.rows.has(r), vr.first, vr.last, s.rows, 200);
     if (need) this.fetch(need.r0, need.r1);
@@ -1046,8 +1105,73 @@ class Viewer {
   }
 
   inSel(r, c) {
-    const s = this.sel;
-    return r >= Math.min(s.r0, s.r1) && r <= Math.max(s.r0, s.r1) && c >= Math.min(s.c0, s.c1) && c <= Math.max(s.c0, s.c1);
+    return K.inRanges(this.ranges(), r, c);
+  }
+
+  /** The selection drawn again on the cells and heads already there (a drag: no node is rebuilt). */
+  paintSel() {
+    const rs = this.ranges();
+    for (const el of this.canvas.querySelectorAll(".wb-c")) {
+      const r = Number(el.dataset.r);
+      const c = Number(el.dataset.c);
+      const edges = K.rangeEdges(rs, r, c);
+      el.classList.remove(...SEL_CLASSES);
+      const cls = selClass(edges, this.cur.r === r && this.cur.c === c).trim();
+      if (cls) el.classList.add(...cls.split(" "));
+      el.setAttribute("aria-selected", String(edges !== null));
+    }
+    for (const el of this.colHead.querySelectorAll(".wb-ch")) {
+      const c = Number(el.dataset.c);
+      el.classList.toggle("is-on", rs.some((x) => c >= x.c0 && c <= x.c1));
+    }
+    for (const el of this.canvas.querySelectorAll(".wb-rh")) {
+      const r = Number(el.dataset.r);
+      el.classList.toggle("is-on", rs.some((x) => r >= x.r0 && r <= x.r1));
+    }
+    this.placeFloat();
+  }
+
+  /** The selection's corner button (« Demander à Bird sur B2:D14 ») and its grip: at the bottom right of the active
+   * range, outside it when there is room (never over the selected cells' text), kept in view when the range is larger
+   * than the pane, hidden while a cell is typed in, during a preview, and for one empty cell. Placed in the grid's
+   * scrolled content: it follows the scroll with the cells. */
+  placeFloat() {
+    const f = this.float;
+    const s = this.sheet;
+    if (!f || !s || !this.left) return;
+    const x = K.normRange(this.sel);
+    const single = x.r0 === x.r1 && x.c0 === x.c1 && !this.extra.length;
+    const typing = document.activeElement === this.fbar;
+    const g = this.grid;
+    const frR = Math.min(s.freeze?.r || 0, s.rows);
+    const frC = this.frozenCols();
+    const headH = this.rowH;
+    // the pane's free area (under the heads and the frozen rows, right of the frozen columns), in content pixels
+    const X0 = g.scrollLeft + this.headW + this.left[frC + 1];
+    const X1 = g.scrollLeft + g.clientWidth;
+    const Y0 = g.scrollTop + headH * (1 + frR);
+    const Y1 = g.scrollTop + g.clientHeight;
+    const colX = (c, end) => (c <= frC ? g.scrollLeft : 0) + this.headW + this.left[Math.min(c, this.ws.length) + (end ? 1 : 0)];
+    const rowY = (r, end) => (r <= frR ? g.scrollTop : 0) + headH + (r - (end ? 0 : 1)) * this.rowH;
+    const xl = colX(x.c0, false), xr = colX(x.c1, true), yt = rowY(x.r0, false), yb = rowY(x.r1, true); // prettier-ignore
+    const inView = xr >= (x.c1 <= frC ? g.scrollLeft : X0) && xl <= X1 && yb >= (x.r1 <= frR ? g.scrollTop : Y0) && yt <= Y1;
+    const show = inView && !typing && !this.previewing && (!single || this.filled(x.r0, x.c0));
+    f.hidden = !show;
+    if (!show) return;
+    const label = fill(this.w.askSel, { range: K.selLabel(x, s.rows, s.cols) });
+    if (this.askSel.title !== label) {
+      this.askSel.title = label;
+      this.askSel.setAttribute("aria-label", label);
+    }
+    const touch = !!this.touch;
+    const size = touch ? 34 : 26;
+    const gap = touch ? 16 : 3;
+    const cornerIn = xr <= X1 && yb <= Y1 && xr >= X0 - 1 && yb >= Y0 - 1;
+    this.grip.hidden = !(touch && cornerIn);
+    if (!this.grip.hidden) this.grip.style.transform = `translate(${xr - 11}px, ${yb - 11}px)`;
+    const bx = Math.max(X0 + 2, Math.min(xr + gap, X1 - size - 6));
+    const by = Math.max(Y0 + 2, Math.min(yb + gap, Y1 - size - 6));
+    this.askSel.style.transform = `translate(${bx}px, ${by}px)`;
   }
 
   async fetch(r0, r1) {
@@ -1073,7 +1197,9 @@ class Viewer {
   }
 
   // -- selection and the formula bar
-  select(at, extend = false, scroll = true) {
+  /** `extend`: Shift (the active range grows from its anchor); `add`: Ctrl / ⌘ (the ranges so far are kept, a new
+   * one starts here). */
+  select(at, extend = false, scroll = true, { add = false } = {}) {
     const s = this.sheet;
     const r = Math.min(Math.max(1, at.r), s.rows);
     const c = Math.min(Math.max(1, at.c), s.cols);
@@ -1081,20 +1207,73 @@ class Viewer {
     if (extend) {
       this.sel.r1 = r;
       this.sel.c1 = c;
-    } else this.sel = { r0: r, c0: c, r1: r, c1: c };
+    } else {
+      this.keepRanges(add);
+      this.sel = { r0: r, c0: c, r1: r, c1: c };
+    }
+    this.selected(scroll);
+  }
+
+  /** Ctrl / ⌘: the active range joins the kept ones (ten ranges at most); otherwise they are dropped. */
+  keepRanges(add) {
+    if (!add) return void (this.extra = []);
+    if (this.extra.length >= K.MAX_RANGES - 1) return announce(this.w.selMax);
+    this.extra = [...this.extra, { ...this.sel }];
+  }
+
+  /** A whole range at once (a column, a row, the sheet): `cur` is its active cell. */
+  setRange(sel, cur, { add = false, scroll = false } = {}) {
+    const s = this.sheet;
+    this.keepRanges(add);
+    this.sel = { r0: Math.max(1, sel.r0), c0: Math.max(1, sel.c0), r1: Math.min(s.rows, sel.r1), c1: Math.min(s.cols, sel.c1) };
+    this.cur = { r: Math.min(Math.max(1, cur.r), s.rows), c: Math.min(Math.max(1, cur.c), s.cols) };
+    this.selected(scroll);
+  }
+
+  /** Whole columns c0..c1 (a click on a column's letter, Ctrl+Espace), whole rows (a row's number, Maj+Espace), the
+   * sheet (the corner, Ctrl+A). The anchor is the first one named: Maj + click extends from it. */
+  selectCols(c0, c1, opts) {
+    const top = this.firstData().r;
+    this.setRange({ r0: 1, c0, r1: this.sheet.rows, c1 }, { r: Math.min(top, this.sheet.rows), c: c0 }, opts);
+  }
+
+  selectRows(r0, r1, opts) {
+    this.setRange({ r0, c0: 1, r1, c1: this.sheet.cols }, { r: r0, c: 1 }, opts);
+  }
+
+  selectAll() {
+    this.setRange({ r0: 1, c0: 1, r1: this.sheet.rows, c1: this.sheet.cols }, this.cur);
+  }
+
+  /** The name box's text: « B2:D14 », « B:B », and « +2 » when other ranges are selected too. */
+  selName() {
+    const s = this.sheet;
+    const x = K.normRange(this.sel);
+    const one = x.r0 === x.r1 && x.c0 === x.c1 ? K.refName(x.r0, x.c0) : K.selLabel(x, s.rows, s.cols);
+    return this.extra.length ? `${one} +${this.extra.length}` : one;
+  }
+
+  /** After the selection changed: the name box, the formula bar, the grid, the status line, the format buttons and
+   * the Bird panel's chip. */
+  selected(scroll = true) {
+    const { r, c } = this.cur;
     const cell = this.cell(r, c);
-    this.nameBox.textContent = this.sel.r0 === this.sel.r1 && this.sel.c0 === this.sel.c1 ? K.refName(r, c)
-      : K.rangeName(null, this.sel); // prettier-ignore
+    this.nameBox.textContent = this.selName();
+    this.nameBox.title = this.extra.length ? fill(this.w.selMore, { range: K.rangeName(null, this.sel), n: this.extra.length }) : "";
     this.fbar.value = this.editText(cell);
     this.fbar.classList.toggle("is-f", !!cell && cell[2].includes("f"));
     if (scroll) this.reveal(r, c);
     this.paint();
     this.stats();
-    if (this.assistOpen) {
-      // the panel's chip and suggestions follow the selection (not on every arrow key of a fast move)
-      clearTimeout(this.selTimer);
-      this.selTimer = setTimeout(() => this.assist?.selectionChanged(), 150);
-    }
+    this.syncFmt();
+    this.tellPanel();
+  }
+
+  tellPanel() {
+    if (!this.assistOpen) return;
+    // the panel's chip and suggestions follow the selection (not on every arrow key of a fast move)
+    clearTimeout(this.selTimer);
+    this.selTimer = setTimeout(() => this.assist?.selectionChanged(), 150);
   }
 
   editText(cell) {
@@ -1126,15 +1305,12 @@ class Viewer {
   stats() {
     const w = this.w;
     const vals = [];
-    const s = this.sel;
-    let n = 0;
-    for (let r = Math.min(s.r0, s.r1); r <= Math.max(s.r0, s.r1) && n < 50000; r++)
-      for (let c = Math.min(s.c0, s.c1); c <= Math.max(s.c0, s.c1); c++, n++) {
-        const cell = this.cell(r, c);
-        if (!cell) continue;
-        const x = cell[2].includes("n") ? K.cellNumber(cell[1], this.lang) : null;
-        vals.push(x ?? cell[1]);
-      }
+    K.eachCell(this.ranges(), (r, c) => {
+      const cell = this.cell(r, c);
+      if (!cell) return;
+      const x = cell[2].includes("n") ? K.cellNumber(cell[1], this.lang) : null;
+      vals.push(x ?? cell[1]);
+    });
     const st = K.selectionStats(vals);
     const parts = [];
     if (st.sum !== null && st.count > 1) {
@@ -1170,12 +1346,33 @@ class Viewer {
     }
     if (e.key === "Delete" || e.key === "Backspace") {
       e.preventDefault();
-      this.commit({ op: "clear", range: K.rangeName(this.sheet.name, this.sel) });
+      this.commit(this.ranges().map((x) => ({ op: "clear", range: K.rangeName(this.sheet.name, x) })));
       return;
     }
-    if (ctrl && e.key.toLowerCase() === "c") {
+    const low = e.key.toLowerCase();
+    if (ctrl && !e.altKey && low === "c") {
       e.preventDefault();
       this.copy();
+      return;
+    }
+    if (ctrl && !e.altKey && low === "a") {
+      e.preventDefault();
+      this.selectAll();
+      return;
+    }
+    if (e.key === " " && (ctrl || e.shiftKey) && !e.altKey) {
+      // Maj+Espace: the rows of the active range; Ctrl+Espace: its columns (both: the sheet)
+      e.preventDefault();
+      const x = K.normRange(this.sel);
+      if (ctrl && e.shiftKey) this.selectAll();
+      else if (ctrl) this.setRange({ r0: 1, c0: x.c0, r1: s.rows, c1: x.c1 }, this.cur);
+      else this.setRange({ r0: x.r0, c0: 1, r1: x.r1, c1: s.cols }, this.cur);
+      return;
+    }
+    if (ctrl && !e.altKey && !e.shiftKey && (low === "b" || low === "u")) {
+      // Ctrl+B gras, Ctrl+U souligné (Ctrl+I stays « Demander à Bird »: the italic has its button)
+      e.preventDefault();
+      this.toggleFormat(low === "b" ? "bold" : "underline");
       return;
     }
     if (e.key === "Escape") return; // the viewer closes (the dialog, or the canvas panel beside the chat)
@@ -1200,26 +1397,144 @@ class Viewer {
   }
 
   copy() {
-    const s = this.sel;
+    if (this.extra.length) return toast(this.w.copyMulti, "info"); // as in Excel: one rectangle at a time
+    const s = K.normRange(this.sel);
     const rows = [];
-    for (let r = Math.min(s.r0, s.r1); r <= Math.max(s.r0, s.r1) && rows.length < 5000; r++) {
+    for (let r = s.r0; r <= s.r1 && rows.length < 5000; r++) {
       const row = [];
-      for (let c = Math.min(s.c0, s.c1); c <= Math.max(s.c0, s.c1); c++) row.push(this.cell(r, c)?.[1] ?? "");
+      for (let c = s.c0; c <= s.c1; c++) row.push(this.cell(r, c)?.[1] ?? "");
       rows.push(row);
     }
     navigator.clipboard?.writeText(K.toTsv(rows)).catch(() => {});
   }
 
+  /** A press on the grid: a cell (a drag draws a range), a column's letter or a row's number (the whole column or
+   * row; a drag takes several), the corner (the sheet). Maj extends the active range from its anchor, Ctrl / ⌘ adds
+   * a range to the ones selected. A finger selects a cell and scrolls as before: the grip at the selection's corner
+   * extends it. */
   pointer(e, edit = false) {
-    const el = e.target.closest?.(".wb-c");
-    if (!el) return;
-    const at = { r: Number(el.dataset.r), c: Number(el.dataset.c) };
-    this.select(at, e.shiftKey && !edit, false);
-    if (edit) {
-      this.fbar.focus();
-    } else {
-      setTimeout(() => this.grid.focus({ preventScroll: true }), 0);
+    const t = e.target;
+    if (t.closest?.(".wb-selfloat, .wb-cmenu")) return;
+    const add = (e.ctrlKey || e.metaKey) && !edit;
+    const touch = e.pointerType === "touch";
+    if (e.type === "pointerdown") {
+      if (e.button > 0) return;
+      this.touch = touch || (e.pointerType !== "mouse" && this.touch);
     }
+    const focus = () => setTimeout(() => this.grid.focus({ preventScroll: true }), 0);
+    const el = t.closest?.(".wb-c");
+    if (el) {
+      const at = { r: Number(el.dataset.r), c: Number(el.dataset.c) };
+      this.select(at, e.shiftKey && !edit, false, { add });
+      if (edit) return this.fbar.focus();
+      focus();
+      if (!touch && e.type === "pointerdown") this.dragFrom(e, "cell");
+      return;
+    }
+    if (edit) return;
+    const s = this.sheet;
+    const ch = t.closest?.(".wb-ch");
+    if (ch) {
+      const c = Number(ch.dataset.c);
+      if (e.shiftKey) this.setRange({ r0: 1, c0: this.sel.c0, r1: s.rows, c1: c }, this.cur);
+      else this.selectCols(c, c, { add });
+      // Maj: the anchor column stays first (sel.c0), so the next Maj + click still extends from it
+      if (e.shiftKey) this.sel = { r0: 1, c0: this.sel.c0 === Math.min(this.sel.c0, c) ? this.sel.c0 : this.sel.c1, r1: s.rows, c1: c };
+      focus();
+      if (!touch) this.dragFrom(e, "col");
+      return;
+    }
+    const rh = t.closest?.(".wb-rh");
+    if (rh) {
+      const r = Number(rh.dataset.r);
+      if (e.shiftKey) {
+        const r0 = this.sel.r0;
+        this.setRange({ r0: Math.min(r0, r), c0: 1, r1: Math.max(r0, r), c1: s.cols }, this.cur);
+        this.sel = { r0, c0: 1, r1: r, c1: s.cols };
+      } else this.selectRows(r, r, { add });
+      focus();
+      if (!touch) this.dragFrom(e, "row");
+      return;
+    }
+    if (t.closest?.(".wb-corner")) {
+      this.selectAll();
+      focus();
+    }
+  }
+
+  /** The cell under a point of the screen (the frozen rows and columns stay where they are), kept inside the sheet. */
+  cellAt(x, y) {
+    const g = this.grid;
+    const s = this.sheet;
+    const box = g.getBoundingClientRect();
+    const frR = Math.min(s.freeze?.r || 0, s.rows);
+    const frC = this.frozenCols();
+    const px = x - box.left - this.headW;
+    const py = y - box.top - this.rowH;
+    const c = px < this.left[frC + 1] ? K.colAt(this.left, Math.max(0, px)) : K.colAt(this.left, px + g.scrollLeft);
+    const r = py < frR * this.rowH ? Math.floor(Math.max(0, py) / this.rowH) + 1 : Math.floor((py + g.scrollTop) / this.rowH) + 1;
+    return { r: Math.min(Math.max(1, r), s.rows), c: Math.min(Math.max(1, c), s.cols) };
+  }
+
+  /** A drag from a cell, a column's letter or a row's number: the active range follows the pointer (the anchor stays
+   * the active cell), the pane scrolls when the pointer leaves it. Only classes change while it moves. */
+  dragFrom(e, kind) {
+    this.endDrag?.();
+    if (e.button !== 0) return;
+    let last = { x: e.clientX, y: e.clientY };
+    let moved = false;
+    let timer = 0;
+    const to = () => {
+      const at = this.cellAt(last.x, last.y);
+      const sel = this.sel;
+      const r1 = kind === "col" ? sel.r1 : at.r;
+      const c1 = kind === "row" ? sel.c1 : at.c;
+      if (r1 === sel.r1 && c1 === sel.c1) return;
+      moved = true;
+      sel.r1 = r1;
+      sel.c1 = c1;
+      this.nameBox.textContent = this.selName();
+      this.paintSel();
+      this.stats();
+    };
+    const edge = () => {
+      // outside the pane: it scrolls a row or a column at a time, the range follows
+      const g = this.grid;
+      const box = g.getBoundingClientRect();
+      const dy = kind === "col" ? 0 : last.y > box.bottom - 6 ? 1 : last.y < box.top + this.rowH ? -1 : 0;
+      const dx = kind === "row" ? 0 : last.x > box.right - 6 ? 1 : last.x < box.left + this.headW ? -1 : 0;
+      if (dy) g.scrollTop += dy * this.rowH;
+      if (dx) g.scrollLeft += dx * 48;
+      if (dx || dy) to();
+    };
+    const move = (ev) => {
+      last = { x: ev.clientX, y: ev.clientY };
+      to();
+    };
+    const up = () => {
+      this.endDrag?.();
+      if (!moved) return;
+      this.syncFmt();
+      this.tellPanel();
+    };
+    this.endDrag = () => {
+      clearInterval(timer);
+      window.removeEventListener("pointermove", move, true);
+      window.removeEventListener("pointerup", up, true);
+      window.removeEventListener("pointercancel", up, true);
+      this.endDrag = null;
+    };
+    timer = setInterval(edge, 60);
+    window.addEventListener("pointermove", move, true);
+    window.addEventListener("pointerup", up, true);
+    window.addEventListener("pointercancel", up, true);
+  }
+
+  /** The grip at the selection's corner (a finger): dragging it extends the active range. */
+  gripDown(e) {
+    e.preventDefault();
+    e.stopPropagation();
+    this.dragFrom({ button: 0, clientX: e.clientX, clientY: e.clientY }, "cell");
   }
 
   tabKey(e) {
@@ -1236,6 +1551,8 @@ class Viewer {
     if (!sh || sh === this.sheet) return;
     this.sheet = sh;
     this.rows.clear();
+    this.styles.clear();
+    this.extra = [];
     this.changed = null;
     this.layout();
     const d = await (await call("rows", this.att, this.lang, { sheet: name, r0: 1, r1: 160 })).json();
@@ -1262,24 +1579,26 @@ class Viewer {
   }
 
   // -- changes: every one is a patch (the formula gate refuses an error), then a new version
-  async commit(op, title = "", confirmed = false) {
+  /** `op`: one op, or the ops of one change (a formatting on several ranges): one patch, one version, one « Annuler ».
+   * `plain`: a change of look only — the cells are not tinted as « modified » (the tint would hide the new look). */
+  async commit(op, title = "", confirmed = false, { plain = false } = {}) {
     const w = this.w;
     if (this.previewing) await this.endPreview(); // an edit lands on the real cells, never on a preview's
     try {
-      const res = await (await call("apply", this.att, this.lang, { patch: { ops: [op], origin: "user", ...(title ? { title } : {}) },
+      const res = await (await call("apply", this.att, this.lang, { patch: { ops: Array.isArray(op) ? op : [op], origin: "user", ...(title ? { title } : {}) },
         sheet: this.sheet.name, r0: 1, r1: 160, confirmed })).json(); // prettier-ignore
       if (!res.ok) {
         if (res.confirm && !confirmed) {
           // a deletion or a large overwrite: the person says yes first (never applied silently)
           if (!window.confirm(`${(res.lines || []).join("\n")}\n${w.confirmQ}`)) return;
-          return this.commit(op, title, true);
+          return this.commit(op, title, true, { plain });
         }
         toast(res.error ? `${w.rejected} : ${res.error.replace(/^formule refusée : |^formula rejected: /i, "")}` : w.rejected, "error");
         return;
       }
       K.appendPatch(this.att, res.patch, res.version);
       save();
-      this.after(res);
+      this.after(res, { plain });
     } catch (err) {
       toast(String(err.message || err), "error");
     }
@@ -1296,9 +1615,11 @@ class Viewer {
   }
 
   /** Draw an /apply response (a new version, or a preview of one): its window, the changed cells marked. */
-  render(res, { scrollTo = false } = {}) {
+  render(res, { scrollTo = false, plain = false } = {}) {
     const keep = { ...this.cur };
-    const sel = { ...this.sel };
+    const sel = { ...this.sel, extra: this.extra };
+    const top = this.grid?.scrollTop || 0;
+    const left = this.grid?.scrollLeft || 0;
     const was = this.sheet.name;
     const first = res.diff?.cells?.[0];
     this.data.sheets = res.sheets;
@@ -1313,25 +1634,41 @@ class Viewer {
       this.audit = res.audit || this.audit;
     }
     this.rows.clear();
+    this.styles.clear();
     this.take(res.window);
-    this.changed = new Set((res.diff?.changed || []).filter((x) => x[0] === this.sheet.name).map((x) => `${x[1]}:${x[2]}`));
+    this.changed = new Set(plain ? [] : (res.diff?.changed || []).filter((x) => x[0] === this.sheet.name).map((x) => `${x[1]}:${x[2]}`));
     this.build();
+    if (plain && this.sheet.name === was) {
+      // a change of look: the pane stays where the person is working
+      this.grid.scrollTop = top;
+      this.grid.scrollLeft = left;
+    }
     const at = scrollTo && first && first.sheet === this.sheet.name ? K.parseRef(first.ref) : null;
     if (at) this.select(at, false, true);
-    else this.keepSelection(sel, keep, was);
+    else this.keepSelection(sel, keep, was, !plain);
+    if (plain && this.fmtFocus) {
+      // the pressed format button is a new node: the focus goes back to it (keyboard), never lost to the grid
+      const again = this.fmtBar.querySelector(`[data-fmt="${this.fmtFocus}"]`);
+      this.fmtFocus = null;
+      if (again) return again.focus({ preventScroll: true });
+    }
     this.refocus();
   }
 
   /** The selection as it was before a redraw (a range stays a range: the panel's chip keeps naming it). */
-  keepSelection(sel, keep, sheetName) {
-    this.select(keep, false, true);
+  keepSelection(sel, keep, sheetName, scroll = true) {
+    this.select(keep, false, scroll);
     const s = this.sheet;
-    const inside = sel && sheetName === s.name && Math.max(sel.r0, sel.r1) <= s.rows && Math.max(sel.c0, sel.c1) <= s.cols;
-    if (!inside || (sel.r0 === sel.r1 && sel.c0 === sel.c1)) return;
-    this.sel = { ...sel };
-    this.nameBox.textContent = K.rangeName(null, this.sel);
+    const fits = (x) => Math.max(x.r0, x.r1) <= s.rows && Math.max(x.c0, x.c1) <= s.cols;
+    const inside = sel && sheetName === s.name && fits(sel);
+    const extra = inside ? (sel.extra || []).filter(fits) : [];
+    if (!inside || (sel.r0 === sel.r1 && sel.c0 === sel.c1 && !extra.length)) return;
+    this.sel = { r0: sel.r0, c0: sel.c0, r1: sel.r1, c1: sel.c1 };
+    this.extra = extra;
+    this.nameBox.textContent = this.selName();
     this.paint();
     this.stats();
+    this.syncFmt();
   }
 
   /** The grid takes the focus back after a change, unless the person is typing in the Bird panel. */
@@ -1355,7 +1692,7 @@ class Viewer {
   async reload({ changed = null, at = null, chartSheet = null, focus = true, say = false } = {}) {
     const my = (this.reloads = (this.reloads || 0) + 1);
     const keep = { ...this.cur };
-    const sel = { ...this.sel };
+    const sel = { ...this.sel, extra: this.extra };
     const was = this.sheet?.name;
     const top = this.grid?.scrollTop || 0;
     const left = this.grid?.scrollLeft || 0;

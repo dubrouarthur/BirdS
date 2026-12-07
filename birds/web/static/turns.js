@@ -2101,7 +2101,8 @@ function fillAssistant(el, turn, isLast) {
           (value) => (turn.ui.reasoning = value),
           [icon("chevron", "chev"), icon("spark"), t("reasoning.title")],
           h("div", { class: "reasoning-body", text: turn.reasoning }),
-        ));
+        )) ||
+    null; // never "" (an empty reasoning): workLine reads the flight's dataset
   // a finished answer opens on one folded line at most: the plan, the steps and the flight together (R25)
   const work = workLine(turn, planEl, stepsEl, flightEl);
   // while it runs (or when a part needs the reader), the steps and a plain reasoning share ONE disclosure: the

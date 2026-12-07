@@ -92,8 +92,33 @@ def _line(f: dict, fr: bool, lang: str) -> str:
         bits = []
         if f.get("bold"):
             bits.append("gras" if fr else "bold")
+        if f.get("clear"):
+            bits.append("mise en forme effacée" if fr else "formatting cleared")
+        if f.get("bold") is False:
+            bits.append("sans gras" if fr else "not bold")
+        if "italic" in f:
+            bits.append(("italique" if fr else "italic") if f["italic"] else ("sans italique" if fr else "not italic"))
+        if "underline" in f:
+            bits.append(("souligné" if fr else "underlined") if f["underline"] else
+                        ("sans soulignement" if fr else "not underlined"))  # fmt: skip
+        if f.get("color"):
+            bits.append(("couleur du texte automatique" if fr else "automatic text colour") if f["color"] == "auto"
+                        else (f"texte #{f['color']}" if fr else f"text #{f['color']}"))  # fmt: skip
         if f.get("fill") == "header":
             bits.append("fond d'en-tête" if fr else "header fill")
+        elif f.get("fill") == "accent":
+            bits.append("fond d'accent" if fr else "accent fill")
+        elif f.get("fill") == "none":
+            bits.append("sans fond" if fr else "no fill")
+        elif f.get("fill"):
+            bits.append(f"fond #{f['fill']}" if fr else f"fill #{f['fill']}")
+        if f.get("align"):
+            names = {"left": ("aligné à gauche", "left-aligned"), "center": ("centré", "centred"),
+                     "right": ("aligné à droite", "right-aligned"), "general": ("alignement standard", "default alignment")}
+            bits.append(names[f["align"]][0 if fr else 1])
+        if "wrap" in f:
+            bits.append(("renvoi à la ligne" if fr else "wrap text") if f["wrap"] else
+                        ("sans renvoi à la ligne" if fr else "no wrap"))  # fmt: skip
         return (f"Mise en forme de {rng}" if fr else f"Formatting of {rng}") + (f" ({', '.join(bits)})" if bits else "")
     if k == "col_width":
         return (f"Largeur des colonnes {f['cols']} ajustée" if fr else f"Width of columns {f['cols']} adjusted")
