@@ -198,3 +198,50 @@ def block(d: dict | None, lang: str = "fr") -> str:
     """« Consignes … :\\n- Tutoyer la personne.\\n- Aucun emoji. », or ''."""
     got = lines(d, lang)
     return HEAD["en" if lang == "en" else "fr"] + "\n" + "\n".join(f"- {x}" for x in got) if got else ""
+
+
+# ---------------------------------------------------------------- the directives of turns the history window dropped
+
+_KIND = (
+    ("address", re.compile(r"^(?:Tutoyer|Vouvoyer|Address the person)")),
+    ("name", re.compile(r"^(?:Appeler la personne|Call the person)")),
+    ("emoji", re.compile(r"^(?:Aucun emoji|No emoji)")),
+    ("points", re.compile(r"^(?:Au plus \d+ points|At most \d+ points)")),
+    ("words", re.compile(r"^(?:Au plus \d+ mots|At most \d+ words)")),
+    ("short", re.compile(r"^(?:Réponses courtes|Short answers)")),
+    ("audience", re.compile(r"^(?:Public :|Audience:)")),
+)
+
+
+def kind(line: str) -> str:
+    """The field one of ``lines``' sentences states ('' for anything else: only our own templates are read back)."""
+    return next((k for k, rx in _KIND if rx.match(line or "")), "")
+
+
+def pinned(history: list[dict] | None) -> list[str]:
+    """The sentences the history window pinned for the turns it dropped (``block`` in the summary note), read back
+    from the conversation as the model sees it. Only lines that are our own templates."""
+    out: list[str] = []
+    for m in history or []:
+        text = str((m or {}).get("content") or "") if isinstance(m, dict) else ""
+        for head in HEAD.values():
+            at = text.find(head)
+            if at < 0:
+                continue
+            for ln in text[at + len(head) :].splitlines()[1:]:
+                if not ln.startswith("- "):
+                    break
+                if kind(ln[2:]) and ln[2:] not in out:
+                    out.append(ln[2:])
+    return out
+
+
+def over_window(history: list[dict] | None, request: str, lang: str = "fr") -> list[str]:
+    """The standing instructions of the WHOLE conversation: those of the turns still shown, then those pinned for the
+    dropped turns unless a later message replaced or lifted them (« tu peux me vouvoyer », « remets des emojis »)."""
+    msgs = [*(history or []), {"role": "user", "content": request}]
+    fresh = lines(merge(msgs), lang)
+    touched = {k for m in msgs if isinstance(m, dict) and m.get("role") == "user"
+               for k in from_text(str(m.get("content") or ""))}  # fmt: skip
+    taken = {kind(x) for x in fresh} | touched
+    return fresh + [x for x in pinned(history) if kind(x) not in taken]

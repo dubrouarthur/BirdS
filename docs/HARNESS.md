@@ -2003,3 +2003,14 @@ question (liste partielle + « voulez-vous que je continue ? ») passe désormai
 
 Mesure : scénarios hors ligne 35/35 → 39/39 (`short_request_partial_list_offer`, `inline_edit_done_without_element`,
 `inline_edit_rows_dropped`, garde `inline_edit_rows_removed_on_request`), banc 18710/18710.
+
+### 26.8 Suite de la chasse aux failles (07/12/2026)
+
+- **Brouillon complet gardé** : au dernier tour d'auto-vérification, une réécriture qui n'est qu'une question, ou le
+  même tableau avec la moitié de ses lignes en moins sans nouvelle recherche, ne remplace plus le brouillon
+  (`selfcheck.keeps`, `_rows_lost`).
+- **Consignes tenues sur une longue conversation** : quand la fenêtre d'historique a retiré le tour où la personne a
+  dit « tutoie-moi, 3 points maximum », l'auto-vérification les retrouve dans la note épinglée
+  (`standing.over_window`) ; une consigne plus récente la remplace, et seules nos propres phrases-modèles sont relues.
+
+Tests : `tests/test_gap_small.py`. Scénarios 39/39, banc 18710/18710.
