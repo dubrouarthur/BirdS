@@ -62,7 +62,39 @@ def resolve_tool(name: object, offered: set[str]) -> tuple[str, str | None]:
     real = _ALIAS.get(key)
     if real and real in offered:
         return real, f"tool '{raw}' read as '{real}'"
+    near = _near_tool(raw, offered)
+    if near:
+        return near, f"tool '{raw}' read as '{near}'"
     return raw, None
+
+
+# tools that write or run something: a name is never guessed onto them (only an exact spelling modulo its format)
+_NEVER_GUESSED = {"draft_email", "run_python", "memory_save", "memory_forget", "memory_update"}
+
+
+def _near_tool(raw: str, offered: set[str]) -> str:
+    """A near miss of ONE offered tool: camelCase (« webSearch »), separators dropped (« websearch »), a plural
+    (« find_places » / « find_place »), or one typo in a long name (« make_shart »). '' when none or several."""
+    def sq(text: str) -> str:
+        return re.sub(r"[^a-z0-9]", "", text.lower())
+
+    snake = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", raw).lower()
+    snake = re.sub(r"^(?:functions?|tools?)[_.]", "", snake)
+    if snake in offered:
+        return snake
+    k = sq(snake)
+    by: dict[str, list[str]] = {}
+    for t in offered:
+        by.setdefault(sq(t), []).append(t)
+    for cand in (k, k + "s", k[:-1] if k.endswith("s") else ""):
+        if cand and len(by.get(cand, [])) == 1:
+            return by[cand][0]
+    if len(k) < 8:
+        return ""
+    close = difflib.get_close_matches(k, [x for x in by if len(by[x]) == 1], n=2, cutoff=0.88)
+    if len(close) != 1 or by[close[0]][0] in _NEVER_GUESSED or by[close[0]][0].startswith("memory_"):
+        return ""
+    return by[close[0]][0]
 
 
 # ---------------------------------------------------------------- calls the trained parser cannot read

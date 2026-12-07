@@ -158,11 +158,12 @@ def evidence(steps, limit: int = MAX_EVIDENCE_CHARS) -> str:
         tool = getattr(s, "tool", "") or ""
         if not tool:
             continue
-        args = getattr(s, "args", None)
+        args = getattr(s, "arguments", None) or getattr(s, "args", None)  # agent.Step calls them « arguments »
         try:
             a = json.dumps(args, ensure_ascii=False)[:140] if args else ""
         except (TypeError, ValueError):
             a = ""
+        a = a.replace("<<<", "‹‹‹").replace(">>>", "›››")  # model-written text inside the delimited block
         err = getattr(s, "error", None)
         res = " ".join(str(err or getattr(s, "result", "") or "").split())[:260]
         res = res.replace("<<<", "‹‹‹").replace(">>>", "›››")
@@ -268,6 +269,32 @@ def _fold(text: str) -> str:
     return " ".join(re.findall(r"[a-z0-9]+", "".join(c for c in t if not unicodedata.combining(c))))
 
 
+def _salvage(text: str) -> dict | None:
+    """A verdict cut by its token limit (or closed badly): the points already judged are read one by one, complete
+    objects only. One point not answered is enough to send the draft back; nothing readable, or every point read
+    answered and no verdict, stays unreadable (None): a cut verdict is never taken as « ok »."""
+    at = text.find('"points"')
+    if at < 0:
+        return None
+    dec, points, i = json.JSONDecoder(), [], text.find("[", at)
+    while i >= 0:
+        i = text.find("{", i)
+        if i < 0:
+            break
+        try:
+            got, end = dec.raw_decode(text, i)
+        except ValueError:
+            break
+        if isinstance(got, dict) and isinstance(got.get("answered"), bool):
+            points.append(got)
+        i = end
+        if text[end:].lstrip().startswith("]"):
+            break
+    if not any(p.get("answered") is False for p in points):
+        return None
+    return {"points": points, "verdict": "revise", "issues": [], "action": "rewrite", "queries": []}
+
+
 def parse(raw: str, prefix: str = "", can_search: bool = True) -> Critique | None:
     """The model's verdict, validated; None when it is unreadable. « revise » with no usable issue is « ok »: the
     model is never sent back without being told what to fix."""
@@ -285,6 +312,8 @@ def parse(raw: str, prefix: str = "", can_search: bool = True) -> Critique | Non
         if isinstance(got, dict) and got.get("verdict") in ("ok", "revise"):
             obj = got
             break
+    if obj is None:
+        obj = _salvage(s) or (_salvage(prefix + s) if prefix else None)
     if obj is None:
         return None
     issues = []

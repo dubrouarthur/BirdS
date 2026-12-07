@@ -1976,3 +1976,17 @@ besoin du chemin du fichier. Colle-le ici… », alors que le texte lu dans l'im
 `turnchecks.blind_to_image` (le message porte « [Image jointe : …] » et la réponse dit ne pas voir l'image ou demande le
 fichier) renvoie le modèle une fois, avec la consigne de travailler depuis ce texte et de dire ce qui est illisible.
 Test : `tests/test_stuck_turn.py::test_an_image_already_read_is_never_asked_for_again`.
+
+### 26.6 Chasse aux failles du 07/12/2026 : trois premières corrections
+
+Seize comportements reproduits hors ligne (sondes dans le bloc-notes de session). Corrigés ici, les autres suivent :
+
+- **Le juge voit ce qui a été cherché** : `selfcheck.evidence` lisait `s.args` alors que `Step` porte `arguments` ; les
+  requêtes de recherche n'arrivaient jamais à l'auto-vérification.
+- **Verdict coupé** : un verdict d'auto-vérification tronqué par sa limite de jetons était jeté en entier ; les points
+  déjà jugés sont relus un à un (`selfcheck._salvage`), et un seul point non traité renvoie le brouillon. Un verdict
+  coupé n'est jamais pris pour « ok ».
+- **Nom d'outil presque juste** : `webSearch`, `websearch`, `find_place`, `make_shart` sont lus comme l'outil proposé
+  (`repair._near_tool` : un seul candidat, jamais deviné vers un outil qui écrit ou exécute).
+
+Tests : `tests/test_gap_small.py`. Scénarios 35/35, banc 18710/18710, suite complète verte.
