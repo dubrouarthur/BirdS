@@ -1,19 +1,31 @@
 # Film LinkedIn « Petit par conviction »
 
-Explainer animé de 59,5 s, format 4:5 (1080 × 1350, 30 i/s), en français et en anglais : les gros robots se comparent,
-Bird arrive, même recette sous le capot (deviner le mot suivant), la différence c'est la taille, et un modèle léger va
-vers l'énergie. Tout est dessiné en SVG et synthétisé ici : aucune capture d'écran, aucun média tiers.
+Fable animée de 60 s, format vertical 9:16 (1440 × 2560, 24 i/s), en français, sous-titrée à l'image, avec voix
+off et musique. Réalisée avec Higgsfield (illustrations, animation, voix, musique) ; aucune capture d'écran.
 
-- `bird-petit-par-conviction-fr.mp4`, `bird-petit-par-conviction-en.mp4` : les films (H.264 + AAC), sous-titrés à l'image.
-- `src/film.html` : dessin, textes (FR/EN) et chronologie ; `?play=1` pour le lire dans un navigateur, `?t=12.5` pour un instant.
-- `src/render.js` : rendu image par image (Playwright) puis encodage ffmpeg. `src/audio.py` : bande-son (numpy).
+Film : <https://d2ol7oe51mr4n9.cloudfront.net/user_3N9yXDac6a1FeyAWU586IL2CUEi/5a50390f-c5e0-4ac5-92a6-8fca5244e9e1.mp4>
+(le fichier n'est pas versionné ; le télécharger depuis ce lien ou depuis l'espace Higgsfield).
 
-Chiffres : 4 milliards de paramètres pour Bird S 4B, environ 400 milliards pour un grand modèle dense (disques à
-l'échelle, aires dans le rapport de 100 à 1). Les robots sont fictifs : aucun autre assistant n'est nommé ni comparé.
+## Direction artistique
 
-```sh
-python3 press/film/src/audio.py /tmp/track.wav
-NODE_PATH=/opt/node-tools/node_modules node press/film/src/render.js --lang fr --audio /tmp/track.wav
-NODE_PATH=/opt/node-tools/node_modules node press/film/src/render.js --lang en --audio /tmp/track.wav
-NODE_PATH=/opt/node-tools/node_modules node press/film/src/render.js --stills 3,14.5,40 --dir /tmp/stills   # images à regarder
-```
+Illustration éditoriale graphique façon sérigraphie : formes anguleuses, contours à l'encre, aplats, duotone bleu nuit
+et cobalt, rehauts blancs et **un seul** accent ambre, grain et halos lumineux. Bird est un oiseau bleu ; les grands
+modèles sont des géants de métal fictifs (aucun autre assistant n'est nommé ni comparé). Fil rouge : le mètre des géants.
+
+## Texte de la voix off
+
+1. Au pays des géants, on mesurait tout. Les colosses de l'intelligence artificielle croyaient qu'il fallait grandir
+   encore pour mieux comprendre le monde.
+2. Environ quatre cents milliards de paramètres chacun, et pour chaque mot prononcé, un fleuve de calcul et d'énergie
+   tiré jusqu'à eux.
+3. Puis un matin vint un oiseau nommé Bird, quatre milliards de paramètres à peine, environ cent fois plus petit,
+   conçu en France.
+4. Les géants ont ri, puis ils l'ont regardé écrire vos lettres, tracer des cartes, bâtir tableaux, diapositives et
+   code, comme eux.
+5. Depuis, il se pose là où brillent soleil, vent et rivière, compte ce que coûte chaque réponse, et s'endort quand
+   personne n'appelle.
+6. Ce jour-là, les géants ont rangé leur mètre. Rapprocher les besoins de l'énergie disponible, c'est ça Bird, petit
+   par conviction.
+
+Chiffres (règles de `press/ASSETS.md`) : 4 milliards de paramètres pour Bird, environ 400 milliards pour un grand
+modèle dense, soit environ 100 fois plus petit.
