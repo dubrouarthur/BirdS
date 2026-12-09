@@ -4,15 +4,14 @@ Fable animée de 66 s (montage accéléré de 12 %, hauteur de voix conservée),
 off enregistrée par l'équipe et musique. Images, animation et musique réalisées avec Higgsfield ; aucune capture
 d'écran. Le film se termine sur un carton : logo Bird, `askbird.io`, « Petit par conviction. »
 
-Film : <https://d2ol7oe51mr4n9.cloudfront.net/user_3N9yXDac6a1FeyAWU586IL2CUEi/3bfa2399-6a14-4145-8327-3c55ac49c7cd.mp4>
+Film : <https://d2ol7oe51mr4n9.cloudfront.net/user_3N9yXDac6a1FeyAWU586IL2CUEi/4abceab5-fccc-4953-ab7d-b2fabf454e63.mp4>
 (le fichier n'est pas versionné ; le télécharger depuis ce lien ou depuis l'espace Higgsfield).
 
 ## Direction artistique
 
 Stop-motion en laine feutrée dans un décor miniature hyperréaliste : Bird est un petit oiseau bleu en laine cardée,
 œil en perle de verre ; les grands modèles sont des géants en laine feutrée eux aussi, expressifs (sourcils, bouche,
-yeux ambrés), fictifs et sobres (aucun autre assistant n'est nommé ni comparé). Seul le plan du pied, au tableau 3,
-garde encore un géant de métal. Lumière d'heure dorée, rayons dans la brume, ombres bleu canard, faible profondeur de champ.
+yeux ambrés), fictifs et sobres (aucun autre assistant n'est nommé ni comparé). Lumière d'heure dorée, rayons dans la brume, ombres bleu canard, faible profondeur de champ.
 Fil rouge : le mètre des géants.
 
 ## Texte de la voix off
@@ -41,7 +40,7 @@ La voix n'est ni coupée ni accélérée : la durée de chaque tableau est calé
 | --- | --- | --- |
 | 1 | 0:00 – 0:10 | Les géants arrivent ; l'un mesure l'autre et l'enroule dans le mètre ruban ; l'encoche sur l'arbre |
 | 2 | 0:10 – 0:20 | Le cadran et « 400 milliards de paramètres » à l'écran, les câbles, le village qui s'éteint, la décharge électrique |
-| 3 | 0:20 – 0:30 | L'oiseau arrive au lever du soleil ; « 4 milliards de paramètres » à l'écran |
+| 3 | 0:20 – 0:30 | L'oiseau arrive au lever du soleil ; « 4 milliards de paramètres » à l'écran ; l'oiseau au pied du géant, puis les géants qui rient |
 | 4 | 0:30 – 0:40 | L'oiseau devant la fenêtre de conversation de Bird en laine feutrée (les bulles en sortent), la carte, le graphique ; les géants regardent |
 | 5 | 0:40 – 0:51 | Soleil, vent, rivière ; le boulier ; le nid |
 | 6 | 0:51 – 1:01 | Les géants rangent le mètre et s'assoient ; la vallée ; l'oiseau sur la main, l'envol |
