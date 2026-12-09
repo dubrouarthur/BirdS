@@ -857,3 +857,17 @@ Rapport live : « Crée un mini-site sur biarritz avec des images » → emoji d
   « Je n'ai pas modifié… », jamais l'annonce du modèle sans nouvelle version.
 - Tests : `tests/test_canvas_edit_check.py` (13), `tests/test_canvas_progressive.py` (relecture, réécriture),
   scénarios `edit_*` et `deck_*` de `scripts/reasoning_data.py`. Mesure : docs/HARNESS.md § 26 (hors ligne ; en réel à faire).
+
+## 18. Éditeur de documents : rechercher et remplacer, taille en mots, gras au clavier (09/12/2026)
+
+- **Rechercher et remplacer** (documents et présentations ; bouton loupe de l'en-tête ou Ctrl+F dans le canevas) :
+  le nombre de résultats, « précédent / suivant » (Entrée, Maj+Entrée), « Mot entier », « Respecter la casse »,
+  « Tout remplacer » en **une** nouvelle version (l'historique garde l'ancienne). Les résultats sont peints avec
+  l'API CSS Highlight : aucun élément n'est ajouté à la page, la mise en page et l'édition sur place ne bougent pas.
+  Le remplacement ne touche que ce qu'une personne peut modifier sur place (titres, notes, paragraphes, listes,
+  cellules, encadrés, citations, cartes, légendes) : jamais un programme, une adresse, la requête d'une image, les
+  valeurs d'un graphique ni le texte d'une source (`canvas-find.js`, pur ; `tests/js/canvas-find.test.mjs`).
+- **Taille du document** dans la ligne d'état : « 5 sections · 228 mots · 1 min de lecture » (230 mots par minute,
+  marqueurs et appels de note non comptés).
+- **Gras et code au clavier** pendant l'édition d'un texte : Ctrl+B et Ctrl+E posent (ou retirent) `**` et `` ` ``
+  autour de la sélection, par la commande d'édition du navigateur (Ctrl+Z les annule).

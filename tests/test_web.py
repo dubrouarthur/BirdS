@@ -926,7 +926,10 @@ def test_static_payload_budget():
     # its app.css section, the #a-propos-entreprise address: +14 kB, loaded with the pages): measured 3934005
     # the recipe card (07/12/2026: recipe.js +21.6 kB, recipe.css +4.1 kB loaded when a recipe card is shown, Bird's
     # two demo recipe pages +5.8 kB, strings and wiring +0.8 kB; +38.9 kB in all): measured 3972903
-    assert total < 3995000, f"static payload is {total} bytes"
+    # sums on dates in the calculator card (09/12/2026: modules.js +9 kB), the UX pass of the 8-configuration audit
+    # (+2 kB) and the document editor's find and replace, word count and Ctrl+B (canvas-find.js, canvas.js, canvas.css
+    # and its strings: +17 kB, loaded with the canvas on first need): measured 4003324
+    assert total < 4020000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

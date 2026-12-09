@@ -35,6 +35,7 @@ import { hasInline, inlineSpans } from "./canvas-inline.js";
 import { branchMoves } from "./canvas-branch.js";
 import { popShift, roveIndex } from "./canvas-keys.js";
 import { addVersion, canUndo } from "./canvas-history.js";
+import { countMatches, docStats, matcher, replaceAll, toggleMark } from "./canvas-find.js";
 import * as pages from "./canvas-doc.js";
 import {
   CATALOGUE,
@@ -88,6 +89,12 @@ export function setup(h_) {
   watchCiteTips();
   window.addEventListener("keydown", (e) => {
     if (!panel || panel.hidden || e.defaultPrevented) return;
+    // Ctrl+F with the focus in a document or a deck: Bird's own find and replace (the browser's cannot replace)
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "f" && findable() &&
+        panel.contains(document.activeElement)) {
+      e.preventDefault();
+      return toggleFind(true);
+    }
     if (e.key !== "Escape") return rove(e);
     const el = document.activeElement;
     const inside = panel.contains(el);
@@ -1196,6 +1203,7 @@ function render() {
     }
   }
   if (slot) syncStage();
+  mountFind(a, doc);
   for (const r of panel.querySelectorAll(".cv-doc")) {
     pages.paginate(r); // the pages are laid out once the paper has its width
     pages.watch(r);
@@ -1295,6 +1303,15 @@ function head(a, doc) {
       },
       versions,
       themes,
+      kind === "deck" || kind === "doc"
+        ? sheetLabelled(
+            button("btn-quiet btn-icon cv-find-btn", "search", t("cv.find"), () => toggleFind(), {
+              "aria-pressed": String(!!view.find),
+              "aria-keyshortcuts": "Control+F",
+              "data-k": "find",
+            }),
+          )
+        : null,
       // in the phone sheet, a labelled row « Copier le texte » (its visible words are its name)
       sheetLabelled(
         button("btn-quiet btn-icon cv-copy", "copy", t("cv.copy.text"), () => copyDoc(doc), {
@@ -1327,6 +1344,166 @@ function head(a, doc) {
       { "data-k": "close" },
     ),
   );
+}
+
+// ------------------------------------------------------------------ find and replace (documents and decks)
+
+const findable = () => {
+  const a = art(view.aid);
+  const k = a && current(a)?.kind;
+  return !!a && !a.draft && (k === "doc" || k === "deck");
+};
+
+function toggleFind(open = !view.find) {
+  if (!findable()) return;
+  if (open) {
+    view.find = view.find || { q: "", by: "", word: false, cs: false, at: 0 };
+    render();
+    const q = panel.querySelector(".cv-find [data-k='find-q']");
+    q?.focus();
+    q?.select();
+  } else {
+    view.find = null;
+    render();
+    panel.querySelector("[data-k='find']")?.focus();
+  }
+}
+
+const findOpts = () => ({ word: !!view.find?.word, caseSensitive: !!view.find?.cs });
+
+function clearFindMarks() {
+  globalThis.CSS?.highlights?.delete("cv-find");
+  globalThis.CSS?.highlights?.delete("cv-find-at");
+}
+
+/** The matches as they are drawn on the page (the words a reader sees), painted with the CSS highlight API: no
+ * element is added to the page, so nothing of the layout nor of the in-place editing changes. */
+function findRanges() {
+  const rx = view.find && matcher(view.find.q, findOpts());
+  const root = panel?.querySelector(".cv-body");
+  if (!rx || !root) return [];
+  const out = [];
+  const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+    acceptNode: (n) =>
+      n.parentElement?.closest(".cv-block-tools, .cv-pop, pre, code, button, [hidden], .cv-toc")
+        ? NodeFilter.FILTER_REJECT
+        : NodeFilter.FILTER_ACCEPT,
+  });
+  for (let n = walk.nextNode(); n; n = walk.nextNode())
+    for (const m of n.nodeValue.matchAll(rx)) {
+      const r = document.createRange();
+      r.setStart(n, m.index);
+      r.setEnd(n, m.index + m[0].length);
+      out.push(r);
+    }
+  return out;
+}
+
+function paintFind(scroll = false) {
+  clearFindMarks();
+  const f = view.find;
+  if (!f) return;
+  const ranges = findRanges();
+  if (ranges.length && globalThis.Highlight && CSS.highlights) {
+    f.at = ((f.at % ranges.length) + ranges.length) % ranges.length;
+    CSS.highlights.set("cv-find", new Highlight(...ranges));
+    CSS.highlights.set("cv-find-at", new Highlight(ranges[f.at]));
+  }
+  if (scroll && ranges.length) {
+    const body = panel.querySelector(".cv-body");
+    const box = ranges[f.at].getBoundingClientRect();
+    const frame = body.getBoundingClientRect();
+    if (box.top < frame.top + 40 || box.bottom > frame.bottom - 40)
+      body.scrollTop += box.top - frame.top - frame.height / 3;
+  }
+}
+
+function mountFind(a, doc) {
+  panel.querySelector(".cv-find")?.remove();
+  if (!view.find || !findable() || viewingOld(a)) return clearFindMarks();
+  const f = view.find;
+  const count = h("span", { class: "cv-find-count", role: "status", "aria-live": "polite" });
+  const all = button("btn-outline btn-small", null, t("cv.find.all"), () => {
+    const n = countMatches(current(art(view.aid)), f.q, findOpts());
+    if (!n) return;
+    const { q, by } = f;
+    if (commit((d) => (replaceAll(d, q, by, findOpts()) ? undefined : false), t("cv.label.replaced"), { kind: "replace" }))
+      toast(t("cv.find.done", { n }));
+  }, { "data-k": "find-all" });
+  const step = (d) => {
+    f.at += d;
+    paintFind(true);
+    sync();
+  };
+  const prev = button("btn-quiet btn-icon", "chevron", t("cv.find.prev"), () => step(-1), { "data-k": "find-prev", class: "btn btn-quiet btn-icon cv-find-prev" });
+  const next = button("btn-quiet btn-icon", "chevron", t("cv.find.next"), () => step(1), { "data-k": "find-next", class: "btn btn-quiet btn-icon cv-find-next" });
+  const sync = () => {
+    const n = f.q.trim() ? countMatches(current(art(view.aid)), f.q, findOpts()) : 0;
+    const shown = findRanges().length;
+    count.textContent = !f.q.trim() ? "" : n ? (shown ? t("cv.find.at", { i: Math.min(f.at + 1, shown), n: shown }) : t("cv.find.count", { n })) : t("cv.find.none");
+    count.classList.toggle("is-none", !!f.q.trim() && !n);
+    all.disabled = !n;
+    prev.disabled = next.disabled = shown < 2;
+  };
+  const field = (key, k, label) => {
+    const el = h("input", { class: "cv-find-in", type: "text", value: f[key], placeholder: label, "aria-label": label, "data-k": k, autocomplete: "off", spellcheck: "false", maxlength: "200" });
+    el.addEventListener("input", () => {
+      f[key] = el.value;
+      if (key === "q") {
+        f.at = 0;
+        paintFind(true);
+      }
+      sync();
+    });
+    el.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        if (key === "q") step(e.shiftKey ? -1 : 1);
+        else all.click();
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        toggleFind(false);
+      } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey) e.stopPropagation(); // text, never a shortcut
+    });
+    return el;
+  };
+  const opt = (key, label) => {
+    const b = button("btn-quiet btn-small cv-find-opt", null, label, () => {
+      f[key] = !f[key];
+      b.setAttribute("aria-pressed", String(f[key]));
+      f.at = 0;
+      paintFind();
+      sync();
+    }, { "aria-pressed": String(!!f[key]), "data-k": `find-${key}` });
+    return b;
+  };
+  const bar = h(
+    "div",
+    { class: "cv-find", role: "search", "aria-label": t("cv.find") },
+    h("div", { class: "cv-find-row" }, icon("search"), field("q", "find-q", t("cv.find.q")), count, prev, next,
+      button("btn-quiet btn-icon", "cross", t("cv.find.close"), () => toggleFind(false), { "data-k": "find-close" })),
+    h("div", { class: "cv-find-row" }, icon("edit"), field("by", "find-by", t("cv.find.by")), opt("word", t("cv.find.word")), opt("cs", t("cv.find.case")), all),
+  );
+  panel.querySelector(".cv-head")?.after(bar);
+  // the pages are painted after this call (pagination): the marks follow them
+  requestAnimationFrame(() => {
+    paintFind();
+    sync();
+  });
+  sync();
+}
+
+/** Ctrl+B / Ctrl+E while a text is edited in place: the marks around the selection, or taken away. */
+function markSelection(el, mark) {
+  const sel = window.getSelection();
+  if (!sel?.rangeCount || !el.contains(sel.anchorNode) || !el.contains(sel.focusNode)) return;
+  const picked = sel.toString();
+  if (picked.includes("\n")) return; // a mark never spans two paragraphs
+  const out = toggleMark(picked, 0, picked.length, mark);
+  if (out.text === picked) return;
+  document.execCommand("insertText", false, out.text);
+  if (!picked) for (let i = 0; i < mark.length; i++) sel.modify("move", "backward", "character");
 }
 
 /** An icon button that shows its name as text in the phone sheet (canvas.css .cv-sheet-label). */
@@ -1524,7 +1701,12 @@ const hhmm = (at) =>
     : "";
 
 function status(a, doc) {
-  const what = sizeText(doc);
+  let what = sizeText(doc);
+  if (doc.kind === "doc" && !a.draft) {
+    // a document's size as a writer counts it: words, and the time to read them
+    const { words, minutes } = docStats(doc);
+    if (words) what += ` · ${t("cv.words", { n: words })} · ${t("cv.readtime", { n: minutes })}`;
+  }
   const old = !a.draft && a.cur < a.versions.length - 1 ? a.versions[a.cur] : null;
   return h(
     "div",
@@ -1942,6 +2124,12 @@ function editable(
       } else if (e.key === "Enter" && (!multiline || e.ctrlKey || e.metaKey)) {
         e.preventDefault();
         finish(true);
+      } else if ((e.ctrlKey || e.metaKey) && !e.altKey && ["b", "e"].includes(e.key.toLowerCase())) {
+        // Ctrl+B: bold, Ctrl+E: code; the marks are typed around the selection (again: taken away), through the
+        // editing command, so Ctrl+Z undoes them
+        e.preventDefault();
+        e.stopPropagation();
+        markSelection(el, e.key.toLowerCase() === "b" ? "**" : "`");
       } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.stopPropagation(); // « / », « ? » are text here, never the page's shortcuts
       }
@@ -3162,6 +3350,7 @@ export function host({ node, label, opener = null, onClose = () => {}, onConvers
   dropHosted();
   hosted = { node, onClose, onConversation };
   view = { aid: null, tab: null, sel: null, chart: null, console: [], drafts: {} };
+  clearFindMarks();
   panel.classList.remove("is-old", "is-large");
   panel.classList.add("is-hosted");
   panel.removeAttribute("aria-labelledby");
