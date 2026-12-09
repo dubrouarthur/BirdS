@@ -3,7 +3,7 @@
 Fable animée de 60 s, format vertical 9:16 (1440 × 2560, 24 i/s), en français, sous-titrée à l'image, avec voix
 off et musique. Réalisée avec Higgsfield (illustrations, animation, voix, musique) ; aucune capture d'écran.
 
-Film : <https://d2ol7oe51mr4n9.cloudfront.net/user_3N9yXDac6a1FeyAWU586IL2CUEi/f2c2c2f3-f3fd-4871-8d50-bcf6cb8a39eb.mp4>
+Film : <https://d2ol7oe51mr4n9.cloudfront.net/user_3N9yXDac6a1FeyAWU586IL2CUEi/f10ef378-7495-4c7f-ae10-9cd4f06c6703.mp4>
 (le fichier n'est pas versionné ; le télécharger depuis ce lien ou depuis l'espace Higgsfield).
 
 ## Direction artistique
