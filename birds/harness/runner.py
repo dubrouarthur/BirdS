@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import json
 import secrets
 
 import httpx
@@ -41,8 +42,38 @@ def session_of(cfg, ctx=None) -> str:
     return hashlib.sha256(("bird-session:" + str(seed)).encode()).hexdigest()[:40]
 
 
-def execute(cfg, code: str, *, kind: str = "python", timeout: float = 10.0, session: str = "", client=None) -> dict:
-    """Run ``code`` on the runner: {exit_code, stdout, stderr, timed_out, truncated, duration_ms, files}."""
+MAX_STREAM_LINE = 400_000  # bytes of one line of a streamed answer (the last one is the whole result)
+
+
+def _read_stream(r, on_output) -> dict | None:
+    """The runner's streamed answer (``"stream": true``): one JSON object per line, {"stream": "stdout" | "stderr",
+    "text": "…"} while the program prints, then the result (the object a plain call answers). ``on_output`` gets
+    each piece; if it fails once it is no longer called, and the run goes on to its result."""
+    out, tell = None, on_output
+    for line in r.iter_lines():
+        if not line.strip() or len(line) > MAX_STREAM_LINE:
+            continue
+        try:
+            item = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(item, dict):
+            continue
+        if "ok" in item:
+            out = item
+        elif tell is not None and item.get("stream") in ("stdout", "stderr") and isinstance(item.get("text"), str):
+            try:
+                tell({"stream": item["stream"], "text": item["text"]})
+            except Exception:  # noqa: BLE001 - showing the output must never break the run
+                tell = None
+    return out
+
+
+def execute(cfg, code: str, *, kind: str = "python", timeout: float = 10.0, session: str = "", client=None,
+            on_output=None) -> dict:  # fmt: skip
+    """Run ``code`` on the runner: {exit_code, stdout, stderr, timed_out, truncated, duration_ms, files}.
+    ``on_output({"stream", "text"})`` is called with what the program prints while it runs (a runner that cannot
+    stream answers once, as before); the result is the same either way."""
     if not configured(cfg):
         raise RunnerError("no remote computer is configured on this deployment")
     if len(code) > MAX_CODE:
@@ -51,20 +82,30 @@ def execute(cfg, code: str, *, kind: str = "python", timeout: float = 10.0, sess
     body = {"session": session or session_of(cfg), "kind": kind, "code": code, "timeout": timeout}
     headers = {"Authorization": f"Bearer {cfg.runner_token}"}
     wait = httpx.Timeout(timeout + 15.0, connect=CONNECT_S)
+    kw = {} if client is not None else {"follow_redirects": False}
+    out = None
     try:
-        post = client.post if client is not None else httpx.post
-        kw = {} if client is not None else {"follow_redirects": False}
-        r = post(url, json=body, headers=headers, timeout=wait, **kw)
+        if on_output is not None:
+            stream = client.stream if client is not None else httpx.stream
+            with stream("POST", url, json={**body, "stream": True}, headers=headers, timeout=wait, **kw) as r:
+                if r.status_code == 200 and "ndjson" in r.headers.get("content-type", ""):
+                    out = _read_stream(r, on_output)
+                else:  # refused before it ran, or a runner from before the stream: one JSON answer
+                    r.read()
+        else:
+            post = client.post if client is not None else httpx.post
+            r = post(url, json=body, headers=headers, timeout=wait, **kw)
     except httpx.HTTPError as e:
         raise RunnerError(f"the remote computer did not answer ({type(e).__name__})") from None
     if r.status_code == 429:
         raise RunnerError("the remote computer is busy; try again in a moment")
     if r.status_code in (401, 403):
         raise RunnerError("the remote computer refused the connection (configuration)")
-    try:
-        out = r.json()
-    except ValueError:
-        out = None
+    if out is None:
+        try:
+            out = r.json()
+        except (ValueError, httpx.HTTPError, RuntimeError):  # RuntimeError: a stream that ended without its result
+            out = None
     if r.status_code != 200 or not isinstance(out, dict) or not out.get("ok"):
         why = (out or {}).get("message") or (out or {}).get("error") or f"HTTP {r.status_code}"
         raise RunnerError(f"the remote computer could not run the code ({str(why)[:80]})")

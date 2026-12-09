@@ -324,10 +324,12 @@ def runner_run(ctx, code: str, title: str = "", timeout: float = 0.0) -> tuple[d
     wall = max(float(cfg.python_wall_s), float(timeout or 0.0))
     try:
         sent = _runner_send(cfg, ctx, session)
-        got = runner.execute(cfg, code, timeout=wall, session=session)
+        got = runner.execute(cfg, code, timeout=wall, session=session,
+                             on_output=getattr(ctx, "progress", None))  # the output while it runs, for the console
     except runner.RunnerError as e:
         raise ToolError(str(e)) from None
     if got.get("timed_out"):
+        ctx.step_info = {"runner": {"remote": True}, "widget": terminal_card(code, got, [])}  # what it printed until then
         raise ToolError(f"the code ran longer than {wall:g} s and was stopped")
     out = str(got.get("stdout") or "")[-4000:]
     if got.get("exit_code"):

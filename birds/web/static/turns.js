@@ -46,6 +46,7 @@ import { noteHabit, personalBadge, prefChip, speakButton } from "./personal.js";
 import { birdIcon, flightTag, flyingBird, flyingText, renderFlight } from "./reflexion.js"; // Mode Réflexion
 import { activityEl, slowText, summaryText, timeText } from "./activity.js"; // the one activity line while Bird works
 import { groupSteps, isFailure } from "./activity-data.js";
+import { pendingRuns } from "./terminal-data.js"; // the console of Bird's remote computer while a run is in progress
 export { applyThinkEvent } from "./activity-data.js"; // the live reasoning's event, for app.js (which loads this module lazily)
 import { REWRITE_GLYPHS, copyAnswer, feedbackPanel, feedbackThanks, glyph, serialize, setSourcesOpen, treeOf, typeset } from "./answers.js"; // math, citations, rich copy, feedback (chat audit C2)
 
@@ -2048,11 +2049,17 @@ function quoteFirst(turn) {
 function widgetsFor(turn, entry) {
   // the answer's cards, or the ones sent as each pre-called tool returned (`widget` event): shown while the model
   // writes, and kept when it fails
-  const list = turn.answer?.widgets?.length ? turn.answer.widgets : turn.widgets || [];
+  const cards = turn.answer?.widgets?.length ? turn.answer.widgets : turn.widgets || [];
+  // + the runs on Bird's remote computer that have no card yet (terminal-data.js): the one in progress shows its
+  // command in the console at once, one that gave no result stays in the session
+  const pending = pendingRuns(turn, cards);
+  const list = pending.length ? [...cards, ...pending] : cards;
   if (!list.length || !heavy()) return null;
+  const runs = pending.map((w) => `${w.step}:${w.live || "card"}`).join();
   // a page found older than its server (state.stale) draws them again: a card it cannot draw says so
-  if (entry.widgetsOf !== list || entry.widgetsStale !== state.stale) {
-    entry.widgetsOf = list;
+  if (entry.widgetsOf !== cards || entry.widgetsRuns !== runs || entry.widgetsStale !== state.stale) {
+    entry.widgetsOf = cards;
+    entry.widgetsRuns = runs;
     entry.widgetsStale = state.stale;
     // the answer's cards are most often the early ones again: the same cards keep their DOM (and its state: an
     // open full screen, an expanded list); others are drawn again and take over a full screen left open

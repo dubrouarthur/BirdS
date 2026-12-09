@@ -1,0 +1,130 @@
+// The console of Bird's remote computer (terminal.js), its rules: which steps of a turn are runs on Bird Runner,
+// the command line shown for each, the runs of one answer in the order they were launched, and how a program's
+// output is cleaned before it is shown. No DOM and no i18n here, so node can test them (tests/js/terminal.test.mjs).
+// Nothing is invented: a command is the code or the arguments the harness really sent (the step's own event), an
+// output is the runner's.
+
+/** The tools that run on Bird Runner, and the word shown after the prompt. */
+export const RUN_BIN = { run_python: "python", file_job: "bird-job" };
+
+export const LIVE_KEEP = 6000; // characters of a running program's output kept in the page (its end)
+
+const CSI = /\x1b\[[0-?]*[ -/]*[@-~]/g; // colours, cursor moves
+const OSC = /\x1b[\]PX^_][^\x07\x1b]*(?:\x07|\x1b\\)?/g; // window titles, links, device strings
+const ESC = /\x1b[ -/]*[0-~]?/g; // any escape left
+// control characters (tab and line feed stay), and the marks that turn the reading direction of a line around
+const CTRL = /[\x00-\x08\x0b-\x1f\x7f\u0080-\u009f‪-‮⁦-⁩]/g;
+
+/** A program's output as text to show: escape sequences removed (never interpreted), a line rewritten in place
+ *  (« \r », a progress bar) kept as its last state, no control character left. */
+export function stripAnsi(text) {
+  const s = String(text ?? "")
+    .replace(/\x1b(?:\[[0-?]*[ -/]*)?$/, "") // a sequence cut in two at the end: its rest comes with the next piece
+    .replace(OSC, "")
+    .replace(CSI, "")
+    .replace(ESC, "")
+    .replace(/\r\n/g, "\n");
+  return (s.includes("\r") ? s.split("\n").map(lastState).join("\n") : s).replace(CTRL, "");
+}
+function lastState(line) {
+  const parts = line.split("\r").filter((p) => p !== "");
+  return parts.length ? parts[parts.length - 1] : "";
+}
+
+/** A step of the turn that Bird Runner ran (the harness marks it: info.runner), not a call the harness turned down. */
+export const isRunStep = (s) =>
+  !!s && !s.agent && !!RUN_BIN[s.tool] && !!s.info && !!s.info.runner && !s.info.internal;
+
+const word = (v) => {
+  const s = String(v).replace(/\s+/g, " ").trim().slice(0, 60);
+  return /^[\w./:@%+,=-]+$/.test(s) ? s : `'${s.replace(/'/g, "’")}'`;
+};
+
+/** What Bird launched, as a console would show it: {bin, argv, code}. A file job is its name and its settings
+ *  (« bird-job pdf_to_images --format jpg »); Python is the program itself. */
+export function commandOf(tool, args) {
+  const a = args && typeof args === "object" ? args : {};
+  if (tool !== "file_job") return { bin: RUN_BIN.run_python, argv: "", code: String(a.code ?? "") };
+  const params = a.params && typeof a.params === "object" && !Array.isArray(a.params)
+    ? a.params
+    : Object.fromEntries(Object.entries(a).filter(([k]) => k !== "job" && k !== "params"));
+  const flags = [];
+  for (const [k, v] of Object.entries(params).slice(0, 8)) {
+    if (v === null || v === undefined || v === "" || v === false || (typeof v === "object" && !Array.isArray(v))) continue;
+    const name = `--${String(k).replace(/[^\w]+/g, "-").replace(/_/g, "-").slice(0, 24)}`;
+    flags.push(v === true ? name : `${name} ${word(Array.isArray(v) ? v.join(",") : v)}`);
+  }
+  return { bin: RUN_BIN.file_job, argv: [word(a.job ?? ""), ...flags].join(" "), code: "" };
+}
+
+const isCard = (w) => !!w && w.type === "terminal";
+const stepOf = (turn, index) => (turn?.steps || []).find((s) => s.index === index);
+
+/** The runs of the turn that have no card in ``list`` yet, as cards of their own: a run in progress (``live``:
+ *  "running"), one stopped by the person ("stopped"), one that never gave a result ("failed", with the harness's
+ *  sentence), or the card the harness left on a step it then refused (a run stopped at the time limit). */
+export function pendingRuns(turn, list = []) {
+  const cards = (list || []).filter(isCard);
+  const shown = new Set(cards.map((w) => w.step).filter((n) => Number.isInteger(n)));
+  const out = [];
+  for (const s of (turn?.steps || []).filter(isRunStep)) {
+    if (shown.has(s.index)) continue;
+    const base = { type: "terminal", v: 2, step: s.index };
+    const left = s.info.widget && s.info.widget.type === "terminal" ? s.info.widget : null;
+    if (s.status === "running")
+      out.push({ ...base, live: turn.status === "running" || turn.status === "slice" ? "running" : "stopped", at: s.at || null });
+    else if (s.status === "stopped") out.push({ ...base, live: "stopped" });
+    else if (s.status === "error") out.push(left ? { ...left, step: s.index } : { ...base, live: "failed", note: String(s.summary || "").slice(0, 300) });
+    else if (s.status === "done" && left && !turn.answer) out.push({ ...left, step: s.index });
+  }
+  // the answer's cards carry no step number: they are the runs that ended well, in order; a card of this list is
+  // not one more run
+  if (cards.some((w) => !Number.isInteger(w.step))) return out.filter((w) => w.live || stepOf(turn, w.step)?.status === "error");
+  return out;
+}
+
+/** The runs of one answer in the order Bird launched them, each with its command line: [{card, cmd, step}].
+ *  ``cards``: the « terminal » cards of the answer and the pending ones (pendingRuns). */
+export function sessionRuns(turn, cards) {
+  let list = (cards || []).filter(isCard);
+  const numbered = (w) => Number.isInteger(w.step);
+  if (!list.every(numbered)) {
+    // the answer's own cards: the n-th is the n-th run that ended well (when the counts agree; else left unnumbered)
+    const done = (turn?.steps || []).filter((s) => isRunStep(s) && s.status === "done");
+    const plain = list.filter((w) => !numbered(w));
+    if (done.length === plain.length) {
+      let i = 0;
+      list = list.map((w) => (numbered(w) ? w : { ...w, step: done[i++].index }));
+    }
+  }
+  if (list.every(numbered)) list = [...list].sort((a, b) => a.step - b.step);
+  return list.map((card) => {
+    const step = numbered(card) ? stepOf(turn, card.step) : null;
+    const cmd = step && isRunStep(step) ? commandOf(step.tool, step.arguments) : commandOf("run_python", { code: card.code });
+    // the program a file job ran is the harness's own: kept, folded, under the job's command
+    if (!cmd.code && card.code) cmd.code = String(card.code);
+    return { card, cmd, step: step || null, folded: cmd.bin !== RUN_BIN.run_python };
+  });
+}
+
+/** How a run ended, from its card: "running" | "stopped" | "failed" (no result) | "timeout" | "error" | "ok". */
+export function runState(w) {
+  if (w.live) return w.live;
+  if (w.timed_out) return "timeout";
+  return Number(w.exit_code) !== 0 ? "error" : "ok";
+}
+
+/** The end of a long text: its last ``n`` lines, and how many lines it has. */
+export function tailLines(text, n) {
+  const lines = String(text || "").split("\n");
+  return { total: lines.length, tail: lines.slice(-n).join("\n"), head: lines.slice(0, n).join("\n") };
+}
+
+/** A running program's output so far with ``more`` added: its end only (LIVE_KEEP), cut at a line when it can. */
+export function feed(sofar, more) {
+  const s = String(sofar || "") + String(more || "");
+  if (s.length <= LIVE_KEEP) return s;
+  const cut = s.slice(-LIVE_KEEP);
+  const nl = cut.indexOf("\n");
+  return nl >= 0 && nl < 400 ? cut.slice(nl + 1) : cut;
+}

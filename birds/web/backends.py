@@ -439,6 +439,39 @@ def live_info(tool: str, arguments: dict | None) -> dict | None:
     return {"first_party": 1} if about.match(str((arguments or {}).get("name") or "")) else None
 
 
+RUNNER_TOOLS = ("run_python", "file_job")  # the tools that run on Bird's remote computer when one is configured
+STEP_OUTPUT_CHARS = 48_000  # of one run's output sent to the page while it runs (its card then carries the end)
+
+
+def runner_mark(event: Event, cfg) -> Event:
+    """A step that runs on Bird Runner says so from its start (``info.runner``): the page shows it in the console
+    of the remote computer (birds/web/static/terminal.js), command first, while it runs. A run on the
+    application's own machine, a tool that is switched off or a call the harness turned down is not marked."""
+    if event.get("tool") in RUNNER_TOOLS and not event["info"].get("internal"):
+        from birds.harness import runner
+
+        if runner.configured(cfg):
+            event["info"].setdefault("runner", {"remote": True})
+    return event
+
+
+def step_output_hook(emit: Callable[[Event], None], offset: Callable[[], int]):
+    """``Hooks.on_step_output``: what a program prints on Bird Runner while it runs, sent as ``step_output``
+    events ({index, stream: "stdout" | "stderr", text}) numbered like its step. Bounded per run; the text is the
+    runner's, shown as text by the page."""
+    sent: dict[int, int] = {}
+
+    def on_output(index: int, tool: str, data: dict) -> None:
+        text, stream = str(data.get("text") or ""), "stderr" if data.get("stream") == "stderr" else "stdout"
+        left = STEP_OUTPUT_CHARS - sent.get(index, 0)
+        if tool not in RUNNER_TOOLS or not text or left <= 0:
+            return
+        sent[index] = sent.get(index, 0) + len(text)
+        emit({"type": "step_output", "index": index + offset(), "stream": stream, "text": text[:left]})
+
+    return on_output
+
+
 def step_event(
     index: int,
     tool: str,
@@ -662,7 +695,26 @@ _DEMO_MARKERS = {
         "simule un réveil", "simule un reveil", "test réveil", "test reveil", "simulate a wake", "test wake",
         "/demo réveil", "/demo reveil", "/demo wake",
     ),
+    # the console of Bird's remote computer, with a run recorded on the real runner (scenario_console)
+    "console": ("/demo console", "simule la console", "simulate the console"),
 }  # fmt: skip
+
+# A run recorded on the real Bird Runner (deploy/runner/runner.py, "stream": true, 09/12/2026): the program sent,
+# each piece of output with the second it arrived at, and the runner's result. The demo replays it at that pace.
+_DEMO_RUN_CODE = (
+    "import random\n\nrandom.seed(7)\ndedans = total = 0\nfor lot in range(1, 6):\n    for _ in range(2_000_000):\n"
+    "        x, y = random.random(), random.random()\n        dedans += x * x + y * y <= 1\n    total += 2_000_000\n"
+    '    print(f"lot {lot} : {total:>8} tirages, pi ≈ {4 * dedans / total:.5f}")\n'
+    'print(f"estimation finale : {4 * dedans / total:.5f}")\n'
+)
+_DEMO_RUN_OUT = (
+    (0.59, "lot 1 :  2000000 tirages, pi ≈ 3.14175\n"),
+    (1.14, "lot 2 :  4000000 tirages, pi ≈ 3.14134\n"),
+    (1.70, "lot 3 :  6000000 tirages, pi ≈ 3.14131\n"),
+    (2.25, "lot 4 :  8000000 tirages, pi ≈ 3.14153\n"),
+    (2.81, "lot 5 : 10000000 tirages, pi ≈ 3.14143\nestimation finale : 3.14143\n"),
+)
+_DEMO_RUN_MS = 2800
 
 
 # the calc scenario answers one recorded comparison (14,90 € a month or 149 € a year): only its own figures start it,
@@ -2818,6 +2870,41 @@ class _DemoRun:
             widgets=[card] if card else [],
         )  # fmt: skip
 
+    def scenario_console(self) -> None:
+        """« /demo console »: the console of Bird's remote computer as a real turn shows it. The run was recorded
+        on the real Bird Runner (``_DEMO_RUN_*``): the program, each piece of its output at the second it came,
+        the result. The events are the live ones (a step marked ``runner``, ``step_output``, the card built by
+        ``terminal_card``); the answer says it is a recording."""
+        from birds.harness.tools.actions import terminal_card
+
+        index = self.steps
+        self.steps += 1
+        args = {"code": _DEMO_RUN_CODE}
+        mark = {"runner": {"remote": True}}
+        self.ctx.emit(step_event(index, "run_python", args, "running", info=mark))
+        at = 0.0
+        for when, text in _DEMO_RUN_OUT:
+            self.pause(when - at)
+            at = when
+            self.ctx.emit({"type": "step_output", "index": index, "stream": "stdout", "text": text})
+        got = {"exit_code": 0, "stdout": "".join(t for _, t in _DEMO_RUN_OUT), "stderr": "", "timed_out": False,
+               "truncated": False, "duration_ms": _DEMO_RUN_MS, "network": "isolated"}  # fmt: skip
+        card = terminal_card(_DEMO_RUN_CODE, got, [])
+        info = {"runner": {"remote": True, "ms": _DEMO_RUN_MS, "files": [], "back": []}}
+        summary = self.t(f"{len(got['stdout'])} caractères rendus au modèle",
+                         f"{len(got['stdout'])} characters returned to the model")  # fmt: skip
+        self.ctx.emit(step_event(index, "run_python", args, "done", summary, _DEMO_RUN_MS / 1000, info=info))
+        self.ctx.emit({"type": "widget", "index": index, "widgets": [card]})
+        self.finish(
+            self.t("Avec dix millions de tirages aléatoires, l'estimation donne **π ≈ 3,14143**, à moins d'un "
+                   "dix-millième de la valeur exacte. Le programme a tourné sur mon ordinateur distant ; vous voyez "
+                   "ci-dessous ce qu'il a affiché, ligne par ligne. (Mode démo : exécution enregistrée.)",
+                   "With ten million random draws, the estimate gives **π ≈ 3.14143**, within one ten-thousandth of "
+                   "the exact value. The program ran on my remote computer; below is what it printed, line by line. "
+                   "(Demo mode: recorded run.)"),
+            widgets=[card],
+        )  # fmt: skip
+
     def scenario_error(self) -> None:
         from birds.harness import intents
 
@@ -3776,7 +3863,8 @@ class HarnessBackend:
 
             def on_step_start(index: int, tool: str, arguments: dict) -> None:
                 ctx.check()  # stop between two tool calls when the user pressed stop
-                ctx.emit(step_event(index + offset, tool, _plain(arguments), "running", info=live_info(tool, arguments)))
+                ev = step_event(index + offset, tool, _plain(arguments), "running", info=live_info(tool, arguments))
+                ctx.emit(runner_mark(ev, cfg))
 
             # ---- rich results independent of the model (birds/web/rescue.py): each card is sent as soon as its
             # tool returns, and kept to answer from if the model then fails
@@ -3784,7 +3872,7 @@ class HarnessBackend:
             live_charts: list[dict] = []  # the charts drawn by a tool (public statistics), kept the same way
 
             def on_step_end(index: int, step) -> None:
-                ctx.emit(self._step_event(index + offset, step, out))
+                ctx.emit(runner_mark(self._step_event(index + offset, step, out), cfg))
                 cards = self._live_widgets(step, ctx, out)
                 from .widgets import _same_card
 
@@ -3802,6 +3890,7 @@ class HarnessBackend:
                     {"type": "delta_reset", "why": why, **(detail if isinstance(detail, dict) else {})}),
                 on_step_start=on_step_start,
                 on_step_end=on_step_end,
+                on_step_output=step_output_hook(ctx.emit, lambda: offset),  # a program's output while it runs
                 on_status=lambda state, info: ctx.emit({"type": "status", "state": state, **(info or {})}),
                 cancel=ctx.cancel,  # stop closes the endpoint stream and ends the wake-up retries
                 on_agent=crew_web.on_agent(ctx, lambda: out, lambda: offset, self._step_event),

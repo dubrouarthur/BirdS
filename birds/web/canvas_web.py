@@ -1065,6 +1065,8 @@ def shifted(hooks, k: int) -> dict:
         out["on_step_start"] = lambda i, tool, args: hooks.on_step_start(i + k, tool, args)
     if hooks.on_step_end:
         out["on_step_end"] = lambda i, step: hooks.on_step_end(i + k, step)
+    if hooks.on_step_output:
+        out["on_step_output"] = lambda i, tool, data: hooks.on_step_output(i + k, tool, data)
     return out
 
 

@@ -9,11 +9,15 @@ VPS, any Docker host): the application holds users' conversations and keys, this
                    -> {"ok": true, "exit_code": 0, "stdout": "...", "stderr": "...", "timed_out": false,
                        "truncated": false, "duration_ms": 41, "files": [{"name": "plot.png", "bytes": 18211, "changed": true}],
                        "network": "isolated" | "open"}
+                      with "stream": true, the answer is one JSON object per line (application/x-ndjson):
+                      {"stream": "stdout" | "stderr", "text": "..."} while the program prints, then the same
+                      result object as above on the last line. Same limits, same result; without it, one answer.
     POST /v1/files    {"session": "abc123", "name": "scan.pdf", "data": "<base64>"}   put a file in the session
                    -> {"ok": true, "name": "scan.pdf", "bytes": 48211}
     POST /v1/file     {"session": "abc123", "name": "page-1.jpg"}                    read a file of the session
                    -> {"ok": true, "name": "page-1.jpg", "bytes": 91022, "data": "<base64>"}
-    GET  /healthz  -> {"ok": true, "version": 1, "network": "isolated" | "open", "user": "sandbox" | "same"}
+    GET  /healthz  -> {"ok": true, "version": 4, "network": "isolated" | "open", "user": "sandbox" | "same",
+                       "stream": true}
 
 What protects what:
 - the token (constant-time comparison) keeps strangers out; without RUNNER_TOKEN the service refuses to start;
@@ -41,11 +45,13 @@ from __future__ import annotations
 
 import base64
 import binascii
+import codecs
 import hashlib
 import hmac
 import json
 import os
 import pwd
+import queue
 import re
 import resource
 import shutil
@@ -58,7 +64,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-VERSION = 3
+VERSION = 4  # 4: "stream": true on /v1/exec (the output while the program runs)
 TOKEN = os.environ.get("RUNNER_TOKEN", "")
 ROOT = Path(os.environ.get("RUNNER_WORK", "/work"))
 MAX_BODY = 200_000  # bytes of a request that runs code
@@ -67,6 +73,7 @@ MAX_UPLOAD_BODY = MAX_FILE * 4 // 3 + 4096  # its base64, in JSON
 NAME = re.compile(r"[A-Za-z0-9À-ÿ_][A-Za-z0-9À-ÿ._ ()+,=@-]{0,119}")  # a plain file name: no folder, no leading dot
 STRICT = os.environ.get("RUNNER_STRICT", "0").lower() in ("1", "true", "on")
 MAX_OUT = 64_000  # characters of stdout, and of stderr
+STREAM_OUT = 32_000  # characters of each sent while the program runs ("stream": true); the result has the whole cut
 MAX_TIMEOUT = float(os.environ.get("RUNNER_MAX_TIMEOUT_S", "60"))
 CPU_S = int(os.environ.get("RUNNER_CPU_S", "30"))
 MEM_BYTES = int(os.environ.get("RUNNER_MEM_MB", "1024")) * 1024 * 1024
@@ -310,13 +317,89 @@ _figures()
 """
 
 
-def execute(session: str, kind: str, code: str, timeout: float) -> dict:
+def _kill(p) -> None:
+    try:
+        os.killpg(p.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        p.kill()
+
+
+def _pump(p, timeout: float, on_chunk) -> tuple[bytes, bytes, bool]:
+    """What ``communicate`` does, telling ``on_chunk(name, text)`` what the program prints as it comes (a few times
+    a second, whole characters, STREAM_OUT of each stream at most): (stdout, stderr, timed out). The process group
+    is killed at the deadline, and at once when ``on_chunk`` fails (the client went away: nobody waits)."""
+    q: queue.Queue = queue.Queue()
+
+    def read(name: str, pipe) -> None:
+        try:
+            while b := os.read(pipe.fileno(), 8192):
+                q.put((name, b))
+        except (OSError, ValueError):
+            pass
+        finally:
+            q.put((name, None))
+
+    for name, pipe in (("stdout", p.stdout), ("stderr", p.stderr)):
+        threading.Thread(target=read, args=(name, pipe), daemon=True).start()
+    keep = 4 * MAX_OUT  # bytes kept of each end of a stream: what _clip shows of it, and more
+    bufs = {"stdout": bytearray(), "stderr": bytearray()}
+    decode = {n: codecs.getincrementaldecoder("utf-8")("replace") for n in bufs}
+    pending, sent = {n: "" for n in bufs}, {n: 0 for n in bufs}
+    deadline, last, still_open, timed_out, listening = time.monotonic() + timeout, time.monotonic(), 2, False, True
+
+    def flush() -> None:
+        nonlocal listening
+        for n in pending:
+            text, pending[n] = pending[n][: STREAM_OUT - sent[n]], ""
+            if not text or not listening:
+                continue
+            sent[n] += len(text)
+            try:
+                on_chunk(n, text)
+            except OSError:
+                listening = False
+                _kill(p)
+
+    while still_open:
+        now = time.monotonic()
+        if now >= deadline and not timed_out:
+            timed_out = True
+            _kill(p)
+        if now >= deadline + 3:  # something of the run left its group and holds the pipes: not waited for
+            break
+        try:
+            name, b = q.get(timeout=0.05)
+        except queue.Empty:
+            flush()
+            continue
+        if b is None:
+            still_open -= 1
+            continue
+        buf = bufs[name]
+        buf += b
+        if len(buf) > 2 * keep + 65536:
+            del buf[keep:-keep]
+        pending[name] += decode[name].decode(b)
+        if now - last >= 0.25 or len(pending[name]) >= 4096:  # else at the next pause of the program (50 ms)
+            last = now
+            flush()
+    flush()
+    if still_open:
+        p.kill()
+    p.wait()
+    return bytes(bufs["stdout"]), bytes(bufs["stderr"]), timed_out
+
+
+def execute(session: str, kind: str, code: str, timeout: float, on_chunk=None) -> dict:
+    """``on_chunk(name, text)``: called with what the program prints while it runs ("stream": true)."""
     d = session_dir(session)
     if _size(d) > SESSION_BYTES:
         return {"ok": False, "error": "session_full", "message": "this session's folder is full"}
     if kind == "python":
         _write(d, ".bird_run.py", code.encode("utf-8"))
-        cmd = [sys.executable, "-I", "-X", "utf8", "-c", _LAUNCH]
+        # when the output is sent as it comes, a printed line is not held back until the program ends
+        live = "import sys\nsys.stdout.reconfigure(line_buffering=True)\n" if on_chunk else ""
+        cmd = [sys.executable, "-I", "-X", "utf8", "-c", live + _LAUNCH]
     else:
         cmd = ["/bin/sh", "-c", code]
     wrap = [*SEPARATE, "/bin/sh", "-c", _SEPARATE, "sh", str(ROOT), str(d), SPARE] if SEPARATE else NO_NET
@@ -326,7 +409,10 @@ def execute(session: str, kind: str, code: str, timeout: float) -> dict:
                          start_new_session=True, preexec_fn=_limits)  # fmt: skip
     timed_out = False
     try:
-        out, err = p.communicate(timeout=timeout)
+        if on_chunk is not None:
+            out, err, timed_out = _pump(p, timeout, on_chunk)
+        else:
+            out, err = p.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
         timed_out = True
         try:
@@ -377,10 +463,35 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(raw)
 
+    def _line(self, obj: dict) -> None:
+        self.wfile.write(json.dumps(obj, ensure_ascii=False).encode() + b"\n")
+        self.wfile.flush()
+
+    def _stream(self, session: str, kind: str, code: str, timeout: float) -> None:
+        """/v1/exec with "stream": true: the output line by line while the program runs, then the result. The
+        connection closes at the end (no length is known in advance)."""
+        self.close_connection = True
+        self.send_response(200)
+        self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Accel-Buffering", "no")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        try:
+            out = execute(session, kind, code, timeout,
+                          on_chunk=lambda name, text: self._line({"stream": name, "text": text}))  # fmt: skip
+        except OSError as e:
+            out = {"ok": False, "error": "runner_error", "message": type(e).__name__}
+        try:
+            self._line(out)
+        except OSError:
+            pass  # the client went away
+
     def do_GET(self):
         if self.path == "/healthz":
             self._send(200, {"ok": True, "version": VERSION, "network": NETWORK, "user": "sandbox" if IDS else "same",
-                             "sessions": "separated" if SEPARATE else "shared", "ready": not REFUSE})
+                             "sessions": "separated" if SEPARATE else "shared", "ready": not REFUSE,
+                             "stream": True})
         else:
             self._send(404, {"ok": False, "error": "not_found"})
 
@@ -406,6 +517,7 @@ class Handler(BaseHTTPRequestHandler):
                 timeout = min(max(float(req.get("timeout", 10)), 1.0), MAX_TIMEOUT)
                 if kind not in ("python", "shell") or not code.strip():
                     raise ValueError
+                stream = req.get("stream") is True
             else:
                 name = str(req["name"])
                 if not NAME.fullmatch(name) or name in (".", ".."):
@@ -421,6 +533,8 @@ class Handler(BaseHTTPRequestHandler):
         if not SLOTS.acquire(timeout=5):
             return self._send(429, {"ok": False, "error": "busy"})
         try:
+            if self.path == "/v1/exec" and stream:
+                return self._stream(session, kind, code, timeout)
             if self.path == "/v1/exec":
                 out = execute(session, kind, code, timeout)
             elif self.path == "/v1/files":

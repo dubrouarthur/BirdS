@@ -2454,6 +2454,7 @@ class Crew:
             base,
             on_step_start=(lambda i, t, a: base.on_step_start(i + shift, t, a)) if base.on_step_start else None,
             on_step_end=(lambda i, s: base.on_step_end(i + shift, s)) if base.on_step_end else None,
+            on_step_output=(lambda i, t, d: base.on_step_output(i + shift, t, d)) if base.on_step_output else None,
         )
         agent.cfg = dataclasses.replace(self.cfg, timeout_s=max(10.0, self._left() - 5))
         context = self._context(b)

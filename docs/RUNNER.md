@@ -81,7 +81,29 @@ Chaque exécution réussie sur Bird Runner laisse une fiche sous la réponse (`b
 `terminal_card` dans `birds/harness/tools/actions.py`) : le code envoyé, la sortie, les erreurs, le code de retour,
 la durée, les fichiers écrits et l'état du réseau annoncé par le runner. Tout vient du résultat du runner, jamais du
 texte du modèle ; une sortie longue garde sa fin et la fiche le dit. Une erreur d'outil (runner injoignable, temps
-dépassé) ne laisse pas de fiche.
+dépassé) ne laisse pas de fiche dans la réponse.
+
+## Console en direct (09/12/2026)
+
+La fiche est une **console** : les exécutions d'une même réponse sont les commandes successives d'une seule session
+(`$ python` et le programme, `$ bird-job pdf_to_images --format jpg` pour un travail sur fichier), chacune avec sa
+sortie, ses erreurs à part, son état en toutes lettres et sa durée, puis les images et les fichiers écrits.
+
+- **Pendant l'exécution**, la console est déjà là : l'événement `step` de départ porte `info.runner` (posé par
+  `backends.runner_mark` seulement si un runner est configuré : un calcul sur la machine de l'application n'est
+  jamais montré comme « ordinateur distant »), la page affiche la commande réellement envoyée, un curseur et un
+  chronomètre.
+- **La sortie arrive ligne par ligne** : le harnais appelle `/v1/exec` avec `"stream": true` ; le runner (version 4,
+  `/healthz` → `"stream": true`) répond en NDJSON (`{"stream": "stdout" | "stderr", "text": …}` puis l'objet résultat
+  habituel sur la dernière ligne). Sans `stream`, la réponse est inchangée ; un runner plus ancien répond en un bloc
+  et tout fonctionne comme avant. Mêmes limites (délai, groupe tué, sortie coupée), 32 000 caractères par flux en
+  direct ; un client qui s'en va arrête le programme. Chemin : `runner.execute(on_output=…)` → `ctx.progress`
+  (posé par l'agent autour de l'appel d'outil) → `Hooks.on_step_output` → événement `step_output`
+  `{index, stream, text}` → `terminal.js feedLive` (texte seulement, séquences d'échappement retirées).
+- Une exécution arrêtée au délai garde ce qu'elle avait affiché (la fiche reste sur l'étape, marquée « Arrêté :
+  temps dépassé ») ; une exécution sans résultat reste dans la session avec la phrase du harnais.
+- Démo : « /demo console » rejoue une exécution enregistrée sur le vrai runner, à son rythme.
+- Pas de relance depuis le navigateur : la console montre, elle ne commande pas.
 
 ## Fichiers : l'ordinateur de Bird travaille sur les pièces jointes (v2)
 

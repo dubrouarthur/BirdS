@@ -1,17 +1,25 @@
-// « Exécution » card under an answer: what Bird's remote computer (Bird Runner, deploy/runner) really ran and
-// printed. Every line comes from the runner's own result (birds/harness/tools/actions.py), never from the model's
-// text: the code sent, the output, the error stream, the exit status, the time and the files written.
-// Built with h() only (text nodes): program output is never read as HTML.
-import { button, copyText, h, icon, state } from "./core.js";
+// The console of Bird's remote computer (Bird Runner, deploy/runner), under an answer: the commands Bird launched,
+// one after the other as in a console session, each with what the machine printed, how it ended, the pictures and
+// the files it wrote. While a run is in progress its command is already there, with a timer, and its output
+// arrives as the program prints it. Every line comes from the harness's own step events and from the runner's
+// result (birds/harness/tools/actions.py), never from the model's text. The rules are in terminal-data.js (pure).
+// Built with h() only (text nodes): program output is never read as HTML, escape sequences are removed.
+import { button, copyText, elapsed, h, icon, state } from "./core.js";
+import { feed, runState, sessionRuns, stripAnsi, tailLines } from "./terminal-data.js";
 
 const lang = () => (state.prefs.lang === "en" ? "en" : "fr");
 
 export const TERMINAL_STRINGS = {
   fr: {
-    title: "Exécution sur l'ordinateur distant",
+    title: "Console de Bird",
+    by: "ordinateur distant",
+    run: "Commande {n}",
     ok: "Terminé",
-    failed: "Erreur (code {code})",
-    stopped: "Arrêté : temps dépassé",
+    error: "Erreur (code {code})",
+    timeout: "Arrêté : temps dépassé",
+    stopped: "Interrompu",
+    failed: "Pas de résultat",
+    running: "En cours",
     took: "{s} s",
     code: "Code exécuté",
     out: "Sortie",
@@ -21,17 +29,26 @@ export const TERMINAL_STRINGS = {
     figures: "Images produites",
     figure: "Image produite par le code : {name}",
     cut: "Début tronqué : seule la fin est affichée.",
+    allCode: "Afficher les {n} lignes du programme",
+    seeCode: "Voir le programme ({n} lignes)",
+    allOut: "Afficher les {n} lignes de la sortie",
+    less: "Réduire",
     copyOut: "Copier la sortie",
-    copyCode: "Copier le code",
+    copyCode: "Copier la commande",
     copied: "Copié",
     note: "Exécuté par Bird Runner, une machine isolée et jetable{net}. Résultat affiché tel quel.",
     net: ", sans accès au réseau",
   },
   en: {
-    title: "Run on the remote computer",
+    title: "Bird's console",
+    by: "remote computer",
+    run: "Command {n}",
     ok: "Done",
-    failed: "Error (code {code})",
-    stopped: "Stopped: time limit reached",
+    error: "Error (code {code})",
+    timeout: "Stopped: time limit reached",
+    stopped: "Interrupted",
+    failed: "No result",
+    running: "Running",
     took: "{s} s",
     code: "Code that ran",
     out: "Output",
@@ -41,8 +58,12 @@ export const TERMINAL_STRINGS = {
     figures: "Pictures produced",
     figure: "Picture produced by the code: {name}",
     cut: "Start cut: only the end is shown.",
+    allCode: "Show the {n} lines of the program",
+    seeCode: "See the program ({n} lines)",
+    allOut: "Show the {n} lines of the output",
+    less: "Collapse",
     copyOut: "Copy the output",
-    copyCode: "Copy the code",
+    copyCode: "Copy the command",
     copied: "Copied",
     note: "Run by Bird Runner, an isolated, disposable machine{net}. Result shown as is.",
     net: ", with no network access",
@@ -59,11 +80,13 @@ const seconds = (ms) =>
 /** The run as plain text (copy, export). */
 export function terminalText(w) {
   if (!w || w.type !== "terminal") return "";
+  const out = stripAnsi(w.stdout);
+  const err = stripAnsi(w.stderr);
   return [
     tt("title"),
     w.code ? `${tt("code")} :\n${w.code}` : "",
-    `${tt("out")} :\n${w.stdout || tt("none")}`,
-    w.stderr ? `${tt("err")} :\n${w.stderr}` : "",
+    `${tt("out")} :\n${out || tt("none")}`,
+    err ? `${tt("err")} :\n${err}` : "",
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -92,83 +115,167 @@ function picture(image) {
   );
 }
 
-export function renderTerminal(w) {
-  if (!w || w.type !== "terminal") return null;
-  const failed = Number(w.exit_code) !== 0 || w.timed_out;
-  const status = w.timed_out ? tt("stopped") : failed ? tt("failed", { code: w.exit_code }) : tt("ok");
-  const id = `term-${Math.random().toString(36).slice(2, 8)}`;
+export const CODE_HEAD = 6; // lines of a long program shown before « Afficher les n lignes »
+export const OUT_TAIL = 12; // lines of a long output shown (its end: where the result and the error are)
+
+/** A block of text that may be long: ``keep`` lines of it (the start of a program, the end of an output) and a
+ *  button that shows it whole. ``keep`` 0: folded entirely (the program the harness wrote for a file job). */
+function longText(text, cls, inner, { keep, end = false, more, slack = 3 }) {
+  const { total, head, tail } = tailLines(text, keep || 1);
+  const node = h(inner, { text });
+  const pre = h("pre", { class: `term-pre ${cls}`, tabindex: "0" }, node);
+  if (keep && total <= keep + slack) return [pre];
+  const short = keep ? (end ? tail : head) : "";
+  let open = false;
+  const toggle = h("button", { class: "term-more", type: "button", "aria-expanded": "false" });
+  const draw = () => {
+    node.textContent = open ? text : short;
+    pre.hidden = !open && !keep;
+    toggle.textContent = open ? tt("less") : tt(more, { n: total });
+    toggle.setAttribute("aria-expanded", String(open));
+  };
+  toggle.addEventListener("click", () => {
+    open = !open;
+    draw();
+  });
+  draw();
+  return end ? [toggle, pre] : [pre, toggle];
+}
+
+const STATUS_ICON = { ok: "check", stopped: "stop" };
+
+function statusLine(w, st) {
+  if (st === "running")
+    return h(
+      "p",
+      { class: "term-status term-running" },
+      h("span", { class: "term-cursor", "aria-hidden": "true" }),
+      h("span", { text: tt("running") }),
+      w.at
+        ? h("span", { class: "term-time num", "data-since": String(w.at), "aria-hidden": "true", text: elapsed(w.at) })
+        : null,
+    );
+  return h(
+    "p",
+    { class: `term-status${st === "ok" ? "" : " term-failed"}` },
+    icon(STATUS_ICON[st] || "info"),
+    h("span", { text: tt(st, { code: w.exit_code }) }),
+    Number.isFinite(Number(w.ms)) && w.ms !== null && w.ms !== undefined
+      ? h("span", { class: "term-time num", text: ` · ${tt("took", { s: seconds(Number(w.ms)) })}` })
+      : null,
+  );
+}
+
+function runNode({ card: w, cmd, step, folded }, n, many) {
+  const st = runState(w);
+  const live = st === "running";
+  const out = stripAnsi(live ? step?.out : w.stdout);
+  const err = stripAnsi(live ? step?.err : w.stderr);
   const files = (w.files || []).filter(Boolean);
   const pictures = (Array.isArray(w.images) ? w.images : []).map(picture).filter(Boolean);
+  const line = [cmd.bin, cmd.argv].filter(Boolean).join(" ");
+  const copyCmd = cmd.bin === "python" ? cmd.code : line;
   return h(
-    "section",
-    { class: "widget widget-terminal", "aria-labelledby": id, "data-widget": "terminal" },
+    "li",
+    { class: "term-run", "data-state": st, "aria-label": many ? tt("run", { n }) : null },
     h(
       "div",
-      { class: "term-head" },
-      h("h3", { class: "eyebrow widget-title", id, text: w.job ? `${tt("title")} · ${w.job}` : tt("title") }),
-      h(
-        "p",
-        { class: `term-status${failed ? " term-failed" : ""}`, role: "status" },
-        icon(failed ? "info" : "check"),
-        h("span", { text: status }),
-        Number.isFinite(Number(w.ms)) && w.ms !== null
-          ? h("span", { class: "term-time num", text: ` · ${tt("took", { s: seconds(Number(w.ms)) })}` })
-          : null,
-      ),
-    ),
-    w.code &&
-      h(
-        "details",
-        { class: "term-code" },
-        h("summary", { text: `${tt("code")} (${String(w.lang || "python")})` }),
-        h("pre", { class: "term-pre", tabindex: "0" }, h("code", { text: w.code })),
-      ),
-    h(
-      "div",
-      { class: "term-block" },
-      h("h4", { class: "term-label", text: tt("out") }),
-      w.cut ? h("p", { class: "term-cut muted", text: tt("cut") }) : null,
-      w.stdout
-        ? h("pre", { class: "term-pre term-out", tabindex: "0" }, h("samp", { text: w.stdout }))
-        : h("p", { class: "term-none muted", text: tt("none") }),
-    ),
-    w.stderr &&
-      h(
-        "div",
-        { class: "term-block" },
-        h("h4", { class: "term-label", text: tt("err") }),
-        h("pre", { class: "term-pre term-err", tabindex: "0" }, h("samp", { text: w.stderr })),
-      ),
-    pictures.length
-      ? h(
-          "div",
-          { class: "term-block" },
-          h("h4", { class: "term-label", text: tt("figures") }),
-          h("div", { class: "term-figures" }, pictures),
-        )
-      : null,
-    files.length
-      ? h(
-          "div",
-          { class: "term-block" },
-          h("h4", { class: "term-label", text: tt("files") }),
-          h("ul", { class: "term-files" }, files.map((f) => h("li", { text: String(f) }))),
-        )
-      : null,
-    h(
-      "div",
-      { class: "mod-actions" },
-      w.stdout &&
-        button("btn-quiet btn-small", "copy", tt("copyOut"), () => copyText(w.stdout, tt("copied")), {
-          "data-act": "term-copy-out",
-        }),
-      w.code &&
-        button("btn-quiet btn-small", "copy", tt("copyCode"), () => copyText(w.code, tt("copied")), {
+      { class: "term-cmd" },
+      h("span", { class: "term-ps", "aria-hidden": "true", text: "$" }),
+      // each word of the command stays whole when the line wraps (« --format », never « -- » then « format »)
+      h("code", { class: "term-bin" }, line.split(" ").map((word, i) => [i ? " " : "", h("span", { class: "term-word", text: word })])),
+      copyCmd &&
+        button("btn-quiet btn-small btn-icon term-copy", "copy", tt("copyCode"), () => copyText(copyCmd, tt("copied")), {
           "data-act": "term-copy-code",
         }),
     ),
-    h("p", { class: "widget-source", text: tt("note", { net: w.isolated ? tt("net") : "" }) }),
+    // what the file job is, in the person's language, as a console comment
+    w.job ? h("p", { class: "term-job", text: `# ${String(w.job)}` }) : null,
+    cmd.code
+      ? h(
+          "div",
+          { class: "term-prog" },
+          longText(cmd.code, "term-code", "code", { keep: folded ? 0 : CODE_HEAD, more: folded ? "seeCode" : "allCode" }),
+        )
+      : null,
+    live
+      ? [
+          // filled as the program prints (feedLive): there from the start, so nothing is redrawn around it
+          h("pre", { class: "term-pre term-out", tabindex: "0", hidden: !out, "data-term-live": `out-${w.step}` }, h("samp", { text: out })),
+          h("pre", { class: "term-pre term-err", tabindex: "0", hidden: !err, "data-term-live": `err-${w.step}` }, h("samp", { text: err })),
+        ]
+      : [
+          w.cut && (out || err) ? h("p", { class: "term-cut", text: tt("cut") }) : null,
+          out
+            ? longText(out, "term-out", "samp", { keep: OUT_TAIL, end: true, more: "allOut", slack: 4 })
+            : st === "ok" || st === "error"
+              ? h("p", { class: "term-none", text: tt("none") })
+              : null,
+          err ? h("pre", { class: "term-pre term-err", tabindex: "0", "aria-label": tt("err") }, h("samp", { text: err })) : null,
+          w.note ? h("p", { class: "term-notice", text: String(w.note) }) : null,
+        ],
+    h(
+      "div",
+      { class: "term-end" },
+      statusLine(w, st),
+      out && !live
+        ? button("btn-quiet btn-small btn-icon term-copy", "copy", tt("copyOut"), () => copyText(out, tt("copied")), {
+            "data-act": "term-copy-out",
+          })
+        : null,
+    ),
+    pictures.length ? h("div", { class: "term-figures", role: "group", "aria-label": tt("figures") }, pictures) : null,
+    files.length
+      ? h(
+          "div",
+          { class: "term-written" },
+          h("span", { class: "term-label", text: tt("files") }),
+          h("ul", { class: "term-files" }, files.map((f) => h("li", { text: String(f) }))),
+        )
+      : null,
   );
+}
+
+/** The console of one answer: its runs (« terminal » cards, and the runs in progress of the turn) as the
+ *  successive commands of one session. */
+export function renderConsole(cards, turn) {
+  const runs = sessionRuns(turn, cards);
+  if (!runs.length) return null;
+  const id = `term-${Math.random().toString(36).slice(2, 8)}`;
+  const busy = runs.some((r) => r.card.live === "running");
+  return h(
+    "section",
+    { class: "widget widget-terminal", "aria-labelledby": id, "data-widget": "terminal", "aria-busy": busy ? "true" : null },
+    h(
+      "div",
+      { class: "term-screen" },
+      h(
+        "div",
+        { class: "term-bar" },
+        icon("terminal"),
+        h("h3", { class: "term-title", id, text: tt("title") }),
+        h("span", { class: "term-by", text: tt("by") }),
+      ),
+      h("ol", { class: "term-runs" }, runs.map((r, i) => runNode(r, i + 1, runs.length > 1))),
+    ),
+    h("p", { class: "widget-source term-note", text: tt("note", { net: runs.some((r) => r.card.isolated) ? tt("net") : "" }) }),
+  );
+}
+
+export const renderTerminal = (w, turn) => (w && w.type === "terminal" ? renderConsole([w], turn) : null);
+
+/** A running program printed something (the « step_output » event): kept on its step (the end of it) and written
+ *  in the console that shows it, in place; the view follows the end unless the person scrolled up. */
+export function feedLive(step, stream, text, root = document) {
+  const key = stream === "stderr" ? "err" : "out";
+  step[key] = feed(step[key], text);
+  for (const pre of root.querySelectorAll("[data-term-live]")) {
+    if (pre.getAttribute("data-term-live") !== `${key}-${step.index}`) continue;
+    const away = pre.scrollHeight - pre.scrollTop - pre.clientHeight > 40;
+    (pre.firstChild || pre).textContent = stripAnsi(step[key]);
+    pre.hidden = false;
+    if (!away) pre.scrollTop = pre.scrollHeight;
+  }
 }
 
 export const TERMINAL_RENDER = { terminal: renderTerminal };

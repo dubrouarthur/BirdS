@@ -31,7 +31,8 @@ import { RISKS_RENDER, risksAsks, risksText } from "./risks.js"; // known risks 
 import { DEMARCHE_RENDER, demarcheText } from "./demarche.js"; // Service-Public fiches: the « Fiche démarche » card
 import { RECIPE_RENDER, recipeText } from "./recipe.js"; // recipes: the « Fiche recette » card (find_recipe)
 import { BRIEF_RENDER, briefAsks, briefText, useBriefIcons } from "./brief.js"; // the morning brief card
-import { TERMINAL_RENDER, terminalText } from "./terminal.js"; // a run on Bird's remote computer
+import { TERMINAL_RENDER, renderConsole, terminalText } from "./terminal.js"; // the runs on Bird's remote computer
+export { feedLive } from "./terminal.js"; // a running program's output, written in its console as it comes (app.js)
 import { TOOLDOWN_RENDER, unavailableText } from "./tooldown.js"; // a data source down: the calm card
 import { ASK_USER_RENDER, askUserText } from "./ask-user.js"; // Bird's clarifying question (clarify.py)
 import { RECALL_RENDER, recallText } from "./recall.js"; // the person's own past exchanges and notes (personal recall)
@@ -2704,9 +2705,12 @@ export function renderWidgets(turn, widgets = turn.answer?.widgets || []) {
   const newer = state.stale && unknownTypes(widgets, KNOWN).length ? newerNote() : null;
   if (!list.length) return newer && h("div", { class: "widgets" }, newer);
   const els = [];
+  // the runs on Bird's remote computer are the successive commands of one console (terminal.js), where the first is
+  const runs = list.filter((w) => w.type === "terminal");
   for (const w of list) {
+    if (w.type === "terminal" && w !== runs[0]) continue;
     try {
-      const el = RENDER[w.type](w, turn);
+      const el = w.type === "terminal" ? renderConsole(runs, turn) : RENDER[w.type](w, turn);
       if (el) els.push(el);
     } catch (err) {
       console.warn("widget", w.type, err);

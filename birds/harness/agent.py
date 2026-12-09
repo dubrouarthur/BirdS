@@ -1145,6 +1145,9 @@ class Hooks:
     on_reset: Callable[..., None] | None = None
     on_step_start: Callable[[int, str, dict], None] | None = None  # (index, tool, arguments)
     on_step_end: Callable[[int, Step], None] | None = None
+    # what a running tool reports before it returns (index, tool, data): the output of a program on Bird Runner as it
+    # prints ({"stream", "text"}); the tool calls ``ctx.progress(data)``, set by the agent around the call
+    on_step_output: Callable[[int, str, dict], None] | None = None
     on_status: Callable[[str, dict], None] | None = None  # e.g. ("waking", {"attempt": 2, "retry_in": 5.0})
     cancel: Any = None  # a threading.Event the front end sets on stop: the model call ends at once
     on_agent: Callable[[dict], None] | None = None  # Mode Agent (crew.py): agent_* events and the crew's tool steps
@@ -3931,6 +3934,10 @@ class Agent:
                 result = DENIED[step.decision]
             else:
                 ctx.step_info = None
+                said = self.hooks.on_step_output if forced is None else None
+                # what the tool reports while it runs (a program printing on Bird Runner), under this step's number
+                at = len(run.steps)
+                ctx.progress = (lambda data: said(at, str(name), data)) if said else None
                 try:
                     if name == "read_page" and run.flagged:
                         _check_untrusted_url(args.get("url"), ctx)
@@ -3964,6 +3971,7 @@ class Agent:
                     step.error = f"{type(e).__name__}: {guard.redact(str(e))[:200]}"
                     result = f"Error: the tool failed ({type(e).__name__})."
                     result = _calm_failure(name, "crash", step.error, run.lang, step) or result
+                ctx.progress = None
         if ctx.step_info:
             # a calm failure's code and sentence (_calm_failure) win over what the tool noted before it failed
             step.info, ctx.step_info = {**dict(ctx.step_info), **(step.info or {})}, None

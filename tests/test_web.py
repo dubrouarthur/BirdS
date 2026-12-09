@@ -937,7 +937,9 @@ def test_static_payload_budget():
     # +14 kB, terminal.js +5 kB and terminal.css +2 kB loaded with the cards), Bird Ads (ads.js +8 kB and ads.css
     # +8 kB, fetched only when the deployment offers ads), the air quality and natural risks cards (air.js 14 kB,
     # air.css 4 kB, risks.js 12 kB, risks.css 3 kB, each loaded with its card): ceiling 4195000
-    assert total < 4195000, f"static payload is {total} bytes"
+    # the console of Bird Runner (09/12/2026: terminal.js +6 kB and terminal.css +2 kB loaded with the cards,
+    # terminal-data.js +7 kB with the page, the live step_output wiring +1 kB): measured 4200848, ceiling 4215000
+    assert total < 4215000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

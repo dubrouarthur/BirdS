@@ -3105,6 +3105,7 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
     case "step": {
       if (turn.stepBase)
         event = { ...event, index: event.index + turn.stepBase }; // « Continuer »: after the first steps
+      if (event.status === "running") event.at = Date.now(); // the console's timer of a run in progress (terminal.js)
       const i = turn.steps.findIndex((s) => s.index === event.index);
       if (i >= 0) turn.steps[i] = event;
       else turn.steps.push(event);
@@ -3118,14 +3119,25 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
       }
       break;
     }
+    case "step_output": {
+      // what a program prints on Bird's remote computer while it runs: written in its console in place (terminal.js
+      // feedLive keeps the end of it on the step); the run's card replaces it when the program ends
+      const step = turn.steps.find((s) => s.index === event.index + (turn.stepBase || 0));
+      if (!step || step.status !== "running" || typeof event.text !== "string") return;
+      const key = event.stream === "stderr" ? "err" : "out";
+      if (lazy.ready()) lazy.mods.widgets.feedLive(step, event.stream, event.text);
+      else step[key] = ((step[key] || "") + event.text).slice(-6000); // the console is drawn when its module arrives
+      return; // nothing else is drawn again
+    }
     case "widget": {
       // a pre-called tool's card (map, company, rate, forecast), sent as soon as the tool returns: shown at once and
       // kept in the turn (saved with it) even if the model then fails; the answer's own list supersedes it
+      const at = event.index + (turn.stepBase || 0); // « Continuer »: numbered like its step
       const cards = (Array.isArray(event.widgets) ? event.widgets : []).map(
-        (w) => ({ ...w, step: event.index }),
+        (w) => ({ ...w, step: at }),
       );
       turn.widgets = [
-        ...(turn.widgets || []).filter((w) => w.step !== event.index),
+        ...(turn.widgets || []).filter((w) => w.step !== at),
         ...cards,
       ];
       break;

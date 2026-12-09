@@ -359,3 +359,221 @@ def test_a_picture_the_code_saved_itself_is_not_doubled_and_errors_keep_their_li
     assert ctx.step_info["widget"]["images"] == [] and ctx.step_info["widget"]["exit_code"] == 1
     r = post(url, {"code": "import sys\nprint(__name__, sys.argv)\nsys.exit(3)", "session": "launch"}).json()
     assert r["exit_code"] == 3 and r["stdout"].strip() == "__main__ ['.bird_run.py']"
+
+
+# ---------------------------------------------------------------- the output while the program runs ("stream": true)
+
+
+def stream_post(url, body, token=TOKEN):
+    """(status, content type, [the JSON lines], [seconds since the request at which each line arrived])."""
+    lines, at, t0 = [], [], time.monotonic()
+    with httpx.stream("POST", url + "/v1/exec", json={**body, "stream": True},
+                      headers={"Authorization": f"Bearer {token}"}, timeout=30) as r:  # fmt: skip
+        for line in r.iter_lines():
+            if line.strip():
+                lines.append(json.loads(line))
+                at.append(time.monotonic() - t0)
+        return r.status_code, r.headers.get("content-type", ""), lines, at
+
+
+def test_stream_sends_the_output_while_the_program_runs_then_the_same_result(service):
+    url, _ = service
+    assert httpx.get(url + "/healthz", timeout=5).json()["stream"] is True
+    code = ("import sys, time\nprint('un')\ntime.sleep(1.2)\nprint('deux')\nprint('oups', file=sys.stderr)\n"
+            "open('s.txt', 'w').write('x')")  # fmt: skip
+    status, kind, lines, at = stream_post(url, {"session": "st1", "code": code})
+    assert status == 200 and "ndjson" in kind
+    *chunks, result = lines
+    assert chunks and all(set(c) == {"stream", "text"} for c in chunks)
+    assert chunks[0]["stream"] == "stdout" and chunks[0]["text"].startswith("un") and at[0] < at[-1] - 0.8  # « un » came before the end
+    assert "".join(c["text"] for c in chunks if c["stream"] == "stdout") == "un\ndeux\n" == result["stdout"]
+    assert "".join(c["text"] for c in chunks if c["stream"] == "stderr") == "oups\n" == result["stderr"]
+    assert result["ok"] and result["exit_code"] == 0 and not result["timed_out"] and not result["truncated"]
+    assert {"name": "s.txt", "bytes": 1, "changed": True} in result["files"]
+    # a client that does not ask for the stream gets the one answer it always got, with the same fields
+    plain = post(url, {"session": "st1", "code": code})
+    assert plain.headers["content-type"].startswith("application/json")
+    assert set(plain.json()) == set(result) and plain.json()["stdout"] == result["stdout"]
+    only_true = post(url, {"session": "st1", "code": "print(1)", "stream": "yes"})
+    assert only_true.headers["content-type"].startswith("application/json") and only_true.json()["stdout"] == "1\n"
+
+
+def test_stream_keeps_the_deadline_the_limits_and_the_token(service):
+    url, _ = service
+    t = time.time()
+    status, _, lines, _ = stream_post(url, {"session": "st2", "kind": "shell", "timeout": 1,
+                                            "code": "echo avant; sleep 30 & sleep 30"})  # fmt: skip
+    assert status == 200 and lines[0]["text"].startswith("avant")
+    assert lines[-1]["timed_out"] and lines[-1]["stdout"] == "avant\n" and time.time() - t < 8
+    # a flood: the stream stops at its own ceiling, the result is cut as without the stream
+    status, _, lines, _ = stream_post(url, {"session": "st2", "code": "print('é' * 500000)"})
+    sent = "".join(c["text"] for c in lines[:-1])
+    assert 0 < len(sent) <= 32_000 and set(sent) <= {"é", "\n"}  # whole characters, never half of one
+    assert lines[-1]["truncated"] and len(lines[-1]["stdout"]) < 70000 and lines[-1]["exit_code"] == 0
+    assert lines[-1]["stdout"] == post(url, {"session": "st2", "code": "print('é' * 500000)"}).json()["stdout"]
+    # refusals are plain answers, before anything runs
+    assert stream_post(url, {"session": "st2", "code": "print(1)"}, token="nope")[0] == 401
+    assert stream_post(url, {"session": "st2", "kind": "ruby", "code": "1"})[0] == 400
+    status, kind, lines, _ = stream_post(url, {"session": "st2", "code": "raise SystemExit(3)"})
+    assert status == 200 and len(lines) == 1 and lines[0]["exit_code"] == 3
+
+
+def test_a_client_that_leaves_ends_the_run(service):
+    url, _ = service
+    code = "import time\nfor i in range(300):\n    print('tourne', i)\n    open('n.txt', 'a').write('x')\n    time.sleep(0.1)"
+    with httpx.stream("POST", url + "/v1/exec", headers={"Authorization": f"Bearer {TOKEN}"}, timeout=30,
+                      json={"session": "st3", "stream": True, "timeout": 30, "code": code}) as r:  # fmt: skip
+        for line in r.iter_lines():
+            if line.strip():
+                break  # the first piece arrived: leave
+    # the program is stopped well before the 30 s it would have run: the file it adds to ten times a second no
+    # longer grows, and the slots are free
+    time.sleep(1.0)
+    seen = post(url, {"session": "st3", "kind": "shell", "code": "wc -c < n.txt; sleep 1; wc -c < n.txt"}).json()
+    first, second = seen["stdout"].split()
+    assert first == second and int(first) < 30
+    for _ in range(3):
+        assert post(url, {"session": "st3b", "kind": "shell", "code": "true"}).status_code == 200
+
+
+def test_the_harness_forwards_the_output_and_gets_the_same_result(service, tmp_path):
+    url, _ = service
+    cfg = cfg_for(url, tmp_path, cache_salt="conv-stream")
+    seen = []
+    got = runner.execute(cfg, "import time\nprint('a')\ntime.sleep(0.6)\nprint('b')", on_output=seen.append)
+    assert len(seen) >= 2 and {s["stream"] for s in seen} == {"stdout"} and "".join(s["text"] for s in seen) == "a\nb\n"
+    plain = runner.execute(cfg, "print('a')\nprint('b')")
+    assert got["stdout"] == "a\nb\n" and {**got, "duration_ms": 0} == {**plain, "duration_ms": 0}
+    # the tool: what the agent set as ``ctx.progress`` receives the pieces; the card is the one of a plain run
+    ctx = Context(config=cfg, http=None)
+    ctx.progress = seen.append
+    seen.clear()
+    assert run_python({"code": "print('x' * 10)"}, ctx) == "x" * 10
+    assert "".join(s["text"] for s in seen) == "x" * 10 + "\n" and ctx.step_info["widget"]["stdout"] == "x" * 10
+
+    # a listener that fails is no longer told; the run still gives its result
+    def boom(_):
+        raise RuntimeError("the page went away")
+
+    assert runner.execute(cfg, "print(1)\nprint(2)", on_output=boom)["stdout"] == "1\n2\n"
+    # a run stopped at the time limit leaves what it printed in the step (the console shows it), and is an error
+    slow = Context(config=cfg_for(url, tmp_path, python_wall_s=1.0), http=None)
+    slow.progress = seen.append
+    with pytest.raises(ToolError, match="stopped"):
+        run_python({"code": "import time\nprint('début')\ntime.sleep(20)"}, slow)
+    card = slow.step_info["widget"]
+    assert card["timed_out"] and card["stdout"] == "début" and "début" in "".join(s["text"] for s in seen)
+
+
+def test_a_runner_from_before_the_stream_still_answers(tmp_path):
+    """The harness asks for the stream; a runner that does not know it answers once, as JSON: same result."""
+    result = {"ok": True, "exit_code": 0, "stdout": "42\n", "stderr": "", "timed_out": False, "truncated": False,
+              "duration_ms": 3, "files": [], "network": "isolated"}  # fmt: skip
+    asked = []
+
+    def handler(request):
+        asked.append(json.loads(request.content))
+        return httpx.Response(200, json=result)
+
+    cfg = Config(workspace=tmp_path, audit_file=None, runner_url="https://r.example", runner_token=TOKEN)
+    seen = []
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        assert runner.execute(cfg, "print(42)", client=client, on_output=seen.append) == result
+        assert asked[0]["stream"] is True and seen == []
+        assert runner.execute(cfg, "print(42)", client=client) == result and "stream" not in asked[1]
+    busy = httpx.MockTransport(lambda request: httpx.Response(429, json={"ok": False, "error": "busy"}))
+    with httpx.Client(transport=busy) as client, pytest.raises(runner.RunnerError, match="busy"):
+        runner.execute(cfg, "print(42)", client=client, on_output=seen.append)
+    # a stream that ends without its result is a failure, never an empty success
+    cut = httpx.MockTransport(lambda request: httpx.Response(
+        200, headers={"content-type": "application/x-ndjson"}, content=b'{"stream": "stdout", "text": "a"}\n'))  # fmt: skip
+    with httpx.Client(transport=cut) as client, pytest.raises(runner.RunnerError, match="could not run"):
+        runner.execute(cfg, "print(42)", client=client, on_output=seen.append)
+    assert seen == [{"stream": "stdout", "text": "a"}]
+
+
+def test_the_page_sees_the_command_then_the_output_then_the_card(service):
+    """The whole channel, model call to browser events: the step says from its start that it runs on Bird Runner
+    (the page opens its console with the command), « step_output » carries what the program prints before it
+    ends, and the card of the run arrives when it does. A run stopped at the time limit keeps what it printed."""
+    from fastapi.testclient import TestClient
+
+    from tests.test_web import _tool_call, chat, harness_app
+
+    url, _ = service
+    code = "import time\nprint('étape 1')\ntime.sleep(0.5)\nprint('étape 2')"
+    slow = "import time\nprint('avant')\ntime.sleep(20)"
+    app, _ = harness_app(
+        [_tool_call("run_python", code=code), _tool_call("run_python", code=slow), "C'est fait."],
+        config={"runner_url": url, "runner_token": TOKEN, "python_wall_s": 1.0},
+    )
+    with TestClient(app) as client:
+        events = chat(client, "Lance ce programme Python puis l'autre")
+    steps = [e for e in events if e["type"] == "step" and e["tool"] == "run_python"]
+    assert [(s["index"], s["status"]) for s in steps] == [(0, "running"), (0, "done"), (1, "running"), (1, "error")]
+    assert all(s["info"]["runner"]["remote"] is True for s in steps)
+    assert steps[0]["arguments"] == {"code": code} and "widget" not in steps[0]["info"]
+    # the output while it runs, numbered like its step, between the step's start and its end
+    out = [e for e in events if e["type"] == "step_output"]
+    assert out and all(set(e) == {"type", "index", "stream", "text"} for e in out)
+    assert "".join(e["text"] for e in out if e["index"] == 0) == "étape 1\nétape 2\n"
+    assert "".join(e["text"] for e in out if e["index"] == 1) == "avant\n"
+    first = [i for i, e in enumerate(events) if e["type"] == "step_output" and e["index"] == 0][0]
+    assert events.index(steps[0]) < first < events.index(steps[1])
+    # the card when the run ends, and in the answer; the stopped run is no card of the answer, its step keeps it
+    live = [e for e in events if e["type"] == "widget"]
+    assert [(e["index"], [w["type"] for w in e["widgets"]]) for e in live] == [(0, ["terminal"])]
+    answer = next(e for e in events if e["type"] == "answer")
+    assert [w["stdout"] for w in answer["widgets"] if w["type"] == "terminal"] == ["étape 1\nétape 2"]
+    left = steps[3]["info"]["widget"]
+    assert left["type"] == "terminal" and left["timed_out"] and left["stdout"] == "avant"
+
+
+def test_a_run_on_the_application_s_own_machine_is_not_shown_as_the_remote_computer():
+    from birds.web.backends import runner_mark, step_event, step_output_hook
+
+    local = Config(workspace=Path("."), audit_file=None, allow_python=True)
+    far = Config(workspace=Path("."), audit_file=None, runner_url="https://r.example", runner_token=TOKEN)
+    assert "runner" not in runner_mark(step_event(0, "run_python", {"code": "1"}, "running"), local)["info"]
+    assert runner_mark(step_event(0, "run_python", {"code": "1"}, "running"), far)["info"]["runner"] == {"remote": True}
+    assert runner_mark(step_event(0, "file_job", {"job": "merge_pdf"}, "running"), far)["info"]["runner"]
+    assert "runner" not in runner_mark(step_event(0, "web_search", {"query": "x"}, "running"), far)["info"]
+    turned_down = step_event(0, "run_python", {}, "error", info={"internal": True})
+    assert "runner" not in runner_mark(turned_down, far)["info"]
+    kept = step_event(0, "run_python", {}, "done", info={"runner": {"remote": True, "ms": 12}})
+    assert runner_mark(kept, far)["info"]["runner"]["ms"] == 12
+    # the output sent to the page is bounded per run, and only a run on the remote computer has one
+    from birds.web.backends import STEP_OUTPUT_CHARS
+
+    sent = []
+    hook = step_output_hook(sent.append, lambda: 2)
+    hook(0, "run_python", {"stream": "stderr", "text": "a"})
+    hook(0, "web_search", {"stream": "stdout", "text": "b"})
+    hook(0, "run_python", {"stream": "other", "text": "x" * (STEP_OUTPUT_CHARS + 50)})
+    hook(0, "run_python", {"stream": "stdout", "text": "more"})
+    hook(1, "file_job", {"stream": "stdout", "text": "c"})
+    assert sent[0] == {"type": "step_output", "index": 2, "stream": "stderr", "text": "a"}
+    assert len(sent) == 3 and sent[1]["stream"] == "stdout" and len(sent[1]["text"]) == STEP_OUTPUT_CHARS - 1
+    assert sent[2] == {"type": "step_output", "index": 3, "stream": "stdout", "text": "c"}
+
+
+def test_the_demo_replays_a_recorded_run_with_the_live_events():
+    """« /demo console »: the run recorded on the real runner, through the same events as a live turn."""
+    from fastapi.testclient import TestClient
+
+    from birds.web import backends
+    from birds.web.server import create_app
+    from tests.test_web import chat, settings
+
+    assert backends.pick_scenario("/demo console") == "console"
+    assert backends.pick_scenario("simule la console") == "console"
+    assert backends.pick_scenario("écris un programme pour la console") != "console"
+    with TestClient(create_app(settings())) as client:
+        events = chat(client, "/demo console")
+    steps = [e for e in events if e["type"] == "step"]
+    assert [s["status"] for s in steps] == ["running", "done"] and all(s["info"]["runner"]["remote"] for s in steps)
+    printed = "".join(e["text"] for e in events if e["type"] == "step_output")
+    card = next(e for e in events if e["type"] == "answer")["widgets"][0]
+    assert card["type"] == "terminal" and card["stdout"] == printed.strip("\n") and card["code"] == steps[0]["arguments"]["code"]
+    assert card["exit_code"] == 0 and card["ms"] == backends._DEMO_RUN_MS and card["isolated"] is True
+    compile(card["code"], "demo", "exec")  # the program shown is a real program

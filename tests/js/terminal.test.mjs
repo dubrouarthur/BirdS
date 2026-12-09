@@ -1,0 +1,308 @@
+// Unit tests of the console of Bird's remote computer (terminal.js, terminal-data.js): the rules (which steps are
+// runs, the command line, the order of a session, the cleaning of a program's output) and the console itself under
+// the tiny DOM (several runs in one session, a run in progress with its timer and its live output, a failed run,
+// a card stored before the console existed, nothing from a hostile output interpreted).
+// Run: node --test tests/js/
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { install } from "../fixtures/fakedom.mjs";
+
+const document = install();
+globalThis.CustomEvent = class {};
+
+const { state } = await import("../../birds/web/static/core.js");
+const D = await import("../../birds/web/static/terminal-data.js");
+const { TERMINAL_STRINGS, feedLive, renderConsole, renderTerminal, terminalText } = await import(
+  "../../birds/web/static/terminal.js"
+);
+
+state.prefs.lang = "fr";
+const text = (el) => el.textContent;
+const all = (el, sel) => el.querySelectorAll(sel);
+
+// the card as birds/harness/tools/actions.py terminal_card builds it (v1: stored conversations keep this shape)
+const CARD = {
+  type: "terminal",
+  v: 1,
+  lang: "python",
+  code: "import statistics\nprint(statistics.mean([1, 2, 3, 6]))",
+  stdout: "3",
+  stderr: "",
+  cut: false,
+  exit_code: 0,
+  timed_out: false,
+  ms: 1840,
+  files: ["ventes.csv"],
+  isolated: true,
+};
+const run = (index, status, extra = {}) => ({
+  type: "step",
+  index,
+  tool: "run_python",
+  arguments: { code: `print(${index})` },
+  status,
+  summary: "",
+  info: { runner: { remote: true } },
+  ...extra,
+});
+
+test("French first, English parity: the same keys, no empty string, the same placeholders", () => {
+  const { fr, en } = TERMINAL_STRINGS;
+  assert.deepEqual(Object.keys(fr).sort(), Object.keys(en).sort());
+  for (const k of Object.keys(fr)) {
+    assert.ok(fr[k] && en[k], k);
+    const vars = (s) => (s.match(/\{\w+\}/g) || []).sort().join();
+    assert.equal(vars(fr[k]), vars(en[k]), k);
+  }
+});
+
+test("a program's output is cleaned, never interpreted: escape sequences, rewritten lines, control characters", () => {
+  assert.equal(D.stripAnsi("\x1b[1;31mErreur\x1b[0m : fichier"), "Erreur : fichier");
+  assert.equal(D.stripAnsi("\x1b]0;titre de fenêtre\x07ok"), "ok");
+  assert.equal(D.stripAnsi("\x1b]8;;https://exemple.fr\x1b\\lien\x1b]8;;\x1b\\"), "lien");
+  assert.equal(D.stripAnsi("a\x1b[2Kb\x1b[10;5Hc\x1bMd"), "abcd");
+  assert.equal(D.stripAnsi(" 10%\r 50%\r100%\nfini\r\n"), "100%\nfini\n"); // a progress bar: its last state
+  assert.equal(D.stripAnsi("a\x00b\x07c\x08d\x7f\u009b31m"), "abcd31m");
+  assert.equal(D.stripAnsi("col1\tcol2\nligne"), "col1\tcol2\nligne"); // tabs and line feeds stay
+  assert.equal(D.stripAnsi("facture‮gnp.exe"), "facturegnp.exe"); // no line turned around
+  assert.equal(D.stripAnsi("a\x1b[3"), "a"); // a sequence cut in two (the rest comes with the next piece)
+  assert.equal(D.stripAnsi(null), "");
+  assert.equal(D.stripAnsi("<img src=x onerror=alert(1)>"), "<img src=x onerror=alert(1)>"); // text stays text
+});
+
+test("only a step the harness marked as run on Bird Runner is a run", () => {
+  assert.equal(D.isRunStep(run(0, "running")), true);
+  assert.equal(D.isRunStep({ ...run(0, "running"), tool: "file_job" }), true);
+  assert.equal(D.isRunStep({ ...run(0, "running"), info: {} }), false); // the application's own machine, or off
+  assert.equal(D.isRunStep({ ...run(0, "error"), info: { runner: { remote: true }, internal: true } }), false);
+  assert.equal(D.isRunStep({ ...run(0, "running"), agent: "a1" }), false);
+  assert.equal(D.isRunStep({ ...run(0, "running"), tool: "web_search" }), false);
+  assert.equal(D.isRunStep(null), false);
+});
+
+test("the command line is what the harness sent: the program, or the file job and its settings", () => {
+  assert.deepEqual(D.commandOf("run_python", { code: "print(1)" }), { bin: "python", argv: "", code: "print(1)" });
+  assert.equal(D.commandOf("file_job", { job: "pdf_to_images", params: { format: "jpg", dpi: 150 } }).argv, "pdf_to_images --format jpg --dpi 150");
+  assert.equal(D.commandOf("file_job", { job: "pdf_to_images", format: "jpg" }).argv, "pdf_to_images --format jpg"); // flat arguments
+  const c = D.commandOf("file_job", { job: "split_pdf", params: { pages: "1, 2", keep_all: true, none: null, off: false, deep: { a: 1 }, list: [1, 2] } });
+  assert.equal(c.bin, "bird-job");
+  assert.equal(c.argv, "split_pdf --pages '1, 2' --keep-all --list 1,2");
+  assert.equal(D.commandOf("file_job", { job: "x'; rm -rf /" }).argv, "'x’; rm -rf /'"); // one quoted word, whatever it holds
+  assert.deepEqual(D.commandOf("run_python", null), { bin: "python", argv: "", code: "" });
+});
+
+test("pending runs: in progress, stopped, without result; a run that has its card is not one more", () => {
+  const turn = { status: "running", steps: [run(0, "done"), run(1, "running", { at: 1234 }), { ...run(2, "running"), info: {} }], widgets: [{ ...CARD, step: 0 }] };
+  assert.deepEqual(D.pendingRuns(turn, turn.widgets), [{ type: "terminal", v: 2, step: 1, live: "running", at: 1234 }]);
+  // the person pressed Stop (the step is marked), or the turn ended while it ran
+  assert.equal(D.pendingRuns({ status: "done", steps: [run(0, "stopped")] }, [])[0].live, "stopped");
+  assert.equal(D.pendingRuns({ status: "error", steps: [run(0, "running")] }, [])[0].live, "stopped");
+  // no result (the runner did not answer): the harness's own sentence
+  const failed = D.pendingRuns({ status: "done", steps: [run(0, "error", { summary: "the remote computer is busy" })] }, []);
+  assert.deepEqual(failed, [{ type: "terminal", v: 2, step: 0, live: "failed", note: "the remote computer is busy" }]);
+  // stopped at the time limit: the card the harness left on the step (what it printed until then)
+  const left = { ...CARD, timed_out: true, stdout: "avant", exit_code: -9 };
+  const late = { status: "done", answer: { widgets: [] }, steps: [run(0, "error", { info: { runner: { remote: true }, widget: left } })] };
+  assert.deepEqual(D.pendingRuns(late, []), [{ ...left, step: 0 }]);
+  // before the « widget » event (or when the server sends none): the finished step's own card
+  const early = { status: "running", steps: [run(0, "done", { info: { runner: { remote: true }, widget: CARD } })] };
+  assert.deepEqual(D.pendingRuns(early, []), [{ ...CARD, step: 0 }]);
+  // the answer's cards have no step number: they are the runs that ended well, never doubled
+  const answered = { status: "done", answer: { widgets: [CARD] }, steps: [run(0, "done", { info: { runner: { remote: true }, widget: CARD } }), run(1, "error", { summary: "busy" })] };
+  assert.deepEqual(D.pendingRuns(answered, answered.answer.widgets).map((w) => [w.step, w.live]), [[1, "failed"]]);
+  assert.deepEqual(D.pendingRuns({ steps: [] }, []), []);
+  assert.deepEqual(D.pendingRuns(null, null), []);
+});
+
+test("one session: the runs in the order Bird launched them, each with its command", () => {
+  const second = { ...CARD, code: "print(2)", stdout: "2" };
+  const turn = {
+    status: "done",
+    answer: { widgets: [CARD, second] },
+    steps: [run(0, "done"), run(1, "error", { summary: "busy" }), { ...run(2, "done"), tool: "file_job", arguments: { job: "merge_pdf" } }],
+  };
+  const cards = [...turn.answer.widgets, ...D.pendingRuns(turn, turn.answer.widgets)];
+  const runs = D.sessionRuns(turn, cards);
+  assert.deepEqual(runs.map((r) => r.card.step), [0, 1, 2]);
+  assert.deepEqual(runs.map((r) => D.runState(r.card)), ["ok", "failed", "ok"]);
+  assert.equal(runs[0].cmd.bin, "python");
+  assert.equal(runs[0].cmd.code, "print(0)"); // the step's own arguments
+  assert.deepEqual([runs[2].cmd.bin, runs[2].cmd.argv, runs[2].folded], ["bird-job", "merge_pdf", true]);
+  assert.equal(runs[2].cmd.code, "print(2)"); // the program the harness wrote for the job, kept folded
+  // a stored conversation without its steps: the cards as they are, in their order
+  const bare = D.sessionRuns({ steps: [] }, [CARD, second]);
+  assert.deepEqual(bare.map((r) => [r.cmd.bin, r.cmd.code, r.step]), [["python", CARD.code, null], ["python", "print(2)", null]]);
+  assert.deepEqual(D.sessionRuns(undefined, [CARD]).length, 1);
+  assert.deepEqual(D.sessionRuns({}, [{ type: "weather" }]), []);
+});
+
+test("the states of a run, the end of a long text, the end of a live output", () => {
+  assert.equal(D.runState(CARD), "ok");
+  assert.equal(D.runState({ ...CARD, exit_code: 1 }), "error");
+  assert.equal(D.runState({ ...CARD, exit_code: -9, timed_out: true }), "timeout");
+  assert.equal(D.runState({ live: "running" }), "running");
+  assert.deepEqual(D.tailLines("a\nb\nc\nd", 2), { total: 4, tail: "c\nd", head: "a\nb" });
+  assert.equal(D.feed("ab", "cd"), "abcd");
+  const long = D.feed("x".repeat(100) + "\n" + "y".repeat(D.LIVE_KEEP - 50) + "\n", "suite\n");
+  assert.ok(long.length <= D.LIVE_KEEP && long.endsWith("suite\n") && long.startsWith("y")); // cut at a line
+  assert.equal(D.feed("", "y".repeat(D.LIVE_KEEP * 2)).length, D.LIVE_KEEP); // one endless line: its end
+});
+
+test("a stored card (v1) alone: one console, one command, its output, status, files and note", () => {
+  const el = renderTerminal(CARD, undefined);
+  assert.equal(el.tagName, "SECTION");
+  assert.ok(el.classList.contains("widget-terminal"));
+  assert.equal(all(el, ".term-run").length, 1);
+  const r = all(el, ".term-run")[0];
+  assert.equal(r.getAttribute("data-state"), "ok");
+  assert.equal(r.getAttribute("aria-label"), null); // « Commande 1 » only when there are several
+  assert.equal(text(all(r, ".term-ps")[0]), "$");
+  assert.equal(text(all(r, ".term-bin")[0]), "python");
+  assert.equal(text(all(r, ".term-code")[0]), CARD.code);
+  assert.equal(text(all(r, ".term-out")[0]), "3");
+  assert.equal(all(r, ".term-err").length, 0);
+  assert.equal(text(all(r, ".term-status")[0]), "Terminé · 1,84 s");
+  assert.deepEqual(all(r, ".term-files")[0].children.map(text), ["ventes.csv"]);
+  assert.match(text(all(el, ".widget-source")[0]), /Bird Runner.*sans accès au réseau/);
+  assert.deepEqual(all(el, "[data-act]").map((b) => b.getAttribute("aria-label")), ["Copier la commande", "Copier la sortie"]);
+  for (const pre of all(el, ".term-pre")) assert.equal(pre.getAttribute("tabindex"), "0"); // scroll areas reachable
+  assert.equal(el.getAttribute("aria-labelledby"), all(el, ".term-title")[0].id);
+  assert.equal(renderTerminal({ type: "weather" }), null);
+  assert.equal(renderTerminal(null), null);
+  // English
+  state.prefs.lang = "en";
+  assert.equal(text(all(renderTerminal({ ...CARD, isolated: false }), ".term-status")[0]), "Done · 1.84 s");
+  state.prefs.lang = "fr";
+  // the plain-text export keeps working, on cleaned text
+  assert.equal(terminalText({ ...CARD, stdout: "\x1b[32m3\x1b[0m", stderr: "attention" }), `Console de Bird\n\nCode exécuté :\n${CARD.code}\n\nSortie :\n3\n\nErreurs :\nattention`);
+  assert.equal(terminalText({ type: "fx" }), "");
+});
+
+test("a failed run: the error stream apart, the status in words, hostile output kept as text", () => {
+  const bad = { ...CARD, exit_code: 1, stdout: "<b>gras</b>\x1b[31m rouge\x1b[0m", stderr: 'Traceback (most recent call last):\n  File ".bird_run.py", line 1\nZeroDivisionError: division by zero', files: [], cut: true };
+  const el = renderTerminal(bad);
+  const r = all(el, ".term-run")[0];
+  assert.equal(r.getAttribute("data-state"), "error");
+  assert.equal(text(all(r, ".term-out")[0]), "<b>gras</b> rouge");
+  assert.equal(all(el, "b").length, 0); // never an element of the program's making
+  assert.match(text(all(r, ".term-err")[0]), /ZeroDivisionError/);
+  assert.equal(all(r, ".term-err")[0].getAttribute("aria-label"), "Erreurs");
+  const status = all(r, ".term-status")[0];
+  assert.ok(status.classList.contains("term-failed"));
+  assert.equal(text(status), "Erreur (code 1) · 1,84 s");
+  assert.equal(text(all(r, ".term-cut")[0]), "Début tronqué : seule la fin est affichée.");
+  assert.equal(text(all(renderTerminal({ ...CARD, timed_out: true, exit_code: -9 }), ".term-status")[0]), "Arrêté : temps dépassé · 1,84 s");
+  // no output at all is said
+  assert.equal(text(all(renderTerminal({ ...CARD, stdout: "" }), ".term-none")[0]), "Aucune sortie.");
+});
+
+test("long program, long output: the start of one, the END of the other, a button shows the whole", () => {
+  const code = Array.from({ length: 40 }, (_, i) => `ligne_${i + 1} = ${i}`).join("\n");
+  const out = Array.from({ length: 100 }, (_, i) => `résultat ${i + 1}`).join("\n");
+  const el = renderTerminal({ ...CARD, code, stdout: out });
+  const [more, tail] = all(el, ".term-more");
+  const pre = all(el, ".term-code")[0];
+  assert.equal(text(pre).split("\n").length, 6);
+  assert.ok(text(pre).startsWith("ligne_1 = 0"));
+  assert.equal(text(more), "Afficher les 40 lignes du programme");
+  assert.equal(more.getAttribute("aria-expanded"), "false");
+  more.click();
+  assert.equal(text(pre), code);
+  assert.equal(text(more), "Réduire");
+  assert.equal(more.getAttribute("aria-expanded"), "true");
+  more.click();
+  assert.equal(text(pre).split("\n").length, 6);
+  const shown = all(el, ".term-out")[0];
+  assert.equal(text(shown).split("\n").length, 12);
+  assert.ok(text(shown).endsWith("résultat 100")); // the end stays visible
+  assert.equal(text(tail), "Afficher les 100 lignes de la sortie");
+  tail.click();
+  assert.equal(text(shown), out);
+  // a few lines more than the limit are simply shown
+  assert.equal(all(renderTerminal({ ...CARD, code: "a\nb\nc\nd\ne\nf\ng\nh" }), ".term-more").length, 0);
+});
+
+test("several runs of one answer are the successive commands of ONE console", () => {
+  const job = { ...CARD, code: "# programme du harnais\nimport fitz", stdout: "2 files, 5 pages", job: "Fusionner des PDF", files: ["fusion.pdf"] };
+  const turn = {
+    status: "done",
+    answer: { widgets: [CARD, job] },
+    steps: [run(0, "done"), { ...run(1, "done"), tool: "file_job", arguments: { job: "merge_pdf", params: { order: "name" } } }],
+  };
+  const el = renderConsole(turn.answer.widgets, turn);
+  assert.equal(all(el, ".term-screen").length, 1);
+  assert.equal(all(el, ".term-bar").length, 1);
+  const runs = all(el, ".term-run");
+  assert.deepEqual(runs.map((r) => r.getAttribute("aria-label")), ["Commande 1", "Commande 2"]);
+  assert.deepEqual(runs.map((r) => text(all(r, ".term-bin")[0])), ["python", "bird-job merge_pdf --order name"]);
+  assert.equal(text(all(runs[1], ".term-job")[0]), "# Fusionner des PDF");
+  // the job's program is the harness's: folded, one press away
+  const fold = all(runs[1], ".term-more")[0];
+  assert.equal(text(fold), "Voir le programme (2 lignes)");
+  assert.equal(all(runs[1], ".term-code")[0].hidden, true);
+  fold.click();
+  assert.equal(all(runs[1], ".term-code")[0].hidden, false);
+  assert.equal(text(all(runs[1], ".term-code")[0]), job.code);
+  assert.equal(all(el, ".widget-source").length, 1);
+});
+
+test("live: the command and a timer while the program runs, its output as it prints, then the card", () => {
+  const step = run(1, "running", { at: Date.now() - 4000, arguments: { code: "import time\nprint('a')\ntime.sleep(3)" } });
+  const turn = { status: "running", steps: [run(0, "done"), step], widgets: [{ ...CARD, step: 0 }] };
+  const el = renderConsole([...turn.widgets, ...D.pendingRuns(turn, turn.widgets)], turn);
+  document.body.replaceChildren(el);
+  assert.equal(el.getAttribute("aria-busy"), "true");
+  const live = all(el, ".term-run")[1];
+  assert.equal(live.getAttribute("data-state"), "running");
+  assert.equal(text(all(live, ".term-code")[0]), step.arguments.code);
+  const status = all(live, ".term-status")[0];
+  assert.ok(status.classList.contains("term-running"));
+  assert.equal(all(status, ".term-cursor").length, 1);
+  assert.match(text(status), /^En cours\d s$/);
+  assert.equal(all(status, "[data-since]")[0].getAttribute("data-since"), String(step.at)); // turns.js tick() refreshes it
+  assert.equal(all(live, "[data-act]").length, 1); // the command can be copied; no output to copy yet
+  // nothing printed yet: the output's place is there, hidden
+  const [out, err] = all(live, "[data-term-live]");
+  assert.equal(out.getAttribute("hidden"), "");
+  // the « step_output » events: written in place, cleaned, kept on the step
+  feedLive(step, "stdout", "a\n\x1b[32mvert\x1b[0m\n", el);
+  feedLive(step, "stderr", "attention\n", el);
+  feedLive(step, "stdout", "b\n", el);
+  assert.equal(out.hidden, false);
+  assert.equal(text(out), "a\nvert\nb\n");
+  assert.equal(text(err), "attention\n");
+  assert.equal(step.out, "a\n\x1b[32mvert\x1b[0m\nb\n");
+  // drawn again (another card arrived): the output so far is there from the start
+  const again = renderConsole([...turn.widgets, ...D.pendingRuns(turn, turn.widgets)], turn);
+  assert.equal(text(all(again, "[data-term-live]")[0]), "a\nvert\nb\n");
+  // the run ends: its card takes its place, nothing is pending
+  const done = { ...turn, steps: [turn.steps[0], { ...step, status: "done" }], widgets: [...turn.widgets, { ...CARD, step: 1, stdout: "a\nvert\nb" }] };
+  assert.deepEqual(D.pendingRuns(done, done.widgets), []);
+  const end = renderConsole(done.widgets, done);
+  assert.equal(end.getAttribute("aria-busy"), null);
+  assert.deepEqual(all(end, ".term-run").map((r) => r.getAttribute("data-state")), ["ok", "ok"]);
+  document.body.replaceChildren();
+});
+
+test("a run without result or interrupted stays in the session, in words", () => {
+  const turn = { status: "done", answer: { widgets: [] }, steps: [run(0, "error", { summary: "the remote computer did not answer (ConnectError)" }), run(1, "stopped")] };
+  const el = renderConsole(D.pendingRuns(turn, []), turn);
+  const [failed, stopped] = all(el, ".term-run");
+  assert.equal(text(all(failed, ".term-status")[0]), "Pas de résultat");
+  assert.equal(text(all(failed, ".term-notice")[0]), "the remote computer did not answer (ConnectError)");
+  assert.equal(text(all(stopped, ".term-status")[0]), "Interrompu");
+  assert.equal(all(el, ".term-cursor").length, 0);
+  assert.equal(all(el, ".term-none").length, 0);
+  assert.equal(renderConsole([], turn), null);
+});
+
+test("pictures: only real picture types, from the runner's bytes, as Blob addresses", () => {
+  const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+  const el = renderTerminal({ ...CARD, images: [{ name: "figure-1.png", mime: "image/png", data: png }, { name: "x.svg", mime: "image/svg+xml", data: png }, { name: "bad.png", mime: "image/png", data: "%%%" }, null] });
+  const imgs = all(el, "img");
+  assert.equal(imgs.length, 1);
+  assert.match(imgs[0].getAttribute("src"), /^blob:/);
+  assert.equal(imgs[0].getAttribute("alt"), "Image produite par le code : figure-1.png");
+  assert.equal(text(all(el, ".term-cap")[0]), "figure-1.png");
+});
