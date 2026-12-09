@@ -50,6 +50,8 @@ export function load(quiet = false) {
     sheet("energy.css"),
     sheet("air.css"),
     sheet("risks.css"),
+    sheet("dpe.css"),
+    sheet("medicine.css"),
     sheet("demarche.css"),
     sheet("recipe.css"),
     sheet("terminal.css"),

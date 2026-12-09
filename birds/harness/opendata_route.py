@@ -130,6 +130,15 @@ def ground(call, text: str, context: str) -> str:
 
         p = str(a.get("place", ""))
         return "" if _grounded(p, src) or fold_eq(p, risks_place(src)) else "place not in the user's words"
+    if call.tool == "energy_label":  # the commune or the postcode in the user's words (dpe_intents.py)
+        from birds.harness.dpe_intents import place_in as dpe_place
+
+        p = str(a.get("place", ""))
+        return "" if _grounded(p, src) or fold_eq(p, dpe_place(src)) else "place not in the user's words"
+    if call.tool == "find_medicine":  # every word of the name is the user's (medicine_intents.py)
+        from birds.harness.medicine_intents import grounded as medicine_grounded
+
+        return "" if medicine_grounded(str(a.get("name", "")), src) else "medicine name not in the user's words"
     if call.tool == "find_demarche":  # the need in the user's words (demarches_intents.py)
         from birds.harness.demarches_intents import grounded as demarche_grounded
 
@@ -401,6 +410,14 @@ def veto_reason(call, text: str) -> str:
         from birds.harness.risks_intents import veto as risks_veto
 
         return risks_veto(t)
+    if call.tool == "energy_label":  # one dwelling, the diagnostic as a service, the law, appliances (dpe_intents.py)
+        from birds.harness.dpe_intents import veto as dpe_veto
+
+        return dpe_veto(t)
+    if call.tool == "find_medicine":  # advice with no medicine named, other drugs, writing (medicine_intents.py)
+        from birds.harness.medicine_intents import veto as medicine_veto
+
+        return medicine_veto(t)
     if call.tool == "energy_now":  # the grid's mix now (energy_intents.py): colours, Bird's footprint, prices, abroad
         from birds.harness.energy_intents import veto as energy_veto
 

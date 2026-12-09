@@ -48,6 +48,9 @@ CASES = [
     # known risks of a commune, then of an address (risks.py): --record birds/web/demo_data/risks.json
     ("Géorisques (commune)", "natural_risks", {"place": "Roubaix"}, "fr"),
     ("Géorisques (adresse)", "natural_risks", {"place": "20 avenue de Ségur 75007 Paris"}, "fr"),
+    # energy labels of a commune, then of a postcode (dpe.py): --record birds/web/demo_data/dpe.json
+    ("ADEME DPE (commune)", "energy_label", {"place": "Roubaix"}, "fr"),
+    ("ADEME DPE (code postal)", "energy_label", {"place": "75011"}, "fr"),
     # the electricity mix now (energy.py): record with --record birds/web/demo_data/energy.json
     ("RTE éCO2mix (ODRÉ)", "energy_now", {"when": "tonight"}, "fr"),
 ]
@@ -149,6 +152,9 @@ def _summary(tool: str, ctx) -> str:
         c = w.get("counts") or {}
         return (f"mode {w.get('mode')}, {len(w.get('risks') or [])} risks listed ({c.get('here')} at the address, "
                 f"{c.get('commune')} in the commune), report {'yes' if w.get('report') else 'no'}")
+    if tool == "energy_label":
+        return (f"{(w.get('place') or {}).get('label')}: {w.get('total')} diagnostics, top {w.get('top')}, "
+                f"F+G {(w.get('sieves') or {}).get('pct')} %, medians {w.get('median')}, period {w.get('period')}")
     if tool == "energy_now":
         n, s = w.get("now") or {}, w.get("slot") or {}
         return (f"{n.get('at')} {n.get('co2')} g/kWh {n.get('verdict')} (lag {n.get('lag_min')} min), "

@@ -961,12 +961,33 @@ def g_memory_forget(rng, lang):
     return Ask(lang, tpl.format(f=f), [("memory_forget", {"query": f})], tid, recall=True)
 
 
+def g_dpe(rng, lang):
+    """Energy labels of a French commune or postcode (energy_label, ADEME): an aggregate, never one dwelling."""
+    c = rng.choice(B.COMMUNES)
+    tpls = [("dp1", "répartition des DPE à {c}"), ("dp2", "combien de passoires thermiques à {c} ?"),
+            ("dp3", "étiquettes énergie des logements à {c}"), ("dp4", "part des logements classés F ou G à {c}")] if lang == "fr" else \
+        [("dpe1", "energy labels of homes in {c}"), ("dpe2", "share of energy sieves in {c}")]  # fmt: skip
+    tid, tpl = _pick(rng, tpls)
+    return Ask(lang, tpl.format(c=c), [("energy_label", {"place": c})], tid)
+
+
+def g_medicine(rng, lang):
+    """The official reference card of a NAMED medicine (find_medicine, the public medicines database); never advice."""
+    n = rng.choice(["Doliprane 1000 mg", "Spasfon", "Clamoxyl 1 g", "Dafalgan 500 mg", "Advil 200 mg", "Smecta",
+                    "Levothyrox 50 microgrammes", "Kardégic 75 mg", "amoxicilline 1 g", "Gaviscon"])  # fmt: skip
+    tpls = [("md1", "le médicament {n} est-il remboursé ?"), ("md2", "substance active du médicament {n}"),
+            ("md3", "le médicament {n} est-il sur ordonnance ?"), ("md4", "fiche du médicament {n}")] if lang == "fr" else \
+        [("mde1", "is the medicine {n} prescription-only in France?"), ("mde2", "active ingredient of the medicine {n}")]  # fmt: skip
+    tid, tpl = _pick(rng, tpls)
+    return Ask(lang, tpl.format(n=n), [("find_medicine", {"name": n})], tid)
+
+
 GENERATORS = {
     "get_weather": g_weather, "find_places": g_places, "route_travel": g_route, "find_company": g_company,
     "convert_currency": g_fx, "work_calendar": g_calendar, "lookup_entity": g_entity, "get_statistics": g_stats,
     "find_tenders": g_tenders, "find_papers": g_papers, "find_commune": g_commune, "get_quote": g_quote,
     "plot_function": g_plot, "check_identifier": g_identifier, "water_quality": g_water, "get_brief": g_brief,
-    "air_quality": g_air, "natural_risks": g_risks,
+    "air_quality": g_air, "natural_risks": g_risks, "energy_label": g_dpe, "find_medicine": g_medicine,
     "energy_now": g_energy,
     "find_demarche": g_demarche, "find_recipe": g_recipe,
     "about_bird": g_about, "draw_scene": g_draw, "make_chart": g_chart, "make_sheet": g_sheet,
@@ -974,7 +995,7 @@ GENERATORS = {
     "open_deliverable": g_open_deliverable, "memory_lookup": g_memory_lookup, "memory_forget": g_memory_forget,
 }  # fmt: skip
 # per-tool share of PER_TOOL: the many-phrasing tools get more; the small closed sets less (their unique texts run out)
-TOOL_WEIGHT = {"about_bird": 0.25, "memory_lookup": 0.3, "get_brief": 0.6, "water_quality": 0.8, "air_quality": 0.8, "natural_risks": 0.8, "energy_now": 0.5, "find_commune": 0.9,
+TOOL_WEIGHT = {"about_bird": 0.25, "memory_lookup": 0.3, "get_brief": 0.6, "water_quality": 0.8, "air_quality": 0.8, "natural_risks": 0.8, "energy_label": 0.6, "find_medicine": 0.6, "energy_now": 0.5, "find_commune": 0.9,
                "find_demarche": 0.8, "find_recipe": 0.8,
                "memory_forget": 0.6, "open_deliverable": 0.7, "read_page": 0.8, "lookup_entity": 0.9}  # fmt: skip
 
@@ -1000,6 +1021,9 @@ TOOL_WHAT = {
     "air_quality": ("la qualité de l'air et les pollens d'un lieu", "the air quality and pollens of a place"),
     "natural_risks": ("les risques naturels et technologiques connus d'un lieu en France",
                       "the known natural and technological risks of a place in France"),
+    "energy_label": ("la répartition des étiquettes énergie (DPE) d'une commune ou d'un code postal",
+                     "the spread of energy labels (DPE) in a French commune or postcode"),
+    "find_medicine": ("la fiche officielle de référence d'un médicament nommé", "the official reference card of a named medicine"),
     "energy_now": ("le mix électrique français en ce moment", "the French electricity mix right now"),
     "find_demarche": ("la fiche officielle d'une démarche administrative", "the official fiche of a procedure"),
     "find_recipe": ("la recette d'un plat, lue sur une page web", "the recipe of a dish, read from a web page"),

@@ -1467,6 +1467,11 @@ class Agent:
 
             # « Vos droits et démarches »: only once the DILA index is imported (scripts/demarches_import.py)
             off |= set() if demarches_index.ready() else {"find_demarche"}
+        if "find_medicine" in self.cfg.allowed_tools:
+            from birds.harness import medicines_index
+
+            # the medicines' reference card: only once the public database is imported (scripts/medicines_import.py)
+            off |= set() if medicines_index.ready() else {"find_medicine"}
         # vetted file jobs (tools/actions.file_job): only with Bird Runner, and on a run whose conversation holds a
         # file a job can take (``_job_names``, set by run(); None before any run: the schema is kept for later runs)
         from birds.harness import runner as _runner

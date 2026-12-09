@@ -24,10 +24,12 @@ import bench_air as AQ  # noqa: E402
 import bench_brief as BR  # noqa: E402
 import bench_clarify as CQ  # noqa: E402
 import bench_demarches as DM  # noqa: E402
+import bench_dpe as DP  # noqa: E402
 import bench_draw as DR  # noqa: E402
 import bench_energy as EN  # noqa: E402
 import bench_finance as FI  # noqa: E402
 import bench_identifier as ID  # noqa: E402
+import bench_medicine as MD  # noqa: E402
 import bench_opendata as OD  # noqa: E402
 import bench_plot as PL  # noqa: E402
 import bench_recipes as RC  # noqa: E402
@@ -226,6 +228,14 @@ def items() -> list[dict]:
     out += [_item("risks", q, "yes", rk, {"tool": "natural_risks", "args": a}) for q, a in RK.RISKS_YES]
     out += [_item("risks", q, "no", rk) for q in RK.RISKS_NO]
     out += [_item("risks_router", q, "yes", rk, {"tool": "natural_risks", "args": a}) for q, a in RK.RISKS_ROUTER_YES]
+    dp = ["energy_label"]  # energy labels of a commune or postcode, aggregates only (scripts/bench_dpe.py)
+    out += [_item("dpe", q, "yes", dp, {"tool": "energy_label", "args": a}) for q, a in DP.DPE_YES]
+    out += [_item("dpe", q, "no", dp) for q in DP.DPE_NO]
+    out += [_item("dpe_router", q, "yes", dp, {"tool": "energy_label", "args": a}) for q, a in DP.DPE_ROUTER_YES]
+    md = ["find_medicine"]  # the reference card of a named medicine, never advice (scripts/bench_medicine.py)
+    out += [_item("medicine", q, "yes", md, {"tool": "find_medicine", "args": a}) for q, a in MD.MED_YES]
+    out += [_item("medicine", q, "no", md) for q in MD.MED_NO]
+    out += [_item("medicine_router", q, "yes", md, {"tool": "find_medicine", "args": a}) for q, a in MD.MED_ROUTER_YES]
     en = ["energy_now"]  # the electricity mix now (scripts/bench_energy.py)
     out += [_item("energy", q, "yes", en, {"tool": "energy_now", "args": {"when": w}}) for q, w in EN.ENERGY_YES]
     out += [_item("energy", q, "no", en) for q in EN.ENERGY_NO]
@@ -446,6 +456,10 @@ def args_ok(call, expect: dict) -> bool:
         return AQ.args_match(call.args, want)
     if call.tool == "natural_risks":  # the same commune, or the same address
         return RK.args_match(call.args, want)
+    if call.tool == "energy_label":  # the same commune or postcode
+        return DP.args_match(call.args, want)
+    if call.tool == "find_medicine":  # the same name by its words
+        return MD.args_match(call.args, want)
     if call.tool == "energy_now":  # the same window (next when not said)
         return EN.args_match(call.args, want)
     if call.tool == "find_demarche":  # the need's words kept (the model may shorten it, never change it)
@@ -601,6 +615,7 @@ class Imitator:
                     "water_quality": {"commune": it["text"].split()[-1]}, "energy_now": {"when": "next"},
                     "air_quality": {"place": it["text"].split()[-1]},
                     "natural_risks": {"place": it["text"].split()[-1]},
+                    "energy_label": {"place": it["text"].split()[-1]}, "find_medicine": {"name": it["text"]},
                     "find_demarche": {"query": it["text"]}, "find_recipe": {"query": it["text"]},
                     "get_brief": {"day": "today"}, "about_bird": {"about": "bird"},
                     "draw_scene": {"subject": it["text"]}}.get(tool, {})  # fmt: skip

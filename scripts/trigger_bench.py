@@ -43,6 +43,7 @@ import bench_correction  # noqa: E402  (« pas du tout, c'est … », « non »:
 import bench_deck_charts  # noqa: E402  (charts in decks and documents: true, sensible, sourced, in every format)
 import bench_demarches  # noqa: E402  (« Vos droits et démarches »: the Service-Public fiche of a procedure)
 import bench_doc_followups  # noqa: E402  (a chart, a table or a named section on an open document or deck)
+import bench_dpe  # noqa: E402  (energy labels of a French commune or postcode: ADEME's diagnostics, aggregated)
 import bench_draw  # noqa: E402  (Bird's drawings: illustrations, scenes, logo sketches; edits of the drawing shown)
 import bench_energy  # noqa: E402  (the electricity mix now and the greener slot: RTE éCO2mix)
 import bench_entity_define  # noqa: E402  (« c'est quoi un Maine Coon ? »: the encyclopedia card, first turn)
@@ -53,6 +54,7 @@ import bench_grounding  # noqa: E402  (research before writing: a deck or a docu
 import bench_identifier  # noqa: E402  (IBAN, SIREN / SIRET, VAT numbers to verify)
 import bench_ledger  # noqa: E402  (« Mes comptes en 2 minutes »: the user's FEC, the SIG, cash, tiers, balance)
 import bench_maps  # noqa: E402  (maps: 200 realistic asks + 60 office prompts, 30 + 15 held out)
+import bench_medicine  # noqa: E402  (official reference card of a named medicine: BDPM; never advice)
 import bench_opendata  # noqa: E402  (open data: holidays, entity cards, statistics, tenders, papers, communes)
 import bench_person  # noqa: E402  (person lookups: never another name's card, privacy, follow-ups; 02/12/2026)
 import bench_plot  # noqa: E402  (the scientific grapher: functions, parametric and polar curves)
@@ -1842,6 +1844,22 @@ def risks_cross_no() -> list[str]:
     return out
 
 
+def labels_cross_no(mine) -> list[str]:
+    """Every "no" and every ask of the other families (risks, the air, a recipe, the grid's mix, and the other of the
+    two families of 09/12/2026): never the energy-label card, never the medicine card."""
+    other = bench_medicine if mine is bench_dpe else bench_dpe
+    out = [q for q in risks_cross_no() if q not in mine.OTHER_FAMILIES_YES]
+    seen = set(out)
+    extra = [q if isinstance(q, str) else q[0] for q in bench_risks.RISKS_YES + bench_risks.RISKS_NO
+             + (bench_medicine.MED_YES + bench_medicine.MED_NO + bench_medicine.MED_ADVICE_NAMED
+                if other is bench_medicine else bench_dpe.DPE_YES + bench_dpe.DPE_NO)]  # fmt: skip
+    for q in extra:
+        if isinstance(q, str) and q not in seen and q not in mine.OTHER_FAMILIES_YES:
+            seen.add(q)
+            out.append(q)
+    return out
+
+
 DRAW_ASKS = {q for q, _ in bench_draw.DRAW_YES}  # a drawing asked in another family's "no" (« dessine-moi un mouton »)
 
 
@@ -2227,6 +2245,22 @@ if __name__ == "__main__":
         ("risks_veto", bench_risks.RISKS_YES + bench_risks.RISKS_ROUTER_YES, bench_risks.RISKS_NO,
          bench_risks.not_vetoed, lambda q: not bench_risks.vetoed(q)),
         ("risks_cross", [], risks_cross_no(), bench_risks.touched),
+        # energy labels of a commune or postcode (scripts/bench_dpe.py, 09/12/2026): an aggregate only, never one
+        # dwelling (an address, « mon DPE »), the diagnostic as a service, the law, an appliance, a file to analyse
+        ("dpe", bench_dpe.DPE_YES, bench_dpe.DPE_NO, bench_dpe.started, bench_dpe.touched),
+        ("dpe_veto", bench_dpe.DPE_YES + bench_dpe.DPE_ROUTER_YES, bench_dpe.DPE_NO, bench_dpe.not_vetoed,
+         lambda q: not bench_dpe.vetoed(q)),
+        ("dpe_cross", [], labels_cross_no(bench_dpe), bench_dpe.touched),
+        # the reference card of a NAMED medicine (scripts/bench_medicine.py, 09/12/2026): never advice (what to
+        # take, a dose, a symptom), a definition, another drug; advice that names a medicine is never prefilled
+        ("medicine", bench_medicine.MED_YES, bench_medicine.MED_NO + [q for q, _ in bench_medicine.MED_ADVICE_NAMED],
+         bench_medicine.started, bench_medicine.touched),
+        ("medicine_veto", bench_medicine.MED_YES + bench_medicine.MED_ROUTER_YES + bench_medicine.MED_ADVICE_NAMED,
+         bench_medicine.MED_NO, bench_medicine.not_vetoed, lambda q: not bench_medicine.vetoed(q)),
+        ("medicine_cross", [], labels_cross_no(bench_medicine), bench_medicine.touched),
+        # both are native: their asks never start a file job of Bird Runner, even with every kind of file at hand
+        ("native_not_file_job", [], [q for q, _ in bench_dpe.DPE_YES + bench_dpe.DPE_ROUTER_YES + bench_medicine.MED_YES
+                                     + bench_medicine.MED_ROUTER_YES], __import__("bench_filejob").touched),
         # « Vos droits et démarches » (scripts/bench_demarches.py): the official fiche of a procedure in France
         ("demarches", bench_demarches.DEMARCHE_YES, bench_demarches.DEMARCHE_NO, bench_demarches.started,
          bench_demarches.touched),

@@ -1218,6 +1218,7 @@ _EDIT_VERB = re.compile(
 _NOT_CONTENT = frozenset({"get_weather", "event", "clock", "find_places", "convert_currency", "find_company",
                           "route_travel", "get_brief", "about_bird", "work_calendar", "water_quality",
                           "energy_now", "find_demarche", "find_recipe", "air_quality", "natural_risks",
+                          "energy_label", "find_medicine",
                           "file_job"})  # fmt: skip
 
 
@@ -1432,6 +1433,11 @@ def available_names(cfg, agent=None) -> set[str]:
 
         if not demarches_index.ready():
             names.discard("find_demarche")  # « Vos droits et démarches »: offered only once the DILA index is imported
+    if "find_medicine" in names:
+        from birds.harness import medicines_index
+
+        if not medicines_index.ready():
+            names.discard("find_medicine")  # offered only once the medicines database is imported
     if python_on(cfg):
         names.add("data_analysis")
     if agent is not None and getattr(agent, "_recall", None) is not None:

@@ -1,0 +1,197 @@
+/* Energy-label card (dpe.js): one bar per label A to G, each with its letter, its share and its count in text. The
+   seven colours are the official ones of the French energy label (the same in light and dark, as on the label
+   itself); they only support the text. Everything else uses theme tokens; 1px hairlines, no nested card, no shadow. */
+.widget-dpe {
+  --dpe-a: #00a06d;
+  --dpe-b: #52b153;
+  --dpe-c: #a5cc74;
+  --dpe-d: #f4e70f;
+  --dpe-e: #f0b50f;
+  --dpe-f: #eb8235;
+  --dpe-g: #d7221f;
+}
+.dpe-head {
+  display: grid;
+  gap: 2px;
+}
+.dpe-place {
+  margin: 0;
+  font-size: 1.12rem;
+  font-weight: 650;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.dpe-communes,
+.dpe-meta {
+  margin: 0;
+  font-size: 0.85rem;
+}
+.dpe-tiles {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0;
+  margin: 0;
+  border-block: 1px solid var(--line);
+}
+.dpe-tile {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  padding: 10px 12px;
+  border-inline-start: 1px solid var(--line);
+}
+.dpe-tile:first-child {
+  padding-inline-start: 0;
+  border-inline-start: 0;
+}
+.dpe-tile-label {
+  font-size: 0.75rem;
+  line-height: 1.3;
+}
+.dpe-tile-value,
+.dpe-tile-note {
+  margin: 0;
+}
+.dpe-big {
+  font-size: 1.35rem;
+  font-weight: 650;
+  line-height: 1.2;
+}
+.dpe-unit {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.dpe-tile-note {
+  font-size: 0.75rem;
+}
+.dpe-block {
+  display: grid;
+  gap: 8px;
+}
+.dpe-label {
+  margin: 0;
+  font: inherit;
+  font-size: 0.75rem;
+  letter-spacing: 0.01em;
+}
+.dpe-bars {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dpe-row {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr) 4.2em 4.6em;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.9rem;
+}
+.dpe-letter {
+  display: grid;
+  place-items: center;
+  inline-size: 26px;
+  block-size: 22px;
+  border-radius: 4px;
+  color: #10160f;
+  font-weight: 700;
+  font-size: 0.85rem;
+  line-height: 1;
+}
+.dpe-track {
+  display: block;
+  block-size: 14px;
+  border-radius: 3px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.dpe-fill {
+  display: block;
+  block-size: 100%;
+  border-radius: 3px;
+}
+.dpe-A {
+  background: var(--dpe-a);
+}
+.dpe-B {
+  background: var(--dpe-b);
+}
+.dpe-C {
+  background: var(--dpe-c);
+}
+.dpe-D {
+  background: var(--dpe-d);
+}
+.dpe-E {
+  background: var(--dpe-e);
+}
+.dpe-F {
+  background: var(--dpe-f);
+}
+.dpe-G {
+  background: var(--dpe-g);
+}
+.dpe-letter.dpe-G {
+  color: #fff;
+}
+.dpe-pct {
+  font-weight: 600;
+  text-align: end;
+}
+.dpe-n {
+  font-size: 0.82rem;
+  text-align: end;
+}
+.dpe-scale {
+  margin: 0;
+  font-size: 0.75rem;
+}
+.dpe-small {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: var(--radius-s);
+  background: var(--surface-2);
+  font-size: 0.95rem;
+}
+.dpe-small .icon {
+  flex: none;
+  inline-size: 18px;
+  block-size: 18px;
+  margin-block-start: 2px;
+  color: var(--muted);
+}
+.dpe-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+}
+.dpe-link {
+  text-decoration: none;
+}
+@media (max-width: 560px) {
+  .dpe-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .dpe-tile:nth-child(odd) {
+    padding-inline-start: 0;
+    border-inline-start: 0;
+  }
+  .dpe-tile:nth-child(n + 3) {
+    border-block-start: 1px solid var(--line);
+  }
+  .dpe-row {
+    grid-template-columns: 26px minmax(0, 1fr) 4em 3.8em;
+    gap: 8px;
+  }
+}
+@media (forced-colors: active) {
+  .dpe-fill,
+  .dpe-letter {
+    forced-color-adjust: none;
+  }
+}

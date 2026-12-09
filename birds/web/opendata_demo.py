@@ -86,6 +86,19 @@ def answer(tool: str, widgets: list[dict], charts: list[dict], info: dict, lang:
     rk = next((x for x in widgets if x.get("type") == "risks"), None)
     if tool == "natural_risks" and rk is not None:  # known risks of a French place (tools/opendata/risks.py)
         return _risks(rk, lang), {rk["source"]["url"]: rk["source"]["label"]}
+    dp = next((x for x in widgets if x.get("type") == "dpe"), None)
+    if tool == "energy_label" and dp is not None:  # energy labels of a commune or postcode (tools/opendata/dpe.py)
+        return _dpe(dp, lang), {dp["source"]["url"]: dp["source"]["label"]}
+    md = next((x for x in widgets if x.get("type") == "medicine"), None)
+    if tool == "find_medicine":  # a medicine's official record (tools/opendata/medicine.py): the packaged sample
+        if md is None:
+            return (_t(lang, "Ce médicament ne fait pas partie de l'échantillon de démonstration. Avec le vrai modèle, "
+                       "Bird lit la base de données publique des médicaments et affiche la fiche officielle. Ce n'est "
+                       "jamais un avis médical : pour tout usage, demandez à votre médecin ou à votre pharmacien.",
+                       "This medicine is not part of the demo sample. With the real model, Bird reads the French "
+                       "public medicines database and shows the official record. It is never medical advice: for any "
+                       "use, ask your doctor or pharmacist."), {})  # fmt: skip
+        return _medicine(md, lang), {md["source"]["url"]: md["source"]["label"]}
     dm = next((x for x in widgets if x.get("type") == "demarche"), None)
     if tool == "find_demarche" and dm is not None:  # « Vos droits et démarches » (tools/opendata/demarches.py)
         return _demarche(dm, lang), {dm["source"]["url"]: dm["source"]["label"]}
@@ -151,6 +164,17 @@ _SAME_TOOL = {
         [("Risques à Roubaix", "Risques naturels à Roubaix"),
          ("Risques au 20 avenue de Ségur", "Risques naturels au 20 avenue de Ségur 75007 Paris")],
         [("Risks in Roubaix", "Natural risks in Roubaix")],
+    ),
+    # dpe.json: ADEME's answers recorded live on 2026-12-09; medicines.zip: a sample of the public medicines database
+    "energy_label": (
+        [("Étiquettes énergie à Roubaix", "Répartition des étiquettes énergie à Roubaix"),
+         ("Passoires dans le 75011", "Combien de passoires thermiques dans le 75011 ?")],
+        [("Energy labels in Roubaix", "Energy labels in Roubaix")],
+    ),
+    "find_medicine": (
+        [("Doliprane 1000 mg comprimé", "Le Doliprane 1000 mg comprimé est-il remboursé ?"),
+         ("Médicament Spasfon", "Fiche du médicament Spasfon")],
+        [("Clamoxyl 1 g", "Is Clamoxyl 1 g prescription-only?")],
     ),
 }  # fmt: skip
 _OTHER = (
@@ -585,6 +609,61 @@ def _risks(w: dict, lang: str) -> str:
     return head + _t(lang, " C'est une information, pas l'état des risques réglementaire ; le rapport officiel complet est "
                      "en lien sur la fiche.", " It is information, not the regulatory risk statement; the full official "
                      "report is linked on the card.")  # fmt: skip
+
+
+def _dpe(w: dict, lang: str) -> str:
+    """The card's own figures: the most frequent label, the share of F and G, the medians; and what is counted."""
+    p = w["place"]
+    where = _t(lang, f"le code postal **{p['postcode']}**", f"postcode **{p['postcode']}**") if p["kind"] == "postcode" else f"**{p['label']}**"
+    if w.get("small"):
+        return _t(lang,
+                  f"Il y a moins de {w['min_total']} diagnostics pour {where} dans les données de l'ADEME [1] : Bird n'affiche "
+                  "pas de répartition, pour ne jamais laisser deviner le DPE d'un logement.",
+                  f"There are fewer than {w['min_total']} diagnostics for {where} in ADEME's data [1]: Bird shows no spread, "
+                  "so that no dwelling's label can be guessed.")  # fmt: skip
+    def n(v, d=0):
+        out = f"{v:,.{d}f}"
+        return out if lang == "en" else out.replace(",", " ").replace(".", ",")
+
+    sv, med = w["sieves"], w["median"]
+    out = _t(lang,
+             f"Pour {where}, l'ADEME recense {n(w['total'])} diagnostics de performance énergétique depuis juillet 2021 [1]. "
+             f"L'étiquette la plus fréquente est **{w['top']}** ; les passoires énergétiques (F et G) représentent "
+             f"{n(sv['pct'], 1)} % des diagnostics.",
+             f"For {where}, ADEME records {n(w['total'])} energy performance diagnostics since July 2021 [1]. The most "
+             f"frequent label is **{w['top']}**; energy sieves (F and G) are {n(sv['pct'], 1)}% of the diagnostics.")  # fmt: skip
+    if med.get("conso") is not None:
+        out += _t(lang, f" Consommation médiane : {n(med['conso'])} kWh/m²/an en énergie primaire.",
+                  f" Median consumption: {n(med['conso'])} kWh/m²/yr of primary energy.")  # fmt: skip
+    return out + _t(lang, " Seuls les logements diagnostiqués sont comptés : ce n'est pas tout le parc.",
+                    " Only diagnosed dwellings are counted: this is not the whole housing stock.")  # fmt: skip
+
+
+def _medicine(w: dict, lang: str) -> str:
+    """Only what the record says, in its words, then the mandatory sentence: never advice."""
+    ask = _t(lang, " C'est une information officielle de référence, pas un avis médical. Pour tout usage, demandez à votre "
+             "médecin ou à votre pharmacien.", " This is official reference information, not medical advice. For any use, "
+             "ask your doctor or pharmacist.")  # fmt: skip
+    if w["mode"] == "list":
+        n = w["total"]
+        return _t(lang,
+                  f"La base de données publique des médicaments compte {n} spécialité{'s' if n > 1 else ''} pour « {w['query']} » [1]. "
+                  "Le dosage et la forme changent la fiche : choisissez la spécialité exacte dans la liste.",
+                  f"The French public medicines database holds {n} product{'s' if n > 1 else ''} for “{w['query']}” [1]. The "
+                  "strength and the form change the record: pick the exact product in the list.") + ask  # fmt: skip
+    m = w["med"]
+    subs = ", ".join(" ".join(x for x in (s["name"].lower(), s["dose"]) if x) for s in m["substances"][:3])
+    out = _t(lang, f"**{m['name']}** [1] : {m['form']}", f"**{m['name']}** [1]: « {m['form']} »")
+    if subs:
+        out += _t(lang, f", substance active : {subs}", f", active substance: {subs}")
+    out += _t(lang, f". Statut : {m['marketed'].lower()}.", f". Status in the database: « {m['marketed']} ».")
+    if m["rx"]:
+        out += _t(lang, f" Prescription et délivrance : {' ; '.join(m['rx'][:3])}.", f" Prescription and supply: « {' ; '.join(m['rx'][:3])} ».")
+    pack = next((p for p in m["packs"] if p["rate"]), None)
+    if pack:
+        price = _t(lang, f", prix {pack['price']} €", f", price €{pack['price']}") if pack["price"] else ""
+        out += _t(lang, f" Remboursement : {pack['rate']}{price} ({pack['label']}).", f" Reimbursement: {pack['rate']}{price} ({pack['label']}).")
+    return out + ask
 
 
 def _energy(w: dict, lang: str) -> str:

@@ -1,0 +1,53 @@
+69103878	A.D.N. BOIRON, degré de dilution compris entre 4CH et 30CH ou entre 8DH et 60DH	 comprimé et solution(s) et granules et poudre et pommade	cutanée;orale;sublinguale	Autorisation active	Enreg homéo (Proc. Nat.)	Commercialisée	14/10/2021			 BOIRON	Non
+65329132	ABECMA 260 - 500 x 1 000 000 cellules, dispersion pour perfusion	dispersion pour perfusion	intraveineuse	Autorisation active	Procédure centralisée	Commercialisée	18/08/2021		EU/1/21/1539	 BRISTOL-MYERS SQUIBB PHARMA (IRLANDE)	Oui
+62004984	ADAKVEO 10 mg/mL, solution à diluer pour perfusion	solution à diluer pour perfusion	intraveineuse	Autorisation retirée	Procédure centralisée	Non commercialisée	28/10/2020	Alerte	EU/1/20/1476	 NOVARTIS EUROPHARM (IRLANDE)	Oui
+68634000	ADVIL 200 mg, comprimé enrobé	comprimé enrobé	orale	Autorisation active	Procédure nationale	Commercialisée	29/05/1987			 HALEON FRANCE	Non
+63646874	ADVIL 400 mg, comprimé enrobé	comprimé enrobé	orale	Autorisation active	Procédure nationale	Commercialisée	11/06/2003			 HALEON FRANCE	Non
+61634827	AMOXICILLINE ACIDE CLAVULANIQUE SANDOZ 100 mg/12,5 mg par mL ENFANTS, poudre pour suspension buvable en flacon (rapport amoxicilline/acide clavulanique : 8/1)	poudre pour suspension buvable	orale	Autorisation active	Procédure de reconnaissance mutuelle	Commercialisée	21/05/2002			 SANDOZ	Non
+67222296	AMOXICILLINE ACIDE CLAVULANIQUE SANDOZ 100 mg/12,5 mg par mL NOURRISSONS, poudre pour suspension buvable en flacon (rapport amoxicilline/acide clavulanique : 8/1)	poudre pour suspension buvable	orale	Autorisation active	Procédure nationale	Commercialisée	21/05/2002			 SANDOZ	Non
+69166540	AMOXICILLINE ARROW LAB 1 g, comprimé dispersible sécable	comprimé dispersible sécable	orale	Autorisation active	Procédure décentralisée	Commercialisée	09/02/2018			 ARROW GENERIQUES	Non
+69256767	AMOXICILLINE/ACIDE CLAVULANIQUE ARROW 500 mg/62,5 mg, comprimé pelliculé (rapport amoxicilline/acide clavulanique : 8/1)	comprimé pelliculé	orale	Autorisation active	Procédure nationale	Commercialisée	22/09/2004			 ARROW GENERIQUES	Non
+65247087	AMOXICILLINE/ACIDE CLAVULANIQUE BIOGARAN 1 g/125 mg, poudre pour suspension buvable en sachet-dose (rapport amoxicilline/acide clavulanique : 8/1)	poudre pour suspension buvable	orale	Autorisation active	Procédure nationale	Commercialisée	19/01/2000			 GLAXOSMITHKLINE	Non
+68204269	AMOXICILLINE/ACIDE CLAVULANIQUE BIOGARAN 100 mg/12,50 mg par ml ENFANTS, poudre pour suspension buvable en flacon (rapport amoxicilline/acide clavulanique : 8/1)	poudre pour suspension buvable	orale	Autorisation active	Procédure nationale	Commercialisée	19/01/2000			 GLAXOSMITHKLINE	Non
+64539416	CLAMOXYL 1 g, comprimé dispersible	comprimé dispersible	orale	Autorisation active	Procédure de reconnaissance mutuelle	Commercialisée	23/02/1988			 GLAXOSMITHKLINE	Non
+63066063	CLOMIPRAMINE VIATRIS 75 mg, comprimé pelliculé sécable	comprimé pelliculé sécable	orale	Autorisation active	Procédure nationale	Commercialisée	16/12/1999			 VIATRIS SANTE	Non
+60904643	CODOLIPRANE 500 mg/30 mg, comprimé	comprimé	orale	Autorisation active	Procédure nationale	Commercialisée	10/05/2013			 OPELLA HEALTHCARE FRANCE	Non
+62351650	CODOLIPRANE 500 mg/30 mg, comprimé effervescent sécable	comprimé effervescent(e) sécable	orale	Autorisation abrogée	Procédure nationale	Non commercialisée	07/11/2008	Warning disponibilité		 OPELLA HEALTHCARE FRANCE	Non
+62049552	CODOLIPRANE 500 mg/30 mg, gélule	gélule	orale	Autorisation active	Procédure nationale	Commercialisée	23/01/2017			 OPELLA HEALTHCARE FRANCE	Non
+64406362	CODOLIPRANE ADULTES 400 mg/20 mg, comprimé sécable	comprimé sécable	orale	Autorisation active	Procédure nationale	Commercialisée	06/12/1983			 OPELLA HEALTHCARE FRANCE	Non
+64793681	DOLIPRANE 100 mg, poudre pour solution buvable en sachet-dose	poudre pour solution buvable	orale	Autorisation abrogée	Procédure nationale	Non commercialisée	09/02/1999	Warning disponibilité		 OPELLA HEALTHCARE FRANCE	Non
+66057393	DOLIPRANE 100 mg, suppositoire sécable	suppositoire sécable	rectale	Autorisation active	Procédure nationale	Commercialisée	17/08/1998			 OPELLA HEALTHCARE FRANCE	Non
+60234100	DOLIPRANE 1000 mg, comprimé	comprimé	orale	Autorisation active	Procédure nationale	Commercialisée	09/07/2002			 OPELLA HEALTHCARE FRANCE	Non
+66567738	DOLIPRANE 1000 mg, comprimé effervescent sécable	comprimé effervescent(e) sécable	orale	Autorisation active	Procédure nationale	Commercialisée	16/12/1999			 OPELLA HEALTHCARE FRANCE	Non
+69309629	DOLIPRANE 1000 mg, gélule	gélule	orale	Autorisation active	Procédure nationale	Commercialisée	25/02/2011			 OPELLA HEALTHCARE FRANCE	Non
+61681702	DOLIPRANE 1000 mg, poudre pour solution buvable en sachet-dose	poudre pour solution buvable	orale	Autorisation active	Procédure nationale	Commercialisée	26/08/2003			 OPELLA HEALTHCARE FRANCE	Non
+65103838	DOLIPRANE 150 mg, poudre pour solution buvable en sachet-dose	poudre pour solution buvable	orale	Autorisation active	Procédure nationale	Non commercialisée	09/02/1999	Warning disponibilité		 OPELLA HEALTHCARE FRANCE	Non
+60310861	DOLIPRANE 150 mg, suppositoire	suppositoire	rectale	Autorisation active	Procédure nationale	Commercialisée	17/08/1998			 OPELLA HEALTHCARE FRANCE	Non
+66477582	DOLIPRANE 2,4 POUR CENT, suspension buvable	suspension buvable	orale	Autorisation active	Procédure nationale	Commercialisée	24/02/1998			 OPELLA HEALTHCARE FRANCE	Non
+68794211	DOLIPRANE 200 mg, poudre pour solution buvable en sachet-dose	poudre pour solution buvable	orale	Autorisation active	Procédure nationale	Commercialisée	09/02/1999			 OPELLA HEALTHCARE FRANCE	Non
+64361369	DOLIPRANE 200 mg, suppositoire	suppositoire	rectale	Autorisation active	Procédure nationale	Commercialisée	17/08/1998			 OPELLA HEALTHCARE FRANCE	Non
+69002078	DOLIPRANE 300 mg, poudre pour solution buvable en sachet-dose	poudre pour solution buvable	orale	Autorisation active	Procédure nationale	Commercialisée	09/02/1999			 OPELLA HEALTHCARE FRANCE	Non
+67210479	DOLIPRANE 300 mg, suppositoire	suppositoire	rectale	Autorisation active	Procédure nationale	Commercialisée	17/08/1998			 OPELLA HEALTHCARE FRANCE	Non
+63368332	DOLIPRANE 500 mg, comprimé	comprimé	orale	Autorisation active	Procédure nationale	Commercialisée	26/04/1996			 OPELLA HEALTHCARE FRANCE	Non
+65196753	DOLIPRANE 500 mg, comprimé effervescent	comprimé effervescent(e)	orale	Autorisation active	Procédure nationale	Non commercialisée	01/12/1986	Warning disponibilité		 OPELLA HEALTHCARE FRANCE	Non
+67119691	DOLIPRANE 500 mg, gélule	gélule	orale	Autorisation active	Procédure nationale	Commercialisée	14/11/1997			 OPELLA HEALTHCARE FRANCE	Non
+66731536	DOLIPRANE 500 mg, poudre pour solution buvable en sachet-dose	poudre pour solution buvable	orale	Autorisation active	Procédure nationale	Commercialisée	04/02/1980			 OPELLA HEALTHCARE FRANCE	Non
+67488731	DOLIPRANE ADULTES 1000 mg, suppositoire	suppositoire	rectale	Autorisation active	Procédure nationale	Commercialisée	19/02/1988			 OPELLA HEALTHCARE FRANCE	Non
+65143010	LEVOTHYROX 50 microgrammes, comprimé sécable	comprimé sécable	orale	Autorisation active	Procédure nationale	Commercialisée	02/06/1980			 MERCK SANTE	Non
+65766192	OZEMPIC 0,25 mg, solution injectable en stylo prérempli	solution injectable	sous-cutanée	Autorisation active	Procédure centralisée	Commercialisée	08/02/2018		EU/1/17/1251	 NOVO NORDISK (DANEMARK)	Non
+61400703	OZEMPIC 0,5 mg, solution injectable en stylo prérempli	solution injectable	sous-cutanée	Autorisation active	Procédure centralisée	Commercialisée	08/02/2018		EU/1/17/1251	 NOVO NORDISK (DANEMARK)	Non
+63210923	OZEMPIC 1 mg, solution injectable en stylo prérempli	solution injectable	sous-cutanée	Autorisation active	Procédure centralisée	Commercialisée	08/02/2018		EU/1/17/1251	 NOVO NORDISK (DANEMARK)	Non
+69767594	PARACETAMOL ARROW 1 g, comprimé	comprimé	orale	Autorisation active	Procédure nationale	Commercialisée	10/03/2004			 ARROW GENERIQUES	Non
+66280930	PARACETAMOL ARROW 1 g, comprimé effervescent sécable	comprimé effervescent(e) sécable	orale	Autorisation abrogée	Procédure nationale	Non commercialisée	24/11/2003	Warning disponibilité		 ARROW GENERIQUES	Non
+67217826	PARACETAMOL BIOGARAN 1000 mg, comprimé effervescent sécable	comprimé effervescent(e) sécable	orale	Autorisation active	Procédure nationale	Commercialisée	26/09/2002			 BIOGARAN	Non
+60557071	PARACETAMOL BIOGARAN CONSEIL 1000 mg, comprimé	comprimé	orale	Autorisation active	Procédure nationale	Commercialisée	15/03/2023			 BIOGARAN	Non
+61227030	SKENAN L.P. 10 mg, microgranules à libération prolongée en gélule	microgranule à libération prolongée en gélule	orale	Autorisation active	Procédure nationale	Commercialisée	28/08/1990			 ETHYPHARM	Non
+68573960	SKENAN L.P. 100 mg, microgranules à libération prolongée en gélule	microgranule à libération prolongée en gélule	orale	Autorisation active	Procédure nationale	Commercialisée	28/08/1990			 ETHYPHARM	Non
+60696651	SKENAN L.P. 200 mg, microgranules à libération prolongée en gélule	microgranule à libération prolongée en gélule	orale	Autorisation active	Procédure nationale	Commercialisée	11/03/1996			 ETHYPHARM	Non
+69666321	SKENAN L.P. 30 mg, microgranules à libération prolongée en gélule	microgranule à libération prolongée en gélule	orale	Autorisation active	Procédure nationale	Commercialisée	28/08/1990			 ETHYPHARM	Non
+63175461	SKENAN L.P. 60 mg, microgranules à libération prolongée en gélule	microgranule à libération prolongée en gélule	orale	Autorisation active	Procédure nationale	Commercialisée	28/08/1990			 ETHYPHARM	Non
+64970338	SPASFON LYOC 160 mg, lyophilisat oral	lyophilisat	orale;sublinguale	Autorisation active	Procédure nationale	Commercialisée	29/04/2011			 TEVA SANTE	Non
+62944693	SPASFON LYOC 80 mg, lyophilisat oral	lyophilisat	orale;sublinguale	Autorisation active	Procédure nationale	Commercialisée	18/02/1992			 TEVA SANTE	Non
+68081368	SPASFON, comprimé enrobé	comprimé enrobé	orale	Autorisation active	Procédure nationale	Commercialisée	01/12/1993			 TEVA SANTE	Non
+62998997	SPASFON, solution injectable en ampoule	solution injectable	intramusculaire;intraveineuse	Autorisation active	Procédure nationale	Commercialisée	01/12/1993			 TEVA SANTE	Non
+65923640	SPASFON, suppositoire	suppositoire	rectale	Autorisation active	Procédure nationale	Commercialisée	01/12/1993			 ACINO (ALLEMAGNE)	Non

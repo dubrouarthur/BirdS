@@ -57,7 +57,8 @@ NOW = datetime(2026, 11, 23, 10, 0, tzinfo=ZoneInfo("Europe/Paris"))
 NATIVE = {"get_weather", "find_places", "find_company", "convert_currency", "work_calendar", "lookup_entity",
           "get_statistics", "find_tenders", "find_papers", "find_commune", "get_quote", "plot_function",
           "route_travel", "check_identifier", "water_quality", "get_brief", "about_bird", "draw_scene",
-          "energy_now", "find_demarche", "find_recipe", "air_quality", "natural_risks"}
+          "energy_now", "find_demarche", "find_recipe", "air_quality", "natural_risks", "energy_label",
+          "find_medicine"}
 
 # ---------------------------------------------------------------- slot lists
 TOWNS_FR = [
@@ -1593,6 +1594,68 @@ def risks(rng):
         yield tid, "en" if tid.startswith("rkne") else "fr", t, None, _lab([], web=False)
 
 
+# ---------------------------------------------------------------- energy labels of a place (family "dpe")
+# templates worded apart from scripts/bench_dpe.py (the evaluation set). The negatives are the look-alikes: one
+# dwelling (never looked up), the diagnostic as a service, the law, an appliance, a file for Bird Runner
+DP_FR = [("dp1", "comment se répartissent les DPE à {t} ?"), ("dp2", "proportion de passoires thermiques à {t}"),
+         ("dp3", "les logements de {t} sont-ils plutôt classés C, D ou E ?"), ("dp4", "étiquettes énergie des logements à {t}"),
+         ("dp5", "part des logements F et G à {t}"), ("dp6", "diagnostics de performance énergétique à {t} : quelle répartition ?")]  # fmt: skip
+DP_EN = [("dpe1", "energy label breakdown for homes in {t}"), ("dpe2", "share of energy sieves in {t}"),
+         ("dpe3", "how are EPC labels spread in {t}?")]  # fmt: skip
+DP_CODES = ["33000", "69003", "13008", "44000", "67000", "31400", "35000", "59800"]
+DP_NEG = [("dpn1", "quel est le DPE du 8 rue Victor Hugo à Lyon ?"), ("dpn2", "mon DPE est classé E, que faire ?"),
+          ("dpn3", "tarif d'un diagnostic de performance énergétique"), ("dpn4", "explique la méthode de calcul du DPE"),
+          ("dpn5", "étiquette énergie d'un congélateur"), ("dpn6", "peut-on encore louer un logement classé G ?"),
+          ("dpn7", "fais un graphique à partir de ce fichier de DPE"), ("dpne1", "what does an EPC rating mean?"),
+          ("dpne2", "energy rating of my flat at 4 King Street")]  # fmt: skip
+
+
+def dpe(rng):
+    for t in TOWNS_FR:
+        tid, tpl = rng.choice(DP_FR)
+        m = _m("energy_label", place=t)
+        yield tid, "fr", tpl.format(t=t), None, _lab([m], native=m)
+        if rng.random() < 0.4:
+            tid, tpl = rng.choice(DP_EN)
+            yield tid, "en", tpl.format(t=t), None, _lab([m], native=m)
+    for code in DP_CODES:
+        m = _m("energy_label", place=code)
+        yield "dp7", "fr", f"étiquettes énergie des logements dans le {code}", None, _lab([m], native=m)
+    for tid, t in DP_NEG:
+        yield tid, "en" if tid.startswith("dpne") else "fr", t, None, _lab([], web=False)
+
+
+# ---------------------------------------------------------------- a named medicine's reference card (family "medicine")
+# templates worded apart from scripts/bench_medicine.py (the evaluation set). The negatives matter most: advice (what
+# to take, a dose, an interaction, a symptom) never gets a card, whatever the model reads in it
+MD_NAMES = ["Doliprane 500 mg", "Doliprane 1000 mg", "Dafalgan 1 g", "Efferalgan 500 mg", "Advil 400 mg", "Spasfon",
+            "Clamoxyl 500 mg", "Levothyrox 75 microgrammes", "Kardégic 75 mg", "Ventoline", "Smecta", "Gaviscon",
+            "Ozempic 0,5 mg", "amoxicilline 500 mg", "ibuprofène 200 mg", "Skenan LP 30 mg"]  # fmt: skip
+MD_FR = [("md1", "{n} : est-ce remboursé ?"), ("md2", "quelle est la substance active du médicament {n} ?"),
+         ("md3", "le médicament {n} est-il délivré sans ordonnance ?"), ("md4", "fiche officielle du médicament {n}"),
+         ("md5", "qui est le titulaire du médicament {n} ?"), ("md6", "le médicament {n} a-t-il un générique ?"),
+         ("md7", "SMR et ASMR du médicament {n}")]  # fmt: skip
+MD_EN = [("mde1", "is the medicine {n} reimbursed in France?"), ("mde2", "active substance of the medicine {n}"),
+         ("mde3", "does the medicine {n} need a prescription in France?")]  # fmt: skip
+MD_NEG = [("mdn1", "que prendre pour un mal de gorge ?"), ("mdn2", "quelle dose de paracétamol pour un enfant de 6 ans ?"),
+          ("mdn3", "quel sirop contre la toux sèche ?"), ("mdn4", "j'ai mal au ventre, quel médicament prendre ?"),
+          ("mdn5", "explique la différence entre un princeps et un générique"), ("mdn6", "rédige une note sur le prix des médicaments"),
+          ("mdn7", "quel antibiotique pour une angine ?"), ("mdn8", "médicament contre les puces pour mon chat"),
+          ("mdne1", "what can I take for a sore throat?"), ("mdne2", "which medicine is best for a cold?"),
+          ("mdne3", "how do generic medicines work?")]  # fmt: skip
+
+
+def medicine(rng):
+    for n in MD_NAMES:
+        m = _m("find_medicine", name=n)
+        for tid, tpl in rng.sample(MD_FR, 3):
+            yield tid, "fr", tpl.format(n=n), None, _lab([m], native=m)
+        tid, tpl = rng.choice(MD_EN)
+        yield tid, "en", tpl.format(n=n), None, _lab([m], native=m)
+    for tid, t in MD_NEG:
+        yield tid, "en" if tid.startswith("mdne") else "fr", t, None, _lab([], web=False)
+
+
 # ---------------------------------------------------------------- the electricity mix now (family "energy")
 # templates worded apart from scripts/bench_energy.py (the evaluation set): the grid's mix now, the greener hours,
 # a heavy use to place in time; ``{w}`` is the window's words (``when`` follows them). The negatives are the
@@ -2206,6 +2269,8 @@ FAMILIES = (
     water,
     air,
     risks,
+    dpe,
+    medicine,
     energy,
     demarches,
     recipes,
@@ -2270,7 +2335,7 @@ def check(text: str, history, label: dict) -> bool:
         if m["tool"] == "event" and when.event_ask(text, NOW, detect_lang(text)) is None:
             return False
         if catalog.BY_NAME[m["tool"]].family in ("opendata", "finance", "plot", "identifier", "water", "brief", "about", "draw",
-                                                    "energy", "demarches", "recipes", "air", "risks") and R.veto_reason(R.Call(m["tool"], args),
+                                                    "energy", "demarches", "recipes", "air", "risks", "dpe", "medicine") and R.veto_reason(R.Call(m["tool"], args),
                                                                                         text):  # fmt: skip
             return False  # a label the harness would refuse is never taught
     return True
@@ -2310,7 +2375,7 @@ def native_record(text, lang, history, label, rid: str) -> dict | None:
 FAMILY_SHARE = {"weather": 0.09, "places": 0.10, "places_nocentre": 0.01, "company": 0.05, "fx": 0.08, "clock_items": 0.07, "events": 0.05,
                 "charts": 0.04, "images": 0.04, "office": 0.06, "followups": 0.06, "cards": 0.05,
                 "opendata": 0.09, "finance": 0.05, "plot": 0.04, "routes": 0.05,
-                "identifiers": 0.04, "water": 0.03, "air": 0.03, "risks": 0.03, "energy": 0.02, "demarches": 0.03, "recipes": 0.03, "briefs": 0.03, "about": 0.01, "draw": 0.03,
+                "identifiers": 0.04, "water": 0.03, "air": 0.03, "risks": 0.03, "dpe": 0.02, "medicine": 0.02, "energy": 0.02, "demarches": 0.03, "recipes": 0.03, "briefs": 0.03, "about": 0.01, "draw": 0.03,
                 "entity_define": 0.01, "clarify": 0.02,
                 "multi": 0.02}  # fmt: skip
 

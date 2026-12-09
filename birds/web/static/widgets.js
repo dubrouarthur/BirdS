@@ -28,6 +28,8 @@ import { LEDGER_RENDER, ledgerAsks, ledgerText } from "./ledger.js"; // « Mes c
 import { ENERGY_RENDER, energyAsks, energyText } from "./energy.js"; // the electricity mix now (energy_now)
 import { AIR_RENDER, airAsks, airText } from "./air.js"; // the air and the pollens at a place (air_quality)
 import { RISKS_RENDER, risksAsks, risksText } from "./risks.js"; // known risks of a French place (natural_risks)
+import { DPE_RENDER, dpeAsks, dpeText } from "./dpe.js"; // energy labels of a commune or postcode (energy_label)
+import { MEDICINE_RENDER, medicineAsks, medicineText } from "./medicine.js"; // a medicine's official record (find_medicine)
 import { DEMARCHE_RENDER, demarcheText } from "./demarche.js"; // Service-Public fiches: the « Fiche démarche » card
 import { RECIPE_RENDER, recipeText } from "./recipe.js"; // recipes: the « Fiche recette » card (find_recipe)
 import { BRIEF_RENDER, briefAsks, briefText, useBriefIcons } from "./brief.js"; // the morning brief card
@@ -2577,6 +2579,10 @@ export function widgetAsks(w) {
       return plain(airAsks(w));
     case "risks":
       return plain(risksAsks(w));
+    case "dpe":
+      return plain(dpeAsks(w));
+    case "medicine":
+      return plain(medicineAsks(w));
     case "recipe": // the recipe's next asks (tools/opendata/recipe.py asks): more people, vegetarian, shopping list
       return plain(w.asks);
     case "demarche": // the fiche's own next asks (tools/opendata/demarches.py asks): another situation, a delay, a question
@@ -2672,6 +2678,8 @@ const RENDER = {
   ...ENERGY_RENDER, // the electricity mix now (energy.js)
   ...AIR_RENDER, // the air and the pollens (air.js)
   ...RISKS_RENDER, // known risks of a French place (risks.js)
+  ...DPE_RENDER, // energy labels of a commune or postcode (dpe.js)
+  ...MEDICINE_RENDER, // a medicine's official record (medicine.js)
   ...DEMARCHE_RENDER, // Service-Public fiches (demarche.js)
   ...RECIPE_RENDER, // recipes read from a page's schema.org/Recipe (recipe.js)
   ...BRIEF_RENDER, // the morning brief (brief.js)
@@ -2796,6 +2804,10 @@ export function widgetsText(turn, markdown = false) {
       out.push(airText(w, markdown)); // the air and the pollens (air.js)
     } else if (w.type === "risks") {
       out.push(risksText(w, markdown)); // known risks of a French place (risks.js)
+    } else if (w.type === "dpe") {
+      out.push(dpeText(w, markdown)); // energy labels of a commune or postcode (dpe.js)
+    } else if (w.type === "medicine") {
+      out.push(medicineText(w, markdown)); // a medicine's official record (medicine.js)
     } else if (w.type === "demarche") {
       out.push(demarcheText(w, markdown)); // Service-Public fiches (demarche.js)
     } else if (w.type === "recipe") {
