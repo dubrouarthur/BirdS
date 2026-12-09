@@ -7,10 +7,12 @@ from .air import air_quality
 from .calendar import work_calendar
 from .commune import find_commune
 from .demarches import find_demarche
+from .dpe import energy_label
 from .energy import energy_now
 from .entity import lookup_entity
 from .finance import get_quote
 from .identifier import check_identifier
+from .medicine import find_medicine
 from .papers import find_papers
 from .plot import plot_function
 from .risks import natural_risks
@@ -36,6 +38,8 @@ OPENDATA_TOOLS = {
     "about_bird": about_bird,  # Bird's own company facts (the press kit): local, no network
     "air_quality": air_quality,  # the air and the pollens at a place (Open-Meteo, CAMS forecasts)
     "natural_risks": natural_risks,  # known risks at a French address or commune (Géorisques)
+    "energy_label": energy_label,  # energy labels (DPE) of a commune or postcode, aggregates only (ADEME)
+    "find_medicine": find_medicine,  # a medicine's official record (public medicines database): the local index
 }
 from .brief import get_brief  # noqa: E402  (the morning brief: the tools above, cut to one card)
 

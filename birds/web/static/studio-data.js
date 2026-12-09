@@ -25,11 +25,11 @@ export const TOOL_GROUPS = [
   { key: "files", tools: ["read_file", "make_document", "make_slides", "make_sheet"] },
   { key: "mail", tools: ["draft_email"] },
   { key: "charts", tools: ["make_chart", "plot_function", "draw_scene"] },
-  { key: "places", tools: ["find_places", "get_weather", "route_travel", "find_commune", "water_quality", "get_brief", "air_quality", "natural_risks"] },
+  { key: "places", tools: ["find_places", "get_weather", "route_travel", "find_commune", "water_quality", "get_brief", "air_quality", "natural_risks", "energy_label"] },
   {
     key: "data",
     tools: ["find_company", "lookup_entity", "convert_currency", "get_quote", "get_statistics", "work_calendar",
-      "find_tenders", "find_papers", "check_identifier", "energy_now", "find_demarche"],
+      "find_tenders", "find_papers", "check_identifier", "energy_now", "find_demarche", "find_medicine"],
   },
 ];
 export const DEFAULT_TOOLS = ["web_search", "read_page", "read_file", "make_chart"];

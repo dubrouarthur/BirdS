@@ -54,6 +54,7 @@ TOOL_ARGS = {
     "energy_now": ("when",),
     "air_quality": ("place",),
     "natural_risks": ("place",),
+    "energy_label": ("place",),  # find_medicine: never observed (a health lookup)
     "route_travel": ("from", "to", "mode"),
     "get_quote": ("symbols", "range"),
     "about_bird": ("about",),

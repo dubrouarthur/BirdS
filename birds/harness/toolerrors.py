@@ -43,6 +43,8 @@ WHAT: dict[str, tuple[str, str]] = {
     "energy_now": ("Les données éCO2mix de RTE", "RTE's éCO2mix data"),
     "air_quality": ("La qualité de l'air (Open-Meteo)", "The air-quality data (Open-Meteo)"),
     "natural_risks": ("Géorisques", "Géorisques"),
+    "energy_label": ("Les données DPE de l'ADEME", "ADEME's DPE data"),
+    "find_medicine": ("La base de données publique des médicaments", "The public medicines database"),
     "read_page": ("La page demandée", "The requested page"),
     "find_recipe": ("La recherche de recettes", "The recipe search"),
     # Bird Runner (birds/harness/runner.py): only its own failures (RUNNER_SAID), never what a program printed

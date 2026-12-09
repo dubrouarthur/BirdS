@@ -21,6 +21,8 @@ réseau.
 | **Énergie maintenant** (« L'heure verte ») : intensité carbone du mix électrique national, verdict par rapport à la semaine, mix par source, 24 h mesurées puis estimées, créneau plus vert estimé | `energy_now` (famille `energy`) | « l'électricité est-elle verte en ce moment ? », « quand lancer ma machine ce soir ? », « is the French grid green right now? » | RTE éCO2mix, données nationales temps réel (ODRÉ, jeu `eco2mix-national-tr`) | Licence Ouverte 2.0 |
 | **Qualité de l'air et pollens** : indice européen dit en mots, polluant dominant, PM2,5, PM10, NO₂, O₃, 24 prochaines heures, 4 jours, pollens (Europe) | `air_quality` (famille `air`) | « qualité de l'air à Lyon », « pollens à Nantes cette semaine », « air quality in Berlin today » | Open-Meteo Air Quality API (prévisions CAMS, Copernicus) ; géocodeur de Bird | CC BY 4.0 (attribution Open-Meteo.com et CAMS affichée) ; voir la réserve sur l'usage commercial plus bas |
 | **Risques naturels et technologiques** d'une adresse ou d'une commune française : chaque risque et son statut dans les mots de Géorisques, à l'adresse et dans la commune, lien vers le rapport officiel | `natural_risks` (famille `risks`) | « risques naturels au 20 avenue de Ségur 75007 Paris », « risque d'inondation à Marseille », « flood risk in Nice » | Géorisques (ministère de la Transition écologique, BRGM) ; geo.api.gouv.fr ; Base Adresse Nationale | Licence Ouverte 2.0 |
+| **Étiquettes énergie (DPE)** d'une commune ou d'un code postal : répartition des diagnostics de A à G, part des passoires (F et G), consommation et émissions médianes, période couverte ; jamais un logement, rien sous 30 diagnostics | `energy_label` (famille `dpe`) | « répartition des étiquettes énergie dans le 75011 », « combien de passoires thermiques à Lille ? », « energy labels in Roubaix » | ADEME, « DPE Logements existants (depuis juillet 2021) » (data.ademe.fr, API data-fair) ; géocodeur de Bird pour une commune | Licence Ouverte 2.0 |
+| **Médicament** : fiche officielle de référence d'un médicament nommé (forme, substances actives et dosages, titulaire, statut, prescription, présentations avec remboursement et prix, groupe générique, avis SMR / ASMR de la HAS dans ses mots, informations de sécurité, lien vers la fiche officielle) ; jamais un conseil | `find_medicine` (famille `medicine`) | « le Doliprane 1000 mg est-il remboursé ? », « fiche du médicament Spasfon », « is Clamoxyl 1 g prescription-only? » | Base de données publique des médicaments (ANSM, HAS, UNCAM), index local importé | Licence Ouverte (source et date de mise à jour affichées) |
 
 Chaque fiche : clair et sombre, 360 px et bureau, structure accessible (titres, `dl`, tableaux avec en-têtes, listes
 ordonnées, textes alternatifs, contrastes du thème), ligne « Données : source · licence » avec les deux liens, et
@@ -368,6 +370,113 @@ routeur avec le vrai modèle (aucune mesure réelle ni fine-tuning ici ; banc `r
 Mesure avant / après des deux outils (09/12/2026, `scripts/trigger_bench.py`) : 20 724/20 724 → 24 165/24 165, toutes
 les lignes à 0 manqué et 0 faux. Tests : `tests/test_air.py`, `tests/test_risks.py`, `tests/js/air.test.mjs`,
 `tests/js/risks.test.mjs`. Captures regardées (démo, 360 px sombre et 1 280 px clair, français et anglais) : pas de
+défilement horizontal, aucun tiers contacté, aucune erreur CSP.
+
+## Étiquettes énergie des logements (09/12/2026) : `energy_label`, ADEME
+
+« Répartition des étiquettes énergie dans le 75011 », « combien de passoires thermiques à Lille ? », « energy labels in
+Roubaix » : la répartition des diagnostics de performance énergétique (DPE) d'une **commune** ou d'un **code postal**
+sur les étiquettes A à G. Source : le jeu « DPE Logements existants (depuis juillet 2021) » de l'ADEME
+(`https://data.ademe.fr/datasets/dpe03existant`, identifiant `meg-83tjwtg8dyz4vv7h1dqe`, 16 140 637 lignes, mis à jour
+le 02/12/2026, **Licence Ouverte 2.0**), lu par son API data-fair
+(`https://data.ademe.fr/data-fair/api/v1/datasets/dpe03existant/`), sans clé. Faits établis par appels réels le
+09/12/2026 : `values_agg?field=etiquette_dpe&size=0&agg_size=10&code_insee_ban_eq=59512` rend le nombre de diagnostics
+par étiquette ; `simple_metrics_agg?fields=conso_5_usages_par_m2_ep,emission_ges_5_usages_par_m2,date_etablissement_dpe`
+`&metrics=min,max,percentiles` rend les médianes (approchées : elles varient d'un appel à l'autre, d'où des entiers) et
+la période ; filtres `code_insee_ban_eq`, `code_insee_ban_in`, `code_postal_ban_eq` ; un code inconnu rend
+`{"total":0,"aggs":[]}` ; `Cache-Control: max-age=300` ; limites anonymes de la documentation de l'API : 600 requêtes
+par minute et 20 s de calcul cumulé par minute, 429 au-delà. Les autres jeux (logements neufs, tertiaire, DPE d'avant
+juillet 2021) ne sont pas lus.
+
+**Vie privée : des agrégats seulement.** Le jeu contient des adresses ; Bird ne lit jamais une ligne (`/lines`), ne
+filtre jamais sur une adresse et n'envoie que deux requêtes d'agrégat (trois pour un code postal : les noms de ses
+communes viennent de l'agrégat `nom_commune_ban`, sans géocodeur). Une adresse ou un numéro de DPE dans la demande est
+refusé avant toute requête (outil, analyseur et veto). **Seuil : sous 30 diagnostics** (`MIN_TOTAL`), la fiche n'affiche
+ni répartition, ni médiane, ni même le nombre, et les médianes ne sont pas demandées. Paris, Lyon et Marseille sont
+interrogées par leurs arrondissements (le code 75056 seul ne contient que 419 lignes, les codes 75101 à 75120 en
+contiennent 874 032).
+
+La fiche : le lieu (et les communes d'un code postal), le nombre de diagnostics et la période, quatre repères
+(étiquette la plus fréquente, part et nombre de passoires F et G, consommation médiane en kWh/m²/an d'énergie primaire,
+émissions médianes en kg CO₂/m²/an), une barre par étiquette avec **sa lettre, sa part et son nombre en texte** (les
+sept couleurs officielles de l'étiquette ne font qu'appuyer ; phrase complète pour les lecteurs d'écran), la réserve
+(« Seuls les logements diagnostiqués depuis juillet 2021 sont comptés : ce n'est pas tout le parc, et un logement
+diagnostiqué deux fois compte deux fois. Bird n'affiche jamais le DPE d'une adresse. »), « Copier le résultat », 2
+demandes suivantes, source et licence en lien. Il n'existe pas de « DPE moyen » : la fiche et le texte de l'outil
+donnent l'étiquette la plus fréquente et des médianes.
+
+Le modèle décide (`energy_label` au catalogue, famille `dpe`, argument `place` ancré dans les mots de la personne) ;
+`birds/harness/dpe_intents.py` préremplit les demandes claires et nomme les quasi-pièges : un logement précis (adresse,
+« mon DPE », numéro de DPE), le diagnostic comme prestation (prix, diagnostiqueur, validité), la loi et les travaux,
+l'étiquette d'un appareil, les définitions, la rédaction, un autre pays, et les fichiers à analyser (« analyse ce CSV
+de DPE » revient aux outils d'analyse ou à Bird Runner, jamais à cette fiche). Banc : `dpe` 49/49, `dpe_veto` 52/52,
+`dpe_cross` 1 703/1 703.
+
+Vérifié : l'API en direct le 09/12/2026 (réponses réelles dans `tests/fixtures/ademe_dpe_*.json` : Roubaix, Lille,
+Paris par arrondissements, 75011, 48000, une commune de 3 diagnostics, une de 33, un code inconnu), la démo
+(`birds/web/demo_data/dpe.json` : Roubaix et 75011). **Non vérifié** : geo.api.gouv.fr en direct (injoignable ici : la
+commune est trouvée avec la réponse enregistrée de Roubaix ; le chemin par code postal ne l'utilise pas), l'outil en
+direct à travers le garde d'egress de Bird (le proxy de la session refuse les connexions épinglées par IP ; les
+mêmes URL ont été appelées avec curl), et le routeur avec le vrai modèle (aucune mesure réelle ni fine-tuning ici).
+
+## Médicaments : fiche officielle de référence (09/12/2026) : `find_medicine`, base de données publique des médicaments
+
+« Le Doliprane 1000 mg est-il remboursé ? », « fiche du médicament Spasfon », « is Clamoxyl 1 g prescription-only? » :
+la fiche de référence d'un médicament **nommé**, lue dans la base de données publique des médicaments
+(`https://base-donnees-publique.medicaments.gouv.fr/`, ANSM, HAS, UNCAM). Faits établis le 09/12/2026 : le site n'a pas
+d'API (`/api` répond 404) ; `robots.txt` autorise tout ; la page `/telechargement` publie onze fichiers texte tabulés
+sans en-tête (`CIS_bdpm.txt` 12 colonnes et 15 884 spécialités, `CIS_CIP_bdpm.txt` présentations, prix et taux,
+`CIS_COMPO_bdpm.txt` compositions, `CIS_CPD_bdpm.txt` conditions de prescription, `CIS_GENER_bdpm.txt` groupes
+génériques, `CIS_HAS_SMR_bdpm.txt` et `CIS_HAS_ASMR_bdpm.txt` avis, `HAS_LiensPageCT_bdpm.txt` liens des avis,
+`CIS_InfoImportantes.txt` informations de sécurité, `CIS_CIP_Dispo_Spec.txt` ruptures et tensions, `CIS_MITM.txt`),
+aux **encodages mélangés** (UTF-8 pour certains, Windows-1252 pour d'autres) ; la base est mise à jour chaque mois (la
+page dit « Dernière mise à jour le 30/11/2026 ») ; chaque spécialité a sa page `/medicament/<CIS>/extrait`.
+
+**Licence.** « Licence Ouverte », avec les conditions écrites sur la page de téléchargement : ne pas altérer les
+données ni en dénaturer le sens, mentionner la source **et sa date de mise à jour**, ne pas laisser croire que l'ANSM,
+la HAS ou l'UNCAM cautionnent la réutilisation, tenir les données à jour. Ce que Bird en fait : la source et la licence
+sont en lien sur chaque fiche avec « base mise à jour le … · importée le … » ; les libellés (forme, statut, conditions
+de prescription, avis de la HAS) sont affichés **dans les mots de la source**, en français quelle que soit la langue de
+l'interface (`lang="fr"`), jamais réécrits ; un avis trop long est coupé par « … » et renvoie à l'avis complet ; un
+import de plus de 45 jours est signalé sur la fiche (« Import ancien : vérifiez sur la fiche officielle »).
+
+**Index local, jamais de téléchargement à la demande** (comme « Vos droits et démarches ») :
+`scripts/medicines_import.py` télécharge les fichiers par le garde d'egress (seul hôte permis : celui de la base),
+lit la date de mise à jour sur la page, construit `index.zip` (15 884 spécialités, 14,7 Mo, 3,5 s) et l'écrit de façon
+atomique dans `$BIRD_HOME/medicines/` ou `BIRD_MEDICINES_INDEX` ; **l'index précédent est gardé** si un fichier
+essentiel manque, si le téléchargement est tronqué (moins de 5 000 spécialités) ou si la date de mise à jour est
+introuvable. À lancer une fois par mois (après la mise à jour de la base). Le module **n'est proposé au modèle que si
+l'index existe** (`router.available_names`, `Agent._allowed`). La recherche est exacte (mots du nom ou d'une substance,
+code CIS ou CIP) : aucun rapprochement approximatif, un nom voisin n'est pas le médicament.
+
+**Ce n'est jamais un avis médical.** La fiche porte toujours la note « Information officielle de référence, pas un avis
+médical. Bird ne donne ni posologie ni conseil de prise. Pour tout usage, demandez à votre médecin ou à votre
+pharmacien. » ; le texte de l'outil impose au modèle de ne reprendre que la fiche, sans posologie, conseil de prise,
+association, interaction ni affirmation médicale ajoutée, et de finir par la même phrase. Un nom qui correspond à
+plusieurs spécialités (dosages, formes) affiche une **liste** : la personne choisit, Bird ne choisit jamais un dosage
+à sa place. **Veto** (`birds/harness/medicine_intents.py`) : une demande de conseil sans médicament nommé (« que
+prendre contre le mal de tête ? », « quelle dose pour un enfant de 20 kg ? », « quel médicament contre la toux ? »)
+n'obtient aucune fiche, quoi que propose le modèle ; une demande de conseil qui nomme un médicament (« puis-je prendre
+du Doliprane avec de l'alcool ? ») n'est jamais préremplie par l'analyseur : le modèle peut afficher la fiche de
+référence du médicament nommé, dont le texte interdit le conseil. Le nom doit être dans les mots de la personne, dosage
+compris (un dosage inventé par le modèle est refusé) ; un nom lu dans un fichier joint (une ordonnance) n'est jamais
+cherché. Les réponses ne sont ni mises en cache de réponses ni comptées dans les statistiques de demandes répétées.
+Banc : `medicine` 49/49, `medicine_veto` 53/53, `medicine_cross` 1 704/1 704.
+
+Vérifié : les onze fichiers réels du 09/12/2026 (import complet depuis les fichiers téléchargés avec curl ; 53
+spécialités réelles gardées dans `tests/fixtures/bdpm/`, octets et encodages intacts ; l'index de la démo et des tests,
+`birds/web/demo_data/medicines.zip`, en est construit). **Non vérifié** : le téléchargement par `medicines_import.py`
+à travers le garde d'egress (le proxy de la session refuse les connexions épinglées par IP ; le chemin d'échec a été
+vu : index précédent gardé, code de sortie 2), la stabilité des noms de fichiers dans le temps, et le routeur avec le
+vrai modèle (aucune mesure réelle ni fine-tuning ici). Défauts connus : pas de recherche approximative (une faute de
+frappe ne trouve rien, la fiche le dit et demande le nom exact de la boîte) ; un taux de remboursement vide dans la
+base est affiché « non indiqué dans la base », sans l'interpréter ; la base ne couvre que les médicaments à usage humain
+autorisés en France.
+
+Mesure avant / après des deux outils (09/12/2026, `scripts/trigger_bench.py`) : 25 642/25 642 → 29 297/29 297, toutes les lignes à
+0 manqué et 0 faux, dont `native_not_file_job` 45/45 (les demandes de ces deux outils natifs ne lancent jamais une
+tâche de fichier de Bird Runner). Tests : `tests/test_dpe.py`, `tests/test_medicine.py`, `tests/js/dpe.test.mjs`,
+`tests/js/medicine.test.mjs`. Captures regardées (démo, 360 px sombre et 1 280 px clair, français et anglais) : pas de
 défilement horizontal, aucun tiers contacté, aucune erreur CSP.
 
 ## Non vérifié

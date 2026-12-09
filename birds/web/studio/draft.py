@@ -39,9 +39,10 @@ GROUPS = {  # the families the page shows (studio-data.js TOOL_GROUPS), for the 
     "mail": ("draft_email",),
     "charts": ("make_chart", "plot_function"),
     "places": ("find_places", "get_weather", "route_travel", "find_commune", "water_quality", "get_brief", "air_quality",
-               "natural_risks"),
+               "natural_risks", "energy_label"),
     "data": ("find_company", "lookup_entity", "convert_currency", "get_quote", "get_statistics", "work_calendar",
-             "find_tenders", "find_papers", "check_identifier", "energy_now", "find_demarche"),
+             "find_tenders", "find_papers", "check_identifier", "energy_now", "find_demarche",
+             "find_medicine"),
 }  # fmt: skip
 _WORDS = {
     "web": r"web|internet|veille|actualit|news|recherch|search|sourc|presse|article",

@@ -64,6 +64,9 @@ HOSTS: dict[str, tuple[float, float]] = {
     # known risks of a place (risks.py): Géorisques (ministère de la Transition écologique, BRGM), keyless (Licence
     # Ouverte 2.0); its answers say « no-store », so none is kept whatever this life says
     "georisques.gouv.fr": (0.5, 3600.0),
+    # energy labels of a commune or postcode (dpe.py): ADEME's data-fair API, keyless (Licence Ouverte 2.0), 600
+    # anonymous requests a minute; the dataset is refreshed about once a week: one day
+    "data.ademe.fr": (0.3, 86400.0),
 }
 for _host, (_gap, _) in HOSTS.items():
     geo.INTERVALS.setdefault(_host, _gap)

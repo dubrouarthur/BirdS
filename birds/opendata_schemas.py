@@ -188,6 +188,33 @@ OPENDATA_SCHEMAS.append(
         ["place"],
     )
 )  # fmt: skip
+# energy labels of a place (birds/harness/tools/opendata/dpe.py): ADEME's DPE open data, aggregates only
+OPENDATA_SCHEMAS.append(
+    _fn(
+        "energy_label",
+        "How the energy performance diagnostics (DPE) of existing dwellings spread over the labels A to G in a French "
+        "commune or postcode (ADEME open data, diagnostics since July 2021): count and share per label, the share of "
+        "labels F and G ('passoires énergétiques'), median energy use and emissions per m², period covered. "
+        "Aggregates only: never the diagnostic of one address or dwelling; diagnosed dwellings only, France only.",
+        {"place": {**_S, "description": "A French commune or a five-digit postcode, e.g. Roubaix, 75011. Never an "
+                   "address."}},
+        ["place"],
+    )
+)  # fmt: skip
+# a medicine's official record (birds/harness/tools/opendata/medicine.py): the public medicines database, local
+OPENDATA_SCHEMAS.append(
+    _fn(
+        "find_medicine",
+        "The official reference record of a medicine sold in France, by its name (French public medicines database: "
+        "ANSM, HAS, UNCAM): form and route, active substances and strengths, holder, marketing status, prescription "
+        "conditions, reimbursement rate and price, generic group, HAS opinions (SMR/ASMR), ANSM safety notices, link "
+        "to the official page. Reference information only, never medical advice: call it only when the user names a "
+        "medicine; never to choose a treatment, a dose or a combination.",
+        {"name": {**_S, "description": "The medicine's name as the user wrote it, with its strength and form when "
+                  "given, e.g. Doliprane 1000 mg comprimé; or a CIS / CIP code."}},
+        ["name"],
+    )
+)  # fmt: skip
 # the morning brief (birds/harness/tools/opendata/brief.py): weather, sun, the day, headlines, markets in one card
 OPENDATA_SCHEMAS.append(
     _fn(
@@ -296,6 +323,8 @@ OPENDATA_EXAMPLES = {
     "energy_now": '{"when": "tonight"}',
     "air_quality": '{"place": "Lyon"}',
     "natural_risks": '{"place": "20 avenue de Ségur 75007 Paris"}',
+    "energy_label": '{"place": "Roubaix"}',
+    "find_medicine": '{"name": "Doliprane 1000 mg comprimé"}',
     "find_demarche": '{"query": "congé paternité salarié"}',
     "get_brief": '{"day": "today", "place": "Lyon"}',
     "about_bird": '{"about": "founder"}',
@@ -335,6 +364,14 @@ OPENDATA_TEXT["air_quality"] = (
 OPENDATA_TEXT["natural_risks"] = (
     "Risques naturels et technologiques d'une adresse ou d'une commune française (Géorisques)",
     "Natural and technological risks of a French address or commune (Géorisques)",
+)
+OPENDATA_TEXT["energy_label"] = (
+    "Étiquettes énergie (DPE) d'une commune ou d'un code postal : répartition A à G, passoires, médianes (ADEME)",
+    "Energy labels (DPE) of a French commune or postcode: spread from A to G, F and G share, medians (ADEME)",
+)
+OPENDATA_TEXT["find_medicine"] = (
+    "Fiche officielle d'un médicament : composition, remboursement, avis HAS (base publique des médicaments)",
+    "A medicine's official record: composition, reimbursement, HAS opinions (French public medicines database)",
 )
 OPENDATA_TEXT["find_demarche"] = (
     "Vos droits et démarches : la fiche officielle de Service-Public.gouv.fr (DILA), ses étapes, cerfa et délais",

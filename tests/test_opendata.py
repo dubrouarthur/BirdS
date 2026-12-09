@@ -196,7 +196,7 @@ def test_the_catalogue_offers_the_six_open_data_modules_with_valid_grounded_exam
     assert names == set(OPENDATA_TOOLS) - {"get_quote", "plot_function", "route_travel", "check_identifier",
                                            "water_quality", "get_brief", "about_bird", "draw_scene",
                                            "energy_now", "find_demarche", "find_recipe", "air_quality",
-                                           "natural_risks"}  # fmt: skip
+                                           "natural_risks", "energy_label", "find_medicine"}  # fmt: skip
     for n in names:
         assert f"- {n}(" in catalog.text("fr") and f"- {n}(" in catalog.text("en")
     assert names <= R.available_names(Config(workspace=Path(".")))

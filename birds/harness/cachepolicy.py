@@ -80,6 +80,8 @@ KINDS: dict[str, Kind] = {
     # known risks (Géorisques): a register that moves slowly; its answers say « no-store », so none is kept today
     "risks": Kind(DAY, None, "Risques naturels et technologiques", "Natural and technological risks", "Géorisques",
                   "Géorisques : réponses marquées no-store, jamais gardées"),
+    # energy labels (ADEME's DPE open data): aggregates of a dataset refreshed about once a week
+    "dpe": Kind(DAY, None, "Étiquettes énergie (DPE)", "Energy labels (DPE)", "ADEME"),
     "fx": Kind("ecb", None, "Taux de change", "Exchange rates", "BCE",
                "BCE : gardés jusqu'à la publication suivante (16 h 05, jours TARGET)"),
     "routes": Kind(DAY, None, "Itinéraires", "Routes", "IGN Géoplateforme"),
@@ -110,6 +112,7 @@ EN = {
     "energy": ("RTE éCO2mix (ODRÉ)", ""),
     "air": ("Open-Meteo (CAMS)", "Open-Meteo: CC BY 4.0 data, the source is credited on the card"),
     "risks": ("Géorisques", "Géorisques: answers marked no-store, never kept"),
+    "dpe": ("ADEME", ""),
     "fx": ("ECB", "ECB: kept until the next publication (16:05, TARGET days)"),
     "routes": ("IGN Géoplateforme", ""),
     "tenders": ("BOAMP", ""),
@@ -137,6 +140,7 @@ HOST_KIND = {
     "odre.opendatasoft.com": "energy",
     "air-quality-api.open-meteo.com": "air",
     "georisques.gouv.fr": "risks",
+    "data.ademe.fr": "dpe",
     "www.ecb.europa.eu": "fx", "data-api.ecb.europa.eu": "fx",
     "boamp-datadila.opendatasoft.com": "tenders",
     "api.twelvedata.com": "quotes", "api.coingecko.com": "quotes",
