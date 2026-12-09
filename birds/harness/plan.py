@@ -243,7 +243,10 @@ def extract(request: str, lang: str = "fr", message: str = "", chart: bool = Fal
     m = _URL.search(text)
     if m and (_READ_LINK.search(text) or len(_URL.sub(" ", text).split()) <= 2):
         add("page", m.start())  # « résume https://… », « que dit cette page : https://… », or a link alone
-    names = [n.strip() for n in _ATTACHED.findall(message or "")]
+    from birds.harness.runner import computer_only
+
+    # an archive or a database is never « read »: the console opens it (no read_file owed, no reminder)
+    names = [n.strip() for n in _ATTACHED.findall(message or "") if not computer_only(n.strip())]
     if names:
         short = names[0].rsplit("/", 1)[-1]
         add("read", -1, LABELS["read"][en].format(name=short), names[0])

@@ -211,6 +211,7 @@ class Attachment(BaseModel):
 
 
 BINARY_ATTACHMENTS = (".pdf", ".docx", ".xlsx", ".xlsm", ".pptx")
+from birds.harness.runner import COMPUTER_FILES  # noqa: E402  (accepted only with Bird Runner)
 
 
 class MadeFile(BaseModel):
@@ -1312,6 +1313,8 @@ def create_app(
                 "user": bool(s.allow_user_endpoint),  # confirmed per endpoint by "Tester la connexion"
             },
             "image_limits": {"min_pixels": IMAGE_MIN_PIXELS, "min_side": IMAGE_MIN_SIDE, "max_side": 1568, "max": 3},
+            # the extensions accepted as attachments because Bird's remote computer can open them ([] without it)
+            "computer_files": [e.lstrip(".") for e in COMPUTER_FILES] if s.runner_url and s.runner_token else [],
             "history_tokens": s.history_tokens,
             "history_msg_tokens": s.history_msg_tokens,
             "cache_isolation": "salted" if s.cache_isolation else "off",
@@ -1842,7 +1845,8 @@ def create_app(
                 413, "attachment_too_long", f"an attached document is longer than {s.max_attachment_chars} characters"
             )
         for a in binaries:
-            if not a.name.lower().endswith(BINARY_ATTACHMENTS):
+            # with Bird's remote computer, the files only it can open too (an archive, a database, an old Office file)
+            if not a.name.lower().endswith(BINARY_ATTACHMENTS + (COMPUTER_FILES if s.runner_url and s.runner_token else ())):
                 raise ApiError(415, "attachment_type", "only PDF, DOCX, XLSX, XLSM and PPTX files are sent as binary")
             if not re.fullmatch(r"[A-Za-z0-9+/=]*", a.content):
                 raise ApiError(422, "attachment_invalid", "an attached file is not valid base64")

@@ -261,6 +261,12 @@ qu'un programme a produit puis continuer.
   répond (règle ci-dessus). Un tour ordinaire garde le bloc d'outils entraîné tel quel.
 - **Ce que la personne voit** : la console de Bird, une ligne `$ commande` par action, la sortie qui arrive en direct,
   l'état (terminé, erreur, temps dépassé) et les fichiers que CETTE commande a écrits, offerts en téléchargement.
+- **Fichiers que seul l'ordinateur ouvre** : avec Bird Runner, le chat accepte en pièce jointe une archive (`.zip`,
+  `.tar`, `.gz`, `.tgz`), une base (`.db`, `.sqlite`), un ancien fichier Office ou OpenDocument (`.doc`, `.xls`,
+  `.ppt`, `.odt`, `.ods`, `.odp`, `.rtf`) ou un `.epub` (`runner.COMPUTER_FILES`, annoncés par `/api/health`
+  « computer_files » ; refusés sans Runner, comme avant). Un tel fichier n'est jamais « lu » : `read_file` renvoie vers
+  la console, le plan de tâches n'exige pas de lecture, et la console est proposée dès que le message en apporte un.
+  Mêmes limites de taille que les autres pièces jointes binaires.
 - **Garde-fous** : les 12 premières commandes d'un tour ne comptent pas dans la limite des actions (`max_console_commands`), les
   suivantes comptent comme `run_python` (5 actions au total, `max_side_effects`), soumis à accord après une page qui
   donnait des ordres (`guard.needs_approval`), sortie traitée comme contenu externe.

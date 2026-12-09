@@ -359,6 +359,12 @@ def read_file(args: dict, ctx) -> str:
 
         text = decode_bytes(p.read_bytes())[0]  # a UTF-16 export reads as text, never « D\x00a\x00t\x00e »
     else:
+        from birds.harness import runner as _runner
+
+        if _runner.computer_only(p.name) and _runner.configured(ctx.config):
+            # an archive, an old Office file, a database: nothing to read as text, work for the remote computer
+            raise ToolError(f"{p.name} cannot be read as text. It is in the working folder of your console: use "
+                            "run_command (unzip -l, file, sqlite3 …) or file_job (office_to_pdf) on it.")
         raise ToolError(f"unsupported file type: {suffix}")
     return text.strip() or "(the file has no extractable text)"
 

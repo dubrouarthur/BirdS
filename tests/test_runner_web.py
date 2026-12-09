@@ -67,7 +67,7 @@ def scan(tmp_path, pages: int = 2) -> bytes:
 
 def turn(url, text, outputs, lang="fr", cid=CID, **extra):
     config = {"runner_url": url, "runner_token": TOKEN, "python_wall_s": 30.0, **extra.pop("config", {})}
-    app, llm = harness_app(outputs, config=config)
+    app, llm = harness_app(outputs, config=config, runner_url=url, runner_token=TOKEN)
     with TestClient(app) as client:
         events = chat(client, text, lang=lang, conversation_id=cid, **extra)
     return events, llm
@@ -521,3 +521,54 @@ def test_tesseract_on_a_broken_picture_ends_in_a_sentence(service, tmp_path):  #
     assert ctx.step_info["summary"] in ("La tâche n'a pas abouti.", "Aucun texte reconnu dans ce fichier.",
                                         "Ce fichier est illisible : il est abîmé ou n'est pas du type annoncé.")  # fmt: skip
     assert not ctx.files
+
+
+def test_bird_works_in_its_console_through_the_web(service):  # noqa: F811
+    """« dézippe cette archive… » with a zip attached: two commands in one working folder, each one a step marked
+    for the console from its start, its output sent while it runs, a « sh » card numbered like its run, and the
+    file the last command wrote handed over."""
+    url, _ = service
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("janvier.csv", "jour,montant\n1,10\n2,20\n")
+        z.writestr("fevrier.csv", "jour,montant\n1,5\n")
+    answer = "L'archive contient deux relevés, soit 5 lignes en tout ; le total est dans total.txt."
+    events, llm = turn(url, "dézippe cette archive et compte les lignes", [
+        _tool_call("run_command", command="unzip -o releves.zip && ls"),
+        _tool_call("run_command", command="wc -l *.csv | tail -1 > total.txt && cat total.txt"),
+        answer, "UNE RELANCE DE TROP",
+    ], attachments=[attached("releves.zip", buf.getvalue())])  # fmt: skip
+    steps = of(events, "step")
+    assert [(s["tool"], s["status"]) for s in steps] == [("run_command", "running"), ("run_command", "done")] * 2
+    assert all(s["info"].get("runner") for s in steps)  # shown in the console from the first event
+    out = "".join(e["text"] for e in of(events, "step_output"))
+    assert "janvier.csv" in out and "5 total" in out
+    got = of(events, "answer")[0]
+    assert got["content"] == answer and len(llm.prompts) == 3
+    cards = [w for w in got["widgets"] if w["type"] == "terminal"]
+    assert [(c["lang"], c["run"], c["exit_code"]) for c in cards] == [("sh", 0, 0), ("sh", 1, 0)]
+    assert cards[0]["code"].startswith("unzip") and cards[1]["files"] == ["total.txt"]
+    assert "total.txt" in [f["name"] for f in got["files"]]
+
+
+def test_a_file_only_the_computer_opens_is_accepted_with_it_and_refused_without(service):  # noqa: F811
+    url, _ = service
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("a.txt", "un\n")
+    app, _ = harness_app(["ok"])  # no remote computer on this deployment
+    with TestClient(app) as client:
+        assert client.get("/api/health").json()["computer_files"] == []
+        r = client.post("/api/chat", json={"messages": [{"role": "user", "content": "ouvre"}],
+                                           "attachments": [attached("a.zip", buf.getvalue())]})  # fmt: skip
+        assert r.status_code == 415
+    app, _ = harness_app(["ok"], config={"runner_url": url, "runner_token": TOKEN}, runner_url=url, runner_token=TOKEN)
+    with TestClient(app) as client:
+        assert "zip" in client.get("/api/health").json()["computer_files"]
+    # an archive is never « read »: read_file says where it is, the plan owes no reading
+    from birds.harness import plan, turnchecks
+
+    note = "regarde\n\n[Fichier joint : pieces-jointes/a.zip]"
+    assert turnchecks.console_file(note) and not turnchecks.console_file("regarde\n\n[Fichier joint : a.pdf]")
+    assert not [i for i in plan.extract("regarde", "fr", note) if i.kind == "read"]
+    assert [i for i in plan.extract("regarde", "fr", note.replace(".zip", ".pdf")) if i.kind == "read"]

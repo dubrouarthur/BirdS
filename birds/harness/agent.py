@@ -2386,9 +2386,10 @@ class Agent:
                 return self._ask_user(run, ctx, messages, asked, t0)
             found, clock_words = plan.found(found), plan.clock_words(clock_words)
             routed = plan.routed(routed)
-            if "run_command" in self._allowed() and turnchecks.console_wanted(req):
+            if "run_command" in self._allowed() and (turnchecks.console_wanted(req) or turnchecks.console_file(user)):
                 # « dézippe cette archive et montre-moi ce qu'elle contient », « lance `wc -l` sur ce fichier »: the
-                # console of Bird's remote computer is offered (never called by the harness: the model decides)
+                # console of Bird's remote computer is offered (never called by the harness: the model decides); so
+                # it is when the message brings a file only that computer opens (a zip, a database)
                 found = [*found, intents.Intent("run_command", None)]
             if plan.active and getattr(self, "_recall", None) is not None and not attached and not any(i.args for i in found):
                 # the personal recall's safety net until the router is fine-tuned on it (docs/PERSONALIZATION.md:
@@ -2772,6 +2773,8 @@ class Agent:
             # for Python. A file manipulation the turn also asks (« fais le document et exporte-le en PDF ») keeps
             # its file job: there the computer IS the right tool
             withdrawn |= {"run_python", "run_command"} | (set() if any(i.tool == "file_job" for i in found) else {"file_job"})
+            if turnchecks.console_file(user):
+                withdrawn.discard("run_command")  # the message brings a file only the console opens
         self._plan_event(tplan, run, ctx, "", offered_names=self._offered(withdrawn))
 
         while True:

@@ -96,3 +96,13 @@ test("BOM-less UTF-16 in any script, a UTF-16 text saved again as UTF-8, a legac
   assert.equal(decodeText(new Uint8Array(Buffer.from("Pr\xe9nom;Ville\n\xc9lodie;Orl\xe9ans\n", "latin1"))),
     "Prénom;Ville\nÉlodie;Orléans\n");
 });
+
+test("a file only Bird's remote computer opens is accepted when the deployment has that computer", async () => {
+  const { computerFile, readDocument, kindOf } = await import("../../birds/web/static/attach.js");
+  const health = { computer_files: ["zip", "sqlite", "odt"] };
+  assert.ok(computerFile("Relevés.ZIP", health) && computerFile("base.sqlite", health));
+  assert.ok(!computerFile("a.zip", { computer_files: [] }) && !computerFile("a.zip", null) && !computerFile("a.exe", health));
+  assert.equal(kindOf("a.zip").label, "Archive");
+  const file = { name: "a.zip", size: 4, type: "application/zip", arrayBuffer: async () => new Uint8Array([80, 75, 3, 4]).buffer };
+  assert.equal((await readDocument(file)).error, "att.doc.type"); // no remote computer here: refused as before
+});

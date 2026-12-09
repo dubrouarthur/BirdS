@@ -37,6 +37,20 @@ export const KINDS = {
   json: { label: "JSON", cls: "k-text" },
   txt: { label: "Texte", cls: "k-text" },
   image: { label: "Image", cls: "k-image" },
+  zip: { label: "Archive", cls: "k-text" },
+  tar: { label: "Archive", cls: "k-text" },
+  gz: { label: "Archive", cls: "k-text" },
+  tgz: { label: "Archive", cls: "k-text" },
+  doc: { label: "Word", cls: "k-word" },
+  odt: { label: "Document", cls: "k-word" },
+  rtf: { label: "Document", cls: "k-word" },
+  xls: { label: "Excel", cls: "k-excel" },
+  ods: { label: "Tableur", cls: "k-excel" },
+  ppt: { label: "PowerPoint", cls: "k-ppt" },
+  odp: { label: "Diapos", cls: "k-ppt" },
+  db: { label: "Base", cls: "k-sheet" },
+  sqlite: { label: "Base", cls: "k-sheet" },
+  epub: { label: "EPUB", cls: "k-text" },
 };
 export const extOf = (name) =>
   (String(name).match(/\.([A-Za-z0-9]{1,8})$/) || ["", ""])[1].toLowerCase();
@@ -376,9 +390,14 @@ export function decodeText(bytes, again = true) {
   }
 }
 
+/** A file only Bird's remote computer can open (a zip, a database, an old Office file): accepted when this
+ *  deployment has that computer (/api/health « computer_files »), sent as it is. */
+export const computerFile = (name, health = state.health) =>
+  Array.isArray(health?.computer_files) && health.computer_files.includes(extOf(name));
+
 export async function readDocument(file) {
   const name = safeName(file.name, "document.txt");
-  if (BINARY_EXT.test(name)) {
+  if (BINARY_EXT.test(name) || computerFile(name)) {
     if (file.size > MAX_BINARY)
       return {
         error: /\.(xlsx|xlsm)$/i.test(name) ? "att.sheet.toolarge" : "att.doc.toolarge",

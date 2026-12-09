@@ -48,6 +48,17 @@ def configured(cfg) -> bool:
     return bool(getattr(cfg, "runner_url", None) and getattr(cfg, "runner_token", None))
 
 
+# Files only Bird's remote computer can open (an archive, an old Office or OpenDocument file, a database): accepted
+# as attachments when a runner is configured (birds/web/server.py), never read as text (read_file), worked on in the
+# console (run_command) or by a file job (office_to_pdf takes the Office ones)
+COMPUTER_FILES = (".zip", ".tar", ".gz", ".tgz", ".odt", ".ods", ".odp", ".rtf", ".doc", ".xls", ".ppt", ".db",
+                  ".sqlite", ".epub")  # fmt: skip
+
+
+def computer_only(name: str) -> bool:
+    return str(name).lower().endswith(COMPUTER_FILES)
+
+
 def session_of(cfg, ctx=None) -> str:
     """One working folder per conversation (so a follow-up finds the files of the step before), named by a hash:
     the runner never sees a conversation id. Without one, a folder for this run only."""

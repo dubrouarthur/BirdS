@@ -916,6 +916,17 @@ _CONSOLE_DO = re.compile(r"\b(?:ex[ée]cute[rsz]?|lance[rsz]?|fais\s+tourner|run
                          r"(?:console|terminal|shell)\b|\bconsole\s+de\s+bird\b|\bbird'?s\s+console\b", re.I)  # fmt: skip
 
 
+_BROUGHT = re.compile(r"\[(?:Fichier joint|Attached file)\s*:\s*([^\]\n]+)\]")
+
+
+def console_file(message: str) -> bool:
+    """The message brings a file only Bird's remote computer can open (an archive, a database, an old Office file:
+    runner.COMPUTER_FILES): the console is offered with it."""
+    from birds.harness.runner import computer_only
+
+    return any(computer_only(n.strip()) for n in _BROUGHT.findall(message or ""))
+
+
 def console_wanted(user: str) -> bool:
     """The person's words call for the console of Bird's remote computer: they name it, ask to run a command, or ask
     for work that is a command's (open an archive, look at the working folder). Never a question ABOUT a command

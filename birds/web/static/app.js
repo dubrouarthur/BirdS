@@ -4624,7 +4624,13 @@ function bind() {
     if (addAttachment(`${t("composer.pasted.name")}-${n}.txt`, text) === true)
       toast(t("composer.attach.pasted"), "ok");
   });
-  $("btn-attach").addEventListener("click", () => $("file-input").click());
+  $("btn-attach").addEventListener("click", () => {
+    // with Bird's remote computer, the picker also offers the files only it can open (a zip, a database…)
+    const input = $("file-input");
+    const more = (state.health?.computer_files || []).map((e) => `.${e}`).filter((e) => !input.accept.split(",").includes(e));
+    if (more.length) input.accept = [input.accept, ...more].join(",");
+    input.click();
+  });
   $("btn-tools").addEventListener("click", openTools);
   $("btn-tools").addEventListener("mousedown", (e) => e.preventDefault()); // the message box keeps the focus
   el.addEventListener("blur", () => {
