@@ -291,7 +291,9 @@ async function run(browser, cfg) {
   await page.waitForFunction(() => /Réunion budget 2027/.test(document.getElementById("sd-test-log")?.textContent || ""), null, { timeout: 15000 });
   check(true, "« Tester » answers with the MCP tool's result");
   await page.click(".sd-step-card > summary");
-  check(await page.locator(".sd-step-args").first().isVisible(), "a tool step unfolds: its arguments");
+  const card = page.locator(".sd-step-card .mcp-card").first();
+  check((await card.isVisible()) && (await card.getAttribute("data-mcp-server")) === "Carnet" && /search_notes/.test(await card.innerText()) && /Réunion budget 2027/.test(await card.innerText()) && !/[{}]/.test(await card.innerText()),
+    "an MCP step unfolds as a card: the server, the tool, what was sent and the answer in words, no raw JSON");
   await shot(page, cfg, "tester-mcp");
   if (mobile) await page.click("#sd-ptab-edit");
 

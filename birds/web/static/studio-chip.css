@@ -308,6 +308,218 @@
   grid-template-columns: minmax(0, 1fr);
   max-inline-size: none;
 }
+.sd-hello-mcp {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--sp-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sd-hello-mcp li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  min-block-size: 28px;
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  font-size: var(--fs-xs);
+  color: var(--ink-2);
+}
+.sd-hello-mcp .icon {
+  inline-size: 14px;
+  block-size: 14px;
+  color: var(--muted);
+}
+.sd-hello-mcp b {
+  font-weight: 600;
+  color: var(--ink);
+}
+/* The card of one MCP tool call (mcp-step.js): who answered, with which tool, what was sent, the answer as rows */
+.mcp-card {
+  display: grid;
+  gap: var(--sp-2);
+  min-inline-size: 0;
+  padding: var(--sp-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  background: var(--surface);
+  font-size: var(--fs-s);
+}
+.mcp-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-1) var(--sp-3);
+  margin: 0;
+}
+.mcp-server {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-inline-size: 0;
+}
+.mcp-server .icon {
+  flex: none;
+  color: var(--muted);
+}
+.mcp-server-name {
+  overflow: hidden;
+  font-weight: 600;
+  color: var(--ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mcp-kind {
+  flex: none;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+.mcp-perm {
+  padding: 0 var(--sp-2);
+  border: 1px solid var(--line);
+  border-radius: var(--sp-1);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  line-height: 1.6;
+  color: var(--muted);
+  white-space: nowrap;
+}
+/* inside a box that already has its border (the Studio's « Tester ») */
+.mcp-flat {
+  border: 0;
+  padding: var(--sp-1) var(--sp-2);
+  background: none;
+}
+.mcp-perm-write,
+.mcp-perm-suspicious {
+  border-color: var(--warn-line);
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+}
+.mcp-kv {
+  display: grid;
+  grid-template-columns: minmax(4.5rem, max-content) minmax(0, 1fr);
+  gap: var(--sp-1) var(--sp-3);
+  margin: 0;
+}
+.mcp-kv dt {
+  max-inline-size: 11rem;
+  overflow: hidden;
+  font-size: var(--fs-xs);
+  line-height: 1.9;
+  color: var(--muted);
+  text-overflow: ellipsis;
+}
+.mcp-kv dd {
+  margin: 0;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+}
+.mcp-tool {
+  font: var(--fs-xs) / 1.5 var(--mono);
+  color: var(--ink-2);
+}
+.mcp-none,
+.mcp-more,
+.mcp-note {
+  color: var(--muted);
+}
+.mcp-eyebrow {
+  margin: var(--sp-1) 0 0;
+  padding-block-start: var(--sp-2);
+  border-block-start: 1px solid var(--line);
+}
+.mcp-text {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  white-space: pre-wrap;
+}
+.mcp-list {
+  display: grid;
+  gap: var(--sp-1);
+  margin: 0;
+  padding-inline-start: 1.1rem;
+  color: var(--ink);
+}
+.mcp-list li {
+  overflow-wrap: anywhere;
+}
+.mcp-table-box {
+  max-inline-size: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--sp-1);
+}
+.mcp-table-box:focus-visible {
+  outline: 2px solid var(--focus, var(--link));
+  outline-offset: 2px;
+}
+.mcp-table {
+  inline-size: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-xs);
+}
+.mcp-table th,
+.mcp-table td {
+  padding: var(--sp-1) var(--sp-2);
+  border-block-end: 1px solid var(--line);
+  text-align: start;
+  vertical-align: top;
+}
+.mcp-table th {
+  background: var(--surface-2);
+  font-weight: 600;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.mcp-table td {
+  min-inline-size: 5rem;
+  max-inline-size: 22rem;
+  /* words stay whole (the box scrolls sideways on a phone); only a word longer than its cell is broken */
+  overflow-wrap: break-word;
+  color: var(--ink);
+}
+.mcp-table tr:last-child td {
+  border-block-end: 0;
+}
+.mcp-more,
+.mcp-note {
+  margin: 0;
+  font-size: var(--fs-xs);
+}
+.mcp-note,
+.mcp-error {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  margin: 0;
+}
+.mcp-note .icon,
+.mcp-error .icon {
+  flex: none;
+  inline-size: 14px;
+  block-size: 14px;
+  margin-block-start: 2px;
+}
+.mcp-error {
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--line);
+  border-radius: var(--sp-1);
+  background: var(--surface-2);
+  color: var(--ink);
+}
+.mcp-said {
+  padding-inline-start: var(--sp-3);
+  border-inline-start: 2px solid var(--line-strong);
+  color: var(--ink-2);
+}
 @keyframes sd-menu-in {
   from {
     opacity: 0;

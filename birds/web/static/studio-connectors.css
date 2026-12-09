@@ -158,7 +158,8 @@
   flex-wrap: wrap;
   min-block-size: 36px;
 }
-.sdc-go {
+.sdc-go,
+.sdc-next {
   position: relative; /* above the card's stretched link */
 }
 .sdc-state {
@@ -250,6 +251,13 @@
 .sdc-perm,
 .sdc-privacy {
   margin: 0;
+}
+.sdc-src {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-1) var(--sp-3);
 }
 .sdc-cost:empty,
 .sdc-perm:empty {

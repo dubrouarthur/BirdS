@@ -175,7 +175,7 @@ async function run(browser, cfg) {
   await page.click("#sdc-go-carnet");
   await page.waitForSelector('[data-connector="carnet"] .sdc-state');
   check((await page.locator('[data-connector="carnet"] .sdc-state').innerText()).trim() === tx.connected && (await page.locator('[data-connector="carnet"] .sdc-go').count()) === 0, "one click connects: the card says « Connecté »");
-  check((await activeId(page)) === "sdc-open-carnet", "the focus stays on the card after connecting");
+  check((await activeId(page)) === "sdc-agent-carnet", "after connecting, the focus is on the card's next step: « Utiliser dans un agent »");
   check((await page.locator("#sd-tab-servers .sd-tab-n").innerText()).trim() === "1", "the tab counts the new server");
   await shot(page, cfg, "3-connected");
 

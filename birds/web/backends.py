@@ -4679,6 +4679,12 @@ class HarnessBackend:
                     f" ({info.get('label')})" if info.get("label") and not info.get("tried") else "")  # fmt: skip
             elif str(code or "").startswith(("tool_", "page_")) and info.get("summary"):
                 summary = str(info["summary"])[:300]  # a provider's failure in calm words (harness/toolerrors.py)
+            failed = info.get("studio", {}).get("failed") if isinstance(info.get("studio"), dict) else None
+            if isinstance(failed, dict):  # an MCP tool of a Studio agent: Bird's own sentence, the server's words apart
+                from birds.web.studio import mcp as studio_mcp
+
+                summary = studio_mcp.message(str(failed.get("code") or ""), lang)
+                preview = str(failed.get("detail") or "")[:200]
         elif step.tool == "web_search" and info.get("code") == "empty":
             status = "empty"  # nothing found: a neutral mark, never the ✓ nor the line written for the model
             summary = _t(lang, "Aucun résultat pour cette recherche", "No results for this search")
@@ -4704,6 +4710,8 @@ class HarnessBackend:
                 text = "\n".join(x for x in text.split("\n") if not x.startswith("Results marked"))
                 text = "" if text.startswith(("No results", "Search unavailable")) else text
             preview = " ".join(text.split())[:200]
+            if isinstance(info.get("studio"), dict) and info["studio"].get("server"):  # an MCP tool: who answered
+                summary = _t(lang, "Résultat reçu de {s}", "Result received from {s}").format(s=info["studio"]["server"])
             if step.tool == "web_search" and info.get("not_recent"):
                 summary += _t(lang, " · encyclopédie, non actualisé", " · encyclopedia, not up to date")
         if step.tool == "web_search" and info.get("tried"):  # the engines asked, as one line (no URL, no query)

@@ -952,7 +952,10 @@ def test_static_payload_budget():
     # the fuel-price and schools cards (09/12/2026: fuel.js 11.7 kB, fuel.css 2.5 kB, schools.js 13.3 kB,
     # schools.css 3.1 kB, each loaded lazily with its card; icons, strings and wiring +1.4 kB; +31.9 kB in all):
     # measured 4351047 after the merge, ceiling 4355000
-    assert total < 4355000, f"static payload is {total} bytes"
+    # the MCP path of Bird AI Studio (09/12/2026: mcp-step.js 6 kB and its styles 5 kB with the chat's steps, « Tester
+    # la connexion », « Utiliser dans un agent » and the friendlier error sentences in the Studio page, FR and EN;
+    # +29.8 kB in all): measured 4380808 after the merge, ceiling 4385000
+    assert total < 4385000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

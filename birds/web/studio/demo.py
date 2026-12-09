@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 import time
 
-from birds.harness import guard
+from birds.harness import extras, guard
 
 from . import mcp, runner
 
@@ -82,19 +82,28 @@ def _call(drun, st, tool, args, lang, lines, words, index=None) -> None:
 
     index = drun.steps if index is None else index
     drun.steps = max(drun.steps, index + 1)
-    info = {"studio": {"label": tool.label, "server": tool.info.get("server"), "read_only": tool.read_only}}
+    # the step's card, as the harness fills it (birds/harness/extras.py): who answered, with which tool, and a
+    # readable view of the result (never the raw text a server returned)
+    info = {"studio": dict(tool.info, label=tool.label, read_only=tool.read_only)}
     drun.ctx.emit(step_event(index, tool.name, args, "running", info=info))
     start = time.monotonic()
-    flags, excerpt = [], ""
+    flags, excerpt, preview = [], "", ""
     try:
         text = guard.defang(guard.redact(str(tool.run(args))))
         if guard.scan_injection(text):
             flags, excerpt = ["possible_injection"], guard.injection_excerpt(text)
-        status, summary = "done", _t(lang, "Résultat reçu du serveur", "Result received from the server")
+        info["studio"]["view"] = extras.result_view(text)
+        preview = " ".join(text.split())[:200]
+        status = "done"
+        summary = _t(lang, "Résultat reçu de {s}", "Result received from {s}").format(s=tool.info.get("server") or "MCP")
     except mcp.McpError as e:
-        text, status, summary = "", "error", mcp.message(e.code, lang)
+        detail = guard.defang(guard.redact(e.detail or ""))[:300]
+        if guard.scan_injection(detail):
+            flags, excerpt = ["possible_injection"], guard.injection_excerpt(detail)
+        info["studio"]["failed"] = {"code": e.code, "detail": detail}
+        text, status, summary, preview = "", "error", mcp.message(e.code, lang), detail[:200]
     drun.ctx.emit(step_event(index, tool.name, args, status, summary, time.monotonic() - start, flags,
-                             text[:300], info=info, flagged_excerpt=excerpt))  # fmt: skip
+                             preview, info=info, flagged_excerpt=excerpt))  # fmt: skip
     drun.finish(_answer(lang, st, lines, words, tool, text, flagged=bool(flags)))
 
 
