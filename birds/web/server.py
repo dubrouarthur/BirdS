@@ -763,6 +763,9 @@ TOOL_TEXT.update(OPENDATA_TEXT)
 from birds.recall_schemas import RECALL_TEXT  # noqa: E402  (the personal recall: the person's own exchanges)
 
 TOOL_TEXT.update(RECALL_TEXT)
+from birds.filejob_schemas import FILEJOB_TEXT  # noqa: E402  (file jobs on Bird's remote computer)
+
+TOOL_TEXT.update(FILEJOB_TEXT)
 # --- end open data
 
 
@@ -842,6 +845,9 @@ def tools_info(s: Settings, backend) -> dict:
             key = "web_search_off"
         elif name == "run_python" and state == "on" and s.runner_url and s.runner_token:
             key = "run_python_remote"
+        elif name == "file_job":  # needs Bird Runner; then offered on the turns that hold a file
+            on = bool(s.runner_url and s.runner_token) and getattr(backend, "kind", "") != "demo"
+            state, key = ("on", "file_job") if on else ("off", "file_job_off")
         label = search.get("label") or ""
         if key == "web_search" and not label.strip():
             key = "web_search_plain"

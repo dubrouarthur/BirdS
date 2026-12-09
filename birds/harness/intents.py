@@ -1294,6 +1294,215 @@ def images(text: str, lang: str = "fr") -> Intent | None:
     return Intent("web_search", {"query": subject}, keep_web=True, mode="images")
 
 
+# ---------------------------------------------------------------- file jobs (birds/harness/filejobs.py)
+# « convertis ce PDF en JPG », « fusionne ces deux PDF », « extrais les pages 2 à 4 », « passe ce CSV en Excel »: a
+# vetted job of Bird's remote computer on the files of the conversation. A HINT and the fallback when the router is
+# off (the model decides: catalogue entry « file_job »); the agent asks it only when Bird Runner is configured and a
+# file is at hand, so « comment convertir un PDF en JPG ? » with nothing attached never reaches it. Guards: a how-to,
+# an indefinite object (« convertir un PDF »), the chat's own text (« ta réponse », « ce texte ») and a request about
+# the CONTENT (résume, traduis, analyse…) never start a job; a job asked WITH a content task is only offered.
+
+_FJ_HOWTO = re.compile(
+    r"^\W*(?:comment|pourquoi|how\b|why\b|what\b|which\b|quel(?:le)?s?\b|qu['e]|c'?\s?est\s+quoi|explique|explain|"
+    r"est-il\s+possible|is\s+it\s+possible|peut-on|can\s+(?:one|we|i)\b|sais-tu\s+comment|do\s+you\s+know)", re.I)
+_FJ_CONTENT = re.compile(
+    r"\b(?:r[ée]sum\w*|synth[ée]tis\w*|synth[èe]se|tradui\w*|analys\w*|expliqu\w*|commente\w*|corrig\w*|reformul\w*|"
+    r"relis|relire|compare\w*|que\s+dit|de\s+quoi\s+parle|summar\w*|translat\w*|analy[sz]\w*|explain\w*|proofread\w*|"
+    r"rewrite|review|what\s+does)\b", re.I)
+_FJ_CHAT = re.compile(
+    r"\b(?:ce\s+texte|ce\s+message|ce\s+paragraphe|(?:ta|cette|la)\s+r[ée]ponse|ce\s+r[ée]sum[ée]|cette\s+conversation|"
+    r"ce\s+que\s+tu\s+(?:viens|as)|this\s+text|this\s+paragraph|your\s+(?:answer|reply)|this\s+conversation|"
+    r"what\s+you\s+(?:just\s+)?(?:said|wrote))\b", re.I)
+_FJ_WRITE = re.compile(r"\b(?:scripts?|python|code|macros?|fonctions?|functions?|programmes?|programs?|tutoriel|"
+                       r"tutorial|mail|e-mail|courriel)\b", re.I)  # fmt: skip
+_FJ_INDEF = re.compile(
+    r"\b(?:convertir|transformer|fusionner|compresser|zipper|convert|converting|merge|merging|compress|compressing)\s+"
+    r"(?:un|une|des|a|an)\s+", re.I)
+_FJ_CONV = (r"(?:converti\w*|transform\w*|passe[rsz]?|met[sz]?|mettre|change[rsz]?|export\w*|enregistre\w*|"
+            r"sauvegarde\w*|convert\w*|turn|save|make|put|fai[st]|faites)")  # fmt: skip
+_FJ_TO = r"(?:en|au\s+format|vers(?:\s+le\s+format)?|dans|to|into|as|in)\s+(?:un\s+|une\s+|des\s+|du\s+|a\s+|an\s+|one\s+)?"
+_FJ_TARGET = re.compile(
+    rf"\b{_FJ_CONV}\b[^.?!\n]{{0,70}}?\b{_FJ_TO}(?:(?:seul|single|fichiers?|files?|document|format)\s+){{0,2}}\.?"
+    r"(?P<t>jpe?g|png|webp|images?|photos?|pictures?|xlsx|excel|csv|json|pdf)\b", re.I)
+_FJ_FMT = re.compile(r"\b(jpe?g|png|webp)\b", re.I)
+_FJ_SRC = (
+    ("pdf", re.compile(r"\b(?:ce|cet|le|du|mon|ces|les|mes|des|this|the|my|these|those)\s+(?:(?:deux|trois|quatre|"
+                       r"cinq|two|three|four|five|\d)\s+)?(?:fichiers?\s+|documents?\s+)?pdfs?\b", re.I)),
+    ("image", re.compile(r"\b(?:images?|photos?|pictures?|captures?(?:\s+d'[ée]cran)?|screenshots?|scans?|"
+                         r"jpe?gs?|pngs?|webp|tiff?|bmp)\b", re.I)),
+    ("table", re.compile(r"\b(?:csv|tsv|xlsx|excel|classeur|tableur|spreadsheet|workbook|json)\b", re.I)),
+    ("office", re.compile(r"\b(?:word|docx?|odt|rtf|powerpoint|pptx?|odp|diapos?|diaporama|slides?|deck|"
+                          r"pr[ée]sentation|markdown|md|html|txt|documents?)\b", re.I)),
+)  # fmt: skip
+_FJ_MERGE = re.compile(r"\b(?:fusionn\w*|combin\w*|assembl\w*|r[ée]uni\w*|regroup\w*|concat[èe]n\w*|merge|join)\b", re.I)
+_FJ_ONE = re.compile(r"\b(?:en|dans|into|in|to)\s+(?:un|a|one)\s+(?:seul\s+|single\s+)?(?:fichier\s+|document\s+)?pdf\b",
+                     re.I)  # fmt: skip
+_FJ_GENERIC = re.compile(r"\b(?:ce|cet|ces|le|les|mes|mon|this|these|those|the|my)\s+(?:(?:deux|trois|quatre|two|"
+                         r"three|four|\d)\s+)?(?:fichiers?|documents?|pi[èe]ces?\s+jointes?|files?|attachments?)\b|"
+                         r"-(?:le|les)\b|\b(?:it|them)\b|ci-joint|\battached\b", re.I)  # fmt: skip
+_FJ_NUM = r"(?:\d{1,4}(?:\s*(?:-|–|à|a|au|to|through)\s*\d{1,4})?)"
+_FJ_PAGES = re.compile(
+    r"\b(?:extrai\w*|extract\w*|garde\w*|conserve\w*|isole\w*|sors|sortir|r[ée]cup[èe]re\w*|keep|pull\s+out|split\s+out|"
+    r"s[ée]pare\w*)\b(?:[\s-]+(?:moi|me|uniquement|seulement|juste|que|only|just|out))*\s+(?:les\s+|la\s+|the\s+)?"
+    rf"pages?\s+(?P<p>{_FJ_NUM}(?:\s*(?:,|et|and|&)\s*(?:(?:les\s+|la\s+|the\s+)?pages?\s+)?{_FJ_NUM})*)", re.I)
+_FJ_FIRST = re.compile(
+    r"\b(?:extrai\w*|extract\w*|garde\w*|conserve\w*|keep)\b[^.?!\n]{0,20}?\b(?:la\s+premi[èe]re\s+page|the\s+first\s+"
+    r"page|les\s+(?P<n>\d{1,3})\s+premi[èe]res\s+pages|the\s+first\s+(?P<m>\d{1,3})\s+pages)\b", re.I)
+_FJ_SHRINK = re.compile(
+    r"\b(?:compress\w*|all[èe]g\w*|optimis\w*|shrink|r[ée]dui\w*\s+(?:la\s+taille|le\s+poids)|reduce\s+the\s+size|"
+    r"make\b[^.?!\n]{0,30}\b(?:smaller|lighter))\b", re.I)
+_FJ_ZIP = re.compile(r"(?<!d[ée])\b(?:zip(?:pe[rsz]?)?|archive\s+zip|une\s+archive|an\s+archive)\b", re.I)
+_FJ_UNZIP = re.compile(r"\b(?:d[ée]zip\w*|d[ée]compress\w*|unzip\w*|extrai\w*[^.?!\n]{0,20}\b(?:zip|archive))\b", re.I)
+_FJ_OCR = re.compile(r"\b(?:ocr|oc[ée]ris\w*|reconnaissance\s+(?:de\s+texte|optique)|text\s+recognition)\b", re.I)
+_FJ_RESIZE = re.compile(r"\b(?:redimensionn\w*|r[ée]dui\w*|r[ée]tr[ée]ci\w*|resize|shrink|scale\s+down|downsize)\b", re.I)
+_FJ_PX = re.compile(r"\b(\d{2,4})\s*(?:px|pixels?)\b", re.I)
+_FJ_DPI = re.compile(r"\b(\d{2,3})\s*(?:dpi|ppp)\b", re.I)
+_FJ_KIND = {".pdf": "pdf", ".csv": "table", ".tsv": "table", ".xlsx": "table", ".json": "table"}
+
+
+def _fj_pages(words: str) -> str:
+    parts = []
+    for a, b in re.findall(r"(\d{1,4})(?:\s*(?:-|–|à|a|au|to|through)\s*(\d{1,4}))?", words):
+        parts.append(f"{int(a)}-{int(b)}" if b else str(int(a)))
+    return ",".join(parts)
+
+
+def _fj_have(files) -> set[str]:
+    """The kinds of files at hand (pdf, image, table, office), from their names."""
+    from birds.harness import filejobs
+
+    have = set()
+    for n in files or ():
+        low = str(n).lower()
+        suffix = "." + low.rsplit(".", 1)[-1] if "." in low else ""
+        if suffix in filejobs.IMAGES:
+            have.add("image")
+        elif suffix in _FJ_KIND:
+            have.add(_FJ_KIND[suffix])
+        if suffix in filejobs.OFFICE:
+            have.add("office")
+    return have
+
+
+def file_job(text: str, lang: str = "fr", files=None) -> Intent | None:
+    """The file job these words ask for: ``Intent("file_job", {"job": …, params})``, the tool merely offered
+    (``args`` None) when a content task comes with it, or None. ``files``: the names at hand, when the caller knows
+    them; they settle what the words leave open (« convertis-le en PDF ») and a job they cannot feed is not started."""
+    from birds.harness import filejobs
+
+    t = " ".join(unicodedata.normalize("NFC", text or "").replace("’", "'").split())
+    if not t or len(t) > 400 or _FJ_HOWTO.search(_POLITE.sub(" ", t)) or _FJ_INDEF.search(t) or _FJ_CHAT.search(t):
+        return None
+    if _FJ_UNZIP.search(t) or _FJ_WRITE.search(t):
+        return None  # an archive to open (no job for it); code, a how-to or a mail to write about files
+    have = _fj_have(files)
+    said = {k for k, rx in _FJ_SRC if rx.search(t)}
+    generic = bool(_FJ_GENERIC.search(t))
+    args: dict | None = None
+    target = _FJ_TARGET.search(t)
+    tgt = (target.group("t").lower() if target else "").replace("jpeg", "jpg")
+    if tgt:  # the words after the target are not a source: « en JPG » names no picture at hand
+        rest = t[: target.start("t")] + " " + t[target.end("t"):]
+        said = {k for k, rx in _FJ_SRC if rx.search(rest)}
+    if _FJ_OCR.search(t):
+        args = {"job": "ocr_pdf_or_image"}
+    elif (m := _FJ_PAGES.search(t)) or (m := _FJ_FIRST.search(t)):
+        if "p" in m.groupdict():
+            pages = _fj_pages(m.group("p"))
+        else:
+            n = m.group("n") or m.group("m")
+            pages = f"1-{int(n)}" if n else "1"
+        args = {"job": "split_pdf", "pages": pages} if pages else None
+    elif _FJ_ZIP.search(t) and (generic or said or re.search(r"\b(?:tout|all|everything)\b", t, re.I)):
+        args = {"job": "zip_files"}
+    elif _FJ_MERGE.search(t):
+        if "pdf" in said or (generic and have == {"pdf"}) or (not said and not files and re.search(r"\bpdfs?\b", t, re.I)):
+            args = {"job": "merge_pdf"}
+        elif "image" in said and (tgt == "pdf" or _FJ_ONE.search(t)):
+            args = {"job": "images_to_pdf"}
+    elif tgt in ("jpg", "png", "webp", "image", "images", "photo", "photos", "picture", "pictures"):
+        near = _FJ_FMT.search(t[target.start("t"): target.end("t") + 12])  # « en images PNG »
+        fmt = near.group(1).lower().replace("jpeg", "jpg") if near else ""
+        src = "pdf" if "pdf" in said else "image" if "image" in said else \
+            next((k for k in ("pdf", "image") if generic and have & {"pdf", "image"} == {k}), "")
+        if src == "pdf" and fmt != "webp":
+            args = {"job": "pdf_to_images", **({"format": fmt} if fmt else {})}
+            if d := _FJ_DPI.search(t):
+                args["dpi"] = int(d.group(1))
+        elif src == "image" and fmt:
+            args = {"job": "convert_image", "format": fmt}
+            if p := _FJ_PX.search(t):
+                args["max_side"] = int(p.group(1))
+    elif tgt in ("xlsx", "excel", "csv", "json"):
+        if "table" in said or (generic and "table" in have and not said):
+            args = {"job": "convert_table", "format": "xlsx" if tgt == "excel" else tgt}
+    elif tgt == "pdf":
+        if "image" in said:
+            args = {"job": "images_to_pdf"}
+        elif said & {"office", "table"} and "pdf" not in said:
+            args = {"job": "office_to_pdf"}
+        elif generic and not said and have:
+            job = "office_to_pdf" if "office" in have else "images_to_pdf" if have == {"image"} else ""
+            args = {"job": job} if job else None
+    elif _FJ_SHRINK.search(t) and ("pdf" in said or re.search(r"\bpdfs?\b", t, re.I)) and not _FJ_PX.search(t):
+        args = {"job": "compress_pdf"}
+        if re.search(r"\b(?:au\s+maximum|le\s+plus\s+possible|[ée]cran|as\s+(?:small|much)\s+as\s+possible|screen)\b", t, re.I):
+            args["quality"] = "screen"
+        elif re.search(r"\b(?:impression|imprimer|print(?:ing|er)?)\b", t, re.I):
+            args["quality"] = "printer"
+    elif _FJ_RESIZE.search(t) and "image" in said and (p := _FJ_PX.search(t)):
+        args = {"job": "convert_image", "max_side": int(p.group(1))}
+        asked = re.search(r"\b(?:en|au\s+format|to|into|as|in)\s+\.?(jpe?g|png|webp)\b", t, re.I)
+        first = asked.group(1).lower() if asked else next(
+            (str(n).lower().rsplit(".", 1)[-1] for n in files or () if _fj_have([n]) == {"image"}), "")
+        if first.replace("jpeg", "jpg") in ("jpg", "png", "webp"):
+            args["format"] = first.replace("jpeg", "jpg")  # the format asked, else the picture keeps its own
+    if args is None:
+        return None
+    if files is not None:
+        try:
+            filejobs.check(args["job"], list(files), {k: v for k, v in args.items() if k != "job"})
+        except filejobs.JobError:
+            return None  # the files at hand cannot feed this job: nothing is started on a guess
+    if _FJ_CONTENT.search(t):
+        return Intent("file_job", None, keep_web=False)  # « résume ce PDF et convertis-le en JPG »: offered only
+    return Intent("file_job", args, keep_web=False)
+
+
+def file_job_only(text: str) -> bool:
+    """The words ask for the job alone: no task on the document's content comes with it (read_file stays away)."""
+    return not _FJ_CONTENT.search(text or "")
+
+
+def file_job_veto(text: str) -> str:
+    """'' or why the router's file_job is dropped on these words: the known false triggers, never what
+    ``file_job`` itself reads in them."""
+    t = " ".join((text or "").replace("’", "'").split())
+    if file_job(t) is not None:
+        return ""
+    if _FJ_HOWTO.search(_POLITE.sub(" ", t)) or _FJ_INDEF.search(t) or _FJ_WRITE.search(t):
+        return "a how-to or something to write, not a job on their files"
+    if _FJ_CHAT.search(t):
+        return "the chat's own text, not a file"
+    if _FJ_CONTENT.search(t):
+        return "a task on the document's content"
+    return ""
+
+
+def file_job_ground(args: dict, text: str) -> str:
+    """'' when the job's numbers (pages, dpi, max_side) are the user's, else why not: a small model must not make
+    up which pages to keep."""
+    own = file_job(text)
+    mine = (own.args or {}) if own is not None else {}
+    said = set(re.findall(r"\d+", text or ""))
+    for key in ("pages", "dpi", "max_side"):
+        if key not in args or str(args[key]) == str(mine.get(key)):
+            continue
+        if not set(re.findall(r"\d+", str(args[key]))) <= said:
+            return f"{key} not in the user's words"
+    return ""
+
+
 # ---------------------------------------------------------------- all together
 
 

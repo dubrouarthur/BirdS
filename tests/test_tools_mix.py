@@ -43,11 +43,16 @@ def test_records_are_valid_mix_records_with_one_thing_to_learn(mix):
 
 
 def test_router_labels_are_schema_valid_grounded_decisions(mix):
+    import file_job_data as FJ
+
     schema, with_canvas = catalog.decision_schema(), catalog.decision_schema(canvas=True)
+    with_jobs = catalog.decision_schema(FJ.names())  # a turn that holds a file, with Bird's remote computer
     for r in (x for x in mix["train"] if x["task"] == "router"):
         d = json.loads(r["messages"][-1]["content"])
         opened = "Livrable ouvert" in _user(r) or "Open deliverable" in _user(r)
-        jsonschema.validate(d, with_canvas if opened else schema)  # « canvas » only with a deliverable open
+        jobs = str(r.get("template", "")).startswith("fj")
+        assert jobs == ("\n- file_job(" in r["messages"][0]["content"])  # offered there and nowhere else
+        jsonschema.validate(d, with_jobs if jobs else with_canvas if opened else schema)  # « canvas »: a deliverable open
         words = _user(r).split("Message : ", 1)[-1].split("Message: ", 1)[-1]
         for m in d["modules"]:
             assert catalog.check_args(m["tool"], m["args"])[0] is not None
@@ -175,3 +180,27 @@ def test_nextsteps_records_teach_the_users_voice(mix):
         req = _user(x).split("\n", 1)[0].split(":", 1)[-1]
         assert R.fold(req) not in evals
     assert 0 < empty < len(rec) // 2  # small talk teaches « nothing more »
+
+
+def test_file_job_records_teach_the_job_and_the_content_apart(mix):
+    """Every vetted job has router decisions and native calls; a task on the document's content is taught as no
+    module and read_file; the bench phrases (scripts/bench_filejob.py) never reach train."""
+    import bench_filejob as BF
+
+    from birds.harness import filejobs
+
+    recs = [x for x in mix["train"] if str(x.get("template", "")).startswith("fj")]
+    assert mix["stats"]["train"]["file_job"] == len(recs) > 200
+    routed = [json.loads(x["messages"][-1]["content"])["modules"] for x in recs if x["task"] == "router"]
+    assert {m[0]["args"]["job"] for m in routed if m} == set(filejobs.JOBS)
+    assert sum(not m for m in routed) >= 20  # the content, a how-to, the chat's own text: no job
+    calls = [x["messages"][-1]["tool_calls"][0]["function"] for x in recs if x["task"] == "tool_call_extra"]
+    assert {c["arguments"]["job"] for c in calls if c["name"] == "file_job"} == set(filejobs.JOBS)
+    assert {c["name"] for c in calls} == {"file_job", "read_file"}
+    for x in recs:
+        if x["task"] == "tool_call_extra":
+            assert "pieces-jointes/" in _user(x) and any(t["function"]["name"] == "file_job" for t in x["tools"])
+    banned = {R.fold(q) for q, *_ in BF.FILEJOB_YES} | {R.fold(q) for q in (*BF.FILEJOB_NO, *BF.OFFERED)}
+    for x in recs:
+        words = _user(x).rsplit("Message : ", 1)[-1].rsplit("Message: ", 1)[-1].split("\n\n[")[0]
+        assert R.fold(words) not in banned

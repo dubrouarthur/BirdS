@@ -1464,7 +1464,26 @@ class Agent:
 
             # « Vos droits et démarches »: only once the DILA index is imported (scripts/demarches_import.py)
             off |= set() if demarches_index.ready() else {"find_demarche"}
+        # vetted file jobs (tools/actions.file_job): only with Bird Runner, and on a run whose conversation holds a
+        # file a job can take (``_job_names``, set by run(); None before any run: the schema is kept for later runs)
+        from birds.harness import runner as _runner
+
+        if not _runner.configured(self.cfg) or getattr(self, "_job_names", None) == []:
+            off.add("file_job")
         return (set(self.cfg.allowed_tools) - off) | set(getattr(self, "extras", None) or ())
+
+    def _job_files(self, ctx: Context) -> list[str]:
+        """The files of the conversation a vetted job may work on, or [] (no remote computer, tool not allowed)."""
+        from birds.harness import runner as _runner
+        from birds.harness.tools import actions as _actions
+
+        if not _runner.configured(self.cfg) or "file_job" not in self.cfg.allowed_tools \
+                or not getattr(self.cfg, "widgets", True):
+            return []
+        try:
+            return _actions.job_files(ctx)
+        except OSError:  # a workspace that cannot be listed: no job, the turn goes on
+            return []
 
     def _handed_back(self, content: str, run: Run, plan, history) -> str:
         """'' | 'public' | 'ask': the answer hands the work back (« Colle-les ici … et je te prépare le tableau », a
@@ -2236,6 +2255,7 @@ class Agent:
             # the web app: draft_email makes the draft's next version and signs it (tools/actions.py)
             ctx.active_draft = getattr(self, "_active_draft", None)
             ctx.user_name = str(getattr(self, "_user_name", "") or "")
+            self._job_names = self._job_files(ctx)  # file_job is offered only with a file at hand (_allowed)
             self._brand = (run.lang, ctx.request)  # the brand guard of what this run streams (brandguard.py)
             # the structured chart the app sends back with a message (followup.previous_chart) is data for the
             # harness, never shown to the model as is
@@ -2266,6 +2286,12 @@ class Agent:
 
                 if (rc := recall_intents.detect(req, run.lang)) is not None:
                     found = [_intents.Intent(rc.tool, dict(rc.args)), *found]
+            if self._job_names and not any(i.args for i in found):
+                # « convertis ce PDF en JPG » with a file at hand and Bird Runner configured: a vetted job
+                # (filejobs.py). A hint for the router and the fallback when it is off; a job the files at hand
+                # cannot feed is not hinted (intents.file_job)
+                if (fj := intents.file_job(req, run.lang, self._job_names)) is not None:
+                    found = [fj, *(i for i in found if i.tool != "file_job")]
             # --- end open data
             # « et à Lyon ? », « et en livres ? »: a short follow-up re-asks the previous turn's rich result, read from
             # the memo the server wrote after it (never from the model's text, see followup.py)
@@ -2404,6 +2430,14 @@ class Agent:
             if prefill and prefill.tool in RECALL_NAMES:  # the person's own past: never the web for it
                 own_answer = True
                 routed |= {"web_search", "read_page"}
+            if prefill and prefill.tool == "file_job":
+                # the job works on the file itself: nothing to look up, and nothing to read first unless the words
+                # also ask about the content (« résume ce PDF et convertis-le »). Live bug of 09/12/2026: Bird read
+                # the PDF with read_file, then said it could not convert it
+                own_answer = True
+                routed |= {"web_search", "read_page"}
+                if intents.file_job_only(req):
+                    routed.add("read_file")
             if second is not None:
                 own_answer = own_answer and (second.tool in ("convert_currency", "get_weather") or opendata_intents.own(second))
                 routed |= opendata_intents.withdraw(second)
@@ -2614,6 +2648,10 @@ class Agent:
                 # the router says the answer needs the web (« qui est le Premier ministre en ce moment ? »): a
                 # search item, so the final check reminds the model once to search instead of answering from memory
                 tplan = taskplan.with_search(tplan, run.lang, len(req))
+            if prefill and prefill.tool == "file_job" and intents.file_job_only(req):
+                for item in tplan:  # the harness works on the attached file itself: « lecture de x » is not owed
+                    if item.kind == "read":
+                        item.done = True
             if taskplan.active(tplan):
                 messages[-1]["content"] += taskplan.note(tplan, run.lang)
             # ---- a table compiled from public sources, answered by the single agent (no team: API, router off…):

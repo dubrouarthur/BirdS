@@ -123,8 +123,74 @@ Railway. Pour l'activer dans l'application : `BIRD_RUNNER_URL=https://bird-runne
 - Une figure matplotlib ou seaborn laissée ouverte (`plt.show()` sans `savefig`) est écrite en `figure-N.png`
   (6 au plus), sauf si le programme a lui-même écrit une image. `seaborn`, `scikit-learn` et `statsmodels` sont
   dans l'image.
-- Les images rapportées (PNG, JPEG, WebP, GIF ; 3 au plus, 400 ko chacune) s'affichent dans la fiche « Exécution »,
-  sous la sortie, à partir des octets écrits par le runner ; elles restent aussi téléchargeables. Le SVG d'un
+- Les images rapportées (PNG, JPEG, WebP, GIF ; 3 au plus) s'affichent dans la fiche « Exécution », sous la sortie,
+  à partir des octets écrits par le runner ; elles restent aussi téléchargeables en taille réelle. Depuis le
+  09/12/2026 la fiche porte un **aperçu** : les octets d'origine si l'image est petite, sinon une vignette JPEG
+  (640 px au plus, réduite jusqu'à tenir), 27 ko en tout (`TERMINAL_IMAGE_BYTES`), et la fiche entière est plafonnée
+  à 46 ko (`MAX_TERMINAL_BYTES`, `birds/web/widgets.py`) : au-delà elle perd ses aperçus un à un plutôt que de
+  disparaître. Avant, une fiche dont les images dépassaient 8 ko n'était pas affichée du tout. Le SVG d'un
   programme n'est jamais affiché comme image.
 - Un résultat demandé « en Python » auquel Bird répond par un programme à copier est renvoyé une fois vers
   `run_python` (`turnchecks.code_not_run`, un indice ; le modèle décide). Non mesuré avec le modèle réel.
+
+## Tâches de fichiers dans le chat : `file_job` (09/12/2026)
+
+**Le défaut constaté en ligne.** Une personne joint un PDF et écrit « convertis ce PDF en JPG » : Bird lisait le
+fichier avec `read_file` puis répondait qu'il ne savait pas convertir. Les programmes existaient
+(`birds/harness/filejobs.py`), mais rien dans le chat ne les atteignait.
+
+**Ce qui change.** Un outil du harnais, `file_job`, et son entrée de catalogue : le modèle choisit **une tâche et
+quelques paramètres contrôlés**, jamais le code. Le harnais dépose les fichiers de la conversation sur l'ordinateur
+distant, lance le programme testé (isolé, sans réseau), rapporte les résultats en téléchargement et laisse la fiche
+« Exécution » avec ses aperçus. Le modèle rédige une ou deux phrases à partir du résultat.
+
+| Tâche | Entrées | Paramètres | Programme |
+| --- | --- | --- | --- |
+| `pdf_to_images` | 1 PDF (60 pages au plus) | `format` jpg, png ; `dpi` 72-300 | pypdfium2 |
+| `images_to_pdf` | 1 à 8 images | | Pillow |
+| `merge_pdf` | 2 à 8 PDF | | pypdf |
+| `split_pdf` | 1 PDF | `pages` (« 2-4 », « 1,3,5-7 ») | pypdf |
+| `convert_image` | 1 à 8 images | `format` jpg, png, webp ; `max_side` | Pillow |
+| `convert_table` | CSV, TSV, Excel, JSON | `format` xlsx, csv, json | pandas |
+| `zip_files` | 1 à 8 fichiers | | zipfile |
+| `office_to_pdf` (nouveau) | Word, PowerPoint, Excel, OpenDocument, RTF, Markdown, HTML, texte ; 1 à 8 | | LibreOffice sans interface (`--headless --convert-to pdf`), profil et `HOME` dans le dossier de travail ; Markdown via pandoc |
+| `compress_pdf` (nouveau) | 1 PDF | `quality` screen, ebook (défaut), printer | Ghostscript (`pdfwrite`) ; dit en une ligne si le PDF n'a pas maigri, sans rendre de fichier plus lourd |
+| `ocr_pdf_or_image` (nouveau) | 1 PDF scanné (20 pages au plus) ou 1 image | | Tesseract (français + anglais), texte rendu en `.txt` |
+
+- **Les noms de fichiers et les paramètres restent des données** : ils entrent dans le programme par un seul littéral
+  JSON, `filejobs.check` refuse tout nom de tâche, type de fichier ou paramètre hors liste avant tout envoi
+  (`tests/test_filejobs.py` : chaque tâche est un programme Python valide, arguments en données).
+- **Durée** : les trois nouvelles tâches demandent 45 à 55 s au runner (son plafond est de 60 s), les autres gardent
+  la limite ordinaire. Un programme absent de la machine (image non reconstruite) donne une phrase claire au modèle,
+  jamais une trace.
+- **Image du runner** (`deploy/runner/Dockerfile`) : `libreoffice-writer`, `libreoffice-impress`, `libreoffice-calc`,
+  `fonts-liberation` et `tesseract-ocr-eng` ajoutés ; Ghostscript, Tesseract et pandoc y étaient déjà. **Le service
+  Railway doit être reconstruit** pour que `office_to_pdf` fonctionne en ligne ; l'image n'a pas été construite ni
+  déployée depuis l'environnement de développement.
+- **Quand l'outil est proposé** : seulement si Bird Runner est configuré **et** que la conversation tient un fichier
+  utilisable (pièce jointe, fichier que Bird vient de créer dans ce tour, image envoyée avec le message). Sans cela
+  `file_job` n'est ni dans les outils ni dans le catalogue du routeur, et la page « Outils » le dit
+  (`file_job_off`). Les fichiers créés par Bird dans un tour **précédent** ne sont pas renvoyés par l'application :
+  ils ne sont pas encore des entrées possibles.
+- **Fiche « Exécution »** : les images produites y apparaissent en aperçu (voir « Figures et images ») ; les
+  fichiers en taille réelle sont dans les téléchargements de la réponse.
+
+**Qui décide.** Le routeur (modèle) choisit `file_job` dans le catalogue ; `intents.file_job` n'est qu'un indice et
+un filet de secours, qui lit aussi les noms des fichiers présents (un PDF seul ne propose jamais une fusion). Garde
+contre les faux déclenchements connus : une question de méthode (« comment convertir un PDF en JPG ? »), une tâche
+sur le **contenu** (« résume », « traduis », « analyse », « que dit la page 3 »), le texte du chat lui-même (« mets
+ta réponse en PDF »), un programme à écrire. Une tâche demandée **avec** un travail sur le contenu (« résume ce PDF
+et convertis-le en JPG ») : l'outil est proposé, rien n'est lancé d'avance, `read_file` reste disponible.
+
+**Mesures (09/12/2026).** Banc des déclenchements : **22 128/22 128** (20 724/20 724 avant ; +1 404 cas :
+`file_job` 94, `file_job_offered` 48, `file_job_cross` 1 262, les « non » et les demandes des autres familles avec
+tous les types de fichiers présents ; aucune autre famille ne bouge). Tests : `tests/test_filejobs.py` (les dix
+tâches sur un runner local réel, LibreOffice, Ghostscript et Tesseract compris), `tests/test_file_job.py` (indice,
+conditions d'offre, tour complet « convertis ce PDF en JPG » avec un modèle scripté et un runner local : fichiers
+JPEG remis, fiche avec aperçus, `read_file` non proposé). Exemples d'entraînement : `scripts/file_job_data.py`
+(décisions du routeur avec et sans tâche, appels natifs `file_job` / `read_file`, gabarits tenus hors du banc),
+cas du routeur : `scripts/router_eval.py --file-job`.
+
+**Non mesuré.** Rien n'a pu être mesuré avec le modèle réel (pas d'accès à l'endpoint depuis l'environnement de
+développement) : le choix de `file_job` par le routeur sans l'indice, les arguments qu'il écrit, la phrase de réponse
+après la tâche. À lancer : `scripts/router_eval.py --file-job` avant / après le prochain réglage fin.
