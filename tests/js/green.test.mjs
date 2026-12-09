@@ -72,7 +72,7 @@ const model = (over = {}) => ({
   kicker: "Une conversation avec Bird",
   title: "Ma carte sobriété",
   big: "≈ 0,2 Wh",
-  bigLabel: "d'électricité pour 4 réponse(s)",
+  bigLabel: "d'électricité pour 4 réponses",
   stats: [
     { label: "CO₂e (France)", value: "≈ 5,8 mg CO₂e" },
     { label: "Charge de smartphone", value: "1,1 %" },

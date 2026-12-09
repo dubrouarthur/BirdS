@@ -218,7 +218,11 @@ export function cardModel(s, sum, ctx) {
     kicker,
     title: t("green.card.title"),
     big: approx(F.fmtWh(s.wh, L)),
-    bigLabel: t("green.card.big.label", { n: F.int(s.n, L), ml: F.fmtWater(s.ml, L) }),
+    bigLabel: t("green.card.big.label", {
+      n: F.int(s.n, L),
+      s: (L === "en" ? Number(s.n) !== 1 : Number(s.n) > 1) ? "s" : "",
+      ml: F.fmtWater(s.ml, L),
+    }),
     stats,
     headline: headline(s),
     notes: [t("green.card.note.method", { grid: gridName(ctx.grid) }), b && t("green.card.note.ref", { who })].filter(Boolean),
