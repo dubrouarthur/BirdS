@@ -87,6 +87,35 @@ export function freshLabel(lang, row) {
   return translate(lang, "cache.fresh.none");
 }
 
+// --- Bird Ads (docs/ADS.md)
+
+/** The keywords typed in one field (commas, semicolons or new lines), trimmed, without doubles. */
+export function parseKeywords(text) {
+  const out = [];
+  for (const part of String(text || "").split(/[,;\n]/)) {
+    const k = part.trim().replace(/\s+/g, " ");
+    if (k && !out.some((x) => x.toLowerCase() === k.toLowerCase())) out.push(k);
+  }
+  return out;
+}
+
+/** What the owner can do next with a campaign: the statuses its buttons lead to. */
+export function adNext(status) {
+  return { pending: ["active", "rejected"], active: ["paused"], paused: ["active", "rejected"], rejected: ["pending"] }[status] || [];
+}
+
+/** Clicks per display, as a percentage (« 9,8 % »); "—" before the first display. */
+export function adRate(row, lang = "fr") {
+  if (!row?.views) return "—";
+  return new Intl.NumberFormat(lang === "en" ? "en-GB" : "fr-FR", { style: "percent", maximumFractionDigits: 1 }).format((row.clicks || 0) / row.views);
+}
+
+/** The message key for a refused campaign form: one per field, else the generic one. */
+export function adErrorKey(status, code) {
+  const known = ["bad_advertiser", "bad_title", "bad_text", "bad_url", "bad_keywords", "sensitive_keyword", "bad_credits"];
+  return status === 422 && known.includes(code) ? `ads.err.${code}` : errorKey(status, code);
+}
+
 // ------------------------------------------------------------------ the page
 
 const state = {
@@ -97,6 +126,7 @@ const state = {
   lists: { users: { page: 1, q: "" }, keys: { page: 1, q: "" }, webinar: { page: 1, q: "" } },
   serviceDays: 7,
   purged: null, // the last purge's sentence, shown above the table (role=status)
+  adEdit: null, // « Annonces »: "new", or the id of the campaign whose form is open
 };
 
 const t = (key, vars) => translate(state.lang, key, vars);
@@ -287,9 +317,10 @@ function statsView() {
 }
 
 const SHORT_TABS = new Set(["keys", "services"]);
-const TABS = ["users", "requests", "keys", "webinar", "services", "caches"];
+const ALL_TABS = ["users", "requests", "keys", "webinar", "services", "caches", "ads"];
 
 function tabsView() {
+  const TABS = ALL_TABS.filter((id) => id !== "ads" || state.session?.ads); // « Annonces »: only with BIRD_ADS=1
   const c = state.overview?.counts || {};
   const pending = (c.beta_pending || 0) + (c.api?.pending || 0);
   const list = h("div", { class: "tabs", role: "tablist", "aria-label": t("title") });
@@ -814,6 +845,140 @@ function cachesView(data) {
   ];
 }
 
+// --- Bird Ads: campaigns, validation, credits (docs/ADS.md)
+
+function adForm(row, limits) {
+  const id = (name) => `ad-${name}`;
+  const input = (name, value, attrs = {}) => h("input", { id: id(name), type: "text", value: value || "", autocomplete: "off", required: true, ...attrs });
+  const advertiser = input("advertiser", row?.advertiser, { maxlength: limits.advertiser });
+  const title = input("title", row?.title, { maxlength: limits.title });
+  const text = input("text", row?.text, { maxlength: limits.text });
+  const url = input("url", row?.url, { type: "url", placeholder: "https://", spellcheck: "false", maxlength: 300 });
+  const keywords = input("keywords", (row?.keywords || []).join(", "), { spellcheck: "false", "aria-describedby": "ad-keywords-hint" });
+  const lang = h("select", { id: id("lang") }, ["both", "fr", "en"].map((v) => h("option", { value: v, selected: (row?.lang || "both") === v, text: t(`ads.lang.${v}`) })));
+  const err = h("p", { class: "error", role: "alert", hidden: true });
+  const field = (name, label, control, hint) => h("label", { class: "field", for: id(name) }, [
+    h("span", { text: label }), control, hint ? h("span", { class: "ads-hint", id: `${id(name)}-hint`, text: hint }) : null]);
+  const save = h("button", { class: "btn btn-primary", type: "submit", text: t(row ? "ads.save" : "ads.create") });
+  return h("form", {
+    class: "ads-form",
+    novalidate: true,
+    "aria-labelledby": "ads-form-title",
+    onsubmit: async (e) => {
+      e.preventDefault();
+      const body = { advertiser: advertiser.value, title: title.value, text: text.value, url: url.value.trim(), keywords: parseKeywords(keywords.value), lang: lang.value };
+      save.disabled = true;
+      const r = await call(row ? `/api/admin/ads/${row.id}` : "/api/admin/ads", { method: "POST", body });
+      save.disabled = false;
+      if (!r.ok) {
+        if (r.status === 401) return failed(r);
+        err.textContent = t(adErrorKey(r.status, r.code));
+        err.hidden = false;
+        return;
+      }
+      state.adEdit = null;
+      toast(t(row ? "ads.saved" : "ads.created", { title: body.title.trim() }));
+      loadPanel();
+    },
+  }, [
+    h("h2", { id: "ads-form-title", text: t(row ? "ads.edit.title" : "ads.new.title") }),
+    h("div", { class: "ads-form-grid" }, [
+      field("advertiser", t("ads.f.advertiser"), advertiser, t("ads.f.max", { n: limits.advertiser })),
+      field("url", t("ads.f.url"), url, t("ads.f.url.hint")),
+      field("title", t("ads.f.title"), title, t("ads.f.max", { n: limits.title })),
+      field("lang", t("ads.f.lang"), lang),
+      h("div", { class: "ads-wide" }, field("text", t("ads.f.text"), text, t("ads.f.max", { n: limits.text }))),
+      h("div", { class: "ads-wide" }, field("keywords", t("ads.f.keywords"), keywords, t("ads.f.keywords.hint", { min: limits.keywords[0], max: limits.keywords[1] }))),
+    ]),
+    err,
+    h("div", { class: "ads-form-btns" }, [
+      h("button", { class: "btn btn-quiet", type: "button", text: t("cancel"), onclick: () => ((state.adEdit = null), loadPanel()) }),
+      save,
+    ]),
+  ]);
+}
+
+async function adPost(row, path, body, done) {
+  const r = await call(`/api/admin/ads/${row.id}/${path}`, { method: "POST", body });
+  if (!r.ok) {
+    if (r.status === 401) return failed(r);
+    return toast(t(adErrorKey(r.status, r.code)), "error");
+  }
+  toast(done);
+  loadPanel();
+}
+
+function adsView(data) {
+  const nf = new Intl.NumberFormat(state.lang === "en" ? "en-GB" : "fr-FR");
+  const limits = data.limits || { title: 60, text: 140, advertiser: 40, keywords: [2, 20] };
+  const price = data.pricing || { view: 1, click: 3, min: 3 };
+  const editing = state.adEdit && state.adEdit !== "new" ? (data.rows || []).find((r) => r.id === state.adEdit) : null;
+  const head = h("div", { class: "row-tools svc-head" }, [
+    h("p", { class: "muted svc-intro", text: t("ads.intro", price) }),
+    h("button", { id: "ads-new", class: "btn btn-primary", type: "button", text: t("ads.new"), onclick: () => ((state.adEdit = "new"), loadPanel({ keepFocus: "ad-advertiser" })) }),
+  ]);
+  const tot = data.totals || {};
+  const totals = h("ul", { class: "stats ads-totals", "aria-label": t("tab.ads") }, [
+    stat(t("ads.col.views"), nf.format(tot.views || 0)),
+    stat(t("ads.col.clicks"), nf.format(tot.clicks || 0), tot.views ? t("ads.rate", { rate: adRate(tot, state.lang) }) : null),
+    stat(t("ads.col.spent"), nf.format(tot.spent || 0), t("ads.credits.unit")),
+    stat(t("ads.col.balance"), nf.format(tot.balance || 0), t("ads.credits.left")),
+  ]);
+  const rows = (data.rows || []).map((c) => {
+    const credits = h("input", { type: "number", class: "ads-credits-in", step: "1", placeholder: "100", "aria-label": t("ads.grant.aria", { title: c.title }) });
+    const grant = h("form", {
+      class: "ads-grant",
+      novalidate: true,
+      onsubmit: (e) => {
+        e.preventDefault();
+        const n = Math.trunc(Number(credits.value));
+        if (!n) return credits.focus();
+        adPost(c, "credits", { credits: n }, t(n > 0 ? "ads.granted" : "ads.taken", { n: nf.format(Math.abs(n)), title: c.title }));
+      },
+    }, [credits, h("button", { class: "btn btn-outline btn-small", type: "submit", text: t("ads.grant") })]);
+    const moves = adNext(c.status).map((to) => h("button", {
+      class: to === "rejected" ? "btn btn-danger-quiet btn-small" : to === "active" ? "btn btn-primary btn-small" : "btn btn-outline btn-small",
+      type: "button",
+      text: t(`ads.to.${to}`),
+      "aria-label": t(`ads.to.${to}.aria`, { title: c.title }),
+      onclick: () => adPost(c, "status", { status: to }, t(`ads.done.${to}`, { title: c.title })),
+    }));
+    const low = c.status === "active" && c.balance < price.min;
+    return h("tr", {}, [
+      td("ads.col.campaign", h("div", { class: "ads-camp" }, [
+        h("span", { class: "ads-by", text: c.advertiser }),
+        h("strong", { class: "ads-title", text: c.title }),
+        h("span", { class: "ads-text", text: c.text }),
+        h("span", { class: "ads-url", text: c.url }),
+        h("span", { class: "ads-kw" }, [...c.keywords.map((k) => h("span", { class: "ads-chip", text: k })), h("span", { class: "ads-chip ads-chip-lang", text: t(`ads.lang.${c.lang}`) })]),
+      ]), "cell-email"),
+      td("col.state", h("span", { class: "ads-state" }, [
+        h("span", { class: `state ads-st-${c.status}`, text: t(`ads.status.${c.status}`) }),
+        low ? h("span", { class: "ads-low", text: t("ads.low", { n: price.min }) }) : null,
+      ])),
+      td("ads.col.views", nf.format(c.views || 0), "num"),
+      td("ads.col.clicks", h("span", { title: t("ads.rate", { rate: adRate(c, state.lang) }), text: nf.format(c.clicks || 0) }), "num"),
+      td("ads.col.spent", nf.format(c.spent || 0), "num"),
+      td("ads.col.balance", h("strong", { class: low ? "ads-bal ads-bal-low" : "ads-bal", text: nf.format(c.balance || 0) }), "num"),
+      td("col.actions", h("div", { class: "ads-actions" }, [
+        h("div", { class: "ads-moves" }, [...moves, h("button", { class: "btn btn-quiet btn-small", type: "button", text: t("ads.edit"), "aria-label": t("ads.edit.aria", { title: c.title }),
+          onclick: () => ((state.adEdit = c.id), loadPanel({ keepFocus: "ad-advertiser" })) })]),
+        grant,
+      ])),
+    ]);
+  });
+  return [
+    head,
+    data.demo ? h("p", { class: "note", text: t("ads.demo") }) : null,
+    state.adEdit ? adForm(editing, limits) : null,
+    totals,
+    rows.length
+      ? h("div", { class: "ads-table" }, table("tab.ads", ["ads.col.campaign", "col.state", "ads.col.views", "ads.col.clicks", "ads.col.spent", "ads.col.balance", "col.actions"], rows))
+      : emptyRow(t("ads.empty")),
+    h("p", { class: "muted cache-foot", text: t("ads.foot") }),
+  ];
+}
+
 // ------------------------------------------------------------------ loading
 
 async function refreshOverview() {
@@ -853,6 +1018,11 @@ async function loadPanel({ keepFocus } = {}) {
     if (seq !== loadSeq) return;
     if (!r.ok) return panelError(panel, r);
     parts = cachesView(r.data);
+  } else if (tab === "ads") {
+    const r = await call("/api/admin/ads");
+    if (seq !== loadSeq) return;
+    if (!r.ok) return panelError(panel, r);
+    parts = adsView(r.data);
   } else if (tab === "services") {
     const r = await call(`/api/admin/services?days=${state.serviceDays}`);
     if (seq !== loadSeq) return;

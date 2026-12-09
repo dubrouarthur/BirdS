@@ -230,6 +230,11 @@ class Settings:
     api_rate_per_min: int = 20  # per key, per instance (+ the shared minute counter when a store is configured)
     api_concurrency: int = 2  # calls running at once per account
     api_test_key_hashes: tuple[str, ...] = ()  # BIRD_API_TEST_KEY_HASHES: test keys without a database (CI, staging)
+    # Bird Ads (birds/web/ads.py, docs/ADS.md): contextual sponsored cards under an answer, off unless BIRD_ADS=1;
+    # BIRD_ADS_DEMO=1 adds sample campaigns in memory and shows them in the scripted demo too (screenshots, tests)
+    ads: bool = False
+    ads_demo: bool = False
+    ads_contact: str | None = None  # BIRD_ADS_CONTACT: an address or an https link shown on /ads (« Écrire à l'équipe »)
     image_ttl: float = 7 * 86400.0  # how long a signed web image URL stays valid (conversations reloaded later)
     max_messages: int = 60
     max_message_chars: int = 24_000
@@ -463,6 +468,9 @@ class Settings:
             sync_quota_pro=_pair(get("BIRD_SYNC_QUOTA_PRO"), (5000, 500_000_000)),
             memory_runs_per_day=_num(get("BIRD_MEMORY_RUNS_PER_DAY"), 2000, int, 0),
             api_enabled=_flag(get("BIRD_API_ENABLED"), False),
+            ads=_flag(get("BIRD_ADS"), False),
+            ads_demo=_flag(get("BIRD_ADS_DEMO"), False),
+            ads_contact=(get("BIRD_ADS_CONTACT") or "").strip() or None,
             api_key_pepper=get("BIRD_API_KEY_PEPPER"),
             api_rate_per_min=_num(get("BIRD_API_RATE_PER_MIN"), 20, int, 1),
             api_concurrency=_num(get("BIRD_API_CONCURRENCY"), 2, int, 1),

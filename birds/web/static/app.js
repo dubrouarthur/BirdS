@@ -3360,6 +3360,16 @@ function countUsage(turn, conv) {
   }
 }
 
+/** Bird Ads (ads.js, docs/ADS.md): asked once an answer is done, and only when the deployment offers ads (the
+ * module is not even fetched otherwise). The server chooses from the current message alone, or shows nothing. */
+let adsMod = null;
+function adsAfter(turn, conv) {
+  if (!state.health?.ads || turn.status !== "done") return;
+  import("./ads.js")
+    .then((m) => (adsMod = m).after(turn, conv, { headers: requestHeaders(turn.mode), temp: !!pz.isTemp(conv) }))
+    .catch(() => {});
+}
+
 async function runTurn(turn, extra = {}) {
   const conv = state.conv; // the conversation this answer belongs to, even if the user opens another one
   if (state.late) state.late.abort(); // the previous turn's late next steps: this new request comes first
@@ -3637,6 +3647,7 @@ async function runTurn(turn, extra = {}) {
       updateTop();
     }
     saveConv(conv);
+    adsAfter(turn, conv); // Bird Ads: a sponsored card under the answer, when this deployment offers them
     afterTurn(turn);
     if (shown) turnNews(turn); // the turn's end (status, receipt) reaches a workbook's Bird panel too
     if (shown) scrollToEnd(false);
@@ -5062,7 +5073,7 @@ async function init() {
     onEdit: editLast,
     onEditSend: editSend,
     onEditing: composerWaits,
-    onDrawn: markConvLang,
+    onDrawn: (turn) => (markConvLang(turn), adsMod?.place()), // a redrawn answer keeps its sponsored card
     onContinue: continueAnswer,
     onChange: (turn) => (updateTurn(turn), saveConv()),
     onOpenFootprint: () => showView("footprint"),

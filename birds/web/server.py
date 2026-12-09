@@ -1259,6 +1259,7 @@ def create_app(
             "demo_model": demo.model,
             "access_required": bool(s.access_code),
             "api": {"enabled": bool(s.api_enabled and s.api_key_pepper)},  # the Bird API (docs/API.md), no counts
+            "ads": app.state.ads.public(),  # Bird Ads (docs/ADS.md): the page's own caps, or None (never asks)
             # the day's quota of a visitor without an account (caps, what is left, the reset), or None: no quota
             "quota": quota_public(request),
             # free accounts are offered (the soft sign-up wall, /api/auth/*): the page asks /api/auth/me
@@ -1594,6 +1595,19 @@ def create_app(
     from .calc_api import register as _calc_routes
 
     _calc_routes(app, guard_request, check_access, ApiError)
+
+    # ---- Bird Ads (birds/web/ads_api.py, docs/ADS.md): contextual sponsored cards, 404 unless BIRD_ADS=1
+    from . import ads_api
+
+    def _ads_mode(request: Request) -> str | None:
+        try:
+            return resolve_mode(request)
+        except ApiError:
+            return None
+
+    ads_api.register(app, s, guard_request=guard_request, check_access=check_access, api_error=ApiError,
+                     client_ip=client_ip, mode_of=_ads_mode, member_of=member_of)  # fmt: skip
+    ads_api.register_admin(app, app.state.ads, app.state.admin, ApiError)
 
     # ---- the workbook module (birds/web/workbook_api.py): open, read, patch and export the user's own workbook
     from .workbook_api import register as _workbook_routes
