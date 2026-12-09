@@ -38,7 +38,7 @@ from birds.harness import (
 from birds.harness import figures as figcheck
 from birds.harness import plan as taskplan
 from birds.harness import reflexion as reflex
-from birds.harness.config import Config, Context
+from birds.harness.config import Config, Context, python_on
 from birds.harness.lang import guess as lang_guess
 from birds.harness.llm import STOP, EndpointError, accepts
 from birds.harness.tools import TOOLS, make_search
@@ -1454,7 +1454,7 @@ class Agent:
 
     def _allowed(self) -> set[str]:
         """Tools shown to the model: the deployment allowlist, minus what is switched off or not configured."""
-        off = set() if self.cfg.allow_python else {"run_python"}
+        off = set() if python_on(self.cfg) else {"run_python"}
         off |= set() if self.search else {"web_search", "find_recipe"}  # recipes are read from the web's pages
         off |= set() if getattr(self.cfg, "widgets", True) else set(EXTRA_TOOL_NAMES)
         # the personal recall tools: only with this person's own recall, bound by the server for this turn
@@ -3855,7 +3855,7 @@ class Agent:
             step.decision, step.error, result = "rejected", err, f"Error: {err}{tail}"
         else:
             step.arguments = args
-            if name != "run_python" or self.cfg.allow_python:  # a switched-off tool only returns "not enabled"
+            if name != "run_python" or python_on(self.cfg):  # a switched-off tool only returns "not enabled"
                 if forced is not None and name in guard.SIDE_EFFECT_TOOLS:
                     capped = side_effects >= self.cfg.max_side_effects
                     step.decision = "denied_cap" if capped else forced

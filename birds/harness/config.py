@@ -9,11 +9,21 @@ from typing import Any
 from birds.tools import PRODUCT_TOOL_NAMES
 
 
+def python_on(cfg) -> bool:
+    """run_python can run: on the remote runner (Bird Runner), or locally when the operator allowed it."""
+    return bool(getattr(cfg, "allow_python", False)
+                or (getattr(cfg, "runner_url", None) and getattr(cfg, "runner_token", None)))  # fmt: skip
+
+
 @dataclass
 class Config:
     workspace: Path
     allowed_tools: tuple[str, ...] = tuple(PRODUCT_TOOL_NAMES)  # per-deployment allowlist
     allow_python: bool = False  # run_python is NOT a sandbox: enable only inside a disposable container
+    # Bird Runner (deploy/runner): a separate, disposable machine that runs run_python's code. With both set the
+    # tool is offered and nothing runs on the application's own machine (birds/harness/runner.py).
+    runner_url: str | None = None
+    runner_token: str | None = field(default=None, repr=False)
     cache_salt: str | None = None  # vLLM prefix-cache isolation, one value per conversation (backends.cache_salt)
     route_tools: bool = True  # hide web tools for a plain "make me a file" request (agent.route)
     task_plan: bool = True  # checklist of the deliverables asked, checked before the final answer (plan.py)

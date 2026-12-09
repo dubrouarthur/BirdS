@@ -1441,7 +1441,7 @@ function mountFind(a, doc) {
     const n = f.q.trim() ? countMatches(current(art(view.aid)), f.q, findOpts()) : 0;
     const shown = findRanges().length;
     count.textContent = !f.q.trim() ? "" : n ? (shown ? t("cv.find.at", { i: Math.min(f.at + 1, shown), n: shown }) : t("cv.find.count", { n })) : t("cv.find.none");
-    count.classList.toggle("is-none", !!f.q.trim() && !n);
+    count.classList.toggle("cv-find-none", !!f.q.trim() && !n);
     all.disabled = !n;
     prev.disabled = next.disabled = shown < 2;
   };

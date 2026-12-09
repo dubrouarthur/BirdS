@@ -46,6 +46,7 @@ import unicodedata
 from dataclasses import dataclass, field
 
 from birds.harness import catalog
+from birds.harness.config import python_on
 
 log = logging.getLogger("bird.router")
 
@@ -1424,7 +1425,7 @@ def available_names(cfg, agent=None) -> set[str]:
 
         if not demarches_index.ready():
             names.discard("find_demarche")  # « Vos droits et démarches »: offered only once the DILA index is imported
-    if getattr(cfg, "allow_python", False):
+    if python_on(cfg):
         names.add("data_analysis")
     if agent is not None and getattr(agent, "_recall", None) is not None:
         names |= set(catalog.RECALL_MODULES)  # the person's own recall, bound for this turn (recall_intents.py)

@@ -678,3 +678,21 @@ a.cite-bubble-title {
 .act[open] ~ .act-sub:has(.act-ctx:empty):has(.act-slow[hidden]) {
   display: none;
 }
+
+/* formulas inside the computer algebra card (modules.js, renderAlgebra): left-aligned, one per line */
+.md-math.alg-math {
+  display: block;
+  text-align: start;
+}
+.alg-math .katex-display {
+  margin: 0;
+  text-align: start;
+}
+.alg-math .katex-display > .katex {
+  text-align: start;
+}
+.alg-math > .md-math-src {
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 0.95em;
+  white-space: nowrap;
+}

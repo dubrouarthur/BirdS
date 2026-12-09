@@ -4769,7 +4769,7 @@ ol.cv-list > li::before {
   text-align: end;
   white-space: nowrap;
 }
-.cv-find-count.is-none {
+.cv-find-count.cv-find-none {
   color: var(--danger-ink);
 }
 .cv-find-prev .icon {

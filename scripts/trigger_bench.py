@@ -608,6 +608,27 @@ CARD_YES = [  # (ask with its data, the kind the parsers must hint)
     ("quel jour de la semaine tombe le 14 juillet 2027 ?", "calc"),
     ("on est quelle semaine ?", "calc"),
     ("How many days until Christmas?", "calc"),
+    ("quel est mon IMC pour 70 kg et 1,75 m ?", "calc"),
+    ("bmi for 60 kg and 165 cm", "calc"),
+    # everyday sums: computed by the harness (daily.py), shown in the calculator card
+    ("quel est mon besoin calorique ? homme, 80 kg, 1,80 m, 35 ans", "calc"),
+    ("ma fréquence cardiaque max à 40 ans ?", "calc"),
+    ("si je place 10 000 € à 3 % pendant 10 ans, combien j'aurai ?", "calc"),
+    ("on partage une addition de 86,40 € à 4", "calc"),
+    ("combien coûte un trajet de 450 km avec 6,5 L/100 et l'essence à 1,85 €", "calc"),
+    ("quelle allure pour 10 km en 50 min ?", "calc"),
+    ("split a 120 $ bill between 5 people with a 15% tip", "calc"),
+    # symbolic maths: worked out by the harness (algebra.py), shown in the calculator card
+    ("dérive x² sin(x)", "calc"),
+    ("résous x² − 5x + 6 = 0", "calc"),
+    ("primitive de 1/(1+x²)", "calc"),
+    ("factorise x³ − 1", "calc"),
+    ("développe (x+1)⁴", "calc"),
+    ("limite de sin(x)/x en 0", "calc"),
+    ("peux-tu résoudre 2x + y = 7 et x − y = 2 ?", "calc"),
+    ("x^2 - 4 > 0", "calc"),
+    ("differentiate ln(x)/x", "calc"),
+    ("solve x^2 + 1 = 0", "calc"),
     ("donne-moi les sources de ta réponse", "sources"),
 ]
 CARD_NO = [  # the words of a card without its data, or another request: no card
@@ -642,6 +663,18 @@ CARD_NO = [  # the words of a card without its data, or another request: no card
     "combien de jours de congés me reste-t-il au 31 décembre",
     "quel temps fera-t-il dans 3 jours ?",
     "The loan committee meets on 12 March.",
+    # the verbs of algebra without algebra after them: prose, no card
+    "développe ton idée en trois paragraphes",
+    "simplifie ce texte pour un enfant de 10 ans",
+    "résous ce conflit entre Paul et Marie",
+    "factorise ce code en plusieurs fonctions",
+    "la dérive des continents",
+    "limite de vitesse en ville",
+    "intègre l'équipe marketing au projet",
+    "expand on that idea",
+    "simplify the wording of this email",
+    "solve this for me",
+    "x = 3",
 ]
 
 # the exact calculator reads the figures in the user's language (« 1,200 » is 1200 in English, 1.2 in French)
@@ -662,6 +695,28 @@ CALC_VALUES_YES = [  # (ask, lang, text the computed facts must contain)
     ("What day of the week was 6/6/1944?", "en", "Day: Tuesday"),
     ("how many days between 2026-03-03 and 2026-06-15?", "en", "Duration: 104 days"),
     ("what is the date 6 months after March 3, 2026?", "en", "Date: Thursday 3 September 2026"),
+    ("quel est mon IMC pour 70 kg et 1,75 m ?", "fr", "IMC : 22,9 ; Catégorie (OMS, adulte) : Corpulence normale"),
+    ("bmi for 60 kg and 165 cm", "en", "BMI: 22 ; Category (WHO, adult): Normal weight"),
+    # everyday sums (daily.py)
+    ("quel est mon besoin calorique ? homme, 80 kg, 1,80 m, 35 ans", "fr", "Dépense quotidienne estimée : 2 106 kcal/jour"),
+    ("ma fréquence cardiaque max à 40 ans ?", "fr", "Fréquence cardiaque maximale estimée : 180 bpm"),
+    ("si je place 10 000 € à 3 % pendant 10 ans, combien j'aurai ?", "fr", "Capital final : 13 439,16 €"),
+    ("on partage une addition de 86,40 € à 4", "fr", "Part de chacun : 21,60 €"),
+    ("combien coûte un trajet de 450 km avec 6,5 L/100 et l'essence à 1,85 €", "fr", "Coût du trajet : 54,11 €"),
+    ("quelle allure pour 10 km en 50 min ?", "fr", "Allure : 5:00 min/km ; Vitesse moyenne : 12 km/h"),
+    ("split a 120 $ bill between 5 people with a 15% tip", "en", "Each person pays: 27.60 $"),
+    # symbolic maths (algebra.py): exact, and checked by the harness itself
+    ("dérive x^3 - 2x + 1", "fr", "f'(x) = 3*x^2 - 2"),
+    ("résous x² − 5x + 6 = 0", "fr", "x = 2 ou x = 3. Vérifié"),
+    ("primitive de 1/(1+x²)", "fr", "atan(x) + C. Vérifié"),
+    ("intégrale de x e^x de 0 à 1", "fr", "= 1"),
+    ("factorise 360", "fr", "360 = 2^3 × 3^2 × 5"),
+    ("développe (x+1)⁴", "fr", "x^4 + 4*x^3 + 6*x^2 + 4*x + 1"),
+    ("simplifie sin(x)² + cos(x)²", "fr", "Résultat : 1"),
+    ("limite de (1+1/x)^x en +infini", "fr", "= e"),
+    ("résous 3x + 2 <= 11", "fr", "x ∈ ]-∞ ; 3]"),
+    ("solve 2x + y = 7 and x - y = 2", "en", "x = 3 and y = 1. Checked"),
+    ("taylor series of cos(x) at 0 order 6", "en", "1 - x^2/2 + x^4/24 - x^6/720 + o(x^6)"),
 ]
 CALC_VALUES_NO = [  # figures without a sum to do: no calculator card, in English too
     ("We grew revenue to 1,200,000 € this year.", "en"),
@@ -670,6 +725,16 @@ CALC_VALUES_NO = [  # figures without a sum to do: no calculator card, in Englis
     ("rédige un mail pour la réunion du 14 juillet", "fr"),
     ("combien de jours entre le 31/02/2026 et le 15/06/2026 ?", "fr"),  # a date that does not exist: no sum
     ("écris une fonction python qui calcule le nombre de jours entre deux dates", "fr"),
+    ("développe une application en python", "fr"),
+    ("c'est quoi l'IMC ?", "fr"),
+    ("combien de calories dans une pomme ?", "fr"),
+    ("c'est quoi les intérêts composés ?", "fr"),
+    ("je cours 10 km chaque dimanche", "fr"),
+    ("on était 4 au restaurant hier", "fr"),
+    ("ma voiture consomme 6,5 L/100", "fr"),
+    ("je pèse 70 kg et je mesure 1,75 m", "fr"),
+    ("résous mon problème de voisinage", "fr"),
+    ("simplify the onboarding process", "en"),
 ]
 
 # ---------------------------------------------------------------- follow-ups, pictures, and realistic phrasings

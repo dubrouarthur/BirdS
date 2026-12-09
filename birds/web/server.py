@@ -539,6 +539,8 @@ def harness_config(s: Settings) -> dict:
         "searxng_url": s.searxng_url,
         "searxng_urls": s.searxng_urls,
         "searxng_key": s.searxng_key,
+        "runner_url": s.runner_url,
+        "runner_token": s.runner_token,
         "search_relay_url": s.search_relay_url,
         "search_relay_token": s.search_relay_token,
         "brave_api_key": s.brave_api_key,
@@ -749,6 +751,10 @@ TOOL_TEXT = {  # why a tool is on or off on this deployment, for the "available 
         "Désactivé : exécuter du code demande un vrai bac à sable, absent de ce déploiement",
         "Off: running code needs a real sandbox, which this deployment does not have",
     ),
+    "run_python_remote": (
+        "Exécute du code Python sur un ordinateur distant isolé, séparé de vos conversations",
+        "Runs Python code on an isolated remote computer, away from your conversations",
+    ),
 }
 # --- open data (birds/opendata_schemas.py)
 from birds.opendata_schemas import OPENDATA_TEXT  # noqa: E402
@@ -834,6 +840,8 @@ def tools_info(s: Settings, backend) -> dict:
             key = "read_file_ws"
         elif name == "web_search" and state == "off":
             key = "web_search_off"
+        elif name == "run_python" and state == "on" and s.runner_url and s.runner_token:
+            key = "run_python_remote"
         label = search.get("label") or ""
         if key == "web_search" and not label.strip():
             key = "web_search_plain"
@@ -1576,6 +1584,16 @@ def create_app(
     from .data_api import register as _data_routes
 
     _data_routes(app, guard_request, check_access, ApiError)
+
+    # ---- computer algebra card (birds/web/algebra_api.py): an expression typed in the card, worked out again
+    from .algebra_api import register as _algebra_routes
+
+    _algebra_routes(app, guard_request, check_access, ApiError)
+
+    # ---- everyday calculator cards (birds/web/calc_api.py): the fields of a card, computed again by the harness
+    from .calc_api import register as _calc_routes
+
+    _calc_routes(app, guard_request, check_access, ApiError)
 
     # ---- the workbook module (birds/web/workbook_api.py): open, read, patch and export the user's own workbook
     from .workbook_api import register as _workbook_routes

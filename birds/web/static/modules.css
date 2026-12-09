@@ -443,6 +443,12 @@ a.rs-link {
   font-size: 1rem;
   outline: none;
 }
+.calc-select {
+  min-block-size: 2.4rem;
+  padding-inline-end: 0;
+  font-size: 0.95rem;
+  text-overflow: ellipsis;
+}
 .calc-unit {
   color: var(--muted);
   font-size: 0.9rem;
@@ -491,6 +497,135 @@ a.rs-link {
   font-size: 1.45rem;
   font-weight: 700;
   color: var(--brand);
+}
+/* computer algebra: typeset lines, the result first in weight, an editable ask underneath */
+.alg-sub {
+  justify-self: start;
+  align-self: flex-start;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--surface-2, var(--surface));
+  border: 1px solid var(--line);
+  color: var(--ink-2);
+  font-size: 0.8rem;
+}
+.alg-lines {
+  margin: 0;
+  display: grid;
+  gap: 2px;
+}
+.alg-line {
+  display: grid;
+  gap: 2px;
+  padding-block: 8px;
+  border-block-end: 1px dashed var(--line);
+}
+.alg-line:last-child {
+  border-block-end: 0;
+}
+.alg-line dt {
+  color: var(--ink-2);
+  font-size: 0.82rem;
+}
+.alg-line dd {
+  margin: 0;
+  min-inline-size: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-block: 2px;
+}
+.alg-line.is-main dd {
+  font-size: 1.2rem;
+  color: var(--brand);
+}
+.alg-check {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--t-pos, var(--ink-2));
+  font-size: 0.85rem;
+}
+.alg-check svg {
+  flex: none;
+  inline-size: 16px;
+  block-size: 16px;
+}
+.alg-note {
+  margin: 0;
+  font-size: 0.8rem;
+}
+.alg-form {
+  display: grid;
+  gap: 8px;
+  padding-block-start: 10px;
+  border-block-start: 1px solid var(--line);
+}
+.alg-main {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 8px;
+}
+.alg-op,
+.alg-in {
+  min-block-size: 2.4rem;
+  padding: 6px 10px;
+  border: 1px solid var(--control-line);
+  border-radius: var(--radius-s);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.95rem;
+  min-inline-size: 0;
+}
+.alg-in {
+  font-family: var(--mono, ui-monospace, monospace);
+}
+.alg-op:focus-visible,
+.alg-in:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.alg-opts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 0.85rem;
+  color: var(--ink-2);
+}
+.alg-opts:not(:has(> :not([hidden]))) {
+  display: none;
+}
+.alg-opt {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.alg-opt[hidden] {
+  display: none;
+}
+.alg-opt .alg-in {
+  inline-size: 6.5rem;
+}
+.alg-error {
+  margin: 0;
+  color: var(--danger, #b3261e);
+  font-size: 0.85rem;
+}
+@media (max-width: 520px) {
+  .alg-main {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .alg-op {
+    grid-column: 1 / -1;
+  }
+}
+@media (pointer: coarse) {
+  .alg-op,
+  .alg-in,
+  .alg-go {
+    min-block-size: 44px;
+  }
 }
 .calc-formula {
   margin: 0;

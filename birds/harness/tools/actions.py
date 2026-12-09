@@ -1,4 +1,4 @@
-"""draft_email (never sends) and run_python (disabled by default; NOT a security sandbox)."""
+"""draft_email (never sends) and run_python (on Bird Runner when one is configured; the local mode is NOT a sandbox)."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 
+from birds.harness import runner
 from birds.harness.guard import ToolError
 
 _ADDRESS = re.compile(r"[^@\s<>,;\"']+@[^@\s<>,;\"']+\.[^@\s<>,;\"'.]+")
@@ -141,6 +142,19 @@ def _limits(cpu_s: int):
 
 def run_python(args: dict, ctx) -> str:
     cfg = ctx.config
+    if runner.configured(cfg):  # a remote, disposable machine: nothing runs on the application's own
+        try:
+            got = runner.execute(cfg, str(args["code"]), timeout=cfg.python_wall_s, session=runner.session_of(cfg, ctx))
+        except runner.RunnerError as e:
+            raise ToolError(str(e)) from None
+        if got.get("timed_out"):
+            raise ToolError(f"the code ran longer than {cfg.python_wall_s:g} s and was stopped")
+        out = str(got.get("stdout") or "")[-4000:]
+        if got.get("exit_code"):
+            out += f"\n[exit code {got['exit_code']}]\n" + str(got.get("stderr") or "")[-1500:]
+        ctx.step_info = {**(getattr(ctx, "step_info", None) or {}), "runner": {
+            "remote": True, "ms": got.get("duration_ms"), "files": [f.get("name") for f in got.get("files") or []][:12]}}  # fmt: skip
+        return out.strip() or "(no output)"
     if not cfg.allow_python:
         raise ToolError(
             "run_python is not enabled on this deployment. Do the calculation directly, or say that code execution is unavailable."

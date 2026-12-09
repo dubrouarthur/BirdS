@@ -116,6 +116,14 @@ def _num(value: str | None, default, cast=float, minimum=None):
     return default if n is not None and minimum is not None and n < minimum else n
 
 
+def _runner_url(raw: str | None) -> str | None:
+    """The runner's address: https only (the token travels in a header), or http on this very machine."""
+    u = (raw or "").strip().rstrip("/")
+    if u.startswith("https://") or u.startswith(("http://127.0.0.1", "http://localhost", "http://[::1]")):
+        return u
+    return None
+
+
 @dataclass
 class Settings:
     # the model endpoint configured by the operator (None: demo only, unless a user endpoint is allowed)
@@ -126,6 +134,9 @@ class Settings:
     searxng_url: str | None = None
     searxng_urls: tuple[str, ...] = ()  # BIRD_SEARXNG_URL_2, _3 or BIRD_SEARXNG_URLS: more instances (a hedged pool)
     searxng_key: str | None = field(default=None, repr=False)  # BIRD_SEARXNG_KEY: the gate's key, never logged
+    # Bird Runner (deploy/runner): the remote computer run_python's code runs on; both set = the tool is offered
+    runner_url: str | None = None  # BIRD_RUNNER_URL (https://…)
+    runner_token: str | None = field(default=None, repr=False)  # BIRD_RUNNER_TOKEN, never logged
     search_relay_url: str | None = None  # Bird local: the hosted chat's search relay (scripts/bird_local.py)
     brave_api_key: str | None = field(default=None, repr=False)
     tavily_api_key: str | None = field(default=None, repr=False)
@@ -406,6 +417,8 @@ class Settings:
             searxng_url=get("BIRD_SEARXNG_URL"),
             searxng_urls=searxng_list(get),
             searxng_key=get("BIRD_SEARXNG_KEY") or None,
+            runner_url=_runner_url(get("BIRD_RUNNER_URL")),
+            runner_token=get("BIRD_RUNNER_TOKEN") or None,
             allow_user_endpoint=allow_user,
             endpoint_allowed_hosts=DEFAULT_ENDPOINT_HOSTS + tuple(h for h in hosts if h not in DEFAULT_ENDPOINT_HOSTS),
             grid_intensity=_num(get("BIRD_GRID_INTENSITY"), None, float, 0.0),

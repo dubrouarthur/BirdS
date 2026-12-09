@@ -303,6 +303,22 @@ export function suggestions(answer) {
           L(`combien de jours jusqu'au ${say(v.date)} ?`, `how many days until ${say(v.date)}?`),
         );
       add(L("Avec d'autres dates", "With other dates"), L("Refais le calcul avec ", "Redo the calculation with "), "fill");
+    } else if (w.type === "calc" && w.kind === "algebra") {
+      // the same expression, taken further: its curve, the next operation, the steps
+      const e = w.expr;
+      const oneVar = e && w.var && !w.var.includes(",") && !/[=<>≤≥]/.test(e);
+      if (oneVar && w.var === "x")
+        add(L("Tracer la courbe", "Plot the curve"), L(`trace la courbe de ${e}`, `plot ${e}`));
+      if (oneVar && w.op !== "derive") add(L("Dériver", "Differentiate"), L(`dérive ${e}`, `differentiate ${e}`));
+      if (oneVar && w.op === "derive")
+        add(L("Dérivée seconde", "Second derivative"), L(`dérivée seconde de ${e}`, `second derivative of ${e}`));
+      if (oneVar && !["integrate", "solve"].includes(w.op))
+        add(L("Primitive", "Antiderivative"), L(`primitive de ${e}`, `antiderivative of ${e}`));
+      if (w.op === "solve" && oneVar === false && !w.var.includes(",") && /=/.test(e) && !/[<>≤≥]/.test(e)) {
+        const [l, r] = e.split("=");
+        add(L("Factoriser", "Factor"), L(`factorise ${l.trim()} - (${r.trim()})`, `factor ${l.trim()} - (${r.trim()})`));
+      }
+      add(L("Explique pas à pas", "Explain step by step"), L("Explique ce calcul pas à pas.", "Explain this calculation step by step."));
     } else if (w.type === "calc") {
       if (w.kind === "loan") {
         const v = Object.fromEntries(

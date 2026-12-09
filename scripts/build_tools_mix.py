@@ -633,6 +633,44 @@ def cards(rng):
               "How old is someone born on March 14, 1987?", "What day of the week was 6/6/1944?",
               "how many days between 2026-03-03 and 2026-06-15?"):  # fmt: skip
         yield "cde15", "en", t, None, card("calc")
+    # body mass index: named with a weight and a height (calc.py, WHO classes); the question alone is no card
+    for t in ("quel est mon IMC pour 70 kg et 1,75 m ?", "IMC 82 kg 1m80", "calcule mon imc : 95 kilos, 1,70 m"):
+        yield "cd17", "fr", t, None, card("calc")
+    for t in ("bmi for 60 kg and 165 cm", "my body mass index: 120 kg, 1.70 m"):
+        yield "cde17", "en", t, None, card("calc")
+    for t in ("c'est quoi l'IMC ?", "l'IMC moyen en France est de 25"):
+        yield "ng24", "fr", t, None, _lab()
+    # everyday sums: the harness computes them (daily.py), the model only chooses the calculator card
+    for t in ("quel est mon besoin calorique ? homme, 80 kg, 1,80 m, 35 ans",
+              "métabolisme de base femme 60 kg 165 cm 28 ans modérément active",
+              "ma fréquence cardiaque max à 40 ans ?", "zones cardiaques pour 52 ans",
+              "si je place 10 000 € à 3 % pendant 10 ans, combien j'aurai ?",
+              "j'épargne 200 € par mois à 4 % pendant 20 ans", "on partage une addition de 86,40 € à 4",
+              "addition de 150 € à partager entre 6 personnes avec 10 % de pourboire",
+              "combien coûte un trajet de 450 km avec 6,5 L/100 et l'essence à 1,85 €",
+              "quelle allure pour 10 km en 50 min ?", "j'ai couru un semi en 1h45, quelle allure ?"):  # fmt: skip
+        yield "cd18", "fr", t, None, card("calc")
+    for t in ("daily calorie needs for a woman, 65 kg, 170 cm, 40 years old", "heart rate zones for a 30 year old",
+              "investing 5,000 $ at 5% for 15 years with 100 $ per month",
+              "split a 120 $ bill between 5 people with a 15% tip",
+              "fuel cost for 300 km at 7 l/100km, 1.70 € per litre", "pace for a marathon in 3:45:00"):  # fmt: skip
+        yield "cde18", "en", t, None, card("calc")
+    for t in ("combien de calories dans une pomme ?", "c'est quoi les intérêts composés ?",
+              "je cours 10 km chaque dimanche", "ma voiture consomme 6,5 L/100"):  # fmt: skip
+        yield "ng25", "fr", t, None, _lab()
+    # symbolic maths: the harness works it out (algebra.py), the model only chooses the calculator card
+    for t in ("dérive x² sin(x)", "dérivée de ln(x)/x", "primitive de 1/(1+x²)", "intégrale de x e^x de 0 à 1",
+              "résous x² − 5x + 6 = 0", "résous 2x + y = 7 et x − y = 2", "résous 3x + 2 <= 11", "factorise x³ − 1",
+              "factorise 360", "développe (x+1)⁴", "simplifie sin(x)² + cos(x)²", "limite de sin(x)/x en 0",
+              "développement limité de e^x en 0 à l'ordre 4", "peux-tu dériver sqrt(x^2+1) ?"):  # fmt: skip
+        yield "cd16", "fr", t, None, card("calc")
+    for t in ("differentiate x^2 sin(x)", "integrate 1/x from 1 to e", "solve x^2 + 1 = 0", "factor x^4 - 16",
+              "expand (a+b)^3", "limit of (x^2-1)/(x-1) as x approaches 1", "taylor series of cos(x) at 0 order 6"):  # fmt: skip
+        yield "cde16", "en", t, None, card("calc")
+    # the verbs of algebra on prose: no card
+    for t in ("développe ton idée en trois paragraphes", "simplifie ce texte", "résous ce conflit entre Paul et Marie",
+              "factorise ce code en plusieurs fonctions"):  # fmt: skip
+        yield "ng23", "fr", t, None, _lab()
     # a date in the words without a sum on it: no card
     for t in ("j'ai rendez-vous le 14 mars 2027", "combien de jours dans une année ?", "quel âge a la tour Eiffel ?"):
         yield "ng22", "fr", t, None, _lab()

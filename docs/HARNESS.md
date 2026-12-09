@@ -2093,3 +2093,52 @@ Le jour de référence est celui de la personne (son fuseau), pas celui du serve
   compte du lundi au vendredi et le dit, est ce qui reste quand cet outil est coupé.
 - Mesure : banc des déclenchements 20 343 / 20 343 avant, 20 480 / 20 480 après (cartes 37 → 51, valeurs exactes
   10 → 21) ; `tests/test_datecalc.py` (46 tests) dont la parité navigateur / harnais sur 145 fiches FR et EN.
+
+## 29. Calcul formel exact (09/12/2026)
+
+Un petit modèle se trompe en calcul symbolique ; le harnais, non. `birds/harness/algebra.py` lit la demande dans les
+mots de la personne (« dérive x² sin(x) », « résous x² − 5x + 6 = 0 », « primitive de 1/(1+x²) », « limite de
+sin(x)/x en 0 », « développement limité de e^x en 0 à l'ordre 4 », « factorise 360 », systèmes, inéquations), calcule
+exactement avec SymPy (licence BSD) et affiche la fiche « Calcul formel » (type `calc`, kind `algebra` : la même voie
+que la calculatrice exacte et les calculs de dates). Le modèle reçoit les résultats écrits et ne recalcule rien.
+
+- **Huit opérations** : dériver (ordre 1 à 6, variable au choix), intégrer (primitive ou intégrale bornée), résoudre
+  (équation, système jusqu'à 3 inconnues, inéquation), factoriser (polynôme ou entier en facteurs premiers),
+  développer, simplifier, limite (deux côtés comparés), développement limité (ordre ≤ 12).
+- **Le harnais se vérifie lui-même** : une primitive est redérivée, chaque solution est reportée dans son équation ;
+  la fiche ne l'écrit (« Vérifié : … ») que si la vérification a réussi. Sans forme close (degré 5 et plus), les
+  valeurs sont décimales, annoncées comme telles, sans mention de vérification exacte. Sans résultat exact (pas de
+  primitive élémentaire), aucune fiche : le modèle répond seul.
+- **Sécurité** : le texte de la personne n'atteint jamais `eval` ni `sympify`. Une grammaire fermée (nombres,
+  symboles d'une lettre, liste fixe de fonctions et constantes) construit directement les objets ; tailles bornées
+  (200 caractères, 160 jetons, exposants ≤ 200, factorielles ≤ 60) ; le calcul tourne dans un processus enfant avec
+  échéance de 6 s et plafond mémoire de 1 Go, l'expression passant par l'entrée standard (jamais par la ligne de
+  commande).
+- **La prose ne déclenche rien** : « développe ton idée », « simplifie ce texte », « résous ce conflit », « la dérive
+  des continents » ; le corps après le verbe doit se lire entièrement dans la grammaire et porter un symbole.
+- **Fiche** : lignes composées avec KaTeX (auto-hébergé), écriture en clair conservée pour les lecteurs d'écran et la
+  copie, « Copier en LaTeX », opération et expression modifiables dans la fiche (`POST /api/algebra`, même grammaire,
+  même échéance, aucun appel au modèle), suites proposées (tracer la courbe, dériver, primitive).
+- **Mesures** : banc des déclenchements 20 480 → 20 690 sur 20 690 (cartes +21 cas, valeurs +14 cas), aucun faux
+  déclenchement sur l'ensemble du banc existant ; `tests/test_algebra.py` : 106 tests. Exemples d'entraînement
+  `cd16` / `cde16` (fiche calc) et négatifs `ng23`.
+
+## 30. Calculs du quotidien (`birds/harness/daily.py`)
+
+Les questions posées en boucle à un assistant ne doivent pas coûter une génération longue ni risquer un chiffre
+inventé : le harnais les calcule, le modèle ne rédige qu'une phrase autour des valeurs exactes.
+
+| Fiche | Demande type | Méthode, source |
+| --- | --- | --- |
+| `energy` | « besoin calorique, homme, 80 kg, 1,80 m, 35 ans » | Mifflin-St Jeor (1990) × coefficient d'activité |
+| `heart` | « fréquence cardiaque max à 40 ans » | Tanaka, Monahan & Seals (2001), cinq zones |
+| `savings` | « placer 10 000 € à 3 % pendant 10 ans » | intérêts composés, versement mensuel au taux équivalent |
+| `split` | « partager une addition de 86,40 € à 4 » | pourboire éventuel |
+| `fuel` | « 450 km à 6,5 L/100, essence à 1,85 € » | litres, coût, coût aux 100 km |
+| `pace` | « allure pour 10 km en 50 min » | min/km, km/h, projections semi et marathon |
+
+Règles : aucune valeur devinée (sans le sexe, pas de fiche « besoin calorique » ; l'activité par défaut est dite et
+modifiable) ; la devise reste celle de la personne ; les fiches santé citent leur source et rappellent qu'il s'agit
+d'estimations pour l'adulte. Les champs de la fiche sont recalculés par le harnais (`POST /api/calc`, même garde que
+le chat, aucun modèle appelé). Mesure : banc des déclenchements 20 724/20 724 (20 698 avant ce lot), 43 tests
+(`tests/test_daily.py`). Reste à mesurer avec le modèle réel : la phrase d'accompagnement.

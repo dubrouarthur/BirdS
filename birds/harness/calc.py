@@ -15,7 +15,7 @@ import re
 from contextvars import ContextVar
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation, getcontext
 
-from birds.harness import datecalc
+from birds.harness import algebra, daily, datecalc
 
 getcontext().prec = 40
 
@@ -274,6 +274,12 @@ def detect(text: str, lang: str = "fr", today=None) -> dict | None:
     got = datecalc.detect(t, lang, today)
     if got:
         return got
+    got = algebra.detect(t, lang)  # symbolic maths (a derivative, an equation, a limit…): ``algebra``
+    if got:
+        return got
+    got = daily.detect(t, lang)  # everyday sums (daily energy need, bill split, fuel cost, pace…): ``daily``
+    if got:
+        return got
     if not t or len(t) > 400 or not re.search(r"\d", t):
         return None
     tok = _LANG.set("en" if lang == "en" else "fr")
@@ -286,7 +292,74 @@ def detect(text: str, lang: str = "fr", today=None) -> dict | None:
     return got
 
 
+# « mon IMC pour 70 kg et 1,75 m », « BMI 82 kg 180 cm »: weight and height in the words, the index asked by name
+_BMI = re.compile(r"\b(?:imc|bmi|indice de masse corporelle|body mass index)\b", re.I)
+_KG = re.compile(r"(?P<kg>\d{2,3}(?:[.,]\d)?)\s?(?:kg|kilos?|kilogrammes?|kilograms?)\b", re.I)
+_HEIGHT = re.compile(
+    r"(?P<m>[12])\s?m(?:[èe]tres?)?\s?(?P<cm2>\d{2})\b|(?P<dec>[12][.,]\d{1,2})\s?(?:m|m[èe]tres?|meters?)\b"
+    r"|(?P<cm>\d{3})\s?(?:cm|centim[èe]tres?|centimeters?)\b", re.I)  # fmt: skip
+BMI_CLASSES = (  # WHO, adults: (upper bound excluded, fr, en)
+    (Decimal("18.5"), "Insuffisance pondérale", "Underweight"),
+    (Decimal("25"), "Corpulence normale", "Normal weight"),
+    (Decimal("30"), "Surpoids", "Overweight"),
+    (Decimal("35"), "Obésité (classe I)", "Obesity (class I)"),
+    (Decimal("40"), "Obésité (classe II)", "Obesity (class II)"),
+    (Decimal("1000"), "Obésité (classe III)", "Obesity (class III)"),
+)
+
+
+def _bmi(t: str) -> dict | None:
+    if not _BMI.search(t):
+        return None
+    w, h = _KG.search(t), _HEIGHT.search(t)
+    if not (w and h):
+        return None
+    kg = number(w["kg"], "fr")
+    if h["m"]:
+        cm = Decimal(int(h["m"]) * 100 + int(h["cm2"]))
+    elif h["dec"]:
+        cm = (number(h["dec"], "fr") or Decimal(0)) * 100
+    else:
+        cm = Decimal(h["cm"])
+    if kg is None or not (Decimal(20) <= kg <= Decimal(400)) or not (Decimal(100) <= cm <= Decimal(250)):
+        return None
+    return {"kind": "bmi", "kg": kg, "cm": cm}
+
+
+def bmi_class(v: Decimal, lang: str = "fr") -> str:
+    return next(fr if lang != "en" else en for top, fr, en in BMI_CLASSES if v < top)
+
+
+def _bmi_card(got: dict, lang: str) -> dict:
+    fr = lang == "fr"
+    kg, cm = got["kg"], got["cm"]
+    m2 = (cm / 100) ** 2
+    v = (kg / m2).quantize(Decimal("0.1"), ROUND_HALF_UP)
+    lo, hi = (Decimal("18.5") * m2).quantize(Decimal("0.1"), ROUND_HALF_UP), (Decimal("25") * m2).quantize(
+        Decimal("0.1"), ROUND_HALF_UP)  # fmt: skip
+    rows = [
+        {"label": "IMC" if fr else "BMI", "value": fmt(v, lang, 1), "main": True},
+        {"label": "Catégorie (OMS, adulte)" if fr else "Category (WHO, adult)", "value": bmi_class(v, lang)},
+        {"label": "Poids pour un IMC de 18,5 à 25" if fr else "Weight for a BMI of 18.5 to 25",
+         "value": f"{fmt(lo, lang, 1)} – {fmt(hi, lang, 1, 'kg')}"},
+    ]  # fmt: skip
+    note = ("Repère de l'OMS pour l'adulte : il ne tient compte ni de la masse musculaire, ni de l'âge, ni d'une "
+            "grossesse. Ce n'est pas un diagnostic ; un professionnel de santé peut l'interpréter avec vous."
+            if fr else
+            "WHO reference for adults: it ignores muscle mass, age and pregnancy. It is not a diagnosis; a health "
+            "professional can interpret it with you.")  # fmt: skip
+    return {"type": "calc", "v": 1, "kind": "bmi", "lang": lang,
+            "title": "Indice de masse corporelle" if fr else "Body mass index",
+            "inputs": [{"key": "kg", "label": "Poids" if fr else "Weight", "value": f"{kg.normalize():f}", "unit": "kg"},
+                       {"key": "cm", "label": "Taille" if fr else "Height", "value": f"{cm.normalize():f}", "unit": "cm"}],
+            "rows": rows, "formula": "poids (kg) / taille (m)²" if fr else "weight (kg) / height (m)²", "note": note,
+            "source": "Organisation mondiale de la santé (OMS)" if fr else "World Health Organization (WHO)"}  # fmt: skip
+
+
 def _detect(t: str) -> dict | None:
+    got = _bmi(t)
+    if got:
+        return got
     if _NOT.search(t):
         return None
     cue = bool(_CUE.search(t))
@@ -416,6 +489,15 @@ def card(got: dict, lang: str = "fr") -> dict:
     k = got["kind"]
     if k == "date":
         return datecalc.card(got, lang)
+    if k == "algebra":
+        w = algebra.run(got, lang)  # in a child process, with a deadline
+        if w is None:
+            raise ValueError("algebra: no result")
+        return w
+    if k == "bmi":
+        return _bmi_card(got, lang)
+    if k in daily.KINDS:
+        return daily.card(got, lang)
     res = compute(got)
     inputs: list[dict] = []
     rows: list[dict] = []
@@ -506,6 +588,8 @@ def summary(w: dict, lang: str = "fr") -> str:
     """The results for the model, one line: « Mensualité : 1 159,92 € ; … »."""
     if w.get("kind") == "date":
         return datecalc.summary(w, lang)
+    if w.get("kind") == "algebra":
+        return algebra.summary(w, lang)
     parts = [f"{r['label'].rstrip(' =')} : {r['value']}" if lang != "en" else f"{r['label'].rstrip(' =')}: {r['value']}"
              for r in w.get("rows", [])]  # fmt: skip
     return " ; ".join(parts) + "."

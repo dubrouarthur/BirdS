@@ -3,6 +3,7 @@
 // data), never from model prose. Built with h() only (text nodes); SVG through setAttribute; no style attribute
 // (CSP): positions through SVG attributes and CSSOM custom properties.
 import {
+  activeMode,
   button,
   copyText,
   download,
@@ -74,6 +75,26 @@ const FR = {
   "mod.matrix.user":
     "D'après votre tableau ; la meilleure valeur est marquée quand le sens est certain (prix, délai, note).",
   "mod.calc.title": "Calcul",
+  "mod.alg.op": "Opération",
+  "mod.alg.expr": "Expression",
+  "mod.alg.at": "En",
+  "mod.alg.lo": "De",
+  "mod.alg.hi": "à",
+  "mod.alg.go": "Calculer",
+  "mod.alg.copy": "Copier le résultat",
+  "mod.alg.tex": "Copier en LaTeX",
+  "mod.alg.busy": "Calcul en cours…",
+  "mod.alg.bad": "Bird ne sait pas lire cette expression. Exemple : x^2 - 5x + 6",
+  "mod.alg.none": "Pas de résultat exact trouvé pour cette expression.",
+  "mod.alg.offline": "Le calcul n'a pas pu être relancé. Réessayez dans un instant.",
+  "mod.alg.derive": "Dériver",
+  "mod.alg.integrate": "Intégrer",
+  "mod.alg.solve": "Résoudre",
+  "mod.alg.factor": "Factoriser",
+  "mod.alg.expand": "Développer",
+  "mod.alg.simplify": "Simplifier",
+  "mod.alg.limit": "Limite",
+  "mod.alg.series": "Développement limité",
   "mod.calc.note":
     "Calcul exact fait par Bird, pas par le modèle. Modifiez une valeur pour recalculer.",
   "mod.calc.copy": "Copier le résultat",
@@ -161,6 +182,26 @@ const EN = {
   "mod.matrix.user":
     "From your table; the best value is marked when the direction is certain (price, delay, rating).",
   "mod.calc.title": "Calculation",
+  "mod.alg.op": "Operation",
+  "mod.alg.expr": "Expression",
+  "mod.alg.at": "At",
+  "mod.alg.lo": "From",
+  "mod.alg.hi": "to",
+  "mod.alg.go": "Compute",
+  "mod.alg.copy": "Copy the result",
+  "mod.alg.tex": "Copy as LaTeX",
+  "mod.alg.busy": "Computing…",
+  "mod.alg.bad": "Bird cannot read this expression. Example: x^2 - 5x + 6",
+  "mod.alg.none": "No exact result found for this expression.",
+  "mod.alg.offline": "The computation could not be run again. Try again in a moment.",
+  "mod.alg.derive": "Differentiate",
+  "mod.alg.integrate": "Integrate",
+  "mod.alg.solve": "Solve",
+  "mod.alg.factor": "Factor",
+  "mod.alg.expand": "Expand",
+  "mod.alg.simplify": "Simplify",
+  "mod.alg.limit": "Limit",
+  "mod.alg.series": "Taylor expansion",
   "mod.calc.note":
     "Exact calculation by Bird, not by the model. Change a value to recompute.",
   "mod.calc.copy": "Copy the result",
@@ -1134,6 +1175,28 @@ export function calcCompute(w, v) {
   if (k === "ratio") return { pct: (v.a / v.b) * 100 };
   return {};
 }
+// body mass index (same rule and classes as birds/harness/calc.py, WHO adults)
+const BMI_CLASSES = [
+  [18.5, "Insuffisance pondérale", "Underweight"],
+  [25, "Corpulence normale", "Normal weight"],
+  [30, "Surpoids", "Overweight"],
+  [35, "Obésité (classe I)", "Obesity (class I)"],
+  [40, "Obésité (classe II)", "Obesity (class II)"],
+  [1000, "Obésité (classe III)", "Obesity (class III)"],
+];
+const half = (x) => Math.round((x + Number.EPSILON) * 10) / 10;
+export function bmiRows(w, v) {
+  const kg = Number(String(v.kg).replace(",", "."));
+  const cm = Number(String(v.cm).replace(",", "."));
+  if (!(kg >= 20 && kg <= 400 && cm >= 100 && cm <= 250)) return null;
+  const en = w.lang === "en";
+  const nf = new Intl.NumberFormat(en ? "en-GB" : "fr-FR", { maximumFractionDigits: 1 });
+  const m2 = (cm / 100) ** 2;
+  const bmi = half(kg / m2);
+  const cls = BMI_CLASSES.find(([top]) => bmi < top);
+  return [nf.format(bmi), cls[en ? 2 : 1], `${nf.format(half(18.5 * m2))} – ${nf.format(half(25 * m2))} kg`];
+}
+
 // ------------------------------------------------------------------ sums on dates (same rules as birds/harness/datecalc.py)
 
 const DAY_MS = 86400000;
@@ -1363,7 +1426,157 @@ const ROWS = {
 };
 void UNIT;
 
+// Computer algebra (birds/harness/algebra.py): every line is the harness's exact result, typeset here with KaTeX
+// (the plain writing stays underneath for screen readers and when KaTeX cannot load). The expression and the
+// operation can be changed in the card: the server works the new one out with the same engine (POST /api/algebra).
+const ALG_OPS = ["derive", "integrate", "solve", "factor", "expand", "simplify", "limit", "series"];
+
+function renderAlgebra(first) {
+  let w = first;
+  const body = h("dl", { class: "alg-lines" });
+  const check = h("p", { class: "alg-check" });
+  const note = h("p", { class: "alg-note muted" });
+  const sub = h("span", { class: "alg-sub" });
+  const live = h("span", { class: "sr-only", "aria-live": "polite" });
+  const error = h("p", { class: "alg-error", role: "alert", hidden: true });
+  const paint = () => {
+    sub.textContent = w.subtitle || "";
+    body.replaceChildren(
+      ...(w.lines || []).map((ln) =>
+        h(
+          "div",
+          { class: `alg-line${ln.main ? " is-main" : ""}` },
+          h("dt", { text: ln.label }),
+          h(
+            "dd",
+            null,
+            h(
+              "span",
+              { class: "md-math md-math--display alg-math", "data-tex": ln.tex, "data-display": "" },
+              h("span", { class: "md-math-src", text: ln.text }),
+            ),
+          ),
+        ),
+      ),
+    );
+    check.replaceChildren(...(w.check ? [icon("check"), h("span", { text: w.check })] : []));
+    check.hidden = !w.check;
+    note.textContent = w.note || "";
+    note.hidden = !w.note;
+    // KaTeX and its loader live with the answers (a browser module): fetched when a card needs them
+    import("./answers.js").then((m) => m.typeset(body)).catch(() => {});
+  };
+  const op = h(
+    "select",
+    { class: "alg-op", "aria-label": t("mod.alg.op") },
+    ALG_OPS.map((k) => h("option", { value: k, text: t(`mod.alg.${k}`), selected: k === w.op ? "" : null })),
+  );
+  const field = (cls, label, value) =>
+    h("input", {
+      class: `alg-in ${cls}`,
+      type: "text",
+      value: value || "",
+      "aria-label": label,
+      placeholder: label,
+      autocomplete: "off",
+      autocapitalize: "off",
+      spellcheck: "false",
+      maxlength: cls === "alg-expr" ? "200" : "24",
+    });
+  const expr = field("alg-expr", t("mod.alg.expr"), w.expr);
+  const at = field("alg-at", t("mod.alg.at"), w.at);
+  const lo = field("alg-lo", t("mod.alg.lo"), w.bounds?.[0]);
+  const hi = field("alg-hi", t("mod.alg.hi"), w.bounds?.[1]);
+  const atBox = h("label", { class: "alg-opt" }, h("span", { text: t("mod.alg.at") }), at);
+  const boundsBox = h(
+    "span",
+    { class: "alg-opt" },
+    h("span", { text: t("mod.alg.lo") }),
+    lo,
+    h("span", { text: t("mod.alg.hi") }),
+    hi,
+  );
+  const options = () => {
+    atBox.hidden = !["limit", "series"].includes(op.value);
+    boundsBox.hidden = op.value !== "integrate";
+  };
+  const go = button("btn-primary btn-small alg-go", null, t("mod.alg.go"), null, { type: "submit" });
+  const form = h(
+    "form",
+    { class: "alg-form", novalidate: "" },
+    h("div", { class: "alg-main" }, op, expr, go),
+    h("div", { class: "alg-opts" }, atBox, boundsBox),
+  );
+  op.addEventListener("change", options);
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    if (!expr.value.trim() || go.disabled) return;
+    error.hidden = true;
+    go.disabled = true;
+    live.textContent = t("mod.alg.busy");
+    const headers = { "Content-Type": "application/json" };
+    if (activeMode() !== "demo" && state.prefs?.access) headers["X-Bird-Access"] = state.prefs.access;
+    let message = "";
+    try {
+      const res = await fetch("/api/algebra", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          op: op.value,
+          expr: expr.value.trim(),
+          at: atBox.hidden ? "" : at.value.trim(),
+          lo: boundsBox.hidden ? "" : lo.value.trim(),
+          hi: boundsBox.hidden ? "" : hi.value.trim(),
+          order: op.value === "series" ? w.order || 5 : 0,
+          lang: w.lang || "fr",
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.card?.lines?.length) {
+        w = data.card;
+        paint();
+        live.textContent = (w.rows || []).map((r) => `${r.label} ${r.value}`).join(", ");
+      } else if (res.status === 422) {
+        message = t(data?.detail?.code === "algebra_no_result" ? "mod.alg.none" : "mod.alg.bad");
+      } else message = t("mod.alg.offline");
+    } catch {
+      message = t("mod.alg.offline");
+    }
+    if (message) {
+      error.textContent = message;
+      error.hidden = false;
+      live.textContent = "";
+    }
+    go.disabled = false;
+  });
+  const main = () => (w.lines || []).filter((ln) => ln.main);
+  paint();
+  options();
+  return card(
+    "mod-calc mod-alg",
+    w.title || t("mod.calc.title"),
+    "tool",
+    sub,
+    body,
+    check,
+    note,
+    form,
+    error,
+    live,
+    h(
+      "div",
+      { class: "mod-actions" },
+      button("btn-quiet btn-small", "copy", t("mod.alg.copy"), () =>
+        copyText(main().map((ln) => ln.text).join("\n"), t("mod.copied")), { "data-act": "alg-copy" }),
+      button("btn-quiet btn-small", "copy", t("mod.alg.tex"), () =>
+        copyText(main().map((ln) => ln.tex).join("\n"), t("mod.copied")), { "data-act": "alg-tex" }),
+    ),
+    h("p", { class: "widget-source", text: w.source || "" }),
+  );
+}
+
 function renderCalc(w) {
+  if (w.kind === "algebra") return (w.lines || []).length ? renderAlgebra(w) : null;
   const inputs = w.inputs || [];
   const rows = w.rows || [];
   const names = ROWS[w.kind] || [];
@@ -1393,7 +1606,15 @@ function renderCalc(w) {
           "aria-label": inp.label,
           "data-key": inp.key,
         })
-      : h("input", {
+      : inp.type === "select"
+        ? h(
+            "select",
+            { class: "calc-in calc-select", "aria-label": inp.label, "data-key": inp.key },
+            (inp.options || []).map((o) =>
+              h("option", { value: o.value, text: o.label, ...(o.value === inp.value ? { selected: "" } : {}) }),
+            ),
+          )
+        : h("input", {
           class: "calc-in num",
           type: "number",
           step: dates ? "1" : "any",
@@ -1407,7 +1628,43 @@ function renderCalc(w) {
   const live = h("span", { class: "sr-only", "aria-live": "polite" });
   const labels = rows.map((r) => h("dt", { text: r.label }));
   const caption = w.caption ? h("p", { class: "calc-caption", text: w.caption }) : null;
+  // an everyday card (birds/harness/daily.py): the harness computes the new values again (POST /api/calc)
+  let pending = 0;
+  let seq = 0;
+  const remote = () => {
+    clearTimeout(pending);
+    pending = setTimeout(async () => {
+      const mine = ++seq;
+      const headers = { "Content-Type": "application/json" };
+      if (activeMode() !== "demo" && state.prefs?.access) headers["X-Bird-Access"] = state.prefs.access;
+      let got = null;
+      try {
+        const res = await fetch("/api/calc", {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            kind: w.kind,
+            lang: w.lang || "fr",
+            values: {
+              ...(w.cur ? { cur: w.cur } : {}),
+              ...Object.fromEntries(fields.map((f, i) => [inputs[i].key, String(f.value).replace(",", ".")])),
+            },
+          }),
+        });
+        if (res.ok) got = (await res.json().catch(() => null))?.card || null;
+      } catch {
+        got = null;
+      }
+      if (mine !== seq) return;
+      rows.forEach((_, i) => {
+        outs[i].textContent = got?.rows?.[i]?.value ?? "—";
+        if (got?.rows?.[i]) labels[i].textContent = got.rows[i].label;
+      });
+      live.textContent = got ? got.rows.map((r) => `${r.label} ${r.value}`).join(", ") : "";
+    }, 220);
+  };
   const recompute = () => {
+    if (w.remote) return remote();
     if (dates) {
       // a sum on dates: the rows are written again whole (a countdown becomes time elapsed, a weekday changes)
       const got = dateRows(w, Object.fromEntries(fields.map((f, i) => [inputs[i].key, f.value])));
@@ -1419,6 +1676,14 @@ function renderCalc(w) {
       live.textContent = got
         ? [got.caption, ...got.rows.map((r) => `${r.label} ${r.value}`)].join(", ")
         : "";
+      return;
+    }
+    if (w.kind === "bmi") {
+      const got = bmiRows(w, Object.fromEntries(fields.map((f, i) => [inputs[i].key, f.value])));
+      rows.forEach((_, i) => {
+        outs[i].textContent = got?.[i] ?? "—";
+      });
+      live.textContent = got ? rows.map((r, i) => `${r.label} ${got[i]}`).join(", ") : "";
       return;
     }
     const v = {};
@@ -1508,7 +1773,7 @@ function renderCalc(w) {
     ),
     h("p", {
       class: "widget-source",
-      text: [w.note, t("mod.calc.note")].filter(Boolean).join(" "),
+      text: [w.note, w.source ? `${w.lang === "en" ? "Source:" : "Source :"} ${w.source}.` : "", t("mod.calc.note")].filter(Boolean).join(" "),
     }),
   );
 }
