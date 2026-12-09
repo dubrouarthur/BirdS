@@ -228,3 +228,7 @@ répond déjà un module (météo, carte, entreprise…), une fiche calculée (p
 un fichier Office ne reçoit ni `run_python` ni tâche de fichier (`turnchecks.native_first`). Exception : la personne
 demande elle-même du Python (« en Python », « avec seaborn », « exécute »). Tout nouvel usage du Runner se demande
 d'abord : un outil existant le fait-il déjà ?
+
+Précision du même jour : quand le tour demande une manipulation de fichier (conversion, fusion, export…) pour
+laquelle le Runner est le bon outil, la tâche de fichier reste offerte même si un autre outil répond aussi au tour.
+Le Runner sert également aux actions trop complexes pour les outils natifs (analyse sur mesure, enchaînements).

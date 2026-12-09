@@ -649,7 +649,7 @@ export const STRINGS = {
     "fp.fetched": "Données téléchargées",
     "fp.energy": "Énergie",
     "fp.co2": "Émissions",
-    "fp.partial": "sur {k} réponse(s) sur {n}",
+    "fp.partial": "sur {k} des {n} réponses",
     "fp.chart": "Jetons par réponse",
     "fp.chart.hint": "Touchez ou survolez une barre, ou utilisez les flèches.",
     "fp.chart.last": "{n} dernières réponses",
@@ -667,8 +667,8 @@ export const STRINGS = {
     "fp.split.off": "sans réflexion",
     "fp.split.with": "avec outils",
     "fp.split.without": "sans outil",
-    "fp.split.avg": "{n} réponse(s) · {avg} jetons au total en moyenne",
-    "fp.split.avg.out": "{n} réponse(s) · {avg} jetons écrits en moyenne",
+    "fp.split.avg": "{n} réponse{s} · {avg} jetons au total en moyenne",
+    "fp.split.avg.out": "{n} réponse{s} · {avg} jetons écrits en moyenne",
     "fp.compare.title": "Réflexion : ce que ça change ici",
     "fp.compare.text":
       "Dans cette conversation, sans compter les réponses avec outils, une réponse avec réflexion a écrit en moyenne {on} jetons, contre {off} sans ({ratio}).",
@@ -678,7 +678,7 @@ export const STRINGS = {
     "fp.compare.less": "{x} fois moins",
     "fp.compare.same": "à peu près autant",
     "fp.compare.note":
-      "Moyenne sur {a} et {b} réponse(s) : un ordre de grandeur, pas une mesure contrôlée.",
+      "Moyenne sur {a} et {b} réponses : un ordre de grandeur, pas une mesure contrôlée.",
     "fp.how": "Comment lire ces chiffres",
     "fp.how.counted":
       "Compté : relevé tel quel par le serveur (jetons, appels d'outils, octets).",
@@ -2171,7 +2171,7 @@ export const STRINGS = {
     "fp.fetched": "Data fetched",
     "fp.energy": "Energy",
     "fp.co2": "Emissions",
-    "fp.partial": "over {k} of {n} answer(s)",
+    "fp.partial": "over {k} of {n} answers",
     "fp.chart": "Tokens per answer",
     "fp.chart.hint": "Tap or hover a bar, or use the arrow keys.",
     "fp.chart.last": "last {n} answers",
@@ -2189,8 +2189,8 @@ export const STRINGS = {
     "fp.split.off": "no thinking",
     "fp.split.with": "with tools",
     "fp.split.without": "no tool",
-    "fp.split.avg": "{n} answer(s) · {avg} tokens in total on average",
-    "fp.split.avg.out": "{n} answer(s) · {avg} tokens written on average",
+    "fp.split.avg": "{n} answer{s} · {avg} tokens in total on average",
+    "fp.split.avg.out": "{n} answer{s} · {avg} tokens written on average",
     "fp.compare.title": "Thinking: what it changes here",
     "fp.compare.text":
       "In this conversation, leaving out answers that used tools, an answer with thinking wrote {on} tokens on average, against {off} without ({ratio}).",
@@ -2200,7 +2200,7 @@ export const STRINGS = {
     "fp.compare.less": "{x} times less",
     "fp.compare.same": "about the same",
     "fp.compare.note":
-      "Average over {a} and {b} answer(s): an order of magnitude, not a controlled measurement.",
+      "Average over {a} and {b} answers: an order of magnitude, not a controlled measurement.",
     "fp.how": "How to read these numbers",
     "fp.how.counted":
       "Counted: reported as is by the server (tokens, tool calls, bytes).",
