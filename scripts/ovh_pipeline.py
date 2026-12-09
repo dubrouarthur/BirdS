@@ -300,7 +300,7 @@ def volumes(run: str, prefix: str = "", sft_run: str = "") -> list[dict]:
 
 
 def job_command(script: str, job_args: list[str], then: str = "") -> list[str]:
-    inner = ("set -euo pipefail; " + PIP + "; mkdir -p /tmp/code && tar xzf /workspace/data/code.tar.gz -C /tmp/code"
+    inner = ("set -euo pipefail; export PIP_BREAK_SYSTEM_PACKAGES=1; " + PIP + "; mkdir -p /tmp/code && tar xzf /workspace/data/code.tar.gz -C /tmp/code"
              f" && cd /tmp/code && python {script} " + " ".join(job_args) + then)  # fmt: skip
     return ["bash", "-lc", inner]
 
@@ -431,7 +431,7 @@ def cmd_teacher(a):
     pin, pout = ovh.ENDPOINT_PRICES_SNAPSHOT.get(model, (0.6, 3.6))
     tokens_cost = round(n_calls * (a.prompt_tokens * pin + max(s.max_tokens for s in specs) * pout) / 1e6, 2)
     run = a.run or time.strftime(f"teacher-{a.family}-%Y%m%d-%H%M")
-    inner = ("set -euo pipefail; mkdir -p /tmp/code && tar xzf /workspace/data/code.tar.gz -C /tmp/code && "
+    inner = ("set -euo pipefail; export PIP_BREAK_SYSTEM_PACKAGES=1; mkdir -p /tmp/code && tar xzf /workspace/data/code.tar.gz -C /tmp/code && "
              "cd /tmp/code && pip install -q --no-cache-dir -r requirements.txt && "
              f"python scripts/teacher_gen.py --family {a.family} --teacher {teacher} --n {a.n} --seed {a.seed} "
              "--workers 16 --out /workspace/output " + " ".join(f"--spec {s}" for s in a.spec or []))  # fmt: skip
