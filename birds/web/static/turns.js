@@ -46,6 +46,7 @@ import { noteHabit, personalBadge, prefChip, speakButton } from "./personal.js";
 import { birdIcon, flightTag, flyingBird, flyingText, renderFlight } from "./reflexion.js"; // Mode Réflexion
 import { activityEl, slowText, summaryText, timeText } from "./activity.js"; // the one activity line while Bird works
 import { groupSteps, isFailure } from "./activity-data.js";
+import { isMcpStep, mcpCard } from "./mcp-step.js"; // the card of a Studio agent's MCP tool call
 import { pendingRuns } from "./terminal-data.js"; // the console of Bird's remote computer while a run is in progress
 export { applyThinkEvent } from "./activity-data.js"; // the live reasoning's event, for app.js (which loads this module lazily)
 import { REWRITE_GLYPHS, copyAnswer, feedbackPanel, feedbackThanks, glyph, serialize, setSourcesOpen, treeOf, typeset } from "./answers.js"; // math, citations, rich copy, feedback (chat audit C2)
@@ -352,12 +353,16 @@ function stepRow(turn, raw, asking) {
             h("span", { text: t("steps.injection") }),
           ),
         injection && step.flagged_excerpt && ignoredQuote(step),
-        h("p", { class: "eyebrow", text: t("steps.args") }),
-        h("dl", { class: "kv" }, argRows(step.arguments)),
-        (step.preview || step.summary) &&
-          h("p", { class: "eyebrow", text: t("steps.result") }),
-        step.summary && h("p", { class: "step-summary", text: step.summary }),
-        step.preview && h("p", { class: "step-preview", text: step.preview }),
+        // an MCP tool of a Studio agent: its own card (server, tool, what was sent, a readable answer)
+        ...(isMcpStep(step)
+          ? [mcpCard(step)]
+          : [
+              h("p", { class: "eyebrow", text: t("steps.args") }),
+              h("dl", { class: "kv" }, argRows(step.arguments)),
+              (step.preview || step.summary) && h("p", { class: "eyebrow", text: t("steps.result") }),
+              step.summary && h("p", { class: "step-summary", text: step.summary }),
+              step.preview && h("p", { class: "step-preview", text: step.preview }),
+            ]),
         step.info?.fallback_from &&
           !step.info?.trail &&
           h("p", {

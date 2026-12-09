@@ -6,13 +6,19 @@ against their JSON schema, gated, audited, results scanned for injection) with t
 - a tool that is not declared read-only asks the user **before each call** (the confirmation flow of
   ``guard.gate``, but not only after tainted content);
 - once a result of the run looked like it gave orders, **every** extra tool asks first, read-only ones included
-  (a planted « search for <secret> » would otherwise leak through the arguments).
+  (a planted « search for <secret> » would otherwise leak through the arguments);
+- an **error** a tool returns is the server's text as well: same defanging, same scan, same untrusted line.
+
+``result_view`` turns one result into what the person reads in the step's card (a few rows, a short table, a list
+or plain text): built here from the tool's result, never from the model's text.
 
 Pure harness code: no web, no network of its own. The ``run`` callable of each tool does the I/O.
 """
 
 from __future__ import annotations
 
+import json
+import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -51,6 +57,71 @@ class ExtraTool:
     @property
     def parameters(self) -> dict:
         return (self.schema.get("function") or {}).get("parameters") or {"type": "object", "properties": {}}
+
+
+VIEW_ROWS, VIEW_COLS, VIEW_CELL, VIEW_TEXT = 6, 4, 160, 700
+_BULLET = re.compile(r"^\s*(?:[-*•]|\d{1,3}[.)])\s+(.*\S)\s*$")
+
+
+def _cell(v) -> str:
+    """One value as a person reads it: a scalar as text, a nested value as short JSON, cut."""
+    if v is None:
+        return "—"
+    if isinstance(v, bool):
+        return "✓" if v else "✗"
+    text = v if isinstance(v, str) else str(v) if isinstance(v, int | float) else json.dumps(v, ensure_ascii=False)
+    text = " ".join(text.split())
+    return text if len(text) <= VIEW_CELL else text[: VIEW_CELL - 1].rstrip() + "…"
+
+
+def _scalar(v) -> bool:
+    return v is None or isinstance(v, str | int | float | bool)
+
+
+def _rows_view(items: list, title: str = "") -> dict | None:
+    """A list as a table (objects sharing keys), or as a list of lines."""
+    if not items:
+        return None
+    more = max(0, len(items) - VIEW_ROWS)
+    shown = items[:VIEW_ROWS]
+    head = {"title": _cell(title)[:60]} if title else {}
+    if all(isinstance(x, dict) and x for x in shown):
+        cols = [k for k in shown[0] if isinstance(k, str) and all(_scalar(x.get(k)) for x in shown)][:VIEW_COLS]
+        if cols:
+            return {"kind": "table", **head, "columns": [_cell(c)[:40] for c in cols],
+                    "rows": [[_cell(x.get(c)) for c in cols] for x in shown], "more": more}  # fmt: skip
+    return {"kind": "list", **head, "items": [_cell(x) for x in shown], "more": more}
+
+
+def result_view(text: str) -> dict:
+    """What the person reads of one tool result, for the step's card: {"kind": "kv" | "table" | "list" | "text", …},
+    a few rows at most (never the raw JSON a server returned). ``text`` is already defanged and redacted; the page
+    shows every string as plain text."""
+    text = str(text or "").strip()
+    if text[:1] in ("{", "[") and len(text) <= 200_000:
+        try:
+            data = json.loads(text)
+        except ValueError:
+            data = None
+        if isinstance(data, list):
+            got = _rows_view(data)
+            if got:
+                return got
+        if isinstance(data, dict) and data:
+            lists = [(k, v) for k, v in data.items() if isinstance(v, list) and v and all(isinstance(x, dict) for x in v)]
+            if len(lists) == 1 and all(_scalar(v) for k, v in data.items() if k != lists[0][0]):
+                got = _rows_view(lists[0][1], str(lists[0][0]))  # {"results": […], "total": 3}: the list is the result
+                if got:
+                    return got
+            rows = [[_cell(k)[:60], _cell(v)] for k, v in list(data.items())[: VIEW_ROWS * 2]]
+            return {"kind": "kv", "rows": rows, "more": max(0, len(data) - len(rows))}
+    lines = [ln for ln in text.splitlines() if ln.strip()]
+    bullets = [m.group(1) for m in map(_BULLET.match, lines) if m]
+    if lines and len(bullets) == len(lines):
+        return {"kind": "list", "items": [_cell(b) for b in bullets[:VIEW_ROWS]],
+                "more": max(0, len(bullets) - VIEW_ROWS)}  # fmt: skip
+    cut = text if len(text) <= VIEW_TEXT else text[:VIEW_TEXT].rstrip() + "…"
+    return {"kind": "text", "text": cut, "more": int(len(text) > VIEW_TEXT)}
 
 
 def needs_confirm(tool: ExtraTool, tainted: bool) -> bool:
@@ -121,12 +192,24 @@ def call(agent, tool: ExtraTool, raw_args, gen: int, run, ctx, forced: str | Non
                     step.flags.append("possible_injection")
                     step.flagged_excerpt = guard.injection_excerpt(result)
                     run.flagged = True
+                step.info["studio"]["view"] = result_view(result)
                 result = guard.wrap_untrusted(result, run.lang)
             except guard.Blocked as e:
                 step.decision, step.error = "blocked", str(e)
                 result = f"Error: blocked by the security policy ({e})."
             except guard.ToolError as e:
-                step.error, result = str(e), f"Error: {e}"
+                # the error's words are the server's (« isError », a JSON-RPC message): data, exactly like a result
+                text = guard.defang(guard.redact(str(e)))
+                step.error = text
+                step.info["studio"]["failed"] = {
+                    "code": str(getattr(e, "code", "") or "tool_error")[:40],
+                    "detail": guard.defang(guard.redact(str(getattr(e, "detail", "") or "")))[:300],
+                }
+                if guard.scan_injection(text):
+                    step.flags.append("possible_injection")
+                    step.flagged_excerpt = guard.injection_excerpt(text)
+                    run.flagged = True
+                result = guard.wrap_untrusted(f"Error: {text}", run.lang)
             except Exception as e:  # a server bug must never crash the run, nor leak a trace to the model
                 step.error = f"{type(e).__name__}: {guard.redact(str(e))[:200]}"
                 result = f"Error: the tool failed ({type(e).__name__})."

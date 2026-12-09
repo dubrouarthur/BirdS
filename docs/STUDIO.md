@@ -60,6 +60,14 @@ amorce dans *Tester*, *Utiliser dans le chat* ; 31 clics et 9 champs avant déce
     catalogue de serveurs MCP vérifiés (recherche, catégories, fiche détaillée), *Connecter* en un clic quand rien
     n'est demandé, un champ quand il faut un jeton. *Ajouter par adresse* reste. Depuis un agent : *Bibliothèque* à
     côté de *Ajouter un serveur*, la fiche y choisit les outils.
+  - **Après « Connecté »** (09/12/2026) : la carte du connecteur, sa fiche et chaque ligne de *Mes serveurs*
+    proposent **Utiliser dans un agent** : sans agent, un agent prêt est créé autour du serveur (nommé d'après lui,
+    outils de lecture cochés, ceux qui écrivent visibles et décochés, jamais un outil « description suspecte ») et
+    s'ouvre sur *Tester* ; avec des agents, un dialogue propose « Nouvel agent avec … » puis les agents de la
+    personne (« Déjà relié à ce serveur » le cas échéant). **Tester** (ligne du serveur) et **Tester la connexion**
+    (fiche) refont une vraie poignée de main et le disent en mots : « Connexion réussie : 3 outils, réponse en
+    120 ms », « La liste d'outils a changé depuis la dernière fois : elle est à jour », ou la panne (jeton refusé, serveur indisponible, occupé, trop
+    lent, adresse qui ne répond pas en MCP). La ligne dit aussi qui s'en sert (« 1 agent », « aucun agent »).
   - **Compétences** : un petit formulaire (*Nom*, *Quand l'utiliser*, *Méthode*) qui écrit le SKILL.md (nom
     en minuscules-tirets tiré du titre), un onglet *Fichier SKILL.md* pour les experts, glisser-déposer d'un `.md`.
   - **Tester** : un vrai tour de chat avec le brouillon en cours. Points de réflexion dès l'envoi, étapes d'outil
@@ -74,8 +82,9 @@ amorce dans *Tester*, *Utiliser dans le chat* ; 31 clics et 9 champs avant déce
 - **Dans le chat** : une puce *Agent* à côté de la réflexion (dès qu'un agent existe). Son menu est un pop-over
   (couche du dessus, jamais rogné ; feuille du bas sur téléphone) : *Bird*, les agents, *Gérer mes agents*. Une
   conversation garde son agent ; *Utiliser* ouvre une nouvelle conversation avec lui (publiée d'abord s'il le faut).
-  Le chat vide montre son initiale, sa description et ses amorces ; la réponse est signée de son nom (« agent Bird »)
-  et la ligne d'avancement dit « Assistant réunions écrit… ».
+  Le chat vide montre son initiale, sa description, ses amorces et les serveurs MCP qu'il peut appeler (« Carnet
+  3 outils ») ; la réponse est signée de son nom (« agent Bird ») et la ligne d'avancement dit « Assistant réunions
+  écrit… ». Un appel MCP se déplie en fiche (§ 4 bis).
 
 ## 2. Modèle de données
 
@@ -235,6 +244,42 @@ n'est pas couvert. Plafond : 10 appels MCP par tour.
 4 000 caractères ou de profondeur > 8 : l'outil est montré mais ne peut pas être activé (« trop complexe pour
 Bird »). Compétences et agents revalidés côté serveur à chaque enregistrement **et** à chaque tour.
 
+**Ce qu'un serveur écrit sur ses outils (09/12/2026).** Le titre, la description et les descriptions du schéma d'un
+outil partent dans le bloc d'outils du modèle : c'est du texte tiers, traité comme tel dès `tools/list`
+(`mcp.normalize_tool`). Marqueurs du gabarit neutralisés partout (un nom de paramètre qui en contient un rend
+l'outil inutilisable) ; si le texte ressemble à des ordres donnés à l'assistant (`guard.scan_injection` sur le
+titre, la description et les mots du schéma), l'outil est **« description suspecte »** : le modèle ne reçoit que
+son nom et la forme de ses paramètres (aucune phrase du serveur), il n'est plus jamais « lecture seule » (accord
+avant chaque appel, la carte dit pourquoi), il n'est jamais coché d'avance, et la page l'affiche avec ce badge.
+Mesuré sur 23 outils réels de cinq serveurs du catalogue et candidats : aucun faux positif.
+
+**Erreurs d'un serveur.** Le texte d'une erreur (`isError`, message JSON-RPC) est une donnée comme un résultat :
+neutralisé, secrets masqués, cherché pour l'injection (l'étape est signalée et la suite demande l'accord), remis au
+modèle derrière la ligne « Donnée externe… ». La personne lit une phrase de Bird (`mcp.MESSAGES`, codes publics
+seulement : `mcp.public_code` ramène `http_503` à « serveur indisponible », `http_429` à « serveur occupé ») et, à
+part, « Ce que le serveur a répondu ».
+
+**Jeton renvoyé en écho.** Un serveur qui recopie l'en-tête d'autorisation dans un résultat ou une erreur ne le
+montre ni au modèle ni à la page : la valeur envoyée est remplacée par `[REDACTED]` avant tout autre traitement
+(`runner._caller`).
+
+Ces trois points ont leurs tests dans `tests/test_studio_mcp_safety.py`, dont un serveur MCP hostile sur une vraie
+socket (`tools/list` et `tools/call` réels, réponses SSE). **Non couvert** : un serveur qui change la description
+d'un outil entre la connexion et un tour ultérieur est relu et refiltré à chaque tour, mais la personne n'est pas
+prévenue du changement (épinglage des descriptions : à décider) ; `readOnlyHint` reste un indice du serveur.
+
+### 4 bis. La fiche d'un appel MCP (`static/mcp-step.js`)
+
+Dans les étapes du chat comme dans « Tester », un appel MCP se déplie en fiche : le serveur (« serveur MCP ») et le
+droit sous lequel l'appel est parti (« lecture seule », « avec votre accord », « description suspecte »), l'outil
+(titre et nom technique), ce qui a été envoyé, puis la réponse **telle qu'une personne la lit**. Le harnais
+construit la vue (`extras.result_view`, bornée : 6 lignes, 4 colonnes, 160 caractères par cellule, 700 de texte) à
+partir du résultat de l'outil, jamais du texte du modèle : un objet JSON devient des lignes « clé : valeur », une
+liste d'objets un tableau (qui défile dans sa boîte sur un téléphone, atteignable au clavier), une liste simple
+des puces, le reste du texte ; « et n autres lignes » dit ce qui n'est pas montré. Jamais de JSON brut. Un échec
+affiche la phrase de Bird puis, à part, ce que le serveur a répondu. La page revérifie la vue (`cleanView`) et
+n'écrit qu'avec `textContent`. Captures regardées à 360 px et 1280 px, clair et sombre, FR et EN.
+
 ## 5. Démo
 
 `scripts/serve.py --demo` sait faire tourner un agent : vraie validation, vrais index et corps de compétences, vrai
@@ -336,7 +381,12 @@ Non atteint : la puce du chat n'est pas encore un module minuscule (≤ 1 requê
 - OAuth 2.1 pour les serveurs MCP : conçu au § 10, à réaliser derrière `BIRD_STUDIO_OAUTH` ; transport HTTP+SSE
   ancien.
 - Bibliothèque : `mcp.data.gouv.fr` à vérifier depuis la production (injoignable depuis l'environnement de revue du
-  09/12/2026) puis à ajouter en tête, catégorie « Données publiques » ; revue périodique du catalogue
+  09/12/2026 ; l'adresse, le transport Streamable HTTP sans compte et les outils en lecture figurent dans le README
+  de l'éditeur, `github.com/datagouv/datagouv-mcp`, lu le 09/12/2026) puis à ajouter en tête, catégorie « Données
+  publiques ». Deux autres candidats **non ajoutés** faute de double preuve (documentation de l'éditeur **et**
+  poignée de main réelle) : AWS Knowledge (`knowledge-mcp.global.api.aws` : poignée de main observée le 09/12/2026,
+  5 outils en lecture, documentation de l'éditeur injoignable d'ici) et Microsoft Learn
+  (`learn.microsoft.com/api/mcp` : hôte injoignable d'ici). Revue périodique du catalogue
   (`scripts/studio_connectors_check.py` en tâche planifiée) ; cas d'évaluation des appels sur ces serveurs.
 - Entraînement : appels d'outils MCP et choix de compétences dans le mélange (`build_tools_mix.py`), puis mesure
   avant / après sur un jeu fixe.

@@ -72,6 +72,7 @@ export const CONNECTOR_STRINGS = {
     "studio.lib.sheet.soon": "Bientôt disponible",
     "studio.lib.sheet.close": "Fermer",
     "studio.lib.sheet.manage": "Voir dans mes serveurs",
+    "studio.lib.sheet.test": "Tester la connexion",
     "studio.err.catalogue_unavailable": "La bibliothèque est indisponible pour le moment.",
   },
   en: {
@@ -144,6 +145,7 @@ export const CONNECTOR_STRINGS = {
     "studio.lib.sheet.soon": "Coming soon",
     "studio.lib.sheet.close": "Close",
     "studio.lib.sheet.manage": "See in my servers",
+    "studio.lib.sheet.test": "Test the connection",
     "studio.err.catalogue_unavailable": "The library is unavailable for now.",
   },
 };

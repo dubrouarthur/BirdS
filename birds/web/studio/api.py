@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import hmac
 import json
+import time
 from dataclasses import dataclass
 
 from fastapi import FastAPI, HTTPException, Request
@@ -279,12 +280,19 @@ def register(app: FastAPI, settings, guard_request, limiter, client_ip, backend_
             mcp.remember_listing(mcp.cache_key(srv["url"], headers), info, tools)
             return info, tools
 
+        started = time.monotonic()
         try:
             info, tools = await asyncio.to_thread(listing)
         except mcp.McpError as e:
-            raise fail(502 if e.code not in ("bad_header",) else 422, e.code, mcp.message(e.code, lang)) from None
+            # a code the page has words for (a bare HTTP status becomes « server_down » / « server_busy »), and
+            # Bird's own sentence: never the server's text, never the address
+            code = mcp.public_code(e.code)
+            raise fail(502 if e.code not in ("bad_header",) else 422, code, mcp.message(code, lang)) from None
+        ms = round((time.monotonic() - started) * 1000)
         print(json.dumps({"event": "studio_mcp_connect", "tools": len(tools), "ok": True}), flush=True)  # no URL
-        return {"server": info, "tools": tools, "url": srv["url"], **({"sealed": sealed_out} if sealed_out else {})}
+        # ``ms``: how long the handshake and the listing took (« Tester la connexion » says it)
+        return {"server": info, "tools": tools, "url": srv["url"], "ms": ms,
+                **({"sealed": sealed_out} if sealed_out else {})}  # fmt: skip
 
     # ---------------------------------------------------------------- account storage
 
