@@ -117,6 +117,10 @@ def test_a_failing_command_is_a_result_bird_can_act_on(service, tmp_path):  # no
     assert step.tool == "run_command" and "[exit code 1]" in result and "absent.txt" in result
     card = build_widgets(run.steps, "x", "fr", NOW, b"secret")[0]
     assert card["type"] == "terminal" and card["exit_code"] == 1 and card["lang"] == "sh"
+    a = agent(cfg_for(url, tmp_path, cache_salt="console-5"), [call("cat absent.txt; echo fini"), "Le fichier manque."])
+    a.run("dans ta console, affiche absent.txt")  # exit code 0, yet the command complained: the model is told
+    result = json.loads(a.llm.prompts[1])["messages"][-1]["content"]
+    assert "fini" in result and "[stderr]" in result and "absent.txt" in result and "[exit code" not in result
     a = agent(cfg_for(url, tmp_path, cache_salt="console-3"), [call("   "), "Je n'ai rien à lancer."])
     run = a.run("ouvre ta console")
     assert run.steps and (run.steps[0].error or run.steps[0].decision == "rejected")

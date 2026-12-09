@@ -248,7 +248,7 @@ jointe, FR et EN), 0 après ; banc des déclenchements inchangé.
 Bird ne se contente plus d'envoyer un programme : il peut **agir dans la console** de son ordinateur distant, commande
 après commande, dans le dossier de travail de la conversation (les pièces jointes y sont, ce qu'une commande ou un
 programme précédent a écrit aussi). Regarder avant d'agir (`ls -l`, `file`, `head`, `unzip -l`, `pdfinfo`), lancer un
-outil en ligne de commande (`unzip`, `grep`, `jq`, `sqlite3`, `pandoc`, `qpdf`, `ffmpeg`, `tesseract`…), vérifier ce
+outil en ligne de commande (`unzip`, `grep`, `jq`, `sqlite3`, `qpdf`, `ffmpeg`, `tesseract`…), vérifier ce
 qu'un programme a produit puis continuer.
 
 - **Outil** : `run_command {command}` (`birds/console_schemas.py`, `tools/actions.run_command`). Une ligne de shell

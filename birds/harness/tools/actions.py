@@ -493,6 +493,9 @@ def _runner_run(ctx, cfg, client, session: str, wall: float, code: str, title: s
     out = str(got.get("stdout") or "")[-4000:]
     if got.get("exit_code"):
         out += f"\n[exit code {got['exit_code']}]\n" + str(got.get("stderr") or "")[-1500:]
+    elif kind == "shell" and str(got.get("stderr") or "").strip():
+        # a command that « succeeded » may still have complained (the last one of a « ; » chain decides the code)
+        out += "\n[stderr]\n" + str(got["stderr"])[-800:]
     listing = [f for f in got.get("files") or [] if isinstance(f, dict) and f.get("name")]
     # « Fichiers écrits »: what this run wrote or changed, never a file that was only there (sent, or left by an
     # earlier command)

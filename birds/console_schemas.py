@@ -20,7 +20,7 @@ CONSOLE_SCHEMAS: list[dict] = [
         "Run one shell command in the console of Bird's remote computer, in the working folder of the conversation: "
         "the attached files are there, and so is what an earlier command or program wrote. No network. Use it to "
         "look before acting (ls -la, file, head, wc -l, unzip -l, pdfinfo), to run a command-line tool on the files "
-        "(unzip, zip, grep, sort, sed, awk, jq, sqlite3, pandoc, pdftotext, qpdf, gs, magick, ffmpeg, tesseract, "
+        "(unzip, zip, grep, sort, sed, awk, jq, sqlite3, pdftotext, qpdf, gs, magick, ffmpeg, tesseract, "
         "libreoffice) and to check what a program made before going on. One command per call; pipes and && are "
         "fine. You get what it printed and its exit code, and the files it wrote are given to the user as "
         "downloads. Not for what another tool already does, and never to answer a question you can answer directly.",
