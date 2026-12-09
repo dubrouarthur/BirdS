@@ -274,6 +274,11 @@ EXTRA_TOOLS += RECALL_SCHEMAS
 from birds.filejob_schemas import FILEJOB_SCHEMAS  # noqa: E402
 
 EXTRA_TOOLS += FILEJOB_SCHEMAS
+# --- the console of Bird's remote computer (birds/console_schemas.py): offered only with Bird Runner, on a turn that
+# calls for it
+from birds.console_schemas import CONSOLE_SCHEMAS  # noqa: E402
+
+EXTRA_TOOLS += CONSOLE_SCHEMAS
 EXTRA_TOOL_NAMES = [t["function"]["name"] for t in EXTRA_TOOLS]
 PRODUCT_TOOLS = BIRD_TOOLS + EXTRA_TOOLS
 PRODUCT_TOOL_NAMES = [t["function"]["name"] for t in PRODUCT_TOOLS]

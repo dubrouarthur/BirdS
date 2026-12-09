@@ -39,6 +39,7 @@ import bench_charts  # noqa: E402  (chart type from the data, edits of the chart
 import bench_clarify  # noqa: E402  (Bird's clarifying question: kept when it is needed, dropped when it over-asks)
 import bench_code_pictures  # noqa: E402  (pictures of an open code page: searched, never invented)
 import bench_compile  # noqa: E402  (« fais pour tous les episodes »: a table compiled from public sources, 04/12/2026)
+import bench_console  # noqa: E402  (the console of Bird's remote computer: the words that offer run_command)
 import bench_correction  # noqa: E402  (« pas du tout, c'est … », « non »: re-research, never a replay; 04/12/2026)
 import bench_deck_charts  # noqa: E402  (charts in decks and documents: true, sensible, sourced, in every format)
 import bench_demarches  # noqa: E402  (« Vos droits et démarches »: the Service-Public fiche of a procedure)
@@ -2129,6 +2130,8 @@ if __name__ == "__main__":
         ("cards", CARD_YES, CARD_NO, card_kind),
         ("calc_values", CALC_VALUES_YES, CALC_VALUES_NO, calc_value),
         ("data_analysis", DATA_YES, DATA_NO, data_planned),
+        # the console of Bird's remote computer (scripts/bench_console.py): offered on the words that call for it
+        ("console", bench_console.CONSOLE_YES, bench_console.CONSOLE_NO, bench_console.wanted),
         ("data_earlier", DATA_EARLIER_YES, DATA_EARLIER_NO, data_earlier, data_earlier_touched),
         # the user's own workbook (scripts/bench_workbook.py): an edit, an audit, a formula explained is the workbook
         # module's turn; the false friends without a file, an unrelated turn and a plain computation never are

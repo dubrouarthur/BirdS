@@ -70,20 +70,63 @@ def canvas_in(raw) -> dict | None:
     # le document »: validated like any chart of a document, the last two at most
     from birds.canvas import inserts
 
-    charts = [c for c in (inserts.chart_part(x) for x in (raw.get("charts") if isinstance(raw.get("charts"), list)
-                                                           else [])[-2:]) if c]  # fmt: skip
+    sent = (raw.get("charts") if isinstance(raw.get("charts"), list) else [])[-2:]
+    charts = [c for c in (inserts.chart_part(x) for x in sent) if c]
+    # where the last chart was shown (the position of its answer): « ce graphique » is the chart or a run's figure,
+    # whichever came last (inserts.plan); order only, nothing is read from it
+    last = sent[-1].get("turn") if charts and isinstance(sent[-1], dict) else None
+    chart_turn = last if isinstance(last, int) and not isinstance(last, bool) and 0 <= last < 10_000 else -1
     # the versions the browser holds (number and label only): « reviens à la v2 », « annule » name one of them
     versions = []
     for v in (raw.get("versions") if isinstance(raw.get("versions"), list) else [])[-30:]:
         if isinstance(v, dict) and isinstance(v.get("n"), int) and 0 < v["n"] < 10_000:
             versions.append((v["n"], str(v.get("label") or "")[:80] if isinstance(v.get("label"), str) else ""))
     return {"doc": doc, "aid": aid or turn.new_aid(), "version": ver, "target": target if shown else None,
-            "open": shown, "fresh": raw.get("fresh") is True, "charts": charts, "versions": versions,
+            "open": shown, "fresh": raw.get("fresh") is True, "charts": charts, "chart_turn": chart_turn,
+            "versions": versions,
             "variants": shown and bool(target) and raw.get("variants") == 2}  # fmt: skip
 
 
 def plan_for(request, words: str, lang: str, enabled: bool = True, attached: bool = False, agent=None,
              history=None) -> turn.Plan | None:  # fmt: skip
+    """``_plan_for`` with the conversation's own files in view: its pictures can be placed in the open deliverable
+    (« ajoute cette figure au document »: canvas/files.py), and a job asked of the deliverable's FILE (« exporte en
+    PDF », « convertis-le en PDF ») is never taken for a change of its content."""
+    from . import made
+
+    pics = made.pictures(request) if enabled and getattr(request, "resume", None) is None else []
+    canvas = getattr(request, "canvas", None)
+    if isinstance(canvas, dict) and isinstance(canvas.get("doc"), dict):
+        canvas["pictures"] = [{"name": p["name"], "turn": p["turn"], **({"own": True} if p.get("own") else {})}
+                              for p in pics]  # fmt: skip
+        if file_job_asked(agent, words, lang):
+            return None  # the remote computer converts the file; the document itself stays as it is
+    p = _plan_for(request, words, lang, enabled, attached, agent, history)
+    if p is not None:
+        p.pictures = pics
+        if p.chips and not getattr(agent, "_job_tiers", None):
+            # « Exporter en PDF » is offered only where a remote computer can do it
+            p.chips = [c for c in p.chips if c.get("prompt") not in EXPORT_CHIPS]
+    return p
+
+
+EXPORT_CHIPS = ("Exporte en PDF", "Export as PDF")
+
+
+def file_job_asked(agent, words: str, lang: str) -> bool:
+    """The words ask a vetted file job (birds/harness/filejobs.py) that the files at hand can feed, the open
+    deliverable's own file first (``agent._job_tiers``, set by the backend before the plan: only with Bird Runner)."""
+    tiers = getattr(agent, "_job_tiers", None) if agent is not None else None
+    if not tiers:
+        return False
+    from birds.harness import intents as harness_intents
+
+    hit = harness_intents.file_job_hint(words, lang, tiers)
+    return hit is not None and bool(hit.args)
+
+
+def _plan_for(request, words: str, lang: str, enabled: bool = True, attached: bool = False, agent=None,
+              history=None) -> turn.Plan | None:  # fmt: skip
     """The canvas plan of this turn (None: an ordinary turn). Never on a resumed confirmation.
 
     With a deliverable open (its document sent), the model decides what the message does to it: the router answers
@@ -467,6 +510,7 @@ def illustrate(ctx, p: turn.Plan, doc: dict, mode: str, agent, lang: str, second
     figures, chosen by the model, the titles standing in); what finds no picture is removed again."""
     if doc.get("kind") not in ("deck", "doc"):
         return
+    place_files(ctx, p, doc, repairs)  # the conversation's own pictures first: no search, no time budget
     budget = min(seconds, max(0.0, ctx.seconds_left() - 20))
     if budget <= 1:
         return
@@ -481,6 +525,27 @@ def illustrate(ctx, p: turn.Plan, doc: dict, mode: str, agent, lang: str, second
     found = [m for m in found if m["id"] in (doc.get("media") or {})]  # a picture found twice is shown once
     if found:
         ctx.emit({"type": "canvas_media", "aid": p.aid, "media": found})
+
+
+def place_files(ctx, p: turn.Plan, doc: dict, repairs: list[str] | None = None) -> list[str]:
+    """The image parts that name a file of the conversation (a run's figure, a photo sent with the message) get
+    that picture, re-encoded (birds/canvas/files.place); their bytes travel to the browser like any picture of the
+    canvas. Returns the names the conversation does not hold (left as « Importer » placeholders)."""
+    from birds.canvas import files as convfiles
+
+    pics = getattr(p, "pictures", None) or getattr(ctx, "pictures", None) or []
+    try:
+        found, unknown = convfiles.place(doc, pics)
+    except Exception:  # noqa: BLE001 - never lose the document for a picture
+        _LOG.warning("canvas file pictures failed", exc_info=True)
+        return []
+    if found:
+        ctx.emit({"type": "canvas_media", "aid": p.aid, "media": found})
+        if repairs is not None:
+            repairs.append(f"{len(found)} picture(s) of the conversation placed")
+    if unknown and repairs is not None:
+        repairs.append("picture file(s) not in the conversation: " + ", ".join(unknown[:4]))
+    return unknown
 
 
 def plan_pictures(doc: dict, mode: str, agent, lang: str, until: float, repairs: list[str] | None = None,

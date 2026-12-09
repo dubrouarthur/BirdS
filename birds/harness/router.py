@@ -1449,7 +1449,8 @@ def file_job_base(agent, text: str, history, attached: bool, lang: str, names: s
         return None
     from birds.harness import intents
 
-    hit = intents.file_job(text, lang, getattr(agent, "_job_names", None) or [])
+    tiers = getattr(agent, "_job_tiers", None) or [getattr(agent, "_job_names", None) or []]
+    hit = intents.file_job_hint(text, lang, tiers)
     if hit is None or not hit.args:
         return None
     base = regex_decision(text, history=history, attached=attached, lang=lang)

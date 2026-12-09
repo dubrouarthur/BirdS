@@ -31,6 +31,7 @@ PDFS_EN = ["report.pdf", "invoice.pdf", "contract.pdf", "scan.pdf", "quote.pdf",
 PHOTOS = ["photo.jpg", "IMG_2041.jpeg", "recu.png", "logo.png", "capture.webp", "plan.jpg"]
 TABLES = {"csv": ["ventes.csv", "clients.csv", "export.csv"], "xlsx": ["budget.xlsx", "stock.xlsx"], "json": ["data.json"]}
 OFFICE = ["note.docx", "offre.pptx", "compte-rendu.odt", "budget.xlsx", "memo.md", "lettre.rtf"]
+MADE = ["rapport-ventes-20261209.docx", "Offre-2026.pptx", "Budget-previsionnel.xlsx", "Compte-rendu.docx"]
 
 # (template id, lang, job, words with {slots}, files: a callable of the rng)
 YES = [
@@ -81,7 +82,24 @@ YES = [
     ("fj_ocr_fr", "fr", "ocr_pdf_or_image", "passe ce scan à l'OCR", lambda r: [r.choice(["scan-2026.pdf", "recu.png"])]),
     ("fj_ocr_fr2", "fr", "ocr_pdf_or_image", "fais une reconnaissance de texte sur cette image", lambda r: [r.choice(PHOTOS)]),
     ("fj_ocr_en", "en", "ocr_pdf_or_image", "OCR this scanned PDF", lambda r: [r.choice(PDFS_EN)]),
+    # a file Bird delivered earlier in the conversation, or the deliverable open in the canvas: nothing is attached
+    # and no file is named (docs/HARNESS.md § 32); the files at hand are the conversation's
+    ("fj_made_pdf", "fr", "office_to_pdf", "mets-le en PDF", lambda r: [r.choice(MADE)]),
+    ("fj_made_pdf2", "fr", "office_to_pdf", "il me faut la version PDF", lambda r: [r.choice(MADE)]),
+    ("fj_made_pdf3", "fr", "office_to_pdf", "tu peux me le sortir en PDF ?", lambda r: [r.choice(MADE)]),
+    ("fj_made_pdf4", "fr", "office_to_pdf", "parfait, passe-le en PDF", lambda r: [r.choice(MADE)]),
+    ("fj_made_pdf5", "fr", "office_to_pdf", "transforme le document que tu viens de faire en PDF", lambda r: [MADE[0]]),
+    ("fj_made_pdf_en", "en", "office_to_pdf", "now turn it into a PDF", lambda r: [r.choice(MADE)]),
+    ("fj_made_pdf_en2", "en", "office_to_pdf", "I need the PDF version", lambda r: [r.choice(MADE)]),
+    ("fj_made_fig", "fr", "images_to_pdf", "mets cette figure dans un PDF", lambda r: ["figure-1.png"]),
+    ("fj_made_fig2", "fr", "convert_image", "passe la figure en {ifmt}", lambda r: ["figure-1.png"]),
+    ("fj_made_zip", "fr", "zip_files", "fais une archive zip avec le document et la figure",
+     lambda r: [r.choice(MADE), "figure-1.png"]),
+    ("fj_made_zip_en", "en", "zip_files", "zip everything you made", lambda r: [r.choice(MADE), "figure-1.png"]),
 ]
+# templates whose file is one Bird made: no « [Fichier joint : …] » note exists for them, so only the router's
+# decision is taught (the main model's own call is taught with the note the app really sends)
+NO_NOTE = {t[0] for t in YES if t[0].startswith("fj_made_")}
 
 # the parameters said in the words, per template (the job alone otherwise): the label is the template's, so a wording
 # the parsers do not read is taught too; it is still checked by the harness (filejobs.check, the router's grounding)
@@ -95,6 +113,7 @@ ARGS = {
     "fj_image_fr": {"format": "{ifmt}"}, "fj_image_px": {"max_side": "{px}"},
     "fj_image_both": {"max_side": "{px}", "format": "{ifmt}"}, "fj_image_en": {"format": "{ifmt}"},
     "fj_image_en2": {"max_side": "{px}"},
+    "fj_made_fig2": {"format": "{ifmt}"},
 }  # fmt: skip
 _TAIL = {"fr": ["", "", "", " stp", " s'il te plaît", ", merci"], "en": ["", "", "", " please", ", thanks"]}
 
@@ -121,6 +140,12 @@ NO = [
     ("fjno_page_en", "en", "what is on page {a} of this PDF?", lambda r: [r.choice(PDFS_EN)], True),
     ("fjno_howto_en", "en", "how can I merge two PDFs on Windows?", lambda r: [r.choice(PDFS_EN)], False),
     ("fjno_script_en", "en", "write a Python script that converts a PDF to PNG", lambda r: [r.choice(PDFS_EN)], False),
+    # a document Bird made is at hand: a request about its content or its layout is an edit, never an export
+    ("fjno_made_add", "fr", "ajoute une partie sur l'export en PDF", lambda r: [r.choice(MADE)], False),
+    ("fjno_made_fig", "fr", "place la figure dans le document, après l'introduction", lambda r: [MADE[0], "figure-1.png"], False),
+    ("fjno_made_chart", "fr", "intègre le graphique au rapport", lambda r: [MADE[0]], False),
+    ("fjno_made_how", "fr", "est-ce que le PDF garde la mise en page ?", lambda r: [r.choice(MADE)], False),
+    ("fjno_made_fig_en", "en", "put the figure in the report", lambda r: [MADE[0], "figure-1.png"], False),
 ]
 
 _NOTE = {"fr": "Fichier joint", "en": "Attached file"}  # the app's own note (birds/web/backends.py)
@@ -209,6 +234,8 @@ def records(mod, seed: int = 0, per_template: int = 6, heldout_share: float = 0.
             n = len(out[split])
             out[split].append({**_router(text, lang, files, [{"tool": "file_job", "args": args}], rng, mod,
                                          f"{mod.SOURCE}-{split}-fj{n:06d}"), "template": tid})  # fmt: skip
+            if tid in NO_NOTE:
+                continue
             out[split].append({**_native(text, lang, files, {"name": "file_job", "arguments": args}, mod,
                                          f"{mod.SOURCE}-{split}-fjn{n:06d}"), "template": tid})  # fmt: skip
     for tid, lang, tpl, pick, read in NO:

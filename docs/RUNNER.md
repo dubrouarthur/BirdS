@@ -115,6 +115,9 @@ sortie, ses erreurs à part, son état en toutes lettres et sa durée, puis les 
   Excel » deviennent possibles : l'image embarque poppler, PyMuPDF, ImageMagick, Ghostscript, qpdf, pandoc, ffmpeg,
   Tesseract (français), pandas, openpyxl, python-docx, python-pptx, reportlab, img2pdf.
 - Le résultat de l'outil dit au modèle quels fichiers sont disponibles et lesquels ont été remis à la personne.
+- Les fichiers que Bird a livrés plus tôt dans la conversation sont déposés aussi (`.bird_made/`, `birds/web/made.py`) :
+  les entrées de la tâche d'abord, dans la limite des 8 fichiers. Ce sont des données de la personne, non fiables,
+  comme une pièce jointe.
 
 ## Sécurité : état au 09/12/2026
 
@@ -192,8 +195,9 @@ distant, lance le programme testé (isolé, sans réseau), rapporte les résulta
 - **Quand l'outil est proposé** : seulement si Bird Runner est configuré **et** que la conversation tient un fichier
   utilisable (pièce jointe, fichier que Bird vient de créer dans ce tour, image envoyée avec le message). Sans cela
   `file_job` n'est ni dans les outils ni dans le catalogue du routeur, et la page « Outils » le dit
-  (`file_job_off`). Les fichiers créés par Bird dans un tour **précédent** ne sont pas renvoyés par l'application :
-  ils ne sont pas encore des entrées possibles.
+  (`file_job_off`). Les fichiers livrés par Bird dans un tour **précédent** (document, figure d'un run, fichier
+  converti) sont renvoyés par l'application et redeviennent des entrées, au même titre qu'une pièce jointe ; le
+  livrable ouvert dans le canevas est converti dans sa version courante (`docs/HARNESS.md` § 32).
 - **Fiche « Exécution »** : les images produites y apparaissent en aperçu (voir « Figures et images ») ; les
   fichiers en taille réelle sont dans les téléchargements de la réponse.
 
@@ -228,3 +232,62 @@ d'abord : un outil existant le fait-il déjà ?
 Précision du même jour : quand le tour demande une manipulation de fichier (conversion, fusion, export…) pour
 laquelle le Runner est le bon outil, la tâche de fichier reste offerte même si un autre outil répond aussi au tour.
 Le Runner sert également aux actions trop complexes pour les outils natifs (analyse sur mesure, enchaînements).
+
+Le plan de tâches du tour (`birds/harness/plan.py`) donne deux indices de plus, sans routeur : un livrable qu'écrit un
+outil `make_*` ou `draft_email` (« fais une présentation », « rédige un mail »), et une tâche sur le CONTENU d'une
+pièce jointe, que sert `read_file` (« résume ce PDF », « que dit la page 2 »). Gardent l'ordinateur : une tâche de
+fichier reconnue (« passe ce CSV en Excel », « convertis ce PDF en JPG » : conversion sans perte, aucun outil ne la
+fait), un calcul qu'aucun outil ne fait même avec un fichier demandé (« simule 10 000 lancers et fais un rapport »),
+et tout ce que le plan ne reconnaît pas (« extrais les images de ce PDF »). Ce sont des indices : le modèle choisit
+parmi les outils proposés. Mesure sur 26 tours types (harnais seul, modèle simulé) : l'ordinateur était proposé à
+tort sur 8 tours (présentation, tableur, mail, document Word depuis un PDF, résumé, question et traduction d'une pièce
+jointe, FR et EN), 0 après ; banc des déclenchements inchangé.
+
+## La console : Bird travaille sur son ordinateur (`run_command`, 09/12/2026)
+
+Bird ne se contente plus d'envoyer un programme : il peut **agir dans la console** de son ordinateur distant, commande
+après commande, dans le dossier de travail de la conversation (les pièces jointes y sont, ce qu'une commande ou un
+programme précédent a écrit aussi). Regarder avant d'agir (`ls -l`, `file`, `head`, `unzip -l`, `pdfinfo`), lancer un
+outil en ligne de commande (`unzip`, `grep`, `jq`, `sqlite3`, `qpdf`, `ffmpeg`, `tesseract`…), vérifier ce
+qu'un programme a produit puis continuer.
+
+- **Outil** : `run_command {command}` (`birds/console_schemas.py`, `tools/actions.run_command`). Une ligne de shell
+  POSIX, 4 000 caractères au plus ; mêmes isolement, quotas, limite de temps et absence de réseau qu'un programme. Rien
+  ne tourne jamais sur la machine de l'application : sans Bird Runner, l'outil n'existe pas.
+- **Quand il est proposé** (le modèle décide ensuite) : les mots de la personne appellent la console
+  (`turnchecks.console_wanted` : « dans ta console », « exécute `wc -l` », « dézippe cette archive », « liste les
+  fichiers du dossier de travail ») ; ou Bird a déjà lancé un programme dans le tour et poursuit son travail sur place.
+  Jamais sur une question À PROPOS d'une commande (« comment utiliser grep ? »), ni sur un tour auquel un outil natif
+  répond (règle ci-dessus). Un tour ordinaire garde le bloc d'outils entraîné tel quel.
+- **Ce que la personne voit** : la console de Bird, une ligne `$ commande` par action, la sortie qui arrive en direct,
+  l'état (terminé, erreur, temps dépassé) et les fichiers que CETTE commande a écrits, offerts en téléchargement.
+- **Garde-fous** : compté comme `run_python` dans la limite des actions du tour (5 au total, `max_side_effects`), soumis à accord après une page qui
+  donnait des ordres (`guard.needs_approval`), sortie traitée comme contenu externe.
+- **Mesure** : indice au banc des déclenchements (famille `console`, 18 oui / 20 non, `scripts/bench_console.py`) ;
+  tours complets contre un vrai Runner local avec un modèle simulé (`tests/test_console.py`). Reste à faire : exemples
+  d'entraînement et entrée de catalogue du routeur, à mesurer avec le vrai modèle.
+
+## Audit du parcours web (09/12/2026)
+
+Corrigé, un test par point (`tests/test_runner_web.py`, `tests/js/terminal.test.mjs`) :
+
+- **Figure tracée par `run_python`** : plus de rappel « appelle make_chart » ni de phrase de remplacement après une
+  figure rendue ; « bar chart » n'ouvre plus la recherche de lieux (bar).
+- **Tâche sans résultat** : une phrase calme FR/EN et la raison (fichier vide, protégé par mot de passe, abîmé, trop
+  lourd), une seule fiche, bouton Réessayer ; Runner injoignable ou endormi : trois nouveaux essais (1, 3, 6 s) puis
+  « L'ordinateur distant de Bird n'a pas répondu ».
+- **Fiches et étapes** : chaque fiche porte le rang de son exécution (`run`) ; à plusieurs exécutions, les images
+  des premières partent d'abord quand l'événement dépasse sa taille, la dernière garde les siennes.
+- **Navigateur** : une image de console = une seule URL blob, libérée à l'éviction (120 au plus).
+- **Noms de fichiers** : accents repliés (`été.pdf` → `ete.pdf`), deux pièces du même nom gardées toutes les deux.
+- **Résultats trop lourds** : un fichier au-delà de la limite d'envoi n'est plus annoncé ; le modèle sait qu'il n'a
+  pas été remis.
+- **LibreOffice** : profil durci écrit avant chaque conversion (macros désactivées, liens non mis à jour), en plus
+  de `--norestore`, du réseau coupé et de l'espace de noms.
+- **Studio** : `file_job` n'est plus un outil intégré des agents Studio (comme `run_python`).
+- **Transferts** : fichiers envoyés et repris à trois de front sur une seule connexion. Mesure locale, 3 fichiers
+  de 2 Mo à l'aller et au retour : 0,31 s avant, 0,20 à 0,24 s après (exécution nue : 0,05 s).
+
+Vérifié sans changement : jeton exigé avant toute sortie en mode flux, sauvegarde des figures sans suivre de lien
+symbolique, Ghostscript en `-dSAFER`, image abîmée donnée à Tesseract, séparation des sessions par conversation,
+plafond de 5 actions par requête.

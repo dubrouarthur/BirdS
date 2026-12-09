@@ -164,10 +164,15 @@ RUNNER_BACK_BYTES = 12_000_000  # in all
 _RUNNER_NAME = re.compile(r"[A-Za-z0-9À-ÿ_][A-Za-z0-9À-ÿ._ ()+,=@-]{0,119}")  # the runner's own rule for a file name
 
 
-def conversation_files(ctx) -> dict[str, Path]:
-    """{name on the remote computer: path here} of the conversation's files a run or a file job may work on: the
-    attachments, the documents Bird made in this run, the pictures sent with the message (their copies, under the
-    name the person gave them). Never the open canvas's files nor an earlier run's results."""
+# the files Bird delivered in EARLIER turns of the conversation (a document it made, a figure a run drew, a converted
+# file), sent back by the app like the attachments and written here by the web backend (birds/web/made.py): one folder
+# per turn, « 007/figure-1.png ». Inputs only, exactly as untrusted as an attachment; never a result of this run.
+MADE_DIR = ".bird_made"
+NOW_TURN = 9999  # the deliverable open in the canvas, as it stands now (its current version): the newest of all
+
+
+def _own_files(ctx) -> dict[str, Path]:
+    """The attachments, the documents Bird made in this run and the pictures sent with the message."""
     from birds.harness.office_media import USER_DIR
     from birds.harness.tools.files import OUT_DIR, _near_files
 
@@ -186,65 +191,207 @@ def conversation_files(ctx) -> dict[str, Path]:
     return out
 
 
+def made_groups(workspace) -> list[tuple[int, dict[str, Path]]]:
+    """[(turn, {name: path})] of the files Bird delivered in earlier turns, the newest turn first. A name appears
+    once, in its newest turn."""
+    root = Path(workspace).resolve() / MADE_DIR
+    if not root.is_dir():
+        return []
+    seen: set[str] = set()
+    out = []
+    for d in sorted((d for d in root.iterdir() if d.is_dir() and d.name.isdigit()), key=lambda d: -int(d.name)):
+        group = {f.name: f for f in sorted(d.iterdir())
+                 if f.is_file() and not f.is_symlink() and not f.name.startswith(".") and f.name not in seen}
+        seen |= set(group)
+        if group:
+            out.append((int(d.name), group))
+    return out
+
+
+def conversation_files(ctx) -> dict[str, Path]:
+    """{name on the remote computer: path here} of the conversation's files a run or a file job may work on: the
+    attachments, the documents Bird made in this run, the pictures sent with the message (their copies, under the
+    name the person gave them), then the files Bird delivered in earlier turns (the newest first). Never the open
+    canvas's own working files."""
+    out = _own_files(ctx)
+    for _, group in made_groups(ctx.workspace):
+        for name, f in group.items():
+            out.setdefault(name, f)
+    return out
+
+
+PICTURE_SUFFIXES = (".png", ".jpg", ".jpeg", ".webp", ".gif")  # what a document takes (re-encoded); never SVG
+
+
+def conversation_pictures(ctx) -> dict[str, Path]:
+    """{name: path} of the pictures a document of this run may place by name (« ![légende](figure-1.png) »): what a
+    run of this turn drew on the remote computer, then the conversation's own (sent with the message, delivered in
+    earlier turns). The newest first; a name is a key here, never a path."""
+    root = ctx.workspace.resolve()
+    out: dict[str, Path] = {}
+    for rel in reversed(list(getattr(ctx, "files", None) or [])):
+        f = root / rel
+        if RUNNER_DIR in Path(rel).parts and f.suffix.lower() in PICTURE_SUFFIXES and f.is_file():
+            out.setdefault(f.name, f)
+    for name, f in conversation_files(ctx).items():
+        if f.suffix.lower() in PICTURE_SUFFIXES:
+            out.setdefault(name, f)
+    return out
+
+
 _SIDECAR = re.compile(r"\.(?:jpe?g|png|webp|heic|gif|bmp|tiff?)\.txt$", re.I)  # what Bird read in a picture: not a file
+
+
+def _takes(name: str, f: Path) -> bool:
+    return bool(_RUNNER_NAME.fullmatch(name)) and not _SIDECAR.search(name) and f.stat().st_size <= runner.MAX_TRANSFER
 
 
 def job_files(ctx) -> list[str]:
     """The names a file job may be given (filejobs.check): the conversation's files the runner can take."""
-    names = [n for n, f in conversation_files(ctx).items()
-             if _RUNNER_NAME.fullmatch(n) and not _SIDECAR.search(n) and f.stat().st_size <= runner.MAX_TRANSFER]
+    names = [n for n, f in conversation_files(ctx).items() if _takes(n, f)]
     # what an earlier job of this run made is already on the remote computer and comes first: « convertis ce Word
     # en PDF puis en JPG » chains on the PDF just made, the newest result first
     made = [n for n in reversed(getattr(ctx, "_runner_made", None) or []) if n not in names]
     return [*made, *names]
 
 
-def _runner_send(cfg, ctx, session: str) -> dict[str, int]:
+RUNNER_TRANSFERS = 3  # files sent or read back at the same time (the runner serves 4 requests at once)
+
+
+def _together(fn, items: list) -> list:
+    """``fn`` on each item, a few at a time, results in order: the files of a turn travel together, not in a row."""
+    if len(items) < 2:
+        return [fn(i) for i in items]
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(max_workers=min(RUNNER_TRANSFERS, len(items))) as pool:
+        return list(pool.map(fn, items))
+
+
+def job_tiers(ctx) -> list[list[str]]:
+    """The same names as ``job_files``, as the groups a request can mean, the likeliest first; a job takes the first
+    group that can feed it (``job_inputs``), and the hint reads them in the same order (``intents.file_job``).
+
+    « Convertis-le en PDF » right after Bird made a document means that document, not every Word file of the
+    conversation; « fusionne ces deux PDF » with two PDFs attached means those two, not a PDF made earlier too.
+    Order: what an earlier step of this run made; the files this message brings; what Bird delivered last (the
+    open deliverable as it stands, then the latest turn that made files); the attachments; each older turn;
+    everything together."""
+    own = [n for n, f in _own_files(ctx).items() if _takes(n, f)]
+    run_made = [n for n in reversed(getattr(ctx, "_runner_made", None) or [])]
+    groups = [[n for n, f in g.items() if _takes(n, f) and n not in own] for _, g in made_groups(ctx.workspace)]
+    groups = [g for g in groups if g]
+    tiers = [run_made]
+    if getattr(ctx, "attached", False):
+        tiers += [own, *groups]
+    else:
+        tiers += [*groups[:1], own, *groups[1:]]
+    tiers.append(job_files(ctx))
+    out: list[list[str]] = []
+    for t in tiers:
+        if t and t not in out:
+            out.append(t)
+    return out
+
+
+def job_inputs(ctx, job: str, params: dict | None = None) -> list[str]:
+    """The files ``job`` works on: the first group of ``job_tiers`` that can feed it (filejobs.JobError when none
+    can, raised on the whole list so the message counts every file of the conversation)."""
+    from birds.harness import filejobs
+
+    if not getattr(filejobs.JOBS.get(str(job)), "inputs", None):
+        # an archive takes any file: everything at hand, or, when the message brings files, those and this run's
+        # results (never a file of an earlier turn nobody spoke of)
+        if getattr(ctx, "attached", False):
+            own = [n for n, f in _own_files(ctx).items() if _takes(n, f)]
+            return [*[n for n in reversed(getattr(ctx, "_runner_made", None) or []) if n not in own], *own]
+        return job_files(ctx)
+    for names in job_tiers(ctx):
+        try:
+            filejobs.check(job, names, params)
+            return names
+        except filejobs.JobError:
+            continue
+    return job_files(ctx)
+
+
+def _runner_send(cfg, ctx, session: str, client=None, need: list[str] | None = None) -> dict[str, int]:
     """The conversation's files (attachments, the documents Bird made) put in the run's folder on the remote
-    computer, once per run: {name: bytes}. A file the runner cannot take is left out and named in the result."""
+    computer, once per run: {name: bytes}. ``need``: the inputs of a file job, sent first and whatever the count (a
+    later job of the run may need a file the first one left behind). A file the runner cannot take is left out and
+    named in the result."""
     sent = getattr(ctx, "_runner_sent", None)
+    files = conversation_files(ctx)
     if sent is not None:
-        return sent
-    sent, skipped = {}, []
-    for name, f in conversation_files(ctx).items():
-        if len(sent) >= RUNNER_SEND:
+        names = [n for n in need or [] if n not in sent and n in files and n not in (getattr(ctx, "_runner_made", None) or [])]
+        skipped = getattr(ctx, "_runner_skipped", None) or []
+    else:
+        sent, skipped = {}, []
+        first = [n for n in need or [] if n in files]
+        names = [*first, *(n for n in files if n not in first)]
+    todo = []
+    for name in names:
+        f = files[name]
+        if len(sent) + len(todo) >= RUNNER_SEND and name not in (need or []):
             break
         if not _RUNNER_NAME.fullmatch(name) or f.stat().st_size > runner.MAX_TRANSFER:
             skipped.append(name)
             continue
+        todo.append((name, f))
+
+    def put(item):
+        name, f = item
         try:
-            runner.put_file(cfg, session, name, f.read_bytes())
-        except runner.RunnerError:
+            runner.put_file(cfg, session, name, f.read_bytes(), client=client)
+        except runner.RunnerError as e:
+            return e
+        return f.stat().st_size
+
+    for (name, _), got in zip(todo, _together(put, todo), strict=True):
+        if isinstance(got, runner.RunnerDown):
+            raise got  # it does not answer: the run would only wait as long
+        if isinstance(got, Exception):
             skipped.append(name)
-            continue
-        sent[name] = f.stat().st_size
+        else:
+            sent[name] = got
     ctx._runner_sent, ctx._runner_skipped = sent, skipped
     return sent
 
 
-def _runner_back(cfg, ctx, session: str, listing: list) -> list[str]:
+def _runner_back(cfg, ctx, session: str, listing: list, client=None) -> list[str]:
     """The files this run wrote or changed (the runner says which), brought back under <workspace>/bird_out/runner
     and offered as downloads: their names. A file that was only sent, or left as it was, is not a result."""
     from birds.harness.tools.files import OUT_DIR
 
     out_dir = ctx.workspace.resolve() / OUT_DIR / RUNNER_DIR
-    back, total = [], 0
+    back, total, wanted = [], 0, []
+    one = int(getattr(cfg, "runner_file_bytes", 0) or 0) or RUNNER_BACK_BYTES  # what the front end can hand over
+    left = ctx._runner_left = []  # written by the run and not handed over: said to the model, never passed over
     for f in listing:
         name, size = str(f.get("name") or ""), int(f.get("bytes") or 0)
         if not f.get("changed") or not _RUNNER_NAME.fullmatch(name) or size <= 0:
             continue
-        if len(back) >= RUNNER_BACK or total + size > RUNNER_BACK_BYTES:
-            break
+        if len(wanted) >= RUNNER_BACK or size > one or total + size > RUNNER_BACK_BYTES:
+            left.append(f"{name} ({max(1, round(size / 1_000_000))} MB)" if size > one else name)
+            continue
+        total += size
+        wanted.append(name)
+
+    def get(name):
         try:
-            data = runner.get_file(cfg, session, name)
-        except runner.RunnerError:
+            return runner.get_file(cfg, session, name, client=client)
+        except runner.RunnerError as e:
+            return e
+
+    for name, data in zip(wanted, _together(get, wanted), strict=True):
+        if isinstance(data, Exception):
+            left.append(name)
             continue
         out_dir.mkdir(parents=True, exist_ok=True)
         (out_dir / name).write_bytes(data)
         rel = f"{OUT_DIR}/{RUNNER_DIR}/{name}"
         if rel not in ctx.files:
             ctx.files.append(rel)
-        total += len(data)
         back.append(name)
     ctx._runner_made = [*[n for n in getattr(ctx, "_runner_made", None) or [] if n not in back], *back]
     return back
@@ -315,29 +462,46 @@ def _runner_images(ctx, back: list[str]) -> list[dict]:
     return images
 
 
-def runner_run(ctx, code: str, title: str = "", timeout: float = 0.0) -> tuple[dict, list[str], str]:
+def runner_run(ctx, code: str, title: str = "", timeout: float = 0.0, kind: str = "python",
+               need: list[str] | None = None) -> tuple[dict, list[str], str]:  # fmt: skip
     """Run ``code`` on Bird Runner with the conversation's files at hand: (the runner's result, the files brought
     back as downloads, the text for the model). Leaves the « Exécution » card in the step's info. ``timeout``: a
-    vetted job's own limit (a LibreOffice conversion), never below the deployment's."""
+    vetted job's own limit (a LibreOffice conversion), never below the deployment's. ``kind`` "shell": a command
+    line of the console (run_command) instead of a Python program."""
     cfg = ctx.config
     session = runner.session_of(cfg, ctx)
     wall = max(float(cfg.python_wall_s), float(timeout or 0.0))
+    import httpx
+
+    # one connection for the files in, the run and the files out (a new TLS handshake per request otherwise)
+    with httpx.Client(follow_redirects=False) as client:
+        return _runner_run(ctx, cfg, client, session, wall, code, title, kind, need)
+
+
+def _runner_run(ctx, cfg, client, session: str, wall: float, code: str, title: str,
+                kind: str = "python", need: list[str] | None = None) -> tuple[dict, list[str], str]:  # fmt: skip
+    lang = "sh" if kind == "shell" else "python"
     try:
-        sent = _runner_send(cfg, ctx, session)
-        got = runner.execute(cfg, code, timeout=wall, session=session,
+        sent = _runner_send(cfg, ctx, session, client, need)
+        got = runner.execute(cfg, code, kind=kind, timeout=wall, session=session, client=client,
                              on_output=getattr(ctx, "progress", None))  # the output while it runs, for the console
     except runner.RunnerError as e:
         raise ToolError(str(e)) from None
     if got.get("timed_out"):
-        ctx.step_info = {"runner": {"remote": True}, "widget": terminal_card(code, got, [])}  # what it printed until then
+        ctx.step_info = {"runner": {"remote": True}, "widget": terminal_card(code, got, [], lang)}  # what it printed until then
         raise ToolError(f"the code ran longer than {wall:g} s and was stopped")
     out = str(got.get("stdout") or "")[-4000:]
     if got.get("exit_code"):
         out += f"\n[exit code {got['exit_code']}]\n" + str(got.get("stderr") or "")[-1500:]
+    elif kind == "shell" and str(got.get("stderr") or "").strip():
+        # a command that « succeeded » may still have complained (the last one of a « ; » chain decides the code)
+        out += "\n[stderr]\n" + str(got["stderr"])[-800:]
     listing = [f for f in got.get("files") or [] if isinstance(f, dict) and f.get("name")]
-    files = [str(f["name"])[:80] for f in listing][:12]
-    back = _runner_back(cfg, ctx, session, listing)
-    card = terminal_card(code, got, files)
+    # « Fichiers écrits »: what this run wrote or changed, never a file that was only there (sent, or left by an
+    # earlier command)
+    files = [str(f["name"])[:80] for f in listing if f.get("changed")][:12]
+    back = _runner_back(cfg, ctx, session, listing, client)
+    card = terminal_card(code, got, files, lang)
     card["downloads"] = back
     card["images"] = _runner_images(ctx, back)
     if title:
@@ -354,6 +518,10 @@ def runner_run(ctx, code: str, title: str = "", timeout: float = 0.0) -> tuple[d
     if back:
         notes.append("Files written and shown to the user as download cards: " + ", ".join(back)
                      + ". Do not write their path.")  # fmt: skip
+    if getattr(ctx, "_runner_left", None):
+        notes.append("Written but NOT handed to the user (too large or too many for one answer): "
+                     + ", ".join(ctx._runner_left[:6]) + ". Say so plainly and offer a smaller result (fewer pages, a "
+                     "lower resolution, one file at a time); never say these files are available.")  # fmt: skip
     if card["images"]:
         notes.append("The user sees these pictures under your answer: " + ", ".join(i["name"] for i in card["images"])
                      + ". Comment on what they show; do not describe them as attached.")  # fmt: skip
@@ -368,25 +536,30 @@ def run_file_job(ctx, job: str, params: dict | None = None, lang: str = "fr") ->
     cfg = ctx.config
     if not runner.configured(cfg):
         raise ToolError("file jobs need Bird's remote computer, which is not configured on this deployment")
-    names = job_files(ctx)
-    made = [n for n in names if n in (getattr(ctx, "_runner_made", None) or [])]
-    if made and getattr(filejobs.JOBS.get(str(job)), "inputs", None):
-        # a chained step works on the results of the previous one alone, when they are enough for the job (an
-        # archive takes everything)
-        try:
-            filejobs.check(job, made, params)
-            names = made
-        except filejobs.JobError:
-            pass
+    # the group of files the request means: this run's results (a chained step), the files the message brings, what
+    # Bird delivered last, the attachments (``job_tiers``)
+    names = job_inputs(ctx, job, params)
     try:
-        j, _, _ = filejobs.check(job, names, params)
+        j, used, _ = filejobs.check(job, names, params)
         code = filejobs.program(job, names, params)
     except filejobs.JobError as e:
-        raise ToolError(str(e)) from None
-    got, back, text = runner_run(ctx, code, title=j.en if lang == "en" else j.fr, timeout=j.timeout)
+        why = str(e)
+        big = [n for n, f in conversation_files(ctx).items() if f.stat().st_size > runner.MAX_TRANSFER]
+        if big and "needs" in why:  # the file is there, but the remote computer cannot take it
+            why = f"the file {big[0]} is larger than {runner.MAX_TRANSFER // 1048576} MB: too large for this job"
+        # what the person reads on the step, in their language (never the check's English line)
+        ctx.step_info = {**(getattr(ctx, "step_info", None) or {}), "code": "tool_job",
+                         "summary": filejobs.reason(why, lang)}  # fmt: skip
+        raise ToolError(why) from None
+    got, back, text = runner_run(ctx, code, title=j.en if lang == "en" else j.fr, timeout=j.timeout, need=used)
     if got.get("exit_code"):
         err = (str(got.get("stderr") or "").strip().splitlines() or ["the job failed"])[-1]
-        raise ToolError(f"{j.name} failed: {err[:200]}")
+        said = filejobs.reason(err, lang)
+        info = dict(getattr(ctx, "step_info", None) or {})
+        if isinstance(info.get("widget"), dict):
+            info["widget"] = {**info["widget"], "note": said}  # the console says it under the program's own line
+        ctx.step_info = {**info, "code": "tool_job", "summary": said}
+        raise ToolError(f"{j.name} failed: {err[:200]}. Tell the user so in one sentence; nothing was made.")
     return text
 
 
@@ -403,6 +576,23 @@ def file_job(args: dict, ctx) -> str:
     return (text + "\nThe job is done: the files above are already under your answer. Answer in one or two sentences in "
             + ("English" if lang == "en" else "French") + " saying what was made (how many files or pages, the "
             "format); do not call read_file, do not list paths, do not describe the steps.")
+
+
+def run_command(args: dict, ctx) -> str:
+    """The ``run_command`` tool: one shell command in the console of Bird's remote computer, in the conversation's
+    working folder (same isolation, quotas and time limit as a program; nothing ever runs on the application's own
+    machine). The result is what the command printed, its exit code, and what it wrote."""
+    from birds.console_schemas import MAX_COMMAND
+
+    cfg = ctx.config
+    if not runner.configured(cfg):
+        raise ToolError("the console needs Bird's remote computer, which is not configured on this deployment")
+    command = str(args.get("command") or "").strip()
+    if not command:
+        raise ToolError('the command is empty: give one command line, e.g. {"command": "ls -la"}')
+    if len(command) > MAX_COMMAND:
+        raise ToolError(f"the command is longer than {MAX_COMMAND} characters: write a program with run_python instead")
+    return runner_run(ctx, command, kind="shell")[2]
 
 
 def run_python(args: dict, ctx) -> str:

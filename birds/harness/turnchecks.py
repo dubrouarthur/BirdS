@@ -852,13 +852,78 @@ RUN_IT_NUDGE = (
 )
 
 
-def native_first(prefill: str, card: bool, office: bool, chart: bool, user: str) -> bool:
-    """Bird's computer (run_python, file jobs) stays out of a turn another tool answers: a prefilled module other
+# work no make_* tool does, asked with a file to write (« simule 10 000 tirages et fais-en un rapport »): the
+# computer stays, the model decides
+_COMPUTE = re.compile(r"\b(?:simul\w*|monte[- ]carlo|r[ée]gressions?|al[ée]atoires?|random\w*|tirages?|lancers?)\b", re.I)
+_MAKES = frozenset({"slides", "sheet", "document", "mail"})  # the task plan's deliverables: make_*, draft_email
+
+
+def native_first(prefill: str, card: bool, office: bool, chart: bool, user: str, planned=()) -> bool:
+    """Bird's computer (run_python, the console, file jobs) stays out of a turn another tool answers: a prefilled module other
     than a file job, a card computed from the person's words, a chart Bird draws itself, an office file. The
-    person's own words asking for Python (« en Python », « avec seaborn », « exécute ») keep it."""
-    if _RUN_WORDS.search(user or ""):
+    person's own words asking for Python (« en Python », « avec seaborn », « exécute ») keep it.
+    ``planned``: the kinds of the turn's task plan (birds/harness/plan.py), read as two more hints when no file job
+    was recognised: a deliverable a make_* tool or draft_email writes (« fais une présentation », « rédige un
+    mail »), and a task on the CONTENT of an attached file, which read_file serves (« résume ce PDF », « que dit
+    la page 2 », « traduis ce document »). Anything else on a file (« extrais les images de ce PDF ») keeps the
+    computer: no tool of Bird's does it."""
+    if _RUN_WORDS.search(user or "") or console_wanted(user):
         return False
-    return bool((prefill and prefill != "file_job") or card or office or chart)
+    if (prefill and prefill != "file_job") or card or office or chart:
+        return True
+    kinds = set(planned or ())
+    if prefill == "file_job" or not kinds:
+        return False
+    if kinds & _MAKES and not _COMPUTE.search(user or ""):
+        return True
+    from birds.harness import intents
+
+    return "read" in kinds and ("summary" in kinds or bool(intents._FJ_CONTENT.search(user or "")))
+
+
+# the person's own words call for the console of Bird's remote computer (run_command): the place itself, a command
+# quoted or named with a verb to run it, an archive to open, the working folder to look at. A HINT that offers the
+# tool; the model decides whether a command is the way
+_CONSOLE_PLACE = re.compile(  # never the bare words: a games console, an airport terminal, Shell the company
+    r"\b(?:dans|sur|avec|via|depuis|ouvre[rsz]?|utilise[rsz]?|in|on|with|from|open|use|using)\s+"
+    r"(?:(?:la|le|ta|ton|votre|une?|the|your|a)\s+)?(?:console|terminal|shell)\b(?!\s*\d)"
+    r"|\b(?:ta|votre|your)\s+(?:console|terminal|shell)\b|\bconsole\s+de\s+bird\b|\bbird'?s\s+console\b"
+    r"|\b(?:bash|ligne\s+de\s+commande|command\s+line|invite\s+de\s+commande)\b",
+    re.I,
+)
+_CONSOLE_CMDS = (r"ls|unzip|zip|tar|grep|rg|wc|head|tail|sort|uniq|sed|awk|jq|sqlite3|pandoc|pdftotext|pdfinfo|qpdf|"
+                 r"gs|magick|convert|ffmpeg|ffprobe|tesseract|libreoffice|soffice|file|du|find|cat|diff|md5sum|sha256sum")  # fmt: skip
+_CONSOLE_RUN = re.compile(
+    rf"\b(?:ex[ée]cute[rsz]?|lance[rsz]?|tape[rsz]?|fais\s+tourner|run|execute|type)\b[^.?!\n]{{0,40}}"
+    rf"(?:\bcommandes?\b|\bcommands?\b|`[^`\n]+`|\b(?:{_CONSOLE_CMDS})\b)"
+    rf"|`(?:{_CONSOLE_CMDS})(?:\s[^`\n]*)?`",
+    re.I,
+)
+_CONSOLE_WORK = re.compile(
+    r"\b(?:d[ée]zippe[rsz]?|d[ée]compresse[rsz]?|d[ée]sarchive[rsz]?|unzip|untar|extract\s+(?:the\s+|this\s+)?(?:archive|zip|tar))\b"
+    r"|\b(?:liste[rsz]?|montre[rsz]?|list|show)\b[^.?!\n]{0,30}\b(?:fichiers|files)\b[^.?!\n]{0,30}"
+    r"\b(?:dossier\s+de\s+travail|r[ée]pertoire\s+de\s+travail|archive|zip|working\s+(?:folder|directory)|ordinateur|computer)\b"
+    r"|\b(?:contenu|contents?|qu'y a-t-il|what(?:'s| is))\b[^.?!\n]{0,30}\b(?:archive|zip|tar(?:\.gz)?|dossier de travail|working folder)\b",
+    re.I,
+)
+# the person wants to READ about a command (« comment utiliser grep », « c'est quoi un shell »), not to have one run
+_CONSOLE_ASK = re.compile(
+    r"\b(?:comment|how|pourquoi|why|c'est\s+quoi|qu'est-ce\s+qu|what\s+is\s+(?:an?\b|the\s+difference)|what's\s+the\s+difference|diff[ée]rence|"
+    r"explique[rsz]?|explain|[ée]cris|[ée]crire|write|donne[- ]moi|give\s+me|tuto(?:riel)?|tutorial|cours|exemples?|examples?)\b",
+    re.I,
+)
+_CONSOLE_DO = re.compile(r"\b(?:ex[ée]cute[rsz]?|lance[rsz]?|fais\s+tourner|run|execute)\b|\b(?:ta|votre|your|sa|its)\s+"
+                         r"(?:console|terminal|shell)\b|\bconsole\s+de\s+bird\b|\bbird'?s\s+console\b", re.I)  # fmt: skip
+
+
+def console_wanted(user: str) -> bool:
+    """The person's words call for the console of Bird's remote computer: they name it, ask to run a command, or ask
+    for work that is a command's (open an archive, look at the working folder). Never a question ABOUT a command
+    (« comment utiliser grep ? »), unless they also ask to run it."""
+    u = user or ""
+    if not (_CONSOLE_PLACE.search(u) or _CONSOLE_RUN.search(u) or _CONSOLE_WORK.search(u)):
+        return False
+    return bool(_CONSOLE_DO.search(u)) or not _CONSOLE_ASK.search(u)
 
 
 def code_not_run(content: str, user: str) -> bool:

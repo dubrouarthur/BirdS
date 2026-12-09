@@ -246,8 +246,8 @@ def test_attachment_is_read_as_a_document(client):
     doc = {"name": "../../notes réunion.md", "content": "Point projet du 3 mars\nDécision : on décale.\n"}
     events = chat(client, "Résume ce document", attachments=[doc])
     steps = [e for e in events if e["type"] == "step"]
-    assert steps[-1]["tool"] == "read_file" and steps[-1]["arguments"] == {"path": "notes-r-union.md"}
-    assert "notes-r-union.md" in one(events, "answer")["content"]
+    assert steps[-1]["tool"] == "read_file" and steps[-1]["arguments"] == {"path": "notes-reunion.md"}
+    assert "notes-reunion.md" in one(events, "answer")["content"]
 
 
 def test_wake_scenario_reports_a_calm_status(client):
