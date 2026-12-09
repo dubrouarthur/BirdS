@@ -770,6 +770,9 @@ TOOL_TEXT.update(RECALL_TEXT)
 from birds.filejob_schemas import FILEJOB_TEXT  # noqa: E402  (file jobs on Bird's remote computer)
 
 TOOL_TEXT.update(FILEJOB_TEXT)
+from birds.console_schemas import CONSOLE_TEXT  # noqa: E402  (the console of Bird's remote computer)
+
+TOOL_TEXT.update(CONSOLE_TEXT)
 # --- end open data
 
 
@@ -852,6 +855,9 @@ def tools_info(s: Settings, backend) -> dict:
         elif name == "file_job":  # needs Bird Runner; then offered on the turns that hold a file
             on = bool(s.runner_url and s.runner_token) and getattr(backend, "kind", "") != "demo"
             state, key = ("on", "file_job") if on else ("off", "file_job_off")
+        elif name == "run_command":  # the console of Bird Runner, with run_python
+            on = bool(s.runner_url and s.runner_token) and getattr(backend, "kind", "") != "demo"
+            state, key = ("on", "run_command") if on else ("off", "run_command_off")
         label = search.get("label") or ""
         if key == "web_search" and not label.strip():
             key = "web_search_plain"

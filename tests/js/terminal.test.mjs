@@ -306,3 +306,14 @@ test("pictures: only real picture types, from the runner's bytes, as Blob addres
   assert.equal(imgs[0].getAttribute("alt"), "Image produite par le code : figure-1.png");
   assert.equal(text(all(el, ".term-cap")[0]), "figure-1.png");
 });
+
+test("a console command is shown as its own line after the prompt", () => {
+  const cmd = D.commandOf("run_command", { command: "  unzip -o a.zip && ls -la " });
+  assert.equal(cmd.line, "unzip -o a.zip && ls -la");
+  assert.equal(cmd.code, "");
+  assert.ok(D.isRunStep({ tool: "run_command", info: { runner: { remote: true } } }));
+  // a card read again from the conversation (no step): the command is the card's own
+  const [run] = D.sessionRuns({ steps: [] }, [{ type: "terminal", lang: "sh", code: "wc -l notes.txt", stdout: "2 notes.txt" }]);
+  assert.equal(run.cmd.line, "wc -l notes.txt");
+  assert.equal(run.cmd.code, "");
+});

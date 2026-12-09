@@ -173,7 +173,7 @@ function runNode({ card: w, cmd, step, folded }, n, many) {
   const err = stripAnsi(live ? step?.err : w.stderr);
   const files = (w.files || []).filter(Boolean);
   const pictures = (Array.isArray(w.images) ? w.images : []).map(picture).filter(Boolean);
-  const line = [cmd.bin, cmd.argv].filter(Boolean).join(" ");
+  const line = cmd.line || [cmd.bin, cmd.argv].filter(Boolean).join(" ");
   const copyCmd = cmd.bin === "python" ? cmd.code : line;
   return h(
     "li",

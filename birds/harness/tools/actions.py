@@ -315,21 +315,23 @@ def _runner_images(ctx, back: list[str]) -> list[dict]:
     return images
 
 
-def runner_run(ctx, code: str, title: str = "", timeout: float = 0.0) -> tuple[dict, list[str], str]:
+def runner_run(ctx, code: str, title: str = "", timeout: float = 0.0, kind: str = "python") -> tuple[dict, list[str], str]:  # fmt: skip
     """Run ``code`` on Bird Runner with the conversation's files at hand: (the runner's result, the files brought
     back as downloads, the text for the model). Leaves the « Exécution » card in the step's info. ``timeout``: a
-    vetted job's own limit (a LibreOffice conversion), never below the deployment's."""
+    vetted job's own limit (a LibreOffice conversion), never below the deployment's. ``kind`` "shell": a command
+    line of the console (run_command) instead of a Python program."""
     cfg = ctx.config
+    lang = "sh" if kind == "shell" else "python"
     session = runner.session_of(cfg, ctx)
     wall = max(float(cfg.python_wall_s), float(timeout or 0.0))
     try:
         sent = _runner_send(cfg, ctx, session)
-        got = runner.execute(cfg, code, timeout=wall, session=session,
+        got = runner.execute(cfg, code, kind=kind, timeout=wall, session=session,
                              on_output=getattr(ctx, "progress", None))  # the output while it runs, for the console
     except runner.RunnerError as e:
         raise ToolError(str(e)) from None
     if got.get("timed_out"):
-        ctx.step_info = {"runner": {"remote": True}, "widget": terminal_card(code, got, [])}  # what it printed until then
+        ctx.step_info = {"runner": {"remote": True}, "widget": terminal_card(code, got, [], lang)}  # what it printed until then
         raise ToolError(f"the code ran longer than {wall:g} s and was stopped")
     out = str(got.get("stdout") or "")[-4000:]
     if got.get("exit_code"):
@@ -337,7 +339,7 @@ def runner_run(ctx, code: str, title: str = "", timeout: float = 0.0) -> tuple[d
     listing = [f for f in got.get("files") or [] if isinstance(f, dict) and f.get("name")]
     files = [str(f["name"])[:80] for f in listing][:12]
     back = _runner_back(cfg, ctx, session, listing)
-    card = terminal_card(code, got, files)
+    card = terminal_card(code, got, files, lang)
     card["downloads"] = back
     card["images"] = _runner_images(ctx, back)
     if title:
@@ -403,6 +405,23 @@ def file_job(args: dict, ctx) -> str:
     return (text + "\nThe job is done: the files above are already under your answer. Answer in one or two sentences in "
             + ("English" if lang == "en" else "French") + " saying what was made (how many files or pages, the "
             "format); do not call read_file, do not list paths, do not describe the steps.")
+
+
+def run_command(args: dict, ctx) -> str:
+    """The ``run_command`` tool: one shell command in the console of Bird's remote computer, in the conversation's
+    working folder (same isolation, quotas and time limit as a program; nothing ever runs on the application's own
+    machine). The result is what the command printed, its exit code, and what it wrote."""
+    from birds.console_schemas import MAX_COMMAND
+
+    cfg = ctx.config
+    if not runner.configured(cfg):
+        raise ToolError("the console needs Bird's remote computer, which is not configured on this deployment")
+    command = str(args.get("command") or "").strip()
+    if not command:
+        raise ToolError('the command is empty: give one command line, e.g. {"command": "ls -la"}')
+    if len(command) > MAX_COMMAND:
+        raise ToolError(f"the command is longer than {MAX_COMMAND} characters: write a program with run_python instead")
+    return runner_run(ctx, command, kind="shell")[2]
 
 
 def run_python(args: dict, ctx) -> str:

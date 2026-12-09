@@ -270,6 +270,9 @@ const ICONS = {
     '<rect x="4.500" y="4" width="11" height="13" rx="1.500"/><path d="M7.500 2.500v3M12.500 2.500v3M7.500 11.500l1.800 1.800 3.500-3.600"/>',
   run_python:
     '<rect x="4.500" y="3" width="11" height="14" rx="1.500"/><path d="M7.500 6.500h5M7.500 10.500h.01M10 10.500h.01M12.500 10.500h.01M7.500 13.500h.01M10 13.500h.01M12.500 13.500h.01"/>',
+  // the console of Bird's remote computer: a prompt in a window
+  run_command:
+    '<rect x="3" y="4" width="14" height="12" rx="1.500"/><path d="M6.500 8.500l2.500 2-2.500 2M10.500 13h3"/>',
   // a vetted job on the conversation's files (Bird Runner): one page turned into another
   file_job:
     '<path d="M4.500 3.500h4l2 2v4h-6zM11.500 10.500h4v6h-6v-4z"/><path d="M12.500 4.500a3 3 0 0 1 3 3M14.300 6.300l1.200 1.200 1.200-1.200M7.500 15.500a3 3 0 0 1-3-3M5.700 13.700l-1.200-1.200-1.200 1.200"/>',

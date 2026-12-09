@@ -1473,6 +1473,8 @@ class Agent:
 
         if not _runner.configured(self.cfg) or getattr(self, "_job_names", None) == []:
             off.add("file_job")
+        if not _runner.configured(self.cfg) or "run_python" not in self.cfg.allowed_tools:
+            off.add("run_command")  # the console of the remote computer: never the application's own machine
         return (set(self.cfg.allowed_tools) - off) | set(getattr(self, "extras", None) or ())
 
     def _job_files(self, ctx: Context) -> list[str]:
@@ -2364,6 +2366,10 @@ class Agent:
                 return self._ask_user(run, ctx, messages, asked, t0)
             found, clock_words = plan.found(found), plan.clock_words(clock_words)
             routed = plan.routed(routed)
+            if "run_command" in self._allowed() and turnchecks.console_wanted(req):
+                # « dézippe cette archive et montre-moi ce qu'elle contient », « lance `wc -l` sur ce fichier »: the
+                # console of Bird's remote computer is offered (never called by the harness: the model decides)
+                found = [*found, intents.Intent("run_command", None)]
             if plan.active and getattr(self, "_recall", None) is not None and not attached and not any(i.args for i in found):
                 # the personal recall's safety net until the router is fine-tuned on it (docs/PERSONALIZATION.md:
                 # router alone 0.59 on its cases): the router chose no module and the words clearly ask for the
@@ -2744,7 +2750,7 @@ class Agent:
             # a chart or an office file answers does not get run_python on top, unless the person's own words ask
             # for Python. A file manipulation the turn also asks (« fais le document et exporte-le en PDF ») keeps
             # its file job: there the computer IS the right tool
-            withdrawn |= {"run_python"} if any(i.tool == "file_job" for i in found) else {"run_python", "file_job"}
+            withdrawn |= {"run_python", "run_command"} | (set() if any(i.tool == "file_job" for i in found) else {"file_job"})
         self._plan_event(tplan, run, ctx, "", offered_names=self._offered(withdrawn))
 
         while True:
@@ -3577,6 +3583,11 @@ class Agent:
                     hooks.on_step_end(len(run.steps) - 1, step)
                 messages.append({"role": "tool", "content": result})
                 self._remember(step, result, run, memory, repair.canonical(c["name"], c["arguments"]))
+                if step.tool == "run_python" and step.decision != "rejected" and "run_command" in self._allowed():
+                    # Bird ran a program on its remote computer: it may go on working there in the console (look at
+                    # what was written, check a result, fix and run again) for the rest of the turn
+                    withdrawn.discard("run_command")
+                    routed.discard("run_command")
                 if web_after_empty_card(step, ctx, self._allowed()):
                     # « qui est Arthur Dubrou » (live 02/12/2026): no encyclopedia entry, and the routing had set the
                     # web aside; the search is offered again for the next generation (else the model wrote « je n'ai

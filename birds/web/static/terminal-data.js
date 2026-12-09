@@ -5,7 +5,7 @@
 // output is the runner's.
 
 /** The tools that run on Bird Runner, and the word shown after the prompt. */
-export const RUN_BIN = { run_python: "python", file_job: "bird-job" };
+export const RUN_BIN = { run_python: "python", file_job: "bird-job", run_command: "sh" };
 
 export const LIVE_KEEP = 6000; // characters of a running program's output kept in the page (its end)
 
@@ -41,9 +41,11 @@ const word = (v) => {
 };
 
 /** What Bird launched, as a console would show it: {bin, argv, code}. A file job is its name and its settings
- *  (« bird-job pdf_to_images --format jpg »); Python is the program itself. */
+ *  (« bird-job pdf_to_images --format jpg »); Python is the program itself; a console command is its line. */
 export function commandOf(tool, args) {
   const a = args && typeof args === "object" ? args : {};
+  // a console command is its own line after the prompt, exactly as Bird typed it
+  if (tool === "run_command") return { bin: RUN_BIN.run_command, argv: "", code: "", line: String(a.command ?? "").trim() };
   if (tool !== "file_job") return { bin: RUN_BIN.run_python, argv: "", code: String(a.code ?? "") };
   const params = a.params && typeof a.params === "object" && !Array.isArray(a.params)
     ? a.params
@@ -100,9 +102,14 @@ export function sessionRuns(turn, cards) {
   if (list.every(numbered)) list = [...list].sort((a, b) => a.step - b.step);
   return list.map((card) => {
     const step = numbered(card) ? stepOf(turn, card.step) : null;
-    const cmd = step && isRunStep(step) ? commandOf(step.tool, step.arguments) : commandOf("run_python", { code: card.code });
+    const cmd =
+      step && isRunStep(step)
+        ? commandOf(step.tool, step.arguments)
+        : card.lang === "sh"
+          ? commandOf("run_command", { command: card.code })
+          : commandOf("run_python", { code: card.code });
     // the program a file job ran is the harness's own: kept, folded, under the job's command
-    if (!cmd.code && card.code) cmd.code = String(card.code);
+    if (!cmd.code && card.code && cmd.bin !== RUN_BIN.run_command) cmd.code = String(card.code);
     return { card, cmd, step: step || null, folded: cmd.bin !== RUN_BIN.run_python };
   });
 }

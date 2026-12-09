@@ -439,7 +439,7 @@ def live_info(tool: str, arguments: dict | None) -> dict | None:
     return {"first_party": 1} if about.match(str((arguments or {}).get("name") or "")) else None
 
 
-RUNNER_TOOLS = ("run_python", "file_job")  # the tools that run on Bird's remote computer when one is configured
+RUNNER_TOOLS = ("run_python", "file_job", "run_command")  # the tools that run on Bird's remote computer when one is configured
 STEP_OUTPUT_CHARS = 48_000  # of one run's output sent to the page while it runs (its card then carries the end)
 
 
