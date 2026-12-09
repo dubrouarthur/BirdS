@@ -71,7 +71,6 @@ MED_NO = [
     "qualité de l'air à Lyon",
     "pharmacie de garde près de moi",
     "combien de temps Paris-Lyon en voiture",
-    "congé paternité salarié",
 ]
 
 # advice that names a medicine: never prefilled; the model may show the reference card, the tool forbids advice

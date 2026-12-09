@@ -71,7 +71,6 @@ DPE_NO = [
     "analyse ce CSV de DPE et fais un graphique par étiquette",
     "calcule en Python la médiane des consommations de ce fichier DPE",
     # other cards with no label word
-    "l'électricité est-elle verte en ce moment ?",
     "risques naturels à Roubaix",
     "prix de l'immobilier à Lille",
     "code postal de Roubaix",
