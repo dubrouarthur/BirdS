@@ -160,3 +160,13 @@ def test_the_tool_text_says_when_it_is_on():
     got = state(on, live)
     assert got["state"] == "on" and "console" in got["fr"] and "console" in got["en"]
     assert state(Settings(), live)["state"] == "off" and "Désactivé" in state(Settings(), live)["fr"]
+
+
+def test_console_commands_do_not_use_the_turn_s_actions_up(service, tmp_path):  # noqa: F811
+    url, _ = service
+    cfg = cfg_for(url, tmp_path, cache_salt="console-6", max_side_effects=2, max_console_commands=3, max_steps=10)
+    a = agent(cfg, [*(call(f"echo {i}") for i in range(6)), "Voilà."])
+    run = a.run("dans ta console, lance six commandes echo")
+    done = [s.decision for s in run.steps if s.tool == "run_command"]
+    # three free commands, then two counted like any action, then the cap
+    assert done[:5] == ["allow"] * 5 and done[5] == "denied_cap"

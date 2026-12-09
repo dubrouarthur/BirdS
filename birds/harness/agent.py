@@ -3587,7 +3587,11 @@ class Agent:
                     paused = True
                     break
                 queue.pop(0)
-                side_effects += step.decision in ("allow", "confirmed") and (
+                # a command of the console is a small step of one piece of work: the first ones are not counted as
+                # actions (Config.max_console_commands), so Bird can look, act and check without using the turn up
+                free = step.tool == "run_command" and \
+                    sum(st.tool == "run_command" for st in run.steps) < getattr(cfg, "max_console_commands", 0)
+                side_effects += step.decision in ("allow", "confirmed") and not free and (
                     step.tool in guard.SIDE_EFFECT_TOOLS or (step.tool in self.extras and not self.extras[step.tool].read_only))
                 ok += step.decision != "rejected"
                 if budget < 200 and step.tool in READ_TOOLS and step.decision != "rejected":

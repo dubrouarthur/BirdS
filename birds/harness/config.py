@@ -46,6 +46,9 @@ class Config:
     # a canvas edit that needs several steps: « Auto » reasons at least at this level (canvas_web.reasoning_floor)
     reflexion_floor: str | None = None
     max_side_effects: int = 5  # draft_email / make_* / run_python calls per run
+    # commands of the console (run_command) that do not count against max_side_effects: working there is a chain of
+    # small steps (look, act, check); past this number each command counts like any other action
+    max_console_commands: int = 12
     # after a page that looked like it gave orders: False asks only for a draft addressed to someone the user never
     # named (guard.needs_approval); True asks before every deck, document, sheet and draft (the stricter old rule)
     confirm_deliverables: bool = False

@@ -261,7 +261,8 @@ qu'un programme a produit puis continuer.
   répond (règle ci-dessus). Un tour ordinaire garde le bloc d'outils entraîné tel quel.
 - **Ce que la personne voit** : la console de Bird, une ligne `$ commande` par action, la sortie qui arrive en direct,
   l'état (terminé, erreur, temps dépassé) et les fichiers que CETTE commande a écrits, offerts en téléchargement.
-- **Garde-fous** : compté comme `run_python` dans la limite des actions du tour (5 au total, `max_side_effects`), soumis à accord après une page qui
+- **Garde-fous** : les 12 premières commandes d'un tour ne comptent pas dans la limite des actions (`max_console_commands`), les
+  suivantes comptent comme `run_python` (5 actions au total, `max_side_effects`), soumis à accord après une page qui
   donnait des ordres (`guard.needs_approval`), sortie traitée comme contenu externe.
 - **Mesure** : indice au banc des déclenchements (famille `console`, 18 oui / 20 non, `scripts/bench_console.py`) ;
   tours complets contre un vrai Runner local avec un modèle simulé (`tests/test_console.py`). Reste à faire : exemples
