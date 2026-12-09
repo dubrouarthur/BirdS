@@ -74,6 +74,12 @@ KINDS: dict[str, Kind] = {
     "water": Kind(DAY, 0, "Qualité de l'eau", "Tap water", "Hub'Eau (ARS)"),
     # RTE publishes a point every quarter of an hour: never fresher than that, so a freshness ask changes nothing
     "energy": Kind(15 * MIN, None, "Mix électrique", "Electricity mix", "RTE éCO2mix (ODRÉ)"),
+    # the air (Open-Meteo): hourly values of a forecast refreshed a few times a day, never fresher than the hour
+    "air": Kind(HOUR, None, "Qualité de l'air et pollens", "Air quality and pollens", "Open-Meteo (CAMS)",
+                "Open-Meteo : données CC BY 4.0, source citée sur la fiche"),
+    # known risks (Géorisques): a register that moves slowly; its answers say « no-store », so none is kept today
+    "risks": Kind(DAY, None, "Risques naturels et technologiques", "Natural and technological risks", "Géorisques",
+                  "Géorisques : réponses marquées no-store, jamais gardées"),
     "fx": Kind("ecb", None, "Taux de change", "Exchange rates", "BCE",
                "BCE : gardés jusqu'à la publication suivante (16 h 05, jours TARGET)"),
     "routes": Kind(DAY, None, "Itinéraires", "Routes", "IGN Géoplateforme"),
@@ -102,6 +108,8 @@ EN = {
     "holidays": ("calendrier.api.gouv.fr, Nager.Date, French Ministry of Education", ""),
     "water": ("Hub'Eau (regional health agencies)", ""),
     "energy": ("RTE éCO2mix (ODRÉ)", ""),
+    "air": ("Open-Meteo (CAMS)", "Open-Meteo: CC BY 4.0 data, the source is credited on the card"),
+    "risks": ("Géorisques", "Géorisques: answers marked no-store, never kept"),
     "fx": ("ECB", "ECB: kept until the next publication (16:05, TARGET days)"),
     "routes": ("IGN Géoplateforme", ""),
     "tenders": ("BOAMP", ""),
@@ -127,6 +135,8 @@ HOST_KIND = {
     "calendrier.api.gouv.fr": "holidays", "date.nager.at": "holidays", "data.education.gouv.fr": "holidays",
     "hubeau.eaufrance.fr": "water",
     "odre.opendatasoft.com": "energy",
+    "air-quality-api.open-meteo.com": "air",
+    "georisques.gouv.fr": "risks",
     "www.ecb.europa.eu": "fx", "data-api.ecb.europa.eu": "fx",
     "boamp-datadila.opendatasoft.com": "tenders",
     "api.twelvedata.com": "quotes", "api.coingecko.com": "quotes",

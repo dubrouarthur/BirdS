@@ -67,7 +67,10 @@ def test_catalogue_is_small_static_and_lists_only_available_modules():
         # catalogue in production while its index is absent, so the served prompt there is unchanged)
         # 6 145 (FR) / 6 003 (EN) with the recipes (find_recipe, 07/12/2026: +183 characters FR / +188 EN, about +50
         # tokens ESTIMATED, no tokenizer here: re-measure with the real tokenizer and tighten)
-        assert len(t) < 6200
+        # 6 464 (FR) / 6 312 (EN) with the air and the known risks (air_quality, natural_risks, 09/12/2026: +319
+        # characters FR / +309 EN for two modules, about +85 tokens ESTIMATED, no tokenizer here: re-measure with the
+        # real tokenizer and tighten)
+        assert len(t) < 6500
         for m in catalog.MODULES:
             assert (f"- {m.name}(" in t) == m.available
     assert "data_analysis(" in catalog.text("fr", R.available_names(Config(workspace=Path("."), allow_python=True)))

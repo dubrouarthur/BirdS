@@ -29,6 +29,7 @@ from birds.web.widgets import event_widget  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bench_about  # noqa: E402  (Bird's own facts: who made Bird, Bird AI, Arthur Dubrou, press contact)
+import bench_air  # noqa: E402  (air quality and pollens at a place: Open-Meteo, CAMS)
 import bench_brief  # noqa: E402  (the morning brief: the day's card, never a brief to write)
 import bench_canvas_edit_pass  # noqa: E402  (✦ on a block, moves, typed undo, layout words: review 02/12/2026)
 import bench_canvas_followups  # noqa: E402  (follow-ups on an open page, document or deck; 8-turn replay)
@@ -57,6 +58,7 @@ import bench_person  # noqa: E402  (person lookups: never another name's card, p
 import bench_plot  # noqa: E402  (the scientific grapher: functions, parametric and polar curves)
 import bench_recall  # noqa: E402  (the personal recall: past exchanges, deliverables, notes)
 import bench_recipes  # noqa: E402  (recipes: the schema.org/Recipe of a web page as a card; never « recette fiscale »)
+import bench_risks  # noqa: E402  (known natural and technological risks of a French place: Géorisques)
 import bench_route  # noqa: E402  (road routes: travel time and distance, IGN Géoplateforme)
 import bench_slide_numbers  # noqa: E402  (numbered edits: the cover is slide 1, as shown)
 import bench_spelling  # noqa: E402  (near typos of a name, citation tokens; owner report 04/12/2026)
@@ -1812,6 +1814,34 @@ def recipes_cross_no() -> list[str]:
     return out
 
 
+def air_cross_no() -> list[str]:
+    """Every "no" and every ask of the other families (a forecast, tap water, a route, a recipe, known risks…):
+    never the air card."""
+    out = [q for q in recipes_cross_no() if q not in bench_air.OTHER_FAMILIES_YES]
+    seen = set(out)
+    extra = [q if isinstance(q, str) else q[0] for q in bench_recipes.RECIPE_YES + bench_recipes.RECIPE_NO
+             + bench_risks.RISKS_YES + bench_risks.RISKS_NO]  # fmt: skip
+    for q in extra:
+        if isinstance(q, str) and q not in seen and q not in bench_air.OTHER_FAMILIES_YES:
+            seen.add(q)
+            out.append(q)
+    return out
+
+
+def risks_cross_no() -> list[str]:
+    """Every "no" and every ask of the other families (a forecast, tap water, a route, a recipe, the air…): never
+    the risks card."""
+    out = [q for q in recipes_cross_no() if q not in bench_risks.OTHER_FAMILIES_YES]
+    seen = set(out)
+    extra = [q if isinstance(q, str) else q[0] for q in bench_recipes.RECIPE_YES + bench_recipes.RECIPE_NO
+             + bench_air.AIR_YES + bench_air.AIR_NO]  # fmt: skip
+    for q in extra:
+        if isinstance(q, str) and q not in seen and q not in bench_risks.OTHER_FAMILIES_YES:
+            seen.add(q)
+            out.append(q)
+    return out
+
+
 DRAW_ASKS = {q for q, _ in bench_draw.DRAW_YES}  # a drawing asked in another family's "no" (« dessine-moi un mouton »)
 
 
@@ -2184,6 +2214,19 @@ if __name__ == "__main__":
              if q not in bench_water.OTHER_FAMILIES_YES],
             bench_water.touched,
         ),
+        # the air and the pollens at a place (scripts/bench_air.py, 09/12/2026): never the air indoors, an
+        # airline, another pollution, a treatment, a ranking, a lesson
+        ("air", bench_air.AIR_YES, bench_air.AIR_NO, bench_air.started, bench_air.touched),
+        # the router's veto keeps the look-alikes away even when the model picks the air tool
+        ("air_veto", bench_air.AIR_YES + bench_air.AIR_ROUTER_YES, bench_air.AIR_NO, bench_air.not_vetoed,
+         lambda q: not bench_air.vetoed(q)),
+        ("air_cross", [], air_cross_no(), bench_air.touched),
+        # known natural and technological risks of a French place (scripts/bench_risks.py, 09/12/2026): never the
+        # other « risques », the news or a live alert, insurance, another country, a lesson
+        ("risks", bench_risks.RISKS_YES, bench_risks.RISKS_NO, bench_risks.started, bench_risks.touched),
+        ("risks_veto", bench_risks.RISKS_YES + bench_risks.RISKS_ROUTER_YES, bench_risks.RISKS_NO,
+         bench_risks.not_vetoed, lambda q: not bench_risks.vetoed(q)),
+        ("risks_cross", [], risks_cross_no(), bench_risks.touched),
         # « Vos droits et démarches » (scripts/bench_demarches.py): the official fiche of a procedure in France
         ("demarches", bench_demarches.DEMARCHE_YES, bench_demarches.DEMARCHE_NO, bench_demarches.started,
          bench_demarches.touched),

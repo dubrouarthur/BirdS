@@ -644,6 +644,30 @@ def g_water(rng, lang):
     return Ask(lang, tpl.format(c=c), [("water_quality", {"commune": c})], tid)
 
 
+def g_air(rng, lang):
+    """The air and the pollens at a place (air_quality): a town, in France or abroad."""
+    c = rng.choice(B.TOWNS_FR if lang == "fr" else B.TOWNS_EN)
+    tpls = [("aq1", "quelle qualité de l'air à {c} en ce moment ?"), ("aq2", "pollution de l'air à {c} demain"),
+            ("aq3", "y a-t-il des pollens à {c} cette semaine ?"), ("aq4", "indice de qualité de l'air à {c}"),
+            ("aq5", "particules fines à {c} aujourd'hui")] if lang == "fr" else \
+        [("aqe1", "air quality in {c} right now"), ("aqe2", "pollen forecast for {c}"),
+         ("aqe3", "is the air polluted in {c} today?")]  # fmt: skip
+    tid, tpl = _pick(rng, tpls)
+    return Ask(lang, tpl.format(c=c), [("air_quality", {"place": c})], tid)
+
+
+def g_risks(rng, lang):
+    """Known natural and technological risks of a French commune (natural_risks, Géorisques)."""
+    c = rng.choice(B.COMMUNES)
+    tpls = [("rk1", "quels risques naturels à {c} ?"), ("rk2", "risque d'inondation à {c}"),
+            ("rk3", "{c} est-elle en zone sismique ?"), ("rk4", "risques naturels et technologiques à {c}"),
+            ("rk5", "radon et argiles à {c}")] if lang == "fr" else \
+        [("rke1", "natural risks in {c}"), ("rke2", "flood risk in {c}"),
+         ("rke3", "is {c} in an earthquake zone?")]  # fmt: skip
+    tid, tpl = _pick(rng, tpls)
+    return Ask(lang, tpl.format(c=c), [("natural_risks", {"place": c})], tid)
+
+
 def g_energy(rng, lang):
     """The electricity mix now (energy_now): the grid's carbon now, or a heavy use to place in the greener hours."""
     fr = lang == "fr"
@@ -942,6 +966,7 @@ GENERATORS = {
     "convert_currency": g_fx, "work_calendar": g_calendar, "lookup_entity": g_entity, "get_statistics": g_stats,
     "find_tenders": g_tenders, "find_papers": g_papers, "find_commune": g_commune, "get_quote": g_quote,
     "plot_function": g_plot, "check_identifier": g_identifier, "water_quality": g_water, "get_brief": g_brief,
+    "air_quality": g_air, "natural_risks": g_risks,
     "energy_now": g_energy,
     "find_demarche": g_demarche, "find_recipe": g_recipe,
     "about_bird": g_about, "draw_scene": g_draw, "make_chart": g_chart, "make_sheet": g_sheet,
@@ -949,7 +974,7 @@ GENERATORS = {
     "open_deliverable": g_open_deliverable, "memory_lookup": g_memory_lookup, "memory_forget": g_memory_forget,
 }  # fmt: skip
 # per-tool share of PER_TOOL: the many-phrasing tools get more; the small closed sets less (their unique texts run out)
-TOOL_WEIGHT = {"about_bird": 0.25, "memory_lookup": 0.3, "get_brief": 0.6, "water_quality": 0.8, "energy_now": 0.5, "find_commune": 0.9,
+TOOL_WEIGHT = {"about_bird": 0.25, "memory_lookup": 0.3, "get_brief": 0.6, "water_quality": 0.8, "air_quality": 0.8, "natural_risks": 0.8, "energy_now": 0.5, "find_commune": 0.9,
                "find_demarche": 0.8, "find_recipe": 0.8,
                "memory_forget": 0.6, "open_deliverable": 0.7, "read_page": 0.8, "lookup_entity": 0.9}  # fmt: skip
 
@@ -972,6 +997,9 @@ TOOL_WHAT = {
     "plot_function": ("le tracé d'une fonction", "the plot of a function"),
     "check_identifier": ("la vérification d'un identifiant", "checking an identifier"),
     "water_quality": ("la qualité de l'eau du robinet", "tap water quality"),
+    "air_quality": ("la qualité de l'air et les pollens d'un lieu", "the air quality and pollens of a place"),
+    "natural_risks": ("les risques naturels et technologiques connus d'un lieu en France",
+                      "the known natural and technological risks of a place in France"),
     "energy_now": ("le mix électrique français en ce moment", "the French electricity mix right now"),
     "find_demarche": ("la fiche officielle d'une démarche administrative", "the official fiche of a procedure"),
     "find_recipe": ("la recette d'un plat, lue sur une page web", "the recipe of a dish, read from a web page"),

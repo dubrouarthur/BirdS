@@ -120,6 +120,16 @@ def ground(call, text: str, context: str) -> str:
         c = str(a.get("commune", ""))
         # « eau potable à st malo » → « Saint-Malo »: the name the user wrote, or the one the parser reads there
         return "" if _grounded(c, src) or fold_eq(c, commune_in(src)) else "commune not in the user's words"
+    if call.tool == "air_quality":  # the place in the user's words (air_intents.py)
+        from birds.harness.air_intents import place_in as air_place
+
+        p = str(a.get("place", ""))
+        return "" if _grounded(p, src) or fold_eq(p, air_place(src)) else "place not in the user's words"
+    if call.tool == "natural_risks":  # the address or the commune in the user's words (risks_intents.py)
+        from birds.harness.risks_intents import place_in as risks_place
+
+        p = str(a.get("place", ""))
+        return "" if _grounded(p, src) or fold_eq(p, risks_place(src)) else "place not in the user's words"
     if call.tool == "find_demarche":  # the need in the user's words (demarches_intents.py)
         from birds.harness.demarches_intents import grounded as demarche_grounded
 
@@ -383,6 +393,14 @@ def veto_reason(call, text: str) -> str:
         from birds.harness.water_intents import veto as water_veto
 
         return water_veto(t)
+    if call.tool == "air_quality":  # indoor air, other pollutions, treatments, rankings, writing (air_intents.py)
+        from birds.harness.air_intents import veto as air_veto
+
+        return air_veto(t)
+    if call.tool == "natural_risks":  # other risks, the news, insurance, abroad, writing (risks_intents.py)
+        from birds.harness.risks_intents import veto as risks_veto
+
+        return risks_veto(t)
     if call.tool == "energy_now":  # the grid's mix now (energy_intents.py): colours, Bird's footprint, prices, abroad
         from birds.harness.energy_intents import veto as energy_veto
 

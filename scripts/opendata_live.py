@@ -43,6 +43,11 @@ CASES = [
     ("data.education.gouv.fr", "work_calendar", {"period": "2027-02", "school": "B"}, "fr"),
     # tap water (water.py): record with --record birds/web/demo_data/water.json, the demo loads it as is
     ("Hub'Eau (eau potable)", "water_quality", {"commune": "Roubaix"}, "fr"),
+    # the air and the pollens (air.py): record with --record birds/web/demo_data/air.json
+    ("Open-Meteo (qualité de l'air, CAMS)", "air_quality", {"place": "Lille"}, "fr"),
+    # known risks of a commune, then of an address (risks.py): --record birds/web/demo_data/risks.json
+    ("Géorisques (commune)", "natural_risks", {"place": "Roubaix"}, "fr"),
+    ("Géorisques (adresse)", "natural_risks", {"place": "20 avenue de Ségur 75007 Paris"}, "fr"),
     # the electricity mix now (energy.py): record with --record birds/web/demo_data/energy.json
     ("RTE éCO2mix (ODRÉ)", "energy_now", {"when": "tonight"}, "fr"),
 ]
@@ -136,6 +141,14 @@ def _summary(tool: str, ctx) -> str:
         s, y = w.get("sample") or {}, w.get("year") or {}
         return (f"{s.get('date')} {s.get('verdict')}, {len(s.get('params') or [])} key results, "
                 f"{y.get('samples')} samples in 12 months, {(w.get('networks') or {}).get('count')} network(s)")
+    if tool == "air_quality":
+        n = w.get("now") or {}
+        return (f"{w.get('at')} index {n.get('aqi')} {n.get('band')} (lead {n.get('lead')}), "
+                f"{len(w.get('days') or [])} days, pollens {'covered' if (w.get('pollen') or {}).get('covered') else 'not covered'}")
+    if tool == "natural_risks":
+        c = w.get("counts") or {}
+        return (f"mode {w.get('mode')}, {len(w.get('risks') or [])} risks listed ({c.get('here')} at the address, "
+                f"{c.get('commune')} in the commune), report {'yes' if w.get('report') else 'no'}")
     if tool == "energy_now":
         n, s = w.get("now") or {}, w.get("slot") or {}
         return (f"{n.get('at')} {n.get('co2')} g/kWh {n.get('verdict')} (lag {n.get('lag_min')} min), "

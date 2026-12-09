@@ -163,6 +163,31 @@ OPENDATA_SCHEMAS.append(
         ["commune"],
     )
 )  # fmt: skip
+# the air and the pollens (birds/harness/tools/opendata/air.py): Open-Meteo Air Quality API, CAMS forecasts
+OPENDATA_SCHEMAS.append(
+    _fn(
+        "air_quality",
+        "The outdoor air quality and the pollens at a place, now and for the next four days (Open-Meteo, CAMS / "
+        "Copernicus forecasts): the European Air Quality Index and its band, PM2.5, PM10, NO2, ozone, and six "
+        "pollens (Europe only). A modelled landmark: never medical advice, never indoor air.",
+        {"place": {**_S, "description": "A town or place, e.g. Lyon, Berlin."}},
+        ["place"],
+    )
+)  # fmt: skip
+# known risks of a place (birds/harness/tools/opendata/risks.py): Géorisques' report « risques près de chez moi »
+OPENDATA_SCHEMAS.append(
+    _fn(
+        "natural_risks",
+        "The natural and technological risks known at a French address or in a French commune (Géorisques, "
+        "Ministry for the Ecological Transition / BRGM): flood, groundwater, earthquake zone, clay shrink-swell, "
+        "ground movement, radon, avalanche, wildfire, industrial sites, polluted soils…, each with its official "
+        "status, and the link to the full report. Information only, not the regulatory risk statement; France "
+        "only; never live alerts or news.",
+        {"place": {**_S, "description": "A French address or commune, e.g. 20 avenue de Ségur 75007 Paris, "
+                   "Roubaix."}},
+        ["place"],
+    )
+)  # fmt: skip
 # the morning brief (birds/harness/tools/opendata/brief.py): weather, sun, the day, headlines, markets in one card
 OPENDATA_SCHEMAS.append(
     _fn(
@@ -269,6 +294,8 @@ OPENDATA_EXAMPLES = {
     "check_identifier": '{"value": "FR76 3000 6000 0112 3456 7890 189", "kind": "iban"}',
     "water_quality": '{"commune": "Lille"}',
     "energy_now": '{"when": "tonight"}',
+    "air_quality": '{"place": "Lyon"}',
+    "natural_risks": '{"place": "20 avenue de Ségur 75007 Paris"}',
     "find_demarche": '{"query": "congé paternité salarié"}',
     "get_brief": '{"day": "today", "place": "Lyon"}',
     "about_bird": '{"about": "founder"}',
@@ -300,6 +327,14 @@ OPENDATA_TEXT["water_quality"] = (
 OPENDATA_TEXT["energy_now"] = (
     "Électricité en France maintenant : intensité carbone, mix par source et prochain créneau plus vert (RTE éCO2mix)",
     "French electricity right now: carbon intensity, mix by source and the next greener slot (RTE éCO2mix)",
+)
+OPENDATA_TEXT["air_quality"] = (
+    "Qualité de l'air et pollens d'un lieu, maintenant et sur 4 jours : indice européen (Open-Meteo, CAMS)",
+    "Air quality and pollens at a place, now and over 4 days: European index (Open-Meteo, CAMS)",
+)
+OPENDATA_TEXT["natural_risks"] = (
+    "Risques naturels et technologiques d'une adresse ou d'une commune française (Géorisques)",
+    "Natural and technological risks of a French address or commune (Géorisques)",
 )
 OPENDATA_TEXT["find_demarche"] = (
     "Vos droits et démarches : la fiche officielle de Service-Public.gouv.fr (DILA), ses étapes, cerfa et délais",

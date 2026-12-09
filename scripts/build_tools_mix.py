@@ -57,7 +57,7 @@ NOW = datetime(2026, 11, 23, 10, 0, tzinfo=ZoneInfo("Europe/Paris"))
 NATIVE = {"get_weather", "find_places", "find_company", "convert_currency", "work_calendar", "lookup_entity",
           "get_statistics", "find_tenders", "find_papers", "find_commune", "get_quote", "plot_function",
           "route_travel", "check_identifier", "water_quality", "get_brief", "about_bird", "draw_scene",
-          "energy_now", "find_demarche", "find_recipe"}
+          "energy_now", "find_demarche", "find_recipe", "air_quality", "natural_risks"}
 
 # ---------------------------------------------------------------- slot lists
 TOWNS_FR = [
@@ -1524,7 +1524,7 @@ WA_EN = [("wae1", "can I drink the tap water in {t}?"), ("wae2", "drinking water
 WA_NEG = [("wan1", "explique comment l'eau potable est traitée"), ("wan2", "rédige une affiche sur l'eau du robinet"),
           ("wan3", "qualité de l'eau de baignade à Biarritz"), ("wan4", "eau minérale ou eau du robinet, laquelle est "
           "la meilleure ?"), ("wan5", "notre facture d'eau a doublé"), ("wan6", "l'eau de mon puits est-elle potable ?"),
-          ("wane1", "what is the best water filter for tap water?"), ("wane2", "air quality in Lyon")]  # fmt: skip
+          ("wane1", "what is the best water filter for tap water?"), ("wane2", "sea water temperature in Biarritz")]  # fmt: skip
 
 
 def water(rng):
@@ -1537,6 +1537,60 @@ def water(rng):
             yield tid, "en", tpl.format(t=t), None, _lab([m], native=m)
     for tid, t in WA_NEG:
         yield tid, "en" if tid.startswith("wane") else "fr", t, None, _lab([], web=False)
+
+
+# ---------------------------------------------------------------- the air and the pollens (family "air")
+# templates worded apart from scripts/bench_air.py (the evaluation set); the towns are the slot lists'. The
+# negatives are the look-alikes: indoor air, an airline, another pollution, a treatment, a ranking, a lesson
+AQ_FR = [("aq1", "comment est l'air à {t} aujourd'hui ?"), ("aq2", "indice de qualité de l'air pour {t}"),
+         ("aq3", "niveau de pollution de l'air à {t} demain"), ("aq4", "y a-t-il beaucoup de pollens à {t} ?"),
+         ("aq5", "épisode de pollution à {t} ?"), ("aq6", "PM2,5 à {t} en ce moment"),
+         ("aq7", "pollens de graminées à {t} ces jours-ci")]  # fmt: skip
+AQ_EN = [("aqe1", "how is the air quality in {t} today?"), ("aqe2", "pollen levels in {t} this week"),
+         ("aqe3", "air pollution forecast for {t}")]  # fmt: skip
+AQ_NEG = [("aqn1", "explique comment se forme l'ozone"), ("aqn2", "rédige une affiche sur la pollution de l'air"),
+          ("aqn3", "quel purificateur d'air pour une chambre ?"), ("aqn4", "quel antihistaminique contre le pollen ?"),
+          ("aqn5", "classement des villes les plus polluées d'Europe"), ("aqn6", "vol Air France pour Nice"),
+          ("aqne1", "what are fine particles?"), ("aqne2", "best indoor air quality sensor")]  # fmt: skip
+
+
+def air(rng):
+    for t in TOWNS_FR:
+        tid, tpl = rng.choice(AQ_FR)
+        m = _m("air_quality", place=t)
+        yield tid, "fr", tpl.format(t=t), None, _lab([m], native=m)
+        if rng.random() < 0.4:
+            tid, tpl = rng.choice(AQ_EN)
+            yield tid, "en", tpl.format(t=t), None, _lab([m], native=m)
+    for tid, t in AQ_NEG:
+        yield tid, "en" if tid.startswith("aqne") else "fr", t, None, _lab([], web=False)
+
+
+# ---------------------------------------------------------------- known risks of a French place (family "risks")
+# templates worded apart from scripts/bench_risks.py (the evaluation set). The negatives are the look-alikes: the
+# other « risques », the news, insurance, another country, a lesson
+RK_FR = [("rk1", "à quels risques naturels {t} est-elle exposée ?"), ("rk2", "risque inondation sur la commune de {t}"),
+         ("rk3", "zone de sismicité à {t}"), ("rk4", "{t} est-elle en zone inondable ?"),
+         ("rk5", "potentiel radon à {t}"), ("rk6", "risques technologiques à {t}"),
+         ("rk7", "argiles gonflantes à {t} ?")]  # fmt: skip
+RK_EN = [("rke1", "natural hazards in {t}"), ("rke2", "flood risk for {t}"), ("rke3", "seismic risk in {t}")]
+RK_NEG = [("rkn1", "explique ce qu'est un plan de prévention des risques"), ("rkn2", "rédige une note sur le risque "
+          "sismique"), ("rkn3", "risque de taux sur un prêt immobilier"), ("rkn4", "le séisme de ce matin a fait des "
+          "dégâts ?"), ("rkn5", "mon assurance habitation couvre-t-elle les inondations ?"),
+          ("rkn6", "risque sismique au Japon"), ("rkne1", "what causes landslides?"),
+          ("rkne2", "project risk register template")]  # fmt: skip
+
+
+def risks(rng):
+    for t in TOWNS_FR:
+        tid, tpl = rng.choice(RK_FR)
+        m = _m("natural_risks", place=t)
+        yield tid, "fr", tpl.format(t=t), None, _lab([m], native=m)
+        if rng.random() < 0.4:
+            tid, tpl = rng.choice(RK_EN)
+            yield tid, "en", tpl.format(t=t), None, _lab([m], native=m)
+    for tid, t in RK_NEG:
+        yield tid, "en" if tid.startswith("rkne") else "fr", t, None, _lab([], web=False)
 
 
 # ---------------------------------------------------------------- the electricity mix now (family "energy")
@@ -2150,6 +2204,8 @@ FAMILIES = (
     routes,
     identifiers,
     water,
+    air,
+    risks,
     energy,
     demarches,
     recipes,
@@ -2214,7 +2270,7 @@ def check(text: str, history, label: dict) -> bool:
         if m["tool"] == "event" and when.event_ask(text, NOW, detect_lang(text)) is None:
             return False
         if catalog.BY_NAME[m["tool"]].family in ("opendata", "finance", "plot", "identifier", "water", "brief", "about", "draw",
-                                                    "energy", "demarches", "recipes") and R.veto_reason(R.Call(m["tool"], args),
+                                                    "energy", "demarches", "recipes", "air", "risks") and R.veto_reason(R.Call(m["tool"], args),
                                                                                         text):  # fmt: skip
             return False  # a label the harness would refuse is never taught
     return True
@@ -2254,7 +2310,7 @@ def native_record(text, lang, history, label, rid: str) -> dict | None:
 FAMILY_SHARE = {"weather": 0.09, "places": 0.10, "places_nocentre": 0.01, "company": 0.05, "fx": 0.08, "clock_items": 0.07, "events": 0.05,
                 "charts": 0.04, "images": 0.04, "office": 0.06, "followups": 0.06, "cards": 0.05,
                 "opendata": 0.09, "finance": 0.05, "plot": 0.04, "routes": 0.05,
-                "identifiers": 0.04, "water": 0.03, "energy": 0.02, "demarches": 0.03, "recipes": 0.03, "briefs": 0.03, "about": 0.01, "draw": 0.03,
+                "identifiers": 0.04, "water": 0.03, "air": 0.03, "risks": 0.03, "energy": 0.02, "demarches": 0.03, "recipes": 0.03, "briefs": 0.03, "about": 0.01, "draw": 0.03,
                 "entity_define": 0.01, "clarify": 0.02,
                 "multi": 0.02}  # fmt: skip
 

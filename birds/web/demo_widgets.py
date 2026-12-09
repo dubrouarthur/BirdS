@@ -63,7 +63,10 @@ def _opendata(url: str):
         # finance: markets (scripts/finance_live.py --demo); route: road routes and their geocoding
         # (scripts/route_live.py --record)
         # water.json: Hub'Eau answers, once recorded live (scripts/opendata_live.py --demo --record); never hand-made
-        for name in ("opendata.json", "finance.json", "route.json", "identifier.json", "water.json"):
+        # air.json, risks.json: Open-Meteo and Géorisques answers recorded live on 2026-12-09 (scripts/opendata_live.py
+        # --record; Lille's air, the risks of Roubaix and of 20 avenue de Ségur, Paris)
+        for name in ("opendata.json", "finance.json", "route.json", "identifier.json", "water.json", "air.json",
+                     "risks.json"):
             p = DATA / name
             _OPENDATA.update(json.loads(p.read_text(encoding="utf-8")) if p.is_file() else {})
         _FOLDED.update({f: v for k, v in _OPENDATA.items() if (f := _words_folded(k))})
@@ -117,6 +120,10 @@ def recorded(url: str):
             from birds.harness.guard import ToolError
 
             raise ToolError("HTTP 404")  # not recorded: as a missing page, never invented
+        if u.hostname in ("air-quality-api.open-meteo.com", "georisques.gouv.fr"):
+            # not recorded: the tool fails and the demo says « not in the recording »; never an index or a risk
+            # made up, and never Géorisques' own « no report here » (its 404) for a place the demo did not ask
+            return None
         if u.hostname not in ("calendrier.api.gouv.fr", "data.geopf.fr"):
             return {}
     q = {k: v[0] for k, v in parse_qs(u.query).items()}

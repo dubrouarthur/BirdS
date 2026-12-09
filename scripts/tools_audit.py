@@ -51,6 +51,8 @@ CASES: dict[str, dict] = {
     "route_travel": {"from": "Paris", "to": "Lyon", "mode": "car"},
     "check_identifier": {"value": "FR89383474814", "kind": "vat"},
     "water_quality": {"commune": "Lille"},
+    "air_quality": {"place": "Lille"},
+    "natural_risks": {"place": "Roubaix"},
     "energy_now": {"when": "tonight"},
     "find_recipe": {"query": "crêpes"},  # the search answers one page (below); the page fetch gets the failure
     "read_page": {"url": "https://www.service-public.fr/particuliers/vosdroits/F1234"},

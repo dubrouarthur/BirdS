@@ -48,6 +48,8 @@ export function load(quiet = false) {
     sheet("water.css"),
     sheet("ledger.css"),
     sheet("energy.css"),
+    sheet("air.css"),
+    sheet("risks.css"),
     sheet("demarche.css"),
     sheet("recipe.css"),
     sheet("terminal.css"),

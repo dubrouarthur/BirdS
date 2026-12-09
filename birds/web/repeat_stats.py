@@ -52,6 +52,8 @@ TOOL_ARGS = {
     "find_commune": ("name",),
     "water_quality": ("commune",),
     "energy_now": ("when",),
+    "air_quality": ("place",),
+    "natural_risks": ("place",),
     "route_travel": ("from", "to", "mode"),
     "get_quote": ("symbols", "range"),
     "about_bird": ("about",),

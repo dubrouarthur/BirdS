@@ -78,6 +78,14 @@ def answer(tool: str, widgets: list[dict], charts: list[dict], info: dict, lang:
     en = next((x for x in widgets if x.get("type") == "energy"), None)
     if tool == "energy_now" and en is not None:  # the electricity mix now (tools/opendata/energy.py)
         return _energy(en, lang), {en["source"]["url"]: en["source"]["label"]}
+    aq = next((x for x in widgets if x.get("type") == "air"), None)
+    if tool == "air_quality" and aq is not None:  # the air and the pollens (tools/opendata/air.py)
+        from birds.harness.tools.opendata.air import PAGE as AIR_PAGE
+
+        return _air(aq, lang), {AIR_PAGE: aq["source"]["label"]}
+    rk = next((x for x in widgets if x.get("type") == "risks"), None)
+    if tool == "natural_risks" and rk is not None:  # known risks of a French place (tools/opendata/risks.py)
+        return _risks(rk, lang), {rk["source"]["url"]: rk["source"]["label"]}
     dm = next((x for x in widgets if x.get("type") == "demarche"), None)
     if tool == "find_demarche" and dm is not None:  # « Vos droits et démarches » (tools/opendata/demarches.py)
         return _demarche(dm, lang), {dm["source"]["url"]: dm["source"]["label"]}
@@ -136,6 +144,14 @@ _SAME_TOOL = {
     "work_calendar": ([("Jours fériés 2027", "Jours fériés 2027")], [("Holidays in Germany", "Public holidays in Germany in 2027")]),
     "lookup_entity": ([("Fiche de l'Unesco", "C'est quoi l'Unesco ?")], []),  # no English entry recorded
     "find_recipe": ([("Recette des crêpes", "Recette des crêpes")], [("Pancake recipe", "A recipe for pancakes")]),
+    # recorded live on 2026-12-09 (air.json, risks.json)
+    "air_quality": ([("Qualité de l'air à Lille", "Qualité de l'air à Lille")],
+                    [("Air quality in Lille", "Air quality in Lille")]),
+    "natural_risks": (
+        [("Risques à Roubaix", "Risques naturels à Roubaix"),
+         ("Risques au 20 avenue de Ségur", "Risques naturels au 20 avenue de Ségur 75007 Paris")],
+        [("Risks in Roubaix", "Natural risks in Roubaix")],
+    ),
 }  # fmt: skip
 _OTHER = (
     [("Fiche de l'Unesco", "C'est quoi l'Unesco ?"),
@@ -516,6 +532,59 @@ def _water(w: dict, lang: str) -> str:
         f"In **{name}**, the latest sanitary check of the tap water ({_day(s['date'], lang)}) is {verdict} [1]. Over "
         f"twelve months, {good} of {y['samples']} sample(s) met the quality limits.",
     )
+
+
+def _air(w: dict, lang: str) -> str:
+    """The index's band as the card says it, the pollutant that drives it, the four days' range, the pollens."""
+    from birds.harness.tools.opendata import air as A
+
+    n, days, pl = w["now"], w.get("days") or [], w.get("pollen") or {}
+    bands, names = (A.BAND_EN, A.NAME_EN) if lang == "en" else (A.BAND_FR, A.NAME_FR)
+    out = _t(lang,
+             f"À **{w['place']['name']}**, l'indice de qualité de l'air est **{bands[n['band']]}** en ce moment (indice européen "
+             f"{_num(n['aqi'], lang)}, à {w['at'][11:16]}, heure locale) [1]",
+             f"In **{w['place']['name']}**, the air quality is **{bands[n['band']]}** right now (European index "
+             f"{_num(n['aqi'], lang)}, at {w['at'][11:16]} local time) [1]")  # fmt: skip
+    if n.get("lead"):
+        out += _t(lang, f" ; polluant dominant : {names[n['lead']]}", f"; main pollutant: {names[n['lead']]}")
+    out += "."
+    if days:
+        lo, hi = min(d["min"] for d in days), max(d["max"] for d in days)
+        out += _t(lang, f" Sur les {len(days)} jours de la prévision, l'indice va de {_num(lo, lang)} à {_num(hi, lang)}.",
+                  f" Over the forecast's {len(days)} days, the index ranges from {_num(lo, lang)} to {_num(hi, lang)}.")
+    if not pl.get("covered"):
+        out += _t(lang, " Les pollens ne sont disponibles qu'en Europe.", " Pollens are available in Europe only.")
+    elif not pl.get("items"):
+        out += _t(lang, " Aucun pollen n'est modélisé sur ces jours.", " No pollen is modelled over these days.")
+    else:
+        top = pl["items"][0]
+        out += _t(lang, f" Pollen le plus présent : {names[top['key']]}.", f" Most present pollen: {names[top['key']]}.")
+    return out + _t(lang, " C'est un repère modélisé, pas un avis médical.", " It is a modelled landmark, not medical advice.")
+
+
+def _risks(w: dict, lang: str) -> str:
+    """Géorisques' own statuses as the card lists them: what is identified at the address, or in the commune."""
+    p, c, addr = w["place"], w["counts"], w["mode"] == "address"
+    shown = [r for r in w["risks"] if ((r["here"] if addr else r["commune"]) or {}).get("state") in ("present", "concerned")]
+    names = ", ".join(r["label"].lower() if lang != "en" else f"« {r['label']} »" for r in shown[:5])
+    more = len(shown) - 5
+    if more > 0:
+        names += _t(lang, f" et {more} autre{'s' if more > 1 else ''}", f" and {more} more")
+    if addr:
+        head = _t(lang,
+                  f"Au **{p['label']}**, Géorisques identifie {c['here']} risque{'s' if c['here'] > 1 else ''} à l'adresse même"
+                  f"{' : ' + names if names else ''}, et en recense {c['commune']} dans la commune de {p['commune']} [1].",
+                  f"At **{p['label']}**, Géorisques identifies {c['here']} risk{'s' if c['here'] > 1 else ''} at the address itself"
+                  f"{': ' + names if names else ''}, and records {c['commune']} in the commune of {p['commune']} [1].")  # fmt: skip
+    else:
+        head = _t(lang,
+                  f"À **{p['commune']}**, Géorisques recense {c['commune']} risque{'s' if c['commune'] > 1 else ''} dans la commune"
+                  f"{' : ' + names if names else ''} [1].",
+                  f"In **{p['commune']}**, Géorisques records {c['commune']} risk{'s' if c['commune'] > 1 else ''} in the commune"
+                  f"{': ' + names if names else ''} [1].")  # fmt: skip
+    return head + _t(lang, " C'est une information, pas l'état des risques réglementaire ; le rapport officiel complet est "
+                     "en lien sur la fiche.", " It is information, not the regulatory risk statement; the full official "
+                     "report is linked on the card.")  # fmt: skip
 
 
 def _energy(w: dict, lang: str) -> str:
