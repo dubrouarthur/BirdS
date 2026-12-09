@@ -4,7 +4,7 @@ Fable animée de 70 s, format vertical 9:16 (1080 × 1920, 24 i/s), en français
 off enregistrée par l'équipe et musique. Images, animation et musique réalisées avec Higgsfield ; aucune capture
 d'écran. Le film se termine sur un carton : logo Bird, `askbird.io`, « Petit par conviction. »
 
-Film : <https://d2ol7oe51mr4n9.cloudfront.net/user_3N9yXDac6a1FeyAWU586IL2CUEi/b6c7aa02-ded4-49a6-b6e3-510c8c26aaf6.mp4>
+Film : <https://d2ol7oe51mr4n9.cloudfront.net/user_3N9yXDac6a1FeyAWU586IL2CUEi/cd30042d-cfa8-414a-b804-f9b8c5def5d0.mp4>
 (le fichier n'est pas versionné ; le télécharger depuis ce lien ou depuis l'espace Higgsfield).
 
 ## Direction artistique
