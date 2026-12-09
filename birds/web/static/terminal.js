@@ -77,7 +77,7 @@ export function renderTerminal(w) {
     h(
       "div",
       { class: "term-head" },
-      h("h3", { class: "eyebrow widget-title", id, text: tt("title") }),
+      h("h3", { class: "eyebrow widget-title", id, text: w.job ? `${tt("title")} · ${w.job}` : tt("title") }),
       h(
         "p",
         { class: `term-status${failed ? " term-failed" : ""}`, role: "status" },

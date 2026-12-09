@@ -220,38 +220,71 @@ def _runner_back(cfg, ctx, session: str, listing: list) -> list[str]:
     return back
 
 
+def runner_run(ctx, code: str, title: str = "") -> tuple[dict, list[str], str]:
+    """Run ``code`` on Bird Runner with the conversation's files at hand: (the runner's result, the files brought
+    back as downloads, the text for the model). Leaves the « Exécution » card in the step's info."""
+    cfg = ctx.config
+    session = runner.session_of(cfg, ctx)
+    try:
+        sent = _runner_send(cfg, ctx, session)
+        got = runner.execute(cfg, code, timeout=cfg.python_wall_s, session=session)
+    except runner.RunnerError as e:
+        raise ToolError(str(e)) from None
+    if got.get("timed_out"):
+        raise ToolError(f"the code ran longer than {cfg.python_wall_s:g} s and was stopped")
+    out = str(got.get("stdout") or "")[-4000:]
+    if got.get("exit_code"):
+        out += f"\n[exit code {got['exit_code']}]\n" + str(got.get("stderr") or "")[-1500:]
+    listing = [f for f in got.get("files") or [] if isinstance(f, dict) and f.get("name")]
+    files = [str(f["name"])[:80] for f in listing][:12]
+    back = _runner_back(cfg, ctx, session, listing)
+    card = terminal_card(code, got, files)
+    card["downloads"] = back
+    if title:
+        card["job"] = title
+    ctx.step_info = {**(getattr(ctx, "step_info", None) or {}),
+                     "runner": {"remote": True, "ms": got.get("duration_ms"), "files": files, "back": back},
+                     "widget": card}  # fmt: skip
+    notes = []
+    if sent and not getattr(ctx, "_runner_told", False):
+        ctx._runner_told = True
+        notes.append("Files of the conversation available in the working folder: " + ", ".join(sorted(sent)) + ".")
+    if getattr(ctx, "_runner_skipped", None) and not back and not sent:
+        notes.append("Not available there (too large or unusual name): " + ", ".join(ctx._runner_skipped[:6]) + ".")
+    if back:
+        notes.append("Files written and shown to the user as download cards: " + ", ".join(back)
+                     + ". Do not write their path.")  # fmt: skip
+    return got, back, "\n".join([out.strip() or "(no output)", *notes])
+
+
+def run_file_job(ctx, job: str, params: dict | None = None, lang: str = "fr") -> str:
+    """A vetted file job (birds/harness/filejobs.py) on Bird Runner, on the conversation's files: the text for the
+    model. The harness wrote the program; the model only chose the job."""
+    from birds.harness import filejobs
+    from birds.harness.tools.files import _near_files
+
+    cfg = ctx.config
+    if not runner.configured(cfg):
+        raise ToolError("file jobs need Bird's remote computer, which is not configured on this deployment")
+    root = ctx.workspace.resolve()
+    names = [f.name for f in _near_files(root) if "canvas" not in f.relative_to(root).parts[:1]
+             and _RUNNER_NAME.fullmatch(f.name)]  # fmt: skip
+    try:
+        j, _, _ = filejobs.check(job, names, params)
+        code = filejobs.program(job, names, params)
+    except filejobs.JobError as e:
+        raise ToolError(str(e)) from None
+    got, back, text = runner_run(ctx, code, title=j.en if lang == "en" else j.fr)
+    if got.get("exit_code"):
+        err = (str(got.get("stderr") or "").strip().splitlines() or ["the job failed"])[-1]
+        raise ToolError(f"{j.name} failed: {err[:200]}")
+    return text
+
+
 def run_python(args: dict, ctx) -> str:
     cfg = ctx.config
     if runner.configured(cfg):  # a remote, disposable machine: nothing runs on the application's own
-        session = runner.session_of(cfg, ctx)
-        try:
-            sent = _runner_send(cfg, ctx, session)
-            got = runner.execute(cfg, str(args["code"]), timeout=cfg.python_wall_s, session=session)
-        except runner.RunnerError as e:
-            raise ToolError(str(e)) from None
-        if got.get("timed_out"):
-            raise ToolError(f"the code ran longer than {cfg.python_wall_s:g} s and was stopped")
-        out = str(got.get("stdout") or "")[-4000:]
-        if got.get("exit_code"):
-            out += f"\n[exit code {got['exit_code']}]\n" + str(got.get("stderr") or "")[-1500:]
-        listing = [f for f in got.get("files") or [] if isinstance(f, dict) and f.get("name")]
-        files = [str(f["name"])[:80] for f in listing][:12]
-        back = _runner_back(cfg, ctx, session, listing)
-        card = terminal_card(str(args["code"]), got, files)
-        card["downloads"] = back
-        ctx.step_info = {**(getattr(ctx, "step_info", None) or {}),
-                         "runner": {"remote": True, "ms": got.get("duration_ms"), "files": files, "back": back},
-                         "widget": card}  # fmt: skip
-        notes = []
-        if sent and not getattr(ctx, "_runner_told", False):
-            ctx._runner_told = True
-            notes.append("Files of the conversation available in the working folder: " + ", ".join(sorted(sent)) + ".")
-        if getattr(ctx, "_runner_skipped", None) and not back and not sent:
-            notes.append("Not available there (too large or unusual name): " + ", ".join(ctx._runner_skipped[:6]) + ".")
-        if back:
-            notes.append("Files written and shown to the user as download cards: " + ", ".join(back)
-                         + ". Do not write their path.")  # fmt: skip
-        return "\n".join([out.strip() or "(no output)", *notes])
+        return runner_run(ctx, str(args["code"]))[2]
     if not cfg.allow_python:
         raise ToolError(
             "run_python is not enabled on this deployment. Do the calculation directly, or say that code execution is unavailable."

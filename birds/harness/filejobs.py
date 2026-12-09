@@ -1,0 +1,270 @@
+"""File jobs on Bird's remote computer: the conversions people ask for, as vetted programs the harness runs itself.
+
+« Convertis ce PDF en JPEG », « fusionne ces deux PDF », « passe ce CSV en Excel »: a small model should not have to
+write the program each time (and get an option wrong once in ten). Each job here is a fixed, tested Python program
+with a few checked parameters; the harness sends the conversation's files to Bird Runner, runs the program there
+(``birds.harness.tools.actions.runner_run``: isolated, no network) and brings the results back as downloads. The
+model only chooses the job and its parameters; it never writes the code, and file names reach the program as JSON
+data, never as code.
+
+``JOBS`` is the catalogue (name, labels, accepted inputs, parameters); ``program(job, files, params)`` builds the
+code; ``check(job, files, params)`` validates before anything is sent.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass, field
+
+IMAGES = (".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".tif", ".tiff")
+TABLES = (".csv", ".tsv", ".xlsx", ".json")
+MAX_PAGES = 60  # pages of a PDF turned into pictures in one job
+MAX_INPUTS = 8
+
+
+@dataclass(frozen=True)
+class Param:
+    kind: str  # "enum" | "int" | "ranges"
+    default: object
+    choices: tuple = ()
+    lo: int = 0
+    hi: int = 0
+
+
+@dataclass(frozen=True)
+class Job:
+    name: str
+    fr: str
+    en: str
+    inputs: tuple  # accepted suffixes
+    min_files: int = 1
+    max_files: int = 1
+    params: dict = field(default_factory=dict)
+
+
+JOBS = {j.name: j for j in (
+    Job("pdf_to_images", "PDF en images", "PDF to images", (".pdf",),
+        params={"format": Param("enum", "jpg", ("jpg", "png")), "dpi": Param("int", 150, lo=72, hi=300)}),
+    Job("images_to_pdf", "Images en un PDF", "Images to one PDF", IMAGES, max_files=MAX_INPUTS),
+    Job("merge_pdf", "Fusion de PDF", "Merge PDFs", (".pdf",), min_files=2, max_files=MAX_INPUTS),
+    Job("split_pdf", "Extraction de pages d'un PDF", "Extract pages of a PDF", (".pdf",),
+        params={"pages": Param("ranges", "")}),
+    Job("convert_image", "Conversion d'image", "Image conversion", IMAGES, max_files=MAX_INPUTS,
+        params={"format": Param("enum", "jpg", ("jpg", "png", "webp")), "max_side": Param("int", 0, lo=0, hi=8000)}),
+    Job("convert_table", "Conversion de tableau", "Table conversion", TABLES,
+        params={"format": Param("enum", "xlsx", ("xlsx", "csv", "json"))}),
+    Job("zip_files", "Archive ZIP", "ZIP archive", (), max_files=MAX_INPUTS),
+)}  # fmt: skip
+
+_RANGES = re.compile(r"\s*\d{1,4}(?:\s*-\s*\d{1,4})?(?:\s*,\s*\d{1,4}(?:\s*-\s*\d{1,4})?){0,19}\s*")
+
+
+class JobError(ValueError):
+    """The job cannot run as asked; the message is for the model (English, one line)."""
+
+
+def check(job: str, files: list[str], params: dict | None = None) -> tuple[Job, list[str], dict]:
+    """(job, files, cleaned params), or JobError: nothing unchecked reaches the remote computer."""
+    j = JOBS.get(str(job))
+    if j is None:
+        raise JobError(f"unknown job: {job} (jobs: {', '.join(JOBS)})")
+    names = [str(f) for f in files or []]
+    if j.inputs:
+        names = [n for n in names if n.lower().endswith(j.inputs)]
+    if len(names) < j.min_files:
+        what = " or ".join(j.inputs) or "any"
+        raise JobError(f"{j.name} needs {j.min_files} file(s) of type {what}; found {len(names)} in the conversation")
+    names = names[: j.max_files]
+    given = dict(params or {})
+    clean = {}
+    for key, p in j.params.items():
+        v = given.get(key, p.default)
+        if p.kind == "enum":
+            v = str(v).lower().lstrip(".").replace("jpeg", "jpg")
+            if v not in p.choices:
+                raise JobError(f"{key} must be one of: {', '.join(p.choices)}")
+        elif p.kind == "int":
+            try:
+                v = int(v)
+            except (TypeError, ValueError):
+                raise JobError(f"{key} must be a whole number") from None
+            if not p.lo <= v <= p.hi:
+                raise JobError(f"{key} must be between {p.lo} and {p.hi}")
+        elif p.kind == "ranges":
+            v = str(v or "").strip()
+            if not v or not _RANGES.fullmatch(v):
+                raise JobError(f"{key} must list pages like 1-3,5")
+        clean[key] = v
+    return j, names, clean
+
+
+_HEAD = '''import json, os, sys
+ARGS = json.loads({args!r})
+FILES, P = ARGS["files"], ARGS["params"]
+def stem(name):
+    return os.path.splitext(os.path.basename(name))[0]
+def done(*names):
+    print("OK " + json.dumps(list(names), ensure_ascii=False))
+'''
+
+_BODY = {
+    "pdf_to_images": '''
+import pypdfium2 as pdfium, zipfile
+pdf = pdfium.PdfDocument(FILES[0])
+n = len(pdf)
+if n > {max_pages}:
+    sys.exit(f"the PDF has {{n}} pages; at most {max_pages} are converted at once")
+ext = P["format"]
+out = []
+for i in range(n):
+    image = pdf[i].render(scale=P["dpi"] / 72).to_pil()
+    name = f"{{stem(FILES[0])}}-page-{{i + 1:02d}}.{{ext}}"
+    if ext == "jpg":
+        image.convert("RGB").save(name, "JPEG", quality=88, optimize=True)
+    else:
+        image.save(name, "PNG", optimize=True)
+    out.append(name)
+if len(out) > 6:  # many pages: one archive instead of a pile of downloads
+    archive = f"{{stem(FILES[0])}}-pages-{{ext}}.zip"
+    with zipfile.ZipFile(archive, "w", zipfile.ZIP_STORED) as z:
+        for name in out:
+            z.write(name)
+            os.remove(name)
+    print(f"{{n}} pages")
+    done(archive)
+else:
+    print(f"{{n}} pages")
+    done(*out)
+''',
+    "images_to_pdf": '''
+from PIL import Image
+pages = [Image.open(f).convert("RGB") for f in FILES]
+name = f"{stem(FILES[0])}.pdf" if len(FILES) == 1 else "images.pdf"
+pages[0].save(name, "PDF", save_all=True, append_images=pages[1:], resolution=150)
+print(f"{len(pages)} pages")
+done(name)
+''',
+    "merge_pdf": '''
+from pypdf import PdfReader, PdfWriter
+w = PdfWriter()
+total = 0
+for f in FILES:
+    r = PdfReader(f)
+    total += len(r.pages)
+    for page in r.pages:
+        w.add_page(page)
+name = "fusion.pdf"
+with open(name, "wb") as fh:
+    w.write(fh)
+print(f"{len(FILES)} files, {total} pages")
+done(name)
+''',
+    "split_pdf": '''
+from pypdf import PdfReader, PdfWriter
+r = PdfReader(FILES[0])
+n = len(r.pages)
+wanted = []
+for part in P["pages"].replace(" ", "").split(","):
+    a, _, b = part.partition("-")
+    a, b = int(a), int(b or a)
+    if not 1 <= a <= b <= n:
+        sys.exit(f"pages {part} are outside the document (it has {n} pages)")
+    wanted += range(a, b + 1)
+w = PdfWriter()
+for i in wanted:
+    w.add_page(r.pages[i - 1])
+name = f"{stem(FILES[0])}-pages-{P['pages'].replace(' ', '').replace(',', '_')}.pdf"
+with open(name, "wb") as fh:
+    w.write(fh)
+print(f"{len(wanted)} of {n} pages")
+done(name)
+''',
+    "convert_image": '''
+from PIL import Image
+ext = P["format"]
+out = []
+for f in FILES:
+    im = Image.open(f)
+    if P["max_side"] and max(im.size) > P["max_side"]:
+        im.thumbnail((P["max_side"], P["max_side"]))
+    name = f"{stem(f)}.{ext}"
+    if os.path.abspath(name) == os.path.abspath(f):
+        name = f"{stem(f)}-converti.{ext}"
+    if ext == "jpg":
+        im.convert("RGB").save(name, "JPEG", quality=88, optimize=True)
+    else:
+        im.save(name, ext.upper())
+    print(f"{f}: {im.size[0]}x{im.size[1]}")
+    out.append(name)
+done(*out)
+''',
+    "convert_table": '''
+import csv
+src, ext = FILES[0], P["format"]
+kind = os.path.splitext(src)[1].lower()
+if kind == ".xlsx":
+    from openpyxl import load_workbook
+    ws = load_workbook(src, read_only=True, data_only=True).active
+    rows = [["" if c is None else c for c in row] for row in ws.iter_rows(values_only=True)]
+elif kind == ".json":
+    data = json.load(open(src, encoding="utf-8"))
+    if not (isinstance(data, list) and data and all(isinstance(d, dict) for d in data)):
+        sys.exit("the JSON file must be a list of objects")
+    keys = list(dict.fromkeys(k for d in data for k in d))
+    rows = [keys] + [[d.get(k, "") for k in keys] for d in data]
+else:
+    text = open(src, encoding="utf-8-sig", newline="").read()
+    sep = "\\t" if kind == ".tsv" else max(";,\\t|", key=text[:4000].count)
+    rows = list(csv.reader(text.splitlines(), delimiter=sep))
+name = f"{stem(src)}.{ext}"
+if os.path.abspath(name) == os.path.abspath(src):
+    sys.exit(f"the file is already in the {ext} format")
+if ext == "xlsx":
+    from openpyxl import Workbook
+    wb = Workbook()
+    ws = wb.active
+    for row in rows:
+        ws.append(list(row))
+    wb.save(name)
+elif ext == "csv":
+    with open(name, "w", encoding="utf-8-sig", newline="") as fh:
+        csv.writer(fh, delimiter=";").writerows(rows)
+else:
+    head = [str(h) for h in rows[0]] if rows else []
+    json.dump([dict(zip(head, r)) for r in rows[1:]], open(name, "w", encoding="utf-8"), ensure_ascii=False, indent=1, default=str)
+print(f"{max(len(rows) - 1, 0)} rows, {len(rows[0]) if rows else 0} columns")
+done(name)
+''',
+    "zip_files": '''
+import zipfile
+name = "archive.zip"
+with zipfile.ZipFile(name, "w", zipfile.ZIP_DEFLATED) as z:
+    for f in FILES:
+        z.write(f)
+print(f"{len(FILES)} files")
+done(name)
+''',
+}
+
+
+def program(job: str, files: list[str], params: dict | None = None) -> str:
+    """The Python program of a checked job; file names and parameters travel as one JSON literal."""
+    j, names, clean = check(job, files, params)
+    args = json.dumps({"files": names, "params": clean}, ensure_ascii=False)
+    body = _BODY[j.name]
+    if j.name == "pdf_to_images":
+        body = body.format(max_pages=MAX_PAGES)
+    return _HEAD.format(args=args) + body
+
+
+def results(stdout: str) -> list[str]:
+    """The files a job says it made (its last « OK [...] » line), or []."""
+    for line in reversed(str(stdout or "").splitlines()):
+        if line.startswith("OK "):
+            try:
+                got = json.loads(line[3:])
+            except ValueError:
+                return []
+            return [str(n) for n in got] if isinstance(got, list) else []
+    return []

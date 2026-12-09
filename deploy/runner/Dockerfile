@@ -7,7 +7,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --create-home --uid 10001 sandbox \
     && pip install --no-cache-dir numpy pandas matplotlib scipy sympy openpyxl python-docx python-pptx pypdf pillow \
-       requests beautifulsoup4 lxml pymupdf reportlab pdf2image img2pdf xlsxwriter qrcode
+       requests beautifulsoup4 lxml pymupdf pypdfium2 reportlab pdf2image img2pdf xlsxwriter qrcode
 
 COPY runner.py /opt/bird-runner/runner.py
 ENV RUNNER_WORK=/work PYTHONUNBUFFERED=1 RUNNER_STRICT=1
