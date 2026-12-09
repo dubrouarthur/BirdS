@@ -1,10 +1,10 @@
 # Film LinkedIn « Petit par conviction »
 
-Fable animée de 74 s, format vertical 9:16 (1080 × 1920, 24 i/s), en français, sous-titrée à l'image, avec voix
+Fable animée de 66 s (montage accéléré de 12 %, hauteur de voix conservée), format vertical 9:16 (1080 × 1920, 24 i/s), en français, sous-titrée à l'image, avec voix
 off enregistrée par l'équipe et musique. Images, animation et musique réalisées avec Higgsfield ; aucune capture
 d'écran. Le film se termine sur un carton : logo Bird, `askbird.io`, « Petit par conviction. »
 
-Film : <https://d2ol7oe51mr4n9.cloudfront.net/user_3N9yXDac6a1FeyAWU586IL2CUEi/a0b17927-5e08-4020-aea5-b0caaf2f3385.mp4>
+Film : <https://d2ol7oe51mr4n9.cloudfront.net/user_3N9yXDac6a1FeyAWU586IL2CUEi/8bbf4a3f-3435-4de3-b2d0-0621b0bc4fb8.mp4>
 (le fichier n'est pas versionné ; le télécharger depuis ce lien ou depuis l'espace Higgsfield).
 
 ## Direction artistique
@@ -38,10 +38,10 @@ La voix n'est ni coupée ni accélérée : la durée de chaque tableau est calé
 
 | Tableau | Fenêtre | À l'image |
 | --- | --- | --- |
-| 1 | 0:00 – 0:11 | Les géants arrivent ; l'un mesure l'autre et l'enroule dans le mètre ruban ; l'encoche sur l'arbre |
-| 2 | 0:11 – 0:22 | Le cadran et « 400 milliards de paramètres » à l'écran, les câbles, le village qui s'éteint, la décharge électrique |
-| 3 | 0:22 – 0:34 | L'oiseau arrive au lever du soleil ; « 4 milliards de paramètres » à l'écran |
-| 4 | 0:34 – 0:45 | L'oiseau au travail sur sa branche, les géants regardent |
-| 5 | 0:45 – 0:57 | Soleil, vent, rivière ; le boulier ; le nid |
-| 6 | 0:57 – 1:08 | Le mètre rangé, l'oiseau sur la main, l'envol |
-| Carton | 1:08 – 1:14 | L'oiseau se pose sur une branche et lève la tête vers le logo Bird ; askbird.io, « Petit par conviction. » |
+| 1 | 0:00 – 0:10 | Les géants arrivent ; l'un mesure l'autre et l'enroule dans le mètre ruban ; l'encoche sur l'arbre |
+| 2 | 0:10 – 0:20 | Le cadran et « 400 milliards de paramètres » à l'écran, les câbles, le village qui s'éteint, la décharge électrique |
+| 3 | 0:20 – 0:30 | L'oiseau arrive au lever du soleil ; « 4 milliards de paramètres » à l'écran |
+| 4 | 0:30 – 0:40 | L'oiseau devant la fenêtre de conversation de Bird en laine feutrée (les bulles en sortent), la carte, le graphique ; les géants regardent |
+| 5 | 0:40 – 0:51 | Soleil, vent, rivière ; le boulier ; le nid |
+| 6 | 0:51 – 1:01 | Le mètre rangé, l'oiseau sur la main, l'envol |
+| Carton | 1:01 – 1:06 | L'oiseau se pose sur une branche et lève la tête vers le logo Bird ; askbird.io, « Petit par conviction. » |
