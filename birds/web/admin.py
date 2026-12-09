@@ -248,6 +248,8 @@ def register(app, s, accounts, *, same_origin, client_ip, api_error, quota_tz: s
         request.state.bird_cookies = cookies  # written on the response by accounts' middleware
         return p
 
+    adm.gate = gate  # the same door for the routes registered elsewhere (birds/web/ads_api.py)
+
     def rpc(name: str, args: dict, timeout: float = RPC_TIMEOUT_S):
         if adm.db is None:
             raise api_error(503, "no_database", "Bird's database is not configured on this deployment")
@@ -314,6 +316,7 @@ def register(app, s, accounts, *, same_origin, client_ip, api_error, quota_tz: s
             "doors": {"code": adm.by_code, "account": adm.by_account},
             "account": {"email": member.email} if member else None,
             "database": adm.db is not None,
+            "ads": bool(getattr(getattr(app.state, "ads", None), "enabled", False)),  # the « Annonces » tab
         }
 
     @app.post("/api/admin/session", include_in_schema=False)

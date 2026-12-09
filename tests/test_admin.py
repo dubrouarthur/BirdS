@@ -97,7 +97,7 @@ def test_code_door_works_while_accounts_are_off_and_sets_a_strict_short_cookie(c
     c = TestClient(app)
     st = c.get("/api/admin/session").json()
     assert st == {"signed_in": False, "via": None, "doors": {"code": True, "account": False}, "account": None,
-                  "database": True}  # fmt: skip
+                  "database": True, "ads": False}  # fmt: skip  (« Annonces »: only with BIRD_ADS=1)
     assert c.get("/api/admin/overview").status_code == 401
     bad = c.post("/api/admin/session", json={"code": CODE + "x"})
     assert bad.status_code == 401 and bad.json()["detail"]["code"] == "bad_code"
