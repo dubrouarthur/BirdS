@@ -16,6 +16,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
+from . import connectors as connectors_mod
 from . import draft as draft_mod
 from . import identity, mcp, seal, spec
 from . import store as store_mod
@@ -172,7 +173,18 @@ def register(app: FastAPI, settings, guard_request, limiter, client_ip, backend_
                        "instructions": spec.MAX_INSTRUCTIONS, "skill_bytes": 20_000, "skills_per_agent": 6,
                        "mcp_tools": spec.MAX_ENABLED_TOOLS, "servers_per_agent": spec.MAX_SERVERS_PER_AGENT},
             "dev_mcp": cfg.policy.dev_origin,
+            "connectors": connectors_mod.enabled(),  # the connector library is offered here (BIRD_STUDIO_LIBRARY)
         }  # fmt: skip
+
+    @app.get("/api/studio/connectors")
+    def studio_connectors(request: Request) -> dict:
+        """The connector library: reviewed suggestions of MCP servers (connectors.py). No secret, no trust: an
+        entry is connected through ``/api/studio/mcp/connect`` like a pasted address."""
+        guard_request(request)
+        try:
+            return connectors_mod.public()
+        except (connectors_mod.CatalogueError, OSError, ValueError):
+            raise fail(503, "catalogue_unavailable") from None
 
     # ---------------------------------------------------------------- both storages
 

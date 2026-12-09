@@ -1,0 +1,293 @@
+{
+  "version": 1,
+  "reviewed": "2026-12-09",
+  "categories": [
+    {"id": "public-data", "fr": "Données publiques", "en": "Public data"},
+    {"id": "documentation", "fr": "Documentation", "en": "Documentation"},
+    {"id": "development", "fr": "Développement", "en": "Development"},
+    {"id": "ai", "fr": "IA et modèles", "en": "AI and models"},
+    {"id": "productivity", "fr": "Productivité", "en": "Productivity"},
+    {"id": "payments", "fr": "Paiement", "en": "Payments"}
+  ],
+  "connectors": [
+    {
+      "id": "context7",
+      "name": "Context7",
+      "publisher": "Upstash",
+      "monogram": "C7",
+      "category": "documentation",
+      "description": {
+        "fr": "La documentation à jour des bibliothèques, SDK et API, pour les questions de code.",
+        "en": "Up-to-date documentation of libraries, SDKs and APIs, for coding questions."
+      },
+      "url": "https://mcp.context7.com/mcp",
+      "status": "available",
+      "auth": {
+        "kind": "none",
+        "optional_token": true,
+        "token_url": "https://context7.com",
+        "token_note": {
+          "fr": "Facultatif : le registre MCP déclare une clé d'API Context7 acceptée dans l'en-tête Authorization.",
+          "en": "Optional: the MCP registry declares a Context7 API key accepted in the Authorization header."
+        }
+      },
+      "sends": {
+        "fr": "le nom de la bibliothèque cherchée et votre question",
+        "en": "the name of the library looked up and your question"
+      },
+      "registry": "io.github.upstash/context7",
+      "verified": {
+        "date": "2026-12-09",
+        "result": "open",
+        "server": "Context7 4.9.8",
+        "tools": 2,
+        "read_only": 2,
+        "what": {
+          "fr": "initialize et tools/list réussis sans compte ; 2 outils, tous déclarés en lecture seule.",
+          "en": "initialize and tools/list succeeded without an account; 2 tools, all declared read-only."
+        }
+      }
+    },
+    {
+      "id": "cloudflare-docs",
+      "name": "Cloudflare Docs",
+      "publisher": "Cloudflare",
+      "monogram": "CD",
+      "category": "documentation",
+      "description": {
+        "fr": "Chercher dans la documentation de Cloudflare.",
+        "en": "Search the Cloudflare documentation."
+      },
+      "url": "https://docs.mcp.cloudflare.com/mcp",
+      "status": "available",
+      "auth": {"kind": "none"},
+      "sends": {
+        "fr": "les mots de votre recherche",
+        "en": "the words of your search"
+      },
+      "registry": "com.cloudflare.mcp/mcp",
+      "verified": {
+        "date": "2026-12-09",
+        "result": "open",
+        "server": "docs-ai-search 0.5.0",
+        "tools": 2,
+        "read_only": 2,
+        "what": {
+          "fr": "initialize et tools/list réussis sans compte ; 2 outils, tous déclarés en lecture seule.",
+          "en": "initialize and tools/list succeeded without an account; 2 tools, all declared read-only."
+        }
+      }
+    },
+    {
+      "id": "deepwiki",
+      "name": "DeepWiki",
+      "publisher": "DeepWiki (Devin)",
+      "monogram": "DW",
+      "category": "documentation",
+      "description": {
+        "fr": "Lire la documentation d'un dépôt GitHub public et lui poser des questions.",
+        "en": "Read the documentation of a public GitHub repository and ask it questions."
+      },
+      "url": "https://mcp.deepwiki.com/mcp",
+      "status": "available",
+      "auth": {"kind": "none"},
+      "sends": {
+        "fr": "le nom du dépôt (propriétaire/dépôt) et votre question",
+        "en": "the repository name (owner/repo) and your question"
+      },
+      "registry": null,
+      "docs_url": "https://mcp.deepwiki.com/",
+      "verified": {
+        "date": "2026-12-09",
+        "result": "open",
+        "server": "DeepWiki 4.0.2",
+        "tools": 3,
+        "read_only": 0,
+        "what": {
+          "fr": "initialize et tools/list réussis sans compte ; 3 outils, aucun ne se déclare en lecture seule : Bird demande votre accord avant chaque appel.",
+          "en": "initialize and tools/list succeeded without an account; 3 tools, none declares itself read-only: Bird asks before every call."
+        }
+      }
+    },
+    {
+      "id": "huggingface",
+      "name": "Hugging Face",
+      "publisher": "Hugging Face",
+      "monogram": "HF",
+      "category": "ai",
+      "description": {
+        "fr": "Le Hub Hugging Face : modèles, jeux de données, Spaces et articles.",
+        "en": "The Hugging Face Hub: models, datasets, Spaces and papers."
+      },
+      "url": "https://huggingface.co/mcp",
+      "status": "available",
+      "auth": {
+        "kind": "none",
+        "optional_token": true,
+        "token_url": "https://huggingface.co/settings/tokens",
+        "token_note": {
+          "fr": "Facultatif : un jeton d'accès Hugging Face relie le connecteur à votre compte (le registre MCP le déclare dans l'en-tête Authorization). Préférez un jeton en lecture.",
+          "en": "Optional: a Hugging Face access token links the connector to your account (the MCP registry declares it in the Authorization header). Prefer a read token."
+        }
+      },
+      "sends": {
+        "fr": "votre recherche et les noms des dépôts consultés",
+        "en": "your search and the names of the repositories looked up"
+      },
+      "registry": "co.huggingface/hf-mcp-server",
+      "docs_url": "https://huggingface.co/docs/hub/agents-mcp",
+      "verified": {
+        "date": "2026-12-09",
+        "result": "open",
+        "server": "co.huggingface/mcp 0.5.5",
+        "tools": 11,
+        "read_only": 3,
+        "what": {
+          "fr": "initialize et tools/list réussis sans compte ; 11 outils dont 3 déclarés en lecture seule. Connexion avec jeton non essayée (aucun compte de test).",
+          "en": "initialize and tools/list succeeded without an account; 11 tools, 3 declared read-only. Connection with a token not tried (no test account)."
+        }
+      }
+    },
+    {
+      "id": "github",
+      "name": "GitHub",
+      "publisher": "GitHub",
+      "monogram": "GH",
+      "category": "development",
+      "description": {
+        "fr": "Dépôts, tickets, pull requests et workflows GitHub.",
+        "en": "GitHub repositories, issues, pull requests and workflows."
+      },
+      "url": "https://api.githubcopilot.com/mcp/",
+      "status": "available",
+      "auth": {
+        "kind": "bearer",
+        "token_url": "https://github.com/github/github-mcp-server",
+        "token_note": {
+          "fr": "Un jeton d'accès personnel GitHub (le registre MCP déclare « PAT or App token » dans l'en-tête Authorization). Donnez-lui les droits les plus étroits possibles.",
+          "en": "A GitHub personal access token (the MCP registry declares \"PAT or App token\" in the Authorization header). Give it the narrowest rights you can."
+        }
+      },
+      "sends": {
+        "fr": "les noms des dépôts, vos recherches et, pour les outils qui écrivent, le contenu à créer",
+        "en": "repository names, your searches and, for tools that write, the content to create"
+      },
+      "registry": "io.github.github/github-mcp-server",
+      "verified": {
+        "date": "2026-12-09",
+        "result": "unauthorized",
+        "server": "",
+        "tools": null,
+        "read_only": null,
+        "what": {
+          "fr": "Le serveur répond 401 sans jeton, comme attendu. La connexion avec un jeton n'a pas été essayée (aucun compte de test) : la liste des outils s'affiche après votre connexion.",
+          "en": "The server answers 401 without a token, as expected. The connection with a token was not tried (no test account): the tool list shows after you connect."
+        }
+      }
+    },
+    {
+      "id": "notion",
+      "name": "Notion",
+      "publisher": "Notion",
+      "monogram": "No",
+      "category": "productivity",
+      "description": {
+        "fr": "Chercher, lire et mettre à jour votre espace Notion.",
+        "en": "Search, read and update your Notion workspace."
+      },
+      "url": "https://mcp.notion.com/mcp",
+      "status": "soon",
+      "auth": {"kind": "oauth"},
+      "registry": "com.notion/mcp",
+      "verified": {
+        "date": "2026-12-09",
+        "result": "unauthorized",
+        "server": "",
+        "tools": null,
+        "read_only": null,
+        "what": {
+          "fr": "Le serveur répond 401 et renvoie vers une connexion OAuth (métadonnées publiées, enregistrement dynamique du client, PKCE S256).",
+          "en": "The server answers 401 and points to an OAuth sign-in (metadata published, dynamic client registration, PKCE S256)."
+        }
+      }
+    },
+    {
+      "id": "linear",
+      "name": "Linear",
+      "publisher": "Linear",
+      "monogram": "Li",
+      "category": "productivity",
+      "description": {
+        "fr": "Trouver et gérer les tickets, projets et documents de votre espace Linear.",
+        "en": "Find and manage issues, projects and documents in your Linear workspace."
+      },
+      "url": "https://mcp.linear.app/mcp",
+      "status": "soon",
+      "auth": {"kind": "oauth"},
+      "registry": "app.linear/linear",
+      "verified": {
+        "date": "2026-12-09",
+        "result": "unauthorized",
+        "server": "",
+        "tools": null,
+        "read_only": null,
+        "what": {
+          "fr": "Le serveur répond 401 et renvoie vers une connexion OAuth (métadonnées publiées, enregistrement dynamique du client, PKCE S256).",
+          "en": "The server answers 401 and points to an OAuth sign-in (metadata published, dynamic client registration, PKCE S256)."
+        }
+      }
+    },
+    {
+      "id": "sentry",
+      "name": "Sentry",
+      "publisher": "Sentry",
+      "monogram": "Se",
+      "category": "development",
+      "description": {
+        "fr": "Suivi des erreurs, tickets et débogage avec Sentry.",
+        "en": "Error monitoring, issue tracking and debugging with Sentry."
+      },
+      "url": "https://mcp.sentry.dev/mcp",
+      "status": "soon",
+      "auth": {"kind": "oauth"},
+      "registry": "io.github.getsentry/sentry-mcp",
+      "verified": {
+        "date": "2026-12-09",
+        "result": "unauthorized",
+        "server": "",
+        "tools": null,
+        "read_only": null,
+        "what": {
+          "fr": "Le serveur répond 401 et renvoie vers une connexion OAuth (métadonnées publiées, enregistrement dynamique du client, PKCE S256).",
+          "en": "The server answers 401 and points to an OAuth sign-in (metadata published, dynamic client registration, PKCE S256)."
+        }
+      }
+    },
+    {
+      "id": "stripe",
+      "name": "Stripe",
+      "publisher": "Stripe",
+      "monogram": "St",
+      "category": "payments",
+      "description": {
+        "fr": "Clients, produits, paiements et plus dans Stripe.",
+        "en": "Customers, products, payments and more in Stripe."
+      },
+      "url": "https://mcp.stripe.com",
+      "status": "soon",
+      "auth": {"kind": "oauth"},
+      "registry": "com.stripe/mcp",
+      "verified": {
+        "date": "2026-12-09",
+        "result": "unauthorized",
+        "server": "",
+        "tools": null,
+        "read_only": null,
+        "what": {
+          "fr": "Le serveur répond 401 et renvoie vers une connexion OAuth (serveur d'autorisation access.stripe.com).",
+          "en": "The server answers 401 and points to an OAuth sign-in (authorization server access.stripe.com)."
+        }
+      }
+    }
+  ]
+}

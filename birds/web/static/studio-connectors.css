@@ -1,0 +1,366 @@
+/* The connector library of Bird AI Studio (studio-connectors.js): loaded with it, on first need. Design-system
+   tokens of app.css only; the cards, badges, fields and tool rows are the Studio's (sd-*), every class here is
+   sdc-*. Sober: neutral monograms (never a logo), one accent, lots of space. */
+
+.sdc {
+  display: grid;
+  gap: var(--sp-4);
+  min-inline-size: 0;
+}
+.sdc-host {
+  min-inline-size: 0;
+}
+.sdc-lead {
+  max-inline-size: 44rem;
+  margin: 0;
+  color: var(--ink-2);
+}
+.sdc-filters {
+  display: grid;
+  gap: var(--sp-3);
+}
+.sdc-search-wrap {
+  position: relative;
+  display: block;
+  inline-size: min(100%, 22rem);
+}
+.sdc-search-wrap .icon {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: var(--sp-3);
+  transform: translateY(-50%);
+  color: var(--muted);
+  pointer-events: none;
+}
+.sdc-search {
+  inline-size: 100%;
+  padding-inline-start: calc(var(--sp-3) + 20px + var(--sp-2));
+}
+.sdc-cats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+.sdc-cat,
+.sdc-pill {
+  min-block-size: 36px;
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: none;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--fs-s);
+  cursor: pointer;
+  transition: background-color var(--dur-1) var(--ease), border-color var(--dur-1) var(--ease), color var(--dur-1) var(--ease);
+}
+.sdc-cat:hover,
+.sdc-pill:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.sdc-cat[aria-pressed="true"] {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--surface);
+}
+.sdc-cat:focus-visible,
+.sdc-pill:focus-visible,
+.sdc-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* « Mes serveurs | Bibliothèque »: one raised segment on a grey track, as the Studio's other switches */
+.sdc-switch {
+  display: inline-flex;
+  justify-self: start;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--surface-2);
+}
+.sdc-pill {
+  border-color: transparent;
+}
+.sdc-pill[aria-pressed="true"] {
+  background: var(--raised);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: var(--shadow);
+}
+
+/* cards */
+.sdc-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
+}
+.sdc-card {
+  grid-template-rows: auto 1fr auto;
+  min-inline-size: 0;
+}
+.sdc-card.is-soon {
+  background: none;
+  border-style: dashed;
+}
+.sdc-mono {
+  display: grid;
+  flex: none;
+  place-items: center;
+  inline-size: 40px;
+  block-size: 40px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font: 600 var(--fs-s) / 1 var(--display);
+  letter-spacing: 0.02em;
+}
+.sdc-mono.sdc-large {
+  inline-size: 56px;
+  block-size: 56px;
+  border-radius: var(--radius);
+  font-size: var(--fs-l);
+}
+.sdc-pub {
+  margin: 0;
+  font-size: var(--fs-s);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.sdc-body {
+  display: grid;
+  align-content: start;
+  gap: var(--sp-3);
+}
+.sdc-desc {
+  margin: 0;
+}
+.sdc-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sdc-badge {
+  white-space: nowrap;
+}
+.sdc-badge.is-readonly {
+  border-color: transparent;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+.sdc-badge.is-soon {
+  border-style: dashed;
+}
+.sdc-foot {
+  flex-wrap: wrap;
+  min-block-size: 36px;
+}
+.sdc-go {
+  position: relative; /* above the card's stretched link */
+}
+.sdc-state {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  margin: 0;
+  font-size: var(--fs-s);
+  font-weight: 600;
+  color: var(--ok-ink, var(--ink));
+}
+.sdc-state .icon {
+  inline-size: 16px;
+  block-size: 16px;
+}
+.sdc-none {
+  display: grid;
+  grid-column: 1 / -1;
+  justify-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-6) var(--sp-4);
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius);
+  color: var(--ink-2);
+  text-align: center;
+}
+.sdc-none p {
+  margin: 0;
+}
+.sdc-reviewed {
+  margin: 0;
+}
+
+/* the detail sheet */
+.sdc-body {
+  grid-template-columns: minmax(0, 1fr); /* a long button or tool name never widens the sheet */
+  gap: var(--sp-5);
+}
+.sdc-sheet-head {
+  display: flex;
+  gap: var(--sp-4);
+  align-items: flex-start;
+}
+.sdc-sheet-id {
+  display: grid;
+  gap: var(--sp-2);
+  min-inline-size: 0;
+}
+.sdc-sheet-desc {
+  margin: 0;
+  color: var(--ink);
+}
+.sdc-part {
+  display: grid;
+  gap: var(--sp-2);
+  min-inline-size: 0;
+}
+.sdc-part-title {
+  margin: 0;
+  font: 600 var(--fs-s) / 1.3 var(--display);
+  letter-spacing: var(--track);
+  color: var(--ink);
+}
+.sdc-tools {
+  display: grid;
+  gap: var(--sp-2);
+  min-inline-size: 0;
+}
+.sdc-toollist {
+  max-block-size: 19rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-inline-end: var(--sp-1);
+  overflow-wrap: anywhere;
+}
+.sdc-tool-desc {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+.sdc-tools-ghost {
+  display: grid;
+  gap: var(--sp-2);
+}
+.sdc-src,
+.sdc-cost,
+.sdc-perm,
+.sdc-privacy {
+  margin: 0;
+}
+.sdc-cost:empty,
+.sdc-perm:empty {
+  display: none;
+}
+.sdc-cost.sdc-near {
+  color: var(--warn-ink);
+}
+.sdc-perm,
+.sdc-privacy {
+  font-size: var(--fs-s);
+  color: var(--ink-2);
+}
+.sdc-part[hidden] {
+  display: none;
+}
+.sdc-perm-src {
+  color: var(--muted);
+}
+.sdc-token-box {
+  display: grid;
+  gap: var(--sp-2);
+  justify-items: start;
+}
+.sdc-token-box[hidden] {
+  display: none;
+}
+.sdc-token {
+  inline-size: 100%;
+}
+.sdc-link {
+  color: var(--accent);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+}
+.sdc-ext {
+  margin-inline-start: 2px;
+}
+.sdc-about {
+  display: grid;
+  grid-template-columns: minmax(8rem, max-content) minmax(0, 1fr);
+  gap: var(--sp-1) var(--sp-4);
+  margin: 0;
+  font-size: var(--fs-s);
+}
+.sdc-about dt {
+  color: var(--muted);
+}
+.sdc-about dd {
+  margin: 0;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+/* the actions stay in view at the foot of a long sheet (a phone): « Connecter » is never a scroll away */
+.sdc-actions {
+  position: sticky;
+  inset-block-end: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--sp-2);
+  margin: 0 calc(-1 * var(--sp-5)) calc(-1 * var(--sp-5));
+  padding: var(--sp-3) var(--sp-5);
+  border-block-start: 1px solid var(--line);
+  background: var(--surface);
+}
+.sdc-msg:empty + .sdc-actions {
+  margin-block-start: 0;
+}
+
+/* the library opened from an agent: the same grid in a dialog */
+.sdc-dialog {
+  inline-size: min(56rem, calc(100vw - 2 * var(--sp-4)));
+}
+
+@media (max-width: 560px) {
+  .sdc-body {
+    gap: var(--sp-4);
+    padding: var(--sp-4);
+  }
+  .sdc-actions {
+    margin: 0 calc(-1 * var(--sp-4)) calc(-1 * var(--sp-4));
+    padding: var(--sp-3) var(--sp-4);
+  }
+  .sdc-lead {
+    font-size: var(--fs-s);
+  }
+  .sdc-mono.sdc-large {
+    inline-size: 44px;
+    block-size: 44px;
+    font-size: var(--fs-m);
+  }
+  .sdc-about {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  .sdc-about dd + dt {
+    margin-block-start: var(--sp-2);
+  }
+  /* one row when it fits (« Annuler », « Connecter »); a long action takes its own row, above */
+  .sdc-actions {
+    flex-wrap: wrap-reverse;
+  }
+  .sdc-actions .sdc-main {
+    flex: 1 1 auto;
+  }
+  .sdc-cat,
+  .sdc-pill {
+    min-block-size: 40px;
+  }
+}

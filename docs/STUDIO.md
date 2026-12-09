@@ -6,9 +6,12 @@ modèle français, des agents à votre main : léger, installable où vous voule
 
 Code : `birds/web/studio/` (serveur), `birds/harness/extras.py` (outils ajoutés à un tour),
 `birds/web/static/studio*.js` (`studio-pick.js` et `studio-chip-i18n.js` avec le chat ; `studio.js`,
-`studio-templates.js`, `studio-i18n.js` avec la page), `studio-chip.css` (chat), `studio.css` (page). Mesures :
+`studio-templates.js`, `studio-i18n.js` avec la page ; `studio-connectors*.js` et `studio-connectors.css` à la
+première ouverture de la bibliothèque de connecteurs, § 9), `studio-chip.css` (chat), `studio.css` (page). Mesures :
 `scripts/studio_perf.js`, `scripts/studio_draft_eval.py`. Tests : `tests/test_studio.py`,
-`tests/js/studio.test.mjs`, `tests/e2e/studio.spec.js`. Base : `deploy/supabase/migrations/0003_studio.sql`.
+`tests/test_studio_connectors.py`, `tests/js/studio.test.mjs`, `tests/js/studio-connectors.test.mjs`,
+`tests/e2e/studio.spec.js`, `tests/e2e/studio_connectors.spec.js`. Base :
+`deploy/supabase/migrations/0003_studio.sql`.
 
 ## 1. Ce que voit la personne
 
@@ -53,6 +56,10 @@ amorce dans *Tester*, *Utiliser dans le chat* ; 31 clics et 9 champs avant déce
     demandé que si le serveur répond 401 (« Ce serveur demande un jeton ») ; ouverts depuis un agent, les outils de
     **lecture** sont pré-cochés (8 au plus), ceux qui **écrivent** restent visibles mais décochés (ils demandent
     l'accord à chaque appel) ; « Ajouter à l'agent (n outils) ».
+  - **Bibliothèque de connecteurs** (§ 9) : dans l'onglet *Serveurs MCP*, « Mes serveurs | Bibliothèque » ; un
+    catalogue de serveurs MCP vérifiés (recherche, catégories, fiche détaillée), *Connecter* en un clic quand rien
+    n'est demandé, un champ quand il faut un jeton. *Ajouter par adresse* reste. Depuis un agent : *Bibliothèque* à
+    côté de *Ajouter un serveur*, la fiche y choisit les outils.
   - **Compétences** : un petit formulaire (*Nom*, *Quand l'utiliser*, *Méthode*) qui écrit le SKILL.md (nom
     en minuscules-tirets tiré du titre), un onglet *Fichier SKILL.md* pour les experts, glisser-déposer d'un `.md`.
   - **Tester** : un vrai tour de chat avec le brouillon en cours. Points de réflexion dès l'envoi, étapes d'outil
@@ -147,8 +154,12 @@ dès le début du tour, puis les compétences choisies par le modèle.
 | Sans divulgation progressive : les 3 compétences + 8 outils MCP           |     15 368 |  4 391 |
 | Appel de choix des compétences (index seul)                               |        412 |    118 |
 
-Un outil MCP coûte ≈ 70 jetons ; la divulgation progressive économise ≈ 1 600 jetons par tour ici. À refaire avec
-le vrai tokenizer (`--tokenizer`) sur la machine du modèle.
+Un outil MCP coûte ≈ 70 jetons **quand il est court** (ceux du faux « Carnet » : une phrase, un argument) ; la
+divulgation progressive économise ≈ 1 600 jetons par tour ici. À refaire avec le vrai tokenizer (`--tokenizer`) sur
+la machine du modèle. Les outils des serveurs réels sont plus longs : même calcul (caractères de l'entrée du bloc
+d'outils / 3,5, description coupée à 240, arguments à 120), 58 à 457 jetons par outil sur les connecteurs de la
+bibliothèque (§ 9, mesuré le 09/12/2026). La fiche d'un connecteur affiche donc l'estimation calculée sur ses
+outils réels, jamais « 70 × n ».
 
 ### 3 bis. « Décrivez votre agent » (`POST /api/studio/draft`, `birds/web/studio/draft.py`)
 
@@ -303,6 +314,7 @@ Non atteint : la puce du chat n'est pas encore un module minuscule (≤ 1 requê
 | `BIRD_STUDIO_CONNECTS_PER_MIN`  | connexions MCP par minute et par adresse (12)                                            |
 | `BIRD_STUDIO_DEV_MCP`           | développement local seulement : une origine exacte autorisée en http                     |
 | `BIRD_STUDIO_DRAFTS_PER_MIN`    | « Décrivez votre agent » : brouillons par minute et par adresse (10)                     |
+| `BIRD_STUDIO_LIBRARY`           | bibliothèque de connecteurs (§ 9) : absente ou `1` = tout le catalogue ; `0` = masquée ; `context7,cloudflare-docs` = ces identifiants seulement |
 
 ## 7. Limites assumées
 
@@ -310,7 +322,8 @@ Non atteint : la puce du chat n'est pas encore un module minuscule (≤ 1 requê
   outils natifs ; la validation, la réparation des arguments et le plafond de 8 outils compensent en partie. À
   mesurer en réel (cas d'évaluation à écrire dans `router_data.py` / `build_tools_mix.py`).
 - Seul le transport **Streamable HTTP** (réponses JSON ou SSE) est pris en charge ; l'ancien transport HTTP+SSE
-  (flux `GET /sse` + point de `POST` séparé) ne l'est pas encore. Pas d'OAuth MCP : jeton Bearer ou en-tête.
+  (flux `GET /sse` + point de `POST` séparé) ne l'est pas encore. Pas d'OAuth MCP : jeton Bearer ou en-tête
+  (conception au § 10 ; les connecteurs qui n'offrent qu'OAuth sont listés « bientôt »).
 - Pas de `resources`, `prompts`, `sampling` MCP ; images renvoyées par un outil : omises.
 - Un agent ne lance ni le Mode Agent ni le canevas (fichiers Office classiques à la place).
 - Le rangement *compte* n'a été essayé que contre la fonction SQL (transaction annulée) et le magasin en mémoire :
@@ -320,7 +333,209 @@ Non atteint : la puce du chat n'est pas encore un module minuscule (≤ 1 requê
 
 - Bibliothèque de compétences partagées (place de marché, signatures, revue) et import depuis un dépôt.
 - Partage d'un agent (lien en lecture, copie dans son compte), agents d'équipe.
-- OAuth 2.1 pour les serveurs MCP (découverte, PKCE, jetons rafraîchis côté serveur), transport HTTP+SSE ancien.
+- OAuth 2.1 pour les serveurs MCP : conçu au § 10, à réaliser derrière `BIRD_STUDIO_OAUTH` ; transport HTTP+SSE
+  ancien.
+- Bibliothèque : `mcp.data.gouv.fr` à vérifier depuis la production (injoignable depuis l'environnement de revue du
+  09/12/2026) puis à ajouter en tête, catégorie « Données publiques » ; revue périodique du catalogue
+  (`scripts/studio_connectors_check.py` en tâche planifiée) ; cas d'évaluation des appels sur ces serveurs.
 - Entraînement : appels d'outils MCP et choix de compétences dans le mélange (`build_tools_mix.py`), puis mesure
   avant / après sur un jeu fixe.
 - Consignes et compétences d'un agent en cache de préfixe stable (même ordre, même texte) pour vLLM.
+
+## 9. Bibliothèque de connecteurs
+
+Un catalogue **revu, versionné dans le dépôt**, de serveurs MCP distants prêts à connecter : la personne choisit
+dans une liste au lieu de chercher une adresse. Code : `birds/web/studio/connectors.json` (les données),
+`connectors.py` (lecture et validation), `GET /api/studio/connectors`, `studio-connectors.js` /
+`studio-connectors-data.js` / `studio-connectors-i18n.js` / `studio-connectors.css` (chargés à la première ouverture
+de la bibliothèque : jamais avec le chat, jamais avec le premier écran du Studio).
+
+**La bibliothèque n'ajoute aucune confiance.** Une entrée est une **adresse proposée**, rien de plus :
+
+- connecter passe par la route de l'adresse collée (`POST /api/studio/mcp/connect`) : même garde de sortie avant
+  chaque requête (https, 443, adresses publiques, épinglage DNS, aucune redirection), même limite par minute, même
+  scellement du jeton lié au propriétaire et à l'URL exacte ; le serveur enregistré est un serveur ordinaire (même
+  forme, mêmes plafonds : 20 serveurs, 4 par agent, 8 outils MCP par agent, 10 appels par tour) ;
+- la liste d'outils affichée vient **du serveur, à l'instant** (`initialize` + `tools/list`), pas du catalogue ; ce
+  sont les annotations du serveur (`readOnlyHint`) qui décident de la demande d'accord, à chaque tour. Testé : une
+  entrée cataloguée « tout en lecture » dont le serveur déclare un outil d'écriture demande bien l'accord
+  (`test_a_connected_connector_runs_like_a_pasted_server_and_a_write_still_asks`) ; une adresse cataloguée qui se
+  met à résoudre vers un réseau privé est refusée sans aucune connexion ;
+- le catalogue ne contient aucun secret et aucun logo : un **monogramme neutre** de 1 à 3 lettres dessiné par la
+  page (jamais d'image distante, jamais de marque déposée sans droit) ; le champ `logo` est refusé par la validation.
+
+### Ce que voit la personne
+
+- *Serveurs MCP* → **Mes serveurs | Bibliothèque**. Onglet vide : « Parcourir la bibliothèque » d'abord, « Ajouter
+  par adresse » (le parcours d'avant, inchangé) à côté.
+- **Grille** : recherche (accents et casse ignorés, tous les mots comptent), puces de catégories, cartes
+  (monogramme, nom, éditeur, une ligne, pastilles « sans compte » / « jeton » / « lecture seule » / « bientôt »,
+  date de vérification). « lecture seule » n'apparaît que si **tous** les outils observés à la vérification se
+  déclaraient en lecture. États : squelette pendant le chargement, erreur avec *Réessayer*, « Aucun connecteur ne
+  correspond » avec *Tout afficher* (annoncé aux lecteurs d'écran).
+- **Fiche** (dialogue modal, titre = le connecteur, Échap rend le focus à la carte) : *Ce qu'il sait faire* = la
+  liste d'outils lue à l'instant par le serveur de Bird (« lecture » / « demande votre accord » / « trop complexe
+  pour Bird ») ; *Autorisations* (tout en lecture, mixte, ou « aucun outil ne se déclare en lecture seule : Bird
+  demande votre accord avant chaque appel », avec la mention que ces étiquettes viennent du serveur) ; le jeton si
+  l'entrée en demande un (un champ, lien officiel « Obtenir un jeton » ouvert dans un nouvel onglet,
+  `rel="noopener noreferrer"`) ou en accepte un facultatif ; *Ce qui sort de Bird* (ce que reçoit l'éditeur à
+  chaque appel, d'où part l'appel) ; *À propos* (adresse, nom dans le registre MCP officiel, ce qui a été vérifié
+  et quand). Les actions restent visibles au pied de la fiche.
+- **Connecter** : sans jeton, un clic depuis la carte, la carte passe à « Connecté » ; avec jeton, la fiche le
+  demande, le scelle comme aujourd'hui et ne le garde jamais dans la page. Le serveur apparaît dans *Mes serveurs*
+  et se relie à un agent exactement comme une adresse collée.
+- **Depuis un agent** (*Avancé* → *Serveurs MCP* → *Bibliothèque*) : la fiche liste les outils avec des cases ;
+  ceux de **lecture sont pré-cochés** jusqu'à la place restante de l'agent (8 outils MCP au plus), ceux qui écrivent
+  restent décochés ; une ligne donne « n outils choisis · environ X jetons ajoutés à chaque tour (estimation) » ;
+  *Ajouter à l'agent (n outils)*. Un connecteur à jeton se connecte d'abord, puis montre sa liste à cocher.
+- **OAuth seulement** : carte en pointillés « bientôt », fiche sans *Connecter*, qui dit pourquoi (§ 10).
+
+### Le catalogue du 09/12/2026
+
+Chaque entrée a été vérifiée **depuis l'environnement de revue, avec le client MCP de Bird**
+(`scripts/studio_connectors_check.py`, `BIRD_PIN_DNS=0` derrière le proxy de sortie) et recoupée avec le registre
+MCP officiel (`registry.modelcontextprotocol.io`, API `v0/servers`). Rien n'est repris de mémoire.
+
+| Entrée            | Adresse                              | Registre officiel                    | Observé sans identifiants                                   | Dans la bibliothèque |
+| ----------------- | ------------------------------------ | ------------------------------------ | ----------------------------------------------------------- | -------------------- |
+| `context7`        | `https://mcp.context7.com/mcp`       | `io.github.upstash/context7`         | ouvert : Context7 4.9.8, 2 outils, 2 en lecture             | sans compte (jeton facultatif) |
+| `cloudflare-docs` | `https://docs.mcp.cloudflare.com/mcp` | `com.cloudflare.mcp/mcp`            | ouvert : docs-ai-search 0.5.0, 2 outils, 2 en lecture       | sans compte          |
+| `deepwiki`        | `https://mcp.deepwiki.com/mcp`       | non inscrit (page du serveur)        | ouvert : DeepWiki 4.0.2, 3 outils, aucun déclaré en lecture | sans compte ; accord à chaque appel |
+| `huggingface`     | `https://huggingface.co/mcp`         | `co.huggingface/hf-mcp-server`       | ouvert : co.huggingface/mcp 0.5.5, 11 outils, 3 en lecture  | sans compte (jeton facultatif) |
+| `github`          | `https://api.githubcopilot.com/mcp/` | `io.github.github/github-mcp-server` | 401 ; le registre déclare un jeton (« PAT or App token »)   | jeton (connexion avec jeton **non essayée**) |
+| `notion`          | `https://mcp.notion.com/mcp`         | `com.notion/mcp`                     | 401 + métadonnées OAuth                                     | bientôt              |
+| `linear`          | `https://mcp.linear.app/mcp`         | `app.linear/linear`                  | 401 + métadonnées OAuth                                     | bientôt              |
+| `sentry`          | `https://mcp.sentry.dev/mcp`         | `io.github.getsentry/sentry-mcp`     | 401 + métadonnées OAuth                                     | bientôt              |
+| `stripe`          | `https://mcp.stripe.com`             | `com.stripe/mcp`                     | 401 + métadonnées OAuth (`access.stripe.com`)               | bientôt              |
+
+**Hors catalogue** : `mcp.data.gouv.fr` (données publiques françaises, voulu en tête) : la connexion TLS est coupée
+depuis l'environnement de revue (« connection reset », trois essais) et le registre officiel n'a pas d'entrée pour
+cet hôte ; il n'a donc **pas** été ajouté. À vérifier depuis la production avec le script, puis à ajouter (la
+catégorie « Données publiques » existe déjà, elle ne s'affiche qu'avec une entrée).
+
+**Non vérifié** : aucune connexion avec jeton (GitHub ; jeton facultatif de Hugging Face et de Context7) n'a pu
+être essayée, faute de compte de test ; les liens « Obtenir un jeton » de GitHub et de Context7 sont ceux que
+déclare le registre (dépôt officiel, site), ces hôtes n'étant pas joignables d'ici. Aucun appel d'outil par le
+**vrai modèle** n'a été mesuré sur ces serveurs : rien ne peut l'être dans cet environnement.
+
+Estimation de taille (même calcul que `scripts/studio_prompt_size.py`, sur les listes réelles du 09/12/2026) :
+
+| Connecteur      | Outils | Pré-cochés (lecture) | Jetons estimés des pré-cochés | Tous les outils |
+| --------------- | -----: | -------------------: | ----------------------------: | --------------: |
+| Context7        |      2 |                    2 |                           510 |             510 |
+| Cloudflare Docs |      2 |                    2 |                           180 |             180 |
+| DeepWiki        |      3 |                    0 |                             0 |             350 |
+| Hugging Face    |     11 |                    3 |                           790 |           2 720 |
+
+### Ajouter ou revoir une entrée
+
+1. **Trouver l'adresse déclarée** dans le registre officiel :
+   `curl "https://registry.modelcontextprotocol.io/v0/servers?search=<nom>&version=latest"` → `remotes[].url`
+   (type `streamable-http` seulement : l'ancien transport SSE n'est pas pris en charge), `remotes[].headers` (un
+   jeton déclaré), `repository`, `websiteUrl`. Un serveur absent du registre n'est accepté que si sa propre page
+   officielle donne l'adresse (`docs_url`).
+2. **Observer la poignée de main** avec le client de Bird :
+   `.venv/bin/python scripts/studio_connectors_check.py https://…/mcp` → « open » (nom, version, nombre d'outils,
+   combien en lecture) ou le refus HTTP avec son `WWW-Authenticate`. Un hôte injoignable n'entre pas.
+3. **Écrire l'entrée** dans `connectors.json` : `id`, `name`, `publisher`, `monogram` (1 à 3 lettres), `category`,
+   `description` FR/EN (une ligne, **pas plus que ce que disent le registre ou la liste d'outils**), `url`, `status`
+   (`available`, ou `soon` si OAuth seulement), `auth` (`none` | `bearer` | `header` + `header` | `oauth` ;
+   `token_url` officiel et `token_note` FR/EN dès qu'un jeton est demandé ou accepté, `optional_token` s'il est
+   facultatif), `sends` FR/EN (ce qui part à chaque appel, d'après les arguments des outils), `registry` (nom
+   dans le registre ou `null`), `verified` (`date`, `result` = `open` | `unauthorized`, `server`, `tools`,
+   `read_only`, `what` FR/EN : exactement ce qui a été observé, et ce qui ne l'a pas été).
+4. **Valider** : `pytest -q tests/test_studio_connectors.py` (schéma, cohérence : OAuth ⇔ `soon`, résultat observé ⇔
+   type d'authentification, compteurs seulement si la liste a été lue, pas deux fois la même adresse, https et nom
+   de domaine seulement, aucun champ inconnu) et `node --test tests/js/studio-connectors.test.mjs`.
+5. **Regarder** la carte et la fiche (360 px sombre, bureau clair) :
+   `.venv/bin/python tests/e2e/studio_connectors_server.py 9499 --live`, puis mettre à jour `reviewed`.
+6. **Revue périodique** : `scripts/studio_connectors_check.py` sans argument compare chaque entrée à ce que le
+   serveur répond aujourd'hui (code de sortie 1 si l'une diffère) ; une entrée qui ne répond plus comme cataloguée
+   est corrigée ou retirée.
+
+### Exploitation
+
+`BIRD_STUDIO_LIBRARY` (§ 6) masque la bibliothèque ou la réduit à une liste d'identifiants ; l'onglet redevient
+alors celui d'avant (adresse seulement). Ce réglage restreint ce qui est **proposé** : ce qui est **joignable**
+reste décidé par la garde de sortie, pour une adresse cataloguée comme pour une adresse collée. Un fichier de
+catalogue invalide donne une bibliothèque absente (`connectors: false`, 503 `catalogue_unavailable`), jamais un
+catalogue à moitié lu. Il n'y a pas de section Studio dans `docs/ADMIN.md` : la variable est documentée ici.
+
+## 10. OAuth des connecteurs : conception
+
+**Décision du 09/12/2026 : conçu, pas livré.** Les connecteurs qui n'offrent qu'OAuth (Notion, Linear, Sentry,
+Stripe) sont listés « bientôt ». Raisons, dans l'ordre :
+
+1. **Le rangement ne suffit pas tel quel.** Un jeton OAuth se renouvelle, et le jeton de renouvellement **tourne**
+   (OAuth 2.1) : chaque rafraîchissement doit réécrire le secret. Avec un compte, il faut une écriture atomique
+   depuis un tour de chat (deux tours simultanés) ; sans compte, le navigateur ne garde que la valeur scellée et
+   **aucun canal n'existe aujourd'hui pour qu'un tour lui renvoie un nouveau scellé** : un onglet fermé au mauvais
+   moment perd la connexion. La base refuse aussi `oauth` (`check (auth_kind in ('none','bearer','header'))`) : il
+   faut une migration et une table des clients enregistrés.
+2. **Rien de réel ne peut être essayé ici** : aucun compte tiers, donc aucun écran d'accord réel. Un faux serveur
+   OAuth validerait notre lecture des normes, pas l'interopérabilité ; livrer un parcours jamais passé contre un
+   vrai serveur d'autorisation serait un demi-parcours.
+3. Deux des cinq serveurs observés (GitHub : `github.com/login/oauth` ; Stripe : `access.stripe.com/mcp`) ont leur
+   serveur d'autorisation sur des hôtes non joignables d'ici : leur enregistrement de client n'a pas pu être lu.
+
+### Ce qui a été observé (09/12/2026, requêtes réelles)
+
+| Serveur | `WWW-Authenticate` du 401 | Métadonnées de ressource (RFC 9728) | Serveur d'autorisation (RFC 8414) |
+| ------- | ------------------------- | ----------------------------------- | --------------------------------- |
+| Notion  | `Bearer realm="OAuth", resource_metadata=".../.well-known/oauth-protected-resource/mcp", scope="default"` | `resource` = l'URL MCP, `authorization_servers: ["https://mcp.notion.com"]` | `/authorize`, `/token`, `/register` ; PKCE `S256` ; `authorization_code` + `refresh_token` ; client public (`none`) ; document de métadonnées de client accepté |
+| Linear  | idem, `scope="read write"` | `authorization_servers: ["https://mcp.linear.app"]`, portées `read`, `write` | idem (`/authorize`, `/token`, `/register`, `S256`, client public, document de client accepté) |
+| Sentry  | idem, sans portée | `authorization_servers: ["https://mcp.sentry.dev"]`, portées `org:read`, `project:write`, … | `/oauth/authorize`, `/oauth/token`, `/oauth/register`, `S256`, client public, document de client accepté |
+| GitHub  | `Bearer error="invalid_request", …, resource_metadata=".../.well-known/oauth-protected-resource/mcp/"` | `authorization_servers: ["https://github.com/login/oauth"]` | non lu d'ici |
+| Stripe  | `Bearer resource_metadata="https://mcp.stripe.com/.well-known/oauth-protected-resource"` | `authorization_servers: ["https://access.stripe.com/mcp"]`, portée `mcp` | non lu d'ici |
+
+### Le parcours à réaliser (derrière `BIRD_STUDIO_OAUTH`, éteint par défaut)
+
+Tout se passe **côté serveur de Bird**, chaque requête par la garde de sortie (`guard.check_url`, épinglage, aucune
+redirection suivie, 64 ko par réponse, 12 s) ; la page ne contacte toujours aucun tiers (la personne **navigue**
+vers l'écran d'accord dans un nouvel onglet, ce n'est pas une requête de la page : la CSP ne change pas).
+
+1. **Découverte** (`POST /api/studio/oauth/start {server}`) : un `initialize` sans identifiants → 401 ; lire
+   `resource_metadata` dans `WWW-Authenticate` (**même origine que le serveur MCP**, sinon refus), à défaut
+   `/.well-known/oauth-protected-resource<chemin>` ; exiger `resource` = l'URL du serveur ; prendre le premier
+   `authorization_servers` ; lire `/.well-known/oauth-authorization-server` (puis `openid-configuration`) ; exiger
+   `issuer` identique, des points d'accès en https, `S256` dans `code_challenge_methods_supported` (sinon refus : pas
+   de PKCE « plain », pas de flux implicite).
+2. **Client** : (a) si `client_id_metadata_document_supported`, `client_id` =
+   `https://<domaine de Bird>/oauth/client.json` (fichier statique : nom « Bird », `redirect_uris`, client public) ;
+   (b) sinon enregistrement dynamique (RFC 7591) au `registration_endpoint` (`token_endpoint_auth_method: "none"`,
+   `grant_types: ["authorization_code","refresh_token"]`), le `client_id` gardé par émetteur dans
+   `studio.oauth_clients (issuer, client_id, created_at)` ; (c) sinon un client créé par l'exploitant
+   (`BIRD_STUDIO_OAUTH_CLIENTS`, JSON `{issuer: {client_id}}`, secret éventuel dans une variable à part) ; à défaut
+   le connecteur reste « bientôt ».
+3. **Autorisation** : `code_verifier` de 32 octets aléatoires, `code_challenge` S256 ; `state` = jeton signé
+   (`birds/web/tokens.py`, 10 min, usage unique) portant propriétaire, identifiant et URL du serveur, émetteur,
+   `token_endpoint`, `client_id`, nonce ; le vérificateur ne va jamais dans une URL : scellé (AES-GCM) dans un cookie
+   `HttpOnly; Secure; SameSite=Lax` de 10 min lié au nonce. Paramètres : `response_type=code`, `redirect_uri` exact
+   `https://<domaine de Bird>/api/studio/oauth/callback`, `resource=<URL du serveur>` (RFC 8707), portées = celles du
+   401 ou des métadonnées, jamais plus. La page affiche l'hôte de l'écran d'accord avant d'ouvrir l'onglet.
+4. **Retour** (`GET /api/studio/oauth/callback?code&state[&iss]`) : signature et âge du `state`, cookie présent et
+   lié, `iss` = émetteur attendu quand il est fourni (RFC 9207, défense contre le mélange de serveurs) ; échange du
+   code au `token_endpoint` (formulaire, `code_verifier`, `resource`) ; la réponse est scellée
+   (`{access_token, refresh_token, expires_at, token_endpoint, client_id, scope}`, données associées = propriétaire
+   + URL exacte, `seal.MAX_SECRET` porté à 8 192). Compte : `token_sealed` du serveur. Navigateur : la valeur scellée
+   attend 5 min, à usage unique, sous le nonce ; la page du Studio la retire (`GET /api/studio/oauth/result`) et
+   l'enregistre. La page de retour n'affiche qu'« Connexion réussie, vous pouvez fermer cet onglet ».
+5. **Usage** : `runner.attach` ouvre le scellé → `Authorization: Bearer <access_token>`. `auth.kind = "oauth"`
+   rejoint `spec.AUTH_KINDS` (migration : contrainte SQL étendue).
+6. **Renouvellement** : à moins de 60 s de `expires_at`, ou sur un 401 → `grant_type=refresh_token` par la garde ;
+   le nouveau couple est rescellé. Compte : écriture « comparer et remplacer » sur l'ancien scellé (le tour perdant
+   relit) ; navigateur : l'événement `studio` du tour porte `{server, sealed}` et la page l'enregistre (**le canal
+   à créer**). Renouvellement refusé → les outils du serveur sont retirés du tour et la page propose de reconnecter.
+7. **Retrait** : supprimer le serveur appelle `revocation_endpoint` s'il existe (au mieux), puis efface le scellé.
+8. **Inchangé** : résultats traités comme des données, accord avant tout outil qui n'est pas en lecture, plafonds
+   par agent, limite de connexions ; les jetons ne sont jamais renvoyés en clair au navigateur ni journalisés.
+
+### Tests à écrire avec le parcours
+
+Un faux serveur MCP OAuth (`tests/fixtures/fake_oauth_mcp.py` : 401 + `WWW-Authenticate`, métadonnées de ressource
+et d'autorisation, `/register`, `/authorize` qui accorde, `/token` qui vérifie PKCE et fait tourner le jeton de
+renouvellement, outils derrière le jeton). Cas : parcours complet dans les deux rangements ; `resource_metadata`
+d'une autre origine, émetteur différent, `S256` absent, `state` rejoué ou expiré, cookie absent, `iss` faux : refusés ;
+métadonnées ou point d'accès sur une adresse privée : refusés sans connexion ; renouvellement avec rotation et deux
+tours simultanés ; jeton jamais dans une réponse, un journal ou un jeton de confirmation ; drapeau éteint : aucune
+route. Puis, avant d'allumer le drapeau : un essai réel par connecteur avec un compte de test, noté ici.

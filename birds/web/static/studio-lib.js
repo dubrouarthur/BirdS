@@ -289,6 +289,9 @@ export async function connect(server, token) {
   });
 }
 
+/** The connector library (birds/web/studio/connectors.json): reviewed suggestions, no secret. */
+export const connectors = () => api("/api/studio/connectors");
+
 /** Save a server and its listed tools. The browser keeps a sealed token at most; an account keeps it server side. */
 export async function saveServer(server, token, sealed) {
   const clean = { id: server.id, label: server.label, url: server.url, auth: { kind: server.auth?.kind || "none", ...(server.auth?.header ? { header: server.auth.header } : {}) }, tools: server.tools || [] };

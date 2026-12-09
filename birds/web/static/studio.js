@@ -539,10 +539,23 @@ function skillsPanel() {
 /** The Servers tab, as the Skills tab: an empty library is one hero with its call to action inside; the open form
  *  takes the place of the button (one way forward at a time) and carries its own safety line. */
 function serversPanel() {
+  const offered = libraryOffered();
+  if (!offered) view.srv = "mine";
+  const pill = (key) => h("button", { class: "sdc-pill", type: "button", id: `sd-srv-${key}`, "aria-pressed": String((view.srv || "mine") === key),
+    onclick: () => ((view.srv = key), drawList(), $(`sd-srv-${key}`)?.focus()) }, t(`studio.lib.tab.${key}`));
+  const sw = offered && h("div", { class: "sdc-switch", role: "group", "aria-label": t("studio.lib.tab.aria") }, pill("mine"), pill("library"));
+  if (offered && view.srv === "library")
+    return [sw, libraryHost({ onMine: (srv) => {
+      view.srv = "mine";
+      drawList();
+      ($("sd-lib-servers")?.querySelector(`[data-edit-server="${srv?.id}"]`) || $("sd-srv-mine"))?.focus();
+    } })];
   const list = h("div", { class: "sd-servers", id: "sd-lib-servers" });
   const servers = L.lib.data.servers;
   let lead = null; // the bar (or the hero) with « Ajouter un serveur MCP »: away while the form is open
-  const add = button("btn-primary sd-btn", "plus", t("studio.server.new"), () => {
+  // an empty tab offers the library first; with servers, the switch above is the way to it (one way, not two)
+  const browse = offered && !servers.length && button("btn-primary sd-btn", "search", t("studio.lib.browse"), () => ((view.srv = "library"), drawList(), $("sd-srv-library")?.focus()), { id: "sd-server-browse" });
+  const add = button(offered && !servers.length ? "btn-outline sd-btn" : "btn-primary sd-btn", "plus", t(offered ? "studio.lib.by_url" : "studio.server.new"), () => {
     if (list.querySelector(".sd-server.is-new")) return list.querySelector(".sd-server.is-new input")?.focus();
     const card = serverEditor(null, { onDone: () => drawList() });
     lead.hidden = true;
@@ -556,8 +569,49 @@ function serversPanel() {
     ? h("div", { class: "sd-bar sd-servers-bar" }, add)
     : h("div", { class: "sd-hero is-small" }, h("span", { class: "sd-hero-mark", "aria-hidden": "true" }, icon("tool")),
       h("h3", { class: "sd-hero-title", text: t("studio.server.empty.title") }), h("p", { class: "sd-hero-text", text: t("studio.server.empty") }),
-      h("div", { class: "sd-bar is-center" }, add));
-  return [lead, list];
+      h("div", { class: "sd-bar is-center" }, browse, add));
+  return [sw, lead, list];
+}
+
+// ------------------------------------------------------------------ the connector library (studio-connectors.js)
+
+/** Offered by this deployment (BIRD_STUDIO_LIBRARY, /api/studio): otherwise the tab is today's, address only. */
+const libraryOffered = () => !!L.lib.info?.connectors;
+let connectorsMod = null; // loaded on first need: never with the chat, nor with the Studio's first screen
+const connectorsModule = () => import("./studio-connectors.js").then((m) => m.styled.then(() => (connectorsMod = m)));
+
+/** Where the library is drawn: at once when its module is here (focus and search survive a redraw), else after a
+ *  short skeleton. ``extra``: {agent?, onChange?, onMine?}. */
+function libraryHost(extra = {}) {
+  const ctx = { busy, note, errText, dialog, ...extra };
+  const box = h("div", { class: "sdc-host" });
+  if (connectorsMod) box.append(connectorsMod.libraryView(ctx));
+  else {
+    box.append(skeleton(6));
+    const mount = () => connectorsModule().then((m) => box.isConnected && box.replaceChildren(m.libraryView(ctx)), () => {
+      const retry = button("btn-outline btn-small", "retry", t("studio.load.retry"), () => busy(retry, mount()));
+      box.replaceChildren(h("div", { class: "sd-banner is-bad", role: "alert" }, icon("alert"), h("span", { text: t("studio.err.generic") }), retry));
+    });
+    mount();
+  }
+  return box;
+}
+
+/** The library opened from an agent (« Avancé », serveurs MCP): a dialog; a connector's sheet adds it to the agent
+ *  with the tools chosen there. */
+function libraryDialog(trigger) {
+  const a = view.draft;
+  let added = null;
+  const dlg = dialog(t("studio.lib.title"), trigger, libraryHost({ agent: a, onChange: (server) => {
+    (view.srvOpen || (view.srvOpen = new Set())).add(server.id);
+    redrawBlock("servers");
+    added = server.id;
+    dlg.close();
+  } }));
+  // after the dialogs' own focus return: the server just added, its first tool (the block may have been redrawn since)
+  dlg.addEventListener("close", () => added && view.ui?.servers.querySelector(`[data-server="${added}"] .sd-tools input:not(:disabled), [data-server="${added}"] [data-edit-server]`)?.focus());
+  dlg.classList.add("sd-dialog-wide", "sdc-dialog");
+  return dlg;
 }
 
 const hostOf = (url) => {
@@ -1080,6 +1134,7 @@ function serversBlock() {
     ed.querySelector("input")?.focus();
   }, { id: "sd-server-add" });
   out.push(add);
+  if (libraryOffered()) out.push(button("btn-quiet btn-small sd-add", "search", t("studio.lib.open"), (e) => libraryDialog(e.currentTarget), { id: "sd-server-lib" }));
   return out;
 }
 
