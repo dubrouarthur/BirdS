@@ -26,6 +26,7 @@ from . import http
 
 MAX_PAGES = 3  # result pages opened for one ask, in the search's order
 MAX_RESULTS = 6  # search results considered
+MAX_FOLLOW = 2  # recipe pages opened from pages that only list recipes, for one ask
 BUDGET_S = 14.0  # wall clock for the pages (the search has its own deadline)
 MIN_MATCH = 0.66  # share of the dish's words the recipe's title must name (every word of a one- or two-word dish)
 MAX_SERVINGS = 100
@@ -118,31 +119,63 @@ def pick(found: list[dict], q: str) -> dict | None:
 
 
 def lookup(ctx, q: str, results: list[dict]) -> tuple[dict | None, list[dict]]:
-    """(the first usable recipe of the result pages, what happened on each page tried)."""
+    """(the first usable recipe of the result pages, what happened on each page tried).
+
+    Results that read like one recipe are opened before those that read like a list of recipes (the search's order
+    is kept inside each group). A page that lists recipes and publishes none itself is followed once: the recipe
+    page it links to for the dish asked (recipes.listing_links: same host, no query string) is opened through the
+    same guarded fetch, and only its own Recipe object is read. No link is followed once the run holds untrusted
+    content (the taint rule of read_page)."""
     from birds.harness import safety
+    from birds.harness.tools import web
 
     tried: list[dict] = []
     until = time.monotonic() + BUDGET_S
-    for r in results:
-        if len(tried) >= MAX_PAGES or time.monotonic() > until:
+    follows = 0
+    opened = 0
+    may_follow = getattr(ctx, "recorded", None) is not None or not web.tainted(ctx)
+
+    def read(url: str, via: str = "") -> tuple[dict | None, str, str]:
+        """(the recipe or None, the page's final URL, its HTML), with the line of the trace."""
+        step = {"url": url, **({"via": via} if via else {})}
+        try:
+            final, page = _page(ctx, url)
+        except (ToolError, Blocked) as e:
+            tried.append({**step, "code": "unreachable", "why": str(e)[:80]})
+            return None, "", ""
+        if not page:
+            tried.append({**step, "code": "not_html"})
+            return None, "", ""
+        got = pick(R.extract(page, final or url), q)
+        if got is None or safety.is_adult_text(got["title"]):
+            tried.append({**step, "code": "no_recipe"})
+            return None, final or url, page
+        tried.append({**step, "code": "recipe"})
+        return got, final or url, page
+
+    ordered = sorted(results, key=lambda r: R.listing_like(r.get("title"), r["url"]))  # stable: one recipe first
+    for r in ordered:
+        if opened >= MAX_PAGES or time.monotonic() > until:
             break
         url = r["url"]
         if safety.is_adult_url(url) or safety.is_adult_text(r.get("title")):
             continue
-        try:
-            final, page = _page(ctx, url)
-        except (ToolError, Blocked) as e:
-            tried.append({"url": url, "code": "unreachable", "why": str(e)[:80]})
+        opened += 1
+        got, final, page = read(url)
+        if got is not None:
+            return got, tried
+        if not page or not may_follow:
             continue
-        if not page:
-            tried.append({"url": url, "code": "not_html"})
-            continue
-        got = pick(R.extract(page, final or url), q)
-        if got is None or safety.is_adult_text(got["title"]):
-            tried.append({"url": url, "code": "no_recipe"})
-            continue
-        tried.append({"url": url, "code": "recipe"})
-        return got, tried
+        for cand in R.listing_links(page, final, q, MAX_FOLLOW - follows):
+            if follows >= MAX_FOLLOW or time.monotonic() > until:
+                break
+            if safety.is_adult_url(cand["url"]) or safety.is_adult_text(cand["title"]):
+                continue
+            follows += 1
+            tried[-1]["code"] = "listing"
+            got, _, _ = read(cand["url"], via=url)
+            if got is not None:
+                return got, tried
     return None, tried
 
 

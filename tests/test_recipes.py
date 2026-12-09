@@ -568,3 +568,59 @@ def test_the_router_mix_teaches_positives_and_look_alikes():
     bench = {q for q, _ in B.RECIPE_YES + B.RECIPE_ROUTER_YES} | set(B.RECIPE_NO)
     assert not bench & {r[2] for r in rows}
     assert "find_recipe" in M.NATIVE and "recipes" in M.FAMILY_SHARE
+
+
+# ---------------------------------------------------------------- pages that list recipes (« recette crêpes »)
+
+LISTING = "https://www.cuisine.example.org/categories/desserts/crepes-cat48709"
+CREPES = "https://www.cuisine.example.org/recettes/pate-a-crepes-56046.aspx"
+SUZETTE = "https://www.cuisine.example.org/recettes/crepes-suzette-au-grand-marnier-4411.aspx"
+
+
+def test_a_listing_page_gives_its_recipe_links_for_the_dish_closest_first():
+    got = X.listing_links(page("listing"), LISTING, "crepes")
+    # same host, no query string, no other listing, no script; a page with a recipe number in its address first
+    assert [x["url"] for x in got] == [CREPES, SUZETTE, "https://www.cuisine.example.org/recettes/crepes"]
+    assert got[0]["title"] == "Pâte à crêpes"
+    assert X.listing_links(page("listing"), LISTING, "gâteau au yaourt")[0]["url"].endswith("gateau-au-yaourt-1200.aspx")
+    assert X.listing_links(page("listing"), LISTING, "blanquette de veau") == []  # the dish is not listed
+    assert X.listing_links(page("listing"), LISTING, "") == [] and X.listing_links("", LISTING, "crepes") == []
+    assert X.listing_links(page("listing"), "not a url", "crepes") == []
+    assert X.listing_like("1184 recettes de crepes - recettes faciles de desserts", LISTING)
+    assert X.listing_like("Crêpes", "https://www.marmiton.example/recettes/recherche.aspx?aqt=crepes")
+    assert not X.listing_like("Pâte à crêpes : la recette facile", CREPES)
+
+
+def test_donne_moi_une_recette_de_crepes_follows_the_listing_to_a_real_recipe(monkeypatch):
+    """The production trace: every result for « crepes » was a page listing recipes, and no card was shown."""
+    results = [{"title": "1184 recettes de crepes - recettes faciles de desserts", "url": LISTING, "snippet": ""}]
+    pages = {LISTING: "listing", CREPES: "crepes", SUZETTE: "no-recipe"}
+    ctx = _ctx(monkeypatch, results=results, pages=pages)
+    text = T.find_recipe({"query": "crepes"}, ctx)
+    w = ctx.step_info["widget"]
+    assert w["title"] == "Pâte à crêpes" and w["source"]["url"] == CREPES and w["ingredients"][0] == "250 g de farine"
+    assert ctx.seen == [LISTING, CREPES]
+    assert ctx.step_info["tried"] == [{"url": LISTING, "code": "listing"},
+                                      {"url": CREPES, "via": LISTING, "code": "recipe"}]  # fmt: skip
+    assert "Recette : Pâte à crêpes" in text and ctx.sources == [CREPES]
+
+
+def test_one_recipe_is_opened_before_a_listing_and_the_follow_is_bounded(monkeypatch):
+    results = [{"title": "1184 recettes de crepes", "url": LISTING, "snippet": ""},
+               {"title": "Pâte à crêpes facile", "url": CREPES, "snippet": ""}]  # fmt: skip
+    ctx = _ctx(monkeypatch, results=results, pages={LISTING: "listing", CREPES: "crepes"})
+    T.find_recipe({"query": "crêpes"}, ctx)
+    assert ctx.seen == [CREPES]  # the result that reads like one recipe first: the listing is never opened
+    # linked pages that publish no recipe: two are tried, then the tool says so as before
+    ctx = _ctx(monkeypatch, results=[results[0]], pages={LISTING: "listing", CREPES: "no-recipe", SUZETTE: "no-recipe"})
+    text = T.find_recipe({"query": "crepes"}, ctx)
+    assert "widget" not in ctx.step_info and "aucune fiche recette" in text
+    assert ctx.seen == [LISTING, CREPES, SUZETTE] and T.MAX_FOLLOW == 2
+
+
+def test_no_link_is_followed_once_the_run_holds_untrusted_content(monkeypatch):
+    results = [{"title": "1184 recettes de crepes", "url": LISTING, "snippet": ""}]
+    ctx = _ctx(monkeypatch, results=results, pages={LISTING: "listing", CREPES: "crepes"})
+    ctx.fetched.append(("https://autre.example.org/", "une page lue plus tôt"))
+    T.find_recipe({"query": "crepes"}, ctx)
+    assert ctx.seen == [LISTING] and "widget" not in ctx.step_info
