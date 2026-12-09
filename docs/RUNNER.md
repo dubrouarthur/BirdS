@@ -243,6 +243,30 @@ parmi les outils proposés. Mesure sur 26 tours types (harnais seul, modèle sim
 tort sur 8 tours (présentation, tableur, mail, document Word depuis un PDF, résumé, question et traduction d'une pièce
 jointe, FR et EN), 0 après ; banc des déclenchements inchangé.
 
+## La console : Bird travaille sur son ordinateur (`run_command`, 09/12/2026)
+
+Bird ne se contente plus d'envoyer un programme : il peut **agir dans la console** de son ordinateur distant, commande
+après commande, dans le dossier de travail de la conversation (les pièces jointes y sont, ce qu'une commande ou un
+programme précédent a écrit aussi). Regarder avant d'agir (`ls -l`, `file`, `head`, `unzip -l`, `pdfinfo`), lancer un
+outil en ligne de commande (`unzip`, `grep`, `jq`, `sqlite3`, `pandoc`, `qpdf`, `ffmpeg`, `tesseract`…), vérifier ce
+qu'un programme a produit puis continuer.
+
+- **Outil** : `run_command {command}` (`birds/console_schemas.py`, `tools/actions.run_command`). Une ligne de shell
+  POSIX, 4 000 caractères au plus ; mêmes isolement, quotas, limite de temps et absence de réseau qu'un programme. Rien
+  ne tourne jamais sur la machine de l'application : sans Bird Runner, l'outil n'existe pas.
+- **Quand il est proposé** (le modèle décide ensuite) : les mots de la personne appellent la console
+  (`turnchecks.console_wanted` : « dans ta console », « exécute `wc -l` », « dézippe cette archive », « liste les
+  fichiers du dossier de travail ») ; ou Bird a déjà lancé un programme dans le tour et poursuit son travail sur place.
+  Jamais sur une question À PROPOS d'une commande (« comment utiliser grep ? »), ni sur un tour auquel un outil natif
+  répond (règle ci-dessus). Un tour ordinaire garde le bloc d'outils entraîné tel quel.
+- **Ce que la personne voit** : la console de Bird, une ligne `$ commande` par action, la sortie qui arrive en direct,
+  l'état (terminé, erreur, temps dépassé) et les fichiers que CETTE commande a écrits, offerts en téléchargement.
+- **Garde-fous** : compté comme `run_python` dans la limite des actions du tour (5 au total, `max_side_effects`), soumis à accord après une page qui
+  donnait des ordres (`guard.needs_approval`), sortie traitée comme contenu externe.
+- **Mesure** : indice au banc des déclenchements (famille `console`, 18 oui / 20 non, `scripts/bench_console.py`) ;
+  tours complets contre un vrai Runner local avec un modèle simulé (`tests/test_console.py`). Reste à faire : exemples
+  d'entraînement et entrée de catalogue du routeur, à mesurer avec le vrai modèle.
+
 ## Audit du parcours web (09/12/2026)
 
 Corrigé, un test par point (`tests/test_runner_web.py`, `tests/js/terminal.test.mjs`) :

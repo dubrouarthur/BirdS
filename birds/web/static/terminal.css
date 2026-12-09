@@ -78,7 +78,7 @@
 }
 .term-cmd {
   display: flex;
-  align-items: center;
+  align-items: baseline; /* a command that wraps keeps its prompt on the first line */
   gap: 8px;
   min-inline-size: 0;
   min-block-size: 32px;
@@ -107,6 +107,7 @@
 }
 .term-copy {
   margin-inline-start: auto;
+  align-self: flex-start;
 }
 .term-screen .btn.term-copy {
   color: var(--term-muted);

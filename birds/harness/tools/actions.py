@@ -494,7 +494,9 @@ def _runner_run(ctx, cfg, client, session: str, wall: float, code: str, title: s
     if got.get("exit_code"):
         out += f"\n[exit code {got['exit_code']}]\n" + str(got.get("stderr") or "")[-1500:]
     listing = [f for f in got.get("files") or [] if isinstance(f, dict) and f.get("name")]
-    files = [str(f["name"])[:80] for f in listing][:12]
+    # « Fichiers écrits »: what this run wrote or changed, never a file that was only there (sent, or left by an
+    # earlier command)
+    files = [str(f["name"])[:80] for f in listing if f.get("changed")][:12]
     back = _runner_back(cfg, ctx, session, listing, client)
     card = terminal_card(code, got, files, lang)
     card["downloads"] = back
