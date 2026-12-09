@@ -774,9 +774,9 @@ def chat_text(kind: str, doc: dict, lang: str, before: str = "", after: str = ""
                    "Click a cell to edit it, or ask me for a change (\"add a Total row\", \"sort by…\"). Download it "
                    "as .xlsx or CSV from the card.")  # fmt: skip
         if kind == "code":
-            tip = ("L'aperçu l'exécute à part, sans réseau ; la console et « Corriger avec Bird » sont juste dessous."
+            tip = ("L'aperçu l'exécute à part, sans réseau ; la console et « Corriger avec Bird » sont dans le canevas."
                    if fr else "The preview runs it apart, with no network; the console and \"Fix with Bird\" are "
-                   "right below.")  # fmt: skip
+                   "in the canvas.")  # fmt: skip
             files = codefiles.files_of(doc)
             entry_lang = files[codefiles.entry_index(files)]["lang"] if files else ""
             if entry_lang == "mermaid":

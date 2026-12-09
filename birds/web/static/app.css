@@ -12516,3 +12516,70 @@ html.acct-walled #empty .empty-title {
     text-align: start;
   }
 }
+
+/* ---- UX pass of 09/12/2026 (audit on 8 configurations: 1440 and 360 px, light and dark, FR and EN) */
+/* a phone: the « ⋯ » sheet is the thing being used; a toast (« Présentation prête · Ouvrir ») no longer sits on its
+   entries */
+@media (max-width: 480px) {
+  .menu,
+  .menu.menu-up {
+    z-index: 75;
+  }
+}
+/* one status above the message box: while the model's own status speaks (starting, maintenance) and offers Bird
+   local itself, the home screen's Bird local line steps aside (two calls to the same action, colliding on a phone) */
+body:has(#model-status:not([hidden])) .local-strip {
+  display: none;
+}
+/* a phone's first screen fits without scrolling: Bird local keeps its action, its sentence stays for a screen
+   reader (the line was 93 px tall and its button slid under the message box) */
+@media (max-width: 520px) {
+  .local-strip:not(.is-on) {
+    margin-block: 4px 6px;
+  }
+  .local-strip:not(.is-on) > .icon {
+    display: none;
+  }
+  .local-strip:not(.is-on) .ls-text {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+/* the demo is already named by the model chip of the top bar where there is one (wide screens) */
+@media (min-width: 900px) {
+  #demo-note {
+    display: none;
+  }
+}
+/* an answer that failed: a quiet card. The alert icon and the title say it; the sentence reads in the page's ink on
+   the page's surface (the full pink panel was the loudest thing in the app) */
+.notice-error {
+  border-color: var(--line-strong);
+  background: var(--surface);
+  color: var(--ink-2);
+}
+.notice-error > .icon,
+.notice-error .notice-text > strong {
+  color: var(--danger-ink);
+}
+/* touch: the small controls get a finger's target */
+@media (pointer: coarse) {
+  #btn-jump {
+    inline-size: 44px;
+    min-block-size: 44px;
+  }
+  .dock-legal a {
+    min-block-size: 44px;
+    padding-inline: 6px;
+  }
+  .seg {
+    min-block-size: 44px;
+  }
+  .email-sign-input {
+    min-block-size: 44px;
+  }
+}

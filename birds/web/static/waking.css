@@ -266,3 +266,8 @@
   color: var(--ink);
   font-weight: 500;
 }
+@media (pointer: coarse) {
+  .wk-link {
+    min-block-size: 44px;
+  }
+}

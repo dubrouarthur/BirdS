@@ -2639,7 +2639,8 @@ ol.cv-list > li::before {
   color: #8a5300;
 }
 .cv-tone-key .cv-callout-label {
-  color: var(--t-pos);
+  /* 4.5:1 on the tinted box in every theme of the page (the theme's green alone read 3.9:1 on #eaf6ef) */
+  color: color-mix(in srgb, var(--t-pos) 72%, #000);
 }
 .cv-a4 .cv-table {
   font-size: 0.9em;

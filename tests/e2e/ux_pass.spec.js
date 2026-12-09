@@ -94,7 +94,7 @@ async function scripted(page, events, ask) {
     await page.waitForTimeout(3500);
     const live = page.locator(".live-calm");
     const wakeText = (await live.innerText().catch(() => "")) || "";
-    if (!wakeText.includes(fr ? "Bird se réveille" : "Bird is waking up")) problems.push(`${c.name}: wake line «${wakeText}»`);
+    if (!wakeText.includes(fr ? "Bird démarre une machine" : "Bird is starting a machine")) problems.push(`${c.name}: wake line «${wakeText}»`);
     if (/Tentative|Attempt|Nouvel essai|Next try/.test(wakeText)) problems.push(`${c.name}: wake line shows the retries`);
     const bar1 = await page.locator(".wake-bar > span").evaluate((el) => el.getBoundingClientRect().width).catch(() => 0);
     await page.waitForTimeout(2200);
