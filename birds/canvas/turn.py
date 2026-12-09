@@ -1041,6 +1041,9 @@ class Plan:
     redo: bool = False
     research: object = None  # grounding.Choice of a redo
     ask: dict | None = None  # mode « ask » from the model's clarifying question (harness/clarify.py): its card
+    # the pictures the conversation holds ([{name, turn, b64}], birds/web/made.pictures): an image part that names
+    # one is given it (canvas/files.place)
+    pictures: list | None = None
 
 
 def design_plan(words: str, doc: dict, kind: str, aid: str, ver: int, target: str | None, lang: str,
@@ -1108,10 +1111,16 @@ def plan(words: str, canvas: dict | None, lang: str, enabled: bool = True, attac
             # placed by the harness, row for row; nothing to insert, or more than an insertion: the model's turn
             from . import inserts
 
-            put = inserts.plan(words, doc, canvas.get("charts"), canvas.get("table"), lang)
+            # (« ajoute cette figure au document » after a run drew one: the conversation's own picture, the same way)
+            put = inserts.plan(words, doc, canvas.get("charts"), canvas.get("table"), lang,
+                               pictures=canvas.get("pictures"), chart_turn=canvas.get("chart_turn", -1))  # fmt: skip
             if put:
-                return Plan("direct", kind, canvas.get("aid") or new_aid(), doc, int(canvas.get("version") or 1),
-                            None, put[0], put[2])  # fmt: skip
+                label = {"picture": ("Image insérée", "Picture inserted"), "chart": ("Graphique inséré", "Chart inserted"),
+                         "table": ("Tableau inséré", "Table inserted")}[put[1]][0 if lang != "en" else 1]  # fmt: skip
+                made = Plan("direct", kind, canvas.get("aid") or new_aid(), doc, int(canvas.get("version") or 1),
+                            None, put[0], put[2], label=label)  # fmt: skip
+                made.chips = insert_chips(put[1], kind, lang)
+                return made
             if kind in ("deck", "doc") and len(figures.pairs(words)) >= 2 and _CHART_WORD.search(words):
                 # « voici les chiffres du graphique : pain 45 %, … » with no chart waiting: an edit of the open
                 # deck (the model places the chart), not a chat answer that comments the figures
@@ -1142,6 +1151,12 @@ def plan(words: str, canvas: dict | None, lang: str, enabled: bool = True, attac
                 if cover is not None:
                     return cover
             found = patch.direct_ops(words, doc, target)
+            if found and found[1] in ("illustrate", "image") and kind in ("deck", "doc") and canvas.get("pictures"):
+                from . import inserts
+
+                # « ajoute cette image et commente-la » with a picture in the conversation: the model places that
+                # one (it is told its name, ``offer_of``), never a search for the words « cette image »
+                found = None if inserts.points_at_picture(words) else found
             if found and design:
                 from . import intent
 
@@ -1501,12 +1516,35 @@ def image_said(ops: list[dict], doc: dict, lang: str) -> tuple[str, str]:
 
 
 def offer_of(canvas: dict, words: str, lang: str) -> str:
-    """What the conversation holds for a patch that speaks of a chart or a table (``inserts.offer_text``), else ''."""
+    """What the conversation holds for a patch that speaks of a chart, a table or a picture (``inserts.offer_text``,
+    ``files.offer_text``), else ''."""
+    from . import files as convfiles
     from . import inserts
 
-    if not re.search(rf"\b(?:{inserts._CHART}|{inserts._TABLE})\b", words or "", re.I):
-        return ""
-    return inserts.offer_text(canvas.get("charts"), canvas.get("table"), lang)
+    bits = []
+    if re.search(rf"\b(?:{inserts._CHART}|{inserts._TABLE})\b", words or "", re.I):
+        bits.append(inserts.offer_text(canvas.get("charts"), canvas.get("table"), lang))
+    if re.search(rf"\b(?:{inserts._CHART}|{inserts._PICTURE})\b|\.(?:png|jpe?g|webp|gif)\b", words or "", re.I):
+        bits.append(convfiles.offer_text(canvas.get("pictures"), lang))
+    return "\n\n".join(b for b in bits if b)
+
+
+def insert_chips(what: str, kind: str, lang: str) -> list[dict]:
+    """The 2-3 next steps after the harness placed a chart, a table or a picture in the open deliverable."""
+    fr = lang != "en"
+    thing = {"picture": ("l'image", "the picture"), "chart": ("le graphique", "the chart"),
+             "table": ("le tableau", "the table")}[what][0 if fr else 1]  # fmt: skip
+    if fr:
+        steps = [("Ajouter un commentaire", f"Ajoute deux phrases qui commentent {thing}")]
+        if what == "picture":
+            steps.append(("Ajouter une légende", "Ajoute une légende à l'image"))
+        steps.append(("Exporter en PDF", "Exporte en PDF"))
+    else:
+        steps = [("Add a comment", f"Add two sentences that comment on {thing}")]
+        if what == "picture":
+            steps.append(("Add a caption", "Add a caption to the picture"))
+        steps.append(("Export as PDF", "Export as PDF"))
+    return [{"label": a, "prompt": b} for a, b in steps]
 
 
 def turn_message(p: Plan, user_sent: str, lang: str) -> str:

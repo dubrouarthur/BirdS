@@ -213,6 +213,18 @@ class Attachment(BaseModel):
 BINARY_ATTACHMENTS = (".pdf", ".docx", ".xlsx", ".xlsm", ".pptx")
 
 
+class MadeFile(BaseModel):
+    """A file Bird delivered in an earlier turn of the conversation (a document it made, a figure a run drew, a
+    converted file), sent back by the app so a later turn can work on it (birds/web/made.py). Untrusted like an
+    attachment: the name is reduced to a safe basename of a known type, the content is data."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    name: str = Field(min_length=1, max_length=160)
+    content: str = Field(min_length=1)  # base64
+    turn: int = Field(default=0, ge=0, le=9998)  # the position of the answer that delivered it (order only)
+
+
 _Short = Annotated[str, Field(max_length=300)]
 
 
@@ -332,6 +344,10 @@ class ChatBody(BaseModel):
     )
     tz: str | None = Field(default=None, max_length=64)  # Intl.DateTimeFormat().resolvedOptions().timeZone
     canvas: dict | None = None  # the artifact open in the canvas ({aid, version, doc, target}): see canvas_web
+    # the files Bird delivered earlier in this conversation (birds/web/made.py), and the pictures of the open
+    # deliverable ({media id: base64}) when the message may need its file (« exporte en PDF »)
+    made: list[MadeFile] = Field(default_factory=list, max_length=8)
+    canvas_media: dict[str, str] = Field(default_factory=dict, max_length=10)
     home: HomeIn | None = None  # the morning brief's place: « Ma ville », or a position rounded to ≈ 1 km (HomeIn)
     personal: PersonalIn | None = None  # « Instructions personnalisées », when the person turned them on
     project: ProjectIn | None = None  # « Projets »: the conversation's project (never in a temporary chat)
@@ -1830,7 +1846,15 @@ def create_app(
                 raise ApiError(415, "attachment_type", "only PDF, DOCX, XLSX, XLSM and PPTX files are sent as binary")
             if not re.fullmatch(r"[A-Za-z0-9+/=]*", a.content):
                 raise ApiError(422, "attachment_invalid", "an attached file is not valid base64")
-        if sum(len(a.content) for a in binaries) + sum(len(i.url) for i in body.images) > s.max_binary_chars:
+        from . import made as made_mod
+
+        # the files Bird delivered earlier and the open deliverable's pictures: within the same budget as the
+        # attachments (one request body), names and types checked, anything invalid left out (never a failed turn)
+        made_in = made_mod.clean(body.made, sanitize_filename)
+        canvas_media = {k: v for k, v in body.canvas_media.items()
+                        if re.fullmatch(r"[a-z]{1,2}\d{1,4}", k) and re.fullmatch(r"[A-Za-z0-9+/=]{1,700000}", v)}
+        sent_back = sum(len(m["content"]) for m in made_in) + sum(len(v) for v in canvas_media.values())
+        if sum(len(a.content) for a in binaries) + sum(len(i.url) for i in body.images) + sent_back > s.max_binary_chars:
             raise ApiError(413, "attachment_too_long", "the attached files and images are too large together")
         total = sum(len(m.content) for m in body.messages) + sum(len(a.content) for a in texts)
         total += sum(len(k) + len(v) for a in body.attachments for k, v in (a.ocr or {}).items())
@@ -2058,6 +2082,8 @@ def create_app(
             pref_candidate=pref_candidate,
             redo=body.redo,
             redo_words=body.redo_words,
+            made=made_in,
+            canvas_media=canvas_media,
         )
 
         memo_turn, observed = None, False

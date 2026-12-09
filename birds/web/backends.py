@@ -357,6 +357,10 @@ class ChatRequest:
     agent_slice: dict | None = None  # verified state of the next slice of a long task
     agent_notes: list[dict] = field(default_factory=list)  # typed instructions not delivered live
     canvas: dict | None = None  # the artifact open in the canvas, validated (birds.web.canvas_web.canvas_in)
+    # the files Bird delivered earlier in the conversation ([{"name", "content": base64, "turn"}], birds/web/made.py)
+    # and the open deliverable's pictures ({media id: base64}), both sent back by the app, both untrusted
+    made: list[dict] = field(default_factory=list)
+    canvas_media: dict = field(default_factory=dict)
     # Mode Réflexion (birds.harness.reflexion): "auto" or a bird level; None keeps ``thinking`` as sent (older API)
     reflexion: str | None = None
     # Bird local (birds.harness.capacity): the levels the model server can hold (« auto » chooses among them) and
@@ -411,6 +415,9 @@ class RunContext:
     sign_image: Callable[[str], str] | None = None  # image URL -> signed same-origin /api/img path (None: no images)
     secret: bytes = b""  # signs the same-origin map and icon URLs of the widgets (birds.web.mapimg)
     geo: dict = field(default_factory=dict)  # widget settings: on, layer, holiday_url, holiday_zone
+    # the conversation's pictures a document can take (birds/web/made.pictures), and what made.prepare put at hand
+    pictures: list = field(default_factory=list)
+    at_hand: dict = field(default_factory=dict)
 
     def check(self) -> None:
         if self.cancel.is_set():
@@ -3873,6 +3880,13 @@ class HarnessBackend:
             new_names = [n for n in names if renamed.get(Path(n).name, Path(n).name) in fresh]
             old_names = [n for n in names if n not in new_names]
             cfg = self._config(workspace, request, ctx)
+            if request.resume is None:  # the files Bird delivered earlier, the open deliverable as it stands
+                from birds.harness import runner as _runner
+
+                from . import made as made_mod
+
+                ctx.at_hand = made_mod.prepare(workspace, request, _runner.configured(cfg))
+                ctx.pictures = made_mod.pictures(request)
             offset = len(request.images) if request.resume is None else 0
             # ---- Bird AI Studio: the agent's built-in tools, MCP tools and skills (birds/web/studio/runner.py)
             studio = None
@@ -4076,6 +4090,8 @@ class HarnessBackend:
                         # the canvas (birds.canvas): a change to the open artifact comes first; a new deck, document or
                         # page is made after the Mode Agent declined it (its research decks stay the team's)
                         joined = bool(new_names or image_texts)  # this message brings a file or an image
+                        # the files a vetted job could take (the open deliverable first), known before the canvas plan
+                        agent._job_names, agent._job_tiers = made_mod.job_view(workspace, cfg, joined)
                         # (the user's workbook turn is never a new canvas sheet: birds/harness/workbook)
                         cplan = None if (studio is not None or api or getattr(data_prep, "workbook", False)
                                          or (getattr(data_prep, "solo", False)
@@ -4158,6 +4174,8 @@ class HarnessBackend:
                 return
             out = run.lang if run.lang in ("fr", "en") else out
             if run.stop_reason != "confirm":
+                if ctx.at_hand:  # a figure a run of this turn drew: the document made with it shows it in the canvas too
+                    ctx.pictures = made_mod.with_run_pictures(ctx.pictures, workspace, run.files)
                 canvas_web.adopt_files(run, ctx, run.lang or lang, words,  # a trained tool's file: also in the canvas
                                        request.canvas, agent=agent)  # with its pictures (header, figures)
             report = run.report or {}
