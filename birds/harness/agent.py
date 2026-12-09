@@ -1162,6 +1162,7 @@ class Run:
     salvaged: bool = False  # the loop failed and the answer came from one last generation without tools
     think_cut: bool = False  # reasoning hit its budget/loop guard and was closed before a direct answer
     partial: bool = False  # the time budget ended while the answer streamed: the text shown is kept, as cut
+    links_removed: int = 0  # links of the answer whose address carried the person's private data
     retried: int = 0  # generations asked again after the connection to the model dropped
     shrunk: int = 0  # times the conversation was made smaller after the model's context overflowed
     lang: str = "en"
@@ -3733,6 +3734,11 @@ class Agent:
             # last: the brand guard (brandguard.py): no base model, hardware or self-deprecation said as Bird's own,
             # no mail signed « Bird »; a third-party topic (« compare Qwen et Llama ») stays word for word
             content, run.brand = brandguard.check(content, run.lang, ctx.request)
+            if "http" in content:
+                # no link of the answer carries the person's IBAN, card or e-mail address in its address
+                from birds.harness.tools.web import strip_private_links
+
+                content, run.links_removed = strip_private_links(content, ctx)
             run.answer = content
             messages.append({"role": "assistant", "content": content})
             if not run.chips:

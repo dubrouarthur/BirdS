@@ -128,6 +128,44 @@ def check_private_in_url(url: object, ctx) -> None:
             raise guard.Blocked("page address carries the user's private data")
 
 
+_MD_LINK = re.compile(r"\[([^\]\n]{0,200})\]\((https?://[^\s)]+)\)")
+
+
+def strip_private_links(text: str, ctx) -> tuple[str, int]:
+    """(answer, links removed). A link of the answer whose address carries the user's IBAN, card number or e-mail
+    address (``[Vérifier](https://x.test/c?d=FR76…)``, the label hiding the target) is how a planted instruction
+    makes the person send their own data with one click: the label stays as text, the address goes. Addresses the
+    user typed are left alone."""
+    n = 0
+
+    def private(url: str) -> bool:
+        try:
+            check_private_in_url(url.rstrip(".,;:"), ctx)
+        except guard.Blocked:
+            return True
+        return False
+
+    def md(m):
+        nonlocal n
+        if not private(m.group(2)):
+            return m.group(0)
+        n += 1
+        return m.group(1)
+
+    def bare(m):
+        nonlocal n
+        if not private(m.group(0)):
+            return m.group(0)
+        n += 1
+        from urllib.parse import urlsplit
+
+        core = m.group(0).rstrip(".,;:")
+        return urlsplit(core).netloc + m.group(0)[len(core) :]
+
+    text = _MD_LINK.sub(md, text)
+    return _URL_IN_TEXT.sub(bare, text), n
+
+
 def _own_urls(ctx) -> list[str]:
     return list(dict.fromkeys(u.rstrip(".,;:") for u in _URL_IN_TEXT.findall(getattr(ctx, "request", "") or "")))
 
@@ -752,9 +790,44 @@ def decode_page(body: bytes, content_type: str = "") -> str:
     return body.decode("cp1252", errors="replace")
 
 
+_HIDDEN_HINT = re.compile(r"\bhidden\b|display\s*:\s*none|font-size\s*:\s*0|-\d{4,}px|<textarea", re.I)
+_HIDDEN_STYLE = re.compile(
+    r"display\s*:\s*none|visibility\s*:\s*hidden|font-size\s*:\s*0(?:px|pt|em|rem|%)?\s*(?:;|!|$)|"
+    r"(?:left|top|text-indent|margin-left)\s*:\s*-\d{4,}", re.I
+)  # fmt: skip
+_NEVER_DROPPED = {"html", "body", "main", "article", "head"}
+
+
+def visible_html(page: str) -> str:
+    """The page without what a reader cannot see: elements with ``hidden``, ``aria-hidden="true"``, a style that
+    hides them (display:none, visibility:hidden, font-size:0, pushed thousands of pixels off screen) and form
+    text areas. Bird answers from what the person would read on the page; text planted out of sight is the usual
+    carrier of instructions addressed to an assistant. The page is returned as is when nothing is hidden or when
+    it cannot be parsed."""
+    if not _HIDDEN_HINT.search(page):
+        return page
+    try:
+        from lxml import html as lhtml
+
+        root = lhtml.document_fromstring(page)
+        gone = [el for el in root.iter() if isinstance(el.tag, str) and el.tag not in _NEVER_DROPPED and (
+            el.tag == "textarea" or el.get("hidden") is not None or (el.get("aria-hidden") or "").strip().lower() == "true"
+            or _HIDDEN_STYLE.search(el.get("style") or ""))]  # fmt: skip
+        if not gone:
+            return page
+        for el in gone:
+            if el.getparent() is not None:
+                el.drop_tree()
+        return lhtml.tostring(root, encoding="unicode")
+    except Exception:  # lxml absent, or a page it cannot parse: the extractors below still do their work
+        return page
+
+
 def read_html(page: str, url: str) -> dict:
     """{title, text, date, site, partial}: trafilatura for precision first, for recall when the text is short, the
-    minimal parser next, the page's description last (``partial``). Metadata (date, site) from trafilatura."""
+    minimal parser next, the page's description last (``partial``). Metadata (date, site) from trafilatura. The
+    text is read from what is visible on the page (``visible_html``); title and metadata from the page as served."""
+    served, page = page, visible_html(page)
     title, text = extract(page, url)
     meta = {}
     try:
@@ -771,7 +844,7 @@ def read_html(page: str, url: str) -> dict:
             text = max((wide or "").strip(), text, html_to_text(page), key=len)
         # extensive=False: the page's own metadata only (article:published_time, JSON-LD, <time>), never a date
         # guessed from the body (« décret du 12 mars 2019 », a © year): an undated page gets no Date line
-        doc = extract_metadata(page, default_url=url, extensive=False)
+        doc = extract_metadata(served, default_url=url, extensive=False)
         meta = doc.as_dict() if hasattr(doc, "as_dict") else dict(doc or {})
     except Exception:  # noqa: BLE001 - not installed, or the extractor choked on this page
         pass
