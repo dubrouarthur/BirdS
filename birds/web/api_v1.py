@@ -60,7 +60,7 @@ WEB_TOOLS = ("web_search", "read_page", "find_places", "find_company", "convert_
              "lookup_entity", "get_statistics", "find_tenders", "find_papers", "find_commune", "get_quote",
              "route_travel", "check_identifier", "water_quality", "work_calendar", "get_brief",
              "energy_now", "find_demarche", "find_recipe", "air_quality", "natural_risks",
-             "energy_label", "find_medicine")  # fmt: skip
+             "energy_label", "find_medicine", "fuel_prices", "find_school")  # fmt: skip
 TOOL_SETS = {
     "web": WEB_TOOLS,
     "code": ("run_python",),

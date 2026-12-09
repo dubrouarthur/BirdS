@@ -58,7 +58,7 @@ NATIVE = {"get_weather", "find_places", "find_company", "convert_currency", "wor
           "get_statistics", "find_tenders", "find_papers", "find_commune", "get_quote", "plot_function",
           "route_travel", "check_identifier", "water_quality", "get_brief", "about_bird", "draw_scene",
           "energy_now", "find_demarche", "find_recipe", "air_quality", "natural_risks", "energy_label",
-          "find_medicine"}
+          "find_medicine", "fuel_prices", "find_school"}
 
 # ---------------------------------------------------------------- slot lists
 TOWNS_FR = [
@@ -1656,6 +1656,88 @@ def medicine(rng):
         yield tid, "en" if tid.startswith("mdne") else "fr", t, None, _lab([], web=False)
 
 
+# ---------------------------------------------------------------- fuel prices near a place (family "fuel")
+# templates worded apart from scripts/bench_fuel.py (the evaluation set): today's price at the pump near a French
+# place. The negatives are the look-alikes: a history, an average, a forecast, a trip's cost, another energy, abroad
+FU_FUELS = [("gazole", "gazole", "diesel"), ("gazole", "diesel", "diesel"), ("e10", "SP95-E10", "SP95-E10"),
+            ("sp95", "SP95", "SP95"), ("sp98", "SP98", "SP98"), ("e85", "E85", "E85"), ("gplc", "GPL", "LPG")]  # fmt: skip
+FU_FR = [("fu1", "où faire le plein de {f} au meilleur prix à {t} ?"), ("fu2", "prix du {f} dans les stations de {t}"),
+         ("fu3", "quelle station vend le {f} le moins cher à {t} ?"), ("fu4", "tarifs du {f} à la pompe à {t}"),
+         ("fu5", "{t} : prix du {f} aujourd'hui"), ("fu6", "stations-service les moins chères de {t} pour le {f}")]  # fmt: skip
+FU_EN = [("fue1", "where is {f} cheapest in {t}?"), ("fue2", "{f} prices at the pump in {t}"),
+         ("fue3", "cheapest station for {f} in {t}")]  # fmt: skip
+FU_ANY = [("fu7", "prix des carburants dans les stations de {t}"), ("fu8", "station-service la moins chère de {t}")]
+FU_CODES = ["33000", "69003", "13008", "44000", "67000", "31400", "35000", "59800"]
+FU_NEG = [("fun1", "comment a évolué le prix du gazole depuis 2020 ?"), ("fun2", "prix moyen de l'essence en France cette année"),
+          ("fun3", "le gazole va-t-il augmenter le mois prochain ?"), ("fun4", "combien me coûte 600 km avec une voiture qui consomme 5 L aux 100 ?"),
+          ("fun5", "prix du fioul domestique à Tours"), ("fun6", "pourquoi l'essence est-elle plus chère sur l'autoroute ?"),
+          ("fun7", "quelle est la différence entre le E10 et le E85 ?"), ("fun8", "rédige un post sur le prix des carburants"),
+          ("fun9", "prix du gazole à Genève"), ("fun10", "bornes de recharge électrique à Angers"),
+          ("fune1", "why is diesel more expensive than petrol?"), ("fune2", "petrol prices in Berlin"),
+          ("fune3", "history of fuel prices in France")]  # fmt: skip
+
+
+def fuel(rng):
+    for t in TOWNS_FR:
+        key, fr, en = rng.choice(FU_FUELS)
+        m = _m("fuel_prices", place=t, fuel=key)
+        tid, tpl = rng.choice(FU_FR)
+        yield tid, "fr", tpl.format(t=t, f=fr), None, _lab([m], native=m)
+        if rng.random() < 0.4:
+            tid, tpl = rng.choice(FU_EN)
+            yield tid, "en", tpl.format(t=t, f=en), None, _lab([m], native=m)
+        if rng.random() < 0.3:
+            m = _m("fuel_prices", place=t)
+            tid, tpl = rng.choice(FU_ANY)
+            yield tid, "fr", tpl.format(t=t), None, _lab([m], native=m)
+    for code in FU_CODES:
+        m = _m("fuel_prices", place=code, fuel="gazole")
+        yield "fu9", "fr", f"prix du gazole dans le {code}", None, _lab([m], native=m)
+    for tid, t in FU_NEG:
+        yield tid, "en" if tid.startswith("fune") else "fr", t, None, _lab([], web=False)
+
+
+# ---------------------------------------------------------------- the schools of a commune (family "schools")
+# templates worded apart from scripts/bench_schools.py (the evaluation set): the directory's list, by kind and sector.
+# The negatives are the look-alikes: holidays, a ranking, the catchment area, higher education, a lesson, abroad
+SC_KINDS = [("college", "collèges", "middle schools"), ("lycee", "lycées", "high schools"),
+            ("maternelle", "écoles maternelles", "nursery schools"), ("elementaire", "écoles élémentaires", "elementary schools"),
+            ("ecole", "écoles primaires", "primary schools")]  # fmt: skip
+SC_FR = [("sc1", "quels sont les {k} de {t} ?"), ("sc2", "liste des {k} à {t}"), ("sc3", "combien y a-t-il de {k} à {t} ?"),
+         ("sc4", "{k} à {t} : noms et adresses"), ("sc5", "donne-moi les {k} de {t}")]  # fmt: skip
+SC_SECTOR = [("sc6", "{k} {s} à {t}")]
+SC_EN = [("sce1", "list of {k} in {t}"), ("sce2", "how many {k} are there in {t}?"), ("sce3", "{k} in {t}")]
+SC_CODES = ["33000", "69003", "13008", "44000", "67000", "31400", "35000", "59800"]
+SC_NEG = [("scn1", "dates des vacances scolaires de février"), ("scn2", "quel est le meilleur lycée de Bordeaux ?"),
+          ("scn3", "classement des lycées de Nantes au bac"), ("scn4", "à quel collège est rattachée ma rue à Tours ?"),
+          ("scn5", "écoles d'ingénieurs à Nancy"), ("scn6", "écoles de commerce post-bac à Lille"),
+          ("scn7", "comment fonctionne Affelnet pour les lycées ?"), ("scn8", "rédige un mot pour la directrice de l'école"),
+          ("scn9", "quelle différence entre un lycée général et un lycée professionnel ?"), ("scn10", "lycées français à Londres"),
+          ("scne1", "best high schools in Paris"), ("scne2", "when do school holidays start in France?"),
+          ("scne3", "how do French middle schools work?")]  # fmt: skip
+
+
+def schools(rng):
+    for t in TOWNS_FR:
+        kind, fr, en = rng.choice(SC_KINDS)
+        m = _m("find_school", place=t, kind=kind)
+        tid, tpl = rng.choice(SC_FR)
+        yield tid, "fr", tpl.format(t=t, k=fr), None, _lab([m], native=m)
+        if rng.random() < 0.4:
+            tid, tpl = rng.choice(SC_EN)
+            yield tid, "en", tpl.format(t=t, k=en), None, _lab([m], native=m)
+        if rng.random() < 0.3:
+            sector, word = rng.choice([("public", "publics"), ("prive", "privés")])
+            kind, fr = rng.choice([("college", "collèges"), ("lycee", "lycées")])
+            m = _m("find_school", place=t, kind=kind, sector=sector)
+            yield "sc6", "fr", SC_SECTOR[0][1].format(t=t, k=fr, s=word), None, _lab([m], native=m)
+    for code in SC_CODES:
+        m = _m("find_school", place=code, kind="college")
+        yield "sc7", "fr", f"collèges dans le {code}", None, _lab([m], native=m)
+    for tid, t in SC_NEG:
+        yield tid, "en" if tid.startswith("scne") else "fr", t, None, _lab([], web=False)
+
+
 # ---------------------------------------------------------------- the electricity mix now (family "energy")
 # templates worded apart from scripts/bench_energy.py (the evaluation set): the grid's mix now, the greener hours,
 # a heavy use to place in time; ``{w}`` is the window's words (``when`` follows them). The negatives are the
@@ -2271,6 +2353,8 @@ FAMILIES = (
     risks,
     dpe,
     medicine,
+    fuel,
+    schools,
     energy,
     demarches,
     recipes,
@@ -2335,7 +2419,7 @@ def check(text: str, history, label: dict) -> bool:
         if m["tool"] == "event" and when.event_ask(text, NOW, detect_lang(text)) is None:
             return False
         if catalog.BY_NAME[m["tool"]].family in ("opendata", "finance", "plot", "identifier", "water", "brief", "about", "draw",
-                                                    "energy", "demarches", "recipes", "air", "risks", "dpe", "medicine") and R.veto_reason(R.Call(m["tool"], args),
+                                                    "energy", "demarches", "recipes", "air", "risks", "dpe", "medicine", "fuel", "schools") and R.veto_reason(R.Call(m["tool"], args),
                                                                                         text):  # fmt: skip
             return False  # a label the harness would refuse is never taught
     return True
@@ -2375,7 +2459,7 @@ def native_record(text, lang, history, label, rid: str) -> dict | None:
 FAMILY_SHARE = {"weather": 0.09, "places": 0.10, "places_nocentre": 0.01, "company": 0.05, "fx": 0.08, "clock_items": 0.07, "events": 0.05,
                 "charts": 0.04, "images": 0.04, "office": 0.06, "followups": 0.06, "cards": 0.05,
                 "opendata": 0.09, "finance": 0.05, "plot": 0.04, "routes": 0.05,
-                "identifiers": 0.04, "water": 0.03, "air": 0.03, "risks": 0.03, "dpe": 0.02, "medicine": 0.02, "energy": 0.02, "demarches": 0.03, "recipes": 0.03, "briefs": 0.03, "about": 0.01, "draw": 0.03,
+                "identifiers": 0.04, "water": 0.03, "air": 0.03, "risks": 0.03, "dpe": 0.02, "medicine": 0.02, "fuel": 0.02, "schools": 0.02, "energy": 0.02, "demarches": 0.03, "recipes": 0.03, "briefs": 0.03, "about": 0.01, "draw": 0.03,
                 "entity_define": 0.01, "clarify": 0.02,
                 "multi": 0.02}  # fmt: skip
 

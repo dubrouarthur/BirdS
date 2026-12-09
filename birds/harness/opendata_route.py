@@ -135,6 +135,14 @@ def ground(call, text: str, context: str) -> str:
 
         p = str(a.get("place", ""))
         return "" if _grounded(p, src) or fold_eq(p, dpe_place(src)) else "place not in the user's words"
+    if call.tool == "fuel_prices":  # the place, and the fuel when the words name one (fuel_intents.py)
+        from birds.harness.fuel_intents import grounded as fuel_grounded
+
+        return fuel_grounded(a, src)
+    if call.tool == "find_school":  # the place, the kind and the sector in the user's words (school_intents.py)
+        from birds.harness.school_intents import grounded as school_grounded
+
+        return school_grounded(a, src)
     if call.tool == "find_medicine":  # every word of the name is the user's (medicine_intents.py)
         from birds.harness.medicine_intents import grounded as medicine_grounded
 
@@ -414,6 +422,14 @@ def veto_reason(call, text: str) -> str:
         from birds.harness.dpe_intents import veto as dpe_veto
 
         return dpe_veto(t)
+    if call.tool == "fuel_prices":  # a history or an average, a trip's cost, another energy, abroad (fuel_intents.py)
+        from birds.harness.fuel_intents import veto as fuel_veto
+
+        return fuel_veto(t)
+    if call.tool == "find_school":  # holidays, rankings, catchment areas, higher education (school_intents.py)
+        from birds.harness.school_intents import veto as school_veto
+
+        return school_veto(t)
     if call.tool == "find_medicine":  # advice with no medicine named, other drugs, writing (medicine_intents.py)
         from birds.harness.medicine_intents import veto as medicine_veto
 

@@ -82,6 +82,10 @@ KINDS: dict[str, Kind] = {
                   "Géorisques : réponses marquées no-store, jamais gardées"),
     # energy labels (ADEME's DPE open data): aggregates of a dataset refreshed about once a week
     "dpe": Kind(DAY, None, "Étiquettes énergie (DPE)", "Energy labels (DPE)", "ADEME"),
+    # fuel prices (the government's instant feed): refreshed every ten minutes, never fresher than that
+    "fuel": Kind(10 * MIN, None, "Prix des carburants", "Fuel prices", "prix-carburants.gouv.fr (data.economie.gouv.fr)"),
+    # the schools' directory (Annuaire de l'éducation): refreshed daily by the Ministry
+    "schools": Kind(DAY, None, "Annuaire des établissements scolaires", "Schools directory", "Éducation nationale"),
     "fx": Kind("ecb", None, "Taux de change", "Exchange rates", "BCE",
                "BCE : gardés jusqu'à la publication suivante (16 h 05, jours TARGET)"),
     "routes": Kind(DAY, None, "Itinéraires", "Routes", "IGN Géoplateforme"),
@@ -113,6 +117,8 @@ EN = {
     "air": ("Open-Meteo (CAMS)", "Open-Meteo: CC BY 4.0 data, the source is credited on the card"),
     "risks": ("Géorisques", "Géorisques: answers marked no-store, never kept"),
     "dpe": ("ADEME", ""),
+    "fuel": ("prix-carburants.gouv.fr (data.economie.gouv.fr)", ""),
+    "schools": ("French Ministry of Education", ""),
     "fx": ("ECB", "ECB: kept until the next publication (16:05, TARGET days)"),
     "routes": ("IGN Géoplateforme", ""),
     "tenders": ("BOAMP", ""),
@@ -141,6 +147,7 @@ HOST_KIND = {
     "air-quality-api.open-meteo.com": "air",
     "georisques.gouv.fr": "risks",
     "data.ademe.fr": "dpe",
+    "data.economie.gouv.fr": "fuel",
     "www.ecb.europa.eu": "fx", "data-api.ecb.europa.eu": "fx",
     "boamp-datadila.opendatasoft.com": "tenders",
     "api.twelvedata.com": "quotes", "api.coingecko.com": "quotes",
@@ -158,6 +165,8 @@ def kind_of_url(url: str) -> str:
     host = (parts.hostname or "").lower()
     if host == "data.geopf.fr" and any(p in parts.path for p in ROUTE_PATHS):
         return "routes"
+    if host == "data.education.gouv.fr" and "/fr-en-annuaire-education/" in parts.path:
+        return "schools"  # the directory, not the holidays the same portal publishes
     return HOST_KIND.get(host, "other")
 
 

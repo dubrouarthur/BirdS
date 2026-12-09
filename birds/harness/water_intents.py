@@ -62,8 +62,9 @@ _HEAD_STOP = {"l'eau", "eau", "robinet", "boire", "qualité", "qualite", "the", 
 _STOP = _HEAD_STOP | {"la", "le", "les"}
 
 
-def commune_in(text: str) -> str:
-    """The French commune these words name (the last one written), or ''."""
+def commune_in(text: str, skip=None) -> str:
+    """The French commune these words name (the last one written), or ''. ``skip``: a candidate the caller knows is
+    not a place (« du SP95 » for the fuel prices: a fuel, never a town)."""
     from birds.harness.opendata_intents import _FOREIGN_CITY, _world_city
     from birds.harness.tools.opendata import countries
 
@@ -73,7 +74,7 @@ def commune_in(text: str) -> str:
         x = m.group("x").strip(" '-")
         x = re.sub(r"\s+(?:est|is|ok|svp|stp|please|aujourd'hui|today)$", "", x, flags=re.I)
         head = x.split()[0].lower() if x.split() else ""
-        if len(x) < 2 or head in _HEAD_STOP or x.lower() in _STOP:
+        if len(x) < 2 or head in _HEAD_STOP or x.lower() in _STOP or (skip is not None and skip(x)):
             continue
         if not (x[:1].isupper() or known_place(x)):
             continue

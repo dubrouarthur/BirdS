@@ -49,8 +49,8 @@ HOSTS: dict[str, tuple[float, float]] = {
     "api.twelvedata.com": (0.3, 900.0),  # licensed feed, behind BIRD_TWELVEDATA_API_KEY (8 requests/min on Basic)
     "api.coingecko.com": (1.0, 300.0),  # keyless public API: IP-based quota, attribution required
     "data-api.ecb.europa.eu": (0.2, 6 * 3600.0),  # ECB Data Portal (EXR), free reuse with the source quoted
-    # school holidays (school.py): Opendatasoft Explore v2.1 of the Ministry of Education, keyless (Etalab 2.0);
-    # the calendar changes a few times a year at most
+    # school holidays (school.py) and the schools' directory (schools.py, kept one day: its own ttl): Opendatasoft
+    # Explore v2.1 of the Ministry of Education, keyless (Etalab 2.0); the calendar changes a few times a year at most
     "data.education.gouv.fr": (0.3, 7 * DAY),
     # tap water (water.py): Hub'Eau, the sanitary checks of the regional health agencies, keyless (Etalab 2.0);
     # new results arrive a few times a month: one day
@@ -67,6 +67,9 @@ HOSTS: dict[str, tuple[float, float]] = {
     # energy labels of a commune or postcode (dpe.py): ADEME's data-fair API, keyless (Licence Ouverte 2.0), 600
     # anonymous requests a minute; the dataset is refreshed about once a week: one day
     "data.ademe.fr": (0.3, 86400.0),
+    # fuel prices near a place (fuel.py): « Prix des carburants en France - flux instantané » on the Ministry of the
+    # Economy's Opendatasoft portal, keyless (Licence Ouverte 2.0); the feed is refreshed every ten minutes: ten minutes
+    "data.economie.gouv.fr": (0.3, 600.0),
 }
 for _host, (_gap, _) in HOSTS.items():
     geo.INTERVALS.setdefault(_host, _gap)

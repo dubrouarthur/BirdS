@@ -28,6 +28,7 @@ import bench_dpe as DP  # noqa: E402
 import bench_draw as DR  # noqa: E402
 import bench_energy as EN  # noqa: E402
 import bench_finance as FI  # noqa: E402
+import bench_fuel as FU  # noqa: E402
 import bench_identifier as ID  # noqa: E402
 import bench_medicine as MD  # noqa: E402
 import bench_opendata as OD  # noqa: E402
@@ -35,6 +36,7 @@ import bench_plot as PL  # noqa: E402
 import bench_recipes as RC  # noqa: E402
 import bench_risks as RK  # noqa: E402
 import bench_route as RT  # noqa: E402
+import bench_schools as SC  # noqa: E402
 import bench_water as WA  # noqa: E402
 import trigger_bench as B  # noqa: E402
 
@@ -236,6 +238,14 @@ def items() -> list[dict]:
     out += [_item("medicine", q, "yes", md, {"tool": "find_medicine", "args": a}) for q, a in MD.MED_YES]
     out += [_item("medicine", q, "no", md) for q in MD.MED_NO]
     out += [_item("medicine_router", q, "yes", md, {"tool": "find_medicine", "args": a}) for q, a in MD.MED_ROUTER_YES]
+    fu = ["fuel_prices"]  # fuel prices at the stations near a French place (scripts/bench_fuel.py)
+    out += [_item("fuel", q, "yes", fu, {"tool": "fuel_prices", "args": a}) for q, a in FU.FUEL_YES]
+    out += [_item("fuel", q, "no", fu) for q in FU.FUEL_NO]
+    out += [_item("fuel_router", q, "yes", fu, {"tool": "fuel_prices", "args": a}) for q, a in FU.FUEL_ROUTER_YES]
+    sc = ["find_school"]  # the schools of a French commune, the Ministry's directory (scripts/bench_schools.py)
+    out += [_item("schools", q, "yes", sc, {"tool": "find_school", "args": a}) for q, a in SC.SCHOOL_YES]
+    out += [_item("schools", q, "no", sc) for q in SC.SCHOOL_NO]
+    out += [_item("schools_router", q, "yes", sc, {"tool": "find_school", "args": a}) for q, a in SC.SCHOOL_ROUTER_YES]
     en = ["energy_now"]  # the electricity mix now (scripts/bench_energy.py)
     out += [_item("energy", q, "yes", en, {"tool": "energy_now", "args": {"when": w}}) for q, w in EN.ENERGY_YES]
     out += [_item("energy", q, "no", en) for q in EN.ENERGY_NO]
@@ -460,6 +470,10 @@ def args_ok(call, expect: dict) -> bool:
         return DP.args_match(call.args, want)
     if call.tool == "find_medicine":  # the same name by its words
         return MD.args_match(call.args, want)
+    if call.tool == "fuel_prices":  # the same place, the same fuel
+        return FU.args_match(call.args, want)
+    if call.tool == "find_school":  # the same place, the same kind and sector
+        return SC.args_match(call.args, want)
     if call.tool == "energy_now":  # the same window (next when not said)
         return EN.args_match(call.args, want)
     if call.tool == "find_demarche":  # the need's words kept (the model may shorten it, never change it)
@@ -616,6 +630,8 @@ class Imitator:
                     "air_quality": {"place": it["text"].split()[-1]},
                     "natural_risks": {"place": it["text"].split()[-1]},
                     "energy_label": {"place": it["text"].split()[-1]}, "find_medicine": {"name": it["text"]},
+                    "fuel_prices": {"place": it["text"].split()[-1]},
+                    "find_school": {"place": it["text"].split()[-1]},
                     "find_demarche": {"query": it["text"]}, "find_recipe": {"query": it["text"]},
                     "get_brief": {"day": "today"}, "about_bird": {"about": "bird"},
                     "draw_scene": {"subject": it["text"]}}.get(tool, {})  # fmt: skip

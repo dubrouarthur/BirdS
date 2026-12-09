@@ -52,6 +52,8 @@ export function load(quiet = false) {
     sheet("risks.css"),
     sheet("dpe.css"),
     sheet("medicine.css"),
+    sheet("fuel.css"),
+    sheet("schools.css"),
     sheet("demarche.css"),
     sheet("recipe.css"),
     sheet("terminal.css"),

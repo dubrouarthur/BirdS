@@ -23,6 +23,8 @@ réseau.
 | **Risques naturels et technologiques** d'une adresse ou d'une commune française : chaque risque et son statut dans les mots de Géorisques, à l'adresse et dans la commune, lien vers le rapport officiel | `natural_risks` (famille `risks`) | « risques naturels au 20 avenue de Ségur 75007 Paris », « risque d'inondation à Marseille », « flood risk in Nice » | Géorisques (ministère de la Transition écologique, BRGM) ; geo.api.gouv.fr ; Base Adresse Nationale | Licence Ouverte 2.0 |
 | **Étiquettes énergie (DPE)** d'une commune ou d'un code postal : répartition des diagnostics de A à G, part des passoires (F et G), consommation et émissions médianes, période couverte ; jamais un logement, rien sous 30 diagnostics | `energy_label` (famille `dpe`) | « répartition des étiquettes énergie dans le 75011 », « combien de passoires thermiques à Lille ? », « energy labels in Roubaix » | ADEME, « DPE Logements existants (depuis juillet 2021) » (data.ademe.fr, API data-fair) ; géocodeur de Bird pour une commune | Licence Ouverte 2.0 |
 | **Médicament** : fiche officielle de référence d'un médicament nommé (forme, substances actives et dosages, titulaire, statut, prescription, présentations avec remboursement et prix, groupe générique, avis SMR / ASMR de la HAS dans ses mots, informations de sécurité, lien vers la fiche officielle) ; jamais un conseil | `find_medicine` (famille `medicine`) | « le Doliprane 1000 mg est-il remboursé ? », « fiche du médicament Spasfon », « is Clamoxyl 1 g prescription-only? » | Base de données publique des médicaments (ANSM, HAS, UNCAM), index local importé | Licence Ouverte (source et date de mise à jour affichées) |
+| **Prix des carburants** près d'une commune, d'un code postal ou d'une adresse : les stations les moins chères pour un carburant (gazole, SP95-E10, SP95, SP98, E85, GPLc), le prix, le jour où il a été déclaré, l'adresse, la distance ; un prix ancien est dit, une station qui ne déclare plus n'est jamais « la moins chère » | `fuel_prices` (famille `fuel`) | « prix du gazole à Lyon », « station la moins chère près de Nantes pour du SP95 », « cheapest diesel near Lille » | « Prix des carburants en France, flux instantané v2 » (data.economie.gouv.fr, Opendatasoft Explore v2.1) ; géocodeur de Bird pour une commune ou une adresse | Licence Ouverte 2.0 |
+| **Écoles, collèges, lycées** d'une commune ou d'un code postal : décompte par type (public, privé), puis nom, nature, adresse, téléphone et site quand l'annuaire les donne ; un annuaire, ni classement ni carte scolaire | `find_school` (famille `schools`) | « les collèges de Roubaix », « écoles maternelles à Annecy », « lycées publics à Brest », « high schools in Lille » | « Annuaire de l'éducation » (data.education.gouv.fr, `fr-en-annuaire-education`, Opendatasoft Explore v2.1) ; géocodeur de Bird pour une commune | Licence Ouverte 2.0 |
 
 Chaque fiche : clair et sombre, 360 px et bureau, structure accessible (titres, `dl`, tableaux avec en-têtes, listes
 ordonnées, textes alternatifs, contrastes du thème), ligne « Données : source · licence » avec les deux liens, et
@@ -479,8 +481,84 @@ tâche de fichier de Bird Runner). Tests : `tests/test_dpe.py`, `tests/test_medi
 `tests/js/medicine.test.mjs`. Captures regardées (démo, 360 px sombre et 1 280 px clair, français et anglais) : pas de
 défilement horizontal, aucun tiers contacté, aucune erreur CSP.
 
+## Prix des carburants et annuaire des écoles (09/12/2026) : `fuel_prices`, `find_school`
+
+Deux outils sans clé, sur le modèle de `energy_label` : un outil (`birds/harness/tools/opendata/fuel.py`,
+`schools.py`), une fiche (`static/fuel.js` / `.css`, `static/schools.js` / `.css`, chargées avec la fiche), une entrée
+de catalogue, des indices et un veto (`birds/harness/fuel_intents.py`, `school_intents.py`), des exemples
+d'entraînement (`birds/synth/tools_v2.py`, `scripts/build_tools_mix.py`, formulés à part du banc) et des cas
+d'évaluation (`scripts/bench_fuel.py`, `scripts/bench_schools.py`).
+
+**Non vérifié en direct, et c'est le point à lever avant la mise en production.** La session qui a écrit ces outils
+n'avait aucune route vers `data.economie.gouv.fr` ni `data.education.gouv.fr` (refus du proxy de sortie). Les requêtes
+et la forme des réponses viennent des noms de champs publiés des deux jeux, tels que des clients réels les utilisent ;
+aucune réponse n'a été enregistrée. En conséquence :
+
+- `tests/fixtures/fuel_gazole_sample.json` et `tests/fixtures/annuaire_*_sample.json` sont des **échantillons écrits
+  à la main dans la forme publiée** (champ `bird_fixture_note`), pas des réponses enregistrées ;
+- la démo (`birds/web/demo_data/fuel.json`, `schools.json`, produits par `scripts/opendata_samples.py`) montre des
+  stations et des établissements **fictifs, marqués `bird_sample`** : la fiche affiche « Exemple de démonstration :
+  … fictifs » et la phrase de démo le dit en gras. Aucune vraie adresse ni vrai établissement n'y porte un chiffre
+  inventé ;
+- à faire dès que les deux hôtes sont joignables : `scripts/opendata_live.py` (cas « Prix des carburants » et
+  « Annuaire de l'éducation »), puis `--record birds/web/demo_data/fuel.json` et `schools.json` pour remplacer les
+  échantillons par de vrais enregistrements (le drapeau `bird_sample` disparaît avec eux), et remplacer les fixtures.
+
+### `fuel_prices`
+
+Le lieu est trouvé comme pour les autres fiches (commune sur geo.api.gouv.fr, adresse sur la BAN ; un code postal est
+demandé tel quel sur le champ `cp`), puis **une requête** : les stations qui vendent ce carburant dans un rayon de
+10 km, les moins chères d'abord (`where=distance(geom, geom'POINT(lon lat)', 10km) and <carburant>_prix is not null`,
+`order_by=<carburant>_prix`, `limit=40`). Un cercle vide est redemandé une fois à 25 km, jamais plus loin. Sur un
+HTTP 400, l'autre écriture du filtre (`within_distance`) est essayée une fois : laquelle des deux le portail accepte
+reste à constater en direct. Rien de ce que tape la personne n'entre dans la requête : une clé de carburant fixe, cinq
+chiffres ou deux nombres ; une adresse ne part vers le jeu que sous la forme d'un point arrondi à environ 100 m.
+
+Ce que la fiche dit, et pas plus que les données :
+
+- chaque prix avec **le jour où la station l'a déclaré** ; au-delà de 3 jours (`OLD_DAYS`) le prix est signalé
+  « ancien » en toutes lettres ; au-delà de 30 jours (`MAX_DAYS`) la station est comptée et dite, jamais classée ;
+- le jour seulement, jamais « il y a 25 minutes » : le flux écrit ses heures avec un suffixe `+00:00` que des
+  réutilisateurs disent être l'heure de Paris ; une ancienneté à l'heure près serait une supposition ;
+- adresse, commune, distance à vol d'oiseau, automate 24 h/24 ; le jeu ne publie **ni enseigne ni nom de station** :
+  aucun n'est affiché, et le modèle a consigne de n'en inventer aucun ;
+- sans carburant nommé, le gazole est montré et la fiche comme la réponse le disent ; « essence » se lit SP95-E10 ;
+- cache : 10 minutes (le rythme du flux) ; les réponses ne sont pas gardées dans le cache de réponses.
+
+Limites : seulement ce que les stations déclarent au flux officiel ; pas d'historique, de moyenne, de prévision, de
+coût de trajet, de fioul ni de bornes de recharge (veto) ; pas de marque. Banc : `fuel` 50/50, `fuel_veto` 50/50,
+`fuel_cross` 1 801/1 801.
+
+### `find_school`
+
+La commune est trouvée par son nom (code INSEE ; Paris, Lyon et Marseille par leurs arrondissements), un code postal
+est demandé tel quel, puis **deux requêtes** : le décompte par `type_etablissement` et `statut_public_prive`
+(`group_by`), qui donne les chiffres de la fiche **et l'orthographe propre de l'annuaire** pour chaque type ; puis la
+liste demandée (un type, un secteur, ou tout), par ordre alphabétique, 50 au plus, filtrée sur ces mots-là et jamais
+sur un mot deviné (un filtre sur un type mal orthographié répondrait « aucune école » là où il y en a vingt). Les
+maternelles et élémentaires se lisent sur les drapeaux `ecole_maternelle` / `ecole_elementaire`.
+
+La fiche donne ce que l'annuaire contient : nom, nature (ses mots, accents et apostrophes remis), public ou privé et
+contrat, adresse, téléphone, site web (https seulement), fiche Onisep, effectif quand il est publié, état quand il
+n'est pas « ouvert ». Six établissements d'abord, les autres à un clic, et le nombre restant dans l'annuaire. C'est un
+annuaire : **ni classement, ni résultats, ni avis, ni carte scolaire** (de quel collège dépend une adresse) ; la
+fiche le dit, et ces demandes sont refusées par le veto, comme les vacances scolaires (`work_calendar`),
+l'enseignement supérieur, les écoles de commerce ou de conduite. « Écoles à Versailles », sans type, reste la carte
+(`find_places`) ; le modèle peut toujours choisir l'annuaire. Cache : un jour (l'annuaire est mis à jour chaque jour),
+avec sa propre catégorie, à part du calendrier scolaire servi par le même hôte. Banc : `schools` 53/53,
+`schools_veto` 54/54, `schools_cross` 1 798/1 798.
+
+Mesure avant / après des deux outils (09/12/2026, `scripts/trigger_bench.py`) : 29 297/29 297 → 33 150/33 150, toutes
+les lignes à 0 manqué et 0 faux, dont `native_not_file_job` 90/90. Catalogue : 6 827 → 7 284 caractères (FR), 6 656 →
+7 097 (EN), soit environ +120 jetons ESTIMÉS (pas de tokenizer ici). Statique : +31,9 ko, chargés seulement avec les
+fiches. Tests : `tests/test_fuel.py`, `tests/test_schools.py`, `tests/js/fuel.test.mjs`, `tests/js/schools.test.mjs`.
+Captures regardées (démo, 360 px sombre et 1 280 px clair, français et anglais) : pas de défilement horizontal, rien
+ne déborde, aucun tiers contacté, aucune erreur de page.
+
 ## Non vérifié
 
+- `fuel_prices` et `find_school` en direct : les deux hôtes étaient injoignables (voir la section ci-dessus) ; fixtures
+  et démo sont des échantillons étiquetés, à remplacer par des enregistrements réels.
 - Faits Wikidata et images Commons en direct de façon répétée : la sortie partagée de l'environnement reçoit des 429 ;
   la fiche Unesco de la démo a été enregistrée lors d'une fenêtre où Wikidata a répondu (faits, sans image).
 - Le commentaire de tendance écrit par le modèle sous un graphique (sens d'un écart) n'est pas contrôlé.
