@@ -710,3 +710,13 @@ def test_the_router_names_the_subject_of_a_deck_and_never_invents_one():
     bad = {"modules": [{"tool": "office", "args": {"kind": "document", "subject": "x" * 200, "research": "maybe"}}]}
     d, _, _ = R.validate(bad, "rédige un document")
     assert d.get("office").args == {"kind": "document"} and R.Plan(d).subject() == ("", "none")
+
+
+def test_hybrid_keeps_the_team_the_parsers_read_when_the_model_leaves_it_open():
+    """Live 09/12/2026: « Prépare une présentation de 6 slides … avec des chiffres » came back « auto » from the
+    model while the parsers read a team task; « auto » leaves the choice to the harness, « off » is the model's own."""
+    on = R.Decision([], "on", True)
+    assert R.merge(R.Decision([], "auto"), on).agent == "on"
+    assert R.merge(R.Decision([], "off"), on).agent == "off"
+    assert R.merge(R.Decision([], "on"), R.Decision([], "auto")).agent == "on"
+    assert R.merge(R.Decision([], "auto"), R.Decision([], "auto")).agent == "auto"

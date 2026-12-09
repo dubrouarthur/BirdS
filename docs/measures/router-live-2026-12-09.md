@@ -21,3 +21,12 @@ refusé. Filet posé : la tâche lue contre les fichiers présents tient quand l
 
 311 cas : routeur 0,910, hybride 0,923, analyseurs seuls 0,781 ; p50 0,67 s, p95 1,03 s ; JSON invalide 0 %,
 repli 0 %. Le routeur seul a raison 53 fois où les analyseurs se trompent, l'inverse 13 fois.
+
+## Hybride : l'équipe lue par les analyseurs tient quand le modèle répond « auto » (soir du 09/12)
+
+7 des 24 erreurs de l'hybride étaient des tâches d'équipe (« Prépare une présentation de 6 slides … avec des
+chiffres ») où le modèle rend `agent: "auto"` et les analyseurs `"on"` ; `router.merge` garde maintenant ce « on ».
+Nouveau passage `--per-class 3`, catalogue avec les carburants et les écoles : 329 cas, routeur 0,924, hybride 0,942,
+analyseurs seuls 0,775, p50 0,68 s, p95 0,98 s. Le tirage par classe a bougé avec les nouvelles familles : seuls 237
+cas sont communs aux deux passages (hybride 224 → 225 justes, aucune régression) ; ce n'est donc pas un avant / après
+strict sur le même lot.
