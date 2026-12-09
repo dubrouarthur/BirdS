@@ -1,0 +1,41 @@
+{
+"bird_fixture_note": "hand-written sample in the dataset's published shape (scripts/opendata_samples.py), not a recorded answer",
+"results": [
+{
+"n": 2,
+"statut_public_prive": "Privé",
+"type_etablissement": "Collège"
+},
+{
+"n": 3,
+"statut_public_prive": "Public",
+"type_etablissement": "Collège"
+},
+{
+"n": 3,
+"statut_public_prive": "Privé",
+"type_etablissement": "Ecole"
+},
+{
+"n": 9,
+"statut_public_prive": "Public",
+"type_etablissement": "Ecole"
+},
+{
+"n": 1,
+"statut_public_prive": "Public",
+"type_etablissement": "Information et orientation"
+},
+{
+"n": 2,
+"statut_public_prive": "Privé",
+"type_etablissement": "Lycée"
+},
+{
+"n": 2,
+"statut_public_prive": "Public",
+"type_etablissement": "Lycée"
+}
+],
+"total_count": 7
+}

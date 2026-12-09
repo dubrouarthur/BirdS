@@ -1,0 +1,171 @@
+/* Schools card (schools.js): the counts by type as tiles (public and private written out), then one block per
+   establishment: name, nature and sector in words, address, contact. Theme tokens only; 1px hairlines, no nested
+   card, no shadow. */
+.sch-head {
+  display: grid;
+  gap: 2px;
+}
+.sch-place {
+  margin: 0;
+  font-size: 1.12rem;
+  font-weight: 650;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.sch-meta {
+  margin: 0;
+  font-size: 0.85rem;
+}
+.sch-banner,
+.sch-none {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: var(--radius-s);
+  background: var(--surface-2);
+  font-size: 0.85rem;
+}
+.sch-banner {
+  border: 1px dashed var(--line);
+  font-weight: 600;
+}
+.sch-banner .icon,
+.sch-none .icon {
+  flex: none;
+  inline-size: 16px;
+  block-size: 16px;
+  margin-block-start: 2px;
+}
+.sch-tiles {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0;
+  margin: 0;
+  border-block: 1px solid var(--line);
+}
+.sch-tiles[data-n="3"] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.sch-tiles[data-n="2"],
+.sch-tiles[data-n="1"] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.sch-tile {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  padding: 10px 12px;
+  border-inline-start: 1px solid var(--line);
+}
+.sch-tile:first-child {
+  padding-inline-start: 0;
+  border-inline-start: 0;
+}
+.sch-tile-label {
+  font-size: 0.75rem;
+  line-height: 1.3;
+}
+.sch-tile-value,
+.sch-tile-note {
+  margin: 0;
+}
+.sch-big {
+  font-size: 1.35rem;
+  font-weight: 650;
+  line-height: 1.2;
+}
+.sch-tile-note {
+  font-size: 0.75rem;
+}
+.sch-block {
+  display: grid;
+  gap: 4px;
+}
+.sch-label {
+  margin: 0;
+  font: inherit;
+  font-size: 0.85rem;
+}
+.sch-asked {
+  font-weight: 650;
+}
+.sch-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sch-row {
+  display: grid;
+  gap: 2px;
+  padding: 10px 0;
+  border-block-end: 1px solid var(--line);
+}
+.sch-name,
+.sch-kind,
+.sch-address,
+.sch-contact {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.sch-name {
+  font-size: 0.95rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.sch-kind,
+.sch-contact {
+  font-size: 0.82rem;
+}
+.sch-address {
+  font-size: 0.88rem;
+}
+.sch-contact {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+}
+.sch-contact > .sch-item:not(:last-child)::after {
+  content: "·";
+  margin-inline-start: 8px;
+  color: var(--muted);
+}
+.sch-more-sum {
+  padding: 10px 0;
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.sch-more[open] > .sch-more-sum {
+  border-block-end: 1px solid var(--line);
+}
+.sch-rest {
+  margin: 0;
+  padding-block-start: 8px;
+  font-size: 0.82rem;
+}
+.sch-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+}
+.sch-link {
+  text-decoration: none;
+}
+@media (max-width: 560px) {
+  .sch-tiles,
+  .sch-tiles[data-n="3"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .sch-tile:nth-child(odd) {
+    padding-inline-start: 0;
+    border-inline-start: 0;
+  }
+  .sch-tile:nth-child(n + 3) {
+    border-block-start: 1px solid var(--line);
+  }
+}

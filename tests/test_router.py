@@ -73,7 +73,10 @@ def test_catalogue_is_small_static_and_lists_only_available_modules():
         # 6 827 (FR) / 6 656 (EN) with the energy labels and the medicines' reference card (energy_label,
         # find_medicine, 09/12/2026: +363 characters FR / +344 EN for two modules, about +95 tokens ESTIMATED, no
         # tokenizer here; find_medicine stays out of the catalogue while its index is absent: 6 639 FR then)
-        assert len(t) < 6850
+        # 7 284 (FR) / 7 097 (EN) with the fuel prices and the schools directory (fuel_prices, find_school,
+        # 09/12/2026: +457 characters FR / +441 EN for two modules, about +120 tokens ESTIMATED, no tokenizer here:
+        # re-measure with the real tokenizer and tighten)
+        assert len(t) < 7300
         for m in catalog.MODULES:
             assert (f"- {m.name}(" in t) == m.available
     assert "data_analysis(" in catalog.text("fr", R.available_names(Config(workspace=Path("."), allow_python=True)))

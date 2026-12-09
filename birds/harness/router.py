@@ -1218,7 +1218,7 @@ _EDIT_VERB = re.compile(
 _NOT_CONTENT = frozenset({"get_weather", "event", "clock", "find_places", "convert_currency", "find_company",
                           "route_travel", "get_brief", "about_bird", "work_calendar", "water_quality",
                           "energy_now", "find_demarche", "find_recipe", "air_quality", "natural_risks",
-                          "energy_label", "find_medicine",
+                          "energy_label", "find_medicine", "fuel_prices", "find_school",
                           "file_job"})  # fmt: skip
 
 

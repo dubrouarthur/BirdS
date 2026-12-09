@@ -1,0 +1,111 @@
+{
+"bird_fixture_note": "hand-written sample in the dataset's published shape (scripts/opendata_samples.py), not a recorded answer",
+"results": [
+{
+"adresse": "7 avenue de l'Exemple",
+"cp": "59390",
+"gazole_maj": "2026-10-15T08:17:00+00:00",
+"gazole_prix": 1.599,
+"geom": {
+"lat": 50.67341,
+"lon": 3.24144
+},
+"horaires_automate_24_24": "Non",
+"id": 99000007,
+"latitude": "5067341",
+"longitude": "324144",
+"ville": "Lys-lez-Lannoy"
+},
+{
+"adresse": "1 avenue de l'Exemple",
+"cp": "59100",
+"gazole_maj": "2026-12-09T08:11:00+00:00",
+"gazole_prix": 1.629,
+"geom": {
+"lat": 50.6941,
+"lon": 3.19001
+},
+"horaires_automate_24_24": "Oui",
+"id": 99000001,
+"latitude": "5069410",
+"longitude": "319001",
+"ville": "Roubaix"
+},
+{
+"adresse": "2 avenue de l'Exemple",
+"cp": "59100",
+"gazole_maj": "2026-12-08T08:12:00+00:00",
+"gazole_prix": 1.645,
+"geom": {
+"lat": 50.67881,
+"lon": 3.19716
+},
+"horaires_automate_24_24": "Non",
+"id": 99000002,
+"latitude": "5067881",
+"longitude": "319716",
+"ville": "Roubaix"
+},
+{
+"adresse": "3 avenue de l'Exemple",
+"cp": "59200",
+"gazole_maj": "2026-12-09T08:13:00+00:00",
+"gazole_prix": 1.652,
+"geom": {
+"lat": 50.72287,
+"lon": 3.18716
+},
+"horaires_automate_24_24": "Oui",
+"id": 99000003,
+"latitude": "5072287",
+"longitude": "318716",
+"ville": "TOURCOING"
+},
+{
+"adresse": "4 avenue de l'Exemple",
+"cp": "59150",
+"gazole_maj": "2026-12-02T08:14:00+00:00",
+"gazole_prix": 1.659,
+"geom": {
+"lat": 50.70579,
+"lon": 3.22859
+},
+"horaires_automate_24_24": "Non",
+"id": 99000004,
+"latitude": "5070579",
+"longitude": "322859",
+"ville": "Wattrelos"
+},
+{
+"adresse": "5 avenue de l'Exemple",
+"cp": "59170",
+"gazole_maj": "2026-12-07T08:15:00+00:00",
+"gazole_prix": 1.668,
+"geom": {
+"lat": 50.66892,
+"lon": 3.16144
+},
+"horaires_automate_24_24": "Oui",
+"id": 99000005,
+"latitude": "5066892",
+"longitude": "316144",
+"ville": "Croix"
+},
+{
+"adresse": "6 avenue de l'Exemple",
+"cp": "59510",
+"gazole_maj": "2026-12-08T08:16:00+00:00",
+"gazole_prix": 1.689,
+"geom": {
+"lat": 50.65812,
+"lon": 3.22001
+},
+"horaires_automate_24_24": "Non",
+"id": 99000006,
+"latitude": "5065812",
+"longitude": "322001",
+"ville": "Hem"
+}
+],
+"total_count": 7
+}

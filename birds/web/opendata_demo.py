@@ -99,6 +99,12 @@ def answer(tool: str, widgets: list[dict], charts: list[dict], info: dict, lang:
                        "public medicines database and shows the official record. It is never medical advice: for any "
                        "use, ask your doctor or pharmacist."), {})  # fmt: skip
         return _medicine(md, lang), {md["source"]["url"]: md["source"]["label"]}
+    fu = next((x for x in widgets if x.get("type") == "fuel"), None)
+    if tool == "fuel_prices" and fu is not None:  # the cheapest stations for a fuel (tools/opendata/fuel.py)
+        return _fuel(fu, lang), {fu["source"]["url"]: fu["source"]["label"]}
+    sc = next((x for x in widgets if x.get("type") == "schools"), None)
+    if tool == "find_school" and sc is not None:  # the schools of a commune (tools/opendata/schools.py)
+        return _schools(sc, lang), {sc["source"]["url"]: sc["source"]["label"]}
     dm = next((x for x in widgets if x.get("type") == "demarche"), None)
     if tool == "find_demarche" and dm is not None:  # « Vos droits et démarches » (tools/opendata/demarches.py)
         return _demarche(dm, lang), {dm["source"]["url"]: dm["source"]["label"]}
@@ -175,6 +181,17 @@ _SAME_TOOL = {
         [("Doliprane 1000 mg comprimé", "Le Doliprane 1000 mg comprimé est-il remboursé ?"),
          ("Médicament Spasfon", "Fiche du médicament Spasfon")],
         [("Clamoxyl 1 g", "Is Clamoxyl 1 g prescription-only?")],
+    ),
+    # fuel.json, schools.json: hand-written samples for Roubaix, marked as such on the cards (scripts/opendata_samples.py)
+    "fuel_prices": (
+        [("Prix du gazole à Roubaix", "Prix du gazole à Roubaix"),
+         ("SP95-E10 à Roubaix", "Station la moins chère à Roubaix pour du SP95-E10")],
+        [("Diesel price in Roubaix", "Cheapest diesel in Roubaix")],
+    ),
+    "find_school": (
+        [("Collèges de Roubaix", "Les collèges de Roubaix"),
+         ("Écoles maternelles à Roubaix", "Écoles maternelles à Roubaix")],
+        [("High schools in Roubaix", "High schools in Roubaix")],
     ),
 }  # fmt: skip
 _OTHER = (
@@ -664,6 +681,58 @@ def _medicine(w: dict, lang: str) -> str:
         price = _t(lang, f", prix {pack['price']} €", f", price €{pack['price']}") if pack["price"] else ""
         out += _t(lang, f" Remboursement : {pack['rate']}{price} ({pack['label']}).", f" Reimbursement: {pack['rate']}{price} ({pack['label']}).")
     return out + ask
+
+
+def _fuel(w: dict, lang: str) -> str:
+    """The cheapest station of the card, its price and the day it was declared; what the prices are; and, for the
+    demo's hand-written sample, that it is one."""
+    from birds.harness.tools.opendata.fuel import LABELS_EN, where_text
+
+    s, label = w["stations"][0], w["fuel"]["label"]
+    if lang == "en":
+        label = LABELS_EN.get(w["fuel"]["key"], label)
+    price = f"{s['price']:.3f}".replace(".", ",") + " €/L" if lang == "fr" else f"€{s['price']:.3f}/L"
+    spot = ", ".join(x for x in (s["address"], f"{s['postcode']} {s['city']}".strip()) if x)
+    out = _t(lang,
+             f"{label} le moins cher dans {where_text(w, 'fr')} : **{price}**, {spot}, prix déclaré le "
+             f"{_day(s['updated'], 'fr')} [1].",
+             f"Cheapest {label} within {where_text(w, 'en')}: **{price}**, {spot}, price declared on "
+             f"{_day(s['updated'], 'en')} [1].")  # fmt: skip
+    if w.get("assumed"):
+        out += _t(lang, f" Vous n'avez pas précisé de carburant : c'est le {label}.", f" You named no fuel: this is {label}.")
+    if any(x["old"] for x in w["stations"]):
+        out += _t(lang, " Un des prix de la fiche est ancien : il est signalé.", " One price on the card is old: it is flagged.")
+    out += _t(lang, " Ce sont les prix déclarés par les stations ; ils ont pu changer depuis.",
+              " These are the prices the stations declared; they may have changed since.")  # fmt: skip
+    if w.get("sample"):
+        out += _t(lang, " **Démonstration : ces stations et ces prix sont un exemple fictif**, pas les données réelles ; "
+                  "avec le vrai modèle, Bird interroge les données ouvertes du gouvernement en direct.",
+                  " **Demo: these stations and prices are a made-up sample**, not the real data; with the real model, "
+                  "Bird queries the French government's open data live.")  # fmt: skip
+    return out
+
+
+def _schools(w: dict, lang: str) -> str:
+    """The counts of the card and what was asked, in the card's own figures; a directory, not a ranking."""
+    from birds.harness.tools.opendata.schools import what_text
+
+    p, f = w["place"], w["filter"]
+    where = _t(lang, f"le code postal **{p['postcode']}**", f"postcode **{p['postcode']}**") if p["kind"] == "postcode" else f"**{p['label']}**"
+    asked = what_text(f["kind"], f["sector"], w["total"], lang)
+    out = _t(lang, f"L'Annuaire de l'éducation liste {asked} pour {where} [1]",
+             f"The French education directory lists {asked} for {where} [1]")  # fmt: skip
+    if f["kind"] or f["sector"]:
+        out += _t(lang, f", sur {w['all']} établissements en tout.", f", out of {w['all']} establishments in all.")
+    else:
+        out += "."
+    out += _t(lang, " C'est un annuaire officiel, pas un classement ; il n'indique pas la carte scolaire.",
+              " It is an official directory, not a ranking; it does not give catchment areas.")  # fmt: skip
+    if w.get("sample"):
+        out += _t(lang, " **Démonstration : ces établissements sont un exemple fictif**, pas l'annuaire réel ; avec le "
+                  "vrai modèle, Bird interroge l'annuaire du ministère en direct.",
+                  " **Demo: these schools are a made-up sample**, not the real directory; with the real model, Bird "
+                  "queries the Ministry's directory live.")  # fmt: skip
+    return out
 
 
 def _energy(w: dict, lang: str) -> str:

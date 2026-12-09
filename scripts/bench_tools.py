@@ -117,6 +117,8 @@ ARGS: list[tuple[str, str, dict, dict | None]] = [
     ("natural_risks", "risques naturels à Roubaix", {"place": "Roubaix"}, {"place": "Roubaix"}),
     ("energy_label", "répartition des étiquettes énergie à Roubaix", {"place": "Roubaix"}, {"place": "Roubaix"}),
     ("find_medicine", "fiche du médicament Spasfon", {"name": "Spasfon"}, {"name": "Spasfon"}),
+    ("fuel_prices", "prix du gazole à Roubaix", {"place": "Roubaix", "fuel": "gazole"}, {"place": "Roubaix", "fuel": "gazole"}),
+    ("find_school", "les collèges de Roubaix", {"place": "Roubaix", "kind": "college"}, {"place": "Roubaix", "kind": "college"}),
 ]
 
 # (the ask, the two modules a perfect router decides for it)

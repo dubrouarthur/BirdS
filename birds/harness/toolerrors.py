@@ -45,6 +45,8 @@ WHAT: dict[str, tuple[str, str]] = {
     "natural_risks": ("Géorisques", "Géorisques"),
     "energy_label": ("Les données DPE de l'ADEME", "ADEME's DPE data"),
     "find_medicine": ("La base de données publique des médicaments", "The public medicines database"),
+    "fuel_prices": ("Les prix des carburants (données ouvertes du gouvernement)", "The fuel price data (French government)"),
+    "find_school": ("L'Annuaire de l'éducation", "The French education directory"),
     "read_page": ("La page demandée", "The requested page"),
     "find_recipe": ("La recherche de recettes", "The recipe search"),
     # Bird Runner (birds/harness/runner.py): only its own failures (RUNNER_SAID), never what a program printed

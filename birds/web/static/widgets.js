@@ -30,6 +30,8 @@ import { AIR_RENDER, airAsks, airText } from "./air.js"; // the air and the poll
 import { RISKS_RENDER, risksAsks, risksText } from "./risks.js"; // known risks of a French place (natural_risks)
 import { DPE_RENDER, dpeAsks, dpeText } from "./dpe.js"; // energy labels of a commune or postcode (energy_label)
 import { MEDICINE_RENDER, medicineAsks, medicineText } from "./medicine.js"; // a medicine's official record (find_medicine)
+import { FUEL_RENDER, fuelAsks, fuelText } from "./fuel.js"; // the cheapest stations for a fuel near a place (fuel_prices)
+import { SCHOOLS_RENDER, schoolsAsks, schoolsText } from "./schools.js"; // the schools of a commune (find_school)
 import { DEMARCHE_RENDER, demarcheText } from "./demarche.js"; // Service-Public fiches: the « Fiche démarche » card
 import { RECIPE_RENDER, recipeText } from "./recipe.js"; // recipes: the « Fiche recette » card (find_recipe)
 import { BRIEF_RENDER, briefAsks, briefText, useBriefIcons } from "./brief.js"; // the morning brief card
@@ -2583,6 +2585,10 @@ export function widgetAsks(w) {
       return plain(dpeAsks(w));
     case "medicine":
       return plain(medicineAsks(w));
+    case "fuel":
+      return plain(fuelAsks(w));
+    case "schools":
+      return plain(schoolsAsks(w));
     case "recipe": // the recipe's next asks (tools/opendata/recipe.py asks): more people, vegetarian, shopping list
       return plain(w.asks);
     case "demarche": // the fiche's own next asks (tools/opendata/demarches.py asks): another situation, a delay, a question
@@ -2680,6 +2686,8 @@ const RENDER = {
   ...RISKS_RENDER, // known risks of a French place (risks.js)
   ...DPE_RENDER, // energy labels of a commune or postcode (dpe.js)
   ...MEDICINE_RENDER, // a medicine's official record (medicine.js)
+  ...FUEL_RENDER, // the cheapest stations for a fuel near a place (fuel.js)
+  ...SCHOOLS_RENDER, // the schools of a commune or postcode (schools.js)
   ...DEMARCHE_RENDER, // Service-Public fiches (demarche.js)
   ...RECIPE_RENDER, // recipes read from a page's schema.org/Recipe (recipe.js)
   ...BRIEF_RENDER, // the morning brief (brief.js)
@@ -2808,6 +2816,10 @@ export function widgetsText(turn, markdown = false) {
       out.push(dpeText(w, markdown)); // energy labels of a commune or postcode (dpe.js)
     } else if (w.type === "medicine") {
       out.push(medicineText(w, markdown)); // a medicine's official record (medicine.js)
+    } else if (w.type === "fuel") {
+      out.push(fuelText(w, markdown)); // the cheapest stations for a fuel near a place (fuel.js)
+    } else if (w.type === "schools") {
+      out.push(schoolsText(w, markdown)); // the schools of a commune or postcode (schools.js)
     } else if (w.type === "demarche") {
       out.push(demarcheText(w, markdown)); // Service-Public fiches (demarche.js)
     } else if (w.type === "recipe") {

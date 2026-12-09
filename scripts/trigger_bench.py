@@ -50,6 +50,7 @@ import bench_energy  # noqa: E402  (the electricity mix now and the greener slot
 import bench_entity_define  # noqa: E402  (« c'est quoi un Maine Coon ? »: the encyclopedia card, first turn)
 import bench_exchange_grounding  # noqa: E402  (checks that never eat a correct answer; citations footer)
 import bench_finance  # noqa: E402  (markets: shares, indices, crypto, currency pairs)
+import bench_fuel  # noqa: E402  (fuel prices at the stations near a French place: the official instant feed)
 import bench_giveup  # noqa: E402  (answers that give up: the retry ladder of birds/harness/persist.py)
 import bench_grounding  # noqa: E402  (research before writing: a deck or a document about something real)
 import bench_identifier  # noqa: E402  (IBAN, SIREN / SIRET, VAT numbers to verify)
@@ -63,6 +64,7 @@ import bench_recall  # noqa: E402  (the personal recall: past exchanges, deliver
 import bench_recipes  # noqa: E402  (recipes: the schema.org/Recipe of a web page as a card; never « recette fiscale »)
 import bench_risks  # noqa: E402  (known natural and technological risks of a French place: Géorisques)
 import bench_route  # noqa: E402  (road routes: travel time and distance, IGN Géoplateforme)
+import bench_schools  # noqa: E402  (schools of a French commune: the Ministry's directory)
 import bench_slide_numbers  # noqa: E402  (numbered edits: the cover is slide 1, as shown)
 import bench_spelling  # noqa: E402  (near typos of a name, citation tokens; owner report 04/12/2026)
 import bench_water  # noqa: E402  (tap water of a French commune: the health agencies' checks)
@@ -1847,6 +1849,21 @@ def risks_cross_no() -> list[str]:
     return out
 
 
+def directory_cross_no(mine) -> list[str]:
+    """Every "no" and every ask of the other families (energy labels, medicines, risks, the air, a recipe, and the
+    other of the two families of 09/12/2026, fuel prices and schools): never the fuel card, never the schools card."""
+    out = [q for q in labels_cross_no(bench_dpe) if q not in mine.OTHER_FAMILIES_YES]
+    seen = set(out)
+    theirs = (bench_schools.SCHOOL_YES + bench_schools.SCHOOL_NO + bench_schools.SCHOOL_PARSER_NO
+              if mine is bench_fuel else bench_fuel.FUEL_YES + bench_fuel.FUEL_NO + bench_fuel.FUEL_PARSER_NO)
+    extra = [q if isinstance(q, str) else q[0] for q in bench_dpe.DPE_YES + bench_dpe.DPE_NO + theirs]
+    for q in extra:
+        if q not in seen and q not in mine.OTHER_FAMILIES_YES:
+            seen.add(q)
+            out.append(q)
+    return out
+
+
 def labels_cross_no(mine) -> list[str]:
     """Every "no" and every ask of the other families (risks, the air, a recipe, the grid's mix, and the other of the
     two families of 09/12/2026): never the energy-label card, never the medicine card."""
@@ -2263,9 +2280,25 @@ if __name__ == "__main__":
         ("medicine_veto", bench_medicine.MED_YES + bench_medicine.MED_ROUTER_YES + bench_medicine.MED_ADVICE_NAMED,
          bench_medicine.MED_NO, bench_medicine.not_vetoed, lambda q: not bench_medicine.vetoed(q)),
         ("medicine_cross", [], labels_cross_no(bench_medicine), bench_medicine.touched),
+        # fuel prices near a French place (scripts/bench_fuel.py, 09/12/2026): today's prices at the pump only, never
+        # a history, an average, a forecast, a trip's cost, another energy, another country
+        ("fuel", bench_fuel.FUEL_YES, bench_fuel.FUEL_NO + bench_fuel.FUEL_PARSER_NO, bench_fuel.started,
+         bench_fuel.touched),
+        ("fuel_veto", bench_fuel.FUEL_YES + bench_fuel.FUEL_ROUTER_YES, bench_fuel.FUEL_NO, bench_fuel.not_vetoed,
+         lambda q: not bench_fuel.vetoed(q)),
+        ("fuel_cross", [], directory_cross_no(bench_fuel), bench_fuel.touched),
+        # schools of a French commune (scripts/bench_schools.py, 09/12/2026): the directory only, never holidays, a
+        # ranking, the catchment area, higher education, a map
+        ("schools", bench_schools.SCHOOL_YES, bench_schools.SCHOOL_NO + bench_schools.SCHOOL_PARSER_NO,
+         bench_schools.started, bench_schools.touched),
+        ("schools_veto", bench_schools.SCHOOL_YES + bench_schools.SCHOOL_ROUTER_YES, bench_schools.SCHOOL_NO,
+         bench_schools.not_vetoed, lambda q: not bench_schools.vetoed(q)),
+        ("schools_cross", [], directory_cross_no(bench_schools), bench_schools.touched),
         # both are native: their asks never start a file job of Bird Runner, even with every kind of file at hand
         ("native_not_file_job", [], [q for q, _ in bench_dpe.DPE_YES + bench_dpe.DPE_ROUTER_YES + bench_medicine.MED_YES
-                                     + bench_medicine.MED_ROUTER_YES], __import__("bench_filejob").touched),
+                                     + bench_medicine.MED_ROUTER_YES + bench_fuel.FUEL_YES + bench_fuel.FUEL_ROUTER_YES
+                                     + bench_schools.SCHOOL_YES + bench_schools.SCHOOL_ROUTER_YES],
+         __import__("bench_filejob").touched),
         # « Vos droits et démarches » (scripts/bench_demarches.py): the official fiche of a procedure in France
         ("demarches", bench_demarches.DEMARCHE_YES, bench_demarches.DEMARCHE_NO, bench_demarches.started,
          bench_demarches.touched),

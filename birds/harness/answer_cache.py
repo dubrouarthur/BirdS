@@ -56,6 +56,7 @@ PUBLIC_TOOLS = frozenset({
     "get_statistics", "find_papers", "find_commune", "get_quote", "plot_function", "route_travel",
     "water_quality", "about_bird", "make_chart", "find_demarche", "air_quality", "natural_risks",
     "energy_label",  # find_medicine is left out on purpose: a health lookup is never memoized
+    "find_school",  # fuel_prices is left out on purpose: prices move every ten minutes and the place may be an address
 })  # fmt: skip
 
 STATS: Counter = Counter()  # "memo:<event>" -> n (flushed by birds/web/repeat_stats.py)
