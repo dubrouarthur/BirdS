@@ -230,7 +230,7 @@ def plan(words: str, doc: dict, charts: list[dict] | None, table: dict | None, l
     if what == "picture":
         from . import files as convfiles
 
-        title = convfiles.label_of(part["file"]) or "Figure"
+        title = convfiles.title_of(part["file"])
     elif what == "chart":
         if not charts:
             return None

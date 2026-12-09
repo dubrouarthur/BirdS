@@ -29,6 +29,7 @@ import { cleanQuery, missingPictures } from "./canvas-pictures.js";
 import * as sheet from "./canvas-sheet.js";
 import * as cc from "./canvas-code.js";
 import * as cm from "./canvas-media.js";
+import { mediaWithin } from "./made-data.js"; // the open deliverable's pictures, sent with a message that names a format
 import * as kept from "./keep.js";
 import { highlight } from "./richcode.js";
 import { hasInline, inlineSpans } from "./canvas-inline.js";
@@ -625,10 +626,37 @@ export function payload(c) {
   return { canvas: out };
 }
 
+/** The pictures of the deliverable the canvas shows, as the export sends them ({media id: base64}), within
+ *  `budget` characters: they go with a message that names a file format, so the file the server builds from the
+ *  document (« exporte en PDF ») holds them. */
+export function mediaFor(c, budget) {
+  const s = store(c);
+  const shown = !!panel && !panel.hidden && c === conv && view.aid;
+  const a = (shown || s.active) && s.list[shown || s.active];
+  const doc = a?.versions?.[a.cur]?.doc;
+  if (!doc || (a.kind !== "doc" && a.kind !== "deck")) return {};
+  const ids = (doc.blocks || []).flatMap((b) =>
+    (b.parts || []).filter((p) => p.t === "image" && p.media).map((p) => p.media),
+  );
+  if (doc.cover?.media && !doc.cover.off) ids.push(doc.cover.media);
+  const entries = [...new Set(ids)].map((id) => ({ id, data: cm.entryOf(c, a.aid, id, doc.media)?.data }));
+  return mediaWithin(entries, budget);
+}
+
+/** A file card of an earlier answer that no longer stands for its deliverable: the canvas sends that deliverable
+ *  whole with this message (`sentAid`: the server builds its current version), or it was edited since. */
+export function fileStale(c, turn, name, sentAid = null) {
+  const ref = turn?.answer?.canvas;
+  if (!ref?.aid || !(ref.files || []).includes(name)) return false;
+  if (ref.aid === sentAid) return true;
+  const a = store(c).list[ref.aid];
+  return !!a && a.versions.length > 1;
+}
+
 /** The last two charts shown in the conversation's answers (their data only), oldest first. */
 export function shownCharts(c) {
   const out = [];
-  for (const tn of c?.turns || []) {
+  for (const [at, tn] of (c?.turns || []).entries()) {
     if (tn.role !== "assistant") continue;
     const list = tn.answer?.charts?.length ? tn.answer.charts : tn.charts;
     for (const s of Array.isArray(list) ? list : []) {
@@ -639,6 +667,7 @@ export function shownCharts(c) {
         unit: String(s.unit || "").slice(0, 8),
         columns: s.columns,
         rows: s.rows,
+        turn: at, // where it was shown: « ce graphique » is this chart or a later figure of a run (the newest)
         // an open-data series carries its source and licence (get_statistics, quotes): they go into the document
         // with it; the person's own figures say so (« Source : vos chiffres »), the model's own never get a source
         ...(s.data_source?.label

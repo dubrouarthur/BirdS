@@ -42,6 +42,13 @@ def label_of(name: str) -> str:
     return (words[:1].upper() + words[1:])[:80]
 
 
+def title_of(name: str) -> str:
+    """The title of the section a picture is placed in: what its name says, without a number of its own (« figure-1.png »
+    → « Figure »): the document numbers its figures itself, and « Figure 1 » above « Figure 3 » reads as a mistake."""
+    label = label_of(name)
+    return "Figure" if not label or re.fullmatch(r"(?i)(?:fig(?:ure)?|image|img|plot|chart|graph\w*)\s*\d*", label) else label
+
+
 def find(name: str, pictures: list[dict] | None) -> dict | None:
     """The conversation's picture of that name (case, accents and separators aside), the newest first."""
     want = _fold(name)

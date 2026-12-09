@@ -115,6 +115,9 @@ sortie, ses erreurs à part, son état en toutes lettres et sa durée, puis les 
   Excel » deviennent possibles : l'image embarque poppler, PyMuPDF, ImageMagick, Ghostscript, qpdf, pandoc, ffmpeg,
   Tesseract (français), pandas, openpyxl, python-docx, python-pptx, reportlab, img2pdf.
 - Le résultat de l'outil dit au modèle quels fichiers sont disponibles et lesquels ont été remis à la personne.
+- Les fichiers que Bird a livrés plus tôt dans la conversation sont déposés aussi (`.bird_made/`, `birds/web/made.py`) :
+  les entrées de la tâche d'abord, dans la limite des 8 fichiers. Ce sont des données de la personne, non fiables,
+  comme une pièce jointe.
 
 ## Sécurité : état au 09/12/2026
 
@@ -192,8 +195,9 @@ distant, lance le programme testé (isolé, sans réseau), rapporte les résulta
 - **Quand l'outil est proposé** : seulement si Bird Runner est configuré **et** que la conversation tient un fichier
   utilisable (pièce jointe, fichier que Bird vient de créer dans ce tour, image envoyée avec le message). Sans cela
   `file_job` n'est ni dans les outils ni dans le catalogue du routeur, et la page « Outils » le dit
-  (`file_job_off`). Les fichiers créés par Bird dans un tour **précédent** ne sont pas renvoyés par l'application :
-  ils ne sont pas encore des entrées possibles.
+  (`file_job_off`). Les fichiers livrés par Bird dans un tour **précédent** (document, figure d'un run, fichier
+  converti) sont renvoyés par l'application et redeviennent des entrées, au même titre qu'une pièce jointe ; le
+  livrable ouvert dans le canevas est converti dans sa version courante (`docs/HARNESS.md` § 32).
 - **Fiche « Exécution »** : les images produites y apparaissent en aperçu (voir « Figures et images ») ; les
   fichiers en taille réelle sont dans les téléchargements de la réponse.
 

@@ -1328,7 +1328,7 @@ _FJ_FMT = re.compile(r"\b(jpe?g|png|webp)\b", re.I)
 _FJ_SRC = (
     ("pdf", re.compile(r"\b(?:ce|cet|le|du|mon|ces|les|mes|des|this|the|my|these|those)\s+(?:(?:deux|trois|quatre|"
                        r"cinq|two|three|four|five|\d)\s+)?(?:fichiers?\s+|documents?\s+)?pdfs?\b", re.I)),
-    ("image", re.compile(r"\b(?:images?|photos?|pictures?|captures?(?:\s+d'[ée]cran)?|screenshots?|scans?|"
+    ("image", re.compile(r"\b(?:images?|photos?|pictures?|figures?|captures?(?:\s+d'[ée]cran)?|screenshots?|scans?|"
                          r"jpe?gs?|pngs?|webp|tiff?|bmp)\b", re.I)),
     ("table", re.compile(r"\b(?:csv|tsv|xlsx|excel|classeur|tableur|spreadsheet|workbook|json)\b", re.I)),
     ("office", re.compile(r"\b(?:word|docx?|odt|rtf|powerpoint|pptx?|odp|diapos?|diaporama|slides?|deck|"

@@ -3434,6 +3434,34 @@ async function runTurn(turn, extra = {}) {
     // the files this message brings: a table of an earlier message is analysed only when the turn asks for it
     const lastUser = conv.turns.filter((x) => x.role === "user").pop();
     const brought = new Set((lastUser?.attachments || []).map((a) => a.name));
+    const sentDocs = docs.concat(inProject.attachments);
+    // the artifact open in the canvas, so « ajoute une slide » changes it (read once: it clears the block pointed at)
+    const cvPayload = lazy.mods.canvas?.payload(conv) || {};
+    // the files Bird delivered in earlier answers go back with the message, like the attachments and within the same
+    // request budget (made-data.js): « convertis-le en PDF », « ajoute cette figure au document » need no new upload.
+    // The deliverable the canvas sends whole is rebuilt from it on the server (its current version), with its
+    // pictures when the message names a file format
+    // (loaded with the first message, never with the first screen)
+    const { madeFiles, namesFormat } = await import("./made-data.js").catch(() => ({
+      madeFiles: () => [],
+      namesFormat: () => false,
+    }));
+    const binaryMax = (state.health?.limits || {}).max_binary_chars || 3_400_000;
+    let room =
+      binaryMax -
+      200_000 -
+      sentDocs.reduce((n, a) => n + (a.encoding === "base64" ? (a.content || "").length : 0), 0) -
+      (extra.images || []).reduce((n, i) => n + (i.url || "").length, 0);
+    const sentAid = cvPayload.canvas?.doc ? cvPayload.canvas.aid : null;
+    const cvMedia =
+      sentAid && namesFormat(lastUser?.content) ? lazy.mods.canvas?.mediaFor?.(conv, room / 2) || {} : {};
+    room -= Object.values(cvMedia).reduce((n, d) => n + d.length, 0);
+    const made = resend
+      ? []
+      : madeFiles(conv.turns.slice(0, Math.max(0, conv.turns.indexOf(turn))), {
+          budget: room,
+          stale: (tn, f) => !!lazy.mods.canvas?.fileStale?.(conv, tn, f.name, sentAid),
+        });
     const body = {
       messages: apiMessages(!!resend),
       ...convLangToSend(conv),
@@ -3465,7 +3493,9 @@ async function runTurn(turn, extra = {}) {
           : {}),
       })).concat(inProject.attachments),
       ...inProject.payload, // « Projets »: the project's name, instructions and files' names (quoted, never rules)
-      ...(lazy.mods.canvas?.payload(conv) || {}), // the artifact open in the canvas, so « ajoute une slide » changes it
+      ...cvPayload,
+      ...(made.length ? { made } : {}),
+      ...(Object.keys(cvMedia).length ? { canvas_media: cvMedia } : {}),
       ...placePayload(), // the morning brief's place: « Ma ville », or a position rounded to ≈ 1 km, once
       ...personalPayload(conv), // « Instructions personnalisées », « Votre ton », accepted defaults, one candidate
       ...memoryPayload(conv), // « Ce que Bird retient »: never in a temporary chat; one snapshot per conversation
