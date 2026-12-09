@@ -253,10 +253,12 @@ def runner_run(ctx, code: str, title: str = "") -> tuple[dict, list[str], str]:
     session = runner.session_of(cfg, ctx)
     try:
         sent = _runner_send(cfg, ctx, session)
-        got = runner.execute(cfg, code, timeout=cfg.python_wall_s, session=session)
+        got = runner.execute(cfg, code, timeout=cfg.python_wall_s, session=session,
+                             on_output=getattr(ctx, "progress", None))  # the output while it runs, for the console
     except runner.RunnerError as e:
         raise ToolError(str(e)) from None
     if got.get("timed_out"):
+        ctx.step_info = {"runner": {"remote": True}, "widget": terminal_card(code, got, [])}  # what it printed until then
         raise ToolError(f"the code ran longer than {cfg.python_wall_s:g} s and was stopped")
     out = str(got.get("stdout") or "")[-4000:]
     if got.get("exit_code"):
