@@ -535,7 +535,11 @@ class StreamSlots:
 
 
 def harness_config(s: Settings) -> dict:
+    from birds.tools import PRODUCT_TOOL_NAMES
+
+    held = () if s.air_quality else ("air_quality",)  # docs/OPENDATA.md: Open-Meteo's terms, BIRD_AIR_QUALITY
     return {
+        **({"allowed_tools": tuple(t for t in PRODUCT_TOOL_NAMES if t not in held)} if held else {}),
         "searxng_url": s.searxng_url,
         "searxng_urls": s.searxng_urls,
         "searxng_key": s.searxng_key,

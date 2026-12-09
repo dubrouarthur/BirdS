@@ -137,6 +137,10 @@ class Settings:
     # Bird Runner (deploy/runner): the remote computer run_python's code runs on; both set = the tool is offered
     runner_url: str | None = None  # BIRD_RUNNER_URL (https://…)
     runner_token: str | None = field(default=None, repr=False)  # BIRD_RUNNER_TOKEN, never logged
+    # air_quality (Open-Meteo): its free API is for non-commercial use, so a hosted deployment offers the tool only
+    # once the operator says the terms are met (paid plan or own instance): BIRD_AIR_QUALITY=1. On for a Settings
+    # built in code (tests, a private install).
+    air_quality: bool = True
     search_relay_url: str | None = None  # Bird local: the hosted chat's search relay (scripts/bird_local.py)
     brave_api_key: str | None = field(default=None, repr=False)
     tavily_api_key: str | None = field(default=None, repr=False)
@@ -424,6 +428,7 @@ class Settings:
             searxng_key=get("BIRD_SEARXNG_KEY") or None,
             runner_url=_runner_url(get("BIRD_RUNNER_URL")),
             runner_token=get("BIRD_RUNNER_TOKEN") or None,
+            air_quality=_flag(get("BIRD_AIR_QUALITY"), default=False),
             allow_user_endpoint=allow_user,
             endpoint_allowed_hosts=DEFAULT_ENDPOINT_HOSTS + tuple(h for h in hosts if h not in DEFAULT_ENDPOINT_HOSTS),
             grid_intensity=_num(get("BIRD_GRID_INTENSITY"), None, float, 0.0),

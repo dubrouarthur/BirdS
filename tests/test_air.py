@@ -335,3 +335,13 @@ def test_air_node_unit_tests():
     r = subprocess.run(["node", "--test", str(ROOT / "tests" / "js" / "air.test.mjs")], capture_output=True,
                        text=True, timeout=60, env={**os.environ, "CI": "1"})  # fmt: skip
     assert r.returncode == 0, r.stdout[-3000:] + r.stderr[-1000:]
+
+
+def test_air_quality_is_held_on_a_hosted_deployment_until_the_operator_opens_it():
+    from birds.web.server import harness_config
+    from birds.web.settings import Settings
+
+    assert Settings.from_env({}).air_quality is False
+    held = harness_config(Settings.from_env({}))
+    assert "air_quality" not in held["allowed_tools"] and "natural_risks" in held["allowed_tools"]
+    assert "allowed_tools" not in harness_config(Settings.from_env({"BIRD_AIR_QUALITY": "1"}))

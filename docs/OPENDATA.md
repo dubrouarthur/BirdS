@@ -385,3 +385,9 @@ suivantes, copie), `scripts/trigger_bench.py` familles `opendata` (118) et `open
 familles), `scripts/opendata_ui_smoke.js` (11 demandes × 360 / 1 280 px × clair / sombre : fiche, source et licence
 liées, pas de défilement horizontal, aucun tiers contacté, aucune erreur CSP ; « Pour continuer » lance la fiche
 suivante).
+
+### Qualité de l'air : en attente (09/12/2026)
+
+`air_quality` n'est offert sur un déploiement que si `BIRD_AIR_QUALITY=1` : l'API gratuite d'Open-Meteo est réservée
+à un usage non commercial. Décision du propriétaire en attente (offre payante ou instance auto-hébergée, par exemple
+sur Railway avec les jeux CAMS). Sans la variable, l'outil et sa fiche ne sont ni proposés ni annoncés.
