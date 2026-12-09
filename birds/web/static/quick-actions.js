@@ -44,11 +44,20 @@ export const ACTIONS = [
     featured: true,
   },
   {
+    // the owner's choice (09/12/2026): a recipe among the buttons that open a conversation, in the document's place
+    // (the document stays one tap away: « / », « + Outils », and with a file attached)
+    key: "recipe",
+    icon: "find_recipe",
+    cmd: "recipe",
+    cmdFr: "recette",
+    aliases: ["recette", "cuisine"],
+    starter: true,
+  },
+  {
     key: "doc",
     icon: "make_document",
     cmd: "doc",
     aliases: ["word", "rapport", "report"],
-    starter: true,
     doc: true,
   },
   {
@@ -114,6 +123,18 @@ export const ACTIONS = [
 ];
 
 export const STARTERS = ACTIONS.filter((a) => a.starter);
+
+// The home screen varies a little from one visit to the next (owner, 09/12/2026): the three large cards stay, the
+// four small ones slide two by two through this list, so every tool gets shown. Visit 0 is the STARTERS above.
+const ROTATION = ["recipe", "search", "mail", "chart", "map", "weather", "doc", "code", "cr"];
+
+/** The starter cards of visit number `n` (0, 1, 2…): the featured cards, then four of the rotation. */
+export function startersFor(n = 0) {
+  const k = Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+  const pool = ROTATION.map((key) => ACTIONS.find((a) => a.key === key)).filter(Boolean);
+  const four = [0, 1, 2, 3].map((i) => pool[(k * 2 + i) % pool.length]);
+  return [...ACTIONS.filter((a) => a.featured), ...four];
+}
 /** The « / » command shown for an action in the interface's language (« /meteo » in French, "/weather" in English). */
 export const cmdOf = (a, lang) => (lang === "en" ? a.cmdEn || a.cmd : a.cmdFr || a.cmd);
 export const byKey = (key) => ACTIONS.find((a) => a.key === key) || null;
@@ -123,39 +144,74 @@ export const SHEET_FILE = /\.(xlsx|xlsm|xls|ods|csv|tsv)$/i;
 
 /** Files only Bird's remote computer opens (birds/harness/runner.py COMPUTER_FILES; tests keep the two in step). */
 export const COMPUTER_FILE = /\.(zip|tar|gz|tgz|odt|ods|odp|rtf|doc|xls|ppt|db|sqlite|epub)$/i;
-const ARCHIVE_FILE = /\.(zip|tar|gz|tgz|epub)$/i;
-const DATABASE_FILE = /\.(db|sqlite)$/i;
-const OLD_OFFICE_FILE = /\.(odt|ods|odp|rtf|doc|xls|ppt)$/i;
-const COMPUTER_ACTIONS = {
-  unpack: { key: "unpack", icon: "run_command" },
-  tables: { key: "tables", icon: "run_command" },
-  topdf: { key: "topdf", icon: "file_job" },
-  inspect: { key: "inspect", icon: "run_command" },
+const KINDS = [
+  ["archive", /\.(zip|tar|gz|tgz|epub)$/i],
+  ["database", /\.(db|sqlite)$/i],
+  ["oldoffice", /\.(odt|ods|odp|rtf|doc|xls|ppt)$/i],
+  ["image", /\.(png|jpe?g|webp|heic|heif|gif|bmp|avif)$/i],
+  ["pdf", /\.pdf$/i],
+  ["table", /\.(csv|tsv)$/i],
+  ["workbook", /\.(xlsx|xlsm)$/i],
+  ["office", /\.(docx|pptx)$/i],
+];
+/** The kind of a file by its name: what Bird can do with it follows (fileActions). "text" for anything else. */
+export const kindOf = (name) => (KINDS.find(([, re]) => re.test(String(name || ""))) || ["text"])[0];
+
+// What Bird does with a file of each kind, the likeliest first. `runner`: the action is a job or a command of
+// Bird's remote computer (file_job, run_command), offered only where that computer is (/api/health). The others
+// are a reading. Keys are i18n `qa.<key>` (title) and `qa.<key>.doc` (the request sent as it is).
+const A = (key, icon, runner = false) => ({ key, icon, runner });
+const FILE_ACTIONS = {
+  archive: [A("unpack", "run_command", true), A("inspect", "run_command", true)],
+  database: [A("tables", "run_command", true), A("inspect", "run_command", true)],
+  oldoffice: [A("topdf", "file_job", true), A("inspect", "run_command", true)],
+  image: [A("describe", "read_image"), A("ocr", "file_job", true), A("shrink", "file_job", true), A("imgpdf", "file_job", true)],
+  pdf: [A("summary", "summarize"), A("pdfimg", "file_job", true), A("pdfsmall", "file_job", true), A("mail", "draft_email")],
+  table: [A("sheet", "make_sheet"), A("toxlsx", "file_job", true), A("summary", "summarize"), A("deck", "make_slides")],
+  workbook: [A("sheet", "make_sheet"), A("tocsv", "file_job", true), A("summary", "summarize"), A("deck", "make_slides")],
+  office: [A("summary", "summarize"), A("topdf", "file_job", true), A("deck", "make_slides"), A("mail", "draft_email")],  // plain text next to a file of another kind (alone, the ordinary document actions apply: docActions)
+  text: [A("summary", "summarize"), A("mail", "draft_email"), A("deck", "make_slides")],
 };
+const MERGE = A("merge", "file_job", true);
+const ZIP = A("zip", "file_job", true);
 
 /**
- * When every attached file is one only Bird's computer opens (an archive, a database, an old Office file), the
- * actions are the ones that computer does: « Résumer » or « Mail » would promise a reading Bird cannot make of a
- * zip. null otherwise (the ordinary actions apply).
+ * The actions for the files at hand (their names: documents and pictures), by what they are: a photo is described,
+ * read (OCR), made lighter or put in a PDF; a PDF is summarised, turned into pictures or compressed; an archive is
+ * opened… Several kinds: each kind's first action in turn, then the next ones. Several PDFs: « Fusionner » leads;
+ * several files: « Zipper » closes. Four at most (a 2 × 2 grid). null when no file has actions of its own (plain
+ * text: the ordinary document actions apply).
  */
-export function computerActions(names = []) {
-  const list = names.map((n) => String(n || ""));
-  if (!list.length || !list.every((n) => COMPUTER_FILE.test(n))) return null;
+export function fileActions(names = [], { runner = false } = {}) {
+  const kinds = names.map(kindOf);
+  const own = [...new Set(kinds)].sort((a, b) => (a === "text") - (b === "text")); // plain text last
+  if (!own.some((k) => k !== "text")) return null;
+  const lists = own.map((k) => FILE_ACTIONS[k].filter((a) => runner || !a.runner));
   const out = [];
-  if (list.some((n) => ARCHIVE_FILE.test(n))) out.push(COMPUTER_ACTIONS.unpack);
-  if (list.some((n) => DATABASE_FILE.test(n))) out.push(COMPUTER_ACTIONS.tables);
-  if (list.some((n) => OLD_OFFICE_FILE.test(n))) out.push(COMPUTER_ACTIONS.topdf);
-  out.push(COMPUTER_ACTIONS.inspect);
-  return out.slice(0, 4);
+  const add = (a) => a && !out.some((x) => x.key === a.key) && out.push(a);
+  if (runner && kinds.filter((k) => k === "pdf").length > 1) add(MERGE);
+  for (let i = 0; i < 4; i++) for (const l of lists) add(l[i]);
+  if (!out.length) return null;
+  const top = out.slice(0, 4);
+  if (runner && names.length > 1 && !top.includes(MERGE)) top.splice(Math.min(top.length, 3), 1, ZIP);
+  return top;
+}
+
+/** What the files are, as one word for the title and the placeholder: "image", "files" or "doc". */
+export function filesWord(names = []) {
+  const kinds = [...new Set(names.map(kindOf))];
+  if (kinds.length === 1 && kinds[0] === "image") return names.length > 1 ? "images" : "image";
+  return names.length > 1 ? "files" : COMPUTER_FILE.test(names[0] || "") ? "file" : "doc";
 }
 
 /**
  * The actions offered under « Avec votre document » for the files attached (their names): the ones that apply to
  * them, « Tableur » only for a spreadsheet (and first then), four at most so they sit as a 2 × 2 grid.
  */
-export function docActions(names = []) {
-  const computer = computerActions(names);
-  if (computer) return computer;
+export function docActions(names = [], opts = {}) {
+  // a file only the remote computer opens is attached only where that computer is: its actions are always offered
+  const own = fileActions(names, { runner: opts.runner || names.some((n) => COMPUTER_FILE.test(String(n || ""))) });
+  if (own) return own;
   const sheet = names.some((n) => SHEET_FILE.test(String(n || "")));
   const list = ACTIONS.filter((a) => a.doc && (a.key !== "sheet" || sheet));
   if (sheet) list.sort((a, b) => (b.key === "sheet") - (a.key === "sheet"));

@@ -89,6 +89,18 @@ def no_wait(monkeypatch):
 # ---------------------------------------------------------------- the whole path: a file job, a figure
 
 
+def test_en_png_under_a_pdf_converts_it(service, tmp_path):  # noqa: F811
+    """Live 09/12/2026: « en png » with a PDF attached was answered by reading the PDF aloud."""
+    url, _ = service
+    events, llm = turn(url, "en png", ["Voici votre PDF en PNG."], attachments=[attached("scan.pdf", scan(tmp_path))])
+    steps = of(events, "step")
+    assert [(s["tool"], s["status"]) for s in steps] == [("file_job", "running"), ("file_job", "done")]
+    assert steps[0]["arguments"] == {"job": "pdf_to_images", "format": "png"}
+    answer = of(events, "answer")[0]
+    assert [f["name"] for f in answer["files"]] == ["scan-page-01.png", "scan-page-02.png"]
+    assert "read_file" not in json.loads(llm.prompts[0])["tools"]
+
+
 @pytest.mark.parametrize("lang,text,job,said", [
     ("fr", "convertis ce PDF en JPG", "PDF en images", "French"),
     ("en", "convert this PDF to JPG", "PDF to images", "English"),

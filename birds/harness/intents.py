@@ -1351,6 +1351,15 @@ _FJ_ONE = re.compile(r"\b(?:en|dans|into|in|to)\s+(?:un|a|one)\s+(?:seul\s+|sing
 _FJ_GENERIC = re.compile(r"\b(?:ce|cet|ces|le|les|mes|mon|this|these|those|the|my)\s+(?:(?:deux|trois|quatre|two|"
                          r"three|four|\d)\s+)?(?:fichiers?|documents?|pi[èe]ces?\s+jointes?|files?|attachments?)\b|"
                          r"-(?:le|les)\b|\b(?:it|them)\b|ci-joint|\battached\b", re.I)  # fmt: skip
+# « en png », « et en JPG stp », « le même en WebP », "as png please": the whole message is a format, said right
+# after a file was attached or delivered (live 09/12/2026: « en png » under a PDF was answered by reading the PDF).
+# Read only with files at hand: they say what is converted, and a job they cannot feed is not started.
+_FJ_BARE_FMT = re.compile(
+    r"^\W*(?:(?:ok|okay|oui|et|alors|maintenant|puis|ensuite|super|parfait|merci|please|now|and|then|great|aussi|"
+    r"also)[\s,!.]+){0,3}(?:(?:le|la)\s+m[êe]me(?:\s+chose)?\s+|pareil\s+|(?:the\s+)?same\s+|[çc]a\s+|it\s+|this\s+)?"
+    r"(?:mais\s+|but\s+)?(?:en|au\s+format|sous\s+forme\s+d[e']\s*|to|as|in|into)\s+(?:(?:une?|an?)\s+)?(?:format\s+)?\.?"
+    r"(?P<t>jpe?g|png|webp|images?|xlsx|excel|csv|json|pdf)\b(?:\s+(?:aussi|too|as\s+well|plut[ôo]t|instead))?"
+    r"[\s,.!?]*(?:(?:stp|svp|s'il\s+(?:te|vous)\s+pla[iî]t|please|merci|thanks)[\s,.!?]*)?$", re.I)
 # « exporte en PDF », « télécharge-le en PDF », « donne-moi le PDF », « une version PDF stp »: the whole message asks
 # for the PDF of what is at hand and names nothing else. Read only with files at hand (the open deliverable, the
 # document Bird just made, an attached Word file): the files say what « it » is, and a PDF alone is never converted.
@@ -1430,6 +1439,11 @@ def file_job(text: str, lang: str = "fr", files=None) -> Intent | None:
     if files and len(t) <= 80 and _FJ_BARE_PDF.match(t):
         # « exporte en PDF », « donne-moi le PDF »: the PDF of what is at hand (never of a PDF)
         generic, said, tgt = True, set(), "pdf"
+    bare = _FJ_BARE_FMT.match(t) if files and len(t) <= 60 else None
+    if bare:
+        generic, said, tgt = True, set(), bare.group("t").lower().replace("jpeg", "jpg")
+    elif tgt and files and not said and len(t) <= 40 and not re.search(r"\b(?:une?|des|an?|some)\b", t, re.I):
+        generic = True  # « convertis en PNG » with one file at hand: that file
     if _FJ_OCR.search(t):
         args = {"job": "ocr_pdf_or_image"}
     elif (m := _FJ_PAGES.search(t)) or (m := _FJ_FIRST.search(t)):
@@ -1447,7 +1461,8 @@ def file_job(text: str, lang: str = "fr", files=None) -> Intent | None:
         elif "image" in said and (tgt == "pdf" or _FJ_ONE.search(t)):
             args = {"job": "images_to_pdf"}
     elif tgt in ("jpg", "png", "webp", "image", "images", "photo", "photos", "picture", "pictures"):
-        near = _FJ_FMT.search(t[target.start("t"): target.end("t") + 12])  # « en images PNG »
+        at = bare or target
+        near = _FJ_FMT.search(t[at.start("t"): at.end("t") + 12])  # « en images PNG »
         fmt = near.group(1).lower().replace("jpeg", "jpg") if near else ""
         src = "pdf" if "pdf" in said else "image" if "image" in said else \
             next((k for k in ("pdf", "image") if generic and have & {"pdf", "image"} == {k}), "")

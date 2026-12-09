@@ -34,7 +34,7 @@ import { localPending as localWantedShown } from "./local-data.js";
 import { betaCard, betaClosed } from "./beta.js"; // Bird local in closed beta: « Demander l'accès »
 import { foldersPanel } from "./folders.js"; // « Mon ordinateur · bêta »: only when linked to Bird local
 import { apiKeysPanel } from "./api-keys.js"; // « Clés API »: the Bird API beta, only when the deployment opens it
-import { STARTERS } from "./quick-actions.js"; // the one catalogue of quick actions
+import { startersFor } from "./quick-actions.js"; // the one catalogue of quick actions
 import { requestsPanel } from "./answer-menu.js"; // « Mes demandes »: the kept requests, editable
 import { CHOICES } from "./reflexion-data.js"; // the composer's reasoning levels, the default chosen in Settings
 import { energyLink, legalLinks, sitePage } from "./account-data.js"; // the « À propos » site: legal pages, energy page
@@ -1789,12 +1789,24 @@ const BRIEF_THUMB =
 
 const THUMBS = { doc: DOC_THUMB, deck: DECK_THUMB, site: SITE_THUMB, brief: BRIEF_THUMB };
 
+// the visit's number, kept in this browser only: the small cards change a little at each reload (startersFor)
+function visitNumber() {
+  try {
+    const n = Number(localStorage.getItem("bird.home.visit")) || 0;
+    localStorage.setItem("bird.home.visit", String(n + 1));
+    return n;
+  } catch {
+    return 0; // storage refused: the first set
+  }
+}
+const HOME_STARTERS = startersFor(visitNumber());
+
 function renderStarters() {
   const list = $("starters");
   if (!list) return;
   put(
     list,
-    STARTERS.map((a) =>
+    HOME_STARTERS.map((a) =>
       h(
         "li",
         { class: a.featured ? "is-featured" : null },

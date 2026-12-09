@@ -1565,6 +1565,8 @@ def quick_ok(item) -> bool:
         return bench_brief.started((q, {"day": "today", "place": "Lyon"}))
     if key == "weather":
         return "get_weather" in started
+    if key == "recipe":  # the recipe card (find_recipe): the dish in the person's words
+        return bool((_regex_calls(q).get("find_recipe") or {}).get("query"))
     if key == "mail":
         return kind is None and not started and "draft_email" not in route(q)
     if key == "search":  # a figure of history, a place: the Wikipedia card (lookup_entity), never the open web

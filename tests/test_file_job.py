@@ -269,3 +269,48 @@ def test_the_tool_text_says_when_it_is_on(tmp_path):
     assert got["state"] == "on" and "ordinateur distant" in got["fr"] and "remote computer" in got["en"]
     assert state(Settings(), live)["state"] == "off" and "Désactivé" in state(Settings(), live)["fr"]
     assert state(on, SimpleNamespace(tools=[], search_info=None, kind="demo"))["state"] == "off"
+
+
+@pytest.mark.parametrize("words,files,want", [
+    ("en png", ["cv.pdf"], {"job": "pdf_to_images", "format": "png"}),  # live 09/12/2026: answered by reading the PDF
+    ("et en JPG stp", ["cv.pdf"], {"job": "pdf_to_images", "format": "jpg"}),
+    ("le même en png", ["cv.pdf"], {"job": "pdf_to_images", "format": "png"}),
+    ("as png please", ["cv.pdf"], {"job": "pdf_to_images", "format": "png"}),
+    ("convertis en png", ["cv.pdf"], {"job": "pdf_to_images", "format": "png"}),
+    ("en webp", ["photo.jpg"], {"job": "convert_image", "format": "webp"}),
+    ("en pdf", ["note.docx"], {"job": "office_to_pdf"}),
+    ("en excel", ["ventes.csv"], {"job": "convert_table", "format": "xlsx"}),
+])  # fmt: skip
+def test_a_bare_format_converts_the_file_at_hand(words, files, want):
+    hit = intents.file_job(words, "fr", files)
+    assert hit is not None and hit.args == want
+
+
+@pytest.mark.parametrize("words,files", [
+    ("en png", None), ("en png", []),  # no file at hand: nothing to convert
+    ("en webp", ["cv.pdf"]), ("en excel", ["photo.jpg"]),  # a job the file cannot feed
+    ("en français", ["cv.pdf"]), ("en bref", ["cv.pdf"]), ("en png c'est mieux qu'en jpg ?", ["cv.pdf"]),
+])  # fmt: skip
+def test_a_bare_format_is_read_only_with_a_file_it_fits(words, files):
+    assert intents.file_job(words, "fr", files) is None
+
+
+@pytest.mark.parametrize("key,files,job", [
+    ("ocr", ["photo.jpg"], "ocr_pdf_or_image"), ("shrink", ["photo.jpg"], "convert_image"),
+    ("imgpdf", ["photo.jpg"], "images_to_pdf"), ("pdfimg", ["cv.pdf"], "pdf_to_images"),
+    ("pdfsmall", ["cv.pdf"], "compress_pdf"), ("toxlsx", ["ventes.csv"], "convert_table"),
+    ("tocsv", ["ventes.xlsx"], "convert_table"), ("merge", ["a.pdf", "b.pdf"], "merge_pdf"),
+    ("zip", ["a.pdf", "photo.jpg"], "zip_files"), ("topdf", ["note.docx"], "office_to_pdf"),
+    ("topdf", ["lettre.doc"], "office_to_pdf"),
+])  # fmt: skip
+def test_the_buttons_under_an_attached_file_send_words_that_start_their_job(key, files, job):
+    """« Avec votre image », « Avec votre document »: each button's sentence (i18n qa.<key>.doc), FR and EN, is read
+    as the job it names for the kind of file it is shown with."""
+    import re
+
+    js = (Path(__file__).resolve().parents[1] / "birds/web/static/i18n.js").read_text(encoding="utf-8")
+    said = re.findall(rf'"qa\.{key}\.doc": "([^"]+)"', js)
+    assert len(said) == 2
+    for lang, words in zip(("fr", "en"), said, strict=True):
+        hit = intents.file_job(words, lang, files)
+        assert hit is not None and hit.args and hit.args["job"] == job, (lang, words, hit)

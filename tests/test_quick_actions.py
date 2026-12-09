@@ -57,6 +57,8 @@ def module_of(events: list[dict]) -> str:
     if "entity" in kinds or any(e["type"] == "step" and e.get("tool") == "lookup_entity" for e in events):
         # the Wikipedia card (entity.js); the demo replays only recorded pages, an unrecorded figure says so
         return "entity"
+    if "recipe" in kinds:
+        return "recipe"  # the recipe card (recipe.js), from the demo's own recipe pages
     if "brief" in kinds:
         return "brief"  # the morning brief (brief.js): its own card, the weather inside it
     if "places" in kinds:
@@ -78,7 +80,7 @@ EXPECTED = {"site": "site", "deck": "deck", "doc": "doc", "cr": "doc", "chart": 
             "weather": "weather", "mail": "mail", "search": "entity", "code": "code", "brief": "brief",
             # « Tableur »: its request waits while the file picker opens; sent without a file, an ordinary answer
             # (with the file, the workbook module's audit: tests/test_workbook_api.py)
-            "sheet": "plain"}  # fmt: skip
+            "sheet": "plain", "recipe": "recipe"}  # fmt: skip
 
 
 @pytest.mark.parametrize(("lang", "key", "text"), templates())

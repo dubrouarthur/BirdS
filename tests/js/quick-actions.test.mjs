@@ -24,7 +24,9 @@ test("every starter is in the « / » list, in FR and in EN; the site and the pr
   // the morning brief joins them as the third large card (owner, 2/12/2026: « mets Morning brief dans les boutons »)
   assert.deepEqual(STARTERS.slice(0, 3).map((a) => a.key), ["deck", "site", "brief"]);
   assert.deepEqual(ACTIONS.filter((a) => a.featured).map((a) => a.key), ["deck", "site", "brief"]);
-  assert.ok(STARTERS.some((a) => a.key === "doc"));
+  // a recipe sits among them in the document's place (owner, 09/12/2026); the document stays in « / »
+  assert.ok(STARTERS.some((a) => a.key === "recipe") && !STARTERS.some((a) => a.key === "doc"));
+  assert.ok(byKey("doc").doc && byKey("recipe").icon === "find_recipe");
   // a balanced grid: three large cards on one band, the quick actions four by four
   assert.equal(STARTERS.filter((a) => !a.featured).length % 4, 0);
   assert.ok(STARTERS.length >= 7);
@@ -161,18 +163,59 @@ test("« Avec votre document »: the actions that fit the file, four at most (a 
   }
 });
 
-test("a file only Bird's computer opens gets the actions that computer does, never « Résumer »", async () => {
-  const { COMPUTER_FILE, computerActions } = await import("../../birds/web/static/quick-actions.js");
-  assert.deepEqual(docActions(["photos.zip"]).map((a) => a.key), ["unpack", "inspect"]);
-  assert.deepEqual(docActions(["clients.sqlite"]).map((a) => a.key), ["tables", "inspect"]);
-  assert.deepEqual(docActions(["lettre.DOC"]).map((a) => a.key), ["topdf", "inspect"]);
-  assert.deepEqual(docActions(["a.zip", "b.db", "c.odt"]).map((a) => a.key), ["unpack", "tables", "topdf", "inspect"]);
-  // a file Bird reads next to it: the ordinary actions (the reading is possible)
-  assert.equal(computerActions(["a.zip", "note.txt"]), null);
-  assert.ok(docActions(["a.zip", "note.txt"]).some((a) => a.key === "summary"));
-  assert.equal(computerActions([]), null);
+test("the actions follow what the files are: a photo, a PDF, an archive… (fileActions)", async () => {
+  const { COMPUTER_FILE, fileActions, filesWord, kindOf } = await import("../../birds/web/static/quick-actions.js");
+  const keys = (names, runner = true) => docActions(names, { runner }).map((a) => a.key);
+  // files only Bird's computer opens: never « Résumer »
+  assert.deepEqual(keys(["photos.zip"]), ["unpack", "inspect"]);
+  assert.deepEqual(keys(["clients.sqlite"]), ["tables", "inspect"]);
+  assert.deepEqual(keys(["lettre.DOC"], false), ["topdf", "inspect"]); // attached only where the computer is
+  // a photo: described, read, made lighter, put in a PDF; without the computer, the reading alone
+  assert.deepEqual(keys(["IMG_2041.jpeg"]), ["describe", "ocr", "shrink", "imgpdf"]);
+  assert.deepEqual(keys(["IMG_2041.jpeg"], false), ["describe"]);
+  // a PDF; two of them: « Fusionner » leads; a Word file; a CSV
+  assert.deepEqual(keys(["cv.pdf"]), ["summary", "pdfimg", "pdfsmall", "mail"]);
+  assert.deepEqual(keys(["cv.pdf"], false), ["summary", "mail"]);
+  assert.equal(keys(["a.pdf", "b.pdf"])[0], "merge");
+  assert.deepEqual(keys(["note.docx"]), ["summary", "topdf", "deck", "mail"]);
+  assert.deepEqual(keys(["ventes.csv"]), ["sheet", "toxlsx", "summary", "deck"]);
+  assert.deepEqual(keys(["ventes.xlsx"], false), ["sheet", "summary", "deck"]);
+  // several kinds: each kind's first action, then « Zipper »; four at most
+  assert.deepEqual(keys(["photo.png", "cv.pdf"]), ["describe", "summary", "ocr", "zip"]);
+  assert.deepEqual(keys(["a.zip", "note.txt"]), ["unpack", "summary", "inspect", "zip"]);
+  for (const names of [["a.zip", "b.db", "c.odt", "d.png", "e.pdf"], ["a.png", "b.png", "c.png"]])
+    assert.ok(keys(names).length <= 4, names.join());
+  // plain text alone: the ordinary document actions
+  assert.equal(fileActions(["note.txt"], { runner: true }), null);
+  assert.ok(keys(["note.txt"]).includes("summary"));
+  assert.equal(kindOf("x.HEIC"), "image");
   assert.ok(COMPUTER_FILE.test("x.tgz") && !COMPUTER_FILE.test("x.pdf") && !COMPUTER_FILE.test("x.docx"));
-  for (const lang of ["fr", "en"])
-    for (const key of ["unpack", "tables", "topdf", "inspect"])
+  assert.deepEqual(
+    [["a.png"], ["a.png", "b.jpg"], ["a.pdf"], ["a.zip"], ["a.pdf", "b.png"]].map(filesWord),
+    ["image", "images", "doc", "file", "files"],
+  );
+  for (const lang of ["fr", "en"]) {
+    for (const w of ["image", "images", "files", "file"])
+      assert.ok(has(lang, `qa.with.${w}`) && has(lang, `composer.ph.${w}`), `${lang} ${w}`);
+    for (const key of ["unpack", "tables", "topdf", "inspect", "describe", "ocr", "shrink", "imgpdf", "pdfimg",
+      "pdfsmall", "toxlsx", "tocsv", "merge", "zip"])
       assert.ok(has(lang, `qa.${key}`) && has(lang, `qa.${key}.doc`), `${lang} ${key}`);
+  }
+});
+
+test("the home's small cards vary from one visit to the next; the large ones stay", async () => {
+  const { startersFor } = await import("../../birds/web/static/quick-actions.js");
+  assert.deepEqual(startersFor(0).map((a) => a.key), STARTERS.map((a) => a.key));
+  const seen = new Set();
+  for (let n = 0; n < 9; n++) {
+    const got = startersFor(n).map((a) => a.key);
+    assert.deepEqual(got.slice(0, 3), ["deck", "site", "brief"], `visit ${n}`);
+    assert.equal(new Set(got).size, 7, `visit ${n}: no card twice`);
+    got.slice(3).forEach((k) => seen.add(k));
+    if (n) assert.notDeepEqual(got, startersFor(n - 1).map((a) => a.key));
+    // every card fills the box with a request of its own (never a document-only action, never the file picker)
+    for (const a of startersFor(n)) assert.ok(!a.docOnly && !a.pick && has("fr", `qa.${a.key}.tpl`), a.key);
+  }
+  for (const k of ["recipe", "search", "mail", "chart", "map", "weather", "doc", "code", "cr"]) assert.ok(seen.has(k), k);
+  assert.deepEqual(startersFor(NaN).map((a) => a.key), startersFor(0).map((a) => a.key));
 });

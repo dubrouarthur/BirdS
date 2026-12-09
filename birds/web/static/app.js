@@ -1540,8 +1540,8 @@ function renderEmpty() {
   if (turns.length) return;
   // with a document attached, the actions that apply to it (the same catalogue, filtered by the kind of file:
   // « Tableur » for a spreadsheet only, four at most in a 2 × 2 grid); a card sends its request at once
-  const docActions = withDoc() ? qa.docActions(docNames()) : [];
-  $("examples-title").textContent = t("qa.withdoc");
+  const docActions = withFiles() ? qa.docActions(fileNames(), { runner: hasComputer() }) : [];
+  $("examples-title").textContent = t(filesTitle());
   $("demo-note").hidden = !isDemo();
   $("examples").replaceChildren(
     ...docActions.map((a) =>
@@ -1943,7 +1943,7 @@ function drawAttachments(box) {
           "li",
           { class: `att-in${isNew(img.id) ? " att-new" : ""}` },
           imageCard(img, {
-            onRemove: () => removeImage(img.id, rerender),
+            onRemove: () => removeImage(img.id, () => (rerender(), renderEmpty())),
             onOpen: () =>
               openLightbox(readyImages(), readyImages().indexOf(img)),
           }),
@@ -2123,7 +2123,7 @@ async function onFiles(files) {
         continue;
       }
       room--;
-      addImage(file, () => (renderAttachments(), updateComposer()));
+      addImage(file, () => (renderAttachments(), updateComposer(), renderEmpty()));
       continue;
     }
     if (file.size > 2_000_000 && !/\.(pdf|docx|xlsx|pptx)$/i.test(file.name)) {
@@ -2160,6 +2160,13 @@ let slashIndex = 0;
 let slashBrowse = false; // « + Outils » (or « Plus d'outils »): the whole list, whatever is typed
 const withDoc = () => (state.conv?.attachments || []).length > 0;
 const docNames = () => (state.conv?.attachments || []).map((a) => a.name);
+// the files at hand before the first message: the documents and the pictures waiting in the composer. What Bird
+// offers to do follows what they are (quick-actions.js fileActions): a photo, a PDF, an archive…
+const fileNames = () => [...docNames(), ...readyImages().map((x) => x.name || "image.jpg")];
+const withFiles = () => fileNames().length > 0;
+// Bird's remote computer is there (/api/health lists the files only it opens): its jobs are offered
+const hasComputer = () => Array.isArray(state.health?.computer_files) && state.health.computer_files.length > 0;
+const filesTitle = () => ({ doc: "qa.withdoc" })[qa.filesWord(fileNames())] || `qa.with.${qa.filesWord(fileNames())}`;
 const docOpts = () => ({ withDoc: withDoc(), sheet: docNames().some((n) => qa.SHEET_FILE.test(n)) });
 /** The rows of « / » and « + Outils »: the person's kept requests first (« Mes demandes »), then Bird's actions. */
 function slashMatches() {
@@ -2434,8 +2441,8 @@ function syncPlaceholder() {
     return;
   }
   // a document waits: the question is about it, never « Crée un site pour mon café… »
-  if (withDoc()) {
-    el.placeholder = t("composer.ph.doc");
+  if (withFiles()) {
+    el.placeholder = t(`composer.ph.${qa.filesWord(fileNames())}`);
     return;
   }
   // an example longer than the box (a phone's one-line composer) is skipped for the next one that fits; none fits:
