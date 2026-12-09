@@ -126,46 +126,6 @@ def http(method: str, url: str, headers: dict | None = None, data: bytes | None 
         raise OvhError(f"{method} {urllib.parse.urlsplit(url).netloc}: unreachable ({type(e).__name__})") from None
 
 
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *a, **k):  # the caller follows redirects itself (see ``open_stream``)
-        return None
-
-
-def open_stream(url: str, headers: dict | None = None, timeout: float = 120.0, hops: int = 5):
-    """``(status, headers, response)`` of a GET whose body is left unread (``response.read(n)``), for files too
-    large for memory. Redirects are followed by hand so that ``Authorization`` is sent to the first host only: a
-    registry answers with a signed CDN address, and a token must never reach that other host."""
-    opener = urllib.request.build_opener(_NoRedirect)
-    first = urllib.parse.urlsplit(url).netloc
-    h = dict(headers or {})
-    for _ in range(hops + 1):
-        if urllib.parse.urlsplit(url).netloc != first:
-            h = {k: v for k, v in h.items() if k.lower() not in ("authorization", "cookie")}
-        try:
-            r = opener.open(urllib.request.Request(url, headers=h, method="GET"), timeout=timeout)
-            return r.status, dict(r.headers), r
-        except urllib.error.HTTPError as e:
-            loc = (e.headers or {}).get("Location")
-            if e.code in (301, 302, 303, 307, 308) and loc:
-                url = urllib.parse.urljoin(url, loc)
-                continue
-            return e.code, dict(e.headers or {}), e
-        except (urllib.error.URLError, TimeoutError, OSError) as e:
-            raise OvhError(f"GET {urllib.parse.urlsplit(url).netloc}: unreachable ({type(e).__name__})") from None
-    raise OvhError(f"GET {first}: too many redirects")
-
-
-def read_exact(read, n: int) -> bytes:
-    """Up to ``n`` bytes from a ``read(k)`` that may return less than asked (an HTTP body); short only at the end."""
-    buf = bytearray()
-    while len(buf) < n:
-        chunk = read(n - len(buf))
-        if not chunk:
-            break
-        buf += chunk
-    return bytes(buf)
-
-
 @dataclass
 class Auth:
     mode: str  # oauth2 | classic | token
@@ -255,18 +215,6 @@ class Client:
         headers = self.auth.headers(method, url, text, dry_run=self.dry_run)
         req = {"method": method, "url": url, "headers": headers, "body": body}
         return req
-
-    def get_abs(self, path: str):
-        """``(status, parsed body)`` of a GET outside the project (``/auth/details``, ``/cloud/project``): read-only
-        account facts for diagnostics. Never raises on a status; not available with an AI token."""
-        if self.auth.mode == "token":
-            raise OvhError(f"{path}: the AI token only reaches the AI API; use OVH_AUTH=oauth2")
-        url = OVH_API + "/" + path.strip("/")
-        st, _, raw = http("GET", url, self.auth.headers("GET", url, ""))
-        try:
-            return st, json.loads(raw) if raw else None
-        except ValueError:
-            return st, None
 
     def call(self, method: str, rel: str, body=None, query: dict | None = None):
         req = self.request(method, rel, body, query)
@@ -447,46 +395,27 @@ class S3:
     def put_file(self, bucket: str, key: str, path: Path, part_mb: int = 256) -> None:
         """One PUT up to ``part_mb``, multipart above (so a 2 GB dataset never sits twice in memory)."""
         path = Path(path)
-        with path.open("rb") as f:
-            self.put_stream(bucket, key, f.read, path.stat().st_size, part_mb)
-
-    def put_stream(self, bucket: str, key: str, read, size: int, part_mb: int = 256) -> None:
-        """Upload ``size`` bytes pulled from ``read(n)`` (a file, an HTTP body): one PUT up to ``part_mb``, multipart
-        above, one part in memory at a time. A body shorter or longer than ``size`` is an error and the multipart
-        upload is aborted: a truncated checkpoint must never look complete."""
+        size = path.stat().st_size
         part = part_mb << 20
-        if self.dry_run:
-            self.out(json.dumps({"upload": f"{bucket}/{key}", "bytes": size, "parts": max(1, -(-size // part))}))
-            return
         if size <= part:
-            data = read_exact(read, size + 1)
-            if len(data) != size:
-                raise OvhError(f"S3 {key}: {len(data)} bytes read, {size} expected")
-            self.put(bucket, key, data)
+            self.put(bucket, key, path.read_bytes())
+            return
+        if self.dry_run:
+            self.out(json.dumps({"multipart": f"{bucket}/{key}", "bytes": size, "parts": -(-size // part)}))
             return
         raw = self._do("POST", bucket, key, {"uploads": ""}, ok=(200,))
         upload = raw.decode().split("<UploadId>")[1].split("</UploadId>")[0]
-        etags, done = [], 0
-        try:
-            while chunk := read_exact(read, part):
-                n = len(etags) + 1
-                done += len(chunk)
-                if done > size:
-                    raise OvhError(f"S3 {key}: more than the {size} bytes expected")
+        etags = []
+        with path.open("rb") as f:
+            n = 0
+            while chunk := f.read(part):
+                n += 1
                 ph = hashlib.sha256(chunk).hexdigest()
                 url, headers = self.sign("PUT", bucket, key, {"partNumber": n, "uploadId": upload}, ph)
-                st, h, _ = http("PUT", url, headers, chunk, timeout=1800)
+                st, h, body = http("PUT", url, headers, chunk, timeout=1800)
                 if st != 200:
                     raise OvhError(f"S3 part {n} of {key}: HTTP {st}")
                 etags.append((n, {k.lower(): v for k, v in h.items()}.get("etag", "")))
-            if done != size:
-                raise OvhError(f"S3 {key}: {done} bytes read, {size} expected")
-        except BaseException:
-            try:
-                self._do("DELETE", bucket, key, {"uploadId": upload}, ok=(200, 204, 404))
-            except OvhError:
-                pass
-            raise
         xml = "<CompleteMultipartUpload>" + "".join(
             f"<Part><PartNumber>{n}</PartNumber><ETag>{e}</ETag></Part>" for n, e in etags) + "</CompleteMultipartUpload>"
         self._do("POST", bucket, key, {"uploadId": upload}, data=xml.encode(), ok=(200,))
