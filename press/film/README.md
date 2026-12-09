@@ -1,10 +1,10 @@
 # Film LinkedIn « Petit par conviction »
 
-Fable animée de 70 s, format vertical 9:16 (1080 × 1920, 24 i/s), en français, sous-titrée à l'image, avec voix
+Fable animée de 74 s, format vertical 9:16 (1080 × 1920, 24 i/s), en français, sous-titrée à l'image, avec voix
 off enregistrée par l'équipe et musique. Images, animation et musique réalisées avec Higgsfield ; aucune capture
 d'écran. Le film se termine sur un carton : logo Bird, `askbird.io`, « Petit par conviction. »
 
-Film : <https://d2ol7oe51mr4n9.cloudfront.net/user_3N9yXDac6a1FeyAWU586IL2CUEi/cd30042d-cfa8-414a-b804-f9b8c5def5d0.mp4>
+Film : <https://d2ol7oe51mr4n9.cloudfront.net/user_3N9yXDac6a1FeyAWU586IL2CUEi/71b0b6cd-e1d4-4cc3-916a-14a792c681e1.mp4>
 (le fichier n'est pas versionné ; le télécharger depuis ce lien ou depuis l'espace Higgsfield).
 
 ## Direction artistique
@@ -38,10 +38,10 @@ La voix n'est ni coupée ni accélérée : la durée de chaque tableau est calé
 
 | Tableau | Fenêtre | À l'image |
 | --- | --- | --- |
-| 1 | 0:00 – 0:10 | Les géants arrivent, se mesurent au mètre ruban, l'un triche et tombe |
-| 2 | 0:10 – 0:20 | Le cadran, les câbles, le village qui s'éteint |
+| 1 | 0:00 – 0:11 | Les géants arrivent ; l'un mesure l'autre et l'enroule dans le mètre ruban ; l'encoche sur l'arbre |
+| 2 | 0:11 – 0:22 | Le cadran, les câbles, le village qui s'éteint, la décharge électrique |
 | 3 | 0:20 – 0:32 | L'oiseau arrive au lever du soleil |
 | 4 | 0:32 – 0:43 | L'oiseau au travail sur sa branche, les géants regardent |
 | 5 | 0:43 – 0:55 | Soleil, vent, rivière ; le boulier ; le nid |
 | 6 | 0:55 – 1:06 | Le mètre rangé, l'oiseau sur la main, l'envol |
-| Carton | 1:06 – 1:10 | Logo Bird, askbird.io, « Petit par conviction. » |
+| Carton | 1:08 – 1:14 | L'oiseau se pose sur une branche et lève la tête vers le logo Bird ; askbird.io, « Petit par conviction. » |
