@@ -140,6 +140,22 @@ def _limits(cpu_s: int):
     return apply
 
 
+TERMINAL_CODE, TERMINAL_OUT, TERMINAL_ERR = 2400, 3200, 1200  # characters kept on the card (8 kB in all)
+
+
+def terminal_card(code: str, got: dict, files: list[str], lang: str = "python") -> dict:
+    """The « Exécution » card (birds/web/static/terminal.js): what the runner really ran and printed, nothing else.
+    A long output keeps its end (where the result and the error are), and the card says so."""
+    out, err = str(got.get("stdout") or ""), str(got.get("stderr") or "")
+    ms = got.get("duration_ms")
+    return {"type": "terminal", "v": 1, "lang": lang, "code": code[:TERMINAL_CODE],
+            "stdout": out[-TERMINAL_OUT:].strip("\n"), "stderr": err[-TERMINAL_ERR:].strip("\n"),
+            "cut": bool(got.get("truncated")) or len(out) > TERMINAL_OUT or len(err) > TERMINAL_ERR,
+            "exit_code": int(got.get("exit_code") or 0), "timed_out": bool(got.get("timed_out")),
+            "ms": int(ms) if isinstance(ms, (int, float)) else None, "files": files,
+            "isolated": got.get("network") == "isolated"}  # fmt: skip
+
+
 def run_python(args: dict, ctx) -> str:
     cfg = ctx.config
     if runner.configured(cfg):  # a remote, disposable machine: nothing runs on the application's own
@@ -152,8 +168,10 @@ def run_python(args: dict, ctx) -> str:
         out = str(got.get("stdout") or "")[-4000:]
         if got.get("exit_code"):
             out += f"\n[exit code {got['exit_code']}]\n" + str(got.get("stderr") or "")[-1500:]
-        ctx.step_info = {**(getattr(ctx, "step_info", None) or {}), "runner": {
-            "remote": True, "ms": got.get("duration_ms"), "files": [f.get("name") for f in got.get("files") or []][:12]}}  # fmt: skip
+        files = [str(f.get("name"))[:80] for f in got.get("files") or [] if isinstance(f, dict) and f.get("name")][:12]
+        ctx.step_info = {**(getattr(ctx, "step_info", None) or {}),
+                         "runner": {"remote": True, "ms": got.get("duration_ms"), "files": files},
+                         "widget": terminal_card(str(args["code"]), got, files)}  # fmt: skip
         return out.strip() or "(no output)"
     if not cfg.allow_python:
         raise ToolError(

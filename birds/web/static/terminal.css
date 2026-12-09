@@ -1,0 +1,102 @@
+/* « Exécution » card (terminal.js): what Bird's remote computer ran and printed. Theme tokens only (light and
+   dark); the output scrolls inside its own block, the card never widens the page (360 px). The status is said in
+   words with an icon, never by colour alone. */
+.term-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+.term-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+.term-status .icon {
+  inline-size: 16px;
+  block-size: 16px;
+}
+.term-failed {
+  color: var(--danger-ink);
+}
+.term-time {
+  font-weight: 400;
+  color: var(--muted);
+}
+.term-code > summary {
+  cursor: pointer;
+  font-size: 0.86rem;
+  color: var(--ink-2);
+  padding-block: 4px;
+}
+.term-block {
+  display: grid;
+  gap: 6px;
+  min-inline-size: 0;
+}
+.term-label {
+  margin: 0;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+}
+.term-pre {
+  margin: 0;
+  max-block-size: 22rem;
+  overflow: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  background: var(--surface-2);
+  color: var(--ink);
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 0.84rem;
+  line-height: 1.5;
+  white-space: pre;
+  tab-size: 4;
+}
+.term-pre:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.term-out {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.term-err {
+  border-color: var(--danger-line);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.term-cut,
+.term-none {
+  margin: 0;
+  font-size: 0.84rem;
+}
+.term-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.term-files li {
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+.widget-terminal > *,
+.term-code {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}

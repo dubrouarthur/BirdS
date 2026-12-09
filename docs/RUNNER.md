@@ -74,3 +74,11 @@ derrière un proxy HTTPS.
 - **Serveur de l'utilisateur** (« connecter mon serveur ») : le même runner, installé par la personne sur sa
   machine, dont elle colle l'adresse et le jeton dans ses réglages ; à concevoir avec une liste de commandes
   permises et une approbation par commande, comme le mode sécurisé.
+
+## Fiche « Exécution »
+
+Chaque exécution réussie sur Bird Runner laisse une fiche sous la réponse (`birds/web/static/terminal.js`,
+`terminal_card` dans `birds/harness/tools/actions.py`) : le code envoyé, la sortie, les erreurs, le code de retour,
+la durée, les fichiers écrits et l'état du réseau annoncé par le runner. Tout vient du résultat du runner, jamais du
+texte du modèle ; une sortie longue garde sa fin et la fiche le dit. Une erreur d'outil (runner injoignable, temps
+dépassé) ne laisse pas de fiche.

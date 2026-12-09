@@ -29,6 +29,7 @@ import { ENERGY_RENDER, energyAsks, energyText } from "./energy.js"; // the elec
 import { DEMARCHE_RENDER, demarcheText } from "./demarche.js"; // Service-Public fiches: the « Fiche démarche » card
 import { RECIPE_RENDER, recipeText } from "./recipe.js"; // recipes: the « Fiche recette » card (find_recipe)
 import { BRIEF_RENDER, briefAsks, briefText, useBriefIcons } from "./brief.js"; // the morning brief card
+import { TERMINAL_RENDER, terminalText } from "./terminal.js"; // a run on Bird's remote computer
 import { TOOLDOWN_RENDER, unavailableText } from "./tooldown.js"; // a data source down: the calm card
 import { ASK_USER_RENDER, askUserText } from "./ask-user.js"; // Bird's clarifying question (clarify.py)
 import { RECALL_RENDER, recallText } from "./recall.js"; // the person's own past exchanges and notes (personal recall)
@@ -2665,6 +2666,7 @@ const RENDER = {
   ...DEMARCHE_RENDER, // Service-Public fiches (demarche.js)
   ...RECIPE_RENDER, // recipes read from a page's schema.org/Recipe (recipe.js)
   ...BRIEF_RENDER, // the morning brief (brief.js)
+  ...TERMINAL_RENDER, // a run on Bird's remote computer (terminal.js)
   ...TOOLDOWN_RENDER, // a data source down (tooldown.js)
   ...ASK_USER_RENDER, // Bird's clarifying question (ask-user.js)
   ...RECALL_RENDER, // the personal recall: past exchanges, deliverables, notes (recall.js)
@@ -2782,6 +2784,8 @@ export function widgetsText(turn, markdown = false) {
       out.push(demarcheText(w, markdown)); // Service-Public fiches (demarche.js)
     } else if (w.type === "recipe") {
       out.push(recipeText(w, markdown)); // recipes (recipe.js)
+    } else if (w.type === "terminal") {
+      out.push(terminalText(w)); // a run on Bird's remote computer (terminal.js)
     } else if (w.type === "unavailable" || w.type === "place_alts") {
       out.push(unavailableText(w)); // a data source down (tooldown.js)
     } else if (w.type === "route") {

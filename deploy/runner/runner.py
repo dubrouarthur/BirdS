@@ -7,7 +7,8 @@ VPS, any Docker host): the application holds users' conversations and keys, this
     POST /v1/exec     Authorization: Bearer <RUNNER_TOKEN>
                       {"session": "abc123", "kind": "python" | "shell", "code": "...", "timeout": 10}
                    -> {"ok": true, "exit_code": 0, "stdout": "...", "stderr": "...", "timed_out": false,
-                       "truncated": false, "duration_ms": 41, "files": [{"name": "plot.png", "bytes": 18211}]}
+                       "truncated": false, "duration_ms": 41, "files": [{"name": "plot.png", "bytes": 18211}],
+                       "network": "isolated" | "open"}
     GET  /healthz  -> {"ok": true, "version": 1, "network": "isolated" | "open", "user": "sandbox" | "same"}
 
 What protects what:
@@ -174,7 +175,8 @@ def execute(session: str, kind: str, code: str, timeout: float) -> dict:
     so, t1 = _clip(out)
     se, t2 = _clip(err)
     return {"ok": True, "exit_code": p.returncode, "stdout": so, "stderr": se, "timed_out": timed_out,
-            "truncated": t1 or t2, "duration_ms": int((time.monotonic() - started) * 1000), "files": _listing(d)}  # fmt: skip
+            "truncated": t1 or t2, "duration_ms": int((time.monotonic() - started) * 1000), "files": _listing(d),
+            "network": NETWORK}  # fmt: skip
 
 
 def janitor() -> None:

@@ -932,7 +932,9 @@ def test_static_payload_budget():
     # the interactive grapher (09/12/2026: plot-eval.js +23 kB, plot-calc.js +16 kB, plot-live.js +16 kB, plot.js
     # +34 kB and plot.css +5 kB, all loaded only when a « graphique scientifique » card is shown; +94.6 kB in all):
     # measured 4097926
-    assert total < 4115000, f"static payload is {total} bytes"
+    # computer algebra, everyday calculators and the « Exécution » card of Bird Runner (09/12/2026: modules.js
+    # +14 kB, terminal.js +5 kB and terminal.css +2 kB loaded with the cards): measured 
+    assert total < 4135000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

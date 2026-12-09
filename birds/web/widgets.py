@@ -292,7 +292,7 @@ def build_widgets(steps, request_text: str, lang: str, now: datetime, secret: by
             w["map"] = _map_for([(w["lat"], w["lon"])], secret, "", layer) if ok else None
         elif w.get("type") in opendata_widgets.TYPES:  # --- open data: signed picture and map (opendata_widgets.py)
             w = opendata_widgets.prepare(w, secret, layer, geo_on)
-        elif w.get("type") not in ("fx", "weather"):
+        elif w.get("type") not in ("fx", "weather", "terminal"):  # terminal: a run on Bird Runner (actions.py)
             continue
         key = _same_card(w)
         if key in seen:  # two calls that found the same thing (« Saint-Cloud », « Saint-Cloud, France »): one card

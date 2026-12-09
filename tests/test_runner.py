@@ -139,6 +139,9 @@ def test_run_python_goes_to_the_runner(service, tmp_path):
     ctx = Context(config=cfg, http=None)
     assert run_python({"code": "import statistics; print(statistics.mean([1, 2, 3, 6]))"}, ctx) == "3"
     assert ctx.step_info["runner"]["remote"] is True
+    card = ctx.step_info["widget"]
+    assert card["type"] == "terminal" and card["stdout"] == "3" and card["exit_code"] == 0 and not card["cut"]
+    assert card["code"].startswith("import statistics") and isinstance(card["ms"], int) and card["files"] == []
     run_python({"code": "open('data.csv', 'w').write('a,b\\n1,2\\n')"}, ctx)
     # a later step of the same conversation finds the file
     assert run_python({"code": "print(open('data.csv').read().splitlines()[1])"}, Context(config=cfg, http=None)) == "1,2"
@@ -200,3 +203,27 @@ def test_the_agent_offers_the_tool_only_with_a_runner(tmp_path):
     assert "run_python" not in names(Config(workspace=tmp_path, audit_file=None))
     assert "run_python" in names(Config(workspace=tmp_path, audit_file=None, runner_url="https://r.example",
                                         runner_token=TOKEN))  # fmt: skip
+
+
+def test_terminal_card_keeps_the_end_of_a_long_output_and_fits_the_history(service, tmp_path):
+    import json
+    from types import SimpleNamespace
+
+    from birds.harness.tools.actions import TERMINAL_OUT
+    from birds.web.widgets import MAX_WIDGET_BYTES, build_widgets
+
+    url, _ = service
+    ctx = Context(config=cfg_for(url, tmp_path, cache_salt="conv-card"), http=None)
+    out = run_python({"code": "open('r.txt', 'w').write('x')\nfor i in range(3000): print('ligne', i)\nimport sys; sys.exit(3)"}, ctx)
+    card = ctx.step_info["widget"]
+    assert "[exit code 3]" in out and card["exit_code"] == 3 and card["cut"] and card["files"] == ["r.txt"]
+    assert card["stdout"].endswith("ligne 2999") and len(card["stdout"]) <= TERMINAL_OUT
+    assert len(json.dumps(card, ensure_ascii=False).encode()) <= MAX_WIDGET_BYTES
+    from datetime import datetime
+
+    step = SimpleNamespace(tool="run_python", error=None, info={"widget": card})
+    shown = build_widgets([step], "calcule", "fr", datetime(2026, 12, 9, 12, 0), b"k" * 32)
+    assert [w["type"] for w in shown] == ["terminal"]
+    # a failed step (tool error) never leaves a card
+    step.error = "boom"
+    assert build_widgets([step], "calcule", "fr", datetime(2026, 12, 9, 12, 0), b"k" * 32) == []
