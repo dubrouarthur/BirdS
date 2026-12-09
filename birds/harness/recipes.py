@@ -694,6 +694,33 @@ def listing_links(page: str, url: str, query: str, n: int = 3) -> list[dict]:
     return [x[1] for x in scored[:n]]
 
 
+# Recipe sites' own search pages, tried when the web search found no recipe page (« recette pizza » that returns
+# only home pages): each one lists its recipes for the dish, and ``listing_links`` then picks the recipe page.
+# Data, not rules: a site is one line (its name, its search address with « {q} » for the dish).
+SITE_SEARCH = {
+    "fr": (
+        ("Marmiton", "https://www.marmiton.org/recettes/recherche.aspx?aqt={q}"),
+        ("CuisineAZ", "https://www.cuisineaz.com/recettes/recherche_terme.aspx?recherche={q}"),
+        ("750g", "https://www.750g.com/recherche/?q={q}"),
+    ),
+    "en": (
+        ("BBC Good Food", "https://www.bbcgoodfood.com/search?q={q}"),
+        ("Allrecipes", "https://www.allrecipes.com/search?q={q}"),
+    ),
+}
+
+
+def site_searches(query: str, lang: str) -> list[dict]:
+    """``[{"title", "url"}]``: the recipe sites' own search pages for the dish (its words only, URL-encoded)."""
+    from urllib.parse import quote_plus
+
+    q = " ".join(re.findall(r"[^\W_]+", str(query or ""), re.UNICODE))[:80]
+    if len(q) < 2:
+        return []
+    return [{"title": name, "url": url.replace("{q}", quote_plus(q))}
+            for name, url in SITE_SEARCH["en" if lang == "en" else "fr"]]  # fmt: skip
+
+
 def _size(w: dict) -> int:
     return len(json.dumps(w, ensure_ascii=False).encode("utf-8"))
 

@@ -379,6 +379,10 @@ def chart_source(spec: dict, ctx) -> str:
 
     if found_in(ctx.request):
         return "request"
+    if getattr(ctx, "said", "") and found_in(ctx.request, ctx.said):
+        # « fais un graphique de l'évolution du budget » two messages after « le budget évoluera de 100 à 120 puis
+        # 165 puis 178 euros »: the person's own figures, given earlier in the conversation (owner report 09/12/2026)
+        return "request"
     # « trie par valeur », « en camembert » under a chart: the rows of the chart just shown keep that chart's source
     # (the harness set it from the structured chart the app sent back, followup.previous_chart)
     carried = getattr(ctx, "carried_chart", None)

@@ -2727,7 +2727,7 @@ class Agent:
                 # « Vos droits et démarches »: the model picks the fiche and the situation among the BM25 candidates
                 # in one structured call (birds/harness/tools/opendata/demarches.py), with the composer's model
                 ctx.drawer = self._drawer(cfg)
-            elif "find_demarche" in self._allowed():
+            elif {"find_demarche", "find_recipe"} & set(self._allowed()):
                 # the model may call find_demarche itself: its pick among the candidates then uses the same model,
                 # resolved only if the tool runs (no router probe on turns that never call it)
                 ctx.drawer_of = lambda: self._drawer(cfg)

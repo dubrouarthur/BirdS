@@ -472,3 +472,45 @@ def test_who_was_names_only_a_figure_never_a_moment_of_the_users_life(ask, name)
 
     got = opendata_intents.entity(ask)
     assert (got.args["name"] if got else None) == name
+
+
+def test_statistics_ask_the_other_source_when_the_first_one_does_not_answer(monkeypatch):
+    """Owner report 09/12/2026: « pib france vs portugal » ended on « la statistique officielle a mis trop de temps
+    à répondre » while the World Bank publishes the same indicator."""
+    from birds.harness.guard import ToolError
+    from birds.harness.tools.opendata import sources, stats
+
+    asked = []
+
+    def eurostat(*a, **k):
+        asked.append("eurostat")
+        raise ToolError("the service could not be reached: ReadTimeout")
+
+    def worldbank(ctx, ind, codes, first, last):
+        asked.append("worldbank")
+        return ({c: {"2022": 2.0e12, "2023": 2.1e12} for c in codes}, {"label": "GDP", "names": {}, "updated": "2026-07-01"})
+
+    monkeypatch.setattr(sources, "eurostat", eurostat)
+    monkeypatch.setattr(sources, "worldbank", worldbank)
+    ctx = _ctx()
+    ctx.recorded = None
+    text = OPENDATA_TOOLS["get_statistics"]({"indicator": "unemployment", "places": "France, Portugal"}, ctx)
+    assert asked == ["eurostat", "worldbank"] and "Banque mondiale" in str(ctx.step_info)
+    assert "Portugal" in text
+    # the World Bank alone publishes GDP in dollars: one more try when it is slow
+    asked.clear()
+    slow = iter([ToolError("the service could not be reached: ReadTimeout")])
+
+    def flaky(ctx, ind, codes, first, last):
+        for e in slow:
+            asked.append("timeout")
+            raise e
+        return worldbank(ctx, ind, codes, first, last)
+
+    monkeypatch.setattr(sources, "worldbank", flaky)
+    ctx = _ctx()
+    ctx.recorded = None
+    OPENDATA_TOOLS["get_statistics"]({"indicator": "gdp", "places": "France, Portugal"}, ctx)
+    assert asked == ["timeout", "worldbank"] and "Banque mondiale" in str(ctx.step_info)
+    # « no such series » is an answer, not a breakdown: the other source is not asked
+    assert stats._source_down(ToolError("HTTP 503")) and not stats._source_down(ToolError("Eurostat returned no data"))

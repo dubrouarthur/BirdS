@@ -254,6 +254,8 @@ def test_chart_source(tmp_path):
 
     assert src("T1 120 k€ et T2 135 k€") == "request"
     assert src("fais un graphique", used=["read_file"], fetched=[["file", "T1 : 120 k€\nT2 : 135 k€"]]) == "file"
+    # the person's own figures, given earlier in the conversation (« ajoute que le budget évoluera de 120 à 135 »)
+    assert src("fais un graphique de l'évolution", said="le T1 fait 120 k€ puis 135 au T2\nfais un graphique") == "request"
     assert src("fais un graphique", used=["web_search"], fetched=[["web", "CA T1 120, T2 135 (rapport)"]]) == "web"
     # figures no one gave are refused, never drawn under a « not verified » tag (audit 4, CLAUDE.md: nothing made
     # up); a tool that ran but returned none of the figures does not vouch for them either

@@ -22,6 +22,16 @@ la page publie elle-même. Rien n'est écrit par le modèle, rien n'est deviné 
 5. renvoie la fiche (`step_info["widget"]`, type `recipe`) et, pour le modèle, les lignes de la recette avec une
    consigne courte : présenter le plat, citer la source, ne rien ajouter.
 
+**Quand aucune page ne donne de recette** (09/12/2026, demande du propriétaire) : (a) les recherches internes de
+sites de recettes sont essayées en dernier (`recipes.SITE_SEARCH`, une ligne par site ; l'adresse est construite à
+partir des seuls mots du plat, jamais une fois le tour contaminé) et la page de recette qu'elles listent est lue ;
+(b) sinon **Bird rédige lui-même la recette** en un appel structuré (`recipe.write`, schéma `WRITE_SCHEMA`, validée
+comme une page : texte simple, listes bornées, au moins 3 ingrédients et 2 étapes). La fiche porte `written: true` :
+elle affiche « Recette rédigée par Bird », aucune source, et une note invitant à ajuster les cuissons ; le modèle
+doit le dire dans sa réponse. Limite connue et mesurée à l'œil sur le vrai modèle (pizza, crêpes, bœuf bourguignon,
+gratin dauphinois) : les recettes sont plausibles mais imparfaites (quantités parfois absentes, proportions
+discutables, quelques mots faux) ; la vraie recette d'une page reste toujours préférée. Sans modèle disponible :
+
 **Pas d'objet Recipe : pas de fiche.** L'outil le dit simplement et rend les résultats de recherche ; les outils web
 restent proposés (`keep_web`), le modèle répond alors comme après une recherche.
 
