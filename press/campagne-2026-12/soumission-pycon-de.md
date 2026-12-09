@@ -59,7 +59,7 @@ You do not need to know how fine-tuning works to follow this talk. We start from
 5. Under the hood, and measuring before claiming (6 min)
    For those who want details: sigmoid DPO with an extra likelihood (NLL) term on the preferred answer, so that both
    answers do not simply become less likely together, trained with LoRA adapters. Then the rule we never break: every
-   change is measured before and after on a fixed benchmark of 6,872 cases in French and English, plus live
+   change is measured before and after on a fixed benchmark of more than 20,000 cases in French and English (20,480 today, growing with every collected bug), plus live
    evaluations on fixed requests, and a new version only ships if it beats the previous one.
 
 6. Takeaways (2 min)

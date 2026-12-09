@@ -37,7 +37,7 @@ good habits with its tools. The twist: the preference pairs are written by the h
 chosen / rejected pair with exactly one controlled difference. We cover how we build and check the pairs (2,719 for
 training, 763 held out by whole template families), the recipe (sigmoid DPO, β = 0.1, with an NLL term on the chosen
 side to stop both likelihoods dropping together, LoRA adapters), and the release gate that measures every change on a
-fixed 6,872-case benchmark before it ships. Beginners get the why; practitioners get a recipe they can reuse.
+fixed benchmark of more than 20,000 cases before it ships. Beginners get the why; practitioners get a recipe they can reuse.
 
 **Bio** : Arthur Dubrou is the cofounder of Bird AI, a Paris start-up building small language models designed in
 France and the assistant that runs on them. Bird's motto: bringing needs closer to available energy.
@@ -62,7 +62,7 @@ Preference Optimization (DPO). L'entraînement classique montre de bons exemples
 éviter, à partir de paires « cette réponse vaut mieux que celle-là ». Et ces paires sont écrites par le harnais
 lui-même : appel valide contre appel mal formé, réponse tirée d'un résultat d'outil contre chiffre inventé, silence
 justifié contre outil déclenché pour rien. Nous montrons enfin la règle qui rend tout cela industrialisable : chaque
-changement est mesuré avant et après sur un banc fixe de 6 872 cas, et une nouvelle version ne sort que si elle fait
+changement est mesuré avant et après sur un banc fixe de plus de 20 000 cas, et une nouvelle version ne sort que si elle fait
 mieux que la précédente.
 
 Public : aucun prérequis en apprentissage automatique ; la partie technique arrive en seconde moitié.
@@ -87,7 +87,7 @@ Nous montrons, code Python à l'appui, comment le harnais exécute les outils, v
 n'affiche que des résultats vérifiés ; puis comment ses verdicts deviennent des paires de préférences pour la DPO
 (2 719 paires d'entraînement, 763 de test tenues à l'écart par familles entières de gabarits). Recette (DPO sigmoïde
 avec terme de vraisemblance, adaptateurs LoRA), pièges (apprendre le gabarit au lieu du comportement) et porte de
-sortie (banc fixe de 6 872 cas, une version ne sort que si elle bat la précédente). À la fin, une idée à réutiliser
+sortie (banc fixe de plus de 20 000 cas, une version ne sort que si elle bat la précédente). À la fin, une idée à réutiliser
 dès le lendemain : laissez votre harnais écrire vos données d'entraînement.
 
 ---
