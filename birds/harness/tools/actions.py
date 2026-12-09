@@ -191,8 +191,12 @@ _SIDECAR = re.compile(r"\.(?:jpe?g|png|webp|heic|gif|bmp|tiff?)\.txt$", re.I)  #
 
 def job_files(ctx) -> list[str]:
     """The names a file job may be given (filejobs.check): the conversation's files the runner can take."""
-    return [n for n, f in conversation_files(ctx).items()
-            if _RUNNER_NAME.fullmatch(n) and not _SIDECAR.search(n) and f.stat().st_size <= runner.MAX_TRANSFER]
+    names = [n for n, f in conversation_files(ctx).items()
+             if _RUNNER_NAME.fullmatch(n) and not _SIDECAR.search(n) and f.stat().st_size <= runner.MAX_TRANSFER]
+    # what an earlier job of this run made is already on the remote computer and comes first: « convertis ce Word
+    # en PDF puis en JPG » chains on the PDF just made, the newest result first
+    made = [n for n in reversed(getattr(ctx, "_runner_made", None) or []) if n not in names]
+    return [*made, *names]
 
 
 def _runner_send(cfg, ctx, session: str) -> dict[str, int]:
@@ -242,6 +246,7 @@ def _runner_back(cfg, ctx, session: str, listing: list) -> list[str]:
             ctx.files.append(rel)
         total += len(data)
         back.append(name)
+    ctx._runner_made = [*[n for n in getattr(ctx, "_runner_made", None) or [] if n not in back], *back]
     return back
 
 
@@ -362,6 +367,15 @@ def run_file_job(ctx, job: str, params: dict | None = None, lang: str = "fr") ->
     if not runner.configured(cfg):
         raise ToolError("file jobs need Bird's remote computer, which is not configured on this deployment")
     names = job_files(ctx)
+    made = [n for n in names if n in (getattr(ctx, "_runner_made", None) or [])]
+    if made and getattr(filejobs.JOBS.get(str(job)), "inputs", None):
+        # a chained step works on the results of the previous one alone, when they are enough for the job (an
+        # archive takes everything)
+        try:
+            filejobs.check(job, made, params)
+            names = made
+        except filejobs.JobError:
+            pass
     try:
         j, _, _ = filejobs.check(job, names, params)
         code = filejobs.program(job, names, params)

@@ -84,7 +84,7 @@ def test_merge_split_images_tables_zip(service, tmp_path):  # noqa: F811
     ctx = ctx_for(url, tmp_path, "job-3")
     assert "2 files, 5 pages" in run_file_job(ctx, "merge_pdf")
     assert len(PdfReader(tmp_path / "bird_out/runner/fusion.pdf").pages) == 5
-    assert "2 of 2 pages" in run_file_job(ctx, "split_pdf", {"pages": "1, 2"})
+    assert "2 of 5 pages" in run_file_job(ctx, "split_pdf", {"pages": "1, 2"})  # the merged PDF just made
     with pytest.raises(ToolError, match="outside the document"):
         run_file_job(ctx, "split_pdf", {"pages": "7-9"})
 
@@ -228,3 +228,14 @@ def test_a_missing_program_is_said_in_one_line(service, tmp_path):  # noqa: F811
     pdf(tmp_path / "a.pdf")
     with pytest.raises(ToolError, match="compress_pdf failed: Ghostscript is not installed"):
         run_file_job(ctx_for(url, tmp_path, "job-nogs"), "compress_pdf")
+
+
+def test_a_job_chains_on_what_the_previous_job_made(service, tmp_path):  # noqa: F811
+    """« convertis ce PDF en images puis mets-les dans un PDF »: the second job works on the first one's results."""
+    url, _ = service
+    pdf(tmp_path / "scan.pdf", 2)
+    ctx = ctx_for(url, tmp_path, "job-chain")
+    run_file_job(ctx, "pdf_to_images", {"format": "png", "dpi": 72})
+    out = run_file_job(ctx, "images_to_pdf")
+    assert "2 pages" in out
+    assert ctx.files[-1].startswith("bird_out/runner/") and ctx.files[-1].endswith(".pdf")
