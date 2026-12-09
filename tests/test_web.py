@@ -941,8 +941,8 @@ def test_static_payload_budget():
     # terminal-data.js +7 kB with the page, the live step_output wiring +1 kB): measured 4200848, ceiling 4215000
     # the connector library of Bird AI Studio (09/12/2026: studio-connectors.js 24 kB, -i18n.js 11 kB, -data.js
     # 7 kB and studio-connectors.css 7 kB, all fetched at the first opening of the library, never with the chat or
-    # the first Studio screen; studio.js and studio-i18n.js +6 kB): measured 4255556, ceiling 4270000
-    assert total < 4270000, f"static payload is {total} bytes"
+    # the first Studio screen; studio.js and studio-i18n.js +6 kB; +54.7 kB in all): measured 4264898 once merged, ceiling 4280000
+    assert total < 4280000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
