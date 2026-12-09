@@ -54,6 +54,14 @@ def run(llm, tok, data, *, mode: str, structured: str, budget: float, lang_of, n
     for i, it in enumerate(data):
         lang = lang_of(it["text"])
         base = R.regex_decision(it["text"], history=it["history"], lang=lang)
+        if it.get("files"):
+            # as in production (router.file_job_base): the job read against the files at hand leads the hints
+            from birds.harness import intents
+
+            hit = intents.file_job_hint(it["text"], lang, [it["files"]])
+            if hit is not None and hit.args:
+                base.modules = [R.Call("file_job", dict(hit.args)),
+                                *(c for c in base.modules if c.tool != "office")][: R.catalog.MAX_MODULES]  # fmt: skip
         t0 = time.monotonic()
         d = R.decide(llm, tok, it["text"], history=it["history"], lang=lang, mode=mode, structured=structured,
                      budget=budget, base=base, names=names)  # fmt: skip

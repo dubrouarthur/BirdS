@@ -1075,6 +1075,27 @@ def own_words(text: str) -> str | None:
     return " ".join((head.rstrip(" :") + " " + (_QUOTED.sub(" ", rest) if m else "")).split())
 
 
+def _keep_file_job(d: Decision, base: Decision) -> None:
+    """The job read against the files at hand (``file_job_base``) stands when the model names another job, or none.
+    Measured live on 09/12/2026 (40 cases, the model not yet trained on file jobs): the module was chosen without a
+    false start, but 10 jobs were wrong (« passe ce fichier Excel en CSV » → office_to_pdf, « passe ces photos en
+    webp » → images_to_pdf). The parser knows the files; a job it cannot feed is never hinted. A net until the
+    model is fine-tuned on the jobs, then to be measured again and removed if it no longer gains."""
+    hint = base.get("file_job")
+    if hint is None or not hint.args.get("job"):
+        return
+    mine = d.get("file_job")
+    if mine is None:
+        if len(d.modules) < catalog.MAX_MODULES:
+            d.modules.insert(0, Call("file_job", dict(hint.args)))
+            d.meta.setdefault("file_job_hint", "added")
+        return
+    if mine.args.get("job") != hint.args["job"]:
+        mine.args.clear()
+        mine.args.update(hint.args)
+        d.meta.setdefault("file_job_hint", "job kept")
+
+
 def merge(model: Decision, base: Decision, own: Decision | None = None) -> Decision:
     """hybrid: the model's decision, plus a confident parser call of a family the model left out (never a small
     « card » but the exact calculator: those are the model's choice). ``own`` is the
@@ -1183,6 +1204,8 @@ def decide(
         if why:
             d.canvas = "none"
             meta["canvas_veto"] = why
+    if names is not None and "file_job" in names:
+        _keep_file_job(d, base)
     _keep_list(d, base)
     if mode == "hybrid":
         d = merge(d, base, own_decision(text, history=history, attached=attached, lang=lang))

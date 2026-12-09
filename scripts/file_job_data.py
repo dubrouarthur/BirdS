@@ -260,7 +260,8 @@ def router_items() -> list[dict]:
     """The router's cases (scripts/router_eval.py --file-job): the bench phrases, the catalogue with file_job."""
     import bench_filejob as BF
 
-    item = lambda q, label, expect=None: {"family": "file_job", "text": q, "history": None, "label": label,  # noqa: E731
-                                          "expect": expect, "tools": ["file_job"], "agent": False}
-    out = [item(q, "yes", {"tool": "file_job", "args": dict(want)}) for q, want, _files in BF.FILEJOB_YES]
+    item = lambda q, label, expect=None, files=None: {  # noqa: E731
+        "family": "file_job", "text": q, "history": None, "label": label, "expect": expect, "tools": ["file_job"],
+        "agent": False, "files": list(files or [])}  # the files at hand, as the turn would know them
+    out = [item(q, "yes", {"tool": "file_job", "args": dict(want)}, files) for q, want, files in BF.FILEJOB_YES]
     return out + [item(q, "no") for q in BF.FILEJOB_NO]

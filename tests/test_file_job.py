@@ -314,3 +314,20 @@ def test_the_buttons_under_an_attached_file_send_words_that_start_their_job(key,
     for lang, words in zip(("fr", "en"), said, strict=True):
         hit = intents.file_job(words, lang, files)
         assert hit is not None and hit.args and hit.args["job"] == job, (lang, words, hit)
+
+
+def test_the_job_read_against_the_files_stands_over_another_job_from_the_router():
+    """Live 09/12/2026: the model chose file_job but the wrong job 10 times out of 40 (Excel → CSV as office_to_pdf)."""
+    hint = router.Decision([router.Call("file_job", {"job": "convert_table", "format": "csv"})], "off", False, "regex")
+    d = router.Decision([router.Call("file_job", {"job": "office_to_pdf"})], "off", False, "model", {})
+    router._keep_file_job(d, hint)
+    assert d.get("file_job").args == {"job": "convert_table", "format": "csv"} and d.meta["file_job_hint"] == "job kept"
+    d = router.Decision([], "off", False, "model", {})
+    router._keep_file_job(d, hint)
+    assert d.get("file_job").args == {"job": "convert_table", "format": "csv"} and d.meta["file_job_hint"] == "added"
+    same = router.Decision([router.Call("file_job", {"job": "convert_table", "format": "xlsx"})], "off", False, "model", {})
+    router._keep_file_job(same, hint)
+    assert same.get("file_job").args == {"job": "convert_table", "format": "xlsx"} and "file_job_hint" not in same.meta
+    none = router.Decision([router.Call("get_weather", {"place": "Lyon"})], "off", False, "model", {})
+    router._keep_file_job(none, router.Decision([], "off", False, "regex"))
+    assert none.get("file_job") is None  # no hint: the model's decision is untouched

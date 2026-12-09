@@ -15,13 +15,29 @@ const B64 = /^[A-Za-z0-9+/=]+$/;
  * file)`: true for a file the canvas has moved on from (its deliverable was edited since): the canvas's current
  * version stands for it.
  */
-export function madeFiles(turns, { budget = 0, stale = () => false, max = MADE_MAX } = {}) {
+export function madeFiles(turns, { budget = 0, stale = () => false, max = MADE_MAX, sent = () => [] } = {}) {
   const out = [];
   const seen = new Set();
   let left = Math.max(0, budget);
   const list = Array.isArray(turns) ? turns : [];
   for (let i = list.length - 1; i >= 0 && out.length < max; i -= 1) {
     const turn = list[i];
+    if (turn && turn.role === "user" && !turn.hidden) {
+      // the pictures the person sent with an earlier message, still held by this page (`sent`, in memory only):
+      // « convertis l'image en PNG » one message later works on it, without a new upload (live 09/12/2026: Bird
+      // answered it had no access to the file)
+      for (const img of sent(turn) || []) {
+        if (out.length >= max) break;
+        const m = /^data:image\/(?:png|jpeg|webp|gif);base64,([A-Za-z0-9+/=]+)$/.exec(String(img?.url || ""));
+        const name = String(img?.name || "");
+        if (!m || !MADE_SUFFIX.test(name) || seen.has(name)) continue;
+        seen.add(name);
+        if (m[1].length > left) continue;
+        left -= m[1].length;
+        out.push({ name: name.slice(0, 160), content: m[1], turn: Math.min(i, 9998) });
+      }
+      continue;
+    }
     if (!turn || turn.role !== "assistant" || turn.hidden) continue;
     for (const f of Array.isArray(turn.files) ? turn.files : []) {
       if (out.length >= max) break;

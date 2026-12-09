@@ -3468,6 +3468,7 @@ async function runTurn(turn, extra = {}) {
       : madeFiles(conv.turns.slice(0, Math.max(0, conv.turns.indexOf(turn))), {
           budget: room,
           stale: (tn, f) => !!lazy.mods.canvas?.fileStale?.(conv, tn, f.name, sentAid),
+          sent: (tn) => sentImages.get(tn) || [], // the person's own pictures of earlier messages (memory only)
         });
     const body = {
       messages: apiMessages(!!resend),

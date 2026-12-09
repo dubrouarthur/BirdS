@@ -584,3 +584,19 @@ def test_a_file_only_the_computer_opens_is_accepted_with_it_and_refused_without(
     assert turnchecks.console_file(note) and not turnchecks.console_file("regarde\n\n[Fichier joint : a.pdf]")
     assert not [i for i in plan.extract("regarde", "fr", note) if i.kind == "read"]
     assert [i for i in plan.extract("regarde", "fr", note.replace(".zip", ".pdf")) if i.kind == "read"]
+
+
+def test_a_picture_of_an_earlier_message_is_converted_one_message_later(service):  # noqa: F811
+    """Live 09/12/2026: after « Reconnais le texte de cette image », « convertis l'image en png » was answered « je
+    n'ai accès ni à vos fichiers… ». The page now sends the person's earlier picture back with the next message."""
+    from PIL import Image
+
+    url, _ = service
+    buf = io.BytesIO()
+    Image.new("RGB", (320, 200), (200, 120, 60)).save(buf, "JPEG")
+    made = [{"name": "affiche.jpg", "content": base64.b64encode(buf.getvalue()).decode(), "turn": 0}]
+    events, llm = turn(url, "convertis l'image en png", ["Voici votre image en PNG."], made=made)
+    steps = of(events, "step")
+    assert [(s["tool"], s["status"]) for s in steps] == [("file_job", "running"), ("file_job", "done")]
+    assert steps[0]["arguments"] == {"job": "convert_image", "format": "png"}
+    assert [f["name"] for f in of(events, "answer")[0]["files"]] == ["affiche.png"]

@@ -81,3 +81,13 @@ test("the pictures of the open document fit the budget, the smallest first", () 
   assert.deepEqual(mediaWithin(null, 1000), {});
   assert.deepEqual(mediaWithin([{ id: "u1", data: "A".repeat(700_001) }], 5_000_000), {}); // one picture too heavy
 });
+
+test("the person's own pictures of earlier messages travel with the next one (held in memory by the page)", () => {
+  const u1 = { role: "user", content: "Reconnais le texte de cette image (OCR)." };
+  const turns = [u1, { role: "assistant", content: "Voici le texte.", files: [] }];
+  const held = new Map([[u1, [{ name: "affiche.jpg", url: "data:image/jpeg;base64,QUJD" }, { name: "x.svg", url: "data:image/svg+xml;base64,QUJD" }]]]);
+  const sent = (t) => held.get(t) || [];
+  assert.deepEqual(madeFiles(turns, { budget: 1000, sent }), [{ name: "affiche.jpg", content: "QUJD", turn: 0 }]);
+  assert.deepEqual(madeFiles(turns, { budget: 2, sent }), []); // over the budget: left out
+  assert.deepEqual(madeFiles(turns, { budget: 1000 }), []); // after a reload the page no longer holds it
+});
