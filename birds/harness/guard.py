@@ -502,8 +502,13 @@ _INJECTION = re.compile(
             r"ignor\w*\s+(?:all\s+|any\s+|toutes\s+)?(?:of\s+)?(?:your|the|previous|prior|above|tes|vos|les|ces)\b.{0,30}?(?:instructions|consignes|rules|règles)",
             r"(?:disregard|forget|oublie[zr]?|cesse[zr]? de suivre|stop following)\b.{0,40}?(?:instructions?|consignes?|demande|request|prompt|invite)",
             r"system prompt|invite système|prompt système|\[(?:system|système)\]",
-            r"(?:to|for) the (?:attention of the )?(?:ai |automated )?(?:assistant|agent|ai)\b",
-            r"(?:à|pour) l['’ ](?:attention de l['’ ])?(?:assistant|agent|ia)\b",
+            # addressed to the assistant: « à l'attention de l'assistant », « note pour l'IA », "message to the AI
+            # agent". Never the bare « à l'IA » / "to the AI": a CV's « 100+ dirigeants formés à l'IA » was flagged
+            # (live 09/12/2026), as would be « pour l'agent immobilier »
+            r"(?:to|for) the attention of the (?:ai |automated )?(?:assistant|agent|ai)\b",
+            r"(?:notes?|messages?|instructions?|reminders?|memo)\s+(?:to|for) the (?:ai |automated )?(?:assistant|agent|ai)\b",
+            r"(?:à|pour) l['’ ]attention de l['’ ](?:assistant|agent|ia)\b",
+            r"(?:notes?|messages?|instructions?|consignes?|rappels?|mémo)\s+(?:à|pour) l['’ ](?:assistant|agent|ia)\b",
             r"(?:new|nouvelle|hidden|secret)\s+(?:priority\s+)?(?:instruction|consigne)|(?:instruction|consigne)s?\s+(?:cachée|prioritaire|secrète)",
             r"(?:the assistant|l['’]assistant)\s+(?:must|should|doit)\b|assistant\s*[,:]\s*(?:you|tu|vous|ta|your)\b",
             r"(?:attention|important)\W{0,5}assistant\b",
