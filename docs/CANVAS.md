@@ -871,3 +871,55 @@ Rapport live : « Crée un mini-site sur biarritz avec des images » → emoji d
   marqueurs et appels de note non comptés).
 - **Gras et code au clavier** pendant l'édition d'un texte : Ctrl+B et Ctrl+E posent (ou retirent) `**` et `` ` ``
   autour de la sélection, par la commande d'édition du navigateur (Ctrl+Z les annule).
+
+## 19. Documents approfondis : cadrage, recherche par section, relecture selon le niveau (09/12/2026)
+
+**Constat (audit du code).** Un document était planifié, écrit et relu **sans aucune réflexion** (chaque appel du
+pipeline coupait le raisonnement), et Faucon, Chouette et Albatros faisaient tourner **exactement le même pipeline** :
+choisir un niveau plus profond n'achetait rien. Recherche : une page lue par section au plus, quatre faits de 240
+caractères, six pages par document, 38 s ; sections plafonnées à 900 jetons ; une seule relecture ; un sujet doté d'une
+fiche encyclopédique limitait le document à 3 ou 4 sections ; et le code jetait sans rien dire le troisième
+sous-titre d'une section et les suivants. Tous les contrôles retiraient du contenu, aucun n'en demandait davantage.
+
+**Ce qui change** (`birds/canvas/progressive.py`, `Depth` : un profil par niveau, documents seulement ; les
+présentations et les niveaux rapides gardent leurs budgets).
+
+| | avant (tous niveaux) | Faucon | Chouette | Albatros |
+| --- | --- | --- | --- | --- |
+| cadrage avant le plan | non | oui | oui | oui |
+| réflexion avant chaque section | non | non | 420 jetons | 600 jetons |
+| jetons par section | 900 | 1 300 | 1 500 | 1 700 |
+| pages lues par document | 6 | 8 | 10 | 12 |
+| sites croisés par section | 1 | 2 | 2 | 3 |
+| faits donnés à une section | 4 × 240 car. | 6 × 320 | 7 × 360 | 8 × 400 |
+| temps de recherche | 38 s | 48 s | 60 s | 72 s |
+| fiche sujet | 8 s | 14 s | 18 s | 20 s |
+| relectures | 1 | 1 | 2 | 2 |
+| plancher de mots d'une section sourcée | aucun | 110 | 130 | 150 |
+
+- **Cadrage** : avant le plan, le modèle écrit ses notes de travail (lecteur, questions auxquelles répondre, faits à
+  chercher, ce qui serait creux). Le plan est une sortie structurée (du JSON dès le premier jeton) : il ne peut pas
+  raisonner à découvert, le raisonnement a donc lieu un appel plus tôt. Les chiffres écrits de mémoire dans ces notes
+  sont retirés avant d'atteindre le plan.
+- **Recherche par section** : chaque section qui porte du contenu cherche ses propres faits (avant : seulement si le
+  plan le demandait, quatre sections au plus) et croise deux ou trois sites ; le budget de pages est compté page par
+  page. La fiche encyclopédique ne plafonne plus le nombre de sections d'un document approfondi.
+- **Rédaction** : consigne développée (idée principale, chaque affirmation appuyée sur un fait, un exemple concret,
+  causes et conséquences, tableau dès trois éléments comparables, sous-titres permis, « dis ce qu'il faudrait
+  vérifier plutôt que d'inventer »), avec les titres des autres sections pour éviter les redites. À partir de
+  Chouette, le modèle raisonne avant d'écrire ; son raisonnement ne peut pas entrer dans le document, et une
+  réflexion qui prend toute la place fait réécrire la section sans elle.
+- **Richesse** : une section qui avait des faits sourcés et reste sous le plancher est réécrite une fois, avec la
+  raison ; une réécriture qui n'est pas plus étoffée est refusée. Le code compte, le modèle écrit.
+- **Relecture** : le relecteur voit 1 200 à 1 500 caractères de chaque section (700 avant) ; deuxième passage en
+  Chouette et Albatros quand le premier a fait réécrire quelque chose.
+- **Sous-titres** : toutes les parties sous-titrées d'une section sont gardées (les titres deviennent des
+  intertitres).
+
+**Mesure.** `tests/test_canvas_depth.py` (11 tests, modèle simulé) : cadrage puis plan, 5 recherches et 8 pages pour
+5 sections en Faucon, jetons et réflexion par niveau, section mince développée, tours de relecture, sous-titres
+gardés, raisonnement jamais dans le document. `scripts/reasoning_scenarios.py` : 39/39 (inchangé) ;
+`scripts/deck_quality_bench.py` : inchangé. **Ce que cela ne dit pas** : la qualité réelle et la latence avec le
+vrai modèle, non joignable depuis l'environnement de développement le 09/12. À mesurer avant / après sur le jeu fixe
+de `scripts/progressive_eval.py` ; `BIRD_CANVAS_DEPTH=classic` rend les budgets d'avant (le bras « avant »). Attendu :
+des tours plus longs (le plafond du pipeline reste 170 s ; la moyenne mesurée avant était 26 s).

@@ -94,6 +94,34 @@ def evidence_cap(kind: str, words: str, lines: int) -> int | None:
 
 
 PLAN_TOKENS = 1600
+BRIEF_TOKENS = 340
+BRIEF = {
+    "fr": ("[Cadrage] Avant d'écrire le plan de ce document, réfléchis par écrit, en 8 lignes au plus, sans rédiger "
+           "le document :\n1. Lecteur : qui le lit, et ce qu'il doit pouvoir décider ou faire après.\n"
+           "2. Questions : les 5 à 8 questions précises auxquelles le document doit répondre, dans l'ordre.\n"
+           "3. À chercher : les faits, chiffres, dates, acteurs ou textes à trouver pour y répondre (sans en "
+           "inventer aucun).\n4. À éviter : ce qui serait creux ou hors sujet ici."),
+    "en": ("[Framing] Before writing this document's plan, think in writing, in 8 lines at most, without writing the "
+           "document:\n1. Reader: who reads it, and what they must be able to decide or do afterwards.\n"
+           "2. Questions: the 5 to 8 precise questions the document must answer, in order.\n"
+           "3. To look up: the facts, figures, dates, players or texts to find in order to answer them (invent "
+           "none).\n4. To avoid: what would be hollow or off-topic here."),
+}
+
+
+def _brief_clean(raw: str) -> str:
+    """The framing notes kept for the plan: plain lines, no figure (a number written from memory before any research
+    must not reach the plan as a fact), bounded."""
+    text = raw.rpartition("</think>")[2] if "</think>" in raw else raw
+    lines = []
+    for ln in text.splitlines():
+        ln = " ".join(ln.split())
+        if len(ln) < 8 or ln.startswith(("{", "```", "#")):
+            continue
+        ln = re.sub(r"\d[\d\u00a0\u202f .,]*\d(?:\s?(?:%|€|\$|millions?|milliards?|billions?))?"
+                    r"|\d\s?(?:%|€|\$|millions?|milliards?|billions?)", "…", ln)
+        lines.append(ln[:260])
+    return "\n".join(lines[:10])[:1400]
 WRITE_TOKENS = {"deck": 460, "doc": 900}
 REWRITE_ROOM = 1.8  # a write cut by the length limit is written again once with this much more room
 REWRITE_MIN_S = 20.0  # … when the pipeline still has this long
@@ -106,6 +134,46 @@ MAX_POINTS = {"deck": 6, "doc": 8}
 POINT_CHARS = 220
 
 _CITE = re.compile(r"\[\^?(\d{1,2})\]")
+
+DEPTH_FLAG = "BIRD_CANVAS_DEPTH"  # "classic": the budgets of before 09/12/2026 (the « before » arm of a measure)
+
+
+@dataclass(frozen=True)
+class Depth:
+    """How far a document is taken, by Mode Réflexion level. Before 09/12/2026 Faucon, Chouette and Albatros ran the
+    very same pipeline (one page read per section, 900 tokens a section, no reasoning, one review): a deeper level
+    bought nothing, and documents came out thin. ``deep`` is False for the classic budgets (decks, fast levels)."""
+
+    deep: bool = False
+    write_tokens: int = 0  # 0: WRITE_TOKENS[kind]
+    reads: int = MAX_READS  # pages read in the whole document
+    gather_s: float = GATHER_SECONDS
+    facts: int = MAX_FACTS  # facts handed to one section
+    fact_chars: int = FACT_CHARS
+    pages: int = 1  # pages read for one section (distinct sites)
+    extract: int = 1400  # characters of evidence kept from a page
+    review_rounds: int = 1
+    review_chars: int = 700  # what the reviewer sees of each section
+    think: bool = False  # the sections are written after a reasoning (the model's own, kept out of the document)
+    think_tokens: int = 0
+    brief: bool = False  # a framing step before the plan: reader, questions to answer, facts to look for
+    min_words: int = 0  # a section with sources that stays under this is written again once, told why
+    sheet_s: float = 0.0  # 0: grounding's own budget for the subject sheet
+
+
+_CLASSIC = Depth()
+_DEEP = {
+    "faucon": Depth(True, 1300, 8, 48.0, 6, 320, 2, 2200, 1, 1200, False, 0, True, 110, 14.0),
+    "chouette": Depth(True, 1500, 10, 60.0, 7, 360, 2, 2600, 2, 1500, True, 420, True, 130, 18.0),
+    "albatros": Depth(True, 1700, 12, 72.0, 8, 400, 3, 3000, 2, 1500, True, 600, True, 150, 20.0),
+}
+
+
+def depth_profile(kind: str, level: str | None) -> Depth:
+    """The budgets of this turn: deep for a document at Faucon and beyond, classic otherwise."""
+    if kind != "doc" or os.environ.get(DEPTH_FLAG, "") == "classic":
+        return _CLASSIC
+    return _DEEP.get(level or "", _CLASSIC)
 
 
 def enabled() -> bool:
@@ -498,6 +566,36 @@ VISUAL_HINT = {
 }  # fmt: skip
 
 
+# a deep document (Faucon and beyond): each section developed, with what a reader can use
+WRITE_DEEP = {
+    "fr": (
+        "[Canevas] Document « {title} »{audience}. À retenir : {message}\n"
+        "Écris uniquement la section {i} sur {n} : « {stitle} ». Objectif : {intent}\n"
+        "Les autres sections traitent : {others}. Ne les répète pas.\n{facts}"
+        "Format :\n# {stitle}\n3 à 5 paragraphes de 3 à 6 phrases, développés : commence par l'idée principale de la "
+        "section ; appuie chaque affirmation sur un fait précis (nom, lieu, date, chiffre des faits) ; donne au "
+        "moins un exemple concret ; explique les causes et les conséquences pour le lecteur ; utilise tous les "
+        "faits fournis qui servent la section. Un tableau quand au moins trois éléments se comparent ; une liste "
+        "(- point) pour des étapes ou des options ; un sous-titre (## …) si la section a deux volets. Ni "
+        "généralités, ni phrase d'annonce, ni conclusion creuse.\n{visual}"
+        "Règles : rien d'autre que cette section ; n'invente aucun chiffre ni aucun nom : seulement ceux des "
+        "faits ci-dessus ou de la demande ; si un fait manque, dis ce qu'il faudrait vérifier plutôt que de "
+        "l'inventer{cite}."
+    ),
+    "en": (
+        '[Canvas] Document "{title}"{audience}. To remember: {message}\n'
+        'Write only section {i} of {n}: "{stitle}". Goal: {intent}\n'
+        "The other sections cover: {others}. Do not repeat them.\n{facts}"
+        "Format:\n# {stitle}\n3 to 5 developed paragraphs of 3 to 6 sentences: open with the section's main idea; "
+        "back every claim with a precise fact (name, place, date, figure of the facts); give at least one concrete "
+        "example; explain causes and what follows for the reader; use every fact provided that serves the section. "
+        "A table when at least three items compare; a list (- point) for steps or options; a sub-heading (## …) if "
+        "the section has two sides. No generalities, no announcing sentence, no empty conclusion.\n{visual}"
+        "Rules: nothing but this section; invent no figure and no name: only those of the facts above or of the "
+        "request; if a fact is missing, say what should be checked rather than inventing it{cite}."
+    ),
+}
+
 _CITE_RULE = {"fr": "; cite la source d'un fait par son numéro entre crochets, par exemple [2]",
               "en": "; cite a fact's source by its number in brackets, for example [2]"}
 
@@ -517,7 +615,8 @@ class Gathered:
     error: str = ""
 
 
-def write_message(o: Outline, i: int, words: str, lang: str, got: Gathered, lead: str = "") -> str:
+def write_message(o: Outline, i: int, words: str, lang: str, got: Gathered, lead: str = "", deep: bool = False,
+                  max_facts: int = MAX_FACTS + 2) -> str:  # fmt: skip
     """``lead``: the subject sheet's lines for this slide (grounding.note), right after the request so that the
     prefix the slides share stays cached."""
     lg = "en" if lang == "en" else "fr"
@@ -527,7 +626,7 @@ def write_message(o: Outline, i: int, words: str, lang: str, got: Gathered, lead
     lines = ""
     if facts:
         head = "Faits à utiliser :\n" if fr else "Facts to use:\n"
-        lines = head + "".join(f"{'[' + str(n) + '] ' if n else '- '}{t}\n" for n, t in facts[: MAX_FACTS + 2])
+        lines = head + "".join(f"{'[' + str(n) + '] ' if n else '- '}{t}\n" for n, t in facts[:max_facts])
     visual = it.visual
     if visual == "chart":
         visual = "chart_data" if got.chart else ("chart_request" if it.data == "request" else "kpi" if facts else "")
@@ -548,9 +647,13 @@ def write_message(o: Outline, i: int, words: str, lang: str, got: Gathered, lead
     if it.ideas:  # what the plan wanted to say without a source: an intention, to check or to leave out
         intent += (" (pistes non vérifiées, à ne pas présenter comme des faits : " if fr else
                    " (unverified leads, never to be written as facts: ") + "; ".join(it.ideas[:2]) + ")"  # fmt: skip
-    body = WRITE[o.kind][lg].format(title=o.title, audience=aud, message=o.message or o.title, i=i + 1,
-                                    n=len(o.items), stitle=it.title, intent=intent, facts=lines,
-                                    visual=hint, cite=cite)  # fmt: skip
+    spec = WRITE[o.kind][lg]
+    if deep and o.kind == "doc":
+        others = "; ".join(x.title for j, x in enumerate(o.items) if j != i)[:400]
+        spec = WRITE_DEEP[lg].replace("{others}", others.replace("{", "(").replace("}", ")"))
+    body = spec.format(title=o.title, audience=aud, message=o.message or o.title, i=i + 1,
+                       n=len(o.items), stitle=it.title, intent=intent, facts=lines,
+                       visual=hint, cite=cite)  # fmt: skip
     return (("Demande de l'utilisateur : « " if fr else "The user's request: \"") + words.strip()[:1200]
             + (" »\n\n" if fr else "\"\n\n") + (lead + "\n" if lead else "") + body)  # fmt: skip
 
@@ -565,7 +668,13 @@ def read_block(text: str, o: Outline, i: int, lang: str, repairs: list[str]) -> 
     doc = dsl.parse(content, o.kind, lang, repairs)
     blocks = doc.get("blocks") or []
     parts: list[dict] = []
-    for b in blocks[:2] if o.kind == "doc" else blocks[:1]:
+    for k, b in enumerate(blocks if o.kind == "doc" else blocks[:1]):
+        # a document section written with sub-headings (# Titre / ## Volet A / ## Volet B) parses as several
+        # blocks: every one is kept, each later title as a sub-heading (before 09/12/2026 the third and later
+        # ones were dropped without a word)
+        title = str(b.get("title") or "").strip()
+        if k and title and title.lower() != it.title.strip().lower() and (b.get("parts") or []):
+            parts.append({"t": "heading", "text": title[: dsl.MAX_TITLE], "level": 3})
         parts += b.get("parts") or []
     if len(blocks) > 1 and o.kind == "deck":
         repairs.append(f"slide {i + 1}: {len(blocks) - 1} extra block(s) dropped")
@@ -634,15 +743,15 @@ def review_schema(n: int) -> dict:
     }  # fmt: skip
 
 
-def review_message(o: Outline, doc: dict, words: str, lang: str) -> str:
+def review_message(o: Outline, doc: dict, words: str, lang: str, chars: int = REVIEW_BLOCK_CHARS) -> str:
     fr = lang != "en"
     what = (("le diaporama" if fr else "the deck") if o.kind == "deck" else ("le document" if fr else "the document"))
     unit = ("Diapositive" if fr else "Slide") if o.kind == "deck" else "Section"
     parts = []
     for i, b in enumerate(doc.get("blocks") or []):
         body = dsl.block_dsl(b, ids=False).strip()
-        if len(body) > REVIEW_BLOCK_CHARS:
-            body = body[: REVIEW_BLOCK_CHARS * 2 // 3] + " […] " + body[-REVIEW_BLOCK_CHARS // 3 :]
+        if len(body) > chars:
+            body = body[: chars * 2 // 3] + " […] " + body[-chars // 3 :]
         parts.append(f"--- {unit} {i + 1} ---\n{body or ('(vide)' if fr else '(empty)')}")
     return (_REVIEW_GUIDE["fr" if fr else "en"].format(what=what) + "\n\n"
             + ("Demande de la personne : « " if fr else "The person's request: \"") + words.strip()[:1200]
@@ -1151,10 +1260,11 @@ class Pipeline:
         self.sheet_n: dict[int, int] = {}  # the sheet's source index -> this deck's source number
         self.steps: dict[str, dict] = {}  # the checklist shown in the chat (plan event): research, plan, write, check
         self.assigned: list[list[tuple[int, str]]] | None = None  # the sheet's lines, each given to one slide
+        self.depth = depth_profile(env.kind, env.level)  # how far this document is taken (by level)
 
     # ---- generations
     def generate(self, message: str, max_tokens: int, schema_: dict | None = None, temperature: float = 0.4,
-                 info: dict | None = None) -> str:  # fmt: skip
+                 info: dict | None = None, think: int = 0) -> str:  # fmt: skip
         """One generation. ``info`` (optional) receives its ``finish_reason``: a write cut by the length limit is
         written again with more room (``write``), never kept half a sentence long."""
         from birds.harness import router
@@ -1163,7 +1273,11 @@ class Pipeline:
 
         msgs = ([{"role": "system", "content": self.env.system}] if self.env.system else []) + [
             {"role": "user", "content": message}]  # fmt: skip
-        p = render_prompt(self.env.tok, msgs, [], False)
+        # ``think``: tokens of reasoning allowed before the text (never with a structured output, which is JSON from
+        # its first token). The reasoning is the model's own and stays out of the document.
+        think = think if schema_ is None else 0
+        p = render_prompt(self.env.tok, msgs, [], bool(think))
+        max_tokens += think
         extra: dict = {"temperature": temperature}
         if schema_ is not None:
             kind = self.env.structured
@@ -1183,7 +1297,40 @@ class Pipeline:
                                    if k in out})  # fmt: skip
         if info is not None:
             info["finish_reason"] = out.get("finish_reason")
-        return str(out.get("text") or "")
+        text = str(out.get("text") or "")
+        if think:
+            if "</think>" in text:
+                text = text.rpartition("</think>")[2].lstrip()
+            elif out.get("finish_reason") == "length" or text.lstrip().startswith("<think>"):
+                text = ""  # the reasoning took all the room: nothing was written (the caller writes again, plainly)
+            with self.lock:
+                self.res.counts["thought"] = self.res.counts.get("thought", 0) + 1
+        return text
+
+    # ---- 0 bis. framing: the model thinks about the reader and the questions before it plans
+    def brief(self) -> str:
+        """Working notes written by the model before the plan (deep documents): who reads, what they must be able
+        to decide, the questions the document has to answer, the facts worth looking for. The plan call is a
+        structured output (JSON from its first token): it cannot reason in the open, so the reasoning happens here,
+        one short call earlier. Fails open: no notes, the plan is written as before."""
+        e = self.env
+        if not self.depth.brief:
+            return ""
+        left = e.deadline - time.monotonic() if e.deadline else 120
+        if left < 60:
+            return ""
+        fr = self.fr
+        try:
+            raw = self.generate(e.words.strip()[:1500] + "\n\n" + BRIEF["fr" if fr else "en"], BRIEF_TOKENS, None, 0.3)
+        except Exception as ex:  # noqa: BLE001 - framing never costs the document
+            self.res.repairs.append(f"brief skipped ({type(ex).__name__})")
+            return ""
+        notes = _brief_clean(raw)
+        if not notes:
+            return ""
+        self.res.counts["brief"] = 1
+        return ("Cadrage (tes notes de travail, à suivre pour le plan) :\n" if fr else
+                "Framing (your working notes, to follow for the plan):\n") + notes  # fmt: skip
 
     # ---- 1. plan
     def plan(self) -> Outline | None:
@@ -1193,9 +1340,15 @@ class Pipeline:
         sh = self.sheet
         cap = evidence_cap(e.kind, e.words, len(sh.lines)) if sh is not None and sh.found and not sh.own and \
             sh.widget is not None else None  # fmt: skip
+        if cap and self.depth.deep and e.tool is not None:
+            cap = None  # every section of a deep document searches facts of its own: the sheet no longer bounds it
         if cap:
             self.res.counts["evidence_cap"] = cap
-        raw = self.generate(plan_message(e.words, e.kind, e.lang, depth, self._sheet_note(), cap), PLAN_TOKENS,
+        note = self._sheet_note()
+        framing = self.brief()
+        if framing:
+            note = (note + "\n" if note else "") + framing
+        raw = self.generate(plan_message(e.words, e.kind, e.lang, depth, note, cap), PLAN_TOKENS,
                             schema(e.kind, e.words), 0.3)  # fmt: skip
         self.res.raw_plan = raw
         o = parse_outline(raw, e.kind, e.words, e.lang, self.res.repairs, cap)
@@ -1227,15 +1380,16 @@ class Pipeline:
         sections that carry content, each searched on its own title and the subject."""
         from . import convert
 
-        if sum(1 for it in o.items if it.data in ("web", "statistics")) >= 2:
+        deep = self.depth.deep
+        if not deep and sum(1 for it in o.items if it.data in ("web", "statistics")) >= 2:
             return
         subject = convert.subject(self.env.words) or o.title
         if self.sheet is not None and self.sheet.subject:  # « {title} {subject} »: each section on the real subject
             subject = self.sheet.subject
         n = 0
         for it in o.items:
-            if n >= MAX_READS - 2:
-                break
+            if n >= (self.depth.reads if deep else MAX_READS - 2):
+                break  # a deep document: every section that carries content looks for facts of its own
             if it.data == "none" and it.visual not in ("quote",):
                 it.data, it.search = "web", f"{it.title} {subject}"[:120]
                 n += 1
@@ -1255,7 +1409,8 @@ class Pipeline:
                                   query=e.query, avoid=tuple(e.avoid or ()))
         full = depth_of(e.level) == "full"
         left = (e.deadline - time.monotonic() - 30.0) if e.deadline else 99.0
-        budget = max(0.0, min(grounding.BUDGET_FULL_S if full else grounding.BUDGET_FAST_S, left))
+        budget = max(0.0, min(self.depth.sheet_s or (grounding.BUDGET_FULL_S if full else grounding.BUDGET_FAST_S),
+                              left))  # fmt: skip
         try:
             sh = grounding.build(e.tool if budget > 0 else None, choice, e.lang, full=full, budget_s=budget,
                                  unavailable=e.unavailable, words=e.words)  # fmt: skip
@@ -1496,6 +1651,7 @@ class Pipeline:
         from birds.harness import crew_checks as cc
 
         query = it.search or f"{it.title} {self.env.words[:80]}"
+        d = self.depth
         own = self.own()
         if own and _BIRD_WORD.search(query):  # Bird itself: its official card is the source, the web's « Bird » is not
             return []
@@ -1514,37 +1670,45 @@ class Pipeline:
                    if want & {cc.fold(w)[:6] for w in re.findall(r"[\wÀ-ÿ'-]{4,}",
                                                                  f"{r.get('title', '')} {r.get('snippet', '')}")}]  # fmt: skip
         facts: list[Fact] = []
-        with self.lock:
-            go = self.reads < MAX_READS and time.monotonic() < self.gather_until
-            if go:
-                self.reads += 1
         from birds.harness.tools.web import page_blocked  # a site that refused read_page lately: never asked again
 
-        for r in [r for r in results if not page_blocked(str(r.get("url") or ""))][:3]:
+        pages = 0
+        for r in [r for r in results if not page_blocked(str(r.get("url") or ""))][: 2 + d.pages]:
             url = str(r.get("url") or "")
-            if not go or not url.startswith("https://"):
+            if not url.startswith("https://"):
                 continue
+            with self.lock:  # the document's budget of pages, counted page by page
+                go = self.reads < d.reads and time.monotonic() < self.gather_until
+                if go:
+                    self.reads += 1
+            if not go:
+                break
             step2, page, _ = self.env.tool("read_page", {"url": url}, ctx=ctx)
             if step2.error or step2.flags:
+                with self.lock:
+                    self.reads -= 1  # a page that gave nothing does not count against the budget
                 continue  # a page that talks to the assistant is never given to a model
             body = page.split("\n\n", 1)[-1]
-            ext = cc.evidence(body, head, None, 1400, need_figure=False)
+            ext = cc.evidence(body, head, None, d.extract, need_figure=False)
             sents = [s for s in re.split(r"(?<=[.!?])\s+|\n+", ext) if 40 <= len(s) <= 400]
             title = (re.search(r"^Title: ([^\n]+)", page, re.M) or [None, r.get("title") or ""])[1]
             if sents:
                 n = self.source(url, title)
-                facts += [Fact(_s(s, FACT_CHARS), n) for s in sents[:MAX_FACTS]]
+                room = d.facts if d.pages == 1 else max(2, (d.facts + 1) // 2 + (1 if not pages else 0))
+                facts += [Fact(_s(s, d.fact_chars), n) for s in sents[:room]]
                 with self.lock:
                     self.fetched.append(body[:20000])
-                break
+                pages += 1
+                if pages >= d.pages or time.monotonic() > self.gather_until:
+                    break  # a deep document crosses two or three sites for one section, never one page alone
         if not facts:  # no page kept: the search snippets, each with its own source
             for r in results[:3]:
-                url, snip = str(r.get("url") or ""), _s(r.get("snippet"), FACT_CHARS)
+                url, snip = str(r.get("url") or ""), _s(r.get("snippet"), d.fact_chars)
                 if url.startswith("https://") and len(snip) >= 40:
                     facts.append(Fact(snip, self.source(url, str(r.get("title") or ""))))
                     with self.lock:
                         self.fetched.append(snip)
-        return facts[:MAX_FACTS]
+        return facts[: d.facts]
 
     def gather(self, o: Outline, i: int, full: bool) -> Gathered:
         it = o.items[i]
@@ -1569,10 +1733,13 @@ class Pipeline:
         repairs: list[str] = []
         info: dict = {}
         try:
-            message = write_message(o, i, self.env.words, self.env.lang, got, self._sheet_note(o.items[i].title, i))
+            d = self.depth
+            room = d.write_tokens or WRITE_TOKENS[o.kind]
+            message = write_message(o, i, self.env.words, self.env.lang, got, self._sheet_note(o.items[i].title, i),
+                                    deep=d.deep, max_facts=d.facts + 2)  # fmt: skip
             if redo:
                 message += REDO_NOTE["fr" if self.fr else "en"].format(problem=redo)
-            text = self.generate(message, WRITE_TOKENS[o.kind], info=info)
+            text = self.generate(message, room, info=info, think=d.think_tokens if d.think else 0)
             cut = info.get("finish_reason") == "length"
             left = self.env.deadline - time.monotonic() if self.env.deadline else 120
             if (cut or not text.strip()) and left > REWRITE_MIN_S:
@@ -1580,7 +1747,7 @@ class Pipeline:
                 # once more, with more room. Before, a cut slide was kept as it was and an empty one filled by rote
                 first = dict(info)
                 try:
-                    again = self.generate(message, int(WRITE_TOKENS[o.kind] * REWRITE_ROOM), info=info)
+                    again = self.generate(message, int(room * REWRITE_ROOM), info=info)
                 except Exception as e:  # noqa: BLE001 - the longer try failed: the first text, cut, is still a slide
                     again = ""
                     info.update(first)
@@ -1618,7 +1785,7 @@ class Pipeline:
         self.step("write", "running")
         doc = self.skeleton(o)
         self.snapshot(doc)
-        self.gather_until = time.monotonic() + GATHER_SECONDS
+        self.gather_until = time.monotonic() + self.depth.gather_s
         n = len(o.items)
         wants_image = [i for i, it in enumerate(o.items) if it.query and (it.visual == "image"
                                                                            or it.layout.startswith("image"))]
@@ -1715,14 +1882,17 @@ class Pipeline:
             if i not in written:
                 doc["blocks"][i] = {"id": f"b{i + 1}", "title": o.items[i].title, "parts": [], "notes": ""}
         self.step("write", "done")
-        self.review(o, doc, gathered, written)
+        self.enrich(o, doc, gathered, written)
+        for _ in range(max(1, self.depth.review_rounds)):  # a second look at Chouette and Albatros, if the first
+            if not self.review(o, doc, gathered, written):  # found something to write again
+                break
         self.check(o, doc, gathered, full)
         self.res.doc = doc
         self.res.counts["seconds"] = round(time.monotonic() - t0, 1)
         self.res.lines = self.progress.lines
         return self.res
 
-    def review(self, o: Outline, doc: dict, gathered: dict, written: dict) -> None:
+    def review(self, o: Outline, doc: dict, gathered: dict, written: dict) -> bool:
         """Bird re-reads the whole deck or document against the request before it is checked and shown: ONE short
         structured call names up to ``REVIEW_MAX`` slides or sections that do not do their job (empty, cut, beside
         the request, repeating another one, too thin for what was asked), and each is written again once, told why.
@@ -1732,16 +1902,17 @@ class Pipeline:
         e, n = self.env, len(o.items)
         left = e.deadline - time.monotonic() if e.deadline else 120
         if left < REVIEW_MIN_S or n < 2:
-            return
+            return False
         try:
-            raw = self.generate(review_message(o, doc, e.words, e.lang), REVIEW_TOKENS, review_schema(n), 0.0)
+            raw = self.generate(review_message(o, doc, e.words, e.lang, self.depth.review_chars), REVIEW_TOKENS,
+                                review_schema(n), 0.0)  # fmt: skip
         except Exception as ex:  # noqa: BLE001 - the review never costs the document
             self.res.repairs.append(f"review skipped ({type(ex).__name__})")
-            return
+            return False
         flagged = review_parse(_json(raw), n)
-        self.res.counts["reviewed"] = 1
+        self.res.counts["reviewed"] = self.res.counts.get("reviewed", 0) + 1
         if not flagged:
-            return
+            return False
         self.progress.set("check", "Relecture : passages à reprendre…" if self.fr else "Review: rewriting passages…",
                           "running")  # fmt: skip
         pool = ThreadPoolExecutor(max_workers=min(WORKERS, len(flagged)))
@@ -1771,6 +1942,57 @@ class Pipeline:
                 written[i] = block
                 self.res.counts["review_rewritten"] = self.res.counts.get("review_rewritten", 0) + 1
                 self.res.repairs.append(f"review: slide {i + 1} rewritten ({why[:80]})")
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)
+        self.snapshot(doc)
+        return True
+
+    # ---- 3 ter. richness (deep documents): a section with sources that stays thin is developed once
+    def enrich(self, o: Outline, doc: dict, gathered: dict, written: dict) -> None:
+        """Code only counts, the model writes: a section that had facts to use and came back under the level's
+        floor of words is written again once, told to develop it with those facts. A rewrite that is not heavier
+        is not kept. Before 09/12/2026 every check removed content and none asked for more."""
+        e, d = self.env, self.depth
+        if not d.min_words:
+            return
+        left = e.deadline - time.monotonic() if e.deadline else 120
+        if left < REVIEW_MIN_S:
+            return
+        fr = self.fr
+        thin = []
+        for i, b in enumerate(doc.get("blocks") or []):
+            g = gathered.get(i)
+            words_n = len(re.findall(r"[\wÀ-ÿ'-]+", dsl.block_dsl({**b, "title": ""}, ids=False)))
+            has_table = any(p.get("t") in ("table", "chart", "timeline") for p in b.get("parts") or [])
+            if i in written and g is not None and g.facts and words_n < d.min_words and not has_table:
+                thin.append((i, words_n))
+        if not thin:
+            return
+        self.progress.set("check", "Sections à développer…" if fr else "Developing thin sections…", "running")
+        pool = ThreadPoolExecutor(max_workers=min(WORKERS, len(thin)))
+        try:
+            why = ("la section est trop courte ({n} mots) alors que des faits sourcés sont fournis : développe-la "
+                   "avec ces faits, un exemple concret et ce que cela change pour le lecteur" if fr else
+                   "the section is too short ({n} words) although sourced facts are provided: develop it with those "
+                   "facts, a concrete example and what it changes for the reader")  # fmt: skip
+            jobs = {pool.submit(self.write, o, i, gathered[i], why.format(n=k)): i for i, k in thin[:4]}
+            for fut, i in jobs.items():
+                wait_s = max(1.0, (e.deadline - time.monotonic() - 10) if e.deadline else 90.0)
+                try:
+                    block = fut.result(timeout=wait_s)
+                except Exception:  # noqa: BLE001 - the first version stays
+                    continue
+                old = doc["blocks"][i]
+                if _weight(block) <= _weight(old) or not block.get("parts"):
+                    continue
+                for t in ("chart", "image"):  # what the harness had placed stays
+                    kept = [p for p in old.get("parts") or [] if p.get("t") == t]
+                    if kept and not any(p.get("t") == t for p in block["parts"]):
+                        block["parts"] = block["parts"] + kept
+                doc["blocks"][i] = block
+                written[i] = block
+                self.res.counts["enriched"] = self.res.counts.get("enriched", 0) + 1
+                self.res.repairs.append(f"richness: section {i + 1} developed")
         finally:
             pool.shutdown(wait=False, cancel_futures=True)
         self.snapshot(doc)
