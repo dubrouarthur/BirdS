@@ -262,27 +262,33 @@ def get_file(session: str, name: str) -> dict:
 
 
 # How a Python program is started: as the main program, with its own line numbers in an error, and with the
-# figures it left open written as figure-N.png when it saved no picture itself (plt.show() draws nothing here:
+# figures it left open and never saved written as figure-N.png (plt.show() draws nothing here:
 # there is no screen). The pictures then come back like any file the run wrote.
 _LAUNCH = r"""
-import os, sys, warnings
-_PICS = (".png", ".jpg", ".jpeg", ".svg", ".webp", ".gif", ".pdf")
-def _stamp():
-    out = {}
-    for n in os.listdir("."):
-        try: out[n] = os.stat(n).st_mtime_ns
-        except OSError: pass
-    return out
-_before = _stamp()
+import builtins, os, sys, warnings
+_saved, _import = set(), builtins.__import__
+def _watch(*a, **k):
+    m = _import(*a, **k)
+    fig = sys.modules.get("matplotlib.figure")
+    if fig is not None and hasattr(fig, "Figure"):
+        builtins.__import__ = _import
+        _real = fig.Figure.savefig
+        def savefig(self, *a, **k):
+            _saved.add(id(self))
+            return _real(self, *a, **k)
+        fig.Figure.savefig = savefig
+    return m
+builtins.__import__ = _watch
 def _figures():
     plt = sys.modules.get("matplotlib.pyplot")
     if plt is None: return
     try:
-        nums = plt.get_fignums()
-        now = _stamp()
-        if not nums or any(n.lower().endswith(_PICS) and _before.get(n) != t for n, t in now.items()): return
-        for k, n in enumerate(nums[:6], 1):
-            plt.figure(n).savefig("figure-%d.png" % k, dpi=130, bbox_inches="tight")
+        k = 0
+        for n in plt.get_fignums():
+            f = plt.figure(n)
+            if id(f) in _saved or not f.get_axes() or k >= 6: continue
+            k += 1
+            f.savefig("figure-%d.png" % k, dpi=130, bbox_inches="tight")
     except Exception as e:
         print("figures not saved: %s" % e, file=sys.stderr)
 warnings.filterwarnings("ignore", message=".*non-interactive.*")

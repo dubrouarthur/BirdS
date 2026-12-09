@@ -350,6 +350,10 @@ def test_a_picture_the_code_saved_itself_is_not_doubled_and_errors_keep_their_li
     run_python({"code": "import matplotlib.pyplot as plt\nplt.plot([1, 2])\nplt.savefig('courbe.png')\n"}, ctx)
     assert ctx.files == ["bird_out/runner/courbe.png"]
     assert [i["name"] for i in ctx.step_info["widget"]["images"]] == ["courbe.png"]
+    # another picture written by the code (a QR code, a photo) does not hide a figure left open
+    run_python({"code": "from PIL import Image\nimport matplotlib.pyplot as plt\nImage.new('RGB', (4, 4)).save('qr.png')\n"
+                        "plt.bar(['a', 'b'], [1, 2])\nplt.show()\n"}, ctx)  # fmt: skip
+    assert sorted(i["name"] for i in ctx.step_info["widget"]["images"]) == ["figure-1.png", "qr.png"]
     out = run_python({"code": "x = 1\n\nraise ValueError('boum')\n"}, ctx)
     assert 'File ".bird_run.py", line 3' in out and "ValueError: boum" in out and "<string>" not in out
     assert ctx.step_info["widget"]["images"] == [] and ctx.step_info["widget"]["exit_code"] == 1

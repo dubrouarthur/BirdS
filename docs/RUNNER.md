@@ -121,7 +121,7 @@ Railway. Pour l'activer dans l'application : `BIRD_RUNNER_URL=https://bird-runne
 
 - Un programme Python est lancé comme programme principal, avec ses propres numéros de ligne dans une erreur.
 - Une figure matplotlib ou seaborn laissée ouverte (`plt.show()` sans `savefig`) est écrite en `figure-N.png`
-  (6 au plus), sauf si le programme a lui-même écrit une image. `seaborn`, `scikit-learn` et `statsmodels` sont
+  (6 au plus) ; une figure que le programme a enregistrée lui-même n'est pas doublée. `seaborn`, `scikit-learn` et `statsmodels` sont
   dans l'image.
 - Les images rapportées (PNG, JPEG, WebP, GIF ; 3 au plus, 400 ko chacune) s'affichent dans la fiche « Exécution »,
   sous la sortie, à partir des octets écrits par le runner ; elles restent aussi téléchargeables. Le SVG d'un
