@@ -1034,3 +1034,18 @@ In three steps:
 1. **We talk.** Your tasks, your documents, your constraints.
 2. **A pilot on your cases.** A few examples collected, Bird trains, then we compare on your real cases, before anything goes live.
 3. **Bird, where you want it.** Your own version of Bird, ready for your team, where you decided, set up with the Bird team.
+
+## Outils et alignement (9 décembre 2026) / Tools and alignment (9 December 2026)
+
+Le HTML fait foi (`empreinte.html#outils`, `en/footprint.html#outils`, `recherche.html#alignement`,
+`en/research.html#alignement`).
+
+- **Sobriété — « Plus d’outils, moins de calcul. »** Ce qui consomme, c’est le texte que le modèle génère : chaque
+  outil qui fait le travail (calcul exact, donnée à la source, fiche prête) laisse au modèle une phrase ou deux à
+  écrire. Chaque outil ajouté réduit l’empreinte d’une réponse ; quand une demande revient, elle devient un outil.
+  Aucun chiffre d’énergie tant qu’il n’est pas mesuré.
+- **Frugality — “More tools, less compute.”** Same text in English.
+- **Recherche — « L’alignement, par construction. »** Un assistant aligné fait ce que la personne demande, rien
+  d’autre, et le montre : les consignes viennent de la personne, aucune action sans accord, ce qui est affirmé se
+  vérifie, et chaque garde-fou est mesuré.
+- **Research — “Alignment, by construction.”** Same text in English.
