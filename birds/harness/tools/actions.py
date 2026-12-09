@@ -164,31 +164,56 @@ RUNNER_BACK_BYTES = 12_000_000  # in all
 _RUNNER_NAME = re.compile(r"[A-Za-z0-9À-ÿ_][A-Za-z0-9À-ÿ._ ()+,=@-]{0,119}")  # the runner's own rule for a file name
 
 
+def conversation_files(ctx) -> dict[str, Path]:
+    """{name on the remote computer: path here} of the conversation's files a run or a file job may work on: the
+    attachments, the documents Bird made in this run, the pictures sent with the message (their copies, under the
+    name the person gave them). Never the open canvas's files nor an earlier run's results."""
+    from birds.harness.office_media import USER_DIR
+    from birds.harness.tools.files import OUT_DIR, _near_files
+
+    root = ctx.workspace.resolve()
+    made = [root / rel for rel in ctx.files if RUNNER_DIR not in Path(rel).parts and (root / rel).is_file()]
+    out: dict[str, Path] = {}
+    for f in [*_near_files(root), *made]:
+        if "canvas" in f.relative_to(root).parts[:1] or (OUT_DIR in f.parts and f not in made):
+            continue
+        out.setdefault(f.name, f)
+    pictures = root / USER_DIR
+    if pictures.is_dir():
+        for f in sorted(p for p in pictures.iterdir() if p.is_file() and not p.name.startswith("."))[:RUNNER_SEND]:
+            plain = re.sub(r"^\d\d-", "", f.name)  # « 01-photo.jpg » (office_media.keep_user_images) → « photo.jpg »
+            out.setdefault(plain if plain not in out else f.name, f)
+    return out
+
+
+_SIDECAR = re.compile(r"\.(?:jpe?g|png|webp|heic|gif|bmp|tiff?)\.txt$", re.I)  # what Bird read in a picture: not a file
+
+
+def job_files(ctx) -> list[str]:
+    """The names a file job may be given (filejobs.check): the conversation's files the runner can take."""
+    return [n for n, f in conversation_files(ctx).items()
+            if _RUNNER_NAME.fullmatch(n) and not _SIDECAR.search(n) and f.stat().st_size <= runner.MAX_TRANSFER]
+
+
 def _runner_send(cfg, ctx, session: str) -> dict[str, int]:
     """The conversation's files (attachments, the documents Bird made) put in the run's folder on the remote
     computer, once per run: {name: bytes}. A file the runner cannot take is left out and named in the result."""
     sent = getattr(ctx, "_runner_sent", None)
     if sent is not None:
         return sent
-    from birds.harness.tools.files import OUT_DIR, _near_files
-
     sent, skipped = {}, []
-    root = ctx.workspace.resolve()
-    made = [root / rel for rel in ctx.files if RUNNER_DIR not in Path(rel).parts and (root / rel).is_file()]
-    for f in [*_near_files(root), *made]:
-        if len(sent) >= RUNNER_SEND or f.name in sent:
-            continue
-        if "canvas" in f.relative_to(root).parts[:1] or (OUT_DIR in f.parts and f not in made):
-            continue
-        if not _RUNNER_NAME.fullmatch(f.name) or f.stat().st_size > runner.MAX_TRANSFER:
-            skipped.append(f.name)
+    for name, f in conversation_files(ctx).items():
+        if len(sent) >= RUNNER_SEND:
+            break
+        if not _RUNNER_NAME.fullmatch(name) or f.stat().st_size > runner.MAX_TRANSFER:
+            skipped.append(name)
             continue
         try:
-            runner.put_file(cfg, session, f.name, f.read_bytes())
+            runner.put_file(cfg, session, name, f.read_bytes())
         except runner.RunnerError:
-            skipped.append(f.name)
+            skipped.append(name)
             continue
-        sent[f.name] = f.stat().st_size
+        sent[name] = f.stat().st_size
     ctx._runner_sent, ctx._runner_skipped = sent, skipped
     return sent
 
@@ -221,43 +246,84 @@ def _runner_back(cfg, ctx, session: str, listing: list) -> list[str]:
 
 
 TERMINAL_IMAGES = 3  # pictures of a run shown in its card (a figure drawn with matplotlib or seaborn, a converted page)
-TERMINAL_IMAGE_BYTES = 400_000  # each; a larger one stays a download
+# bytes of those pictures in all, as the card carries them: the card travels with the answer and is kept in the
+# conversation (birds/web/widgets.MAX_TERMINAL_BYTES). A larger picture is shown as a smaller preview made from the
+# runner's own bytes; the file itself is the download.
+TERMINAL_IMAGE_BYTES = 27_000
 _IMAGE_MIME = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp",
                ".gif": "image/gif"}  # fmt: skip
+_PREVIEWS = ((640, 72), (480, 68), (360, 62), (240, 55), (160, 50))  # (longest side in px, JPEG quality), tried in order
+
+
+def _preview(path: Path, budget: int) -> bytes | None:
+    """A JPEG preview of ``path`` that fits ``budget`` bytes, or None (Pillow missing, not a picture it can open)."""
+    try:
+        import io
+
+        from PIL import Image
+
+        with Image.open(path) as im:
+            im.load()
+            if im.mode in ("RGBA", "LA", "P"):
+                rgba = im.convert("RGBA")
+                flat = Image.new("RGB", rgba.size, "white")
+                flat.paste(rgba, mask=rgba.split()[-1])
+            else:
+                flat = im.convert("RGB")
+        for side, quality in _PREVIEWS:
+            small = flat.copy()
+            small.thumbnail((side, side))
+            buf = io.BytesIO()
+            small.save(buf, "JPEG", quality=quality, optimize=True)
+            if buf.tell() <= budget:
+                return buf.getvalue()
+    except Exception:  # noqa: BLE001 - a file a program wrote: any failure to open it means « no preview »
+        return None
+    return None
 
 
 def _runner_images(ctx, back: list[str]) -> list[dict]:
-    """The pictures among the files a run brought back, for the « Exécution » card to show under the output:
-    the bytes the runner wrote, as they are. SVG is left out (a program's SVG is not shown as a picture)."""
+    """The pictures among the files a run brought back, for the « Exécution » card to show under the output: the
+    bytes the runner wrote when they are small, else a preview made from them (``preview``: True). SVG is left out
+    (a program's SVG is not shown as a picture)."""
     import base64
 
     from birds.harness.tools.files import OUT_DIR
 
     out_dir = ctx.workspace.resolve() / OUT_DIR / RUNNER_DIR
+    paths = [out_dir / n for n in back if _IMAGE_MIME.get(Path(n).suffix.lower()) and (out_dir / n).is_file()]
+    paths = paths[:TERMINAL_IMAGES]
     images = []
-    for name in back:
-        mime = _IMAGE_MIME.get(Path(name).suffix.lower())
-        path = out_dir / name
-        if not mime or len(images) >= TERMINAL_IMAGES or not path.is_file():
-            continue
-        if path.stat().st_size > TERMINAL_IMAGE_BYTES:
-            continue
-        images.append({"name": name, "mime": mime, "data": base64.b64encode(path.read_bytes()).decode("ascii")})
+    for path in paths:
+        budget = TERMINAL_IMAGE_BYTES // len(paths)
+        mime, data, preview = _IMAGE_MIME[path.suffix.lower()], None, False
+        if path.stat().st_size <= budget:
+            data = path.read_bytes()
+        elif (small := _preview(path, budget)) is not None:
+            mime, data, preview = "image/jpeg", small, True
+        if data is None:
+            continue  # it stays a download
+        image = {"name": path.name, "mime": mime, "data": base64.b64encode(data).decode("ascii")}
+        if preview:
+            image["preview"] = True
+        images.append(image)
     return images
 
 
-def runner_run(ctx, code: str, title: str = "") -> tuple[dict, list[str], str]:
+def runner_run(ctx, code: str, title: str = "", timeout: float = 0.0) -> tuple[dict, list[str], str]:
     """Run ``code`` on Bird Runner with the conversation's files at hand: (the runner's result, the files brought
-    back as downloads, the text for the model). Leaves the « Exécution » card in the step's info."""
+    back as downloads, the text for the model). Leaves the « Exécution » card in the step's info. ``timeout``: a
+    vetted job's own limit (a LibreOffice conversion), never below the deployment's."""
     cfg = ctx.config
     session = runner.session_of(cfg, ctx)
+    wall = max(float(cfg.python_wall_s), float(timeout or 0.0))
     try:
         sent = _runner_send(cfg, ctx, session)
-        got = runner.execute(cfg, code, timeout=cfg.python_wall_s, session=session)
+        got = runner.execute(cfg, code, timeout=wall, session=session)
     except runner.RunnerError as e:
         raise ToolError(str(e)) from None
     if got.get("timed_out"):
-        raise ToolError(f"the code ran longer than {cfg.python_wall_s:g} s and was stopped")
+        raise ToolError(f"the code ran longer than {wall:g} s and was stopped")
     out = str(got.get("stdout") or "")[-4000:]
     if got.get("exit_code"):
         out += f"\n[exit code {got['exit_code']}]\n" + str(got.get("stderr") or "")[-1500:]
@@ -291,24 +357,36 @@ def run_file_job(ctx, job: str, params: dict | None = None, lang: str = "fr") ->
     """A vetted file job (birds/harness/filejobs.py) on Bird Runner, on the conversation's files: the text for the
     model. The harness wrote the program; the model only chose the job."""
     from birds.harness import filejobs
-    from birds.harness.tools.files import _near_files
 
     cfg = ctx.config
     if not runner.configured(cfg):
         raise ToolError("file jobs need Bird's remote computer, which is not configured on this deployment")
-    root = ctx.workspace.resolve()
-    names = [f.name for f in _near_files(root) if "canvas" not in f.relative_to(root).parts[:1]
-             and _RUNNER_NAME.fullmatch(f.name)]  # fmt: skip
+    names = job_files(ctx)
     try:
         j, _, _ = filejobs.check(job, names, params)
         code = filejobs.program(job, names, params)
     except filejobs.JobError as e:
         raise ToolError(str(e)) from None
-    got, back, text = runner_run(ctx, code, title=j.en if lang == "en" else j.fr)
+    got, back, text = runner_run(ctx, code, title=j.en if lang == "en" else j.fr, timeout=j.timeout)
     if got.get("exit_code"):
         err = (str(got.get("stderr") or "").strip().splitlines() or ["the job failed"])[-1]
         raise ToolError(f"{j.name} failed: {err[:200]}")
     return text
+
+
+FILE_JOB_PARAMS = ("format", "dpi", "pages", "max_side", "quality")
+
+
+def file_job(args: dict, ctx) -> str:
+    """The ``file_job`` tool: one vetted job on the files of the conversation. The result tells the model what was
+    made and that the person already has it (download cards, pictures in the « Exécution » card): one or two
+    sentences are the answer, nothing is read again."""
+    lang = "en" if getattr(ctx, "lang", "fr") == "en" else "fr"
+    params = {k: args[k] for k in FILE_JOB_PARAMS if args.get(k) not in (None, "")}
+    text = run_file_job(ctx, str(args.get("job") or ""), params, lang)
+    return (text + "\nThe job is done: the files above are already under your answer. Answer in one or two sentences in "
+            + ("English" if lang == "en" else "French") + " saying what was made (how many files or pages, the "
+            "format); do not call read_file, do not list paths, do not describe the steps.")
 
 
 def run_python(args: dict, ctx) -> str:

@@ -2348,6 +2348,10 @@ if __name__ == "__main__":
         # every ask a module fills (weather, routes, maps, clocks, pictures) and small talk: an over-ask is dropped
         ("ask_user_cross", [], [q for q, _ in WEATHER_YES] + [q for q, _ in bench_route.ROUTE_YES] + list(MAP_YES)
          + [q for q, _ in CLOCK_YES] + [q for q, _ in IMAGES_YES] + list(SMALL_TALK_YES), bench_clarify.overasked),
+        # file jobs on Bird's remote computer (scripts/bench_filejob.py, docs/RUNNER.md): a conversion, a merge, pages
+        # to keep start the right vetted job; a how-to, a task on the document's content, the chat's own text and
+        # every ask of the other families never do, even with every kind of file at hand. One block, imported here.
+        *__import__("bench_filejob").families(about_cross_no() + list(CHART_YES) + list(CHART_NO) + list(MAP_NO)),
     ):
         ok, n = bench(*args)
         total[0] += ok

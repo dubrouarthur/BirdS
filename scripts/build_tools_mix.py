@@ -2644,6 +2644,15 @@ def build(n: int = 6000, seed: int = 0, heldout_share: float = 0.12) -> dict:
         st[split]["records"] += len(dr[split])
         st[split]["fr"] += sum(r["lang"] == "fr" for r in dr[split])
     st["held_out_templates"] = sorted(set(st["held_out_templates"]) | set(dr["held"]))
+    fj = __import__("file_job_data").records(sys.modules[__name__], seed)  # file jobs of Bird's remote computer (09/12/2026)
+    for split in ("train", "eval"):
+        out[split] += fj[split]
+        st[split]["file_job"] = len(fj[split])
+        st[split]["records"] += len(fj[split])
+        st[split]["router"] += sum(r["task"] == "router" for r in fj[split])
+        st[split]["tool_call_extra"] += sum(r["task"] == "tool_call_extra" for r in fj[split])
+        st[split]["fr"] += sum(r["lang"] == "fr" for r in fj[split])
+    st["held_out_templates"] = sorted(set(st["held_out_templates"]) | set(fj["held"]))
     out["stats"] = st
     return out
 

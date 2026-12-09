@@ -19,7 +19,10 @@ from dataclasses import dataclass, field
 
 IMAGES = (".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".tif", ".tiff")
 TABLES = (".csv", ".tsv", ".xlsx", ".json")
+OFFICE = (".docx", ".doc", ".odt", ".rtf", ".pptx", ".ppt", ".odp", ".xlsx", ".xls", ".ods", ".md", ".html", ".htm",
+          ".txt")  # fmt: skip
 MAX_PAGES = 60  # pages of a PDF turned into pictures in one job
+MAX_OCR_PAGES = 20  # pages of a scanned PDF read in one job (a few seconds each)
 MAX_INPUTS = 8
 
 
@@ -41,6 +44,7 @@ class Job:
     min_files: int = 1
     max_files: int = 1
     params: dict = field(default_factory=dict)
+    timeout: float = 0.0  # seconds the job may run; 0: the deployment's ordinary limit (Config.python_wall_s)
 
 
 JOBS = {j.name: j for j in (
@@ -55,6 +59,12 @@ JOBS = {j.name: j for j in (
     Job("convert_table", "Conversion de tableau", "Table conversion", TABLES,
         params={"format": Param("enum", "xlsx", ("xlsx", "csv", "json"))}),
     Job("zip_files", "Archive ZIP", "ZIP archive", (), max_files=MAX_INPUTS),
+    # LibreOffice, Ghostscript and Tesseract are programs of the remote computer (deploy/runner/Dockerfile): a job
+    # says so in one line when its program is missing; none of them needs the network
+    Job("office_to_pdf", "Document en PDF", "Document to PDF", OFFICE, max_files=MAX_INPUTS, timeout=55.0),
+    Job("compress_pdf", "PDF allégé", "Smaller PDF", (".pdf",),
+        params={"quality": Param("enum", "ebook", ("screen", "ebook", "printer"))}, timeout=45.0),
+    Job("ocr_pdf_or_image", "Texte reconnu (OCR)", "Recognised text (OCR)", (".pdf", *IMAGES), timeout=55.0),
 )}  # fmt: skip
 
 _RANGES = re.compile(r"\s*\d{1,4}(?:\s*-\s*\d{1,4})?(?:\s*,\s*\d{1,4}(?:\s*-\s*\d{1,4})?){0,19}\s*")
@@ -245,6 +255,108 @@ with zipfile.ZipFile(name, "w", zipfile.ZIP_DEFLATED) as z:
 print(f"{len(FILES)} files")
 done(name)
 ''',
+    # one LibreOffice per file, its profile in a hidden folder of the working folder (HOME is the working folder:
+    # nothing is written elsewhere), removed at the end. Markdown goes through pandoc when it is there.
+    "office_to_pdf": '''
+import shutil, subprocess
+exe = shutil.which("soffice") or shutil.which("libreoffice")
+if not exe:
+    sys.exit("LibreOffice is not installed on this computer")
+here = os.getcwd()
+env = dict(os.environ, HOME=here)
+profile = "-env:UserInstallation=file://" + os.path.join(here, ".bird-lo")
+def last(r, default):
+    return (r.stderr.strip().splitlines() or [default])[-1][:160]
+out = []
+try:
+    for f in FILES:
+        src, kind = f, os.path.splitext(f)[1].lower()
+        if kind == ".md" and shutil.which("pandoc"):
+            src = ".bird-md.html"
+            r = subprocess.run(["pandoc", "-f", "markdown", "-t", "html", "-s", "--metadata", "title=" + stem(f),
+                                "-o", src, os.path.abspath(f)], env=env, capture_output=True, text=True)
+            if r.returncode:
+                sys.exit(f"could not read {f}: {last(r, 'pandoc failed')}")
+        cmd = [exe, "--headless", "--norestore", "--nolockcheck", profile]
+        if kind in (".txt", ".md") and src == f:
+            cmd.append("--infilter=Text (encoded):UTF8,LF,,,")
+        made = os.path.splitext(os.path.basename(src))[0] + ".pdf"
+        r = subprocess.run([*cmd, "--convert-to", "pdf", "--outdir", here, os.path.abspath(src)], env=env,
+                           capture_output=True, text=True)
+        if r.returncode or not os.path.isfile(made):
+            sys.exit(f"could not convert {f}: {last(r, 'no PDF was written')}")
+        name = f"{stem(f)}.pdf"
+        if made != name:
+            os.replace(made, name)
+        print(f"{f}: {os.path.getsize(name) // 1024 or 1} kB")
+        out.append(name)
+finally:
+    shutil.rmtree(".bird-lo", ignore_errors=True)
+    if os.path.exists(".bird-md.html"):
+        os.remove(".bird-md.html")
+done(*out)
+''',
+    "compress_pdf": '''
+import shutil, subprocess
+exe = shutil.which("gs")
+if not exe:
+    sys.exit("Ghostscript is not installed on this computer")
+src = FILES[0]
+name = f"{stem(src)}-leger.pdf"
+r = subprocess.run([exe, "-sDEVICE=pdfwrite", "-dCompatibilityLevel=1.5", "-dPDFSETTINGS=/" + P["quality"],
+                    "-dNOPAUSE", "-dQUIET", "-dBATCH", "-dSAFER", "-sOutputFile=" + name, os.path.abspath(src)],
+                   capture_output=True, text=True)
+if r.returncode or not os.path.isfile(name):
+    sys.exit(f"could not compress {src}: {(r.stderr.strip().splitlines() or ['no PDF was written'])[-1][:160]}")
+before, after = os.path.getsize(src), os.path.getsize(name)
+if after >= before:
+    os.remove(name)
+    sys.exit(f"the PDF is already compact ({before // 1024} kB): no smaller version at quality {P['quality']}")
+print(f"{before // 1024} kB -> {after // 1024} kB ({100 - after * 100 // before} % smaller)")
+done(name)
+''',
+    "ocr_pdf_or_image": '''
+import shutil, subprocess
+exe = shutil.which("tesseract")
+if not exe:
+    sys.exit("Tesseract is not installed on this computer")
+have = subprocess.run([exe, "--list-langs"], capture_output=True, text=True).stdout.split()
+langs = "+".join(l for l in ("fra", "eng") if l in have)
+if not langs:
+    sys.exit("Tesseract has neither French nor English here")
+src = FILES[0]
+pages = []
+if src.lower().endswith(".pdf"):
+    import pypdfium2 as pdfium
+    pdf = pdfium.PdfDocument(src)
+    if len(pdf) > {max_ocr}:
+        sys.exit(f"the PDF has {{len(pdf)}} pages; at most {max_ocr} are read at once")
+    for i in range(len(pdf)):
+        page = f".bird-ocr-{{i + 1}}.png"
+        pdf[i].render(scale=200 / 72).to_pil().convert("L").save(page)
+        pages.append(page)
+else:
+    pages.append(src)
+texts = []
+try:
+    for page in pages:
+        r = subprocess.run([exe, os.path.abspath(page), "stdout", "-l", langs], capture_output=True, text=True)
+        if r.returncode:
+            sys.exit(f"could not read {{src}}: {{(r.stderr.strip().splitlines() or ['tesseract failed'])[-1][:160]}}")
+        texts.append(r.stdout.strip())
+finally:
+    for page in pages:
+        if page.startswith(".bird-ocr-"):
+            os.remove(page)
+text = (chr(10) * 2).join(t for t in texts if t)
+if not text:
+    sys.exit("no text was recognised in this file")
+name = f"{{stem(src)}}-texte.txt"
+with open(name, "w", encoding="utf-8") as fh:
+    fh.write(text + chr(10))
+print(f"{{len(pages)}} pages, {{len(text.split())}} words")
+done(name)
+''',
 }
 
 
@@ -255,6 +367,8 @@ def program(job: str, files: list[str], params: dict | None = None) -> str:
     body = _BODY[j.name]
     if j.name == "pdf_to_images":
         body = body.format(max_pages=MAX_PAGES)
+    elif j.name == "ocr_pdf_or_image":
+        body = body.format(max_ocr=MAX_OCR_PAGES)
     return _HEAD.format(args=args) + body
 
 

@@ -112,3 +112,119 @@ def test_without_the_remote_computer_no_job(tmp_path):
     pdf(tmp_path / "a.pdf")
     with pytest.raises(ToolError, match="not configured"):
         run_file_job(Context(config=Config(workspace=tmp_path, audit_file=None), http=None), "pdf_to_images")
+
+
+# ---- office_to_pdf, compress_pdf, ocr_pdf_or_image: programs of the remote computer (deploy/runner/Dockerfile); each
+# test runs where its program is installed and is skipped elsewhere
+
+
+@pytest.mark.parametrize("job,files,params,why", [
+    ("office_to_pdf", ["a.pdf"], {}, "needs 1 file"),
+    ("compress_pdf", ["a.pdf"], {"quality": "prepress; rm -rf"}, "quality must be one of"),
+    ("compress_pdf", ["a.docx"], {}, "needs 1 file"),
+    ("ocr_pdf_or_image", ["a.docx"], {}, "needs 1 file"),
+])  # fmt: skip
+def test_the_new_jobs_are_checked_too(job, files, params, why):
+    with pytest.raises(filejobs.JobError, match=why):
+        filejobs.check(job, files, params)
+
+
+def test_every_job_is_one_valid_program_with_its_arguments_as_data():
+    name = 'x"; import os; os.system("id"); ".docx'
+    for job, j in filejobs.JOBS.items():
+        files = [name.replace(".docx", (j.inputs or (".bin",))[0])] * max(j.min_files, 1)
+        code = filejobs.program(job, files, {"pages": "1"} if "pages" in j.params else {})
+        compile(code, job, "exec")
+        assert code.count("os.system") == len(files)  # only inside the one JSON literal
+        args = code.split("ARGS = json.loads(", 1)[1].split(")\n", 1)[0]
+        assert json.loads(eval(args))["files"] == files  # noqa: S307 - a string literal the test itself built
+
+
+def test_pictures_sent_with_the_message_are_files_of_the_conversation(tmp_path):
+    from PIL import Image
+
+    from birds.harness.config import Config
+    from birds.harness.tools.actions import job_files
+
+    (tmp_path / ".bird_images").mkdir()
+    Image.new("RGB", (40, 30), "red").save(tmp_path / ".bird_images" / "01-photo.jpg")
+    (tmp_path / "photo.jpg.txt").write_text("ce que Bird a lu dans l'image", encoding="utf-8")
+    (tmp_path / "note.md").write_text("# Titre", encoding="utf-8")
+    ctx = Context(config=Config(workspace=tmp_path, audit_file=None), http=None)
+    assert sorted(job_files(ctx)) == ["note.md", "photo.jpg"]  # the picture under its own name, never the sidecar
+
+
+def test_office_to_pdf(service, tmp_path):  # noqa: F811
+    import shutil
+
+    if not (shutil.which("soffice") or shutil.which("libreoffice")):
+        pytest.skip("LibreOffice is not installed here")
+    from docx import Document
+    from pypdf import PdfReader
+
+    url, _ = service
+    doc = Document()
+    doc.add_heading("Compte rendu", 1)
+    doc.add_paragraph("Décision : le budget est validé à l'unanimité.")
+    doc.save(tmp_path / "compte rendu.docx")
+    (tmp_path / "note.txt").write_text("Été à Besançon : relevé des dépenses.\n", encoding="utf-8")
+    ctx = ctx_for(url, tmp_path, "job-office")
+    out = run_file_job(ctx, "office_to_pdf")
+    assert "download cards: compte rendu.pdf, note.pdf" in out
+    assert ctx.files == ["bird_out/runner/compte rendu.pdf", "bird_out/runner/note.pdf"]
+    assert "budget est validé" in PdfReader(tmp_path / "bird_out/runner/compte rendu.pdf").pages[0].extract_text()
+    assert "Besançon" in PdfReader(tmp_path / "bird_out/runner/note.pdf").pages[0].extract_text()
+    card = ctx.step_info["widget"]
+    assert card["job"] == "Document en PDF" and ".bird-lo" not in " ".join(card["files"])
+
+
+def test_compress_pdf(service, tmp_path):  # noqa: F811
+    import shutil
+
+    if not shutil.which("gs"):
+        pytest.skip("Ghostscript is not installed here")
+    import random
+
+    from PIL import Image
+
+    url, _ = service
+    rnd = random.Random(7)
+    im = Image.new("RGB", (1400, 1000))
+    im.putdata([(rnd.randrange(256), rnd.randrange(256), rnd.randrange(256)) for _ in range(1400 * 1000)])
+    im.save(tmp_path / "photo.pdf", "PDF", resolution=300)
+    ctx = ctx_for(url, tmp_path, "job-gs")
+    out = run_file_job(ctx, "compress_pdf", {"quality": "screen"})
+    assert "% smaller" in out and ctx.files == ["bird_out/runner/photo-leger.pdf"]
+    assert (tmp_path / "bird_out/runner/photo-leger.pdf").stat().st_size < (tmp_path / "photo.pdf").stat().st_size
+
+
+def test_ocr(service, tmp_path):  # noqa: F811
+    import shutil
+
+    if not shutil.which("tesseract"):
+        pytest.skip("Tesseract is not installed here")
+    from PIL import Image, ImageDraw, ImageFont
+
+    url, _ = service
+    im = Image.new("RGB", (1200, 300), "white")
+    try:
+        font = ImageFont.truetype("DejaVuSans.ttf", 64)
+    except OSError:
+        pytest.skip("no font to draw the test page")
+    ImageDraw.Draw(im).text((40, 100), "Facture 2026 Bird", fill="black", font=font)
+    im.save(tmp_path / "scan.png")
+    ctx = ctx_for(url, tmp_path, "job-ocr")
+    run_file_job(ctx, "ocr_pdf_or_image")
+    assert ctx.files == ["bird_out/runner/scan-texte.txt"]
+    assert "Facture 2026" in (tmp_path / "bird_out/runner/scan-texte.txt").read_text(encoding="utf-8")
+
+
+def test_a_missing_program_is_said_in_one_line(service, tmp_path):  # noqa: F811
+    import shutil
+
+    if shutil.which("gs"):
+        pytest.skip("Ghostscript is installed here")
+    url, _ = service
+    pdf(tmp_path / "a.pdf")
+    with pytest.raises(ToolError, match="compress_pdf failed: Ghostscript is not installed"):
+        run_file_job(ctx_for(url, tmp_path, "job-nogs"), "compress_pdf")

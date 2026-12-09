@@ -2182,3 +2182,29 @@ modifiable) ; la devise reste celle de la personne ; les fiches santé citent le
 d'estimations pour l'adulte. Les champs de la fiche sont recalculés par le harnais (`POST /api/calc`, même garde que
 le chat, aucun modèle appelé). Mesure : banc des déclenchements 20 724/20 724 (20 698 avant ce lot), 43 tests
 (`tests/test_daily.py`). Reste à mesurer avec le modèle réel : la phrase d'accompagnement.
+
+## 31. Tâches de fichiers : `file_job` (09/12/2026)
+
+« Convertis ce PDF en JPG » avec un PDF joint : Bird lisait le fichier puis disait ne pas savoir convertir. Les
+programmes testés de l'ordinateur distant (`birds/harness/filejobs.py`, `docs/RUNNER.md` § Tâches de fichiers dans le
+chat) sont maintenant un outil du harnais et un module du catalogue.
+
+- **Outil** `file_job` (`birds/filejob_schemas.py`, `tools/actions.py`) : `job` (dix tâches) et, selon la tâche,
+  `format`, `dpi`, `pages`, `max_side`, `quality`. Outil « extra » : le bloc d'outils appris reste identique sur un
+  tour ordinaire. Il agit sur l'extérieur (`SIDE_EFFECT_TOOLS`, `EXTERNAL_TOOLS`).
+- **Offert seulement** si Bird Runner est configuré et qu'un fichier utilisable est présent (`Agent._job_files`,
+  recalculé à chaque tour ; `router.available_names` suit la même règle).
+- **Module** `file_job` du catalogue, de type « prérempli » : le harnais lance la tâche avant la première génération
+  (étape marquée `auto`), le modèle répond en une ou deux phrases à partir du résultat. Sur une demande de tâche
+  seule, `read_file` et les outils web sont retirés du tour et le plan de tâche ne réclame plus de lecture ; avec un
+  travail sur le contenu dans la même phrase, rien n'est lancé d'avance et `read_file` reste.
+- **Le modèle décide** : `intents.file_job` est un indice et un filet de secours (mode hybride : l'indice est passé
+  au routeur en tête de la décision des règles, `router.file_job_base`). Validation de la sortie du routeur :
+  schéma, `intents.file_job_ground` (les pages, la résolution et la taille doivent venir des mots de la personne),
+  `intents.file_job_veto` (question de méthode, contenu, texte du chat).
+- **Fiche et fichiers** : la fiche « Exécution » vient du résultat du runner ; ses images sont des aperçus bornés
+  (27 ko en tout), la fiche est plafonnée à 46 ko et perd ses aperçus plutôt que de disparaître
+  (`birds/web/widgets.py`). Les fichiers produits arrivent dans les téléchargements de la réponse.
+
+Mesure : banc des déclenchements 22 128/22 128 (20 724/20 724 avant ce lot). Reste à mesurer avec le modèle réel :
+le choix du module sans l'indice, les arguments et la phrase de réponse (`scripts/router_eval.py --file-job`).

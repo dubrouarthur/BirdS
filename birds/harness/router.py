@@ -304,6 +304,10 @@ def ground(call: Call, text: str, context: str, lang: str = "fr") -> str:
 
     if call.tool in recall_intents.NAMES:
         return recall_intents.ground(call.tool, a, text, context)
+    if call.tool == "file_job":
+        from birds.harness import intents
+
+        return intents.file_job_ground(a, text)
     if call.tool == "compile_table":
         # « fais pour tous les episodes »: the subject comes from the conversation (the previous request, the
         # server's search memo, both in ``context``), never from the model's own knowledge (owner report 04/12/2026)
@@ -440,6 +444,8 @@ def veto_reason(call: Call, text: str, *, attached: bool = False, lang: str = "f
 
     if call.tool in recall_intents.NAMES:
         return recall_intents.veto_reason(call.tool, t)
+    if call.tool == "file_job":
+        return intents.file_job_veto(t)  # a how-to, the chat's own text, a task on the content alone
     if call.tool == "get_weather":
         bad = intents._WX_NEVER.search(t) or intents._WX_FALSE_ASK.search(t)
         fires = (w := intents.weather(t)) is not None and w.args
@@ -1211,7 +1217,8 @@ _EDIT_VERB = re.compile(
 # modules that answer on their own and never write into the open deliverable
 _NOT_CONTENT = frozenset({"get_weather", "event", "clock", "find_places", "convert_currency", "find_company",
                           "route_travel", "get_brief", "about_bird", "work_calendar", "water_quality",
-                          "energy_now", "find_demarche", "find_recipe", "air_quality", "natural_risks"})  # fmt: skip
+                          "energy_now", "find_demarche", "find_recipe", "air_quality", "natural_risks",
+                          "file_job"})  # fmt: skip
 
 
 def canvas_not_edit(d: Decision, base: Decision, text: str) -> str:
@@ -1390,7 +1397,7 @@ def plan_turn(agent, req: str, history, *, attached: bool, lang: str, deadline: 
         names = available_names(cfg, agent)
         d = decide(llm, agent.tok, req, history=history, attached=attached, lang=lang, mode=mode, structured=kind,
                    budget=max(1.5, min(budget, left)), names=names, cache_salt=cfg.cache_salt, artifact=artifact,
-                   canvas_hint=canvas_hint)  # fmt: skip
+                   canvas_hint=canvas_hint, base=file_job_base(agent, req, history, attached, lang, names))  # fmt: skip
     except Exception as e:  # routing must never break a turn
         log.warning(json.dumps({"event": "router_error", "error": type(e).__name__}))
         return Plan(None)
@@ -1429,7 +1436,25 @@ def available_names(cfg, agent=None) -> set[str]:
         names.add("data_analysis")
     if agent is not None and getattr(agent, "_recall", None) is not None:
         names |= set(catalog.RECALL_MODULES)  # the person's own recall, bound for this turn (recall_intents.py)
+    if agent is not None and getattr(agent, "_job_names", None) and "file_job" in allowed:
+        names.add("file_job")  # Bird Runner is configured and the conversation holds a file (Agent._allowed)
     return names
+
+
+def file_job_base(agent, text: str, history, attached: bool, lang: str, names: set[str]) -> Decision | None:
+    """The parsers' decision with the file-job hint in front, on a turn that offers ``file_job``; None otherwise
+    (``decide`` then computes the ordinary one). The hint reads the names of the files at hand: a job they cannot
+    feed is never hinted (intents.file_job)."""
+    if "file_job" not in names:
+        return None
+    from birds.harness import intents
+
+    hit = intents.file_job(text, lang, getattr(agent, "_job_names", None) or [])
+    if hit is None or not hit.args:
+        return None
+    base = regex_decision(text, history=history, attached=attached, lang=lang)
+    base.modules = [Call("file_job", dict(hit.args)), *(c for c in base.modules if c.tool != "office")][: catalog.MAX_MODULES]
+    return base
 
 
 # ---------------------------------------------------------------- the conversation's subject (owner report 04/12/2026)

@@ -531,6 +531,41 @@ MODULES += (
     ),
 )  # fmt: skip
 
+# ---- file jobs on Bird's remote computer (birds/harness/filejobs.py, docs/RUNNER.md): vetted programs on the files
+# of the conversation. Described here, offered only when Bird Runner is configured AND a file is at hand
+# (router.available_names): an ordinary turn's catalogue is unchanged. The job names and choices are those of
+# birds/filejob_schemas.py (tests/test_file_job.py checks them against filejobs.JOBS).
+from birds.filejob_schemas import FORMATS as _FJ_FORMATS  # noqa: E402
+from birds.filejob_schemas import JOB_NAMES as _FJ_JOBS  # noqa: E402
+from birds.filejob_schemas import QUALITIES as _FJ_QUALITIES  # noqa: E402
+
+MODULES += (
+    Module(
+        "file_job", PREFILL, "files",
+        "convertir, fusionner, découper, alléger ou zipper les fichiers joints (jamais les lire, résumer, traduire)",
+        "convert, merge, split, shrink or zip the attached files (never read, summarise or translate them)",
+        {"job": Arg("enum", True, choices=tuple(_FJ_JOBS), fr="tâche", en="job"),
+         "format": Arg("enum", choices=tuple(_FJ_FORMATS), fr="format de sortie", en="output format", soft=True),
+         "pages": Arg("str", fr="pages à garder (2-4)", en="pages to keep (2-4)", soft=True),
+         "dpi": Arg("num", fr="résolution", en="resolution", soft=True),
+         "max_side": Arg("num", fr="plus grand côté en px", en="longest side in px", soft=True),
+         "quality": Arg("enum", choices=tuple(_FJ_QUALITIES), fr="qualité", en="quality", soft=True)},
+        (("convertis ce PDF en JPG", {"job": "pdf_to_images", "format": "jpg"}),
+         ("fusionne ces deux PDF", {"job": "merge_pdf"}),
+         ("extrais les pages 2 à 4", {"job": "split_pdf", "pages": "2-4"}),
+         ("convertis ce CSV en Excel", {"job": "convert_table", "format": "xlsx"}),
+         ("mets ces images dans un PDF", {"job": "images_to_pdf"}),
+         ("réduis cette photo à 800 px en WebP", {"job": "convert_image", "format": "webp", "max_side": 800}),
+         ("fais un zip de ces fichiers", {"job": "zip_files"}),
+         ("convertis ce document Word en PDF", {"job": "office_to_pdf"}),
+         ("compresse ce PDF au maximum", {"job": "compress_pdf", "quality": "screen"}),
+         ("turn this PDF into PNG images", {"job": "pdf_to_images", "format": "png"}),
+         ("merge these PDFs", {"job": "merge_pdf"}),
+         ("convert this spreadsheet to CSV", {"job": "convert_table", "format": "csv"})),
+        available=False,
+    ),
+)  # fmt: skip
+
 BY_NAME = {m.name: m for m in MODULES}
 
 # research before writing (birds/harness/grounding.py): the tools a deck or a document's research may call, by the

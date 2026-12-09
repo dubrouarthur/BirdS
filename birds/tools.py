@@ -270,6 +270,10 @@ EXTRA_TOOLS += OPENDATA_SCHEMAS
 from birds.recall_schemas import RECALL_SCHEMAS  # noqa: E402
 
 EXTRA_TOOLS += RECALL_SCHEMAS
+# --- file jobs on Bird's remote computer (birds/filejob_schemas.py): offered only with Bird Runner and a file at hand
+from birds.filejob_schemas import FILEJOB_SCHEMAS  # noqa: E402
+
+EXTRA_TOOLS += FILEJOB_SCHEMAS
 EXTRA_TOOL_NAMES = [t["function"]["name"] for t in EXTRA_TOOLS]
 PRODUCT_TOOLS = BIRD_TOOLS + EXTRA_TOOLS
 PRODUCT_TOOL_NAMES = [t["function"]["name"] for t in PRODUCT_TOOLS]
