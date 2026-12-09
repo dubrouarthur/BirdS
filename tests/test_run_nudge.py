@@ -28,3 +28,17 @@ def test_only_a_result_asked_with_python_is_sent_back(user, expected):
 def test_an_answer_without_a_program_is_left_alone():
     assert not t.code_not_run("Le QR code est prêt, il est sous cette réponse.", "génère en Python un QR code")
     assert "run_python" in t.RUN_IT_NUDGE
+
+
+@pytest.mark.parametrize("prefill,card,office,chart,user,held", [
+    ("get_weather", False, False, False, "météo à Lyon demain", True),
+    ("", True, False, False, "mensualité d'un prêt de 200 000 € sur 20 ans à 3,5 %", True),
+    ("", False, True, False, "fais un document sur le télétravail", True),
+    ("", False, False, True, "mets ces chiffres en graphique : 12, 15, 9", True),
+    ("file_job", False, False, False, "convertis ce PDF en JPG", False),
+    ("", False, False, False, "simule 10 000 lancers de dés", False),
+    ("", False, False, True, "trace avec seaborn la distribution : 12, 15, 9", False),  # the person asked for Python
+    ("", True, False, False, "calcule en Python la mensualité d'un prêt", False),
+])  # fmt: skip
+def test_the_computer_stays_out_of_a_turn_another_tool_answers(prefill, card, office, chart, user, held):
+    assert t.native_first(prefill, card, office, chart, user) is held

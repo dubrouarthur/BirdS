@@ -852,6 +852,15 @@ RUN_IT_NUDGE = (
 )
 
 
+def native_first(prefill: str, card: bool, office: bool, chart: bool, user: str) -> bool:
+    """Bird's computer (run_python, file jobs) stays out of a turn another tool answers: a prefilled module other
+    than a file job, a card computed from the person's words, a chart Bird draws itself, an office file. The
+    person's own words asking for Python (« en Python », « avec seaborn », « exécute ») keep it."""
+    if _RUN_WORDS.search(user or ""):
+        return False
+    return bool((prefill and prefill != "file_job") or card or office or chart)
+
+
 def code_not_run(content: str, user: str) -> bool:
     """The user's words ask for something done with Python (a file, a figure, a computation), not for code to read,
     and the answer is a Python program handed over."""
