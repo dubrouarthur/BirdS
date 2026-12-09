@@ -1653,7 +1653,8 @@ function updateJump() {
   const away = pinned ? !nearBottom() : !stick;
   btn.hidden =
     state.view !== "chat" || !away || !(state.conv?.turns || []).length;
-  const key = pinned && state.busy ? "turn.jump.more" : "turn.jump";
+  // while an answer is still being written, the button says so (scrolled away from it, or held at its question)
+  const key = state.busy ? (pinned ? "turn.jump.more" : "turn.jump.busy") : "turn.jump";
   const label = btn.querySelector("span");
   if (label && label.dataset.i18n !== key) {
     label.dataset.i18n = key;
@@ -1747,7 +1748,10 @@ function trackTyping() {
   // typing is the text box only: a tap on a dock button (« 1 document en contexte », a tool) must not move the dock
   // under the finger (since a phone closes its keyboard after a send, SYS-05, such a tap is often the first focus)
   const sync = () => {
-    if (!held) dock.classList.toggle("is-typing", document.activeElement === input());
+    // the photo sheet belongs to the box: while it is open, and when Escape hands the focus back to its button,
+    // the composer stays unfolded (folded, that button is not displayed and the focus would fall on the page)
+    const at = document.activeElement;
+    if (!held) dock.classList.toggle("is-typing", at === input() || !!at?.closest?.("#btn-photo, #photo-menu"));
   };
   dock.addEventListener("focusin", (e) => e.target === input() && dock.classList.add("is-typing"));
   dock.addEventListener("focusout", () => setTimeout(sync, 0));
@@ -3483,6 +3487,12 @@ async function runTurn(turn, extra = {}) {
         turn.error.retryAt =
           Date.now() +
           retryAfter(response.headers.get("retry-after"), 30) * 1000;
+      if (detail?.code === "confirm_invalid" && turn.confirm) {
+        // the approval expired before it was used: nothing was allowed and nothing ran, so the turn never says
+        // « Vous avez autorisé cette action » and the waiting step is not shown as a failure
+        delete turn.confirm.decision;
+        for (const step of turn.steps || []) if (step.status === "running") step.status = "stopped";
+      }
       turn.status = "error";
       return;
     }
