@@ -10,6 +10,10 @@ modification, sans partenariat ni approbation. Les textes publics sont construit
 - **Aucune capture d'écran** (décision du propriétaire, décembre 2026 : « pas de captures d'écran nulle part, ni en
   communication ») : ni sur la page Presse, ni dans le ZIP, ni dans les PDF. Le kit montre des logos et des
   illustrations dessinées au design system de Bird. `tests/test_press_kit.py` échoue si une capture revient.
+  **Mise à jour du 9 décembre 2026** (propriétaire : « on peut mettre des captures ») : les captures de l'application
+  sont désormais permises en communication. Première utilisation : la présentation corporate
+  (`press/campagne-2026-12/Bird-AI-presentation-corporate-2026-12.*`, captures de l'application en mode démo). Le kit
+  presse (page Presse, ZIP, PDF) reste sans capture tant qu'il n'est pas refait ; ses tests gardent la règle.
 - **Logos** : les fichiers officiels de Bird (`birds/web/static/brand/`), l'oiseau à deux ailes et le mot-symbole.
   « dark-on-light » = oiseau bleu nuit #0B1B3F pour fond clair ; « light-on-dark » = oiseau #F2F4F8 pour fond sombre.
 - **Visuels** : en-tête 1600 × 900 (et 3200 × 1800) en thème sombre et clair, image de partage 1200 × 630, au design
