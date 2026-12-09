@@ -442,6 +442,12 @@ _EN = re.compile(r"\b(?:the|is|are|and|for|that|with|you|we|what|how|please|can|
 
 
 def detect_lang(text: str) -> str:
+    if not _FR.search(text) and not _EN.search(text):
+        # a short order with none of the marker words (« convertis ce PDF en JPG », « fusionne ces deux PDF ») was
+        # read as English: the words themselves say it (birds/harness/lang.py); the web passes its own language
+        from birds.harness.lang import guess
+
+        return guess(text) or "en"
     return "fr" if len(_FR.findall(text)) >= len(_EN.findall(text)) and _FR.search(text) else "en"
 
 
@@ -919,10 +925,18 @@ def _file_edit_ask(text: str, attached: bool = False) -> bool:
 
 
 def _made_file(run, ctx: Context) -> bool:
-    """A make_* tool succeeded in this run, or a draft exists (a mail ask is answered by a draft, not a file)."""
+    """A make_* tool succeeded in this run, a draft exists (a mail ask is answered by a draft, not a file), or a run
+    on Bird's remote computer brought files back (a seaborn figure, a converted page: they are under the answer, so
+    « Voici le graphique » is true and no make_chart is owed; web end-to-end audit, 09/12/2026)."""
     return bool(ctx.drafts) or any(
         s.tool.startswith("make_") and s.tool != "make_chart" and not s.error for s in run.steps
-    )  # a chart is shown in the chat, it is not a file
+    ) or _runner_gave(run)  # a chart is shown in the chat, it is not a file
+
+
+def _runner_gave(run) -> bool:
+    """A run_python or file_job step of this run handed files to the person (downloads, pictures in its card)."""
+    return any(s.tool in ("run_python", "file_job") and not s.error
+               and ((getattr(s, "info", None) or {}).get("runner") or {}).get("back") for s in run.steps)
 
 
 _PRONOUNS = frozenset("il elle ils elles lui leur son sa ses eu he she they his her their him them it its had has".split())
@@ -2745,7 +2759,8 @@ class Agent:
         pre_notes: list[list[str]] = []  # argument repairs made before validation, one list per queued call
         if resume is None and turnchecks.native_first(
                 prefill.tool if prefill is not None else "", bool(ctx.widgets),
-                bool(plan.active and plan.decision.get("office")), chartable, ctx.request):  # fmt: skip
+                bool(plan.active and plan.decision.get("office")), chartable, ctx.request,
+                planned=[i.kind for i in tplan]):  # fmt: skip
             # Bird's computer is for what no other tool does (owner's rule, 09/12/2026): a turn a module, a card,
             # a chart or an office file answers does not get run_python on top, unless the person's own words ask
             # for Python. A file manipulation the turn also asks (« fais le document et exporte-le en PDF ») keeps

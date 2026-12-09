@@ -317,3 +317,70 @@ test("a console command is shown as its own line after the prompt", () => {
   assert.equal(run.cmd.line, "wc -l notes.txt");
   assert.equal(run.cmd.code, "");
 });
+
+test("the server says which run each card is: right when a card of the answer is missing", () => {
+  // three runs ended, the answer carries two cards (one was left out): by count alone nothing could be numbered,
+  // and a file job was then shown as « $ python » over the harness's own program
+  const job = { ...run(1, "done"), tool: "file_job", arguments: { job: "pdf_to_images", format: "jpg" } };
+  const turn = { status: "done", answer: {}, steps: [run(0, "done"), job, run(2, "error"), run(3, "done")] };
+  const cards = [
+    { ...CARD, run: 1, code: "import json", job: "PDF en images" },
+    { ...CARD, run: 2, stdout: "trois" },
+  ];
+  const runs = D.sessionRuns(turn, cards);
+  assert.deepEqual(
+    runs.map((r) => [r.card.step, r.cmd.bin, r.cmd.argv]),
+    [
+      [1, "bird-job", "pdf_to_images --format jpg"],
+      [3, "python", ""],
+    ],
+  );
+  // a card stored before « run » existed, or a rank that names no run: the count rule, as before
+  const old = D.sessionRuns({ steps: [run(0, "done"), run(1, "done")] }, [{ ...CARD }, { ...CARD, stdout: "b" }]);
+  assert.deepEqual(old.map((r) => r.card.step), [0, 1]);
+  assert.equal(D.sessionRuns({ steps: [run(0, "done")] }, [{ ...CARD, run: 7 }])[0].card.step, 0);
+  const twice = D.sessionRuns({ steps: [run(0, "done"), run(1, "done")] }, [{ ...CARD, run: 0 }, { ...CARD, run: 0 }]);
+  assert.deepEqual(twice.map((r) => r.card.step), [0, 1]);
+});
+
+test("a runner that did not answer is said once: by the calm card of the answer, not by the console too", () => {
+  const said = "L'ordinateur distant de Bird ne répond pas pour le moment : réessayez dans un instant.";
+  const failed = run(0, "error", { summary: said });
+  const turn = { status: "done", steps: [failed] };
+  // while the answer is not there, the run stays in the console with the harness's sentence (never English)
+  assert.deepEqual(D.pendingRuns(turn, []).map((w) => [w.live, w.note]), [["failed", said]]);
+  const down = { type: "unavailable", tool: "run_python", summary: said, retry: true };
+  assert.deepEqual(D.pendingRuns(turn, [down]), []);
+  // another tool's card does not hide a run, and a run that left its card (stopped at the time limit) stays
+  assert.equal(D.pendingRuns(turn, [{ type: "unavailable", tool: "get_weather" }]).length, 1);
+  const late = run(0, "error", { info: { runner: { remote: true }, widget: { ...CARD, timed_out: true } } });
+  assert.equal(D.pendingRuns({ status: "done", steps: [late] }, [down]).length, 1);
+});
+
+test("one address per picture however often the console is drawn again, the oldest given back", () => {
+  const made = [];
+  const dropped = [];
+  const make = (key) => (key === "bad" ? null : (made.push(key), `blob:${made.length}`));
+  const url = D.onceEach(make, (u) => dropped.push(u), 2);
+  assert.equal(url("a"), "blob:1");
+  assert.equal(url("a"), "blob:1"); // drawn again: the same address, nothing new
+  assert.equal(url("b"), "blob:2");
+  assert.equal(url("bad"), null);
+  assert.equal(url("bad"), null); // a failure is not kept
+  assert.deepEqual([made, dropped], [["a", "b"], []]);
+  assert.equal(url("a"), "blob:1"); // seen again: « b » is now the oldest
+  assert.equal(url("c"), "blob:3");
+  assert.deepEqual(dropped, ["blob:2"]);
+  // the console itself: three redraws of the same picture create one Blob address
+  const before = URL.createObjectURL;
+  let count = 0;
+  URL.createObjectURL = () => `blob:x${++count}`;
+  try {
+    const card = { ...CARD, images: [{ name: "figure-9.png", mime: "image/png", data: "QUJDRA==" }] };
+    const srcs = [1, 2, 3].map(() => all(renderTerminal(card, null), "img")[0].getAttribute("src"));
+    assert.equal(count, 1);
+    assert.equal(new Set(srcs).size, 1);
+  } finally {
+    URL.createObjectURL = before;
+  }
+});

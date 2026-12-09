@@ -68,6 +68,7 @@ const stepOf = (turn, index) => (turn?.steps || []).find((s) => s.index === inde
 export function pendingRuns(turn, list = []) {
   const cards = (list || []).filter(isCard);
   const shown = new Set(cards.map((w) => w.step).filter((n) => Number.isInteger(n)));
+  const down = (list || []).some((w) => w && w.type === "unavailable" && !!RUN_BIN[w.tool]);
   const out = [];
   for (const s of (turn?.steps || []).filter(isRunStep)) {
     if (shown.has(s.index)) continue;
@@ -76,7 +77,11 @@ export function pendingRuns(turn, list = []) {
     if (s.status === "running")
       out.push({ ...base, live: turn.status === "running" || turn.status === "slice" ? "running" : "stopped", at: s.at || null });
     else if (s.status === "stopped") out.push({ ...base, live: "stopped" });
-    else if (s.status === "error") out.push(left ? { ...left, step: s.index } : { ...base, live: "failed", note: String(s.summary || "").slice(0, 300) });
+    else if (s.status === "error") {
+      // the remote computer did not answer and the answer says so in its own calm card (« Réessayer »): one card
+      if (!left && down) continue;
+      out.push(left ? { ...left, step: s.index } : { ...base, live: "failed", note: String(s.summary || "").slice(0, 300) });
+    }
     else if (s.status === "done" && left && !turn.answer) out.push({ ...left, step: s.index });
   }
   // the answer's cards carry no step number: they are the runs that ended well, in order; a card of this list is
@@ -94,7 +99,12 @@ export function sessionRuns(turn, cards) {
     // the answer's own cards: the n-th is the n-th run that ended well (when the counts agree; else left unnumbered)
     const done = (turn?.steps || []).filter((s) => isRunStep(s) && s.status === "done");
     const plain = list.filter((w) => !numbered(w));
-    if (done.length === plain.length) {
+    const nth = (w) => (Number.isInteger(w.run) && w.run >= 0 && w.run < done.length ? done[w.run].index : null);
+    if (plain.every((w) => nth(w) !== null) && new Set(plain.map(nth)).size === plain.length) {
+      // the server says which run each card is (« run »: its rank among the runs that ended, widgets.py): right even
+      // when a card of the answer was left out (two runs that printed the same, a card over the size limit)
+      list = list.map((w) => (numbered(w) ? w : { ...w, step: nth(w) }));
+    } else if (done.length === plain.length) {
       let i = 0;
       list = list.map((w) => (numbered(w) ? w : { ...w, step: done[i++].index }));
     }
@@ -134,4 +144,28 @@ export function feed(sofar, more) {
   const cut = s.slice(-LIVE_KEEP);
   const nl = cut.indexOf("\n");
   return nl >= 0 && nl < 400 ? cut.slice(nl + 1) : cut;
+}
+
+/** One address per picture, however many times the console is drawn again: ``make(key)`` is called once per key,
+ *  and past ``max`` pictures the oldest address is given back (``drop``). A console redrawn at each event of a long
+ *  conversation used to create a new blob address every time and release none. */
+export function onceEach(make, drop, max = 120) {
+  const kept = new Map();
+  return (key) => {
+    if (kept.has(key)) {
+      const v = kept.get(key);
+      kept.delete(key); // seen again: the newest
+      kept.set(key, v);
+      return v;
+    }
+    const v = make(key);
+    if (v === null || v === undefined || v === "") return v;
+    kept.set(key, v);
+    if (kept.size > max) {
+      const [oldest, gone] = kept.entries().next().value;
+      kept.delete(oldest);
+      drop(gone);
+    }
+    return v;
+  };
 }
