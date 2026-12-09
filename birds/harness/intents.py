@@ -333,6 +333,15 @@ _NOT_A_MAP_CARD = re.compile(
 )
 
 
+# « draw a bar chart in Python », « a progress bar in React », « bar chart in Excel »: a figure or a piece of
+# interface, never a bar to find near « Python » (web end-to-end audit of run_python, 09/12/2026)
+_NOT_A_BAR = re.compile(
+    r"\b(?:bar\s*(?:charts?|graphs?|plots?|diagrams?|codes?|race)|(?:stacked|grouped|horizontal|vertical|error)\s+bars?|"
+    r"(?:progress|nav(?:igation)?|tool|side|menu|status|scroll|search|title|task|address|space|tab)[\s-]?bars?)\b",
+    re.I,
+)
+
+
 def _person(q: str) -> bool:
     if _PERSON_WORDS.search(q):
         return True
@@ -531,6 +540,8 @@ _WHERE_CUE = re.compile(
 def places(text: str, lang: str = "fr") -> Intent | None:
     raw = " ".join(_URL.sub(" ", text or "").split())
     if not raw or _NEVER.search(raw) or _NOT_A_MAP_CARD.search(raw) or _HOWTO.search(raw) or _PERSON_HOME.search(raw):
+        return None
+    if _NOT_A_BAR.search(raw):
         return None
     if _EMAIL.search(raw):
         return None  # « envoie à cette adresse : paul@example.com »: an e-mail address, never a map

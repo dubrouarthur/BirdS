@@ -16,6 +16,7 @@ import shutil
 import tempfile
 import threading
 import time
+import unicodedata
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
@@ -300,6 +301,9 @@ def api_record(workspace: Path, names: list[str], run, *, whole: bool = False) -
 def sanitize_filename(name: str) -> str:
     """Reduce an arbitrary name to a safe basename (letters, digits, ``._-``)."""
     base = str(name).replace("\\", "/").rsplit("/", 1)[-1]
+    # accents folded like the page does (app.js addAttachment): « Reçu d'été.pdf » is « Recu-d-ete.pdf », never
+    # « Re-u-d-t-.pdf », for a client that sends the name as typed (the API)
+    base = "".join(c for c in unicodedata.normalize("NFKD", base) if not unicodedata.combining(c))
     base = re.sub(r"[^A-Za-z0-9._-]+", "-", base).strip("-.")
     base = re.sub(r"\.{2,}", ".", base)[:120]
     return base if base and SAFE_NAME.match(base) else "fichier"
@@ -453,6 +457,17 @@ def runner_mark(event: Event, cfg) -> Event:
         if runner.configured(cfg):
             event["info"].setdefault("runner", {"remote": True})
     return event
+
+
+def file_job_alone(cfg, words: str, lang: str, names: Sequence[str]) -> bool:
+    """These words ask for a vetted job on the attached files and nothing about their content (the same hint the
+    agent starts the job on, ``intents.file_job``), on a deployment that has Bird Runner."""
+    from birds.harness import intents, runner
+
+    if not names or not runner.configured(cfg) or "file_job" not in cfg.allowed_tools:
+        return False
+    hit = intents.file_job(words, lang, [Path(n).name for n in names])
+    return hit is not None and hit.args is not None and intents.file_job_only(words)
 
 
 def step_output_hook(emit: Callable[[Event], None], offset: Callable[[], int]):
@@ -3650,6 +3665,7 @@ class HarnessBackend:
         cfg.timeout_s = max(0.0, min(cfg.timeout_s, ctx.seconds_left()))
         cfg.cache_salt = cache_salt(getattr(request, "conversation_id", None)) if self.cache_isolation else None
         cfg.reflexion_levels = getattr(request, "reflexion_levels", None)  # Bird local: what its model server holds
+        cfg.runner_file_bytes = ctx.max_inline_file_bytes  # a larger file of a run could not be handed over (inline_file)
         api_cfg = (getattr(request, "api", None) or {}).get("config") or {}
         if "allowed_tools" in api_cfg:  # the API's tool allowlist: never wider than the deployment's
             cfg.allowed_tools = tuple(t for t in cfg.allowed_tools if t in set(api_cfg["allowed_tools"]))
@@ -3830,10 +3846,18 @@ class HarnessBackend:
         plain = False  # the single agent answered a fresh request (no team, canvas, confirmation): the memo may keep it
         try:
             attach_dir = workspace if ephemeral else workspace / ATTACH_DIR
-            names, already_read = [], set()
+            names, already_read, renamed = [], set(), {}
             for doc in request.attachments:
                 attach_dir.mkdir(parents=True, exist_ok=True)
                 name = sanitize_filename(doc["name"])
+                # two files sent under one name (the page renames the second; another client may not): the second
+                # never replaces the first on disk, it becomes « name-2.pdf »
+                stem, dot, ext = name.rpartition(".")
+                taken = {Path(n).name for n in names}
+                sent_as = name
+                name = next(c for c in (name, *(f"{stem}-{k}{dot}{ext}" if dot else f"{name}-{k}" for k in range(2, 99)))
+                            if c not in taken)
+                renamed[name] = sent_as
                 if doc.get("encoding") == "base64":
                     (attach_dir / name).write_bytes(base64.b64decode(doc["content"]))
                     if write_ocr_sidecar(attach_dir / name, doc.get("ocr")):
@@ -3846,7 +3870,7 @@ class HarnessBackend:
             from birds.harness.analysis.hooks import brought as _brought
 
             fresh = set(_brought(request.attachments, request.messages[:-1]) or [])
-            new_names = [n for n in names if Path(n).name in fresh]
+            new_names = [n for n in names if renamed.get(Path(n).name, Path(n).name) in fresh]
             old_names = [n for n in names if n not in new_names]
             cfg = self._config(workspace, request, ctx)
             offset = len(request.images) if request.resume is None else 0
@@ -3974,6 +3998,10 @@ class HarnessBackend:
                     if not side.exists():
                         side.write_text(guard.truncate(text, IMAGE_TEXT_CHARS), encoding="utf-8")
                 scan_usage = self._read_scanned_pdfs(
+                    # a job on the file itself (« convertis ce PDF en JPG », a scan most of the time) reads nothing
+                    # of it: its pages are not sent to the vision model first (six pages, about a minute, before the
+                    # conversion even started). Asked with a task on the content, or without Bird Runner: read.
+                    [] if file_job_alone(cfg, words, rl, names) else
                     [(i, workspace / n) for i, n in enumerate(names) if i not in already_read],
                     ctx,
                     rl,

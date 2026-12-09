@@ -199,52 +199,87 @@ def job_files(ctx) -> list[str]:
     return [*made, *names]
 
 
-def _runner_send(cfg, ctx, session: str) -> dict[str, int]:
+RUNNER_TRANSFERS = 3  # files sent or read back at the same time (the runner serves 4 requests at once)
+
+
+def _together(fn, items: list) -> list:
+    """``fn`` on each item, a few at a time, results in order: the files of a turn travel together, not in a row."""
+    if len(items) < 2:
+        return [fn(i) for i in items]
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(max_workers=min(RUNNER_TRANSFERS, len(items))) as pool:
+        return list(pool.map(fn, items))
+
+
+def _runner_send(cfg, ctx, session: str, client=None) -> dict[str, int]:
     """The conversation's files (attachments, the documents Bird made) put in the run's folder on the remote
     computer, once per run: {name: bytes}. A file the runner cannot take is left out and named in the result."""
     sent = getattr(ctx, "_runner_sent", None)
     if sent is not None:
         return sent
-    sent, skipped = {}, []
+    sent, skipped, todo = {}, [], []
     for name, f in conversation_files(ctx).items():
-        if len(sent) >= RUNNER_SEND:
+        if len(todo) >= RUNNER_SEND:
             break
         if not _RUNNER_NAME.fullmatch(name) or f.stat().st_size > runner.MAX_TRANSFER:
             skipped.append(name)
             continue
+        todo.append((name, f))
+
+    def put(item):
+        name, f = item
         try:
-            runner.put_file(cfg, session, name, f.read_bytes())
-        except runner.RunnerError:
+            runner.put_file(cfg, session, name, f.read_bytes(), client=client)
+        except runner.RunnerError as e:
+            return e
+        return f.stat().st_size
+
+    for (name, _), got in zip(todo, _together(put, todo), strict=True):
+        if isinstance(got, runner.RunnerDown):
+            raise got  # it does not answer: the run would only wait as long
+        if isinstance(got, Exception):
             skipped.append(name)
-            continue
-        sent[name] = f.stat().st_size
+        else:
+            sent[name] = got
     ctx._runner_sent, ctx._runner_skipped = sent, skipped
     return sent
 
 
-def _runner_back(cfg, ctx, session: str, listing: list) -> list[str]:
+def _runner_back(cfg, ctx, session: str, listing: list, client=None) -> list[str]:
     """The files this run wrote or changed (the runner says which), brought back under <workspace>/bird_out/runner
     and offered as downloads: their names. A file that was only sent, or left as it was, is not a result."""
     from birds.harness.tools.files import OUT_DIR
 
     out_dir = ctx.workspace.resolve() / OUT_DIR / RUNNER_DIR
-    back, total = [], 0
+    back, total, wanted = [], 0, []
+    one = int(getattr(cfg, "runner_file_bytes", 0) or 0) or RUNNER_BACK_BYTES  # what the front end can hand over
+    left = ctx._runner_left = []  # written by the run and not handed over: said to the model, never passed over
     for f in listing:
         name, size = str(f.get("name") or ""), int(f.get("bytes") or 0)
         if not f.get("changed") or not _RUNNER_NAME.fullmatch(name) or size <= 0:
             continue
-        if len(back) >= RUNNER_BACK or total + size > RUNNER_BACK_BYTES:
-            break
+        if len(wanted) >= RUNNER_BACK or size > one or total + size > RUNNER_BACK_BYTES:
+            left.append(f"{name} ({max(1, round(size / 1_000_000))} MB)" if size > one else name)
+            continue
+        total += size
+        wanted.append(name)
+
+    def get(name):
         try:
-            data = runner.get_file(cfg, session, name)
-        except runner.RunnerError:
+            return runner.get_file(cfg, session, name, client=client)
+        except runner.RunnerError as e:
+            return e
+
+    for name, data in zip(wanted, _together(get, wanted), strict=True):
+        if isinstance(data, Exception):
+            left.append(name)
             continue
         out_dir.mkdir(parents=True, exist_ok=True)
         (out_dir / name).write_bytes(data)
         rel = f"{OUT_DIR}/{RUNNER_DIR}/{name}"
         if rel not in ctx.files:
             ctx.files.append(rel)
-        total += len(data)
         back.append(name)
     ctx._runner_made = [*[n for n in getattr(ctx, "_runner_made", None) or [] if n not in back], *back]
     return back
@@ -322,9 +357,17 @@ def runner_run(ctx, code: str, title: str = "", timeout: float = 0.0) -> tuple[d
     cfg = ctx.config
     session = runner.session_of(cfg, ctx)
     wall = max(float(cfg.python_wall_s), float(timeout or 0.0))
+    import httpx
+
+    # one connection for the files in, the run and the files out (a new TLS handshake per request otherwise)
+    with httpx.Client(follow_redirects=False) as client:
+        return _runner_run(ctx, cfg, client, session, wall, code, title)
+
+
+def _runner_run(ctx, cfg, client, session: str, wall: float, code: str, title: str) -> tuple[dict, list[str], str]:
     try:
-        sent = _runner_send(cfg, ctx, session)
-        got = runner.execute(cfg, code, timeout=wall, session=session,
+        sent = _runner_send(cfg, ctx, session, client)
+        got = runner.execute(cfg, code, timeout=wall, session=session, client=client,
                              on_output=getattr(ctx, "progress", None))  # the output while it runs, for the console
     except runner.RunnerError as e:
         raise ToolError(str(e)) from None
@@ -336,7 +379,7 @@ def runner_run(ctx, code: str, title: str = "", timeout: float = 0.0) -> tuple[d
         out += f"\n[exit code {got['exit_code']}]\n" + str(got.get("stderr") or "")[-1500:]
     listing = [f for f in got.get("files") or [] if isinstance(f, dict) and f.get("name")]
     files = [str(f["name"])[:80] for f in listing][:12]
-    back = _runner_back(cfg, ctx, session, listing)
+    back = _runner_back(cfg, ctx, session, listing, client)
     card = terminal_card(code, got, files)
     card["downloads"] = back
     card["images"] = _runner_images(ctx, back)
@@ -354,6 +397,10 @@ def runner_run(ctx, code: str, title: str = "", timeout: float = 0.0) -> tuple[d
     if back:
         notes.append("Files written and shown to the user as download cards: " + ", ".join(back)
                      + ". Do not write their path.")  # fmt: skip
+    if getattr(ctx, "_runner_left", None):
+        notes.append("Written but NOT handed to the user (too large or too many for one answer): "
+                     + ", ".join(ctx._runner_left[:6]) + ". Say so plainly and offer a smaller result (fewer pages, a "
+                     "lower resolution, one file at a time); never say these files are available.")  # fmt: skip
     if card["images"]:
         notes.append("The user sees these pictures under your answer: " + ", ".join(i["name"] for i in card["images"])
                      + ". Comment on what they show; do not describe them as attached.")  # fmt: skip
@@ -382,11 +429,23 @@ def run_file_job(ctx, job: str, params: dict | None = None, lang: str = "fr") ->
         j, _, _ = filejobs.check(job, names, params)
         code = filejobs.program(job, names, params)
     except filejobs.JobError as e:
-        raise ToolError(str(e)) from None
+        why = str(e)
+        big = [n for n, f in conversation_files(ctx).items() if f.stat().st_size > runner.MAX_TRANSFER]
+        if big and "needs" in why:  # the file is there, but the remote computer cannot take it
+            why = f"the file {big[0]} is larger than {runner.MAX_TRANSFER // 1048576} MB: too large for this job"
+        # what the person reads on the step, in their language (never the check's English line)
+        ctx.step_info = {**(getattr(ctx, "step_info", None) or {}), "code": "tool_job",
+                         "summary": filejobs.reason(why, lang)}  # fmt: skip
+        raise ToolError(why) from None
     got, back, text = runner_run(ctx, code, title=j.en if lang == "en" else j.fr, timeout=j.timeout)
     if got.get("exit_code"):
         err = (str(got.get("stderr") or "").strip().splitlines() or ["the job failed"])[-1]
-        raise ToolError(f"{j.name} failed: {err[:200]}")
+        said = filejobs.reason(err, lang)
+        info = dict(getattr(ctx, "step_info", None) or {})
+        if isinstance(info.get("widget"), dict):
+            info["widget"] = {**info["widget"], "note": said}  # the console says it under the program's own line
+        ctx.step_info = {**info, "code": "tool_job", "summary": said}
+        raise ToolError(f"{j.name} failed: {err[:200]}. Tell the user so in one sentence; nothing was made.")
     return text
 
 

@@ -20,8 +20,9 @@ from . import mcp, skills
 ID = re.compile(r"^[A-Za-z0-9_-]{6,64}$")
 COLORS = ("cobalt", "teal", "amber", "rose", "violet", "slate")
 REFLEXION = ("auto", "colibri", "hirondelle", "faucon", "chouette", "albatros")
-# Bird's own tools a Studio agent may use (run_python is never offered: it is not a sandbox, docs/HARNESS.md § 4)
-BUILTIN = tuple(n for n in PRODUCT_TOOL_NAMES if n != "run_python")
+# Bird's own tools a Studio agent may use. Never the two that run on Bird's remote computer (run_python, file_job):
+# an agent's instructions are another person's text, and nothing it says may start a program on the files of a chat
+BUILTIN = tuple(n for n in PRODUCT_TOOL_NAMES if n not in ("run_python", "file_job"))
 DEFAULT_TOOLS = ("web_search", "read_page", "read_file", "make_chart")
 MAX_NAME, MAX_DESCRIPTION, MAX_INSTRUCTIONS = 60, 200, 8000
 MAX_STARTERS, MAX_STARTER = 4, 160

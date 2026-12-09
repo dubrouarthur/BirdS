@@ -167,7 +167,7 @@ def _same_card(w: dict) -> str:
     if w.get("type") == "places":
         pts = [(p.get("name"), p.get("lat"), p.get("lon")) for p in w.get("places") or []]
         return json.dumps(["places", w.get("mode"), pts], ensure_ascii=False)
-    return json.dumps({k: v for k, v in w.items() if k not in ("map", "auto")}, sort_keys=True, ensure_ascii=False)
+    return json.dumps({k: v for k, v in w.items() if k not in ("map", "auto", "run")}, sort_keys=True, ensure_ascii=False)
 
 
 def unavailable_card(steps, request_text: str, shown: set, lang: str) -> dict | None:
@@ -277,6 +277,7 @@ def build_widgets(steps, request_text: str, lang: str, now: datetime, secret: by
     """``extra``: cards the harness computed itself without a tool (the world clock), kept as they are."""
     out: list[dict] = []
     seen: set[str] = set()
+    runs = 0  # the runs on Bird Runner that ended, in order: the page finds each card's step by this rank
     for s in steps:
         info = getattr(s, "info", None) or {}
         w = info.get("widget")
@@ -285,6 +286,8 @@ def build_widgets(steps, request_text: str, lang: str, now: datetime, secret: by
         w = json.loads(json.dumps(w))  # a copy, plain JSON
         if info.get("auto"):
             w["auto"] = True
+        if w.get("type") == "terminal" and info.get("runner") and not getattr(s, "agent", None):
+            w["run"], runs = runs, runs + 1
         if w.get("type") == "places" and geo_on:
             pts = [(p["lat"], p["lon"]) for p in w.get("places", [])]
             if w.get("center") and w.get("mode") in ("near", "route"):
@@ -328,6 +331,14 @@ def build_widgets(steps, request_text: str, lang: str, now: datetime, secret: by
         out.append(ev)
     # the small modules of the user's own data are built by the agent (« card », decided by the router):
     # they arrive in ``extra`` like the calculator
+    # several runs with pictures in one answer: the last run keeps its pictures (the result the person asked for),
+    # the earlier ones give theirs up first, one by one; a run's card is never left out to make room for pictures
+    terminals = [w for w in out if w.get("type") == "terminal"]
+    while sum(map(_size, out)) > MAX_TOTAL_BYTES:
+        first = next((w for w in terminals if w.get("images")), None)
+        if first is None:
+            break
+        first["images"] = first["images"][:-1]
     kept, total = [], 0
     for w in out:  # caps of the history: each widget <= 8 KB (a list of places 16 KB), all <= 32 KB
         cap = MAX_LIST_BYTES if w.get("type") == "places" and w.get("mode") == "list" else MAX_WIDGET_BYTES
