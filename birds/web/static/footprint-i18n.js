@@ -49,14 +49,14 @@ export const FOOTPRINT_STRINGS = {
     "footprint.equiv.note":
       "Bird : électricité seule, hors fabrication du matériel. Les équivalents ADEME sont en cycle de vie : ils incluent la fabrication des appareils et des centres de données (détail dans la méthode). La charge de smartphone est comptée en énergie, quel que soit le réseau.",
     "footprint.conv.title": "Cette conversation",
-    "footprint.conv.line": "{n} réponse(s) · {wh} · {g}",
+    "footprint.conv.line": "{n} réponse{s} · {wh} · {g}",
     "footprint.more": "Méthode, sources et pourquoi les petits modèles",
     "footprint.demo":
       "Chiffres de démonstration : les jetons sont écrits à l'avance, puis passés dans la vraie formule d'estimation.",
     "footprint.hero.conv": "Cette conversation",
     "footprint.hero.all": "Sur cet appareil depuis le {date}",
     "footprint.hero.all.empty": "Sur cet appareil",
-    "footprint.hero.answers": "{n} réponse(s) · {in} jetons lus · {out} écrits",
+    "footprint.hero.answers": "{n} réponse{s} · {in} jetons lus · {out} écrits",
     "footprint.hero.energy": "Énergie consommée",
     "footprint.hero.none":
       "L'énergie s'affichera dès qu'une réponse la mesure ou l'estime.",
@@ -74,7 +74,7 @@ export const FOOTPRINT_STRINGS = {
       "Grand assistant, chiffre publié avec sa méthode (août 2025)",
     "footprint.vs.stated":
       "Autre grand assistant, chiffre annoncé sans méthode publiée (juin 2025)",
-    "footprint.vs.bird": "Bird, pour ces {n} réponse(s)",
+    "footprint.vs.bird": "Bird, pour ces {n} réponse{s}",
     "footprint.vs.saved":
       "Énergie économisée : ≈ {saved}, de {low} à {high} selon la charge du serveur.",
     "footprint.vs.saved.one": "Énergie économisée : ≈ {saved}.",
@@ -88,8 +88,10 @@ export const FOOTPRINT_STRINGS = {
       "Selon la charge du serveur : jusqu'à ≈ {high} fois moins ; dans le pire cas (une requête seule sur la carte), ≈ {worse} fois plus.",
     "footprint.vs.more.range":
       "Selon la charge du serveur : de ≈ {low} à ≈ {high} fois plus.",
+    "footprint.vs.how.tokens": "estimé d'après ses jetons",
+    "footprint.vs.how.measured": "mesuré sur son serveur",
     "footprint.vs.note":
-      "Même périmètre que le chiffre publié (août 2025) : tout le service (puces, machines au repos, refroidissement) ; le second chiffre n'indique pas son périmètre. Bird est estimé d'après ses jetons, les grands assistants d'après le chiffre de leur fournisseur, par requête texte.",
+      "Même périmètre que le chiffre publié (août 2025) : tout le service (puces, machines au repos, refroidissement) ; le second chiffre n'indique pas son périmètre. Bird est {how}, les grands assistants d'après le chiffre de leur fournisseur, par requête texte.",
     "footprint.vs.source": "source",
     "footprint.story.title": "Pourquoi les petits modèles sont l'avenir",
     "footprint.story.lead":
@@ -197,7 +199,7 @@ export const FOOTPRINT_STRINGS = {
     "footprint.equiv.note":
       "Bird: electricity only, hardware manufacturing not counted. The ADEME equivalents are life-cycle figures: they include making the devices and data centres (details in the method). The smartphone charge is counted in energy, whatever the grid.",
     "footprint.conv.title": "This conversation",
-    "footprint.conv.line": "{n} answer(s) · {wh} · {g}",
+    "footprint.conv.line": "{n} answer{s} · {wh} · {g}",
     "footprint.more": "Method, sources and why small models",
     "footprint.demo":
       "Demo figures: the tokens are written in advance, then run through the real estimate.",
@@ -205,7 +207,7 @@ export const FOOTPRINT_STRINGS = {
     "footprint.hero.all": "On this device since {date}",
     "footprint.hero.all.empty": "On this device",
     "footprint.hero.answers":
-      "{n} answer(s) · {in} tokens read · {out} written",
+      "{n} answer{s} · {in} tokens read · {out} written",
     "footprint.hero.energy": "Energy used",
     "footprint.hero.none":
       "Energy will show as soon as an answer measures or estimates it.",
@@ -223,7 +225,7 @@ export const FOOTPRINT_STRINGS = {
       "Large assistant, figure published with its method (Aug 2025)",
     "footprint.vs.stated":
       "Another large assistant, figure stated without a published method (June 2025)",
-    "footprint.vs.bird": "Bird, for these {n} answer(s)",
+    "footprint.vs.bird": "Bird, for these {n} answer{s}",
     "footprint.vs.saved":
       "Energy saved: ≈ {saved}, {low} to {high} depending on server load.",
     "footprint.vs.saved.one": "Energy saved: ≈ {saved}.",
@@ -237,8 +239,10 @@ export const FOOTPRINT_STRINGS = {
       "Depending on server load: up to ≈ {high} times less; at the worst end (one request alone on the card), ≈ {worse} times more.",
     "footprint.vs.more.range":
       "Depending on server load: ≈ {low} to ≈ {high} times more.",
+    "footprint.vs.how.tokens": "estimated from its tokens",
+    "footprint.vs.how.measured": "measured on its server",
     "footprint.vs.note":
-      "Same boundary as the published figure (Aug 2025): the whole service (chips, idle machines, cooling); the second figure does not state its boundary. Bird is estimated from its tokens, large assistants from their provider's figure per text prompt.",
+      "Same boundary as the published figure (Aug 2025): the whole service (chips, idle machines, cooling); the second figure does not state its boundary. Bird is {how}, large assistants from their provider's figure per text prompt.",
     "footprint.vs.source": "source",
     "footprint.story.title": "Why small models are the future",
     "footprint.story.lead":

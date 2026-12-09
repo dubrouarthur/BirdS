@@ -48,6 +48,62 @@ _WHERE = re.compile(
 _INSIDE = re.compile(rf"\b(?:dans|in|into|inside|à|au sein de)\s+(?:(?:la|le|the)\s+)?(?:\w+\s+)?{patch._UNIT}\b", re.I)
 
 
+_PICTURE = (r"(?:images?|figures?|photos?|illustrations?|visuels?|captures?(?:\s+d'[ée]cran)?|pictures?|pics?|"
+            r"screenshots?)")  # fmt: skip
+ASK_PICTURE = re.compile(
+    rf"^\W*(?:{_LEAD}[\s,!.]+){{0,3}}{_VERB}(?:-(?:le|la|les|moi))?\s+(?:moi\s+)?(?:aussi\s+|donc\s+|also\s+)?"
+    rf"{_DET}\s+(?:derni[eè]re?\s+|last\s+|m[êe]me\s+|same\s+)?(?P<what>{_PICTURE})\b(?P<rest>.*)$",
+    re.I | re.S,
+)
+_FILE = r"(?P<file>[A-Za-z0-9À-ÿ_][A-Za-z0-9À-ÿ._()+,=@-]{0,119}\.(?:png|jpe?g|webp|gif))"
+ASK_FILE = re.compile(
+    rf"^\W*(?:{_LEAD}[\s,!.]+){{0,3}}{_VERB}(?:-(?:le|la|les|moi))?\s+(?:moi\s+)?(?:aussi\s+|donc\s+|also\s+)?"
+    rf"(?:(?:{_DET}|l')\s*(?:fichier|file|{_PICTURE}|{_CHART})\s+)?[«\"'`]?\s*{_FILE}\s*[»\"'`]?(?P<rest>.*)$",
+    re.I | re.S,
+)
+
+
+def ask_picture(words: str) -> str | None:
+    """The file name ('' for « cette image », « la figure »: the conversation's latest picture) when the words only
+    ask to put a picture OF THE CONVERSATION into the open artifact; None otherwise (a picture to search — « une
+    image de tramway » —, a question, a second instruction)."""
+    w = (words or "").strip()
+    if not w or len(w) > 200 or "?" in w or "\n" in w:
+        return None
+    m = ASK_FILE.match(w)
+    name = m.group("file") if m else ""
+    m = m or ASK_PICTURE.match(w)
+    if not m:
+        return None
+    rest = _WHERE.sub(" ", m.group("rest"))
+    if re.sub(r"[\s.,;:!]+", "", rest):
+        return None  # « … de tramway », « … et commente-la »: a search or more than an insertion
+    return name
+
+
+_THIS_PICTURE = re.compile(rf"\b(?:ce|cet|cette|ces|this|that|these|those)\s+(?:derni[eè]re?\s+|last\s+)?"
+                           rf"(?:{_PICTURE}|{_CHART})\b|\.(?:png|jpe?g|webp|gif)\b", re.I)
+
+
+def points_at_picture(words: str) -> bool:
+    """The words point at a picture that exists (« cette image », « ce graphique », « figure-1.png »), whatever
+    else they ask: with a picture in the conversation, the model places it (never a web search for « cette image »)."""
+    return bool(_THIS_PICTURE.search(words or ""))
+
+
+def picture_part(pictures: list[dict] | None, name: str = "", made_only: bool = False) -> dict | None:
+    """The image part that places a picture of the conversation: the one named, else the latest (``made_only``: only
+    one Bird delivered — a run's figure —, never a photo sent with the message)."""
+    from . import files as convfiles
+
+    pool = [p for p in pictures or [] if not (made_only and p.get("own"))]
+    pic = convfiles.find(name, pool) if name else (pool[0] if pool else None)
+    if pic is None or not convfiles.file_name(pic.get("name") or ""):
+        return None
+    label = convfiles.label_of(pic["name"])
+    return {"t": "image", "file": pic["name"], "query": pic["name"][:120], "alt": label[:160], "caption": ""}
+
+
 def ask(words: str) -> str | None:
     """'chart' or 'table' when the words only ask to put THE chart / table of the conversation into the open
     artifact; None otherwise (a question, another object, a description of a new chart, a second instruction)."""
@@ -147,15 +203,35 @@ def last_table(messages) -> dict | None:
     return None
 
 
-def plan(words: str, doc: dict, charts: list[dict] | None, table: dict | None, lang: str = "fr"):
-    """(operations, what, sentence) for an insertion the harness makes itself, or None."""
+def plan(words: str, doc: dict, charts: list[dict] | None, table: dict | None, lang: str = "fr",
+         pictures: list[dict] | None = None, chart_turn: int = -1):  # fmt: skip
+    """(operations, what, sentence) for an insertion the harness makes itself, or None. ``pictures``: the pictures
+    the conversation holds ([{name, turn, own}], the newest first: canvas/files.py); ``chart_turn``: the position
+    of the answer that showed the last chart. « Ce graphique » is the latest of the two: the chart Bird drew from
+    data, or the figure a run drew on the remote computer."""
     if not isinstance(doc, dict) or doc.get("kind") not in ("deck", "doc"):
         return None
     what = ask(words)
+    part = None
     if what is None:
-        return None
+        name = ask_picture(words)
+        if name is None:
+            return None
+        part = picture_part(pictures, name)
+        if part is None:
+            return None  # no such picture in the conversation: the model's turn (a search, or it says so)
+        what = "picture"
+    elif what == "chart":
+        made = [p for p in pictures or [] if not p.get("own")]
+        if made and (not charts or int(made[0].get("turn") or 0) > int(chart_turn if chart_turn is not None else -1)):
+            part = picture_part(made)
+            what = "picture" if part is not None else what
     fr = lang != "en"
-    if what == "chart":
+    if what == "picture":
+        from . import files as convfiles
+
+        title = convfiles.title_of(part["file"])
+    elif what == "chart":
         if not charts:
             return None
         from birds.harness import chartsense
@@ -175,7 +251,8 @@ def plan(words: str, doc: dict, charts: list[dict] | None, table: dict | None, l
     inside = doc["kind"] == "doc" and ids and _INSIDE.search(words) and not re.search(
         r"\b(?:apr[èe]s|avant|after|before)\b", words, re.I)  # fmt: skip
     name = {"doc": ("le document", "the document"), "deck": ("la présentation", "the deck")}[doc["kind"]][0 if fr else 1]
-    thing = (("le graphique", "the chart") if what == "chart" else ("le tableau", "the table"))[0 if fr else 1]
+    thing = {"chart": ("le graphique", "the chart"), "table": ("le tableau", "the table"),
+             "picture": ("l'image", "the picture")}[what][0 if fr else 1]  # fmt: skip
     if inside:
         b = doc["blocks"][patch._index(doc, ids[0])]
         ops = [{"op": "append", "id": ids[0], "part": part}]
@@ -192,7 +269,10 @@ def plan(words: str, doc: dict, charts: list[dict] | None, table: dict | None, l
             where = f"après « {b.get('title') or ''} »" if fr else f"after \"{b.get('title') or ''}\""
     label = f" « {part.get('title')} »" if what == "chart" and part.get("title") and fr else \
         f" \"{part.get('title')}\"" if what == "chart" and part.get("title") else ""  # fmt: skip
-    if fr:
+    if what == "picture":
+        said = (f"J'ai inséré {thing} « {part['file']} » dans {name}, {where} : c'est celle de la conversation." if fr
+                else f"I put {thing} \"{part['file']}\" into {name}, {where}: the one from this conversation.")
+    elif fr:
         said = (f"J'ai inséré {thing}{label} dans {name}, {where} : ce sont les données de la conversation, "
                 "à l'identique.")  # fmt: skip
     else:

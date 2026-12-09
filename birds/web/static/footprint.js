@@ -18,6 +18,8 @@ for (const [lang, strings] of Object.entries(FOOTPRINT_STRINGS))
 const GRID_KEY = "bird.footprint.grid";
 const LEDGER_KEY = "bird.ledger"; // views.js owns it; read here only to seed the device totals once
 const lang = () => (state.prefs.lang === "en" ? "en" : "fr");
+// « 1 réponse », « 14 réponses »; "0 answers", "1 answer": the plural mark of a count
+const plural = (n) => ((lang() === "en" ? Number(n) !== 1 : Number(n) > 1) ? "s" : "");
 const operatorG = () => state.health?.grid_intensity_g_per_kwh;
 const grid = () => F.pickGrid(store.get(GRID_KEY), operatorG());
 const wh = (v) => F.fmtWh(v, lang());
@@ -298,6 +300,7 @@ export function footprintAnswer(u, conv, { onOpenPage } = {}) {
           class: "num",
           text: t("footprint.conv.line", {
             n: sum.n,
+            s: plural(sum.n),
             wh: approx(wh(sum.wh)),
             g: approx(grams(F.grams(sum.wh, grid().g_per_kwh))),
           }),
@@ -372,6 +375,7 @@ function hero(scope, sum, since, demo, rerender, list = []) {
         class: "fp-hero-sub num",
         text: t("footprint.hero.answers", {
           n: sum.n,
+          s: plural(sum.n),
           in: F.int(sum.tokensIn, L),
           out: F.int(sum.tokensOut, L),
         }),
@@ -522,7 +526,7 @@ function versusPanel(sum, refs) {
   if (!sum.energyN || !refs.length) return null;
   const rows = [
     {
-      label: t("footprint.vs.bird", { n: sum.energyN }),
+      label: t("footprint.vs.bird", { n: sum.energyN, s: plural(sum.energyN) }),
       value: sum.wh,
       low: sum.low,
       high: sum.high,
@@ -595,7 +599,10 @@ function versusPanel(sum, refs) {
       }),
     ratio && ratioRange(main),
     h("p", { class: "fp-vs-saved num", text: saved }),
-    h("p", { class: "fp-note", text: t("footprint.vs.note") }),
+    h("p", {
+      class: "fp-note",
+      text: t("footprint.vs.note", { how: t(sum.measured ? "footprint.vs.how.measured" : "footprint.vs.how.tokens") }),
+    }),
   );
 }
 

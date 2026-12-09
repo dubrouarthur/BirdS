@@ -31,6 +31,7 @@ export const ANSWER_STRINGS = {
     "tool.find_recipe": "Recette",
     "tool.get_brief": "Brief du matin",
     "tool.file_job": "Conversion de fichiers",
+    "tool.run_command": "Console",
     "tool.unknown": "Outil",
     "md.math.copy": "Copier la formule (TeX)",
     "md.math.copied": "Formule copiée en TeX.",
@@ -82,6 +83,7 @@ export const ANSWER_STRINGS = {
     "live.draw_scene": "Bird dessine",
     "live.find_recipe": "Bird cherche la recette",
     "live.file_job": "Bird convertit vos fichiers",
+    "live.run_command": "Bird travaille dans sa console",
     // « Zéro chiffre inventé » (figures.js): each figure of the answer and where Bird found it
     "fig.title": "Vérifications faites",
     "fig.badge.one": "chiffre retrouvé",
@@ -148,6 +150,7 @@ export const ANSWER_STRINGS = {
     "tool.find_recipe": "Recipe",
     "tool.get_brief": "Morning brief",
     "tool.file_job": "File conversion",
+    "tool.run_command": "Console",
     "tool.unknown": "Tool",
     "md.math.copy": "Copy the formula (TeX)",
     "md.math.copied": "Formula copied as TeX.",
@@ -199,6 +202,7 @@ export const ANSWER_STRINGS = {
     "live.draw_scene": "Bird is drawing",
     "live.find_recipe": "Bird is looking for the recipe",
     "live.file_job": "Bird is converting your files",
+    "live.run_command": "Bird is working in its console",
     // « Zero invented figures » (figures.js)
     "fig.title": "Checks done",
     "fig.badge.one": "figure found",

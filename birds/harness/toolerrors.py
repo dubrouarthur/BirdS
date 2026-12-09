@@ -47,7 +47,12 @@ WHAT: dict[str, tuple[str, str]] = {
     "find_medicine": ("La base de données publique des médicaments", "The public medicines database"),
     "read_page": ("La page demandée", "The requested page"),
     "find_recipe": ("La recherche de recettes", "The recipe search"),
+    # Bird Runner (birds/harness/runner.py): only its own failures (RUNNER_SAID), never what a program printed
+    "run_python": ("L'ordinateur distant de Bird", "Bird's remote computer"),
+    "file_job": ("L'ordinateur distant de Bird", "Bird's remote computer"),
 }
+RUNNER_TOOLS = frozenset({"run_python", "file_job"})
+RUNNER_SAID = "the remote computer "  # how every RunnerError starts: unreachable, busy, refused, not isolated, full
 # find_demarche is not listed: it reads the local Service-Public index (scripts/demarches_import.py), never the
 # network at question time, so no upstream can fail; a missing index is said by the tool itself
 NETWORK_TOOLS = frozenset(WHAT)
@@ -187,6 +192,12 @@ def describe(tool: str, outcome: str, message: str, lang: str = "fr") -> dict | 
     if tool not in NETWORK_TOOLS:
         return None
     code = classify(outcome, message)
+    if tool in RUNNER_TOOLS:
+        # the runner did not run the code (unreachable, busy, 503 not isolated, session full): a calm sentence and
+        # « Réessayer ». A program's own error or a job's refusal is not an outage: its words stay.
+        if not str(message or "").startswith(RUNNER_SAID):
+            return None
+        code = code if code in ("unreachable", "timeout", "busy") else "down"
     if not code:
         return None
     if code == "not_found" and tool != "read_page":

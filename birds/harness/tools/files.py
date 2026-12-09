@@ -512,6 +512,63 @@ def _ground(tool: str, args: dict, ctx) -> tuple[dict, str]:
     return out, ""
 
 
+_PICTURE_LINE = re.compile(r"^[ \t]*!\[([^\]\n]{0,200})\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)[ \t]*$", re.M)
+NAMED_PICTURES = 6  # pictures of the conversation one document places by name
+
+
+def named_pictures(sections: list[dict], ctx) -> tuple[list[dict], list]:
+    """(sections, media): a line « ![Ventes par mois](figure-1.png) » that names a picture OF THE CONVERSATION (a
+    figure a run drew on the remote computer, a photo sent with the message, a converted page) becomes a figure of
+    its section, with its caption. The name is matched against the files the conversation holds (never opened as a
+    path); the picture is decoded and re-encoded (office_media.prepare: metadata dropped, size bounded). A line
+    that names anything else is left as the model wrote it."""
+    from birds.canvas import files as convfiles
+    from birds.harness import office_media as om
+    from birds.harness.tools.actions import conversation_pictures
+
+    if not any("](" in str(s.get("content") or "") for s in sections if isinstance(s, dict)):
+        return sections, []
+    try:
+        have = conversation_pictures(ctx)
+    except OSError:
+        return sections, []
+    by_fold = {convfiles._fold(n): (n, f) for n, f in reversed(list(have.items()))}
+    out, media, placed = [], [], {}
+    for s in sections:
+        if not isinstance(s, dict):
+            out.append(s)
+            continue
+        ids: list[str] = []
+
+        def take(m: re.Match, ids: list[str] = ids) -> str:
+            name = convfiles.file_name(m.group(2))
+            hit = by_fold.get(convfiles._fold(name)) if name else None
+            if hit is None:
+                return m.group(0)
+            if hit[0] not in placed:
+                if len(placed) >= NAMED_PICTURES:
+                    return ""
+                alt = m.group(1).strip()
+                alt = convfiles.label_of(hit[0]) if not alt or convfiles.file_name(alt) else alt
+                try:
+                    raw = hit[1].read_bytes()[:20_000_000]
+                    pic = om.prepare(raw, f"f{len(placed) + 1}", "user", alt=alt[:160], title=hit[0][:120])
+                except (om.ImageError, OSError):
+                    return m.group(0)
+                placed[hit[0]] = pic
+                media.append(pic)
+            ids.append(placed[hit[0]].id)
+            return ""
+
+        content = _PICTURE_LINE.sub(take, str(s.get("content") or ""))
+        if ids:
+            figures = [*(f for f in s.get("figures") or [] if isinstance(f, str)), *dict.fromkeys(ids)]
+            out.append({**s, "content": re.sub(r"\n{3,}", "\n\n", content).strip(), "figures": figures})
+        else:
+            out.append(s)
+    return out, media
+
+
 def make_slides(args: dict, ctx) -> str:
     args, grounded = _ground("make_slides", args, ctx)
     if (sink := getattr(ctx.config, "canvas_sink", None)) is not None:  # a canvas turn (birds.canvas.turn)
@@ -563,9 +620,19 @@ def make_document(args: dict, ctx) -> str:
     media = args.pop("_media", None)
     if media is None:
         media = file_media(ctx, topic)
+    # a picture of the conversation named in a section (« ![légende](figure-1.png) »): that section's figure
+    sections, named = named_pictures(args["sections"], ctx)
+    if named:
+        from birds.harness.office_media import budget
+
+        titles = {m.title for m in named}  # a photo sent with the message and named in a section: placed once
+        media = budget([*named, *(m for m in media if not (m.kind == "user" and m.title in titles))])
+        kept = {m.id for m in media}
+        sections = [{**s, "figures": [f for f in s["figures"] if not f.startswith("f") or f in kept]}
+                    if isinstance(s, dict) and "figures" in s else s for s in sections]
     p = _new_path(ctx, args["title"], ".docx")
     preview: dict = {}
-    stats = build_docx(p, args["title"], args["sections"], args.get("subtitle") or "", preview, media=media,
+    stats = build_docx(p, args["title"], sections, args.get("subtitle") or "", preview, media=media,
                        theme=args.get("theme"), sources=args.get("sources") or read_sources(ctx), lang=lang,
                        request=getattr(ctx, "request", "") or "", options=_options(args, ctx))  # fmt: skip
     _show(ctx, preview)

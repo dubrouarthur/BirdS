@@ -442,6 +442,12 @@ _EN = re.compile(r"\b(?:the|is|are|and|for|that|with|you|we|what|how|please|can|
 
 
 def detect_lang(text: str) -> str:
+    if not _FR.search(text) and not _EN.search(text):
+        # a short order with none of the marker words (« convertis ce PDF en JPG », « fusionne ces deux PDF ») was
+        # read as English: the words themselves say it (birds/harness/lang.py); the web passes its own language
+        from birds.harness.lang import guess
+
+        return guess(text) or "en"
     return "fr" if len(_FR.findall(text)) >= len(_EN.findall(text)) and _FR.search(text) else "en"
 
 
@@ -919,10 +925,18 @@ def _file_edit_ask(text: str, attached: bool = False) -> bool:
 
 
 def _made_file(run, ctx: Context) -> bool:
-    """A make_* tool succeeded in this run, or a draft exists (a mail ask is answered by a draft, not a file)."""
+    """A make_* tool succeeded in this run, a draft exists (a mail ask is answered by a draft, not a file), or a run
+    on Bird's remote computer brought files back (a seaborn figure, a converted page: they are under the answer, so
+    « Voici le graphique » is true and no make_chart is owed; web end-to-end audit, 09/12/2026)."""
     return bool(ctx.drafts) or any(
         s.tool.startswith("make_") and s.tool != "make_chart" and not s.error for s in run.steps
-    )  # a chart is shown in the chat, it is not a file
+    ) or _runner_gave(run)  # a chart is shown in the chat, it is not a file
+
+
+def _runner_gave(run) -> bool:
+    """A run_python or file_job step of this run handed files to the person (downloads, pictures in its card)."""
+    return any(s.tool in ("run_python", "file_job") and not s.error
+               and ((getattr(s, "info", None) or {}).get("runner") or {}).get("back") for s in run.steps)
 
 
 _PRONOUNS = frozenset("il elle ils elles lui leur son sa ses eu he she they his her their him them it its had has".split())
@@ -1478,6 +1492,8 @@ class Agent:
 
         if not _runner.configured(self.cfg) or getattr(self, "_job_names", None) == []:
             off.add("file_job")
+        if not _runner.configured(self.cfg) or "run_python" not in self.cfg.allowed_tools:
+            off.add("run_command")  # the console of the remote computer: never the application's own machine
         return (set(self.cfg.allowed_tools) - off) | set(getattr(self, "extras", None) or ())
 
     def _job_files(self, ctx: Context) -> list[str]:
@@ -1485,12 +1501,17 @@ class Agent:
         from birds.harness import runner as _runner
         from birds.harness.tools import actions as _actions
 
+        self._job_tiers = []
         if not _runner.configured(self.cfg) or "file_job" not in self.cfg.allowed_tools \
                 or not getattr(self.cfg, "widgets", True):
             return []
         try:
+            # the same names as the groups a request can mean, the likeliest first (what Bird delivered last, the
+            # files the message brings…): the hint reads them in that order (intents.file_job_hint)
+            self._job_tiers = _actions.job_tiers(ctx)
             return _actions.job_files(ctx)
         except OSError:  # a workspace that cannot be listed: no job, the turn goes on
+            self._job_tiers = []
             return []
 
     def _handed_back(self, content: str, run: Run, plan, history) -> str:
@@ -2298,7 +2319,8 @@ class Agent:
                 # « convertis ce PDF en JPG » with a file at hand and Bird Runner configured: a vetted job
                 # (filejobs.py). A hint for the router and the fallback when it is off; a job the files at hand
                 # cannot feed is not hinted (intents.file_job)
-                if (fj := intents.file_job(req, run.lang, self._job_names)) is not None:
+                tiers = getattr(self, "_job_tiers", None) or [self._job_names]
+                if (fj := intents.file_job_hint(req, run.lang, tiers)) is not None:
                     found = [fj, *(i for i in found if i.tool != "file_job")]
             # --- end open data
             # « et à Lyon ? », « et en livres ? »: a short follow-up re-asks the previous turn's rich result, read from
@@ -2369,6 +2391,10 @@ class Agent:
                 return self._ask_user(run, ctx, messages, asked, t0)
             found, clock_words = plan.found(found), plan.clock_words(clock_words)
             routed = plan.routed(routed)
+            if "run_command" in self._allowed() and turnchecks.console_wanted(req):
+                # « dézippe cette archive et montre-moi ce qu'elle contient », « lance `wc -l` sur ce fichier »: the
+                # console of Bird's remote computer is offered (never called by the harness: the model decides)
+                found = [*found, intents.Intent("run_command", None)]
             if plan.active and getattr(self, "_recall", None) is not None and not attached and not any(i.args for i in found):
                 # the personal recall's safety net until the router is fine-tuned on it (docs/PERSONALIZATION.md:
                 # router alone 0.59 on its cases): the router chose no module and the words clearly ask for the
@@ -2744,11 +2770,13 @@ class Agent:
         pre_notes: list[list[str]] = []  # argument repairs made before validation, one list per queued call
         if resume is None and turnchecks.native_first(
                 prefill.tool if prefill is not None else "", bool(ctx.widgets),
-                bool(plan.active and plan.decision.get("office")), chartable, ctx.request):  # fmt: skip
+                bool(plan.active and plan.decision.get("office")), chartable, ctx.request,
+                planned=[i.kind for i in tplan]):  # fmt: skip
             # Bird's computer is for what no other tool does (owner's rule, 09/12/2026): a turn a module, a card,
-            # a chart or an office file answers does not get run_python or a file job on top, unless the person's
-            # own words ask for Python
-            withdrawn |= {"run_python", "file_job"}
+            # a chart or an office file answers does not get run_python on top, unless the person's own words ask
+            # for Python. A file manipulation the turn also asks (« fais le document et exporte-le en PDF ») keeps
+            # its file job: there the computer IS the right tool
+            withdrawn |= {"run_python", "run_command"} | (set() if any(i.tool == "file_job" for i in found) else {"file_job"})
         self._plan_event(tplan, run, ctx, "", offered_names=self._offered(withdrawn))
 
         while True:
@@ -3581,6 +3609,11 @@ class Agent:
                     hooks.on_step_end(len(run.steps) - 1, step)
                 messages.append({"role": "tool", "content": result})
                 self._remember(step, result, run, memory, repair.canonical(c["name"], c["arguments"]))
+                if step.tool == "run_python" and step.decision != "rejected" and "run_command" in self._allowed():
+                    # Bird ran a program on its remote computer: it may go on working there in the console (look at
+                    # what was written, check a result, fix and run again) for the rest of the turn
+                    withdrawn.discard("run_command")
+                    routed.discard("run_command")
                 if web_after_empty_card(step, ctx, self._allowed()):
                     # « qui est Arthur Dubrou » (live 02/12/2026): no encyclopedia entry, and the routing had set the
                     # web aside; the search is offered again for the next generation (else the model wrote « je n'ai

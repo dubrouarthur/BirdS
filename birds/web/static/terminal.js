@@ -5,7 +5,7 @@
 // result (birds/harness/tools/actions.py), never from the model's text. The rules are in terminal-data.js (pure).
 // Built with h() only (text nodes): program output is never read as HTML, escape sequences are removed.
 import { button, copyText, elapsed, h, icon, state } from "./core.js";
-import { feed, runState, sessionRuns, stripAnsi, tailLines } from "./terminal-data.js";
+import { feed, onceEach, runState, sessionRuns, stripAnsi, tailLines } from "./terminal-data.js";
 
 const lang = () => (state.prefs.lang === "en" ? "en" : "fr");
 
@@ -94,18 +94,27 @@ export function terminalText(w) {
 
 const PICTURE = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
 
+// the address of a picture's bytes (« mime,base64 »): made once, the same at every redraw of the console
+const blobUrl = onceEach(
+  (key) => {
+    const at = key.indexOf(",");
+    try {
+      const raw = atob(key.slice(at + 1));
+      const bytes = new Uint8Array(raw.length);
+      for (let i = 0; i < raw.length; i += 1) bytes[i] = raw.charCodeAt(i);
+      return URL.createObjectURL(new Blob([bytes], { type: key.slice(0, at) }));
+    } catch {
+      return null;
+    }
+  },
+  (url) => URL.revokeObjectURL(url),
+);
+
 /** A picture the run wrote (a matplotlib or seaborn figure, a converted page), from the runner's own bytes. */
 function picture(image) {
   if (!image || !PICTURE.has(image.mime) || typeof image.data !== "string" || !image.data) return null;
-  let url = "";
-  try {
-    const raw = atob(image.data);
-    const bytes = new Uint8Array(raw.length);
-    for (let i = 0; i < raw.length; i += 1) bytes[i] = raw.charCodeAt(i);
-    url = URL.createObjectURL(new Blob([bytes], { type: image.mime }));
-  } catch {
-    return null;
-  }
+  const url = blobUrl(`${image.mime},${image.data}`);
+  if (!url) return null;
   const name = String(image.name || "");
   return h(
     "figure",
@@ -173,7 +182,7 @@ function runNode({ card: w, cmd, step, folded }, n, many) {
   const err = stripAnsi(live ? step?.err : w.stderr);
   const files = (w.files || []).filter(Boolean);
   const pictures = (Array.isArray(w.images) ? w.images : []).map(picture).filter(Boolean);
-  const line = [cmd.bin, cmd.argv].filter(Boolean).join(" ");
+  const line = cmd.line || [cmd.bin, cmd.argv].filter(Boolean).join(" ");
   const copyCmd = cmd.bin === "python" ? cmd.code : line;
   return h(
     "li",

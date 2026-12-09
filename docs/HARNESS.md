@@ -2208,3 +2208,71 @@ chat) sont maintenant un outil du harnais et un module du catalogue.
 
 Mesure : banc des déclenchements 22 128/22 128 (20 724/20 724 avant ce lot). Reste à mesurer avec le modèle réel :
 le choix du module sans l'indice, les arguments et la phrase de réponse (`scripts/router_eval.py --file-job`).
+
+## 32. Interactivité entre fichiers, documents et graphiques (09/12/2026)
+
+Demande : « récupérer une image conçue par le runner ou un graphique de Bird et le mettre dans un document, demander
+à Bird de convertir un document en PDF ». Jusqu'ici un fichier livré par Bird ne revenait pas au tour suivant : il
+fallait le télécharger et le rejoindre.
+
+**Les fichiers de la conversation reviennent.** L'application renvoie avec chaque message les fichiers que Bird a
+livrés dans les réponses précédentes (`made-data.js` → champ `made` de `/api/chat`) : les plus récents d'abord, un
+seul par nom, huit au plus, dans le budget binaire de la requête ; un fichier dont la page n'a plus les octets
+(conversation rechargée, fichier trop lourd pour le stockage local) n'est pas renvoyé. Côté serveur
+(`birds/web/made.py`) ils valent **exactement une pièce jointe** : contenu non fiable, nom réduit à un nom simple
+(`sanitize_filename`), types de fichiers que Bird livre seulement, base64 validé, compte et taille bornés ; ils sont
+écrits sous `.bird_made/<tour>/` dans l'espace de travail éphémère du tour. Ce n'est pas un canal de confiance : le
+navigateur peut y mettre ce qu'il veut, comme dans une pièce jointe.
+
+**Ce que « le » désigne** (`tools/actions.job_tiers`, `intents.file_job_hint`) : un message qui apporte son propre
+fichier parle de ce fichier ; sinon la dernière livraison de Bird, puis les pièces jointes, puis les livraisons plus
+anciennes. Le premier groupe qui peut nourrir la tâche gagne (`job_inputs`) : « convertis-le en PDF » juste après un
+.docx lance `office_to_pdf` sur ce .docx, jamais sur un PDF joint trois tours plus tôt ; « fusionne ces deux PDF »
+avec deux PDF joints ne prend jamais un PDF que Bird a fait avant. `run_python` trouve ces fichiers dans son dossier
+et le résultat de l'outil les nomme.
+
+**Une image de la conversation dans un document.**
+- Canevas : « ajoute cette figure au document », « insère figure-1.png après la section 2 » → le harnais place
+  l'image lui-même (`canvas/inserts.py`, plan `direct`, aucune génération) : nouvelle version affichée, phrase qui
+  dit quelle image et où, 2-3 suites (commentaire, légende, export PDF si l'ordinateur distant est configuré). Une
+  demande qui fait plus (« ajoute cette image et commente-la ») va au modèle, qui reçoit les noms des images
+  disponibles et écrit `::: image file="figure-1.png"` (`canvas/dsl.py`) ; un nom inconnu devient un emplacement
+  vide signalé, jamais une recherche sur le Web.
+- Fichier : dans `make_document`, une ligne Markdown `![légende](figure-1.png)` qui nomme une image de la
+  conversation la place dans la section, avec sa légende (`tools/files.named_pictures`, six au plus) ; elle est
+  dans le .docx et dans l'aperçu.
+- Toujours : le nom n'est jamais un chemin (comparé aux noms de la conversation), l'image est décodée et
+  **réécrite** par Pillow (`canvas/files.media_of`, `office_media.prepare` : métadonnées retirées, 1 600 px au plus,
+  PNG gardé pour un tracé, JPEG sinon), un SVG ou un fichier qui n'est pas une image est refusé.
+
+**Un graphique de Bird dans un document.** Sans l'ordinateur distant (règle du 09/12/2026 : il ne sert qu'à ce
+qu'aucun outil ne fait) : le graphique entre comme bloc natif, tracé à partir de **ses données** par le canevas et,
+dans le .docx, par le moteur de rendu du serveur (`office_media.chart_png`, Pillow). « ce graphique » désigne le plus
+récent du graphique de Bird et de la figure d'un run (`chart_turn` contre le tour de la figure) ; une photo envoyée
+avec le message n'est jamais « ce graphique ».
+
+**Convertir un livrable.** « exporte en PDF », « donne-moi le PDF » (`intents._FJ_BARE_PDF`, seulement avec un
+fichier Office à disposition, message court) → `office_to_pdf`. Si un document, des diapos ou un tableau est ouvert
+dans le canevas, le serveur exporte d'abord **la version courante** (`made.export_open`, avec les images que
+l'application joint quand le message nomme un format) et c'est elle que l'ordinateur distant convertit ; le plan du
+canevas se retire (`canvas_web.file_job_asked`) : le document n'est pas modifié. Une demande sur le contenu
+(« ajoute une section sur l'export PDF », « le PDF est-il à jour ? ») n'est jamais un export.
+
+**Qui décide.** Le modèle : `intents.file_job_hint` et `inserts.ask_picture` sont des indices et un filet de
+secours, avec leurs gardes. Le catalogue du routeur n'est pas modifié par ce lot (aucun changement de prompt à
+mesurer) ; les gabarits d'entraînement « fichier livré par Bird » sont dans `scripts/file_job_data.py`
+(`fj_made_*`, `fjno_made_*` : décisions du routeur seulement).
+
+**Mesures.** Banc des déclenchements : 25 604/25 604 (25 569/25 569 avant ; +35 cas `file_job`, aucune autre famille
+ne bouge). Tests : `tests/test_conv_files.py` (règles, tours complets avec modèle scripté et runner local réel,
+LibreOffice compris, requêtes web de bout en bout), `tests/js/made.test.mjs`. Captures regardées : document avec
+figure insérée, 360 px sombre et bureau clair (serveur de démonstration ; la figure était ajoutée à la requête).
+
+**Non mesuré.** Rien n'a été mesuré avec le modèle réel : le choix de `file_job` sans l'indice sur « mets-le en
+PDF », l'écriture de `::: image file=…` ou de `![…](figure-1.png)` par le modèle quand la demande dépasse
+l'insertion simple.
+
+**Limites connues.** Un livrable modifié dans le canevas puis **fermé** n'est pas à disposition (son ancien fichier
+est écarté, sa version courante n'est exportée que panneau ouvert) ; après rechargement de la page, les fichiers
+lourds ne reviennent pas ; si une image du document ouvert ne tient pas dans la requête, le PDF exporté ne l'a pas et
+la réponse ne le dit pas encore ; « tu peux me le faire en PDF ? » n'est pas lu par l'indice.

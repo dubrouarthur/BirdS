@@ -116,6 +116,26 @@ def stem(name):
     return os.path.splitext(os.path.basename(name))[0]
 def done(*names):
     print("OK " + json.dumps(list(names), ensure_ascii=False))
+def _why(error):
+    # one plain line instead of a traceback, for the failures a person's file causes (filejobs.reason reads it)
+    text, name = str(error), type(error).__name__
+    which = FILES[0] if len(FILES) == 1 else "one of the files"
+    for f in FILES:
+        if isinstance(error, FileNotFoundError) and not os.path.exists(f):
+            sys.exit(f"the file {f} is not on this computer")
+        if f in text or getattr(error, "filename", None) in (f, os.path.abspath(f)):
+            which = f
+    low = text.lower()
+    if "password" in low or "decrypt" in low or "encrypted" in low:
+        sys.exit(f"the file {which} is protected by a password")
+    if isinstance(error, MemoryError) or "decompression bomb" in low:
+        sys.exit(f"the file {which} is too large to be processed here")
+    if name in ("PdfiumError", "PdfReadError", "PdfStreamError", "EmptyFileError", "UnidentifiedImageError",
+                "BadZipFile", "InvalidFileException", "JSONDecodeError", "UnicodeDecodeError", "ParserError"):
+        sys.exit(f"the file {which} could not be read: it is damaged or not what its name says")
+for _f in FILES:
+    if os.path.isfile(_f) and os.path.getsize(_f) == 0:
+        sys.exit(f"the file {_f} is empty")
 '''
 
 _BODY = {
@@ -267,6 +287,11 @@ env = dict(os.environ, HOME=here)
 profile = "-env:UserInstallation=file://" + os.path.join(here, ".bird-lo")
 def last(r, default):
     return (r.stderr.strip().splitlines() or [default])[-1][:160]
+# a hardened profile, written before LibreOffice starts: no macro of a document ever runs (very high security,
+# execution disabled), no link to another file or to a server is followed or refreshed
+os.makedirs(".bird-lo/user", exist_ok=True)
+with open(".bird-lo/user/registrymodifications.xcu", "w", encoding="utf-8") as fh:
+    fh.write({lo_profile!r})
 out = []
 try:
     for f in FILES:
@@ -360,6 +385,24 @@ done(name)
 }
 
 
+def _lo_item(path: str, name: str, value: str) -> str:
+    return (f'<item oor:path="/org.openoffice.Office.{path}"><prop oor:name="{name}" oor:op="fuse">'
+            f"<value>{value}</value></prop></item>\n")
+
+
+# LibreOffice's settings for a conversion (office_to_pdf): macros off whatever the document says, links never updated
+LO_PROFILE = (
+    '<?xml version="1.0" encoding="UTF-8"?>\n<oor:items xmlns:oor="http://openoffice.org/2001/registry" '
+    'xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">\n'
+    + _lo_item("Common/Security/Scripting", "MacroSecurityLevel", "3")
+    + _lo_item("Common/Security/Scripting", "DisableMacrosExecution", "true")
+    + _lo_item("Common/Security/Scripting", "BlockUntrustedRefererLinks", "true")
+    + _lo_item("Writer/Content/Update", "Link", "0")
+    + _lo_item("Calc/Content/Update", "Link", "1")
+    + "</oor:items>\n"
+)
+
+
 def program(job: str, files: list[str], params: dict | None = None) -> str:
     """The Python program of a checked job; file names and parameters travel as one JSON literal."""
     j, names, clean = check(job, files, params)
@@ -369,7 +412,48 @@ def program(job: str, files: list[str], params: dict | None = None) -> str:
         body = body.format(max_pages=MAX_PAGES)
     elif j.name == "ocr_pdf_or_image":
         body = body.format(max_ocr=MAX_OCR_PAGES)
-    return _HEAD.format(args=args) + body
+    elif j.name == "office_to_pdf":
+        body = body.replace("{lo_profile!r}", repr(LO_PROFILE))
+    # the job runs under one handler: a file that cannot be opened ends in one plain line, never a traceback
+    lines = "".join("    " + line if line.strip() else line for line in body.splitlines(keepends=True))
+    return (_HEAD.replace("{args!r}", repr(args)) + "try:\n" + lines.rstrip("\n")
+            + "\nexcept Exception as _error:\n    _why(_error)\n    raise\n")
+
+
+# What a job that could not run says to the person, in their language (the model reads the English line): the
+# line a program exits with, or the check's own refusal. (pattern, French, English); {0}, {1}: its numbers.
+_REASONS = (
+    (r"protected by a password", "Ce fichier est protégé par un mot de passe : Bird ne peut pas l'ouvrir.",
+     "This file is protected by a password: Bird cannot open it."),
+    (r"\bis empty\b", "Ce fichier est vide.", "This file is empty."),
+    (r"could not be read", "Ce fichier est illisible : il est abîmé ou n'est pas du type annoncé.",
+     "This file cannot be read: it is damaged or not of the type its name says."),
+    (r"has (\d+) pages; at most (\d+)", "Ce PDF a {0} pages : la limite est de {1} pages à la fois.",
+     "This PDF has {0} pages: the limit is {1} pages at once."),
+    (r"outside the document \(it has (\d+) pages\)", "Ces pages n'existent pas : le document a {0} pages.",
+     "These pages do not exist: the document has {0} pages."),
+    (r"is not installed|has neither", "Cette tâche n'est pas encore installée sur l'ordinateur distant de Bird.",
+     "This job is not installed on Bird's remote computer yet."),
+    (r"already compact", "Ce PDF est déjà compact : aucune version plus légère.",
+     "This PDF is already compact: no smaller version."),
+    (r"no text was recognised", "Aucun texte reconnu dans ce fichier.", "No text was recognised in this file."),
+    (r"already in the", "Le fichier est déjà dans ce format.", "The file is already in this format."),
+    (r"larger than (\d+) MB|too large", "Ce fichier est trop volumineux pour cette tâche.",
+     "This file is too large for this job."),
+    (r"needs \d+ file", "Aucun fichier de la conversation ne convient à cette tâche.",
+     "No file of the conversation fits this job."),
+    (r"must be|must list|unknown job", "La tâche demandée n'est pas possible avec ces réglages.",
+     "The job asked is not possible with these settings."),
+)
+
+
+def reason(line: str, lang: str = "fr") -> str:
+    """One calm sentence, French or English, for a job that did not complete (``line``: what its program or the
+    check said). Never the program's own words: an unknown failure is « La tâche n'a pas abouti »."""
+    for pattern, fr, en in _REASONS:
+        if m := re.search(pattern, str(line or "")):
+            return (en if lang == "en" else fr).format(*m.groups())
+    return "The job did not complete." if lang == "en" else "La tâche n'a pas abouti."
 
 
 def results(stdout: str) -> list[str]:

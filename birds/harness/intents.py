@@ -333,6 +333,15 @@ _NOT_A_MAP_CARD = re.compile(
 )
 
 
+# « draw a bar chart in Python », « a progress bar in React », « bar chart in Excel »: a figure or a piece of
+# interface, never a bar to find near « Python » (web end-to-end audit of run_python, 09/12/2026)
+_NOT_A_BAR = re.compile(
+    r"\b(?:bar\s*(?:charts?|graphs?|plots?|diagrams?|codes?|race)|(?:stacked|grouped|horizontal|vertical|error)\s+bars?|"
+    r"(?:progress|nav(?:igation)?|tool|side|menu|status|scroll|search|title|task|address|space|tab)[\s-]?bars?)\b",
+    re.I,
+)
+
+
 def _person(q: str) -> bool:
     if _PERSON_WORDS.search(q):
         return True
@@ -531,6 +540,8 @@ _WHERE_CUE = re.compile(
 def places(text: str, lang: str = "fr") -> Intent | None:
     raw = " ".join(_URL.sub(" ", text or "").split())
     if not raw or _NEVER.search(raw) or _NOT_A_MAP_CARD.search(raw) or _HOWTO.search(raw) or _PERSON_HOME.search(raw):
+        return None
+    if _NOT_A_BAR.search(raw):
         return None
     if _EMAIL.search(raw):
         return None  # « envoie à cette adresse : paul@example.com »: an e-mail address, never a map
@@ -1328,7 +1339,7 @@ _FJ_FMT = re.compile(r"\b(jpe?g|png|webp)\b", re.I)
 _FJ_SRC = (
     ("pdf", re.compile(r"\b(?:ce|cet|le|du|mon|ces|les|mes|des|this|the|my|these|those)\s+(?:(?:deux|trois|quatre|"
                        r"cinq|two|three|four|five|\d)\s+)?(?:fichiers?\s+|documents?\s+)?pdfs?\b", re.I)),
-    ("image", re.compile(r"\b(?:images?|photos?|pictures?|captures?(?:\s+d'[ée]cran)?|screenshots?|scans?|"
+    ("image", re.compile(r"\b(?:images?|photos?|pictures?|figures?|captures?(?:\s+d'[ée]cran)?|screenshots?|scans?|"
                          r"jpe?gs?|pngs?|webp|tiff?|bmp)\b", re.I)),
     ("table", re.compile(r"\b(?:csv|tsv|xlsx|excel|classeur|tableur|spreadsheet|workbook|json)\b", re.I)),
     ("office", re.compile(r"\b(?:word|docx?|odt|rtf|powerpoint|pptx?|odp|diapos?|diaporama|slides?|deck|"
@@ -1340,6 +1351,18 @@ _FJ_ONE = re.compile(r"\b(?:en|dans|into|in|to)\s+(?:un|a|one)\s+(?:seul\s+|sing
 _FJ_GENERIC = re.compile(r"\b(?:ce|cet|ces|le|les|mes|mon|this|these|those|the|my)\s+(?:(?:deux|trois|quatre|two|"
                          r"three|four|\d)\s+)?(?:fichiers?|documents?|pi[èe]ces?\s+jointes?|files?|attachments?)\b|"
                          r"-(?:le|les)\b|\b(?:it|them)\b|ci-joint|\battached\b", re.I)  # fmt: skip
+# « exporte en PDF », « télécharge-le en PDF », « donne-moi le PDF », « une version PDF stp »: the whole message asks
+# for the PDF of what is at hand and names nothing else. Read only with files at hand (the open deliverable, the
+# document Bird just made, an attached Word file): the files say what « it » is, and a PDF alone is never converted.
+_FJ_BARE_PDF = re.compile(
+    r"^\W*(?:(?:ok|okay|oui|et|alors|maintenant|puis|ensuite|super|parfait|merci|please|now|and|then|great|"
+    r"peux-tu|tu\s+peux|pourrais-tu|can\s+you|could\s+you)[\s,!.]+){0,3}"
+    rf"(?:{_FJ_CONV}|t[ée]l[ée]charge\w*|download|donne\w*|give|envoie\w*|send|sors|sortir|g[ée]n[èe]re\w*|"
+    r"generate|get|je\s+(?:veux|voudrais|souhaite)|j'aimerais|il\s+me\s+faut|i\s+(?:want|need|would\s+like)|i'd\s+like)"
+    r"(?:[-\s]+(?:moi|me|nous|le|la|les|l'|it|them|[çc]a|that|this|avoir|have|faire|en\s+faire))*\s*"
+    r"(?:(?:en|au\s+format|sous\s+forme\s+de|as|in|to|into)\s+)?(?:(?:une?|la|le|the|a|an|sa|son|its)\s+)?"
+    r"(?:(?:version|copie|export|fichier|file|copy)\s+)?(?:(?:en|au\s+format|as|in)\s+)?\.?pdf\b"
+    r"[\s,.!?]*(?:(?:stp|svp|s'il\s+(?:te|vous)\s+pla[iî]t|please|merci|thanks)[\s,.!?]*)?$", re.I)
 _FJ_NUM = r"(?:\d{1,4}(?:\s*(?:-|–|à|a|au|to|through)\s*\d{1,4})?)"
 _FJ_PAGES = re.compile(
     r"\b(?:extrai\w*|extract\w*|garde\w*|conserve\w*|isole\w*|sors|sortir|r[ée]cup[èe]re\w*|keep|pull\s+out|split\s+out|"
@@ -1404,6 +1427,9 @@ def file_job(text: str, lang: str = "fr", files=None) -> Intent | None:
     if tgt:  # the words after the target are not a source: « en JPG » names no picture at hand
         rest = t[: target.start("t")] + " " + t[target.end("t"):]
         said = {k for k, rx in _FJ_SRC if rx.search(rest)}
+    if files and len(t) <= 80 and _FJ_BARE_PDF.match(t):
+        # « exporte en PDF », « donne-moi le PDF »: the PDF of what is at hand (never of a PDF)
+        generic, said, tgt = True, set(), "pdf"
     if _FJ_OCR.search(t):
         args = {"job": "ocr_pdf_or_image"}
     elif (m := _FJ_PAGES.search(t)) or (m := _FJ_FIRST.search(t)):
@@ -1467,6 +1493,20 @@ def file_job(text: str, lang: str = "fr", files=None) -> Intent | None:
     if _FJ_CONTENT.search(t):
         return Intent("file_job", None, keep_web=False)  # « résume ce PDF et convertis-le en JPG »: offered only
     return Intent("file_job", args, keep_web=False)
+
+
+def file_job_hint(text: str, lang: str = "fr", tiers=None) -> Intent | None:
+    """``file_job`` read against the groups of files a request can mean, the likeliest first (tools/actions.job_tiers:
+    what Bird delivered last, the files the message brings, the attachments, everything): « convertis-le en PDF »
+    right after Bird made a document is that document, whatever else the conversation holds. The first group that
+    gives a job wins; a job only offered (a content task with it) stays offered."""
+    offered = None
+    for names in tiers or [[]]:
+        hit = file_job(text, lang, list(names))
+        if hit is not None and hit.args:
+            return hit
+        offered = offered or hit
+    return offered
 
 
 def file_job_only(text: str) -> bool:

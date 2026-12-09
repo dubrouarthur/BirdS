@@ -516,6 +516,16 @@ def _directive_part(kind: str, word: str, rest: str, body: list[str], title: str
         items = [k for k in (kpi_item(ln) for ln in text_lines) if k]
         return settle_kpi({"t": "kpi", "items": items[:6]}) if items else []
     if kind == "image":
+        from . import files as convfiles
+
+        # a file of the conversation (a figure a run drew, a photo sent with the message), named exactly: placed as
+        # it is by the harness (canvas/files.place), never searched on the web
+        named = convfiles.file_name(attrs.get("file") or attrs.get("fichier") or attrs.get("src") or "")
+        if named:
+            cap = attrs.get("caption") or attrs.get("legende") or attrs.get("légende") or ""
+            alt = attrs.get("alt") or cap or attrs.get("query") or left or convfiles.label_of(named)
+            return [{"t": "image", "file": named, "query": _cut(named, 120), "alt": _cut(alt, 160),
+                     "caption": _cut(cap, 200)}]  # fmt: skip
         query = attrs.get("query") or attrs.get("q") or attrs.get("recherche") or attrs.get("search") or left
         if not query and text_lines:
             query = _clean_inline(" ".join(text_lines))
@@ -826,6 +836,15 @@ def _content_parts(lines: list[str], repairs: list[str]) -> list[dict]:
         if img:
             flush()
             alt, target = img.group(1).strip(), img.group(2).strip()
+            from . import files as convfiles
+
+            named = convfiles.file_name(target.split(" ")[0] if target else "")
+            if named:  # « ![Ventes par mois](figure-1.png) »: a file of the conversation, with its caption
+                parts.append({"t": "image", "file": named, "query": _cut(named, 120),
+                              "alt": _cut(alt or convfiles.label_of(named), 160),
+                              "caption": _cut("" if convfiles.file_name(alt) else alt, 200)})  # fmt: skip
+                i += 1
+                continue
             query = alt or _picture_words(target)
             if target.startswith(("http://", "https://", "data:", "//")):
                 repairs.append("image URL ignored: its words became the search query" if query
@@ -1305,7 +1324,10 @@ def _part_dsl(p: dict) -> list[str]:
                               for k in p.get("items") or []] + [":::"]  # fmt: skip
     if t == "image":
         q = str(p.get("query", "")).replace('"', "'")
-        head = f'::: image query="{q}"'
+        from . import files as convfiles
+
+        # a file of the conversation keeps its name: a rewrite of the block places the same picture again
+        head = f'::: image file="{q}"' if convfiles.file_name(q) == q and q else f'::: image query="{q}"'
         alt, cap = str(p.get("alt") or "").replace('"', "'"), str(p.get("caption") or "").replace('"', "'")
         if alt and alt != p.get("query"):
             head += f' alt="{alt}"'  # a hand-written alt text, shown so that a rewrite keeps it
@@ -1523,6 +1545,11 @@ def _part_ok(p) -> dict:
             out["media"] = p["media"]
         elif p.get("missing") is True:
             out["missing"] = True  # searched, none found: a designed placeholder (« Chercher » / « Importer »)
+        if "media" not in out and isinstance(p.get("file"), str):
+            from . import files as convfiles
+
+            if convfiles.file_name(p["file"]) == p["file"]:
+                out["file"] = p["file"]  # a file of the conversation, placed by the harness (canvas/files.place)
         return out
     if t == "chart":
         cols, rows = p.get("columns"), p.get("rows")
