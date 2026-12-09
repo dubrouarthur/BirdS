@@ -948,7 +948,8 @@ def test_static_payload_budget():
     # both lots merged (energy labels, medicines, connector library): measured 4304881, ceiling 4310000
     # the actions that follow the attached file's kind (photo, PDF, archive…), the recipe starter and the home cards
     # that vary from visit to visit (09/12/2026: quick-actions.js +5 kB, strings +4 kB): measured 4315406, ceiling 4320000
-    assert total < 4320000, f"static payload is {total} bytes"
+    # + the interface audit (app.css +3.3 kB, attach.js and i18n.js +0.6 kB): ceiling 4325000
+    assert total < 4325000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
