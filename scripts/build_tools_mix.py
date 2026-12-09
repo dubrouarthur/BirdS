@@ -749,7 +749,9 @@ def office(rng):
             "fr",
             f"prépare une présentation sur {topic} avec des chiffres récents",
             None,
-            _lab([_m("office", kind="slides")], agent="auto", web=True),
+            # figures to find and source: a team task (crew.decide starts the team on these words; the label was
+            # « auto » until 09/12/2026, the cause of the seven live « auto » on such asks)
+            _lab([_m("office", kind="slides")], agent="on", web=True),
         )
     for p in PEOPLE[:6]:
         for why in ("pour décaler la réunion", "pour relancer la facture 2025-114", "pour le remercier"):
@@ -2810,6 +2812,16 @@ def build(n: int = 6000, seed: int = 0, heldout_share: float = 0.12) -> dict:
         st[split]["tool_call_extra"] += len(cs[split])
         st[split]["fr"] += sum(r["lang"] == "fr" for r in cs[split])
     st["held_out_templates"] = sorted(set(st["held_out_templates"]) | set(cs["held"]))
+    r3 = __import__("retrain_v3_data").records(sys.modules[__name__], seed)  # the indirect asks of § 9 (09/12/2026)
+    for split in ("train", "eval"):
+        out[split] += r3[split]
+        st[split]["retrain_v3"] = len(r3[split])
+        st[split]["records"] += len(r3[split])
+        st[split]["router"] += sum(r["task"] == "router" for r in r3[split])
+        st[split]["tool_call_extra"] += sum(r["task"] == "tool_call_extra" for r in r3[split])
+        st[split]["fr"] += sum(r["lang"] == "fr" for r in r3[split])
+    st["held_out_templates"] = sorted(set(st["held_out_templates"]) | set(r3["held"]))
+    st["retrain_v3"] = r3["stats"]
     out["stats"] = st
     return out
 

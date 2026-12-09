@@ -36,6 +36,7 @@ if PAYLOAD:
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+EARLY_LOG_STEPS = (1, 2, 5, 10)  # tokens per second and memory in the first minutes: a slow run is stopped early
 LORA_TARGETS = [  # every weight matrix of the language model; the tiny in_proj_a/b gates are left alone
     "in_proj_qkv",
     "in_proj_z",
@@ -228,6 +229,33 @@ def run_bench(tok, model, dev, items: list[dict], batch_tokens: int, tag: str, o
     return report
 
 
+def shard_items(items: list[dict], shard: str) -> list[dict]:
+    """The items of shard ``i/n``: sorted by generation budget and prompt size, then every n-th, so the shards cost
+    about the same and each card finishes at about the same time."""
+    i, n = (int(x) for x in shard.split("/"))
+    order = sorted(items, key=lambda it: (it["max_new_tokens"], len(json.dumps(it["messages"])), it["id"]))
+    return order[i::n]
+
+
+def merge_bench(out: Path, tag: str, shards: int) -> dict:
+    """bench_<tag>.json from the reports of the shards (every item once, the scores aggregated again)."""
+    from birds.scoring import aggregate
+
+    parts = [json.loads((out / f"bench_{tag}.shard{i}.json").read_text("utf-8")) for i in range(shards)]
+    results = [r for p in parts for r in p["results"]]
+    if len({r["id"] for r in results}) != len(results):
+        raise SystemExit("bench shards overlap")
+    gen = sum(p["generated_tokens"] for p in parts)
+    wh = [p.get("energy_wh") for p in parts]
+    report = {"tag": tag, "n": len(results), "seconds": max(p["seconds"] for p in parts), "shards": shards,
+              "generated_tokens": gen, "tokens_per_second": round(sum(p["tokens_per_second"] for p in parts), 1),
+              "energy_wh": round(sum(wh), 2) if all(isinstance(x, (int, float)) for x in wh) else None,
+              "scores": aggregate(results)}  # fmt: skip
+    write_json(out / f"bench_{tag}.json", {**report, "results": results})
+    log("BENCH", tag, json.dumps(report, ensure_ascii=False))
+    return report
+
+
 # ------------------------------------------------------------------ training
 def make_batches(examples: list[dict], batch_tokens: int, rng: random.Random) -> list[list[dict]]:
     """Length-bucketed batches of at most `batch_tokens` padded tokens, in random order."""
@@ -279,7 +307,7 @@ def _encode_one(r: dict) -> tuple[list[dict], int]:
     return encs, dropped
 
 
-def encode_file(tok, path, max_len: int, limit: int, seed: int) -> tuple[list[dict], dict]:
+def encode_file(tok, path, max_len: int, limit: int, seed: int, workers: int = 0) -> tuple[list[dict], dict]:
     from birds.render import IGNORE
 
     recs = read_jsonl(path)
@@ -288,7 +316,7 @@ def encode_file(tok, path, max_len: int, limit: int, seed: int) -> tuple[list[di
     out, dropped = [], 0
     global _ENC
     _ENC = (tok, max_len)
-    workers = min(os.cpu_count() or 1, 32)
+    workers = min(workers or os.cpu_count() or 1, 32)
     if len(recs) > 2000 and workers > 1:
         # tokenizing ~100k conversations through the chat template takes ~10 min on one core while the GPU waits
         import multiprocessing as mp
@@ -329,14 +357,16 @@ def label_losses(model, ids, lab, att):
     return torch.nn.functional.cross_entropy(logits.float(), lab[:, 1:][keep], reduction="none"), rows
 
 
-def evaluate(model, eval_batches, pad_id, dev) -> dict:
-    """Mean loss per label token, overall and per source."""
+def evaluate(model, eval_batches, pad_id, dev, dist=None, rank: int = 0, world: int = 1) -> dict:
+    """Mean loss per label token, overall and per source. On several cards every rank scores its share of the
+    batches and the sums are added up: no card idles during an evaluation."""
     import torch
 
     model.eval()
     tot, n, per = 0.0, 0, {}
+    sources = sorted({e["source"] for g in eval_batches for e in g})
     with torch.no_grad():
-        for g in eval_batches:
+        for g in eval_batches[rank::world] if world > 1 else eval_batches:
             ids, lab, att = collate(g, pad_id, dev)
             losses, rows = label_losses(model, ids, lab, att)
             sums = torch.zeros(len(g), device=losses.device).index_add_(0, rows, losses)
@@ -347,23 +377,147 @@ def evaluate(model, eval_batches, pad_id, dev) -> dict:
                 a = per.setdefault(e["source"], [0.0, 0])
                 a[0], a[1] = a[0] + s, a[1] + c
     model.train()
+    if world > 1:
+        box = torch.zeros(2 + 2 * len(sources), dtype=torch.float64, device=dev)
+        box[0], box[1] = tot, n
+        for i, src in enumerate(sources):
+            box[2 + 2 * i], box[3 + 2 * i] = per.get(src, [0.0, 0])
+        dist.all_reduce(box)
+        tot, n = box[0].item(), box[1].item()
+        per = {src: [box[2 + 2 * i].item(), box[3 + 2 * i].item()] for i, src in enumerate(sources)}
     return {
         "loss": round(tot / max(n, 1), 4),
         "by_source": {k: round(v[0] / max(v[1], 1), 4) for k, v in sorted(per.items())},
     }
 
 
+def dist_env() -> tuple[int, int]:
+    """(rank, world size) of this process: (0, 1) unless started by ``python -m torch.distributed.run`` (torchrun),
+    which sets RANK and WORLD_SIZE, one process per GPU."""
+    world = int(os.environ.get("WORLD_SIZE", "1") or 1)
+    return (int(os.environ.get("RANK", "0") or 0), world) if world > 1 else (0, 1)
+
+
+def dist_init():
+    """Join the process group (NCCL on GPUs, gloo on CPU) and take this rank's own card."""
+    import torch
+    import torch.distributed as dist
+
+    if not dist.is_initialized():
+        dist.init_process_group("nccl" if torch.cuda.is_available() else "gloo")
+    if torch.cuda.is_available():
+        torch.cuda.set_device(int(os.environ.get("LOCAL_RANK", os.environ.get("RANK", "0"))))
+    return dist
+
+
+def rank_batches(batches: list, start: int, rank: int, world: int, accum: int) -> list:
+    """The batches of one optimizer step for this rank: every rank holds the same shuffled list and takes every
+    ``world``-th batch of the step's ``accum * world`` consecutive ones, so no batch is seen twice in an epoch."""
+    return [batches[start + i * world + rank] for i in range(accum)]
+
+
+def padded(batch: list[dict]) -> int:
+    """Padded tokens of a batch: what its forward pass costs in time and memory."""
+    return len(batch) * max(len(e["input_ids"]) for e in batch)
+
+
+def step_groups(batches: list, per_step: int, window: int = 4) -> list[list]:
+    """The epoch as optimizer steps of ``per_step`` batches of about the same cost, so that no card waits for
+    another at the gradient average: within windows of ``window`` steps of the shuffled list, the batches are
+    sorted by padded tokens and cut into steps. The tail shorter than a step waits for the next shuffle."""
+    out = []
+    n = len(batches) // per_step * per_step
+    if window <= 0:  # the shuffled order as it is (what a single card sees with the same accumulation)
+        return [batches[i : i + per_step] for i in range(0, n, per_step)]
+    for w in range(0, n, per_step * window):
+        chunk = sorted(batches[w : min(w + per_step * window, n)], key=padded)
+        out += [chunk[i : i + per_step] for i in range(0, len(chunk), per_step)]
+    return out
+
+
+def gpu_sample() -> list[dict] | None:
+    """Utilisation and memory of every card right now (nvidia-smi), for the log: are all the cards working?"""
+    if not shutil.which("nvidia-smi"):
+        return None
+    try:
+        got = subprocess.run(["nvidia-smi", "--query-gpu=index,utilization.gpu,memory.used",
+                              "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=10)  # fmt: skip
+        rows = [[x.strip() for x in line.split(",")] for line in got.stdout.splitlines() if line.strip()]
+        return [{"card": int(r[0]), "util_pct": int(r[1]), "mem_gb": round(int(r[2]) / 1024, 1)} for r in rows]
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+        return None
+
+
+def backward_batch(model, batch, pad_id, dev, scale: float, state: dict) -> tuple[float, int]:
+    """Forward and backward of one batch: (its loss, its tokens). A batch that does not fit the card is cut in two
+    and retried (and so is every later batch of that size: ``state["limit"]``), instead of a job lost to one
+    out-of-memory error; a single example that does not fit is skipped and counted."""
+    import torch
+
+    limit = state.get("limit")
+    if limit and padded(batch) > limit and len(batch) > 1:
+        half = len(batch) // 2
+        la, ta = backward_batch(model, batch[:half], pad_id, dev, scale * half / len(batch), state)
+        lb, tb = backward_batch(model, batch[half:], pad_id, dev, scale * (len(batch) - half) / len(batch), state)
+        return (la * half + lb * (len(batch) - half)) / len(batch), ta + tb
+    try:
+        ids, lab, att = collate(batch, pad_id, dev)
+        loss = label_losses(model, ids, lab, att)[0].mean()
+        (loss * scale).backward()
+        return loss.item(), int(att.sum())
+    except torch.OutOfMemoryError:
+        ids = lab = att = loss = None
+        torch.cuda.empty_cache()
+        if len(batch) == 1:
+            state["skipped"] = state.get("skipped", 0) + 1
+            log("out of memory on a single example of", padded(batch), "tokens: skipped")
+            return 0.0, 0
+        state["limit"] = min(state.get("limit") or padded(batch), padded(batch)) // 2 + 1
+        state["splits"] = state.get("splits", 0) + 1
+        log("out of memory on", padded(batch), "padded tokens: batches above", state["limit"], "are now cut in two")
+        return backward_batch(model, batch, pad_id, dev, scale, state)
+
+
+def sync_grads(params, dist, world: int):
+    """Average the gradients of the trainable weights over the ranks (one all_reduce on a flat vector)."""
+    import torch
+
+    flat = torch.cat([(p.grad if p.grad is not None else torch.zeros_like(p)).reshape(-1) for p in params])
+    dist.all_reduce(flat)
+    flat /= world
+    i = 0
+    for p in params:
+        n = p.numel()
+        p.grad = flat[i : i + n].view_as(p).to(p.dtype).clone()
+        i += n
+
+
 def train(a):
     import torch
     from peft import LoraConfig, get_peft_model
 
-    out, local = Path(a.out), Path("/tmp/bird_run")
+    rank, world = dist_env()
+    main_rank = rank == 0
+    out, local = Path(a.out), Path(f"/tmp/bird_run{rank or ''}")
     local.mkdir(parents=True, exist_ok=True)
-    tok, model, dev = load_model(a.model, None, True)
+    dist = None
+    if world > 1:
+        # several cards: tokenize before any CUDA or process-group state exists (the encoder forks its workers),
+        # every rank on its share of the cores; the same seed gives every rank the same examples and batches
+        from transformers import AutoTokenizer
+
+        tok = AutoTokenizer.from_pretrained(a.model)
+        workers = max(1, (os.cpu_count() or 1) // world)
+        train_ex, st = encode_file(tok, Path(a.data) / "train.jsonl", a.max_len, a.max_examples, a.seed, workers)
+        eval_ex, est = encode_file(tok, Path(a.data) / "eval.jsonl", a.max_len, a.max_eval, a.seed, workers)
+        dist = dist_init()
+        tok, model, dev = load_model(a.model, None, True)
+    else:
+        tok, model, dev = load_model(a.model, None, True)
+        train_ex, st = encode_file(tok, Path(a.data) / "train.jsonl", a.max_len, a.max_examples, a.seed)
+        eval_ex, est = encode_file(tok, Path(a.data) / "eval.jsonl", a.max_len, a.max_eval, a.seed)
     rng = random.Random(a.seed)
-    train_ex, st = encode_file(tok, Path(a.data) / "train.jsonl", a.max_len, a.max_examples, a.seed)
-    eval_ex, est = encode_file(tok, Path(a.data) / "eval.jsonl", a.max_len, a.max_eval, a.seed)
-    log("train", st, "eval", est)
+    log("rank", rank, "of", world, "train", st, "eval", est)
 
     model.config.use_cache = False
     if dev == "cuda" and a.grad_checkpointing:
@@ -380,11 +534,20 @@ def train(a):
     model = get_peft_model(model, cfg)
     params = [p for p in model.parameters() if p.requires_grad]
     log("trainable params", sum(p.numel() for p in params), "of", sum(p.numel() for p in model.parameters()))
+    if world > 1:  # every rank starts from rank 0's adapter, whatever its own random state
+        with torch.no_grad():
+            flat = torch.cat([p.detach().reshape(-1).float() for p in params])
+            dist.broadcast(flat, 0)
+            i = 0
+            for p in params:
+                p.copy_(flat[i : i + p.numel()].view_as(p).to(p.dtype))
+                i += p.numel()
     opt = torch.optim.AdamW(params, lr=a.lr, weight_decay=a.weight_decay, betas=(0.9, 0.999))
 
     epoch_batches = make_batches(train_ex, a.batch_tokens, rng)
     eval_batches = make_batches(eval_ex, a.batch_tokens, random.Random(0))
-    steps_per_epoch = math.ceil(len(epoch_batches) / a.grad_accum)
+    per_step = a.grad_accum * world  # batches of one optimizer step, all ranks together
+    steps_per_epoch = math.ceil(len(epoch_batches) / per_step) if world == 1 else max(1, len(epoch_batches) // per_step)
     total = math.ceil(steps_per_epoch * a.epochs)
     if a.max_steps > 0:
         total = min(total, a.max_steps)
@@ -401,37 +564,73 @@ def train(a):
         "steps_per_epoch": steps_per_epoch,
         "batches_per_epoch": len(epoch_batches),
         "warmup_steps": warm,
+        "world_size": world,
         "args": vars(a),
         "train": st,
         "eval": est,
     }
-    write_json(out / "plan.json", plan)
-    log("plan", {k: plan[k] for k in ("steps", "steps_per_epoch", "batches_per_epoch", "warmup_steps")})
+    if main_rank:
+        write_json(out / "plan.json", plan)
+        log("plan", {k: plan[k] for k in ("steps", "steps_per_epoch", "batches_per_epoch", "warmup_steps", "world_size")})
 
     history, best, step, seen_tokens, bi = [], None, 0, 0, 0
     model.train()
     t_train = time.time()
     with PowerMeter() as pm:
-        ev = evaluate(model, eval_batches, tok.pad_token_id, dev) if eval_batches else None
+        ev = evaluate(model, eval_batches, tok.pad_token_id, dev, dist, rank, world) if eval_batches else None
         history.append({"step": 0, "eval": ev})
-        log("eval step 0", ev and ev["loss"])
+        if main_rank:
+            log("eval step 0", ev and ev["loss"])
+        # the heaviest batch first, on every card: its memory is known before step 1, and a batch size the card
+        # cannot hold is cut in two now rather than found an hour in
+        mem_state: dict = {}
+        opt.zero_grad(set_to_none=True)
+        backward_batch(model, max(epoch_batches, key=padded), tok.pad_token_id, dev, 1.0, mem_state)
+        opt.zero_grad(set_to_none=True)
+        log("rank", rank, "memory probe:", padded(max(epoch_batches, key=padded)), "padded tokens,",
+            round(torch.cuda.max_memory_allocated() / 2**30, 1) if dev == "cuda" else None, "GiB peak, split limit",
+            mem_state.get("limit"))  # fmt: skip
+        steps_q: list = []
         run_loss, run_n = 0.0, 0
+        t_train = time.time()  # the first evaluation is not training time (tokens per second, time budget)
+        mem = None
         while step < total:
             opt.zero_grad(set_to_none=True)
-            for _ in range(a.grad_accum):
-                if bi >= len(epoch_batches):
-                    epoch_batches, bi = make_batches(train_ex, a.batch_tokens, rng), 0
-                ids, lab, att = collate(epoch_batches[bi], tok.pad_token_id, dev)
-                bi += 1
-                loss = label_losses(model, ids, lab, att)[0].mean()
-                (loss / a.grad_accum).backward()
-                run_loss, run_n, seen_tokens = run_loss + loss.item(), run_n + 1, seen_tokens + int(att.sum())
+            if world > 1:
+                if not steps_q:
+                    if step:  # a new epoch: a new shuffle, the same on every rank
+                        epoch_batches = make_batches(train_ex, a.batch_tokens, rng)
+                    steps_q = step_groups(epoch_batches, per_step, a.balance_window)[::-1]
+                group = rank_batches(steps_q.pop(), 0, rank, world, a.grad_accum)
+            else:
+                group = []
+                for _ in range(a.grad_accum):
+                    if bi >= len(epoch_batches):
+                        epoch_batches, bi = make_batches(train_ex, a.batch_tokens, rng), 0
+                    group.append(epoch_batches[bi])
+                    bi += 1
+            step_loss, step_tokens = 0.0, 0
+            for g in group:
+                loss, n_tok = backward_batch(model, g, tok.pad_token_id, dev, 1 / a.grad_accum, mem_state)
+                step_loss, step_tokens = step_loss + loss, step_tokens + n_tok
+            elapsed = time.time() - t_train
+            stop_now = bool(a.time_budget and elapsed / 60 > a.time_budget)
+            if world > 1:
+                sync_grads(params, dist, world)
+                # the step's loss, tokens and the stop decision, shared: every rank logs and stops alike
+                box = torch.zeros(3 + world, dtype=torch.float64, device=dev)
+                box[0], box[1], box[2] = step_loss, step_tokens, float(stop_now and main_rank)
+                box[3 + rank] = torch.cuda.max_memory_allocated() / 2**30 if dev == "cuda" else 0.0
+                dist.all_reduce(box)
+                step_loss, step_tokens, stop_now = box[0].item() / world, int(box[1].item()), box[2].item() > 0
+                mem = [round(x, 1) for x in box[3:].tolist()]
             torch.nn.utils.clip_grad_norm_(params, a.max_grad_norm)
             opt.step()
             sched.step()
             step += 1
+            run_loss, run_n, seen_tokens = run_loss + step_loss, run_n + a.grad_accum, seen_tokens + step_tokens
             elapsed = time.time() - t_train
-            if step % a.log_steps == 0 or step == total:
+            if step % a.log_steps == 0 or step == total or step in EARLY_LOG_STEPS:
                 rec = {
                     "step": step,
                     "loss": round(run_loss / run_n, 4),
@@ -441,12 +640,23 @@ def train(a):
                     "energy_wh": pm.wh,
                     "gpu_mem_gb": round(torch.cuda.max_memory_allocated() / 2**30, 1) if dev == "cuda" else None,
                 }
+                if world > 1:
+                    rec["world_size"], rec["gpu_mem_gb_per_rank"] = world, mem if dev == "cuda" else None
+                    rec["eta_minutes"] = round((total - step) * elapsed / step / 60, 1)
+                if main_rank and dev == "cuda":
+                    rec["cards"] = gpu_sample()
+                if mem_state.get("splits") or mem_state.get("skipped"):
+                    rec["oom_splits"], rec["oom_skipped"] = mem_state.get("splits", 0), mem_state.get("skipped", 0)
                 history.append(rec)
-                log("train", rec)
+                if main_rank:
+                    log("train", rec)
                 run_loss, run_n = 0.0, 0
-            stop_now = a.time_budget and elapsed / 60 > a.time_budget
             if step % a.eval_steps == 0 or step == total or stop_now:
-                ev = evaluate(model, eval_batches, tok.pad_token_id, dev) if eval_batches else None
+                ev = evaluate(model, eval_batches, tok.pad_token_id, dev, dist, rank, world) if eval_batches else None
+                if not main_rank:
+                    if stop_now:
+                        break
+                    continue
                 history.append({"step": step, "eval": ev})
                 log("eval step", step, ev and ev["loss"])
                 model.save_pretrained(local / "last")
@@ -458,7 +668,8 @@ def train(a):
                     save_tree(local / "best", out / "adapter-best")
                 write_json(out / "history.json", {"history": history, "best": best})
             if stop_now:
-                log("time budget reached, stopping cleanly at step", step)
+                if main_rank:
+                    log("time budget reached, stopping cleanly at step", step)
                 break
     summary = {
         "steps_done": step,
@@ -467,6 +678,11 @@ def train(a):
         "train_energy_wh": pm.wh,
         "tokens_seen": seen_tokens,
     }
+    if world > 1:
+        dist.barrier()
+        dist.destroy_process_group()
+    if not main_rank:
+        return
     final = local / ("best" if best else "last")
     tok.save_pretrained(final)
     save_tree(final, out / ("adapter-best" if best else "adapter-last"))
@@ -486,7 +702,10 @@ def train(a):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("mode", choices=["train", "bench"])
+    ap.add_argument("mode", choices=["train", "bench", "bench-merge"])
+    ap.add_argument("--shard", default="", help="bench: i/n, this process scores every n-th item from the i-th "
+                    "(one process per card); bench-merge then adds the shards up")  # fmt: skip
+    ap.add_argument("--shards", type=int, default=0, help="bench-merge: number of shard reports to add up")
     ap.add_argument("--model", default="Qwen/Qwen3.5-4B")
     ap.add_argument("--adapter", default=None, help="bench: LoRA adapter directory to evaluate")
     ap.add_argument("--data", default="/dataset", help="directory with train.jsonl and eval.jsonl")
@@ -507,6 +726,8 @@ def main():
     ap.add_argument("--batch-tokens", type=int, default=8192, help="padded tokens per forward pass")
     ap.add_argument("--grad-accum", type=int, default=4)
     ap.add_argument("--no-grad-checkpointing", dest="grad_checkpointing", action="store_false")
+    ap.add_argument("--balance-window", type=int, default=4, help="several cards: steps over which batches are "
+                    "regrouped by cost so the cards finish a step together (0: the shuffled order as it is)")  # fmt: skip
     ap.add_argument("--max-steps", type=int, default=-1)
     ap.add_argument("--max-examples", type=int, default=0)
     ap.add_argument("--max-eval", type=int, default=600)
@@ -517,6 +738,9 @@ def main():
     ap.add_argument("--seed", type=int, default=0)
     a = ap.parse_args()
     random.seed(a.seed)
+    if a.mode == "bench-merge":
+        merge_bench(Path(a.out), a.tag, a.shards)
+        return
     import torch
 
     torch.manual_seed(a.seed)
@@ -529,7 +753,10 @@ def main():
         items = read_jsonl(a.bench)
         if a.bench_limit:
             items = random.Random(0).sample(items, min(a.bench_limit, len(items)))
-        run_bench(tok, model, dev, items, a.gen_batch_tokens, a.tag, Path(a.out))
+        tag = a.tag
+        if a.shard:
+            items, tag = shard_items(items, a.shard), f"{a.tag}.shard{a.shard.split('/')[0]}"
+        run_bench(tok, model, dev, items, a.gen_batch_tokens, tag, Path(a.out))
 
 
 if __name__ == "__main__":

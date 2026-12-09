@@ -50,12 +50,29 @@ def run(cmd: list[str], env: dict | None = None) -> int:
     return subprocess.run(cmd, env=env).returncode
 
 
-def prepare_data(src: Path, dst: Path) -> Path:
-    """train.jsonl(.gz) and eval.jsonl into a local folder (bird_job reads plain JSONL)."""
+def gpu_count() -> int:
+    """The cards this job sees (nvidia-smi: the orchestrator itself never initialises CUDA)."""
+    try:
+        got = subprocess.run(["nvidia-smi", "--query-gpu=index", "--format=csv,noheader"], capture_output=True,
+                             text=True, timeout=30)  # fmt: skip
+        return max(1, len([x for x in got.stdout.splitlines() if x.strip()])) if got.returncode == 0 else 1
+    except (OSError, subprocess.SubprocessError):
+        return 1
+
+
+def prepare_data(src: Path, dst: Path, head: int = 0) -> Path:
+    """train.jsonl(.gz) and eval.jsonl into a local folder (bird_job reads plain JSONL). ``head``: only the first
+    lines of the train set (a v3 mix is ordered for it: every addition, then the base in a random order)."""
     dst.mkdir(parents=True, exist_ok=True)
     for name in ("train.jsonl", "eval.jsonl"):
         gz, plain = src / (name + ".gz"), src / name
-        if gz.exists():
+        if (gz.exists() or plain.exists()) and head and name == "train.jsonl":
+            with (gzip.open(gz, "rb") if gz.exists() else plain.open("rb")) as fi, (dst / name).open("wb") as fo:
+                for i, line in enumerate(fi):
+                    if i >= head:
+                        break
+                    fo.write(line)
+        elif gz.exists():
             with gzip.open(gz, "rb") as fi, (dst / name).open("wb") as fo:
                 shutil.copyfileobj(fi, fo, 1 << 24)
         elif plain.exists():
@@ -103,6 +120,11 @@ def main(argv=None) -> int:
     ap.add_argument("--no-grad-checkpointing", action="store_true", help="faster, far more GPU memory")
     ap.add_argument("--baseline", default="", help="bench report of the model in production, on the same bench "
                     "file: the gate's « old » side, instead of benching --old-adapter")  # fmt: skip
+    ap.add_argument("--old-model", default="", help="a full checkpoint (the weights in production): benched in "
+                    "this job as the gate's « old » side, on another card while the new adapter is benched")  # fmt: skip
+    ap.add_argument("--head-records", type=int, default=0, help="train on the first N records of the file (0: all)")
+    ap.add_argument("--gpus", type=int, default=0, help="training processes, one per card (0: every card seen)")
+    ap.add_argument("--log-steps", type=int, default=25)
     ap.add_argument("--lora-r", type=int, default=64)
     ap.add_argument("--lora-alpha", type=float, default=64)
     ap.add_argument("--eval-steps", type=int, default=400)
@@ -122,14 +144,30 @@ def main(argv=None) -> int:
         (out / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=1), "utf-8")
 
     py = sys.executable
-    data = prepare_data(Path(a.data), Path("/tmp/bird_data"))
+    gpus = a.gpus or gpu_count()
+    missing = [x for x in (a.bench, a.old_model and str(Path(a.old_model) / "config.json"), a.baseline) if x
+               and not a.skip_bench and not Path(x).exists()]  # fmt: skip
+    if missing:  # before the model is loaded: a job that cannot be gated is not paid for
+        log("missing input:", missing)
+        return 2
+    data = prepare_data(Path(a.data), Path("/tmp/bird_data"), a.head_records)
+    if not Path(a.model).exists():  # the base weights, fetched once: the training processes then read the cache
+        t = time.time()
+        rc = run([py, "-c", "import sys; from huggingface_hub import snapshot_download; snapshot_download(sys.argv[1])",
+                  a.model])  # fmt: skip
+        log("base weights", a.model, "rc", rc, "seconds", round(time.time() - t))
+        if rc != 0:
+            return 2
     t = time.time()
-    cmd = [py, str(HERE / "bird_job.py"), "train", "--model", a.model, "--data", str(data), "--out", str(out / "run"),
+    # several cards: one training process per card (torchrun), gradients averaged at every step (jobs/bird_job.py)
+    launcher = [py, "-m", "torch.distributed.run", "--nproc_per_node", str(gpus)] if gpus > 1 else [py]
+    log("training on", gpus, "card(s)")
+    cmd = launcher + [str(HERE / "bird_job.py"), "train", "--model", a.model, "--data", str(data), "--out", str(out / "run"),
            "--epochs", str(a.epochs), "--time-budget", str(a.time_budget), "--max-steps", str(a.max_steps),
            "--max-examples", str(a.max_examples), "--max-len", str(a.max_len), "--batch-tokens", str(a.batch_tokens),
            "--grad-accum", str(a.grad_accum), "--lr", str(a.lr), "--lora-r", str(a.lora_r),
            "--lora-alpha", str(a.lora_alpha), "--eval-steps", str(a.eval_steps), "--warmup", str(a.warmup),
-           "--tag", "v2"] + (["--no-grad-checkpointing"] if a.no_grad_checkpointing else [])  # fmt: skip
+           "--log-steps", str(a.log_steps), "--tag", "v2"] + (["--no-grad-checkpointing"] if a.no_grad_checkpointing else [])  # fmt: skip
     rc = run(cmd)
     report["phases"]["train"] = {"rc": rc, "minutes": round((time.time() - t) / 60, 1)}
     save()
@@ -149,15 +187,41 @@ def main(argv=None) -> int:
             reports["old"] = json.loads(baseline.read_text("utf-8"))
             shutil.copyfile(baseline, out / "bench_old.json")
             log("baseline report", baseline, reports["old"].get("scores", {}).get("overall"))
+        todo = []
         for tag, adapter in (("old", Path(a.old_adapter)), ("new", best)):
             if tag in reports:
                 continue
-            if tag == "old" and not (adapter / "adapter_config.json").exists():
+            bcmd = [py, str(HERE / "bird_job.py"), "bench", "--bench", a.bench, "--bench-limit", str(a.bench_limit),
+                    "--out", str(out), "--tag", tag]  # fmt: skip
+            if tag == "old" and a.old_model:  # the weights in production, whole: no adapter to load
+                bcmd += ["--model", a.old_model]
+            elif tag == "old" and not (adapter / "adapter_config.json").exists():
                 log("no old adapter at", adapter)
                 continue
-            bcmd = [py, str(HERE / "bird_job.py"), "bench", "--model", a.model, "--adapter", str(adapter),
-                    "--bench", a.bench, "--bench-limit", str(a.bench_limit), "--out", str(out), "--tag", tag]  # fmt: skip
-            if run(bcmd) == 0 and (out / f"bench_{tag}.json").exists():
+            else:
+                bcmd += ["--model", a.model, "--adapter", str(adapter)]
+            todo.append((tag, bcmd))
+        if gpus > 1 and todo:
+            # every card works: the sides share the cards, each side cut in shards (one process per card)
+            per = max(1, gpus // len(todo))
+            procs, card = [], 0
+            for tag, c in todo:
+                for i in range(per):
+                    procs.append((tag, subprocess.Popen(c + ["--shard", f"{i}/{per}"],
+                                                        env={**os.environ, "CUDA_VISIBLE_DEVICES": str(card % gpus)})))  # fmt: skip
+                    card += 1
+            codes: dict = {}
+            for tag, p in procs:
+                codes[tag] = max(codes.get(tag, 0), p.wait())
+            done = []
+            for tag, _c in todo:
+                rc = codes[tag] or run([py, str(HERE / "bird_job.py"), "bench-merge", "--out", str(out), "--tag", tag,
+                                        "--shards", str(per)])  # fmt: skip
+                done.append((tag, rc))
+        else:
+            done = [(tag, run(c)) for tag, c in todo]
+        for tag, rc in done:
+            if rc == 0 and (out / f"bench_{tag}.json").exists():
                 reports[tag] = json.loads((out / f"bench_{tag}.json").read_text("utf-8"))
         if "new" in reports:
             g = gate(reports.get("old"), reports["new"], a.tolerance, a.max_suite_drop)
