@@ -582,6 +582,22 @@ MODULES += (
          ("convert this spreadsheet to CSV", {"job": "convert_table", "format": "csv"})),
         available=False,
     ),
+    # the console of Bird's remote computer (run_command, docs/RUNNER.md): a HINT, never a call the harness makes.
+    # Chosen by the router, it puts run_command on the table for this turn; the model then writes the commands.
+    # Offered only when Bird Runner is configured (router.available_names).
+    Module(
+        "console", HINT, "files",
+        "travailler dans la console de l'ordinateur de Bird : ouvrir une archive, inspecter un fichier ou une base, "
+        "lancer une commande nommée (jamais pour ce qu'un autre module fait déjà)",
+        "work in the console of Bird's computer: open an archive, inspect a file or a database, run a named command "
+        "(never for what another module already does)",
+        {},
+        (("dézippe cette archive et montre-moi ce qu'elle contient", {}),
+         ("lance `wc -l` sur ce fichier", {}),
+         ("quelles tables contient cette base SQLite ?", {}),
+         ("unzip this archive and list what is inside", {})),
+        available=False,
+    ),
 )  # fmt: skip
 
 BY_NAME = {m.name: m for m in MODULES}

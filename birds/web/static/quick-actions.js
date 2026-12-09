@@ -121,11 +121,41 @@ export const byKey = (key) => ACTIONS.find((a) => a.key === key) || null;
 /** A spreadsheet the workbook reader opens (« Tableur » only applies to one of these). */
 export const SHEET_FILE = /\.(xlsx|xlsm|xls|ods|csv|tsv)$/i;
 
+/** Files only Bird's remote computer opens (birds/harness/runner.py COMPUTER_FILES; tests keep the two in step). */
+export const COMPUTER_FILE = /\.(zip|tar|gz|tgz|odt|ods|odp|rtf|doc|xls|ppt|db|sqlite|epub)$/i;
+const ARCHIVE_FILE = /\.(zip|tar|gz|tgz|epub)$/i;
+const DATABASE_FILE = /\.(db|sqlite)$/i;
+const OLD_OFFICE_FILE = /\.(odt|ods|odp|rtf|doc|xls|ppt)$/i;
+const COMPUTER_ACTIONS = {
+  unpack: { key: "unpack", icon: "run_command" },
+  tables: { key: "tables", icon: "run_command" },
+  topdf: { key: "topdf", icon: "file_job" },
+  inspect: { key: "inspect", icon: "run_command" },
+};
+
+/**
+ * When every attached file is one only Bird's computer opens (an archive, a database, an old Office file), the
+ * actions are the ones that computer does: « Résumer » or « Mail » would promise a reading Bird cannot make of a
+ * zip. null otherwise (the ordinary actions apply).
+ */
+export function computerActions(names = []) {
+  const list = names.map((n) => String(n || ""));
+  if (!list.length || !list.every((n) => COMPUTER_FILE.test(n))) return null;
+  const out = [];
+  if (list.some((n) => ARCHIVE_FILE.test(n))) out.push(COMPUTER_ACTIONS.unpack);
+  if (list.some((n) => DATABASE_FILE.test(n))) out.push(COMPUTER_ACTIONS.tables);
+  if (list.some((n) => OLD_OFFICE_FILE.test(n))) out.push(COMPUTER_ACTIONS.topdf);
+  out.push(COMPUTER_ACTIONS.inspect);
+  return out.slice(0, 4);
+}
+
 /**
  * The actions offered under « Avec votre document » for the files attached (their names): the ones that apply to
  * them, « Tableur » only for a spreadsheet (and first then), four at most so they sit as a 2 × 2 grid.
  */
 export function docActions(names = []) {
+  const computer = computerActions(names);
+  if (computer) return computer;
   const sheet = names.some((n) => SHEET_FILE.test(String(n || "")));
   const list = ACTIONS.filter((a) => a.doc && (a.key !== "sheet" || sheet));
   if (sheet) list.sort((a, b) => (b.key === "sheet") - (a.key === "sheet"));

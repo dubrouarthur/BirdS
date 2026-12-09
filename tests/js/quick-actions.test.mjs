@@ -160,3 +160,19 @@ test("« Avec votre document »: the actions that fit the file, four at most (a 
     assert.ok(has(lang, "composer.ph.doc") && has(lang, "qa.sends"), lang);
   }
 });
+
+test("a file only Bird's computer opens gets the actions that computer does, never « Résumer »", async () => {
+  const { COMPUTER_FILE, computerActions } = await import("../../birds/web/static/quick-actions.js");
+  assert.deepEqual(docActions(["photos.zip"]).map((a) => a.key), ["unpack", "inspect"]);
+  assert.deepEqual(docActions(["clients.sqlite"]).map((a) => a.key), ["tables", "inspect"]);
+  assert.deepEqual(docActions(["lettre.DOC"]).map((a) => a.key), ["topdf", "inspect"]);
+  assert.deepEqual(docActions(["a.zip", "b.db", "c.odt"]).map((a) => a.key), ["unpack", "tables", "topdf", "inspect"]);
+  // a file Bird reads next to it: the ordinary actions (the reading is possible)
+  assert.equal(computerActions(["a.zip", "note.txt"]), null);
+  assert.ok(docActions(["a.zip", "note.txt"]).some((a) => a.key === "summary"));
+  assert.equal(computerActions([]), null);
+  assert.ok(COMPUTER_FILE.test("x.tgz") && !COMPUTER_FILE.test("x.pdf") && !COMPUTER_FILE.test("x.docx"));
+  for (const lang of ["fr", "en"])
+    for (const key of ["unpack", "tables", "topdf", "inspect"])
+      assert.ok(has(lang, `qa.${key}`) && has(lang, `qa.${key}.doc`), `${lang} ${key}`);
+});

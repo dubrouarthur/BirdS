@@ -927,6 +927,17 @@ def console_file(message: str) -> bool:
     return any(computer_only(n.strip()) for n in _BROUGHT.findall(message or ""))
 
 
+_CONSOLE_REF = re.compile(
+    r"\b(?:archives?|zip|bases?|fichiers?|dossiers?|tables?|dedans|contenu|contient|contiennent|"
+    r"files?|folders?|databases?|inside|contents?|contains?)\b", re.I)  # fmt: skip
+
+
+def console_followup(user: str) -> bool:
+    """Later in a conversation that holds a file only the remote computer opens: the words point at it (« et les
+    tables de la base ? », « ouvre le fichier notes.txt dedans »). A HINT: it offers the console, the model decides."""
+    return bool(_CONSOLE_REF.search(user or ""))
+
+
 def console_wanted(user: str) -> bool:
     """The person's words call for the console of Bird's remote computer: they name it, ask to run a command, or ask
     for work that is a command's (open an archive, look at the working folder). Never a question ABOUT a command

@@ -170,3 +170,49 @@ def test_console_commands_do_not_use_the_turn_s_actions_up(service, tmp_path):  
     done = [s.decision for s in run.steps if s.tool == "run_command"]
     # three free commands, then two counted like any action, then the cap
     assert done[:5] == ["allow"] * 5 and done[5] == "denied_cap"
+
+
+def test_the_router_may_choose_the_console(tmp_path, monkeypatch):
+    """The catalogue entry: the model's routing decision puts run_command on the table, without the words' hint."""
+    from birds.harness import catalog, router
+
+    with_runner = Config(workspace=tmp_path, audit_file=None, runner_url="https://r.example", runner_token=TOKEN)
+    a = agent(with_runner, ["ok"])
+    assert "console" in router.available_names(with_runner, a)
+    assert "- console(" in catalog.text("fr", router.available_names(with_runner, a))
+    plain = agent(Config(workspace=tmp_path, audit_file=None), ["ok"])
+    assert "console" not in router.available_names(plain.cfg, plain)  # no remote computer: not in the catalogue
+    words = "donne-moi la taille de chaque fichier du dossier"
+    assert not turnchecks.console_wanted(words)  # the words' hint does not see it: the router's choice alone
+    a.run(words)
+    assert "run_command" not in json.loads(a.llm.prompts[0])["tools"]
+    decision = router.Decision([router.Call("console", {})], "off", False, "model")
+    monkeypatch.setattr(router, "plan_turn", lambda *a, **k: router.Plan(decision))
+    a = agent(with_runner, ["ok"])
+    a.run(words)
+    assert "run_command" in json.loads(a.llm.prompts[0])["tools"]
+
+
+def test_the_quick_actions_know_the_same_computer_files_as_the_harness():
+    import re
+
+    from birds.harness import runner
+
+    js = (Path(__file__).resolve().parents[1] / "birds/web/static/quick-actions.js").read_text(encoding="utf-8")
+    listed = re.search(r"COMPUTER_FILE = /\\\.\(([a-z0-9|]+)\)\$/i", js).group(1).split("|")
+    assert sorted("." + e for e in listed) == sorted(runner.COMPUTER_FILES)
+
+
+def test_later_turns_about_a_computer_file_keep_the_console_at_hand(tmp_path):
+    with_runner = Config(workspace=tmp_path, audit_file=None, runner_url="https://r.example", runner_token=TOKEN)
+    words = "et les tables de la base, il y en a combien ?"
+    a = agent(with_runner, ["ok"])
+    a.run(words)  # no such file in the conversation: an ordinary turn
+    assert "run_command" not in json.loads(a.llm.prompts[0])["tools"]
+    (tmp_path / "clients.sqlite").write_bytes(b"SQLite format 3\x00")
+    a = agent(with_runner, ["ok"])
+    a.run(words)
+    assert "run_command" in json.loads(a.llm.prompts[0])["tools"]
+    a = agent(with_runner, ["Bonjour."])
+    a.run("Écris un mail de relance à Paul")  # the words do not point at it
+    assert "run_command" not in json.loads(a.llm.prompts[0])["tools"]

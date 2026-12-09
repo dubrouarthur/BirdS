@@ -273,7 +273,9 @@ qu'un programme a produit puis continuer.
 - **Mesure** : indice au banc des déclenchements (famille `console`, 18 oui / 20 non, `scripts/bench_console.py`) ;
   tours complets contre un vrai Runner local avec un modèle simulé (`tests/test_console.py`). Exemples
   d'entraînement : `scripts/console_data.py` (première commande d'un tour, FR et EN, intégrés au mélange d'outils).
-  Reste à faire : entrée de catalogue du routeur et mesure avec le vrai modèle.
+  Entrée de catalogue du routeur : `console` (un indice, jamais un appel du harnais), offerte seulement quand le
+  Runner est configuré ; choisie par le routeur, elle met `run_command` à disposition du tour même sans les mots de
+  l'indice (`tests/test_console.py`). Reste à faire : mesure avec le vrai modèle.
 
 ## Audit du parcours web (09/12/2026)
 

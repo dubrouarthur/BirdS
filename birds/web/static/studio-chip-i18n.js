@@ -4,7 +4,7 @@
 
 export const CHIP_STRINGS = {
   fr: {
-    "studio.nav": "Studio",
+    "studio.nav": "Studio et MCP",
     "studio.title": "Bird AI Studio",
     "studio.lead": "Créez vos propres agents sur Bird : des consignes, les bons outils, vos compétences et vos serveurs MCP.",
     "studio.untitled": "Agent sans nom",
@@ -21,7 +21,7 @@ export const CHIP_STRINGS = {
     "studio.confirm.deny": "Si vous refusez : rien n'est envoyé au serveur et Bird vous le dit.",
   },
   en: {
-    "studio.nav": "Studio",
+    "studio.nav": "Studio & MCP",
     "studio.title": "Bird AI Studio",
     "studio.lead": "Build your own agents on Bird: instructions, the right tools, your skills and your MCP servers.",
     "studio.untitled": "Untitled agent",

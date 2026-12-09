@@ -1444,6 +1444,8 @@ def available_names(cfg, agent=None) -> set[str]:
         names |= set(catalog.RECALL_MODULES)  # the person's own recall, bound for this turn (recall_intents.py)
     if agent is not None and getattr(agent, "_job_names", None) and "file_job" in allowed:
         names.add("file_job")  # Bird Runner is configured and the conversation holds a file (Agent._allowed)
+    if agent is not None and "run_command" in allowed:
+        names.add("console")  # Bird Runner is configured: the console may be chosen for this turn (a hint)
     return names
 
 

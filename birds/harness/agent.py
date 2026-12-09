@@ -1496,6 +1496,15 @@ class Agent:
             off.add("run_command")  # the console of the remote computer: never the application's own machine
         return (set(self.cfg.allowed_tools) - off) | set(getattr(self, "extras", None) or ())
 
+    def _holds_computer_file(self) -> bool:
+        """The conversation's folder holds a file only the remote computer opens (an archive, a database…)."""
+        from birds.harness import runner as _runner
+
+        try:
+            return any(_runner.computer_only(p.name) for p in self.cfg.workspace.iterdir() if p.is_file())
+        except OSError:
+            return False
+
     def _job_files(self, ctx: Context) -> list[str]:
         """The files of the conversation a vetted job may work on, or [] (no remote computer, tool not allowed)."""
         from birds.harness import runner as _runner
@@ -2391,7 +2400,10 @@ class Agent:
                 return self._ask_user(run, ctx, messages, asked, t0)
             found, clock_words = plan.found(found), plan.clock_words(clock_words)
             routed = plan.routed(routed)
-            if "run_command" in self._allowed() and (turnchecks.console_wanted(req) or turnchecks.console_file(user)):
+            chose_console = plan.active and plan.decision.get("console") is not None  # the router's own choice
+            if "run_command" in self._allowed() and (
+                    chose_console or turnchecks.console_wanted(req) or turnchecks.console_file(user)
+                    or (turnchecks.console_followup(req) and self._holds_computer_file())):  # fmt: skip
                 # « dézippe cette archive et montre-moi ce qu'elle contient », « lance `wc -l` sur ce fichier »: the
                 # console of Bird's remote computer is offered (never called by the harness: the model decides); so
                 # it is when the message brings a file only that computer opens (a zip, a database)
