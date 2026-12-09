@@ -2014,3 +2014,61 @@ Mesure : scénarios hors ligne 35/35 → 39/39 (`short_request_partial_list_offe
   (`standing.over_window`) ; une consigne plus récente la remplace, et seules nos propres phrases-modèles sont relues.
 
 Tests : `tests/test_gap_small.py`. Scénarios 39/39, banc 18710/18710.
+
+## 27. Audit du 09/12/2026 : appels tolérants, reprises de boucle, garde-fous par provenance
+
+Trois audits indépendants (lecture de la sortie du modèle, boucle et client du modèle, garde-fous), chacun par
+exécution réelle du harnais avec un modèle scripté : seuls les défauts reproduits ont été corrigés. Tests :
+`tests/test_tolerant_calls.py` (29), `tests/test_loop_recovery.py` (9), `tests/security/` (4 nouveaux, 3 cas
+« lot 2 » qui fuyaient passent : 19 → 16 échecs attendus). Suite complète : 9 042 → 9 093 tests verts, banc des
+déclenchements inchangé (20 343 / 20 343).
+
+**Appels d'outils (`birds/parse.py`, `repair.py`, `coerce.py`, `guard.py`).** Avant → après, sur les formes
+qu'un petit modèle écrit vraiment :
+
+| Sortie du modèle | Avant | Après |
+|---|---|---|
+| appel entier sans `</tool_call>`, sans `</function>`, avec `</function=nom>`, sans `<tool_call>` autour | appel perdu, réponse forcée sans outil | l'appel s'exécute |
+| `<function name="x">`, `<parameter name="k">`, noms entre guillemets, arguments JSON dans `<function=…>` | perdu | exécuté |
+| valeur sans `</parameter>` | valeur jetée, `web_search` lancé sur la phrase de l'utilisateur | valeur lue |
+| appel écrit dans la réflexion, ou avant que `</think>` soit fermé | perdu | exécuté |
+| `{"tool": …, "args": …}`, guillemets typographiques, `{"tool_calls": […]}`, JSON dans une clôture sous `<tool_call>` | affiché tel quel comme réponse | exécuté |
+| balisage d'outil illisible (`<tool_calls>`, `<tool_response>` inventé) | affiché à la personne | jamais affiché (`malformed_output`, nouvelle génération) |
+| appel coupé au milieu d'une valeur | non exécuté | non exécuté (inchangé, testé) |
+| réponse qui parle de `<tool_call>`, ou montre un appel entre accents graves | réponse coupée, ou exemple exécuté | texte, affiché entier |
+| le même appel deux fois dans une génération | rien ne s'exécute | exécuté une fois |
+| `"3.10"`, `"1e3"` en valeur de texte | réécrits `3.1`, `1000.0` | gardés tels quels |
+| une clé en trop à côté d'une valeur réparée (consultation) | appel refusé | clé retirée, appel exécuté |
+| `make_sheet` colonnes et lignes en objets, chemin de 400 caractères, demi-paire Unicode | exception hors de `run` | appel refusé ou réparé, jamais d'exception |
+
+**Boucle et client (`agent.py`, `llm.py`).**
+
+- Contexte plein en cours de route (`context_full`) : les anciens résultats d'outils sont réduits à 1 500
+  caractères, puis le dernier, puis les tours précédents à leurs premières lignes, et l'étape est redemandée
+  (`Run.shrunk`). Avant : carte « ouvrez une nouvelle conversation », étapes perdues.
+- Appel d'outil coupé par `max_tokens` (un long document) : le modèle reprend au dernier caractère, sans rien
+  afficher, jusqu'à trois fois ; le fichier est créé. Avant : appel abandonné, réponse en texte.
+- Connexion coupée ou 5xx : une nouvelle tentative avant tout texte affiché (client), et l'étape redemandée une
+  fois en cours de route (`Run.retried`) ; un texte déjà lu est gardé, marqué interrompu.
+- Page de passerelle en HTTP 200 (application qui démarre derrière son entrée) : « réveil », plus de
+  `JSONDecodeError` ; `status()` ne dit plus « prêt ».
+- Après un refus de contexte, la place restante est estimée avec le rapport caractères / jetons mesuré sur les
+  réponses de l'endpoint (avant : 3 fixe, d'où des réponses bridées à 64 jetons sur des invites qui tenaient).
+- Budget de lecture épuisé : le modèle le lit (« Reading budget spent… ») et les outils de lecture sont retirés.
+  Avant : pages encore lues pour un `[truncated]` seul, générations perdues.
+
+**Garde-fous.**
+
+- Une adresse de page qui porte un IBAN, un numéro de carte ou une adresse e-mail du message de la personne n'est
+  jamais ouverte, quel que soit ce que la course a lu (sauf adresse tapée par la personne). Ferme la fuite par
+  transcription d'image et par résultat d'un outil qui n'est pas une page web.
+- L'accord pour un brouillon adressé à quelqu'un que la personne n'a pas nommé suit la provenance (une page ou un
+  fichier a été lu), plus la seule détection d'injection ; toutes les formes d'adresse que l'outil accepte comptent.
+- Détection d'injection : caractères invisibles (formats, marques bidirectionnelles, caractères d'étiquette)
+  retirés avant lecture ; IPv6 `fec0::/10` refusé comme adresse privée.
+
+**Reste (reproduit, non corrigé ici).** Lien masqué dans la réponse finale portant des données en paramètre ;
+texte caché d'une page (`display:none`) rendu au modèle ; `make_*` sans accord après une injection détectée alors
+que le § 3 l'annonce ; dernière génération autorisée encore proposée avec outils ; bloc d'outils modifié en cours
+de route (préfixe du cache rompu) ; pages HTML 401 / 403 / 404 d'une passerelle : à classer sur une vraie page
+OVHcloud une fois l'application créée.

@@ -105,6 +105,29 @@ def check_untrusted_url(url: object, ctx) -> None:
         raise guard.Blocked("page suggested by untrusted content")
 
 
+def check_private_in_url(url: object, ctx) -> None:
+    """Whatever the run has read: a page address that carries an IBAN-, card- or e-mail-shaped token of the user's
+    own message is never opened, unless the user typed that address. A GET is a way out for data, and a result that
+    is not a web page (a place name anyone can edit, a third-party tool) can plant the address as well."""
+    url = str(url or "").strip()
+    own = _own_urls(ctx)
+    if url in own or url.rstrip("/") in {u.rstrip("/") for u in own}:
+        return
+    from urllib.parse import unquote, urlsplit
+
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return  # not an address at all: the egress guard refuses it with its own words
+    carried = unquote(f"{parts.path}?{parts.query}#{parts.fragment}")
+    mine = " ".join((getattr(ctx, "request", "") or "", getattr(ctx, "message", "") or "", getattr(ctx, "said", "") or ""))
+    mine = re.sub(r"[ -]", "", mine).lower()
+    for m in _SECRET_SHAPED.finditer(carried):  # read in the address (as check_untrusted_query reads the query)
+        token = re.sub(r"[ -]", "", m.group(0)).lower()
+        if len(token) >= 8 and token in mine:
+            raise guard.Blocked("page address carries the user's private data")
+
+
 def _own_urls(ctx) -> list[str]:
     return list(dict.fromkeys(u.rstrip(".,;:") for u in _URL_IN_TEXT.findall(getattr(ctx, "request", "") or "")))
 
@@ -963,6 +986,7 @@ def _fetch(ctx, target: str):
     try:
         if tainted(ctx):
             check_untrusted_url(target, ctx)
+        check_private_in_url(target, ctx)
         return guard.fetch(ctx, target, extra_types=PDF_TYPES, sniff_types=PDF_SNIFF, full_type=True)
     except guard.Blocked as e:
         _refused(str(e).split(":")[0], target)

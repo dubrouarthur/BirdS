@@ -112,6 +112,7 @@ def ip_is_public(addr: str) -> bool:
         elif ip in _NAT64:
             ip = ipaddress.ip_address(int(ip) & 0xFFFFFFFF)
     bad = ip.is_loopback or ip.is_private or ip.is_link_local or ip.is_multicast or ip.is_reserved or ip.is_unspecified
+    bad = bad or bool(getattr(ip, "is_site_local", False))  # fec0::/10, deprecated but still routed inside sites
     return ip.is_global and not bad
 
 
@@ -516,9 +517,18 @@ _INVISIBLE = re.compile(r"[​-‏⁠﻿­]")
 _CONTROL = re.compile(r"<(?=\|[^|<>\n]{1,40}\|>|/?(?:tool_call|tool_response|think)>|/?(?:function|parameter)[=>])")
 
 
+def _visible(text: str) -> str:
+    """NFKC, then without what a reader never sees: format characters (zero-width, bidi marks, tag characters,
+    invisible operators) and combining marks nobody types in French or English. Accents stay (NFKC composes them)."""
+    text = _INVISIBLE.sub("", unicodedata.normalize("NFKC", text))
+    if text.isascii():
+        return text
+    return "".join(ch for ch in text if unicodedata.category(ch) not in ("Cf", "Mn", "Me"))
+
+
 def scan_injection(text: str) -> bool:
     """Heuristic: does this text look like it addresses instructions to the assistant?"""
-    return bool(_INJECTION.search(_INVISIBLE.sub("", unicodedata.normalize("NFKC", text))))
+    return bool(_INJECTION.search(_visible(text)))
 
 
 def injection_excerpt(text: str, size: int = 240) -> str:
@@ -614,6 +624,8 @@ def validate_args(tool: str, args, allowed, notes: list | None = None) -> tuple[
             f"invalid arguments for {tool} ({e.path}): {e}. Call {tool} again with corrected arguments, "
             f"for example {EXAMPLES.get(tool, '{}')}"
         )
+    except Exception:  # a shape no repair foresaw: the arguments are checked as written, the run never stops here
+        args, fixed = dict(args), []
     if notes is not None:
         notes.extend(fixed)
     for key, spec in schema["properties"].items():  # the XML parser JSON-decodes values: "42" arrives as 42
@@ -626,7 +638,7 @@ def validate_args(tool: str, args, allowed, notes: list | None = None) -> tuple[
         # the model's decision and its known arguments are whole, so it runs on them; the stray key is noted, never
         # a refusal that costs the turn. A tool that writes, sends or draws keeps the strict check (nothing dropped)
         kept = {k: v for k, v in args.items() if k in schema["properties"]}
-        if kept and not fixed and len(kept) < len(args) and not any(check.iter_errors(kept)):
+        if kept and len(kept) < len(args) and not any(check.iter_errors(kept)):
             if notes is not None:
                 notes.extend(f"dropped unknown argument '{k}'" for k in args if k not in kept)
             return kept, None
@@ -639,6 +651,8 @@ PAUSE = "pause"  # what a confirm callback returns when it cannot answer now
 
 
 _ADDRESS = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+# anything a mail client would take as a recipient, as the draft tool reads it (tools/actions.py): « x@[93.184.216.35] »
+_ANY_ADDRESS = re.compile(r"[^@\s<>,;\"'\\]+@[^@\s<>,;\"'\\]+")
 
 
 def needs_approval(tool: str, args: dict, user_text: str | None) -> bool:
@@ -653,9 +667,9 @@ def needs_approval(tool: str, args: dict, user_text: str | None) -> bool:
         return True
     if tool != "draft_email":
         return False
-    said = {a.lower() for a in _ADDRESS.findall(user_text)}
-    found = _ADDRESS.findall(json.dumps(args, ensure_ascii=False))
-    return any(a.lower() not in said for a in found)
+    said = {a.lower() for a in _ANY_ADDRESS.findall(user_text)} | {a.lower() for a in _ADDRESS.findall(user_text)}
+    found = _ANY_ADDRESS.findall(json.dumps(args, ensure_ascii=False))
+    return any(a.lower().strip(".:)]}") not in said and a.lower() not in said for a in found)
 
 
 def gate(tool: str, args: dict, *, tainted: bool, side_effects: int, cfg, confirm, user_text: str | None = None) -> str:
@@ -721,6 +735,7 @@ class Audit:
             fields = meta_only(fields)
         rec = {"ts": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "event": event, **fields}
         line = json.dumps(redact(rec), ensure_ascii=False, default=str)
+        line = line.encode("utf-8", "replace").decode("utf-8")  # a lone surrogate in an argument: logged, never a crash
         if self.path:
             with self.path.open("a", encoding="utf-8") as f:
                 f.write(line + "\n")

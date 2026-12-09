@@ -43,7 +43,7 @@ from birds.harness.lang import guess as lang_guess
 from birds.harness.llm import STOP, EndpointError, accepts
 from birds.harness.tools import TOOLS, make_search
 from birds.harness.tools import places as places_tool
-from birds.parse import parse_output
+from birds.parse import dangling_call, parse_output
 from birds.recall_schemas import RECALL_NAMES
 from birds.render import prompt as render_prompt
 from birds.sources.identity import DEFAULT_SYSTEM  # same text as docs/PERSONA.md
@@ -1099,6 +1099,12 @@ def _calm_failure(name: str, outcome: str, error, lang: str, step) -> str:
     return d["model"]
 
 
+def _read_untrusted(ctx: Context) -> bool:
+    from birds.harness.tools.web import tainted
+
+    return tainted(ctx)
+
+
 def _check_untrusted_url(url: object, ctx: Context) -> None:
     """After a page or a file held an injection, read_page may only open a URL the user gave, a search result or a
     page already read. read_page itself applies the same rule as soon as the run holds any external content
@@ -1156,6 +1162,8 @@ class Run:
     salvaged: bool = False  # the loop failed and the answer came from one last generation without tools
     think_cut: bool = False  # reasoning hit its budget/loop guard and was closed before a direct answer
     partial: bool = False  # the time budget ended while the answer streamed: the text shown is kept, as cut
+    retried: int = 0  # generations asked again after the connection to the model dropped
+    shrunk: int = 0  # times the conversation was made smaller after the model's context overflowed
     lang: str = "en"
     steps: list[Step] = field(default_factory=list)
     sources: list[str] = field(default_factory=list)
@@ -1254,8 +1262,10 @@ class AnswerStream:
             if boundary > 0:
                 self._release(safe[: boundary + 1])
 
-    def finish(self) -> None:
-        if self.state == "text":
+    def finish(self, whole: bool = False) -> None:
+        """``whole``: the output turned out to be an answer although it names « <tool_call> » (a sentence about the
+        format): what was held back at the tag is released too."""
+        if self.state == "text" or (whole and self.state == "tool"):
             self._release(self.buf)
         if self._gate is not None:
             self._gate.finish()
@@ -1281,6 +1291,34 @@ class AnswerStream:
     @property
     def streamed(self) -> bool:
         return bool(self.shown)
+
+
+READ_TOOLS = ("web_search", "read_page", "read_file")
+SHRUNK_RESULT = 1500  # characters kept of an old tool result when the context overflows
+SHRUNK_TURN = 400  # and of an earlier turn of the conversation
+_SHRUNK_MARK = "\n[truncated: context full]"
+
+
+def shrink_messages(messages: list[dict], turn_at: int = 0) -> bool:
+    """Make a conversation that overflowed the model's context smaller, in place; False when nothing is left to
+    give up. In order: every tool result but the last is cut to SHRUNK_RESULT characters; then the last one to
+    twice that; then the earlier turns (before ``turn_at``, the current request) keep their first lines only. The
+    system message, the request and the order of the messages never change (indexes stay valid)."""
+    tools = [m for m in messages if m.get("role") == "tool" and isinstance(m.get("content"), str)]
+    changed = False
+    for m in tools[:-1]:
+        if len(m["content"]) > SHRUNK_RESULT + len(_SHRUNK_MARK):
+            m["content"], changed = m["content"][:SHRUNK_RESULT] + _SHRUNK_MARK, True
+    if changed:
+        return True
+    if tools and len(tools[-1]["content"]) > 2 * SHRUNK_RESULT + len(_SHRUNK_MARK):
+        tools[-1]["content"] = tools[-1]["content"][: 2 * SHRUNK_RESULT] + _SHRUNK_MARK
+        return True
+    for m in messages[:turn_at]:
+        if m.get("role") in ("user", "assistant") and isinstance(m.get("content"), str) \
+                and len(m["content"]) > SHRUNK_TURN + len(_SHRUNK_MARK):  # fmt: skip
+            m["content"], changed = m["content"][:SHRUNK_TURN] + _SHRUNK_MARK, True
+    return changed
 
 
 class Agent:
@@ -1718,7 +1756,10 @@ class Agent:
             name, fixed = repair.resolve_tool(c.get("name"), offered)
             if fixed:
                 n.append(fixed)
-            args, more = repair.repair_args(name, c.get("arguments"), request=ctx.request, workspace=ctx.workspace)
+            try:
+                args, more = repair.repair_args(name, c.get("arguments"), request=ctx.request, workspace=ctx.workspace)
+            except Exception:  # a shape no repair foresaw: validated as written (guard.validate_args), never a crash
+                args, more = c.get("arguments"), []
             out.append({"name": name, "arguments": args})
             notes.append(n + more)
         return out, notes
@@ -2008,6 +2049,29 @@ class Agent:
                 break  # nothing new, a loop, or the same words again: what was written stays as it is
             text, out, n = text + more, nxt, n + 1
         return {**parsed, "content": text}, out, n
+
+    def _continue_call(self, messages, offered, text: str, out: dict, run: Run, deadline: float) -> tuple[str, dict]:
+        """(text, last output) for an output ``max_tokens`` cut inside a tool call (a long document, a deck): the
+        model goes on from the last character, unseen (nothing of a call is ever streamed), up to CONTINUE_MAX
+        times, until the call is whole. Before: the call was dropped and the file never made."""
+        head = render_prompt(self.tok, messages, offered, True)
+        think, _, body = text.rpartition("</think>") if "</think>" in text else ("", "", text)
+        think = think.replace("<think>", "").strip()
+        n = 0
+        while n < self.CONTINUE_MAX and out.get("finish_reason") == "length" and deadline - time.monotonic() > 20:
+            try:
+                nxt, _ = self._generate(head + (think + "\n" if think else "") + "</think>\n\n" + body, True, deadline,
+                                        lead=True, cont=True, quiet=True)  # fmt: skip
+            except EndpointError:
+                break
+            run.usage.append({**{k: nxt.get(k) for k in ("prompt_tokens", "completion_tokens", "seconds",
+                                                         "busy_seconds", "finish_reason") if k in nxt},
+                              "kind": "continue_call"})  # fmt: skip
+            more = nxt.get("text") or ""
+            if not more.strip() or nxt.get("finish_reason") == "repetition":
+                break
+            body, out, n = body + more, nxt, n + 1
+        return ("<think>" + think + "</think>" if think else "") + body, out
 
     _live: AnswerStream | None = None  # the stream of the generation in progress
     _brand: tuple[str, str] | None = None  # (lang, request) of the run: the brand guard of the streamed text
@@ -2689,10 +2753,28 @@ class Agent:
                         if rinfo is not None:
                             rinfo.setdefault("issues", []).append({"kind": "selfcheck", "detail": f"endpoint:{e.kind}"})
                         break
-                    if e.kind != "timeout":
-                        raise
-                    run.stop_reason = "timeout"  # the endpoint was still answering when the budget ran out
+                    if e.kind in ("context_full", "context_too_long") and shrink_messages(messages, turn_at):
+                        # the conversation, the attachments and the pages read no longer fit in the model's context:
+                        # the oldest tool results are cut short, then the oldest turns leave, and the step is asked
+                        # again. The person gets an answer, not « ouvrez une nouvelle conversation »
+                        run.shrunk += 1
+                        if self._live is not None and self._live.streamed and hooks.on_reset:
+                            self._reset("retry")
+                        continue
                     live = self._live
+                    cut_mid = e.kind in ("unreachable", "server") and e.status != 429
+                    reading = live is not None and live.state == "text" and bool(live.shown.strip())
+                    if cut_mid and not reading and not run.retried and deadline - time.monotonic() > 20:
+                        # the connection dropped during a generation (nothing of an answer shown yet): the step is
+                        # asked once more, the tool steps already done are kept
+                        run.retried += 1
+                        if live is not None and live.streamed and hooks.on_reset:
+                            self._reset("retry")
+                        continue
+                    if e.kind != "timeout" and not (cut_mid and reading):
+                        raise
+                    # the endpoint was still answering when the budget ran out, or the stream broke mid-answer
+                    run.stop_reason = "timeout"
                     if live is not None and live.state == "text" and live.shown.strip():
                         # the person already reads this text: it is kept, marked as cut (« Continuer »), never
                         # replaced by a generic line
@@ -2719,8 +2801,15 @@ class Agent:
                 )
                 text = out.get("text") or ""
                 if step_thinking and "</think>" not in text:
-                    text = "<think>" + text + "</think>"  # ran out of budget while reasoning: there is no answer
+                    # ran out of budget while reasoning: there is no answer. A call written before the reasoning
+                    # was closed is still the model's decision: only what precedes it is reasoning
+                    cut = dangling_call(text) if ("<function" in text or _TOOL_OPEN in text) else None
+                    text = "<think>" + text + "</think>" if cut is None else "<think>" + text[:cut] + "</think>" + text[cut:]
                 parsed = parse_output(text)
+                if (out.get("finish_reason") == "length" and not parsed["tool_calls"]
+                        and dangling_call(parsed["content"]) is not None):  # fmt: skip
+                    text, out = self._continue_call(messages, offered, text, out, run, deadline)
+                    parsed = parse_output(text)
                 content, run.reasoning = guard.redact(parsed["content"]), parsed["reasoning"]
                 if parsed["reasoning"]:
                     reasonings.append(parsed["reasoning"])
@@ -2741,15 +2830,20 @@ class Agent:
                         parsed = {**parsed, "content": before}
                         content = guard.redact(before)
                 calls, pre_notes = self._repair_calls(calls, offered_names, ctx, salvage_note)
+                # a call opened and never finished (cut, or unreadable), or tool markup no parser could read: never
+                # shown as the answer. « <tool_call> » named in a sentence or shown between backticks is text
+                broken = None if calls else dangling_call(content)
+                if broken is None and not calls and repair.RAW_CALL.match(content):
+                    broken = 0
                 if stream is not None:
-                    if calls or _TOOL_OPEN in content:
+                    if calls or broken is not None:
                         if stream.streamed and hooks.on_reset:
                             self._reset("tool")  # some text was shown before the model called a tool
                     else:
-                        stream.finish()
+                        stream.finish(whole=True)
                 if not calls:
-                    if _TOOL_OPEN in content:  # opened a call and never closed it
-                        content, run.stop_reason = content.split(_TOOL_OPEN, 1)[0].strip(), "malformed_output"
+                    if broken is not None:
+                        content, run.stop_reason = content[:broken].strip(), "malformed_output"
                     else:
                         run.stop_reason = "answer" if content else "empty_output"
                         if content and out.get("finish_reason") == "length":
@@ -3313,7 +3407,10 @@ class Agent:
                     run.correction = "clarified"
                     break
                 keys = [repair.canonical(c["name"], c["arguments"]) for c in calls]
-                if any(k in seen for k in keys) or len(set(keys)) < len(keys):
+                if len(set(keys)) < len(keys):  # the same call written twice in one generation: it runs once
+                    uniq = dict(zip(keys, calls, strict=True))
+                    keys, calls = list(uniq), list(uniq.values())
+                if any(k in seen for k in keys):
                     if nudged:
                         run.stop_reason = "loop"  # the same call with the same arguments again, after a reminder
                         break
@@ -3393,7 +3490,13 @@ class Agent:
                 side_effects += step.decision in ("allow", "confirmed") and (
                     step.tool in guard.SIDE_EFFECT_TOOLS or (step.tool in self.extras and not self.extras[step.tool].read_only))
                 ok += step.decision != "rejected"
-                result = guard.truncate(result, min(cfg.max_result_chars, budget))
+                if budget < 200 and step.tool in READ_TOOLS and step.decision != "rejected":
+                    # nothing more can be given to the model: it is told so, once, instead of « [truncated] » alone,
+                    # and the reading tools leave (before: pages fetched and generations spent for nothing)
+                    result = "Reading budget spent: nothing more can be read. Answer now from the results above."
+                    withdrawn.update(READ_TOOLS)
+                else:
+                    result = guard.truncate(result, min(cfg.max_result_chars, budget))
                 budget = max(0, budget - len(result))
                 step.chars, step.result = len(result), result[:200]
                 run.steps.append(step)
@@ -3746,7 +3849,10 @@ class Agent:
                     step.decision = "denied_cap" if capped else forced
                 else:
                     step.decision = guard.gate(
-                        name, args, tainted=run.flagged, side_effects=side_effects, cfg=self.cfg, confirm=self.confirm,
+                        # the approval follows what the run read, not what the injection regex caught: a draft
+                        # addressed to someone the person never named is asked as soon as a page or a file was read
+                        name, args, tainted=run.flagged or _read_untrusted(ctx), side_effects=side_effects,
+                        cfg=self.cfg, confirm=self.confirm,
                         user_text=None
                         if getattr(self.cfg, "confirm_deliverables", False)
                         else f"{ctx.message or ''}\n{ctx.request or ''}",

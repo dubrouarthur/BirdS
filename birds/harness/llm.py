@@ -353,7 +353,18 @@ class CompletionsClient:
                     detail = r.read()[:400].decode("utf-8", "replace")
                     raise _http_error(r.status_code, detail)
                 if "text/event-stream" not in r.headers.get("content-type", ""):
-                    data = json.loads(r.read() or b"{}")  # the server answered in one piece
+                    raw = r.read() or b"{}"  # the server answered in one piece
+                    try:
+                        data = json.loads(raw)
+                    except ValueError:
+                        data = None
+                    if not isinstance(data, dict):
+                        # HTTP 200 with a gateway page (an app still starting behind its ingress) or anything that
+                        # is not a completion: « waking » for a page, a server error otherwise; never a raw crash
+                        page = raw.lstrip()[:1] == b"<" or "html" in r.headers.get("content-type", "")
+                        raise EndpointError("waking" if page else "server",
+                                            "the endpoint answered a page, not a completion" if page
+                                            else "the endpoint answered something that is not a completion", 200)  # fmt: skip
                     on_piece(_piece(data))
                     _meta(data, meta)
                     return _usage(data)
@@ -455,11 +466,13 @@ class CompletionsClient:
         if getattr(self, "context_limit", None):
             # learnt from an earlier refusal: never ask again for more than the context can hold (input estimated
             # from the characters, ~3 per token; a refusal still corrects it)
-            room = self.context_limit - (_chars if _chars is not None else len(prompt)) // 3 - 32
+            # (characters per token measured on this endpoint's own answers, 3 until one came back)
+            est = int((_chars if _chars is not None else len(prompt)) / (getattr(self, "chars_per_token", None) or 3))
+            room = self.context_limit - est - 32
             body = {**body, "max_tokens": max(64, min(int(body.get("max_tokens") or max_tokens), room))}
         if self.stream:
             body.setdefault("stream_options", {"include_usage": True})
-        attempt, conservative, waited = 0, False, 0.0
+        attempt, conservative, waited, again = 0, False, 0.0, False
         while True:
             cutter = _StopCutter(stop, on_token)
             mark = {"start": time.monotonic(), "first": None}
@@ -490,6 +503,8 @@ class CompletionsClient:
                 if e.kind == "context_too_long" and not cutter.sent and e.context:
                     # the model's real context (a small card may run 4 096): ask for what fits, remember it
                     self.context_limit = e.context
+                    if e.input_tokens and e.input_tokens > 200:
+                        self.chars_per_token = min(6.0, max(2.0, (_chars or len(prompt)) / e.input_tokens))
                     used = e.input_tokens if e.input_tokens is not None else (_chars or len(prompt)) // 3
                     fit = e.context - used - 32
                     if fit < 64 or body.get("max_tokens", 0) <= fit:
@@ -502,6 +517,15 @@ class CompletionsClient:
                     body.pop("stream_options", None)
                     if "stop" in body:
                         body["stop"] = list(stop or [])[:4]
+                    continue
+                if (e.kind in ("unreachable", "server") and e.status != 429 and not cutter.sent and not again
+                        and (deadline is None or deadline - time.monotonic() > 10)):  # fmt: skip
+                    # a connection that dropped, a 5xx of one request: asked once more before anything was shown
+                    again = True
+                    if cancel is None:
+                        self.sleep(1.0)
+                    elif cancel.wait(1.0):
+                        raise Cancelled from None
                     continue
                 if e.kind != "waking" or cutter.sent:
                     raise
@@ -523,6 +547,8 @@ class CompletionsClient:
                 elif cancel.wait(wait):
                     raise Cancelled from None  # stopped while waiting for the endpoint to wake up: no more attempts
         text = cutter.finish()
+        if tin and tin > 200:  # what this endpoint's tokenizer really does with our prompts (never a fixed guess)
+            self.chars_per_token = min(6.0, max(2.0, (_chars if _chars is not None else len(prompt)) / tin))
         if loop.cut is not None:
             text, meta["finish_reason"] = text[: loop.cut].rstrip(), loop.reason
         end = time.monotonic()
@@ -573,6 +599,8 @@ class CompletionsClient:
                 if attempt + 1 < max(1, tries):
                     self.sleep(0.5)
                 continue
+            if r.status_code < 300 and (r.text.lstrip()[:1] == "<" or "html" in r.headers.get("content-type", "")):
+                return "waking"  # a gateway page with HTTP 200: the model itself is not answering yet
             if r.status_code < 300 or r.status_code == 429:
                 return "ready"
             kind = _http_error(r.status_code, r.text[:400]).kind

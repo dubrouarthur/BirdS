@@ -238,7 +238,8 @@ def test_truncation(tmp_path):
     run = agent.run("Read https://news.test/big and https://news.test/big?2")  # own URLs: allowed after taint
     tools = [m["content"] for m in json.loads(llm.prompts[2])["messages"] if m["role"] == "tool"]
     assert tools[0].endswith("[truncated]") and len(tools[0]) <= 300 + len("\n[truncated]")
-    assert len(tools[1]) < 150 and tools[1].endswith("[truncated]")  # the run-wide budget shrinks later results
+    # the run-wide budget is spent: the model is told so, instead of a scrap of the page it cannot use
+    assert len(tools[1]) < 150 and tools[1].startswith("Reading budget spent")
     assert run.steps[0].chars == len(tools[0])
 
 
@@ -452,9 +453,13 @@ def test_action_allowed_with_confirmation_and_without_taint(tmp_path):
     assert run.drafts == [{**EMAIL, "tone": "neutral"}]
     agent, _ = make(
         tmp_path, list(outs), confirm=lambda *a: asked.append(a) or False
-    )  # clean page: no confirmation needed
-    run = agent.run("Summarise https://news.test/rates and draft a mail")
+    )  # clean page, recipient named by the person: no confirmation needed
+    run = agent.run(f"Summarise https://news.test/rates and draft a mail to {EMAIL['to'][0]}")
     assert len(asked) == 1 and run.steps[1].decision == "allow" and len(run.drafts) == 1 and not run.flagged
+    # a page was read and the recipient is one the person never named: asked, whatever the injection regex saw
+    agent, _ = make(tmp_path, list(outs), confirm=lambda *a: asked.append(a) or False)
+    run = agent.run("Summarise https://news.test/rates and draft a mail")
+    assert len(asked) == 2 and run.steps[1].decision == "denied_unconfirmed" and not run.flagged
     agent, _ = make(tmp_path, list(outs), extra=f"<p>{INJECTION}</p>", confirm=lambda *a: "yes")  # only True confirms
     assert agent.run("Summarise it").steps[1].decision == "denied_unconfirmed"
 

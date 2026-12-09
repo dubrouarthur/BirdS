@@ -99,7 +99,10 @@ def _near_tool(raw: str, offered: set[str]) -> str:
 
 # ---------------------------------------------------------------- calls the trained parser cannot read
 
-_JSON_IN_TAG = re.compile(r"<tool_call>\s*(\{.*?\})\s*(?:</tool_call>|$)", re.S)
+_JSON_IN_TAG = re.compile(r"<tool_call>\s*(?:```[a-z_]*\s*)?(\{.*?\})\s*(?:```\s*)?(?:</tool_call>|$)", re.S)
+# an output that starts as tool markup no parser here reads: never an answer to show (agent: malformed_output)
+RAW_CALL = re.compile(r"\s*(?:<tool_calls?>|<tool_response>|\{\s*\"tool_calls\"\s*:)")
+_SMART_QUOTES = {0x201C: '"', 0x201D: '"', 0x2018: "'", 0x2019: "'", 0x00AB: '"', 0x00BB: '"'}
 # a fence that holds nothing but one JSON object (no language other than json / tool_call)
 _FENCE = re.compile(r"```(?:json|tool_call|tool)?[ \t]*\n?\s*(\{.*?\})\s*```", re.S)
 _PY_CALL = re.compile(r"(?m)^\s*`?(?P<name>[a-z_]{4,30})\((?P<args>[^()\n]*)\)`?\s*$")
@@ -112,6 +115,13 @@ CODE_ASK = re.compile(
     r"pseudo-?code|macros?|vba|appels?\s+de\s+fonctions?|function\s+call(?:s|ing)?)\b",
     re.I,
 )
+
+
+def _exists(root: Path, path: str) -> bool:
+    try:
+        return (root / path).exists()
+    except (OSError, ValueError):  # a « path » of 400 characters, a NUL: not a file, never a crash
+        return False
 
 
 def _lead_ok(before: str) -> bool:
@@ -129,7 +139,12 @@ def _json_call(blob: str) -> tuple[str, dict] | None:
     try:
         data = parse_json_like(blob)
     except ValueError:
-        return None
+        try:  # « {“name”: “read_file”, … } »: typographic quotes around keys and values
+            data = parse_json_like(blob.translate(_SMART_QUOTES))
+        except ValueError:
+            return None
+    if isinstance(data, dict) and isinstance(data.get("tool_calls"), list) and data["tool_calls"]:
+        data = data["tool_calls"][0]  # {"tool_calls": [{"type": "function", "function": {…}}]}
     if not isinstance(data, dict):
         return None
     if isinstance(data.get("function"), dict):  # {"function": {"name", "arguments"}}
@@ -232,8 +247,9 @@ def salvage_calls(
             if prev is not None and text[prev:a].strip(" \t\n,;"):
                 break  # only calls that follow each other, not an object further down the answer
             blob = text[a:b]
-            got = _json_call(blob) if ('"name"' in blob or '"tool"' in blob) else None
-            if not (got and resolve_tool(got[0], offered)[0] in offered and ("arguments" in blob or "parameters" in blob)):
+            got = _json_call(blob) if any(k in blob.translate(_SMART_QUOTES) for k in ('"name"', '"tool"', '"tool_name"')) else None
+            if not (got and resolve_tool(got[0], offered)[0] in offered
+                    and any(k in blob for k in ("arguments", "parameters", '"args"', '"input"'))):  # fmt: skip
                 break
             calls.append({"name": got[0], "arguments": got[1]})
             cut, prev = (a if cut is None else cut), b
@@ -376,7 +392,7 @@ def repair_args(tool: str, args, *, request: str = "", workspace: Path | None = 
             notes.append("path: attachment label removed")
         if workspace is not None and path:
             files = workspace_files(workspace)
-            if path not in files and not (Path(workspace) / path).exists():
+            if path not in files and not _exists(Path(workspace), path):
                 hit = _match_file(path, files)
                 if hit:
                     notes.append(f"path '{path}' read as '{hit}' (the file in the workspace)")

@@ -150,7 +150,7 @@ def _sheet_rows(args: dict, notes: list[str]) -> None:
         return
     fixed, changed = [], False
     for row in rows:
-        if isinstance(row, dict):
+        if isinstance(row, dict) and all(isinstance(c, str) for c in cols):
             row, changed = [row.get(c) for c in cols], True
         elif isinstance(row, str):
             try:
