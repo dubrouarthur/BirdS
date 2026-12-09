@@ -224,3 +224,38 @@ répond déjà un module (météo, carte, entreprise…), une fiche calculée (p
 un fichier Office ne reçoit ni `run_python` ni tâche de fichier (`turnchecks.native_first`). Exception : la personne
 demande elle-même du Python (« en Python », « avec seaborn », « exécute »). Tout nouvel usage du Runner se demande
 d'abord : un outil existant le fait-il déjà ?
+
+Le plan de tâches du tour (`birds/harness/plan.py`) donne deux indices de plus, sans routeur : un livrable qu'écrit un
+outil `make_*` ou `draft_email` (« fais une présentation », « rédige un mail »), et une tâche sur le CONTENU d'une
+pièce jointe, que sert `read_file` (« résume ce PDF », « que dit la page 2 »). Gardent l'ordinateur : une tâche de
+fichier reconnue (« passe ce CSV en Excel », « convertis ce PDF en JPG » : conversion sans perte, aucun outil ne la
+fait), un calcul qu'aucun outil ne fait même avec un fichier demandé (« simule 10 000 lancers et fais un rapport »),
+et tout ce que le plan ne reconnaît pas (« extrais les images de ce PDF »). Ce sont des indices : le modèle choisit
+parmi les outils proposés. Mesure sur 26 tours types (harnais seul, modèle simulé) : l'ordinateur était proposé à
+tort sur 8 tours (présentation, tableur, mail, document Word depuis un PDF, résumé, question et traduction d'une pièce
+jointe, FR et EN), 0 après ; banc des déclenchements inchangé.
+
+## Audit du parcours web (09/12/2026)
+
+Corrigé, un test par point (`tests/test_runner_web.py`, `tests/js/terminal.test.mjs`) :
+
+- **Figure tracée par `run_python`** : plus de rappel « appelle make_chart » ni de phrase de remplacement après une
+  figure rendue ; « bar chart » n'ouvre plus la recherche de lieux (bar).
+- **Tâche sans résultat** : une phrase calme FR/EN et la raison (fichier vide, protégé par mot de passe, abîmé, trop
+  lourd), une seule fiche, bouton Réessayer ; Runner injoignable ou endormi : trois nouveaux essais (1, 3, 6 s) puis
+  « L'ordinateur distant de Bird n'a pas répondu ».
+- **Fiches et étapes** : chaque fiche porte le rang de son exécution (`run`) ; à plusieurs exécutions, les images
+  des premières partent d'abord quand l'événement dépasse sa taille, la dernière garde les siennes.
+- **Navigateur** : une image de console = une seule URL blob, libérée à l'éviction (120 au plus).
+- **Noms de fichiers** : accents repliés (`été.pdf` → `ete.pdf`), deux pièces du même nom gardées toutes les deux.
+- **Résultats trop lourds** : un fichier au-delà de la limite d'envoi n'est plus annoncé ; le modèle sait qu'il n'a
+  pas été remis.
+- **LibreOffice** : profil durci écrit avant chaque conversion (macros désactivées, liens non mis à jour), en plus
+  de `--norestore`, du réseau coupé et de l'espace de noms.
+- **Studio** : `file_job` n'est plus un outil intégré des agents Studio (comme `run_python`).
+- **Transferts** : fichiers envoyés et repris à trois de front sur une seule connexion. Mesure locale, 3 fichiers
+  de 2 Mo à l'aller et au retour : 0,31 s avant, 0,20 à 0,24 s après (exécution nue : 0,05 s).
+
+Vérifié sans changement : jeton exigé avant toute sortie en mode flux, sauvegarde des figures sans suivre de lien
+symbolique, Ghostscript en `-dSAFER`, image abîmée donnée à Tesseract, séparation des sessions par conversation,
+plafond de 5 actions par requête.

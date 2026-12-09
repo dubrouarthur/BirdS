@@ -852,13 +852,33 @@ RUN_IT_NUDGE = (
 )
 
 
-def native_first(prefill: str, card: bool, office: bool, chart: bool, user: str) -> bool:
+# work no make_* tool does, asked with a file to write (« simule 10 000 tirages et fais-en un rapport »): the
+# computer stays, the model decides
+_COMPUTE = re.compile(r"\b(?:simul\w*|monte[- ]carlo|r[ée]gressions?|al[ée]atoires?|random\w*|tirages?|lancers?)\b", re.I)
+_MAKES = frozenset({"slides", "sheet", "document", "mail"})  # the task plan's deliverables: make_*, draft_email
+
+
+def native_first(prefill: str, card: bool, office: bool, chart: bool, user: str, planned=()) -> bool:
     """Bird's computer (run_python, file jobs) stays out of a turn another tool answers: a prefilled module other
     than a file job, a card computed from the person's words, a chart Bird draws itself, an office file. The
-    person's own words asking for Python (« en Python », « avec seaborn », « exécute ») keep it."""
+    person's own words asking for Python (« en Python », « avec seaborn », « exécute ») keep it.
+    ``planned``: the kinds of the turn's task plan (birds/harness/plan.py), read as two more hints when no file job
+    was recognised: a deliverable a make_* tool or draft_email writes (« fais une présentation », « rédige un
+    mail »), and a task on the CONTENT of an attached file, which read_file serves (« résume ce PDF », « que dit
+    la page 2 », « traduis ce document »). Anything else on a file (« extrais les images de ce PDF ») keeps the
+    computer: no tool of Bird's does it."""
     if _RUN_WORDS.search(user or ""):
         return False
-    return bool((prefill and prefill != "file_job") or card or office or chart)
+    if (prefill and prefill != "file_job") or card or office or chart:
+        return True
+    kinds = set(planned or ())
+    if prefill == "file_job" or not kinds:
+        return False
+    if kinds & _MAKES and not _COMPUTE.search(user or ""):
+        return True
+    from birds.harness import intents
+
+    return "read" in kinds and ("summary" in kinds or bool(intents._FJ_CONTENT.search(user or "")))
 
 
 def code_not_run(content: str, user: str) -> bool:

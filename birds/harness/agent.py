@@ -2753,7 +2753,8 @@ class Agent:
         pre_notes: list[list[str]] = []  # argument repairs made before validation, one list per queued call
         if resume is None and turnchecks.native_first(
                 prefill.tool if prefill is not None else "", bool(ctx.widgets),
-                bool(plan.active and plan.decision.get("office")), chartable, ctx.request):  # fmt: skip
+                bool(plan.active and plan.decision.get("office")), chartable, ctx.request,
+                planned=[i.kind for i in tplan]):  # fmt: skip
             # Bird's computer is for what no other tool does (owner's rule, 09/12/2026): a turn a module, a card,
             # a chart or an office file answers does not get run_python or a file job on top, unless the person's
             # own words ask for Python
