@@ -1604,3 +1604,42 @@ def _detect(text: str, attached: bool, lang: str) -> list[Intent]:
     else:
         out += [i for i in (w, p, c, f) if i]
     return out[:2]
+
+
+# ---------------------------------------------------------------- a chart of public data asked INTO a deliverable
+# « insère une courbe du bitcoin dans ce document » (owner report 09/12/2026): the word « document » made every data
+# parser read a piece of writing about the market, so no tool was hinted and the model wrote « ce contenu n'est pas
+# dans la demande ». The deliverable is only WHERE the chart goes: what is asked is « une courbe du bitcoin », and
+# the data parsers (finance_intents.quote, opendata_intents.statistics) read that. A hint like the others: the
+# router decides, and a subject no data tool knows (« un graphique de nos ventes ») starts nothing.
+_INS_VERB = (r"(?:ins[èée]r\w*|ajout\w*|rajout\w*|mets?|mettre|mettez|int[èée]gr\w*|place[rz]?|colle[rz]?|inclus|"
+             r"inclure|incorpore[rz]?|insert|add|put|include|paste|place|embed)")  # fmt: skip
+_INS_LEAD = (r"(?:ok|okay|oui|et|alors|maintenant|puis|ensuite|super|parfait|merci|please|now|and|then|great|"
+             r"peux[- ]tu|tu peux|pourrais[- ]tu|pouvez[- ]vous|can you|could you|stp|svp)")  # fmt: skip
+_INS_WHAT = (r"(?:graphiques?|graphes?|courbes?|diagrammes?|histogrammes?|charts?|graphs?|plots?|curves?|cours|"
+             r"[ée]volution|historique|price\s+history|price\s+chart|history|trend)")  # fmt: skip
+_INS_ARTIFACT = (r"(?:document|doc|rapport|note|dossier|compte[- ]rendu|pr[ée]sentation|deck|diaporama|diapos?|"
+                 r"slides?|report|presentation|canevas|canvas)")  # fmt: skip
+_INS_WHERE = re.compile(
+    rf"\b(?:dans|[àa]|au|en|sur|into|in|to|inside)\s+(?:(?:le|la|ce|cette|mon|ma|notre|the|this|my|our)\s+)?"
+    rf"{_INS_ARTIFACT}\b(?:\s+(?:ouverte?|en\s+cours|actuel(?:le)?|open|current))?", re.I)  # fmt: skip
+_CHART_INSERTION = re.compile(
+    rf"^\W*(?:{_INS_LEAD}[\s,!.]+){{0,3}}{_INS_VERB}(?:-(?:moi|y))?\s+(?:moi\s+|y\s+)?(?:aussi\s+|donc\s+|also\s+)?"
+    rf"(?:un|une|le|la|des|les|a|an|the|l['’])\s*(?P<what>{_INS_WHAT})\s+(?P<rest>\S.*)$", re.I | re.S)  # fmt: skip
+
+
+def chart_insertion(text: str, shown: bool = False) -> str | None:
+    """« courbe du bitcoin » for « insère une courbe du bitcoin dans ce document »: what the chart shows, when the
+    words ask to put a chart of something into a deliverable; None for anything else (« insère ce graphique dans le
+    document »: the conversation's own chart, canvas/inserts.py; a question; several lines). ``shown``: a
+    deliverable is open, so the words need not name it (« ajoute une courbe du bitcoin »)."""
+    t = " ".join((text or "").replace("’", "'").split())
+    if not t or len(t) > 200 or "?" in t.rstrip(" ?") or "\n" in (text or "").strip():
+        return None
+    m = _CHART_INSERTION.match(t)
+    if not m or not (shown or _INS_WHERE.search(m.group("rest"))):
+        return None
+    rest = " ".join(_INS_WHERE.sub(" ", m.group("rest")).split()).strip(" .,;:!?")
+    if not rest:
+        return None
+    return f"{m.group('what')} {rest}"
