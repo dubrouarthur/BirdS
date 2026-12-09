@@ -1,11 +1,11 @@
 // The waiting sheet's pure logic (waking.js draws it; tests/js/waking.test.mjs): an honest progress curve and the
 // small state machine of the sheet (closed, open, ready). No DOM here.
 
-/** A typical start of the hosted model's machine, in seconds: an assumption, not a measurement (Hugging Face
- *  documents « a few minutes » for a scaled-to-zero endpoint, docs/DEPLOY_VERCEL.md; no wake time is recorded in
- *  docs/ yet). The bar reaches ~85 % at this mark, then keeps creeping, never to 100 %; the sheet says « usually one
- *  to a few minutes », never a countdown. Change it here once starts are measured. */
-export const WAKE_TYPICAL_S = 120;
+/** A typical start of the hosted model's machine, in seconds: the owner's estimate (09/12/2026: ten minutes, the
+ *  time a machine takes to be allotted, to load the model and to answer), not a per-start measurement. The bar
+ *  reaches ~85 % at this mark, then keeps creeping, never to 100 %; the sheet says « about ten minutes » and how
+ *  long is left as an estimate, and offers a reminder so nobody has to watch it. */
+export const WAKE_TYPICAL_S = 600;
 export const WAKE_CEIL = 0.97; // never full before the model actually answers
 export const WAKE_POLL_MS = 5000; // the health is asked every 5 s while the sheet is open
 export const READY_CLOSE_MS = 1400; // « Prêt » stays this long, then the sheet goes
@@ -123,4 +123,27 @@ export function withGame(prefs, on) {
 export function wakeEpisode(health) {
   const since = Math.floor(Number(health?.waking_since) || 0);
   return since > 0 ? `start:${since}` : "start:page";
+}
+
+/** Elapsed time as the bar shows it: « 42 s », then « 3 min 05 s ». */
+export function wakeClock(seconds) {
+  const s = Math.max(0, Math.floor(Number(seconds) || 0));
+  return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, "0")} s`;
+}
+
+/** Whole minutes left of a typical start (at least 1), or 0 once the start is longer than usual: an estimate. */
+export function wakeLeftMin(elapsedS, typicalS = WAKE_TYPICAL_S) {
+  const left = typicalS - Math.max(0, Number(elapsedS) || 0);
+  return left <= 0 ? 0 : Math.max(1, Math.ceil(left / 60));
+}
+
+/**
+ * The reminder (« Me rappeler quand Bird est prêt »): what the button can do in this browser.
+ * "off": no notifications here (the tab title still says when Bird is ready); "ask": offer it; "on": armed;
+ * "denied": the browser refuses notifications for this site.
+ */
+export function remindState(permission, armed) {
+  if (permission == null) return "off";
+  if (permission === "denied") return "denied";
+  return armed && permission === "granted" ? "on" : "ask";
 }

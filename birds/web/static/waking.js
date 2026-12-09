@@ -20,10 +20,13 @@ import {
   WAKE_TYPICAL_S,
   bestKeeper,
   gameShown,
+  remindState,
   wakeBar,
-  wakeHealth,
-  wakeReduce,
+  wakeClock,
   wakeEpisode,
+  wakeHealth,
+  wakeLeftMin,
+  wakeReduce,
   wakeSince,
   withGame,
 } from "./waking-data.js";
@@ -180,16 +183,20 @@ function build() {
     "aria-label": t("wake.close.aria"),
     "data-act": "wake-close",
   });
+  const remind = h("button", { class: "btn btn-primary wk-remind", type: "button", "data-act": "wake-remind" });
+  const remindNote = h("p", { class: "wk-remind-note", role: "status" });
+  remind.addEventListener("click", askRemind);
   const title = h("h2", { id: "wk-title", class: "wk-title", text: t("wake.title") });
   const shown = gameShown(state.prefs);
   const part = shown ? gamePart() : offPart();
-  const acts = h("div", { class: "wk-acts" }, !shown && part.section, close); // hidden: « Jouer en attendant » beside « Fermer »
+  const acts = h("div", { class: "wk-acts" }, !shown && part.section, remind, close); // hidden: « Jouer en attendant » beside « Fermer »
   const d = h("dialog", { class: "wk-sheet", "aria-labelledby": "wk-title", "aria-describedby": "wk-lead" },
     h("div", { class: "wk-head" }, h("span", { class: "wk-badge" }, mark()), title),
     h("p", { id: "wk-lead", class: "wk-lead", text: t("wake.lead") }),
     h("div", { class: "wk-progress" },
       h("div", { class: "wk-bar-top" }, label, secs), bar, note),
     queued,
+    remindNote,
     shown && part.section,
     live,
     acts);  // prettier-ignore
@@ -204,7 +211,7 @@ function build() {
     play();
   });
   d.addEventListener("close", () => onClose(d));
-  ui = { fill, bar, secs, note, label, live, queued, title, close, acts, part, ...part };
+  ui = { fill, bar, secs, note, label, live, queued, title, close, acts, remind, remindNote, part, ...part };
   return d;
 }
 
@@ -229,6 +236,49 @@ function setGame(on) {
   } else next.show.focus({ preventScroll: true });
 }
 
+// « Me rappeler quand Bird est prêt »: a start takes about ten minutes, nobody should have to watch it. The
+// browser's own notification (asked on the click, never before), fired once when the model answers and the page is
+// not in front; armed for this start only. Without the permission the tab title still says it (app.js).
+let remindArmed = false;
+
+function paintRemind() {
+  if (!ui?.remind) return;
+  const st = remindState(window.Notification?.permission, remindArmed);
+  ui.remind.hidden = st === "off" || S.phase === "ready";
+  ui.remind.textContent = t(st === "on" ? "wake.remind.on" : "wake.remind");
+  ui.remind.setAttribute("aria-pressed", String(st === "on"));
+  ui.remind.disabled = st === "denied";
+  const note = st === "on" ? t("wake.remind.note") : st === "denied" ? t("wake.remind.denied") : "";
+  if (ui.remindNote.textContent !== note) ui.remindNote.textContent = note;
+  ui.remindNote.hidden = !note || S.phase === "ready";
+}
+
+async function askRemind() {
+  if (remindArmed) {
+    remindArmed = false; // a second press takes the reminder back
+    return paintRemind();
+  }
+  try {
+    const got = window.Notification.permission === "default" ? await window.Notification.requestPermission() : window.Notification.permission;
+    remindArmed = got === "granted";
+  } catch {
+    remindArmed = false;
+  }
+  paintRemind();
+}
+
+/** The model answers: the armed reminder is shown once, only when the page is not the one being looked at. */
+function fireRemind(queued) {
+  if (!remindArmed) return;
+  remindArmed = false;
+  try {
+    if (document.hidden && window.Notification?.permission === "granted")
+      new Notification(t("wake.remind.title"), { body: t(queued ? "wake.remind.body" : "wake.remind.body.idle"), tag: "bird-wake" });
+  } catch {
+    /* notifications blocked meanwhile: the tab title says it */
+  }
+}
+
 function paint() {
   if (!ui) return;
   const ready = S.phase === "ready";
@@ -241,9 +291,12 @@ function paint() {
     ? finalScore != null
       ? t("wake.ready.score", { n: finalScore })
       : ""
-    : t("wake.bar.s", { s: b.seconds });
+    : wakeClock(b.seconds);
   ui.label.textContent = ready ? t("wake.ready") : t("wake.bar");
-  ui.note.textContent = ready ? t("wake.ready.long") : t(b.over ? "wake.over" : "wake.usual");
+  const left = wakeLeftMin(elapsed);
+  const usual = left > 0 && left < WAKE_TYPICAL_S / 60 ? t("wake.left", { n: left }) : t("wake.usual");
+  ui.note.textContent = ready ? t("wake.ready.long") : b.over ? t("wake.over") : usual;
+  paintRemind();
   ui.queued.textContent = ready ? (S.queued ? t("wake.sent") : "") : t(S.queued ? "wake.queued" : "wake.write");
   dialog?.classList.toggle("wk-is-ready", ready);
 }
@@ -351,7 +404,7 @@ function paintCard() {
   card.fill.style.transform = `scaleX(${b.pct / 100})`;
   card.bar.setAttribute("aria-valuenow", String(b.pct));
   card.bar.setAttribute("aria-valuetext", `${b.pct} %`);
-  card.secs.textContent = t("wake.bar.s", { s: b.seconds });
+  card.secs.textContent = wakeClock(b.seconds);
   const note = t(card.queued ? "wake.queued" : "wake.write");
   const over = b.over ? ` ${t("wake.over")}` : "";
   if (card.note.textContent !== note + over) card.note.textContent = note + over;
@@ -466,6 +519,7 @@ export async function openWaking({ key = wakeEpisode(state.health), queued = fal
 /** The model answers: « Prêt », the queued message goes (app.js), and the sheet closes on its own. */
 export function wakingReady() {
   firstSeen = 0;
+  fireRemind(S.queued);
   if (S.phase !== "open") {
     if (S.phase === "closed") S = { ...S, dismissed: null };
     return;

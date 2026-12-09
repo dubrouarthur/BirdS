@@ -9,11 +9,17 @@ pendant qu'une machine démarre, une fenêtre calme s'ouvre au lieu d'une carte 
 - **Une phrase honnête** : « Bird est soucieux de son énergie : ses machines s'éteignent quand elles ne servent pas, et
   une nouvelle machine démarre pour répondre à la demande. » Vraie dans les deux cas (démarrage après inactivité ou
   machine de plus) : le serveur ne connaît pas le trafic, la fenêtre ne l'affirme donc jamais.
-- **Une barre de chargement** : temps écoulé rapporté à un démarrage typique (`WAKE_TYPICAL_S = 120` s dans
-  `waking-data.js`, hypothèse et non mesure : Hugging Face annonce « quelques minutes »), courbe adoucie qui atteint
-  ~85 % à 120 s puis avance lentement, plafonnée à 97 % : jamais pleine avant que le modèle réponde. Elle compte depuis
-  `waking_since` de `/api/health` (première fois que le serveur a vu ce démarrage) : un rechargement ne la remet pas à 0. Secondes écoulées,
-  « En général, une à quelques minutes. », puis « C'est un peu plus long que d'habitude » au-delà. `role=progressbar`.
+- **Une barre de chargement** : temps écoulé rapporté à un démarrage estimé à **10 minutes**
+  (`WAKE_TYPICAL_S = 600` s dans `waking-data.js` : estimation du propriétaire du 09/12/2026, pas une mesure par
+  démarrage), courbe adoucie qui atteint ~85 % à 10 min puis avance lentement, plafonnée à 97 % : jamais pleine
+  avant que le modèle réponde. Elle compte depuis `waking_since` de `/api/health` : un rechargement ne la remet pas
+  à 0. Temps écoulé (« 42 s », puis « 3 min 05 s »), « Comptez environ 10 minutes : encore N min environ. », puis
+  « C'est un peu plus long que d'habitude » au-delà. `role=progressbar`.
+- **« Me rappeler quand Bird est prêt »** : l'action principale de la fenêtre. Au clic seulement, le navigateur
+  demande l'autorisation de notifier ; le rappel armé (« Rappel activé », un second clic le retire) envoie une seule
+  notification quand le modèle répond et que la page n'est pas au premier plan (« Bird est prêt : votre message est
+  parti »). Notifications refusées : la fenêtre le dit, le titre de l'onglet continue d'indiquer l'état. Aucun
+  service tiers : c'est la notification du navigateur, la page reste ouverte.
 - **« Prêt »** dès que `/api/health` dit `ready` (demandé après 1 s puis toutes les 5 s pendant que la fenêtre est
   ouverte : seul sondeur alors, « Me prévenir » s'appuie sur lui) ou dès que le modèle écrit ; la fenêtre se ferme seule
   1,4 s plus tard (2,6 s avec « Votre score : n » à côté de « Prêt » si une partie était en cours). Si la santé dit

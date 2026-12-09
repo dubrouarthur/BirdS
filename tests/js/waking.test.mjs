@@ -28,6 +28,26 @@ test("the bar follows the elapsed time, eased, and is never full before the mode
   assert.equal(D.wakeBar(60).over, false);
 });
 
+test("a start is estimated at ten minutes: clock, minutes left and the reminder's states", () => {
+  assert.equal(D.WAKE_TYPICAL_S, 600);
+  assert.equal(D.wakeClock(42.9), "42 s");
+  assert.equal(D.wakeClock(185), "3 min 05 s");
+  assert.equal(D.wakeLeftMin(0), 10);
+  assert.equal(D.wakeLeftMin(61), 9);
+  assert.equal(D.wakeLeftMin(599), 1);
+  assert.equal(D.wakeLeftMin(600), 0);
+  assert.equal(D.wakeLeftMin(4000), 0);
+  assert.equal(D.wakeBar(601).over, true);
+  assert.equal(D.remindState(undefined, false), "off"); // a browser without notifications
+  assert.equal(D.remindState("default", false), "ask");
+  assert.equal(D.remindState("granted", false), "ask");
+  assert.equal(D.remindState("granted", true), "on");
+  assert.equal(D.remindState("denied", true), "denied");
+  for (const lang of ["fr", "en"])
+    for (const k of ["wake.usual", "wake.left", "wake.remind", "wake.remind.on", "wake.remind.note", "wake.remind.denied", "wake.remind.title", "wake.remind.body", "wake.remind.body.idle"])
+      assert.ok(WAKING_STRINGS[lang][k], `${lang} ${k}`);
+});
+
 test("the sheet opens, says « Prêt », closes; closed by the person it does not come back for the same wait", () => {
   let s = D.wakeReduce(null, {});
   assert.equal(s.phase, "closed");
