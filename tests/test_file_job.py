@@ -331,3 +331,17 @@ def test_the_job_read_against_the_files_stands_over_another_job_from_the_router(
     none = router.Decision([router.Call("get_weather", {"place": "Lyon"})], "off", False, "model", {})
     router._keep_file_job(none, router.Decision([], "off", False, "regex"))
     assert none.get("file_job") is None  # no hint: the model's decision is untouched
+
+
+def test_a_mac_screenshot_s_name_reaches_the_remote_computer_under_a_plain_one(tmp_path):
+    from birds.harness.config import Context
+    from birds.harness.tools import actions
+
+    name = "Capture d’écran 2026-12-09 à 21.04.11.png"
+    (tmp_path / name).write_bytes(b"\x89PNG\r\n\x1a\n")
+    (tmp_path / "note.txt").write_text("ok", encoding="utf-8")
+    ctx = Context(config=Config(workspace=tmp_path, audit_file=None), http=None)
+    files = actions.conversation_files(ctx)
+    assert "Capture d-écran 2026-12-09 à 21.04.11.png" in files and "note.txt" in files
+    assert all(actions._RUNNER_NAME.fullmatch(n) for n in files)
+    assert actions.runner_name("’’’") == "fichier" and actions.runner_name("?.png") == "fichier.png"

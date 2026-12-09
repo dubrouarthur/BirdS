@@ -217,7 +217,18 @@ def conversation_files(ctx) -> dict[str, Path]:
     for _, group in made_groups(ctx.workspace):
         for name, f in group.items():
             out.setdefault(name, f)
-    return out
+    # a name the remote computer would refuse (« Capture d’écran 2026-12-09 à 21.04.11.png »: the typographic
+    # apostrophe of a Mac's screenshots) travels under a plain one, never left out of the jobs
+    safe: dict[str, Path] = {}
+    for name, f in out.items():
+        safe.setdefault(name if _RUNNER_NAME.fullmatch(name) else runner_name(name), f)
+    return safe
+
+
+def runner_name(name: str) -> str:
+    """``name`` as the remote computer accepts it: its own letters kept, anything else a hyphen."""
+    plain = re.sub(r"[^A-Za-z0-9À-ÿ._ ()+,=@-]", "-", name.replace("’", "-").replace("'", "-"))[:120]
+    return plain if _RUNNER_NAME.fullmatch(plain) else "fichier" + (Path(name).suffix.lower() if re.fullmatch(r"\.[A-Za-z0-9]{1,8}", Path(name).suffix) else "")
 
 
 PICTURE_SUFFIXES = (".png", ".jpg", ".jpeg", ".webp", ".gif")  # what a document takes (re-encoded); never SVG
