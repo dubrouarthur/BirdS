@@ -4,7 +4,7 @@ Fable animée de 74 s, format vertical 9:16 (1080 × 1920, 24 i/s), en français
 off enregistrée par l'équipe et musique. Images, animation et musique réalisées avec Higgsfield ; aucune capture
 d'écran. Le film se termine sur un carton : logo Bird, `askbird.io`, « Petit par conviction. »
 
-Film : <https://d2ol7oe51mr4n9.cloudfront.net/user_3N9yXDac6a1FeyAWU586IL2CUEi/71b0b6cd-e1d4-4cc3-916a-14a792c681e1.mp4>
+Film : <https://d2ol7oe51mr4n9.cloudfront.net/user_3N9yXDac6a1FeyAWU586IL2CUEi/50d070f7-f740-44fc-9c49-8a55ed405b65.mp4>
 (le fichier n'est pas versionné ; le télécharger depuis ce lien ou depuis l'espace Higgsfield).
 
 ## Direction artistique
@@ -39,7 +39,7 @@ La voix n'est ni coupée ni accélérée : la durée de chaque tableau est calé
 | Tableau | Fenêtre | À l'image |
 | --- | --- | --- |
 | 1 | 0:00 – 0:11 | Les géants arrivent ; l'un mesure l'autre et l'enroule dans le mètre ruban ; l'encoche sur l'arbre |
-| 2 | 0:11 – 0:22 | Le cadran, les câbles, le village qui s'éteint, la décharge électrique |
+| 2 | 0:11 – 0:22 | Le cadran et « 400 milliards de paramètres » à l'écran, les câbles, le village qui s'éteint, la décharge électrique |
 | 3 | 0:22 – 0:34 | L'oiseau arrive au lever du soleil |
 | 4 | 0:34 – 0:45 | L'oiseau au travail sur sa branche, les géants regardent |
 | 5 | 0:45 – 0:57 | Soleil, vent, rivière ; le boulier ; le nid |
