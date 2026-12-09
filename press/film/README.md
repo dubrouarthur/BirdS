@@ -40,8 +40,8 @@ La voix n'est ni coupée ni accélérée : la durée de chaque tableau est calé
 | --- | --- | --- |
 | 1 | 0:00 – 0:11 | Les géants arrivent ; l'un mesure l'autre et l'enroule dans le mètre ruban ; l'encoche sur l'arbre |
 | 2 | 0:11 – 0:22 | Le cadran, les câbles, le village qui s'éteint, la décharge électrique |
-| 3 | 0:20 – 0:32 | L'oiseau arrive au lever du soleil |
-| 4 | 0:32 – 0:43 | L'oiseau au travail sur sa branche, les géants regardent |
-| 5 | 0:43 – 0:55 | Soleil, vent, rivière ; le boulier ; le nid |
-| 6 | 0:55 – 1:06 | Le mètre rangé, l'oiseau sur la main, l'envol |
+| 3 | 0:22 – 0:34 | L'oiseau arrive au lever du soleil |
+| 4 | 0:34 – 0:45 | L'oiseau au travail sur sa branche, les géants regardent |
+| 5 | 0:45 – 0:57 | Soleil, vent, rivière ; le boulier ; le nid |
+| 6 | 0:57 – 1:08 | Le mètre rangé, l'oiseau sur la main, l'envol |
 | Carton | 1:08 – 1:14 | L'oiseau se pose sur une branche et lève la tête vers le logo Bird ; askbird.io, « Petit par conviction. » |
