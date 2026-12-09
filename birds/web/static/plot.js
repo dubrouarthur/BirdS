@@ -818,7 +818,7 @@ export function renderPlot(w) {
   const plot = h(
     "div",
     {
-      class: `chart-plot plot-area${model ? " is-live" : ""}`,
+      class: `chart-plot plot-area${model ? " plot-live" : ""}`,
       tabindex: "0",
       role: "group",
       "aria-roledescription": pt("role"),
@@ -1090,7 +1090,7 @@ export function renderPlot(w) {
   };
   const grab = (e) => {
     left = cur.m.l;
-    plot.classList.add("is-dragging");
+    plot.classList.add("plot-dragging");
     try {
       plot.setPointerCapture(e.pointerId);
     } catch {
@@ -1101,7 +1101,7 @@ export function renderPlot(w) {
     fingers.delete(e.pointerId);
     if (fingers.size < 2) pinch = null;
     if (!fingers.size) {
-      plot.classList.remove("is-dragging");
+      plot.classList.remove("plot-dragging");
       const tapped = drag && !drag.moved;
       drag = null;
       if (tapped && e.type === "pointerup") point(e, e.pointerType === "touch");
@@ -1459,7 +1459,7 @@ export function renderPlot(w) {
       el.input.toggleAttribute("aria-invalid", !!row.error);
       if (row.error) el.input.setAttribute("aria-invalid", "true");
       el.err.textContent = errText(row.error);
-      el.li.classList.toggle("is-off", row.hidden);
+      el.li.classList.toggle("plot-off", row.hidden);
       el.li.classList.toggle("has-error", !!row.error);
       el.vis.setAttribute("aria-label", pt(row.hidden ? "show" : "hide", { name }));
       el.vis.setAttribute("title", pt(row.hidden ? "show" : "hide", { name }));

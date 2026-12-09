@@ -71,7 +71,7 @@
 }
 /* a phone: the zoom tools sit above the picture, never on its curves */
 @media (max-width: 560px) {
-  .plot-area.is-live {
+  .plot-area.plot-live {
     display: flex;
     flex-direction: column;
   }
@@ -119,13 +119,13 @@
 }
 
 /* ---- the grapher (plot-live.js): formulas edited in place, sliders, zoom tools, the point that follows a curve ---- */
-.plot-area.is-live {
+.plot-area.plot-live {
   cursor: crosshair;
   user-select: none;
   -webkit-user-select: none;
   overflow: hidden; /* the tip never widens the card */
 }
-.plot-area.is-dragging {
+.plot-area.plot-dragging {
   cursor: grabbing;
 }
 .plot-tools {
@@ -231,7 +231,7 @@
 .plot-input[aria-invalid="true"] {
   border-color: var(--danger-ink);
 }
-.plot-row.is-off .plot-input {
+.plot-row.plot-off .plot-input {
   color: var(--muted);
 }
 .plot-del {
