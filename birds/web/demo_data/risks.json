@@ -1,0 +1,284 @@
+{
+"https://georisques.gouv.fr/api/v1/resultats_rapport_risque?code_insee=59512": {
+"adresse": null,
+"commune": {
+"codeInsee": "59512",
+"codePostal": "59100",
+"libelle": "ROUBAIX"
+},
+"risquesNaturels": {
+"avalanche": {
+"libelle": "Avalanche",
+"libelleStatutAdresse": null,
+"libelleStatutCommune": null,
+"present": false,
+"specifique": null
+},
+"cyclone": {
+"libelle": "Vent violent",
+"libelleStatutAdresse": null,
+"libelleStatutCommune": null,
+"present": false,
+"specifique": null
+},
+"eruptionVolcanique": {
+"libelle": "Volcan",
+"libelleStatutAdresse": null,
+"libelleStatutCommune": null,
+"present": false,
+"specifique": null
+},
+"feuForet": {
+"libelle": "Feu de foret",
+"libelleStatutAdresse": null,
+"libelleStatutCommune": null,
+"present": false,
+"specifique": null
+},
+"inondation": {
+"libelle": "Inondation",
+"libelleStatutAdresse": null,
+"libelleStatutCommune": "Risque Existant",
+"present": true,
+"specifique": null
+},
+"mouvementTerrain": {
+"libelle": "Mouvements de terrain",
+"libelleStatutAdresse": null,
+"libelleStatutCommune": null,
+"present": false,
+"specifique": null
+},
+"radon": {
+"libelle": "Radon",
+"libelleStatutAdresse": null,
+"libelleStatutCommune": "Risque Existant - faible",
+"present": true,
+"specifique": null
+},
+"reculTraitCote": {
+"libelle": "Recul du trait de cote",
+"libelleStatutAdresse": null,
+"libelleStatutCommune": null,
+"present": false,
+"specifique": null
+},
+"remonteeNappe": {
+"libelle": "Remontée de nappe",
+"libelleStatutAdresse": null,
+"libelleStatutCommune": "Risque Existant",
+"present": true,
+"specifique": null
+},
+"retraitGonflementArgile": {
+"libelle": "Retrait gonflement des argiles",
+"libelleStatutAdresse": null,
+"libelleStatutCommune": "Risque Existant - modéré",
+"present": true,
+"specifique": null
+},
+"risqueCotier": {
+"libelle": "Risques côtiers (submersion marine, tsunami)",
+"libelleStatutAdresse": null,
+"libelleStatutCommune": null,
+"present": false,
+"specifique": null
+},
+"seisme": {
+"libelle": "Séisme",
+"libelleStatutAdresse": null,
+"libelleStatutCommune": "Risque Existant - faible",
+"present": true,
+"specifique": null
+}
+},
+"risquesTechnologiques": {
+"canalisationsMatieresDangereuses": {
+"libelle": "Canalisations de transport de matières dangereuses",
+"libelleStatutAdresse": null,
+"libelleStatutCommune": "Risque Concerne",
+"present": true,
+"specifique": null
+},
+"icpe": {
+"libelle": "Installations industrielles classées (ICPE)",
+"libelleStatutAdresse": null,
+"libelleStatutCommune": "Risque Concerne",
+"present": true,
+"specifique": null
+},
+"nucleaire": {
+"libelle": "Nucléaire",
+"libelleStatutAdresse": null,
+"libelleStatutCommune": null,
+"present": false,
+"specifique": null
+},
+"pollutionSols": {
+"libelle": "Pollution des sols",
+"libelleStatutAdresse": null,
+"libelleStatutCommune": "Risque Concerne",
+"present": true,
+"specifique": null
+},
+"risqueMinier": {
+"libelle": "Risques miniers",
+"libelleStatutAdresse": null,
+"libelleStatutCommune": null,
+"present": false,
+"specifique": null
+},
+"ruptureBarrage": {
+"libelle": "Rupture de barrage",
+"libelleStatutAdresse": null,
+"libelleStatutCommune": null,
+"present": false,
+"specifique": null
+}
+},
+"url": "https://www.georisques.gouv.fr/mes-risques/connaitre-les-risques-pres-de-chez-moi/rapport2/59512/ROUBAIX/commune/59100"
+},
+"https://georisques.gouv.fr/api/v1/resultats_rapport_risque?latlon=2.30863%2C48.85070": {
+"adresse": {
+"latitude": 48.8507,
+"libelle": "20 Avenue de Ségur, 75007 Paris",
+"longitude": 2.308628
+},
+"commune": {
+"codeInsee": "75056",
+"codePostal": "75007",
+"libelle": "Paris"
+},
+"risquesNaturels": {
+"avalanche": {
+"libelle": "Avalanche",
+"libelleStatutAdresse": null,
+"libelleStatutCommune": null,
+"present": false,
+"specifique": null
+},
+"cyclone": {
+"libelle": "Vent violent",
+"libelleStatutAdresse": null,
+"libelleStatutCommune": null,
+"present": false,
+"specifique": null
+},
+"eruptionVolcanique": {
+"libelle": "Volcan",
+"libelleStatutAdresse": null,
+"libelleStatutCommune": null,
+"present": false,
+"specifique": null
+},
+"feuForet": {
+"libelle": "Feu de foret",
+"libelleStatutAdresse": null,
+"libelleStatutCommune": null,
+"present": false,
+"specifique": null
+},
+"inondation": {
+"libelle": "Inondation",
+"libelleStatutAdresse": "Risque non Connu",
+"libelleStatutCommune": "Risque Existant",
+"present": true,
+"specifique": null
+},
+"mouvementTerrain": {
+"libelle": "Mouvements de terrain",
+"libelleStatutAdresse": "Risque non Connu",
+"libelleStatutCommune": "Risque Existant",
+"present": true,
+"specifique": null
+},
+"radon": {
+"libelle": "Radon",
+"libelleStatutAdresse": "Risque Existant - faible",
+"libelleStatutCommune": "Risque Existant - faible",
+"present": true,
+"specifique": null
+},
+"reculTraitCote": {
+"libelle": "Recul du trait de cote",
+"libelleStatutAdresse": null,
+"libelleStatutCommune": null,
+"present": false,
+"specifique": null
+},
+"remonteeNappe": {
+"libelle": "Remontée de nappe",
+"libelleStatutAdresse": "Risque Existant",
+"libelleStatutCommune": "Risque Existant",
+"present": true,
+"specifique": null
+},
+"retraitGonflementArgile": {
+"libelle": "Retrait gonflement des argiles",
+"libelleStatutAdresse": "Risque non Connu",
+"libelleStatutCommune": "Risque Existant - important",
+"present": true,
+"specifique": null
+},
+"risqueCotier": {
+"libelle": "Risques côtiers (submersion marine, tsunami)",
+"libelleStatutAdresse": null,
+"libelleStatutCommune": null,
+"present": false,
+"specifique": null
+},
+"seisme": {
+"libelle": "Séisme",
+"libelleStatutAdresse": "Risque Existant - faible",
+"libelleStatutCommune": "Risque Existant - faible",
+"present": true,
+"specifique": null
+}
+},
+"risquesTechnologiques": {
+"canalisationsMatieresDangereuses": {
+"libelle": "Canalisations de transport de matières dangereuses",
+"libelleStatutAdresse": "Risque non Concerne",
+"libelleStatutCommune": "Risque Concerne",
+"present": true,
+"specifique": null
+},
+"icpe": {
+"libelle": "Installations industrielles classées (ICPE)",
+"libelleStatutAdresse": "Risque non Concerne",
+"libelleStatutCommune": "Risque Concerne",
+"present": true,
+"specifique": null
+},
+"nucleaire": {
+"libelle": "Nucléaire",
+"libelleStatutAdresse": null,
+"libelleStatutCommune": null,
+"present": false,
+"specifique": null
+},
+"pollutionSols": {
+"libelle": "Pollution des sols",
+"libelleStatutAdresse": "Risque Concerne",
+"libelleStatutCommune": "Risque Concerne",
+"present": true,
+"specifique": null
+},
+"risqueMinier": {
+"libelle": "Risques miniers",
+"libelleStatutAdresse": null,
+"libelleStatutCommune": null,
+"present": false,
+"specifique": null
+},
+"ruptureBarrage": {
+"libelle": "Rupture de barrage",
+"libelleStatutAdresse": null,
+"libelleStatutCommune": null,
+"present": false,
+"specifique": null
+}
+},
+"url": "https://www.georisques.gouv.fr/mes-risques/connaitre-les-risques-pres-de-chez-moi/rapport2?typeForm=adresse&city=Paris&codeInsee=75056&lon=2.30863&lat=48.85070&adresse=20+Avenue+de+S%C3%A9gur%2C+75007+Paris"
+}
+}

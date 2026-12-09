@@ -3,6 +3,7 @@ statistics drawn as charts, public tenders, scholarly works, communes and addres
 ouvertes » and birds/opendata_schemas.py for the schemas the model sees when the harness routes one in."""
 
 from .about import about_bird
+from .air import air_quality
 from .calendar import work_calendar
 from .commune import find_commune
 from .demarches import find_demarche
@@ -12,6 +13,7 @@ from .finance import get_quote
 from .identifier import check_identifier
 from .papers import find_papers
 from .plot import plot_function
+from .risks import natural_risks
 from .route import route_travel
 from .stats import get_statistics
 from .tenders import find_tenders
@@ -32,6 +34,8 @@ OPENDATA_TOOLS = {
     "energy_now": energy_now,  # the French electricity mix now (RTE éCO2mix via ODRÉ) and the greener slot
     "find_demarche": find_demarche,  # Service-Public.gouv.fr fiches (DILA): the local weekly index, no network
     "about_bird": about_bird,  # Bird's own company facts (the press kit): local, no network
+    "air_quality": air_quality,  # the air and the pollens at a place (Open-Meteo, CAMS forecasts)
+    "natural_risks": natural_risks,  # known risks at a French address or commune (Géorisques)
 }
 from .brief import get_brief  # noqa: E402  (the morning brief: the tools above, cut to one card)
 

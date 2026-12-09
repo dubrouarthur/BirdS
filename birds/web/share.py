@@ -628,7 +628,7 @@ MARK = ('<svg class="sh-mark" viewBox="0 0 64 56" aria-hidden="true" focusable="
         '11.3z"/><path d="M43.5 28.5c.5-7.8 3.8-15.8 10.8-22.3-1 5.9-.3 10.7-.8 15.3-.3 3.2-1.7 5.8-4.6 7.6z"/></svg>')
 # the widgets' own sheets (lazy.js loads them in the chat): the page links them at once
 CARD_SHEETS = ("finance.css", "plot.css", "draw.css", "route.css", "identifier.css", "water.css", "brief.css",
-               "ledger.css")
+               "ledger.css", "air.css", "risks.css")
 
 
 def _date(iso: str | None, lang: str) -> str:

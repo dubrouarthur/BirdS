@@ -113,6 +113,8 @@ ARGS: list[tuple[str, str, dict, dict | None]] = [
         {"from": "Paris", "to": "Lyon", "mode": "car"},
     ),
     ("water_quality", "l'eau du robinet est-elle potable à Lille ?", {"commune": "Lille"}, {"commune": "Lille"}),
+    ("air_quality", "qualité de l'air à Lille demain", {"place": "Lille"}, {"place": "Lille"}),
+    ("natural_risks", "risques naturels à Roubaix", {"place": "Roubaix"}, {"place": "Roubaix"}),
 ]
 
 # (the ask, the two modules a perfect router decides for it)

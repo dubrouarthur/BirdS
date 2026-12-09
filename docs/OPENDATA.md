@@ -19,6 +19,8 @@ réseau.
 | **Commune / adresse** | `find_commune` | « code postal de Roubaix », « normalise l'adresse 8 bd du port 95000 cergy » | geo.api.gouv.fr ; Base Adresse Nationale (Géoplateforme IGN) | Licence Ouverte 2.0 |
 | **Eau du robinet** : dernier contrôle sanitaire, verdict officiel, résultats clés et limites, 12 mois de prélèvements, réseau | `water_quality` (famille `water`) | « l'eau du robinet est-elle potable à Lille ? », « nitrates dans l'eau de Quimper », « tap water quality in Lyon » | Hub'Eau, qualité de l'eau potable (contrôle sanitaire des ARS, ministère de la Santé) ; geo.api.gouv.fr | Licence Ouverte 2.0 |
 | **Énergie maintenant** (« L'heure verte ») : intensité carbone du mix électrique national, verdict par rapport à la semaine, mix par source, 24 h mesurées puis estimées, créneau plus vert estimé | `energy_now` (famille `energy`) | « l'électricité est-elle verte en ce moment ? », « quand lancer ma machine ce soir ? », « is the French grid green right now? » | RTE éCO2mix, données nationales temps réel (ODRÉ, jeu `eco2mix-national-tr`) | Licence Ouverte 2.0 |
+| **Qualité de l'air et pollens** : indice européen dit en mots, polluant dominant, PM2,5, PM10, NO₂, O₃, 24 prochaines heures, 4 jours, pollens (Europe) | `air_quality` (famille `air`) | « qualité de l'air à Lyon », « pollens à Nantes cette semaine », « air quality in Berlin today » | Open-Meteo Air Quality API (prévisions CAMS, Copernicus) ; géocodeur de Bird | CC BY 4.0 (attribution Open-Meteo.com et CAMS affichée) ; voir la réserve sur l'usage commercial plus bas |
+| **Risques naturels et technologiques** d'une adresse ou d'une commune française : chaque risque et son statut dans les mots de Géorisques, à l'adresse et dans la commune, lien vers le rapport officiel | `natural_risks` (famille `risks`) | « risques naturels au 20 avenue de Ségur 75007 Paris », « risque d'inondation à Marseille », « flood risk in Nice » | Géorisques (ministère de la Transition écologique, BRGM) ; geo.api.gouv.fr ; Base Adresse Nationale | Licence Ouverte 2.0 |
 
 Chaque fiche : clair et sombre, 360 px et bureau, structure accessible (titres, `dl`, tableaux avec en-têtes, listes
 ordonnées, textes alternatifs, contrastes du thème), ligne « Données : source · licence » avec les deux liens, et
@@ -74,7 +76,7 @@ attendu de la famille `charts`.
 | Légifrance (API PISTE), Insee Sirene, France Travail, API Entreprise | clé ou compte obligatoire (PISTE / habilitation) |
 | recherche-entreprises.api.gouv.fr, taux BCE | déjà intégrées (fiche entreprise, conversion de devises) |
 | Hub'Eau hydrométrie (hauteurs des rivières), data.gouv.fr (catalogue) | sans clé et ouvertes : prochain lot (Hub'Eau eau potable : fait, voir plus bas) |
-| Qualité de l'air : Open-Meteo, Atmo France, OpenAQ | Open-Meteo interdit l'usage commercial sans abonnement ; l'API Atmo France et OpenAQ v3 demandent un compte ou une clé ; les fichiers LCSQA de data.gouv.fr (Licence Ouverte) sont des CSV quotidiens en masse : demande un index local |
+| Qualité de l'air : Atmo France, OpenAQ, LCSQA | l'API Atmo France et OpenAQ v3 demandent un compte ou une clé ; les fichiers LCSQA de data.gouv.fr (Licence Ouverte) sont des CSV quotidiens en masse : demande un index local. Open-Meteo est intégrée depuis le 09/12/2026 (`air_quality`), avec une réserve à lever avant tout usage commercial : voir « Qualité de l'air et pollens » plus bas |
 | Google Scholar, Semantic Scholar sans clé | pas d'API ouverte (Scholar) ; quota anonyme partagé trop bas pour un service (Semantic Scholar) |
 | DILA Légi / JORF en open data | archives en masse (XML), pas d'API de requête : demande un index local |
 
@@ -270,6 +272,103 @@ casser ; une ville au pays inconnu n'a pas la section française.
 Non vérifié en direct : ODRÉ était injoignable depuis l'environnement de développement (proxy de sortie). Tests sur un
 échantillon au schéma publié, marqué comme tel (`tests/fixtures/eco2mix_national_tr_sample.json`) ; la démo n'affiche
 la fiche qu'après un enregistrement réel (`scripts/opendata_live.py`).
+
+## Qualité de l'air et pollens (09/12/2026) : `air_quality`, Open-Meteo (CAMS)
+
+« Qualité de l'air à Lille », « pollens à Nantes cette semaine », « air quality in Berlin today » : le lieu est trouvé
+avec le géocodeur de Bird (celui de la météo), puis **une** requête à l'API Air Quality d'Open-Meteo
+(`https://air-quality-api.open-meteo.com/v1/air-quality`, coordonnées arrondies à deux décimales, `timezone=auto`,
+`forecast_days=4`) donne l'heure courante et quatre jours horaires. La fiche : l'**indice européen de qualité de l'air**
+(`european_aqi`) et sa **classe dite en mots** avec une icône (Bon, Moyen, Dégradé, Mauvais, Très mauvais, Extrêmement
+mauvais), l'échelle des six classes où la classe courante est nommée, le polluant dominant (le plus fort des
+sous-indices `european_aqi_pm2_5`, `_pm10`, `_nitrogen_dioxide`, `_ozone`), les quatre polluants en µg/m³ avec leur
+classe, les 24 prochaines heures (barres et une phrase : mini, maxi, heure du pic), une ligne par jour (mini, maxi,
+classe du maxi, pollen principal), les six pollens (aulne, bouleau, graminées, armoise, olivier, ambroisie, en
+grains/m³) quand il y en a, « Copier le résultat », 2 demandes suivantes (météo ; risques naturels en France, carte
+ailleurs) et la ligne « Données : Open-Meteo.com · CAMS (Copernicus Atmosphere Monitoring Service) · CC BY 4.0 ».
+Hors d'Europe l'API renvoie `null` pour les pollens : la fiche le dit (« disponibles en Europe seulement ») ; hors
+saison elle renvoie 0 : la fiche dit « aucun pollen modélisé ». Bird n'ajoute aucun seuil : un pollen a une
+concentration, jamais un « niveau de risque » ; la note dit « Repère, pas un avis médical : prévision modélisée (CAMS),
+pas une mesure de station ». Cache : 1 heure (famille `air`). Erreurs comme les autres clients : un nouvel essai après
+un 429 ou un 5xx, aucun après un délai dépassé, puis le message calme « source indisponible » ; jamais de fiche vide.
+
+Le modèle décide (entrée de catalogue `air_quality`, famille `air`, lieu ancré dans les mots de l'utilisateur) ;
+l'analyseur `birds/harness/air_intents.py` n'est qu'un indice et un repli, et son veto écarte les quasi-pièges connus :
+air intérieur, purificateur, capteur, climatisation, Air France, MacBook Air, autres pollutions (eau, sols, bruit),
+pollen d'abeille, traitements et symptômes (jamais d'avis médical), classements, historiques et statistiques,
+vignette Crit'Air, rédaction, code, leçon ou définition sans lieu. « qualité de l'air à Lyon » et « air quality in
+Paris today », jusque-là des « non » de la famille `water`, sont maintenant des « oui » de la famille `air` (et
+restent des « non » pour la fiche de l'eau).
+
+**Réserve de licence, à lever avant un usage commercial.** Les données sont sous CC BY 4.0, mais l'API gratuite
+d'Open-Meteo est réservée par ses conditions à l'usage non commercial (c'est la raison pour laquelle cette source
+figurait jusqu'ici dans « Écartées ») ; un service commercial doit prendre l'abonnement API d'Open-Meteo (hôte et clé
+dédiés) ou héberger lui-même le moteur open source. L'intégration a été demandée telle quelle ; l'hôte est une seule
+ligne de `http.HOSTS` et la base une constante de `air.py`. Les pages de documentation et de licence d'open-meteo.com
+étaient injoignables depuis l'environnement de développement : le texte d'attribution, les conditions d'usage et la
+table des classes de l'indice (0-20 bon, 20-40 moyen, 40-60 dégradé, 60-80 mauvais, 80-100 très mauvais, au-delà
+extrêmement mauvais, borne haute exclue) sont repris de mémoire et **restent à relire sur le site**.
+
+Vérifié en direct le 09/12/2026 : l'API elle-même (Lille, New York, Delhi, et Lyon en mai 2026 par `start_date` /
+`end_date`), enregistrée dans `tests/fixtures/openmeteo_air_*.json` : champs et unités, `current.time` à l'heure locale
+(« 21:30 » à Delhi), pollens `null` hors d'Europe et à 0 hors saison, HTTP 400 `{"error": true, "reason": …}` sur une
+coordonnée fausse, en-têtes de quota (600 appels/min). Le chemin réel `http.get` → garde d'egress a répondu pour cet
+hôte, résolution DNS simulée (le bac à sable n'a pas de DNS local). La démo rejoue l'enregistrement de Lille
+(`birds/web/demo_data/air.json`) et dit « pas dans l'enregistrement » pour tout autre lieu. Non vérifié : le géocodeur
+en direct (injoignable ici ; réponses enregistrées), une fiche avec pollens en saison à l'écran (testée sur la fenêtre
+de mai 2026, non capturée), et le routeur avec le vrai modèle (aucune mesure réelle ni fine-tuning ici : seuls les
+analyseurs, le veto et l'ancrage sont mesurés, banc `air` 57/57, `air_veto` 60/60, `air_cross` 1 604/1 604).
+
+## Risques naturels et technologiques (09/12/2026) : `natural_risks`, Géorisques
+
+« Risques naturels au 20 avenue de Ségur 75007 Paris », « risque d'inondation à Marseille », « flood risk in Nice » :
+**une** requête Géorisques, le rapport « Connaître les risques près de chez moi »
+(`https://georisques.gouv.fr/api/v1/resultats_rapport_risque`, un seul paramètre parmi `code_insee`, `latlon` et
+`adresse`). Pour une commune, Bird la trouve sur geo.api.gouv.fr et envoie son `code_insee` ; pour une adresse, il la
+géocode sur la Base Adresse Nationale (le géocodeur d'adresses de `find_commune` ; un score inférieur à 0,5 n'affiche
+rien plutôt qu'une autre adresse) et envoie `latlon=lon,lat`. La réponse liste 12 risques naturels (inondation,
+remontée de nappe, risques côtiers, séisme, mouvements de terrain, recul du trait de côte, retrait-gonflement des
+argiles, avalanche, feu de forêt, volcan, vent violent, radon) et 6 technologiques (ICPE, nucléaire, canalisations de
+matières dangereuses, pollution des sols, rupture de barrage, risques miniers), chacun avec `present` et deux statuts
+dans les mots de Géorisques, à l'adresse et dans la commune (« Risque Existant - faible | modéré | important »,
+« Risque Concerne », « Risque non Concerne », « Risque non Connu », « Risque Inconnu »).
+
+La fiche : le lieu, la commune et la date de consultation, un résumé (« 4 risques identifiés à cette adresse · 9
+recensés dans la commune »), chaque risque présent avec son **statut en mots** (une icône et trois petites marches
+pour le niveau doublent le mot, jamais la couleur seule), le statut de la commune à côté pour une adresse, les risques
+non signalés derrière un repli, le bouton « Rapport complet sur Géorisques » (l'adresse du rapport officiel que
+Géorisques renvoie pour ce lieu même ; tout autre hôte est remplacé par la page d'accueil du service), « Copier le
+résultat », 2 demandes suivantes et la ligne « Données : Géorisques (ministère de la Transition écologique, BRGM) ·
+Licence Ouverte 2.0 ». La note dit : « Information reprise de Géorisques : ce n'est pas l'état des risques
+réglementaire (vente, location). « Non connu » ou « inconnu » ne veut pas dire « sans risque ». » Bird ne calcule
+aucun niveau ni score ; un libellé de statut inconnu du code est affiché tel que Géorisques l'a écrit. En anglais, les
+18 risques du rapport ont un nom anglais ; le rapport officiel reste en français, et la fiche le dit.
+
+Le modèle décide (entrée de catalogue `natural_risks`, famille `risks`, adresse ou commune ancrée dans les mots de
+l'utilisateur) ; l'analyseur `birds/harness/risks_intents.py` n'est qu'un indice et un repli, et son veto écarte les
+quasi-pièges connus : les autres « risques » (crédit, projet, psychosociaux, santé, cyber, bourse), l'actualité et les
+alertes en cours (« séisme au Japon hier », « vigilance crues aujourd'hui » : un registre d'exposition connue, jamais
+ce qui se passe maintenant), assurance et indemnisation, prix et travaux, un autre pays, rédaction, leçon ou
+définition sans lieu.
+
+Vérifié en direct le 09/12/2026 : l'API (quatre adresses par `latlon` : Paris 7e, Marseille, Chamonix, Pointe-à-Pitre ;
+Roubaix par `code_insee` ; le 404 `{"message": "Les paramètres saisis ne sont pas correct."}` d'un point hors de
+France), enregistrée dans `tests/fixtures/georisques_rapport_*.json` ; le schéma OpenAPI (`/api/v3/api-docs`) ;
+l'en-tête `Cache-Control: no-store` (donc **aucune réponse gardée**, la famille de cache `risks` ne sert qu'à la
+console). Le chemin réel `http.get` → garde d'egress a répondu pour cet hôte, résolution DNS simulée.
+**Défaut connu de la source** : Géorisques ferme environ une connexion sur trois sans répondre, par rafales ; le client
+fait deux tours de deux essais (0,4 s entre les deux), puis rend le message calme « source indisponible ». Un 404 est
+« pas de rapport pour ce lieu », jamais une erreur. La démo rejoue Roubaix et le 20 avenue de Ségur
+(`birds/web/demo_data/risks.json`). Non vérifié : geo.api.gouv.fr et la Base Adresse Nationale en direct
+(injoignables ici ; réponses enregistrées de la démo), le paramètre `adresse` de Géorisques (non utilisé), les
+conditions de réutilisation relues sur le site (Licence Ouverte 2.0 reprise de la documentation publique), et le
+routeur avec le vrai modèle (aucune mesure réelle ni fine-tuning ici ; banc `risks` 56/56, `risks_veto` 59/59,
+`risks_cross` 1 605/1 605).
+
+Mesure avant / après des deux outils (09/12/2026, `scripts/trigger_bench.py`) : 20 724/20 724 → 24 165/24 165, toutes
+les lignes à 0 manqué et 0 faux. Tests : `tests/test_air.py`, `tests/test_risks.py`, `tests/js/air.test.mjs`,
+`tests/js/risks.test.mjs`. Captures regardées (démo, 360 px sombre et 1 280 px clair, français et anglais) : pas de
+défilement horizontal, aucun tiers contacté, aucune erreur CSP.
 
 ## Non vérifié
 

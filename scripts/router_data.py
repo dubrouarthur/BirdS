@@ -20,6 +20,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import bench_about as AB  # noqa: E402
+import bench_air as AQ  # noqa: E402
 import bench_brief as BR  # noqa: E402
 import bench_clarify as CQ  # noqa: E402
 import bench_demarches as DM  # noqa: E402
@@ -30,6 +31,7 @@ import bench_identifier as ID  # noqa: E402
 import bench_opendata as OD  # noqa: E402
 import bench_plot as PL  # noqa: E402
 import bench_recipes as RC  # noqa: E402
+import bench_risks as RK  # noqa: E402
 import bench_route as RT  # noqa: E402
 import bench_water as WA  # noqa: E402
 import trigger_bench as B  # noqa: E402
@@ -213,8 +215,17 @@ def items() -> list[dict]:
     out += [_item("places_nocentre", q, "no", ["find_places", "route_travel"]) for q in MP.PLACES_FOOD_NO]
     wa = ["water_quality"]  # tap water (scripts/bench_water.py)
     out += [_item("water", q, "yes", wa, {"tool": "water_quality", "args": a}) for q, a in WA.WATER_YES]
-    out += [_item("water", q, "no", wa) for q in WA.WATER_NO]
+    # « qualité de l'air à Lyon » is the air family's ask: one label per message
+    out += [_item("water", q, "no", wa) for q in WA.WATER_NO if q not in AQ.OTHER_FAMILIES_YES]
     out += [_item("water_router", q, "yes", wa, {"tool": "water_quality", "args": a}) for q, a in WA.WATER_ROUTER_YES]
+    aq = ["air_quality"]  # the air and the pollens at a place (scripts/bench_air.py)
+    out += [_item("air", q, "yes", aq, {"tool": "air_quality", "args": a}) for q, a in AQ.AIR_YES]
+    out += [_item("air", q, "no", aq) for q in AQ.AIR_NO]
+    out += [_item("air_router", q, "yes", aq, {"tool": "air_quality", "args": a}) for q, a in AQ.AIR_ROUTER_YES]
+    rk = ["natural_risks"]  # known risks of a French address or commune (scripts/bench_risks.py)
+    out += [_item("risks", q, "yes", rk, {"tool": "natural_risks", "args": a}) for q, a in RK.RISKS_YES]
+    out += [_item("risks", q, "no", rk) for q in RK.RISKS_NO]
+    out += [_item("risks_router", q, "yes", rk, {"tool": "natural_risks", "args": a}) for q, a in RK.RISKS_ROUTER_YES]
     en = ["energy_now"]  # the electricity mix now (scripts/bench_energy.py)
     out += [_item("energy", q, "yes", en, {"tool": "energy_now", "args": {"when": w}}) for q, w in EN.ENERGY_YES]
     out += [_item("energy", q, "no", en) for q in EN.ENERGY_NO]
@@ -431,6 +442,10 @@ def args_ok(call, expect: dict) -> bool:
         return ID.args_match(call.args, want)
     if call.tool == "water_quality":  # the same commune, case and accents aside
         return WA.args_match(call.args, want)
+    if call.tool == "air_quality":  # the same place, case and accents aside
+        return AQ.args_match(call.args, want)
+    if call.tool == "natural_risks":  # the same commune, or the same address
+        return RK.args_match(call.args, want)
     if call.tool == "energy_now":  # the same window (next when not said)
         return EN.args_match(call.args, want)
     if call.tool == "find_demarche":  # the need's words kept (the model may shorten it, never change it)
@@ -584,6 +599,8 @@ class Imitator:
                     "get_quote": {"symbols": "CAC 40"}, "plot_function": {"expr": "x^2"},
                     "check_identifier": {"value": it["text"]},
                     "water_quality": {"commune": it["text"].split()[-1]}, "energy_now": {"when": "next"},
+                    "air_quality": {"place": it["text"].split()[-1]},
+                    "natural_risks": {"place": it["text"].split()[-1]},
                     "find_demarche": {"query": it["text"]}, "find_recipe": {"query": it["text"]},
                     "get_brief": {"day": "today"}, "about_bird": {"about": "bird"},
                     "draw_scene": {"subject": it["text"]}}.get(tool, {})  # fmt: skip

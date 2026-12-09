@@ -26,6 +26,8 @@ import { IDENT_RENDER, identifierAsks, identifierText } from "./identifier.js"; 
 import { WATER_RENDER, waterAsks, waterText } from "./water.js"; // tap water: the sanitary-check card
 import { LEDGER_RENDER, ledgerAsks, ledgerText } from "./ledger.js"; // « Mes comptes »: the FEC's accounts card
 import { ENERGY_RENDER, energyAsks, energyText } from "./energy.js"; // the electricity mix now (energy_now)
+import { AIR_RENDER, airAsks, airText } from "./air.js"; // the air and the pollens at a place (air_quality)
+import { RISKS_RENDER, risksAsks, risksText } from "./risks.js"; // known risks of a French place (natural_risks)
 import { DEMARCHE_RENDER, demarcheText } from "./demarche.js"; // Service-Public fiches: the « Fiche démarche » card
 import { RECIPE_RENDER, recipeText } from "./recipe.js"; // recipes: the « Fiche recette » card (find_recipe)
 import { BRIEF_RENDER, briefAsks, briefText, useBriefIcons } from "./brief.js"; // the morning brief card
@@ -2570,6 +2572,10 @@ export function widgetAsks(w) {
       return plain(ledgerAsks(w));
     case "energy":
       return plain(energyAsks(w));
+    case "air":
+      return plain(airAsks(w));
+    case "risks":
+      return plain(risksAsks(w));
     case "recipe": // the recipe's next asks (tools/opendata/recipe.py asks): more people, vegetarian, shopping list
       return plain(w.asks);
     case "demarche": // the fiche's own next asks (tools/opendata/demarches.py asks): another situation, a delay, a question
@@ -2663,6 +2669,8 @@ const RENDER = {
   ...WATER_RENDER, // tap water (water.js)
   ...LEDGER_RENDER, // the FEC's accounts card (ledger.js)
   ...ENERGY_RENDER, // the electricity mix now (energy.js)
+  ...AIR_RENDER, // the air and the pollens (air.js)
+  ...RISKS_RENDER, // known risks of a French place (risks.js)
   ...DEMARCHE_RENDER, // Service-Public fiches (demarche.js)
   ...RECIPE_RENDER, // recipes read from a page's schema.org/Recipe (recipe.js)
   ...BRIEF_RENDER, // the morning brief (brief.js)
@@ -2780,6 +2788,10 @@ export function widgetsText(turn, markdown = false) {
       out.push(ledgerText(w, markdown)); // the FEC's accounts card (ledger.js)
     } else if (w.type === "energy") {
       out.push(energyText(w, markdown)); // the electricity mix now (energy.js)
+    } else if (w.type === "air") {
+      out.push(airText(w, markdown)); // the air and the pollens (air.js)
+    } else if (w.type === "risks") {
+      out.push(risksText(w, markdown)); // known risks of a French place (risks.js)
     } else if (w.type === "demarche") {
       out.push(demarcheText(w, markdown)); // Service-Public fiches (demarche.js)
     } else if (w.type === "recipe") {

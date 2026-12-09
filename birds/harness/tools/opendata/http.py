@@ -58,6 +58,12 @@ HOSTS: dict[str, tuple[float, float]] = {
     # the electricity mix now (energy.py): RTE éCO2mix as ODRÉ publishes it (Opendatasoft Explore v2.1), keyless
     # (Licence Ouverte 2.0); a new point every quarter of an hour: 15 minutes
     "odre.opendatasoft.com": (0.3, 900.0),
+    # the air and the pollens (air.py): Open-Meteo Air Quality API, keyless (CAMS forecasts, CC BY 4.0); hourly
+    # values, the forecast itself is refreshed a few times a day: one hour
+    "air-quality-api.open-meteo.com": (0.2, 3600.0),
+    # known risks of a place (risks.py): Géorisques (ministère de la Transition écologique, BRGM), keyless (Licence
+    # Ouverte 2.0); its answers say « no-store », so none is kept whatever this life says
+    "georisques.gouv.fr": (0.5, 3600.0),
 }
 for _host, (_gap, _) in HOSTS.items():
     geo.INTERVALS.setdefault(_host, _gap)
