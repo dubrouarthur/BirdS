@@ -1013,6 +1013,9 @@ def run(demo_run, p: turn.Plan, words: str) -> None:
 def _illustrate(ctx, p: turn.Plan, doc: dict, lang: str) -> None:
     if doc.get("kind") not in ("deck", "doc"):
         return
+    from birds.web.canvas_web import place_files
+
+    place_files(ctx, p, doc)  # the conversation's own pictures (a run's figure): the real code, in the demo too
     # a new document: a header picture and figures where its titles show something (birds/canvas/pictures.py),
     # drawn here as labelled demo illustrations
     planned = p.mode == "create" and pictures.plan(doc, lang)

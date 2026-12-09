@@ -1480,12 +1480,17 @@ class Agent:
         from birds.harness import runner as _runner
         from birds.harness.tools import actions as _actions
 
+        self._job_tiers = []
         if not _runner.configured(self.cfg) or "file_job" not in self.cfg.allowed_tools \
                 or not getattr(self.cfg, "widgets", True):
             return []
         try:
+            # the same names as the groups a request can mean, the likeliest first (what Bird delivered last, the
+            # files the message brings…): the hint reads them in that order (intents.file_job_hint)
+            self._job_tiers = _actions.job_tiers(ctx)
             return _actions.job_files(ctx)
         except OSError:  # a workspace that cannot be listed: no job, the turn goes on
+            self._job_tiers = []
             return []
 
     def _handed_back(self, content: str, run: Run, plan, history) -> str:
@@ -2293,7 +2298,8 @@ class Agent:
                 # « convertis ce PDF en JPG » with a file at hand and Bird Runner configured: a vetted job
                 # (filejobs.py). A hint for the router and the fallback when it is off; a job the files at hand
                 # cannot feed is not hinted (intents.file_job)
-                if (fj := intents.file_job(req, run.lang, self._job_names)) is not None:
+                tiers = getattr(self, "_job_tiers", None) or [self._job_names]
+                if (fj := intents.file_job_hint(req, run.lang, tiers)) is not None:
                     found = [fj, *(i for i in found if i.tool != "file_job")]
             # --- end open data
             # « et à Lyon ? », « et en livres ? »: a short follow-up re-asks the previous turn's rich result, read from
