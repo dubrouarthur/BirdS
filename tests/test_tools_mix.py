@@ -9,12 +9,12 @@ from pathlib import Path
 import jsonschema
 import pytest
 
-from birds.harness import catalog
+from birds.harness import catalog, guard
 from birds.harness import router as R
 from birds.harness.template import TemplateTokenizer
 from birds.render import expand, spans
 from birds.schema import errors
-from birds.tools import BIRD_TOOLS
+from birds.tools import BIRD_TOOLS, PRODUCT_TOOL_NAMES
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import build_tools_mix as M  # noqa: E402
@@ -204,3 +204,23 @@ def test_file_job_records_teach_the_job_and_the_content_apart(mix):
     for x in recs:
         words = _user(x).rsplit("Message : ", 1)[-1].rsplit("Message: ", 1)[-1].split("\n\n[")[0]
         assert R.fold(words) not in banned
+
+
+def test_the_console_is_taught_on_turns_the_harness_offers_it(mix):
+    """Each example is a first command on words that call for the console (turnchecks.console_wanted), with the
+    tool in its block, a command that names the attached file only; the bench phrases never reach train."""
+    import bench_console as BC
+
+    from birds.harness import turnchecks
+
+    recs = [x for x in mix["train"] if str(x.get("template", "")).startswith("cs_")]
+    assert mix["stats"]["train"]["console"] == len(recs) >= 60
+    banned = {R.fold(q) for q in (*BC.CONSOLE_YES, *BC.CONSOLE_NO)}
+    for x in recs:
+        call = x["messages"][-1]["tool_calls"][0]["function"]
+        words = _user(x).split("\n\n[", 1)[0]
+        assert call["name"] == "run_command" and call["arguments"]["command"].strip()
+        assert turnchecks.console_wanted(words) and R.fold(words) not in banned
+        assert [t["function"]["name"] for t in x["tools"]][-1] == "run_command"
+        assert guard.validate_args("run_command", call["arguments"], PRODUCT_TOOL_NAMES)[1] is None
+    assert {x["lang"] for x in recs} == {"fr", "en"}

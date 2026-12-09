@@ -265,8 +265,9 @@ qu'un programme a produit puis continuer.
   suivantes comptent comme `run_python` (5 actions au total, `max_side_effects`), soumis à accord après une page qui
   donnait des ordres (`guard.needs_approval`), sortie traitée comme contenu externe.
 - **Mesure** : indice au banc des déclenchements (famille `console`, 18 oui / 20 non, `scripts/bench_console.py`) ;
-  tours complets contre un vrai Runner local avec un modèle simulé (`tests/test_console.py`). Reste à faire : exemples
-  d'entraînement et entrée de catalogue du routeur, à mesurer avec le vrai modèle.
+  tours complets contre un vrai Runner local avec un modèle simulé (`tests/test_console.py`). Exemples
+  d'entraînement : `scripts/console_data.py` (première commande d'un tour, FR et EN, intégrés au mélange d'outils).
+  Reste à faire : entrée de catalogue du routeur et mesure avec le vrai modèle.
 
 ## Audit du parcours web (09/12/2026)
 

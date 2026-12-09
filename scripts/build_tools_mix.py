@@ -2653,6 +2653,14 @@ def build(n: int = 6000, seed: int = 0, heldout_share: float = 0.12) -> dict:
         st[split]["tool_call_extra"] += sum(r["task"] == "tool_call_extra" for r in fj[split])
         st[split]["fr"] += sum(r["lang"] == "fr" for r in fj[split])
     st["held_out_templates"] = sorted(set(st["held_out_templates"]) | set(fj["held"]))
+    cs = __import__("console_data").records(sys.modules[__name__], seed)  # the console of Bird's remote computer
+    for split in ("train", "eval"):
+        out[split] += cs[split]
+        st[split]["console"] = len(cs[split])
+        st[split]["records"] += len(cs[split])
+        st[split]["tool_call_extra"] += len(cs[split])
+        st[split]["fr"] += sum(r["lang"] == "fr" for r in cs[split])
+    st["held_out_templates"] = sorted(set(st["held_out_templates"]) | set(cs["held"]))
     out["stats"] = st
     return out
 
