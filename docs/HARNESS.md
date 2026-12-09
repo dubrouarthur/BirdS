@@ -1438,6 +1438,46 @@ racines, extremums, intersections ; puis la suite « avec la dérivée »), x² 
 tan sur [−π ; π] coupée aux asymptotes ; 360 px et 1 280 px, clair et sombre (`scripts/plot_ui_smoke.js` : aucun tiers
 contacté, aucune erreur CSP, pas de défilement horizontal).
 
+### 21 bis. Le grapheur interactif dans la fiche (09/12/2026)
+
+La fiche se manipule comme un grapheur de bureau, sans appel au serveur et sans rien retirer à ce qui précède. Le
+premier affichage est **exactement** le résultat du harnais ; « Réinitialiser » y revient.
+
+- **Trois modules sans DOM** (testés par `node --test`), chargés seulement quand une fiche s'affiche :
+  `plot-eval.js` (lexeur, analyseur, évaluateur : miroir de `birds/harness/plotmath.py`, même grammaire, mêmes refus,
+  mêmes arbres, mêmes valeurs ; ni `eval` ni `new Function`, la CSP reste stricte), `plot-calc.js` (échantillonnage,
+  coupures aux asymptotes, fenêtre, racines, extremums, intersections, dérivée : miroir de `plot.py`) et
+  `plot-live.js` (`PlotModel` : lignes, paramètres, fenêtre, retour à l'origine). `plot.js` garde le dessin et porte
+  les gestes.
+- **Règle de vérification.** Le harnais joint à chaque courbe de fonction sa formule lue (`src`). Le navigateur la
+  relit, rééchantillonne et ne prend la main **que si ses valeurs concordent avec celles reçues** ; sinon la fiche
+  reste statique, telle que le serveur l'a calculée. Une ancienne fiche sans `src` est relue depuis son libellé.
+- **Déplacer et zoomer** : glisser, molette (après un clic dans le graphique, ou avec Ctrl/⌘, pour ne pas voler le
+  défilement de la page), pincement, boutons + / − / recentrer. Les courbes sont rééchantillonnées sur la fenêtre
+  visible, axes, grille et graduations (en π comprises) suivent. Échelles logarithmiques, courbes paramétrées et
+  polaires comprises (unités égales conservées).
+- **Clavier** (graphique focalisé) : flèches = déplacer, `+` `−` = zoomer, `0` = recentrer, `T` = suivre la courbe
+  (← → le long de la courbe, ↑ ↓ changer de courbe), Page suiv. / préc. / Début / Fin = points remarquables,
+  Échap = quitter. La lecture est annoncée (`aria-live`) avec les nombres au format de la fiche (virgule en français).
+- **Panneau d'algèbre** : formule modifiable sur place (redessin en direct, erreur sous le champ, la dernière courbe
+  valide reste), « + Fonction » (4 courbes au plus, comme l'outil), masquer / afficher, retirer, « Dérivée »,
+  « Tangente » au point suivi (fonctions, axes linéaires).
+- **Paramètres : dans le navigateur seulement.** Les lettres `a b c d k m n p q` laissées libres dans une formule
+  éditée deviennent des curseurs (valeur 1, de −5 à 5, pas 0,1, réglables ; 6 au plus). La grammaire Python ne les
+  accepte pas, volontairement : l'outil appelé par le modèle continue de refuser une lettre inconnue plutôt que de
+  tracer une courbe dont une valeur serait inventée. Seule extension côté Python : les suites d'exposants en
+  caractères (`x⁵`, `x⁻²`, `x¹⁰`), pour que tout libellé affiché se relise.
+- **Points remarquables** recalculés sur la fenêtre visible après une modification ou un zoom, avec la méthode du
+  harnais ; description textuelle, tableau, copie, PNG et SVG suivent l'état affiché, et le sous-titre le dit
+  (« vue déplacée », « modifié dans la fiche »).
+- **Limites connues** : les modifications ne survivent pas au rechargement de la page ; l'intervalle de t ou θ ne se
+  modifie pas dans la fiche ; pas de tangente en échelle logarithmique ni sur une courbe paramétrée ou polaire.
+
+Mesures : parité Python / JS sur plus de 9 000 valeurs, les arbres, les refus, les libellés et les points
+(`tests/test_plot_parity.py`) ; les 33 fiches du banc sont reprises par le navigateur avec les points du harnais ;
+`scripts/plot_ui_smoke.js` (zoom, lecture, glisser, édition, curseur, erreur, retour) à 1 280 px clair et 360 px
+sombre. Poids : +94,6 ko de statique, chargés à la demande.
+
 ## 22. Rechercher avant de rédiger : la fiche du sujet (02/12/2026)
 
 Signalement du propriétaire : « je demande à Bird de créer un powerpoint ou un doc sur quelqu'un ou quelque chose mais

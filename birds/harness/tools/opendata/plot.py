@@ -86,6 +86,10 @@ def plot_function(args: dict, ctx) -> str:
         if "t" in p:
             q["tt"] = _txt(p["t"], lang)
         points.append(q)
+    for c, drawn in zip(curves, got["curves"], strict=False):  # the functions come first, their derivatives after
+        # the formula as it was read: the card's grapher (static/plot-eval.js, the same grammar) re-samples it when
+        # the reader zooms or pans, after checking that it gives the values sent here
+        drawn["src"] = c.source
     rng_text = f"[{_txt(a, lang)} ; {_txt(b, lang)}]" if lang == "fr" else f"[{_txt(a, lang)}, {_txt(b, lang)}]"
     widget = {
         "type": "plot", "v": 1, "kind": kind, "var": var, "xscale": got["xscale"], "yscale": got["yscale"],
