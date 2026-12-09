@@ -13,7 +13,7 @@ Outils :
 | `scripts/build_mix_v2.py` | assemble le mélange v2 (familles, déduplication, porte de contamination, rapport) |
 | `scripts/ovh_pipeline.py` | `auth-check`, `prices`, `s3-creds`, `hf-pull`, `upload-data`, `smoke`, `train`, `teacher`, `status`, `logs`, `sync`, `stop`, `list`, `fetch`, `push-hf`, `ledger` |
 | `scripts/ovh_train.py`, `scripts/ovh_teacher.py` | raccourcis de `ovh_pipeline.py train` et `teacher` |
-| `scripts/ovh_deploy.py` | application AI Deploy (vLLM) : `create`, `token`, `env`, `status`, `wait`, `logs`, `stop`, `start`, `delete` |
+| `scripts/ovh_deploy.py` | application AI Deploy (vLLM) : `create` (`--run` ou `--model-prefix`), `token`, `env`, `status`, `wait`, `smoke`, `logs`, `stop`, `start`, `delete` |
 | `jobs/ovh_job.py` | dans le job : entraînement → banc ancien / nouvel adaptateur (feu vert de déploiement) → fusion → GGUF (option) |
 | `birds/ovh.py` | client OVH (OAuth2, signature classique, jeton IA), S3 SigV4, prix du catalogue, garde budgétaire |
 
@@ -145,6 +145,41 @@ export OVH_AUTH=oauth2 BIRD_OVH_STATE=~/.config/bird-ovh   # dans la session : l
    `BIRD_API_KEY=<jeton IA>` (variables serveur uniquement ; le navigateur ne voit ni l'adresse ni le jeton).
    Une application en veille (STANDBY) ou en démarrage répond 503 ou une page de passerelle : le chat l'affiche
    comme « réveil » (carte calme, message renvoyé seul dès que le modèle répond), jamais comme une erreur.
+
+## 3 bis. Déplacer le point d'inférence vers OVHcloud (modèle déjà en production)
+
+Sans attendre le réentraînement : le checkpoint complet servi aujourd'hui est copié du registre Hugging Face vers
+l'Object Storage de Gravelines, puis servi par une application AI Deploy GPU (vLLM, privée, mise à zéro quand elle
+ne sert pas).
+
+```bash
+export OVH_AUTH=oauth2 BIRD_OVH_STATE=~/.config/bird-ovh
+.venv/bin/python scripts/ovh_pipeline.py auth-check          # projet visible, quota GPU
+.venv/bin/python scripts/ovh_pipeline.py s3-creds            # clés S3 (0600) + datastore BIRDS3, idempotent
+.venv/bin/python scripts/ovh_pipeline.py hf-mirror --dry-run # fichiers retenus et taille
+.venv/bin/python scripts/ovh_pipeline.py hf-mirror           # registre → bird-data/models/bird-s-4b/ (flux, reprise)
+.venv/bin/python scripts/ovh_deploy.py create --model-prefix models/bird-s-4b --hours 3 --dry-run
+.venv/bin/python scripts/ovh_deploy.py create --model-prefix models/bird-s-4b --hours 3
+.venv/bin/python scripts/ovh_deploy.py token
+.venv/bin/python scripts/ovh_deploy.py wait <APP_ID>
+.venv/bin/python scripts/ovh_deploy.py smoke <APP_ID>        # une vraie complétion : 1er jeton, jetons/s
+.venv/bin/python scripts/ovh_deploy.py env <APP_ID>          # BIRD_BASE_URL, BIRD_MODEL, où lire BIRD_API_KEY
+```
+
+- `auth-check` dit, quand le projet ne répond pas, quelle identité appelle et ce qu'il lui manque. Cas lu le
+  09/12/2026 : le compte de service OAuth2 s'authentifie mais ne voit aucun projet Public Cloud, faute de politique
+  IAM (Espace client › IAM › Politiques : identité = le compte de service, ressource = le projet Public Cloud,
+  actions du produit Public Cloud). Si le projet a changé : `OVH_PROJECT_ID=<id>`.
+- `hf-mirror` copie fichier par fichier, en flux (rien sur le disque, une part de 64 Mio en mémoire), et reprend où
+  il s'était arrêté (même taille dans le bucket = déjà copié). Le jeton Hugging Face n'est envoyé qu'à
+  `huggingface.co` : jamais à l'hôte de téléchargement vers lequel le registre redirige, jamais à OVHcloud. Un
+  fichier plus court ou plus long qu'annoncé annule l'envoi : un checkpoint coupé n'a jamais l'air complet. Le dépôt
+  doit contenir un checkpoint complet à sa racine (`config.json`, `.safetensors`) ; sinon la commande le dit et
+  s'arrête (fusionner d'abord : `jobs/merge_job.py`, ou servir le `merged/` d'un entraînement avec `--run`).
+- `smoke` envoie une vraie demande par l'accès privé de l'application, sur le gabarit du modèle, et n'affiche que
+  des chiffres (codes HTTP, premier jeton, jetons par seconde), jamais le jeton ni le texte.
+- Bascule du chat : les trois variables serveur de `env` (docs/DEPLOY_VERCEL.md), puis un tour réel et
+  `scripts/deploy_smoke.py`. Retour arrière : § 6.
 
 ## 4. Feu vert de déploiement
 

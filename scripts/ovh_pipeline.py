@@ -4,6 +4,7 @@
     .venv/bin/python scripts/ovh_pipeline.py prices                         # live AI Training prices (€/h excl. VAT)
     .venv/bin/python scripts/ovh_pipeline.py s3-creds                       # S3 user + keys (0600) + job datastore
     .venv/bin/python scripts/ovh_pipeline.py hf-pull --dest DIR             # old adapter + bench from Hugging Face
+    .venv/bin/python scripts/ovh_pipeline.py hf-mirror                      # full checkpoint, registry → bucket (stream)
     .venv/bin/python scripts/ovh_pipeline.py upload-data --mix DIR --assets DIR
     .venv/bin/python scripts/ovh_pipeline.py smoke  [--dry-run]             # ~45 min H100, measures tokens/s
     .venv/bin/python scripts/ovh_pipeline.py train  --hours 20 [--dry-run]  # the big run, budget-guarded
@@ -96,15 +97,43 @@ def submit(a, spec: dict, kind: str, count: int, extra_cost: float = 0.0) -> dic
 
 
 # ------------------------------------------------------------------ read-only
+def access_diagnosis(c: ovh.Client) -> str:
+    """Why the project does not answer, in words the owner can act on: which identity is calling, which projects
+    it sees, and the IAM policy to add. Read-only; says only what the API returned."""
+    st, who = c.get_abs("auth/details")
+    who = who if st == 200 and isinstance(who, dict) else {}
+    st, seen = c.get_abs("cloud/project")
+    seen = seen if st == 200 and isinstance(seen, list) else []
+    ident = ", ".join(who.get("identities") or []) or "identité inconnue"
+    lines = [f"Le projet Public Cloud {PROJECT} ne répond pas à cette identité ({ident}, compte "
+             f"{who.get('account') or 'inconnu'})."]  # fmt: skip
+    if seen:
+        lines.append(f"Projets visibles : {', '.join(seen)}. Si l'un d'eux est le bon : OVH_PROJECT_ID=<id>.")
+    else:
+        lines.append("Aucun projet Public Cloud n'est visible : le compte de service n'a pas de politique IAM. "
+                     "Espace client OVHcloud › IAM › Politiques › « Créer une politique » : identité = ce compte de "
+                     "service, ressource = le projet Public Cloud de Bird, actions = celles du produit Public Cloud "
+                     "(AI Deploy, AI Training, Object Storage, utilisateurs). Puis relancer auth-check.")  # fmt: skip
+    return "\n".join(lines)
+
+
 def cmd_auth_check(a):
     c = client(a)
-    proj = c.call("GET", "") if c.auth.mode != "token" else {"project_id": PROJECT}
-    quota = c.call("GET", "ai/capabilities/quota") if c.auth.mode != "token" else None
+    if c.auth.mode == "token" or a.dry_run:
+        proj, quota = {"project_id": PROJECT}, None
+    else:
+        try:
+            proj = c.call("GET", "")
+        except ovh.OvhError as e:
+            if "HTTP 404" not in str(e) and "HTTP 403" not in str(e):
+                raise
+            raise ovh.OvhError(access_diagnosis(c)) from None
+        quota = c.call("GET", "ai/capabilities/quota")
     print(json.dumps({"mode": c.auth.mode, "project": (proj or {}).get("project_id"), "status": (proj or {}).get("status"),
                       "ai_quota": quota}, ensure_ascii=False))  # fmt: skip
     if quota and not (quota.get("resources") or {}).get("GPU"):
-        print("ATTENTION : quota GPU = 0 pour AI Training. Demander au support OVHcloud d'ouvrir des GPU (H100) "
-              "sur ce projet avant smoke/train (docs/OVH.md).")  # fmt: skip
+        print("ATTENTION : quota GPU = 0. Demander au support OVHcloud d'ouvrir des GPU sur ce projet (H100 pour "
+              "smoke/train, L40S pour le point d'inférence AI Deploy) : docs/OVH.md.")  # fmt: skip
 
 
 def cmd_prices(a):
@@ -194,6 +223,67 @@ def cmd_hf_pull(a):
                 raise SystemExit(f"HF {p}: HTTP {st}")
             out.write_bytes(raw)
             print(f"{out} ({len(raw) // 1024} KiB)")
+
+
+MIRROR_SKIP = (".gitattributes", "README.md")
+
+
+def mirror_plan(tree: list[dict], include: list[str], have: dict[str, int], prefix: str) -> list[tuple[str, int, bool]]:
+    """``(path, size, already there)`` for the files of a registry tree worth copying: by default the files at the
+    root of the repository (a full checkpoint: config, tokenizer, weights), without the adapter folders beside it.
+    ``have``: what the bucket holds under ``prefix`` (key → size); same size = already copied."""
+    import fnmatch
+
+    out = []
+    for x in tree:
+        path = x.get("path") or ""
+        if x.get("type") != "file" or path in MIRROR_SKIP:
+            continue
+        if not (any(fnmatch.fnmatch(path, g) for g in include) if include else "/" not in path):
+            continue
+        size = int((x.get("lfs") or {}).get("size") or x.get("size") or 0)
+        out.append((path, size, have.get(prefix + path) == size))
+    return out
+
+
+def cmd_hf_mirror(a):
+    """Copy a full checkpoint from the Hugging Face registry into Object Storage, file by file, in a stream (nothing
+    on this disk, one part in memory). The Hugging Face token stays on this side: it is sent to huggingface.co only
+    (never to the CDN the download is redirected to, never to OVHcloud). Run again to resume: a file already in the
+    bucket with the same size is skipped."""
+    prefix = a.prefix.strip("/") + "/"
+    auth = {"Authorization": "Bearer " + (os.environ.get("HF_TOKEN") or ovh.PLACEHOLDER)}
+    st, _, raw = ovh.http("GET", f"{HF}/api/models/{a.repo}/tree/{a.revision}?recursive=true", auth)
+    if st != 200:
+        raise ovh.OvhError(f"Hugging Face, arborescence de {a.repo} : HTTP {st}"
+                           + (" (jeton absent ou sans droit de lecture sur ce dépôt)" if st in (401, 403, 404) else ""))  # fmt: skip
+    store = s3(a)
+    have = {} if a.dry_run else dict(store.list(a.bucket, prefix))
+    plan = mirror_plan(json.loads(raw), a.include or [], have, prefix)
+    if not any(p.endswith("config.json") for p, _, _ in plan) or not any(p.endswith(".safetensors") for p, _, _ in plan):
+        raise ovh.OvhError(f"{a.repo}@{a.revision} : pas de checkpoint complet à cet endroit (config.json et "
+                           f".safetensors attendus ; fichiers retenus : {[p for p, _, _ in plan][:8]})")  # fmt: skip
+    total = sum(sz for _, sz, _ in plan)
+    print(f"{a.repo}@{a.revision} → s3://{a.bucket}/{prefix} : {len(plan)} fichiers, {total / 2**30:.2f} Gio")
+    if not a.dry_run:
+        store.ensure_bucket(a.bucket)
+    for path, size, there in plan:
+        if there:
+            print(f"  = {path} (déjà copié)")
+            continue
+        if a.dry_run:
+            print(f"  + {path} ({size / 2**20:.1f} Mio)")
+            continue
+        t0 = time.time()
+        st, _, body = ovh.open_stream(f"{HF}/{a.repo}/resolve/{a.revision}/{path}", auth, timeout=300)
+        if st != 200:
+            raise ovh.OvhError(f"Hugging Face {path} : HTTP {st}")
+        try:
+            store.put_stream(a.bucket, prefix + path, body.read, size, part_mb=a.part_mb)
+        finally:
+            body.close()
+        print(f"  + {path} ({size / 2**20:.1f} Mio, {time.time() - t0:.0f} s)", flush=True)
+    print(f"servir : ovh_deploy.py create --model-prefix {prefix} --bucket {a.bucket} --hours 3")
 
 
 def bench_gate_check(mix: Path, assets: Path | None) -> None:
@@ -413,6 +503,13 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--dest", required=True)
     p.add_argument("--model-repo", default="adubrou/Bird-S-4B")
     p.add_argument("--bench-repo", default="adubrou/birds-bench")
+    p = add("hf-mirror", cmd_hf_mirror)
+    p.add_argument("--repo", default="adubrou/Bird-S-4B")
+    p.add_argument("--revision", default="main")
+    p.add_argument("--bucket", default=DATA_BUCKET)
+    p.add_argument("--prefix", default="models/bird-s-4b")
+    p.add_argument("--include", action="append", help="glob on the repository path (default: files at the root)")
+    p.add_argument("--part-mb", type=int, default=64)
     p = add("upload-data", cmd_upload_data)
     p.add_argument("--mix", required=True)
     p.add_argument("--assets", default="", help="folder from hf-pull (old-adapter/, bench/)")
