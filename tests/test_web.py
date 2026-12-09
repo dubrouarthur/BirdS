@@ -946,7 +946,8 @@ def test_static_payload_budget():
     # 7 kB and studio-connectors.css 7 kB, all fetched at the first opening of the library, never with the chat or
     # the first Studio screen; studio.js and studio-i18n.js +6 kB; +54.7 kB in all): measured 4264898 once merged, ceiling 4280000
     # both lots merged (energy labels, medicines, connector library): measured 4304881, ceiling 4310000
-    assert total < 4310000, f"static payload is {total} bytes"
+    # UI audit (09/12/2026: app.css +3.3 kB, attach.js and i18n.js +0.6 kB): measured 4310026, ceiling 4312000
+    assert total < 4312000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

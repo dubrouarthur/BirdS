@@ -35,7 +35,7 @@ export const KINDS = {
   md: { label: "Markdown", cls: "k-text" },
   markdown: { label: "Markdown", cls: "k-text" },
   json: { label: "JSON", cls: "k-text" },
-  txt: { label: "Texte", cls: "k-text" },
+  txt: { label: "Texte", key: "att.kind.text", cls: "k-text" },
   image: { label: "Image", cls: "k-image" },
   zip: { label: "Archive", cls: "k-text" },
   tar: { label: "Archive", cls: "k-text" },
@@ -45,11 +45,11 @@ export const KINDS = {
   odt: { label: "Document", cls: "k-word" },
   rtf: { label: "Document", cls: "k-word" },
   xls: { label: "Excel", cls: "k-excel" },
-  ods: { label: "Tableur", cls: "k-excel" },
+  ods: { label: "Tableur", key: "att.kind.sheet", cls: "k-excel" },
   ppt: { label: "PowerPoint", cls: "k-ppt" },
-  odp: { label: "Diapos", cls: "k-ppt" },
-  db: { label: "Base", cls: "k-sheet" },
-  sqlite: { label: "Base", cls: "k-sheet" },
+  odp: { label: "Diapos", key: "att.kind.slides", cls: "k-ppt" },
+  db: { label: "Base", key: "att.kind.db", cls: "k-sheet" },
+  sqlite: { label: "Base", key: "att.kind.db", cls: "k-sheet" },
   epub: { label: "EPUB", cls: "k-text" },
 };
 export const extOf = (name) =>
@@ -473,11 +473,11 @@ export function docCard(doc, { onRemove, status, compact, excerpt, onOpen } = {}
         "span",
         { class: "att-sub" },
         [
-          k.label,
+          k.key ? t(k.key) : k.label, // a kind with a common name is shown in the reader's language
           doc.size
             ? fmtBytes(doc.size)
             : doc.content
-              ? `${fmtInt(doc.content.length)} car.`
+              ? t("att.chars", { n: fmtInt(doc.content.length) })
               : "",
         ]
           .filter(Boolean)

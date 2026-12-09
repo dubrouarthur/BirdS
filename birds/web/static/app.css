@@ -12630,3 +12630,75 @@ body:has(#model-status:not([hidden])) .local-strip {
     min-block-size: 44px;
   }
 }
+
+/* ---- UI audit, December 2026: small alignments, phone targets, line endings */
+/* seven starters on a phone: the leading one takes the first row and the six others pair up under it (the last
+   card alone on a full row read as a leftover) */
+@media (max-width: 520px) {
+  .starters > li:last-child:nth-child(odd) {
+    grid-column: auto;
+  }
+  .starters > li:first-child:nth-last-child(odd) {
+    grid-column: 1 / -1;
+  }
+}
+/* a description on a large screen ends on a full line (« .docx » alone on a third line) */
+.starter-desc {
+  text-wrap: balance;
+}
+/* the interface's own sentences never leave one word alone on their last line (« … from the grid / of »); answers
+   being written are left alone, their lines must not move while the text arrives */
+.page-lead,
+.panel p,
+.fp-note,
+.fp-grid-label,
+.fp-eq-list li,
+.hint {
+  text-wrap: pretty;
+}
+/* an attached file on a phone: the card may take the row and a long name runs on a second line, whole after its
+   middle cut (it was cut twice: « rapport-trimest…n-fin… »); its remove button is a finger's target */
+@media (max-width: 520px) {
+  .attachments .att-wrap,
+  .attachments .att-card {
+    max-inline-size: 100%;
+  }
+  .attachments .att-card .att-name {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.25;
+  }
+}
+@media (pointer: coarse) {
+  .att-x {
+    inline-size: 44px;
+    block-size: 44px;
+  }
+  .att-card > .att-x {
+    margin-block: -2px;
+    margin-inline-end: -6px;
+  }
+  .att-wrap > .att-card {
+    padding-inline-end: 48px;
+  }
+  .att-wrap > .att-x {
+    inset-inline-end: 2px;
+  }
+}
+/* « Outils disponibles » is a panel title like « Général » or « Données »: the same face, size and tracking; folded,
+   the panel keeps even padding (the grid gap left room for the hidden list) */
+.tools-sum-title {
+  font: 600 var(--fs-m) / 1.35 var(--display);
+  letter-spacing: var(--track);
+}
+.tools-panel:not([open]) {
+  gap: 0;
+}
+/* the receipt line: « démo » / « estimé » sits on the figures' baseline (it hung 1 to 2 px lower) */
+.receipt-chip > .tag {
+  line-height: inherit;
+}
