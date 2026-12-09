@@ -1,0 +1,65 @@
+Matricule;Nom;Service;Poste;Sexe;Site;Date d'entrée;Âge;Salaire brut;Temps de travail;Cadre
+M1001;Jules Martin;Finance;Comptable;F;Toulouse;21 juillet 2024;61;4 700,00 €;50 %;Oui
+M1002;Hugo Bernard;Commercial;Assistant commercial;F;Toulouse;6 janvier 2022;50;3 200,00 €;100 %;Non
+M1003;Manon Thomas;RH;Chargé de recrutement;F;Lyon;14 juillet 2015;34;2 550,00 €;80 %;Non
+M1004;Louis Petit;RH;Gestionnaire paie;F;Nantes;3 septembre 2012;40;3 450,00 €;50 %;Non
+M1005;Chloé Robert;Support;Technicien support;H;Lille;27 novembre 2013;36;2 550,00 €;100 %;Non
+M1006;Chloé Richard;Commercial;Chargé d'affaires;H;Toulouse;29 juillet 2013;26;;80 %;Non
+M1007;Camille Durand;Support;Responsable support;H;Toulouse;5 janvier 2012;48;2 450,00 €;100 %;Oui
+M1008;Louis Dubois;Support;Technicien support;H;Lille;14 juin 2016;22;2 550,00 €;50 %;Non
+M1009;Camille Moreau;Commercial;Chargé d'affaires;H;Toulouse;7 janvier 2015;33;3 000,00 €;100 %;Non
+M1010;Paul Laurent;Production;Opérateur;H;;13 janvier 2022;46;2 500,00 €;80 %;Oui
+M1011;Adam Simon;Finance;Contrôleur de gestion;F;Nantes;9 octobre 2016;33;3 900,00 €;100 %;Non
+M1012;Léa Michel;RH;Chargé de recrutement;H;Lille;9 décembre 2024;22;2 600,00 €;100 %;Non
+M1013;Hugo Lefebvre;R&D;Ingénieur;F;Nantes;24 août 2018;22;3 500,00 €;100 %;Non
+M1014;Jules Leroy;R&D;Technicien;F;Toulouse;1er mars 2022;33;5 600,00 €;100 %;Oui
+M1015;Nathan Roux;R&D;Technicien;F;Nantes;13 février 2017;57;5 700,00 €;50 %;Oui
+M1016;Chloé David;Finance;Comptable;F;Lyon;27 octobre 2022;24;3 100,00 €;80 %;Non
+M1017;Chloé Bertrand;R&D;Chef de projet;H;Toulouse;7 mai 2017;40;6 100,00 €;80 %;Oui
+M1018;Jules Morel;Support;Technicien support;H;Nantes;17 juillet 2013;35;14 500,00 €;100 %;Oui
+M1019;Nathan Fournier;Commercial;Chargé d'affaires;F;Nantes;14 janvier 2018;40;4 400,00 €;100 %;Non
+M1020;Léa Girard;RH;Gestionnaire paie;H;Nantes;13 décembre 2014;59;3 250,00 €;100 %;Oui
+M1021;Camille Bonnet;Commercial;Chargé d'affaires;F;Toulouse;25 août 2022;26;3 900,00 €;100 %;Non
+M1022;Jules Dupont;R&D;Technicien;H;Lyon;24 janvier 2015;30;3 500,00 €;100 %;Non
+M1023;Jules Lambert;R&D;Ingénieur;H;Lyon;22 novembre 2019;53;6 000,00 €;100 %;Oui
+M1024;Camille Fontaine;RH;Chargé de recrutement;F;Lyon;29 juillet 2020;29;3 700,00 €;100 %;Non
+M1025;Jules Rousseau;Finance;Contrôleur de gestion;H;Lyon;28 mai 2019;55;5 200,00 €;100 %;Oui
+M1026;Jules Vincent;Commercial;Chargé d'affaires;F;Lyon;16 décembre 2018;53;2 950,00 €;80 %;Non
+M1027;Louis Muller;Support;Responsable support;F;Nantes;27 novembre 2022;55;2 000,00 €;100 %;Oui
+M1028;Louis Lefèvre;R&D;Chef de projet;H;Nantes;29 novembre 2021;49;4 200,00 €;100 %;Non
+M1029;Adam Faure;Production;Chef d'équipe;F;Nantes;20 octobre 2016;30;2 550,00 €;100 %;Non
+M1030;Hugo André;Commercial;Responsable grands comptes;H;Lille;9 juin 2013;35;3 300,00 €;100 %;Non
+M1031;Paul Mercier;Finance;Contrôleur de gestion;H;Lyon;30 août 2023;24;4 100,00 €;100 %;Oui
+M1032;Inès Blanc;RH;Gestionnaire paie;H;Lyon;5 décembre 2012;30;3 950,00 €;80 %;Non
+M1033;Nathan Guérin;Production;Opérateur;F;Lyon;21 juillet 2012;50;2 650,00 €;50 %;Oui
+M1034;Nathan Boyer;RH;Chargé de recrutement;H;Lille;8 avril 2020;33;;100 %;Non
+M1035;Léa Garnier;Finance;Comptable;H;Lille;30 décembre 2023;56;2 950,00 €;80 %;Non
+M1036;Léa Chevalier;RH;Gestionnaire paie;F;Lyon;23 mars 2023;48;4 050,00 €;80 %;Non
+M1037;Jules François;Support;Technicien support;F;Toulouse;13 septembre 2020;57;2 900,00 €;100 %;Non
+M1038;Sarah Legrand;RH;Chargé de recrutement;F;Lyon;11 septembre 2019;35;3 150,00 €;100 %;Oui
+M1039;Louis Gauthier;Finance;Contrôleur de gestion;F;Lille;20 décembre 2013;54;5 000,00 €;100 %;Oui
+M1040;Inès Garcia;Finance;Contrôleur de gestion;F;Nantes;3 septembre 2019;26;4 550,00 €;80 %;Oui
+M1041;Sarah Perrin;Commercial;Chargé d'affaires;H;;17 novembre 2015;31;3 950,00 €;80 %;Non
+M1042;Jules Robin;Support;Technicien support;F;Toulouse;16 août 2023;55;2 900,00 €;50 %;Non
+M1043;Manon Clément;Support;Responsable support;H;Toulouse;5 août 2024;61;2 350,00 €;80 %;Oui
+M1044;Adam Morin;Production;Chef d'équipe;F;Toulouse;20 mars 2024;56;2 650,00 €;80 %;Oui
+M1045;Camille Nicolas;Commercial;Assistant commercial;H;Lyon;15 juin 2020;53;4 800,00 €;100 %;Oui
+M1046;Chloé Henry;Production;Chef d'équipe;H;Nantes;23 juin 2013;52;3 050,00 €;80 %;Non
+M1047;Manon Roussel;R&D;Chef de projet;F;Nantes;22 septembre 2021;48;5 150,00 €;50 %;Oui
+M1048;Camille Mathieu;R&D;Ingénieur;F;Nantes;26 novembre 2014;22;3 300,00 €;80 %;Non
+M1049;Jules Gautier;R&D;Ingénieur;H;Lyon;21 décembre 2019;54;5 750,00 €;100 %;Oui
+M1050;Chloé Masson;Support;Technicien support;H;Toulouse;7 juin 2016;55;3 100,00 €;80 %;Non
+M1051;Manon Marchand;RH;Chargé de recrutement;F;Nantes;31 juillet 2016;36;3 800,00 €;50 %;Non
+M1052;Adam Duval;Support;Responsable support;F;Nantes;18 octobre 2019;34;2 650,00 €;100 %;Non
+M1053;Hugo Denis;Production;Chef d'équipe;H;Lyon;14 mai 2017;49;3 600,00 €;100 %;Non
+M1054;Nathan Dumont;Finance;Contrôleur de gestion;F;Lyon;8 mars 2024;34;3 300,00 €;50 %;Non
+M1055;Manon Marie;R&D;Technicien;H;Nantes;7 février 2020;26;6 100,00 €;100 %;Oui
+M1056;Adam Lemaire;Commercial;Assistant commercial;H;Nantes;2 novembre 2012;34;4 850,00 €;50 %;Oui
+M1057;Inès Noël;Production;Technicien qualité;F;Lyon;14 novembre 2015;30;2 400,00 €;50 %;Non
+M1058;Louis Meyer;Finance;Contrôleur de gestion;H;Toulouse;27 septembre 2013;54;3 200,00 €;50 %;Non
+M1059;Paul Dufour;Production;Opérateur;F;Nantes;14 mai 2020;48;3 400,00 €;100 %;Non
+M1060;Adam Meunier;Support;Technicien support;F;Lyon;20 avril 2020;42;2 400,00 €;100 %;Non
+M1061;Manon Brun;Support;Responsable support;H;Lille;26 janvier 2021;29;2 400,00 €;80 %;Non
+M1062;Manon Blanchard;Production;Technicien qualité;H;Toulouse;4 février 2021;33;2 800,00 €;100 %;Non
+M1063;Inès Giraud;Support;Responsable support;F;Lyon;23 février 2016;44;2 700,00 €;100 %;Non
+M1064;Sarah Joly;RH;Gestionnaire paie;H;Nantes;10 février 2013;47;3 050,00 €;100 %;Non

@@ -340,12 +340,23 @@ def _numbers_in(text: str) -> list[float]:
 
 
 def chart_from_result(res: dict, lang: str = "fr", source: str = "analysis", source_label: str = "",
-                      type_: str | None = None) -> dict:  # fmt: skip
-    """The chart of a computed result (``query.run_query``), the type chosen from its kind."""
+                      type_: str | None = None) -> dict | None:  # fmt: skip
+    """The chart of a computed result (``query.run_query``), the type chosen from its kind. None for a result that
+    reads as a table only (the top N inside each group, outliers of too few values, no row)."""
     kind = res.get("kind", "")
     cols, rows = res.get("columns") or [], res.get("rows") or []
     unit = res.get("unit") or ""
     args: dict = {"title": res.get("title"), "unit": unit, "x_name": cols[0] if cols else ""}
+    if kind == "grouped" or kind == "outliers" and not res.get("stats") or kind == "versus" and not rows:
+        return None
+    if kind == "outliers":  # the distribution with its outliers: a box plot; the rows found are listed beside it
+        kind, type_, cols = "describe", "box", [cols[0] if cols else "", cols[1] if len(cols) > 1 else ""]
+        st = res.get("stats") or {}
+        rows = [[k, st.get(k)] for k in ("min", "q1", "median", "mean", "q3", "max")]
+    if kind == "versus":  # value beside its reference (réalisé / budget): the two bars of each group
+        kind = "compare"
+        rows = [[r[0], r[1], r[2]] for r in rows]
+        type_ = type_ if type_ in ("bar", "hbar", "line") else "bar"
     if kind == "scatter":
         ux, uy = (res.get("units") or ["", ""])[:2]
         args["points"] = [[r[0], r[1], r[2]] for r in rows]
@@ -374,7 +385,8 @@ def chart_from_result(res: dict, lang: str = "fr", source: str = "analysis", sou
         args["type"] = type_ or "bar"
         spec = normalize_spec(args, lang, kind=kind)
         spec["alts"] = ["bar", "line", "hbar"]
-        spec["change"] = {"pct": res.get("change_pct"), "totals": res.get("totals")}
+        if res.get("kind") != "versus":
+            spec["change"] = {"pct": res.get("change_pct"), "totals": res.get("totals")}
     elif kind == "scalar":
         spec = normalize_spec({"title": res.get("title"), "unit": unit, "type": "kpi",
                                "labels": [cols[0] if cols else ""],

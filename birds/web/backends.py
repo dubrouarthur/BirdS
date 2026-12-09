@@ -1472,7 +1472,10 @@ class _DemoRun:
             "Le harnais a profilé le tableau et calculé le résultat : je n'ai qu'à l'expliquer.",
             "The harness profiled the table and computed the result: I only have to explain it.",
         )
-        if prep.result is not None:
+        if getattr(prep, "ask", None):
+            # Bird asks which column is meant rather than guessing: its own question, the choices in the card
+            text, charts = prep.ask["text"], []
+        elif prep.result is not None:
             # a key figure has no bar to click: the card below holds the one-click analyses instead
             text = explain(prep.result, self.lang, prep.name) + (t(
                 "\n\nLe calcul est fait par Bird sur le fichier, sans modèle ; la fiche et les analyses en un clic "

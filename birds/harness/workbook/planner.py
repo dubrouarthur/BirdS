@@ -66,10 +66,14 @@ _HEAD = {
 ANALYSIS_LINE = {
     "fr": "Pour un simple calcul sur le tableau principal (intent query, query null), ajoute \"analysis\" au format "
           "de l'analyse de données : {\"op\":\"aggregate\",\"measure\":…,\"agg\":\"sum\",\"by\":…} (ou null si aucun "
-          "calcul) ; le graphique dans \"chart\".",
+          "calcul) ; le graphique dans \"chart\". Aussi : per + top (les N premiers dans chaque groupe), rank, "
+          "cumulative, share avec filters sans by (la part gardée), against (colonne d'une autre feuille, "
+          "réalisé / budget), op compare + spans [\"2024-T1\",\"2025-T1\"], op outliers, op rows (les lignes).",
     "en": "For a plain computation on the main table (intent query, query null), add \"analysis\" in the data analysis "
           "format: {\"op\":\"aggregate\",\"measure\":…,\"agg\":\"sum\",\"by\":…} (or null for no computation); the "
-          "chart in \"chart\".",
+          "chart in \"chart\". Also: per + top (the top N within each group), rank, cumulative, share with filters "
+          "and no by (the part kept), against (a column of another sheet, actual / budget), op compare + spans "
+          "[\"2024-T1\",\"2025-T1\"], op outliers, op rows (the rows themselves).",
 }
 EXAMPLE_MAP = (
     "Feuille « Ventes » : région Ventes!A3:H16 (en-tête ligne 3, 12 lignes, total ligne 16) : A Date (date) ; "
