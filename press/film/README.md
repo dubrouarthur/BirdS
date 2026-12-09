@@ -4,14 +4,15 @@ Fable animée de 66 s (montage accéléré de 12 %, hauteur de voix conservée),
 off enregistrée par l'équipe et musique. Images, animation et musique réalisées avec Higgsfield ; aucune capture
 d'écran. Le film se termine sur un carton : logo Bird, `askbird.io`, « Petit par conviction. »
 
-Film : <https://d2ol7oe51mr4n9.cloudfront.net/user_3N9yXDac6a1FeyAWU586IL2CUEi/da9da9a5-c6a5-4c70-8548-1a4f3f4c67d8.mp4>
+Film : <https://d2ol7oe51mr4n9.cloudfront.net/user_3N9yXDac6a1FeyAWU586IL2CUEi/3bfa2399-6a14-4145-8327-3c55ac49c7cd.mp4>
 (le fichier n'est pas versionné ; le télécharger depuis ce lien ou depuis l'espace Higgsfield).
 
 ## Direction artistique
 
 Stop-motion en laine feutrée dans un décor miniature hyperréaliste : Bird est un petit oiseau bleu en laine cardée,
-œil en perle de verre ; les grands modèles sont des géants de métal patiné, fictifs et sobres (aucun autre assistant
-n'est nommé ni comparé). Lumière d'heure dorée, rayons dans la brume, ombres bleu canard, faible profondeur de champ.
+œil en perle de verre ; les grands modèles sont des géants en laine feutrée eux aussi, expressifs (sourcils, bouche,
+yeux ambrés), fictifs et sobres (aucun autre assistant n'est nommé ni comparé). Seul le plan du pied, au tableau 3,
+garde encore un géant de métal. Lumière d'heure dorée, rayons dans la brume, ombres bleu canard, faible profondeur de champ.
 Fil rouge : le mètre des géants.
 
 ## Texte de la voix off
@@ -43,5 +44,5 @@ La voix n'est ni coupée ni accélérée : la durée de chaque tableau est calé
 | 3 | 0:20 – 0:30 | L'oiseau arrive au lever du soleil ; « 4 milliards de paramètres » à l'écran |
 | 4 | 0:30 – 0:40 | L'oiseau devant la fenêtre de conversation de Bird en laine feutrée (les bulles en sortent), la carte, le graphique ; les géants regardent |
 | 5 | 0:40 – 0:51 | Soleil, vent, rivière ; le boulier ; le nid |
-| 6 | 0:51 – 1:01 | Le mètre rangé, l'oiseau sur la main, l'envol |
+| 6 | 0:51 – 1:01 | Les géants rangent le mètre et s'assoient ; la vallée ; l'oiseau sur la main, l'envol |
 | Carton | 1:01 – 1:06 | L'oiseau se pose sur une branche et lève la tête vers le logo Bird ; askbird.io, « Petit par conviction. » |
