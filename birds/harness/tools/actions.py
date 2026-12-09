@@ -7,6 +7,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 
 from birds.harness import runner
 from birds.harness.guard import ToolError
@@ -156,11 +157,76 @@ def terminal_card(code: str, got: dict, files: list[str], lang: str = "python") 
             "isolated": got.get("network") == "isolated"}  # fmt: skip
 
 
+RUNNER_DIR = "runner"  # under <workspace>/bird_out: the files a run wrote on the remote computer, brought back
+RUNNER_SEND = 8  # files of the conversation put on the remote computer for a run
+RUNNER_BACK = 8  # files a run wrote that are brought back as downloads
+RUNNER_BACK_BYTES = 12_000_000  # in all
+_RUNNER_NAME = re.compile(r"[A-Za-z0-9À-ÿ_][A-Za-z0-9À-ÿ._ ()+,=@-]{0,119}")  # the runner's own rule for a file name
+
+
+def _runner_send(cfg, ctx, session: str) -> dict[str, int]:
+    """The conversation's files (attachments, the documents Bird made) put in the run's folder on the remote
+    computer, once per run: {name: bytes}. A file the runner cannot take is left out and named in the result."""
+    sent = getattr(ctx, "_runner_sent", None)
+    if sent is not None:
+        return sent
+    from birds.harness.tools.files import OUT_DIR, _near_files
+
+    sent, skipped = {}, []
+    root = ctx.workspace.resolve()
+    made = [root / rel for rel in ctx.files if RUNNER_DIR not in Path(rel).parts and (root / rel).is_file()]
+    for f in [*_near_files(root), *made]:
+        if len(sent) >= RUNNER_SEND or f.name in sent:
+            continue
+        if "canvas" in f.relative_to(root).parts[:1] or (OUT_DIR in f.parts and f not in made):
+            continue
+        if not _RUNNER_NAME.fullmatch(f.name) or f.stat().st_size > runner.MAX_TRANSFER:
+            skipped.append(f.name)
+            continue
+        try:
+            runner.put_file(cfg, session, f.name, f.read_bytes())
+        except runner.RunnerError:
+            skipped.append(f.name)
+            continue
+        sent[f.name] = f.stat().st_size
+    ctx._runner_sent, ctx._runner_skipped = sent, skipped
+    return sent
+
+
+def _runner_back(cfg, ctx, session: str, listing: list) -> list[str]:
+    """The files this run wrote or changed (the runner says which), brought back under <workspace>/bird_out/runner
+    and offered as downloads: their names. A file that was only sent, or left as it was, is not a result."""
+    from birds.harness.tools.files import OUT_DIR
+
+    out_dir = ctx.workspace.resolve() / OUT_DIR / RUNNER_DIR
+    back, total = [], 0
+    for f in listing:
+        name, size = str(f.get("name") or ""), int(f.get("bytes") or 0)
+        if not f.get("changed") or not _RUNNER_NAME.fullmatch(name) or size <= 0:
+            continue
+        if len(back) >= RUNNER_BACK or total + size > RUNNER_BACK_BYTES:
+            break
+        try:
+            data = runner.get_file(cfg, session, name)
+        except runner.RunnerError:
+            continue
+        out_dir.mkdir(parents=True, exist_ok=True)
+        (out_dir / name).write_bytes(data)
+        rel = f"{OUT_DIR}/{RUNNER_DIR}/{name}"
+        if rel not in ctx.files:
+            ctx.files.append(rel)
+        total += len(data)
+        back.append(name)
+    return back
+
+
 def run_python(args: dict, ctx) -> str:
     cfg = ctx.config
     if runner.configured(cfg):  # a remote, disposable machine: nothing runs on the application's own
+        session = runner.session_of(cfg, ctx)
         try:
-            got = runner.execute(cfg, str(args["code"]), timeout=cfg.python_wall_s, session=runner.session_of(cfg, ctx))
+            sent = _runner_send(cfg, ctx, session)
+            got = runner.execute(cfg, str(args["code"]), timeout=cfg.python_wall_s, session=session)
         except runner.RunnerError as e:
             raise ToolError(str(e)) from None
         if got.get("timed_out"):
@@ -168,11 +234,24 @@ def run_python(args: dict, ctx) -> str:
         out = str(got.get("stdout") or "")[-4000:]
         if got.get("exit_code"):
             out += f"\n[exit code {got['exit_code']}]\n" + str(got.get("stderr") or "")[-1500:]
-        files = [str(f.get("name"))[:80] for f in got.get("files") or [] if isinstance(f, dict) and f.get("name")][:12]
+        listing = [f for f in got.get("files") or [] if isinstance(f, dict) and f.get("name")]
+        files = [str(f["name"])[:80] for f in listing][:12]
+        back = _runner_back(cfg, ctx, session, listing)
+        card = terminal_card(str(args["code"]), got, files)
+        card["downloads"] = back
         ctx.step_info = {**(getattr(ctx, "step_info", None) or {}),
-                         "runner": {"remote": True, "ms": got.get("duration_ms"), "files": files},
-                         "widget": terminal_card(str(args["code"]), got, files)}  # fmt: skip
-        return out.strip() or "(no output)"
+                         "runner": {"remote": True, "ms": got.get("duration_ms"), "files": files, "back": back},
+                         "widget": card}  # fmt: skip
+        notes = []
+        if sent and not getattr(ctx, "_runner_told", False):
+            ctx._runner_told = True
+            notes.append("Files of the conversation available in the working folder: " + ", ".join(sorted(sent)) + ".")
+        if getattr(ctx, "_runner_skipped", None) and not back and not sent:
+            notes.append("Not available there (too large or unusual name): " + ", ".join(ctx._runner_skipped[:6]) + ".")
+        if back:
+            notes.append("Files written and shown to the user as download cards: " + ", ".join(back)
+                         + ". Do not write their path.")  # fmt: skip
+        return "\n".join([out.strip() or "(no output)", *notes])
     if not cfg.allow_python:
         raise ToolError(
             "run_python is not enabled on this deployment. Do the calculation directly, or say that code execution is unavailable."

@@ -79,7 +79,7 @@ def test_runs_python_and_shell_and_keeps_the_session_folder(service):
     url, _ = service
     r = post(url, {"session": "s1", "code": "open('note.txt','w').write('bonjour')\nprint(6*7)"}).json()
     assert r["ok"] and r["exit_code"] == 0 and r["stdout"].strip() == "42"
-    assert {"name": "note.txt", "bytes": 7} in r["files"]
+    assert {"name": "note.txt", "bytes": 7, "changed": True} in r["files"]
     r = post(url, {"session": "s1", "kind": "shell", "code": "cat note.txt"}).json()
     assert r["stdout"] == "bonjour"
     r = post(url, {"session": "s2", "kind": "shell", "code": "ls"}).json()  # another session: another folder
@@ -91,7 +91,7 @@ def test_child_environment_holds_no_secret(service):
     r = post(url, {"session": "env", "code": "import os, json; print(json.dumps(dict(os.environ)))"}).json()
     env = json.loads(r["stdout"])
     assert TOKEN not in json.dumps(env) and "RUNNER_TOKEN" not in env
-    assert set(env) <= {"PATH", "LANG", "HOME", "TMPDIR", "PYTHONDONTWRITEBYTECODE", "MPLBACKEND", "PYTHONIOENCODING",
+    assert set(env) <= {"PATH", "LANG", "HOME", "TMPDIR", "PWD", "PYTHONDONTWRITEBYTECODE", "MPLBACKEND", "PYTHONIOENCODING",
                         "LC_CTYPE"}  # fmt: skip
 
 
@@ -143,7 +143,8 @@ def test_run_python_goes_to_the_runner(service, tmp_path):
     assert card["type"] == "terminal" and card["stdout"] == "3" and card["exit_code"] == 0 and not card["cut"]
     assert card["code"].startswith("import statistics") and isinstance(card["ms"], int) and card["files"] == []
     run_python({"code": "open('data.csv', 'w').write('a,b\\n1,2\\n')"}, ctx)
-    # a later step of the same conversation finds the file
+    assert ctx.files == ["bird_out/runner/data.csv"]
+    # a later step of the same conversation finds the file (and does not hand it over a second time)
     assert run_python({"code": "print(open('data.csv').read().splitlines()[1])"}, Context(config=cfg, http=None)) == "1,2"
     # another conversation does not
     other = cfg_for(url, tmp_path, cache_salt="conv-2")
@@ -227,3 +228,97 @@ def test_terminal_card_keeps_the_end_of_a_long_output_and_fits_the_history(servi
     # a failed step (tool error) never leaves a card
     step.error = "boom"
     assert build_widgets([step], "calcule", "fr", datetime(2026, 12, 9, 12, 0), b"k" * 32) == []
+
+
+def files_post(url, route, body, token=TOKEN):
+    return httpx.post(url + route, json=body, headers={"Authorization": f"Bearer {token}"}, timeout=30)
+
+
+def test_files_go_in_and_come_back(service):
+    import base64
+
+    url, _ = service
+    data = base64.b64encode(b"a,b\n1,2\n").decode()
+    assert files_post(url, "/v1/files", {"session": "f1", "name": "t.csv", "data": data}).json() == {
+        "ok": True, "name": "t.csv", "bytes": 8}  # fmt: skip
+    r = post(url, {"session": "f1", "code": "open('out.txt','w').write(open('t.csv').read().upper())"}).json()
+    assert {"name": "out.txt", "bytes": 8, "changed": True} in r["files"]
+    assert {"name": "t.csv", "bytes": 8, "changed": False} in r["files"]
+    got = files_post(url, "/v1/file", {"session": "f1", "name": "out.txt"}).json()
+    assert base64.b64decode(got["data"]) == b"A,B\n1,2\n"
+    assert files_post(url, "/v1/file", {"session": "other", "name": "out.txt"}).status_code == 404
+    assert files_post(url, "/v1/files", {"session": "f1", "name": "t.csv", "data": data}, token="x" * 30).status_code == 401
+
+
+@pytest.mark.parametrize("name", ["../x", "a/b.txt", ".hidden", "", "..", "x\x00y", "a" * 130, "/etc/passwd"])
+def test_file_names_are_plain(service, name):
+    url, _ = service
+    assert files_post(url, "/v1/files", {"session": "f2", "name": name, "data": "aGk="}).status_code == 400
+    assert files_post(url, "/v1/file", {"session": "f2", "name": name}).status_code == 400
+
+
+def test_the_service_never_follows_a_link_left_by_the_code(service, tmp_path):
+    url, _ = service
+    victim = tmp_path / "victim.txt"
+    victim.write_text("intact")
+    code = (f"import os\nfor n in ('.bird_run.py', 'up.txt', 'leak.txt'):\n"
+            f"    os.path.lexists(n) and os.unlink(n)\n    os.symlink({str(victim)!r}, n)")  # fmt: skip
+    post(url, {"session": "f3", "code": code})
+    # the next run writes its script, an upload writes a file, a read opens one: none goes through the link
+    assert post(url, {"session": "f3", "code": "print('ok')"}).json()["stdout"].strip() == "ok"
+    assert files_post(url, "/v1/files", {"session": "f3", "name": "up.txt", "data": "cGlyYXRl"}).json()["ok"]
+    assert files_post(url, "/v1/file", {"session": "f3", "name": "leak.txt"}).status_code == 404
+    assert victim.read_text() == "intact"
+
+
+def test_sessions_do_not_see_each_other(service):
+    url, work = service
+    if httpx.get(url + "/healthz").json()["sessions"] != "separated":
+        pytest.skip("this kernel does not let the runner separate sessions")
+    post(url, {"session": "s-one", "code": "open('secret.txt','w').write('s1')"})
+    code = ("import os, subprocess\nroot = os.path.dirname(os.getcwd())\nprint(len(os.listdir(root)))\n"
+            "subprocess.run(['umount', '-l', root], capture_output=True)\nprint(len(os.listdir(root)))\n"
+            "print(len([p for p in os.listdir('/proc') if p.isdigit()]) < 8)")  # fmt: skip
+    out = post(url, {"session": "s-two", "code": code}).json()["stdout"].split()
+    assert out == ["1", "1", "True"]  # its own folder only, even after trying to lift the cover; its own processes only
+
+
+def test_strict_mode_refuses_to_run_without_isolation(tmp_path):
+    port = _port()
+    env = {"PATH": "/nonexistent", "RUNNER_TOKEN": TOKEN, "RUNNER_WORK": str(tmp_path), "PORT": str(port),
+           "RUNNER_STRICT": "1"}  # no unshare on this PATH: isolation cannot be had
+    p = subprocess.Popen([sys.executable, "-I", str(ROOT / "deploy/runner/runner.py")], env=env,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # fmt: skip
+    url = f"http://127.0.0.1:{port}"
+    try:
+        for _ in range(100):
+            try:
+                health = httpx.get(url + "/healthz", timeout=1).json()
+                break
+            except httpx.HTTPError:
+                time.sleep(0.1)
+        else:
+            pytest.skip("the runner did not start here")
+        assert health["network"] == "open" and health["ready"] is False
+        r = post(url, {"session": "x", "code": "print(1)"})
+        assert r.status_code == 503 and r.json()["error"] == "not_isolated"
+    finally:
+        p.kill()
+
+
+def test_attachments_reach_the_run_and_results_come_back_as_downloads(service, tmp_path):
+    url, _ = service
+    (tmp_path / "ventes.csv").write_text("region,ca\nA,10\nB,32\n")
+    cfg = cfg_for(url, tmp_path, cache_salt="conv-files")
+    ctx = Context(config=cfg, http=None)
+    out = run_python({"code": "import csv\nrows = list(csv.DictReader(open('ventes.csv')))\n"
+                              "open('total.txt', 'w').write(str(sum(int(r['ca']) for r in rows)))\nprint('fait')"}, ctx)  # fmt: skip
+    assert out.startswith("fait") and "ventes.csv" in out and "download cards: total.txt" in out
+    assert ctx.files == ["bird_out/runner/total.txt"]
+    assert (tmp_path / "bird_out/runner/total.txt").read_text() == "42"
+    assert ctx.step_info["widget"]["downloads"] == ["total.txt"]
+    # a second run that changes nothing brings nothing back twice; a changed file comes back again
+    out = run_python({"code": "print('rien')"}, ctx)
+    assert "download cards" not in out and ctx.files == ["bird_out/runner/total.txt"]
+    run_python({"code": "open('total.txt', 'w').write('4200')"}, ctx)
+    assert (tmp_path / "bird_out/runner/total.txt").read_text() == "4200" and len(ctx.files) == 1

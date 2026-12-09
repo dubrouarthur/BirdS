@@ -40,7 +40,11 @@ MIME = {
     ".md": "text/markdown",
     ".txt": "text/plain",
     ".csv": "text/csv",
-}
+    # what a run on the remote computer may give back (birds/harness/tools/actions.py)
+    ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".gif": "image/gif",
+    ".pdf": "application/pdf", ".zip": "application/zip", ".json": "application/json",
+    ".mp3": "audio/mpeg", ".wav": "audio/wav", ".mp4": "video/mp4",
+}  # fmt: skip
 
 
 MAX_WEB_IMAGES = 3
@@ -4047,7 +4051,8 @@ class HarnessBackend:
             )  # a chart is not a file: it is drawn from answer.charts
             files = []
             for rel in run.files:
-                preview = next(previews, None)
+                # a file a run wrote on the remote computer (run_python) is not a make_* file: it has no outline
+                preview = None if rel.startswith("bird_out/runner/") else next(previews, None)
                 path = output_file(workspace, rel)
                 if (
                     path is not None and path.is_file()

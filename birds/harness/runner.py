@@ -9,6 +9,7 @@ the model or from a page; the token goes in a header, never in a log, never to t
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import secrets
 
@@ -68,6 +69,45 @@ def execute(cfg, code: str, *, kind: str = "python", timeout: float = 10.0, sess
         why = (out or {}).get("message") or (out or {}).get("error") or f"HTTP {r.status_code}"
         raise RunnerError(f"the remote computer could not run the code ({str(why)[:80]})")
     return out
+
+
+MAX_TRANSFER = 20 * 1024 * 1024  # bytes of one file sent to, or read back from, the runner
+
+
+def _call(cfg, route: str, body: dict, what: str, wait: float, client=None) -> dict:
+    headers = {"Authorization": f"Bearer {cfg.runner_token}"}
+    try:
+        post = client.post if client is not None else httpx.post
+        kw = {} if client is not None else {"follow_redirects": False}
+        r = post(str(cfg.runner_url).rstrip("/") + route, json=body, headers=headers,
+                 timeout=httpx.Timeout(wait, connect=CONNECT_S), **kw)  # fmt: skip
+    except httpx.HTTPError as e:
+        raise RunnerError(f"the remote computer did not answer ({type(e).__name__})") from None
+    try:
+        out = r.json()
+    except ValueError:
+        out = None
+    if r.status_code != 200 or not isinstance(out, dict) or not out.get("ok"):
+        why = (out or {}).get("message") or (out or {}).get("error") or f"HTTP {r.status_code}"
+        raise RunnerError(f"the remote computer could not {what} ({str(why)[:80]})")
+    return out
+
+
+def put_file(cfg, session: str, name: str, data: bytes, client=None) -> dict:
+    """Put ``data`` as the file ``name`` in the session's folder on the runner: {name, bytes}."""
+    if len(data) > MAX_TRANSFER:
+        raise RunnerError(f"the file {name} is larger than {MAX_TRANSFER // 1048576} MB")
+    body = {"session": session, "name": name, "data": base64.b64encode(data).decode("ascii")}
+    return _call(cfg, "/v1/files", body, "take the file", 60.0, client)
+
+
+def get_file(cfg, session: str, name: str, client=None) -> bytes:
+    """The bytes of the session's file ``name`` on the runner."""
+    out = _call(cfg, "/v1/file", {"session": session, "name": name}, "give the file back", 60.0, client)
+    try:
+        return base64.b64decode(str(out.get("data") or ""), validate=True)
+    except ValueError:
+        raise RunnerError("the remote computer sent an unreadable file") from None
 
 
 def health(cfg, client=None) -> dict | None:

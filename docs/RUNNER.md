@@ -82,3 +82,37 @@ Chaque exécution réussie sur Bird Runner laisse une fiche sous la réponse (`b
 la durée, les fichiers écrits et l'état du réseau annoncé par le runner. Tout vient du résultat du runner, jamais du
 texte du modèle ; une sortie longue garde sa fin et la fiche le dit. Une erreur d'outil (runner injoignable, temps
 dépassé) ne laisse pas de fiche.
+
+## Fichiers : l'ordinateur de Bird travaille sur les pièces jointes (v2)
+
+- Avant la première exécution d'un tour, le harnais dépose dans le dossier de la session les fichiers de la
+  conversation (pièces jointes, documents que Bird vient de créer ; 8 fichiers, 20 Mo chacun) : `POST /v1/files`.
+- Après chaque exécution, les fichiers **écrits ou modifiés par ce run** (le runner compare avant / après) reviennent
+  dans `bird_out/runner/` et sont proposés en téléchargement (8 fichiers, 12 Mo en tout) : `POST /v1/file`.
+  « Convertis ce PDF en JPEG », « fusionne ces deux PDF », « extrais l'audio de cette vidéo », « passe ce CSV en
+  Excel » deviennent possibles : l'image embarque poppler, PyMuPDF, ImageMagick, Ghostscript, qpdf, pandoc, ffmpeg,
+  Tesseract (français), pandas, openpyxl, python-docx, python-pptx, reportlab, img2pdf.
+- Le résultat de l'outil dit au modèle quels fichiers sont disponibles et lesquels ont été remis à la personne.
+
+## Sécurité : état au 09/12/2026
+
+| Risque | Parade | Vérifié par |
+| --- | --- | --- |
+| Appel par un inconnu | jeton long comparé en temps constant ; le service refuse de démarrer sans jeton | `test_token_is_required` |
+| Le code lit les secrets du service | environnement vide pour l'enfant, utilisateur `sandbox`, espace de processus séparé | `test_child_environment_holds_no_secret` |
+| Une session lit les fichiers d'une autre | espaces de montage et de processus propres : seul le dossier de la session est monté ; un second espace utilisateur empêche de lever le masque (`umount` refusé) | `test_sessions_do_not_see_each_other` |
+| Le code fait écrire le service ailleurs (lien symbolique) | script, dépôt et lecture ouverts avec `O_NOFOLLOW` dans le dossier ; noms de fichiers simples uniquement | `test_the_service_never_follows_a_link_left_by_the_code`, `test_file_names_are_plain` |
+| Sortie vers Internet ou le réseau privé de l'hébergeur | espace réseau sans interface ; `RUNNER_STRICT=1` (défaut de l'image) : sans isolation, rien ne s'exécute (503 `not_isolated`) | `test_no_network_when_isolated`, `test_strict_mode_refuses_to_run_without_isolation` |
+| Boucle, bombe mémoire ou disque | plafonds CPU, mémoire, taille de fichier, processus ; délai qui tue tout le groupe ; dossier vidé au-delà du quota | `test_deadline_kills_the_whole_group`, `test_errors_and_limits` |
+| Client lent qui bloque le service | connexion coupée après 30 s de silence, 4 exécutions à la fois | lecture du code |
+
+Limites connues : les sessions partagent un noyau (une faille du noyau les traverserait : pour des données très
+sensibles, une machine par conversation) ; la remise au navigateur est plafonnée à 3 Mo par fichier ; le modèle
+n'appelle `run_python` que s'il le juge utile (mesure avec le modèle réel à faire).
+
+## Déploiement Railway (fait le 09/12/2026)
+
+Service `bird-runner` du projet `prolific-happiness`, construit depuis `deploy/runner` (branche
+`claude/hopeful-cray-drzc5i`), domaine `bird-runner-production.up.railway.app`, jeton `RUNNER_TOKEN` généré par
+Railway. Pour l'activer dans l'application : `BIRD_RUNNER_URL=https://bird-runner-production.up.railway.app` et
+`BIRD_RUNNER_TOKEN` = la valeur de `RUNNER_TOKEN` lue dans Railway (Variables du service).
