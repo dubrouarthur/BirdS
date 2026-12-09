@@ -216,3 +216,11 @@ cas du routeur : `scripts/router_eval.py --file-job`.
 **Non mesuré.** Rien n'a pu être mesuré avec le modèle réel (pas d'accès à l'endpoint depuis l'environnement de
 développement) : le choix de `file_job` par le routeur sans l'indice, les arguments qu'il écrit, la phrase de réponse
 après la tâche. À lancer : `scripts/router_eval.py --file-job` avant / après le prochain réglage fin.
+
+## Quand Bird utilise son ordinateur (règle du 09/12/2026)
+
+L'ordinateur distant sert à ce qu'aucun autre outil ne fait, ou à ce qui est trop complexe pour eux. Un tour auquel
+répond déjà un module (météo, carte, entreprise…), une fiche calculée (prêt, TVA, dates…), un graphique de Bird ou
+un fichier Office ne reçoit ni `run_python` ni tâche de fichier (`turnchecks.native_first`). Exception : la personne
+demande elle-même du Python (« en Python », « avec seaborn », « exécute »). Tout nouvel usage du Runner se demande
+d'abord : un outil existant le fait-il déjà ?
