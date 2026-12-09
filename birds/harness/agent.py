@@ -2756,9 +2756,10 @@ class Agent:
                 bool(plan.active and plan.decision.get("office")), chartable, ctx.request,
                 planned=[i.kind for i in tplan]):  # fmt: skip
             # Bird's computer is for what no other tool does (owner's rule, 09/12/2026): a turn a module, a card,
-            # a chart or an office file answers does not get run_python or a file job on top, unless the person's
-            # own words ask for Python
-            withdrawn |= {"run_python", "file_job"}
+            # a chart or an office file answers does not get run_python on top, unless the person's own words ask
+            # for Python. A file manipulation the turn also asks (« fais le document et exporte-le en PDF ») keeps
+            # its file job: there the computer IS the right tool
+            withdrawn |= {"run_python"} if any(i.tool == "file_job" for i in found) else {"run_python", "file_job"}
         self._plan_event(tplan, run, ctx, "", offered_names=self._offered(withdrawn))
 
         while True:

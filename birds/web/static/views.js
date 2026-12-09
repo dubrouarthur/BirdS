@@ -394,7 +394,11 @@ function splitRow(label, usages, max, f, unitKey) {
     bar,
     h("span", {
       class: "split-value num",
-      text: n ? t(unitKey, { n: fmtInt(n), avg: fmtInt(avg) }) : "—",
+      text: n ? t(unitKey, {
+            n: fmtInt(n),
+            s: (state.prefs.lang === "en" ? n !== 1 : n > 1) ? "s" : "",
+            avg: fmtInt(avg),
+          }) : "—",
     }),
   );
 }

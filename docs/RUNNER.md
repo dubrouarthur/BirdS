@@ -225,6 +225,10 @@ un fichier Office ne reçoit ni `run_python` ni tâche de fichier (`turnchecks.n
 demande elle-même du Python (« en Python », « avec seaborn », « exécute »). Tout nouvel usage du Runner se demande
 d'abord : un outil existant le fait-il déjà ?
 
+Précision du même jour : quand le tour demande une manipulation de fichier (conversion, fusion, export…) pour
+laquelle le Runner est le bon outil, la tâche de fichier reste offerte même si un autre outil répond aussi au tour.
+Le Runner sert également aux actions trop complexes pour les outils natifs (analyse sur mesure, enchaînements).
+
 Le plan de tâches du tour (`birds/harness/plan.py`) donne deux indices de plus, sans routeur : un livrable qu'écrit un
 outil `make_*` ou `draft_email` (« fais une présentation », « rédige un mail »), et une tâche sur le CONTENU d'une
 pièce jointe, que sert `read_file` (« résume ce PDF », « que dit la page 2 »). Gardent l'ordinateur : une tâche de
