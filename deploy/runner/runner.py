@@ -58,7 +58,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-VERSION = 2
+VERSION = 3
 TOKEN = os.environ.get("RUNNER_TOKEN", "")
 ROOT = Path(os.environ.get("RUNNER_WORK", "/work"))
 MAX_BODY = 200_000  # bytes of a request that runs code
@@ -261,13 +261,56 @@ def get_file(session: str, name: str) -> dict:
     return {"ok": True, "name": name, "bytes": len(raw), "data": base64.b64encode(raw).decode("ascii")}
 
 
+# How a Python program is started: as the main program, with its own line numbers in an error, and with the
+# figures it left open written as figure-N.png when it saved no picture itself (plt.show() draws nothing here:
+# there is no screen). The pictures then come back like any file the run wrote.
+_LAUNCH = r"""
+import os, sys, warnings
+_PICS = (".png", ".jpg", ".jpeg", ".svg", ".webp", ".gif", ".pdf")
+def _stamp():
+    out = {}
+    for n in os.listdir("."):
+        try: out[n] = os.stat(n).st_mtime_ns
+        except OSError: pass
+    return out
+_before = _stamp()
+def _figures():
+    plt = sys.modules.get("matplotlib.pyplot")
+    if plt is None: return
+    try:
+        nums = plt.get_fignums()
+        now = _stamp()
+        if not nums or any(n.lower().endswith(_PICS) and _before.get(n) != t for n, t in now.items()): return
+        for k, n in enumerate(nums[:6], 1):
+            plt.figure(n).savefig("figure-%d.png" % k, dpi=130, bbox_inches="tight")
+    except Exception as e:
+        print("figures not saved: %s" % e, file=sys.stderr)
+warnings.filterwarnings("ignore", message=".*non-interactive.*")
+sys.argv = [".bird_run.py"]
+with open(".bird_run.py", encoding="utf-8") as _f:
+    _code = compile(_f.read(), ".bird_run.py", "exec")
+try:
+    exec(_code, {"__name__": "__main__", "__file__": ".bird_run.py"})
+except SystemExit:
+    _figures()
+    raise
+except BaseException:
+    import traceback
+    _t, _v, _tb = sys.exc_info()
+    traceback.print_exception(_t, _v, _tb.tb_next)
+    _figures()
+    sys.exit(1)
+_figures()
+"""
+
+
 def execute(session: str, kind: str, code: str, timeout: float) -> dict:
     d = session_dir(session)
     if _size(d) > SESSION_BYTES:
         return {"ok": False, "error": "session_full", "message": "this session's folder is full"}
     if kind == "python":
         _write(d, ".bird_run.py", code.encode("utf-8"))
-        cmd = [sys.executable, "-I", "-X", "utf8", ".bird_run.py"]
+        cmd = [sys.executable, "-I", "-X", "utf8", "-c", _LAUNCH]
     else:
         cmd = ["/bin/sh", "-c", code]
     wrap = [*SEPARATE, "/bin/sh", "-c", _SEPARATE, "sh", str(ROOT), str(d), SPARE] if SEPARATE else NO_NET

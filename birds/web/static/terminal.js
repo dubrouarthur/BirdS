@@ -18,6 +18,8 @@ export const TERMINAL_STRINGS = {
     err: "Erreurs",
     none: "Aucune sortie.",
     files: "Fichiers écrits",
+    figures: "Images produites",
+    figure: "Image produite par le code : {name}",
     cut: "Début tronqué : seule la fin est affichée.",
     copyOut: "Copier la sortie",
     copyCode: "Copier le code",
@@ -36,6 +38,8 @@ export const TERMINAL_STRINGS = {
     err: "Errors",
     none: "No output.",
     files: "Files written",
+    figures: "Pictures produced",
+    figure: "Picture produced by the code: {name}",
     cut: "Start cut: only the end is shown.",
     copyOut: "Copy the output",
     copyCode: "Copy the code",
@@ -65,12 +69,36 @@ export function terminalText(w) {
     .join("\n\n");
 }
 
+const PICTURE = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
+
+/** A picture the run wrote (a matplotlib or seaborn figure, a converted page), from the runner's own bytes. */
+function picture(image) {
+  if (!image || !PICTURE.has(image.mime) || typeof image.data !== "string" || !image.data) return null;
+  let url = "";
+  try {
+    const raw = atob(image.data);
+    const bytes = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i += 1) bytes[i] = raw.charCodeAt(i);
+    url = URL.createObjectURL(new Blob([bytes], { type: image.mime }));
+  } catch {
+    return null;
+  }
+  const name = String(image.name || "");
+  return h(
+    "figure",
+    { class: "term-figure" },
+    h("img", { class: "term-img", src: url, alt: tt("figure", { name }), loading: "lazy", decoding: "async" }),
+    h("figcaption", { class: "term-cap", text: name }),
+  );
+}
+
 export function renderTerminal(w) {
   if (!w || w.type !== "terminal") return null;
   const failed = Number(w.exit_code) !== 0 || w.timed_out;
   const status = w.timed_out ? tt("stopped") : failed ? tt("failed", { code: w.exit_code }) : tt("ok");
   const id = `term-${Math.random().toString(36).slice(2, 8)}`;
   const files = (w.files || []).filter(Boolean);
+  const pictures = (Array.isArray(w.images) ? w.images : []).map(picture).filter(Boolean);
   return h(
     "section",
     { class: "widget widget-terminal", "aria-labelledby": id, "data-widget": "terminal" },
@@ -111,6 +139,14 @@ export function renderTerminal(w) {
         h("h4", { class: "term-label", text: tt("err") }),
         h("pre", { class: "term-pre term-err", tabindex: "0" }, h("samp", { text: w.stderr })),
       ),
+    pictures.length
+      ? h(
+          "div",
+          { class: "term-block" },
+          h("h4", { class: "term-label", text: tt("figures") }),
+          h("div", { class: "term-figures" }, pictures),
+        )
+      : null,
     files.length
       ? h(
           "div",

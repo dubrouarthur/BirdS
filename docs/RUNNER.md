@@ -116,3 +116,15 @@ Service `bird-runner` du projet `prolific-happiness`, construit depuis `deploy/r
 `claude/hopeful-cray-drzc5i`), domaine `bird-runner-production.up.railway.app`, jeton `RUNNER_TOKEN` généré par
 Railway. Pour l'activer dans l'application : `BIRD_RUNNER_URL=https://bird-runner-production.up.railway.app` et
 `BIRD_RUNNER_TOKEN` = la valeur de `RUNNER_TOKEN` lue dans Railway (Variables du service).
+
+## Figures et images (v3)
+
+- Un programme Python est lancé comme programme principal, avec ses propres numéros de ligne dans une erreur.
+- Une figure matplotlib ou seaborn laissée ouverte (`plt.show()` sans `savefig`) est écrite en `figure-N.png`
+  (6 au plus), sauf si le programme a lui-même écrit une image. `seaborn`, `scikit-learn` et `statsmodels` sont
+  dans l'image.
+- Les images rapportées (PNG, JPEG, WebP, GIF ; 3 au plus, 400 ko chacune) s'affichent dans la fiche « Exécution »,
+  sous la sortie, à partir des octets écrits par le runner ; elles restent aussi téléchargeables. Le SVG d'un
+  programme n'est jamais affiché comme image.
+- Un résultat demandé « en Python » auquel Bird répond par un programme à copier est renvoyé une fois vers
+  `run_python` (`turnchecks.code_not_run`, un indice ; le modèle décide). Non mesuré avec le modèle réel.

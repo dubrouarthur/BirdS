@@ -322,3 +322,36 @@ def test_attachments_reach_the_run_and_results_come_back_as_downloads(service, t
     assert "download cards" not in out and ctx.files == ["bird_out/runner/total.txt"]
     run_python({"code": "open('total.txt', 'w').write('4200')"}, ctx)
     assert (tmp_path / "bird_out/runner/total.txt").read_text() == "4200" and len(ctx.files) == 1
+
+
+def test_a_figure_left_open_comes_back_and_is_shown_in_the_card(service, tmp_path):
+    pytest.importorskip("seaborn")
+    url, _ = service
+    ctx = Context(config=cfg_for(url, tmp_path, cache_salt="fig-1"), http=None)
+    code = ("import seaborn as sns, matplotlib.pyplot as plt, pandas as pd\n"
+            "df = pd.DataFrame({'x': [1, 2, 3, 4], 'y': [2, 3, 5, 8]})\n"
+            "sns.lineplot(data=df, x='x', y='y')\nplt.title('Ventes')\nplt.show()\nprint('tracé')\n")  # fmt: skip
+    out = run_python({"code": code}, ctx)
+    assert "tracé" in out and "The user sees these pictures under your answer: figure-1.png" in out
+    assert ctx.files == ["bird_out/runner/figure-1.png"]
+    card = ctx.step_info["widget"]
+    assert card["stderr"] == "" and [i["name"] for i in card["images"]] == ["figure-1.png"]
+    import base64
+
+    raw = base64.b64decode(card["images"][0]["data"])
+    assert raw[:8] == b"\x89PNG\r\n\x1a\n" and raw == (tmp_path / "bird_out/runner/figure-1.png").read_bytes()
+    assert card["images"][0]["mime"] == "image/png"
+
+
+def test_a_picture_the_code_saved_itself_is_not_doubled_and_errors_keep_their_lines(service, tmp_path):
+    pytest.importorskip("matplotlib")
+    url, _ = service
+    ctx = Context(config=cfg_for(url, tmp_path, cache_salt="fig-2"), http=None)
+    run_python({"code": "import matplotlib.pyplot as plt\nplt.plot([1, 2])\nplt.savefig('courbe.png')\n"}, ctx)
+    assert ctx.files == ["bird_out/runner/courbe.png"]
+    assert [i["name"] for i in ctx.step_info["widget"]["images"]] == ["courbe.png"]
+    out = run_python({"code": "x = 1\n\nraise ValueError('boum')\n"}, ctx)
+    assert 'File ".bird_run.py", line 3' in out and "ValueError: boum" in out and "<string>" not in out
+    assert ctx.step_info["widget"]["images"] == [] and ctx.step_info["widget"]["exit_code"] == 1
+    r = post(url, {"code": "import sys\nprint(__name__, sys.argv)\nsys.exit(3)", "session": "launch"}).json()
+    assert r["exit_code"] == 3 and r["stdout"].strip() == "__main__ ['.bird_run.py']"

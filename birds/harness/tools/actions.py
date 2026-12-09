@@ -220,6 +220,32 @@ def _runner_back(cfg, ctx, session: str, listing: list) -> list[str]:
     return back
 
 
+TERMINAL_IMAGES = 3  # pictures of a run shown in its card (a figure drawn with matplotlib or seaborn, a converted page)
+TERMINAL_IMAGE_BYTES = 400_000  # each; a larger one stays a download
+_IMAGE_MIME = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp",
+               ".gif": "image/gif"}  # fmt: skip
+
+
+def _runner_images(ctx, back: list[str]) -> list[dict]:
+    """The pictures among the files a run brought back, for the « Exécution » card to show under the output:
+    the bytes the runner wrote, as they are. SVG is left out (a program's SVG is not shown as a picture)."""
+    import base64
+
+    from birds.harness.tools.files import OUT_DIR
+
+    out_dir = ctx.workspace.resolve() / OUT_DIR / RUNNER_DIR
+    images = []
+    for name in back:
+        mime = _IMAGE_MIME.get(Path(name).suffix.lower())
+        path = out_dir / name
+        if not mime or len(images) >= TERMINAL_IMAGES or not path.is_file():
+            continue
+        if path.stat().st_size > TERMINAL_IMAGE_BYTES:
+            continue
+        images.append({"name": name, "mime": mime, "data": base64.b64encode(path.read_bytes()).decode("ascii")})
+    return images
+
+
 def runner_run(ctx, code: str, title: str = "") -> tuple[dict, list[str], str]:
     """Run ``code`` on Bird Runner with the conversation's files at hand: (the runner's result, the files brought
     back as downloads, the text for the model). Leaves the « Exécution » card in the step's info."""
@@ -240,6 +266,7 @@ def runner_run(ctx, code: str, title: str = "") -> tuple[dict, list[str], str]:
     back = _runner_back(cfg, ctx, session, listing)
     card = terminal_card(code, got, files)
     card["downloads"] = back
+    card["images"] = _runner_images(ctx, back)
     if title:
         card["job"] = title
     ctx.step_info = {**(getattr(ctx, "step_info", None) or {}),
@@ -254,6 +281,9 @@ def runner_run(ctx, code: str, title: str = "") -> tuple[dict, list[str], str]:
     if back:
         notes.append("Files written and shown to the user as download cards: " + ", ".join(back)
                      + ". Do not write their path.")  # fmt: skip
+    if card["images"]:
+        notes.append("The user sees these pictures under your answer: " + ", ".join(i["name"] for i in card["images"])
+                     + ". Comment on what they show; do not describe them as attached.")  # fmt: skip
     return got, back, "\n".join([out.strip() or "(no output)", *notes])
 
 

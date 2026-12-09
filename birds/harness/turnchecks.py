@@ -828,6 +828,37 @@ def blind_to_image(content: str, user: str) -> bool:
     return bool(_BLIND.search(content or "")) or asks_user_data(content)
 
 
+# ---------------------------------------------------------------- a result asked, the code handed over instead
+
+# « génère en Python un QR code vers bird.fr » answered with the program to copy while Bird has a computer to run it
+# on (live 09/12/2026). HINTS only: the reminder goes once and the model decides (it may answer the same again).
+_PY_BLOCK = re.compile(r"```(?:python|py)\s*\n(.+?)```", re.S | re.I)
+_RUN_WORDS = re.compile(
+    r"\b(?:en|avec|with|in|using|via)\s+python\b|\b(?:ex[ée]cute[rsz]?|lance[rsz]?|fais\s+tourner|run|execute)\b"
+    r"|\b(?:seaborn|matplotlib|pandas|numpy)\b",
+    re.I,
+)
+# the person wants to READ code: « écris un script », « montre-moi le code », « comment faire en Python »
+_CODE_WANTED = re.compile(
+    r"\b(?:scripts?|fonctions?|functions?|programmes?|programs?|class(?:es?)?|snippets?|algorithmes?|algorithms?)\b"
+    r"|(?<!qr )\bcode\b(?! qr)|\b(?:[ée]cris|[ée]crire|write|montre|show|explique|explain|corrige|fix|debug|d[ée]bogue)\b"
+    r"|\b(?:comment|how)\b|\bexemples?\b|\bexamples?\b",
+    re.I,
+)
+RUN_IT_NUDGE = (
+    "The user asked for the result, not for code to copy, and you have a computer: call run_python with this code "
+    "now (files it writes are given to the user; a figure it draws is shown). Then answer from what it printed, in "
+    "one or two sentences, without pasting the code again. If it fails, fix the code and run it again."
+)
+
+
+def code_not_run(content: str, user: str) -> bool:
+    """The user's words ask for something done with Python (a file, a figure, a computation), not for code to read,
+    and the answer is a Python program handed over."""
+    u = user or ""
+    return bool(_RUN_WORDS.search(u) and not _CODE_WANTED.search(u) and _PY_BLOCK.search(content or ""))
+
+
 # ---------------------------------------------------------------- a question, or an answer that ends on one
 
 _BLOCK = re.compile(r"(?m)^\s*(?:[-*•]|\d+[.)])\s|^\s*\||^#{1,6}\s|```")

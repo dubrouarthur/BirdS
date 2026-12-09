@@ -2204,6 +2204,7 @@ class Agent:
             refusal_nudged, spare = True, 0
             blind_nudged = True
             inline_nudged = True
+            run_nudged = True
             chartable = False
             file_nudged = bool(st.get("file_nudged", False))
             withdrawn = set(st.get("withdrawn", []))
@@ -2520,6 +2521,7 @@ class Agent:
             nudged, withdrawn, file_nudged = False, set(routed), False
             refusal_nudged = False  # one retry after an answer that refuses what a tool could do (refusal.py)
             blind_nudged = False  # one retry after « I cannot see the image » when its text is in the message
+            run_nudged = False  # one reminder to run the code on Bird's computer when a result was asked
             inline_nudged = False  # one reminder to show the whole table again after a change (inline_edit.py)
             ladder = persist.Ladder()  # the retry ladder before a « not found » (persist.py)
             ladder_tags: list[dict] = []  # the tag of each queued ladder call (its step shows the action)
@@ -2969,6 +2971,21 @@ class Agent:
                         messages.append({"role": "assistant", "content": parsed["content"],
                                          "reasoning_content": parsed["reasoning"]})  # fmt: skip
                         messages.append({"role": "tool", "content": inline_why})
+                        gen += 1
+                        continue
+                    if (not run_nudged and not canvas and "run_python" in offered_names
+                            and not any(st.tool == "run_python" for st in run.steps)
+                            and turnchecks.code_not_run(content, ctx.request)
+                            and gen < cfg.max_steps + spare and time.monotonic() < deadline - 10):  # fmt: skip
+                        # « génère en Python un QR code » answered with a program to copy (live 09/12/2026) while
+                        # the remote computer is there: sent back once to run it; the model decides
+                        run_nudged = True
+                        spare = max(spare, gen + 3 - cfg.max_steps)
+                        if stream is not None and stream.streamed and hooks.on_reset:
+                            self._reset("check")
+                        messages.append({"role": "assistant", "content": parsed["content"],
+                                         "reasoning_content": parsed["reasoning"]})  # fmt: skip
+                        messages.append({"role": "tool", "content": turnchecks.RUN_IT_NUDGE})
                         gen += 1
                         continue
                     if (not blind_nudged and not canvas and turnchecks.blind_to_image(content, user)
