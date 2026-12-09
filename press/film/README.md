@@ -4,7 +4,7 @@ Fable animée de 70 s, format vertical 9:16 (1080 × 1920, 24 i/s), en français
 off enregistrée par l'équipe et musique. Images, animation et musique réalisées avec Higgsfield ; aucune capture
 d'écran. Le film se termine sur un carton : logo Bird, `askbird.io`, « Petit par conviction. »
 
-Film : <https://d2ol7oe51mr4n9.cloudfront.net/user_3N9yXDac6a1FeyAWU586IL2CUEi/06d33579-849b-486e-a464-1f58696c9dae.mp4>
+Film : <https://d2ol7oe51mr4n9.cloudfront.net/user_3N9yXDac6a1FeyAWU586IL2CUEi/b6c7aa02-ded4-49a6-b6e3-510c8c26aaf6.mp4>
 (le fichier n'est pas versionné ; le télécharger depuis ce lien ou depuis l'espace Higgsfield).
 
 ## Direction artistique
@@ -38,7 +38,7 @@ La voix n'est ni coupée ni accélérée : la durée de chaque tableau est calé
 
 | Tableau | Fenêtre | À l'image |
 | --- | --- | --- |
-| 1 | 0:00 – 0:10 | Les géants se mesurent au mètre ruban, l'un triche et tombe |
+| 1 | 0:00 – 0:10 | Les géants arrivent, se mesurent au mètre ruban, l'un triche et tombe |
 | 2 | 0:10 – 0:20 | Le cadran, les câbles, le village qui s'éteint |
 | 3 | 0:20 – 0:32 | L'oiseau arrive au lever du soleil |
 | 4 | 0:32 – 0:43 | L'oiseau au travail sur sa branche, les géants regardent |
