@@ -942,7 +942,11 @@ def test_static_payload_budget():
     # the energy-label and medicine cards (09/12/2026: dpe.js 11.4 kB, dpe.css 3.5 kB, medicine.js 18.6 kB,
     # medicine.css 3.9 kB, each loaded lazily with the cards; icons, strings and wiring +1.8 kB; +39.2 kB in all):
     # measured 4250201, ceiling 4255000
-    assert total < 4255000, f"static payload is {total} bytes"
+    # the connector library of Bird AI Studio (09/12/2026: studio-connectors.js 24 kB, -i18n.js 11 kB, -data.js
+    # 7 kB and studio-connectors.css 7 kB, all fetched at the first opening of the library, never with the chat or
+    # the first Studio screen; studio.js and studio-i18n.js +6 kB; +54.7 kB in all): measured 4264898 once merged, ceiling 4280000
+    # both lots merged (energy labels, medicines, connector library): measured 4304881, ceiling 4310000
+    assert total < 4310000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
@@ -981,8 +985,9 @@ def test_i18n_dictionaries_have_the_same_keys_and_cover_the_code():
     wk = (STATIC_DIR / "waking-i18n.js").read_text().split("\n  en: {", 1)[0]
     fr |= set(re.findall(r'^\s+"(wake\.[\w.]+)":', wk, re.M))
     # Bird AI Studio too: the chat's few strings (studio-chip-i18n.js, merged at load by studio-pick.js) and the page's
-    # (studio-i18n.js, merged by studio.js when the page opens); parity in tests/js/studio.test.mjs
-    for name in ("studio-i18n.js", "studio-chip-i18n.js"):
+    # (studio-i18n.js, merged by studio.js when the page opens); parity in tests/js/studio.test.mjs; the connector
+    # library's (studio-connectors-i18n.js, merged when it is first opened; tests/js/studio-connectors.test.mjs)
+    for name in ("studio-i18n.js", "studio-chip-i18n.js", "studio-connectors-i18n.js"):
         sd = (STATIC_DIR / name).read_text().split("\n  en: {", 1)[0]
         fr |= set(re.findall(r'^\s+"(studio\.[\w.]+)":', sd, re.M))
     # the Bird API: Réglages' block, the console's title and sidebar entry (api-keys-i18n.js, loaded with the app) and the
@@ -1000,6 +1005,7 @@ def test_i18n_dictionaries_have_the_same_keys_and_cover_the_code():
     used = set()
     for name in ["app.js", "turns.js", "views.js", "core.js", "previews.js", "chart.js", "widgets.js", "editor.js",
                  "conversation.js", "answers.js", "personal.js", "studio.js", "studio-pick.js", "waking.js",
+                 "studio-connectors.js",
                  "api-keys.js", "api-console.js", "answer-menu.js"]:
         used |= set(re.findall(r'\bt\(\s*"([\w.]+)"', (STATIC_DIR / name).read_text()))
     used |= set(re.findall(r'data-i18n(?:-aria|-placeholder)?="([\w.]+)"', (STATIC_DIR / "index.html").read_text()))
