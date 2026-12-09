@@ -2075,3 +2075,21 @@ qu'un petit modèle écrit vraiment :
 perdue quand `max_steps` est atteint) ; bloc d'outils modifié en cours de route quand un outil est retiré
 (préfixe du cache rompu) : deux optimisations à mesurer sur le vrai modèle avant de toucher à la boucle. Pages HTML
 401 / 403 / 404 d'une passerelle : à classer sur une vraie page une fois l'application créée.
+
+## 28. Calculs de dates exacts (09/12/2026)
+
+Un petit modèle compte mal les jours et devine les jours de la semaine. `birds/harness/datecalc.py` lit la question
+dans les mots de la personne et calcule avec `datetime.date` : durée entre deux dates (jours, semaines, mois, jours
+ouvrés), compte à rebours et temps écoulé, âge et prochain anniversaire, date à N jours / semaines / mois / ans
+(avant ou après, jours ouvrés compris), jour de la semaine, semaine ISO et jour de l'année. Le résultat part dans la
+fiche « Calcul » (`type: "calc"`, `kind: "date"`) : les dates y restent modifiables et le navigateur recalcule avec
+les mêmes règles (`static/modules.js`, `dateRows`) ; le modèle reçoit les valeurs exactes et n'en recalcule aucune.
+Le jour de référence est celui de la personne (son fuseau), pas celui du serveur.
+
+- Rien ne se déclenche sans question sur une date : une date dans un mail, une réunion à planifier, des congés, les
+  vacances scolaires et les jours fériés (outils du calendrier) ne sont pas des calculs. Une date qui n'existe pas
+  (« 31/02/2026 ») ne donne aucune fiche.
+- Une demande en jours ouvrés passe d'abord par `work_calendar` (jours fériés français déduits) ; la fiche, qui
+  compte du lundi au vendredi et le dit, est ce qui reste quand cet outil est coupé.
+- Mesure : banc des déclenchements 20 343 / 20 343 avant, 20 480 / 20 480 après (cartes 37 → 51, valeurs exactes
+  10 → 21) ; `tests/test_datecalc.py` (46 tests) dont la parité navigateur / harnais sur 145 fiches FR et EN.

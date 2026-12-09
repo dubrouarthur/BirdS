@@ -600,6 +600,14 @@ CARD_YES = [  # (ask with its data, the kind the parsers must hint)
     ("combien font 17 % de 3 450 € ?", "calc"),
     ("prix TTC de 1 200 € HT avec une TVA à 20 %", "calc"),
     ("calcule la marge sur un produit vendu 120 € acheté 80 €", "calc"),
+    # sums on dates: computed by the harness (datecalc.py), shown in the calculator card
+    ("combien de jours entre le 3 mars 2026 et le 15 juin 2026 ?", "calc"),
+    ("dans combien de jours est Noël ?", "calc"),
+    ("quel âge a quelqu'un né le 14/03/1987 ?", "calc"),
+    ("quelle date dans 90 jours ?", "calc"),
+    ("quel jour de la semaine tombe le 14 juillet 2027 ?", "calc"),
+    ("on est quelle semaine ?", "calc"),
+    ("How many days until Christmas?", "calc"),
     ("donne-moi les sources de ta réponse", "sources"),
 ]
 CARD_NO = [  # the words of a card without its data, or another request: no card
@@ -626,6 +634,14 @@ CARD_NO = [  # the words of a card without its data, or another request: no card
     # a question about the card's own word (live 02/12): answered in words
     "qu'est-ce qu'une frise chronologique ?",
     "what is a glossary?",
+    # a date in the words, no sum on it (or the calendar tools' ask): no calculator card
+    "j'ai rendez-vous le 14 mars 2027",
+    "combien de jours dans une année ?",
+    "quel âge a la tour Eiffel ?",
+    "quand sort le film dans 2 semaines",
+    "combien de jours de congés me reste-t-il au 31 décembre",
+    "quel temps fera-t-il dans 3 jours ?",
+    "The loan committee meets on 12 March.",
 ]
 
 # the exact calculator reads the figures in the user's language (« 1,200 » is 1200 in English, 1.2 in French)
@@ -637,11 +653,23 @@ CALC_VALUES_YES = [  # (ask, lang, text the computed facts must contain)
     ("mensualité d'un prêt de 1.250.000 € sur 25 ans à 4 %", "fr", "6\u202f597,96\u202f€"),
     ("mensualité d'un prêt de 200 000 € sur 20 ans à 3,5 %", "fr", "1\u202f159,92\u202f€"),
     ("combien font 50 % de 1,5 ?", "fr", "0,75"),
+    # sums on dates (each one independent of the day the bench runs)
+    ("combien de jours entre le 3 mars 2026 et le 15 juin 2026 ?", "fr", "Durée : 104 jours"),
+    ("combien de jours ouvrés entre le 3 et le 15 juin 2026 ?", "fr", "8 jours ouvrés"),
+    ("45 jours ouvrés après le 12 janvier 2027, ça tombe quand ?", "fr", "Date : mardi 16 mars 2027"),
+    ("quelle date 1 mois après le 31 janvier 2027 ?", "fr", "Date : dimanche 28 février 2027"),
+    ("quel jour de la semaine tombe le 14 juillet 2027 ?", "fr", "Jour : mercredi ; Semaine ISO : 28"),
+    ("What day of the week was 6/6/1944?", "en", "Day: Tuesday"),
+    ("how many days between 2026-03-03 and 2026-06-15?", "en", "Duration: 104 days"),
+    ("what is the date 6 months after March 3, 2026?", "en", "Date: Thursday 3 September 2026"),
 ]
 CALC_VALUES_NO = [  # figures without a sum to do: no calculator card, in English too
     ("We grew revenue to 1,200,000 € this year.", "en"),
     ("Send the 1,500 € invoice to Paul.", "en"),
     ("The loan committee meets on 12 March.", "en"),
+    ("rédige un mail pour la réunion du 14 juillet", "fr"),
+    ("combien de jours entre le 31/02/2026 et le 15/06/2026 ?", "fr"),  # a date that does not exist: no sum
+    ("écris une fonction python qui calcule le nombre de jours entre deux dates", "fr"),
 ]
 
 # ---------------------------------------------------------------- follow-ups, pictures, and realistic phrasings

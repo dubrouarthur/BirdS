@@ -623,6 +623,19 @@ def cards(rng):
         yield "cd13", "fr", f"mensualité d'un prêt de {p} € sur {y} ans à {r} %", None, card("calc")
     for t in ("donne-moi les sources de ta réponse", "montre-moi tes sources", "cite tes sources"):
         yield "cd14", "fr", t, None, card("sources")
+    # sums on dates: the harness counts (datecalc.py), the model only chooses the calculator card (working days
+    # with the bank holidays stay work_calendar's)
+    for t in ("combien de jours entre le 3 mars 2026 et le 15 juin 2026 ?", "dans combien de jours est Noël ?",
+              "quel âge a quelqu'un né le 14/03/1987 ?", "quelle date dans 90 jours ?",
+              "quel jour de la semaine tombe le 14 juillet 2027 ?", "on est quelle semaine ?"):  # fmt: skip
+        yield "cd15", "fr", t, None, card("calc")
+    for t in ("How many days until Christmas?", "what is the date 6 months after March 3, 2026?",
+              "How old is someone born on March 14, 1987?", "What day of the week was 6/6/1944?",
+              "how many days between 2026-03-03 and 2026-06-15?"):  # fmt: skip
+        yield "cde15", "en", t, None, card("calc")
+    # a date in the words without a sum on it: no card
+    for t in ("j'ai rendez-vous le 14 mars 2027", "combien de jours dans une année ?", "quel âge a la tour Eiffel ?"):
+        yield "ng22", "fr", t, None, _lab()
 
 
 # (subject as the user writes it, research): persons (well and lesser known, one typo), companies, events, places,

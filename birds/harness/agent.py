@@ -1438,10 +1438,16 @@ class Agent:
         return ""
 
     @staticmethod
-    def _calc(req: str, lang: str, ctx: Context) -> str:
-        """Exact calculator card in the user's own words (VAT, margin, loan, percent, units): the card goes to
-        ``ctx.widgets``, the results for the model are returned, or ''."""
-        w, facts = calc.facts_for(req, lang)
+    def _calc(req: str, lang: str, ctx: Context, tz: str | None = None) -> str:
+        """Exact calculator card in the user's own words (VAT, margin, loan, percent, units, sums on dates): the
+        card goes to ``ctx.widgets``, the results for the model are returned, or ''. Dates count from the user's
+        own day (their time zone), not the server's."""
+        from datetime import datetime
+
+        from birds.harness import clock
+
+        today = datetime.now(clock.ZoneInfo(clock.valid_zone(tz))).date()
+        w, facts = calc.facts_for(req, lang, today)
         if w:
             ctx.widgets.append(w)
         return facts
@@ -2437,7 +2443,7 @@ class Agent:
             sums = (
                 ""
                 if not cards_on or facts or (kinds is not None and "calc" not in kinds)
-                else self._calc(req, run.lang, ctx)
+                else self._calc(req, run.lang, ctx, tz)
             )
             if not sums and cards_on and not facts and history:
                 # « non, plutôt sur 25 ans » right after a loan calculation: the previous request's inputs with the
@@ -2445,7 +2451,7 @@ class Agent:
                 merged = calc.refine_chain(req, [str(m.get("content") or "") for m in history
                                                  if m.get("role") == "user"], run.lang)  # fmt: skip
                 if merged:
-                    sums = self._calc(merged, run.lang, ctx)
+                    sums = self._calc(merged, run.lang, ctx, tz)
             if cards_on:
                 from birds.harness import modules as small
 

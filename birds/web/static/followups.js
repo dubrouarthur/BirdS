@@ -280,6 +280,29 @@ export function suggestions(answer) {
         L(`En ${other}`, `In ${other}`),
         L(`convertis ${w.amount ?? 1} ${w.from} en ${other}`, `convert ${w.amount ?? 1} ${w.from} to ${other}`),
       );
+    } else if (w.type === "calc" && w.kind === "date") {
+      // a sum on dates: the same dates asked another way (each chip is a question the harness computes itself)
+      const v = Object.fromEntries((w.inputs || []).map((i) => [i.key, i.value]));
+      const say = (iso) => (lang() === "en" ? iso : String(iso || "").split("-").reverse().join("/"));
+      if (w.op === "span" && !w.countdown && !w.business)
+        add(
+          L("En jours ouvrés", "In working days"),
+          L(
+            `combien de jours ouvrés entre le ${say(v.a)} et le ${say(v.b)} ?`,
+            `how many working days between ${say(v.a)} and ${say(v.b)}?`,
+          ),
+        );
+      if (w.op === "span" && w.countdown)
+        add(
+          L("Quel jour de la semaine ?", "Which day of the week?"),
+          L(`quel jour de la semaine tombe le ${say(v.b)} ?`, `what day of the week is ${say(v.b)}?`),
+        );
+      if (w.op === "day")
+        add(
+          L("Dans combien de jours ?", "How many days away?"),
+          L(`combien de jours jusqu'au ${say(v.date)} ?`, `how many days until ${say(v.date)}?`),
+        );
+      add(L("Avec d'autres dates", "With other dates"), L("Refais le calcul avec ", "Redo the calculation with "), "fill");
     } else if (w.type === "calc") {
       if (w.kind === "loan") {
         const v = Object.fromEntries(

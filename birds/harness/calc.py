@@ -15,6 +15,8 @@ import re
 from contextvars import ContextVar
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation, getcontext
 
+from birds.harness import datecalc
+
 getcontext().prec = 40
 
 # ------------------------------------------------------------------ numbers
@@ -263,10 +265,15 @@ def _pct(m: re.Match, key: str = "p") -> Decimal | None:
     return number(m[key]) if m and m[key] else None
 
 
-def detect(text: str, lang: str = "fr") -> dict | None:
+def detect(text: str, lang: str = "fr", today=None) -> dict | None:
     """The calculation asked in the user's own words, with its exact inputs, or None. ``lang`` reads the figures
-    (« 1,200 » is 1200 in English, 1.2 in French)."""
+    (« 1,200 » is 1200 in English, 1.2 in French). A sum on dates (days between two dates, an age, a date in 90
+    days, a weekday, a week number: ``datecalc``) is read first, from ``today`` (the user's day; the server's
+    without one)."""
     t = " ".join(str(text or "").split())
+    got = datecalc.detect(t, lang, today)
+    if got:
+        return got
     if not t or len(t) > 400 or not re.search(r"\d", t):
         return None
     tok = _LANG.set("en" if lang == "en" else "fr")
@@ -407,6 +414,8 @@ def card(got: dict, lang: str = "fr") -> dict:
     lang = "en" if lang == "en" else "fr"
     fr = lang == "fr"
     k = got["kind"]
+    if k == "date":
+        return datecalc.card(got, lang)
     res = compute(got)
     inputs: list[dict] = []
     rows: list[dict] = []
@@ -495,6 +504,8 @@ def card(got: dict, lang: str = "fr") -> dict:
 
 def summary(w: dict, lang: str = "fr") -> str:
     """The results for the model, one line: « Mensualité : 1 159,92 € ; … »."""
+    if w.get("kind") == "date":
+        return datecalc.summary(w, lang)
     parts = [f"{r['label'].rstrip(' =')} : {r['value']}" if lang != "en" else f"{r['label'].rstrip(' =')}: {r['value']}"
              for r in w.get("rows", [])]  # fmt: skip
     return " ; ".join(parts) + "."
@@ -577,10 +588,10 @@ def refine_chain(text: str, asks: list[str], lang: str = "fr", depth: int = 4) -
     return None
 
 
-def facts_for(text: str, lang: str = "fr") -> tuple[dict | None, str]:
-    """(card, facts) for the user's words, or (None, "")."""
+def facts_for(text: str, lang: str = "fr", today=None) -> tuple[dict | None, str]:
+    """(card, facts) for the user's words, or (None, ""). ``today``: the user's day, for the sums on dates."""
     try:
-        got = detect(text, lang)
+        got = detect(text, lang, today)
         if not got:
             return None, ""
         w = card(got, lang)

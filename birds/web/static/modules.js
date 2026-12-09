@@ -1134,6 +1134,222 @@ export function calcCompute(w, v) {
   if (k === "ratio") return { pct: (v.a / v.b) * 100 };
   return {};
 }
+// ------------------------------------------------------------------ sums on dates (same rules as birds/harness/datecalc.py)
+
+const DAY_MS = 86400000;
+const DATE_WORDS = {
+  fr: {
+    days: ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"],
+    months: ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"],
+    unit: { day: ["jour", "jours"], bday: ["jour ouvré", "jours ouvrés"], week: ["semaine", "semaines"], month: ["mois", "mois"], year: ["an", "ans"] },
+    and: " et ",
+    left: "Jours restants",
+    elapsed: "Jours écoulés",
+    duration: "Durée",
+    weeks: "En semaines",
+    monthsIn: "En mois",
+    work: "Jours ouvrés (lun.–ven.)",
+    date: "Date",
+    week: "Semaine ISO",
+    fromToday: "Par rapport à aujourd'hui",
+    age: "Âge",
+    exactly: "Précisément",
+    birthday: "Prochain anniversaire",
+    lived: "Jours vécus",
+    day: "Jour",
+    yearDay: "Jour de l'année",
+  },
+  en: {
+    days: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
+    months: ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"],
+    unit: { day: ["day", "days"], bday: ["working day", "working days"], week: ["week", "weeks"], month: ["month", "months"], year: ["year", "years"] },
+    and: " and ",
+    left: "Days left",
+    elapsed: "Days elapsed",
+    duration: "Duration",
+    weeks: "In weeks",
+    monthsIn: "In months",
+    work: "Working days (Mon–Fri)",
+    date: "Date",
+    week: "ISO week",
+    fromToday: "From today",
+    age: "Age",
+    exactly: "Exactly",
+    birthday: "Next birthday",
+    lived: "Days lived",
+    day: "Day",
+    yearDay: "Day of the year",
+  },
+};
+const utc = (y, m, d) => {
+  const x = new Date(Date.UTC(y, m, d));
+  return x.getUTCFullYear() === y && x.getUTCMonth() === m && x.getUTCDate() === d && y >= 1600 && y <= 2999 ? x : null;
+};
+const isoDate = (s) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || ""));
+  return m ? utc(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null;
+};
+const plusDays = (d, n) => new Date(d.getTime() + n * DAY_MS);
+const daysBetween = (a, b) => Math.round((b - a) / DAY_MS);
+const weekday = (d) => (d.getUTCDay() + 6) % 7; // Monday = 0
+const monthLength = (y, m) => new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+function plusMonths(d, n) {
+  const k = d.getUTCFullYear() * 12 + d.getUTCMonth() + n;
+  const y = Math.floor(k / 12);
+  const m = k - y * 12;
+  return utc(y, m, Math.min(d.getUTCDate(), monthLength(y, m)));
+}
+function plusBusiness(d, n) {
+  const step = n >= 0 ? 1 : -1;
+  let rest = Math.abs(n) % 5;
+  let x = d;
+  while (n && weekday(x) >= 5) x = plusDays(x, -step);
+  x = plusDays(x, Math.floor(Math.abs(n) / 5) * 7 * step);
+  while (rest) {
+    x = plusDays(x, step);
+    if (weekday(x) < 5) rest -= 1;
+  }
+  return x;
+}
+function businessBetween(a, b) {
+  const days = daysBetween(a, b);
+  const weeks = Math.floor(days / 7);
+  let n = weeks * 5;
+  for (let i = 1; i <= days - weeks * 7; i++) if (weekday(plusDays(a, weeks * 7 + i)) < 5) n += 1;
+  return n;
+}
+function ymdBetween(a, b) {
+  const months =
+    (b.getUTCFullYear() - a.getUTCFullYear()) * 12 + b.getUTCMonth() - a.getUTCMonth() - (b.getUTCDate() < a.getUTCDate() ? 1 : 0);
+  return [Math.floor(months / 12), months % 12, daysBetween(plusMonths(a, months), b)];
+}
+function isoWeek(d) {
+  const thursday = plusDays(d, 3 - weekday(d));
+  const jan4 = new Date(Date.UTC(thursday.getUTCFullYear(), 0, 4));
+  return 1 + Math.round(daysBetween(plusDays(jan4, 3 - weekday(jan4)), thursday) / 7);
+}
+
+/** The caption and rows of a date card for the given inputs ({key: "YYYY-MM-DD" | number}), or null when one is
+ * not a date: {caption, rows: [{label, value, main}]}, written as the harness writes them. */
+export function dateRows(w, v) {
+  const lang = w.lang === "en" ? "en" : "fr";
+  const fr = lang === "fr";
+  const W = DATE_WORDS[lang];
+  const today = isoDate(w.today);
+  if (!today) return null;
+  const num = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, fr ? " " : ",");
+  const count = (n, unit) => `${num(n)} ${W.unit[unit][Math.abs(n) <= 1 ? 0 : 1]}`;
+  const join = (parts) => (parts.length === 1 ? parts[0] : parts.slice(0, -1).join(", ") + W.and + parts.at(-1));
+  const short = (d, year = true) =>
+    `${fr && d.getUTCDate() === 1 ? "1er" : d.getUTCDate()} ${W.months[d.getUTCMonth()]}${year ? ` ${d.getUTCFullYear()}` : ""}`;
+  const long = (d) => `${W.days[weekday(d)]} ${short(d)}`;
+  const relative = (d) => {
+    const n = daysBetween(today, d);
+    if (n === 0) return fr ? "aujourd'hui" : "today";
+    if (fr) return n > 0 ? `dans ${count(n, "day")}` : `il y a ${count(-n, "day")}`;
+    return n > 0 ? `in ${count(n, "day")}` : `${count(-n, "day")} ago`;
+  };
+  const weeksText = (days) => {
+    const wk = Math.floor(days / 7);
+    const d = days % 7;
+    return join([...(wk ? [count(wk, "week")] : []), ...(d || !wk ? [count(d, "day")] : [])]);
+  };
+  const ymdText = (a, b) => {
+    const [y, m, d] = ymdBetween(a, b);
+    const parts = [[y, "year"], [m, "month"], [d, "day"]].filter(([n]) => n).map(([n, u]) => count(n, u));
+    return join(parts.length ? parts : [count(0, "day")]);
+  };
+  const weekText = (d) => {
+    const monday = plusDays(d, -weekday(d));
+    const sunday = plusDays(monday, 6);
+    let first = short(monday, monday.getUTCFullYear() !== sunday.getUTCFullYear());
+    if (monday.getUTCMonth() === sunday.getUTCMonth())
+      first = fr && monday.getUTCDate() === 1 ? "1er" : String(monday.getUTCDate());
+    return `${isoWeek(d)} (${fr ? `du ${first} au ${short(sunday)}` : `${first} to ${short(sunday)}`})`;
+  };
+  const yearDayText = (d) => {
+    const n = daysBetween(new Date(Date.UTC(d.getUTCFullYear(), 0, 1)), d) + 1;
+    const total = monthLength(d.getUTCFullYear(), 1) === 29 ? 366 : 365;
+    if (fr) return `${n}${n === 1 ? "er" : "e"} sur ${total}`;
+    const suffix = n % 100 >= 10 && n % 100 <= 20 ? "th" : { 1: "st", 2: "nd", 3: "rd" }[n % 10] || "th";
+    return `${n}${suffix} of ${total}`;
+  };
+  const row = (label, value, main = false) => ({ label, value, main });
+
+  if (w.op === "span") {
+    const b = isoDate(v.b);
+    const a = w.countdown ? today : isoDate(v.a);
+    if (!a || !b) return null;
+    const [lo, hi] = a <= b ? [a, b] : [b, a];
+    const days = daysBetween(lo, hi);
+    const past = w.countdown && b < today;
+    const caption = w.countdown
+      ? (past ? (fr ? "Depuis le " : "Since ") : fr ? "Jusqu'au " : "Until ") + long(b)
+      : fr
+        ? `Du ${long(a)} au ${long(b)}`
+        : `From ${long(a)} to ${long(b)}`;
+    return {
+      caption,
+      rows: [
+        row(w.countdown ? (past ? W.elapsed : W.left) : W.duration, count(days, "day"), !w.business),
+        row(W.weeks, weeksText(days)),
+        row(W.monthsIn, ymdText(lo, hi)),
+        row(W.work, count(businessBetween(lo, hi), "bday"), Boolean(w.business)),
+      ],
+    };
+  }
+  if (w.op === "add") {
+    const start = isoDate(v.start);
+    const n = Number(v.n);
+    if (!start || !Number.isInteger(n) || n <= 0 || n > 100000) return null;
+    const k = w.back ? -n : n;
+    const res =
+      w.unit === "bday"
+        ? n <= 40000
+          ? plusBusiness(start, k)
+          : null
+        : w.unit === "day" || w.unit === "week"
+          ? plusDays(start, k * (w.unit === "week" ? 7 : 1))
+          : plusMonths(start, k * (w.unit === "year" ? 12 : 1));
+    if (!res || !utc(res.getUTCFullYear(), res.getUTCMonth(), res.getUTCDate())) return null;
+    const side = w.back ? (fr ? "avant" : "before") : fr ? "après" : "after";
+    return {
+      caption: `${count(n, w.unit)} ${side} ${fr ? "le " : ""}${long(start)}`,
+      rows: [row(W.date, long(res), true), row(W.week, weekText(res)), row(W.fromToday, relative(res))],
+    };
+  }
+  if (w.op === "age") {
+    const born = isoDate(v.born);
+    if (!born || born > today) return null;
+    let next = null;
+    for (const y of [today.getUTCFullYear(), today.getUTCFullYear() + 1]) {
+      next = utc(y, born.getUTCMonth(), born.getUTCDate()) || utc(y, 2, 1);
+      if (next >= today) break;
+    }
+    return {
+      caption: (fr ? "Naissance le " : "Born ") + long(born),
+      rows: [
+        row(W.age, count(ymdBetween(born, today)[0], "year"), true),
+        row(W.exactly, ymdText(born, today)),
+        row(W.birthday, `${long(next)}, ${relative(next)}`),
+        row(W.lived, count(daysBetween(born, today), "day")),
+      ],
+    };
+  }
+  const d = isoDate(v.date);
+  if (!d) return null;
+  const week = w.main === "week";
+  return {
+    caption: long(d),
+    rows: [
+      row(W.day, W.days[weekday(d)], !week),
+      row(W.week, weekText(d), week),
+      row(W.yearDay, yearDayText(d)),
+      row(W.fromToday, relative(d)),
+    ],
+  };
+}
+
 // result order of each kind, as the server's rows
 const ROWS = {
   unit: ["result"],
@@ -1165,19 +1381,46 @@ function renderCalc(w) {
       text: r.value,
     }),
   );
+  const dates = w.kind === "date";
   const fields = inputs.map((inp) =>
-    h("input", {
-      class: "calc-in num",
-      type: "number",
-      step: "any",
-      inputmode: "decimal",
-      value: inp.value,
-      "aria-label": inp.label,
-      "data-key": inp.key,
-    }),
+    inp.type === "date"
+      ? h("input", {
+          class: "calc-in calc-date num",
+          type: "date",
+          min: "1600-01-01",
+          max: "2999-12-31",
+          value: inp.value,
+          "aria-label": inp.label,
+          "data-key": inp.key,
+        })
+      : h("input", {
+          class: "calc-in num",
+          type: "number",
+          step: dates ? "1" : "any",
+          ...(dates ? { min: "1" } : {}),
+          inputmode: dates ? "numeric" : "decimal",
+          value: inp.value,
+          "aria-label": inp.label,
+          "data-key": inp.key,
+        }),
   );
   const live = h("span", { class: "sr-only", "aria-live": "polite" });
+  const labels = rows.map((r) => h("dt", { text: r.label }));
+  const caption = w.caption ? h("p", { class: "calc-caption", text: w.caption }) : null;
   const recompute = () => {
+    if (dates) {
+      // a sum on dates: the rows are written again whole (a countdown becomes time elapsed, a weekday changes)
+      const got = dateRows(w, Object.fromEntries(fields.map((f, i) => [inputs[i].key, f.value])));
+      rows.forEach((_, i) => {
+        outs[i].textContent = got?.rows[i]?.value ?? "—";
+        if (got?.rows[i]) labels[i].textContent = got.rows[i].label;
+      });
+      if (caption && got) caption.textContent = got.caption;
+      live.textContent = got
+        ? [got.caption, ...got.rows.map((r) => `${r.label} ${r.value}`)].join(", ")
+        : "";
+      return;
+    }
     const v = {};
     for (const [i, f] of fields.entries())
       v[inputs[i].key] = Number(String(f.value).replace(",", "."));
@@ -1202,9 +1445,10 @@ function renderCalc(w) {
   };
   for (const f of fields) f.addEventListener("input", recompute);
   return card(
-    "mod-calc",
+    dates ? "mod-calc is-dates" : "mod-calc",
     w.title || t("mod.calc.title"),
-    "tool",
+    dates ? "calendar" : "tool",
+    caption,
     inputs.length
       ? h(
           "div",
@@ -1231,7 +1475,7 @@ function renderCalc(w) {
         h(
           "div",
           { class: `calc-row${r.main ? " is-main" : ""}` },
-          h("dt", { text: r.label }),
+          labels[i],
           h("dd", null, outs[i]),
         ),
       ),
@@ -1253,7 +1497,10 @@ function renderCalc(w) {
         t("mod.calc.copy"),
         () =>
           copyText(
-            rows.map((r, i) => `${r.label} ${outs[i].textContent}`).join("\n"),
+            [
+              ...(caption ? [caption.textContent] : []),
+              ...rows.map((_, i) => `${labels[i].textContent} ${outs[i].textContent}`),
+            ].join("\n"),
             t("mod.copied"),
           ),
         { "data-act": "calc-copy" },
