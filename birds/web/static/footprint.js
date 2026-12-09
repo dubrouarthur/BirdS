@@ -539,7 +539,9 @@ function versusPanel(sum, refs) {
   const main = F.versus(sum, refs[0]);
   const ratio = main.ratio;
   const saved =
-    main.savedLow >= 0
+    main.savedLow >= 0 && wh(main.savedLow) === wh(main.savedHigh)
+      ? t("footprint.vs.saved.one", { saved: wh(main.saved) }) // no range to show: never « de 3,83 Wh à 3,83 Wh »
+      : main.savedLow >= 0
       ? t("footprint.vs.saved", {
           saved: wh(main.saved),
           low: wh(main.savedLow),

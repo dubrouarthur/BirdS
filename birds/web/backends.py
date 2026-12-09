@@ -1661,10 +1661,10 @@ class _DemoRun:
         self.ctx.emit({"type": "status", "state": "ready"})
         self.finish(
             self.t(
-                "Le modèle est réveillé. (Scénario de démonstration : sur un vrai endpoint mis en veille, "
-                "cette attente dure de quelques dizaines de secondes à quelques minutes.)",
-                "The model is awake. (Demo scenario: on a real endpoint scaled to zero, this wait lasts from "
-                "tens of seconds to a few minutes.)",
+                "Le modèle est réveillé. (Scénario de démonstration : sur un vrai serveur du modèle mis en "
+                "veille, cette attente dure de quelques dizaines de secondes à quelques minutes.)",
+                "The model is awake. (Demo scenario: on a real model server scaled to zero, this wait lasts "
+                "from tens of seconds to a few minutes.)",
             )
         )
 

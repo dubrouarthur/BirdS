@@ -708,7 +708,8 @@ html[data-first] .side-search, html[data-first] #btn-new {
   inline-size: 100%;
   max-inline-size: calc(var(--col) + 2 * var(--gutter));
   margin-inline: auto;
-  padding-inline: var(--gutter);
+  /* a landscape phone: the text clears the notch side, like the header above it */
+  padding-inline: max(var(--gutter), var(--safe-l)) max(var(--gutter), var(--safe-r));
 }
 .view {
   padding-block: 28px 24px;
@@ -1195,7 +1196,9 @@ dialog::backdrop {
       justify-content: flex-start;
     }
   .composer-count {
-      flex: 1;
+      order: -1;
+      flex: 0 0 100%;
+      padding-inline: 10px;
     }
   .btn-send, .btn-stop {
       margin-inline-start: auto;
@@ -2475,6 +2478,40 @@ html.acct-walled #empty .empty-title {
       flex: 0 1 calc(100% - 28px);
       min-inline-size: 0;
       text-align: start;
+    }
+}
+body:has(#model-status:not([hidden])) .local-strip {
+  display: none;
+}
+@media (max-width: 520px) {
+  .local-strip:not(.is-on) {
+      margin-block: 4px 6px;
+    }
+  .local-strip:not(.is-on) > .icon {
+      display: none;
+    }
+  .local-strip:not(.is-on) .ls-text {
+      position: absolute;
+      inline-size: 1px;
+      block-size: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+}
+@media (min-width: 900px) {
+  #demo-note {
+      display: none;
+    }
+}
+@media (pointer: coarse) {
+  #btn-jump {
+      inline-size: 44px;
+      min-block-size: 44px;
+    }
+  .dock-legal a {
+      min-block-size: 44px;
+      padding-inline: 6px;
     }
 }
 @media (max-width: 640px) {

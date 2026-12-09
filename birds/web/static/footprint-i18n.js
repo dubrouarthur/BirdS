@@ -77,6 +77,7 @@ export const FOOTPRINT_STRINGS = {
     "footprint.vs.bird": "Bird, pour ces {n} réponse(s)",
     "footprint.vs.saved":
       "Énergie économisée : ≈ {saved}, de {low} à {high} selon la charge du serveur.",
+    "footprint.vs.saved.one": "Énergie économisée : ≈ {saved}.",
     "footprint.vs.saved.maybe":
       "Énergie économisée : ≈ {saved}. Dans le pire cas de la fourchette (une requête seule sur la carte), Bird dépasserait la référence de {over}.",
     "footprint.vs.times": "≈ {x} fois moins, en estimation centrale",
@@ -225,6 +226,7 @@ export const FOOTPRINT_STRINGS = {
     "footprint.vs.bird": "Bird, for these {n} answer(s)",
     "footprint.vs.saved":
       "Energy saved: ≈ {saved}, {low} to {high} depending on server load.",
+    "footprint.vs.saved.one": "Energy saved: ≈ {saved}.",
     "footprint.vs.saved.maybe":
       "Energy saved: ≈ {saved}. At the worst end of the range (one request alone on the card), Bird would exceed the reference by {over}.",
     "footprint.vs.times": "≈ {x} times less, central estimate",

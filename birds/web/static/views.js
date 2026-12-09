@@ -732,6 +732,7 @@ export function renderFootprint() {
       type: "button",
       role: "radio",
       "aria-checked": String(eff === value),
+      tabindex: eff === value ? "0" : "-1", // one tab stop for the group; the arrows move inside it (radiogroup)
       "data-scope": value,
       disabled: value === "conv" && !hasConv,
       title: value === "conv" && !hasConv ? t("fp.scope.conv.none") : undefined,
@@ -740,7 +741,18 @@ export function renderFootprint() {
     });
   const head = h(
     "div",
-    { class: "segs", role: "radiogroup", "aria-label": t("fp.scope") },
+    {
+      class: "segs",
+      role: "radiogroup",
+      "aria-label": t("fp.scope"),
+      onkeydown: (e) => {
+        if (!["ArrowRight", "ArrowLeft", "ArrowDown", "ArrowUp"].includes(e.key) || !hasConv) return;
+        e.preventDefault();
+        scope = eff === "conv" ? "all" : "conv";
+        renderFootprint();
+        document.querySelector(`#view-footprint .segs [data-scope="${scope}"]`)?.focus();
+      },
+    },
     seg("conv", t("fp.scope.conv")),
     seg("all", t("fp.scope.all")),
   );
@@ -1407,6 +1419,8 @@ export function renderSettings() {
       }),
       // keyboard shortcuts live here and behind « ? » (KEY-01): not in the sidebar, never on a touch screen
       h("p", { class: "keys-entry" }, button("btn-quiet btn-small", "keyboard", t("nav.shortcuts"), () => openShortcuts())),
+      // « À propos » opens Bird's site when there is one: the presentation of the first visit stays reachable here
+      h("p", { class: "intro-entry" }, button("btn-quiet btn-small", "info", t("about.intro"), () => openWelcome(), { "data-act": "intro" })),
     ),
   );
 }
