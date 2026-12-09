@@ -2751,6 +2751,13 @@ class Agent:
         reasonings: list[str] = []
         gpu = meter.GpuMeter(enabled=cfg.measure_gpu or getattr(self.llm, "local", False))
         pre_notes: list[list[str]] = []  # argument repairs made before validation, one list per queued call
+        if resume is None and turnchecks.native_first(
+                prefill.tool if prefill is not None else "", bool(ctx.widgets),
+                bool(plan.active and plan.decision.get("office")), chartable, ctx.request):  # fmt: skip
+            # Bird's computer is for what no other tool does (owner's rule, 09/12/2026): a turn a module, a card,
+            # a chart or an office file answers does not get run_python or a file job on top, unless the person's
+            # own words ask for Python
+            withdrawn |= {"run_python", "file_job"}
         self._plan_event(tplan, run, ctx, "", offered_names=self._offered(withdrawn))
 
         while True:
