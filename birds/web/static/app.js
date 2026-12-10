@@ -3158,6 +3158,9 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
       }
       break;
     }
+    case "step_pending": // a tool call being written: its tool and size, until its step (turns.js applyStepPending)
+      if (!T || !T.applyStepPending(turn, event)) return;
+      break;
     case "step_output": {
       // what a program prints on Bird's remote computer while it runs: written in its console in place (terminal.js
       // feedLive keeps the end of it on the step); the run's card replaces it when the program ends

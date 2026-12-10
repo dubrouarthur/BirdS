@@ -50,12 +50,28 @@ Une génération écrit plus d'appels que `max_calls_per_step` (lecture de fichi
 | 4B, plafond 3 | 5 | 3 | **2** | **0** |
 
 Chaque appel en trop figure dans l'historique de l'assistant et reçoit un résultat d'outil court et neutre, dans la
-langue de la conversation : « Non exécuté : limite de N appels par étape. Rappelle read_file à l'étape suivante si tu
-en as encore besoin ; ne donne aucun résultat pour cet appel d'ici là. » (EN : « Not run: limit of N calls per step…
-»). Même forme que les autres résultats d'outil, aucun rôle nouveau. La frise n'affiche rien pour eux.
+langue de la conversation : « Pas encore exécuté, limite de N appels par étape. Rappelle read_file avec les mêmes
+arguments à ta prochaine étape, puis sers-toi de son résultat ; d'ici là, ne donne aucun résultat pour cet appel. »
+(EN : « Not run yet, limit of N calls per step. Call read_file again with the same arguments in your next step… »).
+Même forme que les autres résultats d'outil, aucun rôle nouveau. La frise n'affiche rien pour eux.
 
-Mesure en direct (35B Fast, 8 demandes à entités multiples) : **non faite**, les variables `BIRD_MODEL_35B_FAST_*` ne
-sont pas définies dans cette session. Aucun endpoint n'a été démarré ni modifié.
+### En direct, Bird 35B Fast (plafond 6), 8 demandes, une à la fois
+
+`scripts/overcap_live.py` : chaque demande veut le montant de 7 à 10 petits fichiers de l'espace de travail (FR/EN,
+aucun réseau sauf le modèle). Le modèle écrit tous les appels dans une seule génération (8/8 demandes au-delà du
+plafond). Avant = le code de base (`dce5a44`, appels en trop supprimés sans rien dire), même script.
+
+| Variante | Montants justes | Montants inventés | Fichiers jamais lus | Temps total |
+|---|---|---|---|---|
+| Avant (silence) | 68/68 | 0 | 0 | 34,9 s |
+| 1re formulation (« rappelle-le si tu en as encore besoin ») | 66/68 | 0 | 2 | 47,5 s |
+| **Formulation livrée** (« rappelle-le avec les mêmes arguments à ta prochaine étape ») | **68/68** | **0** | **0** | 40,1 s |
+
+Lecture : sur ce jeu, Fast ne remplissait déjà pas les trous (il relançait les appels sans résultat). La première
+formulation l'a fait s'arrêter à 7 fichiers sur 7 demandés (« il me reste note7.txt à lire ») : 2 montants perdus.
+La formulation livrée revient à 68/68, sans invention, et l'historique n'a plus d'appel sans résultat (format du
+modèle respecté). Écart de temps : bruit du routeur sur un cas (9 s contre 4,5 s), les autres cas sont à ±1 s.
+Le 4B (plafond 3) est en pause : seul le scénario scripté le couvre.
 
 ## A3. « Bird prépare le document… · 1 240 caractères écrits »
 
@@ -82,13 +98,21 @@ Cible < 1 s : atteinte sur 6/6 (moyenne 3,29 s → 0,04 s). Fuites de balisage o
 `test_the_page_gets_step_pending_before_the_step_and_never_markup`).
 
 Branchement côté page : la logique et le rendu sont dans `turns.js` (`applyStepPending`, `pendingNow`, `pendingText`,
-la ligne d'activité, annonce polie une fois par appel via la région `aria-live="polite"`). Le lot n'avait pas le
-droit de toucher `app.js` : la ligne qui transmet l'événement à `turns.js` (`case "step_pending"` dans
-`handleEvent`, 3 lignes) reste à poser ; tant qu'elle manque, l'événement est ignoré sans effet. Les captures
-(clair/sombre, 360 px/bureau, FR/EN) ont été prises avec ces 3 lignes appliquées sur une copie locale.
+la ligne d'activité, annonce polie une fois par appel via la région `aria-live="polite"`) ; `app.js` transmet
+l'événement (`case "step_pending"` dans `handleEvent`, 3 lignes). Captures reprises sur le code livré (clair/sombre,
+360 px/bureau, FR/EN, 8/8) : la ligne nomme le document, aucun balisage ni argument, annonce polie, pas de défilement
+horizontal, ligne retirée à la fin du tour, aucune erreur de page, aucune requête vers un tiers.
 
 ## Contrôles
 
 - Banc des déclenchements : 36 397/36 397, aucune régression.
 - `ruff check birds tests scripts` : propre.
 - Tests ciblés Python et `node --test tests/js/*.mjs` : voir le rapport du lot.
+
+## Coordination avec l'échelle de répétition du Runner
+
+La branche `wf_7084cd80-271-4` (`birds/harness/repeats.py`, 35B seulement) décide de ce qui arrive à un `run_python`
+ou `run_command` **identique écrit plusieurs fois de suite** (rappel à 3, choix à 5, non exécuté à 8, arrêt à 12).
+Ce lot décide si un appel **est** une répétition (clé `repair.canonical`, `Agent._mark`, refus appel par appel, appels
+au-delà du plafond). Pas de logique en double : à la fusion des deux, la garde devient
+`again = [k in seen and k not in reps.exempt(keys) for k in keys]` ; le reste s'additionne.

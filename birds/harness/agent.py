@@ -67,10 +67,10 @@ SAME_CALL = ("Error: {name} was already called with these exact arguments and it
 # calls written past cfg.max_calls_per_step: never run, never silent (the model must not describe a result it did not
 # get); the same short shape as any tool result, in the conversation's language
 OVER_CAP = {
-    "fr": "Non exécuté : limite de {n} appels par étape. Rappelle {name} à l'étape suivante si tu en as encore besoin ;"
-          " ne donne aucun résultat pour cet appel d'ici là.",
-    "en": "Not run: limit of {n} calls per step. Call {name} again in the next step if you still need it; give no "
-          "result for this call until then.",
+    "fr": "Pas encore exécuté, limite de {n} appels par étape. Rappelle {name} avec les mêmes arguments à ta prochaine"
+          " étape, puis sers-toi de son résultat ; d'ici là, ne donne aucun résultat pour cet appel.",
+    "en": "Not run yet, limit of {n} calls per step. Call {name} again with the same arguments in your next step, then"
+          " use its result; until then, give no result for this call.",
 }  # fmt: skip
 NO_FILE = {
     "fr": "Le fichier n'est pas encore créé : « Créer le fichier » le génère maintenant.",
