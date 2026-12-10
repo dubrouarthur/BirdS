@@ -63,6 +63,10 @@ class Autonomy:
     # seconds one run or command may take on the runner (0: Config.python_wall_s, 10 s): a build, an install or a
     # test suite takes longer than a calculation (docs/RUNNER.md « Limites mesurées »)
     runner_wall_s: float = 0.0
+    # run_python keeps Python state between calls (birds/harness/pystate.py); BIRD_PY_STATE=0|1 overrides
+    py_state: bool = False
+    # the 35B's run_python description, « compute, don't guess » (birds/harness/pytool.py); BIRD_PY_PROMPT=0|1 overrides
+    py_prompt: bool = False
     # Mode Réflexion: the reasoning budget per level is the level's think_chars x this (reflexion.LEVELS)
     think_scale: float = 1.0
     # the code canvas (docs/CANVAS.md § 20): the answer budget of a new page and of a page rewritten, and whether the
@@ -90,6 +94,8 @@ LOOSE = Autonomy(
     runner_err_chars=6000,
     runner_files=16,
     runner_wall_s=60.0,
+    py_state=True,
+    py_prompt=True,
     think_scale=2.0,
     # a whole interactive page (a three.js game, a WebGL simulation): 600-1200 lines, ~12 tokens a line
     code_tokens=16384,

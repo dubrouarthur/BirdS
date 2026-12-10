@@ -1471,6 +1471,10 @@ class Agent:
         self.audit = guard.Audit(config.workspace / config.audit_file if config.audit_file else None)
         # the 8 trained tools first, in their trained order; make_chart (EXTRA_TOOLS) last, when it is offered at all
         self.tools = [t for t in PRODUCT_TOOLS if t["function"]["name"] in self._allowed()]
+        # Bird 35B: run_python's own description (« compute, don't guess »), same name, place and parameters
+        from birds.harness import pytool
+
+        self.tools = pytool.tools_for(self.cfg, self.tools)
         self.tools += [t.schema for t in self.extras.values()]
         params = inspect.signature(llm.generate).parameters
         self._llm_kwargs = any(p.kind is p.VAR_KEYWORD for p in params.values()) or "on_token" in params

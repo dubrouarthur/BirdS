@@ -60,6 +60,8 @@ class Config:
     runner_err_chars: int = 1500  # its stderr after a failure
     runner_files: int = 8  # files sent to one run, and files of one run brought back
     runner_wall_s: float = 0.0  # seconds a run may take on Bird Runner (0: python_wall_s); the model's profile
+    py_state: bool = False  # run_python keeps Python state between calls, birds/harness/pystate.py
+    py_prompt: bool = False  # the 35B's run_python description, birds/harness/pytool.py
     max_side_effects: int = 5  # draft_email / make_* / run_python calls per run
     # commands of the console (run_command) that do not count against max_side_effects: working there is a chain of
     # small steps (look, act, check); past this number each command counts like any other action
