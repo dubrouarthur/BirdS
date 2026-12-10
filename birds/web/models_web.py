@@ -250,6 +250,7 @@ def build_extra(s, harness_config, fetch_client) -> dict:
         llm = CompletionsClient(epnt.base_url, epnt.model, epnt.api_key, timeout=s.max_seconds)
         llm.model_spec = m  # its thinking kwargs on the chat route, its sampling for the answers (models.sampling_of)
         llm.route = epnt.route  # raw | chat | auto (models.ModelSpec.route, BIRD_MODEL_35B_ROUTE)
+        llm.served_context = epnt.context  # what the deployment says it serves (read by codearms.think_room only)
         llm = answer_cache.wrap(llm, s)
         cfg = {**harness_config(s), **m.config()}
         # the Consommation panel: this model's own figures, or none (« estimation à venir »), never the 4B's

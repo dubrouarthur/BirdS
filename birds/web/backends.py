@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any, Protocol
 from urllib.parse import urlsplit
 
-from birds.harness import brandguard, guard, models
+from birds.harness import brandguard, codearms, guard, models
 from birds.harness.llm import Cancelled, accepts  # Cancelled: the client went away or pressed stop
 from birds.web.tidy import code_checks, tidy
 
@@ -3691,6 +3691,7 @@ def prepare_turn(
     redo_words: int | None = None,
     search_ok: bool = True,
     facts_for=None,
+    keep_reasoning: int = 0,
 ):
     """Pure (``facts_for`` aside: birds.harness.compaction.facts_for, the model's facts of the turns the window
     drops, cached per block): (system, kept history, user_sent, stats) for one request. user_sent is EXACTLY the text the model gets
@@ -3732,7 +3733,9 @@ def prepare_turn(
     prefs = personal_mod.block(personal, conv)
     prefs_tokens = est_tokens(prefs) if prefs else 0
     budget = max(history_tokens // 2, history_tokens - prefs_tokens)  # never more than half the history for them
-    kept, summary, stats = window(history, budget, lang=conv, msg_cap_tokens=msg_cap_tokens, facts_for=facts_for)
+    # ``keep_reasoning``: the « keepthink » arm of the 35B's code turns (birds/harness/codearms.py), 0 otherwise
+    kept, summary, stats = window(history, budget, lang=conv, msg_cap_tokens=msg_cap_tokens, facts_for=facts_for,
+                                  keep_reasoning=keep_reasoning)  # fmt: skip
     stats["personal_tokens_est"] = prefs_tokens
     stats["personal_applied"] = personal_mod.applied(personal, conv) if prefs else None
     told = "\n".join(str(m.get("content") or "") for m in kept if m.get("role") == "user")
@@ -3740,7 +3743,9 @@ def prepare_turn(
     if gone:
         user += "\n\n" + "\n".join(f"[{_EARLIER_NOTE[rl]} : {n}]" for n in gone)
     user_sent = guard.defang(user)
-    kept = [{**m, "content": guard.defang(m["content"])} for m in kept]
+    kept = [{**m, "content": guard.defang(m["content"]),
+             **({"reasoning_content": guard.defang(m["reasoning_content"])} if m.get("reasoning_content") else {})}
+            for m in kept]  # fmt: skip
     system = DEFAULT_SYSTEM[conv] + ("\n\n" + prefs if prefs else "") + ("\n\n" + summary if summary else "")
     again = redo_mod.note(redo, conv, redo_words, search=search_ok)
     if again:
@@ -4228,6 +4233,7 @@ class HarnessBackend:
                     redo_words=getattr(request, "redo_words", None),
                     search_ok=self.search is not None and "web_search" in cfg.allowed_tools,
                     facts_for=facts_for,
+                    keep_reasoning=codearms.KEEP_TOKENS if codearms.on("keepthink") and codearms.free_model(agent.llm) else 0,
                 )
                 if facts_for is not None and facts_for.log:
                     hist_stats["compaction"] = [{k: v for k, v in g.items() if k != "usage"} for g in facts_for.log[-4:]]

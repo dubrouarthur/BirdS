@@ -159,6 +159,17 @@ class Message(BaseModel):
     # the diagram that answer showed ({code, title, kind, version, history}: birds/harness/diagram.previous_diagram
     # reads the code again), sent back so « ajoute une étape » makes its next version; data for the harness only
     diagram: dict | None = None
+    # the reasoning of an answer that wrote a code page (app.js apiMessages: the last two): sent back to the model
+    # only under the measured « keepthink » arm (birds/harness/codearms.py), within the history budget
+    reasoning: str | None = None
+
+    @field_validator("reasoning", mode="before")
+    @classmethod
+    def _reasoning_tail(cls, value):
+        """At most its last KEEP_MSG_CHARS characters (its end holds the plan); anything else is dropped."""
+        from birds.harness.codearms import KEEP_MSG_CHARS
+
+        return value[-KEEP_MSG_CHARS:] if isinstance(value, str) and value.strip() else None
 
     @field_validator("diagram", mode="before")
     @classmethod

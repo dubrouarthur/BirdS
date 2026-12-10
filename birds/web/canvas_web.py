@@ -1244,6 +1244,10 @@ def pick_kit(agent, words: str, lang: str, ctx=None) -> dict | None:
         # défaut, il faut laisser le modèle coder »): no template, no kit.css, no snippets; the pictures, the
         # subject's research and the data sources Bird chose stay
         out.update(template=codekit.NONE, patterns=[], free=True, open=True)
+        from birds.harness import codearms
+
+        if codearms.on("lean") and codearms.free_model(agent.llm):
+            out["lean"] = True  # the « lean » arm: the kit's reference and the repeated libraries left out
     _LOG.info(json.dumps({"event": "codekit", **out, **{k: picked.meta.get(k) for k in
                                                        ("seconds", "fallback") if k in picked.meta}}))  # fmt: skip
     return out

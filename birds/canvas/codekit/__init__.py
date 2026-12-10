@@ -576,6 +576,16 @@ _FREE_KIT = {
           "GUI from \"lil-gui\"); no other online library. Write the whole program, playable or usable at once: "
           "keyboard, mouse and touch controls, visible settings, resizing, 360 px as well as a large screen.",
 }  # fmt: skip
+_FREE_LEAN = {
+    "fr": "[Création libre] Tu écris la page entière à ta façon (structure, design, technique). Extensions three.js "
+          "fournies : OrbitControls, PointerLockControls, EffectComposer, UnrealBloomPass, ImprovedNoise, "
+          "SimplexNoise, RoundedBoxGeometry, Sky, GPUComputationRenderer, Line2… ; lil-gui : import GUI from "
+          "\"lil-gui\". Écris le programme en entier, jouable ou utilisable tout de suite.",
+    "en": "[Free creation] You write the whole page your own way (structure, design, technique). three.js addons "
+          "served: OrbitControls, PointerLockControls, EffectComposer, UnrealBloomPass, ImprovedNoise, SimplexNoise, "
+          "RoundedBoxGeometry, Sky, GPUComputationRenderer, Line2…; lil-gui: import GUI from \"lil-gui\". Write the "
+          "whole program, playable or usable at once.",
+}  # fmt: skip
 _FREE_RULES = {
     "fr": "Règles : de vrais contenus (jamais de texte d'exemple) ; jamais d'adresse en ligne (image, police, script, "
           "API) : l'aperçu n'a pas de réseau, dessine ou génère ce dont la page a besoin ; une donnée réelle citée avec "
@@ -593,6 +603,11 @@ def context(picked: Picked | dict | None, lang: str = "fr") -> str:
     c = picked.as_dict() if isinstance(picked, Picked) else dict(picked)
     lg = "en" if lang == "en" else "fr"
     free = is_free(c)
+    if free and c.get("lean"):
+        # the « lean » arm of the 35B's code turns (birds/harness/codearms.py): the code environment is already in
+        # its system message (models.CODE_ENV); the kit's reference (written for the kit) is left out
+        return "\n\n".join([_FREE_LEAN[lg], *[_api_entry(n, lg) for n in c.get("apis") or [] if n in APIS],
+                              _FREE_RULES[lg]])  # fmt: skip
     parts = [_FREE_KIT[lg] if free else _KIT[lg]]
     t = c.get("template")
     if t in BY_NAME:
