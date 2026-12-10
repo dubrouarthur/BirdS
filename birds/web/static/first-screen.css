@@ -2674,51 +2674,6 @@ html:has(#welcome[open]) .empty > :is(.fi-mark, .empty-title, .empty-promise) {
   margin: 0;
   border-style: dashed;
 }
-@media (min-width: 641px) {
-  .home-below[data-first] #starters {
-      display: grid;
-      grid-template-columns: repeat(5, minmax(0, 1fr));
-      gap: 10px;
-    }
-  .home-below[data-first] #starters .starter {
-      display: grid;
-      grid-template-rows: 64px auto;
-      justify-items: center;
-      gap: 8px;
-      inline-size: 100%;
-      block-size: 100%;
-      padding: 8px 8px 10px;
-      border-radius: var(--radius);
-      white-space: normal;
-      text-align: center;
-    }
-  .home-below[data-first] #starters .starter-text {
-      justify-self: stretch;
-      text-align: center;
-    }
-  .home-below[data-first] #starters .starter-thumb {
-      display: block;
-      grid-row: 1;
-      inline-size: auto;
-      block-size: 64px;
-      justify-self: center;
-      align-self: center;
-    }
-  .home-below[data-first] #starters .starter.is-featured .starter-icon {
-      display: none;
-    }
-  .home-below[data-first] #starters .starter:not(.is-featured) .starter-icon {
-      grid-row: 1;
-      inline-size: 100%;
-      block-size: 64px;
-      border-radius: var(--radius-s);
-      background: var(--surface-2);
-    }
-  .home-below[data-first] #starters .starter:not(.is-featured) .starter-icon .icon {
-      inline-size: 24px;
-      block-size: 24px;
-    }
-}
 @media (max-width: 640px) {
   #starters {
       display: grid;
@@ -2765,6 +2720,21 @@ html:has(#welcome[open]) .empty > :is(.fi-mark, .empty-title, .empty-promise) {
 }
 .main.is-home .slash {
   max-block-size: min(60vh, calc(6 * 44px + 48px));
+}
+.slash:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.slash > #slash-list {
+  flex: 0 1 auto;
+  min-block-size: 0;
+}
+.slash > :not(#slash-list) {
+  flex: none;
+}
+.main.is-home .slash:has(> [role="group"]) {
+  max-block-size: min(72vh, calc(6 * 44px + 220px));
 }
 .photo-ic-plus, .plus-opt {
   display: none;
