@@ -1,7 +1,7 @@
 """The hosted models switched on by the owner (birds/web/model_switch.py, /admin « Modèles », docs/MODELS.md
 « Activer les modèles »): a model switched off is never chosen, never probed, never a fallback, listed « En réserve »;
 every model off: health says so, a turn is refused with ``models_disabled``; the choice lives in Bird's database
-(0015_models_enabled.sql) so every serverless instance follows it, else BIRD_MODELS_ENABLED."""
+(0016_models_enabled.sql) so every serverless instance follows it, else BIRD_MODELS_ENABLED."""
 
 from __future__ import annotations
 
@@ -325,7 +325,7 @@ def test_console_without_a_database_keeps_the_choice_in_this_process():
 
 
 def test_the_migration_keeps_the_setting_private():
-    sql = (ROOT / "deploy/supabase/migrations/0015_models_enabled.sql").read_text(encoding="utf-8")
+    sql = (ROOT / "deploy/supabase/migrations/0016_models_enabled.sql").read_text(encoding="utf-8")
     assert "alter table bird.app_settings enable row level security" in sql
     assert "revoke all on bird.app_settings from public, anon, authenticated" in sql
     assert "create policy" not in sql.lower()

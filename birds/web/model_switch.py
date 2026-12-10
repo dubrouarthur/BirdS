@@ -4,7 +4,7 @@
 
 Where the choice lives, so that every serverless instance follows it:
 
-- **Bird's database** (``public.bird_models_enabled``, deploy/supabase/migrations/0015_models_enabled.sql, the
+- **Bird's database** (``public.bird_models_enabled``, deploy/supabase/migrations/0016_models_enabled.sql, the
   server's secret key): written by the console, read by each instance at most every ``TTL_S`` seconds. A read that
   fails keeps the last value seen (never a sudden « all on » that would wake a paused machine);
 - else ``BIRD_MODELS_ENABLED`` (a comma list of registry keys, ``none`` for none), and the console's choice is kept in

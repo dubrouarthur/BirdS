@@ -51,7 +51,7 @@ class FakeSupabase:
         self.outbound: dict[tuple[str, str, str], list] = {}  # (day, kind, name) -> [calls, errors, ms buckets]
         self.outbound_available = True
         self.down = False  # every call fails like an unreachable service
-        # the hosted models switched on (0015_models_enabled.sql): None until the console chose
+        # the hosted models switched on (0016_models_enabled.sql): None until the console chose
         self.models_enabled: list[str] | None = None
         self.model_reads = 0
         # sign-in with Google / Microsoft (birds/web/sso.py): the codes Supabase hands back to redirect_to
@@ -243,7 +243,7 @@ class FakeSupabase:
             rows = [{"kind": k, "name": nm, "calls": c, "errors": e, "ms": ms} for (k, nm), (c, e, ms) in agg.items()]
             return httpx.Response(200, json={"available": True, "rows": rows,
                                              "daily": [{"day": d, "calls": c} for d, c in sorted(daily.items())]})
-        if name == "bird_models_enabled":  # 0015_models_enabled.sql
+        if name == "bird_models_enabled":  # 0016_models_enabled.sql
             self.model_reads += a.get("op") == "get"
             if a.get("op") == "set":
                 keys = a.get("keys")

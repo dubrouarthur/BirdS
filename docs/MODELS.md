@@ -177,7 +177,7 @@ les modèles à activer pour que je puisse les gérer » (Bird disait encore dé
   zone de saisie reste visible, l'envoi attend (« Bird est en bêta, de retour très vite »). Ouverte d'elle-même une
   fois par page, après la fenêtre d'accueil d'une première visite ; « En savoir plus » la rouvre.
 - **Où vit le choix** : la base de Bird, `public.bird_models_enabled(op, keys)` sur `bird.app_settings`
-  (`deploy/supabase/migrations/0015_models_enabled.sql` : RLS, rien pour `anon` / `authenticated`, fonction
+  (`deploy/supabase/migrations/0016_models_enabled.sql` : RLS, rien pour `anon` / `authenticated`, fonction
   `security definer` exécutable par `service_role` seulement). Chaque instance relit au plus toutes les 30 s ; une
   lecture qui échoue garde la dernière valeur vue (jamais « tout allumé » par surprise). Sans base :
   `BIRD_MODELS_ENABLED` (liste séparée par des virgules, `none` pour aucun), et le choix de la console ne vaut que
