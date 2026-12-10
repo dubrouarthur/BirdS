@@ -729,7 +729,12 @@ def test_static_payload_budget():
     fonts = STATIC_DIR / "fonts"
     vendor = STATIC_DIR / "vendor"
     brand_type = STATIC_DIR / "type"
-    total = sum(p.stat().st_size for p in files if not {fonts, vendor, brand_type} & set(p.parents))
+    media = STATIC_DIR / "media"
+    total = sum(p.stat().st_size for p in files if not {fonts, vendor, brand_type, media} & set(p.parents))
+    # the brand film of the « Bird est en bêta » dialog (static/media: bird-beta.mp4 960x540 H.264 without sound,
+    # 2225023 bytes, and its poster, 31833 bytes): fetched only when that dialog opens (every model switched off in
+    # the console, preload="none"), never with the chat: its own budget, outside the page's
+    assert sum(p.stat().st_size for p in media.iterdir()) < 2_300_000
     # the brand type (DM Sans + Plus Jakarta Sans, latin + latin-ext variable woff2, unicode-range: a page in French
     # loads two files), cached for a year: its own budget
     assert sum(p.stat().st_size for p in brand_type.iterdir()) < 160_000
@@ -1053,6 +1058,10 @@ def test_static_payload_budget():
     # loaded after the first screen, like the projects; the wiring in app.js, turns.js, answers.js, widgets.js; +86 kB):
     # measured 4642877, ceiling 4644000
     # merged with the knowledge bases (10/12/2026, +129 kB): ceiling 4925000
+    # the models switched on in the console and « Bird est en bêta » (10/12/2026, docs/MODELS.md: beta-pause.js
+    # 4.7 kB, beta-pause-data.js 2.5 kB and beta-pause.css 2.5 kB fetched only when every model is off, strings
+    # FR/EN, the wiring in app.js / core.js; +12 kB, the film in static/media budgeted above): measured 4894381,
+    # under the ceiling, unchanged
     assert total < 4925000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)

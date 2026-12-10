@@ -1437,6 +1437,7 @@ function updateTop() {
     ready: "is-ready",
     waking: "is-waking",
     down: "is-asleep",
+    off: "is-asleep", // every model switched off: Bird in beta (beta-pause-data.js)
     setup: "is-setup",
   }[ms];
   for (const c of ["is-ready", "is-waking", "is-asleep", "is-setup"]) {
@@ -1454,6 +1455,7 @@ function updateTop() {
   // a phone shows the state as a dot on this button only when there is something to know: its name says it too
   $("btn-menu").setAttribute("aria-label", cls && cls !== "is-ready" ? `${t("nav.menu")} · ${said}` : t("nav.menu"));
   syncStatusLine(ms);
+  if (ms === "off" && activeMode() === "server") betaPause(); // « Bird est en bêta », once per page by itself
   // « Bird API »: only where the deployment opens the API and its accounts (the console holds a person's keys)
   $("nav-api-item").hidden = !(state.health?.api?.enabled && state.health?.accounts);
   const deliv = allDeliverables(state.conv);
@@ -1825,7 +1827,9 @@ function updateComposer() {
   const lostDoc = (state.conv?.attachments || []).find((a) => a.lost);
   const reason = !state.online
     ? "composer.send.offline"
-    : state.busy
+    : modelState() === "off" // every hosted model switched off: Bird in beta, the box stays, Send waits
+      ? "composer.send.off"
+      : state.busy
       ? "composer.send.busy"
       : awaiting
         ? "composer.send.pending"
@@ -2501,12 +2505,12 @@ function syncPlaceholder() {
 function syncStatusLine(ms = modelState()) {
   const line = $("model-status");
   if (!line) return;
-  const show = state.view === "chat" && (ms === "waking" || ms === "down");
+  const show = state.view === "chat" && (ms === "waking" || ms === "down" || ms === "off");
   line.hidden = !show;
   const waking = show && ms === "waking";
   watchWaking(waking && activeMode() === "server"); // the card asks the health every 5 s while it shows
   if (!show) return line.replaceChildren();
-  line.className = `model-status is-${ms === "down" ? "asleep" : "waking"}${waking ? " is-card" : ""}`;
+  line.className = `model-status is-${ms === "down" || ms === "off" ? "asleep" : "waking"}${waking ? " is-card" : ""}`;
   if (waking) {
     // the machine starts: a card (title, bar, « Votre message partira dès que Bird est prêt », « Jouer en
     // attendant »), never a modal over the message box; the same element from one refresh to the next
@@ -2530,7 +2534,7 @@ function syncStatusLine(ms = modelState()) {
     "";
   line.replaceChildren(
     h("span", { class: "model-status-dot", "aria-hidden": "true" }),
-    h("span", { text: t(ms === "down" ? downKey("status") : "status.waking") }),
+    h("span", { text: t(ms === "down" ? downKey("status") : ms === "off" ? "status.off" : "status.waking") }),
     // the demo never stands beside a real model (the owner's rule): only on a deployment that has none
     // (« || "" »: replaceChildren writes a bare false as the text « false », seen in production on 29/11)
     (ms === "down" &&
@@ -2540,7 +2544,29 @@ function syncStatusLine(ms = modelState()) {
       "",
     // a paused hosted model: Bird on the person's computer can take over (where Bird local is offered)
     (ms === "down" && localLink()) || "",
+    // every model switched off: « En savoir plus » opens the « Bird est en bêta » dialog again
+    (ms === "off" &&
+      h("button", { class: "link", type: "button", text: t("status.off.more"), onclick: () => betaPause(true) })) ||
+      "",
   );
+}
+
+let betaSeen = false; // the « Bird est en bêta » dialog opened by itself once on this page
+/** « Bird est en bêta » (beta-pause.js, loaded only now): by itself once per page, or when asked again. */
+function betaPause(asked = false) {
+  if (!asked && betaSeen) return;
+  if (!asked && !state.prefs.welcomed && !/[?&]partage=/.test(location.search)) {
+    // a first visit: the welcome says what Bird is first, this dialog comes when it closes (never two on top)
+    if (!betaPause.waiting) {
+      betaPause.waiting = true;
+      $("welcome").addEventListener("close", () => betaPause(), { once: true });
+    }
+    return;
+  }
+  betaSeen = true;
+  import("./beta-pause.js")
+    .then((m) => m.openBetaPause())
+    .catch(() => {});
 }
 
 /** « Essayer en mode démo »: the demo for this visit (never saved), the last message sent there. */
@@ -2724,7 +2750,7 @@ function openModelMenu() {
   const modes = state.health?.modes || { demo: true };
   const now = activeMode();
   const hostedState =
-    { ready: "mm.ready", waking: "mm.waking", down: "mm.down" }[
+    { ready: "mm.ready", waking: "mm.waking", down: "mm.down", off: "mm.beta" }[
       // a trouble seen on one's own server never paints the hosted model as under maintenance
       (now === "server" && state.modelTrouble) || state.health?.model_state || "ready"
     ] || "mm.ready";
@@ -3609,6 +3635,12 @@ async function runTurn(turn, extra = {}) {
         // « Vous avez autorisé cette action » and the waiting step is not shown as a failure
         delete turn.confirm.decision;
         for (const step of turn.steps || []) if (step.status === "running") step.status = "stopped";
+      }
+      if (detail?.code === "models_disabled" && state.health) {
+        // every model switched off since the page last asked: the same « Bird est en bêta » as /api/health's
+        state.health.models_off = true;
+        state.health.model_state = "off";
+        betaPause(true);
       }
       turn.status = "error";
       return;

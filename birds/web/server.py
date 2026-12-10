@@ -961,14 +961,17 @@ def create_app(
     server = server_backend if server_backend is not None else build_server_backend(s)
     # the models of the selector (birds/harness/models.py, birds/web/models_web.py): the default one is ``server``;
     # the others only where their endpoint is configured (BIRD_MODEL_35B_BASE_URL…), never for a test's own backend
-    from . import models_web
+    from . import model_switch, models_web
 
     for epnt in (getattr(s, "model_endpoints", None) or {}).values():
         outbound.register(epnt.base_url, "model")
     selector = models_web.Hosted(
         server, models_web.build_extra(s, harness_config, fetch_client) if server_backend is None and server else {},
         preferred=getattr(s, "model_eval", "") or None, served=getattr(s, "served_model", None),
-        choice=bool(getattr(s, "model_choice", False)))
+        choice=bool(getattr(s, "model_choice", False)),
+        # which models the owner switched on (/admin « Modèles », birds/web/model_switch.py): Bird's database once
+        # accounts are built (attached below), else BIRD_MODELS_ENABLED, else every model
+        switch=model_switch.ModelSwitch(model_switch.from_env(getattr(s, "models_enabled", "") or None)))
     # the side features follow the priority model (never the default's machine while a higher model answers)
     side = models_web.Following(selector.current) if server is not None and selector.extra else server
     limiter = RateLimiter(s.rate_limit)
@@ -1146,6 +1149,10 @@ def create_app(
     # ------------------------------------------------------------------ free accounts (birds/web/accounts.py)
     # sign-in by an emailed code through this server (the page never talks to Supabase), the day's use per person
     accounts = app.state.accounts = accounts_mod.from_settings(s)
+    if getattr(accounts, "auth", None) is not None:
+        # the models switched on are read from Bird's database (every instance follows the console within 30 s)
+        _auth = accounts.auth
+        selector.switch.attach(lambda name, args: _auth.rpc(name, args, timeout=model_switch.READ_TIMEOUT_S))
 
     def stats_rpc():
         """Where the outside-service counters go (bird.outbound_daily, the server's secret key), or None."""
@@ -1246,11 +1253,21 @@ def create_app(
         then neither probed nor shown starting), else the default model's."""
         if server is None:
             return "ready"
-        if not getattr(app.state, "bird_local", None) and selector.extra_ready():
-            return "ready"
-        if not getattr(app.state, "bird_local", None) and selector.extra_starting():
-            return "waking"  # the priority model restarts: shown starting, the default's machine is not woken
+        if not getattr(app.state, "bird_local", None):
+            if selector.all_off():
+                return "off"  # every model switched off in the console: Bird in beta, back very soon
+            if selector.extra_ready():
+                return "ready"
+            if selector.extra_starting():
+                return "waking"  # the priority model restarts: shown starting, the default's machine is not woken
+            if not selector.on(models_web.DEFAULT):
+                return selector.lead_state()  # the default switched off: never probed (a probe wakes it)
         return ep.model_state(getattr(server, "llm", None))
+
+    def waking_at() -> int | None:
+        if not getattr(app.state, "bird_local", None) and not selector.on(models_web.DEFAULT):
+            return selector.lead_since()
+        return ep.waking_since()
 
     @app.api_route("/api/health", methods=["GET", "HEAD"])
     def health(request: Request) -> dict:
@@ -1336,11 +1353,13 @@ def create_app(
             "model_label": s.model_label,
             "model_state": (hosted_state := model_state()),
             # when the current start of the hosted model was first seen (Unix s): the waiting sheet's bar counts from it
-            "waking_since": ep.waking_since() if hosted_state == "waking" else None,
+            "waking_since": waking_at() if hosted_state == "waking" else None,
             # the selector's models (birds/harness/models.py): id, label, FR/EN line, available or why not
             "models": hosted_models(),
             # False: the priority system picks the model (models.PRIORITY), the page shows no selector
             "model_choice": bool(selector.choice or selector.local),
+            # every hosted model switched off in the console: the page says Bird is in beta, back very soon
+            "models_off": hosted_state == "off",
             "tools": list(shown.tools),
             "tools_info": tools_info(s, shown),
             "energy": {
@@ -1429,6 +1448,10 @@ def create_app(
             raise
         if mode == "server":
             llm = getattr(server, "llm", None)
+            if not getattr(app.state, "bird_local", None) and not selector.on(models_web.DEFAULT):
+                if selector.all_off():
+                    return {"ok": False, "status": "models_disabled", "message": ep.explain("models_disabled", body.lang)}
+                llm = getattr(selector.backend(selector.preselected()), "llm", None)  # never the model switched off
             if not hasattr(llm, "probe"):
                 return {"ok": True, "status": "ok", "message": ep.explain("ok", body.lang)}
             if not probe_limiter.allow(client_ip(request)):  # a model call outside every daily quota (audit 4)
@@ -1478,9 +1501,12 @@ def create_app(
             # the cap, 8,000 characters each)
             return {"title": "", "source": "none"}
         backend, _ = backend_for(mode, request)
-        if mode == "server" and not getattr(app.state, "bird_local", None) and (first := selector.extra_ready()):
-            # the title by the model the conversation runs on (Bird 35B first): never a paused 4B woken for it
-            backend = selector.backend(first) or backend
+        if mode == "server" and not getattr(app.state, "bird_local", None):
+            if (first := selector.extra_ready()) is not None:
+                # the title by the model the conversation runs on (Bird 35B first): never a paused 4B woken for it
+                backend = selector.backend(first) or backend
+            elif not selector.on(models_web.DEFAULT):
+                return {"title": "", "source": "none"}  # a model switched off is never woken for a title
         llm, tok = getattr(backend, "llm", None), getattr(backend, "tok", None)
         got = titles.propose(llm, tok, body.question[:TITLE_CHARS], body.answer[:TITLE_CHARS], lang=body.lang)
         return {"title": got["title"], "source": got["source"]}
@@ -1914,6 +1940,10 @@ def create_app(
         outbound_stats.flush_soon(stats_rpc(), quota_mod.day_of(time.time(), quota_zone))  # services called
         repeat_stats.flush_soon(store)  # the repeat counters of the last turns (HMACs only)
         mode = resolve_mode(request)
+        if mode == "server" and getattr(app.state, "bird_local", None) is None and selector.all_off():
+            # every model switched off in the console (birds/web/model_switch.py): refused before anything is
+            # counted or called, with a code of its own (the page shows its « Bird est en bêta » dialog)
+            raise ApiError(503, "models_disabled", ep.explain("models_disabled", "en"))
         if body.messages[-1].role != "user":
             raise ApiError(422, "invalid_request", "the last message must come from the user")
         if len(body.messages) > s.max_messages or sum(len(m.content) for m in body.messages) > s.max_request_chars:
@@ -2277,6 +2307,10 @@ def create_app(
                     threading.Thread(target=touch, args=(someone, used_notes), daemon=True).start()  # off the path
                 if mode == "server":
                     ep.note_model_state("ready")  # the hosted model answered: the page's status dot is green again
+                    answered = getattr(getattr(backend, "llm", None), "answered_by", model_key)
+                    answered = answered if isinstance(answered, str) else model_key
+                    if answered != models_web.DEFAULT and (st := selector.status.get(answered)) is not None:
+                        st.note("ready")
             except Cancelled:
                 pass
             except EndpointError as exc:  # the model endpoint, not the user: say it calmly, with a stable code
@@ -2284,6 +2318,10 @@ def create_app(
                 # tries again, decides): a model that is merely starting is never shown as « Bird est en maintenance »
                 if mode == "server" and exc.kind in ("waking", "endpoint_down"):
                     ep.note_model_state("waking" if exc.kind == "waking" else "down")
+                    # a model other than the default (Bird 35B) keeps its own state: with the default switched off,
+                    # the page's « Bird 35B se réveille » reads it
+                    if (st := selector.status.get(model_key)) is not None and model_key != models_web.DEFAULT:
+                        st.note("waking" if exc.kind == "waking" else "down")
                 # the hosted model paused: words for the people chatting (maintenance, back soon); one's own server
                 # keeps the administrator's sentence
                 said = "maintenance" if mode == "server" and exc.kind == "endpoint_down" else exc.kind

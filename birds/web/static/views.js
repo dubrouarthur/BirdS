@@ -1135,7 +1135,7 @@ export function renderSettings() {
   // the hosted model says how it is, live (/api/health): no « Tester » button for a server nobody configures here
   const liveState = () => {
     const ms = modelState();
-    const key = ms === "waking" ? "waking" : ms === "down" ? "asleep" : "ready";
+    const key = ms === "waking" ? "waking" : ms === "down" ? "asleep" : ms === "off" ? "off" : "ready";
     return h("span", { class: `mode-state is-${key}` }, h("span", { class: "chip-dot", "aria-hidden": "true" }), t(`set.mode.server.${key}`));
   };
 

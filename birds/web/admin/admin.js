@@ -87,6 +87,26 @@ export function freshLabel(lang, row) {
   return translate(lang, "cache.fresh.none");
 }
 
+// --- the hosted models switched on (docs/MODELS.md « Activer les modèles »)
+
+/** The models switched on once ``id`` is turned ``on`` / off: the ids to send, in the console's order. */
+export function modelsAfter(rows, id, on) {
+  return (rows || []).filter((m) => (m.id === id ? on : m.enabled)).map((m) => m.id);
+}
+
+/** Turning this one off leaves no model on: Bird then says it is in beta (the console asks first). */
+export function stopsAll(rows, id, on) {
+  return !on && modelsAfter(rows, id, on).length === 0;
+}
+
+/** The state word of a model row: switched off, no endpoint here, not answering, or answering. */
+export function modelStateKey(row) {
+  if (!row?.configured) return "models.state.notconf";
+  if (!row.enabled) return "models.state.off";
+  if (row.reason === "down") return "models.state.down";
+  return "models.state.on";
+}
+
 // --- Bird Ads (docs/ADS.md)
 
 /** The keywords typed in one field (commas, semicolons or new lines), trimmed, without doubles. */
@@ -317,7 +337,7 @@ function statsView() {
 }
 
 const SHORT_TABS = new Set(["keys", "services"]);
-const ALL_TABS = ["users", "requests", "keys", "webinar", "services", "caches", "ads"];
+const ALL_TABS = ["users", "requests", "keys", "webinar", "models", "services", "caches", "ads"];
 
 function tabsView() {
   const TABS = ALL_TABS.filter((id) => id !== "ads" || state.session?.ads); // « Annonces »: only with BIRD_ADS=1
@@ -845,6 +865,61 @@ function cachesView(data) {
   ];
 }
 
+// --- the hosted models (GET /api/admin/models; POST /api/admin/models {enabled: [...]})
+
+async function setModel(data, row, on) {
+  const rows = data.models || [];
+  if (stopsAll(rows, row.id, on)) {
+    const go = await askConfirm({ title: t("models.ask.title"), body: t("models.ask.body"), ok: t("models.ask.go") });
+    if (!go) return;
+  }
+  const r = await call("/api/admin/models", { method: "POST", body: { enabled: modelsAfter(rows, row.id, on) } });
+  if (!r.ok) return failed(r);
+  toast(t(on ? "models.done.on" : "models.done.off", { name: row.label }));
+  loadPanel({ keepFocus: `model-switch-${row.id}` });
+}
+
+function modelsView(data) {
+  const rows = data.models || [];
+  const notes = [];
+  if (data.all_off) notes.push(h("p", { class: "note", role: "status", text: t("models.alloff") }));
+  if (!data.shared) notes.push(h("p", { class: "note", text: t("models.noshared") }));
+  const cards = rows.map((m, i) => {
+    const desc = `model-desc-${m.id}`;
+    const sw = h("button", {
+      id: `model-switch-${m.id}`,
+      class: "switch",
+      type: "button",
+      role: "switch",
+      "aria-checked": m.enabled ? "true" : "false",
+      "aria-label": t("models.switch", { name: m.label }),
+      "aria-describedby": desc,
+      disabled: !m.configured && !m.enabled,
+      onclick: () => setModel(data, m, !m.enabled),
+    }, h("span", { class: "switch-knob", "aria-hidden": "true" }));
+    return h("li", { class: `model-card${m.enabled ? "" : " is-off"}` }, [
+      h("div", { class: "model-main" }, [
+        h("div", { class: "model-top" }, [
+          h("strong", { class: "model-name", text: m.label }),
+          h("span", { class: "badge badge-soft", text: t("models.priority", { n: i + 1 }) }),
+        ]),
+        h("p", { class: "muted model-line", text: m.description?.[state.lang] || m.description?.fr || "" }),
+        h("p", { id: desc, class: `model-state is-${modelStateKey(m).split(".").pop()}` }, [
+          h("span", { class: "model-dot", "aria-hidden": "true" }),
+          h("span", { text: t(modelStateKey(m)) }),
+        ]),
+      ]),
+      sw,
+    ]);
+  });
+  return [
+    h("p", { class: "muted svc-intro", text: t("models.intro", { s: data.check_s || 30 }) }),
+    ...notes,
+    h("ul", { class: "model-list", "aria-label": t("tab.models") }, cards),
+    h("p", { class: "muted cache-foot", text: t("models.foot") }),
+  ];
+}
+
 // --- Bird Ads: campaigns, validation, credits (docs/ADS.md)
 
 function adForm(row, limits) {
@@ -1018,6 +1093,11 @@ async function loadPanel({ keepFocus } = {}) {
     if (seq !== loadSeq) return;
     if (!r.ok) return panelError(panel, r);
     parts = cachesView(r.data);
+  } else if (tab === "models") {
+    const r = await call("/api/admin/models");
+    if (seq !== loadSeq) return;
+    if (!r.ok) return panelError(panel, r);
+    parts = modelsView(r.data);
   } else if (tab === "ads") {
     const r = await call("/api/admin/ads");
     if (seq !== loadSeq) return;
