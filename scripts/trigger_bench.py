@@ -43,6 +43,7 @@ import bench_console  # noqa: E402  (the console of Bird's remote computer: the 
 import bench_correction  # noqa: E402  (« pas du tout, c'est … », « non »: re-research, never a replay; 04/12/2026)
 import bench_deck_charts  # noqa: E402  (charts in decks and documents: true, sensible, sourced, in every format)
 import bench_demarches  # noqa: E402  (« Vos droits et démarches »: the Service-Public fiche of a procedure)
+import bench_diagram  # noqa: E402  (Bird's diagrams: flowcharts, org charts, sequence, Gantt, mind maps; 10/12/2026)
 import bench_doc_followups  # noqa: E402  (a chart, a table or a named section on an open document or deck)
 import bench_dpe  # noqa: E402  (energy labels of a French commune or postcode: ADEME's diagnostics, aggregated)
 import bench_draw  # noqa: E402  (Bird's drawings: illustrations, scenes, logo sketches; edits of the drawing shown)
@@ -60,6 +61,7 @@ import bench_medicine  # noqa: E402  (official reference card of a named medicin
 import bench_opendata  # noqa: E402  (open data: holidays, entity cards, statistics, tenders, papers, communes)
 import bench_person  # noqa: E402  (person lookups: never another name's card, privacy, follow-ups; 02/12/2026)
 import bench_plot  # noqa: E402  (the scientific grapher: functions, parametric and polar curves)
+import bench_qr  # noqa: E402  (QR codes made by Bird: link, text, Wi-Fi, contact card, SEPA payment; 10/12/2026)
 import bench_recall  # noqa: E402  (the personal recall: past exchanges, deliverables, notes)
 import bench_recipes  # noqa: E402  (recipes: the schema.org/Recipe of a web page as a card; never « recette fiscale »)
 import bench_risks  # noqa: E402  (known natural and technological risks of a French place: Géorisques)
@@ -1880,6 +1882,8 @@ def labels_cross_no(mine) -> list[str]:
     return out
 
 
+DIAGRAM_ASKS = {q for q, _ in bench_diagram.DIAGRAM_YES}  # a diagram asked in another family's "no"
+QR_ASKS = {q for q, _ in bench_qr.QR_YES}
 DRAW_ASKS = {q for q, _ in bench_draw.DRAW_YES}  # a drawing asked in another family's "no" (« dessine-moi un mouton »)
 
 
@@ -1899,6 +1903,20 @@ def draw_cross_no() -> list[str]:
     seen = set(out)
     extra = [q if isinstance(q, str) else q[0] for q in bench_plot.PLOT_YES + CHART_YES + CHART_YES2 + CANVAS_YES
              + bench_about.ABOUT_YES + bench_person.PRIVATE_YES]  # fmt: skip
+    for q in extra:
+        if isinstance(q, str) and q not in seen:
+            seen.add(q)
+            out.append(q)
+    return out
+
+
+def tools_cross_no(mine: set[str]) -> list[str]:
+    """Every "no" and every ask of the other families (a drawing, a chart, a formula, a canvas page, a map, the
+    other of the two office tools of 10/12/2026): never a diagram card, never a QR code card."""
+    out, seen = [], set(mine)
+    extra = [q if isinstance(q, str) else q[0] for q in draw_cross_no() + bench_draw.DRAW_YES + bench_draw.DRAW_NO
+             + bench_diagram.DIAGRAM_YES + bench_diagram.DIAGRAM_NO + bench_qr.QR_YES + bench_qr.QR_NO
+             + bench_identifier.IDENT_YES + bench_identifier.IDENT_NO]  # fmt: skip
     for q in extra:
         if isinstance(q, str) and q not in seen:
             seen.add(q)
@@ -2185,7 +2203,9 @@ if __name__ == "__main__":
             bench_opendata.touched,
         ),
         # every "no" of the other families, office prompts first: none may start an open-data card
-        ("opendata_cross", [], opendata_cross_no(), bench_opendata.touched),
+        # a diagram asked in another family's "no" (« fais une carte mentale du projet » is no map, no chart) is the
+        # diagram card (an open-data family tool since 10/12/2026): out of this list, in scripts/bench_diagram.py
+        ("opendata_cross", [], [q for q in opendata_cross_no() if q not in DIAGRAM_ASKS], bench_opendata.touched),
         # « c'est quoi … ? » typed loosely (scripts/bench_entity_define.py, owner report 02/12/2026): the card for a
         # name the user capitalised, never for « ton nom », « la suite », « un KPI »; lowercase breeds are the router's
         ("entity_variants", [(q, "lookup_entity", {"name": n}) for q, n in bench_entity_define.PARSER_YES],
@@ -2222,6 +2242,17 @@ if __name__ == "__main__":
         # a change to the drawing shown, read and applied (continuity); an ordinary reply after it is no change
         ("draw_edit", bench_draw.DRAW_EDIT, bench_draw.EDIT_NO, bench_draw.edited, bench_draw.edit_false),
         ("draw_cross", [], [q for q in draw_cross_no() if q not in DRAW_ASKS], bench_draw.touched),
+        # Bird's diagrams (scripts/bench_diagram.py): flowcharts, org charts, sequence, Gantt, mind maps, pasted
+        # Mermaid; never a how-to, a chart of figures, a deliverable, code, Venn or Ishikawa
+        ("diagram", bench_diagram.DIAGRAM_YES, bench_diagram.DIAGRAM_NO, bench_diagram.started, bench_diagram.touched),
+        # a change to the diagram shown (continuity); an ordinary reply after it is no change
+        ("diagram_edit", bench_diagram.DIAGRAM_EDIT, bench_diagram.EDIT_NO, bench_diagram.edited,
+         bench_diagram.edit_false),
+        ("diagram_cross", [], tools_cross_no(DIAGRAM_ASKS), bench_diagram.touched),
+        # QR codes made by Bird (scripts/bench_qr.py): never reading one, a how-to, code, a poster that holds one
+        ("qr", bench_qr.QR_YES, bench_qr.QR_NO, bench_qr.started, bench_qr.touched),
+        ("qr_fields", bench_qr.QR_FIELDS, [], bench_qr.read_ok),
+        ("qr_cross", [], tools_cross_no(QR_ASKS), bench_qr.touched),
         # identifiers to verify (scripts/bench_identifier.py): an IBAN, a VAT number, a SIREN or SIRET
         ("identifier", bench_identifier.IDENT_YES, bench_identifier.IDENT_NO, bench_identifier.started,
          bench_identifier.touched),

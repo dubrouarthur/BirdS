@@ -2277,3 +2277,48 @@ l'insertion simple.
 est écarté, sa version courante n'est exportée que panneau ouvert) ; après rechargement de la page, les fichiers
 lourds ne reviennent pas ; si une image du document ouvert ne tient pas dans la requête, le PDF exporté ne l'a pas et
 la réponse ne le dit pas encore ; « tu peux me le faire en PDF ? » n'est pas lu par l'indice.
+
+## 33. Schémas : `make_diagram` (10/12/2026)
+
+Le routeur (ou le modèle en appel natif) décide qu'un schéma est voulu et de quel type : logigramme, organigramme,
+diagramme de séquence, Gantt, carte mentale. Un appel structuré court du compositeur écrit le code Mermaid
+(`birds/harness/tools/diagram.py`, schéma JSON `{title, code}`, une réparation avec l'erreur du lecteur) ; le harnais
+le relit (`birds/harness/diagram.py` : sous-ensemble de la syntaxe, limites de taille, libellés en texte brut, liens
+`click` et styles retirés avec une note), le met en page en Python (rangs, barycentres, branches de décision, retours
+contournés ; lignes de vie et blocs alt/loop ; échelle de dates du Gantt ; carte mentale équilibrée) et renvoie des
+nœuds SVG en liste blanche que `static/diagram.js` construit avec `createElementNS`. Aucune bibliothèque Mermaid ne
+tourne dans le navigateur (CSP `style-src 'self'`) ; les couleurs viennent de classes (clair et sombre), le SVG
+téléchargé embarque une feuille claire. Le texte rendu au modèle décrit le schéma et lui interdit d'écrire du Mermaid
+ou de l'ASCII.
+
+- **Sans modèle** (démo, routeur coupé) : un code collé est dessiné tel quel ; « étapes : a, b, c », « a -> b -> c »,
+  « Direction -> Marketing, Direction -> Finances » donnent le schéma ; sinon l'outil demande les étapes.
+- **Continuité** : l'application renvoie `diagram` (code canonique, titre, version, versions précédentes) ; « de
+  gauche à droite », « décale tout le planning d'une semaine », « reviens à la version 1 » sont faits par le harnais,
+  les autres changements par le compositeur sur le code affiché. Chaque tour réaffiche la carte (version N) avec 2-3
+  suites.
+- **Canevas** : `canvas_web._plan_for` laisse dans le chat un schéma demandé seul (`diagram_intents.inline`) ; une
+  page ou un document qui le contient reste au canevas.
+- Mesures : banc des déclenchements 33 150 / 33 150 avant, 36 279 / 36 279 après (diagram 74, diagram_edit 17,
+  diagram_cross 1 485 ; opendata_cross 482 → 477 : les cinq demandes de schéma qui y étaient des « non » sont des
+  « oui » de la famille diagram) ; `tests/test_diagram.py` (48) ; `scripts/diagram_qr_ui_smoke.js` (360 et 1 280 px,
+  clair et sombre, aucun tiers, aucune erreur CSP) ; captures `docs/screenshots/tools-2026-12-10/diagram-*.png`.
+  Catalogue du routeur : 7 284 → 7 626 caractères FR pour les deux modules de ce jour (environ +90 jetons ESTIMÉS ;
+  évaluation live du routeur à refaire avec le modèle).
+
+## 34. QR codes : `make_qr` (10/12/2026)
+
+Lien, texte, Wi-Fi, carte de contact (vCard), virement SEPA (EPC069-12, niveau M). Le routeur décide du type ; les
+valeurs sont lues dans les mots de la personne (`qrmake.fields`), une valeur écrite par le modèle n'est gardée que si
+elle figure dans ce qu'elle a tapé (`qrmake.grounded`, `identifier_intents.grounded` pour un IBAN). segno (BSD) calcule
+le code sur le serveur ; la carte reçoit un seul chemin SVG (un rectangle par suite de modules, zone calme de 4) vérifié
+par motif dans `static/qr.js`, noir sur blanc dans les deux thèmes ; SVG, PNG et PNG d'impression sont faits dans la
+page.
+
+- **Confidentialité** : arguments masqués dans les journaux (`guard.PRIVATE_ARGS`), jamais en cache, IBAN vérifié
+  (mod 97) ; le texte rendu au modèle ne répète pas le mot de passe et masque l'IBAN ; la carte les masque jusqu'à
+  « Afficher ».
+- « Refais-le sans montant » : sans nouveau réseau, IBAN ou nom dans le message, les autres valeurs viennent des
+  messages précédents de la personne.
+- Mesures : familles qr 49 / 49, qr_fields 8 / 8, qr_cross 1 501 / 1 501 ; `tests/test_qr.py` (34) ; captures
+  `docs/screenshots/tools-2026-12-10/qr-*.png`. Dépendance ajoutée : `segno>=1.6`.

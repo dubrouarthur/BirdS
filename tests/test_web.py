@@ -993,7 +993,10 @@ def test_static_payload_budget():
     # and « Contexte résumé » under the last answer of a long conversation (context-note.js, context-note-data.js,
     # personal.css, turns.js: +7 kB raw, 10/12/2026): measured 4515990, ceiling 4517000
     # merged with the compaction badge (10/12/2026, +7 kB): ceiling 4526000
-    assert total < 4526000, f"static payload is {total} bytes"
+    # the diagram and QR code cards (10/12/2026: diagram.js 11.8 kB, qr.js 9.8 kB, their sheets, strings FR/EN, two
+    # icons; +32.4 kB): measured 4509869, ceiling 4511000
+    # merged with make_diagram / make_qr (10/12/2026, +32.4 kB): ceiling 4560000
+    assert total < 4560000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

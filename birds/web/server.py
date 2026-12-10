@@ -156,6 +156,22 @@ class Message(BaseModel):
     # the drawing that answer showed ({scene, version, history}: birds/harness/draw.previous_drawing checks it again),
     # sent back so « ajoute un soleil » makes its next version; data for the harness, never for the model
     drawing: dict | None = None
+    # the diagram that answer showed ({code, title, kind, version, history}: birds/harness/diagram.previous_diagram
+    # reads the code again), sent back so « ajoute une étape » makes its next version; data for the harness only
+    diagram: dict | None = None
+
+    @field_validator("diagram", mode="before")
+    @classmethod
+    def _diagram_or_nothing(cls, value):
+        """A diagram of another shape, or too large (12 versions of 6 000 characters stay below 96 KB), is dropped."""
+        import json as _json
+
+        if not isinstance(value, dict):
+            return None
+        try:
+            return value if len(_json.dumps(value)) <= 96_000 else None
+        except (TypeError, ValueError):
+            return None
 
     @field_validator("drawing", mode="before")
     @classmethod

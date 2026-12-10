@@ -66,6 +66,12 @@ def answer(tool: str, widgets: list[dict], charts: list[dict], info: dict, lang:
     d = next((x for x in widgets if x.get("type") == "draw"), None)
     if tool == "draw_scene" and d is not None:  # Bird's drawings: drawn by the harness, so the same as live
         return _draw(d, lang), {}
+    dg = next((x for x in widgets if x.get("type") == "diagram"), None)
+    if tool == "make_diagram" and dg is not None:  # diagrams: laid out by the harness, so the same as live
+        return _diagram(dg, lang), {}
+    qr = next((x for x in widgets if x.get("type") == "qr"), None)
+    if tool == "make_qr" and qr is not None:  # QR codes: computed here (segno), so the same as live
+        return _qr(qr, lang), {}
     g = next((x for x in widgets if x.get("type") == "plot"), None)
     if tool == "plot_function" and g is not None:  # the scientific grapher: computed, so the same as live
         return _plot(g, lang), {}
@@ -250,6 +256,24 @@ def _recipe(w: dict, info: dict, lang: str) -> str:
         out += _t(lang, f" Elle est écrite pour {y['text']}.", f" It is written for {y['text']}.")
     return out + _t(lang, " La fiche ci-dessous donne les ingrédients à cocher et les étapes.",
                     " The card below gives the checkable ingredients and the steps.")  # fmt: skip
+
+
+def _diagram(w: dict, lang: str) -> str:
+    """The diagram card's own description (birds/harness/diagram.py describe), never more than it shows."""
+    v = int(w.get("version") or 1)
+    if lang == "en":
+        head = f"Here is version {v} of the diagram." if v > 1 else "Here is the diagram."
+        return f"{head} {w['alt']} You can download it as SVG or PNG, copy its Mermaid code, or ask for a change."
+    head = f"Voici la version {v} du schéma." if v > 1 else "Voici le schéma."
+    return f"{head} {w['alt']} Vous pouvez le télécharger en SVG ou en PNG, copier son code Mermaid ou me demander un changement."
+
+
+def _qr(w: dict, lang: str) -> str:
+    """The QR card in two sentences: what it holds (never a password, an IBAN masked), test it before printing."""
+    if lang == "en":
+        return f"Here is your QR code: {w['alt']} Download it as SVG or PNG and test it with your phone before printing."
+    return (f"Voici votre QR code : {w['alt']} Téléchargez-le en SVG ou en PNG et testez-le avec votre téléphone avant "
+            "de l'imprimer.")
 
 
 def _draw(w: dict, lang: str) -> str:

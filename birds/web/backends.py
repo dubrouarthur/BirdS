@@ -1078,6 +1078,15 @@ class DemoBackend:
 
             if draw_intents.edit(own_words(last), prev_draw["scene"]) is not None or _restore(last, prev_draw):
                 return run.scenario_draw_edit(prev_draw)
+        from birds.harness import diagram as _diagram
+
+        prev_dg = None if request.attachments else _diagram.previous_diagram(request.messages[:-1])
+        if prev_dg is not None:  # a change to the diagram just shown: its next version (birds/harness/tools/diagram.py)
+            from birds.harness import diagram_intents
+            from birds.harness.tools.diagram import restore as _dg_restore
+
+            if diagram_intents.edit(own_words(last), prev_dg) or _dg_restore(own_words(last), prev_dg) is not None:
+                return run.scenario_diagram_edit(prev_dg)
         from birds.web import demo_modules  # deep research, calculator, the user's modules: the real code
 
         if demo_modules.research_match(last, request):
@@ -1971,7 +1980,9 @@ class _DemoRun:
         intent = self.followup or next(i for i in opendata_intents.merge(intents.detect(words), words) if i.args)
         charts: list = []
         # a drawing: the user's own words; a recipe: « liste de courses pour … » is read in them (tools/opendata/recipe.py)
-        extra = {"request": words} if intent.tool in ("draw_scene", "find_recipe") else None
+        extra = {"request": words} if intent.tool in ("draw_scene", "find_recipe", "make_diagram", "make_qr") else None
+        if intent.tool == "make_qr":  # « refais-le sans montant »: the rest from the person's earlier messages, as live
+            extra["said"] = "\n".join(str(m.get("content") or "") for m in self.req.messages if m.get("role") == "user")
         widgets, urls, info = self._widget_step(intent.tool, intent.args, words, charts=charts, ctx_extra=extra)
         text, titles = opendata_demo.answer(intent.tool, widgets, charts, info, self.lang)
         shown = [w for w in widgets if w.get("type") != "event"]
@@ -1989,6 +2000,19 @@ class _DemoRun:
         widgets, urls, info = self._widget_step("draw_scene", args, words,
                                                 ctx_extra={"request": words, "prev_drawing": prev})  # fmt: skip
         text, _ = opendata_demo.answer("draw_scene", widgets, [], info, self.lang)
+        self.finish(text, widgets=[w for w in widgets if w.get("type") != "event"])
+
+    def scenario_diagram_edit(self, prev: dict) -> None:
+        """A change to the diagram just shown (« de gauche à droite », « décale tout d'une semaine », « la version 1 »):
+        the real tool on the code the app sent back; the demo has no composer, so a change only a model writes says
+        so (birds/harness/tools/diagram.py)."""
+        from . import opendata_demo
+
+        words = self._last()
+        args = {"subject": words[:80], "edit": "change"}
+        widgets, urls, info = self._widget_step("make_diagram", args, words,
+                                                ctx_extra={"request": words, "prev_diagram": prev})  # fmt: skip
+        text, _ = opendata_demo.answer("make_diagram", widgets, [], info, self.lang)
         self.finish(text, widgets=[w for w in widgets if w.get("type") != "event"])
 
     def scenario_brief(self) -> None:

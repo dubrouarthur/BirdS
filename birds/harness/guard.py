@@ -786,7 +786,10 @@ def meta_only(fields: dict) -> dict:
 
 
 # tools whose arguments are personal or business-sensitive identifiers: a log line keeps their kind, never the value
-PRIVATE_ARGS = {"check_identifier": ("value",)}
+PRIVATE_ARGS = {"check_identifier": ("value",),
+                # a QR code's values: a Wi-Fi password, an IBAN, a person's details (birds/harness/tools/qr.py)
+                "make_qr": ("data", "ssid", "password", "name", "org", "title", "phone", "email", "url", "iban", "bic",
+                            "beneficiary", "amount", "reference")}  # fmt: skip
 
 
 def private_args(tool: str, args: dict) -> dict:

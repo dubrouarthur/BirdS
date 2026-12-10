@@ -133,10 +133,12 @@ def test_every_networked_tool_of_the_catalogue_is_in_the_audit():
     # the personal recall (recall, open_deliverable, memory_*): the person's own synced data, never a public network
     # find_demarche: the local Service-Public index, imported weekly by scripts/demarches_import.py, read offline
     # find_medicine: the local index of the public medicines database (scripts/medicines_import.py), read offline
+    # make_diagram, make_qr: laid out and computed by Bird itself (birds/harness/diagram.py, qrmake.py), no network
     # file_job: Bird's own remote computer (Bird Runner), its failures are tests/test_runner.py and test_filejobs.py
     networked = {m.name for m in catalog.MODULES if m.kind == catalog.PREFILL} - {"plot_function", "get_brief", "about_bird",
                                                                                 "draw_scene", "find_demarche", "find_medicine",
-                                                                                "file_job", *catalog.RECALL_MODULES}
+                                                                                "file_job", "make_diagram", "make_qr",
+                                                                                *catalog.RECALL_MODULES}
     assert networked <= set(TA.CASES), networked - set(TA.CASES)
 
 

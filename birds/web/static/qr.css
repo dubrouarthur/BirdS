@@ -1,0 +1,93 @@
+/* QR code card (qr.js): the code stays black on white in both themes (any phone reads it; a dark-mode inversion would
+   not scan everywhere), framed by the card's own tokens. Two columns on a desktop, one on a phone. */
+.qr-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+}
+.qr-head > :first-child {
+  flex-basis: 100%;
+}
+.qr-name {
+  margin: 0;
+  font-weight: 600;
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+.qr-body {
+  display: grid;
+  grid-template-columns: minmax(160px, 220px) 1fr;
+  gap: 16px;
+  align-items: start;
+}
+@media (max-width: 520px) {
+  .qr-body {
+    grid-template-columns: 1fr;
+  }
+}
+.qr-figure {
+  margin: 0;
+  inline-size: 100%;
+  max-inline-size: 240px;
+  justify-self: center;
+  background: #ffffff;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  padding: 4px;
+  box-sizing: border-box;
+}
+.qr-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  image-rendering: pixelated;
+}
+.qr-paper {
+  fill: #ffffff;
+}
+.qr-ink {
+  fill: #000000;
+}
+.qr-info {
+  display: grid;
+  gap: 8px;
+  min-inline-size: 0;
+}
+.qr-fields {
+  margin: 0;
+  display: grid;
+  gap: 6px;
+}
+.qr-row {
+  display: grid;
+  grid-template-columns: minmax(90px, max-content) 1fr;
+  gap: 2px 12px;
+  align-items: baseline;
+}
+.qr-row dt {
+  color: var(--muted);
+  font-size: 0.84rem;
+}
+.qr-row dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.qr-secret {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.92rem;
+}
+.qr-meta,
+.qr-tip {
+  margin: 0;
+  font-size: 0.82rem;
+}
+.qr-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}

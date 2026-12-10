@@ -43,6 +43,8 @@ export function load(quiet = false) {
     sheet("finance.css"),
     sheet("plot.css"),
     sheet("draw.css"),
+    sheet("diagram.css"),
+    sheet("qr.css"),
     sheet("route.css"),
     sheet("identifier.css"),
     sheet("water.css"),

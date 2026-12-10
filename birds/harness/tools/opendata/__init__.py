@@ -54,5 +54,10 @@ OPENDATA_TOOLS["draw_scene"] = draw_scene
 from .recipe import find_recipe  # noqa: E402  (recipes: Bird's search and guarded page fetch, schema.org/Recipe)
 
 OPENDATA_TOOLS["find_recipe"] = find_recipe
+from birds.harness.tools.diagram import make_diagram  # noqa: E402  (Bird's diagrams: Mermaid read and drawn here)
+from birds.harness.tools.qr import make_qr  # noqa: E402  (QR codes: segno, local, nothing logged)
+
+OPENDATA_TOOLS["make_diagram"] = make_diagram
+OPENDATA_TOOLS["make_qr"] = make_qr
 
 __all__ = ["OPENDATA_TOOLS"]

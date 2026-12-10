@@ -1873,6 +1873,29 @@ class Agent:
             return None
         return intents.Intent("draw_scene", {"subject": subject, "edit": "change"})
 
+    def _diagram_edit(self, req: str, history, plan, attached: bool):
+        """The diagram call when this request changes the diagram of the previous answer (« ajoute une étape »,
+        « passe à l'horizontale », « reviens à la version 2 »), else None; the router decides when it is on (as for
+        a drawing, its hint prefills when it chose nothing and every word reads as a change)."""
+        if attached or not history or "make_diagram" not in self._allowed():
+            return None
+        from birds.harness import diagram as G
+        from birds.harness import diagram_intents as GI
+
+        prev = G.previous_diagram(history)
+        if prev is None:
+            return None
+        hit = GI.edit(req, prev) and not GI.veto(req, "make_diagram")
+        if plan.active:
+            c = plan.decision.get("make_diagram")
+            if c is not None:
+                return intents.Intent("make_diagram", dict(c.args))
+            if plan.decision.modules or not hit:
+                return None
+        elif not hit:
+            return None
+        return intents.Intent("make_diagram", {"subject": " ".join(req.split())[:80], "edit": "change"})
+
     def _drawer(self, cfg) -> dict | None:
         """The composer's model for a drawing (birds/harness/tools/draw.py): the router's structured-output form;
         None when the router is off for this endpoint (the scene is then made from the user's words alone)."""
@@ -2523,6 +2546,11 @@ class Agent:
             draw_edit = None if edit_prev is not None else self._draw_edit(req, history, plan, attached)
             if draw_edit is not None:
                 found = [draw_edit] + [i for i in found if i.tool != "draw_scene"]
+            # ---- a change to the diagram of the previous answer (birds/harness/diagram.py): its next version
+            dg_edit = None if edit_prev is not None or draw_edit is not None else \
+                self._diagram_edit(req, history, plan, attached)  # fmt: skip
+            if dg_edit is not None:
+                found = [dg_edit] + [i for i in found if i.tool != "make_diagram"]
             routed |= set(EXTRA_TOOL_NAMES) - {"make_chart"} - {i.tool for i in found}
             prefill = next((i for i in found if i.args), None)
             if not opendata_intents.usable(prefill, cfg):  # markets: shares need the licensed feed's key
@@ -2818,6 +2846,19 @@ class Agent:
 
                 ctx.prev_drawing = _draw.previous_drawing(history) if history and not attached else None
                 ctx.drawer = self._drawer(cfg)
+            if prefill and "make_diagram" in (prefill.tool, getattr(second, "tool", None)):
+                # Bird's diagrams: the diagram shown in the previous answer (the app sends its code back) and the
+                # composer's model, the drawings' one (birds/harness/tools/diagram.py)
+                from birds.harness import diagram as _diagram
+
+                ctx.prev_diagram = _diagram.previous_diagram(history) if history and not attached else None
+                ctx.drawer = self._drawer(cfg)
+            elif "make_diagram" in self._allowed() and not ctx.drawer_of:
+                # the model may call make_diagram itself: the composer's model is resolved only if the tool runs
+                from birds.harness import diagram as _diagram
+
+                ctx.prev_diagram = _diagram.previous_diagram(history) if history and not attached else None
+                ctx.drawer_of = lambda: self._drawer(cfg)
             if prefill and "find_demarche" in (prefill.tool, getattr(second, "tool", None)):
                 # « Vos droits et démarches »: the model picks the fiche and the situation among the BM25 candidates
                 # in one structured call (birds/harness/tools/opendata/demarches.py), with the composer's model
