@@ -187,7 +187,7 @@ export function activityEl(turn, entry, body) {
   a.summary.tabIndex = work ? 0 : -1;
   const text = writing ? summaryText(turn) || t("steps.title") : view.text;
   if (a.text !== text) {
-    if (writing) a.now.replaceChildren(...summaryNodes(text));
+    if (writing) a.now.replaceChildren(...summaryNodes(text).filter(Boolean)); // (a null child would read « null »)
     else a.now.textContent = text;
     a.now.title = text;
     if (a.text !== null) {

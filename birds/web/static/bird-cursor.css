@@ -1,0 +1,280 @@
+/* « Voir Bird agir » (bird-cursor.js): Bird's pointer, its selection on the target, the live line with Stop and the
+   summary card. Loaded with the module, never on the first screen. Light and dark from the page's tokens. */
+
+.bird-cursor {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  z-index: 8;
+  display: flex;
+  align-items: flex-start;
+  pointer-events: none;
+  opacity: 0;
+  /* the arrow's tip (2, 1.5 in its 18 x 20 box) on the point */
+  transform: translate(calc(var(--bx, 0px) - 2px), calc(var(--by, 0px) - 2px));
+  transition:
+    transform 140ms cubic-bezier(0.2, 0.7, 0.2, 1),
+    opacity 160ms ease;
+  will-change: transform;
+}
+.bird-cursor.is-on {
+  opacity: 1;
+}
+.bird-cursor.is-still {
+  transition: none;
+}
+.bird-cursor-arrow {
+  inline-size: 18px;
+  block-size: 20px;
+  fill: var(--accent);
+  stroke: var(--surface);
+  stroke-width: 1.4;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 1px 1.5px rgb(0 0 0 / 0.28));
+}
+.bird-cursor-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-block-start: 14px;
+  margin-inline-start: -4px;
+  padding: 2px 8px 2px 6px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.22);
+}
+.bird-cursor-mark {
+  inline-size: 13px;
+  block-size: 12px;
+  fill: currentColor;
+}
+
+/* the target selected by Bird: an accent frame, a light wash (≥ 3:1 against the page in both themes) */
+.bird-sel {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  z-index: 7;
+  inline-size: var(--sw, 0px);
+  block-size: var(--sh, 0px);
+  transform: translate(var(--sx, 0px), var(--sy, 0px));
+  border: 2px solid var(--accent);
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  pointer-events: none;
+  animation: bird-sel-in 160ms ease-out;
+  transition: opacity 600ms ease;
+}
+.bird-sel.is-still {
+  animation: none;
+}
+.bird-sel.is-fading {
+  opacity: 0;
+}
+@keyframes bird-sel-in {
+  from {
+    opacity: 0;
+    transform: translate(var(--sx, 0px), var(--sy, 0px)) scale(0.98);
+  }
+}
+
+/* the live line (« Bird modifie B2:B14… » + Stop), then the summary card, over the surface's bottom */
+.bird-act {
+  position: absolute;
+  inset-block-end: 12px;
+  inset-inline: 12px;
+  z-index: 9;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  max-inline-size: 460px;
+  margin-inline: auto;
+  padding: 6px 6px 6px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.14);
+  font-size: 0.86rem;
+}
+.bird-act-mark {
+  flex: none;
+  inline-size: 18px;
+  block-size: 16px;
+  fill: var(--accent);
+}
+.bird-act-line {
+  flex: 1 1 0;
+  min-inline-size: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bird-act[data-state="live"] .bird-act-mark {
+  animation: bird-act-pulse 1.2s ease-in-out infinite;
+}
+@keyframes bird-act-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+.bird-act-stop {
+  flex: none;
+  min-block-size: 32px;
+  padding-inline: 12px;
+}
+/* the summary card: the title, « Annuler ce tour » and close on a line, the steps on the next one (a phone: the
+   button under them) */
+.bird-act[data-state="done"] {
+  display: grid;
+  grid-template-areas:
+    "title row close"
+    "list list list";
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 2px 8px;
+  padding: 6px 6px 8px 12px;
+}
+.bird-act[data-state="done"] .bird-act-title {
+  grid-area: title;
+}
+.bird-act[data-state="done"] .bird-act-row {
+  grid-area: row;
+}
+.bird-act[data-state="done"] .bird-act-close {
+  grid-area: close;
+}
+.bird-act[data-state="done"] .bird-act-list {
+  grid-area: list;
+}
+.bird-act-title {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 8px;
+  min-inline-size: 0;
+  margin: 0;
+  font-weight: 600;
+}
+.bird-act-row {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+.bird-act-row:empty {
+  display: none;
+}
+.bird-act-close {
+  flex: none;
+  inline-size: 32px;
+  block-size: 32px;
+  font-size: 1.2rem;
+  line-height: 1;
+}
+.bird-act[data-state="undone"] .bird-act-close {
+  margin-inline-start: auto;
+}
+.bird-act .bird-act-undo {
+  min-block-size: 32px;
+  padding-inline: 12px;
+  border: 1px solid var(--line-strong);
+}
+/* the steps, on one muted line under the title (« corrige F9 · corrige F10 · et 17 autre(s) ») */
+.bird-act-list {
+  flex: 1 0 100%;
+  display: -webkit-box;
+  margin: 0;
+  padding: 0 0 0 26px;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  color: var(--muted);
+  font-size: 0.8rem;
+  line-height: 1.45;
+  list-style: none;
+}
+.bird-act-list li {
+  display: inline;
+  overflow-wrap: anywhere;
+}
+.bird-act-list li + li::before {
+  content: " · ";
+}
+/* the live line steps aside when Bird works in the lower half of the surface */
+.bird-act.is-top {
+  inset-block: 12px auto;
+}
+
+/* the cells and text Bird has not reached yet: drawn as before the change until its step comes */
+.wb-c.is-bird-pending .wb-t {
+  opacity: 0;
+}
+.wb-c.is-bird-pending.has-bg {
+  background: transparent;
+}
+.cv-doc .is-bird-pending {
+  opacity: 0.25;
+}
+.cv-doc .is-bird-pending.is-bird-now,
+.cv-doc .is-bird-now {
+  opacity: 1;
+  transition: opacity 180ms ease;
+}
+
+@media (max-width: 480px) {
+  .bird-act {
+    inset-block-end: 8px;
+    inset-inline: 8px;
+    font-size: 0.82rem;
+  }
+  .bird-act.is-top {
+    inset-block: 8px auto;
+  }
+  .bird-act[data-state="done"] {
+    grid-template-areas:
+      "title close"
+      "list list"
+      "row row";
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .bird-act[data-state="done"] .bird-act-row {
+    margin-block-start: 6px;
+    padding-inline-start: 26px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bird-cursor,
+  .bird-sel,
+  .bird-act[data-state="live"] .bird-act-mark,
+  .cv-doc .is-bird-now {
+    animation: none;
+    transition: none;
+  }
+}
+
+/* documents: the layer of the cursor and selections scrolls with the pages */
+.cv-doc.is-bird-acting {
+  position: relative;
+}
+.bird-layer {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  z-index: 8;
+  inline-size: 0;
+  block-size: 0;
+  pointer-events: none;
+}
+.is-bird-host {
+  position: relative;
+}

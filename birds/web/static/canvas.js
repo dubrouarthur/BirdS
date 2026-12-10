@@ -659,6 +659,11 @@ export function onEvent(c, turn, ev) {
       version: a.versions.at(-1).n,
     };
     madeBy(turn, a, Number.isInteger(ev.base) ? ev.base : null);
+    // « voir Bird agir »: the steps of a document's change (the harness's diff, docops.steps), replayed on its pages
+    // (kept beside the artifact, never saved with it)
+    if (ev.doc.kind === "doc" && Array.isArray(ev.steps) && ev.steps.length && a.versions.length > 1)
+      acting.set(a, { steps: ev.steps.slice(0, 12), n: a.versions.at(-1).n, prev: a.versions.at(-2).n });
+    else acting.delete(a);
   }
   if (c !== conv) return true;
   if (ev.open !== false && ev.phase !== "abort") {
@@ -671,8 +676,10 @@ export function onEvent(c, turn, ev) {
     } else if (!shown)
       open(ev.aid, { focus: false, quiet: ev.phase === "stream" });
     else render();
-    if (ev.phase === "final" && panel && !panel.hidden && view.aid === ev.aid)
-      showChanged(a);
+    if (ev.phase === "final" && panel && !panel.hidden && view.aid === ev.aid) {
+      if (acting.has(a)) actOn(a);
+      else showChanged(a);
+    }
   } else if (view.aid === ev.aid) render();
   return true;
 }
@@ -730,6 +737,43 @@ function showChanged(a) {
     });
     el.classList.add("is-changed");
     setTimeout(() => el.classList.remove("is-changed"), 1500);
+  });
+}
+
+let actor = null; // Bird's cursor on the document shown (bird-cursor.js, loaded on first use)
+const acting = new WeakMap(); // artifact -> the steps of its newest version, until they are replayed
+/** « Voir Bird agir » on a document: Bird's cursor goes to each section its change touched, selects the first new
+ * words, the section appears, then the next one; a live line with Stop, then a summary with « Annuler ce tour » (the
+ * version before it made the newest again, as « Annuler »). The steps are the harness's (docops.steps). */
+function actOn(a) {
+  const job = acting.get(a);
+  if (!job || !panel || panel.hidden || view.aid !== a.aid) return; // kept until the panel shows it (open)
+  acting.delete(a);
+  if (a.versions.at(-1)?.n !== job.n || viewingOld(a)) return; // a newer version, or an older one shown
+  a.changed = null; // the cursor shows where: no second scroll and flash
+  requestAnimationFrame(async () => {
+    let M;
+    try {
+      M = await import("./bird-cursor.js");
+    } catch {
+      return;
+    }
+    const doc = panel?.querySelector(".cv-doc");
+    const body = doc?.closest(".cv-body");
+    if (!doc || !body?.parentElement || view.aid !== a.aid) return;
+    actor?.dispose();
+    actor = M.playOnDoc(doc, body.parentElement, job.steps, {
+      lang: state.prefs?.lang === "en" ? "en" : "fr",
+      onUndo: async () => {
+        if (a.versions.at(-1)?.n !== job.n || !restoreVersion(a, job.prev)) return false;
+        a.versions.at(-1).you = true;
+        handlers.save(conv);
+        if (view.aid === a.aid) render();
+        handlers.changed?.(a.aid);
+        announce(t("cv.undo.done"));
+        return true;
+      },
+    });
   });
 }
 
@@ -1406,6 +1450,8 @@ export function open(aid, { focus = true, quiet = false } = {}) {
   if (first) handlers.onOpen?.(before);
   store().active = aid;
   render();
+  // a phone: the change made while the sheet was closed is replayed once it opens on it (« voir Bird agir »)
+  if (acting.has(a)) actOn(a);
   const modal = isModal();
   setModal(modal || sheetFull);
   if (first && !quiet)

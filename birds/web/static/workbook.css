@@ -2142,3 +2142,18 @@
 .wb-calc-cols {
   margin: 0 0 0.25rem;
 }
+
+/* « Voir Bird agir » (bird-cursor.js, bird-cursor.css): Bird's pointer and selections scroll with the cells, its live
+   line and summary card sit over the grid's bottom */
+.wb-actlayer {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  z-index: 6;
+  inline-size: 0;
+  block-size: 0;
+  pointer-events: none;
+}
+.wb-actbar {
+  display: contents;
+}

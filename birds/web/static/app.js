@@ -3083,6 +3083,11 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
       if (turn.live) endWake(turn);
       turn.live = null;
       return paintSoon(turn);
+    case "act":
+      // « voir Bird agir »: a change the harness applied, before the answer is written (birds/harness/workbook/hooks.py
+      // act_event); the editor open beside the chat replays it step by step (workbook.js), nothing is drawn here
+      if (conv === state.conv) document.dispatchEvent(new CustomEvent("bird:act", { detail: { turn, act: event } }));
+      return;
     case "user": {
       // the conversation's language, decided by the server from the person's words: kept and sent back
       if (keepConvLang(conv, event.conv_lang, event.conv_lang_src) && conv === state.conv) markConvLang();
