@@ -1,0 +1,22 @@
+{
+ "note": "Bird S 4B en production (adubrou/Bird-S-4B), scripts/personal_v3.py live sur tests/data/personal_v3_eval.jsonl (180 sondes, sujets et personas jamais vus à l'entraînement). Mesure partielle : le point d'accès a répondu à 53 sondes puis a renvoyé des erreurs (HTTP 400 sur /v1/models au moment du contrôle) ; le détail ligne à ligne de ce passage n'a pas été conservé, seuls ces totaux le sont. À refaire en entier avant de comparer avec le modèle ré-entraîné.",
+ "model": "adubrou/Bird-S-4B",
+ "n": 180,
+ "answered": 53,
+ "errors": 127,
+ "pass": 25,
+ "rate": 0.4717,
+ "by": {
+  "domain": {"pass": 4, "n": 6},
+  "memory": {"pass": 4, "n": 6},
+  "notes_form": {"pass": 2, "n": 6},
+  "notes_unused": {"pass": 3, "n": 5},
+  "notes_used": {"pass": 4, "n": 6},
+  "override": {"pass": 1, "n": 6},
+  "rule": {"pass": 1, "n": 6},
+  "style": {"pass": 1, "n": 6},
+  "voice": {"pass": 5, "n": 6},
+  "lang:en": {"pass": 12, "n": 21},
+  "lang:fr": {"pass": 13, "n": 32}
+ }
+}

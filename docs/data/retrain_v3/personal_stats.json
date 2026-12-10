@@ -22,7 +22,88 @@
     }
    },
    "euros": 0.0471
+  },
+  {
+   "stage": "answers",
+   "scenarios": 500,
+   "kept": 376,
+   "fixed": 0,
+   "rejected": {
+    "markdown title": 32,
+    "language": 27,
+    "does not use what it knows": 6,
+    "mentions the preferences": 19,
+    "uses a note that does not serve the request": 11,
+    "emoji count": 7,
+    "address": 10,
+    "a list": 2,
+    "misses what it had to say": 3,
+    "too short": 1,
+    "banned words (hardware, other models, apology)": 1,
+    "too long": 3,
+    "no answer": 1,
+    "first name repeated": 1
+   },
+   "by_kind": {
+    "notes_form": {
+     "asked": 46,
+     "kept": 29
+    },
+    "voice": {
+     "asked": 150,
+     "kept": 119
+    },
+    "override": {
+     "asked": 35,
+     "kept": 27
+    },
+    "notes_used": {
+     "asked": 28,
+     "kept": 27
+    },
+    "style": {
+     "asked": 41,
+     "kept": 36
+    },
+    "domain": {
+     "asked": 46,
+     "kept": 31
+    },
+    "keep": {
+     "asked": 34,
+     "kept": 21
+    },
+    "rule": {
+     "asked": 18,
+     "kept": 16
+    },
+    "notes_unused": {
+     "asked": 44,
+     "kept": 32
+    },
+    "said": {
+     "asked": 25,
+     "kept": 16
+    },
+    "memory": {
+     "asked": 33,
+     "kept": 22
+    }
+   },
+   "usage": {
+    "gpt-oss-120b": {
+     "calls": 292,
+     "prompt_tokens": 98118,
+     "completion_tokens": 190123
+    },
+    "Mistral-Small-3.2-24B-Instruct-2506": {
+     "calls": 297,
+     "prompt_tokens": 72548,
+     "completion_tokens": 70570
+    }
+   },
+   "euros": 0.1102
   }
  ],
- "euros_total": 0.0471
+ "euros_total": 0.1573
 }

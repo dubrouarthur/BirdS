@@ -90,6 +90,49 @@ def leaks(rec: dict, hashes: set[str], folds: set[str]) -> str:
     return ""
 
 
+def users_key(msgs: list[dict]) -> str:
+    return hashlib.sha1(" ".join(" ".join(str(m.get("content")).lower().split()) for m in msgs
+                                 if m["role"] == "user").encode()).hexdigest()  # fmt: skip
+
+
+def alignment_positives(pairs: str, dev: str, base: str, hashes: set[str], folds: set[str]) -> tuple[list[dict], dict]:
+    """SFT records from preference pairs: prompt + chosen answer, in the pair's own (production) format. Skipped: a
+    prompt the base mix already answers (its ``pref_chosen`` records), a prompt of the held-out pairs, a second pair
+    on the same prompt, a bench prompt. The rejected sides stay in the pairs file for a later preference stage."""
+    held = set()
+    if dev:
+        with open(dev, encoding="utf-8") as f:
+            held = {users_key(json.loads(x)["prompt"]) for x in f if x.strip()}
+    known = set()
+    with open(base, encoding="utf-8") as f:
+        for line in f:
+            if line.strip():
+                known.add(users_key(json.loads(line)["messages"]))
+    out, st, seen = [], collections.Counter(), set()
+    with open(pairs, encoding="utf-8") as f:
+        for line in f:
+            if not line.strip():
+                continue
+            x = json.loads(line)
+            st["pairs"] += 1
+            key = users_key(x["prompt"])
+            why = ("already_in_base" if key in known else "held_out_pair" if key in held else
+                   "same_prompt" if key in seen else "")  # fmt: skip
+            rec = {"id": "align-" + x["id"], "source": x["source"], "license": x["license"], "lang": x["lang"],
+                   "task": "pref_chosen", "thinking": bool(x.get("thinking")), "tools": x.get("tools") or [],
+                   "messages": list(x["prompt"]) + list(x["chosen"]), "template": "align_" + str(x.get("failure"))}  # fmt: skip
+            why = why or ("bench" if leaks(rec, hashes, folds) else "")
+            if why:
+                st["skipped_" + why] += 1
+                continue
+            seen.add(key)
+            st["kept"] += 1
+            st["family_" + str(x.get("family")).split("-", 1)[-1]] += 1
+            st["failure_" + str(x.get("failure"))] += 1
+            out.append(rec)
+    return out, dict(st)
+
+
 def clean(records: list[dict], hashes: set[str], folds: set[str]) -> tuple[list[dict], dict]:
     """The records without those that meet a bench, ids made unique; and what was removed. The generators filter
     on their own benches; this pass applies every bench to every record (a trigger-bench phrase in a canvas
@@ -176,12 +219,16 @@ def build(a) -> dict:
     eval_users = set()
     if P.EVAL_SET.is_file():
         eval_users = {json.loads(x)["user"] for x in P.EVAL_SET.read_text("utf-8").splitlines() if x.strip()}
-    personal_all = [] if a.no_personal else P.records()
+    personal_all = [] if a.no_personal else P.records(Path(a.personal) if a.personal else None)
     personal = [r for r in personal_all if not any(m["role"] == "user" and m["content"] in eval_users for m in r["messages"])]
     personal, cleaned_personal = clean(personal, hashes, folds)
     cleaned_personal["removed_eval_probe"] = len(personal_all) - len(personal) - sum(
         v for k, v in cleaned_personal.items() if k.startswith("removed_"))
     added += personal
+    # the alignment set as positive examples: the chosen side of the preference pairs the production mix did not
+    # already hold (same prompt), never a pair of the held-out slice (pairs_dev: preference accuracy before/after)
+    align, align_stats = alignment_positives(a.pairs, a.pairs_dev, a.base, hashes, folds) if a.pairs else ([], {})
+    added += align
 
     leak = audit(added, hashes, folds)
     leak["cleaned_before"] = {"train": cleaned, "eval": cleaned_eval}
@@ -280,6 +327,8 @@ def build(a) -> dict:
                   "dropped_too_long": new.get("dropped", 0), "longest_tokens": new.get("longest"),
                   "by_task": dict(collections.Counter(r["task"] for r in added)),
                   "section9_once": dict(fam), "section9_copies": a.copies,
+                  "alignment": {**align_stats, "tokens": count_tokens(align, a.tokenizer, a.max_len)["tokens"]
+                                if a.tokenizer and align else None},  # fmt: skip
                   "personal": {"records": len(personal), "by_task": dict(collections.Counter(r["task"] for r in personal)),
                                "by_lang": dict(collections.Counter(r["lang"] for r in personal)),
                                "tokens": count_tokens(personal, a.tokenizer, a.max_len)["tokens"] if a.tokenizer and personal else None,
@@ -317,6 +366,9 @@ def main(argv=None) -> int:
                     "counted, for the plan at a smaller --max-len")  # fmt: skip
     ap.add_argument("--max-len", type=int, default=12288)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--pairs", default="", help="preference pairs (pairs_train.jsonl): chosen sides become SFT records")
+    ap.add_argument("--pairs-dev", default="", help="held-out pairs: never in train")
+    ap.add_argument("--personal", default="", help="personal.jsonl elsewhere than docs/data/retrain_v3/")
     ap.add_argument("--no-personal", action="store_true", help="without docs/data/retrain_v3/personal.jsonl")
     a = ap.parse_args(argv)
     man = build(a)

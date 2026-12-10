@@ -391,7 +391,12 @@ def prioritise(batches: list[list[dict]], sources: set[str], span: float, rng: r
     def first(b) -> bool:
         return 2 * sum(1 for e in b if e.get("source") in sources) > len(b)
 
-    keyed = [(rng.random() * (span if first(b) else 1.0), i) for i, b in enumerate(batches)]
+    flags = [first(b) for b in batches]
+    n, p = len(batches), sum(flags)
+    # the share of the shuffle keys given to the priority batches so that they end at ``span`` of the positions
+    k = (span * n - p) / max(n - p, 1)
+    k = k if k > 0 else span  # more priority batches than the span holds: they simply come earlier on average
+    keyed = [(rng.random() * (k if f else 1.0), i) for i, f in enumerate(flags)]
     return [batches[i] for _k, i in sorted(keyed)]
 
 
@@ -852,23 +857,33 @@ def train(a):
             if world > 1:
                 sync_grads(params, dist, world)
                 # the step's loss, tokens and the stop decision, shared: every rank logs and stops alike
-                box = torch.zeros(3 + world, dtype=torch.float64, device=dev)
+                box = torch.zeros(4 + world, dtype=torch.float64, device=dev)
                 box[0], box[1], box[2] = step_loss, step_tokens, float(stop_now and main_rank)
-                box[3 + rank] = torch.cuda.max_memory_allocated() / 2**30 if dev == "cuda" else 0.0
+                box[3] = elapsed if main_rank else 0.0  # rank 0's clock: one learning rate for every rank
+                box[4 + rank] = torch.cuda.max_memory_allocated() / 2**30 if dev == "cuda" else 0.0
                 dist.all_reduce(box)
                 step_loss, step_tokens, stop_now = box[0].item() / world, int(box[1].item()), box[2].item() > 0
-                mem = [round(x, 1) for x in box[3:].tolist()]
+                elapsed = box[3].item()
+                mem = [round(x, 1) for x in box[4:].tolist()]
             torch.nn.utils.clip_grad_norm_(params, a.max_grad_norm)
             opt.step()
             sched.step()
             step += 1
+            if a.time_budget and a.lr_by_time:
+                # a run that its time budget will stop before the last planned step still ends its cosine: the decay
+                # follows whichever is further, the steps done or the time used
+                prog = max(step / max(1, total), elapsed / (a.time_budget * 60))
+                lr_now = a.lr * min(1.0, (step + 1) / warm) * (
+                    a.min_lr_ratio + (1 - a.min_lr_ratio) * 0.5 * (1 + math.cos(math.pi * min(1.0, prog))))
+                for g in opt.param_groups:
+                    g["lr"] = lr_now
             run_loss, run_n, seen_tokens = run_loss + step_loss, run_n + a.grad_accum, seen_tokens + step_tokens
             elapsed = time.time() - t_train
             if step % a.log_steps == 0 or step == total or step in EARLY_LOG_STEPS:
                 rec = {
                     "step": step,
                     "loss": round(run_loss / run_n, 4),
-                    "lr": sched.get_last_lr()[0],
+                    "lr": opt.param_groups[0]["lr"],
                     "tokens_per_second": round(seen_tokens / elapsed),
                     "minutes": round(elapsed / 60, 1),
                     "energy_wh": pm.wh,
@@ -983,6 +998,8 @@ def main():
     ap.add_argument("--max-eval", type=int, default=600)
     ap.add_argument("--eval-steps", type=int, default=250)
     ap.add_argument("--log-steps", type=int, default=25)
+    ap.add_argument("--no-lr-by-time", dest="lr_by_time", action="store_false", help="with a time budget, keep the "
+                    "learning rate on the planned steps only (default: the cosine also follows the time used)")  # fmt: skip
     ap.add_argument("--time-budget", type=float, default=0, help="training minutes; clean stop beyond (0 = none)")
     ap.add_argument("--gen-batch-tokens", type=int, default=48000)
     ap.add_argument("--seed", type=int, default=0)
