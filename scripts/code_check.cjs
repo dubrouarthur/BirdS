@@ -8,7 +8,6 @@
 // docs.json: [{"id": "...", "doc": {kind: "code", code: {...}}, "probe": {...}}]. Uses the preinstalled Playwright.
 // probe (all optional): {"fill": "100", "expect": ["chart", "sort", "filter", "text:<s>", "changes", "invalid",
 // "h1", "cta", "degree"]}.
-const { chromium } = require("playwright");
 const fs = require("fs");
 const path = require("path");
 
@@ -206,12 +205,18 @@ function a11yOf() {
   };
 }
 
+// the text a page shows when its own code failed (the preview's network refusal, a caught error)
+const ERROR_SHOWN = /aperçu sans réseau|offline preview has no network|\b(?:erreur|error)\s*:|\bfailed to fetch\b/i;
+const errorShown = (text) => ERROR_SHOWN.test(text || "");
+
 async function sig(page) {
   return page.evaluate(() => {
     const b = document.body;
     if (!b) return "";
+    // a checkbox's state, and the value of a field the page itself writes (a calculator's read-only display): never
+    // the value the probe typed, which would count as a change by itself
     const vals = [...document.querySelectorAll("input, select, textarea")].map((e) =>
-      e.type === "checkbox" || e.type === "radio" ? e.checked : "",
+      e.type === "checkbox" || e.type === "radio" ? e.checked : e.readOnly || e.disabled ? e.value : "",
     );
     return `${b.innerText.length}:${b.innerText.slice(0, 4000)}|${b.querySelectorAll("*").length}|${vals.join(",")}|${
       [...b.querySelectorAll("[class]")].map((e) => e.className).join(" ").length
@@ -223,6 +228,7 @@ async function probe(page, spec) {
   const out = {};
   const expect = spec.expect || [];
   const start = await sig(page);
+  const startText = await page.evaluate(() => (document.body?.innerText || "").toLowerCase());
   if (expect.includes("h1")) out.h1 = (await page.locator("h1:visible").count()) > 0;
   if (expect.includes("cta"))
     out.cta = (await page.locator("button:visible, a[href]:visible, input[type=submit]:visible").count()) > 0;
@@ -345,6 +351,11 @@ async function probe(page, spec) {
   await page.waitForTimeout(400);
   const end = await sig(page);
   out.changes = end !== start;
+  // an error message that appeared (« Erreur : Aperçu sans réseau », a caught fetch) is not the feature working
+  // (code review 10/12/2026: the converter's only « change » was its error text, counted as a pass)
+  const shown = await page.evaluate(() => (document.body?.innerText || "").toLowerCase());
+  out.error_shown = errorShown(shown) && !errorShown(startText);
+  if (out.error_shown) out.changes = false;
   if (expect.includes("invalid"))
     out.invalid =
       out.changes ||
@@ -359,7 +370,10 @@ async function probe(page, spec) {
   return { ...out, clicked, pass };
 }
 
-(async () => {
+module.exports = { errorShown };
+
+if (require.main === module) (async () => {
+  const { chromium } = require("playwright");
   const [base, file, shots] = process.argv.slice(2);
   const docs = JSON.parse(fs.readFileSync(file, "utf8"));
   const mod = await bundler();

@@ -250,11 +250,25 @@ class Live:
         return self.c.post(self.url + path, headers=self.head, json=json)
 
 
-def send(client, messages: list[dict], canvas: dict | None) -> dict:
-    """One turn as app.js sends it: the history and, when the canvas holds a document, that document shown."""
-    body = {"messages": messages, "lang": "fr"}
+REFLEXION = "auto"  # --reflexion: what the app sends (static/app.js: « auto »); « off » leaves the field out
+
+
+def send_body(messages: list[dict], canvas: dict | None, reflexion: str | None = None) -> dict:
+    """The body app.js sends: the history, the Mode Réflexion (« auto » by default), the document shown."""
+    level = REFLEXION if reflexion is None else reflexion
+    body: dict = {"messages": messages, "lang": "fr"}
+    if level and level != "off":
+        body["reflexion"] = level
     if canvas:
         body["canvas"] = canvas
+    return body
+
+
+def send(client, messages: list[dict], canvas: dict | None) -> dict:
+    """One turn as app.js sends it: the history and, when the canvas holds a document, that document shown."""
+    from code_eval import infra_of, reflexion_of
+
+    body = send_body(messages, canvas)
     t0 = time.monotonic()
     r = client.post("/api/chat", json=body)
     seconds = round(time.monotonic() - t0, 1)
@@ -279,6 +293,8 @@ def send(client, messages: list[dict], canvas: dict | None) -> dict:
         "steps": [s.get("tool") for s in events if s.get("type") == "step" and s.get("status") != "running"],
         "suggestions": [i.get("label") for e in events if e.get("type") == "suggestions" for i in e.get("items") or []],
         "error": next((e for e in events if e.get("type") == "error"), None),
+        "reflexion": reflexion_of(events),
+        "infra": infra_of(next((e for e in events if e.get("type") == "error"), None)),
     }
 
 
@@ -409,13 +425,15 @@ def run_session(client, sess: dict, frame: str, budget: list[int], label: str) -
             "changed": after != code_before, "diff_lines": diff_size(code_before, after),
             "files": [f.get("name") for f in files], "lines": after.count("\n") + 1 if after else 0,
             "kit": ((got["doc"] or {}).get("code") or {}).get("kit"), "answer": got["answer"][:8000],
-            "suggestions": got["suggestions"], "check": chk, "label": label,
+            "suggestions": got["suggestions"], "check": chk, "label": label, "reflexion": got["reflexion"],
+            "infra": got["infra"],
         }  # fmt: skip
         if got["doc"]:
             row["code"] = files  # kept to read the failures again
         rows.append(row)
         print(json.dumps({"session": sess["id"], "turn": k + 1, "ok": row["ok"], "symptoms": symptoms,
                           "path": got["path"], "model": got["model"], "s": got["seconds"], "tokens": got["tokens"],
+                          "level": (got["reflexion"] or {}).get("level"), "infra": got["infra"],
                           "diff": row["diff_lines"], "files": row["files"]}, ensure_ascii=False), flush=True)  # fmt: skip
         if got["answer"]:
             m = {"role": "assistant", "content": got["answer"]}
@@ -447,6 +465,9 @@ def summary(results: list[dict]) -> dict:
         "seconds_max": secs[-1] if secs else None,
         "completion_tokens": sum((t["tokens"][1] or 0) for t in turns),
         "models": sorted({str(t["model"]) for t in turns}),
+        "levels": {k: sum(1 for t in turns if ((t.get("reflexion") or {}).get("level") or "none") == k)
+                   for k in sorted({(t.get("reflexion") or {}).get("level") or "none" for t in turns})},
+        "infra": sum(1 for t in turns if t.get("infra")),
     }
 
 
@@ -459,7 +480,12 @@ def main() -> int:
     ap.add_argument("--max-gens", type=int, default=40)
     ap.add_argument("--live", default="", help="a deployed Bird (https://…): its /api/chat instead of a local app")
     ap.add_argument("--access", default=os.environ.get("BIRD_ACCESS", ""), help="access code of that server, if any")
+    ap.add_argument("--reflexion", default="auto",
+                    choices=("auto", "colibri", "hirondelle", "faucon", "chouette", "albatros", "off"),
+                    help="Mode Réflexion sent with each turn: « auto » as the app (default); « off » omits the field")
     a = ap.parse_args()
+    global REFLEXION
+    REFLEXION = a.reflexion
     if not a.live and not os.environ.get("BIRD_BASE_URL"):
         print("set BIRD_BASE_URL (and BIRD_MODEL, BIRD_SERVED_MODEL, BIRD_API_KEY), or --live https://…")
         return 2
