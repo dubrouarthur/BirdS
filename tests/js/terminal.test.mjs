@@ -466,3 +466,22 @@ test("v5: what a run reached through the gate is shown per host, a refusal in wo
   const nested = renderTerminal({ ...CARD, files: ["site/index.html", "site.zip"] }, null);
   assert.deepEqual([...all(all(nested, ".term-files")[0], "li")].map(text), ["site/index.html", "site.zip"]);
 });
+
+test("« Relancer » asks Bird to run a finished shell command again, never a program's code", async () => {
+  const { rerunText } = await import("../../birds/web/static/terminal.js");
+  const shell = { bin: "ls", argv: "-la", code: "", line: "ls -la" };
+  assert.equal(rerunText(shell, "ls -la", false), "Relance la commande `ls -la` et montre-moi la sortie.");
+  assert.equal(rerunText(shell, "ls -la", true), "", "a run in progress is not run again");
+  assert.equal(rerunText({ bin: "python", code: "print(1)" }, "python", false), "", "the code is never resent");
+  assert.equal(rerunText(shell, "x".repeat(201), false), "", "too long to be said in one message");
+  assert.equal(rerunText(shell, "echo `id`", false), "", "a backtick would break the quoted command");
+  state.prefs.lang = "en";
+  assert.equal(rerunText(shell, "ls -la", false), "Run the command `ls -la` again and show me the output.");
+  state.prefs.lang = "fr";
+  // the button is in the console of a finished command, not in one of a Python program
+  const card = { type: "terminal", lang: "sh", code: "wc -l notes.txt", stdout: "2 notes.txt", exit_code: 0 };
+  const btn = renderConsole([card], { steps: [] }).querySelector(".term-rerun");
+  assert.ok(btn, "a finished shell command offers « Relancer »");
+  assert.match(text(btn), /Relancer/);
+  assert.equal(renderConsole([CARD], { steps: [] }).querySelector(".term-rerun"), null, "not for Python");
+});

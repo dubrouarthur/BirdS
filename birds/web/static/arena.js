@@ -1,0 +1,377 @@
+// « Comparer les modèles » (the Arena): the same message sent to two of Bird's models, both answers written side by
+// side as they come (one column each on a phone, two on a desktop), each with the server's own figures: time,
+// tokens, speed, energy. Opened from the model selector (model-picker.js), loaded on first use. A temporary chat:
+// nothing is kept, nothing goes to the conversation. Logic: arena-data.js (pure, tested).
+import { button, fmtEnergy, fmtInt, fmtNum, fmtSeconds, h, icon, state, t } from "./core.js";
+import { STRINGS } from "./i18n.js";
+import { renderMarkdown, stabilize } from "./markdown.js";
+import { typeset } from "./answers.js"; // formulas: the self-hosted KaTeX, as in the chat
+import { ARENA_MAX_CHARS, applyArena, arenaBody, arenaPair, arenaVerdict, newSide, noticeText, sideFigures, sseFrames } from "./arena-data.js";
+
+export const ARENA_STRINGS = {
+  fr: {
+    "arena.open": "Comparer les modèles",
+    "arena.open.hint": "La même question à deux modèles, côte à côte",
+    "arena.sub": "Le même message, envoyé à deux modèles Bird côte à côte. Conversation temporaire : rien n'est gardé.",
+    "arena.label": "Message à comparer",
+    "arena.placeholder": "Posez la même question aux deux modèles…",
+    "arena.go": "Comparer",
+    "arena.stop": "Arrêter",
+    "arena.close": "Fermer la comparaison",
+    "arena.idle": "Prêt",
+    "arena.queued": "Attend l'autre modèle…",
+    "arena.thinking": "Réfléchit…",
+    "arena.working": "Utilise ses outils…",
+    "arena.writing": "Écrit…",
+    "arena.done": "Terminé",
+    "arena.stopped": "Arrêté",
+    "arena.error": "Erreur",
+    "arena.fig.time": "Temps",
+    "arena.fig.tokens": "Jetons produits",
+    "arena.fig.speed": "Vitesse",
+    "arena.fig.speed.v": "{n} jetons/s",
+    "arena.fig.energy": "Énergie",
+    "arena.fig.estimated": "(estimés)",
+    "arena.thought": "A réfléchi {time}",
+    "arena.steps.one": "1 étape",
+    "arena.steps.many": "{n} étapes",
+    "arena.faster": "Plus rapide",
+    "arena.lighter": "Moins d'énergie",
+    "arena.foot": "Chiffres du serveur pour chaque réponse : temps total, jetons comptés, énergie mesurée ou estimée (≈).",
+    "arena.empty": "Écrivez un message à comparer.",
+    "arena.announce.done": "Les deux réponses sont là.",
+  },
+  en: {
+    "arena.open": "Compare models",
+    "arena.open.hint": "The same question to two models, side by side",
+    "arena.sub": "The same message, sent to two Bird models side by side. Temporary chat: nothing is kept.",
+    "arena.label": "Message to compare",
+    "arena.placeholder": "Ask both models the same question…",
+    "arena.go": "Compare",
+    "arena.stop": "Stop",
+    "arena.close": "Close the comparison",
+    "arena.idle": "Ready",
+    "arena.queued": "Waiting for the other model…",
+    "arena.thinking": "Thinking…",
+    "arena.working": "Using its tools…",
+    "arena.writing": "Writing…",
+    "arena.done": "Done",
+    "arena.stopped": "Stopped",
+    "arena.error": "Error",
+    "arena.fig.time": "Time",
+    "arena.fig.tokens": "Tokens out",
+    "arena.fig.speed": "Speed",
+    "arena.fig.speed.v": "{n} tokens/s",
+    "arena.fig.energy": "Energy",
+    "arena.fig.estimated": "(estimated)",
+    "arena.thought": "Thought for {time}",
+    "arena.steps.one": "1 step",
+    "arena.steps.many": "{n} steps",
+    "arena.faster": "Faster",
+    "arena.lighter": "Less energy",
+    "arena.foot": "The server's figures for each answer: total time, counted tokens, measured or estimated (≈) energy.",
+    "arena.empty": "Write a message to compare.",
+    "arena.announce.done": "Both answers are in.",
+  },
+};
+for (const [lang, strings] of Object.entries(ARENA_STRINGS)) Object.assign(STRINGS[lang], strings);
+
+let open = null; // {el, scrim, sides, cols, controller, back, ...}
+
+const lang = () => (state.prefs.lang === "en" ? "en" : "fr");
+
+function stateText(side) {
+  if (side.status === "off") return side.reason;
+  if (side.status === "queued") return t("arena.queued");
+  if (side.status === "error") return t("arena.error");
+  if (side.status === "stopped") return t("arena.stopped");
+  if (side.status === "done") return t("arena.done");
+  if (side.status === "running") {
+    if (side.text || side.answer) return t("arena.writing");
+    if (side.thinking) return t("arena.thinking");
+    return side.steps ? t("arena.working") : t("arena.thinking");
+  }
+  return t("arena.idle");
+}
+
+function figureNodes(side) {
+  return sideFigures(side).map((f) => {
+    const value =
+      f.key === "time"
+        ? fmtSeconds(f.value)
+        : f.key === "tokens"
+          ? `${fmtInt(f.value)}${f.estimated ? ` ${t("arena.fig.estimated")}` : ""}`
+          : f.key === "speed"
+            ? t("arena.fig.speed.v", { n: fmtNum(f.value, 1) })
+            : fmtEnergy(f.value, f.kind);
+    return h("div", { class: "arena-fig" }, h("dt", { text: t(`arena.fig.${f.key}`) }), h("dd", { class: "num", text: value }));
+  });
+}
+
+function buildCol(side, i) {
+  const id = `arena-h-${i}`;
+  const status = h("span", { class: "arena-state" });
+  const answer = h("div", { class: "arena-answer md" });
+  const meta = h("p", { class: "arena-meta" });
+  const notice = h("p", { class: "arena-notice", hidden: true });
+  const figs = h("dl", { class: "arena-figs" });
+  const badges = h("p", { class: "arena-badges" });
+  const el = h(
+    "article",
+    { class: "arena-col", "aria-labelledby": id, "data-model": side.model },
+    h("header", { class: "arena-col-head" }, h("h3", { id, class: "arena-name", text: side.label }), status),
+    notice,
+    answer,
+    meta,
+    figs,
+    badges,
+  );
+  return { el, status, answer, meta, notice, figs, badges, drawn: "" };
+}
+
+function paintCol(col, side, verdict, i) {
+  col.el.dataset.status = side.status;
+  col.status.textContent = stateText(side);
+  col.status.classList.toggle("arena-live", side.status === "running" || side.status === "queued");
+  const text = side.answer || side.text;
+  if (col.drawn !== text) {
+    col.drawn = text;
+    col.answer.innerHTML = text ? renderMarkdown(side.answer ? text : stabilize(text)) : "";
+    if (side.answer && col.answer.querySelector(".md-math")) typeset(col.answer);
+  }
+  const notice = noticeText(side, lang());
+  col.notice.hidden = !notice && !side.error;
+  col.notice.textContent = side.error || notice;
+  col.notice.classList.toggle("is-error", !!side.error);
+  const meta = [
+    side.thought_s > 0 ? t("arena.thought", { time: fmtSeconds(side.thought_s) }) : "",
+    side.steps ? t(side.steps === 1 ? "arena.steps.one" : "arena.steps.many", { n: side.steps }) : "",
+  ].filter(Boolean);
+  col.meta.textContent = meta.join(" · ");
+  col.meta.hidden = !meta.length;
+  col.figs.replaceChildren(...figureNodes(side));
+  col.figs.hidden = !col.figs.firstChild;
+  const marks = [verdict.faster === i && t("arena.faster"), verdict.lighter === i && t("arena.lighter")].filter(Boolean);
+  col.badges.replaceChildren(...marks.map((m) => h("span", { class: "badge badge-auto arena-badge", text: m })));
+  col.badges.hidden = !marks.length;
+}
+
+let frame = 0;
+function paint() {
+  if (!open || frame) return;
+  frame = requestAnimationFrame(() => {
+    frame = 0;
+    if (!open) return;
+    const both = open.sides.every((s) => s.status === "done");
+    const verdict = both ? arenaVerdict(open.sides[0], open.sides[1]) : { faster: null, lighter: null };
+    open.sides.forEach((s, i) => paintCol(open.cols[i], s, verdict, i));
+    const busy = open.sides.some((s) => s.status === "running" || s.status === "queued");
+    open.go.replaceChildren(icon(busy ? "stop" : "send"), h("span", { class: "btn-label", text: t(busy ? "arena.stop" : "arena.go") }));
+    open.go.dataset.busy = busy ? "1" : "";
+    open.el.setAttribute("aria-busy", busy ? "true" : "false");
+  });
+}
+
+/** One side's stream: its events into its state, the column redrawn at most once per frame. 429 « too many at
+ *  once » (a deployment that serves one answer per person at a time): the side waits for the other, then goes. */
+async function runSide(side, body, signal, headers) {
+  const response = await fetch("/api/chat", {
+    method: "POST",
+    headers: { ...headers(), Accept: "text/event-stream" },
+    body: JSON.stringify(body),
+    signal,
+  });
+  if (!response.ok || !response.body) {
+    let detail = null;
+    try {
+      detail = (await response.json()).detail;
+    } catch {
+      /* not JSON */
+    }
+    if (response.status === 429 && detail?.code === "concurrency_limit") return "busy";
+    side.status = "error";
+    side.error = String(detail?.message || `HTTP ${response.status}`).slice(0, 300);
+    paint();
+    return "error";
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const { events, rest } = sseFrames(buffer);
+    buffer = rest;
+    for (const ev of events) if (applyArena(side, ev)) paint();
+  }
+  if (side.status === "running") side.status = "done";
+  paint();
+  return "done";
+}
+
+async function compare() {
+  if (!open) return;
+  const busy = open.sides.some((s) => s.status === "running" || s.status === "queued");
+  if (busy) return stop();
+  const text = open.input.value.trim().slice(0, ARENA_MAX_CHARS);
+  if (!text) {
+    open.hint.textContent = t("arena.empty");
+    open.input.focus();
+    return;
+  }
+  open.hint.textContent = "";
+  const controller = new AbortController();
+  open.controller = controller;
+  open.sides = open.pair.map((m) => newSide(m));
+  open.cols.forEach((c) => (c.drawn = null));
+  const opts = { lang: lang(), reflexion: open.reflexion, thinking: open.reflexion !== "colibri", tz: open.tz };
+  const live = open.sides.filter((s) => s.status !== "off");
+  for (const s of live) {
+    s.status = "running";
+    s.started = Date.now();
+  }
+  paint();
+  const go = (s) =>
+    runSide(s, arenaBody(text, s.model, opts), controller.signal, open.headers).catch((e) => {
+      if (s.status === "running" || s.status === "queued") {
+        s.status = controller.signal.aborted ? "stopped" : "error";
+        if (!controller.signal.aborted) s.error = String(e?.message || e).slice(0, 200);
+      }
+      paint();
+      return "error";
+    });
+  const results = await Promise.all(live.map((s) => go(s)));
+  // a side turned away because the other was running: its turn now, alone
+  for (const [i, s] of live.entries()) {
+    if (results[i] !== "busy" || controller.signal.aborted) continue;
+    s.status = "running";
+    s.started = Date.now();
+    paint();
+    if ((await go(s)) === "busy") {
+      s.status = "error";
+      s.error = t("arena.queued");
+    }
+  }
+  if (open && open.controller === controller) {
+    open.live.textContent = t("arena.announce.done");
+    paint();
+  }
+}
+
+function stop() {
+  if (!open?.controller) return;
+  open.controller.abort();
+  for (const s of open.sides) if (s.status === "running" || s.status === "queued") s.status = "stopped";
+  paint();
+}
+
+export function closeArena() {
+  if (!open) return;
+  open.controller?.abort();
+  document.removeEventListener("keydown", open.onKey, true);
+  open.el.remove();
+  open.scrim.remove();
+  document.body.classList.remove("arena-open");
+  const back = open.back;
+  open = null;
+  back?.focus?.();
+}
+
+function trapKey(e) {
+  if (!open) return;
+  if (e.key === "Escape") {
+    e.preventDefault();
+    e.stopPropagation();
+    closeArena();
+    return;
+  }
+  if (e.key !== "Tab") return;
+  const items = [...open.el.querySelectorAll("button, textarea, [href], [tabindex]:not([tabindex='-1'])")].filter(
+    (x) => !x.disabled && !x.hidden && x.offsetParent !== null,
+  );
+  if (!items.length) return;
+  const first = items[0];
+  const last = items[items.length - 1];
+  if (e.shiftKey && document.activeElement === first) {
+    e.preventDefault();
+    last.focus();
+  } else if (!e.shiftKey && document.activeElement === last) {
+    e.preventDefault();
+    first.focus();
+  }
+}
+
+let sheetReady = null;
+/** arena.css, versioned like this file (birds/web/assets.py): resolves once it applies (or failed, or 4 s passed). */
+function styleSheet() {
+  sheetReady ||= new Promise((done) => {
+    const href = new URL("./arena.css", import.meta.url).href;
+    if (document.querySelector(`link[href="${href}"]`)) return done();
+    const link = Object.assign(document.createElement("link"), { rel: "stylesheet", href, onload: done, onerror: done });
+    document.head.append(link);
+    setTimeout(done, 4000);
+  });
+  return sheetReady;
+}
+
+/**
+ * Opens the comparison. ``headers()``: the request headers of the app (its mode, its access key); ``text``: what the
+ * message box holds, as a start; ``current``: the model in use; ``reflexion``: the same reasoning choice for both.
+ */
+export async function openArena({ headers, text = "", current = "", reflexion = "auto", tz = "", back = null } = {}) {
+  if (open) closeArena();
+  await styleSheet(); // never drawn without its style sheet
+  const pair = arenaPair(state.health, current, lang());
+  if (pair.length < 2 || typeof headers !== "function") return null;
+  const input = h("textarea", {
+    id: "arena-q",
+    class: "arena-input",
+    rows: "2",
+    maxlength: String(ARENA_MAX_CHARS),
+    placeholder: t("arena.placeholder"),
+    "aria-describedby": "arena-hint",
+  });
+  input.value = String(text || "").slice(0, ARENA_MAX_CHARS);
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      compare();
+    }
+  });
+  const go = button("btn-primary arena-go", "send", t("arena.go"), () => compare(), { type: "button", "data-act": "arena-go" });
+  const hint = h("p", { id: "arena-hint", class: "arena-hint", "aria-live": "polite" });
+  const sides = pair.map((m) => newSide(m));
+  const cols = sides.map((s, i) => buildCol(s, i));
+  const live = h("p", { class: "sr-only", "aria-live": "polite" });
+  const el = h(
+    "section",
+    { class: "arena", role: "dialog", "aria-modal": "true", "aria-labelledby": "arena-title", "aria-describedby": "arena-sub" },
+    h(
+      "header",
+      { class: "arena-head" },
+      h("div", { class: "arena-titles" }, h("h2", { id: "arena-title", class: "arena-title" }, icon("split"), h("span", { text: t("arena.open") })),
+        h("p", { id: "arena-sub", class: "arena-sub", text: t("arena.sub") })),
+      button("btn-quiet btn-icon arena-close", "cross", t("arena.close"), () => closeArena(), { "data-act": "arena-close" }),
+    ),
+    h(
+      "div",
+      { class: "arena-ask" },
+      h("label", { for: "arena-q", class: "sr-only", text: t("arena.label") }),
+      input,
+      go,
+    ),
+    hint,
+    h("div", { class: "arena-cols" }, cols.map((c) => c.el)),
+    h("p", { class: "arena-foot", text: t("arena.foot") }),
+    live,
+  );
+  const scrim = h("div", { class: "arena-scrim", onclick: () => closeArena() });
+  document.body.append(scrim, el);
+  document.body.classList.add("arena-open");
+  open = { el, scrim, pair, sides, cols, input, go, hint, live, headers, reflexion, tz, back, controller: null, onKey: trapKey };
+  document.addEventListener("keydown", trapKey, true);
+  paint();
+  input.focus();
+  return el;
+}

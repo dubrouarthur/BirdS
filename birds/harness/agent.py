@@ -1203,6 +1203,15 @@ def _check_untrusted_url(url: object, ctx: Context) -> None:
 
 PAUSE = guard.PAUSE  # a confirm callback returns this to end the run with a pending action (see Agent.run)
 _TOOL_OPEN = "<tool_call>"
+# what opens a call in the 35B's format when the model forgets the « <tool_call> » wrapper (birds/parse.py reads both):
+# neither ever reaches the page, in the answer nor in the live reasoning
+_CALL_OPENS = (_TOOL_OPEN, "<function=")
+
+
+def _call_at(text: str) -> int:
+    """Where ``text`` opens a tool call (either form), -1 when it does not."""
+    found = [i for i in (text.find(o) for o in _CALL_OPENS) if i >= 0]
+    return min(found) if found else -1
 
 
 @dataclass
@@ -1243,6 +1252,14 @@ class Hooks:
     # the reasoning as it is written (redacted, whole words, a few at a time): the page shows Bird thinking while it
     # thinks, not after. ``on_think("")`` first marks a new reasoning (a new generation): the page starts over
     on_think: Callable[[str], None] | None = None
+    # one finished reasoning of the run, as soon as its generation ends: {"at", "text", "seconds"} (Run.thoughts).
+    # The page places it in the trace before the step ``at``: search, pages read, code run and what the model
+    # thought between them, in the order they happened
+    on_thought: Callable[[dict], None] | None = None
+
+
+THOUGHT_CHARS = 6000  # of one reasoning kept in the trace (the model's context keeps it whole)
+MAX_THOUGHTS = 40  # reasonings kept in one run's trace (a long agent run: the last ones)
 
 
 @dataclass
@@ -1257,6 +1274,8 @@ class Run:
     shrunk: int = 0  # times the conversation was made smaller after the model's context overflowed
     lang: str = "en"
     steps: list[Step] = field(default_factory=list)
+    # the reasonings of the run in order, each where it happened: {"at": steps made before it, "text", "seconds"}
+    thoughts: list[dict] = field(default_factory=list)
     sources: list[str] = field(default_factory=list)
     source_titles: dict[str, str] = field(default_factory=dict)  # url -> title, when known without the steps (crew)
     drafts: list[dict] = field(default_factory=list)
@@ -1316,6 +1335,8 @@ class AnswerStream:
             emit = self._gate.feed
         self.emit, self.state, self.buf, self.shown = emit, ("think" if thinking else "lead"), "", ""
         self.think, self.thought = think, 0  # the reasoning hook and how much of this reasoning it was given
+        # how long the reasoning took, from the first byte asked to its « </think> » (the trace's « Réflexion · 4 s »)
+        self.t0, self.think_s = time.monotonic(), None
         if think is not None and thinking:
             think("")
 
@@ -1327,6 +1348,8 @@ class AnswerStream:
                 self._think(self.buf if end < 0 else self.buf[:end], done=end >= 0)
             if end < 0:
                 return
+            if self.think_s is None:
+                self.think_s = time.monotonic() - self.t0
             self.buf, self.state = self.buf[end + len("</think>") :], "lead"
         if self.state == "lead":
             text = self.buf.lstrip()
@@ -1336,19 +1359,19 @@ class AnswerStream:
                 if self.think is not None:
                     self.think("")
                 return self.feed("")
-            if not text or (len(text) < len(_TOOL_OPEN) and _TOOL_OPEN.startswith(text)):
+            if not text or any(len(text) < len(o) and o.startswith(text) for o in _CALL_OPENS):
                 return  # nothing yet, or it may still become a tool call
-            if text.startswith(_TOOL_OPEN):
+            if text.startswith(_CALL_OPENS):
                 self.state = "tool"
                 return
             self.buf, self.state = text, "text"
         if self.state == "text":
-            cut = self.buf.find(_TOOL_OPEN)
+            cut = _call_at(self.buf)
             if cut >= 0:
                 self._release(self.buf[:cut])
                 self.state = "tool"
                 return
-            tail = max((n for n in range(1, len(_TOOL_OPEN)) if self.buf.endswith(_TOOL_OPEN[:n])), default=0)
+            tail = max((n for o in _CALL_OPENS for n in range(1, len(o)) if self.buf.endswith(o[:n])), default=0)
             safe = self.buf[: len(self.buf) - tail]
             boundary = max(safe.rfind(" "), safe.rfind("\n"))
             if boundary > 0:
@@ -1365,8 +1388,8 @@ class AnswerStream:
     def _think(self, text: str, done: bool = False) -> None:
         """The reasoning so far, given to the page a few whole words at a time, redacted like the answer (the last
         word waits for its end: a secret split across chunks is never shown). Tool markup never goes through."""
-        if _TOOL_OPEN in text:
-            text = text.split(_TOOL_OPEN, 1)[0]
+        if (cut := _call_at(text)) >= 0:
+            text = text[:cut]
         if not done:
             text = text[: max(text.rfind(" "), text.rfind("\n")) + 1]
         clean = guard.redact(text)
@@ -2956,6 +2979,7 @@ class Agent:
                     run.stop_reason, content = "timeout", ""  # text before a tool call was withdrawn: not an answer
                     break
                 step_thinking = thinking
+                t_gen = time.monotonic()
                 try:
                     with gpu:
                         offered = [t for t in self.tools if t["function"]["name"] not in withdrawn]
@@ -3074,6 +3098,7 @@ class Agent:
                 content, run.reasoning = guard.redact(parsed["content"]), parsed["reasoning"]
                 if parsed["reasoning"]:
                     reasonings.append(parsed["reasoning"])
+                    self._thought(run, parsed["reasoning"], stream, t_gen)
                 calls = parsed["tool_calls"][: cfg.max_calls_per_step]
                 offered_names = {t["function"]["name"] for t in offered}
                 salvage_note = ""
@@ -4109,6 +4134,23 @@ class Agent:
         self.audit.log("run", stop_reason=run.stop_reason, lang=run.lang, flagged=False, sources=[], files=[],
                        drafts=0, asked=asked.get("missing"), **run.report)  # fmt: skip
         return run
+
+    def _thought(self, run: Run, reasoning: str, stream: AnswerStream | None, t_gen: float) -> None:
+        """Keep one finished reasoning in the run's trace, where it happened, and give it to the page. Redacted like
+        the answer; tool markup never goes through (a call written inside the reasoning is the step that follows)."""
+        text = reasoning
+        if (cut := _call_at(text)) >= 0:
+            text = text[:cut]
+        text = guard.redact(text.strip())
+        if not text:
+            return
+        if len(text) > THOUGHT_CHARS:
+            text = text[: THOUGHT_CHARS - 1].rstrip() + "…"
+        seconds = stream.think_s if stream is not None and stream.think_s is not None else time.monotonic() - t_gen
+        item = {"at": len(run.steps), "text": text, "seconds": round(max(0.0, seconds), 1)}
+        run.thoughts = (run.thoughts + [item])[-MAX_THOUGHTS:]
+        if self.hooks.on_thought:
+            self.hooks.on_thought(dict(item))
 
     def _call(
         self,

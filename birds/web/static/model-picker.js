@@ -17,6 +17,8 @@ const MODEL_STRINGS = {
     "md.autoNote":
       "Bird utilise automatiquement le modèle le plus optimisé disponible, le plus sobre pour vos échanges. Les autres restent en réserve.",
     "md.standby": "{name} est en réserve : Bird choisit le modèle le plus optimisé pour vos échanges",
+    "md.arena": "Comparer les modèles",
+    "md.arena.hint": "La même question à deux modèles, côte à côte",
   },
   en: {
     "md.menu": "Model",
@@ -28,6 +30,8 @@ const MODEL_STRINGS = {
     "md.autoNote":
       "Bird automatically uses the most optimised model available, the most frugal one for your conversations. The others stay on standby.",
     "md.standby": "{name} is on standby: Bird picks the most optimised model for your conversations",
+    "md.arena": "Compare models",
+    "md.arena.hint": "The same question to two models, side by side",
   },
 };
 for (const [lang, strings] of Object.entries(MODEL_STRINGS)) Object.assign(STRINGS[lang], strings);
@@ -96,10 +100,31 @@ function render() {
   });
   picker.live = h("p", { class: "sr-only", "aria-live": "polite" });
   const auto = autoPicked(state.health, activeMode());
+  // « Comparer les modèles » (arena.js): the same question to two models side by side, from this menu
+  const arena = h(
+    "button",
+    {
+      class: "rf-opt md-arena",
+      type: "button",
+      role: "menuitem",
+      tabindex: "-1",
+      "data-act": "arena",
+      "aria-describedby": "md-arena-hint",
+      onclick: () => {
+        close(false);
+        document.dispatchEvent(new CustomEvent("bird:arena"));
+      },
+    },
+    h("span", { class: "md-arena-icon", "aria-hidden": "true" }, icon("split")),
+    h("span", { class: "rf-opt-text" }, h("span", { class: "rf-opt-name" }, h("b", { text: t("md.arena") })),
+      h("span", { class: "rf-opt-hint", id: "md-arena-hint", text: t("md.arena.hint") })),
+  );
   picker.menu.replaceChildren(
     h("p", { class: "rf-menu-title", id: "md-menu-title", text: t("md.menu") }),
     auto && h("p", { class: "md-auto", id: "md-auto-note" }, icon("leaf"), h("span", { text: t("md.autoNote") })),
-    h("div", { class: "rf-list", role: "menu", "aria-labelledby": "md-menu-title" }, ...rows),
+    h("div", { class: "rf-list", role: "menu", "aria-labelledby": "md-menu-title" }, ...rows,
+      // the arena asks each model by name: only where people may choose the model
+      !auto && h("div", { class: "rf-sep", role: "separator" }), !auto && arena),
     picker.live,
   );
   picker.lang = lang;

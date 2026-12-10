@@ -91,6 +91,8 @@ function renderMenu() {
           { class: "rf-opt-name" },
           h("b", { text: key === "auto" ? t("rf.level.auto") : t(`rf.level.${key}.label`) }),
           key === "auto" ? null : h("span", { class: "rf-opt-bird", text: nameOf(key) }),
+          // the chosen model's own effort for this bird (Bird 35B: « Effort élevé »), from /api/health
+          key === "auto" ? null : h("span", { class: "rf-opt-effort", hidden: true }),
         ),
         hint,
       ),
@@ -119,8 +121,15 @@ function syncMenu() {
   const current = normalizeChoice(state.reflexion);
   const lim = limits();
   ui.note.hidden = !isLimited(lim);
+  const levels = modelData?.capsOf(state.prefs.hostedModel || modelData.DEFAULT_MODEL, state.health, activeMode())?.effortLevels || null;
   for (const { key, el, hint } of ui.rows) {
     const why = key === "auto" ? "" : reasonText(key);
+    const effort = el.querySelector(".rf-opt-effort");
+    if (effort) {
+      const e = levels?.[key] === "off" ? null : levels?.[key]; // Colibri already says « sans réflexion »
+      effort.hidden = !e;
+      effort.textContent = e ? t(`rf.effort.${e}`) : "";
+    }
     const on = key === current;
     el.setAttribute("aria-checked", String(on));
     el.classList.toggle("is-on", on);
@@ -197,7 +206,8 @@ export function updatePicker() {
   if (!picker) return;
   // a model that cannot reason gets no Mode Réflexion pill (/api/health capabilities; unknown: shown, as before)
   if (!modelData) {
-    import("./model-picker-data.js").then((m) => { modelData = m; updatePicker(); }, () => {});
+    // the effort tags of an open menu need the models too: synced once they are here
+    import("./model-picker-data.js").then((m) => { modelData = m; updatePicker(); if (picker?.ui) syncMenu(); }, () => {});
   } else {
     picker.button.hidden = !modelData.offersThinking(state.prefs.hostedModel || modelData.DEFAULT_MODEL, state.health, activeMode());
     if (picker.button.hidden) return close(false);

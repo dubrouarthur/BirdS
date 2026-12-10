@@ -1432,6 +1432,48 @@ details[open] > summary > .chev {
   color: var(--ink-2);
   white-space: pre-wrap;
 }
+/* the trace (trace-data.js): a reasoning in its place between two steps, quieter than a tool's row */
+.step-thought .step-icon {
+  border-style: dashed;
+  color: var(--accent);
+}
+.step-thought .step-label {
+  font-weight: 550;
+  color: var(--ink-2);
+}
+.thought-head {
+  font-style: italic;
+}
+.step-thought .step-body > .reasoning-body {
+  margin-block-start: 0;
+  max-block-size: 22rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.thought-live {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-block-size: 44px;
+  padding: 6px;
+}
+.thought-live > .step-title {
+  flex-direction: column;
+  align-self: center;
+}
+.thought-tail {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 0.86rem;
+  font-style: italic;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.thought-live > .step-status {
+  align-self: center;
+}
 
 /* confirmation sheet */
 .sheet {

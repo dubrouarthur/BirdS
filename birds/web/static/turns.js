@@ -51,6 +51,9 @@ import { groupSteps, isFailure } from "./activity-data.js";
 import { isMcpStep, mcpCard } from "./mcp-step.js"; // the card of a Studio agent's MCP tool call
 import { pendingRuns } from "./terminal-data.js"; // the console of Bird's remote computer while a run is in progress
 export { applyThinkEvent } from "./activity-data.js"; // the live reasoning's event, for app.js (which loads this module lazily)
+import { thinkingTail } from "./activity-data.js";
+import { thoughtHead, thoughtsOf, traceSegments, traced } from "./trace-data.js"; // the reasonings among the steps
+export { addThought } from "./trace-data.js"; // the « thought » event, for app.js
 import { REWRITE_GLYPHS, copyAnswer, feedbackPanel, feedbackThanks, glyph, serialize, setSourcesOpen, treeOf, typeset } from "./answers.js"; // math, citations, rich copy, feedback (chat audit C2)
 
 const cache = new Map(); // turn id -> { md, blocks }
@@ -475,17 +478,75 @@ function quietRow(row) {
   );
 }
 
-/** The steps as the reader sees them: grouped (activity-data.js groupSteps), in the order they ran. */
+/**
+ * One reasoning of the trace, in its place among the steps: « Réflexion · 4 s » and its first sentence; open, the
+ * whole text (plain text, never Markdown). ``live``: the reasoning being written now (its last lines, a spinner).
+ */
+function thoughtRow(turn, thought, key, live = false) {
+  if (live) {
+    return h(
+      "li",
+      { class: "step step-thought step-running", "data-thought": "live" },
+      h(
+        "div",
+        { class: "thought-live" },
+        h("span", { class: "step-icon" }, icon("spark")),
+        h(
+          "span",
+          { class: "step-title" },
+          h("span", { class: "step-label", text: t("trace.thinking") }),
+          // the freshest words (hidden from screen readers: the polite « Réflexion… » announcement is enough)
+          h("span", { class: "thought-tail", "aria-hidden": "true", text: thinkingTail(turn.thinkingLive, 220) }),
+        ),
+        h("span", { class: "step-status" }, h("span", { class: "spinner", "aria-hidden": "true" })),
+      ),
+    );
+  }
+  return h(
+    "li",
+    { class: "step step-thought step-done", "data-thought": String(thought.at) },
+    details(
+      "step-box",
+      turn.ui.stepOpen[key] ?? false,
+      (value) => (turn.ui.stepOpen[key] = value),
+      [
+        h("span", { class: "step-icon" }, icon("spark")),
+        h(
+          "span",
+          { class: "step-title" },
+          h("span", { class: "step-label", text: t("reasoning.title") }),
+          h("span", { class: "step-target thought-head", text: thoughtHead(thought.text) }),
+        ),
+        h(
+          "span",
+          { class: "step-status" },
+          thought.s > 0 && h("span", { class: "num", title: t("trace.took", { time: fmtSeconds(thought.s) }), text: fmtSeconds(thought.s) }),
+        ),
+        icon("chevron", "chev"),
+      ],
+      h("div", { class: "step-body" }, h("div", { class: "reasoning-body", text: thought.text })),
+    ),
+  );
+}
+
+/** The steps as the reader sees them: grouped (activity-data.js groupSteps), in the order they ran; with the 35B's
+ *  reasonings (« thought » events) in their places between them: one trace, search → pages → thinking → code. */
 function timeline(turn) {
   turn.ui.stepOpen = turn.ui.stepOpen || {};
   const asking = turn.status === "confirm";
-  return h(
-    "ol",
-    { class: "timeline", "aria-label": t("steps.title") },
-    groupSteps(turn.steps).map((row) =>
+  const rows = (steps) =>
+    groupSteps(steps).map((row) =>
       row.quiet ? quietRow(row) : row.steps.length > 1 ? groupRow(turn, row, asking) : stepRow(turn, row.steps[0], asking),
-    ),
-  );
+    );
+  const thoughts = thoughtsOf(turn);
+  const live = turn.status === "running" && typeof turn.thinkingLive === "string" && thoughts.length > 0;
+  const items = thoughts.length
+    ? traceSegments(turn.steps, thoughts).flatMap((seg, i) =>
+        seg.thought ? [thoughtRow(turn, seg.thought, `t${i}-${seg.thought.at}`)] : rows(seg.steps),
+      )
+    : rows(turn.steps);
+  if (live) items.push(thoughtRow(turn, null, "", true));
+  return h("ol", { class: `timeline${thoughts.length ? " trace" : ""}`, "aria-label": t(thoughts.length ? "trace.title" : "steps.title") }, items);
 }
 
 function renderSteps(turn) {
@@ -2222,16 +2283,20 @@ function fillAssistant(el, turn, isLast) {
   // line when the answer writes (activity.js). A team's turn and a wake-up keep their own lines.
   const calm = turn.status === "running" && !turn.crew && turn.live?.state !== "waking";
   const actEl = calm
-    ? activityEl(turn, entry, () => [turn.steps.length > 0 && timeline(turn), turn.reasoning?.trim() && reasoningSection(turn)].flat().filter(Boolean))
+    ? activityEl(turn, entry, () =>
+        [turn.steps.length > 0 && timeline(turn), !traced(turn) && turn.reasoning?.trim() && reasoningSection(turn)].flat().filter(Boolean))
     : ((entry.act = null), null);
   const stepsEl = calm ? null : renderSteps(turn.crew ? { ...turn, steps: turn.steps.filter((s) => !s.agent) } : turn); // crew steps sit in their lane
   // Mode Réflexion: « Bird a pris son vol en Faucon », the reasoning summary, the checks, the full reasoning
+  // the reasonings already sit in the steps' trace (traced): never a second « Réflexion » with the same text
+  const inTrace = traced(turn);
   const flightEl = calm
     ? null // while Bird works, the reasoning is read from the activity line (its short summary, the whole when open)
     : renderFlight(
       turn,
       details,
-      saysMore(turn) &&
+      !inTrace &&
+        saysMore(turn) &&
         details(
           "reasoning rf-full",
           turn.ui.reasoning ?? false,
@@ -2240,7 +2305,8 @@ function fillAssistant(el, turn, isLast) {
           h("div", { class: "reasoning-body", text: turn.reasoning }),
         ),
     ) ||
-      (turn.reasoning?.trim() &&
+      (!inTrace &&
+        turn.reasoning?.trim() &&
         details(
           "reasoning",
           turn.ui.reasoning ?? false,

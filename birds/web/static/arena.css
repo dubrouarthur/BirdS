@@ -1,0 +1,245 @@
+/* « Comparer les modèles » (arena.js): a dialog over the chat, two answers side by side on a desktop, one under the
+   other on a phone. Loaded with arena.js on first use; light and dark through the page's own colours. */
+.arena-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  background: var(--backdrop);
+}
+.arena {
+  position: fixed;
+  z-index: 81;
+  inset: 4vh 50% auto auto;
+  transform: translateX(50%);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  inline-size: min(1120px, calc(100vw - 48px));
+  max-block-size: 92vh;
+  padding: 20px 22px 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--bg);
+  color: var(--ink);
+  box-shadow: 0 24px 60px rgb(0 0 0 / 0.22);
+}
+body.arena-open {
+  overflow: hidden;
+}
+.arena-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.arena-titles {
+  flex: 1;
+  min-inline-size: 0;
+}
+.arena-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 1.12rem;
+  font-weight: 650;
+}
+.arena-sub {
+  margin: 4px 0 0;
+  font-size: 0.86rem;
+  color: var(--muted);
+}
+.arena-close {
+  flex: none;
+}
+.arena-ask {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid var(--control-line, var(--line-strong));
+  border-radius: 14px;
+  background: var(--surface);
+}
+.arena-input {
+  flex: 1;
+  min-inline-size: 0;
+  min-block-size: 44px;
+  max-block-size: 30vh;
+  padding: 8px;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  resize: vertical;
+}
+.arena-input:focus {
+  outline: none;
+}
+.arena-ask:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.arena-go {
+  flex: none;
+  min-block-size: 40px;
+}
+.arena-hint:empty {
+  display: none;
+}
+.arena-hint {
+  margin: -4px 0 0;
+  font-size: 0.85rem;
+  color: var(--warn-ink);
+}
+.arena-cols {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+.arena-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-inline-size: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.arena-col-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 10px;
+}
+.arena-name {
+  margin: 0;
+  font-size: 0.98rem;
+  font-weight: 650;
+}
+.arena-state {
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+.arena-state.arena-live::before {
+  content: "";
+  display: inline-block;
+  inline-size: 7px;
+  block-size: 7px;
+  margin-inline-end: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  vertical-align: 1px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .arena-state.arena-live::before {
+    animation: arena-pulse 1.2s ease-in-out infinite;
+  }
+}
+@keyframes arena-pulse {
+  50% {
+    opacity: 0.3;
+  }
+}
+.arena-col[data-status="off"] .arena-state,
+.arena-col[data-status="error"] .arena-state {
+  color: var(--warn-ink);
+}
+.arena-answer {
+  min-block-size: 3em;
+  font-size: 0.94rem;
+  overflow-wrap: anywhere;
+}
+.arena-answer:empty {
+  min-block-size: 0;
+}
+.arena-answer > :first-child {
+  margin-block-start: 0;
+}
+.arena-answer > :last-child {
+  margin-block-end: 0;
+}
+.arena-notice {
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--surface-2);
+  font-size: 0.85rem;
+  color: var(--ink-2);
+}
+.arena-notice.is-error {
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+}
+.arena-meta {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+.arena-figs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(7.5em, 1fr));
+  gap: 6px;
+  margin: auto 0 0;
+  padding-block-start: 10px;
+  border-block-start: 1px solid var(--line);
+}
+.arena-fig {
+  min-inline-size: 0;
+}
+.arena-fig dt {
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+.arena-fig dd {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.arena-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+}
+.arena-foot {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+[hidden].arena-notice,
+[hidden].arena-meta,
+[hidden].arena-figs,
+[hidden].arena-badges {
+  display: none;
+}
+@media (max-width: 760px) {
+  .arena {
+    inset: 0;
+    transform: none;
+    inline-size: auto;
+    max-block-size: none;
+    border: 0;
+    border-radius: 0;
+    padding: 14px 14px calc(14px + env(safe-area-inset-bottom));
+  }
+  .arena-cols {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 480px) {
+  /* a phone: the message on its own lines, « Comparer » under it on the right */
+  .arena-ask {
+    flex-wrap: wrap;
+  }
+  .arena-input {
+    flex-basis: 100%;
+  }
+  .arena-go {
+    margin-inline-start: auto;
+  }
+}

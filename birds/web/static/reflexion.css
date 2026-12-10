@@ -550,3 +550,29 @@
     display: none;
   }
 }
+/* the chosen model's own effort for this bird (Bird 35B: « Effort élevé »): a quiet tag after the bird's name */
+.rf-opt-effort {
+  margin-inline-start: auto;
+  padding: 0 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  font-size: 0.7rem;
+  line-height: 1.5;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.rf-opt-effort[hidden] {
+  display: none;
+}
+/* « Comparer les modèles » (arena.js): the selector's last row, an icon where the birds' menu has its drawing */
+.md-opt.md-arena,
+.md-arena {
+  grid-template-columns: 24px minmax(0, 1fr);
+}
+.md-arena-icon {
+  display: grid;
+  place-items: center;
+  inline-size: 24px;
+  block-size: 24px;
+  color: var(--accent);
+}

@@ -190,11 +190,24 @@ def test_thinking_emits_reasoning_only_when_on(client):
     live = [e for e in on if e["type"] == "reasoning_live"]
     assert live and live[0] == {"type": "reasoning_live", "start": True}
     assert "".join(e["content"] for e in live[1:]) == one(on, "reasoning")["content"]
-    assert [t for t in types(on) if t != "reasoning_live"] == ["reasoning", "answer", "usage", "final", "suggestions", "done"]
+    assert [t for t in types(on) if t != "reasoning_live"] == ["thought", "reasoning", "answer", "usage", "final",
+                                                                "suggestions", "done"]  # fmt: skip
     assert types(on).index("reasoning") > max(i for i, t in enumerate(types(on)) if t == "reasoning_live")
+    # the finished reasoning, where it happened among the steps (the trace « Réflexion »): before any step here
+    thought = one(on, "thought")
+    assert thought["at"] == 0 and thought["content"] == one(on, "reasoning")["content"] and thought["seconds"] >= 0
     assert one(on, "usage")["thinking"] is True
     off = types(chat(client, "Bonjour", thinking=False))
-    assert "reasoning" not in off and "reasoning_live" not in off
+    assert "reasoning" not in off and "reasoning_live" not in off and "thought" not in off
+
+
+def test_the_trace_places_each_reasoning_between_the_steps(client):
+    """Search → thinking → page read → thinking → answer: each « thought » says the step it comes before."""
+    on = chat(client, "Cherche pourquoi les petits modèles consomment moins, cite tes sources", thinking=True)
+    order = [(e["type"], e.get("at", e.get("index"))) for e in on if e["type"] == "thought"
+             or (e["type"] == "step" and e["status"] == "done")]  # fmt: skip
+    assert order == [("thought", 0), ("step", 0), ("thought", 1), ("step", 1), ("thought", 2)]
+    assert all("<tool_call>" not in e["content"] for e in on if e["type"] == "thought")
 
 
 def test_search_scenario_steps_sources_citations(client):
@@ -1022,7 +1035,11 @@ def test_static_payload_budget():
     # +10.4 kB with the page, canvas-shortcuts.js 5 kB, canvas-compare.js 6.7 kB and canvas-export.js 8.5 kB
     # fetched at their first use, strings FR/EN +5.8 kB; +63.5 kB in all): measured 4577775, ceiling 4579000
     # merged with the standard editors (10/12/2026, +63.5 kB): ceiling 4670000
-    assert total < 4670000, f"static payload is {total} bytes"
+    # Bird 35B's thinking and actions (10/12/2026, docs/measures/thinking-35b-2026-12-10.md: the trace « Réflexion »
+    # trace-data.js, the effort per bird, « Comparer les modèles » arena.js/-data.js/.css loaded on first use, the
+    # console's « Relancer »: +41.4 kB raw): measured 4555701 (4514302 before), ceiling 4560000
+    # merged with the thinking trace and the arena (10/12/2026, +41.4 kB): ceiling 4712000
+    assert total < 4712000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
