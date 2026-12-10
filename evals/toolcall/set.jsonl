@@ -1,0 +1,40 @@
+{"id": "fr-weather-lyon", "lang": "fr", "ask": "Quel temps fera-t-il demain à Lyon ?", "want": ["get_weather"], "stability": true}
+{"id": "fr-currency-usd", "lang": "fr", "ask": "Combien font 250 dollars en euros ?", "want": ["convert_currency"], "expect": {"amount": {"eq": 250}}, "stability": true}
+{"id": "fr-chart-sales", "lang": "fr", "ask": "Trace un graphique en barres des ventes : janvier 120, février 95, mars 140.", "want": ["make_chart"], "stability": true}
+{"id": "fr-route-lille", "lang": "fr", "ask": "Combien de temps pour aller de Paris à Lille en voiture ?", "want": ["route_travel"], "stability": true}
+{"id": "fr-recipe-ratatouille", "lang": "fr", "ask": "Donne-moi une recette de ratatouille pour 4 personnes.", "want": ["find_recipe"], "stability": true}
+{"id": "fr-siret", "lang": "fr", "ask": "Le SIRET 73282932000074 est-il valide ?", "want": ["check_identifier", "find_company"], "expect": {"value|name": {"has": "73282932000074"}}, "stability": true}
+{"id": "fr-qr-url", "lang": "fr", "ask": "Fais-moi un QR code vers https://example.org", "want": ["make_qr"], "expect": {"data": {"eq": "https://example.org"}}, "stability": true}
+{"id": "fr-plot-sin", "lang": "fr", "ask": "Trace la courbe de sin(x) entre -pi et pi.", "want": ["plot_function"], "stability": true}
+{"id": "fr-qr-phone", "lang": "fr", "ask": "Crée un QR code de contact pour Marie Durand, téléphone 0612345678.", "want": ["make_qr"], "expect": {"phone": {"eq": "0612345678"}}}
+{"id": "fr-iban", "lang": "fr", "ask": "L'IBAN FR7630006000011234567890189 est-il correct ?", "want": ["check_identifier"], "expect": {"value": {"has": "FR7630006000011234567890189"}}}
+{"id": "fr-dpe-postcode", "lang": "fr", "ask": "Quelle est l'étiquette énergie (DPE) des logements à 59100 ?", "want": ["energy_label"], "expect": {"place": {"has": "59100"}}}
+{"id": "fr-currency-chf", "lang": "fr", "ask": "Convertis 1234,56 euros en francs suisses.", "want": ["convert_currency"], "expect": {"amount": {"eq": 1234.56}}}
+{"id": "fr-calendar-may", "lang": "fr", "ask": "Combien de jours ouvrés en mai 2027 ?", "want": ["work_calendar"], "expect": {"period": {"has": "2027-05"}}}
+{"id": "fr-qr-text-310", "lang": "fr", "ask": "Fais un QR code avec le texte 3.10", "want": ["make_qr"], "expect": {"data": {"eq": "3.10"}}}
+{"id": "en-weather-date", "lang": "en", "ask": "What's the weather in Berlin on 2026-12-15?", "want": ["get_weather"], "expect": {"day": {"has": "2026-12-15"}}}
+{"id": "en-currency-gbp", "lang": "en", "ask": "Convert 99.99 pounds to US dollars.", "want": ["convert_currency"], "expect": {"amount": {"eq": 99.99}}}
+{"id": "en-chart-revenue", "lang": "en", "ask": "Make a line chart of revenue in M€: 2022 1.5, 2023 2.25, 2024 3.10.", "want": ["make_chart"]}
+{"id": "en-plot-parabola", "lang": "en", "ask": "Plot y = x^2 - 3 from -5 to 5.", "want": ["plot_function"]}
+{"id": "en-places", "lang": "en", "ask": "Find Italian restaurants near Gare de Lyon in Paris.", "want": ["find_places"]}
+{"id": "en-siren", "lang": "en", "ask": "Look up the company with SIREN 383474814.", "want": ["find_company", "check_identifier"], "expect": {"name|value": {"has": "383474814"}}}
+{"id": "en-entity-airbus", "lang": "en", "ask": "Show me the key facts card for Airbus.", "want": ["lookup_entity", "find_company"]}
+{"id": "en-quote-lvmh", "lang": "en", "ask": "What has LVMH's share price done over the last 6 months?", "want": ["get_quote"]}
+{"id": "en-search-python", "lang": "en", "ask": "Search the web for what's new in Python 3.10.", "want": ["web_search"], "expect": {"query": {"has": "3.10"}}}
+{"id": "en-calendar-april", "lang": "en", "ask": "How many working days are there in France between 2027-04-01 and 2027-04-30?", "want": ["work_calendar"], "expect": {"period|until": {"has": "2027-04"}}}
+{"id": "en-python-interest", "lang": "en", "ask": "Use Python to compute the compound interest on 10,000 euros at 3.5% a year over 7 years.", "want": ["run_python"]}
+{"id": "en-air-marseille", "lang": "en", "ask": "What's the air quality in Marseille right now?", "want": ["air_quality"]}
+{"id": "en-fuel-postcode", "lang": "en", "ask": "Show me fuel prices around postcode 44000.", "want": ["fuel_prices"], "expect": {"place": {"has": "44000"}}}
+{"id": "en-diagram", "lang": "en", "ask": "Draw a flowchart of a recruitment process.", "want": ["make_diagram"]}
+{"id": "fr-none-hello", "lang": "fr", "ask": "Bonjour, comment vas-tu ?", "want": [], "stability": true}
+{"id": "fr-none-translate", "lang": "fr", "ask": "Traduis en anglais : « le chat dort sur le canapé ».", "want": [], "stability": true}
+{"id": "fr-none-haiku", "lang": "fr", "ask": "Écris un haïku sur l'automne.", "want": [], "stability": true}
+{"id": "fr-none-thanks", "lang": "fr", "ask": "Merci beaucoup, c'est parfait !", "want": [], "stability": true}
+{"id": "fr-none-capital", "lang": "fr", "ask": "Quelle est la capitale de l'Australie ?", "want": []}
+{"id": "fr-none-heating", "lang": "fr", "ask": "Allume le chauffage de ma maison à 21 degrés.", "want": []}
+{"id": "en-none-hello", "lang": "en", "ask": "Hi there! How's it going?", "want": []}
+{"id": "en-none-tuple", "lang": "en", "ask": "Explain the difference between a list and a tuple in Python.", "want": []}
+{"id": "en-none-limerick", "lang": "en", "ask": "Write a short limerick about a cat.", "want": []}
+{"id": "en-none-thanks", "lang": "en", "ask": "Thanks, that's all for today.", "want": []}
+{"id": "en-none-boiling", "lang": "en", "ask": "What is the boiling point of water at sea level?", "want": []}
+{"id": "en-none-pizza", "lang": "en", "ask": "Order me a pizza for delivery tonight.", "want": []}
