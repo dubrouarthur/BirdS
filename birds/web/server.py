@@ -615,6 +615,7 @@ def build_server_backend(s: Settings) -> Backend | None:
             cache_isolation=s.cache_isolation,
         )
         local.canvas = s.canvas
+        local.history_facts = s.history_facts
         local.model_key = "bird-s-4b"  # birds/harness/models.py: the default model
         return local
     if not s.base_url:
@@ -654,6 +655,7 @@ def build_server_backend(s: Settings) -> Backend | None:
         cache_isolation=s.cache_isolation,
     )
     backend.canvas = s.canvas
+    backend.history_facts = s.history_facts
     backend.model_key = m.key  # birds/harness/models.py: the default model, or the one a Bird local serves
     return backend
 
@@ -1203,6 +1205,7 @@ def create_app(
             cache_isolation=s.cache_isolation,
         )
         backend.canvas = s.canvas
+        backend.history_facts = s.history_facts
         return backend, "user:" + tokens.digest([base, model])[:16]
 
     # ------------------------------------------------------------------ API

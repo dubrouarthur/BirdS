@@ -210,6 +210,7 @@ def build_extra(s, harness_config, fetch_client) -> dict:
                            config=cfg, http=fetch_client(s), history_tokens=m.history_tokens,
                            msg_cap_tokens=m.history_msg_tokens, cache_isolation=s.cache_isolation)  # fmt: skip
         b.canvas = s.canvas
+        b.history_facts = s.history_facts
         b.model_key = key
         b.served_context = epnt.context
         out[key] = b

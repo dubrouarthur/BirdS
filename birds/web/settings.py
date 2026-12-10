@@ -162,6 +162,9 @@ class Settings:
     # (BIRD_CANVAS_OFF=1): every turn is an ordinary one, the trained make_* tools make the files, and the canvas
     # only adopts them. A gate measured by scripts/canvas_eval.py (docs/CANVAS.md)
     canvas: bool = True
+    # long conversations: the model keeps the facts of the turns the history window drops (birds/harness/compaction.py);
+    # BIRD_HISTORY_FACTS_OFF=1: the extractive note alone, no extra call
+    history_facts: bool = True
     pin_dns: bool = True  # read_page connects to the validated IP; set False only behind a filtering egress proxy
     # user-supplied endpoints ("Mon endpoint" in the settings of the app)
     allow_user_endpoint: bool = False
@@ -406,6 +409,7 @@ class Settings:
             search_contact=contact,
             pin_dns=_flag(get("BIRD_PIN_DNS"), default=True),
             canvas=not _flag(get("BIRD_CANVAS_OFF"), default=False),
+            history_facts=not _flag(get("BIRD_HISTORY_FACTS_OFF"), default=False),
             energy_method=method if method in ENERGY_METHODS else "tokens",
             wh_per_1k_out=_num(get("BIRD_WH_PER_1K_OUT"), WH_PER_1K_OUT, float, 0.0),
             wh_per_1k_in=_num(get("BIRD_WH_PER_1K_IN"), WH_PER_1K_IN, float, 0.0),
