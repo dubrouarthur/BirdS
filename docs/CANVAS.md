@@ -1187,3 +1187,39 @@ contexte d'un million). Tests : `tests/test_code_turns.py`, `tests/test_code_eva
 catalogue servi par le garde d'egress de Bird : nouvelle sortie réseau, licence commerciale d'Open-Meteo à trancher) ;
 une relecture du code par le modèle, validée par schéma, avant de livrer ; l'attente du réveil avant les appels de
 décision (`wait_ready`) ; « auto » côté serveur pour un appel d'API sans Mode Réflexion.
+
+## 25. Documents en plusieurs tours : le modèle ouvre, livre et garde (10/12/2026)
+
+Mesure de départ : `scripts/docs_session_eval.py` sur Bird 35B, 9 sessions, 29 tours
+(`docs/measures/docs-sessions-live-2026-12-10-baseline.json`) : 12 tours réussis, 17 tours restés dans le chat
+(cours, CV, lettres écrits en texte), un export refusé (« aucun changement n'est nécessaire »), des sections
+dupliquées sur un changement de ton, des emplacements du format (`<nombre>`, « chez . ») dans les livrables.
+
+- **Un nouveau livrable décidé par le modèle** (`canvas_web.router_create`) : quand les règles ne voient rien,
+  la décision `office` du routeur (document → canevas document, présentation → canevas présentation) ouvre le
+  canevas. Même appel que celui du tour (mémorisé : aucune génération de plus). Restent dans le chat : un mail, un
+  tableur (le fichier de `make_sheet`), une question, un « comment… », un texte court (« en 3 lignes »), un résumé
+  ou une traduction de texte, un tour avec fichier joint. Le catalogue apprend le cours, le CV et la lettre.
+- **« deliver »** (`catalog.CANVAS_CHOICES`, `birds/canvas/deliver.py`) : « Exporte-le en .docx » rend le fichier
+  de la version affichée, sans rien réécrire. La page le fabrique (`canvas.js exportAs` : ses images, et un .docx
+  ouvert depuis le fichier de la personne revient « patched »), la phrase et 2-3 suites viennent du harnais.
+- **Une modification ne duplique plus** (`patch.fit`) : sur une demande qui n'ajoute rien, une section réécrite
+  sous son propre titre remplace cette section, un sous-titre réécrit en section est refusé, et un `@replace` d'un
+  repère inconnu est refusé au lieu d'être inséré.
+- **Notes de l'orateur seules** : `@notes <repère>` puis le texte (canevas libre) ne touche que les notes ; un
+  `@replace` garde les notes qu'il ne mentionne pas.
+- **Tableur sur sa grille Excel** (modèle libre, `turn.FREE_SHEET_PATCH`) : lettres, numéros, titres en ligne 1 ;
+  les cellules calculées s'écrivent en formules avec ces adresses, relues dans la convention du panneau. Bird S 4B
+  garde `SHEET_PATCH` à l'octet près (`scripts/canvas_4b_fingerprint.py --check` : ok).
+- **Montants** : une colonne dont le titre nomme sa devise (« Prévu (€) ») a ses chiffres au format `# ##0 "€"`.
+- **Vérité** : un emplacement du format au milieu d'un champ fait tomber la phrase, la puce ou la cellule entière
+  (jamais « chez . ») ; pas de graphique « des chiffres de la demande » sans chiffre ; une puissance, une énergie,
+  une distance ou une masse sans source devient « à compléter » comme un montant.
+- **Pas de recherche web sur une modification** que le routeur n'a pas demandée : une adresse qui n'en est pas une
+  n'est plus racontée comme un « blocage de sécurité ».
+
+Mesure : `docs/measures/docs-sessions-fixes-2026-12-10.md`.
+
+**Reste** : modifier un .docx / .pptx joint en place depuis le chat (champ du routeur pour le fichier joint,
+`officemap` branché, journal des versions côté page), modifications « tout le document » bloc par bloc, partie
+`flow` (formes et flèches) et graphiques natifs pour les tableurs faits par Bird.

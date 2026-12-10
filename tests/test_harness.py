@@ -962,3 +962,14 @@ def test_router_off_a_ppt_wording_is_researched_too(tmp_path, monkeypatch):
     agent, _llm = make(tmp_path, ["Voici le plan."])
     agent.run("Crée un ppt sur Victor Hugo")
     assert seen == ["Victor Hugo"]
+
+
+def test_a_non_address_is_never_told_as_a_security_refusal(tmp_path):
+    # live 10/12/2026 (docs_session_eval s3-t3): read_page(« Ecart > 10% ») came back « blocked by the security
+    # policy » and the person read « accès bloqué par la sécurité » instead of the edit
+    agent, llm = make(tmp_path, [call("read_page", url="Ecart > 10%"), "Done."])
+    run = agent.run("Mets en rouge les écarts > 10 %")
+    told = json.loads(llm.prompts[1])["messages"][-1]["content"]
+    assert run.steps[0].decision == "blocked"
+    assert "not a web address" in told or "pas une adresse web" in told
+    assert "security policy" not in told

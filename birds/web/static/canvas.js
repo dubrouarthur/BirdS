@@ -619,6 +619,17 @@ export function onEvent(c, turn, ev) {
       draft: null,
     };
   }
+  if (ev.phase === "deliver") {
+    // « Exporte-le en .docx » (the router's « deliver »): the version shown, opened, and its file made here, with
+    // its pictures, and a Word file opened from the person's own .docx comes back patched (exportAs)
+    const doc = a.versions[a.cur]?.doc || a.versions.at(-1)?.doc;
+    const fmt = /^(docx|pptx|xlsx|pdf|md|html|csv)$/.test(ev.format || "") ? ev.format : "";
+    if (!doc || !fmt || c !== conv) return false;
+    s.active = ev.aid;
+    if (!panel || panel.hidden || view.aid !== ev.aid) open(ev.aid, { focus: false });
+    exportAs(doc, fmt);
+    return false;
+  }
   if (ev.phase === "variants") {
     // ✦ on a section: two rewrites to choose from, shown in place of the section (no version until one is chosen)
     if (!a.versions.length || !Array.isArray(ev.blocks) || !ev.target) return false;

@@ -2427,6 +2427,20 @@ class Agent:
         )
         return out, stream
 
+    def reflexion_early(self, req: str, lang: str) -> None:
+        """Mode Réflexion « Auto » started ahead of ``run``, next to a router call made before it (the canvas's
+        ``router_create``): the level and the router's call are asked at the same time again, so the first token
+        never waits for one after the other. ``run`` takes the thread over when the message and language match."""
+        cfg = self.cfg
+        box: dict = {}
+        t = threading.Thread(
+            target=lambda: box.update(c=reflex.decide(self.llm, self.tok, req, lang=lang, cache_salt=cfg.cache_salt,
+                                                      levels=getattr(cfg, "reflexion_levels", None))),
+            daemon=True,
+        )  # fmt: skip
+        t.start()
+        self._reflex_early = ((req, lang), t, box)
+
     def run(
         self,
         user: str = "",
@@ -2614,13 +2628,17 @@ class Agent:
                 choice = reflex.Choice(reflex.auto_within("colibri", getattr(cfg, "reflexion_levels", None)), "hint",
                                        0.0, None, "small_talk")  # fmt: skip
             elif reflexion == "auto":
-                picker = threading.Thread(
-                    target=lambda: box.update(c=reflex.decide(self.llm, self.tok, req, lang=run.lang,
-                                                          cache_salt=cfg.cache_salt,
-                                                          levels=getattr(cfg, "reflexion_levels", None))),
-                    daemon=True,
-                )  # fmt: skip
-                picker.start()
+                early, self._reflex_early = getattr(self, "_reflex_early", None), None
+                if early is not None and early[0] == (req, run.lang):
+                    _, picker, box = early  # started next to the canvas's router call (reflexion_early)
+                else:
+                    picker = threading.Thread(
+                        target=lambda: box.update(c=reflex.decide(self.llm, self.tok, req, lang=run.lang,
+                                                              cache_salt=cfg.cache_salt,
+                                                              levels=getattr(cfg, "reflexion_levels", None))),
+                        daemon=True,
+                    )  # fmt: skip
+                    picker.start()
             elif reflexion in reflex.LEVELS:
                 choice = reflex.Choice(reflexion, "user")
             plan = router.plan_turn(self, req, history, attached=attached, lang=run.lang, deadline=deadline)
@@ -4394,6 +4412,11 @@ class Agent:
                         str(e),
                         f"Error: blocked by the security policy ({e}).",
                     )
+                    if name == "read_page" and str(e).startswith(("scheme not allowed: none", "invalid URL")):
+                        # « Ecart > 10% » given as a URL (live 10/12/2026): not an address, never a security refusal
+                        from birds.harness import toolerrors
+
+                        result = toolerrors.not_an_address(run.lang)
                     result = _calm_failure(name, "blocked", e, run.lang, step) or result
                 except guard.ToolError as e:
                     step.error, result = str(e), f"Error: {e}"

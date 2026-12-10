@@ -587,3 +587,18 @@ def test_the_request_is_said_again_after_the_text_of_an_image():
                                   [("photo.jpg", LABEL)], 6000, 2000)  # fmt: skip
     assert sent_.index("INGREDIENTS") < sent_.index("Demande à traiter à partir de cette image")
     assert sent_.rstrip().endswith("demandé.]") and "« La composition t'as l'air bien ? »" in sent_
+
+
+def test_a_level_asked_ahead_of_run_is_taken_over(tmp_path):
+    """The canvas's router call now comes before Agent.run (canvas_web.router_create): the level is asked next to it
+    (Agent.reflexion_early) and run takes that call over, never a second one nor a wait of one after the other."""
+    llm = Routed(["<think>14,90 × 24 = 357,60.</think>Sur deux ans : 14,90 € × 24 = 357,60 €."], level="faucon")
+    a = Agent(llm, Tok(), Config(workspace=tmp_path))
+    q = "Combien coûtent 24 mois à 14,90 € ?"
+    a.reflexion_early(q, "fr")
+    run = a.run(q, lang="fr", reflexion="auto")
+    assert [k for k, _ in llm.calls].count("level") == 1 and run.reflexion["level"] == "faucon"
+    assert a._reflex_early is None
+    a.reflexion_early("une autre question", "fr")  # another message: run asks its own level
+    run = a.run(q, lang="fr", reflexion="auto")
+    assert [k for k, _ in llm.calls].count("level") == 3
