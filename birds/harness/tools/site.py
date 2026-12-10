@@ -155,7 +155,7 @@ def inert(page: str, url: str, sheets: dict[str, str]) -> str:
 
 
 def available(cfg, client=None) -> tuple[bool, str]:
-    """(the runner can draw a site, the reason when it cannot): « look » in its /healthz (v7)."""
+    """(the runner can draw a site, the reason when it cannot): « look » in its /healthz (v9)."""
     from birds.canvas import pagecheck
     from birds.harness import runner
 

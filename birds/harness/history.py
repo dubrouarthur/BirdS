@@ -648,7 +648,8 @@ def _summary(turns: list[list[dict]], lang: str, standing: dict | None = None) -
 
 
 def window(
-    history: list[dict], budget_tokens: int, *, lang: str = "fr", msg_cap_tokens: int = 3168, facts_for=None
+    history: list[dict], budget_tokens: int, *, lang: str = "fr", msg_cap_tokens: int = 3168, facts_for=None,
+    keep_reasoning: int = 0, keep_turns: int = 2,
 ) -> tuple[list[dict], str, dict]:
     """(messages to send, summary note or "", stats). ``history`` excludes the system and the current user message.
 
@@ -665,6 +666,12 @@ def window(
     kept of each block of dropped turns, one block per move of the cut ({"first": number of its first turn,
     "turns": its turns}), checked against those turns; they follow the extractive lines in the note. None: the
     extractive note alone (the training data, the offline tools).
+
+    ``keep_reasoning`` (tokens; 0 = never, the default): the reasoning an earlier answer carries (``reasoning``, the
+    page's « keepthink » arm, birds/harness/codearms.py) goes back with it as ``reasoning_content``, for the newest
+    ``keep_turns`` answers that kept turns hold, within this many tokens AND the room the kept turns leave in the
+    budget: over it, the oldest reasoning goes first, then a newer one is cut to its end; no turn is ever dropped
+    for a reasoning, and the cut above is computed without them (the prefix moves the same way).
     """
     from birds.harness import standing as standing_mod
 
@@ -686,6 +693,11 @@ def window(
             if moved:
                 cuts.append(drop)
     kept = _still_shown([m for t in rendered[drop:] for m in t])
+    thought = 0
+    if keep_reasoning > 0:
+        kept, thought = _with_reasoning(kept, [m for t in turns[drop:] for m in t],
+                                        min(keep_reasoning, max(0, budget_tokens - sum(tokens(m["content"]) for m in kept))),
+                                        keep_turns)  # fmt: skip
     gone = turns[:drop]
     pinned = standing_mod.merge([m for t in gone for m in t]) if drop else {}
     note = _summary(gone, lang, pinned) if drop else ""
@@ -709,8 +721,30 @@ def window(
         "budget": budget_tokens,
         **({"summary": "facts" if n_facts else "extractive", "facts": n_facts} if drop else {}),
         **({"standing": sorted(pinned)} if pinned else {}),
+        **({"reasoning_tokens_est": thought} if keep_reasoning > 0 else {}),
     }
     return kept, note, stats
+
+
+def _with_reasoning(kept: list[dict], originals: list[dict], budget: int, turns: int) -> tuple[list[dict], int]:
+    """(kept with ``reasoning_content`` on the newest answers that carried one, its estimated tokens): newest first,
+    while ``budget`` lasts; the one that no longer fits whole keeps its end (its plan), then nothing older."""
+    out, used, n = list(kept), 0, 0
+    for i in range(len(out) - 1, -1, -1):
+        if n >= turns or used >= budget:
+            break
+        src = originals[i] if i < len(originals) else {}
+        text = str(src.get("reasoning") or "").strip() if out[i].get("role") == "assistant" else ""
+        if not text:
+            continue
+        left = budget - used
+        if tokens(text) > left:
+            text = text[-int(left * CHARS_PER_TOKEN):].lstrip()
+            if tokens(text) < 200:  # a few words of a reasoning say nothing: none rather than a fragment
+                break
+        out[i] = {**out[i], "reasoning_content": text}
+        used, n = used + tokens(text), n + 1
+    return out, used
 
 
 FACTS_HEAD = {

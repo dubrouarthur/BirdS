@@ -536,7 +536,9 @@
   margin-block-start: 1px;
   color: var(--eco);
 }
-@media (max-width: 400px) {
+/* a phone (up to 480 px: a 412 px phone lost Send behind « Bird 35B Fast » once the git button joined the row,
+   10/12/2026): the model's short name, no caret */
+@media (max-width: 480px) {
   .md-pill {
     padding-inline: 6px;
   }
@@ -575,4 +577,36 @@
   inline-size: 24px;
   block-size: 24px;
   color: var(--accent);
+}
+
+@media (max-width: 400px) {
+  .md-pill {
+    padding-inline: 4px;
+  }
+}
+/* a phone, once something is typed: the bird alone (its name is in the label), so the model's short name stays whole
+   beside Send */
+@media (max-width: 480px) {
+  .composer:has(#composer-input:not(:placeholder-shown)) .rf-pill .rf-pill-name {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+/* a phone: the pills give way before Send does (Send and Stop never shrink, app.css), a long name ends in « … » */
+@media (max-width: 640px) {
+  .composer-row :is(.rf-pill, .md-pill) {
+    flex: 0 1 auto;
+    min-inline-size: 0;
+    overflow: hidden;
+  }
+  .composer-row .md-pill-name,
+  .composer-row .md-pill-short {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }

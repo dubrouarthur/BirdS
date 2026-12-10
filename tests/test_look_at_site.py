@@ -84,7 +84,7 @@ def cfg(**kw) -> Config:
 
 
 def fake_runner(answer=None, *, health=None, status=200, seen=None):
-    health = {"ok": True, "version": 7, "browser": True, "look": True} if health is None else health
+    health = {"ok": True, "version": 9, "browser": True, "look": True} if health is None else health
 
     def handle(req: httpx.Request) -> httpx.Response:
         if req.url.path == "/healthz":

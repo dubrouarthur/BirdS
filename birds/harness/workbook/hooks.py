@@ -21,6 +21,7 @@ from pathlib import Path
 
 from birds.harness.workbook import audit as A
 from birds.harness.workbook import formula as F
+from birds.harness.workbook import steps as STEPS
 from birds.harness.workbook import summary as S
 from birds.harness.workbook import values as V
 from birds.harness.workbook.model import TABULAR_EXT, WorkbookError, open_book, predicted_losses
@@ -261,7 +262,8 @@ def _do(st, plan: dict, findings: list[dict], words: str, lang: str, meta: dict)
         card.update(base_card(st, left, lang))
         card["intent"] = intent
         card["patch"] = {"id": _pid(stored), "title": stored["title"], "lines": lines, "applied": True,
-                         "ops": stored, "diff": _slim_diff(res["diff"]), "unchecked": res["unchecked"][:20]}  # fmt: skip
+                         "ops": stored, "diff": _slim_diff(res["diff"]), "unchecked": res["unchecked"][:20],
+                         "steps": STEPS.of(res["facts"], lang)}  # fmt: skip
         # a summary written to a new sheet: the card shows it as a grid (its cells are all new, a diff would only
         # list them one by one), with its provenance; the diff keeps the cells of the sheets that already existed
         created = {f["sheet"] for f in res["facts"] if f.get("kind") == "write_query" and f.get("created")}
@@ -369,6 +371,23 @@ def _prep(st, card, kind, lang, fields, allowed, plan, meta, result=None) -> WbP
         text = TEXT[kind][lg].format(**{**fields, "line": line})
     card["text_note"] = kind
     return WbPrep(st.name, card, note, text, allowed, lg, plan, meta, True, result)
+
+
+def act_event(prep) -> dict | None:
+    """The ``act`` event of a turn whose patch the harness applied (« voir Bird agir »): sent on the stream as soon as
+    the patch is applied, before the model writes a word, so the grid open beside the chat replays it while the answer
+    streams (workbook.js, sheet-assist.js). The same patch, id and steps as the card the turn ends with: the page adopts
+    it once. Built from the card (the harness's facts), never from the model's text; None for any other turn."""
+    card = getattr(prep, "card", None) or {}
+    p = card.get("patch") or {}
+    if card.get("type") != "workbook" or not p.get("applied") or not p.get("ops"):
+        return None
+    diff = p.get("diff") or {}
+    return {"type": "act", "kind": "workbook", "name": card.get("name"), "version": card.get("version"),
+            "patch": {"id": p.get("id"), "applied": True, "title": p.get("title") or "", "ops": p["ops"],
+                      "lines": p.get("lines") or [], "steps": p.get("steps") or [],
+                      "diff": {"cells": (diff.get("cells") or [])[:1], "total": diff.get("total", 0),
+                               "counts": diff.get("counts") or {}, "changed": diff.get("changed") or []}}}  # fmt: skip
 
 
 def _pid(patch: dict) -> str:
@@ -522,4 +541,4 @@ def strip_note(text: str) -> str:
     return text if cut < 0 else text[:cut]
 
 
-__all__ = ["MARKERS", "Handoff", "WbPrep", "handles", "base_card", "explain", "finish", "load", "prepare", "strip_note"]
+__all__ = ["MARKERS", "Handoff", "WbPrep", "act_event", "handles", "base_card", "explain", "finish", "load", "prepare", "strip_note"]

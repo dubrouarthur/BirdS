@@ -21,7 +21,7 @@ composants), écrit une page originale dans le canevas de code, la vérifie dans
 3. **La page est rendue inerte** (`site.inert`) : scripts, cadres, objets, `<base>`, `<meta http-equiv>` retirés ;
    chaque feuille de style remplacée en place par son texte (ordre de la cascade gardé ; tout `<` écrit `\3c` pour
    qu'une feuille ne ferme jamais son `<style>`) ; les autres `<link>` retirés ; 1,5 Mo au plus.
-4. **Bird Runner la dessine hors ligne** (`POST /v1/look-site`, runner v7, `deploy/runner/look_site.cjs`) à 360 et
+4. **Bird Runner la dessine hors ligne** (`POST /v1/look-site`, runner v9, `deploy/runner/look_site.cjs`) à 360 et
    1280 px : JavaScript coupé dans la page, CSP qui n'autorise que les styles en ligne et les images `data:`, toute
    requête refusée et comptée (`blocked`), une navigation (refresh, lien suivi seul) répondue « 204 » pour que la
    page reste dessinée. Le navigateur mesure ce qu'il a calculé : couleurs pondérées par la surface peinte, polices
@@ -30,7 +30,7 @@ composants), écrit une page originale dans le canevas de code, la vérifie dans
    360, vue haute de 2000 px max pour le modèle). Le résultat est écrit dans un fichier de la session (les captures
    dépassent ce que la sortie standard garde) que le service relit sans suivre de lien (`_read`, `O_NOFOLLOW`,
    4 Mo au plus).
-5. **Sans runner** (absent, éteint, d'avant la v7, occupé), les faits sont lus dans les feuilles de style
+5. **Sans runner** (absent, éteint, d’avant la v9, occupé), les faits sont lus dans les feuilles de style
    (déclarés, non rendus) et la fiche le dit.
 6. **Le modèle reçoit** les faits en texte (anglais, vérifiés et plafonnés : couleurs hexadécimales, nombres
    bornés, polices sans balisage), le contraste texte/fond, les titres de la page **cités comme données, jamais
@@ -79,9 +79,9 @@ scripts/look_at_site_shot.js` ; celles du 10/12/2026 sont dans `docs/screenshots
 Screenshots (FR/EN, light/dark, 360 px and desktop) come from the same two scripts; the 2026-12-10 set is in
 `docs/screenshots/look-at-site-2026-12-10/`.
 
-## Déployer la v7 du runner
+## Déployer la v9 du runner
 
 L'image ne demande **aucun paquet nouveau** : le `Dockerfile` copie en plus `look_site.cjs` (et `page_probe.cjs`
 exporte désormais les drapeaux de Chromium partagés). Railway reconstruit l'image quand `deploy/runner/**` change.
-Vérifier ensuite : `/healthz` → `"version": 7`, `"look": true` ; un `POST /v1/look-site` d'une page simple rend
+Vérifier ensuite : `/healthz` → `"version": 9`, `"look": true` ; un `POST /v1/look-site` d'une page simple rend
 `ok: true`, des `shots` et des `facts` en ~3 s.

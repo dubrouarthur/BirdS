@@ -274,9 +274,129 @@ def guard(base: dict | None, new: dict | None, words: str = "", target: str | No
             issues.append(f"The request adds one fact, and it belongs in section {home} « {title[:60]} »; the new "
                           f"section(s) {names} were taken back. Write « @append {home} » followed by the sentence "
                           f"only; never create a section for a fact.")
+    # a whole-document restyle (« passe tout le document dans un ton plus formel ») asks no new section: sections it
+    # added are sub-parts written as sections, put back under the section before them, nothing lost (live
+    # 10/12/2026, Bird 35B Fast, s1-t3: the sub-headings of four sections came out as 16 new sections, 21 in all)
+    added = [c for c in d.changes if c.status == "added" and c.id not in rolled]
+    if added and not _ADD.search(w) and not _SECTION_ASK.search(w):
+        repaired += dedupe_headings(out)  # a section written twice goes first: one copy is put back, not two
+        demoted = _demote(out, {c.id for c in added})
+        if demoted:  # repaired in place, nothing lost: no second generation for it
+            repaired.append(f"{demoted} section(s) nobody asked for put back as sub-parts")
+    twice = dedupe_headings(out)
+    repaired += twice
     if rolled or repaired:
         d = diff(base, out)
     return Guarded(out, d, issues, rolled, repaired)
+
+
+def _demote(doc: dict, ids: set[str]) -> int:
+    """The blocks ``ids`` made sub-parts of the block before each (a level-3 heading, then their parts). Returns how
+    many were moved; a first block has nothing before it and stays."""
+    out: list[dict] = []
+    moved = 0
+    for b in doc.get("blocks") or []:
+        head = [{"t": "heading", "text": str(b.get("title") or ""), "level": 3}] if b.get("title") else []
+        room = out and len(out[-1].get("parts") or []) + len(head) + len(b.get("parts") or []) <= dsl.MAX_PARTS
+        if b.get("id") in ids and room:  # never past what a section may hold (dsl.validate refuses it)
+            out[-1]["parts"] = list(out[-1].get("parts") or []) + head + list(b.get("parts") or [])
+            moved += 1
+            continue
+        out.append(b)
+    doc["blocks"] = out
+    return moved
+
+
+def _title_key(text: object) -> str:
+    """A heading compared with another: numbering, accents, case and punctuation left out."""
+    return patch._fold(re.sub(r"^\s*(?:\d+(?:\.\d+)*[.)]?|[IVX]+[.)])\s+", "", str(text or "")))
+
+
+def _words_of(parts: list[dict]) -> set[str]:
+    return set(re.findall(r"[a-z0-9]{3,}", patch._fold(" ".join(dsl.block_dsl({"title": "", "parts": parts}, ids=False)
+                                                                 .splitlines()))))  # fmt: skip
+
+
+def dedupe_headings(doc: dict, new: bool = False) -> list[str]:
+    """The same heading written twice in a document, removed where it repeats (measured live on Bird 35B Fast,
+    10/12/2026: 4 to 6 duplicate headings over 14 turns). Two cases, both structural, never the words of a request:
+    a section whose first sub-heading is its own title again (« 6. Sources » then « Sources »), and a sub-part of one
+    section copied as a section of its own (« Conséquences pour le lecteur » under « Perspectives » and again as
+    section 5, the same text): the section stays, the copy inside the other one goes. A sub-heading that only shares
+    the name of a section (different text) is kept, except in a ``new`` document, where it only loses its heading.
+    Returns the repairs made."""
+    if not isinstance(doc, dict) or doc.get("kind") != "doc":
+        return []
+    blocks = [b for b in doc.get("blocks") or [] if isinstance(b, dict)]
+    out: list[str] = []
+    for b in blocks:
+        parts = b.get("parts") or []
+        own = _title_key(b.get("title"))
+        if own and parts and parts[0].get("t") == "heading" and _title_key(parts[0].get("text")) == own:
+            b["parts"] = parts[1:]
+            out.append(f"{b.get('id')}: its own title repeated as its first sub-heading, removed")
+    # a section written twice (the same title, the same text): the first one stays
+    kept: list[dict] = []
+    for b in blocks:
+        twin = next((x for x in kept if _title_key(x.get("title")) and _title_key(x.get("title")) ==
+                     _title_key(b.get("title"))), None)  # fmt: skip
+        mine = _words_of(b.get("parts") or [])
+        if twin is not None and len(mine & _words_of(twin.get("parts") or [])) >= 0.8 * max(1, len(mine)):
+            out.append(f"{b.get('id')}: a second copy of section {twin.get('id')}, removed")
+            continue
+        kept.append(b)
+    if len(kept) < len(blocks):
+        doc["blocks"] = blocks = kept
+    by_title = {_title_key(b.get("title")): b for b in blocks if _title_key(b.get("title"))}
+    for b in blocks:
+        parts = b.get("parts") or []
+        k = 0
+        while k < len(parts):
+            p = parts[k]
+            other = by_title.get(_title_key(p.get("text"))) if p.get("t") == "heading" else None
+            if other is None or other is b:
+                k += 1
+                continue
+            end = next((j for j in range(k + 1, len(parts)) if parts[j].get("t") == "heading"
+                        and int(parts[j].get("level") or 3) <= int(p.get("level") or 3)), len(parts))  # fmt: skip
+            mine, theirs = _words_of(parts[k + 1:end]), _words_of(other.get("parts") or [])
+            if mine and theirs and len(mine & theirs) >= 0.8 * len(mine) and (k > 0 or end < len(parts)):
+                del parts[k:end]
+                out.append(f"{b.get('id')}: sub-part « {str(p.get('text'))[:40]} » copied as section {other.get('id')},"
+                           " removed here")  # fmt: skip
+                continue
+            if new:
+                # a new document whose section holds a sub-heading named like another section (« Conclusion » inside
+                # the introduction, « Enjeux économiques » inside « Perspectives »): its text stays where it was
+                # written, the heading that read as a second section goes (live 10/12/2026, s1-t1: four such titles,
+                # and the next edit read them as sections and wrote the document twice over)
+                del parts[k]
+                out.append(f"{b.get('id')}: sub-heading « {str(p.get('text'))[:40]} » named like section "
+                           f"{other.get('id')}, removed (its text kept)")  # fmt: skip
+                continue
+            k += 1
+        b["parts"] = parts
+    # a sub-part written twice (the same sub-heading, the same text), in one section or two: the first one stays
+    seen: list[tuple[str, set[str]]] = []
+    for b in blocks:
+        parts = b.get("parts") or []
+        k = 0
+        while k < len(parts):
+            p = parts[k]
+            if p.get("t") != "heading":
+                k += 1
+                continue
+            end = next((j for j in range(k + 1, len(parts)) if parts[j].get("t") == "heading"), len(parts))
+            key, mine = _title_key(p.get("text")), _words_of(parts[k + 1:end])
+            if mine and any(key == sk and len(mine & sw) >= 0.8 * len(mine) for sk, sw in seen) and \
+                    (k > 0 or end < len(parts)):  # fmt: skip
+                del parts[k:end]
+                out.append(f"{b.get('id')}: sub-part « {str(p.get('text'))[:40]} » written twice, removed")
+                continue
+            seen.append((key, mine))
+            k = end
+        b["parts"] = parts
+    return out
 
 
 _PLACEHOLDER_LABEL = re.compile(r"^\s*(?:point|élément|element|item|puce|bullet|ligne|line|entrée|entry)\s*\d*\s*[:：-]\s*",

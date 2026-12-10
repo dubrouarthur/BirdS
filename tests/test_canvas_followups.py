@@ -88,7 +88,7 @@ def test_the_model_says_none_with_a_module_on_an_unnamed_edit(monkeypatch):
 
 def test_the_router_schema_and_prompt_name_the_open_deliverable():
     schema = catalog.decision_schema(canvas=True)
-    assert schema["properties"]["canvas"]["enum"] == ["edit", "new", "none", "redo"] and "canvas" in schema["required"]
+    assert schema["properties"]["canvas"]["enum"] == ["edit", "new", "none", "redo", "deliver"] and "canvas" in schema["required"]
     assert "canvas" not in catalog.decision_schema()["properties"]  # an ordinary turn: unchanged
     msgs = router.messages("ok ajoute le au site web", artifact="code « Vélos » v4 (index.html)",
                            hints=router.Decision(canvas="edit"))  # fmt: skip

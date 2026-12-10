@@ -1,0 +1,369 @@
+"""A new code request Bird calls a project is built by the work loop, file by file (birds/web/canvas_work.py « A new
+project », birds/canvas/work.py ``NEW_PROJECT``): the decision is the model's own (``codekit.decide``'s ``scope``),
+the project is opened in the store (or the repository the person attached), the page is checked in a browser
+(``check_page``) before the turn ends, the canvas follows the commits and ends bound to the project, and later turns
+work in the same repository. The 4B and the pages written at once stay exactly as they were. A scripted model plays
+the 35B; the runner is this machine's Python (tests/test_work_loop.py)."""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+
+import pytest
+
+from birds.canvas import code as codefiles
+from birds.canvas import codekit, pagecheck, turn
+from birds.canvas import work as workmod
+from birds.harness.agent import Agent, Hooks
+from birds.harness.config import Config
+from birds.harness.models import BIRD_35B_FAST, BIRD_S_4B
+from birds.web import canvas_web, canvas_work, codegit_web
+from tests.test_work_loop import SECRET, RCfg, Scripted, Tok, call, fake_runner  # noqa: F401 - the fixture, used by name
+
+INDEX = ('<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Kanban</title>'
+         '<link rel="stylesheet" href="css/style.css"></head><body><h1>Kanban</h1><main id="board"></main>'
+         '<script src="js/store.js" defer></script><script src="./js/app.js" defer></script></body></html>\n')  # fmt: skip
+STORE_JS = ("window.App = window.App || {};\nApp.add = (cards, text) => [...cards, {text}];\n"
+            'if (typeof module !== "undefined") module.exports = App;\n')  # fmt: skip
+APP_JS = "document.getElementById('board').textContent = 'Prêt';\n"
+CSS = ":root { color-scheme: light dark; }\nbody { margin: 0; font: 16px system-ui; }\n"
+
+
+@pytest.fixture
+def store(tmp_path, monkeypatch):
+    s = codegit_web.Store(tmp_path / "p", SECRET)
+    monkeypatch.setattr(codegit_web, "STORE", s)
+    monkeypatch.setattr(codegit_web, "WHO", lambda request: "user:42")
+    monkeypatch.delenv("BIRD_WORK_LOOP", raising=False)
+    return s
+
+
+class Req:
+    def __init__(self, repo=None):
+        self.canvas = None
+        self.repo = repo
+        self.reflexion = None
+        self.thinking = False
+        self.code_owner = lambda: "user:42"  # server._code_owner: codegit_web.WHO on the HTTP request
+
+
+class Ctx:
+    def __init__(self):
+        self.events = []
+
+    def emit(self, ev):
+        self.events.append(ev)
+
+
+def checked(errors=()) -> pagecheck.PageCheck:
+    return pagecheck.PageCheck(status="checked", rendered=True, errors=tuple(errors), errors_total=len(errors),
+                               overflow={360: 0, 1280: 0}, clicks_tried=2, seconds=2.0)  # fmt: skip
+
+
+def script_checks(monkeypatch, results):
+    seen: list[dict] = []
+
+    def fake(cfg_, doc, frame, **kw):
+        assert frame == (canvas_web.FRAME_HTML, canvas_web.FRAME_CSP)
+        seen.append(doc)
+        return results[min(len(seen), len(results)) - 1]
+
+    monkeypatch.setattr(pagecheck, "check", fake)
+    return seen
+
+
+def agent_for(tmp_path, texts, spec=BIRD_35B_FAST):
+    cfg = Config(workspace=tmp_path, audit_file=None, runner_url=RCfg.runner_url, runner_token=RCfg.runner_token,
+                 **{**spec.config(), "runner_wall_s": 60})  # fmt: skip
+    return Agent(Scripted(texts), Tok(), cfg, confirm=lambda t, a: True, hooks=Hooks())
+
+
+def plan(scope="project", **kit):
+    return turn.Plan(mode="create", kind="code", aid="a0123456789ab",
+                     kit={"template": "none", "patterns": [], "apis": [], "images": False, "subject": "",
+                          "source": "model", "scope": scope, **kit})  # fmt: skip
+
+
+def build_texts(check_too=False):
+    files = [call("todo_write", todos=[{"text": "Écrire la structure", "status": "in_progress"},
+                                       {"text": "Vérifier la page", "status": "pending"}]),
+             call("project_write", path="index.html", content=INDEX, message="Ajoute la page du tableau"),
+             call("project_write", path="css/style.css", content=CSS, message="Ajoute les styles"),
+             call("project_write", path="js/store.js", content=STORE_JS, message="Ajoute la logique des cartes"),
+             call("project_write", path="js/app.js", content=APP_JS, message="Démarre l'application"),
+             call("project_write", path="README.md", content="# Kanban\n\nTableau de tâches.\n",
+                  message="Ajoute le README"),
+             call("todo_write", todos=[{"text": "Écrire la structure", "status": "done"},
+                                       {"text": "Vérifier la page", "status": "done"}])]  # fmt: skip
+    return files + ([call("check_page")] if check_too else []) + ["Le tableau est construit et la page vérifiée."]
+
+
+# ------------------------------------------------------------------ the model's decision
+
+
+def test_the_kit_call_asks_page_or_project_only_of_a_model_that_works_in_a_loop():
+    assert "scope" not in codekit.schema()["properties"] and "scope" not in codekit.catalogue_text("fr", free=True)
+    sch = codekit.schema(project=True)
+    assert sch["properties"]["scope"]["enum"] == ["page", "project"] and "scope" in sch["required"]
+    for lg in ("fr", "en"):
+        text = codekit.catalogue_text(lg, free=True, project=True)
+        assert '"scope":"project"' in text and '"scope":"page"' in text and codekit._PROJECT[lg] in text
+    assert len(codekit.PROJECT_SCOPES) == len(codekit.EXAMPLES)
+    got, why = codekit.check({"template": "none", "scope": "project"})
+    assert why == "" and got["scope"] == "project"
+    assert "scope" not in codekit.check({"template": "none", "scope": "everything"})[0]
+    # the small model's kit has no « scope » key at all (its path stays byte for byte)
+    assert "scope" not in codekit.Picked().as_dict() and codekit.Picked(scope="page").as_dict()["scope"] == "page"
+
+
+class KitLLM:
+    def __init__(self, answer):
+        self.answer, self.prompts, self.extras = answer, [], []
+
+    def generate(self, prompt, max_tokens, stop=None, **kw):
+        self.prompts.append(prompt)
+        self.extras.append(kw.get("extra"))
+        return {"text": json.dumps(self.answer)}
+
+
+class KitTok:
+    def apply_chat_template(self, msgs, tools=None, add_generation_prompt=True, tokenize=False, **kw):
+        return "\n".join(m["content"] for m in msgs)
+
+
+def test_decide_reads_the_scope_and_a_failed_call_says_none():
+    llm = KitLLM({"template": "none", "patterns": [], "apis": [], "images": False, "subject": "", "scope": "project"})
+    got = codekit.decide(llm, KitTok(), "fais-moi un kanban", structured="x", free=True, project=True)
+    assert got.source == "model" and got.scope == "project" and "scope" in llm.prompts[0]
+    got = codekit.decide(None, KitTok(), "fais-moi un kanban", mode="rules", free=True, project=True)
+    assert got.scope == ""  # the rules never decide it: the page written at once is the safety net
+
+
+def test_pick_kit_asks_the_scope_on_the_35b_only(store, tmp_path, monkeypatch):
+    asked = []
+
+    def fake(llm, tok, words, **kw):
+        asked.append(kw.get("project"))
+        return codekit.Picked(source="model", scope="project" if kw.get("project") else "")
+
+    monkeypatch.setattr(codekit, "decide", fake)
+    monkeypatch.setattr(codekit, "resolve_mode", lambda *a, **k: ("hybrid", "x"))
+    big, small = agent_for(tmp_path, []), agent_for(tmp_path, [], BIRD_S_4B)
+    assert canvas_web.pick_kit(big, "un kanban", "fr")["scope"] == "project"
+    assert "scope" not in canvas_web.pick_kit(small, "un kanban", "fr")
+    assert asked == [True, False]
+
+
+def test_only_a_project_on_a_loop_model_leaves_the_page_written_at_once(store, tmp_path, monkeypatch):
+    big, small = agent_for(tmp_path, []), agent_for(tmp_path, [], BIRD_S_4B)
+    assert canvas_work.new_wanted(big, plan(), Req())
+    assert not canvas_work.new_wanted(small, plan(), Req())
+    assert not canvas_work.new_wanted(big, plan("page"), Req())
+    assert not canvas_work.new_wanted(big, plan(images=True), Req())  # pictures: their steps live on the page path
+    assert not canvas_work.new_wanted(big, plan(subject="Saint-Malo"), Req())  # researched first, on the page path
+    assert not canvas_work.new_wanted(big, dataclasses.replace(plan(), mode="patch"), Req())
+    monkeypatch.setenv("BIRD_WORK_LOOP", "0")
+    assert not canvas_work.new_wanted(big, plan(), Req())
+    monkeypatch.setattr(codegit_web, "STORE", None)
+    monkeypatch.setenv("BIRD_WORK_LOOP", "1")
+    assert not canvas_work.new_wanted(big, plan(), Req())
+
+
+# ------------------------------------------------------------------ the project's page, read from the repository
+
+
+def test_the_page_is_the_entry_with_what_it_links_first():
+    files = {"README.md": "# x", "tests/app.test.js": "x", "node_modules/a/index.html": "<p>x</p>",
+             "about.html": "<h1>À propos</h1>", "index.html": INDEX, "css/style.css": CSS, "js/app.js": APP_JS,
+             "js/store.js": STORE_JS, "js/extra.js": "1", "package.json": "{}"}  # fmt: skip
+    assert canvas_work.entry_of(files) == "index.html"
+    doc = canvas_work.page_doc(files, lang="fr")
+    names = [f["name"] for f in codefiles.files_of(doc)]
+    assert names[:4] == ["index.html", "css/style.css", "js/store.js", "js/app.js"]  # linked, in order
+    assert set(names[4:]) == {"about.html", "js/extra.js"} and doc["title"] == "Kanban"
+    assert codefiles.normalize(doc["code"])["entry"] == "index.html"  # the browser may send it back as it is
+    many = {"index.html": INDEX, **{f"js/m{i}.js": "1" for i in range(20)}}
+    assert len(codefiles.files_of(canvas_work.page_doc(many))) == canvas_work.PAGE_FILES
+    # live 10/12/2026: a page of 3 stylesheets and 5 scripts (9 files with index.html) lost js/app.js at 8 files and
+    # the preview said « Fichier absent : js/app.js »; every file the entry links comes before any other
+    tags = "".join(f'<script src="js/s{i}.js" defer></script>' for i in range(9))
+    big = {"index.html": f"<!doctype html><html><head><title>x</title></head><body>{tags}</body></html>",
+           **{f"a{i}.html": "<p>x</p>" for i in range(10)}, **{f"js/s{i}.js": "1" for i in range(9)}}  # fmt: skip
+    got = [f["name"] for f in codefiles.files_of(canvas_work.page_doc(big))]
+    assert got[:10] == ["index.html"] + [f"js/s{i}.js" for i in range(9)] and len(got) == canvas_work.PAGE_FILES
+    assert canvas_work.page_doc({"main.py": "print(1)"}) is None
+
+
+# ------------------------------------------------------------------ the new project, end to end
+
+
+@pytest.mark.usefixtures("fake_runner")
+def test_a_new_project_is_built_file_by_file_checked_and_bound_to_the_canvas(store, tmp_path, monkeypatch):
+    seen = script_checks(monkeypatch, [checked()])
+    agent = agent_for(tmp_path, build_texts())
+    ctx = Ctx()
+    run = canvas_work.run_new(agent, plan(), Req(), ctx, user_sent="Fais-moi un kanban", words="Fais-moi un kanban",
+                              system="Tu es Bird.", history=[], lang="fr")  # fmt: skip
+    assert run.stop_reason == "answer"
+    # the project: Bird's, owned by this person, every file a commit, named after its page
+    token = run.canvas["project"]["id"]
+    meta = store.meta(token)
+    assert meta["source"] == {"kind": "bird"} and meta["owner"] == "user:42" and meta["name"] == "Kanban"
+    repo = store.open(token)
+    assert set(repo.files_at()) == {"index.html", "css/style.css", "js/store.js", "js/app.js", "README.md"}
+    assert len(repo.log()) == 5
+    # the model was told it builds a real project, from an empty repository
+    system = run.messages[0]["content"]
+    assert workmod.NEW_PROJECT["fr"] in system and workmod.PROTOCOL["fr"] in system
+    first = [m for m in run.messages if m["role"] == "user"][0]["content"]
+    assert "Fais-moi un kanban" in first and "neuf et vide" in first
+    # the harness checked the page itself before the turn ended (the model never called check_page)
+    assert len(seen) == 1 and [f["name"] for f in seen[0]["code"]["files"]][:4] == [
+        "index.html", "css/style.css", "js/store.js", "js/app.js"]
+    gate = [s for s in run.steps if s.tool == "check_page"]
+    assert gate and gate[0].info.get("gate") and gate[0].info.get("pagecheck", {}).get("status") == "verified"
+    assert "Page vérifiée dans un navigateur" in run.answer and "Projet créé : " in run.answer and "fichiers" in run.answer
+    assert any(w.get("type") == "pagecheck" and w["status"] == "verified" for w in run.widgets)
+    # the canvas followed the commits (the page as it was built), then got the first version, bound to the project
+    canvas = [e for e in ctx.events if e["type"] == "canvas"]
+    assert {e["phase"] for e in canvas[:-1]} == {"stream"} and canvas[-1]["phase"] == "final"
+    assert canvas[-1]["project"]["id"] == token and canvas[-1]["project"]["head"] == repo.ref()
+    assert canvas[-1]["doc"]["code"]["entry"] == "index.html" and canvas[-1]["base"] is None
+    assert run.canvas["version"] == 1 and run.canvas["aid"] == "a0123456789ab"
+
+
+@pytest.mark.usefixtures("fake_runner")
+def test_a_failing_page_check_goes_back_to_the_model_and_is_checked_again(store, tmp_path, monkeypatch):
+    broken = checked([pagecheck.PageError(text="ReferenceError: board is not defined", file="js/app.js", line=1)])
+    seen = script_checks(monkeypatch, [broken, checked()])
+    texts = build_texts(check_too=True)
+    texts.insert(-1, call("project_edit", path="js/app.js", message="Corrige le démarrage",
+                          edits=[{"old": "'Prêt'", "new": "'Prêt !'"}]))  # fmt: skip
+    texts.append("Corrigé et vérifié.")
+    run = canvas_work.run_new(agent_for(tmp_path, texts), plan(), Req(), Ctx(), user_sent="Un kanban",
+                              words="Un kanban", system=None, history=[], lang="fr")  # fmt: skip
+    results = [m["content"] for m in run.messages if m["role"] == "tool"]
+    assert any("js/app.js line 1" in r and "Problems to fix" in r for r in results)
+    assert len(seen) == 2  # the model's own check, then the harness's on the fixed version
+    assert "Page vérifiée dans un navigateur" in run.answer
+
+
+@pytest.mark.usefixtures("fake_runner")
+def test_the_repository_the_person_attached_is_the_one_bird_builds_in(store, tmp_path, monkeypatch):
+    script_checks(monkeypatch, [checked()])
+    token, repo = store.new("Mon dépôt", {"kind": "github"}, owner="user:42")
+    repo.commit({"README.md": b"# Mon site\n", "package.json": b"{}\n"}, "Import")
+    run = canvas_work.run_new(agent_for(tmp_path, build_texts()), plan(), Req({"id": token}), Ctx(),
+                              user_sent="Fais le site", words="Fais le site", system=None, history=[], lang="fr")  # fmt: skip
+    assert run.canvas["project"]["id"] == token and store.meta(token)["name"] == "Mon dépôt"  # its name is kept
+    first = [m for m in run.messages if m["role"] == "user"][0]["content"]
+    assert "README.md" in first and "package.json" in first and "neuf et vide" not in first
+    assert "index.html" in store.open(token).files_at()
+    # another person's repository never reaches the turn (server.py: codegit_web.turn_repo), so a new project then
+    other, _ = store.new("Autre", {"kind": "github"}, owner="user:7")
+    assert codegit_web.turn_repo({"id": other}, object(), "fr") is None
+    tok2, attached = canvas_work._target_repo(Req(None), "Fais le site", "fr")
+    assert tok2 != other and not attached and store.meta(tok2)["owner"] == "user:42"
+    # outside the web app (no owner to ask) the project is made all the same
+    bare = Req(None)
+    bare.code_owner = None
+    tok3, _ = canvas_work._target_repo(bare, "Fais le site", "fr")
+    assert not store.meta(tok3).get("owner")
+
+
+@pytest.mark.usefixtures("fake_runner")
+def test_the_next_turn_works_in_the_same_project_with_its_page_checked(store, tmp_path, monkeypatch):
+    seen = script_checks(monkeypatch, [checked()])
+    run = canvas_work.run_new(agent_for(tmp_path, build_texts()), plan(), Req(), Ctx(), user_sent="Un kanban",
+                              words="Un kanban", system=None, history=[], lang="fr")  # fmt: skip
+    proj, doc = run.canvas["project"], run.canvas["doc"]
+    req = Req()
+    req.canvas = {"project": {"id": proj["id"], "head": proj["head"]}, "doc": doc}
+    p = turn.Plan(mode="patch", kind="code", aid=run.canvas["aid"], base=doc, version=1)
+    agent = agent_for(tmp_path, [call("project_edit", path="css/style.css", message="Fond plus clair",
+                                      edits=[{"old": "margin: 0;", "new": "margin: 0; background: #fafafa;"}]),
+                                 "Le fond est plus clair."])  # fmt: skip
+    assert canvas_work.wanted(agent, p, req)
+    ctx = Ctx()
+    run2 = canvas_work.run_work(agent, p, req, ctx, user_sent="Fond plus clair", words="Fond plus clair",
+                                system=None, history=[], lang="fr")  # fmt: skip
+    assert run2.canvas["version"] == 2 and len(seen) == 2  # the page checked again at the end of this turn too
+    assert "background: #fafafa" in store.open(proj["id"]).files_at()["css/style.css"].decode()
+
+
+def test_the_new_project_brief_and_the_protocol_say_the_same_in_both_languages():
+    for key in ("fr", "en"):
+        brief = workmod.NEW_PROJECT[key]
+        for word in ("todo_write", "project_write", "check_page", "README.md", "css/", "js/", "node --test",
+                     "module.exports", "prefers-color-scheme"):
+            assert word in brief, (key, word)
+    assert "jamais une démo minimale" in workmod.NEW_PROJECT["fr"] and "never a minimal" in workmod.NEW_PROJECT["en"]
+    assert "Ne réduis jamais le livrable" in workmod.PROTOCOL["fr"]
+    assert "Never shrink the deliverable" in workmod.PROTOCOL["en"]
+
+
+def test_a_json_file_written_whole_reaches_the_tool_as_its_text():
+    """Live 10/12/2026: « bloqué par une erreur répétée sur l'écriture de package.json » — the call's parser decoded
+    the file's JSON text, the schema wanted a string, the same call was refused four times."""
+    from birds.harness import extras
+    from birds.parse import parse_output
+
+    text = call("project_write", path="package.json", message="Ajoute package.json",
+                content='{\n  "name": "kanban",\n  "scripts": {"test": "node --test"}\n}')  # fmt: skip
+    args = parse_output(text)["tool_calls"][0]["arguments"]
+    schema = {"type": "function", "function": {"name": "project_write", "parameters": {
+        "type": "object", "required": ["path", "content", "message"], "additionalProperties": False,
+        "properties": {"path": {"type": "string"}, "content": {"type": "string"}, "message": {"type": "string"}}}}}  # fmt: skip
+    got, err = extras.validate(extras.ExtraTool("project_write", schema, lambda a: "ok"), args)
+    assert err is None and json.loads(got["content"]) == {"name": "kanban", "scripts": {"test": "node --test"}}
+    # a value that may be an object or a text stays as the model wrote it
+    loose = {"type": "object", "properties": {"x": {"type": ["string", "object"]}}}
+    assert extras.validate(extras.ExtraTool("t", {"type": "function", "function": {"name": "t", "parameters": loose}},
+                                            lambda a: ""), {"x": {"a": 1}})[0] == {"x": {"a": 1}}  # fmt: skip
+
+
+def test_the_chat_request_carries_who_owns_the_new_project(store, monkeypatch):
+    # live 10/12/2026: the turn's ChatRequest has no HTTP client; the owner is asked of the HTTP request, lazily
+    from birds.web import server
+    from birds.web.backends import ChatRequest
+
+    assert ChatRequest(messages=[]).code_owner is None
+    asked = []
+    monkeypatch.setattr(codegit_web, "WHO", lambda request: asked.append(request) or "user:9")
+    who = server._code_owner("http-request")
+    assert asked == [] and who() == "user:9" and asked == ["http-request"]
+    monkeypatch.setattr(codegit_web, "WHO", None)
+    assert server._code_owner("http-request") is None
+
+
+def test_a_new_project_names_its_files_counted_never_cut_at_six():
+    ch = [{"path": f"js/m{i}.js", "status": "added", "plus": 10} for i in range(12)]
+    fr = canvas_work.created_line(ch, 9, True)
+    assert fr.startswith("Projet créé : 12 fichiers, 120 lignes (js/m0.js") and "et 2 autres" in fr
+    assert "(9 versions enregistrées)" in fr
+    en = canvas_work.created_line(ch[:1], 1, False)
+    assert en == "Project created: 1 file, 10 lines (js/m0.js) (1 version saved)"
+
+
+def test_a_store_that_refuses_a_new_project_gives_none_so_the_page_is_written_at_once(monkeypatch):
+    """Review 10/12/2026: the owner's quota or a store outage must not fail the turn (canvas_web falls back)."""
+    from birds.canvas.gitrepo import GitError
+    from birds.web import canvas_work, codegit_web
+
+    class Full:
+        def new(self, *a, **k):
+            raise GitError("quota")
+
+        def open(self, token):
+            raise GitError("not_found")
+
+    monkeypatch.setattr(codegit_web, "STORE", Full())
+
+    class Req:
+        repo = None
+        code_owner = staticmethod(lambda: "owner")
+
+    out = canvas_work.run_new(object(), object(), Req(), object(), user_sent="x", words="kanban", system=None,
+                              history=[], lang="fr")  # fmt: skip
+    assert out is None

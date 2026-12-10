@@ -31,3 +31,12 @@ SITE_SCHEMAS: list[dict] = [
     }
 ]
 SITE_NAMES = frozenset(t["function"]["name"] for t in SITE_SCHEMAS)
+SITE_TEXT = {  # the « available tools » panel (birds/web/server.py tools_info)
+    "look_at_site": ("Regarde un site public pour s'en inspirer : capture, palette, polices et mise en page, lues par "
+                     "le serveur de Bird sans exécuter le site ; l'inspiration, jamais la copie",
+                     "Looks at a public site for inspiration: screenshot, palette, fonts and layout, read by Bird's "
+                     "server without running the site; inspiration, never a copy"),
+    "look_at_site_off": ("Désactivé ici : regarder un site pour s'en inspirer est proposé avec Bird 35B, dans le "
+                         "canevas de code",
+                         "Off here: looking at a site for inspiration comes with Bird 35B, in the code canvas"),
+}  # fmt: skip

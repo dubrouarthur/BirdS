@@ -184,6 +184,8 @@ export function modelState() {
   if (mode === "demo" || mode === "local") return "ready";
   if (mode === "user")
     return state.prefs.endpoint ? state.modelTrouble || "ready" : "setup";
+  // every hosted model switched off in the console (beta-pause-data.js): « Bird est en bêta », Send held
+  if (state.health?.models_off === true) return "off";
   if (state.modelTrouble) return state.modelTrouble;
   const s = state.health?.model_state;
   return s === "waking" || s === "down" ? s : "ready";
@@ -207,7 +209,9 @@ export function downKey(kind) {
 export const modelLabel = () =>
   activeMode() === "local"
     ? "Bird local"
-    : state.hostedLabel || state.health?.model_label || "Bird S 4B"; // hostedLabel: the selector's choice (model-picker.js)
+    : state.health?.models_off === true && activeMode() === "server"
+      ? "Bird" // every model switched off (« Bird est en bêta »): no model named as if it answered
+      : state.hostedLabel || state.health?.model_label || "Bird S 4B"; // hostedLabel: the selector's choice (model-picker.js)
 export function activeModel() {
   const mode = activeMode();
   if (mode === "local") return state.localHealth?.model || "Bird local";
@@ -309,6 +313,8 @@ const ICONS = {
   make_qr: '<rect x="3" y="3" width="5" height="5" rx="0.800"/><rect x="12" y="3" width="5" height="5" rx="0.800"/><rect x="3" y="12" width="5" height="5" rx="0.800"/><path d="M12 12h2v2h-2zM15 15h2v2h-2zM12 16h1M16 12v1"/>',
   get_brief:
     '<circle cx="10" cy="9" r="3"/><path d="M10 2.500v1.500M4.200 4.700l1 1M15.800 4.700l-1 1M2.500 11h2M15.500 11h2M3 15.500h14"/>',
+  connect_mcp:
+    '<path d="M7 3v4M13 3v4M5 7h10v3a5 5 0 0 1-10 0zM10 15v2.500"/>',
   route_travel:
     '<circle cx="5" cy="15" r="2"/><circle cx="15" cy="5" r="2"/><path d="M6.600 13.700c2.600-1.300.800-4.300 3.400-5.400s2.600-1.700 3.400-2"/>',
   car: '<path d="M4.500 11.500l1.300-3.700A1.600 1.600 0 0 1 7.300 6.800h5.400a1.600 1.600 0 0 1 1.500 1L15.500 11.500"/><rect x="3" y="11.500" width="14" height="3.600" rx="1"/><path d="M5.500 15.100v1.400M14.500 15.100v1.400"/>',

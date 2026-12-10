@@ -58,7 +58,7 @@ NATIVE = {"get_weather", "find_places", "find_company", "convert_currency", "wor
           "get_statistics", "find_tenders", "find_papers", "find_commune", "get_quote", "plot_function",
           "route_travel", "check_identifier", "water_quality", "get_brief", "about_bird", "draw_scene", "make_diagram", "make_qr",
           "energy_now", "find_demarche", "find_recipe", "air_quality", "natural_risks", "energy_label",
-          "find_medicine", "fuel_prices", "find_school"}
+          "find_medicine", "fuel_prices", "find_school", "connect_mcp"}
 
 # ---------------------------------------------------------------- slot lists
 TOWNS_FR = [
@@ -2175,6 +2175,57 @@ def qr(rng):
         yield tid, "en" if tid.startswith("qrne") else "fr", t, None, _lab([], web=False)
 
 
+# ---------------------------------------------------------------- MCP connectors (family "connectors": connect_mcp)
+# The router decides THAT the person asks to add, remove or list one of their connectors, and which (the name or the
+# address as written); the harness searches Bird's checked list and the official registry, and nothing is connected
+# without the person's click (docs/MCP.md). Services named are public products; addresses are made up for Bird
+# (generator: this file, Apache-2.0). The evaluation asks are scripts/bench_connectors.py (never these words).
+CN_SERVICES = ["Notion", "Linear", "Sentry", "Context7", "Stripe", "Asana", "Atlassian", "HubSpot", "Figma", "Supabase"]
+CN_ADDRS = ["https://mcp.atelier-lune.fr/mcp", "https://outils.exemple.fr/mcp", "https://mcp.example.net/v2/mcp"]
+CN_ADD_FR = ["ajoute le connecteur {n}", "connecte Bird à {n}", "branche {n} sur Bird", "installe le connecteur {n}",
+             "je voudrais connecter {n}", "tu peux ajouter {n} à mes connecteurs ?"]  # fmt: skip
+CN_ADD_EN = ["add the {n} connector", "connect Bird to {n}", "please connect {n}", "install the {n} connector"]
+CN_RM_FR = ["retire le connecteur {n}", "déconnecte {n} de Bird", "supprime {n} de mes connecteurs"]
+CN_RM_EN = ["remove the {n} connector", "disconnect {n} from Bird"]
+CN_NEG = [  # (template id, text): MCP, connectors and product names in other asks
+    ("cnn1", "c'est quoi un serveur MCP ?"), ("cnn1", "à quoi sert le protocole MCP ?"),
+    ("cnn2", "écris un serveur MCP en Python avec FastMCP"), ("cnn2", "comment coder un client MCP ?"),
+    ("cnn3", "Notion ou Confluence pour la doc interne ?"), ("cnn3", "Sentry vs Datadog, lequel prendre ?"),
+    ("cnn4", "les connecteurs logiques d'opposition"), ("cnn4", "trouve des connecteurs pour ma dissertation"),
+    ("cnn5", "branche l'imprimante au réseau"), ("cnn5", "le connecteur HDMI ne marche plus"),
+    ("cnn6", "ajoute Figma à la liste des outils du document"), ("cnn6", "retire 20 € de la ligne transport"),
+    ("cnne1", "what does an MCP server do?"), ("cnne1", "write an MCP server in TypeScript"),
+    ("cnne2", "Linear vs Jira for a small team?"), ("cnne2", "transition words for an essay"),
+    ("cnne3", "connect my headphones over bluetooth"), ("cnne3", "add Stripe to the pricing table in the doc"),
+]  # fmt: skip
+
+
+def connectors_mix(rng):
+    from birds.harness import connector_intents
+
+    def one(tid, lang, t):
+        i = connector_intents.connectors(t, lang)
+        if i is not None:
+            m = _m("connect_mcp", **i.args)
+            yield tid, lang, t, None, _lab([m], native=m)
+
+    for n in CN_SERVICES:
+        yield from one("cn1", "fr", rng.choice(CN_ADD_FR).format(n=n))
+        yield from one("cne1", "en", rng.choice(CN_ADD_EN).format(n=n))
+    for n in rng.sample(CN_SERVICES, 5):
+        yield from one("cn2", "fr", rng.choice(CN_RM_FR).format(n=n))
+        yield from one("cne2", "en", rng.choice(CN_RM_EN).format(n=n))
+    for a in CN_ADDRS:
+        yield from one("cn3", "fr", f"ajoute ce serveur MCP : {a}")
+        yield from one("cne3", "en", f"add this MCP server: {a}")
+    for tid, lang, t in (("cn4", "fr", "liste mes connecteurs"), ("cn4", "fr", "quels connecteurs sont actifs ?"),
+                         ("cne4", "en", "list my connectors"), ("cn5", "fr", "ajoute un connecteur"),
+                         ("cne5", "en", "add a connector")):  # fmt: skip
+        yield from one(tid, lang, t)
+    for tid, t in CN_NEG:
+        yield tid, "en" if tid.startswith("cnne") else "fr", t, None, _lab([], web=False)
+
+
 # ---------------------------------------------------------------- the morning brief (family "brief")
 BR_NEG = [  # (template id, text): a brief to write, a debrief, a brief on a topic, the weather or the news alone
     ("brn1", "rédige le brief créatif pour l'agence"), ("brn1", "écris un brief client pour la refonte du site"),
@@ -2494,6 +2545,7 @@ FAMILIES = (
     draw,
     diagram,
     qr,
+    connectors_mix,
     entity_define,
     multi,
     compile_records,

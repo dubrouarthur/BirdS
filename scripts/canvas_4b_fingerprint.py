@@ -20,8 +20,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-# recorded on dc86cc9 (claude/hopeful-cray-drzc5i, before the free canvas), with this same script
-BASELINE = "305fff1f9cfbcd41b6f8b06ab3e5fed2c87f84b62dbfe159e9eb3696c4bc0f68"
+# recorded on dc86cc9 (claude/hopeful-cray-drzc5i, before the free canvas), with this same script: 305fff1f…;
+# recorded again on 20ae707 (claude/hopeful-cray-drzc5i, 10/12/2026) once the chart-of-the-request renders were added
+# (same digest on the documents branch: the 4B prompt keeps its chart request)
+BASELINE = "d596ed5af8ac02f6f7141977318b673a7a36f40fe868e4c66bb3c8132307f486"
 
 MODULES = ("birds.canvas.turn", "birds.canvas.progressive", "birds.canvas.patch", "birds.canvas.docops",
            "birds.canvas.templates", "birds.canvas.pictures", "birds.canvas.layouts")  # fmt: skip
@@ -64,6 +66,13 @@ def items() -> dict[str, str]:
         for deep in (False, True):
             out[f"render.write_message.{kind}.{lang}.{deep}.{words[:12]}"] = pg.write_message(
                 o, 0, words, lang, pg.Gathered(), deep=deep)
+        # a chart of the request's figures, with and without a figure in the request (12/2026: the free canvas
+        # drops it without a figure; the 4B prompt must not change)
+        oc = pg.Outline(kind=kind, title="T", audience="A", message="M",
+                        items=[pg.Item(title="Trois", intent="I", visual="chart", data="request")])
+        for ask in (words, words + " : 120 clients, 40 k€"):
+            out[f"render.write_message_chart.{kind}.{lang}.{ask[:12]}.{ask[-3:]}"] = pg.write_message(
+                oc, 0, ask, lang, pg.Gathered())
         out[f"render.bounds.{kind}.{words[:12]}"] = str(pg.bounds(kind, words))
         for level in ("hirondelle", "faucon", "chouette", "albatros"):
             out[f"render.depth.{kind}.{level}"] = repr(pg.depth_profile(kind, level))

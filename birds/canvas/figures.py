@@ -102,7 +102,10 @@ def check(doc: dict, sources: str, base: dict | None = None, lang: str = "fr",
 
 
 TODO = {"fr": "à compléter", "en": "to be completed"}
-_AMOUNT = re.compile(r"^\s*[~≈+−-]?\s*\d[\d\s\u00a0\u202f.,]*\s*(?:%|k€|M€|Md€|€|k\$|\$|pts?|x|×)?\s*$", re.I)
+# a figure in a cell: an amount, a share, or a physical quantity (live 10/12/2026: « 480 MW », « 1,2 GW » of parks
+# nobody sourced passed as text)
+_AMOUNT = re.compile(r"^\s*[~≈+−-]?\s*\d[\d\s\u00a0\u202f.,]*\s*(?:%|k€|M€|Md€|€|k\$|\$|pts?|x|×|[kMGT]?Wc?h?|"
+                     r"[kMG]?t(?:CO2(?:e|eq)?)?|kg|km²?|m[²³]|ha|L|hab\.?|habitants)?\s*$", re.I)  # fmt: skip
 
 
 def _year(text: str) -> bool:

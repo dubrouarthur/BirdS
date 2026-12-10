@@ -197,7 +197,8 @@ def test_the_catalogue_offers_the_six_open_data_modules_with_valid_grounded_exam
                                            "water_quality", "get_brief", "about_bird", "draw_scene",
                                            "energy_now", "find_demarche", "find_recipe", "air_quality",
                                            "natural_risks", "energy_label", "find_medicine",
-                                           "fuel_prices", "find_school", "make_diagram", "make_qr"}  # fmt: skip
+                                           "fuel_prices", "find_school", "make_diagram", "make_qr",
+                                           "connect_mcp"}  # fmt: skip
     for n in names:
         assert f"- {n}(" in catalog.text("fr") and f"- {n}(" in catalog.text("en")
     assert names <= R.available_names(Config(workspace=Path(".")))

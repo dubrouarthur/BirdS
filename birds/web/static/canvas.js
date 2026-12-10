@@ -606,6 +606,7 @@ export function setConversation(c) {
   });
   closePops();
   const s = store(c);
+  if (s.deliver) setTimeout(() => pendingDeliver(c), 0); // a file asked while this conversation was not shown
   if (!panel || panel.hidden) return;
   if (hosted) {
     // a workbook shown beside the chat belongs to the conversation it came from; the same one loaded again keeps it
@@ -618,8 +619,74 @@ export function setConversation(c) {
   else open(s.active, { focus: false });
 }
 
+/** Bird saved a version of the open code project during its work loop (birds/canvas/work.py): the Projet tab and
+ *  the files open in the editor follow, at most every 2 s (the canvas gets the page's new version at the turn's end). */
+let projectTimer = 0;
+export function onProject(c, ev) {
+  const held = store(c).list[store(c).active];
+  if (!held?.project?.id || held.kind !== "code" || held.project.id !== ev.id || c !== conv || projectTimer) return;
+  projectTimer = setTimeout(() => {
+    projectTimer = 0;
+    loadGit().then((m) => m.refresh(gitCtx(held, c)));
+  }, 2000);
+}
+
+/** The project a canvas event binds its page to ({id, head, branch, name}), or null: only a project id of the
+ *  store's shape (codegit_web.TOKEN), the rest as short plain strings. */
+export function projectOf(ev) {
+  const p = ev?.project;
+  if (!p || typeof p.id !== "string" || !/^cp_[0-9a-f]{32}$/.test(p.id)) return null;
+  const str = (v, n) => (typeof v === "string" ? v.slice(0, n) : null);
+  return { id: p.id, head: str(p.head, 64), branch: str(p.branch, 100), name: str(p.name, 80) || "Projet" };
+}
+
+/** « Exporte-le en .docx » (the router's « deliver »): the version shown, opened, and its file made here, with its
+ *  pictures; a Word file opened from the person's own .docx comes back patched (exportAs). The event can land while
+ *  another conversation is shown, or for a deliverable this browser no longer holds (the server sends the version
+ *  it handed over): the file waits on its conversation and is made when that conversation is shown again, never
+ *  lost and never downloaded from the wrong page (review finding 11, 10/12/2026). */
+function deliver(c, ev) {
+  const fmt = /^(docx|pptx|xlsx|pdf|md|html|csv)$/.test(ev.format || "") ? ev.format : "";
+  if (!fmt) return false;
+  const s = store(c);
+  let a = s.list[ev.aid];
+  if (!a?.versions?.length && ev.doc && typeof ev.doc === "object") {
+    a = s.list[ev.aid] ||= { aid: ev.aid, kind: ev.kind || ev.doc.kind, versions: [], cur: 0, draft: null };
+    pushVersion(a, ev.doc, t("cv.label.created"));
+  }
+  if (!a?.versions?.length) {
+    if (c === conv) toast(t("cv.deliver.missing"), "error");
+    return false;
+  }
+  if (c !== conv) {
+    s.deliver = { aid: ev.aid, format: fmt };
+    return false;
+  }
+  delete s.deliver;
+  const doc = a.versions[a.cur]?.doc || a.versions.at(-1)?.doc;
+  s.active = ev.aid;
+  if (!panel || panel.hidden || view.aid !== ev.aid) open(ev.aid, { focus: false });
+  exportAs(doc, fmt);
+  return false;
+}
+
+/** A file asked while another conversation was shown (deliver): made now that its conversation is back. */
+export function pendingDeliver(c) {
+  const s = store(c);
+  const d = s.deliver;
+  if (!d || c !== conv) return null;
+  delete s.deliver;
+  if (!s.list[d.aid]?.versions?.length) return null;
+  deliver(c, { type: "canvas", phase: "deliver", aid: d.aid, format: d.format });
+  return d;
+}
+
 /** ``canvas`` and ``canvas_media`` events. Returns true when the turn's card should be redrawn. */
 export function onEvent(c, turn, ev) {
+  if (ev.type === "project") {
+    onProject(c, ev);
+    return false;
+  }
   if (ev.type === "canvas_media") {
     keepMedia(c, ev.aid, ev.media);
     const a = art(ev.aid, c);
@@ -627,6 +694,7 @@ export function onEvent(c, turn, ev) {
     return false;
   }
   if (ev.type !== "canvas" || typeof ev.aid !== "string") return false;
+  if (ev.phase === "deliver") return deliver(c, ev);
   // a version from Bird while a section is open in the rich editor: the typing is saved first, the new one on top
   if (editing?.aid === ev.aid && c === conv) leaveEditor(false);
   const s = store(c);
@@ -675,28 +743,48 @@ export function onEvent(c, turn, ev) {
     return false;
   }
   turn.canvasLive = { aid: ev.aid, phase: ev.phase };
+  a.draftWhole = false;
   if (ev.phase === "abort") {
     a.draft = null;
     if (!a.versions.length) delete s.list[ev.aid];
   } else if (ev.phase === "stream" && ev.doc) {
     a.draft = ev.doc;
+    // a project Bird is building (canvas_work.stream_page): each draft is a version of its files saved whole, so the
+    // preview shows it at once (a page cut mid-generation waits for its end)
+    a.draftWhole = !!projectOf(ev);
   } else if (ev.phase === "final" && ev.doc) {
     const prev = a.versions.at(-1)?.doc;
     a.changed = prev ? changedBlock(prev, ev.doc) : null; // the block to show and flash (scroll + .is-changed)
     // a page: where its new version added lines (the preview scrolls there, the Code tab opens on them)
     a.changedCode = prev && ev.doc.kind === "code" ? cc.firstAdded(prev, ev.doc) : null;
-    pushVersion(
-      a,
-      ev.doc,
-      ev.label || (ev.base ? t("cv.edited") : t("cv.label.created")),
-      Array.isArray(ev.changes) ? ev.changes : null,
-    );
+    // a project Bird built (canvas_work.run_new): the page is bound to its repository, which already holds these
+    // files (nothing to commit back); later turns send the project and Bird works in it again
+    const bind = projectOf(ev);
+    if (bind && !a.project) {
+      a.project = bind;
+      gitQuiet = true;
+    }
+    try {
+      pushVersion(
+        a,
+        ev.doc,
+        ev.label || (ev.base ? t("cv.edited") : t("cv.label.created")),
+        Array.isArray(ev.changes) ? ev.changes : null,
+      );
+    } finally {
+      if (bind) gitQuiet = false;
+    }
     turn.canvasLive = {
       aid: ev.aid,
       phase: "final",
       version: a.versions.at(-1).n,
     };
     madeBy(turn, a, Number.isInteger(ev.base) ? ev.base : null);
+    // « voir Bird agir »: the steps of a document's change (the harness's diff, docsteps.steps), replayed on its pages
+    // (kept beside the artifact, never saved with it)
+    if (ev.doc.kind === "doc" && Array.isArray(ev.steps) && ev.steps.length && a.versions.length > 1)
+      acting.set(a, { steps: ev.steps.slice(0, 12), n: a.versions.at(-1).n, prev: a.versions.at(-2).n });
+    else acting.delete(a);
   }
   if (c !== conv) return true;
   if (ev.open !== false && ev.phase !== "abort") {
@@ -709,8 +797,10 @@ export function onEvent(c, turn, ev) {
     } else if (!shown)
       open(ev.aid, { focus: false, quiet: ev.phase === "stream" });
     else render();
-    if (ev.phase === "final" && panel && !panel.hidden && view.aid === ev.aid)
-      showChanged(a);
+    if (ev.phase === "final" && panel && !panel.hidden && view.aid === ev.aid) {
+      if (acting.has(a)) actOn(a);
+      else showChanged(a);
+    }
   } else if (view.aid === ev.aid) render();
   return true;
 }
@@ -790,6 +880,43 @@ function showChanged(a) {
     });
     el.classList.add("is-changed");
     setTimeout(() => el.classList.remove("is-changed"), 1500);
+  });
+}
+
+let actor = null; // Bird's cursor on the document shown (bird-cursor.js, loaded on first use)
+const acting = new WeakMap(); // artifact -> the steps of its newest version, until they are replayed
+/** « Voir Bird agir » on a document: Bird's cursor goes to each section its change touched, selects the first new
+ * words, the section appears, then the next one; a live line with Stop, then a summary with « Annuler ce tour » (the
+ * version before it made the newest again, as « Annuler »). The steps are the harness's (docsteps.steps). */
+function actOn(a) {
+  const job = acting.get(a);
+  if (!job || !panel || panel.hidden || view.aid !== a.aid) return; // kept until the panel shows it (open)
+  acting.delete(a);
+  if (a.versions.at(-1)?.n !== job.n || viewingOld(a)) return; // a newer version, or an older one shown
+  a.changed = null; // the cursor shows where: no second scroll and flash
+  requestAnimationFrame(async () => {
+    let M;
+    try {
+      M = await import("./bird-cursor.js");
+    } catch {
+      return;
+    }
+    const doc = panel?.querySelector(".cv-doc");
+    const body = doc?.closest(".cv-body");
+    if (!doc || !body?.parentElement || view.aid !== a.aid) return;
+    actor?.dispose();
+    actor = M.playOnDoc(doc, body.parentElement, job.steps, {
+      lang: state.prefs?.lang === "en" ? "en" : "fr",
+      onUndo: async () => {
+        if (a.versions.at(-1)?.n !== job.n || !restoreVersion(a, job.prev)) return false;
+        a.versions.at(-1).you = true;
+        handlers.save(conv);
+        if (view.aid === a.aid) render();
+        handlers.changed?.(a.aid);
+        announce(t("cv.undo.done"));
+        return true;
+      },
+    });
   });
 }
 
@@ -1466,6 +1593,8 @@ export function open(aid, { focus = true, quiet = false } = {}) {
   if (first) handlers.onOpen?.(before);
   store().active = aid;
   render();
+  // a phone: the change made while the sheet was closed is replayed once it opens on it (« voir Bird agir »)
+  if (acting.has(a)) actOn(a);
   const modal = isModal();
   setModal(modal || sheetFull);
   if (first && !quiet)
@@ -6428,10 +6557,11 @@ function previewPane(a, doc, lang, files, open) {
   }
   // while Bird writes, the preview never shows a half page (bare HTML before its CSS and script): the last finished
   // version stays on screen, or, for a first version, an animated « Bird code… » until the code is complete
-  const done = a.draft ? a.versions[a.cur]?.doc || null : doc;
+  const done = a.draft && !a.draftWhole ? a.versions[a.cur]?.doc || null : doc;
   const b = done?.kind === "code" || done?.code
     ? cc.bundle(done, {
         assets: codeAssets(done, a.aid),
+        page: view.page?.aid === a.aid ? view.page.name : null, // a page of the site a link led to
         missing: (name) => t("cv.missing", { name }),
         notes: {
           external: (lib, kind) => t(kind === "script" ? "cv.ext.script" : "cv.ext.style", { lib }),
@@ -6768,6 +6898,15 @@ function onFrameMessage(e) {
   } else if (e.data.bird === "console") {
     if (e.data.level === "ready") {
       shown(frame);
+      return;
+    }
+    // a link to another page of the site (a project of several pages): the preview opens that page
+    const link = e.data.level === "info" && /^link: /.test(String(e.data.text || ""));
+    const held = link && frame === [...view.frames.keys()].at(-1) ? art(view.aid) : null;
+    const target = held ? cc.linkedPage(current(held), String(e.data.text).slice(6, 300)) : null;
+    if (target) {
+      view.page = { aid: held.aid, name: target };
+      render();
       return;
     }
     if (frame === [...view.frames.keys()].at(-1)) {

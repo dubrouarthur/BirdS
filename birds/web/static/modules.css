@@ -747,7 +747,8 @@ a.rs-link {
   cursor: pointer;
   transition:
     border-color var(--dur-1) var(--ease),
-    background-color var(--dur-1) var(--ease);
+    background-color var(--dur-1) var(--ease),
+    transform var(--dur-1) var(--ease);
 }
 .mchip:hover {
   border-color: var(--control-line);
@@ -813,6 +814,48 @@ a.rs-link {
 }
 .chips-row .mchip-ghost + .mchip-ghost {
   inline-size: 7rem;
+}
+/* motion pass (10/12/2026): the placeholders shimmer (a light sweeps across, by transform), then the next steps
+   land one after the other; under prefers-reduced-motion everything stays still */
+.chips-row .mchip-ghost {
+  position: relative;
+  overflow: hidden;
+}
+.chips-row .mchip-ghost::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--surface) 70%, transparent), transparent);
+  transform: translateX(-100%);
+  animation: chip-shimmer 1.4s ease-in-out infinite;
+}
+@keyframes chip-shimmer {
+  to {
+    transform: translateX(100%);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .chips-row:not(.chips-ghost) .mchip {
+    animation: chip-in var(--dur-3) var(--ease-out) backwards;
+  }
+  .chips-row:not(.chips-ghost) .mchip:nth-child(2) {
+    animation-delay: 60ms;
+  }
+  .chips-row:not(.chips-ghost) .mchip:nth-child(3) {
+    animation-delay: 120ms;
+  }
+  .chips-row:not(.chips-ghost) .mchip:nth-child(n + 4) {
+    animation-delay: 180ms;
+  }
+}
+@keyframes chip-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+.chips-row .mchip:active {
+  transform: scale(0.97);
 }
 @keyframes chip-ghost {
   from {
@@ -1065,8 +1108,15 @@ a.rs-link {
   .gr-node circle {
     transition: none;
   }
-  .chips-row .mchip-ghost {
+  .chips-row .mchip-ghost,
+  .chips-row .mchip-ghost::after {
     animation: none;
+  }
+  .chips-row .mchip-ghost::after {
+    display: none;
+  }
+  .chips-row .mchip:active {
+    transform: none;
   }
 }
 /* touch screens: the next steps are the core of an exchange, 44 px to the thumb (WCAG 2.5.5; UX audit 03/12/2026) */

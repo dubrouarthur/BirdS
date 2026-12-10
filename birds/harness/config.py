@@ -39,12 +39,18 @@ class Config:
     # Bird Documents API: {file name: "3-5,9"}, the page window read_file returns for that file (None: whole files)
     read_pages: dict | None = None
     max_tokens: int = 1024  # per generation
+    # the model's context in tokens when the engine has not said it (models.ModelSpec.context_tokens; 0: unknown).
+    # The older steps' reasoning gives way before a generation near it (agent.trim_reasoning)
+    context_tokens: int = 0
     think_chars: int = 12000  # reasoning longer than this with no answer yet is cut; the step is redone without it
     timeout_s: float = 180.0  # wall clock for the whole run
     # Bird local (capacity.py): the Mode Réflexion levels the model server can hold; None: all of them
     reflexion_levels: tuple[str, ...] | None = None
     # a canvas edit that needs several steps: « Auto » reasons at least at this level (canvas_web.reasoning_floor)
     reflexion_floor: str | None = None
+    # the model's sampling profile for every generation of this run (models.ModelSpec.sampling_for): « code » on a
+    # canvas code turn (turn.derive_agent); '' the mode's own (plain / thinking)
+    sampling_task: str = ""
     # Per-model autonomy (birds/harness/models.py, docs/MODELS.md): the defaults are Bird S 4B's, the values the
     # harness always used; Bird 35B's profile loosens them, one switch per behaviour
     router: str | None = None  # None: BIRD_ROUTER, else « auto »; « model »: the model's decision wins (router.py)
@@ -56,10 +62,16 @@ class Config:
     code_tokens: int = 3200  # the code canvas: answer budget of a new page (models.Autonomy)
     code_patch_tokens: int = 6000  # … and of a page rewritten
     free_code: bool = False  # the model may write a page entirely its own (codekit « none »: no kit, no template)
+    # Bird works in a loop on a code project (birds/canvas/work.py): read, change, run, fix, run again (models.Autonomy)
+    work_loop: bool = False
+    work: Any = None  # the running work loop's policy (work.WorkPolicy), set on its own agent only; None everywhere else
     runner_out_chars: int = 4000  # the runner's stdout passed back to the model (its end)
     runner_err_chars: int = 1500  # its stderr after a failure
     runner_files: int = 8  # files sent to one run, and files of one run brought back
     runner_wall_s: float = 0.0  # seconds a run may take on Bird Runner (0: python_wall_s); the model's profile
+    py_state: bool = False  # run_python keeps Python state between calls, birds/harness/pystate.py
+    py_prompt: bool = False  # the 35B's run_python description, birds/harness/pytool.py
+    repeat_ladder: bool = False  # run_python / run_command repeats escalate 3/5/8/12, birds/harness/repeats.py
     max_side_effects: int = 5  # draft_email / make_* / run_python calls per run
     # commands of the console (run_command) that do not count against max_side_effects: working there is a chain of
     # small steps (look, act, check); past this number each command counts like any other action

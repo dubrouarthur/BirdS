@@ -5,7 +5,7 @@
 // result (birds/harness/tools/actions.py), never from the model's text. The rules are in terminal-data.js (pure).
 // Built with h() only (text nodes): program output is never read as HTML, escape sequences are removed.
 import { button, copyText, elapsed, h, icon, state } from "./core.js";
-import { feed, fixStory, onceEach, runState, sessionRuns, stripAnsi, tailLines } from "./terminal-data.js";
+import { bgOf, feed, fixStory, onceEach, runState, sessionRuns, stripAnsi, tailLines } from "./terminal-data.js";
 
 const lang = () => (state.prefs.lang === "en" ? "en" : "fr");
 
@@ -56,6 +56,15 @@ export const TERMINAL_STRINGS = {
     egressNote: "Seuls les registres de paquets sont joignables, par la passerelle filtrée de Bird Runner.",
     denied: "refusé",
     blocked: "Accès coupé : trafic inhabituel",
+    stateBack: "Reprend {n} variables de l'exécution précédente",
+    stateBackOne: "Reprend 1 variable de l'exécution précédente",
+    stateKeeps: "garde : {names}",
+    stateKeepsFirst: "Garde pour l'exécution suivante : {names}",
+    stateReset: "État Python réinitialisé",
+    bg: "En arrière-plan",
+    bgstopped: "Tâche arrêtée",
+    bgTag: "arrière-plan",
+    bgTip: "Commande lancée en arrière-plan ({id}) : Bird continue de travailler pendant qu'elle tourne",
   },
   en: {
     title: "Bird's console",
@@ -103,6 +112,15 @@ export const TERMINAL_STRINGS = {
     egressNote: "Only the package registries can be reached, through Bird Runner's filtered gate.",
     denied: "refused",
     blocked: "Access cut: unusual traffic",
+    stateBack: "Picks up {n} variables from the previous run",
+    stateBackOne: "Picks up 1 variable from the previous run",
+    stateKeeps: "keeps: {names}",
+    stateKeepsFirst: "Keeps for the next run: {names}",
+    stateReset: "Python state was reset",
+    bg: "In the background",
+    bgstopped: "Task stopped",
+    bgTag: "background",
+    bgTip: "Command started in the background ({id}): Bird keeps working while it runs",
   },
 };
 
@@ -239,7 +257,7 @@ function longText(text, cls, inner, { keep, end = false, more, slack = 3 }) {
   return end ? [toggle, pre] : [pre, toggle];
 }
 
-const STATUS_ICON = { ok: "check", stopped: "stop" };
+const STATUS_ICON = { ok: "check", stopped: "stop", bgstopped: "stop" };
 const kindLabel = (kind) => DIAG_LABELS[lang()][kind] || DIAG_LABELS[lang()].other;
 
 /** What the harness read in a failed run (the error located in the program) and, while attempts remain, that Bird
@@ -298,13 +316,46 @@ function fixNodes(w) {
   return out;
 }
 
+const NAME = /^[A-Za-z_][A-Za-z0-9_]{0,40}$/;
+
+/** The Python state the run picked up and kept (actions.py, card.state from birds/harness/pystate.py): one quiet
+ *  line, said in words; the names in <code>, the line cut with an ellipsis when narrow, whole in its label. */
+export function stateNode(w) {
+  const s = w && typeof w.state === "object" && w.state ? w.state : null;
+  if (!s) return null;
+  const n = Math.max(0, Math.floor(Number(s.restored) || 0));
+  const names = (Array.isArray(s.kept) ? s.kept : []).filter((k) => typeof k === "string" && NAME.test(k)).slice(0, 12);
+  const more = Math.max(0, Math.floor(Number(s.kept_n) || 0) - names.length);
+  const list = names.join(", ") + (more ? ` +${more}` : "");
+  const head = s.reset ? tt("stateReset") : n ? tt(n === 1 ? "stateBackOne" : "stateBack", { n }) : "";
+  if (!head && !names.length) return null;
+  const keeps = names.length ? tt(head ? "stateKeeps" : "stateKeepsFirst", { names: "\u0000" }) : "";
+  const [before, after] = keeps.split("\u0000");
+  const sentence = [head, keeps.replace("\u0000", list)].filter(Boolean).join(" · ");
+  return h(
+    "p",
+    { class: "term-state", role: "note", "aria-label": sentence, title: sentence, "data-reset": s.reset ? "true" : null },
+    h("span", { class: "term-state-mark", "aria-hidden": "true", text: s.reset ? "↺ " : "↳ " }),
+    head ? h("span", { text: head }) : null,
+    head && keeps ? h("span", { text: " · " }) : null,
+    keeps
+      ? [
+          h("span", { text: before }),
+          names.map((k, i) => [i ? ", " : "", h("code", { text: k })]),
+          more ? h("span", { text: ` +${more}` }) : null,
+          after ? h("span", { text: after }) : null,
+        ]
+      : null,
+  );
+}
+
 function statusLine(w, st) {
-  if (st === "running")
+  if (st === "running" || st === "bg")
     return h(
       "p",
-      { class: "term-status term-running" },
+      { class: `term-status term-running${st === "bg" ? " term-bg-running" : ""}` },
       h("span", { class: "term-cursor", "aria-hidden": "true" }),
-      h("span", { text: tt("running") }),
+      h("span", { text: tt(st) }),
       w.at
         ? h("span", { class: "term-time num", "data-since": String(w.at), "aria-hidden": "true", text: elapsed(w.at) })
         : null,
@@ -326,8 +377,11 @@ export function rerunText(cmd, line, live) {
   return tt("rerunAsk", { line });
 }
 
-function runNode({ card: w, cmd, step, folded }, n, many) {
-  const st = runState(w);
+function runNode({ card, cmd, step, folded }, n, many, turn) {
+  // a command started in the background (Bird Runner v8): its latest state, from the harness's « bg_task » events
+  const bg = bgOf(card, turn);
+  const w = bg ? { ...card, stdout: bg.out, exit_code: bg.exit ?? 0, ms: bg.ms, cut: card.cut || bg.out.length >= 3200 } : card;
+  const st = runState(card, turn);
   const live = st === "running";
   const out = stripAnsi(live ? step?.out : w.stdout);
   const err = stripAnsi(live ? step?.err : w.stderr);
@@ -337,13 +391,15 @@ function runNode({ card: w, cmd, step, folded }, n, many) {
   const copyCmd = cmd.bin === "python" ? cmd.code : cmd.full || line;
   return h(
     "li",
-    { class: "term-run", "data-state": st, "aria-label": many ? tt("run", { n }) : null },
+    { class: "term-run", "data-state": st, "data-bg": bg ? bg.status : null, "aria-label": many ? tt("run", { n }) : null },
     h(
       "div",
       { class: "term-cmd" },
       h("span", { class: "term-ps", "aria-hidden": "true", text: "$" }),
       // each word of the command stays whole when the line wraps (« --format », never « -- » then « format »)
       h("code", { class: "term-bin" }, line.split(" ").map((word, i) => [i ? " " : "", h("span", { class: "term-word", text: word })])),
+      // a command started in the background: said in words (its tag), its id in the tip
+      bg ? h("span", { class: "term-bgtag", title: tt("bgTip", { id: bg.id }), text: tt("bgTag") }) : null,
       copyCmd &&
         button("btn-quiet btn-small btn-icon term-copy", "copy", tt("copyCode"), () => copyText(copyCmd, tt("copied")), {
           "data-act": "term-copy-code",
@@ -351,6 +407,7 @@ function runNode({ card: w, cmd, step, folded }, n, many) {
     ),
     // what the file job is, in the person's language, as a console comment
     w.job ? h("p", { class: "term-job", text: `# ${String(w.job)}` }) : null,
+    stateNode(w),
     cmd.code
       ? h(
           "div",
@@ -386,9 +443,9 @@ function runNode({ card: w, cmd, step, folded }, n, many) {
         : null,
       // « Relancer »: a message to Bird, which decides to run it again (never a run from the page itself); a shell
       // command only, short enough to be said in one message (a program's code is not resent)
-      rerunText(cmd, line, live)
+      rerunText(cmd, line, live || !!bg)
         ? button("btn-quiet btn-small term-rerun", "retry", tt("rerun"), () =>
-            document.dispatchEvent(new CustomEvent("bird:ask", { detail: rerunText(cmd, line, live) })), {
+            document.dispatchEvent(new CustomEvent("bird:ask", { detail: rerunText(cmd, line, live || !!bg) })), {
             "data-act": "term-rerun",
             title: tt("rerunTip"),
           })
@@ -413,7 +470,7 @@ export function renderConsole(cards, turn) {
   const runs = sessionRuns(turn, cards);
   if (!runs.length) return null;
   const id = `term-${Math.random().toString(36).slice(2, 8)}`;
-  const busy = runs.some((r) => r.card.live === "running");
+  const busy = runs.some((r) => r.card.live === "running" || bgOf(r.card, turn)?.status === "running");
   return h(
     "section",
     { class: "widget widget-terminal", "aria-labelledby": id, "data-widget": "terminal", "aria-busy": busy ? "true" : null },
@@ -427,7 +484,7 @@ export function renderConsole(cards, turn) {
         h("h3", { class: "term-title", id, text: tt("title") }),
         h("span", { class: "term-by", text: tt("by") }),
       ),
-      h("ol", { class: "term-runs" }, runs.map((r, i) => runNode(r, i + 1, runs.length > 1))),
+      h("ol", { class: "term-runs" }, runs.map((r, i) => runNode(r, i + 1, runs.length > 1, turn))),
     ),
     h("p", {
       class: "widget-source term-note",

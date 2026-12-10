@@ -4,7 +4,7 @@
 
 import { fmtNum, h, t } from "./core.js";
 import { STRINGS } from "./i18n.js";
-import { CONTEXT_STRINGS, contextInfo, contextLines } from "./context-note-data.js";
+import { CONTEXT_STRINGS, contextInfo, contextLines, contextMeter, meterText } from "./context-note-data.js";
 
 for (const [lang, strings] of Object.entries(CONTEXT_STRINGS)) Object.assign(STRINGS[lang], strings);
 
@@ -44,7 +44,7 @@ export function contextBadge(turn) {
       "div",
       { class: "pz-why-pop cn-pop", id, role: "region", "aria-label": t("cn.title") },
       h("p", { class: "pz-why-title", text: t("cn.title") }),
-      h("ul", { class: "pz-why-list cn-list" }, contextLines(info, t, (n) => fmtNum(n, 0)).map((l) => h("li", { text: l }))),
+      h("ul", { class: "pz-why-list ctxn-list" }, contextLines(info, t, (n) => fmtNum(n, 0)).map((l) => h("li", { text: l }))),
     );
   const set = (on) => {
     turn.ui = { ...(turn.ui || {}), ctxOpen: on };
@@ -66,5 +66,100 @@ export function contextBadge(turn) {
   });
   wrap.append(button);
   if (open) wrap.append(panel());
+  return wrap;
+}
+
+// ------------------------------------------------------------ the composer's context meter (« Conversation longue »)
+// A small ring beside the send button, shown only once the conversation uses 60 % of its history budget or more (the
+// last answer's usage event: history_tokens_est / budget). Its value is a role="meter" for screen readers; a
+// transparent button over it opens the same note as the « Contexte résumé » badge. Nothing below 60 %.
+
+let meterOpen = false;
+const R = 7.25; // the ring's radius in its 20×20 box (stroke 2.5, inside the box)
+const RING = 2 * Math.PI * R;
+
+/** The meter for ``usage`` (the last answer's), or null below the threshold: mounted by app.js in #cm-slot.
+ *  ``keepOpen``: the note stays open across a redraw of the same conversation, never into another one. */
+export function contextMeterEl(usage, keepOpen = true) {
+  const m = contextMeter(usage);
+  if (!keepOpen) meterOpen = false;
+  if (!m) {
+    meterOpen = false;
+    return null;
+  }
+  const num = (n) => fmtNum(n, 0);
+  const text = meterText(m, t, contextInfo(usage), num);
+  const wrap = h("span", { class: `cm-wrap${m.pct >= 90 ? " cm-high" : ""}` });
+  const ring = h("span", {
+    class: "cm-meter",
+    role: "meter",
+    "aria-valuemin": "0",
+    "aria-valuemax": "100",
+    "aria-valuenow": String(m.pct),
+    "aria-valuetext": text.value,
+    "aria-label": text.name,
+  });
+  const done = ((RING * m.pct) / 100).toFixed(2);
+  ring.innerHTML =
+    `<svg class="cm-ring" viewBox="0 0 20 20" aria-hidden="true" focusable="false">` +
+    `<circle class="cm-track" cx="10" cy="10" r="${R}"/>` +
+    `<circle class="cm-fill" cx="10" cy="10" r="${R}" stroke-dasharray="${done} ${RING.toFixed(2)}" transform="rotate(-90 10 10)"/></svg>`;
+  const button = h("button", {
+    class: `cm-btn${meterOpen ? " is-on" : ""}`,
+    type: "button",
+    "aria-expanded": String(meterOpen),
+    "aria-controls": "cm-pop",
+    "aria-label": text.label,
+    title: `${text.label} · ${text.value}`,
+  });
+  const panel = () =>
+    h(
+      "div",
+      { class: "pz-why-pop cn-pop cm-pop", id: "cm-pop", role: "region", "aria-label": text.label },
+      h("p", { class: "pz-why-title", text: text.label }),
+      h("p", { class: "cm-value num", text: text.value }),
+      h("ul", { class: "pz-why-list ctxn-list" }, text.lines.map((l) => h("li", { text: l }))),
+    );
+  // fixed, never absolute: the dock scrolls and would clip a popover (reflexion.js, the photo menu's lesson); placed
+  // above the composer, its end edge on the composer's, inside the screen from 360 px
+  const place = () => {
+    const pop = wrap.querySelector(".cm-pop");
+    const box = (wrap.closest(".composer") || wrap).getBoundingClientRect();
+    if (!pop || !box.width) return;
+    pop.style.insetInlineEnd = `${Math.max(8, window.innerWidth - box.right + 8)}px`;
+    pop.style.insetBlockEnd = `${Math.max(8, window.innerHeight - box.top + 8)}px`;
+  };
+  const outside = (e) => {
+    if (!wrap.isConnected) document.removeEventListener("pointerdown", outside, true);
+    else if (meterOpen && !wrap.contains(e.target)) set(false);
+  };
+  const set = (on) => {
+    meterOpen = on;
+    button.classList.toggle("is-on", on);
+    button.setAttribute("aria-expanded", String(on));
+    wrap.querySelector(".cm-pop")?.remove();
+    document.removeEventListener("pointerdown", outside, true);
+    if (on) {
+      wrap.append(panel());
+      requestAnimationFrame(place);
+      document.addEventListener("pointerdown", outside, true);
+    }
+  };
+  button.addEventListener("click", () => set(!meterOpen));
+  wrap.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && meterOpen) {
+      e.stopPropagation();
+      set(false);
+      button.focus();
+    }
+  });
+  wrap.addEventListener("focusout", (e) => {
+    if (meterOpen && e.relatedTarget && !wrap.contains(e.relatedTarget)) set(false);
+  });
+  // the share in figures beside the ring (a ring alone next to Send reads as « loading »); hidden on a phone, where
+  // the meter's value and the note say it
+  const pct = h("span", { class: "cm-pct num", "aria-hidden": "true", text: `${num(m.pct)}${t("cn.meter.pct")}` });
+  wrap.append(h("span", { class: "cm-box" }, ring, pct, button));
+  if (meterOpen) set(true);
   return wrap;
 }

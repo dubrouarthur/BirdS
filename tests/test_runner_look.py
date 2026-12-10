@@ -1,4 +1,4 @@
-"""Bird Runner v7's look at a site (deploy/runner/runner.py ``POST /v1/look-site``, look_site.cjs): a public page Bird's
+"""Bird Runner v9's look at a site (deploy/runner/runner.py ``POST /v1/look-site``, look_site.cjs): a public page Bird's
 server fetched and made inert (birds/harness/tools/site.py) drawn by headless Chromium inside the session's sandbox,
 at 360 and 1280 px, with its design measured. Started for real on a local port with this machine's Chromium and
 playwright-core, like tests/test_runner_check.py; skipped when neither is here. What they hold: the browser has no
@@ -59,7 +59,7 @@ footer{padding:32px;background:#0a2540;color:#fff}
 def test_health_offers_the_look(service):
     url, _ = service
     h = httpx.get(url + "/healthz", timeout=5).json()
-    assert h["version"] >= 7 and h["look"] is True
+    assert h["version"] >= 9 and h["look"] is True
 
 
 def test_token_and_input_are_checked(service):

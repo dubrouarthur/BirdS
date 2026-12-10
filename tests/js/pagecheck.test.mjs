@@ -110,6 +110,22 @@ test("English and plain text", () => {
   state.prefs.lang = "fr";
 });
 
+test("the screenshots the model looked at, as a note in words; anything else in « looked » is ignored", () => {
+  state.prefs.lang = "fr";
+  const w = { ...VERIFIED, rounds: 0, fixed: 0, looked: ["360", "360-dark", "1280", "<b>x</b>", "99999-dark"] };
+  assert.deepEqual(pageCheckView(w).notes, ["Relue en image par Bird : 360 px, 360 px en mode sombre, 1280 px"]);
+  assert.deepEqual(pageCheckView({ ...VERIFIED, rounds: 0, looked: [] }).notes, []);
+  const seen = pageCheckView({ ...w, rounds: 1, seen_rounds: 1 }).notes;
+  assert.equal(seen[0], "Retouchée après relecture en image : 1 passage(s)");
+  assert.equal(pageCheckView({ ...w, rounds: 2, fixed: 1, seen_rounds: 1 }).notes[0],
+    "Corrigée automatiquement : 1 problème(s) réglé(s) en 2 passage(s)");
+  assert.deepEqual(pageCheckView({ ...VERIFIED, rounds: 0, looked: "360" }).notes, []);
+  state.prefs.lang = "en";
+  assert.match(pageCheckText(w), /Looked over in screenshots by Bird: 360 px, 360 px in dark mode, 1280 px/);
+  assert.ok(STRINGS.fr["tool.look_page"] && STRINGS.en["tool.look_page"]);
+  state.prefs.lang = "fr";
+});
+
 test("the card is a harness module", async () => {
   const src = await import("node:fs").then((fs) => fs.readFileSync(new URL("../../birds/web/static/modules.js", import.meta.url), "utf8"));
   assert.match(src, /pagecheck: renderPageCheck/);
