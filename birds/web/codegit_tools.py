@@ -241,11 +241,12 @@ _TOKEN = re.compile(r"^cp_[0-9a-f]{32}$")
 
 
 def ref_in(raw) -> dict | None:
-    """The project reference the browser sent with the canvas ({id, head, branch}), checked; None otherwise."""
+    """The project reference the browser sent with the canvas ({id, head, branch, auto}), checked; None otherwise.
+    ``auto``: the project Bird made by itself for a page of the canvas (docs/CODE_PROJECTS.md § automatique)."""
     if not isinstance(raw, dict) or not isinstance(raw.get("id"), str) or not _TOKEN.match(raw["id"]):
         return None
     head = raw.get("head") if isinstance(raw.get("head"), str) and re.fullmatch(r"[0-9a-f]{40}", raw["head"]) else None
-    return {"id": raw["id"], "head": head}
+    return {"id": raw["id"], "head": head, **({"auto": True} if raw.get("auto") is True else {})}
 
 
 # ---------------------------------------------------------------------------------------------------------------------

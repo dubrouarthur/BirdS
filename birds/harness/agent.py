@@ -2628,6 +2628,9 @@ class Agent:
                 message=user,
                 attached=attached,
             )
+            # a model that reads pictures gets the ones a tool adds (look_at_site's screenshot: Context.seen)
+            ctx.vision = bool(getattr(getattr(self.tok, "model", None), "vision", False)) and hasattr(self.tok, "with_images") \
+                and not getattr(self.tok, "fallen_back", False)  # fmt: skip
             ctx.home = getattr(self, "_home", None)  # the morning brief's place, from the browser (tools/opendata/brief.py)
             ctx.search_scope = getattr(self, "_search_scope", None)  # « + Outils » › Recherche (tools/scope.py)
             ctx.recall = getattr(self, "_recall", None)  # the person's own recall (birds/web/workspace/recall.py)
@@ -4511,6 +4514,14 @@ class Agent:
                     result = guard.defang(guard.redact(str(raw)))
                     pictures = toolresult.images_of(raw)  # a screenshot or a render the tool made (ToolResult)
                     ctx.used.append(name)
+                    if ctx.seen and ctx.vision:  # a picture the tool added: read by the model's next generations
+                        from birds.harness import vision
+
+                        limits = self.tok.model.image_limits
+                        seen, _left = vision.prepare([{"url": u} for u in ctx.seen], limits)
+                        keep = int(limits.get("count") or 0)
+                        self.tok = self.tok.with_images([*getattr(self.tok, "images", []), *seen][-keep:] if keep else [])
+                    ctx.seen.clear()
                     if name in ("web_search", "read_page", "read_file"):
                         ctx.fetched.append(["file" if name == "read_file" else "web", result[:40_000]])
                     if guard.scan_injection(result):

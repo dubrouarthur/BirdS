@@ -1151,7 +1151,11 @@ def test_static_payload_budget():
     # merged again with the new project built by the work loop (10/12/2026, batch A +18.3 kB with first-screen.css
     # regenerated): measured 5185869 (5167542 before), ceiling 5187000
     # merged batch-A-thread-answer (10/12/2026): measured 5255006, ceiling 5256500
-    assert total < 5256500, f"static payload is {total} bytes"
+    # the automatic project and « inspire-toi de ce site » (10/12/2026, docs/LOOK_AT_SITE.md: sitelook.js 13.1 kB and
+    # the card in modules.css, loaded with the card; canvas-autogit.js 4.0 kB, the project chip in canvas.js,
+    # canvas-git.js and canvas.css, strings FR/EN; +28.2 kB): merged with the above, measured 5195702, ceiling 5197000
+    # merged claude/autogit-look-at-site (10/12/2026): measured 5282863, ceiling 5284000
+    assert total < 5284000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

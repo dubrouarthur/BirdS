@@ -38,8 +38,16 @@ VPS, any Docker host): the application holds users' conversations and keys, this
                       stopped; at most RUNNER_BG_PER_SESSION running per session, RUNNER_BG_MAX_S each, counted in
                       the session's computing time. /v1/exec with "join": "<id>" runs the command inside that task's
                       namespaces (its loopback: the server it started answers there). A v7 runner answers 404.
-    GET  /healthz  -> {"ok": true, "version": 6, "network": "isolated" | "open", "user": "sandbox" | "same",
-                       "stream": true, "browser": true | false, "check": {"max_s", "three", "widths", "chromium"}}
+    POST /v1/look-site  {"session": "abc123", "html": "<!doctype html>…", "widths": [360, 1280], "timeout": 15}
+                   -> {"ok": true, "widths": {"1280": {"overflow_px", "height", "text"}, ...},
+                       "shots": {"1280": "<jpeg base64>", "360": ..., "tall": ...}, "facts": {...}, "timed_out": false,
+                       "duration_ms": 3400}
+                      v9: a public page Bird's server fetched (its HTML, same-site stylesheets inlined) drawn offline in
+                      headless Chromium, the site's scripts off, inside the session's sandbox (look_site.cjs): its
+                      screenshots and the design facts the browser computes; docs/LOOK_AT_SITE.md.
+    GET  /healthz  -> {"ok": true, "version": 9, "network": "isolated" | "open", "user": "sandbox" | "same",
+                       "stream": true, "browser": true | false, "check": {"max_s", "three", "widths", "chromium"},
+                       "look": true | false}
 
 What protects what:
 - the token (constant-time comparison) keeps strangers out; without RUNNER_TOKEN the service refuses to start;
@@ -88,7 +96,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-VERSION = 8  # 8: background tasks (POST /v1/bg; "join" on /v1/exec; backwards compatible). 7: screenshots for the model in the page check ("shots", "dark"; backwards compatible). 6: the page check (POST /v1/check-page, headless Chromium in the session's sandbox). 5: a working computer: loopback, private /tmp, files in subfolders, one uid per session, quotas,
+VERSION = 9  # 9: the look at a site (POST /v1/look-site: a fetched page drawn offline, its design facts). 8: background tasks (POST /v1/bg; "join" on /v1/exec; backwards compatible). 7: screenshots for the model in the page check ("shots", "dark"; backwards compatible). 6: the page check (POST /v1/check-page, headless Chromium in the session's sandbox). 5: a working computer: loopback, private /tmp, files in subfolders, one uid per session, quotas,
 # the package registries through a filtered gate (opt-in). 4: "stream": true on /v1/exec
 TOKEN = os.environ.get("RUNNER_TOKEN", "")
 ROOT = Path(os.environ.get("RUNNER_WORK", "/work"))
@@ -148,6 +156,11 @@ CHECK_RATE = int(os.environ.get("RUNNER_CHECKS_PER_MIN", "8"))  # checks per ses
 CHECK_MEM_BYTES = int(os.environ.get("RUNNER_CHECK_MEM_MB", "1024")) * 1024 * 1024  # written memory, per process
 MAX_CHECK_BODY = 3_000_000  # bytes of a check request: the page's files, the bundler, the frame
 CHECK_WIDTHS = (360, 768, 1280)
+# The look at a site (v9, POST /v1/look-site): the HTML Bird's server fetched (stylesheets inlined), drawn offline with
+# the site's scripts off, by look_site.cjs. Offered with the browser ("look": true in /healthz).
+LOOK_JS = Path(os.environ.get("RUNNER_LOOK_JS", str(HERE / "look_site.cjs")))
+MAX_LOOK_BODY = 3_500_000  # bytes of a look request: the page and its stylesheets (Bird's server caps them first)
+LOOK_WIDTHS = (360, 1280)
 
 
 def _sandbox_ids() -> tuple[int, int] | None:
@@ -868,11 +881,13 @@ def _execute(d: Path, u: dict, kind: str, code: str, timeout: float, on_chunk=No
         cmd = [sys.executable, "-I", "-X", "utf8", "-c", live + _LAUNCH]
     elif kind == "check":  # v6: the page check (``code``: its input file in the session folder); never via /v1/exec
         cmd = [NODE, str(CHECK_JS), code]
+    elif kind == "look":  # v7: the look at a site (``code``: its input file in the session folder); never via /v1/exec
+        cmd = [NODE, str(LOOK_JS), code]
     else:
         cmd = ["/bin/sh", "-c", code]
     holder: list = []
     gate = (Gate(d, on_abuse=lambda: holder and _kill(holder[0]))
-            if PACKAGES and SEPARATE and not u["blocked"] and kind != "check" else None)  # fmt: skip
+            if PACKAGES and SEPARATE and not u["blocked"] and kind not in ("check", "look") else None)  # fmt: skip
     if into is not None:
         gate = None  # a run inside a background task: the task's own namespaces (and its gate, if it has one)
     if gate is not None and not gate.start():
@@ -882,10 +897,10 @@ def _execute(d: Path, u: dict, kind: str, code: str, timeout: float, on_chunk=No
     started, before = time.monotonic(), _snapshot(d)
     timed_out = False
     try:
-        env = {**_env(d, gate is not None), **(_check_env(d) if kind == "check" else {})}
+        env = {**_env(d, gate is not None), **(_check_env(d) if kind in ("check", "look") else {})}
         p = subprocess.Popen([*wrap, *cmd], cwd=d, env=env,
                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                             start_new_session=True, preexec_fn=_limits_for(ids_for(d), kind == "check", bool(into)))  # fmt: skip
+                             start_new_session=True, preexec_fn=_limits_for(ids_for(d), kind in ("check", "look"), bool(into)))  # fmt: skip
         holder.append(p)
         try:
             if on_chunk is not None:
@@ -1173,6 +1188,7 @@ def _browser_ready() -> bool:
 
 
 BROWSER = _browser_ready()
+LOOK = BROWSER and LOOK_JS.is_file()
 THREE_VERSION = _three_version()
 try:  # written by the image's build (« Chromium 143.0.7499.109 built on Debian … »)
     CHROMIUM_VERSION = (HERE / "chromium-version.txt").read_text()[:80].strip()
@@ -1301,6 +1317,98 @@ def check_page(session: str, spec: dict) -> dict:
     return out
 
 
+def look_request(req: dict) -> dict:
+    """The look's input from a request, every field checked (ValueError: refused). The page is data: drawn with its
+    scripts off, under a CSP that allows only its inline styles, never given a network."""
+    html = _text(req.get("html"), MAX_LOOK_BODY)
+    if not html.strip():
+        raise ValueError
+    widths = req.get("widths") or [360, 1280]
+    if not isinstance(widths, list) or not 1 <= len(widths) <= 2 or any(w not in LOOK_WIDTHS for w in widths):
+        raise ValueError
+    timeout = min(max(float(req.get("timeout", CHECK_S)), 3.0), CHECK_S)
+    quality = int(req.get("quality") or 70)
+    if not 30 <= quality <= 90:
+        raise ValueError
+    return {"html": html, "widths": [int(w) for w in widths], "quality": quality, "budget_s": max(3.0, timeout - 1.0)}
+
+
+LOOK_INPUT = ".bird_look.json"
+LOOK_OUTPUT = LOOK_INPUT + ".out"  # written by look_site.cjs: its screenshots are larger than what stdout keeps
+MAX_LOOK_OUT = 4_000_000  # bytes of that answer read back (three JPEGs of 900 kB at most, and the facts)
+
+
+def _read(d: Path, name: str, cap: int) -> bytes | None:
+    """The plain file ``name`` of the session folder (never through a link), at most ``cap`` bytes, or None."""
+    fd = os.open(d, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        try:
+            f = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
+        except OSError:
+            return None
+        try:
+            st = os.fstat(f)
+            if not stat.S_ISREG(st.st_mode) or st.st_size > cap:
+                return None
+            chunks, left = [], cap + 1
+            while left > 0:
+                b = os.read(f, min(1 << 20, left))
+                if not b:
+                    break
+                chunks.append(b)
+                left -= len(b)
+            data = b"".join(chunks)
+            return data if len(data) <= cap else None
+        finally:
+            os.close(f)
+    finally:
+        os.close(fd)
+
+
+def look_site(session: str, spec: dict) -> dict:
+    """One look at a fetched page (``spec``: ``look_request``'s), in the session's sandbox, counted in its computing
+    time and in its page checks of the minute: {"ok", "widths", "shots", "facts", "timed_out", "duration_ms"}."""
+    if not LOOK:
+        return {"ok": False, "error": "no_browser", "message": "this runner has no browser to look at a site"}
+    d = session_dir(session)
+    u = usage(d.name)
+    with _USAGE_LOCK:
+        now = time.monotonic()
+        u.setdefault("checks", [])
+        u["checks"] = [t for t in u["checks"] if now - t < 60]
+        if len(u["checks"]) >= CHECK_RATE:
+            return {"ok": False, "error": "busy", "message": "too many page checks this minute"}
+        u["checks"].append(now)
+    _write(d, LOOK_INPUT, json.dumps(spec, ensure_ascii=False).encode("utf-8"))
+    _write(d, LOOK_OUTPUT, b"")  # never an answer left there before this look
+    raw = None
+    try:
+        got = execute(session, "look", LOOK_INPUT, spec["budget_s"] + 1.0)
+        raw = _read(d, LOOK_OUTPUT, MAX_LOOK_OUT)
+    finally:
+        for leftover in (LOOK_INPUT, LOOK_OUTPUT, ".bird_check_tmp"):
+            try:
+                (shutil.rmtree if leftover.endswith("_tmp") else os.unlink)(d / leftover)
+            except OSError:
+                pass
+    if not got.get("ok"):
+        return got
+    line = next((x for x in reversed(got.get("stdout", "").splitlines()) if x.strip().startswith("{")), "")
+    try:
+        out = json.loads(line) if line else None
+        if isinstance(out, dict) and out.get("file") is True:
+            out = json.loads(raw.decode("utf-8")) if raw else None
+    except ValueError:
+        out = None
+    if not isinstance(out, dict):
+        if got.get("timed_out"):
+            return {"ok": True, "timed_out": True, "widths": {}, "shots": {}, "facts": None,
+                    "duration_ms": got.get("duration_ms")}  # fmt: skip
+        return {"ok": False, "error": "look_failed", "message": (got.get("stderr") or "")[-200:]}
+    out["duration_ms"] = got.get("duration_ms", out.get("duration_ms"))
+    return out
+
+
 def _check_images(d: Path) -> dict:
     """The pictures the checker wrote beside its input (a plain file, never followed through a link, 2 MB at
     most), or {}."""
@@ -1391,7 +1499,7 @@ class Handler(BaseHTTPRequestHandler):
                              "packages": list(PACKAGES) if SEPARATE else [],
                              "background": {"max_s": BG_MAX_S, "per_session": BG_PER_SESSION, "join": JOIN or not NO_NET,
                                             "keep_kb": BG_KEEP >> 10},
-                             "browser": BROWSER, **({"check": {"max_s": CHECK_S, "three": THREE_VERSION,
+                             "browser": BROWSER, "look": LOOK, **({"check": {"max_s": CHECK_S, "three": THREE_VERSION,
                                                                "widths": list(CHECK_WIDTHS), "shots": True,
                                                                "chromium": CHROMIUM_VERSION}} if BROWSER else {}),
                              "limits": {"timeout_s": MAX_TIMEOUT, "cpu_s": CPU_S, "mem_mb": MEM_BYTES >> 20,
@@ -1401,7 +1509,7 @@ class Handler(BaseHTTPRequestHandler):
             self._send(404, {"ok": False, "error": "not_found"})
 
     def do_POST(self):
-        if self.path not in ("/v1/exec", "/v1/files", "/v1/file", "/v1/check-page", "/v1/bg"):
+        if self.path not in ("/v1/exec", "/v1/files", "/v1/file", "/v1/check-page", "/v1/bg", "/v1/look-site"):
             return self._send(404, {"ok": False, "error": "not_found"})
         given = self.headers.get("Authorization", "")
         if not hmac.compare_digest(given.encode(), ("Bearer " + TOKEN).encode()):
@@ -1410,7 +1518,8 @@ class Handler(BaseHTTPRequestHandler):
             n = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             n = -1
-        cap = {"/v1/files": MAX_UPLOAD_BODY, "/v1/check-page": MAX_CHECK_BODY}.get(self.path, MAX_BODY)
+        cap = {"/v1/files": MAX_UPLOAD_BODY, "/v1/check-page": MAX_CHECK_BODY,
+               "/v1/look-site": MAX_LOOK_BODY + 4096}.get(self.path, MAX_BODY)  # fmt: skip
         if not 0 < n <= cap:
             return self._send(413, {"ok": False, "error": "too_large"})
         try:
@@ -1434,6 +1543,8 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError
             elif self.path == "/v1/check-page":
                 spec = check_request(req)
+            elif self.path == "/v1/look-site":
+                spec = look_request(req)
             else:
                 name = str(req["name"])
                 if not NAME.fullmatch(name) or name in (".", ".."):
@@ -1457,6 +1568,8 @@ class Handler(BaseHTTPRequestHandler):
                 out = bg_request(session, req)
             elif self.path == "/v1/check-page":
                 out = check_page(session, spec)
+            elif self.path == "/v1/look-site":
+                out = look_site(session, spec)
             elif self.path == "/v1/files":
                 out = put_file(session, name, data)
             else:

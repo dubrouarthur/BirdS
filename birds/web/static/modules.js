@@ -17,6 +17,7 @@ import {
 import { STRINGS } from "./i18n.js";
 import { safeUrl } from "./markdown.js";
 import { pageCheckText, renderPageCheck } from "./pagecheck.js";
+import { renderSiteLook, siteLookText } from "./sitelook.js";
 import { fileBase, tableMatrix, toCsv, toHtml, toTsv, workbookFile } from "./tablekit.js";
 
 // ------------------------------------------------------------------ strings (FR first, EN parity)
@@ -2018,11 +2019,13 @@ export const MODULES = {
   calc: renderCalc,
   checklist: renderChecklist,
   pagecheck: renderPageCheck, // the page check of the code canvas (pagecheck.js)
+  sitelook: renderSiteLook, // a site Bird looked at for inspiration (sitelook.js, look_at_site)
 };
 
 /** The module as plain text (copy) or Markdown (export). */
 export function moduleText(w, turn, markdown = false) {
   if (w.type === "pagecheck") return pageCheckText(w);
+  if (w.type === "sitelook") return siteLookText(w);
   if (w.type === "proscons")
     return [`${t("mod.pc.pros")} :`, ...(w.pros || []).map((x) => `+ ${x}`), `${t("mod.pc.cons")} :`, ...(w.cons || []).map((x) => `- ${x}`)].join("\n");
   if (w.type === "figures") return (w.items || []).map((x) => `${x.label} : ${x.value}`).join("\n");

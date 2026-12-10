@@ -219,6 +219,10 @@ class Context:
     # not with a later, unrelated search of the same run (never logged)
     query_of: dict[str, str] = field(default_factory=dict)
     pages: list[dict] = field(default_factory=list)  # pages read_page read: {url, title, date, site} (source cards)
+    # pictures a tool adds to what the model reads (data URLs: look_at_site's screenshot), taken into the model's next
+    # generations by the agent when the model reads pictures (``vision``: models.ModelSpec.vision)
+    seen: list[str] = field(default_factory=list)
+    vision: bool = False
     # web_search is allowed for this agent and configured (None: unknown, a tool called outside the agent): an empty
     # entity lookup then words its result for the harness's own web search, else for a calm « no web » sentence
     web_ok: bool | None = None

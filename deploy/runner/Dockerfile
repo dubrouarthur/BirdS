@@ -7,6 +7,9 @@
 # integrity in package-lock.json), runs a page of Bird's code canvas inside the session's sandbox, without network
 # (docs/RUNNER.md « Vérifier une page »). Debian's chromium follows the release's security updates: pinning one build
 # would freeze a browser that runs untrusted pages; the release itself is pinned by the base image's tag.
+# v7 (10/12/2026): the look at a site (POST /v1/look-site, look_site.cjs): a public page Bird's server fetched is drawn
+# by the same browser, offline and without the site's scripts, for its screenshots and design facts
+# (docs/LOOK_AT_SITE.md). Nothing new to install: the same Chromium, driver and fonts.
 FROM python:3.13-slim-trixie
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -31,7 +34,7 @@ RUN cd /opt/bird-runner && npm ci --omit=dev --ignore-scripts --no-fund --no-aud
 # Bird's three.js (scripts/runner_web.py keeps this copy equal to birds/web/static/vendor/three), the checker and its
 # probe, the service: owned by root, readable by every session's user, writable by none
 COPY web/ /opt/bird-runner/web/
-COPY page_probe.cjs check_page.cjs runner.py /opt/bird-runner/
+COPY page_probe.cjs check_page.cjs look_site.cjs runner.py /opt/bird-runner/
 RUN chmod -R a+rX,go-w /opt/bird-runner
 ENV RUNNER_WORK=/work PYTHONUNBUFFERED=1 RUNNER_STRICT=1
 EXPOSE 8080
