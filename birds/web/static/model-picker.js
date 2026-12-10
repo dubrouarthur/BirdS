@@ -217,8 +217,8 @@ export function updateModelPicker() {
     picker.sig = sig;
     picker.button.replaceChildren(
       h("span", { class: "md-pill-name", text: name }),
-      // a phone: the short name (« 4B », « 35B »), the full one is in the label
-      h("span", { class: "md-pill-short", "aria-hidden": "true", text: name.split(" ").pop() }),
+      // a phone: the short name without « Bird » (« 4B », « 35B », « 35B Fast »), the full one is in the label
+      h("span", { class: "md-pill-short", "aria-hidden": "true", text: name.replace(/^Bird(?: S)?\s+/, "") || name }),
       h("span", { class: "rf-pill-caret", "aria-hidden": "true" }, icon("chevron")),
     );
   }
