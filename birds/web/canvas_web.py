@@ -2535,7 +2535,7 @@ def _body_size(request: Request) -> None:
 
 
 FRAME_CSP = (
-    "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; "
+    "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob:; style-src 'unsafe-inline'; img-src data: blob:; "
     "font-src data:; media-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'; "
     "frame-src 'none'; child-src 'none'; worker-src 'none'; manifest-src 'none'; frame-ancestors 'self'; "
     "sandbox allow-scripts allow-forms"
@@ -2603,6 +2603,14 @@ initial-scale=1"><title>Aperçu</title></head><body><script>
     + "})();</scr" + "ipt>";
   addEventListener("message", function (e) {
     if (e.source !== parent || !e.data || e.data.bird !== "render" || typeof e.data.html !== "string") return;
+    // three.js and its addons, sent by Bird (vendor/three/): blob: modules under the page's one import map, and the
+    // classic three.min.js as Bird's global build — no network
+    var L = e.data.libs, U = {}, H = e.data.html, G = '<script data-bird-vendor="three:global"></scr' + 'ipt>';
+    if (L && typeof L === "object") Object.keys(L).forEach(function (k) {
+      if (typeof L[k] === "string") U[k] = URL.createObjectURL(new Blob([L[k]], { type: "text/javascript" }));
+    });
+    H = H.replace(/"bird-vendor:([^"]+)"/g, function (m, k) { return JSON.stringify(U[k] || "about:invalid"); });
+    H = H.split(G).join(U["three:global"] ? '<script src="' + U["three:global"] + '"></scr' + 'ipt>' : "");
     // the part a new version added (« Ajoute une section tarifs »): brought into view and outlined for 1.5 s
     var F = e.data.focus, FS = "";
     if (F && typeof F === "object") {
@@ -2618,7 +2626,7 @@ initial-scale=1"><title>Aperçu</title></head><body><script>
         + "')))</scr" + "ipt>";
     }
     document.open();
-    document.write(CAP + FS + e.data.html);
+    document.write(CAP + FS + H);
     document.close();
   });
   parent.postMessage({ bird: "frame" }, "*");

@@ -28,6 +28,8 @@ import { flowSvg, parseFlow } from "./canvas-flow.js";
 import { cleanQuery, missingPictures } from "./canvas-pictures.js";
 import * as sheet from "./canvas-sheet.js";
 import * as cc from "./canvas-code.js";
+import { GLOBAL_SPEC, VENDOR_BASE } from "./canvas-vendor.js";
+import { THREE_FILES } from "./vendor/three/manifest.js";
 import * as cm from "./canvas-media.js";
 import { mediaWithin } from "./made-data.js"; // the open deliverable's pictures, sent with a message that names a format
 import * as kept from "./keep.js";
@@ -5094,6 +5096,9 @@ function deviceBar() {
       },
       { "data-k": "reload" },
     ),
+    button("btn-quiet btn-icon cv-full", "expand", t("cv.full"), fullScreen, {
+      "data-k": "fullscreen",
+    }),
   );
 }
 
@@ -5443,7 +5448,14 @@ function previewPane(a, doc, lang, files, open) {
         },
       })
     : { previewable: false, html: "" };
-  view.pending = { html: b.previewable ? b.html : "", files, writing: a.draft ? open || entry?.name || "" : "", building: !!a.draft };
+  view.pending = {
+    html: b.previewable ? b.html : "",
+    files,
+    writing: a.draft ? open || entry?.name || "" : "",
+    building: !!a.draft,
+    vendor: b.vendor || [], // three.js files the page imports: Bird's own copies (canvas-vendor.js)
+    vendorGlobal: !!b.vendorGlobal,
+  };
   pane.append(
     h("div", { class: "cv-stage-slot" }),
     // a library the page loads from the web is not in the preview: said once, plainly, above the console
@@ -5544,7 +5556,12 @@ function syncStage() {
       loading: "eager",
     });
     st.querySelector(".cv-viewport").append(frame);
-    view.frames.set(frame, { html: p.html, focus: takeFocus(art(view.aid)) });
+    view.frames.set(frame, {
+      html: p.html,
+      focus: takeFocus(art(view.aid)),
+      vendor: p.vendor,
+      vendorGlobal: p.vendorGlobal,
+    });
     window.setTimeout(() => frame.isConnected && shown(frame), 2500); // a page that never says it is loaded
   }
   fitStage();
@@ -5699,6 +5716,50 @@ function gotoLine(file, line) {
   area.scrollTop = Math.max(0, (n - 4) * lh);
 }
 
+// three.js files fetched from Bird once per session (vendor/three/, canvas-vendor.js): spec -> text
+const vendorCache = new Map();
+async function vendorTexts(specs, global) {
+  const want = [...(specs || []), ...(global ? [GLOBAL_SPEC] : [])];
+  const out = {};
+  await Promise.all(
+    want.map(async (spec) => {
+      const file = THREE_FILES[spec]?.[0];
+      if (!file) return;
+      if (!vendorCache.has(spec))
+        vendorCache.set(
+          spec,
+          fetch(VENDOR_BASE + file)
+            .then((r) => (r.ok ? r.text() : null))
+            .catch(() => null),
+        );
+      const text = await vendorCache.get(spec);
+      if (text == null) vendorCache.delete(spec); // a failed fetch is tried again next time
+      else out[spec] = text;
+    }),
+  );
+  return out;
+}
+
+/** The page sent to the preview frame: with the three.js files it imports, if any. */
+async function sendRender(win, meta) {
+  const libs =
+    meta.vendor?.length || meta.vendorGlobal
+      ? await vendorTexts(meta.vendor, meta.vendorGlobal)
+      : null;
+  win.postMessage(
+    { bird: "render", html: meta.html, focus: meta.focus || null, libs },
+    "*",
+  );
+}
+
+/** The preview alone on the screen (the page's own controls keep working: same frame, same isolation). */
+function fullScreen() {
+  const st = view.stage;
+  if (!st) return;
+  if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+  else st.requestFullscreen?.().catch(() => toast(t("cv.full.blocked")));
+}
+
 function onFrameMessage(e) {
   const frame =
     view.frames &&
@@ -5711,10 +5772,7 @@ function onFrameMessage(e) {
     if (!meta || meta.sent) return; // the page asking again: it gets nothing more
     meta.sent = true;
     if (frame.classList.contains("cv-loading")) view.console = [];
-    frame.contentWindow.postMessage(
-      { bird: "render", html: meta.html, focus: meta.focus || null },
-      "*",
-    );
+    sendRender(frame.contentWindow, meta);
   } else if (e.data.bird === "console") {
     if (e.data.level === "ready") {
       shown(frame);
