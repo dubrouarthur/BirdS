@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import SchemaError
 
-from birds.harness import guard
+from birds.harness import guard, mcp_github
 from birds.harness.coerce import ArgError, coerce_args
 
 MAX_EXTRA_TOOLS = 8  # a 4B model reads a short tool block well; Studio caps the enabled MCP tools at this
@@ -185,14 +185,16 @@ def call(agent, tool: ExtraTool, raw_args, gen: int, run, ctx, forced: str | Non
             step.error, result = step.decision, DENIED[lang]
         else:
             try:
-                result = guard.defang(guard.redact(str(tool.run(args))))
+                raw = guard.redact(str(tool.run(args)))
+                result = guard.defang(raw)
                 ctx.used.append(tool.name)
                 ctx.fetched.append(["web", result[:40_000]])
                 if guard.scan_injection(result):
                     step.flags.append("possible_injection")
                     step.flagged_excerpt = guard.injection_excerpt(result)
                     run.flagged = True
-                step.info["studio"]["view"] = result_view(result)
+                step.info["studio"]["view"] = (tool.info.get("github") and mcp_github.view(
+                    tool.info.get("tool", ""), raw)) or result_view(result)  # fmt: skip
                 result = guard.wrap_untrusted(result, run.lang)
             except guard.Blocked as e:
                 step.decision, step.error = "blocked", str(e)
@@ -205,6 +207,8 @@ def call(agent, tool: ExtraTool, raw_args, gen: int, run, ctx, forced: str | Non
                     "code": str(getattr(e, "code", "") or "tool_error")[:40],
                     "detail": guard.defang(guard.redact(str(getattr(e, "detail", "") or "")))[:300],
                 }
+                if tool.info.get("github") and (hint := mcp_github.explain(text, lang)):
+                    step.info["studio"]["failed"]["hint"] = hint  # what to do, in the person's words
                 if guard.scan_injection(text):
                     step.flags.append("possible_injection")
                     step.flagged_excerpt = guard.injection_excerpt(text)
