@@ -86,7 +86,10 @@ Dans le chat hors boucle (Bird S 4B compris), les outils du projet sont inchang�
 
 Ce que le modèle lit est exact : `project_read` rend des lignes entières et, quand la page s'arrête avant la fin
 demandée, les arguments exacts de la page suivante ; une sortie de commande trop longue garde son début **et** sa fin,
-avec le nombre de caractères retirés. Les notes du harnais arrivent entre `<bird-harness>` et `</bird-harness>` ; ce
+avec le nombre de caractères retirés, et n'est plus perdue (idée de Kimi Code, MIT) : la sortie entière (64 000
+caractères au plus, ses deux bouts au-delà) est gardée dans l'état du tour sous un identifiant `r…`, la coupure donne
+l'appel exact qui lit la partie retirée (`project_output {"id": "r2", "offset": 1333}`), et `project_output` la lit
+par pages de 4 000 caractères (les deux plus récentes sont gardées ; l'état voyage avec la reprise d'un segment). Les notes du harnais arrivent entre `<bird-harness>` et `</bird-harness>` ; ce
 marqueur, dans un fichier ou une sortie d'outil, est cassé avant d'atteindre le modèle (une « note » plantée dans le
 dépôt reste une donnée). La liste de tâches est rappelée toutes les 10 étapes sans mise à jour (une seule tâche en
 cours à la fois), et la consigne de fin demande un audit point par point (prévu n'est pas fait ; jamais « fait » avec

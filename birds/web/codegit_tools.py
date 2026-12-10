@@ -284,9 +284,11 @@ WORK_DESC = {
                       "once with a task id: go on working, read its output with project_output, stop it with "
                       "project_stop; while it runs, your other commands share its machine (curl "
                       "http://127.0.0.1:PORT reaches the server it started).",
-    "project_output": "Read the output of a background task (its id, b…) by pages. Without offset, the next unread "
-                      "page; wait_s waits up to that many seconds for the task to print more or end. Says the task's "
-                      "state and exit code.",
+    "project_output": "Read output by pages: of a background task (its id, b…), or the whole output of a run that was "
+                      "cut (its id, r…). Without offset, the next unread page; wait_s waits up to that many seconds "
+                      "for a running task to print more or end, and says its state and exit code.",
+    "project_output_run": "Read by pages the whole output of a run that was cut (its id, r…, given with the cut). "
+                          "Without offset, the next unread page.",
     "project_stop": "Stop a background task (its id, b…) and get its state and the end of its output.",
     "todo_write": "Keep your to-do list for this task (shown to the user): the whole list each time, each item with "
                   "a status pending | in_progress | done. Use it for work of 3 steps or more; tick items as you go.",
@@ -351,20 +353,27 @@ def read_page(r, args: dict) -> str:
     return head + "\n" + "\n".join(rows) + more
 
 
-def head_tail(text: str, keep: int) -> str:
+def head_tail(text: str, keep: int, saved: tuple[str, int] | None = None) -> str:
     """A long output kept at both ends (kimi-code toolResultTruncation): the start (the command's first error, a
-    collection error) and the end (the summary), with how much was left out between, said."""
+    collection error) and the end (the summary), with how much was left out between, said. ``saved``: (the id of
+    the whole output kept for project_output, where ``text`` starts in it): the cut says how to read what it left."""
     if len(text) <= keep:
         return text
     head = keep // 3
     tail = keep - head
     cut = len(text) - head - tail
-    return f"{text[:head]}\n[… {cut} characters cut here …]\n{text[-tail:]}"
+    how = f": project_output {json.dumps({'id': saved[0], 'offset': saved[1] + head})}" if saved else ""
+    return f"{text[:head]}\n[… {cut} characters cut here{how} …]\n{text[-tail:]}"
 
 
-# Background commands (idea from Kimi Code, MIT: background tasks started, read by pages, stopped): a long command
-# runs on Bird Runner (v8) while the loop goes on; its output is read with project_output.
-OUTPUT_PAGE = 4000  # bytes one project_output page gives
+# Background commands and whole outputs (idea from Kimi Code, MIT: background tasks started, read by pages,
+# stopped; a long output kept whole behind a pointer instead of lost): a long command runs on Bird Runner (v8)
+# while the loop goes on, and a run's output cut for the model is kept whole in the turn's state (the newest
+# OUTPUT_SAVED ones, OUTPUT_KEEP characters each); both are read with project_output.
+ERR_MARK = "[stderr]"
+OUTPUT_PAGE = 4000  # characters (bytes for a background task) one project_output page gives
+OUTPUT_KEEP = 64_000  # characters of a run's whole output kept for paging (its two ends past that)
+OUTPUT_SAVED = 2  # whole outputs kept in the turn's state, the newest
 BG_TURN_MAX = 6  # background tasks one turn may start
 BG_RUNNING_MAX = 2  # running at the same time (the runner has its own ceiling too)
 BG_TIMEOUT_S = 600.0  # the longest a background task lives when the model asks nothing shorter
@@ -674,9 +683,58 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
         last.clear()
         last.update({"runner": {"remote": True}, "widget": terminal_card(command, got, [], "sh"),
                      "work": {"kind": "run", "ok": not failed, "exit": code}})  # fmt: skip
-        cut_out, cut_err = head_tail(out, out_n), head_tail(err, err_n)
-        return (f"$ {command}\n{cut_out}" + (f"\n[stderr]\n{cut_err}" if err.strip() else "") + f"\n[{status}]"
+        whole = out + (f"\n{ERR_MARK}\n{err}" if err.strip() else "")
+        rid = save_output(command, whole) if (len(out) > out_n or len(err) > err_n) else ""
+        at_err = whole.find(f"\n{ERR_MARK}\n") + len(ERR_MARK) + 2 if err.strip() else 0
+        cut_out = head_tail(out, out_n, (rid, 0) if rid else None)
+        exact = len(whole) <= OUTPUT_KEEP or at_err + err_n < OUTPUT_KEEP // 4  # the offset is right in what is kept
+        cut_err = head_tail(err, err_n, (rid, at_err) if rid and exact else None)
+        whole_note = (f"\n[the whole output is kept: read it by pages with project_output {json.dumps({'id': rid})}]"
+                      if rid else "")  # fmt: skip
+        return (f"$ {command}\n{cut_out}" + (f"\n{ERR_MARK}\n{cut_err}" if err.strip() else "") + f"\n[{status}]"
+                + whole_note
                 + ("\nThe command failed: read the error above, fix the cause, then run it again." if failed else ""))
+
+    # ---- a run's whole output, kept when the model was shown it cut (kimi-code: a long output goes to a file the
+    # model reads by pages, behind a pointer, instead of being lost); kept in the turn's state, the newest only
+
+    def outputs() -> dict:
+        return st.setdefault("outputs", {})
+
+    def save_output(command: str, whole: str) -> str:
+        n = int(st.get("outputs_n") or 0) + 1
+        st["outputs_n"] = n
+        rid = f"r{n}"
+        if len(whole) > OUTPUT_KEEP:  # the runner sends 64,000 characters of each stream at most; here its two ends
+            head = OUTPUT_KEEP // 4
+            whole = (whole[:head] + f"\n[… {len(whole) - OUTPUT_KEEP} characters not kept here …]\n"
+                     + whole[-(OUTPUT_KEEP - head):])  # fmt: skip
+        keep = outputs()
+        keep[rid] = {"command": command[:300], "text": whole, "read": 0}
+        for old in list(keep)[:-OUTPUT_SAVED]:
+            keep.pop(old, None)
+        return rid
+
+    def read_saved(rid: str, args: dict) -> str:
+        o = outputs().get(rid)
+        if o is None:
+            gone = int(rid[1:]) <= int(st.get("outputs_n") or 0)
+            raise gitrepo.GitError("not_found", f"output {rid} " + (
+                "is no longer kept (only the newest are): run the command again" if gone else "does not exist"))
+        offset = args.get("offset")
+        start = int(offset) if isinstance(offset, int) and not isinstance(offset, bool) and offset >= 0 else o["read"]
+        text = o["text"]
+        start = min(start, len(text))
+        page = text[start : start + OUTPUT_PAGE]
+        end = start + len(page)
+        if not isinstance(offset, int) or isinstance(offset, bool):
+            o["read"] = end
+        last.clear()
+        last.update({"work": {"kind": "output_read", "id": rid}})
+        more = (f"\n[{len(text) - end} more characters: project_output {json.dumps({'id': rid, 'offset': end})}]"
+                if end < len(text) else "\n[end of the output]")  # fmt: skip
+        return (f"Output {rid} of `{o['command'][:120]}`: {len(text)} characters, {start}-{end} shown:\n{page}"
+                + more)
 
     # ---- background tasks (runner v8): started by project_run {background: true}, read, stopped; told when they end
 
@@ -764,6 +822,8 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
     def run_output(args: dict) -> str:
         from birds.harness import runner
 
+        if re.fullmatch(r"r\d{1,5}", str(args.get("id") or "").strip()):
+            return read_saved(str(args["id"]).strip(), args)
         tid = task_of(args)
         t = bgs()[tid]
         session = st.get("session") or ""
@@ -961,12 +1021,16 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
         out.append(tool("project_run", props, ["command"], run_command, "exec", ("Lancer une commande", "Run a command"),
                         ("Commande (Bird Runner)", "Command (Bird Runner)"),
                         WORK_DESC["project_run_bg"] if bg_offer else None))  # fmt: skip
+        # the whole output of a run that was cut (r…), and with a v8 runner a background task's (b…)
+        rid = {"type": "string", "pattern": "^(r[0-9]{1,5}|b[0-9a-f]{8})$" if bg_offer else "^r[0-9]{1,5}$"}
+        oprops = {"id": rid, "offset": {"type": "integer", "minimum": 0}}
+        if bg_offer:
+            oprops["wait_s"] = {"type": "integer", "minimum": 0, "maximum": BG_WAIT_MAX}
+        out.append(tool("project_output", oprops, ["id"], run_output, "read", ("Lire la sortie", "Read the output"),
+                        ("Sortie", "Output"),
+                        WORK_DESC["project_output"] if bg_offer else WORK_DESC["project_output_run"]))  # fmt: skip
         if bg_offer:
             tid = {"type": "string", "pattern": "^b[0-9a-f]{8}$"}
-            out.append(tool("project_output", {"id": tid, "offset": {"type": "integer", "minimum": 0},
-                                               "wait_s": {"type": "integer", "minimum": 0, "maximum": BG_WAIT_MAX}},
-                            ["id"], run_output, "read", ("Lire la sortie", "Read the output"),
-                            ("Sortie (arrière-plan)", "Output (background)")))  # fmt: skip
             out.append(tool("project_stop", {"id": tid}, ["id"], run_stop, "read", ("Arrêter la tâche", "Stop the task"),
                             ("Arrêter (arrière-plan)", "Stop (background)")))  # fmt: skip
             live["bg_poll"], live["bg_end"] = bg_poll, bg_end

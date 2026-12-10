@@ -125,10 +125,51 @@ def test_an_old_runner_or_the_switch_keeps_background_off(project, monkeypatch, 
     store, token, _ = project
     monkeypatch.setattr(runner, "background_offered", lambda cfg, client=None: None)  # a v7 runner
     tools = tools_of(store, token, cfg=RCfg(), state={}, live={})
-    assert "project_output" not in tools and "background" not in tools["project_run"].schema["function"]["parameters"]["properties"]
+    props = tools["project_run"].schema["function"]["parameters"]["properties"]
+    assert "project_stop" not in tools and "background" not in props
+    # the whole output of a cut run is still read by pages (r…), never a background task's (b…)
+    pattern = tools["project_output"].schema["function"]["parameters"]["properties"]["id"]["pattern"]
+    assert pattern == "^r[0-9]{1,5}$"
     monkeypatch.setattr(runner, "background_offered", lambda cfg, client=None: dict(OFFER))
     monkeypatch.setenv("BIRD_WORK_BG", "0")
-    assert "project_output" not in tools_of(store, token, cfg=RCfg(), state={}, live={})
+    assert "project_stop" not in tools_of(store, token, cfg=RCfg(), state={}, live={})
+
+
+def test_a_long_output_is_kept_whole_and_read_by_pages(project, bg_runner, monkeypatch):
+    store, token, _ = project
+    monkeypatch.setattr(runner, "background_offered", lambda cfg, client=None: None)
+    st: dict = {}
+    tools = tools_of(store, token, cfg=RCfg(), state=st, live={})
+    long_cmd = "for i in $(seq 1 2000); do echo \"line $i\"; done; echo 'FAILED test_x.py::test_a' >&2; exit 1"
+    out = tools["project_run"].run({"command": long_cmd})
+    # the model's view keeps both ends, and says exactly where the cut part is read
+    assert "line 1\n" in out and "line 2000" in out and "[exit code 1]" in out
+    cut = out.split("characters cut here: project_output ", 1)[1].split(" …]", 1)[0]
+    pointer = json.loads(cut)
+    assert pointer["id"] == "r1" and pointer["offset"] == 4000 // 3
+    assert 'the whole output is kept: read it by pages with project_output {"id": "r1"}' in out
+    page = tools["project_output"].run(pointer)
+    whole = st["outputs"]["r1"]["text"]
+    assert page.split(":\n", 1)[1].startswith(whole[pointer["offset"] : pointer["offset"] + 50])
+    assert f"{pointer['offset']}-{pointer['offset'] + 4000} shown" in page and "more characters" in page
+    # without offset: the next unread page, from the start, then on
+    first = tools["project_output"].run({"id": "r1"})
+    assert "0-4000 shown" in first and "line 1\n" in first
+    second = tools["project_output"].run({"id": "r1"})
+    assert "4000-8000 shown" in second
+    # the stderr of the run is in the whole output too
+    assert "[stderr]\nFAILED test_x.py::test_a" in whole
+    # only the newest are kept (the turn's state travels with a continuation)
+    for _ in range(2):
+        tools["project_run"].run({"command": long_cmd})
+    assert list(st["outputs"]) == ["r2", "r3"]
+    with pytest.raises(guard.ToolError, match="no longer kept"):
+        tools["project_output"].run({"id": "r1"})
+    with pytest.raises(guard.ToolError, match="does not exist"):
+        tools["project_output"].run({"id": "r9"})
+    # a short output keeps nothing aside
+    short = tools["project_run"].run({"command": "echo ok"})
+    assert "project_output" not in short and list(st["outputs"]) == ["r2", "r3"]
 
 
 def test_the_runner_says_whether_it_runs_background_tasks(monkeypatch):
