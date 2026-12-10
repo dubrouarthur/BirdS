@@ -54,6 +54,10 @@ class FakeSupabase:
         # the hosted models switched on (0016_models_enabled.sql): None until the console chose
         self.models_enabled: list[str] | None = None
         self.model_reads = 0
+        # « Réglages sécurisés » (0018_vault.sql): name -> {"key_id", "blob" (base64), "rev", "updated_at"}, and the
+        # highest revision ever written per name (kept after a delete, like bird.vault_rev)
+        self.vault: dict[str, dict] = {}
+        self.vault_rev: dict[str, int] = {}
         # sign-in with Google / Microsoft (birds/web/sso.py): the codes Supabase hands back to redirect_to
         self.flows: dict[str, dict] = {}  # auth code -> {"uid", "challenge", "provider"}
         # user id -> {provider: verified}: the identities Supabase returns in user.identities (identity_data)
@@ -268,6 +272,21 @@ class FakeSupabase:
             mail = self.users.get(row["owner"], {}).get("email")
             return httpx.Response(200, json={"known": True, "owner": row["owner"], "email": mail,
                                              "revoked": row["revoked"], "allowed": self.beta.get(mail or "", False)})  # fmt: skip
+        if name == "bird_vault_list":
+            return httpx.Response(200, json=[{"name": k, **v} for k, v in sorted(self.vault.items())])
+        if name == "bird_vault_put":
+            r, expect = int(a["r"]), a.get("expect")
+            if r <= self.vault_rev.get(a["n"], 0):
+                return httpx.Response(200, json={"ok": False, "reason": "stale"})
+            if expect is not None and (self.vault.get(a["n"]) or {}).get("rev") != expect:
+                return httpx.Response(200, json={"ok": False, "reason": "changed"})
+            n = len(self.vault) + 1
+            at = f"2026-12-10T09:{n:02d}:00+00:00"
+            self.vault[a["n"]] = {"key_id": a["kid"], "blob": a["b64"], "rev": r, "updated_at": at}
+            self.vault_rev[a["n"]] = max(self.vault_rev.get(a["n"], 0), r)
+            return httpx.Response(200, json={"ok": True, "updated_at": at})
+        if name == "bird_vault_delete":
+            return httpx.Response(200, json=self.vault.pop(a["n"], None) is not None)
         if name in ("bird_api_call_log", "bird_api_calls", "bird_api_usage"):
             return self.calls_rpc(name, a)
         if name == "bird_forget":

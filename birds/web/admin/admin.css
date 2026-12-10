@@ -886,6 +886,11 @@ code {
 .dialog .error {
   color: var(--danger-ink);
 }
+.dialog-code label {
+  font-size: var(--fs-s);
+  font-weight: 600;
+  margin-block-end: calc(-1 * var(--sp-3)); /* the label sits on its field */
+}
 .dialog-actions {
   display: flex;
   justify-content: flex-end;
@@ -1285,6 +1290,143 @@ code {
   padding: 0;
   list-style: none;
 }
+/* « Réglages sécurisés »: one card per group, one paste field per setting; a value is never shown back */
+.vault-intro {
+  display: grid;
+  gap: var(--sp-2);
+  max-inline-size: 78ch;
+  font-size: var(--fs-s);
+}
+.vault-group {
+  display: grid;
+  gap: 0;
+  overflow: hidden;
+}
+.vault-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  padding: var(--sp-4);
+  border-block-end: 1px solid var(--line);
+}
+.vault-item {
+  display: grid;
+  gap: var(--sp-2);
+  padding: var(--sp-4);
+}
+.vault-item + .vault-item {
+  border-block-start: 1px solid var(--line);
+}
+.vault-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-1) var(--sp-3);
+}
+.vault-label {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-1) var(--sp-2);
+  color: var(--ink);
+}
+.vault-name {
+  font: 400 var(--fs-xs) / 1.4 var(--mono);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.vault-kind {
+  background: var(--surface-2);
+  color: var(--ink-2);
+}
+.vault-st {
+  font-size: var(--fs-s);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.vault-st-ok {
+  color: var(--eco);
+}
+.vault-st-env {
+  color: var(--accent);
+}
+.vault-st-none {
+  color: var(--muted);
+  font-weight: 500;
+}
+.vault-st-warn {
+  color: var(--warn-ink);
+}
+.vault-help {
+  font-size: var(--fs-s);
+  max-inline-size: 78ch;
+}
+.vault-help a {
+  color: var(--accent);
+  white-space: nowrap;
+}
+.vault-env {
+  font-size: var(--fs-xs);
+  color: var(--accent);
+}
+.vault-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  align-items: center;
+}
+.vault-input {
+  position: relative;
+  flex: 1 1 320px;
+  display: flex;
+  min-inline-size: 0;
+}
+.vault-input input {
+  font-family: var(--mono);
+  font-size: var(--fs-s);
+  padding-inline-end: 88px;
+}
+.vault-reveal {
+  position: absolute;
+  inset-block: 4px;
+  inset-inline-end: 4px;
+  min-block-size: 0;
+}
+.vault-btns {
+  display: flex;
+  gap: var(--sp-2);
+  flex: none;
+}
+.vault-result {
+  display: grid;
+  gap: var(--sp-2);
+  margin: var(--sp-4) var(--sp-4) 0;
+  padding: var(--sp-3) var(--sp-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  background: var(--surface-2);
+  font-size: var(--fs-s);
+}
+.vault-result.is-ok {
+  border-color: color-mix(in srgb, var(--eco) 40%, transparent);
+  background: var(--eco-soft);
+}
+.vault-result.is-ko {
+  border-color: var(--warn-line);
+  background: var(--warn-bg);
+}
+.vault-result-title {
+  font-weight: 650;
+}
+.vault-checks {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
 .model-card {
   display: flex;
   align-items: center;
@@ -1396,4 +1538,58 @@ code {
     align-items: flex-start;
     padding: var(--sp-3);
   }
+}
+.vault-check {
+  display: flex;
+  gap: var(--sp-2);
+}
+.vault-mark {
+  inline-size: 1.2em;
+  flex: none;
+  font-weight: 700;
+  text-align: center;
+}
+.vault-check-ok .vault-mark {
+  color: var(--eco);
+}
+.vault-check-warn .vault-mark {
+  color: var(--warn-ink);
+}
+.vault-check-ko .vault-mark {
+  color: var(--danger-ink);
+}
+.vault-callback {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-2);
+}
+.vault-callback code {
+  font: 400 var(--fs-xs) / 1.4 var(--mono);
+  overflow-wrap: anywhere;
+  min-inline-size: 0;
+}
+.vault-small {
+  font-size: var(--fs-xs);
+}
+@media (max-width: 720px) {
+  .vault-group-head,
+  .vault-item {
+    padding: var(--sp-3);
+  }
+  .vault-result {
+    margin: var(--sp-3) var(--sp-3) 0;
+  }
+  .vault-input {
+    flex-basis: 100%;
+  }
+  .vault-btns {
+    inline-size: 100%;
+  }
+  .vault-btns .btn-primary {
+    flex: 1;
+  }
+}
+.vault-input input::placeholder {
+  font-family: var(--sans);
 }
