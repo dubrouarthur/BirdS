@@ -263,6 +263,25 @@ def parse_variants(text: str, base_block: dict, lang: str = "fr", repairs: list[
     return out
 
 
+# the creation of a page by a model that codes freely (codekit kit ``free`` / ``open``: Bird 35B): the same file format
+# as SPEC["code"] (parse_files unchanged), a production bar and a real explanation (owner 10/12/2026: « la partie code
+# marche toujours très mal »: one-sentence answers on minimal pages). Bird S 4B keeps SPEC["code"], byte for byte
+CODE_FREE_SPEC = {
+    "fr": "[Canevas] Écris le code dans ta réponse, chaque fichier dans son propre bloc, son nom après le langage :\n"
+          "```html index.html\n…\n```\nPage ou application web : index.html seul quand il suffit, ou avec style.css "
+          "et script.js (reliés par <link rel=\"stylesheet\" href=\"style.css\"> et <script src=\"script.js\">"
+          "</script> en fin de body) quand la page est longue. Un rendu de qualité production : chaque fonction "
+          "demandée qui marche, les états vides et les erreurs gérés, de 360 px au grand écran, thème clair et "
+          "sombre ; aucune ressource externe (pas de CDN, ni police ni image en ligne). Autre langage : un seul "
+          "fichier (```python main.py). Puis 2 ou 3 phrases : ce que fait la page et comment s'en servir.",
+    "en": "[Canvas] Write the code in your answer, each file in its own block, its name after the language:\n"
+          "```html index.html\n…\n```\nWeb page or app: index.html alone when it is enough, or with style.css and "
+          "script.js (linked by <link rel=\"stylesheet\" href=\"style.css\"> and <script src=\"script.js\"></script> "
+          "at the end of body) when the page is long. Production quality: every feature asked for working, empty "
+          "states and errors handled, from 360 px to a large screen, light and dark theme; no external resource (no "
+          "CDN, no online font or image). Another language: one file (```python main.py). Then 2 or 3 sentences: what "
+          "the page does and how to use it.",
+}  # fmt: skip
 CODE_PATCH = {
     "fr": "[Canevas] Les fichiers ouverts :\n{files}\nÉcris seulement le ou les fichiers à changer, dans un bloc "
           "```<langage> <nom du fichier>. Un fichier court (moins de 80 lignes) : réécris-le en entier. Un fichier "
@@ -1774,7 +1793,9 @@ def turn_message(p: Plan, user_sent: str, lang: str) -> str:
 
         return user_sent + "\n\n" + free.spec_text(p.kind, lg)
     if p.mode == "create":
-        out = user_sent + "\n\n" + SPEC["diagram" if p.kind == "diagram" else p.kind][lg]
+        free_code = p.kind == "code" and p.kit is not None and bool(p.kit.get("free") or p.kit.get("open"))
+        spec = CODE_FREE_SPEC if free_code else SPEC["diagram" if p.kind == "diagram" else p.kind]
+        out = user_sent + "\n\n" + spec[lg]
         if p.kind == "code" and p.kit is not None:
             from . import codekit
 
@@ -1784,8 +1805,15 @@ def turn_message(p: Plan, user_sent: str, lang: str) -> str:
         return out
     doc = p.base or {}
     if doc.get("kind") == "code":
-        shown, _ = codefiles.prompt_files(codefiles.files_of(doc), _budget(p))
-        return user_sent + "\n\n" + CODE_PATCH[lg].format(files=shown) + ("\n\n" + p.hint if p.hint else "")
+        from . import codekit
+
+        files = codefiles.files_of(doc)
+        shown, _ = codefiles.prompt_files(files, _budget(p))
+        # a page a model wrote freely keeps the preview's facts on its edits and fixes, and a page that reads an API
+        # its entry and the rule on data (never a guess when « Corriger » meets a blocked fetch)
+        more = codekit.edit_context((doc.get("code") or {}).get("kit"), lg, files)
+        return (user_sent + "\n\n" + CODE_PATCH[lg].format(files=shown) + ("\n\n" + more if more else "")
+                + ("\n\n" + p.hint if p.hint else ""))
     more = ("\n\n" + p.offer if p.offer else "") + ("\n\n" + p.hint if p.hint else "")
     if p.free and doc.get("kind") in ("deck", "doc"):
         from . import free
@@ -1940,6 +1968,9 @@ def derive_agent(agent, hooks, sink, hide: tuple[str, ...] = (), max_tokens: int
         cfg.canvas_research_tools = tuple(t for t in agent.cfg.allowed_tools if t in RESEARCH_TOOLS)
     cfg.canvas_sink = sink  # read by the file tools (tools/files.py) and by the agent's file reminders
     cfg.canvas_kind = kind  # read by the task plan (plan.for_canvas): the canvas is the deliverable
+    # a page's code (created or edited): the model's coding sampling for the reasoning, the answer and its continuation
+    # (models.ModelSpec.sampling_for; {} for Bird S 4B: its requests unchanged)
+    cfg.sampling_task = "code" if kind == "code" else ""
     cfg.canvas_mode = mode  # create | patch | …: an edit never researches a new subject (agent._ground)
     # a redo (the user said the deliverable is about the wrong thing): the router's new subject, the rejected
     # version's sources set aside; nothing of that version is kept from the audit (canvas_keep stays unset)

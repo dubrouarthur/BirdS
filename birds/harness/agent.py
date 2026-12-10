@@ -2306,7 +2306,7 @@ class Agent:
             stream.state = "text"  # the middle of an answer: its leading space is text, never trimmed
         self._live = stream  # what was shown so far survives an endpoint timeout mid-stream (Run.partial)
         # the model's own sampling for this mode (birds/harness/models.py; {} for Bird S 4B: its client's, unchanged)
-        extra = {**sampling_of(self.llm, thinking and not lead),
+        extra = {**sampling_of(self.llm, thinking and not lead, getattr(self.cfg, "sampling_task", "") or ""),
                  **({"cache_salt": self.cfg.cache_salt} if self.cfg.cache_salt else {})}  # fmt: skip
         out = self.llm.generate(
             prompt,
@@ -3039,7 +3039,8 @@ class Agent:
                                 rinfo["cut"] = reason
                             if stream is not None and hooks.on_reset:
                                 self._reset("retry")
-                            closed = reflex.close_text(out.get("text") or "", reason, run.lang)
+                            closed = reflex.close_text(out.get("text") or "", reason, run.lang,
+                                                       code=getattr(cfg, "sampling_task", "") == "code")
                             # in the shape of the model's own template (Bird S 4B: unchanged)
                             closed = close_reasoning(self.tok, closed[: -len("\n</think>\n\n")])
                             head = render_prompt(self.tok, messages, offered, True)

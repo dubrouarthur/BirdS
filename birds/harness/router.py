@@ -1478,11 +1478,24 @@ def plan_turn(agent, req: str, history, *, attached: bool, lang: str, deadline: 
     except Exception:
         pass
     plan = Plan(d)
-    try:
-        agent._router_memo = (key, plan)
-    except Exception:  # an agent that takes no attribute: asked again
-        pass
+    if not transient_fallback(d):
+        # a fallback caused by a passing endpoint state (asleep, slow, down for a moment) is never kept for the turn:
+        # the next call of the same turn (the canvas, Albatros) asks the model again (code review 10/12/2026: a
+        # router that met a waking endpoint planned the whole turn by the rules, after the model was up)
+        try:
+            agent._router_memo = (key, plan)
+        except Exception:  # an agent that takes no attribute: asked again
+            pass
     return plan
+
+
+TRANSIENT_FALLBACKS = frozenset({"waking", "timeout", "endpoint_down", "server", "unreachable"})
+
+
+def transient_fallback(d) -> bool:
+    """The decision is the parsers' because the endpoint was momentarily unavailable (not a bad answer)."""
+    return getattr(d, "source", "") == "fallback" and (getattr(d, "meta", None) or {}).get("fallback") in \
+        TRANSIENT_FALLBACKS  # fmt: skip
 
 
 def available_names(cfg, agent=None) -> set[str]:

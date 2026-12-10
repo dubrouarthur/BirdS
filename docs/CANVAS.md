@@ -1099,3 +1099,76 @@ libellés lus par les lecteurs d'écran) vient du seul résultat du navigateur ;
 clairement « Page non vérifiée » et pourquoi. Le parcours du 4B ne change pas. Code : `birds/canvas/pagecheck.py`,
 `canvas_web.verify_page` ; tests : `tests/test_pagecheck.py`, `tests/test_runner_check.py`,
 `tests/js/pagecheck.test.mjs`.
+
+## 24. Le code au niveau d'un produit fini : un vrai cahier des charges pour Bird 35B (10/12/2026)
+
+**Constat** (propriétaire : « la partie code marche toujours très mal » ; mesure `scripts/code_eval.py`, 15 demandes
+fixes, et `scripts/code_session_eval.py`, sessions de plusieurs tours). Les causes sont dans le harnais, pas dans le
+modèle :
+
+- **la mesure ne mesurait pas ce que vivent les personnes** : le banc n'envoyait pas de Mode Réflexion, donc aucune
+  réflexion (15/15 cas), alors que l'application envoie « auto » (plancher Chouette pour le code du 35B) ;
+- **le choix du modèle était écrasé** : `pick_kit` remplaçait tout modèle de page choisi par le 35B par « none », et le
+  journal disait encore « model » ;
+- **une page libre partait sans cahier des charges** : ni thème sombre (2/15), ni contraste AA, ni typographie, ni rien
+  sur le cadre d'aperçu. D'où `prompt()` comme saisie du kanban, `ctx.fillStyle = var(--primary)`, un chrono qui comptait
+  des dixièmes pour des secondes et « © 2023 ». Le contexte libre disait aussi « jamais … API » à côté de l'API choisie :
+  un `fetch` nu, puis, au « Corriger », une météo inventée avec `Math.random` ;
+- **le code s'écrivait avec l'échantillonnage du chat** (presence_penalty 1,5, qui écarte chaque jeton déjà écrit :
+  identifiants, accolades, `ctx.`), et une réflexion coupée qui contenait déjà la page était réécrite de mémoire, à
+  moitié de sa longueur ;
+- **une création sans fichier n'était pas rattrapée** : un « ``` ``` » vide (1 cas sur 15) partait tel quel dans le chat ;
+- **un point de terminaison en réveil** faisait planifier tout le tour par les règles (le repli du routeur était gardé
+  pour le tour).
+
+**Ce qui change** (le modèle décide toujours ; ce sont des faits et une exigence qui lui sont donnés, jamais des règles
+appliquées par le harnais) :
+
+- **Cahier des charges d'une page libre** (`codekit._FREE_DESIGN`, `_FRAME_FACTS`, `FREE_REF`, FR et EN à parité) :
+  système de design en variables CSS avec `prefers-color-scheme`, contraste 4,5:1 dans les deux thèmes, police système
+  et échelle fluide, structure d'un site (en-tête, ouverture, sections, pied de page), application qui s'ouvre sur un
+  état utile, tableaux lisibles à 360 px ; et ce que fait le cadre d'aperçu : `alert` / `confirm` ne bloquent pas,
+  `prompt` ne demande rien, `var()` n'existe qu'en CSS (`getComputedStyle` en JS), le temps se mesure avec
+  `performance.now()`, l'année vient de `new Date()`, un canvas prend la taille de son conteneur × devicePixelRatio,
+  le glisser-déposer a une voie clavier. La réflexion commence par la liste des fonctions demandées.
+- **Une seule règle pour les données** (`_FREE_RULES`, `models.CODE_ENV`) : une API se lit dans try/catch, avec sa
+  réponse d'exemple embarquée et la note « Aperçu hors ligne : données d'exemple » ; jamais de donnée inventée présentée
+  comme réelle. Une modification ou un « Corriger avec Bird » garde l'entrée de l'API et les faits de l'aperçu
+  (`codekit.edit_context`).
+- **Réponse de qualité production** (`turn.CODE_FREE_SPEC`, même format de fichiers) : chaque fonction qui marche,
+  états vides et erreurs, clair et sombre, puis 2 ou 3 phrases d'explication. Bird S 4B garde `SPEC["code"]` octet pour
+  octet.
+- **Le choix du modèle est gardé** (`canvas_web.pick_kit`) : un modèle de page choisi par le 35B lui est proposé, jamais
+  imposé (`open` : une page qui écrit son propre design tourne sans kit.css) ; un repli des règles ne donne jamais de
+  modèle (« pas de kit par défaut »), noté `forced_free` dans le journal.
+- **Échantillonnage de code** (`models.BIRD_35B.sampling["code"]` : température 0,6, top_p 0,95, top_k 20,
+  presence_penalty 0 ; `Config.sampling_task`, posé par `turn.derive_agent` pour tout tour de code) : réflexion, réponse
+  après coupure et suite.
+- **Brouillon repris** (`reflexion.CLOSE_DRAFT`) : une réflexion coupée qui contenait déjà les fichiers est close sur
+  « mon brouillon ci-dessus est la base » ; le modèle écrit toujours les fichiers finaux dans sa réponse.
+- **Création sans fichier redemandée une fois** (`canvas_web.empty_answer_why`, `CODE_CREATE_RETRY_NOTE`) : lue dans la
+  structure de la réponse (bloc vide, appel d'outil, aucun bloc) ; après un second échec, « Je n'ai pas pu écrire la page
+  cette fois. » et une puce « Réessayer » ; une vraie raison écrite par le modèle reste sa réponse.
+- **Repli passager du routeur jamais gardé** (`router.transient_fallback`) : réveil, délai, serveur indisponible.
+- **Mesure honnête** : `code_eval.py` et `code_session_eval.py` envoient « auto » par défaut (`--reflexion off` rejoue
+  l'ancienne mesure), notent le niveau qui a tourné et sa réflexion, comptent à part un cas jamais servi (`infra`) et
+  refusent de comparer deux séries à des réglages différents (`--compare`). `code_check.cjs` ne compte plus un message
+  d'erreur affiché comme un changement, et lit l'affichage en lecture seule d'une calculatrice.
+
+**Mesure.** Avant (`/api/chat` sans Mode Réflexion, 15 cas) : design moyen 2,47 sur 5, sombre 2/15, contraste AA 5/15,
+pages créées 13/15 (un bloc vide, un réveil), fonctions 10/15. Avant à « auto » (6 cas) : design 2,5, sombre 0/6,
+contraste AA 3/6, fonctions 3/6, 3 831 jetons écrits en médiane.
+L'après, sur les mêmes cas à « auto », n'a pas pu tourner le 10/12/2026 : le point de terminaison de Bird 35B était en
+pause (les 8 cas lancés sont notés `infra: endpoint_down` par le banc, rien n'est compté comme qualité). À lancer dès
+qu'il répond :
+
+    BIRD_BASE_URL=… BIRD_MODEL=bird-35b BIRD_SERVED_MODEL=bird-35b BIRD_API_KEY=… BIRD_RATE_LIMIT=0 \
+      .venv/bin/python scripts/code_eval.py --frame http://127.0.0.1:9251/ --label after --compare <avant à auto>
+
+Coût connu : le message d'une création libre passe de 2 993 à 5 803 caractères (environ 750 jetons de plus, sur un
+contexte d'un million). Tests : `tests/test_code_turns.py`, `tests/test_code_eval.py`, `tests/js/code-check.test.mjs`.
+
+**Reste** (non fait, à décider ou à mesurer d'abord) : le relais de données du cadre (un `fetch` vers une API du
+catalogue servi par le garde d'egress de Bird : nouvelle sortie réseau, licence commerciale d'Open-Meteo à trancher) ;
+une relecture du code par le modèle, validée par schéma, avant de livrer ; l'attente du réveil avant les appels de
+décision (`wait_ready`) ; « auto » côté serveur pour un appel d'API sans Mode Réflexion.

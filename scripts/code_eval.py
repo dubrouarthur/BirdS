@@ -9,6 +9,11 @@ the real preview frame of a running Bird server (``--frame``: ``scripts/serve.py
 blocked, horizontal overflow at 390 / 768 / 1280 px. When a page has an error, the fix loop sends what « Corriger
 avec Bird » sends (the first error, the canvas document) once, and checks the new version the same way. Each chat
 turn counts as one generation of the budget (``--max-gens``). Nothing is judged by eye.
+
+``--reflexion`` is « auto » by default, what the app sends (static/app.js): the canvas then reasons at its floor
+(canvas_web.reasoning_floor: Chouette for Bird 35B's code). ``--reflexion off`` reproduces the first baseline (no
+field, no reasoning). Each row records the level that ran (``reflexion``) and a case the endpoint never answered
+(``infra``: asleep, down) is scored apart. ``--compare`` refuses two runs asked at different settings.
 """
 
 from __future__ import annotations
@@ -75,10 +80,48 @@ class Live:
         return self.c.post(self.url + path, headers=self.head, json=json)
 
 
-def chat(client, ask: str, canvas: dict | None = None) -> dict:
-    body = {"messages": [{"role": "user", "content": ask}], "lang": "fr"}
+REFLEXION = "auto"  # --reflexion: what the app sends (static/app.js: « auto » by default); « off »: the field is omitted
+LEVELS = ("auto", "colibri", "hirondelle", "faucon", "chouette", "albatros")
+INFRA = ("waking", "timeout", "endpoint_down", "server", "unreachable")  # the endpoint, not the code: scored apart
+
+
+def request_body(ask: str, canvas: dict | None = None, reflexion: str | None = None) -> dict:
+    """The body /api/chat gets: what the app sends (``reflexion`` « auto » by default; « off » or '' leaves the field
+    out, the older clients' and the first baseline's request: no reasoning at all)."""
+    level = REFLEXION if reflexion is None else reflexion
+    body: dict = {"messages": [{"role": "user", "content": ask}], "lang": "fr"}
+    if level and level != "off":
+        body["reflexion"] = level
     if canvas:
         body["canvas"] = canvas
+    return body
+
+
+def reflexion_of(events: list[dict]) -> dict | None:
+    """The Mode Réflexion level that really ran (the stream's « reflexion » event, the answer's reflexion field):
+    {"level", "auto", "think_chars", "budget_chars", "cut"}, None when no level was asked."""
+    first = next((e for e in events if e.get("type") == "reflexion"), None)
+    answer = next((e for e in events if e.get("type") == "answer"), {})
+    info = answer.get("reflexion") or {}
+    if first is None and not info:
+        return None
+    out = {"level": (first or {}).get("level") or info.get("level"), "auto": bool((first or info).get("auto"))}
+    for k in ("think_chars", "budget_chars", "cut"):
+        if k in info:
+            out[k] = info[k]
+    return out
+
+
+def infra_of(error: dict | None) -> str:
+    """An endpoint state (asleep, down, slow) that stopped the turn: '' for a turn the model answered."""
+    if not error:
+        return ""
+    code = str(error.get("code") or error.get("kind") or "")
+    return code if code in INFRA else ""
+
+
+def chat(client, ask: str, canvas: dict | None = None) -> dict:
+    body = request_body(ask, canvas)
     t0 = time.monotonic()
     r = client.post("/api/chat", json=body)
     events = [json.loads(f[6:]) for f in r.text.split("\n\n") if f.startswith("data: ")]
@@ -107,6 +150,7 @@ def chat(client, ask: str, canvas: dict | None = None) -> dict:
         "tokens": [usage.get("prompt_tokens"), usage.get("completion_tokens")],
         "steps": [s.get("tool") for s in events if s.get("type") == "step" and s.get("status") != "running"],
         "error": next((e for e in events if e.get("type") == "error"), None),
+        "reflexion": reflexion_of(events),
     }
 
 
@@ -142,7 +186,12 @@ def main() -> int:
     ap.add_argument("--shots", default="", help="a folder for the screenshots (360 / 1280 px, light / dark)")
     ap.add_argument("--live", default="", help="a deployed Bird (https://…): its /api/chat instead of a local app")
     ap.add_argument("--access", default=os.environ.get("BIRD_ACCESS", ""), help="access code of that server, if any")
+    ap.add_argument("--compare", default="", help="an earlier run's JSON: both summaries, refused when not comparable")
+    ap.add_argument("--reflexion", default="auto", choices=LEVELS + ("off",),
+                    help="Mode Réflexion sent with each turn: « auto » as the app (default); « off » omits the field")
     a = ap.parse_args()
+    global REFLEXION
+    REFLEXION = a.reflexion
     if not a.live and not os.environ.get("BIRD_BASE_URL"):
         print("set BIRD_BASE_URL (and BIRD_MODEL, BIRD_API_KEY), or --live https://…: this script calls the real model")
         return 2
@@ -161,7 +210,9 @@ def main() -> int:
             gens += 1
             got = chat(client, case["ask"])
             row = {"id": case["id"], "ask": case["ask"], "label": a.label, **{k: got[k] for k in got if k != "doc"},
-                   "canvas": bool(got["doc"]), "files": files_of(got["doc"])}  # fmt: skip
+                   "canvas": bool(got["doc"]), "files": files_of(got["doc"]), "asked": REFLEXION}  # fmt: skip
+            if infra_of(got["error"]):
+                row["infra"] = infra_of(got["error"])
             if got["doc"]:
                 row["code"] = got["doc"].get("code")
                 rep = check(a.frame, [{"id": case["id"], "doc": got["doc"], "probe": case.get("probe")}],
@@ -189,7 +240,8 @@ def main() -> int:
                               "blocked": c.get("blocked"), "responsive": c.get("responsive"),
                               "design": c.get("design"), "access": c.get("a11yScore"),
                               "contrast": c.get("contrast"), "features": (c.get("features") or {}).get("pass"),
-                              "kit": row.get("kit"),
+                              "kit": row.get("kit"), "level": (row.get("reflexion") or {}).get("level"),
+                              "think": (row.get("reflexion") or {}).get("think_chars"), "infra": row.get("infra"),
                               "fixed": (None if "fix" not in row else not ((row["fix"].get("check") or {}).get("errors")
                                                                           or not row["fix"]["canvas"])),
                               "s": row["seconds"]}, ensure_ascii=False))  # fmt: skip
@@ -198,11 +250,42 @@ def main() -> int:
     out.write_text(json.dumps(results, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"{gens} generations — details in {out}")
     print(json.dumps(summary(results), ensure_ascii=False))
+    if a.compare:
+        before = json.loads(Path(a.compare).read_text(encoding="utf-8"))
+        why = comparable(before, results)
+        if why:
+            print(f"not comparable with {a.compare}: {why}")
+            return 3
+        print(json.dumps({"before": summary(before), "after": summary(results)}, ensure_ascii=False))
     return 0
 
 
+def levels(rows: list[dict]) -> dict:
+    """How many cases ran at each Mode Réflexion level (« none » when no level was asked)."""
+    out: dict = {}
+    for r in rows:
+        k = (r.get("reflexion") or {}).get("level") or "none"
+        out[k] = out.get(k, 0) + 1
+    return dict(sorted(out.items()))
+
+
+def comparable(a: list[dict], b: list[dict]) -> str:
+    """'' when two runs can be compared (same cases asked at the same Mode Réflexion setting), else why not: a run
+    without reasoning is not a baseline for one at « auto » (code review 10/12/2026: the first baseline omitted the
+    field, so the 35B coded with no reasoning, a configuration no user of the app runs)."""
+    asked = lambda rows: {r.get("asked", "off" if not r.get("reflexion") else "?") for r in rows}  # noqa: E731
+    if asked(a) != asked(b):
+        return f"different Mode Réflexion asked: {sorted(asked(a))} vs {sorted(asked(b))}"
+    if levels(a) != levels(b) and {r["id"] for r in a} == {r["id"] for r in b}:
+        return f"different levels ran: {levels(a)} vs {levels(b)}"
+    return ""
+
+
 def summary(rows: list[dict]) -> dict:
-    """The table of docs/CANVAS.md: per criterion, how many of the requests pass (first version, before any fix)."""
+    """The table of docs/CANVAS.md: per criterion, how many of the requests pass (first version, before any fix).
+    A case the endpoint never answered (``infra``: asleep, down) is counted apart, never as a code failure."""
+    infra = [r["id"] for r in rows if r.get("infra")]
+    rows = [r for r in rows if not r.get("infra")]
     n = len(rows)
     ck = [r.get("check") or {} for r in rows]
 
@@ -221,6 +304,9 @@ def summary(rows: list[dict]) -> dict:
         "design_mean": round(sum(c.get("design") or 0 for c in ck) / max(1, n), 2),
         "features": count(lambda r, c: (c.get("features") or {}).get("pass")),
         "seconds_p50": sorted(r.get("seconds") or 0 for r in rows)[n // 2] if n else None,
+        "completion_tokens_p50": sorted((r.get("tokens") or [0, 0])[1] or 0 for r in rows)[n // 2] if n else None,
+        "levels": levels(rows),
+        "infra": infra,
     }
 
 
