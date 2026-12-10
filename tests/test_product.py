@@ -464,22 +464,22 @@ def test_token_estimate_rules():
     opts = meter.energy_options(Config(workspace=".", **harness_config(Settings())))
     u = [{"prompt_tokens": 1500, "completion_tokens": 500, "busy_seconds": 20.0}]
     est = meter.report(u, **base, **opts)
-    # 500 x 0.1 / 1000 + 1500 x 0.006 / 1000, whatever the stream's wall time
-    assert (est["energy_wh"], est["energy_kind"], est["energy_method"]) == (0.059, "estimated", "tokens")
+    # 500 x 0.091 / 1000 + 1500 x 0.0055 / 1000, whatever the stream's wall time
+    assert (est["energy_wh"], est["energy_kind"], est["energy_method"]) == (0.05375, "estimated", "tokens")
     old = meter.report(u, **base, **dict(opts, energy_method="power_time"))
     assert old["energy_wh"] == 0.4 and old["energy_wh"] / est["energy_wh"] > 5  # the former figure: far too high under batching
     b = est["energy_basis"]
-    assert (b["low_wh"], b["high_wh"]) == (0.024, 0.71145) and b["boundary"] == "serving"
+    assert (b["low_wh"], b["high_wh"]) == (0.02335, 0.67555) and b["boundary"] == "serving"
     # prefix-cached prompt tokens skip prefill: not counted
     cached = meter.report([dict(u[0], cached_tokens=1000)], **base, **opts)
     assert (
-        cached["energy_wh"] == 0.053 and cached["cached_tokens"] == 1000 and "prefix cache" in cached["energy_source"]
+        cached["energy_wh"] == 0.04825 and cached["cached_tokens"] == 1000 and "prefix cache" in cached["energy_source"]
     )
     # a cached count larger than the prompt is clamped
-    assert meter.report([dict(u[0], cached_tokens=10**6)], **base, **opts)["energy_wh"] == 0.05
+    assert meter.report([dict(u[0], cached_tokens=10**6)], **base, **opts)["energy_wh"] == 0.0455
     # Mode Agent: the calls' tokens add up, the GPU-time union is irrelevant here
     two = meter.report(u + u, **base, **opts, busy_seconds_override=5.0)
-    assert two["energy_wh"] == 0.118
+    assert two["energy_wh"] == 0.1075
     # a tiny answer still gets a figure (never rounded to 0)
     assert meter.report([{"prompt_tokens": 3, "completion_tokens": 1}], **base, **opts)["energy_wh"] > 0
     # measured, then an explicit calibration, keep priority
@@ -492,12 +492,12 @@ def test_token_estimate_rules():
 
 def test_settings_token_estimate_env():
     s = Settings.from_env({})
-    assert (s.energy_method, s.wh_per_1k_out, s.wh_per_1k_in) == ("tokens", 0.1, 0.006)
+    assert (s.energy_method, s.wh_per_1k_out, s.wh_per_1k_in) == ("tokens", 0.091, 0.0055)
     s = Settings.from_env(
         {"BIRD_WH_PER_1K_OUT": "0.2", "BIRD_WH_PER_1K_IN": "0.01", "BIRD_ENERGY_METHOD": "Power_Time"}
     )
     assert (s.energy_method, s.wh_per_1k_out, s.wh_per_1k_in) == ("power_time", 0.2, 0.01)
-    assert s.energy_config["wh_per_1k_out_range"] == (0.072, 2.76)  # the range follows the configured value
+    assert s.energy_config["wh_per_1k_out_range"] == (0.076923, 2.879121)  # the range follows the configured value
     assert Settings.from_env({"BIRD_ENERGY_METHOD": "bogus"}).energy_method == "tokens"
 
 
@@ -686,7 +686,7 @@ def test_health_lists_tools_with_reasons():
     assert rows["web_search"]["state"] == "on" and rows["web_search"]["fr"] == "Recherche : Wikipédia"
     assert rows["run_python"]["state"] == "off" and rows["read_file"]["state"] == "attach"
     assert h["images"] is True and h["energy"]["gpu_watts"] == 72.0 and h["compare"]["reference"]["wh"] == 0.24
-    assert h["energy"]["method"] == "tokens" and h["energy"]["tokens"]["wh_per_1k_out"] == 0.1
+    assert h["energy"]["method"] == "tokens" and h["energy"]["tokens"]["wh_per_1k_out"] == 0.091
     assert all(x["url"].startswith("https://") for x in h["energy"]["tokens"]["sources"])
 
 
@@ -760,7 +760,7 @@ def test_image_reading_tokens_count_in_the_token_estimate(ask):
         usage = [e for e in _sse(c.post("/api/chat", json=body)) if e["type"] == "usage"][0]
     tin, tout = usage["prompt_tokens"], usage["completion_tokens"]
     assert usage["energy_method"] == "tokens" and usage["energy_basis"]["input_tokens"] == tin
-    assert usage["energy_wh"] == pytest.approx(tin * 0.006 / 1000 + tout * 0.1 / 1000, abs=1e-6)
+    assert usage["energy_wh"] == pytest.approx(tin * 0.0055 / 1000 + tout * 0.091 / 1000, abs=1e-6)
 
 
 def test_attachment_requests_get_no_web_tools_unless_asked(tmp_path):

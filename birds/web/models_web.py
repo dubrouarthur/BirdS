@@ -232,11 +232,7 @@ def build_extra(s, harness_config, fetch_client) -> dict:
         llm = answer_cache.wrap(llm, s)
         cfg = {**harness_config(s), **m.config()}
         # the Consommation panel: this model's own figures, or none (« estimation à venir »), never the 4B's
-        energy = m.energy or {}
-        cfg.update(wh_per_1k_out=energy.get("wh_per_1k_out"), wh_per_1k_in=energy.get("wh_per_1k_in"),
-                   wh_per_1k_out_range=energy.get("wh_per_1k_out_range"),
-                   wh_per_1k_in_range=energy.get("wh_per_1k_in_range"),
-                   gpu_watts=None, wh_per_1k_tokens=None, calibration_source=None, measure_gpu=False)  # fmt: skip
+        cfg.update(models.energy_config(m), measure_gpu=False)
         b = HarnessBackend(llm, models.tokenizer_for(TemplateTokenizer(), m, own=models.template_of(m)), kind="completions", model=epnt.model,
                            config=cfg, http=fetch_client(s), history_tokens=m.history_tokens,
                            msg_cap_tokens=m.history_msg_tokens, cache_isolation=s.cache_isolation)  # fmt: skip

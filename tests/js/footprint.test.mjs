@@ -67,6 +67,36 @@ test("an answer's figures: range from the token estimate, water, graphics-card t
   assert.equal(F.gpuSeconds({ seconds: 3 }), 3);
 });
 
+test("a model measured on its server: the card's share of time, never the stream's (network included)", () => {
+  // Bird 35B: GPU seconds per token measured server-side (docs/measures/energy-35b-2026-12-10.md)
+  const big = usage({ busy_seconds: 9, energy_basis: { gpu_seconds: 1.54, model: "bird-35b" } });
+  assert.equal(F.gpuSeconds(big), 1.54);
+  // no measured share (Bird S 4B): the generation streams, as before
+  assert.equal(F.gpuSeconds(usage({ energy_basis: { gpu_seconds: null } })), 4.2);
+  assert.equal(F.sumUsages([big, usage()]).gpuS, 1.54 + 4.2);
+});
+
+test("a measurement's date, French and English", () => {
+  assert.equal(F.fmtDay("2026-12-10", "fr"), "10/12/2026");
+  assert.equal(F.fmtDay("2026-12-10", "en"), "10 Dec 2026");
+  assert.equal(F.fmtDay("", "en"), "");
+  assert.equal(F.fmtDay("bientôt", "fr"), "bientôt");
+});
+
+test("the per-model and measured strings exist in French and English with the same placeholders", () => {
+  const holes = (s) => [...String(s).matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join(",");
+  for (const k of ["fp.models.range", "fp.models.measured", "why.energy.tokens.measured"]) {
+    assert.ok(STRINGS.fr[k] && STRINGS.en[k], k);
+    assert.equal(holes(STRINGS.fr[k]), holes(STRINGS.en[k]), k);
+  }
+  const m = "footprint.method.tokens.measured";
+  assert.equal(holes(FOOTPRINT_STRINGS.fr[m]), holes(FOOTPRINT_STRINGS.en[m]));
+  // the measured explanation says the network is excluded, and argues with no card count
+  assert.match(STRINGS.fr["why.energy.tokens.measured"], /sans la latence réseau/);
+  assert.match(STRINGS.en["why.energy.tokens.measured"], /network latency and waiting excluded/);
+  assert.doesNotMatch(STRINGS.fr["fp.models.measured"] + STRINGS.en["fp.models.measured"], /\d+\s*(cartes|cards|GPUs)/);
+});
+
 test("equivalents are exact quotients of the source factors", () => {
   const grid = F.pickGrid("world");
   const wh = 2;

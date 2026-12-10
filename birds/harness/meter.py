@@ -99,7 +99,7 @@ def energy_options(cfg) -> dict:
     """The energy arguments of ``report`` taken from a harness Config (or anything with the same attributes)."""
     keys = ("wh_per_1k_tokens", "calibration_source", "energy_method", "wh_per_1k_out", "wh_per_1k_in",
             "wh_per_1k_out_range", "wh_per_1k_in_range", "cached_input_share", "serving_overhead",
-            "gpu_watts", "gpu_label", "pue")  # fmt: skip
+            "gpu_watts", "gpu_label", "pue", "energy_model", "gpu_s_per_1k_out", "gpu_s_per_1k_in")  # fmt: skip
     opts = {k: getattr(cfg, k, None) for k in keys}
     opts["energy_method"] = opts["energy_method"] or "tokens"
     opts["cached_input_share"] = opts["cached_input_share"] or 0.0
@@ -127,6 +127,9 @@ def report(
     gpu_label: str | None = None,
     pue: float = 1.0,
     busy_seconds_override: float | None = None,
+    energy_model: str | None = None,
+    gpu_s_per_1k_out: float | None = None,
+    gpu_s_per_1k_in: float | None = None,
 ) -> dict:
     """Resource report for the UI. ``energy_wh`` is None unless it was measured, calibrated or estimated.
 
@@ -191,6 +194,8 @@ def report(
                 cached_share=cached_input_share,
                 serving_overhead=serving_overhead,
                 exact=exact,
+                model=energy_model,
+                gpu_s_per_1k=(gpu_s_per_1k_out, gpu_s_per_1k_in) if gpu_s_per_1k_out else None,
             )  # fmt: skip
         )
     return out
@@ -212,6 +217,8 @@ def estimate_tokens(
     cached_share: float = 0.0,
     serving_overhead: float | None = None,
     exact: bool = True,
+    model: str | None = None,
+    gpu_s_per_1k: tuple | None = None,
 ) -> dict:
     """Energy from token counts. Output tokens (decode) cost far more than input tokens (prefill), and prompt tokens
     served from the prefix cache skip prefill (each counts ``cached_share`` of an input token). The per-token values
@@ -232,7 +239,13 @@ def estimate_tokens(
         "high_wh": None,
         "serving_overhead": serving_overhead,
         "boundary": "serving" if serving_overhead else "unspecified",
+        "model": model,  # whose figures (birds/harness/models.py key): the page shows that model's sources
+        # this turn's share of the card's busy time, from the GPU seconds per token measured on the model's server
+        # (network, queue and tools excluded); None when the model has no such measurement
+        "gpu_seconds": None,
     }
+    if gpu_s_per_1k and gpu_s_per_1k[0]:
+        basis["gpu_seconds"] = round(_wh(billed_in, tout, gpu_s_per_1k[1] or 0.0, gpu_s_per_1k[0]), 3)
     if in_range and out_range:
         basis["low_wh"] = round(_wh(billed_in, tout, in_range[0], out_range[0]), 6)
         basis["high_wh"] = round(_wh(billed_in, tout, in_range[1], out_range[1]), 6)
@@ -243,9 +256,10 @@ def estimate_tokens(
         cache_note = f"; {cached} prompt tokens from the prefix cache at {share:g} x"
     else:
         cache_note = ""
+    whose = f"{model} figures" if model else "published vLLM measurements"
     source = (
         f"estimated from tokens: {tout} output x {wh_per_1k_out:g} Wh/1k + {round(billed_in)} input x "
-        f"{wh_per_1k_in:g} Wh/1k{cache_note} (published vLLM measurements, {scope})"
+        f"{wh_per_1k_in:g} Wh/1k{cache_note} ({whose}, {scope})"
         + ("" if exact else "; token counts themselves estimated (characters / 4)")
     )
     return {
@@ -271,6 +285,7 @@ def estimate_power_time(watts: float, busy_seconds: float, *, pue: float = 1.0, 
         "energy_wh": round(wh, 4),
         "energy_kind": "estimated",
         "energy_method": "power_time",
-        "energy_source": f"upper bound: {gpu} x {busy_seconds:.1f} s of generation ({scope})",
+        "energy_source": f"upper bound: {gpu} x {busy_seconds:.1f} s of generation, network and queue included "
+        f"({scope})",
         "energy_basis": {"watts": float(watts), "busy_seconds": round(float(busy_seconds), 3), "pue": pue, "gpu": gpu},
     }

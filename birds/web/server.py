@@ -656,6 +656,7 @@ def build_server_backend(s: Settings) -> Backend | None:
         client.model_spec, client.route = m, m.route
         tok = tok or models.tokenizer_for(TemplateTokenizer(), m, own=models.template_of(m))
         config, history = {**config, **m.config()}, (m.history_tokens, m.history_msg_tokens)
+        config.update(models.energy_config(m))  # its own figures, never the 4B's (a nvidia-smi measure still wins)
     # the memo of repeated questions wraps the hosted model's one client (BIRD_ANSWER_CACHE: shadow | on)
     llm = answer_cache.wrap(client, s)
     backend = HarnessBackend(

@@ -3876,6 +3876,8 @@ details[open] > summary > .chev {
   font-weight: 500;
   color: var(--ink);
 }
+.fp-model-range,
+.fp-model-measured,
 .fp-model-sources {
   font-size: 0.8rem;
   color: var(--muted);

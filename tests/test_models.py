@@ -60,7 +60,7 @@ def test_4b_budgets_and_endpoint_are_the_settings_defaults():
     assert m.template_kwargs(False) == {"enable_thinking": False}
     tok = _Tok()
     assert models.tokenizer_for(tok, m) is tok  # byte-identical prompts for the 4B
-    assert models.spec("bird-s-4b").energy["wh_per_1k_out"] == 0.10
+    assert models.spec("bird-s-4b").energy["wh_per_1k_out"] == 0.091
 
 
 def test_35b_profile():
@@ -78,7 +78,8 @@ def test_35b_profile():
     assert cfg["router"] == "model" and cfg["parser_nets"] is False and cfg["route_tools"] is False
     assert cfg["max_steps"] > 10 and cfg["max_result_chars"] > 6000 and cfg["runner_out_chars"] > 4000
     Config(workspace=".", **cfg)  # every switch is a real Config field
-    assert m.energy is None and models.energy_public(m)["status"] == "pending"
+    e = models.energy_public(m)  # its own measured figures (birds/web/settings.py ENERGY_35B), never the 4B's
+    assert e["status"] == "estimated" and e["wh_per_1k_out"] == 0.28 and e["measured"] == "2026-12-10"
 
 
 def test_unknown_key_is_the_default():
@@ -354,7 +355,8 @@ def test_build_extra_from_settings_uses_the_profile_and_no_4b_energy():
     b = extra["bird-35b"]
     assert b.model_key == "bird-35b" and b.history_tokens == models.BIRD_35B.history_tokens
     assert b.config["max_steps"] == models.LOOSE.max_steps and b.config["router"] == "model"
-    assert b.config["wh_per_1k_out"] is None and b.config["gpu_watts"] is None  # « estimation à venir »
+    assert b.config["wh_per_1k_out"] == 0.28 and b.config["gpu_watts"] is None  # its own figures, never the 4B's
+    assert b.config["energy_model"] == "bird-35b" and b.config["serving_overhead"] == 1.64
     assert getattr(b.llm, "model_spec", None) is models.BIRD_35B
     assert isinstance(b.tok, models.ModelTemplate)
 

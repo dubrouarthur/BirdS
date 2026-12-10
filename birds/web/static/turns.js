@@ -34,6 +34,7 @@ import { CONFIG_ERRORS, continuable, errorText, isCut } from "./errors.js";
 import * as lazy from "./lazy.js"; // canvas, widgets, charts, editor: loaded on first need (SYS-03)
 import { renderAgents, renderChecks } from "./agents.js";
 import { footprintAnswer } from "./footprint.js";
+import { fmtDay } from "./footprint-data.js";
 import { renderPlan } from "./plan.js"; // task plan checklist (w1-harness)
 import { enhanceAnswer } from "./modules.js";
 import { markFigures, renderFigures, wireFigures } from "./figures.js"; // « Zéro chiffre inventé »
@@ -1254,6 +1255,16 @@ export function meterRows(usage) {
   ];
 }
 
+/** The sources of the figures a turn was priced with: those of the model named in its basis (a Bird 35B turn shows
+ * Bird 35B's, never Bird S 4B's); the deployment's own figures only for a turn that names no model. */
+export function energySources(model) {
+  if (model) {
+    const m = (state.health?.models || []).find((x) => x && x.id === model);
+    return Array.isArray(m?.energy?.sources) ? m.energy.sources : [];
+  }
+  return state.health?.energy?.tokens?.sources || [];
+}
+
 /** The explanation of the energy row: [i18n key, vars, links]. */
 function energyWhy(usage) {
   const b = usage.energy_basis || {};
@@ -1270,9 +1281,14 @@ function energyWhy(usage) {
     const scope = b.serving_overhead
       ? t("why.energy.tokens.scope", { k: fmtSig(b.serving_overhead) })
       : "";
+    // a model whose GPU time per token was measured on its own server says so (its date, its name)
+    const own = b.model ? (state.health?.models || []).find((x) => x && x.id === b.model) : null;
+    const measured = own?.energy?.measured;
     return [
-      "why.energy.tokens",
+      measured ? "why.energy.tokens.measured" : "why.energy.tokens",
       {
+        model: String(own?.label || ""),
+        date: measured ? fmtDay(measured, state.prefs.lang) : "",
         out: fmtInt(b.output_tokens ?? usage.completion_tokens),
         in: fmtInt((b.input_tokens ?? usage.prompt_tokens) - (b.cached_tokens || 0)),
         whout: fmtSig(b.wh_per_1k_out ?? 0),
@@ -1281,7 +1297,7 @@ function energyWhy(usage) {
         scope,
         range,
       },
-      (state.health?.energy?.tokens?.sources || []).filter((s) => safeUrl(s.url)),
+      energySources(b.model).filter((s) => safeUrl(s.url)),
     ];
   }
   return [`why.energy.${usage.energy_kind}`, { source: usage.energy_source || "?" }];
