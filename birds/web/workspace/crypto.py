@@ -27,7 +27,8 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 VERSION = b"\x01"
-KINDS = ("conv", "meta", "prefs", "mem", "share", "share_meta", "project")  # share*: birds/web/share.py (docs/SHARE.md)
+KINDS = ("conv", "meta", "prefs", "mem", "share", "share_meta", "project", "code")
+# share*: birds/web/share.py (docs/SHARE.md); code: a code project's repository (birds/web/codegit_store.py)
 _KEY_ID = re.compile(r"^[a-z0-9]{1,8}$")
 MAX_PLAIN = 16_000_000  # a decompressed record is never larger than this (a zlib bomb stops here)
 
@@ -108,6 +109,31 @@ def open_(ring: Keyring, key_id: str, blob: bytes, *, uid: str, kind: str, rid: 
         if z.unconsumed_tail:
             raise SealError("too large")
         return json.loads(raw.decode("utf-8"))
+    except SealError:
+        raise
+    except (InvalidTag, ValueError, zlib.error):
+        raise SealError("cannot open this record") from None
+
+
+def seal_bytes(ring: Keyring, data: bytes, *, uid: str, kind: str, rid: str) -> tuple[str, bytes]:
+    """``seal`` for raw bytes (a code project's archive): zlib level 1, then the same box and associated data."""
+    nonce = secrets.token_bytes(12)
+    box = AESGCM(ring.key(ring.active_id)).encrypt(nonce, zlib.compress(bytes(data), 1), _aad(uid, kind, rid))
+    return ring.active_id, VERSION + nonce + box
+
+
+def open_bytes(ring: Keyring, key_id: str, blob: bytes, *, uid: str, kind: str, rid: str,
+               limit: int = MAX_PLAIN) -> bytes:  # fmt: skip
+    """The bytes sealed by ``seal_bytes`` with the same owner, kind and id (at most ``limit`` once inflated)."""
+    if not isinstance(blob, (bytes, bytearray)) or len(blob) < 1 + 12 + 16 or blob[:1] != VERSION:
+        raise SealError("not a sealed record")
+    try:
+        plain = AESGCM(ring.key(key_id)).decrypt(bytes(blob[1:13]), bytes(blob[13:]), _aad(uid, kind, rid))
+        z = zlib.decompressobj()
+        raw = z.decompress(plain, limit)
+        if z.unconsumed_tail:
+            raise SealError("too large")
+        return raw
     except SealError:
         raise
     except (InvalidTag, ValueError, zlib.error):

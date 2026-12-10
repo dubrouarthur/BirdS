@@ -77,6 +77,7 @@ navigateur (canvas.js ─ onglet Projet ─ canvas-git.js / canvas-git-data.js /
    │  POST /api/code/github/{connect,repos,prepare,publish}  · GET /api/code/github/{config,oauth/start,oauth/callback}
    ▼
 codegit_web.py (Store : un dossier par projet, nommé HMAC(secret, jeton) ; verrou par projet ; TTL)
+   ├─ codegit_store.py          RemoteStore : les projets dans Supabase (serverless), cache local par version
    ├─ birds/canvas/gitrepo.py   git en Python pur : objets zlib, arbres, commits, refs (compare-and-swap),
    │                            packs v2 (lecture avec deltas, écriture), bundles v2, zip
    ├─ birds/canvas/gitremote.py clone « smart HTTP » (v0/v1, profondeur 1) par le garde d'egress
@@ -89,8 +90,52 @@ codegit_web.py (Store : un dossier par projet, nommé HMAC(secret, jeton) ; verr
   aucun code du projet exécuté sur le serveur web : seulement sur Bird Runner, avec ses limites, après confirmation.
 - **Capacité** : un projet = un jeton `cp_` + 32 hex, connu du seul navigateur qui l'a créé ; le dossier porte un
   HMAC du jeton (un jeton deviné ou forgé → 404).
+- **Propriétaire** : un projet créé par une personne connectée (`user:<id>`) n'ouvre que pour elle, même avec le
+  jeton (autre compte ou visiteur → 404, et le tour de chat ne reçoit pas ses outils : `vet_canvas`). Le projet d'un
+  visiteur reste ouvert par sa seule capacité, comme avant ; son propriétaire `anon:<16 hex>` (HMAC du réseau,
+  /64 en IPv6) ne sert qu'aux quotas. Même règle sur disque et dans Supabase.
 - **Pas d'état serveur caché** : le canevas garde ses versions (localStorage) ; le dépôt est la mémoire git. Si le
   dépôt a disparu (stockage temporaire), l'onglet propose « Recréer à partir du canevas » ou de réimporter un bundle.
+
+## Stockage : disque ou Supabase
+
+Deux magasins, même contrat (`Store` de `codegit_web.py`) :
+
+| | Disque (`Store`) | Supabase (`RemoteStore`, `codegit_store.py`) |
+|---|---|---|
+| Pour | Bird local, VPS, volume monté | Vercel (serverless : pas de disque durable, plusieurs instances) |
+| Où | `BIRD_CODE_DIR`, sinon un dossier temporaire | table `bird.code_projects` + bucket privé `code-projects` |
+| Chiffrement | celui du disque | AES-256-GCM, `BIRD_DATA_KEY` (comme docs/SYNC.md), associé à propriétaire + id + version |
+| Quotas | aucun | projets et octets par propriétaire, octets par projet |
+
+**Choix** (`codegit_store.kind_from`) : `BIRD_CODE_STORE=supabase` ou `disk` ; sans lui (`auto`), Supabase **sur
+Vercel** quand `BIRD_SUPABASE_URL`, `BIRD_SUPABASE_SECRET_KEY` et `BIRD_DATA_KEY` sont là et que `BIRD_CODE_DIR`
+n'est pas donné ; sinon le disque. Sans `BIRD_DATA_KEY`, jamais Supabase (pas d'archive en clair) : un journal
+d'erreur le dit et les projets restent dans le dossier temporaire.
+
+**Comment** (migration `deploy/supabase/migrations/0015_code_projects.sql`, à appliquer par le propriétaire) :
+
+- une ligne par projet : id = HMAC du jeton (jamais le jeton), propriétaire, **version** (+1 à chaque écriture), tête,
+  taille, chemin de l'archive, dates ; RLS active sans politique, une seule fonction `public.bird_code(op, args)`
+  (security definer, `service_role` seulement) : `get`, `create`, `commit`, `delete`, `expired`, `usage` ;
+- le dépôt : un tar du dépôt nu, scellé, dans le bucket **privé** `code-projects` (50 Mo au plus), sous un chemin
+  **neuf** à chaque version (`<id>/<version>-<aléa>.bin`) ; une politique **restrictive** tient `anon` et
+  `authenticated` hors du bucket même si une politique large est ajoutée un jour ;
+- **hydratation** : chaque instance télécharge un projet dans son dossier temporaire au premier usage et le garde tant
+  que la version de la ligne n'a pas bougé (un petit appel RPC par requête le vérifie ; une nouvelle version est
+  retéléchargée une fois) ;
+- **écriture** (`Store.lock`) : nouvelle archive envoyée, puis compare-and-swap de la ligne sur la version. Perdu
+  (une autre instance a écrit) : la version plus récente est téléchargée, les objets de cette écriture y sont copiés,
+  ses commits **rejoués** par-dessus (même message, auteur, date ; ses fichiers modifiés par-dessus ceux de l'autre,
+  dont la version reste dans l'historique), ses réglages fusionnés (`sources` réunies), puis nouvel envoi (6 essais).
+  **Aucun commit n'est perdu** ; une chaîne non rejouable est gardée sur une branche `bird-recovered-<sha7>`.
+  L'ancienne archive est supprimée une fois la nouvelle version en place ; une écriture qui échoue n'envoie rien ;
+- **durée** : `BIRD_CODE_TTL_DAYS` (30) sans usage → ligne et archive supprimées (au plus une fois par heure, à la
+  création d'un projet) ; compte supprimé → `user_id` passe à null : projet refusé aussitôt, puis balayé ; création
+  jamais écrite → balayée après un jour ;
+- **quotas** : `BIRD_CODE_MAX_PROJECTS` (50 projets), `BIRD_CODE_QUOTA_MB` (200 Mo d'archives), `BIRD_CODE_PROJECT_MB`
+  (45 Mo par archive) par propriétaire, vérifiés dans la base (`413 quota` / `too_large`, message FR/EN) ; Supabase
+  injoignable → `503 store_error` « réessayez dans un instant ».
 
 ## Sécurité
 
@@ -113,9 +158,11 @@ codegit_web.py (Store : un dossier par projet, nommé HMAC(secret, jeton) ; verr
 
 ## Réglages à faire par le propriétaire
 
-1. **Stockage persistant** : `BIRD_CODE_DIR=/chemin/persistant` (Bird local, VPS, volume monté). Sans lui, un dossier
-   temporaire (l'onglet le dit) — sur un hébergement serverless, les dépôts ne survivent pas aux redémarrages.
-   `BIRD_CODE_TTL_DAYS` (30 par défaut) : un projet non touché est supprimé.
+1. **Stockage persistant** : `BIRD_CODE_DIR=/chemin/persistant` (Bird local, VPS, volume monté). Sur Vercel :
+   appliquer `0015_code_projects.sql`, puis `BIRD_CODE_STORE=supabase` (ou rien : automatique sur Vercel) avec
+   `BIRD_SUPABASE_URL`, `BIRD_SUPABASE_SECRET_KEY` et `BIRD_DATA_KEY` déjà posés pour la synchronisation. Sans l'un
+   ni l'autre, un dossier temporaire (l'onglet le dit). `BIRD_CODE_TTL_DAYS` (30 par défaut) : un projet non touché
+   est supprimé ; quotas `BIRD_CODE_MAX_PROJECTS`, `BIRD_CODE_QUOTA_MB`, `BIRD_CODE_PROJECT_MB`.
 2. **OAuth GitHub (facultatif, recommandé)** : créer une *GitHub OAuth App* (Settings → Developer settings → OAuth
    Apps), URL de rappel `https://<domaine>/api/code/github/oauth/callback`, puis `BIRD_GITHUB_CLIENT_ID`,
    `BIRD_GITHUB_CLIENT_SECRET` et `BIRD_PUBLIC_URL=https://<domaine>`. Portée demandée : `repo read:user`. Sans OAuth,
@@ -131,7 +178,10 @@ codegit_web.py (Store : un dossier par projet, nommé HMAC(secret, jeton) ; verr
 - Publication : `push_files` du MCP GitHub ne porte que du texte ; les **binaires** sont signalés et non publiés, les
   **suppressions** ne sont pas propagées (dit sur la carte).
 - Retirer un fichier dans le canevas ne le supprime pas du dépôt (le canevas n'ouvre qu'une partie d'un gros projet).
-- Stockage objet (Supabase / S3) pour le serverless ; fusion de branches ; résolution de conflits dans l'interface.
+- Fusion de branches ; résolution de conflits dans l'interface (un rejeu concurrent garde les deux commits, le
+  second par-dessus) ; archive entière renvoyée à chaque écriture (simple et robuste ; envoi incrémental des seuls
+  objets nouveaux si les projets grossissent) ; la réponse d'un commit rejoué montre l'état d'avant le rejeu, le
+  rechargement suivant montre le bon.
 - **Entraînement et évaluation** : exemples d'appels `project_*` et cas d'évaluation (lire avant d'éditer, patch
   exact, message valide, demander avant `project_run`) à ajouter au jeu fixe ; messages de commit du modèle à mesurer
   en live (taux d'acceptation par `commitmsg.check` vs repli) — non mesuré ici (serveur de démonstration sans modèle).
@@ -145,6 +195,10 @@ codegit_web.py (Store : un dossier par projet, nommé HMAC(secret, jeton) ; verr
 - `tests/test_gitrepo.py` (11) : git lit ce que Bird écrit (`git fsck --strict`, `log`, `bundle verify`, clone du
   bundle), Bird lit les packs de git (deltas), bombes refusées, clone contre `git upload-pack` réel, URL interdites.
 - `tests/test_codegit_web.py` (16) : API complète avec faux modèle et faux serveur MCP GitHub (aucun compte réel).
+- `tests/test_codegit_store.py` (15) : faux Supabase (RPC + bucket, sans réseau), deux instances : hydratation, cache
+  par version, commits concurrents (les deux gardés, même fichier, branche, course au compare-and-swap), écriture
+  ratée, chiffrement et liaison id/version, quotas, TTL, compte supprimé, Supabase injoignable, règle du
+  propriétaire (HTTP, disque aussi), choix du magasin, migration.
 - `tests/test_mcp_github.py` (4), `tests/js/canvas-git.test.mjs` (8), `tests/js/mcp-github.test.mjs` (3).
 - `tests/e2e/canvas_code_git.spec.js` : créer, committer depuis le chat, diff, restaurer, export .zip réimporté,
   publication jusqu'à la carte et aux liens (réponses GitHub simulées dans la page) ; clair / sombre, 1280 / 360 px ;
@@ -165,7 +219,12 @@ and `project_run` on the isolated Bird Runner after confirmation). **Publish to 
 person's own GitHub connection (OAuth app or fine-grained token, sealed server-side, never sent to the browser or the
 model) via GitHub's MCP server: new repo, branch, pull request, after a signed confirmation card that lists files and
 flags secrets and executables (explicit acknowledgement required). GitHub MCP results show as readable cards with
-github.com links and the source; GitHub errors are explained. Owner setup: `BIRD_CODE_DIR` (persistent storage),
+github.com links and the source; GitHub errors are explained. **Storage**: on disk (`BIRD_CODE_DIR`, Bird local /
+VPS) or, on Vercel, in Bird's Supabase (`BIRD_CODE_STORE=supabase`, automatic on Vercel when Supabase and
+`BIRD_DATA_KEY` are set; migration `0015_code_projects.sql`): one row per project with a version for compare-and-swap,
+the repository as a sealed tar in the private `code-projects` bucket, a per-instance cache by version, concurrent
+writes replayed on top of each other (no commit lost), per-owner quotas, TTL, and projects of a signed-in person
+refused to anyone else. Owner setup: `BIRD_CODE_DIR` (persistent storage) or the Supabase store,
 optional `BIRD_GITHUB_CLIENT_ID` / `BIRD_GITHUB_CLIENT_SECRET` / `BIRD_PUBLIC_URL`, egress for
 `api.githubcopilot.com` and Git hosts, Bird Runner for `project_run`. Not yet: private-repo import, binary push and
-deletions on push, object storage for serverless, training examples and live measurement of commit messages.
+deletions on push, training examples and live measurement of commit messages.
