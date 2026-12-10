@@ -4,7 +4,7 @@
 // reuses the Mode Réflexion menu's look (reflexion.css .rf-menu / .rf-opt). Logic: model-picker-data.js.
 import { activeMode, announce, h, icon, savePrefs, state, t } from "./core.js";
 import { STRINGS } from "./i18n.js";
-import { DEFAULT_MODEL, effectiveModel, labelOf, pickerRows, pickerShown } from "./model-picker-data.js";
+import { autoPicked, DEFAULT_MODEL, effectiveModel, labelOf, pickerRows, pickerShown } from "./model-picker-data.js";
 
 const MODEL_STRINGS = {
   fr: {
@@ -13,6 +13,10 @@ const MODEL_STRINGS = {
     "md.changed": "{name} répondra à vos prochains messages",
     "md.unavailable": "{name} : {why}",
     "md.answered": "Répondu par {name}",
+    "md.auto": "Modèle : {name}, choisi automatiquement par Bird. Voir les modèles",
+    "md.autoNote":
+      "Bird utilise automatiquement le modèle le plus optimisé disponible, le plus sobre pour vos échanges. Les autres restent en réserve.",
+    "md.standby": "{name} est en réserve : Bird choisit le modèle le plus optimisé pour vos échanges",
   },
   en: {
     "md.menu": "Model",
@@ -20,6 +24,10 @@ const MODEL_STRINGS = {
     "md.changed": "{name} will answer your next messages",
     "md.unavailable": "{name}: {why}",
     "md.answered": "Answered by {name}",
+    "md.auto": "Model: {name}, chosen automatically by Bird. See the models",
+    "md.autoNote":
+      "Bird automatically uses the most optimised model available, the most frugal one for your conversations. The others stay on standby.",
+    "md.standby": "{name} is on standby: Bird picks the most optimised model for your conversations",
   },
 };
 for (const [lang, strings] of Object.entries(MODEL_STRINGS)) Object.assign(STRINGS[lang], strings);
@@ -87,8 +95,10 @@ function render() {
     );
   });
   picker.live = h("p", { class: "sr-only", "aria-live": "polite" });
+  const auto = autoPicked(state.health, activeMode());
   picker.menu.replaceChildren(
     h("p", { class: "rf-menu-title", id: "md-menu-title", text: t("md.menu") }),
+    auto && h("p", { class: "md-auto", id: "md-auto-note" }, icon("leaf"), h("span", { text: t("md.autoNote") })),
     h("div", { class: "rf-list", role: "menu", "aria-labelledby": "md-menu-title" }, ...rows),
     picker.live,
   );
@@ -97,6 +107,13 @@ function render() {
 
 /** A row: chosen, stored in the preferences, the menu closes; a greyed one only says its reason. */
 function choose(row) {
+  if (autoPicked(state.health, activeMode())) {
+    // Bird chooses: a row only says why it is the one in use, or on standby
+    if (picker.live && row.disabled) {
+      picker.live.textContent = t(row.reasonCode === "standby" ? "md.standby" : "md.unavailable", { name: row.label, why: row.reason });
+    }
+    return;
+  }
   if (row.disabled) {
     if (picker.live) picker.live.textContent = t("md.unavailable", { name: row.label, why: row.reason });
     return;
@@ -164,10 +181,10 @@ export function updateModelPicker() {
   const id = currentModel();
   const name = labelOf(id, state.health, "Bird S 4B");
   // core.modelLabel(): the header's name follows the choice, or the priority system's model (no selector)
-  state.hostedLabel = shown || (state.health?.model_choice === false && activeMode() === "server") ? name : "";
+  state.hostedLabel = shown ? name : "";
   if (!shown) return close(false);
   picker.button.dataset.model = id;
-  picker.button.setAttribute("aria-label", t("md.button", { name }));
+  picker.button.setAttribute("aria-label", t(autoPicked(state.health, activeMode()) ? "md.auto" : "md.button", { name }));
   picker.button.title = name;
   const sig = `${id}|${state.prefs.lang}`;
   if (picker.sig !== sig) {

@@ -6,6 +6,7 @@ import { test } from "node:test";
 import {
   DEFAULT_MODEL,
   acceptsImages,
+  autoPicked,
   answeredBy,
   capabilityHints,
   effectiveModel,
@@ -130,4 +131,24 @@ test("both up, the server starts on the 35B (its « default »): sent when nothi
   assert.equal(modelForRequest("bird-s-4b", h, "server"), "bird-s-4b");
   const down = { models: [{ ...four, default: false, available: false, reason: "down" }, { ...big(true), default: true }] };
   assert.equal(modelForRequest("bird-s-4b", down, "server"), "bird-35b"); // only the 35B answers
+});
+
+test("Bird chooses (model_choice false): the model in use is on, the others on standby or say why; nothing sent", () => {
+  const fast = { ...big(false, "down"), id: "bird-35b-fast", label: "Bird 35B Fast", reason_text: null };
+  const h = { model_choice: false, models: [{ ...four, default: false }, { ...big(true), default: true }, fast] };
+  assert.equal(autoPicked(h, "server"), true);
+  assert.equal(autoPicked(h, "local"), false);
+  assert.equal(pickerShown(h, "server"), true); // the pill still says which model answers, and opens the list
+  const rows = pickerRows(h, "server", "fr");
+  assert.deepEqual(rows.map((r) => [r.id, r.disabled, r.reason, r.reasonCode]), [
+    ["bird-s-4b", true, "En réserve", "standby"],
+    ["bird-35b", false, "", null],
+    ["bird-35b-fast", true, "Bientôt disponible", "down"],
+  ]);
+  assert.equal(pickerRows(h, "server", "en")[0].reason, "On standby");
+  // a stored choice from before is not followed, and nothing is sent: the server's priority decides
+  assert.equal(effectiveModel("bird-s-4b", h, "server"), "bird-35b");
+  assert.equal(modelForRequest("bird-s-4b", h, "server"), undefined);
+  // with the choice open again (BIRD_MODEL_CHOICE), as before
+  assert.equal(modelForRequest("bird-s-4b", { ...h, model_choice: true }, "server"), "bird-s-4b");
 });

@@ -355,7 +355,14 @@ class CompletionsClient:
             with self.http.stream("POST", target, json=body, headers=headers, extensions=ext, timeout=timeout) as r:
                 if r.status_code >= 300:
                     detail = r.read()[:400].decode("utf-8", "replace")
-                    raise _http_error(r.status_code, detail)
+                    err = _http_error(r.status_code, detail)
+                    alias = _sole_alias(detail) if err.kind == "unknown_model" else None
+                    if not alias or body.get("model") == alias:
+                        raise err
+                    # the endpoint was restarted under another served name (vLLM names the model after its
+                    # repository when --served-model-name is dropped) and says which one: adopt it, retry once
+                    self.model = alias
+                    raise _Renamed(alias)
                 if "text/event-stream" not in r.headers.get("content-type", ""):
                     raw = r.read() or b"{}"  # the server answered in one piece
                     try:
@@ -394,6 +401,8 @@ class CompletionsClient:
                     if on_piece(piece(obj)) or obj.get("stop") is True:
                         break
                 return tin, tout
+        except _Renamed as e:
+            return self._post({**body, "model": e.alias}, read_timeout, on_piece, url, meta, piece)
         except httpx.TimeoutException:
             raise EndpointError("timeout", "the model endpoint did not answer in time") from None
         except httpx.HTTPError as e:
@@ -671,6 +680,26 @@ _GATEWAY_WAKE = re.compile(
     r"\b(?:app|application|deployment)\b.{0,40}\b(?:standby|scal(?:ing|ed to zero)|starting|not (?:yet )?(?:running|ready))",
     re.I,
 )
+
+
+class _Renamed(Exception):
+    """The endpoint serves the model under another name, which it gave: retry with it."""
+
+    def __init__(self, alias: str):
+        super().__init__(alias)
+        self.alias = alias
+
+
+_ALIASES = re.compile(r"valid aliases:\s*([^\s\"',]+?)\.?(?=[\s\"']|$)", re.I)
+
+
+def _sole_alias(detail: str) -> str | None:
+    """The one served name a vLLM 404 lists (« Valid aliases: org/name. »), None when there are several or none."""
+    m = _ALIASES.search(detail or "")
+    if not m or "," in detail[m.start():].split(".", 1)[0]:
+        return None
+    name = m.group(1).rstrip(".")
+    return name if re.fullmatch(r"[\w./:-]{1,120}", name) else None
 
 
 def _http_error(status: int, detail: str) -> EndpointError:

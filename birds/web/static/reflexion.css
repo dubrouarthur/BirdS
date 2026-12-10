@@ -516,6 +516,26 @@
 .md-pill-short {
   display: none;
 }
+/* Bird chooses the model (model_choice false): one sentence under the title, with a leaf, says why */
+.md-auto {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0 12px 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--eco-soft);
+  color: var(--ink);
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+.md-auto .icon {
+  flex: none;
+  inline-size: 16px;
+  block-size: 16px;
+  margin-block-start: 1px;
+  color: var(--eco);
+}
 @media (max-width: 400px) {
   .md-pill {
     padding-inline: 6px;

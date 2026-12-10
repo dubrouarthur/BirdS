@@ -89,24 +89,34 @@ export const offersThinking = (chosen, health, mode) => {
 
 /** The selector is shown with the hosted model or Bird local, and only when there is more than one model. */
 export const pickerShown = (health, mode) =>
-  (mode === "server" || mode === "local") && hostedModels(health).length > 1 && health?.model_choice !== false;
+  (mode === "server" || mode === "local") && hostedModels(health).length > 1;
+
+/** Bird chooses the model (/api/health ``model_choice: false``, birds/harness/models.py PRIORITY): the menu shows
+ *  the one in use and the others on standby, none can be picked, and no ``model`` is sent. */
+export const autoPicked = (health, mode) => mode === "server" && health?.model_choice === false;
 
 /** The rows of the selector for this way of running Bird: Bird local runs the models made for it only. */
 export function pickerRows(health, mode, lang = "fr") {
   const lg = lang === "en" ? "en" : "fr";
   const ONLINE = { fr: "En ligne uniquement", en: "Online only" };
-  return hostedModels(health).map((m) => {
+  const STANDBY = { fr: "En réserve", en: "On standby" };
+  const auto = autoPicked(health, mode);
+  const list = hostedModels(health);
+  const inUse = auto ? (list.find((m) => m.isDefault && m.available) || list.find((m) => m.available))?.id : null;
+  return list.map((m) => {
     const offLocal = mode === "local" && !m.local;
-    const available = offLocal ? false : m.available;
-    const why = offLocal ? ONLINE : available ? null : m.reasonText || { fr: "Bientôt disponible", en: "Coming soon" };
+    // chosen by Bird: the model in use is the only one « on », the others wait in reserve (or say why they cannot)
+    const available = offLocal ? false : auto ? m.id === inUse : m.available;
+    const why = offLocal ? ONLINE : available ? null : auto && m.available ? STANDBY
+      : m.reasonText || { fr: "Bientôt disponible", en: "Coming soon" };
     return {
       id: m.id,
       label: m.label,
       line: m.description[lg],
       disabled: !available,
-      isDefault: m.isDefault,
+      isDefault: auto ? m.id === inUse : m.isDefault,
       reason: why ? why[lg] : "",
-      reasonCode: offLocal ? "online_only" : available ? null : m.reason || "not_configured",
+      reasonCode: offLocal ? "online_only" : available ? null : auto && m.available ? "standby" : m.reason || "not_configured",
       hints: capabilityHints(m, lg),
     };
   });
@@ -115,7 +125,7 @@ export function pickerRows(health, mode, lang = "fr") {
 /** The model the next message goes with: the stored choice when it can answer here, else the default. */
 export function effectiveModel(chosen, health, mode) {
   const rows = pickerRows(health, mode);
-  const row = rows.find((r) => r.id === chosen && !r.disabled);
+  const row = !autoPicked(health, mode) && rows.find((r) => r.id === chosen && !r.disabled);
   if (row) return row.id;
   // no choice made: the model the server starts conversations on (Bird 35B when it is ready), else the default
   return (
@@ -128,7 +138,9 @@ export function effectiveModel(chosen, health, mode) {
 /** The request body's ``model``: only for the hosted model, and only when there is a choice (an older server or one
  *  with a single model gets nothing new). */
 export function modelForRequest(chosen, health, mode) {
-  return mode === "server" && pickerShown(health, mode) ? effectiveModel(chosen, health, mode) : undefined;
+  return mode === "server" && pickerShown(health, mode) && !autoPicked(health, mode)
+    ? effectiveModel(chosen, health, mode)
+    : undefined;
 }
 
 /** The product name of ``id`` from /api/health, or ``fallback``. */

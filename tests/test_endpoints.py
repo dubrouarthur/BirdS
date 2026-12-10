@@ -638,3 +638,31 @@ def test_an_endpoint_in_error_is_said_plainly_not_as_a_wrong_model_name():
     assert "en erreur" in explain(e.kind, "fr") and "nom du modèle" not in explain(e.kind, "fr")
     assert _http_error(400, "Bad Request: Your endpoint is paused").kind == "endpoint_down"
     assert _http_error(400, "invalid stop sequence").kind == "bad_request"
+
+
+def test_an_endpoint_restarted_under_another_served_name_is_followed_once():
+    # vLLM restarted without --served-model-name names the model after its repository and says so in its 404
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        name = json.loads(request.content)["model"]
+        seen.append(name)
+        if name != "adubrou/bird-35b-v3-full":
+            return httpx.Response(404, json={"error": {"message": f"The model `{name}` does not exist. Valid aliases: "
+                                                                  "adubrou/bird-35b-v3-full.", "code": 404}})
+        return stream_response(VLLM)
+
+    client = client_for(handler)
+    out = client.generate("Bonjour ?", 64, STOP)
+    assert out["text"] == "Bonjour !" and seen == ["bird", "adubrou/bird-35b-v3-full"]
+    client.generate("Encore ?", 64, STOP)  # the next turn asks the right name at once
+    assert seen[-1] == "adubrou/bird-35b-v3-full" and len(seen) == 3
+
+
+def test_a_wrong_name_with_several_aliases_is_still_reported():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(404, json={"error": {"message": "The model `bird` does not exist. Valid aliases: a, b."}})
+
+    with pytest.raises(Exception) as e:
+        client_for(handler).generate("Bonjour ?", 64, STOP)
+    assert getattr(e.value, "kind", "") == "unknown_model"
