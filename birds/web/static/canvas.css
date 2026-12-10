@@ -2674,6 +2674,8 @@ button.cv-change .cv-change-name {
 }
 .cv-a4 ol.cv-list > li:not(.cv-sub)::before {
   content: counter(cvn) ".";
+  /* the text's size, never the slide's badge size (1.4cqi: a dot of a number on a page, review 10/12) */
+  font-size: inherit;
   inline-size: auto;
   block-size: auto;
   border-radius: 0;

@@ -200,3 +200,60 @@ and `documents_ops.spec.js` unchanged and passing. Screenshots: `doc-editor-tabl
 Checked: `documents_editor.spec.js` in the four combinations, with a 520 px check of the toolbar; screenshots
 `v4/doc-editor-bar-520-*`, `v4/doc-editor-table-phone-*`, `v4/doc-table-cards-phone-*`. Full pytest 10236 passed
 (the two known flaky tests pass alone), node 864/864, ruff clean.
+
+## Step 3 — a Word file opened in Bird, saved back into itself
+
+`birds/canvas/docx_round.py`, `POST /api/canvas/import`, `/api/canvas/export` with `original`, « Modifier dans
+Bird » under a .docx sent (`turns.js`), `openDocx` / `originalOf` (`canvas.js`).
+
+- **Reading.** The paragraphs styled Title / Titre and Subtitle / Sous-titre give the title and subtitle. The highest
+  heading level present opens the sections (style names in English or French, the `basedOn` chain, or `outlineLvl`);
+  the next levels are subheadings. Text paragraphs in a row form one text part; lists are bulleted or numbered
+  according to the numbering's `numFmt` (two levels). Tables keep their merged cells (`gridSpan`, `vMerge`). Pictures
+  are re-encoded (`office_media.prepare`) with their caption (the « Figure 1 : » prefix is the page's own). Bold,
+  italic, underline and links become the document's marks. Anything the editor cannot hold (a table over 20 columns
+  or 200 rows, an EMF picture, a paragraph over 4,000 characters) shows as a note and stays in the file untouched.
+  Text before the first heading becomes a section with no heading. Sources: `source` {name, SHA-256, where each
+  section's heading sits}.
+- **Writing back.** Sections are matched by id. Within a section, paragraphs, items, tables and pictures are matched
+  by content (`difflib`), so a section rewritten by the model, which comes back without any trace of the file, still
+  leaves its unchanged paragraphs alone.
+  - Equal: not touched, same XML.
+  - Changed: edited in place, run by run. Only the words that differ are rewritten. A replacement takes the format
+    of the words it replaces: « 100 000 euros » in red italic → « 120 000 euros » in red italic.
+  - New: made from a paragraph of the same kind in the file (style, indentation, numbering), a row cloned from the
+    same table, a heading from a heading.
+  - Gone: removed. A section moved takes its content along.
+  - Package: every part of the package Bird did not change is copied byte for byte: header, footer, styles,
+    numbering, settings, pictures. Then the file is read again and compared with the document (`verified`).
+- **Limits measured, honestly.**
+  - Footnotes, comments and tracked changes stay in the file but are not shown in the editor. A paragraph edited
+    across a footnote call keeps the call.
+  - Changing a list's kind (bullets ↔ numbers) makes new items from the other kind's paragraphs only if the file
+    has one.
+  - A new numbered list continues the numbering of the list it was cloned from.
+  - Content controls and a Word table of contents are kept but not shown.
+  - The original lives in this browser (memory, then IndexedDB `docx-src/<sha>`); without it, the export makes a new
+    file and says so.
+
+Numbers:
+
+| Check | Result |
+|---|---|
+| No change | the very same bytes as the original |
+| One figure changed (`test_a_changed_figure…`) | 1 body element of 19 rewritten, `word/document.xml` the only part changed |
+| Live, desktop light: « 240 » → « 260 » by hand in the editor, then Bird (the real model) « ajoute à la liste à puces : Former les agents… » | 18 of 19 body elements byte-identical (C14N), 1 element added, `word/document.xml` the only part changed; the model's turn took 79 s, the machine waking up first |
+| LibreOffice 7 (`soffice --convert-to txt/pdf`) | opens every patched file; a file saved by LibreOffice (docx → odt → docx) is read and patched too |
+| Tests | `tests/test_docx_round.py` 19 passed (reading, notes for what is too large, no change, run format, lists, tables, sections removed / added / moved, a model rewrite, merged cells and a new column, a picture added, title and headings, LibreOffice ×2, the endpoints, refusals, same origin) |
+| `tests/e2e/documents_docx.spec.js` | 4/4 (desktop light and phone dark with the real model; desktop dark and phone light with the model's turn replayed) |
+
+Also fixed on the way: the numbers of a document's numbered list were drawn at a slide badge's size (1.4cqi: a dot
+on the page); they are now at the text's size (checked in the spec: ratio 1.00). A Word file's page shows no date
+the file does not carry.
+
+Payload: +5.9 kB (measured 4460493, ceiling 4461000).
+
+Screenshots (looked at): `v5/docx-card-*`, `v5/docx-opened-*`, `v5/docx-bird-edit-desktop-light.png`,
+`v5/docx-bird-edit-phone-dark.png`, and the patched file rendered by LibreOffice `v5/docx-roundtrip-libreoffice-1.png`
+(header, red italic figure, link, indented paragraph, the new bullet in the same list, the styled table, the
+picture and its caption, footer).

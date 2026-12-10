@@ -968,7 +968,10 @@ def test_static_payload_budget():
     # +59.6 kB): measured 4449228, ceiling 4450000
     # its review polish (10/12/2026: the « Tableau » menu, the one-row toolbar at 520 px, the quiet « ⋯ » on a
     # phone, the table that scrolls while edited; +5.4 kB): measured 4454620, ceiling 4455000
-    assert total < 4455000, f"static payload is {total} bytes"
+    # a Word file opened in Bird and saved back into itself (10/12/2026: « Modifier dans Bird » under a .docx sent,
+    # openDocx and the export with the original in canvas.js, the plain page of a Word file in canvas-doc.js, the
+    # numbered steps' size fix, strings FR/EN; +5.9 kB): measured 4460493, ceiling 4461000
+    assert total < 4461000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

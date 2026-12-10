@@ -13,6 +13,8 @@ Kept apart from backends.py and server.py (a few hooks there).
 
 from __future__ import annotations
 
+import base64
+import binascii
 import dataclasses
 import json
 import logging
@@ -32,7 +34,8 @@ MAX_DOC_CHARS = 400_000  # a document sent back by the browser, as JSON
 REF_TEXT_CHARS = 16_000  # the text of a deck or document sent with a reference (panel closed): canvas.js payload
 MAX_MEDIA = 10
 MAX_MEDIA_B64 = 700_000  # one picture (the canvas keeps them under 240 kB)
-MAX_BODY = 4_400_000  # Vercel's request limit is 4.5 MB
+MAX_BODY = 4_400_000
+MAX_DOCX_B64 = 2_800_000  # a 2 MB Word file (attach.js MAX_BINARY) in base64  # Vercel's request limit is 4.5 MB
 
 # ------------------------------------------------------------------ the chat turn
 
@@ -2469,6 +2472,14 @@ class ExportIn(BaseModel):
     doc: dict
     format: Literal["pptx", "docx", "xlsx"]
     media: dict[str, str] = Field(default_factory=dict, max_length=MAX_MEDIA)
+    # the Word file the document was opened from (base64): the .docx is that file with the changes written in
+    original: str | None = Field(default=None, max_length=MAX_DOCX_B64)
+
+
+class ImportIn(BaseModel):
+    name: str = Field(min_length=1, max_length=160)
+    content: str = Field(min_length=1, max_length=MAX_DOCX_B64)  # base64, as attach.js sends an office file
+    lang: Literal["fr", "en"] = "fr"
 
 
 class ImageIn(BaseModel):
@@ -2482,6 +2493,27 @@ class ImageIn(BaseModel):
 class CheckIn(BaseModel):
     lang: Literal["python", "json"]
     code: str = Field(max_length=60_000)
+
+
+def _docx_patched(doc: dict, original_b64: str, media: dict[str, str]) -> tuple[bytes | None, str]:
+    """(the person's Word file with the document written in, « patched »), or (None, « rebuilt ») when the file sent
+    is not the one the document was opened from or cannot be patched (the export then builds a new file)."""
+    from birds.canvas import docx_round
+
+    try:
+        original = base64.b64decode(original_b64, validate=True)
+    except (binascii.Error, ValueError):
+        return None, "rebuilt"
+    if docx_round.sha_of(original) != doc["source"]["sha"]:
+        return None, "rebuilt"
+    try:
+        data, rep = docx_round.patch(original, doc, media)
+    except Exception:  # noqa: BLE001 - a file the patch cannot handle: a new file rather than a broken one
+        _LOG.exception("docx patch failed")
+        return None, "rebuilt"
+    _LOG.info("docx patched: kept %d, changed %d, added %d, removed %d, verified %s %s", rep.kept, rep.changed,
+              rep.added, rep.removed, rep.verified, rep.issues[:3])  # fmt: skip
+    return data, "patched" if rep.verified else "patched-unverified"
 
 
 def _err(status: int, code: str, message: str) -> HTTPException:
@@ -2605,9 +2637,16 @@ def make_router(settings, guard_request, check_access, resolve_mode, fetch_clien
                 raise _err(413, "too_large", "a picture is too large")
             if not re.fullmatch(r"[A-Za-z0-9+/=]*", data):
                 raise _err(422, "bad_media", "a picture is not valid base64")
+        how = ""
         try:
             doc = ex.validated(body.doc)
-            data, mime, name = ex.export(doc, body.format, body.media)
+            data = None
+            if body.original and body.format == "docx" and (doc.get("source") or {}).get("kind") == "docx":
+                data, how = _docx_patched(doc, body.original, body.media)
+            if data is None:
+                data, mime, name = ex.export(doc, body.format, body.media)
+            else:
+                mime, name = ex.MIME["docx"], ex.safe_name(doc.get("title") or "Document", "docx")
         except ex.ExportError as e:
             raise _err(422, "invalid_document", str(e)[:200]) from None
         if len(data) > settings.max_inline_file_bytes:
@@ -2615,11 +2654,38 @@ def make_router(settings, guard_request, check_access, resolve_mode, fetch_clien
         from urllib.parse import quote
 
         ascii_name = re.sub(r"[^A-Za-z0-9._-]", "_", name)
-        return Response(
-            data,
-            media_type=mime,
-            headers={"Content-Disposition": f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(name)}"},
-        )
+        headers = {"Content-Disposition": f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(name)}"}
+        if how:
+            headers["X-Bird-Docx"] = how  # « patched » (the person's file, changes written in) or « rebuilt »
+        return Response(data, media_type=mime, headers=headers)
+
+    @router.post("/api/canvas/import")
+    def canvas_import(body: ImportIn, request: Request) -> dict:
+        """A Word file opened as a canvas document (docx_round.read): its text, lists, tables and pictures, and where
+        each section sits in the file, so the .docx downloaded later is that file with the changes written in. No
+        model call, nothing kept: the browser keeps the file."""
+        _body_size(request)
+        guard_request(request)
+        check_access(request)
+        from birds.canvas import docx_round
+
+        if not body.name.lower().endswith(".docx"):
+            raise _err(422, "not_docx", "only a Word file (.docx) can be opened")
+        try:
+            data = base64.b64decode(body.content, validate=True)
+        except (binascii.Error, ValueError):
+            raise _err(422, "bad_file", "the file is not valid base64") from None
+        if len(data) > docx_round.MAX_BYTES:
+            raise _err(413, "too_large", "the file is too large")
+        try:
+            doc, media = docx_round.read(data, body.name, body.lang)
+            doc = dsl.validate(doc)
+        except docx_round.Refused as e:
+            raise _err(422, "unreadable", str(e)[:200]) from None
+        except dsl.Invalid as e:
+            raise _err(422, "unreadable", f"the file cannot be shown: {str(e)[:160]}") from None
+        _LOG.info("docx opened: %d sections, %d pictures", len(doc["blocks"]), len(media))
+        return {"ok": True, "aid": "a" + doc["source"]["sha"][:12], "doc": public(doc), "media": media}
 
     @router.post("/api/canvas/image")
     def canvas_image(body: ImageIn, request: Request) -> dict:

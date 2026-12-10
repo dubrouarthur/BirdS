@@ -1010,6 +1010,66 @@ export function openCode(c, lang, code, title = "") {
   open(aid, { focus: true });
 }
 
+/** The Word files opened here, by their SHA-256 (base64): the .docx downloaded later is that file with the changes
+ * written in (docx_round.patch). Kept for a reload too (IndexedDB, keep.js), in this browser only. */
+const originals = new Map();
+const ORIGINAL = "docx-src";
+
+/** A Word file attached to a message, opened in the canvas: its sections, lists, tables and pictures as a document
+ * the editor and Bird can change; its download is the person's own file with the changes written in. */
+export async function openDocx(c, att) {
+  if (!att?.content || att.encoding !== "base64") return false;
+  toast(t("cv.docx.opening"));
+  let j;
+  try {
+    const r = await fetch("/api/canvas/import", {
+      method: "POST",
+      headers: { ...handlers.headers(), "Content-Type": "application/json" },
+      body: JSON.stringify({ name: att.name, content: att.content, lang: (c?.lang || state.prefs.lang) === "en" ? "en" : "fr" }),
+    });
+    if (!r.ok) {
+      let why = `HTTP ${r.status}`;
+      try {
+        why = (await r.json()).detail?.message || why;
+      } catch {
+        /* not JSON */
+      }
+      toast(t("cv.docx.failed", { why }), "error");
+      return false;
+    }
+    j = await r.json();
+  } catch (e) {
+    toast(t("cv.docx.failed", { why: String(e?.message || e) }), "error");
+    return false;
+  }
+  const sha = j.doc?.source?.sha;
+  if (!sha || typeof j.aid !== "string") return false;
+  originals.set(sha, att.content);
+  kept.keep(c.id, ORIGINAL, sha, { content: att.content, encoding: "base64", name: att.name, size: att.size || 0 });
+  const s = store(c);
+  if (!s.list[j.aid]) {
+    s.list[j.aid] = { aid: j.aid, kind: "doc", versions: [], cur: 0, draft: null };
+    pushVersion(s.list[j.aid], j.doc, t("cv.docx.opened"));
+  }
+  if (Array.isArray(j.media) && j.media.length) keepMedia(c, j.aid, j.media);
+  s.list[j.aid].fresh = true; // the next message carries it: « ajoute une conclusion » is about this file
+  s.active = j.aid;
+  handlers.save(c);
+  if (c === conv) open(j.aid, { focus: true });
+  return true;
+}
+
+/** The Word file a document was opened from (base64), or "" when this browser no longer holds it. */
+async function originalOf(doc) {
+  const sha = doc?.source?.kind === "docx" ? doc.source.sha : "";
+  if (!sha) return "";
+  if (originals.has(sha)) return originals.get(sha);
+  const rows = conv?.id ? await kept.load(conv.id) : new Map();
+  const got = rows.get(`${ORIGINAL}/${sha}`)?.content || "";
+  if (got) originals.set(sha, got);
+  return got;
+}
+
 // ------------------------------------------------------------------ the panel
 
 function ensurePanel() {
@@ -1918,12 +1978,15 @@ async function exportAs(doc, fmt) {
     const m = cm.entryOf(conv, aid, id, doc.media);
     if (m?.data) used[id] = m.data;
   }
+  // a Word file opened here: the download is that file with the changes written in (its pictures are already in it)
+  const original = fmt === "docx" ? await originalOf(doc) : "";
+  if (original) for (const id of Object.keys(used)) if (/^d\d/.test(id)) delete used[id];
   toast(t("cv.downloading"));
   try {
     const r = await fetch("/api/canvas/export", {
       method: "POST",
       headers: { ...handlers.headers(), "Content-Type": "application/json" },
-      body: JSON.stringify({ doc, format: fmt, media: used }),
+      body: JSON.stringify({ doc, format: fmt, media: used, ...(original ? { original } : {}) }),
     });
     if (!r.ok) {
       let why = `HTTP ${r.status}`;
@@ -1935,7 +1998,10 @@ async function exportAs(doc, fmt) {
       return toast(t("cv.download.failed", { why }), "error");
     }
     const blob = await r.blob();
-    download(`${slug(doc.title)}.${fmt}`, blob.type, blob);
+    const patched = /^patched/.test(r.headers.get("X-Bird-Docx") || "");
+    // the person's own file, under its own name; a new file when the original is no longer here
+    if (doc.source?.kind === "docx" && fmt === "docx" && !patched) toast(t("cv.docx.rebuilt"));
+    download(patched ? doc.source.name || `${slug(doc.title)}.docx` : `${slug(doc.title)}.${fmt}`, blob.type, blob);
   } catch (e) {
     toast(t("cv.download.failed", { why: String(e?.message || e) }), "error");
   }

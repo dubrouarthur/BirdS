@@ -38,6 +38,9 @@ def look(doc: dict) -> dict:
     """The page look of a document: its template's flags (cover, table of contents, numbering, letter)."""
     tpl = templates.TEMPLATES.get(doc.get("template") or "") or templates.TEMPLATES[templates.DEFAULT]
     n = len(doc.get("blocks") or [])
+    if (doc.get("source") or {}).get("kind") == "docx":  # a Word file opened in Bird: its own plain page
+        return {"template": tpl.id, "name": "Word document" if doc.get("lang") == "en" else "Document Word",
+                "cover": False, "toc": False, "numbered": False, "letter": False}  # fmt: skip
     return {"template": tpl.id, "name": tpl.en if doc.get("lang") == "en" else tpl.fr, "cover": tpl.cover,
             "toc": tpl.toc and n >= 3 and not tpl.letter, "numbered": tpl.numbered, "letter": tpl.letter}  # fmt: skip
 
