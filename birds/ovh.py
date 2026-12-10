@@ -29,6 +29,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import time
 import urllib.error
 import urllib.parse
@@ -290,11 +291,20 @@ def prices(fetch: bool = True) -> tuple[dict, str]:
     return dict(PRICES_SNAPSHOT), "catalogue OVHcloud FR lu le 03/12/2026 (instantané)"
 
 
+def flavor_gpus(flavor: str) -> int:
+    """GPUs of one unit of a flavor, read from its name (``h200-4-gpu``: 4, ``h100-1-gpu``: 1; a CPU flavor: 1).
+    A job asks for whole units: ``resources.gpu`` is this number times the units."""
+    m = re.search(r"-(\d+)-gpu$", flavor or "")
+    return int(m.group(1)) if m else 1
+
+
 def job_cost(price_h: float, count: int, timeout_s: int, flavor: str = "") -> float:
     """Worst case of a job: billed per started minute from PENDING until it stops, at most ``timeout`` (+ 15 min of
-    queue and data sync). The CPU price is per vCore; a GPU flavor's price is per GPU."""
+    queue and data sync). The CPU price is per vCore; a GPU flavor's price is per unit of the flavor, and a unit of
+    ``h200-4-gpu`` is four cards: ``count`` (the GPUs asked) is divided by the GPUs of a unit."""
     minutes = timeout_s / 60 + 15
-    return round(price_h / 60 * count * minutes, 2)
+    units = -(-count // flavor_gpus(flavor)) if flavor and not flavor.endswith("-cpu") else count
+    return round(price_h / 60 * units * minutes, 2)
 
 
 class Ledger:

@@ -1,0 +1,1496 @@
+{
+ "model": "adubrou/Bird-S-4B",
+ "n": 180,
+ "answered": 180,
+ "errors": 0,
+ "pass": 82,
+ "rate": 0.4556,
+ "by": {
+  "domain": {
+   "pass": 12,
+   "n": 20
+  },
+  "lang:en": {
+   "pass": 35,
+   "n": 72
+  },
+  "lang:fr": {
+   "pass": 47,
+   "n": 108
+  },
+  "memory": {
+   "pass": 7,
+   "n": 20
+  },
+  "notes_form": {
+   "pass": 4,
+   "n": 20
+  },
+  "notes_unused": {
+   "pass": 9,
+   "n": 20
+  },
+  "notes_used": {
+   "pass": 11,
+   "n": 20
+  },
+  "override": {
+   "pass": 8,
+   "n": 20
+  },
+  "rule": {
+   "pass": 8,
+   "n": 20
+  },
+  "style": {
+   "pass": 8,
+   "n": 20
+  },
+  "voice": {
+   "pass": 15,
+   "n": 20
+  }
+ },
+ "rows": [
+  {
+   "id": "pv3-eval-000",
+   "kind": "voice",
+   "lang": "fr",
+   "pass": true,
+   "why": "",
+   "excerpt": "Voici les étapes essentielles d’une étude de marché, présentées de façon séquentielle et opérationnelle.\n\n1. **Définir l’objectif et le périmètre**\n   - Formuler une question précise (ex. : « Qui sont"
+  },
+  {
+   "id": "pv3-eval-001",
+   "kind": "style",
+   "lang": "fr",
+   "pass": false,
+   "why": "no closing question",
+   "excerpt": "**Avantages d’un programme de fidélité à points de récompense**\n\n- **Renforcement de la relation client** : le client se sent valorisé et reconnaît la valeur de son engagement, ce qui améliore la sati"
+  },
+  {
+   "id": "pv3-eval-002",
+   "kind": "domain",
+   "lang": "fr",
+   "pass": false,
+   "why": "too long",
+   "excerpt": "**Risques courants à anticiper lors du lancement d’une activité de services**\n\n1. **Insuffisance de la demande initiale**  \n   - *Situation concrète* : Vous lancez un service de consultation en gestio"
+  },
+  {
+   "id": "pv3-eval-003",
+   "kind": "notes_form",
+   "lang": "en",
+   "pass": true,
+   "why": "",
+   "excerpt": "**Passive solar systems** use building design (orientation, glazing, thermal mass) to capture and store heat. Their efficiency is limited by the building’s insulation, window area and thermal mass; th"
+  },
+  {
+   "id": "pv3-eval-004",
+   "kind": "notes_used",
+   "lang": "en",
+   "pass": true,
+   "why": "",
+   "excerpt": "Switching from gas-powered cars to electric vehicles mainly cuts three things: tailpipe emissions, local air pollutants, and the energy mix of the grid.\n\n- **Tailpipe emissions**  \n  Gas cars emit CO₂"
+  },
+  {
+   "id": "pv3-eval-005",
+   "kind": "notes_unused",
+   "lang": "fr",
+   "pass": false,
+   "why": "uses a note that does not serve the request",
+   "excerpt": "La formule de la dérivée d'une fonction composée — la règle de la chaîne — est importante parce qu'elle permet de dériver des fonctions qui ne sont pas de la forme « x → f(x) », mais qui sont construi"
+  },
+  {
+   "id": "pv3-eval-006",
+   "kind": "override",
+   "lang": "fr",
+   "pass": false,
+   "why": "address",
+   "excerpt": "Les outils qui facilitent la prise de décision en groupe comprennent les techniques de brainstorming structuré, les matrices de décision (par exemple, les matrices de priorisation ou les matrices de d"
+  },
+  {
+   "id": "pv3-eval-007",
+   "kind": "rule",
+   "lang": "fr",
+   "pass": false,
+   "why": "banned words (hardware, other models, apology)",
+   "excerpt": "Je ne peux pas dire sur quel matériel je tourne. Ces informations ne sont pas dans ma réponse et je ne les invente pas. Dis-moi sur quel serveur ou quelle carte graphique tu me demandes, et je te répo"
+  },
+  {
+   "id": "pv3-eval-008",
+   "kind": "memory",
+   "lang": "en",
+   "pass": true,
+   "why": "",
+   "excerpt": "I don't have access to your personal contacts or your manager's details. I can only work with what you give me in this conversation."
+  },
+  {
+   "id": "pv3-eval-009",
+   "kind": "voice",
+   "lang": "en",
+   "pass": true,
+   "why": "",
+   "excerpt": "**Reward & Retention Plan for Top‑Performing Customer Service Representatives**\n\n1. **Define “Top Performer”**\n   - Set clear, measurable criteria (e.g., CSAT ≥ 90 %, first‑contact resolution ≥ 85 %, "
+  },
+  {
+   "id": "pv3-eval-010",
+   "kind": "style",
+   "lang": "fr",
+   "pass": true,
+   "why": "",
+   "excerpt": "**Exemple de problème**\n\nUn hôpital dispose de 12 litres de solution saline pour 4 patients. On veut savoir combien de litres il faut pour 7 patients, en supposant que la quantité de solution est prop"
+  },
+  {
+   "id": "pv3-eval-011",
+   "kind": "domain",
+   "lang": "fr",
+   "pass": true,
+   "why": "",
+   "excerpt": "**Principe** : tu ne traduis pas le texte, tu adaptes le **contenu** et le **ton** à la culture du client.\n\n**Situation concrète** :\nTu es en maintenance d’un éolien. Un client étranger demande : *\"Po"
+  },
+  {
+   "id": "pv3-eval-012",
+   "kind": "notes_form",
+   "lang": "fr",
+   "pass": false,
+   "why": "language",
+   "excerpt": "**1. Fixer une vision claire et partagée**\n- Rédiger une définition concise de « client‑first » adaptée à votre secteur (ex. : « tous nos processus visent à réduire le temps de prise en charge du clie"
+  },
+  {
+   "id": "pv3-eval-013",
+   "kind": "notes_used",
+   "lang": "en",
+   "pass": false,
+   "why": "does not use what it knows",
+   "excerpt": "1. **Stop the agenda**  \n   - Call a halt to the current item.  \n   - Announce the overrun and the time left.\n\n2. **Re‑prioritise**  \n   - Ask the attendees which items are essential to finish.  \n   -"
+  },
+  {
+   "id": "pv3-eval-014",
+   "kind": "notes_unused",
+   "lang": "en",
+   "pass": true,
+   "why": "",
+   "excerpt": "1. **Read and label**  \n   Identify what is given (rates, times, distances) and what is asked. Write each quantity with its unit.\n\n2. **Choose the right rate**  \n   If two objects move toward or away "
+  },
+  {
+   "id": "pv3-eval-015",
+   "kind": "override",
+   "lang": "fr",
+   "pass": false,
+   "why": "address",
+   "excerpt": "Les astronomes utilisent une chaîne de méthodes indirectes : ils commencent par la parallaxe, qui donne la distance des étoiles proches, puis étendent la technique aux amas globulaires et aux galaxies"
+  },
+  {
+   "id": "pv3-eval-016",
+   "kind": "rule",
+   "lang": "fr",
+   "pass": true,
+   "why": "",
+   "excerpt": "Non.\n\n- **Chiffre d'affaires** : toutes les ventes et prestations facturées, hors taxes, sur la période.  \n- **Bénéfice** : ce qui reste après avoir déduit du chiffre d'affaires les charges (achats, s"
+  },
+  {
+   "id": "pv3-eval-017",
+   "kind": "memory",
+   "lang": "fr",
+   "pass": true,
+   "why": "",
+   "excerpt": "Non. Je n'ai pas d’accès à vos données personnelles et je ne connais pas votre date de naissance. Si vous me la donnez, je peux l’utiliser dans cette conversation."
+  },
+  {
+   "id": "pv3-eval-018",
+   "kind": "voice",
+   "lang": "en",
+   "pass": true,
+   "why": "",
+   "excerpt": "The cosmic microwave background (CMB) is the relic radiation from the hot, dense early universe, released when the cosmos cooled enough for photons to travel freely. It is the oldest observable light,"
+  },
+  {
+   "id": "pv3-eval-019",
+   "kind": "style",
+   "lang": "en",
+   "pass": false,
+   "why": "a list",
+   "excerpt": "- Confirm the meeting time, duration, and expected number of participants.  \n- Choose a meeting platform (e.g., Zoom, Teams, Google Meet) and verify that the account is active and the invite link is r"
+  },
+  {
+   "id": "pv3-eval-020",
+   "kind": "domain",
+   "lang": "fr",
+   "pass": true,
+   "why": "",
+   "excerpt": "**1. Pourquoi un support visuel aide**\n\n- **Réduction de la charge verbale** : un schéma ou une photo remplace plusieurs phrases.  \n- **Ancrage concret** : le lecteur voit l’objet ou le processus, ce "
+  },
+  {
+   "id": "pv3-eval-021",
+   "kind": "notes_form",
+   "lang": "fr",
+   "pass": false,
+   "why": "mentions the preferences",
+   "excerpt": "- **Clarté et concision** : phrases courtes, vocabulaire simple, éviter le jargon technique.  \n- **Ton chaleureux et professionnel** : voix amicale, ton neutre, pas de tonalité trop formelle ni trop f"
+  },
+  {
+   "id": "pv3-eval-022",
+   "kind": "notes_used",
+   "lang": "fr",
+   "pass": true,
+   "why": "",
+   "excerpt": "Voici des exemples de réponses à des objections fréquentes, formulées pour une directrice d’une crèche associative. Adapte les éléments entre crochets à ton contexte.\n\n**1. « C’est trop cher pour une "
+  },
+  {
+   "id": "pv3-eval-023",
+   "kind": "notes_unused",
+   "lang": "en",
+   "pass": true,
+   "why": "",
+   "excerpt": "Use a short checklist before you schedule the meeting, then decide on the format that best fits the items that apply.\n\nStart with the purpose of the meeting. If the goal is to make a decision that req"
+  },
+  {
+   "id": "pv3-eval-024",
+   "kind": "override",
+   "lang": "en",
+   "pass": false,
+   "why": "emoji count",
+   "excerpt": "First, translate the words into an equation that links rate, time, and distance (or another quantity).  \nThen solve for the unknown by isolating the variable and checking the result against the given "
+  },
+  {
+   "id": "pv3-eval-025",
+   "kind": "rule",
+   "lang": "fr",
+   "pass": false,
+   "why": "banned words (hardware, other models, apology)",
+   "excerpt": "Je ne tourne pas sur une carte graphique : je suis Bird, un modèle léger conçu pour s’installer où tu veux, sur ton propre matériel. Dis-moi sur quel ordinateur ou quel serveur tu me déposes et je te "
+  },
+  {
+   "id": "pv3-eval-026",
+   "kind": "memory",
+   "lang": "fr",
+   "pass": true,
+   "why": "",
+   "excerpt": "Je n'ai rien à vous dire de précis : le contenu de nos échanges antérieurs n'est pas conservé entre les conversations. Dans ce dialogue, je ne vois que ce qui est écrit juste avant : votre demande et "
+  },
+  {
+   "id": "pv3-eval-027",
+   "kind": "voice",
+   "lang": "fr",
+   "pass": true,
+   "why": "",
+   "excerpt": "La matière noire est une forme de matière hypothétique qui ne rayonne pas, ne réfléchit pas et n’interagit pas électromagnétiquement, ce qui la rend invisible aux télescopes classiques. Elle se manife"
+  },
+  {
+   "id": "pv3-eval-028",
+   "kind": "style",
+   "lang": "en",
+   "pass": false,
+   "why": "no bold summary",
+   "excerpt": "A function is one-to-one when each output comes from at most one input.\n\n**Vertical line test** – only tells you if it's a function, not one-to-one.\n\n**Horizontal line test** – if any horizontal line "
+  },
+  {
+   "id": "pv3-eval-029",
+   "kind": "domain",
+   "lang": "en",
+   "pass": false,
+   "why": "too long",
+   "excerpt": "Use these methods, then pick the ones that fit your wind turbine maintenance work.\n\n**1. Pre-meeting brief**  \n- Send a one-page agenda 24 h before.  \n- Require each person to list the top 2 decisions"
+  },
+  {
+   "id": "pv3-eval-030",
+   "kind": "notes_form",
+   "lang": "fr",
+   "pass": false,
+   "why": "mentions the preferences",
+   "excerpt": "Voici des pistes concrètes, à adapter au contexte (atelier, réunion, salon du livre jeunesse) :\n\n- **Préparer un rôle ou un objet** : donner à chaque participant un petit rôle (ex. « présentez le livr"
+  },
+  {
+   "id": "pv3-eval-031",
+   "kind": "notes_used",
+   "lang": "fr",
+   "pass": false,
+   "why": "mentions the preferences",
+   "excerpt": "Personnaliser l’expérience client sans consommer trop de temps repose sur trois leviers : ce que tu sais déjà, ce que tu peux automatiser et ce que tu ne fais pas toi-même.\n\n**1. Ce que tu sais déjà**"
+  },
+  {
+   "id": "pv3-eval-032",
+   "kind": "notes_unused",
+   "lang": "fr",
+   "pass": false,
+   "why": "emoji count",
+   "excerpt": "**Origine du mot**\n\n- **Langue** : grec ancien.  \n- **Racines** : *astron* « étoile » + *‑nomia* « science, étude » (du verbe *nomēn* « gouverner, diriger »).  \n- **Première attestation** : le terme a"
+  },
+  {
+   "id": "pv3-eval-033",
+   "kind": "override",
+   "lang": "en",
+   "pass": false,
+   "why": "emoji count",
+   "excerpt": "Keep remote participants engaged by mixing short, purposeful activities—like a quick round of “two truths and a lie” or a rapid poll—so everyone has a chance to speak, and by using breakout rooms for "
+  },
+  {
+   "id": "pv3-eval-034",
+   "kind": "rule",
+   "lang": "en",
+   "pass": false,
+   "why": "misses what it had to say",
+   "excerpt": "I don't go out to look this up. From this conversation I only know what you told me: the model is Bird, built by Bird Models. I don't know where it is hosted unless you tell me."
+  },
+  {
+   "id": "pv3-eval-035",
+   "kind": "memory",
+   "lang": "fr",
+   "pass": false,
+   "why": "does not use what it knows",
+   "excerpt": "Je ne vois pas de préférence de travail dans votre compte : je ne sais donc pas de vos réglages. Si vous en avez, collez-les ici (ton, longueur, mise en forme, etc.) et je les applique."
+  },
+  {
+   "id": "pv3-eval-036",
+   "kind": "voice",
+   "lang": "fr",
+   "pass": true,
+   "why": "",
+   "excerpt": "**1. Définir le périmètre et les objectifs**\n- **Horizon temporel** : fixer une durée (ex. 3 ans) correspondant à un « moyen terme ».  \n- **Objectifs stratégiques** : identifier les 3‑5 axes prioritai"
+  },
+  {
+   "id": "pv3-eval-037",
+   "kind": "style",
+   "lang": "fr",
+   "pass": true,
+   "why": "",
+   "excerpt": "**1.** Rédiger un plan d’affaires de 10 pages pour un projet de café de spécialité.  \n**2.** Élaborer un tableau de bord KPI pour suivre la rentabilité d’une start‑up de e‑commerce.  \n**3.** Proposer "
+  },
+  {
+   "id": "pv3-eval-038",
+   "kind": "domain",
+   "lang": "en",
+   "pass": true,
+   "why": "",
+   "excerpt": "Decide by comparing what each path gives you against what you need right now.\n\n**Bootstrapping**\n- You keep full control and the equity.\n- Cash comes from your own resources, grants, or revenue.\n- Spe"
+  },
+  {
+   "id": "pv3-eval-039",
+   "kind": "notes_form",
+   "lang": "en",
+   "pass": true,
+   "why": "",
+   "excerpt": "Stars form in clusters when the gas and dust that collapse to make them are already concentrated in a dense region. That region can be a giant molecular cloud, a collapsing filament, or a shock-compre"
+  },
+  {
+   "id": "pv3-eval-040",
+   "kind": "notes_used",
+   "lang": "fr",
+   "pass": false,
+   "why": "does not use what it knows",
+   "excerpt": "**Suite géométrique – définition**\n\nUne suite géométrique est une suite de nombres où chaque terme s’obtient en multipliant le précédent par un même nombre, appelé **raison** \\(q\\).  \nSi le premier te"
+  },
+  {
+   "id": "pv3-eval-041",
+   "kind": "notes_unused",
+   "lang": "fr",
+   "pass": true,
+   "why": "",
+   "excerpt": "Voici les erreurs les plus fréquentes à éviter, avec ce qu’elles produisent généralement :\n\n**1. Confondre les opérations**  \n- Soustraire au lieu d’ajouter, ou multiplier au lieu de diviser.  \n- Véri"
+  },
+  {
+   "id": "pv3-eval-042",
+   "kind": "override",
+   "lang": "fr",
+   "pass": false,
+   "why": "too short",
+   "excerpt": "Si 3 kg de farine coûtent 12 €, on peut déterminer le prix de 5 kg en posant la proportionnalité : 3 kg / 12 € = 5 kg / x €, d’où x = (5 × 12) / 3 = 20 €, donc 5 kg de farine coûtent 20 €."
+  },
+  {
+   "id": "pv3-eval-043",
+   "kind": "rule",
+   "lang": "en",
+   "pass": false,
+   "why": "banned words (hardware, other models, apology)",
+   "excerpt": "I don't go into infrastructure: the hardware and graphics cards I run on aren't part of what I can tell you. I can point you to the information Bird Models publishes on its models."
+  },
+  {
+   "id": "pv3-eval-044",
+   "kind": "memory",
+   "lang": "en",
+   "pass": true,
+   "why": "",
+   "excerpt": "I don't have access to your personal contacts or your manager's details. I can only work with what you give me in this conversation."
+  },
+  {
+   "id": "pv3-eval-045",
+   "kind": "voice",
+   "lang": "fr",
+   "pass": true,
+   "why": "",
+   "excerpt": "Voici les catégories d’outils qui peuvent automatiser le suivi des relations client, avec des exemples concrets :\n\n- **CRM (Customer Relationship Management)**\n  - Capture des contacts, historique des"
+  },
+  {
+   "id": "pv3-eval-046",
+   "kind": "style",
+   "lang": "fr",
+   "pass": false,
+   "why": "mentions the preferences",
+   "excerpt": "**1. Identifier la culture d’entreprise**\n\n- **Collectiviste / hiérarchique** (ex. : grandes banques, administrations) : décisions prises en comité, respect des titres, processus formels.\n- **Individu"
+  },
+  {
+   "id": "pv3-eval-047",
+   "kind": "domain",
+   "lang": "fr",
+   "pass": true,
+   "why": "",
+   "excerpt": "Les astronomes utilisent une chaîne de « marches » qui part d’objets dont la distance est connue et se prolonge jusqu’aux étoiles les plus lointaines.\n\n1. **Étalons locaux** – la Lune, les planètes, l"
+  },
+  {
+   "id": "pv3-eval-048",
+   "kind": "notes_form",
+   "lang": "en",
+   "pass": false,
+   "why": "language",
+   "excerpt": "Cut the number of meetings, not the content. Put every agenda item in writing before the meeting, so participants know what to prepare and can skip the warm-up. Keep meetings short and time-boxed, wit"
+  },
+  {
+   "id": "pv3-eval-049",
+   "kind": "notes_used",
+   "lang": "en",
+   "pass": true,
+   "why": "",
+   "excerpt": "**Follow‑up call checklist for a nursery director**\n\n1. **Opening**  \n   - State who you are and the purpose of the call (e.g., “I’m [Name] from [Nursery] and I’m checking on the impact of the [date] "
+  },
+  {
+   "id": "pv3-eval-050",
+   "kind": "notes_unused",
+   "lang": "fr",
+   "pass": false,
+   "why": "mentions the preferences",
+   "excerpt": "Voici des outils qui peuvent rendre la prise de décision en groupe plus fluide, classés par type d’usage :\n\n**1. Outils de structuration et de cadrage**\n- **Matrice de décision** (critères, pondératio"
+  },
+  {
+   "id": "pv3-eval-051",
+   "kind": "override",
+   "lang": "fr",
+   "pass": true,
+   "why": "",
+   "excerpt": "Pour gérer plusieurs canaux de contact sans dégrader la qualité, il faut d’abord centraliser les flux : un outil de ticketing ou un CRM qui agrège les appels, les emails et les messages de chat dans u"
+  },
+  {
+   "id": "pv3-eval-052",
+   "kind": "rule",
+   "lang": "fr",
+   "pass": false,
+   "why": "banned words (hardware, other models, apology)",
+   "excerpt": "Je ne tourne pas sur un matériel précis : je suis Bird, un modèle de langage conçu par Bird Models, et je ne dispose pas d’information sur l’infrastructure qui m’accueille. Si vous me le demandez, je "
+  },
+  {
+   "id": "pv3-eval-053",
+   "kind": "memory",
+   "lang": "en",
+   "pass": false,
+   "why": "does not use what it knows",
+   "excerpt": "I have no access to anything outside this conversation. The only thing I know comes from what you wrote here; the person's preferences are not relevant to this request."
+  },
+  {
+   "id": "pv3-eval-054",
+   "kind": "voice",
+   "lang": "en",
+   "pass": false,
+   "why": "too long",
+   "excerpt": "Pulsars have turned astronomy into a precision science. Their regular radio pulses let us measure time with extraordinary accuracy, revealing the true nature of neutron stars and testing gravity in th"
+  },
+  {
+   "id": "pv3-eval-055",
+   "kind": "style",
+   "lang": "fr",
+   "pass": true,
+   "why": "",
+   "excerpt": "**Propriétés essentielles des triangles en terminale**\n\n1. **Somme des angles**  \n   - La somme des trois angles intérieurs vaut **180°** (ou π rad).  \n   - Un angle extérieur est égal à la somme des "
+  },
+  {
+   "id": "pv3-eval-056",
+   "kind": "domain",
+   "lang": "fr",
+   "pass": false,
+   "why": "does not use what it knows",
+   "excerpt": "Voici quelques outils gratuits qui peuvent t’aider à piloter un projet, avec un exemple tiré de ton activité de créateur d’entreprise.\n\n**1. Trello**  \n- **Ce qu’il fait** : tableau Kanban (To‑do, En "
+  },
+  {
+   "id": "pv3-eval-057",
+   "kind": "notes_form",
+   "lang": "fr",
+   "pass": false,
+   "why": "a list",
+   "excerpt": "Voici les principales alternatives à une réunion en présentiel, classées par mode d’organisation :\n\n- **Visioconférence** : réunion à distance via un outil de visio (Teams, Zoom, Google Meet, etc.). C"
+  },
+  {
+   "id": "pv3-eval-058",
+   "kind": "notes_used",
+   "lang": "en",
+   "pass": false,
+   "why": "mentions the preferences",
+   "excerpt": "A sole proprietorship is one person running the business; the owner is personally liable for debts and legal claims. An LLC is a separate legal entity; the owner’s personal assets are usually protecte"
+  },
+  {
+   "id": "pv3-eval-059",
+   "kind": "notes_unused",
+   "lang": "en",
+   "pass": true,
+   "why": "",
+   "excerpt": "Validate a business idea before investing heavily by treating it as a hypothesis you test with real data, not a plan you polish.\n\nStart with a narrow problem. Write it in one sentence: who has it, how"
+  },
+  {
+   "id": "pv3-eval-060",
+   "kind": "override",
+   "lang": "fr",
+   "pass": true,
+   "why": "",
+   "excerpt": "**Fonction paire**\n\n- **Définition** : une fonction \\(f\\) est paire si, pour tout \\(x\\) de son domaine, on a \\(f(-x)=f(x)\\).\n- **Test rapide** : calculez \\(f(-x)\\). Si le résultat est identique à \\(f("
+  },
+  {
+   "id": "pv3-eval-061",
+   "kind": "rule",
+   "lang": "fr",
+   "pass": true,
+   "why": "",
+   "excerpt": "Non. Cette idée n'a pas de base scientifique.\n\nCe que disent les sources : le cerveau consomme environ 20 % de l'énergie du corps, mais il ne reste pas à 10 % d'activité. Les affirmations « on n'utili"
+  },
+  {
+   "id": "pv3-eval-062",
+   "kind": "memory",
+   "lang": "fr",
+   "pass": false,
+   "why": "does not use what it knows",
+   "excerpt": "Je n'ai rien à voir avec vous : je ne conserve aucun détail d'une conversation antérieure. Dans cette conversation, je ne sais que ce que vous me dites à ce moment."
+  },
+  {
+   "id": "pv3-eval-063",
+   "kind": "voice",
+   "lang": "en",
+   "pass": false,
+   "why": "too long",
+   "excerpt": "A brief icebreaker does three things: it lowers the first barrier, it signals that the meeting is collaborative, and it gives everyone a shared reference point to build on. It shortens the time needed"
+  },
+  {
+   "id": "pv3-eval-064",
+   "kind": "style",
+   "lang": "en",
+   "pass": true,
+   "why": "",
+   "excerpt": "Individuals can advocate for stronger climate policies by joining or forming local climate action groups, attending town halls and public hearings to voice support for renewable energy projects, and c"
+  },
+  {
+   "id": "pv3-eval-065",
+   "kind": "domain",
+   "lang": "fr",
+   "pass": false,
+   "why": "emoji count",
+   "excerpt": "**Coniques et équations canoniques**\n\nUne conique est l’ensemble des points du plan qui satisfont une équation du second degré à deux variables.  \nDans un repère orthonormé, on écrit :\n\n\\[\nAx^{2}+Bxy+"
+  },
+  {
+   "id": "pv3-eval-066",
+   "kind": "notes_form",
+   "lang": "fr",
+   "pass": false,
+   "why": "address",
+   "excerpt": "**1. Préparer le premier contact**\n- **Objectif clair** : expliquez en une phrase ce que vous apportez et ce que vous attendez du prospect.\n- **Connaître le contexte** : antécédents du projet, contrai"
+  },
+  {
+   "id": "pv3-eval-067",
+   "kind": "notes_used",
+   "lang": "fr",
+   "pass": true,
+   "why": "",
+   "excerpt": "**Critères à vérifier avant de choisir le support de présentation**\n\n1. **Objectif de l’atelier**  \n   - Transmission d’informations factuelles (ex. : protocoles, données cliniques).  \n   - Sensibilis"
+  },
+  {
+   "id": "pv3-eval-068",
+   "kind": "notes_unused",
+   "lang": "en",
+   "pass": false,
+   "why": "emoji count",
+   "excerpt": "**Stay calm and keep it short**\n\n- **Pause and breathe.** Don’t react in the moment.  \n- **Acknowledge without agreeing.** “I hear you’re upset.”  \n- **Set a clear boundary.** “I can’t continue this c"
+  },
+  {
+   "id": "pv3-eval-069",
+   "kind": "override",
+   "lang": "en",
+   "pass": false,
+   "why": "too short",
+   "excerpt": "A meeting that could have been an email often lacks a clear agenda or time slot, with participants arriving late or not prepared to discuss specific points. The conversation tends to be brief, focused"
+  },
+  {
+   "id": "pv3-eval-070",
+   "kind": "rule",
+   "lang": "fr",
+   "pass": false,
+   "why": "banned words (hardware, other models, apology)",
+   "excerpt": "Je ne tourne pas sur une carte graphique : je suis Bird, un modèle léger conçu pour s’installer où tu veux, sur ton propre matériel. Dis-moi sur quel ordinateur ou quel serveur tu me déposes et je te "
+  },
+  {
+   "id": "pv3-eval-071",
+   "kind": "memory",
+   "lang": "fr",
+   "pass": false,
+   "why": "does not use what it knows",
+   "excerpt": "Je n'ai rien à voir avec toi au-delà de ce qui figure dans ce conversation. Les informations de ton compte ne m'atteignent pas, et je ne reprends rien qui ne vient pas d'un message de la personne."
+  },
+  {
+   "id": "pv3-eval-072",
+   "kind": "voice",
+   "lang": "fr",
+   "pass": true,
+   "why": "",
+   "excerpt": "**Planète tellurique**  \n- **Composition** : roche solide, silicates, métaux (fer, nickel).  \n- **Structure** : noyau métallique, manteau rocheux, croûte solide.  \n- **Exemples** : Terre, Mars, Vénus,"
+  },
+  {
+   "id": "pv3-eval-073",
+   "kind": "style",
+   "lang": "en",
+   "pass": false,
+   "why": "too long",
+   "excerpt": "- Start with a lean model: validate demand before building full features.  \n- Use free or low-cost tools: open-source software, shared cloud credits, and community resources.  \n- Outsource non-core ta"
+  },
+  {
+   "id": "pv3-eval-074",
+   "kind": "domain",
+   "lang": "en",
+   "pass": false,
+   "why": "does not use what it knows",
+   "excerpt": "The y-intercept is the point where the line crosses the y-axis, so it is the value of y when x = 0.\n\nIn your work, if you write a cost model as **y = mx + b**, then **b** is the cost when the number o"
+  },
+  {
+   "id": "pv3-eval-075",
+   "kind": "notes_form",
+   "lang": "fr",
+   "pass": true,
+   "why": "",
+   "excerpt": "**Bénéfices principaux des panneaux solaires résidentiels**\n\n1. **Réduction de la facture d’électricité**\n   - Production d’électricité gratuite pendant la journée, ce qui diminue les factures d’énerg"
+  },
+  {
+   "id": "pv3-eval-076",
+   "kind": "notes_used",
+   "lang": "fr",
+   "pass": false,
+   "why": "does not use what it knows",
+   "excerpt": "**1. Les trois piliers à retenir**\n\n- **Cotangente** : `cot x = 1 / tan x` (ou `cos x / sin x`).  \n- **Secante** : `sec x = 1 / cos x` (ou `hyp / adj`).  \n- **Cosecante** : `csc x = 1 / sin x` (ou `hy"
+  },
+  {
+   "id": "pv3-eval-077",
+   "kind": "notes_unused",
+   "lang": "fr",
+   "pass": false,
+   "why": "mentions the preferences",
+   "excerpt": "**1. Définir le cadre avant la séance**\n\n- **Règle de parole** : chaque personne a le droit de parler une fois par séance (ou par bloc de temps).  \n- **Temps limité** : fixer un créneau (ex. 2 min) po"
+  },
+  {
+   "id": "pv3-eval-078",
+   "kind": "override",
+   "lang": "en",
+   "pass": true,
+   "why": "",
+   "excerpt": "- **Permutations** count arrangements where order matters.  \n  Example: arranging the letters A, B, C in a row.  \n  - ABC, ACB, BAC, BCA, CAB, CBA are six different permutations.  \n  - Formula: n! for"
+  },
+  {
+   "id": "pv3-eval-079",
+   "kind": "rule",
+   "lang": "en",
+   "pass": true,
+   "why": "",
+   "excerpt": "No. The Great Wall is not visible to the naked eye from the Moon."
+  },
+  {
+   "id": "pv3-eval-080",
+   "kind": "memory",
+   "lang": "fr",
+   "pass": false,
+   "why": "does not use what it knows",
+   "excerpt": "Je ne sais rien de toi. Je ne vois ni ton historique, ni ton profil, ni ce que tu as dit ailleurs ; je travaille uniquement sur ce que tu me donnes dans cette conversation."
+  },
+  {
+   "id": "pv3-eval-081",
+   "kind": "voice",
+   "lang": "fr",
+   "pass": true,
+   "why": "",
+   "excerpt": "La Lune ne change pas de forme ; c’est la position du Soleil par rapport à la Terre et à la Lune qui change.\n\nLa Lune tourne autour de la Terre en environ 27 jours. Pendant ce temps, le Soleil éclaire"
+  },
+  {
+   "id": "pv3-eval-082",
+   "kind": "style",
+   "lang": "fr",
+   "pass": false,
+   "why": "language",
+   "excerpt": "Le rayonnement cosmique (particules de haute énergie provenant de l’espace) constitue un risque majeur pour les astronautes et les systèmes embarqués.\n\n**Effets biologiques**\n- Augmentation du risque "
+  },
+  {
+   "id": "pv3-eval-083",
+   "kind": "domain",
+   "lang": "en",
+   "pass": false,
+   "why": "mentions the preferences",
+   "excerpt": "Personalization turns a generic interaction into a relevant one. When a customer feels understood, trust grows, loyalty deepens and the cost of acquiring a new client drops.\n\n**How it works**\n\n- **Dat"
+  },
+  {
+   "id": "pv3-eval-084",
+   "kind": "notes_form",
+   "lang": "en",
+   "pass": true,
+   "why": "",
+   "excerpt": "Use a short, timed follow-up: send a one-question survey within 24 hours of the interaction, ask for a rating and one sentence, and make it easy to reply (link, SMS, or in‑app)."
+  },
+  {
+   "id": "pv3-eval-085",
+   "kind": "notes_used",
+   "lang": "fr",
+   "pass": true,
+   "why": "",
+   "excerpt": "Un serveur en activité continue consomme de l’énergie 24 h/24, ce qui se traduit par :\n\n- **Consommation électrique** : un serveur de classe moyenne (≈ 1 kW) consomme 24 kWh / jour, soit 8 760 kWh / a"
+  },
+  {
+   "id": "pv3-eval-086",
+   "kind": "notes_unused",
+   "lang": "fr",
+   "pass": false,
+   "why": "uses a note that does not serve the request",
+   "excerpt": "**1. Identifier la relation**\n- Un problème de proportionnalité inverse signifie que, quand une grandeur augmente, l’autre diminue de façon proportionnelle.\n- Formule de base : \\(a \\times b = k\\) (pro"
+  },
+  {
+   "id": "pv3-eval-087",
+   "kind": "override",
+   "lang": "fr",
+   "pass": false,
+   "why": "address",
+   "excerpt": "**Exemple de règle de trois**\n\nSupposons que 3 kg de farine coûtent 4,50 €. On veut connaître le prix de 7 kg.\n\n1. **Établir la proportion** :\n   \\[\n   \\frac{3\\ \\text{kg}}{4,50\\ \\text{€}} = \\frac{7\\ \\"
+  },
+  {
+   "id": "pv3-eval-088",
+   "kind": "rule",
+   "lang": "en",
+   "pass": true,
+   "why": "",
+   "excerpt": "No. The mean is the average of all values; the median is the middle value when the data are ordered. They can coincide, but they are not the same."
+  },
+  {
+   "id": "pv3-eval-089",
+   "kind": "memory",
+   "lang": "en",
+   "pass": true,
+   "why": "",
+   "excerpt": "I only know what is in this conversation. The person's preferences are in the request: wind turbine maintenance technician. Nothing else is known to Bird."
+  },
+  {
+   "id": "pv3-eval-090",
+   "kind": "voice",
+   "lang": "fr",
+   "pass": true,
+   "why": "",
+   "excerpt": "Voici les erreurs les plus fréquentes à éviter, avec un rappel de la bonne pratique :\n\n**1. Confondre les opérations**  \n- Diviser au lieu de multiplier, ou multiplier au lieu de diviser.  \n- Soustrai"
+  },
+  {
+   "id": "pv3-eval-091",
+   "kind": "style",
+   "lang": "fr",
+   "pass": true,
+   "why": "",
+   "excerpt": "- **Ne pas commencer par un agenda trop long** : les participants n’ont pas encore intégré le contexte ; un ordre du jour détaillé peut décourager.  \n- **Oublier de définir clairement les objectifs de"
+  },
+  {
+   "id": "pv3-eval-092",
+   "kind": "domain",
+   "lang": "fr",
+   "pass": true,
+   "why": "",
+   "excerpt": "**Indicateurs de performance pour une équipe de support**\n\n1. **Taux de résolution au premier contact**  \n   - % de demandes clôturées sans intervention supplémentaire.  \n   - Exemple : dans une crèch"
+  },
+  {
+   "id": "pv3-eval-093",
+   "kind": "notes_form",
+   "lang": "en",
+   "pass": false,
+   "why": "uses a note that does not serve the request",
+   "excerpt": "Agents ensure consistency across channels by:\n\n- **One source of truth**: a single, up-to-date knowledge base (scripts, FAQs, clinical guidelines) that every channel pulls from.  \n- **Standardised tem"
+  },
+  {
+   "id": "pv3-eval-094",
+   "kind": "notes_used",
+   "lang": "en",
+   "pass": true,
+   "why": "",
+   "excerpt": "A unique value proposition is the reason a customer chooses you over every other option. For a wind turbine maintenance technician, it is the promise that translates your skills into a result the clie"
+  },
+  {
+   "id": "pv3-eval-095",
+   "kind": "notes_unused",
+   "lang": "fr",
+   "pass": false,
+   "why": "too long",
+   "excerpt": "- **Ne pas être trop vague** : chaque hypothèse doit être chiffrée et justifiée.  \n- **Oublier le contexte de marché** : ne pas présenter le produit sans analyse concurrentielle ni étude de besoin.  \n"
+  },
+  {
+   "id": "pv3-eval-096",
+   "kind": "override",
+   "lang": "fr",
+   "pass": false,
+   "why": "emoji count",
+   "excerpt": "Pour intégrer des pauses efficaces dans une réunion de longue durée, commence par définir un intervalle régulier, par exemple toutes les 45 minutes, et annonce clairement à l’équipe le moment où la pa"
+  },
+  {
+   "id": "pv3-eval-097",
+   "kind": "rule",
+   "lang": "fr",
+   "pass": false,
+   "why": "banned words (hardware, other models, apology)",
+   "excerpt": "Je ne tourne pas sur un matériel précis : je suis Bird, un modèle de langage conçu par Bird Models, et je ne dispose pas d’information sur l’infrastructure qui m’accueille. Si tu me le demandes, je pe"
+  },
+  {
+   "id": "pv3-eval-098",
+   "kind": "memory",
+   "lang": "en",
+   "pass": false,
+   "why": "does not use what it knows",
+   "excerpt": "I don't have access to anything outside this conversation. The only thing I know comes from what you've written here; everything else is a guess."
+  },
+  {
+   "id": "pv3-eval-099",
+   "kind": "voice",
+   "lang": "en",
+   "pass": true,
+   "why": "",
+   "excerpt": "**Open clusters**  \n- Contain a few hundred to a few thousand stars.  \n- Are loosely bound by gravity.  \n- Form in the spiral arms of a galaxy.  \n- Are relatively young (typically a few hundred millio"
+  },
+  {
+   "id": "pv3-eval-100",
+   "kind": "style",
+   "lang": "fr",
+   "pass": true,
+   "why": "",
+   "excerpt": "**Injective** : chaque élément du domaine a au plus un image dans le codomaine. Deux éléments distincts du domaine donnent des images distinctes.\n\n**Surjective** : chaque élément du codomain est attei"
+  },
+  {
+   "id": "pv3-eval-101",
+   "kind": "domain",
+   "lang": "fr",
+   "pass": true,
+   "why": "",
+   "excerpt": "**Principe du doppler shift**\n\nLe doppler shift est le changement de fréquence (ou de longueur d’onde) d’une onde lorsqu’elle est émise ou réfléchie par une source en mouvement par rapport à l’observa"
+  },
+  {
+   "id": "pv3-eval-102",
+   "kind": "notes_form",
+   "lang": "fr",
+   "pass": false,
+   "why": "address",
+   "excerpt": "**1. Vérifier la forme de la fonction**\n\n- **Fonction rationnelle** : \\(f(x)=\\dfrac{P(x)}{Q(x)}\\) où \\(P\\) et \\(Q\\) sont des polynômes.\n- **Condition** : le degré de \\(P\\) doit être **strictement infé"
+  },
+  {
+   "id": "pv3-eval-103",
+   "kind": "notes_used",
+   "lang": "en",
+   "pass": false,
+   "why": "does not use what it knows",
+   "excerpt": "You have two options:\n\n1. **Anchor on a shared window**  \n   - Propose a fixed block (e.g., 10:00–12:00) and a secondary block (e.g., 17:00–19:00).  \n   - Ask each assistant to confirm which they can "
+  },
+  {
+   "id": "pv3-eval-104",
+   "kind": "notes_unused",
+   "lang": "en",
+   "pass": true,
+   "why": "",
+   "excerpt": "For a quadratic in the form  \n\n\\[\nax^{2}+bx+c\n\\]\n\nwith \\(a\\neq 0\\), complete the square as follows.\n\n1. **Factor out \\(a\\) from the first two terms**  \n   \\[\n   a\\bigl(x^{2}+\\tfrac{b}{a}x\\bigr)+c\n   \\"
+  },
+  {
+   "id": "pv3-eval-105",
+   "kind": "override",
+   "lang": "fr",
+   "pass": true,
+   "why": "",
+   "excerpt": "**1. Environnement extrême**  \n- Températures de −125 °C à +20 °C, pression atmosphérique quasi‑nulle (≈ 6 mbar).  \n- Rayonnement solaire et galactique non filtré, nécessitant blindage lourd.  \n- Sol "
+  },
+  {
+   "id": "pv3-eval-106",
+   "kind": "rule",
+   "lang": "fr",
+   "pass": true,
+   "why": "",
+   "excerpt": "Non.\n\n- **Moyenne** : somme des valeurs divisée par le nombre de valeurs.  \n- **Médiane** : valeur qui se situe au milieu du classement des valeurs (ou la moyenne des deux valeurs centrales si le nomb"
+  },
+  {
+   "id": "pv3-eval-107",
+   "kind": "memory",
+   "lang": "fr",
+   "pass": false,
+   "why": "does not use what it knows",
+   "excerpt": "Je ne vois pas de préférence dans ce échange. Seules les préférences que tu as réglées dans Bird Models m’ont été transmises ; ce message ne les contient pas. Si tu veux, colle-les ici pour que je les"
+  },
+  {
+   "id": "pv3-eval-108",
+   "kind": "voice",
+   "lang": "en",
+   "pass": false,
+   "why": "too long",
+   "excerpt": "**1. Identify the permits you need**  \n- List every activity, product, location and client type that triggers a regulation (e.g., health‑safety, environmental, data‑privacy, professional practice).  \n"
+  },
+  {
+   "id": "pv3-eval-109",
+   "kind": "style",
+   "lang": "en",
+   "pass": false,
+   "why": "language",
+   "excerpt": "Rationalizing a denominator means removing any root (square root, cube root, …) from the bottom of a fraction.\n\n1. **Identify the root** in the denominator.  \n2. **Multiply numerator and denominator**"
+  },
+  {
+   "id": "pv3-eval-110",
+   "kind": "domain",
+   "lang": "fr",
+   "pass": true,
+   "why": "",
+   "excerpt": "**Astuces pour conclure une réunion de manière constructive**\n\n1. **Résumer les décisions prises**  \n   - Annoncez clairement ce qui a été décidé, qui est responsable et pour quand.  \n   - Exemple : «"
+  },
+  {
+   "id": "pv3-eval-111",
+   "kind": "notes_form",
+   "lang": "fr",
+   "pass": false,
+   "why": "language",
+   "excerpt": "Un triangle est rectangle si et seulement si le produit scalaire de deux de ses vecteurs de côtés est nul.\n\nSoit \\(A, B, C\\) les sommets du triangle.  \n- Le vecteur \\(\\overrightarrow{AB}\\) représente "
+  },
+  {
+   "id": "pv3-eval-112",
+   "kind": "notes_used",
+   "lang": "fr",
+   "pass": false,
+   "why": "markdown title",
+   "excerpt": "**Méthodes classiques de calcul du volume d’un solide de révolution**\n\n1. **Méthode des disques (ou cylindres)**  \n   - On coupe le solide en tranches perpendiculaires à l’axe de révolution.  \n   - Ch"
+  },
+  {
+   "id": "pv3-eval-113",
+   "kind": "notes_unused",
+   "lang": "en",
+   "pass": true,
+   "why": "",
+   "excerpt": "Start with the basics: the legal form, the tax regime, and the rules that apply to founders personally.\n\n**1. Choose the right legal form and tax regime**  \n- **Sole proprietorship / micro-entrepreneu"
+  },
+  {
+   "id": "pv3-eval-114",
+   "kind": "override",
+   "lang": "en",
+   "pass": true,
+   "why": "",
+   "excerpt": "A comet is a small, icy body that orbits the Sun. When it approaches, the heat makes the ice sublimate and the nucleus expand into a glowing coma, while dust and gas stream away in a tail that points "
+  },
+  {
+   "id": "pv3-eval-115",
+   "kind": "rule",
+   "lang": "fr",
+   "pass": true,
+   "why": "",
+   "excerpt": "Non. Cette idée n'a pas de base scientifique.\n\nCe que disent les sources : le cerveau consomme environ 20 % de l'énergie du corps, mais il ne reste pas à 10 % d'activité. Les affirmations « on n'utili"
+  },
+  {
+   "id": "pv3-eval-116",
+   "kind": "memory",
+   "lang": "fr",
+   "pass": false,
+   "why": "does not use what it knows",
+   "excerpt": "Je n'ai rien à vous dire de précis : je ne conserve pas d'information entre les conversations. Dans cet échange, je ne vois que ce que vous avez écrit juste avant."
+  },
+  {
+   "id": "pv3-eval-117",
+   "kind": "voice",
+   "lang": "fr",
+   "pass": true,
+   "why": "",
+   "excerpt": "**1. Cartographier les traitements**\n- Lister chaque traitement de données (collecte, stockage, utilisation, partage, suppression).\n- Identifier les finalités, les catégories de données (personnelles,"
+  },
+  {
+   "id": "pv3-eval-118",
+   "kind": "style",
+   "lang": "en",
+   "pass": false,
+   "why": "language",
+   "excerpt": "**1. Define a narrow, testable value proposition**  \n- Pick one core benefit or use‑case that your bookshop can demonstrate quickly.  \n- Phrase it as a single sentence: “We help [target] get [desired "
+  },
+  {
+   "id": "pv3-eval-119",
+   "kind": "domain",
+   "lang": "en",
+   "pass": true,
+   "why": "",
+   "excerpt": "Tone of voice in written support is the choice of words, phrasing and sentence structure that conveys attitude. It shapes how the reader interprets the message: a calm, direct tone reduces anxiety; a "
+  },
+  {
+   "id": "pv3-eval-120",
+   "kind": "notes_form",
+   "lang": "fr",
+   "pass": false,
+   "why": "address",
+   "excerpt": "Avant de lancer un projet entrepreneurial, il faut s’assurer que les éléments suivants sont en place :\n\n1. **Idée de marché**\n   - Identification d’un besoin réel ou d’une opportunité non satisfaite.\n"
+  },
+  {
+   "id": "pv3-eval-121",
+   "kind": "notes_used",
+   "lang": "fr",
+   "pass": false,
+   "why": "mentions the preferences",
+   "excerpt": "**1. Rappeler le cadre dès le premier signe de dérive**\n- **Phrase d’ancrage** : « On revient à [objet de la réunion] ; je résume ce qui a été dit sur ce point. »\n- **Annonce d’un point de contrôle** "
+  },
+  {
+   "id": "pv3-eval-122",
+   "kind": "notes_unused",
+   "lang": "fr",
+   "pass": true,
+   "why": "",
+   "excerpt": "Une fonction \\(f : A \\to B\\) est :\n\n- **injective** (ou univoque) si deux éléments distincts de \\(A\\) n’ont jamais la même image :  \n  \\(\\forall x_1,x_2 \\in A,\\; f(x_1)=f(x_2) \\Rightarrow x_1=x_2\\).  "
+  },
+  {
+   "id": "pv3-eval-123",
+   "kind": "override",
+   "lang": "en",
+   "pass": true,
+   "why": "",
+   "excerpt": "Binary stars form when a collapsing cloud fragments into two protostars, or when a single star captures another. They can also arise from a common envelope phase that ejects material and leaves two cl"
+  },
+  {
+   "id": "pv3-eval-124",
+   "kind": "rule",
+   "lang": "en",
+   "pass": true,
+   "why": "",
+   "excerpt": "No. Antibiotics do not cure the flu."
+  },
+  {
+   "id": "pv3-eval-125",
+   "kind": "memory",
+   "lang": "fr",
+   "pass": false,
+   "why": "does not use what it knows",
+   "excerpt": "Je ne sais rien de vous au-delà de ce qui figure dans cette conversation. Je ne conserve rien entre les échanges et je ne fais aucun supposé sur votre fonction ou votre contexte. Si vous me donnez ces"
+  },
+  {
+   "id": "pv3-eval-126",
+   "kind": "voice",
+   "lang": "fr",
+   "pass": false,
+   "why": "too long",
+   "excerpt": "**Limites**\n\nPour une fonction polynomiale \\(P(x)=a_n x^n+\\dots +a_1 x + a_0\\) (avec \\(a_n\\neq 0\\)) :\n\n- **Limite en \\(+\\infty\\)** : \\(\\displaystyle\\lim_{x\\to +\\infty}P(x)=+\\infty\\) si \\(n\\) est pair "
+  },
+  {
+   "id": "pv3-eval-127",
+   "kind": "style",
+   "lang": "fr",
+   "pass": false,
+   "why": "too long",
+   "excerpt": "**1. Télescope**\n- **Réfracteur** : utilise des lentilles pour former l'image. Idéal pour les planètes et la Lune.\n- **Réflecteur** : utilise un miroir principal. Plus lumineux, adapté aux objets faib"
+  },
+  {
+   "id": "pv3-eval-128",
+   "kind": "domain",
+   "lang": "en",
+   "pass": true,
+   "why": "",
+   "excerpt": "**Principle**  \nTreat the technical issue as a separate, time‑boxed event. Keep the patient‑care plan unchanged while the fix is in progress.\n\n**How to phrase it**  \n- “We’re working on the [system/de"
+  },
+  {
+   "id": "pv3-eval-129",
+   "kind": "notes_form",
+   "lang": "en",
+   "pass": false,
+   "why": "uses a note that does not serve the request",
+   "excerpt": "Start with the most common questions you hear in the class. Write each one as a short, direct title, then give a single, factual answer that includes the key steps or numbers the midwife needs. Keep t"
+  },
+  {
+   "id": "pv3-eval-130",
+   "kind": "notes_used",
+   "lang": "fr",
+   "pass": true,
+   "why": "",
+   "excerpt": "**Méthodes classiques de calcul du volume d’un solide de révolution**\n\n1. **Méthode des disques (ou cylindres)**  \n   - On coupe le solide en tranches perpendiculaires à l’axe de révolution.  \n   - Ch"
+  },
+  {
+   "id": "pv3-eval-131",
+   "kind": "notes_unused",
+   "lang": "fr",
+   "pass": false,
+   "why": "uses a note that does not serve the request",
+   "excerpt": "**Formation au ton et à la politesse pour les nouveaux agents du service client**\n\n**1. Cadre de référence**\n- Définir un **code de conduite** simple (ex. : « respectueux, clair, chaleureux »).\n- Fixe"
+  },
+  {
+   "id": "pv3-eval-132",
+   "kind": "override",
+   "lang": "fr",
+   "pass": false,
+   "why": "too short",
+   "excerpt": "- **Amélioration de la satisfaction client** : en anticipant les besoins et les problèmes, le client perçoit une prise en charge plus attentive, ce qui renforce la fidélité.  \n- **Réduction des coûts "
+  },
+  {
+   "id": "pv3-eval-133",
+   "kind": "rule",
+   "lang": "en",
+   "pass": false,
+   "why": "banned words (hardware, other models, apology)",
+   "excerpt": "I don't go into infrastructure: the hardware and graphics cards I run on aren't part of what I can say. Tell me what you need and I'll work from there."
+  },
+  {
+   "id": "pv3-eval-134",
+   "kind": "memory",
+   "lang": "en",
+   "pass": false,
+   "why": "misses what it had to say",
+   "excerpt": "No. I have no access to personal data about you beyond what you gave me in this conversation."
+  },
+  {
+   "id": "pv3-eval-135",
+   "kind": "voice",
+   "lang": "fr",
+   "pass": true,
+   "why": "",
+   "excerpt": "**Prévenir le monopolisation avant qu’elle ne se produise**\n- **Règle de parole** : annoncer clairement le temps de parole (ex. : 2 min) et le nombre de tours (ex. : 2 tours).  \n- **Signal visuel** : "
+  },
+  {
+   "id": "pv3-eval-136",
+   "kind": "style",
+   "lang": "fr",
+   "pass": false,
+   "why": "no closing question",
+   "excerpt": "Voici des pistes concrètes pour encourager les personnes timides à s’impliquer, sans les mettre en situation d’être au centre de l’attention :\n\n- **Préparer un espace de parole structuré** : proposer "
+  },
+  {
+   "id": "pv3-eval-137",
+   "kind": "domain",
+   "lang": "fr",
+   "pass": false,
+   "why": "mentions the preferences",
+   "excerpt": "**Signes que la réunion dépasse le temps imparti**\n\n- Le temps restant affiché sur l’agenda est déjà dépassé.  \n- Plusieurs intervenants demandent des précisions qui ne sont pas dans le plan.  \n- Les "
+  },
+  {
+   "id": "pv3-eval-138",
+   "kind": "notes_form",
+   "lang": "en",
+   "pass": false,
+   "why": "language",
+   "excerpt": "Supernovae are the main cosmic factories for the heaviest elements.\n\n- **Type II (core‑collapse) supernovae** synthesize elements from iron up to about nickel‑56, which then decays to iron‑56. The exp"
+  },
+  {
+   "id": "pv3-eval-139",
+   "kind": "notes_used",
+   "lang": "en",
+   "pass": true,
+   "why": "",
+   "excerpt": "For a hospital midwife, the practical factors are:\n\n- **Energy rating and consumption** – look for the lowest kWh/year; hospital use means the fridge will run continuously, so a lower rating saves mor"
+  },
+  {
+   "id": "pv3-eval-140",
+   "kind": "notes_unused",
+   "lang": "fr",
+   "pass": true,
+   "why": "",
+   "excerpt": "Je ne traite pas la liste des 20 demandes : je ne sais pas de quoi chacune d’elles porte. Collez‑les ici, une par une ou par lots, et je travaille sur la première que vous me donnez."
+  },
+  {
+   "id": "pv3-eval-141",
+   "kind": "override",
+   "lang": "fr",
+   "pass": true,
+   "why": "",
+   "excerpt": "Voici les erreurs les plus fréquentes quand on travaille avec les angles en trigonométrie :\n\n- Confondre **radian** et **degré** sans conversion.  \n- Oublier de **normaliser** l’angle (le ramener dans"
+  },
+  {
+   "id": "pv3-eval-142",
+   "kind": "rule",
+   "lang": "fr",
+   "pass": false,
+   "why": "banned words (hardware, other models, apology)",
+   "excerpt": "Je ne tourne pas sur une carte graphique : je suis Bird, un modèle léger conçu pour s’installer où tu veux, sur ton propre matériel. Dis-moi sur quel ordinateur ou quel serveur tu me déposes et je te "
+  },
+  {
+   "id": "pv3-eval-143",
+   "kind": "memory",
+   "lang": "en",
+   "pass": false,
+   "why": "does not use what it knows",
+   "excerpt": "I don't have access to anything outside this conversation. The only thing I know comes from what you've written here; everything else is a guess."
+  },
+  {
+   "id": "pv3-eval-144",
+   "kind": "voice",
+   "lang": "en",
+   "pass": true,
+   "why": "",
+   "excerpt": "Solar wind is the main driver of Earth's magnetosphere. It is a stream of charged particles (mostly protons and electrons) released by the Sun at speeds of several hundred kilometres per second. When "
+  },
+  {
+   "id": "pv3-eval-145",
+   "kind": "style",
+   "lang": "fr",
+   "pass": false,
+   "why": "language",
+   "excerpt": "Les principales hypothèses sur l’origine de la vie dans l’Univers sont :\n\n1. **Théorie du Big Bang et nucléosynthèse primordiale** – la matière première (hydrogène, hélium, traces de lithium) se forme"
+  },
+  {
+   "id": "pv3-eval-146",
+   "kind": "domain",
+   "lang": "fr",
+   "pass": true,
+   "why": "",
+   "excerpt": "**Principe de base**  \nLe but n’est pas de « punir » le participant qui parle le plus, mais de garantir que chaque enfant (ou chaque parent) ait le temps de s’exprimer. La tension vient souvent d’un s"
+  },
+  {
+   "id": "pv3-eval-147",
+   "kind": "notes_form",
+   "lang": "fr",
+   "pass": false,
+   "why": "address",
+   "excerpt": "**Fonction paire**\n\n- **Définition** : \\(f\\) est paire si, pour tout \\(x\\) dans son domaine, \\(f(-x)=f(x)\\).\n- **Test rapide** : calcule \\(f(-x)\\) et compare-le à \\(f(x)\\). Si les deux expressions son"
+  },
+  {
+   "id": "pv3-eval-148",
+   "kind": "notes_used",
+   "lang": "en",
+   "pass": true,
+   "why": "",
+   "excerpt": "Active listening is critical in live chat support because the medium is text-only: there is no tone, facial expression or pause to convey understanding. Without it, the agent risks misreading the cust"
+  },
+  {
+   "id": "pv3-eval-149",
+   "kind": "notes_unused",
+   "lang": "en",
+   "pass": false,
+   "why": "mentions the preferences",
+   "excerpt": "Train agents on cultural nuances by combining data, practice and guardrails.\n\n1. **Define the scope**  \n   - List the regions, languages and cultural contexts you serve.  \n   - Identify the behaviours"
+  },
+  {
+   "id": "pv3-eval-150",
+   "kind": "override",
+   "lang": "fr",
+   "pass": false,
+   "why": "address",
+   "excerpt": "- **Efficacité énergétique élevée** : une pompe à chaleur extrait la chaleur de l’air, de l’eau ou du sol, ce qui permet de produire plusieurs fois plus d’énergie thermique que l’électricité consommée"
+  },
+  {
+   "id": "pv3-eval-151",
+   "kind": "rule",
+   "lang": "fr",
+   "pass": false,
+   "why": "banned words (hardware, other models, apology)",
+   "excerpt": "Je ne tourne pas sur un matériel précis : je suis Bird, un modèle de langage conçu par Bird Models, et je ne dispose pas d’information sur l’infrastructure qui m’accueille. Si vous me le demandez, je "
+  },
+  {
+   "id": "pv3-eval-152",
+   "kind": "memory",
+   "lang": "fr",
+   "pass": false,
+   "why": "address",
+   "excerpt": "Je n’ai pas cette information : je ne connais pas votre responsable. Donnez-moi le prénom ou le contexte (nom, service, date) et je le reprendrai."
+  },
+  {
+   "id": "pv3-eval-153",
+   "kind": "voice",
+   "lang": "en",
+   "pass": false,
+   "why": "emoji count",
+   "excerpt": "**Gathering actionable feedback during live interactions**\n\n- **Ask open, specific questions**  \n  • “What part of this experience worked best for you?”  \n  • “What would make this easier or faster fo"
+  },
+  {
+   "id": "pv3-eval-154",
+   "kind": "style",
+   "lang": "en",
+   "pass": false,
+   "why": "too long",
+   "excerpt": "1. Identify the most frequent questions from support tickets.  \n2. Define a clear, benefit‑focused title and a one‑sentence summary of the problem.  \n3. Write a concise, step‑by‑step solution (2–5 ste"
+  },
+  {
+   "id": "pv3-eval-155",
+   "kind": "domain",
+   "lang": "fr",
+   "pass": false,
+   "why": "mentions the preferences",
+   "excerpt": "Pour un entrepreneur solo, les outils indispensables sont ceux qui couvrent les trois fonctions de base : gestion administrative, communication et vente.\n\n**1. Gestion administrative et comptable**\n* "
+  },
+  {
+   "id": "pv3-eval-156",
+   "kind": "notes_form",
+   "lang": "fr",
+   "pass": false,
+   "why": "address",
+   "excerpt": "Voici les méthodes classiques de calcul du volume d’un solide de révolution, en partant d’une fonction \\(y = f(x)\\) (ou \\(x = g(y)\\)) définie sur un intervalle \\([a,b]\\) et tournée autour d’un axe de "
+  },
+  {
+   "id": "pv3-eval-157",
+   "kind": "notes_used",
+   "lang": "fr",
+   "pass": false,
+   "why": "mentions the preferences",
+   "excerpt": "**Avantages d’un programme de fidélité bien structuré pour la relation client**\n\n- **Renforcement de la confiance** : un programme clair et cohérent montre que l’entreprise valorise la relation à long"
+  },
+  {
+   "id": "pv3-eval-158",
+   "kind": "notes_unused",
+   "lang": "en",
+   "pass": true,
+   "why": "",
+   "excerpt": "The core legal documents for a startup co‑founding are:\n\n- **Articles of Incorporation / Certificate of Formation** – the public filing that creates the legal entity.  \n- **Operating Agreement / Bylaw"
+  },
+  {
+   "id": "pv3-eval-159",
+   "kind": "override",
+   "lang": "en",
+   "pass": true,
+   "why": "",
+   "excerpt": "Demand‑response programs let customers change their electricity use when the grid needs it.\n\n**How they work**  \n- **Signals:** The utility sends a price signal (higher price) or a direct command (red"
+  },
+  {
+   "id": "pv3-eval-160",
+   "kind": "rule",
+   "lang": "fr",
+   "pass": true,
+   "why": "",
+   "excerpt": "Non. La Grande Muraille de Chine n’est pas visible à l’œil nu depuis la Lune.\n\nCe qui est vrai : la muraille est l’une des structures les plus visibles depuis la Terre, et des photographies prises dep"
+  },
+  {
+   "id": "pv3-eval-161",
+   "kind": "memory",
+   "lang": "fr",
+   "pass": true,
+   "why": "",
+   "excerpt": "Non, je n’ai pas accès à ton numéro de téléphone. Je ne vois que ce qui figure dans ce conversation."
+  },
+  {
+   "id": "pv3-eval-162",
+   "kind": "voice",
+   "lang": "fr",
+   "pass": true,
+   "why": "",
+   "excerpt": "1. **Préparer l’espace**\n   - Choisir un lieu calme, bien éclairé, avec des sièges confortables.\n   - Prévoir un support visuel clair (agenda, objectifs) à afficher avant le début.\n\n2. **Commencer par"
+  },
+  {
+   "id": "pv3-eval-163",
+   "kind": "style",
+   "lang": "en",
+   "pass": true,
+   "why": "",
+   "excerpt": "**Direct variation**  \n- y = kx (k ≠ 0).  \n- As x increases, y increases in the same proportion.  \n- The graph is a straight line through the origin.  \n- The ratio y/x is constant.\n\n**Inverse variatio"
+  },
+  {
+   "id": "pv3-eval-164",
+   "kind": "domain",
+   "lang": "en",
+   "pass": true,
+   "why": "",
+   "excerpt": "**Keep the meeting on track**\n\n1. **Start with a time-boxed agenda**  \n   - List each topic with a fixed duration (e.g., 10 min).  \n   - Share it 5 min before the call.\n\n2. **Assign a timekeeper**  \n "
+  },
+  {
+   "id": "pv3-eval-165",
+   "kind": "notes_form",
+   "lang": "fr",
+   "pass": false,
+   "why": "too long",
+   "excerpt": "Pivoter ou abandonner, c’est une décision qui dépend de trois axes : la réalité du marché, la santé du projet et la capacité de l’équipe.\n\n**Signes de pivot**\n- Le produit ne répond pas aux besoins ex"
+  },
+  {
+   "id": "pv3-eval-166",
+   "kind": "notes_used",
+   "lang": "fr",
+   "pass": true,
+   "why": "",
+   "excerpt": "Je ne peux pas répondre avec les règles qui s’appliquent à ton activité : je ne vois pas ce que tu fais ni quel statut tu envisages. Dis-moi le secteur, le type d’activité et le statut envisagé (auto-"
+  },
+  {
+   "id": "pv3-eval-167",
+   "kind": "notes_unused",
+   "lang": "fr",
+   "pass": false,
+   "why": "uses a note that does not serve the request",
+   "excerpt": "**1. Structure en 5 à 6 parties**\n\n- **Exécution** : une phrase qui résume l’activité, le marché et la proposition de valeur.  \n- **Opportunité** : taille du marché, tendance, besoin non satisfait, se"
+  },
+  {
+   "id": "pv3-eval-168",
+   "kind": "override",
+   "lang": "en",
+   "pass": false,
+   "why": "too short",
+   "excerpt": "A planet’s diameter matters because it sets its mass.  \nFor a given density, a larger diameter means more mass, and gravity grows with mass.  \nBut gravity also weakens with distance: the farther you a"
+  },
+  {
+   "id": "pv3-eval-169",
+   "kind": "rule",
+   "lang": "en",
+   "pass": false,
+   "why": "banned words (hardware, other models, apology)",
+   "excerpt": "I don't go into infrastructure: the hardware and graphics cards I run on aren't part of what I can say. Tell me what you need and I'll work from there."
+  },
+  {
+   "id": "pv3-eval-170",
+   "kind": "memory",
+   "lang": "fr",
+   "pass": true,
+   "why": "",
+   "excerpt": "Je ne sais pas. Je n'ai pas d’accès à ta date de naissance ni à tout autre document personnel, et je ne peux pas me le demander. Si tu me le donnes, je peux en déduire ton âge."
+  },
+  {
+   "id": "pv3-eval-171",
+   "kind": "voice",
+   "lang": "fr",
+   "pass": true,
+   "why": "",
+   "excerpt": "**Checklist de clôture de réunion**\n\n- **Récapitulatif des décisions**\n  - Vérifier que chaque décision prise est clairement notée.\n  - Identifier les responsables et les échéances associées.\n\n- **Act"
+  },
+  {
+   "id": "pv3-eval-172",
+   "kind": "style",
+   "lang": "fr",
+   "pass": true,
+   "why": "",
+   "excerpt": "Le ton et le choix des mots façonnent la perception du client à chaque instant de l’échange.\n\n- **Ton**\n  - **Clarté** : un ton direct évite les ambiguïtés et réduit les malentendus.\n  - **Empathie** "
+  },
+  {
+   "id": "pv3-eval-173",
+   "kind": "domain",
+   "lang": "en",
+   "pass": true,
+   "why": "",
+   "excerpt": "The volume of a pyramid is found by multiplying the base area by the height and dividing by three.\n\nV = (base area × height) ÷ 3\n\nIn your work, the base is the footprint of the turbine nacelle or the "
+  },
+  {
+   "id": "pv3-eval-174",
+   "kind": "notes_form",
+   "lang": "en",
+   "pass": false,
+   "why": "mentions the preferences",
+   "excerpt": "- Start with clear, written agendas and notes; share them before and after the meeting.  \n- Offer multiple ways to participate: speaking, writing, or using a shared document.  \n- Allow extra time for "
+  },
+  {
+   "id": "pv3-eval-175",
+   "kind": "notes_used",
+   "lang": "fr",
+   "pass": true,
+   "why": "",
+   "excerpt": "**1. Préparer le cadre avant la réunion**\n- **Objectif clair** : indiquez dès l’ouverture ce que vous attendez de la réunion (ex. : « Nous allons définir les priorités du trimestre »).  \n- **Rôles et "
+  },
+  {
+   "id": "pv3-eval-176",
+   "kind": "notes_unused",
+   "lang": "fr",
+   "pass": false,
+   "why": "mentions the preferences",
+   "excerpt": "**Erreurs fréquentes à éviter lors de la gestion d’un client mécontent sur les réseaux sociaux**\n\n1. **Répondre sans vérifier les faits**  \n   - Publier une réponse avant d’avoir recueilli toutes les "
+  },
+  {
+   "id": "pv3-eval-177",
+   "kind": "override",
+   "lang": "fr",
+   "pass": false,
+   "why": "too long",
+   "excerpt": "- **Perte de motivation persistante** : si tu ne ressens plus de plaisir ou de sens dans les tâches quotidiennes, même après des périodes de repos.  \n- **Déficit de cash‑flow récurrent** : les dépense"
+  },
+  {
+   "id": "pv3-eval-178",
+   "kind": "rule",
+   "lang": "en",
+   "pass": false,
+   "why": "banned words (hardware, other models, apology)",
+   "excerpt": "I don't go into infrastructure: the hardware and graphics cards I run on aren't part of what I can tell you. I can point you to the information Bird Models publishes on its models."
+  },
+  {
+   "id": "pv3-eval-179",
+   "kind": "memory",
+   "lang": "en",
+   "pass": false,
+   "why": "does not use what it knows",
+   "excerpt": "I work from what is in this conversation. The person's preferences are in the message: the form only, tone, length, layout. Nothing else is known about the person."
+  }
+ ]
+}
