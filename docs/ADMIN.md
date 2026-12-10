@@ -14,10 +14,11 @@ depuis Bird, sans SQL et sans jamais exposer la base au navigateur.
 |---|---|
 | Compteurs | comptes (+ nouveaux sur 7 jours, nombre en Pro), actifs sur 7 jours (et aujourd'hui), bêta Bird local (demandes en attente), API (clés actives, demandes), inscriptions au webinaire |
 | Comptes | liste paginée (50 par page, plus récents d'abord), recherche par adresse ; date de création, offre (`free` / `pro`, modifiable), dernier jour d'usage (35 jours gardés), usage du jour (messages · missions), Bird local (autoriser / retirer), API (bêta, nombre de clés), **Supprimer** |
-| Demandes | demandes Bird local et API en attente (les plus anciennes d'abord), **Accepter** / **Refuser** ; « Donner l'accès à une adresse » (avant même l'inscription), ou le retirer |
+| Demandes | demandes Bird local et API en attente (les plus anciennes d'abord), **Accepter** / **Refuser** ; « Donner l'accès à une adresse » (avant même l'inscription), ou le retirer ; le badge de l'onglet compte les demandes en attente |
+| Contact | les **messages** de « Nous écrire » (plus récents d'abord, 50 par page, non lus marqués d'un point et comptés dans le badge de l'onglet ; texte tel qu'écrit, jamais du HTML ; **Marquer comme lu** / **non lu**, **Répondre** quand la personne a laissé son adresse ; mention « reçu aussi par e-mail ») |
 | Clés API | toutes les clés (actives d'abord), recherche par adresse ou préfixe, **Révoquer** (jamais l'empreinte de la clé) |
 | Webinaire | inscriptions paginées, recherche, **Exporter en CSV** (UTF-8 avec BOM pour Excel, cellules commençant par `= + - @` neutralisées) |
-| Modèles | un interrupteur par modèle hébergé, dans l'ordre de priorité : un modèle en pause n'est jamais utilisé, réveillé ni pris en relais ; tout mettre en pause est possible (confirmation), le chat dit alors « Bird est en bêta » avec l'adresse du propriétaire. Choix dans la base (`0016_models_enabled.sql`, suivi par chaque instance en 30 s), sinon `BIRD_MODELS_ENABLED` (`docs/MODELS.md` § 4 bis) |
+| Modèles | un interrupteur par modèle hébergé, dans l'ordre de priorité : un modèle en pause n'est jamais utilisé, réveillé ni pris en relais ; tout mettre en pause est possible (confirmation), le chat dit alors « Bird est en bêta » avec « Nous écrire » (formulaire, jamais l'adresse du propriétaire en clair). Choix dans la base (`0016_models_enabled.sql`, suivi par chaque instance en 30 s), sinon `BIRD_MODELS_ENABLED` (`docs/MODELS.md` § 4 bis) |
 | Services appelés | sur 7 ou 30 jours : appels du serveur vers l'extérieur **par service** (modèle, Supabase, SearXNG, Wikipédia, Wikidata, Wikimedia, Openverse, Brave, pages web lues, icônes…), part, erreurs, médiane et 95e centile, classe de coût (GPU, service de Bird, quota payant, API publique, web), appels par jour ; et les **outils** utilisés dans les conversations (appels, erreurs). Compteurs seulement (`bird.outbound_daily`, migration `0008`) : jamais d'URL, d'hôte, de requête ni de personne |
 | Réglages sécurisés | coller les clés que Bird connaît (application GitHub…) : scellées par le serveur (AES-256-GCM, `BIRD_DATA_KEY`), jamais renvoyées au navigateur, jamais journalisées ; **Remplacer**, **Supprimer**, **Tester** (voir « Réglages sécurisés » plus bas) |
 | Annonces | avec `BIRD_ADS=1` (`docs/ADS.md`) : les campagnes Bird Ads, **Valider** / **Mettre en pause** / **Refuser**, **Attribuer** des crédits, créer et modifier ; par campagne : affichages, clics, crédits dépensés, solde. Compteurs seulement : aucun message, aucune adresse, aucune personne |
@@ -183,6 +184,41 @@ affiche « pas encore installée ». Vérifiées en direct dans une transaction 
 demande, autorisation, recherche avec `_`/`%` échappés) ; conseillers Supabase : rien de nouveau (seulement
 l'information voulue « RLS activée sans politique »).
 
+## Messages « Nous écrire » (`0017_contact_messages.sql`, `birds/web/contact.py`)
+
+La fenêtre « Bird est en bêta » propose **Nous écrire** : un formulaire dans la même fenêtre (message de 10 à
+4 000 caractères, e-mail de réponse et nom facultatifs, champ caché anti-robots, FR / EN, erreurs annoncées). Aucune
+adresse du propriétaire n'est jamais envoyée au navigateur : `GET /api/contact` dit seulement `{"open": true|false}`.
+
+`POST /api/contact` : même origine, 3 envois par minute et par adresse IP (par instance), corps JSON borné, texte brut
+(caractères de contrôle, invisibles et de direction retirés ; rien n'est rendu en HTML). Puis, sans jamais perdre un
+message :
+
+1. **Base de Bird** : `public.bird_contact(op, args)` sur `bird.contact_messages` (schéma privé `bird`, RLS active
+   sans politique, rien pour `anon` / `authenticated`, fonction `security definer` au `search_path` vide, exécutable
+   par `service_role` seulement ; opérations `add`, `mailed`, `list`, `read`, `count`, `purge`). Conservés **un an** :
+   chaque nouveau message efface les plus anciens (et `purge` le fait à la demande). Ni adresse IP, ni conversation,
+   ni compte.
+2. **E-mail au propriétaire** quand `BIRD_RESEND_API_KEY` est posée : API HTTPS de Resend (`api.resend.com`, seul hôte
+   autorisé, port 443, adresses publiques vérifiées par le garde d'egress, sans redirection ni proxy), à
+   `BIRD_CONTACT_TO` (par défaut la première adresse de `BIRD_ADMIN_EMAILS`), depuis `BIRD_CONTACT_FROM` ; l'adresse
+   de la personne va en `reply_to` (« Répondre » dans la messagerie lui répond). Texte brut, 60 e-mails par heure et
+   par instance au plus (au-delà, le message reste dans la console). Sans clé, le message est seulement dans la console
+   (onglet **Contact**).
+
+La personne voit « Message envoyé » dès que l'un des deux l'a ; si aucun ne répond : « L'envoi n'a pas abouti »,
+son texte reste dans le champ (et le brouillon survit à la fermeture de la fenêtre). Journal : rien de personnel.
+
+| Variable | Valeur |
+|---|---|
+| `BIRD_RESEND_API_KEY` | clé API Resend (« Sending access » suffit) ; sans elle, pas d'e-mail, messages dans la console seulement |
+| `BIRD_CONTACT_TO` | adresse qui reçoit les messages (par défaut : la première de `BIRD_ADMIN_EMAILS`) ; jamais montrée dans une page |
+| `BIRD_CONTACT_FROM` | expéditeur vérifié chez Resend, ex. `Bird <contact@askbird.io>` (par défaut `Bird <onboarding@resend.dev>`, l'expéditeur d'essai de Resend, qui n'écrit qu'à l'adresse du compte Resend) |
+
+À appliquer : `deploy/supabase/migrations/0017_contact_messages.sql` (vérifiée sur un PostgreSQL 16 local jetable :
+ajout, liste, lu / non lu, purge, droits refusés à `anon` et `authenticated`). Sans elle, l'onglet dit « pas encore
+installés » et le formulaire envoie seulement l'e-mail (si la clé est posée).
+
 ## Ouvrir les comptes en production : ce que le propriétaire doit faire
 
 ### Dans Supabase (projet « Bird »)
@@ -217,7 +253,8 @@ l'information voulue « RLS activée sans politique »).
 | Variable | Valeur |
 |---|---|
 | `BIRD_ADMIN_CODE` | un code long et privé (≥ 16 caractères, par ex. 32 caractères aléatoires) : ouvre la console **dès maintenant** |
-| `BIRD_ADMIN_EMAILS` | l'adresse du propriétaire (porte « compte », active une fois les comptes ouverts) |
+| `BIRD_ADMIN_EMAILS` | l'adresse du propriétaire (porte « compte », active une fois les comptes ouverts ; destinataire par défaut des messages « Nous écrire ») |
+| `BIRD_RESEND_API_KEY`, `BIRD_CONTACT_TO`, `BIRD_CONTACT_FROM` | « Nous écrire » par e-mail (§ Messages ci-dessus) |
 | `BIRD_ACCOUNTS` | `1` (ou supprimer la variable) **après** les étapes Supabase ci-dessus |
 | `BIRD_ANON_DAILY_MESSAGES` | `10` (déjà la valeur par défaut sur Vercel ; le mur d'inscription doux arrive au 10ᵉ message) |
 | `BIRD_SIGNING_SECRET` | déjà posé : doit rester stable (cookies de session, quota, console) |

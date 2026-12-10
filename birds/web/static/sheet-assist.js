@@ -455,7 +455,9 @@ export class SheetAssist {
         this.v.saveLog();
         await this.v.after(res, { scrollTo: true });
         const applied = { ...card, version: res.version, patch: { ...p, applied: true, confirm: null, id: res.patch.id,
-          ops: res.patch, lines: res.lines, diff: res.diff }, next: res.next }; // prettier-ignore
+          ops: res.patch, lines: res.lines, diff: res.diff, steps: res.steps }, next: res.next }; // prettier-ignore
+        // the change consented to, replayed step by step like any other (« voir Bird agir »)
+        if (res.steps?.length) this.v.replay({ steps: res.steps, onUndo: () => this.undoTurn(applied) }, res.diff?.changed);
         if (tid) settled.set(tid, applied);
         const node = this.appliedNode(applied);
         box.replaceWith(node);
@@ -541,10 +543,12 @@ export class SheetAssist {
   }
 
   // ---------------------------------------------------------------- acting on the grid
-  /** A change the harness applied in a turn asked from this panel: into the file's log (once), then onto the grid. */
-  async adopt(turn) {
+  /** A change the harness applied in a turn asked from this panel: into the file's log (once), then onto the grid,
+   * Bird's steps replayed there (« voir Bird agir »). `given`: the card of the stream's ``act`` event (workbook.js),
+   * which comes before the answer is written; the turn's own card later finds it adopted. */
+  async adopt(turn, given = null) {
     if (!this.live.has(turn.id)) return;
-    const card = K.cardOf(turn);
+    const card = given || K.cardOf(turn);
     const p = card?.patch;
     if (!p?.applied || !p.ops) return;
     const key = `${p.id}:${card.version}`;
@@ -552,11 +556,20 @@ export class SheetAssist {
     this.adopted.add(key);
     if (K.appendPatch(this.v.att, { ...p.ops, id: p.id }, card.version)) this.v.saveLog();
     const chart = (p.ops.ops || []).some((o) => o.op === "add_chart");
-    await this.v.reload({ changed: p.diff?.changed, at: chart ? null : p.diff?.cells?.[0], chartSheet: chart ? opSheet(p.ops) : null });
+    const steps = Array.isArray(p.steps) && p.steps.length ? p.steps : null;
+    const act = steps ? { steps, onUndo: () => this.undoTurn(card) } : null;
+    await this.v.reload({ changed: p.diff?.changed, at: chart ? null : p.diff?.cells?.[0], chartSheet: chart ? opSheet(p.ops) : null, act });
     const box = this.drawn.get(turn.id)?.querySelector(`[data-patch="${p.id}"]`);
     box?._redraw?.(); // its « Annuler » follows the log
     this.collapsePeek(box); // the card (count, Voir, Annuler) in view once the grid is drawn again
     this.tell(fill(this.a.applied, { n: card.version, what: chart && !K.diffCount(p.diff) ? fill(this.a.chart, { sheet: opSheet(p.ops) }) : this.countText(p.diff) }));
+  }
+
+  /** « Annuler ce tour » of the replay's summary card: the same undo as the card's « Annuler »; true once undone. */
+  async undoTurn(card) {
+    if (K.patchState(this.v.att, card.patch.id, card.version) !== "last") return false;
+    await this.undo(card);
+    return K.patchState(this.v.att, card.patch.id, card.version) === "undone";
   }
 
   async undo(card) {

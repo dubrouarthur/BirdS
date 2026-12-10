@@ -1581,7 +1581,11 @@ class _DemoRun:
     def scenario_workbook(self, prep) -> None:
         """The user's workbook, edited, audited, explained or queried by the harness (no model in the demo): the
         harness's own sentence and the workbook card."""
+        from birds.harness.workbook.hooks import act_event
+
         card = prep.card
+        if (act := act_event(prep)) is not None:
+            self.ctx.emit(act)  # the grid replays the patch, step by step, while the answer streams
         if card.get("intent") == "edit" and card.get("patch", {}).get("applied"):
             self.step("read_file", {"path": prep.name},
                       self.t(f"Version {card['version']} : {card['patch']['title']}",
@@ -4359,6 +4363,12 @@ class HarnessBackend:
                 )  # fmt: skip
                 if data_prep is not None:
                     user_sent = data_hooks.strip_note(user_sent) + data_prep.note
+                if getattr(data_prep, "workbook", False):
+                    from birds.harness.workbook.hooks import act_event
+
+                    # the patch the harness just applied, replayed on the open grid while the answer streams
+                    if (act := act_event(data_prep)) is not None:
+                        ctx.emit(act)
                 ctx.emit({"type": "user", "content": user_sent, "conv_lang": conv,
                           "conv_lang_src": "text" if decided else "ui"})  # fmt: skip
                 if pure_ocr and (image_texts or names):

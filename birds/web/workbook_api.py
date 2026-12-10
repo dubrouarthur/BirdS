@@ -352,6 +352,7 @@ def register(app, guard_request, check_access, api_error) -> None:
         check_access(request)
         from birds.harness.workbook import audit as A
         from birds.harness.workbook import hooks as H
+        from birds.harness.workbook import steps as STEPS
         from birds.harness.workbook import summary as S
         from birds.harness.workbook.ops import PatchError, apply, needs_confirm, validate
 
@@ -381,6 +382,7 @@ def register(app, guard_request, check_access, api_error) -> None:
             card = H.base_card(st, left, body.lang)
             return {"ok": True, "dry_run": body.dry_run, "patch": stored, "lines": lines, "version": st.version,
                     "diff": H._slim_diff(res["diff"]), "unchecked": res["unchecked"][:20],
+                    "steps": STEPS.of(res["facts"], body.lang),
                     "next": S.next_steps(st, res["facts"], left, body.lang), "audit": card["audit"],
                     "versions": card["versions"], "sheets": _sheets(st, body.lang), "active": sheet,
                     "window": window(st, sheet, body.r0, body.r1, body.lang)}  # fmt: skip

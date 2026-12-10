@@ -200,7 +200,7 @@ const state = {
   session: null,
   overview: null,
   tab: "users",
-  lists: { users: { page: 1, q: "" }, keys: { page: 1, q: "" }, webinar: { page: 1, q: "" } },
+  lists: { users: { page: 1, q: "" }, keys: { page: 1, q: "" }, webinar: { page: 1, q: "" }, messages: { page: 1, q: "" } },
   serviceDays: 7,
   purged: null, // the last purge's sentence, shown above the table (role=status)
   adEdit: null, // « Annonces »: "new", or the id of the campaign whose form is open
@@ -440,12 +440,19 @@ function statsView() {
 }
 
 const SHORT_TABS = new Set(["keys", "services", "vault"]);
-const ALL_TABS = ["users", "requests", "keys", "webinar", "models", "services", "caches", "vault", "ads"];
+// « Contact »: the « Nous écrire » messages, a tab of their own next to « Demandes »
+export const ALL_TABS = ["users", "requests", "contact", "keys", "webinar", "models", "services", "caches", "vault", "ads"];
+
+/** The number on a tab: what waits for the owner there (requests to accept, messages not read yet). */
+export function tabBadge(id, counts = {}) {
+  if (id === "requests") return (counts.beta_pending || 0) + (counts.api?.pending || 0);
+  if (id === "contact") return counts.messages_unread || 0;
+  return 0;
+}
 
 function tabsView() {
   const TABS = ALL_TABS.filter((id) => id !== "ads" || state.session?.ads); // « Annonces »: only with BIRD_ADS=1
   const c = state.overview?.counts || {};
-  const pending = (c.beta_pending || 0) + (c.api?.pending || 0);
   const list = h("div", { class: "tabs", role: "tablist", "aria-label": t("title") });
   for (const id of TABS) {
     const selected = state.tab === id;
@@ -469,7 +476,7 @@ function tabsView() {
     }, [
       // a phone gets the short label where there is one (« Clés », « Services »): six tabs fit 360 px
       ...(SHORT_TABS.has(id) ? [h("span", { class: "tab-long", text: t(`tab.${id}`) }), h("span", { class: "tab-short", text: t(`tab.${id}.short`) })] : [h("span", { text: t(`tab.${id}`) })]),
-      id === "requests" && pending ? h("span", { class: "badge", text: String(pending) }) : null,
+      tabBadge(id, c) ? h("span", { class: "badge", text: String(tabBadge(id, c)), "aria-label": t(id === "contact" ? "msg.unread.n" : "req.pending.n", { n: tabBadge(id, c) }) }) : null,
     ]);
     list.append(b);
   }
@@ -681,6 +688,69 @@ function requestCard(kind, row) {
       h("button", { class: "btn btn-outline", type: "button", text: t("req.refuse"), "aria-label": t("req.refuse.aria", { email: row.email }), onclick: () => decide("refuse") }),
       h("button", { class: "btn btn-primary", type: "button", text: t("req.approve"), "aria-label": t("req.approve.aria", { email: row.email }), onclick: () => decide("approve") }),
     ]),
+  ]);
+}
+
+// « Nous écrire » (birds/web/contact.py): the messages, newest first; plain text only (textContent), never HTML
+
+/** The muted line under a message: when, language, and whether it was also e-mailed. */
+export function messageMeta(lang, row) {
+  const parts = [shortDate(row.created_at, lang), (row.lang || "fr").toUpperCase()];
+  if (row.mailed_at) parts.push(translate(lang, "msg.mailed"));
+  return parts.join(" · ");
+}
+
+/** A reply link: the person's own address and a subject, only when they gave one (never the owner's). */
+export function replyHref(row, lang = "fr") {
+  if (!row?.email || !looksLikeEmail(row.email)) return null;
+  return `mailto:${row.email}?subject=${encodeURIComponent(translate(lang, "msg.subject"))}`;
+}
+
+function messageCard(row) {
+  const unread = !row.read_at;
+  const who = row.name || row.email || t("msg.anon");
+  const mark = async () => {
+    const r = await call(`/api/admin/messages/${row.id}/read`, { method: "POST", body: { read: unread } });
+    if (!r.ok) return failed(r);
+    toast(t(unread ? "msg.marked" : "msg.unmarked"));
+    refreshOverview();
+    loadPanel({ keepFocus: `msg-mark-${row.id}` });
+  };
+  const reply = replyHref(row, state.lang);
+  return h("li", { class: `req msg${unread ? " is-unread" : ""}` }, [
+    h("div", { class: "req-main" }, [
+      h("span", { class: "msg-who" }, [
+        unread ? h("span", { class: "msg-dot", "aria-hidden": "true" }) : null,
+        h("span", { class: "email", text: who }),
+        unread ? h("span", { class: "sr-only", text: ` (${t("msg.unread")})` }) : null,
+      ]),
+      row.name && row.email ? h("span", { class: "muted email", text: row.email }) : null,
+      h("span", { class: "muted", text: messageMeta(state.lang, row) }),
+      h("p", { class: "req-text msg-text", text: row.message || "" }),
+    ]),
+    h("div", { class: "req-actions" }, [
+      reply ? h("a", { class: "btn btn-outline", href: reply, text: t("msg.reply"), "aria-label": t("msg.reply.aria", { who }) }) : null,
+      h("button", {
+        class: unread ? "btn btn-primary" : "btn btn-outline", type: "button", id: `msg-mark-${row.id}`,
+        text: t(unread ? "msg.read" : "msg.unread.mark"), "aria-label": t(unread ? "msg.read.aria" : "msg.unread.aria", { who }), onclick: mark,
+      }),
+    ]),
+  ]);
+}
+
+function messagesSection(list) {
+  const id = "req-messages";
+  const n = list.unread || 0;
+  const body = list.available === false
+    ? h("p", { class: "empty", text: t("msg.off") })
+    : list.rows?.length
+      ? h("ul", { class: "reqs" }, list.rows.map(messageCard))
+      : h("p", { class: "empty", text: t("msg.empty") });
+  return h("section", { class: "block", "aria-labelledby": id }, [
+    h("h2", { id }, [h("span", { text: t("msg.title") }), n ? h("span", { class: "badge", text: String(n), "aria-label": t("msg.unread.n", { n }) }) : null]),
+    h("p", { class: "muted", text: t("msg.lead") }),
+    body,
+    list.available === false ? null : pager("messages", list, list.total),
   ]);
 }
 
@@ -1395,6 +1465,11 @@ async function loadPanel({ keepFocus } = {}) {
     if (seq !== loadSeq) return;
     if (!b.ok) return panelError(panel, b);
     parts = requestsView(b.data, a.ok ? a.data : { available: false });
+  } else if (tab === "contact") {
+    const m = await call(`/api/admin/messages?page=${state.lists.messages.page}`);
+    if (seq !== loadSeq) return;
+    if (!m.ok) return panelError(panel, m);
+    parts = [messagesSection(m.data)];
   } else if (tab === "caches") {
     const r = await call(`/api/admin/caches?lang=${state.lang}`);
     if (seq !== loadSeq) return;
