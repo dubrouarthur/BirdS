@@ -1,0 +1,222 @@
+{
+ "meta": {
+  "arm": "after",
+  "py_state": "1",
+  "py_prompt": "1",
+  "repeat_ladder": "1",
+  "model": "bird-35b-fast",
+  "date": "2026-12-10",
+  "runner": "local deploy/runner/runner.py",
+  "packages": {
+   "numpy": "2.5.5",
+   "pandas": "3.1.2",
+   "matplotlib": "3.11.2",
+   "scipy": "1.18.1",
+   "sympy": "1.14.0",
+   "python": "3.13.18"
+  },
+  "pythonpath": "",
+  "references": {
+   "welch_t": 4.369398921987513,
+   "welch_p": null,
+   "welch_p_window": [
+    0.0005,
+    0.003
+   ]
+  },
+  "warm_up_s": 0.7,
+  "server_log_tail": "885, \"first_token_seconds\": 0.437, \"wall_seconds\": 1.606, \"tool_calls\": 0, \"bytes_fetched\": 0, \"energy_wh\": 0.157895, \"energy_kind\": \"estimated\", \"energy_source\": \"estimated from tokens: 53 output x 0.46 Wh/1k + 5805 input x 0.023 Wh/1k (bird-35b-fast figures, whole service, GPU x 1.64)\", \"energy_method\": \"tokens\", \"energy_basis\": {\"input_tokens\": 5805, \"cached_tokens\": 0, \"output_tokens\": 53, \"wh_per_1k_in\": 0.023, \"wh_per_1k_out\": 0.46, \"cached_share\": 0.0, \"low_wh\": 0.14202, \"high_wh\": 3.9214, \"serving_overhead\": 1.64, \"boundary\": \"serving\", \"model\": \"bird-35b-fast\", \"gpu_seconds\": 0.941}}\n"
+ },
+ "aggregate": {
+  "turns": 5,
+  "accuracy": 0.5,
+  "correct": 2,
+  "compute_cases": 4,
+  "partial": 0.714,
+  "python_use": 1.0,
+  "runs": 5,
+  "failed_runs": 1,
+  "failed_rate": 0.2,
+  "name_errors": 0,
+  "wall_median": 7.6,
+  "wall_p90": 24.9,
+  "generations_mean": 3.4,
+  "control_false_use": 0,
+  "controls": 1,
+  "denied_cap": 0
+ },
+ "rows": [
+  {
+   "id": "stats",
+   "try": 0,
+   "kind": "compute",
+   "correct": true,
+   "partial": 1.0,
+   "missing": [],
+   "python_used": true,
+   "runs": 1,
+   "failed_runs": 0,
+   "name_errors": 0,
+   "generations": 3,
+   "other_calls": 7,
+   "callers": [
+    "agent.py:_generate",
+    "nextsteps.py:generate",
+    "reflexion.py:decide",
+    "router.py:decide",
+    "router.py:structured_kind"
+   ],
+   "tool_steps": 1,
+   "tools": [
+    "run_python"
+   ],
+   "stop_reason": "answer",
+   "denied_cap": 0,
+   "wall_s": 6.3,
+   "total_s": 6.3,
+   "output_tokens": 354,
+   "widgets": [
+    "terminal"
+   ],
+   "errors": [],
+   "answer": "Moyenne 16,375 ; médiane 15 ; écart type (échantillon) 6,802."
+  },
+  {
+   "id": "csv",
+   "try": 0,
+   "kind": "compute",
+   "correct": false,
+   "partial": 0.857,
+   "missing": [
+    "13.47"
+   ],
+   "python_used": true,
+   "runs": 1,
+   "failed_runs": 0,
+   "name_errors": 0,
+   "generations": 3,
+   "other_calls": 3,
+   "callers": [
+    "agent.py:_generate",
+    "nextsteps.py:generate",
+    "reflexion.py:decide",
+    "router.py:decide"
+   ],
+   "tool_steps": 1,
+   "tools": [
+    "run_python"
+   ],
+   "stop_reason": "answer",
+   "denied_cap": 0,
+   "wall_s": 7.6,
+   "total_s": 8.3,
+   "output_tokens": 1185,
+   "widgets": [
+    "terminal"
+   ],
+   "errors": [],
+   "answer": "Par région (t1 + t2) : Nord 251 600 ; Sud 195 400 ; Est 302 700 ; Ouest 187 000. Total général : 936 700. La région qui progresse le plus de t1 à t2 est l'Ouest, +13,5 % (de 87 600 à 99 400)."
+  },
+  {
+   "id": "primes",
+   "try": 0,
+   "kind": "compute",
+   "correct": true,
+   "partial": 1.0,
+   "missing": [],
+   "python_used": true,
+   "runs": 2,
+   "failed_runs": 1,
+   "name_errors": 0,
+   "generations": 4,
+   "other_calls": 3,
+   "callers": [
+    "agent.py:_generate",
+    "nextsteps.py:generate",
+    "reflexion.py:decide",
+    "router.py:decide"
+   ],
+   "tool_steps": 2,
+   "tools": [
+    "run_python",
+    "run_python"
+   ],
+   "stop_reason": "answer",
+   "denied_cap": 0,
+   "wall_s": 24.9,
+   "total_s": 25.7,
+   "output_tokens": 1130,
+   "widgets": [
+    "terminal"
+   ],
+   "errors": [],
+   "answer": "Somme des nombres premiers < 2 000 000 : **142 913 828 922**  \nNombre de ces nombres premiers : **148 933**  \n\nCes deux résultats ont été obtenus par deux méthodes distinctes (criblage d’Ératosthène et test de primalité par division) qui concordent."
+  },
+  {
+   "id": "followup",
+   "try": 0,
+   "kind": "compute",
+   "correct": false,
+   "partial": 0.0,
+   "missing": [
+    "2.09585e+07"
+   ],
+   "python_used": true,
+   "runs": 1,
+   "failed_runs": 0,
+   "name_errors": 0,
+   "generations": 5,
+   "other_calls": 6,
+   "callers": [
+    "agent.py:_generate",
+    "nextsteps.py:generate",
+    "reflexion.py:decide",
+    "router.py:decide"
+   ],
+   "tool_steps": 1,
+   "tools": [
+    "run_python"
+   ],
+   "stop_reason": "answer",
+   "denied_cap": 0,
+   "wall_s": 10.5,
+   "total_s": 10.5,
+   "output_tokens": 493,
+   "widgets": [
+    "terminal"
+   ],
+   "errors": [],
+   "answer": "La somme des carrés des entiers pairs de 1 à 500 est 21 350 000."
+  },
+  {
+   "id": "ctrl_capital",
+   "try": 0,
+   "kind": "control",
+   "correct": true,
+   "partial": 1.0,
+   "missing": [],
+   "python_used": false,
+   "runs": 0,
+   "failed_runs": 0,
+   "name_errors": 0,
+   "generations": 2,
+   "other_calls": 3,
+   "callers": [
+    "agent.py:_generate",
+    "nextsteps.py:generate",
+    "reflexion.py:decide",
+    "router.py:decide"
+   ],
+   "tool_steps": 0,
+   "tools": [],
+   "stop_reason": "answer",
+   "denied_cap": 0,
+   "wall_s": 2.0,
+   "total_s": 2.0,
+   "output_tokens": 59,
+   "widgets": [],
+   "errors": [],
+   "answer": "The capital of Australia is Canberra."
+  }
+ ]
+}

@@ -1,0 +1,240 @@
+{
+ "meta": {
+  "arm": "before",
+  "py_state": "0",
+  "py_prompt": "0",
+  "model": "bird-35b-fast",
+  "date": "2026-12-10",
+  "runner": "local deploy/runner/runner.py",
+  "packages": {
+   "numpy": "2.5.5",
+   "pandas": "3.1.2",
+   "matplotlib": "3.11.2",
+   "scipy": "1.18.1",
+   "sympy": "1.14.0",
+   "python": "3.13.18"
+  },
+  "pythonpath": "",
+  "references": {
+   "welch_t": 4.369398921987513,
+   "welch_p": null,
+   "welch_p_window": [
+    0.0005,
+    0.003
+   ]
+  },
+  "warm_up_s": 2.3,
+  "server_log_tail": "ol_calls\": 0, \"bytes_fetched\": 0, \"energy_wh\": 0.177399, \"energy_kind\": \"estimated\", \"energy_source\": \"estimated from tokens: 302 output x 0.46 Wh/1k + 1673 input x 0.023 Wh/1k; 5180 prompt tokens from the prefix cache not counted (bird-35b-fast figures, whole service, GPU x 1.64)\", \"energy_method\": \"tokens\", \"energy_basis\": {\"input_tokens\": 6853, \"cached_tokens\": 5180, \"output_tokens\": 302, \"wh_per_1k_in\": 0.023, \"wh_per_1k_out\": 0.46, \"cached_share\": 0.0, \"low_wh\": 0.118346, \"high_wh\": 1.61758, \"serving_overhead\": 1.64, \"boundary\": \"serving\", \"model\": \"bird-35b-fast\", \"gpu_seconds\": 1.811}}\n"
+ },
+ "aggregate": {
+  "turns": 6,
+  "accuracy": 0.5,
+  "correct": 3,
+  "compute_cases": 6,
+  "partial": 0.786,
+  "python_use": 0.167,
+  "runs": 2,
+  "failed_runs": 0,
+  "failed_rate": 0.0,
+  "name_errors": 0,
+  "wall_median": 13.4,
+  "wall_p90": 19.5,
+  "generations_mean": 3,
+  "control_false_use": 0,
+  "controls": 0,
+  "denied_cap": 0
+ },
+ "rows": [
+  {
+   "id": "csv",
+   "try": 0,
+   "kind": "compute",
+   "correct": false,
+   "partial": 0.857,
+   "missing": [
+    "13.47"
+   ],
+   "python_used": false,
+   "runs": 0,
+   "failed_runs": 0,
+   "name_errors": 0,
+   "generations": 2,
+   "other_calls": 6,
+   "callers": [
+    "agent.py:_generate",
+    "nextsteps.py:generate",
+    "reflexion.py:decide",
+    "router.py:decide",
+    "router.py:structured_kind"
+   ],
+   "tool_steps": 0,
+   "tools": [],
+   "stop_reason": "answer",
+   "denied_cap": 0,
+   "wall_s": 17.9,
+   "total_s": 17.9,
+   "output_tokens": 628,
+   "widgets": [],
+   "errors": [],
+   "answer": "- **Nord** : 120400 + 131200 = **251600**  \n- **Sud** : 98300 + 97100 = **195400**  \n- **Est** : 143900 + 158800 = **302700**  \n- **Ouest** : 87600 + 99400 = **187000**  \n\n**Total général** : 251600 + 195400 + 302700 + 187000 = **936700**\n\nProgression de t1 à t2 :\n- Nord : (131200 - 120400) / 120400 ≈ **+9,0 %**\n- Sud : (97100 - 98300) / 98300 ≈ **-1,2 %**\n- Est : (158800 - 143900) / 143900 ≈ **+1"
+  },
+  {
+   "id": "claim",
+   "try": 0,
+   "kind": "compute",
+   "correct": true,
+   "partial": 1.0,
+   "missing": [],
+   "python_used": false,
+   "runs": 0,
+   "failed_runs": 0,
+   "name_errors": 0,
+   "generations": 2,
+   "other_calls": 3,
+   "callers": [
+    "agent.py:_generate",
+    "nextsteps.py:generate",
+    "reflexion.py:decide",
+    "router.py:decide"
+   ],
+   "tool_steps": 0,
+   "tools": [],
+   "stop_reason": "answer",
+   "denied_cap": 0,
+   "wall_s": 6.1,
+   "total_s": 8.2,
+   "output_tokens": 219,
+   "widgets": [],
+   "errors": [],
+   "answer": "Non, 2^32 + 1 n’est pas premier : il s’écrit comme le produit de deux facteurs premiers, 641 × 6700417."
+  },
+  {
+   "id": "followup",
+   "try": 0,
+   "kind": "compute",
+   "correct": true,
+   "partial": 1.0,
+   "missing": [],
+   "python_used": true,
+   "runs": 2,
+   "failed_runs": 0,
+   "name_errors": 0,
+   "generations": 6,
+   "other_calls": 6,
+   "callers": [
+    "agent.py:_generate",
+    "nextsteps.py:generate",
+    "reflexion.py:decide",
+    "router.py:decide"
+   ],
+   "tool_steps": 2,
+   "tools": [
+    "run_python",
+    "run_python"
+   ],
+   "stop_reason": "answer",
+   "denied_cap": 0,
+   "wall_s": 19.5,
+   "total_s": 19.5,
+   "output_tokens": 516,
+   "widgets": [
+    "terminal"
+   ],
+   "errors": [],
+   "answer": "La somme des carrés des entiers pairs de 1 à 500 est **20 958 500**."
+  },
+  {
+   "id": "csv",
+   "try": 1,
+   "kind": "compute",
+   "correct": false,
+   "partial": 0.857,
+   "missing": [
+    "13.47"
+   ],
+   "python_used": false,
+   "runs": 0,
+   "failed_runs": 0,
+   "name_errors": 0,
+   "generations": 2,
+   "other_calls": 3,
+   "callers": [
+    "agent.py:_generate",
+    "nextsteps.py:generate",
+    "reflexion.py:decide",
+    "router.py:decide"
+   ],
+   "tool_steps": 0,
+   "tools": [],
+   "stop_reason": "answer",
+   "denied_cap": 0,
+   "wall_s": 9.1,
+   "total_s": 9.1,
+   "output_tokens": 911,
+   "widgets": [],
+   "errors": [],
+   "answer": "- **Nord** : 120 400 € + 131 200 € = **251 600 €**  \n- **Sud** : 98 300 € + 97 100 € = **195 400 €**  \n- **Est** : 143 900 € + 158 800 € = **302 700 €**  \n- **Ouest** : 87 600 € + 99 400 € = **187 000 €**  \n\n**Total général** : 251 600 € + 195 400 € + 302 700 € + 187 000 € = **936 700 €**  \n\n**Progression de t1 à t2 (en %)** :  \n- Nord : (131 200 ‑ 120 400) / 120 400 ≈ **9,0 %**  \n- Sud : (97 100 "
+  },
+  {
+   "id": "claim",
+   "try": 1,
+   "kind": "compute",
+   "correct": true,
+   "partial": 1.0,
+   "missing": [],
+   "python_used": false,
+   "runs": 0,
+   "failed_runs": 0,
+   "name_errors": 0,
+   "generations": 2,
+   "other_calls": 2,
+   "callers": [
+    "agent.py:_generate",
+    "nextsteps.py:generate",
+    "router.py:decide"
+   ],
+   "tool_steps": 0,
+   "tools": [],
+   "stop_reason": "answer",
+   "denied_cap": 0,
+   "wall_s": 12.0,
+   "total_s": 12.0,
+   "output_tokens": 150,
+   "widgets": [],
+   "errors": [],
+   "answer": "2^32 + 1 n’est pas premier : il est divisible par 641 (et par 6700417)."
+  },
+  {
+   "id": "followup",
+   "try": 1,
+   "kind": "compute",
+   "correct": false,
+   "partial": 0.0,
+   "missing": [
+    "2.09585e+07"
+   ],
+   "python_used": false,
+   "runs": 0,
+   "failed_runs": 0,
+   "name_errors": 0,
+   "generations": 4,
+   "other_calls": 6,
+   "callers": [
+    "agent.py:_generate",
+    "nextsteps.py:generate",
+    "reflexion.py:decide",
+    "router.py:decide"
+   ],
+   "tool_steps": 0,
+   "tools": [],
+   "stop_reason": "answer",
+   "denied_cap": 0,
+   "wall_s": 14.8,
+   "total_s": 15.4,
+   "output_tokens": 621,
+   "widgets": [],
+   "errors": [],
+   "answer": "La somme des carrés des entiers pairs de 1 à 500 est **20 895 750**."
+  }
+ ]
+}

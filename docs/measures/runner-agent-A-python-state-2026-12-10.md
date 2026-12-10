@@ -2,7 +2,7 @@
 
 Mesure en ligne sur **Bird 35B Fast**, appli réelle (route `/api/chat` en SSE) et Bird Runner **local**
 (`deploy/runner/runner.py`, jeton aléatoire), exécutions strictement en série. Paquets du runner : numpy 2.5.5,
-pandas 3.1.2, scipy 1.18.1, sympy 1.14.0, matplotlib 3.11.2. Script : `scripts/runner_agent_eval.py` (18 cas,
+pandas 3.1.2, scipy 1.18.1, sympy 1.14.0, matplotlib 3.11.2. Script : `scripts/runner_state_eval.py` (18 cas,
 références recalculées au démarrage, `--check`). Lignes brutes : `runner-agent-A-python-state-2026-12-10.json`.
 
 Bras : `before` = `BIRD_PY_STATE=0` (aujourd'hui) ; `state` = `BIRD_PY_STATE=1`. Le texte de l'outil `run_python`
