@@ -88,11 +88,12 @@ def test_4b_prompt_is_byte_identical(tmp_path, monkeypatch):
     assert tok.apply_chat_template(msgs, tools=agent.tools) == tok.apply_chat_template(msgs, tools=want)
 
 
-def test_35b_gets_its_description_same_name_place_parameters(tmp_path):
+def test_35b_gets_its_description_same_name_place_parameters(tmp_path, monkeypatch):
+    _state(monkeypatch, False)  # the state sentence is test_state_sentence_only_when_state_is_kept's (merged builds)
     four = Agent(FakeClient([]), TemplateTokenizer(), _cfg(tmp_path))
     big = Agent(FakeClient([]), TemplateTokenizer(), _cfg(tmp_path, models.BIRD_35B_FAST))
     t = _tool(big)
-    assert t["function"]["description"] == pytool.DESCRIPTION  # no state wrapper in this build: never promised
+    assert t["function"]["description"] == pytool.DESCRIPTION  # state off: no sentence promising it
     assert t["function"]["parameters"] == TRAINED["function"]["parameters"]
     assert t["function"]["name"] == "run_python" and t["type"] == TRAINED["type"]
     assert set(t["function"]) == set(TRAINED["function"])
