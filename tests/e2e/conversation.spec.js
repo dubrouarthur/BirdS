@@ -8,6 +8,7 @@
 // the back button (R4), « Continuer » (R23). No third-party request, no CSP or script error, no horizontal scroll.
 // ONLY=<config part> narrows the configs, PART=<name,name> the parts.
 const { chromium } = require("playwright");
+const { settingsSection } = require("./nav-ui"); // Réglages in sections (UI/UX batch B)
 const path = require("path");
 const fs = require("fs");
 const { openReady } = require("./canvas-ui.js");
@@ -284,6 +285,8 @@ part("delete", async (page, name, fail, shot) => {
   if (!(await page.locator(".turn-user").count())) fail("R13: the restored conversation is not shown");
   // « Effacer toutes les conversations » lives in Réglages › Données (UX audit 03/12/2026)
   await page.evaluate(() => document.querySelector("#nav-settings")?.click());
+  await page.waitForSelector('[data-act="clear-all"]', { state: "attached" });
+  await settingsSection(page, '[data-act="clear-all"]'); // a phone: « Données » as its own page (UI/UX batch B)
   await page.click('[data-act="clear-all"]');
   await page.waitForSelector("dialog.cx-confirm[open]");
   await page.waitForTimeout(300);
@@ -507,7 +510,7 @@ part("tray", async (page, name, fail, shot) => {
       try {
         await fn(page, name, fail, shot, ctx);
       } catch (e) {
-        fail(`threw ${e.message.split("\n")[0]}`);
+        fail(`threw ${e.message.split("\n").slice(0, 3).join(" ")}`);
         await page.screenshot({ path: path.join(OUT, `FAIL-${pname}-${name}.png`) }).catch(() => {});
       }
     }

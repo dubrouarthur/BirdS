@@ -467,6 +467,7 @@ async function screenshots(browser) {
     check(await noScroll(d.page), `${name}: the turn-off question fits the width`);
     await shot(d.page, `workspace-memoff-${name}.png`, "#settings-memory");
     await d.page.click('[data-act="mem-off-cancel"]');
+    await settingsSection(d.page, "#ws-sync"); // « Données » is its own page on a phone (UI/UX batch B)
     await d.page.locator("#ws-sync").scrollIntoViewIfNeeded();
     await sleep(200);
     await shot(d.page, `workspace-donnees-${name}.png`, "#ws-sync");

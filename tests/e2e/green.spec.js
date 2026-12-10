@@ -35,8 +35,7 @@ async function send(p, text) {
 async function openFootprint(p) {
   if (await p.isVisible("#btn-footprint")) await p.click("#btn-footprint");
   else {
-    if (!(await p.isVisible("#nav-footprint"))) await p.click("#btn-menu");
-    await navTo(p, "#nav-footprint");
+    await navTo(p, "#nav-footprint"); // the profile menu (it opens the drawer on a phone)
   }
   await p.waitForSelector('[data-fp="hero"], [data-fp="empty"]');
   await p.waitForTimeout(1600);

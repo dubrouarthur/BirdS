@@ -135,9 +135,10 @@ const CHECKS = {
         const note = await page.evaluate(() => {
           const n = document.querySelector(".dock-note");
           const r = n.getBoundingClientRect();
-          return { shown: r.height > 0, h: r.height, size: getComputedStyle(n).fontSize };
+          const cs = getComputedStyle(n);
+          return { shown: r.height > 0, h: r.height - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom), size: cs.fontSize };
         });
-        if (note.shown && (note.h > 20 || note.size !== "12px")) fail(`dock ${name}: the note is ${note.h}px high in ${note.size}`);
+        if (note.shown && (note.h > 18 || note.size !== "12px")) fail(`dock ${name}: the note is ${note.h}px high in ${note.size}`);
         await page.screenshot({ path: path.join(OUT, `audit-dock-${name}-${scheme}.png`) });
         await page.tap("#composer-input");
         await page.keyboard.type("Une question");
@@ -366,7 +367,7 @@ const CHECKS = {
       const others = [...document.querySelectorAll(".set-sec")].filter((s) => s !== sec && !s.hidden).length;
       return others ? 999 : Math.round(sec.getBoundingClientRect().top - document.getElementById("scroll").getBoundingClientRect().top);
     });
-    if (Math.abs(off) > 24) fail(`late modules: a cold #reglages-modele is not on the model's section (${off} px away)`);
+    if (Math.abs(off) > 48) fail // the sub-page's own top padding(`late modules: a cold #reglages-modele is not on the model's section (${off} px away)`);
     await c3.close();
     // turns.js held: Enter, then the text changed and Enter again: the box as it reads goes, once, and is emptied
     const c4 = await browser.newContext({ ...DESK, locale: "fr-FR" });

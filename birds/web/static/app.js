@@ -1103,6 +1103,7 @@ function deleteConv(id, title) {
     menuFor = null;
     document.removeEventListener("pointerdown", convMenuOutside, true);
   }
+  placeConvMenu(null); // the floating menu (a phone's sheet and its scrim) goes with its row
   if (wasOpen) openConv(null);
   else renderSidebar();
   if (
@@ -2006,9 +2007,12 @@ function updateComposer() {
   // the paperclip counts the images too where it is the only button (no photo button on a large screen)
   const photoShown =
     photo.offsetParent !== null && getComputedStyle(photo).display !== "none";
-  const nDocs = photoShown ? nAtt - images : nAtt;
+  // a phone's « + » stands alone (the paperclip is hidden): it counts every attachment
+  const attachShown = $("btn-attach").offsetParent !== null;
+  const nDocs = !attachShown ? 0 : photoShown ? nAtt - images : nAtt;
+  const nPlus = !photoShown ? 0 : attachShown ? images : nAtt;
   $("btn-attach").dataset.count = nDocs ? String(nDocs) : "";
-  $("btn-photo").dataset.count = images && photoShown ? String(images) : "";
+  $("btn-photo").dataset.count = nPlus ? String(nPlus) : "";
   // most reasons stay for screen readers only; a pending approval is shown, with a way to reach the request
   const why = $("send-why");
   const shown =
@@ -5083,7 +5087,10 @@ function bind() {
       const target = e.target;
       // Escape in another field (the conversation search, a rename box) never stops the answer that is being
       // written; it still closes the drawer or leaves a page view (the stop() branch below checks the target)
-      if (isNarrow() && document.body.classList.contains("side-open"))
+      // a floating menu on top (a row's ⋯, a phone's sheet; the profile menu) closes first, whatever has the focus
+      if (menuFor !== null) closeConvMenu(true);
+      else if (!$("side-menu").hidden) closeProfileMenu(true);
+      else if (isNarrow() && document.body.classList.contains("side-open"))
         setSidebar(false); // the open drawer is on top: Escape closes it first, an answer keeps streaming
       else if (state.busy) {
         const where = target?.id || (target === document.body ? "body" : "");
@@ -5108,8 +5115,9 @@ function bind() {
   window.addEventListener("hashchange", () => {
     const hash = location.hash;
     if (!hash || hash.length < 2) return;
-    const known = VIEW_HASH[state.view] === hash || (state.view === "settings" && (hash === "#reglages-modele" || SETTINGS_HASH[hash]));
-    if (known && history.state?.birdLayer === "view") return;
+    // Back and Forward between the app's own entries (a page, the Studio's workspace #studio/agent/…) carry their
+    // layer: conversation.js reopens them (cx.onForward); only an address typed or followed is opened here
+    if (history.state?.birdLayer) return;
     openFromHash();
   });
   window.addEventListener("online", () => {

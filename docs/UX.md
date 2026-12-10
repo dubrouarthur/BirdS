@@ -113,7 +113,17 @@ l'accueil, la zone de saisie, la barre du haut, la barre latérale et les Régla
   la première visite seulement (sinon dans le menu). « Conversation temporaire » passe dans le menu du modèle sur
   téléphone ; la pastille Empreinte dit « Empreinte » (et le chiffre quand il y en a un).
 - Mur de quota : les puces et la ligne Bird local, désormais sous la zone de saisie, s'effacent aussi.
-- Charge statique +62 kB (app.css +16,7, first-screen.css +9,9, app.js +9,6, views.js +9,5, model-picker.js
+- Corrigé à la relecture dans le navigateur : la feuille ⋯ d'un téléphone restait ouverte (et son voile bloquait
+  « Annuler ») après « Supprimer » ; Échap ferme d'abord un menu flottant, quel que soit le focus ; le « + » d'un
+  téléphone compte toutes les pièces jointes ; Précédent / Suivant vers l'espace du Studio (`#studio/agent/…`)
+  gardent leur adresse (le nouvel écouteur `hashchange` laisse ces entrées à `conversation.js`) ; le rail garde
+  « Données » marqué en fin de page.
+- Limites connues, hors de ce lot (déjà en échec sur 52d1076) : « Aller à la fin » n'est pas centré sur téléphone
+  (`chat_mobile_audit` jump) et peut couvrir un bouton d'une carte ; `conversation` R14-R16, `conversation_pass2`,
+  `platform_audit4` (puce « Version 2 »), `chat_audit4` (liens légaux EN) ; `first_screen_css.mjs --check` signale
+  des décalages d'index dus au bouton Partager inséré à l'arrivée de views.js (même volume sur 52d1076, 1 960
+  lignes, contre 1 478 ici ; comparés par chemin, 0 écart).
+- Charge statique +62,6 kB (app.css +16,7, first-screen.css +9,9, app.js +10,2, views.js +9,5, model-picker.js
   +6,5, chaînes +4,4, index.html +3,4) ; first-screen.css régénéré.
 - Tests : e2e `uiux_batch_b` (nouveau, 90 vérifications : accueil centré, rangée de puces, zone de saisie stable,
   Ctrl+K, recherche vide, menu ⋯, menu de profil, raccourcis, Réglages en sections, `#reglages-donnees` sur page

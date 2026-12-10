@@ -33,7 +33,10 @@ async function settingsSection(page, sel) {
     const sec = el?.closest("[data-set-group]");
     return sec && sec.hidden ? sec.dataset.setGroup : null;
   }, sel);
-  if (group) await page.click(`.set-rail-item[data-set-section="${group}"]`);
+  if (!group) return;
+  // on another section's page: « Toutes les sections » first, then the section
+  if (await page.locator(".set-layout.is-sub").count()) await page.locator(".set-sec:not([hidden]) .set-back").click();
+  await page.click(`.set-rail-item[data-set-section="${group}"]`);
 }
 
 module.exports = { backToChat, navTo, settingsSection };

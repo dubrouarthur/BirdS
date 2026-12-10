@@ -12,7 +12,7 @@
 //   - signed out (a shared computer): Réglages shows the signed-out section again, never the previous balance.
 // No CSP or script error, no third party, no horizontal scroll. Screenshots: look at them.
 const { chromium } = require("playwright");
-const { navTo } = require("./nav-ui"); // the profile menu's entries (UI/UX batch B)
+const { navTo, settingsSection } = require("./nav-ui"); // the profile menu's entries (UI/UX batch B)
 const { spawn } = require("child_process");
 const path = require("path");
 const fs = require("fs");
@@ -54,11 +54,14 @@ const shot = (page, file) => page.screenshot({ path: path.join(OUT, file) });
 const noScroll = (page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
 
 async function nav(page, mobile, id) {
-  if (mobile) {
-    await page.click("#btn-menu");
-    await sleep(350);
+  // the profile menu's entries open the drawer and the menu themselves (UI/UX batch B); Réglages then opens « Compte »
+  // on a phone, where each section is its own page
+  const onSettings = id === "nav-settings" && (await page.locator("#view-settings").isVisible());
+  if (!onSettings) await navTo(page, `#${id}`);
+  if (id === "nav-settings") {
+    await page.waitForSelector("#reglages-api", { state: "attached" });
+    await settingsSection(page, "#reglages-api");
   }
-  await page.click(`#${id}`);
   await sleep(300);
 }
 
@@ -90,6 +93,8 @@ async function journey(browser, cfg) {
   }
   check((await page.locator("#nav-account").innerText()).trim() === T.signin, `the sidebar says « ${T.signin} »`);
   await navTo(page, "#nav-settings");
+  await page.waitForSelector("#reglages-api .apikeys-line", { state: "attached" });
+  await settingsSection(page, "#reglages-api"); // « Compte » is its own page on a phone (UI/UX batch B)
   await page.waitForSelector("#reglages-api .apikeys-line");
   // the line reads « Chargement… » while /api/keys answers (api-keys.js block(true)): wait for the answer, not a delay
   await page.waitForSelector('#reglages-api [data-act="apikeys-signin"]', { timeout: 10000 }).catch(() => {});
