@@ -32,6 +32,9 @@ MAX_TERMINAL_BYTES = 46_000
 MAX_DRAW_BYTES = 40_000  # a drawing: its SVG nodes, its scene and its earlier versions (birds/harness/draw.py)
 MAX_DIAGRAM_BYTES = 40_000  # a diagram: its SVG nodes, its code and earlier versions (birds/harness/diagram.py)
 MAX_QR_BYTES = 34_000  # a QR code: its modules as one path (600 characters of text: version 19, about 32 kB)
+# the « Inspiration » card of a site Bird looked at (tools/site.py): its facts and two small screenshots (base64), the
+# phone's view given up first, then the desktop's, before the card is ever dropped
+MAX_SITE_BYTES = 40_000
 MAX_TOTAL_BYTES = 48_000  # a deep research: its card, graph, timeline, matrix and report
 DEFAULT_TZ = "Europe/Paris"
 
@@ -300,7 +303,7 @@ def build_widgets(steps, request_text: str, lang: str, now: datetime, secret: by
             w["map"] = _map_for([(w["lat"], w["lon"])], secret, "", layer) if ok else None
         elif w.get("type") in opendata_widgets.TYPES:  # --- open data: signed picture and map (opendata_widgets.py)
             w = opendata_widgets.prepare(w, secret, layer, geo_on)
-        elif w.get("type") not in ("fx", "weather", "terminal", "knowledge"):  # terminal: a run on Bird Runner;
+        elif w.get("type") not in ("fx", "weather", "terminal", "knowledge", "sitelook"):  # terminal: a run on Bird Runner;
             # knowledge: the passages of the person's documents (tools/knowledge.py)
             continue
         key = _same_card(w)
@@ -354,7 +357,13 @@ def build_widgets(steps, request_text: str, lang: str, now: datetime, secret: by
         cap = MAX_DIAGRAM_BYTES if w.get("type") == "diagram" else cap  # a diagram (diagram.py: trimmed to fit)
         cap = MAX_QR_BYTES if w.get("type") == "qr" else cap  # a QR code (qrmake.py: at most 600 characters)
         cap = MAX_TERMINAL_BYTES if w.get("type") == "terminal" else cap
+        cap = MAX_SITE_BYTES if w.get("type") == "sitelook" else cap
         n = _size(w)
+        while w.get("type") == "sitelook" and w.get("shots") and (n > cap or total + n > MAX_TOTAL_BYTES):
+            w["shots"].pop("mobile" if "mobile" in w["shots"] else "desktop")  # the facts stay, the pictures go
+            if not w["shots"]:
+                w.pop("shots")
+            n = _size(w)
         while w.get("type") == "terminal" and w.get("images") and (n > cap or total + n > MAX_TOTAL_BYTES):
             w["images"] = w["images"][:-1]  # the card stays (what ran, what it printed); the files are downloads
             n = _size(w)

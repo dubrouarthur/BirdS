@@ -56,4 +56,17 @@ function watch(page) {
   return { errors, blocked };
 }
 
-module.exports = { PROBE, wrapProps, withProbe, watch, CSP_LINE };
+// Chromium's flags for every page Bird Runner opens (check_page.cjs, look_site.cjs; docs/RUNNER.md « Vérifier une
+// page »): no Chromium sandbox of its own (it cannot start as « root » of the session's user namespace; the session's
+// namespaces, user and limits are the boundary), no network anywhere (every host name resolves to nothing, no proxy,
+// no background service, WebRTC limited to a proxy that does not exist), shared memory in the run's own /tmp,
+// software GL only.
+const CHROMIUM_ARGS = ["--no-sandbox", "--disable-dev-shm-usage", "--host-resolver-rules=MAP * ~NOTFOUND",
+  "--no-proxy-server", "--disable-background-networking", "--disable-component-update", "--disable-domain-reliability",
+  "--disable-sync", "--no-pings", "--disable-breakpad", "--disable-crash-reporter", "--no-first-run",
+  "--disable-default-apps", "--disable-extensions", "--metrics-recording-only", "--mute-audio",
+  "--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "--webrtc-ip-handling-policy=disable_non_proxied_udp",
+  "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist",
+  "--disable-features=MediaRouter,OptimizationHints,Translate,AutofillServerCommunication,InterestFeedContentSuggestions,CertificateTransparencyComponentUpdater"];
+
+module.exports = { PROBE, wrapProps, withProbe, watch, CSP_LINE, CHROMIUM_ARGS };

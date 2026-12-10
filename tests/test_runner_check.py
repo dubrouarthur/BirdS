@@ -113,7 +113,7 @@ OK = page("<!doctype html><html lang=fr><head><meta name=viewport content='width
 def test_health_offers_the_browser(service):
     url, _ = service
     h = httpx.get(url + "/healthz", timeout=5).json()
-    assert h["version"] == 6 and h["browser"] is True
+    assert h["version"] >= 6 and h["browser"] is True
     assert h["check"]["max_s"] <= 15 and {360, 1280} <= set(h["check"]["widths"]) and h["check"]["three"] == "0.187.0"
 
 

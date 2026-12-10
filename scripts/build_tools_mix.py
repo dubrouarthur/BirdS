@@ -2935,6 +2935,15 @@ def build(n: int = 6000, seed: int = 0, heldout_share: float = 0.12) -> dict:
         st[split]["tool_call_extra"] += sum(r["task"] == "tool_call_extra" for r in fj[split])
         st[split]["fr"] += sum(r["lang"] == "fr" for r in fj[split])
     st["held_out_templates"] = sorted(set(st["held_out_templates"]) | set(fj["held"]))
+    ls = __import__("look_at_site_data").records(sys.modules[__name__], seed)  # « inspire-toi de ce site » (10/12/2026)
+    for split in ("train", "eval"):
+        out[split] += ls[split]
+        st[split]["look_at_site"] = len(ls[split])
+        st[split]["records"] += len(ls[split])
+        st[split]["router"] += sum(r["task"] == "router" for r in ls[split])
+        st[split]["tool_call_extra"] += sum(r["task"] == "tool_call_extra" for r in ls[split])
+        st[split]["fr"] += sum(r["lang"] == "fr" for r in ls[split])
+    st["held_out_templates"] = sorted(set(st["held_out_templates"]) | set(ls["held"]))
     cs = __import__("console_data").records(sys.modules[__name__], seed)  # the console of Bird's remote computer
     for split in ("train", "eval"):
         out[split] += cs[split]

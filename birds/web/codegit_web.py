@@ -225,6 +225,16 @@ def state(store: Store, token: str, repo: gitrepo.Repo, log_limit: int = 30) -> 
             "github": meta.get("github") or None}  # fmt: skip
 
 
+def auto_projects(store, env=None) -> bool:
+    """Whether a page of the code canvas becomes a project by itself: only where projects are kept (a persistent
+    store: ``BIRD_CODE_DIR``, Bird's Supabase; or a server that stays up, not a serverless instance that empties its
+    temporary folder). ``BIRD_CODE_AUTO=0`` turns it off; the page then behaves as before (« Créer le projet »)."""
+    env = os.environ if env is None else env
+    if (env.get("BIRD_CODE_AUTO") or "").strip().lower() in ("0", "off", "false", "no"):
+        return False
+    return bool(getattr(store, "persistent", False) or not env.get("VERCEL"))
+
+
 def files_in(raw: list) -> dict[str, bytes]:
     out = {}
     for f in raw:
@@ -443,6 +453,13 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
         return commitmsg.write(backend, changes, excerpt, words=words, lang=lang, first=first)
 
     # ---- projects
+
+    @app.post("/api/code/project/config")
+    def project_config(request: Request) -> dict:
+        """« auto »: the canvas makes a project by itself for each page it writes, as Claude Code would (no click):
+        its first version is the first commit, every later one a commit, « Annuler » a restore."""
+        gate(request)
+        return {"auto": auto_projects(store)}
 
     @app.post("/api/code/project/new")
     async def project_new(body: NewBody, request: Request) -> dict:
@@ -923,11 +940,12 @@ def vet_canvas(canvas, request):
     return canvas if ok else {k: v for k, v in canvas.items() if k != "project"}
 
 
-def turn_tools(canvas, lang: str, cfg) -> list:
+def turn_tools(canvas, lang: str, cfg, free_code: bool = True) -> list:
     """The tools of a code project open in the canvas (``canvas["project"]``), or []: an unknown project, a store
-    that lost it, or no project at all leaves the turn as it was."""
+    that lost it, or no project at all leaves the turn as it was. A project Bird made by itself (``auto``) adds its
+    tools only for the model that codes freely (Bird 35B): Bird S 4B's turn stays exactly as it was."""
     proj = (canvas or {}).get("project") if isinstance(canvas, dict) else None
-    if STORE is None or not proj:
+    if STORE is None or not proj or (proj.get("auto") and not free_code):
         return []
     from .codegit_tools import tools
 

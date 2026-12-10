@@ -4059,9 +4059,12 @@ class HarnessBackend:
                 studio = studio_runner.for_request(request.studio)
                 cfg.allowed_tools = tuple(t for t in cfg.allowed_tools if t in set(studio.allowed))
             # ---- a code project open in the canvas: its tools (read, search, change = commit, run on the runner)
+            from birds.harness import router as _router
+
             from . import codegit_web
 
-            project_tools = codegit_web.turn_tools(getattr(request, "canvas", None), getattr(request, "lang", "fr"), cfg)
+            project_tools = codegit_web.turn_tools(getattr(request, "canvas", None), getattr(request, "lang", "fr"), cfg,
+                                                   free_code=_router._free_code(cfg, self))  # fmt: skip
             canvas_files: list[str] = []
             if ephemeral:  # the open deliverable's files, readable by read_file (never in a user's own folder)
                 canvas_files = canvas_web.materialize(getattr(request, "canvas", None), workspace)

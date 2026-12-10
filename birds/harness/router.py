@@ -277,6 +277,20 @@ def grounded(value: str, *sources: str) -> bool:
     return all(seen(w) for w in words)
 
 
+def site_grounded(url: str, *sources: str) -> bool:
+    """The site of ``url`` is named in ``sources``: its address, or the name of its domain (« stripe » for
+    stripe.com, « service-public » for www.service-public.fr)."""
+    host = str(url or "").split("://", 1)[-1].split("/", 1)[0].split(":", 1)[0].lower().strip(".")
+    labels = [x for x in host.split(".") if x and x != "www"]
+    if len(labels) < 2:
+        return False
+    pool = " ".join(fold(s) for s in sources)
+    if host in pool or ".".join(labels) in pool:
+        return True
+    name = labels[-3] if len(labels) >= 3 and len(labels[-1]) == 2 and labels[-2] in ("co", "com", "gouv") else labels[-2]
+    return len(name) >= 3 and re.search(r"(?<![\w-])" + re.escape(fold(name)) + r"(?![\w-])", pool) is not None
+
+
 def _digits(text: str) -> str:
     return re.sub(r"\D", "", text or "")
 
@@ -323,6 +337,10 @@ def ground(call: Call, text: str, context: str, lang: str = "fr") -> str:
         from birds.harness import intents
 
         return intents.file_job_ground(a, text)
+    if call.tool == "look_at_site":
+        # the site comes from the user's words or the conversation (« le site d'Apple » grounds apple.com), never one
+        # the model chose by itself
+        return "" if site_grounded(a["url"], text, context) else "site not in the user's words"
     if call.tool == "compile_table":
         # « fais pour tous les episodes »: the subject comes from the conversation (the previous request, the
         # server's search memo, both in ``context``), never from the model's own knowledge (owner report 04/12/2026)
@@ -1485,6 +1503,17 @@ def plan_turn(agent, req: str, history, *, attached: bool, lang: str, deadline: 
     return plan
 
 
+def _free_code(cfg, agent=None) -> bool:
+    """The model writes its pages its own way (models.ModelSpec.free_code: Bird 35B): the look at a site is for it;
+    Bird S 4B's catalogue stays byte for byte the same."""
+    if getattr(cfg, "free_code", False):
+        return True
+    from birds.harness import models
+
+    spec = models.spec_of(getattr(agent, "llm", None)) if agent is not None else None
+    return bool(spec is not None and spec.free_code)
+
+
 def available_names(cfg, agent=None) -> set[str]:
     """The catalogue for this deployment: modules whose tool is allowed (and data analysis when run_python is)."""
     names = {m.name for m in catalog.MODULES if m.available}
@@ -1516,6 +1545,8 @@ def available_names(cfg, agent=None) -> set[str]:
         names |= set(catalog.KNOWLEDGE_MODULES)  # the person's knowledge bases, bound for this turn
     if agent is not None and getattr(agent, "_job_names", None) and "file_job" in allowed:
         names.add("file_job")  # Bird Runner is configured and the conversation holds a file (Agent._allowed)
+    if "look_at_site" in allowed and _free_code(cfg, agent):
+        names.add("look_at_site")  # « inspire-toi de ce site »: a model that writes its pages freely (Bird 35B)
     if agent is not None and "run_command" in allowed:
         names.add("console")  # Bird Runner is configured: the console may be chosen for this turn (a hint)
     return names

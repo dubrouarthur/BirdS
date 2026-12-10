@@ -288,6 +288,16 @@ version vérifiée, sans diffusion en direct), chaque correction revérifiée et
 boucle rend `timed_out` en moins de 16 s ; la taille de l'image (Chromium et ses dépendances : estimée à +350 à
 +450 Mo, non mesurée ici).
 
+## Regarder un site pour s'en inspirer (runner v7, 10/12/2026)
+
+`POST /v1/look-site` (jeton `RUNNER_TOKEN`) : une page publique que le **serveur** de Bird a cherchée par son garde
+d'egress et rendue inerte (scripts retirés, feuilles du même site insérées) est dessinée par `look_site.cjs` dans
+l'exécution de la session (`kind="look"`, mêmes verrous que la vérification de page : utilisateur de la session,
+pas d'interface réseau, routage qui refuse tout, JavaScript coupé, CSP sans script), à 360 et 1280 px, et ses faits
+de design mesurés. Corps ≤ 3,5 Mo, 15 s, compté avec les vérifications (8 par minute et par session). Le résultat
+(captures JPEG) passe par un fichier de la session relu sans suivre de lien. `/healthz` annonce `"look": true`.
+Parcours, sécurité et tests : `docs/LOOK_AT_SITE.md`. Aucun paquet nouveau dans l'image.
+
 ## Déploiement Railway (fait le 09/12/2026)
 
 Service `bird-runner` du projet `prolific-happiness`, construit depuis `deploy/runner` (branche

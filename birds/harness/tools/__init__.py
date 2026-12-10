@@ -52,6 +52,9 @@ from birds.harness.tools.knowledge import search_knowledge  # noqa: E402
 TOOLS["search_knowledge"] = search_knowledge
 TOOLS["run_command"] = run_command  # the console of Bird Runner (birds/console_schemas.py)
 TOOLS["file_job"] = file_job  # vetted file jobs on Bird Runner (birds/harness/filejobs.py)
+from birds.harness.tools.site import look_at_site  # noqa: E402
+
+TOOLS["look_at_site"] = look_at_site  # « inspire-toi de ce site » (docs/LOOK_AT_SITE.md)
 
 __all__ = [
     "TOOLS",

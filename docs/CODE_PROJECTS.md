@@ -35,6 +35,33 @@ Captures : `docs/screenshots/code-git-2026-12-10/` (clair / sombre, 360 px / bur
   jetons, mots de passe dans le contenu) et exécutables : « Publier » reste grisé tant que la personne n'a pas coché
   « je publie quand même en connaissance de cause ». Puis les liens « Ouvrir sur GitHub » et « Voir la pull request ».
 
+## Projet automatique (10/12/2026)
+
+« Pour le code, crée automatiquement le dépôt interne comme le ferait Claude » : **chaque page que Bird écrit dans le
+canevas de code devient un projet git par elle-même, sans clic.** Sa première version est le premier commit
+(« Première version du projet »), chaque version suivante un commit au message factuel (écrit par le modèle et validé,
+ou bâti à partir des changements), et **« Annuler » / « Restaurer » restaurent le commit de la version** (un nouveau
+commit « Restaure la version … » : l'historique garde tout ; un changement en attente de commit est envoyé d'abord,
+jamais perdu). Le canevas montre le projet discrètement dans la barre des onglets : une pastille « branche · sha »
+(titre : le sujet du dernier commit) qui ouvre l'onglet « Projet ».
+
+- **Où** : seulement là où les projets sont gardés (`POST /api/code/project/config` → `{"auto": true}` : un stockage
+  persistant, `BIRD_CODE_DIR` ou Supabase, ou un serveur qui reste allumé ; jamais une instance sans stockage qui
+  vide son dossier temporaire). `BIRD_CODE_AUTO=0` l'éteint. Sans projet automatique, le canevas fonctionne comme
+  avant (« Créer le dépôt » à la main).
+- **Échec** (quota du visiteur, stockage indisponible) : silencieux, la page reste une page, et le projet n'est plus
+  redemandé pour elle (`gitAuto: "off"`).
+- **Une opération git à la fois par page**, dans l'ordre (`canvas-autogit.js` `queue`) ; les versions faites pendant
+  la création sont commitées juste après, avec les fichiers tels que la page les tient.
+- **Le parcours du 4B ne change pas** : un projet automatique est marqué `auto` dans la référence envoyée au serveur
+  (`codegit_tools.ref_in`) et ses outils de projet ne sont offerts qu'au modèle qui code librement (Bird 35B,
+  `codegit_web.turn_tools(free_code=…)`). Un projet créé ou importé par la personne garde ses outils pour tous.
+- **Pas de double versionnage** : l'historique des versions du canevas reste celui de la page ; chaque version
+  retient le commit qui la porte (`sha`), le dépôt reste la seule source des commits.
+- Code : `birds/web/static/canvas-autogit.js`, `canvas.js` (`pushVersion`, `gitSync`, `restoreVersion`, `gitChip`),
+  `canvas-git.js` (`create({auto})`, `restoreTo`). Tests : `tests/js/canvas-autogit.test.mjs`,
+  `tests/test_codegit_web.py` (config, référence `auto`, outils réservés au 35B).
+
 ## Ce que fait le modèle
 
 Quand un projet est ouvert (même panneau fermé, le canevas envoie `project: {id, head}`), le tour reçoit les outils
@@ -228,3 +255,8 @@ refused to anyone else. Owner setup: `BIRD_CODE_DIR` (persistent storage) or the
 optional `BIRD_GITHUB_CLIENT_ID` / `BIRD_GITHUB_CLIENT_SECRET` / `BIRD_PUBLIC_URL`, egress for
 `api.githubcopilot.com` and Git hosts, Bird Runner for `project_run`. Not yet: private-repo import, binary push and
 deletions on push, training examples and live measurement of commit messages.
+
+**Automatic project (10/12/2026).** Every page Bird writes in the code canvas becomes a git project by itself, with
+no click, where projects are kept (`/api/code/project/config`; `BIRD_CODE_AUTO=0` turns it off): its first version
+is the first commit, every later version a commit, Undo / Restore restore that version's own commit. A discreet
+« branch · sha » chip opens the Project tab. Its project tools go to Bird 35B only; Bird S 4B's turn is unchanged.

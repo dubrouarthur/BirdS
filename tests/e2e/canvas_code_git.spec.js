@@ -1,5 +1,5 @@
-// Code projects in the canvas (docs/CODE_PROJECTS.md) on the demo server: « Créer le dépôt » on a page Bird made,
-// its files as a tree, a change asked in the chat committed by itself, the history and one version's changes,
+// Code projects in the canvas (docs/CODE_PROJECTS.md) on the demo server: the project a page Bird made becomes by
+// itself (no click: the « branche · sha » chip in the tab bar), its files as a tree, a change asked in the chat committed by itself, the history and one version's changes,
 // « Restaurer », the export as .zip and reimported through « Importer un projet », and « Publier sur GitHub » up to
 // the confirmation card and the links. GitHub's side is answered by the page's own routes here (the server's path
 // to GitHub's MCP server is covered with a fake in tests/test_codegit_web.py): nothing reaches GitHub.
@@ -103,14 +103,16 @@ async function run(name, options, { scheme = "light" } = {}) {
   await say(page, "Crée une landing page pour une boulangerie");
   await page.waitForSelector("#canvas:not([hidden]) [data-k='tab-project']", { timeout: 20000 });
 
-  // 1. the « Projet » tab: no repository yet
-  await page.locator('#canvas [data-k="tab-project"]').click();
-  await page.waitForSelector("#canvas .cg-empty", { timeout: 10000 });
-  check((await page.locator('#canvas [data-k="git-create"]').count()) === 1, "an empty project offers « Créer le dépôt »");
-  await shot("project-empty");
+  // 1. the project, made by itself (canvas-autogit.js): the chip says its branch and first commit, no click asked
+  await page.waitForSelector('#canvas [data-k="git-chip"]', { timeout: 15000 });
+  const chip = await page.locator('#canvas [data-k="git-chip"]').textContent();
+  check(/^[0-9a-f]{7}$/.test(chip.trim()), `the project was made by itself: « ${chip.trim()} »`);
+  const label = await page.locator('#canvas [data-k="git-chip"]').getAttribute("aria-label");
+  check(/branche main/.test(label), `its label says the branch and the last commit: « ${label} »`);
+  await shot("project-auto-chip");
 
-  // 2. the repository: the page's three files, its first version
-  await page.locator('#canvas [data-k="git-create"]').click();
+  // 2. the repository: the page's three files, its first version (the chip opens the « Projet » tab)
+  await page.locator('#canvas [data-k="git-chip"]').click();
   await page.waitForSelector("#canvas .cg-seg", { timeout: 10000 });
   const names = await page.locator("#canvas .cg-file-name").allTextContents();
   check(names.length === 3 && names.includes("index.html"), `the tree lists the files: ${names.join(", ")}`);

@@ -680,6 +680,32 @@ MODULES += (
     ),
 )  # fmt: skip
 
+# ---- the look at a site (birds/harness/tools/site.py, docs/LOOK_AT_SITE.md): « inspire-toi de ce site ». A PREFILL:
+# chosen by the router with the site the user named, the harness opens it (its server, the egress guard; Bird
+# Runner's offline browser) before the model writes; the tool stays offered so the model may look at a second one.
+# Offered only to a model that writes its pages freely (Bird 35B), with the page tools allowed
+# (router.available_names): Bird S 4B's catalogue is unchanged.
+SITE_URL_MAX = 300  # the address of a page (a module string is otherwise MAX_STR)
+MODULES += (
+    Module(
+        "look_at_site", PREFILL, "site",
+        "regarder un site web public que l'utilisateur nomme pour s'en inspirer (couleurs, polices, mise en page, "
+        "composants) : « inspire-toi de … », « dans le style de … », « compare ma page à … » ; jamais pour en lire "
+        "le contenu",
+        "look at a public website the user names to draw inspiration from it (colours, fonts, layout, components): "
+        "\"inspired by …\", \"in the style of …\", \"compare my page with …\"; never to read its content",
+        {"url": Arg("str", True, fr="adresse du site, telle qu'écrite", en="the site's address, as written"),
+         "what": Arg("str", fr="ce qu'il faut regarder (couleurs, en-tête…)", en="what to look at (colours, header…)",
+                     soft=True)},
+        (("fais-moi une page d'accueil inspirée de stripe.com", {"url": "stripe.com"}),
+         ("inspire-toi de https://www.notion.so pour le design de mon site", {"url": "https://www.notion.so"}),
+         ("reprends les couleurs de linear.app pour ma landing page", {"url": "linear.app", "what": "couleurs"}),
+         ("make my portfolio look like vercel.com", {"url": "vercel.com"}),
+         ("compare le design de ma page avec celui de apple.com/fr", {"url": "apple.com/fr"})),
+        available=False,
+    ),
+)  # fmt: skip
+
 BY_NAME = {m.name: m for m in MODULES}
 
 # research before writing (birds/harness/grounding.py): the tools a deck or a document's research may call, by the
@@ -760,6 +786,8 @@ def module_schema(m: Module) -> dict:
     props = {k: _arg_schema(a) for k, a in m.args.items()}
     if m.name == "find_places":
         props["query"]["maxLength"] = 6000  # a list « a ; b ; … » of up to 25 places (check_args checks each)
+    if m.name == "look_at_site":
+        props["url"]["maxLength"] = SITE_URL_MAX
     return {
         "type": "object",
         "properties": {
@@ -878,6 +906,13 @@ def _check(m: Module, args) -> tuple[dict | None, str]:
             if not clean or len(clean) != len(items) or len(clean) > a.max_items:
                 return None, f"{k} is not a short list of names"
             out[k] = clean
+        elif name == "look_at_site" and k == "url":
+            # an address, not a name: longer than MAX_STR, one token, no markup, a host with a dot
+            s = str(v).strip().strip("<>«»\"' ") if isinstance(v, str) else ""
+            host = s.split("://", 1)[-1].split("/", 1)[0]
+            if not s or len(s) > SITE_URL_MAX or _BAD_CHARS.search(s) or " " in s or "." not in host:
+                return None, f"{k} is not a web address"
+            out[k] = s
         elif name == "find_places" and k == "query" and isinstance(v, str) and ";" in v:
             # a list of places (« Louvre ; Musée d'Orsay ; … », up to 25): each item a short name, 6000 in all
             items = [_clean_str(x) for x in v.split(";")]

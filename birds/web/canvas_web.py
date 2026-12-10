@@ -2091,6 +2091,10 @@ def retry_rejected_patch(agent, p: turn.Plan, run, text: str, refused: list[str]
     a3 = turn.derive_agent(agent, hooks, turn.sink_for(captured), hide=hide, kind=kind,
                            max_tokens=turn.answer_tokens(p, agent.cfg))  # fmt: skip
     a3.cfg.reflexion_floor = reasoning_floor(p, 0, agent.llm)  # the second try reasons like the first (before: no level at all)
+    if any(getattr(s, "tool", "") == "look_at_site" for s in run.steps or []):
+        # the site was looked at by the first try (its card is in the answer): the fix round never fetches it again
+        a3.cfg.allowed_tools = tuple(t for t in a3.cfg.allowed_tools if t != "look_at_site")
+        a3.tools = [t for t in a3.tools if t["function"]["name"] != "look_at_site"]
     if hasattr(ctx, "seconds_left"):  # the second try gets what is left of the turn, never the turn's whole budget
         a3.cfg.timeout_s = max(5.0, min(a3.cfg.timeout_s, left - 5.0 - reserve))
     ask = turn.turn_message(p, user_sent, lang) + "\n\n" + (note or RETRY_NOTE).format(why=why[:1200], words=words[:200])
