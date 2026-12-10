@@ -6,6 +6,7 @@
 const SKIP = new Set([
   "id", "type", "kind", "layout", "theme", "tone", "lang", "src", "url", "href", "query", "credit", "license",
   "licence", "key", "n", "ref", "align", "style", "chart", "series", "values", "data", "w", "h", "image", "media",
+  "fill", "box",
 ]); // prettier-ignore
 
 /** Calls ``visit(holder, key)`` for every editable string of ``doc`` (holder[key] is the string). */

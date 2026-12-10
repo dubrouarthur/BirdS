@@ -1,0 +1,65 @@
+---
+title: Excel pour débutants
+subtitle: Support de formation, niveau 1
+template: procedure
+garde: oui
+sommaire: oui
+numerotation: oui
+accent: #0F766E
+---
+# Prise en main
+Un classeur contient des feuilles ; chaque feuille est une grille de cellules repérées par une lettre de colonne et un numéro de ligne.
+::: aside title="Le saviez-vous ?"
+Le premier tableur grand public, VisiCalc, date de 1979.
+:::
+::: exercise title="Se repérer"
+Ouvrez un classeur vide et sélectionnez la cellule C7.
+- Écrivez votre prénom en C7
+- Renommez la feuille « Essai »
+Corrigé : Cliquez sur C7 ou tapez C7 dans la zone Nom, puis double-cliquez sur l'onglet pour le renommer.
+:::
+# Saisir et mettre en forme
+Une cellule contient un texte, un nombre, une date ou une formule. Le format change l'affichage, jamais la valeur.
+- Gras, couleur, bordures depuis l'onglet Accueil
+- Format nombre : monétaire, pourcentage, date
+::: exercise title="Un tableau de dépenses"
+Saisissez cinq dépenses avec leur date et leur montant.
+- Mettez les montants au format monétaire
+- Ajoutez une bordure au tableau
+Corrigé : Sélectionnez la colonne des montants, Accueil > Format > Monétaire ; puis Bordures > Toutes les bordures.
+:::
+# Formules de base
+Une formule commence toujours par le signe égal.
+| Formule | Rôle |
+| =SOMME(B2:B6) | Additionne une plage |
+| =MOYENNE(B2:B6) | Calcule la moyenne |
+| =MAX(B2:B6) | Renvoie la plus grande valeur |
+::: exercise title="Totaux"
+Calculez le total et la moyenne de vos dépenses.
+Corrigé : =SOMME(B2:B6) et =MOYENNE(B2:B6)
+:::
+# Références relatives et absolues
+En recopiant une formule, ses références se décalent. Le signe $ les fige.
+::: callout astuce
+F4 ajoute ou retire les $ d'une référence pendant la saisie.
+:::
+::: exercise title="Une TVA fixe"
+Calculez le TTC de chaque ligne avec un taux de TVA en E1.
+Corrigé : =B2*(1+$E$1) puis recopier vers le bas.
+:::
+# Trier et filtrer
+Le filtre masque des lignes sans les supprimer ; le tri change leur ordre.
+::: exercise title="Les grosses dépenses"
+Affichez uniquement les dépenses supérieures à 50 €.
+Corrigé : Données > Filtrer, puis Filtres numériques > Supérieur à 50.
+:::
+# Graphiques
+Un graphique se crée en sélectionnant les données, puis Insertion > Graphique.
+::: exercise title="Un histogramme"
+Représentez vos dépenses par date.
+Corrigé : Sélectionnez les dates et montants, Insertion > Histogramme groupé.
+:::
+# Pour aller plus loin
+- Les tableaux structurés (Ctrl + L)
+- La fonction RECHERCHEX
+- Les tableaux croisés dynamiques

@@ -1,0 +1,213 @@
+{
+ "summary": {
+  "arm": "after",
+  "cases": 10,
+  "ok": 1,
+  "canvas": 2,
+  "seconds_mean": 7.2,
+  "blocks": 21,
+  "grid": 0,
+  "asides": 0,
+  "exercises": 0,
+  "answers": 0,
+  "notes": 10,
+  "columns": 0,
+  "charts": 0,
+  "tables": 3,
+  "kpis": 1,
+  "styled": 1,
+  "pages_chosen": 1,
+  "meets_reference_expectations": 0
+ },
+ "rows": [
+  {
+   "id": "rapport-renovation",
+   "kind": "doc",
+   "arm": "after",
+   "seconds": 20.6,
+   "error": null,
+   "canvas": true,
+   "kind_made": "doc",
+   "counts": {
+    "blocks": 10,
+    "grid": 0,
+    "columns": 0,
+    "asides": 0,
+    "exercises": 0,
+    "answers": 0,
+    "answers_in_notes": 0,
+    "kpis": 0,
+    "charts": 0,
+    "tables": 3,
+    "images": 0,
+    "notes": 0,
+    "content_blocks": 10,
+    "boxes": 0
+   },
+   "valid": true,
+   "tokens": {
+    "accent": "#1F6F5C",
+    "font_head": "Source Serif 4"
+   },
+   "pages": {
+    "cover": true,
+    "toc": true,
+    "numbered": true
+   },
+   "missing_vs_reference": [
+    "asides 0 < 2",
+    "charts 0 < 1"
+   ],
+   "export": {
+    "file": "rapport-renovation.docx",
+    "opens": true,
+    "headings": 25,
+    "asides": 0,
+    "exercises": 0,
+    "columns": 0,
+    "preview_is_file": true,
+    "office_pages": 10
+   },
+   "contrast": {
+    "accent": 5.93,
+    "fills": [],
+    "ok": true
+   },
+   "grid_same": 0,
+   "ok": true
+  },
+  {
+   "id": "deck-investisseurs",
+   "kind": "deck",
+   "arm": "after",
+   "seconds": 11.9,
+   "error": null,
+   "canvas": true,
+   "kind_made": "deck",
+   "counts": {
+    "blocks": 11,
+    "grid": 0,
+    "columns": 0,
+    "asides": 0,
+    "exercises": 0,
+    "answers": 0,
+    "answers_in_notes": 0,
+    "kpis": 1,
+    "charts": 0,
+    "tables": 0,
+    "images": 3,
+    "notes": 10,
+    "content_blocks": 11,
+    "boxes": 0
+   },
+   "valid": true,
+   "tokens": {},
+   "pages": {},
+   "missing_vs_reference": [
+    "grid 0 < 4",
+    "charts 0 < 1",
+    "no speaker notes on ['La concurrence : la comparaison']"
+   ],
+   "export": {
+    "file": "deck-investisseurs.pptx",
+    "slides": 12,
+    "layouts": [
+     "cover",
+     "bullets",
+     "image-left",
+     "statement",
+     "bullets",
+     "versus",
+     "image-left",
+     "steps",
+     "kpis",
+     "image-right",
+     "timeline",
+     "bullets"
+    ],
+    "notes": 10,
+    "opens": true,
+    "office_pages": 12
+   },
+   "contrast": {
+    "accent": 3.74,
+    "fills": [],
+    "ok": false
+   },
+   "grid_same": 0,
+   "ok": false
+  },
+  {
+   "id": "formation-excel",
+   "kind": "doc",
+   "arm": "after",
+   "seconds": 6.1,
+   "error": null,
+   "canvas": false,
+   "ok": false
+  },
+  {
+   "id": "newsletter",
+   "kind": "doc",
+   "arm": "after",
+   "seconds": 2.3,
+   "error": null,
+   "canvas": false,
+   "ok": false
+  },
+  {
+   "id": "cv",
+   "kind": "doc",
+   "arm": "after",
+   "seconds": 4.4,
+   "error": null,
+   "canvas": false,
+   "ok": false
+  },
+  {
+   "id": "one-pager",
+   "kind": "doc",
+   "arm": "after",
+   "seconds": 3.9,
+   "error": null,
+   "canvas": false,
+   "ok": false
+  },
+  {
+   "id": "deck-formation",
+   "kind": "deck",
+   "arm": "after",
+   "seconds": 7.7,
+   "error": null,
+   "canvas": false,
+   "ok": false
+  },
+  {
+   "id": "deck-annual-review",
+   "kind": "deck",
+   "arm": "after",
+   "seconds": 3.3,
+   "error": null,
+   "canvas": false,
+   "ok": false
+  },
+  {
+   "id": "onboarding-guide",
+   "kind": "doc",
+   "arm": "after",
+   "seconds": 8.9,
+   "error": null,
+   "canvas": false,
+   "ok": false
+  },
+  {
+   "id": "deck-marque-jaune",
+   "kind": "deck",
+   "arm": "after",
+   "seconds": 3.3,
+   "error": null,
+   "canvas": false,
+   "ok": false
+  }
+ ]
+}

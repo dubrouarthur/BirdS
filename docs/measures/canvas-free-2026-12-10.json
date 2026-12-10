@@ -1,0 +1,539 @@
+{
+ "summary": {
+  "cases": 10,
+  "ok": 10,
+  "valid": 10,
+  "expect_met": 10,
+  "exports_open": 10,
+  "office_converted": 10,
+  "doc_preview_is_file": 6,
+  "docs": 6,
+  "grid_slides": 11,
+  "grid_same_in_browser": 11,
+  "contrast_ok": 10,
+  "small_path_ok": 10,
+  "fingerprint_4b": "305fff1f9cfbcd41b6f8b06ab3e5fed2c87f84b62dbfe159e9eb3696c4bc0f68",
+  "fingerprint_4b_unchanged": true,
+  "files": null
+ },
+ "rows": [
+  {
+   "id": "rapport-renovation",
+   "kind": "doc",
+   "lang": "fr",
+   "counts": {
+    "blocks": 10,
+    "grid": 0,
+    "columns": 0,
+    "asides": 2,
+    "exercises": 0,
+    "answers": 0,
+    "answers_in_notes": 0,
+    "kpis": 0,
+    "charts": 1,
+    "tables": 2,
+    "images": 0,
+    "notes": 0,
+    "content_blocks": 10,
+    "boxes": 0
+   },
+   "valid": true,
+   "missing": [],
+   "repairs": [],
+   "export": {
+    "file": "rapport-renovation.docx",
+    "opens": true,
+    "headings": 15,
+    "asides": 2,
+    "exercises": 0,
+    "columns": 0,
+    "preview_is_file": true,
+    "office_pages": 5
+   },
+   "contrast": {
+    "accent": 5.93,
+    "fills": [],
+    "ok": true
+   },
+   "small_path": {
+    "ok": true,
+    "blocks": 10
+   },
+   "grid_same": 0,
+   "ok": true
+  },
+  {
+   "id": "deck-investisseurs",
+   "kind": "deck",
+   "lang": "fr",
+   "counts": {
+    "blocks": 11,
+    "grid": 4,
+    "columns": 0,
+    "asides": 0,
+    "exercises": 0,
+    "answers": 0,
+    "answers_in_notes": 0,
+    "kpis": 4,
+    "charts": 1,
+    "tables": 1,
+    "images": 1,
+    "notes": 11,
+    "content_blocks": 11,
+    "boxes": 14
+   },
+   "valid": true,
+   "missing": [],
+   "repairs": [
+    "component: bloc « heading » affiché comme sous-titre",
+    "unknown block type 'heading' read as text"
+   ],
+   "export": {
+    "file": "deck-investisseurs.pptx",
+    "slides": 12,
+    "layouts": [
+     "cover",
+     "grid",
+     "grid",
+     "kpis",
+     "grid",
+     "bullets",
+     "table",
+     "compare",
+     "grid",
+     "timeline",
+     "kpis",
+     "closing"
+    ],
+    "notes": 11,
+    "opens": true,
+    "office_pages": 12
+   },
+   "contrast": {
+    "accent": 5.47,
+    "fills": [
+     5.47,
+     15.27,
+     15.27,
+     10.47,
+     15.27,
+     15.27
+    ],
+    "ok": true
+   },
+   "small_path": {
+    "ok": true,
+    "blocks": 12
+   },
+   "grid_same": 4,
+   "ok": true
+  },
+  {
+   "id": "formation-excel",
+   "kind": "doc",
+   "lang": "fr",
+   "counts": {
+    "blocks": 7,
+    "grid": 0,
+    "columns": 0,
+    "asides": 1,
+    "exercises": 6,
+    "answers": 6,
+    "answers_in_notes": 0,
+    "kpis": 0,
+    "charts": 0,
+    "tables": 1,
+    "images": 0,
+    "notes": 0,
+    "content_blocks": 7,
+    "boxes": 0
+   },
+   "valid": true,
+   "missing": [],
+   "repairs": [],
+   "export": {
+    "file": "formation-excel.docx",
+    "opens": true,
+    "headings": 7,
+    "asides": 1,
+    "exercises": 6,
+    "columns": 0,
+    "preview_is_file": true,
+    "office_pages": 5
+   },
+   "contrast": {
+    "accent": 5.93,
+    "fills": [],
+    "ok": true
+   },
+   "small_path": {
+    "ok": true,
+    "blocks": 7
+   },
+   "grid_same": 0,
+   "ok": true
+  },
+  {
+   "id": "newsletter",
+   "kind": "doc",
+   "lang": "fr",
+   "counts": {
+    "blocks": 4,
+    "grid": 0,
+    "columns": 1,
+    "asides": 2,
+    "exercises": 0,
+    "answers": 0,
+    "answers_in_notes": 0,
+    "kpis": 0,
+    "charts": 0,
+    "tables": 0,
+    "images": 0,
+    "notes": 0,
+    "content_blocks": 4,
+    "boxes": 0
+   },
+   "valid": true,
+   "missing": [],
+   "repairs": [],
+   "export": {
+    "file": "newsletter.docx",
+    "opens": true,
+    "headings": 7,
+    "asides": 2,
+    "exercises": 0,
+    "columns": 1,
+    "preview_is_file": true,
+    "office_pages": 2
+   },
+   "contrast": {
+    "accent": 5.93,
+    "fills": [],
+    "ok": true
+   },
+   "small_path": {
+    "ok": true,
+    "blocks": 4
+   },
+   "grid_same": 0,
+   "ok": true
+  },
+  {
+   "id": "cv",
+   "kind": "doc",
+   "lang": "fr",
+   "counts": {
+    "blocks": 5,
+    "grid": 0,
+    "columns": 1,
+    "asides": 0,
+    "exercises": 0,
+    "answers": 0,
+    "answers_in_notes": 0,
+    "kpis": 0,
+    "charts": 0,
+    "tables": 1,
+    "images": 0,
+    "notes": 0,
+    "content_blocks": 5,
+    "boxes": 0
+   },
+   "valid": true,
+   "missing": [],
+   "repairs": [],
+   "export": {
+    "file": "cv.docx",
+    "opens": true,
+    "headings": 7,
+    "asides": 0,
+    "exercises": 0,
+    "columns": 1,
+    "preview_is_file": true,
+    "office_pages": 1
+   },
+   "contrast": {
+    "accent": 5.93,
+    "fills": [],
+    "ok": true
+   },
+   "small_path": {
+    "ok": true,
+    "blocks": 5
+   },
+   "grid_same": 0,
+   "ok": true
+  },
+  {
+   "id": "one-pager",
+   "kind": "doc",
+   "lang": "fr",
+   "counts": {
+    "blocks": 3,
+    "grid": 0,
+    "columns": 0,
+    "asides": 1,
+    "exercises": 0,
+    "answers": 0,
+    "answers_in_notes": 0,
+    "kpis": 1,
+    "charts": 0,
+    "tables": 1,
+    "images": 0,
+    "notes": 0,
+    "content_blocks": 3,
+    "boxes": 0
+   },
+   "valid": true,
+   "missing": [],
+   "repairs": [],
+   "export": {
+    "file": "one-pager.docx",
+    "opens": true,
+    "headings": 3,
+    "asides": 1,
+    "exercises": 0,
+    "columns": 0,
+    "preview_is_file": true,
+    "office_pages": 1
+   },
+   "contrast": {
+    "accent": 5.93,
+    "fills": [],
+    "ok": true
+   },
+   "small_path": {
+    "ok": true,
+    "blocks": 3
+   },
+   "grid_same": 0,
+   "ok": true
+  },
+  {
+   "id": "deck-formation",
+   "kind": "deck",
+   "lang": "fr",
+   "counts": {
+    "blocks": 10,
+    "grid": 2,
+    "columns": 0,
+    "asides": 0,
+    "exercises": 0,
+    "answers": 0,
+    "answers_in_notes": 2,
+    "kpis": 1,
+    "charts": 0,
+    "tables": 0,
+    "images": 0,
+    "notes": 10,
+    "content_blocks": 10,
+    "boxes": 6
+   },
+   "valid": true,
+   "missing": [],
+   "repairs": [
+    "component: bloc « heading » affiché comme sous-titre",
+    "unknown block type 'heading' read as text"
+   ],
+   "export": {
+    "file": "deck-formation.pptx",
+    "slides": 11,
+    "layouts": [
+     "cover",
+     "agenda",
+     "grid",
+     "bullets",
+     "bullets",
+     "grid",
+     "bullets",
+     "bullets",
+     "steps",
+     "statement",
+     "closing"
+    ],
+    "notes": 10,
+    "opens": true,
+    "office_pages": 11
+   },
+   "contrast": {
+    "accent": 4.89,
+    "fills": [
+     10.93,
+     13.43
+    ],
+    "ok": true
+   },
+   "small_path": {
+    "ok": true,
+    "blocks": 10
+   },
+   "grid_same": 2,
+   "ok": true
+  },
+  {
+   "id": "deck-annual-review",
+   "kind": "deck",
+   "lang": "en",
+   "counts": {
+    "blocks": 10,
+    "grid": 3,
+    "columns": 0,
+    "asides": 0,
+    "exercises": 0,
+    "answers": 0,
+    "answers_in_notes": 0,
+    "kpis": 3,
+    "charts": 1,
+    "tables": 1,
+    "images": 0,
+    "notes": 10,
+    "content_blocks": 10,
+    "boxes": 9
+   },
+   "valid": true,
+   "missing": [],
+   "repairs": [
+    "component: bloc « heading » affiché comme sous-titre",
+    "unknown block type 'heading' read as text"
+   ],
+   "export": {
+    "file": "deck-annual-review.pptx",
+    "slides": 11,
+    "layouts": [
+     "cover",
+     "grid",
+     "grid",
+     "bullets",
+     "kpis",
+     "grid",
+     "timeline",
+     "table",
+     "kpis",
+     "statement",
+     "closing"
+    ],
+    "notes": 10,
+    "opens": true,
+    "office_pages": 11
+   },
+   "contrast": {
+    "accent": 7.55,
+    "fills": [
+     13.17,
+     11.87,
+     11.87,
+     7.55
+    ],
+    "ok": true
+   },
+   "small_path": {
+    "ok": true,
+    "blocks": 10
+   },
+   "grid_same": 3,
+   "ok": true
+  },
+  {
+   "id": "onboarding-guide",
+   "kind": "doc",
+   "lang": "en",
+   "counts": {
+    "blocks": 6,
+    "grid": 0,
+    "columns": 1,
+    "asides": 3,
+    "exercises": 1,
+    "answers": 1,
+    "answers_in_notes": 0,
+    "kpis": 0,
+    "charts": 0,
+    "tables": 1,
+    "images": 0,
+    "notes": 0,
+    "content_blocks": 6,
+    "boxes": 0
+   },
+   "valid": true,
+   "missing": [],
+   "repairs": [],
+   "export": {
+    "file": "onboarding-guide.docx",
+    "opens": true,
+    "headings": 9,
+    "asides": 3,
+    "exercises": 1,
+    "columns": 1,
+    "preview_is_file": true,
+    "office_pages": 4
+   },
+   "contrast": {
+    "accent": 5.93,
+    "fills": [],
+    "ok": true
+   },
+   "small_path": {
+    "ok": true,
+    "blocks": 6
+   },
+   "grid_same": 0,
+   "ok": true
+  },
+  {
+   "id": "deck-marque-jaune",
+   "kind": "deck",
+   "lang": "fr",
+   "counts": {
+    "blocks": 8,
+    "grid": 2,
+    "columns": 0,
+    "asides": 0,
+    "exercises": 0,
+    "answers": 0,
+    "answers_in_notes": 0,
+    "kpis": 1,
+    "charts": 1,
+    "tables": 0,
+    "images": 1,
+    "notes": 8,
+    "content_blocks": 8,
+    "boxes": 6
+   },
+   "valid": true,
+   "missing": [],
+   "repairs": [
+    "style: #FFD500 assombri à #8A7419 pour la lisibilité du texte"
+   ],
+   "export": {
+    "file": "deck-marque-jaune.pptx",
+    "slides": 9,
+    "layouts": [
+     "cover",
+     "grid",
+     "compare",
+     "grid",
+     "bullets",
+     "timeline",
+     "bullets",
+     "statement",
+     "closing"
+    ],
+    "notes": 8,
+    "opens": true,
+    "office_pages": 9
+   },
+   "contrast": {
+    "accent": 4.57,
+    "fills": [
+     4.57,
+     14.52
+    ],
+    "ok": true
+   },
+   "small_path": {
+    "ok": true,
+    "blocks": 8
+   },
+   "grid_same": 2,
+   "ok": true
+  }
+ ]
+}

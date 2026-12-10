@@ -163,6 +163,11 @@ def pick(b: dict, index: int, total: int) -> str:
     """The layout of block ``b`` (``index`` among ``total`` blocks): the model's choice when the content fits it,
     else the one the content calls for."""
     hint = b.get("layout")
+    if hint == "grid":  # a slide the model composed on the grid (grid.py), drawn so only when it passes the check
+        from . import grid
+
+        if grid.ok(b):
+            return "grid"
     if hint in CATALOGUE and fits(b, hint):
         return hint
     main = main_part(b)
@@ -236,7 +241,8 @@ def split(doc: dict) -> int:
         main = main_part(b)
         lists = [p for p in b.get("parts") or [] if p.get("t") in TEXT]
         items = sum(len(p.get("items") or [1]) for p in lists)
-        if main is None or main["t"] not in _MAIN_ONLY or items < 2 or groups(b) or len(out) >= dsl.MAX_BLOCKS - 1:
+        if (main is None or main["t"] not in _MAIN_ONLY or items < 2 or groups(b) or len(out) >= dsl.MAX_BLOCKS - 1
+                or b.get("layout") == "grid"):  # fmt: skip
             out.append(b)
             continue
         first = {**b, "parts": [p for p in b["parts"] if p.get("t") in TEXT or p.get("t") == "image"]}

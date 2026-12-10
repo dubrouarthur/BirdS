@@ -1,0 +1,90 @@
+---
+title: Annual review 2025
+subtitle: Board meeting
+theme: night
+---
+# The year at a glance {grid}
+::: kpi at="1,1,12,2" fill=dark
+14.2 M€ | Revenue | +21 %
+38 % | Gross margin
+212 | Employees
+:::
+::: text at="1,3,12,4"
+## A year of profitable growth
+- Revenue up 21 %, above plan
+- Two new countries opened
+- Customer churn down to 6 %
+:::
+Notes: Open with the three numbers the board asked for.
+
+# Revenue by quarter {grid}
+::: chart at="1,1,8,6" type=bar unit="M€"
+Q1: 3.1
+Q2: 3.4
+Q3: 3.6
+Q4: 4.1
+:::
+::: callout at="9,1,4,6"
+Q4 was our best quarter ever, driven by the enterprise offer.
+:::
+Notes: Q4 includes two large annual contracts.
+
+# Highlights
+- Enterprise offer launched in March
+- Spain and Italy opened
+- New support centre in Nantes
+Notes: One sentence per highlight.
+
+# Customers
+::: kpi
+1,840 | Customers
+94 % | Renewal rate
+:::
+Notes: Renewal is the figure to remember.
+
+# Risks {grid}
+::: heading at="1,1,12,1"
+What could slow us down
+:::
+::: list at="1,2,4,5" fill=soft
+- Hiring engineers
+- Longer sales cycles
+:::
+::: list at="5,2,4,5" fill=soft
+- Currency exposure
+- One supplier for hosting
+:::
+::: list at="9,2,4,5" fill=accent
+- Mitigations in the appendix
+- Reviewed each quarter
+:::
+Notes: Be direct about the risks.
+
+# 2026 plan
+::: timeline
+Q1: Self-serve offer
+Q2: Germany
+Q3: Partner programme
+Q4: Break-even in all countries
+:::
+Notes: The plan the board votes today.
+
+# Budget 2026
+| Item | 2025 | 2026 |
+| Revenue | 14.2 M€ | 17.5 M€ |
+| Operating costs | 12.9 M€ | 15.1 M€ |
+| Operating result | 1.3 M€ | 2.4 M€ |
+Notes: Conservative assumptions.
+
+# Team
+- 212 people, 48 hired this year
+- Engagement survey: 81 % positive
+Notes: Thank the teams.
+
+# What we ask the board {statement}
+Approve the 2026 plan and budget.
+Notes: Then open the discussion.
+
+# Thank you {closing}
+Questions and discussion
+Notes: Keep this slide up for Q&A.

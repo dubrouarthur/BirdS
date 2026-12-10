@@ -1,0 +1,34 @@
+---
+title: La Gazette des Tilleuls
+subtitle: Lettre de l'association, décembre
+template: compte-rendu
+garde: non
+sommaire: non
+accent: #B45309
+police-titres: Fraunces
+---
+# Le mot du bureau
+Merci aux quarante bénévoles qui ont rendu possible la fête de quartier de septembre. Cette lettre fait le point sur les projets de l'hiver et vous invite aux prochains rendez-vous.
+::: aside title="Agenda"
+- 14 décembre : marché de Noël, place des Tilleuls
+- 11 janvier : galette et assemblée générale
+- 1er février : atelier réparation de vélos
+:::
+# Les nouvelles du quartier {columns}
+## Le jardin partagé
+Les nouveaux bacs sont installés. Douze familles se partagent désormais les parcelles, et une liste d'attente est ouverte.
+## La boîte à livres
+La boîte de la rue des Écoles a été repeinte par les enfants du centre de loisirs. Pensez à y déposer vos livres.
+## Le local
+Les travaux d'accessibilité du local se terminent fin janvier.
+# Portrait
+Simone, 82 ans, anime depuis dix ans l'atelier tricot du jeudi.
+::: quote
+On vient pour tricoter, on reste pour discuter.
+— Simone
+:::
+# Appel aux bonnes volontés
+Nous cherchons deux personnes pour tenir le stand du marché de Noël.
+::: aside title="Nous contacter"
+Par courriel : contact@tilleuls.example, ou au local le samedi matin.
+:::

@@ -1,0 +1,87 @@
+---
+title: La cybersécurité au bureau
+subtitle: Formation d'une demi-journée
+theme: forest
+---
+# Programme {agenda}
+- Pourquoi c'est l'affaire de tous
+- Les mots de passe
+- Le hameçonnage
+- Les appareils et le réseau
+- Que faire en cas d'incident
+Notes : Présenter le déroulé, pause à mi-parcours.
+
+# Pourquoi c'est l'affaire de tous {grid}
+::: text at="1,1,7,6"
+## Neuf attaques sur dix commencent par un humain
+- Un clic sur un lien piégé
+- Un mot de passe réutilisé
+- Une clé USB trouvée
+:::
+::: kpi at="8,1,5,6" fill=dark
+9 sur 10 | Attaques qui commencent par une erreur humaine
+:::
+Notes : Chiffre indicatif, sans culpabiliser : on vise les bons réflexes.
+
+# Les mots de passe
+- Longs plutôt que compliqués : une phrase de passe
+- Un mot de passe différent par service
+- Un gestionnaire de mots de passe
+- La double authentification partout où c'est possible
+Notes : Montrer le gestionnaire de l'entreprise.
+
+# Exercice
+::: exercise title="Une bonne phrase de passe"
+Construisez une phrase de passe d'au moins 16 caractères, facile à retenir.
+Corrigé : Exemple : « 3 chats dorment sous la lune ! » — longue, mémorisable, unique.
+:::
+Notes : Cinq minutes, en binôme.
+
+# Le hameçonnage {grid}
+::: heading at="1,1,12,1"
+Les signes qui doivent alerter
+:::
+::: list at="1,2,6,5" fill=soft
+- Une urgence inhabituelle
+- Un expéditeur presque familier
+- Un lien qui ne mène pas où il dit
+:::
+::: callout at="7,2,6,5"
+Dans le doute, on ne clique pas : on signale le message avec le bouton « Signaler ».
+:::
+Notes : Montrer deux exemples réels anonymisés.
+
+# Exercice
+::: exercise title="Vrai ou faux message ?"
+Examinez le courriel projeté et relevez trois indices.
+- L'adresse de l'expéditeur
+- Le lien
+- Le ton
+Corrigé : Domaine mal orthographié, lien vers un site inconnu, demande urgente de paiement.
+:::
+Notes : Correction collective.
+
+# Les appareils et le réseau
+- Verrouiller sa session dès qu'on quitte son poste
+- Les mises à jour : tout de suite
+- Le Wi-Fi public : jamais sans le VPN
+Notes : Rappeler la touche Windows + L.
+
+# En cas d'incident {steps}
+::: steps
+## Déconnecter
+Débrancher le câble réseau ou couper le Wi-Fi.
+## Prévenir
+Appeler le support informatique.
+## Ne rien effacer
+Garder les traces pour l'enquête.
+:::
+Notes : Le numéro du support est au dos du badge.
+
+# À retenir {statement}
+La sécurité, ce sont de bons réflexes partagés par toute l'équipe.
+Notes : Tour de table des questions.
+
+# Merci {closing}
+Le support informatique reste disponible pour toute question.
+Notes : Distribuer la fiche mémo.

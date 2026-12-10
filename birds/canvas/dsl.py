@@ -39,6 +39,7 @@ from __future__ import annotations
 
 import copy
 import re
+from contextvars import ContextVar
 
 KINDS = ("deck", "doc", "code", "sheet")
 THEMES = ("corporate", "modern", "warm", "forest", "night")
@@ -53,7 +54,15 @@ THEME_ALIASES = {
     "night": "night", "nuit": "night", "sombre": "night", "dark": "night", "noir": "night",
 }  # fmt: skip
 PART_TYPES = ("text", "list", "kpi", "image", "chart", "table", "timeline", "quote", "code", "callout", "heading",
-              "compare", "steps", "cards")  # fmt: skip
+              "compare", "steps", "cards", "aside", "exercise")  # fmt: skip
+# the free canvas (birds/canvas/free.py, docs/CANVAS.md § 20): a sidebar and an exercise with its answer; a part on a
+# slide's grid (birds/canvas/grid.py) carries ``box`` and ``fill``; a grid slide has the layout below
+FREE_PARTS = ("aside", "exercise")
+# the words that name them (« ::: sidebar », « ::: exercice ») are read as such only on a free-canvas turn: the small
+# model's answers parse exactly as before (an unknown directive, its lines kept as text). Set by ``parse(free=…)`` or
+# for a whole turn (canvas_web.free_for); a document already holding such parts keeps them (``validate``).
+FREE_PARSE: ContextVar[bool] = ContextVar("bird_canvas_free_parse", default=False)
+FREE_LAYOUTS = ("grid",)
 CHART_TYPES = ("bar", "line", "pie")
 # the slide layouts a block may ask for (birds/canvas/layouts.py picks and validates them; the cover is the deck's own)
 LAYOUT_NAMES = ("section", "agenda", "statement", "bullets", "columns", "figure", "kpis", "versus", "compare",
@@ -76,6 +85,7 @@ LAYOUT_ALIASES = {
     "gallery": "image-grid", "chart": "chart", "graphique": "chart", "table": "table", "tableau": "table",
     "cards": "cards", "cartes": "cards", "equipe": "cards", "team": "cards", "closing": "closing",
     "conclusion": "closing", "fin": "closing", "cta": "closing", "merci": "closing", "code": "code",
+    "grid": "grid", "libre": "grid", "free": "grid", "grille-libre": "grid", "composition": "grid",
 }  # fmt: skip
 _LAYOUT_TAG = re.compile(r"\s*\{\s*(?:\.|layout\s*[=:]\s*|mise en page\s*[=:]\s*)?([\w\- éèà]{2,30})\s*\}\s*$", re.I)
 _LAYOUT_LINE = re.compile(r"^\s*(?:layout|mise en page|disposition)\s*[:=]\s*([\w\- éèà]{2,30})\s*$", re.I)
@@ -132,6 +142,17 @@ _FRONT_KEYS = {
     "to": "recipient", "destinataire": "recipient", "recipient": "recipient",
     "image": "image", "cover": "image", "couverture": "image",
     "photo": "image",
+    # the free canvas: the style the model chose (tokens.clean checks it) and the pages of a document
+    "accent": "accent", "couleur": "accent", "color": "accent", "colour": "accent",
+    "accent2": "accent2", "couleur2": "accent2", "seconde couleur": "accent2", "second color": "accent2",
+    "font": "font", "police": "font", "font_head": "font_head", "font-head": "font_head", "police titres": "font_head",
+    "police-titres": "font_head", "police des titres": "font_head", "heading font": "font_head",
+    "font_body": "font_body", "font-body": "font_body", "police texte": "font_body", "police-texte": "font_body",
+    "police du texte": "font_body", "body font": "font_body",
+    "density": "density", "densite": "density", "densité": "density", "radius": "radius", "angles": "radius",
+    "sommaire": "toc", "toc": "toc", "contents": "toc", "table des matieres": "toc", "table des matières": "toc",
+    "page de garde": "title_page", "garde": "title_page", "title page": "title_page", "title-page": "title_page",
+    "numerotation": "numbered", "numérotation": "numbered", "numbering": "numbered", "numbered": "numbered",
 }  # fmt: skip
 _ATTR = re.compile(r"""([A-Za-zÀ-ÿ_][\w-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|«\s*([^»]*?)\s*»|(\S+))""")
 _TYPE_ALIASES = {
@@ -159,6 +180,8 @@ _TYPE_ALIASES = {
     "notes": "notes", "speaker": "notes", "orateur": "notes",
     "list": "list", "liste": "list", "points": "list",
     "text": "text", "texte": "text", "paragraph": "text",
+    "aside": "aside", "sidebar": "aside", "encart": "aside", "lateral": "aside", "latéral": "aside",
+    "exercise": "exercise", "exercice": "exercise", "exo": "exercise",
 }  # fmt: skip
 _CHART_WORDS = {"bar": "bar", "barres": "bar", "bars": "bar", "histogramme": "bar", "colonnes": "bar",
                 "line": "line", "courbe": "line", "ligne": "line", "lines": "line",
@@ -343,6 +366,10 @@ def settle_kpi(part: dict) -> list[dict]:
         out.append({**part, "items": keep})
     if points:
         out.append({"t": "list", "items": points[:MAX_ITEMS], "ordered": False})
+        if part.get("box") and not keep:  # a grid cell (grid.py) whose figures were words: the points keep its box
+            out[-1]["box"] = list(part["box"])
+            if part.get("fill"):
+                out[-1]["fill"] = part["fill"]
     return out
 
 
@@ -491,6 +518,8 @@ def directive_part(word: str, rest: str, body: list[str], title: str, repairs: l
     resolves through the component registry (``::: jauge`` is drawn as a KPI, ``::: tarifs`` as a table) with a
     visible repair; a block whose body has text never comes out empty (its lines are kept as text)."""
     kind = _TYPE_ALIASES.get(word.lower(), "")
+    if kind in FREE_PARTS and not FREE_PARSE.get():
+        kind = ""  # the small model's path: as before the free canvas
     if not kind and word:
         from . import components
 
@@ -504,6 +533,29 @@ def directive_part(word: str, rest: str, body: list[str], title: str, repairs: l
         repairs.append(f"block '{(word or 'text')[:20]}' unreadable as {kind or 'text'}: its lines kept as text")
         return _content_parts(body, repairs)
     return got
+
+
+_FILL_WORDS = {"soft": "soft", "doux": "soft", "clair": "soft", "light": "soft", "tint": "soft", "teinte": "soft",
+               "accent": "accent", "couleur": "accent", "color": "accent", "dark": "dark", "sombre": "dark",
+               "fonce": "dark", "foncé": "dark", "nuit": "dark"}  # fmt: skip
+
+
+def _place(parts: list[dict], rest: str, repairs: list[str]) -> None:
+    """``::: text at="1,1,6,4" fill=soft``: the box of a free slide's cell (birds/canvas/grid.py checks it)."""
+    if not parts or not re.search(r"\b(?:at|box|zone|place)\s*=", rest or "", re.I):
+        return
+    from . import grid
+
+    attrs, _ = attrs_of(rest)
+    box = grid.box_of(attrs.get("at") or attrs.get("box") or attrs.get("zone") or attrs.get("place") or "")
+    if box is None:
+        repairs.append("unreadable box ignored")
+        return
+    fill = _FILL_WORDS.get(str(attrs.get("fill") or attrs.get("fond") or attrs.get("bg") or "").strip().lower())
+    for p in parts:
+        p["box"] = list(box)
+        if fill:
+            p["fill"] = fill
 
 
 def _directive_part(kind: str, word: str, rest: str, body: list[str], title: str,
@@ -584,10 +636,43 @@ def _directive_part(kind: str, word: str, rest: str, body: list[str], title: str
     if kind == "list":
         items = [_list_item(ln) for ln in text_lines]
         return [{"t": "list", "items": [i for i in items if i.strip()][:MAX_ITEMS], "ordered": False}]
+    if kind in ("aside", "exercise"):
+        return _free_part(kind, attrs, left, body)
     # unknown type, or « text »: its lines are ordinary content
     if kind != "text" and word:
         repairs.append(f"unknown block type '{word[:20]}' read as text")
     return _content_parts(body, repairs)
+
+
+_ANSWER = re.compile(r"^\s*(?:\*\*)?(?:corrig[ée]|solution|r[ée]ponses?|answers?|answer key)(?:\*\*)?\s*:?\s*(?:\*\*)?\s*(.*)$",
+                     re.I)  # fmt: skip
+
+
+def _free_part(kind: str, attrs: dict, left: str, body: list[str]) -> list[dict]:
+    """A sidebar (``::: aside title="Le saviez-vous ?"``) or an exercise (statement, questions as a list, then a
+    « Corrigé : » line and the answer)."""
+    head = _cut(attrs.get("title") or attrs.get("titre") or left, 120)
+    text, items, answer, in_answer = [], [], [], False
+    for ln in body:
+        if not ln.strip():
+            continue
+        m = _ANSWER.match(ln) if kind == "exercise" else None
+        if m and not in_answer:
+            in_answer = True
+            if m.group(1).strip():
+                answer.append(_clean_inline(m.group(1)))
+            continue
+        if in_answer:
+            answer.append(_clean_inline(_strip_marker(ln) if _BULLET.match(ln) or _ORDERED.match(ln) else ln))
+        elif _BULLET.match(ln) or _ORDERED.match(ln):
+            items.append(_list_item(ln))
+        else:
+            text.append(_clean_inline(ln))
+    out = {"t": kind, "title": head, "text": _cut(" ".join(x for x in text if x), MAX_TEXT),
+           "items": [i for i in items if i.strip()][:MAX_ITEMS]}  # fmt: skip
+    if kind == "exercise":
+        out["answer"] = _cut(" ".join(x for x in answer if x), 2000)
+    return [out] if out["text"] or out["items"] or out.get("answer") else []
 
 
 _DATEISH = re.compile(r"^(?:\d{4}|[TSQH]\d\b|semaine|week|jour|day|mois|month|janv|f[ée]v|mars|avr|mai|juin|juil|"
@@ -921,7 +1006,7 @@ def _front_matter(lines: list[str], repairs: list[str]) -> tuple[dict, int]:
     meta: dict = {}
     if i < len(lines) and re.fullmatch(r"\s*-{3,}\s*", lines[i]):
         j = i + 1
-        while j < len(lines) and j - i <= 10:
+        while j < len(lines) and j - i <= 18:
             if re.fullmatch(r"\s*-{3,}\s*", lines[j]):
                 return meta, j + 1
             m = _KV.match(lines[j])
@@ -991,8 +1076,15 @@ def _block_level(lines: list[str]) -> tuple[int | None, bool]:
 
 
 def parse(text: object, kind: str = "deck", lang: str = "fr", repairs: list[str] | None = None,
-          title_hint: str = "") -> dict:  # fmt: skip
-    """The document written in ``text`` (any string). Never raises; ``repairs`` receives what was fixed."""
+          title_hint: str = "", free: bool | None = None) -> dict:  # fmt: skip
+    """The document written in ``text`` (any string). Never raises; ``repairs`` receives what was fixed. ``free``:
+    read the free canvas's sidebars and exercises (None: as the turn says, ``FREE_PARSE``)."""
+    if free is not None:
+        token = FREE_PARSE.set(free)
+        try:
+            return parse(text, kind, lang, repairs, title_hint)
+        finally:
+            FREE_PARSE.reset(token)
     repairs = repairs if repairs is not None else []
     doc = empty(kind, lang)
     src = str(text if text is not None else "")
@@ -1012,6 +1104,13 @@ def parse(text: object, kind: str = "deck", lang: str = "fr", repairs: list[str]
     for key in ("template", "author", "recipient"):  # read as written; turn.finish_doc checks them
         if meta.get(key):
             doc[key] = _cut(meta[key], 120)
+    style = {k: meta[k] for k in ("accent", "accent2", "font", "font_head", "font_body", "density", "radius")
+             if meta.get(k)}  # fmt: skip
+    if style:
+        doc["_style"] = style  # read by free.settle (tokens.clean, contrast): never kept as written
+    pages = {k: meta[k] for k in ("toc", "title_page", "numbered") if meta.get(k)}
+    if pages:
+        doc["_pages"] = pages  # read by free.settle (oui / non) into ``pages``
     notes, kept, fence = [], [], False
     for ln in lines:  # footnote definitions, wherever the model put them, outside code
         if _FENCE.match(ln):
@@ -1194,6 +1293,7 @@ def _block_parts(lines: list[str], title: str, repairs: list[str]) -> tuple[list
             if isinstance(out, str):
                 notes.append(out)
             else:
+                _place(out, rest, repairs)
                 parts += out
             i = j + 1 if closed else j
             continue
@@ -1311,7 +1411,25 @@ def split_answer(text: object) -> tuple[str, str, str]:
 
 
 def _part_dsl(p: dict) -> list[str]:
+    out = _part_lines(p)
+    box = p.get("box")
+    if not (isinstance(box, list) and len(box) == 4 and out):
+        return out
+    where = f' at="{",".join(str(x) for x in box)}"' + (f" fill={p['fill']}" if p.get("fill") else "")
+    if out[0].startswith(":::"):
+        return [out[0] + where] + out[1:]
+    return [f"::: text{where}"] + [x for x in out if x != ""] + [":::"]
+
+
+def _part_lines(p: dict) -> list[str]:
     t = p.get("t")
+    if t in FREE_PARTS:
+        head = f"::: {t}" + (f' title="{str(p.get("title") or "").replace(chr(34), chr(39))}"' if p.get("title") else "")
+        body = [p.get("text") or ""] if p.get("text") else []
+        body += ["- " + str(i).strip() for i in p.get("items") or []]
+        if t == "exercise" and p.get("answer"):
+            body.append("Corrigé : " + str(p["answer"]))
+        return [head] + body + [":::"]
     if t == "text":
         return [p.get("text", ""), ""]
     if t == "heading":
@@ -1385,7 +1503,7 @@ def _fmt(v) -> str:
 
 def block_dsl(b: dict, ids: bool = True, level: int = 1) -> str:
     lines = ["#" * level + " " + (f"[{b['id']}] " if ids else "") + (b.get("title") or "")
-             + (f" {{{b['layout']}}}" if b.get("layout") in LAYOUT_NAMES else "")]
+             + (f" {{{b['layout']}}}" if b.get("layout") in LAYOUT_NAMES + FREE_LAYOUTS else "")]
     for p in b.get("parts") or []:
         lines += _part_dsl(p)
     if b.get("notes"):
@@ -1539,10 +1657,32 @@ def _from_docx(doc: dict) -> bool:
 
 
 def _part_ok(p, lim: dict | None = None) -> dict:
+    out = _part_core(p, lim)
+    if isinstance(p.get("box"), list):  # a cell of a free slide (birds/canvas/grid.py): kept when well formed
+        from . import grid
+
+        box = grid.box_of(p["box"])
+        if box is not None and box == p["box"]:
+            out["box"] = box
+            if p.get("fill") in grid.FILLS:
+                out["fill"] = p["fill"]
+    return out
+
+
+def _part_core(p, lim: dict | None = None) -> dict:
     lim = lim or {}
     if not isinstance(p, dict) or p.get("t") not in PART_TYPES:
         raise Invalid("unknown part")
     t = p["t"]
+    if t in FREE_PARTS:
+        items = p.get("items") or []
+        if not isinstance(items, list):
+            raise Invalid("free part items")
+        out = {"t": t, "title": _str(p.get("title"), 120), "text": _str(p.get("text"), MAX_TEXT),
+               "items": [_str(x, 600) for x in items[:MAX_ITEMS]]}  # fmt: skip
+        if t == "exercise":
+            out["answer"] = _str(p.get("answer"), 2000)
+        return out
     if t in ("text", "heading", "callout"):
         out = {"t": t, "text": _str(p.get("text"), MAX_TEXT)}
         if t == "heading":
@@ -1693,7 +1833,7 @@ def validate(doc) -> dict:
                 "parts": [_part_ok(p, lim) for p in parts],
                 "notes": _str(b.get("notes"), MAX_TEXT),
             }
-            if b.get("layout") in LAYOUT_NAMES:
+            if b.get("layout") in LAYOUT_NAMES or b.get("layout") in FREE_LAYOUTS:
                 blk["layout"] = b["layout"]
             if b.get("role") == "sources":  # the list of the cited sources (birds/canvas/citations.py)
                 blk["role"] = "sources"
@@ -1767,6 +1907,11 @@ def _doc_fields(doc: dict, out: dict) -> None:
     for key, n in (("author", 120), ("recipient", 300), ("date", 40)):
         if doc.get(key):
             out[key] = _str(doc.get(key), n)
+    pages = doc.get("pages")
+    if isinstance(pages, dict):  # the free canvas: the pages the model chose (cover, contents, numbering)
+        clean = {k: pages[k] for k in ("cover", "toc", "numbered") if isinstance(pages.get(k), bool)}
+        if clean:
+            out["pages"] = clean
     if _from_docx(doc):  # the Word file it was opened from: saved back into it (docx_round.patch)
         src = doc["source"]
         out["source"] = {"kind": "docx", "name": _str(src.get("name"), 120), "sha": src["sha"],

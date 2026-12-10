@@ -1012,7 +1012,11 @@ def test_static_payload_budget():
     # host refused, session blocked, multi-line commands and files in folders, strings FR/EN; +2.8 kB): measured
     # 4484918, ceiling 4485500
     # merged with the runner's workbench (10/12/2026, +2.8 kB): ceiling 4584000
-    assert total < 4584000, f"static payload is {total} bytes"
+    # the free canvas of the larger model (10/12/2026, docs/CANVAS.md § 20: canvas-grid.js 7 kB, the grid slide, the
+    # sidebar and the exercise in canvas.js and canvas.css, the pages chosen by the model in canvas-doc.js, strings
+    # FR/EN; +19.5 kB): measured 4501658, ceiling 4503000
+    # merged with the free canvas (10/12/2026, +19.5 kB): ceiling 4604000
+    assert total < 4604000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

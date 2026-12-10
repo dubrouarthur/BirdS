@@ -1,0 +1,81 @@
+---
+title: Rénovation énergétique des bâtiments publics
+subtitle: Rapport au conseil municipal
+template: rapport
+garde: oui
+sommaire: oui
+numerotation: oui
+accent: #1E5BD8
+police-titres: Source Serif 4
+---
+# Synthèse
+La commune possède 42 bâtiments publics : écoles, gymnases, mairie annexe, médiathèque et ateliers. Leur consommation de chauffage a atteint 7,4 GWh en 2025, soit 61 % de la facture énergétique de la collectivité. Ce rapport dresse l'état du parc, compare trois scénarios de rénovation et propose un plan pluriannuel jusqu'en 2032.
+::: callout cle
+Le scénario « bouquet de travaux » réduit la consommation de 43 % pour un reste à charge de 6,1 M€ sur sept ans, couvert à 58 % par les économies de fonctionnement.
+:::
+::: aside title="Ce que dit la loi"
+Le décret tertiaire impose aux bâtiments publics de plus de 1 000 m² une baisse de 40 % de leur consommation en 2030, de 50 % en 2040 et de 60 % en 2050, par rapport à une année de référence choisie après 2010.
+:::
+# Contexte et objectifs
+La hausse des prix de l'énergie depuis 2022 a pesé sur le budget de fonctionnement. Le conseil a demandé en mars 2025 un diagnostic complet du parc et un plan d'action chiffré.
+## Les objectifs fixés
+- Réduire de 40 % la consommation d'énergie finale d'ici 2030
+- Supprimer les chaudières au fioul restantes
+- Améliorer le confort d'été dans les écoles
+## Méthode
+Chaque bâtiment a reçu un audit énergétique réglementaire. Les données de consommation 2019-2025 ont été relevées sur les factures et les compteurs communicants[^1].
+# État du parc
+Le parc se répartit en cinq familles de bâtiments aux usages et aux horaires très différents.
+| Famille | Bâtiments | Surface (m²) | Consommation (MWh/an) |
+| Écoles | 14 | 21 400 | 3 120 |
+| Équipements sportifs | 9 | 15 800 | 2 050 |
+| Culture | 6 | 6 900 | 860 |
+| Administration | 8 | 7 200 | 910 |
+| Ateliers | 5 | 4 100 | 460 |
+::: chart type=bar unit="MWh"
+Écoles: 3120
+Sport: 2050
+Culture: 860
+Administration: 910
+Ateliers: 460
+:::
+# Les écoles
+Les écoles concentrent 42 % des consommations. Neuf d'entre elles datent d'avant 1975 et n'ont jamais été isolées.
+## Points faibles relevés
+- Menuiseries simple vitrage dans six groupes scolaires
+- Ventilation naturelle insuffisante, inconfort d'été marqué
+- Régulation du chauffage sans programmation horaire
+## Priorités
+L'isolation des combles et le remplacement des menuiseries offrent les meilleurs temps de retour.
+# Les équipements sportifs
+Les gymnases et la piscine sont chauffés sur de longues plages horaires. La piscine représente à elle seule 1 100 MWh par an.
+::: aside title="Retour d'expérience"
+La commune voisine a couvert sa piscine d'une bâche thermique la nuit : 18 % d'économie dès la première saison.
+:::
+# Trois scénarios
+Trois niveaux d'ambition ont été chiffrés avec le bureau d'études.
+| Scénario | Coût (M€) | Économie d'énergie | Temps de retour |
+| Gestes et régulation | 0,9 | 12 % | 3 ans |
+| Bouquet de travaux | 14,6 | 43 % | 14 ans |
+| Rénovation globale | 27,3 | 62 % | 24 ans |
+# Financement
+Le bouquet de travaux est finançable par trois leviers combinés.
+- Fonds vert et dotation de soutien à l'investissement local
+- Certificats d'économies d'énergie
+- Tiers-financement pour les écoles
+::: callout attention
+Les subventions doivent être demandées avant le lancement des marchés de travaux.
+:::
+# Calendrier
+::: timeline
+2026: Régulation et gestes simples dans tout le parc
+2027: Écoles prioritaires, lot menuiseries
+2028: Gymnases et piscine
+2030: Bilan au titre du décret tertiaire
+2032: Fin du plan
+:::
+# Gouvernance et suivi
+Un comité de pilotage trimestriel suivra les consommations bâtiment par bâtiment. Un tableau de bord public sera mis en ligne chaque année.
+# Conclusion
+Le scénario « bouquet de travaux » concilie ambition et capacité financière. Il est proposé au vote du conseil.
+[^1]: Relevés fournis par le gestionnaire de réseau, années 2019 à 2025.

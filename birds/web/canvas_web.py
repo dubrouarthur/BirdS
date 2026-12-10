@@ -471,6 +471,15 @@ def public(doc: dict) -> dict:
         # the exports use; computed for the theme they were made on (a theme picked by hand afterwards drops them)
         pal, _ = tokens.of_doc(out)
         out["look"] = {"theme": pal.base, "vars": tokens.css_vars(pal), "fonts": tokens.fonts_used(pal)}
+    out.pop("gridpal", None)
+    if out.get("kind") == "deck" and any(b.get("layout") == "grid" for b in out.get("blocks") or []):
+        from birds.canvas import tokens
+
+        # a slide composed on the grid (canvas-grid.js): its fills and text colours from the exporter's own palette,
+        # so the preview and the .pptx paint the same cell the same colour (deck_pptx._Ctx.p)
+        pal, _ = tokens.of_doc(out)
+        theme = out.get("theme") or "corporate"
+        out["gridpal"] = {"theme": theme, "p": tokens.pptx_palette(pal)}
     return out
 
 
@@ -1385,8 +1394,20 @@ def _t(lang: str, fr: str, en: str) -> str:
     return en if lang == "en" else fr
 
 
-def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str, system, history, lang: str,
-               mode: str, attached: bool = False, single: bool = False):  # fmt: skip
+def run_canvas(agent, p: turn.Plan, request, ctx, **kw):
+    """``_run_canvas`` with the free canvas's reading flag (dsl.FREE_PARSE) set for this turn only: never left on
+    for the next request served by the same thread."""
+    from birds.canvas import dsl
+
+    token = dsl.FREE_PARSE.set(False)
+    try:
+        return _run_canvas(agent, p, request, ctx, **kw)
+    finally:
+        dsl.FREE_PARSE.reset(token)
+
+
+def _run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str, system, history, lang: str,
+                mode: str, attached: bool = False, single: bool = False):  # fmt: skip
     """A create or patch turn (see birds.canvas.turn). Returns the harness Run; ``run.canvas`` holds the result.
     ``single``: the request is built on the conversation (a file of an earlier turn, what was just said:
     birds.harness.history.builds_on), so it is made in one generation that reads the history, not in steps."""
@@ -1402,6 +1423,7 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
     if p.mode == "create" and p.prior:
         # the subject is the earlier request's; this message says what to change in the new version
         words, user_sent = f"{p.prior}\n{words}", f"{p.prior}\n\n{user_sent}"
+    free_for(p, agent)
     if not single and progressive_for(p, attached):
         run = run_progressive(agent, p, request, ctx, words=words, lang=lang, mode=mode, history=history)
         if run is not None:
@@ -1648,7 +1670,7 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
         return run  # the chat shows the model's answer as is (no canvas this time)
     kind = doc.get("kind")
     if p.mode == "create" and kind in ("deck", "doc"):
-        turn.finish_doc(doc, kind, words, lang, repairs)
+        turn.finish_doc(doc, kind, words, lang, repairs, free=p.free)
     elif kind == "doc":
         dsl.merge_untitled(doc, repairs)  # an edit never leaves a section with a number and no title
     elif kind == "deck":
@@ -2066,6 +2088,21 @@ def finish_cut_patch(agent, p: turn.Plan, run, text: str, ctx, request, *, user_
     return run2, text, (doc2 or doc, still, got_edits)
 
 
+def free_for(p: turn.Plan, agent) -> None:
+    """The model of this turn writes decks and documents freely when its capabilities allow it (birds/canvas/free.py:
+    a long answer budget and a large context, read from its registry entry, never its name): the free format, its
+    budget. Bird S 4B keeps the constrained format, byte for byte."""
+    from birds.canvas import free
+
+    kind = p.kind if p.mode == "create" else (p.base or {}).get("kind")
+    if kind in ("deck", "doc") and free.enabled(getattr(agent, "llm", None)):
+        from birds.canvas import dsl
+
+        dsl.FREE_PARSE.set(True)  # this turn's answer is read with its sidebars and exercises (the request's context)
+        p.free = True
+        p.free_tokens = free.answer_tokens(getattr(agent, "llm", None))
+
+
 def progressive_for(p: turn.Plan | None, attached: bool = False) -> bool:
     """A new deck or document made in steps (birds.canvas.progressive): plan, gather, write slide by slide. Not for a
     deck made from attached files (the single generation reads them), nor when BIRD_CANVAS_PROGRESSIVE=0."""
@@ -2219,7 +2256,7 @@ def run_progressive(agent, p: turn.Plan, request, ctx, *, words: str, lang: str,
                  hint_only=choice.hint_only, own=choice.own, unavailable=_no_research(agent, mode),
                  query=getattr(choice, "query", ""), avoid=tuple(getattr(choice, "avoid", ()) or ()),
                  said="\n".join(str(m.get("content") or "") for m in history or [] if isinstance(m, dict) and
-                                m.get("role") == "user"), stream_plan=True)  # fmt: skip
+                                m.get("role") == "user"), stream_plan=True, free=p.free)  # fmt: skip
     pipe = None
     try:
         pipe = pg.Pipeline(env)
@@ -2231,7 +2268,7 @@ def run_progressive(agent, p: turn.Plan, request, ctx, *, words: str, lang: str,
         return None
     doc = res.doc
     repairs = list(res.repairs)
-    turn.finish_doc(doc, p.kind, words, lang, repairs)
+    turn.finish_doc(doc, p.kind, words, lang, repairs, free=p.free)
     # a second net after the pipeline's own check: no chart of figures found in no source, every chart sensible
     settle_charts(doc, "\n".join([figures_said(words, history), *getattr(pipe, "fetched", [])]), None, lang,
                   repairs, words=_user_words(words, history))  # fmt: skip

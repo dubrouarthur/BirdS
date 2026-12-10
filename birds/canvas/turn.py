@@ -314,6 +314,8 @@ def answer_tokens(p, cfg=None) -> int:
     patch = max(CODE_PATCH_MAX_TOKENS, int(getattr(cfg, "code_patch_tokens", 0) or 0))
     if p.kit is not None:
         return new
+    if p.free and p.free_tokens and (p.kind in ("deck", "doc") or (p.base or {}).get("kind") in ("deck", "doc")):
+        return p.free_tokens  # the larger model: a whole deck or a long document in one pass (free.answer_tokens)
     base = p.base or {}
     if p.mode == "patch" and base.get("kind") == "code":
         files = codefiles.files_of(base)
@@ -1044,7 +1046,8 @@ def photo_queries(doc: dict, repairs: list[str]) -> None:
         b["parts"] = keep
 
 
-def finish_doc(doc: dict, kind: str, words: str, lang: str, repairs: list[str] | None = None) -> dict:
+def finish_doc(doc: dict, kind: str, words: str, lang: str, repairs: list[str] | None = None,
+               free: bool = False) -> dict:  # fmt: skip
     """Defaults the model left out: a title from the request, a theme from the subject, rich blocks from bullets.
     A document also gets its template (the model's choice when it is a known one, else a hint from the words), its
     date, and keeps an author or a recipient only when the user's words name them (never an invented name)."""
@@ -1062,6 +1065,11 @@ def finish_doc(doc: dict, kind: str, words: str, lang: str, repairs: list[str] |
         doc["title"] = default
     if kind in ("deck", "doc") and not doc.get("theme"):
         doc["theme"] = office.pick_theme(words + " " + doc["title"])
+    from . import free as freecanvas
+
+    # the larger model's free composition (birds/canvas/free.py): its style, pages and grid slides checked; for every
+    # model, a deck's sidebar or exercise becomes what a slide draws (``free`` off: style and grid left out)
+    freecanvas.settle(doc, repairs, allow=free)
     photo_queries(doc, repairs)
     if kind == "deck":
         from . import layouts
@@ -1104,6 +1112,9 @@ class Plan:
     ops: list[dict] | None = None  # direct operations
     said: str = ""
     variants: int = 0  # ✦ on a section: this many rewrites to choose from (2), none applied yet
+    # the model writes freely (birds/canvas/free.py: its capabilities allow it): the free format, a larger budget
+    free: bool = False
+    free_tokens: int = 0
     kit: dict | None = None  # a new page: what the code kit gives it (codekit.Picked.as_dict()), set before writing
     offer: str = ""  # the chart or table the conversation holds, in the document's format (a patch about it)
     label: str = ""  # the new version's name in the version list (« Thème Nuit »), when ``said`` is a sentence
@@ -1758,6 +1769,10 @@ def insert_chips(what: str, kind: str, lang: str) -> list[dict]:
 def turn_message(p: Plan, user_sent: str, lang: str) -> str:
     """The user message the model gets on a canvas turn: the user's words, then the format or the outline."""
     lg = _lang2(lang)
+    if p.mode == "create" and p.free and p.kind in ("deck", "doc"):
+        from . import free
+
+        return user_sent + "\n\n" + free.spec_text(p.kind, lg)
     if p.mode == "create":
         out = user_sent + "\n\n" + SPEC["diagram" if p.kind == "diagram" else p.kind][lg]
         if p.kind == "code" and p.kit is not None:
@@ -1772,6 +1787,10 @@ def turn_message(p: Plan, user_sent: str, lang: str) -> str:
         shown, _ = codefiles.prompt_files(codefiles.files_of(doc), _budget(p))
         return user_sent + "\n\n" + CODE_PATCH[lg].format(files=shown) + ("\n\n" + p.hint if p.hint else "")
     more = ("\n\n" + p.offer if p.offer else "") + ("\n\n" + p.hint if p.hint else "")
+    if p.free and doc.get("kind") in ("deck", "doc"):
+        from . import free
+
+        more += "\n\n" + free.patch_note(doc["kind"], lg)
     if doc.get("kind") == "sheet":
         sh = doc.get("sheet") or {}
         return user_sent + "\n\n" + SHEET_PATCH[lg].format(n=len(sh.get("rows") or []), m=len(sh.get("columns") or []),

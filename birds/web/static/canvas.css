@@ -5363,3 +5363,223 @@ button.cv-change .cv-change-name {
     outline-offset: 0;
   }
 }
+
+/* ------------------------------------------------------------ a slide composed on the 12 x 6 grid (canvas.js
+   gridSlide, canvas-grid.js; the .pptx: deck_pptx.draw_grid). Positions, sizes and fill colours are set by CSSOM from
+   the shared plan (1 in = 7.5 cqi); here only what the exporter draws the same way for every cell. */
+.cv-L-grid > .cv-grid {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  container-type: inline-size; /* its cqi is the slide's full width (the slide's own is its padded content) */
+}
+.cv-gcell {
+  position: absolute;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  overflow: hidden;
+  line-height: 1.2;
+  --g-ink: var(--t-ink);
+}
+.cv-gfill {
+  border-radius: 0.6cqi;
+  padding: 1.65cqi; /* grid.PAD = 0.22 in */
+}
+.cv-gcell > .cv-chart,
+.cv-gcell > .cv-img {
+  flex: 1;
+  min-block-size: 0;
+  margin: 0;
+}
+.cv-gcell > .cv-img img {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+}
+.cv-grows {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9cqi; /* 0.12 in between rows, as in the .pptx */
+}
+.cv-grows > * {
+  margin: 0;
+}
+.cv-ghead {
+  font: 700 1.2em/1.2 var(--t-head);
+  color: var(--t-navy);
+}
+.cv-gfill .cv-ghead {
+  color: inherit;
+}
+.cv-glist {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9cqi;
+}
+.cv-glist > li {
+  position: relative;
+  padding-inline-start: 2.625cqi; /* 0.35 in */
+}
+.cv-glist > li::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: 0.45cqi;
+  inset-block-start: 0.62em;
+  inline-size: 0.675cqi;
+  block-size: 0.675cqi;
+  border-radius: 50%;
+  background: var(--t-accent);
+  transform: translateY(-50%);
+}
+.cv-glist > li.cv-gsub {
+  font-size: 0.85em;
+  color: var(--t-muted);
+}
+.cv-glist > li.cv-gsub::before {
+  inset-inline-start: 1.5cqi;
+  background: transparent;
+  border: 0.15cqi solid var(--t-accent);
+}
+.cv-gfill .cv-glist > li::before {
+  background: var(--g-ink);
+}
+.cv-gfill .cv-glist > li.cv-gsub {
+  color: inherit;
+}
+.cv-gfill .cv-glist > li.cv-gsub::before {
+  background: transparent;
+  border-color: var(--g-ink);
+}
+.cv-gcallout {
+  background: var(--t-tint);
+  color: var(--t-ink);
+  border-inline-start: 0.45cqi solid var(--t-accent);
+  padding: 0.75cqi 1.5cqi;
+}
+.cv-gcallout > p {
+  margin: 0;
+}
+.cv-gquote {
+  margin: 0;
+  font-family: var(--t-head);
+  font-style: italic;
+}
+.cv-gquote > p {
+  margin: 0;
+}
+.cv-gquote > cite {
+  display: block;
+  margin-block-start: 0.9cqi;
+  font-size: 0.85em;
+  font-style: normal;
+  text-align: end;
+  color: var(--t-muted);
+}
+.cv-gquote > cite::before {
+  content: "— ";
+}
+.cv-gfill .cv-gquote > cite {
+  color: inherit;
+}
+.cv-gkpis {
+  flex: 1;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  align-content: center;
+  gap: 0.75cqi;
+}
+.cv-gkpi {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+}
+.cv-gkpi-v {
+  font-family: var(--t-head);
+  font-weight: 700;
+  line-height: 1.15;
+  color: var(--t-accent);
+}
+.cv-gkpi-l {
+  line-height: 1.3;
+  color: var(--t-muted);
+}
+.cv-gfill :is(.cv-gkpi-v, .cv-gkpi-l) {
+  color: inherit;
+}
+.cv-gtable {
+  overflow: hidden;
+}
+.cv-gtable table {
+  font-size: inherit;
+}
+
+/* ------------------------------------------------------------ a document's sidebar and exercise (free canvas:
+   docx_out._box / _free_part draw the same shaded box with an accent bar) */
+.cv-aside,
+.cv-exercise {
+  margin-block: 1em;
+  padding: 0.9em 1.1em;
+  border-inline-start: 4px solid var(--t-accent, var(--accent));
+  border-radius: 0 8px 8px 0;
+  background: var(--t-tint, var(--surface-2));
+  color: var(--t-ink, inherit);
+}
+.cv-aside-title,
+.cv-exercise-title {
+  margin: 0 0 0.4em;
+  font-size: 1em;
+  font-weight: 700;
+  color: var(--t-navy, inherit);
+}
+.cv-aside > p,
+.cv-exercise > p {
+  margin: 0 0 0.5em;
+}
+.cv-exercise ol,
+.cv-aside ul {
+  margin: 0 0 0.5em;
+  padding-inline-start: 1.6em;
+  list-style: decimal; /* « 1. » as in the .docx (docx_out._free_part) */
+}
+.cv-aside ul {
+  list-style: disc;
+}
+.cv-exercise ol > li,
+.cv-aside ul > li {
+  display: list-item;
+  padding: 0;
+}
+.cv-exercise ol > li::before,
+.cv-aside ul > li::before {
+  content: none;
+}
+.cv-answer {
+  margin-block-start: 0.6em;
+}
+.cv-answer > summary {
+  display: list-item;
+  list-style: disclosure-closed inside;
+  cursor: pointer;
+  font-weight: 600;
+}
+.cv-answer[open] > summary {
+  list-style-type: disclosure-open;
+}
+.cv-answer > summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.cv-answer > p {
+  margin: 0.4em 0 0;
+}
+/* a picture still to find, in a grid cell: its title and its search button, never cut by the cell */
+.cv-gcell .cv-img-ph-q {
+  display: none;
+}
