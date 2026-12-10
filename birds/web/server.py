@@ -655,6 +655,7 @@ def build_server_backend(s: Settings) -> Backend | None:
     m = models.spec(getattr(s, "served_model", None))
     client = CompletionsClient(s.base_url, s.model, s.api_key, timeout=s.max_seconds)
     config, history = harness_config(s), (s.history_tokens, s.history_msg_tokens)
+    config["context_tokens"] = m.context_tokens  # Bird S 4B: 8 192, what its deployments serve (agent._fit_window)
     if m.key != models.DEFAULT:
         from birds.harness.template import TemplateTokenizer
 

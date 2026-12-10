@@ -39,6 +39,9 @@ class Config:
     # Bird Documents API: {file name: "3-5,9"}, the page window read_file returns for that file (None: whole files)
     read_pages: dict | None = None
     max_tokens: int = 1024  # per generation
+    # the model's context in tokens when the engine has not said it (models.ModelSpec.context_tokens; 0: unknown).
+    # The older steps' reasoning gives way before a generation near it (agent.trim_reasoning)
+    context_tokens: int = 0
     think_chars: int = 12000  # reasoning longer than this with no answer yet is cut; the step is redone without it
     timeout_s: float = 180.0  # wall clock for the whole run
     # Bird local (capacity.py): the Mode Réflexion levels the model server can hold; None: all of them

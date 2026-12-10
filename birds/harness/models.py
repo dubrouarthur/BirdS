@@ -170,6 +170,7 @@ class ModelSpec:
         a = self.autonomy
         out = {f.name: getattr(a, f.name) for f in fields(a)}
         out["max_tokens"] = self.max_tokens
+        out["context_tokens"] = self.context_tokens  # the engine's own (probed, learnt from a refusal) still wins
         return out
 
 

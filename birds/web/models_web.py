@@ -252,6 +252,8 @@ def build_extra(s, harness_config, fetch_client) -> dict:
         llm.route = epnt.route  # raw | chat | auto (models.ModelSpec.route, BIRD_MODEL_35B_ROUTE)
         llm = answer_cache.wrap(llm, s)
         cfg = {**harness_config(s), **m.config()}
+        if epnt.context:  # the context this endpoint is said to serve (e.g. BIRD_MODEL_35B_FAST_CONTEXT)
+            cfg["context_tokens"] = int(epnt.context)
         # the Consommation panel: this model's own figures, or none (« estimation à venir »), never the 4B's
         cfg.update(models.energy_config(m), measure_gpu=False)
         b = HarnessBackend(llm, models.tokenizer_for(TemplateTokenizer(), m, own=models.template_of(m)), kind="completions", model=epnt.model,

@@ -95,6 +95,23 @@ choisi) ; le 35B y reçoit un niveau d'effort et un budget de réflexion doublé
 gabarit garde la réflexion des étapes d'outils qui suivent la dernière question (les deux modèles) ; d'un tour à
 l'autre elle n'est jamais renvoyée. L'interface la montre repliée sous « Réflexion », jamais comme texte de réponse.
 
+**`preserve_thinking` n'a aucun effet d'un tour à l'autre dans le chat.** Le 35B le reçoit à `true` (tableau
+ci-dessus), mais `history.window` / `history._render` ne transmettent que le texte dit (`content`) des tours
+précédents : il n'y a aucune réflexion passée à préserver. Dans le tour en cours, le gabarit 35B rejoue la réflexion
+des étapes qui suivent la dernière question, `preserve_thinking` ou pas (`chat_template_35b.jinja`). C'est voulu :
+Kimi CLI / Kimi Code laissent aussi la réflexion des tours passés éteinte par défaut (`thinking.keep`, opt-in, coûteux
+en jetons d'entrée). Ne pas « activer » ce réglage en croyant changer le chat ; une mesure éventuelle passe par le bras
+keepthink des tours de code. Test : `tests/test_reasoning_trim.py::test_preserve_thinking_changes_nothing_across_chat_turns`.
+
+**Près de la fenêtre, la réflexion part en premier.** Avant chaque génération, l'agent estime l'invite (caractères ÷
+caractères par jeton mesurés par l'endpoint, 3 au départ) contre la fenêtre du modèle (celle que l'engin sert, sinon
+`context_tokens` du profil : 8 192 pour Bird S 4B). À 85 % de la fenêtre, ou quand la place de sortie de l'étape
+(au plus 35 % de la fenêtre) ne tient plus, la réflexion des étapes d'outils plus anciennes du tour est réduite à sa
+fin (600 caractères), puis retirée, jusqu'à 70 % ; les 2 dernières étapes gardent la leur entière ; résultats
+d'outils et texte de la personne ne sont jamais touchés à ce stade (`agent.trim_reasoning`, `Agent._fit_window`).
+Après un refus de contexte, `shrink_messages` suit le même ordre avant de couper les résultats d'outils. Mesures :
+`docs/measures/thinking-kimi-reasoning-trim-2026-12-10.md`.
+
 ## 3. Les réglages d'autonomie (un interrupteur par comportement)
 
 Les valeurs de Bird S 4B sont celles d'avant le registre ; Bird 35B part du profil `LOOSE`, **à mesurer avant de le
