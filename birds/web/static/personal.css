@@ -414,6 +414,14 @@
   }
 }
 
+/* ------------------------------------------------------------ « Contexte résumé » (context-note.js): the same quiet
+   badge and panel; a phone keeps the actions on one line (the icon alone, its name in aria-label and title) */
+@media (max-width: 480px) {
+  .cn-badge .btn-label {
+    display: none;
+  }
+}
+
 /* ------------------------------------------------------------ the personal recall cards (recall.js) */
 .rc-card {
   display: grid;

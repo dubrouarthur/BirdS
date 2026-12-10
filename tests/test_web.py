@@ -990,7 +990,10 @@ def test_static_payload_budget():
     # step row and the toast at 360 px / on desktop, plural forms, minutes in durations, first-screen.css regenerated
     # with the rules it had missed): measured 4482799, ceiling 4484000
     # the polish pass merged with the above (10/12/2026): ceiling 4518000
-    assert total < 4518000, f"static payload is {total} bytes"
+    # and « Contexte résumé » under the last answer of a long conversation (context-note.js, context-note-data.js,
+    # personal.css, turns.js: +7 kB raw, 10/12/2026): measured 4515990, ceiling 4517000
+    # merged with the compaction badge (10/12/2026, +7 kB): ceiling 4526000
+    assert total < 4526000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

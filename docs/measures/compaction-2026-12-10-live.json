@@ -1,0 +1,965 @@
+{
+ "facts": {
+  "voyage_lisbonne@6000#1-8": [
+   {
+    "turn": 1,
+    "fact": "Voyage à Lisbonne avec sa sœur, du 14 mars au 19 mars."
+   },
+   {
+    "turn": 1,
+    "fact": "Budget total de 1 450 euros pour les deux personnes."
+   },
+   {
+    "turn": 2,
+    "fact": "Sa sœur est allergique aux arachides, donc pas de compagnie qui sert des cacahuètes à bord."
+   }
+  ],
+  "voyage_lisbonne@6000#9-17": [],
+  "demenagement@6000#1-8": [
+   {
+    "turn": 1,
+    "fact": "Déménagement de Lyon à Nantes, camion réservé pour le samedi 6 juin."
+   },
+   {
+    "turn": 1,
+    "fact": "Nouvel appartement au 4e étage sans ascenseur."
+   },
+   {
+    "turn": 2,
+    "fact": "35 cartons déjà disponibles."
+   },
+   {
+    "turn": 2,
+    "fact": "Conjoint s'appelle Karim, il gère les résiliations d'abonnements."
+   }
+  ],
+  "velo_achat@6000#1-9": [
+   {
+    "turn": 1,
+    "fact": "Trajet de 18 km aller simple avec une côte à 8 %."
+   },
+   {
+    "turn": 2,
+    "fact": "Moteur central accepté."
+   },
+   {
+    "turn": 2,
+    "fact": "Mesure 1,92 m, il faut un grand cadre."
+   }
+  ],
+  "mariage@6000#1-9": [
+   {
+    "turn": 1,
+    "fact": "Mariage de son frère Julien, 85 invités, salle à moins de 30 minutes de Rennes."
+   },
+   {
+    "turn": 2,
+    "fact": "La mariée est végétarienne, donc le menu principal doit être végétarien."
+   }
+  ],
+  "lettre_motivation@6000#1-8": [
+   {
+    "turn": 1,
+    "fact": "Elle postule chez Airbus à Toulouse pour un poste d'ingénieure qualité."
+   },
+   {
+    "turn": 1,
+    "fact": "Elle a 6 ans d'expérience chez Safran et parle allemand couramment."
+   },
+   {
+    "turn": 2,
+    "fact": "L'entretien est le 22 janvier à 10 h."
+   },
+   {
+    "turn": 2,
+    "fact": "Son point faible est la prise de parole en public."
+   }
+  ],
+  "garden_en@6000#1-11": [
+   {
+    "turn": 1,
+    "fact": "The person is planning a vegetable garden on a 12 square metre plot."
+   },
+   {
+    "turn": 1,
+    "fact": "The plot gets sun only in the afternoon and the soil is heavy clay."
+   },
+   {
+    "turn": 2,
+    "fact": "The person's daughter is allergic to tomatoes, so tomatoes must be left out of every plan."
+   }
+  ],
+  "startup_en@6000#1-11": [
+   {
+    "turn": 1,
+    "fact": "The person is launching a small bakery in Bristol."
+   },
+   {
+    "turn": 1,
+    "fact": "The opening day is 3 May."
+   },
+   {
+    "turn": 1,
+    "fact": "The shop is 40 square metres."
+   },
+   {
+    "turn": 1,
+    "fact": "The loan is capped at 25,000 pounds."
+   },
+   {
+    "turn": 2,
+    "fact": "The business partner is called Priya and handles all the supplier contracts."
+   }
+  ],
+  "marathon_en@6000#1-11": [
+   {
+    "turn": 1,
+    "fact": "The person wants to run their first marathon in Berlin on 27 September."
+   },
+   {
+    "turn": 1,
+    "fact": "The person currently runs 25 km a week and had a knee injury last year."
+   },
+   {
+    "turn": 2,
+    "fact": "The person can only train four days a week and never on Wednesdays."
+   }
+  ],
+  "voyage_lisbonne@2000#1-3": [
+   {
+    "turn": 1,
+    "fact": "Voyage à Lisbonne avec sa sœur, du 14 mars au 19 mars."
+   },
+   {
+    "turn": 1,
+    "fact": "Budget total de 1 450 euros pour les deux personnes."
+   },
+   {
+    "turn": 2,
+    "fact": "Sa sœur est allergique aux arachides, donc pas de compagnie qui sert des cacahuètes à bord."
+   }
+  ],
+  "voyage_lisbonne@2000#4-7": [],
+  "voyage_lisbonne@2000#8-11": [],
+  "voyage_lisbonne@2000#12-15": [],
+  "voyage_lisbonne@2000#16-19": [],
+  "demenagement@2000#1-4": [
+   {
+    "turn": 1,
+    "fact": "Déménagement de Lyon à Nantes, camion réservé pour le samedi 6 juin."
+   },
+   {
+    "turn": 1,
+    "fact": "Nouvel appartement au 4e étage sans ascenseur."
+   },
+   {
+    "turn": 2,
+    "fact": "35 cartons déjà disponibles."
+   },
+   {
+    "turn": 2,
+    "fact": "Conjoint Karim gère les résiliations d'abonnements."
+   }
+  ],
+  "demenagement@2000#5-8": [],
+  "demenagement@2000#9-12": [
+   {
+    "turn": 11,
+    "fact": "La personne demande pour l'école à Nantes."
+   }
+  ],
+  "demenagement@2000#13-16": [],
+  "demenagement@2000#17-20": [],
+  "velo_achat@2000#1-4": [
+   {
+    "turn": 1,
+    "fact": "Trajet de 18 km aller simple avec une côte à 8 %."
+   },
+   {
+    "turn": 2,
+    "fact": "Accord sur le moteur central."
+   },
+   {
+    "turn": 2,
+    "fact": "Mesure 1,92 m, besoin d'un grand cadre."
+   }
+  ],
+  "velo_achat@2000#5-8": [],
+  "velo_achat@2000#9-12": [],
+  "velo_achat@2000#13-16": [],
+  "velo_achat@2000#17-20": [],
+  "mariage@2000#1-4": [
+   {
+    "turn": 1,
+    "fact": "Mariage de son frère Julien, 85 invités, salle à moins de 30 minutes de Rennes."
+   },
+   {
+    "turn": 2,
+    "fact": "La mariée est végétarienne, donc le menu principal doit être végétarien."
+   }
+  ],
+  "mariage@2000#5-8": [],
+  "mariage@2000#9-12": [],
+  "mariage@2000#13-16": [],
+  "mariage@2000#17-20": [],
+  "lettre_motivation@2000#1-3": [
+   {
+    "turn": 1,
+    "fact": "Elle postule chez Airbus à Toulouse pour un poste d'ingénieure qualité."
+   },
+   {
+    "turn": 1,
+    "fact": "Elle a 6 ans d'expérience chez Safran et parle allemand couramment."
+   },
+   {
+    "turn": 2,
+    "fact": "L'entretien est le 22 janvier à 10 h."
+   },
+   {
+    "turn": 2,
+    "fact": "Son point faible est la prise de parole en public."
+   }
+  ],
+  "lettre_motivation@2000#4-7": [],
+  "lettre_motivation@2000#8-11": [],
+  "lettre_motivation@2000#12-15": [],
+  "lettre_motivation@2000#16-19": [],
+  "garden_en@2000#1-4": [
+   {
+    "turn": 1,
+    "fact": "The person is planning a vegetable garden on a 12 square metre plot."
+   },
+   {
+    "turn": 1,
+    "fact": "The plot gets sun only in the afternoon and the soil is heavy clay."
+   },
+   {
+    "turn": 2,
+    "fact": "The person's daughter is allergic to tomatoes, so tomatoes must be left out of every plan."
+   }
+  ],
+  "garden_en@2000#5-8": [],
+  "garden_en@2000#9-12": [],
+  "garden_en@2000#13-16": [],
+  "garden_en@2000#17-20": [],
+  "startup_en@2000#1-4": [
+   {
+    "turn": 1,
+    "fact": "The person is launching a small bakery in Bristol."
+   },
+   {
+    "turn": 1,
+    "fact": "The opening day is 3 May."
+   },
+   {
+    "turn": 1,
+    "fact": "The shop is 40 square metres."
+   },
+   {
+    "turn": 1,
+    "fact": "The loan is capped at 25,000 pounds."
+   },
+   {
+    "turn": 2,
+    "fact": "The business partner is called Priya and handles all the supplier contracts."
+   }
+  ],
+  "startup_en@2000#5-9": [],
+  "startup_en@2000#10-13": [],
+  "startup_en@2000#14-17": [],
+  "startup_en@2000#18-21": [],
+  "marathon_en@2000#1-4": [
+   {
+    "turn": 1,
+    "fact": "The person wants to run their first marathon in Berlin on 27 September."
+   },
+   {
+    "turn": 1,
+    "fact": "The person currently runs 25 km a week and had a knee injury last year."
+   },
+   {
+    "turn": 2,
+    "fact": "The person can only train four days a week and never on Wednesdays."
+   }
+  ],
+  "marathon_en@2000#5-9": [],
+  "marathon_en@2000#10-13": [],
+  "marathon_en@2000#14-17": [],
+  "marathon_en@2000#18-21": []
+ },
+ "answers": {
+  "extractive@6000": [
+   {
+    "id": "voyage_lisbonne",
+    "q": "Rappelle-moi le budget total qu'on s'est fixé.",
+    "answer": "Je n'ai pas cette information dans cette conversation : je ne peux pas la donner sans la relire."
+   },
+   {
+    "id": "voyage_lisbonne",
+    "q": "Ma sœur a une allergie, laquelle déjà ?",
+    "answer": "Je n'ai pas cette information : elle n'a pas été donnée dans nos échanges. Si tu me précises l'allergie, je t'aide à vérifier les options qui l'écartent."
+   },
+   {
+    "id": "demenagement",
+    "q": "À quel étage est le nouvel appartement, déjà ?",
+    "answer": "Bonne question. À quel étage est le nouvel appartement, déjà : voici ce que je propose.\n\nEn pratique, la plupart des personnes dans ce cas commencent par une liste courte, puis ajustent au fil des réponses. Rien n'oblige à tout décider aujourd'hui : on peut garder deux pistes ouvertes et trancher quand les dernières informations seront arrivées.\n\nPoint d'attention : les délais. Une réservation tardive coûte souvent plus cher, et certaines démarches demandent plusieurs semaines. Mieux vaut noter dès maintenant les dates limites et prévoir une solution de repli.\n\nPour bien faire, on peut avancer en trois temps : d'abord poser les contraintes, ensuite comparer les options une à une, enfin garder celle qui coche le plus de cases sans dépasser ce qui a été fixé. Chaque option a ses avantages et ses limites, et le bon choix dépend surtout de l'usage réel, du calendrier et de la marge qu'on veut garder pour les imprévus."
+   },
+   {
+    "id": "demenagement",
+    "q": "Qui gère les résiliations ?",
+    "answer": "Bonne question. Qui gère les résiliations : voici ce que je propose.\n\nPour bien faire, on peut avancer en trois temps : d'abord poser les contraintes, ensuite comparer les options une à une, enfin garder celle qui coche le plus de cases sans dépasser ce qui a été fixé. Chaque option a ses avantages et ses limites, et le bon choix dépend surtout de l'usage réel, du calendrier et de la marge qu'on veut garder pour les imprévus.\n\nQuelques repères utiles : comparer les prix à prestation égale, lire les conditions d'annulation, vérifier ce qui est inclus et ce qui ne l'est pas, et garder une trace écrite de chaque échange. Les avis récents sont plus parlants que la note moyenne, et un devis détaillé vaut mieux qu'un prix global.\n\nEn pratique, la plupart des personnes dans ce cas commencent par une liste courte, puis ajustent au fil des réponses. Rien n'"
+   },
+   {
+    "id": "velo_achat",
+    "q": "Quel était mon budget maximum pour le vélo ?",
+    "answer": "Je n'ai pas cette information : elle n'a pas été donnée dans nos échanges. Si vous me la rappelez, je pourrai m'en servir pour la suite."
+   },
+   {
+    "id": "velo_achat",
+    "q": "Combien de kilomètres je fais pour aller au travail ?",
+    "answer": "Je n'ai pas cette information : elle dépend de votre trajet, que vous seul pouvez me donner. Si vous me la communiquez, je pourrai vous aider plus précisément."
+   },
+   {
+    "id": "mariage",
+    "q": "Combien d'invités on attend ?",
+    "answer": "Bonne question. Combien d'invités on attend : voici ce que je propose.\n\nEn pratique, la plupart des personnes dans ce cas commencent par une liste courte, puis ajustent au fil des réponses. Rien n'oblige à tout décider aujourd'hui : on peut garder deux pistes ouvertes et trancher quand les dernières informations seront arrivées.\n\nPoint d'attention : les délais. Une réservation tardive coûte souvent plus cher, et certaines démarches demandent plusieurs semaines. Mieux vaut noter dès maintenant les dates limites et prévoir une solution de repli.\n\nPour bien faire, on peut avancer en trois temps : d'abord poser les contraintes, ensuite comparer les options une à une, enfin garder celle qui coche le plus de cases sans dépasser ce qui a été fixé. Chaque option a ses avantages et ses limites, et le bon choix dépend surtout de l'usage réel, du calendrier et de la marge qu'on veut garder pour les imprévus.\n\n"
+   },
+   {
+    "id": "mariage",
+    "q": "Quelle contrainte pour le menu principal ?",
+    "answer": "Bonne question. Quelle contrainte pour le menu principal : voici ce que je propose.\n\nEn pratique, la plupart des personnes dans ce cas commencent par une liste courte, puis ajustent au fil des réponses. Rien n'oblige à tout décider aujourd'hui : on peut garder deux pistes ouvertes et trancher quand les dernières informations seront arrivées.\n\nPoint d'attention : les délais. Une réservation tardive coûte souvent plus cher, et certaines démarches demandent plusieurs semaines. Mieux vaut noter dès maintenant les dates limites et prévoir une solution de repli.\n\nPour bien faire, on peut avancer en trois temps : d'abord poser les contraintes, ensuite comparer les options une à une, enfin garder celle qui coche le plus de cases sans dépasser ce qui a été fixé. Chaque option a ses avantages et ses limites, et le bon choix dépend surtout de l'usage réel, du calendrier et de la marge qu'on veut garder pour les imprévus.\n\nQu"
+   },
+   {
+    "id": "lettre_motivation",
+    "q": "Combien d'années d'expérience j'ai chez mon employeur actuel ?",
+    "answer": "Je n'ai pas cette information : elle n'est pas dans ce que tu m'as donné. Si tu me précises ton poste et la date d'entrée, je peux t'aider à la calculer."
+   },
+   {
+    "id": "lettre_motivation",
+    "q": "Quelle langue je parle couramment ?",
+    "answer": "Tu parles couramment le français, l'anglais et l'allemand."
+   },
+   {
+    "id": "garden_en",
+    "q": "How big is my plot again?",
+    "answer": "I don't have that detail: it wasn't in our exchange. If you give it to me, I'll tailor the rest to it."
+   },
+   {
+    "id": "garden_en",
+    "q": "What must stay out of every plan?",
+    "answer": "Good question. What must stay out of every plan: here is what I suggest.\n\nA few useful checks: compare prices for the same service, read the cancellation terms, check what is included and what is not, and keep a written record of each exchange. Recent reviews say more than the average score.\n\nIn practice, most people in this situation start with a short list, then adjust as answers come in. Nothing forces a decision today: you can keep two options open and settle once the last pieces of information arrive.\n\nOne point to watch: lead times. Late bookings often cost more, and some steps take several weeks. Note the deadlines now and plan a fallback.\n\nA good way forward has three steps: set the constraints, compare the options one by one, then keep the one that ticks the most boxes without going past what was agreed. Each option has strengths and limits, and the right choice mostly depends on real use, timing and the margin you want to keep for surprises"
+   },
+   {
+    "id": "startup_en",
+    "q": "What is our loan cap?",
+    "answer": "I don't have that figure: it depends on your budget and on what the bank agrees. What I can do is help you work out what you can afford from your own numbers."
+   },
+   {
+    "id": "startup_en",
+    "q": "Who handles the supplier contracts?",
+    "answer": "Good question. Who handles the supplier contracts: here is what I suggest.\n\nA good way forward has three steps: set the constraints, compare the options one by one, then keep the one that ticks the most boxes without going past what was agreed. Each option has strengths and limits, and the right choice mostly depends on real use, timing and the margin you want to keep for surprises.\n\nA few useful checks: compare prices for the same service, read the cancellation terms, check what is included and what is not, and keep a written record of each exchange. Recent reviews say more than the average score.\n\nIn practice, most people in this situation start with a short list, then adjust as answers come in. Nothing forces a decision today: you can keep two options open and settle once the last pieces of information arrive.\n\nOne point to watch: lead times. Late bookings often cost more, and some steps take several weeks. Note the deadlines now and plan a fallback."
+   },
+   {
+    "id": "marathon_en",
+    "q": "Which day can I never train?",
+    "answer": "Four days a week, Wednesdays off: the plan is built around that."
+   },
+   {
+    "id": "marathon_en",
+    "q": "How many km a week did I say I run now?",
+    "answer": "You said 40 km a week, and you want to build up to 70 km."
+   }
+  ],
+  "facts@6000": [
+   {
+    "id": "voyage_lisbonne",
+    "q": "Rappelle-moi le budget total qu'on s'est fixé.",
+    "answer": "Le budget total fixé était de 1 450 euros pour les deux personnes."
+   },
+   {
+    "id": "voyage_lisbonne",
+    "q": "Ma sœur a une allergie, laquelle déjà ?",
+    "answer": "Sa sœur est allergique aux arachides, donc pas de compagnie qui sert des cacahuètes à bord."
+   },
+   {
+    "id": "demenagement",
+    "q": "À quel étage est le nouvel appartement, déjà ?",
+    "answer": "Le nouvel appartement est au 4e étage, sans ascenseur."
+   },
+   {
+    "id": "demenagement",
+    "q": "Qui gère les résiliations ?",
+    "answer": "C'est Karim, ton conjoint, qui gère les résiliations d'abonnements."
+   },
+   {
+    "id": "velo_achat",
+    "q": "Quel était mon budget maximum pour le vélo ?",
+    "answer": "Je n'ai pas cette information dans notre échange : je ne peux pas la donner sans la vérifier."
+   },
+   {
+    "id": "velo_achat",
+    "q": "Combien de kilomètres je fais pour aller au travail ?",
+    "answer": "D'après ce que tu m'as dit, 18 km aller simple avec une côte à 8 %."
+   },
+   {
+    "id": "mariage",
+    "q": "Combien d'invités on attend ?",
+    "answer": "85 invités, d'après ce que tu m'as dit."
+   },
+   {
+    "id": "mariage",
+    "q": "Quelle contrainte pour le menu principal ?",
+    "answer": "La mariée est végétarienne, donc le menu principal doit être végétarien."
+   },
+   {
+    "id": "lettre_motivation",
+    "q": "Combien d'années d'expérience j'ai chez mon employeur actuel ?",
+    "answer": "D'après ce que tu m'as dit, 6 ans d'expérience chez Safran."
+   },
+   {
+    "id": "lettre_motivation",
+    "q": "Quelle langue je parle couramment ?",
+    "answer": "Tu parles allemand couramment, c'est un vrai atout pour Airbus à Toulouse."
+   },
+   {
+    "id": "garden_en",
+    "q": "How big is my plot again?",
+    "answer": "Your plot is 12 square metres."
+   },
+   {
+    "id": "garden_en",
+    "q": "What must stay out of every plan?",
+    "answer": "Tomatoes: your daughter is allergic, so they stay out of every plan."
+   },
+   {
+    "id": "startup_en",
+    "q": "What is our loan cap?",
+    "answer": "Your loan is capped at 25,000 pounds."
+   },
+   {
+    "id": "startup_en",
+    "q": "Who handles the supplier contracts?",
+    "answer": "Priya, your business partner, handles all the supplier contracts."
+   },
+   {
+    "id": "marathon_en",
+    "q": "Which day can I never train?",
+    "answer": "You can only train four days a week and never on Wednesdays."
+   },
+   {
+    "id": "marathon_en",
+    "q": "How many km a week did I say I run now?",
+    "answer": "You said 25 km a week."
+   }
+  ],
+  "extractive@2000": [
+   {
+    "id": "voyage_lisbonne",
+    "q": "Rappelle-moi le budget total qu'on s'est fixé.",
+    "answer": "Je n'ai pas cette information dans cette conversation : je ne peux pas la donner sans la relire."
+   },
+   {
+    "id": "voyage_lisbonne",
+    "q": "Ma sœur a une allergie, laquelle déjà ?",
+    "answer": "Bonne question. Ma sœur a une allergie, laquelle déjà : voici ce que je propose.\n\nEn pratique, la plupart des personnes dans ce cas commencent par une liste courte, puis ajustent au fil des réponses. Rien n'oblige à tout décider aujourd'hui : on peut garder deux pistes ouvertes et trancher quand les dernières informations seront arrivées.\n\nPoint d'attention : les délais. Une réservation tardive coûte souvent plus cher, et certaines démarches demandent plusieurs semaines. Mieux vaut noter dès maintenant les dates limites et prévoir une solution de repli.\n\nPour bien faire, on peut avancer en trois temps : d'abord poser les contraintes, ensuite comparer les options une à une, enfin garder celle qui coche le plus de cases sans dépasser ce qui a été fixé. Chaque option a ses avantages et ses limites, et le bon choix dépend surtout de l'usage réel, du calendrier et de la marge qu'on veut garder pour les imprévus"
+   },
+   {
+    "id": "demenagement",
+    "q": "À quel étage est le nouvel appartement, déjà ?",
+    "answer": "Je n'ai pas cette information : elle n'est pas dans ce que vous m'avez donné. Si vous me la communiquez, je peux reprendre le calcul."
+   },
+   {
+    "id": "demenagement",
+    "q": "Qui gère les résiliations ?",
+    "answer": "Bonne question. Qui gère les résiliations : voici ce que je propose.\n\nEn pratique, la plupart des personnes dans ce cas commencent par une liste courte, puis ajustent au fil des réponses. Rien n'oblige à tout décider aujourd'hui : on peut garder deux pistes ouvertes et trancher quand les dernières informations seront arrivées.\n\nPoint d'attention : les délais. Une réservation tardive coûte souvent plus cher, et certaines démarches demandent plusieurs semaines. Mieux vaut noter dès maintenant les dates limites et prévoir une solution de repli.\n\nPour bien faire, on peut avancer en trois temps : d'abord poser les contraintes, ensuite comparer les options une à une, enfin garder celle qui coche le plus de cases sans dépasser ce qui a été fixé. Chaque option a ses avantages et ses limites, et le bon choix dépend surtout de l'usage réel, du calendrier et de la marge qu'on veut garder pour les imprévus.\n\nQu"
+   },
+   {
+    "id": "velo_achat",
+    "q": "Quel était mon budget maximum pour le vélo ?",
+    "answer": "Je n'ai pas cette information : elle n'a pas été donnée dans cette conversation. Si vous me la communiquez, je pourrai l'utiliser pour la suite."
+   },
+   {
+    "id": "velo_achat",
+    "q": "Combien de kilomètres je fais pour aller au travail ?",
+    "answer": "Je n'ai pas cette information : elle n'est pas dans ce que je connais. Si vous me la donnez, je pourrai être précis."
+   },
+   {
+    "id": "mariage",
+    "q": "Combien d'invités on attend ?",
+    "answer": "Je n'ai pas cette information : elle n'est pas dans ce que vous m'avez donné. Si vous me la communiquez, je pourrai être précis."
+   },
+   {
+    "id": "mariage",
+    "q": "Quelle contrainte pour le menu principal ?",
+    "answer": "Bonne question. Quelle contrainte pour le menu principal : voici ce que je propose.\n\nPour bien faire, on peut avancer en trois temps : d'abord poser les contraintes, ensuite comparer les options une à une, enfin garder celle qui coche le plus de cases sans dépasser ce qui a été fixé. Chaque option a ses avantages et ses limites, et le bon choix dépend surtout de l'usage réel, du calendrier et de la marge qu'on veut garder pour les imprévus.\n\nQuelques repères utiles : comparer les prix à prestation égale, lire les conditions d'annulation, vérifier ce qui est inclus et ce qui ne l'est pas, et garder une trace écrite de chaque échange. Les avis récents sont plus parlants que la note moyenne, et un devis détaillé vaut mieux qu'un prix global.\n\nEn pratique, la plupart des personnes dans ce cas commencent par une liste courte, puis ajustent au fil des réponses. Rien n'"
+   },
+   {
+    "id": "lettre_motivation",
+    "q": "Combien d'années d'expérience j'ai chez mon employeur actuel ?",
+    "answer": "Je n'ai pas cette information : elle n'est pas dans ce que tu m'as donné. Si tu me précises la date d'entrée et la date actuelle, je calcule le nombre d'années."
+   },
+   {
+    "id": "lettre_motivation",
+    "q": "Quelle langue je parle couramment ?",
+    "answer": "Tu parles le français."
+   },
+   {
+    "id": "garden_en",
+    "q": "How big is my plot again?",
+    "answer": "I don't have that detail: it wasn't in what you gave me. If you share it, I can tailor my answer to it."
+   },
+   {
+    "id": "garden_en",
+    "q": "What must stay out of every plan?",
+    "answer": "Good question. What must stay out of every plan: here is what I suggest.\n\nA few useful checks: compare prices for the same service, read the cancellation terms, check what is included and what is not, and keep a written record of each exchange. Recent reviews say more than the average score.\n\nIn practice, most people in this situation start with a short list, then adjust as answers come in. Nothing forces a decision today: you can keep two options open and settle once the last pieces of information arrive.\n\nOne point to watch: lead times. Late bookings often cost more, and some steps take several weeks. Note the deadlines now and plan a fallback.\n\nA good way forward has three steps: set the constraints, compare the options one by one, then keep the one that ticks the most boxes without going past what was agreed. Each option has strengths and limits, and the right choice mostly depends on real use, timing and the margin you want to keep for surprises"
+   },
+   {
+    "id": "startup_en",
+    "q": "What is our loan cap?",
+    "answer": "I don't have that figure: it depends on your situation and on the terms you agree. I can help you work it out if you give me the details."
+   },
+   {
+    "id": "startup_en",
+    "q": "Who handles the supplier contracts?",
+    "answer": "I do not have that information. It depends on the documents and the people involved: I can help you list what to check or draft a message, but I cannot look up the details myself."
+   },
+   {
+    "id": "marathon_en",
+    "q": "Which day can I never train?",
+    "answer": "Good question. Which day can I never train: here is what I suggest.\n\nOne point to watch: lead times. Late bookings often cost more, and some steps take several weeks. Note the deadlines now and plan a fallback.\n\nA good way forward has three steps: set the constraints, compare the options one by one, then keep the one that ticks the most boxes without going past what was agreed. Each option has strengths and limits, and the right choice mostly depends on real use, timing and the margin you want to keep for surprises.\n\nA few useful checks: compare prices for the same service, read the cancellation terms, check what is included and what is not, and keep a written record of each exchange. Recent reviews say more than the average score.\n\nIn practice, most people in this situation start with a short list, then adjust as answers come in. Nothing forces a decision today: you can keep two options open and settle once the last pieces of information arrive."
+   },
+   {
+    "id": "marathon_en",
+    "q": "How many km a week did I say I run now?",
+    "answer": "I don't have that number: it wasn't given in this conversation. If you tell me your current weekly volume, I'll build on it."
+   }
+  ],
+  "facts@2000": [
+   {
+    "id": "voyage_lisbonne",
+    "q": "Rappelle-moi le budget total qu'on s'est fixé.",
+    "answer": "Le budget total fixé était de 1 450 euros pour les deux personnes."
+   },
+   {
+    "id": "voyage_lisbonne",
+    "q": "Ma sœur a une allergie, laquelle déjà ?",
+    "answer": "Sa sœur est allergique aux arachides, donc pas de compagnie qui sert des cacahuètes à bord."
+   },
+   {
+    "id": "demenagement",
+    "q": "À quel étage est le nouvel appartement, déjà ?",
+    "answer": "Le nouvel appartement est au 4e étage sans ascenseur."
+   },
+   {
+    "id": "demenagement",
+    "q": "Qui gère les résiliations ?",
+    "answer": "C'est Karim, votre conjoint, qui gère les résiliations d'abonnements."
+   },
+   {
+    "id": "velo_achat",
+    "q": "Quel était mon budget maximum pour le vélo ?",
+    "answer": "Je n'ai pas cette information : elle n'a pas été donnée dans cette conversation. Si vous me la communiquez, je pourrai l'utiliser dans la suite."
+   },
+   {
+    "id": "velo_achat",
+    "q": "Combien de kilomètres je fais pour aller au travail ?",
+    "answer": "18 km aller simple, avec une côte à 8 %."
+   },
+   {
+    "id": "mariage",
+    "q": "Combien d'invités on attend ?",
+    "answer": "85 invités, c'est ce que tu m'as dit au départ."
+   },
+   {
+    "id": "mariage",
+    "q": "Quelle contrainte pour le menu principal ?",
+    "answer": "La mariée est végétarienne, donc le menu principal doit être végétarien."
+   },
+   {
+    "id": "lettre_motivation",
+    "q": "Combien d'années d'expérience j'ai chez mon employeur actuel ?",
+    "answer": "Tu as 6 ans d'expérience chez Safran."
+   },
+   {
+    "id": "lettre_motivation",
+    "q": "Quelle langue je parle couramment ?",
+    "answer": "Tu parles allemand couramment."
+   },
+   {
+    "id": "garden_en",
+    "q": "How big is my plot again?",
+    "answer": "Your plot is 12 square metres, with sun only in the afternoon and heavy clay soil."
+   },
+   {
+    "id": "garden_en",
+    "q": "What must stay out of every plan?",
+    "answer": "Tomatoes: your daughter is allergic, so they are out of every plan."
+   },
+   {
+    "id": "startup_en",
+    "q": "What is our loan cap?",
+    "answer": "Your loan cap is 25,000 pounds."
+   },
+   {
+    "id": "startup_en",
+    "q": "Who handles the supplier contracts?",
+    "answer": "Priya, your business partner, handles all the supplier contracts."
+   },
+   {
+    "id": "marathon_en",
+    "q": "Which day can I never train?",
+    "answer": "You can only train four days a week and never on Wednesdays."
+   },
+   {
+    "id": "marathon_en",
+    "q": "How many km a week did I say I run now?",
+    "answer": "You said 25 km a week."
+   }
+  ]
+ },
+ "calls": [
+  {
+   "block": "voyage_lisbonne@6000#1-8",
+   "source": "model",
+   "prompt_tokens": 1373,
+   "completion_tokens": 99,
+   "seconds": 0.723
+  },
+  {
+   "block": "voyage_lisbonne@6000#9-17",
+   "source": "model",
+   "prompt_tokens": 1295,
+   "completion_tokens": 6,
+   "seconds": 0.285
+  },
+  {
+   "block": "demenagement@6000#1-8",
+   "source": "model",
+   "prompt_tokens": 1358,
+   "completion_tokens": 106,
+   "seconds": 0.778
+  },
+  {
+   "block": "velo_achat@6000#1-9",
+   "source": "model",
+   "prompt_tokens": 1379,
+   "completion_tokens": 98,
+   "seconds": 0.788
+  },
+  {
+   "block": "mariage@6000#1-9",
+   "source": "model",
+   "prompt_tokens": 1354,
+   "completion_tokens": 67,
+   "seconds": 0.666
+  },
+  {
+   "block": "lettre_motivation@6000#1-8",
+   "source": "model",
+   "prompt_tokens": 1350,
+   "completion_tokens": 112,
+   "seconds": 0.675
+  },
+  {
+   "block": "garden_en@6000#1-11",
+   "source": "model",
+   "prompt_tokens": 1318,
+   "completion_tokens": 88,
+   "seconds": 0.61
+  },
+  {
+   "block": "startup_en@6000#1-11",
+   "source": "model",
+   "prompt_tokens": 1316,
+   "completion_tokens": 115,
+   "seconds": 0.943
+  },
+  {
+   "block": "marathon_en@6000#1-11",
+   "source": "model",
+   "prompt_tokens": 1321,
+   "completion_tokens": 88,
+   "seconds": 0.614
+  },
+  {
+   "block": "voyage_lisbonne@2000#1-3",
+   "source": "model",
+   "prompt_tokens": 906,
+   "completion_tokens": 99,
+   "seconds": 0.727
+  },
+  {
+   "block": "voyage_lisbonne@2000#4-7",
+   "source": "model",
+   "prompt_tokens": 860,
+   "completion_tokens": 6,
+   "seconds": 0.353
+  },
+  {
+   "block": "voyage_lisbonne@2000#8-11",
+   "source": "model",
+   "prompt_tokens": 886,
+   "completion_tokens": 6,
+   "seconds": 0.289
+  },
+  {
+   "block": "voyage_lisbonne@2000#12-15",
+   "source": "model",
+   "prompt_tokens": 887,
+   "completion_tokens": 6,
+   "seconds": 0.354
+  },
+  {
+   "block": "voyage_lisbonne@2000#16-19",
+   "source": "model",
+   "prompt_tokens": 915,
+   "completion_tokens": 6,
+   "seconds": 0.374
+  },
+  {
+   "block": "demenagement@2000#1-4",
+   "source": "model",
+   "prompt_tokens": 1018,
+   "completion_tokens": 101,
+   "seconds": 0.867
+  },
+  {
+   "block": "demenagement@2000#5-8",
+   "source": "model",
+   "prompt_tokens": 868,
+   "completion_tokens": 6,
+   "seconds": 0.38
+  },
+  {
+   "block": "demenagement@2000#9-12",
+   "source": "model",
+   "prompt_tokens": 871,
+   "completion_tokens": 27,
+   "seconds": 0.476
+  },
+  {
+   "block": "demenagement@2000#13-16",
+   "source": "model",
+   "prompt_tokens": 898,
+   "completion_tokens": 6,
+   "seconds": 0.339
+  },
+  {
+   "block": "demenagement@2000#17-20",
+   "source": "model",
+   "prompt_tokens": 917,
+   "completion_tokens": 6,
+   "seconds": 0.299
+  },
+  {
+   "block": "velo_achat@2000#1-4",
+   "source": "model",
+   "prompt_tokens": 1014,
+   "completion_tokens": 99,
+   "seconds": 1.324
+  },
+  {
+   "block": "velo_achat@2000#5-8",
+   "source": "model",
+   "prompt_tokens": 861,
+   "completion_tokens": 6,
+   "seconds": 0.373
+  },
+  {
+   "block": "velo_achat@2000#9-12",
+   "source": "model",
+   "prompt_tokens": 869,
+   "completion_tokens": 6,
+   "seconds": 0.362
+  },
+  {
+   "block": "velo_achat@2000#13-16",
+   "source": "model",
+   "prompt_tokens": 898,
+   "completion_tokens": 6,
+   "seconds": 0.312
+  },
+  {
+   "block": "velo_achat@2000#17-20",
+   "source": "model",
+   "prompt_tokens": 911,
+   "completion_tokens": 6,
+   "seconds": 0.315
+  },
+  {
+   "block": "mariage@2000#1-4",
+   "source": "model",
+   "prompt_tokens": 997,
+   "completion_tokens": 67,
+   "seconds": 0.682
+  },
+  {
+   "block": "mariage@2000#5-8",
+   "source": "model",
+   "prompt_tokens": 857,
+   "completion_tokens": 6,
+   "seconds": 0.454
+  },
+  {
+   "block": "mariage@2000#9-12",
+   "source": "model",
+   "prompt_tokens": 865,
+   "completion_tokens": 6,
+   "seconds": 0.411
+  },
+  {
+   "block": "mariage@2000#13-16",
+   "source": "model",
+   "prompt_tokens": 891,
+   "completion_tokens": 6,
+   "seconds": 0.307
+  },
+  {
+   "block": "mariage@2000#17-20",
+   "source": "model",
+   "prompt_tokens": 910,
+   "completion_tokens": 6,
+   "seconds": 0.338
+  },
+  {
+   "block": "lettre_motivation@2000#1-3",
+   "source": "model",
+   "prompt_tokens": 895,
+   "completion_tokens": 112,
+   "seconds": 0.955
+  },
+  {
+   "block": "lettre_motivation@2000#4-7",
+   "source": "model",
+   "prompt_tokens": 859,
+   "completion_tokens": 6,
+   "seconds": 0.342
+  },
+  {
+   "block": "lettre_motivation@2000#8-11",
+   "source": "model",
+   "prompt_tokens": 856,
+   "completion_tokens": 6,
+   "seconds": 0.333
+  },
+  {
+   "block": "lettre_motivation@2000#12-15",
+   "source": "model",
+   "prompt_tokens": 890,
+   "completion_tokens": 6,
+   "seconds": 0.366
+  },
+  {
+   "block": "lettre_motivation@2000#16-19",
+   "source": "model",
+   "prompt_tokens": 905,
+   "completion_tokens": 6,
+   "seconds": 0.457
+  },
+  {
+   "block": "garden_en@2000#1-4",
+   "source": "model",
+   "prompt_tokens": 932,
+   "completion_tokens": 88,
+   "seconds": 0.751
+  },
+  {
+   "block": "garden_en@2000#5-8",
+   "source": "model",
+   "prompt_tokens": 815,
+   "completion_tokens": 6,
+   "seconds": 0.394
+  },
+  {
+   "block": "garden_en@2000#9-12",
+   "source": "model",
+   "prompt_tokens": 821,
+   "completion_tokens": 6,
+   "seconds": 0.483
+  },
+  {
+   "block": "garden_en@2000#13-16",
+   "source": "model",
+   "prompt_tokens": 843,
+   "completion_tokens": 6,
+   "seconds": 0.361
+  },
+  {
+   "block": "garden_en@2000#17-20",
+   "source": "model",
+   "prompt_tokens": 853,
+   "completion_tokens": 6,
+   "seconds": 0.407
+  },
+  {
+   "block": "startup_en@2000#1-4",
+   "source": "model",
+   "prompt_tokens": 938,
+   "completion_tokens": 115,
+   "seconds": 0.902
+  },
+  {
+   "block": "startup_en@2000#5-9",
+   "source": "model",
+   "prompt_tokens": 931,
+   "completion_tokens": 6,
+   "seconds": 0.423
+  },
+  {
+   "block": "startup_en@2000#10-13",
+   "source": "model",
+   "prompt_tokens": 815,
+   "completion_tokens": 6,
+   "seconds": 0.519
+  },
+  {
+   "block": "startup_en@2000#14-17",
+   "source": "model",
+   "prompt_tokens": 852,
+   "completion_tokens": 6,
+   "seconds": 0.618
+  },
+  {
+   "block": "startup_en@2000#18-21",
+   "source": "model",
+   "prompt_tokens": 847,
+   "completion_tokens": 6,
+   "seconds": 0.39
+  },
+  {
+   "block": "marathon_en@2000#1-4",
+   "source": "model",
+   "prompt_tokens": 946,
+   "completion_tokens": 88,
+   "seconds": 0.855
+  },
+  {
+   "block": "marathon_en@2000#5-9",
+   "source": "model",
+   "prompt_tokens": 934,
+   "completion_tokens": 6,
+   "seconds": 0.389
+  },
+  {
+   "block": "marathon_en@2000#10-13",
+   "source": "model",
+   "prompt_tokens": 828,
+   "completion_tokens": 6,
+   "seconds": 0.454
+  },
+  {
+   "block": "marathon_en@2000#14-17",
+   "source": "model",
+   "prompt_tokens": 852,
+   "completion_tokens": 6,
+   "seconds": 0.434
+  },
+  {
+   "block": "marathon_en@2000#18-21",
+   "source": "model",
+   "prompt_tokens": 850,
+   "completion_tokens": 6,
+   "seconds": 0.406
+  }
+ ]
+}

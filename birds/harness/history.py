@@ -648,7 +648,7 @@ def _summary(turns: list[list[dict]], lang: str, standing: dict | None = None) -
 
 
 def window(
-    history: list[dict], budget_tokens: int, *, lang: str = "fr", msg_cap_tokens: int = 3168
+    history: list[dict], budget_tokens: int, *, lang: str = "fr", msg_cap_tokens: int = 3168, facts_for=None
 ) -> tuple[list[dict], str, dict]:
     """(messages to send, summary note or "", stats). ``history`` excludes the system and the current user message.
 
@@ -660,6 +660,11 @@ def window(
 
     The note carries the standing instructions of the DROPPED turns (the kept ones still show them in their own
     words): it changes only when the cut moves, so the prefix cache is kept.
+
+    ``facts_for(blocks, lang) -> [[{"turn", "fact"}], …]`` (birds.harness.compaction.facts_for): the facts the model
+    kept of each block of dropped turns, one block per move of the cut ({"first": number of its first turn,
+    "turns": its turns}), checked against those turns; they follow the extractive lines in the note. None: the
+    extractive note alone (the training data, the offline tools).
     """
     from birds.harness import standing as standing_mod
 
@@ -669,6 +674,7 @@ def window(
     sizes = [sum(tokens(m["content"]) for m in t) for t in rendered]
     high, low = budget_tokens, budget_tokens // 2
     drop, running, moved = 0, 0, False
+    cuts = [0]  # where the cut stood after each move: the blocks of dropped turns, each summarised once
     for k, size in enumerate(sizes):  # replay: as if each turn were the newest
         running += size
         moved = False
@@ -677,16 +683,59 @@ def window(
                 running -= sizes[drop]
                 drop += 1
                 moved = True
+            if moved:
+                cuts.append(drop)
     kept = _still_shown([m for t in rendered[drop:] for m in t])
     gone = turns[:drop]
     pinned = standing_mod.merge([m for t in gone for m in t]) if drop else {}
     note = _summary(gone, lang, pinned) if drop else ""
+    facts: list[list[dict]] = []
+    if drop and facts_for is not None:
+        blocks = [{"first": a + 1, "turns": turns[a:b]} for a, b in zip(cuts, cuts[1:], strict=False) if b > a]
+        try:
+            facts = list(facts_for(blocks, "en" if lang == "en" else "fr") or [])
+        except Exception:  # noqa: BLE001 - the extractive note stands in
+            facts = []
+        block = facts_block(facts, lang)
+        if block:
+            note += "\n" + block
+    n_facts = sum(len(f or []) for f in facts)
     stats = {
         "turns": len(turns),
         "dropped_turns": drop,
         "cut_moved": moved,
         "history_tokens_est": sum(tokens(m["content"]) for m in kept),
+        "full_tokens_est": sum(sizes),
         "budget": budget_tokens,
+        **({"summary": "facts" if n_facts else "extractive", "facts": n_facts} if drop else {}),
         **({"standing": sorted(pinned)} if pinned else {}),
     }
     return kept, note, stats
+
+
+FACTS_HEAD = {
+    "fr": "Faits retenus de ces tours (relevés par Bird, vérifiés dans la conversation) :",
+    "en": "Facts kept from these turns (noted by Bird, checked against the conversation):",
+}
+FACTS_CAP = 1100  # characters of the facts block, shared evenly between the blocks of dropped turns
+
+
+def facts_block(facts: list[list[dict]], lang: str) -> str:
+    """« Faits retenus … : » then « - tour 2 : fait », in turn order; each block of dropped turns gets an even
+    share of FACTS_CAP (whole facts only), so an old block's facts are never pushed out by newer ones."""
+    lng = "en" if lang == "en" else "fr"
+    blocks = [[f for f in (b or []) if isinstance(f, dict) and f.get("fact")] for b in facts]
+    blocks = [b for b in blocks if b]
+    if not blocks:
+        return ""
+    share = FACTS_CAP // len(blocks)
+    lines: list[str] = []
+    for b in blocks:
+        used = 0
+        for f in sorted(b, key=lambda x: int(x.get("turn") or 0)):
+            line = f"- {'tour' if lng == 'fr' else 'turn'} {int(f.get('turn') or 0)} : {_quoted(f['fact'], 180)}"
+            if used + len(line) + 1 > share:
+                break
+            lines.append(line)
+            used += len(line) + 1
+    return FACTS_HEAD[lng] + "\n" + "\n".join(lines) if lines else ""

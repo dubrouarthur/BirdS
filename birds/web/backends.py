@@ -3587,8 +3587,10 @@ def prepare_turn(
     redo: str | None = None,
     redo_words: int | None = None,
     search_ok: bool = True,
+    facts_for=None,
 ):
-    """Pure: (system, kept history, user_sent, stats) for one request. user_sent is EXACTLY the text the model gets
+    """Pure (``facts_for`` aside: birds.harness.compaction.facts_for, the model's facts of the turns the window
+    drops, cached per block): (system, kept history, user_sent, stats) for one request. user_sent is EXACTLY the text the model gets
     as this turn's user message; the client stores it and sends it back as that turn's content afterwards.
 
     ``attachment_names`` are the files THIS message brings (noted « [Fichier joint : x] », read first);
@@ -3627,7 +3629,7 @@ def prepare_turn(
     prefs = personal_mod.block(personal, conv)
     prefs_tokens = est_tokens(prefs) if prefs else 0
     budget = max(history_tokens // 2, history_tokens - prefs_tokens)  # never more than half the history for them
-    kept, summary, stats = window(history, budget, lang=conv, msg_cap_tokens=msg_cap_tokens)
+    kept, summary, stats = window(history, budget, lang=conv, msg_cap_tokens=msg_cap_tokens, facts_for=facts_for)
     stats["personal_tokens_est"] = prefs_tokens
     stats["personal_applied"] = personal_mod.applied(personal, conv) if prefs else None
     told = "\n".join(str(m.get("content") or "") for m in kept if m.get("role") == "user")
@@ -3684,6 +3686,7 @@ class HarnessBackend:
         self.config = dict(config or {})
         self.history_tokens, self.msg_cap_tokens = history_tokens, msg_cap_tokens
         self.cache_isolation = cache_isolation
+        self.history_facts = True  # Settings.history_facts: the facts of dropped turns (birds/harness/compaction.py)
         probe = Config(workspace=Path(tempfile.gettempdir()), audit_file=None, **self.config)
         agent = Agent(llm, self.tok, probe, http=http, search=search)
         self.tools = [t["function"]["name"] for t in agent.tools]
@@ -3904,6 +3907,7 @@ class HarnessBackend:
         workspace = Path(tempfile.mkdtemp(prefix="bird-run-")) if ephemeral else self.workspace
         t0 = time.monotonic()
         image_texts, image_usage, hist_stats = [], [], None
+        compact_usage: list[dict] = []
         edit_turn = False  # the canvas planned a change of the open deliverable (claims_unmade_change)
         data_prep = None  # data analysis hook (birds/harness/analysis/hooks.py): a table the harness computes on
         plain = False  # the single agent answered a fresh request (no team, canvas, confirmation): the memo may keep it
@@ -4090,6 +4094,14 @@ class HarnessBackend:
                     agent.tok = agent.tok.with_images(seen)  # « left » over the limits: their text only
 
                 offset = len(request.images) + len(scan_usage)  # the agent's steps come after these
+                # a long conversation: the facts of the turns the window drops, kept by the model once per block
+                # and checked against those turns (birds/harness/compaction.py); the extractive note otherwise
+                facts_for = None
+                if getattr(self, "history_facts", True):
+                    from birds.harness import compaction
+
+                    facts_for = compaction.facts_for(agent.llm, agent.tok, cache_salt=cfg.cache_salt,
+                                                     deadline=ctx.deadline - 60)  # fmt: skip
                 system, kept, user_sent, hist_stats = prepare_turn(
                     request.messages,
                     conv,
@@ -4102,7 +4114,11 @@ class HarnessBackend:
                     redo=getattr(request, "redo", None),
                     redo_words=getattr(request, "redo_words", None),
                     search_ok=self.search is not None and "web_search" in cfg.allowed_tools,
+                    facts_for=facts_for,
                 )
+                if facts_for is not None and facts_for.log:
+                    hist_stats["compaction"] = [{k: v for k, v in g.items() if k != "usage"} for g in facts_for.log[-4:]]
+                    compact_usage = [g["usage"] for g in facts_for.log if g.get("usage")]  # counted in the meter
                 user_sent = with_canvas_note(user_sent, canvas_files, request, rl)
                 if hist_stats.get("personal_applied"):  # « Personnalisé · Pourquoi ? »: what shaped this answer
                     ctx.emit({"type": "personal", "applied": hist_stats["personal_applied"],
@@ -4267,6 +4283,7 @@ class HarnessBackend:
             tin, tout = report.get("prompt_tokens") or 0, report.get("completion_tokens") or 0
             cached = int(report.get("cached_tokens") or 0)
             side_usage = [studio.pick["usage"]] if studio is not None and studio.pick.get("usage") else []
+            side_usage += compact_usage  # the facts of the dropped turns (birds/harness/compaction.py)
             for u in image_usage + side_usage:  # image tokens are prompt tokens of the reading call; skill choice
                 tin += int(u.get("prompt_tokens") or 0)
                 tout += int(u.get("completion_tokens") or 0)

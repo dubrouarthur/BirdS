@@ -43,6 +43,7 @@ import { versionInfo } from "./conversation-data.js";
 import { redoChoices, redoNote } from "./answer-menu-data.js"; // « Refaire autrement »: the intents, the version's measure
 import { branchBanner, branchNotes, quotedBlocks } from "./answer-menu.js"; // quotes, branches (docs/UX.md)
 import { noteHabit, personalBadge, prefChip, speakButton } from "./personal.js"; // read aloud, « Pourquoi ? », proposals
+import { contextBadge } from "./context-note.js"; // « Contexte résumé »: a long conversation's earliest turns, summarised
 import { DEFAULT_MODEL, answeredBy } from "./model-picker-data.js"; // which model answered (docs/MODELS.md)
 import { birdIcon, flightTag, flyingBird, flyingText, renderFlight } from "./reflexion.js"; // Mode Réflexion
 import { activityEl, slowText, summaryNodes, summaryText, timeText } from "./activity.js"; // the one activity line while Bird works
@@ -1517,6 +1518,7 @@ function renderActions(turn, isLast) {
     ),
     speakButton(turn), // « Lire à voix haute »: an on-device voice only, else no button (personal.js)
     (isLast || turn.ui?.whyOpen) && personalBadge(turn), // « Personnalisé · Pourquoi ? »: the last answer only (calm)
+    (isLast || turn.ui?.ctxOpen) && contextBadge(turn), // « Contexte résumé »: the last answer only, counts from the server
     // every answer can be drawn again (a new version from there, the pager keeps the others); an earlier answer does
     // not read the busy state, so a send redraws only the last turn: the CSS hides its button while one is written
     // « Refaire autrement »: Réessayer, Plus court, Plus détaillé, Avec recherche web, Avec réflexion, Plus sobre;
