@@ -92,7 +92,7 @@
   line-height: 1.5;
   color: var(--muted);
 }
-.rp-note {
+.rpk-note {
   margin: 4px 10px;
   font-size: 0.78rem;
   line-height: 1.4;
@@ -144,7 +144,7 @@
   gap: 8px;
   padding: 4px 10px 8px;
 }
-.rp-form .rp-note {
+.rp-form .rpk-note {
   margin-inline: 0;
 }
 .rp-label {
@@ -181,13 +181,13 @@
   color: var(--link);
   overflow-wrap: anywhere;
 }
-.rp-actions {
+.rpk-actions {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
   padding: 4px 6px 4px;
 }
-.rp-form .rp-actions {
+.rp-form .rpk-actions {
   padding-inline: 0;
 }
 @media (max-width: 640px) {
