@@ -1091,7 +1091,10 @@ def test_static_payload_budget():
     # strings, repo-picker.css 3.9 kB, the slot in index.html and the wiring in app.js and canvas-git.js; +38.5 kB):
     # measured 4930404 (4891928 before), ceiling 4963500
     # merged with « Connecter un dépôt » (10/12/2026, +38.5 kB): ceiling 5075000
-    assert total < 5075000, f"static payload is {total} bytes"
+    # « Bird prépare le document… · N caractères écrits » while a tool call is written (unsloth2 lot A, 10/12/2026:
+    # turns.js applyStepPending / pendingNow and the activity line +3.1 kB, its strings FR/EN 0.1 kB, the wiring in
+    # app.js 0.2 kB; +3.4 kB): measured 5077258 (5073891 before), ceiling 5078500
+    assert total < 5078500, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
