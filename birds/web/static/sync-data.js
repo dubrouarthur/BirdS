@@ -48,6 +48,8 @@ export function slimForSync(slimmed) {
   const conv = { ...slimmed };
   delete conv.device;
   delete conv.temp;
+  delete conv.queue; // the messages waiting for this device's answer (chatux.js): they stay on this device
+  delete conv.queuePaused;
   conv.attachments = (conv.attachments || []).filter((a) => !a.lost && a.content !== null);
   const walk = (list) =>
     (list || []).map((t) => {
