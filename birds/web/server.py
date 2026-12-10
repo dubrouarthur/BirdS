@@ -1972,6 +1972,10 @@ def create_app(
             if len(json.dumps(body.canvas, ensure_ascii=False)) > canvas_web.MAX_DOC_CHARS:
                 raise ApiError(413, "canvas_too_large", "the document open in the canvas is too large")
             canvas_in = canvas_web.canvas_in(body.canvas)  # invalid: the turn runs without it
+            if isinstance(canvas_in, dict) and canvas_in.get("project"):  # another person's code project: not here
+                from . import codegit_web
+
+                canvas_in = await asyncio.to_thread(codegit_web.vet_canvas, canvas_in, request)
         images = [{"name": sanitize_filename(i.name), "url": check_image(i.url)} for i in body.images]
         messages = [m.model_dump(exclude_none=True) for m in body.messages]
         attachments = [
@@ -2454,7 +2458,7 @@ def create_app(
     codegit_web.register(app, s, guard_request=guard_request, check_access=check_access,
                          rate_allow=lambda request: limiter.allow(client_ip(request)), backend=side or demo,
                          egress_cfg=_geo_cfg(), http_factory=getattr(app.state, "code_http", None),
-                         store=getattr(app.state, "code_store", None))  # fmt: skip
+                         store=getattr(app.state, "code_store", None), client_ip=client_ip)  # fmt: skip
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     if SITE_DIR.is_dir():
         import mimetypes

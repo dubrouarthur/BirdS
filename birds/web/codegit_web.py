@@ -62,6 +62,10 @@ MESSAGES = {
     "conflict": ("Le projet a changé entre-temps : rechargez l'historique.",
                  "The project changed in the meantime: reload the history."),
     "too_large": ("Le projet dépasse la taille permise.", "The project is over the allowed size."),
+    "quota": ("Votre espace de projets de code est plein : supprimez-en un ou exportez-le.",
+              "Your code projects space is full: delete one or export it."),
+    "store_error": ("Le stockage des projets ne répond pas : réessayez dans un instant.",
+                    "The projects storage is not answering: try again in a moment."),
     "too_many_files": ("Le projet a trop de fichiers.", "The project has too many files."),
     "bad_path": ("Un nom de fichier n'est pas valide.", "A file name is not valid."),
     "bad_branch": ("Nom de branche invalide.", "Invalid branch name."),
@@ -121,12 +125,15 @@ class Store:
         finally:
             lk.release()
 
-    def new(self, name: str, source: dict) -> tuple[str, gitrepo.Repo]:
+    def new(self, name: str, source: dict, owner: str = "") -> tuple[str, gitrepo.Repo]:
         self.sweep()
         token = "cp_" + secrets.token_hex(16)
         d = self._dir(token)
         repo = gitrepo.Repo.init(d)
-        self.write_meta(token, {"name": clean_name(name), "source": source, "created": int(time.time())})
+        meta = {"name": clean_name(name), "source": source, "created": int(time.time())}
+        if owner:
+            meta["owner"] = owner
+        self.write_meta(token, meta)
         return token, repo
 
     def open(self, token: str) -> gitrepo.Repo:
@@ -134,6 +141,18 @@ class Store:
         repo = gitrepo.Repo(d)  # GitError not_found when absent
         os.utime(d / "HEAD")  # « last used », for the sweep
         return repo
+
+    def owner(self, token: str) -> str:
+        """Who made the project: « user:<id> » (a signed-in person), « anon:<hash> » (a visitor), or "" (older)."""
+        return str(self.meta(token).get("owner") or "")
+
+    def allowed(self, token: str, who: str) -> bool:
+        """The capability opens a project; one made by a signed-in person opens for that person only."""
+        owner = self.owner(token)
+        return not owner.startswith("user:") or hmac.compare_digest(owner, who or "")
+
+    def usage(self, owner: str) -> dict | None:
+        return None  # on disk: no per-owner quota (Bird local, a VPS)
 
     def meta(self, token: str) -> dict:
         try:
@@ -354,16 +373,16 @@ def _b64(raw: str) -> bytes:
 
 
 def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow, backend=None, egress_cfg=None,
-             http_factory=None, store: Store | None = None) -> Store:  # fmt: skip
+             http_factory=None, store: Store | None = None, client_ip=None) -> Store:  # fmt: skip
     """``rate_allow(request)``: the app's limiter alone (the OAuth return is a cross-site navigation, so it cannot
     pass ``guard_request``'s same-origin check). ``http_factory()``: a fresh httpx client for clones (tests: a mock
-    transport). ``egress_cfg``: the guard's config for clones."""
+    transport). ``egress_cfg``: the guard's config for clones. ``client_ip(request)``: the visitor's address (behind
+    the trusted proxies), for the owner of a visitor's projects (quotas only). The store: ``codegit_store.store_from``
+    (on disk, or Bird's Supabase on a serverless host)."""
     if store is None:
-        try:
-            ttl = float(os.environ.get("BIRD_CODE_TTL_DAYS") or 30)
-        except ValueError:
-            ttl = 30.0
-        store = Store(os.environ.get("BIRD_CODE_DIR") or None, settings.signing_secret, ttl)
+        from .codegit_store import store_from
+
+        store = store_from(settings)
     app.state.code_projects = store
     global STORE
     STORE = store
@@ -378,15 +397,34 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
         guard_request(request)
         check_access(request)
 
-    def opened(token: str, lang: str):
+    def who(request: Request) -> str:
+        """The owner of the projects this request makes: the signed-in person, else an HMAC of the visitor's
+        network (it only counts the quotas: a visitor's project opens with its capability alone, as always)."""
+        from . import quota as quota_mod
+        from .studio import identity
+
+        ident = identity.current(request)
+        if ident.user_id:
+            return f"user:{ident.user_id}"
+        ip = client_ip(request) if client_ip else (request.client.host if request.client else "")
+        return "anon:" + hmac.new(secret, ("code-owner:" + quota_mod.network(ip or "")).encode(),
+                                  hashlib.sha256).hexdigest()[:16]  # fmt: skip
+
+    def opened(token: str, lang: str, request: Request):
         try:
-            return store.open(token)
-        except GitError:
+            repo = store.open(token)
+        except GitError as e:
+            if e.code == "store_error":
+                raise refuse(e, lang) from None
             raise fail(404, "not_found", msg("not_found", lang)) from None
+        if not store.allowed(token, who(request)):  # another person's project: as if it did not exist
+            raise fail(404, "not_found", msg("not_found", lang))
+        return repo
 
     def refuse(e: GitError, lang: str) -> HTTPException:
-        status = 409 if e.code == "conflict" else 404 if e.code == "not_found" else 413 if e.code in (
-            "too_large", "file_too_large", "too_many_files", "too_many_objects") else 422  # fmt: skip
+        status = 409 if e.code == "conflict" else 404 if e.code == "not_found" else 503 if e.code == "store_error" \
+            else 413 if e.code in ("too_large", "file_too_large", "too_many_files", "too_many_objects", "quota") \
+            else 422  # fmt: skip
         return fail(status, e.code, msg(e.code, lang), detail=e.detail[:120])
 
     def remember(token: str, sha: str, source: str) -> None:
@@ -415,7 +453,7 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
             files = files_in(body.files)
             if not files:
                 raise GitError("empty")
-            token, repo = store.new(body.name, {"kind": "canvas"})
+            token, repo = store.new(body.name, {"kind": "canvas"}, owner=who(request))
             with store.lock(token):
                 message = "Première version du projet" if lang == "fr" else "First version of the project"
                 sha, _ = repo.commit(files, message, author=author(lang))
@@ -428,7 +466,7 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
     def project_state(body: Ref, request: Request) -> dict:
         gate(request)
         lang = lang_of(body.lang)
-        repo = opened(body.project, lang)
+        repo = opened(body.project, lang, request)
         try:
             return state(store, body.project, repo)
         except GitError as e:
@@ -439,7 +477,7 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
         """Files to open in the canvas (text only; a binary file is said, not sent)."""
         gate(request)
         lang = lang_of(body.lang)
-        repo = opened(body.project, lang)
+        repo = opened(body.project, lang, request)
         try:
             paths = [gitrepo.clean_path(p) for p in body.paths]
             got = repo.files_at(body.rev, paths=paths)
@@ -461,7 +499,7 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
         message is the person's, or the model's (validated), or one built from the changes."""
         gate(request)
         lang = lang_of(body.lang)
-        repo = opened(body.project, lang)
+        repo = opened(body.project, lang, request)
         try:
             with store.lock(body.project):
                 head = repo.ref()
@@ -499,7 +537,7 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
     def project_diff(body: DiffBody, request: Request) -> dict:
         gate(request)
         lang = lang_of(body.lang)
-        repo = opened(body.project, lang)
+        repo = opened(body.project, lang, request)
         try:
             target = repo.resolve(body.rev)
             c = repo.commit_of(target)
@@ -516,7 +554,7 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
         """« Restaurer » a version: a new commit with that version's files (the history keeps everything)."""
         gate(request)
         lang = lang_of(body.lang)
-        repo = opened(body.project, lang)
+        repo = opened(body.project, lang, request)
         try:
             with store.lock(body.project):
                 c = repo.commit_of(repo.resolve(body.rev))
@@ -533,7 +571,7 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
         """Create a branch at the head (and switch to it), or switch to an existing one."""
         gate(request)
         lang = lang_of(body.lang)
-        repo = opened(body.project, lang)
+        repo = opened(body.project, lang, request)
         try:
             with store.lock(body.project):
                 name = gitrepo.clean_branch(body.name)
@@ -549,7 +587,7 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
     def project_export(body: ExportBody, request: Request):
         gate(request)
         lang = lang_of(body.lang)
-        repo = opened(body.project, lang)
+        repo = opened(body.project, lang, request)
         name = repo_slug(store.meta(body.project).get("name"))
         try:
             if body.format == "zip":
@@ -574,7 +612,7 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
             if body.kind == "url":
                 url = gitremote.normalize_url(body.url)
                 token, repo = store.new(body.name or url.rsplit("/", 1)[-1].removesuffix(".git"),
-                                        {"kind": "url", "url": url})  # fmt: skip
+                                        {"kind": "url", "url": url}, owner=who(request))  # fmt: skip
 
                 def run():
                     http = http_factory() if http_factory else __import__("httpx").Client(trust_env=False)
@@ -600,7 +638,7 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
             data = _b64(body.content)
             if body.kind == "bundle":
                 refs, head, pack, _pre = gitrepo.read_bundle(data)
-                token, repo = store.new(body.name or "Projet", {"kind": "bundle"})
+                token, repo = store.new(body.name or "Projet", {"kind": "bundle"}, owner=who(request))
                 with store.lock(token):
                     gitrepo.read_pack(pack, repo)
                     for b, sha in refs.items():
@@ -612,7 +650,7 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
                     repo.commit_of(repo.resolve(None))
                     return {**state(store, token, repo), "skipped": []}
             files, skipped = zip_files(data)
-            token, repo = store.new(body.name or "Projet", {"kind": "zip"})
+            token, repo = store.new(body.name or "Projet", {"kind": "zip"}, owner=who(request))
             with store.lock(token):
                 message = "Importe le projet" if lang == "fr" else "Import the project"
                 sha, _ = repo.commit(files, message, author=author(lang))
@@ -726,7 +764,7 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
         message, and a signed confirmation (10 minutes) bound to exactly that."""
         gate(request)
         lang = lang_of(body.lang)
-        repo = opened(body.project, lang)
+        repo = opened(body.project, lang, request)
         try:
             p = plan(body, repo, lang)
         except GitError as e:
@@ -759,7 +797,7 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
         same files, same target) and every warning must have been ticked."""
         gate(request)
         lang = lang_of(body.lang)
-        repo = opened(body.project, lang)
+        repo = opened(body.project, lang, request)
         try:
             card = tokens.verify(body.confirm, secret)
         except tokens.TokenError:
@@ -807,10 +845,14 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
             raise gh_fail(e) from None
         finally:
             client.close()
-        meta = store.meta(body.project)
-        meta["github"] = {"full_name": got["full_name"], "branch": got["branch"], "url": got["url"],
-                          "at": int(time.time()), "head": p["head"]}  # fmt: skip
-        store.write_meta(body.project, meta)
+        try:
+            with store.lock(body.project):
+                meta = store.meta(body.project)
+                meta["github"] = {"full_name": got["full_name"], "branch": got["branch"], "url": got["url"],
+                                  "at": int(time.time()), "head": p["head"]}  # fmt: skip
+                store.write_meta(body.project, meta)
+        except GitError:
+            pass  # pushed all the same: only the « published » mark of the project is missing
         _LOG.info("code project published: %d files, pr=%s", got["files"], bool(got.get("pr")))  # no names, no URL
         return {**got, "skipped_binary": p["report"]["binary"]}
 
@@ -857,10 +899,28 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
             return _oauth_page("", "exchange")
         return _oauth_page(gh.seal_token(token, owner_of(request), studio_key()), "")
 
+    global WHO
+    WHO = who
     return store
 
 
 STORE: Store | None = None  # the app's store (one app per process), for the turn's tools (backends.py)
+WHO = None  # the app's « who owns what this request makes » (register), for vet_canvas
+
+
+def vet_canvas(canvas, request):
+    """The canvas of a chat turn without its code project when that project is another person's (``Store.allowed``):
+    the turn's tools then never reach it. Anything else (no project, an unknown one) is left to ``turn_tools``."""
+    proj = canvas.get("project") if isinstance(canvas, dict) else None
+    token = proj.get("id") if isinstance(proj, dict) else None
+    if STORE is None or WHO is None or not isinstance(token, str) or not TOKEN.match(token):
+        return canvas
+    try:
+        STORE.open(token)
+        ok = STORE.allowed(token, WHO(request))
+    except GitError:
+        return canvas
+    return canvas if ok else {k: v for k, v in canvas.items() if k != "project"}
 
 
 def turn_tools(canvas, lang: str, cfg) -> list:
