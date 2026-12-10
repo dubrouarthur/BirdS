@@ -100,3 +100,12 @@ appels, attentes 1-1,5 s et 2-3 s ; 3 coupures = erreur après 2 attentes ; 429 
   sur le profil ; réessais avec jitter, jamais sur 429 ; `preserve_thinking` sans effet entre tours.
 - Banc des déclenchements : 36 397 / 36 397 après (l'arbre « avant », lancé en même temps que la suite complète, a
   donné 36 386 / 36 397 ; le routage n'est pas touché par ce changement).
+
+## Après fusion avec `claude/hopeful-cray-drzc5i` (`ce6a3c6`)
+
+- Hors ligne (4B, 8 192) : identique : 12 / 12 réponses utiles, 49 / 49 étapes, 0 erreur, 12 refus (1 par tour),
+  `think_trimmed` 57, invite moyenne / max 4 473 / 7 591 jetons.
+- En direct (35B Fast, fenêtre 6 144 simulée, 2 tours en série) : `mix4_fr` 4 / 4 étapes, réponse utile, 43,7 s ;
+  `orders3_en` 6 / 6 étapes, réponse utile, 24,4 s ; 0 refus, 0 coupe (invite max 4 851).
+- Banc des déclenchements : 38 565 / 38 565 (cas ajoutés par la fusion) ; ruff propre ; tests ciblés 826 réussis ;
+  `node --test tests/js/*.test.mjs` 1 014 / 1 014.
