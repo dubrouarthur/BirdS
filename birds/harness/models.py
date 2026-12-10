@@ -81,8 +81,11 @@ class Autonomy:
     # fix, run again, stop when checked) instead of one generation parsed afterwards; BIRD_WORK_LOOP=0|1 forces it
     work_loop: bool = False
     # a chat turn runs as one agent loop (birds/harness/agentfirst.py): the tool catalogue, the model's own to-do list,
-    # no router, prefill or tool withdrawn by the words of the request; BIRD_AGENT_FIRST=0|1 forces it
+    # no router, prefill or tool withdrawn by the words of the request; BIRD_AGENT_FIRST=0 turns it off (never on)
     agent_first: bool = False
+    # read_page's « render » parameter is offered when Bird Browser is configured (birds/harness/browser.py): the
+    # model asks for the page as a browser shows it, screenshot included; off keeps the trained schema byte for byte
+    browser_arg: bool = False
 
 
 # What the 35B gets. Every value is a starting point to measure (docs/MODELS.md), not a measured optimum.
@@ -113,6 +116,7 @@ LOOSE = Autonomy(
     free_code=True,
     work_loop=True,  # owner 10/12/2026: « il doit travailler en boucle, comme un agent »
     agent_first=True,  # owner 10/12/2026: « il faut que l'agent ait plus la main, comme dans Kimi Code »
+    browser_arg=True,  # owner 10/12/2026: « il faut que Bird puisse utiliser Chromium pour lire les pages »
 )
 
 

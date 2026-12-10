@@ -50,6 +50,11 @@ SHARED = {
     "rf-badge", "rf-bird", "rf-body", "timeline",  # parts of the flight and the steps, set in the one work line (R25)
     # app components that agents.css / canvas.css extend on purpose (the composer, the modal, buttons)
     "agent-pill", "btn-stop", "composer-row", "modal", "switch-label", "btn-label",
+    # UI/UX batch A (docs/UX.md « Passe fil et réponse »): the one answer summary restyles the reasoning fold and the
+    # failed plan (answers.css, rf-full in its flight line), the thread's code fade and the table bar under
+    # « Télécharger ▾ » (modules.css) — the same app components, in the same scope, loaded after app.css
+    "reasoning", "tplan-head-icon", "tplan-partial", "rf-full",
+    "code-btn-t", "code-lang", "table-wrap", "tbl-actions", "tbl-btn", "tbl-head",
     # « Voir Bird agir » (bird-cursor.js): one state set on the cells (workbook.css, under .wb-c) and on the blocks of a
     # document (canvas.css, under .cv-doc), each sheet styling it in its own scope
     "is-bird-pending", "is-bird-now",

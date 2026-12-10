@@ -27,6 +27,11 @@ class Config:
     # bytes of one file a run wrote that the front end can hand to the person (the web's inline limit); a larger
     # one is not brought back and the model is told so. 0: the harness's own ceiling only (actions.RUNNER_BACK_BYTES)
     runner_file_bytes: int = 0
+    # Bird Browser (deploy/browser): a guarded Chromium that read_page asks for a page plain fetching cannot read
+    # (JavaScript, a cookie banner, a 403/429). Both unset: read_page as before (birds/harness/browser.py)
+    browser_url: str | None = None
+    browser_token: str | None = field(default=None, repr=False)
+    browser_arg: bool = False  # read_page's « render » offered to the model (models.Autonomy.browser_arg)
     cache_salt: str | None = None  # vLLM prefix-cache isolation, one value per conversation (backends.cache_salt)
     route_tools: bool = True  # hide web tools for a plain "make me a file" request (agent.route)
     task_plan: bool = True  # checklist of the deliverables asked, checked before the final answer (plan.py)
@@ -219,6 +224,10 @@ class Context:
     # not with a later, unrelated search of the same run (never logged)
     query_of: dict[str, str] = field(default_factory=dict)
     pages: list[dict] = field(default_factory=list)  # pages read_page read: {url, title, date, site} (source cards)
+    # pictures a tool adds to what the model reads (data URLs: look_at_site's screenshot), taken into the model's next
+    # generations by the agent when the model reads pictures (``vision``: models.ModelSpec.vision)
+    seen: list[str] = field(default_factory=list)
+    vision: bool = False
     # web_search is allowed for this agent and configured (None: unknown, a tool called outside the agent): an empty
     # entity lookup then words its result for the harness's own web search, else for a calm « no web » sentence
     web_ok: bool | None = None

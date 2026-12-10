@@ -44,15 +44,19 @@ def test_records_are_valid_mix_records_with_one_thing_to_learn(mix):
 
 def test_router_labels_are_schema_valid_grounded_decisions(mix):
     import file_job_data as FJ
+    import look_at_site_data as LS
 
     schema, with_canvas = catalog.decision_schema(), catalog.decision_schema(canvas=True)
     with_jobs = catalog.decision_schema(FJ.names())  # a turn that holds a file, with Bird's remote computer
+    with_look = catalog.decision_schema(LS.names())  # the model that codes freely: « inspire-toi de ce site »
     for r in (x for x in mix["train"] if x["task"] == "router"):
         d = json.loads(r["messages"][-1]["content"])
         opened = "Livrable ouvert" in _user(r) or "Open deliverable" in _user(r)
         jobs = str(r.get("template", "")).startswith("fj")
+        look = str(r.get("template", "")).startswith("ls")
         assert jobs == ("\n- file_job(" in r["messages"][0]["content"])  # offered there and nowhere else
-        jsonschema.validate(d, with_jobs if jobs else with_canvas if opened else schema)  # « canvas »: a deliverable open
+        assert look == ("\n- look_at_site(" in r["messages"][0]["content"])
+        jsonschema.validate(d, with_jobs if jobs else with_look if look else with_canvas if opened else schema)
         words = _user(r).split("Message : ", 1)[-1].split("Message: ", 1)[-1]
         for m in d["modules"]:
             assert catalog.check_args(m["tool"], m["args"])[0] is not None

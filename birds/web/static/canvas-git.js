@@ -47,24 +47,57 @@ async function api(ctx, path, body, { raw = false } = {}) {
 
 // ------------------------------------------------------------------ keeping the artifact in step with the repository
 
-function remember(ctx, st) {
-  ctx.a.project = { id: st.project, head: st.head, branch: st.branch, name: st.name };
+function remember(ctx, st, auto = false) {
+  const top = st.log?.[0];
+  ctx.a.project = {
+    id: st.project,
+    head: st.head,
+    branch: st.branch,
+    name: st.name,
+    // the last commit, shown discreetly by the canvas (canvas-autogit.js chipOf)
+    ...(top?.sha === st.head ? { last: { sha: top.sha, subject: String(top.subject || "").slice(0, 160) } } : {}),
+    // made by Bird by itself for a page (canvas-autogit.js): its tools go to the model that codes freely only
+    ...(auto || (ctx.a.project?.auto && ctx.a.project.id === st.project) ? { auto: true } : {}),
+  };
   ui = { ...ui, aid: ctx.a.aid, st, lost: false, error: "" };
   ctx.save();
   // the project joins « Connecter un dépôt »'s recent list (repo-picker.js, already loaded with the composer)
   import("./repo-picker.js").then((m) => m.rememberRepo(st)).catch(() => {});
 }
 
-/** The repository for the canvas's current files: its first commit. */
-export async function create(ctx) {
+/** The repository for the canvas's current files: its first commit. ``auto``: made by Bird by itself for a page
+ *  (canvas-autogit.js), said to screen readers only, and a failure is silent (the page stays a page). The state, or
+ *  null when it could not be made. */
+export async function create(ctx, { auto = false } = {}) {
   const files = ctx.files().map((f) => ({ path: f.name, text: f.text }));
   try {
     const st = await api(ctx, "/api/code/project/new", { name: ctx.doc().title || "", files });
-    remember(ctx, st);
-    toast(t("git.created"));
+    remember(ctx, st, auto);
+    if (auto) announce(t("git.auto.made", { branch: st.branch || "main" }));
+    else toast(t("git.created"));
     ctx.render();
+    return st;
   } catch (e) {
-    toast(t("git.error", { why: e.message }), "error");
+    if (!auto) toast(t("git.error", { why: e.message }), "error");
+    return null;
+  }
+}
+
+/** « Annuler », « Restaurer » a version of the canvas whose commit is known: that commit restored (a new commit, the
+ *  history keeps everything); the canvas already shows its files. The answer, or null. */
+export async function restoreTo(ctx, sha) {
+  const p = ctx.a.project;
+  if (!p?.id || !/^[0-9a-f]{40}$/.test(String(sha || ""))) return null;
+  try {
+    const got = await api(ctx, "/api/code/project/restore", { project: p.id, rev: sha });
+    remember(ctx, got.state);
+    announce(t("git.restored", { sha: sha.slice(0, 7) }));
+    if (ui.aid === ctx.a.aid) ctx.render();
+    return got;
+  } catch (e) {
+    if (e.status === 404) ui = { ...ui, aid: ctx.a.aid, lost: true };
+    else toast(t("git.commit.failed", { why: e.message }), "error");
+    return null;
   }
 }
 

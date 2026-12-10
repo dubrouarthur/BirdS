@@ -109,6 +109,28 @@ export function stepTarget(step) {
   );
 }
 
+// a thumbnail Bird's server made of the page (Bird Browser): a JPEG in base64, never an address to load
+const THUMB = /^data:image\/jpeg;base64,([A-Za-z0-9+/]{16,}={0,2})$/;
+const THUMB_MAX = 90_000; // characters of base64 (about 66 KB once decoded)
+
+/**
+ * A page read in Bird's browser (birds/harness/tools/web.py `info.browser`): `{ site, url, title, thumb, consent }`
+ * with `thumb` the base64 of the JPEG (or ""), `url` only an http(s) address; null for any other step.
+ */
+export function browserRead(step) {
+  const b = step?.tool === "read_page" && step?.info?.browser;
+  if (!b || typeof b !== "object") return null;
+  const url = hostOf(b.url) ? str(b.url) : "";
+  const m = typeof b.thumb === "string" && b.thumb.length <= THUMB_MAX ? THUMB.exec(b.thumb) : null;
+  return {
+    site: str(b.site) || hostOf(url),
+    url,
+    title: str(b.title).slice(0, 150),
+    thumb: m ? m[1] : "",
+    consent: b.consent === "refused",
+  };
+}
+
 /** The turn's draft is being re-read (delta_reset « check »): it stays on screen, named « Premier jet ». */
 export const reviewing = (turn) => !!turn?.redraft;
 

@@ -47,9 +47,9 @@ import { branchBanner, branchNotes, quotedBlocks } from "./answer-menu.js"; // q
 import { noteHabit, personalBadge, prefChip, speakButton } from "./personal.js"; // read aloud, « Pourquoi ? », proposals
 import { contextBadge } from "./context-note.js"; // « Contexte résumé »: a long conversation's earliest turns, summarised
 import { DEFAULT_MODEL, answeredBy } from "./model-picker-data.js"; // which model answered (docs/MODELS.md)
-import { birdIcon, flightTag, flyingBird, flyingText, renderFlight } from "./reflexion.js"; // Mode Réflexion
-import { activityEl, slowText, summaryNodes, summaryText, timeText } from "./activity.js"; // the one activity line while Bird works
-import { groupSteps, isFailure } from "./activity-data.js";
+import { birdIcon, flightTag, flyingBird, flyingText, renderFlight, thoughtLine } from "./reflexion.js"; // Mode Réflexion
+import { activityEl, answerSummary, slowText, sumDuration, summaryNodes, timeText } from "./activity.js"; // the one activity line while Bird works
+import { browserRead, groupSteps, isFailure } from "./activity-data.js";
 import { isMcpStep, mcpCard } from "./mcp-step.js"; // the card of a Studio agent's MCP tool call
 import { pendingRuns } from "./terminal-data.js"; // the console of Bird's remote computer while a run is in progress
 export { applyThinkEvent } from "./activity-data.js"; // the live reasoning's event, for app.js (which loads this module lazily)
@@ -313,6 +313,60 @@ function renderFailedFiles(turn) {
 
 const STATUS_ICON = { done: "check", empty: "minus", error: "alert", denied: "ban", awaiting: "shield", stopped: "pause" };
 
+// the thumbnails of pages read in Bird's browser, as blob: addresses (the CSP allows blob:, never data: nor a third
+// party): made once per picture, kept while the page lives
+const shots = new Map();
+function shotUrl(b64) {
+  if (!shots.has(b64)) {
+    try {
+      shots.set(b64, URL.createObjectURL(new Blob([b64ToBytes(b64)], { type: "image/jpeg" })));
+    } catch {
+      shots.set(b64, "");
+    }
+  }
+  return shots.get(b64);
+}
+
+/**
+ * « Page lue dans un navigateur »: the page Bird read in its own browser (Bird Browser, docs/BROWSER.md), with its
+ * source and the thumbnail Bird's server made of it. The picture comes from Bird's server, never from the site.
+ */
+function browserCard(step) {
+  const b = browserRead(step);
+  if (!b) return null;
+  const src = b.thumb ? shotUrl(b.thumb) : "";
+  const url = safeUrl(b.url);
+  return h(
+    "figure",
+    { class: "step-browser" },
+    src &&
+      h("img", {
+        class: "step-browser-shot",
+        src,
+        width: "480",
+        height: "300",
+        loading: "lazy",
+        decoding: "async",
+        alt: t("steps.browser.alt", { site: b.site || b.title }),
+      }),
+    h(
+      "figcaption",
+      { class: "step-browser-cap" },
+      h("span", { class: "step-browser-what" }, icon("read_page"), h("span", { text: t("steps.browser") })),
+      b.title && h("span", { class: "step-browser-title", text: b.title }),
+      h(
+        "span",
+        { class: "step-browser-src" },
+        h("span", { text: t("steps.browser.source") }),
+        url
+          ? h("a", { href: url, target: "_blank", rel: "noopener noreferrer nofollow", text: b.site || hostOf(url) })
+          : h("span", { text: b.site }),
+      ),
+      b.consent && h("span", { class: "step-browser-note", text: t("steps.browser.consent") }),
+    ),
+  );
+}
+
 /** One step of the timeline: its name, what it was about, how it ended; open, the request and a preview. */
 function stepRow(turn, raw, asking) {
   // a step paused on the approval sheet is waiting for you, not running
@@ -360,6 +414,8 @@ function stepRow(turn, raw, asking) {
               : t("steps.via", { label: step.info.label }),
             text: step.info.label,
           }),
+        browserRead(step) &&
+          h("span", { class: "badge badge-src", title: t("steps.browser"), text: t("steps.browser.short") }),
         step.info?.auto &&
           !step.info?.ladder &&
           h("span", { class: "badge badge-auto", title: t("step.auto.title"), text: t("step.auto") }),
@@ -380,8 +436,8 @@ function stepRow(turn, raw, asking) {
             ? h("span", { class: "step-await-text", text: t("status.awaiting") })
             : h("span", { class: "sr-only", text: t(`status.${step.status}`) }),
           step.status !== "running" &&
-            step.seconds > 0 &&
-            h("span", { class: "num", text: fmtSeconds(step.seconds) }),
+            sumDuration(step.seconds) &&
+            h("span", { class: "num", text: sumDuration(step.seconds) }),
         ),
         icon("chevron", "chev"),
       ],
@@ -406,6 +462,7 @@ function stepRow(turn, raw, asking) {
               step.summary && h("p", { class: "step-summary", text: step.summary }),
               step.preview && h("p", { class: "step-preview", text: step.preview }),
             ]),
+        browserCard(step),
         step.info?.fallback_from &&
           !step.info?.trail &&
           h("p", {
@@ -454,6 +511,7 @@ function groupRow(turn, row, asking) {
     const note = [
       step.info?.ladder && (t(`step.ladder.${step.info.ladder}`) === `step.ladder.${step.info.ladder}` ? t("step.ladder") : t(`step.ladder.${step.info.ladder}`)),
       step.info?.label,
+      browserRead(step) && t("steps.browser"),
       step.status === "empty" && t("status.empty"),
     ].filter(Boolean).join(" · "); // prettier-ignore
     return h(
@@ -498,7 +556,7 @@ function groupRow(turn, row, asking) {
             ? h("span", { class: "spinner", "aria-hidden": "true" })
             : icon(STATUS_ICON[status] || "check", `status-${status === "error" ? "failed" : status}`),
           h("span", { class: "sr-only", text: t(`status.${status}`) }),
-          status !== "running" && total > 0 && h("span", { class: "num", text: fmtSeconds(total) }),
+          status !== "running" && sumDuration(total) && h("span", { class: "num", text: sumDuration(total) }),
         ),
         icon("chevron", "chev"),
       ],
@@ -570,11 +628,12 @@ function thoughtRow(turn, thought, key, live = false) {
         h(
           "span",
           { class: "step-status" },
-          (thought.s > 0 || thoughtTokens(thought) > 0) &&
+          // « 4 s · 310 jetons », never « 0,0 s » (C3: a time under half a second is not said)
+          (sumDuration(thought.s) || thoughtTokens(thought) > 0) &&
             h("span", {
               class: "num thought-meta",
-              title: t("trace.took", { time: thinkMeta(thought.s, thoughtTokens(thought)) }),
-              text: thinkMeta(thought.s, thoughtTokens(thought)),
+              title: t("trace.took", { time: thinkMeta(sumDuration(thought.s) ? thought.s : 0, thoughtTokens(thought)) }),
+              text: thinkMeta(sumDuration(thought.s) ? thought.s : 0, thoughtTokens(thought)),
             }),
         ),
         icon("chevron", "chev"),
@@ -622,8 +681,14 @@ function renderSteps(turn) {
       h(
         "span",
         { class: "steps-count" },
-        // the same words as the line folded while the answer wrote (« 5 recherches · 1 page lue · 2 sources »)
-        summaryNodes(summaryText(turn) || (n === 1 ? t("steps.count.one") : t("steps.count.many", { n }))),
+        // the same words as the line folded while the answer wrote (« 5 recherches · 1 page lue · 2 sources »), then
+        // the time in the same line and style (C3: `action · n sources · durée ›`, never « 0,0 s »)
+        summaryNodes(
+          answerSummary(turn, {
+            fallback: n === 1 ? t("steps.count.one") : t("steps.count.many", { n }),
+            seconds: turn.status !== "running" && !asking ? total : 0,
+          }),
+        ),
       ),
       flagged &&
         h(
@@ -633,11 +698,6 @@ function renderSteps(turn) {
           t("steps.flagged"),
         ),
       asking && h("span", { class: "badge badge-await" }, icon("shield"), t("steps.awaiting")),
-      turn.status !== "running" &&
-        !asking &&
-        !turn.thought_s &&
-        total > 0 &&
-        h("span", { class: "num steps-time", text: fmtSeconds(total) }),
       icon("chevron", "chev"),
     ],
     timeline(turn),
@@ -2347,8 +2407,11 @@ function workLine(turn, plan, steps, flight) {
     [
       badge,
       // the same words as the line folded while the answer wrote: nothing changes under the reader's eyes at the end
-      h("span", { class: "steps-count" }, summaryNodes(summaryText(turn) || planCount || t("steps.title"))),
-      !turn.thought_s && total > 0 && h("span", { class: "num steps-time", text: fmtSeconds(total) }),
+      h(
+        "span",
+        { class: "steps-count" },
+        summaryNodes(answerSummary(turn, { fallback: flight?.querySelector(".rf-line")?.textContent || planCount || t("steps.title"), seconds: total })),
+      ),
       icon("chevron", "chev"),
     ],
     h(
@@ -2408,6 +2471,13 @@ function fillAssistant(el, turn, isLast) {
   if (hasText) paintMarkdown(turn, entry);
   const mode = turn.mode || activeMode();
   const planEl = renderPlan(turn);
+  // a failed answer says it once (C8): the error card is the one alert, the checklist above it turns neutral grey
+  // and folded (still there to open; the card itself says how many steps were done)
+  const planBox = turn.status === "error" ? planEl?.querySelector("details.tplan") : null;
+  if (planBox) {
+    planBox.classList.add("tplan-failed");
+    if (turn.ui.planOpen === undefined) planBox.open = false;
+  }
   // while Bird works, ONE activity line right under its name says what it is doing now; it folds into one summary
   // line when the answer writes (activity.js). A team's turn and a wake-up keep their own lines.
   const calm = turn.status === "running" && !turn.crew && turn.live?.state !== "waking";
@@ -2458,12 +2528,12 @@ function fillAssistant(el, turn, isLast) {
           "reasoning",
           turn.ui.reasoning ?? false,
           (value) => (turn.ui.reasoning = value),
+          // the same summary line as every other kind (C3): « A réfléchi 6 s › », else « Réflexion › »; the tokens
+          // after it when counted (« · 310 jetons »: the Consumption panel's « dont réflexion »)
           [
+            h("span", { class: "steps-count" }, summaryNodes(answerSummary(turn, { fallback: thoughtLine(turn) }))),
+            thinkingTokens(turn) > 0 && h("span", { class: "num thought-meta", text: ` · ${thinkMeta(0, thinkingTokens(turn))}` }),
             icon("chevron", "chev"),
-            icon("spark"),
-            t(turnThinkMeta(turn) ? "trace.thought" : "reasoning.title"),
-            // « · 4 s · 310 jetons »: the same figures as the Consumption panel's « dont réflexion »
-            turnThinkMeta(turn) && h("span", { class: "num thought-meta", text: ` · ${turnThinkMeta(turn)}` }),
           ],
           h("div", { class: "reasoning-body", text: turn.reasoning }),
         )) ||
@@ -2567,9 +2637,10 @@ function fillAssistant(el, turn, isLast) {
     turn.ui?.fbThanks && turn.feedback === "down" && feedbackThanks(),
     // a failed or stopped turn without text still shows its versions (it was a retry)
     !turn.answer && turn.status !== "running" && pagerRow(turn),
+    // the energy line first, the next steps under it (C5): chips that land late never push the receipt down
+    renderReceipt(turn, isLast),
     isLast && handlers.onSuggest && renderChips(turn, handlers.onSuggest, busyNow()),
     isLast && !busyNow() && prefChip(turn, handlers.onSuggest), // a proposal the model kept (one row, rare)
-    renderReceipt(turn, isLast),
   ];
   const kids = children.filter(Boolean);
   if (kids[0] === entry.byline && el.firstChild === entry.byline) {
@@ -2600,9 +2671,11 @@ function byline(entry, turn, mode) {
   const key = `${mode}|${agent ? `${agent.name}|${agent.color}` : ""}`;
   if (!entry.byline || entry.bylineMode !== key) {
     entry.bylineMode = key;
+    // no « [logo] Bird » above every answer (C9): the heading stays for screen readers and the outline only; an
+    // AI Studio agent keeps its tile and name (it says who answers)
     entry.byline = h(
       "header",
-      { class: "byline" },
+      { class: agent ? "byline" : "byline byline-quiet" },
       agent
         ? h("span", { class: `sd-tile sd-tile-s sd-byline-tile sd-c-${agent.color || "cobalt"}`, "aria-hidden": "true", text: agent.initial || "A" })
         : birdMark(),
@@ -2914,12 +2987,40 @@ export function renderConversation() {
     rendered.set(turn, { ...out, sig, busyWas: busy });
     return out.el;
   });
+  markNew(turns, from, nodes, busy);
   // a branch says where it comes from, with the way back (« Ramifiée depuis … · Revenir à l'original »)
   const banner = handlers.onOpenConv && bannerFor(state.conv);
   reconcile(root, banner ? [banner, ...nodes] : nodes);
   root.classList.toggle("is-busy", busy);
   handlers.onEditing?.(!!editingTurn && !busyNow() && turns.includes(editingTurn));
   handlers.onDrawn?.(); // every path that draws (an idle slice of a long conversation too): the messages' language
+}
+
+// N9b: only a turn added in this page settles in (CSS .turn-new); a conversation opened or reloaded shows its stored
+// turns still. The turns of the conversation as first drawn are « known »; a send that opens a new chat keeps its
+// question and the answer being written as new.
+let knownFor = null;
+const known = new WeakSet();
+function markNew(turns, from, nodes, busy) {
+  if (knownFor !== state.conv) {
+    knownFor = state.conv;
+    // a chat started by this send: its last question and the answer under way are the page's own
+    const live = busy ? turns.findLastIndex((x) => x.role === "user") : -1;
+    turns.forEach((x, i) => (live < 0 || i < live) && known.add(x));
+  }
+  turns.slice(from).forEach((turn, j) => {
+    if (known.has(turn)) return;
+    known.add(turn);
+    const el = nodes[j];
+    if (!el || el.hidden) return;
+    el.classList.add("turn-new");
+    const done = (e) => {
+      if (e.target !== el) return; // a child's own animation (the activity line's words) bubbles here too
+      el.classList.remove("turn-new");
+      el.removeEventListener("animationend", done);
+    };
+    el.addEventListener("animationend", done);
+  });
 }
 
 export function updateTurn(turn) {

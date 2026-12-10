@@ -647,6 +647,8 @@ def harness_config(s: Settings) -> dict:
         "searxng_key": s.searxng_key,
         "runner_url": s.runner_url,
         "runner_token": s.runner_token,
+        "browser_url": s.browser_url,
+        "browser_token": s.browser_token,
         "search_relay_url": s.search_relay_url,
         "search_relay_token": s.search_relay_token,
         "brave_api_key": s.brave_api_key,
@@ -895,6 +897,9 @@ TOOL_TEXT.update(FILEJOB_TEXT)
 from birds.console_schemas import CONSOLE_TEXT  # noqa: E402  (the console of Bird's remote computer)
 
 TOOL_TEXT.update(CONSOLE_TEXT)
+from birds.site_schemas import SITE_TEXT  # noqa: E402
+
+TOOL_TEXT.update(SITE_TEXT)
 # --- end open data
 
 
@@ -980,6 +985,8 @@ def tools_info(s: Settings, backend) -> dict:
         elif name == "run_command":  # the console of Bird Runner, with run_python
             on = bool(s.runner_url and s.runner_token) and getattr(backend, "kind", "") != "demo"
             state, key = ("on", "run_command") if on else ("off", "run_command_off")
+        elif name == "look_at_site" and state == "off":  # offered by the router to Bird 35B, in the code canvas
+            key = "look_at_site_off"
         label = search.get("label") or ""
         if key == "web_search" and not label.strip():
             key = "web_search_plain"

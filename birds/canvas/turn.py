@@ -28,7 +28,7 @@ CANVAS_MAX_TOKENS = 2200  # a 8-slide deck in the text format is about 900 token
 # a new page: its own data comes from the page (sample + API), never from a chart, a weather or a currency card
 # made beside it (live 28/11/2026: « tableau de bord des ventes » → make_chart, « page météo » → get_weather, and the
 # model answered in the chat instead of writing the page)
-CODE_TOOLS = frozenset({"web_search", "read_page", "read_file"})
+CODE_TOOLS = frozenset({"web_search", "read_page", "read_file", "look_at_site"})  # look_at_site: docs/LOOK_AT_SITE.md
 RESEARCH_TOOLS = frozenset({"lookup_entity", "web_search", "read_page"})  # agent._ground's lookups
 CODE_MAX_TOKENS = 3200  # a page adapted from a kit template (index.html, style.css, script.js): up to ~2800
 IMAGE_SECONDS = 20.0

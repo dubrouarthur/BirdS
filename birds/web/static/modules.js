@@ -17,6 +17,7 @@ import {
 import { STRINGS } from "./i18n.js";
 import { safeUrl } from "./markdown.js";
 import { pageCheckText, renderPageCheck } from "./pagecheck.js";
+import { renderSiteLook, siteLookText } from "./sitelook.js";
 import { fileBase, tableMatrix, toCsv, toHtml, toTsv, workbookFile } from "./tablekit.js";
 
 // ------------------------------------------------------------------ strings (FR first, EN parity)
@@ -69,6 +70,10 @@ const FR = {
   "mod.table.open": "Ouvrir dans le tableur",
   "mod.table.open.short": "Tableur",
   "mod.table.open.aria": "Ouvrir ce tableau dans le tableur de Bird",
+  "mod.table.download": "Télécharger",
+  "mod.table.download.aria": "Télécharger le tableau",
+  "mod.table.csv": "CSV (.csv)",
+  "mod.table.xlsx": "Excel (.xlsx)",
   "mod.matrix.best": "meilleure valeur",
   "mod.matrix.verdict": "Recommandé",
   "mod.matrix.copy": "Copier le tableau",
@@ -176,6 +181,10 @@ const EN = {
   "mod.table.open": "Open in the spreadsheet",
   "mod.table.open.short": "Spreadsheet",
   "mod.table.open.aria": "Open this table in Bird's spreadsheet",
+  "mod.table.download": "Download",
+  "mod.table.download.aria": "Download the table",
+  "mod.table.csv": "CSV (.csv)",
+  "mod.table.xlsx": "Excel (.xlsx)",
   "mod.matrix.best": "best value",
   "mod.matrix.verdict": "Recommended",
   "mod.matrix.copy": "Copy the table",
@@ -2010,11 +2019,13 @@ export const MODULES = {
   calc: renderCalc,
   checklist: renderChecklist,
   pagecheck: renderPageCheck, // the page check of the code canvas (pagecheck.js)
+  sitelook: renderSiteLook, // a site Bird looked at for inspiration (sitelook.js, look_at_site)
 };
 
 /** The module as plain text (copy) or Markdown (export). */
 export function moduleText(w, turn, markdown = false) {
   if (w.type === "pagecheck") return pageCheckText(w);
+  if (w.type === "sitelook") return siteLookText(w);
   if (w.type === "proscons")
     return [`${t("mod.pc.pros")} :`, ...(w.pros || []).map((x) => `+ ${x}`), `${t("mod.pc.cons")} :`, ...(w.cons || []).map((x) => `- ${x}`)].join("\n");
   if (w.type === "figures") return (w.items || []).map((x) => `${x.label} : ${x.value}`).join("\n");
@@ -2130,10 +2141,95 @@ function tableBar(table, turn) {
       { class: "tbl-actions" },
       openBtn,
       btn("copy", t("mod.table.copy"), t("mod.table.copy.aria"), copy),
-      btn("download", "CSV", t("mod.table.csv.aria"), csv),
-      hooks.onTableXlsx && btn("download", "Excel", t("mod.table.xlsx.aria"), xlsx),
+      // CSV and Excel under one « Télécharger ▾ » (C7)
+      downloadMenu([
+        { label: t("mod.table.csv"), aria: t("mod.table.csv.aria"), run: csv },
+        hooks.onTableXlsx && { label: t("mod.table.xlsx"), aria: t("mod.table.xlsx.aria"), run: xlsx },
+      ].filter(Boolean)),
     ),
   );
+}
+
+/** « Télécharger ▾ » over a table: a button and its small menu of formats (fixed under the button: the table's
+ *  scrolling frame would clip it). Escape or a click outside closes it; the arrows move between formats. */
+function downloadMenu(items) {
+  const button = h(
+    "button",
+    {
+      class: "code-copy tbl-btn tbl-dl",
+      type: "button",
+      "aria-haspopup": "menu",
+      "aria-expanded": "false",
+      "aria-label": t("mod.table.download.aria"),
+      title: t("mod.table.download.aria"),
+    },
+    icon("download"),
+    h("span", { class: "code-btn-t", text: t("mod.table.download") }),
+    icon("chevron", "tbl-caret"),
+  );
+  const menu = h(
+    "div",
+    { class: "tbl-menu", role: "menu", "aria-label": t("mod.table.download.aria"), hidden: true },
+    items.map((it) =>
+      h(
+        "button",
+        {
+          class: "tbl-menu-item",
+          type: "button",
+          role: "menuitem",
+          tabindex: "-1",
+          title: it.aria,
+          onclick: () => {
+            close(true);
+            it.run();
+          },
+        },
+        icon("download"),
+        h("span", { text: it.label }),
+      ),
+    ),
+  );
+  const outside = (e) => !menu.contains(e.target) && !button.contains(e.target) && close(false);
+  // a scroll moves the menu with its button (a scroll right after the tap, the page settling); out of view, it closes
+  const onScroll = () => {
+    const r = button.getBoundingClientRect();
+    if (r.bottom < 0 || r.top > globalThis.innerHeight) close(false);
+    else place(r);
+  };
+  const place = (r) => {
+    menu.style.insetBlockStart = `${Math.round(r.bottom + 4)}px`;
+    menu.style.insetInlineEnd = `${Math.max(8, Math.round(globalThis.innerWidth - r.right))}px`;
+  };
+  function close(focus) {
+    if (menu.hidden) return;
+    menu.hidden = true;
+    button.setAttribute("aria-expanded", "false");
+    document.removeEventListener("pointerdown", outside, true);
+    document.removeEventListener("scroll", onScroll, true);
+    if (focus) button.focus({ preventScroll: true });
+  }
+  function openMenu() {
+    place(button.getBoundingClientRect());
+    menu.hidden = false;
+    button.setAttribute("aria-expanded", "true");
+    document.addEventListener("pointerdown", outside, true);
+    document.addEventListener("scroll", onScroll, true);
+    menu.querySelector(".tbl-menu-item")?.focus({ preventScroll: true });
+  }
+  button.addEventListener("click", () => (menu.hidden ? openMenu() : close(true)));
+  menu.addEventListener("keydown", (e) => {
+    const all = [...menu.querySelectorAll(".tbl-menu-item")];
+    const i = all.indexOf(document.activeElement);
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation(); // the answer being written keeps going: Escape only closes this menu
+      close(true);
+    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      all[(i + (e.key === "ArrowDown" ? 1 : -1) + all.length) % all.length]?.focus();
+    } else if (e.key === "Tab") close(false);
+  });
+  return h("span", { class: "tbl-dl-wrap" }, button, menu);
 }
 
 export function enhanceAnswer(md, turn) {

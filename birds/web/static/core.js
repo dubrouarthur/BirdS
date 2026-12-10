@@ -251,6 +251,9 @@ const ICONS = {
     '<path d="M10 5.500C8.300 4.300 6 3.800 3.500 4v11c2.500-.200 4.800.300 6.500 1.500 1.700-1.200 4-1.700 6.500-1.500V4c-2.500-.200-4.800.300-6.500 1.500z"/><path d="M10 5.500v11"/>',
   read_page:
     '<circle cx="10" cy="10" r="6.5"/><path d="M3.5 10h13M10 3.5c2 2 2.8 4.2 2.8 6.5S12 14.500 10 16.500C8 14.500 7.200 12.300 7.200 10S8 5.500 10 3.500z"/>',
+  // « Inspire-toi de ce site »: an eye over a page (look_at_site)
+  look_at_site:
+    '<rect x="3" y="3.500" width="14" height="13" rx="1.800"/><path d="M5.500 10.500S7.300 7.500 10 7.500s4.500 3 4.500 3-1.800 3-4.500 3-4.500-3-4.500-3z"/><circle cx="10" cy="10.500" r="1.200"/>',
   read_file:
     '<path d="M5.500 3h6l3.500 3.500V17h-9.500z"/><path d="M11.500 3v3.500H15M8 10.500h4.500M8 13.500h4.500"/>',
   draft_email:
@@ -528,21 +531,24 @@ export function announce(text) {
 }
 
 /** A short message. `action` ({label, run}) adds one button (e.g. "Annuler"); `ms` overrides how long it stays. */
-export function toast(text, kind = "info", { action, ms } = {}) {
+/** A short message over the page. `key`: one toast per key, a new one replaces the one before (the network's
+ * « Hors ligne » gives way to « De nouveau en ligne », C4). */
+export function toast(text, kind = "info", { action, ms, key } = {}) {
   const host = $("toasts");
   // a phone puts the toast just above the message box (app.css): its height now (a note, a typed line, the keyboard)
   const form = document.getElementById("composer");
   const top = form?.getBoundingClientRect?.().top;
   if (top > 0 && globalThis.innerHeight > top) host.style?.setProperty?.("--dock-h", `${Math.round(innerHeight - top)}px`);
   for (const old of [...host.children])
-    if (old.dataset.text === text && !old.classList.contains("toast-out"))
-      old.remove(); // the same message once
+    if ((old.dataset.text === text && !old.classList.contains("toast-out")) || (key && old.dataset.key === key))
+      old.remove(); // the same message once; a keyed one replaces the one before
   const el = h(
     "div",
     {
       class: `toast toast-${kind}${action ? " has-action" : ""}`,
       role: kind === "error" ? "alert" : "status",
       "data-text": text,
+      "data-key": key || null,
     },
     icon(kind === "error" ? "alert" : kind === "ok" ? "check" : "info"),
     h("span", { text }),

@@ -424,6 +424,38 @@ def test_project_run_goes_to_the_runner_only_and_asks_first(tmp_path, monkeypatc
     assert "ordinateur distant isolé" in codegit_web.confirm_reason("project_run", "fr")
 
 
+# ---------------------------------------------------------------- the automatic project (canvas-autogit.js)
+
+
+def test_the_canvas_makes_projects_by_itself_only_where_they_are_kept(tmp_path):
+    c, store = make_app(tmp_path)
+    assert c.post("/api/code/project/config", json={}).json() == {"auto": True}  # a persistent folder
+    kept, lost = codegit_web.Store(tmp_path / "a", SECRET), codegit_web.Store(None, SECRET)
+    assert codegit_web.auto_projects(kept, env={}) is True
+    assert codegit_web.auto_projects(lost, env={}) is True  # a server that stays up keeps its temporary folder
+    assert codegit_web.auto_projects(lost, env={"VERCEL": "1"}) is False  # a serverless instance empties it
+    assert codegit_web.auto_projects(kept, env={"VERCEL": "1"}) is True
+    assert codegit_web.auto_projects(kept, env={"BIRD_CODE_AUTO": "0"}) is False
+
+
+def test_an_automatic_project_s_tools_go_to_the_model_that_codes_freely_only(tmp_path, monkeypatch):
+    from birds.web import canvas_web
+
+    store = codegit_web.Store(tmp_path / "p", SECRET)
+    token, repo = store.new("Page", {"kind": "canvas"})
+    repo.commit({"index.html": b"<h1>x</h1>\n"}, "Première version du projet")
+    monkeypatch.setattr(codegit_web, "STORE", store)
+    doc = {"kind": "code", "code": {"files": [{"name": "index.html", "text": "<h1>x</h1>"}]}}
+    auto = canvas_web.canvas_in({"doc": doc, "project": {"id": token, "head": repo.ref(), "auto": True}})
+    assert auto["project"] == {"id": token, "head": repo.ref(), "auto": True}
+    assert codegit_web.turn_tools(auto, "fr", None, free_code=False) == []  # Bird S 4B: its turn as it was
+    names = {t.name for t in codegit_web.turn_tools(auto, "fr", None, free_code=True)}
+    assert {"project_read", "project_edit"} <= names
+    asked = canvas_web.canvas_in({"doc": doc, "project": {"id": token, "head": repo.ref(), "auto": "yes"}})
+    assert "auto" not in asked["project"]  # only a real true, never a string
+    assert codegit_web.turn_tools(asked, "fr", None, free_code=False)  # a project the person made: as before
+
+
 # ------------------------------------------------------------------ « Connecter un dépôt » (a repository per conversation)
 
 

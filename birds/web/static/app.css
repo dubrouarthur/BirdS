@@ -948,8 +948,14 @@ html[data-restoring] #empty {
   /* the column, never its turns' remembered width: a turn out of view (content-visibility below) keeps its last
      size, which would hold the whole conversation wide when the chat narrows (the canvas divider, « Agrandir ») */
   grid-template-columns: minmax(0, 1fr);
-  gap: 30px;
-  padding-block-end: 56px; /* the last line and its actions can always scroll clear of « Aller à la fin » */
+  gap: 28px; /* question to answer: 28 px, no « Bird » label between them (C9) */
+  /* the last line, its actions and its next steps always scroll clear of the message box and « Aller à la fin »:
+     its height + 16 px, measured by app.js (a ResizeObserver on the dock, --thread-pad) */
+  padding-block-end: max(56px, var(--thread-pad, 56px));
+}
+/* a new exchange starts a little further from the answer before it than the answer from its question */
+.conversation > .turn-bird + .turn-user {
+  margin-block-start: 12px;
 }
 .turn-user {
   position: relative; /* its sr-only « Vous » heading stays inside the turn */
@@ -1015,6 +1021,19 @@ html[data-restoring] #empty {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+/* no « [logo] Bird » above each answer (C9): the heading stays for screen readers and the outline, out of the
+   layout (an AI Studio agent keeps its visible byline: it names who answers) */
+.byline.byline-quiet {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.turn-bird {
+  position: relative;
 }
 /* the bird mark next to « Bird »; its wings beat gently while an answer is being prepared */
 .byline-mark {
@@ -1357,6 +1376,7 @@ details[open] > summary > .chev {
 }
 .step-body {
   display: grid;
+  grid-template-columns: minmax(0, 1fr); /* a long address or a picture never widens the step past the screen */
   gap: 6px;
   margin: 2px 6px 10px 45px;
 }
@@ -1364,6 +1384,49 @@ details[open] > summary > .chev {
 .step-preview {
   font-size: 0.88rem;
   color: var(--ink-2);
+}
+/* « Page lue dans un navigateur » (Bird Browser): the thumbnail Bird's server made, its source under it */
+.step-browser {
+  display: grid;
+  gap: 6px;
+  min-inline-size: 0; /* a grid item: never wider than the step at 360 px (the picture is 480 px wide) */
+  max-inline-size: 480px;
+  margin: 2px 0 0;
+}
+.step-browser-shot {
+  display: block;
+  min-inline-size: 0;
+  inline-size: 100%;
+  block-size: auto;
+  aspect-ratio: 16 / 10;
+  object-fit: cover;
+  object-position: top;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  background: var(--surface-2);
+}
+.step-browser-cap {
+  display: grid;
+  gap: 2px;
+  font-size: 0.84rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.step-browser-what {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-2);
+  font-weight: 600;
+}
+.step-browser-title {
+  color: var(--ink-2);
+}
+.step-browser-src a {
+  margin-inline-start: 4px;
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 .step-preview {
   padding-inline-start: 10px;
@@ -6980,7 +7043,7 @@ ol.a4-list > li::before {
 .code-pre {
   --fade-l: #000;
   --fade-r: #000;
-  --fade-x: linear-gradient(to right, var(--fade-l), #000 24px, #000 calc(100% - 40px), var(--fade-r));
+  --fade-x: linear-gradient(to right, var(--fade-l), #000 24px, #000 calc(100% - 64px), var(--fade-r)); /* C14: a wider, visible fade at the cut edge */
 }
 .code-pre.md-ovf-l {
   --fade-l: transparent;
@@ -12253,10 +12316,10 @@ span.wx-tile {
 .toasts {
   inset-block: auto calc(20px + var(--safe-b));
 }
+/* with the message box (the chat): under the top bar at every width (C4), never over the answer being read at the
+   bottom of the thread nor over the box itself */
 body:has(#dock:not([hidden])) .toasts {
-  /* toast() measures the message box when it shows one (--dock-h): files in the tray or a long text raise the box,
-     and the toast stays above it instead of covering the cards just added */
-  inset-block-end: max(calc(150px + var(--safe-b)), calc(var(--dock-h, 0px) + 12px));
+  inset-block: calc(64px + var(--safe-t, 0px)) auto;
 }
 /* desktop with the sidebar open: the toast is centred on the conversation's column, as the message box is */
 @media (min-width: 901px) {
@@ -12504,8 +12567,9 @@ html.acct-walled #empty .empty-title {
   body.side-open:has(#dock:not([hidden])) .toasts {
     inset-block: auto calc(20px + var(--safe-b));
   }
+  /* with the message box: under the top bar (C4), never over the end of the answer just above the box */
   body:not(.side-open):has(#dock:not([hidden])) .toasts {
-    inset-block: auto calc(var(--dock-h, 150px) + 8px);
+    inset-block: calc(64px + var(--safe-t, 0px)) auto;
   }
 }
 /* an image's remove button where a document's is: in the card, at its end, the same for every state (it sat on the
@@ -12909,9 +12973,10 @@ body:has(#model-status:not([hidden])) .local-strip {
   transform: scale(0.985);
 }
 
-/* a new turn settles in: only the last two turns (reopening a long chat does not ripple through its history) */
+/* a new turn settles in: only a turn added in this page (turns.js markNew, .turn-new): a conversation reopened or
+   reloaded shows its stored turns still (N9b) */
 @media (prefers-reduced-motion: no-preference) {
-  .conversation > .turn:nth-last-child(-n + 2) {
+  .conversation > .turn.turn-new {
     animation: fx-turn var(--dur-3) var(--ease-out);
   }
 }

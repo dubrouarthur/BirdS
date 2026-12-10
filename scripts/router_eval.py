@@ -249,6 +249,7 @@ def main(argv=None) -> int:
     ap.add_argument("--knowledge", action="store_true", help="the knowledge bases' cases, search_knowledge offered")
     ap.add_argument("--grounding", action="store_true", help="research before writing: subject / research labels")
     ap.add_argument("--file-job", action="store_true", help="the file jobs' cases, file_job offered (a file at hand)")
+    ap.add_argument("--look-at-site", action="store_true", help="« inspire-toi de ce site »: look_at_site offered (35B)")
     a = ap.parse_args(argv)
     from birds.harness.agent import detect_lang
 
@@ -257,6 +258,8 @@ def main(argv=None) -> int:
         pool = D.knowledge_items()
     if a.file_job:  # scripts/file_job_data.py: the bench phrases, the catalogue of a turn that holds a file
         pool = __import__("file_job_data").router_items()
+    if a.look_at_site:  # scripts/look_at_site_data.py: the model that codes freely, look_at_site in its catalogue
+        pool = __import__("look_at_site_data").router_items()
     data = [it for it in pool if not a.families or it["family"] in a.families]
     if a.per_class:
         data = sample(data, a.per_class, a.seed)
@@ -298,6 +301,8 @@ def main(argv=None) -> int:
         names = {m.name for m in catalog.MODULES if m.available} | set(catalog.KNOWLEDGE_MODULES)
     if a.file_job:
         names = __import__("file_job_data").names()
+    if a.look_at_site:
+        names = __import__("look_at_site_data").names()
     if a.without_family:
         names ={m.name for m in catalog.MODULES if m.available and m.family != a.without_family}
     rows = run(llm, tok, data, mode=a.mode, structured=structured, budget=a.budget, lang_of=detect_lang, names=names)

@@ -40,6 +40,7 @@ import { hasRichMarks, markRuns } from "./canvas-marks.js"; // a document's ital
 import { branchMoves } from "./canvas-branch.js";
 import { popShift, roveIndex } from "./canvas-keys.js";
 import { addVersion, canUndo } from "./canvas-history.js";
+import { autoGit, chipOf } from "./canvas-autogit.js"; // every page Bird writes becomes a project by itself
 import { diffBlocks } from "./canvas-docdiff.js";
 import { ariaKeys, isMac, keyLabel, outline, panelCommand, shortcutGroups, withKeys } from "./canvas-shortcuts.js";
 import { countMatches, docStats, matcher, replaceAll, toggleMark } from "./canvas-find.js";
@@ -406,8 +407,12 @@ function pushVersion(a, doc, label, changes = null, opts = {}) {
   const prev = a.versions.at(-1)?.doc;
   if (!changes && prev && doc.kind === "code") changes = cc.diffFiles(prev, doc);
   const out = addVersion(a, doc, label, { changes, ...opts });
-  // a code project (docs/CODE_PROJECTS.md): every new version is a commit of its repository, a moment later
-  if (a.project?.id && doc.kind === "code" && !gitQuiet) gitSync(a, opts.manual ? "manual" : "bird", prev, doc);
+  // a code project (docs/CODE_PROJECTS.md): every new version is a commit of its repository, a moment later; a
+  // page without one becomes one by itself, its first commit this version (canvas-autogit.js)
+  if (doc.kind === "code" && !gitQuiet) {
+    if (a.project?.id) gitSync(a, opts.manual ? "manual" : "bird", prev, doc);
+    else if (out?.v) autoProject.onVersion(a, out.v, lastWords());
+  }
   return out;
 }
 
@@ -419,6 +424,22 @@ const gitTimers = new Map();
 const gitPending = new Map(); // aid → the files changed since the last commit (only those are sent: a file the
 // model changed in the repository with its tools, open here unchanged, is never written back over its new text)
 const loadGit = () => (git ? Promise.resolve(git) : import("./canvas-git.js").then((m) => (git = m)));
+const lastWords = (c = conv) =>
+  String((c?.turns || []).filter((x) => x.role === "user").at(-1)?.content || "").slice(0, 2000);
+const gitFlushes = new Map(); // aid → the commit waiting for its timer, to send now (« Annuler » before it fires)
+
+const autoProject = autoGit({
+  config: () =>
+    fetch("/api/code/project/config", {
+      method: "POST",
+      headers: { ...handlers.headers(), "Content-Type": "application/json" },
+      body: "{}",
+    }).then((r) => (r.ok ? r.json() : null)),
+  loadGit,
+  ctxFor: (a, files) => gitCtx(a, conv, files),
+  filesOf: (doc) => cc.filesOf(doc),
+  save: () => handlers.save(conv),
+});
 
 function gitSync(a, source, prev, doc) {
   const c = conv;
@@ -428,25 +449,42 @@ function gitSync(a, source, prev, doc) {
   gitPending.set(a.aid, names);
   if (!names.size) return;
   clearTimeout(gitTimers.get(a.aid));
-  gitTimers.set(
-    a.aid,
-    setTimeout(() => {
-      gitTimers.delete(a.aid);
-      const only = [...(gitPending.get(a.aid) || [])];
-      gitPending.delete(a.aid);
-      const words = (c?.turns || []).filter((x) => x.role === "user").at(-1)?.content || "";
-      loadGit().then((m) => m.sync(gitCtx(a, c), String(words).slice(0, 2000), source, only));
-    }, 1500), // a run of typing is one commit
-  );
+  const send = () => {
+    clearTimeout(gitTimers.get(a.aid));
+    gitTimers.delete(a.aid);
+    gitFlushes.delete(a.aid);
+    const only = [...(gitPending.get(a.aid) || [])];
+    gitPending.delete(a.aid);
+    // the files as the page holds them now (what follows, a restore, never changes what this commit says)
+    const v = a.versions.at(-1);
+    const files = cc.filesOf(current(a));
+    return autoProject.queue(a.aid, () =>
+      loadGit()
+        .then((m) => m.sync(gitCtx(a, c, files), lastWords(c), source, only))
+        .then((got) => {
+          if (got?.state?.head && v) v.sha = got.state.head; // this version is that commit: « Annuler » restores it
+          return got;
+        }),
+    );
+  };
+  gitFlushes.set(a.aid, send);
+  gitTimers.set(a.aid, setTimeout(send, 1500)); // a run of typing is one commit
 }
 
-/** What canvas-git.js may do with an artifact: read its files, make a version from the repository's, open a project. */
-function gitCtx(a, c = conv) {
+/** The commit waiting for its timer, sent now. */
+function gitFlush(a) {
+  const send = gitFlushes.get(a.aid);
+  return send ? send() : null;
+}
+
+/** What canvas-git.js may do with an artifact: read its files, make a version from the repository's, open a project.
+ *  ``files``: the files to commit, fixed when the commit was decided (else the page's files when it is sent). */
+function gitCtx(a, c = conv, files = null) {
   const shown = () => !!panel && !panel.hidden && c === conv && view.aid === a.aid;
   return {
     a,
     doc: () => current(a),
-    files: () => cc.filesOf(current(a)),
+    files: () => files || cc.filesOf(current(a)),
     headers: () => handlers.headers(),
     save: () => handlers.save(c),
     render: () => shown() && render(),
@@ -773,6 +811,28 @@ export function restoreVersion(a, n) {
   const old = a?.versions?.find((x) => x.n === n);
   if (!old || old === a.versions.at(-1)) return null;
   a.changed = changedBlock(a.versions.at(-1).doc, old.doc);
+  if (a.kind === "code" && a.project?.id && old.sha) {
+    // a page in a project: its commit restored (« Restaure la version … », a new commit: the history keeps all),
+    // after the change waiting to be committed, so « Annuler » is a revert, never a lost edit
+    gitFlush(a);
+    gitQuiet = true;
+    try {
+      pushVersion(a, clone(old.doc), t("cv.doc.restored", { n }));
+    } finally {
+      gitQuiet = false;
+    }
+    const v = a.versions.at(-1);
+    const c = conv;
+    autoProject.queue(a.aid, () =>
+      loadGit()
+        .then((m) => m.restoreTo(gitCtx(a, c), old.sha))
+        .then((got) => {
+          if (got?.state?.head) v.sha = got.state.head;
+          handlers.save(c);
+        }),
+    );
+    return old;
+  }
   pushVersion(a, clone(old.doc), t("cv.doc.restored", { n }));
   return old;
 }
@@ -1027,7 +1087,7 @@ export function payload(c) {
     // its text (never the whole document, never an edit): « qu'as-tu mis sur la diapo 4 ? » is answered from it
     if (a.kind === "deck" || a.kind === "doc") ref.text = docText(v.doc).slice(0, REF_TEXT_CHARS);
     // a code project: its tools stay offered with the panel closed (codegit_tools)
-    if (a.kind === "code" && a.project?.id) ref.project = { id: a.project.id, head: a.project.head || null };
+    if (a.kind === "code" && a.project?.id) ref.project = projectRef(a);
     return { canvas: ref };
   }
   // words selected in the editor, then the sheet closed to type (a phone): the question is about the document in
@@ -1035,7 +1095,7 @@ export function payload(c) {
   const asked = !!tgt?.quote && tgt.aid === a.aid;
   const out = { aid: a.aid, version: v.n, doc: clone(v.doc), open: !!shown || asked };
   if (fresh) out.fresh = true;
-  if (a.kind === "code" && a.project?.id) out.project = { id: a.project.id, head: a.project.head || null };
+  if (a.kind === "code" && a.project?.id) out.project = projectRef(a);
   // the versions held here (number and label): « annule », « reviens à la v2 » name one, the server never had them
   out.versions = a.versions.slice(-30).map((x) => ({ n: x.n, label: x.label }));
   // the charts the conversation showed: « insère cette courbe dans le document » places the last one as it is
@@ -5880,6 +5940,7 @@ function codeView(a, doc) {
         label,
       ),
     ),
+    gitChip(a),
     view.tab === "preview" && WEB_PREVIEW.has(lang)
       ? deviceBar()
       : h("span", {
@@ -5906,6 +5967,34 @@ function codeView(a, doc) {
 }
 
 const WEB_PREVIEW = new Set(["html", "svg", "js", "css"]);
+
+/** The project behind a page, as the server reads it (codegit_tools.ref_in): ``auto`` when Bird made it by itself. */
+function projectRef(a) {
+  return { id: a.project.id, head: a.project.head || null, ...(a.project.auto ? { auto: true } : {}) };
+}
+
+/** The project, discreetly: its branch and last commit; a click opens the « Projet » tab. */
+function gitChip(a) {
+  const c = chipOf(a.project);
+  if (!c) return null;
+  return h(
+    "button",
+    {
+      type: "button",
+      class: "cv-gitchip",
+      "data-k": "git-chip",
+      title: c.subject ? `${c.text} · ${c.subject}` : c.text,
+      "aria-label": t("git.chip", { branch: c.branch, sha: c.sha, subject: c.subject || "-" }),
+      onclick: () => {
+        Object.assign(view, { tab: "project", userTab: true });
+        render();
+        panel?.querySelector("#cv-tab-project")?.focus();
+      },
+    },
+    icon("branch"),
+    h("span", { class: "cv-gitchip-text num", text: c.short }),
+  );
+}
 
 /** The « Projet » tab: its files, its history, its branches, import and publish (canvas-git.js). */
 function projectPane(a) {

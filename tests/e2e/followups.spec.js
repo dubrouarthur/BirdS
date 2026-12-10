@@ -165,9 +165,13 @@ async function send(page, text) {
       await page.click(narrow ? "#btn-new-top" : "#btn-new").catch(() => {});
       await page.waitForTimeout(150);
       await send(page, ask);
-      // the next steps come after « final » (a ghost row holds their place meanwhile)
+      // the next steps come after « final » (no ghost row holds their place: they fade in when they arrive)
       await page
-        .waitForFunction(() => !document.querySelector(".chips-ghost"), null, { timeout: 8000 })
+        .waitForFunction(
+          () => [...document.querySelectorAll(".turn-bird")].pop()?.querySelectorAll(".chips-row .mchip").length >= 2,
+          null,
+          { timeout: 8000 },
+        )
         .catch(() => {});
       const chips = await page.locator(".turn-bird").last().locator(".chips-row .mchip").allInnerTexts();
       if (chips.length < 2)

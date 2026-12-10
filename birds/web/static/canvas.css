@@ -1379,6 +1379,45 @@ ol.cv-list > li::before {
   font: 600 0.72rem var(--mono);
   color: var(--muted);
 }
+/* the page's project, discreetly (canvas-autogit.js): its branch and last commit; a click opens « Projet » */
+.cv-gitchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  min-inline-size: 0;
+  max-inline-size: 40%;
+  margin-inline-start: auto;
+  padding: 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: none;
+  color: var(--muted);
+  font: 600 0.72rem var(--mono);
+  cursor: pointer;
+}
+.cv-gitchip .icon {
+  flex: none;
+  inline-size: 14px;
+  block-size: 14px;
+}
+.cv-gitchip-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cv-gitchip:hover {
+  color: var(--ink);
+  border-color: var(--line-strong);
+}
+.cv-gitchip:focus-visible {
+  outline: 2px solid var(--link);
+  outline-offset: 2px;
+}
+.cv-gitchip + .cv-lang,
+.cv-gitchip + .cv-devices {
+  margin-inline-start: 6px;
+}
 .cv-pane {
   display: flex;
   flex-direction: column;

@@ -4121,9 +4121,12 @@ class HarnessBackend:
                     must=(str(request.resume.get("tool") or ""),) if request.resume is not None else (),
                     llm=self.llm, tok=self.tok, cache_salt=cfg.cache_salt)  # fmt: skip
             # ---- a code project open in the canvas: its tools (read, search, change = commit, run on the runner)
+            from birds.harness import router as _router
+
             from . import codegit_web
 
             project_tools = codegit_web.turn_tools(getattr(request, "canvas", None), getattr(request, "lang", "fr"), cfg,
+                                                   free_code=_router._free_code(cfg, self),
                                                    repo=getattr(request, "repo", None))  # fmt: skip
             canvas_files: list[str] = []
             if ephemeral:  # the open deliverable's files, readable by read_file (never in a user's own folder)

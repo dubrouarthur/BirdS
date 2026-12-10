@@ -283,6 +283,10 @@ EXTRA_TOOLS += CONSOLE_SCHEMAS
 from birds.knowledge_schemas import KNOWLEDGE_SCHEMAS  # noqa: E402
 
 EXTRA_TOOLS += KNOWLEDGE_SCHEMAS
+# --- the look at a site (birds/site_schemas.py, docs/LOOK_AT_SITE.md): offered when the router chooses it
+from birds.site_schemas import SITE_SCHEMAS  # noqa: E402
+
+EXTRA_TOOLS += SITE_SCHEMAS
 EXTRA_TOOL_NAMES = [t["function"]["name"] for t in EXTRA_TOOLS]
 PRODUCT_TOOLS = BIRD_TOOLS + EXTRA_TOOLS
 PRODUCT_TOOL_NAMES = [t["function"]["name"] for t in PRODUCT_TOOLS]
