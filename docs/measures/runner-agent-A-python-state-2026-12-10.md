@@ -44,4 +44,5 @@ perdu, durée médiane comparable) et supprime une classe d'échec connue. Livra
 (`BIRD_PY_STATE` / `py_state`), à allumer pour le 35B avec le lot B, qui mesure les deux interrupteurs ensemble.
 
 Banc des déclenchements : 36 396 / 36 397 sur la branche, 36 387 / 36 397 sur la base (aucune régression ; les
-différences sont dans `calc_values`, hors de ce lot).
+différences sont dans `calc_values`, hors de ce lot). Après fusion de `claude/hopeful-cray-drzc5i` : 38 565 / 38 565
+sur la base comme sur la branche.
