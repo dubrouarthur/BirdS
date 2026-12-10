@@ -8,6 +8,7 @@ import { composerInsert, fmtValue, renderChart2 } from "./charts2.js";
 import { workbookFile } from "./tablekit.js";
 
 const NS = "http://www.w3.org/2000/svg";
+const LEVEL_UNITS = new Set(["%", "‰", "°C", "°F", "K", "hPa", "mbar", "bar", "Pa", "km/h", "m/s", "mph", "kt", "dB"]);
 const ROW_H = 34;
 const OVERSCAN = 8;
 
@@ -26,7 +27,8 @@ const WORDS = {
     asked: "Votre question", outliers: "{n} valeurs extrêmes", outliers1: "1 valeur extrême", source: "Source : {name} — analyse calculée par Bird, sans modèle",
     edit: "Modifier le graphique", version: "Version {n}", tableOf: "Tableau complet ({n} lignes)",
     sourceAsked: "Source : {name} — analyse recalculée par Bird sur le fichier",
-    openWb: "Ouvrir dans le tableur",
+    openWb: "Ouvrir dans le tableur", method: "Méthode", askH: "Une précision avant de calculer",
+    askHint: "Choisissez : Bird lance le calcul aussitôt.",
   },
   en: {
     rows: "rows", cols: "columns", complete: "complete", read: "Read by Bird", suggestions: "One-click analyses",
@@ -42,7 +44,8 @@ const WORDS = {
     asked: "Your question", outliers: "{n} outliers", outliers1: "1 outlier", source: "Source: {name} — analysis computed by Bird, no model",
     edit: "Edit the chart", version: "Version {n}", tableOf: "Full table ({n} rows)",
     sourceAsked: "Source: {name} — analysis recomputed by Bird on the file",
-    openWb: "Open in the spreadsheet",
+    openWb: "Open in the spreadsheet", method: "Method", askH: "One detail before computing",
+    askHint: "Pick one: Bird runs the computation at once.",
   },
 }; // prettier-ignore
 const L = (lang) => WORDS[lang === "en" ? "en" : "fr"];
@@ -172,7 +175,8 @@ function columnStat(c, lang) {
   const w = L(lang);
   if (c.type === "number" && c.stats) {
     const st = c.stats;
-    const additive = c.unit !== "%" && !/prix|price|taux|rate/i.test(c.name);
+    // a level (°C, hPa, km/h, %) is averaged, never added up: « Moyenne 1 023 hPa », not « Σ 24 546 hPa »
+    const additive = !LEVEL_UNITS.has(c.unit) && !/prix|price|taux|rate/i.test(c.name);
     return additive
       ? `${w.sum} ${fmtValue(st.sum, c.unit, lang, true)}`
       : `${w.mean} ${fmtValue(st.mean, c.unit, lang, true)}`;
@@ -563,30 +567,38 @@ function interactiveTable(card, lang) {
 
 // ------------------------------------------------------------------ results of an analysis (chart + small table)
 
-function resultTable(res, lang) {
+// the results that are a table first (the top of each group, a budget beside its actual, the unusual rows): shown in
+// full under their chart, a few more rows than a ranking
+const TABLE_KINDS = new Set(["grouped", "versus", "outliers"]);
+
+export function resultTable(res, lang) {
   const w = L(lang);
   const cols = res.columns || [];
+  const cap = TABLE_KINDS.has(res.kind) ? 12 : 8;
   const units = cols.map((c, j) =>
     j === 0
       ? ""
       : /\(%\)|%$/.test(c) || (res.kind === "compare" && j === 3)
         ? "%"
-        : res.kind === "scatter"
+        : res.kind === "scatter" || (res.ranked && j === cols.length - 1)
           ? ""
           : res.unit || "",
   );
+  // a column of labels (« Produit » of a top by region) is text, aligned as text
+  const isNum = cols.map((_, j) => j > 0 && (res.rows || []).some((r) => num(r[j])));
   return h(
     "div",
     { class: "dk-result-wrap" },
     h("table", { class: "dk-result" },
-      h("thead", null, h("tr", null, cols.map((c, j) => h("th", { scope: "col", class: j ? "num" : "", text: c })))),
-      h("tbody", null, (res.rows || []).slice(0, 8).map((r) => h("tr", null, r.map((v, j) => (j === 0
+      h("caption", { class: "sr-only", text: res.title || w.result }),
+      h("thead", null, h("tr", null, cols.map((c, j) => h("th", { scope: "col", class: isNum[j] ? "num" : "", text: c })))),
+      h("tbody", null, (res.rows || []).slice(0, cap).map((r) => h("tr", null, r.map((v, j) => (j === 0
         ? h("th", { scope: "row", text: String(v ?? "") })
-        : h("td", { class: "num", text: num(v) ? fmtValue(v, units[j], lang) : String(v ?? "—") }))))))), // prettier-ignore
-    (res.rows || []).length > 8 || res.more
+        : h("td", { class: isNum[j] ? "num" : "", text: num(v) ? fmtValue(v, units[j], lang) : String(v ?? "—") }))))))), // prettier-ignore
+    (res.rows || []).length > cap || res.more
       ? h("p", {
           class: "dk-more",
-          text: fill(w.more, { n: res.rows.length - 8 + (res.more || 0) }),
+          text: fill(w.more, { n: res.rows.length - cap + (res.more || 0) }),
         })
       : null,
   );
@@ -610,20 +622,48 @@ function askNext(text) {
   if (window.dispatchEvent(ev)) composerInsert(text, { replace: true }); // nobody sent it: the composer gets it
 }
 
+/** « Méthode »: the formula, the filters and the rows used, written by the harness with the result (never by the
+ * model): « Moyenne de « Marge » par « Magasin ». Filtres : Mois : T1. 36 lignes utilisées sur 144 ». */
+export function methodLine(res, lang) {
+  const text = res && typeof res.method === "string" ? res.method.trim() : "";
+  if (!text) return null;
+  return h("p", { class: "dk-method" },
+    h("strong", { class: "dk-method-h", text: L(lang).method }), h("span", { text })); // prettier-ignore
+}
+
+/** Bird asks instead of guessing (two columns fit the word, the column named is not in the file): the question and
+ * its choices, computed by the harness from the file's own headers; a click sends the precise request. */
+export function askBlock(ask, lang) {
+  const w = L(lang);
+  const options = Array.isArray(ask?.options) ? ask.options.filter((o) => o && o.label).slice(0, 6) : [];
+  if (!ask || !ask.question) return null;
+  return h("section", { class: "dk-section dk-ask", role: "group", "aria-label": w.askH },
+    h("h4", { class: "dk-h", text: w.askH }),
+    h("p", { class: "dk-ask-q", text: ask.question }),
+    options.length ? h("div", { class: "dk-next-list" }, options.map((o) =>
+      h("button", { type: "button", class: "dk-next-chip", onclick: () => askNext(o.ask || o.label) },
+        h("span", { text: o.label }), icon("send")))) : null,
+    options.length ? h("p", { class: "dk-ask-hint", text: w.askHint }) : null); // prettier-ignore
+}
+
 function analysisView(item, card, lang) {
   const chart = item.chart && renderChart2(item.chart, { lang, onDrill: (label) =>
     composerInsert(`${lang === "en" ? "Detail" : "Détaille"} « ${label} » (${item.label}, ${card.name}) : `, { replace: true }) }); // prettier-ignore
+  const res = item.result;
   return h(
     "div",
     { class: "dk-analysis" },
     chart,
-    item.id === "answer" ? nextSteps(item, lang) : null,
     // the figures once: a chart carries them in its « Données du graphique » (copy, export); the small table is for
-    // a result with no chart (audit 4: the same 24 values twice, one open table under the chart)
-    !chart &&
-      item.result &&
-      item.result.kind !== "scalar" &&
-      resultTable(item.result, lang),
+    // a result with no chart (audit 4: the same 24 values twice, one open table under the chart), and for the
+    // results that are a table first (budget / actual with its gap, the unusual rows)
+    res &&
+      res.kind !== "scalar" &&
+      (!chart || TABLE_KINDS.has(res.kind)) &&
+      (res.rows || []).length > 0 &&
+      resultTable(res, lang),
+    methodLine(res, lang),
+    item.id === "answer" ? nextSteps(item, lang) : null,
   );
 }
 
@@ -729,12 +769,14 @@ export function renderDataCard(card) {
     chips); // prettier-ignore
   const el = h("article", { class: "card widget dk-card", "data-card": card.id, lang },
     h("div", { class: "dk-top" }, head, colFold),
+    askBlock(card.ask, lang),
     items.length ? section(w.suggestions, bar, stage) : null,
     section(w.table, interactiveTable(card, lang)),
     h("p", { class: "dk-source" }, icon("shield"), fill(w.source, { name: card.name }))); // prettier-ignore
 
   // first one open at once, so the card never looks empty (also before the next frame, for tests and print)
-  if (items.length) select(items[0], bar.querySelector(".dk-chip"));
+  // (not when Bird asks which column is meant: no result of another analysis under the question)
+  if (items.length && !card.ask) select(items[0], bar.querySelector(".dk-chip"));
   return el;
 }
 

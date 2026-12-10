@@ -12,9 +12,21 @@ every operation is from a fixed list, so a question can be turned into one witho
 ``measures`` (2 to 12 numeric columns of the same unit, no group) gives one row per column: the hours of a logbook
 split into night, IFR, pilot in command… side by side.
 
-``window`` adds a moving average over that many periods, ``change`` the percent change from the previous period
-(both on a time series without pivot). The model writes such a query as structured output (``planner.py``); the
-harness checks it here and computes it: no code from the model is ever run.
+``window`` adds a moving average over that many periods, ``change`` the percent change from the previous period,
+``cumulative`` the running total (all three on a time series without pivot). More (``query_more.py``):
+
+    {"op": "aggregate", "measure": "CA", "agg": "sum", "by": "Produit", "per": "Région", "top": 2}   top 2 per region
+    {"op": "aggregate", "measure": "CA", "agg": "sum", "by": "Client", "rank": true}                rank, ties shared
+    {"op": "aggregate", "agg": "count", "share": true, "filters": [{"col": "Temps", "op": "lt", "value": 100}]}
+    {"op": "aggregate", "measure": "Montant", "agg": "sum", "by": "Service", "against": "Budget annuel"}
+    {"op": "compare", "measure": "CA", "time": "Date", "spans": ["2024-T1", "2025-T1"]}
+    {"op": "outliers", "measure": "Salaire"}        Tukey's rule, the rows listed
+    {"op": "rows", "measure": "Salaire", "sort": "desc", "top": 5}      the 5 rows with the highest value
+
+Filters also read a quarter, a month, a half-year (``{"col": "Date", "op": "quarter", "value": 2}``) and « the last
+n months » of the file (``"op": "last", "value": 3``). The model writes such a query as structured output
+(``planner.py``); the harness checks it here and computes it: no code from the model is ever run. Every result says
+how it was computed (``method``) and on how many rows (``n`` kept by the filters, ``n_used`` with a value).
 """
 
 from __future__ import annotations
@@ -28,9 +40,11 @@ from birds.harness.analysis.cells import fmt_period, plain
 from birds.harness.analysis.profile import Column, Frame, _period_key, _r, best_grain
 
 AGGS = ("sum", "mean", "median", "count", "min", "max", "distinct")
-OPS = ("aggregate", "compare", "corr", "describe")
-FILTER_OPS = ("eq", "ne", "gt", "ge", "lt", "le", "in", "contains", "year", "between")
-PERIODS = ("day", "week", "month", "quarter", "year")
+OPS = ("aggregate", "compare", "corr", "describe", "outliers", "rows")
+FILTER_OPS = ("eq", "ne", "gt", "ge", "lt", "le", "in", "contains", "year", "between", "quarter", "month", "half",
+              "last")  # fmt: skip
+PERIODS = ("day", "week", "month", "quarter", "half", "year", "weekday")
+LAST_UNITS = ("day", "week", "month", "year")
 MAX_GROUPS = 60
 MAX_TOP = 50
 MAX_WINDOW = 24
@@ -38,8 +52,12 @@ _AGG_FR = {"sum": "Total", "mean": "Moyenne", "median": "Médiane", "count": "No
            "max": "Maximum", "distinct": "Nombre distinct"}  # fmt: skip
 _AGG_EN = {"sum": "Total", "mean": "Average", "median": "Median", "count": "Count", "min": "Minimum",
            "max": "Maximum", "distinct": "Distinct count"}  # fmt: skip
-_PERIOD_FR = {"day": "jour", "week": "semaine", "month": "mois", "quarter": "trimestre", "year": "année"}
-_PERIOD_EN = {"day": "day", "week": "week", "month": "month", "quarter": "quarter", "year": "year"}
+_PERIOD_FR = {"day": "jour", "week": "semaine", "month": "mois", "quarter": "trimestre", "year": "année",
+              "half": "semestre", "weekday": "jour de la semaine"}  # fmt: skip
+_PERIOD_EN = {"day": "day", "week": "week", "month": "month", "quarter": "quarter", "year": "year",
+              "half": "half-year", "weekday": "weekday"}  # fmt: skip
+WEEKDAYS = {"fr": ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"],
+            "en": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]}  # fmt: skip
 
 
 _TOTAL_WORD = __import__("re").compile(r"\b(?:total|totale|totaux|cumul|sum)\b")
@@ -70,9 +88,18 @@ def _match(v, op: str, target) -> bool:
         return False
     if op == "year":
         return isinstance(v, dt.datetime) and v.year == int(target)
+    if op in ("quarter", "month", "half"):
+        if not isinstance(v, dt.datetime):
+            return False
+        return {"quarter": (v.month - 1) // 3 + 1, "month": v.month, "half": 1 if v.month <= 6 else 2}[op] == target
+    if op == "last":  # the cut-off date was worked out from the column's latest date (``_rows_kept``)
+        return isinstance(v, dt.datetime) and v >= target
     if op == "between":
         lo, hi = target
         return _cmp(v, lo) >= 0 and _cmp(v, hi) <= 0
+    if isinstance(v, bool):  # « Cadre = Oui »: a yes / no column, compared as yes / no
+        want = _truth(target)
+        return want is not None and op in ("eq", "ne") and (v == want) == (op == "eq")
     if op in ("eq", "ne", "in", "contains") and not isinstance(v, float | dt.datetime):
         sv = plain(v)
         if op == "contains":
@@ -97,13 +124,123 @@ def _cmp(v, target) -> int:
     return (v > target) - (v < target)
 
 
+def _truth(target) -> bool | None:
+    if isinstance(target, bool):
+        return target
+    t = plain(target)
+    return True if t in ("oui", "yes", "vrai", "true", "1", "o", "y") else \
+        False if t in ("non", "no", "faux", "false", "0", "n") else None  # fmt: skip
+
+
+_SPAN_WORD = {"quarter": r"(?:t|q)\s*([1-4])", "half": r"(?:s|h)\s*([12])"}
+
+
+def _filter(f: Frame, flt) -> dict:
+    """One filter checked and written the one way the engine reads it. Raises QueryError (never another error: a
+    model may send « between » with three values, « month: mars », « gt: "5 000 €" »)."""
+    import re
+
+    from birds.harness.analysis.cells import MONTHS
+
+    if not isinstance(flt, dict) or flt.get("op") not in FILTER_OPS:
+        raise QueryError("a filter needs {col, op, value} with op in " + ", ".join(FILTER_OPS))
+    c = _col(f, flt.get("col"))
+    op, value = flt["op"], flt.get("value")
+    out = {"col": c.name, "op": op, "value": value}
+    if op in ("year", "quarter", "month", "half", "last"):
+        if c.type != "date":
+            raise QueryError(f"filter '{op}' needs a date column, '{c.name}' is {c.type}")
+        if op == "month" and isinstance(value, str) and plain(value).rstrip(".") in MONTHS:
+            value = MONTHS[plain(value).rstrip(".")]
+        if op in _SPAN_WORD and isinstance(value, str):
+            m = re.fullmatch(_SPAN_WORD[op], plain(value))
+            value = m.group(1) if m else value
+        try:
+            n = int(value)
+        except (TypeError, ValueError):
+            raise QueryError(f"filter '{op}' needs a whole number") from None
+        lo, hi = {"year": (1900, 2100), "quarter": (1, 4), "month": (1, 12), "half": (1, 2), "last": (1, 120)}[op]
+        if not lo <= n <= hi or isinstance(value, float) and not value.is_integer():
+            raise QueryError(f"filter '{op}' needs a number between {lo} and {hi}")
+        out["value"] = n
+        if op == "last":
+            unit = flt.get("unit") or "month"
+            if unit not in LAST_UNITS:
+                raise QueryError("last counts in " + ", ".join(LAST_UNITS))
+            out["unit"] = unit
+    elif op == "between":
+        if not isinstance(value, list | tuple) or len(value) != 2 or any(isinstance(x, list | dict) for x in value):
+            raise QueryError("between needs two values: [from, to]")
+        out["value"] = [_bound(c, x) for x in value]
+    elif op == "in":
+        if not isinstance(value, list | tuple) or not value:
+            raise QueryError("in needs a list of values")
+        out["value"] = [x for x in value if not isinstance(x, list | dict)][:12]
+    elif isinstance(value, list | dict) or value is None:
+        raise QueryError(f"filter '{op}' needs one value")
+    elif op in ("gt", "ge", "lt", "le") or (c.type in ("number", "date") and op in ("eq", "ne")):
+        out["value"] = _bound(c, value)
+    elif c.type == "bool" and op in ("eq", "ne"):
+        if _truth(value) is None:
+            raise QueryError(f"'{c.name}' is a yes / no column")
+        out["value"] = _truth(value)
+    return out
+
+
+def _bound(c: Column, x):
+    """A comparison value the column can be compared with: a number for a number, a date (ISO, a year) for a date."""
+    from birds.harness.analysis.cells import as_float, parse_date
+
+    if c.type == "number":
+        v = x if isinstance(x, int | float) and not isinstance(x, bool) else as_float(x, c.decimal)
+        if v is None:
+            raise QueryError(f"'{c.name}' is a number: '{x}' is not")
+        return float(v) if not float(v).is_integer() else int(v)
+    if c.type == "date":
+        if isinstance(x, int | float) and not isinstance(x, bool) and 1900 <= x <= 2100:
+            return f"{int(x)}-01-01"
+        try:
+            d = dt.datetime.fromisoformat(str(x)[:10])
+        except ValueError:
+            try:
+                d, _ = parse_date(x)
+            except ValueError:
+                raise QueryError(f"'{c.name}' is a date: '{x}' is not") from None
+        return d.strftime("%Y-%m-%d")
+    return x
+
+
+def _last_start(c: Column, n: int, unit: str) -> dt.datetime | None:
+    """The first day of « the last n months » of a date column: whole calendar periods ending with its latest date
+    (never today's date: a file exported in March still has « its last 3 months »)."""
+    dates = [v for v in c.values if v is not None]
+    if not dates:
+        return None
+    end = max(dates)
+    if unit == "day":
+        return dt.datetime(end.year, end.month, end.day) - dt.timedelta(days=n - 1)
+    if unit == "week":
+        return dt.datetime(end.year, end.month, end.day) - dt.timedelta(days=end.weekday() + 7 * (n - 1))
+    if unit == "year":
+        return dt.datetime(end.year - n + 1, 1, 1)
+    months = end.year * 12 + end.month - 1 - (n - 1)
+    return dt.datetime(months // 12, months % 12 + 1, 1)
+
+
 def _rows_kept(f: Frame, filters) -> list[int]:
     keep = list(range(f.n))
-    for flt in filters or []:
-        if not isinstance(flt, dict) or flt.get("op") not in FILTER_OPS:
-            raise QueryError("a filter needs {col, op, value} with op in " + ", ".join(FILTER_OPS))
-        c = _col(f, flt.get("col"))
-        keep = [i for i in keep if _match(c.values[i], flt["op"], flt.get("value"))]
+    for raw in filters or []:
+        flt = _filter(f, raw)
+        c = f.col(flt["col"])
+        target = flt["value"]
+        if flt["op"] == "last":
+            target = _last_start(c, flt["value"], flt.get("unit") or "month")
+            if target is None:
+                return []
+        try:
+            keep = [i for i in keep if _match(c.values[i], flt["op"], target)]
+        except (TypeError, ValueError) as e:
+            raise QueryError(f"filter on '{c.name}' cannot be compared ({e})") from None
     return keep
 
 
@@ -145,6 +282,8 @@ def _ordinal(f: Frame, by: str | None) -> bool:
 def _label_of(v, c: Column, grain: str, lang: str) -> tuple[object, str]:
     """(sort key, label) of one group."""
     if isinstance(v, dt.datetime):
+        if grain == "weekday":
+            return v.weekday(), WEEKDAYS["en" if lang == "en" else "fr"][v.weekday()]
         k = _period_key(v, grain)
         return k, fmt_period(k, grain, lang)
     if isinstance(v, bool):
@@ -197,17 +336,22 @@ def normalize(f: Frame, q: dict) -> dict:
         raise QueryError(f"op must be one of {', '.join(OPS)}")
     out: dict = {"op": op}
     if q.get("filters"):
-        _rows_kept(f, q["filters"])  # validates
-        out["filters"] = [dict(x) for x in q["filters"]]
+        if not isinstance(q["filters"], list):
+            raise QueryError("filters is a list of {col, op, value}")
+        out["filters"] = [_filter(f, x) for x in q["filters"]]
     if op == "corr":
         out["x"] = _col(f, q.get("x"), ("number",)).name
         out["y"] = _col(f, q.get("y"), ("number",)).name
         if out["x"] == out["y"]:
             raise QueryError("a correlation needs two different columns")
         return out
-    if op == "describe":
+    if op in ("describe", "outliers"):
         out["measure"] = _col(f, q.get("measure"), ("number",)).name
         return out
+    if op == "rows":
+        from birds.harness.analysis import query_more
+
+        return query_more.normalize_rows(f, q, out)
     agg = q.get("agg", "sum")
     if agg not in AGGS:
         raise QueryError(f"agg must be one of {', '.join(AGGS)}")
@@ -232,8 +376,19 @@ def normalize(f: Frame, q: dict) -> dict:
     elif agg not in ("count", "distinct"):
         raise QueryError(f"'{agg}' needs a numeric measure column")
     out["agg"] = agg
+    q = dict(q)
+    if q.get("by") and op == "aggregate" and _col(f, q["by"]).type == "date" and not q.get("time") and \
+            not q.get("per"):  # fmt: skip
+        # a date given as the group (« par Date »): the time series of that column, at a readable grain, never one
+        # bar per day sorted by value
+        q["time"], q["by"] = q["by"], None
+        if q.get("sort") in ("desc", "asc") and not q.get("top"):
+            q["sort"] = None
     if q.get("by"):
         out["by"] = _col(f, q["by"]).name
+    if q.get("time") and not q.get("period") and op == "aggregate":
+        t = _col(f, q["time"], ("date",))
+        q["period"] = best_grain([v for v in t.values if v is not None], t.grain)
     if q.get("period") or op == "compare":
         t = _col(f, q.get("time") or next((c.name for c in f.columns if c.type == "date"), None), ("date",))
         out["time"] = t.name
@@ -244,15 +399,24 @@ def normalize(f: Frame, q: dict) -> dict:
         out["period"] = period or (best_grain(dates, t.grain) if op != "compare" else "month")
     if q.get("pivot"):
         out["pivot"] = _col(f, q["pivot"], ("category", "bool", "date")).name
-    if op == "compare":
+    if op == "compare" and q.get("spans"):
+        from birds.harness.analysis import query_more
+
+        out["spans"] = query_more.normalize_spans(f.col(out["time"]), q["spans"])
+        out.pop("period", None)
+    elif op == "compare":
         years = q.get("years") or []
         t = f.col(out["time"])
         have = sorted({v.year for v in t.values if v is not None})
         if not years:
             years = have[-2:]
-        if len(years) != 2 or any(int(y) not in have for y in years):
+        try:
+            years = [int(y) for y in years]
+        except (TypeError, ValueError):
+            raise QueryError("years are two whole numbers") from None
+        if len(years) != 2 or any(y not in have for y in years):
             raise QueryError(f"compare needs two years present in the data ({', '.join(map(str, have))})")
-        out["years"] = [int(y) for y in years]
+        out["years"] = years
     sort = q.get("sort")
     if sort not in (None, "desc", "asc", "natural"):
         raise QueryError("sort must be desc, asc or natural")
@@ -267,11 +431,21 @@ def normalize(f: Frame, q: dict) -> dict:
         out["top"] = top
     if q.get("share"):
         out["share"] = True
-    for key in ("window", "change"):
+    if op == "aggregate":
+        from birds.harness.analysis import query_more
+
+        query_more.normalize_more(f, q, out)
+    for key in ("window", "change", "cumulative"):
         if q.get(key) in (None, False, 0):
             continue
-        if not out.get("period") or out.get("pivot") or out.get("by") or op != "aggregate":
+        if not out.get("period") or out.get("pivot") or out.get("by") or op != "aggregate" or \
+                out["period"] == "weekday":  # fmt: skip
             raise QueryError(f"{key} needs a time series: op aggregate with time and period, no by, no pivot")
+        if key == "cumulative":
+            if out["agg"] not in ("sum", "count"):
+                raise QueryError("cumulative adds up a sum or a count")
+            out["cumulative"] = True
+            continue
         if key == "change":
             out["change"] = True
             continue
@@ -286,17 +460,40 @@ def normalize(f: Frame, q: dict) -> dict:
 
 
 def run_query(f: Frame, q: dict, lang: str = "fr") -> dict:
-    """Run a query. The result is JSON-safe: {title, kind, columns, rows, unit, scalar?, n, query, facts}."""
+    """Run a query. The result is JSON-safe: {title, kind, columns, rows, unit, scalar?, n, query, facts}, with how
+    it was computed: ``method`` (the formula in words, the filters, the rows counted), ``n`` (rows kept by the
+    filters), ``n_used`` (those with a value in every column the computation reads), ``n_total`` (rows of the table)."""
+    from birds.harness.analysis import query_more
+
     q = normalize(f, q)
     keep = _rows_kept(f, q.get("filters"))
+    res = _run(f, q, keep, lang)
+    return query_more.with_method(f, q, keep, res, lang)
+
+
+def _run(f: Frame, q: dict, keep: list[int], lang: str) -> dict:
+    from birds.harness.analysis import query_more
+
     if q["op"] == "corr":
         return _corr(f, q, keep, lang)
     if q["op"] == "describe":
         return _describe(f, q, keep, lang)
+    if q["op"] == "outliers":
+        return query_more.outliers(f, q, keep, lang)
+    if q["op"] == "rows":
+        return query_more.top_rows(f, q, keep, lang)
+    if q["op"] == "compare" and q.get("spans"):
+        return query_more.compare_spans(f, q, keep, lang)
     if q["op"] == "compare":
         return _compare(f, q, keep, lang)
     if q.get("measures"):
         return _measures(f, q, keep, lang)
+    if q.get("per"):
+        return query_more.top_per_group(f, q, keep, lang)
+    if q.get("against"):
+        return query_more.against(f, q, keep, lang)
+    if q.get("share") and not q.get("by") and not q.get("period"):
+        return query_more.scalar_share(f, q, keep, lang)
     measure = f.col(q["measure"]) if q.get("measure") else None
     unit = measure.unit if measure and q["agg"] not in ("count", "distinct") else ""
     vals = (lambda i: measure.values[i]) if measure else (lambda i: 1.0)
@@ -355,14 +552,18 @@ def run_query(f: Frame, q: dict, lang: str = "fr") -> dict:
         for k in labels:
             xs = [x for x in groups[k] if x is not None or q["agg"] == "count"]
             rows.append((k, [labels[k], _r(_agg(xs, q["agg"]))]))
-        if q["sort"] == "natural" or grain:
+        ranked_periods = bool(grain and q.get("top") and q["sort"] in ("desc", "asc"))
+        if q["sort"] == "natural" or grain and not ranked_periods:
             rows.sort(key=lambda kr: kr[0])
         else:
             rows.sort(key=lambda kr: (kr[1][1] is None, -(kr[1][1] or 0) if q["sort"] == "desc" else (kr[1][1] or 0)))
         rows = [r for _, r in rows]
         columns = [kc.name if not grain else periods[grain].capitalize(), value_name]
     folded = 0
+    tied = 0
     if q.get("top"):
+        if pivot is None and len(rows) > q["top"] and rows[q["top"] - 1][1] is not None:
+            tied = sum(r[1] == rows[q["top"] - 1][1] for r in rows[q["top"] :])  # as many again at the last place
         rows = rows[: q["top"]]
     elif len(rows) > MAX_GROUPS and not grain:
         folded = len(rows) - (MAX_GROUPS - 1)
@@ -372,17 +573,25 @@ def run_query(f: Frame, q: dict, lang: str = "fr") -> dict:
             rows.append([("Autres" if lang != "en" else "Other"), _r(math.fsum(r[1] or 0 for r in rest))])
     elif len(rows) > 400:
         rows, folded = rows[-400:], len(rows) - 400
-    kind = "time" if grain else "ranking" if q.get("top") or q["sort"] in ("desc", "asc") else "category"
+    ranked_periods = bool(grain and pivot is None and q.get("top") and q["sort"] in ("desc", "asc"))
+    kind = "time" if grain and grain != "weekday" and not ranked_periods else \
+        "ranking" if q.get("top") or q["sort"] in ("desc", "asc") else "category"  # fmt: skip
     out = {"title": title, "kind": kind, "columns": columns, "rows": rows, "unit": unit, "n": len(keep),
            "query": q, "folded": folded}  # fmt: skip
+    if tied:
+        out["tied"] = tied
     if q.get("share") and pivot is None:
         total = math.fsum(r[1] or 0 for r in rows)
         if total > 0:
             out["columns"] = [*columns, "Part (%)" if lang != "en" else "Share (%)"]
             out["rows"] = [[*r, _r(100 * (r[1] or 0) / total, 1)] for r in rows]
             out["kind"] = "share"
-    if pivot is None and grain and (q.get("window") or q.get("change")):
+    if pivot is None and kind == "time" and (q.get("window") or q.get("change") or q.get("cumulative")):
         _time_extras(out, q, lang)
+    if pivot is None and q.get("rank") and not grain:
+        from birds.harness.analysis import query_more
+
+        query_more.add_rank(out, q, lang)
     if pivot is None and rows:
         total = math.fsum(r[1] or 0 for r in rows if isinstance(r[1], int | float))
         if q["agg"] in ("sum", "count"):
@@ -391,7 +600,7 @@ def run_query(f: Frame, q: dict, lang: str = "fr") -> dict:
         worst = min((r for r in rows if r[1] is not None), key=lambda r: r[1], default=None)
         out["facts"] = [f"{title}: {len(rows)} groups", f"highest: {best[0]} = {best[1]}" if best else "",
                         f"lowest: {worst[0]} = {worst[1]}" if worst else ""]  # fmt: skip
-        if grain and len(rows) >= 2 and rows[0][1] not in (None, 0) and rows[-1][1] is not None:
+        if kind == "time" and len(rows) >= 2 and rows[0][1] not in (None, 0) and rows[-1][1] is not None:
             change = _r(100 * (rows[-1][1] - rows[0][1]) / abs(rows[0][1]), 1)
             out["change_pct"] = change
             out["facts"].append(f"change from {rows[0][0]} to {rows[-1][0]}: {change} %")
@@ -419,6 +628,12 @@ def _time_extras(out: dict, q: dict, lang: str) -> None:
             prev = vals[i - 1] if i else None
             r.append(_r(100 * (vals[i] - prev) / abs(prev), 1) if prev not in (None, 0) and vals[i] is not None
                      else None)  # fmt: skip
+    if q.get("cumulative"):
+        cols.append("Cumul" if lang != "en" else "Running total")
+        run = 0.0
+        for i, r in enumerate(rows):
+            run = math.fsum((run, vals[i] or 0))
+            r.append(_r(run))
     out["columns"] = cols
     out["kind"] = "time"
 
@@ -550,9 +765,10 @@ def result_numbers(res: dict) -> list[float]:
         out.extend(float(v) for v in r[1:] if isinstance(v, int | float) and not isinstance(v, bool))
         if isinstance(r[0], int | float):
             out.append(float(r[0]))
-    for k in ("scalar", "total", "change_pct", "r", "n"):
+    for k in ("scalar", "total", "change_pct", "r", "n", "n_used", "n_total", "tied"):
         if isinstance(res.get(k), int | float):
             out.append(float(res[k]))
+    out.extend(float(v) for v in (res.get("figures") or {}).values() if isinstance(v, int | float))
     out.extend(float(v) for v in res.get("totals") or [] if isinstance(v, int | float))
     out.extend(float(v) for v in (res.get("stats") or {}).values() if isinstance(v, int | float))
     for b in res.get("breakdowns") or []:  # « 177 h 05 », then by aircraft, by year, by kind (hooks.breakdowns)

@@ -53,6 +53,12 @@ NOTES = {
     "clean": {"fr": "\n\n[Bird a vérifié « {name} » : aucune erreur de formule ni incohérence trouvée. Dis-le en une "
                     "phrase.]",
               "en": "\n\n[Bird checked '{name}': no formula error or inconsistency found. Say so in one sentence.]"},
+    "calc": {"fr": "\n\n[Bird a calculé sur « {name} », plage {range} : {label} = {value} ({numbers} nombres sur "
+                   "{cells} cellules). Donne ce résultat en une phrase, avec ce chiffre exactement ; n'en calcule et "
+                   "n'en invente aucun autre.]",
+             "en": "\n\n[Bird computed on '{name}', range {range}: {label} = {value} ({numbers} numbers out of {cells} "
+                   "cells). Give this result in one sentence, with this exact figure; do not compute or invent any "
+                   "other.]"},
     "explain": {"fr": "\n\n[Bird a lu la formule de {lines}\nExplique en 2 à 4 phrases ce que calcule cette formule, "
                       "pas à pas, avec ces valeurs uniquement.]",
                 "en": "\n\n[Bird read the formula of {lines}\nExplain in 2 to 4 sentences what this formula "
@@ -86,6 +92,10 @@ TEXT = {
     "clean": {"fr": "J'ai vérifié **{name}** : aucune erreur de formule ni incohérence trouvée.",
               "en": "I checked **{name}**: no formula error or inconsistency found."},
     "explain": {"fr": "Voici ce que contient {ref} :", "en": "Here is what {ref} holds:"},
+    "calc": {"fr": "{label} de {range} : **{value}** ({numbers} nombres sur {cells} cellules), calculé par Bird sur "
+                   "**{name}**.",
+             "en": "{label} of {range}: **{value}** ({numbers} numbers out of {cells} cells), computed by Bird on "
+                   "**{name}**."},
     "query": {"fr": "Calculé par Bird sur **{name}** ({source}) : {title}.",
               "en": "Computed by Bird on **{name}** ({source}): {title}."},
     "refused": {"fr": "Je n'ai pas pu appliquer cette modification à **{name}** : {why}.",
@@ -178,10 +188,14 @@ def prepare(workspace: Path, names: list[str], words: str, lang: str = "fr", *, 
     try:
         st, replay_err = load(path, name, _patches_for(patches, name), lang)
         findings = A.run(st.book, st.map, lang)
-        scope = planner.scope_of(st, _selection_for(selection, name)) if selection else None
+        picked = _selection_for(selection, name) if selection else None
+        if picked and picked.get("soft") and not planner.points_at_selection(words):
+            picked = None  # selected in the sheet, not what the request is about
+        scope = planner.scope_of(st, picked) if picked else None
+        more = planner.scope_more(st, picked) if scope is not None else []
         planned = planner.decide(llm if mode != "rules" else None, tok, st, words or "", findings, lang=lang, mode=mode,
                                  structured=structured, budget=budget or planner.BUDGET_S,
-                                 cache_salt=cache_salt, frame=frame, history=history, selection=scope)  # fmt: skip
+                                 cache_salt=cache_salt, frame=frame, history=history, selection=scope, more=more)  # fmt: skip
     except WorkbookError:
         return None
     except Exception:  # noqa: BLE001 - the workbook must never lose the turn
@@ -189,14 +203,15 @@ def prepare(workspace: Path, names: list[str], words: str, lang: str = "fr", *, 
         return None
     plan = planned.plan
     meta = {"source": planned.source, **planned.meta, **({"replay_error": replay_err} if replay_err else {})}
-    if plan is None or plan["intent"] in ("none", "formula_help") or (plan["intent"] == "query" and not plan["query"]):
+    if plan is None or plan["intent"] in ("none", "formula_help") or (
+            plan["intent"] == "query" and not plan["query"] and not plan.get("calc")):  # fmt: skip
         # the data card (analysis.hooks) or the model alone: the analysis this same call chose, when a model chose
         if planned.source != "model":
             return Handoff(None, planned.source, {"workbook": planned.source, **planned.meta})
         obj = plan.get("analysis") if plan and plan["intent"] == "query" else {"analysis": None, "chart": "auto"}
         return Handoff(obj, "model", {"workbook": "model", **planned.meta})
     if scope is not None:
-        meta["selection"] = scope.text()
+        meta["selection"] = ", ".join(a.text() for a in [*more, scope])
     if not new and scope is None and plan["intent"] == "audit" and not re.search(r"fichier|classeur|tableau|excel|feuille|formule|workbook|"
                                                                r"file|sheet|spreadsheet", (words or "").lower()):  # fmt: skip
         return None
@@ -273,6 +288,25 @@ def _do(st, plan: dict, findings: list[dict], words: str, lang: str, meta: dict)
         allowed += _nums(" ".join(lines)) + _diff_numbers(res["diff"])
         return _prep(st, card, "edit", lang, {"lines": "\n".join(f"- {x}" for x in lines),
                                               "version": st.version}, allowed, plan, meta)  # fmt: skip
+    if intent == "query" and plan.get("calc"):
+        from birds.harness.analysis.cells import fmt_value
+        from birds.harness.workbook import calc as C
+
+        g = st.map.main_region()
+        res = C.run(st, plan["calc"]["fn"], plan["calc"]["range"], lang, g.sheet if g else st.book.sheets[0].name)
+        shown = fmt_value(res["value"], res["unit"], lang)
+        card["calc"] = {**res, "text": shown}
+        # the next steps stay on the same cells: two other figures, then what the audit proposes
+        others = [f for f in ("sum", "mean", "max", "min", "count") if f != res["fn"]
+                  and (res["numbers"] or f == "count")][:2]  # fmt: skip
+        en = lang == "en"
+        card["next"] = [{"label": f"{C.WORDS['en' if en else 'fr'][f]} {'of' if en else 'de'} {res['range']}",
+                         "ask": f"{C.WORDS['en' if en else 'fr'][f]} {'of' if en else 'de'} {res['range']}"}
+                        for f in others] + S.next_steps(st, [], findings, lang, asked=words)[:1]
+        allowed += [float(res["value"]), float(res["numbers"]), float(res["cells"]), float(res["filled"])]
+        allowed += _nums(res["range"] + " " + shown)
+        return _prep(st, card, "calc", lang, {"label": res["label"], "range": res["range"], "value": shown,
+                                              "numbers": res["numbers"], "cells": res["cells"]}, allowed, plan, meta)  # fmt: skip
     if intent == "audit":
         card["next"] = S.next_steps(st, [], findings, lang, asked=words)
         if plan.get("nofix"):

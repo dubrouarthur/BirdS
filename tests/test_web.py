@@ -978,7 +978,15 @@ def test_static_payload_budget():
     # the models' capabilities in the interface (10/12/2026, docs/MODELS.md: the selector's hints « Voit les images ·
     # Réflexion · Outils · Contexte », the Réflexion pill only for a model that reasons, an image refused clearly for
     # a model that does not read images, strings FR/EN; +4.7 kB): measured 4482167, ceiling 4483000
-    assert total < 4483000, f"static payload is {total} bytes"
+    # the workbook's selection sent from the message box and from the panel without a chip, every range of a
+    # Ctrl + click, and the « calcul » card of the chat and of the panel (10/12/2026: +11.1 kB in app.js, core.js,
+    # workbook*.js, sheet-assist.js and workbook.css): measured 4391954, ceiling 4396000
+    # its editing gestures (10/12/2026: paste from Excel, Ctrl+D / Ctrl+R and the fill handle, a column's edge
+    # dragged, rows and columns inserted / deleted from their menus, Ctrl+Y, strings FR/EN; +16.5 kB in workbook.js,
+    # workbook-core.js and workbook.css, loaded with a workbook), merged with the two above: measured 4504394,
+    # ceiling 4505000
+    # all three merged (10/12/2026): measured 4508926, ceiling 4510000
+    assert total < 4510000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

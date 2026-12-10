@@ -104,7 +104,8 @@ def register(app, guard_request, check_access, api_error) -> None:
         except QueryError as e:
             return {"ok": False, "error": str(e)}
         chart = chart_from_result(res, body.lang, "analysis", name)
-        chart["id"] = (
-            "q-" + hashlib.sha256(json.dumps(res["query"], sort_keys=True, default=str).encode()).hexdigest()[:10]
-        )
+        if chart is not None:  # a result that reads as a table only (the top N inside each group) has no chart
+            chart["id"] = (
+                "q-" + hashlib.sha256(json.dumps(res["query"], sort_keys=True, default=str).encode()).hexdigest()[:10]
+            )
         return {"ok": True, "result": slim_result(res, 200), "chart": chart, "text": explain(res, body.lang, name)}

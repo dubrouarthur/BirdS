@@ -327,7 +327,10 @@ def workbook_selection(attachments) -> dict:
     """{file name: {"sheet", "range"}}: the range selected in the workbook's Bird panel (workbook.js, sheet-assist.js),
     sent with the turn the panel asks. Shape-checked by the API (server.Attachment), validated against the workbook by
     the planner (``planner.scope_of``), which ignores an invalid one."""
-    return {sanitize_filename(a["name"]): {"sheet": a["selection"]["sheet"], "range": a["selection"]["range"]}
+    return {sanitize_filename(a["name"]): {"sheet": a["selection"]["sheet"], "range": a["selection"]["range"],
+                                           **({"soft": True} if a["selection"].get("soft") is True else {}),
+                                           **({"ranges": [r for r in a["selection"]["ranges"] if isinstance(r, str)][:10]}
+                                              if isinstance(a["selection"].get("ranges"), list) else {})}
             for a in attachments or [] if isinstance(a, dict) and isinstance(a.get("selection"), dict)
             and isinstance(a["selection"].get("sheet"), str) and isinstance(a["selection"].get("range"), str)}  # fmt: skip
 
@@ -1472,7 +1475,10 @@ class _DemoRun:
             "Le harnais a profilé le tableau et calculé le résultat : je n'ai qu'à l'expliquer.",
             "The harness profiled the table and computed the result: I only have to explain it.",
         )
-        if prep.result is not None:
+        if getattr(prep, "ask", None):
+            # Bird asks which column is meant rather than guessing: its own question, the choices in the card
+            text, charts = prep.ask["text"], []
+        elif prep.result is not None:
             # a key figure has no bar to click: the card below holds the one-click analyses instead
             text = explain(prep.result, self.lang, prep.name) + (t(
                 "\n\nLe calcul est fait par Bird sur le fichier, sans modèle ; la fiche et les analyses en un clic "

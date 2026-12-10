@@ -31,19 +31,30 @@ from dataclasses import dataclass, field
 from birds.harness.analysis.ask import plan_question
 from birds.harness.analysis.cells import plain
 from birds.harness.analysis.profile import Frame
-from birds.harness.analysis.query import AGGS, FILTER_OPS, MAX_TOP, MAX_WINDOW, OPS, PERIODS, QueryError, normalize
+from birds.harness.analysis.query import (
+    AGGS,
+    FILTER_OPS,
+    LAST_UNITS,
+    MAX_TOP,
+    MAX_WINDOW,
+    OPS,
+    PERIODS,
+    QueryError,
+    normalize,
+)
+from birds.harness.analysis.query_more import ONLY, against_columns
 
 log = logging.getLogger("bird.analysis")
 
 CHARTS = ("auto", "bar", "hbar", "line", "area", "scatter", "donut", "stacked", "combo", "heatmap")
-MAX_TOKENS = 140
+MAX_TOKENS = 170
 BUDGET_S = 4.0
 MAX_QUESTION_CHARS = 400
-MAX_FILTERS = 3
+MAX_FILTERS = 4
 STOP = ["<|im_end|>", "<|endoftext|>", "\n\n"]
 PREFIX = '{"analysis":'
 KEYS = frozenset({"op", "measure", "agg", "by", "time", "period", "pivot", "filters", "sort", "top", "share", "window",
-                  "change", "years", "x", "y"})
+                  "change", "years", "x", "y", "cumulative", "per", "rank", "against", "only", "spans"})
 MEMO_RE = re.compile(r"\[(?:Analyse de|Analysis of) « [^»\n]{0,120} » — (\{.*?\})\]")
 
 _HEAD = {
@@ -56,6 +67,11 @@ _HEAD = {
         "year|between, value}], sort desc|asc|natural, top N, share = parts en %, window = moyenne mobile sur N "
         "périodes, change = évolution en % d'une période à l'autre), op compare (deux années : time, years "
         "[a, b], by facultatif), op corr (x, y : deux nombres), op describe (measure : distribution).\n"
+        "Aussi : period half|weekday ; filtres quarter, month, half, last (N derniers mois) ; cumulative = cumul ; "
+        "per + top = les N premiers DANS chaque groupe ; rank = rang ; share avec filters sans by = la part "
+        "gardée ; against = colonne d'une autre feuille (réalisé / budget), only over|under ; compare + spans "
+        '["2024-T1","2025-T1"] (ou "S1", "2025-03") ; op outliers (valeurs aberrantes) ; op rows (les lignes '
+        "elles-mêmes, top N).\n"
         "Noms de colonnes recopiés tels quels. null si la demande ne demande aucun calcul (résumer, traduire, "
         "corriger, écrire un mail, expliquer le fichier). chart : courbe ou aire pour le temps, hbar pour un "
         "classement, donut pour des parts (≤ 6), stacked ou heatmap pour un croisement, scatter pour deux mesures, "
@@ -71,6 +87,11 @@ _HEAD = {
         "contains|year|between, value}], sort desc|asc|natural, top N, share = shares in %, window = moving average "
         "over N periods, change = percent change from one period to the next), op compare (two years: time, years "
         "[a, b], optional by), op corr (x, y: two numbers), op describe (measure: distribution).\n"
+        "Also: period half|weekday; filters quarter, month, half, last (the last N months); cumulative = running "
+        "total; per + top = the top N WITHIN each group; rank; share with filters and no by = the part kept; "
+        "against = a column of another sheet (actual / budget), only over|under; compare + spans "
+        '["2024-T1","2025-T1"] (or "S1", "2025-03"); op outliers (unusual values); op rows (the rows themselves, '
+        "top N).\n"
         "Column names copied exactly. null when the message asks for no computation (summarise, translate, proofread, "
         "write an email, explain the file). chart: line or area for time, hbar for a ranking, donut for shares "
         "(≤ 6), stacked or heatmap for a cross-tab, scatter for two measures, combo for a value and its change. "
@@ -102,6 +123,15 @@ EXAMPLES: tuple[tuple[str, str, dict], ...] = (  # (previous spec or "", message
     ("", "variation de la quantité en % d'une semaine à l'autre",
      {"analysis": {"op": "aggregate", "measure": "Quantité", "agg": "sum", "time": "Date", "period": "week",
                    "change": True}, "chart": "combo"}),
+    ("", "les 2 meilleurs produits de chaque région",
+     {"analysis": {"op": "aggregate", "measure": "Montant (€)", "agg": "sum", "by": "Produit", "per": "Région",
+                   "top": 2}, "chart": "auto"}),
+    ("", "compare le montant du 1er trimestre 2025 à celui du 1er trimestre 2024",
+     {"analysis": {"op": "compare", "measure": "Montant (€)", "agg": "sum", "time": "Date",
+                   "spans": ["2024-T1", "2025-T1"]}, "chart": "bar"}),
+    ("", "quelle part du montant vient du Sud ?",
+     {"analysis": {"op": "aggregate", "measure": "Montant (€)", "agg": "sum", "share": True,
+                   "filters": [{"col": "Région", "op": "eq", "value": "Sud"}]}, "chart": "auto"}),
     ("", "résume ce fichier en trois lignes", {"analysis": None, "chart": "auto"}),
     ('{"analysis":{"op":"aggregate","measure":"Montant (€)","agg":"sum","by":"Région","sort":"desc"},"chart":"bar"}',
      "plutôt en camembert", {"analysis": {"op": "aggregate", "measure": "Montant (€)", "agg": "sum", "by": "Région",
@@ -199,6 +229,7 @@ def schema(f: Frame) -> dict:
     nums = [c.name for c in f.columns if c.type == "number"] or every
     cats = [c.name for c in f.columns if c.type in ("category", "bool", "id", "text")] or every
     dates = [c.name for c in f.columns if c.type == "date"] or every
+    beside = against_columns(f)  # the numeric columns of the other sheets that share a key with this table
     enum = lambda xs: {"type": "string", "enum": list(dict.fromkeys(xs))}  # noqa: E731
     value = {"anyOf": [{"type": "string", "maxLength": 80}, {"type": "number"},
                        {"type": "array", "items": {"anyOf": [{"type": "string", "maxLength": 80}, {"type": "number"}]},
@@ -215,7 +246,7 @@ def schema(f: Frame) -> dict:
             "pivot": enum(cats + dates),
             "filters": {"type": "array", "maxItems": MAX_FILTERS, "items": {
                 "type": "object", "properties": {"col": enum(every), "op": {"type": "string", "enum": list(FILTER_OPS)},
-                                                  "value": value},
+                                                  "value": value, "unit": {"type": "string", "enum": list(LAST_UNITS)}},
                 "required": ["col", "op", "value"], "additionalProperties": False}},
             "sort": {"type": "string", "enum": ["desc", "asc", "natural"]},
             "top": {"type": "integer", "minimum": 1, "maximum": MAX_TOP},
@@ -226,6 +257,11 @@ def schema(f: Frame) -> dict:
                       "maxItems": 2},
             "x": enum(nums),
             "y": enum(nums),
+            "cumulative": {"type": "boolean"},
+            "per": enum(cats),
+            "rank": {"type": "boolean"},
+            "spans": {"type": "array", "items": {"type": "string", "maxLength": 12}, "minItems": 2, "maxItems": 2},
+            **({"against": enum(beside), "only": {"type": "string", "enum": list(ONLY)}} if beside else {}),
         },
         "required": ["op"],
         "additionalProperties": False,
@@ -264,14 +300,44 @@ def check(f: Frame, obj) -> tuple[dict | None, str]:
     except QueryError as e:
         # call repair: a moving average or a period change asked of a query that is not a time series (a small
         # model adds « window » to a ranking): dropped, the rest of its spec is kept
-        extras = [k for k in ("window", "change") if k in q]
-        if extras and ("window" in str(e) or "change" in str(e)):
+        extras = [k for k in ("window", "change", "cumulative", "per", "rank", "against", "only") if k in q]
+        if extras and any(k in str(e) for k in extras):
             try:
                 kept = normalize(f, {k: v for k, v in q.items() if k not in extras})
             except QueryError:
                 return None, f"invalid: {e}"
             return {"query": kept, "chart": chart, "why": "model", "repaired": extras}, ""
         return None, f"invalid: {e}"
+
+
+def keep_written(f: Frame, plan: dict | None, base: dict | None) -> dict | None:
+    """Guard on the model's plan: what the message wrote in so many words is never dropped silently.
+
+    - a period read literally by the rules (« des 3 derniers mois », « du deuxième trimestre », « en 2025 ») that
+      the model's aggregate has no filter for on that date column is put back, noted in ``plan["kept"]``;
+    - ``only`` (over / under) is the model's addition only when the rules saw none in the same budget comparison:
+      « écart entre le budget et le réalisé » shows every line, never the half the model guessed.
+    The plan stays the model's (measure, grouping, operation); an edit that no longer validates is not applied."""
+    if not plan or not base or plan.get("why") != "model":
+        return plan
+    q, b = plan["query"], base.get("query") or {}
+    if q.get("op") != "aggregate" or q.get("measure") != b.get("measure"):
+        return plan
+    edited, kept = dict(q), []
+    dated = {c.name for c in f.columns if c.type == "date"}
+    spans = [x for x in b.get("filters") or [] if x.get("col") in dated]
+    if spans and not any(x.get("col") in dated for x in q.get("filters") or []):
+        edited["filters"] = [*(q.get("filters") or []), *spans][:MAX_FILTERS]
+        kept.append("period")
+    if q.get("only") and b.get("against") == q.get("against") and not b.get("only"):
+        edited.pop("only")
+        kept.append("only")
+    if not kept:
+        return plan
+    try:
+        return {**plan, "query": normalize(f, edited), "kept": kept}
+    except QueryError:
+        return plan
 
 
 # ---------------------------------------------------------------- the rules (hints, fallback, no model)
@@ -451,6 +517,9 @@ def decide(llm, tok, f: Frame, question: str, *, history=None, lang: str = "fr",
         return Planned(base, "fallback", meta)
     if plan and plan.get("repaired"):
         meta["repaired"] = plan.pop("repaired")
+    plan = keep_written(f, plan, base)
+    if plan and plan.get("kept"):
+        meta["kept"] = plan.pop("kept")
     meta["model"] = {"analysis": plan["query"] if plan else None, "chart": plan.get("chart") if plan else None}
     # an explicit null is the model's decision (« Quelle est la population de Canberra ? » with a table in the
     # conversation): the rules never overrule it; they only stand in when the call itself failed (above)

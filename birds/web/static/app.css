@@ -11437,6 +11437,43 @@ span.wx-tile {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
+/* « Méthode »: the formula, the filters and the rows used, under the result; the question Bird asks instead of
+   guessing a column. Tokens only. */
+.dk-method {
+  margin: 0;
+  padding: 8px 12px;
+  border-inline-start: 3px solid var(--line-strong);
+  border-radius: 4px;
+  background: var(--surface-2, var(--surface));
+  color: var(--ink-2);
+  font-size: 0.82rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.dk-method-h {
+  margin-inline-end: 6px;
+  color: var(--ink);
+  font-weight: 600;
+}
+.dk-method-h::after {
+  content: " ·";
+  color: var(--muted);
+  font-weight: 400;
+}
+.dk-ask {
+  gap: 8px;
+}
+.dk-ask-q {
+  margin: 0;
+  color: var(--ink);
+  font-size: 0.95rem;
+  line-height: 1.5;
+}
+.dk-ask-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.78rem;
+}
 .dk-version {
   margin-inline-start: 8px;
   color: var(--muted);

@@ -28,6 +28,8 @@ import {
   t,
   toast,
   uid,
+  A1_RANGE,
+  selectionOf,
 } from "./core.js";
 import * as qa from "./quick-actions.js"; // the one catalogue: starters, « / », « + Outils », welcome
 import * as am from "./answer-menu.js"; // « Mes demandes », quotes, branches (docs/UX.md § Menu des réponses)
@@ -3513,9 +3515,9 @@ async function runTurn(turn, extra = {}) {
         // the workbook's patch log (workbook.js): the server replays it, the file stays the original
         ...(wb?.patches?.length ? { patches: wb.patches } : {}),
         // a turn asked from this workbook's Bird panel (sheet-assist.js): its selection, the default range
-        ...(lastUser?.scope?.name === name && lastUser.scope.range
-          ? { selection: { sheet: lastUser.scope.sheet, range: lastUser.scope.range } }
-          : {}),
+        // …or typed in the message box while the sheet is open beside the chat (lastUser.sel): what is selected
+        // there goes with the turn too, every range of a Ctrl + click selection
+        ...selectionOf(lastUser, name),
       })).concat(inProject.attachments),
       ...inProject.payload, // « Projets »: the project's name, instructions and files' names (quoted, never rules)
       ...cvPayload,
@@ -3756,6 +3758,17 @@ function unsendForQuota(conv, turn, content, images, docs) {
 }
 
 let sendWaits = null; // the message waiting for the conversation's modules: the last one asked
+/** What is selected in the sheet open beside the chat (workbook.js answers the event), for a message typed in the
+ * message box: {name, sheet, range, ranges?} or null. Only for a file of this conversation. */
+function openSheetSelection(conv, panel = null) {
+  const d = panel ? { any: true } : {}; // from the workbook's own panel: full screen too, for that file only
+  document.dispatchEvent(new CustomEvent("bird:selection-request", { detail: d }));
+  const sc = d.scope;
+  if (!sc || !(conv.attachments || []).some((a) => a.name === sc.name && !a.lost)) return null;
+  if (panel && sc.name !== panel.name) return null;
+  return Object.keys(selectionOf({ sel: sc }, sc.name)).length ? sc : null;
+}
+
 function send(text, opts = {}) {
   // the conversation's modules are not here yet (a message typed in the first seconds): it goes once they are. One
   // message only, the last asked; one typed in the message box goes as the box then reads (the person may have
@@ -3816,6 +3829,8 @@ function send(text, opts = {}) {
   if (opts.agent) turn.agent = opts.agent; // « Envoyer en mode simple »
   // the files and quotes waiting in the message box go with the next message typed there, never with a panel's question
   const newDocs = scope ? [] : conv.attachments.filter((a) => !a.sent && !a.lost);
+  // no chip (the message box, or the panel on « Tout le classeur »): what is selected in the open sheet goes along
+  const sheetSel = scope?.range ? null : openSheetSelection(conv, scope);
   const quotes = scope ? [] : (conv.quotes || []).slice(); // « Citer un passage »: shown apart, sent delimited (withQuotes)
   if (!scope) conv.quotes = [];
   conv.turns.push(
@@ -3825,6 +3840,7 @@ function send(text, opts = {}) {
       content,
       ...(quotes.length ? { quotes } : {}),
       ...(scope ? { scope } : {}),
+      ...(sheetSel ? { sel: sheetSel } : {}),
       attachments: newDocs.map(({ name, size, encoding, content: c }) => ({
         name,
         size: size || (c ? c.length : 0),
@@ -5478,7 +5494,9 @@ async function init() {
     if (busyImages()) return void (d.status = "busy");
     if ((state.conv.attachments || []).some((a) => a.lost)) return void (d.status = "lost");
     if (activeMode() === "server" && quotaStop()) return void (d.status = "quota");
-    const scope = { kind: "workbook", name: sc.name, sheet: sc.sheet, ...(sc.range ? { range: sc.range } : {}) };
+    const ranges = sc.range && Array.isArray(sc.ranges) ? sc.ranges.filter((r) => typeof r === "string" && A1_RANGE.test(r)).slice(0, 10) : [];
+    const scope = { kind: "workbook", name: sc.name, sheet: sc.sheet, ...(sc.range ? { range: sc.range } : {}),
+      ...(ranges.length > 1 ? { ranges } : {}) }; // prettier-ignore
     const before = state.conv.turns.length;
     send(text, { scope });
     d.status = state.conv.turns.length > before ? "sent" : !T ? "queued" : "refused";
