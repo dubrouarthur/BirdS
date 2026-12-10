@@ -4299,7 +4299,8 @@ class HarnessBackend:
                     return estimate_tokens(tin, tout, cached=cached, wh_per_1k_in=o["wh_per_1k_in"] or 0.0,
                                            wh_per_1k_out=o["wh_per_1k_out"] or 0.0, in_range=o["wh_per_1k_in_range"],
                                            out_range=o["wh_per_1k_out_range"], cached_share=o["cached_input_share"],
-                                           serving_overhead=o["serving_overhead"],
+                                           serving_overhead=o["serving_overhead"], model=o["energy_model"],
+                                           gpu_s_per_1k=(o["gpu_s_per_1k_out"], o["gpu_s_per_1k_in"]),
                                            exact=bool(report.get("tokens_exact", True)))  # fmt: skip
                 return None
 

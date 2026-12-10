@@ -14,7 +14,7 @@ DEFAULT_ENDPOINT_HOSTS = ("endpoints.huggingface.cloud",)  # i.e. *.endpoints.hu
 # Energy per answer, default method "tokens": Wh = input/1000 x WH_PER_1K_IN + output/1000 x WH_PER_1K_OUT.
 # Bird S 4B (dense, bf16) served by vLLM on one NVIDIA L4 (72 W TDP, 300 GB/s). The values are central estimates at
 # the FULL serving boundary (GPU x SERVING_OVERHEAD), the boundary of the 0.24 Wh reference below.
-# Derivation (GPU only first, then x 1.72):
+# Derivation (GPU only first, then x 1.64):
 # - output tokens (decode, memory-bound): each step reads the ~8 GB of weights once for the whole batch. Alone on the
 #   card ~25 tok/s at 60-72 W = 2.4-2.9 J/token (the upper bound); at concurrency 8-16 ~250-400 tok/s at ~70 W =
 #   0.18-0.28 J/token; at concurrency 64 ~0.076 J/token. Central: 0.2 J/token. Cross-checks: Llama 3.1 8B under
@@ -23,27 +23,30 @@ DEFAULT_ENDPOINT_HOSTS = ("endpoints.huggingface.cloud",)  # i.e. *.endpoints.hu
 #   L4/A10 throughput under vLLM: https://www.truefoundry.com/blog/vllm-benchmark
 # - input tokens (prefill, compute-bound): 8 GFLOP/token at ~50 TFLOPS effective = ~6 000 tok/s at 72 W =
 #   0.012 J/token (ML.ENERGY measured 0.017 J per input token for 8B, so ~0.0085 J for 4B).
-# - serving boundary: Google measured the whole service (host CPU/DRAM, idle capacity, PUE 1.09) at 0.24 / 0.14 =
-#   1.72 x the active accelerators (https://arxiv.org/html/2508.15734v1).
-# - central: 0.2 J x 1.72 / 3.6 = 0.096 Wh per 1 000 output tokens; 0.012 J x 1.72 / 3.6 = 0.0057 per 1 000 input.
+# - serving boundary, the same as Bird 35B's (ENERGY_35B below): x HOST_FACTOR 1.43 for the host CPU/DRAM (Google:
+#   (0.14 + 0.06) / 0.14 Wh, https://arxiv.org/html/2508.15734v1) x PUE 1.15 = 1.64. Until 10/12/2026 it was 1.72,
+#   Google's whole 0.24 / 0.14, which also charged the idle machines of Google's fleet (0.02 Wh) and its PUE 1.09:
+#   the idle share is not this turn's compute ("on surestime tout", owner 10/12/2026), so it went (-4.5 %).
+# - central: 0.2 J x 1.64 / 3.6 = 0.091 Wh per 1 000 output tokens; 0.012 J x 1.64 / 3.6 = 0.0055 per 1 000 input.
 #   Independent top-down check, full boundary: Llama 3.1 8B ~0.17 Wh per 1k output and ~0.018 per 1k input
 #   (https://arxiv.org/html/2505.09598v5, Table 4), halved for 4B: 0.09 and 0.009.
-#   The central value ASSUMES 8-16 concurrent requests on the card; nothing measures it (vLLM's /metrics
-#   num_requests_running would). A quiet dedicated endpoint serving one request at a time sits near the high bound.
-# - range, same x 1.72 boundary as the central value: low = a well-batched L4 (0.076 J x 1.72 / 3.6 = 0.036 Wh per
+#   The central value ASSUMES 8-16 concurrent requests on the card; it is not measured on the 4B (its endpoint sleeps
+#   and was not woken for this). Bird 35B's endpoint, measured 10/12/2026, ran ~2 requests per step on average: if
+#   the 4B sees the same, its true value is ABOVE this central one (inside the range), not below.
+# - range, same x 1.64 boundary as the central value: low = a well-batched L4 (0.076 J x 1.64 / 3.6 = 0.035 Wh per
 #   1 000 output tokens); high = one request alone on the card at TDP (72 W x 40 s per 1 000 tokens = 0.8 Wh GPU,
-#   x 1.72 = 1.38). Input: 0.0085 J x 1.72 / 3.6 = 0.004 (low), 0.03 J x 1.72 / 3.6 = 0.0143 (high, long context).
+#   x 1.64 = 1.31). Input: 0.0085 J x 1.64 / 3.6 = 0.0039 (low), 0.03 J x 1.64 / 3.6 = 0.0137 (high, long context).
 # Prompt tokens served from vLLM's prefix cache (cached_tokens) skip prefill, so they count CACHED_INPUT_SHARE of an
 # input token: 0, their KV is reused, and attending to them during decode is already in the per-output-token figure
 # (measured with long contexts).
 # The former default, rated power x HTTP stream time, counted network, queueing and the whole card for one request:
 # up to 5-15 x high under batching; about 1.5 x when the card serves one request (it draws less than its TDP and
 # time to first token is ~0.6 s of ~10 s). It stays available only on request: BIRD_ENERGY_METHOD=power_time.
-WH_PER_1K_OUT = 0.10
-WH_PER_1K_IN = 0.006
-WH_PER_1K_OUT_RANGE = (0.036, 1.38)
-WH_PER_1K_IN_RANGE = (0.004, 0.0143)
-SERVING_OVERHEAD = 1.72  # already inside WH_PER_1K_*: the GPU-only share is these values / 1.72
+WH_PER_1K_OUT = 0.091
+WH_PER_1K_IN = 0.0055
+WH_PER_1K_OUT_RANGE = (0.035, 1.31)
+WH_PER_1K_IN_RANGE = (0.0039, 0.0137)
+SERVING_OVERHEAD = 1.64  # already inside WH_PER_1K_*: HOST_FACTOR 1.43 x PUE 1.15; GPU only = values / 1.64
 CACHED_INPUT_SHARE = 0.0
 ENERGY_SOURCES = (
     {"label": "ML.ENERGY Benchmark (2025)", "url": "https://arxiv.org/html/2505.06371v2"},
@@ -51,6 +54,44 @@ ENERGY_SOURCES = (
     {"label": "Google, AI inference at scale (2025)", "url": "https://arxiv.org/html/2508.15734v1"},
     {"label": "How Hungry is AI? (2025)", "url": "https://arxiv.org/html/2505.09598v5"},
 )
+# Bird 35B, MEASURED server-side on its vLLM endpoint (one NVIDIA H200 SXM 141 GB, 700 W TDP), 10/12/2026:
+# docs/measures/energy-35b-2026-12-10.md (method, raw /metrics deltas, sources). Wh = GPU power x GPU-busy time per
+# token x host factor x PUE, network, queue, tool time, idle time and wake-ups excluded.
+# - GPU time per output token (decode): step time / requests in the step. Measured alone 4.37 ms (b = 1); at the
+#   endpoint's observed mean concurrency (b ~ 2: generation_tokens / engine steps) 2.8 ms; well batched (b ~ 20) 0.64.
+# - GPU time per uncached input token (prefill): 24 us measured (20 us at 16k tokens, 90 us for a 1k prompt alone).
+# - GPU power: decode draws far below TDP on an H200 (137-300 W measured, Gated DeltaNet / GQA / MLA, batch <= 32:
+#   https://arxiv.org/abs/2605.11999): 220 W central, 300 W for the bounds. Prefill draws 75-100 % of TDP
+#   (https://arxiv.org/abs/2604.10852): 525 W central (75 %: at 20-24 us per token, ~6 GFLOP each, the card runs
+#   at ~30 % of its bf16 peak), 700 W for the high bound.
+# - host CPU/DRAM: x 1.43 = (0.14 + 0.06) / 0.14 Wh, Google's active accelerator + host share of its 0.24 Wh
+#   (https://arxiv.org/abs/2508.15734); idle machines are NOT attributed. PUE separate: 1.15 (AWS 2024 global),
+#   range 1.09 (Google fleet) - 1.25 (public-cloud average, IDC, as quoted by AWS).
+# - result: out 2.8 ms x 220 W x 1.43 x 1.15 / 3.6 = 0.28 Wh per 1 000; in 24 us x 525 W x 1.64 / 3.6 = 0.0058.
+#   Bounds: out 0.64 ms x 300 W x 1.43 x 1.09 (0.083) to 4.37 ms x 300 W x 1.43 x 1.25 (0.65); in 20 us x 525 W x
+#   1.56 (0.0045) to 90 us x 700 W x 1.79 (0.031).
+HOST_FACTOR = 1.43  # (active accelerators + active host CPU/DRAM) / active accelerators, Google 2025
+PUE_CENTRAL, PUE_RANGE = 1.15, (1.09, 1.25)
+ENERGY_35B = {
+    "wh_per_1k_out": 0.28,
+    "wh_per_1k_in": 0.0058,
+    "wh_per_1k_out_range": (0.083, 0.65),
+    "wh_per_1k_in_range": (0.0045, 0.031),
+    "gpu_s_per_1k_out": 2.8,  # GPU-busy seconds per 1 000 output tokens at the observed concurrency (measured)
+    "gpu_s_per_1k_in": 0.024,  # per 1 000 uncached input tokens (measured prefill time)
+    "serving_overhead": round(HOST_FACTOR * PUE_CENTRAL, 2),  # 1.64, already inside the values above
+    "host_factor": HOST_FACTOR,
+    "pue": PUE_CENTRAL,
+    "gpu": "NVIDIA H200, 700 W max",
+    "measured": "2026-12-10",  # the GPU time per token: vLLM's own clocks, network excluded
+    "sources": (
+        {"label": "NVIDIA H200 (TDP 700 W)", "url": "https://www.nvidia.com/en-us/data-center/h200/"},
+        {"label": "Power capping in LLM decode, H200 (2026)", "url": "https://arxiv.org/abs/2605.11999"},
+        {"label": "Google, AI inference at scale (2025)", "url": "https://arxiv.org/abs/2508.15734"},
+        {"label": "AWS, data-centre PUE (2024)", "url": "https://aws.amazon.com/sustainability/data-centers/"},
+        {"label": "The xPU-athalon, prefill power (2026)", "url": "https://arxiv.org/abs/2604.10852"},
+    ),
+}
 ENERGY_METHODS = ("tokens", "power_time", "off")
 # Power x time, opt-in only (BIRD_ENERGY_METHOD=power_time): rated board power of the NVIDIA L4 of the Inference
 # Endpoint, 72 W TDP: https://www.nvidia.com/en-us/data-center/l4/ (specifications table).
@@ -331,6 +372,7 @@ class Settings:
             "wh_per_1k_in_range": tuple(round(v * in_k, 6) for v in WH_PER_1K_IN_RANGE),
             "cached_input_share": CACHED_INPUT_SHARE,
             "serving_overhead": SERVING_OVERHEAD,
+            "energy_model": "bird-s-4b",  # the default model's figures (birds/harness/models.py)
         }
 
     @property

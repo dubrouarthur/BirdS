@@ -101,6 +101,11 @@ class Config:
     wh_per_1k_in_range: tuple | None = None
     cached_input_share: float = 0.0  # prefix-cached prompt tokens skip prefill
     serving_overhead: float | None = None  # already inside wh_per_1k_*: whole service / GPU alone
+    energy_model: str | None = None  # whose figures wh_per_1k_* are (birds/harness/models.py key), in the basis
+    # GPU-busy seconds per 1 000 output / input tokens measured on the model's server (network excluded), or None:
+    # the turn's share of the card's time, shown instead of the HTTP stream's time (which counts the network)
+    gpu_s_per_1k_out: float | None = None
+    gpu_s_per_1k_in: float | None = None
     # power x time estimate for a remote GPU we cannot read (None: off). Reported as "estimated", upper bound.
     gpu_watts: float | None = None
     gpu_label: str | None = None  # e.g. "NVIDIA L4, 72 W TDP"

@@ -926,8 +926,26 @@ function methodTable() {
       h("td", null, url ? link(url, source, "") : source),
       h("td", { text: licence ? t(`footprint.licence.${licence}`) : "" }),
     );
+  // each hosted model with its own figures (a Bird 35B turn is never priced with Bird S 4B's): one pair of rows each
+  const models = (Array.isArray(state.health?.models) ? state.health.models : []).filter(
+    (m) => m.energy?.status === "estimated" && Number(m.energy.wh_per_1k_out) > 0,
+  );
+  const page = sitePage(state.health?.site_url, state.prefs.lang, "footprint");
+  const modelRows = (m) => {
+    const e = m.energy;
+    const src = t(e.measured ? "footprint.method.tokens.measured" : "footprint.method.tokens.source", {
+      date: F.fmtDay(e.measured, L),
+    });
+    const url = page ? `${page}#methode` : (e.sources || [])[0]?.url;
+    return [
+      row(`${m.label} · ${t("footprint.method.tokens.out")}`, wh(e.wh_per_1k_out), src, url, "cite"),
+      row(`${m.label} · ${t("footprint.method.tokens.in")}`, wh(e.wh_per_1k_in), src, url, "cite"),
+    ];
+  };
   const rows = [
-    tok &&
+    ...(models.length > 1 ? models.flatMap(modelRows) : []),
+    models.length < 2 &&
+      tok &&
       row(
         t("footprint.method.tokens.out"),
         wh(tok.wh_per_1k_out),
@@ -935,7 +953,8 @@ function methodTable() {
         methodUrl(),
         "cite",
       ),
-    tok &&
+    models.length < 2 &&
+      tok &&
       row(
         t("footprint.method.tokens.in"),
         wh(tok.wh_per_1k_in),

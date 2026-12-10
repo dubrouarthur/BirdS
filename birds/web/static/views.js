@@ -29,6 +29,7 @@ import {
   modelState,
 } from "./core.js";
 import { mountFootprintPage, recordFootprint } from "./footprint.js";
+import { fmtDay } from "./footprint-data.js"; // « 10/12/2026 » / « 10 Dec 2026 »: a measurement's date
 import { footprintNote, localOffered, localPanel } from "./local.js";
 import { localPending as localWantedShown } from "./local-data.js";
 import { betaCard, betaClosed } from "./beta.js"; // Bird local in closed beta: « Demander l'accès »
@@ -714,12 +715,31 @@ function modelsPanel() {
           ? t("fp.models.figure", { out: fmtSig(e.wh_per_1k_out), in: fmtSig(e.wh_per_1k_in) })
           : t("fp.models.pending"),
       }),
+      known &&
+        Array.isArray(e.wh_per_1k_out_range) &&
+        h("span", {
+          class: "fp-model-range",
+          text: t("fp.models.range", {
+            lo: fmtSig(e.wh_per_1k_out_range[0]),
+            hi: fmtSig(e.wh_per_1k_out_range[1]),
+          }),
+        }),
+      known &&
+        e.measured &&
+        h("span", {
+          class: "fp-model-measured",
+          text: t("fp.models.measured", {
+            date: fmtDay(e.measured, state.prefs.lang),
+            gpu: String(e.gpu || ""),
+            k: fmtSig(e.serving_overhead || 1),
+          }),
+        }),
       known && Array.isArray(e.sources) && e.sources.length
         ? h(
             "span",
             { class: "fp-model-sources" },
             `${t("why.energy.sources")} `,
-            e.sources.slice(0, 4).map((x, i) => [
+            e.sources.slice(0, 5).map((x, i) => [
               i ? ", " : "",
               h("a", { href: String(x.url || ""), target: "_blank", rel: "noopener noreferrer", text: String(x.label || "") }),
             ]),

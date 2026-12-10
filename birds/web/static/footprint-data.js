@@ -152,8 +152,12 @@ export const grams = (wh, gPerKwh) =>
   ((Number(wh) || 0) / 1000) * (Number(gPerKwh) || 0);
 export const water = (wh) => (Number(wh) || 0) * WATER.ml_per_wh;
 
-/** Time the graphics card worked on the answer: generation streams when reported, else the answer's time. */
+/** Time the graphics card worked on the answer: its share of the card's busy time when the model's GPU time per token
+ * was measured on its server (network, waiting and tools excluded), else the generation streams (network included),
+ * else the answer's time. */
 export function gpuSeconds(u) {
+  const share = Number(u?.energy_basis?.gpu_seconds);
+  if (share > 0) return share;
   const busy = Number(u?.busy_seconds);
   if (busy > 0) return busy;
   return Math.max(0, Number(u?.generation_seconds) || Number(u?.seconds) || 0);
@@ -361,3 +365,12 @@ export function fmtAmount(e, lang) {
 
 /** « 1 for N answers »: N rounded to 2 significant digits, so a count never looks more precise than its inputs. */
 export const fmtPerUnit = (e, lang) => int(Number(e.answersPerUnit.toPrecision(2)), lang);
+
+/** « 2026-12-10 » → « 10/12/2026 » (fr) or « 10 Dec 2026 » (en, never the ambiguous 12/10); anything else as is. */
+export function fmtDay(iso, L = "fr") {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ""));
+  if (!m) return String(iso || "");
+  if (L !== "en") return `${m[3]}/${m[2]}/${m[1]}`;
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  return `${Number(m[3])} ${months[Number(m[2]) - 1] || m[2]} ${m[1]}`;
+}

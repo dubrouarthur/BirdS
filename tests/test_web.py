@@ -993,7 +993,9 @@ def test_static_payload_budget():
     # and « Contexte résumé » under the last answer of a long conversation (context-note.js, context-note-data.js,
     # personal.css, turns.js: +7 kB raw, 10/12/2026): measured 4515990, ceiling 4517000
     # merged with the compaction badge (10/12/2026, +7 kB): ceiling 4526000
-    assert total < 4526000, f"static payload is {total} bytes"
+    # and Bird 35B's measured energy (per-model rows, measurement line, its sources per turn: +4 kB raw,
+    # 10/12/2026): measured 4526424, ceiling 4530000
+    assert total < 4530000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
@@ -1519,9 +1521,9 @@ def test_harness_default_energy_is_the_token_estimate_with_its_range():
         usage = one(chat(client, "hello"), "usage")
     tin, tout = usage["prompt_tokens"], usage["completion_tokens"]
     assert usage["energy_kind"] == "estimated" and usage["energy_method"] == "tokens"
-    assert usage["energy_wh"] == pytest.approx(tin / 1000 * 0.006 + tout / 1000 * 0.1, abs=1e-6)
+    assert usage["energy_wh"] == pytest.approx(tin / 1000 * 0.0055 + tout / 1000 * 0.091, abs=1e-6)
     basis = usage["energy_basis"]
-    assert basis["low_wh"] < usage["energy_wh"] < basis["high_wh"] and basis["serving_overhead"] == 1.72
+    assert basis["low_wh"] < usage["energy_wh"] < basis["high_wh"] and basis["serving_overhead"] == 1.64
     assert "tokens" in usage["energy_source"] and "upper bound" not in usage["energy_source"]
 
 

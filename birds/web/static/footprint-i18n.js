@@ -149,6 +149,8 @@ export const FOOTPRINT_STRINGS = {
     "footprint.method.eq.phone": "Charge de smartphone",
     "footprint.method.tokens.source":
       "Mesures publiées d'un serveur de modèle, ramenées à Bird S (méthode)",
+    "footprint.method.tokens.measured":
+      "Temps de calcul mesuré sur son serveur le {date} (réseau exclu) × puissance publiée de la carte graphique (méthode)",
     "footprint.all.title": "Tous les chiffres de la période",
     "footprint.reset": "Remettre l'empreinte de cet appareil à zéro",
     "footprint.reset.confirm": "Effacer l'empreinte cumulée sur cet appareil ?",
@@ -299,6 +301,8 @@ export const FOOTPRINT_STRINGS = {
     "footprint.method.eq.phone": "Smartphone charge",
     "footprint.method.tokens.source":
       "Published measurements of a model server, scaled to Bird S (method)",
+    "footprint.method.tokens.measured":
+      "Compute time measured on its server on {date} (network excluded) × the graphics card's published power (method)",
     "footprint.all.title": "Every figure for the period",
     "footprint.reset": "Reset this device's footprint",
     "footprint.reset.confirm":

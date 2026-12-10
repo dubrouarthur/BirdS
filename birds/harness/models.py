@@ -162,7 +162,17 @@ def _energy_4b() -> dict:
 
     return {"wh_per_1k_out": st.WH_PER_1K_OUT, "wh_per_1k_in": st.WH_PER_1K_IN,
             "wh_per_1k_out_range": st.WH_PER_1K_OUT_RANGE, "wh_per_1k_in_range": st.WH_PER_1K_IN_RANGE,
-            "sources": [dict(x) for x in st.ENERGY_SOURCES]}  # fmt: skip
+            "serving_overhead": st.SERVING_OVERHEAD, "sources": [dict(x) for x in st.ENERGY_SOURCES]}  # fmt: skip
+
+
+def _energy_35b() -> dict:
+    """Bird 35B's own figures, measured on its endpoint (docs/measures/energy-35b-2026-12-10.md): never the 4B's."""
+    from birds.web import settings as st
+
+    return {k: ([dict(x) for x in v] if k == "sources" else v) for k, v in st.ENERGY_35B.items()}
+
+
+_ENERGY = {"bird-s-4b": _energy_4b, "bird-35b": _energy_35b}
 
 
 BIRD_S_4B = ModelSpec(
@@ -205,7 +215,7 @@ BIRD_35B = ModelSpec(
     description={"fr": "Notre modèle le plus puissant, pour les tâches de bureau exigeantes",
                  "en": "Our most powerful model, for demanding office work"},  # fmt: skip
     local=True,  # Bird local offers it to the machines with enough memory (local_files)
-    energy=None,  # no sourced figure yet: the panel says « estimation à venir »
+    energy=None,  # filled by spec(): measured on its endpoint (birds.web.settings.ENERGY_35B), never the 4B's
     # 8 of 256 experts per token plus the shared expert and attention: about 3 billion parameters work per token
     # (config.json: num_experts_per_tok 8, moe_intermediate_size 512, hidden_size 2048, 40 layers)
     active_params_b=3.0,
@@ -243,11 +253,23 @@ REGISTRY: dict[str, ModelSpec] = {m.key: m for m in (BIRD_S_4B, BIRD_35B)}
 
 
 def spec(key: str | None) -> ModelSpec:
-    """The model of ``key`` (the default for anything unknown), energy figures filled for the 4B."""
+    """The model of ``key`` (the default for anything unknown), its own energy figures filled."""
     m = REGISTRY.get(str(key or "")) or REGISTRY[DEFAULT]
-    if m.key == "bird-s-4b" and m.energy is None:
-        m = replace(m, energy=_energy_4b())
+    if m.energy is None and m.key in _ENERGY:
+        m = replace(m, energy=_ENERGY[m.key]())
     return m
+
+
+def energy_config(m: ModelSpec) -> dict:
+    """The harness ``Config`` energy fields from ``m``'s own figures (none: no estimate, « estimation à venir »).
+    A turn of one model is never priced with another's figures; the power x time and the calibration of the default
+    deployment (BIRD_GPU_WATTS, BIRD_WH_PER_1K_TOKENS) describe the default model's card only."""
+    e = (spec(m.key).energy if m.key in REGISTRY else m.energy) or {}
+    return {"wh_per_1k_out": e.get("wh_per_1k_out"), "wh_per_1k_in": e.get("wh_per_1k_in"),
+            "wh_per_1k_out_range": e.get("wh_per_1k_out_range"), "wh_per_1k_in_range": e.get("wh_per_1k_in_range"),
+            "serving_overhead": e.get("serving_overhead"), "energy_model": m.key,
+            "gpu_s_per_1k_out": e.get("gpu_s_per_1k_out"), "gpu_s_per_1k_in": e.get("gpu_s_per_1k_in"),
+            "gpu_watts": None, "gpu_label": None, "wh_per_1k_tokens": None, "calibration_source": None}  # fmt: skip
 
 
 def known(key) -> bool:
