@@ -13,6 +13,8 @@ const MODEL_STRINGS = {
     "md.changed": "{name} répondra à vos prochains messages",
     "md.unavailable": "{name} : {why}",
     "md.answered": "Répondu par {name}",
+    "md.arena": "Comparer les modèles",
+    "md.arena.hint": "La même question à deux modèles, côte à côte",
   },
   en: {
     "md.menu": "Model",
@@ -20,6 +22,8 @@ const MODEL_STRINGS = {
     "md.changed": "{name} will answer your next messages",
     "md.unavailable": "{name}: {why}",
     "md.answered": "Answered by {name}",
+    "md.arena": "Compare models",
+    "md.arena.hint": "The same question to two models, side by side",
   },
 };
 for (const [lang, strings] of Object.entries(MODEL_STRINGS)) Object.assign(STRINGS[lang], strings);
@@ -87,9 +91,29 @@ function render() {
     );
   });
   picker.live = h("p", { class: "sr-only", "aria-live": "polite" });
+  // « Comparer les modèles » (arena.js): the same question to two models side by side, from this menu
+  const arena = h(
+    "button",
+    {
+      class: "rf-opt md-arena",
+      type: "button",
+      role: "menuitem",
+      tabindex: "-1",
+      "data-act": "arena",
+      "aria-describedby": "md-arena-hint",
+      onclick: () => {
+        close(false);
+        document.dispatchEvent(new CustomEvent("bird:arena"));
+      },
+    },
+    h("span", { class: "md-arena-icon", "aria-hidden": "true" }, icon("split")),
+    h("span", { class: "rf-opt-text" }, h("span", { class: "rf-opt-name" }, h("b", { text: t("md.arena") })),
+      h("span", { class: "rf-opt-hint", id: "md-arena-hint", text: t("md.arena.hint") })),
+  );
   picker.menu.replaceChildren(
     h("p", { class: "rf-menu-title", id: "md-menu-title", text: t("md.menu") }),
-    h("div", { class: "rf-list", role: "menu", "aria-labelledby": "md-menu-title" }, ...rows),
+    h("div", { class: "rf-list", role: "menu", "aria-labelledby": "md-menu-title" }, ...rows,
+      h("div", { class: "rf-sep", role: "separator" }), arena),
     picker.live,
   );
   picker.lang = lang;

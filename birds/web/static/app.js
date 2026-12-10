@@ -5477,6 +5477,18 @@ async function init() {
   document.addEventListener("bird:settings", (e) => pzHooksShow(String(e.detail || "")));
   document.addEventListener("bird:redraw", (e) => e.detail && (updateTurn(e.detail), saveConv()));
   document.addEventListener("bird:saveconv", () => saveConv()); // a workbook's patch log changed (workbook.js)
+  // « Comparer les modèles » from the model selector (arena.js, loaded on first use): the same message to two models
+  document.addEventListener("bird:arena", async () => {
+    const [arena, md] = await Promise.all([import("./arena.js"), import("./model-picker-data.js")]);
+    arena.openArena({
+      headers: () => requestHeaders(),
+      text: $("composer-input")?.value || "",
+      current: md.effectiveModel(state.prefs.hostedModel, state.health, activeMode()),
+      reflexion: normalizeChoice(state.reflexion),
+      tz: browserTz(),
+      back: $("md-button"),
+    });
+  });
   document.addEventListener("bird:ask", (e) => {
     const text = typeof e.detail === "string" ? e.detail.trim() : "";
     if (text && text.length <= 300 && !state.busy && !pendingConfirm()) send(text);
