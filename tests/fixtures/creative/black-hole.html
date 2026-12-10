@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trou noir — ray marching</title>
+<!-- reference page (scripts/creative_eval.py): written to check the preview, not a model output -->
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color: #f1ead8; font: 14px/1.4 system-ui, sans-serif; }
+  canvas { display: block; touch-action: none; }
+  .ui { position: fixed; left: 10px; bottom: 10px; padding: 10px 12px; border-radius: 12px; background: #000a; display: grid; gap: 6px; width: min(260px, calc(100vw - 44px)); }
+  .ui label { display: grid; gap: 2px; } .ui input { width: 100%; }
+  h1 { position: fixed; top: 8px; left: 12px; margin: 0; font-size: 15px; font-weight: 600; opacity: .8; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+               "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
+</script>
+</head>
+<body>
+<h1>Trou noir de Schwarzschild</h1>
+<form class="ui" aria-label="Réglages">
+  <label>Masse <input id="mass" type="range" min="0.5" max="2" step="0.01" value="1"></label>
+  <label>Inclinaison du disque <input id="tilt" type="range" min="-0.6" max="0.6" step="0.01" value="0.18"></label>
+  <label>Vitesse du disque <input id="spin" type="range" min="0" max="3" step="0.05" value="1"></label>
+</form>
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+
+const renderer = new THREE.WebGLRenderer({ antialias: false });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1) * 0.75); // ray marching per pixel: drawn at 3/4 resolution
+renderer.setSize(innerWidth, innerHeight);
+document.body.prepend(renderer.domElement);
+renderer.domElement.setAttribute("aria-label", "Trou noir : faites glisser pour tourner autour, molette pour zoomer");
+
+const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 100);
+camera.position.set(0, 1.4, innerWidth < innerHeight ? 18 : 12); // farther on a narrow screen
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true; controls.minDistance = 4; controls.maxDistance = 25;
+
+const uniforms = {
+  uTime: { value: 0 }, uRes: { value: new THREE.Vector2() },
+  uCam: { value: new THREE.Vector3() }, uView: { value: new THREE.Matrix3() },
+  uMass: { value: 1 }, uTilt: { value: 0.18 }, uSpin: { value: 1 },
+};
+const material = new THREE.ShaderMaterial({
+  uniforms,
+  vertexShader: `void main(){ gl_Position = vec4(position.xy, 0., 1.); }`,
+  fragmentShader: /* glsl */`
+    precision highp float;
+    uniform float uTime, uMass, uTilt, uSpin; uniform vec2 uRes; uniform vec3 uCam; uniform mat3 uView;
+    float hash(vec3 p){ p = fract(p*0.3183099+.1); p *= 17.; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
+    vec3 stars(vec3 d){ vec3 q = floor(d*180.); float h = hash(q); return vec3(smoothstep(.985,1.,h))*(.6+.4*hash(q+1.)); }
+    float noise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
+      float a=hash(vec3(i,0)), b=hash(vec3(i+vec2(1,0),0)), c=hash(vec3(i+vec2(0,1),0)), d=hash(vec3(i+1.,0));
+      return mix(mix(a,b,f.x),mix(c,d,f.x),f.y); }
+    void main(){
+      vec2 uv = (gl_FragCoord.xy - .5*uRes)/uRes.y;
+      vec3 rd = normalize(uView*vec3(uv, -1.2)), p = uCam;
+      float rs = uMass;                       // Schwarzschild radius
+      vec3 n = normalize(vec3(0., 1., uTilt)); // disc normal
+      vec3 col = vec3(0.); float alpha = 1.;
+      for (int i = 0; i < 120; i++) {
+        float r = length(p);
+        if (r < rs) { alpha = 0.; break; }    // swallowed by the horizon
+        float dt = clamp(.08*r, .02, .5);
+        vec3 hv = cross(p, rd); vec3 acc = -1.5*rs*dot(hv, hv)*p/pow(r, 5.); // photon bending (Schwarzschild geodesic)
+        vec3 np = p + rd*dt; rd = normalize(rd + acc*dt);
+        float h0 = dot(p, n), h1 = dot(np, n);
+        if (h0*h1 < 0.) {                     // crosses the accretion disc
+          vec3 hit = mix(p, np, h0/(h0-h1)); float hr = length(hit);
+          if (hr > 2.6*rs && hr < 9.*rs) {
+            float ang = atan(hit.z, hit.x) + uTime*uSpin*2./hr;
+            float band = noise(vec2(ang*6., hr*3.)) * .7 + .3;
+            float heat = 1. - smoothstep(2.6*rs, 9.*rs, hr);
+            float dop = 1. + .45*dot(normalize(cross(n, hit)), -rd); // Doppler beaming
+            vec3 c = mix(vec3(1.,.35,.08), vec3(1.,.9,.7), heat) * band * heat * dop * 1.6;
+            col += c*alpha*.85; alpha *= .15;
+          }
+        }
+        p = np;
+        if (r > 40.) break;
+      }
+      col += stars(rd)*alpha;
+      gl_FragColor = vec4(pow(col, vec3(.85)), 1.);
+    }`,
+});
+const scene = new THREE.Scene();
+scene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material));
+const quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+
+for (const id of ["mass", "tilt", "spin"]) {
+  const el = document.getElementById(id), key = "u" + id[0].toUpperCase() + id.slice(1);
+  el.addEventListener("input", () => { uniforms[key].value = +el.value; });
+}
+function resize() {
+  renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  renderer.getDrawingBufferSize(uniforms.uRes.value);
+}
+addEventListener("resize", resize); resize();
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  controls.update();
+  uniforms.uTime.value = clock.getElapsedTime();
+  uniforms.uCam.value.copy(camera.position);
+  uniforms.uView.value.setFromMatrix4(camera.matrixWorld);
+  renderer.render(scene, quadCam);
+});
+</script>
+</body>
+</html>

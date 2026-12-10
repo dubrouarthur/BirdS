@@ -1,0 +1,771 @@
+{
+ "rows": [
+  {
+   "id": "snow-game",
+   "canvas": true,
+   "lines": 145,
+   "check": {
+    "id": "snow-game",
+    "vendor": [
+     "three",
+     "three/addons/controls/OrbitControls.js"
+    ],
+    "vendorGlobal": false,
+    "external": [],
+    "desk": {
+     "renders": true,
+     "painted": 0.395,
+     "errors": [],
+     "errorsOnInput": 0,
+     "blocked": [],
+     "context": "webgl2",
+     "frames": 24,
+     "animates": true,
+     "responds": {
+      "keys": true,
+      "drag": true,
+      "click": null,
+      "wheel": null,
+      "range": null
+     },
+     "overflow": false,
+     "canvas": {
+      "w": 1280,
+      "h": 800,
+      "left": 0,
+      "top": 0
+     },
+     "tried": [
+      "keys",
+      "drag"
+     ]
+    },
+    "m360": {
+     "renders": true,
+     "painted": 0.409,
+     "errors": [],
+     "errorsOnInput": 0,
+     "blocked": [],
+     "context": "webgl2",
+     "frames": 43,
+     "animates": true,
+     "responds": {
+      "keys": true,
+      "drag": true,
+      "click": null,
+      "wheel": null,
+      "range": null
+     },
+     "overflow": false,
+     "canvas": {
+      "w": 360,
+      "h": 740,
+      "left": 0,
+      "top": 0
+     },
+     "tried": [
+      "keys",
+      "drag"
+     ]
+    },
+    "pass": {
+     "renders": true,
+     "no_js_error": true,
+     "no_csp_block": true,
+     "context": true,
+     "frames": true,
+     "controls": true,
+     "fits_360": true
+    },
+    "ok": true
+   }
+  },
+  {
+   "id": "fluid",
+   "canvas": true,
+   "lines": 140,
+   "check": {
+    "id": "fluid",
+    "vendor": [],
+    "vendorGlobal": false,
+    "external": [],
+    "desk": {
+     "renders": true,
+     "painted": 0.037,
+     "errors": [],
+     "errorsOnInput": 0,
+     "blocked": [],
+     "context": "webgl2",
+     "frames": 24,
+     "animates": true,
+     "responds": {
+      "keys": null,
+      "drag": true,
+      "click": null,
+      "wheel": null,
+      "range": true
+     },
+     "overflow": false,
+     "canvas": {
+      "w": 1280,
+      "h": 800,
+      "left": 0,
+      "top": 0
+     },
+     "tried": [
+      "drag",
+      "range"
+     ]
+    },
+    "m360": {
+     "renders": true,
+     "painted": 0.139,
+     "errors": [],
+     "errorsOnInput": 0,
+     "blocked": [],
+     "context": "webgl2",
+     "frames": 35,
+     "animates": true,
+     "responds": {
+      "keys": null,
+      "drag": true,
+      "click": null,
+      "wheel": null,
+      "range": true
+     },
+     "overflow": false,
+     "canvas": {
+      "w": 360,
+      "h": 740,
+      "left": 0,
+      "top": 0
+     },
+     "tried": [
+      "drag",
+      "range"
+     ]
+    },
+    "pass": {
+     "renders": true,
+     "no_js_error": true,
+     "no_csp_block": true,
+     "context": true,
+     "frames": true,
+     "controls": true,
+     "fits_360": true
+    },
+    "ok": true
+   }
+  },
+  {
+   "id": "black-hole",
+   "canvas": true,
+   "lines": 112,
+   "check": {
+    "id": "black-hole",
+    "vendor": [
+     "three",
+     "three/addons/controls/OrbitControls.js"
+    ],
+    "vendorGlobal": false,
+    "external": [],
+    "desk": {
+     "renders": true,
+     "painted": 0.699,
+     "errors": [],
+     "errorsOnInput": 0,
+     "blocked": [],
+     "context": "webgl2",
+     "frames": 16,
+     "animates": true,
+     "responds": {
+      "keys": null,
+      "drag": true,
+      "click": null,
+      "wheel": null,
+      "range": true
+     },
+     "overflow": false,
+     "canvas": {
+      "w": 1280,
+      "h": 800,
+      "left": 0,
+      "top": 0
+     },
+     "tried": [
+      "drag",
+      "range"
+     ]
+    },
+    "m360": {
+     "renders": true,
+     "painted": 0.391,
+     "errors": [],
+     "errorsOnInput": 0,
+     "blocked": [],
+     "context": "webgl2",
+     "frames": 18,
+     "animates": true,
+     "responds": {
+      "keys": null,
+      "drag": true,
+      "click": null,
+      "wheel": null,
+      "range": true
+     },
+     "overflow": false,
+     "canvas": {
+      "w": 360,
+      "h": 740,
+      "left": 0,
+      "top": 0
+     },
+     "tried": [
+      "drag",
+      "range"
+     ]
+    },
+    "pass": {
+     "renders": true,
+     "no_js_error": true,
+     "no_csp_block": true,
+     "context": true,
+     "frames": true,
+     "controls": true,
+     "fits_360": true
+    },
+    "ok": true
+   }
+  },
+  {
+   "id": "fish-tank",
+   "canvas": true,
+   "lines": 131,
+   "check": {
+    "id": "fish-tank",
+    "vendor": [],
+    "vendorGlobal": true,
+    "external": [],
+    "desk": {
+     "renders": true,
+     "painted": 0.14,
+     "errors": [],
+     "errorsOnInput": 0,
+     "blocked": [],
+     "context": "webgl2",
+     "frames": 34,
+     "animates": true,
+     "responds": {
+      "keys": null,
+      "drag": true,
+      "click": true,
+      "wheel": null,
+      "range": null
+     },
+     "overflow": false,
+     "canvas": {
+      "w": 1280,
+      "h": 800,
+      "left": 0,
+      "top": 0
+     },
+     "tried": [
+      "drag",
+      "click"
+     ]
+    },
+    "m360": {
+     "renders": true,
+     "painted": 0.263,
+     "errors": [],
+     "errorsOnInput": 0,
+     "blocked": [],
+     "context": "webgl2",
+     "frames": 37,
+     "animates": true,
+     "responds": {
+      "keys": null,
+      "drag": true,
+      "click": true,
+      "wheel": null,
+      "range": null
+     },
+     "overflow": false,
+     "canvas": {
+      "w": 360,
+      "h": 740,
+      "left": 0,
+      "top": 0
+     },
+     "tried": [
+      "drag",
+      "click"
+     ]
+    },
+    "pass": {
+     "renders": true,
+     "no_js_error": true,
+     "no_csp_block": true,
+     "context": true,
+     "frames": true,
+     "controls": true,
+     "fits_360": true
+    },
+    "ok": true
+   }
+  },
+  {
+   "id": "physics",
+   "canvas": true,
+   "lines": 90,
+   "check": {
+    "id": "physics",
+    "vendor": [],
+    "vendorGlobal": false,
+    "external": [],
+    "desk": {
+     "renders": true,
+     "painted": 0.034,
+     "errors": [],
+     "errorsOnInput": 0,
+     "blocked": [],
+     "context": "2d",
+     "frames": 45,
+     "animates": true,
+     "responds": {
+      "keys": null,
+      "drag": null,
+      "click": true,
+      "wheel": null,
+      "range": true
+     },
+     "overflow": false,
+     "canvas": {
+      "w": 1280,
+      "h": 800,
+      "left": 0,
+      "top": 0
+     },
+     "tried": [
+      "click",
+      "range"
+     ]
+    },
+    "m360": {
+     "renders": true,
+     "painted": 0.115,
+     "errors": [],
+     "errorsOnInput": 0,
+     "blocked": [],
+     "context": "2d",
+     "frames": 39,
+     "animates": true,
+     "responds": {
+      "keys": null,
+      "drag": null,
+      "click": true,
+      "wheel": null,
+      "range": true
+     },
+     "overflow": false,
+     "canvas": {
+      "w": 360,
+      "h": 740,
+      "left": 0,
+      "top": 0
+     },
+     "tried": [
+      "click",
+      "range"
+     ]
+    },
+    "pass": {
+     "renders": true,
+     "no_js_error": true,
+     "no_csp_block": true,
+     "context": true,
+     "frames": true,
+     "controls": true,
+     "fits_360": true
+    },
+    "ok": true
+   }
+  },
+  {
+   "id": "dataviz",
+   "canvas": true,
+   "lines": 104,
+   "check": {
+    "id": "dataviz",
+    "vendor": [],
+    "vendorGlobal": false,
+    "external": [],
+    "desk": {
+     "renders": true,
+     "painted": 0.086,
+     "errors": [],
+     "errorsOnInput": 0,
+     "blocked": [],
+     "context": "2d",
+     "frames": 46,
+     "animates": true,
+     "responds": {
+      "keys": null,
+      "drag": null,
+      "click": true,
+      "wheel": null,
+      "range": true
+     },
+     "overflow": false,
+     "canvas": {
+      "w": 467,
+      "h": 351,
+      "left": 166,
+      "top": 199
+     },
+     "tried": [
+      "click",
+      "range"
+     ]
+    },
+    "m360": {
+     "renders": true,
+     "painted": 0.09,
+     "errors": [],
+     "errorsOnInput": 0,
+     "blocked": [],
+     "context": "2d",
+     "frames": 43,
+     "animates": true,
+     "responds": {
+      "keys": null,
+      "drag": null,
+      "click": true,
+      "wheel": null,
+      "range": true
+     },
+     "overflow": false,
+     "canvas": {
+      "w": 328,
+      "h": 247,
+      "left": 16,
+      "top": 303
+     },
+     "tried": [
+      "click",
+      "range"
+     ]
+    },
+    "pass": {
+     "renders": true,
+     "no_js_error": true,
+     "no_csp_block": true,
+     "context": true,
+     "frames": true,
+     "controls": true,
+     "fits_360": true
+    },
+    "ok": true
+   }
+  },
+  {
+   "id": "visualizer",
+   "canvas": true,
+   "lines": 82,
+   "check": {
+    "id": "visualizer",
+    "vendor": [],
+    "vendorGlobal": false,
+    "external": [],
+    "desk": {
+     "renders": true,
+     "painted": 0.218,
+     "errors": [],
+     "errorsOnInput": 0,
+     "blocked": [],
+     "context": "2d",
+     "frames": 45,
+     "animates": true,
+     "responds": {
+      "keys": null,
+      "drag": null,
+      "click": false,
+      "wheel": null,
+      "range": true
+     },
+     "overflow": false,
+     "canvas": {
+      "w": 1280,
+      "h": 800,
+      "left": 0,
+      "top": 0
+     },
+     "tried": [
+      "click",
+      "range"
+     ]
+    },
+    "m360": {
+     "renders": true,
+     "painted": 0.207,
+     "errors": [],
+     "errorsOnInput": 0,
+     "blocked": [],
+     "context": "2d",
+     "frames": 46,
+     "animates": true,
+     "responds": {
+      "keys": null,
+      "drag": null,
+      "click": false,
+      "wheel": null,
+      "range": true
+     },
+     "overflow": false,
+     "canvas": {
+      "w": 360,
+      "h": 740,
+      "left": 0,
+      "top": 0
+     },
+     "tried": [
+      "click",
+      "range"
+     ]
+    },
+    "pass": {
+     "renders": true,
+     "no_js_error": true,
+     "no_csp_block": true,
+     "context": true,
+     "frames": true,
+     "controls": true,
+     "fits_360": true
+    },
+    "ok": true
+   }
+  },
+  {
+   "id": "platformer",
+   "canvas": true,
+   "lines": 148,
+   "check": {
+    "id": "platformer",
+    "vendor": [],
+    "vendorGlobal": false,
+    "external": [],
+    "desk": {
+     "renders": true,
+     "painted": 0.177,
+     "errors": [],
+     "errorsOnInput": 0,
+     "blocked": [],
+     "context": "2d",
+     "frames": 50,
+     "animates": true,
+     "responds": {
+      "keys": true,
+      "drag": null,
+      "click": true,
+      "wheel": null,
+      "range": null
+     },
+     "overflow": false,
+     "canvas": {
+      "w": 1280,
+      "h": 800,
+      "left": 0,
+      "top": 0
+     },
+     "tried": [
+      "keys",
+      "click"
+     ]
+    },
+    "m360": {
+     "renders": true,
+     "painted": 0.166,
+     "errors": [],
+     "errorsOnInput": 0,
+     "blocked": [],
+     "context": "2d",
+     "frames": 43,
+     "animates": true,
+     "responds": {
+      "keys": true,
+      "drag": null,
+      "click": true,
+      "wheel": null,
+      "range": null
+     },
+     "overflow": false,
+     "canvas": {
+      "w": 360,
+      "h": 740,
+      "left": 0,
+      "top": 0
+     },
+     "tried": [
+      "keys",
+      "click"
+     ]
+    },
+    "pass": {
+     "renders": true,
+     "no_js_error": true,
+     "no_csp_block": true,
+     "context": true,
+     "frames": true,
+     "controls": true,
+     "fits_360": true
+    },
+    "ok": true
+   }
+  },
+  {
+   "id": "dashboard",
+   "canvas": true,
+   "lines": 94,
+   "check": {
+    "id": "dashboard",
+    "vendor": [],
+    "vendorGlobal": false,
+    "external": [],
+    "desk": {
+     "renders": true,
+     "painted": null,
+     "errors": [],
+     "errorsOnInput": 0,
+     "blocked": [],
+     "context": null,
+     "frames": 0,
+     "animates": false,
+     "responds": {
+      "keys": null,
+      "drag": null,
+      "click": true,
+      "wheel": null,
+      "range": null
+     },
+     "overflow": false,
+     "canvas": null,
+     "tried": [
+      "click"
+     ]
+    },
+    "m360": {
+     "renders": true,
+     "painted": null,
+     "errors": [],
+     "errorsOnInput": 0,
+     "blocked": [],
+     "context": null,
+     "frames": 0,
+     "animates": false,
+     "responds": {
+      "keys": null,
+      "drag": null,
+      "click": true,
+      "wheel": null,
+      "range": null
+     },
+     "overflow": false,
+     "canvas": null,
+     "tried": [
+      "click"
+     ]
+    },
+    "pass": {
+     "renders": true,
+     "no_js_error": true,
+     "no_csp_block": true,
+     "context": true,
+     "frames": true,
+     "controls": true,
+     "fits_360": true
+    },
+    "ok": true
+   }
+  },
+  {
+   "id": "kanban-app",
+   "canvas": true,
+   "lines": 83,
+   "check": {
+    "id": "kanban-app",
+    "vendor": [],
+    "vendorGlobal": false,
+    "external": [],
+    "desk": {
+     "renders": true,
+     "painted": null,
+     "errors": [],
+     "errorsOnInput": 0,
+     "blocked": [],
+     "context": null,
+     "frames": 0,
+     "animates": false,
+     "responds": {
+      "keys": null,
+      "drag": true,
+      "click": true,
+      "wheel": null,
+      "range": null
+     },
+     "overflow": false,
+     "canvas": null,
+     "tried": [
+      "drag",
+      "click"
+     ]
+    },
+    "m360": {
+     "renders": true,
+     "painted": null,
+     "errors": [],
+     "errorsOnInput": 0,
+     "blocked": [],
+     "context": null,
+     "frames": 0,
+     "animates": false,
+     "responds": {
+      "keys": null,
+      "drag": true,
+      "click": true,
+      "wheel": null,
+      "range": null
+     },
+     "overflow": false,
+     "canvas": null,
+     "tried": [
+      "drag",
+      "click"
+     ]
+    },
+    "pass": {
+     "renders": true,
+     "no_js_error": true,
+     "no_csp_block": true,
+     "context": true,
+     "frames": true,
+     "controls": true,
+     "fits_360": true
+    },
+    "ok": true
+   }
+  }
+ ],
+ "summary": {
+  "renders": "10/10",
+  "no_js_error": "10/10",
+  "no_csp_block": "10/10",
+  "context": "10/10",
+  "frames": "10/10",
+  "controls": "10/10",
+  "fits_360": "10/10",
+  "all": "10/10",
+  "lines_p50": 112
+ },
+ "arm": "free",
+ "recorded": "tests/fixtures/creative"
+}

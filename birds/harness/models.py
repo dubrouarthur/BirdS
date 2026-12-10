@@ -62,6 +62,11 @@ class Autonomy:
     runner_files: int = 8  # files of the conversation sent to a run, and files of a run brought back
     # Mode Réflexion: the reasoning budget per level is the level's think_chars x this (reflexion.LEVELS)
     think_scale: float = 1.0
+    # the code canvas (docs/CANVAS.md § 20): the answer budget of a new page and of a page rewritten, and whether the
+    # model may write a page entirely its own (codekit template « none »: no kit.css, no template, its own design)
+    code_tokens: int = 3200
+    code_patch_tokens: int = 6000
+    free_code: bool = False
 
 
 # What the 35B gets. Every value is a starting point to measure (docs/MODELS.md), not a measured optimum.
@@ -82,6 +87,10 @@ LOOSE = Autonomy(
     runner_err_chars=6000,
     runner_files=16,
     think_scale=2.0,
+    # a whole interactive page (a three.js game, a WebGL simulation): 600-1200 lines, ~12 tokens a line
+    code_tokens=16384,
+    code_patch_tokens=16384,
+    free_code=True,
 )
 
 
@@ -131,6 +140,9 @@ class ModelSpec:
     image_limits: Mapping = field(default_factory=lambda: {"count": 0, "side": 0, "bytes": 0})
     # who the model is, said in the system prompt of every generation it answers (None: the trained persona alone)
     identity: Mapping | None = None
+    # the code environment, said in the system prompt of its main answers only (the persona's, never a router or a
+    # structured call's): where a page it writes runs and with what (None: the trained persona alone, Bird S 4B)
+    code_env: Mapping | None = None
     # Bird local: what the installer downloads and the memory it needs (None: the installer's own default model)
     local_files: Mapping | None = None
 
@@ -180,6 +192,27 @@ BIRD_S_4B = ModelSpec(
     active_params_b=4.0,
 )
 
+# Bird 35B writes whole interactive pages (games, simulations, 3D scenes, apps) on its own: where they run, said once
+# in its main answers (docs/CANVAS.md § 20). The canvas runs them as written; the kit's templates stay a help.
+CODE_ENV = {
+    "fr": "Environnement de code : une page web que tu écris (HTML, CSS, JavaScript, canvas 2D, WebGL, three.js) "
+          "s'ouvre dans le canevas de Bird et s'exécute telle que tu l'as écrite dans un aperçu isolé, sans réseau. "
+          "Écris-la entière dans un bloc ```html index.html autonome (styles et scripts dedans), prête à l'emploi dès "
+          "l'ouverture : la scène dessinée et animée tout de suite, des commandes clavier, souris et tactiles, une "
+          "mise en page qui tient de 360 px au grand écran (jamais de largeur fixe plus grande que l'écran). "
+          "Bibliothèques fournies hors ligne par Bird : three.js 0.187 (import * as THREE from \"three\", extensions "
+          "\"three/addons/…\" comme OrbitControls, EffectComposer, UnrealBloomPass) et lil-gui ; aucune autre "
+          "bibliothèque, police, image ni API en ligne : dessine ou génère ce dont la page a besoin.",
+    "en": "Code environment: a web page you write (HTML, CSS, JavaScript, 2D canvas, WebGL, three.js) opens in Bird's "
+          "canvas and runs exactly as you wrote it in an isolated preview with no network. Write it whole in one "
+          "self-contained ```html index.html block (styles and scripts inside), ready the moment it opens: the scene "
+          "drawn and animated at once, keyboard, mouse and touch controls, a layout that holds from 360 px to a wide "
+          "screen (never a fixed width wider than the screen). Libraries Bird serves offline: three.js 0.187 "
+          "(import * as THREE from \"three\", addons \"three/addons/…\" such as OrbitControls, EffectComposer, "
+          "UnrealBloomPass) and lil-gui; no other online library, font, picture or API: draw or generate what the "
+          "page needs.",
+}  # fmt: skip
+
 BIRD_35B = ModelSpec(
     key="bird-35b",
     label="Bird 35B",
@@ -215,6 +248,7 @@ BIRD_35B = ModelSpec(
     env_route="BIRD_MODEL_35B_ROUTE",
     env_context="BIRD_MODEL_35B_CONTEXT",
     vision=True,
+    code_env=CODE_ENV,
     # what one turn sends to the model: at most 8 images, longest side 1 568 px (re-encoded below it), 5 MB each
     image_limits={"count": 8, "side": 1568, "bytes": 5_000_000},
     identity={
@@ -369,6 +403,9 @@ class ModelTemplate:
         return out
 
 
+PERSONA_OPENING = ("Tu es Bird, l'assistant de travail conçu", "You are Bird, the work assistant built")
+
+
 def with_identity(messages, m: ModelSpec) -> list:
     """``messages`` with ``m``'s identity sentence at the end of the first system message (one added when there is
     none). French unless the system message is English (« You are Bird »). Never twice."""
@@ -379,6 +416,8 @@ def with_identity(messages, m: ModelSpec) -> list:
     text = str(msgs[first].get("content") or "") if first is not None else ""
     lang = "en" if text.lstrip().startswith("You ") else "fr"
     line = m.identity[lang]
+    if m.code_env and text.lstrip().startswith(PERSONA_OPENING):
+        line += "\n\n" + m.code_env[lang]  # the main answer: the persona's own system message
     if line in text:
         return msgs
     if first is None:

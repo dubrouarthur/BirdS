@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aquarium 3D</title>
+<!-- reference page (scripts/creative_eval.py): written to check the preview, not a model output -->
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #021a2b; color: #e6f6ff; font: 14px/1.4 system-ui, sans-serif; }
+  canvas { display: block; touch-action: none; }
+  .hud { position: fixed; top: 10px; left: 12px; right: 12px; display: flex; justify-content: space-between; gap: 8px; pointer-events: none; }
+  .hud b { font-weight: 600; } .hud span { opacity: .8; }
+</style>
+</head>
+<body>
+<div class="hud" aria-live="polite"><b>Aquarium</b><span id="info">Touchez l'eau pour nourrir les poissons</span></div>
+<script src="https://unpkg.com/three@0.149.0/build/three.min.js"></script>
+<script src="https://unpkg.com/three@0.149.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+const W = 14, H = 7, D = 8;
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setSize(innerWidth, innerHeight);
+document.body.prepend(renderer.domElement);
+renderer.domElement.setAttribute("aria-label", "Aquarium : touchez pour nourrir, faites glisser pour tourner");
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x03263d); scene.fog = new THREE.Fog(0x03263d, 12, 34);
+const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.1, 100);
+camera.position.set(0, 1, 16);
+const controls = new THREE.OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true; controls.maxPolarAngle = Math.PI * 0.6;
+scene.add(new THREE.HemisphereLight(0x9fe8ff, 0x0b2233, 0.9));
+const sun = new THREE.DirectionalLight(0xffffff, 0.8); sun.position.set(3, 10, 4); scene.add(sun);
+
+// sand, glass
+const sand = new THREE.Mesh(new THREE.PlaneGeometry(W, D, 40, 20), new THREE.MeshStandardMaterial({ color: 0xd8c08a, roughness: 1 }));
+sand.rotation.x = -Math.PI / 2; sand.position.y = -H / 2;
+const sp = sand.geometry.attributes.position;
+for (let i = 0; i < sp.count; i++) sp.setZ(i, Math.sin(sp.getX(i) * 1.3) * 0.12 + Math.cos(sp.getY(i) * 2.1) * 0.08);
+sand.geometry.computeVertexNormals(); scene.add(sand);
+const glass = new THREE.Mesh(new THREE.BoxGeometry(W, H, D), new THREE.MeshBasicMaterial({ color: 0x7fd4ff, wireframe: true, transparent: true, opacity: 0.12 }));
+scene.add(glass);
+
+// seaweed: bent in the vertex shader
+const weedMat = new THREE.MeshStandardMaterial({ color: 0x2f9e5b, side: THREE.DoubleSide, roughness: 0.8 });
+const weedTime = { value: 0 };
+weedMat.onBeforeCompile = (s) => {
+  s.uniforms.uTime = weedTime;
+  s.vertexShader = "uniform float uTime;\n" + s.vertexShader.replace("#include <begin_vertex>",
+    "#include <begin_vertex>\nfloat k = (position.y + 1.5) / 3.0; transformed.x += sin(uTime*1.6 + instanceMatrix[3].x*.7 + k*3.) * .45 * k*k;");
+};
+const weeds = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.35, 3, 1, 12), weedMat, 26);
+const m = new THREE.Matrix4();
+for (let i = 0; i < weeds.count; i++) {
+  const s = 0.6 + Math.random() * 0.9;
+  m.compose(new THREE.Vector3((Math.random() - .5) * (W - 1), -H / 2 + 1.5 * s, (Math.random() - .5) * (D - 1)),
+    new THREE.Quaternion().setFromEuler(new THREE.Euler(0, Math.random() * Math.PI, 0)), new THREE.Vector3(1, s, 1));
+  weeds.setMatrixAt(i, m);
+}
+scene.add(weeds);
+
+// fish: a body cone + tail, boids
+const fishGeo = new THREE.ConeGeometry(0.18, 0.7, 8); fishGeo.rotateZ(-Math.PI / 2);
+const colors = [0xff8a3d, 0xffd23f, 0x5ec8ff, 0xff5d8f];
+const N = 70, fish = [];
+for (let i = 0; i < N; i++) {
+  const mesh = new THREE.Mesh(fishGeo, new THREE.MeshStandardMaterial({ color: colors[i % 4], roughness: 0.4 }));
+  const tail = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.3, 4), mesh.material);
+  tail.rotation.z = Math.PI / 2; tail.position.x = -0.45; mesh.add(tail);
+  mesh.position.set((Math.random() - .5) * W * .8, (Math.random() - .5) * H * .6, (Math.random() - .5) * D * .6);
+  scene.add(mesh);
+  fish.push({ mesh, tail, v: new THREE.Vector3().randomDirection().multiplyScalar(1.5), phase: Math.random() * 6 });
+}
+// bubbles and food
+const bubbleGeo = new THREE.SphereGeometry(0.06, 8, 6);
+const bubbleMat = new THREE.MeshStandardMaterial({ color: 0xdff6ff, transparent: true, opacity: 0.6 });
+const bubbles = [];
+for (let i = 0; i < 60; i++) {
+  const b = new THREE.Mesh(bubbleGeo, bubbleMat);
+  b.position.set(-W / 2 + 1.2 + Math.random() * .4, -H / 2 + Math.random() * H, -D / 3 + Math.random() * .4);
+  scene.add(b); bubbles.push(b);
+}
+const food = [];
+const foodMat = new THREE.MeshStandardMaterial({ color: 0xb5651d });
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
+let down = null;
+renderer.domElement.addEventListener("pointerdown", (e) => { down = [e.clientX, e.clientY]; });
+renderer.domElement.addEventListener("pointerup", (e) => {
+  if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6) return;
+  ndc.set(e.clientX / innerWidth * 2 - 1, -e.clientY / innerHeight * 2 + 1); ray.setFromCamera(ndc, camera);
+  const at = ray.ray.intersectPlane(plane, new THREE.Vector3()); if (!at) return;
+  for (let k = 0; k < 6; k++) {
+    const f = new THREE.Mesh(new THREE.SphereGeometry(0.07, 6, 4), foodMat);
+    f.position.set(THREE.MathUtils.clamp(at.x + (Math.random() - .5), -W / 2 + .5, W / 2 - .5), H / 2 - .2, (Math.random() - .5) * 2);
+    scene.add(f); food.push(f);
+  }
+  document.getElementById("info").textContent = `${food.length} miettes dans l'eau`;
+});
+
+const tmp = new THREE.Vector3(), steer = new THREE.Vector3(), clock = new THREE.Clock();
+function boids(dt) {
+  for (const a of fish) {
+    const sep = new THREE.Vector3(), ali = new THREE.Vector3(), coh = new THREE.Vector3(); let n = 0;
+    for (const b of fish) {
+      if (a === b) continue; const d = a.mesh.position.distanceTo(b.mesh.position);
+      if (d < 2.2) { n++; ali.add(b.v); coh.add(b.mesh.position); if (d < 0.7) sep.add(tmp.subVectors(a.mesh.position, b.mesh.position).divideScalar(d * d + 1e-3)); }
+    }
+    steer.set(0, 0, 0);
+    if (n) { steer.addScaledVector(ali.divideScalar(n).sub(a.v), 0.6).addScaledVector(coh.divideScalar(n).sub(a.mesh.position), 0.4); }
+    steer.addScaledVector(sep, 1.4);
+    let best = null, bd = 1e9; for (const f of food) { const d = a.mesh.position.distanceTo(f.position); if (d < bd) { bd = d; best = f; } }
+    if (best) steer.addScaledVector(tmp.subVectors(best.position, a.mesh.position).normalize(), 2.5);
+    const p = a.mesh.position, lim = [W / 2 - .8, H / 2 - .6, D / 2 - .8];
+    ["x", "y", "z"].forEach((k, i) => { if (Math.abs(p[k]) > lim[i]) steer[k] -= Math.sign(p[k]) * 3; });
+    a.v.addScaledVector(steer, dt).clampLength(0.8, best ? 3.2 : 2);
+    p.addScaledVector(a.v, dt);
+    a.mesh.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), tmp.copy(a.v).normalize());
+    a.phase += dt * 10; a.tail.rotation.y = Math.sin(a.phase) * 0.5;
+    if (best && bd < 0.3) { scene.remove(best); food.splice(food.indexOf(best), 1); document.getElementById("info").textContent = food.length ? `${food.length} miettes dans l'eau` : "Miam ! Touchez encore l'eau"; }
+  }
+}
+addEventListener("resize", () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); });
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime;
+  weedTime.value = t; boids(dt);
+  for (const b of bubbles) { b.position.y += dt * (0.8 + (b.id % 5) * 0.15); b.position.x += Math.sin(t * 3 + b.id) * dt * 0.1; if (b.position.y > H / 2) b.position.y = -H / 2; }
+  for (const f of food) f.position.y = Math.max(-H / 2 + .1, f.position.y - dt * 0.35);
+  controls.update(); renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>

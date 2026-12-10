@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flocons — jeu d'hiver</title>
+<!-- reference page (scripts/creative_eval.py): written to check the preview, not a model output -->
+<script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.160.0/examples/jsm/"}}</script>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0b1a2b; color: #eef6ff; font: 15px/1.4 system-ui, sans-serif; }
+  #hud { position: fixed; top: 12px; left: 12px; right: 12px; display: flex; justify-content: space-between; pointer-events: none; }
+  #hud b { font-size: 20px; }
+  #pad { position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); display: flex; gap: 10px; }
+  #pad button { width: 52px; height: 52px; border-radius: 50%; border: 0; background: #ffffff2a; color: #fff; font-size: 22px; }
+  #over { position: fixed; inset: 0; display: none; place-items: center; text-align: center; background: #0b1a2bcc; }
+  #over button { margin-top: 12px; padding: 10px 18px; border-radius: 10px; border: 0; font: inherit; background: #7cc4ff; color: #072035; }
+</style>
+</head>
+<body>
+<div id="hud"><span>Cadeaux <b id="score">0</b></span><span>Temps <b id="time">45</b> s</span></div>
+<div id="pad" aria-label="Commandes tactiles">
+  <button data-k="left" aria-label="Gauche">◀</button><button data-k="up" aria-label="Avancer">▲</button>
+  <button data-k="down" aria-label="Reculer">▼</button><button data-k="right" aria-label="Droite">▶</button>
+</div>
+<div id="over" role="dialog" aria-modal="true"><div><h1>Fin de la partie</h1><p id="final"></p><button id="again">Rejouer</button></div></div>
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+document.body.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0b1a2b);
+scene.fog = new THREE.Fog(0x0b1a2b, 18, 46);
+const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 200);
+camera.position.set(0, 9, 14);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enablePan = false;
+controls.maxPolarAngle = 1.25;
+controls.minDistance = 8;
+controls.maxDistance = 30;
+
+scene.add(new THREE.HemisphereLight(0xcfe8ff, 0x203040, 1.1));
+const sun = new THREE.DirectionalLight(0xffffff, 1.4);
+sun.position.set(8, 14, 6);
+sun.castShadow = true;
+scene.add(sun);
+
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(60, 60, 40, 40), new THREE.MeshStandardMaterial({ color: 0xeef4fb, roughness: 0.95 }));
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+const pos = ground.geometry.attributes.position;
+for (let i = 0; i < pos.count; i++) pos.setZ(i, Math.sin(pos.getX(i) * 0.3) * Math.cos(pos.getY(i) * 0.25) * 0.35);
+ground.geometry.computeVertexNormals();
+scene.add(ground);
+
+// trees
+const treeMat = new THREE.MeshStandardMaterial({ color: 0x2f6b4f, flatShading: true });
+for (let i = 0; i < 40; i++) {
+  const t = new THREE.Mesh(new THREE.ConeGeometry(0.9, 2.6, 7), treeMat);
+  const a = Math.random() * Math.PI * 2, r = 12 + Math.random() * 14;
+  t.position.set(Math.cos(a) * r, 1.3, Math.sin(a) * r);
+  t.castShadow = true;
+  scene.add(t);
+}
+
+// the snowman
+const player = new THREE.Group();
+const snow = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7 });
+[[0.9, 0.9], [0.62, 2.15], [0.42, 3.05]].forEach(([r, y]) => {
+  const s = new THREE.Mesh(new THREE.SphereGeometry(r, 24, 16), snow);
+  s.position.y = y; s.castShadow = true; player.add(s);
+});
+const nose = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.4, 8), new THREE.MeshStandardMaterial({ color: 0xff7a1a }));
+nose.rotation.x = Math.PI / 2; nose.position.set(0, 3.05, 0.45); player.add(nose);
+scene.add(player);
+
+// gifts
+const gifts = [];
+const giftColors = [0xe63946, 0x2a9d8f, 0xf4a261, 0x8ecae6];
+function dropGift() {
+  const g = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.7, 0.7), new THREE.MeshStandardMaterial({ color: giftColors[gifts.length % 4] }));
+  g.position.set((Math.random() - 0.5) * 22, 0.4, (Math.random() - 0.5) * 22);
+  g.castShadow = true;
+  scene.add(g); gifts.push(g);
+}
+for (let i = 0; i < 8; i++) dropGift();
+
+// falling snow
+const flakes = new THREE.BufferGeometry();
+const N = 1500, fp = new Float32Array(N * 3);
+for (let i = 0; i < N; i++) { fp[i * 3] = (Math.random() - 0.5) * 60; fp[i * 3 + 1] = Math.random() * 25; fp[i * 3 + 2] = (Math.random() - 0.5) * 60; }
+flakes.setAttribute("position", new THREE.BufferAttribute(fp, 3));
+scene.add(new THREE.Points(flakes, new THREE.PointsMaterial({ color: 0xffffff, size: 0.12 })));
+
+const keys = new Set();
+const map = { ArrowLeft: "left", KeyA: "left", ArrowRight: "right", KeyD: "right", ArrowUp: "up", KeyW: "up", ArrowDown: "down", KeyS: "down" };
+addEventListener("keydown", (e) => { if (map[e.code]) { keys.add(map[e.code]); e.preventDefault(); } });
+addEventListener("keyup", (e) => keys.delete(map[e.code]));
+document.querySelectorAll("#pad button").forEach((b) => {
+  b.addEventListener("pointerdown", () => keys.add(b.dataset.k));
+  ["pointerup", "pointerleave"].forEach((ev) => b.addEventListener(ev, () => keys.delete(b.dataset.k)));
+});
+
+let score = 0, left = 45, playing = true;
+const $score = document.getElementById("score"), $time = document.getElementById("time");
+function resize() {
+  renderer.setSize(innerWidth, innerHeight);
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+}
+addEventListener("resize", resize);
+resize();
+
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  if (playing) {
+    const v = new THREE.Vector3((keys.has("right") - keys.has("left")), 0, (keys.has("down") - keys.has("up")));
+    if (v.lengthSq()) { v.normalize().multiplyScalar(7 * dt); player.position.add(v); player.rotation.y = Math.atan2(v.x, v.z); }
+    player.position.clamp(new THREE.Vector3(-14, 0, -14), new THREE.Vector3(14, 0, 14));
+    for (const g of gifts) {
+      g.rotation.y += dt * 1.5;
+      if (g.visible && g.position.distanceTo(new THREE.Vector3(player.position.x, 0.4, player.position.z)) < 1.3) {
+        g.visible = false; score++; $score.textContent = score;
+        setTimeout(() => { g.position.set((Math.random() - 0.5) * 22, 0.4, (Math.random() - 0.5) * 22); g.visible = true; }, 1200);
+      }
+    }
+    left -= dt;
+    $time.textContent = Math.max(0, Math.ceil(left));
+    if (left <= 0) { playing = false; document.getElementById("final").textContent = `${score} cadeaux ramassés.`; document.getElementById("over").style.display = "grid"; }
+  }
+  const p = flakes.attributes.position;
+  for (let i = 0; i < N; i++) { let y = p.getY(i) - dt * 2.2; if (y < 0) y = 25; p.setY(i, y); }
+  p.needsUpdate = true;
+  controls.target.lerp(player.position, 0.1);
+  controls.update();
+  renderer.render(scene, camera);
+});
+document.getElementById("again").onclick = () => { score = 0; left = 45; playing = true; $score.textContent = 0; document.getElementById("over").style.display = "none"; };
+</script>
+</body>
+</html>

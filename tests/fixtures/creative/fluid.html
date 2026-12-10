@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fluide — WebGL2</title>
+<!-- reference page (scripts/creative_eval.py): written to check the preview, not a model output -->
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font: 14px/1.4 system-ui, sans-serif; color: #e8eefc; }
+  canvas { display: block; width: 100vw; height: 100vh; touch-action: none; }
+  .panel { position: fixed; top: 10px; right: 10px; padding: 10px 12px; border-radius: 12px; background: #0b0f1acc; display: grid; gap: 6px; width: min(240px, calc(100vw - 40px)); }
+  .panel label { display: grid; gap: 2px; }
+  .panel input, .panel select { width: 100%; }
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="Fluide : remuez avec la souris ou le doigt"></canvas>
+<form class="panel" aria-label="Réglages">
+  <label>Dissipation <input id="diss" type="range" min="0.90" max="1" step="0.001" value="0.985"></label>
+  <label>Tourbillon <input id="curl" type="range" min="0" max="50" step="1" value="20"></label>
+  <label>Palette <select id="pal"><option value="0">Aurore</option><option value="1">Lave</option><option value="2">Océan</option></select></label>
+</form>
+<script>
+const canvas = document.getElementById("c");
+const gl = canvas.getContext("webgl2", { alpha: false, preserveDrawingBuffer: false });
+if (!gl) document.body.textContent = "WebGL2 n'est pas disponible sur cet appareil.";
+gl.getExtension("EXT_color_buffer_float");
+const SIM = 128;
+const VS = `#version 300 es
+in vec2 p; out vec2 uv; void main(){ uv = p*0.5+0.5; gl_Position = vec4(p,0.,1.); }`;
+const FS = {
+  advect: `uniform sampler2D v, s; uniform float dt, diss; uniform vec2 px;
+    void main(){ vec2 c = uv - dt*texture(v,uv).xy*px; o = diss*texture(s,c); }`,
+  div: `uniform sampler2D v; uniform vec2 px;
+    void main(){ float l=texture(v,uv-vec2(px.x,0)).x, r=texture(v,uv+vec2(px.x,0)).x, b=texture(v,uv-vec2(0,px.y)).y, t=texture(v,uv+vec2(0,px.y)).y;
+      o = vec4(0.5*(r-l+t-b),0,0,1); }`,
+  curl: `uniform sampler2D v; uniform vec2 px;
+    void main(){ float l=texture(v,uv-vec2(px.x,0)).y, r=texture(v,uv+vec2(px.x,0)).y, b=texture(v,uv-vec2(0,px.y)).x, t=texture(v,uv+vec2(0,px.y)).x;
+      o = vec4(0.5*(r-l-t+b),0,0,1); }`,
+  vort: `uniform sampler2D v, w; uniform vec2 px; uniform float k, dt;
+    void main(){ float l=abs(texture(w,uv-vec2(px.x,0)).x), r=abs(texture(w,uv+vec2(px.x,0)).x), b=abs(texture(w,uv-vec2(0,px.y)).x), t=abs(texture(w,uv+vec2(0,px.y)).x);
+      vec2 f = vec2(t-b, l-r); f /= length(f)+1e-5; f *= k*texture(w,uv).x;
+      o = vec4(texture(v,uv).xy + dt*f, 0, 1); }`,
+  jacobi: `uniform sampler2D pr, d; uniform vec2 px;
+    void main(){ float l=texture(pr,uv-vec2(px.x,0)).x, r=texture(pr,uv+vec2(px.x,0)).x, b=texture(pr,uv-vec2(0,px.y)).x, t=texture(pr,uv+vec2(0,px.y)).x;
+      o = vec4((l+r+b+t-texture(d,uv).x)*0.25,0,0,1); }`,
+  grad: `uniform sampler2D pr, v; uniform vec2 px;
+    void main(){ float l=texture(pr,uv-vec2(px.x,0)).x, r=texture(pr,uv+vec2(px.x,0)).x, b=texture(pr,uv-vec2(0,px.y)).x, t=texture(pr,uv+vec2(0,px.y)).x;
+      o = vec4(texture(v,uv).xy - 0.5*vec2(r-l,t-b), 0, 1); }`,
+  splat: `uniform sampler2D s; uniform vec2 at; uniform vec3 val; uniform float r, aspect;
+    void main(){ vec2 d = uv-at; d.x *= aspect; o = texture(s,uv) + vec4(val*exp(-dot(d,d)/r),0); }`,
+  show: `uniform sampler2D s; uniform int pal;
+    vec3 P(float t){ vec3 a = pal==0 ? vec3(.5,.5,.5) : pal==1 ? vec3(.6,.3,.1) : vec3(.1,.4,.6);
+      vec3 b = pal==0 ? vec3(.5,.5,.5) : pal==1 ? vec3(.5,.3,.2) : vec3(.2,.4,.4);
+      vec3 c = pal==0 ? vec3(1.,1.,1.) : vec3(1.,1.,.8); vec3 e = pal==0 ? vec3(0.,.33,.67) : pal==1 ? vec3(0.,.1,.2) : vec3(.5,.6,.7);
+      return a + b*cos(6.2831*(c*t+e)); }
+    void main(){ vec3 d = texture(s,uv).rgb; float m = clamp(length(d),0.,1.5); o = vec4(P(m*0.6)*min(m*1.4,1.),1); }`,
+};
+function prog(src) {
+  const p = gl.createProgram();
+  for (const [type, text] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, `#version 300 es
+precision highp float; in vec2 uv; out vec4 o; ${src}`]]) {
+    const s = gl.createShader(type); gl.shaderSource(s, text); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+    gl.attachShader(p, s);
+  }
+  gl.bindAttribLocation(p, 0, "p"); gl.linkProgram(p);
+  const u = {}; const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+  for (let i = 0; i < n; i++) { const a = gl.getActiveUniform(p, i); u[a.name] = gl.getUniformLocation(p, a.name); }
+  return { p, u };
+}
+const P = Object.fromEntries(Object.entries(FS).map(([k, v]) => [k, prog(v)]));
+const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+function target(w, h) {
+  const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
+  for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+  const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+  return { t, f, w, h };
+}
+const pair = (w, h) => { let a = target(w, h), b = target(w, h); return { get r() { return a; }, get w() { return b; }, swap() { [a, b] = [b, a]; } }; };
+const vel = pair(SIM, SIM), dye = pair(512, 512), pres = pair(SIM, SIM), dv = target(SIM, SIM), cu = target(SIM, SIM);
+function run(pr, out, uni) {
+  gl.useProgram(pr.p); let unit = 0;
+  for (const [k, v] of Object.entries(uni)) {
+    const loc = pr.u[k]; if (loc == null) continue;
+    if (v && v.t) { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, v.t); gl.uniform1i(loc, unit++); }
+    else if (typeof v === "number") (k === "pal" ? gl.uniform1i : gl.uniform1f).call(gl, loc, v);
+    else if (v.length === 2) gl.uniform2fv(loc, v); else gl.uniform3fv(loc, v);
+  }
+  if (out) { gl.bindFramebuffer(gl.FRAMEBUFFER, out.f); gl.viewport(0, 0, out.w, out.h); }
+  else { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, canvas.width, canvas.height); }
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+}
+const px = [1 / SIM, 1 / SIM];
+const splats = [];
+function splat(x, y, dx, dy) {
+  const aspect = canvas.width / canvas.height, h = (performance.now() / 3000) % 1;
+  const col = [0.5 + 0.5 * Math.cos(6.28 * h), 0.5 + 0.5 * Math.cos(6.28 * (h + 0.33)), 0.5 + 0.5 * Math.cos(6.28 * (h + 0.67))];
+  run(P.splat, vel.w, { s: vel.r, at: [x, y], val: [dx * 6000, dy * 6000, 0], r: 0.0006, aspect }); vel.swap();
+  run(P.splat, dye.w, { s: dye.r, at: [x, y], val: col, r: 0.0008, aspect }); dye.swap();
+}
+let last = null;
+canvas.addEventListener("pointerdown", (e) => { last = [e.clientX, e.clientY]; });
+addEventListener("pointerup", () => { last = null; });
+canvas.addEventListener("pointermove", (e) => {
+  if (!last) return;
+  splats.push([e.clientX / innerWidth, 1 - e.clientY / innerHeight, (e.clientX - last[0]) / innerWidth, -(e.clientY - last[1]) / innerHeight]);
+  last = [e.clientX, e.clientY];
+});
+const $ = (id) => document.getElementById(id);
+let diss = +$("diss").value, curl = +$("curl").value, pal = +$("pal").value;
+$("diss").addEventListener("input", (e) => { diss = +e.target.value; });
+$("curl").addEventListener("input", (e) => { curl = +e.target.value; });
+$("pal").addEventListener("change", (e) => { pal = +e.target.value; });
+function resize() { canvas.width = innerWidth * Math.min(devicePixelRatio, 2); canvas.height = innerHeight * Math.min(devicePixelRatio, 2); }
+addEventListener("resize", resize); resize();
+let t0 = performance.now(), auto = 0;
+function frame(now) {
+  const dt = Math.min((now - t0) / 1000, 0.033); t0 = now;
+  auto += dt;
+  const a = auto * 0.9; splats.push([0.5 + 0.25 * Math.cos(a), 0.5 + 0.25 * Math.sin(a * 1.3), -Math.sin(a) * 0.004, Math.cos(a) * 0.004]);
+  while (splats.length) splat(...splats.shift());
+  run(P.curl, cu, { v: vel.r, px });
+  run(P.vort, vel.w, { v: vel.r, w: cu, px, k: curl, dt }); vel.swap();
+  run(P.div, dv, { v: vel.r, px });
+  for (let i = 0; i < 20; i++) { run(P.jacobi, pres.w, { pr: pres.r, d: dv, px }); pres.swap(); }
+  run(P.grad, vel.w, { pr: pres.r, v: vel.r, px }); vel.swap();
+  run(P.advect, vel.w, { v: vel.r, s: vel.r, dt, diss: 0.99, px }); vel.swap();
+  run(P.advect, dye.w, { v: vel.r, s: dye.r, dt, diss, px }); dye.swap();
+  run(P.show, null, { s: dye.r, pal });
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
