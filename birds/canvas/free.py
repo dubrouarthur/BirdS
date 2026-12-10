@@ -78,8 +78,9 @@ _GRID_HELP = {
         "::: image at=\"8,4,5,3\" query=\"<2 à 4 mots en anglais>\"\n:::\n"
         "Blocs permis dans une case : text (paragraphes, listes, ## sous-titre), callout, quote, kpi, image, chart, "
         "table. Une case par bloc, aucune case ne déborde ni n'en chevauche une autre, tout le contenu de la "
-        "diapositive est dans une case ; image au moins 3x2, graphique 4x3, tableau 4x2. Garde les mises en page "
-        "fixes ({layouts}) quand elles suffisent : la grille sert quand la composition dit quelque chose.\n"
+        "diapositive est dans une case ; image au moins 3x2, graphique 4x3, tableau 4x2. Les mises en page "
+        "fixes ({layouts}) restent des aides, jamais une obligation : compose sur la grille les diapositives clés "
+        "(un chiffre et son explication, une image et son message, des colonnes de couleur).\n"
     ),
     "en": (
         "Free slide composition: write \"{grid}\" after its title, then place each block on a grid of 12 columns by "
@@ -90,8 +91,8 @@ _GRID_HELP = {
         "::: image at=\"8,4,5,3\" query=\"<2 to 4 words>\"\n:::\n"
         "Blocks allowed in a box: text (paragraphs, lists, ## sub-heading), callout, quote, kpi, image, chart, "
         "table. One box per block, no box overflows or overlaps another, all of the slide's content is in a box; "
-        "image at least 3x2, chart 4x3, table 4x2. Keep the fixed layouts ({layouts}) when they do the job: the grid "
-        "is for when the composition says something.\n"
+        "image at least 3x2, chart 4x3, table 4x2. The fixed layouts ({layouts}) are helpers, never a cage: compose "
+        "the key slides on the grid (a figure and its meaning, a picture and its message, coloured columns).\n"
     ),
 }
 
@@ -183,12 +184,12 @@ FREE_SPEC = {
 
 # the progressive pipeline (birds/canvas/progressive.py) with a free model: what its plan and writers add
 FREE_PLAN_NOTE = {
-    "fr": ("Tu peux prévoir {lo} à {hi} {unit} (le nombre demandé s'il y en a un) ; layout=grid pour une diapositive "
-           "que tu composeras librement ; ajoute si tu veux \"style\": {{\"accent\": \"#RRGGBB\", \"font_head\": "
+    "fr": ("Tu peux prévoir {lo} à {hi} {unit} (le nombre demandé s'il y en a un) ; layout=grid pour les diapositives "
+           "que tu composeras librement (2 à 5 diapositives clés d'un deck) ; ajoute si tu veux \"style\": {{\"accent\": \"#RRGGBB\", \"font_head\": "
            "\"<Inter|Poppins|Source Serif 4|Georgia|Carlito>\"}} et, pour un document, \"pages\": {{\"cover\": "
            "true|false, \"toc\": true|false, \"numbered\": true|false}}."),
-    "en": ("You may plan {lo} to {hi} {unit} (the number asked if there is one); layout=grid for a slide you will "
-           "compose freely; add if you like \"style\": {{\"accent\": \"#RRGGBB\", \"font_head\": "
+    "en": ("You may plan {lo} to {hi} {unit} (the number asked if there is one); layout=grid for the slides you will "
+           "compose freely (2 to 5 key slides of a deck); add if you like \"style\": {{\"accent\": \"#RRGGBB\", \"font_head\": "
            "\"<Inter|Poppins|Source Serif 4|Georgia|Carlito>\"}} and, for a document, \"pages\": {{\"cover\": "
            "true|false, \"toc\": true|false, \"numbered\": true|false}}."),
 }

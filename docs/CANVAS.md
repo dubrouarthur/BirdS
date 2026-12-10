@@ -926,3 +926,65 @@ gardés, raisonnement jamais dans le document. `scripts/reasoning_scenarios.py` 
 vrai modèle, non joignable depuis l'environnement de développement le 09/12. À mesurer avant / après sur le jeu fixe
 de `scripts/progressive_eval.py` ; `BIRD_CANVAS_DEPTH=classic` rend les budgets d'avant (le bras « avant »). Attendu :
 des tours plus longs (le plafond du pipeline reste 170 s ; la moyenne mesurée avant était 26 s).
+
+## 20. Canevas libre du grand modèle : grille, encadrés, exercices, style et pages (10/12/2026)
+
+Un modèle aux capacités suffisantes (registre `birds/harness/models.py` : réponse ≥ 6 000 jetons et contexte
+≥ 32 768, lu de sa fiche, jamais de son nom ; Bird 35B aujourd'hui ; `BIRD_CANVAS_FREE=0|1` force) écrit ses
+présentations et documents librement. Les modèles et les 21 mises en page fixes restent des aides, jamais une cage.
+Code : `birds/canvas/free.py` (invites, budgets, `settle`), `birds/canvas/grid.py` ↔ `birds/web/static/canvas-grid.js`
+(même règle, appareil de test partagé `tests/fixtures/canvas_grid.json`), `deck_pptx.draw_grid`,
+`docx_out._free_part`.
+
+- **Diapos composées sur une grille 12 × 6** sous le titre : `# Titre {grid}`, chaque bloc `at="col,ligne,l,h"` et
+  `fill=soft|accent|dark`. Une seule règle pure, en Python et en JS, donne cases, rectangles, tailles de texte (même
+  estimation que le dessin du `.pptx`) et couleur du texte sur chaque fond (AA ≥ 4,5, sinon refus). Débordement,
+  chevauchement, bloc hors case, case trop petite pour un graphique : la diapo revient à une mise en page fixe, avec
+  la raison dans les réparations ; rien n'est coupé ni perdu.
+- **Documents** : structure, nombre et longueur des sections choisis par le modèle (plan 5 à 24 sections, decks 8 à
+  30 diapos, jusqu'à 36 si la demande le dit) ; `::: aside` (encadré), `::: exercise` (énoncé, questions, « Corrigé : »
+  séparé, numéroté sur tout le document ; dans un deck, le corrigé va dans les notes), sections en deux colonnes.
+- **Style et pages** : accent, police des titres et du texte (polices servies par Bird seulement), densité ; garde,
+  sommaire, numérotation (jamais sur une lettre). Les couleurs passent par `tokens.clean/resolve` : un jaune illisible
+  est assombri pour le texte, et la réparation est nommée.
+- **Aperçu = fichier** : cases, tailles et couleurs de l'aperçu viennent du même plan que le `.pptx` (palette du
+  fichier envoyée par le serveur, `doc.gridpal`, posées par CSSOM : CSP stricte) ; titres et numéros du `.docx` =
+  plan de l'aperçu. Encadrés et exercices éditables sur place (titre, texte, points, corrigé).
+- **Bird S 4B inchangé** : tout est conditionné au drapeau du tour ; `scripts/canvas_4b_fingerprint.py --check`
+  (invites, schémas, budgets rendus pour 4 demandes fixes, 127 éléments) donne la même empreinte qu'avant ; les mots
+  `::: exercice` / `::: sidebar` ne sont lus comme tels que sur un tour libre (`dsl.FREE_PARSE`) ; sur les dix
+  références, le chemin 4B rend des documents identiques octet pour octet à ceux du commit de départ.
+
+**Mesure.** `docs/measures/canvas-free-2026-12-10.md` : jeu fixe `evals/canvas_free` (dix demandes exigeantes,
+références écrites à la main), contrôles hors ligne `scripts/free_canvas_eval.py` 10/10, navigateur
+`tests/e2e/canvas_free.spec.js` 40 vues sur 40 (1280 / 360 px, clair / sombre), mesure en direct avant / après sur
+Bird 35B `scripts/free_canvas_live.py`.
+
+## 21. Fichiers réels : plan avec identifiants, documents écrits en code (10/12/2026)
+
+Pour le grand modèle (Bird 35B), un document, un deck ou un tableur peut avoir pour **source un script Python** que le
+modèle écrit (python-docx, python-pptx, openpyxl, matplotlib) : formes, flèches, schémas, graphiques, toute mise en
+page que ces bibliothèques savent dessiner. Bird S 4B n'y vient jamais ; la DSL du canevas reste le chemin rapide.
+
+- **Plan avec identifiants** (`birds/canvas/officemap.py`) : un seul modèle pour les trois formats. `outline(data,
+  nom)` donne un plan compact où chaque élément a un identifiant (`p3` paragraphe, `t1.r2.c1` cellule de tableau,
+  `s2.5` forme d'une diapo, `s2.notes` notes, toujours listées, `Budget!B4` cellule) avec style, formats et formules.
+  `apply(data, nom, ops)` applique des opérations validées par schéma (`OP_SCHEMA` : `set_text`, `set_value`,
+  `insert_after`, `delete`) en gardant les styles des runs, formats de nombre et formules ; le résultat doit se
+  rouvrir, sinon rien n'est rendu.
+- **Documents écrits en code** (`birds/canvas/officecode.py`, `make`) : le modèle écrit le script (avec le plan du
+  fichier joint, posé dans son dossier sous `in.<ext>`) ; le script est contrôlé avant de tourner (`check_code` :
+  modules de document et bibliothèque standard inoffensive seulement, ni processus, ni réseau, ni chemin système ou
+  `../`), exécuté sur le **Bird Runner** (`docs/RUNNER.md`, jamais sur la machine de Bird), le fichier `out.<ext>`
+  validé (`validate` : vrai fichier Office de son type, ≤ 20 Mo, sans macro, plan lisible). Une erreur (fin de la
+  sortie d'erreur, ou refus) revient **une fois** au modèle pour qu'il corrige son script. La source reste avec le
+  fichier (`Made.code`).
+- **Sécurité inchangée** : limites du runner, aucune sortie réseau hors du garde d'egress de Bird, sorties validées.
+
+**Mesure** : `docs/measures/office-files-live-2026-12-10.md` (Bird 35B en direct : modification par identifiant
+7 / 8 avec styles gardés contre 0 / 8 en réécrivant le texte ; documents en code 4 / 4 fichiers réels contre 1 / 4,
+schéma en 8 formes dont 4 flèches, .docx joint modifié 3 / 3 en gardant ses styles). Tests :
+`tests/test_officemap.py`, `tests/test_officecode.py` (runner réel lancé sur un port local).
+
+**Reste** : onglet « Code » et différences de source dans l'interface, choix de ce chemin par le routeur, aides de
+style Bird dans le runner (thème, contraste AA vérifié dans le fichier).

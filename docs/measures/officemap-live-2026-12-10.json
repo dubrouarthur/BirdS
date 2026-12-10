@@ -1,0 +1,197 @@
+{
+ "summary": {
+  "cases": 8,
+  "before_change": 8,
+  "before_styles_kept": 0,
+  "after_valid": 8,
+  "after_change": 7,
+  "after_styles_kept": 7,
+  "after_rest_unchanged": 7,
+  "after_ok": 7,
+  "before_seconds": 0.6,
+  "after_seconds": 0.4
+ },
+ "rows": [
+  {
+   "kind": "docx",
+   "request": "Remplace « progresse » par « double » dans la phrase sur le chiffre d'affaires.",
+   "before": {
+    "seconds": 0.7,
+    "change": true,
+    "styles_kept": false,
+    "rest_unchanged": true,
+    "answer_chars": 154
+   },
+   "after": {
+    "seconds": 0.4,
+    "parsed": true,
+    "valid": true,
+    "opens": true,
+    "refused": 0,
+    "ops": 1,
+    "change": true,
+    "styles_kept": true,
+    "rest_unchanged": true,
+    "ok": true
+   }
+  },
+  {
+   "kind": "docx",
+   "request": "Ajoute après la liste un point : « Ouverture de deux villes ».",
+   "before": {
+    "seconds": 0.9,
+    "change": true,
+    "styles_kept": false,
+    "rest_unchanged": true,
+    "answer_chars": 182
+   },
+   "after": {
+    "seconds": 0.4,
+    "parsed": true,
+    "valid": true,
+    "opens": true,
+    "refused": 0,
+    "ops": 1,
+    "change": true,
+    "styles_kept": true,
+    "rest_unchanged": true,
+    "ok": true
+   }
+  },
+  {
+   "kind": "docx",
+   "request": "Dans le tableau, remplace 2025 par 2026.",
+   "before": {
+    "seconds": 0.7,
+    "change": true,
+    "styles_kept": false,
+    "rest_unchanged": true,
+    "answer_chars": 157
+   },
+   "after": {
+    "seconds": 0.4,
+    "parsed": true,
+    "valid": true,
+    "opens": true,
+    "refused": 0,
+    "ops": 1,
+    "change": true,
+    "styles_kept": true,
+    "rest_unchanged": true,
+    "ok": true
+   }
+  },
+  {
+   "kind": "pptx",
+   "request": "Change le titre de la diapositive 2 en « Résultats 2025 ».",
+   "before": {
+    "seconds": 0.3,
+    "change": true,
+    "styles_kept": false,
+    "rest_unchanged": true,
+    "answer_chars": 77
+   },
+   "after": {
+    "seconds": 0.3,
+    "parsed": true,
+    "valid": true,
+    "opens": true,
+    "refused": 0,
+    "ops": 1,
+    "change": true,
+    "styles_kept": true,
+    "rest_unchanged": true,
+    "ok": true
+   }
+  },
+  {
+   "kind": "pptx",
+   "request": "Écris dans les notes de la diapositive 1 : « Accueillir le comité ».",
+   "before": {
+    "seconds": 0.9,
+    "change": true,
+    "styles_kept": false,
+    "rest_unchanged": true,
+    "answer_chars": 93
+   },
+   "after": {
+    "seconds": 0.4,
+    "parsed": true,
+    "valid": true,
+    "opens": false,
+    "refused": 0,
+    "ops": 1,
+    "ok": false
+   }
+  },
+  {
+   "kind": "xlsx",
+   "request": "Mets le loyer à 1300.",
+   "before": {
+    "seconds": 0.4,
+    "change": true,
+    "styles_kept": false,
+    "rest_unchanged": true,
+    "answer_chars": 66
+   },
+   "after": {
+    "seconds": 0.5,
+    "parsed": true,
+    "valid": true,
+    "opens": true,
+    "refused": 0,
+    "ops": 1,
+    "change": true,
+    "styles_kept": true,
+    "rest_unchanged": true,
+    "ok": true
+   }
+  },
+  {
+   "kind": "xlsx",
+   "request": "Ajoute en A5 le poste « Assurance » et en B5 le montant 90.",
+   "before": {
+    "seconds": 0.5,
+    "change": true,
+    "styles_kept": false,
+    "rest_unchanged": true,
+    "answer_chars": 79
+   },
+   "after": {
+    "seconds": 0.6,
+    "parsed": true,
+    "valid": true,
+    "opens": true,
+    "refused": 0,
+    "ops": 2,
+    "change": true,
+    "styles_kept": true,
+    "rest_unchanged": true,
+    "ok": true
+   }
+  },
+  {
+   "kind": "xlsx",
+   "request": "Fais en sorte que le total inclue la ligne 5.",
+   "before": {
+    "seconds": 0.4,
+    "change": true,
+    "styles_kept": false,
+    "rest_unchanged": true,
+    "answer_chars": 66
+   },
+   "after": {
+    "seconds": 0.5,
+    "parsed": true,
+    "valid": true,
+    "opens": true,
+    "refused": 0,
+    "ops": 1,
+    "change": true,
+    "styles_kept": true,
+    "rest_unchanged": true,
+    "ok": true
+   }
+  }
+ ]
+}

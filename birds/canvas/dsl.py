@@ -39,6 +39,7 @@ from __future__ import annotations
 
 import copy
 import re
+from contextvars import ContextVar
 
 KINDS = ("deck", "doc", "code", "sheet")
 THEMES = ("corporate", "modern", "warm", "forest", "night")
@@ -57,6 +58,10 @@ PART_TYPES = ("text", "list", "kpi", "image", "chart", "table", "timeline", "quo
 # the free canvas (birds/canvas/free.py, docs/CANVAS.md § 20): a sidebar and an exercise with its answer; a part on a
 # slide's grid (birds/canvas/grid.py) carries ``box`` and ``fill``; a grid slide has the layout below
 FREE_PARTS = ("aside", "exercise")
+# the words that name them (« ::: sidebar », « ::: exercice ») are read as such only on a free-canvas turn: the small
+# model's answers parse exactly as before (an unknown directive, its lines kept as text). Set by ``parse(free=…)`` or
+# for a whole turn (canvas_web.free_for); a document already holding such parts keeps them (``validate``).
+FREE_PARSE: ContextVar[bool] = ContextVar("bird_canvas_free_parse", default=False)
 FREE_LAYOUTS = ("grid",)
 CHART_TYPES = ("bar", "line", "pie")
 # the slide layouts a block may ask for (birds/canvas/layouts.py picks and validates them; the cover is the deck's own)
@@ -513,6 +518,8 @@ def directive_part(word: str, rest: str, body: list[str], title: str, repairs: l
     resolves through the component registry (``::: jauge`` is drawn as a KPI, ``::: tarifs`` as a table) with a
     visible repair; a block whose body has text never comes out empty (its lines are kept as text)."""
     kind = _TYPE_ALIASES.get(word.lower(), "")
+    if kind in FREE_PARTS and not FREE_PARSE.get():
+        kind = ""  # the small model's path: as before the free canvas
     if not kind and word:
         from . import components
 
@@ -1069,8 +1076,15 @@ def _block_level(lines: list[str]) -> tuple[int | None, bool]:
 
 
 def parse(text: object, kind: str = "deck", lang: str = "fr", repairs: list[str] | None = None,
-          title_hint: str = "") -> dict:  # fmt: skip
-    """The document written in ``text`` (any string). Never raises; ``repairs`` receives what was fixed."""
+          title_hint: str = "", free: bool | None = None) -> dict:  # fmt: skip
+    """The document written in ``text`` (any string). Never raises; ``repairs`` receives what was fixed. ``free``:
+    read the free canvas's sidebars and exercises (None: as the turn says, ``FREE_PARSE``)."""
+    if free is not None:
+        token = FREE_PARSE.set(free)
+        try:
+            return parse(text, kind, lang, repairs, title_hint)
+        finally:
+            FREE_PARSE.reset(token)
     repairs = repairs if repairs is not None else []
     doc = empty(kind, lang)
     src = str(text if text is not None else "")

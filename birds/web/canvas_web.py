@@ -1368,8 +1368,20 @@ def _t(lang: str, fr: str, en: str) -> str:
     return en if lang == "en" else fr
 
 
-def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str, system, history, lang: str,
-               mode: str, attached: bool = False, single: bool = False):  # fmt: skip
+def run_canvas(agent, p: turn.Plan, request, ctx, **kw):
+    """``_run_canvas`` with the free canvas's reading flag (dsl.FREE_PARSE) set for this turn only: never left on
+    for the next request served by the same thread."""
+    from birds.canvas import dsl
+
+    token = dsl.FREE_PARSE.set(False)
+    try:
+        return _run_canvas(agent, p, request, ctx, **kw)
+    finally:
+        dsl.FREE_PARSE.reset(token)
+
+
+def _run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str, system, history, lang: str,
+                mode: str, attached: bool = False, single: bool = False):  # fmt: skip
     """A create or patch turn (see birds.canvas.turn). Returns the harness Run; ``run.canvas`` holds the result.
     ``single``: the request is built on the conversation (a file of an earlier turn, what was just said:
     birds.harness.history.builds_on), so it is made in one generation that reads the history, not in steps."""
@@ -2021,6 +2033,9 @@ def free_for(p: turn.Plan, agent) -> None:
 
     kind = p.kind if p.mode == "create" else (p.base or {}).get("kind")
     if kind in ("deck", "doc") and free.enabled(getattr(agent, "llm", None)):
+        from birds.canvas import dsl
+
+        dsl.FREE_PARSE.set(True)  # this turn's answer is read with its sidebars and exercises (the request's context)
         p.free = True
         p.free_tokens = free.answer_tokens(getattr(agent, "llm", None))
 

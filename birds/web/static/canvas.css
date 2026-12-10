@@ -5372,6 +5372,7 @@ button.cv-change .cv-change-name {
   inset: 0;
   z-index: 1;
   pointer-events: none;
+  container-type: inline-size; /* its cqi is the slide's full width (the slide's own is its padded content) */
 }
 .cv-gcell {
   position: absolute;
@@ -5480,6 +5481,9 @@ button.cv-change .cv-change-name {
   text-align: end;
   color: var(--t-muted);
 }
+.cv-gquote > cite::before {
+  content: "— ";
+}
 .cv-gfill .cv-gquote > cite {
   color: inherit;
 }
@@ -5541,14 +5545,32 @@ button.cv-change .cv-change-name {
 .cv-exercise ol,
 .cv-aside ul {
   margin: 0 0 0.5em;
-  padding-inline-start: 1.4em;
+  padding-inline-start: 1.6em;
+  list-style: decimal; /* « 1. » as in the .docx (docx_out._free_part) */
+}
+.cv-aside ul {
+  list-style: disc;
+}
+.cv-exercise ol > li,
+.cv-aside ul > li {
+  display: list-item;
+  padding: 0;
+}
+.cv-exercise ol > li::before,
+.cv-aside ul > li::before {
+  content: none;
 }
 .cv-answer {
   margin-block-start: 0.6em;
 }
 .cv-answer > summary {
+  display: list-item;
+  list-style: disclosure-closed inside;
   cursor: pointer;
   font-weight: 600;
+}
+.cv-answer[open] > summary {
+  list-style-type: disclosure-open;
 }
 .cv-answer > summary:focus-visible {
   outline: 2px solid var(--accent);
@@ -5556,4 +5578,8 @@ button.cv-change .cv-change-name {
 }
 .cv-answer > p {
   margin: 0.4em 0 0;
+}
+/* a picture still to find, in a grid cell: its title and its search button, never cut by the cell */
+.cv-gcell .cv-img-ph-q {
+  display: none;
 }

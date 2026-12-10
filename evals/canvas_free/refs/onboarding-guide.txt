@@ -1,0 +1,46 @@
+---
+title: Welcome to the support team
+subtitle: New-hire onboarding guide
+template: procedure
+title page: yes
+contents: yes
+lang: en
+accent: #7C3AED
+---
+# Your first day
+You will meet your buddy, set up your tools and shadow two calls. Nothing is expected from you yet: watch, ask, take notes.
+::: aside title="Tip"
+Keep a running list of questions. Your buddy sets aside thirty minutes at the end of each day for them.
+:::
+# Our tools
+- The ticket desk, where every request lives
+- The knowledge base, our shared memory
+- The team chat, for quick questions
+::: aside title="Tip"
+Search the knowledge base before asking: most answers are there, and gaps are worth reporting.
+:::
+# How we answer {columns}
+## Tone
+Friendly, precise, never defensive. We say what we will do and when.
+## Speed
+First reply within two hours on working days.
+## Quality
+Every answer is checked against the knowledge base.
+# Your first week
+::: exercise title="First-week checklist"
+Complete each item and tick it with your buddy on Friday.
+- Answer five simple tickets with review
+- Write one knowledge base article
+- Shadow an escalation call
+Answer: There is no single right answer: your buddy reviews each item with you.
+:::
+# Escalations
+When a request is beyond your scope, escalate it in the ticket desk with a short summary and the steps already tried.
+::: aside title="Tip"
+A good escalation summary fits in three lines: the problem, what was tried, what the customer expects.
+:::
+# Who to ask
+| Topic | Contact |
+| Tools and access | IT desk |
+| Product questions | Product specialists |
+| Your schedule | Team lead |

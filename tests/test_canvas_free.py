@@ -79,7 +79,7 @@ Corrigé : =SOMME(A:A)
 
 def _free_doc(text: str, kind: str, free_on: bool = True) -> tuple[dict, list[str]]:
     repairs: list[str] = []
-    doc = dsl.parse(text, kind, "fr", repairs)
+    doc = dsl.parse(text, kind, "fr", repairs, free=free_on)
     turn.finish_doc(doc, kind, "fais une présentation", "fr", repairs, free=free_on)
     return dsl.validate(doc), repairs
 
@@ -151,7 +151,7 @@ def test_progressive_free_plan_and_writing():
 
 def test_parse_reads_boxes_fills_free_parts_style_and_pages():
     repairs: list[str] = []
-    doc = dsl.parse(DECK, "deck", "fr", repairs)
+    doc = dsl.parse(DECK, "deck", "fr", repairs, free=True)
     b = doc["blocks"][0]
     assert b["layout"] == "grid"
     assert [p.get("box") for p in b["parts"]] == [[1, 1, 7, 6], [1, 1, 7, 6], [8, 1, 5, 3], [8, 4, 5, 3]]
@@ -160,17 +160,17 @@ def test_parse_reads_boxes_fills_free_parts_style_and_pages():
     ex = doc["blocks"][2]["parts"][0]
     assert ex == {"t": "exercise", "title": "Calcul", "text": "Calculez la marge.", "items": ["sur une livraison"],
                   "answer": "2,10 € par course"}  # fmt: skip
-    d = dsl.parse(DOC, "doc", "fr")
+    d = dsl.parse(DOC, "doc", "fr", free=True)
     assert d["_pages"] == {"title_page": "oui", "toc": "oui", "numbered": "non"}
     assert d["blocks"][0]["parts"][1]["t"] == "aside"
 
 
 def test_round_trip_through_the_text_format_keeps_boxes_and_free_parts():
     deck, _ = _free_doc(DECK, "deck")
-    again = dsl.validate(dsl.parse(dsl.to_dsl(deck), "deck"))
+    again = dsl.validate(dsl.parse(dsl.to_dsl(deck), "deck", free=True))
     assert [b["parts"] for b in again["blocks"]] == [b["parts"] for b in deck["blocks"]]
     doc, _ = _free_doc(DOC, "doc")
-    again = dsl.validate(dsl.parse(dsl.to_dsl(doc), "doc"))
+    again = dsl.validate(dsl.parse(dsl.to_dsl(doc), "doc", free=True))
     assert [b["parts"] for b in again["blocks"]] == [b["parts"] for b in doc["blocks"]]
 
 
@@ -309,3 +309,54 @@ def test_grid_fixture_matches_the_browser():
     node = subprocess.run(["node", "--test", str(ROOT / "tests" / "js" / "canvas-grid.test.mjs")],
                           capture_output=True, text=True, timeout=120)  # fmt: skip
     assert node.returncode == 0, node.stdout[-2000:] + node.stderr[-2000:]
+
+
+# ------------------------------------------------------------------ the browser's palette, the follow-ups, the eval set
+
+
+def test_public_sends_the_exporters_palette_for_a_grid_deck():
+    from birds.web import canvas_web
+
+    deck, _ = _free_doc(DECK, "deck")
+    out = canvas_web.public(deck)
+    assert out["gridpal"]["theme"] == (deck.get("theme") or "corporate")
+    assert out["gridpal"]["p"] == deck_pptx.build(io.BytesIO(), deck, [])["palette"]  # the .pptx's own colours
+    doc, _ = _free_doc(DOC, "doc")
+    assert "gridpal" not in canvas_web.public(doc)
+
+
+def test_a_free_document_offers_its_own_follow_ups():
+    from birds.canvas import templates
+
+    doc, _ = _free_doc(DOC, "doc")
+    chips = templates.next_steps(doc, "fr")
+    assert 2 <= len(chips) <= 3
+    labels = [c["label"] for c in chips]
+    assert "Un exercice de plus" in labels
+    assert not any(x.startswith("Ajouter «") for x in labels)  # the template is only its page look
+
+
+def test_the_eval_references_are_valid_and_meet_their_expectations():
+    import sys
+
+    sys.path.insert(0, str(ROOT))
+    from scripts import free_canvas_eval as ev
+
+    for case in ev.load():
+        doc, repairs, raw = ev.build_doc(case)
+        c = ev.counts(doc)
+        assert ev.same(doc, dsl.validate(doc)) and c["blocks"] == raw["blocks"], case["id"]
+        assert not ev.expectations(case, doc, c, repairs), case["id"]
+        assert ev.small_path(case)["ok"], case["id"]
+
+
+def test_the_small_model_reads_a_sidebar_or_an_exercise_word_as_before():
+    """« ::: exercice » or « ::: sidebar » from Bird S 4B: an unknown directive, its lines kept as text (as before the
+    free canvas); the same words on a free turn: the parts themselves."""
+    text = "# Chapitre\n::: exercice\nCalculez la somme.\nCorrigé : 4\n:::\n::: sidebar\nUn conseil.\n:::\n"
+    small = dsl.parse(text, "doc", "fr")
+    assert not any(p["t"] in dsl.FREE_PARTS for b in small["blocks"] for p in b["parts"])
+    assert "Calculez" in str(small) and "Un conseil" in str(small)
+    big = dsl.parse(text, "doc", "fr", free=True)
+    assert [p["t"] for p in big["blocks"][0]["parts"]] == ["exercise", "aside"]
+    assert not dsl.FREE_PARSE.get()  # the flag never outlives the call

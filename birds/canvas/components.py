@@ -68,7 +68,12 @@ REGISTRY: tuple[Component, ...] = (
               "q&r", "q&a")),  # fmt: skip
     Component("gallery", ("deck", "site"), "image", {"fr": "galerie", "en": "gallery"}, ("galerie", "grille d'images",
               "mosaique", "portfolio")),  # fmt: skip
+    # the free canvas of the larger model (birds/canvas/free.py): a sidebar and an exercise with its answer, read only
+    # on its turns (dsl.FREE_PARSE), never offered nor named by a word here (the small model's path is unchanged)
+    Component("aside", ("doc",), "aside", {"fr": "encadré latéral", "en": "sidebar"}),
+    Component("exercise", ("doc",), "exercise", {"fr": "exercice", "en": "exercise"}),
 )
+FREE = ("aside", "exercise")
 BY_NAME = {c.name: c for c in REGISTRY}
 PART_OF = {c.name: c.part for c in REGISTRY}
 MAX_ENUM = 12  # the EditIntent schema offers at most this many components (a 4B model reads short enums well)
@@ -87,7 +92,7 @@ def fold(text: object) -> str:
     return re.sub(r"[\s_]+", " ", s).strip()
 
 
-_ALIASES = {fold(a): c.name for c in REGISTRY for a in (c.name, *c.aliases)}
+_ALIASES = {fold(a): c.name for c in REGISTRY if c.name not in FREE for a in (c.name, *c.aliases)}
 
 
 def of(word: object) -> Component | None:

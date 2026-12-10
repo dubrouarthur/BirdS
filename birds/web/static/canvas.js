@@ -4534,14 +4534,20 @@ function exerciseNo(doc, part) {
 
 /** A sidebar (« encadré ») or an exercise with its answer (free canvas): a shaded box with an accent bar, as the
  *  .docx draws it (docx_out._box); the answer folds under a native disclosure in the preview, printed in the file. */
+// in the document's own language, as the .docx writes them (docx_out.LABELS), whatever the interface's
+const FREE_LABELS = {
+  fr: { exercise: "Exercice", answer: "Corrigé", aside: "Encadré" },
+  en: { exercise: "Exercise", answer: "Answer", aside: "Sidebar" },
+};
 function freePart(doc, b, p, k) {
   const path = `${b.id}:p${k}`;
   const ex = p.t === "exercise";
-  const label = ex ? `${t("cv.free.exercise")} ${exerciseNo(doc, p)}` : "";
+  const L = FREE_LABELS[doc.lang === "en" ? "en" : "fr"];
+  const label = ex ? `${L.exercise} ${exerciseNo(doc, p)}` : "";
   const items = (p.items || []).filter((x) => String(x).trim());
   return h(
     "section",
-    { class: ex ? "cv-exercise" : "cv-aside", "aria-label": ex ? label : p.title || t("cv.free.aside") },
+    { class: ex ? "cv-exercise" : "cv-aside", "aria-label": ex ? label : p.title || L.aside },
     ex || p.title
       ? h(
           "p",
@@ -4562,7 +4568,7 @@ function freePart(doc, b, p, k) {
       ? h(
           "details",
           { class: "cv-answer" },
-          h("summary", { text: t("cv.free.answer") }),
+          h("summary", { text: L.answer }),
           editable("p", "", p.answer, `${path}:answer`, { multiline: true }),
         )
       : null,

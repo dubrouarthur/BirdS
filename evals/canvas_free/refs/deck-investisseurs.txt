@@ -1,0 +1,125 @@
+---
+title: Cargo Express
+subtitle: Levée de fonds Série A
+image: cargo bike delivery city
+accent: #0F766E
+police-titres: Poppins
+---
+# Le problème {grid}
+::: text at="1,1,7,6"
+## Les centres-villes ferment aux camionnettes
+- Zones à faibles émissions dans 43 agglomérations
+- Livraisons du dernier kilomètre : 25 % des émissions urbaines du fret
+- Les commerçants veulent livrer en moins de deux heures
+:::
+::: kpi at="8,1,5,3" fill=accent
+43 | ZFE en France
+:::
+::: image at="8,4,5,3" query="delivery van city traffic"
+:::
+Notes : On part de la contrainte réglementaire, concrète pour les investisseurs.
+
+# Notre solution {grid}
+::: heading at="1,1,12,1"
+Des vélos cargos électriques, une plateforme, un réseau de micro-hubs
+:::
+::: list at="1,2,4,5" fill=soft
+- Vélos cargos 250 kg
+- Micro-hubs en pied d'immeuble
+- Tournées optimisées
+:::
+::: list at="5,2,4,5" fill=soft
+- API pour les commerçants
+- Suivi en temps réel
+- Preuve de livraison
+:::
+::: list at="9,2,4,5" fill=dark
+- Zéro émission locale
+- Deux fois plus rapide en hypercentre
+- Coût par colis maîtrisé
+:::
+Notes : Trois briques, chacune défendable seule.
+
+# Le marché
+::: kpi
+4,2 Md€ | Dernier kilomètre urbain en France
+18 % | Croissance annuelle
+:::
+Notes : Source : étude de marché interne, à citer avec prudence.
+
+# Traction {grid}
+::: chart at="1,1,8,6" type=line unit="k colis"
+T1 2025: 12
+T2 2025: 19
+T3 2025: 31
+T4 2025: 46
+:::
+::: kpi at="9,1,4,3" fill=soft
+46 k | Colis au T4 2025
+:::
+::: callout at="9,4,4,3"
+Rentabilité unitaire atteinte à Lyon depuis octobre.
+:::
+Notes : Insister sur la courbe et la rentabilité unitaire.
+
+# Nos clients
+- Commerces de centre-ville : 320 enseignes
+- E-commerçants régionaux : 45 comptes
+- Deux collectivités en contrat cadre
+Notes : Citer deux logos sans les afficher.
+
+# Modèle économique
+| Offre | Prix | Marge brute |
+| Course unitaire | 6,90 € | 31 % |
+| Abonnement commerce | 290 €/mois | 44 % |
+| Contrat collectivité | sur devis | 38 % |
+Notes : La marge progresse avec la densité des tournées.
+
+# Concurrence {compare}
+::: compare
+Camionnettes :
+- Bloquées par les ZFE
+- Coût en hausse
+Livreurs indépendants :
+- Qualité variable
+- Pas de gros volumes
+Cargo Express :
+- Volume et vitesse
+- Zéro émission
+:::
+Notes : Notre avantage : la densité des micro-hubs.
+
+# Équipe {grid}
+::: text at="1,1,6,6"
+## Fondateurs
+- Claire, ex-directrice logistique, 12 ans
+- Hugo, ingénieur, ancien CTO d'une plateforme de tournées
+- Nadia, finance, deux levées réussies
+:::
+::: quote at="7,1,6,6" fill=soft
+Nous avons construit le réseau que nous aurions voulu utiliser.
+— Claire, cofondatrice
+:::
+Notes : Montrer l'expérience opérationnelle.
+
+# Feuille de route
+::: timeline
+2026: Lyon, Bordeaux, Nantes
+2027: Six nouvelles villes
+2028: Dix villes, rentabilité groupe
+:::
+Notes : Calendrier prudent, chaque ville rentable en 18 mois.
+
+# La levée
+::: kpi
+8 M€ | Série A
+24 mois | De visibilité
+:::
+- 50 % ouverture de villes
+- 30 % produit et plateforme
+- 20 % équipe commerciale
+Notes : Répartition des fonds, puis l'appel à l'action.
+
+# Merci {closing}
+Contact : levee@cargo-express.example
+Notes : Laisser la diapo affichée pendant les questions.

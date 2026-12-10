@@ -709,7 +709,7 @@ def read_block(text: str, o: Outline, i: int, lang: str, repairs: list[str], fre
     content = re.sub(r"(?m)^\s*---\s*$", "", content)  # a front matter or a slide separator: not ours here
     if not re.search(r"(?m)^\s{0,3}#{1,3}\s", content):
         content = f"# {it.title}\n" + content
-    doc = dsl.parse(content, o.kind, lang, repairs)
+    doc = dsl.parse(content, o.kind, lang, repairs, free=free)  # a worker thread: the turn's flag said here
     blocks = doc.get("blocks") or []
     parts: list[dict] = []
     for k, b in enumerate(blocks if o.kind == "doc" else blocks[:1]):

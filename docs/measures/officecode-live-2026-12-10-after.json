@@ -1,0 +1,99 @@
+{
+ "summary": {
+  "arm": "after",
+  "cases": 4,
+  "opens": 4,
+  "seconds_mean": 4.4,
+  "shapes": 8,
+  "arrows": 4,
+  "connectors": 0,
+  "charts": 0,
+  "pictures": 1,
+  "tables": 2,
+  "formulas": 10,
+  "slides": 5,
+  "edit_checks": "7/7",
+  "self_healed": 0
+ },
+ "rows": [
+  {
+   "id": "deck-schema",
+   "arm": "after",
+   "seconds": 5.2,
+   "attempts": 1,
+   "errors": [],
+   "code_lines": 89,
+   "opens": true,
+   "counts": {
+    "slides": 5,
+    "shapes": 8,
+    "arrows": 4,
+    "connectors": 0,
+    "charts": 0,
+    "pictures": 0,
+    "tables": 0,
+    "notes": 0
+   },
+   "pdf_pages": 5
+  },
+  {
+   "id": "report-chart",
+   "arm": "after",
+   "seconds": 4.7,
+   "attempts": 1,
+   "errors": [],
+   "code_lines": 72,
+   "opens": true,
+   "counts": {
+    "headings": 5,
+    "paragraphs": 9,
+    "tables": 1,
+    "pictures": 1,
+    "charts": 0
+   },
+   "pdf_pages": 1
+  },
+  {
+   "id": "budget-formulas",
+   "arm": "after",
+   "seconds": 6.4,
+   "attempts": 1,
+   "errors": [],
+   "code_lines": 102,
+   "opens": true,
+   "counts": {
+    "sheets": 1,
+    "formulas": 10,
+    "charts": 0,
+    "number_formats": 16
+   },
+   "pdf_pages": 1
+  },
+  {
+   "id": "edit-docx",
+   "arm": "after",
+   "seconds": 1.3,
+   "attempts": 1,
+   "errors": [],
+   "code_lines": 21,
+   "opens": true,
+   "counts": {
+    "headings": 1,
+    "paragraphs": 4,
+    "tables": 1,
+    "pictures": 0,
+    "charts": 0
+   },
+   "pdf_pages": 1,
+   "edit": {
+    "double": true,
+    "row_2026": true,
+    "conclusion_italic": true,
+    "bold_13pt_kept": true,
+    "heading_kept": true,
+    "bullet_kept": true,
+    "table_style_kept": true
+   }
+  }
+ ]
+}

@@ -218,10 +218,18 @@ def next_steps(doc: dict, lang: str = "fr") -> list[dict]:
             add(f"Développer « {t} »" if fr else f"Expand “{t}”",
                 f"Développe la section {t}" if fr else f"Expand the {t} section")  # fmt: skip
         return out
-    for name in st["missing"][:1] + st["optional_missing"][:1]:
+    # a document the larger model composed freely (free.apply_pages chose its pages, or it holds a sidebar or an
+    # exercise): the template is only its page look, its expected sections are no follow-up (« Participants » on a CV)
+    free = bool(doc.get("pages")) or any(p.get("t") in ("aside", "exercise") for b in doc.get("blocks") or []
+                                         for p in b.get("parts") or [])  # fmt: skip
+    for name in [] if free else st["missing"][:1] + st["optional_missing"][:1]:
         add(f"Ajouter « {name} »" if fr else f"Add “{name}”",
             f"Ajoute une section {name} au document" if fr else f"Add a {name} section to the document")  # fmt: skip
     kinds = {p.get("t") for b in doc.get("blocks") or [] for p in b.get("parts") or []}
+    if "exercise" in kinds:  # a course the larger model wrote (free canvas): one more exercise, with its answer
+        add("Un exercice de plus" if fr else "One more exercise",
+            "Ajoute un exercice corrigé à la dernière section" if fr
+            else "Add an exercise with its answer to the last section")  # fmt: skip
     if tpl.letter:
         add("Plus formelle" if fr else "More formal",
             "Rends la lettre plus formelle" if fr else "Make the letter more formal")  # fmt: skip
@@ -237,12 +245,16 @@ def next_steps(doc: dict, lang: str = "fr") -> list[dict]:
                             "Pricing table", "Add a pricing table in the Pricing section"),
             "procedure": ("Tableau des étapes", "Ajoute un tableau des étapes (étape, qui, quand)",
                           "Steps table", "Add a steps table (step, who, when)"),
-        }.get(tpl.id, ("Tableau de synthèse", "Ajoute un tableau de synthèse", "Summary table",
-                       "Add a summary table"))  # fmt: skip
+        }.get("" if free else tpl.id, ("Tableau de synthèse", "Ajoute un tableau de synthèse", "Summary table",
+                                       "Add a summary table"))  # fmt: skip
         add(what[0] if fr else what[2], what[1] if fr else what[3])
     if "image" not in kinds and tpl.id in ("rapport", "proposition", "cadrage"):
         add("Ajouter une image" if fr else "Add a picture",
             "Ajoute une image d'illustration dans la première section" if fr
             else "Add an illustration picture to the first section")  # fmt: skip
+    if free and "aside" not in kinds:
+        add("Ajouter un encadré" if fr else "Add a sidebar",
+            "Ajoute un encadré qui résume l'essentiel dans la première section" if fr
+            else "Add a sidebar summing up the key points in the first section")  # fmt: skip
     add("Plus concis" if fr else "More concise", "Rends le document plus court" if fr else "Make the document shorter")
     return out

@@ -1,0 +1,28 @@
+---
+title: Thermia
+subtitle: Le thermostat connecté qui apprend vos habitudes
+template: proposition
+garde: non
+sommaire: non
+numerotation: non
+accent: #C2410C
+---
+# En bref
+Thermia pilote votre chauffage pièce par pièce et réduit la facture sans perte de confort. Il s'installe en vingt minutes à la place de votre thermostat actuel.
+::: kpi
+-22 % | Consommation de chauffage, en moyenne
+20 min | Pose
+5 ans | Garantie
+:::
+# Ce qu'il fait
+- Apprend vos horaires en une semaine
+- Baisse la consommation quand la maison est vide
+- Se pilote depuis le téléphone, sans abonnement
+::: aside title="Garantie et service"
+Cinq ans de garantie, pièces et main-d'œuvre. Support en France, du lundi au samedi.
+:::
+# Caractéristiques
+| Élément | Valeur |
+| Compatibilité | Chaudières gaz, pompes à chaleur, radiateurs électriques |
+| Connexion | Wi-Fi 2,4 GHz |
+| Alimentation | Secteur ou deux piles AA |
