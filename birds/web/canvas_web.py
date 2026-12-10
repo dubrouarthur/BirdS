@@ -1455,6 +1455,13 @@ def _run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str
         return run_restore(p, ctx, agent, lang)
     if p.mode == "ask":
         return run_said(p, agent, lang, words)
+    from . import canvas_work
+
+    if canvas_work.wanted(agent, p, request):
+        # a code page backed by a project, on a model that works in a loop (Bird 35B): read, edit, run, fix, run
+        # again, checked before the turn ends (birds/canvas/work.py); every other canvas turn runs as before
+        return canvas_work.run_work(agent, p, request, ctx, user_sent=user_sent, words=words, system=system,
+                                    history=history, lang=lang)  # fmt: skip
     if p.mode == "create" and p.prior:
         # the subject is the earlier request's; this message says what to change in the new version
         words, user_sent = f"{p.prior}\n{words}", f"{p.prior}\n\n{user_sent}"

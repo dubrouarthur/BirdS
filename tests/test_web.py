@@ -1093,7 +1093,11 @@ def test_static_payload_budget():
     # merged with « Connecter un dépôt » (10/12/2026, +38.5 kB): ceiling 5075000
     # Send always in view on a phone (10/12/2026: the pills shrink before Send, « + Outils » keeps its + while typing,
     # the model's short name up to 480 px; +1.1 kB): measured 5075138, ceiling 5077000
-    assert total < 5077000, f"static payload is {total} bytes"
+    # the code work loop (10/12/2026, docs/CODE_PROJECTS.md « Le modèle travaille en boucle »: the step's diff view in
+    # mcp-step.js and studio-chip.css, the project event and the automatic continuation in canvas.js and app.js, the
+    # strings FR/EN; +4.8 kB): measured 5078738, ceiling 5080000
+    # merged with the code work loop (10/12/2026, +4.8 kB): ceiling 5082000
+    assert total < 5082000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

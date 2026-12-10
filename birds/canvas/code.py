@@ -363,7 +363,11 @@ def apply_edits(original: str, text: str) -> tuple[str | None, int, int]:
         if at < 0:
             refused += 1
             continue
-        lines[at : at + len(want)] = new.split("\n") if new.strip() else []
+        from .exactedit import reindent
+
+        # found with the indentation set aside: the replacement gets the file's own (never written back dedented)
+        found = lines[at : at + len(want)]
+        lines[at : at + len(want)] = reindent(found, old.split("\n"), new.split("\n")) if new.strip() else []
         out, applied = "\n".join(lines), applied + 1
     return (out[:MAX_FILE] if applied else None), applied, refused
 

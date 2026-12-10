@@ -57,6 +57,49 @@ Markdown ni d'URL, pas de recopie de la demande, pas de « Voici… ». Refusé 
 changements (« Modifie style.css, ajoute app.js »). L'historique dit lequel des deux (« Message écrit par Bird » /
 « Message tiré des fichiers modifiés »).
 
+### Le modèle travaille en boucle (Bird 35B / 35B Fast)
+
+Sur les modèles dont l'autonomie le permet (`Autonomy.work_loop`, profils LOOSE ; `BIRD_WORK_LOOP=0|1` pour forcer),
+une modification d'une page de code liée à un projet n'est plus une réécriture unique : `birds/web/canvas_work.py`
+lance la boucle de `birds/canvas/work.py`. Le modèle lit, cherche, modifie (`project_edit` : remplacements exacts,
+plusieurs à la fois, tout ou rien, erreurs avec les lignes les plus proches numérotées, indentation recalée —
+`birds/canvas/exactedit.py`), écrit, supprime, déplace, compare (`project_diff`), annule ses propres versions
+(`project_undo`), tient une liste de tâches (`todo_write`, affichée comme le plan) et lance des commandes
+(`project_run`, Bird Runner, dossier du projet conservé d'une commande à l'autre, sortie en direct). Chaque
+modification est une version du projet ; la page se recharge à chaque version (événement `project`).
+
+Garde-fous (`WorkPolicy`) : budgets d'étapes, d'appels, d'écritures, de commandes, de temps et de jetons ;
+relancer les tests après une modification est permis, la vraie répétition (même appel, même version, même résultat)
+est refusée ; la même erreur trois fois rend la main avec un résumé honnête. Le tour ne se dit pas terminé tant que
+la dernière commande a échoué : le harnais relance lui-même la dernière vérification si le projet a changé depuis.
+Une commande demande confirmation une fois par préfixe (`npm test`, `python -m pytest`, `bash run_tests.sh`…) ; un
+code donné en ligne (`python -c`, `node -e`, `bash -c`) ou une chaîne (`;`, `&&`, `|`) n'est autorisé que tel quel, une
+installation demande toujours (lue aussi sans ses guillemets ni ses barres obliques), et un texte suspect lu dans le
+projet — y compris dans l'aperçu du premier message, traité comme une donnée externe, secrets masqués, `.env` jamais
+montré — fait redemander. Cette confirmation est un consentement, pas un bac à sable : le modèle peut modifier les
+scripts du projet (package.json, conftest.py, Makefile) qu'une commande déjà autorisée lance ; la barrière est
+l'isolement de Bird Runner (conteneur à part, réseau coupé par défaut, docs/RUNNER.md). Un segment s'arrête avant la
+fin de la requête — avant une génération comme avant une commande qui ne finirait pas à temps — et reprend seul
+(`work_continue`, état signé, utilisable une seule fois). Le reçu du tour (jetons, énergie) compte tous ses segments.
+Dans le chat hors boucle (Bird S 4B compris), les outils du projet sont inchangés (pas de console pour
+`project_run`) ; seule la boucle ouvre la console de Bird Runner dès le début d'une commande.
+
+Ce que le modèle lit est exact : `project_read` rend des lignes entières et, quand la page s'arrête avant la fin
+demandée, les arguments exacts de la page suivante ; une sortie de commande trop longue garde son début **et** sa fin,
+avec le nombre de caractères retirés. Les notes du harnais arrivent entre `<bird-harness>` et `</bird-harness>` ; ce
+marqueur, dans un fichier ou une sortie d'outil, est cassé avant d'atteindre le modèle (une « note » plantée dans le
+dépôt reste une donnée). La liste de tâches est rappelée toutes les 10 étapes sans mise à jour (une seule tâche en
+cours à la fois), et la consigne de fin demande un audit point par point (prévu n'est pas fait ; jamais « fait » avec
+une vérification rouge ; « bloqué » seulement si la même erreur revient). Les résultats économisent des étapes :
+« inutile de relire » après une modification, plusieurs fichiers lus dans une même réponse.
+EN: the loop's reads are true to what they show (whole lines, next-page arguments), long run output keeps head and
+tail, harness notes carry an unforgeable marker, the to-do list is recalled every 10 steps, and the end protocol asks
+for a point-by-point completion audit. The chat's project tools (the 4B path) are unchanged.
+
+Mesure live (10/12/2026, Bird 35B Fast, projet panier de 5 fichiers, « ajoute un bouton mode sombre et corrige le
+test qui échoue ») : 11 étapes en 17 s — tests lancés (1 échec), correction de `cart.py`, tests verts, bouton et
+styles sombres, tests relancés, liste de tâches tenue à jour ; 3 versions enregistrées, 1 260 jetons produits.
+
 ## Connecter un dépôt à une conversation
 
 *10/12/2026. Demande : « propose comme dans Claude Code de connecter un repo avant de commencer une conversation »,
@@ -274,6 +317,21 @@ the repository as a sealed tar in the private `code-projects` bucket, a per-inst
 writes replayed on top of each other (no commit lost), per-owner quotas, TTL, and projects of a signed-in person
 refused to anyone else. Owner setup: `BIRD_CODE_DIR` (persistent storage) or the Supabase store,
 optional `BIRD_GITHUB_CLIENT_ID` / `BIRD_GITHUB_CLIENT_SECRET` / `BIRD_PUBLIC_URL`, egress for
+`api.githubcopilot.com` and Git hosts, Bird Runner for `project_run`. Not yet: private-repo import, binary push and
+deletions on push, object storage for serverless, training examples and live measurement of commit messages.
+
+**Work loop (Bird 35B / 35B Fast).** On models whose autonomy allows it, editing a code page tied to a project runs an
+agent loop (`birds/canvas/work.py`): read, search, exact multi-edit with nearest-lines errors, write, delete, move,
+diff, undo its own versions, a to-do list, and commands on Bird Runner with the project folder kept between runs.
+Budgets, a repetition guard that still allows re-running tests after an edit, a stuck stop after the same error
+three times, an end gate (never "done" while the last run failed) and automatic continuation of long turns (a
+segment stops before the request's end, before a generation or a run that could not finish in time; each continue
+token runs once). Command confirmation is consent, not a sandbox: Bird Runner's isolation is the barrier. The
+project overview of the first message is treated as untrusted data (secrets redacted, `.env` never shown). The
+turn's receipt counts every segment's tokens and energy. In the chat outside the loop, `project_run` now shows its
+console card like any Bird Runner run.
+Live: 11 steps in 17 s on Bird 35B Fast, failing test fixed and dark-mode toggle added, tests green.
+
 `api.githubcopilot.com` and Git hosts, Bird Runner for `project_run`. **Connect a repository** (a small git button in the composer, like Claude Code's « Select repository »): before
 the first message, pick none, a recent Bird project, a new one, or one of your GitHub repositories and a branch
 (private ones too: a copy made with your sealed token, sent to github.com only); each turn then sends `repo: {id}`
