@@ -359,6 +359,7 @@ class ChatRequest:
     agent_plan: dict | None = None  # {"payload": verified plan token, "edits": typed edits}: « Lancer »
     agent_slice: dict | None = None  # verified state of the next slice of a long task
     agent_notes: list[dict] = field(default_factory=list)  # typed instructions not delivered live
+    work_steer: list[dict] = field(default_factory=list)  # the person's messages to a work loop, carried
     canvas: dict | None = None  # the artifact open in the canvas, validated (birds.web.canvas_web.canvas_in)
     # the code repository attached to the conversation (« Connecter un dépôt »): {"id", "name", "branch", "files",
     # "github", "note"} from birds.web.codegit_web.turn_repo; its note joins the system message, its id the tools
@@ -4214,7 +4215,8 @@ class HarnessBackend:
 
                     state = _resume_state(request.resume.get("state"), workspace)
                     out = state.get("lang") if state.get("lang") in ("fr", "en") else out
-                    run = canvas_work.resume_work(agent, state, bool(request.decision), ctx)
+                    run = canvas_work.resume_work(agent, state, bool(request.decision), ctx,
+                                                  steers=request.work_steer)  # fmt: skip
                 else:
                     state = _resume_state(request.resume.get("state"), workspace)
                     out = state.get("lang") if state.get("lang") in ("fr", "en") else out

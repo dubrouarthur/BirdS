@@ -28,6 +28,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import threading
 import time
 from dataclasses import asdict, dataclass, field
 
@@ -311,6 +312,7 @@ class Loop:
     # the request's own end (the same clock): the server ends the stream soon after it, so a segment pauses before
     # it, generations included, whatever its own length says; None: the segment's length only
     deadline: float | None = None
+    steer: str = ""  # the turn's id for the person's messages sent while it works (STEER), "" when none
 
     # ---------------------------------------------------------------- state across a pause or a continuation
 
@@ -365,6 +367,9 @@ class Loop:
         mem.setdefault("gates", 0)
         mem.setdefault("reads", [])  # [message index, path] of project_read results (superseded later)
         mem.setdefault("speed", [])  # seconds of the last generations (a segment never starts one it cannot end)
+        mem.setdefault("steer_pending", [])  # the person's messages not read yet (between two segments)
+        mem.setdefault("steer_seen", [])  # their ids, once read (a message is never given twice)
+        box = STEER.open(self.steer) if self.steer else None
         # the person's request: fixed at the first segment (the harness's notes come later as « user » messages, and
         # a context too long must never cut the request or the project's overview)
         mem.setdefault("turn_at", max((i for i, m in enumerate(messages) if m.get("role") == "user"), default=0))
@@ -423,6 +428,8 @@ class Loop:
 
         def pause(step, why: str):
             run.stop_reason = why
+            if box is not None:  # what the person sent meanwhile is read at the next segment's first step
+                mem["steer_pending"] = [*mem["steer_pending"], *STEER.close(self.steer, box)][:STEER_MAX]
             if step is not None:
                 run.pending = {"tool": step.tool, "arguments": step.arguments}
             policy.spent_s += self.clock() - t0
@@ -433,6 +440,8 @@ class Loop:
         def finish(reason: str, text: str):
             run.stop_reason, run.answer = reason, text
             run.messages = messages
+            if box is not None:
+                STEER.close(self.steer, box)  # not read: the page sends them as the next messages (its queue)
             if callable(self.live.get("bg_end")):
                 try:  # no background task outlives its turn; the answer's cards show how each one ended
                     self.live["bg_end"](run.steps)
@@ -456,6 +465,11 @@ class Loop:
                 return finish("stopped", content)
             if not queue:
                 # ---- ask the model
+                for said in self._steered(mem, box):
+                    # the person's message sent while Bird works (« Envoyer maintenant à l'agent »), read at this
+                    # step's boundary as their own words (kimi-code steer); the work goes on with it
+                    messages.append({"role": "user", "content": said})
+                    mem["idle"], mem["nudged"], mem["gates"], mem["todo_told"] = 0, False, 0, False
                 told = self._background_notes()
                 if told:
                     messages.append({"role": "user", "content": harness_note(told)})
@@ -504,6 +518,8 @@ class Loop:
                         continue
                     messages.append({"role": "assistant", "content": parsed["content"],
                                      "reasoning_content": parsed["reasoning"]})  # fmt: skip
+                    if mem["steer_pending"] or (box is not None and box.waiting()):
+                        continue  # the person wrote meanwhile: never « done » before reading it
                     gate = self._gate(mem, budget_left())
                     if gate is None:
                         return finish("answer", content)
@@ -627,6 +643,26 @@ class Loop:
         lang = self.lang if self.lang in LANGS else "fr"
         return TODO_REMIND[lang].format(n=gen - at, items="; ".join(left[:5]))
 
+    def _steered(self, mem: dict, box) -> list[str]:
+        """The person's messages to read now (those carried from the last segment, then those just sent), each once;
+        the page is told which were read (« work_steer_seen »)."""
+        got = [*mem["steer_pending"], *(box.take() if box is not None else [])]
+        mem["steer_pending"] = []
+        out, ids = [], []
+        for item in got:
+            sid = str(item.get("id") or "")
+            if not sid or sid in mem["steer_seen"]:
+                continue
+            mem["steer_seen"] = [*mem["steer_seen"][-40:], sid]
+            ids.append(sid)
+            out.append(unforge(str(item.get("text") or "")[:STEER_CHARS]))
+        if ids and callable(self.live.get("emit")):
+            try:
+                self.live["emit"]({"type": "work_steer_seen", "ids": ids})
+            except Exception:  # noqa: BLE001 - the page's view never breaks the work
+                pass
+        return out
+
     def _background_notes(self) -> str:
         """The background tasks that ended since the model last heard of them (codegit_tools ``bg_poll``), as one
         harness note; "" when none did, or none runs."""
@@ -680,6 +716,83 @@ class Loop:
             mem["todo_told"] = True
             return "note", GATE_TODO[lang].format(items="; ".join(left[:5]))
         return None
+
+
+# ---------------------------------------------------------------- the person writes while Bird works
+# « Envoyer maintenant à l'agent » (idea from Kimi Code's steer, MIT): a message the person sends while a work loop
+# runs goes into the turn's box, read between two steps as their own words; the work goes on with it. A message
+# that arrives between two segments (or at another instance) is carried by the page with the next segment; one the
+# loop never read before its end goes back to the page's queue, sent as the next message.
+
+STEER_MAX = 8  # messages waiting in one turn's box
+STEER_CHARS = 8000  # characters of one message
+
+
+class SteerBox:
+    """The messages of one running work loop, put by the web endpoint and taken by the loop between two steps."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._items: list[dict] = []
+        self.closed = False
+
+    def put(self, item: dict) -> bool:
+        with self._lock:
+            if self.closed or len(self._items) >= STEER_MAX:
+                return False
+            self._items.append({"id": str(item.get("id") or "")[:32], "text": str(item.get("text") or "")[:STEER_CHARS]})
+            return True
+
+    def waiting(self) -> bool:
+        with self._lock:
+            return bool(self._items)
+
+    def take(self) -> list[dict]:
+        with self._lock:
+            out, self._items = self._items, []
+            return out
+
+    def close(self) -> list[dict]:
+        with self._lock:
+            self.closed = True
+            out, self._items = self._items, []
+            return out
+
+
+class Steering:
+    """The work loops of this process that accept the person's messages, by their turn's random id."""
+
+    TTL = 900.0
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._boxes: dict[str, tuple[float, SteerBox]] = {}
+
+    def open(self, run_id: str) -> SteerBox:
+        box = SteerBox()
+        now = time.monotonic()
+        with self._lock:
+            self._boxes = {k: v for k, v in self._boxes.items() if now - v[0] < self.TTL and not v[1].closed}
+            self._boxes[run_id] = (now, box)
+        return box
+
+    def deliver(self, run_id: str, item: dict) -> bool:
+        """True when a loop of this process holds the turn and took the message; False: the page keeps it for the
+        next segment."""
+        with self._lock:
+            got = self._boxes.get(run_id)
+        return bool(got) and got[1].put(item)
+
+    def close(self, run_id: str, box: SteerBox) -> list[dict]:
+        """The loop's box closed (its segment or its turn ended): what it did not read."""
+        with self._lock:
+            got = self._boxes.get(run_id)
+            if got is not None and got[1] is box:
+                self._boxes.pop(run_id)
+        return box.close()
+
+
+STEER = Steering()
 
 
 def todo_plan(todos: list[dict], lang: str) -> dict:

@@ -117,6 +117,19 @@ qu'avant ; `BIRD_WORK_BG=0` l'éteint aussi (bras A/B). EN: background commands 
 read by pages, stopped, announced when they end, share their machine with the turn's other runs, and never outlive
 the turn; an older runner keeps the feature off.
 
+**Envoyer maintenant à l'agent (idée reprise du « steer » de Kimi Code, MIT).** Pendant que la boucle de code
+travaille, un message écrit dans la file d'attente porte un bouton « Envoyer maintenant à l'agent » : il part dans la
+boîte du tour sur le serveur (`POST /api/agent/steer`, identifiant aléatoire annoncé par l'événement
+`work_steer_open`) et la boucle le lit **entre deux étapes**, comme un message de la personne (rôle `user`, jamais une
+note du harnais : `unforge` retire toute balise imitée), puis continue avec. Il n'est lu qu'une fois (identifiant), la
+boucle ne conclut jamais « terminé » tant qu'un message attend, et rien n'est perdu : arrivé entre deux segments (ou
+sur une autre instance), la page le joint au segment suivant (`work_steer`) ; reçu pendant une pause, il voyage dans
+l'état signé ; jamais lu à la fin du tour, il revient en tête de la file d'attente. Au-dessus de la zone de saisie, la
+liste « Envoyés à l'agent » montre « Transmis » puis « Lu par l'agent » (événement `work_steer_seen`). 8 messages par
+tour, 8 000 caractères chacun. Hors boucle de code, la file d'attente garde son comportement (envoi après la réponse).
+EN: « Send to the agent now » hands a queued message to the running code loop, read between two steps as the
+person's own words, once, never lost (carried to the next segment or back to the queue).
+
 Mesure live (10/12/2026, Bird 35B Fast, projet panier de 5 fichiers, « ajoute un bouton mode sombre et corrige le
 test qui échoue ») : 11 étapes en 17 s — tests lancés (1 échec), correction de `cart.py`, tests verts, bouton et
 styles sombres, tests relancés, liste de tâches tenue à jour ; 3 versions enregistrées, 1 260 jetons produits.
