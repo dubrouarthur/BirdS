@@ -41,7 +41,7 @@ from birds.harness import reflexion as reflex
 from birds.harness.config import Config, Context, python_on
 from birds.harness.lang import guess as lang_guess
 from birds.harness.llm import STOP, EndpointError, accepts
-from birds.harness.models import close_reasoning, label_of, sampling_of
+from birds.harness.models import close_reasoning, label_of, sampling_of, spec_of
 from birds.harness.tools import TOOLS, make_search
 from birds.harness.tools import places as places_tool
 from birds.parse import dangling_call, parse_output
@@ -2385,7 +2385,7 @@ class Agent:
             stream.state = "text"  # the middle of an answer: its leading space is text, never trimmed
         self._live = stream  # what was shown so far survives an endpoint timeout mid-stream (Run.partial)
         # the model's own sampling for this mode (birds/harness/models.py; {} for Bird S 4B: its client's, unchanged)
-        extra = {**sampling_of(self.llm, thinking and not lead),
+        extra = {**sampling_of(self.llm, thinking and not lead, getattr(self.cfg, "sampling_task", "") or ""),
                  **({"cache_salt": self.cfg.cache_salt} if self.cfg.cache_salt else {})}  # fmt: skip
         out = self.llm.generate(
             prompt,
@@ -2498,8 +2498,11 @@ class Agent:
                 attached=attached,
             )
             ctx.home = getattr(self, "_home", None)  # the morning brief's place, from the browser (tools/opendata/brief.py)
+            ctx.search_scope = getattr(self, "_search_scope", None)  # « + Outils » › Recherche (tools/scope.py)
             ctx.recall = getattr(self, "_recall", None)  # the person's own recall (birds/web/workspace/recall.py)
             ctx.knowledge = getattr(self, "_knowledge", None)  # the turn's knowledge bases (tools/knowledge.Library)
+            # the person's MCP connectors as connect_mcp may see them: label, host, auth kind (tools/connectors.py)
+            ctx.connectors = list(getattr(self, "_connectors", None) or [])
             if ctx.knowledge is not None and "search_knowledge" in self._allowed() and not any(
                     t["function"]["name"] == "search_knowledge" for t in self.tools):  # fmt: skip
                 # bound after the agent was made (backends): its schema joins this turn's tools, at the end, so the
@@ -3117,7 +3120,12 @@ class Agent:
                                 rinfo["cut"] = reason
                             if stream is not None and hooks.on_reset:
                                 self._reset("retry")
-                            closed = reflex.close_text(out.get("text") or "", reason, run.lang)
+                            # the draft note only for a model that writes its pages freely (Bird 35B): the
+                            # small model's code turns close on the usual note, as before
+                            mspec = spec_of(self.llm)
+                            free_draft = bool(getattr(cfg, "free_code", False) or (mspec is not None and mspec.free_code))
+                            closed = reflex.close_text(out.get("text") or "", reason, run.lang,
+                                                       code=getattr(cfg, "sampling_task", "") == "code" and free_draft)
                             # in the shape of the model's own template (Bird S 4B: unchanged)
                             closed = close_reasoning(self.tok, closed[: -len("\n</think>\n\n")])
                             head = render_prompt(self.tok, messages, offered, True)

@@ -68,16 +68,25 @@ def _fp(key: bytes, *parts: str) -> str:
 _AUDIT_KEY: list[bytes] = [b"bird-admin-audit"]  # replaced by the deployment's own key in register()
 
 
-def audit(action: str, via: str | None, ok: bool, target: str | None = None, **extra) -> None:
+def audit(action: str, via: str | None, ok: bool, target: str | None = None, *, public: dict | None = None,
+          **extra) -> None:  # fmt: skip
     """One line per admin action: never an address, a code, a key or an id in clear. The target is a KEYED hash
     (HMAC with a key derived from BIRD_SIGNING_SECRET): a bare SHA-256 of an address can be reversed by hashing a
-    list of known addresses."""
+    list of known addresses. ``public``: values that are public by nature and worth an alert (an OAuth app's client
+    id, old -> new, birds/web/vault.py), short strings only; never a secret."""
     line = {"event": "admin", "action": action, "via": via, "ok": ok}
+    if public:
+        line["public"] = {k: v for k, v in public.items()
+                          if isinstance(k, str) and (v is None or (isinstance(v, str) and len(v) <= 64))}  # fmt: skip
     if target:
         line["target"] = hmac.new(_AUDIT_KEY[0], target.encode("utf-8"), hashlib.sha256).hexdigest()[:12]
-    from birds.harness import cachepolicy
+    from birds.harness import cachepolicy, models
 
-    named = ("free", "pro", "beta", "api", "all", *cachepolicy.KINDS)  # tiers, cache kinds: closed lists, no person
+    from . import vault
+
+    # tiers, cache kinds, model keys, the sealed settings' names and groups: closed lists, never a person and never a value
+    named = ("free", "pro", "beta", "api", "all", *cachepolicy.KINDS, *models.REGISTRY, *vault.NAMES,
+             *(g.id for g in vault.GROUPS))
     line.update({k: v for k, v in extra.items() if isinstance(v, (int, bool)) or v in named})
     print(json.dumps(line), flush=True)
 
@@ -211,6 +220,12 @@ class PurgeBody(BaseModel):
     confirm: str = Field(max_length=32)  # the same word again: the console's confirmation step
 
 
+class ModelsBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    # the registry keys switched on (birds/harness/models.py); [] switches every model off (Bird in beta)
+    enabled: list[str] = Field(max_length=20)
+
+
 class DecisionBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     decision: str = Field(max_length=16)
@@ -249,6 +264,15 @@ def register(app, s, accounts, *, same_origin, client_ip, api_error, quota_tz: s
         return p
 
     adm.gate = gate  # the same door for the routes registered elsewhere (birds/web/ads_api.py)
+
+    # « Réglages sécurisés » (birds/web/vault.py): the sealed settings, read by the server even with the console closed
+    from . import vault as vault_mod
+    from .workspace import crypto
+
+    db = accounts.auth
+    vault_mod.install(vault_mod.Vault((lambda n, a: db.rpc(n, a, timeout=RPC_TIMEOUT_S)) if db is not None else None,
+                                      crypto.Keyring.from_env()))  # fmt: skip
+    vault_mod.register_admin(app, adm, api_error=api_error, client_ip=client_ip, audit=audit)
 
     def rpc(name: str, args: dict, timeout: float = RPC_TIMEOUT_S):
         if adm.db is None:
@@ -582,7 +606,52 @@ def register(app, s, accounts, *, same_origin, client_ip, api_error, quota_tz: s
                 "shared_store": cachepolicy.EPOCHS.runner is not None, "check_s": int(cachepolicy.EPOCHS.check_s),
                 "kinds": got}  # fmt: skip
 
+    # --- the hosted models switched on (docs/MODELS.md « Activer les modèles », birds/web/model_switch.py)
+    @app.get("/api/admin/models", include_in_schema=False)
+    def admin_models(request: Request) -> dict:
+        gate(request)
+        return models_view(app.state.hosted)
+
+    @app.post("/api/admin/models", include_in_schema=False)
+    def admin_models_set(body: ModelsBody, request: Request) -> dict:
+        from birds.harness import models
+
+        from .model_switch import SwitchUnavailable
+
+        p = gate(request, write=True)
+        asked = {str(k).strip().lower() for k in body.enabled}
+        if any(k not in models.REGISTRY for k in asked):
+            raise api_error(404, "not_found", "no such model")
+        hosted = app.state.hosted
+        try:
+            got = hosted.switch.set(asked)
+        except SwitchUnavailable:
+            audit("models", p["via"], False)  # nothing changed: the owner retries
+            raise api_error(503, "unavailable", "the database did not answer, try again shortly") from None
+        audit("models", p["via"], True, on=len(got), **{k: k in got for k in models.REGISTRY})
+        return {"ok": True, **models_view(hosted)}
+
     return adm
+
+
+def models_view(hosted) -> dict:
+    """The console's « Modèles »: each model of the registry, whether this deployment has its endpoint, whether it is
+    switched on, and its state as the page sees it (a model switched off is never probed)."""
+    from birds.harness import models
+
+    from . import model_switch
+
+    rows = []
+    for key, m in models.REGISTRY.items():
+        configured = hosted.backend(key) is not None
+        on = hosted.on(key)
+        reason = hosted.why_not(key) if configured else "not_configured"
+        rows.append({"id": key, "label": m.label, "description": dict(m.description), "configured": configured,
+                     "enabled": on, "available": reason is None, "reason": reason,
+                     "priority": models.PRIORITY.index(key) if key in models.PRIORITY else len(models.PRIORITY)})  # fmt: skip
+    rows.sort(key=lambda r: r["priority"])
+    return {"models": rows, "all_off": hosted.all_off(), "shared": hosted.switch.shared,
+            "env": hosted.switch.env is not None, "check_s": int(model_switch.TTL_S)}  # fmt: skip
 
 
 def local_counts() -> dict[str, int]:

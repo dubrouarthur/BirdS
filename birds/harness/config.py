@@ -48,6 +48,9 @@ class Config:
     reflexion_levels: tuple[str, ...] | None = None
     # a canvas edit that needs several steps: « Auto » reasons at least at this level (canvas_web.reasoning_floor)
     reflexion_floor: str | None = None
+    # the model's sampling profile for every generation of this run (models.ModelSpec.sampling_for): « code » on a
+    # canvas code turn (turn.derive_agent); '' the mode's own (plain / thinking)
+    sampling_task: str = ""
     # Per-model autonomy (birds/harness/models.py, docs/MODELS.md): the defaults are Bird S 4B's, the values the
     # harness always used; Bird 35B's profile loosens them, one switch per behaviour
     router: str | None = None  # None: BIRD_ROUTER, else « auto »; « model »: the model's decision wins (router.py)
