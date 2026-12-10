@@ -926,3 +926,100 @@ gardés, raisonnement jamais dans le document. `scripts/reasoning_scenarios.py` 
 vrai modèle, non joignable depuis l'environnement de développement le 09/12. À mesurer avant / après sur le jeu fixe
 de `scripts/progressive_eval.py` ; `BIRD_CANVAS_DEPTH=classic` rend les budgets d'avant (le bras « avant »). Attendu :
 des tours plus longs (le plafond du pipeline reste 170 s ; la moyenne mesurée avant était 26 s).
+
+## 20. Création libre : jeux, simulations, scènes 3D et applications entières (10/12/2026)
+
+**Constat.** Bird 35B écrit en un tour des pages interactives complètes (un jeu three.js, une simulation de fluide en
+WebGL2, un trou noir en ray marching, un aquarium), mais le Canevas code le bridait : budget de réponse de 3 200 jetons
+(celui du 4B), kit et modèle de page imposés à toute page (kit.css ajouté même à un jeu plein écran), aucune
+bibliothèque servie (l'aperçu n'a pas de réseau : `import "three"` depuis un CDN échouait), rien dans son prompt sur
+l'endroit où sa page s'exécute. Le propriétaire : « limité par les kits déjà dispos ».
+
+**Ce qui change.**
+
+- **three.js servi par Bird** (`scripts/vendor_three.mjs`, `birds/web/static/vendor/three/`, MIT, licence à côté) :
+  three.js 0.187, 73 extensions minifiées chacune à part (OrbitControls, EffectComposer, UnrealBloomPass,
+  GPUComputationRenderer, lil-gui…) et une version globale (`window.THREE` avec les extensions courantes) pour les pages
+  à l'ancienne. `canvas-vendor.js` réécrit les adresses unpkg / jsDelivr / esm.sh / cdnjs et les import maps de la page
+  en spécificateurs nus, place une seule import map (`bird-vendor:<spec>`), et le cadre d'aperçu change ces adresses en
+  URL `blob:` à partir des fichiers que `canvas.js` lit chez Bird. Rien n'est jamais demandé à un CDN ; une bibliothèque
+  que Bird n'a pas est nommée dans la console. CSP du cadre : `script-src 'unsafe-inline' 'unsafe-eval' blob:`,
+  `connect-src 'none'` inchangé, bac à sable `allow-scripts allow-forms` (origine opaque, pas de navigation du haut,
+  stockage en mémoire). Budget statique à part : 1 992 688 octets, plafond 2 100 000, chargés seulement par une page qui
+  importe three, et seulement les fichiers importés.
+- **Création libre pour Bird 35B** (`models.Autonomy.free_code`, `docs/MODELS.md`). Au choix du kit, le modèle peut
+  répondre `template: "none"` : aucun kit.css, aucun modèle, le contexte `_FREE_KIT` (sa structure, son design, canvas
+  2D, WebGL, three.js et lil-gui hors ligne, 360 px comme grand écran). Et le kit n'est **jamais une cage** : une page qui
+  apporte son propre design (ses styles, ni les variables ni les classes du kit : `codekit.own_design`) est exécutée
+  **telle qu'il l'a écrite**, même quand un modèle de page lui était proposé. Bird S 4B garde son chemin de modèles mesuré,
+  octet pour octet (`tests/test_code_freedom.py`).
+- **L'environnement dit au modèle** (`models.CODE_ENV`, Bird 35B, réponses principales seulement, jamais un appel
+  routeur ou structuré) : une page qu'il écrit s'ouvre dans le canevas et s'exécute telle quelle dans un aperçu isolé
+  sans réseau ; un `index.html` autonome, prêt dès l'ouverture (dessiné et animé tout de suite), clavier, souris et
+  tactile, de 360 px au grand écran ; three.js et lil-gui fournis hors ligne. Le modèle décide toujours d'écrire du code
+  ou non ; quand il écrit une page dans le chat, le canevas l'adopte (`canvas_web._adopt`), comme avant.
+- **Budgets** : 16 384 jetons pour une nouvelle page comme pour une modification (Bird 35B ; `code_tokens`,
+  `code_patch_tokens`), et une modification voit jusqu'à ~52 000 caractères de fichiers (`turn.files_budget_for`).
+- **Dans le chat** : sous une nouvelle page interactive, « Ce qu'il y a dedans » lu dans les fichiers par le harnais
+  (`birds/canvas/codeinside.py` : fichiers et lignes, three.js et extensions servis par Bird, WebGL2 / canvas 2D, shaders,
+  boucle d'animation, commandes, curseurs ; rien pour une page statique), et la vitesse de génération discrète dans le
+  reçu (« · 169 jetons/s », seulement quand le serveur du modèle a compté les jetons).
+- **Aperçu** : bouton plein écran (sur la scène de l'aperçu). L'ouverture dans un onglet a été retirée : la politique
+  `Cross-Origin-Opener-Policy: same-origin` de l'application coupe le canal avec l'onglet, et on ne relâche pas un
+  en-tête de sécurité pour cela. Recharger, code affiché ou caché, téléchargement et versions existaient déjà.
+
+**Mesurer** (`scripts/creative_eval.py`, `scripts/creative_check.cjs`). Dix demandes fixes : jeu 3D d'hiver, fluide
+WebGL2, trou noir, aquarium, bac à sable physique, épidémie simulée animée, visualiseur sans audio, jeu de plateforme,
+tableau de bord, application kanban. Chaque page tourne dans le vrai cadre d'aperçu (Chromium, WebGL par SwiftShader), à
+1 280 px et à 360 px ; tout vient du navigateur, rien à l'œil : la page se dessine (pixels du canvas lus, hors couleur
+dominante), 0 erreur JavaScript, 0 blocage CSP, contexte de dessin créé, images qui avancent (rAF et capture qui change,
+seule ou une fois lancée), commandes qui répondent (les gestionnaires de la page s'exécutent sur une vraie entrée, sans
+erreur), rien ne déborde à 360 px. Hors ligne : `--recorded DIR` ; en ligne : l'application locale sur le vrai modèle,
+bras `before` (budgets du 4B, modèles de kit toujours, pas de phrase d'environnement), `template` et `free`, un tour de
+correction depuis la première erreur de console.
+
+Les pages de référence (`tests/fixtures/creative/`, écrites pour vérifier l'aperçu, **pas des sorties du modèle**) :
+10/10 sur tous les critères (`docs/measures/creative-code-2026-12-10-reference.json`). Le contrôle de rendu par pixels a
+trouvé deux vrais défauts dans ces pages pendant leur écriture (un `smoothstep` aux bornes inversées qui rendait le disque
+noir, un premier pas de temps négatif) : c'est pour cela qu'il lit les pixels au lieu de croire qu'un canvas présent
+est dessiné.
+
+**Mesure en ligne, Bird 35B, avant / après (10/12/2026)** (`docs/measures/creative-code-2026-12-10.json` ; une
+génération par demande et par bras : une indication, pas une statistique).
+
+| | avant | après |
+|---|---|---|
+| pages qui passent tout (1 280 px et 360 px) | 3/10 | **5/10** (6/10 après un tour « Corriger ») |
+| se dessine | 7/10 | 7/10 |
+| 0 erreur JavaScript | 8/10 | 8/10 |
+| contexte de dessin créé | 8/10 | **10/10** |
+| images qui avancent | 5/10 | **9/10** |
+| commandes qui répondent | 6/10 | **8/10** |
+| tient à 360 px | 7/10 | **9/10** |
+| lignes (médiane) | 194 | 239 |
+| débit de génération (médiane) | 175 jetons/s | 183 jetons/s |
+
+Ce que disent les pages : avec la phrase d'environnement, le jeu d'hiver s'ouvre sur un écran titre avec ses commandes,
+le jeu de plateforme et l'épidémie animée tiennent à 360 px (avant : un canvas de 800 px de large), le trou noir est une
+page entière (avant : un shader GLSL seul, sans page). L'application kanban : avant, le modèle choisissait déjà « none »
+mais kit.css lui était ajouté (922 lignes livrées) ; après, sa page telle qu'il l'a écrite (214 lignes). Le tableau de
+bord garde le modèle « dashboard » du kit, choisi par le modèle lui-même. Restent des défauts du modèle : la simulation
+de fluide (framebuffer WebGL incomplet, non réparé en un tour), le bac à sable physique (une variable non définie,
+réparée en un tour), le trou noir (canvas noir), le visualiseur (déborde à 360 px).
+
+**Un vrai défaut de Bird trouvé par la mesure** : le garde des secrets (`guard.redact`, appliqué à toute réponse)
+prenait `{passive: false}` — présent dans presque tous les jeux — pour un mot de passe et le remplaçait par
+`[REDACTED]` : erreur de syntaxe, page blanche (l'aquarium « avant », le fluide « après »). Corrigé : « pass » seulement
+comme mot à part (pass, password, passwd, passphrase, passwordHash) ; les vrais identifiants restent masqués
+(`tests/test_code_freedom.py`).
+
+**Ce que la mesure dit aussi.** Huit pages sur dix sont écrites **dans le chat** puis adoptées par le canevas, dans les
+deux bras : ces demandes (« Crée un jeu 3D… », « Fais une simulation… ») ne nomment ni page ni HTML, les règles ne
+planifient pas de canevas, et le modèle écrit la page dans sa réponse. Elles s'exécutent, mais sans aperçu en direct
+pendant l'écriture ni « Ce qu'il y a dedans ». Prochaine étape : que le modèle décide lui-même d'ouvrir le canevas pour
+une création (le champ `canvas` du routeur, aujourd'hui seulement quand un livrable est ouvert), mesuré sur le banc des
+déclenchements et ce jeu fixe — pas un mot de plus dans les règles.
+
+**Reste** : la mesure en ligne de Bird 35B sur plusieurs tirages et le bras `template` ; la décision de canevas par le
+modèle pour une création ; l'aperçu qui se remplit pendant l'écriture pour une page adoptée ; le Python du canevas sur
+Bird Runner (aujourd'hui dans le chat, `docs/RUNNER.md`).

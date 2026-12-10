@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Énergie de la maison — tableau de bord</title>
+<!-- reference page (scripts/creative_eval.py): written to check the preview, not a model output.
+     The figures are simulated in the page and said to be so. -->
+<style>
+  :root { color-scheme: light dark; --bg: #f7f8fa; --card: #fff; --fg: #18202e; --mut: #667085; --line: #e5e8ee;
+          --a: #2f6fdb; --b: #e0892b; --c: #2a9d68; --d: #9b59b6; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #0f131b; --card: #171c27; --fg: #e8ecf4; --mut: #98a2b3; --line: #2a3242;
+          --a: #6c9cf0; --b: #f0a95a; --c: #4cc38a; --d: #c18be0; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.45 system-ui, sans-serif; }
+  main { max-width: 1040px; margin: 0 auto; padding: 18px 14px 28px; display: grid; gap: 14px; }
+  header { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: end; justify-content: space-between; }
+  h1 { margin: 0; font-size: 21px; } .note { color: var(--mut); font-size: 13px; margin: 2px 0 0; }
+  select { font: inherit; padding: 6px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: inherit; }
+  .kpis { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+  .tile, .panel { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; }
+  .tile b { display: block; font-size: 24px; font-variant-numeric: tabular-nums; } .tile span { color: var(--mut); font-size: 13px; }
+  .grid { display: grid; gap: 14px; grid-template-columns: 1fr; } @media (min-width: 820px) { .grid { grid-template-columns: 1.6fr 1fr; } }
+  h2 { font-size: 15px; margin: 0 0 8px; } svg { width: 100%; height: auto; display: block; }
+  .bar { cursor: pointer; } .bar:hover, .bar.on { opacity: .75; }
+  ul.legend { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 4px; font-size: 13px; }
+  ul.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; }
+  footer { color: var(--mut); font-size: 12px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div><h1>Consommation d'énergie de la maison</h1><p class="note">Données simulées pour l'exemple : une maison de 100 m², chauffage électrique.</p></div>
+    <label>Mois <select id="month" aria-label="Filtrer par mois"><option value="-1">Toute l'année</option></select></label>
+  </header>
+  <section class="kpis" aria-live="polite">
+    <div class="tile"><b id="k-total"></b><span>kWh consommés</span></div>
+    <div class="tile"><b id="k-cost"></b><span>coût estimé (0,25 €/kWh)</span></div>
+    <div class="tile"><b id="k-peak"></b><span>mois le plus élevé</span></div>
+    <div class="tile"><b id="k-heat"></b><span>part du chauffage</span></div>
+  </section>
+  <section class="grid">
+    <div class="panel"><h2>Par mois (kWh) — cliquez une barre</h2><svg id="bars" viewBox="0 0 520 240" role="img" aria-label="Consommation mensuelle"></svg></div>
+    <div class="panel"><h2 id="split-title">Répartition par usage</h2><svg id="donut" viewBox="0 0 200 200" role="img" aria-label="Répartition par usage"></svg><ul class="legend" id="legend"></ul></div>
+  </section>
+  <footer>Simulation : chauffage selon une saison type, eau chaude, cuisson, éclairage et appareils constants à ±10 %. Aucune mesure réelle.</footer>
+</main>
+<script>
+const MONTHS = ["Jan", "Fév", "Mar", "Avr", "Mai", "Juin", "Juil", "Août", "Sep", "Oct", "Nov", "Déc"];
+const USES = [["Chauffage", "--a"], ["Eau chaude", "--b"], ["Cuisson", "--c"], ["Éclairage et appareils", "--d"]];
+let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const data = MONTHS.map((_, m) => {
+  const cold = Math.max(0, Math.cos((m / 12) * 2 * Math.PI)) ** 1.3;
+  return [Math.round(40 + 760 * cold * (0.9 + rnd() * 0.2)), Math.round(150 * (0.9 + rnd() * 0.2)), Math.round(45 * (0.9 + rnd() * 0.2)), Math.round(130 * (0.9 + rnd() * 0.2))];
+});
+const sum = (a) => a.reduce((x, y) => x + y, 0), fmt = (n) => n.toLocaleString("fr-FR");
+const css = (v) => `var(${v})`;
+const sel = document.getElementById("month");
+MONTHS.forEach((m, i) => sel.add(new Option(m, i)));
+let month = -1;
+function draw() {
+  const rows = month < 0 ? data : [data[month]];
+  const byUse = USES.map((_, k) => sum(rows.map((r) => r[k]))), total = sum(byUse);
+  document.getElementById("k-total").textContent = fmt(total);
+  document.getElementById("k-cost").textContent = fmt(Math.round(total * 0.25)) + " €";
+  const totals = data.map(sum), peak = totals.indexOf(Math.max(...totals));
+  document.getElementById("k-peak").textContent = `${MONTHS[peak]} · ${fmt(totals[peak])}`;
+  document.getElementById("k-heat").textContent = Math.round(byUse[0] / total * 100) + " %";
+  const max = Math.max(...totals), bw = 480 / 12;
+  document.getElementById("bars").innerHTML = totals.map((t, i) => {
+    const h = t / max * 190, x = 30 + i * bw;
+    return `<g class="bar${i === month ? " on" : ""}" data-m="${i}"><rect x="${x + 4}" y="${215 - h}" width="${bw - 8}" height="${h}" rx="4" fill="${css(i === month || month < 0 ? "--a" : "--line")}"/>` +
+      `<text x="${x + bw / 2}" y="232" text-anchor="middle" font-size="11" fill="var(--mut)">${MONTHS[i]}</text><title>${MONTHS[i]} : ${fmt(t)} kWh</title></g>`;
+  }).join("");
+  let a = -Math.PI / 2; const R = 80, r = 50;
+  document.getElementById("donut").innerHTML = byUse.map((v, k) => {
+    const b = a + v / total * Math.PI * 2, large = b - a > Math.PI ? 1 : 0;
+    const p = (ang, rad) => `${100 + rad * Math.cos(ang)} ${100 + rad * Math.sin(ang)}`;
+    const d = `M${p(a, R)} A${R} ${R} 0 ${large} 1 ${p(b, R)} L${p(b, r)} A${r} ${r} 0 ${large} 0 ${p(a, r)}Z`;
+    a = b; return `<path d="${d}" fill="${css(USES[k][1])}"><title>${USES[k][0]} : ${fmt(v)} kWh</title></path>`;
+  }).join("") + `<text x="100" y="105" text-anchor="middle" font-size="16" font-weight="700" fill="var(--fg)">${fmt(total)}</text>`;
+  document.getElementById("legend").innerHTML = USES.map(([n, c], k) => `<li><i style="background:${css(c)}"></i>${n} · ${Math.round(byUse[k] / total * 100)} %</li>`).join("");
+  document.getElementById("split-title").textContent = "Répartition par usage" + (month < 0 ? " (année)" : ` (${MONTHS[month]})`);
+}
+sel.addEventListener("change", () => { month = +sel.value; draw(); });
+document.getElementById("bars").addEventListener("click", (e) => {
+  const g = e.target.closest(".bar"); if (!g) return;
+  month = month === +g.dataset.m ? -1 : +g.dataset.m; sel.value = month; draw();
+});
+draw();
+</script>
+</body>
+</html>

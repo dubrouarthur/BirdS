@@ -61,6 +61,7 @@ import bench_medicine  # noqa: E402  (official reference card of a named medicin
 import bench_opendata  # noqa: E402  (open data: holidays, entity cards, statistics, tenders, papers, communes)
 import bench_person  # noqa: E402  (person lookups: never another name's card, privacy, follow-ups; 02/12/2026)
 import bench_plot  # noqa: E402  (the scientific grapher: functions, parametric and polar curves)
+import bench_python_verify  # noqa: E402  (a Python program to fix or test: run it, fix it, run it again)
 import bench_qr  # noqa: E402  (QR codes made by Bird: link, text, Wi-Fi, contact card, SEPA payment; 10/12/2026)
 import bench_recall  # noqa: E402  (the personal recall: past exchanges, deliverables, notes)
 import bench_recipes  # noqa: E402  (recipes: the schema.org/Recipe of a web page as a card; never « recette fiscale »)
@@ -2187,6 +2188,9 @@ if __name__ == "__main__":
         ("data_analysis", DATA_YES, DATA_NO, data_planned),
         # the console of Bird's remote computer (scripts/bench_console.py): offered on the words that call for it
         ("console", bench_console.CONSOLE_YES, bench_console.CONSOLE_NO, bench_console.wanted),
+        # a Python program pasted to fix, test or run (scripts/bench_python_verify.py): Bird runs it, fixes it, runs
+        # it again (run → observe → fix); never a program in another language, nor a question with no program
+        ("python_verify", bench_python_verify.VERIFY_YES, bench_python_verify.VERIFY_NO, bench_python_verify.wanted),
         ("data_earlier", DATA_EARLIER_YES, DATA_EARLIER_NO, data_earlier, data_earlier_touched),
         # the user's own workbook (scripts/bench_workbook.py): an edit, an audit, a formula explained is the workbook
         # module's turn; the false friends without a file, an unrelated turn and a plain computation never are

@@ -1291,11 +1291,20 @@ function renderReceipt(turn, isLast = true) {
       },
     },
     icon("leaf"),
-    h("span", { class: "receipt-chip-text num" }, `${by}${level ? `${level.text} · ` : ""}${energy}${u.tokens_kind === "estimated" ? "≈ " : ""}${fmtInt(u.prompt_tokens + u.completion_tokens)} ${t("meter.tokens")} · ${fmtSeconds(u.seconds)}`),
+    h("span", { class: "receipt-chip-text num" }, `${by}${level ? `${level.text} · ` : ""}${energy}${u.tokens_kind === "estimated" ? "≈ " : ""}${fmtInt(u.prompt_tokens + u.completion_tokens)} ${t("meter.tokens")} · ${fmtSeconds(u.seconds)}${speed(u)}`),
     u.tokens_kind === "scripted" && h("span", { class: "tag tag-scripted", text: t("kind.scripted") }),
     icon("chevron", "chev"),
   );
   return h("div", { class: `receipt-fold${open ? " is-open" : ""}` }, chip, open && h("div", { id }, fullReceipt(turn)));
+}
+
+/** « · 84 jetons/s »: the answer's own writing speed, when the backend counted its tokens and timed its generations
+ * (never for an estimate or a scripted demo answer). */
+export function speed(u) {
+  const out = Number(u?.completion_tokens) || 0;
+  const s = Number(u?.generation_seconds) || 0;
+  if (!out || s < 0.5 || u.tokens_kind === "estimated" || u.tokens_kind === "scripted") return "";
+  return ` · ${t("meter.tps", { n: fmtInt(Math.round(out / s)) })}`;
 }
 
 function fullReceipt(turn) {

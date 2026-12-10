@@ -1206,21 +1206,23 @@ def pick_kit(agent, words: str, lang: str, ctx=None) -> dict | None:
         )
     except Exception:  # noqa: BLE001 - the rules then
         mode, kind = "rules", ""
+    # a model allowed free creation (models.Autonomy.free_code: Bird 35B) may answer « none » for a page entirely its
+    # own; the small model keeps its measured template path
+    free = bool(getattr(agent.cfg, "free_code", False))
     try:
         picked = codekit.decide(agent.llm if mode != "rules" else None, agent.tok, words, lang=lang, mode=mode,
-                                structured=kind, cache_salt=getattr(agent.cfg, "cache_salt", None))  # fmt: skip
+                                structured=kind, cache_salt=getattr(agent.cfg, "cache_salt", None),
+                                free=free)  # fmt: skip
     except Exception:  # noqa: BLE001 - the kit must never break a canvas turn
         picked = codekit.Picked(**codekit.hint(words), source="fallback")
     out = picked.as_dict()
-    from birds.harness import models
-
-    spec = models.spec_of(agent.llm)
-    if spec is not None and spec.free_code:
-        # a model that codes freely (Bird 35B, owner 10/12/2026: « il faut laisser le modèle coder »): no template,
-        # no kit.css, no snippets; the pictures, the subject's research and the data sources Bird chose stay
-        out.update(template=NONE_TEMPLATE, patterns=[], free=True)
+    if free:
+        # never a default kit for a model that codes freely (owner 10/12/2026: « ça charge encore les kits par
+        # défaut, il faut laisser le modèle coder »): no template, no kit.css, no snippets; the pictures, the
+        # subject's research and the data sources Bird chose stay
+        out.update(template=codekit.NONE, patterns=[], free=True, open=True)
     _LOG.info(json.dumps({"event": "codekit", **out, **{k: picked.meta.get(k) for k in
-                                                        ("seconds", "fallback") if k in picked.meta}}))  # fmt: skip
+                                                       ("seconds", "fallback") if k in picked.meta}}))  # fmt: skip
     return out
 
 
@@ -1388,6 +1390,7 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
     """A create or patch turn (see birds.canvas.turn). Returns the harness Run; ``run.canvas`` holds the result.
     ``single``: the request is built on the conversation (a file of an earlier turn, what was just said:
     birds.harness.history.builds_on), so it is made in one generation that reads the history, not in steps."""
+    p.files_budget = turn.files_budget_for(agent.cfg)  # a model that can rewrite a long page is shown it whole
     if p.mode == "direct":
         return run_direct(p, ctx, agent, lang, mode)
     if p.mode == "reopen":
@@ -1463,7 +1466,7 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
     # site un formulaire de contact » answered by a run_python counting quotes and « c'est ajouté », no new version)
     code_edit = p.mode == "patch" and kind == "code"
     a2 = turn.derive_agent(agent, hooks, turn.sink_for(captured), hide=hide, kind=kind,
-                           max_tokens=turn.answer_tokens(p),
+                           max_tokens=turn.answer_tokens(p, agent.cfg),
                            keep_only=set(turn.CODE_TOOLS) if p.kit is not None or code_edit else None,
                            mode=p.mode, base=p.base, redo=p.research if p.redo else None,
                            research=research)  # fmt: skip
@@ -1727,6 +1730,13 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
                                       "removed": research.get("removed") or 0}, lang)  # fmt: skip
     if kind == "code" and (said := code_pictures_said(doc, pics, lang)):
         run.answer += "\n\n" + said
+    if kind == "code" and p.mode == "create":
+        from birds.canvas import code as codefiles
+        from birds.canvas import codeinside
+
+        # « Ce qu'il y a dedans » : read from the files by the harness (libraries, WebGL, loop, controls, sliders)
+        if inside := codeinside.line(codefiles.files_of(doc), lang):
+            run.answer += "\n\n" + inside + "."
     if kind == "sheet":
         run.chips = turn.sheet_chips(doc, lang)  # a sheet's own next steps, from its columns and rows
     if settled is not None and settled[1]:
@@ -1923,7 +1933,7 @@ def retry_rejected_patch(agent, p: turn.Plan, run, text: str, refused: list[str]
     stream = turn.Stream(turn.compute_for(p, words, lang), lambda d: emit_doc(ctx, p, d, "stream", lang))
     hooks = dataclasses.replace(agent.hooks, on_token=stream.feed, on_reset=stream.reset)
     a3 = turn.derive_agent(agent, hooks, turn.sink_for(captured), hide=hide, kind=kind,
-                           max_tokens=turn.answer_tokens(p))  # fmt: skip
+                           max_tokens=turn.answer_tokens(p, agent.cfg))  # fmt: skip
     a3.cfg.reflexion_floor = reasoning_floor(p, 0, agent.llm)  # the second try reasons like the first (before: no level at all)
     if hasattr(ctx, "seconds_left"):  # the second try gets what is left of the turn, never the turn's whole budget
         a3.cfg.timeout_s = max(5.0, min(a3.cfg.timeout_s, left - 5.0))
@@ -2021,7 +2031,7 @@ def finish_cut_patch(agent, p: turn.Plan, run, text: str, ctx, request, *, user_
     stream = turn.Stream(turn.compute_for(p2, words, lang), lambda d: emit_doc(ctx, p, d, "stream", lang))
     hooks = dataclasses.replace(agent.hooks, on_token=stream.feed, on_reset=stream.reset)
     a3 = turn.derive_agent(agent, hooks, turn.sink_for(captured), hide=hide, kind=kind,
-                           max_tokens=turn.answer_tokens(p2))  # fmt: skip
+                           max_tokens=turn.answer_tokens(p2, agent.cfg))  # fmt: skip
     a3.cfg.reflexion_floor = reasoning_floor(p2, 0, agent.llm)  # the continuation reasons like the first try
     ask = turn.turn_message(p2, user_sent, lang) + "\n\n" + turn.CODE_CONTINUE[lg].format(
         file=name, state=turn.CODE_CONTINUE_STATE[lg][bool(edits and doc is not None)])  # fmt: skip
@@ -2588,7 +2598,7 @@ def _body_size(request: Request) -> None:
 
 
 FRAME_CSP = (
-    "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; "
+    "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob:; style-src 'unsafe-inline'; img-src data: blob:; "
     "font-src data:; media-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'; "
     "frame-src 'none'; child-src 'none'; worker-src 'none'; manifest-src 'none'; frame-ancestors 'self'; "
     "sandbox allow-scripts allow-forms"
@@ -2656,6 +2666,14 @@ initial-scale=1"><title>Aperçu</title></head><body><script>
     + "})();</scr" + "ipt>";
   addEventListener("message", function (e) {
     if (e.source !== parent || !e.data || e.data.bird !== "render" || typeof e.data.html !== "string") return;
+    // three.js and its addons, sent by Bird (vendor/three/): blob: modules under the page's one import map, and the
+    // classic three.min.js as Bird's global build — no network
+    var L = e.data.libs, U = {}, H = e.data.html, G = '<script data-bird-vendor="three:global"></scr' + 'ipt>';
+    if (L && typeof L === "object") Object.keys(L).forEach(function (k) {
+      if (typeof L[k] === "string") U[k] = URL.createObjectURL(new Blob([L[k]], { type: "text/javascript" }));
+    });
+    H = H.replace(/"bird-vendor:([^"]+)"/g, function (m, k) { return JSON.stringify(U[k] || "about:invalid"); });
+    H = H.split(G).join(U["three:global"] ? '<script src="' + U["three:global"] + '"></scr' + 'ipt>' : "");
     // the part a new version added (« Ajoute une section tarifs »): brought into view and outlined for 1.5 s
     var F = e.data.focus, FS = "";
     if (F && typeof F === "object") {
@@ -2671,7 +2689,7 @@ initial-scale=1"><title>Aperçu</title></head><body><script>
         + "')))</scr" + "ipt>";
     }
     document.open();
-    document.write(CAP + FS + e.data.html);
+    document.write(CAP + FS + H);
     document.close();
   });
   parent.postMessage({ bird: "frame" }, "*");

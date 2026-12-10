@@ -1,0 +1,1 @@
+import{LineSegments2 as t}from"three/addons/lines/LineSegments2.js";import{LineGeometry as i}from"three/addons/lines/LineGeometry.js";import{LineMaterial as o}from"three/addons/lines/LineMaterial.js";class n extends t{constructor(e=new i,r=new o({color:Math.random()*16777215})){super(e,r),this.isLine2=!0,this.type="Line2"}}export{n as Line2};

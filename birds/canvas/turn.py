@@ -301,18 +301,27 @@ CODE_LEFT_STATE = {
 CODE_PATCH_MAX_TOKENS = 6000  # a patch of a long page: its files rewritten (or SEARCH/REPLACE blocks), never cut
 
 
-def answer_tokens(p) -> int:
+def _budget(p) -> int:
+    return int(getattr(p, "files_budget", 0) or 0) or codefiles.PROMPT_BUDGET
+
+
+def answer_tokens(p, cfg=None) -> int:
     """The answer budget of a canvas turn. A code patch gets room for the files it was shown (each one may be
     rewritten whole, ~3.2 characters a token, +30 %): live 29/11/2026, « améliore le design » rewrote index.html and
-    style.css in 2200 tokens and was cut (« la fin peut manquer »)."""
+    style.css in 2200 tokens and was cut (« la fin peut manquer »). ``cfg``: the model's own budgets
+    (models.Autonomy.code_tokens / code_patch_tokens: Bird 35B writes a whole 600-1200 line page in one turn)."""
+    new = max(CODE_MAX_TOKENS, int(getattr(cfg, "code_tokens", 0) or 0))
+    patch = max(CODE_PATCH_MAX_TOKENS, int(getattr(cfg, "code_patch_tokens", 0) or 0))
     if p.kit is not None:
-        return CODE_MAX_TOKENS
+        return new
     base = p.base or {}
     if p.mode == "patch" and base.get("kind") == "code":
         files = codefiles.files_of(base)
-        shown = codefiles.prompt_files(files)[1]
+        shown = codefiles.prompt_files(files, _budget(p))[1]
         chars = sum(len(f["text"]) for f in files if f["name"] in shown)
-        return min(CODE_PATCH_MAX_TOKENS, max(CODE_MAX_TOKENS, int(chars / 3.2 * 1.3) + 400))
+        return min(patch, max(new, int(chars / 3.2 * 1.3) + 400))
+    if p.mode == "create" and p.kind == "code":
+        return max(CANVAS_MAX_TOKENS, new if new > CODE_MAX_TOKENS else CANVAS_MAX_TOKENS)
     return CANVAS_MAX_TOKENS
 NAMES = {
     "deck": {"fr": "la présentation", "en": "the deck"},
@@ -1120,6 +1129,15 @@ class Plan:
     # the words selected in the editor with « Demander à Bird » (canvas_web.canvas_of: found in the target block's
     # text): the change is aimed at them, the rest of the block kept
     quote: str = ""
+    # characters of code files shown whole on a patch turn (0: code.PROMPT_BUDGET); a model with a larger answer
+    # budget sees, and may rewrite, a whole long page (files_budget_for)
+    files_budget: int = 0
+
+
+def files_budget_for(cfg) -> int:
+    """The characters of files a patch turn shows the model: what its answer budget could rewrite (~3.2 characters a
+    token), never less than code.PROMPT_BUDGET."""
+    return max(codefiles.PROMPT_BUDGET, int(int(getattr(cfg, "code_patch_tokens", 0) or 0) * 3.2))
 
 
 def design_plan(words: str, doc: dict, kind: str, aid: str, ver: int, target: str | None, lang: str,
@@ -1751,7 +1769,7 @@ def turn_message(p: Plan, user_sent: str, lang: str) -> str:
         return out
     doc = p.base or {}
     if doc.get("kind") == "code":
-        shown, _ = codefiles.prompt_files(codefiles.files_of(doc))
+        shown, _ = codefiles.prompt_files(codefiles.files_of(doc), _budget(p))
         return user_sent + "\n\n" + CODE_PATCH[lg].format(files=shown) + ("\n\n" + p.hint if p.hint else "")
     more = ("\n\n" + p.offer if p.offer else "") + ("\n\n" + p.hint if p.hint else "")
     if doc.get("kind") == "sheet":
@@ -1801,7 +1819,7 @@ def compute_for(p: Plan, words: str, lang: str, settle: bool = False) -> Callabl
         want = "mermaid" if p.kind == "diagram" else None
 
         base = p.base if (p.base or {}).get("kind") == "code" else None
-        shown = codefiles.prompt_files(codefiles.files_of(base))[1] if base else None
+        shown = codefiles.prompt_files(codefiles.files_of(base), _budget(p))[1] if base else None
 
         def code(text: str) -> dict | None:
             found = codefiles.parse_files(text, want)
@@ -1815,7 +1833,12 @@ def compute_for(p: Plan, words: str, lang: str, settle: bool = False) -> Callabl
                 if p.mode == "create" and p.kit is not None and not p.kit.get("free") and not want:
                     from . import codekit
 
-                    found["files"] = codekit.apply_kit(found["files"])  # Bird's design system, never the model's
+                    # Bird's design system, never the model's; a page entirely the model's own gets none (a full-screen
+                    # WebGL game must not get the kit's paddings and backgrounds)
+                    # and a model allowed free creation that wrote its own design anyway (« open »: Bird 35B) has it
+                    # run as written: the kit is offered, never imposed
+                    if not codekit.is_free(p.kit) and not (p.kit.get("open") and codekit.own_design(found["files"])):
+                        found["files"] = codekit.apply_kit(found["files"])
                 elif base is not None and not want:
                     from . import codekit
 

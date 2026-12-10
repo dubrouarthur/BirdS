@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Plateformes</title>
+<!-- reference page (scripts/creative_eval.py): written to check the preview, not a model output -->
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #8fd3ff; font: 15px/1.3 system-ui, sans-serif; color: #10233a; }
+  canvas { display: block; touch-action: none; image-rendering: pixelated; }
+  .hud { position: fixed; top: 8px; left: 10px; right: 10px; display: flex; justify-content: space-between; font-weight: 700; pointer-events: none; }
+  .pad { position: fixed; bottom: 14px; left: 0; right: 0; display: flex; justify-content: space-between; padding: 0 14px; pointer-events: none; }
+  .pad div { display: flex; gap: 10px; }
+  .pad button { pointer-events: auto; width: 58px; height: 58px; border-radius: 50%; border: 0; background: #ffffffb3; font-size: 22px; font-weight: 700; color: #10233a; touch-action: none; }
+  .msg { position: fixed; inset: 0; display: grid; place-items: center; text-align: center; pointer-events: none; font-size: 22px; font-weight: 800; text-shadow: 0 2px 0 #fff; }
+  @media (hover: hover) and (pointer: fine) { .pad { display: none; } }
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="Jeu de plateformes : flèches pour bouger, espace pour sauter (deux fois en l'air)"></canvas>
+<div class="hud" aria-live="polite"><span id="lvl">Niveau 1/3</span><span id="coins">Pièces 0</span><span id="lives">♥ 3</span></div>
+<div class="msg" id="msg"></div>
+<div class="pad" aria-label="Commandes tactiles">
+  <div><button data-k="left" aria-label="Gauche">◀</button><button data-k="right" aria-label="Droite">▶</button></div>
+  <div><button data-k="jump" aria-label="Sauter">⤒</button></div>
+</div>
+<script>
+const T = 32;
+const LEVELS = [
+  ["..............................................",
+   "..............................................",
+   "........o.o.................o.o.o.............",
+   ".......#####...............#######......o.....",
+   "..............o.o....................#####...F",
+   "............#####.......e.........e.......####",
+   "....o.o.........................###...........",
+   "...#####.......e.....######...................",
+   "P...............#####.........................",
+   "##############################################"],
+  ["..............................................",
+   "...................o.o.o...........o.o.o......",
+   "..................#######.........#######.....",
+   "..........o.o..........................e....F.",
+   ".........#####.....e........o.o.o.......######",
+   "....................######.#######............",
+   "..o.o.o.......e...............................",
+   "..#####.....#####.....e..........######.......",
+   "P......................######.................",
+   "########...########...#######..###############"],
+  ["..............................................",
+   ".......................o.o.o.o................",
+   "...........o.o.......#########.........o.o...F",
+   "..........#####..................e....########",
+   "...o.o..............e.......#######...........",
+   "..#####........######.........................",
+   "...........e...................o.o.o..........",
+   "......#########......o.o.o....#######.........",
+   "P...................#######...................",
+   "#######..######..########..#####..####..######"],
+];
+const cv = document.getElementById("c"), g = cv.getContext("2d");
+const keys = { left: false, right: false, jump: false };
+let level = 0, map, player, coins, enemies, flag, total = 0, lives = 3, camX = 0, jumpHeld = false, msgT = 0;
+function load(i) {
+  level = i; map = LEVELS[i].map((r) => r.split("")); coins = []; enemies = [];
+  map.forEach((row, y) => row.forEach((c, x) => {
+    if (c === "P") player = { x: x * T, y: y * T, vx: 0, vy: 0, w: 22, h: 28, ground: false, jumps: 0 };
+    if (c === "o") coins.push({ x: x * T + 16, y: y * T + 16, got: false });
+    if (c === "e") enemies.push({ x: x * T, y: y * T + 6, vx: 1.2, w: 26, h: 26, alive: true });
+    if (c === "F") flag = { x: x * T, y: y * T };
+    if ("Poe F".includes(c)) row[x] = ".";
+  }));
+  document.getElementById("lvl").textContent = `Niveau ${i + 1}/3`;
+  say(`Niveau ${i + 1}`);
+}
+function say(s) { document.getElementById("msg").textContent = s; msgT = 90; }
+const solid = (px, py) => { const r = map[Math.floor(py / T)]; return !!r && r[Math.floor(px / T)] === "#"; };
+function collide(o, dx, dy) {
+  o.x += dx;
+  if (dx && [o.y + 1, o.y + o.h - 1].some((y) => solid(dx > 0 ? o.x + o.w : o.x, y))) { o.x = dx > 0 ? Math.floor((o.x + o.w) / T) * T - o.w - 0.01 : Math.floor(o.x / T + 1) * T; return "x"; }
+  o.y += dy;
+  if (dy && [o.x + 1, o.x + o.w - 1].some((x) => solid(x, dy > 0 ? o.y + o.h : o.y))) { o.y = dy > 0 ? Math.floor((o.y + o.h) / T) * T - o.h - 0.01 : Math.floor(o.y / T + 1) * T; return dy > 0 ? "down" : "up"; }
+  return null;
+}
+function hurt() {
+  lives--; document.getElementById("lives").textContent = "♥ " + Math.max(lives, 0);
+  if (lives <= 0) { lives = 3; total = 0; document.getElementById("lives").textContent = "♥ 3"; load(0); say("Perdu ! On recommence"); return; }
+  load(level); say("Aïe !");
+}
+function update() {
+  const p = player;
+  p.vx = (keys.right - keys.left) * 3.2;
+  if (keys.jump && !jumpHeld && p.jumps < 2) { p.vy = -9.2; p.jumps++; }
+  jumpHeld = keys.jump;
+  p.vy = Math.min(p.vy + 0.45, 12);
+  p.ground = false;
+  collide(p, p.vx, 0);
+  const hit = collide(p, 0, p.vy);
+  if (hit === "down") { p.vy = 0; p.ground = true; p.jumps = 0; } else if (hit === "up") p.vy = 0;
+  if (p.y > map.length * T + 60) hurt();
+  for (const c of coins) if (!c.got && Math.abs(p.x + p.w / 2 - c.x) < 18 && Math.abs(p.y + p.h / 2 - c.y) < 20) { c.got = true; total++; document.getElementById("coins").textContent = "Pièces " + total; }
+  for (const e of enemies) {
+    if (!e.alive) continue;
+    const ahead = e.vx > 0 ? e.x + e.w + 1 : e.x - 1;
+    if (solid(ahead, e.y + e.h / 2) || !solid(ahead, e.y + e.h + 4)) e.vx = -e.vx;
+    e.x += e.vx;
+    if (p.x < e.x + e.w && p.x + p.w > e.x && p.y < e.y + e.h && p.y + p.h > e.y) {
+      if (p.vy > 0 && p.y + p.h - e.y < 14) { e.alive = false; p.vy = -7; } else { hurt(); return; }
+    }
+  }
+  if (Math.abs(p.x - flag.x) < 24 && Math.abs(p.y - flag.y) < 40) {
+    if (level < 2) load(level + 1); else { say(`Bravo ! ${total} pièces`); load(0); total = 0; }
+  }
+  camX += (Math.max(0, Math.min(p.x - cv.width / 2 / scale(), map[0].length * T - cv.width / scale())) - camX) * 0.15;
+}
+const scale = () => Math.max(1, Math.min(cv.height / (map.length * T), 2));
+function draw(time) {
+  const s = scale(); g.setTransform(s, 0, 0, s, 0, 0);
+  g.fillStyle = "#8fd3ff"; g.fillRect(0, 0, cv.width, cv.height);
+  g.fillStyle = "#ffffffcc"; for (let i = 0; i < 8; i++) { const x = ((i * 260 - camX * 0.3) % 2100 + 2100) % 2100 - 100; g.beginPath(); g.ellipse(x, 40 + (i % 3) * 30, 40, 14, 0, 0, 6.28); g.fill(); }
+  g.translate(-Math.round(camX), 0);
+  map.forEach((row, y) => row.forEach((c, x) => { if (c === "#") { g.fillStyle = "#7a4b2a"; g.fillRect(x * T, y * T, T, T); g.fillStyle = "#4caf50"; if (!map[y - 1] || map[y - 1][x] !== "#") g.fillRect(x * T, y * T, T, 7); } }));
+  for (const c of coins) if (!c.got) { g.fillStyle = "#ffc93c"; g.beginPath(); g.ellipse(c.x, c.y, 8 * Math.abs(Math.cos(time / 300 + c.x)), 9, 0, 0, 6.28); g.fill(); }
+  for (const e of enemies) if (e.alive) { g.fillStyle = "#8e44ad"; g.fillRect(e.x, e.y, e.w, e.h); g.fillStyle = "#fff"; g.fillRect(e.x + (e.vx > 0 ? 15 : 4), e.y + 6, 6, 6); }
+  g.fillStyle = "#333"; g.fillRect(flag.x + 4, flag.y - 32, 4, 64); g.fillStyle = "#e74c3c"; g.fillRect(flag.x + 8, flag.y - 32, 22, 14);
+  const p = player; g.fillStyle = "#1e6fd9"; g.fillRect(p.x, p.y, p.w, p.h); g.fillStyle = "#ffd7b0"; g.fillRect(p.x + 3, p.y + 2, p.w - 6, 10);
+  g.fillStyle = "#10233a"; g.fillRect(p.x + (p.vx < 0 ? 5 : 13), p.y + 5, 4, 4);
+}
+function resize() { cv.width = innerWidth; cv.height = innerHeight; }
+addEventListener("resize", resize); resize();
+const KEYMAP = { ArrowLeft: "left", KeyA: "left", ArrowRight: "right", KeyD: "right", Space: "jump", ArrowUp: "jump", KeyW: "jump" };
+addEventListener("keydown", (e) => { const k = KEYMAP[e.code]; if (k) { keys[k] = true; e.preventDefault(); } });
+addEventListener("keyup", (e) => { const k = KEYMAP[e.code]; if (k) keys[k] = false; });
+for (const b of document.querySelectorAll(".pad button")) {
+  b.addEventListener("pointerdown", (e) => { keys[b.dataset.k] = true; b.setPointerCapture(e.pointerId); });
+  for (const t of ["pointerup", "pointercancel"]) b.addEventListener(t, () => { keys[b.dataset.k] = false; });
+}
+cv.addEventListener("click", () => { keys.jump = true; setTimeout(() => { keys.jump = false; }, 80); }); // a tap jumps too
+load(0);
+function frame(time) {
+  update(); draw(time);
+  const m = document.getElementById("msg"); if (msgT > 0 && --msgT === 0) m.textContent = "";
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

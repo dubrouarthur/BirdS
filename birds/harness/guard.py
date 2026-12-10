@@ -717,9 +717,12 @@ _SECRETS = [
     re.compile(r"(?i)(?<=bearer )[A-Za-z0-9._~+/=-]{20,}"),
     re.compile(r"(?i)(?<=://)[^/\s:@]+:[^/\s:@]+(?=@)"),
 ]
-# `password = value` style pairs: the value must hold a letter, so counters such as "tokens: 123456" are left alone
+# `password = value` style pairs: the value must hold a letter, so counters such as "tokens: 123456" are left alone.
+# « pass » only as a word of its own (pass, password, passwd, passphrase, passwordHash): never « passive », the
+# `{passive: false}` of nearly every game's event listeners (live 10/12/2026: Bird 35B's fluid simulation and aquarium
+# had their script broken into `{passive:[REDACTED];` — a syntax error, a blank page)
 _KEY_VALUE = re.compile(
-    r"(?i)((?:pass(?:word|wd)?|mot[ _]de[ _]passe|mdp|api[_-]?key|secret|token|access[_-]?key)\w*[\"']?\s*[:=]\s*[\"']?)"
+    r"(?i)((?:pass(?:word|wd|phrase)?(?-i:(?![a-z]))|mot[ _]de[ _]passe|mdp|api[_-]?key|secret|token|access[_-]?key)\w*[\"']?\s*[:=]\s*[\"']?)"
     r"(?=[^\s\"',;]*[A-Za-z])[^\s\"',;]{6,}"
 )
 

@@ -554,6 +554,7 @@ def usage_event(
     first_token_seconds: float | None = None,
     history: dict | None = None,
     cached_tokens: int | None = None,
+    generation_seconds: float | None = None,
 ) -> Event:
     if energy_wh is None or energy_kind not in ("measured", "estimated"):
         energy_wh, energy_kind, energy_source, energy_method, energy_basis = None, None, None, None, None
@@ -565,6 +566,8 @@ def usage_event(
         "cached_tokens": None if cached_tokens is None else int(cached_tokens),  # prompt tokens from the prefix cache
         "busy_seconds": None if busy_seconds is None else round(float(busy_seconds), 2),
         "first_token_seconds": None if first_token_seconds is None else round(float(first_token_seconds), 2),
+        # seconds the model spent writing (its generations alone): the answer's « n jetons/s » (turns.speed)
+        "generation_seconds": None if generation_seconds is None else round(float(generation_seconds), 2),
         "history": history,  # {"turns", "dropped_turns", "history_tokens_est", "budget"}
         "type": "usage",
         "prompt_tokens": int(prompt_tokens),
@@ -4539,6 +4542,7 @@ class HarnessBackend:
                         first_token_seconds=(image_usage[0].get("first_token_seconds") if image_usage else None)
                         or report.get("first_token_seconds"),
                         history=hist_stats,
+                        generation_seconds=report.get("generation_seconds"),
                     )
                     | more
                 )

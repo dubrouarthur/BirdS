@@ -224,3 +224,33 @@ def test_the_console_is_taught_on_turns_the_harness_offers_it(mix):
         assert [t["function"]["name"] for t in x["tools"]][-1] == "run_command"
         assert guard.validate_args("run_command", call["arguments"], PRODUCT_TOOL_NAMES)[1] is None
     assert {x["lang"] for x in recs} == {"fr", "en"}
+
+
+def test_run_observe_fix_is_taught_on_real_runs(mix):
+    """Task python_fix (scripts/python_fix_data.py): the first program really fails and the tool message is the
+    harness's own diagnosis, the second call is the whole corrected program, the note of the harness is there
+    exactly on a pasted program; whole templates are held out and nothing of the fixed sets reaches train."""
+    import bench_python_verify as BV
+    import python_fix_eval as PFE
+
+    from birds.harness import turnchecks
+
+    recs = [x for x in mix["train"] if x["task"] == "python_fix"]
+    held = [x for x in mix["eval"] if x["task"] == "python_fix"]
+    assert mix["stats"]["train"]["python_fix"] == len(recs) >= 30 and held
+    assert not {x["template"] for x in recs} & {x["template"] for x in held}
+    banned = {R.fold(q) for q in (*BV.VERIFY_YES, *BV.VERIFY_NO)} | {R.fold(c[1]) for c in PFE.CASES}
+    codes = {c[2] for c in PFE.CASES}
+    for x in recs:
+        m = x["messages"]
+        assert [r["role"] for r in m] == ["system", "user", "assistant", "tool", "assistant", "tool", "assistant"]
+        first, fixed = (m[i]["tool_calls"][0]["function"]["arguments"]["code"] for i in (2, 4))
+        assert first != fixed and first not in codes and fixed.strip()
+        assert "Attempt 1 of 3 failed" in m[3]["content"] and "[error]" in m[3]["content"]
+        assert "The corrected program ran" in m[5]["content"] and m[6]["content"].strip()
+        note = turnchecks.VERIFY_NOTE[x["lang"]]
+        words = m[1]["content"].replace(note, "").split("\n\n[", 1)[0]
+        assert (note in m[1]["content"]) == turnchecks.verify_wanted(words) == ("```" in words)
+        assert R.fold(words) not in banned
+        assert guard.validate_args("run_python", {"code": fixed}, PRODUCT_TOOL_NAMES)[1] is None
+    assert {x["lang"] for x in recs} == {"fr", "en"}

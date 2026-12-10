@@ -114,6 +114,29 @@ def has_kit(files: list[dict]) -> bool:
     return any(f.get("name") == KIT_NAME for f in files)
 
 
+_KIT_VARS = re.compile(r"var\(\s*--(?:bg|surface|card|ink|muted|line|accent|accent-ink|accent-soft|ok|bad)\s*[,)]")
+_KIT_USED = re.compile(r"""class\s*=\s*["'][^"']*\b(?:wrap|card|btn|hero|hero-grid|kpis?|site-head|site-foot|eyebrow|lead|"""
+                       r"""facts|band|split|stack|icon-btn|badge|timeline|toast)\b""", re.I)  # fmt: skip
+_OWN_STYLE = re.compile(r"<style\b[^>]*>([\s\S]*?)</style\s*>", re.I)
+
+
+def own_design(files: list[dict]) -> bool:
+    """A page that brings its own design and does not lean on the kit: its own styles (a <style> block or a CSS file
+    of some length) and neither the kit's variables nor its classes nor a link to kit.css. Such a page is run and
+    shown as the model wrote it (no kit.css added), even when a template was offered: the kit is a help, never a cage.
+    A page that uses the kit (or has no styles of its own) keeps it."""
+    html = [f for f in files if f.get("lang") == "html" or str(f.get("name", "")).lower().endswith(".html")]
+    if not html:
+        return False
+    css = [f for f in files if f.get("lang") == "css" and f.get("name") != KIT_NAME]
+    text = "\n".join(str(f.get("text") or "") for f in html + css)
+    if "kit.css" in text or _KIT_VARS.search(text) or len(_KIT_USED.findall(text)) >= 2:
+        return False
+    styles = sum(len(m) for f in html for m in _OWN_STYLE.findall(str(f.get("text") or "")))
+    styles += sum(len(str(f.get("text") or "")) for f in css)
+    return styles >= 150
+
+
 _SELF_REF = re.compile(r"(?<![\w-])(--[\w-]+)\s*:\s*var\(\s*\1\s*\)\s*;?[ \t]*\n?")
 
 
@@ -382,31 +405,49 @@ def _dump(obj) -> str:
     return json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
 
 
-def catalogue_text(lang: str = "fr") -> str:
+# a model that may write a page entirely its own (models.Autonomy.free_code: Bird 35B): the templates are an aid,
+# never a cage; « none » = its own structure, styles, canvas / WebGL, three.js (served by Bird in the preview)
+_FREE = {
+    "fr": "Création libre : tu peux aussi écrire la page entièrement à ta façon. Réponds template \"none\" pour un jeu, "
+          "une simulation, une scène 3D ou WebGL, un shader, une animation, une visualisation animée, ou toute page "
+          "au design propre qu'un modèle contraindrait ; un modèle n'est qu'une aide quand la page lui ressemble.",
+    "en": "Free creation: you may also write the page entirely your own way. Answer template \"none\" for a game, a "
+          "simulation, a 3D or WebGL scene, a shader, an animation, an animated visualisation, or any page with its "
+          "own design a template would constrain; a template only helps when the page looks like it.",
+}  # fmt: skip
+FREE_EXAMPLES = [
+    ("Fais un jeu 3D d'hiver avec three.js : bonhomme de neige, contrôles clavier, score",
+     {"template": "none", "patterns": [], "apis": [], "images": False, "subject": ""}),
+    ("Simulation de fluide en WebGL avec des curseurs de viscosité et de couleur",
+     {"template": "none", "patterns": [], "apis": [], "images": False, "subject": ""}),
+]  # fmt: skip
+
+
+def catalogue_text(lang: str = "fr", free: bool = False) -> str:
     lg = "en" if lang == "en" else "fr"
-    lines = [_HEAD[lg], "Modèles :" if lg == "fr" else "Templates:"]
+    lines = [_HEAD[lg] + (" " + _FREE[lg] if free else ""), "Modèles :" if lg == "fr" else "Templates:"]
     lines += [f"- {t.name} : {t.fr if lg == 'fr' else t.en}" for t in TEMPLATES]
     lines.append("Composants :" if lg == "fr" else "Components:")
     lines += [f"- {n} : {p[lg]}" for n, p in PATTERNS.items()]
     lines.append("API (sans clé) :" if lg == "fr" else "APIs (keyless):")
     lines += [f"- {n} : {a[lg]}" for n, a in APIS.items()]
     lines.append("Exemples :" if lg == "fr" else "Examples:")
-    lines += [f"« {q} » → {_dump(a)}" for q, a in EXAMPLES]
+    lines += [f"« {q} » → {_dump(a)}" for q, a in EXAMPLES + (FREE_EXAMPLES if free else [])]
     return "\n".join(lines)
 
 
-def messages(words: str, *, hints: dict | None = None, lang: str = "fr") -> list[dict]:
+def messages(words: str, *, hints: dict | None = None, lang: str = "fr", free: bool = False) -> list[dict]:
     lg = "en" if lang == "en" else "fr"
     sep = ": " if lg == "en" else " : "
     turn = [("Hints" if lg == "en" else "Indices") + sep + _dump(hints if hints is not None else hint(words)),
             "Message" + sep + " ".join(str(words or "").split())[:MAX_MESSAGE_CHARS]]  # fmt: skip
-    return [{"role": "system", "content": catalogue_text(lg)}, {"role": "user", "content": "\n".join(turn)}]
+    return [{"role": "system", "content": catalogue_text(lg, free)}, {"role": "user", "content": "\n".join(turn)}]
 
 
-def build_prompt(tok, words: str, *, hints=None, lang: str = "fr", structured: str = "") -> str:
+def build_prompt(tok, words: str, *, hints=None, lang: str = "fr", structured: str = "", free: bool = False) -> str:
     from birds.render import prompt as render_prompt
 
-    p = render_prompt(tok, messages(words, hints=hints, lang=lang), [], False)
+    p = render_prompt(tok, messages(words, hints=hints, lang=lang, free=free), [], False)
     return p if structured else p + PREFIX
 
 
@@ -426,15 +467,16 @@ class Picked:
 
 
 def decide(llm, tok, words: str, *, lang: str = "fr", mode: str = "hybrid", structured: str = "",
-           budget: float = BUDGET_S, cache_salt: str | None = None) -> Picked:  # fmt: skip
-    """One picker call. Never raises: any failure gives the rules' choice with ``source == "fallback"``."""
+           budget: float = BUDGET_S, cache_salt: str | None = None, free: bool = False) -> Picked:  # fmt: skip
+    """One picker call. Never raises: any failure gives the rules' choice with ``source == "fallback"``. ``free``:
+    the model may answer « none » for a page entirely its own (_FREE)."""
     base = hint(words)
     meta: dict = {"mode": mode, "structured": structured or "prompt", "hint": base}
     if mode == "rules" or llm is None:
         return Picked(**base, source="hint", meta=meta)
     from birds.harness.router import parse_raw, structured_extra
 
-    prompt = build_prompt(tok, words, hints=base, lang=lang, structured=structured)
+    prompt = build_prompt(tok, words, hints=base, lang=lang, structured=structured, free=free)
     extra = {"temperature": 0, **structured_extra(structured, schema())}
     if cache_salt:
         extra["cache_salt"] = cache_salt
@@ -515,35 +557,31 @@ _RULES = {
 }  # fmt: skip
 
 
-_FREE = {
-    "fr": "[Création libre] Tu écris la page entière toi-même, comme tu l'entends : aucun modèle, aucun kit imposé. "
-          "Structure, design, CSS, JavaScript, canvas 2D, WebGL, SVG, animations, jeux, applications complètes : tout "
-          "est permis. Fais quelque chose de beau, d'original et qui marche du premier coup : un vrai design à toi "
-          "(palette, typographie système, mise en page), clair et sombre (prefers-color-scheme), lisible à 360 px et "
-          "au bureau, accessible (contrastes, clavier, textes alternatifs). Pour un jeu : boucle requestAnimationFrame, "
-          "commandes clavier et tactiles, score, fin de partie et rejouer. Plusieurs fichiers si utile (index.html, "
-          "style.css, script.js…), chacun complet.",
-    "en": "[Free creation] You write the whole page yourself, your way: no template, no imposed kit. Structure, "
-          "design, CSS, JavaScript, 2D canvas, WebGL, SVG, animations, games, full applications: everything is "
-          "allowed. Make something beautiful, original and working first time: a real design of your own (palette, "
-          "system fonts, layout), light and dark (prefers-color-scheme), readable at 360 px and on desktop, "
-          "accessible (contrast, keyboard, alt texts). For a game: a requestAnimationFrame loop, keyboard and touch "
-          "controls, score, game over and play again. Several files when useful (index.html, style.css, script.js…), "
-          "each complete.",
+# a page entirely the model's own (``free``: codekit « none » for a model with Autonomy.free_code): no kit.css, no
+# template; what the preview gives it, and the same rules on facts and the network
+_FREE_KIT = {
+    "fr": "[Création libre] Tu écris la page entière à ta façon : ta structure, ton design (aucun kit.css n'est ajouté), "
+          "canvas 2D, WebGL ou WebGL2, SVG, animations requestAnimationFrame. Un seul index.html autonome ou plusieurs "
+          "fichiers (style.css, script.js…). Bibliothèques fournies hors ligne par Bird : three.js 0.187 "
+          "(import * as THREE from \"three\" ; extensions « three/addons/… » : OrbitControls, PointerLockControls, "
+          "EffectComposer, UnrealBloomPass, ImprovedNoise, SimplexNoise, RoundedBoxGeometry, Sky, "
+          "GPUComputationRenderer, Line2…) et lil-gui (import GUI from \"lil-gui\") ; aucune autre bibliothèque en "
+          "ligne. Écris le programme en entier, jouable ou utilisable tout de suite : commandes clavier, souris et "
+          "tactile, réglages visibles, redimensionnement, 360 px comme grand écran.",
+    "en": "[Free creation] You write the whole page your own way: your structure, your design (no kit.css is added), "
+          "2D canvas, WebGL or WebGL2, SVG, requestAnimationFrame animations. One self-contained index.html or several "
+          "files (style.css, script.js…). Libraries Bird serves offline: three.js 0.187 (import * as THREE from "
+          "\"three\"; addons \"three/addons/…\": OrbitControls, PointerLockControls, EffectComposer, UnrealBloomPass, "
+          "ImprovedNoise, SimplexNoise, RoundedBoxGeometry, Sky, GPUComputationRenderer, Line2…) and lil-gui (import "
+          "GUI from \"lil-gui\"); no other online library. Write the whole program, playable or usable at once: "
+          "keyboard, mouse and touch controls, visible settings, resizing, 360 px as well as a large screen.",
 }  # fmt: skip
-
 _FREE_RULES = {
-    "fr": "Contraintes de l'aperçu (sécurité) : il n'a pas de réseau : jamais d'adresse en ligne (http…) pour une "
-          "image, une police ou une bibliothèque ; tout est dans tes fichiers (SVG, canvas, emoji, données "
-          "embarquées). Si [Images trouvées par Bird] est là, utilise exactement ces fichiers. Une API se lit avec "
-          "fetch dans try/catch, données d'exemple embarquées et note « Aperçu hors ligne : données d'exemple » "
-          "quand elle échoue ; cite la source et la licence des données. Contenu réel de la demande, jamais de texte "
-          "d'exemple.",
-    "en": "Preview constraints (security): it has no network: never an online address (http…) for a picture, a font "
-          "or a library; everything lives in your files (SVG, canvas, emoji, embedded data). When [Pictures found by "
-          "Bird] is there, use exactly these files. Read an API with fetch in try/catch, sample data embedded and the "
-          "note \"Offline preview: sample data\" when it fails; credit the data's source and licence. The request's "
-          "real content, never sample text.",
+    "fr": "Règles : de vrais contenus (jamais de texte d'exemple) ; jamais d'adresse en ligne (image, police, script, "
+          "API) : l'aperçu n'a pas de réseau, dessine ou génère ce dont la page a besoin ; une donnée réelle citée avec "
+          "sa source et sa licence.",
+    "en": "Rules: real content (never sample text); never an online address (picture, font, script, API): the preview "
+          "has no network, draw or generate what the page needs; a real figure cited with its source and licence.",
 }  # fmt: skip
 
 
@@ -554,14 +592,8 @@ def context(picked: Picked | dict | None, lang: str = "fr") -> str:
         return ""
     c = picked.as_dict() if isinstance(picked, Picked) else dict(picked)
     lg = "en" if lang == "en" else "fr"
-    if c.get("free"):
-        # a model that codes freely (models.ModelSpec.free_code, Bird 35B): no kit, no template, no snippets; only
-        # the data sources it may use and the preview's security constraints (owner 10/12/2026)
-        parts = [_FREE[lg]]
-        parts += [_api_entry(n, lg) for n in c.get("apis") or [] if n in APIS]
-        parts.append(_FREE_RULES[lg])
-        return "\n\n".join(parts)
-    parts = [_KIT[lg]]
+    free = is_free(c)
+    parts = [_FREE_KIT[lg] if free else _KIT[lg]]
     t = c.get("template")
     if t in BY_NAME:
         head = (f"[Modèle « {t} »] Point de départ à adapter (structure, classes, script) :" if lg == "fr"
@@ -574,7 +606,7 @@ def context(picked: Picked | dict | None, lang: str = "fr") -> str:
             parts.append(f"[Composant {n}] {p[lg]} :\n```html\n{p['code']}\n```")
     parts += [_api_entry(n, lg) for n in c.get("apis") or [] if n in APIS]
     parts.append("[Référence] " + " ".join(f"{r[lg].capitalize()} : {r['text']}" for r in REF.values()))
-    parts.append(_RULES[lg])
+    parts.append(_FREE_RULES[lg] if free else _RULES[lg])
     return "\n\n".join(parts)
 
 
@@ -583,6 +615,12 @@ def _api_entry(n: str, lg: str) -> str:
     w = ("appel", "lire", "réponse d'exemple (à embarquer)") if lg == "fr" else ("call", "read", "sample response (to embed)")
     return (f"[API {n}] {a[lg]} · licence : {a['licence']} · {w[0]} : {a['call']} · {w[1]} : {a['read']} · "
             f"{w[2]} : {a['sample']}")  # fmt: skip
+
+
+def is_free(picked: Picked | dict | None) -> bool:
+    """A page entirely the model's own: « none » chosen by a model allowed free creation (no kit.css added)."""
+    c = picked.as_dict() if isinstance(picked, Picked) else dict(picked or {})
+    return bool(c.get("free")) and c.get("template") not in BY_NAME
 
 
 def kit_line(picked: Picked | dict | None, lang: str = "fr") -> str:
@@ -604,6 +642,6 @@ def kit_line(picked: Picked | dict | None, lang: str = "fr") -> str:
     return (("Base : " if fr else "Built on: ") + " · ".join(bits)) if bits else ""
 
 
-__all__ = ["APIS", "BY_NAME", "KIT_NAME", "NONE", "PATTERNS", "REF", "TEMPLATES", "Picked", "apply_kit", "check", "guard_patch",
+__all__ = ["APIS", "BY_NAME", "KIT_NAME", "NONE", "PATTERNS", "REF", "TEMPLATES", "Picked", "apply_kit", "check", "guard_patch", "is_free", "own_design",
            "context", "decide", "has_kit", "hint", "kit_css", "kit_line", "messages", "resolve_mode", "schema",
            "template_files"]  # fmt: skip

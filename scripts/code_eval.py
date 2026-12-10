@@ -88,8 +88,11 @@ def chat(client, ask: str, canvas: dict | None = None) -> dict:
     usage = next((e for e in events if e.get("type") == "usage"), {})
     return {
         "seconds": round(time.monotonic() - t0, 1),
-        "doc": finals[-1]["doc"] if finals else None,
-        "aid": finals[-1]["aid"] if finals else None,
+        # a page the model wrote in the chat itself is adopted into the canvas (canvas_web._adopt): it rides on the
+        # answer (canvas.doc), never streamed
+        "doc": finals[-1]["doc"] if finals else ((answer.get("canvas") or {}).get("doc") or None),
+        "aid": finals[-1]["aid"] if finals else (answer.get("canvas") or {}).get("aid"),
+        "path": "canvas" if finals else ("chat" if (answer.get("canvas") or {}).get("doc") else None),
         "version": (answer.get("canvas") or {}).get("version") or 1,
         "snapshots": len(streams),
         "files_seen": sorted(

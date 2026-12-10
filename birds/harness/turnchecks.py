@@ -955,6 +955,75 @@ def code_not_run(content: str, user: str) -> bool:
     return bool(_RUN_WORDS.search(u) and not _CODE_WANTED.search(u) and _PY_BLOCK.search(content or ""))
 
 
+# ---------------------------------------------------------------- a program to check: run it, fix it, run it again
+
+# « mon script plante, corrige-le : ```…``` », « what does this print? » with the program pasted: Bird has a computer,
+# so the fix can be CHECKED (run the program as given, read the real error, fix, run again) instead of guessed.
+# A HINT: one note in the turn while run_python is offered; the model decides. Never for a program in another
+# language (the canvas and the preview frame are there for a web page), nor for a question with no program in it.
+_ANY_FENCE = re.compile(r"```[ \t]*([\w+#.-]*)[^\n]*\n(.*?)(?:```|$)", re.S)
+_OTHER_LANGS = re.compile(r"^(?:js|javascript|ts|typescript|jsx|tsx|html?|css|scss|sql|bash|sh|shell|zsh|"
+                          r"powershell|ps1|c|cpp|c\+\+|cs|csharp|java|kotlin|go|rust|rs|php|ruby|rb|swift|r|"
+                          r"matlab|json|ya?ml|xml|toml|vba|vb|dart|scala|lua|perl|mermaid|markdown|md|txt|text)$",
+                          re.I)  # fmt: skip
+_PY_LINES = re.compile(
+    r"(?m)^\s*(?:def\s+\w+\s*\(|class\s+\w+[(:]|import\s+\w|from\s+[\w.]+\s+import\s|print\s*\(|for\s+\w+(?:\s*,\s*\w+)*"
+    r"\s+in\s+.+:\s*$|while\s+.+:\s*$|if\s+.+:\s*$|return\b|with\s+open\(|\w+(?:\[[^\]]*\])?\s*[+\-*/]?=\s*\S)"
+)
+_JS_TELLS = re.compile(r"\b(?:const|let|var|function)\s+\w|=>|console\.log|document\.|;\s*$|<\w+[^>]*>", re.M)
+_CHECK_WORDS = re.compile(
+    r"\b(?:corrige[rsz]?|r[ée]pare[rsz]?|d[ée]bogue[rsz]?|d[ée]bugg?e[rsz]?|debug|fix|plante|crash\w*|bug\w*|"
+    r"(?:ne\s+)?(?:marche|fonctionne|tourne)\s+pas|n['’]?\s*(?:marche|fonctionne)\s+pas|erreurs?|errors?|exceptions?|"
+    r"traceback|keyerror|typeerror|valueerror|nameerror|indexerror|attributeerror|syntaxerror|"
+    r"teste[rsz]?|test(?:e|s)?\b|v[ée]rifie[rsz]?|check|ex[ée]cute[rsz]?|lance[rsz]?|run|"
+    r"(?:que|qu['’]est-ce\s+qu['’]il|what)\s+(?:renvoie|affiche|retourne|donne|does\s+(?:it|this)\s+(?:print|return|output)|"
+    r"(?:will|would)\s+(?:it|this)\s+(?:print|return|output))|r[ée]sultat|output|"
+    r"pourquoi\s+(?:[çc]a|mon|ma|le|la|ce)\b|why\s+(?:does|doesn['’]t|is|isn['’]t|do)\b|doesn['’]t\s+work|not\s+working|"
+    r"wrong|faux|incorrect)",
+    re.I,
+)
+
+
+def python_snippet(user: str) -> str:
+    """The Python program pasted in the message (a fenced block marked python or unmarked that reads as Python, or
+    several unfenced lines of Python), or ""."""
+    u = user or ""
+    for m in _ANY_FENCE.finditer(u):
+        tag, body = m.group(1).strip(), m.group(2)
+        if tag.lower() in ("python", "py", "python3", "ipython", "pycon"):
+            return body
+        if not tag and len(_PY_LINES.findall(body)) >= 1 and not _JS_TELLS.search(body):
+            return body
+        if tag and _OTHER_LANGS.match(tag):
+            continue
+    if "```" in u:
+        return ""
+    lines = [ln for ln in u.split("\n") if _PY_LINES.match(ln)]
+    return "\n".join(lines) if len(lines) >= 2 and not _JS_TELLS.search(u) else ""
+
+
+def verify_wanted(user: str) -> bool:
+    """The message pastes a Python program and asks to fix, debug, test it or to know what it does: the fix can be
+    checked on Bird's computer. Only a hint (a note in the turn); the model decides whether to run it."""
+    u = user or ""
+    code = python_snippet(u)
+    if not code.strip():
+        return False
+    words = u.replace(code, " ")  # the words around the program, never a word inside it (« print », « error »)
+    return bool(_CHECK_WORDS.search(words))
+
+
+VERIFY_NOTE = {
+    "fr": "\n\n(Note de Bird : tu as un ordinateur. Lance d'abord ce programme tel quel avec run_python pour voir la "
+    "vraie erreur ou le vrai résultat, corrige-le, relance-le pour vérifier que la correction marche, puis réponds avec "
+    "le programme corrigé et ce qui a changé. S'il lit un fichier absent ou le réseau, remplace-les par de petites "
+    "données d'exemple et dis-le.)",
+    "en": "\n\n(Bird's note: you have a computer. First run this program as given with run_python to see the real "
+    "error or result, fix it, run it again to check the fix works, then answer with the corrected program and what "
+    "changed. If it reads a missing file or the network, use small sample data instead and say so.)",
+}  # fmt: skip
+
+
 # ---------------------------------------------------------------- a question, or an answer that ends on one
 
 _BLOCK = re.compile(r"(?m)^\s*(?:[-*•]|\d+[.)])\s|^\s*\||^#{1,6}\s|```")

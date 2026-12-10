@@ -301,3 +301,77 @@ Corrigé, un test par point (`tests/test_runner_web.py`, `tests/js/terminal.test
 Vérifié sans changement : jeton exigé avant toute sortie en mode flux, sauvegarde des figures sans suivre de lien
 symbolique, Ghostscript en `-dSAFER`, image abîmée donnée à Tesseract, séparation des sessions par conversation,
 plafond de 5 actions par requête.
+
+## Environnement de code : exécuter, observer, corriger (10/12/2026)
+
+Bird écrit un programme, l'exécute sur son ordinateur, lit la vraie sortie ou la vraie erreur, se corrige et relance,
+comme l'outil d'analyse des grands assistants.
+
+### Choix : exécution côté serveur plutôt que Pyodide dans le navigateur
+
+| | Bird Runner (retenu) | Pyodide auto-hébergé |
+| --- | --- | --- |
+| Vérification | le harnais lit un résultat signé par son propre ordinateur (jeton) | résultat renvoyé par le navigateur, invérifiable par le harnais |
+| Boucle d'agent | côté serveur, sans aller-retour avec la page | il faudrait suspendre le tour en attendant la page |
+| Bibliothèques | toute la pile scientifique, LibreOffice, Tesseract, ffmpeg | sous-ensemble compilé en WebAssembly, pas de LibreOffice |
+| Fichiers joints | déjà dans le dossier de la conversation | à recopier dans le navigateur |
+| Poids et CSP | rien pour la page | plusieurs Mo de paquets, `'wasm-unsafe-eval'` dans la CSP |
+| Isolation | conteneur à part, réseau coupé, un dossier par conversation | bac à sable du navigateur |
+
+Les trois façons d'utiliser Bird : **en ligne**, Bird Runner ; **Bird local** doit garder la même fonction en passant
+par le relais de Bird (pas encore fait pour `run_python`) ; le **mode sécurisé** n'envoie rien dehors et aura son propre
+bac à sable local (docs/SECURE_MODE.md).
+
+### Ce que fait le harnais
+
+- **Diagnostic** (`birds/harness/pyfix.py`) : avant l'envoi, `compile()` seul (jamais `exec`) attrape les erreurs de
+  syntaxe sans aller-retour : la fiche dit « Non lancé : erreur de syntaxe ». Après un échec, la trace est lue : type
+  d'erreur, ligne **du programme** (pas celle d'une bibliothèque, ni du lanceur du runner), lignes voisines, et un
+  conseil précis : import manquant (`np` → `import numpy as np`), variable d'un appel précédent (chaque appel est un
+  nouveau processus), colonne inconnue (colonnes et séparateur réels du CSV, `sep=';'`), fichier absent (liste du
+  dossier), virgule décimale (`decimal=','`), API retirée (`df.append` → `pd.concat`, `np.float`, styles seaborn…),
+  `input()`, réseau coupé, temps ou mémoire dépassés. Le texte brut de la trace n'est gardé que si l'erreur n'est pas
+  reconnue.
+- **Boucle bornée** : 3 échecs de suite au plus par requête. Chaque échec dit « tentative n sur 3 » et demande le
+  programme corrigé **entier** ; à la limite, l'outil refuse de relancer et le modèle doit répondre sans prétendre à un
+  résultat. L'agent accorde les générations nécessaires à la correction au-delà de `max_steps` (et exécute désormais
+  les appels d'outils de ces générations accordées : elles étaient perdues avant).
+- **Programme collé** (« corrige mon code ») : `turnchecks.verify_wanted` repère un programme Python collé et une demande
+  de vérification ; le harnais ajoute une note : lancer d'abord le programme tel quel, corriger, relancer pour vérifier.
+  Le modèle décide ; la note n'est qu'un indice, banc `python_verify` (40 cas) contre les faux déclenchements.
+- **Module** `run_code` au catalogue (famille données, indice) : garde `run_python` proposé même quand le routeur choisit
+  un autre module.
+
+### Fiche « Exécution »
+
+La fiche reprend tout du résultat du runner : « Erreur repérée ligne 3 : … », « Bird corrige son programme (essai 2
+sur 3) », puis la correction réussie (« Corrige KeyError ligne 3 ») avec les lignes modifiées et un bouton « Voir les
+modifications » qui déplie le diff de la version précédente, ou « Bird s'arrête après 3 essais et explique ce qui
+bloque ». Suites cliquables sous la réponse, tirées de la dernière exécution :
+« Essaie autrement » après un échec, « Explique la correction », « Figure en PDF », « En fichier Excel », « En
+graphique », « Code commenté » (FR/EN).
+
+### Données, banc, mesures
+
+- **Entraînement** : `scripts/python_fix_data.py` (tâche `python_fix`, générateur nommé, Apache-2.0, aucune donnée
+  tierce). Chaque trace est exécutée pour de vrai : le premier programme échoue, le message d'outil est le texte exact
+  du harnais, le correctif tourne, chaque nombre de la réponse vient de sa sortie. 19 gabarits, 32 traces en
+  entraînement, 3 en évaluation (2 gabarits gardés à part). Intégré à `scripts/build_tools_mix.py`.
+- **Banc des déclenchements** : 33 150 / 33 150 avant, 33 190 / 33 190 après (famille `python_verify` 40/40, console
+  inchangée).
+- **Évaluation hors ligne** `scripts/python_fix_eval.py` : 24 programmes fautifs fixes, exécutés sur un runner local ;
+  on compare le texte rendu au modèle avant et après. Résultats dans `docs/measures/python-fix-2026-12-10.json`.
+
+| mesure (24 cas) | avant | après |
+| --- | --- | --- |
+| type d'erreur nommé | 24 | 24 |
+| ligne du programme donnée | 24 | 24 |
+| code de la ligne montré | 24 | 24 |
+| fait nécessaire à la correction présent (colonnes, séparateur, import, fichiers…) | 6 | 24 |
+| budget de tentatives annoncé | 0 | 24 |
+| retour complet | 0 | 24 |
+| allers-retours au runner | 24 | 21 (3 erreurs de syntaxe vues avant l'envoi) |
+| longueur médiane (caractères) | 269 | 495 |
+
+Les « faits nécessaires » ont été définis par nous pour chaque cas. La vraie mesure, le **taux de réparation du
+modèle en ligne** (`python_fix_eval.py --live URL`), reste à faire : aucun point d'accès du modèle n'a été appelé.

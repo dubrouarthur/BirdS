@@ -117,6 +117,13 @@ garder** (§ 6). Chaque champ de `models.Autonomy` devient un champ de `Config` 
 | `runner_out_chars` / `runner_err_chars` | 4 000 / 1 500 | 16 000 / 6 000 | Sortie et erreurs du runner rendues au modèle (boucles de correction). |
 | `runner_files` | 8 | 16 | Fichiers envoyés au runner et rapportés (travail sur plusieurs fichiers). |
 | `think_scale` | 1,0 | 2,0 | Multiplie le budget de réflexion de chaque niveau. |
+| `code_tokens` / `code_patch_tokens` | 3 200 / 6 000 | 16 384 / 16 384 | Réponse d'une nouvelle page du Canevas code et d'une modification (une page de 600 à 1 200 lignes en un tour ; une modification voit jusqu'à ~52 000 caractères de fichiers). |
+| `free_code` | non | oui | Création libre (`docs/CANVAS.md` § 20) : le modèle peut répondre « none » au choix du kit et écrire une page entièrement la sienne, et une page qui apporte son propre design est exécutée telle quelle même quand un modèle de page était proposé (`codekit.own_design`). |
+
+Hors `Autonomy`, `ModelSpec.code_env` (Bird 35B seulement) ajoute au message système de ses réponses principales — jamais
+d'un appel routeur ou structuré — une phrase sur l'environnement de code : où une page s'exécute (aperçu isolé, sans
+réseau), sous quelle forme l'écrire, ce que Bird fournit hors ligne (three.js, lil-gui). Bird S 4B garde ses prompts
+octet pour octet.
 
 **Jamais un interrupteur, pour aucun modèle** : la validation par schéma de chaque sortie structurée et de chaque
 argument d'outil ; la sécurité (texte non fiable, injection, garde d'egress, CSP, bac à sable et jeton du runner,

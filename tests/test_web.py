@@ -53,6 +53,7 @@ USAGE_KEYS = {
     "energy_method",
     "energy_basis",
     "busy_seconds",
+    "generation_seconds",  # the model's own generation time: « N jetons/s » under the answer (turns.speed)
     "first_token_seconds",
     "history",
     "cached_tokens",
@@ -722,7 +723,13 @@ def test_static_payload_budget():
     # the self-hosted KaTeX (vendor/katex: script, stylesheet, woff2 fonts, licence) loads only when an answer holds a
     # formula, then stays cached: its own budget, outside the page's
     pm = vendor / "prosemirror"
-    assert sum(p.stat().st_size for p in vendor.rglob("*") if p.is_file() and pm not in p.parents) < 600_000
+    three = vendor / "three"
+    own = (pm, three)
+    assert sum(p.stat().st_size for p in vendor.rglob("*") if p.is_file() and not set(own) & set(p.parents)) < 600_000
+    # three.js for the code canvas's preview (docs/CANVAS.md § 20, scripts/vendor_three.mjs): the library, the
+    # addons a page may import (each its own file) and the classic global build, MIT, fetched only for a page that
+    # uses three, and only the files it imports; never with the chat: measured 1992688 bytes, ceiling 2100000
+    assert sum(p.stat().st_size for p in three.rglob("*") if p.is_file()) < 2_100_000
     # the document's rich editor (10/12/2026, docs/measures/documents-2026-12-10.md): ProseMirror, pinned and
     # vendored as one minified ES module (MIT, its LICENSE beside it), fetched only when « Modifier la section » is
     # first used, never with the chat or the canvas: measured 265580 bytes (81 kB gzip), ceiling 270000
@@ -996,7 +1003,12 @@ def test_static_payload_budget():
     # the diagram and QR code cards (10/12/2026: diagram.js 11.8 kB, qr.js 9.8 kB, their sheets, strings FR/EN, two
     # icons; +32.4 kB): measured 4509869, ceiling 4511000
     # merged with make_diagram / make_qr (10/12/2026, +32.4 kB): ceiling 4560000
-    assert total < 4560000, f"static payload is {total} bytes"
+    # the code environment (10/12/2026, docs/RUNNER.md and docs/CANVAS.md § 20): the console card's run → observe →
+    # fix line and chips (terminal.js), canvas-vendor.js (three.js resolved to Bird's copies, 7.9 kB, loaded with the
+    # canvas only), the preview's fullscreen button and libraries hand-off (canvas.js), « jetons/s » under an answer,
+    # strings FR/EN; +21 kB: measured 4504173, ceiling 4505000
+    # merged with the code environment (10/12/2026, +21 kB): ceiling 4581000
+    assert total < 4581000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

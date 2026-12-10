@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kanban</title>
+<!-- reference page (scripts/creative_eval.py): written to check the preview, not a model output -->
+<style>
+  :root { color-scheme: light dark; --bg: #f4f5f8; --col: #e9ebf1; --card: #fff; --fg: #18202e; --mut: #667085; --acc: #2f6fdb; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #0f131b; --col: #171c27; --card: #222a39; --fg: #e8ecf4; --mut: #98a2b3; --acc: #6c9cf0; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.4 system-ui, sans-serif; }
+  main { max-width: 1100px; margin: 0 auto; padding: 16px 12px; }
+  h1 { font-size: 20px; margin: 0 0 12px; }
+  form { display: flex; gap: 8px; margin-bottom: 14px; }
+  input { flex: 1; min-width: 0; font: inherit; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--col); background: var(--card); color: inherit; }
+  button { font: inherit; border: 0; border-radius: 10px; padding: 9px 14px; background: var(--acc); color: #fff; font-weight: 600; cursor: pointer; }
+  .board { display: grid; gap: 12px; grid-template-columns: 1fr; } @media (min-width: 760px) { .board { grid-template-columns: repeat(3, 1fr); } }
+  .col { background: var(--col); border-radius: 14px; padding: 10px; min-height: 120px; }
+  .col.over { outline: 2px dashed var(--acc); }
+  .col h2 { font-size: 14px; margin: 2px 4px 10px; display: flex; justify-content: space-between; }
+  .col h2 span { color: var(--mut); font-variant-numeric: tabular-nums; }
+  .card { background: var(--card); border-radius: 10px; padding: 9px 10px; margin-bottom: 8px; display: flex; gap: 8px; align-items: start; cursor: grab; touch-action: none; box-shadow: 0 1px 2px #0002; }
+  .card p { margin: 0; flex: 1; overflow-wrap: anywhere; } .card.drag { opacity: .5; }
+  .card button { background: transparent; color: var(--mut); padding: 0 4px; font-size: 18px; line-height: 1; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Mes tâches</h1>
+  <form id="add"><input id="txt" placeholder="Nouvelle tâche…" aria-label="Nouvelle tâche" maxlength="140"><button>Ajouter</button></form>
+  <div class="board" id="board"></div>
+</main>
+<script>
+const COLS = [["todo", "À faire"], ["doing", "En cours"], ["done", "Terminé"]];
+const KEY = "kanban-v1";
+let tasks;
+try { tasks = JSON.parse(localStorage.getItem(KEY)) || null; } catch { tasks = null; }
+tasks ||= [{ id: 1, t: "Écrire le compte rendu", c: "todo" }, { id: 2, t: "Relire la maquette", c: "doing" }, { id: 3, t: "Envoyer le devis", c: "done" }];
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(tasks)); } catch { /* storage refused: in memory only */ } };
+const board = document.getElementById("board");
+function render() {
+  board.innerHTML = "";
+  for (const [id, name] of COLS) {
+    const col = document.createElement("section"); col.className = "col"; col.dataset.c = id;
+    const list = tasks.filter((x) => x.c === id);
+    col.innerHTML = `<h2>${name}<span>${list.length}</span></h2>`;
+    for (const x of list) {
+      const card = document.createElement("article"); card.className = "card"; card.dataset.id = x.id;
+      const p = document.createElement("p"); p.textContent = x.t;
+      const del = document.createElement("button"); del.type = "button"; del.textContent = "×"; del.setAttribute("aria-label", "Supprimer " + x.t);
+      del.addEventListener("click", () => { tasks = tasks.filter((y) => y.id !== x.id); save(); render(); });
+      card.append(p, del); col.append(card);
+    }
+    board.append(col);
+  }
+}
+// drag with pointer events: mouse and touch alike
+let drag = null;
+board.addEventListener("pointerdown", (e) => {
+  const card = e.target.closest(".card"); if (!card || e.target.closest("button")) return;
+  drag = { card, id: +card.dataset.id }; card.classList.add("drag"); card.setPointerCapture(e.pointerId);
+});
+board.addEventListener("pointermove", (e) => {
+  if (!drag) return;
+  const under = document.elementFromPoint(e.clientX, e.clientY)?.closest(".col");
+  document.querySelectorAll(".col").forEach((c) => c.classList.toggle("over", c === under));
+});
+board.addEventListener("pointerup", (e) => {
+  if (!drag) return;
+  const under = document.elementFromPoint(e.clientX, e.clientY)?.closest(".col");
+  const task = tasks.find((x) => x.id === drag.id);
+  if (under && task && task.c !== under.dataset.c) { task.c = under.dataset.c; save(); }
+  drag = null; render();
+});
+document.getElementById("add").addEventListener("submit", (e) => {
+  e.preventDefault(); const v = document.getElementById("txt").value.trim(); if (!v) return;
+  tasks.push({ id: Date.now(), t: v, c: "todo" }); document.getElementById("txt").value = ""; save(); render();
+});
+render();
+</script>
+</body>
+</html>
