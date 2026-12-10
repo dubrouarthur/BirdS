@@ -26,6 +26,13 @@ from birds.canvas import work as workmod
 
 SHOW_CHARS = 12_000  # of the project's files shown whole in the first message (the rest: read with project_read)
 SHOW_FILE = 6_000
+_PRIVATE = ("/.env", "/.npmrc", "/.pypirc", "/.netrc", "/id_rsa", "/id_ed25519", ".pem", ".key", "/credentials")
+
+
+def private(path: str) -> bool:
+    """A file that holds secrets by its name (.env, a key): named in the overview, never shown whole."""
+    p = "/" + path.lower()
+    return any(p.endswith(x) or (x == "/.env" and "/.env." in p) for x in _PRIVATE)
 
 
 def enabled(cfg) -> bool:
@@ -72,7 +79,7 @@ def _overview(repo, lang: str, focus: list[str]) -> str:
     order = [p for p in focus if p in tree] + [p for p in sorted(tree) if p not in focus]
     for path in order:
         mode, sha = tree[path]
-        if mode not in (gitrepo.MODE_FILE, gitrepo.MODE_EXEC):
+        if mode not in (gitrepo.MODE_FILE, gitrepo.MODE_EXEC) or private(path):
             continue
         data = repo.get(sha)[1]
         if gitrepo.is_binary(data) or len(data) > SHOW_FILE or len(data) > left:
@@ -123,8 +130,15 @@ def _tools(token: str, lang: str, cfg, ctx, project_state: dict, live: dict):
                                     state=project_state)  # fmt: skip
 
 
+def _deadline(ctx) -> float | None:
+    """The request's end (time.monotonic), when the backend's context has one: a segment pauses before it."""
+    got = getattr(ctx, "deadline", None)
+    return float(got) if isinstance(got, int | float) and not isinstance(got, bool) else None
+
+
 def run_work(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str, system, history, lang: str, **_):
     """The loop for this canvas turn; the harness Run, ``run.canvas`` set when the page changed."""
+    from birds.harness import guard
     from birds.harness.agent import DEFAULT_SYSTEM
 
     from . import codegit_web
@@ -146,12 +160,17 @@ def run_work(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str, s
     if messages[1:2] and messages[1].get("role") == "system":
         messages.pop(1)
     ask = ("Demande de l'utilisateur" if lg == "fr" else "The user's request") + f" :\n{user_sent}"
-    messages.append({"role": "user", "content": ask + "\n\n" + _overview(repo, lg, names)})
+    # the project's files are data, like a project_read result: secrets redacted, chat markers defanged, wrapped
+    # as untrusted, and text that looks like orders makes every run ask (the same door as extras.call)
+    overview = guard.defang(guard.redact(_overview(repo, lg, names)))
+    if guard.scan_injection(overview):
+        policy.tainted = True
+    messages.append({"role": "user", "content": ask + "\n\n" + guard.wrap_untrusted(overview, lg)})
     extra = {"aid": p.aid, "version": p.version, "names": names, "words": words[:2000], "token": token,
              "meta": {k: v for k, v in (p.base or {}).items() if k != "code"},
              "kit": ((p.base or {}).get("code") or {}).get("kit"), "level": lvl.key}  # fmt: skip
     loop = workmod.Loop(a, {t.name: t for t in tools}, policy, lg, lvl.thinking, project_state, extra, live,
-                        head=lambda: codegit_web.STORE.open(token).ref())  # fmt: skip
+                        head=lambda: codegit_web.STORE.open(token).ref(), deadline=_deadline(ctx))  # fmt: skip
     run = loop.run(messages)
     return finish(run, loop, ctx, lg)
 
@@ -176,7 +195,7 @@ def resume_work(agent, state: dict, decision: bool | None, ctx):
     a = _loop_agent(agent, tools, lvl)
     policy = workmod.WorkPolicy.load(state.get("policy") or {})
     loop = workmod.Loop(a, {t.name: t for t in tools}, policy, lg, bool(state.get("thinking")), project_state, extra,
-                        live, head=lambda: codegit_web.STORE.open(token).ref())  # fmt: skip
+                        live, head=lambda: codegit_web.STORE.open(token).ref(), deadline=_deadline(ctx))  # fmt: skip
     run = loop.run(resume=state, decision=decision)
     return finish(run, loop, ctx, lg)
 

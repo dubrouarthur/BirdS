@@ -72,9 +72,17 @@ Garde-fous (`WorkPolicy`) : budgets d'étapes, d'appels, d'écritures, de comman
 relancer les tests après une modification est permis, la vraie répétition (même appel, même version, même résultat)
 est refusée ; la même erreur trois fois rend la main avec un résumé honnête. Le tour ne se dit pas terminé tant que
 la dernière commande a échoué : le harnais relance lui-même la dernière vérification si le projet a changé depuis.
-Une commande demande confirmation une fois par préfixe (`npm test`, `python -m pytest`…) ; un texte suspect lu dans
-le projet fait redemander. Un segment qui arrive au bout de son temps s'arrête proprement et reprend seul
-(`work_continue`, état signé).
+Une commande demande confirmation une fois par préfixe (`npm test`, `python -m pytest`, `bash run_tests.sh`…) ; un
+code donné en ligne (`python -c`, `node -e`, `bash -c`) ou une chaîne (`;`, `&&`, `|`) n'est autorisé que tel quel, une
+installation demande toujours (lue aussi sans ses guillemets ni ses barres obliques), et un texte suspect lu dans le
+projet — y compris dans l'aperçu du premier message, traité comme une donnée externe, secrets masqués, `.env` jamais
+montré — fait redemander. Cette confirmation est un consentement, pas un bac à sable : le modèle peut modifier les
+scripts du projet (package.json, conftest.py, Makefile) qu'une commande déjà autorisée lance ; la barrière est
+l'isolement de Bird Runner (conteneur à part, réseau coupé par défaut, docs/RUNNER.md). Un segment s'arrête avant la
+fin de la requête — avant une génération comme avant une commande qui ne finirait pas à temps — et reprend seul
+(`work_continue`, état signé, utilisable une seule fois). Le reçu du tour (jetons, énergie) compte tous ses segments.
+Dans le chat hors boucle (Bird S 4B compris), `project_run` affiche désormais sa console comme toute commande
+lancée sur Bird Runner ; ses noms, schémas et résultats n'ont pas changé.
 
 Mesure live (10/12/2026, Bird 35B Fast, projet panier de 5 fichiers, « ajoute un bouton mode sombre et corrige le
 test qui échoue ») : 11 étapes en 17 s — tests lancés (1 échec), correction de `cart.py`, tests verts, bouton et
@@ -197,5 +205,10 @@ deletions on push, object storage for serverless, training examples and live mea
 agent loop (`birds/canvas/work.py`): read, search, exact multi-edit with nearest-lines errors, write, delete, move,
 diff, undo its own versions, a to-do list, and commands on Bird Runner with the project folder kept between runs.
 Budgets, a repetition guard that still allows re-running tests after an edit, a stuck stop after the same error
-three times, an end gate (never "done" while the last run failed) and automatic continuation of long turns.
+three times, an end gate (never "done" while the last run failed) and automatic continuation of long turns (a
+segment stops before the request's end, before a generation or a run that could not finish in time; each continue
+token runs once). Command confirmation is consent, not a sandbox: Bird Runner's isolation is the barrier. The
+project overview of the first message is treated as untrusted data (secrets redacted, `.env` never shown). The
+turn's receipt counts every segment's tokens and energy. In the chat outside the loop, `project_run` now shows its
+console card like any Bird Runner run.
 Live: 11 steps in 17 s on Bird 35B Fast, failing test fixed and dark-mode toggle added, tests green.

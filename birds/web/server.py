@@ -2039,6 +2039,10 @@ def create_app(
             once = f"slice:{agent_slice.get('run')}:{agent_slice.get('slice')}"
         elif agent_plan is not None:
             once = "plan:" + tokens.digest(body.agent_plan.token)
+        elif resume is not None and resume.get("k") == "work":
+            # the work loop's state (a confirmed command, a segment's « continue »): its counters and budgets travel
+            # in it, so the same token run twice would start them again; one run per token, as for a slice
+            once = "work:" + tokens.digest((body.approved or body.denied)[0])
         if once is not None:
             from birds.harness import crew_plan
 

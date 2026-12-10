@@ -103,21 +103,41 @@ _INSTALL = re.compile(r"\b(?:npm\s+(?:i|install|ci|add)|yarn\s+add|pnpm\s+(?:i|i
                       r"python3?\s+-m\s+pip\s+install|uv\s+(?:pip\s+install|add)|poetry\s+add|cargo\s+add|"
                       r"go\s+get|apt(?:-get)?\s+install|curl|wget)\b", re.I)  # fmt: skip
 _COMPOUND = re.compile(r"[;&|`\n<>]|\$\(")
-_TWO_WORDS = {"npm", "npx", "yarn", "pnpm", "node", "python", "python3", "go", "cargo", "make", "deno", "bun", "uv"}
+_TWO_WORDS = {"npm", "npx", "yarn", "pnpm", "node", "python", "python3", "go", "cargo", "make", "deno", "bun", "uv",
+              "sh", "bash", "zsh", "dash", "ruby", "perl", "php", "pwsh", "lua", "Rscript", "java"}
+# code given inline (« python -c … », « node -e … », « bash -c … »): what runs is the text itself, never a prefix
+_INTERPRETERS = {"python", "python3", "node", "deno", "bun", "sh", "bash", "zsh", "dash", "ruby", "perl", "php", "pwsh",
+                 "lua", "Rscript"}
+_INLINE = {"-c", "-e", "-p", "-E", "-r", "--eval", "--print", "--command", "-command", "eval", "-"}
+_QUOTES = re.compile(r"[\"'\\]")
 
 
 def command_prefix(command: object) -> str:
-    """What one « allow » covers for the rest of the turn: « npm test », « python -m pytest », « pytest ». A command
-    that chains or redirects (« ; », « && », « | », « $( ») is allowed only as written, whole."""
+    """What one « allow » covers for the rest of the turn: « npm test », « python -m pytest », « pytest », « bash
+    run_tests.sh ». A command that chains or redirects (« ; », « && », « | », « $( ») or gives its code inline
+    (« python -c », « node -e », « bash -c ») is allowed only as written, whole."""
     cmd = " ".join(str(command or "").split())
     if not cmd:
         return ""
     if _COMPOUND.search(str(command or "")):
         return cmd
     words = cmd.split(" ")
+    if words[0] in _INTERPRETERS:
+        for w in words[1:]:  # its options, up to the script or module it runs
+            if w in _INLINE or (w.startswith("-") and not w.startswith("--") and w[1:2] != "m" and "c" in w[1:]):
+                return cmd  # « -c », « -xc », « -e », « eval », « - » (stdin): the code is the text itself
+            if not w.startswith("-") or w == "-m":
+                break
     if words[0] in ("python", "python3") and len(words) > 2 and words[1] == "-m":
         return " ".join(words[:3])
     return " ".join(words[:2]) if words[0] in _TWO_WORDS and len(words) > 1 else words[0]
+
+
+def is_install(command: object) -> bool:
+    """A command that would install a package (or fetch from the network), read also with its quotes and
+    backslashes set aside (« pi''p install », « n\\pm i » are an install too)."""
+    raw = str(command or "")
+    return bool(_INSTALL.search(raw) or _INSTALL.search(_QUOTES.sub("", raw)))
 
 
 @dataclass
@@ -170,14 +190,14 @@ class WorkPolicy:
             return tool.name == "project_delete" and len(args.get("paths") or []) > 5
         if kind == "exec":
             cmd = str(args.get("command") or "")
-            return self.tainted or bool(_INSTALL.search(cmd)) or command_prefix(cmd) not in self.allowed
+            return self.tainted or is_install(cmd) or command_prefix(cmd) not in self.allowed
         return True  # external (publish, another service): always
 
     def allow(self, tool, args: dict) -> None:
         """The person allowed this call: its command prefix runs without asking for the rest of the turn."""
         if getattr(tool, "kind", "") == "exec":
             p = command_prefix(args.get("command"))
-            if p and p not in self.allowed and not _INSTALL.search(str(args.get("command") or "")):
+            if p and p not in self.allowed and not is_install(args.get("command")):
                 self.allowed.append(p)
 
     def capped(self, tool) -> str | None:
@@ -204,11 +224,18 @@ def _digest(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()[:16]
 
 
-def error_signature(text: str) -> str:
-    """The failure of a run, its numbers and addresses set aside (« line 12 » and « line 14 » of the same assert)."""
+_NOISE = re.compile(r"0x[0-9a-f]+|\b\d{1,2}:\d{2}(?::\d{2})?\b|\d+(?:\.\d+)?\s*(?:ms|s|sec|secs|seconds|m|min)\b|"
+                    r"(?<=line )\d+|:\d+(?::\d+)?\b|\(\d+(?:\.\d+)?s\)|\bpid \d+")  # fmt: skip
+
+
+def error_signature(text: str, command: str = "") -> str:
+    """The failure of a run, the same one again or not: the command and its output's last lines, with what changes
+    between two runs of one failure set aside (addresses, durations, clock times, « line 12 » and « :14:5 » of the
+    same assert). The other numbers stay: « 5 failed » then « 1 failed » is progress, not the same error, and a
+    different failing test or file is a different error."""
     lines = [ln.strip() for ln in str(text or "").split("\n") if ln.strip()]
-    tail = "\n".join(lines[-4:])
-    return _digest(re.sub(r"0x[0-9a-f]+|\d+(?:\.\d+)?", "#", tail.lower()))
+    tail = "\n".join(lines[-12:])
+    return _digest(" ".join(str(command or "").split()) + "\n" + _NOISE.sub("#", tail.lower()))
 
 
 def _call_key(name: str, args: dict) -> str:
@@ -239,11 +266,14 @@ class Loop:
     live: dict = field(default_factory=dict)  # {"on_output"}: shared with the project tools
     head: object = None  # callable: the project's head sha now (part of the repetition key)
     clock: object = time.monotonic
+    # the request's own end (the same clock): the server ends the stream soon after it, so a segment pauses before
+    # it, generations included, whatever its own length says; None: the segment's length only
+    deadline: float | None = None
 
     # ---------------------------------------------------------------- state across a pause or a continuation
 
-    def state(self, messages, run, gen, queue, pre_notes, mem) -> dict:
-        return {"k": "work", "v": 1, "lang": self.lang, "thinking": self.thinking, "messages": messages,
+    def state(self, messages, run, gen, queue, pre_notes, mem, why: str = "confirm") -> dict:
+        return {"k": "work", "v": 1, "why": why, "lang": self.lang, "thinking": self.thinking, "messages": messages,
                 "steps": [asdict(s) for s in run.steps], "usage": run.usage, "gen": gen, "queue": queue,
                 "pre_notes": pre_notes, "policy": self.policy.dump(), "project": self.project, "extra": self.extra,
                 "mem": mem, "flagged": run.flagged}  # fmt: skip
@@ -251,7 +281,7 @@ class Loop:
     # ---------------------------------------------------------------- the loop
 
     def run(self, messages: list[dict] | None = None, *, resume: dict | None = None, decision: bool | None = None):
-        from birds.harness import extras, guard, repair
+        from birds.harness import extras, guard, meter, repair
         from birds.harness.agent import Run, Step, shrink_messages
         from birds.harness.config import Context
         from birds.harness.llm import EndpointError
@@ -264,6 +294,10 @@ class Loop:
         lang = self.lang if self.lang in LANGS else "fr"
         t0 = self.clock()
         segment_end = t0 + policy.segment_s
+        hard_end = segment_end + 30.0  # a generation or a run started in time may end this late, never later
+        if self.deadline is not None:
+            hard_end = min(hard_end, float(self.deadline) - 5.0)
+            segment_end = min(segment_end, hard_end - 30.0)
         run = Run(lang=lang)
         forced = None
         if resume is not None:
@@ -274,7 +308,9 @@ class Loop:
             run.flagged = bool(st.get("flagged"))
             gen, queue, pre_notes = int(st.get("gen") or 0), list(st.get("queue") or []), list(st.get("pre_notes") or [])
             mem = dict(st.get("mem") or {})
-            if queue and decision is not None:
+            if queue and decision is not None and st.get("why", "confirm") == "confirm":
+                # the person's answer to the paused call; a continuation carries no answer (its queue is run as
+                # it would have been: a call that asks still asks)
                 forced = "confirmed" if decision else "denied_unconfirmed"
         else:
             gen, queue, pre_notes = 0, [], []
@@ -287,11 +323,15 @@ class Loop:
         mem.setdefault("gates", 0)
         mem.setdefault("reads", [])  # [message index, path] of project_read results (superseded later)
         mem.setdefault("speed", [])  # seconds of the last generations (a segment never starts one it cannot end)
-        turn_at = max((i for i, m in enumerate(messages) if m.get("role") == "user"), default=0)
+        # the person's request: fixed at the first segment (the harness's notes come later as « user » messages, and
+        # a context too long must never cut the request or the project's overview)
+        mem.setdefault("turn_at", max((i for i, m in enumerate(messages) if m.get("role") == "user"), default=0))
+        turn_at = int(mem["turn_at"])
         ctx = Context(config=cfg, http=agent.http, search=agent.search, lang=lang)
         offered = [t.schema for t in self.tools.values()]
         offered_names = set(self.tools)
         content = ""
+        fresh = True  # nothing generated or run yet in this segment
 
         def tokens_out() -> int:
             return sum(int(u.get("completion_tokens") or 0) for u in run.usage)
@@ -311,11 +351,12 @@ class Loop:
             note = {"role": "user", "content": WRAP_UP[kind][lang].format(**fmt)}
             try:
                 out, stream = agent._generate(render_prompt(agent.tok, [*messages, note], [], False), False,
-                                              self.clock() + max(20.0, segment_end - self.clock()))  # fmt: skip
+                                              max(self.clock() + 20.0, hard_end))  # fmt: skip
             except EndpointError:
                 return ""
             run.usage.append({k: out.get(k) for k in ("prompt_tokens", "completion_tokens", "seconds",
-                                                       "finish_reason") if k in out})  # fmt: skip
+                                                       "busy_seconds", "finish_reason", "cached_tokens")
+                              if k in out})  # fmt: skip
             text = guard.redact(parse_output(out.get("text") or "")["content"]).strip()
             if stream is not None:
                 stream.finish()
@@ -343,7 +384,7 @@ class Loop:
             if step is not None:
                 run.pending = {"tool": step.tool, "arguments": step.arguments}
             policy.spent_s += self.clock() - t0
-            run.state = self.state(messages, run, gen, queue, pre_notes, mem)
+            run.state = self.state(messages, run, gen, queue, pre_notes, mem, why)
             run.messages = messages
             return run
 
@@ -351,9 +392,16 @@ class Loop:
             run.stop_reason, run.answer = reason, text
             run.messages = messages
             policy.spent_s += self.clock() - t0
-            run.report = {"work": {"steps": gen, "calls": policy.calls, "writes": policy.wrote, "runs": policy.ran,
-                                   "seconds": round(policy.spent_s, 1), "tokens_out": tokens_out(),
-                                   "gates": mem["gates"], "reason": reason}}  # fmt: skip
+            # the receipt of the whole turn, every segment's generations (their usage travels in the state): the
+            # Consommation / Empreinte panel reads tokens and energy here, as for every other turn
+            try:
+                run.report = meter.report(run.usage, wall_seconds=policy.spent_s, tool_calls=policy.calls,
+                                          bytes_fetched=0, measured_wh=None, **meter.energy_options(cfg))  # fmt: skip
+            except Exception:  # noqa: BLE001 - a receipt that cannot be made never loses the work
+                run.report = {}
+            run.report["work"] = {"steps": gen, "calls": policy.calls, "writes": policy.wrote, "runs": policy.ran,
+                                  "seconds": round(policy.spent_s, 1), "tokens_out": tokens_out(),
+                                  "gates": mem["gates"], "reason": reason}  # fmt: skip
             return run
 
         while True:
@@ -372,13 +420,14 @@ class Loop:
                 t_gen = self.clock()
                 try:
                     out, stream = agent._generate(render_prompt(agent.tok, messages, offered, think), think,
-                                                  segment_end + 30.0)  # fmt: skip
+                                                  hard_end)  # fmt: skip
                 except EndpointError as e:
                     if e.kind in ("context_full", "context_too_long") and shrink_messages(messages, turn_at):
                         continue
                     if e.kind == "timeout":
                         return pause(None, "continue")
                     raise
+                fresh = False
                 mem["speed"] = [*mem["speed"][-4:], round(self.clock() - t_gen, 1)]
                 run.usage.append({k: out.get(k) for k in ("prompt_tokens", "completion_tokens", "seconds",
                                                            "busy_seconds", "first_token_seconds", "finish_reason",
@@ -439,8 +488,14 @@ class Loop:
             while queue:
                 c = queue[0]
                 name, args = c["name"], c.get("arguments") if isinstance(c.get("arguments"), dict) else {}
-                fixes = pre_notes.pop(0) if pre_notes else []
                 tool = self.tools.get(name)
+                now = self.clock()
+                if tool is not None and not fresh and (now > segment_end or now + self._call_time(tool, args) > hard_end):
+                    # the segment's time is spent, or this call could not end before the request does: the segment
+                    # stops here with its queue intact and the page carries on with it (never a run the server
+                    # cuts, the turn lost with it). A fresh segment always runs its first call: it moves forward.
+                    return pause(None, "continue")
+                fixes = pre_notes.pop(0) if pre_notes else []
                 if tool is None:
                     queue.pop(0)
                     messages.append({"role": "tool", "content": f"Error: there is no tool {name!r} here. Tools: "
@@ -458,6 +513,7 @@ class Loop:
                 self.live["on_output"] = (
                     (lambda data, i=at, n=name: hooks.on_step_output(i, n, data)) if hooks.on_step_output else None)
                 step, result = extras.call(agent, tool, args, gen - 1, run, ctx, forced, pre_notes=fixes)
+                fresh = False
                 self.live["on_output"] = None
                 if step.decision == "pause":
                     pre_notes.insert(0, fixes)
@@ -489,7 +545,7 @@ class Loop:
                     hooks.on_plan(todo_plan(self.project.get("todos") or [], lang))
                 last = self.project.get("last_run") or {}
                 if name == "project_run" and not step.error and not last.get("ok"):
-                    sig = error_signature(last.get("error") or "")
+                    sig = error_signature(last.get("error") or "", str(last.get("command") or ""))
                     mem["errors"][sig] = mem["errors"].get(sig, 0) + 1
                     if mem["errors"][sig] >= policy.same_error:
                         return finish("stuck", wrap_up("stuck", n=mem["errors"][sig]))
@@ -504,6 +560,18 @@ class Loop:
                     return finish("no_progress", wrap_up("no_progress"))
                 mem["nudged"], mem["idle"] = True, 0
                 messages.append({"role": "user", "content": NUDGE[lang]})
+
+    def _call_time(self, tool, args: dict) -> float:
+        """The longest a call may take: a run, the runner's wall time (or the shorter one asked) and its upload; the
+        other tools work on the repository in this process."""
+        if getattr(tool, "kind", "") != "exec":
+            return 5.0
+        cfg = self.agent.cfg
+        wall = float(getattr(cfg, "runner_wall_s", 0) or 0) or float(getattr(cfg, "python_wall_s", 30) or 30)
+        want = args.get("timeout_s")
+        if isinstance(want, int | float) and not isinstance(want, bool):
+            wall = max(5.0, min(float(want), wall))
+        return wall + 10.0
 
     def _gate(self, mem: dict, spent: str) -> tuple[str, str] | None:
         """What stands between the model's « done » and the end of the turn: ('note', text) to send back, ('rerun',

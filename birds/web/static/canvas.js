@@ -580,7 +580,6 @@ export function setConversation(c) {
   else open(s.active, { focus: false });
 }
 
-/** ``canvas`` and ``canvas_media`` events. Returns true when the turn's card should be redrawn. */
 /** Bird saved a version of the open code project during its work loop (birds/canvas/work.py): the Projet tab and
  *  the files open in the editor follow, at most every 2 s (the canvas gets the page's new version at the turn's end). */
 let projectTimer = 0;
@@ -593,6 +592,7 @@ export function onProject(c, ev) {
   }, 2000);
 }
 
+/** ``canvas`` and ``canvas_media`` events. Returns true when the turn's card should be redrawn. */
 export function onEvent(c, turn, ev) {
   if (ev.type === "project") {
     onProject(c, ev);

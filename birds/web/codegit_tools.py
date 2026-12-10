@@ -253,8 +253,9 @@ def ref_in(raw) -> dict | None:
 
 # ---------------------------------------------------------------------------------------------------------------------
 # The work loop's tools (birds/canvas/work.py, docs/CODE_PROJECTS.md « Bird travaille en boucle »): offered only to a
-# model whose profile has ``work_loop`` (Bird 35B), in canvas turns on a code project. The 4B keeps ``tools`` above,
-# byte for byte. Same door (extras.call: schema, audit, redaction, injection scan, untrusted wrapping), each tool
+# model whose profile has ``work_loop`` (Bird 35B), in canvas turns on a code project. The 4B keeps ``tools`` above:
+# the same names, schemas and results; only the person's view of its ``project_run`` changed with the loop (its step
+# now carries the run's console card, ``info.widget``, like every other run on Bird Runner). Same door (extras.call: schema, audit, redaction, injection scan, untrusted wrapping), each tool
 # with its risk: reads never ask, writes never ask (every write is a commit: reversible), runs follow the policy.
 
 WRITE_MAX = 200_000  # characters of one project_write
@@ -559,8 +560,10 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
         failed = bool(got.get("timed_out")) or code not in (0, None)
         status = "timed out" if got.get("timed_out") else f"exit code {code}"
         st["head"] = head
+        # the failure's end (both streams: a test runner may write its summary on either), for « the same error »
+        error = (err[-700:] + "\n" + out[-800:]).strip() if failed else ""
         st["last_run"] = {"command": command[:300], "ok": not failed, "exit": code, "head": head,
-                          "timed_out": bool(got.get("timed_out")), "error": (err or out)[-400:] if failed else ""}  # fmt: skip
+                          "timed_out": bool(got.get("timed_out")), "error": error}  # fmt: skip
         last.clear()
         last.update({"runner": {"remote": True}, "widget": terminal_card(command, got, [], "sh"),
                      "work": {"kind": "run", "ok": not failed, "exit": code}})  # fmt: skip
