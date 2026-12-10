@@ -130,9 +130,9 @@ test("the Bird panel works beside the chat and full screen, its keys on the view
   assert.match(WB, /r\.classList\.toggle\("is-wbsheet", !!this\.assistOpen && !wide\);/);
   // the panel's own turns: the panel adopts them, the grid is not reloaded a second time by the chat's card
   assert.match(WB, /if \(turn && v\.assistOpen && v\.assist\?\.live\.has\(turn\.id\)\) return;/);
-  assert.match(WB, /refreshViewer\(card\.name, card\.patch\.diff\?\.changed, turn\)/);
-  // one reload at a time, whoever asked: the newest wins
-  assert.match(WB, /async reload\(\{ changed = null, at = null, chartSheet = null, focus = true, say = false \} = \{\}\)/);
+  assert.match(WB, /refreshViewer\(card\.name, card\.patch\.diff\?\.changed, turn, actOf\(card, att\)\)/);
+  // one reload at a time, whoever asked: the newest wins (Bird's steps replayed after it: bird-cursor.test.mjs)
+  assert.match(WB, /async reload\(\{ changed = null, at = null, chartSheet = null, focus = true, say = false, act = null \} = \{\}\)/);
   assert.match(WB, /if \(my !== this\.reloads \|\| !this\.root\) return;/);
 });
 

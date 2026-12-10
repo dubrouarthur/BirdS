@@ -397,9 +397,14 @@ def apply(state: State, patch: dict, *, lang: str = "fr") -> dict:
         got = fn(state, op, touched) or {}
         if got.get("unchecked"):
             unchecked += got.pop("unchecked")
-        if got:
-            facts.append({"op": op["op"], **got})
         state.refresh()
+        if got:
+            # where it acted, for the step the page replays (« voir Bird agir »: steps.py), read once the op is done
+            from birds.harness.workbook.steps import target_of
+
+            fact = {"op": op["op"], **got}
+            fact["target"] = target_of(state, fact)
+            facts.append(fact)
     after = _snapshot(state)
     diff = _diff(state, before, after, touched, lang)
     state.version += 1

@@ -567,7 +567,7 @@ def public(doc: dict) -> dict:
 
 
 def emit_doc(ctx, p: turn.Plan, doc: dict | None, phase: str, lang: str, open_: bool = True, label: str = "",
-             changes: list[dict] | None = None) -> None:  # fmt: skip
+             changes: list[dict] | None = None, steps: list[dict] | None = None) -> None:  # fmt: skip
     ev = {"type": "canvas", "phase": phase, "aid": p.aid,
           "base": p.version if p.mode != "create" or p.redo else None,
           "kind": "code" if p.kind == "diagram" else p.kind, "label": label, "open": open_}  # fmt: skip
@@ -575,10 +575,21 @@ def emit_doc(ctx, p: turn.Plan, doc: dict | None, phase: str, lang: str, open_: 
         ev["doc"] = public(doc)
     if changes is not None:
         ev["changes"] = changes[:MAX_FILES_DIFF]
+    if steps:
+        ev["steps"] = steps  # « voir Bird agir »: the page replays them on the document (docsteps.steps)
     ctx.emit(ev)
 
 
 MAX_FILES_DIFF = 12
+
+
+def doc_steps(p: turn.Plan, doc: dict, lang: str) -> list[dict] | None:
+    """The steps of a document's new version (docsteps.steps), for a change of a document only."""
+    if doc.get("kind") != "doc" or (p.base or {}).get("kind") != "doc":
+        return None
+    from birds.canvas import docsteps
+
+    return docsteps.steps(p.base, doc, lang) or None
 
 
 def tidy_code(p: turn.Plan, doc: dict, lang: str, repairs: list[str]) -> None:
@@ -1427,7 +1438,8 @@ def run_direct(p: turn.Plan, ctx, agent, lang: str, mode: str):
         from birds.canvas import docops
 
         shown_changes = docops.diff(p.base, doc).ui()  # the version strip, as on a model's edit
-    emit_doc(ctx, p, doc, "final", lang, label=p.label or p.said, changes=shown_changes)
+    emit_doc(ctx, p, doc, "final", lang, label=p.label or p.said, changes=shown_changes,
+             steps=doc_steps(p, doc, lang))
     run = Run(lang=lang, answer=said if done else _t(lang, "Je n'ai rien pu changer : ", "Nothing changed: ")
               + "; ".join(failed), stop_reason="answer")  # fmt: skip
     if done and failed:
@@ -1901,7 +1913,8 @@ def _run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str
 
         shown_changes = docops.diff(p.base, doc).ui()  # the version strip: « Budget +14 −0 », per section
     emit_doc(ctx, p, doc, "final", lang, label=(p.label if p.redo and p.label else _t(lang, "Création", "Created"))
-             if p.mode == "create" else (label or words[:80]), changes=shown_changes)  # fmt: skip
+             if p.mode == "create" else (label or words[:80]), changes=shown_changes,
+             steps=doc_steps(p, doc, lang) if p.mode == "patch" else None)  # fmt: skip
     version = (p.version + 1) if p.mode != "create" or p.redo else 1
     run.answer = turn.chat_text("code" if p.kind == "diagram" else kind, doc, lang, before, after,
                                 cut=run.stop_reason == "length" and settled is None,

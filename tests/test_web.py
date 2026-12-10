@@ -1110,7 +1110,12 @@ def test_static_payload_budget():
     # address never in the page; beta-pause.js 12.5 kB, beta-pause-data.js 7.4 kB, beta-pause.css 5.2 kB, fetched only
     # when every model is off; +15.4 kB): under its branch's ceiling, unchanged there
     # merged with « Nous écrire » (10/12/2026, +16.1 kB): measured 5100465, ceiling 5102000
-    assert total < 1, f"static payload is {total} bytes"
+    # « Voir Bird agir » (editor-actions E1, 10/12/2026, docs/SPREADSHEET.md: bird-cursor.js 17.7 kB and
+    # bird-cursor.css 6.1 kB, imported at the first action only, never on the first screen; the replay in workbook.js
+    # +6.5 kB, canvas.js +2.3 kB, sheet-assist.js +1.0 kB, the pending cells and blocks in workbook.css and canvas.css
+    # +1.1 kB, app.js and activity.js +0.4 kB; +35.1 kB): measured 5133942 after the merge, ceiling 5135500
+    # merged with « Nous écrire » and « Voir Bird agir » (10/12/2026): measured 5150059, ceiling 5151500
+    assert total < 5151500, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
