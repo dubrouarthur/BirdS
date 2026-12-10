@@ -19,7 +19,7 @@ Tout vit en jetons dans `:root` en tête de `birds/web/static/app.css` ; les feu
 | Espacement | `--sp-1` 4 · `--sp-2` 8 · `--sp-3` 12 · `--sp-4` 16 · `--sp-5` 24 · `--sp-6` 32 · `--sp-7` 48 | Rien entre deux pas ; une carte respire à 16-24 px. |
 | Élévation | `--shadow` (cartes posées, zone de saisie), `--elev` (tout ce qui flotte : menus, dialogues, toasts, pop-overs du canevas) | Un trait de 1 px + une ombre très douce ; jamais de halo ni de lueur. |
 | Typo | `--display` Plus Jakarta Sans 600-700, `--track` -0.025em, `--track-tight` -0.03em, `text-wrap: balance` ; `--sans` DM Sans ; `--fs-xs` 12 · `--fs-s` 14 · `--fs-m` 16 · `--fs-l` 20 · `--fs-xl` 28 | Corps de réponse 16 px / 1.65, colonne ≤ 46rem ; chiffres en `tabular-nums` ; `--serif` ne sert plus qu'aux documents et diapositives (polices du fichier). |
-| Mouvement | `--dur-1` 120 ms (survol), `--dur-2` 200 ms (ouverture), `--dur-3` 320 ms (entrée de page), `--ease`, `--ease-out` | Couleurs et bordures seulement ; rien ne se soulève au survol ; tout s'arrête sous `prefers-reduced-motion`. |
+| Mouvement | `--dur-1` 120 ms (survol), `--dur-2` 200 ms (ouverture), `--dur-3` 320 ms (entrée de page), `--ease`, `--ease-out` | Survol : couleurs et bordures seulement, rien ne se soulève. Appui : le bouton cède (`scale(0.97)`). Entrées : un tour, une carte, une suite proposée arrivent en fondu levé (transform et opacity seulement). Tout s'arrête sous `prefers-reduced-motion`. |
 
 ### Composants
 
@@ -28,8 +28,8 @@ Tout vit en jetons dans `:root` en tête de `birds/web/static/app.css` ; les feu
   rond de 36 px, encre.
 - **Barre latérale** : lignes de 36 px, rayon 8 ; « Nouvelle conversation » est une ligne comme les autres ; la
   conversation ouverte en `--selected` (gris neutre, jamais teinté de bleu) ; titres de section en micro-label.
-- **Zone de saisie** : trait `--line-strong`, ombre douce, rayon 24 ; au focus le trait fonce (`--control-line`),
-  pas de halo ; l'anneau clavier reste sur les boutons ; « + Outils » et le choix du niveau sont des boutons discrets.
+- **Zone de saisie** : trait `--line-strong`, ombre douce, rayon 24 ; au focus le trait prend une touche de cobalt,
+  un liseré de 3 px à 7 % d'accent et l'ombre `--shadow-lg` (passe mouvement du 10/12) ; l'anneau clavier reste sur les boutons ; « + Outils » et le choix du niveau sont des boutons discrets.
 - **Barre du haut** : modèle, Livrables, Empreinte en boutons fantômes neutres ; le point du modèle dit son état
   (vert prêt, ambre réveil, cercle vide en pause).
 - **Menus flottants** (« / », modèle, ⋯, pop-overs du canevas, photo) : trait + `--elev`, rayon 12, lignes de 40 px
@@ -65,6 +65,27 @@ Tout vit en jetons dans `:root` en tête de `birds/web/static/app.css` ; les feu
   présentation dans le canevas, Empreinte, Réglages) regardées une à une.
 - e2e : `home_quick`, `ux_pass`, `footprint` (avec `--demo-energy`), `brand` (ONLY=chat) passent ; pytest complet
   vert hors l'échec connu du bac à sable (DNS, `test_quota_api`).
+
+### Passe mouvement et profondeur (10/12/2026)
+
+Demande : une interface « plus belle, plus dynamique, plus attrayante », au niveau de ChatGPT / Claude. Sans
+ajouter d'élément à l'écran, sauf la phrase de marque :
+
+- Accueil : « Rapprocher les besoins de l'énergie disponible » (EN « Bringing needs closer to available energy »)
+  en pastille discrète au-dessus du titre, sur un lavis cobalt très doux (deux dégradés radiaux à 8-12 %, peints une
+  fois, déplacés par `transform` en 16 s). Exception assumée au « pas de halo » : c'est la marque, pas une métadonnée.
+- Fil : le dernier tour arrive en fondu levé (8 px) ; la première carte d'une réponse en cours aussi (Web Animation
+  dans `delight.js`, jouée une fois : la réponse est redessinée autour de ses cartes à chaque étape, ce qui
+  relancerait une animation CSS — mesuré : 1 entrée par carte au lieu de 3-4) ; le curseur du flux respire au lieu
+  de clignoter.
+- Suites proposées : la rangée fantôme est balayée d'une lumière (`transform`), puis les puces arrivent l'une après
+  l'autre (60 ms).
+- Zone de saisie : liseré cobalt au focus ; la flèche d'envoi grandit quand il y a quoi envoyer ; boutons, puces,
+  lignes de menu cèdent à l'appui ; « Aller à la fin » apparaît en fondu ; le menu du modèle tombe de sa pastille ;
+  un fondu de 20 px au-dessus de la zone de saisie (la réponse glisse dessous au lieu d'être coupée).
+- Sombre : la bulle de la personne a un liseré à 7 % d'encre.
+- Captures 360 et 1280 px, clair et sombre, FR et EN (accueil, focus, flux, réponse, menu du modèle, suites)
+  regardées avant / après ; sous `prefers-reduced-motion`, `document.getAnimations()` est vide sur l'accueil.
 
 ### À faire / à ne pas faire
 

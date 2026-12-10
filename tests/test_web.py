@@ -1074,7 +1074,12 @@ def test_static_payload_budget():
     # search sources and speed in « + Outils » (10/12/2026: search-scope-data.js, chatux.js scopeFooter, ss.* strings,
     # chatux.css; +9.9 kB): measured 4618084, ceiling 4619000
     # merged with the chat UX batch (10/12/2026, +47 kB): ceiling 4975000
-    assert total < 4975000, f"static payload is {total} bytes"
+    # the motion & depth pass (10/12/2026, docs/UX.md « Passe mouvement et profondeur »: the brand line and its wash
+    # on the empty chat, turns / cards / next steps that settle in, the composer's focus, presses, first-screen.css
+    # regenerated; app.css +7 kB, first-screen.css +3.9 kB, modules.css +1.4 kB, delight.js +1.2 kB, strings and
+    # index.html +0.3 kB; +13.7 kB): measured 4720352 (4706620 before), ceiling 4721000
+    # merged with the motion & depth pass (10/12/2026, +13.7 kB): ceiling 4989000
+    assert total < 4989000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
