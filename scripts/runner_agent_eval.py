@@ -370,6 +370,8 @@ def start_server(arm: str, runner_url: str, token: str, gen_log: Path, work: Pat
         "BIRD_MAX_SECONDS": "300", "BIRD_ANSWER_CACHE": "off", "BIRD_PY_STATE": state, "BIRD_PY_PROMPT": prompt,
         "BIRD_EVAL_GEN_LOG": str(gen_log), "PYTHONPATH": os.environ.get("PYTHONPATH") or str(ROOT),
     })  # fmt: skip
+    if os.environ.get("BIRD_EVAL_LADDER") in ("0", "1"):  # the repetition ladder (repeats.py); else the profile's
+        env["BIRD_REPEAT_LADDER"] = os.environ["BIRD_EVAL_LADDER"]
     port = _port()
     log = open(work / f"server-{arm}.log", "w")  # noqa: SIM115 - closed with the process
     p = subprocess.Popen([sys.executable, "-c", _SERVER, str(port)], env=env, cwd=str(work), stdout=log, stderr=log)
@@ -627,7 +629,8 @@ def main(argv=None) -> int:
                     p.kill()
             server_log = (work / f"server-{a.arm}.log").read_text(errors="replace")[-2000:]
     agg = aggregate(rows)
-    meta = {"arm": a.arm, "py_state": ARMS[a.arm][0], "py_prompt": ARMS[a.arm][1], "model": SERVED,
+    meta = {"arm": a.arm, "py_state": ARMS[a.arm][0], "py_prompt": ARMS[a.arm][1],
+            "repeat_ladder": os.environ.get("BIRD_EVAL_LADDER") or "profile", "model": SERVED,
             "date": dt.date.today().isoformat(), "runner": "local deploy/runner/runner.py", "packages": pkgs,
             "pythonpath": os.environ.get("PYTHONPATH") or "", "references": refs, "warm_up_s": warm,
             "server_log_tail": server_log[-600:]}  # fmt: skip

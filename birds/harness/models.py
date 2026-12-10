@@ -67,6 +67,9 @@ class Autonomy:
     py_state: bool = False
     # the 35B's run_python description, « compute, don't guess » (birds/harness/pytool.py); BIRD_PY_PROMPT=0|1 overrides
     py_prompt: bool = False
+    # identical run_python / run_command calls in a row escalate 3/5/8/12 instead of one strike (birds/harness/repeats.py);
+    # BIRD_REPEAT_LADDER=0|1 overrides
+    repeat_ladder: bool = False
     # Mode Réflexion: the reasoning budget per level is the level's think_chars x this (reflexion.LEVELS)
     think_scale: float = 1.0
     # the code canvas (docs/CANVAS.md § 20): the answer budget of a new page and of a page rewritten, and whether the
@@ -96,6 +99,7 @@ LOOSE = Autonomy(
     runner_wall_s=60.0,
     py_state=True,
     py_prompt=True,
+    repeat_ladder=True,
     think_scale=2.0,
     # a whole interactive page (a three.js game, a WebGL simulation): 600-1200 lines, ~12 tokens a line
     code_tokens=16384,

@@ -31,6 +31,7 @@ from birds.harness import (
     persist,
     refusal,
     repair,
+    repeats,
     router,
     selfcheck,
     turnchecks,
@@ -2400,6 +2401,7 @@ class Agent:
             chartable = False
             file_nudged = bool(st.get("file_nudged", False))
             withdrawn = set(st.get("withdrawn", []))
+            reps = repeats.Ladder(repeats.enabled(cfg), st.get("repeats"))
             routed = set(st.get("routed", []))
             gen, ok, content = st["gen"], st["ok"], st.get("content", "")
             forced = "confirmed" if decision is True else "denied_unconfirmed"
@@ -2771,6 +2773,7 @@ class Agent:
                     messages[-1]["content"] += DRAFT_EDIT_NOTE["en" if run.lang == "en" else "fr"].format(
                         subject=_quote_note(str(ctx.active_draft.get("subject") or "")))
             nudged, withdrawn, file_nudged = False, set(routed), False
+            reps = repeats.Ladder(repeats.enabled(cfg))  # stateful runner repeats escalate (repeats.py), 35B only
             refusal_nudged = False  # one retry after an answer that refuses what a tool could do (refusal.py)
             blind_nudged = False  # one retry after « I cannot see the image » when its text is in the message
             run_nudged = False  # one reminder to run the code on Bird's computer when a result was asked
@@ -3740,7 +3743,12 @@ class Agent:
                 if len(set(keys)) < len(keys):  # the same call written twice in one generation: it runs once
                     uniq = dict(zip(keys, calls, strict=True))
                     keys, calls = list(uniq), list(uniq.values())
-                if any(k in seen for k in keys):
+                reps.step(keys)
+                if reps.stop():  # the same program or command written STOP_AT times in a row (repeats.py)
+                    run.stop_reason = "loop"
+                    break
+                ladder_owns = reps.exempt(keys)  # a stateful runner call repeated: the ladder decides, not one strike
+                if any(k in seen and k not in ladder_owns for k in keys):
                     if nudged:
                         run.stop_reason = "loop"  # the same call with the same arguments again, after a reminder
                         break
@@ -3799,6 +3807,12 @@ class Agent:
                     messages.append({"role": "tool", "content": skip})
                     ctx.skipped = [*getattr(ctx, "skipped", []), str(c["name"])]
                     continue
+                rkey = repair.canonical(c["name"], c["arguments"]) if reps.on and c["name"] in repeats.STATEFUL else ""
+                if rkey and reps.held(rkey):  # HOLD_AT or more in a row: not run, the model is told to answer now
+                    queue.pop(0)
+                    ok += 1
+                    messages.append({"role": "tool", "content": reps.hold_text(rkey)})
+                    continue
                 if (c["name"] in routed and not auto_calls and not correcting and not getattr(run, "privacy", False)
                         and followup.same_subject(follow_ctx, c["name"], c["arguments"])):  # fmt: skip
                     # the model re-asks the previous turn's card on its own subject (« elle a eu des enfants ? »
@@ -3831,6 +3845,8 @@ class Agent:
                     withdrawn.update(READ_TOOLS)
                 else:
                     result = guard.truncate(result, min(cfg.max_result_chars, budget))
+                if rkey and reps.note(rkey):  # 3-7 identical calls in a row: it ran, the ladder's reminder follows
+                    result += "\n\n" + reps.note(rkey)
                 budget = max(0, budget - len(result))
                 step.chars, step.result = len(result), result[:200]
                 run.steps.append(step)
@@ -3915,6 +3931,7 @@ class Agent:
                     "nudged": nudged,
                     "file_nudged": file_nudged,
                     "withdrawn": sorted(withdrawn),
+                    "repeats": reps.state(),
                     "routed": sorted(routed),
                     "found": ctx.found,
                     "request": ctx.request,
