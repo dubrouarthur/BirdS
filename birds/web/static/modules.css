@@ -1076,3 +1076,75 @@ a.rs-link {
     min-block-size: 44px;
   }
 }
+
+/* ---------------------------------------------------------------- the page check of the code canvas (pagecheck.js)
+   colours by tokens only (light and dark), each state said in words too (never by colour alone) */
+.pc-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.pc-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.pc-row .icon {
+  flex: none;
+  inline-size: 16px;
+  block-size: 16px;
+  margin-block-start: 2px;
+  stroke-width: 2.2;
+}
+.pc-row.is-ok .icon {
+  color: var(--eco);
+}
+.pc-row.is-ko .icon {
+  color: var(--warn-ink);
+}
+.mod-pagecheck .mod-title .icon {
+  color: var(--muted);
+}
+.pc-verified .mod-title .icon {
+  color: var(--eco);
+}
+.pc-issues .mod-title .icon {
+  color: var(--warn-ink);
+}
+.pc-errors {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+}
+.pc-errors li {
+  display: grid;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: var(--radius-s);
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+  min-inline-size: 0;
+}
+.pc-where {
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+.pc-msg {
+  font: 0.8rem/1.4 var(--mono, ui-monospace, monospace);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: none;
+  color: inherit;
+}
+.pc-note {
+  margin: 10px 0 0;
+  color: var(--ink-2);
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
