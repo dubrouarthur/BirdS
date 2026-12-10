@@ -7,7 +7,12 @@ import { test } from "node:test";
 import {
   BETA_FILM,
   BETA_STRINGS,
+  CONTACT,
   betaText,
+  checkContact,
+  cleanMessage,
+  contactCount,
+  contactErrorKey,
   filmAutoplay,
 } from "../../birds/web/static/beta-pause-data.js";
 import { errorText } from "../../birds/web/static/errors.js";
@@ -24,9 +29,53 @@ test("French and English say the same things", () => {
   assert.match(betaText("fr").credit, /© Bird/);
 });
 
-test("no address in the page: the dialog has the film and « Fermer » only", () => {
-  const src = readFileSync(static_("beta-pause.js"), "utf8") + readFileSync(static_("beta-pause-data.js"), "utf8");
-  assert.ok(!/@|mailto:/.test(src));
+test("no address in clear anywhere in the dialog: « Nous écrire » opens a form", () => {
+  for (const f of ["beta-pause-data.js", "beta-pause.js", "beta-pause.css", "i18n.js"]) {
+    const src = readFileSync(static_(f), "utf8");
+    assert.ok(!/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z]{2,}/.test(src.replace(/\/\/ .*$/gm, "")), f);
+    assert.ok(!src.includes("mailto:"), f);
+  }
+  assert.equal(betaText("fr").write, "Nous écrire");
+  assert.equal(betaText("en").write, "Write to us");
+  assert.ok(!/ à$/.test(betaText("fr").ask) && !/ at$/.test(betaText("en").ask)); // no dangling « à » + address
+  const src = readFileSync(static_("beta-pause.js"), "utf8");
+  assert.ok(src.includes('fetch("/api/contact"')); // same origin only (strict CSP)
+  for (const a of ['autocomplete: "email"', 'autocomplete: "name"', 'name: "website"', 'tabindex: "-1"', 'role: "alert"',
+    'role: "status"', '"aria-invalid"', "aria-describedby", "for: id", "novalidate"]) assert.ok(src.includes(a), a);
+  assert.ok(!src.includes("innerHTML"));
+});
+
+test("the message is checked and cleaned like the server does", () => {
+  const { errors, body } = checkContact({ message: "  Bonjour\r\n\r\n\r\n\r\nune idée‮ !\u0007 ", email: " A@Exemple.FR ", name: " Jo\n  Lo " }, "fr");
+  assert.deepEqual(errors, {});
+  assert.deepEqual(body, { message: "Bonjour\n\nune idée !", lang: "fr", email: "a@exemple.fr", name: "Jo Lo" });
+  assert.deepEqual(checkContact({ message: "court" }).errors, { message: "errShort" });
+  assert.deepEqual(checkContact({ message: "​".repeat(20) + "abc" }).errors, { message: "errShort" });
+  assert.deepEqual(checkContact({ message: "x".repeat(CONTACT.max + 1) }).errors, { message: "errLong" });
+  assert.deepEqual(checkContact({ message: "x".repeat(CONTACT.max) }).errors, {});
+  assert.deepEqual(checkContact({ message: "Un message correct.", email: "a@b" }).errors, { email: "errEmail" });
+  assert.deepEqual(checkContact({ message: "Un message correct.", email: "" }).body, { message: "Un message correct.", lang: "fr" });
+  assert.equal(checkContact({ message: "Un message correct.", website: "x" }).body.website, "x"); // the bot's field, sent
+  assert.equal(checkContact({ message: "Un message correct." }, "en").body.lang, "en");
+  assert.equal(cleanMessage("a\n\n\n\nb\t c  "), "a\n\nb  c");
+  for (const k of ["errShort", "errLong", "errEmail"]) assert.ok(betaText("fr")[k] && betaText("en")[k]);
+});
+
+test("each failed send has calm words, and the text is said to be kept", () => {
+  assert.equal(contactErrorKey(0, null), "errNetwork");
+  assert.equal(contactErrorKey(429, "rate_limited"), "errRate");
+  assert.equal(contactErrorKey(422, "message_short"), "errShort");
+  assert.equal(contactErrorKey(422, "message_long"), "errLong");
+  assert.equal(contactErrorKey(422, "bad_email"), "errEmail");
+  assert.equal(contactErrorKey(503, "closed"), "errClosed");
+  assert.equal(contactErrorKey(503, "unavailable"), "errFailed");
+  assert.equal(contactErrorKey(403, "cross_origin"), "errFailed");
+  for (const k of ["errNetwork", "errRate", "errFailed"]) {
+    assert.match(betaText("fr")[k], /conservé/);
+    assert.match(betaText("en")[k], /kept/);
+  }
+  assert.equal(contactCount("fr", 1234), "1 234 / 4 000");
+  assert.equal(contactCount("en", 12), "12 / 4,000");
 });
 
 test("the film plays muted on its own, never under « réduire les animations »", () => {
