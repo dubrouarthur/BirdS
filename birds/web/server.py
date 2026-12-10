@@ -969,6 +969,8 @@ def create_app(
         server, models_web.build_extra(s, harness_config, fetch_client) if server_backend is None and server else {},
         preferred=getattr(s, "model_eval", "") or None, served=getattr(s, "served_model", None),
         choice=bool(getattr(s, "model_choice", False)))
+    # the side features follow the priority model (never the default's machine while a higher model answers)
+    side = models_web.Following(selector.current) if server is not None and selector.extra else server
     limiter = RateLimiter(s.rate_limit)
     chat_streams = StreamSlots(s.chat_streams_per_client, s.max_seconds + s.chat_overrun_seconds + 60)
     img_limiter = RateLimiter(s.img_rate_limit)
@@ -1246,6 +1248,8 @@ def create_app(
             return "ready"
         if not getattr(app.state, "bird_local", None) and selector.extra_ready():
             return "ready"
+        if not getattr(app.state, "bird_local", None) and selector.extra_starting():
+            return "waking"  # the priority model restarts: shown starting, the default's machine is not woken
         return ep.model_state(getattr(server, "llm", None))
 
     @app.api_route("/api/health", methods=["GET", "HEAD"])
@@ -1710,7 +1714,7 @@ def create_app(
     # into passages (never kept), training examples proposed from passages, checked and exported
     from .knowledge_api import register as _knowledge_routes
 
-    _knowledge_routes(app, guard_request, check_access, ApiError, lambda: server)
+    _knowledge_routes(app, guard_request, check_access, ApiError, lambda: side)
 
     # ---- everyday calculator cards (birds/web/calc_api.py): the fields of a card, computed again by the harness
     from .calc_api import register as _calc_routes
@@ -1840,7 +1844,7 @@ def create_app(
         return {"Set-Cookie": quota_cookie(request, qp, state, now), **quota_mod.headers(qp, state, now), "_undo": undo}
 
     studio_cfg = studio_api.register(app, s, guard_request, RateLimiter(studio_api.connects_per_minute()), client_ip,
-                                     getattr(server or demo, "tools", None), backend=server or demo,
+                                     getattr(server or demo, "tools", None), backend=side or demo,
                                      quota_gate=studio_quota)  # fmt: skip
 
     def turn_memo(body: ChatBody, request: Request, member, resume, agent_plan, agent_slice, studio_in, canvas_in):
@@ -1880,7 +1884,7 @@ def create_app(
 
     workspace_api.register(
         app, workspace_api.config_from(s, store=getattr(app.state, "workspace_store", None),
-                                       backend=server, enabled=accounts.enabled),
+                                       backend=side, enabled=accounts.enabled),
         same_origin=same_origin, api_error=ApiError,
     )  # fmt: skip
     # « Lien de partage » (birds/web/share.py, docs/SHARE.md): off unless BIRD_SHARE, never on Bird local's own page
@@ -2448,7 +2452,7 @@ def create_app(
     from . import codegit_web
 
     codegit_web.register(app, s, guard_request=guard_request, check_access=check_access,
-                         rate_allow=lambda request: limiter.allow(client_ip(request)), backend=server or demo,
+                         rate_allow=lambda request: limiter.allow(client_ip(request)), backend=side or demo,
                          egress_cfg=_geo_cfg(), http_factory=getattr(app.state, "code_http", None),
                          store=getattr(app.state, "code_store", None))  # fmt: skip
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")

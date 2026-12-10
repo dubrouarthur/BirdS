@@ -546,3 +546,20 @@ def test_a_picture_the_chat_route_refuses_moves_the_turn_to_the_fallback():
 
     tc = models.TurnClient(Refuses(), Reads(), "bird-35b", "bird-s-4b")
     assert tc.chat([]) == {"text": "une affiche"} and tc.answered_by == "bird-s-4b"
+
+
+def test_while_the_35b_restarts_the_4b_is_neither_probed_nor_woken():
+    # owner 10/12/2026: « bird-s-4b continue à s'initialiser quand le 35B est actif »
+    h, asked = _three({"bird-35b-fast": "down", "bird-35b": "waking", "bird-s-4b": None})
+    assert h.why_not("bird-s-4b") is None or h.why_not("bird-s-4b") == "down"
+    h.public()
+    assert "bird-s-4b" not in asked
+
+
+def test_side_features_follow_the_priority_model():
+    h, asked = _three({"bird-35b-fast": "down", "bird-35b": "ready", "bird-s-4b": None})
+    side = models_web.Following(h.current)
+    assert side.llm is h.extra["bird-35b"].llm
+    assert "bird-s-4b" not in asked
+    h, _ = _three({"bird-35b-fast": "down", "bird-35b": "down", "bird-s-4b": "ready"})
+    assert models_web.Following(h.current).llm is h.default.llm

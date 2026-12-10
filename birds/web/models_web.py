@@ -59,7 +59,7 @@ class Hosted:
             if self.default is None:
                 return "not_configured"
             st = self.status.get(key)
-            if self.extra_ready():
+            if self.extra_ready() or self.extra_starting():
                 # the 35B answers: the 4B is not probed (a probe wakes a paused machine for nothing, owner
                 # 10/12/2026: « d'abord le 35B puis le 4B »); it starts only if someone picks it. What a live turn
                 # already saw (a failure noted « down ») still counts
@@ -86,6 +86,18 @@ class Hosted:
             st = self.status.get(key)
             if st is not None and st.get() == "ready":
                 return key  # the first ready in priority order: the ones after it are not probed (never woken)
+        return None
+
+    def extra_starting(self) -> str | None:
+        """The first other model last seen « waking » (a restart, a revision update), or None. While it starts, the
+        default model is neither probed nor woken (owner 10/12/2026: « bird-s-4b continue à s'initialiser quand le
+        35B est actif »): its last known state is used. Reads cached values only."""
+        if self.local:
+            return None
+        for key in self.ranked():
+            st = self.status.get(key)
+            if st is not None and st.value == "waking":
+                return key
         return None
 
     def ranked(self) -> list[str]:
@@ -170,6 +182,15 @@ class Hosted:
             return self.default
         return self.extra.get(key)
 
+    def current(self):
+        """The backend of the model a new conversation starts on, for the side features (agents of Bird AI Studio,
+        commit messages, knowledge datasets, memory): the priority model, never a probe of the default's machine
+        while a higher model answers or starts."""
+        if self.local:
+            return self.default
+        key = self.extra_ready() or self.extra_starting()
+        return self.extra.get(key) if key else self.default
+
     def for_turn(self, key: str, emit=None):
         """The backend for one turn (a shallow copy with its own TurnClient for a model other than the default)."""
         base = self.backend(key)
@@ -242,3 +263,14 @@ def build_extra(s, harness_config, fetch_client) -> dict:
         b.served_context = epnt.context
         out[key] = b
     return out
+
+
+class Following:
+    """A backend that is, at each use, the priority model's (``Hosted.current``): what the side features hold instead
+    of the default model's backend, so that using them never wakes a paused machine while Bird 35B answers."""
+
+    def __init__(self, get):
+        self._get = get
+
+    def __getattr__(self, name):
+        return getattr(self._get(), name)
