@@ -5,7 +5,7 @@
 // output is the runner's.
 
 /** The tools that run on Bird Runner, and the word shown after the prompt. */
-export const RUN_BIN = { run_python: "python", file_job: "bird-job", run_command: "sh" };
+export const RUN_BIN = { run_python: "python", file_job: "bird-job", run_command: "sh", project_run: "sh" };
 
 export const LIVE_KEEP = 6000; // characters of a running program's output kept in the page (its end)
 
@@ -46,7 +46,7 @@ export function commandOf(tool, args) {
   const a = args && typeof args === "object" ? args : {};
   // a console command is its own line after the prompt, exactly as Bird typed it; one that goes on over several lines
   // (a heredoc that writes a project's file) shows its first line there and the rest as a program under it (v5)
-  if (tool === "run_command") {
+  if (tool === "run_command" || tool === "project_run") {
     const full = String(a.command ?? "").trim();
     const at = full.indexOf("\n");
     return at < 0

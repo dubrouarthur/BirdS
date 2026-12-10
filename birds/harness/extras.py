@@ -53,6 +53,16 @@ class ExtraTool:
     label: str = ""  # what the person reads (« Créer une note · Carnet »)
     origin: str = ""  # e.g. « mcp:Carnet »
     info: dict = field(default_factory=dict)  # shown on the step (studio: server label, original tool name)
+    # the work loop (birds/canvas/work.py): « read » | « write » | « exec » | « external »; '' = from ``read_only``
+    # (read when declared read-only, else write). Only a work policy reads it: Studio's rules stay ``read_only``'s
+    risk: str = ""
+    # after a successful call: what the step's card shows besides the result (a diff, the console card), built by
+    # the tool from what it really did (never from the model's text); merged into ``step.info``
+    after: Callable[[], dict] | None = None
+
+    @property
+    def kind(self) -> str:
+        return self.risk or ("read" if self.read_only else "write")
 
     @property
     def parameters(self) -> dict:
@@ -166,12 +176,18 @@ def call(agent, tool: ExtraTool, raw_args, gen: int, run, ctx, forced: str | Non
         step.decision, step.error, result = "rejected", err, f"Error: {err} Correct the call or answer without it."
     else:
         step.arguments = args
-        done = sum(1 for s in run.steps if s.tool in agent.extras and s.decision in ("allow", "confirmed"))
-        if done >= agent.cfg.max_side_effects * 2:
+        work = getattr(agent.cfg, "work", None)  # a work loop's policy (birds/canvas/work.py): its budgets, its asks
+        if work is not None:
+            ask = work.confirm(tool, args)
+            capped = work.capped(tool)
+        else:
+            done = sum(1 for s in run.steps if s.tool in agent.extras and s.decision in ("allow", "confirmed"))
+            ask, capped = needs_confirm(tool, run.flagged), done >= agent.cfg.max_side_effects * 2
+        if capped:
             step.decision = "denied_cap"
-        elif forced is not None and needs_confirm(tool, run.flagged):
+        elif forced is not None and ask:
             step.decision = forced
-        elif needs_confirm(tool, run.flagged):
+        elif ask:
             answer = agent.confirm(tool.name, args) if agent.confirm is not None else False
             if answer is guard.PAUSE:
                 step.decision = "pause"
@@ -180,11 +196,13 @@ def call(agent, tool: ExtraTool, raw_args, gen: int, run, ctx, forced: str | Non
         else:
             step.decision = "allow"
         if step.decision == "denied_cap":
-            step.error, result = step.decision, DENIED_CAP[lang]
+            step.error, result = step.decision, (capped if isinstance(capped, str) else DENIED_CAP[lang])
         elif step.decision == "denied_unconfirmed":
             step.error, result = step.decision, DENIED[lang]
         else:
             try:
+                if work is not None:
+                    work.charge(tool)
                 raw = guard.redact(str(tool.run(args)))
                 result = guard.defang(raw)
                 ctx.used.append(tool.name)
@@ -192,9 +210,17 @@ def call(agent, tool: ExtraTool, raw_args, gen: int, run, ctx, forced: str | Non
                 if guard.scan_injection(result):
                     step.flags.append("possible_injection")
                     step.flagged_excerpt = guard.injection_excerpt(result)
-                    run.flagged = True
+                    if work is not None and tool.origin == "project":
+                        work.tainted = True  # the person's own project: every run asks from now on, reads go on
+                    else:
+                        run.flagged = True
                 step.info["studio"]["view"] = (tool.info.get("github") and mcp_github.view(
                     tool.info.get("tool", ""), raw)) or result_view(result)  # fmt: skip
+                if tool.after is not None:
+                    extra = tool.after() or {}
+                    if isinstance(extra.get("view"), dict):
+                        step.info["studio"]["view"] = extra.pop("view")
+                    step.info.update(extra)
                 result = guard.wrap_untrusted(result, run.lang)
             except guard.Blocked as e:
                 step.decision, step.error = "blocked", str(e)

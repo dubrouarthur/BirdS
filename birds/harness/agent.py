@@ -2294,7 +2294,9 @@ class Agent:
         prompt ends inside the answer (a cut answer continued), the output goes on from its last word."""
         hooks = self.hooks
         budget = self._think_chars or self.cfg.think_chars
-        can_cut = thinking and not lead and accepts(self.llm.generate, "think_limit")
+        # a work loop's generations reason as long as they need (addendum A2): its budgets are steps and time
+        can_cut = thinking and not lead and accepts(self.llm.generate, "think_limit") \
+            and getattr(self.cfg, "work", None) is None
         limit = {"think_limit": budget} if can_cut else {}
         max_tokens = self.cfg.max_tokens + (self._extra_tokens if thinking and not lead else 0)
         self._live = None

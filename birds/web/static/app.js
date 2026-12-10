@@ -3300,6 +3300,15 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
       if (said) announce(said);
       break;
     }
+    case "work_continue":
+      // Bird's work loop used this request's time (birds/canvas/work.py): the signed state, sent back at once when
+      // the stream ends to carry on (no click); Stop in between ends the work, the versions saved stay
+      if (typeof event.token === "string" && event.token) {
+        turn.workNext = event.token;
+        turn.workStep = { n: Number(event.step) || 0, max: Number(event.max) || 0 };
+      }
+      return;
+    case "project": // a version Bird saved in the open code project while it works: the Projet tab follows
     case "canvas":
     case "canvas_media":
       if (!lazy.mods.canvas?.onEvent(conv, turn, event)) return;
@@ -3655,6 +3664,7 @@ async function runTurn(turn, extra = {}) {
       )
         turn.status = "plan";
       else if (turn.crew?.next && !turn.crew.done) turn.status = "slice";
+      else if (turn.workNext) turn.status = "slice"; // the work loop's next segment starts below
     }
     if (!finished && turn.status === "running") {
       turn.status = "error"; // the stream closed without its final event: proxy timeout, function killed, network
@@ -3769,7 +3779,7 @@ async function runTurn(turn, extra = {}) {
     if (shown) turnNews(turn); // the turn's end (status, receipt) reaches a workbook's Bird panel too
     if (shown) scrollToEnd(false);
     if (turn.status === "slice")
-      window.setTimeout(() => continueSlice(turn, conv), 0);
+      window.setTimeout(() => (turn.workNext ? continueWork(turn, conv) : continueSlice(turn, conv)), 0);
     else if (turn.crew?.done?.ok) notifyDone(turn);
     const sheet = document.querySelector("[data-confirm-deny]");
     if (turn.status === "confirm" && sheet) sheet.focus();
@@ -4377,6 +4387,15 @@ async function sendNote(turn, note) {
   document
     .querySelector(`[data-turn="${turn.id}"] [data-act="agent-note"]`)
     ?.focus({ preventScroll: true });
+}
+
+/** The work loop's next segment: its signed state, sent back as an approved continuation (the same door as a
+ *  confirmation; the server checks it belongs to this conversation and model). */
+function continueWork(turn, conv) {
+  if (state.busy || turn.status !== "slice" || !turn.workNext || state.conv !== conv) return;
+  const token = turn.workNext;
+  turn.workNext = "";
+  runTurn(turn, { approved: [token] });
 }
 
 /** The next slice of a long task: the signed state the server sent, the notes it has not seen yet. */

@@ -455,7 +455,7 @@ def live_info(tool: str, arguments: dict | None) -> dict | None:
     return {"first_party": 1} if about.match(str((arguments or {}).get("name") or "")) else None
 
 
-RUNNER_TOOLS = ("run_python", "file_job", "run_command")  # the tools that run on Bird's remote computer when one is configured
+RUNNER_TOOLS = ("run_python", "file_job", "run_command", "project_run")  # the tools that run on Bird's remote computer when one is configured
 STEP_OUTPUT_CHARS = 48_000  # of one run's output sent to the page while it runs (its card then carries the end)
 
 
@@ -4129,11 +4129,19 @@ class HarnessBackend:
             carry = {"seconds": 0.0, "energy_wh": None}
             words = ""  # the user's own words (a resumed confirmation has none of its own)
             if request.resume is not None:
-                if request.resume.get("k") not in ("harness", "crew"):
+                if request.resume.get("k") not in ("harness", "crew", "work"):
                     raise ValueError("this confirmation does not belong to this backend")
                 carry = request.resume.get("carry") or carry
                 if request.resume.get("k") == "crew":
                     run = crew_web.resume_crew(agent, request, ctx)  # the paused build step only: nothing regenerated
+                elif request.resume.get("k") == "work":
+                    # the work loop on a code project (birds/canvas/work.py): a confirmed command, or the next
+                    # segment of a long piece of work, carried on from its signed state
+                    from . import canvas_work
+
+                    state = _resume_state(request.resume.get("state"), workspace)
+                    out = state.get("lang") if state.get("lang") in ("fr", "en") else out
+                    run = canvas_work.resume_work(agent, state, bool(request.decision), ctx)
                 else:
                     state = _resume_state(request.resume.get("state"), workspace)
                     out = state.get("lang") if state.get("lang") in ("fr", "en") else out
@@ -4366,6 +4374,17 @@ class HarnessBackend:
             ctx.check()
             if run.stop_reason in ("plan", "slice"):  # the plan card, or a long task's slice: its events are sent
                 return
+            if run.stop_reason == "continue":
+                # the work loop's segment used its time (birds/canvas/work.py): its signed state, which the page
+                # sends back at once to carry on (no click); the versions already saved are in the project
+                token = ctx.sign({"k": "work", "tool": "", "arguments": {}, "state": run.state,
+                                  "state_ui": request.resume.get("state_ui") if request.resume is not None else None,
+                                  "carry": {"seconds": round(float(carry.get("seconds") or 0.0)
+                                                             + (time.monotonic() - t0), 2), "energy_wh": None}})  # fmt: skip
+                pol = (run.state or {}).get("policy") or {}
+                ctx.emit({"type": "work_continue", "token": token, "step": int((run.state or {}).get("gen") or 0),
+                          "max": int(pol.get("max_steps") or 0)})  # fmt: skip
+                return
             out = run.lang if run.lang in ("fr", "en") else out
             if run.stop_reason != "confirm":
                 if ctx.at_hand:  # a figure a run of this turn drew: the document made with it shows it in the canvas too
@@ -4426,7 +4445,7 @@ class HarnessBackend:
             if run.stop_reason == "confirm":
                 token = ctx.sign(
                     {
-                        "k": "crew" if (run.state or {}).get("k") == "crew" else "harness",
+                        "k": (run.state or {}).get("k") if (run.state or {}).get("k") in ("crew", "work") else "harness",
                         "tool": run.pending["tool"],
                         "arguments": _plain(run.pending["arguments"]),
                         "state": run.state,

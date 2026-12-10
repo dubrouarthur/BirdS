@@ -152,9 +152,12 @@ def tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None) -> l
         c = changes[0] if changes else {"plus": 0, "minus": 0}
         return f"Saved as version {sha[:7]} « {message.split(chr(10))[0]} » ({path} +{c['plus']} −{c['minus']})."
 
+    shown: dict = {}  # the console card of the latest run (ExtraTool.after): the person's view, not the model's
+
     def run_command(args: dict) -> str:
         from birds.harness import runner
 
+        shown.clear()
         command = str(args.get("command") or "").strip()
         if not command or len(command) > COMMAND_MAX or "\0" in command:
             raise gitrepo.GitError("bad_command")
@@ -177,6 +180,9 @@ def tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None) -> l
                                  session=session)  # fmt: skip
         except runner.RunnerError as e:
             raise gitrepo.GitError("runner", str(e)) from None
+        from birds.harness.tools.actions import terminal_card
+
+        shown.update({"runner": {"remote": True}, "widget": terminal_card(command, got, [], "sh")})  # its card
         out = str(got.get("stdout") or "")[-6000:]
         err = str(got.get("stderr") or "")[-3000:]
         state = "timed out" if got.get("timed_out") else f"exit code {got.get('exit_code')}"
@@ -228,7 +234,7 @@ def tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None) -> l
     if cfg is not None and runner.configured(cfg):
         out.append(ExtraTool("project_run", _schema("project_run", DESC["project_run"],
                              {"command": {"type": "string", "minLength": 1, "maxLength": COMMAND_MAX}}, ["command"]),
-                             wrap(run_command), read_only=False,
+                             wrap(run_command), read_only=False, after=lambda: dict(shown),
                              label="Lancer une commande" if fr else "Run a command", origin="project",
                              info=info("project_run", "Commande (Bird Runner)" if fr else "Command (Bird Runner)")))  # fmt: skip
     return out
@@ -243,3 +249,400 @@ def ref_in(raw) -> dict | None:
         return None
     head = raw.get("head") if isinstance(raw.get("head"), str) and re.fullmatch(r"[0-9a-f]{40}", raw["head"]) else None
     return {"id": raw["id"], "head": head}
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# The work loop's tools (birds/canvas/work.py, docs/CODE_PROJECTS.md « Bird travaille en boucle »): offered only to a
+# model whose profile has ``work_loop`` (Bird 35B), in canvas turns on a code project. The 4B keeps ``tools`` above,
+# byte for byte. Same door (extras.call: schema, audit, redaction, injection scan, untrusted wrapping), each tool
+# with its risk: reads never ask, writes never ask (every write is a commit: reversible), runs follow the policy.
+
+WRITE_MAX = 200_000  # characters of one project_write
+DIFF_CHARS = 12_000  # of a project_diff passed back
+CARD_DIFF_LINES = 200  # of a change shown on the step's card
+DELETE_MAX = 50
+TODO_MAX = 12
+
+WORK_DESC = {
+    "project_edit": "Change one file of the open code project with exact replacements: each edit replaces the text "
+                    "`old` (quoted exactly as in the file, without line numbers; it must match once unless "
+                    "replace_all) by `new`. All edits apply or none. Saved as a new version (git commit) with "
+                    "`message`: one imperative line ≤ 72 characters. On failure the error shows the nearest lines.",
+    "project_write": "Create a file of the open code project, or replace a whole file, with `content`. Saved as a new "
+                     "version (git commit) with `message`. Prefer project_edit to change part of an existing file.",
+    "project_delete": "Delete files of the open code project (`paths`). Saved as a new version with `message`.",
+    "project_move": "Rename or move one file of the open code project (`from` → `to`). Saved as a new version.",
+    "project_diff": "Show what changed in the open code project: since the start of this turn (default), or since a "
+                    "version sha. Unified diff.",
+    "project_undo": "Bring the open code project back to an earlier version of this turn (`to`: a sha this turn "
+                    "made, or « turn » for the version the turn started from), as a new commit (nothing is lost).",
+    "project_run": "Run one shell command (tests, a build, a script) in the open code project on Bird's isolated "
+                   "remote computer (no network; files kept between runs of this turn, node_modules included). "
+                   "Returns the output and the exit code. Run the tests again after each fix.",
+    "todo_write": "Keep your to-do list for this task (shown to the user): the whole list each time, each item with "
+                  "a status pending | in_progress | done. Use it for work of 3 steps or more; tick items as you go.",
+}  # fmt: skip
+
+# The project kept between runs of a turn on Bird Runner (its node_modules, a build): the new version is unzipped over
+# it, and only the files the previous version had and this one has not are removed (a manifest written next to it)
+SYNC = ("python3 -c \"import zipfile,os,json\n"
+        "z=zipfile.ZipFile('project.zip');new={i.filename for i in z.infolist()}\n"
+        "old=set(json.load(open('.bird_manifest'))) if os.path.exists('.bird_manifest') else set()\n"
+        "for p in old-new:\n"
+        " f=os.path.join('project',p)\n"
+        " if os.path.islink(f) or os.path.isfile(f): os.remove(f)\n"
+        "z.extractall('project')\n"
+        "for i in z.infolist():\n"
+        " m=(i.external_attr>>16)&0o777\n"
+        " m and os.chmod(os.path.join('project',i.filename),m)\n"
+        "json.dump(sorted(new),open('.bird_manifest','w'))\"")  # fmt: skip
+
+
+def _diff_rows(text: str, limit: int = CARD_DIFF_LINES) -> list[list[str]]:
+    """A unified diff as card rows [[mark, line]] (mark « + », « - », « @ » or « »), headers left out, cut."""
+    rows: list[list[str]] = []
+    for ln in text.split("\n"):
+        if ln.startswith(("+++", "---", "diff --git", "index ")):
+            continue
+        mark = "@" if ln.startswith("@@") else ln[:1] if ln[:1] in ("+", "-") else " "
+        rows.append([mark, (ln if mark == "@" else ln[1:])[:300]])
+        if len(rows) >= limit:
+            break
+    return rows
+
+
+def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None, live: dict | None = None,
+               state: dict | None = None) -> list[ExtraTool]:  # fmt: skip
+    """The project's tools for one work-loop turn. ``live``: {"on_output": callable | None}, set by the loop around a
+    call (a run's output while it prints); ``state``: what the turn carries across a pause or a continuation (base:
+    the version the turn started from, made: the commits it made, head: the version the model last saw, last_run,
+    todos). Mutated in place: the loop saves it with its own state."""
+    base = tools(store, token, lang=lang, cfg=None)
+    if not base:
+        return []
+    fr = lang != "en"
+    live = live if live is not None else {}
+    st = state if state is not None else {}
+    st.setdefault("base", store.open(token).ref())
+    st.setdefault("made", [])
+    st.setdefault("head", st["base"])
+    server = base[0].info.get("server", "Projet")
+    last: dict = {}  # what the latest call did, for its card (ExtraTool.after)
+
+    def repo():
+        return store.open(token)
+
+    def info(tool: str, title: str) -> dict:
+        return {"server": server, "tool": tool, "title": title, "project": True}
+
+    def moved_note(r, head: str | None) -> str:
+        """A head the model never saw (the person committed meanwhile): said, with the files they changed."""
+        known = st.get("head")
+        if not head or not known or head == known or head in st["made"]:
+            return ""
+        try:
+            changed = [c["path"] for c in r.changes(known, head)][:6]
+        except gitrepo.GitError:
+            changed = []
+        return (f"\nNote: the project changed since you last saw it (version {head[:7]}"
+                + (f": {', '.join(changed)}" if changed else "") + "). Re-read a file before editing it.")  # fmt: skip
+
+    def commit(mutate, message_arg) -> tuple[str | None, list[dict], str]:
+        """``mutate(files)`` applied to the head's files under the project's lock, then committed: (sha, or None when
+        nothing changed; the changes; a note when the head moved under the model)."""
+        r = repo()
+        with store.lock(token):
+            head = r.ref()
+            note = moved_note(r, head)
+            tree = r.read_tree(r.commit_of(head).tree) if head else {}
+            files = {p: (m, r.get(s)[1]) for p, (m, s) in tree.items()
+                     if m in (gitrepo.MODE_FILE, gitrepo.MODE_EXEC, gitrepo.MODE_LINK)}  # fmt: skip
+            gitlinks = {p: v for p, v in tree.items() if v[0] == gitrepo.MODE_GITLINK}
+            mutate(files)
+            gitrepo.check_files({p: d for p, (m, d) in files.items()})
+            entries = {p: (m, r.put("blob", d)) for p, (m, d) in files.items()}
+            entries.update(gitlinks)
+            new_tree = r.write_tree(entries) if entries else r.put("tree", b"")
+            if head and new_tree == r.commit_of(head).tree:
+                st["head"] = head
+                return None, [], note
+            from .codegit_web import _changes_between
+
+            changes = _changes_between(r, head, new_tree)
+            message = commitmsg.check({"subject": message_arg}) or commitmsg.fallback(changes, lang)
+            sha = r._commit_tree(new_tree, [head] if head else [], message, ("Bird", "bird@askbird.io"),
+                                 r.head_branch(), head)  # fmt: skip
+            meta = store.meta(token)
+            meta.setdefault("sources", {})[sha] = "model"
+            store.write_meta(token, meta)
+        st["made"].append(sha)
+        st["head"] = sha
+        if on_commit:
+            on_commit(sha)
+        return sha, changes, note
+
+    def card(sha: str, changes: list[dict], kind: str) -> None:
+        """The step's card: the change as a diff, read from the commit itself."""
+        r = repo()
+        c = r.commit_of(sha)
+        text, _ = r.patch(c.parents[0] if c.parents else None, sha, limit=DIFF_CHARS)
+        files = [{"path": x["path"], "plus": x.get("plus", 0), "minus": x.get("minus", 0)} for x in changes[:12]]
+        last.clear()
+        last.update({"work": {"kind": kind, "sha": sha, "files": files},
+                     "view": {"kind": "diff", "rows": _diff_rows(text), "files": files}})  # fmt: skip
+
+    def saved(sha: str, changes: list[dict], note: str) -> str:
+        stats = ", ".join(f"{c['path']} +{c.get('plus', 0)} −{c.get('minus', 0)}" for c in changes[:8])
+        return f"Saved as version {sha[:7]} « {repo().commit_of(sha).subject} » ({stats}).{note}"
+
+    def run_edit(args: dict) -> str:
+        from birds.canvas import exactedit
+
+        path = gitrepo.clean_path(args.get("path"))
+        edits = args.get("edits")
+        if not edits and ("search" in args or "replace" in args):  # the older shape, still read
+            edits = [{"old": args.get("search") or "", "new": args.get("replace") or ""}]
+        got: dict = {}
+
+        def mutate(files):
+            old = files.get(path)
+            if old is None:
+                raise gitrepo.GitError("not_found", f"{path} does not exist: create it with project_write")
+            if gitrepo.is_binary(old[1]):
+                raise gitrepo.GitError("binary", path)
+            try:
+                got["res"] = exactedit.apply(old[1].decode("utf-8", "replace"), edits)
+            except exactedit.EditError as e:
+                raise gitrepo.GitError("edit_failed", str(e)) from None
+            files[path] = (old[0], got["res"].text.encode("utf-8"))
+
+        sha, changes, note = commit(mutate, args.get("message"))
+        if sha is None:
+            return f"{path}: nothing changed.{note}"
+        card(sha, changes, "edit")
+        res = got["res"]
+        how = ("\n" + "\n".join(res.notes)) if res.notes else ""
+        snip = exactedit.snippet(res.text, res.changed)
+        return (saved(sha, changes, note) + how
+                + (f"\n{path} after the change:\n{snip}\nCheck it is as intended." if snip else ""))  # fmt: skip
+
+    def run_write(args: dict) -> str:
+        path = gitrepo.clean_path(args.get("path"))
+        content = str(args.get("content") if args.get("content") is not None else "")
+        if len(content) > WRITE_MAX:
+            raise gitrepo.GitError("too_large", f"at most {WRITE_MAX} characters")
+        made: dict = {}
+
+        def mutate(files):
+            old = files.get(path)
+            made["new"] = old is None
+            files[path] = (old[0] if old else gitrepo.MODE_FILE, content.encode("utf-8"))
+
+        sha, changes, note = commit(mutate, args.get("message"))
+        if sha is None:
+            return f"{path}: already has exactly this content.{note}"
+        card(sha, changes, "write")
+        lines = content.count("\n") + (0 if content.endswith("\n") else 1)
+        return saved(sha, changes, note) + f" {path}: {lines} lines" + (" (new file)." if made["new"] else ".")
+
+    def run_delete(args: dict) -> str:
+        paths = [gitrepo.clean_path(p) for p in (args.get("paths") or [])][:DELETE_MAX]
+        if not paths:
+            raise gitrepo.GitError("bad_path", "give the paths to delete")
+
+        def mutate(files):
+            missing = [p for p in paths if p not in files]
+            if missing:
+                raise gitrepo.GitError("not_found", ", ".join(missing[:5]))
+            for p in paths:
+                files.pop(p)
+
+        sha, changes, note = commit(mutate, args.get("message"))
+        if sha is None:
+            return f"Nothing deleted.{note}"
+        card(sha, changes, "delete")
+        return saved(sha, changes, note)
+
+    def run_move(args: dict) -> str:
+        src, dst = gitrepo.clean_path(args.get("from")), gitrepo.clean_path(args.get("to"))
+
+        def mutate(files):
+            if src not in files:
+                raise gitrepo.GitError("not_found", src)
+            if dst in files:
+                raise gitrepo.GitError("exists", f"{dst} already exists: delete it first or choose another name")
+            files[dst] = files.pop(src)
+
+        sha, changes, note = commit(mutate, args.get("message"))
+        if sha is None:
+            return f"Nothing moved.{note}"
+        card(sha, changes, "move")
+        return saved(sha, changes, note) + f" {src} → {dst}."
+
+    def run_diff(args: dict) -> str:
+        r = repo()
+        head = r.ref()
+        since = str(args.get("since") or "turn").strip()
+        if not head:
+            return "The project has no version yet."
+        start = st.get("base") if since == "turn" else r.resolve(since)
+        text, cut = r.patch(start, head, limit=DIFF_CHARS)
+        st["head"] = head
+        if not text.strip():
+            return "No change since " + ("the start of this turn." if since == "turn" else f"{since[:12]}.")
+        return text + ("\n[diff cut]" if cut else "")
+
+    def run_undo(args: dict) -> str:
+        r = repo()
+        to = str(args.get("to") or "").strip().lower()
+        if to in ("turn", "base"):
+            target = st.get("base")
+        else:
+            target = next((s for s in st["made"] if len(to) >= 4 and s.startswith(to)), None)
+        if not target:
+            raise gitrepo.GitError("bad_rev", "only a version this turn made, or « turn », can be brought back")
+        c = r.commit_of(target)
+        text = (f"Revient à la version « {c.subject[:50]} » ({c.sha[:7]})" if fr
+                else f"Back to the version “{c.subject[:50]}” ({c.sha[:7]})")  # fmt: skip
+        with store.lock(token):
+            head = r.ref()
+            sha = r.restore(c.sha, text, author=("Bird", "bird@askbird.io"))
+            if sha == head:
+                st["head"] = head
+                return f"The project is already at version {c.sha[:7]}."
+            meta = store.meta(token)
+            meta.setdefault("sources", {})[sha] = "model"
+            store.write_meta(token, meta)
+        changes = r.changes(head, sha)
+        st["made"].append(sha)
+        st["head"] = sha
+        if on_commit:
+            on_commit(sha)
+        card(sha, changes, "undo")
+        return saved(sha, changes, "")
+
+    def run_command(args: dict) -> str:
+        from birds.harness import runner
+        from birds.harness.tools.actions import terminal_card
+
+        command = str(args.get("command") or "").strip()
+        if not command or len(command) > COMMAND_MAX or "\0" in command:
+            raise gitrepo.GitError("bad_command")
+        r = repo()
+        head = r.ref()
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+            tree = r.read_tree(r.commit_of(head).tree) if head else {}
+            for path, (mode, sha) in tree.items():
+                if mode in (gitrepo.MODE_FILE, gitrepo.MODE_EXEC):
+                    zi = zipfile.ZipInfo(path)
+                    zi.external_attr = ((0o100755 if mode == gitrepo.MODE_EXEC else 0o100644) & 0xFFFF) << 16
+                    z.writestr(zi, r.get(sha)[1])
+        # one folder for the whole turn, kept across its segments (a deployment without a per-conversation salt too)
+        session = st.setdefault("session", runner.session_of(cfg) + "p")
+        wall = float(getattr(cfg, "runner_wall_s", 0) or 0) or float(getattr(cfg, "python_wall_s", 30) or 30)
+        want = args.get("timeout_s")
+        if isinstance(want, int | float) and not isinstance(want, bool):
+            wall = max(5.0, min(float(want), wall))
+        try:
+            runner.put_file(cfg, session, "project.zip", buf.getvalue())
+            got = runner.execute(cfg, SYNC + " && cd project && " + command, kind="shell", timeout=wall,
+                                 session=session, on_output=live.get("on_output"))  # fmt: skip
+        except runner.RunnerDown as e:
+            raise gitrepo.GitError("runner_down", str(e)) from None
+        except runner.RunnerError as e:
+            raise gitrepo.GitError("runner", str(e)) from None
+        out_n = int(getattr(cfg, "runner_out_chars", 4000) or 4000)
+        err_n = int(getattr(cfg, "runner_err_chars", 1500) or 1500)
+        out, err = str(got.get("stdout") or ""), str(got.get("stderr") or "")
+        code = got.get("exit_code")
+        failed = bool(got.get("timed_out")) or code not in (0, None)
+        status = "timed out" if got.get("timed_out") else f"exit code {code}"
+        st["head"] = head
+        st["last_run"] = {"command": command[:300], "ok": not failed, "exit": code, "head": head,
+                          "timed_out": bool(got.get("timed_out")), "error": (err or out)[-400:] if failed else ""}  # fmt: skip
+        last.clear()
+        last.update({"runner": {"remote": True}, "widget": terminal_card(command, got, [], "sh"),
+                     "work": {"kind": "run", "ok": not failed, "exit": code}})  # fmt: skip
+        cut_out = ("[… start cut]\n" if len(out) > out_n else "") + out[-out_n:]
+        cut_err = ("[… start cut]\n" if len(err) > err_n else "") + err[-err_n:]
+        return (f"$ {command}\n{cut_out}" + (f"\n[stderr]\n{cut_err}" if err.strip() else "") + f"\n[{status}]"
+                + ("\nThe command failed: read the error above, fix the cause, then run it again." if failed else ""))
+
+    def run_todo(args: dict) -> str:
+        items = []
+        for i, t in enumerate((args.get("todos") or [])[:TODO_MAX]):
+            if isinstance(t, dict) and str(t.get("text") or "").strip():
+                status = t.get("status") if t.get("status") in ("pending", "in_progress", "done") else "pending"
+                items.append({"id": str(t.get("id") or i + 1)[:8], "text": " ".join(str(t["text"]).split())[:120],
+                              "status": status})  # fmt: skip
+        st["todos"] = items
+        last.clear()
+        last.update({"work": {"kind": "todo", "todos": items}})
+        left = sum(i["status"] != "done" for i in items)
+        return f"To-do list saved: {len(items)} items, {left} left."
+
+    def after() -> dict:
+        out = dict(last)
+        last.clear()
+        return out
+
+    def wrap(fn):
+        def run(args: dict) -> str:
+            from birds.harness import guard
+
+            last.clear()
+            try:
+                return fn(args)
+            except gitrepo.GitError as e:
+                raise guard.ToolError(f"{e.code}: {e.detail}" if e.detail else e.code) from None
+            except (TypeError, ValueError, KeyError) as e:
+                raise guard.ToolError(f"invalid arguments ({type(e).__name__})") from None
+
+        return run
+
+    msg = {"type": "string", "minLength": 3, "maxLength": commitmsg.SUBJECT_MAX}
+    path_s = {"type": "string", "maxLength": gitrepo.MAX_PATH}
+    reads = {t.name: t for t in base}
+    for name in ("project_files", "project_read", "project_search"):
+        reads[name].risk = "read"
+
+    def tool(name, props, required, fn, risk, labels, titles):
+        return ExtraTool(name, _schema(name, WORK_DESC.get(name) or DESC[name], props, required), wrap(fn),
+                         read_only=risk == "read", label=labels[0] if fr else labels[1], origin="project", risk=risk,
+                         after=after, info=info(name, titles[0] if fr else titles[1]))  # fmt: skip
+
+    out = [reads["project_files"], reads["project_read"], reads["project_search"],
+        tool("project_diff", {"since": {"type": "string", "maxLength": 40}}, [], run_diff, "read",
+             ("Voir les changements", "See the changes"), ("Changements", "Changes")),
+        tool("project_edit", {"path": path_s, "edits": {"type": "array", "minItems": 1, "maxItems": 20, "items": {
+                 "type": "object", "additionalProperties": False, "required": ["old", "new"], "properties": {
+                     "old": {"type": "string", "minLength": 1, "maxLength": 20_000},
+                     "new": {"type": "string", "maxLength": 60_000}, "replace_all": {"type": "boolean"}}}},
+             "message": msg}, ["path", "edits", "message"], run_edit, "write",
+             ("Modifier et enregistrer", "Change and save"), ("Modifier (commit)", "Change (commit)")),
+        tool("project_write", {"path": path_s, "content": {"type": "string", "maxLength": WRITE_MAX}, "message": msg},
+             ["path", "content", "message"], run_write, "write",
+             ("Écrire un fichier", "Write a file"), ("Écrire (commit)", "Write (commit)")),
+        tool("project_delete", {"paths": {"type": "array", "minItems": 1, "maxItems": DELETE_MAX, "items": path_s},
+                                "message": msg}, ["paths", "message"], run_delete, "write",
+             ("Supprimer des fichiers", "Delete files"), ("Supprimer (commit)", "Delete (commit)")),
+        tool("project_move", {"from": path_s, "to": path_s, "message": msg}, ["from", "to", "message"], run_move,
+             "write", ("Renommer un fichier", "Rename a file"), ("Renommer (commit)", "Rename (commit)")),
+        tool("project_undo", {"to": {"type": "string", "minLength": 4, "maxLength": 40}}, ["to"], run_undo, "write",
+             ("Revenir en arrière", "Go back"), ("Revenir (commit)", "Go back (commit)")),
+        tool("todo_write", {"todos": {"type": "array", "maxItems": TODO_MAX, "items": {
+                 "type": "object", "additionalProperties": False, "required": ["text", "status"], "properties": {
+                     "id": {"type": "string", "maxLength": 8},
+                     "text": {"type": "string", "minLength": 1, "maxLength": 120},
+                     "status": {"type": "string", "enum": ["pending", "in_progress", "done"]}}}}},
+             ["todos"], run_todo, "read", ("Liste de tâches", "To-do list"), ("Tâches", "To-do")),
+    ]  # fmt: skip
+    from birds.harness import runner
+
+    if cfg is not None and runner.configured(cfg):
+        out.append(tool("project_run", {"command": {"type": "string", "minLength": 1, "maxLength": COMMAND_MAX},
+                                        "timeout_s": {"type": "integer", "minimum": 5, "maximum": 120}},
+                        ["command"], run_command, "exec", ("Lancer une commande", "Run a command"),
+                        ("Commande (Bird Runner)", "Command (Bird Runner)")))  # fmt: skip
+    return out
