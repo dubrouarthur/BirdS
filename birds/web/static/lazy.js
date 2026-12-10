@@ -58,6 +58,7 @@ export function load(quiet = false) {
     sheet("schools.css"),
     sheet("demarche.css"),
     sheet("recipe.css"),
+    sheet("knowledge.css"), // « Bases de connaissances »: the card under an answer, the chips, the viewer
     sheet("terminal.css"),
     sheet("brief.css"),
   ]).then(([canvas, widgets, chart, editor]) => {

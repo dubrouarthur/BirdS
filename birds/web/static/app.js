@@ -124,6 +124,25 @@ function projects() {
   );
   return prjAsk;
 }
+// « Bases de connaissances » (knowledge.js, docs/KNOWLEDGE.md): the person's documents, indexed on this device, attached
+// with « # » in the message box or by a project. Like projects: import() after the first screen, `kb` null until then
+let kb = null;
+let kbAsk = null;
+function knowledge() {
+  kbAsk ||= import("./knowledge.js").then(
+    (m) => {
+      kb = m;
+      m.setKnowledgeHooks({ conv: () => state.conv, showView, saveConv: () => saveConv(), updateTop, input });
+      m.syncChips();
+      return m;
+    },
+    (err) => {
+      kbAsk = null;
+      throw err;
+    },
+  );
+  return kbAsk;
+}
 import { agentPlaceholder, initStudioPick, setStudioHooks, studioEvent, studioPayload, studioReady, syncPick, turnByline } from "./studio-pick.js"; // Bird AI Studio
 
 // ------------------------------------------------------------------ the conversation's modules, after the first screen
@@ -1243,7 +1262,7 @@ function showView(view, hash = VIEW_HASH[view]) {
   closeModelMenu(false);
   if (state.view === "studio" && view !== "studio") import("./studio.js").then((m) => m.leaveStudio()); // draft kept, test stopped
   state.view = view;
-  for (const name of ["chat", "footprint", "settings", "about", "studio", "api", "project"])
+  for (const name of ["chat", "footprint", "settings", "about", "studio", "api", "project", "knowledge"])
     $(`view-${name}`).hidden = name !== view;
   $("dock").hidden = view !== "chat";
   $("btn-back").hidden = view === "chat";
@@ -1256,6 +1275,7 @@ function showView(view, hash = VIEW_HASH[view]) {
   }
   if (view === "api") import("./api-console.js").then((m) => m.renderApiConsole()); // « Bird API », on first need
   if (view === "project") prj?.renderPage(); // « Projets »: the project's page (only projects.js opens it)
+  if (view === "knowledge") knowledge().then((m) => m.renderPage()); // « Connaissances », on first need
   if (view === "project" || document.querySelector(".prj-row.is-current")) renderSidebar(); // the current project's row
   updateTop();
   if (view !== "chat") {
@@ -1283,6 +1303,7 @@ const VIEW_HASH = {
   about: "#a-propos",
   studio: "#studio",
   api: "#api", // « Bird API »: the API console
+  knowledge: "#connaissances", // « Bases de connaissances » and « Bird sur mesure »
 };
 function setHash(hash, st = history.state) {
   try {
@@ -1379,6 +1400,7 @@ function updateTop() {
     studio: t("studio.title"),
     api: t("apikeys.console.title"),
     project: prj?.pageTitle() || "",
+    knowledge: t("kb.title"),
   };
   // an empty chat shows no top title (the page's own heading says it all) and a page (Réglages, Empreinte, Studio)
   // shows its title once, as its own heading below: the level-1 heading keeps the words for screen readers only
@@ -1391,6 +1413,7 @@ function updateTop() {
   else top.textContent = title;
   top.classList.toggle("is-empty", !!quiet);
   prj?.syncTop(); // « Projets »: the open conversation's project, one tap to its page
+  kb?.syncChips(); // « Bases de connaissances »: the bases attached to the open conversation, above the message box
   document.querySelector(".top")?.classList.toggle("is-page", !!page);
   // the pencil: nothing to start on an empty chat (HOME-06)
   $("btn-new-top").disabled = empty && state.view === "chat";
@@ -3458,6 +3481,8 @@ async function runTurn(turn, extra = {}) {
     const docs = conv.attachments.filter((a) => a.content && !a.lost);
     // its files after the conversation's own, within the same limits
     const inProject = prj ? prj.turnExtras(conv, docs) : { attachments: [], payload: {} };
+    // « Bases de connaissances »: the passages of the attached bases that best match the message, read on this device
+    const inKb = kb || conv.kb?.length || conv.project ? await knowledge().then((m) => m.turnPayload(conv, !!resend), () => ({})) : {};
     // the files this message brings: a table of an earlier message is analysed only when the turn asks for it
     const lastUser = conv.turns.filter((x) => x.role === "user").pop();
     const brought = new Set((lastUser?.attachments || []).map((a) => a.name));
@@ -3525,6 +3550,7 @@ async function runTurn(turn, extra = {}) {
         ...selectionOf(lastUser, name),
       })).concat(inProject.attachments),
       ...inProject.payload, // « Projets »: the project's name, instructions and files' names (quoted, never rules)
+      ...inKb, // « Bases de connaissances »: the bases and the passages preselected here (knowledge-data.js)
       ...cvPayload,
       ...(made.length ? { made } : {}),
       ...(Object.keys(cvMedia).length ? { canvas_media: cvMedia } : {}),
@@ -4816,6 +4842,7 @@ function bind() {
   $("btn-footprint").addEventListener("click", () => showView("footprint"));
   for (const [id, view] of [
     ["nav-studio", "studio"],
+    ["nav-knowledge", "knowledge"],
     ["nav-api", "api"],
     ["nav-footprint", "footprint"],
     ["nav-settings", "settings"],
@@ -5558,6 +5585,7 @@ async function init() {
   delete document.documentElement.dataset.restoring; // theme.js: the hero's place is the conversation's now
   booted = true;
   projects().catch(() => null); // « Projets »: their section and chip come now (asked again at the next send if this failed)
+  knowledge().catch(() => null); // « Bases de connaissances »: the « # » of the message box and the attached bases' chips
   await loadHealth();
   healthSeenDone();
   renderChat();

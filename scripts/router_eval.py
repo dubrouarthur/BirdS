@@ -246,12 +246,15 @@ def main(argv=None) -> int:
     ap.add_argument("--without-family", default="", help="catalogue without this family's modules (a 'before' run)")
     ap.add_argument("--canvas", action="store_true", help="follow-ups on an open deliverable (the « canvas » field)")
     ap.add_argument("--recall", action="store_true", help="the personal recall's cases, its modules offered")
+    ap.add_argument("--knowledge", action="store_true", help="the knowledge bases' cases, search_knowledge offered")
     ap.add_argument("--grounding", action="store_true", help="research before writing: subject / research labels")
     ap.add_argument("--file-job", action="store_true", help="the file jobs' cases, file_job offered (a file at hand)")
     a = ap.parse_args(argv)
     from birds.harness.agent import detect_lang
 
     pool = D.recall_items() if a.recall else D.items()  # --recall: the personal recall's cases (catalogue + recall)
+    if a.knowledge:  # scripts/bench_knowledge.py: a turn that carries a base (catalogue + search_knowledge)
+        pool = D.knowledge_items()
     if a.file_job:  # scripts/file_job_data.py: the bench phrases, the catalogue of a turn that holds a file
         pool = __import__("file_job_data").router_items()
     data = [it for it in pool if not a.families or it["family"] in a.families]
@@ -291,6 +294,8 @@ def main(argv=None) -> int:
     names = None
     if a.recall:  # offered as the server does for a person with their own recall (router.available_names)
         names = {m.name for m in catalog.MODULES if m.available} | set(catalog.RECALL_MODULES)
+    if a.knowledge:  # offered as the server does on a turn that carries a base (router.available_names)
+        names = {m.name for m in catalog.MODULES if m.available} | set(catalog.KNOWLEDGE_MODULES)
     if a.file_job:
         names = __import__("file_job_data").names()
     if a.without_family:

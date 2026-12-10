@@ -576,6 +576,23 @@ MODULES += (
     ),
 )  # fmt: skip
 
+# ---- knowledge bases (birds/harness/tools/knowledge.py, docs/KNOWLEDGE.md): the person's own documents, indexed on
+# their device. Described here, offered only when the turn carries a base (router.available_names).
+KNOWLEDGE_MODULES = ("search_knowledge",)
+MODULES += (
+    Module(
+        "search_knowledge", PREFILL, "knowledge",
+        "chercher dans SES documents joints (base de connaissances : règlement, contrat, rapport, tableur)",
+        "search THEIR attached documents (knowledge base: rules, contract, report, spreadsheet)",
+        {"query": Arg("str", True, fr="ce qu'il faut trouver, avec les mots des documents",
+                      en="what to find, in the documents' words"),
+         "base": Arg("str", fr="nom d'une base, vide pour toutes", en="one base's name, empty for all", soft=True)},
+        (("combien de jours de télétravail sont autorisés ?", {"query": "télétravail jours par semaine"}),
+         ("what is the notice period in the handbook?", {"query": "notice period"})),
+        available=False,
+    ),
+)  # fmt: skip
+
 # ---- a table compiled from public sources (birds/harness/compile_table.py, owner report 04/12/2026): « fais pour
 # tous les episodes » after a sourced answer on a TV show's audiences. The team searches per row (episode, date, item),
 # reads the pages and keeps each row with its quote and source; a cell not found says so. The subject is the

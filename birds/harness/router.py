@@ -463,6 +463,10 @@ def veto_reason(call: Call, text: str, *, attached: bool = False, lang: str = "f
 
     if call.tool in recall_intents.NAMES:
         return recall_intents.veto_reason(call.tool, t)
+    if call.tool == "search_knowledge":  # a greeting, « traduis ta réponse », a pasted text (knowledge_intents.py)
+        from birds.harness import knowledge_intents
+
+        return knowledge_intents.veto_reason(t)
     if call.tool == "file_job":
         return intents.file_job_veto(t)  # a how-to, the chat's own text, a task on the content alone
     if call.tool == "get_weather":
@@ -1507,6 +1511,8 @@ def available_names(cfg, agent=None) -> set[str]:
         names.add("data_analysis")
     if agent is not None and getattr(agent, "_recall", None) is not None:
         names |= set(catalog.RECALL_MODULES)  # the person's own recall, bound for this turn (recall_intents.py)
+    if agent is not None and getattr(agent, "_knowledge", None) is not None:
+        names |= set(catalog.KNOWLEDGE_MODULES)  # the person's knowledge bases, bound for this turn
     if agent is not None and getattr(agent, "_job_names", None) and "file_job" in allowed:
         names.add("file_job")  # Bird Runner is configured and the conversation holds a file (Agent._allowed)
     if agent is not None and "run_command" in allowed:

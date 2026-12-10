@@ -378,6 +378,8 @@ class ChatRequest:
     studio: dict | None = None
     # the person's own recall (birds/web/workspace/recall.Recaller), bound by the server for this turn; None: off
     recall: object = None
+    # the turn's knowledge bases (birds/harness/tools/knowledge.Library, from birds/web/knowledge_api); None: none
+    knowledge: object = None
     # one proposal the page's habit counters made possible (personal.CANDIDATES): the next-steps call may keep it
     pref_candidate: str = ""
     # the Bird API (birds/web/api_v1.py): {"task": "run"|"extract"|"ask"|"summarize"|"ocr", "config": {allowed
@@ -1044,6 +1046,12 @@ class DemoBackend:
         # a FEC (« Mes comptes en 2 minutes », birds/harness/analysis/ledger_hooks.py): the engine's card and text
         if request.attachments and getattr(run.data_prep(), "ledger", False):
             return run.scenario_ledger(run.data_prep())
+        # « Bases de connaissances »: the real search on the bases the page sent, an answer of the documents' own
+        # sentences, cited (birds/web/knowledge_demo.py)
+        from birds.web import knowledge_demo
+
+        if knowledge_demo.match(request, own_words(last)):
+            return knowledge_demo.run(run, own_words(last))
         # a chip of the demo spreadsheet (open in the canvas too): its next version, before the canvas edits that
         # only script decks and documents
         sheet = None if request.attachments else sheet_state(request.messages[:-1])
@@ -4035,6 +4043,7 @@ class HarnessBackend:
                 extras=studio.extras if studio is not None else None,
             )
             agent._recall = request.recall  # the person's own recall tools (birds/harness/tools/recall.py), or None
+            agent._knowledge = request.knowledge  # the turn's knowledge bases (birds/harness/tools/knowledge.py)
             if studio is not None and request.resume is not None:
                 ctx.emit(studio.event())  # the byline stays the agent's after a confirmation
             carry = {"seconds": 0.0, "energy_wh": None}
@@ -4368,6 +4377,8 @@ class HarnessBackend:
                 m = re.search(r"URL: (\S+)\nTitle: ([^\n]+)", s.result or "")
                 if m:
                     titles.setdefault(m.group(1), m.group(2).strip())
+                for p in (getattr(s, "info", None) or {}).get("passages") or [] if s.tool == "search_knowledge" else []:
+                    titles.setdefault(str(p.get("url")), str(p.get("title") or ""))  # « Règlement.pdf · p. 4 »
             draft = run.drafts[-1] if run.drafts else None
             # the draft shown before stays the open element through a turn that made none (an answer in words, a
             # question back, a tool's answer such as « quelle heure est-il à Tokyo ? »): the next turn still knows

@@ -42,6 +42,7 @@ export { feedLive } from "./terminal.js"; // a running program's output, written
 import { TOOLDOWN_RENDER, unavailableText } from "./tooldown.js"; // a data source down: the calm card
 import { ASK_USER_RENDER, askUserText } from "./ask-user.js"; // Bird's clarifying question (clarify.py)
 import { RECALL_RENDER, recallText } from "./recall.js"; // the person's own past exchanges and notes (personal recall)
+import { KNOWLEDGE_RENDER, knowledgeText } from "./knowledge-card.js"; // the passages of the person's documents
 import { unknownTypes } from "./update-data.js"; // a card this page is too old to draw (a deployment since)
 
 const OSM_COPYRIGHT = "https://www.openstreetmap.org/copyright";
@@ -2702,6 +2703,7 @@ const RENDER = {
   ...TOOLDOWN_RENDER, // a data source down (tooldown.js)
   ...ASK_USER_RENDER, // Bird's clarifying question (ask-user.js)
   ...RECALL_RENDER, // the personal recall: past exchanges, deliverables, notes (recall.js)
+  ...KNOWLEDGE_RENDER, // « Bases de connaissances »: the passages kept (knowledge-card.js)
 };
 useBriefIcons(wxIcon); // the morning brief draws the weather card's own glyphs
 useMapFrame(mapFrame); // open data: the commune card's map is the same frame as the others
@@ -2843,6 +2845,8 @@ export function widgetsText(turn, markdown = false) {
       out.push(routeText(w, markdown)); // road routes (route.js)
     } else if (w.type === "recall" || w.type === "memory_notes") {
       out.push(recallText(w)); // the personal recall (recall.js)
+    } else if (w.type === "knowledge") {
+      out.push(knowledgeText(w)); // the passages of the person's documents (knowledge-card.js)
     } else if (w.type === "ask_user") {
       out.push(askUserText(w)); // Bird's clarifying question (ask-user.js)
     } else out.push(opendataText(w, markdown)); // open data ("" for other types)
