@@ -35,6 +35,12 @@ def test_a_tool_result_is_text_with_pictures_and_only_data_urls():
     assert images_of(r) == [RED, GREEN]  # never an address the server would fetch, never SVG or HTML
     assert images_of("plain") == [] and not is_data_image(None) and is_data_image(RED)
     assert type(str(r)) is str and images_of(str(r)) == []
+    # the bytes must be the picture the URL names: an SVG or a text labelled « image/png » is refused, and so is
+    # broken base64 or a picture over the decoded size ceiling
+    svg = base64.b64encode(b"<svg xmlns='http://www.w3.org/2000/svg'><script>x</script></svg>").decode()
+    assert not is_data_image("data:image/png;base64," + svg)
+    assert not is_data_image(RED.replace("data:image/png", "data:image/jpeg"))
+    assert not is_data_image(RED[:-3] + "!!!") and not is_data_image(RED, max_bytes=10)
 
 
 def test_tool_pictures_become_image_parts_of_the_tool_message():

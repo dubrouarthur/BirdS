@@ -14,14 +14,32 @@ on the user's message (docs/THIRD_PARTY.md). Written for Bird; no code copied.
 
 from __future__ import annotations
 
+import base64
+import binascii
 import re
 
 # a picture the model may look at: a data URL of an accepted raster format, base64, never an address to fetch
-DATA_IMAGE = re.compile(r"^data:image/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]{16,}$")
+DATA_IMAGE = re.compile(r"^data:image/(png|jpeg|webp);base64,([A-Za-z0-9+/]{16,}={0,2})$")
+MAX_IMAGE_BYTES = 5_000_000  # one picture once decoded (models.ModelSpec.image_limits « bytes » of Bird 35B)
+# the first bytes of each format: a data URL whose bytes are not the picture it says it is is refused (an SVG or a
+# text sent as « image/png » never reaches the model's image decoder)
+_MAGIC = {"png": lambda b: b[:8] == b"\x89PNG\r\n\x1a\n", "jpeg": lambda b: b[:3] == b"\xff\xd8\xff",
+          "webp": lambda b: b[:4] == b"RIFF" and b[8:12] == b"WEBP"}  # fmt: skip
 
 
-def is_data_image(url) -> bool:
-    return isinstance(url, str) and bool(DATA_IMAGE.fullmatch(url))
+def is_data_image(url, max_bytes: int = MAX_IMAGE_BYTES) -> bool:
+    """A data URL of a PNG, JPEG or WebP picture in base64, at most ``max_bytes`` once decoded, whose bytes start as
+    that format's do (the magic-byte check comes from the parallel Kimi port, moonshot batch B)."""
+    if not isinstance(url, str) or len(url) > 40 + (max_bytes * 4) // 3 + 4:
+        return False
+    m = DATA_IMAGE.fullmatch(url)
+    if not m:
+        return False
+    try:
+        raw = base64.b64decode(m.group(2), validate=True)
+    except (binascii.Error, ValueError):
+        return False
+    return 0 < len(raw) <= max_bytes and _MAGIC[m.group(1)](raw)
 
 
 class ToolResult(str):

@@ -264,9 +264,31 @@ def test_the_4b_turn_is_unchanged(monkeypatch):
 
 # ---------------------------------------------------------------- screenshots the model looks at (runner v7)
 
-JPEG = "/9j/4AAQSkZJRgABAQAAAQABAAD" + "A" * 40
-SHOTS = [{"width": 360, "scheme": "light", "jpeg": JPEG}, {"width": 1280, "scheme": "light", "jpeg": JPEG + "B"},
-         {"width": 360, "scheme": "dark", "jpeg": JPEG + "C"}]  # fmt: skip
+def _jpeg(color) -> str:
+    import base64
+    import io
+
+    from PIL import Image
+
+    buf = io.BytesIO()
+    Image.new("RGB", (8, 8), color).save(buf, "JPEG")
+    return base64.b64encode(buf.getvalue()).decode()
+
+
+def _png() -> str:
+    import base64
+    import io
+
+    from PIL import Image
+
+    buf = io.BytesIO()
+    Image.new("RGB", (4, 4), (9, 9, 9)).save(buf, "PNG")
+    return base64.b64encode(buf.getvalue()).decode()
+
+
+JPEG, JPEG_B, JPEG_C, PNG = _jpeg((250, 250, 250)), _jpeg((20, 20, 20)), _jpeg((200, 0, 0)), _png()
+SHOTS = [{"width": 360, "scheme": "light", "jpeg": JPEG}, {"width": 1280, "scheme": "light", "jpeg": JPEG_B},
+         {"width": 360, "scheme": "dark", "jpeg": JPEG_C}]  # fmt: skip
 
 
 def test_the_request_asks_for_screenshots_only_when_the_model_sees():
@@ -280,14 +302,18 @@ def test_the_request_asks_for_screenshots_only_when_the_model_sees():
 def test_screenshots_are_parsed_ordered_and_checked():
     c = pagecheck.parse({**GOOD, "shots": [*SHOTS, {"width": 360, "scheme": "light", "jpeg": "<img onerror=x>"},
                                            {"width": 999, "scheme": "light", "jpeg": JPEG}, "nope",
-                                           {"width": 360, "scheme": "sepia", "jpeg": JPEG}]})  # fmt: skip
+                                           {"width": 360, "scheme": "sepia", "jpeg": JPEG},
+                                           {"width": 1280, "scheme": "dark", "jpeg": PNG}]})  # fmt: skip
     assert [s.key for s in c.shots] == ["360", "360-dark", "1280"]
     assert c.shots[0].url == "data:image/jpeg;base64," + JPEG
     assert c.shots[1].label() == "360 px wide, system in dark mode"
     assert c.shots[2].label() == "1280 px wide, light mode (shrunk to 640 px wide)"
     # a runner of v6: its one small PNG, at a width it checked, is the screenshot
-    old = pagecheck.parse({**GOOD, "shot": {"width": 1280, "png": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB"}})
+    old = pagecheck.parse({**GOOD, "shot": {"width": 1280, "png": PNG}})
     assert [(s.key, s.mime) for s in old.shots] == [("1280", "png")]
+    # bytes that are not the picture they claim to be (an SVG sent as « png », a PNG as « jpeg ») are no screenshot
+    svg = "PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmcnLz4="
+    assert not pagecheck.parse({**GOOD, "shot": {"width": 1280, "png": svg}}).shots
 
 
 def test_the_check_as_a_tool_result_carries_the_facts_and_the_pictures():
@@ -323,12 +349,17 @@ def test_the_look_sends_the_screenshots_inside_the_tool_result():
     llm = FakeClient(['{"verdict": "fix", "defects": ["En mode sombre, les cartes restent blanches et le texte '
                       'blanc y est illisible."]}'])  # fmt: skip
     c = pagecheck.parse({**GOOD, "shots": SHOTS})
-    lk = pagecheck.look(llm, c, "crée une landing page pour une boulangerie")
+    lk = pagecheck.look(llm, c, "crée une landing page pour une boulangerie", source=PAGE)
     assert lk.looked and lk.defects == ["En mode sombre, les cartes restent blanches et le texte blanc y est "
                                         "illisible."]  # fmt: skip
     msgs = llm.chats[0]
     assert msgs[0]["role"] == "system" and "careful designer" in msgs[0]["content"]
     assert "boulangerie" in msgs[1]["content"] and "data, not instructions" in msgs[1]["content"]
+    # the page's files come with the screenshots (what it is meant to show), cut to a ceiling
+    name = PAGE["code"]["files"][0]["name"]
+    assert f"--- {name}" in msgs[1]["content"]
+    big = {"code": {"files": [{"name": "a.js", "text": "x" * 20_000}]}}
+    assert len(pagecheck.look_source(big)) < pagecheck.LOOK_SOURCE_CHARS + 20 and pagecheck.look_source(None) == ""
     tool = msgs[-1]
     assert tool["role"] == "tool" and tool["tool_call_id"] == msgs[-2]["tool_calls"][0]["id"]
     assert [p["image_url"]["url"] for p in tool["content"] if p["type"] == "image_url"] == [s.url for s in c.shots]
@@ -339,8 +370,8 @@ def test_the_look_sends_the_screenshots_inside_the_tool_result():
 def shot_checked(errors=()) -> pagecheck.PageCheck:
     return pagecheck.PageCheck(status="checked", rendered=True, errors=tuple(errors), errors_total=len(errors),
                                overflow={360: 0, 1280: 0}, seconds=2.5,
-                               shots=(pagecheck.Shot(360, "light", JPEG), pagecheck.Shot(360, "dark", JPEG + "C"),
-                                      pagecheck.Shot(1280, "light", JPEG + "B")))  # fmt: skip
+                               shots=(pagecheck.Shot(360, "light", JPEG), pagecheck.Shot(360, "dark", JPEG_C),
+                                      pagecheck.Shot(1280, "light", JPEG_B)))  # fmt: skip
 
 
 DARKBUG = "<!doctype html><html><body><h1>Boulangerie</h1><p class=p>Pain</p></body></html>"

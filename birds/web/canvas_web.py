@@ -1911,7 +1911,7 @@ def verify_page(agent, p: turn.Plan, run, doc: dict, ctx, request, *, user_sent:
     looked: list[str] = []
     seen_rounds = 0  # fix rounds that carried defects the model saw in the screenshots
 
-    def see(c) -> list[str]:
+    def see(c, d: dict) -> list[str]:
         """The model looks at the screenshots of ``c`` (when it sees, and a fix round could follow): its defects."""
         if not (sees and c.checked and c.shots) or _seconds_left(ctx) < PAGE_FIX_MIN_SECONDS + PAGE_LOOK_SECONDS:
             return []
@@ -1919,8 +1919,8 @@ def verify_page(agent, p: turn.Plan, run, doc: dict, ctx, request, *, user_sent:
         if hooks is not None and hooks.on_step_start:
             hooks.on_step_start(index, "look_page", {"shots": [x.key for x in c.shots]})
         t0 = time.monotonic()
-        lk = pagecheck.look(agent.llm, c, words, deadline=time.monotonic() + min(pagecheck.LOOK_S,
-                                                                                  _seconds_left(ctx) - PAGE_FIX_MIN_SECONDS))  # fmt: skip
+        lk = pagecheck.look(agent.llm, c, words, source=d, deadline=time.monotonic() + min(
+            pagecheck.LOOK_S, _seconds_left(ctx) - PAGE_FIX_MIN_SECONDS))  # fmt: skip
         for k in (x.key for x in c.shots):
             if lk.looked and k not in looked:
                 looked.append(k)
@@ -1948,7 +1948,7 @@ def verify_page(agent, p: turn.Plan, run, doc: dict, ctx, request, *, user_sent:
         return c
 
     first = check = one(doc, 0)
-    defects = see(check)
+    defects = see(check, doc)
     rounds = 0
     while check.checked and (check.problems() or defects) and rounds < PAGE_FIX_ROUNDS:
         if _seconds_left(ctx) < PAGE_FIX_MIN_SECONDS:
@@ -1979,7 +1979,7 @@ def verify_page(agent, p: turn.Plan, run, doc: dict, ctx, request, *, user_sent:
         repairs.append(f"page fix round {rounds}: kept ({len(check.problems(99))} -> {len(c2.problems(99))} problems"
                        + (f", {len(defects)} visual defect(s) addressed)" if defects else ")"))
         doc, check = doc2, c2
-        defects = see(check) if rounds < PAGE_FIX_ROUNDS else []  # looked again only when a round could follow
+        defects = see(check, doc) if rounds < PAGE_FIX_ROUNDS else []  # looked again only when a round could follow
     fixed = max(0, len(first.problems(99)) - len(check.problems(99))) if first.checked and check.checked else 0
     _LOG.info(json.dumps({"event": "pagecheck", "status": check.status, "reason": check.reason, "ok": check.ok,
                           "rounds": rounds, "problems_first": len(first.problems(99)),
