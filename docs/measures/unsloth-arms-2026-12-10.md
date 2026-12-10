@@ -60,3 +60,7 @@ qui passent tout (8/12 → 6-7/12) et le design moyen baisse (2,17 → 1,83) ; `
 déborde la fenêtre. **Aucun bras n'est allumé par défaut** : `BIRD_CODE_ARMS` reste vide, le comportement ne change
 pas. Les bras restent disponibles pour une mesure plus large (3 tirages, ou après un changement de modèle) ; `lean`
 mérite d'être remesuré quand le bruit le permet, son gain de 637 jetons de prompt étant réel.
+
+Mesure faite avant la fusion du brief libre de `main` (`_FREE_DESIGN`, `_FRAME_FACTS`, modèle proposé). Depuis la
+fusion, le brief `lean` garde la barre de design et les faits de l'aperçu (il ne retire plus que la consigne longue
+et le bloc [Référence]) : une remesure de `lean` part de ce brief-là, et la base aussi.
