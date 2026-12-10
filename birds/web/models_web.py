@@ -25,11 +25,13 @@ DEFAULT = models.DEFAULT
 
 class Hosted:
     def __init__(self, default_backend, extra: dict | None = None, *, local: bool = False,
-                 preferred: str | None = None):  # fmt: skip
+                 preferred: str | None = None, served: str | None = None):  # fmt: skip
         """``default_backend``: the deployment's own (Bird S 4B), or None (demo only). ``extra``: {key: backend}
         for the other configured models. ``local``: this process is a Bird local. ``preferred``: evaluations only
         (BIRD_MODEL_EVAL): the model a request that names none is answered by."""
         self.preferred = preferred if preferred in models.REGISTRY and preferred in (extra or {}) else None
+        # the model the deployment's own backend runs (Bird S 4B; Bird 35B in a Bird local installed with it)
+        self.served = served if models.known(served) else models.DEFAULT
         self.default = default_backend
         self.extra = dict(extra or {})
         self.local = local
@@ -41,10 +43,12 @@ class Hosted:
         m = models.REGISTRY.get(key)
         if m is None:
             return "not_configured"
+        if self.local:  # Bird local runs one model, the one installed on this computer
+            if key == self.served:
+                return None if self.default is not None else "not_configured"
+            return "not_installed" if m.local else "online_only"
         if key == models.DEFAULT:
             return None if self.default is not None else "not_configured"
-        if self.local and not m.local:
-            return "online_only"
         if key not in self.extra:
             return "not_configured"
         return "down" if self.status[key].get() == "down" else None
@@ -55,7 +59,9 @@ class Hosted:
         out = []
         for key, m in models.REGISTRY.items():
             why = self.why_not(key)
-            out.append(models.public(m, available=why is None, reason=why, default=key == models.DEFAULT))
+            out.append(models.public(m, available=why is None, reason=why,
+                                     default=key == (self.served if self.local else models.DEFAULT),
+                                     context=getattr(self.backend(key), "served_context", None)))
         return out
 
     # ---- one turn
@@ -87,12 +93,14 @@ class Hosted:
         return current
 
     def backend(self, key: str):
-        return self.extra.get(key) if key != models.DEFAULT else self.default
+        if key == models.DEFAULT or (self.local and key == self.served):
+            return self.default
+        return self.extra.get(key)
 
     def for_turn(self, key: str, emit=None):
         """The backend for one turn (a shallow copy with its own TurnClient for a model other than the default)."""
         base = self.backend(key)
-        if key == models.DEFAULT or base is None:
+        if key == models.DEFAULT or base is None or base is self.default:
             return self.default
         status = self.status.get(key)
 
@@ -106,6 +114,8 @@ class Hosted:
         turn = copy.copy(base)
         fallback = self.default.llm if self.default is not None else None
         turn.llm = models.TurnClient(base.llm, fallback, key, models.DEFAULT, on_switch=switched)
+        if hasattr(turn.tok, "bound"):  # after a fallback, prompts are rendered for the model really reached
+            turn.tok = turn.tok.bound(turn.llm)
         return turn
 
 
@@ -137,6 +147,7 @@ def build_extra(s, harness_config, fetch_client) -> dict:
             continue
         llm = CompletionsClient(epnt.base_url, epnt.model, epnt.api_key, timeout=s.max_seconds)
         llm.model_spec = m  # its thinking kwargs on the chat route, its sampling for the answers (models.sampling_of)
+        llm.route = epnt.route  # raw | chat | auto (models.ModelSpec.route, BIRD_MODEL_35B_ROUTE)
         llm = answer_cache.wrap(llm, s)
         cfg = {**harness_config(s), **m.config()}
         # the Consommation panel: this model's own figures, or none (« estimation à venir »), never the 4B's
@@ -145,10 +156,11 @@ def build_extra(s, harness_config, fetch_client) -> dict:
                    wh_per_1k_out_range=energy.get("wh_per_1k_out_range"),
                    wh_per_1k_in_range=energy.get("wh_per_1k_in_range"),
                    gpu_watts=None, wh_per_1k_tokens=None, calibration_source=None, measure_gpu=False)  # fmt: skip
-        b = HarnessBackend(llm, models.tokenizer_for(TemplateTokenizer(), m), kind="completions", model=epnt.model,
+        b = HarnessBackend(llm, models.tokenizer_for(TemplateTokenizer(), m, own=models.template_of(m)), kind="completions", model=epnt.model,
                            config=cfg, http=fetch_client(s), history_tokens=m.history_tokens,
                            msg_cap_tokens=m.history_msg_tokens, cache_isolation=s.cache_isolation)  # fmt: skip
         b.canvas = s.canvas
         b.model_key = key
+        b.served_context = epnt.context
         out[key] = b
     return out

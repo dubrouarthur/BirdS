@@ -73,12 +73,16 @@ function render() {
         "data-model": r.id,
         "aria-checked": String(r.id === now),
         "aria-disabled": r.disabled ? "true" : null,
-        "aria-describedby": r.disabled ? `md-hint-${r.id} md-why-${r.id}` : `md-hint-${r.id}`,
+        "aria-describedby": [`md-hint-${r.id}`, r.hints.length && `md-caps-${r.id}`, r.disabled && `md-why-${r.id}`]
+          .filter(Boolean).join(" "),
         title: r.disabled ? t("md.unavailable", { name: r.label, why: r.reason }) : r.line,
         onclick: () => choose(r),
       },
       h("span", { class: "rf-opt-text" }, h("span", { class: "rf-opt-name" }, h("b", { text: r.label })),
-        hint, r.disabled && h("span", { class: "md-why", id: `md-why-${r.id}`, text: r.reason })),
+        hint,
+        r.hints.length > 0 && h("span", { class: "md-caps", id: `md-caps-${r.id}` },
+          ...r.hints.map((x) => h("span", { text: x }))),
+        r.disabled && h("span", { class: "md-why", id: `md-why-${r.id}`, text: r.reason })),
       h("span", { class: "rf-opt-check", "aria-hidden": "true" }, icon("check")),
     );
   });

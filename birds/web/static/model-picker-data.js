@@ -24,8 +24,68 @@ export function hostedModels(health) {
       reasonText: m.reason_text ? line(m.reason_text) : null,
       local: m.local !== false,
       isDefault: m.default === true,
+      caps: caps(m.capabilities),
     }));
 }
+
+/** What a model can do, from /api/health (birds/harness/models.py ``capabilities``); null for an older server. */
+function caps(c) {
+  if (!c || typeof c !== "object") return null;
+  const n = Number(c.context_tokens);
+  return {
+    images: c.images === "native" || c.images === "read" ? c.images : null,
+    thinking: c.thinking !== false,
+    effort: c.effort === true,
+    tools: c.tools !== false,
+    context: Number.isFinite(n) && n > 0 ? n : null,
+  };
+}
+
+/** « 8 k », « 128 k », « 1 M » (tokens of context, the way people read it). */
+export function shortTokens(n) {
+  if (!n) return "";
+  if (n >= 1_000_000) return `${Math.round(n / 104_857.6) / 10} M`.replace(".0 ", " ").replace(".", ",");
+  return `${Math.round(n / 1024)} k`;
+}
+
+const HINTS = {
+  fr: { native: "Voit les images", read: "Lit les images", deep: "Réflexion approfondie", think: "Réflexion",
+        tools: "Outils", ctx: "Contexte {n}" },
+  en: { native: "Sees images", read: "Reads images", deep: "Deep reasoning", think: "Reasoning",
+        tools: "Tools", ctx: "{n} context" },
+};
+
+/** The short capability hints of a selector row (« Voit les images · Réflexion approfondie · Outils · Contexte 1 M »),
+ *  [] for an older server that does not say. */
+export function capabilityHints(model, lang = "fr") {
+  const c = model?.caps;
+  if (!c) return [];
+  const w = HINTS[lang === "en" ? "en" : "fr"];
+  const out = [];
+  if (c.images) out.push(w[c.images]);
+  if (c.thinking) out.push(c.effort ? w.deep : w.think);
+  if (c.tools) out.push(w.tools);
+  if (c.context) out.push(w.ctx.replace("{n}", lang === "en" ? shortTokens(c.context).replace(" ", "").replace(",", ".") : shortTokens(c.context)));
+  return out;
+}
+
+/** The capabilities of the model the next message goes with (null: unknown, an older server: nothing is refused). */
+export function capsOf(chosen, health, mode) {
+  const id = effectiveModel(chosen, health, mode);
+  return hostedModels(health).find((m) => m.id === id)?.caps || null;
+}
+
+/** Images can be attached for this model: unknown capabilities (an older server, the demo) keep today's behaviour. */
+export const acceptsImages = (chosen, health, mode) => {
+  const c = capsOf(chosen, health, mode);
+  return !c || c.images !== null;
+};
+
+/** The Mode Réflexion pill is offered for this model (hidden for a model that cannot reason). */
+export const offersThinking = (chosen, health, mode) => {
+  const c = capsOf(chosen, health, mode);
+  return !c || c.thinking;
+};
 
 /** The selector is shown with the hosted model or Bird local, and only when there is more than one model. */
 export const pickerShown = (health, mode) =>
@@ -46,6 +106,7 @@ export function pickerRows(health, mode, lang = "fr") {
       disabled: !available,
       reason: why ? why[lg] : "",
       reasonCode: offLocal ? "online_only" : available ? null : m.reason || "not_configured",
+      hints: capabilityHints(m, lg),
     };
   });
 }

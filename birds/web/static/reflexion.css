@@ -490,6 +490,29 @@
 .md-opt.rf-off .rf-opt-hint {
   opacity: 0.7;
 }
+/* what each model can do, one quiet line (« Voit les images · Réflexion approfondie · Outils · Contexte 1 M ») */
+.md-caps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 0;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.72rem;
+  line-height: 1.45;
+  color: var(--ink-2);
+}
+.md-caps > span {
+  white-space: nowrap;
+}
+.md-caps > span:not(:last-child)::after {
+  content: "·";
+  padding-inline: 6px;
+  color: var(--muted);
+}
+.md-opt.rf-off .md-caps {
+  opacity: 0.7;
+}
 .md-pill-short {
   display: none;
 }

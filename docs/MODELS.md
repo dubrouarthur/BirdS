@@ -6,8 +6,9 @@ Bird propose deux modèles, au choix dans le sélecteur du chat :
 |---|---|---|
 | Ligne du sélecteur | « Rapide et léger, disponible aussi en local » | « Notre modèle le plus puissant, pour les tâches de bureau exigeantes » |
 | Identifiant (`model` de `/api/chat`) | `bird-s-4b` | `bird-35b` |
-| Bird local | oui | non (« En ligne uniquement ») |
-| Mode sécurisé | oui (c'est le modèle de Bird local) | non |
+| Capacités (sélecteur) | « Lit les images · Réflexion · Outils · Contexte 8 k » | « Voit les images · Réflexion approfondie · Outils · Contexte 1 M » |
+| Bird local | oui | oui, sur les machines de 48 Go de mémoire ou plus (§ 5) |
+| Mode sécurisé | oui (c'est le modèle de Bird local) | oui, quand Bird local sert Bird 35B |
 
 Code : `birds/harness/models.py` (le registre : **une** entrée par modèle, toutes les différences y sont des
 données), `birds/web/models_web.py` (côté serveur du sélecteur), `birds/web/static/model-picker*.js` (le sélecteur) ·
@@ -26,6 +27,8 @@ Trois variables d'environnement, comme pour Bird S 4B (`BIRD_BASE_URL`, `BIRD_MO
 | `BIRD_MODEL_35B_BASE_URL` | Adresse du serveur compatible OpenAI, terminée par `/v1`. Sans elle, le 35B reste « Bientôt disponible ». |
 | `BIRD_MODEL_35B` | Nom servi (`--served-model-name`) ; par défaut `bird-35b`. |
 | `BIRD_MODEL_35B_API_KEY` | Clé du serveur. **Environnement uniquement**, jamais dans un fichier ; n'apparaît ni dans `repr(Settings)`, ni dans `/api/health`. |
+| `BIRD_MODEL_35B_ROUTE` | `auto` (défaut) : `/v1/completions` avec le prompt rendu par Bird, `/v1/chat/completions` (outils natifs, images en `image_url`) quand le tour porte des images ; `chat` : toujours la route chat ; `raw` : jamais. Un refus de la route chat (400/404/405) repasse en `raw` et s'en souvient. |
+| `BIRD_MODEL_35B_CONTEXT` | Le contexte que le serveur sert vraiment (`--max-model-len`, `-c`), en jetons ; le budget du tour et la ligne « Contexte » du sélecteur en tiennent compte. Sans elle : 1 048 576. |
 | `BIRD_MODEL_EVAL` | **Évaluations seulement** : `bird-35b` fait répondre le 35B (avec tout son profil) aux requêtes qui ne nomment aucun modèle, pour lancer les évaluations existantes sans les modifier (§ 6). À ne jamais poser en production. |
 
 L'adresse est déclarée au garde d'egress comme les autres endpoints de modèle (`outbound.register(..., "model")`) ;
@@ -35,9 +38,34 @@ le navigateur ne la voit jamais (CSP stricte inchangée).
 60 s (`models.Status`) ; `/api/health` n'attend jamais plus de 1,5 s. Raisons affichées : « Bientôt disponible »
 (pas configuré), « Momentanément indisponible » (endpoint en panne), « En ligne uniquement » (Bird local).
 
-**Gabarit de conversation.** Le gabarit ChatML vendu dans `birds/harness/template.py` est celui du 4B ; il accepte
-`enable_thinking` et ignore `reasoning_effort` et `preserve_thinking`. Avant de servir le 35B, vendre son gabarit (même
-vocabulaire BPE, même ChatML) et le brancher dans `models.tokenizer_for` ; les arguments sont déjà envoyés.
+**Gabarit de conversation.** Chaque modèle est rendu avec **son** gabarit : celui du 4B dans
+`birds/harness/template.py`, celui du 35B vendu tel quel dans `birds/harness/chat_template_35b.jinja` (celui de son
+entraînement ; somme SHA-256 vérifiée par `tests/test_bird35b.py`). Le 35B y reçoit une ligne d'effort
+(« Reasoning effort is set to high. »), ses outils dans un tour système à part, les résultats d'outils en tour `tool`,
+et un prompt de génération qui finit par `<think>` (réflexion) ou `<think></think>` (sans). `models.ModelTemplate`
+choisit le gabarit à chaque tour : après un repli sur Bird S 4B, c'est le gabarit du 4B, sans identité ni images.
+Le format des appels d'outils (`<tool_call><function=…><parameter=…>`) est le même pour les deux : un seul parseur.
+
+**Route chat (outils natifs).** Sur `/v1/chat/completions` (vLLM, serveur llama.cpp, TGI), Bird envoie `messages`,
+`tools` (`tool_choice: auto`) et `chat_template_kwargs`, et `birds/harness/chatroute.py` reconvertit le flux
+(`reasoning_content` / `reasoning`, `content`, `tool_calls` par index, ou un message entier) dans le texte que le
+parseur lit déjà : même boucle d'agent, même streaming. Une réflexion coupée par `length` reste ouverte ; un contenu
+sans séparation de la réflexion est retenu jusqu'à `</think>`. Transcriptions enregistrées : `tests/data/chat_route/`.
+
+**Identité.** Le prompt système du 35B porte toujours son identité (« Ton modèle est Bird 35B : 35 milliards de
+paramètres, conçu en France par Bird Models… », FR ou EN selon le prompt, une seule fois) ; cas d'évaluation :
+`tests/data/identity_35b_eval.jsonl` (`scripts/model_bench.py --suites identity`).
+
+**Vision.** Le 35B lit les images : photos, captures, pages de PDF scannés et graphiques joints partent au modèle en
+parties `image_url` (data URL seulement, jamais une adresse distante), en plus de la transcription que le 4B reçoit
+déjà. `birds/harness/vision.py` les borne : 8 images par tour, 1 568 px de côté, 5 Mo chacune (réencodées en JPEG
+au besoin, 50 Mpx au plus à l'ouverture). Le 4B ne reçoit jamais d'image. Les widgets viennent toujours des résultats
+d'outils. Cas d'évaluation : `evals/vision/cases.jsonl` (facture, graphique, tableau, scan).
+
+**Capacités dans `/api/health`.** Chaque entrée de `models[]` porte `capabilities` : `images` (`native` / `read` /
+`null`), `thinking`, `effort`, `tools`, `context_tokens` (le plus petit de ce qui est servi et du modèle),
+`max_output_tokens`, `local_memory_gb`. Le sélecteur en tire ses indices ; le bouton Réflexion n'apparaît que pour un
+modèle qui réfléchit, et une image jointe à un modèle qui ne lit pas les images est refusée avec une phrase claire.
 
 ## 2. Ce qui change d'un modèle à l'autre (le registre)
 
@@ -45,7 +73,10 @@ Chaque champ de `ModelSpec` :
 
 | Champ | Bird S 4B | Bird 35B |
 |---|---|---|
-| `context_tokens` | 8 192 (ce que servent les déploiements ; un refus du moteur corrige encore la valeur) | 1 000 000 |
+| `context_tokens` | 8 192 (ce que servent les déploiements ; un refus du moteur corrige encore la valeur) | 1 048 576 (`max_position_embeddings` de sa configuration ; `BIRD_MODEL_35B_CONTEXT` pour ce qui est servi) |
+| Paramètres / actifs par jeton | 4 milliards | 35 milliards, environ 3 milliards actifs (mélange d'experts) |
+| Gabarit / route | ChatML de `template.py` / `raw` | `chat_template_35b.jinja` / `auto` |
+| Vision | lecture par transcription | images envoyées au modèle (8, 1 568 px, 5 Mo) |
 | `max_tokens` (par génération) | 1 536 | 8 192 |
 | `history_tokens` / `history_msg_tokens` | 6 000 / 3 168 | 48 000 / 16 000 |
 | Réflexion coupée | `{"enable_thinking": false}` | `{"enable_thinking": false, "reasoning_effort": "off"}` |
@@ -117,8 +148,12 @@ boucle de génération (`find_loop`, `find_soft_loop`).
 
 ## 5. Bird local et mode sécurisé
 
-Bird local fait tourner Bird S 4B sur l'ordinateur de la personne : Bird 35B y est listé, grisé « En ligne
-uniquement », et son endpoint n'est jamais contacté (`Hosted.why_not` teste le mode local avant la disponibilité).
+Bird local fait tourner sur l'ordinateur de la personne le modèle qu'elle a installé : Bird S 4B par défaut, ou
+Bird 35B avec `BIRD_SERVED_MODEL=bird-35b` (`install.sh` : version GGUF en morceaux et sa vision
+`mmproj-bird-35b-v3-f16.gguf`, llama.cpp ; 48 Go de mémoire ou plus en Q4_K_M, 72 Go en Q8_0 ; `docs/LOCAL.md`).
+`Settings.served_model` dit au serveur quel profil sert son propre backend (gabarit, réflexion, images, budgets).
+L'autre modèle est listé grisé : Bird 35B « À installer : 48 Go de mémoire ou plus » sur une installation 4B ; aucun
+endpoint en ligne n'est jamais contacté (`Hosted.why_not` teste le mode local avant la disponibilité).
 Le mode sécurisé (`docs/SECURE_MODE.md`) fonctionne dans Bird local : il n'est pas modifié.
 
 ## 6. Mesurer avant de garder
@@ -127,6 +162,12 @@ Chaque interrupteur du profil `LOOSE` se mesure avant / après sur les jeux fixe
 `docs/measures/`. Une fois le 35B servi :
 
 ```sh
+# 4B contre 35B sur les mêmes jeux fixes (banc, identité, vision), n'importe quel endpoint compatible OpenAI :
+# --dry-run rend les prompts sans rien appeler ; --compare met deux résultats côte à côte
+.venv/bin/python -I scripts/model_bench.py --profile bird-35b --base-url "$BIRD_MODEL_35B_BASE_URL" --bench bench.jsonl --out out/bench_35b.json
+.venv/bin/python -I scripts/model_bench.py --profile bird-s-4b --base-url "$BIRD_BASE_URL" --bench bench.jsonl --out out/bench_4b.json
+.venv/bin/python -I scripts/model_bench.py --compare out/bench_4b.json out/bench_35b.json
+
 # le banc des déclenchements (hors ligne, ne doit jamais régresser ; les deux modèles partagent les parseurs)
 .venv/bin/python -I scripts/trigger_bench.py
 

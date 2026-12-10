@@ -341,3 +341,77 @@ def test_a_download_cut_by_a_full_disk_says_so_not_the_network(tmp_path):
     fake(b, "df", 'echo "Filesystem 1K Used Avail"; echo "/dev/x 1 1 99999999 1% /"')
     out = run(tmp_path, 'VENV="' + str(tmp_path / "venv") + '"; HF_TOKEN=x; get_gguf Bird-S-4B-Q8_0.gguf')
     assert "die: Téléchargement du modèle impossible : vérifiez votre connexion" in out, out
+
+
+# ---- Bird 35B (BIRD_SERVED_MODEL=bird-35b): the same llama.cpp path, its GGUF in parts and its vision
+
+B35 = {"BIRD_SERVED_MODEL": "bird-35b"}
+
+
+def test_bird_35b_takes_its_own_repo_vision_and_alias_and_the_4b_is_unchanged(tmp_path):
+    show = 'echo "$GGUF_REPO|$MMPROJ_FILE|$LLAMA_ALIAS|${GGUF_DIR##*/}"'
+    assert run(tmp_path, show, B35).splitlines()[-1] == (
+        "adubrou/bird-35b-v3-gguf|mmproj-bird-35b-v3-f16.gguf|Bird-35B|bird-35b-v3-gguf"
+    )
+    assert run(tmp_path, show).splitlines()[-1] == (
+        "adubrou/Bird-S-4B-GGUF|mmproj-bird-s-4b-f16.gguf|Bird-S-4B|Bird-S-4B-GGUF"
+    )
+    assert "die: BIRD_SERVED_MODEL=bird-9000 : modèle inconnu" in run(tmp_path, show, {"BIRD_SERVED_MODEL": "bird-9000"})
+
+
+def test_bird_35b_picks_its_file_and_context_from_memory_and_says_honestly_when_it_does_not_fit(tmp_path):
+    for mem, line in [(128, "Q8_0|32768"), (64, "Q4_K_M|32768"), (48, "Q4_K_M|16384")]:
+        mac(tmp_path, "arm64", mem, "Apple M3 Max")
+        assert run(tmp_path, DETECT, B35).splitlines()[-1].split("|")[4:] == line.split("|"), mem
+    fits = 'llama_detect; llama_fits "$(llama_quant)" && echo fits'
+    mac(tmp_path, "arm64", 48, "Apple M3 Max")
+    assert run(tmp_path, fits, B35).endswith("fits")
+    mac(tmp_path, "arm64", 32, "Apple M2 Pro")
+    out = run(tmp_path, fits, B35)
+    assert "die: Bird 35B demande 48 Go de mémoire ou plus ; cette machine en a 32" in out and "fits" not in out
+    assert "relancez sans BIRD_SERVED_MODEL" in out
+    mac(tmp_path, "arm64", 64, "Apple M3 Max")
+    out = run(tmp_path, fits, {**B35, "BIRD_GGUF": "Q8_0"})
+    assert "Q8_0 demande 72 Go de mémoire ; cette machine en a 64" in out and "BIRD_GGUF=Q4_K_M" in out
+    # the 4B never asks for that much
+    mac(tmp_path, "arm64", 8, "Apple M1")
+    assert run(tmp_path, fits).endswith("fits")
+    # the check comes before any download
+    block = SH[SH.index("run_llamacpp() {") :]
+    assert block.index('llama_fits "$quant"') < block.index('get_gguf_parts "$quant"')
+
+
+def test_bird_35b_downloads_every_part_and_its_vision_and_llama_cpp_opens_the_first_part(tmp_path):
+    venv = tmp_path / "venv" / "bin"
+    venv.mkdir(parents=True)
+    calls = tmp_path / "hf-calls"
+    # a fake « hf download »: records its arguments and writes the parts and the vision projector
+    fake(venv, "hf", f'echo "$*" >>"{calls}"; d=""; while [ $# -gt 0 ]; do [ "$1" = --local-dir ] && d="$2"; shift; done; '
+                     'mkdir -p "$d/Q4_K_M"; for i in 1 2 3; do echo x >"$d/Q4_K_M/bird-35b-v3-Q4_K_M-0000$i-of-00003.gguf"; done; '
+                     'echo x >"$d/mmproj-bird-35b-v3-f16.gguf"')  # fmt: skip
+    script = ('VENV="' + str(tmp_path / "venv") + '"; HF_TOKEN=x; need_space() { echo "need=$2"; }; '
+              'get_gguf_parts Q4_K_M; echo "file=$GGUF_FILE"')  # fmt: skip
+    out = run(tmp_path, script, B35)
+    assert "need=40" in out and "36 Go en plusieurs morceaux" in out
+    assert out.splitlines()[-1] == "file=Q4_K_M/bird-35b-v3-Q4_K_M-00001-of-00003.gguf"
+    got = calls.read_text().splitlines()
+    assert got[0].startswith("download adubrou/bird-35b-v3-gguf --include *Q4_K_M* --local-dir ")
+    assert got[1].startswith("download adubrou/bird-35b-v3-gguf mmproj-bird-35b-v3-f16.gguf --local-dir ")
+    # already there: a quick check, and the same first part
+    out = run(tmp_path, script, B35)
+    assert "need=" not in out and out.splitlines()[-1] == "file=Q4_K_M/bird-35b-v3-Q4_K_M-00001-of-00003.gguf"
+    # a single-file layout works too
+    gg = tmp_path / "home" / "models" / "bird-35b-v3-gguf"
+    for p in (gg / "Q4_K_M").iterdir():
+        p.unlink()
+    (gg / "bird-35b-v3-Q8_0.gguf").write_text("x")
+    assert run(tmp_path, "gguf_first Q8_0", B35).splitlines()[-1] == "bird-35b-v3-Q8_0.gguf"
+    # llama.cpp is started on that first part with the 35B's vision projector, and Bird local serves the 35B
+    block = SH[SH.index("# ---- 3 bis.") : SH.index("# ---- 3. le modèle (vLLM)")]
+    assert '-m "$GGUF_DIR/$GGUF_FILE" --mmproj "$GGUF_DIR/$MMPROJ_FILE"' in block
+    assert "export BIRD_SERVED_MODEL" in block
+    assert 'echo "SERVED_MODEL=$(q "${BIRD_SERVED_MODEL:-}")"' in SH
+    assert '[ -z "$SERVED_MODEL" ] || export BIRD_SERVED_MODEL="$SERVED_MODEL"' in SH
+    # with or without an NVIDIA card, the 35B goes through llama.cpp
+    step3 = SH[SH.index("# ---- 3. le modèle (vLLM)") :]
+    assert step3.index("elif is_35b; then") < step3.index('BASE_URL="http://127.0.0.1:$VLLM_PORT/v1"')

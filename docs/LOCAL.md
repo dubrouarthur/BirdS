@@ -115,6 +115,35 @@ avec llama.cpp et la version GGUF du modèle (`adubrou/Bird-S-4B-GGUF`), avec la
   lentement : mesuré sur 4 cœurs Xeon (Q8_0), 5 à 7 jetons par seconde, une réponse avec un outil en 30 s à 1 min 30 ;
   le script le dit avant de démarrer.
 
+**Bird 35B en local, pour les machines qui ont la mémoire.** Bird 35B — 35 milliards de paramètres, conçu en France,
+qui lit les images, réfléchit et appelle ses outils nativement — s'installe par le même chemin llama.cpp :
+
+```sh
+curl -fsSL https://www.askbird.io/install.sh | BIRD_SERVED_MODEL=bird-35b sh
+```
+
+| Fichier (`BIRD_GGUF`) | À télécharger | Mémoire demandée | Disque libre | Choisi |
+|---|---|---|---|---|
+| `Q4_K_M` | 36 Go en plusieurs morceaux + vision 0,9 Go | **48 Go ou plus** | 40 Go | de 48 à 95 Go de mémoire |
+| `Q8_0` | 60 Go en plusieurs morceaux + vision 0,9 Go | **72 Go ou plus** | 64 Go | à partir de 96 Go |
+
+- **La mémoire, dite avant tout téléchargement.** La mémoire vive (sur un Mac, la mémoire unifiée que la puce partage)
+  est lue d'abord ; en dessous du seuil, le script s'arrête avec la phrase exacte (« Bird 35B demande 48 Go de mémoire
+  ou plus ; cette machine en a 32 ») et rappelle que Bird-S-4B, lui, y tourne. `BIRD_GGUF=Q4_K_M` ou `Q8_0` pour
+  choisir ; un `Q8_0` sur 48 à 71 Go est refusé avec le conseil de prendre `Q4_K_M`.
+- **Les morceaux** : depuis `adubrou/bird-35b-v3-gguf`, tous les morceaux du fichier choisi (`hf download --include
+  "*Q4_K_M*"`) et la vision `mmproj-bird-35b-v3-f16.gguf` (racine du dépôt), dans `~/.bird/models/bird-35b-v3-gguf` ;
+  llama.cpp ouvre le premier morceau (`…-00001-of-0000N.gguf`) et lit les autres, `--mmproj` donne la vision.
+  Place disque vérifiée avant, sans compter ce qui est déjà reçu ; un téléchargement interrompu reprend.
+- **Le serveur** : le même `llama-server` local, avec la clé, `--alias Bird-35B`, contexte de 32 768 jetons à partir
+  de 64 Go (16 384 sinon). Bird local reçoit `BIRD_SERVED_MODEL=bird-35b` : il sert le profil Bird 35B (son gabarit,
+  sa réflexion, les images envoyées au modèle) ; `bird start` s'en souvient (`~/.bird/bird.conf`). Avec ou sans carte
+  NVIDIA, Bird 35B passe par llama.cpp (Metal, Vulkan ou le processeur). Windows : `$env:BIRD_SERVED_MODEL = 'bird-35b'`
+  avant `install.ps1`, transmis à WSL.
+- **Dans le chat**, le sélecteur affiche Bird 35B avec ses capacités (« Voit les images · Réflexion approfondie ·
+  Outils · Contexte 1 M ») ; sur une installation Bird-S-4B, Bird 35B est grisé avec ce qu'il demande (« À installer :
+  48 Go de mémoire ou plus »).
+
 Panneau final : « Modèle : Bird-S-4B (Q8_0) · Apple M2 · Metal ».
 
 **Suivi du démarrage.** Environ 25 Go libres sont vérifiés avant tout téléchargement. Le modèle (~8 Go) se télécharge
@@ -402,6 +431,19 @@ no PATH change; macOS quarantine lifted from that folder only; Homebrew as a fal
 through its environment; working settings are kept in `~/.bird/llama.conf`; `stop.sh` stops it too; a llama-server of yours is never stopped. On a processor it
 works but slowly (measured on 4 Xeon cores, Q8_0: 5 to 7 tokens a second, 30 s to 1 min 30 for a turn with a tool),
 and the installer says so first. Final panel: « Model: Bird-S-4B (Q8_0) · Apple M2 · Metal ».
+
+Bird 35B locally, for machines with the memory: `curl -fsSL https://www.askbird.io/install.sh | BIRD_SERVED_MODEL=bird-35b sh`
+installs Bird 35B (35 billion parameters, designed in France; reads images, reasons, calls its tools natively) on the
+same llama.cpp path. `Q4_K_M` (36 GB in parts + 0.9 GB vision) needs **48 GB of memory or more** and 40 GB of free
+disk; `Q8_0` (60 GB) needs **72 GB or more** and 64 GB of disk, chosen from 96 GB (`BIRD_GGUF` to choose). Memory
+(unified memory on a Mac) is read before any download; below the threshold the installer stops with the exact numbers
+and points back to Bird-S-4B. Every part of the chosen file (`hf download --include "*Q4_K_M*"`) and the vision
+projector `mmproj-bird-35b-v3-f16.gguf` come from `adubrou/bird-35b-v3-gguf`; llama.cpp opens the first part
+(`…-00001-of-0000N.gguf`) with `--mmproj`, `--alias Bird-35B`, 32,768 tokens of context from 64 GB. Bird local gets
+`BIRD_SERVED_MODEL=bird-35b` and serves the Bird 35B profile; `bird start` remembers it. With or without an NVIDIA card
+the 35B goes through llama.cpp. Windows: set `$env:BIRD_SERVED_MODEL = 'bird-35b'` before `install.ps1` (passed to
+WSL). In the chat, the picker shows Bird 35B with its capabilities; on a Bird-S-4B install it is greyed with what it
+needs (« To install: 48 GB of memory or more »).
 
 My computer · beta: Settings → « My computer » (only when the chat is linked to Bird local, or on the page it serves)
 lists the folders Bird may read, **read only**, with nothing leaving the computer; « Add a folder » takes a full path
