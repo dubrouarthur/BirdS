@@ -1,0 +1,122 @@
+/* The chat's working comforts (chatux.js): the message queue above the message box, the search sources and speed in
+   « + Outils », the « Reprendre » line of an answer cut by the network. Light and dark from the page's tokens. */
+
+/* ------------------------------------------------------------ the message queue */
+.qu-box {
+  margin: 0 0 8px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-l, 16px);
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+}
+.qu-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  margin: 0 0 6px;
+  padding-inline: 4px;
+  font-size: var(--fs-xs, 12px);
+  color: var(--muted);
+}
+.qu-title {
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.qu-note {
+  flex: 1 1 12em;
+  min-inline-size: 0;
+}
+.qu-box.is-paused .qu-note {
+  color: var(--warn-ink);
+}
+.qu-resume {
+  margin-inline-start: auto;
+  min-block-size: 32px;
+}
+.qu-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  grid-template-columns: minmax(0, 1fr); /* a long message is cut with « … », never widens the list */
+  max-block-size: 30vh;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+.qu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-block-size: 40px;
+  padding: 2px 2px 2px 6px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-2);
+  font-size: var(--fs-s, 14px);
+  color: var(--ink-2);
+}
+.qu-n {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  inline-size: 22px;
+  block-size: 22px;
+  border-radius: 50%;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  font-size: 12px;
+  color: var(--muted);
+}
+.qu-text {
+  flex: 1;
+  min-inline-size: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.qu-acts {
+  flex: none;
+  display: inline-flex;
+  gap: 2px;
+}
+.qu-acts .btn {
+  border-radius: 50%;
+}
+.qu-item.is-editing {
+  display: grid;
+  gap: 6px;
+  padding: 8px;
+  border-radius: var(--radius, 12px);
+}
+.qu-edit-input {
+  inline-size: 100%;
+  min-block-size: 44px;
+  resize: vertical;
+  padding: 8px 10px;
+  border: 1px solid var(--control-line);
+  border-radius: var(--radius-s, 8px);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}
+.qu-edit-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.qu-edit-acts {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+@media (max-width: 480px) {
+  .qu-list {
+    max-block-size: 24vh;
+  }
+  .qu-acts .btn {
+    min-inline-size: 36px;
+    min-block-size: 36px;
+  }
+}

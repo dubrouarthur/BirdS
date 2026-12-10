@@ -1,0 +1,46 @@
+// Strings of the chat's working comforts (chatux.js): the message queue (qu.*). French first, English parity
+// (tests/js/queue.test.mjs checks the keys). Kept apart from i18n.js and merged into its STRINGS at load.
+
+export const CHATUX_STRINGS = {
+  fr: {
+    // the message queue
+    "qu.title": "File d'attente",
+    "qu.running": "Envoyé après la réponse en cours",
+    "qu.running.many": "Envoyés dans l'ordre après la réponse en cours",
+    "qu.paused": "En pause : la réponse précédente n'est pas allée au bout",
+    "qu.resume": "Reprendre l'envoi",
+    "qu.send.now": "Envoyer maintenant",
+    "qu.edit": "Modifier",
+    "qu.edit.label": "Modifier le message en attente",
+    "qu.edit.save": "Enregistrer",
+    "qu.edit.cancel": "Annuler",
+    "qu.remove": "Retirer de la file",
+    "qu.item": "Message en attente {n} sur {total}",
+    "qu.add": "Ajouter à la file d'attente",
+    "qu.added": "Ajouté à la file d'attente ({n} en attente).",
+    "qu.full": "La file d'attente est pleine : {n} messages au plus.",
+    "qu.removed": "Message retiré de la file.",
+    "qu.sending": "Envoi du message en attente.",
+    "qu.list": "Messages en attente",
+  },
+  en: {
+    "qu.title": "Queue",
+    "qu.running": "Sent after the current answer",
+    "qu.running.many": "Sent in order after the current answer",
+    "qu.paused": "Paused: the previous answer did not finish",
+    "qu.resume": "Resume sending",
+    "qu.send.now": "Send now",
+    "qu.edit": "Edit",
+    "qu.edit.label": "Edit the queued message",
+    "qu.edit.save": "Save",
+    "qu.edit.cancel": "Cancel",
+    "qu.remove": "Remove from the queue",
+    "qu.item": "Queued message {n} of {total}",
+    "qu.add": "Add to the queue",
+    "qu.added": "Added to the queue ({n} waiting).",
+    "qu.full": "The queue is full: {n} messages at most.",
+    "qu.removed": "Message removed from the queue.",
+    "qu.sending": "Sending the queued message.",
+    "qu.list": "Queued messages",
+  },
+};

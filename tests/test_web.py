@@ -996,7 +996,10 @@ def test_static_payload_budget():
     # the diagram and QR code cards (10/12/2026: diagram.js 11.8 kB, qr.js 9.8 kB, their sheets, strings FR/EN, two
     # icons; +32.4 kB): measured 4509869, ceiling 4511000
     # merged with make_diagram / make_qr (10/12/2026, +32.4 kB): ceiling 4560000
-    assert total < 4560000, f"static payload is {total} bytes"
+    # the message queue while Bird answers (10/12/2026, docs/measures/chat-ux-2026-12-10.md: chatux.js, chatux-i18n.js,
+    # chatux.css and queue-data.js, loaded after the first screen; the wiring in app.js; +12.2 kB): measured 4571484,
+    # ceiling 4572000
+    assert total < 4572000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
@@ -1052,6 +1055,10 @@ def test_i18n_dictionaries_have_the_same_keys_and_cover_the_code():
     # « Projets » (projects-i18n.js, prj.* keys, merged at load by projects.js; parity in tests/js/projects.test.mjs)
     pj = (STATIC_DIR / "projects-i18n.js").read_text().split("\n  en: {", 1)[0]
     fr |= set(re.findall(r'^\s+"(prj\.[\w.]+)":', pj, re.M))
+    # the chat's working comforts: queue, resume, search sources (chatux-i18n.js, qu.* rs.* ss.* keys, merged when
+    # chatux.js loads after the first screen; parity in tests/js/queue.test.mjs)
+    cu = (STATIC_DIR / "chatux-i18n.js").read_text().split("\n  en: {", 1)[0]
+    fr |= set(re.findall(r'^\s+"((?:qu|rs|ss)\.[\w.]+)":', cu, re.M))
     used = set()
     for name in ["app.js", "turns.js", "views.js", "core.js", "previews.js", "chart.js", "widgets.js", "editor.js",
                  "conversation.js", "answers.js", "personal.js", "studio.js", "studio-pick.js", "waking.js",

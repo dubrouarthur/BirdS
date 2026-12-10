@@ -141,6 +141,7 @@ let RS = null; // research.js
 let FU = null; // followups.js: Bird's next steps (the suggestions event)
 let engineAsk = null;
 let MP = null; // model-picker.js: the hosted models' selector (docs/MODELS.md), loaded after the first screen
+let CU = null; // chatux.js: the message queue, the search sources and speed (loaded after the first screen)
 let engineToldFail = false;
 const engineSetup = []; // hooks and wiring given to the modules once they are here (init)
 
@@ -267,6 +268,71 @@ function syncBusy() {
   state.abort = r ? r.controller : null;
   // the controls that wait for the answer (edit a question) step aside without drawing the turns again
   document.getElementById("conversation")?.classList.toggle("is-busy", state.busy);
+  renderQueue();
+}
+
+// ------------------------------------------------------------------ the message queue (chatux.js, queue-data.js)
+
+/** The messages written while Bird answers, above the message box (nothing until chatux.js is here). */
+function renderQueue() {
+  CU?.renderQueue(state.conv, state.busy, {
+    onChange: () => saveConv(),
+    onSendNow: (id) => sendQueued(id),
+    onResume: () => sendQueued(),
+    onEditEnd: () => {
+      // the answer ended while a queued message was being edited: it goes now, as it would have
+      if (state.conv?.queuePaused === "edit" && !state.busy) sendQueued();
+    },
+  });
+}
+
+/** Put `text` in the queue of the open conversation (an answer is being written). True when it was queued. */
+function enqueueMessage(text) {
+  if (!CU) return false;
+  const conv = state.conv;
+  if (!CU.Q.enqueue(conv, text)) {
+    toast(t("qu.full", { n: CU.Q.MAX_QUEUE }), "info");
+    return true; // the text stays in the box
+  }
+  delete conv.queuePaused;
+  input().value = "";
+  setDraft(conv, "");
+  autosize();
+  saveConv(conv);
+  renderQueue();
+  updateComposer();
+  announce(t("qu.added", { n: CU.Q.queueOf(conv).length }));
+  return true;
+}
+
+/** Send a queued message now (`id`, else the first), the next ones following in order once its answer ends. */
+function sendQueued(id = null) {
+  const conv = state.conv;
+  if (!CU || !conv || state.busy) return;
+  const item = id ? CU.Q.queueOf(conv).find((q) => q.id === id) : CU.Q.peek(conv);
+  if (!item) return;
+  delete conv.queuePaused;
+  const before = conv.turns.length;
+  send(item.text, { queued: true });
+  if (conv.turns.length > before) {
+    CU.Q.remove(conv, item.id); // it left: out of the queue (never before, so a refusal keeps it)
+    saveConv(conv);
+    announce(t("qu.sending"));
+  } else conv.queuePaused = true; // not sent (quota, offline, a file to attach again): the person decides
+  renderQueue();
+}
+
+/** The end of a turn in `conv`: the next queued message goes when the answer ended well, else the queue pauses. */
+function afterTurnQueue(conv, turn) {
+  if (!CU) return;
+  const what = CU.Q.afterTurn(conv, turn.status);
+  if (what === "none" || what === "wait") return;
+  if (what === "send" && state.conv === conv && !state.busy && !CU.editingQueued()) return sendQueued();
+  // a queued message being edited: the queue waits for « Enregistrer » (then goes); Stop, an error, a question asked
+  // back, or the conversation is not on screen: the person decides (« Reprendre l'envoi »)
+  conv.queuePaused = what === "send" && state.conv === conv && CU.editingQueued() ? "edit" : true;
+  saveConv(conv);
+  if (state.conv === conv) renderQueue();
 }
 
 const randomId = () =>
@@ -1800,11 +1866,15 @@ function updateComposer() {
   // a document of the conversation whose content this browser lost: attach it again (or remove it) first, never
   // a question about it answered « je n'ai pas accès à vos fichiers »
   const lostDoc = (state.conv?.attachments || []).find((a) => a.lost);
+  // while Bird answers, a typed message goes to the queue (chatux.js): Send says « Ajouter à la file d'attente »
+  const queues = state.busy && !!CU && !!text.trim();
   const reason = !state.online
     ? "composer.send.offline"
-    : state.busy
+    : state.busy && !queues
       ? "composer.send.busy"
-      : awaiting
+      : queues
+        ? ""
+        : awaiting
         ? "composer.send.pending"
         : busyImages()
           ? "att.reading"
@@ -1817,10 +1887,13 @@ function updateComposer() {
     images +
     (state.conv?.attachments || []).filter((a) => !a.sent && !a.lost).length;
   send.disabled = !!reason;
-  send.hidden = state.busy;
-  const label = nAtt
-    ? t(nAtt === 1 ? "att.send.one" : "att.send.many", { n: nAtt })
-    : t("composer.send");
+  send.hidden = state.busy && !queues;
+  send.classList.toggle("is-queue", queues);
+  const label = queues
+    ? t("qu.add")
+    : nAtt
+      ? t(nAtt === 1 ? "att.send.one" : "att.send.many", { n: nAtt })
+      : t("composer.send");
   send.title = reason ? t(reason, { name: lostDoc?.name || "" }) : label;
   send.setAttribute("aria-label", label);
   // the day's quota used up: Send is held (it still answers a press: the card in the conversation is shown again)
@@ -3741,6 +3814,7 @@ async function runTurn(turn, extra = {}) {
     const sheet = document.querySelector("[data-confirm-deny]");
     if (turn.status === "confirm" && sheet) sheet.focus();
     release();
+    afterTurnQueue(conv, turn); // the messages written meanwhile: the next one goes, or the queue pauses
   }
 }
 
@@ -3793,7 +3867,12 @@ function send(text, opts = {}) {
     return;
   }
   // a turn asked from a workbook's Bird panel (sheet-assist.js): the message box and its images stay as they are
-  const scope = opts.scope && typeof opts.scope === "object" ? opts.scope : null;
+  const panel = opts.scope && typeof opts.scope === "object" ? opts.scope : null;
+  // written while Bird answers: the message waits in the queue above the box (chatux.js), sent once the answer ends
+  if (state.busy && !panel && !opts.queued && String(text ?? "").trim() && enqueueMessage(text)) return;
+  // a queued message (sendQueued) goes like a panel's question: its text only; the box, its files, quotes and images
+  // wait for the next message typed there
+  const scope = panel || (opts.queued ? { kind: "queued" } : null);
   const images = scope ? [] : readyImages();
   let content = String(text ?? "").trim();
   if (!content && images.length) content = t("att.img.default");
@@ -3844,7 +3923,7 @@ function send(text, opts = {}) {
       id: uid("u"),
       content,
       ...(quotes.length ? { quotes } : {}),
-      ...(scope ? { scope } : {}),
+      ...(panel ? { scope: panel } : {}),
       ...(sheetSel ? { sel: sheetSel } : {}),
       attachments: newDocs.map(({ name, size, encoding, content: c }) => ({
         name,
@@ -4761,6 +4840,13 @@ function bind() {
   bindLightbox();
   $("btn-stop").addEventListener("click", stop);
   // the hosted models' selector: hidden until /api/health lists a choice, so it never holds up the first screen
+  import("./chatux.js")
+    .then((m) => {
+      CU = m;
+      renderQueue();
+      updateComposer();
+    })
+    .catch(() => {});
   import("./model-picker.js")
     .then((m) => {
       MP = m;

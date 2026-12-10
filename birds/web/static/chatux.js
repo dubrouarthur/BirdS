@@ -1,0 +1,155 @@
+// The chat's working comforts, DOM part, loaded after the first screen (app.js): the message queue above the message
+// box while Bird answers (queue-data.js), the search sources and speed in « + Outils » (search-scope-data.js). Strings:
+// chatux-i18n.js; styles: chatux.css. Pure logic is tested in tests/js/queue.test.mjs and search-scope.test.mjs, the
+// whole in tests/e2e/chat_ux.spec.js.
+import { announce, h, icon, t } from "./core.js";
+import { STRINGS } from "./i18n.js";
+import { CHATUX_STRINGS } from "./chatux-i18n.js";
+import * as Q from "./queue-data.js";
+
+for (const [lang, strings] of Object.entries(CHATUX_STRINGS)) Object.assign(STRINGS[lang], strings);
+
+/** chatux.css, linked once. */
+export function ensureStyles() {
+  if (typeof document === "undefined") return;
+  if (document.querySelector('link[href$="/chatux.css"]')) return;
+  document.head.append(h("link", { rel: "stylesheet", href: new URL("./chatux.css", import.meta.url).href }));
+}
+ensureStyles();
+
+export { Q };
+
+// ------------------------------------------------------------------ the message queue
+
+let editingId = null; // the queued message being edited in place, if any
+let editDraft = ""; // its text as typed so far (a redraw while editing never loses it)
+
+/** The id of the queued message being edited, or null: the queue waits while one is (app.js). */
+export function editingQueued() {
+  return editingId;
+}
+
+/** The queue's box (made once, right above the message box), or null outside the chat page. */
+function queueBox() {
+  let box = document.getElementById("queue");
+  if (box) return box;
+  const form = document.getElementById("composer");
+  if (!form) return null;
+  // above the message box, outside it: the phone's one-row box keeps its own layout
+  box = h("div", { id: "queue", class: "qu-box", role: "region", "aria-label": t("qu.list"), hidden: true });
+  form.parentNode.insertBefore(box, form);
+  return box;
+}
+
+const btn = (cls, name, label, onclick, extra = {}) =>
+  h(
+    "button",
+    { class: `btn btn-quiet btn-icon btn-small ${cls}`, type: "button", "aria-label": label, title: label, onclick, ...extra },
+    icon(name),
+  );
+
+/**
+ * Draw the queue of `conv`. `busy`: an answer is being written in this conversation. Hooks: `onChange()` after an
+ * edit (save), `onSendNow(id)` (paused queue: send this one now), `onResume()` (send the next ones in order).
+ */
+export function renderQueue(conv, busy, hooks) {
+  const box = queueBox();
+  if (!box) return;
+  const list = Q.queueOf(conv);
+  if (!list.length) {
+    editingId = null;
+    box.hidden = true;
+    box.replaceChildren();
+    return;
+  }
+  const paused = !busy;
+  box.hidden = false;
+  box.setAttribute("aria-label", t("qu.list")); // the interface's language may have changed since
+  box.classList.toggle("is-paused", paused);
+  const focusAfter = (sel) => requestAnimationFrame(() => (box.querySelector(sel) || document.getElementById("composer-input"))?.focus());
+  const item = (q, i) => {
+    if (editingId === q.id) {
+      const area = h("textarea", { class: "qu-edit-input", rows: "2", maxlength: String(Q.MAX_TEXT), "aria-label": t("qu.edit.label") });
+      area.value = editDraft;
+      area.addEventListener("input", () => (editDraft = area.value));
+      const done = () => {
+        editingId = null;
+        renderQueue(conv, busy, hooks);
+        focusAfter(`[data-qu="${q.id}"] [data-act="qu-edit"]`);
+        hooks.onEditEnd?.(); // the queue waited for this edit: it goes on
+      };
+      const save = () => {
+        if (Q.edit(conv, q.id, area.value)) hooks.onChange();
+        done();
+      };
+      const cancel = done;
+      area.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          e.stopPropagation();
+          cancel();
+        } else if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+          e.preventDefault();
+          save();
+        }
+      });
+      requestAnimationFrame(() => {
+        area.focus();
+        area.setSelectionRange(area.value.length, area.value.length);
+      });
+      return h(
+        "li",
+        { class: "qu-item is-editing", "data-qu": q.id },
+        area,
+        h(
+          "div",
+          { class: "qu-edit-acts" },
+          h("button", { class: "btn btn-quiet btn-small", type: "button", text: t("qu.edit.cancel"), onclick: cancel }),
+          h("button", { class: "btn btn-primary btn-small", type: "button", "data-act": "qu-save", text: t("qu.edit.save"), onclick: save }),
+        ),
+      );
+    }
+    return h(
+      "li",
+      { class: "qu-item", "data-qu": q.id, "aria-label": t("qu.item", { n: i + 1, total: list.length }) },
+      h("span", { class: "qu-n num", "aria-hidden": "true", text: String(i + 1) }),
+      h("span", { class: "qu-text", text: q.text, title: q.text }),
+      h(
+        "span",
+        { class: "qu-acts" },
+        paused &&
+          btn("qu-now", "send", t("qu.send.now"), () => hooks.onSendNow(q.id), { "data-act": "qu-now" }),
+        btn("qu-edit", "edit", t("qu.edit"), () => {
+          editingId = q.id;
+          editDraft = q.text;
+          renderQueue(conv, busy, hooks);
+        }, { "data-act": "qu-edit" }),
+        btn("qu-remove", "cross", t("qu.remove"), () => {
+          Q.remove(conv, q.id);
+          hooks.onChange();
+          announce(t("qu.removed"));
+          renderQueue(conv, busy, hooks);
+          const rest = Q.queueOf(conv);
+          focusAfter(rest.length ? `[data-qu="${rest[Math.min(i, rest.length - 1)].id}"] [data-act="qu-remove"]` : "#composer-input");
+        }, { "data-act": "qu-remove" }),
+      ),
+    );
+  };
+  box.replaceChildren(
+    h(
+      "div",
+      { class: "qu-head" },
+      h("span", { class: "qu-title", text: `${t("qu.title")} · ${list.length}` }),
+      h("span", { class: "qu-note", text: paused ? t("qu.paused") : t(list.length > 1 ? "qu.running.many" : "qu.running") }),
+      paused &&
+        h("button", { class: "btn btn-quiet btn-small qu-resume", type: "button", "data-act": "qu-resume", onclick: hooks.onResume },
+          icon("play"), h("span", { class: "btn-label", text: t("qu.resume") })), // prettier-ignore
+    ),
+    h("ol", { class: "qu-list" }, list.map(item)),
+  );
+}
+
+/** Drop a stale in-place edit (another conversation opened). */
+export function resetQueueEdit() {
+  editingId = null;
+}
