@@ -1141,6 +1141,7 @@ def test_static_payload_budget():
     # strings FR/EN +4.4 kB, index.html +3.4 kB, account/personal +2 kB; +62.6 kB): measured 4782952 on its branch (4720352 before)
     # merged with UI/UX batch B (10/12/2026, +64.2 kB with first-screen.css regenerated): measured 5231692, ceiling 5233000
     # merged with « Page lue dans un navigateur » (10/12/2026): measured 5236371, ceiling 5238000
+    # merged batch B follow-up (10/12/2026): measured 5236961, ceiling 5238000
     assert total < 5238000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)

@@ -224,6 +224,17 @@
   border-radius: 50%;
   background: var(--accent);
 }
+/* a phone keeps « Outils » in the « + » menu (UI/UX batch B): the dot goes on « + » */
+#btn-photo.has-scope::before {
+  content: "";
+  position: absolute;
+  inset-block-start: 6px;
+  inset-inline-end: 6px;
+  inline-size: 6px;
+  block-size: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
 @media (max-width: 480px) {
   .ss-label {
     min-inline-size: 100%;

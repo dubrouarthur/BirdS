@@ -117,7 +117,14 @@ l'accueil, la zone de saisie, la barre du haut, la barre latérale et les Régla
   « Annuler ») après « Supprimer » ; Échap ferme d'abord un menu flottant, quel que soit le focus ; le « + » d'un
   téléphone compte toutes les pièces jointes ; Précédent / Suivant vers l'espace du Studio (`#studio/agent/…`)
   gardent leur adresse (le nouvel écouteur `hashchange` laisse ces entrées à `conversation.js`) ; le rail garde
-  « Données » marqué en fin de page.
+  « Données » marqué en fin de page ; la recherche restreinte (« + Outils ») met aussi son point sur le « + » d'un
+  téléphone, où « Outils » vit désormais.
+- Après la fusion de `claude/hopeful-cray-drzc5i` (connaissances, import d'historique, connecteurs, bouton git) :
+  « Connaissances » entre dans le menu de profil, l'import ChatGPT / Claude dans Données, les connecteurs dans
+  Modèle ; `chat_ux` et `connectors_chat` vont à la bonne section sur téléphone (`settingsSection`) et passent
+  (`chat_ux` avec `BIRD_DEMO_DELAY=3`, comme l'indique son en-tête : sans ce délai la réponse de démo peut finir
+  avant la modification d'une puce de la file, une course de minutage qui passe en relançant). Charge statique après fusion : 5 232 282 octets (plafond
+  5 233 000).
 - Limites connues, hors de ce lot (déjà en échec sur 52d1076) : « Aller à la fin » n'est pas centré sur téléphone
   (`chat_mobile_audit` jump) et peut couvrir un bouton d'une carte ; `conversation` R14-R16, `conversation_pass2`,
   `platform_audit4` (puce « Version 2 »), `chat_audit4` (liens légaux EN) ; `first_screen_css.mjs --check` signale
