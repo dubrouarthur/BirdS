@@ -16,6 +16,7 @@ from typing import Any
 import httpx
 
 from birds.harness import (
+    agentfirst,
     brandguard,
     calc,
     chartedit,
@@ -1187,7 +1188,7 @@ def _web_empty(steps) -> bool:
                              or str(getattr(s, "result", "") or "").strip().startswith(NO_RESULTS) for s in web)
 
 
-def _calm_failure(name: str, outcome: str, error, lang: str, step) -> str:
+def _calm_failure(name: str, outcome: str, error, lang: str, step, agent: bool = False) -> str:
     """A provider failure of a data tool (timeout, 429, 5xx, garbage), in calm words: the step carries its code and
     sentence (the UI shows that, never the transport's text), the model reads what to say and that nothing may be made
     up (birds/harness/toolerrors.py). '' when the failure is not a provider's (an argument to fix, a policy refusal):
@@ -1204,6 +1205,10 @@ def _calm_failure(name: str, outcome: str, error, lang: str, step) -> str:
     if step.decision == "blocked":
         step.decision = "allow"  # a name that does not resolve or an HTML page is an outage, not a security refusal
     step.info = {**(step.info or {}), "code": "tool_" + d["code"], "summary": d["summary"], "retry": d["retry"]}
+    if agent:  # agent-first (agentfirst.py): the model is told to try another tool, never to stop on the failure
+        from birds.harness import agentfirst
+
+        return agentfirst.failure_text(name, d["code"], lang)
     return d["model"]
 
 
@@ -1357,6 +1362,9 @@ class Run:
     chips: list[dict] = field(default_factory=list)  # next steps the harness knows ([{label, prompt}]), shown first
     brand: list[str] = field(default_factory=list)  # what the brand guard fixed in the answer (brandguard.check)
     ask: dict | None = None  # a clarifying question asked instead of an answer (clarify.py): question, options
+    # agent-first (agentfirst.py): the model asked the canvas for a new deliverable ({"kind", "request"}); the web app
+    # runs the canvas with it (stop_reason « canvas »)
+    canvas_ask: dict | None = None
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -2557,6 +2565,11 @@ class Agent:
         self._think_chars, self._extra_tokens = None, 0
         choice: reflex.Choice | None = None
         plan = None  # the router's plan of this turn (a resumed run has none: its checks read no decision)
+        # « l'agent a la main » (agentfirst.py, Bird 35B): one agent loop, no rule routing before the model
+        af = resume is None and agentfirst.enabled(cfg)
+        af_hinted: list[str] = []
+        af_rounds, af_empty = 0, False
+        self._meta = []
         if resume is not None:
             st = copy.deepcopy(resume)
             thinking = bool(st["thinking"])
@@ -2613,6 +2626,116 @@ class Agent:
             turn_at = max((i for i, m in enumerate(messages) if m.get("role") == "user"), default=0)
             self._base = self._base_text(messages, turn_at)
             self._brand = (run.lang, ctx.request, label_of(self.llm))  # the brand guard of what this run streams
+            if st.get("af"):  # an agent-first turn (agentfirst.py) paused on a confirmation: its own tools come back
+                af = True
+                self._deferred_all = [str(n) for n in st.get("deferred_all") or []]
+                ctx.agent_first, ctx.deferred = True, set(st.get("deferred") or [])
+                ctx.todos = [t for t in st.get("todos") or [] if isinstance(t, dict)]
+                self._meta = agentfirst.schemas([t for t in self.tools if t["function"]["name"] in
+                                                 set(st.get("deferred_all") or [])],
+                                                bool(getattr(self, "_canvas_ok", False)))  # fmt: skip
+                af_hinted, af_rounds = [str(x) for x in st.get("af_hinted") or []], int(st.get("af_rounds") or 0)
+        elif af:
+            # ---- « l'agent a la main » (birds/harness/agentfirst.py): one agent loop, the model decides. No router
+            # call, no prefilled module, no tool withdrawn by a word of the request; the parsers give one hint line
+            run = Run(lang=lang or detect_lang(user))
+            req = user if request_text is None else request_text
+            ctx = Context(config=cfg, http=self.http, search=self.search, lang=run.lang, request=req, message=user,
+                          attached=attached)  # fmt: skip
+            ctx.home = getattr(self, "_home", None)
+            ctx.search_scope = getattr(self, "_search_scope", None)
+            ctx.recall = getattr(self, "_recall", None)
+            ctx.knowledge = getattr(self, "_knowledge", None)
+            ctx.connectors = list(getattr(self, "_connectors", None) or [])
+            if ctx.knowledge is not None and "search_knowledge" in self._allowed() and not any(
+                    t["function"]["name"] == "search_knowledge" for t in self.tools):  # fmt: skip
+                self.tools.append(next(t for t in PRODUCT_TOOLS if t["function"]["name"] == "search_knowledge"))
+            ctx.active_draft = getattr(self, "_active_draft", None)
+            ctx.user_name = str(getattr(self, "_user_name", "") or "")
+            from birds.harness.turnchecks import NEW_MAIL
+
+            # a mail written while a draft is shown is that draft's next version, unless the words ask a new one
+            ctx.draft_edit = bool(ctx.active_draft) and not NEW_MAIL.search(req or "")
+            self._job_names = self._job_files(ctx)
+            self._brand = (run.lang, ctx.request, label_of(self.llm))
+            ctx.agent_first = True
+            lg = "en" if run.lang == "en" else "fr"
+            messages = [{k: v for k, v in m.items() if k not in ("chart", "drawing")}
+                        if "chart" in m or "drawing" in m else m for m in history or []]  # fmt: skip
+            base_system = (messages[0]["content"] if messages and messages[0]["role"] == "system"
+                           else system or DEFAULT_SYSTEM[run.lang])  # fmt: skip
+            if messages and messages[0]["role"] == "system":
+                messages = messages[1:]
+            messages.insert(0, {"role": "system", "content": f"{base_system}\n\n{agentfirst.METHOD[lg]}"})
+            messages.append({"role": "user", "content": guard.defang(user)})
+            seen, queue = set(), []
+            budget, side_effects, bad_streak, content = cfg.max_context_chars, 0, 0, ""
+            # a safety budget, the model decides (put back at the end: a canvas run of the same request keeps its own)
+            self._af_steps, cfg.max_steps = cfg.max_steps, max(int(cfg.max_steps), agentfirst.AGENT_STEPS)
+            # guards kept as hard rules: a rejected answer is never replayed (correction.py), a person's private
+            # contact details are never looked up (person.py)
+            correcting = bool(history) and correction.correction_turn(req, history)
+            before_calls = correction.previous_calls(history) if correcting else set()
+            correction_nudged = False
+            routed: set[str] = set()
+            from birds.harness import person as _person
+
+            prev = followup.previous(history) if history else None
+            if _person.private_ask(req, bool(prev and prev.get("tool") == "lookup_entity")):
+                run.privacy = True
+                routed |= {"lookup_entity", "web_search", "read_page", "find_places", "find_company"}
+                messages[-1]["content"] += _person.PRIVACY_NOTE[lg]
+            # the catalogue: everything the deployment offers; past DEFER_CHARS, the core tools are shown and the
+            # rest are loaded by search_tools (deferred tools, never refused: a direct call loads its tool)
+            _shown, deferred = agentfirst.split([t for t in self.tools if t["function"]["name"] not in routed])
+            ctx.deferred = {t["function"]["name"] for t in deferred}
+            self._deferred_all = sorted(ctx.deferred)
+            ctx.todos = []
+            self._meta = agentfirst.schemas(deferred, bool(getattr(self, "_canvas_ok", False)))
+            hint_line, af_hinted = agentfirst.hint(req, attached, run.lang, self._allowed() - routed)
+            if hint_line:
+                messages[-1]["content"] += hint_line
+            af_rounds = 0
+            chose_code = True  # never withdrawn because a module could answer (turnchecks.native_first): the model
+            follow_ctx, stuck_searched = prev, True  # no web search made by the harness on its own
+            nudged, withdrawn, file_nudged = False, set(routed), False
+            reps = repeats.Ladder(repeats.enabled(cfg))
+            refusal_nudged = blind_nudged = run_nudged = inline_nudged = False
+            ladder, ladder_tags, gather_state = persist.Ladder(), [], {}
+            spare, promise_nudged, make_retried = 0, False, False
+            gen, ok, forced, auto_calls = 0, 0, None, 0
+            chartable = False
+            prefill, found = None, []
+            plan = router.Plan(None)
+            turn_at, checked, earlier, memory = len(messages) - 1, True, None, {}
+            tplan = []  # the model keeps its own plan (todo_write)
+            self._base = self._base_text(messages, turn_at)
+            if reflexion == "auto":
+                if not attached and turnchecks.small_talk(req, history):
+                    choice = reflex.Choice(reflex.auto_within("colibri", getattr(cfg, "reflexion_levels", None)),
+                                           "hint", 0.0, None, "small_talk")  # fmt: skip
+                else:
+                    early, self._reflex_early = getattr(self, "_reflex_early", None), None
+                    if early is not None and early[0] == (req, run.lang):
+                        _, picker, box = early
+                        picker.join(timeout=reflex.BUDGET_S * 1.5 + 0.5)
+                        choice = box.get("c")
+                    else:
+                        choice = reflex.decide(self.llm, self.tok, req, lang=run.lang, cache_salt=cfg.cache_salt,
+                                               levels=getattr(cfg, "reflexion_levels", None))  # fmt: skip
+                    choice = choice or reflex.Choice(reflex.auto_within(reflex.hint_level(req),
+                                                                        getattr(cfg, "reflexion_levels", None)),
+                                                     "hint", reflex.BUDGET_S, None, "join_timeout")  # fmt: skip
+                    if choice.usage:
+                        run.usage.append({**choice.usage, "kind": "reflexion"})
+                    if (choice.source in ("model", "hint")
+                            and reflex.KEYS.index(choice.level) < reflex.KEYS.index(reflex.AUTO_FLOOR)):  # fmt: skip
+                        lifted = reflex.auto_within(reflex.AUTO_FLOOR, getattr(cfg, "reflexion_levels", None))
+                        if lifted != choice.level:
+                            choice = reflex.Choice(lifted, choice.source, choice.seconds, choice.usage,
+                                                   f"floor:{choice.level}")  # fmt: skip
+            elif reflexion in reflex.LEVELS:
+                choice = reflex.Choice(reflexion, "user")
         else:
             run = Run(lang=lang or detect_lang(user))
             ctx = Context(
@@ -3202,8 +3325,14 @@ class Agent:
             messages[-1]["content"] += turnchecks.VERIFY_NOTE["en" if run.lang == "en" else "fr"]
         self._plan_event(tplan, run, ctx, "", offered_names=self._offered(withdrawn))
 
+        steer_box = getattr(self, "_steer_box", None) if af else None  # « Envoyer maintenant à l'agent »
         while True:
             if not queue:  # ---- ask the model
+                if steer_box is not None:
+                    # the person's messages sent while Bird works, read between two steps as their own words
+                    # (Kimi CLI's steer); the work goes on with them
+                    for said in agentfirst.steered(steer_box, getattr(self, "_steer_emit", None)):
+                        messages.append({"role": "user", "content": said})
                 if gen >= cfg.max_steps + spare:
                     run.stop_reason = "max_steps"
                     break
@@ -3216,6 +3345,9 @@ class Agent:
                 try:
                     with gpu:
                         offered = [t for t in self.tools if t["function"]["name"] not in withdrawn]
+                        if af:  # the core tools and those loaded by search_tools, then the agent's own (agentfirst)
+                            later = getattr(ctx, "deferred", None) or set()
+                            offered = [t for t in offered if t["function"]["name"] not in later] + list(self._meta)
                         # Faucon and above: the reasoning opens on a method the model continues (reflexion.SCAFFOLD)
                         # (Config.scaffold, per model: off, the model reasons in its own way)
                         opener = reflex.scaffold(lvl, run.lang, "redo" if redo else "after" if run.steps else "first") \
@@ -3399,6 +3531,48 @@ class Agent:
                     if out.get("finish_reason") == "repetition":
                         run.stop_reason = "repetition"  # the model looped: stopped early, one copy kept
                     canvas = getattr(cfg, "canvas_sink", None) is not None  # the canvas shows the content
+                    if (af and run.stop_reason == "empty_output" and not af_empty and run.steps
+                            and time.monotonic() < deadline - 15):  # fmt: skip
+                        # agent-first: the generation after a result ended with neither text nor call (live
+                        # 10/12/2026: the turn then fell to the tool-less salvage); the model is asked once to go on
+                        af_empty = True
+                        spare = max(spare, gen + 2 - cfg.max_steps)
+                        messages.append({"role": "assistant", "content": "", "reasoning_content": parsed["reasoning"]})
+                        messages.append({"role": "tool", "content": agentfirst.GO_ON["en" if run.lang == "en" else "fr"]})
+                        gen += 1
+                        continue
+                    if af and run.stop_reason == "answer" and steer_box is not None and steer_box.waiting() \
+                            and time.monotonic() < deadline - 10:  # fmt: skip
+                        # the person wrote while Bird worked: never « done » before reading it
+                        messages.append({"role": "assistant", "content": parsed["content"],
+                                         "reasoning_content": parsed["reasoning"]})  # fmt: skip
+                        if stream is not None and stream.streamed and hooks.on_reset:
+                            self._reset("check")
+                        spare = max(spare, gen + 1 - cfg.max_steps)
+                        continue
+                    if (af and run.stop_reason == "answer" and af_rounds < agentfirst.GIVEUP_ROUNDS
+                            and not run.privacy and not correcting and not canvas
+                            and not turnchecks.small_talk(ctx.request, history)
+                            and agentfirst.gives_up(content, ctx.request)
+                            and time.monotonic() < deadline - 15):  # fmt: skip
+                        # a give-up while relevant tools were never tried (the production failure of 10/12/2026: a
+                        # web search refused with 429, then « je ne peux pas remplir le tableau » with the official
+                        # statistics one call away): sent back with those tools named; the model decides
+                        available = (self._allowed() - routed) | {t["function"]["name"] for t in self._meta}
+                        names = agentfirst.untried(run.steps, available, af_hinted)
+                        if names:
+                            af_rounds += 1
+                            ctx.deferred = (getattr(ctx, "deferred", None) or set()) - set(names)
+                            withdrawn -= set(names)
+                            spare = max(spare, gen + 2 - cfg.max_steps)
+                            run.notes.append(f"agentfirst:giveup:{','.join(names)}")
+                            if stream is not None and stream.streamed and hooks.on_reset:
+                                self._reset("check")
+                            messages.append({"role": "assistant", "content": parsed["content"],
+                                             "reasoning_content": parsed["reasoning"]})  # fmt: skip
+                            messages.append({"role": "tool", "content": agentfirst.giveup_note(names, run.lang)})
+                            gen += 1
+                            continue
                     if (critic.draft and run.stop_reason == "answer" and not critic.searching
                             and len((content or "").strip()) >= max(60, len(critic.draft) // 2)
                             and not persist.gives_up(content) and not content.rstrip().endswith("?")):  # fmt: skip
@@ -3604,6 +3778,7 @@ class Agent:
                         and not refusal_nudged
                         and not canvas
                         and (persist.gives_up(content) or handed)
+                        and not af  # agent-first: the give-up guard above sent the model back, no harness calls
                         and not self._ladder_stopped(ladder, run)
                     ):
                         # « je n'ai rien trouvé », « je ne peux pas produire le tableau sans les données » (live
@@ -4073,6 +4248,8 @@ class Agent:
                     paused = True
                     break
                 queue.pop(0)
+                if af and step.tool == "create_in_canvas" and not step.error:
+                    queue = []  # the canvas writes the deliverable: nothing else of this generation runs
                 # a command of the console is a small step of one piece of work: the first ones are not counted as
                 # actions (Config.max_console_commands), so Bird can look, act and check without using the turn up
                 free = step.tool == "run_command" and \
@@ -4122,7 +4299,7 @@ class Agent:
                 if step.tool == "lookup_entity":
                     # no card of the name asked (none, a namesake, another name, Wikipedia down): the harness runs
                     # the web search itself, the exact name in quotes (person.py); its note follows the wrapped data
-                    query = auto_web_query(step, ctx, self._allowed(), run, person_key)
+                    query = "" if af else auto_web_query(step, ctx, self._allowed(), run, person_key)
                     if query:
                         person_auto = [{"name": "web_search", "arguments": {"query": query}}]
                         person_key = repair.canonical("web_search", person_auto[0]["arguments"])
@@ -4148,6 +4325,9 @@ class Agent:
                     auto_calls += len(queue)
                     withdrawn -= {"web_search", "read_page"}
                     routed -= {"web_search", "read_page"}
+            if af and getattr(run, "canvas_ask", None) and not paused:
+                run.stop_reason, content = "canvas", ""  # birds/web/backends.py runs the canvas with it
+                break
             if not paused and ctx.ladder and not queue and messages and messages[-1]["role"] == "tool":
                 # the ladder's results are in: the model answers with its best effort (persist.NOTE)
                 ctx.ladder, ladder_tags = False, []
@@ -4205,6 +4385,10 @@ class Agent:
                     "memory": memory,
                     "reflexion": lvl.key if lvl is not None else None,
                     "rx": rinfo,
+                    **({"af": True, "deferred": sorted(getattr(ctx, "deferred", None) or set()),
+                        "deferred_all": list(getattr(self, "_deferred_all", None) or []),
+                        "todos": list(getattr(ctx, "todos", None) or []), "af_hinted": af_hinted,
+                        "af_rounds": af_rounds} if af else {}),
                 }
                 break
             bad_streak = 0 if ok else bad_streak + 1
@@ -4324,7 +4508,9 @@ class Agent:
             # « Je peux préparer un tableau … si vous me donnez les dates. » (live 04/12/2026): an offer Bird cannot
             # keep as worded when it can look the data up itself; the next-step chips offer the search instead
             content = turnchecks.drop_data_offer(content)
-        if run.stop_reason == "confirm":
+        if af and getattr(ctx, "todos", None) and run.stop_reason != "confirm":
+            run.plan = agentfirst.todo_plan(ctx.todos, run.lang, final=True)  # the model's own checklist, as it left it
+        if run.stop_reason in ("confirm", "canvas"):
             run.answer = ""
         elif run.stop_reason == "answer":
             if ctx.person_web and content:
@@ -4401,6 +4587,8 @@ class Agent:
             drafts=len(run.drafts),
             **run.report,
         )
+        if af and getattr(self, "_af_steps", None) is not None:
+            cfg.max_steps, self._af_steps = self._af_steps, None
         return run
 
     def _ask_user(self, run: Run, ctx, messages: list[dict], asked: dict, t0: float) -> Run:
@@ -4452,6 +4640,12 @@ class Agent:
         ``forced`` is the user's answer to a confirmation asked in an earlier call of ``run`` (resume).
         ``pre_notes`` are the repairs already made to the name and arguments (``Agent._repair_calls``).
         """
+        if getattr(ctx, "agent_first", False):
+            if name in agentfirst.META and any(t["function"]["name"] == name for t in self._meta):
+                return agentfirst.call(self, name, raw_args, gen, run, ctx)
+            later = getattr(ctx, "deferred", None)
+            if later and name in later:
+                later.discard(name)  # deferred, never refused: called by name, it is loaded (agentfirst.split)
         if name in self.extras and name not in routed:  # an MCP tool of the Studio agent (birds/harness/extras.py)
             from birds.harness import extras
 
@@ -4526,7 +4720,7 @@ class Agent:
                         from birds.harness import toolerrors
 
                         result = toolerrors.not_an_address(run.lang)
-                    result = _calm_failure(name, "blocked", e, run.lang, step) or result
+                    result = _calm_failure(name, "blocked", e, run.lang, step, getattr(ctx, "agent_first", False)) or result
                 except guard.ToolError as e:
                     step.error, result = str(e), f"Error: {e}"
                     if name == "read_file" and "not found" in str(e):
@@ -4535,11 +4729,11 @@ class Agent:
                         names = repair.workspace_files(ctx.workspace)[:8]
                         if names:
                             result += " Files in the workspace: " + ", ".join(f'"{n}"' for n in names) + "."
-                    result = _calm_failure(name, "error", e, run.lang, step) or result
+                    result = _calm_failure(name, "error", e, run.lang, step, getattr(ctx, "agent_first", False)) or result
                 except Exception as e:  # a tool bug must never crash the run, nor leak a stack trace to the model
                     step.error = f"{type(e).__name__}: {guard.redact(str(e))[:200]}"
                     result = f"Error: the tool failed ({type(e).__name__})."
-                    result = _calm_failure(name, "crash", step.error, run.lang, step) or result
+                    result = _calm_failure(name, "crash", step.error, run.lang, step, getattr(ctx, "agent_first", False)) or result
                 ctx.progress = None
         if ctx.step_info:
             # a calm failure's code and sentence (_calm_failure) win over what the tool noted before it failed

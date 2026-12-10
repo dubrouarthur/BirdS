@@ -64,6 +64,8 @@ class Config:
     free_code: bool = False  # the model may write a page entirely its own (codekit « none »: no kit, no template)
     # Bird works in a loop on a code project (birds/canvas/work.py): read, change, run, fix, run again (models.Autonomy)
     work_loop: bool = False
+    # « l'agent a la main » (agentfirst.py): one agent loop per chat turn, the model decides; no rule routing before it
+    agent_first: bool = False
     work: Any = None  # the running work loop's policy (work.WorkPolicy), set on its own agent only; None everywhere else
     runner_out_chars: int = 4000  # the runner's stdout passed back to the model (its end)
     runner_err_chars: int = 1500  # its stderr after a failure
