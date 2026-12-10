@@ -40,6 +40,7 @@ USAGE_KEYS = {
     "type",
     "prompt_tokens",
     "completion_tokens",
+    "reasoning_tokens",  # of the completion tokens, the reasoning's (the trace's « Réflexion · N jetons », summed)
     "tokens_kind",
     "seconds",
     "tool_calls",
