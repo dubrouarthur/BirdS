@@ -578,3 +578,42 @@
 .mcp-hint {
   color: var(--ink);
 }
+/* a change Bird saved in the open code project (mcp-step.js diffEl): files with +/−, the diff folded under them;
+   colours from the theme (light and dark), never the only signal (each line keeps its « + » / « − » mark) */
+.mcp-diff-files code {
+  font: var(--fs-xs) / 1.5 var(--mono);
+  overflow-wrap: anywhere;
+}
+.mcp-diff-n {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.mcp-diff-box > summary {
+  cursor: pointer;
+  color: var(--link);
+  font-size: var(--fs-xs);
+}
+.mcp-diff-pre {
+  margin: var(--sp-1) 0 0;
+  max-block-size: 22rem;
+  overflow: auto;
+  padding: var(--sp-2);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font: var(--fs-xs) / 1.45 var(--mono);
+  white-space: pre;
+}
+.mcp-diff-line {
+  display: block;
+}
+.mcp-diff-add {
+  background: var(--eco-soft);
+  color: var(--ink);
+}
+.mcp-diff-del {
+  background: var(--danger-bg);
+  color: var(--danger-ink);
+}
+.mcp-diff-hunk {
+  color: var(--muted);
+}

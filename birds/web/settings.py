@@ -213,6 +213,9 @@ class Settings:
     # key, e.g. bird-35b), so the existing evals run a model with its own profile; unset = the default model
     model_eval: str = ""
     model_choice: bool = False  # BIRD_MODEL_CHOICE: people pick their model; off: the priority system does
+    # BIRD_MODELS_ENABLED: the hosted models switched on when the console's choice is not in Bird's database (a comma
+    # list of registry keys, « none » for none); unset: every model on (birds/web/model_switch.py)
+    models_enabled: str = ""
     # the registry key of the model behind BIRD_BASE_URL (birds/harness/models.py): Bird S 4B everywhere, except a
     # Bird local installed with Bird 35B (BIRD_SERVED_MODEL=bird-35b, set by install.sh): its profile, template,
     # identity and vision then apply to this deployment's own model
@@ -267,6 +270,11 @@ class Settings:
     # the owner's console /admin (birds/web/admin.py, docs/ADMIN.md): signed-in accounts with one of these addresses
     # (BIRD_ADMIN_EMAILS, comma-separated) may open it, besides BIRD_ADMIN_CODE (16 characters at least)
     admin_emails: tuple[str, ...] = ()
+    # « Nous écrire » (birds/web/contact.py): each message is stored in Supabase and, with a Resend key, e-mailed to
+    # BIRD_CONTACT_TO (default: the first BIRD_ADMIN_EMAILS) from BIRD_CONTACT_FROM; never shown to a browser
+    resend_api_key: str | None = field(default=None, repr=False)
+    contact_to: str | None = field(default=None, repr=False)
+    contact_from: str | None = None
     rate_limit: int = 20  # requests per minute and per IP, per instance (best effort)
     img_rate_limit: int = 60  # /api/img requests per minute and per IP (a separate window: an answer shows 3)
     # daily quota of visitors without an account (birds/web/quota.py, docs/QUOTAS.md). 0 = no cap. A Settings built
@@ -517,6 +525,7 @@ class Settings:
             model_endpoints=_model_endpoints(e),
             model_eval=(get("BIRD_MODEL_EVAL") or "").strip().lower(),
             model_choice=_flag(get("BIRD_MODEL_CHOICE"), default=False),
+            models_enabled=(get("BIRD_MODELS_ENABLED") or "").strip().lower()[:200],
             served_model=_served(get("BIRD_SERVED_MODEL")),
             searxng_url=get("BIRD_SEARXNG_URL"),
             searxng_urls=searxng_list(get),
@@ -533,6 +542,9 @@ class Settings:
             access_code=access,
             admin_code=get("BIRD_ADMIN_CODE") or None,
             admin_emails=tuple(e.strip().lower() for e in (get("BIRD_ADMIN_EMAILS") or "").split(",") if "@" in e),
+            resend_api_key=get("BIRD_RESEND_API_KEY"),
+            contact_to=(get("BIRD_CONTACT_TO") or "").strip().lower() or None,
+            contact_from=get("BIRD_CONTACT_FROM"),
             rate_limit=_num(get("BIRD_RATE_LIMIT"), 20, int, 0),
             img_rate_limit=_num(get("BIRD_IMG_RATE_LIMIT"), 60, int, 0),
             # the caps apply by default on the hosted deployment only (Vercel): one's own server has none

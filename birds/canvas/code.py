@@ -22,7 +22,7 @@ from __future__ import annotations
 import re
 from collections import Counter
 
-MAX_FILES = 8
+MAX_FILES = 16  # 16 since 10/12/2026 (8 before): a project Bird builds splits its page into css/ and js/ files
 MAX_FILE = 60_000  # = dsl.MAX_CODE
 MAX_TOTAL = 160_000
 PROMPT_BUDGET = 14_000  # characters of files shown to the model on a patch turn
@@ -363,7 +363,11 @@ def apply_edits(original: str, text: str) -> tuple[str | None, int, int]:
         if at < 0:
             refused += 1
             continue
-        lines[at : at + len(want)] = new.split("\n") if new.strip() else []
+        from .exactedit import reindent
+
+        # found with the indentation set aside: the replacement gets the file's own (never written back dedented)
+        found = lines[at : at + len(want)]
+        lines[at : at + len(want)] = reindent(found, old.split("\n"), new.split("\n")) if new.strip() else []
         out, applied = "\n".join(lines), applied + 1
     return (out[:MAX_FILE] if applied else None), applied, refused
 

@@ -206,11 +206,11 @@ function lockedView(now) {
             h("a", { class: "rp-link", href: `https://github.com/${now.full}/tree/${encodeURIComponent(now.branch)}`, target: "_blank", rel: "noopener noreferrer", text: `github.com/${now.full}` }),
         ),
       )
-    : h("p", { class: "rp-note", text: t("rp.none.hint") });
+    : h("p", { class: "rpk-note", text: t("rp.none.hint") });
   return [
     card,
-    h("p", { class: "rp-note", text: t("rp.locked.note") }),
-    h("div", { class: "rp-actions" },
+    h("p", { class: "rpk-note", text: t("rp.locked.note") }),
+    h("div", { class: "rpk-actions" },
       h("button", {
         class: "btn btn-quiet rp-change",
         type: "button",
@@ -275,7 +275,7 @@ function listView(now) {
   );
   const gh = github();
   const ghPart = [h("div", { class: "rf-sep", role: "separator" }), section(t("rp.github"), "rp-gh-title")];
-  if (!state.online) ghPart.push(h("p", { class: "rp-note", text: t("rp.gh.offline") }));
+  if (!state.online) ghPart.push(h("p", { class: "rpk-note", text: t("rp.gh.offline") }));
   else if (!gh)
     ghPart.push(
       row({
@@ -296,7 +296,7 @@ function listView(now) {
 
 function githubList(gh) {
   const out = [];
-  if (gh.login) out.push(h("p", { class: "rp-note", text: t("rp.gh.as", { login: gh.login }) }));
+  if (gh.login) out.push(h("p", { class: "rpk-note", text: t("rp.gh.as", { login: gh.login }) }));
   const search = h("input", {
     class: "rp-search rp-input",
     type: "search",
@@ -325,10 +325,10 @@ function drawRepos() {
   const box = ui?.menu.querySelector("#rp-gh-rows");
   if (!box) return;
   const g = ui.gh;
-  if (g.loading && !g.repos) return box.replaceChildren(h("p", { class: "rp-note", role: "status", text: t("rp.gh.loading") }));
-  if (g.error) return box.replaceChildren(h("p", { class: "rp-note rp-err", role: "alert", text: g.error }));
+  if (g.loading && !g.repos) return box.replaceChildren(h("p", { class: "rpk-note", role: "status", text: t("rp.gh.loading") }));
+  if (g.error) return box.replaceChildren(h("p", { class: "rpk-note rp-err", role: "alert", text: g.error }));
   const list = D.filterRepos(g.repos, ui.query).slice(0, 8);
-  if (!list.length) return box.replaceChildren(h("p", { class: "rp-note", text: t("rp.gh.empty") }));
+  if (!list.length) return box.replaceChildren(h("p", { class: "rpk-note", text: t("rp.gh.empty") }));
   box.replaceChildren(
     ...list.map((r) =>
       row({
@@ -421,9 +421,9 @@ function tokenView() {
       { class: "rp-form", onsubmit: go },
       h("label", { class: "rp-label", for: "rp-token", text: t("rp.gh.token") }),
       input,
-      h("p", { class: "rp-note", id: "rp-token-help" }, `${t("rp.gh.token.help")} `,
+      h("p", { class: "rpk-note", id: "rp-token-help" }, `${t("rp.gh.token.help")} `,
         h("a", { href: "https://github.com/settings/personal-access-tokens/new", target: "_blank", rel: "noopener noreferrer", text: t("rp.gh.token.link") })),
-      h("div", { class: "rp-actions" },
+      h("div", { class: "rpk-actions" },
         h("button", { class: "btn btn-quiet", type: "button", text: t("rp.back"), onclick: () => ((ui.view = "list"), render(), focusFirst(true)) }),
         h("button", { class: "btn btn-primary", type: "submit", text: t("rp.gh.token.go") })),
     ),
@@ -480,9 +480,9 @@ function branchView() {
           p.repo.description && h("span", { class: "rf-opt-hint", text: p.repo.description }))),
       h("label", { class: "rp-label", for: "rp-branch" }, svg(BRANCH_ICON), h("span", { text: t("rp.branch") })),
       sel,
-      p.loading && h("p", { class: "rp-note", role: "status", text: t("rp.branch.loading") }),
-      ui.busy && h("p", { class: "rp-note", role: "status", text: t("rp.attaching") }),
-      h("div", { class: "rp-actions" },
+      p.loading && h("p", { class: "rpk-note", role: "status", text: t("rp.branch.loading") }),
+      ui.busy && h("p", { class: "rpk-note", role: "status", text: t("rp.attaching") }),
+      h("div", { class: "rpk-actions" },
         h("button", { class: "btn btn-quiet", type: "button", text: t("rp.back"), disabled: ui.busy || null, onclick: () => ((ui.view = "list"), render(), focusFirst(true)) }),
         go),
     ),
@@ -523,7 +523,7 @@ async function newProject() {
 }
 
 function onKey(e) {
-  const items = [...ui.menu.querySelectorAll(".rf-opt:not([disabled]), .rp-input, .rp-actions .btn, .rp-link")];
+  const items = [...ui.menu.querySelectorAll(".rf-opt:not([disabled]), .rp-input, .rpk-actions .btn, .rp-link")];
   const i = items.indexOf(document.activeElement);
   if (e.key === "Escape") {
     e.preventDefault();

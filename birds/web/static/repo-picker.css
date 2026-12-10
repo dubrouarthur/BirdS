@@ -2,6 +2,7 @@
    .rf-menu / .rf-opt; only what differs is here. Colours: app.css tokens (light and dark). */
 
 .composer-row .rp-pill {
+  flex: none; /* its icon never shrinks: the bird and the model pills give way first (reflexion.css) */
   margin-inline-end: 0; /* not the last pill: the bird picker keeps the row's free space before Send */
   max-inline-size: 13rem;
 }
@@ -92,7 +93,7 @@
   line-height: 1.5;
   color: var(--muted);
 }
-.rp-note {
+.rpk-note {
   margin: 4px 10px;
   font-size: 0.78rem;
   line-height: 1.4;
@@ -144,7 +145,7 @@
   gap: 8px;
   padding: 4px 10px 8px;
 }
-.rp-form .rp-note {
+.rp-form .rpk-note {
   margin-inline: 0;
 }
 .rp-label {
@@ -181,13 +182,13 @@
   color: var(--link);
   overflow-wrap: anywhere;
 }
-.rp-actions {
+.rpk-actions {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
   padding: 4px 6px 4px;
 }
-.rp-form .rp-actions {
+.rp-form .rpk-actions {
   padding-inline: 0;
 }
 @media (max-width: 640px) {

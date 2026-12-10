@@ -3672,7 +3672,16 @@ button.cv-change .cv-change-name {
   inset-inline: 2.6cqi calc(100% / var(--n) - 2.6cqi);
   inset-block-start: 2.5cqi;
   block-size: 0.3cqi;
-  background: var(--t-hair);
+  background: var(--t-muted);
+}
+/* a process reads from one step to the next: an arrow head before each following step (as the .pptx draws it) */
+.cv-steps li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  inset-inline-end: 0.5cqi;
+  inset-block-start: 1.75cqi;
+  border-block: 0.9cqi solid transparent;
+  border-inline-start: 1.3cqi solid var(--t-muted);
 }
 .cv-steps li {
   position: relative;
@@ -6031,5 +6040,24 @@ button.cv-change .cv-change-name {
 @media (hover: none) {
   .cv-menu-keys {
     display: none;
+  }
+}
+
+/* « Voir Bird agir » (bird-cursor.js): the text Bird has not reached yet, then the block it writes; the layer of its
+   cursor and selections scrolls with the pages */
+.cv-doc.is-bird-acting {
+  position: relative;
+}
+.cv-doc .is-bird-pending {
+  opacity: 0.25;
+}
+.cv-doc .is-bird-pending.is-bird-now,
+.cv-doc .is-bird-now {
+  opacity: 1;
+  transition: opacity 180ms ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cv-doc .is-bird-now {
+    transition: none;
   }
 }

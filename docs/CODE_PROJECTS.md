@@ -57,6 +57,147 @@ Markdown ni d'URL, pas de recopie de la demande, pas de « Voici… ». Refusé 
 changements (« Modifie style.css, ajoute app.js »). L'historique dit lequel des deux (« Message écrit par Bird » /
 « Message tiré des fichiers modifiés »).
 
+### Le modèle travaille en boucle (Bird 35B / 35B Fast)
+
+Sur les modèles dont l'autonomie le permet (`Autonomy.work_loop`, profils LOOSE ; `BIRD_WORK_LOOP=0|1` pour forcer),
+une modification d'une page de code liée à un projet n'est plus une réécriture unique : `birds/web/canvas_work.py`
+lance la boucle de `birds/canvas/work.py`. Le modèle lit, cherche, modifie (`project_edit` : remplacements exacts,
+plusieurs à la fois, tout ou rien, erreurs avec les lignes les plus proches numérotées, indentation recalée —
+`birds/canvas/exactedit.py`), écrit, supprime, déplace, compare (`project_diff`), annule ses propres versions
+(`project_undo`), tient une liste de tâches (`todo_write`, affichée comme le plan) et lance des commandes
+(`project_run`, Bird Runner, dossier du projet conservé d'une commande à l'autre, sortie en direct). Chaque
+modification est une version du projet ; la page se recharge à chaque version (événement `project`).
+
+Garde-fous (`WorkPolicy`) : budgets d'étapes, d'appels, d'écritures, de commandes, de temps et de jetons ;
+relancer les tests après une modification est permis, la vraie répétition (même appel, même version, même résultat)
+est refusée ; la même erreur trois fois rend la main avec un résumé honnête. Le tour ne se dit pas terminé tant que
+la dernière commande a échoué : le harnais relance lui-même la dernière vérification si le projet a changé depuis.
+Une commande demande confirmation une fois par préfixe (`npm test`, `python -m pytest`, `bash run_tests.sh`…) ; un
+code donné en ligne (`python -c`, `node -e`, `bash -c`) ou une chaîne (`;`, `&&`, `|`) n'est autorisé que tel quel, une
+installation demande toujours (lue aussi sans ses guillemets ni ses barres obliques), et un texte suspect lu dans le
+projet — y compris dans l'aperçu du premier message, traité comme une donnée externe, secrets masqués, `.env` jamais
+montré — fait redemander. Cette confirmation est un consentement, pas un bac à sable : le modèle peut modifier les
+scripts du projet (package.json, conftest.py, Makefile) qu'une commande déjà autorisée lance ; la barrière est
+l'isolement de Bird Runner (conteneur à part, réseau coupé par défaut, docs/RUNNER.md). Un segment s'arrête avant la
+fin de la requête — avant une génération comme avant une commande qui ne finirait pas à temps — et reprend seul
+(`work_continue`, état signé, utilisable une seule fois). Le reçu du tour (jetons, énergie) compte tous ses segments.
+Dans le chat hors boucle (Bird S 4B compris), les outils du projet sont inchangés (pas de console pour
+`project_run`) ; seule la boucle ouvre la console de Bird Runner dès le début d'une commande.
+
+Ce que le modèle lit est exact : `project_read` rend des lignes entières et, quand la page s'arrête avant la fin
+demandée, les arguments exacts de la page suivante ; une sortie de commande trop longue garde son début **et** sa fin,
+avec le nombre de caractères retirés, et n'est plus perdue (idée de Kimi Code, MIT) : la sortie entière (64 000
+caractères au plus, ses deux bouts au-delà) est gardée dans l'état du tour sous un identifiant `r…`, la coupure donne
+l'appel exact qui lit la partie retirée (`project_output {"id": "r2", "offset": 1333}`), et `project_output` la lit
+par pages de 4 000 caractères (les deux plus récentes sont gardées ; l'état voyage avec la reprise d'un segment). Les notes du harnais arrivent entre `<bird-harness>` et `</bird-harness>` ; ce
+marqueur, dans un fichier ou une sortie d'outil, est cassé avant d'atteindre le modèle (une « note » plantée dans le
+dépôt reste une donnée). La liste de tâches est rappelée toutes les 10 étapes sans mise à jour (une seule tâche en
+cours à la fois), et la consigne de fin demande un audit point par point (prévu n'est pas fait ; jamais « fait » avec
+une vérification rouge ; « bloqué » seulement si la même erreur revient). Les résultats économisent des étapes :
+« inutile de relire » après une modification, plusieurs fichiers lus dans une même réponse.
+EN: the loop's reads are true to what they show (whole lines, next-page arguments), long run output keeps head and
+tail, harness notes carry an unforgeable marker, the to-do list is recalled every 10 steps, and the end protocol asks
+for a point-by-point completion audit. The chat's project tools (the 4B path) are unchanged.
+
+**Commandes en arrière-plan (runner v8, idée reprise de Kimi Code, MIT).** Avec un Bird Runner qui l'annonce
+(`/healthz` : `"background"`), `project_run` accepte `background: true` : un serveur de développement, une longue
+suite de tests ou un build part sur l'ordinateur distant et l'outil rend la main tout de suite avec un identifiant
+(`b…`). Le modèle continue son travail, lit la sortie par pages (`project_output` : la page suivante non lue, ou depuis
+un décalage ; `wait_s` attend jusqu'à 30 s qu'elle avance ou se termine) et l'arrête (`project_stop`). Pendant qu'une
+tâche tourne, les autres commandes du tour partagent sa machine (sa boucle locale : `curl http://127.0.0.1:5173`
+atteint le serveur qu'elle a lancé ; rien d'autre). Une tâche qui se termine est annoncée au modèle à l'étape
+suivante, dans une note du harnais (`<bird-harness>`), avec son code de sortie et ce qu'il reste à lire. Limites :
+2 tâches en même temps et 6 par tour (harnais), 600 s par tâche au plus (et le plafond du runner,
+`RUNNER_BG_MAX_S`), comptées dans le temps de calcul de la conversation ; à la fin du tour (réponse, budget, arrêt
+demandé), toute tâche encore en cours est arrêtée, et la carte de la console montre comment chacune a fini. Dans la
+console « Exécution », la commande porte l'étiquette « arrière-plan » et son état vit (« En arrière-plan », sortie
+qui avance, puis « Terminé », « Erreur (code n) » ou « Tâche arrêtée ») d'après les événements `bg_task` du harnais,
+jamais d'après le texte du modèle. Un runner plus ancien (v7) : la fonction est éteinte, l'outil reste le même
+qu'avant ; `BIRD_WORK_BG=0` l'éteint aussi (bras A/B). EN: background commands (dev server, long tests) start, are
+read by pages, stopped, announced when they end, share their machine with the turn's other runs, and never outlive
+the turn; an older runner keeps the feature off.
+
+**Envoyer maintenant à l'agent (idée reprise du « steer » de Kimi Code, MIT).** Pendant que la boucle de code
+travaille, un message écrit dans la file d'attente porte un bouton « Envoyer maintenant à l'agent » : il part dans la
+boîte du tour sur le serveur (`POST /api/agent/steer`, identifiant aléatoire annoncé par l'événement
+`work_steer_open`) et la boucle le lit **entre deux étapes**, comme un message de la personne (rôle `user`, jamais une
+note du harnais : `unforge` retire toute balise imitée), puis continue avec. Il n'est lu qu'une fois (identifiant), la
+boucle ne conclut jamais « terminé » tant qu'un message attend, et rien n'est perdu : arrivé entre deux segments (ou
+sur une autre instance), la page le joint au segment suivant (`work_steer`) ; reçu pendant une pause, il voyage dans
+l'état signé ; jamais lu à la fin du tour, il revient en tête de la file d'attente. Au-dessus de la zone de saisie, la
+liste « Envoyés à l'agent » montre « Transmis » puis « Lu par l'agent » (événement `work_steer_seen`). 8 messages par
+tour, 8 000 caractères chacun. Hors boucle de code, la file d'attente garde son comportement (envoi après la réponse).
+EN: « Send to the agent now » hands a queued message to the running code loop, read between two steps as the
+person's own words, once, never lost (carried to the next segment or back to the queue).
+
+Mesure live (10/12/2026, Bird 35B Fast, runner v8 local dans son bac à sable, `scripts/work_bg_live.py`,
+`docs/measures/work-bg-steer-2026-12-10.json`, une requête à la fois) :
+
+| Cas | Avant | Après |
+| --- | --- | --- |
+| « Lance le site en local, vérifie le titre avec curl, corrige » | réussi en 6,3 s, 3 générations : titre corrigé d'abord, puis serveur et curl dans une seule commande (`… & sleep 1; curl`), serveur tué avec elle | réussi en 5,0 s, 6 générations : serveur en arrière-plan, curl voit l'ancien titre, correction, curl revoit le bon titre, journal du serveur lu ; arrêté en fin de tour |
+| « Corrige le test » + message envoyé 1,5 s après le départ : « ajoute aussi moyenne(a, b) avec un test » | le tour se termine sans `moyenne` (4,1 s) : la demande attend le tour suivant | lu entre deux étapes, `moyenne` et son test ajoutés dans le même tour, 2 tests verts (29,4 s, 5 générations) |
+
+Mesure live (10/12/2026, Bird 35B Fast, projet panier de 5 fichiers, « ajoute un bouton mode sombre et corrige le
+test qui échoue ») : 11 étapes en 17 s — tests lancés (1 échec), correction de `cart.py`, tests verts, bouton et
+styles sombres, tests relancés, liste de tâches tenue à jour ; 3 versions enregistrées, 1 260 jetons produits.
+
+### Un projet neuf (Bird 35B / 35B Fast)
+
+*10/12/2026. Demande : « l'agent a tendance à tout coder dans le index.html […] il doit créer un vrai projet ».*
+
+Une nouvelle demande d'application ou de site arrive au canevas. Dans le même appel structuré que le kit,
+`codekit.decide` répond aussi `scope` : `page` ou `project`. C'est la décision du modèle, avec des exemples dans la
+consigne, et elle n'est demandée qu'aux modèles qui travaillent en boucle.
+
+Sur `project`, `canvas_work.run_new` crée le projet dans le magasin (`source: bird`, propriétaire la personne), ou
+prend le dépôt connecté par le bouton git. Puis la boucle de travail tourne dès le premier fichier :
+
+- la liste de tâches ;
+- `project_write` fichier par fichier : `index.html` sans code en ligne, `css/`, `js/` découpé par responsabilité,
+  `README.md`, `tests/*.test.js` et `package.json` ;
+- `npm test` sur Bird Runner ;
+- `check_page` : la page chargée dans un navigateur à 360 et 1280 px.
+
+La fin est refusée tant que la page de la version courante n'a pas été vérifiée, ou qu'elle échoue (`GATE_PAGE`).
+
+Pendant la construction, le canevas montre la page de chaque version enregistrée. Ses CSS et JS sont intégrés sous la
+CSP stricte de l'aperçu ; un lien vers une autre page du site ouvre cette page. À la fin, la page est liée à son projet
+(onglet Projet, historique des versions) et les tours suivants travaillent dans le même dépôt. La réponse dit
+« Projet créé : N fichiers, L lignes (…) », le résultat des tests et celui de la vérification de la page.
+
+Les règles de la consigne (`work.NEW_PROJECT`) :
+
+- jamais une démo minimale ;
+- 250 lignes au plus par fichier ;
+- plusieurs pages pour un site ;
+- `<script defer>` et `window.App`, sans modules ES ;
+- aucune ressource en ligne ;
+- 12 fichiers HTML, CSS et JS au plus.
+
+Ce qui garde la page écrite d'un coup :
+
+- une demande que le modèle juge petite (`page`) ;
+- une demande avec images ou avec un sujet à rechercher ;
+- Bird S 4B et les modèles sans boucle (`canvas_4b_fingerprint.py --check` inchangé).
+
+Les idées de consigne de Kimi Code (MIT) sont reprises et réécrites : voir `docs/THIRD_PARTY.md`.
+
+Mesure live, 3 demandes sur Bird 35B Fast (`docs/measures/project-create-2026-12-10.md`) :
+
+| Demande | Page d'un coup | Projet en boucle |
+| --- | --- | --- |
+| Kanban | 1 fichier, 590 lignes, 47,8 s | 11 fichiers, 695 lignes, 7 tests verts, 72,0 s |
+| Budget | 3 fichiers, 331 lignes, 34,7 s | 12 fichiers, 769 lignes, 6 tests verts, 64,9 s |
+| Portfolio | 1 page HTML, fonctions 6/7, 25,7 s | 4 pages HTML, fonctions 7/7, 7 tests verts, 100,2 s |
+
+Dans les six cas, la page s'affiche, sans erreur JavaScript.
+
+EN: a new app or site request on a loop model is a project when Bird says so (``scope`` in the kit's structured
+call). It is built file by file in the work loop (split css/ and js/, README, tests run on Bird Runner, page checked
+in a browser before the end), shown in the canvas as each version is saved, and bound to its repository for the
+next turns. Live, on 3 requests: 11–14 files instead of 1–3, tests passing, every page checked.
+
 ## Connecter un dépôt à une conversation
 
 *10/12/2026. Demande : « propose comme dans Claude Code de connecter un repo avant de commencer une conversation »,
@@ -219,7 +360,9 @@ d'erreur le dit et les projets restent dans le dossier temporaire.
    est supprimé ; quotas `BIRD_CODE_MAX_PROJECTS`, `BIRD_CODE_QUOTA_MB`, `BIRD_CODE_PROJECT_MB`.
 2. **OAuth GitHub (facultatif, recommandé)** : créer une *GitHub OAuth App* (Settings → Developer settings → OAuth
    Apps), URL de rappel `https://<domaine>/api/code/github/oauth/callback`, puis `BIRD_GITHUB_CLIENT_ID`,
-   `BIRD_GITHUB_CLIENT_SECRET` et `BIRD_PUBLIC_URL=https://<domaine>`. Portée demandée : `repo read:user`. Sans OAuth,
+   `BIRD_GITHUB_CLIENT_SECRET` (variables d'environnement, ou collés dans `/admin` → « Réglages sécurisés »,
+   `docs/ADMIN.md` ; l'environnement a priorité) et `BIRD_PUBLIC_URL=https://<domaine>`. Portée demandée :
+   `repo read:user`. Sans OAuth,
    la personne colle un jeton à grain fin (droits : Contents en écriture, Pull requests en écriture, Metadata en
    lecture), scellé aussitôt.
 3. **Egress** : `api.githubcopilot.com` et `github.com` (échange OAuth) doivent être permis par le garde ; les hôtes
@@ -283,6 +426,21 @@ the repository as a sealed tar in the private `code-projects` bucket, a per-inst
 writes replayed on top of each other (no commit lost), per-owner quotas, TTL, and projects of a signed-in person
 refused to anyone else. Owner setup: `BIRD_CODE_DIR` (persistent storage) or the Supabase store,
 optional `BIRD_GITHUB_CLIENT_ID` / `BIRD_GITHUB_CLIENT_SECRET` / `BIRD_PUBLIC_URL`, egress for
+`api.githubcopilot.com` and Git hosts, Bird Runner for `project_run`. Not yet: private-repo import, binary push and
+deletions on push, object storage for serverless, training examples and live measurement of commit messages.
+
+**Work loop (Bird 35B / 35B Fast).** On models whose autonomy allows it, editing a code page tied to a project runs an
+agent loop (`birds/canvas/work.py`): read, search, exact multi-edit with nearest-lines errors, write, delete, move,
+diff, undo its own versions, a to-do list, and commands on Bird Runner with the project folder kept between runs.
+Budgets, a repetition guard that still allows re-running tests after an edit, a stuck stop after the same error
+three times, an end gate (never "done" while the last run failed) and automatic continuation of long turns (a
+segment stops before the request's end, before a generation or a run that could not finish in time; each continue
+token runs once). Command confirmation is consent, not a sandbox: Bird Runner's isolation is the barrier. The
+project overview of the first message is treated as untrusted data (secrets redacted, `.env` never shown). The
+turn's receipt counts every segment's tokens and energy. In the chat outside the loop, `project_run` now shows its
+console card like any Bird Runner run.
+Live: 11 steps in 17 s on Bird 35B Fast, failing test fixed and dark-mode toggle added, tests green.
+
 `api.githubcopilot.com` and Git hosts, Bird Runner for `project_run`. **Connect a repository** (a small git button in the composer, like Claude Code's « Select repository »): before
 the first message, pick none, a recent Bird project, a new one, or one of your GitHub repositories and a branch
 (private ones too: a copy made with your sealed token, sent to github.com only); each turn then sends `repo: {id}`
@@ -290,3 +448,9 @@ and the model gets the project tools plus a note (name, branch, short tree, READ
 Read only after the first message unless « Change repository »; the last choice is the default; hidden in secure
 mode. Not yet: private-repo import from the canvas, binary push and
 deletions on push, training examples and live measurement of commit messages.
+
+**A new project (10/12/2026).** On Bird 35B / 35B Fast, a new app or site request that Bird calls a project (`scope`
+in the kit's structured call) is built in the work loop from its first file: split `css/` and `js/`, README, tests
+run on Bird Runner, page checked in a browser before the turn may end; the canvas shows each saved version and binds
+the page to its repository. Live on 3 requests: 11–14 files instead of 1–3, tests passing, all pages checked
+(`docs/measures/project-create-2026-12-10.md`).

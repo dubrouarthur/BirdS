@@ -35,6 +35,7 @@ export const ANSWER_STRINGS = {
     "tool.find_demarche": "Vos droits et démarches",
     "tool.find_recipe": "Recette",
     "tool.get_brief": "Brief du matin",
+    "tool.connect_mcp": "Connecteurs",
     "tool.file_job": "Conversion de fichiers",
     "tool.run_command": "Console",
     "tool.unknown": "Outil",
@@ -89,6 +90,7 @@ export const ANSWER_STRINGS = {
     "live.make_diagram": "Bird trace le schéma",
     "live.make_qr": "Bird génère le QR code",
     "live.find_recipe": "Bird cherche la recette",
+    "live.connect_mcp": "Bird cherche le connecteur",
     "live.file_job": "Bird convertit vos fichiers",
     "live.run_command": "Bird travaille dans sa console",
     // « Zéro chiffre inventé » (figures.js): each figure of the answer and where Bird found it
@@ -161,6 +163,7 @@ export const ANSWER_STRINGS = {
     "tool.find_demarche": "Your rights and procedures",
     "tool.find_recipe": "Recipe",
     "tool.get_brief": "Morning brief",
+    "tool.connect_mcp": "Connectors",
     "tool.file_job": "File conversion",
     "tool.run_command": "Console",
     "tool.unknown": "Tool",
@@ -215,6 +218,7 @@ export const ANSWER_STRINGS = {
     "live.make_diagram": "Bird is laying out the diagram",
     "live.make_qr": "Bird is making the QR code",
     "live.find_recipe": "Bird is looking for the recipe",
+    "live.connect_mcp": "Bird is looking for the connector",
     "live.file_job": "Bird is converting your files",
     "live.run_command": "Bird is working in its console",
     // « Zero invented figures » (figures.js)

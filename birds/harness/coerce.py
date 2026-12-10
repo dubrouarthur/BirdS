@@ -98,6 +98,12 @@ def coerce(value, spec: dict, path: str, notes: list[str]):
     types = _types(spec)
     if not types or ("string" in types and isinstance(value, str)):
         return value
+    if types == ["string"] and isinstance(value, dict | list):
+        # a file's text that is itself JSON (a package.json written with project_write): the call's parser decoded it
+        # (parse._value); the tool wants the text. Live 10/12/2026: « bloqué par une erreur répétée sur l'écriture
+        # de package.json », the same call refused four times with « is not of type 'string' »
+        notes.append(f"{path}: JSON value kept as its text")
+        return json.dumps(value, ensure_ascii=False, indent=2) + "\n"
     if isinstance(value, str) and ("array" in types or "object" in types):
         s = value.strip()
         if s[:1] in "[{" or s.startswith("```"):

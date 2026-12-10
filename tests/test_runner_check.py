@@ -113,7 +113,7 @@ OK = page("<!doctype html><html lang=fr><head><meta name=viewport content='width
 def test_health_offers_the_browser(service):
     url, _ = service
     h = httpx.get(url + "/healthz", timeout=5).json()
-    assert h["version"] == 6 and h["browser"] is True
+    assert h["version"] >= 7 and h["browser"] is True and h["check"]["shots"] is True
     assert h["check"]["max_s"] <= 15 and {360, 1280} <= set(h["check"]["widths"]) and h["check"]["three"] == "0.187.0"
 
 
@@ -139,6 +139,41 @@ def test_a_good_page_renders_at_both_widths(service):
     assert out["duration_ms"] < 15_000
     c = pagecheck.parse(out)
     assert c.ok and c.card()["status"] == "verified"
+
+
+DARK = page("<!doctype html><html lang=fr><head><meta name=viewport content='width=device-width'><style>"
+            "body{font:18px system-ui;margin:0;padding:24px;background:#fff;color:#111}"
+            "@media (prefers-color-scheme: dark){body{background:#0b0b10}}"
+            ".noise{height:900px;background:repeating-linear-gradient(45deg,#e33 0 7px,#3a3 7px 13px,#33e 13px 21px)}"
+            "</style></head><body><h1>Clair et sombre</h1><p>Texte</p><div class=noise></div></body></html>")  # fmt: skip
+
+
+def test_screenshots_for_the_model_light_and_dark_beside_the_output(service):
+    # v7: one JPEG per width asked, and the dark one at the narrowest width when it differs; the pictures travel in
+    # a file beside the checker's input, so a page whose screenshots pass the 64 000 characters of stdout still
+    # gives a whole report (before: the report was cut and the check « failed »)
+    url, work = service
+    out = check(url, {**body(DARK, "shots"), "shot": 1280, "shots": [360, 1280], "dark": True}).json()
+    assert out["ok"] and out["rendered"], out
+    got = {(s["width"], s["scheme"]) for s in out["shots"]}
+    assert got == {(360, "light"), (1280, "light"), (360, "dark")}, got
+    assert sum(len(s["jpeg"]) for s in out["shots"]) > 64_000 and out["shot"]["png"]
+    import base64
+
+    for s in out["shots"]:
+        raw = base64.b64decode(s["jpeg"])
+        assert raw[:3] == b"\xff\xd8\xff" and len(raw) <= 160_000
+    c = pagecheck.parse(out)
+    assert [(s.width, s.scheme) for s in c.shots] == [(360, "light"), (360, "dark"), (1280, "light")]
+    assert not list(work.rglob(".bird_check_images.json"))  # nothing left in the session
+    # a client of v6 asks for none: none comes, the rest is the same
+    old = check(url, body(DARK, "shots")).json()
+    assert old["ok"] and old["shots"] == [] and old["shot"] is None
+    # same page, no dark rule: the dark screenshot is left out (identical to the light one)
+    plain = check(url, {**body(OK, "shots2"), "shots": [360], "dark": True}).json()
+    assert [(s["width"], s["scheme"]) for s in plain["shots"]] == [(360, "light")]
+    for bad in ({"shots": [999]}, {"shots": [768]}, {"shots": "360"}, {"dark": "yes"}):
+        assert check(url, {**body(OK, "tok"), **bad}).status_code == 400, bad
 
 
 def test_errors_come_with_file_and_line_clicks_and_overflow(service):

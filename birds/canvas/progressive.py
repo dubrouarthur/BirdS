@@ -667,8 +667,12 @@ def write_message(o: Outline, i: int, words: str, lang: str, got: Gathered, lead
     visual = it.visual
     if visual == "chart":
         visual = "chart_data" if got.chart else ("chart_request" if it.data == "request" else "kpi" if facts else "")
-    if visual == "kpi" and not any(re.search(r"\d", t) for _, t in facts) and not re.search(r"\d", words):
-        visual = ""  # key figures with no figure to show: points only, never invented numbers
+    if visual in (("kpi", "chart_request") if free else ("kpi",)) and not any(re.search(r"\d", t) for _, t in facts) \
+            and not re.search(r"\d", words):  # fmt: skip
+        # key figures, or (free canvas) a chart of the request's figures, with no figure to show: points only, never
+        # invented numbers (live 10/12/2026 on the 35B: « Capacité installée: <nombre> » copied from the hint). The
+        # 4B prompt keeps its chart request byte for byte (canvas_4b_fingerprint); its slots are scrubbed on output
+        visual = ""
     if visual == "image" and not got.media:
         visual = ""
     hint = (
@@ -902,6 +906,9 @@ def _clean(text: str) -> str:
     s, what = placeholders.unwrap(text)
     if what:
         text = s
+    # a slot inside a sentence (« ancien chef de projet chez <entreprise>. »): the whole sentence goes, never the
+    # slot alone (live 10/12/2026: « chez . » shipped)
+    text = placeholders.drop_inner(text)
     return re.sub(r"\s{2,}", " ", _NOTE.sub(" ", text)).strip(" :–—-")
 
 
@@ -2188,11 +2195,6 @@ class Pipeline:
             self.res.counts.update(audit.as_dict())
             if removed:
                 self.res.repairs.append(f"{removed} unsourced claim(s) removed (dates, quotations)")
-        if sh is not None and not sh.found and doc["blocks"]:  # written without research: the file says so
-            first = doc["blocks"][0]
-            first["parts"].insert(0, {"t": "callout", "tone": "warn", "text": grounding.notice(
-                sh, self.env.lang, secure=sh.status == "unavailable" and "secure" in (self.env.unavailable or ""))})
-            self.res.counts["honest_notice"] = True
         # sources: numbered by first citation, unknown numbers removed (citations.attach: a « Sources » slide for a
         # deck, footnotes for a document — the same hook any research step uses)
         from . import citations
@@ -2201,6 +2203,14 @@ class Pipeline:
             b.pop("_notes", None)
         cited = citations.attach(doc, self.sources, o.kind)
         self.res.sources = self.sources
+        if sh is not None and not sh.found and not cited and doc["blocks"]:
+            # written without research and nothing cited after all: the file says so (a subject search that failed
+            # while the sections found and cited their own sources is no « rédigé sans recherche »: live 10/12/2026,
+            # s1-t1, the warning stood above nine cited Wikipedia articles)
+            first = doc["blocks"][0]
+            first["parts"].insert(0, {"t": "callout", "tone": "warn", "text": grounding.notice(
+                sh, self.env.lang, secure=sh.status == "unavailable" and "secure" in (self.env.unavailable or ""))})
+            self.res.counts["honest_notice"] = True
         missing = sum(1 for b in doc["blocks"] for p in b["parts"] if p.get("t") == "image" and p.get("missing"))
         body = [b for b in doc["blocks"] if b.get("role") != "sources"]
         self.res.counts.update(figures_dropped=dropped, balanced=cuts, filled=filled, missing_images=missing,

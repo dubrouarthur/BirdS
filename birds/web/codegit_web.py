@@ -53,7 +53,7 @@ _LOG = logging.getLogger("birds.codegit")
 TOKEN = re.compile(r"^cp_[0-9a-f]{32}$")
 MAX_IMPORT_B64 = 4_300_000  # a .zip or a bundle of ~3.2 MB (the host's request limit is 4.5 MB)
 MAX_ZIP_ENTRIES = 4000
-MAX_OPEN = 8  # files opened in the canvas at once (= birds/canvas/code.py MAX_FILES)
+MAX_OPEN = 16  # files opened in the canvas at once (= birds/canvas/code.py MAX_FILES)
 MAX_TEXT_FILE = 60_000  # a file shown in the canvas (= code.MAX_FILE)
 CONFIRM_TTL = 600
 SKIP_DIRS = {".git", "node_modules", "__MACOSX", ".venv", "venv", "__pycache__", ".DS_Store", ".idea", ".vs"}
@@ -952,7 +952,7 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
     async def github_oauth_callback(request: Request, code: str = "", state: str = ""):
         if not rate_allow(request):
             raise fail(429, "rate_limited", "too many requests")
-        cfg = _oauth_cfg()
+        cfg = await asyncio.to_thread(_oauth_cfg)  # the sealed settings may read the database: never on the loop
         if cfg is None:
             raise fail(404, "oauth_off", "GitHub sign-in is not set up on this deployment")
         nonce = request.cookies.get("bird_gh_oauth") or ""
@@ -1175,8 +1175,10 @@ def _policy():
 
 
 def _oauth_cfg() -> tuple[str, str] | None:
-    cid = (os.environ.get("BIRD_GITHUB_CLIENT_ID") or "").strip()
-    sec = (os.environ.get("BIRD_GITHUB_CLIENT_SECRET") or "").strip()
+    """The GitHub app: the environment first, else the values sealed in the console (birds/web/vault.py)."""
+    from . import vault
+
+    cid, sec = vault.setting("BIRD_GITHUB_CLIENT_ID"), vault.setting("BIRD_GITHUB_CLIENT_SECRET")
     return (cid, sec) if cid and sec else None
 
 

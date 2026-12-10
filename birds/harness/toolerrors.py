@@ -125,6 +125,20 @@ def classify(outcome: str, message: str) -> str:
     return ""
 
 
+def transient(error, info: dict | None = None) -> bool:
+    """A failure that the very same call may not meet again: an outage, a timeout, a busy provider, a garbled answer.
+    The repeat guard never counts such a call as done (agent.py): the model may run it again. A wrong argument, a
+    refusal or a missing page fails the same way twice: that one stays a repeat."""
+    if not error:
+        return False
+    code = str((info or {}).get("code") or "")
+    if code.startswith("tool_"):
+        return code[len("tool_") :] in RETRYABLE
+    if code.startswith("page_"):
+        return False
+    return classify("error", str(error)) in RETRYABLE
+
+
 def what(tool: str, lang: str) -> str:
     fr, en = WHAT.get(tool, ("Le service", "The service"))
     return en if lang == "en" else fr
@@ -209,3 +223,13 @@ def describe(tool: str, outcome: str, message: str, lang: str = "fr") -> dict | 
     lg = "en" if lang == "en" else "fr"
     return {"code": code, "summary": summary(tool, code, lg), "model": model_text(tool, code, lg),
             "retry": code in RETRYABLE}  # fmt: skip
+
+
+def not_an_address(lang: str) -> str:
+    """read_page given words that are no web address (no scheme): nothing was read, and nothing was refused — the
+    model must not tell the person that a security policy blocked anything."""
+    if lang == "en":
+        return ("Error: this is not a web address, so nothing was read. Do not mention security or a block; do what "
+                "the person asked without this page.")
+    return ("Erreur : ce n'est pas une adresse web, rien n'a été lu. Ne parle ni de sécurité ni de blocage ; fais ce "
+            "que la personne a demandé sans cette page.")
