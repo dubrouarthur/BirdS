@@ -63,6 +63,8 @@ composants), écrit une page originale dans le canevas de code, la vérifie dans
 code, et décisions contraires (un site nommé pour son contenu, aucun site nommé, une question de méthode) ; chaque
 étiquette passe `check_args` et l'ancrage du routeur avant d'être enseignée. Branché dans
 `scripts/build_tools_mix.py`. Cas d'évaluation séparés : `scripts/router_eval.py --look-at-site`.
+Mesure en direct sur Bird 35B Fast : exactitude 0,500 → 0,917, aucun faux déclenchement
+(`docs/measures/look-at-site-2026-12-10.md`).
 
 ## Tests
 
