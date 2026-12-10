@@ -560,7 +560,7 @@ _RULES = {
 # a page entirely the model's own (``free``: codekit « none » for a model with Autonomy.free_code): no kit.css, no
 # template; what the preview gives it, and the same rules on facts and the network
 _FREE_KIT = {
-    "fr": "[Création libre] Tu écris la page entière à ta façon : ta structure, ton design (aucun kit.css n'est ajouté), "
+    "fr": "[Création libre] Tu écris la page entière à ta façon : ta structure, ton propre design (aucune feuille de style imposée), "
           "canvas 2D, WebGL ou WebGL2, SVG, animations requestAnimationFrame. Un seul index.html autonome ou plusieurs "
           "fichiers (style.css, script.js…). Bibliothèques fournies hors ligne par Bird : three.js 0.187 "
           "(import * as THREE from \"three\" ; extensions « three/addons/… » : OrbitControls, PointerLockControls, "
@@ -568,7 +568,7 @@ _FREE_KIT = {
           "GPUComputationRenderer, Line2…) et lil-gui (import GUI from \"lil-gui\") ; aucune autre bibliothèque en "
           "ligne. Écris le programme en entier, jouable ou utilisable tout de suite : commandes clavier, souris et "
           "tactile, réglages visibles, redimensionnement, 360 px comme grand écran.",
-    "en": "[Free creation] You write the whole page your own way: your structure, your design (no kit.css is added), "
+    "en": "[Free creation] You write the whole page your own way: your structure, your own design (no style sheet imposed), "
           "2D canvas, WebGL or WebGL2, SVG, requestAnimationFrame animations. One self-contained index.html or several "
           "files (style.css, script.js…). Libraries Bird serves offline: three.js 0.187 (import * as THREE from "
           "\"three\"; addons \"three/addons/…\": OrbitControls, PointerLockControls, EffectComposer, UnrealBloomPass, "

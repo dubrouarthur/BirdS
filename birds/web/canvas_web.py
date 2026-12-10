@@ -1217,7 +1217,10 @@ def pick_kit(agent, words: str, lang: str, ctx=None) -> dict | None:
         mode, kind = "rules", ""
     # a model allowed free creation (models.Autonomy.free_code: Bird 35B) may answer « none » for a page entirely its
     # own; the small model keeps its measured template path
-    free = bool(getattr(agent.cfg, "free_code", False))
+    from birds.harness import models as _models
+
+    spec = _models.spec_of(agent.llm)
+    free = bool(getattr(agent.cfg, "free_code", False) or (spec is not None and spec.free_code))
     try:
         picked = codekit.decide(agent.llm if mode != "rules" else None, agent.tok, words, lang=lang, mode=mode,
                                 structured=kind, cache_salt=getattr(agent.cfg, "cache_salt", None),
