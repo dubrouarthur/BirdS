@@ -513,10 +513,40 @@ def _tone(kind_word: str, text: str) -> str:
     return "info"
 
 
+_GRID_ROW = re.compile(r"^\s*(?:[-*]\s*)?(?:at|box)\s*=\s*\"?\s*(\d{1,2})\s*[,; ]\s*(\d{1,2})[^|]*\|\s*(.+)$", re.I)
+
+
+def grid_rows(body: list[str]) -> dict | None:
+    """``::: grid`` written one box a line (« at="1,2,3,2" fill=accent | Réservation | En ligne », a form the larger
+    model invents; live 10/12/2026, s2-t2: read as a table whose first column was the boxes, the slide came out
+    empty): 2 to 6 boxes become cards, and steps when they stand on one row from left to right (a process: drawn
+    with arrows). None when a line is not such a box."""
+    rows = [ln for ln in body if ln.strip()]
+    got = [_GRID_ROW.match(ln) for ln in rows]
+    if not 2 <= len(rows) <= 6 or not all(got):
+        return None
+    items, cols, lines = [], [], set()
+    for m in got:
+        cells = [c.strip() for c in m.group(3).split("|") if c.strip()]
+        if not cells:
+            return None
+        items.append({"title": _cut(_clean_inline(cells[0]), MAX_TITLE),
+                      "text": _cut(_clean_inline(" ".join(cells[1:])), MAX_TEXT)})  # fmt: skip
+        cols.append(int(m.group(1)))
+        lines.add(int(m.group(2)))
+    one_row = len(lines) == 1 and cols == sorted(cols) and len(set(cols)) == len(cols)
+    return {"t": "steps" if one_row and len(items) >= 3 else "cards", "items": items}
+
+
 def directive_part(word: str, rest: str, body: list[str], title: str, repairs: list[str]) -> list[dict] | str:
     """The part(s) of one ``::: type`` block; for ``notes`` the notes text is returned (a str). An unknown type
     resolves through the component registry (``::: jauge`` is drawn as a KPI, ``::: tarifs`` as a table) with a
     visible repair; a block whose body has text never comes out empty (its lines are kept as text)."""
+    if word.lower() in ("grid", "grille"):
+        boxes = grid_rows(body)
+        if boxes is not None:
+            repairs.append(f"a « ::: grid » of one box a line read as {boxes['t']}")
+            return [boxes]
     kind = _TYPE_ALIASES.get(word.lower(), "")
     if kind in FREE_PARTS and not FREE_PARSE.get():
         kind = ""  # the small model's path: as before the free canvas
@@ -859,6 +889,20 @@ def image_line(line: str) -> str | None:
     return None
 
 
+_ARROW = re.compile(r"\s*(?:→|➜|➔|⟶|⇒|-{1,2}>|=>)\s*")
+
+
+def arrow_chain(text: str) -> list[str] | None:
+    """The steps of a paragraph that is only a chain of 3 to 6 short names joined by arrows (« A → B → C »), else
+    None. A sentence that uses an arrow (« de 3 % → 5 % en un an ») has longer or fewer segments and stays text."""
+    segs = [s.strip(" .;,") for s in _ARROW.split(text or "")]
+    if not 3 <= len(segs) <= 6 or not all(segs):
+        return None
+    if any(len(s) > 48 or len(s.split()) > 6 or re.search(r"[.!?:]\s", s) for s in segs):
+        return None
+    return [_cut(s, MAX_TITLE) for s in segs]
+
+
 def _content_parts(lines: list[str], repairs: list[str]) -> list[dict]:
     """Paragraphs, lists, tables, quotes, code fences, Markdown images and sub-headings of a block's free text."""
     # « [Photo : chaton heureux] » written as text or as a bullet is a picture the model meant, never words to print:
@@ -882,7 +926,13 @@ def _content_parts(lines: list[str], repairs: list[str]) -> list[dict]:
     def flush() -> None:
         if para:
             text = " ".join(_clean_inline(p) for p in para if p.strip())
-            if text:
+            chain = arrow_chain(text)
+            if chain:
+                # « Réservation → Retrait → Utilisation → Retour » alone in its paragraph: the process diagram the
+                # model drew with arrows (live 10/12/2026, s2-t2: a line of text where four linked shapes were asked)
+                parts.append({"t": "steps", "items": [{"title": x, "text": ""} for x in chain]})
+                repairs.append("a chain of steps written with arrows became a process diagram")
+            elif text:
                 if _WARN.match(text) or _INFO.match(text):
                     parts.append({"t": "callout", "tone": _tone("", text), "text": _cut(text, MAX_TEXT)})
                 else:

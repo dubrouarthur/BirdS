@@ -297,9 +297,14 @@ function syncBusy() {
 
 /** The messages written while Bird answers, above the message box (nothing until chatux.js is here). */
 function renderQueue() {
+  const r = state.conv && running.get(state.conv.id);
+  const steerTurn = r?.turn || null;
   CU?.renderQueue(state.conv, state.busy, {
     onChange: () => saveConv(),
     onSendNow: (id) => sendQueued(id),
+    // a code work loop runs: a queued message can go to the agent now, read between two of its steps
+    steers: steerTurn ? CU.Q.steersOf(steerTurn) : [],
+    onSteer: steerTurn && CU.Q.canSteer(steerTurn) ? (id) => sendSteer(steerTurn, id) : null,
     onResume: () => sendQueued(),
     onEditEnd: () => {
       // the answer ended while a queued message was being edited: it goes now, as it would have
@@ -342,6 +347,42 @@ function sendQueued(id = null) {
     announce(t("qu.sending"));
   } else conv.queuePaused = true; // not sent (quota, offline, a file to attach again): the person decides
   renderQueue();
+}
+
+/** « Envoyer maintenant à l'agent »: the queued message `id` goes to the code work loop of `turn` at once (its
+ *  inbox on the server, read at its next step). No inbox here (another instance, between two segments): it rides
+ *  with the next segment. It leaves the queue only once it is recorded on the turn. */
+async function sendSteer(turn, id) {
+  const conv = state.conv;
+  if (!CU || !conv || !turn.steerRun) return;
+  const item = CU.Q.queueOf(conv).find((q) => q.id === id);
+  if (!item || !CU.Q.canSteer(turn)) return;
+  CU.Q.remove(conv, item.id);
+  CU.Q.addSteer(turn, item, "pending");
+  renderQueue();
+  let delivered = false;
+  try {
+    const r = await fetch("/api/agent/steer", {
+      method: "POST",
+      headers: requestHeaders(),
+      body: JSON.stringify({ run: turn.steerRun, id: item.id, text: item.text }),
+    });
+    if (r.ok) delivered = !!(await r.json()).delivered;
+  } catch {
+    /* offline or another instance: the message rides with the next segment, or goes back to the queue */
+  }
+  const now = CU.Q.steersOf(turn).find((s) => s.id === item.id);
+  if (delivered && now && now.status === "pending") CU.Q.addSteer(turn, item, "sent");
+  saveConv(conv);
+  if (state.conv === conv) renderQueue();
+  announce(t("qu.steer.sent"));
+}
+
+/** The end of a turn (not a next segment): what the agent never read goes back to the head of the queue. */
+function endSteers(conv, turn) {
+  delete turn.steerRun;
+  if (!CU || !CU.Q.steersOf(turn).length) return;
+  if (CU.Q.requeueUnseen(conv, turn)) saveConv(conv);
 }
 
 /** The end of a turn in `conv`: the next queued message goes when the answer ended well, else the queue pauses. */
@@ -3273,6 +3314,11 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
       if (turn.live) endWake(turn);
       turn.live = null;
       return paintSoon(turn);
+    case "act":
+      // « voir Bird agir »: a change the harness applied, before the answer is written (birds/harness/workbook/hooks.py
+      // act_event); the editor open beside the chat replays it step by step (workbook.js), nothing is drawn here
+      if (conv === state.conv) document.dispatchEvent(new CustomEvent("bird:act", { detail: { turn, act: event } }));
+      return;
     case "user": {
       // the conversation's language, decided by the server from the person's words: kept and sent back
       if (keepConvLang(conv, event.conv_lang, event.conv_lang_src) && conv === state.conv) markConvLang();
@@ -3496,6 +3542,33 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
       if (said) announce(said);
       break;
     }
+    case "bg_task": {
+      // a command Bird started in the background on its remote computer (Bird Runner v8): its card in the console
+      // follows the state the harness read from the runner (terminal-data.js bgOf), never the model's words
+      if (typeof event.id !== "string" || !/^b[0-9a-f]{8}$/.test(event.id)) return;
+      turn.bg = { ...(turn.bg || {}) };
+      turn.bg[event.id] = {
+        status: String(event.status || ""),
+        exit_code: Number.isInteger(event.exit_code) ? event.exit_code : null,
+        ms: Number.isFinite(Number(event.ms)) ? Number(event.ms) : null,
+        out: typeof event.out === "string" ? event.out.slice(-3200) : "",
+      };
+      break;
+    }
+    case "work_steer_open":
+      // the code work loop has an inbox for this turn: a queued message can go to the agent now (queue-data.js)
+      if (typeof event.run === "string" && /^[A-Za-z0-9_-]{8,40}$/.test(event.run)) {
+        turn.steerRun = event.run;
+        if (state.conv?.turns?.includes(turn)) renderQueue();
+      }
+      break;
+    case "work_steer_seen":
+      // the agent read these messages between two steps: they show as read, and never go back to the queue
+      if (CU && CU.Q.markSeen(turn, event.ids) && state.conv?.turns?.includes(turn)) {
+        renderQueue();
+        announce(t("qu.steer.seen"));
+      }
+      break;
     case "work_continue":
       // Bird's work loop used this request's time (birds/canvas/work.py): the signed state, sent back at once when
       // the stream ends to carry on (no click); Stop in between ends the work, the versions saved stay
@@ -4123,6 +4196,8 @@ async function runTurn(turn, extra = {}) {
     const sheet = document.querySelector("[data-confirm-deny]");
     if (turn.status === "confirm" && sheet) sheet.focus();
     release();
+    // a next segment or an approval asked: the turn goes on (its state carries what the agent has not read yet)
+    if (turn.status !== "slice" && turn.status !== "confirm") endSteers(conv, turn);
     afterTurnQueue(conv, turn); // the messages written meanwhile: the next one goes, or the queue pauses
   }
 }
@@ -4590,7 +4665,9 @@ function answerConfirm(turn, allow, { refine = false } = {}) {
     el.setSelectionRange(el.value.length, el.value.length);
     announce(t("confirm.refine.next"));
   }
-  runTurn(turn, allow ? { approved: [token] } : { denied: [token] });
+  const steers = CU ? CU.Q.carrySteers(turn) : []; // what the agent has not read yet rides with the answer
+  const answer = allow ? { approved: [token] } : { denied: [token] };
+  runTurn(turn, steers.length ? { ...answer, work_steer: steers } : answer);
 }
 
 /** Keep the keyboard user's place when the button they pressed disappears (Stop, Regenerate). On a touch
@@ -4740,7 +4817,9 @@ function continueWork(turn, conv) {
   if (state.busy || turn.status !== "slice" || !turn.workNext || state.conv !== conv) return;
   const token = turn.workNext;
   turn.workNext = "";
-  runTurn(turn, { approved: [token] });
+  // the messages sent to the agent it has not read yet ride with the next segment (read at its first step)
+  const steers = CU ? CU.Q.carrySteers(turn) : [];
+  runTurn(turn, steers.length ? { approved: [token], work_steer: steers } : { approved: [token] });
 }
 
 /** The next slice of a long task: the signed state the server sent, the notes it has not seen yet. */

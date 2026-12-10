@@ -189,9 +189,10 @@ les modèles à activer pour que je puisse les gérer » (Bird disait encore dé
 - **Tous en pause** (autorisé ; la console demande confirmation avant d'éteindre le dernier) : `/api/health` dit
   `models_off: true`, `model_state: "off"`, chaque modèle `available: false, reason: "disabled"` ; `/api/chat` refuse
   avant tout décompte avec `503 models_disabled` ; `/api/endpoint/test` répond `status: "models_disabled"`. La page
-  ouvre une fenêtre « Bird est en bêta : nos modèles reviennent très vite. Une question, une idée ? Écrivez-nous à
-  dubrou.arthur@gmail.com » (`beta-pause.js`, chargé à ce moment seulement : `<dialog>` modal natif, Échap et
-  « Fermer », lien `mailto:`), avec le film de Bird (`static/media/bird-beta.mp4`, 960×540, sans son, servi par Bird,
+  ouvre une fenêtre « Bird est en bêta : nos modèles reviennent très vite. Une question, une idée ? Écrivez-nous :
+  nous lisons chaque message. » (`beta-pause.js`, chargé à ce moment seulement : `<dialog>` modal natif, Échap et
+  « Fermer » ; « Nous écrire » ouvre dans la même fenêtre un formulaire de contact, `POST /api/contact`,
+  `birds/web/contact.py`, aucune adresse en clair dans la page, voir docs/ADMIN.md « Messages »), avec le film de Bird (`static/media/bird-beta.mp4`, 960×540, sans son, servi par Bird,
   `preload="none"`, lu en boucle et muet ; sous « réduire les animations » : son affiche et « Lire le film »). La
   zone de saisie reste visible, l'envoi attend (« Bird est en bêta, de retour très vite »). Ouverte d'elle-même une
   fois par page, après la fenêtre d'accueil d'une première visite ; « En savoir plus » la rouvre.

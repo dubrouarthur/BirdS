@@ -615,7 +615,8 @@ def test_create_turn_streams_blocks_and_hides_the_trained_file_tools(monkeypatch
     assert [b["title"] for b in final["doc"]["blocks"]][:2] == ["Contexte", "Chiffres clés"]
     answer = next(e for e in events if e["type"] == "answer")
     assert "canevas" in answer["content"] and "::: kpi" not in answer["content"]
-    assert answer["canvas"] == {"aid": final["aid"], "version": 1}
+    assert {k: v for k, v in answer["canvas"].items() if k != "next"} == {"aid": final["aid"], "version": 1}
+    assert len(answer["canvas"]["next"]) == 2  # the deck's own next steps (templates.deck_next_steps)
     assert "[canvas deck v1" in answer["memo"] and "b2 Chiffres clés" in answer["memo"]
     assert not [e for e in events if e["type"] == "delta"]  # the content goes to the canvas, not the chat
 
@@ -708,7 +709,9 @@ def test_direct_edit_needs_no_model(monkeypatch):
     assert [b["id"] for b in final["doc"]["blocks"]] == ["b1", "b2", "b4", "b5"]
     said = next(e for e in events if e["type"] == "answer")["content"]
     assert "Diapositive 4 (« Évolution ») supprimée : la présentation compte maintenant 5 diapositives." in said
-    assert next(e for e in events if e["type"] == "answer")["canvas"] == {"aid": "a0123456789ab", "version": 3}
+    card = next(e for e in events if e["type"] == "answer")["canvas"]
+    assert {k: v for k, v in card.items() if k != "next"} == {"aid": "a0123456789ab", "version": 3}
+    assert 1 <= len(card["next"]) <= 2  # an edit of a deck ends with its next steps (CLAUDE.md « Continuité »)
 
 
 def test_patch_turn_gives_the_outline_and_applies_operations(monkeypatch):

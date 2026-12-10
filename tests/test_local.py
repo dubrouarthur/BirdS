@@ -149,7 +149,7 @@ def test_every_api_route_needs_the_secret(client):
     assert r.status_code == 401 and r.json()["detail"]["code"] == "pair_required"
     assert chat(client, {**hosted, "X-Bird-Pair": "WXYZ-WXYZ"}).json()["detail"]["code"] == "pair_invalid"
     for path in ("/api/endpoint/test", "/api/tool", "/api/export", "/api/canvas/check", "/api/local/pair",
-                 "/api/title", "/api/agent/note", "/api/health/full"):  # fmt: skip
+                 "/api/title", "/api/agent/note", "/api/agent/steer", "/api/health/full"):  # fmt: skip
         for h in (hosted, {"Origin": LOCAL_URL}, {"Sec-Fetch-Site": "same-origin"}):
             assert client.post(path, json={}, headers=h).status_code == 401, (path, h)
     for method in ("GET", "POST", "DELETE"):

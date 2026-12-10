@@ -33,6 +33,7 @@ from __future__ import annotations
 import dataclasses
 import os
 import re
+import secrets
 import time
 
 from birds.canvas import code as codefiles
@@ -161,6 +162,9 @@ def _tools(token: str, lang: str, cfg, ctx, project_state: dict, live: dict, age
         ctx.emit({"type": "project", "id": token, "head": sha})
         if extra and extra.get("new"):
             stream_page(ctx, extra, lang)  # a new project: the canvas shows its page as it is built
+
+    if ctx is not None:
+        live["emit"] = ctx.emit  # a background task's card follows its state (« bg_task »)
 
     out = codegit_tools.work_tools(codegit_web.STORE, token, lang=lang, cfg=cfg, on_commit=on_commit, live=live,
                                    state=project_state)  # fmt: skip
@@ -389,8 +393,11 @@ def run_work(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str, s
     if guard.scan_injection(overview):
         policy.tainted = True
     messages.append({"role": "user", "content": ask + "\n\n" + guard.wrap_untrusted(overview, lg)})
+    extra["steer"] = secrets.token_urlsafe(12)
+    _steer_open(ctx, extra)
     loop = workmod.Loop(a, {t.name: t for t in tools}, policy, lg, lvl.thinking, project_state, extra, live,
-                        head=lambda: codegit_web.STORE.open(token).ref(), deadline=_deadline(ctx))  # fmt: skip
+                        head=lambda: codegit_web.STORE.open(token).ref(), deadline=_deadline(ctx),
+                        steer=extra["steer"])  # fmt: skip
     run = loop.run(messages)
     return finish(run, loop, ctx, lg)
 
@@ -458,15 +465,37 @@ def run_new(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str, sy
                            "quand même les tests." if lg == "fr" else "Bird Runner cannot be reached: no project_run "
                            "nor check_page this turn; write the tests anyway.")  # fmt: skip
     messages.append({"role": "user", "content": body})
+    extra["steer"] = secrets.token_urlsafe(12)
+    _steer_open(ctx, extra)
     loop = workmod.Loop(a, {t.name: t for t in tools}, policy, lg, lvl.thinking, project_state, extra, live,
-                        head=lambda: codegit_web.STORE.open(token).ref(), deadline=_deadline(ctx))  # fmt: skip
+                        head=lambda: codegit_web.STORE.open(token).ref(), deadline=_deadline(ctx),
+                        steer=extra["steer"])  # fmt: skip
     run = loop.run(messages)
     return finish(run, loop, ctx, lg)
 
 
-def resume_work(agent, state: dict, decision: bool | None, ctx):
+def _steer_open(ctx, extra: dict) -> None:
+    """The page learns the turn's id for « Envoyer maintenant à l'agent » (the person's messages while it works)."""
+    if ctx is not None and re.fullmatch(r"[A-Za-z0-9_-]{8,40}", str(extra.get("steer") or "")):
+        ctx.emit({"type": "work_steer_open", "run": extra["steer"]})
+
+
+def carried_steers(raw) -> list[dict]:
+    """The person's messages the page carries with a segment (sent while no loop of this process held the turn):
+    checked, the newest STEER_MAX."""
+    out = []
+    for item in raw if isinstance(raw, list) else []:
+        if isinstance(item, dict) and re.fullmatch(r"[A-Za-z0-9_-]{1,32}", str(item.get("id") or "")):
+            text = str(item.get("text") or "").strip()[: workmod.STEER_CHARS]
+            if text:
+                out.append({"id": str(item["id"]), "text": text})
+    return out[-workmod.STEER_MAX :]
+
+
+def resume_work(agent, state: dict, decision: bool | None, ctx, steers=None):
     """A work loop paused on a confirmation, or a segment whose time was spent (« continue »): carried on from its
-    signed state, with the same project, budgets and counters."""
+    signed state, with the same project, budgets and counters. ``steers``: the person's messages the page carried
+    (read at the segment's first step)."""
     from birds.harness import reflexion as reflex
 
     from . import codegit_web
@@ -483,8 +512,14 @@ def resume_work(agent, state: dict, decision: bool | None, ctx):
     lvl = reflex.LEVELS.get(str(extra.get("level") or ""))
     a = _loop_agent(agent, tools, lvl)
     policy = workmod.WorkPolicy.load(state.get("policy") or {})
+    carried = carried_steers(steers)
+    if carried:
+        mem = state.setdefault("mem", {})
+        mem["steer_pending"] = [*(mem.get("steer_pending") or []), *carried][-workmod.STEER_MAX :]
+    _steer_open(ctx, extra)
     loop = workmod.Loop(a, {t.name: t for t in tools}, policy, lg, bool(state.get("thinking")), project_state, extra,
-                        live, head=lambda: codegit_web.STORE.open(token).ref(), deadline=_deadline(ctx))  # fmt: skip
+                        live, head=lambda: codegit_web.STORE.open(token).ref(), deadline=_deadline(ctx),
+                        steer=str(extra.get("steer") or ""))  # fmt: skip
     run = loop.run(resume=state, decision=decision)
     return finish(run, loop, ctx, lg)
 

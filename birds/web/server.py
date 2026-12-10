@@ -41,6 +41,7 @@ from birds.harness.tools.scope import parse as scope_parse  # « + Outils » ›
 
 from . import accounts as accounts_mod
 from . import assets, outbound_stats, search_stats, tokens
+from . import contact as contact_mod
 from . import endpoint as ep
 from . import local_beta as local_beta_mod
 from . import quota as quota_mod
@@ -295,6 +296,17 @@ class AgentNoteBody(AgentNoteIn):
     run: str = Field(min_length=8, max_length=40, pattern=r"^[A-Za-z0-9_-]+$")
 
 
+class SteerIn(BaseModel):
+    """A message the person sends to Bird while its code work loop runs (« Envoyer maintenant à l'agent »)."""
+
+    id: str = Field(min_length=1, max_length=32, pattern=r"^[A-Za-z0-9_-]+$")
+    text: str = Field(min_length=1, max_length=8000)
+
+
+class SteerBody(SteerIn):
+    run: str = Field(min_length=8, max_length=40, pattern=r"^[A-Za-z0-9_-]+$")
+
+
 class PersonalIn(BaseModel):
     """« Instructions personnalisées » (Réglages → Personnalisation): the person's preferences, capped like the form;
     birds.harness.personal cleans and quotes them, they never become Bird's rules."""
@@ -369,6 +381,9 @@ class ChatBody(BaseModel):
     agent_plan: AgentPlanIn | None = None  # « Lancer »: the signed plan, edited
     agent_slice: str | None = Field(default=None, max_length=600_000)  # the next slice of a long task (signed state)
     agent_notes: list[AgentNoteIn] = Field(default_factory=list, max_length=12)  # notes not delivered live
+    # the person's messages to a running code work loop not delivered live (between two segments): read at the next
+    # segment's first step (birds/canvas/work.py STEER)
+    work_steer: list[SteerIn] = Field(default_factory=list, max_length=8)
     lang: Literal["fr", "en"] = "fr"
     # the hosted model chosen in the selector (birds/harness/models.py ids); checked against the registry, anything
     # unknown or unavailable answered by the default model with a notice (birds/web/models_web.py)
@@ -1516,6 +1531,17 @@ def create_app(
             if not hmac.compare_digest(given.encode("utf-8"), s.access_code.encode("utf-8")):
                 raise ApiError(401, "access_code", "a valid access code is required")
 
+    @app.post("/api/agent/steer")
+    def agent_steer(body: SteerBody, request: Request) -> dict:
+        """« Envoyer maintenant à l'agent »: the person's message for a code work loop at work in this process, read
+        at its next step. Not here (another instance, or between two segments): ``delivered`` is false and the
+        browser sends it with the next segment."""
+        guard_request(request)
+        from birds.canvas import work as workmod
+
+        delivered = workmod.STEER.deliver(body.run, {"id": body.id, "text": body.text.strip()})
+        return {"ok": True, "delivered": delivered, "id": body.id}
+
     @app.post("/api/agent/note")
     def agent_note(body: AgentNoteBody, request: Request) -> dict:
         """« Ajouter une consigne »: a typed instruction for a team at work in this process. Not here (another
@@ -1621,6 +1647,8 @@ def create_app(
     relay_limiter = RateLimiter(30)
     # webinar sign-ups from the « À propos » site (birds/web/webinar.py, docs/WEBINAR.md): 5 a minute per address
     webinar_mod.mount(app, s, same_origin=same_origin, client_ip=client_ip, api_error=ApiError, limiter=RateLimiter(5))
+    # « Nous écrire » (birds/web/contact.py): stored in Supabase, e-mailed to the owner with Resend; 3 a minute per address
+    contact_mod.mount(app, s, same_origin=same_origin, client_ip=client_ip, api_error=ApiError, limiter=RateLimiter(3))
     # the Bird API (docs/API.md): /api/v1/* by key, server to server, and the « Clés API » routes of the Settings
     from . import api_account, api_v1
 
@@ -2277,6 +2305,7 @@ def create_app(
             agent_plan=agent_plan,
             agent_slice=agent_slice,
             agent_notes=[n.model_dump() for n in body.agent_notes],
+            work_steer=[n.model_dump() for n in body.work_steer],
             reflexion=body.reflexion,
             canvas=canvas_in,
             repo=repo_in,

@@ -215,6 +215,25 @@ sensibles, une machine par conversation, § « Une machine par conversation ») 
 session au plus) : c'est pourquoi la passerelle est éteinte par défaut ; une mémoire partagée anonyme n'est bornée
 que par l'espace d'adressage : régler aussi la limite mémoire du service chez l'hébergeur.
 
+## Tâches en arrière-plan (runner v8, 10/12/2026)
+
+Idée reprise de Kimi Code (MIT) : une commande longue (serveur de développement, longue suite de tests, build en
+mode veille) démarre et rend la main ; on lit sa sortie par pages ; on l'arrête. `POST /v1/bg` (jeton
+`RUNNER_TOKEN`) : `{"action": "start", "code", "timeout"}` → `{"id": "b1f2e3d4", "status": "running"}` ;
+`{"action": "read", "id", "offset"?, "limit"?}` → état (`running`, `done`, `stopped`, `timed_out`), code de sortie,
+texte (stdout et stderr mêlés, dans l'ordre), `next`, `size`, `dropped` ; `{"action": "stop", "id"}` ;
+`{"action": "list"}`. La tâche tourne dans le même bac à sable qu'une exécution (espaces de noms, utilisateur de la
+session, limites) ; sa sortie reste en mémoire du service (sa fin au-delà de `RUNNER_BG_KEEP_KB`, 1 Mo), jamais dans
+le dossier de la session. `/v1/exec` avec `"join": "<id>"` exécute la commande **dans les espaces de noms de la
+tâche** (sa boucle locale, son `/tmp`) : c'est ainsi qu'un `curl http://127.0.0.1:PORT` atteint le serveur qu'elle a
+lancé, et rien d'autre ; le service (root) entre lui-même dans ces espaces puis devient l'utilisateur de la session,
+et la commande tourne dans un espace utilisateur à elle (elle ne peut pas défaire les montages qui cachent les autres
+sessions). Une autre session ne voit ni ne rejoint la tâche (404). Limites : `RUNNER_BG_PER_SESSION` (3) tâches en
+même temps, `RUNNER_BG_MAX_S` (900 s) chacune, temps compté dans le quota horaire de la session ; le ménage arrête
+les tâches d'une session expirée. `/healthz` annonce `"version": 8` et `"background": {max_s, per_session, join,
+keep_kb}` ; un harnais face à un runner v7 n'offre pas la fonction (rétrocompatible). Tests :
+`tests/test_runner_bg.py` (service réel), `tests/test_work_background.py` (boucle de travail).
+
 ## Vérifier une page : le navigateur de Bird (runner v6, 10/12/2026)
 
 Le harnais exécute et vérifie : quand Bird 35B (`models.Autonomy.free_code`) écrit ou modifie une page du canevas

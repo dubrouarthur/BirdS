@@ -57,7 +57,8 @@ export function renderQueue(conv, busy, hooks) {
   const box = queueBox();
   if (!box) return;
   const list = Q.queueOf(conv);
-  if (!list.length) {
+  const steers = busy && Array.isArray(hooks.steers) ? hooks.steers : [];
+  if (!list.length && !steers.length) {
     editingId = null;
     box.hidden = true;
     box.replaceChildren();
@@ -120,6 +121,10 @@ export function renderQueue(conv, busy, hooks) {
         { class: "qu-acts" },
         paused &&
           btn("qu-now", "send", t("qu.send.now"), () => hooks.onSendNow(q.id), { "data-act": "qu-now" }),
+        // a code task runs: this message goes to the agent now, read between two of its steps (Kimi Code's steer)
+        !paused &&
+          hooks.onSteer &&
+          btn("qu-steer", "send", t("qu.steer"), () => hooks.onSteer(q.id), { "data-act": "qu-steer" }),
         btn("qu-edit", "edit", t("qu.edit"), () => {
           editingId = q.id;
           editDraft = q.text;
@@ -136,12 +141,37 @@ export function renderQueue(conv, busy, hooks) {
       ),
     );
   };
+  // the messages already sent to the running agent: « Transmis » until it reads them, then « Lu par l'agent »
+  const sent = steers.length
+    ? h(
+        "ul",
+        { class: "qu-steers", "aria-label": t("qu.steer.list") },
+        steers.map((s) =>
+          h(
+            "li",
+            { class: `qu-steer-item qu-steer-${s.status === "seen" ? "seen" : "sent"}`, "data-steer": s.id },
+            icon(s.status === "seen" ? "check" : "send"),
+            h("span", { class: "qu-text", text: s.text, title: s.text }),
+            h("span", { class: "qu-steer-state", text: t(s.status === "seen" ? "qu.steer.read" : "qu.steer.waiting") }),
+          ),
+        ),
+      )
+    : null;
+  if (!list.length) {
+    box.classList.remove("qu-paused");
+    box.replaceChildren(h("div", { class: "qu-head" }, h("span", { class: "qu-title", text: t("qu.steer.title") })), sent);
+    return;
+  }
   box.replaceChildren(
+    sent,
     h(
       "div",
       { class: "qu-head" },
       h("span", { class: "qu-title", text: `${t("qu.title")} · ${list.length}` }),
-      h("span", { class: "qu-note", text: paused ? t("qu.paused") : t(list.length > 1 ? "qu.running.many" : "qu.running") }),
+      h("span", {
+        class: "qu-note",
+        text: paused ? t("qu.paused") : hooks.onSteer ? t("qu.steer.hint") : t(list.length > 1 ? "qu.running.many" : "qu.running"),
+      }),
       paused &&
         h("button", { class: "btn btn-quiet btn-small qu-resume", type: "button", "data-act": "qu-resume", onclick: hooks.onResume },
           icon("play"), h("span", { class: "btn-label", text: t("qu.resume") })), // prettier-ignore

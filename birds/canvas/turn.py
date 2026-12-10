@@ -1172,6 +1172,9 @@ def finish_doc(doc: dict, kind: str, words: str, lang: str, repairs: list[str] |
         from . import templates
 
         dsl.merge_untitled(doc, repairs)
+        from . import docops
+
+        repairs.extend(docops.dedupe_headings(doc, new=True))  # a heading written twice (its own title, a copy)
         dsl.settle_kpis(doc)
         wrote = doc.get("template")
         doc["template"], how = templates.pick(wrote, words, doc.get("title") or "")
@@ -1220,6 +1223,9 @@ class Plan:
     # new subject and query, the rejected sources in its ``avoid``), never on the version being replaced
     redo: bool = False
     research: object = None  # grounding.Choice of a redo
+    # a new deliverable asked beside the open one (the router's « new »: « la lettre de motivation qui va avec » the
+    # CV): the open one's text, given with the request so the new one is written from it, never from placeholders
+    beside: str = ""
     ask: dict | None = None  # mode « ask » from the model's clarifying question (harness/clarify.py): its card
     # the pictures the conversation holds ([{name, turn, b64}], birds/web/made.pictures): an image part that names
     # one is given it (canvas/files.place)

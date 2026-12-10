@@ -106,6 +106,44 @@
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
+/* the messages already sent to a running code agent (« Envoyer maintenant à l'agent ») */
+.qu-steers {
+  display: grid;
+  gap: 4px;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+  grid-template-columns: minmax(0, 1fr);
+}
+.qu-steer-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-block-size: 32px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  border: 1px dashed var(--line-strong);
+  font-size: var(--fs-s, 14px);
+  color: var(--ink-2);
+}
+.qu-steer-item svg {
+  flex: none;
+  inline-size: 16px;
+  block-size: 16px;
+  color: var(--muted);
+}
+.qu-steer-seen {
+  border-style: solid;
+  border-color: var(--line);
+}
+.qu-steer-seen svg {
+  color: var(--eco);
+}
+.qu-steer-state {
+  flex: none;
+  font-size: var(--fs-xs, 12px);
+  color: var(--muted);
+}
 .qu-edit-acts {
   display: flex;
   justify-content: flex-end;

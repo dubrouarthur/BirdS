@@ -1106,10 +1106,33 @@ def test_static_payload_budget():
     # context-note.js +4.3 kB, context-note-data.js +2.4 kB with its FR/EN strings, personal.css +2.1 kB, app.js
     # +1.0 kB, index.html slot; +9.8 kB): measured 5083720 after the merge, ceiling 5085000
     # merged with the documents, the Unsloth arms and lots A and B (10/12/2026): measured 5098824, ceiling 5100500
+    # « Nous écrire » (10/12/2026, docs/ADMIN.md: the contact form in the « Bird est en bêta » dialog, the owner's
+    # address never in the page; beta-pause.js 12.5 kB, beta-pause-data.js 7.4 kB, beta-pause.css 5.2 kB, fetched only
+    # when every model is off; +15.4 kB): under its branch's ceiling, unchanged there
+    # merged with « Nous écrire » (10/12/2026, +16.1 kB): measured 5100465, ceiling 5102000
+    # « Voir Bird agir » (editor-actions E1, 10/12/2026, docs/SPREADSHEET.md: bird-cursor.js 17.7 kB and
+    # bird-cursor.css 6.1 kB, imported at the first action only, never on the first screen; the replay in workbook.js
+    # +6.5 kB, canvas.js +2.3 kB, sheet-assist.js +1.0 kB, the pending cells and blocks in workbook.css and canvas.css
+    # +1.1 kB, app.js and activity.js +0.4 kB; +35.1 kB): measured 5133942 after the merge, ceiling 5135500
+    # merged with « Nous écrire » and « Voir Bird agir » (10/12/2026): measured 5150059, ceiling 5151500
+    # background commands in the work loop's console (10/12/2026, runner v8, docs/CODE_PROJECTS.md: terminal-data.js
+    # bgOf, terminal.js the « arrière-plan » tag and states FR/EN, terminal.css, app.js the bg_task event; +3.8 kB):
+    # measured 5102577, ceiling 5104000
+    # « Envoyer maintenant à l'agent » while the code work loop runs (10/12/2026, docs/CODE_PROJECTS.md: queue-data.js
+    # steers, chatux.js the button and the sent list, chatux-i18n.js FR/EN, chatux.css, app.js the steer events and
+    # sendSteer; +9.4 kB): measured 5111948, ceiling 5113500
+    # merged with the background commands and « Envoyer maintenant à l'agent » (10/12/2026): measured 5163110,
+    # ceiling 5164500
+    # the documents agent (10/12/2026): a file asked while another conversation is shown waits for it (canvas.js
+    # deliver, +1.0 kB), the process slide's arrow heads (canvas.css +0.3 kB), FR/EN strings (+0.3 kB): measured
+    # 5100793, ceiling 5102000
+    # merged with the documents agent (10/12/2026): measured 5152022, ceiling 5153500
+    # merged with the background commands, « Envoyer maintenant à l'agent » and the documents agent (10/12/2026): measured 5165073, ceiling 5166500
     # a new project built by the work loop (10/12/2026, docs/CODE_PROJECTS.md « Un projet neuf »: the canvas binds
     # the page to its project, the preview follows links between the site's pages; canvas.js +1.6 kB, canvas-code.js
     # +0.6 kB): measured 5101026, ceiling 5102500
-    assert total < 5102500, f"static payload is {total} bytes"
+    # merged with the new project built by the work loop and the above (10/12/2026): measured 5167542, ceiling 5169000
+    assert total < 5169000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
@@ -1521,7 +1544,10 @@ def test_harness_steps_files_and_draft_from_a_temporary_workspace(tmp_path, monk
     app, _ = harness_app(outputs)
     with TestClient(app) as client:
         events = chat(client, "Prépare le plan et un mail pour camille@example.org")  # an address the user gave
-    assert types(events, skip=("delta", "user", "step_pending")) == ["step", "step", "step", "step", "answer", "usage", "final", "done"]
+    # the deck made opens in the canvas and its next steps, read in the deck, come at once (templates.deck_next_steps)
+    assert types(events, skip=("delta", "user", "step_pending")) == ["step", "step", "step", "step", "answer", "usage",
+                                                                     "suggestions", "final", "done"]  # fmt: skip
+    assert one(events, "suggestions")["source"] == "harness"
     assert [(s["index"], s["tool"], s["status"]) for s in events if s["type"] == "step"] == [
         (0, "make_slides", "running"),
         (0, "make_slides", "done"),

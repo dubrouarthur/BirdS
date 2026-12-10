@@ -41,7 +41,9 @@ def test_deliver_hands_over_the_file_never_a_patch(monkeypatch):
     run = canvas_web._run_canvas(SimpleNamespace(cfg=SimpleNamespace(), llm=None), p, None,
                                  SimpleNamespace(emit=events.append), user_sent="", words="Exporte-le en .docx.",
                                  system="", history=[], lang="fr", mode="server")  # fmt: skip
-    assert events == [{"type": "canvas", "phase": "deliver", "aid": "a1", "kind": "doc", "format": "docx"}]
+    assert len(events) == 1 and {k: events[0][k] for k in ("type", "phase", "aid", "kind", "format", "version")} == \
+        {"type": "canvas", "phase": "deliver", "aid": "a1", "kind": "doc", "format": "docx", "version": 3}
+    assert events[0]["doc"]["title"] == "Éolien en mer"  # a page that lost the deliverable still makes the file
     assert run.answer == p.said and run.chips == p.chips
     ref = canvas_web.ref(run)  # the answer's card: the version handed over, not a new one
     assert ref["aid"] == "a1" and ref["version"] == 3 and "doc" not in ref and "base" not in ref
@@ -73,7 +75,7 @@ def test_the_page_builds_every_format_the_harness_names():
     from pathlib import Path
 
     js = (Path(__file__).resolve().parents[1] / "birds/web/static/canvas.js").read_text(encoding="utf-8")
-    at = js.index('ev.phase === "deliver"')
+    at = js.index("function deliver(c, ev)")
     listed = re.search(r"/\^\(([a-z|]+)\)\$/", js[at:at + 800])
     assert listed, "the deliver handler checks its formats"
     page = set(listed.group(1).split("|"))

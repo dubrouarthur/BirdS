@@ -69,3 +69,42 @@ test("queue: kept with its conversation on this device, never sent to the synced
   assert.equal(out.queuePaused, undefined);
   assert.equal(Q.queueOf(conv).length, 1, "the device's own copy keeps it");
 });
+
+test("steer: a queued message goes to the running agent, is read, and what it never read comes back to the queue", () => {
+  const conv = {};
+  const turn = {};
+  assert.equal(Q.canSteer(turn), false, "no inbox announced: the queue keeps its usual way");
+  turn.steerRun = "abcDEF123_-x";
+  assert.equal(Q.canSteer(turn), true);
+  const a = Q.enqueue(conv, "Utilise plutôt pytest -x.");
+  const b = Q.enqueue(conv, "Et garde le port 8000.");
+  const c = Q.enqueue(conv, "Puis résume.");
+  Q.remove(conv, a.id);
+  assert.equal(Q.addSteer(turn, a, "pending").status, "pending");
+  assert.equal(Q.addSteer(turn, a, "sent").status, "sent", "the same id is updated, never doubled");
+  Q.remove(conv, b.id);
+  Q.addSteer(turn, b, "pending");
+  assert.deepEqual(Q.carrySteers(turn), [{ id: a.id, text: a.text }, { id: b.id, text: b.text }]);
+  assert.equal(Q.markSeen(turn, [a.id, "unknown"]), 1);
+  assert.equal(Q.markSeen(turn, [a.id]), 0, "read once");
+  assert.deepEqual(Q.carrySteers(turn).map((s) => s.id), [b.id], "a read message never rides again");
+  assert.equal(Q.requeueUnseen(conv, turn), 1);
+  assert.deepEqual(Q.queueOf(conv).map((q) => q.text), [b.text, c.text], "unread: back at the head, in order");
+  assert.deepEqual(Q.steersOf(turn).map((s) => s.status), ["seen"], "what was read stays on the turn");
+  assert.equal(Q.addSteer(turn, { id: "x", text: "   " }), null, "an empty message is never sent");
+});
+
+test("steer: bounded like the server's inbox, and the queue never overflows when messages come back", () => {
+  const turn = { steerRun: "abcDEF123_-x" };
+  for (let i = 0; i < Q.MAX_STEER; i++) assert.ok(Q.addSteer(turn, { id: `s${i}`, text: `m${i}` }));
+  assert.equal(Q.canSteer(turn), false);
+  assert.equal(Q.addSteer(turn, { id: "s99", text: "one too many" }), null);
+  const conv = {};
+  for (let i = 0; i < Q.MAX_QUEUE - 2; i++) Q.enqueue(conv, `q${i}`);
+  assert.equal(Q.requeueUnseen(conv, turn), 2, "only as many as the queue has room for");
+  assert.equal(Q.queueOf(conv).length, Q.MAX_QUEUE);
+  assert.deepEqual(Q.queueOf(conv).slice(0, 2).map((q) => q.text), ["m0", "m1"]);
+  assert.equal(Q.steersOf(turn).length, Q.MAX_STEER - 2, "the rest stays on the turn, never lost");
+  const odd = { steers: [null, { id: 1, text: "x" }, { id: "ok", text: "y" }] };
+  assert.deepEqual(Q.steersOf(odd).map((s) => s.id), ["ok"]);
+});

@@ -2195,11 +2195,6 @@ class Pipeline:
             self.res.counts.update(audit.as_dict())
             if removed:
                 self.res.repairs.append(f"{removed} unsourced claim(s) removed (dates, quotations)")
-        if sh is not None and not sh.found and doc["blocks"]:  # written without research: the file says so
-            first = doc["blocks"][0]
-            first["parts"].insert(0, {"t": "callout", "tone": "warn", "text": grounding.notice(
-                sh, self.env.lang, secure=sh.status == "unavailable" and "secure" in (self.env.unavailable or ""))})
-            self.res.counts["honest_notice"] = True
         # sources: numbered by first citation, unknown numbers removed (citations.attach: a « Sources » slide for a
         # deck, footnotes for a document — the same hook any research step uses)
         from . import citations
@@ -2208,6 +2203,14 @@ class Pipeline:
             b.pop("_notes", None)
         cited = citations.attach(doc, self.sources, o.kind)
         self.res.sources = self.sources
+        if sh is not None and not sh.found and not cited and doc["blocks"]:
+            # written without research and nothing cited after all: the file says so (a subject search that failed
+            # while the sections found and cited their own sources is no « rédigé sans recherche »: live 10/12/2026,
+            # s1-t1, the warning stood above nine cited Wikipedia articles)
+            first = doc["blocks"][0]
+            first["parts"].insert(0, {"t": "callout", "tone": "warn", "text": grounding.notice(
+                sh, self.env.lang, secure=sh.status == "unavailable" and "secure" in (self.env.unavailable or ""))})
+            self.res.counts["honest_notice"] = True
         missing = sum(1 for b in doc["blocks"] for p in b["parts"] if p.get("t") == "image" and p.get("missing"))
         body = [b for b in doc["blocks"] if b.get("role") != "sources"]
         self.res.counts.update(figures_dropped=dropped, balanced=cuts, filled=filled, missing_images=missing,

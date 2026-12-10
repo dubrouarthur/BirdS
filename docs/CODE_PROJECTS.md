@@ -86,7 +86,10 @@ Dans le chat hors boucle (Bird S 4B compris), les outils du projet sont inchang�
 
 Ce que le modèle lit est exact : `project_read` rend des lignes entières et, quand la page s'arrête avant la fin
 demandée, les arguments exacts de la page suivante ; une sortie de commande trop longue garde son début **et** sa fin,
-avec le nombre de caractères retirés. Les notes du harnais arrivent entre `<bird-harness>` et `</bird-harness>` ; ce
+avec le nombre de caractères retirés, et n'est plus perdue (idée de Kimi Code, MIT) : la sortie entière (64 000
+caractères au plus, ses deux bouts au-delà) est gardée dans l'état du tour sous un identifiant `r…`, la coupure donne
+l'appel exact qui lit la partie retirée (`project_output {"id": "r2", "offset": 1333}`), et `project_output` la lit
+par pages de 4 000 caractères (les deux plus récentes sont gardées ; l'état voyage avec la reprise d'un segment). Les notes du harnais arrivent entre `<bird-harness>` et `</bird-harness>` ; ce
 marqueur, dans un fichier ou une sortie d'outil, est cassé avant d'atteindre le modèle (une « note » plantée dans le
 dépôt reste une donnée). La liste de tâches est rappelée toutes les 10 étapes sans mise à jour (une seule tâche en
 cours à la fois), et la consigne de fin demande un audit point par point (prévu n'est pas fait ; jamais « fait » avec
@@ -95,6 +98,45 @@ une vérification rouge ; « bloqué » seulement si la même erreur revient). L
 EN: the loop's reads are true to what they show (whole lines, next-page arguments), long run output keeps head and
 tail, harness notes carry an unforgeable marker, the to-do list is recalled every 10 steps, and the end protocol asks
 for a point-by-point completion audit. The chat's project tools (the 4B path) are unchanged.
+
+**Commandes en arrière-plan (runner v8, idée reprise de Kimi Code, MIT).** Avec un Bird Runner qui l'annonce
+(`/healthz` : `"background"`), `project_run` accepte `background: true` : un serveur de développement, une longue
+suite de tests ou un build part sur l'ordinateur distant et l'outil rend la main tout de suite avec un identifiant
+(`b…`). Le modèle continue son travail, lit la sortie par pages (`project_output` : la page suivante non lue, ou depuis
+un décalage ; `wait_s` attend jusqu'à 30 s qu'elle avance ou se termine) et l'arrête (`project_stop`). Pendant qu'une
+tâche tourne, les autres commandes du tour partagent sa machine (sa boucle locale : `curl http://127.0.0.1:5173`
+atteint le serveur qu'elle a lancé ; rien d'autre). Une tâche qui se termine est annoncée au modèle à l'étape
+suivante, dans une note du harnais (`<bird-harness>`), avec son code de sortie et ce qu'il reste à lire. Limites :
+2 tâches en même temps et 6 par tour (harnais), 600 s par tâche au plus (et le plafond du runner,
+`RUNNER_BG_MAX_S`), comptées dans le temps de calcul de la conversation ; à la fin du tour (réponse, budget, arrêt
+demandé), toute tâche encore en cours est arrêtée, et la carte de la console montre comment chacune a fini. Dans la
+console « Exécution », la commande porte l'étiquette « arrière-plan » et son état vit (« En arrière-plan », sortie
+qui avance, puis « Terminé », « Erreur (code n) » ou « Tâche arrêtée ») d'après les événements `bg_task` du harnais,
+jamais d'après le texte du modèle. Un runner plus ancien (v7) : la fonction est éteinte, l'outil reste le même
+qu'avant ; `BIRD_WORK_BG=0` l'éteint aussi (bras A/B). EN: background commands (dev server, long tests) start, are
+read by pages, stopped, announced when they end, share their machine with the turn's other runs, and never outlive
+the turn; an older runner keeps the feature off.
+
+**Envoyer maintenant à l'agent (idée reprise du « steer » de Kimi Code, MIT).** Pendant que la boucle de code
+travaille, un message écrit dans la file d'attente porte un bouton « Envoyer maintenant à l'agent » : il part dans la
+boîte du tour sur le serveur (`POST /api/agent/steer`, identifiant aléatoire annoncé par l'événement
+`work_steer_open`) et la boucle le lit **entre deux étapes**, comme un message de la personne (rôle `user`, jamais une
+note du harnais : `unforge` retire toute balise imitée), puis continue avec. Il n'est lu qu'une fois (identifiant), la
+boucle ne conclut jamais « terminé » tant qu'un message attend, et rien n'est perdu : arrivé entre deux segments (ou
+sur une autre instance), la page le joint au segment suivant (`work_steer`) ; reçu pendant une pause, il voyage dans
+l'état signé ; jamais lu à la fin du tour, il revient en tête de la file d'attente. Au-dessus de la zone de saisie, la
+liste « Envoyés à l'agent » montre « Transmis » puis « Lu par l'agent » (événement `work_steer_seen`). 8 messages par
+tour, 8 000 caractères chacun. Hors boucle de code, la file d'attente garde son comportement (envoi après la réponse).
+EN: « Send to the agent now » hands a queued message to the running code loop, read between two steps as the
+person's own words, once, never lost (carried to the next segment or back to the queue).
+
+Mesure live (10/12/2026, Bird 35B Fast, runner v8 local dans son bac à sable, `scripts/work_bg_live.py`,
+`docs/measures/work-bg-steer-2026-12-10.json`, une requête à la fois) :
+
+| Cas | Avant | Après |
+| --- | --- | --- |
+| « Lance le site en local, vérifie le titre avec curl, corrige » | réussi en 6,3 s, 3 générations : titre corrigé d'abord, puis serveur et curl dans une seule commande (`… & sleep 1; curl`), serveur tué avec elle | réussi en 5,0 s, 6 générations : serveur en arrière-plan, curl voit l'ancien titre, correction, curl revoit le bon titre, journal du serveur lu ; arrêté en fin de tour |
+| « Corrige le test » + message envoyé 1,5 s après le départ : « ajoute aussi moyenne(a, b) avec un test » | le tour se termine sans `moyenne` (4,1 s) : la demande attend le tour suivant | lu entre deux étapes, `moyenne` et son test ajoutés dans le même tour, 2 tests verts (29,4 s, 5 générations) |
 
 Mesure live (10/12/2026, Bird 35B Fast, projet panier de 5 fichiers, « ajoute un bouton mode sombre et corrige le
 test qui échoue ») : 11 étapes en 17 s — tests lancés (1 échec), correction de `cart.py`, tests verts, bouton et

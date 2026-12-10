@@ -281,6 +281,15 @@ FR / EN, sur des libellés posés à côté du tableau, que la carte ne montre p
 `scripts/office_edit_eval.py` mesure de même, en direct, 20 modifications de diapos et de documents (version
 nouvelle, blocs non concernés intacts, bloc visé changé, suites proposées).
 
+Voir Bird agir (E1, 10/12/2026) : chaque op appliquée devient un pas rejoué sur la grille ou la page (curseur
+« Bird », sélection, ligne `aria-live`, Arrêter, carte « Annuler ce tour »), construit par le harnais à partir des
+faits (`birds/harness/workbook/steps.py`, `birds/canvas/docsteps.py`), jamais du texte du modèle ; aucune op ni aucun
+prompt nouveau. 250 ms par pas, 3 s au plus par lot, 24 pas au plus (12 pour un document) ; mouvement réduit : tout
+d'un coup. `tests/e2e/bird_acts.spec.js` (classeur et document, 1280 et 360 px, clair et sombre, Arrêter, mouvement
+réduit, aucun tiers, aucune erreur CSP) : 4/4 configurations. `trigger_bench.py` : 36 397/36 397, inchangé.
+Empreinte du chemin 4B (`scripts/canvas_4b_fingerprint.py --check`) : identique. Poids : `bird-cursor.js` 17,7 ko et
+`bird-cursor.css` 6,4 ko, chargés à la première action seulement (`import()`), jamais au premier écran.
+
 ---
 
 ## Summary (EN)

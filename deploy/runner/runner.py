@@ -28,6 +28,16 @@ VPS, any Docker host): the application holds users' conversations and keys, this
                       v6: a page of Bird's code canvas run in headless Chromium inside the session's sandbox
                       (check_page.cjs), counted in its computing time; docs/RUNNER.md « Vérifier une page ».
                       v7: « shots » and « dark » ask for screenshots the model looks at (a v6 runner ignores them).
+    POST /v1/bg       {"session": "abc123", "action": "start", "code": "npm run dev", "timeout": 600}
+                   -> {"ok": true, "id": "b1f2e3d4", "status": "running", "timeout_s": 600}
+                      {"action": "read", "id": "b1f2e3d4", "offset": 0, "limit": 64000}
+                   -> {"ok": true, "id", "status": "running" | "done" | "stopped" | "timed_out", "exit_code",
+                       "text", "offset", "next", "size", "dropped", "duration_ms"}
+                      {"action": "stop", "id": …} (same answer, no text) · {"action": "list"} -> {"tasks": [...]}
+                      v8: a long command (a dev server, a long test suite) started in the background, read by pages,
+                      stopped; at most RUNNER_BG_PER_SESSION running per session, RUNNER_BG_MAX_S each, counted in
+                      the session's computing time. /v1/exec with "join": "<id>" runs the command inside that task's
+                      namespaces (its loopback: the server it started answers there). A v7 runner answers 404.
     GET  /healthz  -> {"ok": true, "version": 6, "network": "isolated" | "open", "user": "sandbox" | "same",
                        "stream": true, "browser": true | false, "check": {"max_s", "three", "widths", "chromium"}}
 
@@ -78,7 +88,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-VERSION = 7  # 7: screenshots for the model in the page check ("shots", "dark"; backwards compatible). 6: the page check (POST /v1/check-page, headless Chromium in the session's sandbox). 5: a working computer: loopback, private /tmp, files in subfolders, one uid per session, quotas,
+VERSION = 8  # 8: background tasks (POST /v1/bg; "join" on /v1/exec; backwards compatible). 7: screenshots for the model in the page check ("shots", "dark"; backwards compatible). 6: the page check (POST /v1/check-page, headless Chromium in the session's sandbox). 5: a working computer: loopback, private /tmp, files in subfolders, one uid per session, quotas,
 # the package registries through a filtered gate (opt-in). 4: "stream": true on /v1/exec
 TOKEN = os.environ.get("RUNNER_TOKEN", "")
 ROOT = Path(os.environ.get("RUNNER_WORK", "/work"))
@@ -168,7 +178,7 @@ def ids_for(d: Path | None) -> tuple[int, int] | None:
     return IDS
 
 
-def _limits_for(ids, browser: bool = False):
+def _limits_for(ids, browser: bool = False, keep_user: bool = False):
     """``browser``: a page check (v6). Chromium reserves address space by the terabyte at start (V8's sandbox, its
     allocator's pools) and never fills it: no address-space ceiling then, the memory it really writes stays bounded
     (RLIMIT_DATA, CHECK_MEM_BYTES per process), and the check's whole run by its 15 s deadline."""
@@ -188,7 +198,7 @@ def _limits_for(ids, browser: bool = False):
             resource.setrlimit(resource.RLIMIT_NPROC, (256, 256))
         except (ValueError, OSError):
             pass
-        if ids:
+        if ids and not keep_user:  # keep_user: a run that joins a task (nsenter becomes the session's user itself)
             os.setgroups([])
             os.setgid(ids[1])
             os.setuid(ids[0])
@@ -822,8 +832,9 @@ def _env(d: Path, gate: bool) -> dict[str, str]:
     return {**env, **PKG_ENV} if gate else env
 
 
-def execute(session: str, kind: str, code: str, timeout: float, on_chunk=None) -> dict:
-    """``on_chunk(name, text)``: called with what the program prints while it runs ("stream": true)."""
+def execute(session: str, kind: str, code: str, timeout: float, on_chunk=None, join: str = "") -> dict:
+    """``on_chunk(name, text)``: called with what the program prints while it runs ("stream": true). ``join``: the id
+    of a running background task of the session, whose namespaces the run joins (v8)."""
     d = session_dir(session)
     if _size(d) > SESSION_BYTES:
         return {"ok": False, "error": "session_full", "message": "this session's folder is full"}
@@ -840,13 +851,16 @@ def execute(session: str, kind: str, code: str, timeout: float, on_chunk=None) -
         u["running"] += 1
         timeout = min(timeout, max(1.0, SESSION_RUN_S - used))
     try:
-        return _execute(d, u, kind, code, timeout, on_chunk)
+        into = join_prefix(d, join) if join and kind == "shell" else None
+        if join and into is None:
+            return {"ok": False, "error": "not_running", "message": "this background task is not running"}
+        return _execute(d, u, kind, code, timeout, on_chunk, into)
     finally:
         with _USAGE_LOCK:
             u["running"] -= 1
 
 
-def _execute(d: Path, u: dict, kind: str, code: str, timeout: float, on_chunk=None) -> dict:
+def _execute(d: Path, u: dict, kind: str, code: str, timeout: float, on_chunk=None, into=None) -> dict:
     if kind == "python":
         _write(d, ".bird_run.py", code.encode("utf-8"))
         # when the output is sent as it comes, a printed line is not held back until the program ends
@@ -859,17 +873,19 @@ def _execute(d: Path, u: dict, kind: str, code: str, timeout: float, on_chunk=No
     holder: list = []
     gate = (Gate(d, on_abuse=lambda: holder and _kill(holder[0]))
             if PACKAGES and SEPARATE and not u["blocked"] and kind != "check" else None)  # fmt: skip
+    if into is not None:
+        gate = None  # a run inside a background task: the task's own namespaces (and its gate, if it has one)
     if gate is not None and not gate.start():
         gate = None
-    wrap = ([*SEPARATE, "/bin/sh", "-c", _SEPARATE, "sh", *_separate_args(d, gate.path if gate else "-")]
-            if SEPARATE else NO_NET)  # fmt: skip
+    wrap = (([*SEPARATE, "/bin/sh", "-c", _SEPARATE, "sh", *_separate_args(d, gate.path if gate else "-")]
+             if SEPARATE else NO_NET) if into is None else into)  # fmt: skip
     started, before = time.monotonic(), _snapshot(d)
     timed_out = False
     try:
         env = {**_env(d, gate is not None), **(_check_env(d) if kind == "check" else {})}
         p = subprocess.Popen([*wrap, *cmd], cwd=d, env=env,
                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                             start_new_session=True, preexec_fn=_limits_for(ids_for(d), kind == "check"))  # fmt: skip
+                             start_new_session=True, preexec_fn=_limits_for(ids_for(d), kind == "check", bool(into)))  # fmt: skip
         holder.append(p)
         try:
             if on_chunk is not None:
@@ -907,6 +923,236 @@ def _execute(d: Path, u: dict, kind: str, code: str, timeout: float, on_chunk=No
     if u["blocked"]:
         got["blocked"] = u["blocked"]
     return got
+
+
+# ---------------------------------------------------------------- background tasks (v8)
+# A long command (a dev server, a long test suite, a build) started now and read later, page by page, while the
+# session's other runs go on (idea from Kimi Code's background tasks, MIT: start, read the new output, stop). Its
+# output is kept here, in memory (its end past BG_KEEP), never in the session's folder; it runs in the same sandbox
+# as a run (namespaces, uid, limits) and counts in the session's computing time. A run of the same session may ask
+# to « join » a running task: it then runs inside the task's own namespaces (its loopback, where the server the
+# task started answers; its /tmp), and nowhere else.
+
+BG_MAX_S = float(os.environ.get("RUNNER_BG_MAX_S", "900"))  # the longest a background task may run
+BG_PER_SESSION = int(os.environ.get("RUNNER_BG_PER_SESSION", "3"))  # running at the same time, per session
+BG_KEEP = int(os.environ.get("RUNNER_BG_KEEP_KB", "1024")) * 1024  # bytes of a task's output kept (its end)
+BG_PAGE = 64_000  # bytes of output one read gives at most
+BG_ID = re.compile(r"b[0-9a-f]{8}")
+# a run joins a task's namespaces only when this service is root: it enters them itself, then becomes the session's
+# user (entering the task's nested user namespace would leave it without the right to its network namespace)
+JOIN = os.geteuid() == 0 and bool(shutil.which("nsenter"))
+
+
+class BgTask:
+    """One background task: its process, its output (stdout and stderr together, in order), its state."""
+
+    def __init__(self, d: Path, u: dict, code: str, timeout: float):
+        self.d, self.u, self.code, self.timeout = d, u, code, timeout
+        self.id = "b" + os.urandom(4).hex()
+        self.buf, self.base = bytearray(), 0  # the bytes kept, and how many were dropped before them
+        self.lock = threading.Lock()
+        self.status, self.exit_code = "running", None  # running | done | stopped | timed_out
+        self.started = time.monotonic()
+        self.ended: float | None = None
+        self.gate = None
+        self.p = None
+
+    def start(self) -> None:
+        holder: list = []
+        gate = (Gate(self.d, on_abuse=lambda: holder and _kill(holder[0]))
+                if PACKAGES and SEPARATE and not self.u["blocked"] else None)  # fmt: skip
+        if gate is not None and not gate.start():
+            gate = None
+        self.gate = gate
+        wrap = ([*SEPARATE, "/bin/sh", "-c", _SEPARATE, "sh", *_separate_args(self.d, gate.path if gate else "-")]
+                if SEPARATE else NO_NET)  # fmt: skip
+        self.p = subprocess.Popen([*wrap, "/bin/sh", "-c", self.code], cwd=self.d, env=_env(self.d, gate is not None),
+                                  stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                  start_new_session=True, preexec_fn=_limits_for(ids_for(self.d)))  # fmt: skip
+        holder.append(self.p)
+        threading.Thread(target=self._read, daemon=True).start()
+        threading.Thread(target=self._watch, daemon=True).start()
+
+    def _read(self) -> None:
+        fd = self.p.stdout.fileno()
+        while True:
+            try:
+                b = os.read(fd, 65536)
+            except OSError:
+                break
+            if not b:
+                break
+            with self.lock:
+                self.buf += b
+                if len(self.buf) > BG_KEEP:
+                    cut = len(self.buf) - BG_KEEP
+                    del self.buf[:cut]
+                    self.base += cut
+
+    def _watch(self) -> None:
+        try:
+            code = self.p.wait(timeout=max(0.1, self.started + self.timeout - time.monotonic()))
+        except subprocess.TimeoutExpired:
+            self._end("timed_out")
+            code = self.p.wait()
+        time.sleep(0.2)  # what it printed last is read before the end is told
+        with self.lock:
+            if self.status == "running":
+                self.exit_code = code
+        self._end("done")
+        try:
+            os.killpg(self.p.pid, signal.SIGKILL)  # whatever it left running holds no pipe, no port
+        except (ProcessLookupError, PermissionError):
+            pass
+
+    def _end(self, status: str) -> None:
+        with self.lock:
+            if self.status != "running":
+                return
+            self.status, self.ended = status, time.monotonic()
+        if status != "done":
+            _kill(self.p)
+        if self.gate is not None:
+            self.gate.close()
+        with _USAGE_LOCK:
+            self.u["runs"].append((time.monotonic(), self.ended - self.started))
+            self.u["bg"] = max(0, self.u.get("bg", 0) - 1)
+
+    def stop(self) -> None:
+        self._end("stopped")
+
+    def view(self, offset: int | None = None, limit: int = BG_PAGE) -> dict:
+        """The task's state and its output from ``offset`` (bytes since its start; None: its last ``limit`` bytes)."""
+        with self.lock:
+            size = self.base + len(self.buf)
+            start = max(self.base, size - limit) if offset is None else max(self.base, min(int(offset), size))
+            chunk = bytes(self.buf[start - self.base : start - self.base + limit])
+            status, code, ended = self.status, self.exit_code, self.ended
+        # a character cut at the page's end waits for the next page (unless the task ended: nothing will follow)
+        text = codecs.getincrementaldecoder("utf-8")("replace").decode(chunk, final=status != "running")
+        used = len(text.encode("utf-8")) if "�" not in text else len(chunk)
+        return {"ok": True, "id": self.id, "status": status, "exit_code": code, "text": text, "offset": start,
+                "next": start + min(used, len(chunk)), "size": size, "dropped": self.base,
+                "duration_ms": int(((ended or time.monotonic()) - self.started) * 1000)}  # fmt: skip
+
+    def inside(self) -> int | None:
+        """The host pid of a process inside the task's namespaces, while it runs (None: it does not run)."""
+        if self.status != "running" or self.p is None:
+            return None
+        if not SEPARATE:
+            return self.p.pid  # « unshare --net » runs the command itself in the new namespace (no --fork)
+        try:
+            kids = Path(f"/proc/{self.p.pid}/task/{self.p.pid}/children").read_text().split()
+        except OSError:
+            return None
+        return int(kids[0]) if kids else None
+
+
+_BG: dict[str, dict[str, BgTask]] = {}  # session folder name -> its tasks by id
+_BG_LOCK = threading.Lock()
+
+
+def _session_name(session: str) -> str:
+    return hashlib.sha256(("bird-runner:" + session).encode()).hexdigest()[:32]
+
+
+def bg_start(session: str, code: str, timeout: float) -> dict:
+    d = session_dir(session)
+    if _size(d) > SESSION_BYTES:
+        return {"ok": False, "error": "session_full", "message": "this session's folder is full"}
+    u = usage(d.name)
+    with _USAGE_LOCK:
+        now = time.monotonic()
+        u["runs"] = [(t, s) for t, s in u["runs"] if now - t < SESSION_WINDOW_S]
+        used = sum(s for _, s in u["runs"])
+        if used >= SESSION_RUN_S:
+            return {"ok": False, "error": "session_quota",
+                    "message": f"this session used its {SESSION_RUN_S:g} s of computing time for this hour"}  # fmt: skip
+        if u.get("bg", 0) >= BG_PER_SESSION:
+            return {"ok": False, "error": "bg_full",
+                    "message": f"this session already has {BG_PER_SESSION} background tasks running"}  # fmt: skip
+        u["bg"] = u.get("bg", 0) + 1
+        timeout = min(timeout, BG_MAX_S, max(1.0, SESSION_RUN_S - used))
+    task = BgTask(d, u, code, timeout)
+    try:
+        task.start()
+    except OSError:
+        with _USAGE_LOCK:
+            u["bg"] = max(0, u.get("bg", 0) - 1)
+        raise
+    with _BG_LOCK:
+        tasks = _BG.setdefault(d.name, {})
+        done = [k for k, t in tasks.items() if t.status != "running"]
+        for k in done[: max(0, len(tasks) - 16)]:
+            tasks.pop(k, None)  # the oldest finished ones, past 16
+        tasks[task.id] = task
+    return {"ok": True, "id": task.id, "status": "running", "timeout_s": timeout}
+
+
+def bg_task(session: str, tid: str) -> BgTask | None:
+    with _BG_LOCK:
+        return _BG.get(_session_name(session), {}).get(tid) if BG_ID.fullmatch(tid or "") else None
+
+
+def bg_request(session: str, req: dict) -> dict:
+    """POST /v1/bg: {"action": "start", "code", "timeout"} | {"action": "read", "id", "offset"?, "limit"?} |
+    {"action": "stop", "id"} | {"action": "list"}."""
+    action = req.get("action")
+    if action == "start":
+        return bg_start(session, str(req["code"]), min(max(float(req.get("timeout", 600)), 1.0), BG_MAX_S))
+    if action == "list":
+        with _BG_LOCK:
+            tasks = list(_BG.get(_session_name(session), {}).values())
+        rows = [{k: v[k] for k in ("id", "status", "exit_code", "size", "duration_ms")}
+                for v in (t.view(limit=0) for t in tasks)]  # fmt: skip
+        return {"ok": True, "tasks": rows}
+    task = bg_task(session, str(req.get("id") or ""))
+    if task is None:
+        return {"ok": False, "error": "not_found", "message": "no such background task in this session"}
+    if action == "stop":
+        task.stop()
+        return task.view(limit=0)
+    off = req.get("offset")
+    off = int(off) if isinstance(off, int) and not isinstance(off, bool) and off >= 0 else None
+    lim = req.get("limit")
+    lim = min(BG_PAGE, int(lim)) if isinstance(lim, int) and not isinstance(lim, bool) and lim >= 0 else BG_PAGE
+    return task.view(off, lim)
+
+
+def join_prefix(d: Path, tid: str) -> list[str] | None:
+    """The prefix that runs a command inside the namespaces of the session's running task ``tid``: [] when the runs
+    have no namespace of their own (nothing to join); None when the task does not run."""
+    with _BG_LOCK:
+        task = _BG.get(d.name, {}).get(tid) if BG_ID.fullmatch(tid or "") else None
+    pid = task.inside() if task is not None else None
+    if pid is None or (NO_NET and not JOIN):
+        return None
+    if not NO_NET:
+        return []
+    # entered by this service (root: JOIN), then the session's own uid; the command itself in a user namespace of
+    # its own, like a run's program (it may not undo the mounts that hide the other sessions)
+    ids = ids_for(d)
+    who = ["-S", str(ids[0]), "-G", str(ids[1])] if ids else []
+    return [shutil.which("nsenter") or "nsenter", "-t", str(pid), "-n", *(["-m", "-p"] if SEPARATE else []), *who,
+            "--", "/bin/sh", "-c", 'cd "$1" && shift && exec unshare --user --map-root-user -- "$@"', "sh", str(d)]  # fmt: skip
+
+
+def bg_janitor() -> None:
+    """The tasks of a session folder gone (its TTL) stopped and forgotten; finished tasks forgotten after the TTL."""
+    now = time.monotonic()
+    with _BG_LOCK:
+        items = [(name, dict(tasks)) for name, tasks in _BG.items()]
+    for name, tasks in items:
+        gone = not (ROOT / name).is_dir()
+        for tid, t in tasks.items():
+            if gone and t.status == "running":
+                t.stop()
+            if gone or (t.ended is not None and now - t.ended > SESSION_TTL):
+                with _BG_LOCK:
+                    _BG.get(name, {}).pop(tid, None)
+        with _BG_LOCK:
+            if not _BG.get(name, True):
+                _BG.pop(name, None)
 
 
 # ---------------------------------------------------------------- the page check (v6)
@@ -1085,6 +1331,7 @@ def janitor() -> None:
     while True:
         time.sleep(60)
         now = time.time()
+        bg_janitor()
         try:
             for d in ROOT.iterdir():
                 if d.is_dir() and now - d.stat().st_mtime > SESSION_TTL:
@@ -1116,7 +1363,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(json.dumps(obj, ensure_ascii=False).encode() + b"\n")
         self.wfile.flush()
 
-    def _stream(self, session: str, kind: str, code: str, timeout: float) -> None:
+    def _stream(self, session: str, kind: str, code: str, timeout: float, join: str = "") -> None:
         """/v1/exec with "stream": true: the output line by line while the program runs, then the result. The
         connection closes at the end (no length is known in advance)."""
         self.close_connection = True
@@ -1127,7 +1374,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Connection", "close")
         self.end_headers()
         try:
-            out = execute(session, kind, code, timeout,
+            out = execute(session, kind, code, timeout, join=join,
                           on_chunk=lambda name, text: self._line({"stream": name, "text": text}))  # fmt: skip
         except OSError as e:
             out = {"ok": False, "error": "runner_error", "message": type(e).__name__}
@@ -1142,6 +1389,8 @@ class Handler(BaseHTTPRequestHandler):
                              "sessions": "separated" if SEPARATE else "shared", "ready": not REFUSE,
                              "stream": True, "loopback": bool(SEPARATE), "tmp": "private" if SEPARATE else "shared",
                              "packages": list(PACKAGES) if SEPARATE else [],
+                             "background": {"max_s": BG_MAX_S, "per_session": BG_PER_SESSION, "join": JOIN or not NO_NET,
+                                            "keep_kb": BG_KEEP >> 10},
                              "browser": BROWSER, **({"check": {"max_s": CHECK_S, "three": THREE_VERSION,
                                                                "widths": list(CHECK_WIDTHS), "shots": True,
                                                                "chromium": CHROMIUM_VERSION}} if BROWSER else {}),
@@ -1152,7 +1401,7 @@ class Handler(BaseHTTPRequestHandler):
             self._send(404, {"ok": False, "error": "not_found"})
 
     def do_POST(self):
-        if self.path not in ("/v1/exec", "/v1/files", "/v1/file", "/v1/check-page"):
+        if self.path not in ("/v1/exec", "/v1/files", "/v1/file", "/v1/check-page", "/v1/bg"):
             return self._send(404, {"ok": False, "error": "not_found"})
         given = self.headers.get("Authorization", "")
         if not hmac.compare_digest(given.encode(), ("Bearer " + TOKEN).encode()):
@@ -1175,6 +1424,14 @@ class Handler(BaseHTTPRequestHandler):
                 if kind not in ("python", "shell") or not code.strip():
                     raise ValueError
                 stream = req.get("stream") is True
+                join = str(req.get("join") or "")
+                if join and (kind != "shell" or not BG_ID.fullmatch(join)):
+                    raise ValueError
+            elif self.path == "/v1/bg":
+                if req.get("action") not in ("start", "read", "stop", "list"):
+                    raise ValueError
+                if req.get("action") == "start" and not str(req.get("code") or "").strip():
+                    raise ValueError
             elif self.path == "/v1/check-page":
                 spec = check_request(req)
             else:
@@ -1193,9 +1450,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(429, {"ok": False, "error": "busy"})
         try:
             if self.path == "/v1/exec" and stream:
-                return self._stream(session, kind, code, timeout)
+                return self._stream(session, kind, code, timeout, join)
             if self.path == "/v1/exec":
-                out = execute(session, kind, code, timeout)
+                out = execute(session, kind, code, timeout, join=join)
+            elif self.path == "/v1/bg":
+                out = bg_request(session, req)
             elif self.path == "/v1/check-page":
                 out = check_page(session, spec)
             elif self.path == "/v1/files":
@@ -1203,7 +1462,8 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 out = get_file(session, name)
             self._send(200 if out.get("ok") or out.get("error") == "session_full" else
-                       {"not_found": 404, "too_large": 413, "busy": 429, "session_quota": 429, "no_browser": 503}.get(out.get("error"), 400),
+                       {"not_found": 404, "too_large": 413, "busy": 429, "session_quota": 429, "bg_full": 429, "no_browser": 503,
+                        "not_running": 409}.get(out.get("error"), 400),
                        out)  # fmt: skip
         except OSError as e:
             self._send(500, {"ok": False, "error": "runner_error", "message": type(e).__name__})

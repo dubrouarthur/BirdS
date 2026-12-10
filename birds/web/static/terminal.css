@@ -89,6 +89,17 @@
   color: var(--term-prompt);
   user-select: none;
 }
+/* a command started in the background (Bird Runner v8): a small tag in words after it, never a colour alone */
+.term-bgtag {
+  flex: none;
+  align-self: center;
+  padding: 1px 7px;
+  border: 1px solid var(--term-line);
+  border-radius: 999px;
+  font: 500 0.72rem/1.5 var(--sans);
+  color: var(--term-soft);
+  white-space: nowrap;
+}
 .term-bin {
   min-inline-size: 0;
   font: inherit;
