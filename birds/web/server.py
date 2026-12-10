@@ -37,6 +37,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from birds.harness import cachepolicy
+from birds.harness.tools.scope import parse as scope_parse  # « + Outils » › Recherche
 
 from . import accounts as accounts_mod
 from . import assets, outbound_stats, search_stats, tokens
@@ -387,6 +388,17 @@ class ChatBody(BaseModel):
     redo: Literal["shorter", "longer", "web"] | None = None
     redo_words: int | None = Field(default=None, ge=0, le=20000)
     mem_rev: int | None = Field(default=None, ge=0, le=10**9)  # the memory snapshot the conversation pinned
+    search: SearchIn | None = None  # « + Outils » › Recherche: sources and speed of web_search (tools/scope.py)
+
+
+class SearchIn(BaseModel):
+    """The person's search sources and speed (« + Outils » › Recherche): a hint for web_search, never a reason to
+    search; checked here and again by birds/harness/tools/scope.parse."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    sources: Literal["web", "public", "academic"] = "web"
+    depth: Literal["fast", "deep"] = "fast"
 
 
 class HomeIn(BaseModel):
@@ -2174,6 +2186,7 @@ def create_app(
             pref_candidate=pref_candidate,
             redo=body.redo,
             redo_words=body.redo_words,
+            search=scope_parse(body.search.model_dump()) if body.search else None,
             made=made_in,
             canvas_media=canvas_media,
         )

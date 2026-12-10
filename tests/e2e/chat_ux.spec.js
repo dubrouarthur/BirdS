@@ -359,6 +359,59 @@ part("import", async (page, name, fail, shot) => {
 
 const hasHScroll = (page) => page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1);
 
+// ---------------------------------------------------------------- 5. search sources and speed in « + Outils »
+async function openToolsMenu(page) {
+  await page.click("#btn-tools");
+  await page.waitForSelector("#slash-menu:not([hidden]) .ss-box", { timeout: 8000 });
+}
+
+part("scope", async (page, name, fail, shot) => {
+  await newChat(page);
+  await page.evaluate(() => localStorage.removeItem("bird.searchScope"));
+  await openToolsMenu(page);
+  const checked = (sel) => page.getAttribute(`[data-ss="${sel}"]`, "aria-checked");
+  if ((await checked("sources:web")) !== "true" || (await checked("depth:fast")) !== "true")
+    fail("scope: the default is not Web · Quick");
+  // a tap: chosen, kept in this browser, the menu stays open
+  await page.click('[data-ss="sources:public"]');
+  if ((await checked("sources:public")) !== "true") fail("scope: « Sources publiques » not chosen");
+  const kept = await page.evaluate(() => localStorage.getItem("bird.searchScope"));
+  if (kept !== '{"sources":"public","depth":"fast"}') fail(`scope: kept as ${kept}`);
+  if (await page.locator("#slash-menu").isHidden()) fail("scope: the menu closed on a choice");
+  // the keyboard: Shift+Tab from the message box reaches the choice, the arrows change it, Escape goes back
+  await page.focus("#composer-input");
+  await page.keyboard.press("Shift+Tab");
+  const at = await page.evaluate(() => document.activeElement?.dataset?.ss || "");
+  if (at !== "depth:fast") fail(`scope: Shift+Tab reached « ${at} »`);
+  await page.keyboard.press("ArrowRight");
+  if ((await checked("depth:deep")) !== "true") fail("scope: the arrow did not choose « Approfondi »");
+  if (await hasHScroll(page)) fail("scope: horizontal scroll with the menu open");
+  await shot("5-scope-menu");
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(150);
+  if (!(await page.locator("#slash-menu").isHidden())) fail("scope: Escape did not close the menu");
+  if ((await page.evaluate(() => document.activeElement?.id)) !== "composer-input") fail("scope: Escape did not go back to the message box");
+  if (!(await page.locator("#btn-tools.has-scope").count())) fail("scope: « + Outils » does not show the narrowed search");
+  await shot("5-scope-mark");
+  // the request carries the choice; the model still decides whether to search
+  const bodies = [];
+  const onReq = (r) => r.method() === "POST" && r.url().endsWith("/api/chat") && bodies.push(JSON.parse(r.postData() || "{}"));
+  page.on("request", onReq);
+  await send(page, "Quelles aides pour la rénovation énergétique ?");
+  const first = bodies[0]?.search;
+  if (!first || first.sources !== "public" || first.depth !== "deep") fail(`scope: sent ${JSON.stringify(first)}`);
+  // back to the default: nothing kept, nothing sent
+  await openToolsMenu(page);
+  await page.click('[data-ss="sources:web"]');
+  await page.click('[data-ss="depth:fast"]');
+  if (await page.evaluate(() => localStorage.getItem("bird.searchScope"))) fail("scope: the default is stored");
+  await page.keyboard.press("Escape");
+  await send(page, "Et pour une copropriété ?");
+  page.off("request", onReq);
+  if (bodies.length < 2 || "search" in bodies[1]) fail(`scope: the default sent ${JSON.stringify(bodies[1]?.search)}`);
+  if (await page.locator("#btn-tools.has-scope").count()) fail("scope: the mark stayed after going back to the default");
+});
+
 (async () => {
   const browser = await chromium.launch();
   const problems = [];

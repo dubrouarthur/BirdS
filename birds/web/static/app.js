@@ -2342,11 +2342,28 @@ function updateSlash() {
         : matches.map(row),
     ),
   );
+  // « + Outils » (not a « / » typed): the search sources and speed at its foot (chatux.js, tools/scope.py)
+  if (slashBrowse && CU) menu.append(CU.scopeFooter({ onChange: markScope, onLeave: closeTools }));
   input().setAttribute(
     "aria-activedescendant",
     `slash-${matches[slashIndex].key}`,
   );
   menu.querySelector(".is-active")?.scrollIntoView({ block: "nearest" });
+}
+/** « + Outils » closed, the message box focused again (Escape from the search choice). */
+function closeTools() {
+  slashBrowse = false;
+  updateSlash();
+  input().focus();
+}
+/** The « + Outils » button says when the searches are narrowed (a dot, and its description). */
+function markScope() {
+  const btn = $("btn-tools");
+  const mark = CU?.scopeMark() || "";
+  btn?.classList.toggle("has-scope", !!mark);
+  if (mark) btn?.setAttribute("aria-description", mark);
+  else btn?.removeAttribute("aria-description");
+  if (btn) btn.title = mark;
 }
 /** « + Outils »: the whole catalogue above the message box, keyboard ready (arrows, Enter, Escape). */
 function openTools() {
@@ -3680,6 +3697,8 @@ async function runTurn(turn, extra = {}) {
       // the hosted model chosen in the selector; only where there is a choice (the server checks it again)
       ...(sentModel ? { model: sentModel } : {}),
       agent: turn.agent || state.agent, // "off" for the resend of « Revenir au mode simple »
+      // « + Outils » › Recherche: the sources and speed of web_search, a hint the server checks (tools/scope.py)
+      ...(CU ? CU.scopePayload() : {}),
       // a decided team starts at once: no plan card to approve (asked for nothing but the task); "run" lets the
       // server split a long task into slices the app continues on its own
       // (the plan-card-first flow stays for its tests: localStorage « bird.agentPlan » = "1")
@@ -4839,7 +4858,7 @@ function bind() {
           matches.length;
         return updateSlash();
       }
-      if (e.key === "Enter" || e.key === "Tab") {
+      if (e.key === "Enter" || (e.key === "Tab" && !e.shiftKey)) {
         e.preventDefault();
         return pickSlash(matches[slashIndex].key);
       }
@@ -4905,10 +4924,21 @@ function bind() {
       setTimeout(
         () =>
           document.activeElement !== el &&
+          !$("slash-menu").contains(document.activeElement) &&
           ((slashBrowse = false), updateSlash()),
         0,
       );
   });
+  // the search choice at the foot of « + Outils »: leaving it for anything but the message box closes the menu
+  $("slash-menu").addEventListener("focusout", () =>
+    setTimeout(() => {
+      const at = document.activeElement;
+      if (slashBrowse && at !== el && !$("slash-menu").contains(at)) {
+        slashBrowse = false;
+        updateSlash();
+      }
+    }, 0),
+  );
   for (const id of ["file-input", "photo-camera", "photo-library"])
     $(id).addEventListener("change", (e) => {
       onFiles([...e.target.files]);
@@ -4987,6 +5017,7 @@ function bind() {
       CU = m;
       renderQueue();
       updateComposer();
+      markScope();
       // a reload while the last answer was being written: the server may still keep it, it goes on by itself
       const turns = state.conv?.turns || [];
       if (canResume(turns[turns.length - 1])) engine().then(() => resumeTurn(turns[turns.length - 1]), () => {});

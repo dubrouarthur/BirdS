@@ -386,6 +386,9 @@ class ChatRequest:
     # « Refaire autrement » (birds/harness/redo.py): "shorter" | "longer" | "web", and the previous version's words
     redo: str | None = None
     redo_words: int | None = None
+    # « + Outils » › Recherche: {"sources": "public"|"academic"|"web", "depth": "fast"|"deep"}, checked again by
+    # birds/harness/tools/scope.parse; None: the whole web, quick (as before)
+    search: dict | None = None
 
 
 def reflexion_info(request: ChatRequest, run, lang: str) -> dict | None:
@@ -4250,6 +4253,7 @@ class HarnessBackend:
                                 run = canvas_web.run_canvas(agent, cplan, request, ctx, **canvas_kw)
                         if run is None:
                             agent._home = request.home  # the brief's place, the centre of a kind of place (places.home_centre)
+                            agent._search_scope = request.search  # the person's search sources and speed (tools/scope.py)
                             plain = studio is None and not api and data_prep is None
                             run = agent.run(
                                 user_sent,
@@ -4827,6 +4831,11 @@ class HarnessBackend:
                 summary = _t(lang, "Résultat reçu de {s}", "Result received from {s}").format(s=info["studio"]["server"])
             if step.tool == "web_search" and info.get("not_recent"):
                 summary += _t(lang, " · encyclopédie, non actualisé", " · encyclopedia, not up to date")
+        if step.tool == "web_search" and info.get("scope"):  # « + Outils » › Recherche: the sources searched
+            from birds.harness.tools.scope import label as scope_label
+
+            if scope_label(info["scope"], lang):
+                summary += f" · {scope_label(info['scope'], lang)}"
         if step.tool == "web_search" and info.get("tried"):  # the engines asked, as one line (no URL, no query)
             info["trail"] = search_trail(info.pop("tried"), lang)
             if status == "error":

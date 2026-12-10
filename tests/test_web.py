@@ -1005,7 +1005,9 @@ def test_static_payload_budget():
     # the « Reprendre » card in turns.js, rs.* strings; +8.9 kB): measured 4581103, ceiling 4582000
     # importing a ChatGPT / Claude export (10/12/2026: history-import*.js and .css, loaded on the button's click but
     # its strings; +27.1 kB): measured 4608222, ceiling 4609000
-    assert total < 4609000, f"static payload is {total} bytes"
+    # search sources and speed in « + Outils » (10/12/2026: search-scope-data.js, chatux.js scopeFooter, ss.* strings,
+    # chatux.css; +9.9 kB): measured 4618084, ceiling 4619000
+    assert total < 4619000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

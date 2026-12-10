@@ -2,10 +2,11 @@
 // box while Bird answers (queue-data.js), the search sources and speed in « + Outils » (search-scope-data.js). Strings:
 // chatux-i18n.js; styles: chatux.css. Pure logic is tested in tests/js/queue.test.mjs and search-scope.test.mjs, the
 // whole in tests/e2e/chat_ux.spec.js.
-import { announce, h, icon, t } from "./core.js";
+import { announce, h, icon, store, t } from "./core.js";
 import { STRINGS } from "./i18n.js";
 import { CHATUX_STRINGS } from "./chatux-i18n.js";
 import * as Q from "./queue-data.js";
+import * as SS from "./search-scope-data.js";
 
 for (const [lang, strings] of Object.entries(CHATUX_STRINGS)) Object.assign(STRINGS[lang], strings);
 
@@ -152,4 +153,91 @@ export function renderQueue(conv, busy, hooks) {
 /** Drop a stale in-place edit (another conversation opened). */
 export function resetQueueEdit() {
   editingId = null;
+}
+
+// ------------------------------------------------------------------ search sources and speed (« + Outils »)
+
+let scope = null; // the person's choice, read once from this browser
+
+/** The search sources and speed chosen ({sources, depth}). */
+export function searchScope() {
+  return (scope ||= SS.load(store));
+}
+
+/** What /api/chat gets: nothing for the default (the server checks it again: birds/harness/tools/scope.py). */
+export const scopePayload = () => SS.payload(searchScope());
+
+/** « Recherche : Sources publiques · Rapide », or "" for the default. */
+export const scopeMark = () => (SS.isDefault(searchScope()) ? "" : t("ss.mark", { what: SS.label(searchScope(), t) }));
+
+/** The « Recherche » part at the foot of « + Outils »: two small groups of radios (sources, speed) and one line
+ * saying that the model still decides. Mouse and touch keep the message box focused; from the keyboard,
+ * Shift+Tab from the message box reaches it, the arrows move within a group, Escape goes back. */
+export function scopeFooter({ onChange, onLeave } = {}) {
+  const group = (key, values, field) => {
+    const id = `ss-${key}`;
+    const buttons = values.map((v) => {
+      const b = h(
+        "button",
+        {
+          type: "button",
+          role: "radio",
+          class: "ss-opt",
+          "data-ss": `${field}:${v}`,
+          title: t(`ss.${field === "sources" ? "src" : "depth"}.${v}.hint`),
+        },
+        t(`ss.${field === "sources" ? "src" : "depth"}.${v}`),
+      );
+      b.addEventListener("mousedown", (e) => e.preventDefault()); // the message box keeps the focus
+      b.addEventListener("click", () => pick(field, v));
+      b.addEventListener("keydown", (e) => {
+        const i = values.indexOf(v);
+        const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+        if (step) {
+          e.preventDefault();
+          const next = values[(i + step + values.length) % values.length];
+          pick(field, next);
+          box.querySelector(`[data-ss="${field}:${next}"]`)?.focus();
+        } else if (e.key === "Escape") {
+          e.preventDefault();
+          e.stopPropagation();
+          onLeave?.();
+        }
+      });
+      return b;
+    });
+    return h(
+      "div",
+      { class: "ss-row" },
+      h("span", { class: "ss-label", id, text: t(`ss.${key}`) }),
+      h("div", { role: "radiogroup", class: "ss-seg", "aria-labelledby": id }, buttons),
+    );
+  };
+  const sync = () => {
+    const s = searchScope();
+    for (const b of box.querySelectorAll("[data-ss]")) {
+      const [field, v] = b.dataset.ss.split(":");
+      const on = s[field] === v;
+      b.setAttribute("aria-checked", String(on));
+      b.tabIndex = on ? 0 : -1;
+    }
+  };
+  const pick = (field, v) => {
+    if (searchScope()[field] === v) return;
+    scope = SS.save(store, { ...searchScope(), [field]: v });
+    sync();
+    announce(t("ss.changed", { what: SS.label(scope, t) }));
+    onChange?.(scope);
+  };
+  const box = h(
+    "div",
+    { class: "ss-box", role: "group", "aria-labelledby": "ss-title" },
+    h("p", { class: "eyebrow ss-title", id: "ss-title", text: t("ss.title") }),
+    group("sources", SS.SOURCES, "sources"),
+    group("speed", SS.DEPTHS, "depth"),
+    h("p", { class: "ss-note", text: t("ss.note") }),
+  );
+  box.addEventListener("mousedown", (e) => e.preventDefault()); // a tap on its words keeps the menu open
+  sync();
+  return box;
 }

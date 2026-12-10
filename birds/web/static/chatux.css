@@ -120,3 +120,77 @@
     min-block-size: 36px;
   }
 }
+
+/* ------------------------------------------------------------ « + Outils » › Recherche: sources and speed */
+.ss-box {
+  position: sticky;
+  inset-block-end: -6px;
+  margin: 6px -6px -6px;
+  padding: 8px 12px 10px;
+  border-block-start: 1px solid var(--line);
+  background: var(--surface);
+}
+.ss-box .ss-title {
+  padding: 0 0 6px;
+}
+.ss-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin-block-end: 6px;
+}
+.ss-label {
+  min-inline-size: 5.5em;
+  font-size: var(--fs-xs, 12px);
+  color: var(--muted);
+}
+.ss-seg {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.ss-opt {
+  min-block-size: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+.ss-opt:hover {
+  background: var(--surface-2);
+}
+.ss-opt[aria-checked="true"] {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--surface);
+}
+.ss-opt:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.ss-note {
+  margin: 2px 0 0;
+  font-size: var(--fs-xs, 12px);
+  color: var(--muted);
+}
+#btn-tools.has-scope::after {
+  content: "";
+  inline-size: 6px;
+  block-size: 6px;
+  margin-inline-start: 4px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+@media (max-width: 480px) {
+  .ss-label {
+    min-inline-size: 100%;
+  }
+  .ss-opt {
+    min-block-size: 36px;
+  }
+}
