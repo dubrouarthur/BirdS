@@ -381,6 +381,10 @@ a.cite-bubble-title {
   order: 9;
   flex: none;
 }
+/* one part of the folded line (« 2 sources ·»): wraps between parts only (activity.js summaryNodes) */
+.sum-part {
+  white-space: nowrap;
+}
 .steps-count {
   min-inline-size: 0;
   overflow: hidden;
@@ -671,6 +675,23 @@ a.cite-bubble-title {
   .act-folded .act-now {
     white-space: normal;
     overflow-wrap: anywhere;
+  }
+  /* wrapped on two lines, the summary keeps its chevron at the end of its words (« … · 2 sources › »),
+     not alone at the far edge of the column */
+  .steps > summary:has(> .steps-count),
+  .act-folded > summary {
+    display: block;
+    padding-block: 9px;
+    line-height: 1.45;
+  }
+  :is(.steps > summary:has(> .steps-count), .act-folded > summary) > .chev {
+    margin-inline-start: 4px;
+    vertical-align: middle;
+  }
+  /* the time after the words (« … · 2 sources 0,4 s ») keeps the gap the row's flex gave it */
+  .steps > summary > .steps-count ~ span,
+  .steps > summary > * + .steps-count {
+    margin-inline-start: 8px;
   }
 }
 /* the list is open: the failure is said on its step's row, and an empty quiet line leaves no hole under it */

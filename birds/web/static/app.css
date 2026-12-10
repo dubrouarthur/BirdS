@@ -1237,6 +1237,26 @@ details[open] > summary > .chev {
 /* on a phone the step's name keeps its line: the « contenu suspect » badge shrinks to its icon (the warning
    inside the step says it in full) */
 @media (max-width: 640px) {
+  /* a step's row keeps its name, duration and chevron on screen at 360 px: the provider badge gives way first (cut
+     with « … », whole in its title and for screen readers), « automatique » is kept for screen readers only */
+  .step-box > summary > .step-title {
+    flex: 1 1 auto;
+  }
+  .step-box > summary > .badge-src {
+    display: block;
+    flex: 0 100 auto;
+    min-inline-size: 3.5em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .step-box > summary > .badge-auto {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
   .badge-flag {
     padding-inline: 5px;
   }
@@ -4661,13 +4681,14 @@ button.att-card {
   display: inline-block; /* wraps under the size on narrow cards instead of running out of the card */
 }
 .att-status {
-  margin-inline-start: 4px;
-  padding: 1px 7px;
-  border-radius: var(--radius-s);
   font-weight: 600;
 }
+/* « 8 octets · prêt »: the same separator as « CSV · 8 octets » (the status sat 11 px off, with a pill's padding
+   it no longer had) */
 .att-status::before {
-  content: "· ";
+  content: "\00a0· ";
+  font-weight: 400;
+  color: var(--muted);
 }
 .st-ok {
   color: var(--eco);
@@ -8882,7 +8903,7 @@ span.wx-tile {
 @media (prefers-reduced-motion: no-preference) {
   .fi-mark {
     animation:
-      fi-rise 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) both,
+      fi-rise var(--dur-3) var(--ease-out) both,
       fi-float 6s ease-in-out 0.7s infinite;
   }
   .fi-mark :is(.mark-wing-back, .mark-wing-front) {
@@ -8894,16 +8915,18 @@ span.wx-tile {
     --wr: -16deg;
     --ws: 0.6;
   }
+  /* the page's entrance (--dur-3): every card is in place within 0.6 s (it took a second, cards still faded at
+     700 ms on a phone) */
   .empty-title,
   .starters li {
-    animation: fi-rise 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+    animation: fi-rise var(--dur-3) var(--ease-out) both;
   }
   .empty-title {
-    animation-delay: 0.06s;
+    animation-delay: 0.04s;
   }
 
   .starters li {
-    animation-delay: calc(0.18s + var(--i, 0) * 0.04s);
+    animation-delay: calc(0.1s + var(--i, 0) * 0.03s);
   }
 
 }
@@ -11572,7 +11595,7 @@ span.wx-tile {
 }
 @media (prefers-reduced-motion: no-preference) {
   .empty-promise {
-    animation: fi-rise 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) 0.1s both;
+    animation: fi-rise var(--dur-3) var(--ease-out) 0.06s both;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -12186,7 +12209,15 @@ span.wx-tile {
   inset-block: auto calc(20px + var(--safe-b));
 }
 body:has(#dock:not([hidden])) .toasts {
-  inset-block-end: calc(150px + var(--safe-b));
+  /* toast() measures the message box when it shows one (--dock-h): files in the tray or a long text raise the box,
+     and the toast stays above it instead of covering the cards just added */
+  inset-block-end: max(calc(150px + var(--safe-b)), calc(var(--dock-h, 0px) + 12px));
+}
+/* desktop with the sidebar open: the toast is centred on the conversation's column, as the message box is */
+@media (min-width: 901px) {
+  html:not([data-side="closed"]) body:not(.side-closed) .toasts {
+    inset-inline-start: var(--side-w);
+  }
 }
 @media (max-width: 640px) {
   .toasts,

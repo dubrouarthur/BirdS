@@ -59,7 +59,7 @@ test("every string in French and English, every key used exists", () => {
   const rf = { level: "chouette", corrected: true, calc_fixed: true, points_fixed: true, reviewed: true, review_changed: true, cut: "think_budget",
     checks: { calcs: 1, calc_wrong: 1, points: 2, missing: 1 } };
   for (const f of [...R.flightFacts(rf), ...R.flightFacts({ ...rf, checks: { calcs: 1 }, corrected: false })])
-    assert.ok(fr.includes(f.key), f.key);
+    assert.ok(fr.includes(f.key) || fr.includes(`${f.key}.other`), f.key); // a counted string: its plural forms
   for (const k of ["rf.by.bird", "rf.by.you", "rf.by.crew", "rf.flight", "rf.flying", "rf.fact.points.fixed"]) assert.ok(fr.includes(k), k);
   assert.equal(REFLEXION_STRINGS.fr["rf.flight"], "Bird a pris son vol en {bird}");
   // English takes the article with the name: « as an Owl », never « as a Owl »
