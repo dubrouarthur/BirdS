@@ -28,7 +28,7 @@
   flex: 1 1 12em;
   min-inline-size: 0;
 }
-.qu-box.is-paused .qu-note {
+.qu-box.qu-paused .qu-note {
   color: var(--warn-ink);
 }
 .qu-resume {
@@ -85,7 +85,7 @@
 .qu-acts .btn {
   border-radius: 50%;
 }
-.qu-item.is-editing {
+.qu-item.qu-editing {
   display: grid;
   gap: 6px;
   padding: 8px;

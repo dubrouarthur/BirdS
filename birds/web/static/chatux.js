@@ -65,7 +65,7 @@ export function renderQueue(conv, busy, hooks) {
   const paused = !busy;
   box.hidden = false;
   box.setAttribute("aria-label", t("qu.list")); // the interface's language may have changed since
-  box.classList.toggle("is-paused", paused);
+  box.classList.toggle("qu-paused", paused);
   const focusAfter = (sel) => requestAnimationFrame(() => (box.querySelector(sel) || document.getElementById("composer-input"))?.focus());
   const item = (q, i) => {
     if (editingId === q.id) {
@@ -99,7 +99,7 @@ export function renderQueue(conv, busy, hooks) {
       });
       return h(
         "li",
-        { class: "qu-item is-editing", "data-qu": q.id },
+        { class: "qu-item qu-editing", "data-qu": q.id },
         area,
         h(
           "div",
