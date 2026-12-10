@@ -1039,7 +1039,11 @@ def test_static_payload_budget():
     # trace-data.js, the effort per bird, « Comparer les modèles » arena.js/-data.js/.css loaded on first use, the
     # console's « Relancer »: +41.4 kB raw): measured 4555701 (4514302 before), ceiling 4560000
     # merged with the thinking trace and the arena (10/12/2026, +41.4 kB): ceiling 4712000
-    assert total < 4712000, f"static payload is {total} bytes"
+    # the motion & depth pass (10/12/2026, docs/UX.md « Passe mouvement et profondeur »: the brand line and its wash
+    # on the empty chat, turns / cards / next steps that settle in, the composer's focus, presses, first-screen.css
+    # regenerated; app.css +7 kB, first-screen.css +3.9 kB, modules.css +1.4 kB, delight.js +1.2 kB, strings and
+    # index.html +0.3 kB; +13.7 kB): measured 4720352 (4706620 before), ceiling 4721000
+    assert total < 4721000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
