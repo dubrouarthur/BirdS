@@ -61,6 +61,22 @@ echo GGUF DONE"""
     return ["bash", "-c", inner]
 
 
+def mmproj_command(name: str, base: str) -> list[str]:
+    """The vision projector (image input) as its own GGUF: llama.cpp loads it next to the text model with --mmproj.
+    Training adapted the language layers only, so the vision tower is the base's, converted as it is."""
+    inner = f"""set -euo pipefail; export HOME=/tmp PATH=/tmp/.local/bin:$PATH PIP_BREAK_SYSTEM_PACKAGES=1
+pip install -q --no-cache-dir safetensors huggingface_hub hf_xet 'transformers>=5.2,<6' sentencepiece protobuf numpy
+python -c "import urllib.request as u; u.urlretrieve('https://codeload.github.com/ggml-org/llama.cpp/tar.gz/refs/heads/master', '/tmp/llama.tgz')"
+mkdir -p /tmp/llama.cpp && tar -xzf /tmp/llama.tgz -C /tmp/llama.cpp --strip-components 1
+python -c "from huggingface_hub import snapshot_download as s; s('{base}', local_dir='/tmp/base', allow_patterns=['*.json', '*.safetensors', 'tokenizer-compat/*'])"
+cp /tmp/base/tokenizer-compat/* /tmp/base/
+mkdir -p /workspace/output/gguf
+python /tmp/llama.cpp/convert_hf_to_gguf.py /tmp/base --mmproj --outtype f16 --outfile /workspace/output/gguf/mmproj-{name}-f16.gguf
+ls -la /workspace/output/gguf
+echo MMPROJ DONE"""
+    return ["bash", "-c", inner]
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--sft-run", required=True)
@@ -72,6 +88,7 @@ def main() -> None:
     ap.add_argument("--hours", type=float, default=2.5)
     ap.add_argument("--budget-eur", type=float, default=150.0)
     ap.add_argument("--quants", default=",".join(QUANTS))
+    ap.add_argument("--mmproj", action="store_true", help="only the vision projector GGUF (image input)")
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
 
@@ -83,7 +100,8 @@ def main() -> None:
         s3.put_file(P.DATA_BUCKET, prefix + "tools/extra/" + f, a.extra / f)
     run = f"gguf-{a.name}-{time.strftime('%Y%m%d-%H%M')}"
     quants = tuple(q for q in a.quants.split(",") if q)
-    spec = ovh.job_spec(f"bird-{run}", P.IMAGE, command(a.name, a.base, quants), a.flavor, ovh.flavor_gpus(a.flavor),
+    cmd = mmproj_command(a.name, a.base) if a.mmproj else command(a.name, a.base, quants)
+    spec = ovh.job_spec(f"bird-{run}", P.IMAGE, cmd, a.flavor, ovh.flavor_gpus(a.flavor),
                         int(a.hours * 3600), P.volumes(run, prefix, sft_run=a.sft_run),
                         labels={"run": run, "kind": "gguf"})  # fmt: skip
     P.submit(a, spec, "gguf", ovh.flavor_gpus(a.flavor))
