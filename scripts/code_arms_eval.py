@@ -237,7 +237,7 @@ def main() -> int:
                     waited = wait_idle()
                     got = chat(client, [{"role": "user", "content": c["ask"]}])
                     row = {"label": a.label, "arms": arms, "case": c["id"], "kind": c["kind"], "draw": draw,
-                           "turn": 0, "waited": waited} | measure(c["id"], c.get("probe") or {}, c["kind"], got)
+                           "turn": 0, "waited": waited} | measure(c["id"], c.get("probe") or {}, c["kind"], got)  # fmt: skip
                     emit(row)
                 continue
             for s in SESSIONS:
@@ -253,7 +253,7 @@ def main() -> int:
                     # the probe of the session is for its last page; earlier pages are checked for rendering only
                     probe = s["probe"] if t == len(s["turns"]) - 1 else {}
                     row = {"label": a.label, "arms": arms, "case": s["id"], "kind": "session", "draw": draw,
-                           "turn": t, "waited": waited} | measure(s["id"], probe, "code", got)
+                           "turn": t, "waited": waited} | measure(s["id"], probe, "code", got)  # fmt: skip
                     emit(row)
                     if not got["answer"]:
                         break

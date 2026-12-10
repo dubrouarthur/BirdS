@@ -217,12 +217,17 @@ astéroïdes, avec un score », Chouette, route raw), comptée par le `/tokenize
 | Aujourd'hui | 1 648 jetons (6 305 caractères) | 364 | 368 | 817 |
 | `lean` | 1 011 jetons (3 818 caractères) | 209 | 368 | 335 |
 
-Le prompt d'une création est donc court : la place de la fenêtre de 32 768 jetons va à la réflexion et à la page. Les
-effets sur la qualité restent à mesurer bras par bras (`creative_eval.py`, `code_eval.py`, 3 tirages par demande).
+Le prompt d'une création est donc court : la place de la fenêtre de 32 768 jetons va à la réflexion et à la page.
+
+Effet sur la qualité, mesuré le 10/12/2026 sur 35B Fast (`scripts/code_arms_eval.py`, six demandes × 2 tirages et trois
+conversations de trois tours, `docs/measures/unsloth-arms-2026-12-10.md`) : aucun bras n'est clairement pas pire que
+le comportement d'aujourd'hui (pages qui passent tout : 8/12 sans bras, 6 à 7/12 avec ; `keepthink` : 7 pages sur 9
+tours contre 9/9, prompt presque doublé). **Aucun bras n'est allumé par défaut.**
 
 ```sh
 BIRD_CODE_ARMS=sampling BIRD_MODEL_EVAL=bird-35b-fast .venv/bin/python scripts/creative_eval.py --frame http://127.0.0.1:9251/   # un bras
 BIRD_CODE_ARMS=lean .venv/bin/python scripts/code_prompt_size.py --tokenize "$LLAMA_SERVER_URL"     # sa taille
+BIRD_CODE_ARMS=lean .venv/bin/python scripts/code_arms_eval.py --frame http://127.0.0.1:9391/ --label lean --out out/arms/single.jsonl --draws 2
 ```
 
 ## 7. Ajouter un modèle
