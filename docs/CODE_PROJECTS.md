@@ -130,6 +130,14 @@ tour, 8 000 caractères chacun. Hors boucle de code, la file d'attente garde son
 EN: « Send to the agent now » hands a queued message to the running code loop, read between two steps as the
 person's own words, once, never lost (carried to the next segment or back to the queue).
 
+Mesure live (10/12/2026, Bird 35B Fast, runner v8 local dans son bac à sable, `scripts/work_bg_live.py`,
+`docs/measures/work-bg-steer-2026-12-10.json`, une requête à la fois) :
+
+| Cas | Avant | Après |
+| --- | --- | --- |
+| « Lance le site en local, vérifie le titre avec curl, corrige » | réussi en 6,3 s, 3 générations : titre corrigé d'abord, puis serveur et curl dans une seule commande (`… & sleep 1; curl`), serveur tué avec elle | réussi en 5,0 s, 6 générations : serveur en arrière-plan, curl voit l'ancien titre, correction, curl revoit le bon titre, journal du serveur lu ; arrêté en fin de tour |
+| « Corrige le test » + message envoyé 1,5 s après le départ : « ajoute aussi moyenne(a, b) avec un test » | le tour se termine sans `moyenne` (4,1 s) : la demande attend le tour suivant | lu entre deux étapes, `moyenne` et son test ajoutés dans le même tour, 2 tests verts (29,4 s, 5 générations) |
+
 Mesure live (10/12/2026, Bird 35B Fast, projet panier de 5 fichiers, « ajoute un bouton mode sombre et corrige le
 test qui échoue ») : 11 étapes en 17 s — tests lancés (1 échec), correction de `cart.py`, tests verts, bouton et
 styles sombres, tests relancés, liste de tâches tenue à jour ; 3 versions enregistrées, 1 260 jetons produits.
