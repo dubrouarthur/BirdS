@@ -65,8 +65,40 @@ export function errorKey(status, code) {
   if (status === 401 && code === "admin_signed_out") return "err.expired";
   if (code === "no_database") return "err.db";
   if (code === "cache_store") return "err.cache_store";
+  if (code === "no_data_key") return "vault.off.no_data_key";
+  if (code === "bad_value") return "vault.err.form";
+  if (status === 429) return "vault.err.busy";
   if (status === 503) return "err.down";
   return "err.generic";
+}
+
+// --- « Réglages sécurisés » (GET /api/admin/vault): the server sends labels in both languages, never a secret
+
+/** The text of a catalog field ({fr, en}) in the page's language. */
+export function pick(obj, lang) {
+  if (!obj || typeof obj !== "object") return "";
+  return obj[lang] ?? obj.fr ?? "";
+}
+
+/** A setting's state line: {key, vars, tone} (tone: ok | env | none | warn). */
+export function vaultStatus(lang, row) {
+  if (row.source === "env") return { key: "vault.st.env", vars: { hint: row.hint || "" }, tone: "env" };
+  if (row.unreadable) return { key: "vault.st.unreadable", vars: {}, tone: "warn" };
+  if (row.source === "vault") return { key: "vault.st.set", vars: { date: shortDate(row.set_at, lang), hint: row.hint || "" }, tone: "ok" };
+  return { key: "vault.st.none", vars: {}, tone: "none" };
+}
+
+/** What is wrong with a pasted value before it is sent (the server checks the exact form), or null. */
+export function vaultCheck(row, value) {
+  const v = String(value ?? "").trim();
+  if (!v) return "vault.err.empty";
+  if (v.length > (row.max || 4096)) return "vault.err.long";
+  return null;
+}
+
+/** The id part of a setting's elements: BIRD_GITHUB_CLIENT_ID -> bird-github-client-id. */
+export function vaultId(name) {
+  return String(name).toLowerCase().replace(/[^a-z0-9]+/g, "-");
 }
 
 /** What a purge dropped, said in one sentence: here (this instance's memory) and in the shared store. */
@@ -127,6 +159,7 @@ const state = {
   serviceDays: 7,
   purged: null, // the last purge's sentence, shown above the table (role=status)
   adEdit: null, // « Annonces »: "new", or the id of the campaign whose form is open
+  vaultTest: {}, // « Réglages sécurisés »: the last check of each group (never a secret in it)
 };
 
 const t = (key, vars) => translate(state.lang, key, vars);
@@ -172,7 +205,7 @@ function toast(text, kind = "ok", action = null) {
   const act = action
     ? h("button", { class: "toast-act", type: "button", text: action.label, onclick: () => (el.classList.remove("show"), action.run()) })
     : null;
-  el.replaceChildren(h("span", { text }), act);
+  el.replaceChildren(...[h("span", { text }), act].filter(Boolean)); // never the text « null »
   el.dataset.kind = kind;
   el.classList.toggle("has-act", !!act);
   el.classList.add("show");
@@ -316,8 +349,8 @@ function statsView() {
   ]);
 }
 
-const SHORT_TABS = new Set(["keys", "services"]);
-const ALL_TABS = ["users", "requests", "keys", "webinar", "services", "caches", "ads"];
+const SHORT_TABS = new Set(["keys", "services", "vault"]);
+const ALL_TABS = ["users", "requests", "keys", "webinar", "services", "caches", "vault", "ads"];
 
 function tabsView() {
   const TABS = ALL_TABS.filter((id) => id !== "ads" || state.session?.ads); // « Annonces »: only with BIRD_ADS=1
@@ -845,6 +878,201 @@ function cachesView(data) {
   ];
 }
 
+// --- « Réglages sécurisés »: paste a value, the server seals it; the page never receives one back
+
+function vaultField(row) {
+  const id = vaultId(row.name);
+  const label = pick(row.label, state.lang);
+  const st = vaultStatus(state.lang, row);
+  const err = h("p", { class: "error", role: "alert", id: `vault-err-${id}`, hidden: true });
+  const input = h("input", {
+    id: `vault-in-${id}`,
+    type: row.secret ? "password" : "text",
+    autocomplete: "off",
+    autocorrect: "off",
+    autocapitalize: "off",
+    spellcheck: "false",
+    "data-lpignore": "true",
+    "data-1p-ignore": "true",
+    maxlength: String(row.max || 4096),
+    placeholder: row.secret ? t("vault.paste") : row.placeholder || t("vault.paste"),
+    "aria-describedby": `vault-help-${id} vault-st-${id} vault-err-${id}`,
+  });
+  const reveal = row.secret
+    ? h("button", {
+        class: "btn btn-quiet btn-small vault-reveal",
+        type: "button",
+        "aria-pressed": "false",
+        "aria-controls": input.id,
+        "aria-label": t("vault.show.one", { name: label }),
+        text: t("vault.show"),
+        onclick: (e) => {
+          const on = input.type === "password";
+          input.type = on ? "text" : "password";
+          e.currentTarget.setAttribute("aria-pressed", on ? "true" : "false");
+          e.currentTarget.textContent = t(on ? "vault.hide" : "vault.show");
+          input.focus();
+        },
+      })
+    : null;
+  const save = h("button", { class: "btn btn-primary", type: "submit", text: t(row.stored ? "vault.replace" : "vault.save") });
+  const del = row.stored
+    ? h("button", {
+        id: `vault-del-${id}`,
+        class: "btn btn-danger-quiet",
+        type: "button",
+        text: t("vault.delete"),
+        "aria-label": t("vault.delete.one", { name: label }),
+        onclick: () => vaultDelete(row, label),
+      })
+    : null;
+  const shown = () => {
+    // the value leaves the page whatever the answer: never kept in the field, and the field masked again
+    input.value = "";
+    if (row.secret && input.type !== "password") {
+      input.type = "password";
+      reveal.setAttribute("aria-pressed", "false");
+      reveal.textContent = t("vault.show");
+    }
+  };
+  const form = h("form", {
+    class: "vault-form",
+    novalidate: true,
+    onsubmit: async (e) => {
+      e.preventDefault();
+      const bad = vaultCheck(row, input.value);
+      if (bad) {
+        err.textContent = t(bad, { n: row.max });
+        err.hidden = false;
+        input.setAttribute("aria-invalid", "true");
+        input.focus();
+        return;
+      }
+      save.disabled = true;
+      const r = await call(`/api/admin/vault/${encodeURIComponent(row.name)}`, { method: "POST", body: { value: input.value } });
+      shown();
+      save.disabled = false;
+      if (!r.ok) {
+        if (r.status === 401) return failed(r);
+        err.textContent = t(errorKey(r.status, r.code));
+        err.hidden = false;
+        input.setAttribute("aria-invalid", "true");
+        input.focus();
+        return;
+      }
+      toast(t(row.stored ? "vault.replaced" : "vault.saved", { name: label }));
+      delete state.vaultTest[row.group];
+      loadPanel({ keepFocus: `vault-st-${id}` });
+    },
+  }, [
+    h("div", { class: "vault-input" }, [input, reveal]),
+    h("div", { class: "vault-btns" }, [save, del]),
+  ]);
+  input.addEventListener("input", () => {
+    err.hidden = true;
+    input.removeAttribute("aria-invalid");
+  });
+  return h("div", { class: "vault-item" }, [
+    h("div", { class: "vault-head" }, [
+      h("label", { for: input.id, class: "vault-label" }, [
+        h("strong", { text: label }),
+        h("code", { class: "vault-name", text: row.name }),
+        row.secret ? h("span", { class: "state vault-kind", text: t("vault.secret") }) : null,
+      ]),
+      h("p", { id: `vault-st-${id}`, class: `vault-st vault-st-${st.tone}`, tabindex: "-1", text: t(st.key, st.vars) }),
+    ]),
+    h("p", { id: `vault-help-${id}`, class: "muted vault-help" }, [
+      h("span", { text: `${pick(row.help, state.lang)} ${pick(row.where, state.lang)} ` }),
+      row.url ? h("a", { href: row.url, target: "_blank", rel: "noopener noreferrer", text: t("vault.open") }) : null,
+    ]),
+    row.source === "env" ? h("p", { class: "vault-env", text: t("vault.env.note") }) : null,
+    form,
+    err,
+  ]);
+}
+
+async function vaultDelete(row, label) {
+  const ok = await askConfirm({
+    title: t("vault.del.ask", { name: label }),
+    body: t(row.source === "env" ? "vault.del.body.env" : "vault.del.body"),
+    ok: t("vault.delete"),
+  });
+  if (!ok) return;
+  const r = await call(`/api/admin/vault/${encodeURIComponent(row.name)}/delete`, { method: "POST", body: {} });
+  if (!r.ok) return failed(r);
+  toast(t("vault.deleted", { name: label }));
+  delete state.vaultTest[row.group];
+  loadPanel({ keepFocus: `vault-st-${vaultId(row.name)}` });
+}
+
+function vaultTestView(group, res) {
+  if (!res) return null;
+  const items = (res.checks || []).map((c) => {
+    const tone = c.ok ? "ok" : c.id === "id_format" ? "warn" : "ko";
+    return h("li", { class: `vault-check vault-check-${tone}` }, [
+      h("span", { class: "vault-mark", "aria-hidden": "true", text: c.ok ? "✓" : tone === "warn" ? "!" : "✕" }),
+      h("span", { text: t("vault.check.line", { what: t(`vault.check.${c.id}`), answer: t(c.ok ? "vault.check.yes" : "vault.check.no") }) }),
+    ]);
+  });
+  const copy = h("button", {
+    class: "btn btn-outline btn-small",
+    type: "button",
+    text: t("vault.copy"),
+    onclick: async () => {
+      try {
+        await navigator.clipboard.writeText(res.callback);
+        toast(t("vault.copied"));
+      } catch {
+        toast(t("err.generic"), "error");
+      }
+    },
+  });
+  return h("div", { class: `vault-result ${res.ok ? "is-ok" : "is-ko"}`, role: "status", id: `vault-res-${group}`, tabindex: "-1" }, [
+    h("p", { class: "vault-result-title", text: t(res.ok ? "vault.test.ok" : "vault.test.ko") }),
+    h("ul", { class: "vault-checks" }, items),
+    res.callback
+      ? h("div", { class: "vault-callback" }, [h("span", { class: "muted", text: t("vault.callback") }), h("code", { text: res.callback }), copy])
+      : null,
+    h("p", { class: "muted vault-small", text: t("vault.test.foot") }),
+  ]);
+}
+
+function vaultView(data) {
+  const intro = h("div", { class: "vault-intro" }, [
+    h("p", { text: t("vault.intro") }),
+    h("p", { class: "muted", text: t("vault.order", { s: data.ttl_s || 60 }) }),
+  ]);
+  const notes = [];
+  if (!data.available) notes.push(h("p", { class: "note", role: "status", text: t(`vault.off.${data.reason || "no_database"}`) }));
+  if (data.stale) notes.push(h("p", { class: "note", role: "status", text: t("vault.stale") }));
+  const groups = (data.groups || []).map((g) => {
+    const rows = (data.settings || []).filter((r) => r.group === g.id);
+    const test = g.test
+      ? h("button", {
+          id: `vault-test-${g.id}`,
+          class: "btn btn-outline",
+          type: "button",
+          text: t("vault.test"),
+          onclick: async (e) => {
+            const btn = e.currentTarget;
+            btn.disabled = true;
+            const r = await call(`/api/admin/vault/test/${encodeURIComponent(g.id)}`, { method: "POST", body: {} });
+            btn.disabled = false;
+            if (!r.ok) return failed(r);
+            state.vaultTest[g.id] = r.data;
+            loadPanel({ keepFocus: `vault-res-${g.id}` });
+          },
+        })
+      : null;
+    return h("section", { class: "card vault-group", "aria-labelledby": `vault-g-${g.id}` }, [
+      h("div", { class: "vault-group-head" }, [h("h2", { id: `vault-g-${g.id}`, text: pick(g.label, state.lang) }), test]),
+      vaultTestView(g.id, state.vaultTest[g.id]),
+      ...rows.map(vaultField),
+    ]);
+  });
+  return [intro, ...notes, ...groups, h("p", { class: "muted vault-small", text: t("vault.foot") })];
+}
+
 // --- Bird Ads: campaigns, validation, credits (docs/ADS.md)
 
 function adForm(row, limits) {
@@ -1018,6 +1246,11 @@ async function loadPanel({ keepFocus } = {}) {
     if (seq !== loadSeq) return;
     if (!r.ok) return panelError(panel, r);
     parts = cachesView(r.data);
+  } else if (tab === "vault") {
+    const r = await call("/api/admin/vault");
+    if (seq !== loadSeq) return;
+    if (!r.ok) return panelError(panel, r);
+    parts = vaultView(r.data);
   } else if (tab === "ads") {
     const r = await call("/api/admin/ads");
     if (seq !== loadSeq) return;

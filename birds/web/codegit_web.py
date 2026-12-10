@@ -944,8 +944,10 @@ def _policy():
 
 
 def _oauth_cfg() -> tuple[str, str] | None:
-    cid = (os.environ.get("BIRD_GITHUB_CLIENT_ID") or "").strip()
-    sec = (os.environ.get("BIRD_GITHUB_CLIENT_SECRET") or "").strip()
+    """The GitHub app: the environment first, else the values sealed in the console (birds/web/vault.py)."""
+    from . import vault
+
+    cid, sec = vault.setting("BIRD_GITHUB_CLIENT_ID"), vault.setting("BIRD_GITHUB_CLIENT_SECRET")
     return (cid, sec) if cid and sec else None
 
 

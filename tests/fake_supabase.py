@@ -51,6 +51,8 @@ class FakeSupabase:
         self.outbound: dict[tuple[str, str, str], list] = {}  # (day, kind, name) -> [calls, errors, ms buckets]
         self.outbound_available = True
         self.down = False  # every call fails like an unreachable service
+        # « Réglages sécurisés » (0015_vault.sql): name -> {"key_id", "blob" (base64), "updated_at"}
+        self.vault: dict[str, dict] = {}
         # sign-in with Google / Microsoft (birds/web/sso.py): the codes Supabase hands back to redirect_to
         self.flows: dict[str, dict] = {}  # auth code -> {"uid", "challenge", "provider"}
         # user id -> {provider: verified}: the identities Supabase returns in user.identities (identity_data)
@@ -255,6 +257,15 @@ class FakeSupabase:
             mail = self.users.get(row["owner"], {}).get("email")
             return httpx.Response(200, json={"known": True, "owner": row["owner"], "email": mail,
                                              "revoked": row["revoked"], "allowed": self.beta.get(mail or "", False)})  # fmt: skip
+        if name == "bird_vault_list":
+            return httpx.Response(200, json=[{"name": k, **v} for k, v in sorted(self.vault.items())])
+        if name == "bird_vault_put":
+            n = len(self.vault) + 1
+            at = f"2026-12-10T09:{n:02d}:00+00:00"
+            self.vault[a["n"]] = {"key_id": a["kid"], "blob": a["b64"], "updated_at": at}
+            return httpx.Response(200, json={"ok": True, "updated_at": at})
+        if name == "bird_vault_delete":
+            return httpx.Response(200, json=self.vault.pop(a["n"], None) is not None)
         if name in ("bird_api_call_log", "bird_api_calls", "bird_api_usage"):
             return self.calls_rpc(name, a)
         if name == "bird_forget":

@@ -118,7 +118,9 @@ codegit_web.py (Store : un dossier par projet, nommé HMAC(secret, jeton) ; verr
    `BIRD_CODE_TTL_DAYS` (30 par défaut) : un projet non touché est supprimé.
 2. **OAuth GitHub (facultatif, recommandé)** : créer une *GitHub OAuth App* (Settings → Developer settings → OAuth
    Apps), URL de rappel `https://<domaine>/api/code/github/oauth/callback`, puis `BIRD_GITHUB_CLIENT_ID`,
-   `BIRD_GITHUB_CLIENT_SECRET` et `BIRD_PUBLIC_URL=https://<domaine>`. Portée demandée : `repo read:user`. Sans OAuth,
+   `BIRD_GITHUB_CLIENT_SECRET` (variables d'environnement, ou collés dans `/admin` → « Réglages sécurisés »,
+   `docs/ADMIN.md` ; l'environnement a priorité) et `BIRD_PUBLIC_URL=https://<domaine>`. Portée demandée :
+   `repo read:user`. Sans OAuth,
    la personne colle un jeton à grain fin (droits : Contents en écriture, Pull requests en écriture, Metadata en
    lecture), scellé aussitôt.
 3. **Egress** : `api.githubcopilot.com` et `github.com` (échange OAuth) doivent être permis par le garde ; les hôtes

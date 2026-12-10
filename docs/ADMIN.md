@@ -18,6 +18,7 @@ depuis Bird, sans SQL et sans jamais exposer la base au navigateur.
 | Clés API | toutes les clés (actives d'abord), recherche par adresse ou préfixe, **Révoquer** (jamais l'empreinte de la clé) |
 | Webinaire | inscriptions paginées, recherche, **Exporter en CSV** (UTF-8 avec BOM pour Excel, cellules commençant par `= + - @` neutralisées) |
 | Services appelés | sur 7 ou 30 jours : appels du serveur vers l'extérieur **par service** (modèle, Supabase, SearXNG, Wikipédia, Wikidata, Wikimedia, Openverse, Brave, pages web lues, icônes…), part, erreurs, médiane et 95e centile, classe de coût (GPU, service de Bird, quota payant, API publique, web), appels par jour ; et les **outils** utilisés dans les conversations (appels, erreurs). Compteurs seulement (`bird.outbound_daily`, migration `0008`) : jamais d'URL, d'hôte, de requête ni de personne |
+| Réglages sécurisés | coller les clés que Bird connaît (application GitHub…) : scellées par le serveur (AES-256-GCM, `BIRD_DATA_KEY`), jamais renvoyées au navigateur, jamais journalisées ; **Remplacer**, **Supprimer**, **Tester** (voir « Réglages sécurisés » plus bas) |
 | Annonces | avec `BIRD_ADS=1` (`docs/ADS.md`) : les campagnes Bird Ads, **Valider** / **Mettre en pause** / **Refuser**, **Attribuer** des crédits, créer et modifier ; par campagne : affichages, clics, crédits dépensés, solde. Compteurs seulement : aucun message, aucune adresse, aucune personne |
 
 Supprimer un compte demande de **retaper l'adresse** et suit exactement le chemin de « Supprimer mon compte » :
@@ -64,6 +65,78 @@ Garde-fous :
   Supabase avec la clé secrète, uniquement par des fonctions SQL ;
 - journal : une ligne par action, sans adresse, code, clé ni identifiant en clair :
   `{"event": "admin", "action": "tier", "via": "code", "ok": true, "target": "<12 caractères d'un HMAC-SHA-256 à clé dérivée de BIRD_SIGNING_SECRET>", "tier": "pro"}`.
+
+## Réglages sécurisés (coffre de la console)
+
+Ajout du 10/12/2026. Code : `birds/web/vault.py` (catalogue, scellement, cache, routes), onglet « Réglages
+sécurisés » de `birds/web/admin/` ; base : `deploy/supabase/migrations/0015_vault.sql` (**pas encore appliquée** :
+à appliquer par le propriétaire) ; tests : `tests/test_vault.py`, `tests/js/admin.test.mjs`,
+`tests/e2e/admin_vault.spec.js` (360 px et 1280 px, clair et sombre, FR et EN).
+
+Le propriétaire colle lui-même, dans la console, la valeur d'un réglage que Bird connaît (identifiant et secret de
+l'application GitHub…) au lieu de la confier à quelqu'un ou d'éditer les variables de l'hébergement. Personne d'autre
+ne la voit : ni le navigateur après l'envoi, ni les journaux, ni le modèle.
+
+**Liste fermée.** Seuls les réglages déclarés dans `vault.CATALOG` peuvent être enregistrés. Chacun déclare : son nom
+(`BIRD_…`), son groupe, s'il est secret, son libellé FR/EN, son aide FR/EN, où l'obtenir (texte FR/EN + lien), son
+motif de validation (vérifié côté serveur, `fullmatch`), sa longueur maximale. Ajouter un réglage = une entrée `Spec`
+dans `CATALOG` (et un groupe dans `GROUPS` si besoin, avec son contrôle « Tester » dans `check_group`), puis le lire
+avec `vault.setting("BIRD_…")` là où le code lisait `os.environ`. Aujourd'hui :
+
+| Réglage | Secret | Contrôle « Tester » |
+|---|---|---|
+| `BIRD_GITHUB_CLIENT_ID` | non (affiché en entier) | présent, format GitHub (`Ov23…`, `Iv23…`, `Iv1.…`, 20 hex : un avertissement seulement), adresse d'autorisation construite |
+| `BIRD_GITHUB_CLIENT_SECRET` | oui | présent |
+
+« Tester » ne contacte personne (ni GitHub, ni la base quand les valeurs viennent de l'environnement) et donne l'URL de
+rappel à déclarer dans l'application GitHub (`BIRD_PUBLIC_URL` ou l'adresse de la requête +
+`/api/code/github/oauth/callback`). Le secret ne part que vers GitHub, au moment de l'échange du code de connexion
+(`codegit_web._exchange`, à travers le garde d'egress).
+
+**Ordre de lecture (priorité).** `vault.setting(nom)` :
+1. la variable d'environnement du processus si elle est définie et non vide (l'hébergement gagne toujours) ;
+2. sinon la valeur scellée dans la base (seulement pour un nom du catalogue) ;
+3. sinon rien (la fonction qui en dépend reste coupée, par ex. « Se connecter à GitHub »).
+
+Les valeurs scellées sont gardées en mémoire 60 s (`TTL_S`) ; une écriture sur cette instance relit aussitôt ; les
+autres instances suivent en 60 s au plus. Après un échec de lecture, la base n'est pas redemandée avant 10 s et les
+dernières valeurs connues restent en service (la console le signale). La console montre la source de chaque réglage
+(« Variable d'environnement », « Défini le … », « Non défini ») ; une valeur scellée masquée par l'environnement est
+signalée comme telle.
+
+**Chiffrement.** AES-256-GCM avec `BIRD_DATA_KEY` (le même trousseau que l'espace synchronisé, `docs/SYNC.md`,
+`birds/web/workspace/crypto.py`, type `setting`), données associées `bird-data|v1|deployment|setting|<NOM>` : une ligne
+recopiée sous un autre nom ne s'ouvre pas. Sans `BIRD_DATA_KEY` valide, rien ne peut être scellé ni relu (aucune clé
+de secours). Une valeur scellée avec une clé qui n'est plus dans le trousseau est affichée « Illisible » et **jamais
+utilisée** : la recoller. Rotation : mettre la nouvelle clé en tête de `BIRD_DATA_KEY` en gardant l'ancienne derrière,
+recoller (« Remplacer ») chaque réglage, puis retirer l'ancienne clé.
+
+**Ce que voit le navigateur.** Jamais la valeur d'un secret : seulement « Défini le <date> · •••• » + ses 2 derniers
+caractères (rien de plus pour un secret de moins de 12 caractères). Un réglage non secret est affiché en entier.
+Champ de saisie : `type=password` pour un secret, `autocomplete=off`, sans correcteur ni majuscule automatique,
+longueur maximale du catalogue, bouton « Afficher / Masquer » (désactivé par défaut, sans script en ligne : CSP
+stricte) ; le champ est vidé et remasqué après chaque envoi, réussi ou non. Rien n'est gardé dans le stockage du
+navigateur.
+
+**Routes** (toutes derrière la session d'administration, `Cache-Control: no-store`) :
+- `GET /api/admin/vault` : catalogue, source, date, indice ;
+- `POST /api/admin/vault/{NOM}` `{"value": "…"}` : enregistrer ou remplacer ;
+- `POST /api/admin/vault/{NOM}/delete` : supprimer (la console demande confirmation) ;
+- `POST /api/admin/vault/test/{groupe}` : « Tester ».
+
+Les écritures exigent la même origine et `X-Bird-Admin: 1`, et sont limitées à 10 par 10 minutes et par réseau, 30
+par heure en tout (par instance). Une valeur refusée donne `422 bad_value` sans jamais être répétée (le gestionnaire
+422 de l'app ne renvoie pas l'entrée). Journal : une ligne par écriture ou test, avec le **nom** du réglage seulement :
+`{"event": "admin", "action": "vault_set" | "vault_replace" | "vault_delete" | "vault_test", "via": "code", "ok": true, "setting": "BIRD_GITHUB_CLIENT_SECRET"}`.
+
+**Base (`0015_vault.sql`).** Table `bird.vault` (nom, identifiant de clé, octets scellés, date), RLS activée sans
+politique, droits retirés à `public`, `anon`, `authenticated` ; trois fonctions `security definer` à `search_path` vide,
+exécutables par `service_role` seulement : `bird_vault_list()`, `bird_vault_put(n, kid, b64)`,
+`bird_vault_delete(n)`. La base ne contient jamais de valeur en clair.
+
+Pour l'activer en production : appliquer `0015_vault.sql`, vérifier que `BIRD_DATA_KEY` est posée (elle l'est si la
+synchronisation est prête), redéployer, puis ouvrir `/admin` → « Réglages sécurisés », coller l'identifiant et le
+secret de l'application GitHub, « Tester », et déclarer l'URL de rappel affichée dans l'application GitHub.
 
 ## Base (`0007_admin.sql`, appliquée le 02/12/2026 sur le projet Bird)
 
