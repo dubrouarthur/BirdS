@@ -3,7 +3,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { CONTEXT_STRINGS, contextInfo, contextLines } from "../../birds/web/static/context-note-data.js";
+import {
+  CONTEXT_STRINGS,
+  METER_FROM,
+  contextInfo,
+  contextLines,
+  contextMeter,
+  meterText,
+} from "../../birds/web/static/context-note-data.js";
 
 const tr = (lang) => (key, vars) => {
   let s = CONTEXT_STRINGS[lang][key] ?? key;
@@ -49,4 +56,42 @@ test("lines: what was summarised, what was kept, what it saves, that nothing is 
   assert.deepEqual(en, [CONTEXT_STRINGS.en["cn.turns.one"], CONTEXT_STRINGS.en["cn.extract"], CONTEXT_STRINGS.en["cn.kept"]]);
   assert.equal(contextLines({ turns: 4, facts: 1, saved: 0 }, tr("fr"))[1], CONTEXT_STRINGS.fr["cn.facts.one"]);
   assert.deepEqual(contextLines(null, tr("fr")), []);
+});
+
+// ---------------------------------------------------------------- the composer's context meter (« Conversation longue »)
+const at = (pct, extra = {}) => ({ history: { budget: 10000, history_tokens_est: pct * 100, ...extra } });
+
+test("meter: nothing below 60 % of the history budget, shown from 60 %, capped at 100", () => {
+  assert.equal(METER_FROM, 0.6);
+  assert.equal(contextMeter(at(0)), null);
+  assert.equal(contextMeter(at(59)), null);
+  assert.equal(contextMeter({ history: { budget: 10000, history_tokens_est: 5999 } }), null);
+  assert.deepEqual(contextMeter(at(60)), { pct: 60, share: 0.6, summarised: false });
+  assert.deepEqual(contextMeter(at(100)), { pct: 100, share: 1, summarised: false });
+  const over = contextMeter(at(120));
+  assert.equal(over.pct, 100);
+  assert.equal(over.share, 1.2);
+});
+
+test("meter: no budget, no stats, nonsense values: nothing shown", () => {
+  for (const u of [null, undefined, {}, { history: null }, { history: "x" }, { history: { history_tokens_est: 9000 } },
+    { history: { budget: 0, history_tokens_est: 9000 } }, { history: { budget: -5, history_tokens_est: 9000 } },
+    { history: { budget: "abc", history_tokens_est: 9000 } }, { history: { budget: 10000, history_tokens_est: "x" } }])
+    assert.equal(contextMeter(u), null);
+});
+
+test("meter text: FR first, EN parity; « will be » before the cut, « are » after; the note's lines", () => {
+  const fr = meterText(contextMeter(at(72)), tr("fr"));
+  assert.equal(fr.label, "Conversation longue : les premiers échanges seront résumés");
+  assert.equal(fr.value, "72 % de la mémoire de conversation utilisée");
+  assert.equal(fr.name, "Mémoire de la conversation");
+  assert.equal(fr.lines.length, 3);
+  const en = meterText(contextMeter(at(72)), tr("en"));
+  assert.equal(en.label, "Long conversation: the earliest exchanges will be summarised");
+  assert.equal(en.value, "72% of the conversation memory used");
+  const usage = at(80, { dropped_turns: 6, full_tokens_est: 20000 });
+  const done = meterText(contextMeter(usage), tr("fr"), contextInfo(usage));
+  assert.equal(done.label, "Conversation longue : les premiers échanges sont résumés");
+  assert.equal(done.lines[0], "Les 6 premiers échanges sont résumés pour que Bird reste rapide.");
+  assert.equal(meterText(null, tr("fr")), null);
 });

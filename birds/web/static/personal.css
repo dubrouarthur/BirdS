@@ -422,6 +422,107 @@
   }
 }
 
+/* ------------------------------------------------------------ « Conversation longue » (context-note.js): the ring
+   and its share beside the send button from 60 % of the history budget; the transparent button over them opens the
+   note, which rises above the composer (fixed and placed by context-note.js: the dock scrolls and would clip it) */
+#cm-slot:empty {
+  display: none;
+}
+.cm-wrap {
+  display: inline-flex;
+  flex: none;
+}
+.cm-box {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-inline-size: 32px;
+  block-size: 32px;
+  padding-inline: 6px;
+  border-radius: 16px;
+  color: var(--muted);
+}
+.cm-ring {
+  flex: none;
+  inline-size: 18px;
+  block-size: 18px;
+  fill: none;
+  stroke-width: 2.5;
+}
+.cm-track {
+  stroke: var(--line-strong);
+}
+.cm-fill {
+  stroke: var(--accent);
+  stroke-linecap: round;
+  transition: stroke-dasharray 0.3s ease;
+}
+.cm-wrap.is-high .cm-fill {
+  stroke: var(--warn-ink);
+}
+.cm-pct {
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.cm-btn {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+.cm-btn:hover,
+.cm-btn.is-on {
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+}
+.cm-btn:focus-visible {
+  border-radius: 16px;
+}
+.cm-pop {
+  position: fixed;
+  z-index: 60;
+  inset-inline-start: auto;
+  inset-block-start: auto;
+  inline-size: min(320px, calc(100vw - 32px));
+}
+.cm-pop .cn-list {
+  display: grid;
+  gap: 4px;
+}
+.cm-value {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+@media (prefers-reduced-motion: reduce) {
+  .cm-fill {
+    transition: none;
+  }
+}
+/* a phone: the ring alone (its value is in the meter and the note), a 40 px target */
+@media (max-width: 480px) {
+  .cm-pct {
+    display: none;
+  }
+  .cm-box {
+    padding-inline: 0;
+    justify-content: center;
+    min-inline-size: 40px;
+    block-size: 40px;
+    border-radius: 20px;
+  }
+}
+@media (pointer: coarse) {
+  .cm-box {
+    min-block-size: 40px;
+  }
+}
+
 /* ------------------------------------------------------------ the personal recall cards (recall.js) */
 .rc-card {
   display: grid;

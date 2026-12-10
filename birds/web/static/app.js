@@ -31,6 +31,7 @@ import {
   A1_RANGE,
   selectionOf,
 } from "./core.js";
+import { contextMeterEl } from "./context-note.js"; // « Conversation longue »: the composer's context meter, from 60 %
 import * as qa from "./quick-actions.js"; // the one catalogue: starters, « / », « + Outils », welcome
 import * as am from "./answer-menu.js"; // « Mes demandes », quotes, branches (docs/UX.md § Menu des réponses)
 import { agentSeed, branchAttachments, branchTitle, branchTurns, firstZone, slashRequests, redoBody, redoOf, touched as touchedRequest, withQuotes, wordCount } from "./answer-menu-data.js";
@@ -1899,9 +1900,28 @@ function updateComposer() {
     count.classList.toggle("is-long", text.length > 6000);
   } else count.hidden = true;
   $("editing").hidden = !state.editing;
+  syncContextMeter();
   syncReflexionLimits();
   updatePicker();
   updateSlash();
+}
+
+/** « Conversation longue »: the ring beside the send button once the conversation uses 60 % of its history budget
+ *  (the last answer's usage event, context-note-data.js); nothing below. Redrawn only when its value changes, so an
+ *  open note stays open while the person types. */
+let cmKey = "";
+function syncContextMeter() {
+  const slot = $("cm-slot");
+  if (!slot) return;
+  const turns = state.conv?.turns || [];
+  const usage = [...turns].reverse().find((tn) => tn.usage?.history)?.usage || null;
+  const hist = usage?.history;
+  const key = hist ? `${state.conv?.id}|${hist.history_tokens_est}|${hist.budget}|${hist.dropped_turns}|${state.prefs.lang}` : "";
+  if (key === cmKey) return;
+  const sameConv = cmKey.split("|")[0] === String(state.conv?.id);
+  cmKey = key;
+  const el = usage ? contextMeterEl(usage, sameConv) : null;
+  slot.replaceChildren(...(el ? [el] : []));
 }
 
 /** Bird local (birds/harness/capacity.py): the levels its model server holds. A bird it cannot hold gives way to

@@ -361,6 +361,44 @@ def test_build_extra_from_settings_uses_the_profile_and_no_4b_energy():
     assert isinstance(b.tok, models.ModelTemplate)
 
 
+# ---------------------------------------------------------------- the context the engine serves (Bird 35B Fast)
+
+
+def test_fit_history_holds_in_the_served_context():
+    m = models.BIRD_35B_FAST
+    assert models.fit_history(m, None, 8000) == (m.history_tokens, m.history_msg_tokens)  # unsaid: the profile's
+    hist, cap = models.fit_history(m, 32768, 8000)
+    assert hist == 32768 - 8000 - m.max_tokens - models.FIT_MARGIN and cap == hist // 2
+    assert models.fit_history(m, 1_048_576, 8000) == (m.history_tokens, m.history_msg_tokens)  # never more
+    assert models.fit_history(m, 8192, 8000) == (models.FIT_FLOOR, models.FIT_FLOOR // 2)  # a tiny context
+
+
+def test_build_extra_fits_the_fast_history_to_the_served_context_and_knows_it_from_the_start():
+    env = {"BIRD_BASE_URL": "https://a.example.org", "BIRD_MODEL_35B_FAST_BASE_URL": "https://f.example.org"}
+    plain = models_web.build_extra(Settings.from_env(env), harness_config, lambda s: None)["bird-35b-fast"]
+    assert plain.history_tokens == models.BIRD_35B_FAST.history_tokens and plain.served_context is None
+    assert getattr(plain.llm, "context_limit", None) is None
+    s = Settings.from_env({**env, "BIRD_MODEL_35B_FAST_CONTEXT": "32768"})
+    b = models_web.build_extra(s, harness_config, lambda s: None)["bird-35b-fast"]
+    # the system message with its 35 tools, measured on the rendered prompt: about 8 000 tokens (7 666 counted by
+    # the model's tokenizer, docs/measures/unsloth2-lotB-2026-12-10.md)
+    assert 6000 < b.system_tokens < 11000
+    assert b.history_tokens == 32768 - b.system_tokens - models.BIRD_35B_FAST.max_tokens - models.FIT_MARGIN
+    assert b.history_tokens + b.system_tokens + models.BIRD_35B_FAST.max_tokens < 32768
+    assert b.msg_cap_tokens <= b.history_tokens // 2
+    assert b.llm.context_limit == 32768 and b.served_context == 32768  # no refused request to learn it
+
+
+def test_selector_says_the_served_context_or_none():
+    env = {"BIRD_BASE_URL": "https://a.example.org", "BIRD_MODEL_35B_FAST_BASE_URL": "https://f.example.org"}
+    for ctx, want in ((None, None), ("32768", 32768)):
+        s = Settings.from_env({**env, **({"BIRD_MODEL_35B_FAST_CONTEXT": ctx} if ctx else {})})
+        b = models_web.build_extra(s, harness_config, lambda s: None)["bird-35b-fast"]
+        caps = models.public(models.BIRD_35B_FAST, available=True, reason=None, default=True,
+                             context=b.served_context)["capabilities"]  # fmt: skip
+        assert caps["context_tokens"] == want  # never « Contexte 1 M » for an engine started with -c 32768
+
+
 # ---------------------------------------------------------------- what the model reads names no model size
 
 
