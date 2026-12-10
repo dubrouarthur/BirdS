@@ -480,8 +480,8 @@ bac à sable local (docs/SECURE_MODE.md).
 - **Diagnostic** (`birds/harness/pyfix.py`) : avant l'envoi, `compile()` seul (jamais `exec`) attrape les erreurs de
   syntaxe sans aller-retour : la fiche dit « Non lancé : erreur de syntaxe ». Après un échec, la trace est lue : type
   d'erreur, ligne **du programme** (pas celle d'une bibliothèque, ni du lanceur du runner), lignes voisines, et un
-  conseil précis : import manquant (`np` → `import numpy as np`), variable d'un appel précédent (chaque appel est un
-  nouveau processus), colonne inconnue (colonnes et séparateur réels du CSV, `sep=';'`), fichier absent (liste du
+  conseil précis : import manquant (`np` → `import numpy as np`), variable d'un appel précédent (nouveau processus,
+  ou, état gardé, variable jamais créée), colonne inconnue (colonnes et séparateur réels du CSV, `sep=';'`), fichier absent (liste du
   dossier), virgule décimale (`decimal=','`), API retirée (`df.append` → `pd.concat`, `np.float`, styles seaborn…),
   `input()`, réseau coupé, temps ou mémoire dépassés. Le texte brut de la trace n'est gardé que si l'erreur n'est pas
   reconnue.
@@ -528,3 +528,34 @@ graphique », « Code commenté » (FR/EN).
 
 Les « faits nécessaires » ont été définis par nous pour chaque cas. La vraie mesure, le **taux de réparation du
 modèle en ligne** (`python_fix_eval.py --live URL`), reste à faire : aucun point d'accès du modèle n'a été appelé.
+
+## État Python gardé entre les exécutions (10/12/2026)
+
+Comme le REPL de Claude, Jupyter chez ChatGPT ou IPython chez Kimi, les appels `run_python` d'une même conversation
+gardent désormais leurs **variables, fonctions, classes et imports** : un deuxième programme peut reprendre `df` ou
+`total` calculés au premier, et une question de suivi (« et la somme des pairs ? ») repart de ce qui a été calculé.
+
+- **Comment** (`birds/harness/pystate.py`) : rien ne change sur le runner déployé. Le harnais envoie le programme du
+  modèle dans une petite enveloppe : avant, il remet ce que les exécutions précédentes ont gardé dans `.bird_state/`
+  (dossier caché de la session, jamais listé ni rendu) : modules réimportés, `def` / `class` réexécutés depuis leur
+  source, autres valeurs dépicklées une à une (une valeur abîmée est écartée, pas les autres) ; après, même en cas
+  d'erreur (comme Jupyter), il sauvegarde ce qui peut l'être. Le programme tourne en `__main__` sous le nom
+  `.bird_run.py` : traces et diagnostic (`pyfix`) voient ses propres lignes, jamais celles de l'enveloppe. Comme une
+  cellule de notebook, la valeur d'une dernière expression nue (`sum(x)` sans `print`) est affichée.
+- **Limites** : une valeur de plus de 32 Mo n'est pas gardée, ni au-delà de 100 Mo en tout ; fichiers ouverts,
+  générateurs, sockets, figures non plus. Le modèle reçoit une note courte (« Kept for your next run_python call… »,
+  « Not kept: fh (open file) »). L'état vit avec le dossier de session : 30 min après la dernière utilisation. Une
+  exécution arrêtée (temps dépassé) ne sauvegarde rien ; l'état précédent reste. Un état illisible est effacé et le
+  modèle en est prévenu. Le mode local sans runner ne garde pas d'état.
+- **Sécurité** : le pickle est écrit et lu seulement dans le bac à sable de la session (même uid, réseau coupé,
+  quotas inchangés) ; le harnais ne dépickle jamais rien. La seule information qui en sort est la dernière ligne
+  `\x1eBIRD-STATE {json}`, retirée de la console en direct, de la fiche et du texte du modèle, et lue strictement
+  (noms d'identifiants, raisons courtes, listes plafonnées) : un programme qui imprime une fausse ligne ne peut rien
+  injecter d'autre que des noms valides.
+- **Fiche « Exécution »** : une ligne discrète sous l'en-tête, « Reprend 3 variables de l'exécution précédente ·
+  garde : df, total, f » (EN « Picks up 3 variables from the previous run · keeps: … »), ou « État Python
+  réinitialisé » ; noms en `<code>`, tronqués sur 360 px, `aria-label` avec la phrase entière, clair/sombre.
+- **Interrupteur** : `BIRD_PY_STATE=0|1` (prioritaire), sinon le champ `py_state` du profil de modèle (éteint par
+  défaut ; le 4B est inchangé). Éteint, le programme envoyé est celui du modèle, octet pour octet (test).
+- **Coût mesuré** : programme vide sur un runner local, 782 ms sans état, 704 ms avec (écart dans le bruit, < 150 ms).
+- **Mesures en ligne** : `docs/measures/runner-agent-A-python-state-2026-12-10.md`.
