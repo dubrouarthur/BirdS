@@ -1,0 +1,287 @@
+/* The chat's MCP connectors (connectors.js): the « Connecteur » card, its sheets, « Connecteurs » in Réglages, and
+   the page an authorization comes back to (connector-done.js). Theme tokens of app.css only (light and dark), 1px
+   hairlines, neutral monograms (never a logo), one accent. At 360 px everything stacks and « Connecter » takes the
+   row's width; from 560 px the button sits beside the name. Every class here is cn-*. */
+
+.widget-connector .cn-lead {
+  margin: 0;
+  font-size: 0.88rem;
+}
+.cn-list,
+.cn-mine {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cn-item {
+  display: grid;
+  gap: 10px;
+  padding-block: 14px;
+  border-block-start: 1px solid var(--line);
+  min-inline-size: 0;
+}
+.cn-item:first-child {
+  padding-block-start: 4px;
+  border-block-start: 0;
+}
+.cn-head {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 4px 12px;
+}
+.cn-head > .btn,
+.cn-head > .cn-linked {
+  grid-column: 1 / -1;
+  justify-self: stretch;
+  justify-content: center;
+  min-block-size: 40px;
+}
+.cn-mono {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 40px;
+  block-size: 40px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--raised);
+  color: var(--ink);
+  font: 650 0.95rem / 1 var(--sans);
+  letter-spacing: 0.02em;
+}
+.cn-mono-s {
+  inline-size: 32px;
+  block-size: 32px;
+  border-radius: 10px;
+  font-size: 0.82rem;
+}
+.cn-id {
+  display: grid;
+  gap: 2px;
+  min-inline-size: 0;
+}
+.cn-name {
+  margin: 0;
+  font-weight: 650;
+  font-size: 1.02rem;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+}
+.cn-by,
+.cn-src {
+  margin: 0;
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
+}
+.cn-desc {
+  margin: 0;
+  font-size: 0.92rem;
+  line-height: 1.5;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+.cn-facts {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px 24px;
+  margin: 0;
+}
+.cn-fact {
+  display: grid;
+  gap: 1px;
+  min-inline-size: 0;
+}
+.cn-fact dt {
+  font-size: 0.78rem;
+}
+.cn-fact dd {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.cn-linked {
+  color: var(--eco);
+}
+.cn-done,
+.cn-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-s);
+  font-size: 0.9rem;
+}
+.cn-done {
+  background: var(--eco-soft);
+  color: var(--ink);
+}
+.cn-done .icon {
+  align-self: center;
+  color: var(--eco);
+}
+.cn-done-tools {
+  flex-basis: 100%;
+  font-size: 0.82rem;
+}
+.cn-error {
+  border: 1px solid var(--danger-line);
+  background: var(--danger-bg);
+  color: var(--danger-ink);
+}
+.cn-error .icon {
+  align-self: center;
+  flex: none;
+}
+.cn-status:empty {
+  display: none;
+}
+.cn-refused .cn-desc {
+  font-size: 0.86rem;
+}
+.cn-foot {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+.cn-foot .icon,
+.cn-where .icon {
+  flex: none;
+  inline-size: 1.1em;
+  block-size: 1.1em;
+  margin-block-start: 0.1em;
+}
+
+/* the person's connectors: the « list » and « remove » cards, and Réglages */
+.cn-row {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 8px 12px;
+  padding-block: 12px;
+  border-block-start: 1px solid var(--line);
+}
+.cn-row:first-child {
+  border-block-start: 0;
+}
+.cn-row > .btn {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+.cn-row-text {
+  display: grid;
+  gap: 2px;
+  min-inline-size: 0;
+}
+.cn-row-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.cn-row-sub {
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
+}
+.cn-empty {
+  margin: 0;
+  line-height: 1.5;
+}
+.cn-where {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+}
+
+/* the sheets: a token typed in a sealed field, or the way to the service's own authorization page */
+.cn-sheet .cn-sheet-form {
+  display: grid;
+  gap: 12px;
+}
+.cn-sheet .cn-field {
+  margin-block-start: 4px;
+}
+.cn-sheet input[type="password"] {
+  font-family: var(--mono);
+  letter-spacing: 0.04em;
+}
+.cn-sheet-note {
+  margin: 0;
+  font-size: 0.86rem;
+  line-height: 1.5;
+}
+.cn-sheet > .cn-sheet-note {
+  margin-block-start: 10px;
+}
+.cn-sheet .cn-error[hidden] {
+  display: none;
+}
+.cn-oauth-go {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  text-decoration: none;
+}
+.cn-oauth-go.cn-waiting {
+  opacity: 0.75;
+}
+
+@media (min-width: 560px) {
+  .cn-head {
+    grid-template-columns: auto 1fr auto;
+  }
+  .cn-head > .btn,
+  .cn-head > .cn-linked {
+    grid-column: auto;
+    justify-self: end;
+    min-block-size: 36px;
+  }
+  .cn-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .cn-fact-wide {
+    grid-column: 1 / -1;
+  }
+  .cn-row {
+    grid-template-columns: auto 1fr auto;
+  }
+  .cn-row > .btn {
+    grid-column: auto;
+  }
+}
+
+/* the page an authorization comes back to (birds/web/studio/chat_connectors.py, _page) */
+.cn-done-page {
+  display: grid;
+  place-items: center;
+  min-block-size: 100dvh;
+  margin: 0;
+  padding: 24px;
+  background: var(--bg, Canvas);
+  color: var(--ink, CanvasText);
+  font: 400 1rem / 1.5 system-ui, sans-serif;
+}
+.cn-done-page main {
+  display: grid;
+  gap: 16px;
+  max-inline-size: 28rem;
+}
+.cn-done-page p {
+  margin: 0;
+}
+.cn-done-page h1 {
+  margin: 0;
+  font: 700 1.25rem / 1.2 system-ui, sans-serif;
+  letter-spacing: -0.01em;
+}
+.cn-done-page a {
+  color: var(--link, LinkText);
+}
+@media (prefers-color-scheme: dark) {
+  .cn-done-page {
+    color-scheme: dark;
+  }
+}

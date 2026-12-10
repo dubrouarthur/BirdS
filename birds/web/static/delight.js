@@ -100,3 +100,29 @@ document.addEventListener("keydown", (e) => {
     flock();
   }
 });
+
+// A result card or a widget fades up as it lands in the answer being written, once: the answer is redrawn around it
+// at each step (the same element moved: a CSS animation would start over), so this is a Web Animation, played on the
+// first card of a running answer only. An answer reopened from the history stays still.
+const CARDS = ".card, .widget";
+const landed = new WeakSet();
+function landCard(node) {
+  const turn = node.closest?.(".turn-bird");
+  if (!turn || landed.has(turn) || turn.getAttribute("aria-busy") !== "true" || still()) return;
+  const card = node.matches(CARDS) ? node : node.querySelector(CARDS);
+  if (!card) return;
+  landed.add(turn);
+  card.animate?.(
+    [
+      { opacity: 0, transform: "translateY(10px) scale(0.99)" },
+      { opacity: 1, transform: "none" },
+    ],
+    { duration: 420, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" },
+  );
+}
+const conversation = document.getElementById("conversation");
+if (conversation && typeof MutationObserver === "function") {
+  new MutationObserver((records) => {
+    for (const r of records) for (const n of r.addedNodes) if (n.nodeType === 1) landCard(n);
+  }).observe(conversation, { childList: true, subtree: true });
+}

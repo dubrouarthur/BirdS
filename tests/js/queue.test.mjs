@@ -1,0 +1,71 @@
+// The message queue while Bird answers (queue-data.js) and the strings of chatux.js (chatux-i18n.js). Run: node --test tests/js/
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import * as Q from "../../birds/web/static/queue-data.js";
+import { CHATUX_STRINGS } from "../../birds/web/static/chatux-i18n.js";
+import { slimForSync } from "../../birds/web/static/sync-data.js";
+
+test("strings: French and English have the same keys and placeholders, none empty", () => {
+  const fr = Object.keys(CHATUX_STRINGS.fr).sort();
+  assert.deepEqual(fr, Object.keys(CHATUX_STRINGS.en).sort());
+  const vars = (s) => (s.match(/\{\w+\}/g) || []).sort().join();
+  for (const k of fr) {
+    assert.match(k, /^(qu|rs|ss)\./, k);
+    assert.ok(CHATUX_STRINGS.fr[k].trim() && CHATUX_STRINGS.en[k].trim(), k);
+    assert.equal(vars(CHATUX_STRINGS.fr[k]), vars(CHATUX_STRINGS.en[k]), k);
+  }
+});
+
+test("queue: messages wait in order, are edited and removed, and the queue is bounded", () => {
+  const conv = {};
+  const a = Q.enqueue(conv, "  Et celle du Canada ?  ");
+  const b = Q.enqueue(conv, "Résume en une ligne.");
+  assert.equal(a.text, "Et celle du Canada ?");
+  assert.deepEqual(Q.queueOf(conv).map((q) => q.text), ["Et celle du Canada ?", "Résume en une ligne."]);
+  assert.notEqual(a.id, b.id);
+  assert.equal(Q.enqueue(conv, "   "), null, "an empty message never waits");
+  assert.equal(Q.peek(conv).id, a.id);
+  assert.equal(Q.edit(conv, b.id, "Résume les deux en une ligne."), true);
+  assert.equal(Q.edit(conv, b.id, "Résume les deux en une ligne."), false, "the same text changes nothing");
+  assert.equal(Q.queueOf(conv)[1].text, "Résume les deux en une ligne.");
+  assert.equal(Q.remove(conv, a.id).id, a.id);
+  assert.equal(Q.peek(conv).id, b.id);
+  assert.equal(Q.edit(conv, b.id, "  "), true, "an emptied message leaves the queue");
+  assert.equal(conv.queue, undefined, "an empty queue is not stored");
+  for (let i = 0; i < Q.MAX_QUEUE; i++) assert.ok(Q.enqueue(conv, `m${i}`));
+  assert.equal(Q.enqueue(conv, "one too many"), null);
+  assert.equal(Q.queueOf(conv).length, Q.MAX_QUEUE);
+  Q.clear(conv);
+  assert.equal(Q.enqueue(conv, "x".repeat(30000)).text.length, Q.MAX_TEXT, "cut to the message box's limit");
+});
+
+test("queue: a stored queue is cleaned (anything from storage)", () => {
+  const conv = { queue: [null, { id: "q1", text: "ok" }, { id: 2, text: "bad id" }, { id: "q3", text: "  " }, "str"] };
+  assert.deepEqual(Q.queueOf(conv).map((q) => q.id), ["q1"]);
+  assert.deepEqual(Q.queueOf({ queue: "nope" }), []);
+  assert.deepEqual(Q.queueOf(null), []);
+});
+
+test("queue: the next message goes only after an answer that ended well; Stop and errors pause it", () => {
+  const conv = {};
+  assert.equal(Q.afterTurn(conv, "done"), "none");
+  Q.enqueue(conv, "suite");
+  assert.equal(Q.afterTurn(conv, "done"), "send");
+  for (const status of ["stopped", "error", "confirm", "plan"]) assert.equal(Q.afterTurn(conv, status), "pause", status);
+  assert.equal(Q.afterTurn(conv, "slice"), "wait", "a long task's next slice goes first");
+  conv.queuePaused = true;
+  assert.equal(Q.afterTurn(conv, "done"), "pause", "a paused queue waits for « Reprendre »");
+  Q.clear(conv);
+  assert.equal(conv.queuePaused, undefined);
+});
+
+test("queue: kept with its conversation on this device, never sent to the synced workspace", () => {
+  const conv = { id: "c", turns: [{ role: "user", id: "u", content: "x" }], attachments: [] };
+  Q.enqueue(conv, "suite");
+  conv.queuePaused = true;
+  const out = slimForSync(conv);
+  assert.equal(out.queue, undefined);
+  assert.equal(out.queuePaused, undefined);
+  assert.equal(Q.queueOf(conv).length, 1, "the device's own copy keeps it");
+});

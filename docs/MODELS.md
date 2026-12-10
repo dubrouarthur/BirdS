@@ -84,6 +84,7 @@ Chaque champ de `ModelSpec` :
 | Effort par niveau du Mode Réflexion | — | Hirondelle `low`, Faucon `high`, Chouette `high`, Albatros `xhigh` |
 | Échantillonnage, réponse | celui du client (température 0, comme toujours) | température 0,7, top_p 0,8, top_k 20, presence_penalty 1,5 |
 | Échantillonnage, réflexion | celui du client | température 1,0, top_p 0,95, top_k 20 |
+| Échantillonnage, code (Canevas code : réflexion, réponse et suite) | celui du client | température 0,6, top_p 0,95, top_k 20, presence_penalty 0 (`sampling["code"]`, `Config.sampling_task`) |
 | Énergie (panneau Consommation) | chiffres sourcés de `birds/web/settings.py` (0,091 / 0,0055 Wh pour 1 000 jetons écrits / lus) | **mesurés** sur son serveur le 10/12/2026 (`ENERGY_35B`, `docs/measures/energy-35b-2026-12-10.md`) : 0,28 / 0,0058 Wh ; Bird 35B Fast a les siens (`ENERGY_35B_FAST`, `docs/measures/energy-35b-fast-2026-12-10.md`) : 0,46 / 0,023 Wh ; jamais les chiffres du 4B (`models.energy_config`) |
 | Autonomie | profil d'aujourd'hui | profil `LOOSE` (§ 3) |
 
@@ -152,6 +153,40 @@ boucle de génération (`find_loop`, `find_soft_loop`).
 - Le garde de marque nomme le modèle qui a répondu dans sa phrase d'identité (`models.label_of`) ; le catalogue
   d'outils et les prompts que le modèle lit ne nomment aucun modèle (texte identique pour les deux, comme les
   données d'entraînement).
+
+### 4 bis. Activer les modèles (console, 10/12/2026)
+
+Le propriétaire choisit dans `/admin`, onglet **Modèles**, les modèles hébergés que Bird utilise (un interrupteur par
+modèle, dans l'ordre de priorité `models.PRIORITY`). Demande du propriétaire : « mets en admin le modèle à activer ou
+les modèles à activer pour que je puisse les gérer » (Bird disait encore démarrer le 4B pendant le redémarrage du 35B).
+
+- **Un modèle en pause** (`birds/web/model_switch.py`, `Hosted.on`) n'est jamais choisi, jamais sondé (une sonde
+  réveille une machine en veille), jamais pris en relais (`next_after` rend `None` quand le 4B est en pause : le tour
+  garde l'erreur calme du modèle choisi), jamais lié à une confirmation, jamais suivi par les fonctions annexes
+  (`Hosted.current`). `extra_ready` / `extra_starting` / `ranked` ne voient que les modèles activés.
+- La page le liste « En réserve » / « On standby » (raison `disabled`), comme les modèles que le système de priorité
+  garde de côté. Quand le seul modèle activé se réveille, `/api/health` dit `model_state: "waking"` d'après **son**
+  état (`Hosted.lead_state`, `waking_since` de son `Status`) : la page affiche « Bird 35B se réveille », jamais un
+  passage sur un autre modèle.
+- **Tous en pause** (autorisé ; la console demande confirmation avant d'éteindre le dernier) : `/api/health` dit
+  `models_off: true`, `model_state: "off"`, chaque modèle `available: false, reason: "disabled"` ; `/api/chat` refuse
+  avant tout décompte avec `503 models_disabled` ; `/api/endpoint/test` répond `status: "models_disabled"`. La page
+  ouvre une fenêtre « Bird est en bêta : nos modèles reviennent très vite. Une question, une idée ? Écrivez-nous à
+  dubrou.arthur@gmail.com » (`beta-pause.js`, chargé à ce moment seulement : `<dialog>` modal natif, Échap et
+  « Fermer », lien `mailto:`), avec le film de Bird (`static/media/bird-beta.mp4`, 960×540, sans son, servi par Bird,
+  `preload="none"`, lu en boucle et muet ; sous « réduire les animations » : son affiche et « Lire le film »). La
+  zone de saisie reste visible, l'envoi attend (« Bird est en bêta, de retour très vite »). Ouverte d'elle-même une
+  fois par page, après la fenêtre d'accueil d'une première visite ; « En savoir plus » la rouvre.
+- **Où vit le choix** : la base de Bird, `public.bird_models_enabled(op, keys)` sur `bird.app_settings`
+  (`deploy/supabase/migrations/0016_models_enabled.sql` : RLS, rien pour `anon` / `authenticated`, fonction
+  `security definer` exécutable par `service_role` seulement). Chaque instance relit au plus toutes les 30 s ; une
+  lecture qui échoue garde la dernière valeur vue (jamais « tout allumé » par surprise). Sans base :
+  `BIRD_MODELS_ENABLED` (liste séparée par des virgules, `none` pour aucun), et le choix de la console ne vaut que
+  pour l'instance. Rien de choisi nulle part : tous les modèles configurés.
+- Écriture : `POST /api/admin/models {"enabled": [...]}` (session de la console, même origine, en-tête
+  `X-Bird-Admin`), une ligne d'audit `{"action": "models", "on": n, "<clé>": true|false}`. Bird local n'est pas
+  concerné (il sert le modèle installé).
+- Captures : `scripts/models_switch_demo.py` + `scripts/models_switch_shot.js` (`docs/screenshots/models-*.png`).
 
 ## 5. Bird local et mode sécurisé
 

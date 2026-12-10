@@ -23,6 +23,7 @@ import bench_about as AB  # noqa: E402
 import bench_air as AQ  # noqa: E402
 import bench_brief as BR  # noqa: E402
 import bench_clarify as CQ  # noqa: E402
+import bench_connectors as CN  # noqa: E402
 import bench_demarches as DM  # noqa: E402
 import bench_diagram as DG  # noqa: E402
 import bench_dpe as DP  # noqa: E402
@@ -212,6 +213,10 @@ def items() -> list[dict]:
     qr = ["make_qr"]  # QR codes made by Bird (scripts/bench_qr.py): the kind; the values are read by the harness
     out += [_item("qr", q, "yes", qr, {"tool": "make_qr", "args": {"kind": k}}) for q, k in QR.QR_YES]
     out += [_item("qr", q, "no", qr) for q in QR.QR_NO]
+    cn = ["connect_mcp"]  # the chat's MCP connectors (scripts/bench_connectors.py): the action, the name as written
+    for q, a, n in CN.CONNECT_YES + CN.HELD_OUT_YES:
+        out.append(_item("connectors", q, "yes", cn, {"tool": "connect_mcp", "args": {"action": a, **({"name": n} if n else {})}}))
+    out += [_item("connectors", q, "no", cn) for q in CN.CONNECT_NO + CN.HELD_OUT_NO]
     idt = ["check_identifier"]  # identifiers to verify (scripts/bench_identifier.py)
     out += [_item("identifier", q, "yes", idt, {"tool": "check_identifier", "args": a}) for q, a in ID.IDENT_YES]
     out += [_item("identifier", q, "no", idt) for q in ID.IDENT_NO]
@@ -474,6 +479,9 @@ def args_ok(call, expect: dict) -> bool:
         return FI.args_match(call.args, want)
     if call.tool == "plot_function":  # the same curves (by their values), bounds and options
         return PL.args_match(call.args, want)
+    if call.tool == "connect_mcp":  # the action, and the name as the person wrote it (an address exactly)
+        return call.args.get("action") == want.get("action") and \
+            str(call.args.get("name") or "").strip().lower() == str(want.get("name") or "").strip().lower()
     if call.tool in ("make_diagram", "make_qr"):  # the kind asked (the subject and the values are the user's words)
         return all(call.args.get(k) == v for k, v in want.items())
     if call.tool == "draw_scene":  # the same things to draw (by their shapes), and an edit read as one
@@ -672,7 +680,7 @@ class Imitator:
                     "find_demarche": {"query": it["text"]}, "find_recipe": {"query": it["text"]},
                     "get_brief": {"day": "today"}, "about_bird": {"about": "bird"},
                     "draw_scene": {"subject": it["text"]}, "make_diagram": {"subject": it["text"][:80]},
-                    "make_qr": {"kind": "url"}}.get(tool, {})  # fmt: skip
+                    "make_qr": {"kind": "url"}, "connect_mcp": {"action": "add", "name": it["text"].split()[-1]}}.get(tool, {})  # fmt: skip
             return json.dumps({"modules": [{"tool": tool, "args": args}], "agent": "auto", "needs_web": False})
         return json.dumps({"modules": [], "agent": "auto", "needs_web": False})  # a missed module
 
