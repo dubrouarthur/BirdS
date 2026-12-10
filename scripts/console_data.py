@@ -26,6 +26,10 @@ CSVS = ["ventes.csv", "clients.csv", "export.csv", "mesures.csv", "journal.csv"]
 LOGS = ["serveur.log", "app.log", "erreurs.txt", "sortie.log"]
 PDFS = ["rapport.pdf", "contrat.pdf", "devis.pdf", "bail.pdf"]
 DBS = ["base.db", "stock.sqlite", "contacts.db"]
+HTMLS = ["index.html", "accueil.html", "page.html"]
+CSRC = ["main.c", "calcul.c", "tri.c"]
+PROJECTS = ["projet.zip", "app.zip", "site-vitrine.zip"]
+NOFILE = [""]  # the message brings no file: the work starts in the empty working folder
 WORDS = ["ERROR", "timeout", "Paris", "refusé", "TODO", "404"]
 
 # (template id, lang, words with {f} {w}, files: a callable of the rng, the first command with {f} {w})
@@ -52,6 +56,25 @@ YES = [
     ("cs_sort_fr", "fr", "en ligne de commande, trie {f} et enlève les doublons", CSVS, "sort -u {f} > {f}.trie && wc -l {f}.trie"),
     ("cs_sha_fr", "fr", "dans ta console, calcule l'empreinte sha256 de {f}", ZIPS, "sha256sum {f}"),
     ("cs_du_en", "en", "with bash, show the size of each file here", ZIPS, "du -h *"),
+    # v5 (10/12/2026): real work on the computer: a project built and tested, a local server, a package
+    ("cs_ts_fr", "fr", "crée un petit projet TypeScript avec une fonction d'addition, puis compile-le", NOFILE,
+     "mkdir -p calc/src && cd calc && npm init -y > /dev/null && ls -la"),
+    ("cs_ts_en", "en", "set up a small TypeScript project with an add function and build it", NOFILE,
+     "mkdir -p calc/src && cd calc && npm init -y > /dev/null && ls -la"),
+    ("cs_pytest_fr", "fr", "écris un module Python de calcul de TVA avec ses tests unitaires, puis lance pytest", NOFILE,
+     "mkdir -p tva && cat > tva/calcul.py <<'EOF'\ndef ttc(ht, taux=0.2):\n    return round(ht * (1 + taux), 2)\nEOF\nls tva"),
+    ("cs_pytest_en", "en", "write a small Python module with unit tests and run pytest on it", NOFILE,
+     "mkdir -p mathx && cat > mathx/ops.py <<'EOF'\ndef mean(xs):\n    return sum(xs) / len(xs)\nEOF\nls mathx"),
+    ("cs_server_fr", "fr", "démarre un petit serveur web local pour {f} et vérifie que la page répond", HTMLS,
+     "(python3 -m http.server 8000 > /dev/null 2>&1 &) && sleep 1 && "
+     "curl -sS -o /dev/null -w '%{{http_code}}\\n' http://127.0.0.1:8000/{f}"),
+    ("cs_server_en", "en", "serve {f} on a local web server and check that the page loads", HTMLS,
+     "(python3 -m http.server 8000 > /dev/null 2>&1 &) && sleep 1 && curl -sS http://127.0.0.1:8000/{f} | head -20"),
+    ("cs_gcc_fr", "fr", "lance gcc sur {f} puis exécute le programme obtenu", CSRC, "gcc -O2 -Wall -o prog {f} && ./prog"),
+    ("cs_gcc_en", "en", "run gcc on {f}, then run the program it builds", CSRC, "gcc -O2 -Wall -o prog {f} && ./prog"),
+    ("cs_npmtest_fr", "fr", "dézippe {f} et lance npm test dans le projet", PROJECTS, "unzip -o {f} && ls -la"),
+    ("cs_pip_fr", "fr", "fais un pip install python-slugify et vérifie qu'il s'importe", NOFILE,
+     "pip install python-slugify && python3 -c 'import slugify; print(slugify.__version__)'"),
 ]  # fmt: skip
 _TAIL = {"fr": ["", "", " stp", ", merci"], "en": ["", "", " please", ", thanks"]}
 _NOTE = {"fr": "Fichier joint", "en": "Attached file"}  # the app's own note (birds/web/backends.py)
@@ -61,7 +84,7 @@ def _native(text, lang, files, command, mod, rid) -> dict:
     from birds.console_schemas import CONSOLE_SCHEMAS
 
     tools = mod.BIRD_TOOLS + list(CONSOLE_SCHEMAS)
-    user = text + "\n\n" + "\n".join(f"[{_NOTE[lang]} : pieces-jointes/{f}]" for f in files)
+    user = text + ("\n\n" + "\n".join(f"[{_NOTE[lang]} : pieces-jointes/{f}]" for f in files) if files else "")
     call = {"name": "run_command", "arguments": {"command": command}}
     msgs = [{"role": "system", "content": mod.DEFAULT_SYSTEM[lang]}, {"role": "user", "content": user},
             {"role": "assistant", "content": "", "tool_calls": [{"type": "function", "function": call}]}]
@@ -93,6 +116,6 @@ def records(mod, seed: int = 0, per_template: int = 5, heldout_share: float = 0.
                 continue
             seen.add(key)
             n = len(out[split])
-            out[split].append({**_native(text, lang, [f], command, mod, f"{mod.SOURCE}-{split}-cs{n:06d}"),
+            out[split].append({**_native(text, lang, [f] if f else [], command, mod, f"{mod.SOURCE}-{split}-cs{n:06d}"),
                                "template": tid})  # fmt: skip
     return out

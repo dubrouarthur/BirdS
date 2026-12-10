@@ -3,9 +3,11 @@ run_python. The service is started for real on a local port; nothing here needs 
 
 import json
 import os
+import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -28,8 +30,12 @@ def _port() -> int:
 
 
 @pytest.fixture(scope="module")
-def service(tmp_path_factory):
-    work, port = tmp_path_factory.mktemp("runner-work"), _port()
+def service():
+    # the sessions live where every session's own user can reach them, like /work in the image (v5: one unprivileged
+    # uid per session when the service is root; a 0700 pytest folder would lock them out)
+    work = Path(tempfile.mkdtemp(prefix="bird-runner-", dir="/var/tmp" if os.path.isdir("/var/tmp") else None))
+    os.chmod(work, 0o711)
+    port = _port()
     env = {"PATH": os.environ.get("PATH", ""), "RUNNER_TOKEN": TOKEN, "RUNNER_WORK": str(work), "PORT": str(port),
            "RUNNER_CONCURRENCY": "2"}  # fmt: skip
     p = subprocess.Popen([sys.executable, "-I", str(ROOT / "deploy/runner/runner.py")], env=env,
@@ -46,6 +52,8 @@ def service(tmp_path_factory):
         pytest.skip("the runner did not start here")
     yield url, work
     p.kill()
+    p.wait()
+    shutil.rmtree(work, ignore_errors=True)
 
 
 def cfg_for(url, tmp_path, **kw) -> Config:
@@ -65,7 +73,7 @@ def test_refuses_to_start_without_a_real_token():
 def test_health_says_what_is_true(service):
     url, _ = service
     h = httpx.get(url + "/healthz", timeout=5).json()
-    assert h["ok"] and h["network"] in ("isolated", "open") and h["user"] in ("sandbox", "same")
+    assert h["ok"] and h["network"] in ("isolated", "open") and h["user"] in ("per_session", "sandbox", "same")
 
 
 def test_token_is_required(service):
@@ -92,7 +100,10 @@ def test_child_environment_holds_no_secret(service):
     env = json.loads(r["stdout"])
     assert TOKEN not in json.dumps(env) and "RUNNER_TOKEN" not in env
     assert set(env) <= {"PATH", "LANG", "HOME", "TMPDIR", "PWD", "PYTHONDONTWRITEBYTECODE", "MPLBACKEND", "PYTHONIOENCODING",
-                        "LC_CTYPE"}  # fmt: skip
+                        "LC_CTYPE", "PYTHONUSERBASE", "NPM_CONFIG_PREFIX", "NPM_CONFIG_CACHE"}  # fmt: skip
+    # v5: what a session installs stays in its own folder (pip --user, npm -g, npm's cache)
+    assert all(env[k].startswith(env["HOME"]) for k in ("PYTHONUSERBASE", "NPM_CONFIG_PREFIX", "NPM_CONFIG_CACHE"))
+    assert not any("proxy" in k.lower() for k in env)  # the gate to the registries is off unless the operator opens it
 
 
 def test_deadline_kills_the_whole_group(service):

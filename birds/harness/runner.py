@@ -26,6 +26,15 @@ WAKE_WAITS = (1.0, 3.0, 6.0)
 _sleep = time.sleep
 
 
+def _error_of(r) -> str:
+    """The runner's own error code in a refusal ("busy", "session_quota"…), or ""."""
+    try:
+        got = r.json()
+    except (ValueError, httpx.HTTPError, RuntimeError):
+        return ""
+    return str(got.get("error") or "") if isinstance(got, dict) else ""
+
+
 def _asleep(r) -> bool:
     """A gateway's answer while the runner starts (never the runner's own refusal, which is JSON with "ok")."""
     if r.status_code not in (502, 503, 504):
@@ -138,6 +147,9 @@ def execute(cfg, code: str, *, kind: str = "python", timeout: float = 10.0, sess
             break
         _sleep(pause)
     if r.status_code == 429:
+        if _error_of(r) == "session_quota":  # v5: this conversation used its computing time for the hour
+            raise RunnerError("this conversation used its computing time on the remote computer for this hour; say so "
+                              "and offer to continue later, or do the rest without it")  # fmt: skip
         raise RunnerError("the remote computer is busy; try again in a moment")
     if r.status_code in (401, 403):
         raise RunnerError("the remote computer refused the connection (configuration)")
@@ -146,6 +158,9 @@ def execute(cfg, code: str, *, kind: str = "python", timeout: float = 10.0, sess
             out = r.json()
         except (ValueError, httpx.HTTPError, RuntimeError):  # RuntimeError: a stream that ended without its result
             out = None
+    if isinstance(out, dict) and out.get("error") == "session_quota":  # said on the last line of a streamed answer
+        raise RunnerError("this conversation used its computing time on the remote computer for this hour; say so "
+                          "and offer to continue later, or do the rest without it")  # fmt: skip
     if r.status_code != 200 or not isinstance(out, dict) or not out.get("ok"):
         why = (out or {}).get("message") or (out or {}).get("error") or f"HTTP {r.status_code}"
         raise RunnerError(f"the remote computer could not run the code ({str(why)[:80]})")

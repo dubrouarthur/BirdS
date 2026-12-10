@@ -1008,7 +1008,11 @@ def test_static_payload_budget():
     # canvas only), the preview's fullscreen button and libraries hand-off (canvas.js), « jetons/s » under an answer,
     # strings FR/EN; +21 kB: measured 4504173, ceiling 4505000
     # merged with the code environment (10/12/2026, +21 kB): ceiling 4581000
-    assert total < 4581000, f"static payload is {total} bytes"
+    # the runner's workbench in the console (10/12/2026, docs/RUNNER.md v5: the « Réseau » chips of the package gate,
+    # host refused, session blocked, multi-line commands and files in folders, strings FR/EN; +2.8 kB): measured
+    # 4484918, ceiling 4485500
+    # merged with the runner's workbench (10/12/2026, +2.8 kB): ceiling 4584000
+    assert total < 4584000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
