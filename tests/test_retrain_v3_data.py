@@ -225,3 +225,22 @@ def test_corporate_check_refuses_invented_figures():
     assert C.check(ask, good, "fr", "mail_relance") == ""
     assert C.check(ask, good.replace("14 mars", "14 mars 2025"), "fr", "mail_relance") == "figure not in the request"
     assert C.check(ask, "# Relance\n" + good, "fr", "mail_relance") == "markdown title"
+
+
+def test_tableqa_keeps_the_gold_answer_after_an_explicit_request():
+    import random
+
+    import tableqa_v3 as Q
+
+    human = ("Below is an instruction.\n### Instruction\nGiven a table…\n### Table:\n | 2019 | 2018\nRevenue | 120 | 100\n"
+             "### Text:\nRevenue grew.\n### Question:\nwhat is the revenue in 2019?\n### Response\nYour response should end with…")
+    rows = [{"conversations": [{"from": "human", "value": human}, {"from": "gpt", "value": "Answer: 120"}]},
+            {"conversations": [{"from": "human", "value": human}, {"from": "gpt", "value": "Answer: 120"}]},  # duplicate
+            {"conversations": [{"from": "human", "value": human.replace("2019?", "2018?")}, {"from": "gpt", "value": "Answer: "}]},
+            {"oops": 1}]
+    recs, st = Q.convert("tatqa", rows, random.Random(0), 9000, 2)
+    assert len(recs) == 1 and st == {"kept": 1, "duplicate": 1, "no gold answer": 1, "malformed": 1}
+    user, answer = recs[0]["messages"][1]["content"], recs[0]["messages"][2]["content"]
+    assert answer == "120" and "Revenue | 120 | 100" in user and "What is the revenue in 2019?" in user
+    assert any(user.endswith(o) for o in Q.ONLY) and "Instruction" not in user and "Response" not in user
+    assert recs[0]["license"] == "cc-by-4.0" and recs[0]["thinking"] is False and "finqa" not in Q.SETS

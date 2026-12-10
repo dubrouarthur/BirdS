@@ -49,6 +49,52 @@ TOOL_TEXT = (("the model (Bird S 4B)", "the model"), ("le modèle (Bird S 4B)", 
 UNVERIFIED = "nemotron_safety,grounded_qa,structured_extraction,s1_deepresearch,multilingual_thinking,when2call"
 
 
+# Bird's office tools are about to gain finer edits: an answer that presents today's limit as a fact (« je ne peux
+# pas modifier une seule diapositive », "the tool doesn't support…", "I can only regenerate the whole document") must
+# not be learnt as permanent. Limits that stay true are not matched: no access to the person's computer, no invented
+# data, safety refusals.
+_OFFICE = (r"(?:diapo\w*|pr[ée]sentation|deck|slides?|document|fichier|tableur|feuille|classeur|cellules?|colonnes?|lignes?|"
+           r"sections?|graphiques?|charts?|spreadsheet|sheet|workbook|cells?|rows?|columns?|file|pptx|docx|xlsx|powerpoint|excel|word)")
+_LIMIT = re.compile(
+    r"(?i)(?:l['’ ]outil|mes outils|mon outil|the tool|my tools?)[^.!?\n]{0,40}(?:ne (?:permet|permettent|sait|savent|g[èe]re(?:nt)?|prend|prennent)\b[^.!?\n]{0,12}pas|"
+    r"(?:doesn['’]t|does not|don['’]t|do not|can(?:['’]t|not)|cannot) (?:support|allow|let|handle|edit|modify))|"
+    r"je ne peux (?:pas|que)[^.!?\n]{0,60}(?:modifier|changer|[ée]diter|retoucher|trier|mettre en forme|fusionner|recr[ée]er|r[ée]g[ée]n[ée]rer|refaire)"
+    r"[^.!?\n]{0,60}" + _OFFICE + r"|"
+    r"je (?:dois|vais devoir|suis oblig[ée] de)[^.!?\n]{0,30}(?:recr[ée]er|r[ée]g[ée]n[ée]rer|refaire)[^.!?\n]{0,40}(?:enti[èe]re?(?:ment)?|complet|complète|en entier|tout)|"
+    r"impossible de (?:modifier|trier|mettre en forme|fusionner|[ée]diter)[^.!?\n]{0,50}" + _OFFICE + r"|"
+    r"Bird ne (?:sait|peut) pas encore|je ne (?:sais|peux) pas encore[^.!?\n]{0,60}" + _OFFICE + r"|"
+    r"i can(?:['’]t|not)[^.!?\n]{0,60}(?:edit|modify|change|sort|format|merge|update)[^.!?\n]{0,60}" + _OFFICE + r"|"
+    r"i can only (?:regenerate|recreate|rebuild|re-create)|i(?:['’]ll| will) (?:have|need) to (?:regenerate|recreate|rebuild)[^.!?\n]{0,40}(?:whole|entire|full)|"
+    r"(?:isn['’]t|is not|aren['’]t|not yet) (?:yet )?(?:supported|possible)[^.!?\n]{0,40}" + _OFFICE + r"|"
+    r"Bird (?:can['’]t|cannot|doesn['’]t) yet")
+_MAKERS = {"make_slides", "make_document", "make_sheet"}
+_SMALL_EDIT = re.compile(
+    r"(?i)\b(?:change|remplace|corrige|modifie|renomme|ajoute|supprime|enl[èe]ve|retire|mets|passe|replace|rename|fix|add|remove|delete|update|swap)\b"
+    r"[^.!?\n]{0,80}\b(?:diapo\w*|slide|titre|title|puce|bullet|section|paragraphe|paragraph|cellule|cell|ligne|row|colonne|column|mot|word|phrase|sentence)\b")
+
+
+def tool_limit(rec: dict) -> tuple[str, str]:
+    """('limit' | 'recreate' | '', the fragment): an assistant turn states a limit of Bird's office tools, or a whole
+    deck / document / sheet is made again when the person asked for a small edit of the one made just before."""
+    made = False
+    last_user = ""
+    for m in rec["messages"]:
+        if m["role"] == "user" and isinstance(m.get("content"), str):
+            last_user = m["content"]
+        if m["role"] != "assistant":
+            continue
+        text = str(m.get("content") or "")
+        hit = _LIMIT.search(text)
+        if hit:
+            return "limit", text[max(0, hit.start() - 100): hit.end() + 120]
+        names = {c["function"]["name"] for c in m.get("tool_calls") or []}
+        if names & _MAKERS:
+            if made and len(last_user) < 400 and _SMALL_EDIT.search(last_user):
+                return "recreate", last_user[:240]
+            made = True
+    return "", ""
+
+
 def stale(rec: dict) -> bool:
     return (rec.get("source"), None) in STALE or (rec.get("source"), rec.get("task")) in STALE
 
@@ -253,6 +299,18 @@ def build(a) -> dict:
                     corporate.append(r)
     corporate, cleaned_corporate = clean(corporate, hashes, folds)
     added += corporate
+    # records converted from an open data set (scripts/tableqa_v3.py): one per prompt, none of a bench
+    extra_recs, seen_extra = [], set()
+    for one in filter(None, a.extra.split(",")):
+        for line in open(one, encoding="utf-8"):
+            if line.strip():
+                r = json.loads(line)
+                key = users_key(r["messages"])
+                if key not in seen_extra:
+                    seen_extra.add(key)
+                    extra_recs.append(r)
+    extra_recs, cleaned_extra = clean(extra_recs, hashes, folds)
+    added += extra_recs
     # this build's identity (scripts/identity_35b.py): rewrite or drop what speaks of the 4-billion model, then the
     # identity set of this model; the same pass runs on the base records and on eval.jsonl below
     ident, ident_new, ident_dropped = {}, [], []
@@ -281,6 +339,8 @@ def build(a) -> dict:
     neutral_hits = collections.Counter()
     drop_src = set(filter(None, a.drop_sources.split(",")))
     unverified: list[dict] = []
+    drop_tasks = set(filter(None, a.drop_tasks.split(",")))
+    by_licence: list[dict] = []
 
     def neutral(line: str, where: str) -> str:
         if a.identity == "35b" and "(Bird S 4B)" in line:
@@ -316,6 +376,9 @@ def build(a) -> dict:
                 if r.get("source") in drop_src:
                     unverified.append(r)
                     continue
+                if f"{r.get('source')}/{r.get('task')}" in drop_tasks:
+                    by_licence.append(r)
+                    continue
                 if a.base_share < 1 and rng.random() >= a.base_share:
                     continue
                 if hashes and prompt_hash(r) in hashes:
@@ -350,6 +413,8 @@ def build(a) -> dict:
             for line in open(a.base_eval, encoding="utf-8"):
                 if not line.strip() or stale(json.loads(line)) or json.loads(line).get("source") in drop_src:
                     continue
+                if "{source}/{task}".format(**{"source": None, "task": None, **json.loads(line)}) in drop_tasks:
+                    continue
                 if a.identity == "35b":
                     x = I.apply(json.loads(line), ident_eval)
                     if x is None:
@@ -364,7 +429,8 @@ def build(a) -> dict:
 
     if a.tokenizer:
         new = count_tokens(added, a.tokenizer, a.max_len)
-        old = count_tokens(dropped + ident_dropped + unverified, a.tokenizer, a.max_len)
+        old = count_tokens(dropped + ident_dropped + unverified + by_licence, a.tokenizer, a.max_len)
+        licence_tokens = count_tokens(by_licence, a.tokenizer, a.max_len)["tokens"]
         unverified_tokens = {src: count_tokens([r for r in unverified if r["source"] == src], a.tokenizer, a.max_len)["tokens"]
                              for src in sorted(drop_src)}  # fmt: skip
         old.pop("lengths")
@@ -379,7 +445,7 @@ def build(a) -> dict:
         new = {"records": len(added), "tokens": round(size(added) * ratio), "examples": len(added)}
         old = {"records": len(dropped), "tokens": round(size(dropped + ident_dropped + unverified) * ratio),
                "examples": len(dropped + ident_dropped + unverified)}
-        unverified_tokens = {}
+        unverified_tokens, licence_tokens = {}, None
         method = "estimate: bytes × the base's tokens per byte (no tokenizer given)"
         lengths = None
     base_tokens = BASE_TOKENS - old["tokens"]
@@ -404,6 +470,10 @@ def build(a) -> dict:
                      "reason": "the dataset card does not name the model that wrote the answers (docs/data/final_v2/README.md, "
                                "« à vérifier »): left out until the generator and its terms are verified; restore with --drop-sources ''",
                      "records": dict(collections.Counter(r["source"] for r in unverified)), "tokens": unverified_tokens},
+                 "dropped_upstream_licence": {
+                     "reason": "grammarly/coedit is labelled Apache-2.0, but its grammar-correction rows come from NUCLE, Lang-8 and "
+                               "FCE/W&I (non-commercial research licences) and its coherence rows from DiscoFuse (CC BY-SA)",
+                     "records": dict(collections.Counter(f"{r['source']}/{r['task']}" for r in by_licence)), "tokens": licence_tokens},
                  "tool_text_made_neutral": {"patterns": [list(x) for x in TOOL_TEXT], "hits": dict(neutral_hits)}},  # fmt: skip
         "added": {"records": len(added), "tokens": new["tokens"], "examples": new["examples"],
                   "dropped_too_long": new.get("dropped", 0), "longest_tokens": new.get("longest"),
@@ -420,6 +490,12 @@ def build(a) -> dict:
                                 "by_lang": dict(collections.Counter(r["lang"] for r in corporate)),
                                 "tokens": count_tokens(corporate, a.tokenizer, a.max_len)["tokens"] if a.tokenizer and corporate else None,
                                 "cleaned": cleaned_corporate},  # fmt: skip
+                  "open_data": {"records": len(extra_recs), "by_source": dict(collections.Counter(r["source"] for r in extra_recs)),
+                                "by_license": dict(collections.Counter(r["license"] for r in extra_recs)),
+                                "tokens": count_tokens(extra_recs, a.tokenizer, a.max_len)["tokens"] if a.tokenizer and extra_recs else None,
+                                "cleaned": cleaned_extra,
+                                "stats": [json.loads(Path(x).with_suffix(".stats.json").read_text("utf-8"))
+                                          for x in filter(None, a.extra.split(",")) if Path(x).with_suffix(".stats.json").is_file()]},  # fmt: skip
                   "identity": None if a.identity != "35b" else {
                       "name": I.NAME, **I.summary(ident), "eval": I.summary(ident_eval),
                       "new_records": len(ident_new), "new_by_lang": dict(collections.Counter(r["lang"] for r in ident_new)),
@@ -463,6 +539,9 @@ def main(argv=None) -> int:
     ap.add_argument("--pairs", default="", help="preference pairs (pairs_train.jsonl): chosen sides become SFT records")
     ap.add_argument("--pairs-dev", default="", help="held-out pairs: never in train")
     ap.add_argument("--drop-sources", default="", help=f"sources of the base left out (for this run: {UNVERIFIED})")
+    ap.add_argument("--drop-tasks", default="", help="source/task pairs of the base left out for their upstream licence "
+                    "(for this run: coedit/edit_gec,coedit/edit_coherence)")  # fmt: skip
+    ap.add_argument("--extra", default="", help="records converted from open data (scripts/tableqa_v3.py), comma-separated")
     ap.add_argument("--corporate", default="", help="corporate.jsonl files (scripts/corporate_v3.py), comma-separated")
     ap.add_argument("--identity", default="", choices=["", "35b"], help="35b: the identity of the 35-billion build "
                     "(scripts/identity_35b.py): rewrite, drop, new set")  # fmt: skip

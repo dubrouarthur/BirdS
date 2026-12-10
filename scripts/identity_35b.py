@@ -62,6 +62,10 @@ SMALL = re.compile(
     r"times smaller|\blightweight\b|\blightness\b|\bmy (?:small )?size\b|\blocally\b|\bsmall, but\b|\blight by\b|"
     r"on (?:your|a|their|my|the) (?:own )?(?:PC|computer|laptop|machine)\b|\bless compute\b|\bfewer parameters\b|\bfrugal(?:ity)?\b"
 )
+# « I keep nothing from one conversation to the next »: false since the person can let Bird remember (Settings ›
+# Personalization)
+NO_MEMORY = re.compile(r"(?i)chaque conversation repart de z[ée]ro|ne garde rien d'une conversation|pas de m[ée]moire entre les conversations|"
+                       r"every conversation starts from scratch|keep nothing from one conversation|no memory across conversations")
 IDENTITY_SOURCES = {"bird_identity", SOURCE}
 IDENTITY_TASKS = {"identity", "corporate_bird", "personal_rule"}  # records where Bird speaks of itself
 
@@ -102,6 +106,9 @@ def apply(rec: dict, report: dict | None = None) -> dict | None:
             m[k] = text
     said = "\n".join(m[k] for m, k in _texts(out) if m["role"] == "assistant")
     ident = bool(mine) or rec.get("source") in IDENTITY_SOURCES or rec.get("task") in IDENTITY_TASKS
+    if ident and NO_MEMORY.search(said):  # contradicts the personalisation memory trained in the same mix
+        dropped[f"no_memory/{rec.get('source')}"] += 1
+        return None
     if ident and SMALL.search(said):
         dropped[f"small_or_local/{rec.get('source')}"] += 1
         return None
