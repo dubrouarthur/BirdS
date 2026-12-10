@@ -177,7 +177,10 @@ def body(model: str, chat: dict, max_tokens: int, temperature: float, stream: bo
     """The request of one chat-route generation (sampling and per-call fields merged by the client)."""
     b = {"model": model, "messages": openai_messages(chat.get("messages") or [], chat.get("images") or []),
          "max_tokens": max_tokens, "temperature": temperature, "stream": stream,
-         "chat_template_kwargs": dict(chat.get("kwargs") or {})}  # fmt: skip
+         "chat_template_kwargs": dict(chat.get("kwargs") or {}),
+         # keep « </think> » in the text: a server with no reasoning parser would otherwise drop it (a special token)
+         # and glue the reasoning to the answer; vLLM honours it, llama-server ignores it
+         "skip_special_tokens": False}  # fmt: skip
     if chat.get("tools"):
         b["tools"] = chat["tools"]
         b["tool_choice"] = "auto"
