@@ -92,6 +92,40 @@ ENERGY_35B = {
         {"label": "The xPU-athalon, prefill power (2026)", "url": "https://arxiv.org/abs/2604.10852"},
     ),
 }
+# Bird 35B Fast: the same model quantized (GGUF Q4_K_M, llama.cpp, one request at a time: --parallel 1) on its own
+# endpoint, an NVIDIA RTX PRO 6000 Blackwell Server Edition (600 W max). Measured 10/12/2026 with llama.cpp's own
+# clocks, network excluded (docs/measures/energy-35b-fast-2026-12-10.md, raw: the .json beside it):
+# - GPU time per output token: 5.37 ms median (5.34 - 5.63 over 6 requests); one request at a time, so the card's
+#   whole decode time belongs to the turn (no sharing).
+# - GPU time per uncached input token: 0.113 ms on a 5 900-token prompt (a chat turn reads 4-6k tokens); 1.9 - 2.2 ms
+#   on a prompt of 34-42 tokens (fixed cost), the high bound.
+# - GPU power: no published decode measurement on this card; the H200's measured decode share of its TDP (137-300 W of
+#   700 W, 31 % central: https://arxiv.org/abs/2605.11999) applied to 600 W: 189 W central, 117 W low, the full 600 W
+#   for the high bound. Prefill 75 % of TDP central (https://arxiv.org/abs/2604.10852): 450 W, 600 W high.
+# - serving boundary and PUE: the same as Bird 35B's (x 1.43 host, PUE 1.15, range 1.09 - 1.25).
+# - result: out 5.37 ms x 189 W x 1.43 x 1.15 / 3.6 = 0.46 Wh per 1 000 (0.27 - 1.7); in 0.113 ms x 450 W x 1.64 / 3.6 =
+#   0.023 (0.022 - 0.66). Higher per token than Bird 35B's (0.28): one request at a time, no batching to share the card.
+ENERGY_35B_FAST = {
+    "wh_per_1k_out": 0.46,
+    "wh_per_1k_in": 0.023,
+    "wh_per_1k_out_range": (0.27, 1.7),
+    "wh_per_1k_in_range": (0.022, 0.66),
+    "gpu_s_per_1k_out": 5.37,
+    "gpu_s_per_1k_in": 0.113,
+    "serving_overhead": round(HOST_FACTOR * PUE_CENTRAL, 2),
+    "host_factor": HOST_FACTOR,
+    "pue": PUE_CENTRAL,
+    "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition, 600 W max",
+    "measured": "2026-12-10",  # llama.cpp's own clocks (timings of each response), network excluded
+    "sources": (
+        {"label": "NVIDIA RTX PRO 6000 Blackwell Server Edition (600 W max)",
+         "url": "https://www.nvidia.com/en-us/data-center/rtx-pro-6000-blackwell-server-edition/"},
+        {"label": "Power capping in LLM decode, H200 (2026)", "url": "https://arxiv.org/abs/2605.11999"},
+        {"label": "Google, AI inference at scale (2025)", "url": "https://arxiv.org/abs/2508.15734"},
+        {"label": "AWS, data-centre PUE (2024)", "url": "https://aws.amazon.com/sustainability/data-centers/"},
+        {"label": "The xPU-athalon, prefill power (2026)", "url": "https://arxiv.org/abs/2604.10852"},
+    ),
+}
 ENERGY_METHODS = ("tokens", "power_time", "off")
 # Power x time, opt-in only (BIRD_ENERGY_METHOD=power_time): rated board power of the NVIDIA L4 of the Inference
 # Endpoint, 72 W TDP: https://www.nvidia.com/en-us/data-center/l4/ (specifications table).

@@ -84,7 +84,7 @@ Chaque champ de `ModelSpec` :
 | Effort par niveau du Mode Réflexion | — | Hirondelle `low`, Faucon `high`, Chouette `high`, Albatros `xhigh` |
 | Échantillonnage, réponse | celui du client (température 0, comme toujours) | température 0,7, top_p 0,8, top_k 20, presence_penalty 1,5 |
 | Échantillonnage, réflexion | celui du client | température 1,0, top_p 0,95, top_k 20 |
-| Énergie (panneau Consommation) | chiffres sourcés de `birds/web/settings.py` (0,091 / 0,0055 Wh pour 1 000 jetons écrits / lus) | **mesurés** sur son serveur le 10/12/2026 (`ENERGY_35B`, `docs/measures/energy-35b-2026-12-10.md`) : 0,28 / 0,0058 Wh ; jamais les chiffres du 4B (`models.energy_config`) |
+| Énergie (panneau Consommation) | chiffres sourcés de `birds/web/settings.py` (0,091 / 0,0055 Wh pour 1 000 jetons écrits / lus) | **mesurés** sur son serveur le 10/12/2026 (`ENERGY_35B`, `docs/measures/energy-35b-2026-12-10.md`) : 0,28 / 0,0058 Wh ; Bird 35B Fast a les siens (`ENERGY_35B_FAST`, `docs/measures/energy-35b-fast-2026-12-10.md`) : 0,46 / 0,023 Wh ; jamais les chiffres du 4B (`models.energy_config`) |
 | Autonomie | profil d'aujourd'hui | profil `LOOSE` (§ 3) |
 
 L'échantillonnage du 35B ne s'applique qu'aux générations de réponse (`agent._generate`) ; les appels structurés

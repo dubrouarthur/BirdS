@@ -188,7 +188,14 @@ def _energy_35b() -> dict:
     return {k: ([dict(x) for x in v] if k == "sources" else v) for k, v in st.ENERGY_35B.items()}
 
 
-_ENERGY = {"bird-s-4b": _energy_4b, "bird-35b": _energy_35b}
+def _energy_35b_fast() -> dict:
+    """Bird 35B Fast's own figures, measured on its endpoint (docs/measures/energy-35b-fast-2026-12-10.md)."""
+    from birds.web import settings as st
+
+    return {k: ([dict(x) for x in v] if k == "sources" else v) for k, v in st.ENERGY_35B_FAST.items()}
+
+
+_ENERGY = {"bird-s-4b": _energy_4b, "bird-35b": _energy_35b, "bird-35b-fast": _energy_35b_fast}
 
 
 BIRD_S_4B = ModelSpec(
