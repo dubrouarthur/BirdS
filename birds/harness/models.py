@@ -159,10 +159,13 @@ class ModelSpec:
             out[self.effort_key] = self.effort[level]
         return out
 
-    def sampling_for(self, thinking: bool) -> dict:
-        """Body fields of a main-answer generation ({} = the client's own, unchanged)."""
+    def sampling_for(self, thinking: bool, task: str = "") -> dict:
+        """Body fields of a main-answer generation ({} = the client's own, unchanged). ``task`` « code »: the model's
+        coding profile when it has one (reasoning and answer alike), else the mode's."""
         if not self.sampling:
             return {}
+        if task and self.sampling.get(task):
+            return dict(self.sampling[task])
         return dict(self.sampling.get("thinking" if thinking else "plain") or {})
 
     def config(self) -> dict:
@@ -227,20 +230,25 @@ BIRD_S_4B = ModelSpec(
 CODE_ENV = {
     "fr": "Environnement de code : une page web que tu écris (HTML, CSS, JavaScript, canvas 2D, WebGL, three.js) "
           "s'ouvre dans le canevas de Bird et s'exécute telle que tu l'as écrite dans un aperçu isolé, sans réseau. "
-          "Écris-la entière dans un bloc ```html index.html autonome (styles et scripts dedans), prête à l'emploi dès "
-          "l'ouverture : la scène dessinée et animée tout de suite, des commandes clavier, souris et tactiles, une "
-          "mise en page qui tient de 360 px au grand écran (jamais de largeur fixe plus grande que l'écran). "
-          "Bibliothèques fournies hors ligne par Bird : three.js 0.187 (import * as THREE from \"three\", extensions "
-          "\"three/addons/…\" comme OrbitControls, EffectComposer, UnrealBloomPass) et lil-gui ; aucune autre "
-          "bibliothèque, police, image ni API en ligne : dessine ou génère ce dont la page a besoin.",
+          "Écris-la entière dans un bloc ```html index.html autonome (styles et scripts dedans), ou en plusieurs "
+          "fichiers (style.css, script.js) quand elle est longue, prête à l'emploi dès l'ouverture : la scène "
+          "dessinée et animée tout de suite, des commandes clavier, souris et tactiles, une mise en page qui tient de "
+          "360 px au grand écran (jamais de largeur fixe plus grande que l'écran). Bibliothèques fournies hors ligne "
+          "par Bird : three.js 0.187 (import * as THREE from \"three\", extensions \"three/addons/…\" comme "
+          "OrbitControls, EffectComposer, UnrealBloomPass) et lil-gui ; aucune autre bibliothèque, police ni image en "
+          "ligne : dessine les images et les sons dont la page a besoin. Une API publique s'appelle dans try/catch, "
+          "avec ses données d'exemple embarquées et signalées comme telles quand l'appel échoue ; jamais de donnée "
+          "inventée présentée comme réelle.",
     "en": "Code environment: a web page you write (HTML, CSS, JavaScript, 2D canvas, WebGL, three.js) opens in Bird's "
           "canvas and runs exactly as you wrote it in an isolated preview with no network. Write it whole in one "
-          "self-contained ```html index.html block (styles and scripts inside), ready the moment it opens: the scene "
-          "drawn and animated at once, keyboard, mouse and touch controls, a layout that holds from 360 px to a wide "
-          "screen (never a fixed width wider than the screen). Libraries Bird serves offline: three.js 0.187 "
-          "(import * as THREE from \"three\", addons \"three/addons/…\" such as OrbitControls, EffectComposer, "
-          "UnrealBloomPass) and lil-gui; no other online library, font, picture or API: draw or generate what the "
-          "page needs.",
+          "self-contained ```html index.html block (styles and scripts inside), or in several files (style.css, "
+          "script.js) when it is long, ready the moment it opens: the scene drawn and animated at once, keyboard, "
+          "mouse and touch controls, a layout that holds from 360 px to a wide screen (never a fixed width wider than "
+          "the screen). Libraries Bird serves offline: three.js 0.187 (import * as THREE from \"three\", addons "
+          "\"three/addons/…\" such as OrbitControls, EffectComposer, UnrealBloomPass) and lil-gui; no other online "
+          "library, font or picture: draw the pictures and sounds the page needs. A public API is called in "
+          "try/catch, with its sample data embedded and labelled as such when the call fails; never invented data "
+          "shown as real.",
 }  # fmt: skip
 
 BIRD_35B = ModelSpec(
@@ -260,9 +268,13 @@ BIRD_35B = ModelSpec(
     thinking_on={"enable_thinking": True, "reasoning_effort": "high", "preserve_thinking": True},
     effort_key="reasoning_effort",
     effort={"hirondelle": "low", "faucon": "high", "chouette": "xhigh", "albatros": "xhigh"},
-    # the maker's recommendation for this model
+    # the maker's recommendation for this model; « code »: its profile for precise coding, every generation of a
+    # canvas code turn (turn.derive_agent: Config.sampling_task). Code review 10/12/2026: a page written with « plain »
+    # (presence_penalty 1.5 pushes away from every token already used: identifiers, braces, ctx.) came out at half the
+    # length of the draft its reasoning held, and once as an empty fence
     sampling={"plain": {"temperature": 0.7, "top_p": 0.8, "top_k": 20, "presence_penalty": 1.5},
-              "thinking": {"temperature": 1.0, "top_p": 0.95, "top_k": 20}},  # fmt: skip
+              "thinking": {"temperature": 1.0, "top_p": 0.95, "top_k": 20},
+              "code": {"temperature": 0.6, "top_p": 0.95, "top_k": 20, "presence_penalty": 0.0}},  # fmt: skip
     description={"fr": "Notre modèle le plus puissant, pour les tâches de bureau exigeantes",
                  "en": "Our most powerful model, for demanding office work"},  # fmt: skip
     local=True,  # Bird local offers it to the machines with enough memory (local_files)
@@ -607,10 +619,11 @@ def spec_of(llm) -> ModelSpec | None:
     return m if isinstance(m, ModelSpec) else None
 
 
-def sampling_of(llm, thinking: bool) -> dict:
-    """The body fields of a main-answer generation for the model ``llm`` reaches now ({} for the 4B)."""
+def sampling_of(llm, thinking: bool, task: str = "") -> dict:
+    """The body fields of a main-answer generation for the model ``llm`` reaches now ({} for the 4B); ``task``:
+    ModelSpec.sampling_for."""
     m = spec_of(llm)
-    return m.sampling_for(thinking) if m is not None else {}
+    return m.sampling_for(thinking, task) if m is not None else {}
 
 
 def label_of(llm) -> str:
@@ -630,6 +643,7 @@ class Status:
         self.llm, self.ttl, self.wait, self.clock = llm, ttl, wait, clock
         self.value: str | None = None
         self.at = -1e18
+        self.since: float | None = None  # when the current start was first seen (Unix s), for the page's waiting bar
         self._running = False
         self._lock = threading.Lock()
 
@@ -647,8 +661,8 @@ class Status:
                 except Exception:  # noqa: BLE001
                     v = "down"
                 with self._lock:
-                    self.value, self.at, self._running = v if v in ("ready", "waking", "down") else "down", \
-                        self.clock(), False  # fmt: skip
+                    self._keep(v if v in ("ready", "waking", "down") else "down")
+                    self._running = False
                 done.set()
 
             threading.Thread(target=run, name="bird-model-status", daemon=True).start()
@@ -658,10 +672,19 @@ class Status:
     def note(self, value: str) -> None:
         """A live turn's own evidence (an endpoint that just failed is down until the next read)."""
         with self._lock:
-            self.value, self.at = value, self.clock()
+            self._keep(value)
+
+    def _keep(self, value: str) -> None:
+        if value == "waking" and self.value != "waking":
+            self.since = time.time()
+        elif value != "waking":
+            self.since = None
+        self.value, self.at = value, self.clock()
 
 
 REASONS = {
+    # switched off by the owner in the console (birds/web/model_switch.py): a calm word, never « en panne »
+    "disabled": {"fr": "En réserve", "en": "On standby"},
     "not_configured": {"fr": "Bientôt disponible", "en": "Coming soon"},
     "down": {"fr": "Momentanément indisponible", "en": "Temporarily unavailable"},
     "online_only": {"fr": "En ligne uniquement", "en": "Online only"},

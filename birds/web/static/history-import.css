@@ -1,0 +1,119 @@
+/* « Importer depuis ChatGPT ou Claude » (history-import.js): the preview dialog. Light and dark from the page's tokens;
+   at 360 px it takes the screen's width (cx-dialog), the list scrolls inside it. */
+.hi-dialog {
+  inline-size: min(36rem, calc(100vw - 24px));
+  display: none;
+  flex-direction: column;
+}
+.hi-dialog[open] {
+  display: flex;
+}
+.hi-sum {
+  font-variant-numeric: tabular-nums;
+}
+.hi-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 10px 0 0;
+  font-size: 0.85rem;
+  line-height: 1.45;
+  color: var(--ink-2);
+}
+.hi-note .icon {
+  flex: none;
+  inline-size: 16px;
+  block-size: 16px;
+  margin-block-start: 2px;
+  color: var(--muted);
+}
+.hi-left {
+  color: var(--muted);
+}
+.hi-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 14px 0 8px;
+}
+.hi-filter {
+  flex: 1 1 12rem;
+  min-inline-size: 0;
+  min-block-size: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-2);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.9rem;
+}
+.hi-filter:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.hi-list {
+  flex: 1 1 auto;
+  min-block-size: 6rem;
+  max-block-size: min(46dvh, 26rem);
+  margin: 0;
+  padding: 4px;
+  overflow: auto;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.hi-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 8px;
+  border-radius: 8px;
+}
+.hi-row:hover {
+  background: var(--surface-2);
+}
+.hi-row input {
+  flex: none;
+  inline-size: 18px;
+  block-size: 18px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.hi-label {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-inline-size: 0;
+  padding: 8px 0;
+  cursor: pointer;
+}
+.hi-name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--ink);
+  font-size: 0.92rem;
+}
+.hi-meta {
+  font-size: 0.78rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.hi-more {
+  margin: 6px 0 0;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.hi-more:empty {
+  display: none;
+}
+@media (max-width: 480px) {
+  .hi-filter {
+    flex-basis: 100%;
+  }
+  .hi-tools .btn {
+    flex: 1;
+  }
+}

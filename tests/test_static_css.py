@@ -50,6 +50,8 @@ SHARED = {
     "rf-badge", "rf-bird", "rf-body", "timeline",  # parts of the flight and the steps, set in the one work line (R25)
     # app components that agents.css / canvas.css extend on purpose (the composer, the modal, buttons)
     "agent-pill", "btn-stop", "composer-row", "modal", "switch-label", "btn-label",
+    # the composer and the reflexion menu's option icon, that repo-picker.css scopes its git button and menu under
+    "composer", "rf-opt-icon",
 }
 
 

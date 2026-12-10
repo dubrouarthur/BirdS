@@ -277,8 +277,9 @@ def test_lean_kit_context_for_a_free_page():
 
     kit = {"template": "none", "patterns": [], "apis": [], "free": True}
     full, lean = codekit.context(kit, "fr"), codekit.context({**kit, "lean": True}, "fr")
-    assert "[Référence]" in full and "[Référence]" not in lean and len(lean) < len(full) / 2
+    assert "[Référence]" in full and "[Référence]" not in lean and len(lean) < len(full)
     assert "Règles" in lean and "réseau" in lean and "SimplexNoise" in lean  # the safety rules and the libraries
+    assert "[Qualité attendue]" in lean and "[Aperçu de Bird]" in lean  # the design bar and the preview's facts stay
     assert "[Référence]" in codekit.context({**kit, "lean": True, "free": False, "template": "game"}, "fr")
 
 
