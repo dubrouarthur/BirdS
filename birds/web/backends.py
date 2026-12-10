@@ -363,6 +363,9 @@ class ChatRequest:
     # the code repository attached to the conversation (« Connecter un dépôt »): {"id", "name", "branch", "files",
     # "github", "note"} from birds.web.codegit_web.turn_repo; its note joins the system message, its id the tools
     repo: dict | None = None
+    # who owns a code project this turn creates (codegit_web.WHO on the HTTP request, called only when one is made:
+    # canvas_work.run_new); None outside the web app
+    code_owner: object = None
     # the files Bird delivered earlier in the conversation ([{"name", "content": base64, "turn"}], birds/web/made.py)
     # and the open deliverable's pictures ({media id: base64}), both sent back by the app, both untrusted
     made: list[dict] = field(default_factory=list)

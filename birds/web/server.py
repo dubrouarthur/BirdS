@@ -490,6 +490,15 @@ class ToolBody(BaseModel):
     chart: dict | None = None
 
 
+def _code_owner(request: Request):
+    """Who owns a code project this turn creates (canvas_work.run_new: a new project from the chat), asked only when
+    one is made; None without the project store."""
+    from . import codegit_web
+
+    who = codegit_web.WHO
+    return None if who is None else (lambda: who(request))
+
+
 def _sheet_chart(raw) -> dict | None:
     """The chart part of a .xlsx export, kept only in its checked shape: a type, a title, horizontal, and palette keys
     (birds.harness.chartedit.COLORS) per label or series name. Anything else is dropped."""
@@ -2271,6 +2280,7 @@ def create_app(
             reflexion=body.reflexion,
             canvas=canvas_in,
             repo=repo_in,
+            code_owner=_code_owner(request),
             reflexion_levels=reflexion_levels,
             history_cap=history_cap,
             home=body.home.plain() if body.home else None,

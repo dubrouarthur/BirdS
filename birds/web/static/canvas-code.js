@@ -217,7 +217,9 @@ const FR_NOTES = {
  * with ``//# sourceURL=<file>`` so an error names its file and line. External URLs are left as written: the frame's
  * CSP blocks them, and the console says so. A local file the page links but nobody wrote is left out: while the
  * files stream (``partial``) silently, it may still come; otherwise with a console warning (``missing(name)``).
- * ``skip``: names not to use (a file still being written). Returns {html, used: [names], previewable}.
+ * ``skip``: names not to use (a file still being written). ``page``: another HTML page of the site to show instead
+ * of the entry (a link followed in the preview: a project's site of several pages). Returns {html, used: [names],
+ * previewable}.
  */
 export function bundle(
   doc,
@@ -227,6 +229,7 @@ export function bundle(
     missing = (n) => `fichier absent : ${n}`,
     notes = FR_NOTES,
     assets = null,
+    page = null,
   } = {},
 ) {
   const files = filesOf(doc).filter((f) => !skip || !skip.has(f.name));
@@ -246,7 +249,8 @@ export function bundle(
   };
   if (!files.length) return { html: "", used: [], previewable: false };
   const byName = new Map(files.map((f) => [f.name.toLowerCase(), f]));
-  const entry = files[entryIndex(files)];
+  const other = page ? byName.get(String(page).toLowerCase()) : null;
+  const entry = other && other.lang === "html" ? other : files[entryIndex(files)];
   const css = files.filter((f) => f.lang === "css");
   const js = files.filter((f) => f.lang === "js");
   const used = new Set();
@@ -393,6 +397,15 @@ export function bundle(
     vendor: v.specs,
     vendorGlobal: v.global,
   };
+}
+
+/** The HTML page of ``doc`` a link of the preview points to (« about.html », « ./pages/team.html#top »), or null:
+ * only a file the document holds, never an address. */
+export function linkedPage(doc, href) {
+  const name = base(href);
+  if (!name || /^(?:[a-z][\w+.-]*:|\/)/i.test(name)) return null;
+  const f = filesOf(doc).find((x) => x.name.toLowerCase() === name && x.lang === "html");
+  return f ? f.name : null;
 }
 
 /**

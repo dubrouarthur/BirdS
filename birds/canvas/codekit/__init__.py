@@ -41,6 +41,7 @@ MAX_PATTERNS = 3
 MAX_APIS = 2
 MAX_TOKENS = 100  # {"template", "patterns", "apis", "images", "subject"}: about 45 tokens
 BUDGET_S = 3.0
+PROJECT_BUDGET_S = 8.0  # the call that also says « page » or « project »: a cold prompt cache must not decide it
 MAX_MESSAGE_CHARS = 400
 STOP = ["<|im_end|>", "<|endoftext|>", "\n\n"]
 PREFIX = '{"template":'
@@ -290,9 +291,10 @@ def subject_hint(words: str) -> str:
 # ---------------------------------------------------------------- the decision (structured output)
 
 
-def schema() -> dict:
-    """What the picker must answer: names from the catalogue only (enums), at most 3 patterns and 2 APIs."""
-    return {
+def schema(project: bool = False) -> dict:
+    """What the picker must answer: names from the catalogue only (enums), at most 3 patterns and 2 APIs.
+    ``project``: a model that works in a loop also says whether the request is a page or a project (``scope``)."""
+    out = {
         "type": "object",
         "properties": {
             "template": {"type": "string", "enum": [t.name for t in TEMPLATES] + [NONE]},
@@ -311,6 +313,13 @@ def schema() -> dict:
         "required": ["template", "patterns", "apis", "images", "subject"],
         "additionalProperties": False,
     }
+    if project:
+        out["properties"]["scope"] = {"type": "string", "enum": list(SCOPES)}
+        out["required"] = [*out["required"], "scope"]
+    return out
+
+
+SCOPES = ("page", "project")
 
 
 def check(obj) -> tuple[dict | None, str]:
@@ -344,6 +353,8 @@ def check(obj) -> tuple[dict | None, str]:
     # images / subject: absent from an older answer (the rules then stand in: ``decide``); never on « none »
     out["images"] = (images and t != NONE) if isinstance(images, bool) else None
     out["subject"] = (plain_subject(subject) if t != NONE else "") if isinstance(subject, str) else None
+    if obj.get("scope") in SCOPES:  # only asked of a model that works in a loop (``schema(project=True)``)
+        out["scope"] = obj["scope"]
     return out, ""
 
 
@@ -423,31 +434,65 @@ FREE_EXAMPLES = [
 ]  # fmt: skip
 
 
-def catalogue_text(lang: str = "fr", free: bool = False) -> str:
+# a model that works in a loop (canvas_work.enabled: Bird 35B): the same call also says whether the request is a page
+# written at once or a real project built file by file in the work loop (birds/web/canvas_work.py « projet neuf »).
+# Owner 10/12/2026: « l'agent a tendance à tout coder dans le index.html […] il se limite souvent à des petits
+# projets très minimes ».
+_PROJECT = {
+    "fr": 'Ajoute "scope" : "project" pour une application ou un site à construire comme un vrai projet (état, '
+          "logique, plusieurs vues ou pages, sauvegarde, graphiques, jeu avec niveaux, outil complet, ou quand la "
+          'personne parle de projet, de fichiers ou de tests) ; "page" pour une page simple, une page vitrine ou '
+          "sur un sujet, un composant isolé, un logo SVG, une petite démo.",
+    "en": 'Add "scope": "project" for an app or a site to build as a real project (state, logic, several views or '
+          "pages, saving, charts, a game with levels, a full tool, or when the person speaks of a project, files or "
+          'tests); "page" for a simple page, a showcase page or a page about a subject, a lone component, an SVG '
+          "logo, a small demo.",
+}  # fmt: skip
+PROJECT_SCOPES = ("page", "page", "page", "page", "project", "page", "page", "page")  # = EXAMPLES, in order
+PROJECT_EXAMPLES = [
+    ("Fais-moi une appli de suivi d'habitudes avec des séries, des statistiques par semaine et la sauvegarde",
+     {"template": "none", "patterns": [], "apis": [], "images": False, "subject": "", "scope": "project"}),
+    ("Crée le site de mon cabinet d'architecte : accueil, réalisations, équipe et contact",
+     {"template": "landing", "patterns": [], "apis": [], "images": False, "subject": "", "scope": "project"}),
+    ("Un bouton qui change de couleur au survol",
+     {"template": "none", "patterns": [], "apis": [], "images": False, "subject": "", "scope": "page"}),
+]  # fmt: skip
+
+
+def catalogue_text(lang: str = "fr", free: bool = False, project: bool = False) -> str:
     lg = "en" if lang == "en" else "fr"
-    lines = [_HEAD[lg] + (" " + _FREE[lg] if free else ""), "Modèles :" if lg == "fr" else "Templates:"]
+    head = _HEAD[lg] + (" " + _FREE[lg] if free else "") + (" " + _PROJECT[lg] if project else "")
+    lines = [head, "Modèles :" if lg == "fr" else "Templates:"]
     lines += [f"- {t.name} : {t.fr if lg == 'fr' else t.en}" for t in TEMPLATES]
     lines.append("Composants :" if lg == "fr" else "Components:")
     lines += [f"- {n} : {p[lg]}" for n, p in PATTERNS.items()]
     lines.append("API (sans clé) :" if lg == "fr" else "APIs (keyless):")
     lines += [f"- {n} : {a[lg]}" for n, a in APIS.items()]
     lines.append("Exemples :" if lg == "fr" else "Examples:")
-    lines += [f"« {q} » → {_dump(a)}" for q, a in EXAMPLES + (FREE_EXAMPLES if free else [])]
+    if project:
+        shown = [(q, {**a, "scope": sc}) for (q, a), sc in zip(EXAMPLES, PROJECT_SCOPES, strict=True)]
+        shown += [(q, {**a, "scope": "page"}) for q, a in (FREE_EXAMPLES if free else [])] + PROJECT_EXAMPLES
+    else:
+        shown = EXAMPLES + (FREE_EXAMPLES if free else [])
+    lines += [f"« {q} » → {_dump(a)}" for q, a in shown]
     return "\n".join(lines)
 
 
-def messages(words: str, *, hints: dict | None = None, lang: str = "fr", free: bool = False) -> list[dict]:
+def messages(words: str, *, hints: dict | None = None, lang: str = "fr", free: bool = False,
+             project: bool = False) -> list[dict]:
     lg = "en" if lang == "en" else "fr"
     sep = ": " if lg == "en" else " : "
     turn = [("Hints" if lg == "en" else "Indices") + sep + _dump(hints if hints is not None else hint(words)),
             "Message" + sep + " ".join(str(words or "").split())[:MAX_MESSAGE_CHARS]]  # fmt: skip
-    return [{"role": "system", "content": catalogue_text(lg, free)}, {"role": "user", "content": "\n".join(turn)}]
+    return [{"role": "system", "content": catalogue_text(lg, free, project)},
+            {"role": "user", "content": "\n".join(turn)}]
 
 
-def build_prompt(tok, words: str, *, hints=None, lang: str = "fr", structured: str = "", free: bool = False) -> str:
+def build_prompt(tok, words: str, *, hints=None, lang: str = "fr", structured: str = "", free: bool = False,
+                 project: bool = False) -> str:
     from birds.render import prompt as render_prompt
 
-    p = render_prompt(tok, messages(words, hints=hints, lang=lang, free=free), [], False)
+    p = render_prompt(tok, messages(words, hints=hints, lang=lang, free=free, project=project), [], False)
     return p if structured else p + PREFIX
 
 
@@ -458,31 +503,39 @@ class Picked:
     apis: list[str] = field(default_factory=list)
     images: bool = False  # free-licence photos searched before writing (canvas_web.plan_code_pictures)
     subject: str = ""  # the real subject researched before writing (agent._ground)
+    scope: str = ""  # page | project (asked of a model that works in a loop only); "" = not asked or no answer
     source: str = "hint"  # model | hint (rules: no call) | fallback (the call failed or was unusable)
     meta: dict = field(default_factory=dict)
 
     def as_dict(self) -> dict:
-        return {"template": self.template, "patterns": list(self.patterns), "apis": list(self.apis),
-                "images": bool(self.images), "subject": self.subject, "source": self.source}  # fmt: skip
+        out = {"template": self.template, "patterns": list(self.patterns), "apis": list(self.apis),
+               "images": bool(self.images), "subject": self.subject, "source": self.source}  # fmt: skip
+        if self.scope:  # never on the small model's path (not asked): its kit stays as it was
+            out["scope"] = self.scope
+        return out
 
 
 def decide(llm, tok, words: str, *, lang: str = "fr", mode: str = "hybrid", structured: str = "",
-           budget: float = BUDGET_S, cache_salt: str | None = None, free: bool = False) -> Picked:  # fmt: skip
+           budget: float = BUDGET_S, cache_salt: str | None = None, free: bool = False,
+           project: bool = False) -> Picked:  # fmt: skip
     """One picker call. Never raises: any failure gives the rules' choice with ``source == "fallback"``. ``free``:
-    the model may answer « none » for a page entirely its own (_FREE)."""
+    the model may answer « none » for a page entirely its own (_FREE). ``project``: it also says « page » or
+    « project » (_PROJECT); a failed call says neither (the page written at once stays the safety net)."""
     base = hint(words)
+    if project:  # live 10/12/2026: the first call of this prompt took more than 3 s (cold cache) and fell back
+        budget = max(budget, PROJECT_BUDGET_S)
     meta: dict = {"mode": mode, "structured": structured or "prompt", "hint": base}
     if mode == "rules" or llm is None:
         return Picked(**base, source="hint", meta=meta)
     from birds.harness.router import parse_raw, structured_extra
 
-    prompt = build_prompt(tok, words, hints=base, lang=lang, structured=structured, free=free)
-    extra = {"temperature": 0, **structured_extra(structured, schema())}
+    prompt = build_prompt(tok, words, hints=base, lang=lang, structured=structured, free=free, project=project)
+    extra = {"temperature": 0, **structured_extra(structured, schema(project))}
     if cache_salt:
         extra["cache_salt"] = cache_salt
     t0 = time.monotonic()
     try:
-        out = llm.generate(prompt, MAX_TOKENS, STOP, deadline=t0 + budget, extra=extra)
+        out = llm.generate(prompt, MAX_TOKENS + (10 if project else 0), STOP, deadline=t0 + budget, extra=extra)
     except Exception as e:  # noqa: BLE001 - an endpoint error or a client bug: the rules then
         meta.update({"fallback": getattr(e, "kind", type(e).__name__), "seconds": round(time.monotonic() - t0, 3)})
         return Picked(**base, source="fallback", meta=meta)

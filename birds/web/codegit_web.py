@@ -53,7 +53,7 @@ _LOG = logging.getLogger("birds.codegit")
 TOKEN = re.compile(r"^cp_[0-9a-f]{32}$")
 MAX_IMPORT_B64 = 4_300_000  # a .zip or a bundle of ~3.2 MB (the host's request limit is 4.5 MB)
 MAX_ZIP_ENTRIES = 4000
-MAX_OPEN = 8  # files opened in the canvas at once (= birds/canvas/code.py MAX_FILES)
+MAX_OPEN = 16  # files opened in the canvas at once (= birds/canvas/code.py MAX_FILES)
 MAX_TEXT_FILE = 60_000  # a file shown in the canvas (= code.MAX_FILE)
 CONFIRM_TTL = 600
 SKIP_DIRS = {".git", "node_modules", "__MACOSX", ".venv", "venv", "__pycache__", ".DS_Store", ".idea", ".vs"}

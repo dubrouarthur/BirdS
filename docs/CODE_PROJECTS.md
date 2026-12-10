@@ -100,6 +100,62 @@ Mesure live (10/12/2026, Bird 35B Fast, projet panier de 5 fichiers, « ajoute u
 test qui échoue ») : 11 étapes en 17 s — tests lancés (1 échec), correction de `cart.py`, tests verts, bouton et
 styles sombres, tests relancés, liste de tâches tenue à jour ; 3 versions enregistrées, 1 260 jetons produits.
 
+### Un projet neuf (Bird 35B / 35B Fast)
+
+*10/12/2026. Demande : « l'agent a tendance à tout coder dans le index.html […] il doit créer un vrai projet ».*
+
+Une nouvelle demande d'application ou de site arrive au canevas. Dans le même appel structuré que le kit,
+`codekit.decide` répond aussi `scope` : `page` ou `project`. C'est la décision du modèle, avec des exemples dans la
+consigne, et elle n'est demandée qu'aux modèles qui travaillent en boucle.
+
+Sur `project`, `canvas_work.run_new` crée le projet dans le magasin (`source: bird`, propriétaire la personne), ou
+prend le dépôt connecté par le bouton git. Puis la boucle de travail tourne dès le premier fichier :
+
+- la liste de tâches ;
+- `project_write` fichier par fichier : `index.html` sans code en ligne, `css/`, `js/` découpé par responsabilité,
+  `README.md`, `tests/*.test.js` et `package.json` ;
+- `npm test` sur Bird Runner ;
+- `check_page` : la page chargée dans un navigateur à 360 et 1280 px.
+
+La fin est refusée tant que la page de la version courante n'a pas été vérifiée, ou qu'elle échoue (`GATE_PAGE`).
+
+Pendant la construction, le canevas montre la page de chaque version enregistrée. Ses CSS et JS sont intégrés sous la
+CSP stricte de l'aperçu ; un lien vers une autre page du site ouvre cette page. À la fin, la page est liée à son projet
+(onglet Projet, historique des versions) et les tours suivants travaillent dans le même dépôt. La réponse dit
+« Projet créé : N fichiers, L lignes (…) », le résultat des tests et celui de la vérification de la page.
+
+Les règles de la consigne (`work.NEW_PROJECT`) :
+
+- jamais une démo minimale ;
+- 250 lignes au plus par fichier ;
+- plusieurs pages pour un site ;
+- `<script defer>` et `window.App`, sans modules ES ;
+- aucune ressource en ligne ;
+- 12 fichiers HTML, CSS et JS au plus.
+
+Ce qui garde la page écrite d'un coup :
+
+- une demande que le modèle juge petite (`page`) ;
+- une demande avec images ou avec un sujet à rechercher ;
+- Bird S 4B et les modèles sans boucle (`canvas_4b_fingerprint.py --check` inchangé).
+
+Les idées de consigne de Kimi Code (MIT) sont reprises et réécrites : voir `docs/THIRD_PARTY.md`.
+
+Mesure live, 3 demandes sur Bird 35B Fast (`docs/measures/project-create-2026-12-10.md`) :
+
+| Demande | Page d'un coup | Projet en boucle |
+| --- | --- | --- |
+| Kanban | 1 fichier, 590 lignes, 47,8 s | 11 fichiers, 695 lignes, 7 tests verts, 72,0 s |
+| Budget | 3 fichiers, 331 lignes, 34,7 s | 12 fichiers, 769 lignes, 6 tests verts, 64,9 s |
+| Portfolio | 1 page HTML, fonctions 6/7, 25,7 s | 4 pages HTML, fonctions 7/7, 7 tests verts, 100,2 s |
+
+Dans les six cas, la page s'affiche, sans erreur JavaScript.
+
+EN: a new app or site request on a loop model is a project when Bird says so (``scope`` in the kit's structured
+call). It is built file by file in the work loop (split css/ and js/, README, tests run on Bird Runner, page checked
+in a browser before the end), shown in the canvas as each version is saved, and bound to its repository for the
+next turns. Live, on 3 requests: 11–14 files instead of 1–3, tests passing, every page checked.
+
 ## Connecter un dépôt à une conversation
 
 *10/12/2026. Demande : « propose comme dans Claude Code de connecter un repo avant de commencer une conversation »,
@@ -339,3 +395,9 @@ and the model gets the project tools plus a note (name, branch, short tree, READ
 Read only after the first message unless « Change repository »; the last choice is the default; hidden in secure
 mode. Not yet: private-repo import from the canvas, binary push and
 deletions on push, training examples and live measurement of commit messages.
+
+**A new project (10/12/2026).** On Bird 35B / 35B Fast, a new app or site request that Bird calls a project (`scope`
+in the kit's structured call) is built in the work loop from its first file: split `css/` and `js/`, README, tests
+run on Bird Runner, page checked in a browser before the turn may end; the canvas shows each saved version and binds
+the page to its repository. Live on 3 requests: 11–14 files instead of 1–3, tests passing, all pages checked
+(`docs/measures/project-create-2026-12-10.md`).

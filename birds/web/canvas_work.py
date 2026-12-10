@@ -13,12 +13,27 @@ Then, from the repository only (never from the model's text):
 - 2-3 next steps from the last check.
 
 The 4B, a canvas without a project, a creation, a deck or a document: ``wanted`` is False and the turn runs as before.
+
+**A new project** (``new_wanted`` / ``run_new``; docs/CODE_PROJECTS.md « Un projet neuf »). Owner, 10/12/2026:
+« l'agent a tendance à tout coder dans le index.html comme s'il n'avait pas conscience de son repo […] il se limite
+souvent à des petits projets très minimes ». On the same models, a new code request that Bird itself calls a project
+(``codekit.decide``'s ``scope``, in the call that already chooses the page's kit: no keyword rule) no longer gets one
+page written at once: the harness opens a project in the store (or the repository the person attached with
+« Connecter un dépôt ») and the work loop builds it from the start: a to-do list, one file per responsibility
+(index.html, css/, js/, README.md, tests and package.json for the logic), the tests run on Bird Runner, the page
+opened in a real browser (``check_page``: the same check as a page written at once, the model's look at the
+screenshots included), fixed until it passes. The canvas follows each commit (the page's web files, read from the
+repository) and ends on the project's page, bound to the project: later turns of the conversation go through
+``run_work`` on the same repository. A request that wants pictures or is about a real subject to research keeps the
+page written at once (its pictures and research steps live there), and so does a model without the loop.
 """
 
 from __future__ import annotations
 
 import dataclasses
 import os
+import re
+import time
 
 from birds.canvas import code as codefiles
 from birds.canvas import turn
@@ -33,6 +48,24 @@ def private(path: str) -> bool:
     """A file that holds secrets by its name (.env, a key): named in the overview, never shown whole."""
     p = "/" + path.lower()
     return any(p.endswith(x) or (x == "/.env" and "/.env." in p) for x in _PRIVATE)
+
+
+def creatable(agent) -> bool:
+    """A model that works in a loop, with the project store up: a new code request may become a project."""
+    from . import codegit_web
+
+    return agent is not None and enabled(getattr(agent, "cfg", None)) and codegit_web.STORE is not None
+
+
+def new_wanted(agent, p: turn.Plan, request) -> bool:
+    """A new code request Bird called a project (``p.kit["scope"]``, its own structured decision), on a model that
+    works in a loop. Pictures or a real subject to research keep the page written at once (their steps live there)."""
+    kit = p.kit or {}
+    if p.mode != "create" or p.kind != "code" or p.variants or kit.get("scope") != "project":
+        return False
+    if kit.get("images") or kit.get("subject"):
+        return False
+    return creatable(agent)
 
 
 def enabled(cfg) -> bool:
@@ -119,15 +152,201 @@ def _loop_agent(agent, tools: list, lvl):
     return a
 
 
-def _tools(token: str, lang: str, cfg, ctx, project_state: dict, live: dict):
+def _tools(token: str, lang: str, cfg, ctx, project_state: dict, live: dict, agent=None, extra: dict | None = None):
     from . import codegit_tools, codegit_web
 
     def on_commit(sha: str) -> None:  # the page reloads the project at once (G9): the preview follows the work
-        if ctx is not None:
-            ctx.emit({"type": "project", "id": token, "head": sha})
+        if ctx is None:
+            return
+        ctx.emit({"type": "project", "id": token, "head": sha})
+        if extra and extra.get("new"):
+            stream_page(ctx, extra, lang)  # a new project: the canvas shows its page as it is built
 
-    return codegit_tools.work_tools(codegit_web.STORE, token, lang=lang, cfg=cfg, on_commit=on_commit, live=live,
-                                    state=project_state)  # fmt: skip
+    out = codegit_tools.work_tools(codegit_web.STORE, token, lang=lang, cfg=cfg, on_commit=on_commit, live=live,
+                                   state=project_state)  # fmt: skip
+    if out and agent is not None and extra and extra.get("page"):
+        out.append(check_tool(agent, token, lang, ctx, project_state, str(extra.get("words") or "")))
+    return out
+
+
+# ---------------------------------------------------------------- the project's page, read from the repository
+
+PAGE_FILES = codefiles.MAX_FILES  # the web files of the page the canvas holds (linked ones first)
+_LINKED = re.compile(r"""<(?:link\b[^>]*\bhref|script\b[^>]*\bsrc)\s*=\s*["']?([^"'\s>]+)""", re.I)
+_SKIP_DIRS = ("node_modules/", "tests/", "test/", "__tests__/", "dist/", "build/", ".github/")
+
+
+def _bird_page(token: str, repo) -> bool:
+    """A project whose page Bird checks in the browser at the end of each turn: one it made (``source.kind`` bird)
+    with an HTML entry page."""
+    from . import codegit_web
+
+    try:
+        if (codegit_web.STORE.meta(token).get("source") or {}).get("kind") != "bird":
+            return False
+        return bool(entry_of(_tree_text(repo)))
+    except Exception:  # noqa: BLE001 - never a reason for the turn to fail
+        return False
+
+
+def _tree_text(repo) -> dict[str, str]:
+    """{path: text} of the head's text files (binary ones left out)."""
+    from birds.canvas import gitrepo
+
+    head = repo.ref()
+    if not head:
+        return {}
+    tree = repo.read_tree(repo.commit_of(head).tree)
+    out = {}
+    for path, (mode, sha) in tree.items():
+        if mode not in (gitrepo.MODE_FILE, gitrepo.MODE_EXEC):
+            continue
+        data = repo.get(sha)[1]
+        if not gitrepo.is_binary(data):
+            out[path] = data.decode("utf-8", "replace")
+    return out
+
+
+def entry_of(files: dict[str, str]) -> str | None:
+    """The project's page: index.html at the root, else the shortest path to an index.html, else the first HTML file
+    outside tests and dependencies."""
+    html = sorted((p for p in files if p.lower().endswith((".html", ".htm")) and not p.startswith(_SKIP_DIRS)),
+                  key=lambda p: (p.count("/"), p))  # fmt: skip
+    for p in html:
+        if p.rsplit("/", 1)[-1].lower() == "index.html":
+            return p
+    return html[0] if html else None
+
+
+def page_doc(files: dict[str, str], title: str = "", lang: str = "fr") -> dict | None:
+    """The canvas document of a project's page: its entry, the local stylesheets and scripts it links (in order),
+    the other HTML pages of the site, then other web files, within PAGE_FILES and the canvas's sizes. None when the
+    project has no HTML page."""
+    entry = entry_of(files)
+    if entry is None:
+        return None
+    folder = entry.rsplit("/", 1)[0] + "/" if "/" in entry else ""
+    order = [entry]
+    for ref in _LINKED.findall(files[entry]):
+        ref = ref.split("?")[0].split("#")[0].removeprefix("./")
+        if not ref or "//" in ref or ref.startswith("/") or ":" in ref.split("/")[0]:
+            continue
+        path = folder + ref
+        if path in files and path not in order:
+            order.append(path)
+    rest = sorted((p for p in files if p not in order and not p.startswith(_SKIP_DIRS)
+                   and codefiles.name_lang(p) in codefiles.WEB), key=lambda p: (codefiles.name_lang(p) != "html", p))  # fmt: skip
+    picked, total = [], 0
+    for path in order + rest:
+        text = files[path]
+        if len(picked) >= PAGE_FILES or len(text) > codefiles.MAX_FILE or total + len(text) > codefiles.MAX_TOTAL:
+            continue
+        picked.append({"name": path, "lang": codefiles.name_lang(path), "text": text})
+        total += len(text)
+    if not picked or picked[0]["name"] != entry:
+        return None
+    code = codefiles.make_code(picked)
+    return {"kind": "code", "title": title or codefiles.page_title(picked) or "Projet", "lang": lang, "code": code}
+
+
+def stream_page(ctx, extra: dict, lang: str) -> None:
+    """The project's page as it is now, sent to the canvas while Bird builds it (phase « stream »: shown, no
+    version yet). Never raises."""
+    from . import canvas_web, codegit_web
+
+    try:
+        repo = codegit_web.STORE.open(str(extra["token"]))
+        doc = page_doc(_tree_text(repo), lang=lang)
+    except Exception:  # noqa: BLE001 - the canvas simply waits for the next commit
+        return
+    if doc is None:
+        return
+    p = turn.Plan(mode="create", kind="code", aid=str(extra.get("aid") or ""))
+    canvas_web.emit_doc(ctx, p, doc, "stream", lang, label=str(extra.get("words") or "")[:80],
+                        project=project_ref(extra, repo))  # fmt: skip
+
+
+def project_ref(extra: dict, repo) -> dict:
+    """What binds the canvas's page to its project (canvas.js ``a.project``): later turns send it back."""
+    from . import codegit_web
+
+    token = str(extra.get("token") or "")
+    name = codegit_web.STORE.meta(token).get("name") or "Projet"
+    return {"id": token, "head": repo.ref(), "branch": repo.head_branch(), "name": name}
+
+
+CHECK_DESC = ("Open the project's page (its HTML entry with the stylesheets and scripts it links) in a real browser "
+              "at 360 and 1280 px, like the preview: whether it renders, its JavaScript errors with file and line, "
+              "errors after a click on each button, sideways scrolling at 360 px, and what a look at the screenshots "
+              "shows. Run it after writing the page and after each fix.")  # fmt: skip
+
+
+def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str):
+    """``check_page``: the project's page in Bird Runner's browser (canvas_web.verify_page's check, the model's look
+    at the screenshots when it sees); the facts as the result, ``st["last_page"]`` for the end gate and the card."""
+    from birds.canvas import pagecheck
+    from birds.harness import guard
+    from birds.harness import runner as rn
+    from birds.harness.extras import ExtraTool
+
+    from . import canvas_web, codegit_web
+
+    fr = lang != "en"
+    last: dict = {}
+
+    def run(args: dict) -> str:
+        repo = codegit_web.STORE.open(token)
+        head = repo.ref()
+        doc = page_doc(_tree_text(repo), lang=lang)
+        if doc is None:
+            raise guard.ToolError("no HTML page in the project yet: write index.html first")
+        sees = canvas_web.page_sees(agent)
+        c = pagecheck.check(agent.cfg, doc, (canvas_web.FRAME_HTML, canvas_web.FRAME_CSP),
+                            session=rn.session_of(agent.cfg, ctx), shots=sees)  # fmt: skip
+        last.clear()
+        last["pagecheck"] = c.card(lang)
+        if not c.checked:
+            st["last_page"] = {"checked": False, "ok": False, "head": head, "problems": [], "reason": c.reason,
+                               "card": c.card(lang)}
+            return f"The page could not be checked ({c.reason}). Carry on; say it was not checked."
+        problems = c.problems(8)
+        defects: list[str] = []
+        if sees and c.shots:
+            lk = pagecheck.look(agent.llm, c, words, source=doc, deadline=time.monotonic() + pagecheck.LOOK_S)
+            defects = list(lk.defects)
+            last["looked"] = bool(lk.looked)
+        st["last_page"] = {"checked": True, "ok": c.ok and not defects, "head": head,
+                           "problems": [*problems, *defects][:8], "card": c.card(lang, looked=tuple(
+                               x.key for x in c.shots) if last.get("looked") else ())}  # fmt: skip
+        used = ", ".join(f["name"] for f in codefiles.files_of(doc))
+        if c.ok and not defects:
+            return (f"Page {doc['code']['entry']} checked in a browser ({used}): it renders at 360 and 1280 px, no "
+                    f"JavaScript error, {c.clicks_tried} button(s) clicked without error, no sideways scrolling.")
+        lines = "".join(f"\n- {x}" for x in problems)
+        if defects:
+            lines += "\nSeen in the screenshots:" + "".join(f"\n- {x}" for x in defects)
+        return f"Page {doc['code']['entry']} checked in a browser ({used}). Problems to fix:{lines}"
+
+    def wrap(args: dict) -> str:
+        last.clear()
+        try:
+            return run(args)
+        except guard.ToolError:
+            raise
+        except Exception as e:  # noqa: BLE001 - a check that breaks is said, never the end of the work
+            raise guard.ToolError(f"check failed ({type(e).__name__})") from None
+
+    def after() -> dict:
+        out = dict(last)
+        last.clear()
+        return out
+
+    schema = {"type": "function", "function": {"name": "check_page", "description": CHECK_DESC, "parameters": {
+        "type": "object", "properties": {}, "required": [], "additionalProperties": False}}}  # fmt: skip
+    return ExtraTool("check_page", schema, wrap, read_only=True,
+                     label="Vérifier la page" if fr else "Check the page", origin="project", risk="read", after=after,
+                     info={"server": "Projet" if fr else "Project", "tool": "check_page", "project": True,
+                           "title": "Vérification de la page" if fr else "Page check"})  # fmt: skip
 
 
 def _deadline(ctx) -> float | None:
@@ -150,11 +369,15 @@ def run_work(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str, s
     project_state: dict = {}
     live: dict = {}
     lvl, chosen = _level(agent, request, p)
-    tools = _tools(token, lg, agent.cfg, ctx, project_state, live)
+    extra = {"aid": p.aid, "version": p.version, "names": names, "words": words[:2000], "token": token,
+             "meta": {k: v for k, v in (p.base or {}).items() if k != "code"},
+             "kit": ((p.base or {}).get("code") or {}).get("kit"), "level": lvl.key,
+             "page": _bird_page(token, repo)}  # fmt: skip
+    tools = _tools(token, lg, agent.cfg, ctx, project_state, live, agent=agent, extra=extra)
     a = _loop_agent(agent, tools, lvl)
     if agent.hooks.on_reflexion:
         agent.hooks.on_reflexion({"level": lvl.key, "auto": not chosen})
-    policy = workmod.WorkPolicy.for_cfg(agent.cfg, lg)
+    policy = workmod.WorkPolicy.for_cfg(agent.cfg, lg, **({"end_gates": NEW_GATES} if extra["page"] else {}))
     sys_text = (system or DEFAULT_SYSTEM[lg]) + "\n\n" + workmod.PROTOCOL[lg]
     messages = [{"role": "system", "content": sys_text}, *(history or [])]
     if messages[1:2] and messages[1].get("role") == "system":
@@ -166,9 +389,75 @@ def run_work(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str, s
     if guard.scan_injection(overview):
         policy.tainted = True
     messages.append({"role": "user", "content": ask + "\n\n" + guard.wrap_untrusted(overview, lg)})
-    extra = {"aid": p.aid, "version": p.version, "names": names, "words": words[:2000], "token": token,
-             "meta": {k: v for k, v in (p.base or {}).items() if k != "code"},
-             "kit": ((p.base or {}).get("code") or {}).get("kit"), "level": lvl.key}  # fmt: skip
+    loop = workmod.Loop(a, {t.name: t for t in tools}, policy, lg, lvl.thinking, project_state, extra, live,
+                        head=lambda: codegit_web.STORE.open(token).ref(), deadline=_deadline(ctx))  # fmt: skip
+    run = loop.run(messages)
+    return finish(run, loop, ctx, lg)
+
+
+NEW_GATES = 4  # end gates of a project Bird builds: the tests, the page check, its fix, the to-do list
+NEW_NAME_WORDS = 8
+
+
+def _target_repo(request, words: str, lang: str) -> tuple[str, bool]:
+    """(the project's token, whether it is the repository the person attached). The attached repository
+    (« Connecter un dépôt », ``request.repo``, already vetted for this person by codegit_web.turn_repo) comes first;
+    else a new project in the store, owned by this person."""
+    from . import codegit_web
+
+    ref = getattr(request, "repo", None)  # vetted for this person by codegit_web.turn_repo (server.py)
+    token = ref.get("id") if isinstance(ref, dict) else None
+    if isinstance(token, str) and token:
+        try:
+            codegit_web.STORE.open(token)
+            return token, True
+        except Exception:  # noqa: BLE001 - a repository the store lost: a new project then
+            pass
+    name = " ".join(str(words or "").split()[:NEW_NAME_WORDS])[:60] or ("Projet" if lang != "en" else "Project")
+    who = getattr(request, "code_owner", None)
+    owner = who() if callable(who) else ""
+    token, _ = codegit_web.STORE.new(name, {"kind": "bird"}, owner=owner or "")
+    return token, False
+
+
+def run_new(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str, system, history, lang: str, **_):
+    """A new project built by the work loop from its first file (module docstring « A new project »)."""
+    from birds.harness import guard
+    from birds.harness.agent import DEFAULT_SYSTEM
+
+    from . import codegit_web
+
+    lg = "en" if lang == "en" else "fr"
+    token, attached = _target_repo(request, words, lg)
+    repo = codegit_web.STORE.open(token)
+    project_state: dict = {}
+    live: dict = {}
+    lvl, chosen = _level(agent, request, p)
+    extra = {"aid": p.aid, "version": 0, "names": [], "words": words[:2000], "token": token, "meta": {"lang": lg},
+             "kit": None, "level": lvl.key, "new": True, "page": True, "attached": attached}  # fmt: skip
+    tools = _tools(token, lg, agent.cfg, ctx, project_state, live, agent=agent, extra=extra)
+    a = _loop_agent(agent, tools, lvl)
+    if agent.hooks.on_reflexion:
+        agent.hooks.on_reflexion({"level": lvl.key, "auto": not chosen})
+    policy = workmod.WorkPolicy.for_cfg(agent.cfg, lg, end_gates=NEW_GATES)
+    sys_text = (system or DEFAULT_SYSTEM[lg]) + "\n\n" + workmod.PROTOCOL[lg] + "\n\n" + workmod.NEW_PROJECT[lg]
+    messages = [{"role": "system", "content": sys_text}, *(history or [])]
+    if messages[1:2] and messages[1].get("role") == "system":
+        messages.pop(1)
+    ask = ("Demande de l'utilisateur" if lg == "fr" else "The user's request") + f" :\n{user_sent}"
+    if repo.ref():
+        overview = workmod.unforge(guard.defang(guard.redact(_overview(repo, lg, []))))
+        if guard.scan_injection(overview):
+            policy.tainted = True
+        body = ask + "\n\n" + guard.wrap_untrusted(overview, lg)
+    else:
+        body = ask + "\n\n" + ("Le projet est neuf et vide (dépôt git créé pour cette demande)." if lg == "fr" else
+                                "The project is new and empty (a git repository made for this request).")  # fmt: skip
+    if not any(t.name == "project_run" for t in tools):
+        body += "\n\n" + ("Bird Runner n'est pas joignable : pas de project_run ni de check_page ce tour ; écris "
+                           "quand même les tests." if lg == "fr" else "Bird Runner cannot be reached: no project_run "
+                           "nor check_page this turn; write the tests anyway.")  # fmt: skip
+    messages.append({"role": "user", "content": body})
     loop = workmod.Loop(a, {t.name: t for t in tools}, policy, lg, lvl.thinking, project_state, extra, live,
                         head=lambda: codegit_web.STORE.open(token).ref(), deadline=_deadline(ctx))  # fmt: skip
     run = loop.run(messages)
@@ -190,7 +479,7 @@ def resume_work(agent, state: dict, decision: bool | None, ctx):
     lg = "en" if state.get("lang") == "en" else "fr"
     project_state = dict(state.get("project") or {})
     live: dict = {}
-    tools = _tools(token, lg, agent.cfg, ctx, project_state, live)
+    tools = _tools(token, lg, agent.cfg, ctx, project_state, live, agent=agent, extra=extra)
     lvl = reflex.LEVELS.get(str(extra.get("level") or ""))
     a = _loop_agent(agent, tools, lvl)
     policy = workmod.WorkPolicy.load(state.get("policy") or {})
@@ -248,22 +537,47 @@ def chips(project: dict, lang: str) -> list[dict]:
              "prompt": "Annule les changements de ce tour." if fr else "Undo this turn's changes."}]  # fmt: skip
 
 
+CREATED_NAMES = 10  # the files named in « Projet créé » (all are counted)
+
+
+def _saved(made: int, fr: bool) -> str:
+    return (f" ({made} version{'s' if made > 1 else ''} enregistrée{'s' if made > 1 else ''})" if fr
+            else f" ({made} version{'s' if made != 1 else ''} saved)")  # fmt: skip
+
+
+def created_line(changes: list[dict], made: int, fr: bool) -> str:
+    """« Projet créé : 12 fichiers, 769 lignes (index.html, css/theme.css, …) » for a new project's first turn."""
+    files = [c for c in changes if c.get("status") != "removed"]
+    n, total = len(files), sum(int(c.get("plus") or 0) for c in files)
+    names = ", ".join(c["path"] for c in files[:CREATED_NAMES])
+    more = n - CREATED_NAMES
+    if more > 0:
+        names += f" et {more} autre{'s' if more > 1 else ''}" if fr else f" and {more} more"
+    if fr:
+        return (f"Projet créé : {n} fichier{'s' if n > 1 else ''}, {total} ligne{'s' if total > 1 else ''} ({names})"
+                + _saved(made, fr))  # fmt: skip
+    return f"Project created: {n} file{'s' if n != 1 else ''}, {total} line{'s' if total != 1 else ''} ({names})" + \
+        _saved(made, fr)
+
+
 def summary(repo, project: dict, run, lang: str) -> str:
     """What the harness saw this turn, in a few lines: files, versions, the last check, the to-do items left."""
     fr = lang != "en"
     base, head = project.get("base"), repo.ref()
     lines = []
-    if base and head and base != head:
+    if head and base != head:  # base None: a new project's first versions
         ch = repo.changes(base, head)
         made = len(project.get("made") or [])
-        lines.append(("Fichiers modifiés : " if fr else "Files changed: ") + codefiles.diff_text(
-            [{"name": c["path"], "status": c["status"], "plus": c.get("plus", 0), "minus": c.get("minus", 0)}
-             for c in ch], fr) + (f" ({made} version{'s' if made > 1 else ''} enregistrée{'s' if made > 1 else ''})"
-                                  if fr else f" ({made} version{'s' if made != 1 else ''} saved)"))  # fmt: skip
+        if base is None:  # a new project: all its files, counted, never cut at the sixth one (live 10/12/2026)
+            lines.append(created_line(ch, made, fr))
+        else:
+            lines.append(("Fichiers modifiés : " if fr else "Files changed: ") + codefiles.diff_text(
+                [{"name": c["path"], "status": c["status"], "plus": c.get("plus", 0), "minus": c.get("minus", 0)}
+                 for c in ch], fr) + _saved(made, fr))  # fmt: skip
     elif not (project.get("made") or []):
         lines.append("Aucun fichier modifié." if fr else "No file changed.")
     if check := workmod.check_line(project, lang):
-        lines.append(check)
+        lines.extend(check.split("\n"))
     left = [t["text"] for t in project.get("todos") or [] if t.get("status") != "done"]
     if left:
         lines.append(("Reste à faire : " if fr else "Left to do: ") + "; ".join(left[:5]) + ".")
@@ -275,6 +589,30 @@ def summary(repo, project: dict, run, lang: str) -> str:
     if why:
         lines.append(why)
     return "\n".join(f"- {x}" if not x.startswith("- ") else x for x in lines)
+
+
+def finish_new(run, extra: dict, repo, ctx, lang: str):
+    """A new project's turn: the canvas gets the project's page (its first version, bound to the project), the
+    project takes the page's title as its name. A project with no HTML page (a script, a library) stays in the
+    Projet view only: the answer names its files."""
+    from . import canvas_web, codegit_web
+
+    token = str(extra.get("token") or "")
+    files = _tree_text(repo)
+    doc = page_doc(files, lang=lang)
+    if doc is None:
+        return run
+    title = str(doc.get("title") or "")[:80]
+    if title and not extra.get("attached"):
+        meta = codegit_web.STORE.meta(token)
+        meta["name"] = codegit_web.clean_name(title)
+        codegit_web.STORE.write_meta(token, meta)
+    p = turn.Plan(mode="create", kind="code", aid=str(extra.get("aid") or turn.new_aid()), version=1)
+    canvas_web.emit_doc(ctx, p, doc, "final", lang, label=("Création" if lang != "en" else "Created"),
+                        project=project_ref(extra, repo))  # fmt: skip
+    run.canvas = {"aid": p.aid, "version": 1, "doc": doc, "project": project_ref(extra, repo),
+                  "repairs": ["work loop: new project, page read from the repository"], "raw": ""}  # fmt: skip
+    return run
 
 
 def finish(run, loop, ctx, lang: str):
@@ -293,6 +631,11 @@ def finish(run, loop, ctx, lang: str):
     run.harness_answer = False
     run.chips = chips(project, lang)
     run.stop_reason = "answer"
+    page = project.get("last_page") or {}
+    if page.get("card") and (page.get("head") == head or not page.get("checked")):
+        run.widgets = [*(getattr(run, "widgets", None) or []), dict(page["card"])]  # the last check, if still true
+    if extra.get("new"):
+        return finish_new(run, extra, repo, ctx, lang)
     if not base or not head or base == head:
         return run
     before, after = page_files(repo, base, head, list(extra.get("names") or []))

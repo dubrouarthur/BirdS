@@ -592,6 +592,15 @@ export function onProject(c, ev) {
   }, 2000);
 }
 
+/** The project a canvas event binds its page to ({id, head, branch, name}), or null: only a project id of the
+ *  store's shape (codegit_web.TOKEN), the rest as short plain strings. */
+export function projectOf(ev) {
+  const p = ev?.project;
+  if (!p || typeof p.id !== "string" || !/^cp_[0-9a-f]{32}$/.test(p.id)) return null;
+  const str = (v, n) => (typeof v === "string" ? v.slice(0, n) : null);
+  return { id: p.id, head: str(p.head, 64), branch: str(p.branch, 100), name: str(p.name, 80) || "Projet" };
+}
+
 /** ``canvas`` and ``canvas_media`` events. Returns true when the turn's card should be redrawn. */
 export function onEvent(c, turn, ev) {
   if (ev.type === "project") {
@@ -664,22 +673,37 @@ export function onEvent(c, turn, ev) {
     return false;
   }
   turn.canvasLive = { aid: ev.aid, phase: ev.phase };
+  a.draftWhole = false;
   if (ev.phase === "abort") {
     a.draft = null;
     if (!a.versions.length) delete s.list[ev.aid];
   } else if (ev.phase === "stream" && ev.doc) {
     a.draft = ev.doc;
+    // a project Bird is building (canvas_work.stream_page): each draft is a version of its files saved whole, so the
+    // preview shows it at once (a page cut mid-generation waits for its end)
+    a.draftWhole = !!projectOf(ev);
   } else if (ev.phase === "final" && ev.doc) {
     const prev = a.versions.at(-1)?.doc;
     a.changed = prev ? changedBlock(prev, ev.doc) : null; // the block to show and flash (scroll + .is-changed)
     // a page: where its new version added lines (the preview scrolls there, the Code tab opens on them)
     a.changedCode = prev && ev.doc.kind === "code" ? cc.firstAdded(prev, ev.doc) : null;
-    pushVersion(
-      a,
-      ev.doc,
-      ev.label || (ev.base ? t("cv.edited") : t("cv.label.created")),
-      Array.isArray(ev.changes) ? ev.changes : null,
-    );
+    // a project Bird built (canvas_work.run_new): the page is bound to its repository, which already holds these
+    // files (nothing to commit back); later turns send the project and Bird works in it again
+    const bind = projectOf(ev);
+    if (bind && !a.project) {
+      a.project = bind;
+      gitQuiet = true;
+    }
+    try {
+      pushVersion(
+        a,
+        ev.doc,
+        ev.label || (ev.base ? t("cv.edited") : t("cv.label.created")),
+        Array.isArray(ev.changes) ? ev.changes : null,
+      );
+    } finally {
+      if (bind) gitQuiet = false;
+    }
     turn.canvasLive = {
       aid: ev.aid,
       phase: "final",
@@ -6366,10 +6390,11 @@ function previewPane(a, doc, lang, files, open) {
   }
   // while Bird writes, the preview never shows a half page (bare HTML before its CSS and script): the last finished
   // version stays on screen, or, for a first version, an animated « Bird code… » until the code is complete
-  const done = a.draft ? a.versions[a.cur]?.doc || null : doc;
+  const done = a.draft && !a.draftWhole ? a.versions[a.cur]?.doc || null : doc;
   const b = done?.kind === "code" || done?.code
     ? cc.bundle(done, {
         assets: codeAssets(done, a.aid),
+        page: view.page?.aid === a.aid ? view.page.name : null, // a page of the site a link led to
         missing: (name) => t("cv.missing", { name }),
         notes: {
           external: (lib, kind) => t(kind === "script" ? "cv.ext.script" : "cv.ext.style", { lib }),
@@ -6706,6 +6731,15 @@ function onFrameMessage(e) {
   } else if (e.data.bird === "console") {
     if (e.data.level === "ready") {
       shown(frame);
+      return;
+    }
+    // a link to another page of the site (a project of several pages): the preview opens that page
+    const link = e.data.level === "info" && /^link: /.test(String(e.data.text || ""));
+    const held = link && frame === [...view.frames.keys()].at(-1) ? art(view.aid) : null;
+    const target = held ? cc.linkedPage(current(held), String(e.data.text).slice(6, 300)) : null;
+    if (target) {
+      view.page = { aid: held.aid, name: target };
+      render();
       return;
     }
     if (frame === [...view.frames.keys()].at(-1)) {

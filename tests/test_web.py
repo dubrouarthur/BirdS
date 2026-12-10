@@ -1106,7 +1106,10 @@ def test_static_payload_budget():
     # context-note.js +4.3 kB, context-note-data.js +2.4 kB with its FR/EN strings, personal.css +2.1 kB, app.js
     # +1.0 kB, index.html slot; +9.8 kB): measured 5083720 after the merge, ceiling 5085000
     # merged with the documents, the Unsloth arms and lots A and B (10/12/2026): measured 5098824, ceiling 5100500
-    assert total < 5100500, f"static payload is {total} bytes"
+    # a new project built by the work loop (10/12/2026, docs/CODE_PROJECTS.md « Un projet neuf »: the canvas binds
+    # the page to its project, the preview follows links between the site's pages; canvas.js +1.6 kB, canvas-code.js
+    # +0.6 kB): measured 5101026, ceiling 5102500
+    assert total < 5102500, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
