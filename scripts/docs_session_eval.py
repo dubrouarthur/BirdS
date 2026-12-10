@@ -461,7 +461,9 @@ def judge(spec: dict, before: dict, after: dict, facts: dict) -> dict:
                and bool(re.search(r"(?m)^(#{1,3} |\|.+\|$|\*\*[^*]+\*\*\s*$)", content)))  # fmt: skip
     return {"opens": bool(after.get("opens")), "changed": facts["changed"], "claims_change": claim,
             # « c'est fait » with nothing changed: on an edit turn, or on a question about edits that never were
-            "claim_without_change": claim and not facts["changed"] and ("same" not in spec["checks"]
+            # (a file delivered as asked is the change: « Voici le document en fichier .docx »)
+            "claim_without_change": claim and not facts["changed"] and not facts.get("delivered")
+            and ("same" not in spec["checks"]
                                                                         or not facts.get("ever_changed", True)),
             "new_figures": new_figures[:12], "unsourced_figures": bool(new_figures) and not sourced,
             "dup_headings": after.get("dup_headings", 0),
@@ -556,6 +558,10 @@ def run_turn(client, page: Page, session: dict, i: int, spec: dict, calls: Calls
     secs = round(time.monotonic() - t0, 1)
     evs = events_of(r.text)
     finals = [e for e in evs if e.get("type") == "canvas" and e.get("phase") == "final"]
+    # « Exporte-le en .docx » (the router's « deliver »): the page makes the file of the version shown (canvas.js
+    # onEvent → exportAs → /api/canvas/export), as it does here
+    delivered = next((e.get("format") for e in evs if e.get("type") == "canvas" and e.get("phase") == "deliver"
+                      and e.get("format") in EXT.values()), "")  # fmt: skip
     ans = next((e for e in evs if e.get("type") == "answer"), {})
     sugg = [e for e in evs if e.get("type") == "suggestions"]
     err = next((e for e in evs if e.get("type") == "error"), None)
@@ -597,6 +603,10 @@ def run_turn(client, page: Page, session: dict, i: int, spec: dict, calls: Calls
     # the bytes of the element, as the page downloads it
     if office and (not new_doc or EXT[kind] == file_ext) and EXT.get(kind) == file_ext:
         data = base64.b64decode(office[-1]["data"])
+    elif delivered and page.canvas:
+        ex = client.post("/api/canvas/export", json={"doc": page.canvas["doc"], "format": delivered})
+        data = ex.content if ex.status_code == 200 else None
+        file_ext = delivered if data else ""
     elif new_doc or page.canvas:
         d = new_doc or page.canvas["doc"]
         fmt = EXT.get(d.get("kind"), EXT[kind])
@@ -629,13 +639,15 @@ def run_turn(client, page: Page, session: dict, i: int, spec: dict, calls: Calls
     theme = ((before_doc or {}).get("theme"), (page.canvas or {}).get("doc", {}).get("theme"))
     page.ever_changed = getattr(page, "ever_changed", False) or changed
     facts = {"changed": changed, "new_file": new_file, "answer": content, "sources": len(ans.get("sources") or []),
-             "file_ext": file_ext, "theme": theme, "ever_changed": page.ever_changed,
+             "file_ext": file_ext, "delivered": bool(delivered and data), "theme": theme,
+             "ever_changed": page.ever_changed,
              "docx": docx_edit_checks(data) if session.get("attach") == "docx" and kind_now == "doc" else {}}
     seen: set[str] = set()
     chips = [c for c in chips if isinstance(c, dict) and not ((k := str(c.get("prompt") or c.get("label"))) in seen
                                                               or seen.add(k))]  # fmt: skip
     row = {"session": session["id"], "turn": i + 1, "ask": spec["ask"], "http": r.status_code, "seconds": secs,
            "model_calls": calls.n - n0, "path": ("canvas" if new_doc else "file" if office else
+                                                 "deliver" if facts["delivered"] else
                                                  "workbook" if wb_applied else "chat"),
            "steps": steps[:12], "file": office[-1]["name"] if office else "", "kind": kind_now,
            "chips": len(chips), "chip_labels": [str(c.get("label") or c.get("prompt") or "")[:60] for c in chips[:4]],

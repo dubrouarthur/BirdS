@@ -1101,7 +1101,10 @@ def parse_patch(text: str, doc: dict, words: str = "", target: str | None = None
             if re.match(r"notes?$", raw_verb):
                 # « @notes b3 » then the text: the speaker notes alone, the slide kept as it is (live 10/12/2026:
                 # notes asked on every slide meant 11 full replaces, 3 written, layouts lost)
-                said = "\n".join(body).strip()
+                # the text under the line, or on the line itself (« @notes b3 Insister sur… »: live 10/12/2026 on
+                # 35B Fast, read as an empty text, all the deck's notes cleared on « ajoute des notes »)
+                inline = rest[bid.end():].strip(" :—–-\t") if bid else ""
+                said = "\n".join(([inline] if inline else []) + body).strip()
                 said = re.sub(r"^(?:notes?(?: de l['’]orateur)?|speaker notes)\s*:\s*", "", said, flags=re.I).strip()
                 if kind == "deck" and bid_s:  # an empty text clears the notes (« supprime les notes de l'orateur »)
                     ops.append({"op": "notes", "id": bid_s, "text": said})

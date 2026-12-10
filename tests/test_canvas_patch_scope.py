@@ -110,6 +110,17 @@ def test_an_empty_notes_line_removes_the_notes():
     assert not failed and "notes" not in new["blocks"][0] and new["blocks"][1]["notes"]
 
 
+def test_notes_written_on_the_line_itself_are_the_notes():
+    """Live 10/12/2026 (35B Fast): « @notes b2 Insister sur… » on one line was read as an empty text and « ajoute
+    des notes d'orateur à chaque diapo » cleared all eleven slides' notes."""
+    a, b = NOTED["blocks"][0]["id"], NOTED["blocks"][1]["id"]
+    ops, _ = patch.parse_patch(f"@notes {a} Insister sur le besoin réel.\n@notes {b}: Montrer l'appli.", NOTED,
+                               "Ajoute des notes d'orateur à chaque diapo")  # fmt: skip
+    assert [(o["id"], o["text"]) for o in ops] == [(a, "Insister sur le besoin réel."), (b, "Montrer l'appli.")]
+    new, _, failed = patch.apply_all(NOTED, ops)
+    assert not failed and new["blocks"][0]["notes"] == "Insister sur le besoin réel."
+
+
 def test_notes_are_kept_on_a_rewrite_but_never_in_another_language():
     a = NOTED["blocks"][0]["id"]
     ops, _ = patch.parse_patch(f"@replace {a}\n# Le problème\n- trop de déchets dans les rues", NOTED,
