@@ -1,0 +1,204 @@
+// Code projects in the canvas (docs/CODE_PROJECTS.md) on the demo server: « Créer le dépôt » on a page Bird made,
+// its files as a tree, a change asked in the chat committed by itself, the history and one version's changes,
+// « Restaurer », the export as .zip and reimported through « Importer un projet », and « Publier sur GitHub » up to
+// the confirmation card and the links. GitHub's side is answered by the page's own routes here (the server's path
+// to GitHub's MCP server is covered with a fake in tests/test_codegit_web.py): nothing reaches GitHub.
+//   BIRD_RATE_LIMIT=0 .venv/bin/python scripts/serve.py --demo --port 9262 &
+//   BIRD_URL=http://127.0.0.1:9262/ SHOTS=docs/screenshots/code-git-2026-12-10 node tests/e2e/canvas_code_git.spec.js [desktop|phone]
+// Uses the preinstalled Playwright (require('playwright')); never run `playwright install`.
+const { chromium, devices } = require("playwright");
+const fs = require("fs");
+const path = require("path");
+const { openReady } = require("./canvas-ui.js");
+
+const URL = process.env.BIRD_URL || "http://127.0.0.1:9262/";
+const SHOTS = process.env.SHOTS || path.join(__dirname, "shots");
+const ONLY = process.argv[2] || "";
+
+function check(cond, what) {
+  if (!cond) throw new Error(`FAILED: ${what}`);
+  console.log(`  ok  ${what}`);
+}
+
+async function idle(page) {
+  await page.waitForFunction(() => !document.querySelector('.turn-bird[aria-busy="true"]'), null, { timeout: 60000 });
+  await page.waitForSelector("#btn-send:not([hidden])", { timeout: 60000 });
+}
+
+async function say(page, text) {
+  if (await page.evaluate(() => !!document.querySelector(".main")?.inert))
+    await page.locator('#canvas [data-k="close"]').click();
+  await page.fill("#composer-input", text);
+  await page.keyboard.press("Control+Enter");
+  await page.waitForTimeout(150);
+  await idle(page);
+  if (await page.evaluate(() => matchMedia("(max-width: 1000px)").matches)) await openReady(page);
+}
+
+const commits = (page) => page.locator("#canvas .cg-commit").count();
+
+// GitHub, as Bird's server would answer once connected (the token stays on the server: only a sealed value here)
+async function fakeGithub(page) {
+  const json = (route, body, status = 200) =>
+    route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+  const asked = [];
+  await page.route("**/api/code/github/config", (r) => json(r, { oauth: false }));
+  await page.route("**/api/code/github/connect", (r) => {
+    asked.push(["connect", JSON.parse(r.request().postData() || "{}")]);
+    json(r, { sealed: "bsk1.FAKEsealedvalueforthetest", login: "octo-test" });
+  });
+  await page.route("**/api/code/github/repos", (r) =>
+    json(r, { repos: [{ full_name: "octo-test/boulangerie", private: true, default_branch: "main" }] }),
+  );
+  await page.route("**/api/code/github/prepare", async (r) => {
+    const body = JSON.parse(r.request().postData() || "{}");
+    asked.push(["prepare", body]);
+    json(r, {
+      confirm: "signed.card",
+      full_name: `octo-test/${body.repo}`,
+      target: { mode: body.mode, repo: body.repo, private: body.private, branch: "main", base: "main", pr: false },
+      message: "Ajoute la page de la boulangerie",
+      count: 4,
+      bytes: 5120,
+      files: ["index.html", "style.css", "script.js", ".env"],
+      last_changes: [{ path: "style.css", status: "modified", plus: 2, minus: 1 }],
+      report: { secrets: [{ path: ".env", why: "name" }], executables: [], binary: [], large: [] },
+      ack: ["secrets"],
+    });
+  });
+  await page.route("**/api/code/github/publish", (r) => {
+    asked.push(["publish", JSON.parse(r.request().postData() || "{}")]);
+    json(r, { full_name: "octo-test/boulangerie", branch: "main", url: "https://github.com/octo-test/boulangerie", pr: null, skipped_binary: [] });
+  });
+  return asked;
+}
+
+async function run(name, options, { scheme = "light" } = {}) {
+  console.log(`${name} ${scheme}`);
+  const browser = await chromium.launch();
+  const ctx = await browser.newContext({ ...options, locale: "fr-FR", colorScheme: scheme, acceptDownloads: true });
+  const page = await ctx.newPage();
+  const errors = [];
+  const external = [];
+  page.on("pageerror", (e) => /\b(?:script\.js|index\.html@\d+):\d+/.test(e.stack || "") || errors.push(String(e)));
+  page.on("console", (m) => {
+    if (m.type() !== "error") return;
+    const s = m.text();
+    if (/Content Security Policy|Refused to|Blocked|sandboxed|frame refused|ERR_BLOCKED|Not allowed/i.test(s)) return;
+    errors.push(s);
+  });
+  page.on("request", (r) => {
+    if (!r.url().startsWith(URL) && !/^(blob|data|about):/.test(r.url()) && r.frame() === page.mainFrame())
+      external.push(r.url());
+  });
+  const tag = `${name}-${scheme}`;
+  const shot = async (what) => {
+    await page.waitForTimeout(260); // a dialog's opening animation done
+    await page.screenshot({ path: path.join(SHOTS, `${what}-${tag}.png`) });
+  };
+  const asked = await fakeGithub(page);
+
+  await page.goto(URL);
+  await page.locator("#welcome-start").click({ timeout: 8000 }).catch(() => {});
+  await say(page, "Crée une landing page pour une boulangerie");
+  await page.waitForSelector("#canvas:not([hidden]) [data-k='tab-project']", { timeout: 20000 });
+
+  // 1. the « Projet » tab: no repository yet
+  await page.locator('#canvas [data-k="tab-project"]').click();
+  await page.waitForSelector("#canvas .cg-empty", { timeout: 10000 });
+  check((await page.locator('#canvas [data-k="git-create"]').count()) === 1, "an empty project offers « Créer le dépôt »");
+  await shot("project-empty");
+
+  // 2. the repository: the page's three files, its first version
+  await page.locator('#canvas [data-k="git-create"]').click();
+  await page.waitForSelector("#canvas .cg-seg", { timeout: 10000 });
+  const names = await page.locator("#canvas .cg-file-name").allTextContents();
+  check(names.length === 3 && names.includes("index.html"), `the tree lists the files: ${names.join(", ")}`);
+  await page.locator('#canvas [data-k="git-history"]').click();
+  check((await commits(page)) === 1, "one version in the history");
+  await shot("project-files");
+
+  // 3. a change asked in the chat: committed by itself, its message written for it
+  await say(page, "mets le bouton en vert");
+  await page.locator('#canvas [data-k="tab-project"]').click();
+  await page.locator('#canvas [data-k="git-history"]').click();
+  await page.waitForFunction(() => document.querySelectorAll("#canvas .cg-commit").length === 2, null, { timeout: 15000 });
+  const subject = await page.locator("#canvas .cg-commit-subject").first().textContent();
+  check(subject.length > 3 && subject.length <= 72 && !/```|https?:/.test(subject), `the new version is a commit: « ${subject} »`);
+  await shot("project-history");
+
+  // 4. one version's changes, then « Restaurer » the first
+  await page.locator("#canvas .cg-commit-btn").first().click();
+  await page.waitForSelector("#canvas .cg-diff-file", { timeout: 10000 });
+  check((await page.locator("#canvas .cg-add, #canvas .cg-del").count()) > 0, "the diff shows the lines added and removed");
+  check((await page.locator('#canvas [data-k="git-restore"]').count()) === 0, "the current version offers no « Restaurer »");
+  await shot("project-diff");
+  await page.locator('#canvas [data-k="git-back"]').click();
+  await page.locator("#canvas .cg-commit-btn").nth(1).click();
+  await page.locator('#canvas [data-k="git-restore"]').click();
+  await page.waitForFunction(() => document.querySelectorAll("#canvas .cg-commit").length === 3, null, { timeout: 10000 });
+  check(/Restaure/.test(await page.locator("#canvas .cg-commit-subject").first().textContent()), "« Restaurer » is a new version");
+
+  // 5. export as .zip, imported back as a new project
+  await page.locator('#canvas [data-k="git-more"]').click();
+  const [dl] = await Promise.all([page.waitForEvent("download"), page.locator('#canvas [data-k="git-zip"]').click()]);
+  const zipPath = path.join(SHOTS, `boulangerie-${tag}.zip`);
+  await dl.saveAs(zipPath);
+  check(fs.statSync(zipPath).size > 200 && dl.suggestedFilename().endsWith(".zip"), `the .zip downloads (${dl.suggestedFilename()})`);
+  await page.locator('#canvas [data-k="git-more"]').click();
+  await page.locator('#canvas [data-k="git-import-2"]').click();
+  await page.waitForSelector(".cg-dialog[open]");
+  await shot("import-dialog");
+  await page.setInputFiles('.cg-dialog [data-k="imp-file"]', zipPath);
+  await page.locator('.cg-dialog [data-k="imp-go"]').click();
+  await page.waitForSelector(".cg-dialog", { state: "detached", timeout: 15000 });
+  await page.waitForFunction(() => document.querySelectorAll("#canvas .cg-file-name").length > 0, null, { timeout: 10000 }).catch(() => {});
+  await shot("project-imported");
+  const imported = await page.locator("#canvas .cg-file-name").allTextContents();
+  check(imported.length === 3, `the imported project opens on its files: ${imported.join(", ")}`);
+  fs.unlinkSync(zipPath);
+
+  // 6. « Publier sur GitHub »: connect, the target, the card (a secret file to acknowledge), the links
+  await page.locator('#canvas [data-k="git-publish"]').click();
+  await page.waitForSelector('.cg-dialog [data-k="gh-token"]');
+  await shot("publish-connect");
+  await page.fill('.cg-dialog [data-k="gh-token"]', "github_pat_FAKE_for_the_test_only");
+  await page.locator('.cg-dialog [data-k="gh-connect"]').click();
+  await page.waitForSelector('.cg-dialog [data-k="gh-name"]');
+  check(
+    !(await page.evaluate(() => JSON.stringify(localStorage))).includes("github_pat_"),
+    "the token is never kept in the page: only the sealed value",
+  );
+  await page.locator('.cg-dialog [data-k="gh-check"]').click();
+  await page.waitForSelector(".cg-dialog .cg-card");
+  check(await page.locator('.cg-dialog [data-k="gh-publish"]').isDisabled(), "a secret file: « Publier » waits for the tick");
+  await shot("publish-card");
+  await page.locator('.cg-dialog [data-k="gh-ack-secrets"]').check();
+  await page.locator('.cg-dialog [data-k="gh-publish"]').click();
+  await page.waitForSelector('.cg-dialog [data-k="gh-open"]');
+  const pub = asked.find((x) => x[0] === "publish")?.[1] || {};
+  check(pub.confirm === "signed.card" && pub.ack?.includes("secrets"), "the publish carries the signed card and the acknowledgement");
+  await shot("publish-done");
+  await page.keyboard.press("Escape");
+
+  check(errors.length === 0, `no page error: ${errors.join(" / ")}`);
+  check(external.length === 0, `no third-party request: ${external.join(" ")}`);
+  await browser.close();
+}
+
+(async () => {
+  fs.mkdirSync(SHOTS, { recursive: true });
+  if (!ONLY || ONLY === "desktop") {
+    await run("desktop", { viewport: { width: 1280, height: 860 } });
+    await run("desktop", { viewport: { width: 1280, height: 860 } }, { scheme: "dark" });
+  }
+  if (!ONLY || ONLY === "phone") {
+    const phone = { ...devices["Pixel 5"], viewport: { width: 360, height: 780 } };
+    await run("phone-360", phone);
+    await run("phone-360", phone, { scheme: "dark" });
+  }
+  console.log("canvas code git e2e: all good");
+})().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

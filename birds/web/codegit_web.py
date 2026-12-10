@@ -488,7 +488,8 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
                     message, source = await asyncio.to_thread(write_message, changes, excerpt, body.words, lang)
                 sha = repo._commit_tree(preview, [head] if head else [], message, author(lang), repo.head_branch(),
                                         head)  # fmt: skip
-                remember(body.project, sha, source)
+                # a change the person made by hand is theirs in the history, whoever wrote its message
+                remember(body.project, sha, "person" if body.source == "manual" else source)
                 return {"commit": repo.commit_of(sha).public(), "message_source": source, "changes": changes,
                         "state": state(store, body.project, repo)}  # fmt: skip
         except GitError as e:

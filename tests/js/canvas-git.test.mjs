@@ -1,0 +1,106 @@
+// Code projects in the canvas (docs/CODE_PROJECTS.md): the file tree, the diff read into lines, a commit's source,
+// the names proposed for a repository and a branch, and the strings of the « Projet » tab in French and English.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import fs from "node:fs";
+
+import * as gd from "../../birds/web/static/canvas-git-data.js";
+
+const STATIC = new URL("../../birds/web/static/", import.meta.url);
+
+test("buildTree puts folders first, sorted, and counts their files", () => {
+  const tree = gd.buildTree([
+    { path: "src/b.js", size: 3, kind: "file" },
+    { path: "README.md", size: 10, kind: "file" },
+    { path: "src/lib/a.js", size: 1, kind: "file" },
+    { path: "src/a.js", size: 2, kind: "file" },
+    { path: "", size: 0, kind: "file" },
+  ]);
+  assert.deepEqual(tree.files.map((f) => f.name), ["README.md"]);
+  assert.equal(tree.dirs[0].name, "src");
+  assert.deepEqual(tree.dirs[0].files.map((f) => f.path), ["src/a.js", "src/b.js"]);
+  assert.equal(tree.dirs[0].dirs[0].path, "src/lib");
+  assert.equal(gd.countFiles(tree), 4);
+});
+
+test("parseDiff numbers the old and new lines and keeps binaries apart", () => {
+  const patch = [
+    "diff --git a/app.js b/app.js",
+    "--- a/app.js",
+    "+++ b/app.js",
+    "@@ -1,3 +1,3 @@",
+    " const a = 1;",
+    "-const b = 2;",
+    "+const b = 3;",
+    " end();",
+    "\\ No newline at end of file",
+    "diff --git a/logo.png b/logo.png",
+    "Binary files a/logo.png and b/logo.png differ",
+  ].join("\n");
+  const [js, png] = gd.parseDiff(patch);
+  assert.equal(js.path, "app.js");
+  assert.deepEqual(
+    js.lines.map((l) => [l.kind, l.a, l.b]),
+    [["hunk", undefined, undefined], ["ctx", 1, 1], ["del", 2, undefined], ["add", undefined, 2], ["ctx", 3, 3], ["note", undefined, undefined]],
+  );
+  assert.equal(png.binary, true);
+  assert.deepEqual(gd.parseDiff(""), []);
+});
+
+test("sourceOf tells Bird, the person, an import and a restore apart", () => {
+  assert.equal(gd.sourceOf({ source: "model" }), "bird");
+  assert.equal(gd.sourceOf({ source: "fallback" }), "bird");
+  assert.equal(gd.sourceOf({ source: "person" }), "you");
+  assert.equal(gd.sourceOf({ source: "import" }), "import");
+  assert.equal(gd.sourceOf({ source: "restore" }), "restore");
+  assert.equal(gd.sourceOf(null), "bird");
+});
+
+test("ago says a relative time in both languages", () => {
+  const now = 1_800_000_000;
+  assert.equal(gd.ago(now - 10, now), "à l'instant");
+  assert.equal(gd.ago(now - 300, now, "en"), "5 min ago");
+  assert.equal(gd.ago(now - 7200, now), "il y a 2 h");
+  assert.equal(gd.ago(now - 90000, now, "en"), "yesterday");
+});
+
+test("firstFiles opens the README and the entry page first, else the first text files", () => {
+  const files = [
+    { path: "src/deep/x.js", kind: "file", size: 10 },
+    { path: "index.html", kind: "file", size: 10 },
+    { path: "README.md", kind: "file", size: 10 },
+    { path: "big.js", kind: "file", size: 900000 },
+    { path: "mod", kind: "submodule" },
+  ];
+  assert.deepEqual(gd.firstFiles(files), ["README.md", "index.html"]);
+  assert.deepEqual(gd.firstFiles([{ path: "a/b/c.txt", kind: "file", size: 3 }]), ["a/b/c.txt"]);
+  assert.deepEqual(gd.firstFiles([]), []);
+});
+
+test("repoName and branchFor follow GitHub's characters", () => {
+  assert.equal(gd.repoName("Mon jeu d'été !"), "mon-jeu-d-ete");
+  assert.equal(gd.repoName("..."), "bird-project");
+  assert.match(gd.branchFor("Ajoute le score"), /^bird\/ajoute-le-score$/);
+  assert.deepEqual(gd.sums([{ plus: 3, minus: 1 }, { plus: 2 }]), { plus: 5, minus: 1 });
+});
+
+test("the strings exist in French and English, and every key the tab uses is there", () => {
+  const fr = Object.keys(gd.GIT_STRINGS.fr).sort();
+  const en = Object.keys(gd.GIT_STRINGS.en).sort();
+  assert.deepEqual(fr, en);
+  const src = fs.readFileSync(new URL("canvas-git.js", STATIC), "utf8") + fs.readFileSync(new URL("canvas.js", STATIC), "utf8");
+  const used = new Set([...src.matchAll(/t\(\s*"(git\.[a-z0-9.]+)"/g)].map((m) => m[1]));
+  assert.ok(used.size > 40);
+  for (const k of used) assert.ok(k in gd.GIT_STRINGS.fr, `missing ${k}`);
+  // the sources and the publish warnings built from a variable
+  for (const s of ["bird", "you", "import", "restore"]) assert.ok(`git.src.${s}` in gd.GIT_STRINGS.en);
+  for (const w of ["name", "private_key", "aws_key", "github_token", "api_key", "password", "mode", "magic", "extension"])
+    assert.ok(`git.pub.why.${w}` in gd.GIT_STRINGS.en, w);
+});
+
+test("the tab sets every project string as text: no innerHTML in canvas-git.js", () => {
+  const src = fs.readFileSync(new URL("canvas-git.js", STATIC), "utf8");
+  assert.doesNotMatch(src, /innerHTML|insertAdjacentHTML|outerHTML/);
+  // a token never stays in the page: only the sealed value is kept
+  assert.match(src, /JSON\.stringify\(\{ sealed: v\.sealed, login: v\.login \}\)/);
+});

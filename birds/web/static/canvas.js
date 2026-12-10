@@ -20,6 +20,7 @@ import {
 } from "./core.js";
 import { STRINGS } from "./i18n.js";
 import { CANVAS_STRINGS } from "./canvas-i18n.js";
+import { GIT_STRINGS } from "./canvas-git-data.js"; // the « Projet » tab (canvas-git.js, loaded on first use)
 import { noteHabit } from "./personal.js"; // a deck theme chosen by hand: a click counted, never a word
 import { renderMarkdown } from "./markdown.js";
 import { chartSvg } from "./previews.js";
@@ -52,6 +53,8 @@ import {
 
 Object.assign(STRINGS.fr, CANVAS_STRINGS.fr);
 Object.assign(STRINGS.en, CANVAS_STRINGS.en);
+Object.assign(STRINGS.fr, GIT_STRINGS.fr);
+Object.assign(STRINGS.en, GIT_STRINGS.en);
 
 const REF_TEXT_CHARS = 16000; // the text sent with a reference, panel closed (canvas_web.REF_TEXT_CHARS)
 const HELD_DOC_CHARS = 300000; // the deliverable a phone sends whole, sheet closed (canvas_web.MAX_DOC_CHARS: 400 000)
@@ -225,7 +228,108 @@ async function toJpeg(bmp, side, quality) {
 function pushVersion(a, doc, label, changes = null, opts = {}) {
   const prev = a.versions.at(-1)?.doc;
   if (!changes && prev && doc.kind === "code") changes = cc.diffFiles(prev, doc);
-  return addVersion(a, doc, label, { changes, ...opts });
+  const out = addVersion(a, doc, label, { changes, ...opts });
+  // a code project (docs/CODE_PROJECTS.md): every new version is a commit of its repository, a moment later
+  if (a.project?.id && doc.kind === "code" && !gitQuiet) gitSync(a, opts.manual ? "manual" : "bird", prev, doc);
+  return out;
+}
+
+// ------------------------------------------------------------------ code projects (git), canvas-git.js
+
+let git = null; // canvas-git.js, once loaded
+let gitQuiet = false; // a version that comes from the repository itself: nothing to commit
+const gitTimers = new Map();
+const gitPending = new Map(); // aid → the files changed since the last commit (only those are sent: a file the
+// model changed in the repository with its tools, open here unchanged, is never written back over its new text)
+const loadGit = () => (git ? Promise.resolve(git) : import("./canvas-git.js").then((m) => (git = m)));
+
+function gitSync(a, source, prev, doc) {
+  const c = conv;
+  const before = new Map(prev ? cc.filesOf(prev).map((f) => [f.name, f.text]) : []);
+  const names = gitPending.get(a.aid) || new Set();
+  for (const f of cc.filesOf(doc)) if (before.get(f.name) !== f.text) names.add(f.name);
+  gitPending.set(a.aid, names);
+  if (!names.size) return;
+  clearTimeout(gitTimers.get(a.aid));
+  gitTimers.set(
+    a.aid,
+    setTimeout(() => {
+      gitTimers.delete(a.aid);
+      const only = [...(gitPending.get(a.aid) || [])];
+      gitPending.delete(a.aid);
+      const words = (c?.turns || []).filter((x) => x.role === "user").at(-1)?.content || "";
+      loadGit().then((m) => m.sync(gitCtx(a, c), String(words).slice(0, 2000), source, only));
+    }, 1500), // a run of typing is one commit
+  );
+}
+
+/** What canvas-git.js may do with an artifact: read its files, make a version from the repository's, open a project. */
+function gitCtx(a, c = conv) {
+  const shown = () => !!panel && !panel.hidden && c === conv && view.aid === a.aid;
+  return {
+    a,
+    doc: () => current(a),
+    files: () => cc.filesOf(current(a)),
+    headers: () => handlers.headers(),
+    save: () => handlers.save(c),
+    render: () => shown() && render(),
+    focus: (sel) => panel?.querySelector(sel)?.focus(),
+    showFile: (name) => {
+      Object.assign(view, { file: name, userFile: true, tab: "code", userTab: true });
+      render();
+    },
+    /** A new version with these files (the others kept); from the repository, so not committed again. */
+    setFiles: (files, label, { show = null } = {}) => {
+      const doc = clone(current(a));
+      for (const f of files) cc.setFile(doc, f.name, f.text);
+      gitQuiet = true;
+      try {
+        pushVersion(a, doc, label);
+      } finally {
+        gitQuiet = false;
+      }
+      a.fresh = true;
+      if (show) Object.assign(view, { file: show, userFile: true, tab: "code", userTab: true });
+      handlers.save(c);
+      if (shown()) render();
+      handlers.changed?.(a.aid);
+    },
+    /** An imported project: a new code artifact bound to its repository, its first files open. */
+    newProject: (st, files) => {
+      const aid = `l${Date.now().toString(16)}${Math.random().toString(16).slice(2, 6)}`;
+      const list = files.map((f) => ({ name: f.name, lang: cc.nameLang(f.name), text: f.text }));
+      const e = list[cc.entryIndex(list)];
+      const doc = {
+        v: 1,
+        kind: "code",
+        title: st.name,
+        lang: (c?.lang || state.prefs.lang) === "en" ? "en" : "fr",
+        code: { lang: e.lang, text: e.text, entry: e.name, files: list },
+        media: {},
+      };
+      const s = store(c);
+      const made = { aid, kind: "code", versions: [], cur: 0, draft: null };
+      made.project = { id: st.project, head: st.head, branch: st.branch, name: st.name };
+      s.list[aid] = made;
+      gitQuiet = true;
+      try {
+        pushVersion(made, doc, t("git.imp.label"));
+      } finally {
+        gitQuiet = false;
+      }
+      made.fresh = true;
+      s.active = aid;
+      handlers.save(c);
+      open(aid, { focus: true });
+      Object.assign(view, { tab: "project", userTab: true });
+      render();
+    },
+  };
+}
+
+/** « Importer un projet » (the « Projet » tab, the quick action): a Git URL or a .zip, opened in a new code canvas. */
+export function openImport(c = conv) {
+  return loadGit().then((m) => m.openImport(gitCtx({ aid: "", project: null }, c)));
 }
 
 const clone = (x) => JSON.parse(JSON.stringify(x));
@@ -538,6 +642,10 @@ export function followBranch(c, dropped = null) {
 
 /** The answer's ``canvas`` field: a document a trained file tool made arrives here (not streamed). */
 export function onAnswer(c, turn, ref) {
+  // a code project in hand: the model may have read, edited and committed it with its tools this turn
+  const held = store(c).list[store(c).active];
+  if (held?.project?.id && held.kind === "code" && c === conv)
+    setTimeout(() => loadGit().then((m) => m.refresh(gitCtx(held, c))), ref?.doc ? 1800 : 0);
   if (!ref || typeof ref.aid !== "string") return;
   // the card says the version the canvas numbered (after a regenerate the server's own count can lag behind)
   if (turn.canvasMade?.aid === ref.aid && turn.answer?.canvas?.aid === ref.aid)
@@ -614,6 +722,8 @@ export function payload(c) {
     const ref = { aid: a.aid, version: v.n, kind: a.kind, open: false };
     // its text (never the whole document, never an edit): « qu'as-tu mis sur la diapo 4 ? » is answered from it
     if (a.kind === "deck" || a.kind === "doc") ref.text = docText(v.doc).slice(0, REF_TEXT_CHARS);
+    // a code project: its tools stay offered with the panel closed (codegit_tools)
+    if (a.kind === "code" && a.project?.id) ref.project = { id: a.project.id, head: a.project.head || null };
     return { canvas: ref };
   }
   // words selected in the editor, then the sheet closed to type (a phone): the question is about the document in
@@ -621,6 +731,7 @@ export function payload(c) {
   const asked = !!tgt?.quote && tgt.aid === a.aid;
   const out = { aid: a.aid, version: v.n, doc: clone(v.doc), open: !!shown || asked };
   if (fresh) out.fresh = true;
+  if (a.kind === "code" && a.project?.id) out.project = { id: a.project.id, head: a.project.head || null };
   // the versions held here (number and label): « annule », « reviens à la v2 » name one, the server never had them
   out.versions = a.versions.slice(-30).map((x) => ({ n: x.n, label: x.label }));
   // the charts the conversation showed: « insère cette courbe dans le document » places the last one as it is
@@ -4998,6 +5109,7 @@ function codeView(a, doc) {
     [
       ["preview", t("cv.tab.preview")],
       ["code", t("cv.tab.code")],
+      ["project", t("git.tab")],
     ].map(([id, label]) =>
       h(
         "button",
@@ -5018,13 +5130,13 @@ function codeView(a, doc) {
             panel.querySelector(`#cv-tab-${id}`)?.focus();
           },
           onkeydown: (e) => {
-            if (!PREVIEW.has(lang)) return;
-            if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
-              view.userTab = true;
-              view.tab = view.tab === "preview" ? "code" : "preview";
-              render();
-              panel.querySelector(`#cv-tab-${view.tab}`)?.focus();
-            }
+            if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+            const ids = (PREVIEW.has(lang) ? ["preview"] : []).concat("code", "project");
+            const i = ids.indexOf(view.tab);
+            view.userTab = true;
+            view.tab = ids[(i + (e.key === "ArrowRight" ? 1 : ids.length - 1)) % ids.length];
+            render();
+            panel.querySelector(`#cv-tab-${view.tab}`)?.focus();
           },
         },
         label,
@@ -5041,9 +5153,11 @@ function codeView(a, doc) {
         }),
   );
   const pane =
-    view.tab === "preview"
-      ? previewPane(a, doc, lang, files, open)
-      : codePane(a, doc, files, open);
+    view.tab === "project"
+      ? projectPane(a)
+      : view.tab === "preview"
+        ? previewPane(a, doc, lang, files, open)
+        : codePane(a, doc, files, open);
   return h(
     "div",
     { class: "cv-body cv-codebody", "data-aid": a.aid, "data-tab": view.tab },
@@ -5054,6 +5168,22 @@ function codeView(a, doc) {
 }
 
 const WEB_PREVIEW = new Set(["html", "svg", "js", "css"]);
+
+/** The « Projet » tab: its files, its history, its branches, import and publish (canvas-git.js). */
+function projectPane(a) {
+  const box = h("div", {
+    class: "cv-pane cv-project",
+    id: "cv-pane-project",
+    role: "tabpanel",
+    "aria-labelledby": "cv-tab-project",
+  });
+  if (git) box.append(git.pane(gitCtx(a)));
+  else {
+    box.append(h("p", { class: "cg-note", role: "status", text: t("git.loading") }));
+    loadGit().then(() => view.aid === a.aid && view.tab === "project" && render());
+  }
+  return box;
+}
 
 function deviceBar() {
   view.device ||= "fit"; // the page at the panel's width; a device button shows it at that device's width

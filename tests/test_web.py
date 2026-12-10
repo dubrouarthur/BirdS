@@ -993,7 +993,12 @@ def test_static_payload_budget():
     # and « Contexte résumé » under the last answer of a long conversation (context-note.js, context-note-data.js,
     # personal.css, turns.js: +7 kB raw, 10/12/2026): measured 4515990, ceiling 4517000
     # merged with the compaction badge (10/12/2026, +7 kB): ceiling 4526000
-    assert total < 4526000, f"static payload is {total} bytes"
+    # code projects with git (10/12/2026, docs/CODE_PROJECTS.md: canvas-git.js 38.9 kB and canvas-git.css 11.8 kB
+    # fetched at the first « Projet » tab, canvas-git-data.js 19.1 kB (strings FR/EN) with the canvas, github-done.js
+    # 1.7 kB only on GitHub's way back, the « Projet » tab and the sync in canvas.js +4.6 kB; +76 kB in all), and
+    # GitHub's MCP answers as cards in the chat's steps (mcp-step.js, studio-chip.css and strings FR/EN, +3 kB):
+    # measured 4601452, ceiling 4603000
+    assert total < 4603000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
