@@ -597,7 +597,7 @@
   flex: none;
   margin-block-start: 3px;
 }
-.cg-pub .cx-dialog-title {
+.cg-pub-title {
   display: flex;
   align-items: center;
   gap: 8px;

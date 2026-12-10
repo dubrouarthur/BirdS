@@ -669,7 +669,7 @@ export async function openPublish(ctx) {
   const dialog = dialogShell("cg-dialog cg-pub", t("git.pub.title"));
   const content = h("div", { class: "cg-pub-body" });
   dialog.append(
-    h("header", { class: "cx-dialog-head" }, h("h2", { class: "cx-dialog-title" }, icon("upload"), h("span", { text: t("git.pub.title") })), button("btn-quiet btn-icon btn-small cx-dialog-x", "cross", t("git.imp.cancel"), () => dialog.close())),
+    h("header", { class: "cx-dialog-head" }, h("h2", { class: "cx-dialog-title cg-pub-title" }, icon("upload"), h("span", { text: t("git.pub.title") })), button("btn-quiet btn-icon btn-small cx-dialog-x", "cross", t("git.imp.cancel"), () => dialog.close())),
     content,
   );
   show(dialog, null);
