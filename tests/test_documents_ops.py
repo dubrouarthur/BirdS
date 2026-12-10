@@ -267,11 +267,56 @@ def test_the_place_word_nearest_the_end_names_the_section():
     assert inserts.title_place("insère l'image dans le document", doc) is None
 
 
+def _three_columns():
+    doc = B.base()
+    doc["blocks"][3]["parts"] = [{"t": "table", "rows": [["Poste", "Montant prévu", "Statut"],
+                                                         ["Budget total", "100 000 euros", "À préciser"],
+                                                         ["Toiture", "10 000", "Voté"]]}]  # fmt: skip
+    return doc
+
+
+def test_a_value_by_row_label_goes_to_the_column_of_figures_never_the_last_one():
+    doc = _three_columns()
+    op = docops.cell_by_label(doc, "b4", "Budget total = 120 000 euros")
+    assert op == {"op": "cell", "id": "b4", "row": 1, "col": 1, "value": "120 000 euros"}
+    asked = docops.cell_by_label(doc, "b4", "Toiture = voté en janvier")
+    assert isinstance(asked, str) and "| <column>" in asked and "Statut" in asked
+    assert docops.cell_by_label(doc, "b4", "Toiture | Statut = Reporté")["col"] == 2
+
+
+def test_a_value_copied_into_another_column_is_put_back():
+    base = _three_columns()
+    new = dsl.clone(base)
+    new["blocks"][3]["parts"][0]["rows"][1] = ["Budget total", "120 000 euros", "120 000 euros"]
+    g = docops.guard(base, new, "ajoute que le budget évoluera de 100 000 à 120 000 euros")
+    assert g.doc["blocks"][3]["parts"][0]["rows"][1] == ["Budget total", "120 000 euros", "À préciser"]
+    assert g.repaired and not g.rolled
+
+
+def test_a_placeholder_label_on_every_bullet_is_taken_away():
+    base = B.base()
+    new = dsl.clone(base)
+    new["blocks"][1]["parts"] = [{"t": "list", "ordered": False,
+                                  "items": ["point : suivre les dépenses", "point : comparer au budget"]}]  # fmt: skip
+    g = docops.guard(base, new, "raccourcis les objectifs")
+    assert g.doc["blocks"][1]["parts"][0]["items"] == ["suivre les dépenses", "comparer au budget"]
+
+
 def test_an_appended_fact_is_named_completed_not_rewritten():
     base = B.base()
     new = patch.apply_all(base, [{"op": "append", "id": "b4", "part": {"t": "text", "text": "Il évoluera."}}])[0]
     assert turn.describe_change(base, new, "fr")[1] == "Section 4 « Budget » complétée"
     assert turn.describe_change(base, new, "en")[1] == "Section 4 “Budget” completed"
+
+
+def test_the_harness_sentence_of_an_edit_is_not_checked_as_the_models_figures(monkeypatch):
+    words = "ajoute que le budget évoluera de 100 000 à 120 000 euros en 2027"
+    good = ("ok.</think>@replace b2\n# Objectifs\n- Réduire de 40 % la consommation de chauffage d'ici 2028\n"
+            "- Améliorer le confort d'été des salles de classe\n"
+            "- Tenir le budget, qui évoluera de 100 000 à 120 000 euros en 2027\n")  # fmt: skip
+    _, final, events = _turn(monkeypatch, Probe([good], edit=[OK]), words)
+    answer = next(e for e in events if e["type"] == "answer")
+    assert final and "3 points" in answer["content"] and "figures" not in answer
 
 
 def test_a_direct_version_carries_the_servers_change_list(monkeypatch):

@@ -37,6 +37,31 @@ MAX_BODY = 4_400_000  # Vercel's request limit is 4.5 MB
 # ------------------------------------------------------------------ the chat turn
 
 
+MAX_QUOTE = 600
+
+
+def quote_in(doc: dict, target: str | None, raw) -> str:
+    """The words selected in the editor (« Demander à Bird » on a selection), kept only when the target block holds
+    them (its text with the Markdown marks taken away, spaces folded): a quote is never a way into the prompt for
+    text the document does not have."""
+    if not target or not isinstance(raw, str):
+        return ""
+    q = " ".join(raw.split())[:MAX_QUOTE]
+    if len(q) < 2:
+        return ""
+    from birds.canvas import marks
+
+    b = next((x for x in doc.get("blocks") or [] if x.get("id") == target), None)
+    if b is None:
+        return ""
+    plain = []
+    for p in b.get("parts") or []:
+        for s in [p.get("text")] + list(p.get("items") or []) + [c for r in p.get("rows") or [] for c in r]:
+            if isinstance(s, str):
+                plain.append("".join(r["text"] for r in marks.mark_runs(s)))
+    return q if q in " ".join(" ".join(plain).split()) else ""
+
+
 def canvas_in(raw) -> dict | None:
     """The artifact the browser sent with the message, validated (None when absent or invalid: the turn then runs
     as an ordinary one, it never fails for it). The browser sends the document only while the panel is shown, or
@@ -82,6 +107,7 @@ def canvas_in(raw) -> dict | None:
         if isinstance(v, dict) and isinstance(v.get("n"), int) and 0 < v["n"] < 10_000:
             versions.append((v["n"], str(v.get("label") or "")[:80] if isinstance(v.get("label"), str) else ""))
     return {"doc": doc, "aid": aid or turn.new_aid(), "version": ver, "target": target if shown else None,
+            "quote": quote_in(doc, target, raw.get("quote")) if shown else "",
             "open": shown, "fresh": raw.get("fresh") is True, "charts": charts, "chart_turn": chart_turn,
             "versions": versions,
             "variants": shown and bool(target) and raw.get("variants") == 2}  # fmt: skip
@@ -1260,6 +1286,7 @@ def run_direct(p: turn.Plan, ctx, agent, lang: str, mode: str):
     run.report = meter.report([], wall_seconds=time.monotonic() - t0, tool_calls=0, bytes_fetched=0,
                               measured_wh=None, **meter.energy_options(agent.cfg))  # fmt: skip
     run.canvas = {"aid": p.aid, "version": p.version + 1, "doc": doc}
+    run.harness_answer = True  # composed by the harness (« J'ai inséré le graphique… »): nothing to check
     if p.chips:  # a design edit's next steps (intent.Edit.chips): before the document's own, and shown first
         run.canvas["next"] = list(p.chips)
         run.chips = list(p.chips)[:3]
@@ -1641,6 +1668,9 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
                                 cut=run.stop_reason == "length" and settled is None,
                                 verb="create" if p.mode == "create" else "patch",
                                 version=version, changes=changes, change=change)  # fmt: skip
+    # the harness wrote this sentence from the document (« Section 4 … complétée (3 → 4 points) »): no claim of the
+    # model's to check against sources (the « Vérifications faites » card counted « 4 points » unverified)
+    run.harness_answer = p.mode != "create"
     if p.redo:
         run.answer = redo_line(doc, lang, version) + "\n\n" + run.answer
     if p.mode == "create" and (run.grounding or {}).get("status") in ("none", "unavailable"):
@@ -1729,6 +1759,7 @@ def guarded(p: turn.Plan, doc: dict, words: str, repairs: list[str]) -> tuple[di
     g = docops.guard(p.base, doc, words, p.target)
     for bid in g.rolled:
         repairs.append(f"guard: {bid} rolled back")
+    repairs.extend(f"guard repaired: {x[:160]}" for x in g.repaired)
     if g.issues:
         repairs.append("guard: " + docops.summary(g.diff))
     return g.doc, [*g.issues, "after the rollback: " + docops.summary(g.diff)] if g.issues else []

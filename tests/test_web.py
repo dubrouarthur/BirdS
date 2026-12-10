@@ -721,7 +721,12 @@ def test_static_payload_budget():
     assert sum(p.stat().st_size for p in brand_type.iterdir()) < 160_000
     # the self-hosted KaTeX (vendor/katex: script, stylesheet, woff2 fonts, licence) loads only when an answer holds a
     # formula, then stays cached: its own budget, outside the page's
-    assert sum(p.stat().st_size for p in vendor.rglob("*") if p.is_file()) < 600_000
+    pm = vendor / "prosemirror"
+    assert sum(p.stat().st_size for p in vendor.rglob("*") if p.is_file() and pm not in p.parents) < 600_000
+    # the document's rich editor (10/12/2026, docs/measures/documents-2026-12-10.md): ProseMirror, pinned and
+    # vendored as one minified ES module (MIT, its LICENSE beside it), fetched only when « Modifier la section » is
+    # first used, never with the chat or the canvas: measured 265580 bytes (81 kB gzip), ceiling 270000
+    assert sum(p.stat().st_size for p in pm.rglob("*") if p.is_file()) < 270_000
     # Carlito (regular + bold, unmodified woff2) is fetched only when a file preview is drawn, then cached: its own
     # budget, outside the page's; with the brand fonts a design edit may name (Inter, Poppins, Source Serif 4: latin
     # woff2 regular + bold and their OFL licences, +120 kB, loaded only when a document names them, 03/12/2026):
@@ -957,7 +962,11 @@ def test_static_payload_budget():
     # +29.8 kB in all): measured 4380808 after the merge, ceiling 4385000
     # the document version strip (10/12/2026, docs/measures/documents-2026-12-10.md: canvas-docdiff.js 2.9 kB, the
     # strip in canvas.js and canvas.css +5 kB, strings FR/EN +0.9 kB; +8.8 kB): measured 4389648, ceiling 4390000
-    assert total < 4390000, f"static payload is {total} bytes"
+    # the document's rich editor around ProseMirror (10/12/2026: canvas-editor.js 19.7 kB and canvas-pmdoc.js
+    # 14.3 kB, fetched at the first « Modifier la section »; canvas-marks.js 5.3 kB, the document's italic, underline
+    # and links; the editor, narrow tables and section highlight in canvas.css, the wiring in canvas.js, strings FR/EN;
+    # +59.6 kB): measured 4449228, ceiling 4450000
+    assert total < 4450000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

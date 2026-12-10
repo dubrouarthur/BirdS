@@ -1,0 +1,262 @@
+[
+ {
+  "text": "Le **budget** est *révisé* et ++souligné++.",
+  "runs": [
+   {
+    "text": "Le ",
+    "marks": []
+   },
+   {
+    "text": "budget",
+    "marks": [
+     "b"
+    ]
+   },
+   {
+    "text": " est ",
+    "marks": []
+   },
+   {
+    "text": "révisé",
+    "marks": [
+     "i"
+    ]
+   },
+   {
+    "text": " et ",
+    "marks": []
+   },
+   {
+    "text": "souligné",
+    "marks": [
+     "u"
+    ]
+   },
+   {
+    "text": ".",
+    "marks": []
+   }
+  ],
+  "md": "Le **budget** est *révisé* et ++souligné++."
+ },
+ {
+  "text": "Voir [le site](https://example.org) et `code`.",
+  "runs": [
+   {
+    "text": "Voir ",
+    "marks": []
+   },
+   {
+    "text": "le site",
+    "marks": [],
+    "href": "https://example.org"
+   },
+   {
+    "text": " et ",
+    "marks": []
+   },
+   {
+    "text": "code",
+    "marks": [
+     "code"
+    ]
+   },
+   {
+    "text": ".",
+    "marks": []
+   }
+  ],
+  "md": "Voir [le site](https://example.org) et `code`."
+ },
+ {
+  "text": "**gras *et italique* encore** fin",
+  "runs": [
+   {
+    "text": "gras ",
+    "marks": [
+     "b"
+    ]
+   },
+   {
+    "text": "et italique",
+    "marks": [
+     "b",
+     "i"
+    ]
+   },
+   {
+    "text": " encore",
+    "marks": [
+     "b"
+    ]
+   },
+   {
+    "text": " fin",
+    "marks": []
+   }
+  ],
+  "md": "**gras *et italique* encore** fin"
+ },
+ {
+  "text": "***les deux***",
+  "runs": [
+   {
+    "text": "les deux",
+    "marks": [
+     "b",
+     "i"
+    ]
+   }
+  ],
+  "md": "***les deux***"
+ },
+ {
+  "text": "C++ et C++ restent du texte, 2*3*4 aussi.",
+  "runs": [
+   {
+    "text": "C++ et C++ restent du texte, 2*3*4 aussi.",
+    "marks": []
+   }
+  ],
+  "md": "C++ et C++ restent du texte, 2*3*4 aussi."
+ },
+ {
+  "text": "Une note[^src1] ici.",
+  "runs": [
+   {
+    "text": "Une note",
+    "marks": []
+   },
+   {
+    "text": "",
+    "marks": [],
+    "fn": "src1"
+   },
+   {
+    "text": " ici.",
+    "marks": []
+   }
+  ],
+  "md": "Une note[^src1] ici."
+ },
+ {
+  "text": "**[lien gras](https://a.fr)**",
+  "runs": [
+   {
+    "text": "lien gras",
+    "marks": [
+     "b"
+    ],
+    "href": "https://a.fr"
+   }
+  ],
+  "md": "[**lien gras**](https://a.fr)"
+ },
+ {
+  "text": "un ** isolé et * seul",
+  "runs": [
+   {
+    "text": "un ** isolé et * seul",
+    "marks": []
+   }
+  ],
+  "md": "un ** isolé et * seul"
+ },
+ {
+  "text": "snake__case__x",
+  "runs": [
+   {
+    "text": "snake__case__x",
+    "marks": []
+   }
+  ],
+  "md": "snake__case__x"
+ },
+ {
+  "text": "++sous *et ital*++",
+  "runs": [
+   {
+    "text": "sous ",
+    "marks": [
+     "u"
+    ]
+   },
+   {
+    "text": "et ital",
+    "marks": [
+     "u",
+     "i"
+    ]
+   }
+  ],
+  "md": "++sous *et ital*++"
+ },
+ {
+  "text": "__aussi gras__ et _en italique_",
+  "runs": [
+   {
+    "text": "aussi gras",
+    "marks": [
+     "b"
+    ]
+   },
+   {
+    "text": " et ",
+    "marks": []
+   },
+   {
+    "text": "en italique",
+    "marks": [
+     "i"
+    ]
+   }
+  ],
+  "md": "**aussi gras** et *en italique*"
+ },
+ {
+  "text": "[mail](mailto:contact@example.org) puis [pas un lien](javascript:alert(1))",
+  "runs": [
+   {
+    "text": "mail",
+    "marks": [],
+    "href": "mailto:contact@example.org"
+   },
+   {
+    "text": " puis [pas un lien](javascript:alert(1))",
+    "marks": []
+   }
+  ],
+  "md": "[mail](mailto:contact@example.org) puis [pas un lien](javascript:alert(1))"
+ },
+ {
+  "text": "Hausse de 52 % [1] selon l'Insee",
+  "runs": [
+   {
+    "text": "Hausse de 52 % [1] selon l'Insee",
+    "marks": []
+   }
+  ],
+  "md": "Hausse de 52 % [1] selon l'Insee"
+ },
+ {
+  "text": "`**pas gras**` dans du code",
+  "runs": [
+   {
+    "text": "**pas gras**",
+    "marks": [
+     "code"
+    ]
+   },
+   {
+    "text": " dans du code",
+    "marks": []
+   }
+  ],
+  "md": "`**pas gras**` dans du code"
+ },
+ {
+  "text": "",
+  "runs": [],
+  "md": ""
+ }
+]

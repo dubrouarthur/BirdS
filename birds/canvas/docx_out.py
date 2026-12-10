@@ -20,6 +20,7 @@ from birds.harness.office import C
 from birds.harness.office_media import Media, chart_png, chart_spec_ok
 
 from . import dsl, templates, tokens
+from . import marks as md_marks
 
 _TEXT_CM = 16.2
 LABELS = {
@@ -70,7 +71,8 @@ def outline(doc: dict) -> list[dict]:
                 m = media.get(p["media"]) or {}
                 out.append({"k": "figure", "n": fig, "media": p["media"], "caption": p.get("caption") or (
                     m.get("alt") if m.get("kind") == "web" else "") or "", "credit": m.get("credit") or "",
-                    "licence": m.get("licence") or "", "source": m.get("source") or ""})  # fmt: skip
+                    "licence": m.get("licence") or "", "source": m.get("source") or "",
+                    "width": p.get("width") or 0})  # fmt: skip
             elif t == "chart":
                 fig += 1
                 cap = p.get("title") or b.get("title") or ""
@@ -116,9 +118,44 @@ def _footnote_call(par, n: int) -> None:
     par._p.append(r)
 
 
+def _call(par, key: str, marks: dict[str, int]) -> None:
+    n = marks.get(key)
+    if n is not None and isinstance(marks, _Marks) and n not in marks.called:
+        marks.called.append(n)
+        _footnote_call(par, n)
+    elif n is not None:
+        r = par.add_run(str(n))
+        r.font.superscript = True
+
+
+def _rich_runs(par, text: str, marks: dict[str, int]) -> None:
+    """A text the editor formatted (italic, underline, links): each run with its marks (canvas/marks.py), a link a
+    real Word hyperlink, a footnote call a real footnote."""
+    from docx.shared import Pt
+
+    for r in md_marks.mark_runs(text):
+        if r.get("fn"):
+            _call(par, r["fn"], marks)
+            continue
+        if r.get("href"):
+            od.link(par, r["href"], r["text"])
+            continue
+        run = par.add_run(r["text"])
+        ks = r["marks"]
+        run.bold = True if "b" in ks else None
+        run.italic = True if "i" in ks else None
+        run.underline = True if "u" in ks else None
+        if "code" in ks:
+            run.font.name, run.font.size = "Consolas", Pt(9.5)
+            run._r.get_or_add_rPr().append(o._shd(C.TINT))
+
+
 def _runs(par, text: str, marks: dict[str, int]) -> None:
     """Inline Markdown (bold, code) with the footnote calls: a real footnote the first time, a superscript number
-    after."""
+    after. A text with italic, underline or a link (the editor's marks) is drawn run by run (_rich_runs)."""
+    if md_marks.has_rich_marks(text or ""):
+        _rich_runs(par, text, marks)
+        return
     pos = 0
     for m in dsl.FOOTNOTE_REF.finditer(text or ""):
         if m.start() > pos:
@@ -231,6 +268,15 @@ def _list(d, p: dict, marks: dict[str, int]) -> None:
         last.paragraph_format.space_after = Pt(8)
 
 
+def _merge_cells(table, merge: list) -> None:
+    """The cells merged in the editor (dsl: [[row, col, rowspan, colspan]]), merged in Word: one cell, its text kept."""
+    for r, c, rs, cs in merge:
+        try:
+            table.cell(r, c).merge(table.cell(r + rs - 1, c + cs - 1))
+        except (IndexError, ValueError):
+            continue  # a table cut to the page's rows: that area is left as cells
+
+
 def _figure(d, item: dict, media: dict[str, Media], lang: str) -> bool:
     if "chart" in item:
         p = item["chart"]
@@ -248,6 +294,8 @@ def _figure(d, item: dict, media: dict[str, Media], lang: str) -> bool:
         if m is None:
             return False
         width = _TEXT_CM if m.ratio >= 1.25 else min(_TEXT_CM, 9.5 * m.ratio)
+        if item.get("width"):  # the size chosen in the editor: a share of the text column, never wider
+            width = min(width, _TEXT_CM * item["width"] / 100)
         od._picture(d, m, width)
     credit = " · ".join(x for x in (item.get("credit"), item.get("licence")) if x)
     od._caption(d, item["n"], item.get("caption") or "", credit, item.get("source") or "", lang)
@@ -500,6 +548,7 @@ def _build(path, doc: dict, media: dict[str, Media], pal=None) -> dict:
                 rows = [[_plain_marks(c, marks) for c in r] for r in p.get("rows") or [] if r]
                 if rows:
                     o._table(d, rows)
+                    _merge_cells(d.tables[-1], p.get("merge") or [])
                     stats["tables"] += 1
             elif k == "quote":
                 par = d.add_paragraph(style="Quote")

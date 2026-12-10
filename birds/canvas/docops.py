@@ -180,6 +180,7 @@ class Guarded:
     diff: Diff
     issues: list[str] = field(default_factory=list)  # for the model: what failed, what to write instead
     rolled: list[str] = field(default_factory=list)  # ids put back as they were
+    repaired: list[str] = field(default_factory=list)  # small repairs made in place (no retry needed)
 
 
 def _restore(out: dict, base: dict, bid: str) -> None:
@@ -234,6 +235,10 @@ def guard(base: dict | None, new: dict | None, words: str = "", target: str | No
                           f"write « @append {c.id} » followed by the new text only; to change it, write "
                           f"« @replace {c.id} » followed by the WHOLE section, every sentence kept and the change "
                           f"made.")
+    repaired: list[str] = []
+    for c in d.changes:
+        if c.status in ("changed", "added") and c.id not in rolled:
+            repaired += _tidy(out, base, c.id)
     # « ajoute que le budget évoluera… » adds ONE fact to the section it belongs to; new sections for it are taken
     # back when such a section exists and no section was asked (live 10/12/2026: « Échéances » and « Moyens » added
     # next to « Budget et calendrier »)
@@ -248,9 +253,58 @@ def guard(base: dict | None, new: dict | None, words: str = "", target: str | No
             issues.append(f"The request adds one fact, and it belongs in section {home} « {title[:60]} »; the new "
                           f"section(s) {names} were taken back. Write « @append {home} » followed by the sentence "
                           f"only; never create a section for a fact.")
-    if rolled:
+    if rolled or repaired:
         d = diff(base, out)
-    return Guarded(out, d, issues, rolled)
+    return Guarded(out, d, issues, rolled, repaired)
+
+
+_PLACEHOLDER_LABEL = re.compile(r"^\s*(?:point|élément|element|item|puce|bullet|ligne|line|entrée|entry)\s*\d*\s*[:：-]\s*",
+                                re.I)  # fmt: skip
+
+
+def _tidy(out: dict, base: dict, bid: str) -> list[str]:
+    """Repairs of a section the edit wrote, in place: a placeholder label on every bullet (« point : suivre les
+    dépenses… », live 10/12/2026) taken away; a table cell rewritten to the value of another column of its row
+    (« Statut » = « 120 000 euros » like « Montant prévu ») given back its value. Returns the notes for the model."""
+    notes = []
+    blk = next((b for b in out["blocks"] if b.get("id") == bid), None)
+    old = next((b for b in base["blocks"] if b.get("id") == bid), None)
+    if blk is None:
+        return notes
+    old_items = {str(x) for p in (old or {}).get("parts") or [] if p.get("t") == "list" for x in p.get("items") or []}
+    for p in blk.get("parts") or []:
+        items = p.get("items") if p.get("t") == "list" else None
+        if items and len(items) >= 2 and all(_PLACEHOLDER_LABEL.match(str(x)) for x in items) and \
+                not any(x in old_items for x in items):  # fmt: skip
+            p["items"] = [_PLACEHOLDER_LABEL.sub("", str(x), count=1) for x in items]
+            notes.append(f"Section {bid}: the bullets began with a placeholder label (« {str(items[0])[:20]}… »): it "
+                         f"was taken away. Write each bullet as its text only.")
+    old_tables = [p for p in (old or {}).get("parts") or [] if p.get("t") == "table"]
+    new_tables = [p for p in blk.get("parts") or [] if p.get("t") == "table"]
+    for ot, nt in zip(old_tables, new_tables, strict=False):  # a table added or removed: the pairs before it
+        by_label = {str(r[0]): r for r in (ot.get("rows") or [])[1:] if r}
+        for r in (nt.get("rows") or [])[1:]:
+            was = by_label.get(str(r[0])) if r else None
+            if not was or len(was) != len(r):
+                continue
+            for j in range(1, len(r)):
+                v = str(r[j]).strip()
+                if not v or v == str(was[j]).strip():
+                    continue
+                twin = [k for k in range(1, len(r)) if k != j and str(r[k]).strip() == v]
+                # the copy is the cell outside the column of figures (the value's own column is kept)
+                own = _value_column([(nt.get("rows") or [[]])[0], *[x for x in (ot.get("rows") or [])[1:]]], 0, v)
+                if own is None or own == j or own not in twin:
+                    continue
+                if twin and all(str(was[k]).strip() != str(was[j]).strip() for k in twin):
+                    head = (nt.get("rows") or [[]])[0]
+                    col = str(head[j]) if j < len(head) else str(j)
+                    other = str(head[twin[0]]) if twin[0] < len(head) else str(twin[0])
+                    r[j] = was[j]
+                    notes.append(f"Section {bid}: the cell « {r[0]} » / « {col} » was given the value of « {other} » "
+                                 f"(« {v} »); it was put back. To change one cell, write « @cell {bid} {r[0]} | "
+                                 f"<column> = value ».")
+    return notes
 
 
 _ONE_FACT = re.compile(r"\b(?:ajoute[rz]?|rajoute[rz]?|pr[ée]cise[rz]?|indique[rz]?|mentionne[rz]?|signale[rz]?|"
@@ -508,6 +562,27 @@ def json_ops_in(text: str):
 _CELL_LABEL = re.compile(r"^\s*b\d{1,4}\s+(?P<row>[^=|]+?)\s*(?:\|\s*(?P<col>[^=]+?)\s*)?[:=]\s*(?P<v>.+)$")
 
 
+_AMOUNT_HEAD = re.compile(r"montant|co[uû]t|budget|prix|total|valeur|nombre|quantit|effectif|€|euros?|amount|cost|"
+                          r"price|value|number|count|%", re.I)  # fmt: skip
+_NUMERIC = re.compile(r"^[-+−]?[\d\s  .,]+(?:\s?(?:%|€|k€|M€|\$|euros?|kWh\S*))?$", re.I)
+
+
+def _value_column(rows: list[list], row: int, value: str) -> int | None:
+    """The one column of a wider table a value written by row label belongs to: a figure goes to the one column of
+    figures (its header or its cells say so); anything else is never guessed (live 10/12/2026: « 120 000 euros »
+    written into « Statut », the last column, next to « Montant prévu »)."""
+    if not _NUMERIC.match(str(value).strip()):
+        return None
+    width = len(rows[0])
+
+    def numeric_col(j: int) -> bool:
+        cells = [str(r[j]) for r in rows[1:] if j < len(r) and str(r[j]).strip()]
+        return bool(_AMOUNT_HEAD.search(str(rows[0][j]))) or (bool(cells) and all(_NUMERIC.match(c) for c in cells))
+
+    cols = [j for j in range(1, width) if numeric_col(j)]
+    return cols[0] if len(cols) == 1 else None
+
+
 def cell_by_label(doc: dict, bid: str, rest: str) -> dict | str:
     """« b4 Toiture = 15 000 » → the ``cell`` operation on the row whose first cell is « Toiture » (the column named
     after « | », else the last one); a string saying what failed and what to write when it cannot be found — a row
@@ -529,6 +604,12 @@ def cell_by_label(doc: dict, bid: str, rest: str) -> dict | str:
         return (f"cell: no single row « {m.group('row')} » in the table of {bid}; write its label as shown: "
                 f"{', '.join(labels)[:200]}")
     col = len(rows[0]) - 1
+    if not m.group("col") and len(rows[0]) > 2:
+        col = _value_column(rows, hit[0], m.group("v"))
+        if col is None:
+            return (f"cell: the table of {bid} has {len(rows[0])} columns; name the one to change: « @cell {bid} "
+                    f"{m.group('row').strip()} | <column> = {m.group('v').strip()} », the columns being "
+                    f"{', '.join(map(str, rows[0][1:]))}")  # fmt: skip
     if m.group("col"):
         cw = patch._fold(m.group("col"))
         cols = [j for j, c in enumerate(rows[0]) if cw and cw in patch._fold(str(c))]

@@ -194,6 +194,8 @@ export function docView(a, doc, api) {
     b.parts.forEach((p, k) => {
       const el = part(doc, b, p, k, { api, num, marks, lk });
       if (!el) return;
+      // the rich editor finds a section's parts by it (canvas-editor.js: shown in place, hidden while it edits)
+      for (const x of [el].flat()) if (x instanceof Element) x.setAttribute("data-part", `${b.id}:${k}`);
       if (p.t === "heading" && (p.level || 2) <= 2 && !lk.letter)
         tocRows.push({ level: 2, num: num.subs.get(p) || "", text: String(p.text || "").replace(FOOT, ""), anchor: el.id });
       if (cols) cols.append(el);
@@ -285,6 +287,8 @@ function part(doc, b, p, k, { api, num, marks, lk }) {
     const n = num.figs.get(p);
     const m = api.mediaMeta(doc, p.media);
     const fig = api.picture(doc, b, p, { cls: "cv-figure", eager: true });
+    // a size chosen for it (dsl « width »: a share of the text column), centred as in the .docx
+    if (p.width >= 20 && p.width < 100) fig.style.cssText = `max-inline-size: ${p.width}%; margin-inline: auto`;
     if (n) fig.append(caption(n, p.caption || (m?.kind === "web" ? m?.alt : "") || "", m));
     return fig;
   }

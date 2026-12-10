@@ -179,8 +179,8 @@ DOC_PATCH = {
         "@after <repère>    puis la nouvelle section (# Titre, puis son contenu) : pour ajouter une section\n"
         "@replace <repère>  puis la section COMPLÈTE réécrite, chaque phrase gardée sauf ce qui change : pour "
         "modifier, raccourcir ou développer\n"
-        "@cell <repère> <libellé de la ligne> = <valeur>   pour une cellule d'un tableau (dernière colonne ; "
-        "« <libellé> | <colonne> = <valeur> » pour une autre colonne)\n"
+        "@cell <repère> <libellé de la ligne> | <colonne> = <valeur>   pour une cellule d'un tableau (la colonne "
+        "nommée comme dans l'en-tête ; sans « | <colonne> » sur un tableau de deux colonnes)\n"
         "@figure after <repère> <source>   pour insérer un graphique, un tableau ou une image de la conversation "
         "(source : chart, table ou le nom du fichier)\n"
         "@delete <repère>   seulement si la demande dit de supprimer\n"
@@ -198,8 +198,8 @@ DOC_PATCH = {
         "@after <tag>    then the new section (# Title, then its content): to add a section\n"
         "@replace <tag>  then the COMPLETE rewritten section, every sentence kept except what changes: to change, "
         "shorten or expand\n"
-        "@cell <tag> <row label> = <value>   for one table cell (last column; \"<label> | <column> = <value>\" for "
-        "another column)\n"
+        "@cell <tag> <row label> | <column> = <value>   for one table cell (the column named as in the header; "
+        "without \"| <column>\" in a two-column table)\n"
         "@figure after <tag> <source>   to insert a chart, a table or a picture of the conversation (source: chart, "
         "table or the file name)\n"
         "@delete <tag>   only if the request says to delete\n"
@@ -221,6 +221,12 @@ TARGET = {
     "fr": "[Canevas] Le bloc à modifier :\n{block}\nRéécris uniquement ce bloc, complet, dans le même format.",
     "en": "[Canvas] The block to change:\n{block}\nRewrite only this block, complete, in the same format.",
 }
+QUOTE = {
+    "fr": "Le passage sélectionné par la personne : « {quote} ». Change ce passage comme demandé ; le reste du bloc "
+          "reste mot pour mot.",
+    "en": "The passage the person selected: \"{quote}\". Change this passage as asked; the rest of the block stays "
+          "word for word.",
+}  # fmt: skip
 VARIANTS = {
     "fr": "[Canevas] La section à retravailler :\n{block}\nÉcris deux variantes complètes de cette section, dans le "
           "même format, chacune précédée de sa ligne : « @variante 1 », puis « @variante 2 ». Rien d'autre.",
@@ -1095,6 +1101,9 @@ class Plan:
     # place with ``@figure`` / insert_figure (docops), never one it draws from memory
     charts: list | None = None
     table: dict | None = None
+    # the words selected in the editor with « Demander à Bird » (canvas_web.canvas_of: found in the target block's
+    # text): the change is aimed at them, the rest of the block kept
+    quote: str = ""
 
 
 def design_plan(words: str, doc: dict, kind: str, aid: str, ver: int, target: str | None, lang: str,
@@ -1253,6 +1262,8 @@ def plan(words: str, canvas: dict | None, lang: str, enabled: bool = True, attac
                 # « améliore la section 2 », « développe la partie sur le marché »: the edit is aimed at that block
                 target = patch.named_target(words, doc)
             p = Plan("patch", kind, aid, doc, ver, target, variants=variants)
+            if target and not variants and isinstance(canvas.get("quote"), str):
+                p.quote = canvas["quote"]
             p.offer = offer_of(canvas, words, lang)
             p.charts, p.table = canvas.get("charts"), canvas.get("table")
             if treat:  # « l'image de la diapo 1 en noir et blanc »: no picture filter; never a rewrite of the slide
@@ -1738,7 +1749,8 @@ def turn_message(p: Plan, user_sent: str, lang: str) -> str:
         short = length_hint(b, user_sent, lg)
         if short:  # « raccourcis … »: a shorter block is the task, not « réécris-le complet » (which it copied)
             return user_sent + "\n\n" + short.format(block=dsl.block_dsl(b, ids=True)) + more
-        return user_sent + "\n\n" + TARGET[lg].format(block=dsl.block_dsl(b, ids=True)) + more
+        aim = ("\n" + QUOTE[lg].format(quote=p.quote)) if p.quote else ""
+        return user_sent + "\n\n" + TARGET[lg].format(block=dsl.block_dsl(b, ids=True)) + aim + more
     if doc.get("kind") == "doc":
         from . import docops
 

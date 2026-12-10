@@ -1503,6 +1503,31 @@ def _chart_extras(p: dict) -> dict:
     return out
 
 
+MAX_MERGES = 32
+
+
+def _merges(raw, rows: list[list[str]]) -> list[list[int]]:
+    """The merged areas of a table, kept only when each lies inside the grid and none overlaps another; anything else
+    is dropped (the table is then read cell by cell, nothing lost)."""
+    if not isinstance(raw, list) or not rows:
+        return []
+    height, width = len(rows), max(len(r) for r in rows)
+    taken: set[tuple[int, int]] = set()
+    out = []
+    for m in raw[:MAX_MERGES]:
+        if not (isinstance(m, list) and len(m) == 4 and all(isinstance(x, int) and not isinstance(x, bool) for x in m)):
+            continue
+        r, c, rs, cs = m
+        if r < 0 or c < 0 or rs < 1 or cs < 1 or (rs, cs) == (1, 1) or r + rs > height or c + cs > width:
+            continue
+        area = {(i, j) for i in range(r, r + rs) for j in range(c, c + cs)}
+        if area & taken:
+            continue
+        taken |= area
+        out.append([r, c, rs, cs])
+    return out
+
+
 def _part_ok(p) -> dict:
     if not isinstance(p, dict) or p.get("t") not in PART_TYPES:
         raise Invalid("unknown part")
@@ -1545,6 +1570,9 @@ def _part_ok(p) -> dict:
             out["media"] = p["media"]
         elif p.get("missing") is True:
             out["missing"] = True  # searched, none found: a designed placeholder (« Chercher » / « Importer »)
+        w = p.get("width")
+        if isinstance(w, int) and not isinstance(w, bool) and 20 <= w < 100:
+            out["width"] = w  # its width in % of the text column (the editor's sizes), full width when absent
         if "media" not in out and isinstance(p.get("file"), str):
             from . import files as convfiles
 
@@ -1582,7 +1610,11 @@ def _part_ok(p) -> dict:
         rows = p.get("rows")
         if not isinstance(rows, list) or len(rows) > MAX_ROWS:
             raise Invalid("table rows")
-        return {"t": t, "rows": [[_str(c, 300) for c in r[:8]] for r in rows if isinstance(r, list)]}
+        out = {"t": t, "rows": [[_str(c, 300) for c in r[:8]] for r in rows if isinstance(r, list)]}
+        merge = _merges(p.get("merge"), out["rows"])
+        if merge:
+            out["merge"] = merge  # merged cells (the editor's « Fusionner »): [[row, col, rowspan, colspan], …]
+        return out
     if t == "timeline":
         items = p.get("items")
         if not isinstance(items, list):

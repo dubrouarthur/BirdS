@@ -135,3 +135,54 @@ to the section, under the sticky strip (checked: the section lands 118 px from t
 `doc-edit-diff-*` (the fact added, the strip « v2 Budget et calendrier +12 »), `doc-chart-*` (chart from typed
 figures, « Figure 1 – … · source : vos chiffres »), `doc-image-*` (the user's picture after « Contexte et
 enjeux »), `doc-history-*` (v1 Création, v2 the edit, v3 Graphique inséré, v4 Image insérée).
+
+## Review of the screenshots (10/12, second pass)
+
+- « point : » before every bullet (the model's label): `docops._tidy` takes a placeholder label (point, élément,
+  item, puce, ligne, entrée…) away when every item of a list carries it.
+- « 120 000 euros » written in « Statut » as well as « Montant prévu »: a cell given by its row label goes to the
+  figures column (`_value_column`); in a table of 3 columns or more with no column named, the edit is refused with
+  « @cell bN <ligne> | <colonne> = v » and its columns listed; a value copied into another column of the same row is
+  put back (`_tidy`). The prompt's `@cell` line now names the column.
+- « Vérifications faites 0/1 » on the harness's own sentence after an edit: the figures check skips it
+  (`run.harness_answer`); the user's figures were already evidence.
+- The section flash: a 3 px bar in the accent at the page's edge and an underline of the heading (no fill, nothing
+  over the title); reduced motion: no animation.
+- Tables at 360 px: a table written inside a text, and a table of 3 columns or more, read as one card per row
+  (« column  value » lines, an empty cell left out); a figure never breaks (« 60 000 euros »).
+- « Document prêt · Ouvrir » over the open document: never offered once it is shown; on a phone with the document
+  open the toast sits on the bottom safe area.
+
+Checked: `documents_ops.spec.js` with the real model (desktop light, phone dark: all checks), the replayed fixed
+document (`doc-tables-*`, `doc-table3-*`, 4 combinations), unit tests for each guard rule.
+
+## Step 2 — the rich editor (ProseMirror, vendored)
+
+« Modifier la section » (the pencil in a section's tools) opens the section in place, in its page, with Bird's own
+toolbar: undo / redo, paragraph style (text, sub-heading, minor heading, callout), bold, italic, underline, code,
+link (http(s) and mailto only), bulleted and numbered lists (Tab: a sub-item), insert a table; in a table: add a row
+(the caret in it) or a column, delete a row, a column or the table, merge cells (texts kept apart) and split;
+« Demander à Bird sur la sélection »; « Terminé » (Échap, a click outside). A paste from Word or a web page is
+read by the schema: bullets, bold, italic, underline and links kept, styles and Word's markup dropped (inline styles
+are never applied: the CSP's `style-src 'self'`; they are read as data).
+
+- The schema is the document's own block tree (`canvas-pmdoc.js`): untouched paragraphs, lists, tables and parts
+  come back byte-identical, the very part objects (`tests/js/canvas-pmdoc.test.mjs`); a picture or a chart is one
+  atom, shown as drawn, moved or deleted, never rewritten.
+- Marks are the Markdown the document stores: `canvas-marks.js` and its Python twin `birds/canvas/marks.py`, one
+  fixture for both (`tests/fixtures/canvas_marks.json`). The page draws italic, underline and links; the .docx too
+  (real hyperlinks, `w:i`, `w:u`), merged cells (`gridSpan` / `vMerge`) and a picture's width.
+- Autosave: each pause (1.2 s) is a version, one per section and 30 s of typing; the page is not redrawn under
+  the caret. A version from Bird while a section is open: the typing is saved first, Bird's on top.
+- The selection asked about goes with the next message (`quote`, with the section as `target`); the server keeps it
+  only if the section holds those words (`canvas_web.quote_in`) and the prompt names it.
+- Library: ProseMirror (model, state, view, transform, keymap, history, commands, schema-list, tables, gapcursor,
+  dropcursor), pinned versions listed in `birds/web/static/vendor/prosemirror/LICENSE` with their MIT texts; one
+  minified ES module, 260 kB (81 kB gzip), fetched at the first « Modifier », never with the chat. Its own budget in
+  `test_static_payload_budget` (270000); the rest of the static payload measured 4449228 (ceiling 4450000).
+
+Checked: `tests/e2e/documents_editor.spec.js` (desktop 1280 and phone 360, light and dark, all checks: bold, a row
+added and typed in, two cells merged, Ctrl+Z / Ctrl+Y, a Word paste, the autosave, the selection sent with the
+next message, the page redrawn with only « Budget » changed, the 360 px cards); `canvas_doc_footnote_edit.spec.js`
+and `documents_ops.spec.js` unchanged and passing. Screenshots: `doc-editor-table-*`, `doc-editor-ask-*`,
+`doc-editor-done-*`, `doc-table-cards-phone-*`.
