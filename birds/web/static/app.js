@@ -32,7 +32,6 @@ import {
   A1_RANGE,
   selectionOf,
 } from "./core.js";
-import { contextMeterEl } from "./context-note.js"; // « Conversation longue »: the composer's context meter, from 60 %
 import * as qa from "./quick-actions.js"; // the one catalogue: starters, « / », « + Outils », welcome
 import * as am from "./answer-menu.js"; // « Mes demandes », quotes, branches (docs/UX.md § Menu des réponses)
 import { agentSeed, branchAttachments, branchTitle, branchTurns, firstZone, slashRequests, redoBody, redoOf, touched as touchedRequest, withQuotes, wordCount } from "./answer-menu-data.js";
@@ -2043,8 +2042,16 @@ function syncContextMeter() {
   if (key === cmKey) return;
   const sameConv = cmKey.split("|")[0] === String(state.conv?.id);
   cmKey = key;
-  const el = usage ? contextMeterEl(usage, sameConv) : null;
-  slot.replaceChildren(...(el ? [el] : []));
+  if (!usage) return slot.replaceChildren();
+  // « Conversation longue »: the composer's context meter (context-note.js) comes with its first long conversation,
+  // after the first screen (tests/test_lot3.py: at most 45 modules before the composer)
+  import("./context-note.js")
+    .then(({ contextMeterEl }) => {
+      if (cmKey !== key) return; // the conversation moved on while the module came
+      const el = contextMeterEl(usage, sameConv);
+      slot.replaceChildren(...(el ? [el] : []));
+    })
+    .catch(() => {});
 }
 
 /** Bird local (birds/harness/capacity.py): the levels its model server holds. A bird it cannot hold gives way to
