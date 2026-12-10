@@ -1,10 +1,13 @@
 // Mode Réflexion in the page: the composer's bird slider (an « Auto » switch and five birds, as Claude's) and the « Bird a pris son vol en
 // Faucon » header of an answer, with the reasoning summary and the checks the server ran
 // (birds/harness/reflexion.py). Drawings and facts: reflexion-data.js; strings: reflexion-i18n.js (rf.* keys).
-import { h, icon, state, t } from "./core.js";
+import { activeMode, h, icon, state, t } from "./core.js";
 import { STRINGS } from "./i18n.js";
 import { BIRDS, CHOICES, LEVELS, clampLevel, flightFacts, flightMetaKeys, flightShown, flightTagKeys, isLimited, normalizeChoice, offReason } from "./reflexion-data.js";
 import { REFLEXION_STRINGS } from "./reflexion-i18n.js";
+
+// the models' capabilities come with the selector's data, loaded after the first screen (the pill shows until then)
+let modelData = null;
 
 for (const [lang, strings] of Object.entries(REFLEXION_STRINGS)) Object.assign(STRINGS[lang], strings);
 
@@ -192,6 +195,13 @@ export function mountPicker(slot, onPick) {
 /** The pill shows the bird chosen (its drawing and its name, « Auto » for Bird's own choice). */
 export function updatePicker() {
   if (!picker) return;
+  // a model that cannot reason gets no Mode Réflexion pill (/api/health capabilities; unknown: shown, as before)
+  if (!modelData) {
+    import("./model-picker-data.js").then((m) => { modelData = m; updatePicker(); }, () => {});
+  } else {
+    picker.button.hidden = !modelData.offersThinking(state.prefs.hostedModel || modelData.DEFAULT_MODEL, state.health, activeMode());
+    if (picker.button.hidden) return close(false);
+  }
   const key = normalizeChoice(state.reflexion);
   const name = nameOf(key);
   picker.button.dataset.level = key;

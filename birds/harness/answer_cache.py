@@ -221,6 +221,7 @@ class Memo:
         turn = _TURN.get()
         if (
             turn is None or turn.closed or self.mode == "off" or kw
+            or (getattr(prompt, "chat", None) or {}).get("images")  # pixels are not in the key: never replayed
         ):  # internal routes (_body, _url) and turns outside the memo
             return self.inner.generate(prompt, max_tokens, stop, **call)
         payload = {"prompt": prompt, "max_tokens": max_tokens, "stop": list(stop or []),

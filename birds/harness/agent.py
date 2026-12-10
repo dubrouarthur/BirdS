@@ -41,7 +41,7 @@ from birds.harness import reflexion as reflex
 from birds.harness.config import Config, Context, python_on
 from birds.harness.lang import guess as lang_guess
 from birds.harness.llm import STOP, EndpointError, accepts
-from birds.harness.models import label_of, sampling_of
+from birds.harness.models import close_reasoning, label_of, sampling_of
 from birds.harness.tools import TOOLS, make_search
 from birds.harness.tools import places as places_tool
 from birds.parse import dangling_call, parse_output
@@ -154,6 +154,39 @@ def unmade_claims(content: str, made: list[str], lang: str = "fr") -> str:
         claimed = [f.group(0) for f in _NAMED_FILE.finditer(sent) if f.group(0).lower() not in names]
         if claimed and _OWN_CLAIM.search(sent) and not sent.rstrip().endswith("?"):
             sent = NO_EDIT["en" if lang == "en" else "fr"].format(name=claimed[0])
+        out.append(sent + (sep.group(0) if sep else ""))
+        pos = sep.end() if sep else end
+    return "".join(out)
+
+
+# « Voici la version en noir et blanc : photo-converti-nb.jpg. » while no tool ran (live 09/12/2026, after two real
+# conversions of the same picture): a file handed over by name that nobody made. Checked against the files of the
+# conversation; only a sentence that presents the file as delivered, never advice (« enregistrez-le sous x.jpg »).
+_DELIVERED_FILE = re.compile(r"\b[\w-]{1,80}\.(?:jpe?g|png|webp|gif|pdf|zip|xlsx|docx|pptx|csv)\b", re.I)
+_HANDS_OVER = re.compile(
+    r"\b(?:voici|voil[àa]|here\s+is|here['’]s|here\s+are)\b|\b(?:est|sont|is|are)\s+(?:pr[êe]te?s?|ready|disponibles?|"
+    r"available)\b|\b(?:j['’]ai|i['’]ve|i\s+have)\s+(?:\w+\s+){0,2}?(?:cr[ée]{2}|g[ée]n[ée]r[ée]|converti|produit|"
+    r"created|generated|converted|made)\b", re.I)  # fmt: skip
+NO_SUCH_FILE = {
+    "fr": "Je n'ai pas créé {name} : aucun fichier n'a été produit dans ce tour.",
+    "en": "I did not make {name}: no file was produced in this turn.",
+}
+
+
+def phantom_files(content: str, known, lang: str = "fr") -> str:
+    """The answer with each sentence that hands over a named file nobody has (not among ``known``: the files of the
+    conversation, those made in this turn, the names the user wrote) replaced by a plain statement."""
+    text = content or ""
+    if not _DELIVERED_FILE.search(text):
+        return text
+    have = {str(n).replace("\\", "/").rsplit("/", 1)[-1].lower() for n in known or []}
+    out, pos = [], 0
+    for sep in [*_SENTENCE.finditer(text), None]:
+        end = sep.start() if sep else len(text)
+        sent = text[pos:end]
+        ghost = [f.group(0) for f in _DELIVERED_FILE.finditer(sent) if f.group(0).lower() not in have]
+        if ghost and _HANDS_OVER.search(sent) and not sent.rstrip().endswith("?"):
+            sent = NO_SUCH_FILE["en" if lang == "en" else "fr"].format(name=ghost[0])
         out.append(sent + (sep.group(0) if sep else ""))
         pos = sep.end() if sep else end
     return "".join(out)
@@ -639,7 +672,10 @@ _END = r"(?=\s*(?:[,;\n)/!?—–]|\.(?!\d)|\s-\s|\bet\b|\band\b|\bvs\b|$)|\s+(?
 # « CA 2022 : 1,2 M€, 2023 : 1,5 M€ »: the first label is the year, like the others
 _YEAR_END = re.compile(r"^.*?\s((?:19|20)\d\d)$")
 _PAIR = re.compile(
-    r"(?P<label>(?:19|20)\d\d|[^\W\d_][\w'’ .-]{0,30}?)\s*(?:[:=]|\s)\s*(?P<num>" + _NUM + r")\s*" + _UNIT + _END,
+    # a label starts on a word (live 09/12/2026: « compare en graphique la population de Paris 2,1 millions » gave the
+    # row « raphique la population de Paris », cut inside a word by the 30-character window)
+    r"(?<![^\W_])(?P<label>(?:19|20)\d\d|[^\W\d_][\w'’ .-]{0,30}?)\s*(?:[:=]|\s)\s*(?P<num>" + _NUM + r")\s*"
+    + _UNIT + _END,
     re.I,
 )
 # number first: « 45 % CDI, 30 % CDD, 25 % intérim », « 120 en janvier, 135 en février »
@@ -675,15 +711,51 @@ _LINK_END = re.compile(
 )
 
 
+_MAG_FACTOR = {"": 1, "M": 1_000_000, "Md": 1_000_000_000, "bn": 1_000_000_000}
+
+
+def _mag_word(m: re.Match) -> bool:
+    """The value's scale is written as a word (« 2,1 millions », « 3 milliards », « 1,2 Md »): never a bare « m »,
+    which is also a metre."""
+    return not m.group("unit") and (m.group("mag") or "").lower() not in ("", "m")
+# the words that lead into the first label: « la population de Paris 2,1 millions, Lyon 520 000 » → Paris
+_LEAD_IN = re.compile(r"^.*\s(?:de|du|des|à|a|pour|of|for|in)\s+(?=\S)|^.*\sd['’]\s*(?=\S)", re.I)
+
+
+def _same_scale(rows: list[list[str]], units: list[str]) -> tuple[list[list[str]], str] | None:
+    """Rows whose values are written on different scales (« Paris 2,1 millions, Lyon 520 000 ») as plain numbers,
+    unit ''; None when the units are not all magnitudes (the caller keeps what was written)."""
+    from decimal import Decimal, InvalidOperation
+
+    if len(set(units)) < 2 or any(u not in _MAG_FACTOR for u in units):
+        return None
+    out = []
+    for (label, num), unit in zip(rows, units, strict=True):
+        try:
+            v = Decimal(num.replace(",", ".")) * _MAG_FACTOR[unit]
+        except InvalidOperation:
+            return None
+        out.append([label, format(v.normalize(), "f")])
+    return out, ""
+
+
 def _rows_of(pairs: list[tuple[str, str, str]]) -> tuple[list[str], list[list[str]], str] | None:
-    rows, units = [], set()
-    for label, num, unit in pairs:
+    rows, units, each = [], set(), []
+    for label, num, unit, *worded in pairs:
         label = label.strip(" .-*").strip()
         if label and len(label) <= 40 and not (" " in label and _LINK_END.search(label)):  # « Est » is a label
             rows.append([label, num.replace(" ", "").replace("\u202f", "").replace("\xa0", "")])
             units.add(unit or "")
+            each.append((unit or "") if not unit or (worded and worded[0]) else "?")  # only a magnitude WORD rescales
     if len(rows) < 3 or len({r[0].lower() for r in rows}) < len(rows):
         return None
+    if len(rows[0][0].split()) >= 3 and all(len(r[0].split()) <= 2 for r in rows[1:]):
+        short = _LEAD_IN.sub("", rows[0][0]).strip()
+        if short and short.lower() not in {r[0].lower() for r in rows[1:]}:
+            rows[0][0] = short
+    scaled = _same_scale(rows, each)
+    if scaled is not None:
+        rows, units = scaled[0], {scaled[1]}
     if sum(bool(re.fullmatch(r"(?:19|20)\d\d", r[0])) for r in rows) >= len(rows) - 1:
         rows = [[_YEAR_END.sub(r"\1", r[0]), *r[1:]] for r in rows]
     return ["Libellé", "Valeur"], rows, next(iter(units)) if len(units) == 1 else ""
@@ -708,7 +780,7 @@ def figures_in(text: str) -> tuple[list[str], list[list[str]], str] | None:
                 if got:
                     return [head[0] or "Libellé", head[j] or "Valeur"], got[1], got[2]
     for rx in (_LIST_ROW, _PAIR, _PAIR_REV):
-        got = _rows_of([(m.group("label"), m.group("num"), _unit_of(m)) for m in rx.finditer(text)])
+        got = _rows_of([(m.group("label"), m.group("num"), _unit_of(m), _mag_word(m)) for m in rx.finditer(text)])
         if got:
             return got
     return None
@@ -1507,6 +1579,11 @@ class Agent:
         except OSError:
             return False
 
+    def _runner_ready(self) -> bool:
+        from birds.harness import runner as _runner
+
+        return bool(_runner.configured(self.cfg)) and getattr(self.cfg, "widgets", True)
+
     def _job_files(self, ctx: Context) -> list[str]:
         """The files of the conversation a vetted job may work on, or [] (no remote computer, tool not allowed)."""
         from birds.harness import runner as _runner
@@ -2101,7 +2178,7 @@ class Agent:
         think = (parsed["reasoning"] or "").strip()
         while n < self.CONTINUE_MAX and out.get("finish_reason") == "length" and deadline - time.monotonic() > 20:
             try:
-                nxt, stream = self._generate(head + (think + "\n" if think else "") + "</think>\n\n" + text, True,
+                nxt, stream = self._generate(head + close_reasoning(self.tok, think) + text, True,
                                              deadline, lead=True, cont=True)  # fmt: skip
             except EndpointError:
                 break
@@ -2126,7 +2203,7 @@ class Agent:
         n = 0
         while n < self.CONTINUE_MAX and out.get("finish_reason") == "length" and deadline - time.monotonic() > 20:
             try:
-                nxt, _ = self._generate(head + (think + "\n" if think else "") + "</think>\n\n" + body, True, deadline,
+                nxt, _ = self._generate(head + close_reasoning(self.tok, think) + body, True, deadline,
                                         lead=True, cont=True, quiet=True)  # fmt: skip
             except EndpointError:
                 break
@@ -2303,7 +2380,8 @@ class Agent:
             self._brand = (run.lang, ctx.request, label_of(self.llm))  # the brand guard of what this run streams
             # the structured chart the app sends back with a message (followup.previous_chart) is data for the
             # harness, never shown to the model as is
-            messages = [{k: v for k, v in m.items() if k != "chart"} if "chart" in m else m for m in history or []]
+            messages = [{k: v for k, v in m.items() if k not in ("chart", "drawing")}
+                        if "chart" in m or "drawing" in m else m for m in history or []]  # fmt: skip
             if not messages or messages[0]["role"] != "system":
                 messages.insert(0, {"role": "system", "content": system or DEFAULT_SYSTEM[run.lang]})
             messages.append({"role": "user", "content": guard.defang(user)})
@@ -2337,6 +2415,15 @@ class Agent:
                 tiers = getattr(self, "_job_tiers", None) or [self._job_names]
                 if (fj := intents.file_job_hint(req, run.lang, tiers)) is not None:
                     found = [fj, *(i for i in found if i.tool != "file_job")]
+            elif (
+                not self._job_names and not attached and "file_job" in self.cfg.allowed_tools
+                and getattr(cfg, "canvas_sink", None) is None
+                and not any(isinstance(m.get(k), dict) for m in (history or [])[-1:] for k in ("chart", "drawing"))
+                and intents.file_job_without_file(req, run.lang)
+                and self._runner_ready()
+            ):  # fmt: skip
+                # « convertis en png » with no file anywhere: the model asks for the file instead of refusing
+                messages[-1]["content"] += intents.FILE_JOB_NO_FILE["en" if run.lang == "en" else "fr"]
             # --- end open data
             # « et à Lyon ? », « et en livres ? »: a short follow-up re-asks the previous turn's rich result, read from
             # the memo the server wrote after it (never from the model's text, see followup.py)
@@ -2543,6 +2630,10 @@ class Agent:
                                                  if m.get("role") == "user"], run.lang)  # fmt: skip
                 if merged:
                     sums = self._calc(merged, run.lang, ctx, tz)
+                elif stats := calc.chart_facts(req, followup.previous_chart(history), run.lang):
+                    # « c'est quoi la moyenne ? » under a chart: its rows' total, mean, lowest and highest, exact
+                    routed |= {"web_search", "read_page"}
+                    messages[-1]["content"] += stats
             if cards_on:
                 from birds.harness import modules as small
 
@@ -2693,7 +2784,7 @@ class Agent:
                 and (
                     getattr(cfg, "redo_web", False)  # the person asked this version checked on the web (redo.py)
                     or (
-                        (plan.decision.needs_web and not plan.decision.get("office"))
+                        (router.owes_search(plan.decision) and not plan.decision.get("office"))
                         if plan.active  # the router decides: its needs_web, never a hint over it (« mes ventes »)
                         # router off: « tous les épisodes » after a sourced answer, a set of rows on the subject
                         # searched (04/12/2026; never the user's own matter nor a rewording, turnchecks.compile_ask)
@@ -2868,6 +2959,8 @@ class Agent:
                             if stream is not None and hooks.on_reset:
                                 self._reset("retry")
                             closed = reflex.close_text(out.get("text") or "", reason, run.lang)
+                            # in the shape of the model's own template (Bird S 4B: unchanged)
+                            closed = close_reasoning(self.tok, closed[: -len("\n</think>\n\n")])
                             head = render_prompt(self.tok, messages, offered, True)
                             out, stream = self._generate(head + closed, True, deadline, lead=True)
                             out = {**out, "text": closed.replace("\n</think>\n\n", "</think>") + (out.get("text") or "")}
@@ -3020,6 +3113,13 @@ class Agent:
                     if run.stop_reason == "answer" and not canvas and file_turn(ctx.request, attached, run.steps):
                         # « intégré dans index.html », nothing written; never a how-to answer about a config file
                         content = unmade_claims(content, ctx.files, run.lang)
+                    if (run.stop_reason == "answer" and not canvas and getattr(self, "_job_names", None) and not ctx.files
+                            and not any(s.tool in ("file_job", "run_python", "run_command") for s in run.steps)):
+                        # a file handed over by name while no tool ran in this turn: checked against the files the
+                        # conversation holds and every name already written in it (phantom_files)
+                        said = " ".join(str(m.get("content") or "") for m in messages if m.get("role") != "system")
+                        content = phantom_files(
+                            content, [*self._job_names, *(f.group(0) for f in _DELIVERED_FILE.finditer(said))], run.lang)
                     if (
                         run.stop_reason == "answer"
                         and not promise_nudged

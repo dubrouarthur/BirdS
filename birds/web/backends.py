@@ -3222,7 +3222,13 @@ _OCR_HEAD = {
 }
 
 
-_MEMO_ECHO = re.compile(r"\s*\[(?:Mémo de ce tour|Memo of this turn) —[^\]]*\]?\s*$")
+# the memo, and the analysis note that follows it after a file analysis (planner.memo_line), imitated at the end of
+# an answer: the whole trailing run goes (live 09/12/2026: « [Mémo de ce tour — …] [Analyse de « ventes.csv » —
+# {"analysis":…}] » reached the screen because only a memo that ended the answer was cut)
+_MEMO_ECHO = re.compile(
+    r"(?:\s*\[(?:Mémo de ce tour|Memo of this turn|Analyse de «[^»\n]*»|Analysis of «[^»\n]*») —"
+    r"(?:[^\]]|\](?!\s*(?:\[|$)))*\]?)+\s*$"
+)
 
 
 # make_chart's and get_statistics' tool results, copied into the answer by the live model (« Voici le graphique :
@@ -3249,13 +3255,36 @@ _TOOL_LABELS = {  # what the user calls a tool, when the model names one in pros
     "get_weather": ("la météo", "the weather forecast"),
     "make_chart": ("le graphique", "the chart"),
     "get_statistics": ("les statistiques publiques", "public statistics"),
+    # live 09/12/2026: « file_job ne gère pas… » became « mes outils ne gère pas… » and « l'outil `merge_pdf` » went
+    # through untouched (a job's name, not a tool's): each frequent name has its own singular label, a job its title
+    "file_job": ("la conversion de fichiers", "file conversion"),
+    "draft_email": ("le brouillon de mail", "the email draft"),
+    "run_python": ("l'exécution de code", "code execution"),
+    "run_command": ("la console", "the console"),
+    "make_sheet": ("le tableur", "the spreadsheet"),
+    "make_document": ("le document", "the document"),
+    "make_slides": ("la présentation", "the slide deck"),
+    "draw_scene": ("le dessin", "the drawing"),
+    "read_file": ("la lecture du fichier", "the file reader"),
+    "convert_currency": ("la conversion de devises", "currency conversion"),
+    "get_quote": ("le cours de bourse", "the stock quote"),
+    "lookup_entity": ("la fiche encyclopédique", "the encyclopedia card"),
+    "find_company": ("l'annuaire des entreprises", "the company directory"),
+    "route_travel": ("le calcul d'itinéraire", "the route planner"),
 }
+_TOOL_DEFAULT = ("mon outil", "my tool")  # singular, like the name it replaces (« mon outil ne gère pas… »)
+
+
+def _job_labels() -> dict[str, tuple[str, str]]:
+    from birds.harness import filejobs
+
+    return {name: (f"« {j.fr} »", f"“{j.en}”") for name, j in filejobs.JOBS.items()}
 
 
 def _tool_names() -> str:
     from birds.harness import tools as _tools
 
-    return "|".join(sorted(map(re.escape, _tools.TOOLS), key=len, reverse=True))
+    return "|".join(sorted(map(re.escape, [*_tools.TOOLS, *_job_labels()]), key=len, reverse=True))
 
 
 _TOOL_RE: dict[str, re.Pattern] = {}
@@ -3280,7 +3309,8 @@ def _tool_res() -> dict[str, re.Pattern]:
 
 
 def _tool_label(m: re.Match, fr: bool) -> str:
-    fr_label, en_label = _TOOL_LABELS.get(m.group(1).lower(), ("mes outils", "my tools"))
+    name = m.group(1).lower()
+    fr_label, en_label = _TOOL_LABELS.get(name) or _job_labels().get(name) or _TOOL_DEFAULT
     return fr_label if fr else en_label
 
 
@@ -3314,7 +3344,11 @@ def strip_tool_echo(text: str, lang: str = "", request: str = "") -> str:
             own = _users_names(text, request)
 
             def label(m: re.Match) -> str:
-                return m.group(0) if m.group(1).lower() in own else _tool_label(m, fr)
+                if m.group(1).lower() in own:
+                    return m.group(0)
+                said = _tool_label(m, fr)
+                head = m.string[: m.start()].rstrip(" \t*_>-")
+                return said[:1].upper() + said[1:] if not head or head[-1] in ".!?\n" else said
 
             def scrub(t: str) -> str:
                 t = res["paren"].sub("", res["line"].sub("", t))
@@ -3747,7 +3781,8 @@ class HarnessBackend:
         )
         return run
 
-    def _read_scanned_pdfs(self, paths, ctx: RunContext, lang: str, first_index: int, question: str, salt):
+    def _read_scanned_pdfs(self, paths, ctx: RunContext, lang: str, first_index: int, question: str, salt,
+                           pages: list | None = None):
         """Pages of attached PDFs that have no text layer (scans, photos) are read by the vision model, at most
         MAX_SCAN_PAGES per request and while time remains; read_file then returns what was read (sidecar file).
         Pages left unread are reported as unknown by read_file, so the model never fills them in."""
@@ -3772,6 +3807,8 @@ class HarnessBackend:
                 except Exception:  # noqa: BLE001 - a page that cannot be rendered stays unknown
                     continue
                 name = _t(lang, f"{p.name}, page {number}", f"{p.name}, page {number}")
+                if pages is not None:  # a model with vision also sees the page itself (birds/harness/vision.py)
+                    pages.append({"name": name, "url": url})
                 texts, used = self._read_images(
                     [{"name": name, "url": url}], ctx, lang, first_index + len(usages), question, salt, verbatim=True
                 )
@@ -4024,6 +4061,7 @@ class HarnessBackend:
                     side = workspace / (sanitize_filename(name) + ".txt")
                     if not side.exists():
                         side.write_text(guard.truncate(text, IMAGE_TEXT_CHARS), encoding="utf-8")
+                scan_pages: list[dict] = []
                 scan_usage = self._read_scanned_pdfs(
                     # a job on the file itself (« convertis ce PDF en JPG », a scan most of the time) reads nothing
                     # of it: its pages are not sent to the vision model first (six pages, about a minute, before the
@@ -4035,8 +4073,16 @@ class HarnessBackend:
                     len(request.images),
                     last["content"],
                     cfg.cache_salt,
+                    scan_pages,
                 )
                 image_usage += scan_usage
+                if (request.images or scan_pages) and getattr(getattr(agent.tok, "model", None), "vision", False):
+                    # a model with vision reads the pictures themselves in its generations, as well as their text
+                    from birds.harness import vision
+
+                    seen, _left = vision.prepare([*request.images, *scan_pages], agent.tok.model.image_limits)
+                    agent.tok = agent.tok.with_images(seen)  # « left » over the limits: their text only
+
                 offset = len(request.images) + len(scan_usage)  # the agent's steps come after these
                 system, kept, user_sent, hist_stats = prepare_turn(
                     request.messages,

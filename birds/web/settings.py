@@ -137,6 +137,10 @@ class Settings:
     # evaluations only (docs/MODELS.md « Mesurer »): the model a request that names none is answered by (a registry
     # key, e.g. bird-35b), so the existing evals run a model with its own profile; unset = the default model
     model_eval: str = ""
+    # the registry key of the model behind BIRD_BASE_URL (birds/harness/models.py): Bird S 4B everywhere, except a
+    # Bird local installed with Bird 35B (BIRD_SERVED_MODEL=bird-35b, set by install.sh): its profile, template,
+    # identity and vision then apply to this deployment's own model
+    served_model: str = "bird-s-4b"
     searxng_url: str | None = None
     searxng_urls: tuple[str, ...] = ()  # BIRD_SEARXNG_URL_2, _3 or BIRD_SEARXNG_URLS: more instances (a hedged pool)
     searxng_key: str | None = field(default=None, repr=False)  # BIRD_SEARXNG_KEY: the gate's key, never logged
@@ -431,6 +435,7 @@ class Settings:
             api_key=api_key,
             model_endpoints=_model_endpoints(e),
             model_eval=(get("BIRD_MODEL_EVAL") or "").strip().lower(),
+            served_model=_served(get("BIRD_SERVED_MODEL")),
             searxng_url=get("BIRD_SEARXNG_URL"),
             searxng_urls=searxng_list(get),
             searxng_key=get("BIRD_SEARXNG_KEY") or None,
@@ -513,6 +518,14 @@ class Settings:
             trusted_proxies=_proxies(get("BIRD_TRUSTED_PROXIES"), bool(get("VERCEL"))),
             local_bird_port=_local_port(get("BIRD_LOCAL_BIRD_PORT")),
         )
+
+
+def _served(value: str | None) -> str:
+    """BIRD_SERVED_MODEL: a registry key; anything else keeps Bird S 4B."""
+    from birds.harness import models
+
+    v = (value or "").strip().lower()
+    return v if models.known(v) else models.DEFAULT
 
 
 def _model_endpoints(env: Mapping[str, str]) -> dict:

@@ -1,0 +1,14 @@
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"role":"assistant","content":null}}],"created":1765400100,"id":"chatcmpl-x7","model":"bird-35b","system_fingerprint":"b7400","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"reasoning_content":"Le total TTC est en bas à droite"}}],"created":1765400100,"id":"chatcmpl-x7","model":"bird-35b","system_fingerprint":"b7400","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"reasoning_content":" : 1 248,60 €."}}],"created":1765400100,"id":"chatcmpl-x7","model":"bird-35b","system_fingerprint":"b7400","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"Le total de la facture"}}],"created":1765400100,"id":"chatcmpl-x7","model":"bird-35b","system_fingerprint":"b7400","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" est de **1 248,60 € TTC**."}}],"created":1765400100,"id":"chatcmpl-x7","model":"bird-35b","system_fingerprint":"b7400","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":"stop","index":0,"delta":{}}],"created":1765400100,"id":"chatcmpl-x7","model":"bird-35b","system_fingerprint":"b7400","object":"chat.completion.chunk","usage":{"completion_tokens":41,"prompt_tokens":1630,"total_tokens":1671},"timings":{"prompt_n":1630,"predicted_n":41}}
+
+data: [DONE]
+

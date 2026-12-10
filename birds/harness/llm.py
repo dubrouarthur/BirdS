@@ -318,6 +318,8 @@ class CompletionsClient:
         self.model, self.temperature, self.extra = model, temperature, extra or {}
         self.stream, self.egress, self.sleep, self.timeout = stream, egress, sleep, timeout
         self._auth = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+        # route of the agent's generations (birds/harness/models.py ``route``): "raw" (default), "chat", "auto"
+        self.route, self.chat_ok = "raw", True
         # trust_env=False with an egress policy: a proxy variable must not reroute a pinned connection
         self.http = httpx.Client(timeout=timeout, transport=transport, follow_redirects=False, trust_env=egress is None)
 
@@ -341,11 +343,13 @@ class CompletionsClient:
         return u.copy_with(host=f"[{ip}]" if ":" in ip else ip), headers, {"sni_hostname": u.host}
 
     def _post(
-        self, body: dict, read_timeout: float, on_piece, url: str | None = None, meta: dict | None = None
+        self, body: dict, read_timeout: float, on_piece, url: str | None = None, meta: dict | None = None,
+        piece=None,
     ) -> tuple[int | None, int | None]:
         import httpx
 
         target, headers, ext = self._target(url)
+        piece = piece or _piece  # the chat route reads reasoning and tool calls too (chatroute.ChatDeltas)
         timeout = httpx.Timeout(read_timeout, connect=min(15.0, read_timeout))
         try:
             with self.http.stream("POST", target, json=body, headers=headers, extensions=ext, timeout=timeout) as r:
@@ -365,7 +369,7 @@ class CompletionsClient:
                         raise EndpointError("waking" if page else "server",
                                             "the endpoint answered a page, not a completion" if page
                                             else "the endpoint answered something that is not a completion", 200)  # fmt: skip
-                    on_piece(_piece(data))
+                    on_piece(piece(data))
                     _meta(data, meta)
                     return _usage(data)
                 tin = tout = None
@@ -387,7 +391,7 @@ class CompletionsClient:
                     _meta(obj, meta)
                     a, b = _usage(obj)
                     tin, tout = (a if a is not None else tin), (b if b is not None else tout)
-                    if on_piece(_piece(obj)) or obj.get("stop") is True:
+                    if on_piece(piece(obj)) or obj.get("stop") is True:
                         break
                 return tin, tout
         except httpx.TimeoutException:
@@ -448,11 +452,40 @@ class CompletionsClient:
         extra=None,
         cancel=None,
         think_limit=None,
+        _convert=None,
         **_,
     ) -> dict:
         """``deadline`` is a ``time.monotonic()`` value: waiting for a waking endpoint and reading stop before it.
         ``cancel`` (a ``threading.Event``) set by the caller closes the stream at the next piece (the server then
         aborts the request: the GPU stops) and ends any wait for a waking endpoint: ``Cancelled`` is raised."""
+        chat = getattr(prompt, "chat", None)
+        if _body is None and chat and self._chat_route(chat):
+            shown = {"n": 0}
+
+            def counted(piece, _f=on_token):
+                shown["n"] += len(piece or "")
+                return _f(piece) if _f else None
+
+            from birds.harness import chatroute
+
+            thinking = bool((chat.get("kwargs") or {}).get("enable_thinking"))
+            try:
+                return self.generate(
+                    "", max_tokens, stop, on_token=counted, on_status=on_status, deadline=deadline,
+                    _body=chatroute.body(self.model, chat, max_tokens, self.temperature, self.stream, self.extra),
+                    _url=self.url[: -len("/completions")] + "/chat/completions", _chars=chatroute.chars(chat),
+                    extra=extra, cancel=cancel, think_limit=think_limit,
+                    _convert=lambda: chatroute.ChatDeltas(thinking),
+                )
+            except EndpointError as e:
+                # a server without a tool parser, a chat template or vision refuses the request before a word: the
+                # raw route answers (the images' transcription is in the text), and this client remembers it
+                if shown["n"] or e.kind not in ("bad_request", "wrong_route", "server"):
+                    raise
+                if e.kind != "server":
+                    self.chat_ok = False
+                self.chat_fallback = e.kind
+        prompt = str(prompt)
         t0 = time.monotonic()
         body = _body or {
             "model": self.model,
@@ -480,6 +513,7 @@ class CompletionsClient:
             mark = {"start": time.monotonic(), "first": None}
             meta: dict = {}
             loop = _LoopGuard(think_limit=think_limit)
+            conv = _convert() if _convert is not None else None
 
             def on_piece(piece, cutter=cutter, mark=mark, loop=loop):
                 if cancel is not None and cancel.is_set():
@@ -497,7 +531,11 @@ class CompletionsClient:
             if left <= 1:
                 raise EndpointError("timeout", "no time left to call the model endpoint")
             try:
-                tin, tout = self._post(body, min(self.timeout, left), on_piece, _url, meta)
+                tin, tout = self._post(body, min(self.timeout, left), on_piece, _url, meta,
+                                       conv.feed if conv is not None else None)
+                if conv is not None and not cutter.done:
+                    conv.finish = conv.finish or meta.get("finish_reason")
+                    on_piece(conv.flush())  # held content, the reasoning closed, the calls in the model's format
                 if cancel is not None and cancel.is_set():
                     raise Cancelled
                 break
@@ -549,6 +587,8 @@ class CompletionsClient:
                 elif cancel.wait(wait):
                     raise Cancelled from None  # stopped while waiting for the endpoint to wake up: no more attempts
         text = cutter.finish()
+        if meta.get("finish_reason") == "tool_calls":
+            meta["finish_reason"] = "stop"  # the chat route's « ended on calls » is a generation that ended by itself
         if tin and tin > 200:  # what this endpoint's tokenizer really does with our prompts (never a fixed guess)
             self.chars_per_token = min(6.0, max(2.0, (_chars if _chars is not None else len(prompt)) / tin))
         if loop.cut is not None:
@@ -569,6 +609,13 @@ class CompletionsClient:
             "finish_reason": meta.get("finish_reason"),
             "cached_tokens": meta.get("cached_tokens"),
         }
+
+    def _chat_route(self, chat: dict) -> bool:
+        """This generation goes the chat route: « chat » always, « auto » when it carries images; never once the
+        server refused it."""
+        if not self.chat_ok:
+            return False
+        return self.route == "chat" or (self.route == "auto" and bool(chat.get("images")))
 
     def probe(self) -> dict:
         """One-token completion, to check that the endpoint is reachable and speaks /v1/completions."""

@@ -566,6 +566,9 @@ def run_file_job(ctx, job: str, params: dict | None = None, lang: str = "fr") ->
     # the group of files the request means: this run's results (a chained step), the files the message brings, what
     # Bird delivered last, the attachments (``job_tiers``)
     names = job_inputs(ctx, job, params)
+    fitted, params = filejobs.adapt(job, names, params)
+    if fitted != job:
+        job, names = fitted, job_inputs(ctx, fitted, params)
     try:
         j, used, _ = filejobs.check(job, names, params)
         code = filejobs.program(job, names, params)

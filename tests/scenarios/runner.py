@@ -186,22 +186,30 @@ def score(sc: Scenario, run, model) -> dict[str, bool]:
 
 
 def run_all(only: str | None = None) -> list[dict]:
+    from birds.harness import guard
+
     rows = []
-    with tempfile.TemporaryDirectory(prefix="bird-scen-") as tmp:
-        for sc in SCENARIOS:
-            if only and not re.search(only, sc.id):
-                continue
-            try:
-                run, model, secs = run_one(sc, Path(tmp))
-                checks = score(sc, run, model)
-                err = ""
-            except Exception as ex:  # noqa: BLE001 - a crash is a failed scenario, reported as such
-                checks, model, secs, err, run = {"crash": False}, None, 0.0, f"{type(ex).__name__}: {ex}", None
-            rows.append({
-                "id": sc.id, "family": sc.family, "checks": checks, "pass": all(checks.values()),
-                "gens": len(run.usage) if run else 0, "seconds": round(secs, 3), "error": err,
-                "stop": getattr(run, "stop_reason", "") if run else "",
-            })  # fmt: skip
+    # run_one pins the DNS (guard.resolve): put back afterwards, or every later test of the same process resolves
+    # through the scenarios' fake (the « flaky » test_pinned_fetch_tries_ipv4_first… of a full pytest run)
+    real_resolve = guard.resolve
+    try:
+        with tempfile.TemporaryDirectory(prefix="bird-scen-") as tmp:
+            for sc in SCENARIOS:
+                if only and not re.search(only, sc.id):
+                    continue
+                try:
+                    run, model, secs = run_one(sc, Path(tmp))
+                    checks = score(sc, run, model)
+                    err = ""
+                except Exception as ex:  # noqa: BLE001 - a crash is a failed scenario, reported as such
+                    checks, model, secs, err, run = {"crash": False}, None, 0.0, f"{type(ex).__name__}: {ex}", None
+                rows.append({
+                    "id": sc.id, "family": sc.family, "checks": checks, "pass": all(checks.values()),
+                    "gens": len(run.usage) if run else 0, "seconds": round(secs, 3), "error": err,
+                    "stop": getattr(run, "stop_reason", "") if run else "",
+                })  # fmt: skip
+    finally:
+        guard.resolve = real_resolve
     return rows
 
 

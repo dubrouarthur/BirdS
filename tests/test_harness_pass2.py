@@ -426,7 +426,9 @@ def test_a_second_loan_correction_keeps_the_first():
     asks = ["Calcule la mensualité d'un prêt de 200 000 € sur 20 ans à 3,5 %", "non, plutôt sur 25 ans"]
     merged = calc.refine_chain("et à 4 % ?", asks)
     assert merged and "25 ans" in merged and "4 %" in merged and "200 000" in merged
-    assert calc.refine_chain("et à 4 % ?", ["Combien font 12 % de 300 € ?"]) is None
+    # a one-line sum takes the new value too since 09/12/2026 (tests/test_e2e_live_fixes.py); a sum on dates never
+    assert calc.refine_chain("et à 4 % ?", ["Combien font 12 % de 300 € ?"]) == "combien font 4 % de 300 ?"
+    assert calc.refine_chain("et à 4 % ?", ["combien de jours entre le 3 mars 2026 et le 15 juin 2026 ?"]) is None
     assert calc.refine_chain("et à 4 % ?", []) is None
 
 

@@ -537,6 +537,11 @@ _WHERE_CUE = re.compile(
 )
 
 
+# « corrige ce texte et trouve-moi un restaurant à Lyon »: the place is asked for, whatever else is to write
+_FIND_VERB = re.compile(r"\b(?:trouve\w*|cherche\w*|recherche\w*|recommande\w*|conseille\w*|indique\w*|find|"
+                        r"look(?:ing)?\s+for|search\s+for|recommend|suggest)\b", re.I)  # fmt: skip
+
+
 def places(text: str, lang: str = "fr") -> Intent | None:
     raw = " ".join(_URL.sub(" ", text or "").split())
     if not raw or _NEVER.search(raw) or _NOT_A_MAP_CARD.search(raw) or _HOWTO.search(raw) or _PERSON_HOME.search(raw):
@@ -582,6 +587,12 @@ def places(text: str, lang: str = "fr") -> Intent | None:
             return Intent("find_places", None, keep_web=False)
         if kind and _ok(near):
             if _not_a_place(near) or re.match(r"chez\b", near, re.I):  # "près de chez Paul": a private home
+                return None
+            if (m.re is _RX_NEAR and _EDIT_ASK.search(raw) and not _WHERE_CUE.search(raw)
+                    and not _FIND_VERB.search(raw)):  # fmt: skip
+                # « fais-moi un CV… 3 ans d'expérience au café de la gare à Nantes » (live 09/12/2026: a place
+                # search started on « cafe », and the CV was refused): a place named in something to write is its
+                # content; with no where-is cue the model chooses
                 return None
             return Intent("find_places", {"query": kind, "near": near}, keep_web=False, mode="near")
     m = _RX_ROUTE.search(t)
@@ -1522,6 +1533,29 @@ def file_job_hint(text: str, lang: str = "fr", tiers=None) -> Intent | None:
             return hit
         offered = offered or hit
     return offered
+
+
+_FJ_NO_FILE = re.compile(r"\b(?:converti\w*|transform\w*|convert\w*)\b[^.?!\n\d]{0,40}?\b(?:en|au\s+format|to|into|as)"
+                         r"\s+(?:un\s+|une\s+|a\s+|an\s+)?\.?(?:jpe?g|png|webp|pdf)\b", re.I)  # fmt: skip
+FILE_JOB_NO_FILE = {
+    "fr": "\n\n(Note de Bird : aucun fichier n'est joint à cette conversation. Bird convertit, fusionne, allège et "
+          "redimensionne les fichiers qu'on lui joint (images, PDF, tableaux, documents). Si la demande porte sur un "
+          "fichier, demande en une phrase de le joindre ; ne dis pas que tu ne peux pas le faire.)",
+    "en": "\n\n(Bird's note: no file is attached to this conversation. Bird converts, merges, shrinks and resizes the "
+          "files attached to it (pictures, PDFs, tables, documents). If the request is about a file, ask in one "
+          "sentence to attach it; do not say you cannot do it.)",
+}
+
+
+def file_job_without_file(text: str, lang: str = "fr") -> bool:
+    """The words ask for a job on a file while the conversation holds none (« convertis en png », « fusionne ces
+    deux PDF »): a hint for a note that has the model ask for the file (live 09/12/2026: « je n'ai accès à aucun
+    outil externe »). Never a how-to, the chat's own text, a content task or something to write."""
+    t = " ".join(unicodedata.normalize("NFC", text or "").replace("’", "'").split())
+    if not t or len(t) > 200 or any(p.search(t) for p in (_FJ_HOWTO, _FJ_CHAT, _FJ_WRITE, _FJ_INDEF, _FJ_CONTENT)):
+        return False
+    hit = file_job(t, lang, None)
+    return bool(hit is not None and hit.args) or bool(_FJ_NO_FILE.search(t))
 
 
 def file_job_only(text: str) -> bool:

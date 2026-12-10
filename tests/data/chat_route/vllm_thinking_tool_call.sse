@@ -1,0 +1,20 @@
+data: {"id":"chatcmpl-1","object":"chat.completion.chunk","created":1765400000,"model":"bird-35b","choices":[{"index":0,"delta":{"role":"assistant","content":""},"logprobs":null,"finish_reason":null}]}
+
+data: {"id":"chatcmpl-1","object":"chat.completion.chunk","created":1765400000,"model":"bird-35b","choices":[{"index":0,"delta":{"reasoning":"La personne veut la météo de Lyon"},"logprobs":null,"finish_reason":null}]}
+
+data: {"id":"chatcmpl-1","object":"chat.completion.chunk","created":1765400000,"model":"bird-35b","choices":[{"index":0,"delta":{"reasoning":" pour demain : j'appelle l'outil."},"logprobs":null,"finish_reason":null}]}
+
+data: {"id":"chatcmpl-1","object":"chat.completion.chunk","created":1765400000,"model":"bird-35b","choices":[{"index":0,"delta":{"content":"\n\n"},"logprobs":null,"finish_reason":null}]}
+
+data: {"id":"chatcmpl-1","object":"chat.completion.chunk","created":1765400000,"model":"bird-35b","choices":[{"index":0,"delta":{"tool_calls":[{"id":"chatcmpl-tool-a1","type":"function","index":0,"function":{"name":"get_weather","arguments":""}}]},"logprobs":null,"finish_reason":null}]}
+
+data: {"id":"chatcmpl-1","object":"chat.completion.chunk","created":1765400000,"model":"bird-35b","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"place\": \"Lyon\", "}}]},"logprobs":null,"finish_reason":null}]}
+
+data: {"id":"chatcmpl-1","object":"chat.completion.chunk","created":1765400000,"model":"bird-35b","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\"days\": 2}"}}]},"logprobs":null,"finish_reason":null}]}
+
+data: {"id":"chatcmpl-1","object":"chat.completion.chunk","created":1765400000,"model":"bird-35b","choices":[{"index":0,"delta":{"content":""},"logprobs":null,"finish_reason":"tool_calls","stop_reason":null}]}
+
+data: {"id":"chatcmpl-1","object":"chat.completion.chunk","created":1765400000,"model":"bird-35b","choices":[],"usage":{"prompt_tokens":2412,"total_tokens":2470,"completion_tokens":58}}
+
+data: [DONE]
+
