@@ -9,6 +9,7 @@
 // with prefers-reduced-motion, no third-party request, no CSP or script error, no horizontal scroll; screenshots at
 // 360 px and 1440 px, light and dark (look at them). ONLY=<config part> narrows.
 const { chromium } = require("playwright");
+const { navTo } = require("./nav-ui"); // the profile menu's entries (UI/UX batch B)
 const path = require("path");
 const fs = require("fs");
 
@@ -205,7 +206,7 @@ async function newConv(page) {
     await pill.click();
     await page.locator('#rf-menu .rf-opt[data-level="faucon"]').click();
     await page.waitForTimeout(200);
-    await page.click("#nav-settings");
+    await navTo(page, "#nav-settings");
     await page.waitForTimeout(400);
     // UX audit 03/12/2026: Settings holds the composer's six levels (a select), never an on/off switch beside them
     if ((await page.inputValue("#set-reflexion")) !== "faucon") problems.push("settings: the default level did not follow Faucon");

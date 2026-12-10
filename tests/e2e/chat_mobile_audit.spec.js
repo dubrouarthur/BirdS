@@ -123,19 +123,27 @@ const CHECKS = {
     for (const [name, opts] of [["w360", W360], ["iphone13", PHONE]])
       for (const scheme of ["light", "dark"]) {
         const { ctx, page } = await open(browser, opts, { scheme });
-        const idle = await box(page, "#dock");
-        if (idle.h > 110) fail(`dock ${name}: ${idle.h}px on the empty chat`);
+        // UI/UX batch B (C10/C11): one stable composer `[+] [Auto] … [send]`, the same empty, in a chat or typed,
+        // and one 12 px line of caution under it (the legal links only on a first visit)
+        const idle = await box(page, "#composer");
+        if (idle.h > 110) fail(`dock ${name}: the box is ${idle.h}px on the empty chat`);
         await send(page, "Bonjour");
         const after = await box(page, "#dock");
-        if (after.h > 72) fail(`dock ${name}: ${after.h}px once a chat started (one row expected)`);
-        if (await page.locator(".dock-note").isVisible()) fail(`dock ${name}: the note still takes room`);
+        const box2 = await box(page, "#composer");
+        if (after.h > 140) fail(`dock ${name}: ${after.h}px once a chat started`);
+        if (Math.abs(box2.h - idle.h) > 1) fail(`dock ${name}: the box changed from ${idle.h}px to ${box2.h}px`);
+        const note = await page.evaluate(() => {
+          const n = document.querySelector(".dock-note");
+          const r = n.getBoundingClientRect();
+          return { shown: r.height > 0, h: r.height, size: getComputedStyle(n).fontSize };
+        });
+        if (note.shown && (note.h > 20 || note.size !== "12px")) fail(`dock ${name}: the note is ${note.h}px high in ${note.size}`);
         await page.screenshot({ path: path.join(OUT, `audit-dock-${name}-${scheme}.png`) });
-        // typing opens the two rows (the tools and the mode come back)
         await page.tap("#composer-input");
         await page.keyboard.type("Une question");
         const open2 = await box(page, "#composer");
-        if (open2.h < 80) fail(`dock ${name}: the box did not open while typing (${open2.h}px)`);
-        if (!(await page.locator("#btn-photo").isVisible())) fail(`dock ${name}: the photo button is not back while typing`);
+        if (Math.abs(open2.h - idle.h) > 1) fail(`dock ${name}: the box moved while typing (${open2.h}px)`);
+        if (!(await page.locator("#btn-photo").isVisible())) fail(`dock ${name}: the « + » is not there while typing`);
         await ctx.close();
       }
   },
@@ -234,6 +242,8 @@ const CHECKS = {
       const h1 = (await page.locator("h1").first().textContent()).trim();
       if (!h1) fail(`headings ${lang}: the empty chat's h1 is empty`);
       await send(page, "Bonjour");
+      // « Réglages » lives in the profile row's menu since UI/UX batch B
+      await page.click("#side-profile");
       await page.click("#nav-settings");
       await page.waitForTimeout(300);
       const title = await page.title();
@@ -350,10 +360,13 @@ const CHECKS = {
     await p4.goto(URL + "#reglages-modele", { waitUntil: "domcontentloaded" });
     await p4.waitForSelector("#settings-model", { timeout: 20000 });
     await p4.waitForTimeout(400);
-    const off = await p4.evaluate(() =>
-      Math.round(document.getElementById("settings-model").getBoundingClientRect().top - document.getElementById("scroll").getBoundingClientRect().top),
-    );
-    if (Math.abs(off) > 4) fail(`late modules: a cold #reglages-modele is not on the model's section (${off} px away)`);
+    // settings in sections (UI/UX batch B): a phone opens the « Modèle » sub-page, at its top, the others hidden
+    const off = await p4.evaluate(() => {
+      const sec = document.getElementById("set-sec-model") || document.getElementById("settings-model");
+      const others = [...document.querySelectorAll(".set-sec")].filter((s) => s !== sec && !s.hidden).length;
+      return others ? 999 : Math.round(sec.getBoundingClientRect().top - document.getElementById("scroll").getBoundingClientRect().top);
+    });
+    if (Math.abs(off) > 24) fail(`late modules: a cold #reglages-modele is not on the model's section (${off} px away)`);
     await c3.close();
     // turns.js held: Enter, then the text changed and Enter again: the box as it reads goes, once, and is emptied
     const c4 = await browser.newContext({ ...DESK, locale: "fr-FR" });

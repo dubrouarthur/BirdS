@@ -179,7 +179,7 @@ const stored = (page) =>
       // ---------------------------------------------------------------- move (menu, keyboard)
       await page.locator(`[data-conv="${firstId}"] .conv-more`).focus();
       await page.keyboard.press("Enter");
-      await page.locator(`[data-conv="${firstId}"] [data-conv-act="move"]`).click();
+      await page.locator(`[data-conv-menu="${firstId}"] [data-conv-act="move"]`).click();
       await page.waitForSelector(".prj-move[open]");
       await shot("move", page.locator(".prj-move"));
       await page.locator(`.prj-move input[value="${p.id}"]`).check();

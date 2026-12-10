@@ -1043,7 +1043,12 @@ def test_static_payload_budget():
     # on the empty chat, turns / cards / next steps that settle in, the composer's focus, presses, first-screen.css
     # regenerated; app.css +7 kB, first-screen.css +3.9 kB, modules.css +1.4 kB, delight.js +1.2 kB, strings and
     # index.html +0.3 kB; +13.7 kB): measured 4720352 (4706620 before), ceiling 4721000
-    assert total < 4721000, f"static payload is {total} bytes"
+    # UI/UX batch B (10/12/2026, docs/UX.md « Lot B : accueil, zone de saisie, navigation, réglages »: the centred
+    # welcome and its row of chips, one model control in the composer, the profile row and its menu, settings in
+    # sections, the conversation row's anchored menu, Ctrl/Cmd+K and Ctrl/Cmd+Shift+O, search snippets;
+    # app.css +16.7 kB, first-screen.css +9.9 kB, app.js +9.6 kB, views.js +9.5 kB, model-picker.js +6.5 kB,
+    # strings FR/EN +4.4 kB, index.html +3.4 kB, account/personal +2 kB; +62 kB): measured 4782338, ceiling 4783000
+    assert total < 4783000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

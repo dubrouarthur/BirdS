@@ -13,7 +13,7 @@
 // local itself (http://127.0.0.1:8765/#pair=SECRET, or the paste dialog without it). No CSP or script error, no third
 // party, no horizontal scroll. Screenshots at 360 px and 1280 px, light and dark (look at them).
 const { chromium } = require("playwright");
-const { backToChat } = require("./nav-ui"); // the arrow, or the browser's Back on a desk with the sidebar open
+const { backToChat, navTo, settingsSection } = require("./nav-ui"); // the arrow, or the browser's Back on a desk with the sidebar open
 const { spawn } = require("child_process");
 const path = require("path");
 const fs = require("fs");
@@ -160,8 +160,10 @@ async function openModelSettings(page) {
     await page.click("#model-menu .mm-more");
   } else {
     await page.click("#btn-menu");
-    await page.click("#nav-settings");
+    await navTo(page, "#nav-settings");
   }
+  await page.waitForSelector("#settings-model", { state: "attached" });
+  await settingsSection(page, "#settings-model"); // a phone: the section's own page (UI/UX batch B)
   await page.waitForSelector("#settings-model");
 }
 async function chooseLocal(page) {

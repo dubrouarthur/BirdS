@@ -12457,7 +12457,7 @@ body:has(#dock:not([hidden])) .toasts {
 html.acct-walled #btn-jump {
   visibility: hidden;
 }
-html.acct-walled #empty :is(.fi-try, .starters, .starters-more, .local-strip, .demo-note, .fi-mark) {
+html.acct-walled :is(#empty, #home-below) :is(.fi-try, .starters, .starters-more, .examples, .local-strip, .demo-note, .fi-mark) {
   display: none;
 }
 html.acct-walled #empty .empty-title {

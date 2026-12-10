@@ -1658,6 +1658,12 @@ function watchRail() {
       const top = $("scroll").getBoundingClientRect().top + 80;
       let at = "general";
       for (const sec of document.querySelectorAll(".set-sec")) if (sec.getBoundingClientRect().top <= top) at = sec.dataset.setGroup;
+      // the page's end: the last sections cannot reach the top; the one asked for (rail, #reglages-donnees) stays
+      // marked while it is on screen
+      const s = $("scroll");
+      const asked = lastSection && document.getElementById(`set-sec-${lastSection}`);
+      if (asked && s.scrollTop + s.clientHeight >= s.scrollHeight - 2 && asked.getBoundingClientRect().top < s.getBoundingClientRect().bottom)
+        at = lastSection;
       markRail(at);
     },
     { passive: true },

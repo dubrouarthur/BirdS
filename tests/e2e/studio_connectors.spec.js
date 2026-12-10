@@ -18,6 +18,7 @@
 //     l'agent (n outils) », the 8-tool cap.
 // No CSP or script error, no third-party request, no horizontal scroll. Screenshots: look at them.
 const { chromium } = require("playwright");
+const { navTo } = require("./nav-ui"); // the profile menu's entries (UI/UX batch B)
 const { spawn } = require("child_process");
 const path = require("path");
 const fs = require("fs");
@@ -106,7 +107,7 @@ async function run(browser, cfg) {
   await page.goto(URL);
   await page.waitForSelector("#composer-input");
   if (cfg.isMobile) await page.click("#btn-menu");
-  await page.click("#nav-studio");
+  await navTo(page, "#nav-studio");
   await page.waitForSelector("#sd-tab-servers");
   check(!(await page.evaluate(() => [...document.scripts, ...document.querySelectorAll("link")].some((x) => /studio-connectors/.test(x.src || x.href || "")))), "the library's code and style are not loaded before it is opened");
   await page.click("#sd-tab-servers");

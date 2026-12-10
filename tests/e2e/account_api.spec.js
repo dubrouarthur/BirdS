@@ -12,6 +12,7 @@
 //   - signed out (a shared computer): Réglages shows the signed-out section again, never the previous balance.
 // No CSP or script error, no third party, no horizontal scroll. Screenshots: look at them.
 const { chromium } = require("playwright");
+const { navTo } = require("./nav-ui"); // the profile menu's entries (UI/UX batch B)
 const { spawn } = require("child_process");
 const path = require("path");
 const fs = require("fs");
@@ -88,7 +89,7 @@ async function journey(browser, cfg) {
     await sleep(350);
   }
   check((await page.locator("#nav-account").innerText()).trim() === T.signin, `the sidebar says « ${T.signin} »`);
-  await page.click("#nav-settings");
+  await navTo(page, "#nav-settings");
   await page.waitForSelector("#reglages-api .apikeys-line");
   // the line reads « Chargement… » while /api/keys answers (api-keys.js block(true)): wait for the answer, not a delay
   await page.waitForSelector('#reglages-api [data-act="apikeys-signin"]', { timeout: 10000 }).catch(() => {});
@@ -134,7 +135,7 @@ async function journey(browser, cfg) {
     await page.click("#btn-menu");
     await sleep(350);
   }
-  await page.click("#nav-account");
+  await navTo(page, "#nav-account");
   await page.waitForSelector("#account-panel[open]");
   await page.click('#account-panel [data-act="logout"]');
   await page.waitForFunction(() => !document.querySelector("#account-panel[open]"));

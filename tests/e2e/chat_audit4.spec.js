@@ -84,7 +84,9 @@ async function ask(p, words) {
       const p = await open(browser, v);
       const strip = await rect(p, "#local-strip");
       const dock = await rect(p, "#dock");
-      if (w > 900) check(!strip || !dock || strip.bottom <= dock.top + 1, `home: local strip (${strip?.bottom}) above the dock (${dock?.top})`);
+      // UI/UX batch B: the line sits under the message box, with the chips, never over it
+      const box = await rect(p, "#composer");
+      if (w > 900) check(!strip || !box || strip.top >= box.bottom - 1, `home: local strip (${strip?.top}) under the message box (${box?.bottom})`);
       await p.shot("home");
       // the « / » menu in French
       await p.fill("#composer-input", "/");
@@ -97,7 +99,7 @@ async function ask(p, words) {
       if (await p.locator("#btn-model").isVisible()) {
         await p.click("#btn-model");
         await p.waitForTimeout(300);
-        const subs = await p.locator(".mm-sub").allInnerTexts();
+        const subs = await p.locator("#model-menu:not([hidden]) .rf-opt-hint").allInnerTexts(); // the one model menu (batch B)
         check(subs.length && subs.every((s) => !/^Utilisé/.test(s)), "model menu: no « Utilisé · » prefix");
         await p.keyboard.press("Escape");
       }

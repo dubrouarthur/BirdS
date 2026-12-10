@@ -8,6 +8,7 @@
 // the page) and SVG downloads; the Konami flock; no third-party request, no console error, no horizontal scroll.
 // Screenshots at 360 px and 1440 px, light and dark (look at them). ONLY=<config part> narrows, LANG_UI=en for English.
 const { chromium } = require("playwright");
+const { navTo } = require("./nav-ui"); // the profile menu's entries (UI/UX batch B)
 const fs = require("fs");
 const path = require("path");
 const OUT = (process.env.SHOTS || path.join(__dirname, "shots")) + "/";
@@ -35,7 +36,7 @@ async function openFootprint(p) {
   if (await p.isVisible("#btn-footprint")) await p.click("#btn-footprint");
   else {
     if (!(await p.isVisible("#nav-footprint"))) await p.click("#btn-menu");
-    await p.click("#nav-footprint");
+    await navTo(p, "#nav-footprint");
   }
   await p.waitForSelector('[data-fp="hero"], [data-fp="empty"]');
   await p.waitForTimeout(1600);

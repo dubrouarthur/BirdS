@@ -236,7 +236,8 @@ part("menu", async (page, name, fail, shot) => {
   const row = page.locator(".conv.is-current");
   await row.locator(".conv-more").click();
   await page.waitForTimeout(150);
-  if ((await row.locator(".conv-menu").getAttribute("role")) !== "menu") fail("R12: the row menu is not a menu");
+  // the menu floats over the list since UI/UX batch B (#conv-pop), anchored to the row's « … »
+  if ((await page.locator("#conv-pop .conv-menu").getAttribute("role")) !== "menu") fail("R12: the row menu is not a menu");
   if (!(await page.evaluate(() => document.activeElement?.getAttribute("role") === "menuitem"))) fail("R12: focus is not on the first item");
   await shot("r12-menu");
   await page.keyboard.press("ArrowDown");

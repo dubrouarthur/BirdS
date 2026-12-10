@@ -17,6 +17,7 @@
 //   - SSO and email together: the buttons, « ou avec votre adresse e-mail », the field.
 // No CSP or script error, no fetch to a third party, no horizontal scroll. Screenshots: look at them.
 const { chromium } = require("playwright");
+const { navTo } = require("./nav-ui"); // the profile menu's entries (UI/UX batch B)
 const { spawn } = require("child_process");
 const path = require("path");
 const fs = require("fs");
@@ -138,7 +139,7 @@ async function openPanel(s) {
     await s.page.click("#btn-menu");
     await sleep(350);
   }
-  await s.page.click("#nav-account");
+  await navTo(s.page, "#nav-account");
   await s.page.waitForSelector("#account-panel[open]");
   await sleep(300);
 }

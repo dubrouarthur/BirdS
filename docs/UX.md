@@ -87,6 +87,40 @@ ajouter d'élément à l'écran, sauf la phrase de marque :
 - Captures 360 et 1280 px, clair et sombre, FR et EN (accueil, focus, flux, réponse, menu du modèle, suites)
   regardées avant / après ; sous `prefers-reduced-motion`, `document.getAnimations()` est vide sur l'accueil.
 
+### Lot B : accueil, zone de saisie, navigation, réglages (10/12/2026)
+
+Audit UI/UX en trois volets (cœur du chat, canevas, navigation et réglages) puis trois lots ; celui-ci couvre
+l'accueil, la zone de saisie, la barre du haut, la barre latérale et les Réglages.
+
+- Accueil : le titre de marque et la zone de saisie centrés ensemble ; une seule rangée de 5 puces sous la zone
+  (Présentation, Site & mini-app, Brief du matin, Recette, Plus d'outils ; 2 × 2 sur téléphone), le reste dans
+  « Plus d'outils » et « / » ; les illustrations seulement à la première visite.
+- Un seul contrôle du modèle, dans la zone de saisie (où Bird répond, puis le niveau de réflexion en ligne qui
+  ouvre sa liste) ; dans la barre du haut, un simple point d'état, neutre (anneau) tant que `/api/health` n'a pas
+  répondu, jamais « en ligne » en démo.
+- Barre latérale : une ligne de profil en bas (initiales et nom, ou « Sur cet appareil ») qui ouvre un menu
+  (compte, Réglages, Empreinte, Studio et MCP, Raccourcis sur un écran à clavier, À propos, Se déconnecter) à la
+  place des cinq lignes du pied ; « Nouvelle conversation » toujours là ; recherche avec un bouton d'effacement
+  discret, une ligne vide qui nomme la requête, les correspondances dans le texte des messages avec un extrait.
+- Menu ⋯ d'une conversation : un pop-over ancré qui s'ouvre vers le haut près du bas de l'écran, une feuille en bas
+  sur téléphone ; « Supprimer » en dernier, en rouge, après un séparateur ; plus aucune ligne poussée.
+- Réglages en sections (Général, Personnalisation, Modèle, Données, Compte) : rail à gauche sur bureau (il suit le
+  défilement), liste puis sous-page sur téléphone ; le nom de la page dans la barre du haut ; « Zone sensible » en
+  fin de Données ; `#reglages-perso`, `-modele`, `-donnees`, `-compte`, et `hashchange` sur une page déjà ouverte.
+- Raccourcis : Ctrl/⌘+K cherche, Ctrl/⌘+Shift+O démarre une conversation (les anciens restent en alias), ⌘ sur Mac.
+- Zone de saisie sur téléphone : une seule disposition `[+] [Auto] … [Démo] [envoyer]`, vide, en conversation ou
+  pendant la frappe ; le « + » ouvre fichier, photo et outils ; une ligne de prudence de 12 px, les liens légaux à
+  la première visite seulement (sinon dans le menu). « Conversation temporaire » passe dans le menu du modèle sur
+  téléphone ; la pastille Empreinte dit « Empreinte » (et le chiffre quand il y en a un).
+- Mur de quota : les puces et la ligne Bird local, désormais sous la zone de saisie, s'effacent aussi.
+- Charge statique +62 kB (app.css +16,7, first-screen.css +9,9, app.js +9,6, views.js +9,5, model-picker.js
+  +6,5, chaînes +4,4, index.html +3,4) ; first-screen.css régénéré.
+- Tests : e2e `uiux_batch_b` (nouveau, 90 vérifications : accueil centré, rangée de puces, zone de saisie stable,
+  Ctrl+K, recherche vide, menu ⋯, menu de profil, raccourcis, Réglages en sections, `#reglages-donnees` sur page
+  ouverte), e2e mis à jour pour la nouvelle disposition (`home_quick`, `personal`, `chat_mobile_audit`,
+  `chat_audit4`, `lot3`, `conversation`, `studio` et l'aide `navTo` de `nav-ui.js` pour les entrées du menu de
+  profil).
+
 ### À faire / à ne pas faire
 
 - À faire : un jeton plutôt qu'une valeur ; `--hover` / `--selected` pour tout état sur fond transparent ; une icône
