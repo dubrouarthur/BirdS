@@ -1212,6 +1212,18 @@ def reasoning_floor(p: turn.Plan, steps: int, llm=None) -> str | None:
 NONE_TEMPLATE = "none"
 
 
+def free_coder(agent) -> bool:
+    """The turn's model writes its pages freely (models.Autonomy.free_code: Bird 35B; ``Config.free_code``). Every
+    35B-only step of a page (its brief, the empty-creation retry, the browser check) is gated on this, so the small
+    model's canvas turns stay exactly as they were."""
+    from birds.harness import models as _models
+
+    if agent is None:
+        return False
+    spec = _models.spec_of(getattr(agent, "llm", None))
+    return bool(getattr(getattr(agent, "cfg", None), "free_code", False) or (spec is not None and spec.free_code))
+
+
 def pick_kit(agent, words: str, lang: str, ctx=None) -> dict | None:
     """What the code kit gives a new page (codekit.decide: Bird chooses, the keyword rules stand in when it cannot),
     or None for a request that is not a web page (a Python script). Never raises."""
@@ -1228,10 +1240,7 @@ def pick_kit(agent, words: str, lang: str, ctx=None) -> dict | None:
         mode, kind = "rules", ""
     # a model allowed free creation (models.Autonomy.free_code: Bird 35B) may answer « none » for a page entirely its
     # own; the small model keeps its measured template path
-    from birds.harness import models as _models
-
-    spec = _models.spec_of(agent.llm)
-    free = bool(getattr(agent.cfg, "free_code", False) or (spec is not None and spec.free_code))
+    free = free_coder(agent)
     try:
         picked = codekit.decide(agent.llm if mode != "rules" else None, agent.tok, words, lang=lang, mode=mode,
                                 structured=kind, cache_salt=getattr(agent.cfg, "cache_salt", None),
@@ -1252,8 +1261,12 @@ def pick_kit(agent, words: str, lang: str, ctx=None) -> dict | None:
             # kit.css, no snippets; the pictures, the subject's research and the data sources Bird chose stay
             out.update(template=codekit.NONE, patterns=[], free=True, open=True,
                        forced_free=picked.template in codekit.BY_NAME)  # fmt: skip
-    _LOG.info(json.dumps({"event": "codekit", **out, **{k: picked.meta.get(k) for k in
-                                                       ("seconds", "fallback") if k in picked.meta}}))  # fmt: skip
+    # « brief »: what the creation message gives the model, named as it is (free: the 35B's own design; offered: a
+    # template the 35B chose, shown as an example in the free brief; kit: the small model's kit), never inferred
+    # from « source » alone (code review 10/12/2026: the log said « model » for a choice that had been overwritten)
+    brief = ("offered" if out.get("open") and out.get("template") in codekit.BY_NAME else "free") if free else "kit"
+    _LOG.info(json.dumps({"event": "codekit", **out, "brief": brief,
+                          **{k: picked.meta.get(k) for k in ("seconds", "fallback") if k in picked.meta}}))  # fmt: skip
     return out
 
 
@@ -1659,13 +1672,15 @@ def _run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str
         text = text2 or text
     code_create = p.mode == "create" and p.kind == "code"
     no_file = ""
-    if (doc is None and code_create and not captured and not p.variants
-            and run.stop_reason in ("answer", "repetition")):  # fmt: skip
-        # a new page whose answer wrote no file (« ``` ``` » once in 15 live cases, a tool call, prose only): the
-        # turn owes at least one file, so the model is asked once more, told what came out (code review 10/12/2026:
-        # the empty fence was shown in the chat as the answer). Read from the answer's structure, never its words
+    if (doc is None and code_create and not captured and not p.variants and free_coder(agent)
+            and run.stop_reason in ("answer", "repetition") and not real_prose(text)):  # fmt: skip
+        # a new page by the 35B whose answer wrote no file and said nothing either (« ``` ``` » once in 15 live
+        # cases, a tool call's markup, nothing): the turn owes at least one file, so the model is asked once more,
+        # told what came out (code review 10/12/2026: the empty fence was shown in the chat as the answer). Read from
+        # the answer's structure, never its words. An answer in words (a clarifying question, the model's reason) is
+        # the model's decision and stands; the small model's turns are unchanged
         no_file = empty_answer_why(text)
-        _LOG.info(json.dumps({"event": "canvas_retry", "kind": "code_create", "why": no_file}))
+        _LOG.info(json.dumps({"event": "canvas_retry", "kind": "code_create", "phase": "asked", "why": no_file}))
         run, text2, doc = retry_rejected_patch(
             agent, p, run, text, [no_file], ctx, request, user_sent=user_sent, words=words, system=system,
             history=history, lang=lang, attached=attached, hide=hide, kind=kind, captured=captured,
@@ -1676,15 +1691,16 @@ def _run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str
             found = codefiles.parse_files(text2, None)
             before, after = (found["before"], found["after"]) if found else ("", "")
         text = text2 or text
-        _LOG.info(json.dumps({"event": "canvas_retry", "kind": "code_create", "made": doc is not None}))
+        _LOG.info(json.dumps({"event": "canvas_retry", "kind": "code_create", "phase": "result",
+                              "made": doc is not None}))  # fmt: skip
     if doc is None:
         if stream.doc is not None:
             emit_doc(ctx, p, None, "abort", lang)
         if no_file and not real_prose(text):
             # still no file after the second try, and nothing the model said instead: said plainly, with the
             # request one click away; never an empty fence or a tool call's fragment as the answer
-            run.answer = _t(lang, "Je n'ai pas pu écrire la page cette fois.", "I could not write the page this time.")
-            run.chips = [{"label": _t(lang, "Réessayer", "Try again"), "prompt": (words or "").strip()[:400]}]
+            run.answer = _t(lang, CODE_CREATE_FAILED["fr"], CODE_CREATE_FAILED["en"])
+            run.chips = [retry_chip(words, lang)]
             run.stop_reason = "answer"
             repairs.append("code creation wrote no file after a second try")
         elif settled is not None:
@@ -1876,15 +1892,12 @@ def pagecheck_for(agent, p: turn.Plan, doc: dict | None) -> bool:
     import os
 
     from birds.canvas import pagecheck
-    from birds.harness import models
 
     if os.environ.get("BIRD_PAGECHECK", "on").strip().lower() in ("0", "off", "false") or p.variants:
         return False
     if p.kind == "diagram":
         return False
-    spec = models.spec_of(getattr(agent, "llm", None))
-    free = bool(getattr(agent.cfg, "free_code", False) or (spec is not None and spec.free_code))
-    return free and pagecheck.previewable(doc)
+    return free_coder(agent) and pagecheck.previewable(doc)
 
 
 def _seconds_left(ctx) -> float:
@@ -2101,6 +2114,24 @@ CODE_CREATE_RETRY_NOTE = (
     "file in a ```<language> <file name> block with its full content, then your explanation. If the request cannot "
     "be made as a page, say why in one sentence instead."
 )
+# a new page still without a file after the second try: said plainly, in Bird's confident voice, with the request
+# one click away
+CODE_CREATE_FAILED = {"fr": "La page n'a pas pu être générée — réessayez.",
+                      "en": "The page could not be generated — try again."}  # fmt: skip
+RETRY_CHIP_MAX = 400
+RETRY_CHIP_FALLBACK = {"fr": "Reprends ma demande et écris la page en entier.",
+                       "en": "Pick up my request and write the whole page."}  # fmt: skip
+
+
+def retry_chip(words: str, lang: str) -> dict:
+    """« Réessayer »: the request itself when it fits a chip whole; else (empty, or too long to resend without
+    cutting it) a prompt that points to the original request, which stays in the history above it."""
+    w = (words or "").strip()
+    lg = "en" if lang == "en" else "fr"
+    prompt = w if w and len(w) <= RETRY_CHIP_MAX else RETRY_CHIP_FALLBACK[lg]
+    return {"label": _t(lang, "Réessayer", "Try again"), "prompt": prompt}
+
+
 _TOOL_MARK = re.compile(r"</?tool_call>|<function=|\"name\"\s*:\s*\"\w+\"\s*,\s*\"arguments\"")
 
 

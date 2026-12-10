@@ -1133,27 +1133,38 @@ appliquées par le harnais) :
   le glisser-déposer a une voie clavier. La réflexion commence par la liste des fonctions demandées.
 - **Une seule règle pour les données** (`_FREE_RULES`, `models.CODE_ENV`) : une API se lit dans try/catch, avec sa
   réponse d'exemple embarquée et la note « Aperçu hors ligne : données d'exemple » ; jamais de donnée inventée présentée
-  comme réelle. Une modification ou un « Corriger avec Bird » garde l'entrée de l'API et les faits de l'aperçu
-  (`codekit.edit_context`).
+  comme réelle. Une modification ou un « Corriger avec Bird » d'une page du 35B garde les faits de l'aperçu et
+  l'entrée des API que le modèle a choisies (`kit.apis`, au plus `MAX_APIS` ; `codekit.edit_context`) ; jamais une
+  lecture du code de la page pour en deviner d'autres, et les pages de Bird S 4B ne changent pas.
 - **Réponse de qualité production** (`turn.CODE_FREE_SPEC`, même format de fichiers) : chaque fonction qui marche,
   états vides et erreurs, clair et sombre, puis 2 ou 3 phrases d'explication. Bird S 4B garde `SPEC["code"]` octet pour
   octet.
 - **Le choix du modèle est gardé** (`canvas_web.pick_kit`) : un modèle de page choisi par le 35B lui est proposé, jamais
-  imposé (`open` : une page qui écrit son propre design tourne sans kit.css) ; un repli des règles ne donne jamais de
-  modèle (« pas de kit par défaut »), noté `forced_free` dans le journal.
+  imposé (`open` : une page qui écrit son propre design tourne sans kit.css) ; il est montré comme exemple dans le
+  cahier des charges libre, sans le texte du kit (`_KIT`, kit.css) ; un repli des règles ne donne jamais de modèle
+  (« pas de kit par défaut »), noté `forced_free` ; le journal `codekit` dit `brief` : free, offered ou kit. Si un modèle
+  proposé aide ou gêne le 35B reste à mesurer : un bras d'évaluation (même demandes, `brief` offered contre free).
 - **Échantillonnage de code** (`models.BIRD_35B.sampling["code"]` : température 0,6, top_p 0,95, top_k 20,
   presence_penalty 0 ; `Config.sampling_task`, posé par `turn.derive_agent` pour tout tour de code) : réflexion, réponse
   après coupure et suite.
 - **Brouillon repris** (`reflexion.CLOSE_DRAFT`) : une réflexion coupée qui contenait déjà les fichiers est close sur
-  « mon brouillon ci-dessus est la base » ; le modèle écrit toujours les fichiers finaux dans sa réponse.
-- **Création sans fichier redemandée une fois** (`canvas_web.empty_answer_why`, `CODE_CREATE_RETRY_NOTE`) : lue dans la
-  structure de la réponse (bloc vide, appel d'outil, aucun bloc) ; après un second échec, « Je n'ai pas pu écrire la page
-  cette fois. » et une puce « Réessayer » ; une vraie raison écrite par le modèle reste sa réponse.
-- **Repli passager du routeur jamais gardé** (`router.transient_fallback`) : réveil, délai, serveur indisponible.
+  « mon brouillon ci-dessus est la base » ; le modèle écrit toujours les fichiers finaux dans sa réponse. Seulement pour
+  un modèle qui code librement (`free_code`) : Bird S 4B garde sa note habituelle.
+- **Création sans fichier redemandée une fois** (`canvas_web.empty_answer_why`, `CODE_CREATE_RETRY_NOTE`), pour le 35B
+  seulement (`canvas_web.free_coder`) : lue dans la structure de la réponse (bloc vide, appel d'outil, rien) ; une
+  réponse en mots (une question de précision, une raison) est la décision du modèle et n'est jamais redemandée ; après
+  un second échec, « La page n'a pas pu être générée — réessayez. » et une puce « Réessayer » qui renvoie la demande, ou,
+  si elle est vide ou trop longue pour une puce, « Reprends ma demande et écris la page en entier. »
+- **Repli passager du routeur** (`router.transient_fallback`) : seulement quand le point de terminaison n'était pas
+  levé (réveil, arrêt, injoignable), jamais pour un délai ou une erreur serveur ; il est gardé de côté et devient le
+  plan du tour dès que la branche du canevas est choisie dessus (`router.keep_transient`, `turn.derive_agent`).
 - **Mesure honnête** : `code_eval.py` et `code_session_eval.py` envoient « auto » par défaut (`--reflexion off` rejoue
   l'ancienne mesure), notent le niveau qui a tourné et sa réflexion, comptent à part un cas jamais servi (`infra`) et
-  refusent de comparer deux séries à des réglages différents (`--compare`). `code_check.cjs` ne compte plus un message
-  d'erreur affiché comme un changement, et lit l'affichage en lecture seule d'une calculatrice.
+  refusent de comparer deux séries à des réglages différents (`--compare`) ; une référence écrite avant le champ
+  `asked` se compare en le déclarant (`--assume-legacy auto`), jamais deviné. `code_check.cjs` ne compte plus un
+  message d'erreur affiché comme un changement, sauf pour la sonde `invalid` où il est la fonction attendue, et lit
+  l'affichage en lecture seule d'une calculatrice. Les faits de l'aperçu sont notés dans chaque page écrite
+  (`code_eval.preview_facts`) et 12 cas d'incident, FR et EN, les mesurent (`--set facts`).
 
 **Mesure.** Avant (`/api/chat` sans Mode Réflexion, 15 cas) : design moyen 2,47 sur 5, sombre 2/15, contraste AA 5/15,
 pages créées 13/15 (un bloc vide, un réveil), fonctions 10/15. Avant à « auto » (6 cas) : design 2,5, sombre 0/6,
@@ -1164,6 +1175,10 @@ qu'il répond :
 
     BIRD_BASE_URL=… BIRD_MODEL=bird-35b BIRD_SERVED_MODEL=bird-35b BIRD_API_KEY=… BIRD_RATE_LIMIT=0 \
       .venv/bin/python scripts/code_eval.py --frame http://127.0.0.1:9251/ --label after --compare <avant à auto>
+
+Faits de l'aperçu (12 cas d'incident FR/EN, Bird 35B Fast, `docs/measures/code-35b-2026-12-10.md`) : 5/12 avant,
+4/12 après, mais 9 cas sur 12 passent par le chat et non par le canevas de code dans les deux bras : le cahier des
+charges ne les atteint pas. Le levier suivant est le choix du canevas par le routeur, à mesurer sur ce jeu.
 
 Coût connu : le message d'une création libre passe de 2 993 à 5 803 caractères (environ 750 jetons de plus, sur un
 contexte d'un million). Tests : `tests/test_code_turns.py`, `tests/test_code_eval.py`, `tests/js/code-check.test.mjs`.

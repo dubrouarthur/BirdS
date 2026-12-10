@@ -5,7 +5,7 @@ import { createRequire } from "node:module";
 import { test } from "node:test";
 
 const require = createRequire(import.meta.url);
-const { errorShown } = require("../../scripts/code_check.cjs");
+const { errorShown, invalidHandled } = require("../../scripts/code_check.cjs");
 
 test("the preview's network refusal and a caught error are read as an error shown", () => {
   assert.ok(errorShown("erreur : aperçu sans réseau : api.frankfurter.app"));
@@ -17,4 +17,11 @@ test("a page's ordinary text is not an error", () => {
   assert.ok(!errorShown("100 EUR = 110,00 USD"));
   assert.ok(!errorShown("Aucune erreur dans le formulaire"));
   assert.ok(!errorShown(""));
+});
+
+test("an error message is a pass for the « invalid » probe, never for « changes »", () => {
+  assert.ok(invalidHandled(false, true, false)); // « Erreur : champ requis » under an empty form
+  assert.ok(invalidHandled(false, false, true)); // a field marked :invalid / aria-invalid
+  assert.ok(invalidHandled(true, false, false));
+  assert.ok(!invalidHandled(false, false, false)); // the empty form went through silently
 });

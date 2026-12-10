@@ -41,7 +41,7 @@ from birds.harness import reflexion as reflex
 from birds.harness.config import Config, Context, python_on
 from birds.harness.lang import guess as lang_guess
 from birds.harness.llm import STOP, EndpointError, accepts
-from birds.harness.models import close_reasoning, label_of, sampling_of
+from birds.harness.models import close_reasoning, label_of, sampling_of, spec_of
 from birds.harness.tools import TOOLS, make_search
 from birds.harness.tools import places as places_tool
 from birds.parse import dangling_call, parse_output
@@ -3039,8 +3039,12 @@ class Agent:
                                 rinfo["cut"] = reason
                             if stream is not None and hooks.on_reset:
                                 self._reset("retry")
+                            # the draft note only for a model that writes its pages freely (Bird 35B): the
+                            # small model's code turns close on the usual note, as before
+                            mspec = spec_of(self.llm)
+                            free_draft = bool(getattr(cfg, "free_code", False) or (mspec is not None and mspec.free_code))
                             closed = reflex.close_text(out.get("text") or "", reason, run.lang,
-                                                       code=getattr(cfg, "sampling_task", "") == "code")
+                                                       code=getattr(cfg, "sampling_task", "") == "code" and free_draft)
                             # in the shape of the model's own template (Bird S 4B: unchanged)
                             closed = close_reasoning(self.tok, closed[: -len("\n</think>\n\n")])
                             head = render_prompt(self.tok, messages, offered, True)

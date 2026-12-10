@@ -1811,7 +1811,7 @@ def turn_message(p: Plan, user_sent: str, lang: str) -> str:
         shown, _ = codefiles.prompt_files(files, _budget(p))
         # a page a model wrote freely keeps the preview's facts on its edits and fixes, and a page that reads an API
         # its entry and the rule on data (never a guess when « Corriger » meets a blocked fetch)
-        more = codekit.edit_context((doc.get("code") or {}).get("kit"), lg, files)
+        more = codekit.edit_context((doc.get("code") or {}).get("kit"), lg)
         return (user_sent + "\n\n" + CODE_PATCH[lg].format(files=shown) + ("\n\n" + more if more else "")
                 + ("\n\n" + p.hint if p.hint else ""))
     more = ("\n\n" + p.offer if p.offer else "") + ("\n\n" + p.hint if p.hint else "")
@@ -1982,6 +1982,10 @@ def derive_agent(agent, hooks, sink, hide: tuple[str, ...] = (), max_tokens: int
         cfg.canvas_research = grounding.subject_of(base)  # the subject the first version was researched on
         cfg.canvas_keep = cc.flat_text(base)  # what it already holds: never removed by the audit (files._ground)
     a = Agent(agent.llm, agent.tok, cfg, confirm=agent.confirm, http=agent.http, search=agent.search, hooks=hooks)
+    from birds.harness import router as _router
+
+    # the canvas branch is chosen: a plan kept aside because the endpoint was waking becomes the turn's plan
+    _router.keep_transient(agent)
     for key in ("_router_memo", "_open_artifact"):  # the router's answer of this turn is not asked twice
         if getattr(agent, key, None) is not None:
             setattr(a, key, getattr(agent, key))

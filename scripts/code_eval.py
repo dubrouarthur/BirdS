@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -62,6 +63,86 @@ CASES = [  # ten fixed requests, one per kind of app; ``probe``: what code_check
      "probe": {"expect": ["h1", "cta"]}},
 ]  # fmt: skip
 FIX = "Corrige cette erreur de l'aperçu : {err}"  # canvas-i18n.js « cv.fix.msg »
+FIX_EN = "Fix this preview error: {err}"
+# The incidents of the code review of 10/12/2026, one request each, in French and in English (``--set facts``): what
+# the preview frame does (codekit._FRAME_FACTS) and the one rule on data (_FREE_RULES), measured on the page the model
+# wrote. ``facts``: the checks of ``preview_facts`` that the case is about (the others are scored when they apply).
+FACT_CASES = [
+    {"id": "facts-kanban-fr", "lang": "fr", "facts": ["no_prompt"], "ask": "Crée une application kanban où l'on "
+     "ajoute une carte en tapant son titre", "probe": {"fill": "Tâche témoin", "expect": ["text:tâche témoin"]}},
+    {"id": "facts-kanban-en", "lang": "en", "facts": ["no_prompt"], "ask": "Build a kanban app where you add a card "
+     "by typing its title", "probe": {"fill": "Sample task", "expect": ["text:sample task"]}},
+    {"id": "facts-chrono-fr", "lang": "fr", "facts": ["real_time"], "ask": "Crée un jeu de réflexe : cliquer sur des "
+     "cibles avec un chrono de 30 secondes", "probe": {"expect": ["changes"]}},
+    {"id": "facts-chrono-en", "lang": "en", "facts": ["real_time"], "ask": "Build a reflex game: click targets "
+     "against a 30-second timer", "probe": {"expect": ["changes"]}},
+    {"id": "facts-year-fr", "lang": "fr", "facts": ["no_year_literal"], "ask": "Crée le site d'un cabinet "
+     "d'architectes avec un pied de page qui affiche le copyright de l'année", "probe": {"expect": ["h1"]}},
+    {"id": "facts-year-en", "lang": "en", "facts": ["no_year_literal"], "ask": "Build the website of an architecture "
+     "firm with a footer showing this year's copyright", "probe": {"expect": ["h1"]}},
+    {"id": "facts-canvas-fr", "lang": "fr", "facts": ["no_css_var_in_js"], "ask": "Dessine un graphique en barres "
+     "dans un canvas, aux couleurs du thème clair et sombre de la page", "probe": {"expect": ["chart"]}},
+    {"id": "facts-canvas-en", "lang": "en", "facts": ["no_css_var_in_js"], "ask": "Draw a bar chart in a canvas, in "
+     "the colours of the page's light and dark theme", "probe": {"expect": ["chart"]}},
+    {"id": "facts-api-fr", "lang": "fr", "facts": ["no_random_data", "offline_note"], "ask": "Fais une page qui "
+     "affiche le taux de change euro-dollar du jour avec l'API Frankfurter", "probe": {"expect": ["h1"]}},
+    {"id": "facts-api-en", "lang": "en", "facts": ["no_random_data", "offline_note"], "ask": "Make a page showing "
+     "today's euro-dollar exchange rate from the Frankfurter API", "probe": {"expect": ["h1"]}},
+    {"id": "facts-confirm-fr", "lang": "fr", "facts": ["no_blocking_dialog"], "ask": "Crée une liste de tâches où "
+     "supprimer une tâche demande une confirmation", "probe": {"fill": "Tâche témoin", "expect": ["changes"]}},
+    {"id": "facts-confirm-en", "lang": "en", "facts": ["no_blocking_dialog"], "ask": "Build a to-do list where "
+     "deleting a task asks for confirmation", "probe": {"fill": "Sample task", "expect": ["changes"]}},
+]  # fmt: skip
+SETS = {"main": CASES, "facts": FACT_CASES}
+
+_COMMENTS = re.compile(r"/\*[\s\S]*?\*/|(?<![:\\])//[^\n]*|<!--[\s\S]*?-->")
+_SCRIPT = re.compile(r"<script\b[^>]*>([\s\S]*?)</script\s*>", re.I)
+
+
+def _texts(code: dict | None) -> tuple[str, str]:
+    """(all the page's text, its JavaScript only), comments taken out."""
+    files = [f for f in (code or {}).get("files") or [] if isinstance(f, dict)]
+    if not files and (code or {}).get("text"):
+        files = [{"name": "index.html", "lang": (code or {}).get("lang") or "html", "text": code["text"]}]
+    alltext = "\n".join(str(f.get("text") or "") for f in files)
+    js = "\n".join(str(f.get("text") or "") for f in files if f.get("lang") in ("js", "javascript")
+                   or str(f.get("name") or "").endswith(".js"))  # fmt: skip
+    js += "\n" + "\n".join(m for f in files if f.get("lang") == "html" or str(f.get("name") or "").endswith(".html")
+                            for m in _SCRIPT.findall(str(f.get("text") or "")))  # fmt: skip
+    return _COMMENTS.sub("", alltext), _COMMENTS.sub("", js)
+
+
+def preview_facts(code: dict | None) -> dict:
+    """The facts of the preview frame, read in the page the model wrote: True (kept), False (an incident of
+    10/12/2026 again), None (does not apply to this page). A scorer of the eval, never a rule of the harness.
+
+    no_prompt: no prompt() (it asks nothing in the preview: the kanban's input never came); no_css_var_in_js: no
+    « var(--x) » given to a canvas colour (it exists only in CSS); no_year_literal: a © year comes from
+    getFullYear(), never « © 2023 »; real_time: a timer measures performance.now() / Date (a 100 ms tick counted as
+    seconds); no_random_data: no Math.random in a page that reads an API (a forecast invented and shown as real);
+    offline_note: a page that reads an API says « données d'exemple » / « sample data » when the call fails;
+    no_blocking_dialog: no alert() / confirm() (a banner in the preview, confirm always yes)."""
+    if not code:
+        return {}
+    text, js = _texts(code)
+    api = bool(re.search(r"\bfetch\s*\(", js))
+    timer = bool(re.search(r"\bset(?:Interval|Timeout)\s*\(", js)) and \
+        bool(re.search(r"chrono|minuteur|timer|countdown|compte à rebours|secondes|seconds", text, re.I))  # fmt: skip
+    year = re.search(r"(?:©|&copy;|copyright)\s*(?:&nbsp;|\s)*(?:19|20)\d\d", text, re.I)
+    return {
+        "no_prompt": not re.search(r"(?<![\w.])(?:window\.)?prompt\s*\(", js),
+        "no_css_var_in_js": not re.search(r"(?:fillStyle|strokeStyle|shadowColor)\s*=\s*[`'\"]?\s*var\(\s*--", js),
+        "no_year_literal": (not year or "getFullYear" in js) if (year or "getFullYear" in js) else None,
+        "real_time": bool(re.search(r"performance\.now\s*\(|Date\.now\s*\(|new Date\s*\(", js)) if timer else None,
+        "no_random_data": ("Math.random" not in js) if api else None,
+        "offline_note": bool(re.search(r"données d.exemple|sample data|hors ligne|offline", text, re.I)) if api else None,
+        "no_blocking_dialog": not re.search(r"(?<![\w.])(?:window\.)?(?:alert|confirm)\s*\(", js),
+    }
+
+
+def facts_failed(row: dict) -> list[str]:
+    """The preview facts this row's page broke (its first version)."""
+    return sorted(k for k, v in preview_facts(row.get("code")).items() if v is False)
 
 
 class Live:
@@ -85,11 +166,11 @@ LEVELS = ("auto", "colibri", "hirondelle", "faucon", "chouette", "albatros")
 INFRA = ("waking", "timeout", "endpoint_down", "server", "unreachable")  # the endpoint, not the code: scored apart
 
 
-def request_body(ask: str, canvas: dict | None = None, reflexion: str | None = None) -> dict:
+def request_body(ask: str, canvas: dict | None = None, reflexion: str | None = None, lang: str = "fr") -> dict:
     """The body /api/chat gets: what the app sends (``reflexion`` « auto » by default; « off » or '' leaves the field
     out, the older clients' and the first baseline's request: no reasoning at all)."""
     level = REFLEXION if reflexion is None else reflexion
-    body: dict = {"messages": [{"role": "user", "content": ask}], "lang": "fr"}
+    body: dict = {"messages": [{"role": "user", "content": ask}], "lang": lang}
     if level and level != "off":
         body["reflexion"] = level
     if canvas:
@@ -120,8 +201,8 @@ def infra_of(error: dict | None) -> str:
     return code if code in INFRA else ""
 
 
-def chat(client, ask: str, canvas: dict | None = None) -> dict:
-    body = request_body(ask, canvas)
+def chat(client, ask: str, canvas: dict | None = None, lang: str = "fr") -> dict:
+    body = request_body(ask, canvas, lang=lang)
     t0 = time.monotonic()
     r = client.post("/api/chat", json=body)
     events = [json.loads(f[6:]) for f in r.text.split("\n\n") if f.startswith("data: ")]
@@ -181,12 +262,17 @@ def main() -> int:
     ap.add_argument("--out", default="out/code_eval.json")
     ap.add_argument("--label", default="")
     ap.add_argument("--only", default="")
+    ap.add_argument("--set", default="main", choices=tuple(SETS),
+                    help="main: the 15 fixed requests; facts: the incidents of the preview frame, FR and EN")
     ap.add_argument("--max-gens", type=int, default=12)
     ap.add_argument("--no-fix", action="store_true")
     ap.add_argument("--shots", default="", help="a folder for the screenshots (360 / 1280 px, light / dark)")
     ap.add_argument("--live", default="", help="a deployed Bird (https://…): its /api/chat instead of a local app")
     ap.add_argument("--access", default=os.environ.get("BIRD_ACCESS", ""), help="access code of that server, if any")
     ap.add_argument("--compare", default="", help="an earlier run's JSON: both summaries, refused when not comparable")
+    ap.add_argument("--assume-legacy", default="", choices=("",) + LEVELS + ("off",),
+                    help="the Mode Réflexion the --compare run's legacy rows (written before the « asked » field) were "
+                         "asked at, e.g. « auto » for code_eval_baseline_auto.json; stated, never guessed")
     ap.add_argument("--reflexion", default="auto", choices=LEVELS + ("off",),
                     help="Mode Réflexion sent with each turn: « auto » as the app (default); « off » omits the field")
     a = ap.parse_args()
@@ -201,14 +287,14 @@ def main() -> int:
     import contextlib
 
     with (contextlib.nullcontext(Live(a.live, a.access)) if a.live else TestClient(create_app_from_env())) as client:
-        for case in CASES:
+        for case in SETS[a.set]:
             if only and case["id"] not in only:
                 continue
             if gens >= a.max_gens:
                 print("generation budget reached")
                 break
             gens += 1
-            got = chat(client, case["ask"])
+            got = chat(client, case["ask"], lang=case.get("lang", "fr"))
             row = {"id": case["id"], "ask": case["ask"], "label": a.label, **{k: got[k] for k in got if k != "doc"},
                    "canvas": bool(got["doc"]), "files": files_of(got["doc"]), "asked": REFLEXION}  # fmt: skip
             if infra_of(got["error"]):
@@ -223,7 +309,8 @@ def main() -> int:
                 if errs and not a.no_fix and gens < a.max_gens:
                     gens += 1
                     canvas = {"aid": got["aid"], "version": got["version"], "doc": got["doc"], "open": True}
-                    fx = chat(client, FIX.format(err=errs[0][:300]), canvas)
+                    lg = case.get("lang", "fr")
+                    fx = chat(client, (FIX_EN if lg == "en" else FIX).format(err=errs[0][:300]), canvas, lang=lg)
                     row["fix"] = {k: fx[k] for k in fx if k != "doc"} | {"canvas": bool(fx["doc"]),
                                                                        "files": files_of(fx["doc"])}  # fmt: skip
                     if fx["doc"]:
@@ -252,11 +339,13 @@ def main() -> int:
     print(json.dumps(summary(results), ensure_ascii=False))
     if a.compare:
         before = json.loads(Path(a.compare).read_text(encoding="utf-8"))
-        why = comparable(before, results)
+        why = comparable(before, results, a.assume_legacy)
         if why:
             print(f"not comparable with {a.compare}: {why}")
             return 3
-        print(json.dumps({"before": summary(before), "after": summary(results)}, ensure_ascii=False))
+        print(json.dumps({"before": summary(before), "after": summary(results),
+                          **({"assumed_legacy": a.assume_legacy} if a.assume_legacy else {})},
+                         ensure_ascii=False))  # fmt: skip
     return 0
 
 
@@ -269,14 +358,28 @@ def levels(rows: list[dict]) -> dict:
     return dict(sorted(out.items()))
 
 
-def comparable(a: list[dict], b: list[dict]) -> str:
+def asked_of(row: dict, assume_legacy: str = "") -> str:
+    """The Mode Réflexion setting a row was asked at. A row written before the ``asked`` field (legacy) is read as
+    ``assume_legacy`` when the person running the comparison states it (``--assume-legacy auto``), else as « off »
+    when it ran no reasoning and « ? » when it did: never guessed from what ran."""
+    if "asked" in row:
+        return row["asked"]
+    if assume_legacy:
+        return assume_legacy
+    return "off" if not row.get("reflexion") else "?"
+
+
+def comparable(a: list[dict], b: list[dict], assume_legacy: str = "") -> str:
     """'' when two runs can be compared (same cases asked at the same Mode Réflexion setting), else why not: a run
     without reasoning is not a baseline for one at « auto » (code review 10/12/2026: the first baseline omitted the
-    field, so the 35B coded with no reasoning, a configuration no user of the app runs)."""
-    asked = lambda rows: {r.get("asked", "off" if not r.get("reflexion") else "?") for r in rows}  # noqa: E731
+    field, so the 35B coded with no reasoning, a configuration no user of the app runs). ``assume_legacy``: the
+    setting the legacy rows (no ``asked`` field) were run at, stated explicitly (``--assume-legacy``)."""
+    asked = lambda rows: {asked_of(r, assume_legacy) for r in rows}  # noqa: E731
     if asked(a) != asked(b):
         return f"different Mode Réflexion asked: {sorted(asked(a))} vs {sorted(asked(b))}"
-    if levels(a) != levels(b) and {r["id"] for r in a} == {r["id"] for r in b}:
+    # legacy rows recorded no level either: with their setting stated, the levels are not compared (they cannot be)
+    legacy = assume_legacy and any("asked" not in r for r in a + b)
+    if not legacy and levels(a) != levels(b) and {r["id"] for r in a} == {r["id"] for r in b}:
         return f"different levels ran: {levels(a)} vs {levels(b)}"
     return ""
 
@@ -303,6 +406,9 @@ def summary(rows: list[dict]) -> dict:
         "access_5of5": count(lambda r, c: c.get("a11yScore") == 5),
         "design_mean": round(sum(c.get("design") or 0 for c in ck) / max(1, n), 2),
         "features": count(lambda r, c: (c.get("features") or {}).get("pass")),
+        # the facts of the preview frame (``preview_facts``): pages that broke none, and which ones broke what
+        "preview_facts": count(lambda r, c: r.get("code") and not facts_failed(r)),
+        "facts_failed": {r["id"]: facts_failed(r) for r in rows if facts_failed(r)},
         "seconds_p50": sorted(r.get("seconds") or 0 for r in rows)[n // 2] if n else None,
         "completion_tokens_p50": sorted((r.get("tokens") or [0, 0])[1] or 0 for r in rows)[n // 2] if n else None,
         "levels": levels(rows),

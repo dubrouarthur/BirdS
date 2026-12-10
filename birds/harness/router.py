@@ -1478,22 +1478,39 @@ def plan_turn(agent, req: str, history, *, attached: bool, lang: str, deadline: 
     except Exception:
         pass
     plan = Plan(d)
-    if not transient_fallback(d):
-        # a fallback caused by a passing endpoint state (asleep, slow, down for a moment) is never kept for the turn:
-        # the next call of the same turn (the canvas, Albatros) asks the model again (code review 10/12/2026: a
-        # router that met a waking endpoint planned the whole turn by the rules, after the model was up)
-        try:
+    try:
+        if transient_fallback(d):
+            # a fallback because the endpoint was not up (waking, down, unreachable) is not kept as the turn's plan:
+            # the next call of the same turn asks the model again (code review 10/12/2026: a router that met a
+            # waking endpoint planned the whole turn by the rules, after the model was up). It is kept aside, and
+            # becomes the turn's plan once the canvas branch is chosen on it (``keep_transient``): the canvas turn
+            # never asks again and decides differently from the plan it was chosen on
+            agent._router_transient = (key, plan)
+        else:
             agent._router_memo = (key, plan)
-        except Exception:  # an agent that takes no attribute: asked again
-            pass
+    except Exception:  # an agent that takes no attribute: asked again
+        pass
     return plan
 
 
-TRANSIENT_FALLBACKS = frozenset({"waking", "timeout", "endpoint_down", "server", "unreachable"})
+# only an endpoint that was not up: a slow answer (timeout) or a server error is the model's state for this turn too,
+# and asking again would double the wait (code review 10/12/2026)
+TRANSIENT_FALLBACKS = frozenset({"waking", "endpoint_down", "unreachable"})
+
+
+def keep_transient(agent) -> None:
+    """The canvas branch was chosen on this turn's plan: a plan kept aside (a transient fallback) becomes the turn's
+    plan, so the derived canvas agent reuses it (turn.derive_agent)."""
+    held = getattr(agent, "_router_transient", None)
+    if held is not None and getattr(agent, "_router_memo", None) is None:
+        try:
+            agent._router_memo = held
+        except Exception:  # noqa: BLE001
+            pass
 
 
 def transient_fallback(d) -> bool:
-    """The decision is the parsers' because the endpoint was momentarily unavailable (not a bad answer)."""
+    """The decision is the parsers' because the endpoint was not up (waking, down, unreachable), not a bad answer."""
     return getattr(d, "source", "") == "fallback" and (getattr(d, "meta", None) or {}).get("fallback") in \
         TRANSIENT_FALLBACKS  # fmt: skip
 

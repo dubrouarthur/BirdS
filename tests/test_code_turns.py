@@ -66,9 +66,27 @@ def test_the_small_models_kit_context_is_unchanged_by_the_free_brief():
     assert "[Kit de Bird]" in msg and "[Qualité attendue]" not in msg and "[Aperçu de Bird]" not in msg
 
 
-def test_a_template_the_35b_chose_keeps_the_kit_and_gets_the_previews_facts():
-    msg = codekit.context({"template": "landing", "patterns": [], "apis": [], "free": False, "open": True}, "fr")
-    assert "[Kit de Bird]" in msg and "[Modèle « landing »]" in msg and "[Aperçu de Bird]" in msg
+@pytest.mark.parametrize("lang", ["fr", "en"])
+def test_a_template_the_35b_chose_is_offered_in_the_free_brief_without_the_kits_wording(lang):
+    kit = {"template": "landing", "patterns": [], "apis": [], "free": False, "open": True}
+    msg = codekit.context(kit, lang)
+    assert ("[Modèle « landing »]" if lang == "fr" else '[Template "landing"]') in msg
+    assert ("jamais imposé" if lang == "fr" else "never imposed") in msg
+    assert ("[Qualité attendue]" if lang == "fr" else "[Expected quality]") in msg
+    # never the kit's brief in a free-code message (code review 10/12/2026): the template's own files may link it
+    assert codekit._KIT[lang] not in msg and codekit._RULES[lang] not in msg
+    brief = msg.split("```")[0] + msg.split("```")[-1]  # what Bird says, outside the template's files
+    assert "kit.css" not in brief and "var(--ink)" not in brief
+
+
+def test_the_free_reference_is_in_the_turns_language():
+    en = codekit.context(FREE, "en")
+    assert "[Reference]" in en and "[Référence]" not in en
+    for french in ("Scripts en fin de body", "un seul <h1>", "Mise en page", "Contraste 4,5:1"):
+        assert french not in en, french
+    assert "Scripts at the end of body" in en and '<html lang="en">' in en
+    fr = codekit.context(FREE, "fr")
+    assert "Scripts en fin de body" in fr and "[Référence]" in fr
 
 
 # ------------------------------------------------------------------ the creation message
@@ -99,12 +117,32 @@ def test_the_free_spec_keeps_the_file_format_parse_files_reads():
     assert codefiles.parse_files(answer)["files"][0]["name"] == "index.html"
 
 
+FETCH = [{"name": "index.html", "lang": "html",
+          "text": "<script>fetch('https://api.frankfurter.app/latest?from=EUR')</script>"}]  # fmt: skip
+
+
 def test_an_edit_of_a_free_page_keeps_the_previews_facts_and_its_apis_entry():
-    page = [{"name": "index.html", "lang": "html",
-             "text": "<script>fetch('https://api.frankfurter.app/latest?from=EUR')</script>"}]  # fmt: skip
-    base = {"kind": "code", "code": {"files": page, "kit": {**FREE}}}
+    base = {"kind": "code", "code": {"files": FETCH, "kit": {**FREE, "apis": ["frankfurter"]}}}
     msg = turn.turn_message(_plan(None, mode="patch", base=base), "Corrige cette erreur de l'aperçu : TypeError", "fr")
     assert "[Aperçu de Bird]" in msg and "[API frankfurter]" in msg and "données d'exemple" in msg
+
+
+def test_the_apis_of_an_edit_are_the_models_choice_never_a_scan_of_the_page():
+    # the page calls the host, the model chose no API: no entry is added from the code (code review 10/12/2026)
+    base = {"kind": "code", "code": {"files": FETCH, "kit": {**FREE}}}
+    msg = turn.turn_message(_plan(None, mode="patch", base=base), "ajoute un historique", "fr")
+    assert "[Aperçu de Bird]" in msg and "[API" not in msg
+    # at most MAX_APIS entries
+    many = {**FREE, "apis": ["frankfurter", "open-meteo", "nager-date"]}
+    assert codekit.api_context(many, "fr").count("[API ") == codekit.MAX_APIS
+
+
+def test_an_edit_of_a_small_model_page_that_reads_an_api_is_unchanged():
+    base = {"kind": "code", "code": {"files": FETCH, "kit": {"template": "converter", "apis": ["frankfurter"],
+                                                             "free": False}}}  # fmt: skip
+    msg = turn.turn_message(_plan(None, mode="patch", base=base), "ajoute un historique", "fr")
+    assert "[Aperçu de Bird]" not in msg and "[API" not in msg
+    assert codekit.edit_context(base["code"]["kit"], "fr") == ""
 
 
 def test_an_edit_of_a_small_model_page_without_api_is_unchanged():
@@ -226,6 +264,25 @@ def test_a_cut_draft_is_continued_from_not_rewritten_from_memory(lang):
     assert codefiles.scan(closed.split(reflexion.CLOSE_DRAFT[lang])[0])[-1]["closed"]
 
 
+DRAFT_LONG = DRAFT + "\n" + "\n".join(f"  // étape {i} : position, vitesse et collision du carré {i}" for i in range(500))
+
+
+@pytest.mark.parametrize("free", [True, False])
+def test_the_draft_note_is_for_the_free_coding_model_only(tmp_path, free):
+    from birds.harness import Agent, Config, FakeClient
+    from tests.test_reflexion import Tok
+
+    llm = FakeClient([DRAFT_LONG, "```html index.html\n<h1>x</h1>\n```\nUn jeu."])
+    cfg = Config(workspace=tmp_path, sampling_task="code", free_code=free, router="regex")
+    run = Agent(llm, Tok(), cfg).run("Crée un jeu", lang="fr", reflexion="hirondelle")
+    assert run.reflexion["cut"] == "think_budget"
+    second = llm.prompts[1]
+    if free:
+        assert reflexion.CLOSE_DRAFT["fr"] in second
+    else:  # Bird S 4B: the usual note, as before
+        assert reflexion.CLOSE_DRAFT["fr"] not in second and reflexion.CLOSE["think_budget"]["fr"] in second
+
+
 def test_a_cut_reasoning_without_a_draft_or_off_a_code_turn_keeps_the_usual_note():
     plain = "<think>Je compare les deux options. La première est plus simple. Je vais"
     assert reflexion.CLOSE["think_budget"]["fr"] in reflexion.close_text(plain, "think_budget", "fr", code=True)
@@ -252,12 +309,13 @@ PAGE = ("```html index.html\n<!doctype html><title>Attrape le carré</title><h1>
         "<canvas id=c></canvas><script>let score = 0;</script>\n```\nUn jeu : cliquez sur le carré.")  # fmt: skip
 
 
-def _events(outputs, words=GAME, lang="fr"):
+def _events(outputs, words=GAME, lang="fr", spec=models.BIRD_35B):
     from fastapi.testclient import TestClient
 
     from tests.test_canvas import _app, _chat
 
     app, llm = _app(outputs)
+    llm.model_spec = spec  # the free-coding model (Bird 35B); None: the small model's path
     with TestClient(app) as client:
         return _chat(client, words, lang=lang), llm
 
@@ -277,17 +335,37 @@ def test_a_new_page_with_no_file_twice_says_so_and_offers_a_retry(lang):
     events, _ = _events(["```\n```", "```\n```"], words=words, lang=lang)
     assert not [e for e in events if e["type"] == "canvas" and e.get("phase") == "final"]
     answer = next(e for e in events if e["type"] == "answer")
-    said = "Je n'ai pas pu écrire la page cette fois." if lang == "fr" else "I could not write the page this time."
+    said = canvas_web.CODE_CREATE_FAILED[lang]
     assert answer["content"].startswith(said) and "```" not in answer["content"]
+    assert said == ("La page n'a pas pu être générée — réessayez." if lang == "fr"
+                    else "The page could not be generated — try again.")  # fmt: skip
     chips = next((e["items"] for e in events if e["type"] == "suggestions" and e.get("source") == "harness"), None)
     assert chips and chips[0]["prompt"] == words
 
 
-def test_a_new_page_answered_with_prose_keeps_the_models_reason_after_the_retry():
-    why = "Je ne peux pas en faire une page : c'est un programme à installer sur un serveur."
-    events, _ = _events([why, why])
+@pytest.mark.parametrize("lang", ["fr", "en"])
+def test_the_retry_chip_falls_back_to_the_original_request_when_it_cannot_be_resent_whole(lang):
+    assert canvas_web.retry_chip("Crée un kanban", lang)["prompt"] == "Crée un kanban"
+    for words in ("", "   ", "x " * 300):  # empty, or longer than a chip: never a cut request
+        prompt = canvas_web.retry_chip(words, lang)["prompt"]
+        assert prompt == canvas_web.RETRY_CHIP_FALLBACK[lang]
+    assert ("ma demande" if lang == "fr" else "my request") in canvas_web.RETRY_CHIP_FALLBACK[lang]
+
+
+def test_a_new_page_answered_with_prose_is_the_models_answer_never_retried():
+    # a clarifying question or the model's own reason is its decision: no second generation, its words stand
+    ask = "Quel thème voulez-vous pour le jeu : espace, jungle ou ville ? Et pour mobile, ordinateur ou les deux ?"
+    events, llm = _events([ask, PAGE])
     answer = next(e for e in events if e["type"] == "answer")
-    assert "programme à installer" in answer["content"]
+    assert answer["content"].startswith("Quel thème voulez-vous")
+    assert not [e for e in events if e["type"] == "canvas" and e.get("phase") == "final"]
+    assert len(llm.prompts) == 1
+
+
+def test_the_small_models_empty_creation_is_not_retried():
+    events, llm = _events(["```\n```", PAGE], spec=None)
+    assert len(llm.prompts) == 1  # Bird S 4B: its canvas turn exactly as before
+    assert not [e for e in events if e["type"] == "canvas" and e.get("phase") == "final"]
 
 
 def test_a_creation_retried_is_never_read_as_patch_operations(monkeypatch):
@@ -329,8 +407,36 @@ def test_a_router_fallback_from_a_waking_endpoint_is_not_kept_for_the_turn(monke
     assert len(calls) == 2  # a model's decision is kept for the turn, as before
 
 
-def test_a_bad_answer_fallback_is_still_kept_for_the_turn():
-    d = router.Decision([], "off", False, "fallback", {"fallback": "invalid_json"})
-    assert not router.transient_fallback(d)
-    assert router.transient_fallback(router.Decision([], "off", False, "fallback", {"fallback": "timeout"}))
+def test_a_bad_answer_or_a_slow_one_is_still_kept_for_the_turn():
+    def fb(why):
+        return router.Decision([], "off", False, "fallback", {"fallback": why})
+
+    for why in ("invalid_json", "timeout", "server"):  # the model's state for this turn: never asked twice
+        assert not router.transient_fallback(fb(why)), why
+    for why in ("waking", "endpoint_down", "unreachable"):  # the endpoint was not up
+        assert router.transient_fallback(fb(why)), why
+
+
+def test_a_waking_fallback_becomes_the_turns_plan_once_the_canvas_branch_is_chosen(monkeypatch):
+    from birds.harness import Agent, Config, FakeClient
+    from tests.test_web import _Tok
+
+    calls = []
+
+    def decide(*a, **k):
+        calls.append(1)
+        return router.Decision([], "off", False, "fallback", {"fallback": "waking"})
+
+    monkeypatch.setattr(router, "decide", decide)
+    monkeypatch.setattr(router, "resolve_mode", lambda *a, **k: ("model", "structured_outputs"))
+    monkeypatch.setattr(router, "file_job_base", lambda *a, **k: None)
+    import time
+
+    base = Agent(FakeClient(["x"]), _Tok(), Config(workspace=Path(tempfile.mkdtemp())))
+    plan = router.plan_turn(base, "crée une page", [], attached=False, lang="fr", deadline=time.monotonic() + 60)
+    assert getattr(base, "_router_memo", None) is None  # not the turn's plan yet
+    code = turn.derive_agent(base, base.hooks, turn.sink_for([]), kind="code")  # the canvas branch is chosen
+    assert code._router_memo[1] is plan
+    router.plan_turn(code, "crée une page", [], attached=False, lang="fr", deadline=time.monotonic() + 60)
+    assert len(calls) == 1  # the canvas turn never asks again
 

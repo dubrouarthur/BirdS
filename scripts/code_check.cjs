@@ -202,6 +202,10 @@ function a11yOf() {
 const ERROR_SHOWN = /aperçu sans réseau|offline preview has no network|\b(?:erreur|error)\s*:|\bfailed to fetch\b/i;
 const errorShown = (text) => ERROR_SHOWN.test(text || "");
 
+// the « invalid » probe submits a form left empty: an error message the page shows is exactly the feature working
+// there (code review 10/12/2026: the error_shown rule, written for « changes », had turned it into a failure)
+const invalidHandled = (changes, shownError, markedInvalid) => Boolean(changes || shownError || markedInvalid);
+
 async function sig(page) {
   return page.evaluate(() => {
     const b = document.body;
@@ -350,11 +354,11 @@ async function probe(page, spec) {
   out.error_shown = errorShown(shown) && !errorShown(startText);
   if (out.error_shown) out.changes = false;
   if (expect.includes("invalid"))
-    out.invalid =
-      out.changes ||
-      (await page.evaluate(
-        () => document.querySelectorAll(":invalid, [aria-invalid=true]").length > 0,
-      ));
+    out.invalid = invalidHandled(
+      out.changes,
+      out.error_shown,
+      await page.evaluate(() => document.querySelectorAll(":invalid, [aria-invalid=true]").length > 0),
+    );
   for (const e of expect.filter((x) => x.startsWith("text:"))) {
     const want = e.slice(5).toLowerCase();
     out[e] = (await page.evaluate(() => document.body.innerText.toLowerCase())).includes(want);
@@ -363,7 +367,7 @@ async function probe(page, spec) {
   return { ...out, clicked, pass };
 }
 
-module.exports = { errorShown };
+module.exports = { errorShown, invalidHandled };
 
 if (require.main === module) (async () => {
   const { chromium } = require("playwright");

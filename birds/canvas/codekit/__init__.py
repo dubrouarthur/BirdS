@@ -631,6 +631,16 @@ _FRAME_FACTS = {
 }  # fmt: skip
 # the reference's lines written for kit.css (« le kit le garantit », « var(--ink) ») say what a free page does itself
 FREE_REF = {
+    "html": {"fr": REF["html"]["text"],
+             "en": '<html lang="en">, <meta name="viewport">, a single <h1> then <h2>/<h3> in order; header, nav, '
+                   "main, section (with a heading), article, footer; <button type=\"button\"> for an action, <a href> "
+                   "to go elsewhere; <label for> for every field; <table> with <thead>/<th> for data; <time "
+                   "datetime>."},
+    "js": {"fr": REF["js"]["text"],
+           "en": "Scripts at the end of body; document.getElementById / querySelector then addEventListener (never "
+                 "onclick in the HTML, never eval); textContent for the user's text; Intl.NumberFormat and "
+                 "toLocaleDateString in the page's language; fetch in try/catch with sample data; localStorage exists "
+                 "in the preview (in memory)."},
     "css": {"fr": "Mise en page : grid (repeat(auto-fit, minmax(min(240px, 100%), 1fr))) et flex avec gap ; tailles "
                   "fluides clamp() ; width: min(1100px, 100% - 32px) ; @media (max-width: 760px) pour empiler ; tes "
                   "propres variables de couleur dans :root, redéfinies dans @media (prefers-color-scheme: dark) ; "
@@ -669,58 +679,74 @@ _FREE_RULES = {
 def context(picked: Picked | dict | None, lang: str = "fr") -> str:
     """The kit's part of the creation turn's message: the kit, the template's files to adapt, the chosen patterns'
     snippets, the APIs' entries, the reference, the rules. Empty for a choice with nothing web in it (a script).
-    A free page (``is_free``) gets, in place of the kit, the bar its own design meets and the preview's facts."""
+    A page by a model that codes freely (``is_free``, or ``open``: a template it chose itself) gets the free brief in
+    place of the kit: the bar its own design meets, the preview's facts, the reference and rules in its words."""
     if picked is None:
         return ""
     c = picked.as_dict() if isinstance(picked, Picked) else dict(picked)
     lg = "en" if lang == "en" else "fr"
-    free = is_free(c)
-    # a template a free-coding model chose itself (``open``): the kit, and the same facts of the preview
+    # a template the free-coding model chose itself (``open``) is offered, never imposed: the brief stays the free
+    # one, without the kit's wording (code review 10/12/2026); whether a template helps the 35B is left to measure
+    # (an eval arm, docs/CANVAS.md § 24)
+    free = is_free(c) or bool(c.get("open"))
     parts = [_FREE_KIT[lg], _FREE_DESIGN[lg], _FRAME_FACTS[lg]] if free else [_KIT[lg]]
-    if not free and c.get("open"):
-        parts.append(_FRAME_FACTS[lg])
     t = c.get("template")
     if t in BY_NAME:
-        head = (f"[Modèle « {t} »] Point de départ à adapter (structure, classes, script) :" if lg == "fr"
-                else f"[Template \"{t}\"] Starting point to adapt (structure, classes, script):")  # fmt: skip
+        if free:
+            head = (f"[Modèle « {t} »] Exemple proposé, jamais imposé : reprends-en ce qui sert à la demande "
+                    "(structure, script) ; ton propre design passe avant :" if lg == "fr"
+                    else f"[Template \"{t}\"] An example offered, never imposed: take what serves the request "
+                         "(structure, script); your own design comes first:")  # fmt: skip
+        else:
+            head = (f"[Modèle « {t} »] Point de départ à adapter (structure, classes, script) :" if lg == "fr"
+                    else f"[Template \"{t}\"] Starting point to adapt (structure, classes, script):")  # fmt: skip
         files = "\n".join(f"```{f['lang']} {f['name']}\n{f['text'].rstrip()}\n```" for f in template_files(t))
         parts.append(head + "\n" + files)
     for n in c.get("patterns") or []:
         p = PATTERNS.get(n)
         if p:
             parts.append(f"[Composant {n}] {p[lg]} :\n```html\n{p['code']}\n```")
-    parts += [_api_entry(n, lg) for n in c.get("apis") or [] if n in APIS]
-    ref = {k: (FREE_REF[k][lg] if free and k in FREE_REF else r["text"]) for k, r in REF.items()}
-    parts.append("[Référence] " + " ".join(f"{r[lg].capitalize()} : {ref[k]}" for k, r in REF.items()))
+    parts += [_api_entry(n, lg) for n in (c.get("apis") or [])[:MAX_APIS] if n in APIS]
+    if free:
+        sep = " : " if lg == "fr" else ": "
+        parts.append(("[Référence] " if lg == "fr" else "[Reference] ")
+                     + " ".join(f"{r[lg].capitalize()}{sep}{FREE_REF[k][lg]}" for k, r in REF.items()))  # fmt: skip
+    else:
+        parts.append("[Référence] " + " ".join(f"{r[lg].capitalize()} : {r['text']}" for r in REF.values()))
     parts.append(_FREE_RULES[lg] if free else _RULES[lg])
     return "\n\n".join(parts)
 
 
-def api_context(kit: dict | None, lang: str = "fr", files: list[dict] | None = None) -> str:
-    """The data part of an edit of a page (turn.turn_message, a code patch): the entry of each API the page was built
-    on (``kit.apis``) or calls (its files name the API's host), then the rule on data. '' when it reads none. An edit
-    or a « Corriger avec Bird » keeps the real sample and the note to show, never a guess (live 10/12/2026: the fix
-    of a blocked fetch invented a forecast with Math.random)."""
+def free_page(kit: dict | None) -> bool:
+    """A page a model wrote freely (``kit.free`` / ``kit.open``: Bird 35B's pages), never the small model's."""
+    k = kit or {}
+    return bool(k.get("free") or k.get("open"))
+
+
+def api_context(kit: dict | None, lang: str = "fr") -> str:
+    """The data part of an edit of a page a model wrote freely (turn.turn_message, a code patch): the entry of each
+    API the model chose for it (``kit.apis``, at most MAX_APIS), then the rule on data. '' for the small model's pages
+    and for a page built on no API: its prompt unchanged. An edit or a « Corriger avec Bird » keeps the real sample
+    and the note to show, never a guess (live 10/12/2026: the fix of a blocked fetch invented a forecast with
+    Math.random). Only the model's own choice is read, never a scan of the page's code."""
+    if not free_page(kit):
+        return ""
     lg = "en" if lang == "en" else "fr"
-    names = [n for n in (kit or {}).get("apis") or [] if n in APIS]
-    text = "\n".join(str(f.get("text") or "") for f in files or [] if isinstance(f, dict))
-    for n, a in APIS.items():
-        if n not in names and a["call"].split("/")[2] in text:
-            names.append(n)
+    names = [n for n in (kit or {}).get("apis") or [] if n in APIS][:MAX_APIS]
     if not names:
         return ""
-    return "\n\n".join([_api_entry(n, lg) for n in names[: MAX_APIS + 1]] + [_FREE_RULES[lg]])
+    return "\n\n".join([_api_entry(n, lg) for n in names] + [_FREE_RULES[lg]])
 
 
-def edit_context(kit: dict | None, lang: str = "fr", files: list[dict] | None = None) -> str:
+def edit_context(kit: dict | None, lang: str = "fr") -> str:
     """What an edit of a page (a code patch, « Corriger avec Bird ») is shown besides its files: the preview's facts
-    for a page a model wrote freely (``kit.free`` / ``kit.open``: Bird 35B), and the data part (``api_context``).
-    '' for the small model's kit pages that read no API: its prompt unchanged."""
+    for a page a model wrote freely (``free_page``: Bird 35B), and the data part (``api_context``). '' for the small
+    model's kit pages: its prompt unchanged."""
+    if not free_page(kit):
+        return ""
     lg = "en" if lang == "en" else "fr"
-    k = kit or {}
-    parts = [_FRAME_FACTS[lg]] if (k.get("free") or k.get("open")) else []
-    data = api_context(k, lg, files)
-    return "\n\n".join(parts + ([data] if data else []))
+    data = api_context(kit, lg)
+    return "\n\n".join([_FRAME_FACTS[lg]] + ([data] if data else []))
 
 
 def _api_entry(n: str, lg: str) -> str:
@@ -755,6 +781,6 @@ def kit_line(picked: Picked | dict | None, lang: str = "fr") -> str:
     return (("Base : " if fr else "Built on: ") + " · ".join(bits)) if bits else ""
 
 
-__all__ = ["APIS", "BY_NAME", "KIT_NAME", "NONE", "PATTERNS", "REF", "TEMPLATES", "Picked", "api_context", "apply_kit", "check", "edit_context", "guard_patch", "is_free", "own_design",
+__all__ = ["APIS", "BY_NAME", "KIT_NAME", "NONE", "PATTERNS", "REF", "TEMPLATES", "Picked", "api_context", "apply_kit", "check", "edit_context", "free_page", "guard_patch", "is_free", "own_design",
            "context", "decide", "has_kit", "hint", "kit_css", "kit_line", "messages", "resolve_mode", "schema",
            "template_files"]  # fmt: skip
