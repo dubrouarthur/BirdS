@@ -27,6 +27,11 @@ class Config:
     # bytes of one file a run wrote that the front end can hand to the person (the web's inline limit); a larger
     # one is not brought back and the model is told so. 0: the harness's own ceiling only (actions.RUNNER_BACK_BYTES)
     runner_file_bytes: int = 0
+    # Bird Browser (deploy/browser): a guarded Chromium that read_page asks for a page plain fetching cannot read
+    # (JavaScript, a cookie banner, a 403/429). Both unset: read_page as before (birds/harness/browser.py)
+    browser_url: str | None = None
+    browser_token: str | None = field(default=None, repr=False)
+    browser_arg: bool = False  # read_page's « render » offered to the model (models.Autonomy.browser_arg)
     cache_salt: str | None = None  # vLLM prefix-cache isolation, one value per conversation (backends.cache_salt)
     route_tools: bool = True  # hide web tools for a plain "make me a file" request (agent.route)
     task_plan: bool = True  # checklist of the deliverables asked, checked before the final answer (plan.py)

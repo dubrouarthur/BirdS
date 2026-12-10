@@ -226,6 +226,10 @@ class Settings:
     # Bird Runner (deploy/runner): the remote computer run_python's code runs on; both set = the tool is offered
     runner_url: str | None = None  # BIRD_RUNNER_URL (https://…)
     runner_token: str | None = field(default=None, repr=False)  # BIRD_RUNNER_TOKEN, never logged
+    # Bird Browser (deploy/browser): the guarded Chromium read_page asks for a page plain fetching cannot read;
+    # both set = on (docs/BROWSER.md), unset = read_page as before
+    browser_url: str | None = None  # BIRD_BROWSER_URL (https://…, or http on this very machine)
+    browser_token: str | None = field(default=None, repr=False)  # BIRD_BROWSER_TOKEN, never logged
     # air_quality (Open-Meteo): its free API is for non-commercial use, so a hosted deployment offers the tool only
     # once the operator says the terms are met (paid plan or own instance): BIRD_AIR_QUALITY=1. On for a Settings
     # built in code (tests, a private install).
@@ -532,6 +536,8 @@ class Settings:
             searxng_key=get("BIRD_SEARXNG_KEY") or None,
             runner_url=_runner_url(get("BIRD_RUNNER_URL")),
             runner_token=get("BIRD_RUNNER_TOKEN") or None,
+            browser_url=_runner_url(get("BIRD_BROWSER_URL")),
+            browser_token=get("BIRD_BROWSER_TOKEN") or None,
             air_quality=_flag(get("BIRD_AIR_QUALITY"), default=False),
             allow_user_endpoint=allow_user,
             endpoint_allowed_hosts=DEFAULT_ENDPOINT_HOSTS + tuple(h for h in hosts if h not in DEFAULT_ENDPOINT_HOSTS),

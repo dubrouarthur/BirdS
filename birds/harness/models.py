@@ -80,6 +80,9 @@ class Autonomy:
     # a canvas turn on a code project runs as a loop of tool calls (birds/canvas/work.py: read, edit, run the tests,
     # fix, run again, stop when checked) instead of one generation parsed afterwards; BIRD_WORK_LOOP=0|1 forces it
     work_loop: bool = False
+    # read_page's « render » parameter is offered when Bird Browser is configured (birds/harness/browser.py): the
+    # model asks for the page as a browser shows it, screenshot included; off keeps the trained schema byte for byte
+    browser_arg: bool = False
 
 
 # What the 35B gets. Every value is a starting point to measure (docs/MODELS.md), not a measured optimum.
@@ -109,6 +112,7 @@ LOOSE = Autonomy(
     code_patch_tokens=16384,
     free_code=True,
     work_loop=True,  # owner 10/12/2026: « il doit travailler en boucle, comme un agent »
+    browser_arg=True,  # owner 10/12/2026: « il faut que Bird puisse utiliser Chromium pour lire les pages »
 )
 
 

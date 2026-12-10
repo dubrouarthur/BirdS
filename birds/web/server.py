@@ -647,6 +647,8 @@ def harness_config(s: Settings) -> dict:
         "searxng_key": s.searxng_key,
         "runner_url": s.runner_url,
         "runner_token": s.runner_token,
+        "browser_url": s.browser_url,
+        "browser_token": s.browser_token,
         "search_relay_url": s.search_relay_url,
         "search_relay_token": s.search_relay_token,
         "brave_api_key": s.brave_api_key,

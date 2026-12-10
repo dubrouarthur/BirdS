@@ -1598,7 +1598,11 @@ class Agent:
         from birds.harness import pytool
 
         self.tools = pytool.tools_for(self.cfg, self.tools)
-        self.tools += [t.schema for t in self.extras.values()]
+        # Bird Browser configured and a profile that asks for it (the 35B): read_page's « render » (browser.py)
+        from birds.harness import browser
+
+        self.tools = browser.tools_for(self.cfg, self.tools)
+        self.tools +=[t.schema for t in self.extras.values()]
         params = inspect.signature(llm.generate).parameters
         self._llm_kwargs = any(p.kind is p.VAR_KEYWORD for p in params.values()) or "on_token" in params
 

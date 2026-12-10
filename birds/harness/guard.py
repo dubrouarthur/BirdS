@@ -27,6 +27,8 @@ SCHEMAS = {t["function"]["name"]: copy.deepcopy(t["function"]["parameters"]) for
 SCHEMAS["make_slides"]["properties"]["slides"]["items"]["properties"]["notes"] = {"type": "string"}
 SCHEMAS["make_slides"]["properties"]["subtitle"] = {"type": "string"}
 SCHEMAS["make_document"]["properties"]["subtitle"] = {"type": "string"}
+# read_page's « render » (Bird Browser, birds/harness/browser.py): advertised only to a profile that asks for it
+SCHEMAS["read_page"]["properties"]["render"] = {"type": "boolean"}
 # What a correct call looks like, quoted in the error message so the model knows exactly what to fix.
 EXAMPLES = {
     "web_search": '{"query": "taux de TVA Belgique 2025"}',

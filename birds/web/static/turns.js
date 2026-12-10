@@ -49,7 +49,7 @@ import { contextBadge } from "./context-note.js"; // « Contexte résumé »: a 
 import { DEFAULT_MODEL, answeredBy } from "./model-picker-data.js"; // which model answered (docs/MODELS.md)
 import { birdIcon, flightTag, flyingBird, flyingText, renderFlight } from "./reflexion.js"; // Mode Réflexion
 import { activityEl, slowText, summaryNodes, summaryText, timeText } from "./activity.js"; // the one activity line while Bird works
-import { groupSteps, isFailure } from "./activity-data.js";
+import { browserRead, groupSteps, isFailure } from "./activity-data.js";
 import { isMcpStep, mcpCard } from "./mcp-step.js"; // the card of a Studio agent's MCP tool call
 import { pendingRuns } from "./terminal-data.js"; // the console of Bird's remote computer while a run is in progress
 export { applyThinkEvent } from "./activity-data.js"; // the live reasoning's event, for app.js (which loads this module lazily)
@@ -313,6 +313,60 @@ function renderFailedFiles(turn) {
 
 const STATUS_ICON = { done: "check", empty: "minus", error: "alert", denied: "ban", awaiting: "shield", stopped: "pause" };
 
+// the thumbnails of pages read in Bird's browser, as blob: addresses (the CSP allows blob:, never data: nor a third
+// party): made once per picture, kept while the page lives
+const shots = new Map();
+function shotUrl(b64) {
+  if (!shots.has(b64)) {
+    try {
+      shots.set(b64, URL.createObjectURL(new Blob([b64ToBytes(b64)], { type: "image/jpeg" })));
+    } catch {
+      shots.set(b64, "");
+    }
+  }
+  return shots.get(b64);
+}
+
+/**
+ * « Page lue dans un navigateur »: the page Bird read in its own browser (Bird Browser, docs/BROWSER.md), with its
+ * source and the thumbnail Bird's server made of it. The picture comes from Bird's server, never from the site.
+ */
+function browserCard(step) {
+  const b = browserRead(step);
+  if (!b) return null;
+  const src = b.thumb ? shotUrl(b.thumb) : "";
+  const url = safeUrl(b.url);
+  return h(
+    "figure",
+    { class: "step-browser" },
+    src &&
+      h("img", {
+        class: "step-browser-shot",
+        src,
+        width: "480",
+        height: "300",
+        loading: "lazy",
+        decoding: "async",
+        alt: t("steps.browser.alt", { site: b.site || b.title }),
+      }),
+    h(
+      "figcaption",
+      { class: "step-browser-cap" },
+      h("span", { class: "step-browser-what" }, icon("read_page"), h("span", { text: t("steps.browser") })),
+      b.title && h("span", { class: "step-browser-title", text: b.title }),
+      h(
+        "span",
+        { class: "step-browser-src" },
+        h("span", { text: t("steps.browser.source") }),
+        url
+          ? h("a", { href: url, target: "_blank", rel: "noopener noreferrer nofollow", text: b.site || hostOf(url) })
+          : h("span", { text: b.site }),
+      ),
+      b.consent && h("span", { class: "step-browser-note", text: t("steps.browser.consent") }),
+    ),
+  );
+}
+
 /** One step of the timeline: its name, what it was about, how it ended; open, the request and a preview. */
 function stepRow(turn, raw, asking) {
   // a step paused on the approval sheet is waiting for you, not running
@@ -360,6 +414,8 @@ function stepRow(turn, raw, asking) {
               : t("steps.via", { label: step.info.label }),
             text: step.info.label,
           }),
+        browserRead(step) &&
+          h("span", { class: "badge badge-src", title: t("steps.browser"), text: t("steps.browser.short") }),
         step.info?.auto &&
           !step.info?.ladder &&
           h("span", { class: "badge badge-auto", title: t("step.auto.title"), text: t("step.auto") }),
@@ -406,6 +462,7 @@ function stepRow(turn, raw, asking) {
               step.summary && h("p", { class: "step-summary", text: step.summary }),
               step.preview && h("p", { class: "step-preview", text: step.preview }),
             ]),
+        browserCard(step),
         step.info?.fallback_from &&
           !step.info?.trail &&
           h("p", {
@@ -454,6 +511,7 @@ function groupRow(turn, row, asking) {
     const note = [
       step.info?.ladder && (t(`step.ladder.${step.info.ladder}`) === `step.ladder.${step.info.ladder}` ? t("step.ladder") : t(`step.ladder.${step.info.ladder}`)),
       step.info?.label,
+      browserRead(step) && t("steps.browser"),
       step.status === "empty" && t("status.empty"),
     ].filter(Boolean).join(" · "); // prettier-ignore
     return h(

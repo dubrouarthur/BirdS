@@ -1132,7 +1132,9 @@ def test_static_payload_budget():
     # the page to its project, the preview follows links between the site's pages; canvas.js +1.6 kB, canvas-code.js
     # +0.6 kB): measured 5101026, ceiling 5102500
     # merged with the new project built by the work loop and the above (10/12/2026): measured 5167542, ceiling 5169000
-    assert total < 5169000, f"static payload is {total} bytes"
+    # « Page lue dans un navigateur » (10/12/2026, docs/BROWSER.md: turns.js the card and its blob: thumbnail,
+    # activity-data.js browserRead, app.css .step-browser, i18n.js FR/EN; +5.0 kB): measured 5172524, ceiling 5174000
+    assert total < 5174000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
