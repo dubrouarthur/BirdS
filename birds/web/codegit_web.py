@@ -365,6 +365,8 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
             ttl = 30.0
         store = Store(os.environ.get("BIRD_CODE_DIR") or None, settings.signing_secret, ttl)
     app.state.code_projects = store
+    global STORE
+    STORE = store
     secret = settings.signing_secret
 
     if egress_cfg is None:
@@ -855,6 +857,30 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
         return _oauth_page(gh.seal_token(token, owner_of(request), studio_key()), "")
 
     return store
+
+
+STORE: Store | None = None  # the app's store (one app per process), for the turn's tools (backends.py)
+
+
+def turn_tools(canvas, lang: str, cfg) -> list:
+    """The tools of a code project open in the canvas (``canvas["project"]``), or []: an unknown project, a store
+    that lost it, or no project at all leaves the turn as it was."""
+    proj = (canvas or {}).get("project") if isinstance(canvas, dict) else None
+    if STORE is None or not proj:
+        return []
+    from .codegit_tools import tools
+
+    return tools(STORE, proj["id"], lang="en" if lang == "en" else "fr", cfg=cfg)
+
+
+def confirm_reason(tool: str, lang: str) -> str | None:
+    """The confirmation card's sentence for a project tool that asks first (``project_run``)."""
+    if tool != "project_run":
+        return None
+    return ("Bird veut lancer cette commande sur son ordinateur distant isolé (sans réseau), dans une copie du "
+            "projet : rien ne s'exécute sur le serveur de Bird ni sur votre ordinateur." if lang != "en" else
+            "Bird wants to run this command on its isolated remote computer (no network), in a copy of the project: "
+            "nothing runs on Bird's server or on your computer.")  # fmt: skip
 
 
 def _preview(repo, files, gitlinks) -> str:

@@ -361,3 +361,63 @@ def test_oauth_is_off_without_an_app_and_checks_its_state(tmp_path, monkeypatch)
     assert "bird_gh_oauth" in r.headers["set-cookie"] and "HttpOnly" in r.headers["set-cookie"]
     page = c.get("/api/code/github/oauth/callback?code=abcdefgh&state=forged").text
     assert 'data-error="state"' in page and 'content=""' in page
+
+
+# ------------------------------------------------------------------ the turn's project tools
+
+
+def test_project_tools_read_search_edit_commit(tmp_path):
+    from birds.harness import guard
+    from birds.web import canvas_web, codegit_tools
+
+    store = codegit_web.Store(tmp_path / "p", SECRET)
+    token, repo = store.new("Démo", {"kind": "zip"})
+    repo.commit({"src/app.py": b"def total(a, b):\n    return a - b\n", "README.md": b"# Demo\n"}, "Importe")
+    tools = {t.name: t for t in codegit_tools.tools(store, token, lang="fr", cfg=None)}
+    assert set(tools) == {"project_files", "project_read", "project_search", "project_edit"}  # no runner: no run
+    assert all(t.read_only for t in tools.values()) and tools["project_read"].info["server"] == "Projet · Démo"
+    assert "src/app.py" in tools["project_files"].run({})
+    assert "README" not in tools["project_files"].run({"glob": "src/*"})
+    assert "2      return a - b" in tools["project_read"].run({"path": "src/app.py"})
+    assert tools["project_search"].run({"text": "RETURN"}) == "src/app.py:2: return a - b"
+    out = tools["project_edit"].run({"path": "src/app.py", "search": "return a - b", "replace": "return a + b",
+                                     "message": "Corrige le calcul du total"})  # fmt: skip
+    assert "Corrige le calcul du total" in out and repo.files_at()["src/app.py"].endswith(b"return a + b\n")
+    assert repo.log()[0].subject == "Corrige le calcul du total"
+    # a bad message from the model: the message comes from the files
+    tools["project_edit"].run({"path": "notes.md", "search": "", "replace": "x\n", "message": "```oops```"})
+    assert repo.log()[0].subject == "Ajoute notes.md"
+    for bad in ({"path": "../etc/passwd"}, {"path": "src/nope.py"}):
+        with pytest.raises(guard.ToolError):
+            tools["project_read"].run(bad)
+    with pytest.raises(guard.ToolError):
+        tools["project_edit"].run({"path": "src/app.py", "search": "absent", "replace": "y", "message": "Change"})
+    # the browser's reference: checked, kept beside the document (never in it)
+    got = canvas_web.canvas_in({"doc": {"kind": "code", "code": {"files": [{"name": "src/app.py", "text": "x"}]}},
+                                "project": {"id": token, "head": repo.ref()}})  # fmt: skip
+    assert got["project"] == {"id": token, "head": repo.ref()} and "project" not in got["doc"]
+    assert canvas_web.canvas_in({"doc": got["doc"], "project": {"id": "cp_bad"}}).get("project") is None
+
+
+def test_project_run_goes_to_the_runner_only_and_asks_first(tmp_path, monkeypatch):
+    from birds.harness import runner
+    from birds.web import codegit_tools
+
+    class RCfg:
+        runner_url, runner_token, python_wall_s, cache_salt = "https://runner.example", "t" * 30, 20, "salt"
+
+    sent = {}
+    monkeypatch.setattr(runner, "put_file", lambda cfg, session, name, data: sent.update(name=name, zip=data))
+    monkeypatch.setattr(runner, "execute", lambda cfg, code, **kw: sent.update(code=code, kw=kw) or
+                        {"ok": True, "exit_code": 0, "stdout": "1 passed\n", "stderr": ""})  # fmt: skip
+    store = codegit_web.Store(tmp_path / "p", SECRET)
+    token, repo = store.new("Démo", {"kind": "zip"})
+    repo.commit({"test_x.py": b"def test_x():\n    assert 1\n"}, "Importe")
+    run = next(t for t in codegit_tools.tools(store, token, cfg=RCfg()) if t.name == "project_run")
+    assert not run.read_only  # asks before each command
+    out = run.run({"command": "python -m pytest -q"})
+    assert "1 passed" in out and "[exit code 0]" in out
+    assert sent["name"] == "project.zip" and sent["kw"]["kind"] == "shell"
+    assert sent["code"].endswith("python -m pytest -q")
+    assert zipfile.ZipFile(io.BytesIO(sent["zip"])).namelist() == ["test_x.py"]
+    assert "ordinateur distant isolé" in codegit_web.confirm_reason("project_run", "fr")

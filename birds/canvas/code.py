@@ -59,6 +59,15 @@ def safe_name(raw: object) -> str | None:
     return s
 
 
+def project_path(raw: object) -> bool:
+    """A file of a code project (docs/CODE_PROJECTS.md) keeps its folder (``src/app.js``) and may have no known
+    extension (``Makefile``): accepted in a document that came back from the browser when it is a safe relative
+    path (no ``..``, no ``.git``, no absolute path). The model's own fences still give flat names (``safe_name``)."""
+    from .gitrepo import safe_path
+
+    return isinstance(raw, str) and len(raw) <= 160 and safe_path(raw) == raw
+
+
 def name_lang(name: str) -> str:
     return EXT_LANG.get(name.rsplit(".", 1)[-1].lower(), "text")
 
@@ -288,6 +297,8 @@ def normalize(c: object) -> dict:
         if not isinstance(f, dict):
             raise ValueError("file")
         name = safe_name(f.get("name"))
+        if (not name or name != str(f.get("name"))) and project_path(f.get("name")):
+            name = str(f.get("name"))
         if not name or name != str(f.get("name")) or name.lower() in seen:
             raise ValueError("file name")
         seen.add(name.lower())
@@ -384,6 +395,10 @@ def merge(base: list[dict], new: list[dict], shown: set[str] | None = None) -> t
     for f in new:
         name = f["name"]
         key = name.lower()
+        if key not in by_name and "/" not in key:  # a project's file in a folder, named by its last part only
+            deep = [i for i, g in enumerate(out) if g["name"].lower().rsplit("/", 1)[-1] == key]
+            if len(deep) == 1:
+                key = out[deep[0]]["name"].lower()
         if key not in by_name and name == DEFAULT_NAME.get(f["lang"]):  # an unnamed fence: the file of its language
             same = [i for i, g in enumerate(out) if g["lang"] == f["lang"]]
             if len(same) == 1:
