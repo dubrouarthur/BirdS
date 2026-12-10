@@ -217,6 +217,60 @@ SHEET_PATCH = {
           "table: the column row, then every row (the old ones kept, the new ones filled, no cell left empty "
           "without reason). One short sentence before it, nothing else.",
 }  # fmt: skip
+# a free model (birds/canvas/free.py) edits a sheet on its Excel grid: column letters, row numbers, the titles in row
+# 1, so that a computed cell is a formula with the addresses it knows (live 10/12/2026, Bird 35B: with the plain table
+# it wrote constants, 0,138 / -0,18, and turned the totals into 1930; with the grid, =C2/B2-1 … =C7/B7-1 exactly).
+# Bird S 4B keeps SHEET_PATCH byte for byte.
+FREE_SHEET_PATCH = {
+    "fr": "[Canevas] Le tableau ouvert ({n} lignes, {m} colonnes), avec ses adresses Excel (lettres des colonnes, "
+          "numéros des lignes ; la ligne 1 est celle des titres) :\n{table}\nÉcris le tableau complet mis à jour, en "
+          "un seul tableau Markdown, sans la ligne des lettres ni la colonne des numéros : la ligne des colonnes, puis "
+          "toutes les lignes (les anciennes gardées, les nouvelles remplies). Toute cellule calculée (total, écart, "
+          "ratio, pourcentage) est une formule Excel avec ces adresses (=SUM(B2:B7), =C2/B2-1), jamais une valeur "
+          "recopiée ; une formule existante reste une formule. Une phrase courte avant, rien d'autre.",
+    "en": "[Canvas] The open sheet ({n} rows, {m} columns), with its Excel addresses (column letters, row numbers; row "
+          "1 holds the titles):\n{table}\nWrite the complete updated sheet as one Markdown table, without the letters "
+          "row or the numbers column: the column row, then every row (the old ones kept, the new ones filled). Every "
+          "computed cell (total, gap, ratio, percentage) is an Excel formula with these addresses (=SUM(B2:B7), "
+          "=C2/B2-1), never a copied value; an existing formula stays a formula. One short sentence before it, "
+          "nothing else.",
+}  # fmt: skip
+
+
+def grid_table(doc: dict) -> str:
+    """The sheet as Excel shows it: a letters row, a row-number column, the titles in row 1, formulas in Excel's own
+    addresses (sheetfx.to_ooxml)."""
+    from openpyxl.utils import get_column_letter
+
+    from . import sheetfx
+
+    cols, rows = _sheet(doc)
+    esc = lambda v: str(v).replace("|", "\\|")  # noqa: E731
+    out = ["|   | " + " | ".join(get_column_letter(i + 1) for i in range(len(cols))) + " |",
+           "|---|" + "---|" * len(cols), "| 1 | " + " | ".join(esc(c) for c in cols) + " |"]  # fmt: skip
+    for k, r in enumerate(rows, start=2):
+        out.append(f"| {k} | " + " | ".join(esc(sheetfx.to_ooxml(v)) for v in (r + [""] * len(cols))[: len(cols)])
+                   + " |")  # fmt: skip
+    return "\n".join(out)
+
+
+_LETTERS = re.compile(r"^[A-Z]{1,2}$")
+
+
+def _from_grid(cells: list[list[str]]) -> list[list[str]]:
+    """The answer to FREE_SHEET_PATCH as the panel stores it: a letters row and a row-number column the model kept
+    anyway are dropped, and formulas come back from Excel's addresses (titles in row 1) to the panel's (first data
+    row = 1)."""
+    from . import sheetfx
+
+    if cells and len(cells[0]) > 1 and all(_LETTERS.match(c.strip()) for c in cells[0][1:] if c.strip()) and \
+            not cells[0][0].strip():  # fmt: skip
+        cells = cells[1:]
+    if len(cells) > 1 and all(re.fullmatch(r"\d{1,4}", (r[0] if r else "").strip() or "x") for r in cells):
+        cells = [r[1:] for r in cells]
+    return [[sheetfx.from_ooxml(c) if c.startswith("=") else c for c in r] for r in cells]
+
+
 TARGET = {
     "fr": "[Canevas] Le bloc à modifier :\n{block}\nRéécris uniquement ce bloc, complet, dans le même format.",
     "en": "[Canvas] The block to change:\n{block}\nRewrite only this block, complete, in the same format.",
@@ -426,9 +480,10 @@ def same_doc(a: dict | None, b: dict | None) -> bool:
     return [(x.get("id"), _content(x)) for x in ba] == [(x.get("id"), _content(x)) for x in bb]
 
 
-def sheet_from_answer(text: str, base: dict | None) -> dict | None:
+def sheet_from_answer(text: str, base: dict | None, grid: bool = False) -> dict | None:
     """The sheet's next version from the model's answer: its first Markdown table (the column row, then the rows),
-    under the base's title and language. None when the answer holds no table with a row."""
+    under the base's title and language. None when the answer holds no table with a row. ``grid``: the answer to
+    FREE_SHEET_PATCH (Excel addresses, ``_from_grid``)."""
     lines = str(text or "").replace("\r\n", "\n").split("\n")
     start = next((i for i, ln in enumerate(lines) if ln.strip().startswith("|") or ln.count("|") >= 2), None)
     if start is None:
@@ -438,8 +493,12 @@ def sheet_from_answer(text: str, base: dict | None) -> dict | None:
         if "|" not in ln:
             break
         block.append(ln.strip())
-    cells = [[dsl._cut(dsl._clean_inline(c), 300) for c in ln.strip("|").split("|")]
-             for ln in block if not dsl._SEP_ROW.match(ln)]  # fmt: skip
+    cells = [[dsl._cut(dsl._clean_inline(c), 300) for c in re.split(r"(?<!\\)\|", ln.strip().strip("|"))]
+             for ln in block if not dsl._SEP_ROW.match(ln)] if grid else \
+        [[dsl._cut(dsl._clean_inline(c), 300) for c in ln.strip("|").split("|")]
+         for ln in block if not dsl._SEP_ROW.match(ln)]  # fmt: skip
+    if grid:
+        cells = _from_grid([[c.replace("\\|", "|") for c in r] for r in cells])
     if len(cells) < 2:
         return None
     cols = cells[0][: dsl.MAX_SHEET_COLS]
@@ -1143,6 +1202,8 @@ class Plan:
     # characters of code files shown whole on a patch turn (0: code.PROMPT_BUDGET); a model with a larger answer
     # budget sees, and may rewrite, a whole long page (files_budget_for)
     files_budget: int = 0
+    grid: bool = False  # a sheet's edit on its Excel grid (FREE_SHEET_PATCH): a free model only
+    fmt: str = ""  # mode « deliver »: the file format the open deliverable is handed over in (deliver.format_of)
 
 
 def files_budget_for(cfg) -> int:
@@ -1791,6 +1852,11 @@ def turn_message(p: Plan, user_sent: str, lang: str) -> str:
         from . import free
 
         more += "\n\n" + free.patch_note(doc["kind"], lg)
+    if doc.get("kind") == "sheet" and p.grid:
+        sh = doc.get("sheet") or {}
+        return user_sent + "\n\n" + FREE_SHEET_PATCH[lg].format(n=len(sh.get("rows") or []),
+                                                               m=len(sh.get("columns") or []),
+                                                               table=grid_table(doc)) + more  # fmt: skip
     if doc.get("kind") == "sheet":
         sh = doc.get("sheet") or {}
         return user_sent + "\n\n" + SHEET_PATCH[lg].format(n=len(sh.get("rows") or []), m=len(sh.get("columns") or []),
@@ -1886,7 +1952,7 @@ def compute_for(p: Plan, words: str, lang: str, settle: bool = False) -> Callabl
         return create
 
     if (p.base or {}).get("kind") == "sheet":
-        return lambda text: sheet_from_answer(text, p.base)
+        return lambda text: sheet_from_answer(text, p.base, p.grid)
 
     def patched(text: str) -> dict | None:
         ops, how = patch.parse_patch(text, p.base, words, p.target, sources=sources_of(p))

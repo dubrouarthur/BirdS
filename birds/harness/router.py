@@ -811,6 +811,8 @@ _FEW_SHOT = {
          '"needs_web":false}'),
         ("Livrable ouvert : code « Vélos cargo » (index.html, style.css)\nMessage : ajoute une section sur pourquoi "
          "des vélos cargo à Paris", '{"modules":[],"agent":"off","needs_web":false,"canvas":"edit"}'),
+        ("Livrable ouvert : document « Rapport » (5 sections)\nMessage : envoie-le moi en Word",
+         '{"modules":[],"agent":"off","needs_web":false,"canvas":"deliver"}'),
         ("Livrable ouvert : document « Rapport » (5 sections)\nMessage : quelle météo demain à Lyon ?",
          '{"modules":[{"tool":"get_weather","args":{"place":"Lyon","day":"demain"}}],"agent":"off",'
          '"needs_web":false,"canvas":"none"}'),
@@ -850,6 +852,8 @@ _FEW_SHOT = {
          "highest first", '{"modules":[{"tool":"make_chart","args":{}}],"agent":"off","needs_web":false}'),
         ("Open deliverable: code \"Cargo bikes\" (index.html, style.css)\nMessage: ok put the report into the site",
          '{"modules":[],"agent":"off","needs_web":false,"canvas":"edit"}'),
+        ("Open deliverable: deck \"Remote work\" (6 slides)\nMessage: can I get it as a pptx?",
+         '{"modules":[],"agent":"off","needs_web":false,"canvas":"deliver"}'),
         ("Open deliverable: deck \"Remote work\" (6 slides)\nMessage: write a report about cargo bikes",
          '{"modules":[{"tool":"office","args":{"kind":"document","subject":"cargo bikes","research":"topic"}}],'
          '"agent":"auto","needs_web":true,"canvas":"new"}'),

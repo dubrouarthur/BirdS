@@ -4251,6 +4251,11 @@ class Agent:
                         str(e),
                         f"Error: blocked by the security policy ({e}).",
                     )
+                    if name == "read_page" and str(e).startswith(("scheme not allowed: none", "invalid URL")):
+                        # « Ecart > 10% » given as a URL (live 10/12/2026): not an address, never a security refusal
+                        from birds.harness import toolerrors
+
+                        result = toolerrors.not_an_address(run.lang)
                     result = _calm_failure(name, "blocked", e, run.lang, step) or result
                 except guard.ToolError as e:
                     step.error, result = str(e), f"Error: {e}"

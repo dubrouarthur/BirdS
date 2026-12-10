@@ -2000,8 +2000,22 @@ _CODE_HEAD = re.compile(
 _ID_HEAD = re.compile(r"\b(?:ann[ée]es?|years?|exercice|id|identifiant|n°|no\.?|num[ée]ro)(?!\w)", re.I)
 
 
+# a column whose header names its currency (« Prévu (€) », « Montant en euros », « Cost ($) »): its plain figures are
+# amounts (live 10/12/2026: a budget in euros showed « 1,930 » with no € in the file)
+_MONEY_HEAD = ((re.compile(r"€|\beuros?\b|\(eur\)|\ben eur\b", re.I), "€"), (re.compile(r"\$|\busd\b|\bdollars?\b", re.I), "$"))
+
+
 def typed_cell(value, header: str = ""):
     """(value, number_format or None) for one cell written by the model, under the column `header`."""
+    value, fmt = _typed_cell(value, header)
+    if fmt in ("#,##0", "#,##0.00") and not isinstance(value, bool):
+        for rx, sym in _MONEY_HEAD:
+            if rx.search(str(header or "")):
+                return value, f'{fmt} "{sym}"'
+    return value, fmt
+
+
+def _typed_cell(value, header: str = ""):
     if isinstance(value, bool) or value is None:
         return value, None
     head = str(header or "")

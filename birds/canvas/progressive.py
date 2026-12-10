@@ -667,8 +667,11 @@ def write_message(o: Outline, i: int, words: str, lang: str, got: Gathered, lead
     visual = it.visual
     if visual == "chart":
         visual = "chart_data" if got.chart else ("chart_request" if it.data == "request" else "kpi" if facts else "")
-    if visual == "kpi" and not any(re.search(r"\d", t) for _, t in facts) and not re.search(r"\d", words):
-        visual = ""  # key figures with no figure to show: points only, never invented numbers
+    if visual in ("kpi", "chart_request") and not any(re.search(r"\d", t) for _, t in facts) and \
+            not re.search(r"\d", words):  # fmt: skip
+        # key figures, or a chart of the request's figures, with no figure to show: points only, never invented
+        # numbers (live 10/12/2026: « Capacité installée: <nombre> » copied from the hint, shown as a table)
+        visual = ""
     if visual == "image" and not got.media:
         visual = ""
     hint = (
@@ -902,6 +905,9 @@ def _clean(text: str) -> str:
     s, what = placeholders.unwrap(text)
     if what:
         text = s
+    # a slot inside a sentence (« ancien chef de projet chez <entreprise>. »): the whole sentence goes, never the
+    # slot alone (live 10/12/2026: « chez . » shipped)
+    text = placeholders.drop_inner(text)
     return re.sub(r"\s{2,}", " ", _NOTE.sub(" ", text)).strip(" :–—-")
 
 

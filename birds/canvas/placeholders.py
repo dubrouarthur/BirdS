@@ -144,6 +144,44 @@ def unwrap(text: object) -> tuple[str, str]:
     return (m.group(2).strip() + (" " + cites if cites else "")).strip(), "unwrapped"
 
 
+_INNER = re.compile(r"<(/?)([^<>\n]{1,80})>")
+_SENTENCES = re.compile(r"(?<=[.!?;])\s+")
+
+
+def inner_slot(text: object) -> bool:
+    """A format slot inside a longer field (« Capacité installée: <nombre> », « chez <entreprise>. »)."""
+    return any(is_slot(m.group(2), bool(m.group(1))) and not literal(m.group(2))
+               for m in _INNER.finditer(str(text or "")))  # fmt: skip
+
+
+# what a sentence may not end on once its slot is cut out: a preposition, an article, a colon (« chez . »,
+# « Capacité installée: »), or nothing but a unit (« MW »)
+_DANGLING = re.compile(r"(?:\b(?:chez|de|du|des|d|à|au|aux|en|par|pour|avec|sur|dans|le|la|les|l|un|une|et|ou|"
+                       r"at|of|for|with|by|in|on|to|the|a|an|and|or)|[:–—-])\W*$", re.I)  # fmt: skip
+
+
+def _cut_slots(sentence: str) -> str:
+    """The sentence with its slots cut out, or '' when what is left is broken (a dangling word, a lone unit)."""
+    left = _INNER.sub(lambda m: "" if is_slot(m.group(2), bool(m.group(1))) and not literal(m.group(2))
+                      else m.group(0), sentence)  # fmt: skip
+    left = re.sub(r"\s+([.,;:!?])", r"\1", re.sub(r"\s{2,}", " ", left)).strip()
+    core = _TRAIL_CITES.sub("", left).rstrip(" .;!?")
+    if len(_WORDY.findall(core)) < 4 or _DANGLING.search(core) or not re.search(r"\w", core):
+        return ""
+    return left
+
+
+def drop_inner(text: object) -> str:
+    """The field without its format slots: a slot is cut out only when the sentence still stands without it
+    (« à partir de 2028 <date> [2] » → « à partir de 2028 [2] »); a sentence left broken goes whole, never
+    « chez . » nor « Capacité installée: ». '' when nothing stands."""
+    s = str(text or "")
+    if not inner_slot(s):
+        return s
+    out = [x if not inner_slot(x) else _cut_slots(x) for x in _SENTENCES.split(s)]
+    return " ".join(x for x in out if x).strip()
+
+
 def is_call(m: re.Match) -> bool:
     """A « [2] » glued to a one-character word is an index (« M[2] », « a[1] »), not a call."""
     s, i = m.string, m.start()
@@ -215,6 +253,9 @@ class _Run:
             self.note("format slot dropped")
         elif what == "unwrapped":
             self.note("chevrons removed")
+        elif inner_slot(s):
+            s = drop_inner(s)
+            self.note("sentence with a format slot dropped")
         return self.marks(s).strip() if s else ""
 
 

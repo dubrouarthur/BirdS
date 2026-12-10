@@ -59,6 +59,8 @@ def _carry(old: dict, nb: dict) -> None:
     model may not carry them: a hand-written alt text is never lost on a rewrite)."""
     if not nb.get("layout") and old.get("layout") in dsl.LAYOUT_NAMES:
         nb["layout"] = old["layout"]
+    if old.get("notes") and not nb.get("notes"):
+        nb["notes"] = old["notes"]  # speaker notes the rewrite did not mention are kept, never lost on a replace
     # the Sources slide stays the Sources slide (its list is rebuilt from doc.sources); the slide's footer source
     # stays when the model wrote no marker back and the points are still the old facts
     _carry_sources(old, nb)
@@ -183,6 +185,13 @@ def apply(doc: dict, ops: list[dict]) -> tuple[dict, list[str], list[str]]:
             nb = _fresh(out, dsl.clone(blocks[i]))
             blocks.insert(i + 1, nb)
             done.append(f"duplicate {blocks[i]['id']} -> {nb['id']}")
+        elif kind == "notes":
+            i = _index(out, op.get("id"))
+            if i < 0:
+                failed.append(f"notes: no block {op.get('id')}")
+                continue
+            blocks[i]["notes"] = dsl._cut(str(op.get("text") or "").strip(), dsl.MAX_TEXT)
+            done.append(f"notes {blocks[i]['id']}")
         elif kind == "theme":
             name = dsl.theme_of(op.get("theme")) or (op.get("theme") if op.get("theme") in dsl.THEMES else None)
             if not name:
@@ -930,7 +939,7 @@ _OP = re.compile(
     r"insert[- ]?after|insert|ins[èe]re[rz]?(?: apr[èe]s)?|add[- ]?after|add|append|ajoute[rz]?(?: apr[èe]s)?|after|"
     r"apr[èe]s|before|avant|insert[- ]?before|start|d[ée]but|end|fin|delete|remove|supprime[rz]?|retire[rz]?|"
     r"move|d[ée]place[rz]?|theme|th[èe]me|subtitle|sous[- ]titre|title|titre|cell|cellule|read|lis|lire|"
-    r"figure)\b\s*:?\s*(?P<rest>.*)$",
+    r"figure|notes?)\b\s*:?\s*(?P<rest>.*)$",
     re.I,
 )
 
@@ -1075,6 +1084,16 @@ def parse_patch(text: str, doc: dict, words: str = "", target: str | None = None
                     continue
             elif re.match(r"cell|read|lis|lire|figure", raw_verb):
                 continue  # document-only lines on a deck: nothing to do (never slide text)
+            if re.match(r"notes?$", raw_verb):
+                # « @notes b3 » then the text: the speaker notes alone, the slide kept as it is (live 10/12/2026:
+                # notes asked on every slide meant 11 full replaces, 3 written, layouts lost)
+                said = "\n".join(body).strip()
+                said = re.sub(r"^(?:notes?(?: de l['’]orateur)?|speaker notes)\s*:\s*", "", said, flags=re.I).strip()
+                if kind == "deck" and bid_s and said:
+                    ops.append({"op": "notes", "id": bid_s, "text": said})
+                else:
+                    repairs.append("notes line without a slide or a text: ignored")
+                continue
             if verb == "theme":
                 ops.append({"op": "theme", "theme": rest.split()[0] if rest else ""})
                 continue
@@ -1103,6 +1122,11 @@ def parse_patch(text: str, doc: dict, words: str = "", target: str | None = None
             if verb == "replace":
                 target_id = bid_s or parsed[0].get("id")
                 if _index(doc, target_id) < 0:
+                    if words and not _ADD_ASK.search(words):
+                        # nothing was asked to be added: a replace of a block that does not exist changes nothing
+                        # (live 10/12/2026: such inserts duplicated sections on « ton plus formel »)
+                        repairs.append(f"replace of unknown block {target_id}: refused")
+                        continue
                     repairs.append(f"replace of unknown block {target_id}: inserted instead")
                     ops += [{"op": "insert", "after": _default_after(doc, words), "block": b} for b in parsed]
                     continue
@@ -1333,6 +1357,17 @@ def fit(ops: list[dict], words: str, doc: dict, repairs: list[str]) -> list[dict
         if kind == "insert" and short and not add:
             repairs.append("insert on a shortening ask: ignored")
             continue
+        if kind == "insert" and not add:
+            same = _same_title(doc, op.get("block") or {})
+            if same is not None and same[1] == "block" and not any(o.get("op") == "replace" and o.get("id") == same[0]
+                                                                   for o in ops):  # fmt: skip
+                # « passe tout le document dans un ton plus formel »: a section written again under its own title is
+                # that section's new text, never a second copy of it (live 10/12/2026: 7 → 9 sections)
+                repairs.append(f"insert of an existing section on a non-add ask: replace of {same[0]}")
+                op = {"op": "replace", "id": same[0], "block": op["block"]}
+            elif same is not None:
+                repairs.append(f"insert repeating a title of {same[0]} on a non-add ask: ignored")
+                continue
         if kind == "replace" and short and not add:
             j = _index(doc, op.get("id"))
             if j >= 0 and _size(op["block"]) > _size(doc["blocks"][j]):
@@ -1340,6 +1375,21 @@ def fit(ops: list[dict], words: str, doc: dict, repairs: list[str]) -> list[dict
                 continue
         out.append(op)
     return out
+
+
+def _same_title(doc: dict, block: dict) -> tuple[str, str] | None:
+    """(id, 'block' | 'heading') of the existing block whose title — or one of whose sub-headings — is the new
+    block's title (folded), or None."""
+    title = _fold(block.get("title") or "")
+    if not title:
+        return None
+    for b in doc.get("blocks") or []:
+        if _fold(b.get("title") or "") == title:
+            return str(b.get("id")), "block"
+    for b in doc.get("blocks") or []:
+        if any(p.get("t") == "heading" and _fold(p.get("text") or "") == title for p in b.get("parts") or []):
+            return str(b.get("id")), "heading"
+    return None
 
 
 _OUTLINE_ITEM = re.compile(r"^\s*\[\s*b\d{1,4}\s*\]\s")

@@ -188,6 +188,9 @@ def _plan_for(request, words: str, lang: str, enabled: bool = True, attached: bo
     except Exception:  # noqa: BLE001 - the canvas must never break an ordinary turn
         _LOG.warning("canvas plan failed", exc_info=True)
         return None
+    if p is None and agent is not None and not attached and not isinstance((canvas or {}).get("doc"), dict) and \
+            not (canvas or {}).get("ref"):  # fmt: skip
+        p = router_create(agent, words, lang, history)
     if p is not None and p.mode == "create" and p.kind == "diagram" and not attached:
         from birds.harness import diagram_intents
 
@@ -254,6 +257,54 @@ def redo_plan(canvas: dict, doc: dict, kind: str, words: str, lang: str, got, hi
     _LOG.info(json.dumps({"event": "canvas_router", "canvas": "redo", "subject": bool(choice.subject),
                           "query": bool(choice.query), "avoid": len(choice.avoid)}))  # fmt: skip
     return p
+def wants_web(agent, words: str) -> bool:
+    """Whether this turn may look things up on the web: the router's own ``needs_web`` or Mode Agent « on » (its
+    memoised decision for this turn), or an address in the words. Router off: True (the turn is unchanged)."""
+    if _URL.search(words or "") or re.search(r"\bwww\.\S+", words or ""):
+        return True
+    memo = getattr(agent, "_router_memo", None)
+    got = memo[1] if isinstance(memo, tuple) and len(memo) == 2 else None
+    if got is None or not getattr(got, "active", False):
+        return True
+    return bool(got.decision.needs_web or got.decision.agent == "on")
+
+
+# the router's office kinds that the canvas makes (a mail stays in the chat; a sheet is the trained make_sheet's file)
+OFFICE_CANVAS = {"document": "doc", "slides": "deck"}
+
+
+def router_create(agent, words: str, lang: str, history) -> turn.Plan | None:
+    """A new deck or document the parsers did not see (« rédige un cours de … avec exercices », « fais-moi un CV »,
+    « écris la lettre de motivation »): the router's own ``office`` decision opens the canvas (CLAUDE.md « le modèle
+    décide »). The call is the one ``Agent.run`` makes anyway (memoised: no extra generation). The parsers' known
+    false-trigger families stay a guard: a how-to, a question, a short text (« en 3 lignes »), a summary or a
+    translation of a text are answered in the chat (live 10/12/2026: 17 of 29 document turns took the chat)."""
+    from birds.canvas import intents as ci
+    from birds.harness import router
+
+    w = (words or "").strip()
+    head = w[:400]
+    if not w or len(w) > 4000 or ci._HOWTO.search(w[:160]) or ci._QUESTION.search(head) or ci._SHORT.search(head) \
+            or _CHAT_TASK.search(head[:160]):  # fmt: skip
+        return None
+    try:
+        got = router.plan_turn(agent, words, history, attached=False, lang=lang, deadline=time.monotonic() + 30.0)
+    except Exception:  # noqa: BLE001 - the router never breaks an ordinary turn
+        return None
+    c = got.decision.get("office") if got.active else None
+    kind = OFFICE_CANVAS.get(str((c.args if c is not None else {}).get("kind") or ""))
+    if kind is None:
+        return None
+    _LOG.info(json.dumps({"event": "canvas_router", "canvas": "create", "kind": kind, "source": "router"}))
+    return turn.Plan("create", kind, turn.new_aid())
+
+
+# a text to transform in the chat (« résume ce texte », « traduis … », « explique … »): never a new deliverable
+_CHAT_TASK = re.compile(r"^\W*(?:(?:peux-tu|pourrais-tu|tu peux|can you|please|stp)\s+(?:me\s+|m['’])?)?"
+                        r"(?:r[ée]sume[rz]?|traduis|tradui[rst]e?|translate|summari[sz]e|explique[rz]?|explain|"
+                        r"corrige[rz]?|relis|proofread)\b", re.I)  # fmt: skip
+
+
 def _create_ask(agent, p: turn.Plan, words: str, lang: str, history) -> turn.Plan | None:
     """A new deliverable whose request misses what it needs (« fais un document sur la directive »): the model's
     clarifying question (birds/harness/clarify.py) is asked before anything is written. The router's call is the one
@@ -341,6 +392,17 @@ def _model_plan(agent, p, canvas: dict, words: str, lang: str, attached: bool, h
         return redo_plan(canvas, doc, kind, words, lang, got, history)
     if d.canvas == "redo":
         d.canvas = "edit"  # a page or a diagram on the wrong subject: an edit of it (the patch below)
+    from birds.canvas import deliver
+
+    if d.canvas == "deliver" and kind in deliver.FORMATS and (p is None or p.mode in ("create", "patch")):
+        # « Exporte-le en .docx »: the file of the version shown, nothing rewritten (the page builds it with its
+        # pictures, and a Word file opened here comes back patched: canvas.js exportAs)
+        fmt = deliver.format_of(words, kind)
+        made = turn.Plan("deliver", kind, canvas.get("aid") or turn.new_aid(), doc, int(canvas.get("version") or 1),
+                         said=deliver.said(kind, fmt, str(doc.get("title") or ""), lang))  # fmt: skip
+        made.fmt, made.chips = fmt, deliver.chips(kind, fmt, lang)
+        _LOG.info(json.dumps({"event": "canvas_router", "canvas": "deliver", "format": fmt, "source": "router"}))
+        return made
     if d.canvas == "edit" and (p is None or p.mode == "create"):
         why = intents.edit_veto(words, kind)
         if why:
@@ -1434,6 +1496,12 @@ def _run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str
         return run_restore(p, ctx, agent, lang)
     if p.mode == "ask":
         return run_said(p, agent, lang, words)
+    if p.mode == "deliver":
+        ctx.emit({"type": "canvas", "phase": "deliver", "aid": p.aid, "kind": p.kind, "format": p.fmt})
+        run = run_said(p, agent, lang, words)
+        # the answer's card is the version handed over (CLAUDE.md « Continuité des échanges »: the element shown)
+        run.canvas = {"aid": p.aid, "version": p.version, "doc": p.base, "next": list(p.chips or [])}
+        return run
     if p.mode == "create" and p.prior:
         # the subject is the earlier request's; this message says what to change in the new version
         words, user_sent = f"{p.prior}\n{words}", f"{p.prior}\n\n{user_sent}"
@@ -1498,6 +1566,11 @@ def _run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str
 
     if not any(i.kind == "mail" for i in taskplan.extract(words, lang)):
         hide += ("draft_email",)
+    if p.mode == "patch" and kind in ("doc", "deck", "sheet") and not wants_web(agent, words):
+        # an edit of a document, a deck or a sheet with no research asked: no web tools (live 10/12/2026: « mets en
+        # rouge les écarts > 10 % » called read_page on a non-address, and the refusal came back as « accès bloqué
+        # par la sécurité » instead of the edit)
+        hide += ("web_search", "read_page")
     # a page's edit writes its files: only the lookups a page may need are offered (live 10/12/2026: « ajoute au
     # site un formulaire de contact » answered by a run_python counting quotes and « c'est ajouté », no new version)
     code_edit = p.mode == "patch" and kind == "code"
@@ -1565,7 +1638,7 @@ def _run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str
                 doc = None
         elif (p.base or {}).get("kind") == "sheet":
             # a sheet's edit is its whole table written again (turn.SHEET_PATCH): rows added, a column, a total
-            doc = turn.sheet_from_answer(text, p.base)
+            doc = turn.sheet_from_answer(text, p.base, p.grid)
             if doc is not None:
                 before = text.split("|", 1)[0].strip()  # the sentence before the table; the table is the card
                 repairs.append("sheet patch: the table written in the answer became the next version")
@@ -2109,6 +2182,8 @@ def free_for(p: turn.Plan, agent) -> None:
     from birds.canvas import free
 
     kind = p.kind if p.mode == "create" else (p.base or {}).get("kind")
+    if kind == "sheet" and p.mode == "patch" and free.enabled(getattr(agent, "llm", None)):
+        p.grid = True  # its edit on the Excel grid: computed cells written as formulas (turn.FREE_SHEET_PATCH)
     if kind in ("deck", "doc") and free.enabled(getattr(agent, "llm", None)):
         from birds.canvas import dsl
 
