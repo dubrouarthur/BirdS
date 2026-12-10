@@ -180,7 +180,10 @@ allow-scripts` — **aucune requête réseau**. La CSP de l'application n'autori
 - **Points d'accès** (`same-origin`, limite de débit, code d'accès comme `/api/tool`) : `POST /api/canvas/export`
   (document revalidé champ par champ — types, tailles, identifiants `b\d+`, parties connues ; corps ≤ 4,4 Mo pour
   Vercel ; images ≤ 10 × 700 Ko base64 ; aucun chemin de fichier venu du client), `POST /api/canvas/image` (requête de
-  mots, identifiant de média contrôlé), `POST /api/canvas/check`, `GET /canvas/frame`. Le document envoyé avec un
+  mots, identifiant de média contrôlé), `POST /api/canvas/check`, `GET /canvas/frame`, `POST /api/canvas/import`
+  (un .docx joint, ≤ 2 Mo, ouvert en document : `birds/canvas/docx_round.py`, rien n'est gardé ; l'export reçoit le
+  fichier d'origine, vérifié par son SHA-256, et rend ce fichier avec les changements écrits dedans, en-tête
+  `X-Bird-Docx: patched`, sinon un nouveau fichier, `rebuilt`). Le document envoyé avec un
   message est revalidé ; invalide, il est ignoré (le tour reste ordinaire), trop gros (> 400 000 caractères) : 413.
 - **Injection de formules** : à l'export .xlsx, les formules qui sortent du fichier (`HYPERLINK`, `WEBSERVICE`, DDE
   `cmd|…`, liens externes…) sont écrites comme texte (moteur bureautique) ; le CSV préfixe d'une apostrophe toute

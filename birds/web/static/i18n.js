@@ -680,6 +680,9 @@ export const STRINGS = {
     "fp.compare.note":
       "Moyenne sur {a} et {b} réponses : un ordre de grandeur, pas une mesure contrôlée.",
     "fp.how": "Comment lire ces chiffres",
+    "fp.models": "Par modèle",
+    "fp.models.figure": "≈ {out} Wh pour 1 000 jetons écrits, {in} Wh pour 1 000 jetons lus (carte graphique et service compris)",
+    "fp.models.pending": "Estimation à venir : aucun chiffre sourcé pour l'instant, donc aucun chiffre affiché.",
     "fp.how.counted":
       "Compté : relevé tel quel par le serveur (jetons, appels d'outils, octets).",
     "fp.how.measured":
@@ -888,6 +891,8 @@ export const STRINGS = {
     "att.kind.db": "Base",
     "att.chars": "{n} car.",
     "att.excerpt": "Voir le contenu extrait",
+    "att.docx.open": "Modifier dans Bird",
+    "att.docx.open.label": "Modifier {name} dans Bird : le fichier téléchargé gardera sa mise en page",
     "att.send.one": "Envoyer avec 1 pièce jointe",
     "att.send.many": "Envoyer avec {n} pièces jointes",
     "att.note.images": "Les images sont réduites dans votre navigateur et envoyées au serveur du modèle avec ce message, puis oubliées.",
@@ -2247,6 +2252,9 @@ export const STRINGS = {
     "fp.compare.note":
       "Average over {a} and {b} answers: an order of magnitude, not a controlled measurement.",
     "fp.how": "How to read these numbers",
+    "fp.models": "By model",
+    "fp.models.figure": "≈ {out} Wh per 1,000 tokens written, {in} Wh per 1,000 tokens read (graphics card and service included)",
+    "fp.models.pending": "Estimate to come: no sourced figure yet, so no figure is shown.",
     "fp.how.counted":
       "Counted: reported as is by the server (tokens, tool calls, bytes).",
     "fp.how.measured":
@@ -2452,6 +2460,8 @@ export const STRINGS = {
     "att.kind.db": "Database",
     "att.chars": "{n} chars",
     "att.excerpt": "See the extracted content",
+    "att.docx.open": "Edit in Bird",
+    "att.docx.open.label": "Edit {name} in Bird: the downloaded file keeps its layout",
     "att.send.one": "Send with 1 attachment",
     "att.send.many": "Send with {n} attachments",
     "att.note.images": "Images are downsized in your browser and sent to the model server with this message, then forgotten.",

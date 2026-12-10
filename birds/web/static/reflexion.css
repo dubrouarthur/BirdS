@@ -462,3 +462,48 @@
     min-block-size: 44px;
   }
 }
+
+/* ---- the model selector (model-picker.js, docs/MODELS.md): the same quiet pill and menu as Mode Réflexion, next to
+   Send; a model that cannot answer here is greyed with its reason */
+.md-pill[hidden] {
+  display: none;
+}
+.composer-row .md-pill {
+  margin-inline-end: 0;
+}
+.md-pill-name {
+  white-space: nowrap;
+}
+.md-opt {
+  grid-template-columns: minmax(0, 1fr) 18px;
+}
+.md-why {
+  justify-self: start;
+  margin-block-start: 3px;
+  padding: 1px 7px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 0.72rem;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+.md-opt.rf-off .rf-opt-hint {
+  opacity: 0.7;
+}
+.md-pill-short {
+  display: none;
+}
+@media (max-width: 400px) {
+  .md-pill {
+    padding-inline: 6px;
+  }
+  .md-pill .md-pill-name {
+    display: none;
+  }
+  .md-pill .md-pill-short {
+    display: inline;
+  }
+  .md-pill .rf-pill-caret {
+    display: none;
+  }
+}

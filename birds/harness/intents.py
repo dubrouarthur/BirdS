@@ -537,6 +537,11 @@ _WHERE_CUE = re.compile(
 )
 
 
+# « corrige ce texte et trouve-moi un restaurant à Lyon »: the place is asked for, whatever else is to write
+_FIND_VERB = re.compile(r"\b(?:trouve\w*|cherche\w*|recherche\w*|recommande\w*|conseille\w*|indique\w*|find|"
+                        r"look(?:ing)?\s+for|search\s+for|recommend|suggest)\b", re.I)  # fmt: skip
+
+
 def places(text: str, lang: str = "fr") -> Intent | None:
     raw = " ".join(_URL.sub(" ", text or "").split())
     if not raw or _NEVER.search(raw) or _NOT_A_MAP_CARD.search(raw) or _HOWTO.search(raw) or _PERSON_HOME.search(raw):
@@ -582,6 +587,12 @@ def places(text: str, lang: str = "fr") -> Intent | None:
             return Intent("find_places", None, keep_web=False)
         if kind and _ok(near):
             if _not_a_place(near) or re.match(r"chez\b", near, re.I):  # "près de chez Paul": a private home
+                return None
+            if (m.re is _RX_NEAR and _EDIT_ASK.search(raw) and not _WHERE_CUE.search(raw)
+                    and not _FIND_VERB.search(raw)):  # fmt: skip
+                # « fais-moi un CV… 3 ans d'expérience au café de la gare à Nantes » (live 09/12/2026: a place
+                # search started on « cafe », and the CV was refused): a place named in something to write is its
+                # content; with no where-is cue the model chooses
                 return None
             return Intent("find_places", {"query": kind, "near": near}, keep_web=False, mode="near")
     m = _RX_ROUTE.search(t)
@@ -1524,6 +1535,29 @@ def file_job_hint(text: str, lang: str = "fr", tiers=None) -> Intent | None:
     return offered
 
 
+_FJ_NO_FILE = re.compile(r"\b(?:converti\w*|transform\w*|convert\w*)\b[^.?!\n\d]{0,40}?\b(?:en|au\s+format|to|into|as)"
+                         r"\s+(?:un\s+|une\s+|a\s+|an\s+)?\.?(?:jpe?g|png|webp|pdf)\b", re.I)  # fmt: skip
+FILE_JOB_NO_FILE = {
+    "fr": "\n\n(Note de Bird : aucun fichier n'est joint à cette conversation. Bird convertit, fusionne, allège et "
+          "redimensionne les fichiers qu'on lui joint (images, PDF, tableaux, documents). Si la demande porte sur un "
+          "fichier, demande en une phrase de le joindre ; ne dis pas que tu ne peux pas le faire.)",
+    "en": "\n\n(Bird's note: no file is attached to this conversation. Bird converts, merges, shrinks and resizes the "
+          "files attached to it (pictures, PDFs, tables, documents). If the request is about a file, ask in one "
+          "sentence to attach it; do not say you cannot do it.)",
+}
+
+
+def file_job_without_file(text: str, lang: str = "fr") -> bool:
+    """The words ask for a job on a file while the conversation holds none (« convertis en png », « fusionne ces
+    deux PDF »): a hint for a note that has the model ask for the file (live 09/12/2026: « je n'ai accès à aucun
+    outil externe »). Never a how-to, the chat's own text, a content task or something to write."""
+    t = " ".join(unicodedata.normalize("NFC", text or "").replace("’", "'").split())
+    if not t or len(t) > 200 or any(p.search(t) for p in (_FJ_HOWTO, _FJ_CHAT, _FJ_WRITE, _FJ_INDEF, _FJ_CONTENT)):
+        return False
+    hit = file_job(t, lang, None)
+    return bool(hit is not None and hit.args) or bool(_FJ_NO_FILE.search(t))
+
+
 def file_job_only(text: str) -> bool:
     """The words ask for the job alone: no task on the document's content comes with it (read_file stays away)."""
     return not _FJ_CONTENT.search(text or "")
@@ -1604,3 +1638,42 @@ def _detect(text: str, attached: bool, lang: str) -> list[Intent]:
     else:
         out += [i for i in (w, p, c, f) if i]
     return out[:2]
+
+
+# ---------------------------------------------------------------- a chart of public data asked INTO a deliverable
+# « insère une courbe du bitcoin dans ce document » (owner report 09/12/2026): the word « document » made every data
+# parser read a piece of writing about the market, so no tool was hinted and the model wrote « ce contenu n'est pas
+# dans la demande ». The deliverable is only WHERE the chart goes: what is asked is « une courbe du bitcoin », and
+# the data parsers (finance_intents.quote, opendata_intents.statistics) read that. A hint like the others: the
+# router decides, and a subject no data tool knows (« un graphique de nos ventes ») starts nothing.
+_INS_VERB = (r"(?:ins[èée]r\w*|ajout\w*|rajout\w*|mets?|mettre|mettez|int[èée]gr\w*|place[rz]?|colle[rz]?|inclus|"
+             r"inclure|incorpore[rz]?|insert|add|put|include|paste|place|embed)")  # fmt: skip
+_INS_LEAD = (r"(?:ok|okay|oui|et|alors|maintenant|puis|ensuite|super|parfait|merci|please|now|and|then|great|"
+             r"peux[- ]tu|tu peux|pourrais[- ]tu|pouvez[- ]vous|can you|could you|stp|svp)")  # fmt: skip
+_INS_WHAT = (r"(?:graphiques?|graphes?|courbes?|diagrammes?|histogrammes?|charts?|graphs?|plots?|curves?|cours|"
+             r"[ée]volution|historique|price\s+history|price\s+chart|history|trend)")  # fmt: skip
+_INS_ARTIFACT = (r"(?:document|doc|rapport|note|dossier|compte[- ]rendu|pr[ée]sentation|deck|diaporama|diapos?|"
+                 r"slides?|report|presentation|canevas|canvas)")  # fmt: skip
+_INS_WHERE = re.compile(
+    rf"\b(?:dans|[àa]|au|en|sur|into|in|to|inside)\s+(?:(?:le|la|ce|cette|mon|ma|notre|the|this|my|our)\s+)?"
+    rf"{_INS_ARTIFACT}\b(?:\s+(?:ouverte?|en\s+cours|actuel(?:le)?|open|current))?", re.I)  # fmt: skip
+_CHART_INSERTION = re.compile(
+    rf"^\W*(?:{_INS_LEAD}[\s,!.]+){{0,3}}{_INS_VERB}(?:-(?:moi|y))?\s+(?:moi\s+|y\s+)?(?:aussi\s+|donc\s+|also\s+)?"
+    rf"(?:un|une|le|la|des|les|a|an|the|l['’])\s*(?P<what>{_INS_WHAT})\s+(?P<rest>\S.*)$", re.I | re.S)  # fmt: skip
+
+
+def chart_insertion(text: str, shown: bool = False) -> str | None:
+    """« courbe du bitcoin » for « insère une courbe du bitcoin dans ce document »: what the chart shows, when the
+    words ask to put a chart of something into a deliverable; None for anything else (« insère ce graphique dans le
+    document »: the conversation's own chart, canvas/inserts.py; a question; several lines). ``shown``: a
+    deliverable is open, so the words need not name it (« ajoute une courbe du bitcoin »)."""
+    t = " ".join((text or "").replace("’", "'").split())
+    if not t or len(t) > 200 or "?" in t.rstrip(" ?") or "\n" in (text or "").strip():
+        return None
+    m = _CHART_INSERTION.match(t)
+    if not m or not (shown or _INS_WHERE.search(m.group("rest"))):
+        return None
+    rest = " ".join(_INS_WHERE.sub(" ", m.group("rest")).split()).strip(" .,;:!?")
+    if not rest:
+        return None
+    return f"{m.group('what')} {rest}"

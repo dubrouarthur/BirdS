@@ -42,6 +42,20 @@ SHORT_LINE = {
     "en": "My model, Bird S 4B, is light, designed in France, and installs wherever you want.",
 }
 NAME_PLACEHOLDER = {"fr": "[Votre nom]", "en": "[Your name]"}
+_DEFAULT_MODEL = "Bird S 4B"
+
+
+def identity_line(lang: str, model: str = "", short: bool = False) -> str:
+    """The approved identity line naming the model that answers (birds/harness/models.py ``label``): Bird S 4B's is
+    the line above, word for word; another model's says the same without « léger » (only the 4B is the light one)."""
+    if not model or model == _DEFAULT_MODEL:
+        return (SHORT_LINE if short else IDENTITY_LINE)[lang]
+    if short:
+        return (f"Mon modèle, {model}, est conçu en France et s'installe où vous voulez." if lang == "fr" else
+                f"My model, {model}, is designed in France and installs wherever you want.")  # fmt: skip
+    return (f"Je suis Bird, conçu en France par Bird Models ; mon modèle, {model}, s'installe où vous voulez."
+            if lang == "fr" else
+            f"I'm Bird, designed in France by Bird Models; my model, {model}, installs wherever you want.")  # fmt: skip
 
 # who the sentence is about: the speaker (or Bird by name)
 _FIRST = r"(?:je|j'|moi|i|i'm|i've|i'd|myself|bird(?: s)?(?: 4b)?|ce mod[eè]le|this model|mon mod[eè]le|my model)"
@@ -246,8 +260,8 @@ _LEANS = re.compile(r"^\W*(?:c'est|c’est|il s'agit d|il s’agit d|cela (?:est
 
 
 class _State:
-    def __init__(self, lang: str, asked: str):
-        self.lang, self.asked = _lang(lang), asked or ""
+    def __init__(self, lang: str, asked: str, model: str = ""):
+        self.lang, self.asked, self.model = _lang(lang), asked or "", model or ""
         self.replaced = False  # the identity line was already given
         self.named = False  # the answer already introduced Bird (« Je suis Bird »)
         self.hits: list[str] = []
@@ -287,7 +301,7 @@ class _State:
             self.dropped = kind == "self_deprecation"
             return "\n" if sentence.endswith("\n") else ""
         self.replaced = self.last_me = True
-        line = (SHORT_LINE if self.named else IDENTITY_LINE)[self.lang]
+        line = identity_line(self.lang, self.model, short=self.named)
         lead = re.match(r"\s*(?:[-*+•]\s+|>\s*)?", sentence).group(0)  # a list item stays a list item
         tail = "\n" if sentence.endswith("\n") else (" " if sentence[-1:].isspace() else "")
         # « Mistral AI propose une famille de modèles : Bird est construit sur … »: a clean first clause stays
@@ -303,18 +317,19 @@ class _State:
         return lead + line + tail
 
 
-def check(text: str, lang: str = "fr", asked: str = "") -> tuple[str, list[str]]:
+def check(text: str, lang: str = "fr", asked: str = "", model: str = "") -> tuple[str, list[str]]:
     """(text with offending first-person sentences rewritten or dropped and a « Bird » signature replaced, the kinds
-    found). Idempotent; a text with nothing to fix comes back unchanged, byte for byte."""
+    found). Idempotent; a text with nothing to fix comes back unchanged, byte for byte. ``model``: the label of the
+    model that answered (the identity line names it; empty = Bird S 4B)."""
     if not text or not text.strip():
         return text, []
-    st = _State(lang, asked)
+    st = _State(lang, asked, model)
     out = "".join(st.one(p) if ok else p for p, ok in _pieces(text))
     if st.hits:
         out = re.sub(r"[ \t]{2,}", " ", out)
         out = re.sub(r"\n{3,}", "\n\n", out).strip()
         if not out:  # nothing left: the identity line when that was the fault, else the text as it was
-            out = IDENTITY_LINE[st.lang] if "identity" in st.hits else text.strip()
+            out = identity_line(st.lang, st.model) if "identity" in st.hits else text.strip()
     if _lang(lang) == "fr" and _WEB_SEARCH.search(out):  # « ni dans un web search rapide » (live 02/12)
         out = _WEB_SEARCH.sub(_plain_search, out)
         st.hits.append("franglais")
@@ -329,9 +344,9 @@ class SentenceGate:
     « . ! ? … » followed by a space, or at a line break), so an offending sentence is replaced before it is ever
     shown. Inside a fenced code block, lines go out as they come. ``finish`` releases the last, unfinished one."""
 
-    def __init__(self, emit: Callable[[str], None], lang: str = "fr", asked: str = ""):
+    def __init__(self, emit: Callable[[str], None], lang: str = "fr", asked: str = "", model: str = ""):
         self.emit, self.buf, self.code = emit, "", False
-        self.state = _State(lang, asked)
+        self.state = _State(lang, asked, model)
 
     def feed(self, text: str) -> None:
         self.buf += text

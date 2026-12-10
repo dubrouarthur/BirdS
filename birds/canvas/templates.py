@@ -201,6 +201,23 @@ def next_steps(doc: dict, lang: str = "fr") -> list[dict]:
         if len(out) < 3 and all(x["prompt"] != prompt for x in out):
             out.append({"label": label[:60], "prompt": prompt[:200]})
 
+    if (doc.get("source") or {}).get("kind") == "docx":
+        # a Word document someone wrote: no model's sections to fill in, its next steps are about its own text
+        kinds = {p.get("t") for b in doc.get("blocks") or [] for p in b.get("parts") or []}
+        add("Corriger l'orthographe" if fr else "Fix spelling",
+            "Corrige l'orthographe et la grammaire du document" if fr
+            else "Fix the spelling and grammar of the document")  # fmt: skip
+        if "table" not in kinds:
+            add("Tableau de synthèse" if fr else "Summary table",
+                "Ajoute un tableau de synthèse" if fr else "Add a summary table")  # fmt: skip
+        add("Plus concis" if fr else "More concise",
+            "Rends le document plus court" if fr else "Make the document shorter")  # fmt: skip
+        named = [b.get("title") for b in doc.get("blocks") or [] if b.get("title")]
+        if named and len(out) < 3:
+            t = str(named[0])[:40]
+            add(f"Développer « {t} »" if fr else f"Expand “{t}”",
+                f"Développe la section {t}" if fr else f"Expand the {t} section")  # fmt: skip
+        return out
     for name in st["missing"][:1] + st["optional_missing"][:1]:
         add(f"Ajouter « {name} »" if fr else f"Add “{name}”",
             f"Ajoute une section {name} au document" if fr else f"Add a {name} section to the document")  # fmt: skip

@@ -1,0 +1,154 @@
+"""The model selector's server side (docs/MODELS.md): which hosted models this deployment offers, which one answers a
+turn, and the per-turn client that keeps every call of the turn on that model.
+
+- ``Hosted.public()``: the selector's list for /api/health (id, label, FR/EN line, available or why not). Never an
+  endpoint, a served name or a key.
+- ``Hosted.choose(asked)``: the request's ``model`` checked against the registry. Unknown, or a model that is not
+  available (not configured, its endpoint down): the default model answers and the turn says so (``notice``), never
+  an error at send time.
+- ``Hosted.for_turn(key, emit)``: the backend of that model for ONE turn. For a model other than the default its
+  client is a ``models.TurnClient``: router, structured calls, the answer and the tools that call the model all go
+  to the chosen model; if it fails before anything was shown, the rest of the turn moves to the default model and the
+  page is told (a ``notice`` event), and the usage event names the model that really answered.
+
+Bird local serves the default model only: the others are listed, disabled, « En ligne uniquement ».
+"""
+
+from __future__ import annotations
+
+import copy
+
+from birds.harness import models
+
+DEFAULT = models.DEFAULT
+
+
+class Hosted:
+    def __init__(self, default_backend, extra: dict | None = None, *, local: bool = False,
+                 preferred: str | None = None):  # fmt: skip
+        """``default_backend``: the deployment's own (Bird S 4B), or None (demo only). ``extra``: {key: backend}
+        for the other configured models. ``local``: this process is a Bird local. ``preferred``: evaluations only
+        (BIRD_MODEL_EVAL): the model a request that names none is answered by."""
+        self.preferred = preferred if preferred in models.REGISTRY and preferred in (extra or {}) else None
+        self.default = default_backend
+        self.extra = dict(extra or {})
+        self.local = local
+        self.status = {k: models.Status(b.llm) for k, b in self.extra.items()}
+
+    # ---- availability
+    def why_not(self, key: str) -> str | None:
+        """None when ``key`` can answer now, else the reason code (models.REASONS)."""
+        m = models.REGISTRY.get(key)
+        if m is None:
+            return "not_configured"
+        if key == models.DEFAULT:
+            return None if self.default is not None else "not_configured"
+        if self.local and not m.local:
+            return "online_only"
+        if key not in self.extra:
+            return "not_configured"
+        return "down" if self.status[key].get() == "down" else None
+
+    def public(self) -> list[dict]:
+        if self.default is None:
+            return []
+        out = []
+        for key, m in models.REGISTRY.items():
+            why = self.why_not(key)
+            out.append(models.public(m, available=why is None, reason=why, default=key == models.DEFAULT))
+        return out
+
+    # ---- one turn
+    def choose(self, asked: str | None) -> tuple[str, str | None]:
+        """(the key that answers, the notice code or None). No ``model`` sent: the default, silently."""
+        if not asked and self.preferred:
+            asked = self.preferred  # an evaluation run (BIRD_MODEL_EVAL): checked as if the page had sent it
+        if not asked or asked == models.DEFAULT:
+            return models.DEFAULT, None
+        if not models.known(asked):
+            return models.DEFAULT, "model_unknown"
+        why = self.why_not(asked)
+        return (asked, None) if why is None else (models.DEFAULT, "model_unavailable")
+
+    def bound(self, token: str, secret: bytes, current: str, binding_of) -> str:
+        """The model a signed state (a confirmation, a plan, a long task's next slice) was issued by, when it is one
+        of ours and still configured; else ``current``. A confirmation is never refused because the selector moved
+        meanwhile: the model that asked finishes its own action."""
+        from birds.web import tokens
+
+        try:
+            bind = (tokens.verify(token, secret) or {}).get("bind")
+        except Exception:  # noqa: BLE001 - the turn's own verification says why, with its stable code
+            return current
+        for key in (models.DEFAULT, *self.extra):
+            b = self.backend(key)
+            if b is not None and binding_of(b) == bind:
+                return key
+        return current
+
+    def backend(self, key: str):
+        return self.extra.get(key) if key != models.DEFAULT else self.default
+
+    def for_turn(self, key: str, emit=None):
+        """The backend for one turn (a shallow copy with its own TurnClient for a model other than the default)."""
+        base = self.backend(key)
+        if key == models.DEFAULT or base is None:
+            return self.default
+        status = self.status.get(key)
+
+        def switched(why: str) -> None:
+            if status is not None and why in ("unreachable", "endpoint_down", "unknown_model", "wrong_route",
+                                              "unauthorized"):  # fmt: skip
+                status.note("down")
+            if emit is not None:
+                emit(notice("model_fallback", key))
+
+        turn = copy.copy(base)
+        fallback = self.default.llm if self.default is not None else None
+        turn.llm = models.TurnClient(base.llm, fallback, key, models.DEFAULT, on_switch=switched)
+        return turn
+
+
+def notice(code: str, asked: str | None = None) -> dict:
+    """The page's notice: a short sentence (FR/EN) and the model that answers instead."""
+    d = models.spec(models.DEFAULT)
+    name = models.REGISTRY[asked].label if models.known(asked) else ""
+    words = {
+        "model_unknown": ("Ce modèle n'existe pas : {d} vous répond.", "This model does not exist: {d} answers you."),
+        "model_unavailable": ("{m} n'est pas disponible pour le moment : {d} vous répond.",
+                              "{m} is not available right now: {d} answers you."),
+        "model_fallback": ("{m} ne répond pas : {d} prend le relais pour ce message.",
+                           "{m} is not answering: {d} takes over for this message."),
+    }[code]  # fmt: skip
+    return {"type": "notice", "code": code, "model_id": d.key, "model_label": d.label,
+            "message": {"fr": words[0].format(m=name, d=d.label), "en": words[1].format(m=name, d=d.label)}}  # fmt: skip
+
+
+def build_extra(s, harness_config, fetch_client) -> dict:
+    """{key: HarnessBackend} for each model other than the default with an endpoint configured (Settings)."""
+    from birds.harness import CompletionsClient, answer_cache
+    from birds.harness.template import TemplateTokenizer
+    from birds.web.backends import HarnessBackend
+
+    out = {}
+    for key, epnt in (getattr(s, "model_endpoints", None) or {}).items():
+        m = models.REGISTRY.get(key)
+        if m is None or key == models.DEFAULT:
+            continue
+        llm = CompletionsClient(epnt.base_url, epnt.model, epnt.api_key, timeout=s.max_seconds)
+        llm.model_spec = m  # its thinking kwargs on the chat route, its sampling for the answers (models.sampling_of)
+        llm = answer_cache.wrap(llm, s)
+        cfg = {**harness_config(s), **m.config()}
+        # the Consommation panel: this model's own figures, or none (« estimation à venir »), never the 4B's
+        energy = m.energy or {}
+        cfg.update(wh_per_1k_out=energy.get("wh_per_1k_out"), wh_per_1k_in=energy.get("wh_per_1k_in"),
+                   wh_per_1k_out_range=energy.get("wh_per_1k_out_range"),
+                   wh_per_1k_in_range=energy.get("wh_per_1k_in_range"),
+                   gpu_watts=None, wh_per_1k_tokens=None, calibration_source=None, measure_gpu=False)  # fmt: skip
+        b = HarnessBackend(llm, models.tokenizer_for(TemplateTokenizer(), m), kind="completions", model=epnt.model,
+                           config=cfg, http=fetch_client(s), history_tokens=m.history_tokens,
+                           msg_cap_tokens=m.history_msg_tokens, cache_isolation=s.cache_isolation)  # fmt: skip
+        b.canvas = s.canvas
+        b.model_key = key
+        out[key] = b
+    return out

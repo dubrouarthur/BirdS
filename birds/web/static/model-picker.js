@@ -1,0 +1,178 @@
+// The model selector in the composer (docs/MODELS.md): a quiet pill next to Send, « Bird S 4B ⌄ », and a short menu of
+// the hosted models (birds/harness/models.py via /api/health). A model that cannot answer here is shown greyed with
+// its reason (« Bientôt disponible », « En ligne uniquement »), never chosen, never an error at send time. The menu
+// reuses the Mode Réflexion menu's look (reflexion.css .rf-menu / .rf-opt). Logic: model-picker-data.js.
+import { activeMode, announce, h, icon, savePrefs, state, t } from "./core.js";
+import { STRINGS } from "./i18n.js";
+import { DEFAULT_MODEL, effectiveModel, labelOf, pickerRows, pickerShown } from "./model-picker-data.js";
+
+const MODEL_STRINGS = {
+  fr: {
+    "md.menu": "Modèle",
+    "md.button": "Modèle : {name}. Changer de modèle",
+    "md.changed": "{name} répondra à vos prochains messages",
+    "md.unavailable": "{name} : {why}",
+    "md.answered": "Répondu par {name}",
+  },
+  en: {
+    "md.menu": "Model",
+    "md.button": "Model: {name}. Change the model",
+    "md.changed": "{name} will answer your next messages",
+    "md.unavailable": "{name}: {why}",
+    "md.answered": "Answered by {name}",
+  },
+};
+for (const [lang, strings] of Object.entries(MODEL_STRINGS)) Object.assign(STRINGS[lang], strings);
+
+let picker = null; // {button, menu, scrim, live}
+
+/** The id the next message goes with (the stored choice when it can answer here, else the default). */
+export const currentModel = () => effectiveModel(state.prefs.hostedModel || DEFAULT_MODEL, state.health, activeMode());
+
+function close(focusButton = true) {
+  if (!picker || picker.menu.hidden) return;
+  picker.menu.hidden = true;
+  picker.scrim.hidden = true;
+  picker.button.setAttribute("aria-expanded", "false");
+  document.removeEventListener("pointerdown", outside, true);
+  if (focusButton) picker.button.focus();
+}
+
+function outside(e) {
+  if (!picker.menu.contains(e.target) && !picker.button.contains(e.target)) close(false);
+}
+
+function open(byKeyboard = true) {
+  render();
+  const phone = window.matchMedia("(max-width: 640px)").matches;
+  const box = picker.button.getBoundingClientRect();
+  // fixed above the pill, its right edge on the pill's (the dock scrolls and would clip a popover); a phone: a sheet
+  picker.menu.style.insetInlineStart = phone ? "" : `${Math.max(12, Math.min(box.right - 336, window.innerWidth - 352))}px`;
+  picker.menu.style.insetBlockEnd = phone ? "" : `${Math.max(12, window.innerHeight - box.top + 8)}px`;
+  picker.menu.hidden = false;
+  picker.scrim.hidden = !phone;
+  picker.button.setAttribute("aria-expanded", "true");
+  document.addEventListener("pointerdown", outside, true);
+  const on = picker.menu.querySelector('.rf-opt[aria-checked="true"]') || picker.menu.querySelector(".rf-opt");
+  if (byKeyboard) on?.focus();
+  else picker.menu.focus({ preventScroll: true });
+}
+
+function render() {
+  const lang = state.prefs.lang === "en" ? "en" : "fr";
+  const now = currentModel();
+  const rows = pickerRows(state.health, activeMode(), lang).map((r) => {
+    const hint = h("span", { class: "rf-opt-hint", id: `md-hint-${r.id}`, text: r.line });
+    return h(
+      "button",
+      {
+        class: `rf-opt md-opt${r.id === now ? " is-on" : ""}${r.disabled ? " rf-off" : ""}`,
+        type: "button",
+        role: "menuitemradio",
+        tabindex: "-1",
+        "data-model": r.id,
+        "aria-checked": String(r.id === now),
+        "aria-disabled": r.disabled ? "true" : null,
+        "aria-describedby": r.disabled ? `md-hint-${r.id} md-why-${r.id}` : `md-hint-${r.id}`,
+        title: r.disabled ? t("md.unavailable", { name: r.label, why: r.reason }) : r.line,
+        onclick: () => choose(r),
+      },
+      h("span", { class: "rf-opt-text" }, h("span", { class: "rf-opt-name" }, h("b", { text: r.label })),
+        hint, r.disabled && h("span", { class: "md-why", id: `md-why-${r.id}`, text: r.reason })),
+      h("span", { class: "rf-opt-check", "aria-hidden": "true" }, icon("check")),
+    );
+  });
+  picker.live = h("p", { class: "sr-only", "aria-live": "polite" });
+  picker.menu.replaceChildren(
+    h("p", { class: "rf-menu-title", id: "md-menu-title", text: t("md.menu") }),
+    h("div", { class: "rf-list", role: "menu", "aria-labelledby": "md-menu-title" }, ...rows),
+    picker.live,
+  );
+  picker.lang = lang;
+}
+
+/** A row: chosen, stored in the preferences, the menu closes; a greyed one only says its reason. */
+function choose(row) {
+  if (row.disabled) {
+    if (picker.live) picker.live.textContent = t("md.unavailable", { name: row.label, why: row.reason });
+    return;
+  }
+  if (state.prefs.hostedModel !== row.id) {
+    state.prefs.hostedModel = row.id;
+    savePrefs();
+    announce(t("md.changed", { name: row.label }));
+  }
+  close();
+  updateModelPicker();
+}
+
+function onKey(e) {
+  const items = [...picker.menu.querySelectorAll(".rf-opt")];
+  const i = items.indexOf(document.activeElement);
+  if (e.key === "Escape") {
+    e.preventDefault();
+    e.stopPropagation();
+    close();
+  } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    const j = i < 0 ? 0 : (i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
+    items[j]?.focus();
+  } else if (e.key === "Home" || e.key === "End") {
+    e.preventDefault();
+    items[e.key === "Home" ? 0 : items.length - 1]?.focus();
+  } else if (e.key === "Tab") close(false);
+}
+
+/** Wires the pill into the composer row in place of ``slot`` (hidden while there is no choice to make). */
+export function mountModelPicker(slot) {
+  if (!slot) return;
+  const button = h("button", {
+    id: "md-button",
+    class: "rf-pill md-pill",
+    type: "button",
+    "aria-haspopup": "dialog",
+    "aria-expanded": "false",
+    "aria-controls": "md-menu",
+    hidden: true,
+  });
+  const menu = h("div", { id: "md-menu", class: "rf-menu md-menu", role: "dialog", "aria-labelledby": "md-menu-title", tabindex: "-1", hidden: true });
+  const scrim = h("div", { class: "rf-scrim", hidden: true, onclick: () => close(false) });
+  menu.addEventListener("keydown", onKey);
+  button.addEventListener("mousedown", (e) => e.preventDefault()); // as the bird pill: no focus jump of the dock
+  button.addEventListener("click", (e) => (menu.hidden ? open(e.detail === 0) : close()));
+  button.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      open();
+    }
+  });
+  slot.replaceWith(button);
+  button.after(scrim, menu);
+  picker = { button, menu, scrim, live: null };
+  updateModelPicker();
+}
+
+/** The pill shows the model the next message goes with; hidden without a choice (demo, one model, own server). */
+export function updateModelPicker() {
+  if (!picker) return;
+  const shown = pickerShown(state.health, activeMode());
+  picker.button.hidden = !shown;
+  const id = currentModel();
+  const name = labelOf(id, state.health, "Bird S 4B");
+  state.hostedLabel = shown ? name : ""; // core.modelLabel(): the header's name follows the choice
+  if (!shown) return close(false);
+  picker.button.dataset.model = id;
+  picker.button.setAttribute("aria-label", t("md.button", { name }));
+  picker.button.title = name;
+  const sig = `${id}|${state.prefs.lang}`;
+  if (picker.sig !== sig) {
+    picker.sig = sig;
+    picker.button.replaceChildren(
+      h("span", { class: "md-pill-name", text: name }),
+      // a phone: the short name (« 4B », « 35B »), the full one is in the label
+      h("span", { class: "md-pill-short", "aria-hidden": "true", text: name.split(" ").pop() }),
+      h("span", { class: "rf-pill-caret", "aria-hidden": "true" }, icon("chevron")),
+    );
+  }
+  if (!picker.menu.hidden && picker.lang !== (state.prefs.lang === "en" ? "en" : "fr")) render();
+}

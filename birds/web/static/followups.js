@@ -717,14 +717,6 @@ export const chipsWaiting = new WeakSet();
 /** The chip row of the last answer, or null: each chip sends a request the user could have typed. */
 export function renderChips(turn, onSuggest, busy = false) {
   if (!turn?.answer || turn.status === "running" || busy) return null;
-  if (chipsWaiting.has(turn))
-    // the next steps are on their way: a ghost row holds their place (no jump when they land)
-    return h(
-      "div",
-      { class: "chips-row chips-ghost", "aria-hidden": "true" },
-      h("span", { class: "mchip mchip-ghost" }),
-      h("span", { class: "mchip mchip-ghost" }),
-    );
   const items = chipItems(
     turn.canvasLive?.phase === "final" && !turn.answer.canvas
       ? { ...turn.answer, canvas: turn.canvasLive } // a deck made this turn (its card is above the chips)
@@ -732,6 +724,15 @@ export function renderChips(turn, onSuggest, busy = false) {
     askedBefore(turn),
     earlierAsks(turnsBefore(turn)),
   );
+  if (chipsWaiting.has(turn) && items.length < 2)
+    // the next steps are on their way and the row has fewer than two yet: a ghost row holds their place (no jump
+    // when they land). Two or more known already (a document's own next steps): they show at once, Bird's join them
+    return h(
+      "div",
+      { class: "chips-row chips-ghost", "aria-hidden": "true" },
+      h("span", { class: "mchip mchip-ghost" }),
+      h("span", { class: "mchip mchip-ghost" }),
+    );
   if (!items.length) return null;
   return h(
     "div",

@@ -207,25 +207,24 @@ def better(ev: dict, best: dict | None) -> bool:
 def train(a) -> Path:
     import torch
     from peft import LoraConfig, PeftModel, get_peft_model
-    from transformers import AutoModelForCausalLM, AutoTokenizer
 
     out, local = Path(a.out), Path("/tmp/bird_dpo")
     local.mkdir(parents=True, exist_ok=True)
     dev = "cuda" if torch.cuda.is_available() else "cpu"
-    tok = AutoTokenizer.from_pretrained(a.model)
-    if tok.pad_token is None:
-        tok.pad_token = "<|endoftext|>"
-    model = AutoModelForCausalLM.from_pretrained(a.model, dtype=torch.bfloat16 if dev == "cuda" else torch.float32)
+    tok = BJ.load_tokenizer(a.model)
+    kw = {"trust_remote_code": True} if BJ.LOAD["trust"] else {}
+    model = BJ.model_class().from_pretrained(a.model, dtype=torch.bfloat16 if dev == "cuda" else torch.float32,
+                                             low_cpu_mem_usage=True, **kw)
     if a.sft_adapter:
         model = PeftModel.from_pretrained(model, a.sft_adapter).merge_and_unload()
         log("SFT adapter merged:", a.sft_adapter)
-    model.to(dev)
+    model = BJ.place(model, dev)
     model.config.use_cache = False
     if dev == "cuda" and a.grad_checkpointing:
-        model.gradient_checkpointing_enable()
-        model.enable_input_require_grads()
+        log("checkpointing:", BJ.checkpointing(model))
     model = get_peft_model(model, LoraConfig(r=a.lora_r, lora_alpha=a.lora_alpha, lora_dropout=a.lora_dropout,
-                                             target_modules=LORA_TARGETS, task_type="CAUSAL_LM"))  # fmt: skip
+                                             target_modules=BJ.lora_targets(a.lora_targets),
+                                             **({"exclude_modules": a.lora_exclude} if a.lora_exclude else {}), task_type="CAUSAL_LM"))  # fmt: skip
     params = [p for p in model.parameters() if p.requires_grad]
     log("trainable params", sum(p.numel() for p in params))
 
@@ -312,18 +311,18 @@ def bench_and_gate(a, dpo_adapter: Path) -> int:
     """Benchmark the checkpoint to ship (base + SFT + DPO, merged) and gate it against the SFT report."""
     import torch
     from peft import PeftModel
-    from transformers import AutoModelForCausalLM, AutoTokenizer
 
     from birds.gate import compare, table
 
     dev = "cuda" if torch.cuda.is_available() else "cpu"
-    tok = AutoTokenizer.from_pretrained(a.model)
-    if tok.pad_token is None:
-        tok.pad_token = "<|endoftext|>"
-    model = AutoModelForCausalLM.from_pretrained(a.model, dtype=torch.bfloat16 if dev == "cuda" else torch.float32)
+    tok = BJ.load_tokenizer(a.model)
+    kw = {"trust_remote_code": True} if BJ.LOAD["trust"] else {}
+    model = BJ.model_class().from_pretrained(a.model, dtype=torch.bfloat16 if dev == "cuda" else torch.float32,
+                                             low_cpu_mem_usage=True, **kw)
     if a.sft_adapter:
         model = PeftModel.from_pretrained(model, a.sft_adapter).merge_and_unload()
-    model = PeftModel.from_pretrained(model, str(dpo_adapter)).merge_and_unload().to(dev)
+    model = PeftModel.from_pretrained(model, str(dpo_adapter)).merge_and_unload()
+    model = BJ.place(model, dev)
     if a.merged_out:
         model.save_pretrained(Path("/tmp/bird_dpo_merged"))
         tok.save_pretrained(Path("/tmp/bird_dpo_merged"))
@@ -346,6 +345,12 @@ def bench_and_gate(a, dpo_adapter: Path) -> int:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", default="Qwen/Qwen3.5-4B")
+    ap.add_argument("--tokenizer", default="", help="see jobs/bird_job.py")
+    ap.add_argument("--trust-remote-code", action="store_true")
+    ap.add_argument("--model-class", choices=["causal", "image-text", "auto"], default="causal")
+    ap.add_argument("--lora-targets", default="", help="see jobs/bird_job.py (default: its list)")
+    ap.add_argument("--lora-exclude", default="")
+    ap.add_argument("--cpu-modules", default="")
     ap.add_argument("--sft-adapter", default="", help="adapter of the SFT stage (merged before DPO)")
     ap.add_argument("--data", default="/pref", help="directory with pairs_train.jsonl and pairs_dev.jsonl")
     ap.add_argument("--out", required=True)
@@ -379,6 +384,7 @@ def main():
     ap.add_argument("--gen-batch-tokens", type=int, default=48000)
     ap.add_argument("--seed", type=int, default=0)
     a = ap.parse_args()
+    BJ.set_load(a)
     import torch
 
     random.seed(a.seed)

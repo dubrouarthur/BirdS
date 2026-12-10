@@ -721,7 +721,12 @@ def test_static_payload_budget():
     assert sum(p.stat().st_size for p in brand_type.iterdir()) < 160_000
     # the self-hosted KaTeX (vendor/katex: script, stylesheet, woff2 fonts, licence) loads only when an answer holds a
     # formula, then stays cached: its own budget, outside the page's
-    assert sum(p.stat().st_size for p in vendor.rglob("*") if p.is_file()) < 600_000
+    pm = vendor / "prosemirror"
+    assert sum(p.stat().st_size for p in vendor.rglob("*") if p.is_file() and pm not in p.parents) < 600_000
+    # the document's rich editor (10/12/2026, docs/measures/documents-2026-12-10.md): ProseMirror, pinned and
+    # vendored as one minified ES module (MIT, its LICENSE beside it), fetched only when « Modifier la section » is
+    # first used, never with the chat or the canvas: measured 265580 bytes (81 kB gzip), ceiling 270000
+    assert sum(p.stat().st_size for p in pm.rglob("*") if p.is_file()) < 270_000
     # Carlito (regular + bold, unmodified woff2) is fetched only when a file preview is drawn, then cached: its own
     # budget, outside the page's; with the brand fonts a design edit may name (Inter, Poppins, Source Serif 4: latin
     # woff2 regular + bold and their OFL licences, +120 kB, loaded only when a document names them, 03/12/2026):
@@ -955,10 +960,29 @@ def test_static_payload_budget():
     # the MCP path of Bird AI Studio (09/12/2026: mcp-step.js 6 kB and its styles 5 kB with the chat's steps, « Tester
     # la connexion », « Utiliser dans un agent » and the friendlier error sentences in the Studio page, FR and EN;
     # +29.8 kB in all): measured 4380808 after the merge, ceiling 4385000
+    # the document version strip (10/12/2026, docs/measures/documents-2026-12-10.md: canvas-docdiff.js 2.9 kB, the
+    # strip in canvas.js and canvas.css +5 kB, strings FR/EN +0.9 kB; +8.8 kB): measured 4389648, ceiling 4390000
+    # the document's rich editor around ProseMirror (10/12/2026: canvas-editor.js 19.7 kB and canvas-pmdoc.js
+    # 14.3 kB, fetched at the first « Modifier la section »; canvas-marks.js 5.3 kB, the document's italic, underline
+    # and links; the editor, narrow tables and section highlight in canvas.css, the wiring in canvas.js, strings FR/EN;
+    # +59.6 kB): measured 4449228, ceiling 4450000
+    # its review polish (10/12/2026: the « Tableau » menu, the one-row toolbar at 520 px, the quiet « ⋯ » on a
+    # phone, the table that scrolls while edited; +5.4 kB): measured 4454620, ceiling 4455000
+    # a Word file opened in Bird and saved back into itself (10/12/2026: « Modifier dans Bird » under a .docx sent,
+    # openDocx and the export with the original in canvas.js, the plain page of a Word file in canvas-doc.js, the
+    # numbered steps' size fix, strings FR/EN; +5.9 kB): measured 4460493, ceiling 4461000
+    # the hosted models' selector (10/12/2026, docs/MODELS.md: model-picker.js 7.8 kB loaded after the first screen,
+    # model-picker-data.js 3.5 kB fetched with the first message, its styles, strings, the « Par modèle » panel of
+    # the footprint and the model named on the receipt): measured 4398656, ceiling 4405000
+    # both merged (10/12/2026: model selector + documents editor): measured 4477479, ceiling 4478000
     # the workbook's selection sent from the message box and from the panel without a chip, every range of a
     # Ctrl + click, and the « calcul » card of the chat and of the panel (10/12/2026: +11.1 kB in app.js, core.js,
     # workbook*.js, sheet-assist.js and workbook.css): measured 4391954, ceiling 4396000
-    assert total < 4396000, f"static payload is {total} bytes"
+    # its editing gestures (10/12/2026: paste from Excel, Ctrl+D / Ctrl+R and the fill handle, a column's edge
+    # dragged, rows and columns inserted / deleted from their menus, Ctrl+Y, strings FR/EN; +16.5 kB in workbook.js,
+    # workbook-core.js and workbook.css, loaded with a workbook), merged with the two above: measured 4504394,
+    # ceiling 4505000
+    assert total < 4505000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

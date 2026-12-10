@@ -1045,7 +1045,9 @@ export function mountFootprintPage(body, { scope, usages, rerender }) {
   if (!body) return;
   const children = [...body.children];
   const head = children.find((c) => c.classList.contains("segs"));
-  const rest = children.filter((c) => c !== head);
+  // the per-model figures (docs/MODELS.md) stay in view next to the method, not folded with the period's figures
+  const perModel = children.find((c) => c.classList.contains("fp-models"));
+  const rest = children.filter((c) => c !== head && c !== perModel);
   const { list, demo } = counted(usages);
   let sum = F.sumUsages(list);
   let since = null;
@@ -1085,6 +1087,7 @@ export function mountFootprintPage(body, { scope, usages, rerender }) {
       versusPanel(sum, refs),
       story(avg, !sum.n),
       methodTable(),
+      perModel,
       scope === "all" &&
         since &&
         h("button", {

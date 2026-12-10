@@ -158,9 +158,21 @@ def terminal_card(code: str, got: dict, files: list[str], lang: str = "python") 
 
 
 RUNNER_DIR = "runner"  # under <workspace>/bird_out: the files a run wrote on the remote computer, brought back
-RUNNER_SEND = 8  # files of the conversation put on the remote computer for a run
+RUNNER_SEND = 8  # files of the conversation put on the remote computer for a run (Config.runner_files per model)
 RUNNER_BACK = 8  # files a run wrote that are brought back as downloads
 RUNNER_BACK_BYTES = 12_000_000  # in all
+
+
+def _files_cap(cfg, default: int) -> int:
+    """Files sent to one run, or brought back from it: the model's profile (Config.runner_files), never below the
+    default. The byte limits (RUNNER_BACK_BYTES, runner.MAX_TRANSFER) are the runner's own and stay the same."""
+    return max(default, int(getattr(cfg, "runner_files", default) or default))
+
+
+def _out_caps(cfg) -> tuple[int, int]:
+    """(stdout, stderr) characters of a run passed back to the model: the model's profile (birds/harness/models.py)."""
+    return (max(1, int(getattr(cfg, "runner_out_chars", 4000) or 4000)),
+            max(1, int(getattr(cfg, "runner_err_chars", 1500) or 1500)))  # fmt: skip
 _RUNNER_NAME = re.compile(r"[A-Za-z0-9À-ÿ_][A-Za-z0-9À-ÿ._ ()+,=@-]{0,119}")  # the runner's own rule for a file name
 
 
@@ -343,7 +355,7 @@ def _runner_send(cfg, ctx, session: str, client=None, need: list[str] | None = N
     todo = []
     for name in names:
         f = files[name]
-        if len(sent) + len(todo) >= RUNNER_SEND and name not in (need or []):
+        if len(sent) + len(todo) >= _files_cap(cfg, RUNNER_SEND) and name not in (need or []):
             break
         if not _RUNNER_NAME.fullmatch(name) or f.stat().st_size > runner.MAX_TRANSFER:
             skipped.append(name)
@@ -382,7 +394,7 @@ def _runner_back(cfg, ctx, session: str, listing: list, client=None) -> list[str
         name, size = str(f.get("name") or ""), int(f.get("bytes") or 0)
         if not f.get("changed") or not _RUNNER_NAME.fullmatch(name) or size <= 0:
             continue
-        if len(wanted) >= RUNNER_BACK or size > one or total + size > RUNNER_BACK_BYTES:
+        if len(wanted) >= _files_cap(cfg, RUNNER_BACK) or size > one or total + size > RUNNER_BACK_BYTES:
             left.append(f"{name} ({max(1, round(size / 1_000_000))} MB)" if size > one else name)
             continue
         total += size
@@ -501,12 +513,13 @@ def _runner_run(ctx, cfg, client, session: str, wall: float, code: str, title: s
     if got.get("timed_out"):
         ctx.step_info = {"runner": {"remote": True}, "widget": terminal_card(code, got, [], lang)}  # what it printed until then
         raise ToolError(f"the code ran longer than {wall:g} s and was stopped")
-    out = str(got.get("stdout") or "")[-4000:]
+    n_out, n_err = _out_caps(cfg)
+    out = str(got.get("stdout") or "")[-n_out:]
     if got.get("exit_code"):
-        out += f"\n[exit code {got['exit_code']}]\n" + str(got.get("stderr") or "")[-1500:]
+        out += f"\n[exit code {got['exit_code']}]\n" + str(got.get("stderr") or "")[-n_err:]
     elif kind == "shell" and str(got.get("stderr") or "").strip():
         # a command that « succeeded » may still have complained (the last one of a « ; » chain decides the code)
-        out += "\n[stderr]\n" + str(got["stderr"])[-800:]
+        out += "\n[stderr]\n" + str(got["stderr"])[-max(800, n_err * 800 // 1500):]
     listing = [f for f in got.get("files") or [] if isinstance(f, dict) and f.get("name")]
     # « Fichiers écrits »: what this run wrote or changed, never a file that was only there (sent, or left by an
     # earlier command)
@@ -550,6 +563,9 @@ def run_file_job(ctx, job: str, params: dict | None = None, lang: str = "fr") ->
     # the group of files the request means: this run's results (a chained step), the files the message brings, what
     # Bird delivered last, the attachments (``job_tiers``)
     names = job_inputs(ctx, job, params)
+    fitted, params = filejobs.adapt(job, names, params)
+    if fitted != job:
+        job, names = fitted, job_inputs(ctx, fitted, params)
     try:
         j, used, _ = filejobs.check(job, names, params)
         code = filejobs.program(job, names, params)
@@ -631,7 +647,8 @@ def run_python(args: dict, ctx) -> str:
             )
         except subprocess.TimeoutExpired:
             raise ToolError(f"the code ran longer than {cfg.python_wall_s:g} s and was stopped") from None
-    out = p.stdout[-4000:]
+    n_out, n_err = _out_caps(cfg)
+    out = p.stdout[-n_out:]
     if p.returncode != 0:
-        out += f"\n[exit code {p.returncode}]\n" + p.stderr[-1500:]
+        out += f"\n[exit code {p.returncode}]\n" + p.stderr[-n_err:]
     return out.strip() or "(no output)"

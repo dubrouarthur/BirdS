@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any, Protocol
 from urllib.parse import urlsplit
 
-from birds.harness import brandguard, guard
+from birds.harness import brandguard, guard, models
 from birds.harness.llm import Cancelled, accepts  # Cancelled: the client went away or pressed stop
 from birds.web.tidy import code_checks, tidy
 
@@ -3228,7 +3228,13 @@ _OCR_HEAD = {
 }
 
 
-_MEMO_ECHO = re.compile(r"\s*\[(?:Mémo de ce tour|Memo of this turn) —[^\]]*\]?\s*$")
+# the memo, and the analysis note that follows it after a file analysis (planner.memo_line), imitated at the end of
+# an answer: the whole trailing run goes (live 09/12/2026: « [Mémo de ce tour — …] [Analyse de « ventes.csv » —
+# {"analysis":…}] » reached the screen because only a memo that ended the answer was cut)
+_MEMO_ECHO = re.compile(
+    r"(?:\s*\[(?:Mémo de ce tour|Memo of this turn|Analyse de «[^»\n]*»|Analysis of «[^»\n]*») —"
+    r"(?:[^\]]|\](?!\s*(?:\[|$)))*\]?)+\s*$"
+)
 
 
 # make_chart's and get_statistics' tool results, copied into the answer by the live model (« Voici le graphique :
@@ -3255,13 +3261,36 @@ _TOOL_LABELS = {  # what the user calls a tool, when the model names one in pros
     "get_weather": ("la météo", "the weather forecast"),
     "make_chart": ("le graphique", "the chart"),
     "get_statistics": ("les statistiques publiques", "public statistics"),
+    # live 09/12/2026: « file_job ne gère pas… » became « mes outils ne gère pas… » and « l'outil `merge_pdf` » went
+    # through untouched (a job's name, not a tool's): each frequent name has its own singular label, a job its title
+    "file_job": ("la conversion de fichiers", "file conversion"),
+    "draft_email": ("le brouillon de mail", "the email draft"),
+    "run_python": ("l'exécution de code", "code execution"),
+    "run_command": ("la console", "the console"),
+    "make_sheet": ("le tableur", "the spreadsheet"),
+    "make_document": ("le document", "the document"),
+    "make_slides": ("la présentation", "the slide deck"),
+    "draw_scene": ("le dessin", "the drawing"),
+    "read_file": ("la lecture du fichier", "the file reader"),
+    "convert_currency": ("la conversion de devises", "currency conversion"),
+    "get_quote": ("le cours de bourse", "the stock quote"),
+    "lookup_entity": ("la fiche encyclopédique", "the encyclopedia card"),
+    "find_company": ("l'annuaire des entreprises", "the company directory"),
+    "route_travel": ("le calcul d'itinéraire", "the route planner"),
 }
+_TOOL_DEFAULT = ("mon outil", "my tool")  # singular, like the name it replaces (« mon outil ne gère pas… »)
+
+
+def _job_labels() -> dict[str, tuple[str, str]]:
+    from birds.harness import filejobs
+
+    return {name: (f"« {j.fr} »", f"“{j.en}”") for name, j in filejobs.JOBS.items()}
 
 
 def _tool_names() -> str:
     from birds.harness import tools as _tools
 
-    return "|".join(sorted(map(re.escape, _tools.TOOLS), key=len, reverse=True))
+    return "|".join(sorted(map(re.escape, [*_tools.TOOLS, *_job_labels()]), key=len, reverse=True))
 
 
 _TOOL_RE: dict[str, re.Pattern] = {}
@@ -3286,7 +3315,8 @@ def _tool_res() -> dict[str, re.Pattern]:
 
 
 def _tool_label(m: re.Match, fr: bool) -> str:
-    fr_label, en_label = _TOOL_LABELS.get(m.group(1).lower(), ("mes outils", "my tools"))
+    name = m.group(1).lower()
+    fr_label, en_label = _TOOL_LABELS.get(name) or _job_labels().get(name) or _TOOL_DEFAULT
     return fr_label if fr else en_label
 
 
@@ -3320,7 +3350,11 @@ def strip_tool_echo(text: str, lang: str = "", request: str = "") -> str:
             own = _users_names(text, request)
 
             def label(m: re.Match) -> str:
-                return m.group(0) if m.group(1).lower() in own else _tool_label(m, fr)
+                if m.group(1).lower() in own:
+                    return m.group(0)
+                said = _tool_label(m, fr)
+                head = m.string[: m.start()].rstrip(" \t*_>-")
+                return said[:1].upper() + said[1:] if not head or head[-1] in ".!?\n" else said
 
             def scrub(t: str) -> str:
                 t = res["paren"].sub("", res["line"].sub("", t))
@@ -3665,6 +3699,19 @@ class HarnessBackend:
         )
         self.images = hasattr(llm, "chat")
         self.canvas = True  # the canvas (birds.canvas): decks, documents and pages built beside the chat
+
+    model_key: str | None = None  # birds/harness/models.py: the registry's id of this backend's model
+
+    def model_fields(self) -> dict:
+        """Which model answered this turn (the usage event's ``model_id`` and ``model_label``), from the client that
+        made the calls: after a switch to the fallback model mid-turn, the fallback's (models.TurnClient)."""
+        key = getattr(self.llm, "answered_by", None) or self.model_key
+        if not models.known(key):
+            return {}
+        out = {"model_id": key, "model_label": models.spec(key).label}
+        if getattr(self.llm, "switched", None):
+            out["model_switched"] = True
+        return out
 
     def _config(self, workspace: Path, request: ChatRequest, ctx: RunContext):
         from birds.harness import Config
@@ -4298,7 +4345,7 @@ class HarnessBackend:
                 answer_text = run.answer = canvas_turn.without_claim(answer_text, out, name)
             tidied = tidy(str(run.answer), run.stop_reason)
             content = hide_out_paths(strip_tool_echo(strip_memo(tidied.text), run.lang or out, request_words))
-            content, brand_hits = brandguard.check(content, run.lang or out, request_words)  # crew, canvas too
+            content, brand_hits = brandguard.check(content, run.lang or out, request_words, models.label_of(self.llm))
             # the citations the harness stands behind (birds/web/citations.py): a reference list the model wrote
             # itself goes (the sources panel is the list); each mark is checked against its page (a search result's
             # position becomes the number of the page read from it, or its snippet becomes a source); an unmarked
@@ -4363,7 +4410,8 @@ class HarnessBackend:
             # turn's tool results, files, cards and the user's words, or recomputed, or marked « non vérifié »; the
             # page draws the « Vérifications faites » card and the underline of each figure from this report
             figure_report = None
-            if not api and stop_reason in ("answer", "length") and content.strip():
+            if not api and stop_reason in ("answer", "length") and content.strip() and \
+                    not getattr(run, "harness_answer", False):  # a canvas edit's sentence, from the document  # fmt: skip
                 from birds.harness import figures as figcheck
 
                 try:
@@ -4418,6 +4466,7 @@ class HarnessBackend:
             def receipt(tin: int, tout: int, cached: int, busy: float, energy, energy_source, energy_basis, **more):
                 return (
                     crew_web.usage_extra(report)
+                    | self.model_fields()
                     | usage_event(
                         model=self.model,
                         thinking=request.thinking if rlv is None else rlv != "colibri",
@@ -4462,6 +4511,11 @@ class HarnessBackend:
             # a late event of the same stream
             # the next steps the harness knows (« Créer le fichier », « Chercher les chiffres »): shown at once, first
             first = [c for c in (getattr(run, "chips", None) or []) if isinstance(c, dict)][:3]
+            # a document changed in the canvas: the next steps the harness read in it (canvas_web.ref) are sent with
+            # the answer, so its chip row is filled at once, never a ghost row waiting for the model's call
+            for c in (canvas_web.ref(run) or {}).get("next") or []:
+                if len(first) < 3 and isinstance(c, dict) and all(x.get("prompt") != c.get("prompt") for x in first):
+                    first.append(c)
             if first and not api and stop_reason in ("answer", "length") and content.strip():
                 ctx.emit({"type": "suggestions", "items": first, "source": "harness"})
             # an answer cut by the length limit gets its next steps too (the « Continuer » row comes first)

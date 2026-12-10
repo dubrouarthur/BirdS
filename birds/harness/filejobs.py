@@ -109,6 +109,39 @@ def check(job: str, files: list[str], params: dict | None = None) -> tuple[Job, 
     return j, names, clean
 
 
+# a PDF job chosen while the files at hand are all pictures: the picture job that does the same thing (live
+# 09/12/2026: « compresse cette image » → compress_pdf, « fusionne ces deux fichiers en un seul pdf » on two pictures
+# → merge_pdf, both ended on « aucun fichier ne convient »)
+_FOR_PICTURES = {
+    "compress_pdf": ("convert_image", {"format": "jpg", "max_side": 1600}),
+    "merge_pdf": ("images_to_pdf", {}),
+}
+
+
+def adapt(job: str, files: list[str], params: dict | None = None) -> tuple[str, dict]:
+    """(job, params) as the files at hand can take them: the job itself when it fits; its picture twin when it is a
+    PDF job and only pictures are there; a resized picture keeps its own format when none was asked."""
+    given = dict(params or {})
+    names = [str(f) for f in files or []]
+    try:
+        check(job, names, given)
+    except JobError:
+        twin = _FOR_PICTURES.get(str(job))
+        if twin and not any(n.lower().endswith(".pdf") for n in names):
+            try:
+                check(twin[0], names, twin[1])
+                return twin[0], dict(twin[1])
+            except JobError:
+                pass
+        return job, given
+    if job == "convert_image" and "format" not in given and given.get("max_side"):
+        first = next((n.lower().rsplit(".", 1)[-1] for n in names if n.lower().endswith(IMAGES)), "")
+        first = first.replace("jpeg", "jpg")
+        if first in ("jpg", "png", "webp"):
+            given["format"] = first
+    return job, given
+
+
 _HEAD = '''import json, os, sys
 ARGS = json.loads({args!r})
 FILES, P = ARGS["files"], ARGS["params"]

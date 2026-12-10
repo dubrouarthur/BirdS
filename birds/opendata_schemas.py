@@ -269,7 +269,7 @@ OPENDATA_SCHEMAS.append(
     _fn(
         "about_bird",
         "Bird's official facts as a card (Bird Models' press kit): who makes Bird (Bird Models, co-founded by Arthur "
-        "Dubrou, headquartered in Paris), the model (Bird S 4B), where to use it, the press contact. For any "
+        "Dubrou, headquartered in Paris), the model, where to use it, the press contact. For any "
         "question about you, Bird Models (or Bird AI) or Arthur Dubrou; never for another company or person.",
         {"about": {"type": "string", "enum": ["bird", "company", "founder", "contact"],
                    "description": "bird (you, the assistant), company (Bird Models), founder (Arthur Dubrou), contact "
@@ -450,8 +450,8 @@ OPENDATA_TEXT["get_brief"] = (
     "Morning brief: the day's weather, sun, working day and holidays, headlines with their links, EUR/USD",
 )
 OPENDATA_TEXT["about_bird"] = (
-    "Fiche officielle de Bird : Bird Models, son cofondateur, le modèle Bird S 4B, le contact presse (dossier de presse)",
-    "Bird's official card: Bird Models, its co-founder, the Bird S 4B model, the press contact (press kit)",
+    "Fiche officielle de Bird : Bird Models, son cofondateur, le modèle, le contact presse (dossier de presse)",
+    "Bird's official card: Bird Models, its co-founder, the model, the press contact (press kit)",
 )
 OPENDATA_TEXT["draw_scene"] = (
     "Dessins simples : illustrations, scènes, dessins d'enfant, cartes de vœux, esquisses de logo (formes de Bird, SVG "

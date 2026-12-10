@@ -60,6 +60,7 @@ const DEFAULT_PREFS = {
   endpoint: "",
   token: "",
   model: "",
+  hostedModel: "", // the selector's choice among the hosted models (model-picker.js), "" = the default
   access: "",
   localBase: "", // Bird local: the loopback origin that answered (127.0.0.1 or localhost)
   welcomed: false,
@@ -206,7 +207,7 @@ export function downKey(kind) {
 export const modelLabel = () =>
   activeMode() === "local"
     ? "Bird local"
-    : state.health?.model_label || "Bird S 4B";
+    : state.hostedLabel || state.health?.model_label || "Bird S 4B"; // hostedLabel: the selector's choice (model-picker.js)
 export function activeModel() {
   const mode = activeMode();
   if (mode === "local") return state.localHealth?.model || "Bird local";

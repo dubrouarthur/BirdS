@@ -1,0 +1,57 @@
+{
+ "runs": [
+  {
+   "generated": 4125,
+   "kept": 2836,
+   "rejected": {
+    "label refused (schema, grounding or veto)": 767,
+    "language": 431,
+    "not json": 79,
+    "duplicate": 11,
+    "bench phrase": 1
+   },
+   "per_family": {
+    "recipe": {
+     "generated": 683,
+     "kept": 465
+    },
+    "demarche": {
+     "generated": 681,
+     "kept": 399
+    },
+    "energy": {
+     "generated": 689,
+     "kept": 479
+    },
+    "places": {
+     "generated": 688,
+     "kept": 580
+    },
+    "fuel": {
+     "generated": 685,
+     "kept": 415
+    },
+    "school": {
+     "generated": 699,
+     "kept": 498
+    }
+   },
+   "usage": {
+    "Mistral-Small-3.2-24B-Instruct-2506": {
+     "calls": 102,
+     "prompt_tokens": 28450,
+     "completion_tokens": 61256
+    },
+    "gpt-oss-120b": {
+     "calls": 108,
+     "prompt_tokens": 36056,
+     "completion_tokens": 191376
+    }
+   },
+   "euros": 0.0991,
+   "total_kept_in_file": 2836
+  }
+ ],
+ "euros_total": 0.0991,
+ "kept_total": 2836
+}

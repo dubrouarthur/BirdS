@@ -415,7 +415,9 @@ class CompletionsClient:
             "max_tokens": max_tokens,
             "temperature": self.temperature,
             "stream": self.stream,
-            "chat_template_kwargs": {"enable_thinking": bool(thinking)},
+            # the model's own thinking switch (birds/harness/models.py); Bird S 4B: enable_thinking alone
+            "chat_template_kwargs": spec.template_kwargs(bool(thinking))
+            if (spec := getattr(self, "model_spec", None)) is not None else {"enable_thinking": bool(thinking)},
         }
         return self.generate(
             "",

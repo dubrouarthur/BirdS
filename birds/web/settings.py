@@ -131,6 +131,12 @@ class Settings:
     model: str = "adubrou/Bird-S-4B"  # vLLM serves a repo under its own name unless --served-model-name is set
     model_label: str = "Bird S 4B"  # the product name shown in the interface
     api_key: str | None = None
+    # the other models of birds/harness/models.py, by key: their endpoint (BIRD_MODEL_35B_BASE_URL, BIRD_MODEL_35B,
+    # BIRD_MODEL_35B_API_KEY), only when configured; the default model keeps base_url / model / api_key above
+    model_endpoints: dict = field(default_factory=dict, repr=False)
+    # evaluations only (docs/MODELS.md « Mesurer »): the model a request that names none is answered by (a registry
+    # key, e.g. bird-35b), so the existing evals run a model with its own profile; unset = the default model
+    model_eval: str = ""
     searxng_url: str | None = None
     searxng_urls: tuple[str, ...] = ()  # BIRD_SEARXNG_URL_2, _3 or BIRD_SEARXNG_URLS: more instances (a hedged pool)
     searxng_key: str | None = field(default=None, repr=False)  # BIRD_SEARXNG_KEY: the gate's key, never logged
@@ -423,6 +429,8 @@ class Settings:
             model=get("BIRD_MODEL") or "adubrou/Bird-S-4B",
             model_label=get("BIRD_MODEL_LABEL") or "Bird S 4B",
             api_key=api_key,
+            model_endpoints=_model_endpoints(e),
+            model_eval=(get("BIRD_MODEL_EVAL") or "").strip().lower(),
             searxng_url=get("BIRD_SEARXNG_URL"),
             searxng_urls=searxng_list(get),
             searxng_key=get("BIRD_SEARXNG_KEY") or None,
@@ -505,6 +513,17 @@ class Settings:
             trusted_proxies=_proxies(get("BIRD_TRUSTED_PROXIES"), bool(get("VERCEL"))),
             local_bird_port=_local_port(get("BIRD_LOCAL_BIRD_PORT")),
         )
+
+
+def _model_endpoints(env: Mapping[str, str]) -> dict:
+    """The endpoints of the models other than the default one (birds/harness/models.py), configured in ``env``."""
+    from birds.harness import models
+
+    out = {}
+    for key, m in models.REGISTRY.items():
+        if key != models.DEFAULT and (ep := models.endpoint(m, env)) is not None:
+            out[key] = ep
+    return out
 
 
 def _zone(value: str | None) -> str:

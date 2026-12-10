@@ -141,7 +141,23 @@ def _numbers_in(text: str) -> set[float]:
                 continue
             if n is not None:
                 out.add(float(n))
+    # « 2,1 millions » is also 2 100 000: the same figure, written out when rows of different scales are drawn
+    # together (agent._same_scale; live 09/12/2026: Paris 2,1 millions next to Lyon 520 000)
+    for m in _SCALED.finditer(text or ""):
+        for lang in ("fr", "en"):
+            try:
+                n, _, _ = chart_number(m.group(1), lang)
+            except NotANumber:
+                continue
+            if n is not None:
+                out.add(round(float(n) * _SCALE[m.group(2).lower().rstrip("s")], 6))
     return out
+
+
+_SCALE = {"k": 1e3, "millier": 1e3, "thousand": 1e3, "million": 1e6, "mn": 1e6, "milliard": 1e9, "md": 1e9,
+          "billion": 1e9, "bn": 1e9}  # fmt: skip
+_SCALED = re.compile(r"(?<![\w.,])(\d+(?:[.,]\d+)?)\s?(k|milliers?|thousands?|millions?|mns?|milliards?|mds?|"
+                     r"billions?|bn)\b", re.I)  # fmt: skip
 
 
 # Periods compared side by side, not a time line: quarters, semesters, days of the week (« T1 », « 2e trimestre »,

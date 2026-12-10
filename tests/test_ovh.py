@@ -345,3 +345,127 @@ def test_upload_refuses_a_bench_the_mix_was_not_gated_against(pipeline, tmp_path
     sha = hashlib.sha256((assets / "bench" / "bench.jsonl").read_bytes()).hexdigest()
     (mixdir / "manifest.json").write_text(json.dumps({"eval_index": {"bench": [{"sha256": sha}]}}), "utf-8")
     pipeline.bench_gate_check(mixdir, assets)  # gated against this very file: accepted
+
+
+# ------------------------------------------------------------------ retraining of December 2026 (docs/RETRAIN_V3.md)
+def _body(out: str) -> dict:
+    return json.JSONDecoder().raw_decode(out[out.index("{"):])[0]["body"]
+
+
+def test_a_four_card_flavor_is_one_unit_for_the_bill_and_four_gpus_for_the_job(pipeline, capsys):
+    assert ovh.flavor_gpus("h200-4-gpu") == 4 and ovh.flavor_gpus("h100-1-gpu") == 1 and ovh.flavor_gpus("ai1-1-cpu") == 1
+    assert ovh.job_cost(23.12, 4, 4 * 3600, "h200-4-gpu") == round(23.12 / 60 * (4 * 60 + 15), 2)  # one unit, not four
+    assert ovh.job_cost(3.10, 2, 3600, "h100-1-gpu") == round(3.10 / 60 * 2 * 75, 2)
+    assert ovh.job_cost(0.033, 4, 3600, "ai1-1-cpu") == round(0.033 / 60 * 4 * 75, 2)  # per vCore
+    rc = pipeline.main(["train", "--prefix", "v3", "--flavor", "h200-4-gpu", "--hours", "4", "--dataset-tokens", "2e8",
+                        "--tokens-per-s", "30000", "--max-epochs", "1", "--no-grad-checkpointing", "--batch-tokens",
+                        "16384", "--grad-accum", "1", "--old-model", "models/bird-s-4b", "--bench-limit", "0",
+                        "--budget-eur", "145", "--dry-run"])  # fmt: skip
+    out = capsys.readouterr().out
+    assert rc == 0 and "au plus 98.26 €" in out
+    body = _body(out)
+    assert body["resources"] == {"flavor": "h200-4-gpu", "gpu": 4}
+    assert "v3/" in json.dumps(body["volumes"][0])  # the data set of this retraining, not v2/
+    cmd = body["command"][-1]
+    # fails in its first seconds on a missing input, installs where the job's user may write, checks the cards
+    assert cmd.index("test -e") < cmd.index("pip install") < cmd.index("assert torch.cuda.is_available()")
+    assert "export HOME=/tmp" in cmd and "PIP_BREAK_SYSTEM_PACKAGES=1" in cmd
+    for need in ("/workspace/data/mix/train.jsonl.gz", "/workspace/data/bench/bench.jsonl",
+                 "/workspace/data/models/bird-s-4b/config.json"):  # fmt: skip
+        assert need in cmd.split("; do")[0]
+    assert "--old-model /workspace/data/models/bird-s-4b" in cmd and "--no-grad-checkpointing" in cmd
+    assert "--epochs 1.0" in cmd and "--batch-tokens 16384" in cmd
+
+
+def test_base_fraction_trains_on_the_additions_and_a_share_of_the_base(pipeline, capsys, tmp_path):
+    man = tmp_path / "manifest.json"
+    man.write_text(json.dumps({"totals": {"train_tokens": 250_000_000}, "added": {"records": 20_000, "tokens": 70_000_000},
+                               "base": {"records_kept": 100_000, "tokens": 180_000_000}}))  # fmt: skip
+    rc = pipeline.main(["train", "--flavor", "h200-4-gpu", "--hours", "3", "--manifest", str(man), "--base-fraction",
+                        "0.5", "--tokens-per-s", "30000", "--max-epochs", "1", "--budget-eur", "145", "--dry-run"])  # fmt: skip
+    out = capsys.readouterr().out
+    assert rc == 0 and "160 M tokens/epoch" in out
+    assert "--head-records 70000" in _body(out)["command"][-1]
+
+
+def test_upload_never_overwrites_a_data_set_unless_asked(pipeline):
+    class Store:
+        def list(self, bucket, prefix):
+            return [("v3/mix/train.jsonl.gz", 1), ("v3/code.tar.gz", 2)]
+
+    with pytest.raises(SystemExit) as e:
+        pipeline.refuse_overwrite(Store(), "v3/", ["mix/train.jsonl.gz", "mix/eval.jsonl"], False)
+    assert "v3/mix/train.jsonl.gz" in str(e.value)
+    pipeline.refuse_overwrite(Store(), "v3/", ["mix/train.jsonl.gz"], True)
+    pipeline.refuse_overwrite(Store(), "v3/", ["mix_b/train.jsonl.gz"], False)
+
+
+def test_dpo_and_bench_dry_runs_mount_the_sft_run_and_the_production_weights(pipeline, capsys):
+    rc = pipeline.main(["dpo", "--prefix", "v3", "--sft-run", "v3-sft-x", "--hours", "2.5", "--budget-eur", "145", "--dry-run"])
+    out = capsys.readouterr().out
+    body = _body(out)
+    assert rc == 0 and "jobs/bird_dpo.py" in body["command"][-1] and "/workspace/sft/run/adapter-best" in body["command"][-1]
+    assert [v["mountPath"] for v in body["volumes"]] == ["/workspace/data", "/workspace/output", "/workspace/sft"]
+    rc = pipeline.main(["bench", "--prefix", "v3", "--budget-eur", "145", "--dry-run"])
+    cmd = _body(capsys.readouterr().out)["command"][-1]
+    assert rc == 0 and "bench --model /workspace/data/models/bird-s-4b" in cmd
+
+
+def test_settle_brings_a_finished_job_down_to_its_minutes(pipeline):
+    entry = {"kind": "smoke", "job": "j1", "flavor": "h200-4-gpu", "count": 4, "max_cost": 7.71}
+    job = {"status": {"state": "FAILED", "history": [
+        {"state": "QUEUED", "date": "2026-12-09T23:39:35.78Z"}, {"state": "PENDING", "date": "2026-12-09T23:39:35.95Z"},
+        {"state": "RUNNING", "date": "2026-12-09T23:42:10Z"}, {"state": "FAILED", "date": "2026-12-09T23:42:29.35Z"}]}}  # fmt: skip
+    line = pipeline.settle_entry(entry, job, 23.12)
+    assert line["billed_minutes_max"] == 3 and line["actual_max"] == 1.16 and line["max_cost"] == -6.55
+    led = pipeline.ledger()
+    led.add(entry)
+    led.add(line)
+    assert led.committed() == 1.16  # the guard now counts what the job can have cost at most
+    running = {"status": {"state": "RUNNING", "history": [{"state": "PENDING", "date": "2026-12-09T23:39:35Z"}]}}
+    assert pipeline.settle_entry(entry, running, 23.12) is None  # a job still running keeps its reservation
+
+
+def test_job_orchestrator_trains_on_the_head_of_the_file(tmp_path):
+    job = _load("ovh_job", "jobs/ovh_job.py")
+    src = tmp_path / "mix"
+    src.mkdir()
+    import gzip
+
+    with gzip.open(src / "train.jsonl.gz", "wt") as f:
+        f.write("".join(json.dumps({"i": i}) + "\n" for i in range(10)))
+    (src / "eval.jsonl").write_text("{}\n")
+    dst = job.prepare_data(src, tmp_path / "a", head=4)
+    assert [json.loads(x)["i"] for x in (dst / "train.jsonl").read_text().splitlines()] == [0, 1, 2, 3]
+    dst = job.prepare_data(src, tmp_path / "b")
+    assert len((dst / "train.jsonl").read_text().splitlines()) == 10 and (dst / "eval.jsonl").exists()
+
+
+def test_train_dry_run_for_another_base(tmp_path, monkeypatch, capsys):
+    """Everything that depends on the base model is a launch flag that reaches the job's command line; the full
+    checkpoint is not merged in the job unless asked."""
+    import scripts.ovh_pipeline as P
+
+    man = tmp_path / "manifest.json"
+    man.write_text(json.dumps({
+        "args": {"max_len": 12288}, "totals": {"train_tokens": 200_000_000},
+        "added": {"records": 10_000, "tokens": 40_000_000}, "base": {"records_kept": 100_000, "tokens": 160_000_000},
+        "by_max_len": {"added": {"4096": {"examples": 0.5, "tokens": 0.5}, "8192": {"examples": 1.0, "tokens": 1.0}},
+                       "base_sample": {"4096": {"examples": 0.9, "tokens": 0.75}, "8192": {"examples": 1.0, "tokens": 1.0}}},
+    }), "utf-8")  # fmt: skip
+    monkeypatch.setattr(P, "STATE", tmp_path / "state")  # never the real ledger
+    argv = ["train", "--prefix", "v3", "--flavor", "h200-4-gpu", "--hours", "4.25", "--manifest", str(man),
+            "--tokens-per-s", "12000", "--max-epochs", "1", "--base-model", "Qwen/Qwen4-35B-A3B", "--tokenizer",
+            "sub:tokenizer-compat", "--lora-targets", "q_proj,v_proj", "--lora-exclude", ".*(visual|mtp).*",
+            "--cpu-modules", "model.layers.1.ple.ple_embedding.ngram_embedding", "--max-len", "4096",
+            "--priority-sources", "bird_tools", "--bench-minutes", "20", "--budget-eur", "150", "--dry-run"]  # fmt: skip
+    assert P.main(argv) in (0, None)
+    out = capsys.readouterr().out
+    line = out[out.index("python jobs/ovh_job.py") :].split("\n")[0]
+    for want in ("--model Qwen/Qwen4-35B-A3B", "--tokenizer sub:tokenizer-compat", "--lora-targets q_proj,v_proj",
+                 "--lora-exclude '.*(visual|mtp).*'", "--cpu-modules model.layers.1.ple.ple_embedding.ngram_embedding",
+                 "--merge never", "--min-max-len 4096", "--priority-sources bird_tools", "--bench-minutes 20.0",
+                 "--max-len 4096"):  # fmt: skip
+        assert want in line, want
+    assert "compte à 4096 tokens" in out and "140 M tokens/epoch" in out  # 40 × 0.5 + 160 × 0.75
+    assert "au plus 104.04 €" in out

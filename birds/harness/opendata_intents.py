@@ -436,6 +436,9 @@ def statistics(text: str, lang: str = "fr", today: date | None = None) -> Intent
 
     today = today or date.today()
     t = _clean(text)
+    from birds.harness.intents import chart_insertion
+
+    t = chart_insertion(t) or t  # « ajoute un graphique du chômage en France au rapport »: the series is the ask
     if not t or len(t) > 240 or _DELIVERABLE.search(t) or _HOWTO.search(t) or own_data("get_statistics", t):
         return None
     key = indicator_of(t)
