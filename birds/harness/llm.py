@@ -629,11 +629,13 @@ class CompletionsClient:
         }
 
     def _chat_route(self, chat: dict) -> bool:
-        """This generation goes the chat route: « chat » always, « auto » when it carries images; never once the
-        server refused it."""
+        """This generation goes the chat route: « chat » always, « auto » when it carries images (the turn's, or a
+        tool result's); never once the server refused it."""
         if not self.chat_ok:
             return False
-        return self.route == "chat" or (self.route == "auto" and bool(chat.get("images")))
+        from birds.harness import chatroute
+
+        return self.route == "chat" or (self.route == "auto" and chatroute.carries_images(chat))
 
     def probe(self) -> dict:
         """One-token completion, to check that the endpoint is reachable and speaks /v1/completions."""

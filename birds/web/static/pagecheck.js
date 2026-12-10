@@ -1,6 +1,7 @@
 // The « Vérifiée » card of a page of the code canvas: what Bird's remote computer measured when it ran the page in
 // a real browser (birds/canvas/pagecheck.py, deploy/runner/check_page.cjs): the page draws, no JavaScript error on
 // load nor on a click, fits a 360 px screen; the automatic fix rounds; or, plainly, why the page was not checked.
+// With a model that sees, the screenshots Bird gave it to look at (« looked »: 360 px, 360 px dark, 1280 px).
 // Every word comes from the check's result (``widgets``, type « pagecheck »), never from the model's text. Built with
 // h() only (text nodes), no style attribute (CSP).
 import { fmtNum, h, icon, t } from "./core.js";
@@ -21,6 +22,9 @@ const FR = {
   "pc.csp": "{n} ressource(s) en ligne non chargée(s) : l'aperçu n'a pas de réseau",
   "pc.fixed": "Corrigée automatiquement : {n} problème(s) réglé(s) en {r} passage(s)",
   "pc.tried": "{r} correction(s) automatique(s) tentée(s)",
+  "pc.looked": "Relue en image par Bird : {shots}",
+  "pc.seen": "Retouchée après relecture en image : {r} passage(s)",
+  "pc.shot.dark": "{w} px en mode sombre",
   "pc.at": "{file}, ligne {line}",
   "pc.ok": "Réussi :",
   "pc.and": "et",
@@ -51,6 +55,9 @@ const EN = {
   "pc.csp": "{n} online resource(s) not loaded: the preview has no network",
   "pc.fixed": "Fixed automatically: {n} problem(s) solved in {r} round(s)",
   "pc.tried": "{r} automatic fix round(s) tried",
+  "pc.looked": "Looked over in screenshots by Bird: {shots}",
+  "pc.seen": "Touched up after looking at the screenshots: {r} round(s)",
+  "pc.shot.dark": "{w} px in dark mode",
   "pc.at": "{file}, line {line}",
   "pc.ok": "Passed:",
   "pc.and": "and",
@@ -106,10 +113,16 @@ export function pageCheckView(w) {
     view.items.push({ where, text });
   }
   if (num(w.csp)) view.notes.push(fmt(t("pc.csp"), { n: num(w.csp) }));
-  if (num(w.rounds))
-    view.notes.push(
-      num(w.fixed) ? fmt(t("pc.fixed"), { n: num(w.fixed), r: num(w.rounds) }) : fmt(t("pc.tried"), { r: num(w.rounds) }),
-    );
+  if (num(w.rounds) && num(w.fixed)) view.notes.push(fmt(t("pc.fixed"), { n: num(w.fixed), r: num(w.rounds) }));
+  else if (num(w.rounds) && num(w.seen_rounds))
+    view.notes.push(fmt(t("pc.seen"), { r: Math.min(num(w.seen_rounds), num(w.rounds)) }));
+  else if (num(w.rounds)) view.notes.push(fmt(t("pc.tried"), { r: num(w.rounds) }));
+  const shots = (Array.isArray(w.looked) ? w.looked : [])
+    .map((k) => /^(\d{3,4})(-dark)?$/.exec(String(k)))
+    .filter(Boolean)
+    .slice(0, 4)
+    .map((m) => (m[2] ? fmt(t("pc.shot.dark"), { w: num(m[1]) }) : `${num(m[1])} px`));
+  if (shots.length) view.notes.push(fmt(t("pc.looked"), { shots: shots.join(", ") }));
   const s = Number(w.seconds);
   view.source = fmt(t("pc.source"), { s: Number.isFinite(s) && s > 0 ? fmtNum(s, 1) : "—" });
   return view;
