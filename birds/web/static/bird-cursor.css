@@ -214,21 +214,7 @@
   inset-block: 12px auto;
 }
 
-/* the cells and text Bird has not reached yet: drawn as before the change until its step comes */
-.wb-c.is-bird-pending .wb-t {
-  opacity: 0;
-}
-.wb-c.is-bird-pending.has-bg {
-  background: transparent;
-}
-.cv-doc .is-bird-pending {
-  opacity: 0.25;
-}
-.cv-doc .is-bird-pending.is-bird-now,
-.cv-doc .is-bird-now {
-  opacity: 1;
-  transition: opacity 180ms ease;
-}
+/* the cells and text Bird has not reached yet: workbook.css (.wb-c) and canvas.css (.cv-doc), their own classes */
 
 @media (max-width: 480px) {
   .bird-act {
@@ -255,17 +241,13 @@
 @media (prefers-reduced-motion: reduce) {
   .bird-cursor,
   .bird-sel,
-  .bird-act[data-state="live"] .bird-act-mark,
-  .cv-doc .is-bird-now {
+  .bird-act[data-state="live"] .bird-act-mark {
     animation: none;
     transition: none;
   }
 }
 
-/* documents: the layer of the cursor and selections scrolls with the pages */
-.cv-doc.is-bird-acting {
-  position: relative;
-}
+/* documents: the layer of the cursor and selections scrolls with the pages (.cv-doc.is-bird-acting: canvas.css) */
 .bird-layer {
   position: absolute;
   inset-block-start: 0;

@@ -2157,3 +2157,11 @@
 .wb-actbar {
   display: contents;
 }
+
+/* « Voir Bird agir » (bird-cursor.js): the cells Bird has not reached yet, drawn as before the change until its step */
+.wb-c.is-bird-pending .wb-t {
+  opacity: 0;
+}
+.wb-c.is-bird-pending.has-bg {
+  background: transparent;
+}
