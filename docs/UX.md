@@ -87,7 +87,6 @@ ajouter d'élément à l'écran, sauf la phrase de marque :
 - Captures 360 et 1280 px, clair et sombre, FR et EN (accueil, focus, flux, réponse, menu du modèle, suites)
   regardées avant / après ; sous `prefers-reduced-motion`, `document.getAnimations()` est vide sur l'accueil.
 
-<<<<<<< HEAD
 ### Lot B : accueil, zone de saisie, navigation, réglages (10/12/2026)
 
 Audit UI/UX en trois volets (cœur du chat, canevas, navigation et réglages) puis trois lots ; celui-ci couvre
@@ -138,7 +137,7 @@ l'accueil, la zone de saisie, la barre du haut, la barre latérale et les Régla
   ouverte), e2e mis à jour pour la nouvelle disposition (`home_quick`, `personal`, `chat_mobile_audit`,
   `chat_audit4`, `lot3`, `conversation`, `studio` et l'aide `navTo` de `nav-ui.js` pour les entrées du menu de
   profil).
-=======
+
 ### Passe fil et réponse (10/12/2026, lot A de l'audit UI/UX)
 
 Audit du fil et de la réponse à 360 et 1280 px, clair et sombre, FR et EN ; principes seulement, rien de copié :
@@ -166,7 +165,6 @@ Audit du fil et de la réponse à 360 et 1280 px, clair et sombre, FR et EN ; pr
   vérifications), `reflexion`, `answer_content` (188) verts ; `followups` (recherche : 1 suite) et `answer_menu`
   (branche gardée sur l'appareil) en échec à l'identique sur la base ; `nextsteps` : Tab part de la ligne d'énergie,
   désormais au-dessus des puces (seul l'échec connu de la base reste).
->>>>>>> batch-A-thread-answer
 
 ### À faire / à ne pas faire
 

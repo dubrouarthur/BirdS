@@ -47,15 +47,9 @@ import { branchBanner, branchNotes, quotedBlocks } from "./answer-menu.js"; // q
 import { noteHabit, personalBadge, prefChip, speakButton } from "./personal.js"; // read aloud, « Pourquoi ? », proposals
 import { contextBadge } from "./context-note.js"; // « Contexte résumé »: a long conversation's earliest turns, summarised
 import { DEFAULT_MODEL, answeredBy } from "./model-picker-data.js"; // which model answered (docs/MODELS.md)
-<<<<<<< HEAD
-import { birdIcon, flightTag, flyingBird, flyingText, renderFlight } from "./reflexion.js"; // Mode Réflexion
-import { activityEl, slowText, summaryNodes, summaryText, timeText } from "./activity.js"; // the one activity line while Bird works
-import { browserRead, groupSteps, isFailure } from "./activity-data.js";
-=======
 import { birdIcon, flightTag, flyingBird, flyingText, renderFlight, thoughtLine } from "./reflexion.js"; // Mode Réflexion
 import { activityEl, answerSummary, slowText, sumDuration, summaryNodes, timeText } from "./activity.js"; // the one activity line while Bird works
-import { groupSteps, isFailure } from "./activity-data.js";
->>>>>>> batch-A-thread-answer
+import { browserRead, groupSteps, isFailure } from "./activity-data.js";
 import { isMcpStep, mcpCard } from "./mcp-step.js"; // the card of a Studio agent's MCP tool call
 import { pendingRuns } from "./terminal-data.js"; // the console of Bird's remote computer while a run is in progress
 export { applyThinkEvent } from "./activity-data.js"; // the live reasoning's event, for app.js (which loads this module lazily)
