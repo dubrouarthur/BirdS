@@ -1451,9 +1451,12 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
 
     if not any(i.kind == "mail" for i in taskplan.extract(words, lang)):
         hide += ("draft_email",)
+    # a page's edit writes its files: only the lookups a page may need are offered (live 10/12/2026: « ajoute au
+    # site un formulaire de contact » answered by a run_python counting quotes and « c'est ajouté », no new version)
+    code_edit = p.mode == "patch" and kind == "code"
     a2 = turn.derive_agent(agent, hooks, turn.sink_for(captured), hide=hide, kind=kind,
                            max_tokens=turn.answer_tokens(p),
-                           keep_only=set(turn.CODE_TOOLS) if p.kit is not None else None,
+                           keep_only=set(turn.CODE_TOOLS) if p.kit is not None or code_edit else None,
                            mode=p.mode, base=p.base, redo=p.research if p.redo else None,
                            research=research)  # fmt: skip
     a2.cfg.reflexion_floor = reasoning_floor(p, len(pics.steps))
@@ -1584,6 +1587,21 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
                                                        history=history, lang=lang, attached=attached, hide=hide,
                                                        kind=kind, captured=captured, repairs=repairs)  # fmt: skip
                 text = text2 or text
+    if (doc is None and code_edit and settled is None and not captured and not p.variants
+            and run.stop_reason in ("answer", "repetition")):  # fmt: skip
+        # a page's edit that wrote no file (a claim, a plan, a calculation): asked once more for the files themselves
+        why = "no file of the page was written" + ("; it only said the change was made"
+                                                    if text and turn.CHANGE_CLAIM.search(text) else "")  # fmt: skip
+        run, text2, doc = retry_rejected_patch(
+            agent, p, run, text, [why], ctx, request, user_sent=user_sent, words=words, system=system,
+            history=history, lang=lang, attached=attached, hide=hide, kind=kind, captured=captured,
+            repairs=repairs, note=CODE_RETRY_NOTE)  # fmt: skip
+        if doc is not None:
+            from birds.canvas import code as codefiles
+
+            found = codefiles.parse_files(text2, None)
+            before, after = (found["before"], found["after"]) if found else ("", "")
+        text = text2 or text
     if doc is None:
         if stream.doc is not None:
             emit_doc(ctx, p, None, "abort", lang)
@@ -1603,7 +1621,7 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
             # still refused after the second try: ONE question, with one chip per block it may concern
             run.answer, run.chips = which_block(p, words, text, lang)
             repairs.append("edit refused twice: asked which block")
-        elif p.mode == "patch" and text and turn.CHANGE_CLAIM.search(text):
+        elif p.mode == "patch" and text and (turn.CHANGE_CLAIM.search(text) or code_edit):
             # « Je l'ai intégré dans le fichier index.html » while no version came out (live 29/11/2026): the
             # harness checks, the model's claim is not passed on
             name = turn.NAMES.get((p.base or {}).get("kind") or "doc", turn.NAMES["doc"])[turn._lang2(lang)]
@@ -1868,6 +1886,11 @@ def no_edit_issues(agent, p: turn.Plan, text: str, words: str, lang: str, ctx, r
     return got.issues or ["the requested change was not made"]
 
 
+CODE_RETRY_NOTE = (
+    "Your answer changed no file: {why}. Now write the file or files of the page that change to do what the user "
+    "asked (\"{words}\"), as the instructions above say: each in a ```<language> <file name> block, whole or as "
+    "SEARCH/REPLACE changes. No tool call, no calculation, never a sentence saying it is done."
+)
 RETRY_NOTE = (
     "Your answer changed nothing: {why}. Answer again with patch operations that do exactly what the user asked "
     "(\"{words}\"): change only the blocks it concerns, keep every other block as it is, add or delete a block only if "
@@ -1905,9 +1928,15 @@ def retry_rejected_patch(agent, p: turn.Plan, run, text: str, refused: list[str]
         return run, "", None
     stream.flush()
     text2 = str(run2.answer or "") if run2.stop_reason in ("answer", "length", "repetition") else ""
-    ops, how = patch.parse_patch(text2, p.base, words, p.target, repairs, sources=turn.sources_of(p)) \
-        if text2 and not captured else ([], "none")  # fmt: skip
-    doc = patch.apply_all(p.base, ops)[0] if ops and how != "read" else None
+    if (p.base or {}).get("kind") == "code":  # a page: its files written again (turn.CODE_PATCH)
+        doc = turn.compute_for(p, words, lang)(text2) if text2 and not captured else None
+        if doc is not None:
+            doc.get("code", {}).pop("open", None)
+        ops, how = [], "code"
+    else:
+        ops, how = patch.parse_patch(text2, p.base, words, p.target, repairs, sources=turn.sources_of(p)) \
+            if text2 and not captured else ([], "none")  # fmt: skip
+        doc = patch.apply_all(p.base, ops)[0] if ops and how != "read" else None
     if doc is not None and (p.base or {}).get("kind") == "doc":
         doc, still = guarded(p, doc, words, repairs)
         if still and turn.same_doc(p.base, doc):
