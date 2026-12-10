@@ -138,7 +138,9 @@ def test_every_networked_tool_of_the_catalogue_is_in_the_audit():
     networked = {m.name for m in catalog.MODULES if m.kind == catalog.PREFILL} - {"plot_function", "get_brief", "about_bird",
                                                                                 "draw_scene", "find_demarche", "find_medicine",
                                                                                 "file_job", "make_diagram", "make_qr",
-                                                                                *catalog.RECALL_MODULES}
+                                                                                *catalog.RECALL_MODULES,
+                                                                                # the person's documents, sent by the page
+                                                                                *catalog.KNOWLEDGE_MODULES}
     assert networked <= set(TA.CASES), networked - set(TA.CASES)
 
 

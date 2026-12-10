@@ -741,6 +741,7 @@ function renderSources(turn) {
       "ol",
       { class: "source-list src-panel", id: panelId, hidden: !open },
       sources.map((source) => {
+        if (source.kind === "kb" && source.kb) return kbSourceCard(turn, source); // the person's own documents
         const url = safeUrl(source.url);
         const title = String(source.title || source.url || "");
         const n = Number(source.n) || 0;
@@ -787,6 +788,35 @@ function renderSources(turn) {
           ),
         );
       }),
+    ),
+  );
+}
+
+/** A passage of the person's documents (« Bases de connaissances »): its title opens the viewer at that passage on this
+ * device (knowledge.js, the « bird:kb-open » event); no link leaves the page. */
+function kbSourceCard(turn, source) {
+  const n = Number(source.n) || 0;
+  const kb = source.kb || {};
+  const detail = { base: String(kb.base || ""), doc: String(kb.doc || ""), passage: String(kb.id || "") };
+  const open = h("button", {
+    type: "button",
+    class: "source-kb-open",
+    "data-kb-base": detail.base,
+    "data-kb-doc": detail.doc,
+    "data-kb-passage": detail.passage,
+    text: String(source.title || ""),
+    onclick: () => document.dispatchEvent(new CustomEvent("bird:kb-open", { detail })),
+  });
+  return h(
+    "li",
+    { id: `src-${turn.id}-${n}`, tabindex: "-1", class: "source-card source-kb" },
+    h("span", { class: "source-n num", text: String(n || "") }),
+    h(
+      "span",
+      { class: "source-body" },
+      open,
+      h("span", { class: "source-host" }, h("span", { class: "source-mono source-mono-kb", "aria-hidden": "true", text: "#" }), h("span", { text: t("kb.src.mine") })),
+      source.snippet && h("span", { class: "source-snippet", text: String(source.snippet) }),
     ),
   );
 }

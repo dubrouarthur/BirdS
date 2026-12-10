@@ -408,6 +408,22 @@ def recall_items() -> list[dict]:
     return out
 
 
+# the person's knowledge bases (scripts/bench_knowledge.py, docs/KNOWLEDGE.md): offered only on a turn that carries a
+# base, so the router sees ``search_knowledge`` with ``names`` = the default catalogue + KNOWLEDGE_MODULES (``extra``).
+# The query is free (the person's words or the model's reformulation): only the module is scored (args_ok).
+def knowledge_items() -> list[dict]:
+    import bench_knowledge as KB
+
+    from birds.harness.catalog import KNOWLEDGE_MODULES
+    from birds.harness.knowledge_intents import query_of
+
+    extra = list(KNOWLEDGE_MODULES)
+    out = [{**_item("knowledge", q, "yes", extra, {"tool": "search_knowledge", "args": {"query": query_of(q)}}),
+            "extra": extra} for q in KB.KNOWLEDGE_YES]  # fmt: skip
+    out += [{**_item("knowledge", q, "no", extra), "extra": extra} for q in KB.KNOWLEDGE_NO]
+    return out
+
+
 # ---------------------------------------------------------------- scoring
 
 
@@ -428,6 +444,8 @@ def args_ok(call, expect: dict) -> bool:
 
     if call.tool in recall_intents.NAMES:  # the personal recall: the right module with a query from the words
         return True
+    if call.tool == "search_knowledge":  # the person's documents: any query (the words or a reformulation)
+        return bool(str(call.args.get("query") or "").strip())
     if call.tool == "get_statistics" and want.get("indicator"):  # the parser's key or the model's word, same series
         from birds.harness.tools.opendata.stats import indicator_of
 

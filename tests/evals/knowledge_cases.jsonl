@@ -1,0 +1,72 @@
+{"id": "k01", "lang": "fr", "q": "Combien de jours de congés payés on acquiert par mois ?", "doc": "reglement-interieur.md", "must": "2,5 jours ouvrables"}
+{"id": "k02", "lang": "fr", "q": "Avant quelle date faut-il poser ses vacances d'été ?", "doc": "reglement-interieur.md", "must": "avant le 15 mars"}
+{"id": "k03", "lang": "fr", "q": "Je peux télétravailler combien de jours par semaine ?", "doc": "reglement-interieur.md", "must": "jusqu'à 2 jours par semaine"}
+{"id": "k04", "lang": "fr", "q": "Quel montant rembourse-t-on pour travailler depuis chez soi ?", "doc": "reglement-interieur.md", "must": "2,60 euros par jour"}
+{"id": "k05", "lang": "fr", "q": "Quel jour est-on obligatoirement au bureau ?", "doc": "reglement-interieur.md", "must": "Le mardi est un jour de présence"}
+{"id": "k06", "lang": "fr", "q": "Quand a-t-on le droit de prendre l'avion pour un déplacement ?", "doc": "reglement-interieur.md", "must": "plus de 6 heures en train"}
+{"id": "k07", "lang": "fr", "q": "Plafond de remboursement d'un repas en mission", "doc": "reglement-interieur.md", "must": "20,20 euros"}
+{"id": "k08", "lang": "fr", "q": "Combien coûte au maximum une nuit d'hôtel à Paris remboursée ?", "doc": "reglement-interieur.md", "must": "110 euros à Paris"}
+{"id": "k09", "lang": "fr", "q": "Y a-t-il une prime pour ceux qui viennent en vélo ?", "doc": "reglement-interieur.md", "must": "forfait mobilités durables"}
+{"id": "k10", "lang": "fr", "q": "Les heures sup sont majorées de combien ?", "doc": "reglement-interieur.md", "must": "majoration de 25 %"}
+{"id": "k11", "lang": "fr", "q": "Quelles sont les plages horaires où la présence est obligatoire ?", "doc": "reglement-interieur.md", "must": "de 9 h 30 à 12 h"}
+{"id": "k12", "lang": "fr", "q": "Longueur minimale d'un mot de passe", "doc": "reglement-interieur.md", "must": "au moins 14 caractères"}
+{"id": "k13", "lang": "fr", "q": "Est-ce que je dois répondre aux mails le soir ?", "doc": "reglement-interieur.md", "must": "droit à la déconnexion"}
+{"id": "k14", "lang": "fr", "q": "Qui contacter en cas de harcèlement ?", "doc": "reglement-interieur.md", "must": "Claire Fontaine"}
+{"id": "k15", "lang": "fr", "q": "Quelles sanctions disciplinaires sont prévues ?", "doc": "reglement-interieur.md", "must": "mise à pied disciplinaire"}
+{"id": "k16", "lang": "fr", "q": "C'est quoi les jours solidarité énergie ?", "doc": "reglement-interieur.md", "must": "solidarité énergie"}
+{"id": "k17", "lang": "fr", "q": "Peut-on travailler sur une installation sous tension ?", "doc": "reglement-interieur.md", "must": "habilitation électrique"}
+{"id": "k18", "lang": "fr", "q": "Combien d'électricité la coopérative a-t-elle produit en 2025 ?", "doc": "rapport-annuel-2025.pdf", "must": "24,6 gigawattheures"}
+{"id": "k19", "lang": "fr", "q": "Quelle est la puissance installée à la fin de l'année ?", "doc": "rapport-annuel-2025.pdf", "must": "21,3 mégawatts-crête"}
+{"id": "k20", "lang": "fr", "q": "Combien de sociétaires compte la coopérative ?", "doc": "rapport-annuel-2025.pdf", "must": "4 812 sociétaires au 31 décembre"}
+{"id": "k21", "lang": "fr", "q": "Quel a été le chiffre d'affaires de l'an dernier comparé à 2024 ?", "doc": "rapport-annuel-2025.pdf", "must": "3,31 millions"}
+{"id": "k22", "lang": "fr", "q": "Combien de panneaux a la centrale de Saint-Marcel ?", "doc": "rapport-annuel-2025.pdf", "must": "9 800 panneaux"}
+{"id": "k23", "lang": "fr", "q": "Que s'est-il passé avec la grêle à Valence ?", "doc": "rapport-annuel-2025.pdf", "must": "112 panneaux"}
+{"id": "k24", "lang": "fr", "q": "Quel dividende a été voté à l'assemblée générale ?", "doc": "rapport-annuel-2025.pdf", "must": "dividende de 2 %"}
+{"id": "k25", "lang": "fr", "q": "Combien vaut une part sociale ?", "doc": "rapport-annuel-2025.pdf", "must": "La part sociale vaut 100 euros"}
+{"id": "k26", "lang": "fr", "q": "Comment ont été financés les investissements ?", "doc": "rapport-annuel-2025.pdf", "must": "35 % par les fonds propres"}
+{"id": "k27", "lang": "fr", "q": "Quelle part du chiffre d'affaires vient de l'obligation d'achat ?", "doc": "rapport-annuel-2025.pdf", "must": "62 %"}
+{"id": "k28", "lang": "fr", "q": "Où en est le projet d'éoliennes ?", "doc": "rapport-annuel-2025.pdf", "must": "permis de construire"}
+{"id": "k29", "lang": "fr", "q": "Quels projets d'autoconsommation collective sont prévus ?", "doc": "rapport-annuel-2025.pdf", "must": "Lyon 8e"}
+{"id": "k30", "lang": "fr", "q": "Qui préside le conseil coopératif ?", "doc": "rapport-annuel-2025.pdf", "must": "Élise Garnier"}
+{"id": "k31", "lang": "fr", "q": "Quelle part des achats est faite localement ?", "doc": "rapport-annuel-2025.pdf", "must": "71 %"}
+{"id": "k32", "lang": "fr", "q": "Quel est le projet de batteries ?", "doc": "rapport-annuel-2025.pdf", "must": "2 mégawattheures"}
+{"id": "k33", "lang": "fr", "q": "Quel est le rendement de l'onduleur ON-6 ?", "doc": "guide-onduleur-ON6.docx", "must": "97,6 %"}
+{"id": "k34", "lang": "fr", "q": "Tension maximale en entrée de l'onduleur ?", "doc": "guide-onduleur-ON6.docx", "must": "600 volts"}
+{"id": "k35", "lang": "fr", "q": "Quelle distance laisser autour de l'appareil pour le refroidir ?", "doc": "guide-onduleur-ON6.docx", "must": "au moins 30 cm"}
+{"id": "k36", "lang": "fr", "q": "Quel disjoncteur mettre côté réseau ?", "doc": "guide-onduleur-ON6.docx", "must": "courbe C de 32 ampères"}
+{"id": "k37", "lang": "fr", "q": "Que veut dire le code E03 ?", "doc": "guide-onduleur-ON6.docx", "must": "défaut d'isolement"}
+{"id": "k38", "lang": "fr", "q": "L'onduleur affiche E07, que faire ?", "doc": "guide-onduleur-ON6.docx", "must": "surchauffe"}
+{"id": "k39", "lang": "fr", "q": "Comment nettoyer le radiateur ?", "doc": "guide-onduleur-ON6.docx", "must": "brosse douce"}
+{"id": "k40", "lang": "fr", "q": "Combien de temps dure la garantie et peut-on l'étendre ?", "doc": "guide-onduleur-ON6.docx", "must": "extensible à 20 ans"}
+{"id": "k41", "lang": "fr", "q": "Le voyant vert clignote, est-ce normal ?", "doc": "guide-onduleur-ON6.docx", "must": "phase de vérification"}
+{"id": "k42", "lang": "fr", "q": "Quel est l'indice de protection de l'onduleur ?", "doc": "guide-onduleur-ON6.docx", "must": "IP65"}
+{"id": "k43", "lang": "fr", "q": "Quel est l'abonnement mensuel de l'offre Lumen Local en 9 kVA ?", "doc": "tarifs-2026.xlsx", "must": "Lumen Local | 9 |"}
+{"id": "k44", "lang": "fr", "q": "Prix du kWh de l'offre Pro", "doc": "tarifs-2026.xlsx", "must": "Lumen Pro | 6 |"}
+{"id": "k45", "lang": "fr", "q": "Combien coûte une résiliation anticipée ?", "doc": "tarifs-2026.xlsx", "must": "50 € par mois restant"}
+{"id": "k46", "lang": "fr", "q": "Les sociétaires ont-ils une réduction sur l'abonnement ?", "doc": "tarifs-2026.xlsx", "must": "3 % de remise"}
+{"id": "k47", "lang": "fr", "q": "D'où vient l'électricité vendue ?", "doc": "tarifs-2026.xlsx", "must": "100 % renouvelable"}
+{"id": "k48", "lang": "fr", "q": "Quelle panne a eu lieu à Saint-Marcel en juillet ?", "doc": "incidents-2025.csv", "must": "onduleur central n°2"}
+{"id": "k49", "lang": "fr", "q": "Y a-t-il eu une intrusion sur un site ?", "doc": "incidents-2025.csv", "must": "Intrusion sur le toit"}
+{"id": "k50", "lang": "fr", "q": "Combien de temps a duré l'arrêt dû à la grêle ?", "doc": "incidents-2025.csv", "must": "2025-08-14 | Valence | Météo | 72"}
+{"id": "k51", "lang": "fr", "q": "Coupure Enedis à Échirolles en novembre", "doc": "incidents-2025.csv", "must": "Coupure du réseau Enedis"}
+{"id": "k52", "lang": "en", "q": "What time does my onboarding buddy meet me on the first day?", "doc": "staff-handbook.txt", "must": "reception at 9:30"}
+{"id": "k53", "lang": "en", "q": "How much of the health insurance does the company pay?", "doc": "staff-handbook.txt", "must": "60 percent"}
+{"id": "k54", "lang": "en", "q": "What was the profit-sharing bonus last year?", "doc": "staff-handbook.txt", "must": "1,150 euros"}
+{"id": "k55", "lang": "en", "q": "How many extra days of leave does the second parent get?", "doc": "staff-handbook.txt", "must": "10 extra paid days"}
+{"id": "k56", "lang": "en", "q": "When can I take a taxi on a business trip?", "doc": "staff-handbook.txt", "must": "between 22:00 and 6:00"}
+{"id": "k57", "lang": "en", "q": "What is the mileage rate for using my own car?", "doc": "staff-handbook.txt", "must": "0.35 euros per kilometre"}
+{"id": "k58", "lang": "en", "q": "Who do I call if I lose my laptop?", "doc": "staff-handbook.txt", "must": "extension 4410"}
+{"id": "k59", "lang": "en", "q": "How big is the yearly training budget?", "doc": "staff-handbook.txt", "must": "1,200 euros per year"}
+{"id": "k60", "lang": "en", "q": "What is the notice period when I resign?", "doc": "staff-handbook.txt", "must": "notice period is one month"}
+{"id": "k61", "lang": "en", "q": "How many solar plants does the cooperative run?", "doc": "rapport-annuel-2025.pdf", "must": "57, dont 49 toitures"}
+{"id": "k62", "lang": "en", "q": "What does error E21 mean on the inverter?", "doc": "guide-onduleur-ON6.docx", "must": "E21"}
+{"id": "k63", "lang": "en", "q": "Is remote work allowed on Tuesday?", "doc": "staff-handbook.txt", "must": "never on Tuesday"}
+{"id": "k64", "lang": "en", "q": "Are language classes free?", "doc": "staff-handbook.txt", "must": "language classes are free"}
+{"id": "k65", "lang": "fr", "base": "large", "q": "Au bout de combien de jours les pierres tombales de la synchronisation sont-elles purgées ?", "doc": "SYNC.md", "must": "purgées à 90 jours"}
+{"id": "k66", "lang": "fr", "base": "large", "q": "Combien de lectures par minute sont permises sur l'espace synchronisé ?", "doc": "SYNC.md", "must": "120 lectures/min"}
+{"id": "k67", "lang": "fr", "base": "large", "q": "Combien de repères la mémoire garde-t-elle au maximum ?", "doc": "SYNC.md", "must": "20 repères, 160 caractères"}
+{"id": "k68", "lang": "fr", "base": "large", "q": "Quelle version de llama.cpp est épinglée par l'installeur ?", "doc": "LOCAL.md", "must": "b12400"}
+{"id": "k69", "lang": "fr", "base": "large", "q": "Combien de requêtes par minute le client relié à Bird local peut-il envoyer ?", "doc": "LOCAL.md", "must": "240 par minute"}
+{"id": "k70", "lang": "fr", "base": "large", "q": "Combien de temps un ticket d'ajustement du quota reste-t-il valable ?", "doc": "QUOTAS.md", "must": "valable 15 min"}
+{"id": "k71", "lang": "fr", "base": "large", "q": "Dans quelle région héberger le magasin du quota ?", "doc": "QUOTAS.md", "must": "eu-west-1"}
+{"id": "k72", "lang": "fr", "base": "large", "q": "Avec quels drapeaux openat2 le mode sécurisé ouvre-t-il les fichiers ?", "doc": "SECURE_MODE.md", "must": "RESOLVE_BENEATH"}

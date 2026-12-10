@@ -1,0 +1,61 @@
+Date;Site;Type;Durée d'arrêt (h);Description
+2025-01-01;Lyon;Onduleur;1;Redémarrage après défaut E01 (tension réseau hors plage)
+2025-01-08;Grenoble;Communication;4;Perte de liaison avec la passerelle, E12
+2025-01-15;Valence;Nettoyage;7;Salissures sur les panneaux, nettoyage programmé
+2025-01-22;Saint-Marcel;Câblage;3;Connecteur MC4 desserré, resserré par le technicien
+2025-01-02;Romans-sur-Isère;Onduleur;6;Surchauffe E07, ailettes nettoyées
+2025-02-09;Échirolles;Onduleur;2;Redémarrage après défaut E01 (tension réseau hors plage)
+2025-02-16;Lyon;Communication;5;Perte de liaison avec la passerelle, E12
+2025-02-23;Grenoble;Nettoyage;1;Salissures sur les panneaux, nettoyage programmé
+2025-02-03;Valence;Câblage;4;Connecteur MC4 desserré, resserré par le technicien
+2025-02-10;Saint-Marcel;Onduleur;7;Surchauffe E07, ailettes nettoyées
+2025-03-17;Romans-sur-Isère;Onduleur;3;Redémarrage après défaut E01 (tension réseau hors plage)
+2025-03-24;Échirolles;Communication;6;Perte de liaison avec la passerelle, E12
+2025-03-04;Lyon;Nettoyage;2;Salissures sur les panneaux, nettoyage programmé
+2025-03-11;Grenoble;Câblage;5;Connecteur MC4 desserré, resserré par le technicien
+2025-03-18;Valence;Onduleur;1;Surchauffe E07, ailettes nettoyées
+2025-04-25;Saint-Marcel;Onduleur;4;Redémarrage après défaut E01 (tension réseau hors plage)
+2025-04-05;Romans-sur-Isère;Communication;7;Perte de liaison avec la passerelle, E12
+2025-07-09;Saint-Marcel;Onduleur;31;Panne de l'onduleur central n°2, carte de puissance remplacée
+2025-04-19;Lyon;Câblage;6;Connecteur MC4 desserré, resserré par le technicien
+2025-04-26;Grenoble;Onduleur;2;Surchauffe E07, ailettes nettoyées
+2025-05-06;Valence;Onduleur;5;Redémarrage après défaut E01 (tension réseau hors plage)
+2025-05-13;Saint-Marcel;Communication;1;Perte de liaison avec la passerelle, E12
+2025-05-20;Romans-sur-Isère;Nettoyage;4;Salissures sur les panneaux, nettoyage programmé
+2025-07-28;Grenoble;Onduleur;19;Panne de l'onduleur de l'ombrière, ventilateur E21 remplacé
+2025-05-07;Lyon;Onduleur;3;Surchauffe E07, ailettes nettoyées
+2025-06-14;Grenoble;Onduleur;6;Redémarrage après défaut E01 (tension réseau hors plage)
+2025-06-21;Valence;Communication;2;Perte de liaison avec la passerelle, E12
+2025-06-01;Saint-Marcel;Nettoyage;5;Salissures sur les panneaux, nettoyage programmé
+2025-06-08;Romans-sur-Isère;Câblage;1;Connecteur MC4 desserré, resserré par le technicien
+2025-08-14;Valence;Météo;72;Épisode de grêle : 112 panneaux endommagés, remplacés sous garantie
+2025-07-22;Lyon;Onduleur;7;Redémarrage après défaut E01 (tension réseau hors plage)
+2025-07-02;Grenoble;Communication;3;Perte de liaison avec la passerelle, E12
+2025-07-09;Valence;Nettoyage;6;Salissures sur les panneaux, nettoyage programmé
+2025-07-16;Saint-Marcel;Câblage;2;Connecteur MC4 desserré, resserré par le technicien
+2025-07-23;Romans-sur-Isère;Onduleur;5;Surchauffe E07, ailettes nettoyées
+2025-08-03;Échirolles;Onduleur;1;Redémarrage après défaut E01 (tension réseau hors plage)
+2025-08-10;Lyon;Communication;4;Perte de liaison avec la passerelle, E12
+2025-08-17;Grenoble;Nettoyage;7;Salissures sur les panneaux, nettoyage programmé
+2025-08-24;Valence;Câblage;3;Connecteur MC4 desserré, resserré par le technicien
+2025-08-04;Saint-Marcel;Onduleur;6;Surchauffe E07, ailettes nettoyées
+2025-09-11;Romans-sur-Isère;Onduleur;2;Redémarrage après défaut E01 (tension réseau hors plage)
+2025-10-03;Lyon;Sécurité;2;Intrusion sur le toit du gymnase Jean-Macé, aucun dégât, plainte déposée
+2025-09-25;Lyon;Nettoyage;1;Salissures sur les panneaux, nettoyage programmé
+2025-09-05;Grenoble;Câblage;4;Connecteur MC4 desserré, resserré par le technicien
+2025-09-12;Valence;Onduleur;7;Surchauffe E07, ailettes nettoyées
+2025-10-19;Saint-Marcel;Onduleur;3;Redémarrage après défaut E01 (tension réseau hors plage)
+2025-10-26;Romans-sur-Isère;Communication;6;Perte de liaison avec la passerelle, E12
+2025-10-06;Échirolles;Nettoyage;2;Salissures sur les panneaux, nettoyage programmé
+2025-10-13;Lyon;Câblage;5;Connecteur MC4 desserré, resserré par le technicien
+2025-10-20;Grenoble;Onduleur;1;Surchauffe E07, ailettes nettoyées
+2025-11-27;Valence;Onduleur;4;Redémarrage après défaut E01 (tension réseau hors plage)
+2025-11-07;Saint-Marcel;Communication;7;Perte de liaison avec la passerelle, E12
+2025-11-21;Échirolles;Réseau;6;Coupure du réseau Enedis pour travaux, aucune injection possible
+2025-11-21;Échirolles;Câblage;6;Connecteur MC4 desserré, resserré par le technicien
+2025-11-01;Lyon;Onduleur;2;Surchauffe E07, ailettes nettoyées
+2025-12-08;Grenoble;Onduleur;5;Redémarrage après défaut E01 (tension réseau hors plage)
+2025-12-15;Valence;Communication;1;Perte de liaison avec la passerelle, E12
+2025-12-22;Saint-Marcel;Nettoyage;4;Salissures sur les panneaux, nettoyage programmé
+2025-12-02;Romans-sur-Isère;Câblage;7;Connecteur MC4 desserré, resserré par le technicien
+2025-12-09;Échirolles;Onduleur;3;Surchauffe E07, ailettes nettoyées

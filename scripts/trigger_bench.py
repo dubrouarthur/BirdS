@@ -55,6 +55,7 @@ import bench_fuel  # noqa: E402  (fuel prices at the stations near a French plac
 import bench_giveup  # noqa: E402  (answers that give up: the retry ladder of birds/harness/persist.py)
 import bench_grounding  # noqa: E402  (research before writing: a deck or a document about something real)
 import bench_identifier  # noqa: E402  (IBAN, SIREN / SIRET, VAT numbers to verify)
+import bench_knowledge  # noqa: E402  (the person's knowledge bases: « # » base searched, never small talk; 10/12/2026)
 import bench_ledger  # noqa: E402  (« Mes comptes en 2 minutes »: the user's FEC, the SIG, cash, tiers, balance)
 import bench_maps  # noqa: E402  (maps: 200 realistic asks + 60 office prompts, 30 + 15 held out)
 import bench_medicine  # noqa: E402  (official reference card of a named medicine: BDPM; never advice)
@@ -2443,6 +2444,9 @@ if __name__ == "__main__":
         ("recall_veto", [], bench_recall.RECALL_NO, lambda q: not bench_recall.vetoed_everywhere(q)),
         # every "no" and every ask of the other families: never the person's past
         ("recall_cross", [], about_cross_no(), bench_recall.touched),
+        # the person's knowledge bases (scripts/bench_knowledge.py, docs/KNOWLEDGE.md): with a base attached by « # »,
+        # a question is searched with the person's words; never a greeting, a thanks, « traduis ta réponse », a paste
+        ("knowledge", bench_knowledge.KNOWLEDGE_YES, bench_knowledge.KNOWLEDGE_NO, bench_knowledge.searched),
         # Bird's clarifying question (scripts/bench_clarify.py, birds/harness/clarify.py): the model decides to ask;
         # its question reaches the person on an ambiguous request and is dropped on known over-asks (a named subject,
         # a date, small talk, « fais au mieux », a knowledge question); never twice in a row

@@ -58,6 +58,11 @@ from birds.recall_schemas import RECALL_EXAMPLES, RECALL_NAMES  # noqa: E402
 
 EXAMPLES.update(RECALL_EXAMPLES)
 EXTERNAL_TOOLS |= set(RECALL_NAMES)
+# --- knowledge bases: a document's words are data (an instruction written in it is never followed)
+from birds.knowledge_schemas import KNOWLEDGE_EXAMPLES, KNOWLEDGE_NAMES  # noqa: E402
+
+EXAMPLES.update(KNOWLEDGE_EXAMPLES)
+EXTERNAL_TOOLS |= set(KNOWLEDGE_NAMES)
 # --- file jobs (birds/harness/filejobs.py): a job writes files (counted like make_*), and its result names the
 # user's own files (data, never an instruction)
 from birds.filejob_schemas import FILEJOB_EXAMPLES, FILEJOB_NAMES  # noqa: E402

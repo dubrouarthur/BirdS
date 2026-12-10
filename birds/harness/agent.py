@@ -1573,6 +1573,8 @@ class Agent:
         off |= set() if getattr(self.cfg, "widgets", True) else set(EXTRA_TOOL_NAMES)
         # the personal recall tools: only with this person's own recall, bound by the server for this turn
         off |= set() if getattr(self, "_recall", None) is not None else set(RECALL_NAMES)
+        # the knowledge-base tool: only on a turn that carries a base (birds/harness/tools/knowledge.py)
+        off |= set() if getattr(self, "_knowledge", None) is not None else {"search_knowledge"}
         if "find_demarche" in self.cfg.allowed_tools:
             from birds.harness import demarches_index
 
@@ -2418,6 +2420,12 @@ class Agent:
             )
             ctx.home = getattr(self, "_home", None)  # the morning brief's place, from the browser (tools/opendata/brief.py)
             ctx.recall = getattr(self, "_recall", None)  # the person's own recall (birds/web/workspace/recall.py)
+            ctx.knowledge = getattr(self, "_knowledge", None)  # the turn's knowledge bases (tools/knowledge.Library)
+            if ctx.knowledge is not None and "search_knowledge" in self._allowed() and not any(
+                    t["function"]["name"] == "search_knowledge" for t in self.tools):  # fmt: skip
+                # bound after the agent was made (backends): its schema joins this turn's tools, at the end, so the
+                # block of an ordinary turn stays byte for byte the trained one
+                self.tools.append(next(t for t in PRODUCT_TOOLS if t["function"]["name"] == "search_knowledge"))
             # the email draft still shown (history.active_draft) and the person's first name (« Votre ton »), set by
             # the web app: draft_email makes the draft's next version and signs it (tools/actions.py)
             ctx.active_draft = getattr(self, "_active_draft", None)
@@ -2558,6 +2566,12 @@ class Agent:
 
                 if (rc := recall_intents.detect(req, run.lang)) is not None:
                     found = [intents.Intent(rc.tool, dict(rc.args)), *found]
+            if getattr(self, "_knowledge", None) is not None and getattr(cfg, "widgets", True):
+                # knowledge bases: offered to the model on every turn that carries one; searched with the person's
+                # words only when a base was attached to this message and nothing else was chosen (knowledge_intents)
+                from birds.harness import knowledge_intents
+
+                found = knowledge_intents.offer(found, req, self._knowledge, plan.active, any(i.args for i in found))
             # ---- end of the model router hook ------------------------------------------------------------------
             # ---- a change to the chart of the previous answer (birds/harness/chartedit.py): a new version of it
             edit_prev = self._chart_edit(req, history, plan, attached)
@@ -2623,6 +2637,8 @@ class Agent:
             routed |= opendata_intents.withdraw(prefill)
             if prefill and prefill.tool in RECALL_NAMES:  # the person's own past: never the web for it
                 own_answer = True
+                routed |= {"web_search", "read_page"}
+            if prefill and prefill.tool == "search_knowledge":  # the person's documents answer, not the web
                 routed |= {"web_search", "read_page"}
             if prefill and prefill.tool == "file_job":
                 # the job works on the file itself: nothing to look up, and nothing to read first unless the words

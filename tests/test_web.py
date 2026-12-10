@@ -1048,7 +1048,12 @@ def test_static_payload_budget():
     # and Bird 35B's measured energy (per-model rows, measurement line, its sources per turn: +4 kB raw,
     # 10/12/2026): measured 4526424, ceiling 4530000
     # merged with the 35B energy (10/12/2026, +4 kB): ceiling 4795000
-    assert total < 4795000, f"static payload is {total} bytes"
+    # the knowledge bases and « Bird sur mesure » (10/12/2026, docs/KNOWLEDGE.md: knowledge.js 37.8 kB, its strings
+    # FR/EN 19 kB, knowledge-data.js 12.1 kB (the BM25 port), knowledge-card.js 3.4 kB, knowledge.css 12.2 kB, all
+    # loaded after the first screen, like the projects; the wiring in app.js, turns.js, answers.js, widgets.js; +86 kB):
+    # measured 4642877, ceiling 4644000
+    # merged with the knowledge bases (10/12/2026, +129 kB): ceiling 4925000
+    assert total < 4925000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

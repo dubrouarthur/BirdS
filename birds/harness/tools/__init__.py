@@ -46,6 +46,10 @@ from birds.harness.tools.recall import memory_forget, memory_lookup, open_delive
 
 TOOLS.update({"recall": recall, "open_deliverable": open_deliverable, "memory_lookup": memory_lookup,
               "memory_forget": memory_forget})  # fmt: skip
+# --- knowledge bases (birds/harness/tools/knowledge.py): the passages of the person's own documents
+from birds.harness.tools.knowledge import search_knowledge  # noqa: E402
+
+TOOLS["search_knowledge"] = search_knowledge
 TOOLS["run_command"] = run_command  # the console of Bird Runner (birds/console_schemas.py)
 TOOLS["file_job"] = file_job  # vetted file jobs on Bird Runner (birds/harness/filejobs.py)
 

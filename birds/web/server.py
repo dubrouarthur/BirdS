@@ -342,6 +342,10 @@ class ProjectIn(BaseModel):
     files: list[Annotated[str, Field(max_length=160)]] = Field(default_factory=list, max_length=8)
 
 
+from birds.web import knowledge_api as knowledge_api_mod  # noqa: E402  (« Bases de connaissances »)
+from birds.web.knowledge_api import KnowledgeIn  # noqa: E402
+
+
 class ChatBody(BaseModel):
     messages: list[Message] = Field(min_length=1)
     thinking: bool = False
@@ -375,6 +379,7 @@ class ChatBody(BaseModel):
     home: HomeIn | None = None  # the morning brief's place: « Ma ville », or a position rounded to ≈ 1 km (HomeIn)
     personal: PersonalIn | None = None  # « Instructions personnalisées », when the person turned them on
     project: ProjectIn | None = None  # « Projets »: the conversation's project (never in a temporary chat)
+    knowledge: KnowledgeIn | None = None  # « Bases de connaissances »: the bases of this turn (birds/web/knowledge_api)
     studio: dict | None = None  # a Bird AI Studio agent for this turn (birds/web/studio/spec.clean_payload)
     # the memo of repeated questions (birds/harness/answer_cache.py): the page says whether the chat is temporary
     # (absent: an older page, never written to the memo) and whether this is « Régénérer » (the memo is not read)
@@ -823,6 +828,9 @@ TOOL_TEXT.update(OPENDATA_TEXT)
 from birds.recall_schemas import RECALL_TEXT  # noqa: E402  (the personal recall: the person's own exchanges)
 
 TOOL_TEXT.update(RECALL_TEXT)
+from birds.knowledge_schemas import KNOWLEDGE_TEXT  # noqa: E402  (knowledge bases: the person's documents)
+
+TOOL_TEXT.update(KNOWLEDGE_TEXT)
 from birds.filejob_schemas import FILEJOB_TEXT  # noqa: E402  (file jobs on Bird's remote computer)
 
 TOOL_TEXT.update(FILEJOB_TEXT)
@@ -1698,6 +1706,12 @@ def create_app(
 
     _algebra_routes(app, guard_request, check_access, ApiError)
 
+    # ---- knowledge bases and « Bird sur mesure » (birds/web/knowledge_api.py, docs/KNOWLEDGE.md): a document read
+    # into passages (never kept), training examples proposed from passages, checked and exported
+    from .knowledge_api import register as _knowledge_routes
+
+    _knowledge_routes(app, guard_request, check_access, ApiError, lambda: server)
+
     # ---- everyday calculator cards (birds/web/calc_api.py): the fields of a card, computed again by the harness
     from .calc_api import register as _calc_routes
 
@@ -1845,7 +1859,8 @@ def create_app(
             hosted=True, first=first, attachments=len(body.attachments), images=len(body.images),
             canvas=canvas_in is not None or body.canvas is not None,
             # a « Refaire autrement » version: never shared; « Projets »: the person's own words too
-            personal=body.personal is not None or body.redo is not None or body.project is not None,
+            personal=body.personal is not None or body.redo is not None or body.project is not None
+            or body.knowledge is not None,
             home=body.home is not None, agent=body.agent, plan=agent_plan is not None or agent_slice is not None,
             resume=resume is not None, studio=studio_in is not None, temporary=body.temporary, fresh=body.fresh,
             confirm=bool(body.approved or body.denied),
@@ -1936,6 +1951,7 @@ def create_app(
         total += sum(len(k) + len(v) for a in body.attachments for k, v in (a.ocr or {}).items())
         total += len(body.personal.about) + len(body.personal.style) if body.personal else 0
         total += len(body.project.instructions) if body.project else 0
+        total += body.knowledge.chars() if body.knowledge else 0
         if total > s.max_request_chars:
             raise ApiError(413, "request_too_large", "the conversation is too long: start a new one")
         if body.approved and body.denied:
@@ -2167,6 +2183,7 @@ def create_app(
             personal=personal_norm,
             studio=studio_in,
             recall=recaller,
+            knowledge=knowledge_api_mod.library(body.knowledge),
             pref_candidate=pref_candidate,
             redo=body.redo,
             redo_words=body.redo_words,
