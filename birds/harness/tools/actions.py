@@ -154,7 +154,17 @@ def terminal_card(code: str, got: dict, files: list[str], lang: str = "python") 
             "cut": bool(got.get("truncated")) or len(out) > TERMINAL_OUT or len(err) > TERMINAL_ERR,
             "exit_code": int(got.get("exit_code") or 0), "timed_out": bool(got.get("timed_out")),
             "ms": int(ms) if isinstance(ms, (int, float)) else None, "files": files,
-            "isolated": got.get("network") == "isolated"}  # fmt: skip
+            "isolated": got.get("network") == "isolated", **_card_network(got)}  # fmt: skip
+
+
+def _card_network(got: dict) -> dict:
+    """What the card says of the run's network (v5): the package registries it reached through the runner's gate and
+    what the gate refused, from the runner's own count; nothing when the gate was closed."""
+    if not got.get("packages"):
+        return {}
+    rows = [{"host": str(e.get("host") or "?")[:60], "down": int(e.get("down") or 0), "denied": int(e.get("denied") or 0)}
+            for e in (got.get("egress") or []) if isinstance(e, dict)][:6]  # fmt: skip
+    return {"packages": True, "egress": rows, **({"blocked": True} if got.get("blocked") else {})}
 
 
 RUNNER_DIR = "runner"  # under <workspace>/bird_out: the files a run wrote on the remote computer, brought back
@@ -493,7 +503,8 @@ def runner_run(ctx, code: str, title: str = "", timeout: float = 0.0, kind: str 
     line of the console (run_command) instead of a Python program."""
     cfg = ctx.config
     session = runner.session_of(cfg, ctx)
-    wall = max(float(cfg.python_wall_s), float(timeout or 0.0))
+    # the model's profile (a build or an install takes longer than a calculation), never below the deployment's own
+    wall = max(float(cfg.python_wall_s), float(getattr(cfg, "runner_wall_s", 0.0) or 0.0), float(timeout or 0.0))
     import httpx
 
     # one connection for the files in, the run and the files out (a new TLS handshake per request otherwise)
@@ -546,10 +557,48 @@ def _runner_run(ctx, cfg, client, session: str, wall: float, code: str, title: s
         notes.append("Written but NOT handed to the user (too large or too many for one answer): "
                      + ", ".join(ctx._runner_left[:6]) + ". Say so plainly and offer a smaller result (fewer pages, a "
                      "lower resolution, one file at a time); never say these files are available.")  # fmt: skip
+    notes += _workbench_notes(ctx, got, code, kind)
     if card["images"]:
         notes.append("The user sees these pictures under your answer: " + ", ".join(i["name"] for i in card["images"])
                      + ". Comment on what they show; do not describe them as attached.")  # fmt: skip
     return got, back, "\n".join([out.strip() or "(no output)", *notes])
+
+
+_INSTALL = re.compile(r"\b(?:pip3?|python3?\s+-m\s+pip|uv\s+pip)\s+install\b|\b(?:npm|pnpm|yarn)\s+(?:install|i|add)\b")
+
+
+def _workbench_notes(ctx, got: dict, code: str, kind: str) -> list[str]:
+    """What the model must know of the computer it works on (v5), from the runner's own result: files written in
+    subfolders (a project) are not handed over one by one; the package registries are reachable through the runner's
+    gate, or there is no network at all; what the gate refused; a session cut off for abuse."""
+    notes = []
+    nested = got.get("nested") if isinstance(got.get("nested"), dict) else {}
+    if int(nested.get("changed") or 0):
+        names = [str(f["name"]) for f in got.get("files") or [] if isinstance(f, dict) and "/" in str(f.get("name"))
+                 and f.get("changed")][:8]  # fmt: skip
+        top = sorted({n.split("/", 1)[0] for n in names})
+        notes.append(f"Written in subfolders ({nested['changed']} files: {', '.join(names)}): they stay in the working "
+                     "folder for the next commands and are NOT handed to the user one by one. To give the user a "
+                     "project or a folder, make one archive at the top of the working folder (e.g. `zip -qr "
+                     f"{(top[0] if top else 'projet')}.zip {(top[0] if top else 'projet')}`), or copy the deliverable "
+                     "to the top.")  # fmt: skip
+    if got.get("blocked"):
+        notes.append("The remote computer cut this conversation's network access: its traffic looked like more than a "
+                     "package download. Do not try again; tell the user plainly.")  # fmt: skip
+    elif got.get("packages"):
+        if not getattr(ctx, "_runner_told_packages", False):
+            ctx._runner_told_packages = True
+            notes.append("Network here: ONLY the package registries, through Bird's filtered gate (pip install: "
+                         "wheels only; npm install: no install scripts). Nothing else on the Internet is reachable.")
+        refused = sorted({str(e.get("host")) for e in got.get("egress") or [] if isinstance(e, dict) and e.get("denied")})
+        if refused:
+            notes.append("Refused by the gate (not a package registry): " + ", ".join(refused[:5]) + ". There is no "
+                         "other network here; do not try other addresses.")  # fmt: skip
+    elif _INSTALL.search(code or "") and got.get("exit_code"):
+        notes.append("This remote computer has no network: nothing can be installed. Use what is already there (Python: "
+                     "numpy, pandas, matplotlib, scipy, scikit-learn, openpyxl, python-docx, reportlab, pytest…; Node.js, "
+                     "npm, TypeScript; gcc, make) or tell the user that this library is not available.")  # fmt: skip
+    return notes
 
 
 def run_file_job(ctx, job: str, params: dict | None = None, lang: str = "fr") -> str:

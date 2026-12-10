@@ -892,9 +892,10 @@ _CONSOLE_PLACE = re.compile(  # never the bare words: a games console, an airpor
     re.I,
 )
 _CONSOLE_CMDS = (r"ls|unzip|zip|tar|grep|rg|wc|head|tail|sort|uniq|sed|awk|jq|sqlite3|pandoc|pdftotext|pdfinfo|qpdf|"
-                 r"gs|magick|convert|ffmpeg|ffprobe|tesseract|libreoffice|soffice|file|du|find|cat|diff|md5sum|sha256sum")  # fmt: skip
+                 r"gs|magick|convert|ffmpeg|ffprobe|tesseract|libreoffice|soffice|file|du|find|cat|diff|md5sum|sha256sum|"
+                 r"npm|npx|node|tsc|pip3?|pytest|gcc")  # fmt: skip
 _CONSOLE_RUN = re.compile(
-    rf"\b(?:ex[ée]cute[rsz]?|lance[rsz]?|tape[rsz]?|fais\s+tourner|run|execute|type)\b[^.?!\n]{{0,40}}"
+    rf"\b(?:ex[ée]cute[rsz]?|lance[rsz]?|tape[rsz]?|compile[rsz]?|fais\s+tourner|run|execute|type)\b[^.?!\n]{{0,40}}"
     rf"(?:\bcommandes?\b|\bcommands?\b|`[^`\n]+`|\b(?:{_CONSOLE_CMDS})\b)"
     rf"|`(?:{_CONSOLE_CMDS})(?:\s[^`\n]*)?`",
     re.I,
@@ -904,6 +905,23 @@ _CONSOLE_WORK = re.compile(
     r"|\b(?:liste[rsz]?|montre[rsz]?|list|show)\b[^.?!\n]{0,30}\b(?:fichiers|files)\b[^.?!\n]{0,30}"
     r"\b(?:dossier\s+de\s+travail|r[ée]pertoire\s+de\s+travail|archive|zip|working\s+(?:folder|directory)|ordinateur|computer)\b"
     r"|\b(?:contenu|contents?|qu'y a-t-il|what(?:'s| is))\b[^.?!\n]{0,30}\b(?:archive|zip|tar(?:\.gz)?|dossier de travail|working folder)\b",
+    re.I,
+)
+# v5 (10/12/2026): real work on the computer: a small project built and tested, a local server tried, a package
+# installed. Each needs an action verb with it (« j'ai raté mes tests unitaires » is not a request), and never a
+# plain « crée un site » (the code canvas's) or « écris un programme Python » (code to read or run_python)
+_TECH = r"(?:typescript|javascript|node(?:\.js)?|python|express|flask|fastapi|html|c\+\+|c|rust|go)"
+_THING = r"(?:projet|project|module|appli(?:cation)?|app|programme|program|site|serveur|server|biblioth[eè]que|library|package)"
+_CONSOLE_BUILD = re.compile(
+    r"\b(?:serveur\s+(?:web\s+|http\s+)?local|local\s+(?:web\s+|http\s+)?server|localhost|127\.0\.0\.1)\b"
+    r"|\b(?:tests?\s+unitaires|unit\s+tests?|pytest|jest|npm\s+(?:test|run|install|i)|pip3?\s+install)\b"
+    rf"|\b{_THING}\s+(?:\w+\s+){{0,2}}?{_TECH}\b[^.?!\n]{{0,60}}?\b(?:compile|build|teste|test|lance|run|ex[ée]cute|v[ée]rifie|check)"
+    rf"|\b{_TECH}\s+{_THING}\b[^.?!\n]{{0,60}}?\b(?:compile|build|teste|test|lance|run|ex[ée]cute|v[ée]rifie|check)",
+    re.I,
+)
+_BUILD_DO = re.compile(
+    r"\b(?:cr[ée]e[rsz]?|[ée]cris|monte[rsz]?|lance[rsz]?|ex[ée]cute[rsz]?|d[ée]marre[rsz]?|compile[rsz]?|teste[rsz]?|"
+    r"v[ée]rifie[rsz]?|fais|installe[rsz]?|build|run|start|create|make|write|test|check|serve|install|set\s+up)\b",
     re.I,
 )
 # the person wants to READ about a command (« comment utiliser grep », « c'est quoi un shell »), not to have one run
@@ -943,7 +961,8 @@ def console_wanted(user: str) -> bool:
     for work that is a command's (open an archive, look at the working folder). Never a question ABOUT a command
     (« comment utiliser grep ? »), unless they also ask to run it."""
     u = user or ""
-    if not (_CONSOLE_PLACE.search(u) or _CONSOLE_RUN.search(u) or _CONSOLE_WORK.search(u)):
+    build = bool(_CONSOLE_BUILD.search(u) and _BUILD_DO.search(u))
+    if not (_CONSOLE_PLACE.search(u) or _CONSOLE_RUN.search(u) or _CONSOLE_WORK.search(u) or build):
         return False
     return bool(_CONSOLE_DO.search(u)) or not _CONSOLE_ASK.search(u)
 

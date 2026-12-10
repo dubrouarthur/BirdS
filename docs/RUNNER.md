@@ -40,8 +40,8 @@ navigateur ──> application Bird (Vercel) ──HTTPS + jeton──> Bird Run
    (image `deploy/runner/Dockerfile` : Python 3.13, numpy, pandas, matplotlib, scipy, sympy, openpyxl, python-docx,
    python-pptx, pypdf, git, curl, jq, ripgrep, sqlite3, ffmpeg, poppler).
 2. Variables du service : `RUNNER_TOKEN` (long, aléatoire : `openssl rand -hex 32`). Options : `RUNNER_NETWORK=on`
-   (laisser le code accéder à Internet ; **éteint par défaut**), `RUNNER_MAX_TIMEOUT_S` (60), `RUNNER_MEM_MB` (1024),
-   `RUNNER_CPU_S` (30), `RUNNER_CONCURRENCY` (4), `RUNNER_SESSION_TTL_S` (1800).
+   (laisser le code accéder à Internet ; **éteint par défaut**), `RUNNER_MAX_TIMEOUT_S` (120 depuis la v5), `RUNNER_MEM_MB` (1024),
+   `RUNNER_CPU_S` (60), `RUNNER_PACKAGES` (vide : aucun registre), `RUNNER_CONCURRENCY` (4), `RUNNER_SESSION_TTL_S` (1800).
 3. Générer un domaine public pour le service, ouvrir `/healthz` et lire `network` : `isolated` attendu. S'il affiche
    `open`, le noyau de l'hébergeur ne permet pas de couper le réseau depuis le conteneur : le code exécuté peut alors
    joindre Internet, à décider en connaissance de cause.
@@ -61,16 +61,14 @@ derrière un proxy HTTPS.
 
 ## 4. Suite prévue
 
-- **Outil « ligne de commande » pour le modèle** (`run_command`) : le service l'exécute déjà ; il reste, selon nos
-  règles, l'entrée de catalogue, les exemples d'entraînement, les cas d'évaluation et une fiche « Terminal » dans
-  l'interface (commande, sortie, fichiers produits, téléchargement). Tant que ce n'est pas mesuré, le modèle n'a
-  que `run_python`, qu'il connaît.
-- **Fichiers** : envoyer une pièce jointe dans le dossier de la session, récupérer un fichier produit (image,
-  tableur) et l'afficher dans la conversation.
+- ~~Outil « ligne de commande »~~ : fait (`run_command`, console, § « La console »), puis élargi en vrai poste de
+  travail (v5, § « Un vrai poste de travail »).
+- ~~Fichiers~~ : faits (v2, et sous-dossiers en v5).
 - **Une machine par conversation** : Railway propose des « Sandboxes » pilotables par HTTP (jeton de session de
   5 minutes, délai d'inactivité, points de reprise). Un adaptateur derrière les deux mêmes routes donnerait une
   isolation par machine ; sa documentation n'était pas joignable depuis l'environnement de développement le
-  09/12/2026, rien n'a donc été codé sur des suppositions.
+  09/12/2026, rien n'a donc été codé sur des suppositions. En attendant, la v5 donne déjà à chaque session son propre
+  utilisateur Unix, son `/tmp` et sa boucle locale (même noyau partagé : c'est la limite qui reste).
 - **Serveur de l'utilisateur** (« connecter mon serveur ») : le même runner, installé par la personne sur sa
   machine, dont elle colle l'adresse et le jeton dans ses réglages ; à concevoir avec une liste de commandes
   permises et une approbation par commande, comme le mode sécurisé.
@@ -119,21 +117,103 @@ sortie, ses erreurs à part, son état en toutes lettres et sa durée, puis les 
   les entrées de la tâche d'abord, dans la limite des 8 fichiers. Ce sont des données de la personne, non fiables,
   comme une pièce jointe.
 
-## Sécurité : état au 09/12/2026
+## Un vrai poste de travail (runner v5, 10/12/2026)
+
+Bird est libre sur son ordinateur, dans un cadre sûr : le dossier de la conversation est un vrai poste de travail
+qui dure toute la session.
+
+- **Projets en dossiers** : le listage descend dans les sous-dossiers (`src/app.ts`, 6 niveaux, 4 000 fichiers ;
+  `node_modules`, `__pycache__`, environnements virtuels et dossiers cachés ignorés) ; un module du projet s'importe
+  depuis le dossier courant, après les bibliothèques de l'image (un `json.py` du projet ne masque pas `json`).
+- **Construire, tester, servir** : Node.js, npm, TypeScript (`tsc`), gcc/make, pytest dans l'image ; boucle locale
+  levée dans l'espace réseau de l'exécution : `python -m http.server` puis `curl 127.0.0.1:8000` fonctionne, et ce
+  serveur n'existe que pour cette exécution (le serveur doit s'arrêter avec la commande, sinon le délai le tue).
+- **Rendre le travail** : les fichiers écrits reviennent dans la conversation (téléchargement, visionneuses de Bird) ;
+  pour un projet entier, la description de l'outil apprend au modèle à faire `zip -r projet.zip projet`.
+- **Image** (`deploy/runner/Dockerfile`) : en plus de numpy, pandas, matplotlib, python-docx, python-pptx, openpyxl,
+  reportlab, pypdf, pillow… : nodejs, npm, typescript, build-essential, graphviz, librsvg, 7zip, xz, tree ; pytest,
+  jinja2, markdown, pyyaml, tabulate, plotly, networkx, cairosvg, python-dateutil. Licences permissives : python-docx,
+  python-pptx, openpyxl (MIT), pandas, numpy, reportlab, pypdf (BSD), matplotlib (licence PSF), TypeScript
+  (Apache-2.0), Node.js (MIT).
+
+### Documents réels (chemin pour l'agent Documents)
+
+`actions.runner_run(ctx, programme, need=["rapport.docx"])` dépose les pièces jointes nommées dans le dossier de la
+session, exécute le programme (python-docx, python-pptx, openpyxl…) et ramène les fichiers modifiés dans
+`bird_out/runner/` (téléchargeables, ouverts par les visionneuses) ; l'original de la personne n'est jamais modifié.
+Testé de bout en bout avec un .docx, un .pptx et un .xlsx réels : `test_real_office_documents_go_in_are_edited_and_come_back`.
+
+### Paquets : la passerelle des registres (option, éteinte par défaut)
+
+Avec `RUNNER_PACKAGES=pypi,npm` sur le service, `pip install` et `npm install` fonctionnent dans la session, et rien
+d'autre ne sort. Chemin : le programme parle à `127.0.0.1:3128` (variables `HTTPS_PROXY` posées seulement dans ce
+cas) ; un petit relais dans l'espace réseau de l'exécution passe chaque connexion à un socket Unix du dossier de la
+session ; le service, hors de l'espace réseau, n'accepte que `CONNECT` vers les noms de la liste, sur le port 443,
+vers des adresses publiques. pip n'installe que des roues, npm sans scripts ; les paquets vont dans le dossier de la
+session (`.local`, `node_modules`) et partent avec lui. Chaque tunnel est journalisé ; le résultat de l'exécution
+porte un résumé (`egress` : hôte, octets reçus, refus) que la console affiche (puces « Réseau ») et le modèle apprend
+quel hôte a été refusé. Sans l'option, le modèle apprend qu'il n'y a pas de réseau et propose une autre voie.
+
+### Modèle de menace et parades
+
+| Menace | Parade |
+| --- | --- |
+| Chaîne d'approvisionnement (paquet piégé, typosquat) | passerelle éteinte par défaut ; roues seulement, `ignore-scripts` ; aucun secret dans la machine ; tout meurt avec la session |
+| Exfiltration (données de la personne envoyées dehors) | pas d'interface réseau ; seule sortie possible : registres sur 443, 256 ko montants par tunnel, 1 Mo par session, puis exécution tuée et session bloquée |
+| Accès au réseau interne de l'hébergeur | noms exacts, adresses résolues et vérifiées publiques, connexion à l'adresse vérifiée (pas de DNS rebinding) |
+| Minage de cryptomonnaie | 900 s de calcul par session et par heure, CPU 60 s par processus, 2 exécutions à la fois par session |
+| Abus de ressources (mémoire, disque, téléchargements) | données 1 Go par processus, 500 Mo de disque par session, 300 Mo téléchargés, 120 tunnels/min |
+| Injection (sortie ou fichier qui donne des ordres) | données externes non fiables (`guard.EXTERNAL_TOOLS`) ; commande comptée comme action |
+
+### Limites par profil de modèle (mesurées)
+
+| | Bird 4B | Bird 35B |
+| --- | --- | --- |
+| Temps de mur d'une exécution (harnais) | 10 s | 60 s (`Autonomy.runner_wall_s`) |
+| Fichiers rendus par exécution | 8 | 16 |
+| Plafond du service | 120 s par exécution, CPU 60 s | idem |
+
+Le 35B mène des builds et des tests : mesuré sur le runner v5 local, `npm install typescript` 1,7 à 2,2 s (6,4 Mo
+reçus), `npm install express` 2,4 à 3,2 s (65 paquets), `tsc` 1,9 à 3,2 s, `pip install tabulate` 1,9 s, serveur
+local + `curl` 0,7 s, `zip` 64 ms : 60 s laissent une marge large pour une installation et une suite de tests, 10 s
+suffisent aux calculs du 4B. La remise au navigateur reste à 3 Mo par fichier et 12 Mo en tout (fichiers remis en
+ligne dans le flux de la réponse) ; un projet plus gros se rend zippé.
+
+### Déployer la v5 (à faire par le propriétaire, rien n'a été déployé)
+
+1. Reconstruire l'image Railway du service runner depuis `deploy/runner/Dockerfile` (nouveaux paquets).
+2. Facultatif : `RUNNER_PACKAGES=pypi,npm` pour ouvrir les registres (laisser vide = aucun réseau).
+3. Vérifier `/healthz` : `"version": 5`, `"loopback": true`, `"tmp": "private"`, `"user": "per_session"` (service
+   lancé en root ; sinon `sandbox`), `"packages"` conforme au choix.
+4. Garder `RUNNER_MAX_TIMEOUT_S` ≥ 60 (défaut 120) pour le temps du 35B ; côté Vercel, `maxDuration` 300 inchangé.
+5. Régler la limite mémoire du service Railway (les plafonds par processus ne bornent pas la somme).
+
+## Sécurité : état au 10/12/2026 (runner v5)
 
 | Risque | Parade | Vérifié par |
 | --- | --- | --- |
 | Appel par un inconnu | jeton long comparé en temps constant ; le service refuse de démarrer sans jeton | `test_token_is_required` |
-| Le code lit les secrets du service | environnement vide pour l'enfant, utilisateur `sandbox`, espace de processus séparé | `test_child_environment_holds_no_secret` |
-| Une session lit les fichiers d'une autre | espaces de montage et de processus propres : seul le dossier de la session est monté ; un second espace utilisateur empêche de lever le masque (`umount` refusé) | `test_sessions_do_not_see_each_other` |
-| Le code fait écrire le service ailleurs (lien symbolique) | script, dépôt et lecture ouverts avec `O_NOFOLLOW` dans le dossier ; noms de fichiers simples uniquement | `test_the_service_never_follows_a_link_left_by_the_code`, `test_file_names_are_plain` |
-| Sortie vers Internet ou le réseau privé de l'hébergeur | espace réseau sans interface ; `RUNNER_STRICT=1` (défaut de l'image) : sans isolation, rien ne s'exécute (503 `not_isolated`) | `test_no_network_when_isolated`, `test_strict_mode_refuses_to_run_without_isolation` |
-| Boucle, bombe mémoire ou disque | plafonds CPU, mémoire, taille de fichier, processus ; délai qui tue tout le groupe ; dossier vidé au-delà du quota | `test_deadline_kills_the_whole_group`, `test_errors_and_limits` |
+| Le code lit les secrets du service | environnement vide pour l'enfant (seules des variables propres à la session : dossier personnel, paquets installés dans ce dossier), utilisateur sans privilège, espace de processus séparé | `test_child_environment_holds_no_secret` |
+| Une session lit les fichiers d'une autre | espaces de montage et de processus propres : seul le dossier de la session est monté ; un second espace utilisateur empêche de lever le masque (`umount` refusé) ; **v5 : un utilisateur Unix par session** (dossiers 0700 de deux utilisateurs différents) | `test_sessions_do_not_see_each_other`, `test_each_session_is_its_own_user` |
+| Une session laisse un fichier à une autre par `/tmp` (v5) | `/tmp`, `/var/tmp` et `/dev/shm` neufs à chaque exécution (système de fichiers en mémoire, 128 Mo) | `test_tmp_is_each_runs_own` |
+| Le code fait écrire le service ailleurs (lien symbolique) | script, dépôt et lecture ouverts avec `O_NOFOLLOW` dans le dossier ; noms de fichiers simples uniquement ; le listage des sous-dossiers ne suit aucun lien | `test_the_service_never_follows_a_link_left_by_the_code`, `test_file_names_are_plain`, `test_a_project_lives_in_folders` |
+| Sortie vers Internet ou le réseau privé de l'hébergeur | espace réseau sans interface (v5 : boucle locale levée, propre à l'exécution : le port du service sur l'hôte n'y est pas) ; `RUNNER_STRICT=1` (défaut de l'image) : sans isolation, rien ne s'exécute (503 `not_isolated`) | `test_no_network_when_isolated`, `test_strict_mode_refuses_to_run_without_isolation`, `test_a_local_server_answers_the_run_and_nothing_else` |
+| Paquets : accès à autre chose qu'un registre (v5, option) | seule porte : la passerelle du service (socket Unix dans le dossier de la session, 0600) ; `CONNECT` obligatoire, nom exact de la liste (`pypi.org`, `files.pythonhosted.org`, `registry.npmjs.org`), port 443 seulement ; tout le reste reçoit un 403 qui dit pourquoi ; **éteint par défaut** | `test_the_gate_lets_out_nothing_but_the_registries`, `test_gate_refuses_what_is_not_a_tunnel_to_443`, `test_the_gate_is_off_unless_the_operator_turns_it_on` |
+| Paquets : nom de registre détourné vers l'intérieur (DNS rebinding, métadonnées du nuage) | adresses résolues par le service, toutes publiques exigées, connexion à l'adresse vérifiée (pas de seconde résolution) | `test_gate_never_follows_a_registry_name_inside` (127.0.0.1, 10/8, 169.254.169.254, 192.168/16, ::1, fd00::/8) |
+| Paquets : exfiltration (envoi de données vers un registre, p. ex. `npm publish`) | octets sortants plafonnés : 256 ko par tunnel, 1 Mo par session ; au-delà : tunnels fermés, exécution tuée, session bloquée ; chaque tunnel journalisé (session en 8 caractères de hachage, hôte, octets, durée) | `test_gate_kills_the_run_that_sends_too_much_out` |
+| Paquets : abus (téléchargements massifs, connexions en rafale) | 300 Mo téléchargés par session, 120 tunnels par minute, 16 à la fois | `test_gate_limits_tunnels_per_minute` |
+| Paquets : chaîne d'approvisionnement (paquet piégé) | `pip` : roues seulement (`PIP_ONLY_BINARY=:all:`, aucun `setup.py` exécuté à l'installation) ; `npm` : `ignore-scripts` ; ce qui s'installe reste dans le dossier de la session et meurt avec elle ; aucun secret dans la machine | `test_child_environment_holds_no_secret` (aucun secret), lecture du code (`PKG_ENV`) |
+| Minage, boucle relancée sans fin | 900 s de calcul par session et par heure ; 2 exécutions à la fois par session (une conversation ne prend pas toutes les places) ; CPU 60 s par processus, délai qui tue le groupe | `test_a_session_has_a_computing_quota_and_one_run_at_a_time`, `test_a_conversation_out_of_computing_time_is_told_so`, `test_deadline_kills_the_whole_group` |
+| Bombe mémoire | `RLIMIT_DATA` 1 Go par processus (mémoire réellement utilisée) ; espace d'adressage plafonné à 16 Go (réservations de Node.js et WebAssembly) | `test_memory_is_bounded_but_node_style_reservations_work`, `test_errors_and_limits` |
+| Disque | 500 Mo par session (paquets compris), 50 Mo par fichier ; dossier vidé au-delà | `test_errors_and_limits` |
 | Client lent qui bloque le service | connexion coupée après 30 s de silence, 4 exécutions à la fois | lecture du code |
+| Injection par une sortie ou un fichier | la sortie d'une commande et les fichiers sont des données externes (`guard.EXTERNAL_TOOLS`), marquées comme telles dans le prompt ; une commande est une action comptée et soumise à accord après une page qui donnait des ordres | `test_command_output_stays_untrusted_data`, `tests/test_console.py` |
 
 Limites connues : les sessions partagent un noyau (une faille du noyau les traverserait : pour des données très
-sensibles, une machine par conversation) ; la remise au navigateur est plafonnée à 3 Mo par fichier ; le modèle
-n'appelle `run_python` que s'il le juge utile (mesure avec le modèle réel à faire).
+sensibles, une machine par conversation, § « Une machine par conversation ») ; la remise au navigateur est plafonnée
+à 3 Mo par fichier ; quand l'opérateur ouvre les registres, un faible volume peut encore sortir vers eux (1 Mo par
+session au plus) : c'est pourquoi la passerelle est éteinte par défaut ; une mémoire partagée anonyme n'est bornée
+que par l'espace d'adressage : régler aussi la limite mémoire du service chez l'hébergeur.
 
 ## Déploiement Railway (fait le 09/12/2026)
 

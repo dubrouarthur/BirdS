@@ -44,8 +44,15 @@ const word = (v) => {
  *  (« bird-job pdf_to_images --format jpg »); Python is the program itself; a console command is its line. */
 export function commandOf(tool, args) {
   const a = args && typeof args === "object" ? args : {};
-  // a console command is its own line after the prompt, exactly as Bird typed it
-  if (tool === "run_command") return { bin: RUN_BIN.run_command, argv: "", code: "", line: String(a.command ?? "").trim() };
+  // a console command is its own line after the prompt, exactly as Bird typed it; one that goes on over several lines
+  // (a heredoc that writes a project's file) shows its first line there and the rest as a program under it (v5)
+  if (tool === "run_command") {
+    const full = String(a.command ?? "").trim();
+    const at = full.indexOf("\n");
+    return at < 0
+      ? { bin: RUN_BIN.run_command, argv: "", code: "", line: full }
+      : { bin: RUN_BIN.run_command, argv: "", code: full.slice(at + 1), line: full.slice(0, at).trimEnd(), full };
+  }
   if (tool !== "file_job") return { bin: RUN_BIN.run_python, argv: "", code: String(a.code ?? "") };
   const params = a.params && typeof a.params === "object" && !Array.isArray(a.params)
     ? a.params

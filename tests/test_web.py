@@ -978,7 +978,10 @@ def test_static_payload_budget():
     # the models' capabilities in the interface (10/12/2026, docs/MODELS.md: the selector's hints « Voit les images ·
     # Réflexion · Outils · Contexte », the Réflexion pill only for a model that reasons, an image refused clearly for
     # a model that does not read images, strings FR/EN; +4.7 kB): measured 4482167, ceiling 4483000
-    assert total < 4483000, f"static payload is {total} bytes"
+    # the runner's workbench in the console (10/12/2026, docs/RUNNER.md v5: the « Réseau » chips of the package gate,
+    # host refused, session blocked, multi-line commands and files in folders, strings FR/EN; +2.8 kB): measured
+    # 4484918, ceiling 4485500
+    assert total < 4485500, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

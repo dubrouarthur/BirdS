@@ -48,6 +48,7 @@ import binascii
 import codecs
 import hashlib
 import hmac
+import ipaddress
 import json
 import os
 import pwd
@@ -56,6 +57,7 @@ import re
 import resource
 import shutil
 import signal
+import socket
 import stat
 import subprocess
 import sys
@@ -64,7 +66,8 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-VERSION = 4  # 4: "stream": true on /v1/exec (the output while the program runs)
+VERSION = 5  # 5: a working computer: loopback, private /tmp, files in subfolders, one uid per session, quotas,
+# the package registries through a filtered gate (opt-in). 4: "stream": true on /v1/exec
 TOKEN = os.environ.get("RUNNER_TOKEN", "")
 ROOT = Path(os.environ.get("RUNNER_WORK", "/work"))
 MAX_BODY = 200_000  # bytes of a request that runs code
@@ -74,16 +77,40 @@ NAME = re.compile(r"[A-Za-z0-9À-ÿ_][A-Za-z0-9À-ÿ._ ()+,=@-]{0,119}")  # a pl
 STRICT = os.environ.get("RUNNER_STRICT", "0").lower() in ("1", "true", "on")
 MAX_OUT = 64_000  # characters of stdout, and of stderr
 STREAM_OUT = 32_000  # characters of each sent while the program runs ("stream": true); the result has the whole cut
-MAX_TIMEOUT = float(os.environ.get("RUNNER_MAX_TIMEOUT_S", "60"))
-CPU_S = int(os.environ.get("RUNNER_CPU_S", "30"))
+# v5 (10/12/2026): a build (tsc, npm install, pytest) takes longer than a calculation; the harness asks for what the
+# model's profile allows (birds/harness/models.py), this is the ceiling (docs/RUNNER.md, « Limites mesurées »)
+MAX_TIMEOUT = float(os.environ.get("RUNNER_MAX_TIMEOUT_S", "120"))
+CPU_S = int(os.environ.get("RUNNER_CPU_S", "60"))  # CPU seconds of each process of a run
 MEM_BYTES = int(os.environ.get("RUNNER_MEM_MB", "1024")) * 1024 * 1024
+# v5: the address-space ceiling; under 1 GB of it (v4) Node.js could not even run npm (measured 10/12/2026: npm
+# install express aborts at 1 GB, works at 2 GB; WebAssembly needs 12 GB of reserved, never used, addresses)
+AS_BYTES = max(MEM_BYTES, int(os.environ.get("RUNNER_AS_MB", "16384")) * 1024 * 1024)
 FILE_BYTES = int(os.environ.get("RUNNER_FILE_MB", "50")) * 1024 * 1024
-SESSION_BYTES = int(os.environ.get("RUNNER_SESSION_MB", "200")) * 1024 * 1024
+SESSION_BYTES = int(os.environ.get("RUNNER_SESSION_MB", "500")) * 1024 * 1024  # a project with its node_modules
 SESSION_TTL = float(os.environ.get("RUNNER_SESSION_TTL_S", "1800"))
+# seconds of runs one session may use per hour: what bounds a conversation that would keep the machine busy
+# (mining, a loop sent again and again) beyond each run's own limits
+SESSION_RUN_S = float(os.environ.get("RUNNER_SESSION_RUN_S", "900"))
+SESSION_WINDOW_S = 3600.0
+SESSION_SLOTS = int(os.environ.get("RUNNER_SESSION_CONCURRENCY", "2"))  # runs of one session at the same time
+TMP_MB = int(os.environ.get("RUNNER_TMP_MB", "128"))  # each run's own /tmp, /var/tmp and /dev/shm (memory)
 SLOTS = threading.BoundedSemaphore(int(os.environ.get("RUNNER_CONCURRENCY", "4")))
 WANT_NET = os.environ.get("RUNNER_NETWORK", "off").lower() in ("on", "open", "1", "true")
 ENV = {"PATH": "/usr/local/bin:/usr/bin:/bin", "LANG": "C.UTF-8", "PYTHONDONTWRITEBYTECODE": "1",
        "MPLBACKEND": "Agg", "PYTHONIOENCODING": "utf-8"}  # fmt: skip
+
+# The package registries (RUNNER_PACKAGES=pypi,npm; off by default): reached only through the gate of this service
+# (a Unix socket in the session's folder, the one door of a network namespace that has no interface), by name, port
+# 443, to public addresses, within quotas; every tunnel logged. Never the rest of the Internet.
+REGISTRIES = {"pypi": ("pypi.org", "files.pythonhosted.org"), "npm": ("registry.npmjs.org",)}
+PACKAGES = tuple(r for r in REGISTRIES if r in re.split(r"[\s,]+", os.environ.get("RUNNER_PACKAGES", "").lower()))
+PKG_HOSTS = frozenset(h for r in PACKAGES for h in REGISTRIES[r])
+PKG_DOWN = int(os.environ.get("RUNNER_PACKAGE_MB", "300")) * 1024 * 1024  # bytes downloaded per session
+PKG_UP = int(os.environ.get("RUNNER_PACKAGE_UP_KB", "1024")) * 1024  # bytes sent out per session (requests only)
+PKG_TUNNEL_UP = int(os.environ.get("RUNNER_PACKAGE_TUNNEL_UP_KB", "256")) * 1024  # bytes sent out by one tunnel
+PKG_RATE = int(os.environ.get("RUNNER_PACKAGE_RATE", "120"))  # tunnels opened per minute per session
+PKG_OPEN = 16  # tunnels of one session open at the same time
+PKG_PORT = 3128  # where the run finds the gate, on its own loopback
 
 
 def _sandbox_ids() -> tuple[int, int] | None:
@@ -98,22 +125,45 @@ def _sandbox_ids() -> tuple[int, int] | None:
 
 
 IDS = _sandbox_ids()
+# One unprivileged uid per session (v5), when this service is root: the folders of two conversations then belong to
+# two users (0700), a process limit counts per session, and what escaped one session's namespaces would still meet
+# another user's permissions. The uid comes from the folder's name (a hash), in a range no account of the image uses.
+UID_BASE = int(os.environ.get("RUNNER_UID_BASE", "200000"))
+UID_POOL = int(os.environ.get("RUNNER_UID_POOL", "50000"))
+PER_UID = os.geteuid() == 0 and os.environ.get("RUNNER_SESSION_UIDS", "1").lower() not in ("0", "off", "false")
 
 
-def _limits():
-    resource.setrlimit(resource.RLIMIT_CPU, (CPU_S, CPU_S + 1))
-    resource.setrlimit(resource.RLIMIT_AS, (MEM_BYTES, MEM_BYTES))
-    resource.setrlimit(resource.RLIMIT_FSIZE, (FILE_BYTES, FILE_BYTES))
-    resource.setrlimit(resource.RLIMIT_NOFILE, (256, 256))
-    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-    try:
-        resource.setrlimit(resource.RLIMIT_NPROC, (256, 256))
-    except (ValueError, OSError):
-        pass
-    if IDS:
-        os.setgroups([])
-        os.setgid(IDS[1])
-        os.setuid(IDS[0])
+def ids_for(d: Path | None) -> tuple[int, int] | None:
+    """(uid, gid) the runs of the session folder ``d`` use (None: the service's own user)."""
+    if PER_UID:
+        n = UID_BASE + (int(d.name[:8], 16) % UID_POOL if d is not None and re.fullmatch(r"[0-9a-f]{8,}", d.name) else 0)
+        return n, n
+    return IDS
+
+
+def _limits_for(ids):
+    def apply():
+        resource.setrlimit(resource.RLIMIT_CPU, (CPU_S, CPU_S + 1))
+        # memory a process may really use (its private writable pages: heap, arrays, buffers); the address space
+        # gets a wider ceiling, since Node.js reserves large ranges it never fills (npm, tsc, WebAssembly)
+        resource.setrlimit(resource.RLIMIT_DATA, (MEM_BYTES, MEM_BYTES))
+        resource.setrlimit(resource.RLIMIT_AS, (AS_BYTES, AS_BYTES))
+        resource.setrlimit(resource.RLIMIT_FSIZE, (FILE_BYTES, FILE_BYTES))
+        resource.setrlimit(resource.RLIMIT_NOFILE, (256, 256))
+        resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+        try:
+            resource.setrlimit(resource.RLIMIT_NPROC, (256, 256))
+        except (ValueError, OSError):
+            pass
+        if ids:
+            os.setgroups([])
+            os.setgid(ids[1])
+            os.setuid(ids[0])
+
+    return apply
+
+
+_limits = _limits_for(ids_for(None))
 
 
 def _netns_prefix() -> list[str]:
@@ -136,11 +186,71 @@ REFUSE = STRICT and not WANT_NET and not NO_NET  # asked for no network, cannot 
 # Inside the child's own user, mount and process namespaces: this session's folder is first held aside (on an empty
 # filesystem over $3, a spare folder), every session folder then disappears under another empty filesystem, and the
 # folder held aside is mounted back at its own place, alone; /proc shows this run's processes only.
+# v5: /tmp, /var/tmp and /dev/shm are the run's own (an empty filesystem each, $4 large; a folder that holds the
+# sessions is left as it is), so nothing passes from one conversation to another through them; the loopback is up (a
+# server the run starts answers on 127.0.0.1, from the run itself only: the namespace has no other interface) and,
+# when the package registries are allowed, the run's door to the gate listens there ($5 python, $6 the helper below,
+# $7 the gate's socket or « - »).
 # $1 is the folder that holds the sessions, $2 this session's folder, $3 the spare folder.
 _SEPARATE = ('mount -t tmpfs -o size=1m tmpfs "$3" && mkdir "$3/s" && mount --bind "$2" "$3/s" '
              '&& mount -t tmpfs -o size=1m,mode=711 tmpfs "$1" && mkdir "$2" && mount --bind "$3/s" "$2" '
-             '&& umount "$3/s" && umount "$3" && cd "$2" && unset OLDPWD && shift 3 && exec unshare --user --map-root-user -- "$@"')  # fmt: skip
+             '&& umount "$3/s" && umount "$3" '
+             '&& for t in /tmp /var/tmp /dev/shm; do case "$1/" in "$t"/*) continue;; esac; '
+             '[ ! -d "$t" ] || mount -t tmpfs -o "size=$4,mode=1777" tmpfs "$t" || exit 70; done '
+             '&& cd "$2" && unset OLDPWD && { "$5" -I -S -c "$6" "$7" || :; } '
+             '&& shift 7 && exec unshare --user --map-root-user -- "$@"')  # fmt: skip
 SPARE = next((d for d in ("/mnt", "/media", "/srv") if os.path.isdir(d)), "/tmp")
+
+# Run inside the namespace before the program: the loopback goes up (a namespace starts with it down); with a socket
+# path, a small door then listens on 127.0.0.1:PKG_PORT and hands each connection, byte for byte, to the gate of the
+# service (``Gate``), the only way out. It leaves the run's output alone and dies with the run.
+_NETUP = r"""
+import fcntl, os, socket, struct, sys, threading
+try:
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    flags = struct.unpack_from("H", fcntl.ioctl(s, 0x8913, struct.pack("16sH22x", b"lo", 0)), 16)[0]
+    fcntl.ioctl(s, 0x8914, struct.pack("16sH22x", b"lo", flags | 1))
+except OSError:
+    sys.exit(0)
+if len(sys.argv) < 2 or sys.argv[1] == "-":
+    sys.exit(0)
+path = sys.argv[1]
+srv = socket.socket()
+srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+srv.bind(("127.0.0.1", PORT))
+srv.listen(32)
+if os.fork():
+    os._exit(0)
+null = os.open(os.devnull, os.O_RDWR)
+for fd in (0, 1, 2):
+    os.dup2(null, fd)
+def pipe(a, b):
+    try:
+        while True:
+            data = a.recv(65536)
+            if not data:
+                break
+            b.sendall(data)
+    except OSError:
+        pass
+    for x in (a, b):
+        try:
+            x.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+def serve(c):
+    u = socket.socket(socket.AF_UNIX)
+    try:
+        u.connect(path)
+    except OSError:
+        c.close()
+        return
+    threading.Thread(target=pipe, args=(u, c), daemon=True).start()
+    pipe(c, u)
+while True:
+    c, _ = srv.accept()
+    threading.Thread(target=serve, args=(c,), daemon=True).start()
+""".replace("PORT", str(PKG_PORT))
 
 
 def _separate_prefix() -> list[str]:
@@ -152,9 +262,9 @@ def _separate_prefix() -> list[str]:
     probe = ROOT / ".probe"
     try:
         probe.mkdir(parents=True, exist_ok=True)
-        if IDS:
-            os.chown(probe, *IDS)
-        got = subprocess.run([*prefix, "/bin/sh", "-c", _SEPARATE, "sh", str(ROOT), str(probe), SPARE, "ls", "-A", str(ROOT)],
+        if ids_for(None):
+            os.chown(probe, *ids_for(None))
+        got = subprocess.run([*prefix, "/bin/sh", "-c", _SEPARATE, "sh", *_separate_args(probe), "ls", "-A", str(ROOT)],
                              cwd=probe, capture_output=True, timeout=10, preexec_fn=_limits, env=ENV)  # fmt: skip
         ok = got.returncode == 0 and got.stdout.split() == [b".probe"]
     except (OSError, subprocess.SubprocessError):
@@ -167,12 +277,17 @@ def _separate_prefix() -> list[str]:
 SEPARATE: list[str] = []  # set by main(), once the work folder exists
 
 
+def _separate_args(d: Path, gate: str = "-") -> list[str]:
+    """$1 to $7 of ``_SEPARATE`` for the session folder ``d`` (``gate``: the path of its gate's socket, or « - »)."""
+    return [str(ROOT), str(d), SPARE, f"{TMP_MB}m", sys.executable, _NETUP, gate]
+
+
 def session_dir(session: str) -> Path:
     name = hashlib.sha256(("bird-runner:" + session).encode()).hexdigest()[:32]
     d = ROOT / name
     d.mkdir(parents=True, exist_ok=True)
-    if IDS:
-        os.chown(d, *IDS)
+    if ids_for(d):
+        os.chown(d, *ids_for(d))
     os.chmod(d, 0o700)
     os.utime(d)
     return d
@@ -189,19 +304,46 @@ def _size(d: Path) -> int:
     return total
 
 
+# folders a listing does not walk: what a package manager or an interpreter fills (thousands of files nobody asked
+# for), and every hidden one (.git, .local, .npm, .cache); they still count in the session's quota (_size)
+SKIP_DIRS = frozenset({"node_modules", "__pycache__", "site-packages", "dist-packages", "venv", "bower_components"})
+WALK_FILES = 4000  # files looked at by one listing
+WALK_DEPTH = 6  # folders deep
+LIST_TOP, LIST_NESTED = 50, 40  # entries of a result: the files at the top, then those changed in subfolders
+
+
 def _snapshot(d: Path) -> dict[str, tuple[int, int]]:
-    out = {}
-    for p in d.iterdir():
-        if p.is_file() and not p.is_symlink() and not p.name.startswith("."):
-            st = p.stat()
-            out[p.name] = (st.st_size, st.st_mtime_ns)
+    """{path: (bytes, mtime)} of the plain files of the session folder, those of its subfolders as « site/index.html »
+    (v5: a project lives in folders). Never through a link, never in a skipped or hidden folder."""
+    out: dict[str, tuple[int, int]] = {}
+    for base, dirs, files in os.walk(d):  # os.walk never enters a link to a folder
+        rel = os.path.relpath(base, d)
+        depth = 0 if rel == "." else rel.count(os.sep) + 1
+        dirs[:] = sorted(x for x in dirs if depth < WALK_DEPTH and not x.startswith(".") and x not in SKIP_DIRS)
+        for f in sorted(files):
+            if f.startswith("."):
+                continue
+            try:
+                st = os.lstat(os.path.join(base, f))
+            except OSError:
+                continue
+            if stat.S_ISREG(st.st_mode):
+                out[f if rel == "." else f"{rel}/{f}".replace(os.sep, "/")] = (st.st_size, st.st_mtime_ns)
+                if len(out) >= WALK_FILES:
+                    return out
     return out
 
 
-def _listing(d: Path, before: dict[str, tuple[int, int]]) -> list[dict]:
-    """The plain files of the session folder; ``changed``: written or rewritten since ``before`` was taken."""
+def _listing(d: Path, before: dict[str, tuple[int, int]]) -> tuple[list[dict], dict]:
+    """The plain files of the session folder (``changed``: written or rewritten since ``before`` was taken): those at
+    its top, then those of its subfolders this run changed; and {"changed", "files"}: how many of the subfolders'
+    files the run changed, of how many."""
     now = _snapshot(d)
-    return [{"name": n, "bytes": now[n][0], "changed": before.get(n) != now[n]} for n in sorted(now)][:50]
+    top = [n for n in sorted(now) if "/" not in n][:LIST_TOP]
+    nested = [n for n in sorted(now) if "/" in n]
+    moved = [n for n in nested if before.get(n) != now[n]]
+    rows = [{"name": n, "bytes": now[n][0], "changed": before.get(n) != now[n]} for n in [*top, *moved[:LIST_NESTED]]]
+    return rows, {"changed": len(moved), "files": len(nested)}
 
 
 def _clip(b: bytes) -> tuple[str, bool]:
@@ -219,8 +361,8 @@ def _write(d: Path, name: str, data: bytes) -> None:
             pass
         out = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=fd)
         try:
-            if IDS:
-                os.fchown(out, *IDS)
+            if ids_for(d):
+                os.fchown(out, *ids_for(d))
             view = memoryview(data)
             while view:
                 view = view[os.write(out, view):]
@@ -273,6 +415,10 @@ def get_file(session: str, name: str) -> dict:
 # there is no screen). The pictures then come back like any file the run wrote.
 _LAUNCH = r"""
 import builtins, os, sys, warnings
+# v5: what the session installed (pip, in its own folder) and the modules it wrote next to the program can be
+# imported, AFTER the image's own libraries (a file named « json.py » never hides the real one)
+_user = os.path.join(os.environ.get("PYTHONUSERBASE", ""), "lib", "python%d.%d" % sys.version_info[:2], "site-packages")
+sys.path += [p for p in (_user, os.getcwd()) if os.path.isdir(p)]
 _saved, _import = set(), builtins.__import__
 def _watch(*a, **k):
     m = _import(*a, **k)
@@ -390,11 +536,284 @@ def _pump(p, timeout: float, on_chunk) -> tuple[bytes, bytes, bool]:
     return bytes(bufs["stdout"]), bytes(bufs["stderr"]), timed_out
 
 
+# ---------------------------------------------------------------- per-session accounting (v5)
+
+_USAGE: dict[str, dict] = {}  # session folder name -> its run seconds, runs in progress, registry traffic, blocks
+_USAGE_LOCK = threading.Lock()
+
+
+def usage(name: str) -> dict:
+    with _USAGE_LOCK:
+        return _USAGE.setdefault(name, {"runs": [], "running": 0, "up": 0, "down": 0, "opened": [], "blocked": ""})
+
+
+def _log(line: str) -> None:
+    sys.stderr.write(line + "\n")  # the operator's log: a session is named by 8 characters of its folder's hash
+
+
+# ---------------------------------------------------------------- the gate to the package registries (v5, opt-in)
+
+
+def _resolve(host: str) -> list[str]:
+    try:
+        return sorted({i[4][0] for i in socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)}, key=lambda a: ":" in a)
+    except OSError:
+        return []
+
+
+def _dial(address: str):
+    """The connection to a registry, by the address just checked (never its name again: no second lookup)."""
+    return socket.create_connection((address, 443), timeout=10)
+
+
+def _public(address: str) -> bool:
+    """An address on the Internet: never this machine, the host's private network, a link-local or reserved one (a
+    registry name made to point inside, « DNS rebinding », goes nowhere)."""
+    try:
+        ip = ipaddress.ip_address(address)
+    except ValueError:
+        return False
+    return ip.is_global and not ip.is_multicast
+
+
+class Gate:
+    """The way out to the package registries for ONE run: a Unix socket in the session's folder, which the run's door
+    (``_NETUP``, on the run's own loopback) reaches. Each connection must begin with ``CONNECT <host>:443``; the host
+    must be one of PKG_HOSTS and resolve to public addresses only; the session's quotas (tunnels per minute, tunnels
+    at once, bytes in and out) hold across its runs. Going over the outbound limit is abuse: every tunnel closes, the
+    run is killed and the session stays blocked. Every tunnel, allowed or not, is logged and counted in the result."""
+
+    def __init__(self, d: Path, on_abuse=None):
+        self.d, self.name, self.path = d, d.name, str(d / ".bird_pkg.sock")
+        self.on_abuse = on_abuse or (lambda: None)
+        self.seen: dict[str, dict] = {}  # host -> {"up", "down", "tunnels", "denied"}: this run's traffic
+        self.open: set = set()
+        self.lock = threading.Lock()
+        self.closed = False
+        self.sock = None
+
+    def start(self) -> bool:
+        if len(self.path.encode()) > 100:  # a Unix socket's path is short: no gate rather than a wrong one
+            return False
+        try:
+            os.unlink(self.path)
+        except FileNotFoundError:
+            pass
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.bind(self.path)
+        os.chmod(self.path, 0o600)
+        if ids_for(self.d):
+            os.chown(self.path, *ids_for(self.d))
+        s.listen(32)
+        s.settimeout(0.3)
+        self.sock = s
+        threading.Thread(target=self._accept, daemon=True).start()
+        return True
+
+    def close(self) -> None:
+        self.closed = True
+        with self.lock:
+            conns = list(self.open)
+        for c in conns:
+            _shut(c)
+        if self.sock is not None:
+            self.sock.close()
+        try:
+            os.unlink(self.path)
+        except OSError:
+            pass
+
+    def summary(self) -> list[dict]:
+        with self.lock:
+            return [{"host": h, **v} for h, v in sorted(self.seen.items())][:12]
+
+    def _accept(self) -> None:
+        while not self.closed:
+            try:
+                c, _ = self.sock.accept()
+            except TimeoutError:
+                continue
+            except OSError:
+                return
+            threading.Thread(target=self._tunnel, args=(c,), daemon=True).start()
+
+    def _count(self, host: str, **kw) -> dict:
+        with self.lock:
+            row = self.seen.setdefault(host, {"up": 0, "down": 0, "tunnels": 0, "denied": 0})
+            for k, v in kw.items():
+                row[k] += v
+            return row
+
+    def _refuse(self, c, host: str, why: str) -> None:
+        self._count(host[:80] or "?", denied=1)
+        _log(f"pkg {self.name[:8]} DENIED {host[:80] or '?'} ({why})")
+        text = (f"Bird Runner: {why}. Only the package registries are reachable from here "
+                f"({', '.join(sorted(PKG_HOSTS))}), and only on port 443.\n").encode()  # fmt: skip
+        try:
+            c.sendall(b"HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain\r\nConnection: close\r\n"
+                      b"Content-Length: " + str(len(text)).encode() + b"\r\n\r\n" + text)  # fmt: skip
+        except OSError:
+            pass
+        _shut(c)
+
+    def abuse(self, why: str) -> None:
+        u = usage(self.name)
+        with _USAGE_LOCK:
+            u["blocked"] = u["blocked"] or why
+        _log(f"pkg {self.name[:8]} ABUSE {why}: tunnels closed, run killed, session blocked")
+        with self.lock:
+            conns = list(self.open)
+        for c in conns:
+            _shut(c)
+        self.on_abuse()
+
+    def _tunnel(self, c) -> None:
+        c.settimeout(10)
+        head = b""
+        try:
+            while b"\r\n\r\n" not in head and len(head) < 4096:
+                b = c.recv(4096)
+                if not b:
+                    break
+                head += b
+        except OSError:
+            return _shut(c)
+        line = head.split(b"\r\n", 1)[0].decode("latin-1", "replace")
+        m = re.fullmatch(r"CONNECT ([A-Za-z0-9.-]{1,253}):(\d{1,5}) HTTP/1\.[01]", line)
+        host = m.group(1).lower().rstrip(".") if m else (line.split(" ")[1] if line.count(" ") >= 2 else "")[:80]
+        u, now = usage(self.name), time.monotonic()
+        with _USAGE_LOCK:
+            u["opened"] = [t for t in u["opened"] if now - t < 60]
+            why = ("this session is blocked: " + u["blocked"] if u["blocked"]
+                   else "only HTTPS tunnels (CONNECT) go out" if not m
+                   else "this host is not a package registry" if host not in PKG_HOSTS
+                   else "only port 443 is open" if m.group(2) != "443"
+                   else "too many connections this minute" if len(u["opened"]) >= PKG_RATE
+                   else "too many connections at once" if len(self.open) >= PKG_OPEN
+                   else "the download quota of this session is spent" if u["down"] >= PKG_DOWN
+                   else "")  # fmt: skip
+            if not why:
+                u["opened"].append(now)
+        if why:
+            return self._refuse(c, host, why)
+        addresses = _resolve(host)
+        if not addresses or not all(_public(a) for a in addresses):
+            return self._refuse(c, host, "the registry's name does not lead to a public address")
+        try:
+            out = _dial(addresses[0])
+        except OSError:
+            return self._refuse(c, host, "the registry did not answer")
+        rest = head.split(b"\r\n\r\n", 1)[1] if b"\r\n\r\n" in head else b""
+        with self.lock:
+            self.open |= {c, out}
+        self._count(host, tunnels=1)
+        started, sent = time.monotonic(), [0, 0]
+        try:
+            c.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n")
+            if rest:
+                out.sendall(rest)
+            t = threading.Thread(target=self._pipe, args=(out, c, host, False, sent), daemon=True)
+            t.start()
+            self._pipe(c, out, host, True, sent)
+            t.join(timeout=5)
+        except OSError:
+            pass
+        finally:
+            with self.lock:
+                self.open -= {c, out}
+            _shut(c)
+            _shut(out)
+        _log(f"pkg {self.name[:8]} {host}:443 up={sent[0]} down={sent[1]} {int((time.monotonic() - started) * 1000)}ms")
+
+    def _pipe(self, a, b, host: str, outbound: bool, sent: list) -> None:
+        """Bytes from ``a`` to ``b``, counted against the session's quotas (``outbound``: what the run sends out)."""
+        a.settimeout(60)  # a tunnel silent for a minute is closed
+        u = usage(self.name)
+        try:
+            while True:
+                data = a.recv(65536)
+                if not data:
+                    break
+                with _USAGE_LOCK:
+                    if outbound:
+                        u["up"] += len(data)
+                        over = ("it sent more than a package download needs"
+                                if u["up"] > PKG_UP or sent[0] + len(data) > PKG_TUNNEL_UP else "")  # fmt: skip
+                    else:
+                        u["down"] += len(data)
+                        over = "download quota spent" if u["down"] > PKG_DOWN else ""
+                sent[0 if outbound else 1] += len(data)
+                self._count(host, **{"up" if outbound else "down": len(data)})
+                if over and outbound:
+                    return self.abuse(over)
+                if over:
+                    _log(f"pkg {self.name[:8]} QUOTA {host}: {over}")
+                    break
+                b.sendall(data)
+        except OSError:
+            pass
+        _shut(b)
+
+
+def _shut(s) -> None:
+    try:
+        s.shutdown(socket.SHUT_RDWR)
+    except OSError:
+        pass
+    try:
+        s.close()
+    except OSError:
+        pass
+
+
+PKG_ENV = {  # the run's environment when the gate is open: the tools find the door, nothing runs at install time
+    "HTTPS_PROXY": f"http://127.0.0.1:{PKG_PORT}", "HTTP_PROXY": f"http://127.0.0.1:{PKG_PORT}",
+    "https_proxy": f"http://127.0.0.1:{PKG_PORT}", "http_proxy": f"http://127.0.0.1:{PKG_PORT}",
+    "NO_PROXY": "localhost,127.0.0.1,::1", "no_proxy": "localhost,127.0.0.1,::1",
+    "PIP_ONLY_BINARY": ":all:",  # wheels only: no package's setup.py runs while installing
+    "NPM_CONFIG_IGNORE_SCRIPTS": "true",  # no package's install script runs
+    "NPM_CONFIG_REGISTRY": "https://registry.npmjs.org/", "NPM_CONFIG_AUDIT": "false", "NPM_CONFIG_FUND": "false",
+    "NPM_CONFIG_UPDATE_NOTIFIER": "false", "PIP_DISABLE_PIP_VERSION_CHECK": "1", "PIP_NO_INPUT": "1",
+    "PIP_ROOT_USER_ACTION": "ignore",  # « root » only inside the run's own namespace
+}  # fmt: skip
+
+
+def _env(d: Path, gate: bool) -> dict[str, str]:
+    """The run's environment: nothing of the service's (no token, no platform variable); the session's own folder as
+    home, its own installed tools first on the path."""
+    # temporary files go to the run's own /tmp when it has one (Node.js's compile cache, a build's scratch), never
+    # among the session's files
+    env = {**ENV, "HOME": str(d), "TMPDIR": "/tmp" if SEPARATE else str(d), "PYTHONUSERBASE": str(d / ".local"),
+           "NPM_CONFIG_PREFIX": str(d / ".local"), "NPM_CONFIG_CACHE": str(d / ".npm"),
+           "PATH": f"{d}/.local/bin:{d}/node_modules/.bin:{ENV['PATH']}"}  # fmt: skip
+    return {**env, **PKG_ENV} if gate else env
+
+
 def execute(session: str, kind: str, code: str, timeout: float, on_chunk=None) -> dict:
     """``on_chunk(name, text)``: called with what the program prints while it runs ("stream": true)."""
     d = session_dir(session)
     if _size(d) > SESSION_BYTES:
         return {"ok": False, "error": "session_full", "message": "this session's folder is full"}
+    u = usage(d.name)
+    with _USAGE_LOCK:
+        now = time.monotonic()
+        u["runs"] = [(t, s) for t, s in u["runs"] if now - t < SESSION_WINDOW_S]
+        used = sum(s for _, s in u["runs"])
+        if used >= SESSION_RUN_S:
+            return {"ok": False, "error": "session_quota",
+                    "message": f"this session used its {SESSION_RUN_S:g} s of computing time for this hour"}  # fmt: skip
+        if u["running"] >= SESSION_SLOTS:
+            return {"ok": False, "error": "busy", "message": "this session already has runs in progress"}
+        u["running"] += 1
+        timeout = min(timeout, max(1.0, SESSION_RUN_S - used))
+    try:
+        return _execute(d, u, kind, code, timeout, on_chunk)
+    finally:
+        with _USAGE_LOCK:
+            u["running"] -= 1
+
+
+def _execute(d: Path, u: dict, kind: str, code: str, timeout: float, on_chunk=None) -> dict:
     if kind == "python":
         _write(d, ".bird_run.py", code.encode("utf-8"))
         # when the output is sent as it comes, a printed line is not held back until the program ends
@@ -402,37 +821,55 @@ def execute(session: str, kind: str, code: str, timeout: float, on_chunk=None) -
         cmd = [sys.executable, "-I", "-X", "utf8", "-c", live + _LAUNCH]
     else:
         cmd = ["/bin/sh", "-c", code]
-    wrap = [*SEPARATE, "/bin/sh", "-c", _SEPARATE, "sh", str(ROOT), str(d), SPARE] if SEPARATE else NO_NET
+    holder: list = []
+    gate = Gate(d, on_abuse=lambda: holder and _kill(holder[0])) if PACKAGES and SEPARATE and not u["blocked"] else None
+    if gate is not None and not gate.start():
+        gate = None
+    wrap = ([*SEPARATE, "/bin/sh", "-c", _SEPARATE, "sh", *_separate_args(d, gate.path if gate else "-")]
+            if SEPARATE else NO_NET)  # fmt: skip
     started, before = time.monotonic(), _snapshot(d)
-    p = subprocess.Popen([*wrap, *cmd], cwd=d, env={**ENV, "HOME": str(d), "TMPDIR": str(d)},
-                         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                         start_new_session=True, preexec_fn=_limits)  # fmt: skip
     timed_out = False
     try:
-        if on_chunk is not None:
-            out, err, timed_out = _pump(p, timeout, on_chunk)
-        else:
-            out, err = p.communicate(timeout=timeout)
-    except subprocess.TimeoutExpired:
-        timed_out = True
+        p = subprocess.Popen([*wrap, *cmd], cwd=d, env=_env(d, gate is not None),
+                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                             start_new_session=True, preexec_fn=_limits_for(ids_for(d)))  # fmt: skip
+        holder.append(p)
         try:
-            os.killpg(p.pid, signal.SIGKILL)
-        except (ProcessLookupError, PermissionError):
-            p.kill()
-        out, err = p.communicate()
+            if on_chunk is not None:
+                out, err, timed_out = _pump(p, timeout, on_chunk)
+            else:
+                out, err = p.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            timed_out = True
+            try:
+                os.killpg(p.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                p.kill()
+            out, err = p.communicate()
+        finally:
+            try:
+                os.killpg(p.pid, signal.SIGKILL)  # whatever the command left running in the background
+            except (ProcessLookupError, PermissionError):
+                pass
     finally:
-        try:
-            os.killpg(p.pid, signal.SIGKILL)  # whatever the command left running in the background
-        except (ProcessLookupError, PermissionError):
-            pass
+        if gate is not None:
+            gate.close()
+        with _USAGE_LOCK:
+            u["runs"].append((time.monotonic(), time.monotonic() - started))
     so, t1 = _clip(out)
     se, t2 = _clip(err)
     if _size(d) > SESSION_BYTES:  # the run filled its folder past the quota: nothing of it is kept
         shutil.rmtree(d, ignore_errors=True)
         return {"ok": False, "error": "session_full", "message": "the run wrote more than this session may keep"}
-    return {"ok": True, "exit_code": p.returncode, "stdout": so, "stderr": se, "timed_out": timed_out,
-            "truncated": t1 or t2, "duration_ms": int((time.monotonic() - started) * 1000), "files": _listing(d, before),
-            "network": NETWORK}  # fmt: skip
+    files, nested = _listing(d, before)
+    got = {"ok": True, "exit_code": p.returncode, "stdout": so, "stderr": se, "timed_out": timed_out,
+           "truncated": t1 or t2, "duration_ms": int((time.monotonic() - started) * 1000), "files": files,
+           "nested": nested, "network": NETWORK, "loopback": bool(SEPARATE), "packages": gate is not None}  # fmt: skip
+    if gate is not None:
+        got["egress"] = gate.summary()
+    if u["blocked"]:
+        got["blocked"] = u["blocked"]
+    return got
 
 
 def janitor() -> None:
@@ -443,6 +880,9 @@ def janitor() -> None:
             for d in ROOT.iterdir():
                 if d.is_dir() and now - d.stat().st_mtime > SESSION_TTL:
                     shutil.rmtree(d, ignore_errors=True)
+                    with _USAGE_LOCK:
+                        if not _USAGE.get(d.name, {}).get("running"):
+                            _USAGE.pop(d.name, None)
         except OSError:
             pass
 
@@ -489,9 +929,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/healthz":
-            self._send(200, {"ok": True, "version": VERSION, "network": NETWORK, "user": "sandbox" if IDS else "same",
+            self._send(200, {"ok": True, "version": VERSION, "network": NETWORK, "user": _user_kind(),
                              "sessions": "separated" if SEPARATE else "shared", "ready": not REFUSE,
-                             "stream": True})
+                             "stream": True, "loopback": bool(SEPARATE), "tmp": "private" if SEPARATE else "shared",
+                             "packages": list(PACKAGES) if SEPARATE else [],
+                             "limits": {"timeout_s": MAX_TIMEOUT, "cpu_s": CPU_S, "mem_mb": MEM_BYTES >> 20,
+                                        "session_mb": SESSION_BYTES >> 20, "transfer_mb": MAX_FILE >> 20,
+                                        "session_run_s_per_hour": SESSION_RUN_S}})  # fmt: skip
         else:
             self._send(404, {"ok": False, "error": "not_found"})
 
@@ -542,11 +986,17 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 out = get_file(session, name)
             self._send(200 if out.get("ok") or out.get("error") == "session_full" else
-                       {"not_found": 404, "too_large": 413}.get(out.get("error"), 400), out)  # fmt: skip
+                       {"not_found": 404, "too_large": 413, "busy": 429, "session_quota": 429}.get(out.get("error"), 400),
+                       out)  # fmt: skip
         except OSError as e:
             self._send(500, {"ok": False, "error": "runner_error", "message": type(e).__name__})
         finally:
             SLOTS.release()
+
+
+def _user_kind() -> str:
+    """Who the runs are: « per_session » (one unprivileged uid per session), « sandbox » (one for all), « same »."""
+    return "per_session" if PER_UID else "sandbox" if IDS else "same"
 
 
 def main() -> None:
@@ -558,8 +1008,10 @@ def main() -> None:
     SEPARATE = _separate_prefix()
     threading.Thread(target=janitor, daemon=True).start()
     port = int(os.environ.get("PORT", "8080"))
-    sys.stderr.write(f"Bird Runner v{VERSION} on :{port} · network {NETWORK} · user {'sandbox' if IDS else 'same'} · "
-                     f"sessions {'separated' if SEPARATE else 'shared'}{' · REFUSING: no network isolation' if REFUSE else ''}\n")
+    sys.stderr.write(f"Bird Runner v{VERSION} on :{port} · network {NETWORK} · user {_user_kind()} · "
+                     f"sessions {'separated' if SEPARATE else 'shared'} · packages "
+                     f"{','.join(PACKAGES) if PACKAGES and SEPARATE else 'off'}"
+                     f"{' · REFUSING: no network isolation' if REFUSE else ''}\n")  # fmt: skip
     ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()  # noqa: S104 - a container's own interface
 
 

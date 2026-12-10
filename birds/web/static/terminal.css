@@ -288,3 +288,10 @@
     background: CanvasText;
   }
 }
+
+/* what a run reached through the gate to the package registries (v5); a refusal is said in words, and drawn in the
+   console's error ink with a dashed border so it does not rest on colour alone */
+.term-net .term-files li.term-denied {
+  color: var(--term-err);
+  border-style: dashed;
+}

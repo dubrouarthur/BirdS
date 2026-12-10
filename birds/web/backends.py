@@ -717,6 +717,9 @@ _DEMO_MARKERS = {
         "simule un réveil", "simule un reveil", "test réveil", "test reveil", "simulate a wake", "test wake",
         "/demo réveil", "/demo reveil", "/demo wake",
     ),
+    # Bird's computer as a workstation (v5): a project set up, built and tested, recorded on the real runner
+    # (scenario_workbench); before « console », whose words it contains
+    "workbench": ("/demo poste de travail", "/demo workbench"),
     # the console of Bird's remote computer, with a run recorded on the real runner (scenario_console)
     "console": ("/demo console", "simule la console", "simulate the console"),
 }  # fmt: skip
@@ -737,6 +740,22 @@ _DEMO_RUN_OUT = (
     (2.81, "lot 5 : 10000000 tirages, pi ≈ 3.14143\nestimation finale : 3.14143\n"),
 )
 _DEMO_RUN_MS = 2800
+
+# A session recorded on the real Bird Runner v5 (10/12/2026, the gate to the registries open): a TypeScript project
+# set up with npm, built and tested, then handed over as an archive. (command, output, ms, files written, traffic)
+_DEMO_BENCH = (
+    ("mkdir -p calc/src && cd calc && npm init -y > /dev/null && npm install --no-progress --save-dev typescript@5 2>&1"
+     " | tail -1", "added 1 package in 980ms\n", 1655, ["calc/package-lock.json", "calc/package.json"],
+     [{"host": "registry.npmjs.org", "down": 6436732, "denied": 0}]),
+    ("cd calc && cat > src/tva.ts <<'EOF'\nexport const ttc = (ht: number, taux = 0.2): number => Math.round(ht * (1 + "
+     "taux) * 100) / 100;\nEOF\ncat > src/tva.test.ts <<'EOF'\nimport { ttc } from \"./tva\";\nconst cas: [number, "
+     "number][] = [[100, 120], [19.99, 23.99], [0, 0]];\nfor (const [ht, attendu] of cas) if (ttc(ht) !== attendu) "
+     "throw new Error(`ttc(${ht}) = ${ttc(ht)}`);\nconsole.log(`${cas.length} tests réussis`);\nEOF\nnpx tsc --outDir "
+     "dist --module commonjs src/*.ts && node dist/tva.test.js", "3 tests réussis\n", 1863,
+     ["calc/dist/tva.js", "calc/dist/tva.test.js", "calc/src/tva.test.ts", "calc/src/tva.ts"], []),
+    ("zip -qr calc.zip calc/src calc/dist calc/package.json && ls -l calc.zip",
+     "-rw-r--r-- 1 root root 2041 Dec 10 10:34 calc.zip\n", 64, ["calc.zip"], []),
+)
 
 
 # the calc scenario answers one recorded comparison (14,90 € a month or 149 € a year): only its own figures start it,
@@ -2925,6 +2944,38 @@ class _DemoRun:
                    "the exact value. The program ran on my remote computer; below is what it printed, line by line. "
                    "(Demo mode: recorded run.)"),
             widgets=[card],
+        )  # fmt: skip
+
+    def scenario_workbench(self) -> None:
+        """« /demo poste de travail »: Bird works on its computer as on a workstation (docs/RUNNER.md, v5): a
+        TypeScript project set up with npm through the gate to the registries, built and tested, then handed over as
+        an archive. Each command, its output and its card are the ones the real runner gave."""
+        from birds.harness.tools.actions import terminal_card
+
+        cards = []
+        for command, out, ms, files, egress in _DEMO_BENCH:
+            index = self.steps
+            self.steps += 1
+            args = {"command": command}
+            self.ctx.emit(step_event(index, "run_command", args, "running", info={"runner": {"remote": True}}))
+            self.pause(ms / 1000)
+            self.ctx.emit({"type": "step_output", "index": index, "stream": "stdout", "text": out})
+            got = {"exit_code": 0, "stdout": out, "stderr": "", "timed_out": False, "truncated": False,
+                   "duration_ms": ms, "network": "isolated", "packages": True, "egress": list(egress)}  # fmt: skip
+            card = terminal_card(command, got, files, "sh")
+            cards.append(card)
+            info = {"runner": {"remote": True, "ms": ms, "files": files, "back": []}}
+            summary = self.t(f"{len(out)} caractères rendus au modèle", f"{len(out)} characters returned to the model")
+            self.ctx.emit(step_event(index, "run_command", args, "done", summary, ms / 1000, info=info))
+            self.ctx.emit({"type": "widget", "index": index, "widgets": [card]})
+        self.finish(
+            self.t("Le projet **calc** est prêt : TypeScript installé depuis le registre npm, la fonction `ttc` "
+                   "compilée, et ses **3 tests réussis**. L'archive `calc.zip` rassemble les sources et la version "
+                   "compilée. (Mode démo : session enregistrée sur l'ordinateur de Bird.)",
+                   "The **calc** project is ready: TypeScript installed from the npm registry, the `ttc` function "
+                   "built, and its **3 tests pass**. The `calc.zip` archive holds the sources and the built version. "
+                   "(Demo mode: session recorded on Bird's computer.)"),
+            widgets=cards,
         )  # fmt: skip
 
     def scenario_error(self) -> None:

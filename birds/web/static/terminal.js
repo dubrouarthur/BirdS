@@ -38,6 +38,11 @@ export const TERMINAL_STRINGS = {
     copied: "Copié",
     note: "Exécuté par Bird Runner, une machine isolée et jetable{net}. Résultat affiché tel quel.",
     net: ", sans accès au réseau",
+    netPackages: ", sans accès à Internet hors registres de paquets (PyPI, npm)",
+    egress: "Réseau",
+    egressNote: "Seuls les registres de paquets sont joignables, par la passerelle filtrée de Bird Runner.",
+    denied: "refusé",
+    blocked: "Accès coupé : trafic inhabituel",
   },
   en: {
     title: "Bird's console",
@@ -67,10 +72,47 @@ export const TERMINAL_STRINGS = {
     copied: "Copied",
     note: "Run by Bird Runner, an isolated, disposable machine{net}. Result shown as is.",
     net: ", with no network access",
+    netPackages: ", with no Internet access beyond the package registries (PyPI, npm)",
+    egress: "Network",
+    egressNote: "Only the package registries can be reached, through Bird Runner's filtered gate.",
+    denied: "refused",
+    blocked: "Access cut: unusual traffic",
   },
 };
 const tt = (k, vars = {}) =>
   TERMINAL_STRINGS[lang()][k].replace(/\{(\w+)\}/g, (_, name) => String(vars[name] ?? ""));
+
+/** « 3,4 Mo », « 12 ko » in the person's language (the size a run downloaded from a registry). */
+const size = (bytes) => {
+  const fr = lang() !== "en";
+  const fmt = (v) => new Intl.NumberFormat(fr ? "fr-FR" : "en-GB", { maximumFractionDigits: v < 10 ? 1 : 0 }).format(v);
+  if (bytes >= 1_000_000) return `${fmt(bytes / 1_000_000)} ${fr ? "Mo" : "MB"}`;
+  return `${fmt(Math.max(1, Math.round(bytes / 1000)))} ${fr ? "ko" : "kB"}`;
+};
+
+/** What a run reached through the gate to the package registries, and what the gate refused (the runner's own
+ *  count, actions._card_network): one chip per host, a refusal said in words, never by colour alone. */
+function egressNode(w) {
+  if (!w.packages) return null;
+  const rows = (Array.isArray(w.egress) ? w.egress : []).filter((e) => e && e.host);
+  if (!rows.length && !w.blocked) return null;
+  return h(
+    "div",
+    { class: "term-written term-net", role: "group", "aria-label": `${tt("egress")} : ${tt("egressNote")}` },
+    h("span", { class: "term-label", text: tt("egress") }),
+    h(
+      "ul",
+      { class: "term-files" },
+      rows.map((e) =>
+        h("li", {
+          class: e.denied && !e.down ? "term-denied" : null,
+          text: e.denied && !e.down ? `${e.host} · ${tt("denied")}` : `${e.host} · ${size(Number(e.down) || 0)}`,
+        }),
+      ),
+      w.blocked ? h("li", { class: "term-denied", text: tt("blocked") }) : null,
+    ),
+  );
+}
 
 const seconds = (ms) =>
   new Intl.NumberFormat(lang() === "en" ? "en-GB" : "fr-FR", { maximumFractionDigits: ms < 10_000 ? 2 : 0 }).format(
@@ -183,7 +225,7 @@ function runNode({ card: w, cmd, step, folded }, n, many) {
   const files = (w.files || []).filter(Boolean);
   const pictures = (Array.isArray(w.images) ? w.images : []).map(picture).filter(Boolean);
   const line = cmd.line || [cmd.bin, cmd.argv].filter(Boolean).join(" ");
-  const copyCmd = cmd.bin === "python" ? cmd.code : line;
+  const copyCmd = cmd.bin === "python" ? cmd.code : cmd.full || line;
   return h(
     "li",
     { class: "term-run", "data-state": st, "aria-label": many ? tt("run", { n }) : null },
@@ -234,6 +276,7 @@ function runNode({ card: w, cmd, step, folded }, n, many) {
         : null,
     ),
     pictures.length ? h("div", { class: "term-figures", role: "group", "aria-label": tt("figures") }, pictures) : null,
+    egressNode(w),
     files.length
       ? h(
           "div",
@@ -267,7 +310,12 @@ export function renderConsole(cards, turn) {
       ),
       h("ol", { class: "term-runs" }, runs.map((r, i) => runNode(r, i + 1, runs.length > 1))),
     ),
-    h("p", { class: "widget-source term-note", text: tt("note", { net: runs.some((r) => r.card.isolated) ? tt("net") : "" }) }),
+    h("p", {
+      class: "widget-source term-note",
+      text: tt("note", {
+        net: runs.some((r) => r.card.packages) ? tt("netPackages") : runs.some((r) => r.card.isolated) ? tt("net") : "",
+      }),
+    }),
   );
 }
 

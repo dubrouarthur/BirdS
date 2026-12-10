@@ -384,3 +384,38 @@ test("one address per picture however often the console is drawn again, the olde
     URL.createObjectURL = before;
   }
 });
+
+test("v5: what a run reached through the gate is shown per host, a refusal in words; no gate, no line", () => {
+  const card = {
+    ...CARD,
+    lang: "sh",
+    code: "pip install tabulate && curl -sS https://example.com",
+    packages: true,
+    egress: [
+      { host: "files.pythonhosted.org", down: 87540, denied: 0 },
+      { host: "example.com", down: 0, denied: 1 },
+    ],
+  };
+  const el = renderTerminal(card, null);
+  const chips = [...all(all(el, ".term-net")[0], "li")].map(text);
+  assert.deepEqual(chips, ["files.pythonhosted.org · 88 ko", "example.com · refusé"]);
+  assert.equal(all(el, ".term-denied").length, 1);
+  assert.ok(text(all(el, ".term-note")[0]).includes("hors registres de paquets"));
+  // the gate cut the session: said in words
+  const cut = renderTerminal({ ...card, egress: [], blocked: true }, null);
+  assert.deepEqual([...all(all(cut, ".term-net")[0], "li")].map(text), ["Accès coupé : trafic inhabituel"]);
+  // a card without the gate (every card before v5): no network line, the note says « sans accès au réseau »
+  const plain = renderTerminal(CARD, null);
+  assert.equal(all(plain, ".term-net").length, 0);
+  assert.ok(text(all(plain, ".term-note")[0]).includes("sans accès au réseau"));
+  // a command over several lines (a heredoc): its first line after the prompt, the rest as a program under it, the
+  // whole command copied
+  const heredoc = "cat > a.ts <<'EOF'\nexport const a = 1;\nEOF\nnpx tsc a.ts";
+  assert.deepEqual(D.commandOf("run_command", { command: heredoc }), {
+    bin: "sh", argv: "", line: "cat > a.ts <<'EOF'", code: "export const a = 1;\nEOF\nnpx tsc a.ts", full: heredoc,
+  });
+  assert.equal(D.commandOf("run_command", { command: "ls -la" }).code, "");
+  // files of a project keep their folder in the list of files written
+  const nested = renderTerminal({ ...CARD, files: ["site/index.html", "site.zip"] }, null);
+  assert.deepEqual([...all(all(nested, ".term-files")[0], "li")].map(text), ["site/index.html", "site.zip"]);
+});

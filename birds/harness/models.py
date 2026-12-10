@@ -60,6 +60,9 @@ class Autonomy:
     runner_out_chars: int = 4000  # stdout passed to the model (the end of it)
     runner_err_chars: int = 1500  # stderr passed to the model after a failure
     runner_files: int = 8  # files of the conversation sent to a run, and files of a run brought back
+    # seconds one run or command may take on the runner (0: Config.python_wall_s, 10 s): a build, an install or a
+    # test suite takes longer than a calculation (docs/RUNNER.md « Limites mesurées »)
+    runner_wall_s: float = 0.0
     # Mode Réflexion: the reasoning budget per level is the level's think_chars x this (reflexion.LEVELS)
     think_scale: float = 1.0
 
@@ -81,6 +84,7 @@ LOOSE = Autonomy(
     runner_out_chars=16000,
     runner_err_chars=6000,
     runner_files=16,
+    runner_wall_s=60.0,
     think_scale=2.0,
 )
 

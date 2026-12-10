@@ -21,6 +21,17 @@ CONSOLE_YES = [
     "avec bash, renomme tous les fichiers en minuscules",
     "what is in this zip?",
     "lance ffprobe sur la vidéo",
+    # v5 (10/12/2026): real work on the computer: a project built and tested, a local server, a package
+    "crée un petit projet TypeScript et compile-le",
+    "écris un module Python avec ses tests unitaires et lance pytest",
+    "démarre un serveur web local et vérifie que la page répond",
+    "build a small Express server and check that it answers locally",
+    "lance npm test sur le projet",
+    "fais un pip install tabulate puis affiche le tableau",
+    "compile ce programme C avec gcc et exécute-le",
+    "make a tiny static site, serve it on a local server and test it",
+    "exécute les tests unitaires du projet",
+    "run pytest on the project",
 ]
 CONSOLE_NO = [
     "comment utiliser grep ?",
@@ -43,6 +54,25 @@ CONSOLE_NO = [
     "how do I unzip a file on Windows?",
     "trie cette liste par ordre alphabétique",
     "trouve un restaurant près de la gare",
+    # v5: the same words about something else, or a question about them
+    "crée un projet de loi",
+    "comment installer Python sur Windows ?",
+    "le serveur local de mon entreprise est en panne",
+    "lance un serveur Minecraft",
+    "quel est le meilleur site Python pour apprendre ?",
+    "teste mes connaissances en Python",
+    "crée un site web pour mon restaurant",
+    "écris un programme Python qui calcule la TVA",
+    "j'ai raté mes tests unitaires",
+    "comment faire npm install ?",
+    "les tests unitaires, c'est quoi ?",
+    "write unit tests for my function",
+    "donne-moi la commande pip install pour pandas",
+    "monte un projet associatif et lance-le",
+    "compile une liste de restaurants",
+    "execute the plan and make a slide deck",
+    "build a team and run a project",
+    "pourquoi localhost ne répond pas ?",
 ]
 
 
