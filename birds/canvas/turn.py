@@ -1174,7 +1174,7 @@ def finish_doc(doc: dict, kind: str, words: str, lang: str, repairs: list[str] |
         dsl.merge_untitled(doc, repairs)
         from . import docops
 
-        repairs.extend(docops.dedupe_headings(doc))  # a heading written twice (its own title again, a copied part)
+        repairs.extend(docops.dedupe_headings(doc, new=True))  # a heading written twice (its own title, a copy)
         dsl.settle_kpis(doc)
         wrote = doc.get("template")
         doc["template"], how = templates.pick(wrote, words, doc.get("title") or "")

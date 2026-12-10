@@ -271,7 +271,7 @@ def _probe_docx(data: bytes) -> dict:
     d = Document(io.BytesIO(data))
     paras = [p for p in d.paragraphs]
     heads = [p for p in paras if p.style.name.startswith(("Heading", "Title", "Titre"))]
-    body = "\n".join(p.text for p in paras)
+    body = "\n".join(p.text for p in paras if not p.style.name.startswith("TOC"))  # a contents line is no text
     cells = "\n".join(c.text for t in d.tables for r in t.rows for c in r.cells)
     names = _zip_names(data)
     try:
@@ -291,7 +291,7 @@ def _probe_docx(data: bytes) -> dict:
             "tables": len(d.tables), "pictures": len(d.inline_shapes),
             "charts": sum(bool(re.fullmatch(r"word/charts/chart\d+\.xml", n)) for n in names),
             "toc": "TOC \\" in doc_xml or bool(re.search(r"\b(sommaire|table des matières)\b", text, re.I)),
-            "exercises": len(re.findall(r"(?im)^\s*exercice\s*\d*", body)),
+            "exercises": len(re.findall(r"(?im)^\s*(?:\d+[.)]\s*)?exercice\b", body)),  # « 7. Exercice 1 » too
             "corriges": len(re.findall(r"(?i)\bcorrig[ée]", text)),
             "words": len(text.split()), "text": text}  # fmt: skip
 

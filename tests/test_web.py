@@ -1106,7 +1106,10 @@ def test_static_payload_budget():
     # context-note.js +4.3 kB, context-note-data.js +2.4 kB with its FR/EN strings, personal.css +2.1 kB, app.js
     # +1.0 kB, index.html slot; +9.8 kB): measured 5083720 after the merge, ceiling 5085000
     # merged with the documents, the Unsloth arms and lots A and B (10/12/2026): measured 5098824, ceiling 5100500
-    assert total < 5100500, f"static payload is {total} bytes"
+    # the documents agent (10/12/2026): a file asked while another conversation is shown waits for it (canvas.js
+    # deliver, +1.0 kB), the process slide's arrow heads (canvas.css +0.3 kB), FR/EN strings (+0.3 kB): measured
+    # 5100793, ceiling 5102000
+    assert total < 5102000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
@@ -1518,7 +1521,10 @@ def test_harness_steps_files_and_draft_from_a_temporary_workspace(tmp_path, monk
     app, _ = harness_app(outputs)
     with TestClient(app) as client:
         events = chat(client, "Prépare le plan et un mail pour camille@example.org")  # an address the user gave
-    assert types(events, skip=("delta", "user", "step_pending")) == ["step", "step", "step", "step", "answer", "usage", "final", "done"]
+    # the deck made opens in the canvas and its next steps, read in the deck, come at once (templates.deck_next_steps)
+    assert types(events, skip=("delta", "user", "step_pending")) == ["step", "step", "step", "step", "answer", "usage",
+                                                                     "suggestions", "final", "done"]  # fmt: skip
+    assert one(events, "suggestions")["source"] == "harness"
     assert [(s["index"], s["tool"], s["status"]) for s in events if s["type"] == "step"] == [
         (0, "make_slides", "running"),
         (0, "make_slides", "done"),

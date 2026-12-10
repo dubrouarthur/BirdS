@@ -46,6 +46,19 @@ def test_a_sub_heading_that_only_shares_the_name_stays():
     assert len(d["blocks"][0]["parts"]) == 3
 
 
+def test_a_new_document_loses_the_sub_heading_named_like_a_section_but_keeps_its_text():
+    d = doc([
+        {"id": "b1", "title": "Introduction", "parts": [
+            {"t": "text", "text": "L'éolien en mer progresse."},
+            {"t": "heading", "text": "Conclusion", "level": 3},
+            {"t": "text", "text": "La suite du rapport détaille les parcs."}]},
+        {"id": "b8", "title": "8. Conclusion", "parts": [{"t": "text", "text": "Une filière en croissance."}]},
+    ])  # fmt: skip
+    assert docops.dedupe_headings(dsl.clone(d)) == []  # an edit keeps it (the person may have written it)
+    assert docops.dedupe_headings(d, new=True)
+    assert [p["t"] for p in d["blocks"][0]["parts"]] == ["text", "text"]
+
+
 def test_the_guard_of_an_edit_removes_the_copy():
     base = doc([{"id": "b4", "title": "Perspectives", "parts": [{"t": "text", "text": "Des éoliennes plus grandes."}]}])
     new = doc([

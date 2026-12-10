@@ -291,13 +291,14 @@ def _words_of(parts: list[dict]) -> set[str]:
                                                                  .splitlines()))))  # fmt: skip
 
 
-def dedupe_headings(doc: dict) -> list[str]:
+def dedupe_headings(doc: dict, new: bool = False) -> list[str]:
     """The same heading written twice in a document, removed where it repeats (measured live on Bird 35B Fast,
     10/12/2026: 4 to 6 duplicate headings over 14 turns). Two cases, both structural, never the words of a request:
     a section whose first sub-heading is its own title again (« 6. Sources » then « Sources »), and a sub-part of one
     section copied as a section of its own (« Conséquences pour le lecteur » under « Perspectives » and again as
     section 5, the same text): the section stays, the copy inside the other one goes. A sub-heading that only shares
-    the name of a section (different text) is kept. Returns the repairs made."""
+    the name of a section (different text) is kept, except in a ``new`` document, where it only loses its heading.
+    Returns the repairs made."""
     if not isinstance(doc, dict) or doc.get("kind") != "doc":
         return []
     blocks = [b for b in doc.get("blocks") or [] if isinstance(b, dict)]
@@ -325,6 +326,15 @@ def dedupe_headings(doc: dict) -> list[str]:
                 del parts[k:end]
                 out.append(f"{b.get('id')}: sub-part « {str(p.get('text'))[:40]} » copied as section {other.get('id')},"
                            " removed here")  # fmt: skip
+                continue
+            if new:
+                # a new document whose section holds a sub-heading named like another section (« Conclusion » inside
+                # the introduction, « Enjeux économiques » inside « Perspectives »): its text stays where it was
+                # written, the heading that read as a second section goes (live 10/12/2026, s1-t1: four such titles,
+                # and the next edit read them as sections and wrote the document twice over)
+                del parts[k]
+                out.append(f"{b.get('id')}: sub-heading « {str(p.get('text'))[:40]} » named like section "
+                           f"{other.get('id')}, removed (its text kept)")  # fmt: skip
                 continue
             k += 1
         b["parts"] = parts
