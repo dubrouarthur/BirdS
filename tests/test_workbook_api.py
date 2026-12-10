@@ -319,3 +319,29 @@ def test_a_chat_table_opened_in_the_spreadsheet_keeps_numbers_percentages_and_he
                                                  "encoding": "text", "lang": "fr"}).json()  # fmt: skip
     rows = {row["r"]: {c[0]: c for c in row["cells"]} for row in d["window"]["rows"]}
     assert rows[2][2][1] == "12"
+
+
+def test_what_the_grid_sends_for_a_paste_a_fill_and_an_inserted_row(client):
+    """The ops the editor builds (workbook-core.js pasteOps / fillOps / lineOp, same shapes as in its tests)."""
+    paste = {"ops": [{"op": "set_values", "range": "Ventes!K4:L5", "values": [["Nord", "12"], ["Sud", ""]]},
+                     {"op": "set_formula", "range": "Ventes!L5", "formula": "=L4*2", "fill": "none"}],
+             "origin": "user", "title": "Collage"}  # fmt: skip
+    d = client.post("/api/workbook/apply", json=body(patch=paste)).json()
+    assert d["ok"] and d["version"] == 2, d
+    log = [d["patch"]]
+    fill = {"ops": [{"op": "set_formula", "range": "Ventes!M4:M6", "formula": "=D4*E4", "fill": "down"}], "origin": "user"}
+    d = client.post("/api/workbook/apply", json=body(patch=fill, patches=log)).json()
+    assert d["ok"] and d["version"] == 3, d
+    log.append(d["patch"])
+    row = {"ops": [{"op": "insert_rows", "sheet": "Ventes", "at": 5, "count": 1}], "origin": "user"}
+    d = client.post("/api/workbook/apply", json=body(patch=row, patches=log)).json()
+    assert d["ok"] and d["version"] == 4, d
+    log.append(d["patch"])
+    win = client.post("/api/workbook/open", json=body(patches=log)).json()["window"]
+    rows = {r["r"]: {c[0]: c for c in r["cells"]} for r in win["rows"]}
+    assert rows[4][11][1] == "Nord" and rows[4][12][1] == "12"
+    assert rows[6][12][3] == "=L4*2" and rows[6][12][1] == "24"  # the pasted formula moved down with its row
+    assert rows[4][13][3] == "=D4*E4" and rows[6][13][3] == "=D6*E6" and rows[7][13][3] == "=D7*E7"  # relative fill
+    gone = client.post("/api/workbook/apply", json=body(
+        patch={"ops": [{"op": "delete_cols", "sheet": "Ventes", "at": "K", "count": 1}], "origin": "user"}, patches=log)).json()
+    assert gone["ok"] is False and gone["confirm"] == "delete"  # a deletion asks first

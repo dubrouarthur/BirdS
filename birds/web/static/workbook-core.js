@@ -289,6 +289,9 @@ export const FILL_COLORS = [["#FFF2CC", "yellow"], ["#FCE4D6", "orange"], ["#FFC
 /** Excel column width (characters) → pixels. */
 export const widthPx = (w) => (w > 0 ? Math.round(Math.min(80, w) * 7.6 + 18) : 96);
 
+/** Pixels (a header dragged by its edge) → Excel column width, within what the grid shows (4 to 80 characters). */
+export const widthChars = (px) => Math.round(Math.max(4, Math.min(80, (px - 18) / 7.6)) * 10) / 10;
+
 /** Rows to render for a scroll position: [first, last] (1-based) with overscan, and the offset of the first. */
 export function virtualRows(scrollTop, viewport, rowH, total, overscan = 10) {
   const visible = Math.ceil(viewport / rowH) + 1;
@@ -456,7 +459,7 @@ export function toTsv(rows) {
       row
         .map((v) => {
           const s = v == null ? "" : String(v);
-          return /[\t\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+          return /[\t\n]|^"/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; // a leading quote too: pasted back as is
         })
         .join("\t"),
     )
@@ -503,6 +506,108 @@ export function editOp(sheet, r, c, typed) {
   if (/^\s*=/.test(text) && text.trim().length > 1) return { op: "set_formula", range, formula: text.trim(), fill: "none" };
   if (text === "") return { op: "clear", range };
   return { op: "set_values", range, values: [[text]] };
+}
+
+// ------------------------------------------------------------------ paste, fill, rows and columns (10/12/2026)
+export const PASTE_ROWS = 200;
+export const PASTE_COLS = 50;
+
+/** A range copied from Excel, LibreOffice or Google Sheets (tab-separated, a cell with a tab or a line break in
+ * quotes) → rows of texts. The last empty line is dropped; at most PASTE_ROWS × PASTE_COLS (`cut` says so). */
+export function parseTsv(text) {
+  const src = String(text ?? "").replace(/\r\n?/g, "\n");
+  const rows = [[]];
+  let cell = "", quoted = false, i = 0; // prettier-ignore
+  const start = () => cell === "" && src[i] === '"';
+  while (i < src.length) {
+    const ch = src[i];
+    if (quoted) {
+      if (ch === '"' && src[i + 1] === '"') { cell += '"'; i += 2; continue; } // prettier-ignore
+      if (ch === '"') { quoted = false; i++; continue; } // prettier-ignore
+      cell += ch;
+      i++;
+      continue;
+    }
+    if (start()) { quoted = true; i++; continue; } // prettier-ignore
+    if (ch === "\t") { rows[rows.length - 1].push(cell); cell = ""; i++; continue; } // prettier-ignore
+    if (ch === "\n") { rows[rows.length - 1].push(cell); cell = ""; rows.push([]); i++; continue; } // prettier-ignore
+    cell += ch;
+    i++;
+  }
+  rows[rows.length - 1].push(cell);
+  if (rows.length > 1 && rows[rows.length - 1].every((x) => x === "")) rows.pop();
+  const cut = rows.length > PASTE_ROWS || rows.some((r) => r.length > PASTE_COLS);
+  const out = rows.slice(0, PASTE_ROWS).map((r) => r.slice(0, PASTE_COLS));
+  const width = Math.max(0, ...out.map((r) => r.length));
+  for (const r of out) while (r.length < width) r.push("");
+  return { rows: out, cut };
+}
+
+/** Pasted rows → the ops of ONE patch, from the cell `at` {r, c}: values in blocks of 50 rows, each formula
+ * (« =… ») as its own checked formula. {ops} or {error: "empty" | "tooMany"}; nothing is written past the 20 ops a
+ * patch holds (a paste full of formulas is pasted in parts). */
+export function pasteOps(sheet, at, rows) {
+  if (!rows?.length || !rows[0]?.length || rows.every((r) => r.every((x) => x === ""))) return { error: "empty" };
+  const isF = (x) => /^\s*=/.test(x) && x.trim().length > 1;
+  const ops = [];
+  for (let k = 0; k < rows.length; k += 50) {
+    const part = rows.slice(k, k + 50);
+    ops.push({ op: "set_values", range: rangeName(sheet, { r0: at.r + k, c0: at.c, r1: at.r + k + part.length - 1, c1: at.c + part[0].length - 1 }),
+      values: part.map((r) => r.map((x) => (isF(x) ? "" : x))) }); // prettier-ignore
+  }
+  rows.forEach((row, i) => row.forEach((x, j) => {
+    if (isF(x)) ops.push({ op: "set_formula", range: rangeName(sheet, { r0: at.r + i, c0: at.c + j, r1: at.r + i, c1: at.c + j }), formula: x.trim(), fill: "none" });
+  })); // prettier-ignore
+  return ops.length > MAX_OPS ? { error: "tooMany" } : { ops };
+}
+
+/** Ctrl+D / Ctrl+R: the first row (or column) of the range recopied over the rest. A formula is filled with
+ * relative references (the server translates it cell by cell), a value is repeated. `edit(r, c)`: what the cell
+ * holds as typed (its formula, else its text). {ops} or {error: "one" | "tooMany"}. */
+export function fillOps(sheet, sel, dir, edit) {
+  const x = normRange(sel);
+  const down = dir !== "right";
+  if (down ? x.r1 === x.r0 : x.c1 === x.c0) return { error: "one" };
+  const ops = [];
+  const n = down ? x.c1 - x.c0 + 1 : x.r1 - x.r0 + 1;
+  for (let k = 0; k < n; k++) {
+    const line = down ? { r0: x.r0, c0: x.c0 + k, r1: x.r1, c1: x.c0 + k } : { r0: x.r0 + k, c0: x.c0, r1: x.r0 + k, c1: x.c1 };
+    const src = String(edit(line.r0, line.c0) ?? "");
+    if (/^\s*=/.test(src) && src.trim().length > 1) {
+      ops.push({ op: "set_formula", range: rangeName(sheet, line), formula: src.trim(), fill: down ? "down" : "right" });
+      continue;
+    }
+    const rest = down ? { ...line, r0: line.r0 + 1 } : { ...line, c0: line.c0 + 1 };
+    if (src === "") { ops.push({ op: "clear", range: rangeName(sheet, rest) }); continue; } // prettier-ignore
+    const count = down ? rest.r1 - rest.r0 + 1 : rest.c1 - rest.c0 + 1;
+    if (down)
+      for (let r = 0; r < count; r += 50)
+        ops.push({ op: "set_values", range: rangeName(sheet, { ...rest, r0: rest.r0 + r, r1: Math.min(rest.r1, rest.r0 + r + 49) }),
+          values: Array.from({ length: Math.min(50, count - r) }, () => [src]) }); // prettier-ignore
+    else ops.push({ op: "set_values", range: rangeName(sheet, rest), values: [Array.from({ length: Math.min(count, 20) }, () => src)] });
+  }
+  return ops.length > MAX_OPS ? { error: "tooMany" } : { ops };
+}
+
+/** The fill handle dragged from the range `base` to the cell `at`: the range it would fill (down or right, the
+ * axis dragged the furthest), or null when the pointer is still inside. */
+export function fillTarget(base, at) {
+  const x = normRange(base);
+  const dr = at.r - x.r1, dc = at.c - x.c1; // prettier-ignore
+  if (dr <= 0 && dc <= 0) return null;
+  return dr >= dc ? { dir: "down", sel: { ...x, r1: at.r } } : { dir: "right", sel: { ...x, c1: at.c } };
+}
+
+/** Insert or delete whole rows / columns at the selection: `what` "rows" | "cols", `how` "before" | "after" |
+ * "delete". As many as the selection spans (as in Excel). */
+export function lineOp(sheetName, sel, what, how) {
+  const x = normRange(sel);
+  const rows = what === "rows";
+  const first = rows ? x.r0 : x.c0;
+  const count = rows ? x.r1 - x.r0 + 1 : x.c1 - x.c0 + 1;
+  const at = how === "after" ? first + count : first;
+  const op = `${how === "delete" ? "delete" : "insert"}_${rows ? "rows" : "cols"}`;
+  return { op, sheet: sheetName, at: rows ? at : colLetter(at), count };
 }
 
 // ------------------------------------------------------------------ the Bird panel (sheet-assist.js)
@@ -638,6 +743,13 @@ export const WORDS = {
     englishNames: "Noms anglais", nameBox: "Cellule", formulaBar: "Formule ou valeur", close: "Fermer", sheetsTabs: "Feuilles",
     sum: "Somme", mean: "Moyenne", count: "Nb", askBird: "Demander à Bird", askPrefix: "Sur {range} : ", loading: "Ouverture du classeur…",
     saved: "Version {n} : {title}", rejected: "Formule refusée", sortAsc: "Trier de A à Z", sortDesc: "Trier de Z à A",
+    resize: "Largeur de la colonne {col} : faire glisser, double-clic pour l'ajuster",
+    fillHandle: "Recopier : faire glisser vers le bas ou vers la droite",
+    pasteEmpty: "Rien à coller.", pasteMany: "Trop de formules à coller d'un coup : collez-les en plusieurs fois.",
+    pasteCut: "Collage limité à 200 lignes et 50 colonnes.", fillOne: "Sélectionnez la cellule à recopier et celles à remplir.",
+    insertBefore: "Insérer une colonne à gauche", insertAfter: "Insérer une colonne à droite", deleteCol: "Supprimer la colonne",
+    rowAbove: "Insérer une ligne au-dessus", rowBelow: "Insérer une ligne en dessous", deleteRow: "Supprimer la ligne",
+    fillDown: "Recopier vers le bas (Ctrl+D)", redone: "Version {n} rétablie.", rowMenu: "Actions de la ligne {n}",
     autoWidth: "Largeur automatique", format: "Format", fmtMoney: "Monétaire (€)", fmtPercent: "Pourcentage", fmtDate: "Date",
     fmtInt: "Entier", colMenu: "Options de la colonne {col}", versions: "Versions", restore: "Revenir à cette version",
     original: "Fichier d'origine", grid: "Feuille {sheet}", textToNum: "texte → nombre", kind: { s: "texte", n: "nombre", d: "date", b: "booléen", e: "erreur" },
@@ -710,6 +822,13 @@ export const WORDS = {
     englishNames: "English names", nameBox: "Cell", formulaBar: "Formula or value", close: "Close", sheetsTabs: "Sheets",
     sum: "Sum", mean: "Average", count: "Count", askBird: "Ask Bird", askPrefix: "On {range}: ", loading: "Opening the workbook…",
     saved: "Version {n}: {title}", rejected: "Formula rejected", sortAsc: "Sort A to Z", sortDesc: "Sort Z to A",
+    resize: "Width of column {col}: drag, double-click to fit",
+    fillHandle: "Fill: drag down or to the right",
+    pasteEmpty: "Nothing to paste.", pasteMany: "Too many formulas to paste at once: paste them in parts.",
+    pasteCut: "Paste limited to 200 rows and 50 columns.", fillOne: "Select the cell to copy and the cells to fill.",
+    insertBefore: "Insert a column to the left", insertAfter: "Insert a column to the right", deleteCol: "Delete the column",
+    rowAbove: "Insert a row above", rowBelow: "Insert a row below", deleteRow: "Delete the row",
+    fillDown: "Fill down (Ctrl+D)", redone: "Version {n} restored.", rowMenu: "Actions for row {n}",
     autoWidth: "Auto width", format: "Format", fmtMoney: "Currency (€)", fmtPercent: "Percent", fmtDate: "Date",
     fmtInt: "Integer", colMenu: "Column {col} options", versions: "Versions", restore: "Restore this version",
     original: "Original file", grid: "Sheet {sheet}", textToNum: "text → number", kind: { s: "text", n: "number", d: "date", b: "boolean", e: "error" },

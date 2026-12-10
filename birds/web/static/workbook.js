@@ -691,6 +691,11 @@ class Viewer {
       else this.assist.focus();
       return;
     }
+    if ((e.ctrlKey || e.metaKey) && (k === "y" || (k === "z" && e.shiftKey)) && document.activeElement !== this.fbar && !inPanel) {
+      e.preventDefault(); // Ctrl+Y, Ctrl+Maj+Z: the version just undone comes back
+      this.redo();
+      return;
+    }
     if ((e.ctrlKey || e.metaKey) && k === "z" && document.activeElement !== this.fbar && !inPanel) {
       e.preventDefault();
       this.undo();
@@ -837,9 +842,25 @@ class Viewer {
       onpointerdown: (e) => e.stopPropagation(), onclick: () => this.askSelection() }, icon("spark")); // prettier-ignore
     this.grip = h("button", { type: "button", class: "wb-selgrip", tabindex: "-1", "aria-label": w.selGrip, title: w.selGrip,
       onpointerdown: (e) => this.gripDown(e) }); // prettier-ignore
-    this.float = h("div", { class: "wb-selfloat", role: "presentation" }, this.grip, this.askSel);
+    // the fill handle (a mouse; the keyboard has Ctrl+D / Ctrl+R): the range's last row or column recopied
+    this.fillH = h("span", { class: "wb-fillh", title: w.fillHandle, "aria-hidden": "true", onpointerdown: (e) => this.fillFrom(e) });
+    this.float = h("div", { class: "wb-selfloat", role: "presentation" }, this.grip, this.fillH, this.askSel);
     this.grid.append(this.colHead, this.canvas, this.float);
     this.grid.addEventListener("pointerdown", (e) => this.pointer(e));
+    // paste a range copied from Excel, LibreOffice or Google Sheets at the active cell (the grid has the focus)
+    this.grid.addEventListener("paste", (e) => {
+      const text = e.clipboardData?.getData("text/plain");
+      if (!text || document.activeElement === this.fbar) return;
+      e.preventDefault();
+      this.paste(text);
+    });
+    // a row's own actions: right click (or the menu key) on its number
+    this.grid.addEventListener("contextmenu", (e) => {
+      const rh = e.target.closest?.(".wb-rh");
+      if (!rh) return;
+      e.preventDefault();
+      this.rowMenu(Number(rh.dataset.r), e.clientX, e.clientY);
+    });
     this.grid.addEventListener("dblclick", (e) => this.pointer(e, true));
     this.tabs = h("div", { class: "wb-tabs", role: "tablist", "aria-label": w.sheetsTabs, onkeydown: (e) => this.tabKey(e) });
     this.tabSel = h("select", { class: "wb-tabsel", "aria-label": w.sheetsTabs, onchange: (e) => this.switchSheet(e.target.value) });
@@ -1259,7 +1280,10 @@ class Viewer {
         "data-c": String(c), title: info ? info[0] : L_ },
         h("span", { class: "wb-letter", text: L_ }), info ? h("span", { class: "wb-hname", text: info[0] }) : null,
         h("button", { type: "button", class: "wb-cmenu", "aria-label": fill(this.w.colMenu, { col: L_ }), tabindex: "-1",
-          onclick: (e) => { e.stopPropagation(); this.colMenu(c, e.currentTarget); } }, icon("chevron"))); // prettier-ignore
+          onclick: (e) => { e.stopPropagation(); this.colMenu(c, e.currentTarget); } }, icon("chevron")),
+        h("span", { class: "wb-rsz", title: fill(this.w.resize, { col: L_ }), "aria-hidden": "true",
+          onpointerdown: (e) => this.resizeFrom(e, c, el),
+          ondblclick: (e) => { e.stopPropagation(); this.commit({ op: "col_width", sheet: s.name, cols: `${L_}:${L_}`, width: "auto" }); } })); // prettier-ignore
       this.place(el, c);
       if (c <= freezeC) fixHead.append(el);
       else heads.push(el);
@@ -1385,6 +1409,8 @@ class Viewer {
     const cornerIn = xr <= X1 && yb <= Y1 && xr >= X0 - 1 && yb >= Y0 - 1;
     this.grip.hidden = !(touch && cornerIn);
     if (!this.grip.hidden) this.grip.style.transform = `translate(${xr - 11}px, ${yb - 11}px)`;
+    this.fillH.hidden = touch || !cornerIn || this.extra.length > 0;
+    if (!this.fillH.hidden) this.fillH.style.transform = `translate(${xr - 6}px, ${yb - 6}px)`;
     const bx = Math.max(X0 + 2, Math.min(xr + gap, X1 - size - 6));
     const by = Math.max(Y0 + 2, Math.min(yb + gap, Y1 - size - 6));
     this.askSel.style.transform = `translate(${bx}px, ${by}px)`;
@@ -1584,6 +1610,21 @@ class Viewer {
       this.selectAll();
       return;
     }
+    if (ctrl && !e.altKey && !e.shiftKey && (low === "d" || low === "r")) {
+      e.preventDefault(); // Ctrl+D / Ctrl+R: the first row / column of the range recopied over the rest
+      this.fill(low === "d" ? "down" : "right");
+      return;
+    }
+    if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
+      // the menu key: the row's actions (Maj+Espace selects it first), at its number
+      const rh = this.grid.querySelector(`.wb-rh[data-r="${this.cur.r}"]`);
+      if (rh) {
+        e.preventDefault();
+        const box = rh.getBoundingClientRect();
+        this.rowMenu(this.cur.r, box.right, box.bottom);
+      }
+      return;
+    }
     if (e.key === " " && (ctrl || e.shiftKey) && !e.altKey) {
       // Maj+Espace: the rows of the active range; Ctrl+Espace: its columns (both: the sheet)
       e.preventDefault();
@@ -1638,7 +1679,7 @@ class Viewer {
    * extends it. */
   pointer(e, edit = false) {
     const t = e.target;
-    if (t.closest?.(".wb-selfloat, .wb-cmenu")) return;
+    if (t.closest?.(".wb-selfloat, .wb-cmenu, .wb-rsz")) return;
     const add = (e.ctrlKey || e.metaKey) && !edit;
     const touch = e.pointerType === "touch";
     if (e.type === "pointerdown") {
@@ -1750,6 +1791,38 @@ class Viewer {
     window.addEventListener("pointercancel", up, true);
   }
 
+  /** The fill handle dragged down or right: the range grows with the pointer, its last row (or column) is
+   * recopied over the new cells on release: one patch, one version. */
+  fillFrom(e) {
+    if (e.button > 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const base = K.normRange(this.sel);
+    let goal = null;
+    this.root.classList.add("is-wbdragging"); // no text selected on the way (a chart, a menu under the pointer)
+    const move = (ev) => {
+      goal = K.fillTarget(base, this.cellAt(ev.clientX, ev.clientY));
+      this.sel = { ...(goal ? goal.sel : base) };
+      this.nameBox.textContent = this.selName();
+      this.paintSel();
+    };
+    const up = (ev) => {
+      window.removeEventListener("pointermove", move, true);
+      window.removeEventListener("pointerup", up, true);
+      window.removeEventListener("pointercancel", up, true);
+      this.root.classList.remove("is-wbdragging");
+      this.grid.focus({ preventScroll: true });
+      if (!goal || ev.type === "pointercancel") return;
+      const from = goal.dir === "down" ? { ...goal.sel, r0: base.r1 } : { ...goal.sel, c0: base.c1 };
+      const made = K.fillOps(this.sheet.name, from, goal.dir, (r, c) => this.editText(this.cell(r, c)));
+      if (made.error) return toast(made.error === "tooMany" ? this.w.pasteMany : this.w.fillOne, "info");
+      return this.commit(made.ops, this.lang === "en" ? "Fill" : "Recopie");
+    };
+    window.addEventListener("pointermove", move, true);
+    window.addEventListener("pointerup", up, true);
+    window.addEventListener("pointercancel", up, true);
+  }
+
   /** The grip at the selection's corner (a finger): dragging it extends the active range. */
   gripDown(e) {
     e.preventDefault();
@@ -1817,6 +1890,7 @@ class Viewer {
         return;
       }
       K.appendPatch(this.att, res.patch, res.version);
+      this.redos = []; // a new edit: nothing left to redo
       save();
       this.after(res, { plain });
     } catch (err) {
@@ -1944,8 +2018,110 @@ class Viewer {
     }
   }
 
+  /** Paste a range copied from a spreadsheet (or plain text) at the active cell: one validated patch, one version. */
+  paste(text) {
+    const { rows, cut } = K.parseTsv(text);
+    const made = K.pasteOps(this.sheet.name, this.cur, rows);
+    if (made.error) return toast(made.error === "tooMany" ? this.w.pasteMany : this.w.pasteEmpty, "info");
+    if (cut) toast(this.w.pasteCut, "info");
+    this.setRange({ r0: this.cur.r, c0: this.cur.c, r1: this.cur.r + rows.length - 1, c1: this.cur.c + rows[0].length - 1 }, this.cur);
+    return this.commit(made.ops, this.lang === "en" ? "Paste" : "Collage");
+  }
+
+  fill(dir) {
+    if (this.extra.length) return toast(this.w.copyMulti, "info");
+    const made = K.fillOps(this.sheet.name, this.sel, dir, (r, c) => this.editText(this.cell(r, c)));
+    if (made.error) return toast(made.error === "tooMany" ? this.w.pasteMany : this.w.fillOne, "info");
+    return this.commit(made.ops, this.lang === "en" ? "Fill" : "Recopie");
+  }
+
+  /** A column's edge dragged in its header: the header follows the pointer, the width is one version on release
+   * (the keyboard's way: the column menu, « Largeur automatique »). */
+  resizeFrom(e, c, el) {
+    if (e.button > 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const x0 = e.clientX;
+    const w0 = el.getBoundingClientRect().width;
+    const size = (ev) => Math.max(K.widthPx(4), Math.min(K.widthPx(80), w0 + ev.clientX - x0));
+    const handle = e.currentTarget;
+    handle.setPointerCapture?.(e.pointerId);
+    el.classList.add("is-wbresizing");
+    this.root.classList.add("is-wbdragging");
+    const move = (ev) => (el.style.inlineSize = `${size(ev)}px`);
+    const up = (ev) => {
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", up);
+      handle.removeEventListener("pointercancel", up);
+      el.classList.remove("is-wbresizing");
+      this.root.classList.remove("is-wbdragging");
+      const px = size(ev);
+      if (ev.type === "pointercancel" || Math.abs(px - w0) < 3) return this.paint();
+      const L_ = K.colLetter(c);
+      return this.commit({ op: "col_width", sheet: this.sheet.name, cols: `${L_}:${L_}`, width: K.widthChars(px) });
+    };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", up);
+    handle.addEventListener("pointercancel", up);
+  }
+
+  /** Whole rows or columns inserted or deleted at the selection (a deletion asks first: commit's confirmation). */
+  lines(what, how, sel = this.sel) {
+    return this.commit(K.lineOp(this.sheet.name, sel, what, how));
+  }
+
+  rowMenu(r, x, y) {
+    const w = this.w;
+    const sel = K.normRange(this.sel);
+    const whole = sel.c0 === 1 && sel.c1 >= this.sheet.cols && sel.r0 <= r && r <= sel.r1;
+    const at = whole ? sel : { r0: r, c0: 1, r1: r, c1: 1 }; // the whole rows selected, else this one
+    this.menu([[w.rowAbove, () => this.lines("rows", "before", at)], [w.rowBelow, () => this.lines("rows", "after", at)],
+      [w.deleteRow, () => this.lines("rows", "delete", at)]], x, y, fill(w.rowMenu, { n: r })); // prettier-ignore
+  }
+
+  /** A small menu at a point of the viewer (the row header's): Escape and a press elsewhere close it. */
+  menu(items, x, y, label) {
+    this.root.querySelector(".wb-menu")?.remove();
+    const menu = h("div", { class: "wb-menu", role: "menu", "aria-label": label },
+      items.map(([text, fn]) => h("button", { type: "button", role: "menuitem", class: "wb-menu-item", text,
+        onclick: () => { menu.remove(); fn(); } }))); // prettier-ignore
+    const box = this.root.getBoundingClientRect();
+    menu.style.top = `${Math.max(8, y - box.top)}px`;
+    menu.style.left = `${Math.max(8, Math.min(x - box.left, box.width - 236))}px`;
+    const away = (e) => {
+      if (!menu.contains(e.target)) {
+        menu.remove();
+        document.removeEventListener("pointerdown", away, true);
+      }
+    };
+    document.addEventListener("pointerdown", away, true);
+    menu.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        menu.remove();
+        this.grid.focus();
+      }
+    });
+    this.root.append(menu);
+    menu.querySelector("button")?.focus();
+  }
+
+  async redo() {
+    const back = (this.redos || []).pop();
+    // only on the version it was undone from: a turn of the chat in between makes another history (nothing to redo)
+    if (!back || back.at !== K.logOf(this.att).length) return (this.redos = []), undefined;
+    if (!K.appendPatch(this.att, back.patch, back.at + 2, { redo: true })) return;
+    save();
+    await this.reload();
+    const msg = fill(this.w.redone, { n: this.version });
+    this.live.textContent = msg;
+    announce(msg);
+  }
+
   async undo() {
-    if (!K.undoPatch(this.att)) return;
+    const gone = K.undoPatch(this.att);
+    if (!gone) return;
+    (this.redos ||= []).push({ patch: gone, at: K.logOf(this.att).length }); // Ctrl+Y brings it back, until something else is done
     save();
     await this.reload();
     const msg = fill(this.w.undone, { n: this.version + 1, m: this.version });
@@ -1973,31 +2149,13 @@ class Viewer {
       items.push([w.sortDesc, () => this.commit({ op: "sort_range", region: s.region, by: [{ col: heads[L_][0], dir: "desc" }] })]);
     }
     items.push([w.autoWidth, () => this.commit({ op: "col_width", sheet: s.name, cols: `${L_}:${L_}`, width: "auto" })]);
+    const one = { r0: 1, c0: c, r1: 1, c1: c };
+    items.push([w.insertBefore, () => this.lines("cols", "before", one)], [w.insertAfter, () => this.lines("cols", "after", one)],
+      [w.deleteCol, () => this.lines("cols", "delete", one)]); // prettier-ignore
     for (const [label, fmt] of [[w.fmtMoney, "currency_eur"], [w.fmtPercent, "percent_1"], [w.fmtDate, "date_fr"], [w.fmtInt, "integer"]])
       items.push([`${w.format} : ${label}`, () => this.commit({ op: "number_format", range: col, format: fmt })]);
-    const menu = h("div", { class: "wb-menu", role: "menu" },
-      items.map(([label, fn]) => h("button", { type: "button", role: "menuitem", class: "wb-menu-item", text: label,
-        onclick: () => { menu.remove(); fn(); } }))); // prettier-ignore
     const r = anchor.getBoundingClientRect();
-    const box = this.root.getBoundingClientRect();
-    menu.style.top = `${r.bottom - box.top + 4}px`;
-    menu.style.left = `${Math.max(8, Math.min(r.left - box.left - 160, box.width - 236))}px`;
-    const away = (e) => {
-      if (!menu.contains(e.target)) {
-        menu.remove();
-        document.removeEventListener("pointerdown", away, true);
-      }
-    };
-    document.addEventListener("pointerdown", away, true);
-    menu.addEventListener("keydown", (e) => {
-      if (e.key === "Escape") {
-        e.stopPropagation();
-        menu.remove();
-        this.grid.focus();
-      }
-    });
-    this.root.append(menu);
-    menu.querySelector("button")?.focus();
+    this.menu(items, r.left - 160, r.bottom + 4, fill(w.colMenu, { col: L_ }));
   }
 }
 

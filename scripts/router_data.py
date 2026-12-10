@@ -1018,6 +1018,9 @@ WORKBOOK_PLAN = [
     ("m_formula", "écris une formule qui compte les ventes du Nord", "formula_help", {"model": True}),
     ("m_rename", "renomme la feuille Prix en Tarifs", "edit", {"model": True, "ops": {"rename_sheet"}}),
     ("m_why", "pourquoi G5 renvoie une erreur ?", "explain", {"model": True}),
+    # read before acting (workbook/look.py): cells the map does not show, found by their text (10/12/2026)
+    ("m_look_title", "mets le titre du rapport en gras", "edit", {"model": True, "ops": {"style"}}),
+    ("m_look_rate", "souligne le taux de remise", "edit", {"model": True, "ops": {"style"}}),
 ]  # fmt: skip
 WORKBOOK_LIVE_8 = ("fix_all", "money_col", "pivot", "explain", "audit_start", "m_join", "m_cf", "none_mail")
 # ---- asked from the workbook's Bird panel (birds/web/static/sheet-assist.js): the same, with the selected range

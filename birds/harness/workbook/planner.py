@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 
 from birds.harness.analysis.cells import plain
 from birds.harness.workbook import calc as C  # noqa: E402
+from birds.harness.workbook import look as LK  # noqa: E402
 from birds.harness.workbook.ops import OPS
 from birds.harness.workbook.query import CHARTS, CMPS, FNS, STEP_OPS
 
@@ -51,7 +52,9 @@ _HEAD = {
         "Plages en A1 avec la feuille (Ventes!F4:F15) ; formules en anglais avec des virgules (=SUM, =AVERAGE, =IF, "
         "=XLOOKUP), écrites pour la première ligne de données. Sélection = la plage que la personne a sélectionnée "
         "dans le tableur : « ça », « ici », « cette colonne », « ces cellules », « la sélection » la désignent, "
-        "reprends-la telle quelle. calc {fn sum|mean|median|min|max|count, range} (avec intent query) = un chiffre "
+        "reprends-la telle quelle. look {find [textes], read [plages]} = lire avant d'agir quand la réponse dépend "
+        "de cellules que la carte ne montre pas (où est un libellé, quelle formule tient une cellule) : Bird lit et "
+        "te redemande le plan avec ce qu'il a lu ; sinon look null. calc {fn sum|mean|median|min|max|count, range} (avec intent query) = un chiffre "
         "d'une plage (« somme de la sélection », « moyenne de E2:E11 ») : Bird le calcule. "
         "query = étapes filter, join, lookup, compute, group, pivot, sort, top, distinct, select (null pour un simple "
         "calcul sur une colonne : l'analyse de données s'en charge). audit = vérifier sans modifier. explain = "
@@ -71,7 +74,9 @@ _HEAD = {
         "write_query to a new sheet, add_sheet, rename_sheet… Ranges in A1 with the sheet (Ventes!F4:F15); formulas "
         "in English with commas (=SUM, =AVERAGE, =IF, =XLOOKUP), written for the first data row. Selection = the "
         'range the person selected in the sheet: "this", "here", "this column", "these cells", "the selection" '
-        "mean it, use it as it is. calc {fn sum|mean|median|min|max|count, range} (with intent query) = one figure "
+        "mean it, use it as it is. look {find [texts], read [ranges]} = read before acting when the answer depends "
+        "on cells the map does not show (where a label is, which formula a cell holds): Bird reads and asks you for "
+        "the plan again with what it read; otherwise look null. calc {fn sum|mean|median|min|max|count, range} (with intent query) = one figure "
         'of a range ("sum of the selection", "average of E2:E11"): Bird computes it. '
         "query = steps filter, join, lookup, compute, "
         "group, pivot, sort, top, distinct, select (null for a plain computation on one column: the data analysis "
@@ -165,7 +170,7 @@ def messages(map_text: str, question: str, *, hints: dict | None = None, lang: s
     return [{"role": "system", "content": system}, {"role": "user", "content": "\n".join(turn)}]
 
 
-def schema(state, findings: list[dict], frame=None) -> dict:
+def schema(state, findings: list[dict], frame=None, with_look: bool = True) -> dict:
     """The JSON schema of a planner answer for THIS workbook: sheets, regions, headers and findings are enums."""
     m = state.map
     sheets = [s.name for s in state.book.sheets]
@@ -202,6 +207,9 @@ def schema(state, findings: list[dict], frame=None) -> dict:
     patch = {"type": "object", "properties": {"title": {"type": "string", "maxLength": 80},
                                               "ops": {"type": "array", "minItems": 1, "maxItems": 20, "items": op}},
              "required": ["ops"], "additionalProperties": False}  # fmt: skip
+    texts = lambda n: {"type": "array", "maxItems": n, "items": {"type": "string", "maxLength": 120}}  # noqa: E731
+    look = {"type": "object", "properties": {"find": texts(LK.MAX_FIND), "read": texts(LK.MAX_READ)},
+            "additionalProperties": False}  # fmt: skip
     return {
         "type": "object",
         "properties": {"intent": enum(INTENTS), "query": {"anyOf": [{"type": "null"}, query]},
@@ -209,6 +217,7 @@ def schema(state, findings: list[dict], frame=None) -> dict:
                        "explain": {"anyOf": [{"type": "null"}, {"type": "object", "properties": {"range": s80},
                                                                 "required": ["range"], "additionalProperties": False}]},
                        "chart": enum(CHARTS), "calc": {"anyOf": [{"type": "null"}, calc]},
+                       **({"look": {"anyOf": [{"type": "null"}, look]}} if with_look else {}),
                        **_analysis_schema(frame)},
         "required": ["intent"], "additionalProperties": False,
     }  # fmt: skip
@@ -901,6 +910,20 @@ def _plan(intent: str, **kw) -> dict:
 # ---------------------------------------------------------------- the decision
 
 
+MAX_ROUNDS = 3  # a reading, a plan, one correction (TODO(model registry): per-model, with BUDGET_S)
+
+
+def look_turns(state, ask: dict, lang: str = "fr") -> list[dict]:
+    """The two messages a reading adds to the planner's conversation: the model's look request, then what Bird read
+    and the request for the plan. The same text at inference (``decide``) and in the training examples
+    (``birds.synth.work_v2.gen_workbook_look``)."""
+    en = lang == "en"
+    seen = LK.report(LK.run(state, ask, _default_sheet(state)), lang)
+    return [{"role": "assistant", "content": _dump({"intent": "none", "look": ask})},
+            {"role": "user", "content": ("Read by Bird:\n" if en else "Lu par Bird :\n") + seen + "\n" + (
+                "Now answer with the plan (no look)." if en else "Réponds maintenant avec le plan (sans look).")}]
+
+
 def decide(llm, tok, state, words: str, findings: list[dict], *, lang: str = "fr", mode: str = "hybrid",
            structured: str = "", budget: float = BUDGET_S, cache_salt: str | None = None, frame=None,
            history=None, selection=None, more=()) -> Planned:  # fmt: skip
@@ -936,35 +959,61 @@ def decide(llm, tok, state, words: str, findings: list[dict], *, lang: str = "fr
             hint = {"intent": "query", "query": None, "analysis": a_base["query"], "chart": a_base.get("chart") or "auto"}
     msgs = messages(map_text(state.map, findings, lang), words, hints=hint, lang=lang, columns=columns, previous=previous,
                     selection=selection_line(state, scope, more, lang) if scope is not None else "")  # fmt: skip
-    prompt = render_prompt(tok, msgs, [], False)
-    prompt = prompt if structured else prompt + PREFIX
-    extra = {"temperature": 0, **structured_extra(structured, schema(state, findings, frame))}
-    if cache_salt:
-        extra["cache_salt"] = cache_salt
     t0 = time.monotonic()
-    try:
-        out = llm.generate(prompt, MAX_TOKENS, STOP, deadline=t0 + budget, extra=extra)
-    except Exception as e:  # noqa: BLE001 - an endpoint error: the turn goes on with the rules
-        meta.update({"fallback": getattr(e, "kind", type(e).__name__), "seconds": round(time.monotonic() - t0, 3)})
-        return Planned(base_checked, "fallback", meta)
-    meta["seconds"] = round(time.monotonic() - t0, 3)
-    try:
-        obj = parse_raw(out.get("text") or "", "" if structured else PREFIX)
-    except ValueError:
-        meta.update({"fallback": "invalid_json", "invalid": True})
-        return Planned(base_checked, "fallback", meta)
-    plan, why = check(state, obj)
-    if why:
-        fixed = repair(obj)
-        plan, why2 = check(state, fixed) if fixed else (None, why)
-        if why2:
-            meta.update({"fallback": why, "invalid": True})
+    en = lang == "en"
+    # read -> plan -> check: the model may ask to read first (``look``), and a plan the harness cannot run goes back
+    # to it once with the reason (the refused formula, the unknown range). At most MAX_ROUNDS calls, each with the
+    # planner's budget (a plan that needs neither is still one call); the rules stand in when none is usable.
+    looked = refused = False
+    for round_no in range(MAX_ROUNDS):
+        prompt = render_prompt(tok, msgs, [], False)
+        prompt = prompt if structured else prompt + PREFIX
+        extra = {"temperature": 0, **structured_extra(structured, schema(state, findings, frame, with_look=not looked))}
+        if cache_salt:
+            extra["cache_salt"] = cache_salt
+        try:
+            # each round has the planner's budget: a reading or a correction is one more short call
+            out = llm.generate(prompt, MAX_TOKENS, STOP, deadline=time.monotonic() + budget, extra=extra)
+        except Exception as e:  # noqa: BLE001 - an endpoint error: the turn goes on with the rules
+            meta.update({"fallback": meta.get("refused") or getattr(e, "kind", type(e).__name__),
+                         "seconds": round(time.monotonic() - t0, 3), **({"invalid": True} if refused else {})})
             return Planned(base_checked, "fallback", meta)
-        meta["repaired"] = True
-    meta["model"] = {"intent": plan["intent"]}
-    return Planned(plan, "model", meta)
+        meta["seconds"] = round(time.monotonic() - t0, 3)
+        meta["rounds"] = round_no + 1
+        try:
+            obj = parse_raw(out.get("text") or "", "" if structured else PREFIX)
+        except ValueError:
+            meta.update({"fallback": "invalid_json", "invalid": True})
+            return Planned(base_checked, "fallback", meta)
+        ask = LK.valid(obj.get("look")) if isinstance(obj, dict) and not looked else None
+        if ask is not None:
+            looked = True
+            meta["look"] = ask
+            msgs = [*msgs, *look_turns(state, ask, lang)]
+            continue
+        plan, why = check(state, obj)
+        if why:
+            fixed = repair(obj)
+            plan, why2 = check(state, fixed) if fixed else (None, why)
+            if why2 and not refused:
+                refused = True
+                meta["refused"] = why[:200]
+                msgs = [*msgs, {"role": "assistant", "content": _dump(obj)[:1500]},
+                        {"role": "user", "content": ((f"Bird could not run this plan: {why[:300]}. Correct it and answer "
+                                                      "again with a plan the workbook accepts.") if en else
+                                                     (f"Bird n'a pas pu exécuter ce plan : {why[:300]}. Corrige-le et "
+                                                      "réponds de nouveau avec un plan que le classeur accepte."))}]
+                continue
+            if why2:
+                meta.update({"fallback": why, "invalid": True})
+                return Planned(base_checked, "fallback", meta)
+            meta["repaired"] = True
+        meta["model"] = {"intent": plan["intent"]}
+        return Planned(plan, "model", meta)
+    meta.update({"fallback": meta.get("refused") or "no plan after reading", "invalid": True})
+    return Planned(base_checked, "fallback", meta)
 
 
 __all__ = [
-    "EXAMPLES", "INTENTS", "Planned", "check", "decide", "messages", "points_at_selection", "repair", "rule_plan", "schema", "scope_more",
+    "EXAMPLES", "INTENTS", "MAX_ROUNDS", "Planned", "check", "decide", "look_turns", "messages", "points_at_selection", "repair", "rule_plan", "schema", "scope_more",
            "scope_of", "selection_line"]

@@ -329,3 +329,88 @@ def test_rules_write_what_excel_users_ask_for():
     assert P._arith_words("Qté fois Prix") == "Qté*Prix" and P._arith_words("Montant times 0,9") == "Montant*0.9"
     for q in ("mets en rouge les quantités supérieures à 10", "écris en J1 la formule qui additionne les quantités"):
         assert not P.check(st, P.rule_plan(st, q, f))[1]
+
+
+# ---------------------------------------------------------------- 10/12/2026: read -> plan -> check (look.py)
+# The idea of Spreadsheet-RL's spreadsheet-native tools (arXiv:2605.22642), on our engine: the model may search a
+# text and read ranges before it plans, and a plan the harness cannot run goes back to it once with the reason.
+
+
+def test_find_survives_case_accents_and_near_spellings_and_read_gives_formulas():
+    from birds.harness.workbook import look as LK
+
+    st = state()
+    assert LK.find(st, "REGION")[0] == {"ref": "Ventes!B3", "text": "Région", "match": "exact"}
+    assert LK.find(st, "rapport ventes")[0]["match"] == "contains"  # « Rapport ventes 2025 » in A1
+    assert LK.find(st, "Prodiut")[0] == {"ref": "Ventes!C3", "text": "Produit", "match": "close"}  # a typo
+    assert LK.find(st, "zzz introuvable") == []
+    rd = LK.read(st, "Ventes!D3:F5")
+    by = {c["ref"]: c for c in rd["cells"]}
+    assert by["D3"]["text"] == "Qté" and by["F4"]["formula"].startswith("=") and rd["formulas"] >= 2
+    small = LK.read(st, "Ventes!A3:H16", limit=10)
+    assert len(small["cells"]) == 10 and small["omitted_from"] and small["filled"] > 10  # says where it stopped
+    text = LK.report(LK.run(st, {"find": ["Total", "zzz"], "read": ["Ventes!D3:F4", "Nope!A1"]}), "fr")
+    assert "Trouvé « Total » : Ventes!A16" in text and "Rien trouvé pour « zzz »" in text
+    assert "[=" in text and "refusée" in text and len(text) <= LK.MAX_REPORT
+    assert LK.valid({"find": [], "read": []}) is None and LK.valid({"find": ["x"] * 9})["find"] == ["x"] * LK.MAX_FIND
+
+
+def test_the_model_reads_first_then_plans_with_what_bird_read():
+    st = state()
+    f = A.run(st.book, st.map)
+    llm = Scripted({"intent": "none", "look": {"find": ["Total"], "read": ["Ventes!E14:F16"]}},
+                   {"intent": "edit", "patch": {"title": "Gras", "ops": [{"op": "style", "range": "Ventes!A16:H16", "bold": True}]}})  # fmt: skip
+    got = P.decide(llm, TOK, st, "mets la ligne du total en gras", f)
+    assert got.source == "model" and got.meta["rounds"] == 2 and got.meta["look"]["find"] == ["Total"]
+    assert got.plan["patch"]["ops"] == [{"op": "style", "range": "Ventes!A16:H16", "bold": True}]
+    second = llm.calls[1]["prompt"]
+    assert "Lu par Bird :" in second and "Trouvé « Total » : Ventes!A16" in second and "Ventes!E14:F16" in second
+    # one reading per turn: a second look is not read again, the answer is taken as the plan it is
+    llm = Scripted({"intent": "none", "look": {"find": ["Total"]}}, {"intent": "none", "look": {"find": ["Prix"]}})
+    got = P.decide(llm, TOK, st, "bonjour", f)
+    assert got.source == "model" and got.plan["intent"] == "none" and len(llm.calls) == 2
+
+
+def test_a_plan_the_workbook_refuses_goes_back_once_with_the_reason():
+    st = state()
+    f = A.run(st.book, st.map)
+    bad = {"intent": "edit", "patch": {"ops": [{"op": "set_formula", "range": "Nope!J1", "formula": "=SUM(D4:D15)"}]}}
+    good = {"intent": "edit", "patch": {"ops": [{"op": "set_formula", "range": "Ventes!J1", "formula": "=SUM(D4:D15)"}]}}
+    llm = Scripted(bad, good)
+    got = P.decide(llm, TOK, st, "écris en J1 la somme des quantités", f)
+    assert got.source == "model" and got.meta["refused"].startswith("invalid patch") and got.meta["rounds"] == 2
+    assert "Bird n'a pas pu exécuter ce plan : invalid patch" in llm.calls[1]["prompt"]
+    assert got.plan["patch"]["ops"][0]["range"] == "Ventes!J1"
+    # refused twice: the rules stand in, nothing is half-applied
+    got = P.decide(Scripted(bad, bad), TOK, st, "mets en gras", f, selection={"sheet": "Ventes", "range": "A3:H3"})
+    assert got.source == "fallback" and got.plan["patch"]["ops"][0]["op"] == "style"
+
+
+# The plans the model in training writes today (claude/hopeful-cray-drzc5i, 10/12/2026) stay valid: new keys only.
+TODAY = [
+    {"intent": "edit", "query": None, "patch": {"title": "Correction", "ops": [{"op": "fix", "finding": "F1"}]},
+     "explain": None, "chart": "auto"},
+    {"intent": "edit", "patch": {"ops": [{"op": "freeze", "cell": "A4"}]}},
+    {"intent": "edit", "patch": {"ops": [{"op": "number_format", "range": "Ventes!E4:E15", "format": "currency_eur"}]}},
+    {"intent": "edit", "patch": {"ops": [{"op": "dedupe", "region": "Ventes!A3:H16"}]}},
+    {"intent": "explain", "query": None, "patch": None, "explain": {"range": "Ventes!F4"}, "chart": "none"},
+    {"intent": "audit", "query": None, "patch": None, "explain": None, "chart": "none"},
+    {"intent": "none", "query": None, "patch": None, "explain": None, "chart": "none"},
+    {"intent": "query", "query": {"source": {"region": "Ventes!A3:H16"}, "steps": [{"op": "group", "by": ["Région"],
+                                                                          "aggs": [{"col": "Qté", "fn": "sum"}]}]},
+     "patch": None, "explain": None, "chart": "bar"},
+]  # fmt: skip
+
+
+@pytest.mark.parametrize("plan", TODAY, ids=[f"{i}-{p['intent']}" for i, p in enumerate(TODAY)])
+def test_a_plan_in_todays_format_still_validates(plan):
+    st = state()
+    f = A.run(st.book, st.map)
+    got, why = P.check(st, plan)
+    assert not why and got["intent"] == plan["intent"], why
+    for with_look in (True, False):
+        jsonschema.validate(plan, P.schema(st, f, with_look=with_look))
+    # and through the whole turn: one call, the plan applied as written (no reading asked, no correction)
+    llm = Scripted(plan)
+    res = P.decide(llm, TOK, st, "demande", f)
+    assert res.source == "model" and res.meta["rounds"] == 1 and len(llm.calls) == 1

@@ -140,9 +140,12 @@ Format : nom — pourquoi — source — effort.
 28. Dictionnaire et synonymes (Wiktionnaire) — plus mineur, le modèle couvre l'essentiel — fr.wiktionary.org REST (CC BY-SA, quotas) — S.
 29. Scores et calendriers sportifs — peu de valeur pour le bureau — OpenLigaDB ou TheSportsDB (licences restrictives) — M.
 30. **Classeur (tableur)** — fait le 03/12/2026 (`birds/harness/workbook`, `docs/SPREADSHEET.md`) : le fichier Excel
-    de la personne interrogé, audité, corrigé et amélioré par patchs validés, rendu en .xlsx versionné. Reste : la
-    mesure en ligne du planificateur (`scripts/workbook_eval.py --cases live8`), l'écriture OOXML chirurgicale pour
-    garder formes et segments, 20 Mo avec Bird local, filtres en vue seule dans la grille — M.
+    de la personne interrogé, audité, corrigé et amélioré par patchs validés, rendu en .xlsx versionné. 10/12/2026 :
+    opérations typées, calcul sur la plage, sélection transmise du chat et du panneau, lecture avant d'agir
+    (`workbook/look.py`), collage / recopie / largeur / lignes et colonnes / Ctrl+Y dans la grille. Reste : la
+    mesure en ligne du planificateur (`scripts/workbook_eval.py --cases live8`, cas `m_look_*`) et du banc externe
+    (`scripts/spreadsheet_rl_eval.py`), l'écriture OOXML chirurgicale pour garder formes et segments, 20 Mo avec
+    Bird local, filtres en vue seule dans la grille, recopie en série — M.
 31. **Mes comptes en 2 minutes (FEC)** — fait le 04/12/2026 (`birds/harness/analysis/ledger_*.py`, `docs/LEDGER.md`) :
     le FEC de la personne lu en flux (tabulation ou barre verticale, UTF-8 ou Windows-1252, jusqu'à 200 000 lignes),
     SIG par une table PCG → SIG versionnée, trésorerie du 512 mois par mois, DSO / DPO, top 10 clients et
