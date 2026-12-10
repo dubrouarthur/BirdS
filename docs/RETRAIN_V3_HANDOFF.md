@@ -11,8 +11,18 @@ Note de travail pour reprendre le lancement sans le fil de la conversation. Aucu
 - Personnalisation voulue dans le jeu. Volume de données non bridé.
 - Plus de petits essais : le vrai job règle sa mémoire seul dans ses premières minutes.
 - Publication sur Hugging Face et passage en production : **accord explicite du propriétaire requis**.
-- À trancher par le propriétaire : les exemples disent « Bird S 4B, 4 milliards de paramètres » alors que la base est
-  un 35B.
+- Identité : pour cette version le modèle donne son vrai nombre, **35 milliards de paramètres** ; nom « Bird 35B »
+  dans les exemples (choix de travail, modifiable). Réécriture faite dans `mix_b` seulement ; les exemples qui
+  affirment que le modèle est petit ou tourne sur le PC sont écartés de cet assemblage.
+- Lancer avec `mix_b` (personnalisation complète + identité réécrite), pas avec `mix/`.
+
+## État à la passation
+
+- Agent de préparation (`a56940356c96caf90`) : construit `mix_b`, doit envoyer la commande exacte et les comptes ;
+  le reprendre par message s'il a été arrêté par un redémarrage du conteneur.
+- Ensuite : fusionner sa branche, relire, lancer la commande sans `--dry-run`, lire `FIT` et les premiers pas.
+- **Le point d'accès de production Hugging Face est en pause** (« The endpoint is paused ») : le propriétaire doit
+  le relancer ; ne pas le modifier depuis une session.
 
 ## Où sont les choses
 
