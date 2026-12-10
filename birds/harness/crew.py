@@ -39,6 +39,7 @@ from birds.harness.crew_tools import (
     SHAPE,
 )
 from birds.harness.llm import STOP, Cancelled, EndpointError, accepts
+from birds.harness.models import label_of
 from birds.parse import parse_output
 from birds.render import prompt as render_prompt
 from birds.sources.identity import DEFAULT_SYSTEM
@@ -2070,7 +2071,7 @@ class Crew:
 
             # the team's answer goes out through the brand guard too (the page's final answer is checked by
             # backends.py): a leak written by a team member never flashes on screen while it streams
-            text = brandguard.check(text, self.lang)[0]
+            text = brandguard.check(text, self.lang, "", label_of(getattr(self, "llm", None)))[0]
             for piece in re.findall(r"\S+\s*|\s+", text):
                 self.hooks.on_token(piece)
 

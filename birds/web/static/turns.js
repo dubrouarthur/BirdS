@@ -43,6 +43,7 @@ import { versionInfo } from "./conversation-data.js";
 import { redoChoices, redoNote } from "./answer-menu-data.js"; // « Refaire autrement »: the intents, the version's measure
 import { branchBanner, branchNotes, quotedBlocks } from "./answer-menu.js"; // quotes, branches (docs/UX.md)
 import { noteHabit, personalBadge, prefChip, speakButton } from "./personal.js"; // read aloud, « Pourquoi ? », proposals
+import { DEFAULT_MODEL, answeredBy } from "./model-picker-data.js"; // which model answered (docs/MODELS.md)
 import { birdIcon, flightTag, flyingBird, flyingText, renderFlight } from "./reflexion.js"; // Mode Réflexion
 import { activityEl, slowText, summaryText, timeText } from "./activity.js"; // the one activity line while Bird works
 import { groupSteps, isFailure } from "./activity-data.js";
@@ -1180,7 +1181,7 @@ export function meterRows(usage) {
           "unavailable",
           energy ? "why.co2.nogrid" : "why.co2.noenergy",
         ],
-    ["row.model", `${modelLabel()} · ${String(usage.model || "?")}`, "configured", "why.model"],
+    ["row.model", `${answeredBy(usage, modelLabel())} · ${String(usage.model || "?")}`, "configured", "why.model"],
     [
       "row.thinking",
       usage.thinking ? t("yes") : t("no"),
@@ -1271,6 +1272,8 @@ function renderReceipt(turn, isLast = true) {
   const energy = hasEnergy(u) ? `${fmtEnergy(u.energy_wh, u.energy_kind)} · ` : "";
   const id = `rc-${turn.id}`;
   const level = flightTag(turn); // a quick answer: its level here (« Rapide · »), not a header above the answer
+  // which model answered, when it is not the default one (the selector's choice, or a switch mid-turn)
+  const by = u.model_id && u.model_id !== DEFAULT_MODEL ? `${answeredBy(u)} · ` : "";
   const chip = h(
     "button",
     {
@@ -1286,7 +1289,7 @@ function renderReceipt(turn, isLast = true) {
       },
     },
     icon("leaf"),
-    h("span", { class: "receipt-chip-text num" }, `${level ? `${level.text} · ` : ""}${energy}${u.tokens_kind === "estimated" ? "≈ " : ""}${fmtInt(u.prompt_tokens + u.completion_tokens)} ${t("meter.tokens")} · ${fmtSeconds(u.seconds)}`),
+    h("span", { class: "receipt-chip-text num" }, `${by}${level ? `${level.text} · ` : ""}${energy}${u.tokens_kind === "estimated" ? "≈ " : ""}${fmtInt(u.prompt_tokens + u.completion_tokens)} ${t("meter.tokens")} · ${fmtSeconds(u.seconds)}`),
     u.tokens_kind === "scripted" && h("span", { class: "tag tag-scripted", text: t("kind.scripted") }),
     icon("chevron", "chev"),
   );
@@ -1309,7 +1312,7 @@ function fullReceipt(turn) {
         : t("meter.tools.many", { n: u.tool_calls }),
     u.bytes_fetched > 0 && t("meter.fetched", { v: fmtBytes(u.bytes_fetched) }),
     t(u.thinking ? "meter.thinking.on" : "meter.thinking.off"),
-    u.tokens_kind === "scripted" ? `${modelLabel()} (${t("demo.badge")})` : modelLabel(),
+    u.tokens_kind === "scripted" ? `${modelLabel()} (${t("demo.badge")})` : answeredBy(u, modelLabel()),
   ].filter(Boolean);
   return h(
     "section",

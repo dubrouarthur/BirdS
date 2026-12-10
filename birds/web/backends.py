@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any, Protocol
 from urllib.parse import urlsplit
 
-from birds.harness import brandguard, guard
+from birds.harness import brandguard, guard, models
 from birds.harness.llm import Cancelled, accepts  # Cancelled: the client went away or pressed stop
 from birds.web.tidy import code_checks, tidy
 
@@ -3660,6 +3660,19 @@ class HarnessBackend:
         self.images = hasattr(llm, "chat")
         self.canvas = True  # the canvas (birds.canvas): decks, documents and pages built beside the chat
 
+    model_key: str | None = None  # birds/harness/models.py: the registry's id of this backend's model
+
+    def model_fields(self) -> dict:
+        """Which model answered this turn (the usage event's ``model_id`` and ``model_label``), from the client that
+        made the calls: after a switch to the fallback model mid-turn, the fallback's (models.TurnClient)."""
+        key = getattr(self.llm, "answered_by", None) or self.model_key
+        if not models.known(key):
+            return {}
+        out = {"model_id": key, "model_label": models.spec(key).label}
+        if getattr(self.llm, "switched", None):
+            out["model_switched"] = True
+        return out
+
     def _config(self, workspace: Path, request: ChatRequest, ctx: RunContext):
         from birds.harness import Config
 
@@ -4292,7 +4305,7 @@ class HarnessBackend:
                 answer_text = run.answer = canvas_turn.without_claim(answer_text, out, name)
             tidied = tidy(str(run.answer), run.stop_reason)
             content = hide_out_paths(strip_tool_echo(strip_memo(tidied.text), run.lang or out, request_words))
-            content, brand_hits = brandguard.check(content, run.lang or out, request_words)  # crew, canvas too
+            content, brand_hits = brandguard.check(content, run.lang or out, request_words, models.label_of(self.llm))
             # the citations the harness stands behind (birds/web/citations.py): a reference list the model wrote
             # itself goes (the sources panel is the list); each mark is checked against its page (a search result's
             # position becomes the number of the page read from it, or its snippet becomes a source); an unmarked
@@ -4412,6 +4425,7 @@ class HarnessBackend:
             def receipt(tin: int, tout: int, cached: int, busy: float, energy, energy_source, energy_basis, **more):
                 return (
                     crew_web.usage_extra(report)
+                    | self.model_fields()
                     | usage_event(
                         model=self.model,
                         thinking=request.thinking if rlv is None else rlv != "colibri",

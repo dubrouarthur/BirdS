@@ -138,6 +138,7 @@ let PL = null; // plan.js: the task plan checklist (w1-harness)
 let RS = null; // research.js
 let FU = null; // followups.js: Bird's next steps (the suggestions event)
 let engineAsk = null;
+let MP = null; // model-picker.js: the hosted models' selector (docs/MODELS.md), loaded after the first screen
 let engineToldFail = false;
 const engineSetup = []; // hooks and wiring given to the modules once they are here (init)
 
@@ -1435,6 +1436,7 @@ function updateTop() {
   $("deliverables-n").textContent = deliv.length ? String(deliv.length) : "";
   if (V) syncFootprintChip(V.totals(V.convUsages(state.conv))); // no answer measured before views.js is here
   pz.syncTemp(); // « Conversation temporaire »: its switch on an empty chat, its banner
+  MP?.updateModelPicker(); // the hosted models offered here, the one chosen (model-picker.js)
   V?.share.syncButton(); // « Partager » (share.js, with the conversation's modules)
   syncTitle();
 }
@@ -3231,6 +3233,17 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
     }
     case "usage":
       turn.usage = event;
+      if (typeof event.model_id === "string") turn.model = event.model_id; // the model that answered
+      break;
+    case "notice": // another model answers this message (birds/web/models_web.py): said once, kept on the turn
+      if (event.message && typeof event.message === "object") {
+        const said = String(event.message[state.prefs.lang === "en" ? "en" : "fr"] || "").slice(0, 200);
+        if (said) {
+          turn.notice = said;
+          if (state.conv === conv) toast(said, "info");
+          announce(said);
+        }
+      }
       break;
     case "personal": // what shaped this answer (« Personnalisé · Pourquoi ? »): fields and counts, never a text
       turn.personal = { applied: event.applied && typeof event.applied === "object" ? event.applied : null, tokens: Number(event.tokens) || 0 };
@@ -3470,6 +3483,8 @@ async function runTurn(turn, extra = {}) {
           stale: (tn, f) => !!lazy.mods.canvas?.fileStale?.(conv, tn, f.name, sentAid),
           sent: (tn) => sentImages.get(tn) || [], // the person's own pictures of earlier messages (memory only)
         });
+    // the selector loads after the first screen; its pure part is fetched here if it is not there yet
+    const sentModel = (await import("./model-picker-data.js")).modelForRequest(state.prefs.hostedModel, state.health, activeMode());
     const body = {
       messages: apiMessages(!!resend),
       ...convLangToSend(conv),
@@ -3479,6 +3494,8 @@ async function runTurn(turn, extra = {}) {
       tz: browserTz(),
       thinking: !!turn.thinking,
       reflexion: normalizeChoice(turn.reflexion || state.reflexion),
+      // the hosted model chosen in the selector; only where there is a choice (the server checks it again)
+      ...(sentModel ? { model: sentModel } : {}),
       agent: turn.agent || state.agent, // "off" for the resend of « Revenir au mode simple »
       // a decided team starts at once: no plan card to approve (asked for nothing but the task); "run" lets the
       // server split a long task into slices the app continues on its own
@@ -4722,6 +4739,15 @@ function bind() {
   bindPageDrop();
   bindLightbox();
   $("btn-stop").addEventListener("click", stop);
+  // the hosted models' selector: hidden until /api/health lists a choice, so it never holds up the first screen
+  import("./model-picker.js")
+    .then((m) => {
+      MP = m;
+      m.mountModelPicker($("md-slot"));
+      m.updateModelPicker();
+      updateTop();
+    })
+    .catch(() => {});
   mountPicker($("rf-slot"), (choice) => {
     pz.noteHabit(`reflexion.${choice}`); // a level chosen by hand, counted (« Vos habitudes »)
     state.reflexion = choice;

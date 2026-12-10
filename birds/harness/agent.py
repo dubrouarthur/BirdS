@@ -41,6 +41,7 @@ from birds.harness import reflexion as reflex
 from birds.harness.config import Config, Context, python_on
 from birds.harness.lang import guess as lang_guess
 from birds.harness.llm import STOP, EndpointError, accepts
+from birds.harness.models import label_of, sampling_of
 from birds.harness.tools import TOOLS, make_search
 from birds.harness.tools import places as places_tool
 from birds.parse import dangling_call, parse_output
@@ -1230,7 +1231,7 @@ class AnswerStream:
 
     THINK_STEP = 48  # reasoning characters between two releases to the page (a few words: live, never a flood)
 
-    def __init__(self, emit: Callable[[str], None], thinking: bool, brand: tuple[str, str] | None = None,
+    def __init__(self, emit: Callable[[str], None], thinking: bool, brand: tuple[str, ...] | None = None,
                  think: Callable[[str], None] | None = None):  # fmt: skip
         # ``brand`` (lang, request): the text goes out through the brand guard, one checked sentence at a time
         # (brandguard.SentenceGate), so a leak never flashes on screen before the final answer replaces it
@@ -2178,6 +2179,9 @@ class Agent:
         if stream is not None and cont:
             stream.state = "text"  # the middle of an answer: its leading space is text, never trimmed
         self._live = stream  # what was shown so far survives an endpoint timeout mid-stream (Run.partial)
+        # the model's own sampling for this mode (birds/harness/models.py; {} for Bird S 4B: its client's, unchanged)
+        extra = {**sampling_of(self.llm, thinking and not lead),
+                 **({"cache_salt": self.cfg.cache_salt} if self.cfg.cache_salt else {})}  # fmt: skip
         out = self.llm.generate(
             prompt,
             max_tokens,
@@ -2185,7 +2189,7 @@ class Agent:
             on_token=stream.feed if stream else None,
             on_status=hooks.on_status,
             deadline=deadline,
-            **({"extra": {"cache_salt": self.cfg.cache_salt}} if self.cfg.cache_salt else {}),
+            **({"extra": extra} if extra else {}),
             **({"cancel": hooks.cancel} if hooks.cancel is not None and accepts(self.llm.generate, "cancel") else {}),
             **limit,
         )
@@ -2275,7 +2279,7 @@ class Agent:
             memory = {str(k): str(v) for k, v in (st.get("memory") or {}).items()}
             turn_at = max((i for i, m in enumerate(messages) if m.get("role") == "user"), default=0)
             self._base = self._base_text(messages, turn_at)
-            self._brand = (run.lang, ctx.request)  # the brand guard of what this run streams (brandguard.py)
+            self._brand = (run.lang, ctx.request, label_of(self.llm))  # the brand guard of what this run streams
         else:
             run = Run(lang=lang or detect_lang(user))
             ctx = Context(
@@ -2294,7 +2298,7 @@ class Agent:
             ctx.active_draft = getattr(self, "_active_draft", None)
             ctx.user_name = str(getattr(self, "_user_name", "") or "")
             self._job_names = self._job_files(ctx)  # file_job is offered only with a file at hand (_allowed)
-            self._brand = (run.lang, ctx.request)  # the brand guard of what this run streams (brandguard.py)
+            self._brand = (run.lang, ctx.request, label_of(self.llm))  # the brand guard of what this run streams
             # the structured chart the app sends back with a message (followup.previous_chart) is data for the
             # harness, never shown to the model as is
             messages = [{k: v for k, v in m.items() if k != "chart"} if "chart" in m else m for m in history or []]
@@ -2658,7 +2662,7 @@ class Agent:
                 # « mets ça en graphique », « refais-le en courbe »: the figures are in the previous answer (its
                 # table, or the memo of the chart it showed); the harness draws them, with the type now asked
                 mine = figures_in(_previous_answer(history))
-            if mine and not prefill:
+            if mine and not prefill and getattr(cfg, "prefill_chart", True):
                 # « graphique des ventes : janvier 120, février 135, mars 160 »: the figures are the user's own, so
                 # the harness draws the chart itself instead of hoping the small model calls make_chart
                 args = chart_call(req, mine, run.lang)
@@ -2767,6 +2771,12 @@ class Agent:
         if lvl is not None:
             thinking = lvl.thinking
             self._think_chars, self._extra_tokens = (lvl.think_chars or None), lvl.think_tokens
+            scale = float(getattr(cfg, "think_scale", 1.0) or 1.0)
+            if scale != 1.0 and lvl.thinking:  # the model's profile (birds/harness/models.py): more room to reason
+                self._think_chars = int(lvl.think_chars * scale)
+                self._extra_tokens = int(lvl.think_tokens * scale)
+            if hasattr(self.tok, "with_level"):  # the model's effort for this level (models.ModelTemplate)
+                self.tok = self.tok.with_level(lvl.key)
             if not rinfo:
                 if hooks.on_reflexion:
                     hooks.on_reflexion({"level": lvl.key, "auto": choice.source in ("model", "hint", "local", "canvas")})
@@ -2807,8 +2817,9 @@ class Agent:
                     with gpu:
                         offered = [t for t in self.tools if t["function"]["name"] not in withdrawn]
                         # Faucon and above: the reasoning opens on a method the model continues (reflexion.SCAFFOLD)
+                        # (Config.scaffold, per model: off, the model reasons in its own way)
                         opener = reflex.scaffold(lvl, run.lang, "redo" if redo else "after" if run.steps else "first") \
-                            if step_thinking else ""  # fmt: skip
+                            if step_thinking and getattr(cfg, "scaffold", True) else ""  # fmt: skip
                         redo = False
                         out, stream = self._generate(
                             render_prompt(self.tok, messages, offered, step_thinking) + opener, step_thinking, deadline
@@ -3861,7 +3872,7 @@ class Agent:
             content, _tokens = strip_placeholders(content)
             # last: the brand guard (brandguard.py): no base model, hardware or self-deprecation said as Bird's own,
             # no mail signed « Bird »; a third-party topic (« compare Qwen et Llama ») stays word for word
-            content, run.brand = brandguard.check(content, run.lang, ctx.request)
+            content, run.brand = brandguard.check(content, run.lang, ctx.request, label_of(self.llm))
             if "http" in content:
                 # no link of the answer carries the person's IBAN, card or e-mail address in its address
                 from birds.harness.tools.web import strip_private_links
@@ -3880,7 +3891,7 @@ class Agent:
                 run.answer = (run.answer.rstrip() + "\n\n" + grounding.notice(sheet, run.lang)).strip()
         elif run.stop_reason == "timeout" and run.partial:
             # cut while it streamed: what was shown, kept (the page offers « Continuer »), through the brand guard
-            run.answer, run.brand = brandguard.check(content, run.lang, ctx.request)
+            run.answer, run.brand = brandguard.check(content, run.lang, ctx.request, label_of(self.llm))
         else:
             # no usable text: a calm line naming what was done; the page adds the next steps (giveup.chips)
             run.answer = (content if run.stop_reason != "timeout" else "") or giveup.answer(

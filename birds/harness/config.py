@@ -45,6 +45,17 @@ class Config:
     reflexion_levels: tuple[str, ...] | None = None
     # a canvas edit that needs several steps: « Auto » reasons at least at this level (canvas_web.reasoning_floor)
     reflexion_floor: str | None = None
+    # Per-model autonomy (birds/harness/models.py, docs/MODELS.md): the defaults are Bird S 4B's, the values the
+    # harness always used; Bird 35B's profile loosens them, one switch per behaviour
+    router: str | None = None  # None: BIRD_ROUTER, else « auto »; « model »: the model's decision wins (router.py)
+    router_budget_s: float | None = None  # None: router.BUDGET_S
+    parser_nets: bool = True  # the router's parser nets (file job, list of places, substituted arguments)
+    prefill_chart: bool = True  # the harness draws the chart from the figures the user typed (agent.run)
+    scaffold: bool = True  # Faucon and above open the reasoning on a fixed method (reflexion.SCAFFOLD)
+    think_scale: float = 1.0  # Mode Réflexion's reasoning budget x this
+    runner_out_chars: int = 4000  # the runner's stdout passed back to the model (its end)
+    runner_err_chars: int = 1500  # its stderr after a failure
+    runner_files: int = 8  # files sent to one run, and files of one run brought back
     max_side_effects: int = 5  # draft_email / make_* / run_python calls per run
     # commands of the console (run_command) that do not count against max_side_effects: working there is a chain of
     # small steps (look, act, check); past this number each command counts like any other action

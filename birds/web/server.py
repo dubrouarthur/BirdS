@@ -334,6 +334,9 @@ class ChatBody(BaseModel):
     agent_slice: str | None = Field(default=None, max_length=600_000)  # the next slice of a long task (signed state)
     agent_notes: list[AgentNoteIn] = Field(default_factory=list, max_length=12)  # notes not delivered live
     lang: Literal["fr", "en"] = "fr"
+    # the hosted model chosen in the selector (birds/harness/models.py ids); checked against the registry, anything
+    # unknown or unavailable answered by the default model with a notice (birds/web/models_web.py)
+    model: str | None = Field(default=None, max_length=40, pattern=r"^[a-z0-9-]{1,40}$")
     attachments: list[Attachment] = Field(default_factory=list)
     images: list[ImageIn] = Field(default_factory=list, max_length=3)  # for the last user message only
     approved: list[str] = Field(default_factory=list, max_length=1)  # confirm token the user approved
@@ -608,6 +611,7 @@ def build_server_backend(s: Settings) -> Backend | None:
             cache_isolation=s.cache_isolation,
         )
         local.canvas = s.canvas
+        local.model_key = "bird-s-4b"  # birds/harness/models.py: the default model
         return local
     if not s.base_url:
         return None
@@ -635,6 +639,7 @@ def build_server_backend(s: Settings) -> Backend | None:
         cache_isolation=s.cache_isolation,
     )
     backend.canvas = s.canvas
+    backend.model_key = "bird-s-4b"  # birds/harness/models.py: the default model
     return backend
 
 
@@ -912,6 +917,15 @@ def create_app(
     outbound.register(getattr(s, "supabase_url", None), "supabase")
     demo = demo or DemoBackend(delay=s.demo_delay, energy=s.energy_config if s.demo_energy else None)
     server = server_backend if server_backend is not None else build_server_backend(s)
+    # the models of the selector (birds/harness/models.py, birds/web/models_web.py): the default one is ``server``;
+    # the others only where their endpoint is configured (BIRD_MODEL_35B_BASE_URL…), never for a test's own backend
+    from . import models_web
+
+    for epnt in (getattr(s, "model_endpoints", None) or {}).values():
+        outbound.register(epnt.base_url, "model")
+    selector = models_web.Hosted(
+        server, models_web.build_extra(s, harness_config, fetch_client) if server_backend is None and server else {},
+        preferred=getattr(s, "model_eval", "") or None)
     limiter = RateLimiter(s.rate_limit)
     chat_streams = StreamSlots(s.chat_streams_per_client, s.max_seconds + s.chat_overrun_seconds + 60)
     img_limiter = RateLimiter(s.img_rate_limit)
@@ -926,6 +940,7 @@ def create_app(
     # whatever the installed Starlette excludes on its own)
     app.add_middleware(_PageGZip)
     app.state.settings, app.state.demo, app.state.server_backend = s, demo, server
+    app.state.hosted = selector
     # upstream client for /api/img: a fresh one per image (no cookie jar survives); tests swap in a mock transport
     app.state.image_client = lambda: image_client(s)
     app_csp = csp_for(s.local_bird_port)
@@ -1149,12 +1164,16 @@ def create_app(
             raise ApiError(400, e.code, ep.explain(e.code, lang)) from None
         return CompletionsClient(base, model, token, timeout=timeout, egress=policy), model, base
 
+    def binding_of(backend) -> str:
+        """Ties a confirm token to the backend that issued it (the default model's: as it always was)."""
+        return "server:" + tokens.digest([backend.kind, backend.model])[:16]
+
     def backend_for(mode: str, request: Request) -> tuple[Backend, str]:
         """(backend, binding): the binding ties a confirm token to the backend that issued it."""
         if mode == "demo":
             return demo, "demo"
         if mode == "server":
-            return server, "server:" + tokens.digest([server.kind, server.model])[:16]
+            return server, binding_of(server)
         llm, model, base = user_client(request, s.max_seconds)
         cfg = harness_config(s)
         cfg.update(wh_per_1k_tokens=None, calibration_source=None, measure_gpu=False)  # not the operator's hardware
@@ -1240,6 +1259,10 @@ def create_app(
         cap.refresh()  # a restarted model server is read again at the next turn too (background, at most every 30 s)
         return cap.fit()
 
+    def hosted_models() -> list[dict]:
+        selector.local = getattr(app.state, "bird_local", None) is not None
+        return selector.public()
+
     def public_health(request: Request) -> dict:
         shown = server if server is not None else demo
         local = getattr(app.state, "bird_local", None)  # this process IS a Bird local (scripts/bird_local.py)
@@ -1257,9 +1280,11 @@ def create_app(
             # the deployed front-end version (birds/web/assets.py): an open page older than it reloads (update.js)
             "version": assets.version(),
             "model_label": s.model_label,
-            "model_state": (hosted := model_state()),
+            "model_state": (hosted_state := model_state()),
             # when the current start of the hosted model was first seen (Unix s): the waiting sheet's bar counts from it
-            "waking_since": ep.waking_since() if hosted == "waking" else None,
+            "waking_since": ep.waking_since() if hosted_state == "waking" else None,
+            # the selector's models (birds/harness/models.py): id, label, FR/EN line, available or why not
+            "models": hosted_models(),
             "tools": list(shown.tools),
             "tools_info": tools_info(s, shown),
             "energy": {
@@ -1897,6 +1922,18 @@ def create_app(
         # off the event loop: a visitor's endpoint is resolved (DNS, guard.check_url) before it is bound, and one
         # slow resolution must never freeze /api/health or another visitor's turn (audit 4)
         backend, binding = await asyncio.to_thread(backend_for, mode, request)
+        # the hosted model of this turn (birds/web/models_web.py): the selector's choice, checked; a confirmation or
+        # a long task goes on with the model that started it (its token's binding)
+        model_key, model_notice = models_web.DEFAULT, None
+        if mode == "server":
+            selector.local = getattr(app.state, "bird_local", None) is not None
+            model_key, model_notice = selector.choose(body.model)
+            states = [t for t in ((body.approved or body.denied or [None])[0], body.agent_slice,
+                                  body.agent_plan.token if body.agent_plan is not None else None) if t]  # fmt: skip
+            if states:
+                model_key = selector.bound(states[0], s.signing_secret, model_key, lambda b: binding_of(b))
+            if model_key != models_web.DEFAULT:
+                binding = binding_of(selector.backend(model_key))
         conv = tokens.digest(
             {
                 "m": [{k: m.get(k) for k in ("role", "content", "memo", "interrupted")} for m in messages],
@@ -2115,6 +2152,11 @@ def create_app(
         def emit(event: Event) -> None:
             if not cancel.is_set():
                 hand(event)
+
+        if mode == "server" and model_key != models_web.DEFAULT:
+            backend = selector.for_turn(model_key, emit)
+        if model_notice:
+            emit(models_web.notice(model_notice, body.model))
 
         def sign(payload: dict) -> str:
             return tokens.sign({**payload, "conv": conv, "bind": binding}, s.signing_secret, s.confirm_ttl)

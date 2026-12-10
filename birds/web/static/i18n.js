@@ -680,6 +680,9 @@ export const STRINGS = {
     "fp.compare.note":
       "Moyenne sur {a} et {b} réponses : un ordre de grandeur, pas une mesure contrôlée.",
     "fp.how": "Comment lire ces chiffres",
+    "fp.models": "Par modèle",
+    "fp.models.figure": "≈ {out} Wh pour 1 000 jetons écrits, {in} Wh pour 1 000 jetons lus (carte graphique et service compris)",
+    "fp.models.pending": "Estimation à venir : aucun chiffre sourcé pour l'instant, donc aucun chiffre affiché.",
     "fp.how.counted":
       "Compté : relevé tel quel par le serveur (jetons, appels d'outils, octets).",
     "fp.how.measured":
@@ -2247,6 +2250,9 @@ export const STRINGS = {
     "fp.compare.note":
       "Average over {a} and {b} answers: an order of magnitude, not a controlled measurement.",
     "fp.how": "How to read these numbers",
+    "fp.models": "By model",
+    "fp.models.figure": "≈ {out} Wh per 1,000 tokens written, {in} Wh per 1,000 tokens read (graphics card and service included)",
+    "fp.models.pending": "Estimate to come: no sourced figure yet, so no figure is shown.",
     "fp.how.counted":
       "Counted: reported as is by the server (tokens, tool calls, bytes).",
     "fp.how.measured":

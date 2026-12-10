@@ -696,6 +696,45 @@ function localNote(body) {
   if (note) (body.querySelector(".segs") || body.firstChild)?.after(note);
 }
 
+/** « Par modèle »: the energy figures of each hosted model, from the registry (birds/harness/models.py via
+ *  /api/health), with their sources; a model with no sourced figure yet says so, never a made-up number. */
+function modelsPanel() {
+  const list = Array.isArray(state.health?.models) ? state.health.models : [];
+  if (list.length < 2) return null;
+  const row = (m) => {
+    const e = m.energy || {};
+    const known = e.status === "estimated" && Number(e.wh_per_1k_out) > 0;
+    return h(
+      "li",
+      { "data-model": String(m.id || "") },
+      h("b", { text: String(m.label || "") }),
+      h("span", {
+        class: "fp-model-figure",
+        text: known
+          ? t("fp.models.figure", { out: fmtSig(e.wh_per_1k_out), in: fmtSig(e.wh_per_1k_in) })
+          : t("fp.models.pending"),
+      }),
+      known && Array.isArray(e.sources) && e.sources.length
+        ? h(
+            "span",
+            { class: "fp-model-sources" },
+            `${t("why.energy.sources")} `,
+            e.sources.slice(0, 4).map((x, i) => [
+              i ? ", " : "",
+              h("a", { href: String(x.url || ""), target: "_blank", rel: "noopener noreferrer", text: String(x.label || "") }),
+            ]),
+          )
+        : null,
+    );
+  };
+  return h(
+    "section",
+    { class: "panel fp-models", "data-fp": "models" },
+    h("h3", { class: "eyebrow", text: t("fp.models") }),
+    h("ul", { class: "fp-model-list" }, list.map(row)),
+  );
+}
+
 export function renderFootprint() {
   const body = $("view-footprint-body");
   // no conversation open (or nothing answered in it yet): « Cette conversation » would only show zeros, so the
@@ -779,6 +818,7 @@ export function renderFootprint() {
     typeof gi === "number" &&
       h("p", { class: "hint", text: t("fp.method", { gi: fmtSig(gi) }) }),
   );
+  const perModel = modelsPanel(); // each hosted model's own figures (docs/MODELS.md), « estimation à venir » without
   if (!s.n) {
     put(
       body,
@@ -786,6 +826,7 @@ export function renderFootprint() {
       h("p", { class: "panel panel-empty", text: t("fp.empty") }),
       demo && h("p", { class: "demo-note", text: t("demo.note") }),
       how,
+      perModel,
       h("p", { class: "hint", text: t("fp.note") }),
     );
     mountFootprintPage(body, { scope: eff, usages, rerender: renderFootprint }); // ---- footprint.js hook
@@ -888,6 +929,7 @@ export function renderFootprint() {
     eff === "conv" ? comparison(counted) : null,
     splits(counted),
     how,
+    perModel,
     demo &&
       !allScripted &&
       h("p", { class: "demo-note", text: t("demo.note") }),

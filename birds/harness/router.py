@@ -1144,8 +1144,12 @@ def decide(
     base: Decision | None = None,
     artifact: str = "",
     canvas_hint: str = "",
+    nets: bool = True,
 ) -> Decision:
     """One router call. Never raises: any failure gives the parsers' decision with ``source == "fallback"``.
+    ``nets`` (``Config.parser_nets``, per model in birds/harness/models.py): the parsers' nets over the model's valid
+    choice (a substituted call, the file job, the list of places). Off: the model's valid decision stands as it is;
+    the veto against known false triggers (``validate``) applies either way.
     ``artifact``: the deliverable open in the canvas, described (``canvas.turn.describe``): the router then also
     answers ``canvas`` (edit | new | none); ``canvas_hint`` is the parsers' guess, its hint and its fallback."""
     from birds.harness.llm import EndpointError
@@ -1185,7 +1189,7 @@ def decide(
     context = previous_summary(history, lang)
     d, dropped, vetoed = validate(obj, text, context=context, names=names, attached=attached, lang=lang)
     # a module the model named with unusable arguments: the parser's call of the same tool, if it has one
-    for tool, _why in dropped:
+    for tool, _why in dropped if nets else ():
         sub = base.get(tool)
         if sub is not None and d.get(tool) is None and len(d.modules) < catalog.MAX_MODULES:
             d.modules.append(Call(sub.tool, dict(sub.args)))
@@ -1207,9 +1211,10 @@ def decide(
         if why:
             d.canvas = "none"
             meta["canvas_veto"] = why
-    if names is not None and "file_job" in names:
+    if nets and names is not None and "file_job" in names:
         _keep_file_job(d, base)
-    _keep_list(d, base)
+    if nets:
+        _keep_list(d, base)
     if mode == "hybrid":
         d = merge(d, base, own_decision(text, history=history, attached=attached, lang=lang))
     if d.ask is not None:
@@ -1424,7 +1429,8 @@ def plan_turn(agent, req: str, history, *, attached: bool, lang: str, deadline: 
         names = available_names(cfg, agent)
         d = decide(llm, agent.tok, req, history=history, attached=attached, lang=lang, mode=mode, structured=kind,
                    budget=max(1.5, min(budget, left)), names=names, cache_salt=cfg.cache_salt, artifact=artifact,
-                   canvas_hint=canvas_hint, base=file_job_base(agent, req, history, attached, lang, names))  # fmt: skip
+                   canvas_hint=canvas_hint, base=file_job_base(agent, req, history, attached, lang, names),
+                   nets=bool(getattr(cfg, "parser_nets", True)))  # fmt: skip
     except Exception as e:  # routing must never break a turn
         log.warning(json.dumps({"event": "router_error", "error": type(e).__name__}))
         return Plan(None)
