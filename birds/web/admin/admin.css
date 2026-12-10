@@ -1276,3 +1276,124 @@ code {
     max-inline-size: none;
   }
 }
+
+/* « Modèles »: the hosted models switched on (docs/MODELS.md « Activer les modèles ») */
+.model-list {
+  display: grid;
+  gap: var(--sp-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.model-card {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  padding: var(--sp-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.model-card.is-off {
+  background: var(--surface-2);
+}
+.model-main {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+}
+.model-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.model-name {
+  font-size: var(--fs-m);
+}
+.model-line {
+  margin: var(--sp-1) 0 0;
+  font-size: var(--fs-s);
+}
+.model-state {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: var(--sp-2) 0 0;
+  font-size: var(--fs-s);
+  font-weight: 600;
+}
+.model-dot {
+  flex: none;
+  inline-size: 8px;
+  block-size: 8px;
+  border-radius: 50%;
+  background: var(--eco);
+}
+.model-state.is-off .model-dot,
+.model-state.is-notconf .model-dot {
+  background: var(--control-line);
+}
+.model-state.is-down .model-dot {
+  background: var(--warn-ink);
+}
+.model-state.is-off,
+.model-state.is-notconf {
+  color: var(--muted);
+}
+.switch {
+  position: relative;
+  flex: none;
+  inline-size: 48px;
+  block-size: 28px;
+  padding: 0;
+  border: 1px solid var(--control-line);
+  border-radius: 999px;
+  background: var(--surface-2);
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+.switch::before {
+  /* a 44 px target around the 28 px track */
+  content: "";
+  position: absolute;
+  inset: -8px -2px;
+}
+.switch-knob {
+  position: absolute;
+  inset-block-start: 3px;
+  inset-inline-start: 3px;
+  inline-size: 20px;
+  block-size: 20px;
+  border-radius: 50%;
+  background: var(--control-line);
+  box-shadow: 0 1px 2px rgb(13 13 16 / 0.3);
+  transition: transform 0.15s;
+}
+.switch[aria-checked="true"] {
+  border-color: var(--eco);
+  background: var(--eco);
+}
+.switch[aria-checked="true"] .switch-knob {
+  transform: translateX(20px);
+  background: var(--surface);
+}
+.switch:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.switch:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .switch,
+  .switch-knob {
+    transition: none;
+  }
+}
+@media (max-width: 480px) {
+  .model-card {
+    align-items: flex-start;
+    padding: var(--sp-3);
+  }
+}

@@ -601,6 +601,7 @@ class Status:
         self.llm, self.ttl, self.wait, self.clock = llm, ttl, wait, clock
         self.value: str | None = None
         self.at = -1e18
+        self.since: float | None = None  # when the current start was first seen (Unix s), for the page's waiting bar
         self._running = False
         self._lock = threading.Lock()
 
@@ -618,8 +619,8 @@ class Status:
                 except Exception:  # noqa: BLE001
                     v = "down"
                 with self._lock:
-                    self.value, self.at, self._running = v if v in ("ready", "waking", "down") else "down", \
-                        self.clock(), False  # fmt: skip
+                    self._keep(v if v in ("ready", "waking", "down") else "down")
+                    self._running = False
                 done.set()
 
             threading.Thread(target=run, name="bird-model-status", daemon=True).start()
@@ -629,10 +630,19 @@ class Status:
     def note(self, value: str) -> None:
         """A live turn's own evidence (an endpoint that just failed is down until the next read)."""
         with self._lock:
-            self.value, self.at = value, self.clock()
+            self._keep(value)
+
+    def _keep(self, value: str) -> None:
+        if value == "waking" and self.value != "waking":
+            self.since = time.time()
+        elif value != "waking":
+            self.since = None
+        self.value, self.at = value, self.clock()
 
 
 REASONS = {
+    # switched off by the owner in the console (birds/web/model_switch.py): a calm word, never « en panne »
+    "disabled": {"fr": "En réserve", "en": "On standby"},
     "not_configured": {"fr": "Bientôt disponible", "en": "Coming soon"},
     "down": {"fr": "Momentanément indisponible", "en": "Temporarily unavailable"},
     "online_only": {"fr": "En ligne uniquement", "en": "Online only"},

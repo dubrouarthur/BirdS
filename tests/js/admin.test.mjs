@@ -89,3 +89,21 @@ test("caches: the purge sentence and the freshness rule", () => {
   assert.equal(A.freshLabel("en", { fresh: "capped", fresh_age: 180 }), "3 min at most");
   assert.equal(A.freshLabel("fr", { fresh: "none" }), "Inchangé");
 });
+
+test("« Modèles »: the set sent, the warning before pausing the last one, the state words", () => {
+  const rows = [
+    { id: "bird-35b-fast", enabled: false, configured: false },
+    { id: "bird-35b", enabled: true, configured: true, reason: null },
+    { id: "bird-s-4b", enabled: true, configured: true, reason: "down" },
+  ];
+  assert.deepEqual(A.modelsAfter(rows, "bird-s-4b", false), ["bird-35b"]);
+  assert.deepEqual(A.modelsAfter(rows, "bird-35b-fast", true), ["bird-35b-fast", "bird-35b", "bird-s-4b"]);
+  assert.equal(A.stopsAll(rows, "bird-s-4b", false), false);
+  const one = rows.map((r) => ({ ...r, enabled: r.id === "bird-35b" }));
+  assert.equal(A.stopsAll(one, "bird-35b", false), true); // asked first: the chat then says Bird is in beta
+  assert.equal(A.stopsAll(one, "bird-35b", true), false);
+  assert.deepEqual(rows.map(A.modelStateKey), ["models.state.notconf", "models.state.on", "models.state.down"]);
+  assert.equal(A.modelStateKey({ configured: true, enabled: false }), "models.state.off");
+  for (const k of ["models.state.on", "models.state.off", "models.state.down", "models.state.notconf"])
+    assert.ok(ADMIN_STRINGS.fr[k] && ADMIN_STRINGS.en[k], k);
+});
