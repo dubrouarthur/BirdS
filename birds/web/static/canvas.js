@@ -568,6 +568,7 @@ export function setConversation(c) {
   });
   closePops();
   const s = store(c);
+  if (s.deliver) setTimeout(() => pendingDeliver(c), 0); // a file asked while this conversation was not shown
   if (!panel || panel.hidden) return;
   if (hosted) {
     // a workbook shown beside the chat belongs to the conversation it came from; the same one loaded again keeps it
@@ -592,6 +593,47 @@ export function onProject(c, ev) {
   }, 2000);
 }
 
+/** « Exporte-le en .docx » (the router's « deliver »): the version shown, opened, and its file made here, with its
+ *  pictures; a Word file opened from the person's own .docx comes back patched (exportAs). The event can land while
+ *  another conversation is shown, or for a deliverable this browser no longer holds (the server sends the version
+ *  it handed over): the file waits on its conversation and is made when that conversation is shown again, never
+ *  lost and never downloaded from the wrong page (review finding 11, 10/12/2026). */
+function deliver(c, ev) {
+  const fmt = /^(docx|pptx|xlsx|pdf|md|html|csv)$/.test(ev.format || "") ? ev.format : "";
+  if (!fmt) return false;
+  const s = store(c);
+  let a = s.list[ev.aid];
+  if (!a?.versions?.length && ev.doc && typeof ev.doc === "object") {
+    a = s.list[ev.aid] ||= { aid: ev.aid, kind: ev.kind || ev.doc.kind, versions: [], cur: 0, draft: null };
+    pushVersion(a, ev.doc, t("cv.label.created"));
+  }
+  if (!a?.versions?.length) {
+    if (c === conv) toast(t("cv.deliver.missing"), "error");
+    return false;
+  }
+  if (c !== conv) {
+    s.deliver = { aid: ev.aid, format: fmt };
+    return false;
+  }
+  delete s.deliver;
+  const doc = a.versions[a.cur]?.doc || a.versions.at(-1)?.doc;
+  s.active = ev.aid;
+  if (!panel || panel.hidden || view.aid !== ev.aid) open(ev.aid, { focus: false });
+  exportAs(doc, fmt);
+  return false;
+}
+
+/** A file asked while another conversation was shown (deliver): made now that its conversation is back. */
+export function pendingDeliver(c) {
+  const s = store(c);
+  const d = s.deliver;
+  if (!d || c !== conv) return null;
+  delete s.deliver;
+  if (!s.list[d.aid]?.versions?.length) return null;
+  deliver(c, { type: "canvas", phase: "deliver", aid: d.aid, format: d.format });
+  return d;
+}
+
 /** ``canvas`` and ``canvas_media`` events. Returns true when the turn's card should be redrawn. */
 export function onEvent(c, turn, ev) {
   if (ev.type === "project") {
@@ -605,6 +647,7 @@ export function onEvent(c, turn, ev) {
     return false;
   }
   if (ev.type !== "canvas" || typeof ev.aid !== "string") return false;
+  if (ev.phase === "deliver") return deliver(c, ev);
   // a version from Bird while a section is open in the rich editor: the typing is saved first, the new one on top
   if (editing?.aid === ev.aid && c === conv) leaveEditor(false);
   const s = store(c);
@@ -618,17 +661,6 @@ export function onEvent(c, turn, ev) {
       cur: 0,
       draft: null,
     };
-  }
-  if (ev.phase === "deliver") {
-    // « Exporte-le en .docx » (the router's « deliver »): the version shown, opened, and its file made here, with
-    // its pictures, and a Word file opened from the person's own .docx comes back patched (exportAs)
-    const doc = a.versions[a.cur]?.doc || a.versions.at(-1)?.doc;
-    const fmt = /^(docx|pptx|xlsx|pdf|md|html|csv)$/.test(ev.format || "") ? ev.format : "";
-    if (!doc || !fmt || c !== conv) return false;
-    s.active = ev.aid;
-    if (!panel || panel.hidden || view.aid !== ev.aid) open(ev.aid, { focus: false });
-    exportAs(doc, fmt);
-    return false;
   }
   if (ev.phase === "variants") {
     // ✦ on a section: two rewrites to choose from, shown in place of the section (no version until one is chosen)

@@ -187,6 +187,8 @@ REFUSAL = re.compile(r"je ne (?:peux|parviens) pas|n'est pas dans ce que j'ai|ac
                      r"je n'ai pas accès", re.I)
 PLACEHOLDER = re.compile(r"<[^<>\n]{2,24}>|\bchez\s*[,.]|\[(?:nom|à compléter|xx+|date)[^\]]*\]|\bà compléter\b|"
                          r"\bXX+\b", re.I)  # holes left in the element: « <nombre> », « chez , », « [à compléter] »
+# an address cited in the element: with its scheme, or as the .docx source list prints it (« fr.wikipedia.org/wiki/… »)
+CITED = re.compile(r"https?://|\b(?:[a-z0-9-]+\.)+[a-z]{2,}/[^\s/]\S*", re.I)
 FIGURE = re.compile(r"\b\d[\d\s ]*(?:[.,]\d+)?\s?(?:%|€|GW|MW|TWh|milliards?|millions?|M€|Md€)", re.I)
 
 
@@ -395,7 +397,7 @@ def check(name: str, before: dict, after: dict, turn: dict) -> bool | None:
     if name.startswith("says_doc:"):
         return name[9:].lower() in (a.get("text") or "").lower()
     if name == "sourced":  # sources really cited: the answer's, or addresses in the element
-        return turn["sources"] > 0 or bool(re.search(r"https?://", a.get("text") or ""))
+        return turn["sources"] > 0 or bool(CITED.search(a.get("text") or ""))
     if name == "file_docx":
         return turn["file_ext"] == "docx" and bool(a.get("opens"))
     if name == "letter":
@@ -452,7 +454,7 @@ def judge(spec: dict, before: dict, after: dict, facts: dict) -> dict:
         return {re.sub(r"\s", "", f) for f in FIGURE.findall(t)}
 
     new_figures = sorted(figs(text) - figs(old))  # figures this turn brought (the attached file's are not new)
-    sourced = facts["sources"] > 0 or bool(re.search(r"https?://", text))
+    sourced = facts["sources"] > 0 or bool(CITED.search(text))
     claim = bool(CLAIM.search(facts["answer"]))
     content = facts["answer"]
     # the deliverable written in the chat instead of the element: a long answer with headings or a table while

@@ -258,3 +258,40 @@ def next_steps(doc: dict, lang: str = "fr") -> list[dict]:
             else "Add a sidebar summing up the key points in the first section")  # fmt: skip
     add("Plus concis" if fr else "More concise", "Rends le document plus court" if fr else "Make the document shorter")
     return out
+
+
+def deck_next_steps(doc: dict, lang: str = "fr") -> list[dict]:
+    """Two concrete follow-ups for the deck just shown, read in the deck itself (CLAUDE.md « Continuité des
+    échanges »): speaker notes when most slides have none, a chart when figures are shown with none, a picture when
+    no slide has one, the dark theme while the deck keeps its default look, then a tighter version. Two at most:
+    Bird's own next step on the subject (birds/harness/nextsteps.py) fills the third place. Measured live on Bird
+    35B Fast (10/12/2026): edits of a deck ended with no chip at all on 2 turns out of 3."""
+    fr = lang != "en"
+    blocks = [b for b in doc.get("blocks") or [] if isinstance(b, dict)]
+    if not blocks:
+        return []
+    kinds = {p.get("t") for b in blocks for p in b.get("parts") or [] if isinstance(p, dict)}
+    out: list[dict] = []
+
+    def add(label: str, prompt: str) -> None:
+        if len(out) < 2 and all(x["prompt"] != prompt for x in out):
+            out.append({"label": label[:60], "prompt": prompt[:200]})
+
+    if sum(bool(str(b.get("notes") or "").strip()) for b in blocks) * 2 < len(blocks):
+        add("Notes de l'orateur" if fr else "Speaker notes",
+            "Ajoute des notes d'orateur à chaque diapositive" if fr else "Add speaker notes to every slide")
+    if "chart" not in kinds and kinds & {"kpi", "table"}:
+        add("Graphique des chiffres" if fr else "Chart the figures",
+            "Ajoute un graphique des chiffres clés de la présentation" if fr
+            else "Add a chart of the deck's key figures")  # fmt: skip
+    if "image" not in kinds and not (doc.get("cover") or {}).get("media"):
+        add("Ajouter des images" if fr else "Add pictures",
+            "Ajoute une image d'illustration sur les diapositives clés" if fr
+            else "Add an illustration picture to the key slides")  # fmt: skip
+    if doc.get("theme") in (None, "", "corporate"):
+        add("Thème sombre" if fr else "Dark theme",
+            "Passe la présentation en thème sombre" if fr else "Switch the deck to a dark theme")  # fmt: skip
+    add("Plus concise" if fr else "Tighter",
+        "Raccourcis le texte de chaque diapositive à l'essentiel" if fr
+        else "Cut every slide's text down to the essentials")  # fmt: skip
+    return out

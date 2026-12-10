@@ -859,6 +859,20 @@ def image_line(line: str) -> str | None:
     return None
 
 
+_ARROW = re.compile(r"\s*(?:→|➜|➔|⟶|⇒|-{1,2}>|=>)\s*")
+
+
+def arrow_chain(text: str) -> list[str] | None:
+    """The steps of a paragraph that is only a chain of 3 to 6 short names joined by arrows (« A → B → C »), else
+    None. A sentence that uses an arrow (« de 3 % → 5 % en un an ») has longer or fewer segments and stays text."""
+    segs = [s.strip(" .;,") for s in _ARROW.split(text or "")]
+    if not 3 <= len(segs) <= 6 or not all(segs):
+        return None
+    if any(len(s) > 48 or len(s.split()) > 6 or re.search(r"[.!?:]\s", s) for s in segs):
+        return None
+    return [_cut(s, MAX_TITLE) for s in segs]
+
+
 def _content_parts(lines: list[str], repairs: list[str]) -> list[dict]:
     """Paragraphs, lists, tables, quotes, code fences, Markdown images and sub-headings of a block's free text."""
     # « [Photo : chaton heureux] » written as text or as a bullet is a picture the model meant, never words to print:
@@ -882,7 +896,13 @@ def _content_parts(lines: list[str], repairs: list[str]) -> list[dict]:
     def flush() -> None:
         if para:
             text = " ".join(_clean_inline(p) for p in para if p.strip())
-            if text:
+            chain = arrow_chain(text)
+            if chain:
+                # « Réservation → Retrait → Utilisation → Retour » alone in its paragraph: the process diagram the
+                # model drew with arrows (live 10/12/2026, s2-t2: a line of text where four linked shapes were asked)
+                parts.append({"t": "steps", "items": [{"title": x, "text": ""} for x in chain]})
+                repairs.append("a chain of steps written with arrows became a process diagram")
+            elif text:
                 if _WARN.match(text) or _INFO.match(text):
                     parts.append({"t": "callout", "tone": _tone("", text), "text": _cut(text, MAX_TEXT)})
                 else:

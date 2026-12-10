@@ -274,9 +274,61 @@ def guard(base: dict | None, new: dict | None, words: str = "", target: str | No
             issues.append(f"The request adds one fact, and it belongs in section {home} « {title[:60]} »; the new "
                           f"section(s) {names} were taken back. Write « @append {home} » followed by the sentence "
                           f"only; never create a section for a fact.")
+    twice = dedupe_headings(out)
+    repaired += twice
     if rolled or repaired:
         d = diff(base, out)
     return Guarded(out, d, issues, rolled, repaired)
+
+
+def _title_key(text: object) -> str:
+    """A heading compared with another: numbering, accents, case and punctuation left out."""
+    return patch._fold(re.sub(r"^\s*(?:\d+(?:\.\d+)*[.)]?|[IVX]+[.)])\s+", "", str(text or "")))
+
+
+def _words_of(parts: list[dict]) -> set[str]:
+    return set(re.findall(r"[a-z0-9]{3,}", patch._fold(" ".join(dsl.block_dsl({"title": "", "parts": parts}, ids=False)
+                                                                 .splitlines()))))  # fmt: skip
+
+
+def dedupe_headings(doc: dict) -> list[str]:
+    """The same heading written twice in a document, removed where it repeats (measured live on Bird 35B Fast,
+    10/12/2026: 4 to 6 duplicate headings over 14 turns). Two cases, both structural, never the words of a request:
+    a section whose first sub-heading is its own title again (« 6. Sources » then « Sources »), and a sub-part of one
+    section copied as a section of its own (« Conséquences pour le lecteur » under « Perspectives » and again as
+    section 5, the same text): the section stays, the copy inside the other one goes. A sub-heading that only shares
+    the name of a section (different text) is kept. Returns the repairs made."""
+    if not isinstance(doc, dict) or doc.get("kind") != "doc":
+        return []
+    blocks = [b for b in doc.get("blocks") or [] if isinstance(b, dict)]
+    out: list[str] = []
+    for b in blocks:
+        parts = b.get("parts") or []
+        own = _title_key(b.get("title"))
+        if own and parts and parts[0].get("t") == "heading" and _title_key(parts[0].get("text")) == own:
+            b["parts"] = parts[1:]
+            out.append(f"{b.get('id')}: its own title repeated as its first sub-heading, removed")
+    by_title = {_title_key(b.get("title")): b for b in blocks if _title_key(b.get("title"))}
+    for b in blocks:
+        parts = b.get("parts") or []
+        k = 0
+        while k < len(parts):
+            p = parts[k]
+            other = by_title.get(_title_key(p.get("text"))) if p.get("t") == "heading" else None
+            if other is None or other is b:
+                k += 1
+                continue
+            end = next((j for j in range(k + 1, len(parts)) if parts[j].get("t") == "heading"
+                        and int(parts[j].get("level") or 3) <= int(p.get("level") or 3)), len(parts))  # fmt: skip
+            mine, theirs = _words_of(parts[k + 1:end]), _words_of(other.get("parts") or [])
+            if mine and theirs and len(mine & theirs) >= 0.8 * len(mine) and (k > 0 or end < len(parts)):
+                del parts[k:end]
+                out.append(f"{b.get('id')}: sub-part « {str(p.get('text'))[:40]} » copied as section {other.get('id')},"
+                           " removed here")  # fmt: skip
+                continue
+            k += 1
+        b["parts"] = parts
+    return out
 
 
 _PLACEHOLDER_LABEL = re.compile(r"^\s*(?:point|élément|element|item|puce|bullet|ligne|line|entrée|entry)\s*\d*\s*[:：-]\s*",
