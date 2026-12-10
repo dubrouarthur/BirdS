@@ -371,7 +371,7 @@ def live(args) -> dict:
     fps = sorted({str(r.get("system_fingerprint")) for r in records if r.get("system_fingerprint")})
     served = sorted({str(r.get("served_model")) for r in records if r.get("served_model")})
     result = {
-        "meta": {"date": time.strftime("%Y-%m-%d"), "endpoint_host": args.base_url.split("/")[2],
+        "meta": {"date": time.strftime("%Y-%m-%d"), "endpoint_id": hashlib.sha256(args.base_url.split("/")[2].encode()).hexdigest()[:12],
                  "model_requested": args.model, "served_model": served[0] if len(served) == 1 else served,
                  "system_fingerprint": fps[0] if len(fps) == 1 else fps, "spec": m.key,
                  "production_route": "raw" if m.route in ("raw", "auto") else m.route,

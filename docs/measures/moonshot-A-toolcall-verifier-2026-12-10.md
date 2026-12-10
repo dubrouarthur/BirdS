@@ -24,3 +24,10 @@ only, no code, so nothing to add to NOTICE). The 35B Fast run on the frozen 40-a
 routes. Schema accuracy before repair is 0.862 raw and 1.000 for llama.cpp's native calls; after repair it is 1.000
 on both routes. Malformed outputs: 0. Trap values kept: 15 / 15. The stability pass is identical (24 / 24), and the
 gate passes. See the full measure linked above.
+
+**Reprise (10/12/2026).** La mesure ne note plus l'hôte du service, seulement une empreinte courte (`endpoint_id`,
+12 caractères de SHA-256) : on compare toujours deux builds sans écrire où le modèle tourne. Vérification rapide après
+reprise (2 demandes × 2 routes, 35B Fast) : F1 1,00, schéma après réparation 1,00, 0 sortie mal formée sur chaque route.
+
+**EN.** On resume the measure stores a short endpoint fingerprint instead of the host. A quick check (2 asks × 2
+routes) gives F1 1.00, schema after repair 1.00 and 0 malformed outputs on each route.

@@ -1,7 +1,7 @@
 {
  "meta": {
   "date": "2026-12-10",
-  "endpoint_host": "6b1a896bd145e095af096365.endpoints.huggingface.cloud",
+  "endpoint_id": "8416ef923b75",
   "model_requested": "bird-35b-fast",
   "served_model": "bird-35b-fast",
   "system_fingerprint": "b13151-f7c9e791e",
