@@ -3344,7 +3344,12 @@ body.rp-open {
   text-align: start;
   cursor: pointer;
 }
-.rf-opt:hover, .rf-opt:focus-visible {
+@media (hover: hover) {
+  .rf-opt:hover {
+    background: var(--surface-2);
+  }
+}
+.rf-opt:focus-visible {
   background: var(--surface-2);
   outline: none;
 }
@@ -3479,28 +3484,6 @@ body.rp-open {
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
-    }
-}
-@media (max-width: 400px) {
-  .md-pill {
-      padding-inline: 4px;
-    }
-}
-@media (max-width: 480px) {
-  .composer:has(#composer-input:not(:placeholder-shown)) .rf-pill .rf-pill-name {
-      position: absolute;
-      inline-size: 1px;
-      block-size: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-      white-space: nowrap;
-    }
-}
-@media (max-width: 640px) {
-  .composer-row :is(.rf-pill, .md-pill) {
-      flex: 0 1 auto;
-      min-inline-size: 0;
-      overflow: hidden;
     }
 }
 .act-ctx:not(:empty) + .act-slow:not([hidden])::before {
