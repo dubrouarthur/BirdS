@@ -1053,7 +1053,11 @@ def test_static_payload_budget():
     # loaded after the first screen, like the projects; the wiring in app.js, turns.js, answers.js, widgets.js; +86 kB):
     # measured 4642877, ceiling 4644000
     # merged with the knowledge bases (10/12/2026, +129 kB): ceiling 4925000
-    assert total < 4925000, f"static payload is {total} bytes"
+    # « Connecter un dépôt » (10/12/2026, docs/CODE_PROJECTS.md: the composer's git button and its menu, repo-picker.js
+    # 22.9 kB loaded after the first screen like the model selector, repo-picker-data.js 10.5 kB with its FR/EN
+    # strings, repo-picker.css 3.9 kB, the slot in index.html and the wiring in app.js and canvas-git.js; +38.5 kB):
+    # measured 4930404 (4891928 before), ceiling 4963500
+    assert total < 4963500, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

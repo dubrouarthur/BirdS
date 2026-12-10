@@ -160,6 +160,7 @@ let RS = null; // research.js
 let FU = null; // followups.js: Bird's next steps (the suggestions event)
 let engineAsk = null;
 let MP = null; // model-picker.js: the hosted models' selector (docs/MODELS.md), loaded after the first screen
+let RP = null; // repo-picker.js: « Connecter un dépôt », the conversation's repository, loaded after the first screen
 let engineToldFail = false;
 const engineSetup = []; // hooks and wiring given to the modules once they are here (init)
 
@@ -1462,6 +1463,7 @@ function updateTop() {
   if (V) syncFootprintChip(V.totals(V.convUsages(state.conv))); // no answer measured before views.js is here
   pz.syncTemp(); // « Conversation temporaire »: its switch on an empty chat, its banner
   MP?.updateModelPicker(); // the hosted models offered here, the one chosen (model-picker.js)
+  RP?.updateRepoPicker(); // « Connecter un dépôt »: the conversation's repository (repo-picker.js)
   V?.share.syncButton(); // « Partager » (share.js, with the conversation's modules)
   syncTitle();
 }
@@ -3524,6 +3526,8 @@ async function runTurn(turn, extra = {}) {
         });
     // the selector loads after the first screen; its pure part is fetched here if it is not there yet
     const sentModel = (await import("./model-picker-data.js")).modelForRequest(state.prefs.hostedModel, state.health, activeMode());
+    // « Connecter un dépôt »: the conversation's repository ({repo: {id}}), never in the secure mode
+    const sentRepo = state.health?.bird_local ? {} : (await import("./repo-picker-data.js")).repoPayload(conv);
     const body = {
       messages: apiMessages(!!resend),
       ...convLangToSend(conv),
@@ -3565,6 +3569,7 @@ async function runTurn(turn, extra = {}) {
       ...personalPayload(conv), // « Instructions personnalisées », « Votre ton », accepted defaults, one candidate
       ...memoryPayload(conv), // « Ce que Bird retient »: never in a temporary chat; one snapshot per conversation
       ...studioPayload(conv, normalizeChoice(turn.reflexion || state.reflexion)), // Bird AI Studio: the agent
+      ...sentRepo,
       ...extra,
     };
     const response = await fetch("/api/chat", {
@@ -4800,6 +4805,19 @@ function bind() {
       m.mountModelPicker($("md-slot"));
       m.updateModelPicker();
       updateTop();
+    })
+    .catch(() => {});
+  // « Connecter un dépôt »: the small git button, loaded after the first screen like the model selector
+  import("./repo-picker.js")
+    .then((m) => {
+      RP = m;
+      m.mountRepoPicker($("rp-slot"), {
+        headers: () => requestHeaders(),
+        onChange: (conv) => {
+          saveIfStarted(); // an empty conversation keeps its choice in memory until its first message
+          if (conv === state.conv) input().focus({ preventScroll: true });
+        },
+      });
     })
     .catch(() => {});
   mountPicker($("rf-slot"), (choice) => {

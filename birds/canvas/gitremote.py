@@ -8,8 +8,9 @@ it), through Bird's egress guard, into a ``gitrepo.Repo``.
   hard bound on what a stranger's repository can make the server download.
 - **Nothing of the repository is run**: no hook, no filter, no submodule (a submodule is a link in a tree: it is
   listed, never fetched), no LFS (a pointer file stays a small text file, said as such).
-- No credential is ever sent: private repositories are not cloned here (they go through the person's own GitHub
-  connection, see ``birds/web/codegit_web.py``).
+- No credential is sent unless the caller gives one (``auth``): only the person's own GitHub connection does, for
+  a repository they attach to a conversation (``birds/web/codegit_web.py``, ``/api/code/github/attach``), and only
+  to ``https://github.com`` (never to another host, never across a redirect to one).
 """
 
 from __future__ import annotations
@@ -166,13 +167,21 @@ def _request(http, cfg, method: str, url: str, headers: dict, body: bytes | None
         deadline.cancel()
 
 
-def clone(url: str, repo: gitrepo.Repo, http, cfg, branch: str | None = None) -> dict:
+def clone(url: str, repo: gitrepo.Repo, http, cfg, branch: str | None = None, auth: str | None = None) -> dict:
     """Fetch the newest version of ``branch`` (the default branch when None) into ``repo``. Returns {branch, head,
-    objects, submodules, lfs, url}."""
+    objects, submodules, lfs, url}. ``auth``: a GitHub token (the person's own), sent to github.com only."""
     url = normalize_url(url)
     base = url if url.endswith(".git") else url + ".git"
+    creds = {}
+    if auth:
+        if not url.startswith("https://github.com/"):
+            raise CloneError("blocked", "credentials go to github.com only")
+        import base64
+
+        creds = {"Authorization": "Basic " + base64.b64encode(f"x-access-token:{auth}".encode()).decode()}
     _, advert = _request(http, cfg, "GET", base + "/info/refs?service=git-upload-pack",
-                         {"Accept": "application/x-git-upload-pack-advertisement"}, None, MAX_ADVERT)  # fmt: skip
+                         {"Accept": "application/x-git-upload-pack-advertisement", **creds}, None,
+                         MAX_ADVERT)  # fmt: skip
     refs, caps, head = parse_advert(advert)
     if not refs:
         raise CloneError("empty_repo")
@@ -191,7 +200,8 @@ def clone(url: str, repo: gitrepo.Repo, http, cfg, branch: str | None = None) ->
     body += b"0000" + pkt("done\n")
     _, answer = _request(http, cfg, "POST", base + "/git-upload-pack",
                          {"Content-Type": "application/x-git-upload-pack-request",
-                          "Accept": "application/x-git-upload-pack-result"}, body, MAX_PACK + 1_000_000)  # fmt: skip
+                          "Accept": "application/x-git-upload-pack-result", **creds}, body,
+                         MAX_PACK + 1_000_000)  # fmt: skip
     pack, shallow = read_sideband(answer)
     n = gitrepo.read_pack(pack, repo)
     if not repo.has(sha):

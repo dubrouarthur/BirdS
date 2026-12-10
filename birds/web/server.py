@@ -372,6 +372,9 @@ class ChatBody(BaseModel):
     )
     tz: str | None = Field(default=None, max_length=64)  # Intl.DateTimeFormat().resolvedOptions().timeZone
     canvas: dict | None = None  # the artifact open in the canvas ({aid, version, doc, target}): see canvas_web
+    # the code repository attached to the conversation (« Connecter un dépôt », {"id": cp_…, "head"?}): its note in
+    # the system message and its project tools (birds/web/codegit_web.turn_repo); another person's: ignored
+    repo: dict | None = None
     # the files Bird delivered earlier in this conversation (birds/web/made.py), and the pictures of the open
     # deliverable ({media id: base64}) when the message may need its file (« exporte en PDF »)
     made: list[MadeFile] = Field(default_factory=list, max_length=8)
@@ -1861,7 +1864,7 @@ def create_app(
         first = sum(1 for m in body.messages if m.role == "user") == 1 and resume is None
         eligible, why = answer_cache.eligibility(
             hosted=True, first=first, attachments=len(body.attachments), images=len(body.images),
-            canvas=canvas_in is not None or body.canvas is not None,
+            canvas=canvas_in is not None or body.canvas is not None or body.repo is not None,
             # a « Refaire autrement » version: never shared; « Projets »: the person's own words too
             personal=body.personal is not None or body.redo is not None or body.project is not None
             or body.knowledge is not None,
@@ -1976,6 +1979,11 @@ def create_app(
                 from . import codegit_web
 
                 canvas_in = await asyncio.to_thread(codegit_web.vet_canvas, canvas_in, request)
+        repo_in = None
+        if body.repo is not None:  # « Connecter un dépôt »: the conversation's repository, if it opens for this person
+            from . import codegit_web
+
+            repo_in = await asyncio.to_thread(codegit_web.turn_repo, body.repo, request, body.lang)
         images = [{"name": sanitize_filename(i.name), "url": check_image(i.url)} for i in body.images]
         messages = [m.model_dump(exclude_none=True) for m in body.messages]
         attachments = [
@@ -2185,6 +2193,7 @@ def create_app(
             agent_notes=[n.model_dump() for n in body.agent_notes],
             reflexion=body.reflexion,
             canvas=canvas_in,
+            repo=repo_in,
             reflexion_levels=reflexion_levels,
             history_cap=history_cap,
             home=body.home.plain() if body.home else None,
