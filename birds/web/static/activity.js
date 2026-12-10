@@ -33,6 +33,19 @@ export function summaryText(turn) {
     .join(" · ");
 }
 
+/** The folded line as nodes: each part on one piece (« 2 sources » never split), the « · » kept with the part before
+ * it (`.sum-part` does not wrap), so a line wrapped at 360 px breaks only between parts and never starts with a
+ * separator. The same text as summaryText. */
+export function summaryNodes(text) {
+  const parts = String(text || "").split(" · ");
+  const last = parts.length - 1;
+  // the last part ends in a word joiner (U+2060): the chevron after it never goes alone to a new line
+  return parts.flatMap((part, i) => [
+    h("span", { class: "sum-part", text: i < last ? `${part} ·` : `${part}\u2060` }),
+    i < last ? " " : null,
+  ]);
+}
+
 /** What Bird is doing now, in words: `{ state, tool, text, ctx }` (ctx: the quiet line under it). */
 export function activityText(turn) {
   const now = A.activityNow(turn);
@@ -174,7 +187,8 @@ export function activityEl(turn, entry, body) {
   a.summary.tabIndex = work ? 0 : -1;
   const text = writing ? summaryText(turn) || t("steps.title") : view.text;
   if (a.text !== text) {
-    a.now.textContent = text;
+    if (writing) a.now.replaceChildren(...summaryNodes(text));
+    else a.now.textContent = text;
     a.now.title = text;
     if (a.text !== null) {
       // the new words fade in over the old ones' place (no jump: the line keeps its height)

@@ -426,8 +426,12 @@ function cached(Kind, options) {
 }
 const nf = (options) => cached(Intl.NumberFormat, options);
 export const fmtInt = (n) => nf({ maximumFractionDigits: 0 }).format(n || 0);
-export const fmtSeconds = (s) =>
-  `${nf({ minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(s || 0)} ${t("unit.s")}`;
+/** « 4,2 s » under a minute; « 4 min 32 s » past it (a long team run read « 272,4 s »). */
+export const fmtSeconds = (s) => {
+  const whole = Math.round(Number(s) || 0);
+  if (whole >= 60) return `${Math.floor(whole / 60)} min ${String(whole % 60).padStart(2, "0")} ${t("unit.s")}`;
+  return `${nf({ minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(s || 0)} ${t("unit.s")}`;
+};
 export const fmtSig = (v) => nf({ maximumSignificantDigits: 3 }).format(v);
 /** A running timer's text (« 4 s », « 1 min 05 »), blank in its first second; turns.js tick() refreshes it. */
 export const elapsed = (since) => {

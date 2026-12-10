@@ -45,7 +45,7 @@ import { branchBanner, branchNotes, quotedBlocks } from "./answer-menu.js"; // q
 import { noteHabit, personalBadge, prefChip, speakButton } from "./personal.js"; // read aloud, « Pourquoi ? », proposals
 import { DEFAULT_MODEL, answeredBy } from "./model-picker-data.js"; // which model answered (docs/MODELS.md)
 import { birdIcon, flightTag, flyingBird, flyingText, renderFlight } from "./reflexion.js"; // Mode Réflexion
-import { activityEl, slowText, summaryText, timeText } from "./activity.js"; // the one activity line while Bird works
+import { activityEl, slowText, summaryNodes, summaryText, timeText } from "./activity.js"; // the one activity line while Bird works
 import { groupSteps, isFailure } from "./activity-data.js";
 import { isMcpStep, mcpCard } from "./mcp-step.js"; // the card of a Studio agent's MCP tool call
 import { pendingRuns } from "./terminal-data.js"; // the console of Bird's remote computer while a run is in progress
@@ -501,11 +501,12 @@ function renderSteps(turn) {
       (turn.status === "running" || turn.status === "confirm" || flagged),
     (value) => (turn.ui.steps = value),
     [
-      h("span", {
-        class: "steps-count",
+      h(
+        "span",
+        { class: "steps-count" },
         // the same words as the line folded while the answer wrote (« 5 recherches · 1 page lue · 2 sources »)
-        text: summaryText(turn) || (n === 1 ? t("steps.count.one") : t("steps.count.many", { n })),
-      }),
+        summaryNodes(summaryText(turn) || (n === 1 ? t("steps.count.one") : t("steps.count.many", { n }))),
+      ),
       flagged &&
         h(
           "span",
@@ -2151,7 +2152,7 @@ function workLine(turn, plan, steps, flight) {
     [
       badge,
       // the same words as the line folded while the answer wrote: nothing changes under the reader's eyes at the end
-      h("span", { class: "steps-count", text: summaryText(turn) || planCount || t("steps.title") }),
+      h("span", { class: "steps-count" }, summaryNodes(summaryText(turn) || planCount || t("steps.title"))),
       !turn.thought_s && total > 0 && h("span", { class: "num steps-time", text: fmtSeconds(total) }),
       icon("chevron", "chev"),
     ],

@@ -986,7 +986,11 @@ def test_static_payload_budget():
     # workbook-core.js and workbook.css, loaded with a workbook), merged with the two above: measured 4504394,
     # ceiling 4505000
     # all three merged (10/12/2026): measured 4508926, ceiling 4510000
-    assert total < 4510000, f"static payload is {total} bytes"
+    # the chat's polish pass (10/12/2026, docs/UX_BACKLOG.md « Passe du 10/12/2026 »: the folded summary's parts, the
+    # step row and the toast at 360 px / on desktop, plural forms, minutes in durations, first-screen.css regenerated
+    # with the rules it had missed): measured 4482799, ceiling 4484000
+    # the polish pass merged with the above (10/12/2026): ceiling 4518000
+    assert total < 4518000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
@@ -1049,6 +1053,8 @@ def test_i18n_dictionaries_have_the_same_keys_and_cover_the_code():
                  "api-keys.js", "api-console.js", "answer-menu.js"]:
         used |= set(re.findall(r'\bt\(\s*"([\w.]+)"', (STATIC_DIR / name).read_text()))
     used |= set(re.findall(r'data-i18n(?:-aria|-placeholder)?="([\w.]+)"', (STATIC_DIR / "index.html").read_text()))
+    # a counted string lives as its plural forms (« files.notes.one » / « files.notes.other », i18n.js pluralText)
+    fr |= {k.rsplit(".", 1)[0] for k in fr if k.endswith(".other")}
     assert not used - fr, sorted(used - fr)
 
 

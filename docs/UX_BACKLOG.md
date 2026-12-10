@@ -1,5 +1,45 @@
 # Liste de corrections UI/UX (revue à six auditeurs, défauts sérieux vérifiés)
 
+## Passe du 10/12/2026 (polissage du chat)
+
+Parcours rejoués sur la démo (`scripts/serve.py --demo --demo-energy`), Playwright, 1280 × 800 et 360 × 740, clair et
+sombre, FR et EN : accueil, conversation vide, réponse avec sources, réponse avec fiche (météo, recette, graphique),
+pièces jointes, Réglages, Empreinte, historique et tiroir, erreur, réveil, menu « Plus », modification d'un message,
+navigation au clavier (les 34 arrêts de tabulation d'une conversation, clair et sombre : chacun a son anneau de focus, la zone de saisie le porte sur
+son cadre) et débordement à 360 px (9 réponses en FR et en EN). Captures avant / après :
+`docs/screenshots/ux-2026-12-10/`.
+
+| # | Défaut vu | Correction | Captures |
+|---|---|---|---|
+| 1 | À 360 px, la ligne repliée « A travaillé 3 s · 1 recherche · 1 page lue · 2 sources » passait à la ligne sur un « · » (la 2ᵉ ligne commençait par le séparateur) et son chevron restait seul au bord droit. | Chaque partie est un bloc insécable qui garde son « · » (`activity.js summaryNodes`, `.sum-part`), la dernière finit par un gluon de mots (U+2060) : le chevron ne part jamais seul à la ligne ; sur téléphone le résumé est un bloc et le chevron suit les derniers mots (`answers.css`). Même texte pour les lecteurs d'écran. | `01-summary-360-before.png`, `01-summary-360-after.png`, `01b-summary-360-dark-after.png`, `01c-summary-360-dark-en-after.png` |
+| 2 | Bureau : un toast (« archive.zip : format non pris en charge… ») recouvrait les fichiers qu'on venait de joindre (position fixe à 150 px du bas) et se centrait sur la fenêtre, pas sur la colonne. | Le toast se place au-dessus de la zone de saisie mesurée (`--dock-h`, déjà posé par `toast()`), centré sur la colonne quand la barre latérale est ouverte. | `02-toast-attach-desk-before.png`, `02-toast-attach-desk-after.png`, `02b-toast-attach-desk-dark-en-after.png` |
+| 3 | À 360 px, une étape ouverte avec deux badges (« Bird · recette de démonstration », « automatique ») poussait la durée et le chevron hors de l'écran (48 px de débordement) et masquait la cible (« crêpes »). | Sur téléphone, le badge du fournisseur cède la place en premier (coupé par « … », entier dans son `title` et son `aria-label`), « automatique » reste pour les lecteurs d'écran ; nom, cible, durée et chevron restent visibles. | `03-step-row-360-before.png`, `03-step-row-360-after.png`, `03b-step-row-360-dark-en-after.png` |
+| 4 | L'entrée de la conversation vide durait plus d'une seconde (0,6 s par carte, décalage de 0,18 s + 0,04 s par carte) : à 700 ms sur téléphone, les cartes étaient encore à moitié transparentes. Contraire au jeton `--dur-3` (320 ms). | Titre, promesse, cartes et marque entrent en `--dur-3` / `--ease-out`, décalage 0,1 s + 0,03 s : tout est en place en 0,6 s. Rien ne bouge sous `prefers-reduced-motion` (inchangé). | `04-empty-entrance-360-dark-before.png`, `04-empty-entrance-360-dark-after.png` |
+| 5 | Pièce jointe : « 8 octets   · prêt », un écart de 11 px hérité d'une pastille qui n'existe plus, et un « · » vert. | Même séparateur que « CSV · 8 octets » : espace insécable, point en `--muted`, l'état seul en couleur. | `05-att-status-light-before.png`, `05-att-status-light-after.png`, `05-att-status-dark-*.png` |
+| 6 | Textes en « (s) » : « 1 point(s) à vérifier », « Notes de l'orateur sur 1 diapositive(s) », « , 2 outil(s) », « 1 chiffre(s) non sourcé(s) », « 1 calcul(s) restent… », fichiers de projet non joints ou non gardés. | Formes `.one` / `.other` (règles plurielles déjà dans `makeT`), FR et EN. Plus aucun « (s) » dans le dictionnaire du chat (Empreinte et `green.*` exceptés : leurs nombres sont décimaux). Test `tests/js/ux-polish-1210.test.mjs`. | test (chaînes rarement visibles dans la démo) |
+| 7 | Une durée longue se lisait « 272,4 s » (reçu, étapes, équipe d'agents, Empreinte) : reste ouvert de P2-11. | `fmtSeconds` : « 4,2 s » sous la minute, « 4 min 32 s » au-delà. Testé. | test |
+
+Garde-fous : `tests/e2e/ux_polish_1210.spec.js` (points 1 à 5, 360 px et 1280 px, clair et sombre, FR et EN) et
+`tests/js/ux-polish-1210.test.mjs` (points 6 et 7). Mesures : `node --test tests/js` 874 / 874 ; `pytest -q` vert
+(10 330 passés ; seul `test_pinned_fetch_tries_ipv4_first…` échoue par moments, résolution DNS du bac à sable, vert
+au second passage) ; `ruff check` propre ; banc des déclenchements 33 150 / 33 150 (inchangé : aucun routage touché) ;
+e2e `thinking`, `ux_pass`, `answer_content` (188 contrôles), `home_quick`, `errors_waits` verts. `first-screen.css`
+régénéré (`scripts/first_screen_css.mjs`, il rattrape au passage des règles qu'il avait manquées) ; budget du poids
+statique relevé de 4 478 000 à 4 484 000 octets (mesuré 4 482 799).
+
+Vu et laissé (petit, ou à trancher) :
+
+- Le point final du titre « …vrais usages. » paraît détaché : c'est l'approche du « . » de Plus Jakarta Sans en 700
+  (pas une espace dans le texte). À régler par un crénage ciblé si on le juge gênant.
+- Sur téléphone, les trois actions d'un message envoyé (copier, modifier, garder) restent affichées sous chaque
+  question ; Claude et ChatGPT les montrent au toucher. À décider avec un test sur appareil (pas de survol au doigt).
+- Les titres provisoires reprennent la casse de la question (« simule une erreur ») : le titre proposé par le modèle
+  la corrige (`cleanTitle`) ; changer `autoTitle` modifierait la détection des titres renommés (`userTitled`).
+- Le reçu « … · 1,5 s démo » : l'étiquette « démo » n'a pas de séparateur ; même centre vertical que les chiffres
+  (mesuré), corps 12 px contre 12,5 px.
+- Toujours ouverts de la liste ci-dessous : P2-11 (présentation de l'Empreinte, hors durée), le toast sur le bas du
+  tiroir ouvert sur téléphone.
+
 ## État vérifié (09/12/2026)
 
 Chaque point a été rejoué avec Playwright sur la démo (`scripts/serve.py --demo`), iPhone 14, Pixel 7, 360 × 740 et
