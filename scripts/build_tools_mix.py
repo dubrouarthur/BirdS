@@ -2943,6 +2943,8 @@ def build(n: int = 6000, seed: int = 0, heldout_share: float = 0.12) -> dict:
         st[split]["router"] += sum(r["task"] == "router" for r in ls[split])
         st[split]["tool_call_extra"] += sum(r["task"] == "tool_call_extra" for r in ls[split])
         st[split]["fr"] += sum(r["lang"] == "fr" for r in ls[split])
+        routed = [r for r in ls[split] if r["task"] == "router"]  # its look-alikes (a site named for its content)
+        st[split]["negatives"] += sum(_negative(json.loads(r["messages"][-1]["content"])) for r in routed)
     st["held_out_templates"] = sorted(set(st["held_out_templates"]) | set(ls["held"]))
     cs = __import__("console_data").records(sys.modules[__name__], seed)  # the console of Bird's remote computer
     for split in ("train", "eval"):

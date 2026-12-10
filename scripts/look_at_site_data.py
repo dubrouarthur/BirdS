@@ -71,6 +71,13 @@ NO = [
     ("lsno_what_en", "en", "what does {site} do?"),
     ("lsno_none_en", "en", "build {thing} for my bakery"),
     ("lsno_howto_en", "en", "how do I pick fonts for a website?"),
+    ("lsno_jobs", "fr", "est-ce que {site} recrute en ce moment ?"),
+    ("lsno_status", "fr", "{site} est en panne ou c'est moi ?"),
+    ("lsno_contact", "fr", "comment contacter le service client de {site} ?"),
+    ("lsno_none3", "fr", "ajoute un bouton de contact à {thing}"),
+    ("lsno_price_en", "en", "how much is a subscription on {site}?"),
+    ("lsno_news_en", "en", "what's new on {site} this month?"),
+    ("lsno_none2_en", "en", "make {thing} clean and minimal"),
 ]
 
 
@@ -138,7 +145,7 @@ def records(mod, seed: int = 0, per_template: int = 6, heldout_share: float = 0.
                                "template": tid})  # fmt: skip
     for tid, lang, tpl in NO:
         split = "eval" if tid in held else "train"
-        for _ in range(per_template):
+        for _ in range(per_template * 2):  # the look-alikes outnumber the asks, as in the rest of the mix
             text, _slots = _fill(tpl, lang, rng)
             key = R.fold(text)
             if key in seen or key in bench:
