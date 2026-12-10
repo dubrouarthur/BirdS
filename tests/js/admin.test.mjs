@@ -109,7 +109,19 @@ test("« Réglages sécurisés »: state lines, local checks, catalog text, erro
   assert.equal(A.errorKey(422, "bad_value"), "vault.err.form");
   assert.equal(A.errorKey(503, "no_data_key"), "vault.off.no_data_key");
   assert.equal(A.errorKey(429, "busy"), "vault.err.busy");
-  for (const id of ["id_set", "id_format", "secret_set", "authorize_url"]) assert.ok(`vault.check.${id}` in ADMIN_STRINGS.fr, id);
+  assert.equal(A.errorKey(403, "reauth"), "vault.err.reauth");
+  assert.equal(A.errorKey(403, "account_door"), "vault.err.account_door");
+  assert.equal(A.errorKey(401, "bad_code"), "vault.err.bad_code");
+  // sealed with the old key (rotation pending), or an older version put back: a warning, never « ok »
+  const reseal = A.vaultStatus("fr", { source: "vault", reseal: true, set_at: "2026-12-10T09:01:00+00:00", hint: "•••• 9q" });
+  assert.equal(reseal.key, "vault.st.reseal");
+  assert.equal(reseal.tone, "warn");
+  assert.equal(A.vaultStatus("en", { source: "none", stored: true, unreadable: true, rolled_back: true }).key, "vault.st.rolled_back");
+  assert.equal(A.vaultCheckTone({ id: "callback_https", ok: false }), "warn");
+  assert.equal(A.vaultCheckTone({ id: "id_format", ok: false }), "warn");
+  assert.equal(A.vaultCheckTone({ id: "secret_set", ok: false }), "ko");
+  assert.equal(A.vaultCheckTone({ id: "secret_set", ok: true }), "ok");
+  for (const id of ["id_set", "id_format", "secret_set", "authorize_url", "callback_https"]) assert.ok(`vault.check.${id}` in ADMIN_STRINGS.fr, id);
   for (const r of ["no_data_key", "no_database"]) assert.ok(`vault.off.${r}` in ADMIN_STRINGS.en, r);
 });
 
@@ -119,7 +131,34 @@ test("« Réglages sécurisés »: the pasted value is masked, never stored in t
   assert.ok(vault.length > 1000);
   assert.ok(!/localStorage|sessionStorage|console\./.test(vault), "no storage, no console in the vault code");
   assert.match(vault, /type: row\.secret \? "password" : "text"/);
-  for (const attr of ['autocomplete: "off"', 'spellcheck: "false"', 'autocapitalize: "off"', "maxlength:", '"aria-pressed": "false"']) assert.ok(vault.includes(attr), attr);
+  // « off » is ignored on a password field by most browsers: a secret's field asks for a new password (never saved)
+  assert.match(vault, /autocomplete: row\.secret \? "new-password" : "off"/);
+  for (const attr of ['"data-1p-ignore": "true"', '"data-lpignore": "true"', 'spellcheck: "false"', 'autocapitalize: "off"', "maxlength:", '"aria-pressed": "false"']) assert.ok(vault.includes(attr), attr);
   assert.match(vault, /input\.value = "";/);
   assert.ok(!/innerHTML/.test(vault), "text nodes only");
+});
+
+test("« Réglages sécurisés »: a write the server wants confirmed asks for the code once, then is sent again", async () => {
+  const calls = [];
+  const replies = [{ ok: false, status: 403, code: "reauth" }, { ok: true, status: 200 }];
+  const send = async () => (calls.push("send"), replies.shift());
+  const signIn = async (code) => (calls.push(`sign-in ${code}`), { ok: true, status: 200 });
+  const r = await A.withStepUp(send, async () => "the-admin-code", signIn);
+  assert.equal(r.ok, true);
+  assert.deepEqual(calls, ["send", "sign-in the-admin-code", "send"]);
+  // cancelled: nothing more is sent
+  const once = await A.withStepUp(async () => ({ ok: false, status: 403, code: "reauth" }), async () => null, signIn);
+  assert.equal(once.code, "reauth");
+  // a wrong code: its answer, and the write is not sent again
+  let sent = 0;
+  const wrong = await A.withStepUp(
+    async () => (sent++, { ok: false, status: 403, code: "reauth" }),
+    async () => "nope",
+    async () => ({ ok: false, status: 401, code: "bad_code" }),
+  );
+  assert.equal(wrong.code, "bad_code");
+  assert.equal(sent, 1);
+  // any other answer goes straight back (the account door, a 422, a success)
+  const other = await A.withStepUp(async () => ({ ok: false, status: 403, code: "account_door" }), async () => assert.fail("asked"), signIn);
+  assert.equal(other.code, "account_door");
 });

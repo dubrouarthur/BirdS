@@ -838,7 +838,7 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
     async def github_oauth_callback(request: Request, code: str = "", state: str = ""):
         if not rate_allow(request):
             raise fail(429, "rate_limited", "too many requests")
-        cfg = _oauth_cfg()
+        cfg = await asyncio.to_thread(_oauth_cfg)  # the sealed settings may read the database: never on the loop
         if cfg is None:
             raise fail(404, "oauth_off", "GitHub sign-in is not set up on this deployment")
         nonce = request.cookies.get("bird_gh_oauth") or ""

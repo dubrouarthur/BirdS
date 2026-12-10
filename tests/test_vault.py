@@ -4,8 +4,11 @@ to a browser nor writes it in a log; the environment keeps precedence; GitHub's 
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
+import threading
+import time
 
 import pytest
 
@@ -14,7 +17,7 @@ pytest.importorskip("fastapi")
 from fake_supabase import PUBLISHABLE, SECRET, URL, FakeSupabase
 from fastapi.testclient import TestClient
 
-from birds.web import codegit_web, vault
+from birds.web import admin, codegit_web, vault
 from birds.web.server import create_app
 from birds.web.settings import Settings
 from birds.web.workspace import crypto
@@ -137,8 +140,11 @@ def test_set_replace_delete_never_return_or_log_a_secret(capsys):
     assert SEC not in out and new not in out and SEC[-8:] not in out
     lines = [json.loads(x) for x in out.splitlines() if x.startswith("{") and '"vault_' in x]
     assert [x["action"] for x in lines] == ["vault_set", "vault_set", "vault_replace", "vault_delete", "vault_delete"]
-    assert all(set(x) <= {"event", "action", "via", "ok", "setting"} for x in lines)
+    assert all(set(x) <= {"event", "action", "via", "ok", "setting", "public"} for x in lines)
     assert lines[0]["setting"] == "BIRD_GITHUB_CLIENT_SECRET"
+    # a secret's line never carries a value; the client id's (public by nature) says old -> new, for an alert
+    assert all("public" not in x for x in lines if x["setting"] == "BIRD_GITHUB_CLIENT_SECRET")
+    assert lines[1]["public"] == {"from": None, "to": CID}
 
 
 def test_values_are_validated_without_being_repeated():
@@ -208,6 +214,10 @@ def test_environment_wins_over_the_sealed_value(monkeypatch):
     assert vault.setting("BIRD_GITHUB_CLIENT_ID") == "Iv1.0123456789abcdef"
     r = row(c, "BIRD_GITHUB_CLIENT_ID")
     assert r["source"] == "env" and r["stored"] is True and r["hint"] == "Iv1.0123456789abcdef"
+    # a secret from the environment: not even its last characters reach the console
+    monkeypatch.setenv("BIRD_GITHUB_CLIENT_SECRET", SEC)
+    r = row(c, "BIRD_GITHUB_CLIENT_SECRET")
+    assert r["source"] == "env" and r["hint"] == "••••" and SEC[-2:] not in json.dumps(r)
     # a name outside the catalog is never looked up in the vault
     assert vault.setting("BIRD_SOMETHING_ELSE") is None
 
@@ -223,6 +233,13 @@ def test_the_cache_reads_the_database_again_after_its_ttl():
     fake.vault.clear()  # another instance deleted it
     assert v.get("BIRD_GITHUB_CLIENT_ID") == CID  # still cached
     now[0] += vault.TTL_S + 1
+    # due: served from the cache at once while ONE background thread reads the database (stale-while-revalidate)
+    gate, inner = threading.Event(), v.rpc
+    v.rpc = lambda n, a: (gate.wait(5), inner(n, a))[1]
+    assert v.get("BIRD_GITHUB_CLIENT_ID") == CID
+    assert v.get("BIRD_GITHUB_CLIENT_ID") == CID  # no second reader, nobody waits
+    gate.set()
+    v.join(5)
     assert v.get("BIRD_GITHUB_CLIENT_ID") is None
 
 
@@ -282,3 +299,217 @@ def test_the_catalog_is_complete():
         for field in (spec.label, spec.help, spec.where):
             assert set(field) == {"fr", "en"} and all(v.strip() for v in field.values())
         assert spec.max_len <= vault.VALUE_MAX
+
+
+# ---------------------------------------------------------------- hardening (security review of the vault)
+
+
+def _ring(raw=DATA_KEY):
+    return crypto.Keyring.parse(raw)
+
+
+def _memory_db():
+    """The three functions of 0018_vault.sql over a dict, without HTTP (a direct ``rpc``)."""
+    fake = FakeSupabase(fixed_code="123456")
+    client = fake.client()
+
+    def rpc(name, args):
+        r = client.post(f"{URL}/rest/v1/rpc/{name}", json=args, headers={"apikey": SECRET, "Authorization": f"Bearer {SECRET}"})
+        if r.status_code != 200:
+            raise RuntimeError("unavailable")
+        return r.json()
+
+    return fake, rpc
+
+
+def test_a_slow_database_never_blocks_the_event_loop_nor_a_reader():
+    fake, rpc = _memory_db()
+    v = vault.Vault(rpc, _ring())
+    v.put("BIRD_GITHUB_CLIENT_ID", CID)
+    gate = threading.Event()
+    v.rpc = lambda n, a: (gate.wait(5), rpc(n, a))[1]
+    v._loaded -= vault.TTL_S + 1  # due
+
+    async def on_the_loop():
+        t0 = time.monotonic()
+        got = v.get("BIRD_GITHUB_CLIENT_ID")
+        return got, time.monotonic() - t0
+
+    got, took = asyncio.run(on_the_loop())
+    assert got == CID and took < 0.5  # the cached value, at once; the read goes on in the background
+    # another thread meanwhile (a worker of /api/code/github/config): never waits on the reader's lock
+    t0 = time.monotonic()
+    assert v.get("BIRD_GITHUB_CLIENT_ID") == CID and time.monotonic() - t0 < 0.5
+    gate.set()
+    v.join(5)
+
+
+def test_the_first_read_never_runs_on_the_event_loop():
+    fake, rpc = _memory_db()
+    vault.Vault(rpc, _ring()).put("BIRD_GITHUB_CLIENT_ID", CID)
+    gate = threading.Event()
+    v = vault.Vault(lambda n, a: (gate.wait(5), rpc(n, a))[1], _ring())
+
+    async def on_the_loop():
+        t0 = time.monotonic()
+        return v.get("BIRD_GITHUB_CLIENT_ID"), time.monotonic() - t0
+
+    got, took = asyncio.run(on_the_loop())
+    assert got is None and took < 0.5  # nothing cached yet: none, without waiting (fails closed)
+    gate.set()
+    v.join(5)
+    assert v.get("BIRD_GITHUB_CLIENT_ID") == CID
+
+
+def test_the_github_callback_reads_the_settings_off_the_event_loop(monkeypatch):
+    seen = []
+
+    def spy():
+        try:
+            asyncio.get_running_loop()
+            seen.append("loop")
+        except RuntimeError:
+            seen.append("thread")
+        return None
+
+    monkeypatch.setattr(codegit_web, "_oauth_cfg", spy)
+    app, _ = make()
+    r = TestClient(app).get("/api/code/github/oauth/callback?code=abcdefgh12&state=x")
+    assert r.status_code == 404 and seen == ["thread"]
+
+
+def test_values_are_dropped_when_the_database_stays_away_too_long():
+    fake, rpc = _memory_db()
+    now = [1000.0]
+    v = vault.Vault(rpc, _ring(), clock=lambda: now[0])
+    v.put("BIRD_GITHUB_CLIENT_SECRET", SEC)
+    fake.down = True
+    now[0] += vault.TTL_S + 1
+    assert v.get("BIRD_GITHUB_CLIENT_SECRET") == SEC  # within the limit: the last value stays
+    v.join(5)
+    assert v.last_error == "unavailable"
+    now[0] = 1000.0 + vault.MAX_STALE_S + 1
+    assert v.get("BIRD_GITHUB_CLIENT_SECRET") is None  # past it: fail closed (a deleted secret does not live on)
+    v.join(5)
+    assert v.entries() == {}
+    fake.down = False
+    now[0] += vault.RETRY_S + 1
+    v.refresh(force=True)
+    assert v.get("BIRD_GITHUB_CLIENT_SECRET") == SEC
+
+
+def test_an_older_sealed_value_put_back_is_refused(capsys):
+    fake, rpc = _memory_db()
+    v = vault.Vault(rpc, _ring())
+    v.put("BIRD_GITHUB_CLIENT_SECRET", SEC)
+    old_row = dict(fake.vault["BIRD_GITHUB_CLIENT_SECRET"])
+    new = SEC[:-2] + "x7"
+    v.put("BIRD_GITHUB_CLIENT_SECRET", new)
+    assert fake.vault["BIRD_GITHUB_CLIENT_SECRET"]["rev"] > old_row["rev"]
+    # through the functions (the secret key's holder): an old revision is refused, even after a delete
+    old_args = {"n": "BIRD_GITHUB_CLIENT_SECRET", "kid": old_row["key_id"], "b64": old_row["blob"], "r": old_row["rev"]}
+    assert rpc("bird_vault_put", old_args) == {"ok": False, "reason": "stale"}
+    v.delete("BIRD_GITHUB_CLIENT_SECRET")
+    assert rpc("bird_vault_put", old_args) == {"ok": False, "reason": "stale"}
+    v.put("BIRD_GITHUB_CLIENT_SECRET", new)
+    # raw database access (a restored backup): row and revision rewound together; this process refuses it
+    fake.vault["BIRD_GITHUB_CLIENT_SECRET"] = old_row
+    v.refresh(force=True)
+    assert v.get("BIRD_GITHUB_CLIENT_SECRET") is None
+    assert v.entries()["BIRD_GITHUB_CLIENT_SECRET"]["rolled_back"] is True
+    # the sealed revision must be the row's: an old blob under a new revision number does not open either
+    fake.vault["BIRD_GITHUB_CLIENT_SECRET"] = {**old_row, "rev": old_row["rev"] + 10**9}
+    v.refresh(force=True)
+    assert v.get("BIRD_GITHUB_CLIENT_SECRET") is None
+    out = capsys.readouterr().out
+    assert SEC not in out and new not in out
+    actions = [json.loads(x)["action"] for x in out.splitlines() if x.startswith("{")]
+    assert "vault_rolled_back" in actions and "vault_mismatch" in actions
+
+
+def test_rotation_flags_and_reseals_the_values_on_the_old_key():
+    fake, rpc = _memory_db()
+    old = "k1:" + base64.urlsafe_b64encode(b"\x11" * 32).decode().rstrip("=")
+    new = "k2:" + base64.urlsafe_b64encode(b"\x33" * 32).decode().rstrip("=")
+    vault.Vault(rpc, _ring(old)).put("BIRD_GITHUB_CLIENT_SECRET", SEC)
+    vault.Vault(rpc, _ring(old)).put("BIRD_GITHUB_CLIENT_ID", CID)
+    both = vault.Vault(rpc, _ring(new + "," + old))
+    assert both.entries()["BIRD_GITHUB_CLIENT_SECRET"]["reseal"] is True
+    vault.install(both)
+    assert {r["name"]: r["reseal"] for r in vault.public_view(both)["settings"]} == {
+        "BIRD_GITHUB_CLIENT_ID": True, "BIRD_GITHUB_CLIENT_SECRET": True}
+    got = both.reseal_all()
+    assert got == {"resealed": 2, "changed": 0, "left": 0}
+    assert {r["key_id"] for r in fake.vault.values()} == {"k2"}
+    assert both.reseal_all() == {"resealed": 0, "changed": 0, "left": 0}
+    only_new = vault.Vault(rpc, _ring(new))  # the old key dropped: everything still opens
+    assert only_new.get("BIRD_GITHUB_CLIENT_SECRET") == SEC and only_new.get("BIRD_GITHUB_CLIENT_ID") == CID
+
+
+def test_the_rekey_script_reseals_the_vault_and_refuses_to_finish_with_rows_left(capsys):
+    import importlib.util
+    from pathlib import Path
+
+    spec = importlib.util.spec_from_file_location("rekey_vault", Path(__file__).parents[1] / "scripts/rekey_workspace.py")
+    rekey = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(rekey)
+    fake, rpc = _memory_db()
+    old = "k1:" + base64.urlsafe_b64encode(b"\x11" * 32).decode().rstrip("=")
+    new = "k2:" + base64.urlsafe_b64encode(b"\x33" * 32).decode().rstrip("=")
+    gone = "k0:" + base64.urlsafe_b64encode(b"\x44" * 32).decode().rstrip("=")
+    vault.Vault(rpc, _ring(old)).put("BIRD_GITHUB_CLIENT_SECRET", SEC)
+    vault.Vault(rpc, _ring(gone)).put("BIRD_GITHUB_CLIENT_ID", CID)  # its key is already gone: cannot be re-sealed
+    assert rekey.reseal_vault(rpc, _ring(new + "," + old)) == 1
+    out = capsys.readouterr().out
+    assert SEC not in out and CID not in out and '"resealed": 1' in out
+    assert fake.vault["BIRD_GITHUB_CLIENT_SECRET"]["key_id"] == "k2"
+
+
+def test_a_code_session_changes_a_sealed_setting_only_with_the_code_just_typed(monkeypatch):
+    app, fake = make()
+    c = signed(app)
+    real = time.time
+    monkeypatch.setattr(time, "time", lambda: real() + vault.STEP_UP_S + 60)  # signed in 6 minutes ago
+    r = put(c, "BIRD_GITHUB_CLIENT_ID", CID)
+    assert r.status_code == 403 and r.json()["detail"]["code"] == "reauth" and fake.vault == {}
+    d = c.post("/api/admin/vault/BIRD_GITHUB_CLIENT_ID/delete", headers=WRITE)
+    assert d.status_code == 403 and d.json()["detail"]["code"] == "reauth"
+    # reading and « Tester » stay open; the code typed again opens the writes for 5 minutes
+    assert c.get("/api/admin/vault").status_code == 200
+    assert c.post("/api/admin/vault/test/github", headers=WRITE).status_code == 200
+    assert c.post("/api/admin/session", json={"code": CODE}).status_code == 200
+    assert put(c, "BIRD_GITHUB_CLIENT_ID", CID).status_code == 200
+
+
+def test_with_the_account_door_open_the_shared_code_cannot_change_a_sealed_setting(monkeypatch):
+    app, fake = make()
+    c = signed(app)
+    monkeypatch.setattr(admin.Admin, "by_account", property(lambda self: True))
+    r = put(c, "BIRD_GITHUB_CLIENT_ID", CID)
+    assert r.status_code == 403 and r.json()["detail"]["code"] == "account_door" and fake.vault == {}
+
+
+def test_the_github_check_warns_about_an_http_callback(monkeypatch):
+    app, _ = make()
+    c = signed(app)
+    monkeypatch.setenv("BIRD_GITHUB_CLIENT_ID", CID)
+    monkeypatch.setenv("BIRD_GITHUB_CLIENT_SECRET", SEC)
+    got = c.post("/api/admin/vault/test/github", headers=WRITE).json()  # TestClient: http://testserver
+    checks = {x["id"]: x["ok"] for x in got["checks"]}
+    assert checks["callback_https"] is False and got["ok"] is True  # advice, not a failure
+    monkeypatch.setenv("BIRD_PUBLIC_URL", "https://www.askbird.io")
+    got = c.post("/api/admin/vault/test/github", headers=WRITE).json()
+    assert {x["id"]: x["ok"] for x in got["checks"]}["callback_https"] is True
+
+
+def test_the_migration_keeps_a_revision_high_water_mark():
+    from pathlib import Path
+
+    sql = (Path(__file__).parents[1] / "deploy/supabase/migrations/0018_vault.sql").read_text()
+    for part in ("create table if not exists bird.vault_rev", "r <= v_high", "'stale'", "'changed'",
+                 "greatest(bird.vault_rev.rev, excluded.rev)", "revoke all on bird.vault_rev from public, anon, authenticated",
+                 "grant execute on function public.bird_vault_put(text, text, text, bigint, bigint) to service_role"):  # fmt: skip
+        assert part in sql, part
+    # the delete keeps the high-water mark: only bird.vault loses the row
+    delete = sql[sql.index("function public.bird_vault_delete"):]
+    assert "vault_rev" not in delete.split("$$")[1]

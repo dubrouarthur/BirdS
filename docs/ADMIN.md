@@ -69,7 +69,7 @@ Garde-fous :
 ## Réglages sécurisés (coffre de la console)
 
 Ajout du 10/12/2026. Code : `birds/web/vault.py` (catalogue, scellement, cache, routes), onglet « Réglages
-sécurisés » de `birds/web/admin/` ; base : `deploy/supabase/migrations/0015_vault.sql` (**pas encore appliquée** :
+sécurisés » de `birds/web/admin/` ; base : `deploy/supabase/migrations/0018_vault.sql` (**pas encore appliquée** :
 à appliquer par le propriétaire) ; tests : `tests/test_vault.py`, `tests/js/admin.test.mjs`,
 `tests/e2e/admin_vault.spec.js` (360 px et 1280 px, clair et sombre, FR et EN).
 
@@ -85,7 +85,7 @@ avec `vault.setting("BIRD_…")` là où le code lisait `os.environ`. Aujourd'hu
 
 | Réglage | Secret | Contrôle « Tester » |
 |---|---|---|
-| `BIRD_GITHUB_CLIENT_ID` | non (affiché en entier) | présent, format GitHub (`Ov23…`, `Iv23…`, `Iv1.…`, 20 hex : un avertissement seulement), adresse d'autorisation construite |
+| `BIRD_GITHUB_CLIENT_ID` | non (affiché en entier) | présent, format GitHub (`Ov23…`, `Iv23…`, `Iv1.…`, 20 hex : un avertissement seulement), adresse d'autorisation construite, URL de rappel en https (avertissement : poser `BIRD_PUBLIC_URL`) |
 | `BIRD_GITHUB_CLIENT_SECRET` | oui | présent |
 
 « Tester » ne contacte personne (ni GitHub, ni la base quand les valeurs viennent de l'environnement) et donne l'URL de
@@ -99,8 +99,13 @@ rappel à déclarer dans l'application GitHub (`BIRD_PUBLIC_URL` ou l'adresse de
 3. sinon rien (la fonction qui en dépend reste coupée, par ex. « Se connecter à GitHub »).
 
 Les valeurs scellées sont gardées en mémoire 60 s (`TTL_S`) ; une écriture sur cette instance relit aussitôt ; les
-autres instances suivent en 60 s au plus. Après un échec de lecture, la base n'est pas redemandée avant 10 s et les
-dernières valeurs connues restent en service (la console le signale). La console montre la source de chaque réglage
+autres instances suivent en 60 s au plus. La relecture ne bloque personne : la valeur en cache est servie pendant
+qu'**un seul** fil d'arrière-plan relit la base ; aucun lecteur n'attend le verrou d'un autre et rien ne s'exécute sur
+la boucle d'événements (le retour OAuth de GitHub lit ses réglages dans un fil, `asyncio.to_thread`) ; seule la toute
+première lecture du processus, hors boucle, attend sa réponse. Après un échec de lecture, la base n'est pas
+redemandée avant 10 s et les dernières valeurs connues restent en service (la console le signale) ; au-delà de
+10 minutes sans lecture réussie (`MAX_STALE_S`), elles sont abandonnées : un secret supprimé sur une instance ne
+survit pas indéfiniment sur une autre qui ne joint plus la base. La console montre la source de chaque réglage
 (« Variable d'environnement », « Défini le … », « Non défini ») ; une valeur scellée masquée par l'environnement est
 signalée comme telle.
 
@@ -108,12 +113,25 @@ signalée comme telle.
 `birds/web/workspace/crypto.py`, type `setting`), données associées `bird-data|v1|deployment|setting|<NOM>` : une ligne
 recopiée sous un autre nom ne s'ouvre pas. Sans `BIRD_DATA_KEY` valide, rien ne peut être scellé ni relu (aucune clé
 de secours). Une valeur scellée avec une clé qui n'est plus dans le trousseau est affichée « Illisible » et **jamais
-utilisée** : la recoller. Rotation : mettre la nouvelle clé en tête de `BIRD_DATA_KEY` en gardant l'ancienne derrière,
-recoller (« Remplacer ») chaque réglage, puis retirer l'ancienne clé.
+utilisée** : la recoller. Rotation (`docs/SYNC.md`) : mettre la nouvelle clé en tête de `BIRD_DATA_KEY` en gardant
+l'ancienne derrière ; la console signale « scellé avec l'ancienne clé » ; `scripts/rekey_workspace.py` rescelle ces
+réglages avec la nouvelle clé (compare-and-swap sur la révision) et ne termine à « 0 left » (code de sortie 0) que
+lorsqu'il n'en reste plus ; retirer alors l'ancienne clé.
+
+**Pas de rejeu.** Chaque écriture scelle une révision **avec** la valeur (`{"v", "rev"}`, en millisecondes, toujours
+au-dessus de la précédente) ; la colonne `rev` de la ligne doit être celle-là (un blob déplacé à la main ne s'ouvre
+pas). `bird.vault_rev` garde la plus haute révision jamais écrite par nom, suppressions comprises, et
+`bird_vault_put` refuse toute révision qui n'est pas au-dessus : qui détient la clé secrète de Supabase (et n'atteint
+que ces fonctions) ne peut pas remettre un ancien secret, même révoqué puis supprimé. Un accès SQL direct (une
+sauvegarde restaurée) peut tout rembobiner : chaque instance en service garde la plus haute révision vue et refuse
+une révision plus basse (« Refusé : une version plus ancienne a été remise », ligne de journal `vault_rolled_back`).
 
 **Ce que voit le navigateur.** Jamais la valeur d'un secret : seulement « Défini le <date> · •••• » + ses 2 derniers
-caractères (rien de plus pour un secret de moins de 12 caractères). Un réglage non secret est affiché en entier.
-Champ de saisie : `type=password` pour un secret, `autocomplete=off`, sans correcteur ni majuscule automatique,
+caractères (rien de plus pour un secret de moins de 12 caractères) ; un secret posé dans l'environnement de
+l'hébergement n'est montré que « •••• » (pas un caractère ne quitte le serveur). Un réglage non secret est affiché en
+entier. Champ de saisie : `type=password` et `autocomplete=new-password` pour un secret (`off` est ignoré par la
+plupart des navigateurs sur un champ mot de passe ; avec `data-1p-ignore` / `data-lpignore`, aucun gestionnaire ne
+propose de l'enregistrer), sans correcteur ni majuscule automatique,
 longueur maximale du catalogue, bouton « Afficher / Masquer » (désactivé par défaut, sans script en ligne : CSP
 stricte) ; le champ est vidé et remasqué après chaque envoi, réussi ou non. Rien n'est gardé dans le stockage du
 navigateur.
@@ -125,18 +143,31 @@ navigateur.
 - `POST /api/admin/vault/test/{groupe}` : « Tester ».
 
 Les écritures exigent la même origine et `X-Bird-Admin: 1`, et sont limitées à 10 par 10 minutes et par réseau, 30
-par heure en tout (par instance). Une valeur refusée donne `422 bad_value` sans jamais être répétée (le gestionnaire
+par heure en tout (par instance). Un réglage scellé décide de l'application GitHub que **chaque** personne autorise :
+le modifier demande plus qu'une session ouverte. Porte « compte » active : seule une session ouverte par le compte du
+propriétaire écrit (`403 account_door` pour le code partagé). Porte « code » : le code doit avoir été saisi il y a
+moins de 5 minutes (`STEP_UP_S`) ; sinon `403 reauth` et la console redemande le code (fenêtre « Confirmer avec le
+code d'administration »), renouvelle la session et renvoie la même écriture (les mauvais codes comptent dans les
+limites de la connexion). Une session volée de 30 minutes ne suffit donc pas. Une valeur refusée donne `422 bad_value` sans jamais être répétée (le gestionnaire
 422 de l'app ne renvoie pas l'entrée). Journal : une ligne par écriture ou test, avec le **nom** du réglage seulement :
 `{"event": "admin", "action": "vault_set" | "vault_replace" | "vault_delete" | "vault_test", "via": "code", "ok": true, "setting": "BIRD_GITHUB_CLIENT_SECRET"}`.
+Pour l'identifiant client (public par nature, GitHub l'affiche dans l'adresse de connexion), la ligne dit aussi
+l'ancien et le nouveau, `"public": {"from": "Ov23…", "to": "Ov23…"}`, pour pouvoir alerter sur un changement
+d'application ; jamais pour un secret. Anomalies : `vault_rolled_back`, `vault_mismatch` (une ligne par anomalie).
 
-**Base (`0015_vault.sql`).** Table `bird.vault` (nom, identifiant de clé, octets scellés, date), RLS activée sans
+**Base (`0018_vault.sql`).** Numérotée 0018 : trois autres branches revendiquent 0015 (connecteurs du chat, projets
+de code, modèles activés), 0015 à 0017 leur restent quel que soit l'ordre de fusion. Tables `bird.vault` (nom,
+identifiant de clé, octets scellés, révision, date) et `bird.vault_rev` (plus haute révision par nom), RLS activée sans
 politique, droits retirés à `public`, `anon`, `authenticated` ; trois fonctions `security definer` à `search_path` vide,
-exécutables par `service_role` seulement : `bird_vault_list()`, `bird_vault_put(n, kid, b64)`,
-`bird_vault_delete(n)`. La base ne contient jamais de valeur en clair.
+exécutables par `service_role` seulement : `bird_vault_list()`, `bird_vault_put(n, kid, b64, r, expect)` (refuse
+`stale` / `changed`), `bird_vault_delete(n)`. La base ne contient jamais de valeur en clair. Vérifiée sur un
+PostgreSQL 16 local (pose, rejeu refusé avant et après suppression, compare-and-swap, `anon` refusé).
 
-Pour l'activer en production : appliquer `0015_vault.sql`, vérifier que `BIRD_DATA_KEY` est posée (elle l'est si la
-synchronisation est prête), redéployer, puis ouvrir `/admin` → « Réglages sécurisés », coller l'identifiant et le
-secret de l'application GitHub, « Tester », et déclarer l'URL de rappel affichée dans l'application GitHub.
+Pour l'activer en production : appliquer `0018_vault.sql`, vérifier que `BIRD_DATA_KEY` est posée (elle l'est si la
+synchronisation est prête) **et `BIRD_PUBLIC_URL`** (l'adresse publique en https : derrière un proxy, l'adresse de la
+requête peut être l'hôte interne en `http://` ; « Tester » le signale par « URL de rappel en https »), redéployer,
+puis ouvrir `/admin` → « Réglages sécurisés », coller l'identifiant et le secret de l'application GitHub, « Tester »,
+et déclarer l'URL de rappel affichée dans l'application GitHub.
 
 ## Base (`0007_admin.sql`, appliquée le 02/12/2026 sur le projet Bird)
 

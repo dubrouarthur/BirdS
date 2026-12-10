@@ -5,11 +5,13 @@
 // Uses the preinstalled Playwright (require('playwright')); never run `playwright install`.
 // Checks, at 360 px and 1280 px, light and dark, French and English:
 //   - the tab, the GitHub card, « Non défini » on both settings;
-//   - the paste field: password type, autocomplete off, no spellcheck, a max length; « Afficher » reveals and hides;
+//   - the paste field: password type, autocomplete new-password (never offered to a password manager), no
+//     spellcheck, a max length; « Afficher » reveals and hides;
 //   - an empty paste and a malformed value: an inline error, nothing sent or nothing kept;
 //   - saving: the field is cleared and masked again, the state reads « Défini le … · •••• + 2 characters », the page
 //     never holds the value (DOM, responses), « Remplacer », « Supprimer » (asks first);
-//   - « Tester »: the checks and the callback URL, no request outside Bird;
+//   - « Tester »: the checks and the callback URL (an http callback: a warning), no request outside Bird;
+//   - a write past the step-up window: the console asks for the admin code, then the same write goes through;
 //   - no CSP or script error, no third party, no horizontal scroll. Screenshots: look at them.
 const { chromium } = require("playwright");
 const { spawn } = require("child_process");
@@ -36,8 +38,8 @@ const CONFIGS = [
 ].filter((c) => !ONLY || c.name === ONLY);
 
 const TEXT = {
-  fr: { tab: /Réglages/, none: "Non défini", set: "Défini le", show: "Afficher", hide: "Masquer", empty: "Collez d'abord une valeur.", form: "n'a pas la forme attendue", saved: "scellé et enregistré", replace: "Remplacer", del: "Supprimer", deleted: "supprimé", test: "Tester", ready: "Tout est prêt", notReady: "pas encore prête" },
-  en: { tab: /Settings|Secure settings/, none: "Not set", set: "Set on", show: "Show", hide: "Hide", empty: "Paste a value first.", form: "does not have the expected form", saved: "sealed and saved", replace: "Replace", del: "Delete", deleted: "deleted", test: "Test", ready: "Everything is ready", notReady: "not ready yet" },
+  fr: { https: "URL de rappel en https", reauth: "Confirmer avec le code", tab: /Réglages/, none: "Non défini", set: "Défini le", show: "Afficher", hide: "Masquer", empty: "Collez d'abord une valeur.", form: "n'a pas la forme attendue", saved: "scellé et enregistré", replace: "Remplacer", del: "Supprimer", deleted: "supprimé", test: "Tester", ready: "Tout est prêt", notReady: "pas encore prête" },
+  en: { https: "Callback URL in https", reauth: "Confirm with the admin code", tab: /Settings|Secure settings/, none: "Not set", set: "Set on", show: "Show", hide: "Hide", empty: "Paste a value first.", form: "does not have the expected form", saved: "sealed and saved", replace: "Replace", del: "Delete", deleted: "deleted", test: "Test", ready: "Everything is ready", notReady: "not ready yet" },
 };
 
 let failures = 0;
@@ -49,10 +51,10 @@ const check = (cond, what) => {
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const up = () => new Promise((resolve) => http.get(BASE + "/api/health", (res) => (res.resume(), resolve(res.statusCode === 200))).on("error", () => resolve(false)));
-const post = (p) =>
+const post = (p, body = {}) =>
   new Promise((resolve) => {
     const req = http.request(BASE + p, { method: "POST", headers: { "Content-Type": "application/json" } }, (res) => (res.resume(), res.on("end", resolve)));
-    req.end("{}");
+    req.end(JSON.stringify(body));
   });
 const noScroll = (page) => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 0.5);
 const shot = (page, file) => page.screenshot({ path: path.join(OUT, file), fullPage: true });
@@ -93,7 +95,7 @@ async function journey(browser, cfg) {
     const el = document.querySelector(sel);
     return { type: el.type, ac: el.getAttribute("autocomplete"), sp: el.getAttribute("spellcheck"), max: el.maxLength, label: !!document.querySelector(`label[for="${el.id}"]`) };
   }, SEC_IN);
-  check(attrs.type === "password" && attrs.ac === "off" && attrs.sp === "false" && attrs.max === 128 && attrs.label, `the paste field is masked, off for autocomplete and spellcheck, max 128, labelled (${JSON.stringify(attrs)})`);
+  check(attrs.type === "password" && attrs.ac === "new-password" && attrs.sp === "false" && attrs.max === 128 && attrs.label, `the paste field is masked, new-password for autocomplete, no spellcheck, max 128, labelled (${JSON.stringify(attrs)})`);
   check((await page.locator(ID_IN).getAttribute("type")) === "text", "the client id (not a secret) is a plain field");
   check(await noScroll(page), "no horizontal scroll");
   await shot(page, `admin-vault-empty-${name}.png`);
@@ -138,17 +140,31 @@ async function journey(browser, cfg) {
   await page.click("#vault-test-github");
   await page.waitForSelector("#vault-res-github");
   const res = await page.locator("#vault-res-github").innerText();
-  check(res.includes(T.ready) && res.includes("/api/code/github/oauth/callback") && !res.includes("!"), "« Tester »: ready, every check passed, with the callback URL");
+  check(res.includes(T.ready) && res.includes("/api/code/github/oauth/callback"), "« Tester »: ready, with the callback URL");
+  check(res.includes(T.https) && (await page.locator("#vault-res-github .vault-check-warn").count()) === 1 && (await page.locator("#vault-res-github .vault-check-ko").count()) === 0,
+    "an http callback (no BIRD_PUBLIC_URL here): one warning, no failure");
   check(await noScroll(page), "no horizontal scroll (after the check)");
   await shot(page, `admin-vault-set-${name}.png`);
 
-  // delete asks first
+  // delete asks first; past the step-up window (shortened to 1 s here), the admin code is asked again
+  await post("/__test/step_up", { s: 1 });
+  await sleep(1200);
   await sec.locator(`#vault-del-bird-github-client-secret`).click();
   await page.waitForSelector("dialog.dialog[open]");
   check(await page.evaluate(() => !document.activeElement.classList.contains("btn-danger")), "deleting asks first, the focus on « Annuler »");
   await shot(page, `admin-vault-delete-${name}.png`);
   await page.click("dialog.dialog[open] .btn-danger");
+  await page.waitForSelector("#dlg-code-input");
+  check((await page.locator("#dlg-code-title").innerText()).startsWith(T.reauth), "the code is asked again before a sealed setting changes");
+  check(await page.evaluate(() => document.activeElement?.id === "dlg-code-input"), "the focus is on the code field");
+  check((await page.locator("#dlg-code-input").getAttribute("type")) === "password", "the code field is masked");
+  check(await noScroll(page), "no horizontal scroll (code dialog)");
+  await shot(page, `admin-vault-reauth-${name}.png`);
+  await page.fill("#dlg-code-input", CODE);
+  await page.click("dialog.dialog[open] button[type=submit]");
   await toastHas(page, T.deleted);
+  check((await page.locator("#dlg-code-input").count()) === 0, "the code dialog is gone (and its field emptied)");
+  await post("/__test/step_up", { s: 300 });
   await page.waitForFunction(([sel, x]) => document.querySelector(sel)?.textContent === x, [SEC_ST, T.none]);
   check(true, "deleted: « not set » again");
   await page.click("#vault-test-github");

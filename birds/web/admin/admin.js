@@ -67,6 +67,9 @@ export function errorKey(status, code) {
   if (code === "cache_store") return "err.cache_store";
   if (code === "no_data_key") return "vault.off.no_data_key";
   if (code === "bad_value") return "vault.err.form";
+  if (code === "account_door") return "vault.err.account_door";
+  if (code === "reauth") return "vault.err.reauth";
+  if (code === "bad_code") return "vault.err.bad_code";
   if (status === 429) return "vault.err.busy";
   if (status === 503) return "err.down";
   return "err.generic";
@@ -83,9 +86,31 @@ export function pick(obj, lang) {
 /** A setting's state line: {key, vars, tone} (tone: ok | env | none | warn). */
 export function vaultStatus(lang, row) {
   if (row.source === "env") return { key: "vault.st.env", vars: { hint: row.hint || "" }, tone: "env" };
+  if (row.rolled_back) return { key: "vault.st.rolled_back", vars: {}, tone: "warn" };
   if (row.unreadable) return { key: "vault.st.unreadable", vars: {}, tone: "warn" };
+  if (row.source === "vault" && row.reseal) return { key: "vault.st.reseal", vars: { date: shortDate(row.set_at, lang), hint: row.hint || "" }, tone: "warn" };
   if (row.source === "vault") return { key: "vault.st.set", vars: { date: shortDate(row.set_at, lang), hint: row.hint || "" }, tone: "ok" };
   return { key: "vault.st.none", vars: {}, tone: "none" };
+}
+
+/** The tone of a « Tester » line: ok, warn (advice only: the id's format, an https callback) or ko. */
+export function vaultCheckTone(check) {
+  if (check.ok) return "ok";
+  return check.id === "id_format" || check.id === "callback_https" ? "warn" : "ko";
+}
+
+/**
+ * A sealed setting's write, with the step-up the server may ask for (403 « reauth »: the admin code typed again, the
+ * session is renewed, the same write is sent once more). ``send`` makes the call; ``ask`` resolves to the code or null.
+ */
+export async function withStepUp(send, ask, signIn) {
+  const r = await send();
+  if (r.ok || r.status !== 403 || r.code !== "reauth") return r;
+  const code = await ask();
+  if (!code) return r;
+  const s = await signIn(code);
+  if (!s.ok) return s;
+  return send();
 }
 
 /** What is wrong with a pasted value before it is sent (the server checks the exact form), or null. */
@@ -234,6 +259,51 @@ function askConfirm({ title, body, ok }) {
     document.body.append(dlg);
     dlg.showModal();
     cancel.focus(); // a stray Enter never confirms
+  });
+}
+
+/** The admin code typed again (a sealed setting's write, step-up): resolves to the code, or null when cancelled. */
+function askCode() {
+  const back = document.activeElement;
+  return new Promise((resolve) => {
+    let answer = null;
+    const dlg = h("dialog", { class: "dialog", "aria-labelledby": "dlg-code-title", "aria-describedby": "dlg-code-body" });
+    const input = h("input", {
+      id: "dlg-code-input",
+      type: "password",
+      autocomplete: "off",
+      spellcheck: "false",
+      "data-lpignore": "true",
+      "data-1p-ignore": "true",
+      maxlength: "512",
+      required: true,
+    });
+    const cancel = h("button", { class: "btn btn-quiet", type: "button", text: t("cancel"), onclick: () => dlg.close() });
+    const go = h("button", { class: "btn btn-primary", type: "submit", text: t("vault.reauth.go") });
+    dlg.append(h("form", {
+      class: "dialog-code",
+      onsubmit: (e) => {
+        e.preventDefault();
+        if (!input.value.trim()) return input.focus();
+        answer = input.value;
+        dlg.close();
+      },
+    }, [
+      h("h2", { id: "dlg-code-title", text: t("vault.reauth.title") }),
+      h("p", { id: "dlg-code-body", text: t("vault.reauth.body") }),
+      h("label", { for: input.id, class: "vault-label", text: t("vault.reauth.label") }),
+      input,
+      h("div", { class: "dialog-actions" }, [cancel, go]),
+    ]));
+    dlg.addEventListener("close", () => {
+      input.value = "";
+      dlg.remove();
+      if (back?.isConnected) back.focus();
+      resolve(answer);
+    });
+    document.body.append(dlg);
+    dlg.showModal();
+    input.focus();
   });
 }
 
@@ -888,7 +958,7 @@ function vaultField(row) {
   const input = h("input", {
     id: `vault-in-${id}`,
     type: row.secret ? "password" : "text",
-    autocomplete: "off",
+    autocomplete: row.secret ? "new-password" : "off", // « off » is ignored on a password field: never offered to a manager
     autocorrect: "off",
     autocapitalize: "off",
     spellcheck: "false",
@@ -949,11 +1019,16 @@ function vaultField(row) {
         return;
       }
       save.disabled = true;
-      const r = await call(`/api/admin/vault/${encodeURIComponent(row.name)}`, { method: "POST", body: { value: input.value } });
-      shown();
+      const value = input.value;
+      shown(); // the field is emptied at once; the value lives in this function until the answer, never in the page
+      const r = await withStepUp(
+        () => call(`/api/admin/vault/${encodeURIComponent(row.name)}`, { method: "POST", body: { value } }),
+        askCode,
+        (code) => call("/api/admin/session", { method: "POST", body: { code } }),
+      );
       save.disabled = false;
       if (!r.ok) {
-        if (r.status === 401) return failed(r);
+        if (r.status === 401 && r.code === "admin_signed_out") return failed(r);
         err.textContent = t(errorKey(r.status, r.code));
         err.hidden = false;
         input.setAttribute("aria-invalid", "true");
@@ -998,7 +1073,11 @@ async function vaultDelete(row, label) {
     ok: t("vault.delete"),
   });
   if (!ok) return;
-  const r = await call(`/api/admin/vault/${encodeURIComponent(row.name)}/delete`, { method: "POST", body: {} });
+  const r = await withStepUp(
+    () => call(`/api/admin/vault/${encodeURIComponent(row.name)}/delete`, { method: "POST", body: {} }),
+    askCode,
+    (code) => call("/api/admin/session", { method: "POST", body: { code } }),
+  );
   if (!r.ok) return failed(r);
   toast(t("vault.deleted", { name: label }));
   delete state.vaultTest[row.group];
@@ -1008,7 +1087,7 @@ async function vaultDelete(row, label) {
 function vaultTestView(group, res) {
   if (!res) return null;
   const items = (res.checks || []).map((c) => {
-    const tone = c.ok ? "ok" : c.id === "id_format" ? "warn" : "ko";
+    const tone = vaultCheckTone(c);
     return h("li", { class: `vault-check vault-check-${tone}` }, [
       h("span", { class: "vault-mark", "aria-hidden": "true", text: c.ok ? "✓" : tone === "warn" ? "!" : "✕" }),
       h("span", { text: t("vault.check.line", { what: t(`vault.check.${c.id}`), answer: t(c.ok ? "vault.check.yes" : "vault.check.no") }) }),

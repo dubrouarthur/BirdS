@@ -65,6 +65,8 @@ def main() -> None:
     for name in ("BIRD_GITHUB_CLIENT_ID", "BIRD_GITHUB_CLIENT_SECRET"):
         os.environ.pop(name, None)
     app = create_app(s)
+    from birds.web import vault
+
     box = {"fake": FakeSupabase(fixed_code="123456")}
     seed(box["fake"])
     app.state.accounts.auth._client = box["fake"].client()
@@ -77,9 +79,16 @@ def main() -> None:
         box["fake"] = FakeSupabase(fixed_code="123456")
         seed(box["fake"])
         app.state.accounts.auth._client = box["fake"].client()
+        vault.STEP_UP_S = 300.0
+        return {"ok": True}
+
+    async def step_up(body: dict) -> dict:
+        """The step-up window of the sealed settings' writes, shortened so the spec sees the code asked again."""
+        vault.STEP_UP_S = float(body.get("s", 300.0))
         return {"ok": True}
 
     app.add_api_route("/__test/reset", reset, methods=["POST"])
+    app.add_api_route("/__test/step_up", step_up, methods=["POST"])
     uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")
 
 

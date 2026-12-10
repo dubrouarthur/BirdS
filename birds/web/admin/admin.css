@@ -886,6 +886,11 @@ code {
 .dialog .error {
   color: var(--danger-ink);
 }
+.dialog-code label {
+  font-size: var(--fs-s);
+  font-weight: 600;
+  margin-block-end: calc(-1 * var(--sp-3)); /* the label sits on its field */
+}
 .dialog-actions {
   display: flex;
   justify-content: flex-end;

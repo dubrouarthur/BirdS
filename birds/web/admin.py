@@ -68,11 +68,16 @@ def _fp(key: bytes, *parts: str) -> str:
 _AUDIT_KEY: list[bytes] = [b"bird-admin-audit"]  # replaced by the deployment's own key in register()
 
 
-def audit(action: str, via: str | None, ok: bool, target: str | None = None, **extra) -> None:
+def audit(action: str, via: str | None, ok: bool, target: str | None = None, *, public: dict | None = None,
+          **extra) -> None:  # fmt: skip
     """One line per admin action: never an address, a code, a key or an id in clear. The target is a KEYED hash
     (HMAC with a key derived from BIRD_SIGNING_SECRET): a bare SHA-256 of an address can be reversed by hashing a
-    list of known addresses."""
+    list of known addresses. ``public``: values that are public by nature and worth an alert (an OAuth app's client
+    id, old -> new, birds/web/vault.py), short strings only; never a secret."""
     line = {"event": "admin", "action": action, "via": via, "ok": ok}
+    if public:
+        line["public"] = {k: v for k, v in public.items()
+                          if isinstance(k, str) and (v is None or (isinstance(v, str) and len(v) <= 64))}  # fmt: skip
     if target:
         line["target"] = hmac.new(_AUDIT_KEY[0], target.encode("utf-8"), hashlib.sha256).hexdigest()[:12]
     from birds.harness import cachepolicy
