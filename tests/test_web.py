@@ -966,7 +966,9 @@ def test_static_payload_budget():
     # 14.3 kB, fetched at the first « Modifier la section »; canvas-marks.js 5.3 kB, the document's italic, underline
     # and links; the editor, narrow tables and section highlight in canvas.css, the wiring in canvas.js, strings FR/EN;
     # +59.6 kB): measured 4449228, ceiling 4450000
-    assert total < 4450000, f"static payload is {total} bytes"
+    # its review polish (10/12/2026: the « Tableau » menu, the one-row toolbar at 520 px, the quiet « ⋯ » on a
+    # phone, the table that scrolls while edited; +5.4 kB): measured 4454620, ceiling 4455000
+    assert total < 4455000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

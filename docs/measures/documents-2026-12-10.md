@@ -179,10 +179,24 @@ are never applied: the CSP's `style-src 'self'`; they are read as data).
 - Library: ProseMirror (model, state, view, transform, keymap, history, commands, schema-list, tables, gapcursor,
   dropcursor), pinned versions listed in `birds/web/static/vendor/prosemirror/LICENSE` with their MIT texts; one
   minified ES module, 260 kB (81 kB gzip), fetched at the first « Modifier », never with the chat. Its own budget in
-  `test_static_payload_budget` (270000); the rest of the static payload measured 4449228 (ceiling 4450000).
+  `test_static_payload_budget` (270000); the rest of the static payload measured 4449228 (ceiling 4450000), 4454620 after the review polish (ceiling 4455000).
 
 Checked: `tests/e2e/documents_editor.spec.js` (desktop 1280 and phone 360, light and dark, all checks: bold, a row
 added and typed in, two cells merged, Ctrl+Z / Ctrl+Y, a Word paste, the autosave, the selection sent with the
 next message, the page redrawn with only « Budget » changed, the 360 px cards); `canvas_doc_footnote_edit.spec.js`
 and `documents_ops.spec.js` unchanged and passing. Screenshots: `doc-editor-table-*`, `doc-editor-ask-*`,
 `doc-editor-done-*`, `doc-table-cards-phone-*`.
+
+### Review polish (10/12, third pass)
+
+- The section « ⋯ » on a touch screen is a quiet 40 px icon at the end of the heading's line (it was a white square
+  above each heading); on a desktop it still shows on hover or focus only.
+- The editor's table commands sit in one « Tableau » menu (`role="menu"`, arrows, Échap); with a narrower style menu
+  and « Terminé » as a label alone on a narrow page, the toolbar fits one row at a 520 px panel (463 × 42 px,
+  « Terminé » at its end; it took two rows, 463 × 74 px, before).
+- At 360 px the table being edited scrolls inside itself (figures on one line), the page no longer shifts sideways:
+  the page and its editor may shrink below their content (`min-inline-size: 0`).
+
+Checked: `documents_editor.spec.js` in the four combinations, with a 520 px check of the toolbar; screenshots
+`v4/doc-editor-bar-520-*`, `v4/doc-editor-table-phone-*`, `v4/doc-table-cards-phone-*`. Full pytest 10236 passed
+(the two known flaky tests pass alone), node 864/864, ruff clean.

@@ -5023,7 +5023,7 @@ button.cv-change .cv-change-name {
 /* ------------------------------------------------------------------ the rich editor (canvas-editor.js)
    In the page itself: the page grows while a section is edited, the toolbar stays at the top of the view as the
    person types down the section. Bird's tokens; the page's own (paper) colours inside. */
-.cv-a4.is-editing {
+.cv-a4:has(.cv-pm-host) {
   aspect-ratio: auto;
 }
 .cv-pm-host {
@@ -5224,4 +5224,140 @@ button.cv-change .cv-change-name {
 }
 .cv-doc.is-narrow .cv-pm-bar {
   inset-block-start: 0;
+}
+/* one row at a 520 px panel: the bar takes the page's width, not only the text column's; « Tableau » is a menu */
+.cv-a4 .cv-pm-bar {
+  flex-wrap: nowrap;
+  margin-inline: calc(8px - 11cqi);
+  gap: 0;
+}
+.cv-doc.is-narrow .cv-a4 .cv-pm-bar {
+  flex-wrap: wrap;
+  margin-inline: -8px;
+}
+.cv-pm-bar .cv-pm-btn {
+  min-inline-size: 28px;
+  padding-inline: 4px;
+}
+.cv-pm-bar .cv-pm-btn.is-primary {
+  gap: 4px;
+  padding-inline: 8px 10px;
+  white-space: nowrap;
+}
+.cv-pm-bar .cv-pm-select {
+  max-inline-size: 6.6em;
+  margin-inline: 4px;
+  font-size: 12.5px;
+}
+/* a narrow page (a 520 px panel): the label alone says « Terminé », the style menu a little narrower */
+.cv-doc.is-narrow .cv-pm-btn.is-primary > .icon {
+  display: none;
+}
+.cv-doc.is-narrow .cv-pm-bar .cv-pm-select {
+  max-inline-size: 5.6em;
+  margin-inline: 2px;
+}
+.cv-pm-menubtn .icon + .icon {
+  inline-size: 12px;
+  margin-inline-start: -4px;
+}
+.cv-pm-menuwrap {
+  position: relative;
+  display: inline-flex;
+}
+.cv-pm-menu {
+  position: absolute;
+  inset-block-start: calc(100% + 6px);
+  inset-inline-start: 0;
+  z-index: 8;
+  display: grid;
+  min-inline-size: 13.5em;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: 0 12px 28px -14px rgb(18 26 46 / 0.45);
+}
+.cv-pm-menu[hidden],
+.cv-pm-mitem[hidden] {
+  display: none;
+}
+.cv-pm-mitem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-block-size: 36px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  text-align: start;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.cv-pm-mitem .icon {
+  inline-size: 18px;
+  block-size: 18px;
+  color: var(--ink-2);
+}
+.cv-pm-mitem:hover:not([disabled]),
+.cv-pm-mitem:focus-visible {
+  background: var(--surface-2);
+  outline: none;
+}
+.cv-pm-mitem[disabled] {
+  opacity: 0.4;
+  cursor: default;
+}
+/* editing on a phone: a table keeps its columns and scrolls sideways inside itself, figures on one line */
+.cv-doc.is-narrow :is(.cv-a4:has(.cv-pm-host), .cv-a4-body:has(.cv-pm-host), .cv-pm-host, .cv-pm) {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+.cv-doc.is-narrow .cv-pm table {
+  display: block;
+  overflow-x: auto;
+  table-layout: auto;
+  inline-size: 100%;
+  max-inline-size: 100%;
+}
+.cv-doc.is-narrow .cv-pm :is(th, td) {
+  min-inline-size: 7.5em;
+  white-space: nowrap;
+}
+/* a section's « ⋯ » on a touch screen: a small quiet button on the heading's line, at its end (review 10/12) */
+@media (pointer: coarse) {
+  .cv-sec-head > .cv-doc-tools:not(.is-more) {
+    position: absolute;
+    inset: -4px -8px auto auto;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+  }
+  .cv-sec-head > .cv-doc-tools.is-more {
+    position: absolute;
+    inset: -4px -8px auto auto;
+    z-index: 6;
+  }
+  .cv-sec-head:has(> .cv-doc-tools) > .cv-h1 {
+    padding-inline-end: 40px;
+  }
+  .cv-doc-tools > .cv-btools-more {
+    inline-size: 40px;
+    block-size: 40px;
+    min-block-size: 40px;
+    border: 0;
+    background: none;
+    box-shadow: none;
+    color: var(--t-muted, var(--muted));
+  }
+  .cv-doc-tools > .cv-btools-more:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 0;
+  }
 }

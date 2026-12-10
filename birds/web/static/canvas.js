@@ -4533,9 +4533,11 @@ async function editSection(a, bid) {
   for (const x of panel.querySelectorAll(".cv-block-tools.is-more")) x.classList.remove("is-more");
   const host = h("div", { class: "cv-pm-host", "data-bid": bid });
   head.after(host);
+  // in the page flow: a new layout (the panel resized, a phone turned) keeps the editor where it is
+  const flow = root._layout?.flow;
+  if (flow) flow.splice(flow.indexOf(head) + 1, 0, host);
   for (const x of els) x.hidden = true;
   for (const c of root.querySelectorAll(".cv-cols")) if (![...c.children].some((x) => !x.hidden)) c.hidden = true;
-  head.closest(".cv-a4")?.classList.add("is-editing");
   editing = { aid: a.aid, bid, ed: null };
   const byPart = new Map(els.map((x) => [Number(x.dataset.part.split(":")[1]), x]));
   editing.ed = mod.openEditor({

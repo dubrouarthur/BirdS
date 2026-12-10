@@ -139,6 +139,19 @@ async function run(name, options, scheme) {
   await pm.waitFor({ timeout: 10000 });
   check(await page.locator("#canvas .cv-pm-bar[role=toolbar]").isVisible(), "the editor opens in the page with its toolbar");
   check((await page.locator('#canvas [data-part^="b3:"]:not([hidden])').count()) === 0, "the section's drawn parts give way");
+  if (!phone) {
+    // the panel at 520 px: the toolbar on one row, « Terminé » at its end
+    await page.evaluate(() => {
+      document.querySelector("#canvas").style.cssText = "inline-size: 520px; flex: 0 0 520px; max-inline-size: 520px";
+    });
+    await page.waitForTimeout(300);
+    const bar = await page.locator("#canvas .cv-pm-bar").boundingBox();
+    const done = await page.locator('#canvas [data-k="pm-done"]').boundingBox();
+    check(bar.height < 48 && done.x + done.width > bar.x + bar.width - 12, `520 px: the toolbar on one row (${Math.round(bar.width)} × ${Math.round(bar.height)} px), Terminé at its end`);
+    await shot("doc-editor-bar-520");
+    await page.evaluate(() => (document.querySelector("#canvas").style.cssText = ""));
+    await page.waitForTimeout(300);
+  }
 
   // bold on « trois postes »
   await pm.locator("p").first().evaluate((p) => {
@@ -158,7 +171,9 @@ async function run(name, options, scheme) {
 
   // a row added in the table
   await pm.locator("td").filter({ hasText: "Toiture" }).click();
-  check(await page.locator('#canvas [data-k="pm-row"]').isVisible(), "in a table: the table's buttons are shown");
+  await page.locator('#canvas [data-k="pm-tablemenu"]').click();
+  check(await page.locator('#canvas [data-k="pm-row"]').isVisible(), "in a table: « Tableau » lists the table's commands");
+  check(await page.locator('#canvas [data-k="pm-row"]').evaluate((b) => b === document.activeElement), "the menu takes the focus");
   await page.locator('#canvas [data-k="pm-row"]').click();
   await page.keyboard.type("Ventilation");
   await page.keyboard.press("Tab");
@@ -176,8 +191,9 @@ async function run(name, options, scheme) {
   const b = await cells.nth(2).boundingBox();
   await page.mouse.move(a.x + 8, a.y + a.height / 2);
   await page.mouse.down();
-  await page.mouse.move(b.x + b.width - 8, b.y + b.height / 2, { steps: 6 });
+  await page.mouse.move(b.x + 12, b.y + b.height / 2, { steps: 6 }); // its start: on a phone the table scrolls inside
   await page.mouse.up();
+  await page.locator('#canvas [data-k="pm-tablemenu"]').click();
   await page.locator('#canvas [data-k="pm-merge"]').click();
   check((await pm.locator("td[colspan='2']").count()) === 1, "two cells merged into one");
   check((await pm.locator("td[colspan='2']").innerText()) === "30 000 euros En étude", "their texts kept apart by a space");

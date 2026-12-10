@@ -66,6 +66,7 @@ const SVG = {
   redo: '<path d="m12.500 7.500 3 3-3 3M15.500 10.500h-7a4 4 0 0 1 0-8H11"/>',
   spark: '<path d="M10 3.500 11.600 8.400 16.500 10 11.600 11.600 10 16.500 8.400 11.600 3.500 10 8.400 8.400z"/>',
   done: '<path d="m4.500 10.500 3.500 3.500 7.500-8"/>',
+  caret: '<path d="m6.500 8.500 3.500 3.500 3.500-3.500"/>',
 };
 function glyph(name) {
   const wrap = document.createElement("span");
@@ -349,34 +350,86 @@ export function openEditor({ host, parts, figure, save, ask, close, labels }) {
     }
   });
   const quote = (state) => state.doc.textBetween(state.selection.from, state.selection.to, " ").replace(/\s+/g, " ").trim();
-  const tableBtns = [
-    btn("row", "rowAdd", t("cv.pm.row.add"), addRowGo, { enabled: isInTable }),
-    btn("col", "colAdd", t("cv.pm.col.add"), addColumnAfter, { enabled: isInTable }),
-    btn("rowdel", "rowDel", t("cv.pm.row.del"), deleteRow, { enabled: isInTable }),
-    btn("coldel", "colDel", t("cv.pm.col.del"), deleteColumn, { enabled: isInTable }),
-    btn("merge", "merge", t("cv.pm.merge"), mergeSpaced, { enabled: (s) => mergeCells(s) }),
-    btn("split", "split", t("cv.pm.split"), splitCell, { enabled: (s) => splitCell(s) }),
-    btn("tabledel", "rowDel", t("cv.pm.table.del"), deleteTable, { enabled: isInTable }),
-  ];
-  const tableGroup = h("span", { class: "cv-pm-group cv-pm-table", role: "group", "aria-label": t("cv.pm.table") }, tableBtns);
+  // « Tableau »: one menu (insert a table; in a table, its rows, columns and cells): the bar stays on one row
+  const items = [];
+  const mitem = (key, name, label, cmd, enabled) => {
+    const b = h("button", { type: "button", role: "menuitem", class: "cv-pm-mitem", "data-k": `pm-${key}`, tabindex: "-1" });
+    b.append(glyph(name), h("span", { text: label }));
+    b.addEventListener("mousedown", (e) => e.preventDefault());
+    b.addEventListener("click", () => {
+      closeMenu();
+      cmd(view.state, view.dispatch, view);
+      if (!closed) view.focus();
+    });
+    items.push({ b, enabled });
+    return b;
+  };
+  const menu = h(
+    "div",
+    { class: "cv-pm-menu", role: "menu", "aria-label": t("cv.pm.table"), hidden: true },
+    mitem("table", "table", t("cv.pm.table.add"), insertTable, (s) => !isInTable(s)),
+    mitem("row", "rowAdd", t("cv.pm.row.add"), addRowGo, isInTable),
+    mitem("col", "colAdd", t("cv.pm.col.add"), addColumnAfter, isInTable),
+    mitem("merge", "merge", t("cv.pm.merge"), mergeSpaced, (s) => mergeCells(s)),
+    mitem("split", "split", t("cv.pm.split"), splitCell, (s) => splitCell(s)),
+    mitem("rowdel", "rowDel", t("cv.pm.row.del"), deleteRow, isInTable),
+    mitem("coldel", "colDel", t("cv.pm.col.del"), deleteColumn, isInTable),
+    mitem("tabledel", "rowDel", t("cv.pm.table.del"), deleteTable, isInTable),
+  );
+  const menuBtn = h("button", {
+    type: "button",
+    class: "cv-pm-btn cv-pm-menubtn",
+    "data-k": "pm-tablemenu",
+    "aria-label": t("cv.pm.table"),
+    title: t("cv.pm.table"),
+    "aria-haspopup": "menu",
+    "aria-expanded": "false",
+    tabindex: "-1",
+  });
+  menuBtn.append(glyph("table"));
+  const live = () => items.filter((x) => !x.b.disabled).map((x) => x.b);
+  const openMenu = () => {
+    for (const x of items) {
+      x.b.disabled = !x.enabled(view.state);
+      x.b.hidden = x.b.disabled && x.b.dataset.k !== "pm-table" && !isInTable(view.state);
+    }
+    menu.hidden = false;
+    menuBtn.setAttribute("aria-expanded", "true");
+    live()[0]?.focus();
+  };
+  const closeMenu = () => {
+    menu.hidden = true;
+    menuBtn.setAttribute("aria-expanded", "false");
+  };
+  menuBtn.addEventListener("mousedown", (e) => e.preventDefault());
+  menuBtn.addEventListener("click", () => (menu.hidden ? openMenu() : (closeMenu(), view.focus())));
+  menu.addEventListener("keydown", (e) => {
+    const list = live();
+    const i = list.indexOf(document.activeElement);
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      closeMenu();
+      menuBtn.focus();
+    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      list[(i + (e.key === "ArrowDown" ? 1 : -1) + list.length) % list.length]?.focus();
+    }
+  });
+  const tableWrap = h("span", { class: "cv-pm-menuwrap" }, menuBtn, menu);
   const bar = h(
     "div",
     { class: "cv-pm-bar", role: "toolbar", "aria-label": t("cv.pm.bar"), "aria-controls": "cv-pm-text" },
     btn("undo", "undo", t("cv.pm.undo"), undo, { enabled: (s) => undoDepth(s) > 0 }),
     btn("redo", "redo", t("cv.pm.redo"), redo, { enabled: (s) => redoDepth(s) > 0 }),
-    sep(),
     blockSel,
-    sep(),
     btn("bold", "bold", t("cv.pm.bold"), toggleMark(M.strong), { active: (s) => markOn(s, M.strong) }),
     btn("italic", "italic", t("cv.pm.italic"), toggleMark(M.em), { active: (s) => markOn(s, M.em) }),
     btn("underline", "underline", t("cv.pm.underline"), toggleMark(M.underline), { active: (s) => markOn(s, M.underline) }),
-    btn("code", "code", t("cv.pm.code"), toggleMark(M.code), { active: (s) => markOn(s, M.code) }),
     btn("link", "link", t("cv.pm.link"), linkCmd, { active: (s) => markOn(s, M.link) }),
-    sep(),
     btn("ul", "ul", t("cv.pm.ul"), listCmd(S.bullet_list), { active: (s) => inList(s, S.bullet_list) }),
     btn("ol", "ol", t("cv.pm.ol"), listCmd(S.ordered_list), { active: (s) => inList(s, S.ordered_list) }),
-    btn("table", "table", t("cv.pm.table.add"), insertTable, { enabled: (s) => !isInTable(s) }),
-    tableGroup,
+    tableWrap,
     sep(),
     btn("ask", "spark", t("cv.pm.ask"), (s) => {
       const q = quote(s);
@@ -409,7 +462,7 @@ export function openEditor({ host, parts, figure, save, ask, close, labels }) {
       const ok = enabled ? !!enabled(state) : cmd === leaveCmd || cmd(state) !== false || !!active;
       b.disabled = !ok;
     }
-    tableGroup.hidden = !isInTable(state);
+    menuBtn.setAttribute("aria-pressed", String(isInTable(state)));
     const p = state.selection.$from.parent;
     blockSel.value = p.type === S.heading ? `h${p.attrs.level}` : p.type === S.callout ? "callout" : "p";
     blockSel.disabled = isInTable(state);
@@ -449,6 +502,7 @@ export function openEditor({ host, parts, figure, save, ask, close, labels }) {
   sync(view.state);
   // a click outside the section (the panel, the chat): the editor is left, its last words saved
   const outside = (e) => {
+    if (!tableWrap.contains(e.target)) closeMenu();
     if (!host.contains(e.target) && !e.target.closest?.(".toast, .cv-pm-keep")) leave();
   };
   document.addEventListener("pointerdown", outside, true);
