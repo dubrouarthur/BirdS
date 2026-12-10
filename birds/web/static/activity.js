@@ -3,9 +3,9 @@
 // (docs/UX.md « Pendant que Bird travaille »). The rules are in activity-data.js (pure, tested with node); here is
 // the element. It is built once per turn and then updated in place: the dot keeps turning, the reader's focus and the
 // open state stay, and only a text that really changed fades in. Every word comes from the stream's events.
-import { elapsed, h, icon, state, stepTool, t, toolLabel } from "./core.js";
+import { elapsed, fmtSeconds, h, icon, state, stepTool, t, toolLabel } from "./core.js";
 import * as A from "./activity-data.js";
-import { flyingText } from "./reflexion.js";
+import { flyingSub, flyingText } from "./reflexion.js";
 
 const say = (part) => {
   const text = t(part.key, part.vars);
@@ -31,6 +31,25 @@ export function summaryText(turn) {
           : t(p.key, p.vars),
     )
     .join(" · ");
+}
+
+/** A duration in the summary line: blank under half a second (never « 0,0 s »), « 1,3 s » under 10 s, then whole
+ * seconds (« 12 s », « 1 min 05 »). */
+export function sumDuration(seconds) {
+  const s = Number(seconds) || 0;
+  if (!(s >= 0.5)) return "";
+  return s < 9.95 ? fmtSeconds(s) : duration(s);
+}
+
+/**
+ * The one summary of an answer's work (C3), the same grammar for every kind: `action · n sources · durée` (the
+ * chevron is the caller's). The parts of the folded line (« 1 recherche · Fiche encyclopédique · 1 source »), else
+ * `fallback` (« Réflexion », « 2 étapes »); then the time the steps took when no part already says a time.
+ */
+export function answerSummary(turn, { fallback = "", seconds = 0 } = {}) {
+  const parts = A.activitySummary(turn);
+  const timed = parts.some((p) => p.key === "act.sum.thought" || p.key === "act.sum.worked");
+  return [summaryText(turn) || fallback, timed ? "" : sumDuration(seconds)].filter(Boolean).join(" · ");
 }
 
 /** The folded line as nodes: each part on one piece (« 2 sources » never split), the « · » kept with the part before
@@ -60,6 +79,8 @@ export function activityText(turn) {
   // a Bird AI Studio agent answers: its name, not Bird's (« Assistant réunions complète sa réponse… »)
   if (turn.studio?.name) text = text.replace(/^Bird\b/, turn.studio.name);
   const ctx = now.ctx.map(say);
+  // while Bird reasons, the level and the bird are the quiet line under « Réflexion… » (C2), never the line itself
+  if (now.key === "rf.flying" && flyingSub(turn)) ctx.push(flyingSub(turn));
   if (
     now.tool === "web_search" &&
     !ctx.length &&

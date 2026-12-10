@@ -45,8 +45,8 @@ import { branchBanner, branchNotes, quotedBlocks } from "./answer-menu.js"; // q
 import { noteHabit, personalBadge, prefChip, speakButton } from "./personal.js"; // read aloud, « Pourquoi ? », proposals
 import { contextBadge } from "./context-note.js"; // « Contexte résumé »: a long conversation's earliest turns, summarised
 import { DEFAULT_MODEL, answeredBy } from "./model-picker-data.js"; // which model answered (docs/MODELS.md)
-import { birdIcon, flightTag, flyingBird, flyingText, renderFlight } from "./reflexion.js"; // Mode Réflexion
-import { activityEl, slowText, summaryNodes, summaryText, timeText } from "./activity.js"; // the one activity line while Bird works
+import { birdIcon, flightTag, flyingBird, flyingText, renderFlight, thoughtLine } from "./reflexion.js"; // Mode Réflexion
+import { activityEl, answerSummary, slowText, sumDuration, summaryNodes, timeText } from "./activity.js"; // the one activity line while Bird works
 import { groupSteps, isFailure } from "./activity-data.js";
 import { isMcpStep, mcpCard } from "./mcp-step.js"; // the card of a Studio agent's MCP tool call
 import { pendingRuns } from "./terminal-data.js"; // the console of Bird's remote computer while a run is in progress
@@ -342,8 +342,8 @@ function stepRow(turn, raw, asking) {
             ? h("span", { class: "step-await-text", text: t("status.awaiting") })
             : h("span", { class: "sr-only", text: t(`status.${step.status}`) }),
           step.status !== "running" &&
-            step.seconds > 0 &&
-            h("span", { class: "num", text: fmtSeconds(step.seconds) }),
+            sumDuration(step.seconds) &&
+            h("span", { class: "num", text: sumDuration(step.seconds) }),
         ),
         icon("chevron", "chev"),
       ],
@@ -460,7 +460,7 @@ function groupRow(turn, row, asking) {
             ? h("span", { class: "spinner", "aria-hidden": "true" })
             : icon(STATUS_ICON[status] || "check", `status-${status === "error" ? "failed" : status}`),
           h("span", { class: "sr-only", text: t(`status.${status}`) }),
-          status !== "running" && total > 0 && h("span", { class: "num", text: fmtSeconds(total) }),
+          status !== "running" && sumDuration(total) && h("span", { class: "num", text: sumDuration(total) }),
         ),
         icon("chevron", "chev"),
       ],
@@ -520,7 +520,7 @@ function thoughtRow(turn, thought, key, live = false) {
         h(
           "span",
           { class: "step-status" },
-          thought.s > 0 && h("span", { class: "num", title: t("trace.took", { time: fmtSeconds(thought.s) }), text: fmtSeconds(thought.s) }),
+          sumDuration(thought.s) && h("span", { class: "num", title: t("trace.took", { time: sumDuration(thought.s) }), text: sumDuration(thought.s) }),
         ),
         icon("chevron", "chev"),
       ],
@@ -566,8 +566,14 @@ function renderSteps(turn) {
       h(
         "span",
         { class: "steps-count" },
-        // the same words as the line folded while the answer wrote (« 5 recherches · 1 page lue · 2 sources »)
-        summaryNodes(summaryText(turn) || (n === 1 ? t("steps.count.one") : t("steps.count.many", { n }))),
+        // the same words as the line folded while the answer wrote (« 5 recherches · 1 page lue · 2 sources »), then
+        // the time in the same line and style (C3: `action · n sources · durée ›`, never « 0,0 s »)
+        summaryNodes(
+          answerSummary(turn, {
+            fallback: n === 1 ? t("steps.count.one") : t("steps.count.many", { n }),
+            seconds: turn.status !== "running" && !asking ? total : 0,
+          }),
+        ),
       ),
       flagged &&
         h(
@@ -577,11 +583,6 @@ function renderSteps(turn) {
           t("steps.flagged"),
         ),
       asking && h("span", { class: "badge badge-await" }, icon("shield"), t("steps.awaiting")),
-      turn.status !== "running" &&
-        !asking &&
-        !turn.thought_s &&
-        total > 0 &&
-        h("span", { class: "num steps-time", text: fmtSeconds(total) }),
       icon("chevron", "chev"),
     ],
     timeline(turn),
@@ -2224,8 +2225,11 @@ function workLine(turn, plan, steps, flight) {
     [
       badge,
       // the same words as the line folded while the answer wrote: nothing changes under the reader's eyes at the end
-      h("span", { class: "steps-count" }, summaryNodes(summaryText(turn) || planCount || t("steps.title"))),
-      !turn.thought_s && total > 0 && h("span", { class: "num steps-time", text: fmtSeconds(total) }),
+      h(
+        "span",
+        { class: "steps-count" },
+        summaryNodes(answerSummary(turn, { fallback: flight?.querySelector(".rf-line")?.textContent || planCount || t("steps.title"), seconds: total })),
+      ),
       icon("chevron", "chev"),
     ],
     h(
@@ -2279,6 +2283,13 @@ function fillAssistant(el, turn, isLast) {
   if (hasText) paintMarkdown(turn, entry);
   const mode = turn.mode || activeMode();
   const planEl = renderPlan(turn);
+  // a failed answer says it once (C8): the error card is the one alert, the checklist above it turns neutral grey
+  // and folded (still there to open; the card itself says how many steps were done)
+  const planBox = turn.status === "error" ? planEl?.querySelector("details.tplan") : null;
+  if (planBox) {
+    planBox.classList.add("tplan-failed");
+    if (turn.ui.planOpen === undefined) planBox.open = false;
+  }
   // while Bird works, ONE activity line right under its name says what it is doing now; it folds into one summary
   // line when the answer writes (activity.js). A team's turn and a wake-up keep their own lines.
   const calm = turn.status === "running" && !turn.crew && turn.live?.state !== "waking";
@@ -2311,7 +2322,8 @@ function fillAssistant(el, turn, isLast) {
           "reasoning",
           turn.ui.reasoning ?? false,
           (value) => (turn.ui.reasoning = value),
-          [icon("chevron", "chev"), icon("spark"), t("reasoning.title")],
+          // the same summary line as every other kind (C3): « A réfléchi 6 s › », else « Réflexion › »
+          [h("span", { class: "steps-count" }, summaryNodes(answerSummary(turn, { fallback: thoughtLine(turn) }))), icon("chevron", "chev")],
           h("div", { class: "reasoning-body", text: turn.reasoning }),
         )) ||
     null; // never "" (an empty reasoning): workLine reads the flight's dataset
@@ -2414,9 +2426,10 @@ function fillAssistant(el, turn, isLast) {
     turn.ui?.fbThanks && turn.feedback === "down" && feedbackThanks(),
     // a failed or stopped turn without text still shows its versions (it was a retry)
     !turn.answer && turn.status !== "running" && pagerRow(turn),
+    // the energy line first, the next steps under it (C5): chips that land late never push the receipt down
+    renderReceipt(turn, isLast),
     isLast && handlers.onSuggest && renderChips(turn, handlers.onSuggest, busyNow()),
     isLast && !busyNow() && prefChip(turn, handlers.onSuggest), // a proposal the model kept (one row, rare)
-    renderReceipt(turn, isLast),
   ];
   const kids = children.filter(Boolean);
   if (kids[0] === entry.byline && el.firstChild === entry.byline) {
@@ -2447,9 +2460,11 @@ function byline(entry, turn, mode) {
   const key = `${mode}|${agent ? `${agent.name}|${agent.color}` : ""}`;
   if (!entry.byline || entry.bylineMode !== key) {
     entry.bylineMode = key;
+    // no « [logo] Bird » above every answer (C9): the heading stays for screen readers and the outline only; an
+    // AI Studio agent keeps its tile and name (it says who answers)
     entry.byline = h(
       "header",
-      { class: "byline" },
+      { class: agent ? "byline" : "byline byline-quiet" },
       agent
         ? h("span", { class: `sd-tile sd-tile-s sd-byline-tile sd-c-${agent.color || "cobalt"}`, "aria-hidden": "true", text: agent.initial || "A" })
         : birdMark(),
@@ -2761,12 +2776,40 @@ export function renderConversation() {
     rendered.set(turn, { ...out, sig, busyWas: busy });
     return out.el;
   });
+  markNew(turns, from, nodes, busy);
   // a branch says where it comes from, with the way back (« Ramifiée depuis … · Revenir à l'original »)
   const banner = handlers.onOpenConv && bannerFor(state.conv);
   reconcile(root, banner ? [banner, ...nodes] : nodes);
   root.classList.toggle("is-busy", busy);
   handlers.onEditing?.(!!editingTurn && !busyNow() && turns.includes(editingTurn));
   handlers.onDrawn?.(); // every path that draws (an idle slice of a long conversation too): the messages' language
+}
+
+// N9b: only a turn added in this page settles in (CSS .turn-new); a conversation opened or reloaded shows its stored
+// turns still. The turns of the conversation as first drawn are « known »; a send that opens a new chat keeps its
+// question and the answer being written as new.
+let knownFor = null;
+const known = new WeakSet();
+function markNew(turns, from, nodes, busy) {
+  if (knownFor !== state.conv) {
+    knownFor = state.conv;
+    // a chat started by this send: its last question and the answer under way are the page's own
+    const live = busy ? turns.findLastIndex((x) => x.role === "user") : -1;
+    turns.forEach((x, i) => (live < 0 || i < live) && known.add(x));
+  }
+  turns.slice(from).forEach((turn, j) => {
+    if (known.has(turn)) return;
+    known.add(turn);
+    const el = nodes[j];
+    if (!el || el.hidden) return;
+    el.classList.add("turn-new");
+    const done = (e) => {
+      if (e.target !== el) return; // a child's own animation (the activity line's words) bubbles here too
+      el.classList.remove("turn-new");
+      el.removeEventListener("animationend", done);
+    };
+    el.addEventListener("animationend", done);
+  });
 }
 
 export function updateTurn(turn) {

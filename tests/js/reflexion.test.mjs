@@ -61,14 +61,13 @@ test("every string in French and English, every key used exists", () => {
   for (const f of [...R.flightFacts(rf), ...R.flightFacts({ ...rf, checks: { calcs: 1 }, corrected: false })])
     assert.ok(fr.includes(f.key) || fr.includes(`${f.key}.other`), f.key); // a counted string: its plural forms
   for (const k of ["rf.by.bird", "rf.by.you", "rf.by.crew", "rf.flight", "rf.flying", "rf.fact.points.fixed"]) assert.ok(fr.includes(k), k);
-  assert.equal(REFLEXION_STRINGS.fr["rf.flight"], "Bird a pris son vol en {bird}");
-  // English takes the article with the name: « as an Owl », never « as a Owl »
-  for (const k of R.LEVELS) {
-    const as = REFLEXION_STRINGS.en[`rf.level.${k}.as`];
-    assert.equal(as, `${/^[AEIOU]/.test(REFLEXION_STRINGS.en[`rf.level.${k}`]) ? "an" : "a"} ${REFLEXION_STRINGS.en[`rf.level.${k}`]}`, k);
-    assert.equal(REFLEXION_STRINGS.fr[`rf.level.${k}.as`], REFLEXION_STRINGS.fr[`rf.level.${k}`], k);
-  }
-  assert.equal(REFLEXION_STRINGS.en["rf.flight"], "Bird took flight as {bird}");
+  // plain words first (UI/UX batch A, C2): what Bird did and how long, the bird's name only as the quiet second part
+  assert.equal(REFLEXION_STRINGS.fr["rf.flight"], "A réfléchi {time}");
+  assert.equal(REFLEXION_STRINGS.en["rf.flight"], "Thought for {time}");
+  assert.equal(REFLEXION_STRINGS.fr["rf.flying"], "Réflexion…");
+  assert.equal(REFLEXION_STRINGS.en["rf.flying"], "Thinking…");
+  for (const lang of ["fr", "en"])
+    for (const k of ["rf.flight", "rf.flying", "rf.flight.notime"]) assert.ok(!/\{bird\}/.test(REFLEXION_STRINGS[lang][k]), `${lang} ${k}`);
 });
 
 test("the flight header only when it says something: a quick answer Bird chose keeps its level in the receipt", () => {

@@ -750,6 +750,9 @@ function fillComposer(text) {
 /** The answers whose next steps are still coming (the late ``suggestions`` event after « final »): their chip row
  * waits for them, so the row appears once, in its final order. In memory only: a reloaded turn never waits. */
 export const chipsWaiting = new WeakSet();
+/** The answers written in this page (app.js marks them when their stream ends): only their chips fade in. */
+export const chipsLive = new WeakSet();
+const chipsShown = new WeakSet(); // the answers whose chips were drawn once already (their fade-in played)
 
 /** The chip row of the last answer, or null: each chip sends a request the user could have typed. */
 export function renderChips(turn, onSuggest, busy = false) {
@@ -761,19 +764,17 @@ export function renderChips(turn, onSuggest, busy = false) {
     askedBefore(turn),
     earlierAsks(turnsBefore(turn)),
   );
-  if (chipsWaiting.has(turn) && items.length < 2)
-    // the next steps are on their way and the row has fewer than two yet: a ghost row holds their place (no jump
-    // when they land). Two or more known already (a document's own next steps): they show at once, Bird's join them
-    return h(
-      "div",
-      { class: "chips-row chips-ghost", "aria-hidden": "true" },
-      h("span", { class: "mchip mchip-ghost" }),
-      h("span", { class: "mchip mchip-ghost" }),
-    );
+  // the next steps are on their way and fewer than two are known: nothing is drawn yet (no grey placeholder pills,
+  // C5); the row fades in once they land, under the receipt line, so nothing above it moves. Two or more known
+  // already (a document's own next steps): they show at once, Bird's join them
+  if (chipsWaiting.has(turn) && items.length < 2) return null;
   if (!items.length) return null;
+  // the row fades in the first time it is drawn for this answer, never again at a redraw (a late receipt, a reload)
+  const fresh = chipsLive.has(turn) && !chipsShown.has(turn);
+  chipsShown.add(turn);
   return h(
     "div",
-    { class: "chips-row", role: "group", "aria-label": t("mod.chips") },
+    { class: `chips-row${fresh ? " chips-in" : ""}`, role: "group", "aria-label": t("mod.chips") },
     items.map((it) =>
       h(
         "button",

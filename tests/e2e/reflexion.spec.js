@@ -1,5 +1,5 @@
 // Mode Réflexion in the browser, on the demo server (recorded answers, no model): the bird picker in the composer,
-// the request it sends, and the answer's « Bird a pris son vol en Faucon » header with its summary and checks.
+// the request it sends, and the answer's « A réfléchi 3 s · Précis · Faucon » header with its summary and checks.
 //   .venv/bin/python scripts/serve.py --demo --port 9351 &
 //   BIRD_URL=http://127.0.0.1:9351/ SHOTS=/tmp/shots node tests/e2e/reflexion.spec.js
 // Uses the preinstalled Playwright (require('playwright')); never run `playwright install`.
@@ -89,15 +89,18 @@ async function newConv(page) {
     await page.keyboard.press("Enter");
     await page.waitForTimeout(250);
     if ((await page.locator("#rf-menu").getAttribute("role")) !== "dialog") problems.push(`${name}: popover role`);
-    const rows = await page.locator("#rf-menu .rf-opt").count();
-    if (rows !== 6) problems.push(`${name}: ${rows} rows in the menu`);
+    // Auto, three levels and « Plus » in view; Instantané and Endurance folded under « Plus » (UI/UX batch A, N2)
+    const rows = await page.locator("#rf-menu .rf-opt:not([hidden])").count();
+    if (rows !== 5) problems.push(`${name}: ${rows} rows in the menu`);
+    if ((await page.locator("#rf-menu .rf-opt[data-level][hidden]").count()) !== 2) problems.push(`${name}: Instantané and Endurance not under « Plus »`);
+    if (await page.locator("#rf-menu .rf-opt-bird").count()) problems.push(`${name}: a bird's name shown in a row`);
     if ((await page.locator('#rf-menu .rf-opt[data-level="auto"]').getAttribute("aria-checked")) !== "true") problems.push(`${name}: Auto not checked on open`);
-    const drawn = await page.locator("#rf-menu .rf-opt svg path").count();
-    if (drawn < 6) problems.push(`${name}: ${drawn} drawings`);
+    const drawn = await page.locator("#rf-menu .rf-opt:not([hidden]) svg path").count();
+    if (drawn < 4) problems.push(`${name}: ${drawn} drawings`);
     const focused = await page.evaluate(() => document.activeElement?.dataset?.level);
     if (focused !== "auto") problems.push(`${name}: focus on open ${focused}`);
     await page.screenshot({ path: path.join(OUT, `rf-menu-${name}.png`) });
-    for (const _ of [1, 2, 3]) await page.keyboard.press("ArrowDown");
+    for (const _ of [1, 2]) await page.keyboard.press("ArrowDown");
     await page.waitForTimeout(100);
     if ((await page.evaluate(() => document.activeElement?.dataset?.level)) !== "faucon") problems.push(`${name}: arrows`);
     await page.keyboard.press("Enter");
@@ -132,9 +135,11 @@ async function newConv(page) {
       continue;
     }
     const line = (await flight.locator(".rf-line").innerText()).trim();
-    if (line !== "Bird a pris son vol en Faucon") problems.push(`${name}: « ${line} »`);
+    // plain words (C2): « A réfléchi 3 s » (or « Réflexion »), the level and the bird after it, who chose in the tooltip
+    if (!/^(A réfléchi \d+\s?s|Réflexion)$/.test(line)) problems.push(`${name}: « ${line} »`);
     const meta = (await flight.locator(".rf-meta").innerText()).trim();
-    if (meta !== "Précis · votre choix") problems.push(`${name}: meta « ${meta} »`);
+    if (meta !== "Précis · Faucon") problems.push(`${name}: meta « ${meta} »`);
+    if (!/votre choix/.test((await flight.locator(".rf-meta").getAttribute("title")) || "")) problems.push(`${name}: who chose, not in the tooltip`);
     if (await flight.evaluate((el) => el.open)) problems.push(`${name}: header opens by itself`);
     await flight.locator(":scope > summary").focus();
     await page.keyboard.press("Enter");
@@ -176,7 +181,7 @@ async function newConv(page) {
     last = page.locator(".turn-bird").last();
     const meta2 = (await last.locator(".rf-flight .rf-meta").innerText().catch(() => "")).trim();
     // the demo is said once (the pill, the welcome note): not « choix de la démo » on each answer (TURN-15)
-    if (meta2 !== "Précis") problems.push(`${name}: auto meta « ${meta2} »`);
+    if (meta2 !== "Précis · Faucon") problems.push(`${name}: auto meta « ${meta2} »`);
     await send(page, "bonjour");
     last = page.locator(".turn-bird").last();
     // an instant answer has no flight line: nothing was thought (TURN-05)
