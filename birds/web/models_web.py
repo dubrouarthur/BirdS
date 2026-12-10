@@ -55,6 +55,11 @@ class Hosted:
             if self.default is None:
                 return "not_configured"
             st = self.status.get(key)
+            if self.extra_ready():
+                # the 35B answers: the 4B is not probed (a probe wakes a paused machine for nothing, owner
+                # 10/12/2026: « d'abord le 35B puis le 4B »); it starts only if someone picks it. What a live turn
+                # already saw (a failure noted « down ») still counts
+                return "down" if st is not None and st.value == "down" else None
             return "down" if st is not None and st.get() == "down" else None
         if key not in self.extra:
             return "not_configured"
@@ -69,15 +74,20 @@ class Hosted:
                 return other
         return None
 
+    def extra_ready(self) -> str | None:
+        """The first other model whose endpoint answers « ready » now (Bird 35B), or None. Never on Bird local."""
+        if self.local:
+            return None
+        for key in self.extra:
+            st = self.status.get(key)
+            if st is not None and st.get() == "ready":
+                return key
+        return None
+
     def first_choice(self) -> str:
         """The model a conversation starts on: Bird 35B when its endpoint is ready (owner 10/12/2026: « par défaut
         essaie de mettre les gens sur le 35B si les deux sont dispo »), else the default model."""
-        if not self.local:
-            for key in self.extra:
-                st = self.status.get(key)
-                if st is not None and st.get() == "ready":
-                    return key
-        return models.DEFAULT
+        return self.extra_ready() or models.DEFAULT
 
     def preselected(self) -> str:
         """The model the selector starts on: the first choice, or the one that answers when it does not."""

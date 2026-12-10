@@ -432,6 +432,7 @@ def _pair(four_state: str, big_state: str):
 
 def test_only_the_35b_answers_the_turn_goes_to_it():
     h = _pair("down", "ready")
+    h.status["bird-s-4b"].value = "down"  # a live turn saw the 4B fail
     assert h.choose(None) == ("bird-35b", None)  # nothing asked: started on the 35B silently
     assert h.choose("bird-s-4b") == ("bird-35b", "model_unavailable")
     assert h.choose("bird-35b") == ("bird-35b", None)
@@ -474,3 +475,15 @@ def test_a_second_hf_endpoint_reuses_the_account_token():
     env["BIRD_MODEL_35B_BASE_URL"] = "https://b.endpoints.huggingface.cloud/v1"
     env["BIRD_MODEL_35B_API_KEY"] = "own"
     assert Settings.from_env(env).model_endpoints["bird-35b"].api_key == "own"
+
+
+def test_the_35b_ready_never_probes_the_4b():
+    h = _pair("waking", "ready")
+
+    def boom():
+        raise AssertionError("the 4B was probed")
+
+    h.status["bird-s-4b"].get = boom
+    assert h.why_not("bird-s-4b") is None
+    assert h.choose(None) == ("bird-35b", None)
+    assert [m["id"] for m in h.public() if m["default"]] == ["bird-35b"]

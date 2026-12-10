@@ -1211,7 +1211,13 @@ def create_app(
     # endpoint hosts, search engines or ports). The operator's diagnostics are on /api/health/full, behind
     # BIRD_ADMIN_CODE (404 when it is not set).
     def model_state() -> str:
-        return ep.model_state(getattr(server, "llm", None)) if server is not None else "ready"
+        """The state of the model a new conversation starts on: Bird 35B first when it answers (the 4B's machine is
+        then neither probed nor shown starting), else the default model's."""
+        if server is None:
+            return "ready"
+        if not getattr(app.state, "bird_local", None) and selector.extra_ready():
+            return "ready"
+        return ep.model_state(getattr(server, "llm", None))
 
     @app.api_route("/api/health", methods=["GET", "HEAD"])
     def health(request: Request) -> dict:
@@ -1437,6 +1443,9 @@ def create_app(
             # the cap, 8,000 characters each)
             return {"title": "", "source": "none"}
         backend, _ = backend_for(mode, request)
+        if mode == "server" and not getattr(app.state, "bird_local", None) and (first := selector.extra_ready()):
+            # the title by the model the conversation runs on (Bird 35B first): never a paused 4B woken for it
+            backend = selector.backend(first) or backend
         llm, tok = getattr(backend, "llm", None), getattr(backend, "tok", None)
         got = titles.propose(llm, tok, body.question[:TITLE_CHARS], body.answer[:TITLE_CHARS], lang=body.lang)
         return {"title": got["title"], "source": got["source"]}
