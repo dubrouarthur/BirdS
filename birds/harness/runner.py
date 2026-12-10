@@ -110,16 +110,19 @@ def _read_stream(r, on_output) -> dict | None:
 
 
 def execute(cfg, code: str, *, kind: str = "python", timeout: float = 10.0, session: str = "", client=None,
-            on_output=None) -> dict:  # fmt: skip
+            on_output=None, join: str = "") -> dict:  # fmt: skip
     """Run ``code`` on the runner: {exit_code, stdout, stderr, timed_out, truncated, duration_ms, files}.
     ``on_output({"stream", "text"})`` is called with what the program prints while it runs (a runner that cannot
-    stream answers once, as before); the result is the same either way."""
+    stream answers once, as before); the result is the same either way. ``join``: a running background task of the
+    session (v8), whose namespaces the run shares (its loopback: the server it started)."""
     if not configured(cfg):
         raise RunnerError("no remote computer is configured on this deployment")
     if len(code) > MAX_CODE:
         raise RunnerError(f"the code is longer than {MAX_CODE} characters")
     url = str(cfg.runner_url).rstrip("/") + "/v1/exec"
     body = {"session": session or session_of(cfg), "kind": kind, "code": code, "timeout": timeout}
+    if join:
+        body["join"] = join
     headers = {"Authorization": f"Bearer {cfg.runner_token}"}
     wait = httpx.Timeout(timeout + 15.0, connect=CONNECT_S)
     kw = {} if client is not None else {"follow_redirects": False}
@@ -213,6 +216,42 @@ def get_file(cfg, session: str, name: str, client=None) -> bytes:
         return base64.b64decode(str(out.get("data") or ""), validate=True)
     except ValueError:
         raise RunnerError("the remote computer sent an unreadable file") from None
+
+
+# ---------------------------------------------------------------- background tasks (runner v8)
+# A long command (a dev server, a long test suite) started now, read later by pages, stopped (idea from Kimi Code's
+# background tasks, MIT). Offered only by a runner that says so in /healthz: an older runner keeps the feature off.
+
+_FEATURES: dict[str, tuple[float, dict]] = {}  # runner address -> (when read, what /healthz said)
+FEATURES_TTL = 300.0
+
+
+def background_offered(cfg, client=None) -> dict | None:
+    """The runner's background tasks ({"max_s", "per_session", "join"}), or None (a runner from before v8, or one
+    that does not answer): read from /healthz, kept FEATURES_TTL seconds."""
+    if not configured(cfg):
+        return None
+    key = str(cfg.runner_url)
+    now = time.monotonic()
+    got = _FEATURES.get(key)
+    if got is None or now - got[0] > FEATURES_TTL:
+        h = health(cfg, client) or {}
+        got = (now, h)
+        if h:  # a runner asleep is asked again next time, never remembered as « without »
+            _FEATURES[key] = got
+    bg = got[1].get("background") if isinstance(got[1], dict) else None
+    return bg if isinstance(bg, dict) and int(got[1].get("version") or 0) >= 8 else None
+
+
+def background(cfg, session: str, action: str, client=None, **kw) -> dict:
+    """One call to the runner's background tasks: start (``code``, ``timeout``), read (``id``, ``offset``,
+    ``limit``), stop (``id``), list. The runner's answer; RunnerError when it refused (its reason, said safely)."""
+    body = {"session": session, "action": action, **{k: v for k, v in kw.items() if v is not None}}
+    if action == "start" and len(str(body.get("code") or "")) > MAX_CODE:
+        raise RunnerError(f"the command is longer than {MAX_CODE} characters")
+    what = {"start": "start the background task", "read": "read the background task",
+            "stop": "stop the background task", "list": "list the background tasks"}.get(action, action)  # fmt: skip
+    return _call(cfg, "/v1/bg", body, what, 30.0, client)
 
 
 def health(cfg, client=None) -> dict | None:

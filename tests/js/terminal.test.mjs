@@ -491,3 +491,33 @@ test("« Relancer » asks Bird to run a finished shell command again, never a pr
   assert.match(text(btn), /Relancer/);
   assert.equal(renderConsole([CARD], { steps: [] }).querySelector(".term-rerun"), null, "not for Python");
 });
+
+test("a command started in the background: its card follows the harness's state, the turn's end stops it", () => {
+  const card = { type: "terminal", lang: "sh", code: "npm run dev", stdout: "", exit_code: 0, bg: { id: "b0123abcd", status: "running" } };
+  const turn = { status: "running", steps: [] };
+  assert.equal(D.bgOf({ ...card, bg: { id: "nope" } }, turn), null); // an id the runner never gives: not a task
+  assert.equal(D.runState(card, turn), "bg");
+  let el = renderConsole([card], turn);
+  const r = all(el, ".term-run")[0];
+  assert.equal(r.getAttribute("data-bg"), "running");
+  assert.equal(text(all(r, ".term-bgtag")[0]), "arrière-plan");
+  assert.match(all(r, ".term-bgtag")[0].getAttribute("title"), /b0123abcd/);
+  assert.match(text(all(r, ".term-status")[0]), /En arrière-plan/);
+  assert.equal(el.getAttribute("aria-busy"), "true");
+  assert.equal(el.querySelector(".term-rerun"), null, "a background task is not « relancée » from its card");
+  // the harness's « bg_task » events: the output so far, then the end with its exit code
+  turn.bg = { b0123abcd: { status: "running", out: "ready on :5173\n", ms: 4000, exit_code: null } };
+  el = renderConsole([card], turn);
+  assert.match(text(all(el, ".term-out")[0]), /ready on :5173/);
+  turn.bg.b0123abcd = { status: "done", out: "ready on :5173\nbye\n", ms: 9000, exit_code: 2 };
+  assert.equal(D.runState(card, turn), "error");
+  el = renderConsole([card], turn);
+  assert.match(text(all(el, ".term-status")[0]), /Erreur \(code 2\)/);
+  // a turn that ended with no later state: the task was stopped with it
+  const ended = { status: "done", steps: [] };
+  assert.equal(D.bgOf(card, ended).status, "stopped");
+  assert.match(text(all(renderConsole([card], ended), ".term-status")[0]), /Tâche arrêtée/);
+  state.prefs.lang = "en";
+  assert.match(text(all(renderConsole([card], turn), ".term-bgtag")[0]), /background/);
+  state.prefs.lang = "fr";
+});

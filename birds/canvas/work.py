@@ -114,6 +114,10 @@ NUDGE = {
     "en": "The last steps changed nothing and read nothing new. Change approach: edit a "
           "file, run another command, or finish and say what blocks you.",
 }  # fmt: skip
+BG_ENDED = {
+    "fr": "Tâches en arrière-plan terminées depuis ta dernière étape :",
+    "en": "Background tasks that ended since your last step:",
+}  # fmt: skip
 REPEAT = ("Error: this exact call already ran {n} times on this same version of the project and gave the same "
           "result (above). Change something first (edit a file), or use that result.")  # fmt: skip
 WRAP_UP = {
@@ -429,6 +433,11 @@ class Loop:
         def finish(reason: str, text: str):
             run.stop_reason, run.answer = reason, text
             run.messages = messages
+            if callable(self.live.get("bg_end")):
+                try:  # no background task outlives its turn; the answer's cards show how each one ended
+                    self.live["bg_end"](run.steps)
+                except Exception:  # noqa: BLE001 - the runner's own time limit ends them anyway
+                    pass
             policy.spent_s += self.clock() - t0
             # the receipt of the whole turn, every segment's generations (their usage travels in the state): the
             # Consommation / Empreinte panel reads tokens and energy here, as for every other turn
@@ -447,6 +456,9 @@ class Loop:
                 return finish("stopped", content)
             if not queue:
                 # ---- ask the model
+                told = self._background_notes()
+                if told:
+                    messages.append({"role": "user", "content": harness_note(told)})
                 spent = budget_left()
                 if spent:
                     return finish("budget", wrap_up("budget", why=spent))
@@ -615,9 +627,29 @@ class Loop:
         lang = self.lang if self.lang in LANGS else "fr"
         return TODO_REMIND[lang].format(n=gen - at, items="; ".join(left[:5]))
 
+    def _background_notes(self) -> str:
+        """The background tasks that ended since the model last heard of them (codegit_tools ``bg_poll``), as one
+        harness note; "" when none did, or none runs."""
+        poll = self.live.get("bg_poll")
+        if not callable(poll):
+            return ""
+        try:
+            got = poll()
+        except Exception:  # noqa: BLE001 - a runner that does not answer now is asked again at the next step
+            return ""
+        if not got:
+            return ""
+        lang = self.lang if self.lang in LANGS else "fr"
+        return BG_ENDED[lang] + "\n" + "\n".join(f"- {unforge(x)}" for x in got)
+
     def _call_time(self, tool, args: dict) -> float:
         """The longest a call may take: a run, the runner's wall time (or the shorter one asked) and its upload; the
         other tools work on the repository in this process."""
+        if getattr(tool, "name", "") == "project_output":
+            wait = args.get("wait_s")
+            return 10.0 + (float(wait) if isinstance(wait, int) and not isinstance(wait, bool) else 0.0)
+        if getattr(tool, "name", "") == "project_run" and args.get("background") is True:
+            return 30.0  # the upload and the start: the command itself runs on
         if getattr(tool, "kind", "") != "exec":
             return 5.0
         cfg = self.agent.cfg

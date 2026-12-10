@@ -15,7 +15,9 @@ from __future__ import annotations
 import fnmatch
 import io
 import json
+import os
 import re
+import time
 import zipfile
 
 from birds.canvas import code as codemod
@@ -275,6 +277,17 @@ WORK_DESC = {
     "project_run": "Run one shell command (tests, a build, a script) in the open code project on Bird's isolated "
                    "remote computer (no network; files kept between runs of this turn, node_modules included). "
                    "Returns the output and the exit code. Run the tests again after each fix.",
+    "project_run_bg": "Run one shell command (tests, a build, a script) in the open code project on Bird's isolated "
+                      "remote computer (no network; files kept between runs of this turn, node_modules included). "
+                      "Returns the output and the exit code. Run the tests again after each fix. With background: "
+                      "true, a long command (a dev server, a long test suite, a watch build) starts and returns at "
+                      "once with a task id: go on working, read its output with project_output, stop it with "
+                      "project_stop; while it runs, your other commands share its machine (curl "
+                      "http://127.0.0.1:PORT reaches the server it started).",
+    "project_output": "Read the output of a background task (its id, b…) by pages. Without offset, the next unread "
+                      "page; wait_s waits up to that many seconds for the task to print more or end. Says the task's "
+                      "state and exit code.",
+    "project_stop": "Stop a background task (its id, b…) and get its state and the end of its output.",
     "todo_write": "Keep your to-do list for this task (shown to the user): the whole list each time, each item with "
                   "a status pending | in_progress | done. Use it for work of 3 steps or more; tick items as you go.",
 }  # fmt: skip
@@ -349,6 +362,16 @@ def head_tail(text: str, keep: int) -> str:
     return f"{text[:head]}\n[… {cut} characters cut here …]\n{text[-tail:]}"
 
 
+# Background commands (idea from Kimi Code, MIT: background tasks started, read by pages, stopped): a long command
+# runs on Bird Runner (v8) while the loop goes on; its output is read with project_output.
+OUTPUT_PAGE = 4000  # bytes one project_output page gives
+BG_TURN_MAX = 6  # background tasks one turn may start
+BG_RUNNING_MAX = 2  # running at the same time (the runner has its own ceiling too)
+BG_TIMEOUT_S = 600.0  # the longest a background task lives when the model asks nothing shorter
+BG_WAIT_MAX = 30  # seconds project_output may wait for a task to print more or end
+BG_CARD_TAIL = 3200  # characters of a task's output its card shows (its end)
+
+
 def _diff_rows(text: str, limit: int = CARD_DIFF_LINES) -> list[list[str]]:
     """A unified diff as card rows [[mark, line]] (mark « + », « - », « @ » or « »), headers left out, cut."""
     rows: list[list[str]] = []
@@ -360,6 +383,19 @@ def _diff_rows(text: str, limit: int = CARD_DIFF_LINES) -> list[list[str]]:
         if len(rows) >= limit:
             break
     return rows
+
+
+_sleep = time.sleep
+
+
+def background_offer(cfg) -> dict | None:
+    """Background commands for this turn: the runner says it runs them (v8), unless BIRD_WORK_BG=0 (an A/B arm, or
+    an operator who turns them off)."""
+    from birds.harness import runner
+
+    if cfg is None or not runner.configured(cfg) or os.environ.get("BIRD_WORK_BG", "").strip() == "0":
+        return None
+    return runner.background_offered(cfg)
 
 
 def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None, live: dict | None = None,
@@ -379,6 +415,7 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
     st.setdefault("head", st["base"])
     server = base[0].info.get("server", "Projet")
     last: dict = {}  # what the latest call did, for its card (ExtraTool.after)
+    bg_offer = background_offer(cfg)  # the runner's background tasks ({max_s, per_session, join}), or None
 
     def repo():
         return store.open(token)
@@ -573,15 +610,10 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
         card(sha, changes, "undo")
         return saved(sha, changes, "")
 
-    def run_command(args: dict) -> str:
+    def upload(r, head) -> str:
+        """The project at ``head`` put on Bird Runner as project.zip (SYNC unzips it): the turn's session folder."""
         from birds.harness import runner
-        from birds.harness.tools.actions import terminal_card
 
-        command = str(args.get("command") or "").strip()
-        if not command or len(command) > COMMAND_MAX or "\0" in command:
-            raise gitrepo.GitError("bad_command")
-        r = repo()
-        head = r.ref()
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
             tree = r.read_tree(r.commit_of(head).tree) if head else {}
@@ -592,14 +624,38 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
                     z.writestr(zi, r.get(sha)[1])
         # one folder for the whole turn, kept across its segments (a deployment without a per-conversation salt too)
         session = st.setdefault("session", runner.session_of(cfg) + "p")
+        runner.put_file(cfg, session, "project.zip", buf.getvalue())
+        return session
+
+    def run_command(args: dict) -> str:
+        from birds.harness import runner
+        from birds.harness.tools.actions import terminal_card
+
+        command = str(args.get("command") or "").strip()
+        if not command or len(command) > COMMAND_MAX or "\0" in command:
+            raise gitrepo.GitError("bad_command")
+        if args.get("background") is True and bg_offer:
+            return start_background(command, args)
+        r = repo()
+        head = r.ref()
         wall = float(getattr(cfg, "runner_wall_s", 0) or 0) or float(getattr(cfg, "python_wall_s", 30) or 30)
         want = args.get("timeout_s")
         if isinstance(want, int | float) and not isinstance(want, bool):
             wall = max(5.0, min(float(want), wall))
+        # with a background task running (a dev server), the run shares its machine: its loopback, its /tmp
+        join = next((t for t in reversed(list(bgs())) if bgs()[t].get("status") == "running"), "") \
+            if bg_offer and bg_offer.get("join") else ""  # fmt: skip
         try:
-            runner.put_file(cfg, session, "project.zip", buf.getvalue())
-            got = runner.execute(cfg, SYNC + " && cd project && " + command, kind="shell", timeout=wall,
-                                 session=session, on_output=live.get("on_output"))  # fmt: skip
+            session = upload(r, head)
+            try:
+                got = runner.execute(cfg, SYNC + " && cd project && " + command, kind="shell", timeout=wall,
+                                     session=session, on_output=live.get("on_output"), **({"join": join} if join else {}))  # fmt: skip
+            except runner.RunnerError as e:
+                if not join or "not running" not in str(e):
+                    raise
+                bgs()[join]["status"] = "done"  # it ended meanwhile: told at the next step; this run on its own
+                got = runner.execute(cfg, SYNC + " && cd project && " + command, kind="shell", timeout=wall,
+                                     session=session, on_output=live.get("on_output"))  # fmt: skip
         except runner.RunnerDown as e:
             raise gitrepo.GitError("runner_down", str(e)) from None
         except runner.RunnerError as e:
@@ -621,6 +677,202 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
         cut_out, cut_err = head_tail(out, out_n), head_tail(err, err_n)
         return (f"$ {command}\n{cut_out}" + (f"\n[stderr]\n{cut_err}" if err.strip() else "") + f"\n[{status}]"
                 + ("\nThe command failed: read the error above, fix the cause, then run it again." if failed else ""))
+
+    # ---- background tasks (runner v8): started by project_run {background: true}, read, stopped; told when they end
+
+    def bgs() -> dict:
+        """The turn's background tasks, by id, in the order they started: {command, status, exit, read, size,
+        told, ms}. Kept in the turn's state (a continuation reads them on)."""
+        return st.setdefault("bg", {})
+
+    def tell(tid: str) -> None:
+        """The page's card of the task follows its state (« bg_task » event, never the model's words)."""
+        emit = live.get("emit")
+        t = bgs().get(tid)
+        if emit is None or t is None:
+            return
+        try:
+            emit({"type": "bg_task", "id": tid, "status": t["status"], "exit_code": t.get("exit"),
+                  "ms": t.get("ms"), "out": str(t.get("tail") or "")[-BG_CARD_TAIL:]})  # fmt: skip
+        except Exception:  # noqa: BLE001 - the page's view never breaks the work
+            pass
+
+    def note(tid: str, got: dict) -> None:
+        t = bgs()[tid]
+        t["status"], t["exit"] = str(got.get("status") or t["status"]), got.get("exit_code")
+        t["size"], t["ms"] = int(got.get("size") or 0), got.get("duration_ms")
+
+    def bg_card(tid: str) -> dict:
+        from birds.harness.tools.actions import terminal_card
+
+        t = bgs()[tid]
+        card = terminal_card(t["command"], {"stdout": str(t.get("tail") or ""), "exit_code": t.get("exit") or 0,
+                                            "duration_ms": t.get("ms"), "network": "isolated"}, [], "sh")  # fmt: skip
+        card["bg"] = {"id": tid, "status": t["status"]}
+        return card
+
+    def start_background(command: str, args: dict) -> str:
+        from birds.harness import runner
+
+        running = [k for k, t in bgs().items() if t["status"] == "running"]
+        if len(running) >= BG_RUNNING_MAX:
+            raise gitrepo.GitError("bg_full", f"{len(running)} background tasks already run ({', '.join(running)}): "
+                                              "stop one with project_stop first")  # fmt: skip
+        if len(bgs()) >= BG_TURN_MAX:
+            raise gitrepo.GitError("bg_full", f"this turn already started {BG_TURN_MAX} background tasks")
+        r = repo()
+        head = r.ref()
+        limit = float(bg_offer.get("max_s") or BG_TIMEOUT_S)
+        want = args.get("timeout_s")
+        wall = min(limit, BG_TIMEOUT_S)
+        if isinstance(want, int | float) and not isinstance(want, bool) and want >= 5:
+            wall = min(limit, float(want))
+        try:
+            session = upload(r, head)
+            got = runner.background(cfg, session, "start", code=SYNC + " && cd project && " + command, timeout=wall)
+        except runner.RunnerDown as e:
+            raise gitrepo.GitError("runner_down", str(e)) from None
+        except runner.RunnerError as e:
+            raise gitrepo.GitError("runner", str(e)) from None
+        tid = str(got.get("id") or "")
+        if not re.fullmatch(r"b[0-9a-f]{8}", tid):
+            raise gitrepo.GitError("runner", "the remote computer gave no task id")
+        bgs()[tid] = {"command": command[:300], "status": "running", "exit": None, "read": 0, "size": 0,
+                      "told": False, "ms": 0, "head": head, "tail": ""}  # fmt: skip
+        st["head"] = head
+        last.clear()
+        last.update({"runner": {"remote": True}, "widget": bg_card(tid), "work": {"kind": "bg", "id": tid}})
+        tell(tid)
+        return (f"$ {command}\n[started in the background as task {tid}; it runs up to {int(wall)} s]\nGo on "
+                f"working: read its output with project_output {json.dumps({'id': tid, 'wait_s': 5})}, stop it with "
+                f"project_stop {json.dumps({'id': tid})}. Your other commands share its machine while it runs.")
+
+    def task_of(args: dict) -> str:
+        tid = str(args.get("id") or "").strip()
+        if tid not in bgs():
+            known = ", ".join(bgs()) or "none"
+            raise gitrepo.GitError("not_found", f"no background task {tid!r} in this turn (tasks: {known})")
+        return tid
+
+    def state_line(tid: str) -> str:
+        t = bgs()[tid]
+        secs = f"{round((t.get('ms') or 0) / 1000)} s"
+        how = {"running": f"running for {secs}", "done": f"finished after {secs}, exit code {t.get('exit')}",
+               "stopped": f"stopped after {secs}", "timed_out": f"stopped at its time limit after {secs}"}  # fmt: skip
+        return f"Task {tid} (`{t['command'][:120]}`): {how.get(t['status'], t['status'])}."
+
+    def run_output(args: dict) -> str:
+        from birds.harness import runner
+
+        tid = task_of(args)
+        t = bgs()[tid]
+        session = st.get("session") or ""
+        offset = args.get("offset")
+        offset = int(offset) if isinstance(offset, int) and not isinstance(offset, bool) and offset >= 0 else None
+        wait = args.get("wait_s")
+        wait = max(0, min(BG_WAIT_MAX, int(wait))) if isinstance(wait, int) and not isinstance(wait, bool) else 0
+        end = time.monotonic() + wait
+        try:
+            while True:
+                got = runner.background(cfg, session, "read", id=tid, offset=t["read"] if offset is None else offset,
+                                        limit=OUTPUT_PAGE)  # fmt: skip
+                if got.get("text") or got.get("status") != "running" or time.monotonic() >= end:
+                    break
+                _sleep(min(1.0, max(0.1, end - time.monotonic())))
+        except runner.RunnerDown as e:
+            raise gitrepo.GitError("runner_down", str(e)) from None
+        except runner.RunnerError as e:
+            raise gitrepo.GitError("runner", str(e)) from None
+        was = t["status"]
+        note(tid, got)
+        text = str(got.get("text") or "")
+        start, nxt, size = int(got.get("offset") or 0), int(got.get("next") or 0), int(got.get("size") or 0)
+        if offset is None:
+            t["read"] = max(t["read"], nxt)
+        t["tail"] = (str(t.get("tail") or "") + text)[-BG_CARD_TAIL:] if offset is None else t.get("tail", "")
+        if was == "running" and t["status"] != "running":
+            t["told"] = True  # the model reads it now: no note at the next step
+        last.clear()
+        last.update({"work": {"kind": "bg_read", "id": tid, "status": t["status"]}})
+        tell(tid)
+        lost = int(got.get("dropped") or 0)
+        head = state_line(tid) + f" Output: {size} bytes"
+        head += f", bytes {start}-{start + len(text.encode('utf-8'))} shown" if text else ", nothing new"
+        more = ""
+        if nxt < size:
+            more = f"\n[{size - nxt} more bytes not read yet: project_output {json.dumps({'id': tid})}]"
+        elif t["status"] == "running":
+            more = "\n[no more output yet; it still runs]"
+        drop = f" (its first {lost} bytes were not kept)" if lost and start <= lost else ""
+        return head + drop + ":\n" + (text or "") + more
+
+    def run_stop(args: dict) -> str:
+        from birds.harness import runner
+
+        tid = task_of(args)
+        t = bgs()[tid]
+        if t["status"] == "running":
+            try:
+                note(tid, runner.background(cfg, st.get("session") or "", "stop", id=tid))
+                got = runner.background(cfg, st.get("session") or "", "read", id=tid, limit=1500)
+                t["tail"] = str(got.get("text") or "")
+            except runner.RunnerDown as e:
+                raise gitrepo.GitError("runner_down", str(e)) from None
+            except runner.RunnerError as e:
+                raise gitrepo.GitError("runner", str(e)) from None
+        t["told"] = True
+        last.clear()
+        last.update({"work": {"kind": "bg_stop", "id": tid, "status": t["status"]}})
+        tell(tid)
+        return state_line(tid) + ("\nIts last output:\n" + t["tail"][-1500:] if t.get("tail") else "")
+
+    def bg_poll() -> list[str]:
+        """Between two steps: the tasks that ended since the model last heard of them, as harness notes (one
+        call to the runner, only while some task runs); the page's cards follow."""
+        from birds.harness import runner
+
+        running = [k for k, t in bgs().items() if t["status"] == "running"]
+        if not running:
+            return []
+        session = st.get("session") or ""
+        notes = []
+        for tid in running:
+            t = bgs()[tid]
+            try:
+                got = runner.background(cfg, session, "read", id=tid, limit=BG_CARD_TAIL)
+            except runner.RunnerError:
+                continue
+            note(tid, got)
+            t["tail"] = str(got.get("text") or "")
+            tell(tid)
+            if t["status"] != "running" and not t["told"]:
+                t["told"] = True
+                unread = max(0, int(got.get("size") or 0) - int(t["read"]))
+                notes.append(state_line(tid) + (f" {unread} bytes of its output not read yet: "
+                                                f"project_output {json.dumps({'id': tid})}." if unread else ""))  # fmt: skip
+        return notes
+
+    def bg_end(steps) -> None:
+        """The turn ends: every task still running is stopped (none outlives its turn), and the cards of the
+        answer show each task's last state, read from the runner."""
+        from birds.harness import runner
+
+        session = st.get("session") or ""
+        for tid, t in bgs().items():
+            try:
+                if t["status"] == "running":
+                    note(tid, runner.background(cfg, session, "stop", id=tid))
+                got = runner.background(cfg, session, "read", id=tid, limit=BG_CARD_TAIL)
+                note(tid, got)
+                t["tail"] = str(got.get("text") or "")
+            except runner.RunnerError:
+                if t["status"] == "running":
+                    t["status"] = "stopped"
+            tell(tid)
+            for s in steps or []:
+                w = (getattr(s, "info", None) or {}).get("widget")
+                if isinstance(w, dict) and (w.get("bg") or {}).get("id") == tid:
+                    s.info["widget"] = bg_card(tid)
 
     def run_todo(args: dict) -> str:
         items = []
@@ -664,11 +916,11 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
     # the loop's read says exactly what it shows: whole lines, and the arguments of the next page when it stops early
     reads["project_read"].run = wrap(lambda args: read_page(repo(), args))
 
-    def tool(name, props, required, fn, risk, labels, titles):
+    def tool(name, props, required, fn, risk, labels, titles, desc=None):
         shown = info(name, titles[0] if fr else titles[1])
         if risk == "exec":  # a run on Bird Runner: the page opens its console from the step's start (runner_mark)
             shown["runner"] = {"remote": True}
-        return ExtraTool(name, _schema(name, WORK_DESC.get(name) or DESC[name], props, required), wrap(fn),
+        return ExtraTool(name, _schema(name, desc or WORK_DESC.get(name) or DESC[name], props, required), wrap(fn),
                          read_only=risk == "read", label=labels[0] if fr else labels[1], origin="project", risk=risk,
                          after=after, info=shown)  # fmt: skip
 
@@ -701,8 +953,21 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
     from birds.harness import runner
 
     if cfg is not None and runner.configured(cfg):
-        out.append(tool("project_run", {"command": {"type": "string", "minLength": 1, "maxLength": COMMAND_MAX},
-                                        "timeout_s": {"type": "integer", "minimum": 5, "maximum": 120}},
-                        ["command"], run_command, "exec", ("Lancer une commande", "Run a command"),
-                        ("Commande (Bird Runner)", "Command (Bird Runner)")))  # fmt: skip
+        props = {"command": {"type": "string", "minLength": 1, "maxLength": COMMAND_MAX},
+                 "timeout_s": {"type": "integer", "minimum": 5, "maximum": 120}}  # fmt: skip
+        if bg_offer:  # a runner that runs commands in the background (v8): the model may start one
+            props["timeout_s"] = {"type": "integer", "minimum": 5, "maximum": int(BG_TIMEOUT_S)}
+            props["background"] = {"type": "boolean"}
+        out.append(tool("project_run", props, ["command"], run_command, "exec", ("Lancer une commande", "Run a command"),
+                        ("Commande (Bird Runner)", "Command (Bird Runner)"),
+                        WORK_DESC["project_run_bg"] if bg_offer else None))  # fmt: skip
+        if bg_offer:
+            tid = {"type": "string", "pattern": "^b[0-9a-f]{8}$"}
+            out.append(tool("project_output", {"id": tid, "offset": {"type": "integer", "minimum": 0},
+                                               "wait_s": {"type": "integer", "minimum": 0, "maximum": BG_WAIT_MAX}},
+                            ["id"], run_output, "read", ("Lire la sortie", "Read the output"),
+                            ("Sortie (arrière-plan)", "Output (background)")))  # fmt: skip
+            out.append(tool("project_stop", {"id": tid}, ["id"], run_stop, "read", ("Arrêter la tâche", "Stop the task"),
+                            ("Arrêter (arrière-plan)", "Stop (background)")))  # fmt: skip
+            live["bg_poll"], live["bg_end"] = bg_poll, bg_end
     return out

@@ -3496,6 +3496,19 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
       if (said) announce(said);
       break;
     }
+    case "bg_task": {
+      // a command Bird started in the background on its remote computer (Bird Runner v8): its card in the console
+      // follows the state the harness read from the runner (terminal-data.js bgOf), never the model's words
+      if (typeof event.id !== "string" || !/^b[0-9a-f]{8}$/.test(event.id)) return;
+      turn.bg = { ...(turn.bg || {}) };
+      turn.bg[event.id] = {
+        status: String(event.status || ""),
+        exit_code: Number.isInteger(event.exit_code) ? event.exit_code : null,
+        ms: Number.isFinite(Number(event.ms)) ? Number(event.ms) : null,
+        out: typeof event.out === "string" ? event.out.slice(-3200) : "",
+      };
+      break;
+    }
     case "work_continue":
       // Bird's work loop used this request's time (birds/canvas/work.py): the signed state, sent back at once when
       // the stream ends to carry on (no click); Stop in between ends the work, the versions saved stay

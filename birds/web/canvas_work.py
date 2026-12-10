@@ -126,6 +126,9 @@ def _tools(token: str, lang: str, cfg, ctx, project_state: dict, live: dict):
         if ctx is not None:
             ctx.emit({"type": "project", "id": token, "head": sha})
 
+    if ctx is not None:
+        live["emit"] = ctx.emit  # a background task's card follows its state (« bg_task »)
+
     return codegit_tools.work_tools(codegit_web.STORE, token, lang=lang, cfg=cfg, on_commit=on_commit, live=live,
                                     state=project_state)  # fmt: skip
 

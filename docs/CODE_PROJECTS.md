@@ -96,6 +96,24 @@ EN: the loop's reads are true to what they show (whole lines, next-page argument
 tail, harness notes carry an unforgeable marker, the to-do list is recalled every 10 steps, and the end protocol asks
 for a point-by-point completion audit. The chat's project tools (the 4B path) are unchanged.
 
+**Commandes en arrière-plan (runner v8, idée reprise de Kimi Code, MIT).** Avec un Bird Runner qui l'annonce
+(`/healthz` : `"background"`), `project_run` accepte `background: true` : un serveur de développement, une longue
+suite de tests ou un build part sur l'ordinateur distant et l'outil rend la main tout de suite avec un identifiant
+(`b…`). Le modèle continue son travail, lit la sortie par pages (`project_output` : la page suivante non lue, ou depuis
+un décalage ; `wait_s` attend jusqu'à 30 s qu'elle avance ou se termine) et l'arrête (`project_stop`). Pendant qu'une
+tâche tourne, les autres commandes du tour partagent sa machine (sa boucle locale : `curl http://127.0.0.1:5173`
+atteint le serveur qu'elle a lancé ; rien d'autre). Une tâche qui se termine est annoncée au modèle à l'étape
+suivante, dans une note du harnais (`<bird-harness>`), avec son code de sortie et ce qu'il reste à lire. Limites :
+2 tâches en même temps et 6 par tour (harnais), 600 s par tâche au plus (et le plafond du runner,
+`RUNNER_BG_MAX_S`), comptées dans le temps de calcul de la conversation ; à la fin du tour (réponse, budget, arrêt
+demandé), toute tâche encore en cours est arrêtée, et la carte de la console montre comment chacune a fini. Dans la
+console « Exécution », la commande porte l'étiquette « arrière-plan » et son état vit (« En arrière-plan », sortie
+qui avance, puis « Terminé », « Erreur (code n) » ou « Tâche arrêtée ») d'après les événements `bg_task` du harnais,
+jamais d'après le texte du modèle. Un runner plus ancien (v7) : la fonction est éteinte, l'outil reste le même
+qu'avant ; `BIRD_WORK_BG=0` l'éteint aussi (bras A/B). EN: background commands (dev server, long tests) start, are
+read by pages, stopped, announced when they end, share their machine with the turn's other runs, and never outlive
+the turn; an older runner keeps the feature off.
+
 Mesure live (10/12/2026, Bird 35B Fast, projet panier de 5 fichiers, « ajoute un bouton mode sombre et corrige le
 test qui échoue ») : 11 étapes en 17 s — tests lancés (1 échec), correction de `cart.py`, tests verts, bouton et
 styles sombres, tests relancés, liste de tâches tenue à jour ; 3 versions enregistrées, 1 260 jetons produits.

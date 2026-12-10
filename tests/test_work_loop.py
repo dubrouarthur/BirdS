@@ -27,6 +27,12 @@ from birds.web import canvas_work, codegit_tools, codegit_web
 
 SECRET = b"s" * 32
 
+
+@pytest.fixture(autouse=True)
+def _no_background(monkeypatch):
+    """These tests play a runner from before v8 (background tasks: tests/test_work_background.py)."""
+    monkeypatch.setattr(runner, "background_offered", lambda cfg, client=None: None)
+
 # ------------------------------------------------------------------ exact edits
 
 
