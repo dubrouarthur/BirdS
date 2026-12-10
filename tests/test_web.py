@@ -1039,7 +1039,13 @@ def test_static_payload_budget():
     # trace-data.js, the effort per bird, « Comparer les modèles » arena.js/-data.js/.css loaded on first use, the
     # console's « Relancer »: +41.4 kB raw): measured 4555701 (4514302 before), ceiling 4560000
     # merged with the thinking trace and the arena (10/12/2026, +41.4 kB): ceiling 4712000
-    assert total < 4712000, f"static payload is {total} bytes"
+    # code projects with git (10/12/2026, docs/CODE_PROJECTS.md: canvas-git.js 38.9 kB and canvas-git.css 11.8 kB
+    # fetched at the first « Projet » tab, canvas-git-data.js 19.1 kB (strings FR/EN) with the canvas, github-done.js
+    # 1.7 kB only on GitHub's way back, the « Projet » tab and the sync in canvas.js +4.6 kB; +76 kB in all), and
+    # GitHub's MCP answers as cards in the chat's steps (mcp-step.js, studio-chip.css and strings FR/EN, +3 kB):
+    # measured 4601452, ceiling 4603000
+    # merged with the code projects (10/12/2026, +76 kB): ceiling 4790000
+    assert total < 4790000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

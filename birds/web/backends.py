@@ -4050,6 +4050,10 @@ class HarnessBackend:
 
                 studio = studio_runner.for_request(request.studio)
                 cfg.allowed_tools = tuple(t for t in cfg.allowed_tools if t in set(studio.allowed))
+            # ---- a code project open in the canvas: its tools (read, search, change = commit, run on the runner)
+            from . import codegit_web
+
+            project_tools = codegit_web.turn_tools(getattr(request, "canvas", None), getattr(request, "lang", "fr"), cfg)
             canvas_files: list[str] = []
             if ephemeral:  # the open deliverable's files, readable by read_file (never in a user's own folder)
                 canvas_files = canvas_web.materialize(getattr(request, "canvas", None), workspace)
@@ -4108,7 +4112,7 @@ class HarnessBackend:
                 http=self.http,
                 search=self.search,
                 hooks=hooks,
-                extras=studio.extras if studio is not None else None,
+                extras=(list(studio.extras) if studio is not None else []) + project_tools or None,
             )
             agent._recall = request.recall  # the person's own recall tools (birds/harness/tools/recall.py), or None
             if studio is not None and request.resume is not None:
@@ -4430,7 +4434,8 @@ class HarnessBackend:
                         "tool": run.pending["tool"],
                         "arguments": _plain(run.pending["arguments"]),
                         "reason": (studio.reason(run.pending["tool"], out, run.flagged) if studio is not None
-                                   else None) or _CONFIRM_REASON[out],
+                                   else None) or codegit_web.confirm_reason(run.pending["tool"], out)
+                        or _CONFIRM_REASON[out],
                         **({"label": studio.label(run.pending["tool"])} if studio is not None else {}),
                         "token": token,
                         "files": files,

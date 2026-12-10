@@ -546,3 +546,35 @@
     animation: none;
   }
 }
+
+/* GitHub's MCP server: repositories, issues, pull requests as links to github.com (mcp-step.js githubEl) */
+.mcp-gh li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+}
+.mcp-gh a {
+  color: var(--link);
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+.mcp-gh-state {
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+.mcp-gh-sub {
+  flex-basis: 100%;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+.mcp-gh .mcp-gh-source {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+.mcp-hint {
+  color: var(--ink);
+}

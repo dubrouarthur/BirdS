@@ -79,6 +79,8 @@ def canvas_in(raw) -> dict | None:
         kind = raw.get("kind") if raw.get("kind") in ("deck", "doc", "code", "sheet") else "deck"
         ver = raw.get("version") if isinstance(raw.get("version"), int) and 0 < raw["version"] < 10_000 else 1
         out = {"ref": True, "aid": aid, "kind": kind, "version": ver, "open": False}
+        if kind == "code" and (proj := _project_ref(raw.get("project"))):
+            out["project"] = proj  # a code project: its tools stay offered with the panel closed (codegit_tools)
         # its text (a deck or a document): read by read_file when the question is about its content, never an edit
         text = raw.get("text")
         if kind in ("deck", "doc") and isinstance(text, str) and text.strip():
@@ -113,7 +115,16 @@ def canvas_in(raw) -> dict | None:
             "quote": quote_in(doc, target, raw.get("quote")) if shown else "",
             "open": shown, "fresh": raw.get("fresh") is True, "charts": charts, "chart_turn": chart_turn,
             "versions": versions,
+            **({"project": proj} if doc.get("kind") == "code" and (proj := _project_ref(raw.get("project"))) else {}),
             "variants": shown and bool(target) and raw.get("variants") == 2}  # fmt: skip
+
+
+def _project_ref(raw) -> dict | None:
+    """The code project behind the canvas (its capability and head, docs/CODE_PROJECTS.md): kept beside the
+    document, never inside it, so it never reaches the model's prompt."""
+    from .codegit_tools import ref_in
+
+    return ref_in(raw)
 
 
 def plan_for(request, words: str, lang: str, enabled: bool = True, attached: bool = False, agent=None,

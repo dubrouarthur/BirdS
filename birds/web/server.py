@@ -2426,6 +2426,13 @@ def create_app(
     from . import canvas_web
 
     app.include_router(canvas_web.make_router(s, guard_request, check_access, resolve_mode, image_client))
+    # code projects with real versioning, import and GitHub publishing (birds/web/codegit_web.py, docs/CODE_PROJECTS.md)
+    from . import codegit_web
+
+    codegit_web.register(app, s, guard_request=guard_request, check_access=check_access,
+                         rate_allow=lambda request: limiter.allow(client_ip(request)), backend=server or demo,
+                         egress_cfg=_geo_cfg(), http_factory=getattr(app.state, "code_http", None),
+                         store=getattr(app.state, "code_store", None))  # fmt: skip
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     if SITE_DIR.is_dir():
         import mimetypes
