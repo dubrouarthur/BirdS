@@ -60,9 +60,10 @@ Test qui ne vérifiait rien remplacé (`test_the_page_builds_every_format_the_ha
 
 ## Non-régression
 
-- `scripts/trigger_bench.py` : 36397 / 36397.
+- `scripts/trigger_bench.py` : 36397 / 36397 avant la fusion ; après fusion de `claude/hopeful-cray-drzc5i`,
+  38565 / 38565, comme sur cette base.
 - `scripts/canvas_4b_fingerprint.py --check` : ok `d596ed5a…` (135 éléments), même empreinte sur la base.
-- Tests ciblés (canevas, documents, routeur, Réflexion, tableur, `test_web`) : 1619 réussis ; tests node : 1003 / 1003 ;
-  `ruff check` propre.
+- Tests ciblés (canevas, documents, routeur, Réflexion, tableur, catalogue, `test_web`), après fusion : 3886 réussis ;
+  tests node : 1031 / 1031 ; `ruff check` propre.
 
 Données : `docs/measures/docs-sessions-fast-2026-12-10-{before,after,after2}.json`.

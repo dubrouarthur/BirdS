@@ -9,6 +9,7 @@ import {
   button,
   copyText,
   download,
+  extraToolLabels,
   fmtCo2,
   fmtDate,
   fmtEnergy,
@@ -47,7 +48,7 @@ import {
   setQuotaHandlers,
 } from "./quota.js"; // the daily quota without an account (docs/QUOTAS.md)
 import { legalLinks, sitePage } from "./account-data.js"; // the site's pages in the page's language
-import { initAccount, openPanel as openAccountPanel } from "./account.js"; // free accounts: the soft sign-up wall, the account panel
+import { accountEmail, initAccount, openPanel as openAccountPanel } from "./account.js"; // free accounts: the soft sign-up wall, the account panel
 // the waiting sheet while the hosted model's machine starts: bar, honest words, a little game (docs/WAKING.md)
 import { closeWaking, openWaking, setWakingHooks, wakeCard, wakingReady, wakingShown, wakingWatched, watchWaking } from "./waking.js";
 import {
@@ -161,6 +162,7 @@ let FU = null; // followups.js: Bird's next steps (the suggestions event)
 let engineAsk = null;
 let MP = null; // model-picker.js: the hosted models' selector (docs/MODELS.md), loaded after the first screen
 let CU = null; // chatux.js: the message queue, the search sources and speed (loaded after the first screen)
+let RP = null; // repo-picker.js: « Connecter un dépôt », the conversation's repository, loaded after the first screen
 let engineToldFail = false;
 const engineSetup = []; // hooks and wiring given to the modules once they are here (init)
 
@@ -1532,6 +1534,7 @@ function updateTop() {
   if (V) syncFootprintChip(V.totals(V.convUsages(state.conv))); // no answer measured before views.js is here
   pz.syncTemp(); // « Conversation temporaire »: its switch on an empty chat, its banner
   MP?.updateModelPicker(); // the hosted models offered here, the one chosen (model-picker.js)
+  RP?.updateRepoPicker(); // « Connecter un dépôt »: the conversation's repository (repo-picker.js)
   V?.share.syncButton(); // « Partager » (share.js, with the conversation's modules)
   syncTitle();
 }
@@ -3043,6 +3046,45 @@ function apiMessages(resend = false) {
   return messages;
 }
 
+/** The chat's MCP connectors a turn carries (docs/MCP.md): signed in, « the account's » when it has some; signed
+ *  out, this browser's records with their sealed values (never a token in clear). */
+// connectors-data.js loads after the first screen (tests/test_lot3.py): on the first turn or the first event
+let connectorsData = null;
+const loadConnectorsData = () =>
+  (connectorsData ||= import("./connectors-data.js").then((CN) => {
+    Object.assign(CN.hooks, { headers: () => requestHeaders(), owner: () => accountEmail() }); // connectors.js
+    return CN;
+  }));
+
+async function connectorsPayload() {
+  const CN = await loadConnectorsData();
+  let st = null;
+  try {
+    st = window.localStorage;
+  } catch {
+    return {};
+  }
+  const owner = accountEmail();
+  return CN.payload({ owner, local: owner ? [] : CN.readLocal(st), count: CN.accountCount(st, owner) });
+}
+
+/** The server's ``connectors`` event: the steps' labels, a refreshed OAuth access to keep, who could not answer. */
+async function connectorsEvent(event) {
+  const CN = await loadConnectorsData();
+  let st = null;
+  try {
+    st = window.localStorage;
+  } catch {
+    /* storage off */
+  }
+  const got = CN.applyEvent(st ? CN.readLocal(st) : [], event);
+  for (const [name, label] of Object.entries(got.labels)) extraToolLabels.set(name, label);
+  if (st && got.changed) CN.writeLocal(st, got.list);
+  const [key, names] = got.expired.length ? ["cn.step.expired", got.expired] : ["cn.step.unavailable", got.unavailable];
+  // its words come with connectors.js (on first need)
+  if (names.length) import("./connectors.js").then(() => toast(t(key, { names: names.join(", ") }), "info"), () => {});
+}
+
 function requestHeaders(forMode) {
   const p = state.prefs;
   const mode = forMode || activeMode();
@@ -3316,6 +3358,9 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
       turn.files.push(...(event.files || []));
       turn.status = "confirm";
       announce(t("live.confirm"));
+      break;
+    case "connectors": // the person's MCP connectors this turn: tool labels, refreshed sealed values, who is away
+      connectorsEvent(event).catch(() => {});
       break;
     case "studio": // Bird AI Studio: the agent that answers, the skills it loaded, its tools' labels
       turn.studio = studioEvent(event);
@@ -3743,6 +3788,8 @@ async function runTurn(turn, extra = {}) {
         });
     // the selector loads after the first screen; its pure part is fetched here if it is not there yet
     const sentModel = (await import("./model-picker-data.js")).modelForRequest(state.prefs.hostedModel, state.health, activeMode());
+    // « Connecter un dépôt »: the conversation's repository ({repo: {id}}), never in the secure mode
+    const sentRepo = state.health?.bird_local ? {} : (await import("./repo-picker-data.js")).repoPayload(conv);
     const body = {
       messages: apiMessages(!!resend),
       ...convLangToSend(conv),
@@ -3786,6 +3833,8 @@ async function runTurn(turn, extra = {}) {
       ...personalPayload(conv), // « Instructions personnalisées », « Votre ton », accepted defaults, one candidate
       ...memoryPayload(conv), // « Ce que Bird retient »: never in a temporary chat; one snapshot per conversation
       ...studioPayload(conv, normalizeChoice(turn.reflexion || state.reflexion)), // Bird AI Studio: the agent
+      ...(await connectorsPayload().catch(() => ({}))), // the person's MCP connectors (sealed values only, or « the account's »)
+      ...sentRepo,
       ...extra,
     };
     attempt = linkedAbort(controller);
@@ -5096,6 +5145,19 @@ function bind() {
       updateTop();
     })
     .catch(() => {});
+  // « Connecter un dépôt »: the small git button, loaded after the first screen like the model selector
+  import("./repo-picker.js")
+    .then((m) => {
+      RP = m;
+      m.mountRepoPicker($("rp-slot"), {
+        headers: () => requestHeaders(),
+        onChange: (conv) => {
+          saveIfStarted(); // an empty conversation keeps its choice in memory until its first message
+          if (conv === state.conv) input().focus({ preventScroll: true });
+        },
+      });
+    })
+    .catch(() => {});
   mountPicker($("rf-slot"), (choice) => {
     pz.noteHabit(`reflexion.${choice}`); // a level chosen by hand, counted (« Vos habitudes »)
     state.reflexion = choice;
@@ -5936,7 +5998,8 @@ async function init() {
   document.body.classList.add("ready");
   // the empty chat is drawn: the conversation's modules then the canvas's come while the page is idle, or at the
   // first touch, key or focus (a message is on its way)
-  const early = () => engine().catch(() => null);
+  // (with the connectors' hooks: « Réglages » and a connector card then call the server with this page's headers)
+  const early = () => (loadConnectorsData().catch(() => null), engine().catch(() => null));
   for (const type of ["pointerdown", "keydown", "focusin"])
     document.addEventListener(type, early, { capture: true, once: true, passive: true });
   const idle = window.requestIdleCallback || ((fn) => window.setTimeout(fn, 300));

@@ -362,6 +362,19 @@ class GhReposBody(BaseModel):
     lang: str = "fr"
 
 
+_GH_REPO = r"^[A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100}$"
+
+
+class GhBranchesBody(BaseModel):
+    sealed: str = Field(max_length=10_000)
+    repo: str = Field(max_length=140, pattern=_GH_REPO)
+    lang: str = "fr"
+
+
+class GhAttachBody(GhBranchesBody):
+    branch: str | None = Field(default=None, max_length=100)
+
+
 def _b64(raw: str) -> bytes:
     try:
         return base64.b64decode(raw, validate=True)
@@ -601,6 +614,36 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
         return Response(data, media_type=mime, headers={"Content-Disposition": f'attachment; filename="{fname}"',
                                                         "Cache-Control": "no-store", **extra})  # fmt: skip
 
+    async def cloned(token: str, repo: gitrepo.Repo, url: str, branch: str | None, source: dict,
+                     auth: str | None = None) -> dict:
+        """One version of a remote repository into a project just made (``gitremote.clone``, through the egress
+        guard), its size checked, its source noted; the caller drops the project on a GitError."""
+
+        def run():
+            http = http_factory() if http_factory else __import__("httpx").Client(trust_env=False)
+            try:
+                return gitremote.clone(url, repo, http, egress_cfg, branch, auth=auth)
+            finally:
+                http.close()
+
+        with store.lock(token):
+            got = await asyncio.to_thread(run)
+            files = repo.read_tree(repo.commit_of(got["head"]).tree)
+            gitrepo.check_files({p: b"" for p in files})
+            total = sum(len(repo.get(s)[1]) for m, s in files.values() if m != gitrepo.MODE_GITLINK)
+            if total > gitrepo.MAX_TOTAL_BYTES:
+                raise GitError("too_large")
+            meta = store.meta(token)
+            meta["source"] = {**source, "branch": got["branch"], "submodules": got["submodules"], "lfs": got["lfs"]}
+            if source.get("kind") == "github":  # « Publier sur GitHub » then proposes the same repository and branch
+                meta["github"] = {"full_name": source["full_name"], "branch": got["branch"], "at": int(time.time()),
+                                  "url": f"https://github.com/{source['full_name']}/tree/{got['branch']}",
+                                  "head": got["head"]}  # fmt: skip
+            store.write_meta(token, meta)
+            remember(token, got["head"], "import")
+            return {**state(store, token, repo), "skipped": [], "submodules": got["submodules"],
+                    "lfs": got["lfs"]}  # fmt: skip
+
     @app.post("/api/code/project/import")
     async def project_import(body: ImportBody, request: Request) -> dict:
         """A project from a .zip, a git bundle (the whole history comes back) or a public git URL (one version,
@@ -613,28 +656,7 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
                 url = gitremote.normalize_url(body.url)
                 token, repo = store.new(body.name or url.rsplit("/", 1)[-1].removesuffix(".git"),
                                         {"kind": "url", "url": url}, owner=who(request))  # fmt: skip
-
-                def run():
-                    http = http_factory() if http_factory else __import__("httpx").Client(trust_env=False)
-                    try:
-                        return gitremote.clone(url, repo, http, egress_cfg, body.branch)
-                    finally:
-                        http.close()
-
-                with store.lock(token):
-                    got = await asyncio.to_thread(run)
-                    files = repo.read_tree(repo.commit_of(got["head"]).tree)
-                    gitrepo.check_files({p: b"" for p in files})
-                    total = sum(len(repo.get(s)[1]) for m, s in files.values() if m != gitrepo.MODE_GITLINK)
-                    if total > gitrepo.MAX_TOTAL_BYTES:
-                        raise GitError("too_large")
-                    meta = store.meta(token)
-                    meta["source"] = {"kind": "url", "url": url, "branch": got["branch"],
-                                      "submodules": got["submodules"], "lfs": got["lfs"]}  # fmt: skip
-                    store.write_meta(token, meta)
-                    remember(token, got["head"], "import")
-                    return {**state(store, token, repo), "skipped": [], "submodules": got["submodules"],
-                            "lfs": got["lfs"]}  # fmt: skip
+                return await cloned(token, repo, url, body.branch, {"kind": "url", "url": url})
             data = _b64(body.content)
             if body.kind == "bundle":
                 refs, head, pack, _pre = gitrepo.read_bundle(data)
@@ -730,6 +752,47 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
         finally:
             client.close()
         return {"login": me["login"], "repos": repos, "source": "GitHub"}
+
+    @app.post("/api/code/github/branches")
+    async def github_branches(body: GhBranchesBody, request: Request) -> dict:
+        """The branches of one of the person's repositories, for « Connecter un dépôt » (the default one first)."""
+        gate(request)
+        lang = lang_of(body.lang)
+        owner, name = body.repo.split("/", 1)
+        client = github(body.sealed, request, lang)
+        try:
+            names = await asyncio.to_thread(client.branches, owner, name)
+        except gh.GithubError as e:
+            raise gh_fail(e) from None
+        finally:
+            client.close()
+        return {"repo": body.repo, "branches": names, "source": "GitHub"}
+
+    @app.post("/api/code/github/attach")
+    async def github_attach(body: GhAttachBody, request: Request) -> dict:
+        """« Connecter un dépôt » before a conversation: one version of the person's repository (private ones too,
+        with their own token, sent to github.com only) copied into a Bird code project the conversation then works
+        on (read, search, change = commit on that branch); nothing goes back to GitHub without « Publier »."""
+        gate(request)
+        lang = lang_of(body.lang)
+        try:
+            tok = gh.token_of(body.sealed, owner_of(request), studio_key())
+        except gh.GithubError:
+            raise fail(401, "github_lost", "the GitHub connection must be made again") from None
+        url = f"https://github.com/{body.repo}"
+        token = None
+        try:
+            branch = gitrepo.clean_branch(body.branch) if body.branch else None
+            token, repo = store.new(body.repo.split("/", 1)[1], {"kind": "github", "full_name": body.repo},
+                                    owner=who(request))  # fmt: skip
+            out = await cloned(token, repo, url, branch, {"kind": "github", "full_name": body.repo, "url": url},
+                               auth=tok)  # fmt: skip
+        except GitError as e:
+            if token:
+                store.drop(token)
+            raise refuse(e, lang) from None
+        _LOG.info("github repository attached: %d files", len(out["files"]))  # no names, no URL
+        return out
 
     def plan(body: GhPrepareBody, repo: gitrepo.Repo, lang: str) -> dict:
         head = repo.ref()
@@ -923,15 +986,112 @@ def vet_canvas(canvas, request):
     return canvas if ok else {k: v for k, v in canvas.items() if k != "project"}
 
 
-def turn_tools(canvas, lang: str, cfg) -> list:
-    """The tools of a code project open in the canvas (``canvas["project"]``), or []: an unknown project, a store
-    that lost it, or no project at all leaves the turn as it was."""
+REPO_TREE_MAX = 40  # lines of the attached repository's tree in the turn's note
+REPO_README_CHARS = 1200
+_README = re.compile(r"^readme(\.(md|markdown|rst|txt))?$", re.I)
+REPO_NOTE = {
+    "fr": ("[Dépôt de code attaché à cette conversation par la personne : « {name} », branche {branch}, {n} fichiers"
+           "{gh}. Ses outils de projet (project_files, project_read, project_search, project_edit) agissent sur ce "
+           "dépôt quand la demande le concerne ; chaque modification est une version (commit) sur cette branche, "
+           "dans la copie de Bird : rien ne part sur GitHub sans « Publier ».]"),
+    "en": ("[Code repository the person attached to this conversation: « {name} », branch {branch}, {n} files{gh}. "
+           "Its project tools (project_files, project_read, project_search, project_edit) act on this repository "
+           "when the request is about it; every change is a version (commit) on that branch, in Bird's copy: nothing "
+           "goes to GitHub without « Publish ».]"),
+}
+REPO_LABELS = {"fr": ("Arborescence (extrait) :", "Début du README :", "[Fin du dépôt.]"),
+               "en": ("Tree (excerpt):", "Start of the README:", "[End of the repository.]")}  # fmt: skip
+
+
+def repo_summary(paths: list[str], limit: int = REPO_TREE_MAX) -> list[str]:
+    """The tree in a few lines: the top-level files, each top-level folder with its file count (« src/ (12) »)."""
+    dirs: dict[str, int] = {}
+    files = []
+    for path in sorted(paths):
+        top, _, rest = path.partition("/")
+        if rest:
+            dirs[top] = dirs.get(top, 0) + 1
+        else:
+            files.append(path)
+    rows = [f"{d}/ ({n})" for d, n in sorted(dirs.items())] + files
+    return rows[:limit] + ([f"… +{len(rows) - limit}"] if len(rows) > limit else [])
+
+
+def repo_note(store, token: str, lang: str) -> dict | None:
+    """The attached repository for the turn's system message: Bird's own framing line (name, branch, size, where
+    changes go), then, as quoted external data, a short tree and the README's first lines. None when the project
+    cannot be read (gone, empty)."""
+    from birds.harness import guard
+
+    lang = "en" if lang == "en" else "fr"
+    try:
+        repo = store.open(token)
+        head = repo.ref()
+        if not head:
+            return None
+        tree = repo.read_tree(repo.commit_of(head).tree)
+        meta = store.meta(token)
+        branch = repo.head_branch() or "main"
+        readme = next((p for p in sorted(tree, key=len) if _README.match(p)), None)
+        text = ""
+        if readme and tree[readme][0] in (gitrepo.MODE_FILE, gitrepo.MODE_EXEC):
+            data = repo.get(tree[readme][1])[1][: REPO_README_CHARS * 4]
+            text = (text_or_none(data) or "").strip()[:REPO_README_CHARS]
+    except GitError:
+        return None
+    src = meta.get("source") or {}
+    full = src.get("full_name") if src.get("kind") == "github" and isinstance(src.get("full_name"), str) else ""
+    name = " ".join(clean_name(meta.get("name")).translate(str.maketrans({c: " " for c in "«»\"[]"})).split())
+    gh_part = f", GitHub {full}" if full else ""
+    head_line = REPO_NOTE[lang].format(name=name, branch=re.sub(r"[^\w./-]", "", branch)[:100], n=len(tree), gh=gh_part)
+    tree_label, readme_label, end = REPO_LABELS[lang]
+    quoted = "\n".join("> " + guard.defang(r) for r in repo_summary(list(tree)))
+    parts = [head_line, guard.UNTRUSTED_NOTE[lang], tree_label, quoted]
+    if text:
+        parts += [f"{readme_label} ({readme})", "\n".join("> " + guard.defang(x) if x else ">" for x in text.split("\n"))]
+    parts.append(end)
+    return {"id": token, "name": name, "branch": branch, "files": len(tree), "github": full or None,
+            "note": "\n".join(parts)}  # fmt: skip
+
+
+def turn_repo(raw, request, lang: str) -> dict | None:
+    """The repository attached to the conversation (``{"id": cp_…, "head"?}``, sent with each turn), when it opens
+    for this person (``Store.allowed``): its note for the system message and its id for the project tools; None
+    otherwise (the turn then runs as an ordinary one, it never fails for it)."""
+    from .codegit_tools import ref_in
+
+    ref = ref_in(raw)
+    if STORE is None or ref is None:
+        return None
+    try:
+        STORE.open(ref["id"])
+        if WHO is not None and not STORE.allowed(ref["id"], WHO(request)):
+            return None
+    except GitError:
+        return None
+    return repo_note(STORE, ref["id"], lang)
+
+
+def repo_note_for(canvas, repo: dict | None, tools: list) -> str | None:
+    """The attached repository's note for the system message, only when the turn's project tools are that
+    repository's (a code project open in the canvas comes first: its tools, no note about another repository)."""
+    if not tools or not isinstance(repo, dict) or not isinstance(repo.get("note"), str):
+        return None
+    proj = canvas.get("project") if isinstance(canvas, dict) else None
+    return None if proj else repo["note"]
+
+
+def turn_tools(canvas, lang: str, cfg, repo: dict | None = None) -> list:
+    """The tools of a code project open in the canvas (``canvas["project"]``), else of the repository attached to
+    the conversation (``repo``, ``turn_repo``), or []: an unknown project, a store that lost it, or no project at
+    all leaves the turn as it was."""
     proj = (canvas or {}).get("project") if isinstance(canvas, dict) else None
-    if STORE is None or not proj:
+    token = proj["id"] if proj else (repo or {}).get("id") if isinstance(repo, dict) else None
+    if STORE is None or not token:
         return []
     from .codegit_tools import tools
 
-    return tools(STORE, proj["id"], lang="en" if lang == "en" else "fr", cfg=cfg)
+    return tools(STORE, token, lang="en" if lang == "en" else "fr", cfg=cfg)
 
 
 def confirm_reason(tool: str, lang: str) -> str | None:

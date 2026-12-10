@@ -40,6 +40,7 @@ USAGE_KEYS = {
     "type",
     "prompt_tokens",
     "completion_tokens",
+    "reasoning_tokens",  # of the completion tokens, the reasoning's (the trace's « Réflexion · N jetons », summed)
     "tokens_kind",
     "seconds",
     "tool_calls",
@@ -1079,7 +1080,18 @@ def test_static_payload_budget():
     # regenerated; app.css +7 kB, first-screen.css +3.9 kB, modules.css +1.4 kB, delight.js +1.2 kB, strings and
     # index.html +0.3 kB; +13.7 kB): measured 4720352 (4706620 before), ceiling 4721000
     # merged with the motion & depth pass (10/12/2026, +13.7 kB): ceiling 4989000
-    assert total < 4989000, f"static payload is {total} bytes"
+    # the chat's MCP connectors (10/12/2026, docs/MCP.md: connectors.js 17.5 kB, its strings FR/EN 8.7 kB,
+    # connectors.css 5.4 kB, connector-done.js 1.9 kB, loaded on first need or on the authorization's return page
+    # only; connectors-data.js 9.6 kB at the first touch or turn, for what a turn sends and the server's event; the wiring
+    # in app.js, widgets.js, views.js, core.js, answers-i18n.js; the registry-down note FR/EN: +46.7 kB
+    # from 4881667): measured 4928408, ceiling 4929000
+    # merged with the MCP connectors (10/12/2026, +46.7 kB): ceiling 5036000
+    # « Connecter un dépôt » (10/12/2026, docs/CODE_PROJECTS.md: the composer's git button and its menu, repo-picker.js
+    # 22.9 kB loaded after the first screen like the model selector, repo-picker-data.js 10.5 kB with its FR/EN
+    # strings, repo-picker.css 3.9 kB, the slot in index.html and the wiring in app.js and canvas-git.js; +38.5 kB):
+    # measured 4930404 (4891928 before), ceiling 4963500
+    # merged with « Connecter un dépôt » (10/12/2026, +38.5 kB): ceiling 5075000
+    assert total < 5075000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
