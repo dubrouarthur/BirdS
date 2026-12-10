@@ -1,0 +1,28 @@
+{
+ "runs": [
+  {
+   "stage": "questions",
+   "generated": 4133,
+   "kept": 4098,
+   "rejected": {
+    "needs the web, a date or a file": 30,
+    "duplicate": 4,
+    "language": 1
+   },
+   "usage": {
+    "gpt-oss-120b": {
+     "calls": 102,
+     "prompt_tokens": 20270,
+     "completion_tokens": 88095
+    },
+    "Mistral-Small-3.2-24B-Instruct-2506": {
+     "calls": 102,
+     "prompt_tokens": 13952,
+     "completion_tokens": 32034
+    }
+   },
+   "euros": 0.0471
+  }
+ ],
+ "euros_total": 0.0471
+}

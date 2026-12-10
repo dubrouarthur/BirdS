@@ -39,6 +39,7 @@ import hashlib
 import io
 import json
 import os
+import shlex
 import shutil
 import sys
 import tarfile
@@ -57,7 +58,7 @@ DATA_BUCKET, OUT_BUCKET, DATASTORE = "bird-data", "bird-out", "BIRDS3"
 DATA_PREFIX = os.environ.get("BIRD_OVH_DATA_PREFIX") or "v2/"
 IMAGE = "pytorch/pytorch:2.14.1-cuda12.6-cudnn9-devel"  # Docker Hub, 30/09/2026
 PIP = ("pip install -q --no-cache-dir 'transformers>=5.2,<6' 'peft>=0.17' accelerate flash-linear-attention "
-       "jsonschema safetensors huggingface_hub")  # fmt: skip
+       "jsonschema safetensors huggingface_hub hf_xet")  # fmt: skip
 TEACHER_IMAGE = "python:3.12-slim"
 HF = "https://huggingface.co"
 RESERVE_MIN = 75  # bench old+new and merge after training, minutes inside the job timeout
@@ -362,6 +363,33 @@ def recipe_args(a) -> list[str]:
         out += ["--data", f"/workspace/data/{a.data_dir.strip('/')}"]
     if getattr(a, "log_steps", None):
         out += ["--log-steps", str(a.log_steps)]
+    if getattr(a, "bench_minutes", 0):
+        out += ["--bench-minutes", str(a.bench_minutes)]
+    if getattr(a, "skip_bench", False):
+        out.append("--skip-bench")
+    return out + base_args(a, model=False)
+
+
+def base_args(a, model: bool = True) -> list[str]:
+    """What depends on the base model (the same flags for jobs/ovh_job.py, bird_job.py and bird_dpo.py): where the
+    tokenizer comes from, the model class, the LoRA targets, whether the repository's own code may run."""
+    out: list[str] = []
+    m = getattr(a, "base_model", "")
+    if model and m:
+        out += ["--model", f"/workspace/data/{m.strip('/')}" if m.startswith("models/") else m]
+    t = getattr(a, "tokenizer", "")
+    if t:
+        out += ["--tokenizer", f"/workspace/data/{t.strip('/')}" if t.startswith("models/") else t]
+    if getattr(a, "model_class", ""):
+        out += ["--model-class", a.model_class]
+    if getattr(a, "lora_targets", ""):
+        out += ["--lora-targets", a.lora_targets]
+    if getattr(a, "lora_exclude", ""):
+        out += ["--lora-exclude", shlex.quote(a.lora_exclude)]
+    if getattr(a, "cpu_modules", ""):
+        out += ["--cpu-modules", a.cpu_modules]
+    if getattr(a, "trust_remote_code", False):
+        out.append("--trust-remote-code")
     return out
 
 
@@ -400,6 +428,18 @@ def cmd_train(a):
             head = man["added"]["records"] + int(man["base"]["records_kept"] * a.base_fraction)
             tokens = man["added"]["tokens"] + man["base"]["tokens"] * a.base_fraction
             print(f"[plan] {a.base_fraction:.0%} de la base : les {head} premiers enregistrements du fichier")
+        cut = man.get("by_max_len")
+        if cut and a.max_len and a.max_len < man.get("args", {}).get("max_len", 0):
+            # a smaller --max-len drops the longer examples: the shares counted when the mix was built
+            cap = max((int(c) for c in cut["added"] if int(c) <= a.max_len), default=0)
+            if not cap:
+                raise SystemExit(f"--max-len {a.max_len}: below the smallest length counted in the manifest")
+            f = 1.0 if a.base_fraction >= 1 else a.base_fraction
+            tokens = (man["added"]["tokens"] * cut["added"][str(cap)]["tokens"]
+                      + man["base"]["tokens"] * f * cut["base_sample"][str(cap)]["tokens"])
+            print(f"[plan] --max-len {a.max_len} : compte à {cap} tokens, "
+                  f"{cut['base_sample'][str(cap)]['examples']:.1%} des exemples de la base gardés "
+                  f"({cut['base_sample'][str(cap)]['tokens']:.1%} de ses tokens)")
     if not tokens:
         raise SystemExit("--dataset-tokens or --manifest (docs/data/mix_v2/manifest.json) is needed to plan epochs")
     epochs, minutes = plan_epochs(a.hours, a.tokens_per_s, tokens, a.max_epochs, a.reserve_min)
@@ -424,7 +464,7 @@ def cmd_bench(a):
     run = run_name(a, "bench")
     model = f"/workspace/data/{a.model}" if a.model.startswith("models/") else a.model
     args = ["bench", "--model", model, "--bench", "/workspace/data/bench/bench.jsonl", "--bench-limit",
-            str(a.bench_limit), "--out", "/workspace/output", "--tag", a.tag]  # fmt: skip
+            str(a.bench_limit), "--out", "/workspace/output", "--tag", a.tag] + base_args(a, model=False)  # fmt: skip
     if a.adapter:
         args += ["--adapter", f"/workspace/data/{a.adapter}"]
     spec = ovh.job_spec(f"bird-s-{run}", IMAGE, job_command("jobs/bird_job.py", args), a.flavor, ovh.flavor_gpus(a.flavor),
@@ -446,10 +486,11 @@ def cmd_dpo(a):
             "--lora-r", str(a.lora_r), "--lora-alpha", str(a.lora_alpha), "--max-len", str(a.max_len),
             "--max-pairs", str(a.max_pairs), "--max-steps", str(a.max_steps), "--epochs", str(a.epochs),
             "--time-budget", str(round(minutes, 1)), "--bench", "/workspace/data/bench/bench.jsonl",
-            "--bench-limit", str(a.bench_limit), "--baseline", baseline]  # fmt: skip
+            "--bench-limit", str(a.bench_limit), "--baseline", baseline] + base_args(a)  # fmt: skip
     then = ""
     if a.merge:
-        then = (" && FLUSH_WAIT=0 python jobs/merge_job.py --base Qwen/Qwen3.5-4B --adapter "
+        model = base_args(a)[1] if a.base_model else "Qwen/Qwen3.5-4B"
+        then = (f" && FLUSH_WAIT=0 python jobs/merge_job.py --base {model} --adapter "
                 f"/workspace/sft/{a.sft_adapter} --adapter /workspace/output/adapter-best --out /workspace/output/merged")
     spec = ovh.job_spec(f"bird-s-{run}", IMAGE, job_command("jobs/bird_dpo.py", args, then), a.flavor, ovh.flavor_gpus(a.flavor),
                         int(a.hours * 3600), volumes(run, a.prefix, a.sft_run), labels={"run": run, "kind": "dpo"})  # fmt: skip
@@ -626,6 +667,16 @@ def parser() -> argparse.ArgumentParser:
         p.add_argument("--prefix", default=DATA_PREFIX, help="folder of bird-data this data set lives in (v2/, v3/)")
         return p
 
+    def base(p):
+        p.add_argument("--tokenizer", default="", help="tokenizer + chat template when they are not the model's "
+                       "own: a hub name, models/<name> under the prefix, or sub:<folder> of the model's repository")  # fmt: skip
+        p.add_argument("--model-class", default="", choices=["", "causal", "image-text", "auto"])
+        p.add_argument("--lora-targets", default="", help="comma-separated module names or all-linear "
+                       "(default: the Qwen3.5 list of jobs/bird_job.py)")  # fmt: skip
+        p.add_argument("--trust-remote-code", action="store_true", help="let the model repository's code run")
+        p.add_argument("--lora-exclude", default="", help="regex of module names never adapted")
+        p.add_argument("--cpu-modules", default="", help="dotted module names kept in RAM, off the card")
+
     def recipe(p):
         for flag, typ in (("max-len", int), ("batch-tokens", int), ("grad-accum", int), ("lr", float),
                           ("warmup", float), ("lora-r", int), ("lora-alpha", float), ("eval-steps", int)):  # fmt: skip
@@ -637,7 +688,10 @@ def parser() -> argparse.ArgumentParser:
         p.add_argument("--base-model", default="", help="weights the adapter is trained on: a hub name, or "
                        "models/<name> under the prefix (default: jobs/ovh_job.py's base)")  # fmt: skip
         p.add_argument("--data-dir", default="mix", help="folder of the prefix that holds train.jsonl.gz")
+        base(p)
         p.add_argument("--log-steps", type=int, default=None)
+        p.add_argument("--bench-minutes", type=float, default=0, help="wall-clock cap of the bench phase")
+        p.add_argument("--skip-bench", action="store_true", help="no generation bench in the job")
         p.add_argument("--reserve-min", type=float, default=RESERVE_MIN,
                        help="minutes of the timeout kept for start-up, the benches and the merge")  # fmt: skip
         p.add_argument("--baseline", action="store_true",
@@ -678,6 +732,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--bench-limit", type=int, default=0)
     p.add_argument("--tag", default="old")
     p.add_argument("--run", default="")
+    base(p)
     p = add("dpo", cmd_dpo)
     p.add_argument("--sft-run", required=True, help="the SFT run in bird-out/runs/ the pairs are trained on")
     p.add_argument("--sft-adapter", default="run/adapter-best")
@@ -697,6 +752,8 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--epochs", type=float, default=1.0)
     p.add_argument("--bench-limit", type=int, default=0)
     p.add_argument("--no-merge", dest="merge", action="store_false")
+    p.add_argument("--base-model", default="", help="hub name or models/<name> (default: jobs/bird_dpo.py's)")
+    base(p)
     p.add_argument("--run", default="")
     p = add("train", cmd_train)
     p.add_argument("--flavor", default="h100-1-gpu")
@@ -708,7 +765,9 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--base-fraction", type=float, default=1.0,
                    help="share of the base mix to train on, every added record kept (a v3 mix; no rebuild, no upload)")  # fmt: skip
     p.add_argument("--bench-limit", type=int, default=800)
-    p.add_argument("--merge", choices=["gate", "always", "never"], default="gate")
+    p.add_argument("--merge", choices=["gate", "always", "never"], default="never",
+                   help="full checkpoint in the job: never by default (the adapter is the result; a merge of a "
+                        "large base is a separate, explicit decision)")  # fmt: skip
     p.add_argument("--gguf", action="store_true")
     p.add_argument("--run", default="")
     recipe(p)

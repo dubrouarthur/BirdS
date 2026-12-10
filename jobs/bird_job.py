@@ -2,7 +2,7 @@
 # requires-python = ">=3.11"
 # dependencies = ["torch", "transformers>=5.2", "peft>=0.17", "accelerate", "flash-linear-attention", "jsonschema"]
 # ///
-"""Bird job: LoRA fine-tuning and/or benchmark of a Qwen3.5 model. Runs on Hugging Face Jobs or locally.
+"""Bird job: LoRA fine-tuning and/or benchmark of a causal language model (``--model``). Runs on Hugging Face Jobs or locally.
 
   bench : python jobs/bird_job.py bench --model Qwen/Qwen3.5-4B --bench /bench/bench.jsonl --out /out/base
   train : python jobs/bird_job.py train --model Qwen/Qwen3.5-4B --data /dataset --out /out/bird-v0 \
@@ -37,7 +37,12 @@ else:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 EARLY_LOG_STEPS = (1, 2, 5, 10)  # tokens per second and memory in the first minutes: a slow run is stopped early
-LORA_TARGETS = [  # every weight matrix of the language model; the tiny in_proj_a/b gates are left alone
+# what depends on the base model, set once from the command line (``set_load``): where the tokenizer and its chat
+# template come from, whether the repository's own code may run, which Auto class loads the weights
+LOAD = {"tokenizer": "", "trust": False, "cls": "causal", "cpu": ""}
+# the default LoRA targets (--lora-targets replaces them): every weight matrix of a Qwen3.5 language model; the
+# tiny in_proj_a/b gates are left alone
+LORA_TARGETS = [
     "in_proj_qkv",
     "in_proj_z",
     "out_proj",
@@ -122,22 +127,126 @@ def read_jsonl(path) -> list[dict]:
         return [json.loads(line) for line in f if line.strip()]
 
 
+def set_load(a) -> None:
+    """The model-dependent loading options, from the parsed arguments (bird_job and bird_dpo share them)."""
+    LOAD.update(tokenizer=getattr(a, "tokenizer", "") or "", trust=bool(getattr(a, "trust_remote_code", False)),
+                cls=getattr(a, "model_class", "causal") or "causal", cpu=getattr(a, "cpu_modules", "") or "")  # fmt: skip
+
+
+def place(model, dev: str):
+    """The model on its card, except the modules of ``--cpu-modules`` (dotted names): a huge embedding table that is
+    only looked up can stay in RAM when the model's own forward pass moves ids and results between devices. Each
+    such module goes to the card never: the rest is moved piece by piece around it."""
+    import torch
+
+    names = [x.strip() for x in LOAD["cpu"].split(",") if x.strip()]
+    if dev == "cpu" or not names:
+        return model.to(dev)
+    known = dict(model.named_modules())
+    missing = [n for n in names if n not in known]
+    if missing:
+        raise SystemExit(f"--cpu-modules: no such module: {missing}")
+    keep = tuple(names)
+
+    def move(mod, prefix: str):
+        if prefix in keep:
+            return
+        if not any(k.startswith(prefix + ".") for k in keep) and prefix:
+            mod.to(dev)
+            return
+        for key, p in mod._parameters.items():
+            if p is not None:
+                mod._parameters[key] = torch.nn.Parameter(p.data.to(dev), requires_grad=p.requires_grad)
+        for key, b in mod._buffers.items():
+            if b is not None:
+                mod._buffers[key] = b.to(dev)
+        for name, child in mod.named_children():
+            move(child, f"{prefix}.{name}" if prefix else name)
+
+    move(model, "")
+    log("kept in RAM:", names)
+    return model
+
+
+def checkpointing(model, on: bool = True) -> str:
+    """Turn on (or off) the recomputation of activations in the backward pass, whatever the family calls it. It only
+    acts on a model in training mode."""
+    model = model.get_base_model() if hasattr(model, "get_base_model") else model
+    if not on:
+        for name in ("activation_checkpointing_disable", "gradient_checkpointing_disable"):
+            if hasattr(model, name):
+                getattr(model, name)()
+                return name
+        return ""
+    for name in ("activation_checkpointing_enable", "gradient_checkpointing_enable"):
+        fn = getattr(model, name, None)
+        if fn is None:
+            continue
+        try:
+            fn()
+        except Exception as exc:  # noqa: BLE001 - the next name is tried, the failure is logged
+            log(name, "failed:", type(exc).__name__, str(exc)[:200])
+            continue
+        if hasattr(model, "enable_input_require_grads"):
+            model.enable_input_require_grads()
+        return name
+    raise SystemExit("this model has no activation checkpointing: run with --no-grad-checkpointing")
+
+
+def lora_targets(spec: str = ""):
+    """``--lora-targets``: '' is the default list, 'all-linear' PEFT's keyword, else comma-separated module names."""
+    spec = (spec or "").strip()
+    if not spec:
+        return list(LORA_TARGETS)
+    if spec == "all-linear":
+        return spec
+    names = [x.strip() for x in spec.split(",") if x.strip()]
+    if not names:
+        raise SystemExit("--lora-targets: no module name")
+    return names
+
+
+def load_tokenizer(name: str):
+    """The tokenizer and its chat template: the one place that knows where they come from. ``LOAD["tokenizer"]`` is a
+    directory or repository of its own, or ``sub:<folder>`` for a folder of the model's repository (a model whose
+    main tokenizer needs its own code often ships a plain tokenizer.json + chat_template.jinja beside it)."""
+    from transformers import AutoTokenizer
+
+    src, kw = LOAD["tokenizer"], {"trust_remote_code": True} if LOAD["trust"] else {}
+    if src.startswith("sub:"):
+        tok = AutoTokenizer.from_pretrained(name, subfolder=src[4:], **kw)
+    else:
+        tok = AutoTokenizer.from_pretrained(src or name, **kw)
+    if tok.pad_token is None:
+        tok.pad_token = tok.eos_token or "<|endoftext|>"
+    if not getattr(tok, "chat_template", None):
+        raise SystemExit(f"tokenizer of {src or name}: no chat template (see --tokenizer)")
+    return tok
+
+
+def model_class():
+    import transformers
+
+    return getattr(transformers, {"causal": "AutoModelForCausalLM", "image-text": "AutoModelForImageTextToText",
+                                  "auto": "AutoModel"}[LOAD["cls"]])  # fmt: skip
+
+
 def load_model(name: str, adapter: str | None, train: bool):
     import torch
-    from transformers import AutoModelForCausalLM, AutoTokenizer
 
     dev = "cuda" if torch.cuda.is_available() else "cpu"
-    tok = AutoTokenizer.from_pretrained(name)
-    if tok.pad_token is None:
-        tok.pad_token = "<|endoftext|>"
-    model = AutoModelForCausalLM.from_pretrained(name, dtype=torch.bfloat16 if dev == "cuda" else torch.float32)
+    tok = load_tokenizer(name)
+    kw = {"trust_remote_code": True} if LOAD["trust"] else {}
+    # low_cpu_mem_usage: the weights go from the files to memory once (a 100 GB base is never held twice)
+    model = model_class().from_pretrained(name, dtype=torch.bfloat16 if dev == "cuda" else torch.float32,
+                                          low_cpu_mem_usage=True, **kw)
     if adapter:
         from peft import PeftModel
 
         model = PeftModel.from_pretrained(model, adapter, is_trainable=train)
         if not train:
             model = model.merge_and_unload()
-    model.to(dev)
+    model = place(model, dev)
     log("model", name, type(model).__name__, "device", dev, "adapter", adapter)
     return tok, model, dev
 
@@ -339,6 +448,20 @@ def encode_file(tok, path, max_len: int, limit: int, seed: int, workers: int = 0
     return out, stats
 
 
+def body_and_head(model):
+    """(the network that returns the hidden states, the output layer) of a causal model, whatever its family: the
+    module named by ``base_model_prefix`` (``model`` for Qwen) and ``get_output_embeddings()``. (model, None) when
+    the architecture does not expose them: the caller then runs the plain forward pass."""
+    core = model.get_base_model() if hasattr(model, "get_base_model") else model
+    body = getattr(core, getattr(core, "base_model_prefix", "") or "model", None)
+    if body is None or body is core:
+        body = getattr(core, "model", None)
+    head = core.get_output_embeddings() if hasattr(core, "get_output_embeddings") else getattr(core, "lm_head", None)
+    if body is None or head is None:
+        return core, None
+    return body, head
+
+
 def label_losses(model, ids, lab, att):
     """Loss of every label token of the batch: (losses, row index of each).
 
@@ -349,11 +472,14 @@ def label_losses(model, ids, lab, att):
 
     from birds.render import IGNORE
 
-    core = model.get_base_model() if hasattr(model, "get_base_model") else model
-    hidden = core.model(input_ids=ids, attention_mask=att).last_hidden_state
+    body, head = body_and_head(model)
     keep = lab[:, 1:] != IGNORE
     rows = keep.nonzero()[:, 0]
-    logits = core.lm_head(hidden[:, :-1][keep])
+    if head is None:  # an architecture without a separate output layer: the whole forward pass, then the labels
+        logits = body(input_ids=ids, attention_mask=att).logits[:, :-1][keep]
+    else:
+        hidden = body(input_ids=ids, attention_mask=att).last_hidden_state
+        logits = head(hidden[:, :-1][keep])
     return torch.nn.functional.cross_entropy(logits.float(), lab[:, 1:][keep], reduction="none"), rows
 
 
@@ -478,6 +604,39 @@ def backward_batch(model, batch, pad_id, dev, scale: float, state: dict) -> tupl
         return backward_batch(model, batch, pad_id, dev, scale, state)
 
 
+FIT_CAPS = (8192, 6144, 4096, 3072, 2048)
+PLAIN_BELOW = 3072  # at this length and under, a card holds the activations: no recomputation, faster steps
+
+
+def fit_ladder(max_len: int, batch_tokens: int, ckpt: bool) -> list[tuple[int, int, bool]]:
+    """The settings tried in order before step 1, (max length, padded tokens per batch, checkpointing): the one asked,
+    then one conversation per batch at that length, then shorter lengths; under ``PLAIN_BELOW`` tokens without
+    checkpointing. The first that holds on every card is the run's setting."""
+    out = [(max_len, max(batch_tokens, max_len), ckpt)]
+    if batch_tokens > max_len:
+        out.append((max_len, max_len, ckpt))
+    for cap in FIT_CAPS:
+        if cap < max_len:
+            out.append((cap, cap, ckpt and cap > PLAIN_BELOW))
+    return out
+
+
+def fit_setting(ladder, examples: list[dict], fits) -> tuple[tuple[int, int, bool] | None, list[dict]]:
+    """(the first setting of the ladder that ``fits(heaviest batch, checkpointing)``, what was tried)."""
+    tried = []
+    for cap, batch_tokens, ckpt in ladder:
+        kept = [e for e in examples if len(e["input_ids"]) <= cap]
+        if not kept:
+            continue
+        heavy = max(make_batches(kept, batch_tokens, random.Random(0)), key=padded)
+        ok = bool(fits(heavy, ckpt))
+        tried.append({"max_len": cap, "batch_tokens": batch_tokens, "checkpointing": ckpt, "probe_tokens": padded(heavy),
+                      "fits": ok})  # fmt: skip
+        if ok:
+            return (cap, batch_tokens, ckpt), tried
+    return None, tried
+
+
 def sync_grads(params, dist, world: int):
     """Average the gradients of the trainable weights over the ranks (one all_reduce on a flat vector)."""
     import torch
@@ -504,9 +663,7 @@ def train(a):
     if world > 1:
         # several cards: tokenize before any CUDA or process-group state exists (the encoder forks its workers),
         # every rank on its share of the cores; the same seed gives every rank the same examples and batches
-        from transformers import AutoTokenizer
-
-        tok = AutoTokenizer.from_pretrained(a.model)
+        tok = load_tokenizer(a.model)
         workers = max(1, (os.cpu_count() or 1) // world)
         train_ex, st = encode_file(tok, Path(a.data) / "train.jsonl", a.max_len, a.max_examples, a.seed, workers)
         eval_ex, est = encode_file(tok, Path(a.data) / "eval.jsonl", a.max_len, a.max_eval, a.seed, workers)
@@ -521,13 +678,13 @@ def train(a):
 
     model.config.use_cache = False
     if dev == "cuda" and a.grad_checkpointing:
-        model.gradient_checkpointing_enable()
-        model.enable_input_require_grads()
+        log("checkpointing:", checkpointing(model))
     cfg = LoraConfig(
         r=a.lora_r,
         lora_alpha=a.lora_alpha,
         lora_dropout=a.lora_dropout,
-        target_modules=LORA_TARGETS,
+        target_modules=lora_targets(a.lora_targets),
+        **({"exclude_modules": a.lora_exclude} if a.lora_exclude else {}),
         use_rslora=False,
         task_type="CAUSAL_LM",
     )
@@ -544,6 +701,55 @@ def train(a):
                 i += p.numel()
     opt = torch.optim.AdamW(params, lr=a.lr, weight_decay=a.weight_decay, betas=(0.9, 0.999))
 
+    # the largest setting the cards hold, found before step 1 (never an out-of-memory stop an hour in): the heaviest
+    # batch of each setting of the ladder goes forward and backward on every card, the first that holds everywhere wins
+    model.train()
+    fit = None
+    if dev == "cuda" and a.auto_fit:
+        state = {"ckpt": bool(a.grad_checkpointing)}
+
+        def fits(batch, ckpt: bool) -> bool:
+            if ckpt != state["ckpt"]:
+                log("rank", rank, "checkpointing", "on" if ckpt else "off", checkpointing(model, ckpt))
+                state["ckpt"] = ckpt
+            ok = 1.0
+            try:
+                torch.cuda.reset_peak_memory_stats()
+                ids, lab, att = collate(batch, tok.pad_token_id, dev)
+                label_losses(model, ids, lab, att)[0].mean().backward()
+            except torch.OutOfMemoryError:
+                ok = 0.0
+            ids = lab = att = None
+            opt.zero_grad(set_to_none=True)
+            peak = torch.cuda.max_memory_allocated() / 2**30
+            torch.cuda.empty_cache()
+            box = torch.tensor([ok], device=dev)
+            if world > 1:
+                dist.all_reduce(box, op=dist.ReduceOp.MIN)
+            log("rank", rank, "fit probe:", padded(batch), "padded tokens, checkpointing", ckpt, "→",
+                "fits" if ok else "OUT OF MEMORY", f"(peak {peak:.1f} GiB)", "all cards:", bool(box.item()))  # fmt: skip
+            return bool(box.item())
+
+        chosen, tried = fit_setting(fit_ladder(a.max_len, a.batch_tokens, bool(a.grad_checkpointing)), train_ex, fits)
+        if chosen is None:
+            raise SystemExit(f"no setting of the ladder fits the card: {tried}")
+        cap, batch_tokens, ckpt = chosen
+        if ckpt != state["ckpt"]:
+            checkpointing(model, ckpt)
+        all_ex, all_tok = len(train_ex), sum(len(e["input_ids"]) for e in train_ex)
+        train_ex = [e for e in train_ex if len(e["input_ids"]) <= cap]
+        eval_ex = [e for e in eval_ex if len(e["input_ids"]) <= cap]
+        kept_tok = sum(len(e["input_ids"]) for e in train_ex)
+        # the tokens of one optimizer step stay what the recipe asked: more batches per step when they are smaller
+        accum = max(1, round(a.batch_tokens * a.grad_accum / batch_tokens))
+        fit = {"asked": {"max_len": a.max_len, "batch_tokens": a.batch_tokens, "grad_accum": a.grad_accum,
+                         "checkpointing": bool(a.grad_checkpointing)},
+               "chosen": {"max_len": cap, "batch_tokens": batch_tokens, "grad_accum": accum, "checkpointing": ckpt},
+               "dropped_examples": all_ex - len(train_ex), "dropped_examples_share": round(1 - len(train_ex) / max(all_ex, 1), 4),
+               "dropped_tokens_share": round(1 - kept_tok / max(all_tok, 1), 4), "tried": tried}  # fmt: skip
+        a.max_len, a.batch_tokens, a.grad_accum = cap, batch_tokens, accum
+        if main_rank:
+            log("FIT", json.dumps(fit))
     epoch_batches = make_batches(train_ex, a.batch_tokens, rng)
     eval_batches = make_batches(eval_ex, a.batch_tokens, random.Random(0))
     per_step = a.grad_accum * world  # batches of one optimizer step, all ranks together
@@ -565,6 +771,7 @@ def train(a):
         "batches_per_epoch": len(epoch_batches),
         "warmup_steps": warm,
         "world_size": world,
+        "fit": fit,
         "args": vars(a),
         "train": st,
         "eval": est,
@@ -707,6 +914,15 @@ def main():
                     "(one process per card); bench-merge then adds the shards up")  # fmt: skip
     ap.add_argument("--shards", type=int, default=0, help="bench-merge: number of shard reports to add up")
     ap.add_argument("--model", default="Qwen/Qwen3.5-4B")
+    ap.add_argument("--tokenizer", default="", help="tokenizer + chat template from elsewhere: a directory, a "
+                    "repository, or sub:<folder> of the model's repository (default: the model itself)")  # fmt: skip
+    ap.add_argument("--trust-remote-code", action="store_true", help="let the model repository's own code run")
+    ap.add_argument("--model-class", choices=["causal", "image-text", "auto"], default="causal")
+    ap.add_argument("--lora-targets", default="", help="comma-separated module names, or all-linear "
+                    "(default: the Qwen3.5 list of this file)")  # fmt: skip
+    ap.add_argument("--lora-exclude", default="", help="regex of module names never adapted (a vision tower, "
+                    "an auxiliary head)")  # fmt: skip
+    ap.add_argument("--cpu-modules", default="", help="dotted module names kept in RAM instead of on the card")
     ap.add_argument("--adapter", default=None, help="bench: LoRA adapter directory to evaluate")
     ap.add_argument("--data", default="/dataset", help="directory with train.jsonl and eval.jsonl")
     ap.add_argument("--bench", default="", help="bench.jsonl (train: run at the end; bench: required)")
@@ -720,12 +936,14 @@ def main():
     ap.add_argument("--weight-decay", type=float, default=0.01)
     ap.add_argument("--max-grad-norm", type=float, default=1.0)
     ap.add_argument("--lora-r", type=int, default=32)
-    ap.add_argument("--lora-alpha", type=float, default=32, help="alpha = r (scale 1), the community default for Qwen3.5")
+    ap.add_argument("--lora-alpha", type=float, default=32, help="alpha = r (scale 1)")
     ap.add_argument("--lora-dropout", type=float, default=0.0)
     ap.add_argument("--max-len", type=int, default=4096)
     ap.add_argument("--batch-tokens", type=int, default=8192, help="padded tokens per forward pass")
     ap.add_argument("--grad-accum", type=int, default=4)
     ap.add_argument("--no-grad-checkpointing", dest="grad_checkpointing", action="store_false")
+    ap.add_argument("--no-auto-fit", dest="auto_fit", action="store_false", help="keep --max-len, --batch-tokens "
+                    "and checkpointing as given instead of stepping down to what the card holds before step 1")  # fmt: skip
     ap.add_argument("--balance-window", type=int, default=4, help="several cards: steps over which batches are "
                     "regrouped by cost so the cards finish a step together (0: the shuffled order as it is)")  # fmt: skip
     ap.add_argument("--max-steps", type=int, default=-1)
@@ -738,6 +956,7 @@ def main():
     ap.add_argument("--seed", type=int, default=0)
     a = ap.parse_args()
     random.seed(a.seed)
+    set_load(a)
     if a.mode == "bench-merge":
         merge_bench(Path(a.out), a.tag, a.shards)
         return

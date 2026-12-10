@@ -178,3 +178,74 @@ def test_default_balancing_trains_on_two_processes(tmp_path):
     evals = [x["eval"]["loss"] for x in got["history"]["history"] if "eval" in x]
     assert len(evals) == 4 and evals[-1] < evals[0]  # steps 0, 2, 4 and the last one; sharded evaluation adds up
     assert got["summary"]["steps_done"] == 5 and got["plan"]["steps_per_epoch"] == got["plan"]["batches_per_epoch"] // 4
+
+
+def test_base_model_options_are_parameters(tmp_path):
+    """What depends on the base model is a launch flag: LoRA targets and exclusions, where the tokenizer comes from,
+    which modules stay in RAM, how activations are recomputed, where the loss finds the network and its output layer."""
+    pytest.importorskip("peft")
+    import bird_job as J
+    import torch
+    from transformers import AutoModelForCausalLM
+
+    assert J.lora_targets("") == J.LORA_TARGETS and J.lora_targets("all-linear") == "all-linear"
+    assert J.lora_targets("q_proj, v_proj") == ["q_proj", "v_proj"]
+    path = _tiny(tmp_path)
+    sub = path / "tokenizer-compat"
+    sub.mkdir()
+    for f in path.iterdir():
+        if f.is_file() and ("token" in f.name or f.name.endswith(".jinja")):
+            f.rename(sub / f.name)
+    old = dict(J.LOAD)
+    try:
+        J.LOAD.update(tokenizer="sub:tokenizer-compat", cpu="model.embed_tokens")
+        tok = J.load_tokenizer(str(path))  # the main folder has no tokenizer any more
+        assert tok.chat_template and tok.pad_token
+        model = AutoModelForCausalLM.from_pretrained(path)
+        J.place(model, "meta")
+        assert model.model.embed_tokens.weight.device.type == "cpu"
+        assert all(p.device.type == "meta" for n, p in model.named_parameters() if "embed_tokens" not in n)
+        J.LOAD.update(cpu="model.nothing")
+        with pytest.raises(SystemExit):
+            J.place(model, "meta")
+    finally:
+        J.LOAD.clear()
+        J.LOAD.update(old)
+    model = AutoModelForCausalLM.from_pretrained(path)
+    body, head = J.body_and_head(model)
+    assert body is model.model and head is model.lm_head
+    assert J.checkpointing(model) in ("activation_checkpointing_enable", "gradient_checkpointing_enable")
+    from peft import LoraConfig, get_peft_model
+
+    peft = get_peft_model(model, LoraConfig(r=2, target_modules=J.lora_targets("q_proj,v_proj"),
+                                            exclude_modules=r".*layers\.1\..*", task_type="CAUSAL_LM"))  # fmt: skip
+    names = [n for n, p in peft.named_parameters() if p.requires_grad]
+    assert names and all("layers.0." in n for n in names)
+    assert J.body_and_head(peft)[1] is not None
+    assert torch.is_tensor(next(iter(peft.parameters())))
+
+
+def test_fit_ladder_steps_down_to_what_the_card_holds():
+    """Before step 1 the job tries the setting asked, then smaller ones, and keeps the first that fits every card."""
+    pytest.importorskip("torch")
+    import bird_job as J
+
+    ladder = J.fit_ladder(12288, 16384, True)
+    assert ladder[0] == (12288, 16384, True) and ladder[1] == (12288, 12288, True)
+    assert [x[0] for x in ladder[2:]] == [8192, 6144, 4096, 3072, 2048]
+    assert all(ck for cap, _b, ck in ladder if cap > J.PLAIN_BELOW)
+    assert not any(ck for cap, _b, ck in ladder if cap <= J.PLAIN_BELOW)
+    assert J.fit_ladder(3072, 3072, False) == [(3072, 3072, False), (2048, 2048, False)]
+    examples = [{"input_ids": [0] * n} for n in (500, 900, 2500, 3000, 5000, 8000, 12000)]
+    seen = []
+
+    def fits(batch, ckpt):  # a card that holds 3 500 padded tokens without checkpointing, 7 000 with
+        seen.append((J.padded(batch), ckpt))
+        return J.padded(batch) <= (7000 if ckpt else 3500)
+
+    chosen, tried = J.fit_setting(ladder, examples, fits)
+    assert chosen == (6144, 6144, True) and [t["fits"] for t in tried] == [False, False, False, True]
+    assert seen[0][0] >= 12000  # the heaviest batch of each setting is what is tried
+    chosen, _ = J.fit_setting(J.fit_ladder(12288, 16384, False), examples, lambda b, c: J.padded(b) <= 3500)
+    assert chosen == (4096, 4096, False)  # nothing between 3 000 and 4 096 tokens here: the cap is the ladder step
+    assert J.fit_setting(ladder, examples, lambda b, c: False)[0] is None

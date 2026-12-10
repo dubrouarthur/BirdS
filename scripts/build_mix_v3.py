@@ -128,7 +128,7 @@ def count_tokens(records: list[dict], tokenizer: str, max_len: int) -> dict:
     from birds.render import encode, expand
 
     tok = AutoTokenizer.from_pretrained(tokenizer)
-    out = {"records": len(records), "examples": 0, "tokens": 0, "dropped": 0, "longest": 0}
+    out = {"records": len(records), "examples": 0, "tokens": 0, "dropped": 0, "longest": 0, "lengths": []}
     for r in records:
         for ex in expand(r):
             e = encode(tok, ex, max_len)
@@ -137,7 +137,19 @@ def count_tokens(records: list[dict], tokenizer: str, max_len: int) -> dict:
                 continue
             n = len(e["input_ids"])
             out["examples"], out["tokens"], out["longest"] = out["examples"] + 1, out["tokens"] + n, max(out["longest"], n)
+            out["lengths"].append(n)
     return out
+
+
+CAPS = (1024, 2048, 3072, 4096, 6144, 8192, 12288)
+
+
+def length_shares(lengths: list[int]) -> dict:
+    """Share of the examples and of the tokens that a smaller ``--max-len`` keeps (the job drops a longer example):
+    what ``ovh_pipeline.py train --max-len`` reads to plan the epoch."""
+    total = sum(lengths) or 1
+    return {str(c): {"examples": round(sum(1 for n in lengths if n <= c) / max(len(lengths), 1), 4),
+                     "tokens": round(sum(n for n in lengths if n <= c) / total, 4)} for c in CAPS}
 
 
 def build(a) -> dict:
@@ -145,6 +157,7 @@ def build(a) -> dict:
     import retrain_v3_data as V
 
     rng = random.Random(a.seed)
+    sample_rng, sampled = random.Random(a.seed + 7), []
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     tools = T.build(a.n, a.seed)
@@ -199,6 +212,8 @@ def build(a) -> dict:
                 kept_bytes += len(line)
                 by_source[r["source"]] += 1
                 base_lines.append(line if line.endswith("\n") else line + "\n")
+                if a.tokenizer and sample_rng.random() < a.length_sample:
+                    sampled.append(r)
         rng.shuffle(base_lines)
         for line in base_lines:
             write(line)
@@ -218,6 +233,10 @@ def build(a) -> dict:
     if a.tokenizer:
         new = count_tokens(added, a.tokenizer, a.max_len)
         old = count_tokens(dropped, a.tokenizer, a.max_len)
+        old.pop("lengths")
+        lengths = {"added": length_shares(new.pop("lengths")),
+                   "base_sample": length_shares(count_tokens(sampled, a.tokenizer, a.max_len)["lengths"]),
+                   "base_sample_records": len(sampled)}
         method = ("base: plan.json of the production run (jobs/bird_job.py, real tokenizer, max_len 12288) minus the "
                   "dropped records counted here; added records: birds.render.encode with the production tokenizer")  # fmt: skip
     else:  # no tokenizer at hand: the base's own tokens-per-byte ratio
@@ -226,6 +245,7 @@ def build(a) -> dict:
         new = {"records": len(added), "tokens": round(size(added) * ratio), "examples": len(added)}
         old = {"records": len(dropped), "tokens": round(size(dropped) * ratio), "examples": len(dropped)}
         method = "estimate: bytes × the base's tokens per byte (no tokenizer given)"
+        lengths = None
     base_tokens = BASE_TOKENS - old["tokens"]
     base_examples = BASE_EXAMPLES - old["examples"]
     if a.base_share < 1:  # a sample: its share of the kept base, by bytes
@@ -254,6 +274,7 @@ def build(a) -> dict:
         "eval": {"records": sum(1 for _ in open(out / "eval.jsonl", encoding="utf-8")),
                  "held_out_template_records": len(held), "held_out_templates": len(tools["stats"]["held_out_templates"])},  # fmt: skip
         "token_method": method,
+        "by_max_len": lengths,
         "leak_audit": {**leak, "bench_phrases_checked": len(folds), "bench_prompt_hashes": len(hashes)},
         "eval_index": {"bench": [{"file": "bench.jsonl", "sha256": bench_sha, "items": len(hashes)}]},
         "train_sha256": sha.hexdigest(),
@@ -276,6 +297,8 @@ def main(argv=None) -> int:
     ap.add_argument("--base-share", type=float, default=1.0)
     ap.add_argument("--eval-templates", type=int, default=600, help="held-out template records added to eval.jsonl")
     ap.add_argument("--tokenizer", default="", help="folder or hub name of the tokenizer: exact token counts")
+    ap.add_argument("--length-sample", type=float, default=0.03, help="share of the base whose lengths are "
+                    "counted, for the plan at a smaller --max-len")  # fmt: skip
     ap.add_argument("--max-len", type=int, default=12288)
     ap.add_argument("--seed", type=int, default=0)
     a = ap.parse_args(argv)
