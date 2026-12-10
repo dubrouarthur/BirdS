@@ -63,10 +63,14 @@ _SHORT = re.compile(r"\b(?:courte?s?|bri[èe]ve?s?|short|brief|concise)\b", re.I
 MAX_COUNT = 20
 
 
-def bounds(kind: str, words: str = "") -> tuple[int, int]:
+def bounds(kind: str, words: str = "", free: bool = False) -> tuple[int, int]:
     """(fewest, most) slides or sections for this request: the count asked (cover excluded), else « une page » (2-3
-    sections), « court / short » (3-5), else the defaults (BOUNDS)."""
-    lo, hi = BOUNDS[kind]
+    sections), « court / short » (3-5), else the defaults (BOUNDS). ``free``: a model with the free canvas
+    (birds/canvas/free.py) plans longer decks and documents (FREE_BOUNDS, up to FREE_MAX_COUNT)."""
+    from . import free as fr
+
+    lo, hi = fr.FREE_BOUNDS[kind] if free else BOUNDS[kind]
+    top = fr.FREE_MAX_COUNT if free else MAX_COUNT
     w = words or ""
     m = _COUNT.search(w)
     if m:
@@ -74,9 +78,11 @@ def bounds(kind: str, words: str = "") -> tuple[int, int]:
         n = int(raw) if raw.isdigit() else _NUMBERS.get(raw, 0)
         unit = m.group("unit").lower()
         if n and unit.startswith("page") and kind == "doc":
+            if free and n > 1:  # a section of a free document is about a page long
+                return min(top, n), min(top, n + 4)
             return (2, 3) if n == 1 else (min(MAX_COUNT, n + 1), min(MAX_COUNT, 2 * n + 1))
         if n and not unit.startswith("page"):
-            n = max(2, min(MAX_COUNT, n))
+            n = max(2, min(top, n))
             return n, n
     if kind == "doc" and _ONE_PAGE.search(w):
         return 2, 3
@@ -187,14 +193,14 @@ def depth_of(level: str | None) -> str:
 # ------------------------------------------------------------------ 1. the plan (structured output)
 
 
-def schema(kind: str, words: str = "") -> dict:
-    lo, hi = bounds(kind, words)
+def schema(kind: str, words: str = "", free: bool = False) -> dict:
+    lo, hi = bounds(kind, words, free)
     item = {
         "type": "object",
         "properties": {
             "title": {"type": "string", "maxLength": 90},
             "intent": {"type": "string", "maxLength": 200},
-            "layout": {"type": "string", "enum": list(LAYOUTS)},
+            "layout": {"type": "string", "enum": list(LAYOUTS) + (["grid"] if free and kind == "deck" else [])},
             "visual": {"type": "string", "enum": list(VISUALS)},
             "image_query": {"type": "string", "maxLength": 60},
             "data": {"type": "string", "enum": list(DATA)},
@@ -208,7 +214,7 @@ def schema(kind: str, words: str = "") -> dict:
         "required": ["title", "intent", "layout", "visual", "data"],
     }
     key = "slides" if kind == "deck" else "sections"
-    return {
+    out = {
         "type": "object",
         "properties": {
             "title": {"type": "string", "maxLength": 110},
@@ -220,6 +226,21 @@ def schema(kind: str, words: str = "") -> dict:
         },
         "required": ["title", "audience", "message", key],
     }
+    if free:  # the free canvas: the model's own style and, for a document, its pages (free.settle checks them)
+        from . import tokens
+
+        out["properties"]["style"] = {
+            "type": "object", "additionalProperties": False,
+            "properties": {"accent": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$"},
+                           "accent2": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$"},
+                           "font_head": {"enum": list(tokens.SAFE_FONTS)}, "font_body": {"enum": list(tokens.SAFE_FONTS)},
+                           "density": {"enum": list(tokens.DENSITIES)}}}  # fmt: skip
+        if kind == "doc":
+            out["properties"]["pages"] = {
+                "type": "object", "additionalProperties": False,
+                "properties": {"cover": {"type": "boolean"}, "toc": {"type": "boolean"},
+                               "numbered": {"type": "boolean"}}}  # fmt: skip
+    return out
 
 
 PLAN = {
@@ -306,16 +327,22 @@ PLAN = {
 }
 
 
-def plan_message(words: str, kind: str, lang: str, depth: str = "full", sheet: str = "", cap: int | None = None) -> str:
-    lo, hi = bounds(kind, words)
+def plan_message(words: str, kind: str, lang: str, depth: str = "full", sheet: str = "", cap: int | None = None,
+                 free: bool = False) -> str:  # fmt: skip
+    lo, hi = bounds(kind, words, free)
     if depth == "fast" and (lo, hi) == BOUNDS[kind]:
         hi = min(hi, lo + 2)
     if cap:
         hi = min(hi, cap)
         lo = min(lo, max(3, hi - 1))
     lg = "en" if lang == "en" else "fr"
-    return words + "\n\n" + (sheet + "\n" if sheet else "") + PLAN[kind][lg].format(lo=lo, hi=hi, layouts="|".join(LAYOUTS),
+    out = words + "\n\n" + (sheet + "\n" if sheet else "") + PLAN[kind][lg].format(lo=lo, hi=hi, layouts="|".join(LAYOUTS),
                                                     indicators="|".join(INDICATORS))  # fmt: skip
+    if free:
+        from . import free as fr
+
+        out += "\n" + fr.plan_note(kind, lang, lo, hi)
+    return out
 
 
 @dataclass
@@ -344,6 +371,8 @@ class Outline:
     message: str = ""
     cover: str = ""
     items: list[Item] = field(default_factory=list)
+    style: dict = field(default_factory=dict)  # the free canvas: the model's style (free.settle checks it)
+    pages: dict = field(default_factory=dict)  # … and a document's pages (cover, contents, numbering)
 
 
 def _s(v, n: int) -> str:
@@ -392,7 +421,8 @@ def _names_series(indicator: str, text: str) -> bool:
 
 
 def parse_outline(
-    raw: str, kind: str, words: str, lang: str = "fr", repairs: list[str] | None = None, cap: int | None = None
+    raw: str, kind: str, words: str, lang: str = "fr", repairs: list[str] | None = None, cap: int | None = None,
+    free: bool = False,
 ) -> Outline | None:
     """The plan the model wrote, validated: every field typed and capped, enums enforced, the counts bounded, the
     facts kept only when their figures are in the request. None when it is not a usable plan (fewer than 3 items)."""
@@ -408,7 +438,7 @@ def parse_outline(
     if not isinstance(rows, list):
         return None
     allowed = cc.allowed_figures(words)
-    lo, hi = bounds(kind, words)
+    lo, hi = bounds(kind, words, free)
     if cap:
         hi, lo = min(hi, cap), min(lo, max(3, min(hi, cap) - 1))
     items: list[Item] = []
@@ -428,7 +458,7 @@ def parse_outline(
         data = str(r.get("data") or "none").lower()
         data = data if data in DATA else "none"
         layout = dsl.layout_of(r.get("layout")) or ""
-        layout = layout if layout in LAYOUTS else ""
+        layout = layout if layout in LAYOUTS or (free and kind == "deck" and layout == "grid") else ""
         indicator = str(r.get("indicator") or "").lower()
         if indicator not in INDICATORS:
             from birds.harness.tools.opendata import stats
@@ -492,8 +522,15 @@ def parse_outline(
     cover = images.clean_query(_s(obj.get("cover_image"), 80))[:60]
     if cover and not images.variants(cover):
         cover = ""
-    return Outline(kind, title, _s(obj.get("subtitle"), 140), _s(obj.get("audience"), 120),
-                   _s(obj.get("message"), 240), cover, items)  # fmt: skip
+    out = Outline(kind, title, _s(obj.get("subtitle"), 140), _s(obj.get("audience"), 120),
+                  _s(obj.get("message"), 240), cover, items)  # fmt: skip
+    if free:
+        if isinstance(obj.get("style"), dict):
+            out.style = {k: _s(v, 40) for k, v in obj["style"].items() if isinstance(v, str)}
+        if kind == "doc" and isinstance(obj.get("pages"), dict):
+            out.pages = {k: v for k, v in obj["pages"].items() if k in ("cover", "toc", "numbered") and
+                         isinstance(v, bool)}  # fmt: skip
+    return out
 
 
 # ------------------------------------------------------------------ 3. writing one slide or section
@@ -616,12 +653,12 @@ class Gathered:
 
 
 def write_message(o: Outline, i: int, words: str, lang: str, got: Gathered, lead: str = "", deep: bool = False,
-                  max_facts: int = MAX_FACTS + 2) -> str:  # fmt: skip
+                  max_facts: int = MAX_FACTS + 2, free: bool = False) -> str:  # fmt: skip
     """``lead``: the subject sheet's lines for this slide (grounding.note), right after the request so that the
     prefix the slides share stays cached."""
     lg = "en" if lang == "en" else "fr"
     it = o.items[i]
-    fr = lg == "fr"
+    fr = fr_ = lg == "fr"
     facts = [(f.n, f.text) for f in got.facts] + [(0, f) for f in it.facts]
     lines = ""
     if facts:
@@ -654,11 +691,18 @@ def write_message(o: Outline, i: int, words: str, lang: str, got: Gathered, lead
     body = spec.format(title=o.title, audience=aud, message=o.message or o.title, i=i + 1,
                        n=len(o.items), stitle=it.title, intent=intent, facts=lines,
                        visual=hint, cite=cite)  # fmt: skip
+    if free:  # the free canvas (birds/canvas/free.py): the composition, the speaker notes, the richer parts
+        from . import free as fr
+
+        body += "\n" + fr.write_note(o.kind, lang)
+        if o.kind == "deck" and it.layout == "grid":
+            body += ("\nCette diapositive : compose-la sur la grille ({grid})." if fr_ else
+                     "\nThis slide: compose it on the grid ({grid}).")  # fmt: skip
     return (("Demande de l'utilisateur : « " if fr else "The user's request: \"") + words.strip()[:1200]
             + (" »\n\n" if fr else "\"\n\n") + (lead + "\n" if lead else "") + body)  # fmt: skip
 
 
-def read_block(text: str, o: Outline, i: int, lang: str, repairs: list[str]) -> dict:
+def read_block(text: str, o: Outline, i: int, lang: str, repairs: list[str], free: bool = False) -> dict:
     """The slide or section the model wrote, as one block with the planned title (never fails: possibly empty)."""
     it = o.items[i]
     _, content, _ = dsl.split_answer(text)
@@ -681,6 +725,12 @@ def read_block(text: str, o: Outline, i: int, lang: str, repairs: list[str]) -> 
     block = {"id": f"b{i + 1}", "title": it.title, "parts": parts[: dsl.MAX_PARTS], "notes": ""}
     if it.layout:
         block["layout"] = it.layout
+    if free and blocks:  # the free canvas: the speaker notes and a slide composed on the grid (free.settle checks it)
+        block["notes"] = str(blocks[0].get("notes") or "")[: dsl.MAX_TEXT]
+        if o.kind == "deck" and (blocks[0].get("layout") == "grid" or any(p.get("box") for p in block["parts"])):
+            block["layout"] = "grid"
+        elif o.kind == "doc" and blocks[0].get("layout") == "columns":
+            block["layout"] = "columns"
     if doc.get("footnotes"):
         block["_notes"] = doc["footnotes"]
     return block
@@ -1200,6 +1250,7 @@ class Env:
     avoid: tuple = ()  # the sources of a version the user rejected (a redo): never researched again
     unavailable: str = ""
     said: str = ""  # the user's earlier messages: their dates and figures are evidence, never removed by the audit
+    free: bool = False  # the model writes freely (birds/canvas/free.py): longer plans, composed slides, notes
     stream_plan: bool = False  # send the plan sentence as the first words of the answer (the web app)
 
 
@@ -1348,10 +1399,10 @@ class Pipeline:
         framing = self.brief()
         if framing:
             note = (note + "\n" if note else "") + framing
-        raw = self.generate(plan_message(e.words, e.kind, e.lang, depth, note, cap), PLAN_TOKENS,
-                            schema(e.kind, e.words), 0.3)  # fmt: skip
+        raw = self.generate(plan_message(e.words, e.kind, e.lang, depth, note, cap, free=e.free),
+                            PLAN_TOKENS * (2 if e.free else 1), schema(e.kind, e.words, e.free), 0.3)  # fmt: skip
         self.res.raw_plan = raw
-        o = parse_outline(raw, e.kind, e.words, e.lang, self.res.repairs, cap)
+        o = parse_outline(raw, e.kind, e.words, e.lang, self.res.repairs, cap, free=e.free)
         if o is None:
             return None
         if not o.title:
@@ -1505,6 +1556,10 @@ class Pipeline:
         doc["title"], doc["subtitle"] = o.title, o.subtitle
         if o.kind == "deck" and o.cover:
             doc["cover"] = {"query": o.cover}
+        if o.style:
+            doc["_style"] = dict(o.style)  # the free canvas: read by free.settle (turn.finish_doc)
+        if o.pages:
+            doc["_pages"] = {("title_page" if k == "cover" else k): v for k, v in o.pages.items()}
         doc["blocks"] = [{"id": f"b{i + 1}", "title": it.title, "parts": [], "notes": "", "pending": True,
                           **({"layout": it.layout} if it.layout else {})} for i, it in enumerate(o.items)]  # fmt: skip
         doc["media"] = {}
@@ -1735,8 +1790,12 @@ class Pipeline:
         try:
             d = self.depth
             room = d.write_tokens or WRITE_TOKENS[o.kind]
+            if self.env.free:  # the free canvas: room for a composed slide with its notes, a long section
+                from . import free as fr
+
+                room = max(room, fr.FREE_WRITE_TOKENS[o.kind])
             message = write_message(o, i, self.env.words, self.env.lang, got, self._sheet_note(o.items[i].title, i),
-                                    deep=d.deep, max_facts=d.facts + 2)  # fmt: skip
+                                    deep=d.deep, max_facts=d.facts + 2, free=self.env.free)  # fmt: skip
             if redo:
                 message += REDO_NOTE["fr" if self.fr else "en"].format(problem=redo)
             text = self.generate(message, room, info=info, think=d.think_tokens if d.think else 0)
@@ -1761,7 +1820,7 @@ class Pipeline:
         except Exception as e:  # noqa: BLE001 - a slide the endpoint failed to write is filled by the check
             repairs.append(f"slide {i + 1} not written ({type(e).__name__})")
             text = ""
-        block = read_block(text, o, i, self.env.lang, repairs)
+        block = read_block(text, o, i, self.env.lang, repairs, free=self.env.free)
         with self.lock:
             self.res.repairs += repairs
         return block

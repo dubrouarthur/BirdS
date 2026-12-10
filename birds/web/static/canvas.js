@@ -49,6 +49,7 @@ import {
   pick as pickLayout,
   sizeKey,
 } from "./canvas-layouts.js";
+import * as gridjs from "./canvas-grid.js";
 
 Object.assign(STRINGS.fr, CANVAS_STRINGS.fr);
 Object.assign(STRINGS.en, CANVAS_STRINGS.en);
@@ -2620,6 +2621,9 @@ export function setPath(doc, path, value) {
   if (!p) return false;
   const leaf = bits[2];
   if (leaf === "text" || leaf === "by") p[leaf] = value.slice(0, 4000);
+  // a sidebar's or an exercise's title and an exercise's answer (free canvas, dsl.FREE_PARTS)
+  else if ((leaf === "title" || leaf === "answer") && ["aside", "exercise"].includes(p.t))
+    p[leaf] = value.slice(0, leaf === "title" ? 200 : 4000);
   else if (/^i\d+$/.test(leaf) && p.items) {
     const i = Number(leaf.slice(1));
     if (!value) p.items.splice(i, 1);
@@ -3939,6 +3943,8 @@ function slide(doc, b, index, layout, sections) {
   const sideImg = img0 && mediaUrl(img0.media || "", doc) ? img0 : null;
 
   switch (layout) {
+    case "grid":
+      return gridSlide(doc, b, title, rule, foot);
     case "section":
       return h(
         "div",
@@ -4166,6 +4172,102 @@ function slide(doc, b, index, layout, sections) {
       return shell(h("pre", { class: "cv-code-slide" }, h("code", { text: main.text })));
   }
   return shell(textParts(b, text));
+}
+
+/** A slide the model composed on the 12 x 6 grid (canvas-grid.js, the mirror of birds/canvas/grid.py): each cell at
+ *  its rectangle, its fill, its text colour and its text size from the same plan the .pptx draws (deck_pptx.draw_grid),
+ *  1 in = 7.5 cqi and 1 pt = 7.5 / 72 cqi. The palette is the exporter's (doc.gridpal, sent by the server). */
+const PT = 7.5 / 72;
+function gridSlide(doc, b, title, rule, foot) {
+  const pal = doc.gridpal && doc.gridpal.theme === (doc.theme || "corporate") ? doc.gridpal.p : null;
+  const cells = gridjs.cells(b);
+  const plan = gridjs.plan(b, pal || {});
+  const put = (el, name, v) => {
+    el.style.setProperty(name, v);
+    return el;
+  };
+  const cellsEl = cells.map((cell, i) => {
+    const spec = plan[i];
+    const [x, y, w, hh] = spec.rect;
+    const fill = spec.fill;
+    const ink = fill && pal ? spec.ink || gridjs.on(pal[fill]) : null;
+    const part = cell.parts[0];
+    const k0 = b.parts.indexOf(part);
+    let body;
+    if (part.t === "image") body = picture(doc, b, part, { cls: "cv-gimg" });
+    else if (part.t === "chart") body = chartBox(part, doc.theme, true);
+    else if (part.t === "table") body = put(h("div", { class: "cv-gtable" }, tableOf(b, part, k0)), "font-size", `${spec.size * PT}cqi`);
+    else if (part.t === "kpi") {
+      const [vs, ls] = spec.sizes;
+      body = h(
+        "div",
+        { class: `cv-gkpis n${Math.min(4, part.items.length)}` },
+        part.items.slice(0, 4).map((it, j) =>
+          h(
+            "div",
+            { class: "cv-gkpi" },
+            put(editable("strong", "cv-gkpi-v", it.value, `${b.id}:p${k0}:k${j}:value`), "font-size", `${vs * PT}cqi`),
+            put(
+              h(
+                "span",
+                { class: "cv-gkpi-l" },
+                editable("span", "", it.label, `${b.id}:p${k0}:k${j}:label`),
+                it.delta ? h("span", { class: "cv-gkpi-d", text: ` ${it.delta}` }) : null,
+              ),
+              "font-size",
+              `${ls * PT}cqi`,
+            ),
+          ),
+        ),
+      );
+    } else body = put(h("div", { class: "cv-grows" }, gridRows(b, cell.parts)), "font-size", `${spec.size * PT}cqi`);
+    const el = h("div", { class: `cv-gcell cv-g-${part.t}${fill ? ` cv-gfill cv-gfill-${fill}` : ""}`, "data-box": spec.box.join(",") }, body);
+    put(el, "left", `${x * 7.5}cqi`);
+    put(el, "top", `${y * 7.5}cqi`);
+    put(el, "width", `${w * 7.5}cqi`);
+    put(el, "height", `${hh * 7.5}cqi`);
+    if (fill && pal) {
+      put(el, "background", `#${pal[fill]}`);
+      put(el, "color", `#${ink}`);
+      put(el, "--g-ink", `#${ink}`);
+    }
+    return el;
+  });
+  return h(
+    "div",
+    { class: "cv-slide cv-L-grid", "data-layout": "grid" },
+    title(),
+    rule(),
+    h("div", { class: "cv-slide-body cv-grid-room", "aria-hidden": "true" }),
+    h("div", { class: "cv-grid" }, cellsEl),
+    foot(),
+  );
+}
+
+/** A text cell's rows, drawn as deck_pptx.draw_grid draws them (heading 1.2 x, sub-items and signatures 0.85 x). */
+function gridRows(b, parts) {
+  return parts.map((p) => {
+    const k = b.parts.indexOf(p);
+    if (p.t === "list")
+      return h(
+        p.ordered ? "ol" : "ul",
+        { class: "cv-glist" },
+        p.items.map((it, i) =>
+          String(it).trim() ? editable("li", String(it).startsWith("  ") ? "cv-gsub" : "cv-gitem", String(it).trim(), `${b.id}:p${k}:i${i}`) : null,
+        ),
+      );
+    if (p.t === "heading") return editable("h4", "cv-ghead", p.text, `${b.id}:p${k}:text`);
+    if (p.t === "callout")
+      return h("div", { class: "cv-gcallout" }, editable("p", "", p.text, `${b.id}:p${k}:text`, { multiline: true }));
+    if (p.t === "quote")
+      return h(
+        "blockquote",
+        { class: "cv-gquote" },
+        editable("p", "", p.text, `${b.id}:p${k}:text`, { multiline: true }),
+        p.by ? editable("cite", "", p.by, `${b.id}:p${k}:by`) : null,
+      );
+    return editable("p", "cv-gtext", p.text, `${b.id}:p${k}:text`, { multiline: true });
+  });
 }
 
 function textParts(b, parts) {
@@ -4419,6 +4521,54 @@ function mdBlock(text, path) {
   return box;
 }
 
+/** The exercise's number across the whole document (docx_out.outline numbers them the same way). */
+function exerciseNo(doc, part) {
+  let n = 0;
+  for (const b of doc.blocks || [])
+    for (const p of b.parts || []) {
+      if (p.t === "exercise") n += 1;
+      if (p === part) return n;
+    }
+  return n;
+}
+
+/** A sidebar (« encadré ») or an exercise with its answer (free canvas): a shaded box with an accent bar, as the
+ *  .docx draws it (docx_out._box); the answer folds under a native disclosure in the preview, printed in the file. */
+function freePart(doc, b, p, k) {
+  const path = `${b.id}:p${k}`;
+  const ex = p.t === "exercise";
+  const label = ex ? `${t("cv.free.exercise")} ${exerciseNo(doc, p)}` : "";
+  const items = (p.items || []).filter((x) => String(x).trim());
+  return h(
+    "section",
+    { class: ex ? "cv-exercise" : "cv-aside", "aria-label": ex ? label : p.title || t("cv.free.aside") },
+    ex || p.title
+      ? h(
+          "p",
+          { class: ex ? "cv-exercise-title" : "cv-aside-title" },
+          ex ? h("span", { text: p.title ? `${label} — ` : label }) : null,
+          p.title ? editable("span", "", p.title, `${path}:title`) : null,
+        )
+      : null,
+    p.text ? mdBlock(p.text, `${path}:text`) : null,
+    items.length
+      ? h(
+          ex ? "ol" : "ul",
+          null,
+          (p.items || []).map((it, i) => (String(it).trim() ? editable("li", "", String(it).trim(), `${path}:i${i}`) : null)),
+        )
+      : null,
+    ex && p.answer
+      ? h(
+          "details",
+          { class: "cv-answer" },
+          h("summary", { text: t("cv.free.answer") }),
+          editable("p", "", p.answer, `${path}:answer`, { multiline: true }),
+        )
+      : null,
+  );
+}
+
 function docPart(doc, b, p, k) {
   const path = `${b.id}:p${k}`;
   if (p.t === "text") return mdBlock(p.text, `${path}:text`);
@@ -4452,6 +4602,7 @@ function docPart(doc, b, p, k) {
       ),
     );
   if (p.t === "table") return tableOf(b, p, k);
+  if (p.t === "aside" || p.t === "exercise") return freePart(doc, b, p, k);
   if (p.t === "timeline")
     return h(
       "ol",

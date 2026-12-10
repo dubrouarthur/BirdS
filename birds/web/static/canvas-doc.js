@@ -35,7 +35,7 @@ export function look(doc) {
       numbered: false,
       letter: false,
     };
-  return {
+  const out = {
     template: TEMPLATES[doc?.template] ? doc.template : DEFAULT,
     name: doc?.lang === "en" ? tpl.en : tpl.fr,
     cover: tpl.cover,
@@ -43,6 +43,13 @@ export function look(doc) {
     numbered: tpl.numbered,
     letter: tpl.letter,
   };
+  // the free canvas: the pages the model chose (free.apply_pages), never on a letter (docx_out.look, same rule)
+  const pages = doc?.pages && typeof doc.pages === "object" ? doc.pages : null;
+  if (pages && !tpl.letter) {
+    for (const k of ["cover", "numbered"]) if (typeof pages[k] === "boolean") out[k] = pages[k];
+    if (typeof pages.toc === "boolean") out.toc = pages.toc && n >= 3;
+  }
+  return out;
 }
 
 /** The footnotes as numbered on the page (dsl.footnote_order): by first call, then the ones never called. */

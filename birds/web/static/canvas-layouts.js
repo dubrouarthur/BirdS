@@ -2,6 +2,8 @@
 // .pptx draw the SAME layout: both implementations run the cases of tests/fixtures/canvas_layouts.json
 // (tests/js/canvas-layouts.test.mjs and tests/test_canvas_decks.py). Pure functions, no DOM.
 
+import { ok as gridOk } from "./canvas-grid.js";
+
 export const CATALOGUE = {
   section: ["Intercalaire", "Section divider"],
   agenda: ["Sommaire", "Agenda"],
@@ -158,6 +160,8 @@ export function fits(b, name) {
 
 export function pick(b, index, total) {
   const hint = b.layout;
+  // a slide the model composed on the grid (canvas-grid.js = grid.py), drawn so only when it passes the check
+  if (hint === "grid" && gridOk(b)) return "grid";
   if (hint && CATALOGUE[hint] && fits(b, hint)) return hint;
   const main = mainPart(b);
   const imgs = partsOf(b, ["image"]);

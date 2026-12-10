@@ -978,7 +978,10 @@ def test_static_payload_budget():
     # the models' capabilities in the interface (10/12/2026, docs/MODELS.md: the selector's hints « Voit les images ·
     # Réflexion · Outils · Contexte », the Réflexion pill only for a model that reasons, an image refused clearly for
     # a model that does not read images, strings FR/EN; +4.7 kB): measured 4482167, ceiling 4483000
-    assert total < 4483000, f"static payload is {total} bytes"
+    # the free canvas of the larger model (10/12/2026, docs/CANVAS.md § 20: canvas-grid.js 7 kB, the grid slide, the
+    # sidebar and the exercise in canvas.js and canvas.css, the pages chosen by the model in canvas-doc.js, strings
+    # FR/EN; +19.5 kB): measured 4501658, ceiling 4503000
+    assert total < 4503000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

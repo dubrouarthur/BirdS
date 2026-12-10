@@ -306,6 +306,9 @@ export const CANVAS_STRINGS = {
     "cv.sources.list": "Sources citées",
     "cv.sources.photos": "Crédits photos",
     "cv.chart.source": "Source : {s}",
+    "cv.free.exercise": "Exercice",
+    "cv.free.answer": "Corrigé",
+    "cv.free.aside": "Encadré",
     "cv.chart.data": "Voir les données",
     "cv.lost.note":
       "Les images ne sont gardées que pendant la session : relancez la recherche pour les retrouver.",
@@ -666,6 +669,9 @@ export const CANVAS_STRINGS = {
     "cv.sources.list": "Cited sources",
     "cv.sources.photos": "Photo credits",
     "cv.chart.source": "Source: {s}",
+    "cv.free.exercise": "Exercise",
+    "cv.free.answer": "Answer",
+    "cv.free.aside": "Sidebar",
     "cv.chart.data": "Show the data",
     "cv.lost.note":
       "Pictures are kept for the session only: search again to get them back.",

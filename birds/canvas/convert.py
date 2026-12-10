@@ -88,6 +88,8 @@ def enrich(doc: dict) -> dict:
             "sources", "références", "references", "sources (suite)", "sources (cont.)",
         ):
             continue  # « [1] Titre — https://… » / « CC BY-SA 4.0 » is a reference, never a key figure (citations.attach)
+        if b.get("layout") == "grid":
+            continue  # a slide the model composed on the grid (grid.py): its boxes stay as written
         parts = b.get("parts") or []
         lists = [p for p in parts if p.get("t") == "list"]
         others = [p for p in parts if p.get("t") not in ("list", "image", "text")]

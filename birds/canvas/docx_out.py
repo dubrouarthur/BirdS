@@ -26,10 +26,10 @@ _TEXT_CM = 16.2
 LABELS = {
     "fr": {"key": "À retenir", "ok": "À retenir", "warn": "Attention", "info": "Info", "notes": "Notes",
            "toc": "Sommaire", "figure": "Figure", "source": "Source", "object": "Objet", "biblio": "Sources",
-           "indicator": "Indicateur", "value": "Valeur"},
+           "indicator": "Indicateur", "value": "Valeur", "exercise": "Exercice", "answer": "Corrigé"},
     "en": {"key": "Key point", "ok": "Key point", "warn": "Warning", "info": "Note", "notes": "Notes",
            "toc": "Contents", "figure": "Figure", "source": "Source", "object": "Subject", "biblio": "Sources",
-           "indicator": "Indicator", "value": "Value"},
+           "indicator": "Indicator", "value": "Value", "exercise": "Exercise", "answer": "Answer"},
 }  # fmt: skip
 _SUP = str.maketrans("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹")
 
@@ -41,8 +41,16 @@ def look(doc: dict) -> dict:
     if (doc.get("source") or {}).get("kind") == "docx":  # a Word file opened in Bird: its own plain page
         return {"template": tpl.id, "name": "Word document" if doc.get("lang") == "en" else "Document Word",
                 "cover": False, "toc": False, "numbered": False, "letter": False}  # fmt: skip
-    return {"template": tpl.id, "name": tpl.en if doc.get("lang") == "en" else tpl.fr, "cover": tpl.cover,
-            "toc": tpl.toc and n >= 3 and not tpl.letter, "numbered": tpl.numbered, "letter": tpl.letter}  # fmt: skip
+    out = {"template": tpl.id, "name": tpl.en if doc.get("lang") == "en" else tpl.fr, "cover": tpl.cover,
+           "toc": tpl.toc and n >= 3 and not tpl.letter, "numbered": tpl.numbered, "letter": tpl.letter}  # fmt: skip
+    pages = doc.get("pages") if isinstance(doc.get("pages"), dict) else {}
+    if pages and not tpl.letter:  # the free canvas: the pages the model chose (free.apply_pages), never on a letter
+        for k in ("cover", "numbered"):
+            if isinstance(pages.get(k), bool):
+                out[k] = pages[k]
+        if isinstance(pages.get("toc"), bool):
+            out["toc"] = pages["toc"] and n >= 3
+    return out
 
 
 def outline(doc: dict) -> list[dict]:
@@ -51,7 +59,7 @@ def outline(doc: dict) -> list[dict]:
     'timeline'|'code'|'notes', …}]."""
     lk = look(doc)
     out: list[dict] = []
-    fig = 0
+    fig = ex = 0
     media = doc.get("media") or {}
     for i, b in enumerate(doc.get("blocks") or [], 1):
         if not lk["letter"]:
@@ -83,6 +91,9 @@ def outline(doc: dict) -> list[dict]:
                     cap = f"{cap} — {p['headline']}" if cap else p["headline"]
                 out.append({"k": "figure", "n": fig, "chart": p, "caption": cap, "credit": p.get("source") or "",
                             "licence": "", "source": (p.get("src") or {}).get("url") or ""})  # fmt: skip
+            elif t == "exercise":
+                ex += 1  # « Exercice 3 », numbered through the document as on the page (canvas.js docPart)
+                out.append({"k": "exercise", "n": ex, "part": p})
             else:
                 out.append({"k": t, "part": p})
     notes = dsl.footnote_order(doc)
@@ -245,6 +256,71 @@ def _callout(d, text: str, tone: str, lang: str, marks: dict[str, int]):
         r.bold, r.font.color.rgb = True, RGBColor.from_string(C.NAVY)
     _runs(par, body, marks)
     return par
+
+
+def _box(d, fill: str, bar: str):
+    """A one-cell table, shaded, with an accent edge on the left: the page's sidebar and exercise frames."""
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+    from docx.shared import Cm
+
+    t = d.add_table(rows=1, cols=1)
+    cell = t.cell(0, 0)
+    tc = cell._tc.get_or_add_tcPr()
+    shd = OxmlElement("w:shd")
+    shd.set(qn("w:val"), "clear")
+    shd.set(qn("w:color"), "auto")
+    shd.set(qn("w:fill"), fill)
+    tc.append(shd)
+    borders = OxmlElement("w:tcBorders")
+    for side in ("top", "left", "bottom", "right"):
+        el = OxmlElement(f"w:{side}")
+        el.set(qn("w:val"), "single" if side == "left" else "nil")
+        if side == "left":
+            el.set(qn("w:sz"), "24")
+            el.set(qn("w:color"), bar)
+        borders.append(el)
+    tc.append(borders)
+    mar = OxmlElement("w:tcMar")
+    for side, w in (("top", 120), ("left", 200), ("bottom", 120), ("right", 200)):
+        el = OxmlElement(f"w:{side}")
+        el.set(qn("w:w"), str(w))
+        el.set(qn("w:type"), "dxa")
+        mar.append(el)
+    tc.append(mar)
+    cell.width = Cm(_TEXT_CM)
+    return cell
+
+
+def _free_part(d, x: dict, lang: str, marks: dict[str, int]) -> None:
+    """A sidebar (« Le saviez-vous ? »: its title, text and points in a tinted frame) or an exercise (« Exercice n —
+    title », the statement, its questions numbered, then « Corrigé : … »), as canvas.js draws them."""
+    from docx.shared import Pt, RGBColor
+
+    p = x["part"]
+    exercise = x["k"] == "exercise"
+    cell = _box(d, C.TINT if not exercise else C.SOFT, C.BLUE)
+    first = cell.paragraphs[0]
+    head = (f"{LABELS[lang]['exercise']} {x.get('n')}" + (f" — {p['title']}" if p.get("title") else "")) if exercise \
+        else (p.get("title") or "")  # fmt: skip
+    if head:
+        r = first.add_run(head)
+        r.bold, r.font.color.rgb = True, RGBColor.from_string(C.NAVY)
+        first.paragraph_format.space_after = Pt(4)
+    if p.get("text"):
+        par = cell.add_paragraph() if head else first
+        _runs(par, p["text"], marks)
+    for k, it in enumerate(p.get("items") or [], 1):
+        par = cell.add_paragraph()
+        par.paragraph_format.left_indent = Pt(12)
+        _runs(par, (f"{k}. " if exercise else "• ") + str(it).strip(), marks)
+    if exercise and p.get("answer"):
+        par = cell.add_paragraph()
+        par.paragraph_format.space_before = Pt(6)
+        r = par.add_run(LABELS[lang]["answer"] + (" : " if lang != "en" else ": "))
+        r.bold = True
+        _runs(par, p["answer"], marks)
+    d.add_paragraph().paragraph_format.space_after = Pt(2)
 
 
 def _list(d, p: dict, marks: dict[str, int]) -> None:
@@ -521,6 +597,9 @@ def _build(path, doc: dict, media: dict[str, Media], pal=None) -> dict:
             stats["headings"].append((level, x["text"]))
         elif k == "figure":
             stats["figures"] += _figure(d, x, media, lang)
+        elif k in ("aside", "exercise"):
+            _free_part(d, x if k == "exercise" else {**x, "k": "aside"}, lang, marks)
+            stats[k + "s"] = stats.get(k + "s", 0) + 1
         elif k == "notes":
             linked = all(it.get("url") for it in x["items"])
             par = d.add_paragraph(LABELS[lang]["biblio" if linked else "notes"],
