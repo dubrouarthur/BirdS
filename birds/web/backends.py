@@ -4457,6 +4457,11 @@ class HarnessBackend:
             # a late event of the same stream
             # the next steps the harness knows (« Créer le fichier », « Chercher les chiffres »): shown at once, first
             first = [c for c in (getattr(run, "chips", None) or []) if isinstance(c, dict)][:3]
+            # a document changed in the canvas: the next steps the harness read in it (canvas_web.ref) are sent with
+            # the answer, so its chip row is filled at once, never a ghost row waiting for the model's call
+            for c in (canvas_web.ref(run) or {}).get("next") or []:
+                if len(first) < 3 and isinstance(c, dict) and all(x.get("prompt") != c.get("prompt") for x in first):
+                    first.append(c)
             if first and not api and stop_reason in ("answer", "length") and content.strip():
                 ctx.emit({"type": "suggestions", "items": first, "source": "harness"})
             # an answer cut by the length limit gets its next steps too (the « Continuer » row comes first)

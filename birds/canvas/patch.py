@@ -210,7 +210,18 @@ def apply(doc: dict, ops: list[dict]) -> tuple[dict, list[str], list[str]]:
             if i < 0 or not new_parts or len(blocks[i]["parts"]) + len(new_parts) > dsl.MAX_PARTS:
                 failed.append(f"append: no room in block {op.get('id')}")
                 continue
-            blocks[i]["parts"] += [dsl.clone(p) for p in new_parts]
+            new_parts = [dsl.clone(p) for p in new_parts]
+            last = blocks[i]["parts"][-1] if blocks[i]["parts"] else None
+            first = new_parts[0]
+            cap = dsl.LIMITS_DOCX["items"] if dsl._from_docx(out) else dsl.MAX_ITEMS  # a Word list keeps its length
+            if (last and last.get("t") == "list" and first.get("t") == "list"
+                    and bool(last.get("ordered")) == bool(first.get("ordered"))
+                    and len(last.get("items") or []) + len(first.get("items") or []) <= cap):  # fmt: skip
+                # « @append b2 » then « - un point » under a section that ends with a list: the bullet joins that
+                # list (one list of four, not a second list of one under it)
+                last["items"] = list(last.get("items") or []) + list(first.get("items") or [])
+                new_parts = new_parts[1:]
+            blocks[i]["parts"] += new_parts
             done.append(f"append {op['id']}")
         elif kind == "cell":
             # one cell of a table (row 0 = the header row), every other cell and part as it was

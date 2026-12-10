@@ -646,10 +646,26 @@ def describe_change(base: dict | None, new: dict | None, lang: str) -> tuple[str
         if len(new_parts) > len(old_parts) and new_parts[: len(old_parts)] == old_parts:
             # « ajoute que… » appended to the section, every part of it kept (live 10/12/2026: « réécrite »)
             verb = "completed" if en else f"complété{fem}"
-        lo = sum(len(p.get("items") or []) for p in ob.get("parts") or [] if p.get("t") == "list")
-        ln_ = sum(len(p.get("items") or []) for p in nb.get("parts") or [] if p.get("t") == "list")
+        lists_o = [p for p in old_parts if p.get("t") == "list"]
+        lists_n = [p for p in new_parts if p.get("t") == "list"]
+        lo = sum(len(p.get("items") or []) for p in lists_o)
+        ln_ = sum(len(p.get("items") or []) for p in lists_n)
+        # one list of the section changed (« ajoute à la liste à puces … »): its own count, never the section's lists
+        # added together (live 10/12/2026: « 5 → 6 points » under a list of 4)
+        changed = [(a, b) for a, b in zip(lists_o, lists_n, strict=False) if a != b] \
+            if len(lists_o) == len(lists_n) else []  # fmt: skip
+        if len(changed) == 1:
+            lo, ln_ = len(changed[0][0].get("items") or []), len(changed[0][1].get("items") or [])
         unit = ("bullet" if en else "point") + ("s" if ln_ > 1 else "")
         extra = f" ({lo} → {ln_} {unit})" if lo and ln_ and lo != ln_ else ""
+        if extra and (ln_ > lo) == (sn < so * 0.85) and (sn < so * 0.85 or sn > so * 1.15):
+            verb = "rewritten" if en else f"réécrit{fem}"  # never « raccourcie (5 → 6 points) »
+        if len(changed) == 1 and ln_ > lo and (changed[0][1].get("items") or [])[:lo] == (changed[0][0].get("items") or []) \
+                and [p for p in old_parts if p is not changed[0][0]] == [p for p in new_parts if p is not changed[0][1]]:
+            k = ln_ - lo  # only items added at the end of one list, the rest of the section as it was
+            verb = "completed" if en else f"complété{fem}"
+            extra = (f": {k} bullet{'s' if k > 1 else ''} added ({lo} → {ln_})" if en else
+                     f" : {k} point{'s' if k > 1 else ''} ajouté{'s' if k > 1 else ''} ({lo} → {ln_})")  # fmt: skip
         types_o = [p.get("t") for p in ob.get("parts") or []]
         types_n = [p.get("t") for p in nb.get("parts") or []]
         if "cards" in types_n and "cards" not in types_o:

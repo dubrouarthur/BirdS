@@ -257,3 +257,42 @@ Screenshots (looked at): `v5/docx-card-*`, `v5/docx-opened-*`, `v5/docx-bird-edi
 `v5/docx-bird-edit-phone-dark.png`, and the patched file rendered by LibreOffice `v5/docx-roundtrip-libreoffice-1.png`
 (header, red italic figure, link, indented paragraph, the new bullet in the same list, the styled table, the
 picture and its caption, footer).
+
+## Step 3 review fixes: next steps, the change line, the edit turn's cost
+
+**Chips left as two grey pills.** The answer of a document edit ended with `final {pending: ["suggestions"]}`. The
+chip row stayed a ghost row until the model's next-steps call (birds/harness/nextsteps.py, up to 6 s, after the
+answer) came back. The screenshot was taken 0.8 s after the answer, so it caught the ghost. Fixes:
+- The document's own next steps (`canvas_web.ref` → `templates.next_steps`) are now sent with the answer as the
+  harness's `suggestions`. When they fill the row (three), the model's call is not made.
+- The client draws a ghost row only while fewer than two next steps are known.
+- A Word file gets next steps that suit it: « Corriger l'orthographe », « Tableau de synthèse » when it has no
+  table, « Plus concis », « Développer « <its first section> » ». The « rapport » template's sections
+  (« Ajouter « Synthèse » ») are never offered on someone else's file.
+
+**« 5 → 6 points ».** The change line counted every list of the section's neighbours. It now counts the list that
+was edited: « Section 2 « Objectifs » complétée : 1 point ajouté (3 → 4) ». A bullet written with
+`@append b2` now joins the section's last list instead of making a second list of one under it.
+
+**91 s for one bullet.** The server log of that turn shows the router falling back twice with `waking`, then one
+generation of 78.9 s (`busy_seconds` 5.4). The time went to the endpoint starting up, not to the turn. Warm, the
+same turn took 5.7 s wall (router 1.0 s before it). Measured with a scripted model
+(`tests/test_docx_edit_turn.py`, every call recorded):
+
+| Calls on « ajoute un point aux objectifs : … » | Before | After |
+|---|---|---|
+| Router (short structured call) | 1 | 1 |
+| Reasoning-level decider (short) | 1 | 1 |
+| The edit (`@append b2`, the bullet only; never a section rewrite) | 1 | 1 |
+| Edit check (`selfcheck.judge_edit`) | 1 | 0: the words added are the user's own, checked word for word by the harness (`docops.dictated_append`: one section, nothing lost, at most 40 words, at least 80 % of them in the request) |
+| Next steps (after the answer) | 1 | 0: the document's three next steps fill the row |
+| **Model calls** | **5** | **3** |
+
+Not re-measured live: the model endpoint is paused today (« The endpoint is paused »). The live spec
+(`documents_docx.spec.js`) now also checks for 2-3 real chips under Bird's edit and no ghost row. It is to be run
+again once the endpoint is back.
+
+Checks: `tests/test_docx_edit_turn.py` 5 passed (new), `tests/js/chips-waiting.test.mjs` 2 passed (new),
+`scripts/bench_documents.py` whole (the `fact` check now accepts a bullet joined to the section's last list, the
+old items first and unchanged), full pytest 10257 passed (two order-dependent tests, `test_errors_waits` and
+`test_web_images`, pass alone), node 866/866, trigger bench 33150/33150, ruff clean.

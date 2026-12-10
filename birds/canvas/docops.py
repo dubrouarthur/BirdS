@@ -162,6 +162,27 @@ def summary(d: Diff, lang: str = "en", limit: int = 8) -> str:
     return "Changes: " + "; ".join(bits) + more + same + "."
 
 
+DICTATED_MAX = 40  # words: beyond this an addition is Bird's writing, judged by the model
+DICTATED_SHARE = 0.8  # of the words added, this share at least must be the user's own
+
+
+def dictated_append(base: dict | None, new: dict | None, words: str) -> bool:
+    """The edit is the user's own words added to one section and nothing else: one block changed, no word lost, at
+    most ``DICTATED_MAX`` words gained, and at least 80 % of them written in the request. The harness has checked it
+    against the request word for word: the model's edit check would add a generation and nothing more."""
+    d = diff(base, new)
+    if len(d.changes) != 1 or d.changes[0].status != "changed":
+        return False
+    c = d.changes[0]
+    if c.minus or not 0 < c.plus <= DICTATED_MAX:
+        return False
+    old = next(b for b in (base or {}).get("blocks") or [] if b.get("id") == c.id)
+    cur = next(b for b in (new or {}).get("blocks") or [] if b.get("id") == c.id)
+    gained = list((Counter(block_words(cur)) - Counter(block_words(old))).elements())
+    asked = Counter(w.lower() for w in _WORD.findall(words or ""))
+    return bool(gained) and _overlap(gained, list(asked.elements())) >= DICTATED_SHARE * len(gained)
+
+
 # ------------------------------------------------------------------ verify: rollback of damaged or unasked changes
 
 _ADD = re.compile(r"\b(?:ajoute[rz]?|rajoute[rz]?|ins[èe]re[rz]?|compl[eè]te[rz]?|pr[ée]cise[rz]?|mentionne[rz]?|"
