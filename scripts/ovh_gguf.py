@@ -34,15 +34,22 @@ test -e /workspace/sft/run/adapter-best/adapter_model.safetensors || {{ echo "mi
 test -e /workspace/data/tools/merge_stream_hf.py || {{ echo "missing merge script"; exit 2; }}
 df -h /tmp | tail -1; nproc; free -g | head -2
 pip install -q --no-cache-dir safetensors huggingface_hub hf_xet 'transformers>=5.2,<6' sentencepiece protobuf numpy cmake
-git clone -q --depth 1 https://github.com/ggml-org/llama.cpp /tmp/llama.cpp
-(cmake -S /tmp/llama.cpp -B /tmp/build -DGGML_CUDA=OFF -DLLAMA_CURL=OFF -DLLAMA_BUILD_TESTS=OFF > /tmp/cmake.log \
-  && cmake --build /tmp/build -j "$(nproc)" --target llama-quantize llama-gguf-split > /tmp/build.log) &
-BUILD=$!
+python -c "import urllib.request as u; u.urlretrieve('https://codeload.github.com/ggml-org/llama.cpp/tar.gz/refs/heads/master', '/tmp/llama.tgz')"
+mkdir -p /tmp/llama.cpp && tar -xzf /tmp/llama.tgz -C /tmp/llama.cpp --strip-components 1
+if ! command -v c++ >/dev/null || ! command -v cc >/dev/null; then  # no compiler in the image: zig's, from PyPI
+  pip install -q --no-cache-dir ziglang; mkdir -p /tmp/zig
+  printf '#!/bin/sh\\nexec python -m ziglang cc "$@"\\n' > /tmp/zig/cc; printf '#!/bin/sh\\nexec python -m ziglang c++ "$@"\\n' > /tmp/zig/c++
+  chmod +x /tmp/zig/cc /tmp/zig/c++; export CC=/tmp/zig/cc CXX=/tmp/zig/c++
+fi
+echo "compiler: ${{CXX:-$(command -v c++)}}"
+cmake -S /tmp/llama.cpp -B /tmp/build -DGGML_CUDA=OFF -DLLAMA_CURL=OFF -DLLAMA_BUILD_TESTS=OFF > /tmp/cmake.log 2>&1 \
+  && cmake --build /tmp/build -j "$(nproc)" --target llama-quantize llama-gguf-split > /tmp/build.log 2>&1 \
+  || {{ tail -30 /tmp/cmake.log /tmp/build.log; exit 3; }}
+echo "llama.cpp tools built"
 python /workspace/data/tools/merge_stream_hf.py --base {base} --adapter /workspace/sft/run/adapter-best \
   --out-dir /tmp/merged --extra /workspace/data/tools/extra
 python /tmp/llama.cpp/convert_hf_to_gguf.py /tmp/merged --outtype bf16 --outfile /tmp/{name}-bf16.gguf
 rm -rf /tmp/merged
-wait $BUILD || {{ tail -30 /tmp/cmake.log /tmp/build.log; exit 3; }}
 for Q in {q}; do
   /tmp/build/bin/llama-quantize /tmp/{name}-bf16.gguf /tmp/{name}-$Q.gguf $Q "$(nproc)" | tail -3
   mkdir -p /workspace/output/gguf/$Q
