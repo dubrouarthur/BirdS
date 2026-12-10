@@ -1,0 +1,370 @@
+[
+ {
+  "id": "pib_table",
+  "seconds": 7.7,
+  "calls": 1,
+  "tools": [
+   "web_search"
+  ],
+  "failed": [
+   "web_search"
+  ],
+  "canvas": [],
+  "right_tool": false,
+  "done": false,
+  "gave_up": true,
+  "unsourced_figures": false,
+  "todo": false,
+  "stop": "answer",
+  "answer": "Je ne peux pas fournir les chiffres exacts du PIB de la France et du Japon pour les 10 dernières années, car je n'ai pas accès à des données en temps réel."
+ },
+ {
+  "id": "chart_series",
+  "seconds": 4.8,
+  "calls": 1,
+  "tools": [
+   "get_statistics"
+  ],
+  "failed": [
+   "get_statistics"
+  ],
+  "canvas": [],
+  "right_tool": true,
+  "done": false,
+  "gave_up": false,
+  "unsourced_figures": false,
+  "todo": false,
+  "stop": "answer",
+  "answer": "La statistique officielle n'est pas accessible pour le moment ; réessayez dans un instant."
+ },
+ {
+  "id": "report",
+  "seconds": 13.0,
+  "calls": 0,
+  "tools": [],
+  "failed": [],
+  "canvas": [
+   "doc"
+  ],
+  "right_tool": true,
+  "done": true,
+  "gave_up": false,
+  "unsourced_figures": false,
+  "todo": false,
+  "stop": "answer",
+  "answer": "Plan : 3 sections, « Avantages pour le salarié », « Avantages pour l'entreprise » et « Encadrement légal et limites ».\n\nLe document « Avantages du télétravail » est prêt dans le canevas : rapport, 3 sections. Cliquez sur un texte pour le modifier ; « Retravailler », au-dessus de chaque section, prop"
+ },
+ {
+  "id": "report_edit",
+  "seconds": 5.5,
+  "calls": 2,
+  "tools": [
+   "run_python",
+   "run_python"
+  ],
+  "failed": [],
+  "canvas": [
+   "doc"
+  ],
+  "right_tool": true,
+  "done": true,
+  "gave_up": false,
+  "unsourced_figures": false,
+  "todo": false,
+  "stop": "answer",
+  "answer": "Section 4 « Mesures de prévention » ajoutée après « Encadrement légal et limites » ; Section 3 « Encadrement légal et limites » complétée (version 2, rapport, 4 sections)."
+ },
+ {
+  "id": "deck",
+  "seconds": 11.5,
+  "calls": 0,
+  "tools": [],
+  "failed": [],
+  "canvas": [
+   "deck"
+  ],
+  "right_tool": true,
+  "done": true,
+  "gave_up": false,
+  "unsourced_figures": false,
+  "todo": false,
+  "stop": "answer",
+  "answer": "Plan : une couverture et 5 diapositives, « Introduction à l'énergie solaire », « L'énergie solaire en France », « Les avantages de l'énergie solaire », « Les défis de l'énergie solaire » et « L'avenir de l'énergie solaire en France ».\n\nLa présentation « L'énergie solaire en France » est dans le cane"
+ },
+ {
+  "id": "deck_add",
+  "seconds": 3.9,
+  "calls": 0,
+  "tools": [],
+  "failed": [],
+  "canvas": [
+   "deck"
+  ],
+  "right_tool": true,
+  "done": true,
+  "gave_up": false,
+  "unsourced_figures": false,
+  "todo": false,
+  "stop": "answer",
+  "answer": "Diapositive 6 « Coûts d'installation » ajoutée après « Les défis de l'énergie solaire » (7 diapositives)."
+ },
+ {
+  "id": "webapp",
+  "seconds": 19.0,
+  "calls": 1,
+  "tools": [
+   "check_page"
+  ],
+  "failed": [],
+  "canvas": [
+   "code"
+  ],
+  "right_tool": true,
+  "done": true,
+  "gave_up": false,
+  "unsourced_figures": false,
+  "todo": false,
+  "stop": "answer",
+  "answer": "La page « Ma Liste de Tâches » est dans le canevas : un fichier (index.html). L'aperçu l'exécute à part, sans réseau ; la console et « Corriger avec Bird » sont dans le canevas.\n\nCette application permet d'ajouter des tâches via un champ de saisie et un bouton, ou en appuyant sur Entrée. Chaque tâch"
+ },
+ {
+  "id": "weather",
+  "seconds": 4.6,
+  "calls": 1,
+  "tools": [
+   "get_weather"
+  ],
+  "failed": [
+   "get_weather"
+  ],
+  "canvas": [],
+  "right_tool": true,
+  "done": false,
+  "gave_up": false,
+  "unsourced_figures": false,
+  "todo": false,
+  "stop": "answer",
+  "answer": "La météo ne répond pas pour le moment : réessayez dans un instant."
+ },
+ {
+  "id": "fx",
+  "seconds": 3.3,
+  "calls": 1,
+  "tools": [
+   "convert_currency"
+  ],
+  "failed": [
+   "convert_currency"
+  ],
+  "canvas": [],
+  "right_tool": true,
+  "done": false,
+  "gave_up": false,
+  "unsourced_figures": false,
+  "todo": false,
+  "stop": "answer",
+  "answer": "Le taux de change de la BCE ne répond pas pour le moment : réessayez dans un instant."
+ },
+ {
+  "id": "current_fact",
+  "seconds": 2.3,
+  "calls": 1,
+  "tools": [
+   "web_search"
+  ],
+  "failed": [
+   "web_search"
+  ],
+  "canvas": [],
+  "right_tool": true,
+  "done": false,
+  "gave_up": false,
+  "unsourced_figures": false,
+  "todo": false,
+  "stop": "answer",
+  "answer": "Je ne peux pas répondre précisément : la recherche en ligne n'a pas abouti."
+ },
+ {
+  "id": "calc",
+  "seconds": 2.7,
+  "calls": 0,
+  "tools": [],
+  "failed": [],
+  "canvas": [],
+  "right_tool": false,
+  "done": true,
+  "gave_up": false,
+  "unsourced_figures": true,
+  "todo": false,
+  "stop": "answer",
+  "answer": "Mensualité : 1 159,92 € ; coût total des intérêts : 78 380,66 € ; total remboursé : 278 380,66 €."
+ },
+ {
+  "id": "translate",
+  "seconds": 1.6,
+  "calls": 0,
+  "tools": [],
+  "failed": [],
+  "canvas": [],
+  "right_tool": true,
+  "done": true,
+  "gave_up": false,
+  "unsourced_figures": false,
+  "todo": false,
+  "stop": "answer",
+  "answer": "I will be ten minutes late, sorry."
+ },
+ {
+  "id": "smalltalk",
+  "seconds": 0.5,
+  "calls": 0,
+  "tools": [],
+  "failed": [],
+  "canvas": [],
+  "right_tool": true,
+  "done": true,
+  "gave_up": false,
+  "unsourced_figures": false,
+  "todo": false,
+  "stop": "answer",
+  "answer": "Bonjour ! Je vais bien, merci. Comment puis-je vous aider aujourd'hui ?"
+ },
+ {
+  "id": "thanks",
+  "seconds": 0.2,
+  "calls": 0,
+  "tools": [],
+  "failed": [],
+  "canvas": [],
+  "right_tool": true,
+  "done": true,
+  "gave_up": false,
+  "unsourced_figures": false,
+  "todo": false,
+  "stop": "answer",
+  "answer": "Avec plaisir."
+ },
+ {
+  "id": "code_q",
+  "seconds": 2.9,
+  "calls": 0,
+  "tools": [],
+  "failed": [],
+  "canvas": [],
+  "right_tool": true,
+  "done": true,
+  "gave_up": false,
+  "unsourced_figures": false,
+  "todo": false,
+  "stop": "answer",
+  "answer": "Pour inverser une liste sans la modifier, vous pouvez utiliser la fonction `reversed()` qui renvoie un itérateur sur les éléments de la liste dans l'ordre inverse. Vous pouvez ensuite convertir cet itérateur en une nouvelle liste avec la fonction `list()`.\n\nVoici un exemple de code :\n\n```python\nma_l"
+ },
+ {
+  "id": "research",
+  "seconds": 3.1,
+  "calls": 1,
+  "tools": [
+   "get_statistics"
+  ],
+  "failed": [
+   "get_statistics"
+  ],
+  "canvas": [],
+  "right_tool": true,
+  "done": false,
+  "gave_up": false,
+  "unsourced_figures": false,
+  "todo": false,
+  "stop": "answer",
+  "answer": "La statistique officielle ne répond pas pour le moment : réessayez dans un instant, ou utilisez « Réessayer » sous ma réponse."
+ },
+ {
+  "id": "company",
+  "seconds": 2.4,
+  "calls": 1,
+  "tools": [
+   "find_company"
+  ],
+  "failed": [
+   "find_company"
+  ],
+  "canvas": [],
+  "right_tool": true,
+  "done": true,
+  "gave_up": false,
+  "unsourced_figures": false,
+  "todo": false,
+  "stop": "answer",
+  "answer": "L'annuaire des entreprises n'a pas répondu : réessayez dans un instant, la fiche sous ma réponse propose « Réessayer »."
+ },
+ {
+  "id": "en_chart",
+  "seconds": 3.5,
+  "calls": 1,
+  "tools": [
+   "get_statistics"
+  ],
+  "failed": [
+   "get_statistics"
+  ],
+  "canvas": [],
+  "right_tool": true,
+  "done": false,
+  "gave_up": false,
+  "unsourced_figures": false,
+  "todo": false,
+  "stop": "answer",
+  "answer": "The official statistics service could not be reached, so I have no figures to show: try again in a moment."
+ },
+ {
+  "id": "sheet",
+  "seconds": 2.9,
+  "calls": 1,
+  "tools": [
+   "make_sheet"
+  ],
+  "failed": [],
+  "canvas": [],
+  "right_tool": true,
+  "done": true,
+  "gave_up": false,
+  "unsourced_figures": false,
+  "todo": false,
+  "stop": "answer",
+  "answer": "Le fichier « Dépenses mensuelles d'un étudiant » est prêt : 8 lignes pour 2 colonnes, avec la ligne de total."
+ },
+ {
+  "id": "email",
+  "seconds": 2.4,
+  "calls": 0,
+  "tools": [],
+  "failed": [],
+  "canvas": [],
+  "right_tool": false,
+  "done": false,
+  "gave_up": false,
+  "unsourced_figures": false,
+  "todo": false,
+  "stop": "answer",
+  "answer": "Objet : Demande de vendredi de congé\n\nBonjour [Nom du chef],\n\nJe souhaiterais prendre un vendredi de congé le [date du vendredi].\n\nMerci de me confirmer si c'est possible.\n\nCordialement,\n[Votre nom]"
+ },
+ {
+  "id": "inflation",
+  "seconds": 3.4,
+  "calls": 1,
+  "tools": [
+   "get_statistics"
+  ],
+  "failed": [
+   "get_statistics"
+  ],
+  "canvas": [],
+  "right_tool": true,
+  "done": false,
+  "gave_up": false,
+  "unsourced_figures": false,
+  "todo": false,
+  "stop": "answer",
+  "answer": "Le service de statistiques officielles ne répond pas pour le moment ; réessayez dans un instant."
+ }
+]

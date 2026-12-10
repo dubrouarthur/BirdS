@@ -102,6 +102,10 @@ def draft_email(args: dict, ctx) -> str:
     same = same and getattr(ctx, "draft_said_by", "") != "router" and not NEW_MAIL.search(str(getattr(ctx, "request", "") or ""))
     edit = bool(active) and (bool(getattr(ctx, "draft_edit", False)) or bool(getattr(ctx, "draft_edit_nudged", False))
                              or same)
+    revise = getattr(ctx, "draft_revise", None)
+    if isinstance(revise, bool):  # agent-first: the model said it itself (agentfirst.adapt), no rule decides
+        edit = bool(active) and revise
+        ctx.draft_revise = None  # one call's answer: a second draft in the same turn says its own
     if edit and not to and not hint:  # the recipients of the draft shown stay, when the user had given them
         to = [a for a in active.get("to") or [] if _ADDRESS.fullmatch(a) and given_by_user(a, ctx)]
     # the user's mail, never signed « Bird » (« Merci,\nBird », brand bench 02/12): the user's name, or a slot

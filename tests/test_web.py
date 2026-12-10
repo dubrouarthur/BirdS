@@ -1155,7 +1155,12 @@ def test_static_payload_budget():
     # the card in modules.css, loaded with the card; canvas-autogit.js 4.0 kB, the project chip in canvas.js,
     # canvas-git.js and canvas.css, strings FR/EN; +28.2 kB): merged with the above, measured 5195702, ceiling 5197000
     # merged claude/autogit-look-at-site (10/12/2026): measured 5282863, ceiling 5284000
-    assert total < 5284000, f"static payload is {total} bytes"
+    # « l'agent a la main » (10/12/2026, docs/measures/agent-first-2026-12-10.md): FR/EN labels of the agent's own
+    # tools, todo_write … create_in_canvas (answers-i18n.js +1.5 kB): measured 5169028, ceiling 5170500
+    # merged with UI/UX batch B and « l'agent a la main » (10/12/2026): measured 5232875, ceiling 5234500
+    # merged with « l'agent a la main » and its review (10/12/2026, calculate labels +0.1 kB): measured 5283418,
+    # ceiling 5285000
+    assert total < 5285000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

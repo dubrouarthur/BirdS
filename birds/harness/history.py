@@ -467,6 +467,10 @@ def _memo_text(memo_text: str) -> str:
     return " ".join(out)
 
 
+# the modules an answer showed, sent back by the app as data for the harness (never rendered into the prompt)
+SHOWN = ("chart", "drawing", "diagram")
+
+
 def _render(m: dict, lang: str, cap_chars: int) -> dict:
     content = str(m.get("content") or "")
     if m.get("role") == "assistant":
@@ -478,7 +482,8 @@ def _render(m: dict, lang: str, cap_chars: int) -> dict:
         # chart's rows, followup.previous_chart; « ajoute un soleil » the drawing's scene, draw.previous_drawing);
         # never rendered into the prompt, so the prefix and the budget are unchanged. Live 09/12/2026: the drawing
         # was dropped here, so every change to a drawing started a new one or failed on « mets », « plus », « enlève »
-        shown = {k: m[k] for k in ("chart", "drawing") if isinstance(m.get(k), dict)}
+        # (the diagram too, 10/12/2026: dropped here, « ajoute une étape » after a diagram drew a new one, version 1)
+        shown = {k: m[k] for k in SHOWN if isinstance(m.get(k), dict)}
         if shown:
             return {"role": "assistant", "content": cap(content, cap_chars), **shown}
     return {"role": m["role"], "content": cap(content, cap_chars)}
@@ -491,8 +496,8 @@ def _still_shown(kept: list[dict]) -> list[dict]:
     if len(kept) >= 3 and all(m.get("role") == r for m, r in zip(kept[-3:], ("assistant", "user", "assistant"),
                                                                strict=True)):  # fmt: skip
         last, before = kept[-1], kept[-3]
-        if "chart" not in last and "drawing" not in last:
-            carried = {k: before[k] for k in ("chart", "drawing") if k in before}
+        if not any(k in last for k in SHOWN):
+            carried = {k: before[k] for k in SHOWN if k in before}
             if carried:
                 return [*kept[:-1], {**last, **carried}]
     return kept

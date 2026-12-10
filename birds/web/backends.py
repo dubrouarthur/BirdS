@@ -4392,12 +4392,25 @@ class HarnessBackend:
                         agent._job_names, agent._job_tiers = made_mod.job_view(workspace, cfg, joined)
                         # Mode Réflexion « Auto » starts next to the canvas's router call (canvas_web.router_create)
                         agent._reflexion_auto = request.reflexion == "auto"
+                        # « l'agent a la main » (birds/harness/agentfirst.py, Bird 35B): the model decides the turn
+                        # in one agent loop. No canvas planner for a new deliverable (the model calls
+                        # create_in_canvas), no team decided from the words; a change of the deliverable open in the
+                        # canvas keeps the canvas's own edit path (the router reads edit | new | none on it)
+                        from birds.harness import agentfirst
+
+                        af = (studio is None and not api and data_prep is None and agentfirst.enabled(cfg))
+                        if not af:
+                            cfg.agent_first = False  # an API call, a Studio agent, a data turn: as before
+                        agent._canvas_ok = bool(af and self.canvas)
                         # (the user's workbook turn is never a new canvas sheet: birds/harness/workbook)
                         cplan = None if (studio is not None or api or getattr(data_prep, "workbook", False)
                                          or (getattr(data_prep, "solo", False)
-                                             and (data_prep.plan or {}).get("intent") != "slides")) \
+                                             and (data_prep.plan or {}).get("intent") != "slides")
+                                         or (af and getattr(request, "canvas", None) is None)) \
                             else canvas_web.plan_for(
                             request, words, rl, self.canvas, attached=joined, agent=agent, history=kept)
+                        if af and cplan is not None and cplan.mode == "create":
+                            cplan = None  # a new deliverable beside the open one: the model's create_in_canvas
                         edit_turn = cplan is not None and cplan.mode in ("patch", "direct", "reopen")
                         # « fais-en une présentation » about a file of an earlier turn, or « transforme ce qu'on vient
                         # de dire en document »: one generation that reads the history and the files, never the
@@ -4416,6 +4429,8 @@ class HarnessBackend:
                             # an edit, or a new deck / document made in steps (plan, facts and pictures gathered
                             # in parallel, slide by slide): the canvas comes before the team
                             run = canvas_web.run_canvas(agent, cplan, request, ctx, **canvas_kw)
+                        elif af and request.agent != "on":
+                            run = None  # the single agent loop decides (Mode Agent « on » still runs the team)
                         else:
                             decision = crew_web.decide_for(request, words, len(new_names), len(image_texts), rl)
                             if studio is not None or getattr(data_prep, "workbook", False) or (
@@ -4447,17 +4462,44 @@ class HarnessBackend:
                             agent._home = request.home  # the brief's place, the centre of a kind of place (places.home_centre)
                             agent._search_scope = request.search  # the person's search sources and speed (tools/scope.py)
                             plain = studio is None and not api and data_prep is None
-                            run = agent.run(
-                                user_sent,
-                                history=kept or None,
-                                system=system,
-                                thinking=request.thinking,
-                                lang=rl,
-                                request_text=words,
-                                attached=joined,
-                                tz=request.tz,
-                                reflexion=request.reflexion,
-                            )
+                            steer = None
+                            if af:  # « Envoyer maintenant à l'agent »: an inbox for this turn, read between two steps
+                                import secrets
+
+                                from birds.canvas import work as workmod
+
+                                steer = secrets.token_urlsafe(12)
+                                agent._steer_box, agent._steer_emit = workmod.STEER.open(steer), ctx.emit
+                                ctx.emit({"type": "work_steer_open", "run": steer})
+                            try:
+                                run = agent.run(
+                                    user_sent,
+                                    history=kept or None,
+                                    system=system,
+                                    thinking=request.thinking,
+                                    lang=rl,
+                                    request_text=words,
+                                    attached=joined,
+                                    tz=request.tz,
+                                    reflexion=request.reflexion,
+                                )
+                            finally:
+                                if steer is not None:
+                                    workmod.STEER.close(steer, agent._steer_box)
+                                    agent._steer_box = None
+                            ask = getattr(run, "canvas_ask", None)
+                            if af and run.stop_reason == "canvas" and ask:
+                                # the model asked the canvas for a new deck, document, sheet or page: the canvas
+                                # writes it from the model's request (its facts and sources), as a create turn
+                                from birds.canvas import turn as canvas_turn
+
+                                compact_usage += [u for u in run.usage if isinstance(u, dict)]  # counted in the meter
+                                brief = str(ask.get("request") or "").strip() or words
+                                cp = canvas_turn.Plan("create", str(ask.get("kind") or "doc"), canvas_turn.new_aid())
+                                run = canvas_web.run_canvas(agent, cp, request, ctx, **{
+                                    **canvas_kw, "words": brief,
+                                    "user_sent": user_sent if brief in user_sent else f"{user_sent}\n\n{brief}"})
+                                plain = False
                     except EndpointError:
                         # the model failed after a pre-called tool returned (a plain, crew or canvas turn): answer
                         # from its result, not an error

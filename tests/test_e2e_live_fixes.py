@@ -60,7 +60,7 @@ def test_the_forced_search_item_reads_owes_search():
 
     from birds.harness import agent
 
-    src = inspect.getsource(agent.Agent.run)
+    src = inspect.getsource(agent.Agent._run)  # run() wraps _run (the step budget put back in a finally)
     assert "router.owes_search(plan.decision) and not plan.decision.get(\"office\")" in src
 
 
