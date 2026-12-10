@@ -11,6 +11,7 @@
 //   3. « Effacer mes conversations synchronisées »: the projects stay here, unlinked (no owner, no revision).
 // Screenshots of step 2 (look at them). No script or CSP error, no third party, no horizontal scroll.
 const { chromium } = require("playwright");
+const { navTo, settingsSection } = require("./nav-ui"); // the profile menu's entries (UI/UX batch B)
 const { spawn } = require("child_process");
 const path = require("path");
 const fs = require("fs");
@@ -71,7 +72,7 @@ async function openSide(d) {
 
 async function signInAndSync(d, email) {
   await openSide(d);
-  await d.page.click("#nav-account");
+  await navTo(d.page, "#nav-account");
   await d.page.waitForSelector("#account-panel[open]");
   await d.page.fill("#acct-email-panel", email);
   await d.page.click("#account-panel .acct-go");
@@ -144,7 +145,9 @@ async function keepHere(browser) {
 async function wipe(A) {
   console.log("\n[3] « Effacer mes conversations synchronisées »: the projects stay here, unlinked");
   if (A.mobile) await A.page.click("#btn-menu");
-  await A.page.click("#nav-settings");
+  await navTo(A.page, "#nav-settings");
+  await A.page.waitForSelector('[data-act="ws-wipe"]', { state: "attached" });
+  await settingsSection(A.page, '[data-act="ws-wipe"]'); // a phone: the section's own page (UI/UX batch B)
   await A.page.waitForSelector('[data-act="ws-wipe"]');
   await A.page.click('[data-act="ws-wipe"]');
   const ask = await A.page.locator("#ws-wipe-q").innerText();

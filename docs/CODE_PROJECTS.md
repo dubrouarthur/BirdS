@@ -334,6 +334,17 @@ d'erreur le dit et les projets restent dans le dossier temporaire.
 - **Jetons GitHub** : jamais dans le navigateur ni chez le modèle. Le serveur les **scelle** (AES-GCM, lié à la
   personne et à l'URL du serveur MCP de GitHub) ; le navigateur ne garde que la valeur scellée (`bird.github`).
   L'OAuth utilise un `state` signé + un cookie HttpOnly ; le retour (`github-done.js`) ne voit que la valeur scellée.
+- **Connecter un dépôt** (revue de sécurité du 10/12/2026) : le jeton ouvert du scellé n'est envoyé qu'en en-tête
+  `Authorization` (jamais dans l'URL, jamais journalisé, jamais rendu) et seulement à une adresse
+  `https://github.com/<owner>/<nom>` exacte : un nom fait de points (`.`, `..`), une page plus profonde ou un autre
+  hôte sont refusés (corps de requête et `gitremote.clone`), et les redirections ne quittent pas github.com. Un
+  scellé d'une autre personne ne s'ouvre pas (401). **IDOR** : chaque tour renvoie `repo: {id}` ; `turn_repo`
+  vérifie `Store.allowed` (le projet d'une personne connectée ne s'ouvre que pour elle) et ne s'ouvre pas si
+  l'application n'a pas enregistré qui demande ; un id d'une autre personne est ignoré, le tour continue sans
+  dépôt. Le projet d'un visiteur s'ouvre par sa capacité (`cp_` + 128 bits) comme tout projet de visiteur.
+  **CSRF** : `branches` et `attach` passent par le contrôle même-origine (403 depuis un autre site, testé).
+  **Chemins** : branche nettoyée (`clean_branch`), arborescence contrôlée (`check_files`), arbre et README cités
+  comme donnée externe (`defang`) dans le message système.
 - **Publication** : `prepare` signe une carte (projet, tête, cible, empreinte des fichiers, alertes) valable 10 min ;
   `publish` refuse si la tête, la cible ou les fichiers ont changé, ou si une alerte n'a pas été cochée
   (`409 ack_required`). Secrets et exécutables jamais publiés sans confirmation explicite.

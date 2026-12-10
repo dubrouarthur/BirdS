@@ -3425,64 +3425,8 @@ details[open] > summary > .chev {
     display: none;
   }
 }
-/* a phone, or a short landscape view: the idle, empty message box is one row (as ChatGPT), the field between the
-   paperclip and Tools and Send; it opens to its two rows once typed in or holding text, files or an edit. Keyed to
-   .dock.is-typing (app.js trackTyping), not :focus-within, so the dock never grows under a tap elsewhere. The note
-   below goes once a conversation started (it took two lines at 360 px). A quote waiting (« Citer un passage ») keeps
-   the box open, like a file. */
-@media (max-width: 640px), (max-height: 500px) {
-  .dock:not(.is-typing)
-    .composer:has(> textarea:placeholder-shown):not(:has(> .attachments:not([hidden]))):not(:has(> .editing:not([hidden]))):not(:has(> #quotes:not([hidden]))) {
-    display: flex;
-    align-items: center;
-    gap: 2px;
-    padding-inline: 4px 6px;
-  }
-  .dock:not(.is-typing)
-    .composer:has(> textarea:placeholder-shown):not(:has(> .attachments:not([hidden]))):not(:has(> .editing:not([hidden]))):not(:has(> #quotes:not([hidden])))
-    > textarea {
-    flex: 1 1 auto;
-    min-inline-size: 0;
-    block-size: 48px !important; /* autosize's inline height is for the open box */
-    min-block-size: 48px;
-    padding: 12px 4px;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-  }
-  .dock:not(.is-typing)
-    .composer:has(> textarea:placeholder-shown):not(:has(> .attachments:not([hidden]))):not(:has(> .editing:not([hidden]))):not(:has(> #quotes:not([hidden])))
-    > .composer-row {
-    display: contents;
-  }
-  .dock:not(.is-typing)
-    .composer:has(> textarea:placeholder-shown):not(:has(> .attachments:not([hidden]))):not(:has(> .editing:not([hidden]))):not(:has(> #quotes:not([hidden])))
-    #btn-attach {
-    order: -1;
-  }
-  .dock:not(.is-typing)
-    .composer:has(> textarea:placeholder-shown):not(:has(> .attachments:not([hidden]))):not(:has(> .editing:not([hidden]))):not(:has(> #quotes:not([hidden])))
-    :is(#btn-photo, #rf-slot, #rf-button, #composer-count, .btn-tools-label) {
-    display: none;
-  }
-  .dock:not(.is-typing)
-    .composer:has(> textarea:placeholder-shown):not(:has(> .attachments:not([hidden]))):not(:has(> .editing:not([hidden]))):not(:has(> #quotes:not([hidden])))
-    :is(#btn-tools, #btn-send, #btn-stop, #sd-slot) {
-    flex: none;
-  }
-  /* « Répondez d'abord à la demande d'autorisation » takes its own line under the one-row box (it was squeezed
-     into a 100 px column beside Send, five lines tall, 09/12/2026) */
-  .dock:not(.is-typing) .composer:has(> .send-why) {
-    flex-wrap: wrap;
-  }
-  .dock:not(.is-typing) .composer:has(> .send-why) > textarea {
-    flex-basis: 0 !important;
-  }
-  .dock:not(.is-typing) .composer > #send-why.send-why {
-    flex: 0 0 100%;
-    padding: 0 12px; /* its link keeps the 44 px touch height */
-  }
-}
+/* C10 (UI/UX audit, 10/12/2026): a phone's message box keeps one layout, empty or typed in: the field, then the
+   row « + », « Auto », the model, Send (the one-row idle box changed its buttons under the finger) */
 @media (max-width: 520px) {
   .dock.has-turns .dock-note:not(.is-quota) {
     display: none;
@@ -12579,7 +12523,7 @@ body:has(#dock:not([hidden])) .toasts {
 html.acct-walled #btn-jump {
   visibility: hidden;
 }
-html.acct-walled #empty :is(.fi-try, .starters, .starters-more, .local-strip, .demo-note, .fi-mark) {
+html.acct-walled :is(#empty, #home-below) :is(.fi-try, .starters, .starters-more, .examples, .local-strip, .demo-note, .fi-mark) {
   display: none;
 }
 html.acct-walled #empty .empty-title {
@@ -13146,5 +13090,846 @@ body:has(#model-status:not([hidden])) .local-strip {
   .starter:active,
   .mm-item:active {
     transform: none;
+  }
+}
+
+/* ============================================================ welcome, composer, top bar, sidebar, settings
+   (UI/UX audit of 10/12/2026, batch B: C1, C10–C13, C15, N1, N3–N12, N15). An empty chat is an invitation to write:
+   the brand line and the message box together in the middle, four chips under the box; one model control in the
+   composer, a status dot in the top bar; the account as one row at the foot of the sidebar; the settings in sections.
+   Tokens only (light and dark follow); every motion stops under prefers-reduced-motion. */
+
+/* ---- C1: the empty chat. The hero and the dock sit together in the middle of the page (a little above it) */
+.main.is-home > .scroll {
+  flex: 0 1 auto;
+  margin-block-start: auto;
+}
+.main.is-home > .dock {
+  margin-block-end: auto;
+  padding-block-end: clamp(12px, 9vh, 112px);
+}
+.main.is-home > .dock::before {
+  display: none; /* nothing slides under the box on an empty chat */
+}
+.main.is-home .empty {
+  padding-block: 8px 22px;
+}
+.main.is-home .view {
+  padding-block-end: 0;
+}
+.empty .fi-mark {
+  inline-size: 48px;
+  block-size: 42px;
+}
+.empty .empty-title {
+  max-inline-size: 18em;
+  margin: 14px auto 0;
+  font: 700 clamp(1.6rem, 3.6vw, 2.3rem) / 1.12 var(--display);
+  letter-spacing: -0.025em;
+}
+.empty .empty-promise {
+  margin-block-start: 10px;
+  font-size: 1rem;
+  color: var(--ink-2);
+}
+.empty .demo-note {
+  margin-block-start: 6px;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+/* the first visit's sheet carries the brand line: the hero behind it steps aside (N15, no title said twice) */
+html:has(#welcome[open]) .empty > :is(.fi-mark, .empty-title, .empty-promise) {
+  visibility: hidden;
+}
+
+/* ---- C1 / C15: the chips under the message box: one row, text and icon; a phone: a 2 × 2 grid */
+.home-below {
+  padding-block: 14px 2px;
+}
+.home-below[hidden] {
+  display: none;
+}
+#starters {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+#starters > li {
+  grid-column: auto;
+  grid-row: auto;
+  flex: none;
+}
+#starters .starter {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  inline-size: auto;
+  block-size: auto;
+  min-block-size: 38px;
+  padding: 0 14px 0 11px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink-2);
+  font: 500 0.875rem / 1.2 var(--sans);
+  white-space: nowrap;
+}
+#starters .starter:hover {
+  border-color: var(--line-strong);
+  background: var(--hover);
+  color: var(--ink);
+}
+#starters .starter-icon {
+  inline-size: 18px;
+  block-size: 18px;
+  color: var(--muted);
+}
+#starters .starter-icon .icon {
+  inline-size: 17px;
+  block-size: 17px;
+}
+#starters .starter:hover .starter-icon {
+  color: var(--accent);
+}
+#starters .starter-text {
+  display: block;
+}
+#starters .starter-title,
+#starters .starter-title-short,
+#starters .starter.is-featured .starter-title {
+  font: inherit;
+}
+#starters .starter-title-short,
+#starters .starter-desc,
+#starters .starter-thumb {
+  display: none;
+}
+#starters .starters-more {
+  display: inline-flex;
+  margin: 0;
+  border-style: dashed;
+}
+/* a first visit (no conversation kept here), on a large screen: the same five, as small illustrated cards, a short
+   tour of what Bird makes; the drawings never come back after the first conversation */
+@media (min-width: 641px) {
+  .home-below[data-first] #starters {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .home-below[data-first] #starters .starter {
+    display: grid;
+    grid-template-rows: 64px auto;
+    justify-items: center;
+    gap: 8px;
+    inline-size: 100%;
+    block-size: 100%;
+    padding: 8px 8px 10px;
+    border-radius: var(--radius);
+    white-space: normal;
+    text-align: center;
+  }
+  .home-below[data-first] #starters .starter-text {
+    justify-self: stretch;
+    text-align: center;
+  }
+  .home-below[data-first] #starters .starter-thumb {
+    display: block;
+    grid-row: 1;
+    inline-size: auto;
+    block-size: 64px;
+    justify-self: center;
+    align-self: center;
+  }
+  .home-below[data-first] #starters .starter.is-featured .starter-icon {
+    display: none;
+  }
+  .home-below[data-first] #starters .starter:not(.is-featured) .starter-icon {
+    grid-row: 1;
+    inline-size: 100%;
+    block-size: 64px;
+    border-radius: var(--radius-s);
+    background: var(--surface-2);
+  }
+  .home-below[data-first] #starters .starter:not(.is-featured) .starter-icon .icon {
+    inline-size: 24px;
+    block-size: 24px;
+  }
+}
+@media (max-width: 640px) {
+  #starters {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  #starters .starter {
+    inline-size: 100%;
+    min-block-size: 44px;
+    border-radius: var(--radius);
+    padding-inline: 12px 10px;
+  }
+  #starters .starter:has(.starter-title-short) .starter-title {
+    display: none;
+  }
+  #starters .starter-title-short {
+    display: inline;
+  }
+  /* the whole catalogue is the « + » of the message box on a phone (four chips, never a fifth alone) */
+  #starters > .starters-more-item {
+    display: none;
+  }
+}
+/* with a document attached: its actions (#examples) in place of the chips */
+.home-below:has(#examples [data-example^="doc."]) :is(#starters, .local-strip),
+.home-below:not(:has(#examples [data-example^="doc."])) :is(#examples, #examples-title) {
+  display: none;
+}
+.home-below #examples-title {
+  margin-block: 0 8px;
+  text-align: center;
+}
+.home-below .local-strip {
+  margin-block-start: 12px;
+}
+
+/* ---- C15: « / » shows six actions at a time on an opaque surface (it covered the title with a see-through list) */
+.slash {
+  background: var(--surface);
+  box-shadow: var(--elev);
+}
+#slash-list {
+  max-block-size: calc(6 * 44px + 8px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+#slash-list .slash-hint {
+  display: none;
+}
+.main.is-home .slash {
+  max-block-size: min(60vh, calc(6 * 44px + 48px));
+}
+
+/* ---- C10: one composer layout on a phone: [+] [Auto] … [model] [Send] */
+.photo-ic-plus,
+.plus-opt {
+  display: none;
+}
+.composer-row #md-button {
+  margin-inline-start: auto;
+}
+.composer-row #md-button:not([hidden]) ~ :is(#btn-send, #btn-stop) {
+  margin-inline-start: 2px;
+}
+.composer-row:not(:has(#md-button:not([hidden]))) #composer-count {
+  margin-inline-start: auto;
+}
+@media (max-width: 640px) {
+  .composer-row :is(#btn-attach, #btn-tools) {
+    display: none;
+  }
+  .composer-row .btn-photo {
+    display: inline-grid;
+  }
+  .btn-photo .photo-ic-cam {
+    display: none;
+  }
+  .btn-photo .photo-ic-plus {
+    display: block;
+  }
+  .photo-menu .plus-opt {
+    display: flex;
+  }
+  .composer textarea {
+    min-block-size: 48px;
+    padding-block: 13px 4px;
+  }
+  .composer-row {
+    gap: 4px;
+    padding: 2px 6px 6px;
+  }
+}
+
+/* ---- C11: one line of caution, 12 px; the legal links under the box on a first visit only (they are in the menu) */
+.dock-note {
+  padding-block-start: 8px;
+  font-size: 0.75rem;
+  line-height: 1.35;
+}
+.dock:not(.is-first) .dock-legal {
+  display: none;
+}
+@media (max-width: 640px) {
+  .dock.has-turns .dock-note:not(.is-quota) {
+    display: block;
+  }
+  .dock.is-typing .dock-note:not(.is-quota) {
+    display: none;
+  }
+}
+
+/* ---- N1 / N9: the top bar's model is a status dot; neutral (a ring) until /api/health has answered */
+.btn-status {
+  inline-size: 36px;
+  min-block-size: 36px;
+  padding: 0;
+  justify-content: center;
+}
+#btn-model.is-demo .chip-dot {
+  background: var(--muted);
+}
+#btn-model.is-pending .chip-dot {
+  background: none;
+  box-shadow: inset 0 0 0 1.5px var(--line-strong);
+}
+/* the one model menu: above the composer's pill, under the dot; a phone: a sheet in the thumb's zone */
+.mp-menu {
+  max-block-size: min(80vh, 34rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.mp-label {
+  margin: 0;
+  padding: 6px 10px 2px;
+  font: 500 var(--fs-xs) / 1.3 var(--sans);
+  color: var(--muted);
+}
+.mp-chev {
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+}
+.mp-temp-icon .icon {
+  inline-size: 18px;
+  block-size: 18px;
+}
+.mp-menu .mm-more {
+  display: flex;
+  min-block-size: 40px;
+  font-size: 0.88rem;
+  color: var(--link);
+}
+
+/* ---- C13 / N11: the footprint chip says « Empreinte » and its figure; a phone: the leaf and the figure */
+.btn-footprint {
+  gap: 6px;
+}
+.btn-footprint .fp-chip-word {
+  color: var(--ink-2);
+}
+.btn-footprint #footprint-total {
+  color: var(--ink);
+  font-weight: 500;
+}
+.btn-footprint #footprint-total[hidden] {
+  display: none;
+}
+@media (max-width: 640px) {
+  .btn-footprint .fp-chip-word {
+    display: none;
+  }
+  .btn-footprint.has-figure #footprint-total:not([hidden]) {
+    display: inline;
+  }
+}
+
+/* ---- N15: a page names itself in the top bar on a phone; a large screen keeps its own heading */
+@media (min-width: 641px) {
+  .top-title.is-page-name {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .top:has(.top-title.is-page-name) #btn-model {
+    margin-inline-start: auto;
+  }
+}
+@media (max-width: 640px) {
+  #view-settings .page-title,
+  #view-footprint .page-title {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  #view-footprint .page-lead {
+    margin-block-start: 0;
+  }
+}
+
+/* ---- N15: on a large screen, the sidebar folds from its own head (a tooltip names Ctrl/⌘+B); the top bar's menu
+   button only shows while it is folded */
+.side-close-panel {
+  display: none;
+}
+@media (min-width: 901px) {
+  .side-close {
+    display: inline-flex;
+  }
+  .side-close .side-close-x {
+    display: none;
+  }
+  .side-close .side-close-panel {
+    display: block;
+  }
+  body:not(.side-closed):not(:has(html[data-side="closed"])) .top #btn-menu {
+    display: none;
+  }
+  html[data-side="closed"] body:not(.side-open) .top #btn-menu,
+  body.side-closed .top #btn-menu {
+    display: inline-flex;
+  }
+}
+
+/* ---- N3 / N8: the sidebar. « Nouvelle conversation » and the search always there (the search disabled while
+   there is nothing to find); one quiet empty line; the profile row pinned at the foot, its menu above it */
+html[data-first] .side-search,
+html[data-first] #btn-new {
+  display: flex;
+}
+.side-search {
+  display: flex;
+  align-items: center;
+}
+.side-search input:disabled {
+  opacity: 0.55;
+  cursor: default;
+  background: none;
+}
+.side-search input::-webkit-search-cancel-button {
+  appearance: none;
+  display: none;
+}
+.side-search-clear {
+  position: absolute;
+  inset-inline-end: 4px;
+  inline-size: 28px;
+  min-block-size: 28px;
+  padding: 0;
+  color: var(--muted);
+}
+.side-search-clear .icon {
+  position: static;
+  inline-size: 16px;
+  block-size: 16px;
+}
+.side-search-clear:hover {
+  color: var(--ink-2);
+}
+.side-search-clear[hidden] {
+  display: none;
+}
+.side-search:has(.side-search-clear:not([hidden])) input {
+  padding-inline-end: 34px;
+}
+.conv-list .side-empty {
+  padding: 10px;
+  font-size: var(--fs-s);
+  line-height: 1.45;
+  color: var(--muted);
+}
+.side-foot {
+  position: relative;
+  padding-block-start: 6px;
+}
+.side-profile {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  inline-size: 100%;
+  min-block-size: 44px;
+  padding: 0 8px;
+  border-radius: var(--radius-s);
+  color: var(--ink);
+  font-size: var(--fs-s);
+  text-align: start;
+}
+.side-profile[aria-expanded="true"] {
+  background: var(--selected);
+}
+.side-avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  inline-size: 28px;
+  block-size: 28px;
+  border-radius: 50%;
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font: 600 0.72rem / 1 var(--display);
+  letter-spacing: 0.02em;
+}
+.side-avatar.is-member {
+  background: var(--accent-soft);
+  color: var(--link);
+}
+.side-avatar .icon {
+  inline-size: 16px;
+  block-size: 16px;
+}
+.side-profile-name {
+  flex: 1;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+.side-profile-caret {
+  flex: none;
+  color: var(--muted);
+}
+.side-menu {
+  position: absolute;
+  z-index: 45;
+  inset-inline: 0;
+  inset-block-end: calc(100% + 4px);
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--elev);
+}
+.side-menu[hidden] {
+  display: none;
+}
+.side-menu:focus {
+  outline: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .side-menu:not([hidden]) {
+    transform-origin: 50% 100%;
+    animation: fx-pop var(--dur-2) var(--ease-out);
+  }
+}
+.side-menu .side-nav {
+  display: grid;
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.side-menu .btn-nav {
+  min-block-size: 38px;
+  gap: 10px;
+  border-radius: var(--radius-s);
+}
+.side-menu .btn-nav:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.side-menu-legal {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  margin-block-start: 4px;
+  padding: 8px 10px 4px;
+  border-block-start: 1px solid var(--line);
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+.side-menu-legal a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 24px;
+  color: inherit;
+}
+.side-menu-legal a:hover {
+  color: var(--ink);
+}
+.side-menu-sep {
+  margin-block-start: 4px;
+  padding-block-start: 4px;
+  border-block-start: 1px solid var(--line);
+}
+.side-menu #nav-account {
+  font-weight: 500;
+}
+
+/* ---- N6: the row's « ⋯ » menu floats, anchored to its button (it opens upward near the bottom); a phone: a sheet */
+.conv-pop {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  pointer-events: none;
+}
+.conv-pop[hidden] {
+  display: none;
+}
+.conv-pop .conv-menu {
+  position: fixed;
+  inset-inline-start: var(--pop-x, 8px);
+  inset-block-start: var(--pop-y, 8px);
+  display: grid;
+  gap: 1px;
+  inline-size: max-content;
+  min-inline-size: 13rem;
+  max-inline-size: calc(100vw - 16px);
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--elev);
+  pointer-events: auto;
+}
+.conv-pop .conv-menu .btn {
+  justify-content: flex-start;
+  inline-size: 100%;
+  min-block-size: 36px;
+  padding: 0 10px;
+  gap: 10px;
+  border-radius: var(--radius-s);
+  font-size: var(--fs-s);
+  color: var(--ink);
+}
+.conv-pop .conv-menu .btn-danger {
+  color: var(--danger-ink);
+}
+.conv-pop .conv-menu .btn-danger .icon {
+  color: var(--danger-ink);
+}
+.conv-menu-sep {
+  block-size: 1px;
+  margin: 4px 6px;
+  background: var(--line);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .conv-pop .conv-menu {
+    transform-origin: 100% 0;
+    animation: fx-pop var(--dur-2) var(--ease-out);
+  }
+  .conv-pop .conv-menu.conv-up {
+    transform-origin: 100% 100%;
+  }
+}
+.conv-pop.conv-sheet {
+  background: var(--backdrop);
+  pointer-events: auto;
+}
+.conv-pop.conv-sheet .conv-menu {
+  inset: auto max(8px, var(--safe-l)) calc(8px + var(--safe-b));
+  inline-size: auto;
+  max-inline-size: 30rem;
+  margin-inline: auto;
+  padding: 8px;
+  border-radius: var(--radius-l);
+}
+.conv-pop.conv-sheet .conv-menu .btn {
+  min-block-size: 46px;
+  font-size: 0.95rem;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .conv-pop.conv-sheet .conv-menu {
+    animation: rise 0.18s ease-out;
+  }
+}
+
+/* ---- N4: the settings in sections. A large screen: a rail on the left that follows the scroll; a phone: the
+   list of sections, then one section as its own page */
+#view-settings .column-page {
+  max-inline-size: calc(60rem + 2 * var(--gutter));
+}
+.set-layout {
+  display: grid;
+  grid-template-columns: 11rem minmax(0, 1fr);
+  gap: 32px;
+  align-items: start;
+}
+.set-rail {
+  position: sticky;
+  inset-block-start: 8px;
+}
+.set-rail ul {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.set-rail-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  inline-size: 100%;
+  min-block-size: 38px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: none;
+  color: var(--ink-2);
+  font: 500 var(--fs-s) / 1.2 var(--sans);
+  text-align: start;
+  cursor: pointer;
+}
+.set-rail-item:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.set-rail-item[aria-current="true"] {
+  background: var(--selected);
+  color: var(--ink);
+}
+.set-rail-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.set-rail-icon {
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+}
+.set-rail-name {
+  flex: 1;
+}
+.set-rail-chev {
+  display: none;
+  color: var(--muted);
+}
+.set-body {
+  display: grid;
+  gap: 40px;
+  min-inline-size: 0;
+}
+.set-sec {
+  display: grid;
+  gap: 16px;
+  scroll-margin-block-start: 8px;
+}
+.set-sec[hidden] {
+  display: none;
+}
+.set-sec-head {
+  display: grid;
+  gap: 4px;
+}
+.set-sec-title {
+  margin: 0;
+  font: 600 var(--fs-l) / 1.25 var(--display);
+  letter-spacing: var(--track);
+  color: var(--ink);
+  outline: none;
+}
+.set-back {
+  display: none;
+  justify-self: start;
+  min-block-size: 36px;
+  font-size: var(--fs-s);
+}
+/* « Zone sensible »: quiet rows, a small red-outlined button each, after everything else */
+.set-danger {
+  border-color: color-mix(in srgb, var(--danger-line) 70%, var(--line));
+}
+.set-danger-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding-block: 12px;
+  border-block-start: 1px solid var(--line);
+}
+.set-danger-text {
+  flex: 1;
+  min-inline-size: 0;
+}
+.set-danger-text .hint {
+  margin-block-start: 2px;
+}
+.set-danger-row .btn {
+  flex: none;
+}
+.set-account {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.set-account-avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  inline-size: 40px;
+  block-size: 40px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--link);
+  font: 600 0.95rem / 1 var(--display);
+}
+.set-account-who {
+  display: grid;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 640px) {
+  .set-layout {
+    display: block;
+  }
+  .set-layout.is-sub .set-rail {
+    display: none;
+  }
+  .set-layout.is-list .set-body {
+    display: none;
+  }
+  .set-rail {
+    position: static;
+  }
+  .set-rail ul {
+    gap: 0;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface);
+    overflow: hidden;
+  }
+  .set-rail li + li {
+    border-block-start: 1px solid var(--line);
+  }
+  .set-rail-item {
+    min-block-size: 52px;
+    padding-inline: 14px 12px;
+    border-radius: 0;
+    color: var(--ink);
+    font-size: 0.95rem;
+  }
+  .set-rail-chev {
+    display: grid;
+  }
+  .set-back {
+    display: inline-flex;
+    align-items: center;
+  }
+  .set-sec-title {
+    font-size: 1.35rem;
+  }
+  /* buttons take the width, their words on the left (« Exporter » wrapped on two centred lines) */
+  #view-settings .data-row {
+    display: grid;
+    gap: 8px;
+  }
+  #view-settings :is(.data-row, .set-danger-row, .keys-entry, .intro-entry) .btn {
+    justify-content: flex-start;
+    inline-size: 100%;
+    text-align: start;
+  }
+  .set-danger-row {
+    display: grid;
+    gap: 10px;
+  }
+}
+
+/* ---- N7: the « ? » sheet on a touch screen says what Enter does there */
+.keys-touch {
+  margin-block-start: 12px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .side-menu:not([hidden]),
+  .conv-pop .conv-menu {
+    animation: none;
   }
 }

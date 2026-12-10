@@ -15,6 +15,7 @@
 //   - Réglages · Connecteurs lists them, « Retirer » removes one; « mes connecteurs » in the chat lists them.
 // No CSP or script error, no third-party request from the page, no horizontal scroll. Screenshots: look at them.
 const { chromium } = require("playwright");
+const { navTo } = require("./nav-ui"); // the profile menu's entries (UI/UX batch B)
 const { spawn } = require("child_process");
 const path = require("path");
 const fs = require("fs");
@@ -201,7 +202,7 @@ async function run(browser, cfg) {
   await page.waitForSelector('.widget-connector[data-mode="list"] .cn-row');
   check((await page.locator('.widget-connector[data-mode="list"] .cn-row').count()) === 3, "« mes connecteurs » lists the three");
   if (cfg.isMobile) await page.click("#btn-menu");
-  await page.click("#nav-settings");
+  await navTo(page, "#nav-settings");
   await page.waitForSelector("#reglages-connecteurs .cn-row");
   const panel = page.locator("#reglages-connecteurs");
   check((await panel.locator("h3").innerText()).trim() === tx.title && (await panel.locator(".cn-row").count()) === 3, "Réglages lists the connectors");

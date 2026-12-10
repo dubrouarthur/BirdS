@@ -1134,7 +1134,14 @@ def test_static_payload_budget():
     # merged with the new project built by the work loop and the above (10/12/2026): measured 5167542, ceiling 5169000
     # « Page lue dans un navigateur » (10/12/2026, docs/BROWSER.md: turns.js the card and its blob: thumbnail,
     # activity-data.js browserRead, app.css .step-browser, i18n.js FR/EN; +5.0 kB): measured 5172524, ceiling 5174000
-    assert total < 5174000, f"static payload is {total} bytes"
+    # UI/UX batch B (10/12/2026, docs/UX.md « Lot B : accueil, zone de saisie, navigation, réglages »: the centred
+    # welcome and its row of chips, one model control in the composer, the profile row and its menu, settings in
+    # sections, the conversation row's anchored menu, Ctrl/Cmd+K and Ctrl/Cmd+Shift+O, search snippets;
+    # app.css +16.7 kB, first-screen.css +9.9 kB, app.js +10.2 kB, views.js +9.5 kB, model-picker.js +6.5 kB,
+    # strings FR/EN +4.4 kB, index.html +3.4 kB, account/personal +2 kB; +62.6 kB): measured 4782952 on its branch (4720352 before)
+    # merged with UI/UX batch B (10/12/2026, +64.2 kB with first-screen.css regenerated): measured 5231692, ceiling 5233000
+    # merged with « Page lue dans un navigateur » (10/12/2026): measured 5236371, ceiling 5238000
+    assert total < 5238000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

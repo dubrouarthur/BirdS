@@ -5,6 +5,7 @@
 //   U=http://127.0.0.1:9387/ [ONLY=home,net,4g] node scripts/perf_measure.js
 // Uses the preinstalled Playwright (require('playwright')); never run `playwright install`.
 const { chromium } = require("playwright");
+const { navTo } = require("../tests/e2e/nav-ui"); // the profile menu's entries (UI/UX batch B)
 const URL = process.env.U || "http://127.0.0.1:9387/";
 const countVisible = () => {
   const els = [
@@ -62,7 +63,7 @@ const countVisible = () => {
     const list = await p.evaluate(countVisible);
     out.homeInteractive = list.length;
     out.homeList = list.join(" | ");
-    await p.click("#nav-settings");
+    await navTo(p, "#nav-settings");
     await p.waitForTimeout(800);
     out.jargon = await p.evaluate(() => {
       const w = document
