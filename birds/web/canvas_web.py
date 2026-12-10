@@ -609,7 +609,8 @@ def public(doc: dict) -> dict:
 
 
 def emit_doc(ctx, p: turn.Plan, doc: dict | None, phase: str, lang: str, open_: bool = True, label: str = "",
-             changes: list[dict] | None = None, steps: list[dict] | None = None) -> None:  # fmt: skip
+             changes: list[dict] | None = None, steps: list[dict] | None = None,
+             project: dict | None = None) -> None:  # fmt: skip
     ev = {"type": "canvas", "phase": phase, "aid": p.aid,
           "base": p.version if p.mode != "create" or p.redo else None,
           "kind": "code" if p.kind == "diagram" else p.kind, "label": label, "open": open_}  # fmt: skip
@@ -617,6 +618,8 @@ def emit_doc(ctx, p: turn.Plan, doc: dict | None, phase: str, lang: str, open_: 
         ev["doc"] = public(doc)
     if changes is not None:
         ev["changes"] = changes[:MAX_FILES_DIFF]
+    if project is not None:  # a page Bird builds as a project (canvas_work.run_new): the canvas binds it
+        ev["project"] = project
     if steps:
         ev["steps"] = steps  # « voir Bird agir »: the page replays them on the document (docsteps.steps)
     ctx.emit(ev)
@@ -1366,10 +1369,15 @@ def pick_kit(agent, words: str, lang: str, ctx=None) -> dict | None:
     # a model allowed free creation (models.Autonomy.free_code: Bird 35B) may answer « none » for a page entirely its
     # own; the small model keeps its measured template path
     free = free_coder(agent)
+    # a model that works in a loop also says « page » or « project » in the same call: a project is built file by
+    # file in the work loop (canvas_work.run_new), a page is written at once as before
+    from . import canvas_work
+
+    project = free and canvas_work.creatable(agent)
     try:
         picked = codekit.decide(agent.llm if mode != "rules" else None, agent.tok, words, lang=lang, mode=mode,
                                 structured=kind, cache_salt=getattr(agent.cfg, "cache_salt", None),
-                                free=free)  # fmt: skip
+                                free=free, project=project)  # fmt: skip
     except Exception:  # noqa: BLE001 - the kit must never break a canvas turn
         picked = codekit.Picked(**codekit.hint(words), source="fallback")
     out = picked.as_dict()
@@ -1617,6 +1625,13 @@ def _run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str
     unmade: list[str] = []
     if p.mode == "create" and p.kind == "code":
         p.kit = pick_kit(agent, words, lang, ctx)  # Bird chooses the template, components and APIs it is shown
+        if canvas_work.new_wanted(agent, p, request):
+            # Bird called it a project (the same structured call): built file by file in the work loop, checked,
+            # bound to its repository (canvas_work.run_new); a page stays written at once
+            built = canvas_work.run_new(agent, p, request, ctx, user_sent=user_sent, words=words, system=system,
+                                        history=history, lang=lang)  # fmt: skip
+            if built is not None:  # None: no project could be made (quota, store down), the page is written at once
+                return built
     # « ajoute des images » on a code page: the harness plans and searches the pictures first (steps shown), the
     # model then places the files it was given; never an address it writes itself (codemedia)
     pics = CodePictures()

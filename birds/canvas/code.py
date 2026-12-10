@@ -22,7 +22,7 @@ from __future__ import annotations
 import re
 from collections import Counter
 
-MAX_FILES = 8
+MAX_FILES = 16  # 16 since 10/12/2026 (8 before): a project Bird builds splits its page into css/ and js/ files
 MAX_FILE = 60_000  # = dsl.MAX_CODE
 MAX_TOTAL = 160_000
 PROMPT_BUDGET = 14_000  # characters of files shown to the model on a patch turn

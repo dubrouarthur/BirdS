@@ -1128,13 +1128,19 @@ def test_static_payload_budget():
     # 5100793, ceiling 5102000
     # merged with the documents agent (10/12/2026): measured 5152022, ceiling 5153500
     # merged with the background commands, « Envoyer maintenant à l'agent » and the documents agent (10/12/2026): measured 5165073, ceiling 5166500
+    # a new project built by the work loop (10/12/2026, docs/CODE_PROJECTS.md « Un projet neuf »: the canvas binds
+    # the page to its project, the preview follows links between the site's pages; canvas.js +1.6 kB, canvas-code.js
+    # +0.6 kB): measured 5101026, ceiling 5102500
+    # merged with the new project built by the work loop and the above (10/12/2026): measured 5167542, ceiling 5169000
     # UI/UX batch A, the thread and the answer (10/12/2026, docs/UX.md « Passe fil et réponse »: one answer summary,
     # « Réflexion… » in plain words, the picker's « Plus », keyed toasts, chips that fade in, the code fade, the table's
     # « Télécharger »; modules.js/.css, reflexion.js/.css, turns.js, activity.js, app.js/.css; +17.0 kB): measured
     # 4737334 (4720352 before, first-screen.css regenerated), ceiling 4738000
     # merged with UI/UX batch A (10/12/2026, +17.0 kB, first-screen.css regenerated on the merged sheets: +18.0 kB in
     # all): measured 5183097, ceiling 5184500
-    assert total < 5184500, f"static payload is {total} bytes"
+    # merged again with the new project built by the work loop (10/12/2026, batch A +18.3 kB with first-screen.css
+    # regenerated): measured 5185869 (5167542 before), ceiling 5187000
+    assert total < 5187000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
