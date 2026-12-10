@@ -1,0 +1,632 @@
+{
+ "before": [
+  {
+   "id": "dark_cards_white_on_white",
+   "defect": "contrast_dark",
+   "arm": "before",
+   "first": {
+    "contrast_light": true,
+    "contrast_dark": false,
+    "spacing": true,
+    "typography": true,
+    "responsive": true,
+    "renders": true,
+    "js_errors": 0,
+    "design": 5,
+    "access": 4
+   },
+   "seconds": 10.7,
+   "card": {
+    "type": "pagecheck",
+    "v": 1,
+    "lang": "fr",
+    "status": "verified",
+    "rendered": true,
+    "errors": 0,
+    "fits_360": true,
+    "overflow_360": 0,
+    "csp": 0,
+    "clicks": 0,
+    "click_errors": 0,
+    "timed_out": false,
+    "widths": [
+     360,
+     1280
+    ],
+    "rounds": 0,
+    "fixed": 0,
+    "seconds": 2.4,
+    "looked": [],
+    "seen_rounds": 0,
+    "items": []
+   },
+   "steps": [
+    "check_page"
+   ],
+   "answer": "Nouvelle version du code : index.html +1 −1.",
+   "tokens": [
+    5644,
+    690
+   ],
+   "error": null,
+   "edited": true,
+   "last": {
+    "contrast_light": true,
+    "contrast_dark": false,
+    "spacing": true,
+    "typography": true,
+    "responsive": true,
+    "renders": true,
+    "js_errors": 0,
+    "design": 5,
+    "access": 4
+   },
+   "contact": true
+  },
+  {
+   "id": "light_grey_text",
+   "defect": "contrast_light",
+   "arm": "before",
+   "first": {
+    "contrast_light": false,
+    "contrast_dark": true,
+    "spacing": true,
+    "typography": true,
+    "responsive": true,
+    "renders": true,
+    "js_errors": 0,
+    "design": 5,
+    "access": 4
+   },
+   "seconds": 8.3,
+   "card": {
+    "type": "pagecheck",
+    "v": 1,
+    "lang": "fr",
+    "status": "verified",
+    "rendered": true,
+    "errors": 0,
+    "fits_360": true,
+    "overflow_360": 0,
+    "csp": 0,
+    "clicks": 0,
+    "click_errors": 0,
+    "timed_out": false,
+    "widths": [
+     360,
+     1280
+    ],
+    "rounds": 0,
+    "fixed": 0,
+    "seconds": 2.5,
+    "looked": [],
+    "seen_rounds": 0,
+    "items": []
+   },
+   "steps": [
+    "check_page"
+   ],
+   "answer": "Nouvelle version du code : index.html +1 −1.",
+   "tokens": [
+    5626,
+    671
+   ],
+   "error": null,
+   "edited": true,
+   "last": {
+    "contrast_light": false,
+    "contrast_dark": true,
+    "spacing": true,
+    "typography": true,
+    "responsive": true,
+    "renders": true,
+    "js_errors": 0,
+    "design": 5,
+    "access": 4
+   },
+   "contact": true
+  },
+  {
+   "id": "edge_no_padding",
+   "defect": "spacing",
+   "arm": "before",
+   "first": {
+    "contrast_light": true,
+    "contrast_dark": true,
+    "spacing": false,
+    "typography": true,
+    "responsive": true,
+    "renders": true,
+    "js_errors": 0,
+    "design": 3,
+    "access": 5
+   },
+   "seconds": 8.1,
+   "card": {
+    "type": "pagecheck",
+    "v": 1,
+    "lang": "fr",
+    "status": "verified",
+    "rendered": true,
+    "errors": 0,
+    "fits_360": true,
+    "overflow_360": 0,
+    "csp": 0,
+    "clicks": 0,
+    "click_errors": 0,
+    "timed_out": false,
+    "widths": [
+     360,
+     1280
+    ],
+    "rounds": 0,
+    "fixed": 0,
+    "seconds": 2.7,
+    "looked": [],
+    "seen_rounds": 0,
+    "items": []
+   },
+   "steps": [
+    "check_page"
+   ],
+   "answer": "Nouvelle version du code : index.html +1 −1.",
+   "tokens": [
+    5581,
+    629
+   ],
+   "error": null,
+   "edited": true,
+   "last": {
+    "contrast_light": true,
+    "contrast_dark": true,
+    "spacing": false,
+    "typography": true,
+    "responsive": true,
+    "renders": true,
+    "js_errors": 0,
+    "design": 3,
+    "access": 5
+   },
+   "contact": true
+  },
+  {
+   "id": "clean_bakery",
+   "defect": null,
+   "arm": "before",
+   "first": {
+    "contrast_light": true,
+    "contrast_dark": true,
+    "spacing": true,
+    "typography": true,
+    "responsive": true,
+    "renders": true,
+    "js_errors": 0,
+    "design": 5,
+    "access": 5
+   },
+   "seconds": 7.9,
+   "card": {
+    "type": "pagecheck",
+    "v": 1,
+    "lang": "fr",
+    "status": "verified",
+    "rendered": true,
+    "errors": 0,
+    "fits_360": true,
+    "overflow_360": 0,
+    "csp": 0,
+    "clicks": 0,
+    "click_errors": 0,
+    "timed_out": false,
+    "widths": [
+     360,
+     1280
+    ],
+    "rounds": 0,
+    "fixed": 0,
+    "seconds": 2.6,
+    "looked": [],
+    "seen_rounds": 0,
+    "items": []
+   },
+   "steps": [
+    "check_page"
+   ],
+   "answer": "Nouvelle version du code : index.html +1 −1.",
+   "tokens": [
+    5581,
+    628
+   ],
+   "error": null,
+   "edited": true,
+   "last": {
+    "contrast_light": true,
+    "contrast_dark": true,
+    "spacing": true,
+    "typography": true,
+    "responsive": true,
+    "renders": true,
+    "js_errors": 0,
+    "design": 5,
+    "access": 5
+   },
+   "contact": true
+  }
+ ],
+ "after": [
+  {
+   "id": "dark_cards_white_on_white",
+   "defect": "contrast_dark",
+   "arm": "after",
+   "first": {
+    "contrast_light": true,
+    "contrast_dark": false,
+    "spacing": true,
+    "typography": true,
+    "responsive": true,
+    "renders": true,
+    "js_errors": 0,
+    "design": 5,
+    "access": 4
+   },
+   "seconds": 18.5,
+   "card": {
+    "type": "pagecheck",
+    "v": 1,
+    "lang": "fr",
+    "status": "verified",
+    "rendered": true,
+    "errors": 0,
+    "fits_360": true,
+    "overflow_360": 0,
+    "csp": 0,
+    "clicks": 0,
+    "click_errors": 0,
+    "timed_out": false,
+    "widths": [
+     360,
+     1280
+    ],
+    "rounds": 1,
+    "fixed": 0,
+    "seconds": 2.8,
+    "looked": [
+     "360",
+     "360-dark",
+     "1280"
+    ],
+    "seen_rounds": 1,
+    "items": []
+   },
+   "steps": [
+    "check_page",
+    "look_page"
+   ],
+   "answer": "Nouvelle version du code : index.html +1 −1.",
+   "tokens": [
+    14046,
+    1432
+   ],
+   "error": null,
+   "edited": true,
+   "last": {
+    "contrast_light": true,
+    "contrast_dark": false,
+    "spacing": true,
+    "typography": true,
+    "responsive": true,
+    "renders": true,
+    "js_errors": 0,
+    "design": 5,
+    "access": 4
+   },
+   "contact": true
+  },
+  {
+   "id": "light_grey_text",
+   "defect": "contrast_light",
+   "arm": "after",
+   "first": {
+    "contrast_light": false,
+    "contrast_dark": true,
+    "spacing": true,
+    "typography": true,
+    "responsive": true,
+    "renders": true,
+    "js_errors": 0,
+    "design": 5,
+    "access": 4
+   },
+   "seconds": 7.0,
+   "card": null,
+   "steps": [],
+   "answer": "Le code est resté identique : précisez le changement voulu (fichier, élément, effet).",
+   "tokens": [
+    5626,
+    655
+   ],
+   "error": null,
+   "edited": false
+  },
+  {
+   "id": "edge_no_padding",
+   "defect": "spacing",
+   "arm": "after",
+   "first": {
+    "contrast_light": true,
+    "contrast_dark": true,
+    "spacing": false,
+    "typography": true,
+    "responsive": true,
+    "renders": true,
+    "js_errors": 0,
+    "design": 3,
+    "access": 5
+   },
+   "seconds": 15.4,
+   "card": {
+    "type": "pagecheck",
+    "v": 1,
+    "lang": "fr",
+    "status": "verified",
+    "rendered": true,
+    "errors": 0,
+    "fits_360": true,
+    "overflow_360": 0,
+    "csp": 0,
+    "clicks": 0,
+    "click_errors": 0,
+    "timed_out": false,
+    "widths": [
+     360,
+     1280
+    ],
+    "rounds": 0,
+    "fixed": 0,
+    "seconds": 2.8,
+    "looked": [
+     "360",
+     "360-dark",
+     "1280"
+    ],
+    "seen_rounds": 0,
+    "items": []
+   },
+   "steps": [
+    "check_page",
+    "look_page"
+   ],
+   "answer": "Nouvelle version du code : index.html +1 −1.",
+   "tokens": [
+    5581,
+    616
+   ],
+   "error": null,
+   "edited": true,
+   "last": {
+    "contrast_light": true,
+    "contrast_dark": true,
+    "spacing": false,
+    "typography": true,
+    "responsive": true,
+    "renders": true,
+    "js_errors": 0,
+    "design": 3,
+    "access": 5
+   },
+   "contact": true
+  },
+  {
+   "id": "clean_bakery",
+   "defect": null,
+   "arm": "after",
+   "first": {
+    "contrast_light": true,
+    "contrast_dark": true,
+    "spacing": true,
+    "typography": true,
+    "responsive": true,
+    "renders": true,
+    "js_errors": 0,
+    "design": 5,
+    "access": 5
+   },
+   "seconds": 11.8,
+   "card": {
+    "type": "pagecheck",
+    "v": 1,
+    "lang": "fr",
+    "status": "verified",
+    "rendered": true,
+    "errors": 0,
+    "fits_360": true,
+    "overflow_360": 0,
+    "csp": 0,
+    "clicks": 0,
+    "click_errors": 0,
+    "timed_out": false,
+    "widths": [
+     360,
+     1280
+    ],
+    "rounds": 0,
+    "fixed": 0,
+    "seconds": 2.9,
+    "looked": [
+     "360",
+     "360-dark",
+     "1280"
+    ],
+    "seen_rounds": 0,
+    "items": []
+   },
+   "steps": [
+    "check_page",
+    "look_page"
+   ],
+   "answer": "Nouvelle version du code : index.html +1 −1.",
+   "tokens": [
+    5581,
+    614
+   ],
+   "error": null,
+   "edited": true,
+   "last": {
+    "contrast_light": true,
+    "contrast_dark": true,
+    "spacing": true,
+    "typography": true,
+    "responsive": true,
+    "renders": true,
+    "js_errors": 0,
+    "design": 5,
+    "access": 5
+   },
+   "contact": true
+  }
+ ],
+ "after_rerun_dark_cards": [
+  {
+   "id": "dark_cards_white_on_white",
+   "defect": "contrast_dark",
+   "arm": "after",
+   "first": {
+    "contrast_light": true,
+    "contrast_dark": false,
+    "spacing": true,
+    "typography": true,
+    "responsive": true,
+    "renders": true,
+    "js_errors": 0,
+    "design": 5,
+    "access": 4
+   },
+   "seconds": 30.9,
+   "card": {
+    "type": "pagecheck",
+    "v": 1,
+    "lang": "fr",
+    "status": "verified",
+    "rendered": true,
+    "errors": 0,
+    "fits_360": true,
+    "overflow_360": 0,
+    "csp": 0,
+    "clicks": 0,
+    "click_errors": 0,
+    "timed_out": false,
+    "widths": [
+     360,
+     1280
+    ],
+    "rounds": 2,
+    "fixed": 0,
+    "seconds": 3.2,
+    "looked": [
+     "360",
+     "360-dark",
+     "1280"
+    ],
+    "seen_rounds": 2,
+    "items": []
+   },
+   "steps": [
+    "check_page",
+    "look_page",
+    "check_page",
+    "look_page"
+   ],
+   "answer": "Nouvelle version du code : index.html +2 −2.",
+   "tokens": [
+    22447,
+    2173
+   ],
+   "error": null,
+   "edited": true,
+   "last": {
+    "contrast_light": true,
+    "contrast_dark": true,
+    "spacing": true,
+    "typography": true,
+    "responsive": true,
+    "renders": true,
+    "js_errors": 0,
+    "design": 5,
+    "access": 5
+   },
+   "contact": true
+  }
+ ],
+ "after_rerun_light_grey": [
+  {
+   "id": "light_grey_text",
+   "defect": "contrast_light",
+   "arm": "after",
+   "first": {
+    "contrast_light": false,
+    "contrast_dark": true,
+    "spacing": true,
+    "typography": true,
+    "responsive": true,
+    "renders": true,
+    "js_errors": 0,
+    "design": 5,
+    "access": 4
+   },
+   "seconds": 23.6,
+   "card": {
+    "type": "pagecheck",
+    "v": 1,
+    "lang": "fr",
+    "status": "verified",
+    "rendered": true,
+    "errors": 0,
+    "fits_360": true,
+    "overflow_360": 0,
+    "csp": 0,
+    "clicks": 0,
+    "click_errors": 0,
+    "timed_out": false,
+    "widths": [
+     360,
+     1280
+    ],
+    "rounds": 1,
+    "fixed": 0,
+    "seconds": 3.4,
+    "looked": [
+     "360",
+     "360-dark",
+     "1280"
+    ],
+    "seen_rounds": 1,
+    "items": []
+   },
+   "steps": [
+    "check_page",
+    "look_page",
+    "check_page",
+    "look_page"
+   ],
+   "answer": "Nouvelle version du code : index.html +2 −2.",
+   "tokens": [
+    13944,
+    1393
+   ],
+   "error": null,
+   "edited": true,
+   "last": {
+    "contrast_light": true,
+    "contrast_dark": true,
+    "spacing": true,
+    "typography": true,
+    "responsive": true,
+    "renders": true,
+    "js_errors": 0,
+    "design": 5,
+    "access": 5
+   },
+   "contact": true
+  }
+ ]
+}

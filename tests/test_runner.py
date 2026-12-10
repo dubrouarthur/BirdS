@@ -591,3 +591,25 @@ def test_the_demo_replays_a_recorded_run_with_the_live_events():
     assert card["type"] == "terminal" and card["stdout"] == printed.strip("\n") and card["code"] == steps[0]["arguments"]["code"]
     assert card["exit_code"] == 0 and card["ms"] == backends._DEMO_RUN_MS and card["isolated"] is True
     compile(card["code"], "demo", "exec")  # the program shown is a real program
+
+
+def test_the_work_loop_keeps_the_project_folder_between_runs(service, tmp_path):
+    """birds/web/codegit_tools.SYNC on the real service: the project unzipped over the folder of the last run, what a
+    run made (node_modules, a build) kept, a file the project dropped removed."""
+    from birds.canvas import gitrepo
+    from birds.web import codegit_tools, codegit_web
+
+    url, _ = service
+    store = codegit_web.Store(tmp_path / "p", b"s" * 32)
+    token, repo = store.new("Démo", {"kind": "zip"})
+    repo.commit({"a.txt": b"A\n", "b.txt": b"B\n", "run.sh": (gitrepo.MODE_EXEC, b"echo ran\n")}, "v1")
+    st, live = {}, {}
+    cfg = cfg_for(url, tmp_path, runner_wall_s=20)
+    tools = {t.name: t for t in codegit_tools.work_tools(store, token, cfg=cfg, state=st, live=live)}
+    out = tools["project_run"].run({"command": "mkdir -p node_modules && touch node_modules/kept && ./run.sh"})
+    assert "ran" in out and "[exit code 0]" in out and st["last_run"]["ok"]
+    tools["project_delete"].run({"paths": ["b.txt"], "message": "Retire b.txt"})
+    out = tools["project_run"].run({"command": "ls; ls node_modules"})
+    assert "a.txt" in out and "b.txt" not in out and "kept" in out
+    out = tools["project_run"].run({"command": "cat missing.txt"})
+    assert "[exit code 1]" in out and st["last_run"]["ok"] is False

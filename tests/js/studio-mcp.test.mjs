@@ -87,6 +87,14 @@ test("the view is checked again in the page: bounded, well formed, or not shown 
     assert.equal(M.cleanView(bad), null);
 });
 
+test("a saved change of the work loop: files with their counts, bounded diff lines, unknown marks neutral", () => {
+  const v = M.cleanView({ kind: "diff", files: [{ path: "calc.py", plus: 1, minus: "x" }, { nope: 1 }], rows: [["-", "return a - b"], ["+", "return a + b"], ["<script>", "bad mark"], "bad"] });
+  assert.deepEqual(v.files, [{ path: "calc.py", plus: 1, minus: 0 }]);
+  assert.deepEqual(v.rows, [["-", "return a - b"], ["+", "return a + b"], [" ", "bad mark"]]);
+  assert.equal(M.cleanView({ kind: "diff", files: [], rows: [] }), null);
+  assert.equal(M.cleanView({ kind: "diff", rows: Array.from({ length: 300 }, () => ["+", "x"]) }).rows.length, 200);
+});
+
 test("the card never builds markup from a server's words", () => {
   const src = readFileSync(new URL("../../birds/web/static/mcp-step.js", import.meta.url), "utf8");
   assert.ok(!/innerHTML|insertAdjacentHTML|outerHTML/.test(src));

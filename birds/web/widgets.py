@@ -21,7 +21,7 @@ from . import (
 
 # cards the harness computes itself (birds.harness.calc, birds.harness.research), kept from ``extra`` as they are
 HARNESS_CARDS = ("calc", "research", "graph", "timeline", "matrix", "checklist", "report", "figures", "proscons",
-                 "glossary", "sourcecards")
+                 "glossary", "sourcecards", "pagecheck")
 MAX_WIDGET_BYTES = 8_000
 MAX_LIST_BYTES = 16_000  # a map of up to 25 places (« montre sur une carte : a ; b ; c … »)
 MAX_REPORT_BYTES = 16_000  # the full deep research report (birds.harness.research_report.REPORT_BYTES)
@@ -300,7 +300,8 @@ def build_widgets(steps, request_text: str, lang: str, now: datetime, secret: by
             w["map"] = _map_for([(w["lat"], w["lon"])], secret, "", layer) if ok else None
         elif w.get("type") in opendata_widgets.TYPES:  # --- open data: signed picture and map (opendata_widgets.py)
             w = opendata_widgets.prepare(w, secret, layer, geo_on)
-        elif w.get("type") not in ("fx", "weather", "terminal"):  # terminal: a run on Bird Runner (actions.py)
+        elif w.get("type") not in ("fx", "weather", "terminal", "knowledge"):  # terminal: a run on Bird Runner;
+            # knowledge: the passages of the person's documents (tools/knowledge.py)
             continue
         key = _same_card(w)
         if key in seen:  # two calls that found the same thing (« Saint-Cloud », « Saint-Cloud, France »): one card
@@ -393,9 +394,13 @@ def enrich_sources(sources: list[dict], steps, secret: bytes, icons: bool = True
     web_search the result's ``date`` and short ``snippet`` (never page text). The date read on the page itself
     (read_page: its own metadata) comes first, then the engine's; a page reached through a redirect finds its search
     result by the address that was asked."""
-    found, pages = {}, {}
+    found, pages, kb = {}, {}, {}
     for s in steps:
         info = getattr(s, "info", None) or {}
+        if getattr(s, "tool", "") == "search_knowledge":  # the person's documents: opened in the page's own viewer
+            for p in info.get("passages") or []:
+                kb.setdefault(str(p.get("url") or ""), p)
+            continue
         if getattr(s, "tool", "") == "read_page" and isinstance(info.get("page"), dict) and not getattr(s, "error", None):
             pages.setdefault(str(info["page"].get("url") or ""), info["page"])
         if getattr(s, "tool", "") != "web_search":
@@ -406,6 +411,13 @@ def enrich_sources(sources: list[dict], steps, secret: bytes, icons: bool = True
     out = []
     for src in sources:
         src = dict(src)
+        p = kb.get(str(src.get("url") or ""))
+        if p is not None:
+            src["kind"] = "kb"
+            src["kb"] = {k: p.get(k) for k in ("base", "doc", "id", "part", "label", "at")}
+            src["snippet"] = " ".join(str(p.get("text") or "").split())[:161]
+            out.append(src)
+            continue
         try:
             host = (urlsplit(str(src.get("url"))).hostname or "").lower()
         except ValueError:

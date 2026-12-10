@@ -1,0 +1,188 @@
+[
+ {
+  "id": "total",
+  "arm": "oneshot",
+  "pass": true,
+  "pytest": "1 passed in 0.02s",
+  "seconds": 6.1,
+  "segments": 1,
+  "generations": 2,
+  "completion_tokens": 43,
+  "energy_wh": null,
+  "steps": [],
+  "stop": "answer",
+  "error": "",
+  "answer": "Nouvelle version du code : calc.py +1 −1.",
+  "runs": []
+ },
+ {
+  "id": "total",
+  "arm": "loop",
+  "pass": true,
+  "pytest": "1 passed in 0.04s",
+  "seconds": 6.7,
+  "segments": 1,
+  "generations": 3,
+  "completion_tokens": 200,
+  "energy_wh": null,
+  "steps": [
+   "project_edit",
+   "project_run"
+  ],
+  "stop": "answer",
+  "error": "",
+  "answer": "- Fichiers modifiés : calc.py +1 −1 (1 version enregistrée)\n- Vérifié : `python -m pytest -q` passe.",
+  "runs": [
+   "python -m pytest -q"
+  ]
+ },
+ {
+  "id": "slug",
+  "arm": "oneshot",
+  "pass": true,
+  "pytest": "3 passed in 0.08s",
+  "seconds": 18.2,
+  "segments": 1,
+  "generations": 2,
+  "completion_tokens": 113,
+  "energy_wh": null,
+  "steps": [],
+  "stop": "answer",
+  "error": "",
+  "answer": "Nouvelle version du code : slug.py +9 −1.",
+  "runs": []
+ },
+ {
+  "id": "slug",
+  "arm": "loop",
+  "pass": true,
+  "pytest": "3 passed in 0.09s",
+  "seconds": 17.7,
+  "segments": 1,
+  "generations": 3,
+  "completion_tokens": 235,
+  "energy_wh": null,
+  "steps": [
+   "project_edit",
+   "project_run"
+  ],
+  "stop": "answer",
+  "error": "",
+  "answer": "- Fichiers modifiés : slug.py +5 −1 (1 version enregistrée)\n- Vérifié : `python -m pytest -q` passe.",
+  "runs": [
+   "python -m pytest -q"
+  ]
+ },
+ {
+  "id": "cart",
+  "arm": "oneshot",
+  "pass": true,
+  "pytest": "3 passed in 0.09s",
+  "seconds": 1.8,
+  "segments": 1,
+  "generations": 2,
+  "completion_tokens": 97,
+  "energy_wh": null,
+  "steps": [],
+  "stop": "answer",
+  "error": "",
+  "answer": "Nouvelle version du code : cart.py +5 −1.",
+  "runs": []
+ },
+ {
+  "id": "cart",
+  "arm": "loop",
+  "pass": true,
+  "pytest": "3 passed in 0.09s",
+  "seconds": 7.2,
+  "segments": 1,
+  "generations": 3,
+  "completion_tokens": 212,
+  "energy_wh": null,
+  "steps": [
+   "project_edit",
+   "project_run"
+  ],
+  "stop": "answer",
+  "error": "",
+  "answer": "- Fichiers modifiés : cart.py +5 −1 (1 version enregistrée)\n- Vérifié : `python -m pytest -q` passe.",
+  "runs": [
+   "python -m pytest -q"
+  ]
+ },
+ {
+  "id": "dates",
+  "arm": "oneshot",
+  "pass": true,
+  "pytest": "2 passed in 0.07s",
+  "seconds": 1.3,
+  "segments": 1,
+  "generations": 2,
+  "completion_tokens": 70,
+  "energy_wh": null,
+  "steps": [],
+  "stop": "answer",
+  "error": "",
+  "answer": "Nouvelle version du code : dates.py +1 −1.",
+  "runs": []
+ },
+ {
+  "id": "dates",
+  "arm": "loop",
+  "pass": true,
+  "pytest": "2 passed in 0.10s",
+  "seconds": 15.0,
+  "segments": 1,
+  "generations": 3,
+  "completion_tokens": 200,
+  "energy_wh": null,
+  "steps": [
+   "project_edit",
+   "project_run"
+  ],
+  "stop": "answer",
+  "error": "",
+  "answer": "- Fichiers modifiés : dates.py +1 −1 (1 version enregistrée)\n- Vérifié : `python -m pytest -q` passe.",
+  "runs": [
+   "python -m pytest -q"
+  ]
+ },
+ {
+  "id": "stats",
+  "arm": "oneshot",
+  "pass": true,
+  "pytest": "3 passed in 0.08s",
+  "seconds": 21.3,
+  "segments": 1,
+  "generations": 1,
+  "completion_tokens": 98,
+  "energy_wh": null,
+  "steps": [],
+  "stop": "answer",
+  "error": "",
+  "answer": "Nouvelle version du code : stats.py +6 −1.",
+  "runs": []
+ },
+ {
+  "id": "stats",
+  "arm": "loop",
+  "pass": true,
+  "pytest": "3 passed in 0.07s",
+  "seconds": 26.4,
+  "segments": 1,
+  "generations": 4,
+  "completion_tokens": 384,
+  "energy_wh": null,
+  "steps": [
+   "project_read",
+   "project_edit",
+   "project_run"
+  ],
+  "stop": "answer",
+  "error": "",
+  "answer": "- Fichiers modifiés : stats.py +6 −1 (1 version enregistrée)\n- Vérifié : `python -m pytest test_stats.py -q` passe.",
+  "runs": [
+   "python -m pytest test_stats.py -q"
+  ]
+ }
+]

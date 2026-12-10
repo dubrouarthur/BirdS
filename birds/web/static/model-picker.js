@@ -290,7 +290,7 @@ function choose(row) {
   if (autoPicked(state.health, activeMode())) {
     // Bird chooses: a row only says why it is the one in use, or on standby
     if (picker.live && row.disabled) {
-      picker.live.textContent = t(row.reasonCode === "standby" ? "md.standby" : "md.unavailable", { name: row.label, why: row.reason });
+      picker.live.textContent = t(row.reasonCode === "standby" || row.reasonCode === "disabled" ? "md.standby" : "md.unavailable", { name: row.label, why: row.reason });
     }
     return;
   }
@@ -362,7 +362,8 @@ export function updateModelPicker() {
   const mode = activeMode();
   const shown = pickerShown(state.health, mode);
   const id = currentModel();
-  const name = labelOf(id, state.health, "Bird S 4B");
+  // every model switched off in the console (« Bird est en bêta »): no model named as if it answered
+  const name = state.health?.models_off === true ? "Bird" : labelOf(id, state.health, "Bird S 4B");
   // core.modelLabel(): the header's name follows the choice, or the priority system's model (no selector)
   state.hostedLabel = shown ? name : "";
   picker.button.hidden = !state.health; // until /api/health answers, nothing is claimed (N9)
@@ -380,8 +381,13 @@ export function updateModelPicker() {
     picker.sig = sig;
     picker.button.replaceChildren(
       h("span", { class: "md-pill-name", text: pill }),
-      // a very narrow phone: one word (« Démo », « 4B »), reflexion.css swaps them
-      h("span", { class: "md-pill-short", "aria-hidden": "true", text: pill.length <= 8 ? pill : pill.split(/\s+/).pop() }),
+      // a phone: the short name, without « Bird » for a hosted model (« 4B », « 35B », « 35B Fast »); a way of running
+      // in one word (« Démo »); the full name is in the label
+      h("span", {
+        class: "md-pill-short",
+        "aria-hidden": "true",
+        text: pill === name ? name.replace(/^Bird(?: S)?\s+/, "") || name : pill.length <= 8 ? pill : pill.split(/\s+/).pop(),
+      }),
       h("span", { class: "rf-pill-caret", "aria-hidden": "true" }, icon("chevron")),
     );
   }

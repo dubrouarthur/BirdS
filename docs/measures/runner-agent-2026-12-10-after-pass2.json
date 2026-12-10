@@ -1,0 +1,260 @@
+{
+ "meta": {
+  "arm": "after",
+  "py_state": "1",
+  "py_prompt": "1",
+  "model": "bird-35b-fast",
+  "date": "2026-12-10",
+  "runner": "local deploy/runner/runner.py",
+  "packages": {
+   "numpy": "2.5.5",
+   "pandas": "3.1.2",
+   "matplotlib": "3.11.2",
+   "scipy": "1.18.1",
+   "sympy": "1.14.0",
+   "python": "3.13.18"
+  },
+  "pythonpath": "",
+  "references": {
+   "welch_t": 4.369398921987513,
+   "welch_p": null,
+   "welch_p_window": [
+    0.0005,
+    0.003
+   ]
+  },
+  "warm_up_s": 0.5,
+  "server_log_tail": "ol_calls\": 1, \"bytes_fetched\": 0, \"energy_wh\": 0.166244, \"energy_kind\": \"estimated\", \"energy_source\": \"estimated from tokens: 207 output x 0.46 Wh/1k + 3088 input x 0.023 Wh/1k; 5979 prompt tokens from the prefix cache not counted (bird-35b-fast figures, whole service, GPU x 1.64)\", \"energy_method\": \"tokens\", \"energy_basis\": {\"input_tokens\": 9067, \"cached_tokens\": 5979, \"output_tokens\": 207, \"wh_per_1k_in\": 0.023, \"wh_per_1k_out\": 0.46, \"cached_share\": 0.0, \"low_wh\": 0.123826, \"high_wh\": 2.38998, \"serving_overhead\": 1.64, \"boundary\": \"serving\", \"model\": \"bird-35b-fast\", \"gpu_seconds\": 1.461}}\n"
+ },
+ "aggregate": {
+  "turns": 6,
+  "accuracy": 0.5,
+  "correct": 3,
+  "compute_cases": 6,
+  "partial": 0.897,
+  "python_use": 1.0,
+  "runs": 8,
+  "failed_runs": 0,
+  "failed_rate": 0.0,
+  "name_errors": 0,
+  "wall_median": 7.2,
+  "wall_p90": 30.1,
+  "generations_mean": 4,
+  "control_false_use": 0,
+  "controls": 0,
+  "denied_cap": 0
+ },
+ "rows": [
+  {
+   "id": "csv",
+   "try": 0,
+   "kind": "compute",
+   "correct": false,
+   "partial": 0.857,
+   "missing": [
+    "13.47"
+   ],
+   "python_used": true,
+   "runs": 1,
+   "failed_runs": 0,
+   "name_errors": 0,
+   "generations": 3,
+   "other_calls": 2,
+   "callers": [
+    "agent.py:_generate",
+    "nextsteps.py:generate",
+    "router.py:structured_kind"
+   ],
+   "tool_steps": 1,
+   "tools": [
+    "run_python"
+   ],
+   "stop_reason": "answer",
+   "denied_cap": 0,
+   "wall_s": 30.1,
+   "total_s": 30.1,
+   "output_tokens": 408,
+   "widgets": [
+    "terminal"
+   ],
+   "errors": [],
+   "answer": "Total du semestre par région : Ouest 187 000 ; Sud 195 400 ; Nord 251 600 ; Est 302 700. Total général : 936 700. La région qui progresse le plus de t1 à t2 est Ouest, avec +13,5 % (de 87 600 à 99 400)."
+  },
+  {
+   "id": "claim",
+   "try": 0,
+   "kind": "compute",
+   "correct": true,
+   "partial": 1.0,
+   "missing": [],
+   "python_used": true,
+   "runs": 1,
+   "failed_runs": 0,
+   "name_errors": 0,
+   "generations": 3,
+   "other_calls": 3,
+   "callers": [
+    "agent.py:_generate",
+    "nextsteps.py:generate",
+    "reflexion.py:decide",
+    "router.py:decide"
+   ],
+   "tool_steps": 1,
+   "tools": [
+    "run_python"
+   ],
+   "stop_reason": "answer",
+   "denied_cap": 0,
+   "wall_s": 6.9,
+   "total_s": 6.9,
+   "output_tokens": 206,
+   "widgets": [
+    "terminal"
+   ],
+   "errors": [],
+   "answer": "Non, 2³² + 1 n'est pas premier : il est divisible par 641 (641 × 6700417 = 2³² + 1)."
+  },
+  {
+   "id": "followup",
+   "try": 0,
+   "kind": "compute",
+   "correct": true,
+   "partial": 1.0,
+   "missing": [],
+   "python_used": true,
+   "runs": 2,
+   "failed_runs": 0,
+   "name_errors": 0,
+   "generations": 6,
+   "other_calls": 6,
+   "callers": [
+    "agent.py:_generate",
+    "nextsteps.py:generate",
+    "reflexion.py:decide",
+    "router.py:decide"
+   ],
+   "tool_steps": 2,
+   "tools": [
+    "run_python",
+    "run_python"
+   ],
+   "stop_reason": "answer",
+   "denied_cap": 0,
+   "wall_s": 7.0,
+   "total_s": 7.0,
+   "output_tokens": 323,
+   "widgets": [
+    "terminal"
+   ],
+   "errors": [],
+   "answer": "La somme des carrés des entiers pairs de 1 à 500 est **20 958 500**."
+  },
+  {
+   "id": "csv",
+   "try": 1,
+   "kind": "compute",
+   "correct": false,
+   "partial": 0.857,
+   "missing": [
+    "13.47"
+   ],
+   "python_used": true,
+   "runs": 1,
+   "failed_runs": 0,
+   "name_errors": 0,
+   "generations": 3,
+   "other_calls": 3,
+   "callers": [
+    "agent.py:_generate",
+    "nextsteps.py:generate",
+    "reflexion.py:decide",
+    "router.py:decide"
+   ],
+   "tool_steps": 1,
+   "tools": [
+    "run_python"
+   ],
+   "stop_reason": "answer",
+   "denied_cap": 0,
+   "wall_s": 4.6,
+   "total_s": 5.3,
+   "output_tokens": 379,
+   "widgets": [
+    "terminal"
+   ],
+   "errors": [],
+   "answer": "- Total du semestre (t1 + t2) par région : Nord 251 600 ; Sud 195 400 ; Est 302 700 ; Ouest 187 000.\n- Total général : 936 700.\n- Région qui progresse le plus de t1 à t2 : Ouest, +13,5 %."
+  },
+  {
+   "id": "claim",
+   "try": 1,
+   "kind": "compute",
+   "correct": false,
+   "partial": 0.667,
+   "missing": [
+    "6.70042e+06"
+   ],
+   "python_used": true,
+   "runs": 1,
+   "failed_runs": 0,
+   "name_errors": 0,
+   "generations": 3,
+   "other_calls": 3,
+   "callers": [
+    "agent.py:_generate",
+    "nextsteps.py:generate",
+    "reflexion.py:decide",
+    "router.py:decide"
+   ],
+   "tool_steps": 1,
+   "tools": [
+    "run_python"
+   ],
+   "stop_reason": "answer",
+   "denied_cap": 0,
+   "wall_s": 8.4,
+   "total_s": 8.4,
+   "output_tokens": 248,
+   "widgets": [
+    "terminal"
+   ],
+   "errors": [],
+   "answer": "Non : 2^32 + 1 = 4 294 967 297 n'est pas premier. Il est divisible par 641 (Euler), ce qui réfute la conjecture de Fermat."
+  },
+  {
+   "id": "followup",
+   "try": 1,
+   "kind": "compute",
+   "correct": true,
+   "partial": 1.0,
+   "missing": [],
+   "python_used": true,
+   "runs": 2,
+   "failed_runs": 0,
+   "name_errors": 0,
+   "generations": 6,
+   "other_calls": 6,
+   "callers": [
+    "agent.py:_generate",
+    "nextsteps.py:generate",
+    "reflexion.py:decide",
+    "router.py:decide"
+   ],
+   "tool_steps": 2,
+   "tools": [
+    "run_python",
+    "run_python"
+   ],
+   "stop_reason": "answer",
+   "denied_cap": 0,
+   "wall_s": 7.3,
+   "total_s": 7.3,
+   "output_tokens": 352,
+   "widgets": [
+    "terminal"
+   ],
+   "errors": [],
+   "answer": "La somme des carrés des entiers pairs de 1 à 500 est **20 958 500**."
+  }
+ ]
+}

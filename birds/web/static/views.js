@@ -29,6 +29,7 @@ import {
   modelState,
 } from "./core.js";
 import { mountFootprintPage, recordFootprint } from "./footprint.js";
+import { fmtDay } from "./footprint-data.js"; // « 10/12/2026 » / « 10 Dec 2026 »: a measurement's date
 import { footprintNote, localOffered, localPanel } from "./local.js";
 import { localPending as localWantedShown } from "./local-data.js";
 import { betaCard, betaClosed } from "./beta.js"; // Bird local in closed beta: « Demander l'accès »
@@ -45,6 +46,11 @@ import { sharesPanel } from "./share.js"; // « Liens partagés »
 export * as share from "./share.js"; // « Lien de partage »: app.js reaches it once the conversation's modules are here
 import { forgetPersonal, memoryPanel, perso, syncPanel } from "./workspace.js"; // « Mémoire », « Synchronisation » (signed in)
 import { dataPanel, habitsPanel, voicePanel } from "./personal-ui.js"; // « Votre ton », « Vos habitudes », « Vos données »
+
+import { STRINGS } from "./i18n.js";
+import { HISTORY_IMPORT_STRINGS } from "./history-import-i18n.js"; // « Importer depuis ChatGPT ou Claude » (Données)
+
+for (const [lang, strings] of Object.entries(HISTORY_IMPORT_STRINGS)) Object.assign(STRINGS[lang], strings);
 
 let hooks = {};
 // replaceChildren would print null/false as text: drop them first
@@ -715,12 +721,31 @@ function modelsPanel() {
           ? t("fp.models.figure", { out: fmtSig(e.wh_per_1k_out), in: fmtSig(e.wh_per_1k_in) })
           : t("fp.models.pending"),
       }),
+      known &&
+        Array.isArray(e.wh_per_1k_out_range) &&
+        h("span", {
+          class: "fp-model-range",
+          text: t("fp.models.range", {
+            lo: fmtSig(e.wh_per_1k_out_range[0]),
+            hi: fmtSig(e.wh_per_1k_out_range[1]),
+          }),
+        }),
+      known &&
+        e.measured &&
+        h("span", {
+          class: "fp-model-measured",
+          text: t("fp.models.measured", {
+            date: fmtDay(e.measured, state.prefs.lang),
+            gpu: String(e.gpu || ""),
+            k: fmtSig(e.serving_overhead || 1),
+          }),
+        }),
       known && Array.isArray(e.sources) && e.sources.length
         ? h(
             "span",
             { class: "fp-model-sources" },
             `${t("why.energy.sources")} `,
-            e.sources.slice(0, 4).map((x, i) => [
+            e.sources.slice(0, 5).map((x, i) => [
               i ? ", " : "",
               h("a", { href: String(x.url || ""), target: "_blank", rel: "noopener noreferrer", text: String(x.label || "") }),
             ]),
@@ -1116,7 +1141,7 @@ export function renderSettings() {
   // the hosted model says how it is, live (/api/health): no « Tester » button for a server nobody configures here
   const liveState = () => {
     const ms = modelState();
-    const key = ms === "waking" ? "waking" : ms === "down" ? "asleep" : "ready";
+    const key = ms === "waking" ? "waking" : ms === "down" ? "asleep" : ms === "off" ? "off" : "ready";
     return h("span", { class: `mode-state is-${key}` }, h("span", { class: "chip-dot", "aria-hidden": "true" }), t(`set.mode.server.${key}`));
   };
 
@@ -1432,6 +1457,9 @@ export function renderSettings() {
       }),
       importButton(),
     ),
+    // « Importer depuis ChatGPT ou Claude »: their official export, read on this device (history-import.js)
+    h("div", { class: "data-row" }, historyImportButton()),
+    h("p", { class: "hint", text: t("hi.lead") }),
   );
   // N5: the two actions that cannot be undone, as quiet rows at the end, each behind the app's confirmation
   const dangerRow = (title, text, label, act, run) =>
@@ -1486,6 +1514,7 @@ export function renderSettings() {
       ],
       model: [
         modelSection,
+        connectorsSlot(), // « Connecteurs »: the MCP services Bird may use in the chat (connectors.js, on first need)
         toolsPanel(),
         // « Mon ordinateur · bêta »: the folders Bird local may read (never on the hosted chat alone)
         foldersPanel({ onChange: () => hooks.onFolders?.() }),
@@ -1672,6 +1701,13 @@ function watchRail() {
   window.matchMedia("(max-width: 640px)").addEventListener?.("change", () => !$("view-settings")?.hidden && renderSettings());
 }
 
+/** « Connecteurs » (docs/MCP.md): connectors.js and its stylesheet load when Réglages first shows. */
+function connectorsSlot() {
+  const slot = h("div", { class: "cn-slot" });
+  import("./connectors.js").then((m) => slot.isConnected !== false && slot.replaceWith(m.connectorsPanel()), () => slot.remove());
+  return slot;
+}
+
 /** « Importer » : a .json made by « Exporter mes conversations », added to what this browser keeps. */
 function importButton() {
   const file = h("input", { type: "file", accept: "application/json,.json", class: "sr-only", tabindex: "-1", "aria-hidden": "true" });
@@ -1688,6 +1724,20 @@ function importButton() {
     }
   });
   const btn = button("btn-outline", "upload", t("set.data.import"), () => file.click());
+  return h("span", { class: "data-import" }, btn, file);
+}
+
+/** « Importer depuis ChatGPT ou Claude »: the file is read here, a preview says what it holds before anything is kept. */
+function historyImportButton() {
+  const file = h("input", { type: "file", accept: ".zip,.json,application/zip,application/json", class: "sr-only", tabindex: "-1", "aria-hidden": "true", "data-act": "hi-file" });
+  file.addEventListener("change", async () => {
+    const f = file.files?.[0];
+    file.value = "";
+    if (!f) return;
+    const m = await import("./history-import.js").catch(() => null);
+    if (m) await m.importHistory(f, () => hooks.onImported?.());
+  });
+  const btn = button("btn-outline", "upload", t("hi.button"), () => file.click(), { "data-act": "hi-open" });
   return h("span", { class: "data-import" }, btn, file);
 }
 

@@ -51,6 +51,15 @@ class FakeSupabase:
         self.outbound: dict[tuple[str, str, str], list] = {}  # (day, kind, name) -> [calls, errors, ms buckets]
         self.outbound_available = True
         self.down = False  # every call fails like an unreachable service
+        # the hosted models switched on (0016_models_enabled.sql): None until the console chose
+        self.models_enabled: list[str] | None = None
+        # « Nous écrire » (0017_contact_messages.sql): newest last, as inserted
+        self.contact: list[dict] = []
+        self.model_reads = 0
+        # « Réglages sécurisés » (0018_vault.sql): name -> {"key_id", "blob" (base64), "rev", "updated_at"}, and the
+        # highest revision ever written per name (kept after a delete, like bird.vault_rev)
+        self.vault: dict[str, dict] = {}
+        self.vault_rev: dict[str, int] = {}
         # sign-in with Google / Microsoft (birds/web/sso.py): the codes Supabase hands back to redirect_to
         self.flows: dict[str, dict] = {}  # auth code -> {"uid", "challenge", "provider"}
         # user id -> {provider: verified}: the identities Supabase returns in user.identities (identity_data)
@@ -240,6 +249,18 @@ class FakeSupabase:
             rows = [{"kind": k, "name": nm, "calls": c, "errors": e, "ms": ms} for (k, nm), (c, e, ms) in agg.items()]
             return httpx.Response(200, json={"available": True, "rows": rows,
                                              "daily": [{"day": d, "calls": c} for d, c in sorted(daily.items())]})
+        if name == "bird_models_enabled":  # 0016_models_enabled.sql
+            self.model_reads += a.get("op") == "get"
+            if a.get("op") == "set":
+                keys = a.get("keys")
+                if not isinstance(keys, list) or len(keys) > 20:
+                    return httpx.Response(400, json={"message": "bad keys"})
+                self.models_enabled = sorted(set(keys))
+            elif a.get("op") != "get":
+                return httpx.Response(400, json={"message": "bad op"})
+            return httpx.Response(200, json={"enabled": self.models_enabled, "updated_at": None})
+        if name == "bird_contact":
+            return self.contact_rpc(a.get("op"), a.get("args") or {})
         if name.startswith("bird_admin_") or name in ("bird_beta_grant", "bird_beta_revoke", "bird_api_beta_grant",
                                                       "bird_api_beta_revoke"):
             return self.admin_rpc(name, a)
@@ -255,6 +276,21 @@ class FakeSupabase:
             mail = self.users.get(row["owner"], {}).get("email")
             return httpx.Response(200, json={"known": True, "owner": row["owner"], "email": mail,
                                              "revoked": row["revoked"], "allowed": self.beta.get(mail or "", False)})  # fmt: skip
+        if name == "bird_vault_list":
+            return httpx.Response(200, json=[{"name": k, **v} for k, v in sorted(self.vault.items())])
+        if name == "bird_vault_put":
+            r, expect = int(a["r"]), a.get("expect")
+            if r <= self.vault_rev.get(a["n"], 0):
+                return httpx.Response(200, json={"ok": False, "reason": "stale"})
+            if expect is not None and (self.vault.get(a["n"]) or {}).get("rev") != expect:
+                return httpx.Response(200, json={"ok": False, "reason": "changed"})
+            n = len(self.vault) + 1
+            at = f"2026-12-10T09:{n:02d}:00+00:00"
+            self.vault[a["n"]] = {"key_id": a["kid"], "blob": a["b64"], "rev": r, "updated_at": at}
+            self.vault_rev[a["n"]] = max(self.vault_rev.get(a["n"], 0), r)
+            return httpx.Response(200, json={"ok": True, "updated_at": at})
+        if name == "bird_vault_delete":
+            return httpx.Response(200, json=self.vault.pop(a["n"], None) is not None)
         if name in ("bird_api_call_log", "bird_api_calls", "bird_api_usage"):
             return self.calls_rpc(name, a)
         if name == "bird_forget":
@@ -270,6 +306,41 @@ class FakeSupabase:
                 del self.usage[k]
             return httpx.Response(200, json={"ok": True})
         return httpx.Response(404, json={"message": "no function"})
+
+    def contact_rpc(self, op, a: dict) -> httpx.Response:
+        """public.bird_contact: the same checks and answers as the SQL function."""
+        ok = lambda body: httpx.Response(200, json=body)  # noqa: E731
+        bad = httpx.Response(400, json={"message": "bad request"})
+        now = time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(self.clock()))
+        find = lambda: next((m for m in self.contact if m["id"] == a.get("id")), None)  # noqa: E731
+        if op == "add":
+            msg = (a.get("message") or "").strip()
+            email = (a.get("email") or "").strip().lower() or None
+            if not 10 <= len(msg) <= 4000 or (email and ("@" not in email or len(email) > 254)):
+                return bad
+            row = {"id": str(uuid.uuid4()), "created_at": now, "lang": "en" if a.get("lang") == "en" else "fr",
+                   "name": (a.get("name") or "").strip()[:120] or None, "email": email, "message": msg,
+                   "read_at": None, "mailed_at": None}
+            self.contact.append(row)
+            return ok({"ok": True, "id": row["id"]})
+        if op in ("mailed", "read"):
+            m = find()
+            if m is not None and op == "mailed":
+                m["mailed_at"] = m["mailed_at"] or now
+            elif m is not None:
+                m["read_at"] = (m["read_at"] or now) if a.get("read", True) else None
+            return ok({"ok": m is not None})
+        unread = [m for m in self.contact if m["read_at"] is None]
+        if op == "list":
+            rows = unread if a.get("unread") else self.contact
+            rows = sorted(rows[::-1], key=lambda m: m["created_at"], reverse=True)  # newest first, ties too
+            lim, off = max(1, min(int(a.get("lim") or 50), 200)), max(0, int(a.get("off") or 0))
+            return ok({"total": len(rows), "unread": len(unread), "rows": [dict(m) for m in rows[off:off + lim]]})
+        if op == "count":
+            return ok({"unread": len(unread)})
+        if op == "purge":
+            return ok({"deleted": 0})
+        return bad
 
     def calls_rpc(self, name: str, a: dict) -> httpx.Response:
         from birds.web.api_calls import Call

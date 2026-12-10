@@ -60,7 +60,7 @@ def test_4b_budgets_and_endpoint_are_the_settings_defaults():
     assert m.template_kwargs(False) == {"enable_thinking": False}
     tok = _Tok()
     assert models.tokenizer_for(tok, m) is tok  # byte-identical prompts for the 4B
-    assert models.spec("bird-s-4b").energy["wh_per_1k_out"] == 0.10
+    assert models.spec("bird-s-4b").energy["wh_per_1k_out"] == 0.091
 
 
 def test_35b_profile():
@@ -78,7 +78,8 @@ def test_35b_profile():
     assert cfg["router"] == "model" and cfg["parser_nets"] is False and cfg["route_tools"] is False
     assert cfg["max_steps"] > 10 and cfg["max_result_chars"] > 6000 and cfg["runner_out_chars"] > 4000
     Config(workspace=".", **cfg)  # every switch is a real Config field
-    assert m.energy is None and models.energy_public(m)["status"] == "pending"
+    e = models.energy_public(m)  # its own measured figures (birds/web/settings.py ENERGY_35B), never the 4B's
+    assert e["status"] == "estimated" and e["wh_per_1k_out"] == 0.28 and e["measured"] == "2026-12-10"
 
 
 def test_unknown_key_is_the_default():
@@ -354,9 +355,48 @@ def test_build_extra_from_settings_uses_the_profile_and_no_4b_energy():
     b = extra["bird-35b"]
     assert b.model_key == "bird-35b" and b.history_tokens == models.BIRD_35B.history_tokens
     assert b.config["max_steps"] == models.LOOSE.max_steps and b.config["router"] == "model"
-    assert b.config["wh_per_1k_out"] is None and b.config["gpu_watts"] is None  # « estimation à venir »
+    assert b.config["wh_per_1k_out"] == 0.28 and b.config["gpu_watts"] is None  # its own figures, never the 4B's
+    assert b.config["energy_model"] == "bird-35b" and b.config["serving_overhead"] == 1.64
     assert getattr(b.llm, "model_spec", None) is models.BIRD_35B
     assert isinstance(b.tok, models.ModelTemplate)
+
+
+# ---------------------------------------------------------------- the context the engine serves (Bird 35B Fast)
+
+
+def test_fit_history_holds_in_the_served_context():
+    m = models.BIRD_35B_FAST
+    assert models.fit_history(m, None, 8000) == (m.history_tokens, m.history_msg_tokens)  # unsaid: the profile's
+    hist, cap = models.fit_history(m, 32768, 8000)
+    assert hist == 32768 - 8000 - m.max_tokens - models.FIT_MARGIN and cap == hist // 2
+    assert models.fit_history(m, 1_048_576, 8000) == (m.history_tokens, m.history_msg_tokens)  # never more
+    assert models.fit_history(m, 8192, 8000) == (models.FIT_FLOOR, models.FIT_FLOOR // 2)  # a tiny context
+
+
+def test_build_extra_fits_the_fast_history_to_the_served_context_and_knows_it_from_the_start():
+    env = {"BIRD_BASE_URL": "https://a.example.org", "BIRD_MODEL_35B_FAST_BASE_URL": "https://f.example.org"}
+    plain = models_web.build_extra(Settings.from_env(env), harness_config, lambda s: None)["bird-35b-fast"]
+    assert plain.history_tokens == models.BIRD_35B_FAST.history_tokens and plain.served_context is None
+    assert getattr(plain.llm, "context_limit", None) is None
+    s = Settings.from_env({**env, "BIRD_MODEL_35B_FAST_CONTEXT": "32768"})
+    b = models_web.build_extra(s, harness_config, lambda s: None)["bird-35b-fast"]
+    # the system message with its 35 tools, measured on the rendered prompt: about 8 000 tokens (7 666 counted by
+    # the model's tokenizer, docs/measures/unsloth2-lotB-2026-12-10.md)
+    assert 6000 < b.system_tokens < 11000
+    assert b.history_tokens == 32768 - b.system_tokens - models.BIRD_35B_FAST.max_tokens - models.FIT_MARGIN
+    assert b.history_tokens + b.system_tokens + models.BIRD_35B_FAST.max_tokens < 32768
+    assert b.msg_cap_tokens <= b.history_tokens // 2
+    assert b.llm.context_limit == 32768 and b.served_context == 32768  # no refused request to learn it
+
+
+def test_selector_says_the_served_context_or_none():
+    env = {"BIRD_BASE_URL": "https://a.example.org", "BIRD_MODEL_35B_FAST_BASE_URL": "https://f.example.org"}
+    for ctx, want in ((None, None), ("32768", 32768)):
+        s = Settings.from_env({**env, **({"BIRD_MODEL_35B_FAST_CONTEXT": ctx} if ctx else {})})
+        b = models_web.build_extra(s, harness_config, lambda s: None)["bird-35b-fast"]
+        caps = models.public(models.BIRD_35B_FAST, available=True, reason=None, default=True,
+                             context=b.served_context)["capabilities"]  # fmt: skip
+        assert caps["context_tokens"] == want  # never « Contexte 1 M » for an engine started with -c 32768
 
 
 # ---------------------------------------------------------------- what the model reads names no model size
@@ -544,3 +584,20 @@ def test_a_picture_the_chat_route_refuses_moves_the_turn_to_the_fallback():
 
     tc = models.TurnClient(Refuses(), Reads(), "bird-35b", "bird-s-4b")
     assert tc.chat([]) == {"text": "une affiche"} and tc.answered_by == "bird-s-4b"
+
+
+def test_while_the_35b_restarts_the_4b_is_neither_probed_nor_woken():
+    # owner 10/12/2026: « bird-s-4b continue à s'initialiser quand le 35B est actif »
+    h, asked = _three({"bird-35b-fast": "down", "bird-35b": "waking", "bird-s-4b": None})
+    assert h.why_not("bird-s-4b") is None or h.why_not("bird-s-4b") == "down"
+    h.public()
+    assert "bird-s-4b" not in asked
+
+
+def test_side_features_follow_the_priority_model():
+    h, asked = _three({"bird-35b-fast": "down", "bird-35b": "ready", "bird-s-4b": None})
+    side = models_web.Following(h.current)
+    assert side.llm is h.extra["bird-35b"].llm
+    assert "bird-s-4b" not in asked
+    h, _ = _three({"bird-35b-fast": "down", "bird-35b": "down", "bird-s-4b": "ready"})
+    assert models_web.Following(h.current).llm is h.default.llm

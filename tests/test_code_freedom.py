@@ -112,7 +112,7 @@ def test_the_small_models_template_path_is_unchanged():
 
 def test_free_context_names_the_offline_libraries_and_no_kit():
     text = codekit.context({"template": "none", "free": True}, "fr")
-    assert "Création libre" in text and "three.js" in text and "aucun kit.css" in text
+    assert "Création libre" in text and "three.js" in text and "aucune feuille de style imposée" in text and "kit.css" not in text
     assert "[Kit de Bird]" not in text
     en = codekit.context({"template": "none", "free": True}, "en")
     assert "Free creation" in en and "three.js" in en

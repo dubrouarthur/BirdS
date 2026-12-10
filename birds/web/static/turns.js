@@ -2,6 +2,7 @@
 import {
   $,
   activeMode,
+  announce,
   b64ToBytes,
   button,
   copyText,
@@ -34,6 +35,7 @@ import { CONFIG_ERRORS, continuable, errorText, isCut } from "./errors.js";
 import * as lazy from "./lazy.js"; // canvas, widgets, charts, editor: loaded on first need (SYS-03)
 import { renderAgents, renderChecks } from "./agents.js";
 import { footprintAnswer } from "./footprint.js";
+import { fmtDay } from "./footprint-data.js";
 import { renderPlan } from "./plan.js"; // task plan checklist (w1-harness)
 import { enhanceAnswer } from "./modules.js";
 import { markFigures, renderFigures, wireFigures } from "./figures.js"; // « Zéro chiffre inventé »
@@ -52,7 +54,7 @@ import { isMcpStep, mcpCard } from "./mcp-step.js"; // the card of a Studio agen
 import { pendingRuns } from "./terminal-data.js"; // the console of Bird's remote computer while a run is in progress
 export { applyThinkEvent } from "./activity-data.js"; // the live reasoning's event, for app.js (which loads this module lazily)
 import { thinkingTail } from "./activity-data.js";
-import { thoughtHead, thoughtsOf, traceSegments, traced } from "./trace-data.js"; // the reasonings among the steps
+import { thinkingSeconds, thinkingTokens, thoughtHead, thoughtTokens, thoughtsOf, traceSegments, traced } from "./trace-data.js"; // the reasonings among the steps
 export { addThought } from "./trace-data.js"; // the « thought » event, for app.js
 import { REWRITE_GLYPHS, copyAnswer, feedbackPanel, feedbackThanks, glyph, serialize, setSourcesOpen, treeOf, typeset } from "./answers.js"; // math, citations, rich copy, feedback (chat audit C2)
 
@@ -97,6 +99,42 @@ function details(cls, open, remember, summaryChildren, ...body) {
   // activity line while Bird worked finds the focus on the finished turn's line, never on <body> (focusKey)
   if (/^(steps|reasoning)\b/.test(cls)) el.firstChild.dataset.act = "work";
   return el;
+}
+
+// ------------------------------------------------------------------ a tool call being written
+
+// « step_pending » (birds/harness/agent.py AnswerStream._writing, about every 250 ms): the model is writing a call of
+// a declared tool. Only its name and its size come, never its arguments: the activity line says « Bird prépare le
+// document… · 1 240 caractères écrits » (the tool's own live label) instead of a silent « réfléchit », until the real
+// step starts at the same index. Older than PENDING_STALE_MS without news, it is no longer shown.
+export const PENDING_STALE_MS = 4000;
+
+/** Keeps the call being written on the turn; false when the event is not a valid one. For app.js (handleEvent). */
+export function applyStepPending(turn, event, now = Date.now()) {
+  if (!turn || !event || event.type !== "step_pending") return false;
+  const tool = typeof event.tool === "string" && /^[A-Za-z_][\w.-]{0,63}$/.test(event.tool) ? event.tool : "";
+  if (!tool || !Number.isInteger(event.index) || event.index < 0) return false;
+  const chars = Math.min(10_000_000, Math.max(0, Math.floor(Number(event.chars) || 0)));
+  turn.pending = { tool, index: event.index + (turn.stepBase || 0), chars, at: now };
+  return true;
+}
+
+/** The call being written, while nothing newer says more: no answer text, no step started at its index or after. */
+export function pendingNow(turn, now = Date.now()) {
+  const p = turn?.pending;
+  if (!p || turn.status !== "running" || turn.text || now - p.at > PENDING_STALE_MS) return null;
+  if ((turn.steps || []).some((s) => s.index >= p.index || s.status === "running")) return null;
+  return p;
+}
+
+/** The turn as the activity line reads it while a call is written: that call as its running step (no arguments). */
+function pendingView(turn, p) {
+  return { ...turn, steps: [...(turn.steps || []), { index: p.index, tool: p.tool, status: "running", arguments: {} }] };
+}
+
+/** The quiet line under it: the size written so far. */
+export function pendingText(p) {
+  return p.chars > 0 ? t("live.pending.chars", { n: fmtInt(p.chars) }) : "";
 }
 
 // ------------------------------------------------------------------ live status
@@ -478,9 +516,21 @@ function quietRow(row) {
   );
 }
 
+/** « 4 s · 310 jetons »: a reasoning's time and tokens, each only when the server said it (trace-data.js). The
+ *  idea of Kimi CLI's « Thought for Xs · N tokens » (MoonshotAI, Apache-2.0); no code taken. */
+export function thinkMeta(s, n) {
+  return [s > 0 && fmtSeconds(s), n > 0 && t(n === 1 ? "trace.tokens.one" : "trace.tokens", { n: fmtInt(n) })]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+/** The meta of a turn's whole reasoning (a pure reasoning's fold, its heading in the work line), "" when unsaid. */
+const turnThinkMeta = (turn) => thinkMeta(thinkingSeconds(turn), thinkingTokens(turn));
+
 /**
- * One reasoning of the trace, in its place among the steps: « Réflexion · 4 s » and its first sentence; open, the
- * whole text (plain text, never Markdown). ``live``: the reasoning being written now (its last lines, a spinner).
+ * One reasoning of the trace, in its place among the steps: « Réflexion · 4 s · 310 jetons » and its first sentence;
+ * folded by default, open: the whole text (plain text, never Markdown). ``live``: the reasoning being written now
+ * (its last two lines, a spinner).
  */
 function thoughtRow(turn, thought, key, live = false) {
   if (live) {
@@ -514,13 +564,18 @@ function thoughtRow(turn, thought, key, live = false) {
         h(
           "span",
           { class: "step-title" },
-          h("span", { class: "step-label", text: t("reasoning.title") }),
+          h("span", { class: "step-label", text: t("trace.thought") }),
           h("span", { class: "step-target thought-head", text: thoughtHead(thought.text) }),
         ),
         h(
           "span",
           { class: "step-status" },
-          thought.s > 0 && h("span", { class: "num", title: t("trace.took", { time: fmtSeconds(thought.s) }), text: fmtSeconds(thought.s) }),
+          (thought.s > 0 || thoughtTokens(thought) > 0) &&
+            h("span", {
+              class: "num thought-meta",
+              title: t("trace.took", { time: thinkMeta(thought.s, thoughtTokens(thought)) }),
+              text: thinkMeta(thought.s, thoughtTokens(thought)),
+            }),
         ),
         icon("chevron", "chev"),
       ],
@@ -560,7 +615,8 @@ function renderSteps(turn) {
   return details(
     "steps",
     turn.ui.steps ??
-      (turn.status === "running" || turn.status === "confirm" || flagged),
+      // open by itself while Bird works, folded again as soon as the answer streams (nothing to scroll past)
+      ((turn.status === "running" && !turn.text && !turn.answer) || turn.status === "confirm" || flagged),
     (value) => (turn.ui.steps = value),
     [
       h(
@@ -740,6 +796,7 @@ function renderSources(turn) {
       "ol",
       { class: "source-list src-panel", id: panelId, hidden: !open },
       sources.map((source) => {
+        if (source.kind === "kb" && source.kb) return kbSourceCard(turn, source); // the person's own documents
         const url = safeUrl(source.url);
         const title = String(source.title || source.url || "");
         const n = Number(source.n) || 0;
@@ -786,6 +843,35 @@ function renderSources(turn) {
           ),
         );
       }),
+    ),
+  );
+}
+
+/** A passage of the person's documents (« Bases de connaissances »): its title opens the viewer at that passage on this
+ * device (knowledge.js, the « bird:kb-open » event); no link leaves the page. */
+function kbSourceCard(turn, source) {
+  const n = Number(source.n) || 0;
+  const kb = source.kb || {};
+  const detail = { base: String(kb.base || ""), doc: String(kb.doc || ""), passage: String(kb.id || "") };
+  const open = h("button", {
+    type: "button",
+    class: "source-kb-open",
+    "data-kb-base": detail.base,
+    "data-kb-doc": detail.doc,
+    "data-kb-passage": detail.passage,
+    text: String(source.title || ""),
+    onclick: () => document.dispatchEvent(new CustomEvent("bird:kb-open", { detail })),
+  });
+  return h(
+    "li",
+    { id: `src-${turn.id}-${n}`, tabindex: "-1", class: "source-card source-kb" },
+    h("span", { class: "source-n num", text: String(n || "") }),
+    h(
+      "span",
+      { class: "source-body" },
+      open,
+      h("span", { class: "source-host" }, h("span", { class: "source-mono source-mono-kb", "aria-hidden": "true", text: "#" }), h("span", { text: t("kb.src.mine") })),
+      source.snippet && h("span", { class: "source-snippet", text: String(source.snippet) }),
     ),
   );
 }
@@ -1203,6 +1289,13 @@ export function meterRows(usage) {
       tokenKind,
       tokenWhy("why.completion"),
     ],
+    // of the tokens written, the reasoning's: the sum of the trace's « Réflexion · N jetons » (agent.think_tokens)
+    reasoningTokens(usage) > 0 && [
+      "row.reasoning",
+      fmtInt(reasoningTokens(usage)),
+      demo ? "scripted" : "estimated",
+      demo ? "why.tokens.demo" : "why.reasoning",
+    ],
     ["row.seconds", fmtSeconds(usage.seconds), "measured", "why.seconds"],
     typeof usage.first_token_seconds === "number" && [
       "row.first",
@@ -1254,6 +1347,16 @@ export function meterRows(usage) {
   ];
 }
 
+/** The sources of the figures a turn was priced with: those of the model named in its basis (a Bird 35B turn shows
+ * Bird 35B's, never Bird S 4B's); the deployment's own figures only for a turn that names no model. */
+export function energySources(model) {
+  if (model) {
+    const m = (state.health?.models || []).find((x) => x && x.id === model);
+    return Array.isArray(m?.energy?.sources) ? m.energy.sources : [];
+  }
+  return state.health?.energy?.tokens?.sources || [];
+}
+
 /** The explanation of the energy row: [i18n key, vars, links]. */
 function energyWhy(usage) {
   const b = usage.energy_basis || {};
@@ -1270,9 +1373,14 @@ function energyWhy(usage) {
     const scope = b.serving_overhead
       ? t("why.energy.tokens.scope", { k: fmtSig(b.serving_overhead) })
       : "";
+    // a model whose GPU time per token was measured on its own server says so (its date, its name)
+    const own = b.model ? (state.health?.models || []).find((x) => x && x.id === b.model) : null;
+    const measured = own?.energy?.measured;
     return [
-      "why.energy.tokens",
+      measured ? "why.energy.tokens.measured" : "why.energy.tokens",
       {
+        model: String(own?.label || ""),
+        date: measured ? fmtDay(measured, state.prefs.lang) : "",
         out: fmtInt(b.output_tokens ?? usage.completion_tokens),
         in: fmtInt((b.input_tokens ?? usage.prompt_tokens) - (b.cached_tokens || 0)),
         whout: fmtSig(b.wh_per_1k_out ?? 0),
@@ -1281,7 +1389,7 @@ function energyWhy(usage) {
         scope,
         range,
       },
-      (state.health?.energy?.tokens?.sources || []).filter((s) => safeUrl(s.url)),
+      energySources(b.model).filter((s) => safeUrl(s.url)),
     ];
   }
   return [`why.energy.${usage.energy_kind}`, { source: usage.energy_source || "?" }];
@@ -1368,6 +1476,13 @@ export function speed(u) {
   return ` · ${t("meter.tps", { n: fmtInt(Math.round(out / s)) })}`;
 }
 
+/** Of the tokens written, those spent reasoning (usage.reasoning_tokens, birds/harness/meter.py), never more than
+ * all the tokens written; 0 when the server did not say (an older turn, a turn without reasoning). */
+export function reasoningTokens(u) {
+  const n = Number(u?.reasoning_tokens);
+  return Number.isInteger(n) && n > 0 ? Math.min(n, Number(u.completion_tokens) || 0) : 0;
+}
+
 function fullReceipt(turn) {
   const u = turn.usage;
   const energy = hasEnergy(u);
@@ -1399,9 +1514,10 @@ function fullReceipt(turn) {
         figure(
           `${u.tokens_kind === "estimated" ? "≈ " : ""}${fmtInt(u.prompt_tokens + u.completion_tokens)}`,
           t("meter.tokens"),
-          t("meter.tokens.split", {
+          t(reasoningTokens(u) > 0 ? "meter.tokens.split.think" : "meter.tokens.split", {
             in: fmtInt(u.prompt_tokens),
             out: fmtInt(u.completion_tokens),
+            think: fmtInt(reasoningTokens(u)), // the total of the trace's « Réflexion · N jetons » lines
           }),
           "",
           u.tokens_kind === "scripted" && h("span", { class: "tag tag-scripted", text: t("kind.scripted") }),
@@ -1846,7 +1962,9 @@ function renderError(turn, isLast) {
       ? h("p", { class: "notice-steps", text: t(done === 1 ? "error.steps.one" : "error.steps.many", { n: done }) })
       : null;
   const waiting = state.waitTurn === turn.id;
-  const resume = isLast && !busyNow() && !calm && !config && state.online !== false && continuable(turn);
+  // the connection dropped while the server went on with the answer (docs/RESUME.md): « Reprendre » reads it on
+  const live = isLast && !busyNow() && state.online !== false && !!handlers.canResume?.(turn);
+  const resume = isLast && !busyNow() && !calm && !config && state.online !== false && continuable(turn) && !live;
   const until = turn.error.retryAt && turn.error.retryAt > Date.now() ? turn.error.retryAt : 0;
   // never « Essayer en mode démo » where a real model is deployed (the owner's rule): pauses offer retry and « Me prévenir »
   const demoWay =
@@ -1890,7 +2008,8 @@ function renderError(turn, isLast) {
               ? t("error.waking.title")
               : t("turn.error"),
       }),
-      h("p", { text }),
+      h("p", { text: live ? t("rs.lost") : text }),
+      live && h("p", { class: "notice-steps", text: t("rs.resume.hint") }),
       before,
       waiting && h("p", { class: "notice-wait", text: t("error.notify.on") }),
       until > 0 &&
@@ -1924,6 +2043,10 @@ function renderError(turn, isLast) {
         button("btn-outline btn-small", "gear", t("error.settings"), () =>
           handlers.onOpenSettings(),
         ),
+      live &&
+        button("btn-outline btn-small", "play", t("rs.resume"), () => handlers.onResumeTurn(turn), {
+          "data-act": "resume-turn",
+        }),
       // the words already written are kept: « Continuer » picks them up (first, outlined: .notice-error .btn keeps
       // the ink colour), « Réessayer » starts over (quiet)
       resume &&
@@ -1935,7 +2058,7 @@ function renderError(turn, isLast) {
       !busyNow() &&
         !config &&
         button(
-          calm || resume ? "btn-ghost btn-small" : "btn-outline btn-small",
+          calm || resume || live ? "btn-ghost btn-small" : "btn-outline btn-small",
           "retry",
           t("turn.retry"),
           () => handlers.onRetry(turn),
@@ -2246,7 +2369,13 @@ function workLine(turn, plan, steps, flight) {
  *  never a second « Réflexion » fold beside or inside it (audit 03/12/2026 #21). */
 export function reasoningSection(turn) {
   return [
-    h("p", { class: "work-h work-h-reasoning" }, icon("spark"), h("span", { text: t("reasoning.title") })),
+    h(
+      "p",
+      { class: "work-h work-h-reasoning" },
+      icon("spark"),
+      h("span", { text: t(turnThinkMeta(turn) ? "trace.thought" : "reasoning.title") }),
+      turnThinkMeta(turn) && h("span", { class: "num thought-meta", text: ` · ${turnThinkMeta(turn)}` }),
+    ),
     h("div", { class: "reasoning-body", text: turn.reasoning }),
   ];
 }
@@ -2282,10 +2411,27 @@ function fillAssistant(el, turn, isLast) {
   // while Bird works, ONE activity line right under its name says what it is doing now; it folds into one summary
   // line when the answer writes (activity.js). A team's turn and a wake-up keep their own lines.
   const calm = turn.status === "running" && !turn.crew && turn.live?.state !== "waking";
+  const pend = calm ? pendingNow(turn) : null; // a tool call being written: said as its step, with its size
+  if (!pend && turn.pending && turn.status !== "running") delete turn.pending; // never kept with a finished turn
   const actEl = calm
-    ? activityEl(turn, entry, () =>
+    ? activityEl(pend ? pendingView(turn, pend) : turn, entry, () =>
         [turn.steps.length > 0 && timeline(turn), !traced(turn) && turn.reasoning?.trim() && reasoningSection(turn)].flat().filter(Boolean))
     : ((entry.act = null), null);
+  if (pend && entry.act) {
+    const size = pendingText(pend);
+    if (entry.act.ctx.textContent !== size) entry.act.ctx.textContent = size;
+    if (!turn.steps.length && !turn.reasoning?.trim()) {
+      entry.act.box.classList.add("act-flat"); // nothing ran yet: nothing to open
+      entry.act.summary.tabIndex = -1;
+    }
+    // said once per call, politely (the size is not read out: it changes four times a second)
+    const said = `${pend.index}:${pend.tool}`;
+    if (turn.ui && turn.ui.saidPending !== said) {
+      turn.ui.saidPending = said;
+      turn.ui.saidTool = stepTool({ tool: pend.tool }); // the step that follows is not read out a second time
+      announce(entry.act.now.textContent);
+    }
+  }
   const stepsEl = calm ? null : renderSteps(turn.crew ? { ...turn, steps: turn.steps.filter((s) => !s.agent) } : turn); // crew steps sit in their lane
   // Mode Réflexion: « Bird a pris son vol en Faucon », the reasoning summary, the checks, the full reasoning
   // the reasonings already sit in the steps' trace (traced): never a second « Réflexion » with the same text
@@ -2304,6 +2450,7 @@ function fillAssistant(el, turn, isLast) {
           [icon("chevron", "chev"), t("rf.full")],
           h("div", { class: "reasoning-body", text: turn.reasoning }),
         ),
+      turnThinkMeta(turn),
     ) ||
       (!inTrace &&
         turn.reasoning?.trim() &&
@@ -2311,7 +2458,13 @@ function fillAssistant(el, turn, isLast) {
           "reasoning",
           turn.ui.reasoning ?? false,
           (value) => (turn.ui.reasoning = value),
-          [icon("chevron", "chev"), icon("spark"), t("reasoning.title")],
+          [
+            icon("chevron", "chev"),
+            icon("spark"),
+            t(turnThinkMeta(turn) ? "trace.thought" : "reasoning.title"),
+            // « · 4 s · 310 jetons »: the same figures as the Consumption panel's « dont réflexion »
+            turnThinkMeta(turn) && h("span", { class: "num thought-meta", text: ` · ${turnThinkMeta(turn)}` }),
+          ],
           h("div", { class: "reasoning-body", text: turn.reasoning }),
         )) ||
     null; // never "" (an empty reasoning): workLine reads the flight's dataset

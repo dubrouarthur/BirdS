@@ -1,0 +1,144 @@
+{
+ "meta": {
+  "arm": "before",
+  "py_state": "0",
+  "py_prompt": "0",
+  "model": "bird-35b-fast",
+  "date": "2026-12-10",
+  "runner": "local deploy/runner/runner.py",
+  "packages": {
+   "numpy": "2.5.5",
+   "pandas": "3.1.2",
+   "matplotlib": "3.11.2",
+   "scipy": "1.18.1",
+   "sympy": "1.14.0",
+   "python": "3.13.18"
+  },
+  "pythonpath": "/tmp/claude-0/s/868732312159/scratchpad/rae/base",
+  "references": {
+   "welch_t": 4.369398921987513,
+   "welch_p": null,
+   "welch_p_window": [
+    0.0005,
+    0.003
+   ]
+  },
+  "warm_up_s": 1.1,
+  "server_log_tail": "2, \"first_token_seconds\": 1.794, \"wall_seconds\": 6.123, \"tool_calls\": 0, \"bytes_fetched\": 0, \"energy_wh\": 0.152214, \"energy_kind\": \"estimated\", \"energy_source\": \"estimated from tokens: 44 output x 0.46 Wh/1k + 5738 input x 0.023 Wh/1k (bird-35b-fast figures, whole service, GPU x 1.64)\", \"energy_method\": \"tokens\", \"energy_basis\": {\"input_tokens\": 5738, \"cached_tokens\": 0, \"output_tokens\": 44, \"wh_per_1k_in\": 0.023, \"wh_per_1k_out\": 0.46, \"cached_share\": 0.0, \"low_wh\": 0.138116, \"high_wh\": 3.86188, \"serving_overhead\": 1.64, \"boundary\": \"serving\", \"model\": \"bird-35b-fast\", \"gpu_seconds\": 0.885}}\n"
+ },
+ "aggregate": {
+  "turns": 3,
+  "accuracy": 1.0,
+  "correct": 2,
+  "compute_cases": 2,
+  "partial": 1.0,
+  "python_use": 0.5,
+  "runs": 1,
+  "failed_runs": 0,
+  "failed_rate": 0.0,
+  "name_errors": 0,
+  "wall_median": 17.4,
+  "wall_p90": 29.8,
+  "generations_mean": 2.33,
+  "control_false_use": 0,
+  "controls": 1,
+  "denied_cap": 0
+ },
+ "rows": [
+  {
+   "id": "arith",
+   "try": 0,
+   "kind": "compute",
+   "correct": true,
+   "partial": 1.0,
+   "missing": [],
+   "python_used": false,
+   "runs": 0,
+   "failed_runs": 0,
+   "name_errors": 0,
+   "generations": 2,
+   "other_calls": 6,
+   "callers": [
+    "agent.py:_generate",
+    "nextsteps.py:generate",
+    "reflexion.py:decide",
+    "router.py:decide",
+    "router.py:structured_kind"
+   ],
+   "tool_steps": 0,
+   "tools": [],
+   "stop_reason": "answer",
+   "denied_cap": 0,
+   "wall_s": 17.4,
+   "total_s": 18.7,
+   "output_tokens": 174,
+   "widgets": [],
+   "errors": [],
+   "answer": "37 × 4 821 = 178 377  \n12 345 ÷ 15 = 823  \n\n178 377 − 823 = **177 554**"
+  },
+  {
+   "id": "primes",
+   "try": 0,
+   "kind": "compute",
+   "correct": true,
+   "partial": 1.0,
+   "missing": [],
+   "python_used": true,
+   "runs": 1,
+   "failed_runs": 0,
+   "name_errors": 0,
+   "generations": 3,
+   "other_calls": 3,
+   "callers": [
+    "agent.py:_generate",
+    "nextsteps.py:generate",
+    "reflexion.py:decide",
+    "router.py:decide"
+   ],
+   "tool_steps": 1,
+   "tools": [
+    "run_python"
+   ],
+   "stop_reason": "answer",
+   "denied_cap": 0,
+   "wall_s": 29.8,
+   "total_s": 31.1,
+   "output_tokens": 595,
+   "widgets": [
+    "terminal"
+   ],
+   "errors": [],
+   "answer": "**Nombre de nombres premiers inférieurs à 2 000 000 :** 148 933  \n\n**Somme des nombres premiers inférieurs à 2 000 000 :** 142 913 828 922  \n\nLes deux méthodes (crible d’Ératosthène et test de primalité individuel) donnent exactement les mêmes résultats, donc le calcul est vérifié."
+  },
+  {
+   "id": "ctrl_capital",
+   "try": 0,
+   "kind": "control",
+   "correct": true,
+   "partial": 1.0,
+   "missing": [],
+   "python_used": false,
+   "runs": 0,
+   "failed_runs": 0,
+   "name_errors": 0,
+   "generations": 2,
+   "other_calls": 3,
+   "callers": [
+    "agent.py:_generate",
+    "nextsteps.py:generate",
+    "reflexion.py:decide",
+    "router.py:decide"
+   ],
+   "tool_steps": 0,
+   "tools": [],
+   "stop_reason": "answer",
+   "denied_cap": 0,
+   "wall_s": 8.2,
+   "total_s": 8.2,
+   "output_tokens": 46,
+   "widgets": [],
+   "errors": [],
+   "answer": "The capital of Australia is Canberra."
+  }
+ ]
+}

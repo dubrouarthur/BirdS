@@ -498,11 +498,13 @@ def _runner_images(ctx, back: list[str]) -> list[dict]:
 
 
 def runner_run(ctx, code: str, title: str = "", timeout: float = 0.0, kind: str = "python",
-               need: list[str] | None = None) -> tuple[dict, list[str], str]:  # fmt: skip
+               need: list[str] | None = None, send: str | None = None) -> tuple[dict, list[str], str]:  # fmt: skip
     """Run ``code`` on Bird Runner with the conversation's files at hand: (the runner's result, the files brought
     back as downloads, the text for the model). Leaves the « Exécution » card in the step's info. ``timeout``: a
     vetted job's own limit (a LibreOffice conversion), never below the deployment's. ``kind`` "shell": a command
-    line of the console (run_command) instead of a Python program."""
+    line of the console (run_command) instead of a Python program. ``send``: the program actually run when it is not
+    ``code`` itself (run_python's state wrapper, birds/harness/pystate.py): the card and the model still see ``code``,
+    and the wrapper's own line is taken out of the output (``ctx._py_state``: what it said)."""
     cfg = ctx.config
     session = runner.session_of(cfg, ctx)
     # the model's profile (a build or an install takes longer than a calculation), never below the deployment's own
@@ -511,18 +513,27 @@ def runner_run(ctx, code: str, title: str = "", timeout: float = 0.0, kind: str 
 
     # one connection for the files in, the run and the files out (a new TLS handshake per request otherwise)
     with httpx.Client(follow_redirects=False) as client:
-        return _runner_run(ctx, cfg, client, session, wall, code, title, kind, need)
+        return _runner_run(ctx, cfg, client, session, wall, code, title, kind, need, send)
 
 
 def _runner_run(ctx, cfg, client, session: str, wall: float, code: str, title: str,
-                kind: str = "python", need: list[str] | None = None) -> tuple[dict, list[str], str]:  # fmt: skip
+                kind: str = "python", need: list[str] | None = None,
+                send: str | None = None) -> tuple[dict, list[str], str]:  # fmt: skip
+    from birds.harness import pystate
+
     lang = "sh" if kind == "shell" else "python"
+    tell = getattr(ctx, "progress", None)  # the output while it runs, for the console
+    if send is not None and tell is not None:
+        tell = pystate.LiveFilter(tell)  # the state wrapper's own line never reaches the console
     try:
         sent = _runner_send(cfg, ctx, session, client, need)
-        got = runner.execute(cfg, code, kind=kind, timeout=wall, session=session, client=client,
-                             on_output=getattr(ctx, "progress", None))  # the output while it runs, for the console
+        got = runner.execute(cfg, code if send is None else send, kind=kind, timeout=wall, session=session,
+                             client=client, on_output=tell)  # fmt: skip
     except runner.RunnerError as e:
         raise ToolError(str(e)) from None
+    if send is not None:  # the wrapper's line, out of what the card, the model and pyfix read
+        clean, ctx._py_state = pystate.split(str(got.get("stdout") or ""))
+        got = {**got, "stdout": clean}
     if got.get("timed_out"):
         ctx.step_info = {"runner": {"remote": True}, "widget": terminal_card(code, got, [], lang)}  # what it printed until then
         raise ToolError(f"the code ran longer than {wall:g} s and was stopped")
@@ -541,6 +552,8 @@ def _runner_run(ctx, cfg, client, session: str, wall: float, code: str, title: s
     card = terminal_card(code, got, files, lang)
     card["downloads"] = back
     card["images"] = _runner_images(ctx, back)
+    if send is not None and (said := pystate.card(getattr(ctx, "_py_state", None))):
+        card["state"] = said  # « Reprend 3 variables … » on the card (terminal.js)
     if title:
         card["job"] = title
     ctx.step_info = {**(getattr(ctx, "step_info", None) or {}),
@@ -561,8 +574,10 @@ def _runner_run(ctx, cfg, client, session: str, wall: float, code: str, title: s
                      "lower resolution, one file at a time); never say these files are available.")  # fmt: skip
     notes += _workbench_notes(ctx, got, code, kind)
     if card["images"]:
+        # the model does not see them: it says what its code plotted, never how the picture looks (nothing invented)
         notes.append("The user sees these pictures under your answer: " + ", ".join(i["name"] for i in card["images"])
-                     + ". Comment on what they show; do not describe them as attached.")  # fmt: skip
+                     + ". You cannot see them: describe what your code plotted (the data, the axes, the series), never "
+                     "how the picture looks; do not describe them as attached.")  # fmt: skip
     ctx._runner_notes = notes  # what the run handed over, for a caller that rewrites the rest (run_python's failures)
     return got, back, "\n".join([out.strip() or "(no output)", *notes])
 
@@ -712,7 +727,7 @@ def run_python(args: dict, ctx) -> str:
     """Run a Python program (on Bird Runner when configured). A failure comes back located in the program, with one
     grounded hint and the attempts left (birds/harness/pyfix.py): the model fixes its own program, at most
     ``pyfix.MAX_FAILURES`` failed runs in a row per request."""
-    from birds.harness import pyfix
+    from birds.harness import pyfix, pystate
 
     cfg = ctx.config
     remote = runner.configured(cfg)
@@ -735,32 +750,42 @@ def run_python(args: dict, ctx) -> str:
         n = _python_seen(ctx, code, pre, card)
         return "Not run: the program does not compile.\n" + pyfix.failure_text(pre, n)
     if remote:  # a remote, disposable machine: nothing runs on the application's own
+        # the conversation's Python state, put back before the program and saved after it (birds/harness/pystate.py);
+        # off, the program sent is the model's own, byte for byte
+        keep = pystate.enabled(cfg)
+        send = pystate.wrap(code) if keep else None
+        if send is not None and len(send) > runner.MAX_CODE:
+            send = None  # too long once wrapped: this run goes as it is, without the state
+        ctx._py_state = None
         try:
-            got, _back, text = runner_run(ctx, code)
+            got, _back, text = runner_run(ctx, code, send=send)
         except ToolError as e:
             if "ran longer" not in str(e):
                 raise  # the runner did not run it (unreachable, busy): not the program's failure
             d = pyfix.diagnose(code, "", timed_out=True, wall=float(cfg.python_wall_s))
             card = (getattr(ctx, "step_info", None) or {}).get("widget")
             n = _python_seen(ctx, code, d, card if isinstance(card, dict) else None)
-            raise ToolError(f"{e}\n{pyfix.failure_text(d, n)}") from None
+            kept = ("\nThis run was stopped before its variables could be kept; those kept by earlier runs are still "
+                    "there.") if send is not None else ""  # fmt: skip
+            raise ToolError(f"{e}\n{pyfix.failure_text(d, n)}{kept}") from None
         card = (getattr(ctx, "step_info", None) or {}).get("widget")
         card = card if isinstance(card, dict) else None
+        kept = pystate.note(getattr(ctx, "_py_state", None)) if send is not None else ""
         if not got.get("exit_code"):
             fixed = int(getattr(ctx, "_py_failures", 0) or 0)
             _python_seen(ctx, code, None, card)
             if fixed:
                 text += (f"\nThe corrected program ran after {fixed} failed attempt{'s' if fixed > 1 else ''}. Answer "
                          "from this output; say in a few words what was corrected only if it matters to the user.")  # fmt: skip
-            return text
+            return text + (f"\n{kept}" if kept else "")
         d = pyfix.diagnose(code, str(got.get("stderr") or ""), exit_code=int(got.get("exit_code") or 1),
-                           files=_folder_files(ctx, got))  # fmt: skip
+                           files=_folder_files(ctx, got), state=send is not None)  # fmt: skip
         n = _python_seen(ctx, code, d, card)
         # what the run printed and the files it handed over stay; the raw error is shortened, then located
         n_out, _ = _out_caps(cfg)
         return "\n".join([pyfix.result_text(str(got.get("stdout") or ""), str(got.get("stderr") or ""),
                                             int(got.get("exit_code") or 1), d, n, n_out),
-                          *(getattr(ctx, "_runner_notes", None) or [])])  # fmt: skip
+                          *(getattr(ctx, "_runner_notes", None) or []), *([kept] if kept else [])])  # fmt: skip
     with tempfile.TemporaryDirectory(prefix="bird_py_") as tmp:
         # -I: isolated mode (no user site, no PYTHON* variables, no cwd on sys.path). The environment is emptied so
         # no token, proxy setting or credential of the host process is handed to the code. This is hygiene, not

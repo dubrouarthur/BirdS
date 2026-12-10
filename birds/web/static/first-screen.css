@@ -832,6 +832,18 @@ html[data-restoring] #empty {
   gap: 6px;
   padding: 4px 8px 8px;
 }
+.composer-row > :is(.btn-send, .btn-stop) {
+  flex: none;
+}
+@media (max-width: 480px) {
+  .composer:has(#composer-input:not(:placeholder-shown)) .btn-tools-label {
+      position: absolute;
+      inline-size: 1px;
+      block-size: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+}
 .editing {
   display: flex;
   justify-content: space-between;
@@ -3428,7 +3440,7 @@ body.rp-open {
 .md-pill-short {
   display: none;
 }
-@media (max-width: 400px) {
+@media (max-width: 480px) {
   .md-pill {
       padding-inline: 6px;
     }
@@ -3440,6 +3452,33 @@ body.rp-open {
     }
   .md-pill .rf-pill-caret {
       display: none;
+    }
+}
+@media (max-width: 400px) {
+  .md-pill {
+      padding-inline: 4px;
+    }
+}
+@media (max-width: 480px) {
+  .composer:has(#composer-input:not(:placeholder-shown)) .rf-pill .rf-pill-name {
+      position: absolute;
+      inline-size: 1px;
+      block-size: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+}
+@media (max-width: 640px) {
+  .composer-row :is(.rf-pill, .md-pill) {
+      flex: 0 1 auto;
+      min-inline-size: 0;
+      overflow: hidden;
+    }
+  .composer-row .md-pill-name, .composer-row .md-pill-short {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
 }
 .act-ctx:not(:empty) + .act-slow:not([hidden])::before {
@@ -3534,6 +3573,9 @@ body.rp-open {
   color: var(--muted);
 }
 .pz-temp[hidden] {
+  display: none;
+}
+#cm-slot:empty {
   display: none;
 }
 .prj-side {

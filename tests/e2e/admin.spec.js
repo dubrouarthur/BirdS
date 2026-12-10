@@ -93,11 +93,14 @@ async function journey(browser, cfg) {
   check((await page.locator(".note").innerText()).startsWith(T.off), "accounts are off: said once, calmly");
   check((await page.locator("#panel tbody tr").count()) === 4, "four accounts listed");
   check(await noScroll(page), "no horizontal scroll (accounts)");
-  const cut = await page.evaluate(() => {
+  // one row of tabs; on a phone it scrolls sideways (audit 4), so only the chosen tab must be whole on screen
+  const tabsRow = await page.evaluate(() => {
     const list = document.querySelector(".tabs").getBoundingClientRect();
-    return [...document.querySelectorAll(".tab")].filter((b) => b.getBoundingClientRect().right > list.right + 0.5).map((b) => b.textContent);
+    const tabs = [...document.querySelectorAll(".tab")].map((b) => b.getBoundingClientRect());
+    const on = document.querySelector('.tab[aria-selected="true"]').getBoundingClientRect();
+    return { rows: new Set(tabs.map((r) => Math.round(r.top))).size, whole: on.left >= list.left - 0.5 && on.right <= list.right + 0.5 };
   });
-  check(cut.length === 0, `the four tabs fit whole (${cut.join(", ") || "none cut"})`);
+  check(tabsRow.rows === 1 && tabsRow.whole, `the tabs are one row, the chosen one whole (${JSON.stringify(tabsRow)})`);
   if (cfg.isMobile) {
     const stats = await page.evaluate(() => Math.round(document.querySelector(".stats").getBoundingClientRect().height));
     check(stats <= 64, `the counts are one compact strip on a phone (${stats} px)`);

@@ -666,3 +666,11 @@ def test_a_wrong_name_with_several_aliases_is_still_reported():
     with pytest.raises(Exception) as e:
         client_for(handler).generate("Bonjour ?", 64, STOP)
     assert getattr(e.value, "kind", "") == "unknown_model"
+
+
+def test_the_chat_route_keeps_the_end_of_thinking_in_the_text():
+    # a server with no reasoning parser drops « </think> » (a special token) and glues the reasoning to the answer
+    from birds.harness import chatroute
+
+    b = chatroute.body("bird-35b", {"messages": [{"role": "user", "content": "x"}]}, 64, 0.2, True, None)
+    assert b["skip_special_tokens"] is False

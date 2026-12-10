@@ -407,7 +407,8 @@ export function renderWorkbookCard(card, turn) {
   const att = record(card.name);
   if (card.patch?.applied && card.patch.ops && att && K.appendPatch(att, { ...card.patch.ops, id: card.patch.id }, card.version)) {
     save(); // the version this turn made joins the file's log (the next turn, the grid and the download see it)
-    refreshViewer(card.name, card.patch.diff?.changed, turn); // the grid beside the chat shows it at once
+    // the grid beside the chat shows it at once, Bird's steps replayed on it (« voir Bird agir », bird-cursor.js)
+    refreshViewer(card.name, card.patch.diff?.changed, turn, actOf(card, att));
   }
   const live = h("p", { class: "wb-live", "aria-live": "polite" });
   const root = h("article", { class: "card widget wb-card", "data-card": card.id, lang });
@@ -460,13 +461,52 @@ let openSeq = 0; // two quick clicks on two cards: only the last one opens
  * chat shows it at once, never a stale version whose « Annuler » would undo a change the person has not seen. A turn
  * asked from the open Bird panel is the panel's to show (sheet-assist.js adopt: one reload, its cells selected, its
  * chart in view), never reloaded twice. */
-function refreshViewer(name, changed = null, turn = null) {
+function refreshViewer(name, changed = null, turn = null, act = null) {
   const v = viewer;
   if (!v?.root?.isConnected || v.att.name !== name || !v.sheet) return;
   if (turn && v.assistOpen && v.assist?.live.has(turn.id)) return;
   v.rebind();
-  v.reload({ changed, focus: false, say: true }).catch(() => {});
+  v.reload({ changed, focus: false, say: !act?.steps?.length, act }).catch(() => {});
 }
+
+/** The replay of a card's applied change on the grid (« voir Bird agir »): its steps (the harness's facts,
+ * birds/harness/workbook/steps.py) and « Annuler ce tour » (the change taken out of the file's log, while it is the
+ * last one). Null when the change has no steps. */
+function actOf(card, att) {
+  const p = card?.patch;
+  const steps = Array.isArray(p?.steps) ? p.steps : [];
+  if (!p?.applied || !steps.length) return null;
+  return {
+    steps,
+    onUndo: async () => {
+      const a = record(card.name) || att;
+      if (!usable(a) || !K.undoPatch(a, p.id)) return false;
+      save();
+      const v = viewer;
+      if (v?.root?.isConnected && v.att.name === card.name) {
+        v.rebind();
+        await v.reload({ focus: false });
+      }
+      return true;
+    },
+  };
+}
+
+// « voir Bird agir » while the answer streams: the server sends the patch it applied (an ``act`` event, hooks.act_event)
+// before the model writes; the grid open beside the chat adopts it and replays its steps at once. The card the turn
+// ends with carries the same patch: it joins the log only once (appendPatch keeps one copy).
+if (typeof document !== "undefined")
+  document.addEventListener("bird:act", (e) => {
+    const { turn, act } = e.detail || {};
+    const v = viewer;
+    if (act?.kind !== "workbook" || !act.patch?.applied || !act.patch.ops || !v?.root?.isConnected || v.att.name !== act.name) return;
+    const card = { type: "workbook", name: act.name, version: act.version, patch: act.patch };
+    if (turn && v.assistOpen && v.assist?.live.has(turn.id)) return v.assist.adopt(turn, card);
+    const att = record(act.name);
+    if (!att || !K.appendPatch(att, { ...act.patch.ops, id: act.patch.id }, act.version)) return;
+    save();
+    refreshViewer(act.name, act.patch.diff?.changed, null, actOf(card, att));
+  });
 const FULL_KEY = "bird.wb.full";
 const ASSIST_COLUMN = 760; // the viewer's width from which the Bird panel is a column (a bottom sheet below)
 const narrow = (px) => typeof matchMedia === "function" && matchMedia(`(max-width: ${px}px)`).matches;
@@ -654,6 +694,8 @@ class Viewer {
   }
 
   gone() {
+    this.actor?.dispose();
+    this.actor = null;
     this.ro?.disconnect();
     this.endDrag?.();
     if (this.fmtAway) document.removeEventListener("pointerdown", this.fmtAway, true);
@@ -845,7 +887,10 @@ class Viewer {
     // the fill handle (a mouse; the keyboard has Ctrl+D / Ctrl+R): the range's last row or column recopied
     this.fillH = h("span", { class: "wb-fillh", title: w.fillHandle, "aria-hidden": "true", onpointerdown: (e) => this.fillFrom(e) });
     this.float = h("div", { class: "wb-selfloat", role: "presentation" }, this.grip, this.fillH, this.askSel);
-    this.grid.append(this.colHead, this.canvas, this.float);
+    // Bird's cursor and selections (bird-cursor.js) scroll with the cells; its live line sits over the grid's bottom
+    this.actLayer ||= h("div", { class: "wb-actlayer", "aria-hidden": "true" });
+    this.actBar ||= h("div", { class: "wb-actbar" });
+    this.grid.append(this.colHead, this.canvas, this.float, this.actLayer);
     this.grid.addEventListener("pointerdown", (e) => this.pointer(e));
     // paste a range copied from Excel, LibreOffice or Google Sheets at the active cell (the grid has the focus)
     this.grid.addEventListener("paste", (e) => {
@@ -871,7 +916,7 @@ class Viewer {
     // banner of a change previewed before it is applied
     this.chartLayer = h("div", { class: "wb-charts", role: "region", "aria-label": w.chartsOn });
     this.banner = h("div", { class: "wb-preview", hidden: true, role: "status" });
-    const wrap = h("div", { class: "wb-gridwrap" }, this.grid, this.chartLayer, this.banner);
+    const wrap = h("div", { class: "wb-gridwrap" }, this.grid, this.chartLayer, this.banner, this.actBar);
     // the Bird panel stays where it is (never moved: the person may be typing in it)
     const panel = this.assistOpen ? this.assist?.root : null;
     for (const el of [...this.root.children]) if (el !== panel) el.remove();
@@ -1305,7 +1350,7 @@ class Viewer {
         const id = `wbc-${r}-${c}`;
         const edges = K.rangeEdges(rs, r, c);
         const look = this.styles.get(`${r}:${c}`);
-        const el = h("div", { id, class: `wb-c${flags.includes("n") ? " is-wbnum" : ""}${flags.includes("e") ? " is-wberr" : ""}${flags.includes("b") || look?.b ? " is-bold" : ""}${flags.includes("f") ? " is-f" : ""}${this.changed?.has(`${r}:${c}`) ? " is-wbchanged" : ""}${look ? lookClass(look) : ""}${selClass(edges, this.cur.r === r && this.cur.c === c)}`,
+        const el = h("div", { id, class: `wb-c${flags.includes("n") ? " is-wbnum" : ""}${flags.includes("e") ? " is-wberr" : ""}${flags.includes("b") || look?.b ? " is-bold" : ""}${flags.includes("f") ? " is-f" : ""}${this.changed?.has(`${r}:${c}`) ? " is-wbchanged" : ""}${this.pending?.has(`${r}:${c}`) ? " is-bird-pending" : ""}${look ? lookClass(look) : ""}${selClass(edges, this.cur.r === r && this.cur.c === c)}`,
           role: "gridcell", "aria-colindex": String(c + 1), "aria-selected": String(edges !== null),
           "data-r": String(r), "data-c": String(c) },
           flags.includes("e") ? icon("alert", "wb-erricon") : null,
@@ -1983,8 +2028,10 @@ class Viewer {
    * version from the chat (refreshViewer). `changed`: [[sheet, r, c]] to mark; `at`: a diff cell {sheet, ref} to show;
    * `chartSheet`: a chart just added; `focus`: false when the news came from elsewhere (the grid keeps its scroll and
    * takes the focus only if it had it); `say`: announced. One reload at a time: a newer one wins. */
-  async reload({ changed = null, at = null, chartSheet = null, focus = true, say = false } = {}) {
+  async reload({ changed = null, at = null, chartSheet = null, focus = true, say = false, act = null } = {}) {
     const my = (this.reloads = (this.reloads || 0) + 1);
+    // Bird's steps to replay: the cursor module loads while the file is read (never before: no payload up front)
+    const cursor = act?.steps?.length ? import("./bird-cursor.js").then(async (M) => (await M.ensureCss(), M)).catch(() => null) : null;
     const keep = { ...this.cur };
     const sel = { ...this.sel, extra: this.extra };
     const was = this.sheet?.name;
@@ -1994,8 +2041,16 @@ class Viewer {
     const sheet = at?.sheet || chartSheet || this.sheet.name;
     const d = await (await call("open", this.att, this.lang, { sheet, r0: 1, r1: 160 })).json();
     if (my !== this.reloads || !this.root) return; // a newer reload, or closed meanwhile
+    const M = cursor ? await cursor : null;
+    if (my !== this.reloads || !this.root) return;
     this.previewing = false;
+    if (M || this.actor?.playing) {
+      this.actor?.dispose(); // a newer state: an older replay ends where it is (its summary stays otherwise)
+      this.actor = null;
+    }
     this.load(d);
+    // the cells Bird's steps will reach: drawn as they were until their step comes (bird-cursor.css)
+    this.pending = M ? new Set((changed || []).filter((x) => x[0] === this.sheet.name).map((x) => `${x[1]}:${x[2]}`)) : null;
     this.changedFrom = changed;
     this.marks();
     this.build(); // a new frame: no « Aperçu » banner over the real state
@@ -2005,8 +2060,13 @@ class Viewer {
     }
     const ref = at && at.sheet === this.sheet.name ? K.parseRef(at.ref) : null;
     const box = ref ? K.changedBox(changed, this.sheet.name) : null;
-    if (box) this.keepSelection(box, ref, this.sheet.name); // the changed cells become the selection
-    else if (ref) this.select(ref, false, true);
+    // the changed cells become the selection: at once, or once Bird's replay is over (its own selection shows
+    // each step meanwhile, the grid stays where the person was)
+    const pick = (scroll) => {
+      if (box) this.keepSelection(box, ref, this.sheet.name, scroll);
+      else if (ref) this.select(ref, false, scroll);
+    };
+    if (ref && !M) pick(true);
     else this.keepSelection(sel, keep, was);
     if (chartSheet && chartSheet === this.sheet.name) this.revealChart();
     this.assist?.syncCards?.(); // the panel's « Annuler » / « Rétablir » follow the log
@@ -2016,6 +2076,80 @@ class Viewer {
       this.live.textContent = msg;
       announce(msg);
     }
+    if (M) this.play(M, act, ref ? () => pick(false) : null);
+  }
+
+  /** Bird's steps replayed on what the grid already draws (a change applied after a preview, workbook.js render). */
+  async replay(act, changed) {
+    if (!act?.steps?.length) return;
+    let M;
+    try {
+      M = await import("./bird-cursor.js");
+      await M.ensureCss();
+    } catch {
+      return;
+    }
+    if (!this.root?.isConnected || !this.sheet) return;
+    this.actor?.dispose();
+    this.pending = new Set((changed || []).filter((x) => x[0] === this.sheet.name).map((x) => `${x[1]}:${x[2]}`));
+    this.paint();
+    return this.play(M, act);
+  }
+
+  /** The box of an A1 range of the shown sheet in the grid's own pixels ({x, y, w, h}), or null. */
+  rangeBox(ref) {
+    const [a, b] = String(ref || "").split(":");
+    const p = K.parseRef(a);
+    const q = K.parseRef(b || a);
+    const s = this.sheet;
+    if (!p || !q || !s || !this.left) return null;
+    const c0 = Math.min(p.c, q.c, this.ws.length);
+    const c1 = Math.min(Math.max(p.c, q.c), this.ws.length);
+    const r0 = Math.min(p.r, q.r, s.rows);
+    const r1 = Math.min(Math.max(p.r, q.r), s.rows);
+    return { r0, c0, r1, c1, x: this.headW + this.left[c0], y: this.rowH * r0, w: this.left[c1 + 1] - this.left[c0], h: (r1 - r0 + 1) * this.rowH };
+  }
+
+  /** « Voir Bird agir »: Bird's cursor glides to each step's cells, selects them, the cells change, then the next
+   * step (bird-cursor.js). Steps on another sheet are said, not shown. Every cell appears in the end, even stopped. */
+  play(M, act, after = null) {
+    const actor = (this.actor = new M.Actor({ layer: this.actLayer, bar: this.actBar, lang: this.lang, onUndo: act.onUndo || null }));
+    const show = (keys) => {
+      for (const k of keys) {
+        if (!this.pending?.delete(k)) continue;
+        const [r, c] = k.split(":");
+        this.canvas?.querySelector(`#wbc-${r}-${c}`)?.classList.remove("is-bird-pending");
+      }
+    };
+    return actor
+      .play(act.steps, {
+        locate: (st) => {
+          if (this.actor !== actor || (st.sheet && st.sheet !== this.sheet.name)) return null;
+          const box = this.rangeBox(st.ref);
+          if (!box) return null;
+          this.reveal(box.r0, box.c0);
+          // the live line sits at the bottom of the grid, or at its top when Bird works in the lower half
+          const g = this.grid;
+          actor.box.classList.toggle("is-top", box.y - g.scrollTop + box.h / 2 > g.clientHeight / 2);
+          return box;
+        },
+        reveal: (st) => {
+          if (this.actor !== actor || !this.pending?.size) return;
+          if (st.sheet && st.sheet !== this.sheet.name) return;
+          const box = this.rangeBox(st.ref);
+          if (!box) return;
+          show([...this.pending].filter((k) => {
+            const [r, c] = k.split(":").map(Number);
+            return r >= box.r0 && r <= box.r1 && c >= box.c0 && c <= box.c1;
+          }));
+        },
+      })
+      .then(() => {
+        if (this.actor !== actor) return;
+        show([...(this.pending || [])]); // what no step named (a recalculated total)
+        this.pending = null;
+        after?.();
+      });
   }
 
   /** Paste a range copied from a spreadsheet (or plain text) at the active cell: one validated patch, one version. */

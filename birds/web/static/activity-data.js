@@ -324,6 +324,15 @@ export function applyThinkEvent(turn, event) {
   return true;
 }
 
+/**
+ * The activity line, opened on a reasoning being written, folds by itself when the answer starts streaming: the
+ * reader reads the answer, the reasoning is one click away (« Réflexion · 4 s · 310 jetons »). Opened again while
+ * the answer writes, it stays open. Kimi Code's ThinkingBlock closes the same way (MoonshotAI, MIT); no code taken.
+ */
+export function foldsOnAnswer(before, now) {
+  return before === "thinking" && now === "writing";
+}
+
 /** The live reasoning is over (the whole one is in, the answer came, the turn failed or was stopped). */
 export function endThinking(turn) {
   if (turn) delete turn.thinkingLive;
@@ -332,7 +341,7 @@ export function endThinking(turn) {
 /**
  * The freshest thoughts of a reasoning that is still being written, as plain words: no tags (an unfinished one
  * neither), no bullets' marks, no code; the TAIL of the text, cut at a word, « … » in front when something came
- * before. The line shows its last three lines (CSS).
+ * before. The line shows its last two lines (CSS).
  */
 export function thinkingTail(text, max = 280) {
   const flat = String(text || "")

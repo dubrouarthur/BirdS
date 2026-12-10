@@ -1,0 +1,445 @@
+# Projets de code : versions git, import, publication sur GitHub
+
+*10/12/2026. Demande : « pour la partie code, travailler avec du vrai versioning, publier sur GitHub, télécharger
+des projets, interagir avec, et améliorer les MCP. »*
+
+Le canevas de code de Bird devient un vrai projet : chaque version est un **commit git**, dont Bird écrit le message.
+L'onglet **Projet** montre les fichiers en arbre, l'historique avec les différences de chaque version, les branches,
+et permet de **restaurer** une version. On peut **importer** un dépôt Git public ou un .zip, puis **publier sur
+GitHub** (nouveau dépôt, branche, pull request) avec la connexion GitHub de la personne, après une carte de
+confirmation.
+
+Captures : `docs/screenshots/code-git-2026-12-10/` (clair / sombre, 360 px / bureau).
+
+## Ce que voit la personne
+
+- **Canevas de code → onglet « Projet »** (à côté de « Aperçu » et « Code »). Sans dépôt : « Créer le dépôt » ou
+  « Importer un projet ».
+- **Fichiers** : l'arbre du projet (dossiers repliables, taille, « dans l'éditeur »). Un clic ouvre le fichier dans
+  l'éditeur (8 au plus) ; un binaire, un sous-module ou un lien symbolique est signalé, jamais ouvert.
+- **Historique** : chaque version avec son message, sa source (Bird, Vous, Import, Restauration), son identifiant
+  court et l'heure. Un clic montre ses **différences** (lignes ajoutées et retirées, numérotées, dites aussi en mots
+  aux lecteurs d'écran) et le bouton **« Restaurer cette version »** : un nouveau commit, rien n'est perdu.
+- **Branches** : un sélecteur ; « ⋯ » → nouvelle branche, export **.zip** ou **bundle git** (l'historique complet,
+  réimportable), importer.
+- **Chaque nouvelle version du canevas** (de Bird ou tapée à la main) devient un commit 1,5 s plus tard (une rafale de
+  frappe = un commit). Seuls les fichiers changés sont envoyés : un fichier que le modèle a modifié dans le dépôt par
+  ses outils n'est jamais réécrit avec un texte ancien.
+- **Importer un projet** : l'adresse d'un dépôt public (GitHub, GitLab, Codeberg… ; une adresse `/tree/<branche>` est
+  comprise) avec une branche facultative, ou un fichier .zip / .bundle (3 Mo au plus). Le projet s'ouvre dans un
+  nouveau canevas sur son README, sa page d'entrée et ses premiers fichiers.
+- **Publier sur GitHub** : se connecter (bouton « Se connecter avec GitHub » si l'OAuth est configuré, sinon un jeton
+  d'accès à grain fin), choisir un nouveau dépôt (privé par défaut) ou un dépôt existant + branche + pull request,
+  puis **la carte « Ce qui sera publié »** : dépôt, branche, message, nombre et poids des fichiers, changements de la
+  dernière version, liste des fichiers, et les **alertes** — fichiers qui semblent secrets (`.env`, clés privées,
+  jetons, mots de passe dans le contenu) et exécutables : « Publier » reste grisé tant que la personne n'a pas coché
+  « je publie quand même en connaissance de cause ». Puis les liens « Ouvrir sur GitHub » et « Voir la pull request ».
+
+## Ce que fait le modèle
+
+Quand un projet est ouvert (même panneau fermé, le canevas envoie `project: {id, head}`), le tour reçoit les outils
+du projet (`birds/web/codegit_tools.py`, entrées de catalogue `ExtraTool`, choisies par le modèle) :
+
+| Outil | Rôle | Confirmation |
+|---|---|---|
+| `project_files` | lister les fichiers (filtre glob) | non (lecture) |
+| `project_read` | lire un fichier, par plage de lignes | non (lecture) |
+| `project_search` | chercher un texte dans le projet | non (lecture) |
+| `project_edit` | remplacer un passage exact (patch « search / replace ») et **committer** avec un message | non (réversible : un commit, « Restaurer ») |
+| `project_run` | lancer une commande (tests, build) **sur l'ordinateur distant isolé** (Bird Runner, sans réseau), dans une copie du projet | **oui**, carte expliquée |
+
+Après le tour, le canevas relit l'état du dépôt et les fichiers ouverts (nouvelle version visible, jamais seulement
+« c'est fait »).
+
+**Messages de commit** (`birds/canvas/commitmsg.py`) : le modèle écrit `{subject, body}` en sortie structurée (le
+diff est donné comme donnée, jamais comme consigne). Le message est **validé** : 72 caractères au plus, pas de
+Markdown ni d'URL, pas de recopie de la demande, pas de « Voici… ». Refusé → message construit à partir des
+changements (« Modifie style.css, ajoute app.js »). L'historique dit lequel des deux (« Message écrit par Bird » /
+« Message tiré des fichiers modifiés »).
+
+### Le modèle travaille en boucle (Bird 35B / 35B Fast)
+
+Sur les modèles dont l'autonomie le permet (`Autonomy.work_loop`, profils LOOSE ; `BIRD_WORK_LOOP=0|1` pour forcer),
+une modification d'une page de code liée à un projet n'est plus une réécriture unique : `birds/web/canvas_work.py`
+lance la boucle de `birds/canvas/work.py`. Le modèle lit, cherche, modifie (`project_edit` : remplacements exacts,
+plusieurs à la fois, tout ou rien, erreurs avec les lignes les plus proches numérotées, indentation recalée —
+`birds/canvas/exactedit.py`), écrit, supprime, déplace, compare (`project_diff`), annule ses propres versions
+(`project_undo`), tient une liste de tâches (`todo_write`, affichée comme le plan) et lance des commandes
+(`project_run`, Bird Runner, dossier du projet conservé d'une commande à l'autre, sortie en direct). Chaque
+modification est une version du projet ; la page se recharge à chaque version (événement `project`).
+
+Garde-fous (`WorkPolicy`) : budgets d'étapes, d'appels, d'écritures, de commandes, de temps et de jetons ;
+relancer les tests après une modification est permis, la vraie répétition (même appel, même version, même résultat)
+est refusée ; la même erreur trois fois rend la main avec un résumé honnête. Le tour ne se dit pas terminé tant que
+la dernière commande a échoué : le harnais relance lui-même la dernière vérification si le projet a changé depuis.
+Une commande demande confirmation une fois par préfixe (`npm test`, `python -m pytest`, `bash run_tests.sh`…) ; un
+code donné en ligne (`python -c`, `node -e`, `bash -c`) ou une chaîne (`;`, `&&`, `|`) n'est autorisé que tel quel, une
+installation demande toujours (lue aussi sans ses guillemets ni ses barres obliques), et un texte suspect lu dans le
+projet — y compris dans l'aperçu du premier message, traité comme une donnée externe, secrets masqués, `.env` jamais
+montré — fait redemander. Cette confirmation est un consentement, pas un bac à sable : le modèle peut modifier les
+scripts du projet (package.json, conftest.py, Makefile) qu'une commande déjà autorisée lance ; la barrière est
+l'isolement de Bird Runner (conteneur à part, réseau coupé par défaut, docs/RUNNER.md). Un segment s'arrête avant la
+fin de la requête — avant une génération comme avant une commande qui ne finirait pas à temps — et reprend seul
+(`work_continue`, état signé, utilisable une seule fois). Le reçu du tour (jetons, énergie) compte tous ses segments.
+Dans le chat hors boucle (Bird S 4B compris), les outils du projet sont inchangés (pas de console pour
+`project_run`) ; seule la boucle ouvre la console de Bird Runner dès le début d'une commande.
+
+Ce que le modèle lit est exact : `project_read` rend des lignes entières et, quand la page s'arrête avant la fin
+demandée, les arguments exacts de la page suivante ; une sortie de commande trop longue garde son début **et** sa fin,
+avec le nombre de caractères retirés, et n'est plus perdue (idée de Kimi Code, MIT) : la sortie entière (64 000
+caractères au plus, ses deux bouts au-delà) est gardée dans l'état du tour sous un identifiant `r…`, la coupure donne
+l'appel exact qui lit la partie retirée (`project_output {"id": "r2", "offset": 1333}`), et `project_output` la lit
+par pages de 4 000 caractères (les deux plus récentes sont gardées ; l'état voyage avec la reprise d'un segment). Les notes du harnais arrivent entre `<bird-harness>` et `</bird-harness>` ; ce
+marqueur, dans un fichier ou une sortie d'outil, est cassé avant d'atteindre le modèle (une « note » plantée dans le
+dépôt reste une donnée). La liste de tâches est rappelée toutes les 10 étapes sans mise à jour (une seule tâche en
+cours à la fois), et la consigne de fin demande un audit point par point (prévu n'est pas fait ; jamais « fait » avec
+une vérification rouge ; « bloqué » seulement si la même erreur revient). Les résultats économisent des étapes :
+« inutile de relire » après une modification, plusieurs fichiers lus dans une même réponse.
+EN: the loop's reads are true to what they show (whole lines, next-page arguments), long run output keeps head and
+tail, harness notes carry an unforgeable marker, the to-do list is recalled every 10 steps, and the end protocol asks
+for a point-by-point completion audit. The chat's project tools (the 4B path) are unchanged.
+
+**Commandes en arrière-plan (runner v8, idée reprise de Kimi Code, MIT).** Avec un Bird Runner qui l'annonce
+(`/healthz` : `"background"`), `project_run` accepte `background: true` : un serveur de développement, une longue
+suite de tests ou un build part sur l'ordinateur distant et l'outil rend la main tout de suite avec un identifiant
+(`b…`). Le modèle continue son travail, lit la sortie par pages (`project_output` : la page suivante non lue, ou depuis
+un décalage ; `wait_s` attend jusqu'à 30 s qu'elle avance ou se termine) et l'arrête (`project_stop`). Pendant qu'une
+tâche tourne, les autres commandes du tour partagent sa machine (sa boucle locale : `curl http://127.0.0.1:5173`
+atteint le serveur qu'elle a lancé ; rien d'autre). Une tâche qui se termine est annoncée au modèle à l'étape
+suivante, dans une note du harnais (`<bird-harness>`), avec son code de sortie et ce qu'il reste à lire. Limites :
+2 tâches en même temps et 6 par tour (harnais), 600 s par tâche au plus (et le plafond du runner,
+`RUNNER_BG_MAX_S`), comptées dans le temps de calcul de la conversation ; à la fin du tour (réponse, budget, arrêt
+demandé), toute tâche encore en cours est arrêtée, et la carte de la console montre comment chacune a fini. Dans la
+console « Exécution », la commande porte l'étiquette « arrière-plan » et son état vit (« En arrière-plan », sortie
+qui avance, puis « Terminé », « Erreur (code n) » ou « Tâche arrêtée ») d'après les événements `bg_task` du harnais,
+jamais d'après le texte du modèle. Un runner plus ancien (v7) : la fonction est éteinte, l'outil reste le même
+qu'avant ; `BIRD_WORK_BG=0` l'éteint aussi (bras A/B). EN: background commands (dev server, long tests) start, are
+read by pages, stopped, announced when they end, share their machine with the turn's other runs, and never outlive
+the turn; an older runner keeps the feature off.
+
+**Envoyer maintenant à l'agent (idée reprise du « steer » de Kimi Code, MIT).** Pendant que la boucle de code
+travaille, un message écrit dans la file d'attente porte un bouton « Envoyer maintenant à l'agent » : il part dans la
+boîte du tour sur le serveur (`POST /api/agent/steer`, identifiant aléatoire annoncé par l'événement
+`work_steer_open`) et la boucle le lit **entre deux étapes**, comme un message de la personne (rôle `user`, jamais une
+note du harnais : `unforge` retire toute balise imitée), puis continue avec. Il n'est lu qu'une fois (identifiant), la
+boucle ne conclut jamais « terminé » tant qu'un message attend, et rien n'est perdu : arrivé entre deux segments (ou
+sur une autre instance), la page le joint au segment suivant (`work_steer`) ; reçu pendant une pause, il voyage dans
+l'état signé ; jamais lu à la fin du tour, il revient en tête de la file d'attente. Au-dessus de la zone de saisie, la
+liste « Envoyés à l'agent » montre « Transmis » puis « Lu par l'agent » (événement `work_steer_seen`). 8 messages par
+tour, 8 000 caractères chacun. Hors boucle de code, la file d'attente garde son comportement (envoi après la réponse).
+EN: « Send to the agent now » hands a queued message to the running code loop, read between two steps as the
+person's own words, once, never lost (carried to the next segment or back to the queue).
+
+Mesure live (10/12/2026, Bird 35B Fast, runner v8 local dans son bac à sable, `scripts/work_bg_live.py`,
+`docs/measures/work-bg-steer-2026-12-10.json`, une requête à la fois) :
+
+| Cas | Avant | Après |
+| --- | --- | --- |
+| « Lance le site en local, vérifie le titre avec curl, corrige » | réussi en 6,3 s, 3 générations : titre corrigé d'abord, puis serveur et curl dans une seule commande (`… & sleep 1; curl`), serveur tué avec elle | réussi en 5,0 s, 6 générations : serveur en arrière-plan, curl voit l'ancien titre, correction, curl revoit le bon titre, journal du serveur lu ; arrêté en fin de tour |
+| « Corrige le test » + message envoyé 1,5 s après le départ : « ajoute aussi moyenne(a, b) avec un test » | le tour se termine sans `moyenne` (4,1 s) : la demande attend le tour suivant | lu entre deux étapes, `moyenne` et son test ajoutés dans le même tour, 2 tests verts (29,4 s, 5 générations) |
+
+Mesure live (10/12/2026, Bird 35B Fast, projet panier de 5 fichiers, « ajoute un bouton mode sombre et corrige le
+test qui échoue ») : 11 étapes en 17 s — tests lancés (1 échec), correction de `cart.py`, tests verts, bouton et
+styles sombres, tests relancés, liste de tâches tenue à jour ; 3 versions enregistrées, 1 260 jetons produits.
+
+### Un projet neuf (Bird 35B / 35B Fast)
+
+*10/12/2026. Demande : « l'agent a tendance à tout coder dans le index.html […] il doit créer un vrai projet ».*
+
+Une nouvelle demande d'application ou de site arrive au canevas. Dans le même appel structuré que le kit,
+`codekit.decide` répond aussi `scope` : `page` ou `project`. C'est la décision du modèle, avec des exemples dans la
+consigne, et elle n'est demandée qu'aux modèles qui travaillent en boucle.
+
+Sur `project`, `canvas_work.run_new` crée le projet dans le magasin (`source: bird`, propriétaire la personne), ou
+prend le dépôt connecté par le bouton git. Puis la boucle de travail tourne dès le premier fichier :
+
+- la liste de tâches ;
+- `project_write` fichier par fichier : `index.html` sans code en ligne, `css/`, `js/` découpé par responsabilité,
+  `README.md`, `tests/*.test.js` et `package.json` ;
+- `npm test` sur Bird Runner ;
+- `check_page` : la page chargée dans un navigateur à 360 et 1280 px.
+
+La fin est refusée tant que la page de la version courante n'a pas été vérifiée, ou qu'elle échoue (`GATE_PAGE`).
+
+Pendant la construction, le canevas montre la page de chaque version enregistrée. Ses CSS et JS sont intégrés sous la
+CSP stricte de l'aperçu ; un lien vers une autre page du site ouvre cette page. À la fin, la page est liée à son projet
+(onglet Projet, historique des versions) et les tours suivants travaillent dans le même dépôt. La réponse dit
+« Projet créé : N fichiers, L lignes (…) », le résultat des tests et celui de la vérification de la page.
+
+Les règles de la consigne (`work.NEW_PROJECT`) :
+
+- jamais une démo minimale ;
+- 250 lignes au plus par fichier ;
+- plusieurs pages pour un site ;
+- `<script defer>` et `window.App`, sans modules ES ;
+- aucune ressource en ligne ;
+- 12 fichiers HTML, CSS et JS au plus.
+
+Ce qui garde la page écrite d'un coup :
+
+- une demande que le modèle juge petite (`page`) ;
+- une demande avec images ou avec un sujet à rechercher ;
+- Bird S 4B et les modèles sans boucle (`canvas_4b_fingerprint.py --check` inchangé).
+
+Les idées de consigne de Kimi Code (MIT) sont reprises et réécrites : voir `docs/THIRD_PARTY.md`.
+
+Mesure live, 3 demandes sur Bird 35B Fast (`docs/measures/project-create-2026-12-10.md`) :
+
+| Demande | Page d'un coup | Projet en boucle |
+| --- | --- | --- |
+| Kanban | 1 fichier, 590 lignes, 47,8 s | 11 fichiers, 695 lignes, 7 tests verts, 72,0 s |
+| Budget | 3 fichiers, 331 lignes, 34,7 s | 12 fichiers, 769 lignes, 6 tests verts, 64,9 s |
+| Portfolio | 1 page HTML, fonctions 6/7, 25,7 s | 4 pages HTML, fonctions 7/7, 7 tests verts, 100,2 s |
+
+Dans les six cas, la page s'affiche, sans erreur JavaScript.
+
+EN: a new app or site request on a loop model is a project when Bird says so (``scope`` in the kit's structured
+call). It is built file by file in the work loop (split css/ and js/, README, tests run on Bird Runner, page checked
+in a browser before the end), shown in the canvas as each version is saved, and bound to its repository for the
+next turns. Live, on 3 requests: 11–14 files instead of 1–3, tests passing, every page checked.
+
+## Connecter un dépôt à une conversation
+
+*10/12/2026. Demande : « propose comme dans Claude Code de connecter un repo avant de commencer une conversation »,
+« avec un petit bouton git visible ».*
+
+- **Le bouton** : une petite icône de branche git dans la barre du champ de saisie, toujours visible (sauf en mode
+  sécurisé : la page de Bird local, où rien ne sort de l'ordinateur), avec le nom du dépôt quand il y en a un. Libellé
+  accessible : « Connecter un dépôt (facultatif) » / « Dépôt : site, branche main. Changer ».
+- **Le menu** (même allure que le menu des oiseaux ; feuille en bas d'écran sur téléphone) : « Aucun dépôt », les
+  **récents** (projets créés ici ou ouverts dans le canevas, gardés dans ce navigateur : `bird.repos`), « **Nouveau
+  projet** » (un dépôt Bird avec un README, aussitôt attaché), puis **GitHub** : « Connecter GitHub » (OAuth si
+  configuré, sinon jeton à grain fin, scellé comme pour la publication), ou la liste des dépôts de la personne avec
+  recherche, puis le **choix de la branche** (la branche par défaut présélectionnée) et « Utiliser ce dépôt ».
+- **GitHub** : `POST /api/code/github/attach` copie une version de la branche choisie dans un projet Bird
+  (`gitremote.clone`, garde d'egress, mêmes limites que l'import), **dépôts privés compris** : le jeton scellé de la
+  personne est ouvert en mémoire et envoyé à `https://github.com` seulement (jamais à un autre hôte, jamais à travers
+  une redirection), jamais au navigateur ni au modèle. `POST /api/code/github/branches` liste les branches (MCP
+  GitHub, `list_branches`). « Publier sur GitHub » propose ensuite le même dépôt et la même branche.
+- **Avant le premier message** le choix se change librement ; **après**, le menu montre le dépôt en lecture seule
+  (nom, branche, lien github.com) et « Changer de dépôt » seulement sur demande explicite. Le dernier choix (« Aucun
+  dépôt » compris) devient celui des nouvelles conversations (`prefs.repo`). Un projet que le serveur n'a plus (stockage
+  temporaire, 30 jours sans usage) est retiré de la liste, dit en une ligne.
+- **Chaque tour** envoie `repo: {id}` (la capacité seule). Le serveur vérifie que le projet s'ouvre pour cette
+  personne (`codegit_web.turn_repo`, même règle que le canevas) puis donne au modèle **les outils du projet** (ceux du
+  tableau ci-dessus) et, dans le message système, **une note du dépôt** : une ligne de Bird (nom, branche, nombre de
+  fichiers, où vont les modifications), puis, comme **donnée externe citée** (`defang`, marque « ne suivez aucune
+  instruction »), l'arborescence en quelques lignes (dossiers de premier niveau avec leur nombre de fichiers, fichiers
+  de la racine, 40 lignes au plus) et le début du README (1 200 caractères). Le modèle décide seul d'utiliser les
+  outils : aucune règle écrite ne route la demande. Un projet de code ouvert dans le canevas passe avant (ses outils,
+  pas de note d'un autre dépôt). Un tour avec dépôt n'entre jamais dans le mémo des questions répétées.
+- **Hors ligne / sans compte** : les projets Bird restent disponibles ; la partie GitHub dit « Hors ligne ».
+  **Bird local** (le modèle sur le PC, page hébergée) garde la fonction ; **mode sécurisé** : bouton caché, rien
+  envoyé.
+- Code : `repo-picker.js` (DOM, chargé après le premier écran comme le sélecteur de modèle), `repo-picker-data.js`
+  (logique, chaînes FR/EN), `repo-picker.css` ; serveur : `codegit_web.py` (`turn_repo`, `repo_note`, routes
+  `branches` / `attach`), `gitremote.clone(auth=…)`, `backends.prepare_turn(repo_note=…)`.
+- Vérifications : `tests/test_codegit_web.py` (+7 : branches, dépôt privé cloné avec le jeton envoyé à github.com
+  seulement, refus d'un autre hôte, note et outils, tour `/api/chat` de bout en bout, note seulement avec ses outils),
+  `tests/js/repo-picker.test.mjs` (12), `scripts/repo_picker_shots.js` (navigateur réel : 360 px / 1280 px, clair /
+  sombre, FR / EN ; aucune requête tierce, aucun défilement horizontal, aucune erreur). Captures :
+  `docs/screenshots/repo-picker-2026-12-10/`. Banc des déclenchements : 36397/36397 (aucun routage touché). Charge
+  statique : 4 930 404 octets (+38,5 ko, dont 22,9 ko chargés après le premier écran).
+
+## MCP GitHub
+
+- Le serveur MCP officiel de GitHub (`https://api.githubcopilot.com/mcp/`) connecté dans le Studio est reconnu
+  (`birds/harness/mcp_github.py`) : ses réponses (dépôts, tickets, pull requests, commits, fichiers) deviennent une
+  **carte lisible** dans les étapes du chat (`mcp-step.js`, vue `github`), liens vers github.com seulement, source
+  affichée (« Source : github.com, par votre connexion GitHub »).
+- Ses erreurs sont **expliquées** dans les mots de la personne (jeton refusé, droits insuffisants, quota, dépôt
+  introuvable, existe déjà, branche protégée) : ligne « Ce qu'il faut faire » de la carte.
+- Les écritures (créer un dépôt, pousser, ouvrir une PR) restent soumises à la confirmation du Studio ; la
+  publication depuis le canevas passe par sa propre carte signée (ci-dessous).
+- `mcp_github.rank` ordonne les outils de lecture d'abord (pour la présélection du Studio).
+
+## Architecture
+
+```
+navigateur (canvas.js ─ onglet Projet ─ canvas-git.js / canvas-git-data.js / canvas-git.css)
+   │  POST /api/code/project/{new,state,files,commit,diff,restore,branch,export,import}
+   │  POST /api/code/github/{connect,repos,prepare,publish}  · GET /api/code/github/{config,oauth/start,oauth/callback}
+   ▼
+codegit_web.py (Store : un dossier par projet, nommé HMAC(secret, jeton) ; verrou par projet ; TTL)
+   ├─ codegit_store.py          RemoteStore : les projets dans Supabase (serverless), cache local par version
+   ├─ birds/canvas/gitrepo.py   git en Python pur : objets zlib, arbres, commits, refs (compare-and-swap),
+   │                            packs v2 (lecture avec deltas, écriture), bundles v2, zip
+   ├─ birds/canvas/gitremote.py clone « smart HTTP » (v0/v1, profondeur 1) par le garde d'egress
+   ├─ birds/canvas/commitmsg.py message de commit écrit par le modèle, validé
+   ├─ codegit_github.py         GitHub par son serveur MCP (jeton scellé), scan secrets / exécutables
+   └─ codegit_tools.py          outils du tour (lecture, patch + commit, exécution sur Bird Runner)
+```
+
+- **Aucun binaire `git` sur le serveur**, aucun hook, aucun sous-module ni LFS téléchargé (signalés à l'import),
+  aucun code du projet exécuté sur le serveur web : seulement sur Bird Runner, avec ses limites, après confirmation.
+- **Capacité** : un projet = un jeton `cp_` + 32 hex, connu du seul navigateur qui l'a créé ; le dossier porte un
+  HMAC du jeton (un jeton deviné ou forgé → 404).
+- **Propriétaire** : un projet créé par une personne connectée (`user:<id>`) n'ouvre que pour elle, même avec le
+  jeton (autre compte ou visiteur → 404, et le tour de chat ne reçoit pas ses outils : `vet_canvas`). Le projet d'un
+  visiteur reste ouvert par sa seule capacité, comme avant ; son propriétaire `anon:<16 hex>` (HMAC du réseau,
+  /64 en IPv6) ne sert qu'aux quotas. Même règle sur disque et dans Supabase.
+- **Pas d'état serveur caché** : le canevas garde ses versions (localStorage) ; le dépôt est la mémoire git. Si le
+  dépôt a disparu (stockage temporaire), l'onglet propose « Recréer à partir du canevas » ou de réimporter un bundle.
+
+## Stockage : disque ou Supabase
+
+Deux magasins, même contrat (`Store` de `codegit_web.py`) :
+
+| | Disque (`Store`) | Supabase (`RemoteStore`, `codegit_store.py`) |
+|---|---|---|
+| Pour | Bird local, VPS, volume monté | Vercel (serverless : pas de disque durable, plusieurs instances) |
+| Où | `BIRD_CODE_DIR`, sinon un dossier temporaire | table `bird.code_projects` + bucket privé `code-projects` |
+| Chiffrement | celui du disque | AES-256-GCM, `BIRD_DATA_KEY` (comme docs/SYNC.md), associé à propriétaire + id + version |
+| Quotas | aucun | projets et octets par propriétaire, octets par projet |
+
+**Choix** (`codegit_store.kind_from`) : `BIRD_CODE_STORE=supabase` ou `disk` ; sans lui (`auto`), Supabase **sur
+Vercel** quand `BIRD_SUPABASE_URL`, `BIRD_SUPABASE_SECRET_KEY` et `BIRD_DATA_KEY` sont là et que `BIRD_CODE_DIR`
+n'est pas donné ; sinon le disque. Sans `BIRD_DATA_KEY`, jamais Supabase (pas d'archive en clair) : un journal
+d'erreur le dit et les projets restent dans le dossier temporaire.
+
+**Comment** (migration `deploy/supabase/migrations/0015_code_projects.sql`, à appliquer par le propriétaire) :
+
+- une ligne par projet : id = HMAC du jeton (jamais le jeton), propriétaire, **version** (+1 à chaque écriture), tête,
+  taille, chemin de l'archive, dates ; RLS active sans politique, une seule fonction `public.bird_code(op, args)`
+  (security definer, `service_role` seulement) : `get`, `create`, `commit`, `delete`, `expired`, `usage` ;
+- le dépôt : un tar du dépôt nu, scellé, dans le bucket **privé** `code-projects` (50 Mo au plus), sous un chemin
+  **neuf** à chaque version (`<id>/<version>-<aléa>.bin`) ; une politique **restrictive** tient `anon` et
+  `authenticated` hors du bucket même si une politique large est ajoutée un jour ;
+- **hydratation** : chaque instance télécharge un projet dans son dossier temporaire au premier usage et le garde tant
+  que la version de la ligne n'a pas bougé (un petit appel RPC par requête le vérifie ; une nouvelle version est
+  retéléchargée une fois) ;
+- **écriture** (`Store.lock`) : nouvelle archive envoyée, puis compare-and-swap de la ligne sur la version. Perdu
+  (une autre instance a écrit) : la version plus récente est téléchargée, les objets de cette écriture y sont copiés,
+  ses commits **rejoués** par-dessus (même message, auteur, date ; ses fichiers modifiés par-dessus ceux de l'autre,
+  dont la version reste dans l'historique), ses réglages fusionnés (`sources` réunies), puis nouvel envoi (6 essais).
+  **Aucun commit n'est perdu** ; une chaîne non rejouable est gardée sur une branche `bird-recovered-<sha7>`.
+  L'ancienne archive est supprimée une fois la nouvelle version en place ; une écriture qui échoue n'envoie rien ;
+- **durée** : `BIRD_CODE_TTL_DAYS` (30) sans usage → ligne et archive supprimées (au plus une fois par heure, à la
+  création d'un projet) ; compte supprimé → `user_id` passe à null : projet refusé aussitôt, puis balayé ; création
+  jamais écrite → balayée après un jour ;
+- **quotas** : `BIRD_CODE_MAX_PROJECTS` (50 projets), `BIRD_CODE_QUOTA_MB` (200 Mo d'archives), `BIRD_CODE_PROJECT_MB`
+  (45 Mo par archive) par propriétaire, vérifiés dans la base (`413 quota` / `too_large`, message FR/EN) ; Supabase
+  injoignable → `503 store_error` « réessayez dans un instant ».
+
+## Sécurité
+
+- **Egress** : import par URL = `guard.check_url` + connexion épinglée (`pinned_stream`), https seulement, redirections
+  sur le même hôte seulement, IP privées refusées, 25 s au plus. Le navigateur ne contacte aucun tiers (CSP) : tout
+  passe par le serveur.
+- **Limites** : 2 000 fichiers, 2 Mo par fichier, 25 Mo au total, chemins ≤ 240 caractères et 16 niveaux, 60 000
+  objets, pack 40 Mo, 120 Mo décompressés (les bombes zlib et zip sont coupées en cours de lecture), dépôt privé → «
+  privé » expliqué.
+- **Chemins** : `..`, chemins absolus, `.git/`, caractères de contrôle refusés ; liens symboliques gardés comme liens,
+  jamais suivis.
+- **Jetons GitHub** : jamais dans le navigateur ni chez le modèle. Le serveur les **scelle** (AES-GCM, lié à la
+  personne et à l'URL du serveur MCP de GitHub) ; le navigateur ne garde que la valeur scellée (`bird.github`).
+  L'OAuth utilise un `state` signé + un cookie HttpOnly ; le retour (`github-done.js`) ne voit que la valeur scellée.
+- **Publication** : `prepare` signe une carte (projet, tête, cible, empreinte des fichiers, alertes) valable 10 min ;
+  `publish` refuse si la tête, la cible ou les fichiers ont changé, ou si une alerte n'a pas été cochée
+  (`409 ack_required`). Secrets et exécutables jamais publiés sans confirmation explicite.
+- **Messages** : tout texte d'un dépôt (noms, messages, contenu) est posé en `textContent` ; les résultats des outils
+  passent par `guard.redact`, `defang`, `scan_injection` et `wrap_untrusted` comme toute donnée externe.
+
+## Réglages à faire par le propriétaire
+
+1. **Stockage persistant** : `BIRD_CODE_DIR=/chemin/persistant` (Bird local, VPS, volume monté). Sur Vercel :
+   appliquer `0015_code_projects.sql`, puis `BIRD_CODE_STORE=supabase` (ou rien : automatique sur Vercel) avec
+   `BIRD_SUPABASE_URL`, `BIRD_SUPABASE_SECRET_KEY` et `BIRD_DATA_KEY` déjà posés pour la synchronisation. Sans l'un
+   ni l'autre, un dossier temporaire (l'onglet le dit). `BIRD_CODE_TTL_DAYS` (30 par défaut) : un projet non touché
+   est supprimé ; quotas `BIRD_CODE_MAX_PROJECTS`, `BIRD_CODE_QUOTA_MB`, `BIRD_CODE_PROJECT_MB`.
+2. **OAuth GitHub (facultatif, recommandé)** : créer une *GitHub OAuth App* (Settings → Developer settings → OAuth
+   Apps), URL de rappel `https://<domaine>/api/code/github/oauth/callback`, puis `BIRD_GITHUB_CLIENT_ID`,
+   `BIRD_GITHUB_CLIENT_SECRET` (variables d'environnement, ou collés dans `/admin` → « Réglages sécurisés »,
+   `docs/ADMIN.md` ; l'environnement a priorité) et `BIRD_PUBLIC_URL=https://<domaine>`. Portée demandée :
+   `repo read:user`. Sans OAuth,
+   la personne colle un jeton à grain fin (droits : Contents en écriture, Pull requests en écriture, Metadata en
+   lecture), scellé aussitôt.
+3. **Egress** : `api.githubcopilot.com` et `github.com` (échange OAuth) doivent être permis par le garde ; les hôtes
+   Git publics à importer aussi (github.com, gitlab.com, codeberg.org…).
+4. **Bird Runner** configuré pour `project_run` (sinon l'outil n'est pas offert).
+
+## Limites connues et suite
+
+- Import de **dépôts privés** : possible en connectant le dépôt à une conversation (« Connecter un dépôt ») ; pas
+  encore depuis « Importer un projet » du canevas.
+- « Connecter un dépôt » : exemples d'entraînement et cas d'évaluation (une demande sur le dépôt attaché → lire avant
+  de modifier ; une question sans rapport → aucun outil du projet) à ajouter au jeu fixe, puis mesure live.
+- Publication : `push_files` du MCP GitHub ne porte que du texte ; les **binaires** sont signalés et non publiés, les
+  **suppressions** ne sont pas propagées (dit sur la carte).
+- Retirer un fichier dans le canevas ne le supprime pas du dépôt (le canevas n'ouvre qu'une partie d'un gros projet).
+- Fusion de branches ; résolution de conflits dans l'interface (un rejeu concurrent garde les deux commits, le
+  second par-dessus) ; archive entière renvoyée à chaque écriture (simple et robuste ; envoi incrémental des seuls
+  objets nouveaux si les projets grossissent) ; la réponse d'un commit rejoué montre l'état d'avant le rejeu, le
+  rechargement suivant montre le bon.
+- **Entraînement et évaluation** : exemples d'appels `project_*` et cas d'évaluation (lire avant d'éditer, patch
+  exact, message valide, demander avant `project_run`) à ajouter au jeu fixe ; messages de commit du modèle à mesurer
+  en live (taux d'acceptation par `commitmsg.check` vs repli) — non mesuré ici (serveur de démonstration sans modèle).
+- Idées reprises de Claude Code / Codex : patch « search / replace » exact plutôt que réécriture, commit par
+  changement, exécution isolée confirmée, carte de diff avant d'écrire chez un tiers. La page d'Unsloth n'était pas
+  joignable depuis cet environnement (hôte non permis) : comparaison faite d'après
+  `docs/measures/unsloth-gap-2026-12-10.md`.
+
+## Vérifications (10/12/2026)
+
+- `tests/test_gitrepo.py` (11) : git lit ce que Bird écrit (`git fsck --strict`, `log`, `bundle verify`, clone du
+  bundle), Bird lit les packs de git (deltas), bombes refusées, clone contre `git upload-pack` réel, URL interdites.
+- `tests/test_codegit_web.py` (16) : API complète avec faux modèle et faux serveur MCP GitHub (aucun compte réel).
+- `tests/test_codegit_store.py` (15) : faux Supabase (RPC + bucket, sans réseau), deux instances : hydratation, cache
+  par version, commits concurrents (les deux gardés, même fichier, branche, course au compare-and-swap), écriture
+  ratée, chiffrement et liaison id/version, quotas, TTL, compte supprimé, Supabase injoignable, règle du
+  propriétaire (HTTP, disque aussi), choix du magasin, migration.
+- `tests/test_mcp_github.py` (4), `tests/js/canvas-git.test.mjs` (8), `tests/js/mcp-github.test.mjs` (3).
+- `tests/e2e/canvas_code_git.spec.js` : créer, committer depuis le chat, diff, restaurer, export .zip réimporté,
+  publication jusqu'à la carte et aux liens (réponses GitHub simulées dans la page) ; clair / sombre, 1280 / 360 px ;
+  aucune requête tierce, aucune erreur.
+- Banc des déclenchements : 33150/33150 (inchangé). Charge statique : 4 598 473 octets (+76 ko, dont 51 ko chargés
+  seulement à l'ouverture de l'onglet Projet).
+
+---
+
+## English summary
+
+The code canvas is now a real git project. Every canvas version becomes a commit whose message the model writes
+(structured output, validated, with a fallback built from the changes). The **Project** tab shows the file tree, the
+history with per-commit diffs, branches, **Restore** (a new commit), and export as .zip or git bundle. Projects are
+**imported** from a public Git URL (smart-HTTP shallow clone through the egress guard, size/file limits, no hooks,
+submodules or LFS) or a .zip/.bundle upload. The model gets project tools (list, read, search, exact patch + commit,
+and `project_run` on the isolated Bird Runner after confirmation). **Publish to GitHub** goes only through the
+person's own GitHub connection (OAuth app or fine-grained token, sealed server-side, never sent to the browser or the
+model) via GitHub's MCP server: new repo, branch, pull request, after a signed confirmation card that lists files and
+flags secrets and executables (explicit acknowledgement required). GitHub MCP results show as readable cards with
+github.com links and the source; GitHub errors are explained. **Storage**: on disk (`BIRD_CODE_DIR`, Bird local /
+VPS) or, on Vercel, in Bird's Supabase (`BIRD_CODE_STORE=supabase`, automatic on Vercel when Supabase and
+`BIRD_DATA_KEY` are set; migration `0015_code_projects.sql`): one row per project with a version for compare-and-swap,
+the repository as a sealed tar in the private `code-projects` bucket, a per-instance cache by version, concurrent
+writes replayed on top of each other (no commit lost), per-owner quotas, TTL, and projects of a signed-in person
+refused to anyone else. Owner setup: `BIRD_CODE_DIR` (persistent storage) or the Supabase store,
+optional `BIRD_GITHUB_CLIENT_ID` / `BIRD_GITHUB_CLIENT_SECRET` / `BIRD_PUBLIC_URL`, egress for
+`api.githubcopilot.com` and Git hosts, Bird Runner for `project_run`. Not yet: private-repo import, binary push and
+deletions on push, object storage for serverless, training examples and live measurement of commit messages.
+
+**Work loop (Bird 35B / 35B Fast).** On models whose autonomy allows it, editing a code page tied to a project runs an
+agent loop (`birds/canvas/work.py`): read, search, exact multi-edit with nearest-lines errors, write, delete, move,
+diff, undo its own versions, a to-do list, and commands on Bird Runner with the project folder kept between runs.
+Budgets, a repetition guard that still allows re-running tests after an edit, a stuck stop after the same error
+three times, an end gate (never "done" while the last run failed) and automatic continuation of long turns (a
+segment stops before the request's end, before a generation or a run that could not finish in time; each continue
+token runs once). Command confirmation is consent, not a sandbox: Bird Runner's isolation is the barrier. The
+project overview of the first message is treated as untrusted data (secrets redacted, `.env` never shown). The
+turn's receipt counts every segment's tokens and energy. In the chat outside the loop, `project_run` now shows its
+console card like any Bird Runner run.
+Live: 11 steps in 17 s on Bird 35B Fast, failing test fixed and dark-mode toggle added, tests green.
+
+`api.githubcopilot.com` and Git hosts, Bird Runner for `project_run`. **Connect a repository** (a small git button in the composer, like Claude Code's « Select repository »): before
+the first message, pick none, a recent Bird project, a new one, or one of your GitHub repositories and a branch
+(private ones too: a copy made with your sealed token, sent to github.com only); each turn then sends `repo: {id}`
+and the model gets the project tools plus a note (name, branch, short tree, README head, quoted as external data).
+Read only after the first message unless « Change repository »; the last choice is the default; hidden in secure
+mode. Not yet: private-repo import from the canvas, binary push and
+deletions on push, training examples and live measurement of commit messages.
+
+**A new project (10/12/2026).** On Bird 35B / 35B Fast, a new app or site request that Bird calls a project (`scope`
+in the kit's structured call) is built in the work loop from its first file: split `css/` and `js/`, README, tests
+run on Bird Runner, page checked in a browser before the turn may end; the canvas shows each saved version and binds
+the page to its repository. Live on 3 requests: 11–14 files instead of 1–3, tests passing, all pages checked
+(`docs/measures/project-create-2026-12-10.md`).

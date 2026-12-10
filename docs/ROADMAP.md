@@ -174,6 +174,25 @@ Un affinage court du modèle actuel, pas un nouvel entraînement complet.
 3. **Un affinage léger**, puis **après** sur les mêmes bancs ; déployer seulement sans régression, chiffres notés dans
    `docs/measures/`. Les filets écrits à la main restent comme garde-fous, allégés seulement après mesure.
 
+## Bases de connaissances et « Bird sur mesure » (10/12/2026)
+
+**Fait** (docs/KNOWLEDGE.md) : bases nommées (PDF, Word, Excel, CSV, Markdown, texte) gardées sur l'appareil, `#` dans
+la zone de saisie ou base de projet, `search_knowledge` décidé par le modèle, réponses citées au passage avec
+visionneuse ; « Bird sur mesure » : exemples proposés et vérifiés, export JSONL + manifeste. Mesures :
+`docs/measures/knowledge-2026-12-10.md` (hit@5 0,847 sur 50 documents ; banc 36 329 / 36 329). **Reste** :
+synchronisation scellée des bases, quotas des propositions, embeddings, passage du routeur sur le vrai point d'accès,
+OCR des PDF scannés. **Entraînement personnalisé** : plan et coût (< 10 € HT par personnalisation) dans
+docs/PERSONALIZATION_TRAINING.md, **à lancer seulement avec l'accord du propriétaire sur le coût**.
+
+## Connecteurs MCP dans le chat (10/12/2026)
+
+**Fait** (docs/MCP.md) : « ajoute le connecteur Notion » ou une adresse https → carte Connecteur (liste vérifiée de
+Bird + registre officiel MCP), « Connecter » signé, jeton scellé ou OAuth (DCR + PKCE), outils utilisés dans les tours
+ordinaires (6 par tour au plus, écritures confirmées, résultats en cartes, injection neutralisée), « retire … »,
+« mes connecteurs », Réglages · Connecteurs ; outil `connect_mcp` du catalogue + exemples + cas d'évaluation + famille
+du banc. **Reste** : essayer OAuth contre de vrais services, révocation à la suppression, appliquer la migration
+`0015` en production, Bird local par le relais.
+
 ## Plus tard
 
 - **Bird local « sur mon ordinateur »** (demande du propriétaire, 29/11 ; esprit agent de bureau local) : Bird

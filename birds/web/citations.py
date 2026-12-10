@@ -58,6 +58,11 @@ def source_texts(messages: list[dict], steps, sources: list[dict]) -> dict[int, 
         if url in by_url:
             out.setdefault(by_url[url], []).append(content)
     for s in steps or []:
+        if getattr(s, "tool", "") == "search_knowledge":  # a passage of the person's documents (tools/knowledge.py)
+            for p in (getattr(s, "info", None) or {}).get("passages") or []:
+                if str(p.get("url")) in by_url:
+                    out.setdefault(by_url[str(p["url"])], []).append(str(p.get("text") or ""))
+            continue
         w = (getattr(s, "info", None) or {}).get("widget") or {}
         if getattr(s, "tool", "") != "lookup_entity" or w.get("type") != "entity":
             continue

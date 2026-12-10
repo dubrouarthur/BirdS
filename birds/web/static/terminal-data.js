@@ -5,7 +5,7 @@
 // output is the runner's.
 
 /** The tools that run on Bird Runner, and the word shown after the prompt. */
-export const RUN_BIN = { run_python: "python", file_job: "bird-job", run_command: "sh" };
+export const RUN_BIN = { run_python: "python", file_job: "bird-job", run_command: "sh", project_run: "sh" };
 
 export const LIVE_KEEP = 6000; // characters of a running program's output kept in the page (its end)
 
@@ -46,7 +46,7 @@ export function commandOf(tool, args) {
   const a = args && typeof args === "object" ? args : {};
   // a console command is its own line after the prompt, exactly as Bird typed it; one that goes on over several lines
   // (a heredoc that writes a project's file) shows its first line there and the rest as a program under it (v5)
-  if (tool === "run_command") {
+  if (tool === "run_command" || tool === "project_run") {
     const full = String(a.command ?? "").trim();
     const at = full.indexOf("\n");
     return at < 0
@@ -131,9 +131,34 @@ export function sessionRuns(turn, cards) {
   });
 }
 
+const BG_STATES = new Set(["running", "done", "stopped", "timed_out"]);
+
+/** A command Bird started in the background (Bird Runner v8: the card's ``bg``), with its latest state: the turn's
+ *  « bg_task » events (turn.bg[id], sent by the harness from the runner) over the card's own. A turn that ended
+ *  with no later state stopped it (no task outlives its turn). {id, status, exit, out, ms} or null. */
+export function bgOf(w, turn) {
+  if (!w || !w.bg || typeof w.bg.id !== "string" || !/^b[0-9a-f]{8}$/.test(w.bg.id)) return null;
+  const live = turn && turn.bg && typeof turn.bg === "object" ? turn.bg[w.bg.id] : null;
+  let status = BG_STATES.has(live?.status) ? live.status : BG_STATES.has(w.bg.status) ? w.bg.status : "running";
+  const working = !turn || turn.status === "running" || turn.status === "slice" || turn.status === "confirm";
+  if (status === "running" && !working) status = "stopped";
+  const exit = Number.isInteger(live?.exit_code) ? live.exit_code : Number.isInteger(w.exit_code) ? w.exit_code : null;
+  const out = typeof live?.out === "string" && live.out.length >= String(w.stdout || "").length ? live.out : w.stdout;
+  const ms = Number.isFinite(Number(live?.ms)) && live?.ms !== null ? Number(live.ms) : w.ms;
+  return { id: w.bg.id, status, exit, out: String(out || ""), ms: Number.isFinite(Number(ms)) ? Number(ms) : null };
+}
+
 /** How a run ended, from its card: "running" | "stopped" | "failed" (no result) | "timeout" | "syntax" (not run:
- *  the harness found a syntax error before sending it) | "error" | "ok". */
-export function runState(w) {
+ *  the harness found a syntax error before sending it) | "error" | "ok"; a background task: "bg" while it runs,
+ *  "bgstopped" once stopped, else as a run. */
+export function runState(w, turn) {
+  const bg = bgOf(w, turn);
+  if (bg) {
+    if (bg.status === "running") return "bg";
+    if (bg.status === "stopped") return "bgstopped";
+    if (bg.status === "timed_out") return "timeout";
+    return bg.exit ? "error" : "ok";
+  }
   if (w.live) return w.live;
   if (w.timed_out) return "timeout";
   if (w.checked === "syntax") return "syntax";
