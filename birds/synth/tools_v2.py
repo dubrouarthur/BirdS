@@ -1634,6 +1634,18 @@ ACK_REPLIES = {"fr": ["Avec plaisir !", "Je t'en prie.", "Avec plaisir, bonne jo
 
 
 def followup_record(tool: str, rng: random.Random) -> dict | None:
+    """One follow-up record; a draw whose user turn copies an evaluation item (short follow-ups such as « et pour
+    8 personnes ? » also live in the fixed batteries) is drawn again, so the gate never has to drop it."""
+    from birds.synth import contam_gate
+
+    for _ in range(8):
+        rec = _followup_once(tool, rng)
+        if rec is None or not contam_gate.record_hit(rec):
+            return rec
+    return None
+
+
+def _followup_once(tool: str, rng: random.Random) -> dict | None:
     lang = "en" if rng.random() < EN_SHARE else "fr"
     got = FOLLOWUPS[tool](rng, lang)
     first, text, calls = got[:3]
