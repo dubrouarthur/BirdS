@@ -59,5 +59,10 @@ from birds.harness.tools.qr import make_qr  # noqa: E402  (QR codes: segno, loca
 
 OPENDATA_TOOLS["make_diagram"] = make_diagram
 OPENDATA_TOOLS["make_qr"] = make_qr
+from birds.harness.tools.connectors import (
+    connect_mcp,  # noqa: E402  (MCP connectors from the chat: a card, never a connection)
+)
+
+OPENDATA_TOOLS["connect_mcp"] = connect_mcp
 
 __all__ = ["OPENDATA_TOOLS"]
