@@ -189,9 +189,11 @@ def _quoted(msg: str) -> str:
 
 
 def diagnose(code: str, stderr: str, *, exit_code: int = 1, files: dict[str, Path] | None = None,
-             timed_out: bool = False, wall: float = 0.0) -> Diag | None:  # fmt: skip
+             timed_out: bool = False, wall: float = 0.0, state: bool = False) -> Diag | None:  # fmt: skip
     """The failure of one run, read from the runner's real result. ``files``: the files of the conversation in the
-    working folder ({name: local path}), for a FileNotFoundError or a missing column. None when nothing failed."""
+    working folder ({name: local path}), for a FileNotFoundError or a missing column. ``state``: the runs of the
+    conversation keep their variables (birds/harness/pystate.py), which a NameError hint says. None when nothing
+    failed."""
     files = files or {}
     if timed_out:
         return Diag("timeout", "Timeout", f"stopped after {wall:g} s" if wall else "time limit reached",
@@ -218,11 +220,11 @@ def diagnose(code: str, stderr: str, *, exit_code: int = 1, files: dict[str, Pat
     if frames and frames[-1] not in own:
         where = _library(frames[-1]["file"])
     d = Diag("other", etype, emsg, line, where=where, context=_context(code, line))
-    _classify(d, stderr, files)
+    _classify(d, stderr, files, state)
     return d
 
 
-def _classify(d: Diag, stderr: str, files: dict[str, Path]) -> None:
+def _classify(d: Diag, stderr: str, files: dict[str, Path], state: bool = False) -> None:
     e, msg = d.error, d.message
     names = sorted(files)
     if _NETWORK.search(f"{e}: {msg}") or _NETWORK.search(str(stderr or "")[-600:]):
@@ -251,6 +253,10 @@ def _classify(d: Diag, stderr: str, files: dict[str, Path]) -> None:
             d.hint = f"Add `{ALIASES[name]}` at the top of the program."
         elif mean:
             d.hint = f"A typo: Python suggests '{mean.group(1)}' instead of '{name}'."
+        elif name and state:
+            d.hint = (f"'{name}' is not defined: no line of this program and no earlier kept run created it (earlier "
+                      "runs keep variables for 30 min in this conversation; files stay in the folder). Define or load "
+                      "it in this program.")  # fmt: skip
         else:
             d.hint = (f"'{name}' is not defined in this program. Every run_python call starts a NEW Python process: "
                       "variables, functions and imports of an earlier call are gone (files written earlier are still "

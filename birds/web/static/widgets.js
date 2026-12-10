@@ -37,11 +37,13 @@ import { SCHOOLS_RENDER, schoolsAsks, schoolsText } from "./schools.js"; // the 
 import { DEMARCHE_RENDER, demarcheText } from "./demarche.js"; // Service-Public fiches: the « Fiche démarche » card
 import { RECIPE_RENDER, recipeText } from "./recipe.js"; // recipes: the « Fiche recette » card (find_recipe)
 import { BRIEF_RENDER, briefAsks, briefText, useBriefIcons } from "./brief.js"; // the morning brief card
+import { CONNECTOR_RENDER, connectorAsks, connectorsText } from "./connectors.js"; // MCP connectors (connect_mcp)
 import { TERMINAL_RENDER, renderConsole, terminalText } from "./terminal.js"; // the runs on Bird's remote computer
 export { feedLive } from "./terminal.js"; // a running program's output, written in its console as it comes (app.js)
 import { TOOLDOWN_RENDER, unavailableText } from "./tooldown.js"; // a data source down: the calm card
 import { ASK_USER_RENDER, askUserText } from "./ask-user.js"; // Bird's clarifying question (clarify.py)
 import { RECALL_RENDER, recallText } from "./recall.js"; // the person's own past exchanges and notes (personal recall)
+import { KNOWLEDGE_RENDER, knowledgeText } from "./knowledge-card.js"; // the passages of the person's documents
 import { unknownTypes } from "./update-data.js"; // a card this page is too old to draw (a deployment since)
 
 const OSM_COPYRIGHT = "https://www.openstreetmap.org/copyright";
@@ -2597,6 +2599,8 @@ export function widgetAsks(w) {
       return plain(w.asks);
     case "brief":
       return plain(briefAsks(w));
+    case "connector": // add / remove / list a connector (birds/harness/tools/connectors.py asks)
+      return plain(connectorAsks(w));
     case "identifier":
       return plain(identifierAsks(w));
     case "draw": // the drawing's next steps (birds/harness/draw.py asks): each re-draws the next version
@@ -2698,10 +2702,12 @@ const RENDER = {
   ...DEMARCHE_RENDER, // Service-Public fiches (demarche.js)
   ...RECIPE_RENDER, // recipes read from a page's schema.org/Recipe (recipe.js)
   ...BRIEF_RENDER, // the morning brief (brief.js)
+  ...CONNECTOR_RENDER, // MCP connectors: the « Connecteur » card (connectors.js)
   ...TERMINAL_RENDER, // a run on Bird's remote computer (terminal.js)
   ...TOOLDOWN_RENDER, // a data source down (tooldown.js)
   ...ASK_USER_RENDER, // Bird's clarifying question (ask-user.js)
   ...RECALL_RENDER, // the personal recall: past exchanges, deliverables, notes (recall.js)
+  ...KNOWLEDGE_RENDER, // « Bases de connaissances »: the passages kept (knowledge-card.js)
 };
 useBriefIcons(wxIcon); // the morning brief draws the weather card's own glyphs
 useMapFrame(mapFrame); // open data: the commune card's map is the same frame as the others
@@ -2835,6 +2841,8 @@ export function widgetsText(turn, markdown = false) {
       out.push(demarcheText(w, markdown)); // Service-Public fiches (demarche.js)
     } else if (w.type === "recipe") {
       out.push(recipeText(w, markdown)); // recipes (recipe.js)
+    } else if (w.type === "connector") {
+      out.push(connectorsText(w, markdown)); // MCP connectors (connectors.js): never a token
     } else if (w.type === "terminal") {
       out.push(terminalText(w)); // a run on Bird's remote computer (terminal.js)
     } else if (w.type === "unavailable" || w.type === "place_alts") {
@@ -2843,6 +2851,8 @@ export function widgetsText(turn, markdown = false) {
       out.push(routeText(w, markdown)); // road routes (route.js)
     } else if (w.type === "recall" || w.type === "memory_notes") {
       out.push(recallText(w)); // the personal recall (recall.js)
+    } else if (w.type === "knowledge") {
+      out.push(knowledgeText(w)); // the passages of the person's documents (knowledge-card.js)
     } else if (w.type === "ask_user") {
       out.push(askUserText(w)); // Bird's clarifying question (ask-user.js)
     } else out.push(opendataText(w, markdown)); // open data ("" for other types)

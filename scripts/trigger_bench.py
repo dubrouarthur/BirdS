@@ -39,6 +39,7 @@ import bench_charts  # noqa: E402  (chart type from the data, edits of the chart
 import bench_clarify  # noqa: E402  (Bird's clarifying question: kept when it is needed, dropped when it over-asks)
 import bench_code_pictures  # noqa: E402  (pictures of an open code page: searched, never invented)
 import bench_compile  # noqa: E402  (« fais pour tous les episodes »: a table compiled from public sources, 04/12/2026)
+import bench_connectors  # noqa: E402  (the chat's MCP connectors: add, remove, list; 10/12/2026)
 import bench_console  # noqa: E402  (the console of Bird's remote computer: the words that offer run_command)
 import bench_correction  # noqa: E402  (« pas du tout, c'est … », « non »: re-research, never a replay; 04/12/2026)
 import bench_deck_charts  # noqa: E402  (charts in decks and documents: true, sensible, sourced, in every format)
@@ -55,6 +56,7 @@ import bench_fuel  # noqa: E402  (fuel prices at the stations near a French plac
 import bench_giveup  # noqa: E402  (answers that give up: the retry ladder of birds/harness/persist.py)
 import bench_grounding  # noqa: E402  (research before writing: a deck or a document about something real)
 import bench_identifier  # noqa: E402  (IBAN, SIREN / SIRET, VAT numbers to verify)
+import bench_knowledge  # noqa: E402  (the person's knowledge bases: « # » base searched, never small talk; 10/12/2026)
 import bench_ledger  # noqa: E402  (« Mes comptes en 2 minutes »: the user's FEC, the SIG, cash, tiers, balance)
 import bench_maps  # noqa: E402  (maps: 200 realistic asks + 60 office prompts, 30 + 15 held out)
 import bench_medicine  # noqa: E402  (official reference card of a named medicine: BDPM; never advice)
@@ -1885,7 +1887,8 @@ def labels_cross_no(mine) -> list[str]:
 
 DIAGRAM_ASKS = {q for q, _ in bench_diagram.DIAGRAM_YES}  # a diagram asked in another family's "no"
 QR_ASKS = {q for q, _ in bench_qr.QR_YES}
-DRAW_ASKS = {q for q, _ in bench_draw.DRAW_YES}  # a drawing asked in another family's "no" (« dessine-moi un mouton »)
+DRAW_ASKS = {q for q, _ in bench_draw.DRAW_YES}
+CONNECT_ASKS = {q for q, _, _ in bench_connectors.CONNECT_YES + bench_connectors.HELD_OUT_YES}  # a drawing asked in another family's "no" (« dessine-moi un mouton »)
 
 
 def draw_alone(item) -> bool:
@@ -2257,6 +2260,19 @@ if __name__ == "__main__":
         ("qr", bench_qr.QR_YES, bench_qr.QR_NO, bench_qr.started, bench_qr.touched),
         ("qr_fields", bench_qr.QR_FIELDS, [], bench_qr.read_ok),
         ("qr_cross", [], tools_cross_no(QR_ASKS), bench_qr.touched),
+        # the chat's MCP connectors (scripts/bench_connectors.py, docs/MCP.md): add one by name or address, remove,
+        # list; never a question about MCP, code, a comparison, grammar's « connecteurs », a cable, a document edit
+        ("connectors", bench_connectors.CONNECT_YES, bench_connectors.CONNECT_NO, bench_connectors.started,
+         bench_connectors.touched),
+        ("connectors_held_out", bench_connectors.HELD_OUT_YES, bench_connectors.HELD_OUT_NO, bench_connectors.started,
+         bench_connectors.touched),
+        # the router's veto keeps the look-alikes away even when the model picks connect_mcp
+        ("connectors_veto", bench_connectors.CONNECT_YES + bench_connectors.HELD_OUT_YES,
+         bench_connectors.CONNECT_NO + bench_connectors.HELD_OUT_NO, bench_connectors.not_vetoed,
+         lambda q: not bench_connectors.vetoed(q)),
+        # every ask and every "no" of the other families: never a connector card
+        ("connectors_cross", [], [q for q in tools_cross_no(CONNECT_ASKS) + opendata_cross_no()
+                                  if q not in CONNECT_ASKS], bench_connectors.touched),
         # identifiers to verify (scripts/bench_identifier.py): an IBAN, a VAT number, a SIREN or SIRET
         ("identifier", bench_identifier.IDENT_YES, bench_identifier.IDENT_NO, bench_identifier.started,
          bench_identifier.touched),
@@ -2443,6 +2459,9 @@ if __name__ == "__main__":
         ("recall_veto", [], bench_recall.RECALL_NO, lambda q: not bench_recall.vetoed_everywhere(q)),
         # every "no" and every ask of the other families: never the person's past
         ("recall_cross", [], about_cross_no(), bench_recall.touched),
+        # the person's knowledge bases (scripts/bench_knowledge.py, docs/KNOWLEDGE.md): with a base attached by « # »,
+        # a question is searched with the person's words; never a greeting, a thanks, « traduis ta réponse », a paste
+        ("knowledge", bench_knowledge.KNOWLEDGE_YES, bench_knowledge.KNOWLEDGE_NO, bench_knowledge.searched),
         # Bird's clarifying question (scripts/bench_clarify.py, birds/harness/clarify.py): the model decides to ask;
         # its question reaches the person on an ambiguous request and is dropped on known over-asks (a named subject,
         # a date, small talk, « fais au mieux », a knowledge question); never twice in a row

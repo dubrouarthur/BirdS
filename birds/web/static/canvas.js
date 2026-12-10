@@ -20,6 +20,7 @@ import {
 } from "./core.js";
 import { STRINGS } from "./i18n.js";
 import { CANVAS_STRINGS } from "./canvas-i18n.js";
+import { GIT_STRINGS } from "./canvas-git-data.js"; // the « Projet » tab (canvas-git.js, loaded on first use)
 import { noteHabit } from "./personal.js"; // a deck theme chosen by hand: a click counted, never a word
 import { renderMarkdown } from "./markdown.js";
 import { chartSvg } from "./previews.js";
@@ -56,6 +57,8 @@ import * as gridjs from "./canvas-grid.js";
 
 Object.assign(STRINGS.fr, CANVAS_STRINGS.fr);
 Object.assign(STRINGS.en, CANVAS_STRINGS.en);
+Object.assign(STRINGS.fr, GIT_STRINGS.fr);
+Object.assign(STRINGS.en, GIT_STRINGS.en);
 
 const REF_TEXT_CHARS = 16000; // the text sent with a reference, panel closed (canvas_web.REF_TEXT_CHARS)
 const HELD_DOC_CHARS = 300000; // the deliverable a phone sends whole, sheet closed (canvas_web.MAX_DOC_CHARS: 400 000)
@@ -402,7 +405,108 @@ async function toJpeg(bmp, side, quality) {
 function pushVersion(a, doc, label, changes = null, opts = {}) {
   const prev = a.versions.at(-1)?.doc;
   if (!changes && prev && doc.kind === "code") changes = cc.diffFiles(prev, doc);
-  return addVersion(a, doc, label, { changes, ...opts });
+  const out = addVersion(a, doc, label, { changes, ...opts });
+  // a code project (docs/CODE_PROJECTS.md): every new version is a commit of its repository, a moment later
+  if (a.project?.id && doc.kind === "code" && !gitQuiet) gitSync(a, opts.manual ? "manual" : "bird", prev, doc);
+  return out;
+}
+
+// ------------------------------------------------------------------ code projects (git), canvas-git.js
+
+let git = null; // canvas-git.js, once loaded
+let gitQuiet = false; // a version that comes from the repository itself: nothing to commit
+const gitTimers = new Map();
+const gitPending = new Map(); // aid → the files changed since the last commit (only those are sent: a file the
+// model changed in the repository with its tools, open here unchanged, is never written back over its new text)
+const loadGit = () => (git ? Promise.resolve(git) : import("./canvas-git.js").then((m) => (git = m)));
+
+function gitSync(a, source, prev, doc) {
+  const c = conv;
+  const before = new Map(prev ? cc.filesOf(prev).map((f) => [f.name, f.text]) : []);
+  const names = gitPending.get(a.aid) || new Set();
+  for (const f of cc.filesOf(doc)) if (before.get(f.name) !== f.text) names.add(f.name);
+  gitPending.set(a.aid, names);
+  if (!names.size) return;
+  clearTimeout(gitTimers.get(a.aid));
+  gitTimers.set(
+    a.aid,
+    setTimeout(() => {
+      gitTimers.delete(a.aid);
+      const only = [...(gitPending.get(a.aid) || [])];
+      gitPending.delete(a.aid);
+      const words = (c?.turns || []).filter((x) => x.role === "user").at(-1)?.content || "";
+      loadGit().then((m) => m.sync(gitCtx(a, c), String(words).slice(0, 2000), source, only));
+    }, 1500), // a run of typing is one commit
+  );
+}
+
+/** What canvas-git.js may do with an artifact: read its files, make a version from the repository's, open a project. */
+function gitCtx(a, c = conv) {
+  const shown = () => !!panel && !panel.hidden && c === conv && view.aid === a.aid;
+  return {
+    a,
+    doc: () => current(a),
+    files: () => cc.filesOf(current(a)),
+    headers: () => handlers.headers(),
+    save: () => handlers.save(c),
+    render: () => shown() && render(),
+    focus: (sel) => panel?.querySelector(sel)?.focus(),
+    showFile: (name) => {
+      Object.assign(view, { file: name, userFile: true, tab: "code", userTab: true });
+      render();
+    },
+    /** A new version with these files (the others kept); from the repository, so not committed again. */
+    setFiles: (files, label, { show = null } = {}) => {
+      const doc = clone(current(a));
+      for (const f of files) cc.setFile(doc, f.name, f.text);
+      gitQuiet = true;
+      try {
+        pushVersion(a, doc, label);
+      } finally {
+        gitQuiet = false;
+      }
+      a.fresh = true;
+      if (show) Object.assign(view, { file: show, userFile: true, tab: "code", userTab: true });
+      handlers.save(c);
+      if (shown()) render();
+      handlers.changed?.(a.aid);
+    },
+    /** An imported project: a new code artifact bound to its repository, its first files open. */
+    newProject: (st, files) => {
+      const aid = `l${Date.now().toString(16)}${Math.random().toString(16).slice(2, 6)}`;
+      const list = files.map((f) => ({ name: f.name, lang: cc.nameLang(f.name), text: f.text }));
+      const e = list[cc.entryIndex(list)];
+      const doc = {
+        v: 1,
+        kind: "code",
+        title: st.name,
+        lang: (c?.lang || state.prefs.lang) === "en" ? "en" : "fr",
+        code: { lang: e.lang, text: e.text, entry: e.name, files: list },
+        media: {},
+      };
+      const s = store(c);
+      const made = { aid, kind: "code", versions: [], cur: 0, draft: null };
+      made.project = { id: st.project, head: st.head, branch: st.branch, name: st.name };
+      s.list[aid] = made;
+      gitQuiet = true;
+      try {
+        pushVersion(made, doc, t("git.imp.label"));
+      } finally {
+        gitQuiet = false;
+      }
+      made.fresh = true;
+      s.active = aid;
+      handlers.save(c);
+      open(aid, { focus: true });
+      Object.assign(view, { tab: "project", userTab: true });
+      render();
+    },
+  };
+}
+
+/** « Importer un projet » (the « Projet » tab, the quick action): a Git URL or a .zip, opened in a new code canvas. */
+export function openImport(c = conv) {
+  return loadGit().then((m) => m.openImport(gitCtx({ aid: "", project: null }, c)));
 }
 
 const clone = (x) => JSON.parse(JSON.stringify(x));
@@ -464,6 +568,7 @@ export function setConversation(c) {
   });
   closePops();
   const s = store(c);
+  if (s.deliver) setTimeout(() => pendingDeliver(c), 0); // a file asked while this conversation was not shown
   if (!panel || panel.hidden) return;
   if (hosted) {
     // a workbook shown beside the chat belongs to the conversation it came from; the same one loaded again keeps it
@@ -476,8 +581,65 @@ export function setConversation(c) {
   else open(s.active, { focus: false });
 }
 
+/** Bird saved a version of the open code project during its work loop (birds/canvas/work.py): the Projet tab and
+ *  the files open in the editor follow, at most every 2 s (the canvas gets the page's new version at the turn's end). */
+let projectTimer = 0;
+export function onProject(c, ev) {
+  const held = store(c).list[store(c).active];
+  if (!held?.project?.id || held.kind !== "code" || held.project.id !== ev.id || c !== conv || projectTimer) return;
+  projectTimer = setTimeout(() => {
+    projectTimer = 0;
+    loadGit().then((m) => m.refresh(gitCtx(held, c)));
+  }, 2000);
+}
+
+/** « Exporte-le en .docx » (the router's « deliver »): the version shown, opened, and its file made here, with its
+ *  pictures; a Word file opened from the person's own .docx comes back patched (exportAs). The event can land while
+ *  another conversation is shown, or for a deliverable this browser no longer holds (the server sends the version
+ *  it handed over): the file waits on its conversation and is made when that conversation is shown again, never
+ *  lost and never downloaded from the wrong page (review finding 11, 10/12/2026). */
+function deliver(c, ev) {
+  const fmt = /^(docx|pptx|xlsx|pdf|md|html|csv)$/.test(ev.format || "") ? ev.format : "";
+  if (!fmt) return false;
+  const s = store(c);
+  let a = s.list[ev.aid];
+  if (!a?.versions?.length && ev.doc && typeof ev.doc === "object") {
+    a = s.list[ev.aid] ||= { aid: ev.aid, kind: ev.kind || ev.doc.kind, versions: [], cur: 0, draft: null };
+    pushVersion(a, ev.doc, t("cv.label.created"));
+  }
+  if (!a?.versions?.length) {
+    if (c === conv) toast(t("cv.deliver.missing"), "error");
+    return false;
+  }
+  if (c !== conv) {
+    s.deliver = { aid: ev.aid, format: fmt };
+    return false;
+  }
+  delete s.deliver;
+  const doc = a.versions[a.cur]?.doc || a.versions.at(-1)?.doc;
+  s.active = ev.aid;
+  if (!panel || panel.hidden || view.aid !== ev.aid) open(ev.aid, { focus: false });
+  exportAs(doc, fmt);
+  return false;
+}
+
+/** A file asked while another conversation was shown (deliver): made now that its conversation is back. */
+export function pendingDeliver(c) {
+  const s = store(c);
+  const d = s.deliver;
+  if (!d || c !== conv) return null;
+  delete s.deliver;
+  if (!s.list[d.aid]?.versions?.length) return null;
+  deliver(c, { type: "canvas", phase: "deliver", aid: d.aid, format: d.format });
+  return d;
+}
+
 /** ``canvas`` and ``canvas_media`` events. Returns true when the turn's card should be redrawn. */
 export function onEvent(c, turn, ev) {
+  if (ev.type === "project") {
+    onProject(c, ev);
+    return false;
+  }
   if (ev.type === "canvas_media") {
     keepMedia(c, ev.aid, ev.media);
     const a = art(ev.aid, c);
@@ -485,6 +647,7 @@ export function onEvent(c, turn, ev) {
     return false;
   }
   if (ev.type !== "canvas" || typeof ev.aid !== "string") return false;
+  if (ev.phase === "deliver") return deliver(c, ev);
   // a version from Bird while a section is open in the rich editor: the typing is saved first, the new one on top
   if (editing?.aid === ev.aid && c === conv) leaveEditor(false);
   const s = store(c);
@@ -555,6 +718,11 @@ export function onEvent(c, turn, ev) {
       version: a.versions.at(-1).n,
     };
     madeBy(turn, a, Number.isInteger(ev.base) ? ev.base : null);
+    // « voir Bird agir »: the steps of a document's change (the harness's diff, docsteps.steps), replayed on its pages
+    // (kept beside the artifact, never saved with it)
+    if (ev.doc.kind === "doc" && Array.isArray(ev.steps) && ev.steps.length && a.versions.length > 1)
+      acting.set(a, { steps: ev.steps.slice(0, 12), n: a.versions.at(-1).n, prev: a.versions.at(-2).n });
+    else acting.delete(a);
   }
   if (c !== conv) return true;
   if (ev.open !== false && ev.phase !== "abort") {
@@ -567,8 +735,10 @@ export function onEvent(c, turn, ev) {
     } else if (!shown)
       open(ev.aid, { focus: false, quiet: ev.phase === "stream" });
     else render();
-    if (ev.phase === "final" && panel && !panel.hidden && view.aid === ev.aid)
-      showChanged(a);
+    if (ev.phase === "final" && panel && !panel.hidden && view.aid === ev.aid) {
+      if (acting.has(a)) actOn(a);
+      else showChanged(a);
+    }
   } else if (view.aid === ev.aid) render();
   return true;
 }
@@ -626,6 +796,43 @@ function showChanged(a) {
     });
     el.classList.add("is-changed");
     setTimeout(() => el.classList.remove("is-changed"), 1500);
+  });
+}
+
+let actor = null; // Bird's cursor on the document shown (bird-cursor.js, loaded on first use)
+const acting = new WeakMap(); // artifact -> the steps of its newest version, until they are replayed
+/** « Voir Bird agir » on a document: Bird's cursor goes to each section its change touched, selects the first new
+ * words, the section appears, then the next one; a live line with Stop, then a summary with « Annuler ce tour » (the
+ * version before it made the newest again, as « Annuler »). The steps are the harness's (docsteps.steps). */
+function actOn(a) {
+  const job = acting.get(a);
+  if (!job || !panel || panel.hidden || view.aid !== a.aid) return; // kept until the panel shows it (open)
+  acting.delete(a);
+  if (a.versions.at(-1)?.n !== job.n || viewingOld(a)) return; // a newer version, or an older one shown
+  a.changed = null; // the cursor shows where: no second scroll and flash
+  requestAnimationFrame(async () => {
+    let M;
+    try {
+      M = await import("./bird-cursor.js");
+    } catch {
+      return;
+    }
+    const doc = panel?.querySelector(".cv-doc");
+    const body = doc?.closest(".cv-body");
+    if (!doc || !body?.parentElement || view.aid !== a.aid) return;
+    actor?.dispose();
+    actor = M.playOnDoc(doc, body.parentElement, job.steps, {
+      lang: state.prefs?.lang === "en" ? "en" : "fr",
+      onUndo: async () => {
+        if (a.versions.at(-1)?.n !== job.n || !restoreVersion(a, job.prev)) return false;
+        a.versions.at(-1).you = true;
+        handlers.save(conv);
+        if (view.aid === a.aid) render();
+        handlers.changed?.(a.aid);
+        announce(t("cv.undo.done"));
+        return true;
+      },
+    });
   });
 }
 
@@ -715,6 +922,10 @@ export function followBranch(c, dropped = null) {
 
 /** The answer's ``canvas`` field: a document a trained file tool made arrives here (not streamed). */
 export function onAnswer(c, turn, ref) {
+  // a code project in hand: the model may have read, edited and committed it with its tools this turn
+  const held = store(c).list[store(c).active];
+  if (held?.project?.id && held.kind === "code" && c === conv)
+    setTimeout(() => loadGit().then((m) => m.refresh(gitCtx(held, c))), ref?.doc ? 1800 : 0);
   if (!ref || typeof ref.aid !== "string") return;
   // the card says the version the canvas numbered (after a regenerate the server's own count can lag behind)
   if (turn.canvasMade?.aid === ref.aid && turn.answer?.canvas?.aid === ref.aid)
@@ -791,6 +1002,8 @@ export function payload(c) {
     const ref = { aid: a.aid, version: v.n, kind: a.kind, open: false };
     // its text (never the whole document, never an edit): « qu'as-tu mis sur la diapo 4 ? » is answered from it
     if (a.kind === "deck" || a.kind === "doc") ref.text = docText(v.doc).slice(0, REF_TEXT_CHARS);
+    // a code project: its tools stay offered with the panel closed (codegit_tools)
+    if (a.kind === "code" && a.project?.id) ref.project = { id: a.project.id, head: a.project.head || null };
     return { canvas: ref };
   }
   // words selected in the editor, then the sheet closed to type (a phone): the question is about the document in
@@ -798,6 +1011,7 @@ export function payload(c) {
   const asked = !!tgt?.quote && tgt.aid === a.aid;
   const out = { aid: a.aid, version: v.n, doc: clone(v.doc), open: !!shown || asked };
   if (fresh) out.fresh = true;
+  if (a.kind === "code" && a.project?.id) out.project = { id: a.project.id, head: a.project.head || null };
   // the versions held here (number and label): « annule », « reviens à la v2 » name one, the server never had them
   out.versions = a.versions.slice(-30).map((x) => ({ n: x.n, label: x.label }));
   // the charts the conversation showed: « insère cette courbe dans le document » places the last one as it is
@@ -1295,6 +1509,8 @@ export function open(aid, { focus = true, quiet = false } = {}) {
   if (first) handlers.onOpen?.(before);
   store().active = aid;
   render();
+  // a phone: the change made while the sheet was closed is replayed once it opens on it (« voir Bird agir »)
+  if (acting.has(a)) actOn(a);
   const modal = isModal();
   setModal(modal || sheetFull);
   if (first && !quiet)
@@ -5607,6 +5823,7 @@ function codeView(a, doc) {
     [
       ["preview", t("cv.tab.preview")],
       ["code", t("cv.tab.code")],
+      ["project", t("git.tab")],
     ].map(([id, label]) =>
       h(
         "button",
@@ -5627,13 +5844,13 @@ function codeView(a, doc) {
             panel.querySelector(`#cv-tab-${id}`)?.focus();
           },
           onkeydown: (e) => {
-            if (!PREVIEW.has(lang)) return;
-            if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
-              view.userTab = true;
-              view.tab = view.tab === "preview" ? "code" : "preview";
-              render();
-              panel.querySelector(`#cv-tab-${view.tab}`)?.focus();
-            }
+            if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+            const ids = (PREVIEW.has(lang) ? ["preview"] : []).concat("code", "project");
+            const i = ids.indexOf(view.tab);
+            view.userTab = true;
+            view.tab = ids[(i + (e.key === "ArrowRight" ? 1 : ids.length - 1)) % ids.length];
+            render();
+            panel.querySelector(`#cv-tab-${view.tab}`)?.focus();
           },
         },
         label,
@@ -5650,9 +5867,11 @@ function codeView(a, doc) {
         }),
   );
   const pane =
-    view.tab === "preview"
-      ? previewPane(a, doc, lang, files, open)
-      : codePane(a, doc, files, open);
+    view.tab === "project"
+      ? projectPane(a)
+      : view.tab === "preview"
+        ? previewPane(a, doc, lang, files, open)
+        : codePane(a, doc, files, open);
   return h(
     "div",
     { class: "cv-body cv-codebody", "data-aid": a.aid, "data-tab": view.tab },
@@ -5663,6 +5882,22 @@ function codeView(a, doc) {
 }
 
 const WEB_PREVIEW = new Set(["html", "svg", "js", "css"]);
+
+/** The « Projet » tab: its files, its history, its branches, import and publish (canvas-git.js). */
+function projectPane(a) {
+  const box = h("div", {
+    class: "cv-pane cv-project",
+    id: "cv-pane-project",
+    role: "tabpanel",
+    "aria-labelledby": "cv-tab-project",
+  });
+  if (git) box.append(git.pane(gitCtx(a)));
+  else {
+    box.append(h("p", { class: "cg-note", role: "status", text: t("git.loading") }));
+    loadGit().then(() => view.aid === a.aid && view.tab === "project" && render());
+  }
+  return box;
+}
 
 function deviceBar() {
   view.device ||= "fit"; // the page at the panel's width; a device button shows it at that device's width

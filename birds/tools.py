@@ -279,6 +279,10 @@ EXTRA_TOOLS += FILEJOB_SCHEMAS
 from birds.console_schemas import CONSOLE_SCHEMAS  # noqa: E402
 
 EXTRA_TOOLS += CONSOLE_SCHEMAS
+# --- knowledge bases (birds/knowledge_schemas.py): offered only when the turn carries a base (docs/KNOWLEDGE.md)
+from birds.knowledge_schemas import KNOWLEDGE_SCHEMAS  # noqa: E402
+
+EXTRA_TOOLS += KNOWLEDGE_SCHEMAS
 EXTRA_TOOL_NAMES = [t["function"]["name"] for t in EXTRA_TOOLS]
 PRODUCT_TOOLS = BIRD_TOOLS + EXTRA_TOOLS
 PRODUCT_TOOL_NAMES = [t["function"]["name"] for t in PRODUCT_TOOLS]

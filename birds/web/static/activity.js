@@ -203,12 +203,14 @@ export function activityEl(turn, entry, body) {
   const a = entry.act || (entry.act = build(turn));
   a.turn = turn;
   a.fill = body;
+  // opened on the reasoning while it was written: folded again once the answer streams (reopened, it stays open)
+  if (A.foldsOnAnswer(a.el.dataset.state, view.state) && turn.ui.steps === true) turn.ui.steps = undefined;
   a.el.dataset.state = view.state;
   a.box.className = `steps act${writing ? " act-folded" : " act-live"}${work ? "" : " act-flat"}`;
   a.summary.tabIndex = work ? 0 : -1;
   const text = writing ? summaryText(turn) || t("steps.title") : view.text;
   if (a.text !== text) {
-    if (writing) a.now.replaceChildren(...summaryNodes(text));
+    if (writing) a.now.replaceChildren(...summaryNodes(text).filter(Boolean)); // (a null child would read « null »)
     else a.now.textContent = text;
     a.now.title = text;
     if (a.text !== null) {
@@ -242,12 +244,12 @@ export function activityEl(turn, entry, body) {
   a.auto.hidden = !slow;
   // while the reasoning is written (« reasoning_live »), its freshest lines; then the summary of the whole one
   const live = !writing && typeof turn.thinkingLive === "string";
-  const peek = writing ? "" : live ? A.thinkingTail(turn.thinkingLive) : A.reasoningPeek(turn.reasoning);
+  const peek = writing ? "" : live ? A.thinkingTail(turn.thinkingLive, 200) : A.reasoningPeek(turn.reasoning);
   if (a.peekText.textContent !== peek) a.peekText.textContent = peek;
   a.peek.classList.toggle("act-peek-live", live);
   if (live) a.peek.setAttribute("aria-hidden", "true");
   else a.peek.removeAttribute("aria-hidden");
-  a.peek.hidden = !peek && !live; // a live reasoning keeps its three lines from its first word: nothing jumps
+  a.peek.hidden = !peek && !live; // a live reasoning keeps its two lines from its first word: nothing jumps
   const note = writing ? "" : failureNote(turn); // hidden while the list is open (CSS): the step's row says it
   if (a.note.textContent !== note) a.note.textContent = note;
   a.note.hidden = !note;

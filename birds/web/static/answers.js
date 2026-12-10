@@ -437,8 +437,10 @@ export function setSourcesOpen(pill, open) {
 /** What the bubble of citation [n] says, read from the source card it points to (never from the model's text). */
 export function citeFacts(item) {
   const link = item.querySelector(".source-body > a");
-  const title = (link || item.querySelector(".source-body > span"))?.textContent?.trim() || "";
+  const kb = item.querySelector(".source-body > .source-kb-open"); // a passage of the person's documents
+  const title = (link || kb || item.querySelector(".source-body > span"))?.textContent?.trim() || "";
   return {
+    ...(kb ? { kb: { base: kb.dataset.kbBase || "", doc: kb.dataset.kbDoc || "", passage: kb.dataset.kbPassage || "" } } : {}),
     n: item.querySelector(".source-n")?.textContent?.trim() || "",
     title,
     url: link?.href || "",
@@ -486,10 +488,15 @@ function showBubble(anchor) {
   const head = document.createElement("p");
   head.className = "cite-bubble-host";
   head.textContent = `${f.n} · ${f.host}`.replace(/^ · /, "");
-  const title = document.createElement(f.url ? "a" : "p");
+  const title = document.createElement(f.url ? "a" : f.kb ? "button" : "p");
   title.className = "cite-bubble-title";
   title.textContent = f.title;
   if (f.url) Object.assign(title, { href: f.url, target: "_blank", rel: "noopener noreferrer", referrerPolicy: "no-referrer" });
+  if (f.kb) {
+    // the document opens in the page's viewer, at the cited passage (knowledge.js)
+    title.type = "button";
+    title.addEventListener("click", () => (hideBubble(), document.dispatchEvent(new CustomEvent("bird:kb-open", { detail: f.kb }))));
+  }
   el.append(head, title);
   if (f.snippet) {
     const p = document.createElement("p");

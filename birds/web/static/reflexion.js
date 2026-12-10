@@ -306,7 +306,7 @@ export function thoughtLine(turn) {
  * The answer's flight header: « Bird a pris son vol en Faucon · Précis · choisi par Bird », opened on the
  * reasoning summary, the checks and the full reasoning. Null when the server sent no ``reflexion`` field.
  */
-export function renderFlight(turn, detailsFn, fullReasoning) {
+export function renderFlight(turn, detailsFn, fullReasoning, thinkMeta = "") {
   const rf = turn.answer?.reflexion;
   if (!flightShown(rf)) return null; // a quick answer Bird chose: its level is in the receipt line (flightTag)
   const facts = flightFacts(rf);
@@ -320,7 +320,8 @@ export function renderFlight(turn, detailsFn, fullReasoning) {
     "div",
     { class: "rf-body" },
     summary.length > 0 && [
-      h("p", { class: "rf-h", text: t("rf.summary") }),
+      // « Réflexion · 4 s · 310 jetons »: the trace's total, the Consumption panel's « dont réflexion » (turns.js thinkMeta)
+      h("p", { class: "rf-h", text: thinkMeta ? `${t("trace.thought")} · ${thinkMeta}` : t("rf.summary") }),
       h("ul", { class: "rf-sum" }, summary.map((s) => h("li", { text: s }))),
     ],
     facts.length > 0 && [

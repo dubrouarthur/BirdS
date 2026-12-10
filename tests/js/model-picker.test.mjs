@@ -152,3 +152,23 @@ test("Bird chooses (model_choice false): the model in use is on, the others on s
   // with the choice open again (BIRD_MODEL_CHOICE), as before
   assert.equal(modelForRequest("bird-s-4b", { ...h, model_choice: true }, "server"), "bird-s-4b");
 });
+
+test("a model the owner switched off (reason « disabled »): listed « En réserve », never used, never sent", () => {
+  const off = { ...four, default: false, available: false, reason: "disabled",
+    reason_text: { fr: "En réserve", en: "On standby" } };
+  // the 35B waking is the one in use: its own « se réveille », the 4B never takes over
+  const h = { model_choice: false, models: [off, { ...big(true), default: true }] };
+  const rows = pickerRows(h, "server", "fr");
+  assert.deepEqual(rows.map((r) => [r.id, r.disabled, r.reason, r.reasonCode, r.isDefault]), [
+    ["bird-s-4b", true, "En réserve", "disabled", false],
+    ["bird-35b", false, "", null, true],
+  ]);
+  assert.equal(pickerRows(h, "server", "en")[0].reason, "On standby");
+  assert.equal(effectiveModel("bird-s-4b", h, "server"), "bird-35b");
+  // with the choice open, a model switched off still cannot be picked
+  assert.equal(effectiveModel("bird-s-4b", { ...h, model_choice: true }, "server"), "bird-35b");
+  assert.equal(modelForRequest("bird-s-4b", { ...h, model_choice: true }, "server"), "bird-35b");
+  // every model switched off: every row « En réserve », none in use
+  const none = { model_choice: false, models: [off, { ...big(false, "disabled"), reason_text: off.reason_text }] };
+  assert.ok(pickerRows(none, "server", "fr").every((r) => r.disabled && r.reason === "En réserve"));
+});

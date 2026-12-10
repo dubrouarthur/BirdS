@@ -55,6 +55,11 @@ SHARED = {
     # « Télécharger ▾ » (modules.css) — the same app components, in the same scope, loaded after app.css
     "reasoning", "tplan-head-icon", "tplan-partial", "rf-full",
     "code-btn-t", "code-lang", "table-wrap", "tbl-actions", "tbl-btn", "tbl-head",
+    # « Voir Bird agir » (bird-cursor.js): one state set on the cells (workbook.css, under .wb-c) and on the blocks of a
+    # document (canvas.css, under .cv-doc), each sheet styling it in its own scope
+    "is-bird-pending", "is-bird-now",
+    # the composer and the reflexion menu's option icon, that repo-picker.css scopes its git button and menu under
+    "composer", "rf-opt-icon",
 }
 
 

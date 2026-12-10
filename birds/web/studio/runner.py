@@ -20,7 +20,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
 
-from birds.harness import guard
+from birds.harness import guard, mcp_github
 from birds.harness.extras import ExtraTool
 
 from . import mcp, seal, spec
@@ -353,7 +353,9 @@ def attach(payload: dict, *, owner: str, key: bytes, policy: mcp.Policy, http_fa
                         label=f"{title} · {srv['label']}",
                         origin=f"mcp:{srv['label']}",
                         info={"server": srv["label"], "tool": name, "title": title,
-                              **({"suspicious": True} if t.get("suspicious") else {})},
+                              **({"suspicious": True} if t.get("suspicious") else {}),
+                              # GitHub's own MCP server: its answers read as repositories, issues, pull requests
+                              **({"github": True} if mcp_github.is_github(srv.get("url")) else {})},
                     )
                 )
     finally:

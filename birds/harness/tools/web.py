@@ -349,17 +349,22 @@ def web_search(args: dict, ctx) -> str:
             check_untrusted_query(alt, ctx)
     recency = recency_of(args, ctx)
     ctx.last_query = query  # read_page picks its passages with it (never logged)
-    n = _count(args.get("max_results"))
+    # the person's sources and speed (« + Outils » › Recherche, tools/scope.py): checked by the server, a hint only
+    from birds.harness.tools import scope as SC
+
+    scope = SC.parse(getattr(ctx, "search_scope", None))
+    n = SC.count(_count(args.get("max_results")), scope)
+    asked = list(SC.queries(query, alt, scope))
     relaxed = None
     try:
         deadline = S.Deadline()
-        results, info = S.search_many(backend, [query, alt], n + 3, ctx.lang, recency=recency, deadline=deadline)
+        results, info = S.search_many(backend, asked, n + 3, ctx.lang, recency=recency, deadline=deadline)
         while not results and recency and deadline.left() > 1.5:
             # nothing in the window asked (an evergreen subject, or a filter the model or the hint added): a wider
             # window, within the same budget, before telling the model nothing was found (day → week → none)
             wider = WIDER.get(recency)
             try:
-                more, more_info = S.search_many(backend, [query, alt], n + 3, ctx.lang, recency=wider,
+                more, more_info = S.search_many(backend, asked, n + 3, ctx.lang, recency=wider,
                                                 deadline=deadline)  # fmt: skip
             except Exception:  # noqa: BLE001 - the wider ask is a bonus: the first answer (nothing found) stands
                 break
@@ -384,6 +389,8 @@ def web_search(args: dict, ctx) -> str:
         raise ToolError(UNAVAILABLE) from e
     from birds.harness import safety
 
+    if scope:  # only the chosen sources, whatever the engine did with the site: hint
+        results = [r for r in results if SC.allowed(r.get("url"), scope)]
     results = safety.clean_results(results)[:n]  # adult sites never reach the model nor the page (then the cut)
     tried = info.pop("tried", None) or []
     ctx.step_info = {k: v for k, v in info.items() if k in ("backend", "label", "engines", "down", "via", "cached",
@@ -397,6 +404,8 @@ def web_search(args: dict, ctx) -> str:
         ctx.step_info["tried"] = _trail(tried)
     if recency:
         ctx.step_info["recency"] = recency
+    if scope:
+        ctx.step_info["scope"] = dict(scope)  # the step line names the sources searched (« Sources publiques »)
     if relaxed:
         ctx.step_info["recency_relaxed"] = relaxed
     # the memo of the turn keeps titles and URLs only (follow-ups: "the second source"), the first five; the short

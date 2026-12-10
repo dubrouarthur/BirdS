@@ -1,0 +1,73 @@
+{
+ "endpoint": "Bird 35B Fast (GGUF Q4_K_M, llama.cpp --parallel 1)",
+ "date": "2026-12-10",
+ "clock": "llama.cpp server timings (GPU-side, network excluded)",
+ "requests": [
+  {
+   "cache_n": 0,
+   "prompt_n": 39,
+   "prompt_ms": 79.952,
+   "prompt_per_token_ms": 2.050051282051282,
+   "prompt_per_second": 487.79267560536323,
+   "predicted_n": 518,
+   "predicted_ms": 2772.71,
+   "predicted_per_token_ms": 5.363075435203095,
+   "predicted_per_second": 186.4601779486495
+  },
+  {
+   "cache_n": 0,
+   "prompt_n": 36,
+   "prompt_ms": 79.149,
+   "prompt_per_token_ms": 2.1985833333333336,
+   "prompt_per_second": 454.8383428723041,
+   "predicted_n": 600,
+   "predicted_ms": 3214.853,
+   "predicted_per_token_ms": 5.367033388981636,
+   "predicted_per_second": 186.32267167425695
+  },
+  {
+   "cache_n": 0,
+   "prompt_n": 42,
+   "prompt_ms": 80.883,
+   "prompt_per_token_ms": 1.9257857142857142,
+   "prompt_per_second": 519.2685731241423,
+   "predicted_n": 435,
+   "predicted_ms": 2317.994,
+   "predicted_per_token_ms": 5.341,
+   "predicted_per_second": 187.23085564501028
+  },
+  {
+   "cache_n": 0,
+   "prompt_n": 5925,
+   "prompt_ms": 671.828,
+   "prompt_per_token_ms": 0.11338869198312236,
+   "prompt_per_second": 8819.221586477492,
+   "predicted_n": 96,
+   "predicted_ms": 534.721,
+   "predicted_per_token_ms": 5.628642105263158,
+   "predicted_per_second": 177.66274374860907
+  },
+  {
+   "cache_n": 0,
+   "prompt_n": 5927,
+   "prompt_ms": 672.277,
+   "prompt_per_token_ms": 0.11342618525392273,
+   "prompt_per_second": 8816.306373712026,
+   "predicted_n": 274,
+   "predicted_ms": 1516.605,
+   "predicted_per_token_ms": 5.55532967032967,
+   "predicted_per_second": 180.00731897890353
+  },
+  {
+   "cache_n": 0,
+   "prompt_n": 34,
+   "prompt_ms": 74.877,
+   "prompt_per_token_ms": 2.202264705882353,
+   "prompt_per_second": 454.0780212882461,
+   "predicted_n": 225,
+   "predicted_ms": 1204.555,
+   "predicted_per_token_ms": 5.377477678571429,
+   "predicted_per_second": 185.96079049939604
+  }
+ ]
+}

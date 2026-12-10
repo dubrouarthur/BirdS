@@ -1,6 +1,9 @@
 # Bird Runner
 
-The remote computer Bird's harness sends code to. One file, standard library only: `runner.py`.
+The remote computer Bird's harness sends code to. The service is one file, standard library only: `runner.py`.
+v6 adds the page check (`POST /v1/check-page`): `check_page.cjs` and `page_probe.cjs` drive Debian's Chromium with
+`playwright-core` (pinned in `package-lock.json`); `web/vendor/three` is Bird's three.js, kept equal to
+`birds/web/static/vendor/three` by `scripts/runner_web.py` (`--check` in the tests).
 Design, security model and deployment steps (Railway, Docker): `docs/RUNNER.md`.
 
 ```bash

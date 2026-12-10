@@ -37,9 +37,11 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from birds.harness import cachepolicy
+from birds.harness.tools.scope import parse as scope_parse  # « + Outils » › Recherche
 
 from . import accounts as accounts_mod
 from . import assets, outbound_stats, search_stats, tokens
+from . import contact as contact_mod
 from . import endpoint as ep
 from . import local_beta as local_beta_mod
 from . import quota as quota_mod
@@ -159,6 +161,17 @@ class Message(BaseModel):
     # the diagram that answer showed ({code, title, kind, version, history}: birds/harness/diagram.previous_diagram
     # reads the code again), sent back so « ajoute une étape » makes its next version; data for the harness only
     diagram: dict | None = None
+    # the reasoning of an answer that wrote a code page (app.js apiMessages: the last two): sent back to the model
+    # only under the measured « keepthink » arm (birds/harness/codearms.py), within the history budget
+    reasoning: str | None = None
+
+    @field_validator("reasoning", mode="before")
+    @classmethod
+    def _reasoning_tail(cls, value):
+        """At most its last KEEP_MSG_CHARS characters (its end holds the plan); anything else is dropped."""
+        from birds.harness.codearms import KEEP_MSG_CHARS
+
+        return value[-KEEP_MSG_CHARS:] if isinstance(value, str) and value.strip() else None
 
     @field_validator("diagram", mode="before")
     @classmethod
@@ -283,6 +296,17 @@ class AgentNoteBody(AgentNoteIn):
     run: str = Field(min_length=8, max_length=40, pattern=r"^[A-Za-z0-9_-]+$")
 
 
+class SteerIn(BaseModel):
+    """A message the person sends to Bird while its code work loop runs (« Envoyer maintenant à l'agent »)."""
+
+    id: str = Field(min_length=1, max_length=32, pattern=r"^[A-Za-z0-9_-]+$")
+    text: str = Field(min_length=1, max_length=8000)
+
+
+class SteerBody(SteerIn):
+    run: str = Field(min_length=8, max_length=40, pattern=r"^[A-Za-z0-9_-]+$")
+
+
 class PersonalIn(BaseModel):
     """« Instructions personnalisées » (Réglages → Personnalisation): the person's preferences, capped like the form;
     birds.harness.personal cleans and quotes them, they never become Bird's rules."""
@@ -342,6 +366,10 @@ class ProjectIn(BaseModel):
     files: list[Annotated[str, Field(max_length=160)]] = Field(default_factory=list, max_length=8)
 
 
+from birds.web import knowledge_api as knowledge_api_mod  # noqa: E402  (« Bases de connaissances »)
+from birds.web.knowledge_api import KnowledgeIn  # noqa: E402
+
+
 class ChatBody(BaseModel):
     messages: list[Message] = Field(min_length=1)
     thinking: bool = False
@@ -353,6 +381,9 @@ class ChatBody(BaseModel):
     agent_plan: AgentPlanIn | None = None  # « Lancer »: the signed plan, edited
     agent_slice: str | None = Field(default=None, max_length=600_000)  # the next slice of a long task (signed state)
     agent_notes: list[AgentNoteIn] = Field(default_factory=list, max_length=12)  # notes not delivered live
+    # the person's messages to a running code work loop not delivered live (between two segments): read at the next
+    # segment's first step (birds/canvas/work.py STEER)
+    work_steer: list[SteerIn] = Field(default_factory=list, max_length=8)
     lang: Literal["fr", "en"] = "fr"
     # the hosted model chosen in the selector (birds/harness/models.py ids); checked against the registry, anything
     # unknown or unavailable answered by the default model with a notice (birds/web/models_web.py)
@@ -368,6 +399,9 @@ class ChatBody(BaseModel):
     )
     tz: str | None = Field(default=None, max_length=64)  # Intl.DateTimeFormat().resolvedOptions().timeZone
     canvas: dict | None = None  # the artifact open in the canvas ({aid, version, doc, target}): see canvas_web
+    # the code repository attached to the conversation (« Connecter un dépôt », {"id": cp_…, "head"?}): its note in
+    # the system message and its project tools (birds/web/codegit_web.turn_repo); another person's: ignored
+    repo: dict | None = None
     # the files Bird delivered earlier in this conversation (birds/web/made.py), and the pictures of the open
     # deliverable ({media id: base64}) when the message may need its file (« exporte en PDF »)
     made: list[MadeFile] = Field(default_factory=list, max_length=8)
@@ -375,7 +409,11 @@ class ChatBody(BaseModel):
     home: HomeIn | None = None  # the morning brief's place: « Ma ville », or a position rounded to ≈ 1 km (HomeIn)
     personal: PersonalIn | None = None  # « Instructions personnalisées », when the person turned them on
     project: ProjectIn | None = None  # « Projets »: the conversation's project (never in a temporary chat)
+    knowledge: KnowledgeIn | None = None  # « Bases de connaissances »: the bases of this turn (birds/web/knowledge_api)
     studio: dict | None = None  # a Bird AI Studio agent for this turn (birds/web/studio/spec.clean_payload)
+    # the person's MCP connectors (docs/MCP.md, birds/web/studio/chat_connectors.resolve_chat): {"account": true}
+    # signed in (the database's), or {"items": [records with sealed secrets]} kept by this browser
+    connectors: dict | None = None
     # the memo of repeated questions (birds/harness/answer_cache.py): the page says whether the chat is temporary
     # (absent: an older page, never written to the memo) and whether this is « Régénérer » (the memo is not read)
     temporary: bool | None = None
@@ -387,6 +425,17 @@ class ChatBody(BaseModel):
     redo: Literal["shorter", "longer", "web"] | None = None
     redo_words: int | None = Field(default=None, ge=0, le=20000)
     mem_rev: int | None = Field(default=None, ge=0, le=10**9)  # the memory snapshot the conversation pinned
+    search: SearchIn | None = None  # « + Outils » › Recherche: sources and speed of web_search (tools/scope.py)
+
+
+class SearchIn(BaseModel):
+    """The person's search sources and speed (« + Outils » › Recherche): a hint for web_search, never a reason to
+    search; checked here and again by birds/harness/tools/scope.parse."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    sources: Literal["web", "public", "academic"] = "web"
+    depth: Literal["fast", "deep"] = "fast"
 
 
 class HomeIn(BaseModel):
@@ -406,6 +455,10 @@ class HomeIn(BaseModel):
             return {"lat": round(self.lat, 2), "lon": round(self.lon, 2)}
         name = " ".join((self.name or "").split())
         return {"name": name} if name else None
+
+
+class CancelBody(BaseModel):
+    turn: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
 
 
 class TestBody(BaseModel):
@@ -650,12 +703,14 @@ def build_server_backend(s: Settings) -> Backend | None:
     m = models.spec(getattr(s, "served_model", None))
     client = CompletionsClient(s.base_url, s.model, s.api_key, timeout=s.max_seconds)
     config, history = harness_config(s), (s.history_tokens, s.history_msg_tokens)
+    config["context_tokens"] = m.context_tokens  # Bird S 4B: 8 192, what its deployments serve (agent._fit_window)
     if m.key != models.DEFAULT:
         from birds.harness.template import TemplateTokenizer
 
         client.model_spec, client.route = m, m.route
         tok = tok or models.tokenizer_for(TemplateTokenizer(), m, own=models.template_of(m))
         config, history = {**config, **m.config()}, (m.history_tokens, m.history_msg_tokens)
+        config.update(models.energy_config(m))  # its own figures, never the 4B's (a nvidia-smi measure still wins)
     # the memo of repeated questions wraps the hosted model's one client (BIRD_ANSWER_CACHE: shadow | on)
     llm = answer_cache.wrap(client, s)
     backend = HarnessBackend(
@@ -822,6 +877,9 @@ TOOL_TEXT.update(OPENDATA_TEXT)
 from birds.recall_schemas import RECALL_TEXT  # noqa: E402  (the personal recall: the person's own exchanges)
 
 TOOL_TEXT.update(RECALL_TEXT)
+from birds.knowledge_schemas import KNOWLEDGE_TEXT  # noqa: E402  (knowledge bases: the person's documents)
+
+TOOL_TEXT.update(KNOWLEDGE_TEXT)
 from birds.filejob_schemas import FILEJOB_TEXT  # noqa: E402  (file jobs on Bird's remote computer)
 
 TOOL_TEXT.update(FILEJOB_TEXT)
@@ -952,14 +1010,19 @@ def create_app(
     server = server_backend if server_backend is not None else build_server_backend(s)
     # the models of the selector (birds/harness/models.py, birds/web/models_web.py): the default one is ``server``;
     # the others only where their endpoint is configured (BIRD_MODEL_35B_BASE_URL…), never for a test's own backend
-    from . import models_web
+    from . import model_switch, models_web
 
     for epnt in (getattr(s, "model_endpoints", None) or {}).values():
         outbound.register(epnt.base_url, "model")
     selector = models_web.Hosted(
         server, models_web.build_extra(s, harness_config, fetch_client) if server_backend is None and server else {},
         preferred=getattr(s, "model_eval", "") or None, served=getattr(s, "served_model", None),
-        choice=bool(getattr(s, "model_choice", False)))
+        choice=bool(getattr(s, "model_choice", False)),
+        # which models the owner switched on (/admin « Modèles », birds/web/model_switch.py): Bird's database once
+        # accounts are built (attached below), else BIRD_MODELS_ENABLED, else every model
+        switch=model_switch.ModelSwitch(model_switch.from_env(getattr(s, "models_enabled", "") or None)))
+    # the side features follow the priority model (never the default's machine while a higher model answers)
+    side = models_web.Following(selector.current) if server is not None and selector.extra else server
     limiter = RateLimiter(s.rate_limit)
     chat_streams = StreamSlots(s.chat_streams_per_client, s.max_seconds + s.chat_overrun_seconds + 60)
     img_limiter = RateLimiter(s.img_rate_limit)
@@ -970,6 +1033,10 @@ def create_app(
     app = FastAPI(title="Bird", docs_url=None, redoc_url=None, openapi_url=None,
                   telemetry={"tracing": False, "metrics": False, "logs": False, "operation_spans": False})  # fmt: skip
     app.state.chat_streams = chat_streams
+    from .live_turns import Gone, LiveTurns
+
+    # answers that pick up after a dropped connection (birds/web/live_turns.py, docs/RESUME.md)
+    live_turns = app.state.live_turns = LiveTurns()
     # the first screen's files travel compressed; never /api/ (the SSE stream of /api/chat must not be buffered,
     # whatever the installed Starlette excludes on its own)
     app.add_middleware(_PageGZip)
@@ -1135,6 +1202,10 @@ def create_app(
     # ------------------------------------------------------------------ free accounts (birds/web/accounts.py)
     # sign-in by an emailed code through this server (the page never talks to Supabase), the day's use per person
     accounts = app.state.accounts = accounts_mod.from_settings(s)
+    if getattr(accounts, "auth", None) is not None:
+        # the models switched on are read from Bird's database (every instance follows the console within 30 s)
+        _auth = accounts.auth
+        selector.switch.attach(lambda name, args: _auth.rpc(name, args, timeout=model_switch.READ_TIMEOUT_S))
 
     def stats_rpc():
         """Where the outside-service counters go (bird.outbound_daily, the server's secret key), or None."""
@@ -1235,9 +1306,21 @@ def create_app(
         then neither probed nor shown starting), else the default model's."""
         if server is None:
             return "ready"
-        if not getattr(app.state, "bird_local", None) and selector.extra_ready():
-            return "ready"
+        if not getattr(app.state, "bird_local", None):
+            if selector.all_off():
+                return "off"  # every model switched off in the console: Bird in beta, back very soon
+            if selector.extra_ready():
+                return "ready"
+            if selector.extra_starting():
+                return "waking"  # the priority model restarts: shown starting, the default's machine is not woken
+            if not selector.on(models_web.DEFAULT):
+                return selector.lead_state()  # the default switched off: never probed (a probe wakes it)
         return ep.model_state(getattr(server, "llm", None))
+
+    def waking_at() -> int | None:
+        if not getattr(app.state, "bird_local", None) and not selector.on(models_web.DEFAULT):
+            return selector.lead_since()
+        return ep.waking_since()
 
     @app.api_route("/api/health", methods=["GET", "HEAD"])
     def health(request: Request) -> dict:
@@ -1323,11 +1406,13 @@ def create_app(
             "model_label": s.model_label,
             "model_state": (hosted_state := model_state()),
             # when the current start of the hosted model was first seen (Unix s): the waiting sheet's bar counts from it
-            "waking_since": ep.waking_since() if hosted_state == "waking" else None,
+            "waking_since": waking_at() if hosted_state == "waking" else None,
             # the selector's models (birds/harness/models.py): id, label, FR/EN line, available or why not
             "models": hosted_models(),
             # False: the priority system picks the model (models.PRIORITY), the page shows no selector
             "model_choice": bool(selector.choice or selector.local),
+            # every hosted model switched off in the console: the page says Bird is in beta, back very soon
+            "models_off": hosted_state == "off",
             "tools": list(shown.tools),
             "tools_info": tools_info(s, shown),
             "energy": {
@@ -1416,6 +1501,10 @@ def create_app(
             raise
         if mode == "server":
             llm = getattr(server, "llm", None)
+            if not getattr(app.state, "bird_local", None) and not selector.on(models_web.DEFAULT):
+                if selector.all_off():
+                    return {"ok": False, "status": "models_disabled", "message": ep.explain("models_disabled", body.lang)}
+                llm = getattr(selector.backend(selector.preselected()), "llm", None)  # never the model switched off
             if not hasattr(llm, "probe"):
                 return {"ok": True, "status": "ok", "message": ep.explain("ok", body.lang)}
             if not probe_limiter.allow(client_ip(request)):  # a model call outside every daily quota (audit 4)
@@ -1432,6 +1521,17 @@ def create_app(
             given = request.headers.get("x-bird-access") or ""
             if not hmac.compare_digest(given.encode("utf-8"), s.access_code.encode("utf-8")):
                 raise ApiError(401, "access_code", "a valid access code is required")
+
+    @app.post("/api/agent/steer")
+    def agent_steer(body: SteerBody, request: Request) -> dict:
+        """« Envoyer maintenant à l'agent »: the person's message for a code work loop at work in this process, read
+        at its next step. Not here (another instance, or between two segments): ``delivered`` is false and the
+        browser sends it with the next segment."""
+        guard_request(request)
+        from birds.canvas import work as workmod
+
+        delivered = workmod.STEER.deliver(body.run, {"id": body.id, "text": body.text.strip()})
+        return {"ok": True, "delivered": delivered, "id": body.id}
 
     @app.post("/api/agent/note")
     def agent_note(body: AgentNoteBody, request: Request) -> dict:
@@ -1465,9 +1565,12 @@ def create_app(
             # the cap, 8,000 characters each)
             return {"title": "", "source": "none"}
         backend, _ = backend_for(mode, request)
-        if mode == "server" and not getattr(app.state, "bird_local", None) and (first := selector.extra_ready()):
-            # the title by the model the conversation runs on (Bird 35B first): never a paused 4B woken for it
-            backend = selector.backend(first) or backend
+        if mode == "server" and not getattr(app.state, "bird_local", None):
+            if (first := selector.extra_ready()) is not None:
+                # the title by the model the conversation runs on (Bird 35B first): never a paused 4B woken for it
+                backend = selector.backend(first) or backend
+            elif not selector.on(models_web.DEFAULT):
+                return {"title": "", "source": "none"}  # a model switched off is never woken for a title
         llm, tok = getattr(backend, "llm", None), getattr(backend, "tok", None)
         got = titles.propose(llm, tok, body.question[:TITLE_CHARS], body.answer[:TITLE_CHARS], lang=body.lang)
         return {"title": got["title"], "source": got["source"]}
@@ -1535,6 +1638,8 @@ def create_app(
     relay_limiter = RateLimiter(30)
     # webinar sign-ups from the « À propos » site (birds/web/webinar.py, docs/WEBINAR.md): 5 a minute per address
     webinar_mod.mount(app, s, same_origin=same_origin, client_ip=client_ip, api_error=ApiError, limiter=RateLimiter(5))
+    # « Nous écrire » (birds/web/contact.py): stored in Supabase, e-mailed to the owner with Resend; 3 a minute per address
+    contact_mod.mount(app, s, same_origin=same_origin, client_ip=client_ip, api_error=ApiError, limiter=RateLimiter(3))
     # the Bird API (docs/API.md): /api/v1/* by key, server to server, and the « Clés API » routes of the Settings
     from . import api_account, api_v1
 
@@ -1697,6 +1802,12 @@ def create_app(
 
     _algebra_routes(app, guard_request, check_access, ApiError)
 
+    # ---- knowledge bases and « Bird sur mesure » (birds/web/knowledge_api.py, docs/KNOWLEDGE.md): a document read
+    # into passages (never kept), training examples proposed from passages, checked and exported
+    from .knowledge_api import register as _knowledge_routes
+
+    _knowledge_routes(app, guard_request, check_access, ApiError, lambda: side)
+
     # ---- everyday calculator cards (birds/web/calc_api.py): the fields of a card, computed again by the harness
     from .calc_api import register as _calc_routes
 
@@ -1825,8 +1936,13 @@ def create_app(
         return {"Set-Cookie": quota_cookie(request, qp, state, now), **quota_mod.headers(qp, state, now), "_undo": undo}
 
     studio_cfg = studio_api.register(app, s, guard_request, RateLimiter(studio_api.connects_per_minute()), client_ip,
-                                     getattr(server or demo, "tools", None), backend=server or demo,
+                                     getattr(server or demo, "tools", None), backend=side or demo,
                                      quota_gate=studio_quota)  # fmt: skip
+    # the chat's MCP connectors (docs/MCP.md): add from a card or Réglages › Connecteurs, their tools in the turns
+    from .studio import chat_connectors as connectors_api
+
+    connectors_cfg = connectors_api.register(app, s, guard_request, RateLimiter(studio_api.connects_per_minute()),
+                                             client_ip, studio_cfg)  # fmt: skip
 
     def turn_memo(body: ChatBody, request: Request, member, resume, agent_plan, agent_slice, studio_in, canvas_in):
         """The memo's view of a hosted turn (birds/harness/answer_cache.py), and the repeat counters of a first
@@ -1842,9 +1958,10 @@ def create_app(
         first = sum(1 for m in body.messages if m.role == "user") == 1 and resume is None
         eligible, why = answer_cache.eligibility(
             hosted=True, first=first, attachments=len(body.attachments), images=len(body.images),
-            canvas=canvas_in is not None or body.canvas is not None,
+            canvas=canvas_in is not None or body.canvas is not None or body.repo is not None,
             # a « Refaire autrement » version: never shared; « Projets »: the person's own words too
-            personal=body.personal is not None or body.redo is not None or body.project is not None,
+            personal=body.personal is not None or body.redo is not None or body.project is not None
+            or body.knowledge is not None,
             home=body.home is not None, agent=body.agent, plan=agent_plan is not None or agent_slice is not None,
             resume=resume is not None, studio=studio_in is not None, temporary=body.temporary, fresh=body.fresh,
             confirm=bool(body.approved or body.denied),
@@ -1864,7 +1981,7 @@ def create_app(
 
     workspace_api.register(
         app, workspace_api.config_from(s, store=getattr(app.state, "workspace_store", None),
-                                       backend=server, enabled=accounts.enabled),
+                                       backend=side, enabled=accounts.enabled),
         same_origin=same_origin, api_error=ApiError,
     )  # fmt: skip
     # « Lien de partage » (birds/web/share.py, docs/SHARE.md): off unless BIRD_SHARE, never on Bird local's own page
@@ -1894,6 +2011,10 @@ def create_app(
         outbound_stats.flush_soon(stats_rpc(), quota_mod.day_of(time.time(), quota_zone))  # services called
         repeat_stats.flush_soon(store)  # the repeat counters of the last turns (HMACs only)
         mode = resolve_mode(request)
+        if mode == "server" and getattr(app.state, "bird_local", None) is None and selector.all_off():
+            # every model switched off in the console (birds/web/model_switch.py): refused before anything is
+            # counted or called, with a code of its own (the page shows its « Bird est en bêta » dialog)
+            raise ApiError(503, "models_disabled", ep.explain("models_disabled", "en"))
         if body.messages[-1].role != "user":
             raise ApiError(422, "invalid_request", "the last message must come from the user")
         if len(body.messages) > s.max_messages or sum(len(m.content) for m in body.messages) > s.max_request_chars:
@@ -1935,6 +2056,7 @@ def create_app(
         total += sum(len(k) + len(v) for a in body.attachments for k, v in (a.ocr or {}).items())
         total += len(body.personal.about) + len(body.personal.style) if body.personal else 0
         total += len(body.project.instructions) if body.project else 0
+        total += body.knowledge.chars() if body.knowledge else 0
         if total > s.max_request_chars:
             raise ApiError(413, "request_too_large", "the conversation is too long: start a new one")
         if body.approved and body.denied:
@@ -1944,6 +2066,9 @@ def create_app(
         if body.studio is not None:  # a Studio agent answers alone (its tools, no team): a message, never a mission
             studio_in = await studio_api.resolve_chat(request, body.studio, studio_cfg)
             body.agent = "off"
+        connectors_in = None  # a Studio agent answers with its own tools only; Bird with the person's connectors
+        if body.connectors is not None and studio_in is None:
+            connectors_in = await connectors_api.resolve_chat(request, body.connectors, connectors_cfg)
         canvas_in = None
         if body.canvas is not None:
             from . import canvas_web
@@ -1951,6 +2076,15 @@ def create_app(
             if len(json.dumps(body.canvas, ensure_ascii=False)) > canvas_web.MAX_DOC_CHARS:
                 raise ApiError(413, "canvas_too_large", "the document open in the canvas is too large")
             canvas_in = canvas_web.canvas_in(body.canvas)  # invalid: the turn runs without it
+            if isinstance(canvas_in, dict) and canvas_in.get("project"):  # another person's code project: not here
+                from . import codegit_web
+
+                canvas_in = await asyncio.to_thread(codegit_web.vet_canvas, canvas_in, request)
+        repo_in = None
+        if body.repo is not None:  # « Connecter un dépôt »: the conversation's repository, if it opens for this person
+            from . import codegit_web
+
+            repo_in = await asyncio.to_thread(codegit_web.turn_repo, body.repo, request, body.lang)
         images = [{"name": sanitize_filename(i.name), "url": check_image(i.url)} for i in body.images]
         messages = [m.model_dump(exclude_none=True) for m in body.messages]
         attachments = [
@@ -2018,6 +2152,10 @@ def create_app(
             once = f"slice:{agent_slice.get('run')}:{agent_slice.get('slice')}"
         elif agent_plan is not None:
             once = "plan:" + tokens.digest(body.agent_plan.token)
+        elif resume is not None and resume.get("k") == "work":
+            # the work loop's state (a confirmed command, a segment's « continue »): its counters and budgets travel
+            # in it, so the same token run twice would start them again; one run per token, as for a slice
+            once = "work:" + tokens.digest((body.approved or body.denied)[0])
         if once is not None:
             from birds.harness import crew_plan
 
@@ -2158,17 +2296,22 @@ def create_app(
             agent_plan=agent_plan,
             agent_slice=agent_slice,
             agent_notes=[n.model_dump() for n in body.agent_notes],
+            work_steer=[n.model_dump() for n in body.work_steer],
             reflexion=body.reflexion,
             canvas=canvas_in,
+            repo=repo_in,
             reflexion_levels=reflexion_levels,
             history_cap=history_cap,
             home=body.home.plain() if body.home else None,
             personal=personal_norm,
             studio=studio_in,
+            connectors=connectors_in,
             recall=recaller,
+            knowledge=knowledge_api_mod.library(body.knowledge),
             pref_candidate=pref_candidate,
             redo=body.redo,
             redo_words=body.redo_words,
+            search=scope_parse(body.search.model_dump()) if body.search else None,
             made=made_in,
             canvas_media=canvas_media,
         )
@@ -2251,6 +2394,10 @@ def create_app(
                     threading.Thread(target=touch, args=(someone, used_notes), daemon=True).start()  # off the path
                 if mode == "server":
                     ep.note_model_state("ready")  # the hosted model answered: the page's status dot is green again
+                    answered = getattr(getattr(backend, "llm", None), "answered_by", model_key)
+                    answered = answered if isinstance(answered, str) else model_key
+                    if answered != models_web.DEFAULT and (st := selector.status.get(answered)) is not None:
+                        st.note("ready")
             except Cancelled:
                 pass
             except EndpointError as exc:  # the model endpoint, not the user: say it calmly, with a stable code
@@ -2258,6 +2405,10 @@ def create_app(
                 # tries again, decides): a model that is merely starting is never shown as « Bird est en maintenance »
                 if mode == "server" and exc.kind in ("waking", "endpoint_down"):
                     ep.note_model_state("waking" if exc.kind == "waking" else "down")
+                    # a model other than the default (Bird 35B) keeps its own state: with the default switched off,
+                    # the page's « Bird 35B se réveille » reads it
+                    if (st := selector.status.get(model_key)) is not None and model_key != models_web.DEFAULT:
+                        st.note("waking" if exc.kind == "waking" else "down")
                 # the hosted model paused: words for the people chatting (maintenance, back soon); one's own server
                 # keeps the administrator's sentence
                 said = "maintenance" if mode == "server" and exc.kind == "endpoint_down" else exc.kind
@@ -2290,6 +2441,10 @@ def create_app(
             q_state.m, q_state.a = max(0, q_state.m + m), max(0, q_state.a + a)
             return {"type": "quota", "ticket": ticket_, "quota": quota_mod.public(qp, q_state, now)}
 
+        # the turn runs in a task of its own and its frames are kept a short time, so a page whose connection dropped
+        # (or that was reloaded) reads on from where it was (live_turns.py); never for a temporary chat
+        live = None if body.temp or body.temporary is True else live_turns.open(cancel)
+
         async def stream():
             thread = threading.Thread(target=worker, name="bird-chat", daemon=True)
             thread.start()
@@ -2310,6 +2465,8 @@ def create_app(
                 if qp is not None:  # what is left today, for the page's discreet line
                     yield _sse({"type": "quota", "quota": quota_mod.public(qp, q_state, app.state.quota_clock())})
                 while True:
+                    if live is not None and live.abandoned() and not cancel.is_set():
+                        cancel.set()  # nobody has read this turn for a while (the page is gone): it stops here
                     if time.monotonic() > ctx.deadline + s.chat_overrun_seconds:
                         # the worker is stuck past its budget (a call that ignores it): end the stream now, the
                         # refund below applies as for any failed turn (audit P2)
@@ -2352,13 +2509,54 @@ def create_app(
                     release(False)
                 cancel.set()  # client gone or run finished: unblock sleeps
 
+        headers = {"Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no", **q_headers,
+                   # the deployed front-end version: a page loaded before a deployment reloads (update.js)
+                   "X-Bird-Version": assets.version()}  # fmt: skip
+        if live is None:
+            return StreamingResponse(stream(), media_type="text/event-stream", headers=headers)
+
+        async def pump() -> None:
+            try:
+                async for frame in stream():
+                    if not frame.startswith(":"):  # comments are each response's own (follow sends them)
+                        live.add(frame)
+            except Exception as exc:  # noqa: BLE001 - the turn's end is written below whatever happened
+                print(json.dumps({"event": "live_turn_error", "kind": exc.__class__.__name__}), flush=True)
+            finally:
+                live.finish()
+
+        live.task = asyncio.create_task(pump())
+        return StreamingResponse(follow_turn(live, 0), media_type="text/event-stream",
+                                 headers={**headers, "X-Bird-Turn": live.id})  # fmt: skip
+
+    async def follow_turn(live, after: int):
+        yield ": bird\n\n"  # first bytes at once, so proxies open the stream
+        try:
+            async for frame in live.follow(after, s.heartbeat_seconds):
+                yield frame
+        except Gone:  # frames let go meanwhile (a very long turn): the page shows « Réessayer »
+            yield _sse({"type": "error", "code": "turn_gone", "message": "this answer can no longer be resumed"})
+
+    @app.get("/api/chat/resume")
+    async def chat_resume(request: Request, turn: str = "", after: int = 0) -> StreamingResponse:
+        """Read on a turn of this instance from frame ``after`` (the page counted the frames it had): the answer
+        that was being written when the connection dropped, or the page was reloaded (docs/RESUME.md)."""
+        guard_request(request)
+        live = live_turns.get(turn)
+        if live is None or after < live.base or after < 0 or after > live.total:
+            raise ApiError(404, "turn_gone", "this answer is no longer kept here: send the message again")
         return StreamingResponse(
-            stream(),
+            follow_turn(live, after),
             media_type="text/event-stream",
-            headers={"Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no", **q_headers,
-                     # the deployed front-end version: a page loaded before a deployment reloads (update.js)
+            headers={"Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no", "X-Bird-Turn": live.id,
                      "X-Bird-Version": assets.version()},
-        )
+        )  # fmt: skip
+
+    @app.post("/api/chat/cancel")
+    async def chat_cancel(body: CancelBody, request: Request) -> JSONResponse:
+        """« Arrêter »: the turn stops on the server too (a dropped connection alone no longer stops it)."""
+        guard_request(request)
+        return JSONResponse({"stopped": live_turns.cancel(body.turn)})
 
     # ------------------------------------------------------------------ frontend
 
@@ -2409,8 +2607,8 @@ def create_app(
     @app.exception_handler(404)
     async def not_found(request: Request, exc: Exception) -> JSONResponse:
         detail = getattr(exc, "detail", None)
-        # « sync_off », « memory_off », « share_off », « expired »: the page says which
-        if request.url.path.startswith(("/api/workspace", "/api/share", "/api/s/")) and isinstance(detail, dict):
+        # « sync_off », « memory_off », « share_off », « expired », « turn_gone »: the page says which
+        if request.url.path.startswith(("/api/workspace", "/api/share", "/api/s/", "/api/chat/resume")) and isinstance(detail, dict):
             return JSONResponse({"detail": detail}, status_code=404)
         return JSONResponse({"detail": {"code": "not_found", "message": "not found"}}, status_code=404)
 
@@ -2426,6 +2624,13 @@ def create_app(
     from . import canvas_web
 
     app.include_router(canvas_web.make_router(s, guard_request, check_access, resolve_mode, image_client))
+    # code projects with real versioning, import and GitHub publishing (birds/web/codegit_web.py, docs/CODE_PROJECTS.md)
+    from . import codegit_web
+
+    codegit_web.register(app, s, guard_request=guard_request, check_access=check_access,
+                         rate_allow=lambda request: limiter.allow(client_ip(request)), backend=side or demo,
+                         egress_cfg=_geo_cfg(), http_factory=getattr(app.state, "code_http", None),
+                         store=getattr(app.state, "code_store", None), client_ip=client_ip)  # fmt: skip
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     if SITE_DIR.is_dir():
         import mimetypes

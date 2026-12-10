@@ -10,6 +10,7 @@ ourselves (birds.parse).
 from __future__ import annotations
 
 import json
+import random
 import re
 import time
 
@@ -297,6 +298,9 @@ class CompletionsClient:
     # the « waking » error goes to the page (calm card, « Me prévenir »), which sends the message again on its own
     # once the model is up, with a whole new budget.
     WAKE_SHARE = 0.6
+    # a dropped connection or a 5xx before any text: asked again this many times, RETRY_BASE_S x 2^n with jitter
+    RETRIES = 2
+    RETRY_BASE_S = 1.0
 
     def __init__(
         self,
@@ -516,7 +520,7 @@ class CompletionsClient:
             body = {**body, "max_tokens": max(64, min(int(body.get("max_tokens") or max_tokens), room))}
         if self.stream:
             body.setdefault("stream_options", {"include_usage": True})
-        attempt, conservative, waited, again = 0, False, 0.0, False
+        attempt, conservative, waited, again = 0, False, 0.0, 0
         while True:
             cutter = _StopCutter(stop, on_token)
             mark = {"start": time.monotonic(), "first": None}
@@ -567,13 +571,18 @@ class CompletionsClient:
                     if "stop" in body:
                         body["stop"] = list(stop or [])[:4]
                     continue
-                if (e.kind in ("unreachable", "server") and e.status != 429 and not cutter.sent and not again
-                        and (deadline is None or deadline - time.monotonic() > 10)):  # fmt: skip
-                    # a connection that dropped, a 5xx of one request: asked once more before anything was shown
-                    again = True
+                pause = self.RETRY_BASE_S * 2**again * random.uniform(1.0, 1.5)  # exponential, with jitter
+                if (e.kind in ("unreachable", "server") and e.status != 429 and not cutter.sent
+                        and again < self.RETRIES
+                        and (deadline is None or deadline - time.monotonic() > 10 + pause)):  # fmt: skip
+                    # a connection that dropped, a 5xx of one request: asked again before anything was shown, twice at
+                    # most (1-1.5 s, then 2-3 s: two clients cut at once do not come back together). Never a 429:
+                    # the endpoint is busy (one request at a time on a shared card) or rate limiting, and asking again
+                    # at once only adds to its queue; the turn says it calmly instead (deliberate, kept 10/12/2026)
+                    again += 1
                     if cancel is None:
-                        self.sleep(1.0)
-                    elif cancel.wait(1.0):
+                        self.sleep(pause)
+                    elif cancel.wait(pause):
                         raise Cancelled from None
                     continue
                 if e.kind != "waking" or cutter.sent:
@@ -620,11 +629,13 @@ class CompletionsClient:
         }
 
     def _chat_route(self, chat: dict) -> bool:
-        """This generation goes the chat route: « chat » always, « auto » when it carries images; never once the
-        server refused it."""
+        """This generation goes the chat route: « chat » always, « auto » when it carries images (the turn's, or a
+        tool result's); never once the server refused it."""
         if not self.chat_ok:
             return False
-        return self.route == "chat" or (self.route == "auto" and bool(chat.get("images")))
+        from birds.harness import chatroute
+
+        return self.route == "chat" or (self.route == "auto" and chatroute.carries_images(chat))
 
     def probe(self) -> dict:
         """One-token completion, to check that the endpoint is reachable and speaks /v1/completions."""

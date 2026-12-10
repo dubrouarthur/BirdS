@@ -126,13 +126,44 @@ class ChatDeltas:
         return out
 
 
+# The image budget of one request (pictures cost the model's context: a 640 x 1400 screenshot is about a thousand
+# tokens). The turn's own images come first (vision.prepare sized them, models.ModelSpec.image_limits counted them);
+# the pictures tool results carry (toolresult.ToolResult) are kept newest first within what is left, at most
+# TOOL_IMAGES of them and TOOL_IMAGE_BYTES of data URLs in all; an older one left out is said in its message.
+MAX_IMAGES = 8
+TOOL_IMAGES = 4
+TOOL_IMAGE_BYTES = 1_500_000
+LEFT_OUT = "\n(Picture left out of this result: image budget of the request.)"
+
+
+def tool_image_budget(messages: list[dict], turn_images: int = 0) -> dict[int, list[str]]:
+    """{index of a tool message: the pictures it keeps}, newest results first, under the budget above."""
+    from birds.harness.toolresult import is_data_image
+
+    room = max(0, min(TOOL_IMAGES, MAX_IMAGES - turn_images))
+    size, keep = 0, {}
+    for i in range(len(messages) - 1, -1, -1):
+        m = messages[i]
+        if m.get("role") != "tool" or not m.get("images"):
+            continue
+        kept = []
+        for u in m["images"]:
+            if room and is_data_image(u) and size + len(u) <= TOOL_IMAGE_BYTES:
+                kept.append(u)
+                room, size = room - 1, size + len(u)
+        keep[i] = kept
+    return keep
+
+
 def openai_messages(messages: list[dict], images: list[str] | None = None) -> list[dict]:
     """The harness's messages in the OpenAI shape the servers validate: tool calls with ids and JSON-string
     arguments, each tool result with the id of its call (a harness note with no call gets an id of its own: the
-    template then keeps the order), reasoning kept as ``reasoning_content`` when there is one, and the turn's
-    images (data URLs) as ``image_url`` parts of the LAST user message."""
+    template then keeps the order), reasoning kept as ``reasoning_content`` when there is one, the turn's images
+    (data URLs) as ``image_url`` parts of the LAST user message, and the pictures a tool result carries (``images``
+    of a tool message) as ``image_url`` parts of that tool message, under the image budget (``tool_image_budget``)."""
     out, pending, ids, notes = [], [], itertools.count(1), itertools.count(1)
     last_user = max((i for i, m in enumerate(messages) if m.get("role") == "user"), default=-1)
+    shown = tool_image_budget(messages, len(images or []))
     for i, m in enumerate(messages):
         role = m.get("role")
         if role == "assistant":
@@ -153,7 +184,15 @@ def openai_messages(messages: list[dict], images: list[str] | None = None) -> li
             out.append(msg)
         elif role == "tool":
             cid = m.get("tool_call_id") or (pending.pop(0) if pending else f"note_{next(notes)}")
-            out.append({"role": "tool", "tool_call_id": cid, "content": _text(m.get("content"))})
+            text = _text(m.get("content"))
+            if i in shown:
+                kept = shown[i]
+                text += LEFT_OUT if len(kept) < len(m["images"]) else ""
+                content = [{"type": "text", "text": text}, *({"type": "image_url", "image_url": {"url": u}}
+                                                              for u in kept)] if kept else text  # fmt: skip
+            else:
+                content = text
+            out.append({"role": "tool", "tool_call_id": cid, "content": content})
         else:
             if role == "user":
                 pending = []
@@ -177,11 +216,20 @@ def body(model: str, chat: dict, max_tokens: int, temperature: float, stream: bo
     """The request of one chat-route generation (sampling and per-call fields merged by the client)."""
     b = {"model": model, "messages": openai_messages(chat.get("messages") or [], chat.get("images") or []),
          "max_tokens": max_tokens, "temperature": temperature, "stream": stream,
-         "chat_template_kwargs": dict(chat.get("kwargs") or {})}  # fmt: skip
+         "chat_template_kwargs": dict(chat.get("kwargs") or {}),
+         # keep « </think> » in the text: a server with no reasoning parser would otherwise drop it (a special token)
+         # and glue the reasoning to the answer; vLLM honours it, llama-server ignores it
+         "skip_special_tokens": False}  # fmt: skip
     if chat.get("tools"):
         b["tools"] = chat["tools"]
         b["tool_choice"] = "auto"
     return {**b, **(extra or {})}
+
+
+def carries_images(chat: dict) -> bool:
+    """The generation carries pictures: the turn's own, or a tool result's."""
+    return bool(chat.get("images")) or any(m.get("role") == "tool" and m.get("images")
+                                           for m in chat.get("messages") or [])  # fmt: skip
 
 
 def chars(chat: dict) -> int:
