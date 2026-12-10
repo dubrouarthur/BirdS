@@ -1925,7 +1925,9 @@ function renderError(turn, isLast) {
       ? h("p", { class: "notice-steps", text: t(done === 1 ? "error.steps.one" : "error.steps.many", { n: done }) })
       : null;
   const waiting = state.waitTurn === turn.id;
-  const resume = isLast && !busyNow() && !calm && !config && state.online !== false && continuable(turn);
+  // the connection dropped while the server went on with the answer (docs/RESUME.md): « Reprendre » reads it on
+  const live = isLast && !busyNow() && state.online !== false && !!handlers.canResume?.(turn);
+  const resume = isLast && !busyNow() && !calm && !config && state.online !== false && continuable(turn) && !live;
   const until = turn.error.retryAt && turn.error.retryAt > Date.now() ? turn.error.retryAt : 0;
   // never « Essayer en mode démo » where a real model is deployed (the owner's rule): pauses offer retry and « Me prévenir »
   const demoWay =
@@ -1969,7 +1971,8 @@ function renderError(turn, isLast) {
               ? t("error.waking.title")
               : t("turn.error"),
       }),
-      h("p", { text }),
+      h("p", { text: live ? t("rs.lost") : text }),
+      live && h("p", { class: "notice-steps", text: t("rs.resume.hint") }),
       before,
       waiting && h("p", { class: "notice-wait", text: t("error.notify.on") }),
       until > 0 &&
@@ -2003,6 +2006,10 @@ function renderError(turn, isLast) {
         button("btn-outline btn-small", "gear", t("error.settings"), () =>
           handlers.onOpenSettings(),
         ),
+      live &&
+        button("btn-outline btn-small", "play", t("rs.resume"), () => handlers.onResumeTurn(turn), {
+          "data-act": "resume-turn",
+        }),
       // the words already written are kept: « Continuer » picks them up (first, outlined: .notice-error .btn keeps
       // the ink colour), « Réessayer » starts over (quiet)
       resume &&
@@ -2014,7 +2021,7 @@ function renderError(turn, isLast) {
       !busyNow() &&
         !config &&
         button(
-          calm || resume ? "btn-ghost btn-small" : "btn-outline btn-small",
+          calm || resume || live ? "btn-ghost btn-small" : "btn-outline btn-small",
           "retry",
           t("turn.retry"),
           () => handlers.onRetry(turn),

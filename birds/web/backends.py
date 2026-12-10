@@ -376,6 +376,9 @@ class ChatRequest:
     personal: dict | None = None
     # Bird AI Studio (birds/web/studio): {"payload", "owner", "secrets", "cfg"} resolved by the server; None: Bird
     studio: dict | None = None
+    # the person's MCP connectors (birds/web/studio/chat_connectors.resolve_chat): {"items", "owner", "storage",
+    # "cfg"}; None: none (their tools join the turn, a few at a time; docs/MCP.md)
+    connectors: dict | None = None
     # the person's own recall (birds/web/workspace/recall.Recaller), bound by the server for this turn; None: off
     recall: object = None
     # the turn's knowledge bases (birds/harness/tools/knowledge.Library, from birds/web/knowledge_api); None: none
@@ -388,6 +391,9 @@ class ChatRequest:
     # « Refaire autrement » (birds/harness/redo.py): "shorter" | "longer" | "web", and the previous version's words
     redo: str | None = None
     redo_words: int | None = None
+    # « + Outils » › Recherche: {"sources": "public"|"academic"|"web", "depth": "fast"|"deep"}, checked again by
+    # birds/harness/tools/scope.parse; None: the whole web, quick (as before)
+    search: dict | None = None
 
 
 def reflexion_info(request: ChatRequest, run, lang: str) -> dict | None:
@@ -1050,6 +1056,10 @@ class DemoBackend:
             from birds.web.studio import demo as studio_demo
 
             return studio_demo.run(run, request)
+        from birds.web.studio import chat_demo  # the chat's MCP connectors, scripted (docs/MCP.md)
+
+        if request.resume is not None and request.resume.get("scenario") == "connectors" and request.connectors:
+            return chat_demo.run(run, request, "")
         if request.resume is not None:
             if request.resume.get("k") != "demo" or request.resume.get("scenario") != "email":
                 raise ValueError("this confirmation does not belong to the demo")
@@ -1078,6 +1088,12 @@ class DemoBackend:
 
         if knowledge_demo.match(request, own_words(last)):
             return knowledge_demo.run(run, own_words(last))
+        # one of the person's MCP connectors named (« cherche "budget" dans Carnet »): the real call, a scripted
+        # choice; never when the words ask to add, remove or list a connector (that is connect_mcp's card)
+        from birds.harness.connector_intents import connectors as _connector_intent
+
+        if chat_demo.wants(request, own_words(last)) and _connector_intent(own_words(last), lang) is None:
+            return chat_demo.run(run, request, own_words(last))
         # a chip of the demo spreadsheet (open in the canvas too): its next version, before the canvas edits that
         # only script decks and documents
         sheet = None if request.attachments else sheet_state(request.messages[:-1])
@@ -2020,7 +2036,12 @@ class _DemoRun:
         intent = self.followup or next(i for i in opendata_intents.merge(intents.detect(words), words) if i.args)
         charts: list = []
         # a drawing: the user's own words; a recipe: « liste de courses pour … » is read in them (tools/opendata/recipe.py)
-        extra = {"request": words} if intent.tool in ("draw_scene", "find_recipe", "make_diagram", "make_qr") else None
+        extra = {"request": words} if intent.tool in ("draw_scene", "find_recipe", "make_diagram", "make_qr",
+                                                       "connect_mcp") else None
+        if intent.tool == "connect_mcp":  # the person's connectors as the live tool sees them (label, host, no secret)
+            from birds.web.studio import chat_connectors
+
+            extra["connectors"] = chat_connectors.mine(getattr(self.req, "connectors", None))
         if intent.tool == "make_qr":  # « refais-le sans montant »: the rest from the person's earlier messages, as live
             extra["said"] = "\n".join(str(m.get("content") or "") for m in self.req.messages if m.get("role") == "user")
         widgets, urls, info = self._widget_step(intent.tool, intent.args, words, charts=charts, ctx_extra=extra)
@@ -4064,6 +4085,18 @@ class HarnessBackend:
 
                 studio = studio_runner.for_request(request.studio)
                 cfg.allowed_tools = tuple(t for t in cfg.allowed_tools if t in set(studio.allowed))
+            # ---- the person's MCP connectors (birds/web/studio/chat_connectors.py, docs/MCP.md): listed now, a few
+            # of their tools offered to this turn (the model chooses when they do not all fit); a tool waiting for
+            # the person's go-ahead is always kept, so « Autoriser » resumes the same call
+            conn = None
+            if getattr(request, "connectors", None) and studio is None:
+                from birds.web.studio import chat_connectors
+
+                said = next((m.get("content") for m in reversed(request.messages) if m.get("role") == "user"), "")
+                conn = chat_connectors.for_request(
+                    request.connectors, words=own_words(said if isinstance(said, str) else ""), lang=request.lang,
+                    must=(str(request.resume.get("tool") or ""),) if request.resume is not None else (),
+                    llm=self.llm, tok=self.tok, cache_salt=cfg.cache_salt)  # fmt: skip
             # ---- a code project open in the canvas: its tools (read, search, change = commit, run on the runner)
             from . import codegit_web
 
@@ -4127,10 +4160,17 @@ class HarnessBackend:
                 http=self.http,
                 search=self.search,
                 hooks=hooks,
-                extras=(list(studio.extras) if studio is not None else []) + project_tools or None,
+                extras=(list(studio.extras) if studio is not None else [])
+                + (list(conn.extras) if conn is not None else []) + project_tools or None,
             )
             agent._recall = request.recall  # the person's own recall tools (birds/harness/tools/recall.py), or None
             agent._knowledge = request.knowledge  # the turn's knowledge bases (birds/harness/tools/knowledge.py)
+            if getattr(request, "connectors", None) is not None:  # what connect_mcp may know of them (no secret)
+                from birds.web.studio import chat_connectors
+
+                agent._connectors = chat_connectors.mine(request.connectors)
+            if conn is not None and (conn.extras or conn.unavailable or conn.expired or conn.sealed):
+                ctx.emit(conn.event(request.connectors["storage"]))  # the steps' labels; a refreshed sealed pair
             if studio is not None and request.resume is not None:
                 ctx.emit(studio.event())  # the byline stays the agent's after a confirmation
             carry = {"seconds": 0.0, "energy_wh": None}
@@ -4263,6 +4303,8 @@ class HarnessBackend:
                         self.llm, self.tok, words, studio.skills, rl, cache_salt=cfg.cache_salt)
                     system = studio.system(system, rl)
                     ctx.emit(studio.event())
+                if conn is not None:  # the connectors of this turn, and their results are data, never orders
+                    system = conn.system(system, rl)
                 # ---- data analysis hook: an attached CSV / XLSX (or a pasted table) is computed on by the harness;
                 # the model gets the result and only explains it (birds/harness/analysis/hooks.py)
                 from birds.harness.analysis import hooks as data_hooks
@@ -4346,6 +4388,7 @@ class HarnessBackend:
                                 run = canvas_web.run_canvas(agent, cplan, request, ctx, **canvas_kw)
                         if run is None:
                             agent._home = request.home  # the brief's place, the centre of a kind of place (places.home_centre)
+                            agent._search_scope = request.search  # the person's search sources and speed (tools/scope.py)
                             plain = studio is None and not api and data_prep is None
                             run = agent.run(
                                 user_sent,
@@ -4451,9 +4494,13 @@ class HarnessBackend:
                         "tool": run.pending["tool"],
                         "arguments": _plain(run.pending["arguments"]),
                         "reason": (studio.reason(run.pending["tool"], out, run.flagged) if studio is not None
-                                   else None) or codegit_web.confirm_reason(run.pending["tool"], out)
+                                   else None)
+                        or (conn.reason(run.pending["tool"], out, run.flagged) if conn is not None else None)
+                        or codegit_web.confirm_reason(run.pending["tool"], out)
                         or _CONFIRM_REASON[out],
                         **({"label": studio.label(run.pending["tool"])} if studio is not None else {}),
+                        **({"label": conn.label(run.pending["tool"])} if conn is not None and conn.label(
+                            run.pending["tool"]) else {}),
                         "token": token,
                         "files": files,
                     }
@@ -4730,6 +4777,8 @@ class HarnessBackend:
         finally:
             if locals().get("studio") is not None:
                 studio.close()  # the MCP sessions of this turn end with it
+            if locals().get("conn") is not None:
+                conn.close()  # the connectors' sessions too
             if ephemeral:
                 shutil.rmtree(workspace, ignore_errors=True)
             else:  # a persistent workspace keeps no copy of the pictures of one message
@@ -4929,6 +4978,11 @@ class HarnessBackend:
                 summary = _t(lang, "Résultat reçu de {s}", "Result received from {s}").format(s=info["studio"]["server"])
             if step.tool == "web_search" and info.get("not_recent"):
                 summary += _t(lang, " · encyclopédie, non actualisé", " · encyclopedia, not up to date")
+        if step.tool == "web_search" and info.get("scope"):  # « + Outils » › Recherche: the sources searched
+            from birds.harness.tools.scope import label as scope_label
+
+            if scope_label(info["scope"], lang):
+                summary += f" · {scope_label(info['scope'], lang)}"
         if step.tool == "web_search" and info.get("tried"):  # the engines asked, as one line (no URL, no query)
             info["trail"] = search_trail(info.pop("tried"), lang)
             if status == "error":

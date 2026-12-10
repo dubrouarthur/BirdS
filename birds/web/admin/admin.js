@@ -65,8 +65,65 @@ export function errorKey(status, code) {
   if (status === 401 && code === "admin_signed_out") return "err.expired";
   if (code === "no_database") return "err.db";
   if (code === "cache_store") return "err.cache_store";
+  if (code === "no_data_key") return "vault.off.no_data_key";
+  if (code === "bad_value") return "vault.err.form";
+  if (code === "account_door") return "vault.err.account_door";
+  if (code === "reauth") return "vault.err.reauth";
+  if (code === "bad_code") return "vault.err.bad_code";
+  if (status === 429) return "vault.err.busy";
   if (status === 503) return "err.down";
   return "err.generic";
+}
+
+// --- « Réglages sécurisés » (GET /api/admin/vault): the server sends labels in both languages, never a secret
+
+/** The text of a catalog field ({fr, en}) in the page's language. */
+export function pick(obj, lang) {
+  if (!obj || typeof obj !== "object") return "";
+  return obj[lang] ?? obj.fr ?? "";
+}
+
+/** A setting's state line: {key, vars, tone} (tone: ok | env | none | warn). */
+export function vaultStatus(lang, row) {
+  if (row.source === "env") return { key: "vault.st.env", vars: { hint: row.hint || "" }, tone: "env" };
+  if (row.rolled_back) return { key: "vault.st.rolled_back", vars: {}, tone: "warn" };
+  if (row.unreadable) return { key: "vault.st.unreadable", vars: {}, tone: "warn" };
+  if (row.source === "vault" && row.reseal) return { key: "vault.st.reseal", vars: { date: shortDate(row.set_at, lang), hint: row.hint || "" }, tone: "warn" };
+  if (row.source === "vault") return { key: "vault.st.set", vars: { date: shortDate(row.set_at, lang), hint: row.hint || "" }, tone: "ok" };
+  return { key: "vault.st.none", vars: {}, tone: "none" };
+}
+
+/** The tone of a « Tester » line: ok, warn (advice only: the id's format, an https callback) or ko. */
+export function vaultCheckTone(check) {
+  if (check.ok) return "ok";
+  return check.id === "id_format" || check.id === "callback_https" ? "warn" : "ko";
+}
+
+/**
+ * A sealed setting's write, with the step-up the server may ask for (403 « reauth »: the admin code typed again, the
+ * session is renewed, the same write is sent once more). ``send`` makes the call; ``ask`` resolves to the code or null.
+ */
+export async function withStepUp(send, ask, signIn) {
+  const r = await send();
+  if (r.ok || r.status !== 403 || r.code !== "reauth") return r;
+  const code = await ask();
+  if (!code) return r;
+  const s = await signIn(code);
+  if (!s.ok) return s;
+  return send();
+}
+
+/** What is wrong with a pasted value before it is sent (the server checks the exact form), or null. */
+export function vaultCheck(row, value) {
+  const v = String(value ?? "").trim();
+  if (!v) return "vault.err.empty";
+  if (v.length > (row.max || 4096)) return "vault.err.long";
+  return null;
+}
+
+/** The id part of a setting's elements: BIRD_GITHUB_CLIENT_ID -> bird-github-client-id. */
+export function vaultId(name) {
+  return String(name).toLowerCase().replace(/[^a-z0-9]+/g, "-");
 }
 
 /** What a purge dropped, said in one sentence: here (this instance's memory) and in the shared store. */
@@ -85,6 +142,26 @@ export function freshLabel(lang, row) {
   if (row?.fresh === "bypass") return translate(lang, "cache.fresh.bypass");
   if (row?.fresh === "capped") return translate(lang, "cache.fresh.capped", { n: Math.round((row.fresh_age || 0) / 60) });
   return translate(lang, "cache.fresh.none");
+}
+
+// --- the hosted models switched on (docs/MODELS.md « Activer les modèles »)
+
+/** The models switched on once ``id`` is turned ``on`` / off: the ids to send, in the console's order. */
+export function modelsAfter(rows, id, on) {
+  return (rows || []).filter((m) => (m.id === id ? on : m.enabled)).map((m) => m.id);
+}
+
+/** Turning this one off leaves no model on: Bird then says it is in beta (the console asks first). */
+export function stopsAll(rows, id, on) {
+  return !on && modelsAfter(rows, id, on).length === 0;
+}
+
+/** The state word of a model row: switched off, no endpoint here, not answering, or answering. */
+export function modelStateKey(row) {
+  if (!row?.configured) return "models.state.notconf";
+  if (!row.enabled) return "models.state.off";
+  if (row.reason === "down") return "models.state.down";
+  return "models.state.on";
 }
 
 // --- Bird Ads (docs/ADS.md)
@@ -127,6 +204,7 @@ const state = {
   serviceDays: 7,
   purged: null, // the last purge's sentence, shown above the table (role=status)
   adEdit: null, // « Annonces »: "new", or the id of the campaign whose form is open
+  vaultTest: {}, // « Réglages sécurisés »: the last check of each group (never a secret in it)
 };
 
 const t = (key, vars) => translate(state.lang, key, vars);
@@ -172,7 +250,7 @@ function toast(text, kind = "ok", action = null) {
   const act = action
     ? h("button", { class: "toast-act", type: "button", text: action.label, onclick: () => (el.classList.remove("show"), action.run()) })
     : null;
-  el.replaceChildren(h("span", { text }), act);
+  el.replaceChildren(...[h("span", { text }), act].filter(Boolean)); // never the text « null »
   el.dataset.kind = kind;
   el.classList.toggle("has-act", !!act);
   el.classList.add("show");
@@ -201,6 +279,51 @@ function askConfirm({ title, body, ok }) {
     document.body.append(dlg);
     dlg.showModal();
     cancel.focus(); // a stray Enter never confirms
+  });
+}
+
+/** The admin code typed again (a sealed setting's write, step-up): resolves to the code, or null when cancelled. */
+function askCode() {
+  const back = document.activeElement;
+  return new Promise((resolve) => {
+    let answer = null;
+    const dlg = h("dialog", { class: "dialog", "aria-labelledby": "dlg-code-title", "aria-describedby": "dlg-code-body" });
+    const input = h("input", {
+      id: "dlg-code-input",
+      type: "password",
+      autocomplete: "off",
+      spellcheck: "false",
+      "data-lpignore": "true",
+      "data-1p-ignore": "true",
+      maxlength: "512",
+      required: true,
+    });
+    const cancel = h("button", { class: "btn btn-quiet", type: "button", text: t("cancel"), onclick: () => dlg.close() });
+    const go = h("button", { class: "btn btn-primary", type: "submit", text: t("vault.reauth.go") });
+    dlg.append(h("form", {
+      class: "dialog-code",
+      onsubmit: (e) => {
+        e.preventDefault();
+        if (!input.value.trim()) return input.focus();
+        answer = input.value;
+        dlg.close();
+      },
+    }, [
+      h("h2", { id: "dlg-code-title", text: t("vault.reauth.title") }),
+      h("p", { id: "dlg-code-body", text: t("vault.reauth.body") }),
+      h("label", { for: input.id, class: "vault-label", text: t("vault.reauth.label") }),
+      input,
+      h("div", { class: "dialog-actions" }, [cancel, go]),
+    ]));
+    dlg.addEventListener("close", () => {
+      input.value = "";
+      dlg.remove();
+      if (back?.isConnected) back.focus();
+      resolve(answer);
+    });
+    document.body.append(dlg);
+    dlg.showModal();
+    input.focus();
   });
 }
 
@@ -316,8 +439,8 @@ function statsView() {
   ]);
 }
 
-const SHORT_TABS = new Set(["keys", "services"]);
-const ALL_TABS = ["users", "requests", "keys", "webinar", "services", "caches", "ads"];
+const SHORT_TABS = new Set(["keys", "services", "vault"]);
+const ALL_TABS = ["users", "requests", "keys", "webinar", "models", "services", "caches", "vault", "ads"];
 
 function tabsView() {
   const TABS = ALL_TABS.filter((id) => id !== "ads" || state.session?.ads); // « Annonces »: only with BIRD_ADS=1
@@ -845,6 +968,265 @@ function cachesView(data) {
   ];
 }
 
+// --- the hosted models (GET /api/admin/models; POST /api/admin/models {enabled: [...]})
+
+async function setModel(data, row, on) {
+  const rows = data.models || [];
+  if (stopsAll(rows, row.id, on)) {
+    const go = await askConfirm({ title: t("models.ask.title"), body: t("models.ask.body"), ok: t("models.ask.go") });
+    if (!go) return;
+  }
+  const r = await call("/api/admin/models", { method: "POST", body: { enabled: modelsAfter(rows, row.id, on) } });
+  if (!r.ok) return failed(r);
+  toast(t(on ? "models.done.on" : "models.done.off", { name: row.label }));
+  loadPanel({ keepFocus: `model-switch-${row.id}` });
+}
+
+function modelsView(data) {
+  const rows = data.models || [];
+  const notes = [];
+  if (data.all_off) notes.push(h("p", { class: "note", role: "status", text: t("models.alloff") }));
+  if (!data.shared) notes.push(h("p", { class: "note", text: t("models.noshared") }));
+  const cards = rows.map((m, i) => {
+    const desc = `model-desc-${m.id}`;
+    const sw = h("button", {
+      id: `model-switch-${m.id}`,
+      class: "switch",
+      type: "button",
+      role: "switch",
+      "aria-checked": m.enabled ? "true" : "false",
+      "aria-label": t("models.switch", { name: m.label }),
+      "aria-describedby": desc,
+      disabled: !m.configured && !m.enabled,
+      onclick: () => setModel(data, m, !m.enabled),
+    }, h("span", { class: "switch-knob", "aria-hidden": "true" }));
+    return h("li", { class: `model-card${m.enabled ? "" : " is-off"}` }, [
+      h("div", { class: "model-main" }, [
+        h("div", { class: "model-top" }, [
+          h("strong", { class: "model-name", text: m.label }),
+          h("span", { class: "badge badge-soft", text: t("models.priority", { n: i + 1 }) }),
+        ]),
+        h("p", { class: "muted model-line", text: m.description?.[state.lang] || m.description?.fr || "" }),
+        h("p", { id: desc, class: `model-state is-${modelStateKey(m).split(".").pop()}` }, [
+          h("span", { class: "model-dot", "aria-hidden": "true" }),
+          h("span", { text: t(modelStateKey(m)) }),
+        ]),
+      ]),
+      sw,
+    ]);
+  });
+  return [
+    h("p", { class: "muted svc-intro", text: t("models.intro", { s: data.check_s || 30 }) }),
+    ...notes,
+    h("ul", { class: "model-list", "aria-label": t("tab.models") }, cards),
+    h("p", { class: "muted cache-foot", text: t("models.foot") }),
+  ];
+}
+
+// --- « Réglages sécurisés »: paste a value, the server seals it; the page never receives one back
+
+function vaultField(row) {
+  const id = vaultId(row.name);
+  const label = pick(row.label, state.lang);
+  const st = vaultStatus(state.lang, row);
+  const err = h("p", { class: "error", role: "alert", id: `vault-err-${id}`, hidden: true });
+  const input = h("input", {
+    id: `vault-in-${id}`,
+    type: row.secret ? "password" : "text",
+    autocomplete: row.secret ? "new-password" : "off", // « off » is ignored on a password field: never offered to a manager
+    autocorrect: "off",
+    autocapitalize: "off",
+    spellcheck: "false",
+    "data-lpignore": "true",
+    "data-1p-ignore": "true",
+    maxlength: String(row.max || 4096),
+    placeholder: row.secret ? t("vault.paste") : row.placeholder || t("vault.paste"),
+    "aria-describedby": `vault-help-${id} vault-st-${id} vault-err-${id}`,
+  });
+  const reveal = row.secret
+    ? h("button", {
+        class: "btn btn-quiet btn-small vault-reveal",
+        type: "button",
+        "aria-pressed": "false",
+        "aria-controls": input.id,
+        "aria-label": t("vault.show.one", { name: label }),
+        text: t("vault.show"),
+        onclick: (e) => {
+          const on = input.type === "password";
+          input.type = on ? "text" : "password";
+          e.currentTarget.setAttribute("aria-pressed", on ? "true" : "false");
+          e.currentTarget.textContent = t(on ? "vault.hide" : "vault.show");
+          input.focus();
+        },
+      })
+    : null;
+  const save = h("button", { class: "btn btn-primary", type: "submit", text: t(row.stored ? "vault.replace" : "vault.save") });
+  const del = row.stored
+    ? h("button", {
+        id: `vault-del-${id}`,
+        class: "btn btn-danger-quiet",
+        type: "button",
+        text: t("vault.delete"),
+        "aria-label": t("vault.delete.one", { name: label }),
+        onclick: () => vaultDelete(row, label),
+      })
+    : null;
+  const shown = () => {
+    // the value leaves the page whatever the answer: never kept in the field, and the field masked again
+    input.value = "";
+    if (row.secret && input.type !== "password") {
+      input.type = "password";
+      reveal.setAttribute("aria-pressed", "false");
+      reveal.textContent = t("vault.show");
+    }
+  };
+  const form = h("form", {
+    class: "vault-form",
+    novalidate: true,
+    onsubmit: async (e) => {
+      e.preventDefault();
+      const bad = vaultCheck(row, input.value);
+      if (bad) {
+        err.textContent = t(bad, { n: row.max });
+        err.hidden = false;
+        input.setAttribute("aria-invalid", "true");
+        input.focus();
+        return;
+      }
+      save.disabled = true;
+      const value = input.value;
+      shown(); // the field is emptied at once; the value lives in this function until the answer, never in the page
+      const r = await withStepUp(
+        () => call(`/api/admin/vault/${encodeURIComponent(row.name)}`, { method: "POST", body: { value } }),
+        askCode,
+        (code) => call("/api/admin/session", { method: "POST", body: { code } }),
+      );
+      save.disabled = false;
+      if (!r.ok) {
+        if (r.status === 401 && r.code === "admin_signed_out") return failed(r);
+        err.textContent = t(errorKey(r.status, r.code));
+        err.hidden = false;
+        input.setAttribute("aria-invalid", "true");
+        input.focus();
+        return;
+      }
+      toast(t(row.stored ? "vault.replaced" : "vault.saved", { name: label }));
+      delete state.vaultTest[row.group];
+      loadPanel({ keepFocus: `vault-st-${id}` });
+    },
+  }, [
+    h("div", { class: "vault-input" }, [input, reveal]),
+    h("div", { class: "vault-btns" }, [save, del]),
+  ]);
+  input.addEventListener("input", () => {
+    err.hidden = true;
+    input.removeAttribute("aria-invalid");
+  });
+  return h("div", { class: "vault-item" }, [
+    h("div", { class: "vault-head" }, [
+      h("label", { for: input.id, class: "vault-label" }, [
+        h("strong", { text: label }),
+        h("code", { class: "vault-name", text: row.name }),
+        row.secret ? h("span", { class: "state vault-kind", text: t("vault.secret") }) : null,
+      ]),
+      h("p", { id: `vault-st-${id}`, class: `vault-st vault-st-${st.tone}`, tabindex: "-1", text: t(st.key, st.vars) }),
+    ]),
+    h("p", { id: `vault-help-${id}`, class: "muted vault-help" }, [
+      h("span", { text: `${pick(row.help, state.lang)} ${pick(row.where, state.lang)} ` }),
+      row.url ? h("a", { href: row.url, target: "_blank", rel: "noopener noreferrer", text: t("vault.open") }) : null,
+    ]),
+    row.source === "env" ? h("p", { class: "vault-env", text: t("vault.env.note") }) : null,
+    form,
+    err,
+  ]);
+}
+
+async function vaultDelete(row, label) {
+  const ok = await askConfirm({
+    title: t("vault.del.ask", { name: label }),
+    body: t(row.source === "env" ? "vault.del.body.env" : "vault.del.body"),
+    ok: t("vault.delete"),
+  });
+  if (!ok) return;
+  const r = await withStepUp(
+    () => call(`/api/admin/vault/${encodeURIComponent(row.name)}/delete`, { method: "POST", body: {} }),
+    askCode,
+    (code) => call("/api/admin/session", { method: "POST", body: { code } }),
+  );
+  if (!r.ok) return failed(r);
+  toast(t("vault.deleted", { name: label }));
+  delete state.vaultTest[row.group];
+  loadPanel({ keepFocus: `vault-st-${vaultId(row.name)}` });
+}
+
+function vaultTestView(group, res) {
+  if (!res) return null;
+  const items = (res.checks || []).map((c) => {
+    const tone = vaultCheckTone(c);
+    return h("li", { class: `vault-check vault-check-${tone}` }, [
+      h("span", { class: "vault-mark", "aria-hidden": "true", text: c.ok ? "✓" : tone === "warn" ? "!" : "✕" }),
+      h("span", { text: t("vault.check.line", { what: t(`vault.check.${c.id}`), answer: t(c.ok ? "vault.check.yes" : "vault.check.no") }) }),
+    ]);
+  });
+  const copy = h("button", {
+    class: "btn btn-outline btn-small",
+    type: "button",
+    text: t("vault.copy"),
+    onclick: async () => {
+      try {
+        await navigator.clipboard.writeText(res.callback);
+        toast(t("vault.copied"));
+      } catch {
+        toast(t("err.generic"), "error");
+      }
+    },
+  });
+  return h("div", { class: `vault-result ${res.ok ? "is-ok" : "is-ko"}`, role: "status", id: `vault-res-${group}`, tabindex: "-1" }, [
+    h("p", { class: "vault-result-title", text: t(res.ok ? "vault.test.ok" : "vault.test.ko") }),
+    h("ul", { class: "vault-checks" }, items),
+    res.callback
+      ? h("div", { class: "vault-callback" }, [h("span", { class: "muted", text: t("vault.callback") }), h("code", { text: res.callback }), copy])
+      : null,
+    h("p", { class: "muted vault-small", text: t("vault.test.foot") }),
+  ]);
+}
+
+function vaultView(data) {
+  const intro = h("div", { class: "vault-intro" }, [
+    h("p", { text: t("vault.intro") }),
+    h("p", { class: "muted", text: t("vault.order", { s: data.ttl_s || 60 }) }),
+  ]);
+  const notes = [];
+  if (!data.available) notes.push(h("p", { class: "note", role: "status", text: t(`vault.off.${data.reason || "no_database"}`) }));
+  if (data.stale) notes.push(h("p", { class: "note", role: "status", text: t("vault.stale") }));
+  const groups = (data.groups || []).map((g) => {
+    const rows = (data.settings || []).filter((r) => r.group === g.id);
+    const test = g.test
+      ? h("button", {
+          id: `vault-test-${g.id}`,
+          class: "btn btn-outline",
+          type: "button",
+          text: t("vault.test"),
+          onclick: async (e) => {
+            const btn = e.currentTarget;
+            btn.disabled = true;
+            const r = await call(`/api/admin/vault/test/${encodeURIComponent(g.id)}`, { method: "POST", body: {} });
+            btn.disabled = false;
+            if (!r.ok) return failed(r);
+            state.vaultTest[g.id] = r.data;
+            loadPanel({ keepFocus: `vault-res-${g.id}` });
+          },
+        })
+      : null;
+    return h("section", { class: "card vault-group", "aria-labelledby": `vault-g-${g.id}` }, [
+      h("div", { class: "vault-group-head" }, [h("h2", { id: `vault-g-${g.id}`, text: pick(g.label, state.lang) }), test]),
+      vaultTestView(g.id, state.vaultTest[g.id]),
+      ...rows.map(vaultField),
+    ]);
+  });
+  return [intro, ...notes, ...groups, h("p", { class: "muted vault-small", text: t("vault.foot") })];
+}
+
 // --- Bird Ads: campaigns, validation, credits (docs/ADS.md)
 
 function adForm(row, limits) {
@@ -1018,6 +1400,16 @@ async function loadPanel({ keepFocus } = {}) {
     if (seq !== loadSeq) return;
     if (!r.ok) return panelError(panel, r);
     parts = cachesView(r.data);
+  } else if (tab === "models") {
+    const r = await call("/api/admin/models");
+    if (seq !== loadSeq) return;
+    if (!r.ok) return panelError(panel, r);
+    parts = modelsView(r.data);
+  } else if (tab === "vault") {
+    const r = await call("/api/admin/vault");
+    if (seq !== loadSeq) return;
+    if (!r.ok) return panelError(panel, r);
+    parts = vaultView(r.data);
   } else if (tab === "ads") {
     const r = await call("/api/admin/ads");
     if (seq !== loadSeq) return;

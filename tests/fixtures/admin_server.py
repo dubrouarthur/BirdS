@@ -10,6 +10,7 @@ sign-up. Test-only route: POST /__test/reset puts the data back.
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -59,20 +60,35 @@ def main() -> None:
     s = Settings(demo_delay=0.0, rate_limit=0, signing="configured", signing_secret=b"e2e-admin-key-" * 3,
                  supabase_url=URL, supabase_secret_key=SECRET, supabase_publishable_key=PUBLISHABLE,
                  accounts=False, admin_code=CODE)  # fmt: skip
+    # « Réglages sécurisés »: a throwaway data key for the spec (tests/e2e/admin_vault.spec.js), never a real one
+    os.environ.setdefault("BIRD_DATA_KEY", "k1:" + "A" * 43)
+    for name in ("BIRD_GITHUB_CLIENT_ID", "BIRD_GITHUB_CLIENT_SECRET"):
+        os.environ.pop(name, None)
     app = create_app(s)
+    from birds.web import vault
+
     box = {"fake": FakeSupabase(fixed_code="123456")}
     seed(box["fake"])
     app.state.accounts.auth._client = box["fake"].client()
     app.state.admin.windows["ip"].n = 1000  # every browser of the spec comes from 127.0.0.1
     app.state.admin.fails_max = 1000
+    for w in app.state.admin.vault_limits:
+        w.n = 1000
 
     async def reset(body: dict) -> dict:
         box["fake"] = FakeSupabase(fixed_code="123456")
         seed(box["fake"])
         app.state.accounts.auth._client = box["fake"].client()
+        vault.STEP_UP_S = 300.0
+        return {"ok": True}
+
+    async def step_up(body: dict) -> dict:
+        """The step-up window of the sealed settings' writes, shortened so the spec sees the code asked again."""
+        vault.STEP_UP_S = float(body.get("s", 300.0))
         return {"ok": True}
 
     app.add_api_route("/__test/reset", reset, methods=["POST"])
+    app.add_api_route("/__test/step_up", step_up, methods=["POST"])
     uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")
 
 
