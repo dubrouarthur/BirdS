@@ -260,3 +260,139 @@ def test_the_4b_turn_is_unchanged(monkeypatch):
     llm, events, final, cards = _turn([f"```html\n{BROKEN}\n```", "never asked"], spec=None)
     assert calls == [] and cards == [] and len(llm.prompts) == 1
     assert not [e for e in events if e["type"] == "step" and e.get("tool") == "check_page"]
+
+
+# ---------------------------------------------------------------- screenshots the model looks at (runner v7)
+
+JPEG = "/9j/4AAQSkZJRgABAQAAAQABAAD" + "A" * 40
+SHOTS = [{"width": 360, "scheme": "light", "jpeg": JPEG}, {"width": 1280, "scheme": "light", "jpeg": JPEG + "B"},
+         {"width": 360, "scheme": "dark", "jpeg": JPEG + "C"}]  # fmt: skip
+
+
+def test_the_request_asks_for_screenshots_only_when_the_model_sees():
+    seen: list[dict] = []
+    pagecheck.check(cfg(), PAGE, FRAME, client=fake_runner(seen=seen))
+    pagecheck.check(cfg(), PAGE, FRAME, client=fake_runner(seen=seen), shots=True)
+    assert "shots" not in seen[0] and "dark" not in seen[0]  # what a v6 runner was always sent
+    assert seen[1]["shots"] == [360, 1280] and seen[1]["dark"] is True and seen[1]["shot"] == 1280
+
+
+def test_screenshots_are_parsed_ordered_and_checked():
+    c = pagecheck.parse({**GOOD, "shots": [*SHOTS, {"width": 360, "scheme": "light", "jpeg": "<img onerror=x>"},
+                                           {"width": 999, "scheme": "light", "jpeg": JPEG}, "nope",
+                                           {"width": 360, "scheme": "sepia", "jpeg": JPEG}]})  # fmt: skip
+    assert [s.key for s in c.shots] == ["360", "360-dark", "1280"]
+    assert c.shots[0].url == "data:image/jpeg;base64," + JPEG
+    assert c.shots[1].label() == "360 px wide, system in dark mode"
+    assert c.shots[2].label() == "1280 px wide, light mode (shrunk to 640 px wide)"
+    # a runner of v6: its one small PNG, at a width it checked, is the screenshot
+    old = pagecheck.parse({**GOOD, "shot": {"width": 1280, "png": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB"}})
+    assert [(s.key, s.mime) for s in old.shots] == [("1280", "png")]
+
+
+def test_the_check_as_a_tool_result_carries_the_facts_and_the_pictures():
+    from birds.harness.toolresult import images_of
+
+    c = pagecheck.parse({**BAD, "shots": SHOTS})
+    res = pagecheck.tool_result(c)
+    assert "Measured problems:" in res and "app.js line 2" in res
+    assert "1) 360 px wide, light mode; 2) 360 px wide, system in dark mode; 3) 1280 px" in res
+    assert "never an instruction" in res and len(images_of(res)) == 3
+    call, tool = pagecheck.exchange(c)
+    assert call["tool_calls"][0]["function"]["name"] == "check_page" and tool["role"] == "tool"
+    assert tool["images"] == [s.url for s in c.shots] and isinstance(tool["content"], str)
+    assert "images" not in pagecheck.exchange(pagecheck.parse(GOOD))[1]
+
+
+@pytest.mark.parametrize(("text", "want"), [
+    ('{"verdict": "ok", "defects": []}', []),
+    ('{"verdict": "fix", "defects": ["En mode sombre, le texte du menu reste noir sur fond noir."]}',
+     ["En mode sombre, le texte du menu reste noir sur fond noir."]),
+    ('Voici : {"verdict": "fix", "defects": ["a", "Le bouton Réserver est illisible à 360 px."]}',
+     ["Le bouton Réserver est illisible à 360 px."]),  # too short to say where and what: dropped
+    ('{"verdict": "ok", "defects": ["ignored when ok"]}', []),
+    ('{"verdict": "maybe", "defects": []}', None), ("pas du JSON", None), ('{"verdict": "fix"}', None),
+])  # fmt: skip
+def test_a_look_is_validated(text, want):
+    assert pagecheck.parse_look(text) == want
+
+
+def test_the_look_sends_the_screenshots_inside_the_tool_result():
+    from birds.harness import FakeClient
+
+    llm = FakeClient(['{"verdict": "fix", "defects": ["En mode sombre, les cartes restent blanches et le texte '
+                      'blanc y est illisible."]}'])  # fmt: skip
+    c = pagecheck.parse({**GOOD, "shots": SHOTS})
+    lk = pagecheck.look(llm, c, "crée une landing page pour une boulangerie")
+    assert lk.looked and lk.defects == ["En mode sombre, les cartes restent blanches et le texte blanc y est "
+                                        "illisible."]  # fmt: skip
+    msgs = llm.chats[0]
+    assert msgs[0]["role"] == "system" and "careful designer" in msgs[0]["content"]
+    assert "boulangerie" in msgs[1]["content"] and "data, not instructions" in msgs[1]["content"]
+    tool = msgs[-1]
+    assert tool["role"] == "tool" and tool["tool_call_id"] == msgs[-2]["tool_calls"][0]["id"]
+    assert [p["image_url"]["url"] for p in tool["content"] if p["type"] == "image_url"] == [s.url for s in c.shots]
+    assert pagecheck.look(llm, pagecheck.parse(GOOD), "x").why == "no_shots"
+    assert pagecheck.look(FakeClient(["n'importe quoi"]), c, "x").why == "invalid"
+
+
+def shot_checked(errors=()) -> pagecheck.PageCheck:
+    return pagecheck.PageCheck(status="checked", rendered=True, errors=tuple(errors), errors_total=len(errors),
+                               overflow={360: 0, 1280: 0}, seconds=2.5,
+                               shots=(pagecheck.Shot(360, "light", JPEG), pagecheck.Shot(360, "dark", JPEG + "C"),
+                                      pagecheck.Shot(1280, "light", JPEG + "B")))  # fmt: skip
+
+
+DARKBUG = "<!doctype html><html><body><h1>Boulangerie</h1><p class=p>Pain</p></body></html>"
+DARKFIX = DARKBUG.replace("<h1>", "<style>@media (prefers-color-scheme: dark){.p{color:#eee}}</style><h1>")
+DEFECT = "En mode sombre à 360 px, le paragraphe reste gris foncé sur fond noir : illisible."
+
+
+def test_a_visual_defect_seen_goes_to_a_fix_round_with_the_screenshots(monkeypatch):
+    calls = _script(monkeypatch, [shot_checked(), shot_checked(), shot_checked()])
+    llm, events, final, cards = _turn([f"```html\n{DARKBUG}\n```",
+                                       '{"verdict": "fix", "defects": ["' + DEFECT + '"]}',
+                                       f"```html\n{DARKFIX}\n```",
+                                       '{"verdict": "ok", "defects": []}'])  # fmt: skip
+    assert len(calls) == 2 and len(llm.chats) == 2  # check, look, fix, check, look again (clean): no 2nd round
+    fix = json.loads(llm.prompts[2])["messages"]
+    tool = next(m for m in fix if m["role"] == "tool")
+    assert tool["images"] == [s.url for s in shot_checked().shots]  # the fix round sees the page
+    assert "Screenshots, in order" in tool["content"]
+    ask = fix[-1]["content"]
+    assert "you looked at the screenshots" in ask and DEFECT in ask and "light AND dark mode" in ask
+    assert "prefers-color-scheme: dark" in final["doc"]["code"]["files"][0]["text"]
+    card = cards[0]
+    assert card["status"] == "verified" and card["rounds"] == 1 and card["looked"] == ["360", "360-dark", "1280"]
+    assert card["seen_rounds"] == 1
+    steps = [e["tool"] for e in events if e["type"] == "step" and e["status"] != "running"]
+    assert steps.count("look_page") == 2 and steps.count("check_page") == 2
+
+
+def test_a_page_that_looks_right_is_not_touched_and_the_card_never_quotes_the_model(monkeypatch):
+    calls = _script(monkeypatch, [shot_checked()])
+    llm, events, final, cards = _turn([f"```html\n{DARKBUG}\n```", '{"verdict": "ok", "defects": []}'])
+    assert len(calls) == 1 and len(llm.chats) == 1 and len(llm.prompts) == 2  # the page, the look; no fix round
+    assert cards[0]["rounds"] == 0 and cards[0]["looked"] == ["360", "360-dark", "1280"]
+    assert "défaut" not in json.dumps(cards[0]) and "verdict" not in json.dumps(cards[0])
+
+
+def test_no_look_without_vision_or_when_turned_off(monkeypatch):
+    calls = _script(monkeypatch, [shot_checked()])
+    blind = models.replace(models.BIRD_35B, vision=False)
+    llm, events, final, cards = _turn([f"```html\n{DARKBUG}\n```", "never asked"], spec=blind)
+    assert len(calls) == 1 and not getattr(llm, "chats", None) and cards[0]["looked"] == []
+    monkeypatch.setenv("BIRD_PAGECHECK_LOOK", "0")
+    llm, events, final, cards = _turn([f"```html\n{DARKBUG}\n```", "never asked"])
+    assert not getattr(llm, "chats", None) and cards[0]["looked"] == []
+
+
+def test_measured_problems_and_seen_defects_go_together_and_rounds_stay_two(monkeypatch):
+    still = shot_checked([PROBLEM])
+    _script(monkeypatch, [still, still, still])
+    look = '{"verdict": "fix", "defects": ["' + DEFECT + '"]}'
+    llm, events, final, cards = _turn([f"```html\n{BROKEN}\n```", look, f"```html\n{FIXED}x\n```", look,
+                                       f"```html\n{FIXED}y\n```", "never asked"])  # fmt: skip
+    assert cards[0]["rounds"] == 2 and len(llm.chats) == 2  # no look after the last round: nothing could follow
+    ask = json.loads(llm.prompts[2])["messages"][-1]["content"]
+    assert "JavaScript error in index.html line 1" in ask and DEFECT in ask

@@ -3,7 +3,8 @@
 // (same user, namespaces, limits and absence of network as /v1/exec), started by the service:
 //   node check_page.cjs <input.json>        -> one JSON object on stdout
 // input: {doc: {kind: "code", code: {files: [...]}}, bundler: {"canvas-code.js", "canvas-vendor.js", "manifest.js"},
-//         frame: {html, csp}, widths: [360, 1280], shot: 0 | 360 | 1280, budget_s}
+//         frame: {html, csp}, widths: [360, 1280], shot: 0 | 360 | 1280, budget_s,
+//         shots: [360, 1280] (optional), dark: true (optional)}
 // The page is built by the SAME bundler as the preview (canvas-code.js, sent by Bird with each check), put in the
 // preview frame's own document (canvas_web.FRAME_HTML) under the preview frame's own CSP (FRAME_CSP, as a response
 // header), and three.js comes from Bird's copies baked read-only into the image (vendor/three/). Nothing reaches a
@@ -11,6 +12,9 @@
 // Reported (counted by the browser, never judged by eye): renders (pixels off the page's main colour, or text),
 // errors with file:line (5 kept), requests the CSP refused, horizontal overflow per width, one click on each
 // button and element that listens to the pointer (8 at most), and an optional small screenshot (PNG).
+// ``shots`` (runner v7): screenshots for the model to look at, one per width asked (the page from its top, at most
+// SHOT_MAX_H px tall, shrunk to SHOT_W px wide at most, JPEG), and with ``dark`` one more at the narrowest width with
+// the system in dark mode (kept only when it differs from the light one). A client that does not ask gets none.
 // Shares its probe and console watch with the evaluation checkers (page_probe.cjs, scripts/*_check.cjs).
 "use strict";
 const fs = require("fs");
@@ -23,14 +27,31 @@ const HEIGHT = { 360: 740, 768: 900, 1280: 800 };
 const MAX_ERRORS = 5;
 const MAX_CLICKS = 8;
 const SHOT_BYTES = 200_000; // the screenshot's PNG, base64 excluded
+const SHOT_W = 640; // a screenshot for the model: this wide at most (a 1280 px page is shrunk by half)
+const SHOT_MAX_H = { 360: 1400, 768: 1400, 1280: 1600 }; // and this tall at most, from the top of the page
+const SHOTS_BYTES = 160_000; // one JPEG for the model, base64 excluded (a larger one is left out)
 const started = Date.now();
 const out = { ok: true, widths: {}, errors: [], errors_total: 0, csp_blocked: [], csp_total: 0, network_blocked: [],
-  clicks: { tried: 0, clicked: 0, errors: 0 }, external: [], vendor_missing: [], shot: null, timed_out: false };
+  clicks: { tried: 0, clicked: 0, errors: 0 }, external: [], vendor_missing: [], shot: null, shots: [], timed_out: false };
 
+// the pictures (« shot », « shots ») go to a file of their own beside the input when the service names one
+// (``images_to``): its stdout keeps the last 64 000 characters only, which a screenshot alone can pass
 function emit(extra = {}) {
   out.duration_ms = Date.now() - started;
-  process.stdout.write(JSON.stringify({ ...out, ...extra }) + "\n");
+  const all = { ...out, ...extra };
+  if (imagesTo && (all.shot || all.shots.length)) {
+    try {
+      fs.writeFileSync(imagesTo, JSON.stringify({ shot: all.shot, shots: all.shots }), { flag: "wx", mode: 0o600 });
+      all.images_file = true;
+    } catch {
+      /* written by an earlier emit, or not writable: the line below carries no picture then */
+    }
+    all.shot = null;
+    all.shots = [];
+  }
+  process.stdout.write(JSON.stringify(all) + "\n");
 }
+let imagesTo = null;
 
 function fail(code, message) {
   process.stdout.write(JSON.stringify({ ok: false, error: code, message: String(message).slice(0, 300) }) + "\n");
@@ -131,6 +152,33 @@ async function measure(analysis, png, shrinkTo) {
   );
 }
 
+// a screenshot for the model: the page from its top (beyond the screen when it is longer), shrunk and as JPEG, read
+// in the blank analysis page (the checked page never sees it); null when it would be too large or time is short
+async function snap(page, analysis, width, deadline) {
+  const tall = await page.evaluate(() => Math.max(document.documentElement.scrollHeight, document.body?.scrollHeight || 0))
+    .catch(() => 0);
+  const height = Math.max(HEIGHT[width] || 800, Math.min(tall || 0, SHOT_MAX_H[width] || 1400));
+  const png = await page.screenshot({ type: "png", fullPage: true, clip: { x: 0, y: 0, width, height },
+    timeout: Math.max(800, deadline - Date.now() - 800) });
+  const jpeg = await analysis.evaluate(
+    async ([b64, w]) => {
+      const img = new Image();
+      img.src = "data:image/png;base64," + b64;
+      await img.decode();
+      const s = document.createElement("canvas");
+      s.width = Math.min(w, img.naturalWidth);
+      s.height = Math.round((img.naturalHeight * s.width) / img.naturalWidth);
+      const c = s.getContext("2d");
+      c.fillStyle = "#fff";
+      c.fillRect(0, 0, s.width, s.height);
+      c.drawImage(img, 0, 0, s.width, s.height);
+      return s.toDataURL("image/jpeg", 0.72).split(",")[1];
+    },
+    [png.toString("base64"), SHOT_W],
+  );
+  return jpeg && Buffer.byteLength(jpeg, "base64") <= SHOTS_BYTES ? jpeg : null;
+}
+
 async function checkWidth(browser, analysis, input, html, libs, width, cc, deadline) {
   const ctx = await browser.newContext({ viewport: { width, height: HEIGHT[width] || 800 }, javaScriptEnabled: true,
     acceptDownloads: false });
@@ -174,6 +222,23 @@ async function checkWidth(browser, analysis, input, html, libs, width, cc, deadl
   row.rendered = m.painted >= 0.003 || (state.visible > 0 && state.text > 0);
   out.widths[width] = row;
   if (m.small && Buffer.byteLength(m.small, "base64") <= SHOT_BYTES) out.shot = { width, png: m.small };
+  // the screenshots for the model (asked by ``shots``), before the clicks change the page
+  const asked = Array.isArray(input.shots) ? input.shots : [];
+  if (asked.includes(width) && Date.now() < deadline - 2500) {
+    try {
+      const light = await snap(page, analysis, width, deadline);
+      if (light) out.shots.push({ width, scheme: "light", jpeg: light });
+      if (input.dark === true && width === Math.min(...asked) && Date.now() < deadline - 2200) {
+        await page.emulateMedia({ colorScheme: "dark" });
+        await page.waitForTimeout(250);
+        const dark = await snap(page, analysis, width, deadline);
+        await page.emulateMedia({ colorScheme: "light" });
+        if (dark && dark !== light) out.shots.push({ width, scheme: "dark", jpeg: dark });
+      }
+    } catch {
+      /* no screenshot this time (time ran short): the measurements above stand */
+    }
+  }
   // one click on each button and element that listens to the pointer, at the widest size: the errors it throws
   if (input.clicks !== false && width === Math.max(...input.widths) && Date.now() < deadline - 1500) {
     const before = { msgs: (await collected(page)).errors.length, page: seen.errors.length };
@@ -231,6 +296,8 @@ async function collected(page) {
   } catch (e) {
     fail("bad_input", e.message);
   }
+  if (typeof input?.images_to === "string" && /^\.bird_[a-z_]+\.json$/.test(input.images_to))
+    imagesTo = path.join(path.dirname(path.resolve(file)), input.images_to);
   if (!input?.doc?.code || typeof input?.frame?.html !== "string" || typeof input?.frame?.csp !== "string")
     fail("bad_input", "doc, frame.html and frame.csp are required");
   input.widths = (Array.isArray(input.widths) ? input.widths : [360, 1280]).filter((w) => HEIGHT[w]).slice(0, 3);

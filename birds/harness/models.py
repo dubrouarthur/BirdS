@@ -445,6 +445,10 @@ class ModelTemplate:
         return getattr(self.inner, name)
 
     def apply_chat_template(self, messages, tools=None, enable_thinking=False, **kw):
+        if self.fallen_back or not self.model.vision:  # the pictures of tool results: only for a model that sees
+            from birds.harness.toolresult import without_images
+
+            messages = without_images(messages)
         if self.fallen_back:
             return self.inner.apply_chat_template(messages, tools=tools, enable_thinking=bool(enable_thinking), **kw)
         extra = self.model.template_kwargs(bool(enable_thinking), self.level)

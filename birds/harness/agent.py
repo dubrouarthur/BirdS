@@ -33,6 +33,7 @@ from birds.harness import (
     repair,
     router,
     selfcheck,
+    toolresult,
     turnchecks,
 )
 from birds.harness import figures as figcheck
@@ -3820,6 +3821,9 @@ class Agent:
                 side_effects += step.decision in ("allow", "confirmed") and not free and (
                     step.tool in guard.SIDE_EFFECT_TOOLS or (step.tool in self.extras and not self.extras[step.tool].read_only))
                 ok += step.decision != "rejected"
+                # a result that carries pictures (toolresult.ToolResult: a screenshot, a render), kept before the
+                # text is cut to the budget; the chat route sends them to a model that sees, under its image budget
+                shots = toolresult.images_of(result) if step.decision != "rejected" else []
                 if budget < 200 and step.tool in READ_TOOLS and step.decision != "rejected":
                     # nothing more can be given to the model: it is told so, once, instead of « [truncated] » alone,
                     # and the reading tools leave (before: pages fetched and generations spent for nothing)
@@ -3832,7 +3836,7 @@ class Agent:
                 run.steps.append(step)
                 if hooks.on_step_end:
                     hooks.on_step_end(len(run.steps) - 1, step)
-                messages.append({"role": "tool", "content": result})
+                messages.append({"role": "tool", "content": str(result), **({"images": shots} if shots else {})})
                 self._remember(step, result, run, memory, repair.canonical(c["name"], c["arguments"]))
                 if step.tool == "run_python" and step.decision != "rejected":
                     from birds.harness import pyfix
@@ -3902,7 +3906,7 @@ class Agent:
                     "v": 1,
                     "lang": run.lang,
                     "thinking": thinking,
-                    "messages": messages,
+                    "messages": toolresult.without_images(messages),  # pictures are never kept in a state
                     "seen": sorted(seen),
                     "queue": queue,
                     "budget": budget,
@@ -4190,6 +4194,7 @@ class Agent:
 
             return extras.call(self, self.extras[name], raw_args, gen, run, ctx, forced, pre_notes)
         t0 = time.monotonic()
+        pictures: list[str] = []
         step = Step(generation=gen, tool=name, arguments=raw_args if isinstance(raw_args, dict) else {})
         step.repairs.extend(pre_notes or [])
         args, err = guard.validate_args(name, raw_args, self.cfg.allowed_tools, step.repairs)
@@ -4235,7 +4240,9 @@ class Agent:
                 try:
                     if name == "read_page" and run.flagged:
                         _check_untrusted_url(args.get("url"), ctx)
-                    result = guard.defang(guard.redact(str(TOOLS[name](args, ctx))))
+                    raw = TOOLS[name](args, ctx)
+                    result = guard.defang(guard.redact(str(raw)))
+                    pictures = toolresult.images_of(raw)  # a screenshot or a render the tool made (ToolResult)
                     ctx.used.append(name)
                     if name in ("web_search", "read_page", "read_file"):
                         ctx.fetched.append(["file" if name == "read_file" else "web", result[:40_000]])
@@ -4286,4 +4293,7 @@ class Agent:
             error=step.error,
         )
         outbound.count_tool(name, bool(step.error))  # calls and errors per tool, for the owner's console
+        if pictures and not step.error:
+            step.info = {**(step.info or {}), "images": len(pictures)}
+            return step, toolresult.ToolResult(result, pictures)
         return step, result
