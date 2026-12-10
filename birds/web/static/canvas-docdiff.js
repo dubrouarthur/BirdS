@@ -14,6 +14,26 @@ function partText(p) {
   return `${p.text || ""} ${p.by || ""}`;
 }
 
+/** The body of a block as a reader sees it, one line per paragraph, list item or table row (the comparison view of
+ * canvas-compare.js shows it word by word); a slide's speaker notes last. */
+export function blockText(b) {
+  const lines = [];
+  for (const p of b?.parts || []) {
+    if (p.t === "list" || p.t === "timeline")
+      for (const x of p.items || [])
+        lines.push(typeof x === "string" ? x.trim() : [x.when || x.title || "", x.what || x.text || ""].join(" ").trim());
+    else if (p.t === "table" || p.t === "chart") {
+      if (p.title) lines.push(p.title);
+      if (p.columns) lines.push(p.columns.join(" · "));
+      for (const r of p.rows || []) lines.push(r.join(" · "));
+    } else if (p.t === "kpi") for (const k of p.items || []) lines.push(`${k.value || ""} ${k.label || ""}`.trim());
+    else if (p.t === "image") lines.push(String(p.caption || p.alt || "").trim()); // its words once, not twice
+    else lines.push(partText(p).trim());
+  }
+  if (b?.notes) lines.push(b.notes);
+  return lines.filter(Boolean).join("\n");
+}
+
 /** The words a reader sees in a block (title and parts), lower-cased. */
 export function blockWords(b) {
   const text = [b?.title || "", ...(b?.parts || []).map(partText)].join(" ");
