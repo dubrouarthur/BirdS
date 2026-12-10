@@ -17,34 +17,8 @@ const path = require("path");
 const STATIC = path.join(__dirname, "..", "birds", "web", "static");
 const SIZES = [["desk", 1280, 800], ["m360", 360, 740]];
 
-// runs first in the page: which contexts it creates, how many animation frames run, which input handlers run
-const PROBE = `<script>(function(){var W=window,P=W.__probe={ctx:[],raf:0,calls:{},errs:0,els:[]};
-var g=P.g=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(t,o){
-if(/webgl/.test(t))o=Object.assign({},o,{preserveDrawingBuffer:true});var c=g.call(this,t,o);
-if(c&&P.ctx.indexOf(t)<0)P.ctx.push(t);return c};
-var r=W.requestAnimationFrame;W.requestAnimationFrame=function(f){return r.call(W,function(t){P.raf++;return f(t)})};
-var a=EventTarget.prototype.addEventListener;EventTarget.prototype.addEventListener=function(type,fn,o){
-if(typeof fn!=="function")return a.call(this,type,fn,o);if(this instanceof Element&&/^(pointer|mouse|click|touch)/.test(type)&&P.els.indexOf(this)<0)P.els.push(this);var w=function(e){P.calls[type]=(P.calls[type]||0)+1;return fn.apply(this,arguments)};
-fn.__p=w;return a.call(this,type,w,o)};var rm=EventTarget.prototype.removeEventListener;
-EventTarget.prototype.removeEventListener=function(type,fn,o){return rm.call(this,type,fn&&fn.__p||fn,o)};
-})();</scr` + `ipt>`;
-
-// handlers set as properties (window.onkeydown = …, canvas.onpointerdown = …): wrapped once the page has set them
-function wrapProps() {
-  const P = window.__probe;
-  const types = ["keydown", "keyup", "pointerdown", "pointermove", "pointerup", "mousedown", "mousemove", "mouseup",
-    "click", "wheel", "input", "change", "touchstart"];
-  const els = [window, document, document.body, ...document.querySelectorAll("canvas, input, button")];
-  for (const el of els)
-    for (const t of types) {
-      const f = el && el["on" + t];
-      if (typeof f === "function" && !f.__probed) {
-        const w = function () { P.calls[t] = (P.calls[t] || 0) + 1; return f.apply(this, arguments); };
-        w.__probed = true;
-        el["on" + t] = w;
-      }
-    }
-}
+// the probe put first in each page and the handlers set as properties: shared with Bird Runner's page check
+const { PROBE, watch, wrapProps, withProbe: probeFirst } = require("../deploy/runner/page_probe.cjs");
 
 async function bundler() {
   return import(path.join(STATIC, "canvas-code.js"));
@@ -61,25 +35,14 @@ async function libsFor(b) {
   return out;
 }
 
-function withProbe(html) {
-  const m = html.match(/<head\b[^>]*>/i) || html.match(/<html\b[^>]*>/i) || html.match(/^\s*<!doctype[^>]*>/i);
-  return m ? html.slice(0, m.index + m[0].length) + PROBE + html.slice(m.index + m[0].length) : PROBE + html;
-}
+const withProbe = (html) => probeFirst(html, PROBE);
 
 const hash = (buf) => crypto.createHash("sha1").update(buf).digest("hex");
 
 async function run(browser, base, html, libs, [tag, w, h], spec, shots, id) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: false });
   const page = await ctx.newPage();
-  const errors = [];
-  const blocked = [];
-  page.on("pageerror", (e) => errors.push(String(e.message || e).slice(0, 300)));
-  page.on("console", (m) => {
-    if (m.type() !== "error") return;
-    const s = m.text();
-    if (/Content Security Policy|Refused to (load|connect|frame|apply)/i.test(s)) blocked.push(s.slice(0, 200));
-    else errors.push(s.slice(0, 300));
-  });
+  const { errors, blocked } = watch(page); // shared with Bird Runner's page check (deploy/runner/page_probe.cjs)
   await page.goto(new URL("canvas/frame", base).href);
   await page.evaluate(([h2, l]) => window.postMessage({ bird: "render", html: h2, libs: l }, "*"), [html, libs]);
   await page.waitForTimeout(2200);

@@ -1,0 +1,174 @@
+// The « Vérifiée » card of a page of the code canvas: what Bird's remote computer measured when it ran the page in
+// a real browser (birds/canvas/pagecheck.py, deploy/runner/check_page.cjs): the page draws, no JavaScript error on
+// load nor on a click, fits a 360 px screen; the automatic fix rounds; or, plainly, why the page was not checked.
+// Every word comes from the check's result (``widgets``, type « pagecheck »), never from the model's text. Built with
+// h() only (text nodes), no style attribute (CSP).
+import { fmtNum, h, icon, t } from "./core.js";
+import { STRINGS } from "./i18n.js";
+
+const FR = {
+  "pc.title.verified": "Page vérifiée",
+  "pc.title.issues": "Page vérifiée : points à revoir",
+  "pc.title.unverified": "Page non vérifiée",
+  "pc.renders": "S'affiche à {widths} px",
+  "pc.renders.no": "N'affiche rien à au moins une largeur",
+  "pc.errors.none": "0 erreur JavaScript",
+  "pc.errors.none.clicks": "0 erreur JavaScript, au chargement et après {n} clic(s)",
+  "pc.errors": "{n} erreur(s) JavaScript",
+  "pc.fits": "Tient sur un écran de 360 px",
+  "pc.fits.no": "Dépasse de {px} px sur un écran de 360 px",
+  "pc.timeout": "La page n'a pas fini de se charger (boucle sans fin ?)",
+  "pc.csp": "{n} ressource(s) en ligne non chargée(s) : l'aperçu n'a pas de réseau",
+  "pc.fixed": "Corrigée automatiquement : {n} problème(s) réglé(s) en {r} passage(s)",
+  "pc.tried": "{r} correction(s) automatique(s) tentée(s)",
+  "pc.at": "{file}, ligne {line}",
+  "pc.ok": "Réussi :",
+  "pc.and": "et",
+  "pc.ko": "À revoir :",
+  "pc.source": "Mesuré dans un vrai navigateur (Chromium) sur l'ordinateur distant de Bird, sans réseau · {s} s",
+  "pc.why.runner_off": "L'ordinateur distant de Bird n'est pas configuré sur ce service : la page n'a pas été lancée dans un navigateur.",
+  "pc.why.runner_down": "L'ordinateur distant de Bird n'a pas répondu : la page n'a pas été lancée dans un navigateur.",
+  "pc.why.no_browser": "L'ordinateur distant de Bird n'a pas encore de navigateur : la page n'a pas été lancée.",
+  "pc.why.busy": "L'ordinateur distant de Bird était occupé : la page n'a pas été lancée.",
+  "pc.why.quota": "Le temps de calcul de cette conversation est épuisé pour l'heure : la page n'a pas été lancée.",
+  "pc.why.time": "Plus assez de temps dans ce tour pour lancer la page dans un navigateur.",
+  "pc.why.failed": "La vérification n'a pas abouti : la page n'a pas été lancée jusqu'au bout.",
+  "pc.why.not_page": "Ce code n'a pas de page à afficher.",
+  "pc.why.hint": "Regardez l'aperçu : sa console signale les erreurs.",
+};
+const EN = {
+  "pc.title.verified": "Page verified",
+  "pc.title.issues": "Page verified: points to review",
+  "pc.title.unverified": "Page not verified",
+  "pc.renders": "Shows at {widths} px",
+  "pc.renders.no": "Shows nothing at one width at least",
+  "pc.errors.none": "0 JavaScript errors",
+  "pc.errors.none.clicks": "0 JavaScript errors, on load and after {n} click(s)",
+  "pc.errors": "{n} JavaScript error(s)",
+  "pc.fits": "Fits a 360 px screen",
+  "pc.fits.no": "{px} px too wide on a 360 px screen",
+  "pc.timeout": "The page never finished loading (an endless loop?)",
+  "pc.csp": "{n} online resource(s) not loaded: the preview has no network",
+  "pc.fixed": "Fixed automatically: {n} problem(s) solved in {r} round(s)",
+  "pc.tried": "{r} automatic fix round(s) tried",
+  "pc.at": "{file}, line {line}",
+  "pc.ok": "Passed:",
+  "pc.and": "and",
+  "pc.ko": "To review:",
+  "pc.source": "Measured in a real browser (Chromium) on Bird's remote computer, without network · {s} s",
+  "pc.why.runner_off": "Bird's remote computer is not set up on this service: the page was not run in a browser.",
+  "pc.why.runner_down": "Bird's remote computer did not answer: the page was not run in a browser.",
+  "pc.why.no_browser": "Bird's remote computer has no browser yet: the page was not run.",
+  "pc.why.busy": "Bird's remote computer was busy: the page was not run.",
+  "pc.why.quota": "This conversation's computing time is used up for the hour: the page was not run.",
+  "pc.why.time": "Not enough time left in this turn to run the page in a browser.",
+  "pc.why.failed": "The check did not finish: the page was not run to the end.",
+  "pc.why.not_page": "This code has no page to show.",
+  "pc.why.hint": "Look at the preview: its console reports errors.",
+};
+for (const [k, v] of Object.entries(FR)) STRINGS.fr[k] ??= v;
+for (const [k, v] of Object.entries(EN)) STRINGS.en[k] ??= v;
+
+const REASONS = new Set(["runner_off", "runner_down", "no_browser", "busy", "quota", "time", "failed", "not_page"]);
+const fmt = (s, vars) => String(s).replace(/\{(\w+)\}/g, (_, k) => (k in vars ? String(vars[k]) : ""));
+const num = (v) => (Number.isFinite(Number(v)) ? Math.max(0, Math.round(Number(v))) : 0);
+
+/**
+ * The card's content from the check's result, as data: {status, title, rows: [{ok, text}], items: [{where, text}],
+ * notes: [text], source}. ``ok`` is true (passed), false (to review) or null (information). Pure: tested on its own.
+ */
+export function pageCheckView(w) {
+  const status = ["verified", "issues", "unverified"].includes(w?.status) ? w.status : "unverified";
+  const view = { status, title: t(`pc.title.${status}`), rows: [], items: [], notes: [], source: "" };
+  if (status === "unverified") {
+    const why = REASONS.has(w?.reason) ? w.reason : "runner_down";
+    view.notes.push(t(`pc.why.${why}`));
+    if (why !== "not_page") view.notes.push(t("pc.why.hint"));
+    return view;
+  }
+  const widths = (Array.isArray(w.widths) && w.widths.length ? w.widths : [360, 1280]).map(num).join(` ${t("pc.and")} `);
+  if (w.timed_out && !w.rendered) view.rows.push({ ok: false, text: t("pc.timeout") });
+  else view.rows.push({ ok: !!w.rendered, text: w.rendered ? fmt(t("pc.renders"), { widths }) : t("pc.renders.no") });
+  const errors = num(w.errors);
+  view.rows.push(
+    errors
+      ? { ok: false, text: fmt(t("pc.errors"), { n: errors }) }
+      : { ok: true, text: num(w.clicks) ? fmt(t("pc.errors.none.clicks"), { n: num(w.clicks) }) : t("pc.errors.none") },
+  );
+  if (w.fits_360 != null)
+    view.rows.push(
+      w.fits_360 ? { ok: true, text: t("pc.fits") } : { ok: false, text: fmt(t("pc.fits.no"), { px: num(w.overflow_360) }) },
+    );
+  for (const e of (Array.isArray(w.items) ? w.items : []).slice(0, 3)) {
+    const text = String(e?.text || "").slice(0, 160);
+    if (!text) continue;
+    const where = e.file ? (e.line ? fmt(t("pc.at"), { file: String(e.file).slice(0, 80), line: num(e.line) }) : String(e.file).slice(0, 80)) : "";
+    view.items.push({ where, text });
+  }
+  if (num(w.csp)) view.notes.push(fmt(t("pc.csp"), { n: num(w.csp) }));
+  if (num(w.rounds))
+    view.notes.push(
+      num(w.fixed) ? fmt(t("pc.fixed"), { n: num(w.fixed), r: num(w.rounds) }) : fmt(t("pc.tried"), { r: num(w.rounds) }),
+    );
+  const s = Number(w.seconds);
+  view.source = fmt(t("pc.source"), { s: Number.isFinite(s) && s > 0 ? fmtNum(s, 1) : "—" });
+  return view;
+}
+
+/** The card (modules.js MODULES.pagecheck). */
+export function renderPageCheck(w) {
+  const v = pageCheckView(w);
+  const head = h(
+    "h3",
+    { class: "widget-title mod-title" },
+    icon(v.status === "verified" ? "check" : v.status === "issues" ? "alert" : "info"),
+    h("span", { text: v.title }),
+  );
+  const rows = v.rows.length
+    ? h(
+        "ul",
+        { class: "pc-rows" },
+        v.rows.map((r) =>
+          h(
+            "li",
+            { class: `pc-row ${r.ok ? "is-ok" : "is-ko"}` },
+            icon(r.ok ? "check" : "alert"),
+            h("span", { class: "sr-only", text: `${r.ok ? t("pc.ok") : t("pc.ko")} ` }),
+            h("span", { text: r.text }),
+          ),
+        ),
+      )
+    : null;
+  const items = v.items.length
+    ? h(
+        "ol",
+        { class: "pc-errors" },
+        v.items.map((e) =>
+          h("li", {}, e.where && h("span", { class: "pc-where num", text: e.where }), h("code", { class: "pc-msg", text: e.text })),
+        ),
+      )
+    : null;
+  return h(
+    "section",
+    { class: `widget mod mod-pagecheck pc-${v.status}`, "aria-label": v.title },
+    head,
+    rows,
+    items,
+    ...v.notes.map((n) => h("p", { class: "pc-note", text: n })),
+    v.source && h("p", { class: "widget-source", text: v.source }),
+  );
+}
+
+/** The card as plain text (copy, export). */
+export function pageCheckText(w) {
+  const v = pageCheckView(w);
+  return [
+    v.title,
+    ...v.rows.map((r) => `${r.ok ? "✓" : "✗"} ${r.text}`),
+    ...v.items.map((e) => `- ${e.where ? `${e.where} : ` : ""}${e.text}`),
+    ...v.notes,
+    v.source,
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
