@@ -21,6 +21,7 @@ const FR = {
   "pc.csp": "{n} ressource(s) en ligne non chargée(s) : l'aperçu n'a pas de réseau",
   "pc.fixed": "Corrigée automatiquement : {n} problème(s) réglé(s) en {r} passage(s)",
   "pc.tried": "{r} correction(s) automatique(s) tentée(s)",
+  "pc.look": "Aspect corrigé : {n} défaut(s) visuel(s) repéré(s) sur la capture du navigateur ({widths} px), absent(s) de la dernière",
   "pc.at": "{file}, ligne {line}",
   "pc.ok": "Réussi :",
   "pc.and": "et",
@@ -51,6 +52,7 @@ const EN = {
   "pc.csp": "{n} online resource(s) not loaded: the preview has no network",
   "pc.fixed": "Fixed automatically: {n} problem(s) solved in {r} round(s)",
   "pc.tried": "{r} automatic fix round(s) tried",
+  "pc.look": "Look fixed: {n} visual defect(s) spotted on the browser's screenshot ({widths} px), gone from the last one",
   "pc.at": "{file}, line {line}",
   "pc.ok": "Passed:",
   "pc.and": "and",
@@ -106,7 +108,15 @@ export function pageCheckView(w) {
     view.items.push({ where, text });
   }
   if (num(w.csp)) view.notes.push(fmt(t("pc.csp"), { n: num(w.csp) }));
-  if (num(w.rounds))
+  // a visual defect the model saw on the browser's screenshot and a kept fix round removed: a passed row (a count,
+  // never the model's words); then « tried » is not said, the row tells what the round did
+  const look = w.look && typeof w.look === "object" ? w.look : null;
+  const lookFixed = look && num(w.rounds) ? num(look.fixed) : 0;
+  if (lookFixed) {
+    const lw = (Array.isArray(look.widths) && look.widths.length ? look.widths : [360]).map(num).join(` ${t("pc.and")} `);
+    view.rows.push({ ok: true, text: fmt(t("pc.look"), { n: lookFixed, widths: lw }) });
+  }
+  if (num(w.rounds) && (num(w.fixed) || !lookFixed))
     view.notes.push(
       num(w.fixed) ? fmt(t("pc.fixed"), { n: num(w.fixed), r: num(w.rounds) }) : fmt(t("pc.tried"), { r: num(w.rounds) }),
     );

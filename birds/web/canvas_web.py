@@ -1874,55 +1874,94 @@ def verify_page(agent, p: turn.Plan, run, doc: dict, ctx, request, *, user_sent:
     to the model for at most PAGE_FIX_ROUNDS fix rounds (the existing retry path, on the version just checked), each
     fix checked again, and keep the last version that is not worse. Returns (run, the document to show, the card).
     The turn's time is respected: no check without PAGE_CHECK_MIN_SECONDS left, no fix round without
-    PAGE_FIX_MIN_SECONDS. Never raises for the check itself (an unreachable runner gives « non vérifiée »)."""
+    PAGE_FIX_MIN_SECONDS. Never raises for the check itself (an unreachable runner gives « non vérifiée »).
+
+    The page's look (``pagecheck.look_on``: a model with vision, ``BIRD_PAGE_LOOK``): the model also sees the check's
+    screenshot and a 360 px one, and declares the visual defects it sees (3 at most, a JSON validated by schema);
+    they join the browser's facts in the same fix round, with the screenshots attached. What is kept is still
+    decided by the browser's facts alone (``pagecheck.worse``), and the card still comes from the last check."""
     from birds.canvas import pagecheck
     from birds.harness import runner as rn
 
     hooks = agent.hooks
     session = rn.session_of(agent.cfg, ctx)
+    frame = (FRAME_HTML, FRAME_CSP)
+    tok = getattr(agent, "tok", None)
+    looking = pagecheck.look_on(getattr(agent, "llm", None), getattr(tok, "model", None))
+    looks: list[pagecheck.Look] = []
+
+    def see(d: dict, c) -> pagecheck.Look:
+        left = _seconds_left(ctx)
+        if not looking or getattr(tok, "fallen_back", False):  # the turn moved to a model without vision
+            return pagecheck.Look(status="off")
+        if not c.checked or not c.shot:
+            return pagecheck.Look(status="no_shot")  # nothing to look at: the facts alone, as before
+        if left < PAGE_CHECK_MIN_SECONDS + pagecheck.LOOK_MIN_SECONDS:
+            return pagecheck.Look(status="time")
+        shots = [(c.shot_width or 1280, u)] if (u := pagecheck.shot_url(c)) else []
+        phone = pagecheck.check(agent.cfg, d, frame, session=session, shot=pagecheck.LOOK_WIDTH,
+                                widths=(pagecheck.LOOK_WIDTH,), clicks=False,
+                                timeout=min(pagecheck.CHECK_S, left - 10.0))  # fmt: skip
+        if u2 := pagecheck.shot_url(phone):
+            shots.append((pagecheck.LOOK_WIDTH, u2))
+        deadline = time.monotonic() + max(5.0, min(pagecheck.LOOK_MAX_SECONDS, _seconds_left(ctx) - PAGE_CHECK_MIN_SECONDS))
+        got = pagecheck.look(agent.llm, shots, source=d, deadline=deadline)
+        looks.append(got)
+        return got
 
     def one(d: dict, fix_round: int):
         left = _seconds_left(ctx)
         if left < PAGE_CHECK_MIN_SECONDS:
-            return pagecheck.unavailable("time")
+            return pagecheck.unavailable("time"), pagecheck.Look(status="time")
         index = len(run.steps)
         if hooks is not None and hooks.on_step_start:
             hooks.on_step_start(index, "check_page", {"widths": [360, 1280]})
         t0 = time.monotonic()
-        c = pagecheck.check(agent.cfg, d, (FRAME_HTML, FRAME_CSP), session=session,
-                            timeout=min(pagecheck.CHECK_S, left - 10.0))  # fmt: skip
+        c = pagecheck.check(agent.cfg, d, frame, session=session, timeout=min(pagecheck.CHECK_S, left - 10.0))
+        seen = see(d, c)
         run.steps.append(_page_step(hooks, index, c, t0, lang, fix_round))
-        return c
+        return c, seen
 
-    first = check = one(doc, 0)
+    first, first_look = check, seen = one(doc, 0)
     rounds = 0
-    while check.checked and check.problems() and rounds < PAGE_FIX_ROUNDS:
+    while check.checked and (check.problems() or seen.defects) and rounds < PAGE_FIX_ROUNDS:
         if _seconds_left(ctx) < PAGE_FIX_MIN_SECONDS:
             repairs.append("page check: problems left, not enough time for a fix round")
             break
         rounds += 1
-        why = "".join(f"\n- {x}" for x in check.problems())
+        why = "".join(f"\n- {x}" for x in [*check.problems(), *seen.problems()])
+        shots = seen.shots if seen.defects else ()
         p2 = dataclasses.replace(p, mode="patch", base=doc)  # the fix is an edit of the version just checked
         run2, _text2, doc2 = retry_rejected_patch(
             agent, p2, run, "", [why], ctx, request, user_sent=user_sent, words=words, system=system,
             history=history, lang=lang, attached=attached, hide=hide, kind="code", captured=captured,
-            repairs=repairs, note=PAGE_FIX_NOTE, live=False, reserve=PAGE_CHECK_MIN_SECONDS)  # fmt: skip
+            repairs=repairs, note=pagecheck.LOOK_FIX_NOTE if shots else PAGE_FIX_NOTE, live=False,
+            reserve=PAGE_CHECK_MIN_SECONDS, images=shots)  # fmt: skip
         run = run2
         if doc2 is None or not code_changes(p2, doc2):
             repairs.append(f"page fix round {rounds}: no change written")
             break
         tidy_code(p2, doc2, lang, repairs)
-        c2 = one(doc2, rounds)
+        c2, seen2 = one(doc2, rounds)
         if pagecheck.worse(check, c2):
             repairs.append(f"page fix round {rounds}: not kept (the check of the fix was not better)")
             break
-        repairs.append(f"page fix round {rounds}: kept ({len(check.problems(99))} -> {len(c2.problems(99))} problems)")
-        doc, check = doc2, c2
+        repairs.append(f"page fix round {rounds}: kept ({len(check.problems(99))} -> {len(c2.problems(99))} problems"
+                       + (f", {len(seen.defects)} -> {len(seen2.defects)} seen on the screenshots" if looking else "")
+                       + ")")  # fmt: skip
+        doc, check, seen = doc2, c2, seen2
     fixed = max(0, len(first.problems(99)) - len(check.problems(99))) if first.checked and check.checked else 0
+    # a visual defect counts as fixed when a kept round removed it from what the model saw on the last screenshots
+    both = first_look.status == "looked" and seen.status == "looked" and seen is not first_look
+    look_fixed = max(0, len(first_look.defects) - len(seen.defects)) if both and check.checked else 0
     _LOG.info(json.dumps({"event": "pagecheck", "status": check.status, "reason": check.reason, "ok": check.ok,
                           "rounds": rounds, "problems_first": len(first.problems(99)),
-                          "problems_last": len(check.problems(99))}))  # fmt: skip
-    return run, doc, check.card(lang, rounds=rounds, fixed=fixed)
+                          "problems_last": len(check.problems(99)), "look": [x.status for x in looks],
+                          "defects_first": len(first_look.defects), "defects_last": len(seen.defects),
+                          "look_seconds": round(sum(x.seconds for x in looks), 1),
+                          "look_prompt_tokens": sum(x.prompt_tokens or 0 for x in looks)}))  # fmt: skip
+    return run, doc, check.card(lang, rounds=rounds, fixed=fixed, looked=(1280, pagecheck.LOOK_WIDTH) if both else (),
+                                look_fixed=look_fixed)  # fmt: skip
 
 
 def codefiles_added(p: turn.Plan, doc: dict) -> list[str]:
@@ -2072,12 +2111,13 @@ RETRY_NOTE = (
 def retry_rejected_patch(agent, p: turn.Plan, run, text: str, refused: list[str], ctx, request, *, user_sent: str,
                          words: str, system, history, lang: str, attached: bool, hide: tuple[str, ...], kind: str,
                          captured: list[dict], repairs: list[str], note: str = "", live: bool = True,
-                         reserve: float = 0.0):  # fmt: skip
+                         reserve: float = 0.0, images: tuple[str, ...] = ()):  # fmt: skip
     """One more generation after a refused edit, told why (the harness's own repairs, in the model's language of
     instructions). Returns (the run to answer with — both generations counted —, its text, the new document or
     None). Never a second retry; nothing when the turn has too little time left. ``live``: the new version is
     streamed to the canvas as it is written (off for a page check's fix round: the version shown is the one checked);
-    ``reserve``: seconds of the turn kept for what follows this generation (the check of the fixed page)."""
+    ``reserve``: seconds of the turn kept for what follows this generation (the check of the fixed page);
+    ``images``: data URLs the model sees with this request (a page check's screenshots), for a model with vision."""
     from birds.harness import meter
     from birds.harness.llm import EndpointError
 
@@ -2090,6 +2130,8 @@ def retry_rejected_patch(agent, p: turn.Plan, run, text: str, refused: list[str]
     hooks = dataclasses.replace(agent.hooks, on_token=stream.feed, on_reset=stream.reset)
     a3 = turn.derive_agent(agent, hooks, turn.sink_for(captured), hide=hide, kind=kind,
                            max_tokens=turn.answer_tokens(p, agent.cfg))  # fmt: skip
+    if images and hasattr(a3.tok, "with_images"):  # with the turn's own images, if any (models.ModelTemplate)
+        a3.tok = a3.tok.with_images([*getattr(a3.tok, "images", []), *images])
     a3.cfg.reflexion_floor = reasoning_floor(p, 0, agent.llm)  # the second try reasons like the first (before: no level at all)
     if hasattr(ctx, "seconds_left"):  # the second try gets what is left of the turn, never the turn's whole budget
         a3.cfg.timeout_s = max(5.0, min(a3.cfg.timeout_s, left - 5.0 - reserve))

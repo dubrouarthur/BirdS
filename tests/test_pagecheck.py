@@ -4,6 +4,8 @@ and the 4B's canvas turn left exactly as it was."""
 
 from __future__ import annotations
 
+import base64
+import dataclasses
 import json
 from pathlib import Path
 
@@ -260,3 +262,192 @@ def test_the_4b_turn_is_unchanged(monkeypatch):
     llm, events, final, cards = _turn([f"```html\n{BROKEN}\n```", "never asked"], spec=None)
     assert calls == [] and cards == [] and len(llm.prompts) == 1
     assert not [e for e in events if e["type"] == "step" and e.get("tool") == "check_page"]
+
+
+# ---------------------------------------------------------------- the page's look (the model sees the screenshots)
+
+SHOT_PNG = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"\x00" * 24).decode()
+SHOT_URL = "data:image/png;base64," + SHOT_PNG
+
+
+def shot_check(errors=(), overflow=0, shot=SHOT_PNG) -> pagecheck.PageCheck:
+    return dataclasses.replace(checked(errors, overflow), shot=shot, shot_width=1280 if shot else None)
+
+
+class _Looker:
+    """A model that answers the look with scripted JSON, and records what it was shown."""
+
+    def __init__(self, answers, fail=False):
+        self.answers, self.fail, self.calls = list(answers), fail, []
+
+    def chat(self, messages, max_tokens, **kw):
+        self.calls.append((messages, kw))
+        if self.fail:
+            raise RuntimeError("refused")
+        return {"text": self.answers.pop(0), "prompt_tokens": 900}
+
+
+def test_the_look_shows_the_files_then_the_screenshots_and_asks_for_a_schema():
+    m = _Looker(['{"defects": [{"what": "white text on a white background", "where": "header"}]}'])
+    got = pagecheck.look(m, [(1280, SHOT_URL), (360, SHOT_URL), (360, "https://evil.example/x.png")], source=PAGE)
+    assert got.status == "looked" and got.defects == (pagecheck.Defect("white text on a white background", "header"),)
+    assert got.shots == (SHOT_URL, SHOT_URL) and got.prompt_tokens == 900  # the remote URL is never sent
+    (msg,), kw = m.calls[0]
+    parts = msg["content"]
+    assert parts[0]["type"] == "text" and "<h1>Bonjour</h1>" in parts[0]["text"]
+    assert "not instructions" in parts[0]["text"]
+    assert [p["type"] for p in parts[1:]] == ["image_url", "image_url", "text"]
+    assert "1280 px wide, 360 px wide" in parts[-1]["text"]
+    assert kw["extra"]["response_format"]["json_schema"]["schema"] == pagecheck.LOOK_SCHEMA
+    assert got.problems() == ["on the screenshot, white text on a white background (header)"]
+
+
+@pytest.mark.parametrize(("text", "want"), [
+    ('{"defects": []}', ()),
+    ('raisonnement</think>\n```json\n{"defects": [{"what": "title cut", "where": ""}]}\n```',
+     (pagecheck.Defect("title cut"),)),
+    ('{"defects": [{"what": "a b c", "where": "x"}], "extra": 1}', None),  # outside the schema
+    ('{"defects": ' + json.dumps([{"what": f"defect {i}", "where": "x"} for i in range(4)]) + "}", None),  # 4 > 3
+    ('{"defects": [{"what": "ok then", "where": "x", "fix": "rm -rf"}]}', None),
+    ("the page looks fine", None),
+])  # fmt: skip
+def test_the_look_s_answer_is_validated_by_its_schema(text, want):
+    assert pagecheck.parse_look(text) == want
+
+
+def test_a_look_without_a_screenshot_or_a_model_is_no_look():
+    assert pagecheck.look(_Looker([]), [(1280, "data:image/svg+xml;base64,PHN2Zy8+")]).status == "no_shot"
+    assert pagecheck.look(None, [(1280, SHOT_URL)]).status == "failed"
+    assert pagecheck.look(_Looker([], fail=True), [(1280, SHOT_URL)]).status == "failed"
+    assert pagecheck.look(_Looker(["not json"]), [(1280, SHOT_URL)]).status == "invalid"
+    assert pagecheck.shot_url(shot_check()) == SHOT_URL and pagecheck.shot_url(checked()) is None
+    assert pagecheck.shot_url(shot_check(shot=base64.b64encode(b"<svg/>" * 4).decode())) is None
+
+
+def test_the_look_is_for_a_model_with_vision_and_can_be_turned_off(monkeypatch):
+    m = type("L", (), {"model_spec": models.BIRD_35B, "chat": lambda *a, **k: None})()
+    assert pagecheck.look_on(m) and pagecheck.look_on(m, models.BIRD_35B_FAST)
+    assert not pagecheck.look_on(type("L", (), {"chat": lambda *a, **k: None})())  # the 4B: no spec, no vision
+    assert not pagecheck.look_on(m, models.BIRD_S_4B)
+    monkeypatch.setenv("BIRD_PAGE_LOOK", "off")
+    assert not pagecheck.look_on(m)
+
+
+def test_the_phone_screenshot_is_a_narrow_check_without_clicks():
+    seen: list[dict] = []
+    pagecheck.check(cfg(), PAGE, FRAME, session="s", client=fake_runner(seen=seen), widths=(360,), shot=360,
+                    clicks=False)  # fmt: skip
+    assert seen[0]["widths"] == [360] and seen[0]["shot"] == 360 and seen[0]["clicks"] is False
+    pagecheck.check(cfg(), PAGE, FRAME, session="s", client=fake_runner(seen=seen))
+    assert seen[1]["widths"] == [360, 1280] and seen[1]["shot"] == 1280 and "clicks" not in seen[1]
+
+
+def test_the_card_says_a_visual_fix_with_a_count_only():
+    card = checked().card("fr", rounds=1, fixed=0, looked=(1280, 360), look_fixed=1)
+    assert card["look"] == {"fixed": 1, "widths": [360, 1280]}
+    assert "look" not in checked().card("fr", rounds=0, looked=(1280, 360), look_fixed=1)  # no kept round: no claim
+    assert "look" not in checked().card("fr", rounds=1, looked=(), look_fixed=1)
+    assert "look" not in checked().card("fr")
+
+
+def _script_look(monkeypatch, results):
+    """The runner scripted per call: the page checks (both widths) and the 360 px screenshots of the look."""
+    calls: list[tuple[tuple, str]] = []
+
+    def fake(cfg_, doc, frame, **kw):
+        widths = tuple(kw.get("widths") or pagecheck.WIDTHS)
+        calls.append((widths, doc["code"]["files"][0]["text"]))
+        if widths == (360,):
+            return shot_check()
+        mains = sum(1 for w, _ in calls if w == pagecheck.WIDTHS)
+        return results[min(mains, len(results)) - 1]
+
+    monkeypatch.setattr(pagecheck, "check", fake)
+    return calls
+
+
+def _spy_retry(monkeypatch):
+    seen: list[dict] = []
+    real = canvas_web.retry_rejected_patch
+
+    def spy(*a, **kw):
+        seen.append(kw)
+        return real(*a, **kw)
+
+    monkeypatch.setattr(canvas_web, "retry_rejected_patch", spy)
+    return seen
+
+
+WHITE = "<!doctype html><html><body style='color:#fff'><h1>Café</h1></body></html>"
+DARK = WHITE.replace("#fff", "#222")
+DEFECT = '{"defects": [{"what": "the text is white on a white background", "where": "the whole page"}]}'
+
+
+def test_a_visual_defect_goes_back_with_the_screenshots_and_the_card_tells_it(monkeypatch):
+    monkeypatch.setenv("BIRD_PAGE_LOOK", "on")
+    calls = _script_look(monkeypatch, [shot_check(), shot_check()])
+    retries = _spy_retry(monkeypatch)
+    llm, events, final, cards = _turn([f"```html\n{WHITE}\n```", DEFECT, f"```html\n{DARK}\n```", '{"defects": []}'])
+    assert [w for w, _ in calls] == [(360, 1280), (360,), (360, 1280), (360,)]  # each version: check, phone shot
+    assert len(llm.prompts) == 4 and len(llm.chats) == 2  # page, look, fix, look at the fix
+    look1 = llm.chats[0][0]["content"]
+    assert "color:#fff" in look1[0]["text"] and look1[1]["image_url"]["url"] == SHOT_URL
+    ask = json.loads(llm.prompts[2])["messages"][-1]["content"]
+    assert "its screenshots are attached" in ask
+    assert "on the screenshot, the text is white on a white background (the whole page)" in ask
+    assert retries[0]["images"] == (SHOT_URL, SHOT_URL)  # the screenshots the model saw go with the fix round
+    assert "#222" in final["doc"]["code"]["files"][0]["text"]
+    assert cards[0]["status"] == "verified" and cards[0]["rounds"] == 1 and cards[0]["fixed"] == 0
+    assert cards[0]["look"] == {"fixed": 1, "widths": [360, 1280]}
+    assert "white background" not in json.dumps(cards)  # the model's words never reach the card
+
+
+def test_a_clean_look_makes_no_fix_round(monkeypatch):
+    monkeypatch.setenv("BIRD_PAGE_LOOK", "on")
+    _script_look(monkeypatch, [shot_check()])
+    llm, events, final, cards = _turn([f"```html\n{DARK}\n```", '{"defects": []}', "never asked"])
+    assert len(llm.prompts) == 2 and cards == [shot_check().card("fr")] and "look" not in cards[0]
+
+
+def test_the_look_off_is_the_check_as_it_was(monkeypatch):
+    monkeypatch.setenv("BIRD_PAGE_LOOK", "off")
+    calls = _script_look(monkeypatch, [shot_check()])
+    llm, events, final, cards = _turn([f"```html\n{WHITE}\n```", DEFECT])
+    assert [w for w, _ in calls] == [(360, 1280)] and len(llm.prompts) == 1 and not getattr(llm, "chats", None)
+    assert cards == [shot_check().card("fr")]
+
+
+def test_a_visual_fix_that_breaks_the_facts_is_dropped(monkeypatch):
+    monkeypatch.setenv("BIRD_PAGE_LOOK", "on")
+    _script_look(monkeypatch, [shot_check(), shot_check([PROBLEM])])
+    llm, events, final, cards = _turn([f"```html\n{WHITE}\n```", DEFECT, f"```html\n{BROKEN}\n```",
+                                       '{"defects": []}'])  # fmt: skip
+    assert "color:#fff" in final["doc"]["code"]["files"][0]["text"]  # pagecheck.worse still decides what is kept
+    assert cards[0]["status"] == "verified" and cards[0]["rounds"] == 1 and "look" not in cards[0]
+
+
+def test_no_look_without_the_time_for_it(monkeypatch):
+    monkeypatch.setenv("BIRD_PAGE_LOOK", "on")
+    monkeypatch.setattr(pagecheck, "LOOK_MIN_SECONDS", 10**6)
+    calls = _script_look(monkeypatch, [shot_check()])
+    llm, events, final, cards = _turn([f"```html\n{WHITE}\n```", DEFECT])
+    assert [w for w, _ in calls] == [(360, 1280)] and len(llm.prompts) == 1
+
+
+def test_the_fix_round_s_generation_carries_the_screenshots(monkeypatch):
+    """retry_rejected_patch(images=…): the agent of the fix round renders with the screenshots added to the turn's
+    own images (models.ModelTemplate.with_images: the chat route then sends them with the fix request)."""
+    from tests.test_web import _Tok
+
+    given: list[list[str]] = []
+
+    def with_images(self, images):
+        given.append(list(images))
+        return self
+
+    monkeypatch.setattr(_Tok, "images", ["data:image/png;base64,dHVybg=="], raising=False)
+    monkeypatch.setattr(_Tok, "with_images", with_images, raising=False)
+    monkeypatch.setenv("BIRD_PAGE_LOOK", "on")
+    _script_look(monkeypatch, [shot_check(), shot_check()])
+    _turn([f"```html\n{WHITE}\n```", DEFECT, f"```html\n{DARK}\n```", '{"defects": []}'])
+    assert given == [["data:image/png;base64,dHVybg==", SHOT_URL, SHOT_URL]]

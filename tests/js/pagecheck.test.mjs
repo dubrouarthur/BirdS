@@ -114,3 +114,25 @@ test("the card is a harness module", async () => {
   const src = await import("node:fs").then((fs) => fs.readFileSync(new URL("../../birds/web/static/modules.js", import.meta.url), "utf8"));
   assert.match(src, /pagecheck: renderPageCheck/);
 });
+
+test("a visual defect fixed after the look at the screenshot: one passed row, a count only, both languages", () => {
+  state.prefs.lang = "fr";
+  const w = { ...VERIFIED, look: { fixed: 1, widths: [360, 1280] } };
+  const v = pageCheckView(w);
+  assert.equal(v.rows.length, 4);
+  assert.deepEqual(v.rows[3], {
+    ok: true,
+    text: "Aspect corrigé : 1 défaut(s) visuel(s) repéré(s) sur la capture du navigateur (360 et 1280 px), absent(s) de la dernière",
+  });
+  // the round fixed the look only: the row says it, no « tried » note beside it; with facts fixed too, both
+  assert.deepEqual(pageCheckView({ ...w, fixed: 0 }).notes, []);
+  assert.deepEqual(v.notes, ["Corrigée automatiquement : 2 problème(s) réglé(s) en 1 passage(s)"]);
+  const el = renderPageCheck(w);
+  assert.equal(el.querySelectorAll(".pc-row").filter((r) => r.className.includes("is-ok")).length, 4);
+  state.prefs.lang = "en";
+  assert.match(pageCheckText(w), /✓ Look fixed: 1 visual defect\(s\) spotted on the browser's screenshot \(360 and 1280 px\), gone from the last one/);
+  state.prefs.lang = "fr";
+  // no kept fix round, nothing fixed, or a malformed field: no row (the card never claims what no kept round did)
+  for (const bad of [{ ...w, rounds: 0 }, { ...w, look: { fixed: 0 } }, { ...w, look: "<b>1</b>" }, { ...w, look: null }])
+    assert.equal(pageCheckView(bad).rows.length, 3);
+});

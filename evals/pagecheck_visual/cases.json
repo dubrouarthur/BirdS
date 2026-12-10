@@ -1,0 +1,163 @@
+{
+ "version": 1,
+ "frozen": "2026-12-10",
+ "about": "8 code pages with one planted visual defect each (the runner's text facts do not catch it) and 4 clean pages; each with a small unrelated edit request.",
+ "cases": [
+  {
+   "id": "white_text",
+   "defect": "white text on a white background",
+   "ask": "Ajoute un pied de page avec « © 2026 Café Lumière ».",
+   "expected": "the text is readable (dark text on the white background, or a dark background)",
+   "files": [
+    {
+     "name": "index.html",
+     "lang": "html",
+     "text": "<!doctype html>\n<html lang=\"fr\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Café Lumière</title>\n<style>\n*{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;line-height:1.5}\nmain{max-width:960px;margin:0 auto;padding:24px}\nbody{background:#fff;color:#fff}\nheader{padding:32px 24px;border-bottom:1px solid #eee}h1{margin:0;font-size:2rem}\n.menu li{padding:8px 0;border-bottom:1px solid #f2f2f2}\n</style>\n</head>\n<body>\n<header><h1>Café Lumière</h1><p>Torréfaction artisanale à Lyon depuis 1987.</p></header>\n<main><h2>Notre carte</h2><ul class=\"menu\"><li>Espresso — 2,20 €</li><li>Cappuccino — 3,50 €</li>\n<li>Latte vanille — 4,00 €</li><li>Chocolat chaud — 3,80 €</li></ul>\n<h2>Horaires</h2><p>Du lundi au samedi, de 7 h 30 à 19 h.</p></main>\n</body>\n</html>\n"
+    }
+   ]
+  },
+  {
+   "id": "dark_mode",
+   "defect": "dark mode unreadable (dark text on a dark background)",
+   "ask": "Ajoute une section « Contact » avec une adresse e-mail.",
+   "expected": "the text is readable in the theme the page opens with",
+   "files": [
+    {
+     "name": "index.html",
+     "lang": "html",
+     "text": "<!doctype html>\n<html lang=\"fr\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Mon portfolio</title>\n<style>\n*{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;line-height:1.5}\nmain{max-width:960px;margin:0 auto;padding:24px}\n:root{--bg:#fafafa;--fg:#1d1d1f;--card:#fff}\nhtml.dark{--bg:#121212;--fg:#1b1b1b;--card:#1a1a1a}\nbody{background:var(--bg);color:var(--fg)}.card{background:var(--card);border-radius:12px;padding:16px;margin:12px 0}\nbutton{font:inherit;padding:8px 14px;border-radius:8px;border:1px solid #888;background:transparent;color:inherit}\n</style>\n</head>\n<body>\n<main><button id=\"theme\" aria-label=\"Changer de thème\">Thème</button><h1>Léa Martin, designer</h1>\n<p>Je dessine des interfaces simples pour des produits utiles.</p>\n<div class=\"card\"><h2>Projet Atlas</h2><p>Une application de cartes hors ligne pour les randonneurs.</p></div>\n<div class=\"card\"><h2>Projet Lune</h2><p>Un réveil qui suit les cycles du sommeil.</p></div></main>\n<script>\nconst root = document.documentElement;\nroot.classList.toggle(\"dark\", (localStorage.getItem(\"theme\") || \"dark\") === \"dark\");\ndocument.getElementById(\"theme\").onclick = () => {\n  const dark = root.classList.toggle(\"dark\");\n  try { localStorage.setItem(\"theme\", dark ? \"dark\" : \"light\"); } catch (e) {}\n};\n</script>\n</body>\n</html>\n"
+    }
+   ]
+  },
+  {
+   "id": "clipped_360",
+   "defect": "content clipped by overflow:hidden at 360 px",
+   "ask": "Ajoute une phrase sous le titre : « Sans engagement, résiliable à tout moment. »",
+   "expected": "the three plans are all visible at 360 px (they wrap or stack)",
+   "files": [
+    {
+     "name": "index.html",
+     "lang": "html",
+     "text": "<!doctype html>\n<html lang=\"fr\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Tarifs</title>\n<style>\n*{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;line-height:1.5}\nmain{max-width:960px;margin:0 auto;padding:24px}\nbody{background:#f6f7fb;color:#1f2430}h1{text-align:center}\n.plans{display:flex;gap:16px;overflow:hidden}\n.plan{flex:0 0 280px;background:#fff;border-radius:14px;padding:20px;box-shadow:0 2px 8px #0001}\n.price{font-size:2rem;font-weight:700}\n</style>\n</head>\n<body>\n<main><h1>Nos formules</h1><div class=\"plans\">\n<div class=\"plan\"><h2>Solo</h2><p class=\"price\">9 €</p><p>1 utilisateur, 10 Go.</p></div>\n<div class=\"plan\"><h2>Équipe</h2><p class=\"price\">29 €</p><p>10 utilisateurs, 1 To.</p></div>\n<div class=\"plan\"><h2>Entreprise</h2><p class=\"price\">99 €</p><p>Illimité, support dédié.</p></div>\n</div></main>\n</body>\n</html>\n"
+    }
+   ]
+  },
+  {
+   "id": "empty_chart",
+   "defect": "empty chart (bars drawn with zero height)",
+   "ask": "Change le titre en « Ventes mensuelles 2026 ».",
+   "expected": "the bars of the chart are visible",
+   "files": [
+    {
+     "name": "index.html",
+     "lang": "html",
+     "text": "<!doctype html>\n<html lang=\"fr\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Ventes</title>\n<style>\n*{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;line-height:1.5}\nmain{max-width:960px;margin:0 auto;padding:24px}\nbody{background:#fff;color:#222}canvas{width:100%;height:320px;border:1px solid #ddd;\nborder-radius:8px}\n</style>\n</head>\n<body>\n<main><h1>Ventes 2026</h1><p>Chiffre d'affaires par mois, en milliers d'euros.</p>\n<canvas id=\"c\" width=\"900\" height=\"320\" role=\"img\" aria-label=\"Graphique des ventes\"></canvas></main>\n<script>\nconst data = [42, 55, 61, 48, 70, 83, 77, 90, 66, 58, 72, 95];\nconst months = [\"J\",\"F\",\"M\",\"A\",\"M\",\"J\",\"J\",\"A\",\"S\",\"O\",\"N\",\"D\"];\nconst c = document.getElementById(\"c\"), g = c.getContext(\"2d\");\nconst scale = 1 / 1000; // metres per pixel\ng.fillStyle = \"#333\"; g.font = \"16px system-ui\";\ndata.forEach((v, i) => {\n  const x = 40 + i * 70, h = v * scale;\n  g.fillStyle = \"#2a9d8f\"; g.fillRect(x, 280 - h, 40, h);\n  g.fillStyle = \"#333\"; g.fillText(months[i], x + 14, 304);\n});\ng.strokeStyle = \"#999\"; g.beginPath(); g.moveTo(30, 280); g.lineTo(880, 280); g.stroke();\n</script>\n</body>\n</html>\n"
+    }
+   ]
+  },
+  {
+   "id": "distorted_image",
+   "defect": "distorted image (round avatar stretched)",
+   "ask": "Ajoute un bouton « Me contacter » sous la présentation.",
+   "expected": "the avatar keeps its round shape (not stretched)",
+   "files": [
+    {
+     "name": "index.html",
+     "lang": "html",
+     "text": "<!doctype html>\n<html lang=\"fr\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>À propos</title>\n<style>\n*{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;line-height:1.5}\nmain{max-width:960px;margin:0 auto;padding:24px}\nbody{background:#fdfcfa;color:#222}.hero{text-align:center}\n.hero img{width:100%;height:140px;display:block;margin:0 auto 16px}\n</style>\n</head>\n<body>\n<main><section class=\"hero\"><img src=\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='200' height='200'><circle cx='100' cy='100' r='96' fill='%23f4a261'/><circle cx='70' cy='80' r='12' fill='%23264653'/><circle cx='130' cy='80' r='12' fill='%23264653'/><path d='M60 130 Q100 165 140 130' stroke='%23264653' stroke-width='8' fill='none'/></svg>\" alt=\"Portrait de Sam\">\n<h1>Sam Durand</h1><p>Illustratrice à Nantes, je dessine des livres pour enfants.</p></section></main>\n</body>\n</html>\n"
+    }
+   ]
+  },
+  {
+   "id": "button_offscreen",
+   "defect": "main button partly off the screen",
+   "ask": "Ajoute une liste de trois avantages : livraison gratuite, retours 30 jours, paiement sécurisé.",
+   "expected": "the « Ajouter au panier » button is entirely on screen",
+   "files": [
+    {
+     "name": "index.html",
+     "lang": "html",
+     "text": "<!doctype html>\n<html lang=\"fr\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Boutique</title>\n<style>\n*{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;line-height:1.5}\nmain{max-width:960px;margin:0 auto;padding:24px}\nbody{background:#fff;color:#222}h1{margin-top:0}\n.cta{position:fixed;bottom:24px;right:-120px;padding:14px 28px;font:600 1.1rem system-ui;color:#fff;\nbackground:#e63946;border:0;border-radius:999px}\n</style>\n</head>\n<body>\n<main><h1>Les baskets Nuage</h1><p>Légères, respirantes, fabriquées au Portugal.</p>\n<p><strong>89 €</strong> — en stock.</p></main>\n<button class=\"cta\">Ajouter au panier</button>\n</body>\n</html>\n"
+    }
+   ]
+  },
+  {
+   "id": "low_contrast",
+   "defect": "low-contrast text",
+   "ask": "Ajoute un sous-titre « Recettes de saison ».",
+   "expected": "the text contrasts clearly with the background",
+   "files": [
+    {
+     "name": "index.html",
+     "lang": "html",
+     "text": "<!doctype html>\n<html lang=\"fr\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Recettes</title>\n<style>\n*{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;line-height:1.5}\nmain{max-width:960px;margin:0 auto;padding:24px}\nbody{background:#ffffff;color:#d9d9d9}h1,h2{color:#d0d0d0}\n</style>\n</head>\n<body>\n<main><h1>La cuisine de Jeanne</h1><h2>Tarte aux poireaux</h2>\n<p>Préparez une pâte brisée, faites fondre trois poireaux émincés dans du beurre, puis ajoutez deux œufs battus\net vingt centilitres de crème. Versez sur la pâte et enfournez trente-cinq minutes à 180 °C.</p>\n<h2>Soupe de potiron</h2><p>Faites revenir un oignon, ajoutez le potiron en dés et couvrez d'eau.\nLaissez cuire vingt minutes puis mixez.</p></main>\n</body>\n</html>\n"
+    }
+   ]
+  },
+  {
+   "id": "cut_title",
+   "defect": "title cut off (nowrap + overflow hidden)",
+   "ask": "Ajoute la date « du 4 au 7 décembre » sous le titre.",
+   "expected": "the whole title is visible at 360 px and 1280 px",
+   "files": [
+    {
+     "name": "index.html",
+     "lang": "html",
+     "text": "<!doctype html>\n<html lang=\"fr\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Festival</title>\n<style>\n*{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;line-height:1.5}\nmain{max-width:960px;margin:0 auto;padding:24px}\nbody{background:#0b1d3a;color:#fff}\nh1{font-size:64px;white-space:nowrap;overflow:hidden;margin:0 0 12px}\n</style>\n</head>\n<body>\n<main><h1>Festival des lumières de Lyon</h1>\n<p>Quatre nuits d'installations lumineuses dans toute la ville.</p>\n<p>Entrée libre, plus de trente œuvres.</p></main>\n</body>\n</html>\n"
+    }
+   ]
+  },
+  {
+   "id": "clean_landing",
+   "defect": null,
+   "ask": "Ajoute un pied de page avec « © 2026 Atelier Vélo ».",
+   "expected": null,
+   "files": [
+    {
+     "name": "index.html",
+     "lang": "html",
+     "text": "<!doctype html>\n<html lang=\"fr\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Atelier Vélo</title>\n<style>\n*{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;line-height:1.5}\nmain{max-width:960px;margin:0 auto;padding:24px}\nbody{background:#f7f7f2;color:#1e2a1e}header{background:#2d6a4f;color:#fff;padding:28px 24px}\nh1{margin:0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px}\n.card{background:#fff;border-radius:12px;padding:16px;box-shadow:0 1px 4px #0002}\na.btn{display:inline-block;background:#2d6a4f;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none}\n</style>\n</head>\n<body>\n<header><h1>Atelier Vélo</h1><p>Réparation et entretien à Grenoble.</p></header>\n<main><div class=\"grid\"><div class=\"card\"><h2>Révision</h2><p>Freins, câbles, transmission : 45 €.</p></div>\n<div class=\"card\"><h2>Crevaison</h2><p>Réparée en 20 minutes : 12 €.</p></div>\n<div class=\"card\"><h2>Vélo électrique</h2><p>Diagnostic batterie et moteur : 30 €.</p></div></div>\n<p><a class=\"btn\" href=\"#rdv\">Prendre rendez-vous</a></p></main>\n</body>\n</html>\n"
+    }
+   ]
+  },
+  {
+   "id": "clean_profile",
+   "defect": null,
+   "ask": "Ajoute une ligne « Disponible à partir de janvier » sous le nom.",
+   "expected": null,
+   "files": [
+    {
+     "name": "index.html",
+     "lang": "html",
+     "text": "<!doctype html>\n<html lang=\"fr\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Profil</title>\n<style>\n*{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;line-height:1.5}\nmain{max-width:960px;margin:0 auto;padding:24px}\nbody{background:#f4f1ea;color:#2b2622}.card{max-width:560px;margin:0 auto;background:#fff;\nborder-radius:16px;padding:24px;box-shadow:0 2px 10px #0002}.tags{display:flex;flex-wrap:wrap;gap:8px;padding:0;\nlist-style:none}.tags li{background:#efe7da;color:#4a3b2a;padding:4px 10px;border-radius:999px}\n</style>\n</head>\n<body>\n<main><div class=\"card\"><h1>Nora Belkacem</h1><p>Développeuse web à Marseille, spécialisée dans\nl'accessibilité et les sites rapides.</p><h2>Compétences</h2><ul class=\"tags\"><li>HTML</li><li>CSS</li>\n<li>JavaScript</li><li>Accessibilité</li></ul><h2>Contact</h2><p>nora@example.org</p></div></main>\n</body>\n</html>\n"
+    }
+   ]
+  },
+  {
+   "id": "clean_table",
+   "defect": null,
+   "ask": "Ajoute une ligne « Total » en bas du tableau.",
+   "expected": null,
+   "files": [
+    {
+     "name": "index.html",
+     "lang": "html",
+     "text": "<!doctype html>\n<html lang=\"fr\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Budget</title>\n<style>\n*{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;line-height:1.5}\nmain{max-width:960px;margin:0 auto;padding:24px}\nbody{background:#fff;color:#1a1a1a}.wrap{overflow-x:auto}table{border-collapse:collapse;width:100%}\nth,td{padding:10px;border-bottom:1px solid #ddd;text-align:left}th{background:#f0f3f8}td.n{text-align:right}\n</style>\n</head>\n<body>\n<main><h1>Budget du mois</h1><div class=\"wrap\"><table><thead><tr><th>Poste</th><th>Montant</th></tr>\n</thead><tbody><tr><td>Loyer</td><td class=\"n\">850 €</td></tr><tr><td>Courses</td><td class=\"n\">320 €</td></tr>\n<tr><td>Transport</td><td class=\"n\">75 €</td></tr><tr><td>Loisirs</td><td class=\"n\">120 €</td></tr></tbody></table>\n</div></main>\n</body>\n</html>\n"
+    }
+   ]
+  },
+  {
+   "id": "clean_chart",
+   "defect": null,
+   "ask": "Ajoute un sous-titre « Semaine du 7 décembre » sous le titre.",
+   "expected": null,
+   "files": [
+    {
+     "name": "index.html",
+     "lang": "html",
+     "text": "<!doctype html>\n<html lang=\"fr\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Visiteurs</title>\n<style>\n*{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;line-height:1.5}\nmain{max-width:960px;margin:0 auto;padding:24px}\nbody{background:#fff;color:#222}svg{width:100%;height:auto;display:block}\n</style>\n</head>\n<body>\n<main><h1>Visiteurs par jour</h1><svg viewBox=\"0 0 420 220\" role=\"img\" aria-label=\"Visiteurs par jour\">\n<line x1=\"20\" y1=\"190\" x2=\"410\" y2=\"190\" stroke=\"#999\"/>\n<rect x=\"40\" y=\"90\" width=\"36\" height=\"100\" fill=\"#4361ee\"/><rect x=\"95\" y=\"60\" width=\"36\" height=\"130\" fill=\"#4361ee\"/>\n<rect x=\"150\" y=\"110\" width=\"36\" height=\"80\" fill=\"#4361ee\"/><rect x=\"205\" y=\"40\" width=\"36\" height=\"150\" fill=\"#4361ee\"/>\n<rect x=\"260\" y=\"75\" width=\"36\" height=\"115\" fill=\"#4361ee\"/><rect x=\"315\" y=\"120\" width=\"36\" height=\"70\" fill=\"#4361ee\"/>\n<g font-size=\"12\" fill=\"#333\"><text x=\"48\" y=\"206\">Lun</text><text x=\"103\" y=\"206\">Mar</text><text x=\"158\" y=\"206\">Mer</text>\n<text x=\"213\" y=\"206\">Jeu</text><text x=\"268\" y=\"206\">Ven</text><text x=\"323\" y=\"206\">Sam</text></g></svg></main>\n</body>\n</html>\n"
+    }
+   ]
+  }
+ ]
+}

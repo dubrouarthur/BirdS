@@ -15,14 +15,59 @@ llama-server ``--jinja``). Either way the agent reads the same text back:
 
 so parsing, repair, validation by schema, streaming of the answer and the reasoning panel stay the same code for
 both routes. Nothing here decides anything: it only converts.
+
+Images in tool results. A harness message may carry ``images`` (data URLs) next to its text: the screenshot of a
+page Bird checked, a picture a tool made. On the chat route a tool message then goes out as a content list, its text
+first, then one ``image_url`` part per picture (the shape llama-server accepts for a tool result, checked live on
+Bird 35B Fast); on the raw route the text alone (the prompt the harness renders has no place for pixels), and the
+``auto`` route takes the chat route for such a generation (llm.py). Only data URLs of PNG, JPEG or WebP pass, in
+base64, each under ``MAX_IMAGE_BYTES`` and starting with its format's own bytes: never a remote URL (the server would
+fetch it), never an SVG (a document, not pixels). Idea from kimi-code's tool-result images (MIT, ideas only, no code
+copied).
 """
 
 from __future__ import annotations
 
+import base64
+import binascii
 import itertools
 import json
+import re
 
 TEXT_CLOSE = "</think>"
+MAX_IMAGE_BYTES = 5_000_000  # one image once decoded (models.ModelSpec.image_limits « bytes » of Bird 35B)
+MAX_TOOL_IMAGES = 4  # images one tool result carries
+_DATA_URL = re.compile(r"data:image/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})")
+_MAGIC = {"png": lambda b: b[:8] == b"\x89PNG\r\n\x1a\n", "jpeg": lambda b: b[:3] == b"\xff\xd8\xff",
+          "webp": lambda b: b[:4] == b"RIFF" and b[8:12] == b"WEBP"}  # fmt: skip
+
+
+def safe_image(url, max_bytes: int = MAX_IMAGE_BYTES) -> str | None:
+    """``url`` when it is a data URL of a PNG, JPEG or WebP picture, in base64, at most ``max_bytes`` once decoded,
+    whose bytes start as that format's do; None otherwise (a remote URL, an SVG, broken base64, too large)."""
+    if not isinstance(url, str) or len(url) > 40 + (max_bytes * 4) // 3 + 4:
+        return None
+    m = _DATA_URL.fullmatch(url)
+    if not m:
+        return None
+    try:
+        raw = base64.b64decode(m.group(2), validate=True)
+    except (binascii.Error, ValueError):
+        return None
+    return url if 0 < len(raw) <= max_bytes and _MAGIC[m.group(1)](raw) else None
+
+
+def safe_images(urls, limit: int = MAX_TOOL_IMAGES) -> list[str]:
+    """The data URLs of ``urls`` that ``safe_image`` accepts, ``limit`` at most."""
+    if not isinstance(urls, list | tuple):
+        return []
+    return [u for u in (safe_image(x) for x in urls[: limit * 4]) if u][:limit]
+
+
+def carries_images(chat: dict) -> bool:
+    """This generation sends pixels: the turn's images, or a message (a tool result) that carries some."""
+    return bool(chat.get("images")) or any(
+        safe_images(m.get("images")) for m in chat.get("messages") or [] if isinstance(m, dict))
 
 
 def call_text(name: str, arguments) -> str:
@@ -129,8 +174,9 @@ class ChatDeltas:
 def openai_messages(messages: list[dict], images: list[str] | None = None) -> list[dict]:
     """The harness's messages in the OpenAI shape the servers validate: tool calls with ids and JSON-string
     arguments, each tool result with the id of its call (a harness note with no call gets an id of its own: the
-    template then keeps the order), reasoning kept as ``reasoning_content`` when there is one, and the turn's
-    images (data URLs) as ``image_url`` parts of the LAST user message."""
+    template then keeps the order), reasoning kept as ``reasoning_content`` when there is one, the turn's images
+    (data URLs) as ``image_url`` parts of the LAST user message, and a tool result's own ``images`` as
+    ``image_url`` parts after its text (``safe_images``: anything else is left out)."""
     out, pending, ids, notes = [], [], itertools.count(1), itertools.count(1)
     last_user = max((i for i, m in enumerate(messages) if m.get("role") == "user"), default=-1)
     for i, m in enumerate(messages):
@@ -153,7 +199,12 @@ def openai_messages(messages: list[dict], images: list[str] | None = None) -> li
             out.append(msg)
         elif role == "tool":
             cid = m.get("tool_call_id") or (pending.pop(0) if pending else f"note_{next(notes)}")
-            out.append({"role": "tool", "tool_call_id": cid, "content": _text(m.get("content"))})
+            content = _text(m.get("content"))
+            pics = safe_images(m.get("images"))
+            if pics:  # [text, image_url…]: what the tool says, then what it saw
+                content = [{"type": "text", "text": content},
+                           *({"type": "image_url", "image_url": {"url": u}} for u in pics)]  # fmt: skip
+            out.append({"role": "tool", "tool_call_id": cid, "content": content})
         else:
             if role == "user":
                 pending = []
