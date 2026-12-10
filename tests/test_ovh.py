@@ -453,7 +453,7 @@ def test_train_dry_run_for_another_base(tmp_path, monkeypatch, capsys):
         "by_max_len": {"added": {"4096": {"examples": 0.5, "tokens": 0.5}, "8192": {"examples": 1.0, "tokens": 1.0}},
                        "base_sample": {"4096": {"examples": 0.9, "tokens": 0.75}, "8192": {"examples": 1.0, "tokens": 1.0}}},
     }), "utf-8")  # fmt: skip
-    monkeypatch.setenv("BIRD_OVH_HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(P, "STATE", tmp_path / "state")  # never the real ledger
     argv = ["train", "--prefix", "v3", "--flavor", "h200-4-gpu", "--hours", "4.25", "--manifest", str(man),
             "--tokens-per-s", "12000", "--max-epochs", "1", "--base-model", "Qwen/Qwen4-35B-A3B", "--tokenizer",
             "sub:tokenizer-compat", "--lora-targets", "q_proj,v_proj", "--lora-exclude", ".*(visual|mtp).*",
