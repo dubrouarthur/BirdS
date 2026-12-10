@@ -1,0 +1,449 @@
+{
+ "name": "mix_v3",
+ "built": "scripts/build_mix_v3.py",
+ "args": {
+  "n": 3500,
+  "seed": 0,
+  "copies": 2,
+  "base_share": 1.0,
+  "max_len": 12288
+ },
+ "totals": {
+  "train_records": 123381,
+  "train_examples": 139650,
+  "train_tokens": 239127325
+ },
+ "order": "added records first, then the base shuffled: a prefix of the file is a valid smaller mix",
+ "base": {
+  "file": "datasets__adubrou__birds-sft-v2__final_v3__sft__train.jsonl",
+  "records_kept": 104993,
+  "tokens": 178877146,
+  "dropped_stale": {
+   "bird_tools/router": 2919,
+   "bird_work_v2/router": 696,
+   "bird_tools/nextsteps": 30,
+   "bird_tools/reflexion": 46
+  },
+  "dropped_stale_tokens": 8463809,
+  "dropped_bench_hash": 0
+ },
+ "added": {
+  "records": 18388,
+  "tokens": 60250179,
+  "examples": 18531,
+  "dropped_too_long": 0,
+  "longest_tokens": 7650,
+  "by_task": {
+   "tool_call_extra": 3427,
+   "pref_chosen": 4955,
+   "router": 7169,
+   "draw_edit": 825,
+   "personal_voice": 239,
+   "reflexion": 95,
+   "personal_domain": 63,
+   "personal_override": 71,
+   "data_plan": 190,
+   "codekit": 112,
+   "personal_notes_unused": 68,
+   "draw_compose": 591,
+   "personal_keep": 37,
+   "selfcheck": 48,
+   "edit_intent": 205,
+   "nextsteps": 49,
+   "personal_style": 77,
+   "personal_notes_used": 60,
+   "personal_notes_form": 54,
+   "personal_said": 27,
+   "personal_memory": 12,
+   "personal_rule": 14
+  },
+  "section9_once": {
+   "fuel_school_direct": 258,
+   "team": 162,
+   "file_job": 317,
+   "console": 80,
+   "recipe": 219,
+   "demarche": 37,
+   "energy": 136,
+   "places": 69,
+   "fuel": 70,
+   "school": 74,
+   "draw_edit": 124,
+   "doc_image": 61,
+   "canvas_add": 57
+  },
+  "section9_copies": 2,
+  "alignment": {
+   "pairs": 19413,
+   "skipped_already_in_base": 2703,
+   "kept": 4955,
+   "family_followup_web-fue1": 6,
+   "failure_invalid_args": 15,
+   "family_followup_web-fu1": 9,
+   "skipped_same_prompt": 11755,
+   "family_document": 1104,
+   "failure_ignores_document": 241,
+   "family_entreprise": 1148,
+   "failure_false_trigger": 431,
+   "family_sans_outil": 497,
+   "failure_verbose": 652,
+   "failure_wrong_calculation": 231,
+   "family_faux_refus": 293,
+   "failure_unhelpful_hedge": 664,
+   "family_concis": 488,
+   "failure_invented_fact": 636,
+   "family_identite": 362,
+   "failure_wrong_language": 667,
+   "failure_other_identity": 380,
+   "family_outil": 619,
+   "failure_missed_tool": 297,
+   "family_raisonnement": 429,
+   "failure_over_refusal": 637,
+   "failure_brand_leak": 104,
+   "tokens": 8799285
+  },
+  "personal": {
+   "records": 722,
+   "by_task": {
+    "personal_notes_unused": 68,
+    "personal_notes_used": 60,
+    "personal_override": 71,
+    "personal_memory": 12,
+    "personal_voice": 239,
+    "personal_notes_form": 54,
+    "personal_domain": 63,
+    "personal_rule": 14,
+    "personal_keep": 37,
+    "personal_style": 77,
+    "personal_said": 27
+   },
+   "by_lang": {
+    "fr": 427,
+    "en": 295
+   },
+   "tokens": 921585,
+   "cleaned": {
+    "ids_renamed": 0,
+    "removed_eval_probe": 53
+   }
+  },
+  "retrain_v3": {
+   "recipe": {
+    "train": 367,
+    "eval": 36,
+    "bench": 1,
+    "rejected": 75,
+    "duplicate": 61,
+    "teacher": 250
+   },
+   "demarche": {
+    "train": 243,
+    "eval": 35,
+    "bench": 0,
+    "rejected": 19,
+    "duplicate": 16,
+    "teacher": 250
+   },
+   "energy": {
+    "train": 293,
+    "eval": 28,
+    "bench": 0,
+    "rejected": 18,
+    "duplicate": 40,
+    "teacher": 250
+   },
+   "places": {
+    "train": 319,
+    "eval": 28,
+    "bench": 0,
+    "rejected": 0,
+    "duplicate": 26,
+    "teacher": 250
+   },
+   "fuel": {
+    "train": 261,
+    "eval": 24,
+    "bench": 0,
+    "rejected": 10,
+    "duplicate": 16,
+    "teacher": 250
+   },
+   "school": {
+    "train": 252,
+    "eval": 35,
+    "bench": 0,
+    "rejected": 11,
+    "duplicate": 14,
+    "teacher": 250
+   },
+   "team": {
+    "train": 100,
+    "eval": 0,
+    "bench": 0,
+    "rejected": 0,
+    "duplicate": 24,
+    "teacher": 0
+   },
+   "draw_edit": {
+    "train": 124,
+    "eval": 20,
+    "bench": 0,
+    "rejected": 0,
+    "duplicate": 0,
+    "teacher": 0
+   },
+   "doc_image": {
+    "train": 61,
+    "eval": 11,
+    "bench": 0,
+    "rejected": 0,
+    "duplicate": 20,
+    "teacher": 0
+   },
+   "canvas_add": {
+    "train": 57,
+    "eval": 2,
+    "bench": 0,
+    "rejected": 0,
+    "duplicate": 0,
+    "teacher": 0
+   }
+  },
+  "tools_mix": {
+   "records": 11060,
+   "router": 6027,
+   "tool_call_extra": 2918,
+   "data_plan": 190,
+   "fr": 8637,
+   "negatives": 1750,
+   "follow_ups": 318,
+   "reflexion": 95,
+   "selfcheck": 48,
+   "nextsteps": 49,
+   "codekit": 112,
+   "edit_intent": 205,
+   "canvas": 215,
+   "search_lang": 96,
+   "search_recency": 250,
+   "chart_edit": 57,
+   "draw": 1416,
+   "file_job": 358,
+   "console": 80,
+   "retrain_v3": 2897
+  }
+ },
+ "teacher": {
+  "runs": [
+   {
+    "generated": 4125,
+    "kept": 2836,
+    "rejected": {
+     "label refused (schema, grounding or veto)": 767,
+     "language": 431,
+     "not json": 79,
+     "duplicate": 11,
+     "bench phrase": 1
+    },
+    "per_family": {
+     "recipe": {
+      "generated": 683,
+      "kept": 465
+     },
+     "demarche": {
+      "generated": 681,
+      "kept": 399
+     },
+     "energy": {
+      "generated": 689,
+      "kept": 479
+     },
+     "places": {
+      "generated": 688,
+      "kept": 580
+     },
+     "fuel": {
+      "generated": 685,
+      "kept": 415
+     },
+     "school": {
+      "generated": 699,
+      "kept": 498
+     }
+    },
+    "usage": {
+     "Mistral-Small-3.2-24B-Instruct-2506": {
+      "calls": 102,
+      "prompt_tokens": 28450,
+      "completion_tokens": 61256
+     },
+     "gpt-oss-120b": {
+      "calls": 108,
+      "prompt_tokens": 36056,
+      "completion_tokens": 191376
+     }
+    },
+    "euros": 0.0991,
+    "total_kept_in_file": 2836
+   }
+  ],
+  "euros_total": 0.0991,
+  "kept_total": 2836
+ },
+ "eval": {
+  "records": 2790,
+  "held_out_template_records": 1365,
+  "held_out_templates": 157
+ },
+ "token_method": "base: plan.json of the production run (jobs/bird_job.py, real tokenizer, max_len 12288) minus the dropped records counted here; added records: birds.render.encode with the production tokenizer",
+ "by_max_len": {
+  "added": {
+   "1024": {
+    "examples": 0.2041,
+    "tokens": 0.0277
+   },
+   "2048": {
+    "examples": 0.2593,
+    "tokens": 0.053
+   },
+   "3072": {
+    "examples": 0.4225,
+    "tokens": 0.1846
+   },
+   "4096": {
+    "examples": 0.8237,
+    "tokens": 0.6151
+   },
+   "6144": {
+    "examples": 0.8237,
+    "tokens": 0.6151
+   },
+   "8192": {
+    "examples": 1.0,
+    "tokens": 1.0
+   },
+   "12288": {
+    "examples": 1.0,
+    "tokens": 1.0
+   }
+  },
+  "base_sample": {
+   "1024": {
+    "examples": 0.4481,
+    "tokens": 0.1603
+   },
+   "2048": {
+    "examples": 0.7623,
+    "tokens": 0.4997
+   },
+   "3072": {
+    "examples": 0.9295,
+    "tokens": 0.7841
+   },
+   "4096": {
+    "examples": 0.9692,
+    "tokens": 0.8803
+   },
+   "6144": {
+    "examples": 0.9957,
+    "tokens": 0.9806
+   },
+   "8192": {
+    "examples": 1.0,
+    "tokens": 1.0
+   },
+   "12288": {
+    "examples": 1.0,
+    "tokens": 1.0
+   }
+  },
+  "base_sample_records": 3193
+ },
+ "leak_audit": {
+  "bench_prompt_hash_leaks": 0,
+  "bench_phrase_leaks": 0,
+  "duplicate_ids": 0,
+  "examples": [],
+  "cleaned_before": {
+   "train": {
+    "removed_phrase": 12,
+    "removed_prompt_hash": 1,
+    "ids_renamed": 267
+   },
+   "eval": {
+    "removed_phrase": 1,
+    "ids_renamed": 48
+   }
+  },
+  "eval": {
+   "bench_prompt_hash_leaks": 0,
+   "bench_phrase_leaks": 0,
+   "duplicate_ids": 0,
+   "examples": []
+  },
+  "bench_phrases_checked": 2848,
+  "bench_prompt_hashes": 1165
+ },
+ "eval_index": {
+  "bench": [
+   {
+    "file": "bench.jsonl",
+    "sha256": "22187370481cfcf3c5ed21b5f0514d24b64217d1e122ac4ec3b7b9f96b9dbec7",
+    "items": 1165
+   }
+  ]
+ },
+ "train_sha256": "0b6d5c2b2499d2d6b7a9f289402ded616e04afbf8425136b87e9cb9bc358b175",
+ "by_source": {
+  "bird_tools (v3)": 12711,
+  "bird_tools_v2": 11905,
+  "teacher_corp": 8787,
+  "euromultisynth_fr": 8549,
+  "bird_work_v2": 8126,
+  "bird_pref_gen5 (v3)": 4940,
+  "teacher_think": 4931,
+  "bird_corporate_v2": 4465,
+  "nemotron_agentic_v1": 4000,
+  "nemotron_math_v2": 4000,
+  "ccass_sommaires": 3886,
+  "fineweb2_hq_qa_fr": 3061,
+  "nemotron_multilingual_fr": 2685,
+  "nemotron_if_chat": 2600,
+  "nemotron_pt_v1_tool": 2497,
+  "bird_identity": 2198,
+  "when2call": 2000,
+  "bird_pref_v2": 1999,
+  "nemotron_safety": 1984,
+  "smoltalk2_fr": 1913,
+  "openthoughts_agent": 1600,
+  "oasst2": 1456,
+  "toucan_kimi": 1387,
+  "synsql": 1300,
+  "grounded_qa": 1245,
+  "emails_fr_en": 1200,
+  "toucan_qwen3": 1199,
+  "openthoughts": 1149,
+  "jupyter_agent": 1100,
+  "toucan_oss": 1091,
+  "structured_extraction": 1021,
+  "sqale2_text_to_sql": 1000,
+  "smoltalk2_table_think": 1000,
+  "coedit": 1000,
+  "xlam_60k": 1000,
+  "bird_guardrails": 820,
+  "slides_officesmith": 819,
+  "s1_deepresearch": 800,
+  "nemotron_fr": 741,
+  "bird_personal_v3 (v3)": 722,
+  "swe_hero": 700,
+  "swe_rebench": 699,
+  "hermes_agent_traces_kimi": 597,
+  "xlam_irrelevance": 500,
+  "aya_fr": 400,
+  "smoltalk2_aya_fr": 346,
+  "multilingual_thinking": 346,
+  "toolcall_fr": 333,
+  "hermes_agent_traces_glm": 300,
+  "synth_fr": 258,
+  "bird_pref_v2 (v3)": 15
+ }
+}

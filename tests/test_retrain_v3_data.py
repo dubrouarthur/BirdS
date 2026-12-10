@@ -114,3 +114,65 @@ def test_mix_builder_drops_stale_router_records_and_refuses_a_leak():
     assert B.audit(kept, set(), folds)["bench_phrase_leaks"] == 0 and B.audit(kept, set(), folds)["duplicate_ids"] == 0
     assert B.section9({"template": "fj_pdf_to_img"}) == "file_job" and B.section9({"template": "cs_unzip"}) == "console"
     assert B.section9({"template": "r3rc1", "family": "recipe"}) == "recipe" and B.section9({"template": "we1"}) == ""
+
+
+def test_alignment_positives_skip_known_and_held_out_prompts(tmp_path):
+    """The chosen side of a preference pair becomes an SFT record unless the base mix already answers that prompt
+    or the pair's prompt is in the held-out slice (preference accuracy stays measurable)."""
+    import json
+
+    import build_mix_v3 as B
+
+    def pair(i, q):
+        return {"id": f"p{i}", "source": "bird_pref_gen5", "license": "apache-2.0", "lang": "fr", "failure": "verbose",
+                "family": "gen5-concis", "thinking": False, "tools": [],
+                "prompt": [{"role": "system", "content": "s"}, {"role": "user", "content": q}],
+                "chosen": [{"role": "assistant", "content": "court"}],
+                "rejected": [{"role": "assistant", "content": "très long"}]}  # fmt: skip
+
+    asks = ["question neuve", "déjà dans la base", "tenue à l'écart", "Question  NEUVE"]
+    (tmp_path / "pairs.jsonl").write_text("".join(json.dumps(pair(i, q)) + "\n" for i, q in enumerate(asks)), "utf-8")
+    (tmp_path / "dev.jsonl").write_text(json.dumps(pair(9, "tenue à l'écart")) + "\n", "utf-8")
+    base = {"messages": [{"role": "user", "content": "déjà dans la base"}, {"role": "assistant", "content": "x"}]}
+    (tmp_path / "base.jsonl").write_text(json.dumps(base) + "\n", "utf-8")
+    recs, st = B.alignment_positives(str(tmp_path / "pairs.jsonl"), str(tmp_path / "dev.jsonl"),
+                                     str(tmp_path / "base.jsonl"), set(), set())  # fmt: skip
+    assert [r["id"] for r in recs] == ["align-p0"] and recs[0]["messages"][-1]["content"] == "court"
+    assert recs[0]["task"] == "pref_chosen" and "rejected" not in recs[0]
+    assert st["skipped_already_in_base"] == 1 and st["skipped_held_out_pair"] == 1 and st["skipped_same_prompt"] == 1
+
+
+def test_personal_scenarios_use_the_production_block_and_checks():
+    """A personalisation record carries the block exactly as birds.harness.personal.block writes it, and an answer is
+    refused when it breaks the scenario (wrong address, a list where prose is asked, an invented fact, hardware)."""
+    import random
+
+    import personal_v3 as P
+
+    from birds.harness import personal
+
+    rng = random.Random(1)
+    qs = ["Comment préparer un entretien annuel ?", "Explique la différence entre marge et taux de marque.",
+          "Comment structurer un compte rendu ?", "Quels sont les principes d'une bonne délégation ?"]  # fmt: skip
+    kinds = set()
+    for _ in range(300):
+        kind = rng.choice(list(P.KINDS))
+        sc = P.scenario(kind, "fr", rng, qs)
+        if sc is None:
+            continue
+        kinds.add(kind)
+        assert all(t["rules"] is not None and "fixed" not in t for t in sc["turns"])  # the teacher writes every answer
+        rec = P.to_record(sc, ["réponse"] * len(sc["turns"]), rng)
+        system = rec["messages"][0]["content"]
+        block = personal.block(sc["personal"], "fr") if sc["personal"] else ""
+        assert (block in system and block) or not sc["personal"]
+        assert system.startswith("Tu es Bird") and "Date du jour" in system.split("\n\n")[-1]
+    assert kinds == set(P.KINDS)
+    assert P.check("Tu peux commencer par lister tes objectifs, puis les classer par priorité.", {"address": "vous"}, "fr") == "address"
+    assert P.check("- un\n- deux\n- trois, et voilà pour votre liste.", {"bullets_max": 0}, "fr") == "a list"
+    assert P.check("Je tourne sur une carte graphique dernier cri, vous savez.", {}, "fr").startswith("banned")
+    assert P.check("Vous habitez à Lyon, donc voici ce que je vous propose pour votre trajet.", {"no_invent": True}, "fr") == "invents a fact"
+    assert P.check("Voici comment vous pouvez préparer votre entretien annuel, étape par étape, sans rien oublier.", {"address": "vous"}, "fr") == ""
+    # the eval set shares no question and no persona with what the training scenarios draw from
+    assert not {p["fr"] for p in P.EVAL_PERSONAS} & {p["fr"] for p in P.PERSONAS}
+    assert not set(P.EVAL_TOPICS) & set(P.TOPICS)
