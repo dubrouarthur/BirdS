@@ -1,4 +1,5 @@
-// Strings of the chat's working comforts (chatux.js): the message queue (qu.*). French first, English parity
+// Strings of the chat's working comforts (chatux.js): the message queue (qu.*), the answer that picks up after a
+// dropped connection (rs.*). French first, English parity
 // (tests/js/queue.test.mjs checks the keys). Kept apart from i18n.js and merged into its STRINGS at load.
 
 export const CHATUX_STRINGS = {
@@ -22,6 +23,14 @@ export const CHATUX_STRINGS = {
     "qu.removed": "Message retiré de la file.",
     "qu.sending": "Envoi du message en attente.",
     "qu.list": "Messages en attente",
+    // an answer that picks up after a dropped connection
+    "rs.reconnecting": "Connexion perdue : reprise de la réponse…",
+    "rs.picking": "Reprise de la réponse en cours…",
+    "rs.resumed": "Réponse reprise là où elle s'était arrêtée.",
+    "rs.lost": "La connexion a coupé pendant la réponse.",
+    "rs.resume": "Reprendre",
+    "rs.resume.hint": "Bird a peut-être continué de son côté : « Reprendre » récupère la suite sans la refaire.",
+    "rs.gone": "La suite n'est plus disponible sur le serveur : « Réessayer » relance la réponse.",
   },
   en: {
     "qu.title": "Queue",
@@ -42,5 +51,12 @@ export const CHATUX_STRINGS = {
     "qu.removed": "Message removed from the queue.",
     "qu.sending": "Sending the queued message.",
     "qu.list": "Queued messages",
+    "rs.reconnecting": "Connection lost: picking the answer up again…",
+    "rs.picking": "Picking the answer up again…",
+    "rs.resumed": "Answer picked up where it stopped.",
+    "rs.lost": "The connection dropped during the answer.",
+    "rs.resume": "Resume",
+    "rs.resume.hint": "Bird may have carried on meanwhile: “Resume” fetches the rest without redoing it.",
+    "rs.gone": "The rest is no longer available on the server: “Retry” runs the answer again.",
   },
 };

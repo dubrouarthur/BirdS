@@ -162,6 +162,71 @@ part("branch", async (page, name, fail, shot) => {
   if (!lbl) fail("branch: the next-version arrow has no name");
 });
 
+// ---------------------------------------------------------------- 3. answers that pick up after a dropped connection
+const answerText = (page) => page.locator("#conversation > .turn-bird").last().innerText();
+
+/** The next POST /api/chat answers only its first `keep` events, then ends: the connection « drops » mid-answer
+ * (the real turn goes on on the server, which kept its events). */
+async function dropNextStream(page, keep) {
+  await page.route("**/api/chat", async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    const res = await route.fetch();
+    const body = await res.text();
+    const frames = body.split("\n\n").filter((f) => f.startsWith("data: "));
+    await route.fulfill({ status: 200, headers: res.headers(), body: frames.slice(0, keep).join("\n\n") + "\n\n" });
+  }, { times: 1 });
+}
+
+part("resume", async (page, name, fail, shot) => {
+  await newChat(page);
+  // a. the stream drops mid-answer: the page reads on from the event it had, the answer ends as if nothing happened
+  await dropNextStream(page, 4);
+  const resumes = [];
+  const onReq = (r) => r.url().includes("/api/chat/resume") && resumes.push(r.url());
+  page.on("request", onReq);
+  await send(page, "Quel temps fait-il à Lyon ?", false);
+  await idle(page, 120000);
+  page.off("request", onReq);
+  if (!resumes.length) fail("resume: the page never asked to read on");
+  else if (!/after=4\b/.test(resumes[0])) fail(`resume: read on from the wrong event: ${resumes[0]}`);
+  if (await page.locator('#conversation > .turn-bird [data-error]').count()) fail("resume: an error card after a resumed answer");
+  if (!(await page.locator("#conversation > .turn-bird .card, #conversation > .turn-bird [class*='wx']").count())) fail("resume: the weather card is missing after the resume");
+  await shot("3-resume-done");
+  // b. the network does not come back in time: « Reprendre » on the card, then the answer is read from the server
+  await dropNextStream(page, 3);
+  await page.route("**/api/chat/resume**", (route) => route.abort("internetdisconnected"));
+  await send(page, "Et à Marseille ?", false);
+  await page.waitForSelector('[data-act="resume-turn"]', { timeout: 90000 }).catch(() => fail("resume: no « Reprendre » on the card"));
+  await shot("3-resume-card");
+  await page.unroute("**/api/chat/resume**");
+  await page.click('[data-act="resume-turn"]');
+  await idle(page, 120000);
+  if (await page.locator('#conversation > .turn-bird [data-error]').count()) fail("resume: « Reprendre » did not bring the answer");
+  // c. a reload while Bird answers: the answer goes on by itself after the reload
+  await send(page, "Quelle est la capitale de l'Australie ?", false);
+  await page.waitForSelector("#conversation.is-busy", { timeout: 5000 });
+  await page.waitForTimeout(1200);
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.waitForTimeout(600);
+  await page.evaluate(() => document.querySelector("dialog[open]")?.close());
+  await page.waitForFunction(() => document.getElementById("conversation")?.classList.contains("is-busy"), null, { timeout: 15000 })
+    .catch(() => fail("resume: the answer did not go on after a reload"));
+  await shot("3-resume-after-reload");
+  await idle(page, 120000);
+  if (await page.locator('#conversation > .turn-bird [data-error]').count()) fail("resume: an error card after the reload");
+  if (!(await answerText(page)).trim()) fail("resume: no answer after the reload");
+  // d. « Arrêter » stops the turn on the server too
+  const cancels = [];
+  const onCancel = (r) => r.url().endsWith("/api/chat/cancel") && cancels.push(r.postData());
+  page.on("request", onCancel);
+  await send(page, "Quel temps fait-il à Nantes ?", false);
+  await page.waitForSelector("#conversation.is-busy", { timeout: 5000 });
+  await page.click("#btn-stop");
+  await idle(page);
+  page.off("request", onCancel);
+  if (!cancels.length || !/"turn":"[A-Za-z0-9_-]{22}"/.test(cancels[0] || "")) fail(`resume: Stop did not stop the server's turn: ${cancels}`);
+});
+
 (async () => {
   const browser = await chromium.launch();
   const problems = [];
@@ -179,6 +244,8 @@ part("branch", async (page, name, fail, shot) => {
         problems.push(`${name}: third-party request ${u}`);
     });
     page.on("console", (m) => {
+      // the « resume » part cuts the network on purpose: the browser logs those failed loads
+      if (/ERR_INTERNET_DISCONNECTED/.test(m.text())) return;
       if (m.type() === "error" || /Content Security Policy|Refused/.test(m.text()))
         problems.push(`${name}: console ${m.type()}: ${m.text()}`);
     });

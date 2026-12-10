@@ -1001,7 +1001,9 @@ def test_static_payload_budget():
     # ceiling 4572000
     # editing a sent question keeps every answer (10/12/2026, conversation-data.js holdsAnswer, +0.7 kB): measured
     # 4572188, ceiling 4573000
-    assert total < 4573000, f"static payload is {total} bytes"
+    # answers that pick up after a dropped connection (10/12/2026, docs/RESUME.md: reattach / resumeTurn in app.js,
+    # the « Reprendre » card in turns.js, rs.* strings; +8.9 kB): measured 4581103, ceiling 4582000
+    assert total < 4582000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
