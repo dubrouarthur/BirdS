@@ -1118,8 +1118,19 @@ def merge(model: Decision, base: Decision, own: Decision | None = None) -> Decis
     # the team: « auto » is the model leaving the choice to the harness, so a team the parsers read (« on ») holds;
     # the model's own « on » or « off » is kept (live 09/12/2026: 7 of the 24 hybrid errors were this « auto »)
     agent = "on" if model.agent == "auto" and base.agent == "on" else model.agent
+    # needs_web stays the union (it opens the web tools), but the model's own word is kept apart: only it may
+    # OWE a search (live 09/12/2026: « fais un graphique… 2021 » → the loose hint forced « recherche web » on a
+    # chart of the user's own numbers, and the answer became « aucun sujet web n'a été fourni »)
+    meta = dict(model.meta)
+    meta["needs_web_model"] = bool(model.needs_web)
     return Decision(mods[: catalog.MAX_MODULES], agent, model.needs_web or base.needs_web, "hybrid",
-                    dict(model.meta), model.canvas or base.canvas, model.ask)  # fmt: skip
+                    meta, model.canvas or base.canvas, model.ask)  # fmt: skip
+
+
+def owes_search(d: Decision) -> bool:
+    """Whether this decision makes a web search a deliverable of the turn: the model's own ``needs_web`` when the
+    decision is a hybrid one (the regex hint only opens the tools), the decision's otherwise."""
+    return bool(d.meta.get("needs_web_model", d.needs_web)) if d.source == "hybrid" else bool(d.needs_web)
 
 
 def own_decision(text: str, **kw) -> Decision | None:

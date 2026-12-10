@@ -474,11 +474,28 @@ def _render(m: dict, lang: str, cap_chars: int) -> dict:
             content = (content + "\n\n" + _memo_text(m["memo"])).strip()
         if m.get("interrupted"):
             content += "\n\n" + INTERRUPTED["en" if lang == "en" else "fr"]
-        if isinstance(m.get("chart"), dict):
-            # the chart that answer showed, as data for the harness (« trie par valeur » edits its rows,
-            # followup.previous_chart); never rendered into the prompt, so the prefix and the budget are unchanged
-            return {"role": "assistant", "content": cap(content, cap_chars), "chart": m["chart"]}
+        # the chart or the drawing that answer showed, as data for the harness (« trie par valeur » edits the
+        # chart's rows, followup.previous_chart; « ajoute un soleil » the drawing's scene, draw.previous_drawing);
+        # never rendered into the prompt, so the prefix and the budget are unchanged. Live 09/12/2026: the drawing
+        # was dropped here, so every change to a drawing started a new one or failed on « mets », « plus », « enlève »
+        shown = {k: m[k] for k in ("chart", "drawing") if isinstance(m.get(k), dict)}
+        if shown:
+            return {"role": "assistant", "content": cap(content, cap_chars), **shown}
     return {"role": m["role"], "content": cap(content, cap_chars)}
+
+
+def _still_shown(kept: list[dict]) -> list[dict]:
+    """A chart or a drawing stays « the one on screen » across one answer in words: chart → « c'est quoi la
+    moyenne ? » → « enlève Tom » still edits that chart (live 09/12/2026: the edit was answered as another mean,
+    since only the very last answer was read). One exchange only, and never over an answer that showed its own."""
+    if len(kept) >= 3 and all(m.get("role") == r for m, r in zip(kept[-3:], ("assistant", "user", "assistant"),
+                                                               strict=True)):  # fmt: skip
+        last, before = kept[-1], kept[-3]
+        if "chart" not in last and "drawing" not in last:
+            carried = {k: before[k] for k in ("chart", "drawing") if k in before}
+            if carried:
+                return [*kept[:-1], {**last, **carried}]
+    return kept
 
 
 # ------------------------------------------------------------------ the summary of dropped turns
@@ -660,7 +677,7 @@ def window(
                 running -= sizes[drop]
                 drop += 1
                 moved = True
-    kept = [m for t in rendered[drop:] for m in t]
+    kept = _still_shown([m for t in rendered[drop:] for m in t])
     gone = turns[:drop]
     pinned = standing_mod.merge([m for t in gone for m in t]) if drop else {}
     note = _summary(gone, lang, pinned) if drop else ""
