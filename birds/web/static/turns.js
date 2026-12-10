@@ -2,6 +2,7 @@
 import {
   $,
   activeMode,
+  announce,
   b64ToBytes,
   button,
   copyText,
@@ -98,6 +99,42 @@ function details(cls, open, remember, summaryChildren, ...body) {
   // activity line while Bird worked finds the focus on the finished turn's line, never on <body> (focusKey)
   if (/^(steps|reasoning)\b/.test(cls)) el.firstChild.dataset.act = "work";
   return el;
+}
+
+// ------------------------------------------------------------------ a tool call being written
+
+// « step_pending » (birds/harness/agent.py AnswerStream._writing, about every 250 ms): the model is writing a call of
+// a declared tool. Only its name and its size come, never its arguments: the activity line says « Bird prépare le
+// document… · 1 240 caractères écrits » (the tool's own live label) instead of a silent « réfléchit », until the real
+// step starts at the same index. Older than PENDING_STALE_MS without news, it is no longer shown.
+export const PENDING_STALE_MS = 4000;
+
+/** Keeps the call being written on the turn; false when the event is not a valid one. For app.js (handleEvent). */
+export function applyStepPending(turn, event, now = Date.now()) {
+  if (!turn || !event || event.type !== "step_pending") return false;
+  const tool = typeof event.tool === "string" && /^[A-Za-z_][\w.-]{0,63}$/.test(event.tool) ? event.tool : "";
+  if (!tool || !Number.isInteger(event.index) || event.index < 0) return false;
+  const chars = Math.min(10_000_000, Math.max(0, Math.floor(Number(event.chars) || 0)));
+  turn.pending = { tool, index: event.index + (turn.stepBase || 0), chars, at: now };
+  return true;
+}
+
+/** The call being written, while nothing newer says more: no answer text, no step started at its index or after. */
+export function pendingNow(turn, now = Date.now()) {
+  const p = turn?.pending;
+  if (!p || turn.status !== "running" || turn.text || now - p.at > PENDING_STALE_MS) return null;
+  if ((turn.steps || []).some((s) => s.index >= p.index || s.status === "running")) return null;
+  return p;
+}
+
+/** The turn as the activity line reads it while a call is written: that call as its running step (no arguments). */
+function pendingView(turn, p) {
+  return { ...turn, steps: [...(turn.steps || []), { index: p.index, tool: p.tool, status: "running", arguments: {} }] };
+}
+
+/** The quiet line under it: the size written so far. */
+export function pendingText(p) {
+  return p.chars > 0 ? t("live.pending.chars", { n: fmtInt(p.chars) }) : "";
 }
 
 // ------------------------------------------------------------------ live status
@@ -2374,10 +2411,27 @@ function fillAssistant(el, turn, isLast) {
   // while Bird works, ONE activity line right under its name says what it is doing now; it folds into one summary
   // line when the answer writes (activity.js). A team's turn and a wake-up keep their own lines.
   const calm = turn.status === "running" && !turn.crew && turn.live?.state !== "waking";
+  const pend = calm ? pendingNow(turn) : null; // a tool call being written: said as its step, with its size
+  if (!pend && turn.pending && turn.status !== "running") delete turn.pending; // never kept with a finished turn
   const actEl = calm
-    ? activityEl(turn, entry, () =>
+    ? activityEl(pend ? pendingView(turn, pend) : turn, entry, () =>
         [turn.steps.length > 0 && timeline(turn), !traced(turn) && turn.reasoning?.trim() && reasoningSection(turn)].flat().filter(Boolean))
     : ((entry.act = null), null);
+  if (pend && entry.act) {
+    const size = pendingText(pend);
+    if (entry.act.ctx.textContent !== size) entry.act.ctx.textContent = size;
+    if (!turn.steps.length && !turn.reasoning?.trim()) {
+      entry.act.box.classList.add("act-flat"); // nothing ran yet: nothing to open
+      entry.act.summary.tabIndex = -1;
+    }
+    // said once per call, politely (the size is not read out: it changes four times a second)
+    const said = `${pend.index}:${pend.tool}`;
+    if (turn.ui && turn.ui.saidPending !== said) {
+      turn.ui.saidPending = said;
+      turn.ui.saidTool = stepTool({ tool: pend.tool }); // the step that follows is not read out a second time
+      announce(entry.act.now.textContent);
+    }
+  }
   const stepsEl = calm ? null : renderSteps(turn.crew ? { ...turn, steps: turn.steps.filter((s) => !s.agent) } : turn); // crew steps sit in their lane
   // Mode Réflexion: « Bird a pris son vol en Faucon », the reasoning summary, the checks, the full reasoning
   // the reasonings already sit in the steps' trace (traced): never a second « Réflexion » with the same text

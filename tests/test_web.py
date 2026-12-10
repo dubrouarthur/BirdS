@@ -1099,7 +1099,10 @@ def test_static_payload_budget():
     # merged with the code work loop (10/12/2026, +4.8 kB): ceiling 5082000
     # merged with the reasoning trim, the runner's Python state, the tool-call verifier and the tools' pictures
     # (10/12/2026, +2.3 kB): measured 5084348, ceiling 5086000
-    assert total < 5086000, f"static payload is {total} bytes"
+    # « Bird prépare le document… · N caractères écrits » while a tool call is written (unsloth2 lot A, 10/12/2026:
+    # turns.js applyStepPending / pendingNow and the activity line +3.1 kB, its strings FR/EN 0.1 kB, the wiring in
+    # app.js 0.2 kB; +3.4 kB): measured 5077258 (5073891 before), ceiling 5078500
+    assert total < CEIL, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
@@ -1511,7 +1514,7 @@ def test_harness_steps_files_and_draft_from_a_temporary_workspace(tmp_path, monk
     app, _ = harness_app(outputs)
     with TestClient(app) as client:
         events = chat(client, "Prépare le plan et un mail pour camille@example.org")  # an address the user gave
-    assert types(events) == ["step", "step", "step", "step", "answer", "usage", "final", "done"]
+    assert types(events, skip=("delta", "user", "step_pending")) == ["step", "step", "step", "step", "answer", "usage", "final", "done"]
     assert [(s["index"], s["tool"], s["status"]) for s in events if s["type"] == "step"] == [
         (0, "make_slides", "running"),
         (0, "make_slides", "done"),

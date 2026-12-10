@@ -4121,10 +4121,19 @@ class HarnessBackend:
             if ephemeral:  # the open deliverable's files, readable by read_file (never in a user's own folder)
                 canvas_files = canvas_web.materialize(getattr(request, "canvas", None), workspace)
 
+            started = [0]  # steps started so far: the index the call being written will take
+
             def on_step_start(index: int, tool: str, arguments: dict) -> None:
                 ctx.check()  # stop between two tool calls when the user pressed stop
+                started[0] = max(started[0], index + 1)
                 ev = step_event(index + offset, tool, _plain(arguments), "running", info=live_info(tool, arguments))
                 ctx.emit(runner_mark(ev, cfg))
+
+            def on_step_pending(tool: str, chars: int) -> None:
+                # a tool call is being written (agent.AnswerStream): its declared name and its size, never its
+                # arguments; the page says « Bird prépare le document… · 1 240 caractères » until « step » running
+                ctx.emit({"type": "step_pending", "index": started[0] + offset, "tool": str(tool)[:64],
+                          "chars": max(0, int(chars))})  # fmt: skip
 
             # ---- rich results independent of the model (birds/web/rescue.py): each card is sent as soon as its
             # tool returns, and kept to answer from if the model then fails
@@ -4149,6 +4158,7 @@ class HarnessBackend:
                 on_reset=lambda why="tool", detail=None: ctx.emit(
                     {"type": "delta_reset", "why": why, **(detail if isinstance(detail, dict) else {})}),
                 on_step_start=on_step_start,
+                on_step_pending=on_step_pending,
                 on_step_end=on_step_end,
                 on_step_output=step_output_hook(ctx.emit, lambda: offset),  # a program's output while it runs
                 on_status=lambda state, info: ctx.emit({"type": "status", "state": state, **(info or {})}),

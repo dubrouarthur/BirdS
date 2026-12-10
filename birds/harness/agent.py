@@ -57,6 +57,24 @@ from birds.tools import EXTRA_TOOL_NAMES, PRODUCT_TOOLS
 FALLBACK = giveup.GIVE_UP
 OUT_OF_TIME = giveup.OUT_OF_TIME
 MAX_SAME_FILE = 2  # make_* calls of one tool in a turn: then the tool is withdrawn for the rest of the run
+# The repeat guard decides call by call (unsloth2 lot A, 10/12/2026). A call counts as done only once it ran without a
+# passing failure (toolerrors.transient). The same test, command or file read is new work again after anything that
+# may have changed files or results since (« pytest » → fix → « pytest »): CHANGING_TOOLS clear the keys of
+# RERUN_AFTER_WORK, never their own. Before: 9 legitimate calls of 10 scripted scenarios refused, now 0.
+RERUN_AFTER_WORK = frozenset({"run_command", "run_python", "read_file", "project_run", "project_read",
+                              "project_files", "project_search"})  # fmt: skip
+CHANGING_TOOLS = frozenset({"run_command", "run_python", "project_edit", "project_run", "file_job"}) | frozenset(
+    guard.SIDE_EFFECT_TOOLS)
+SAME_CALL = ("Error: {name} was already called with these exact arguments and its result is above.{recall} Do not "
+             "repeat it: use that result now, either to answer the user or to call the next tool the request needs.")
+# calls written past cfg.max_calls_per_step: never run, never silent (the model must not describe a result it did not
+# get); the same short shape as any tool result, in the conversation's language
+OVER_CAP = {
+    "fr": "Pas encore exécuté, limite de {n} appels par étape. Rappelle {name} avec les mêmes arguments à ta prochaine"
+          " étape, puis sers-toi de son résultat ; d'ici là, ne donne aucun résultat pour cet appel.",
+    "en": "Not run yet, limit of {n} calls per step. Call {name} again with the same arguments in your next step, then"
+          " use its result; until then, give no result for this call.",
+}  # fmt: skip
 NO_FILE = {
     "fr": "Le fichier n'est pas encore créé : « Créer le fichier » le génère maintenant.",
     "en": "The file is not created yet: “Create the file” makes it now.",
@@ -1209,6 +1227,9 @@ _TOOL_OPEN = "<tool_call>"
 # what opens a call in the 35B's format when the model forgets the « <tool_call> » wrapper (birds/parse.py reads both):
 # neither ever reaches the page, in the answer nor in the live reasoning
 _CALL_OPENS = (_TOOL_OPEN, "<function=")
+_TOOL_CLOSE = "</tool_call>"
+# a call's tool name, whole: « <function=make_document> » or the first « "name": "make_document" » of a JSON call
+_CALL_NAME = re.compile(r'<function=([A-Za-z_][\w.-]{0,63})>|"name"\s*:\s*"([A-Za-z_][\w.-]{0,63})"')
 
 
 def _call_at(text: str) -> int:
@@ -1243,6 +1264,9 @@ class Hooks:
     # gets that reason, so the page can say what happens instead of erasing text silently.
     on_reset: Callable[..., None] | None = None
     on_step_start: Callable[[int, str, dict], None] | None = None  # (index, tool, arguments)
+    # a tool call is being written (tool, characters so far): its name only, about every 250 ms, until the step starts
+    # (AnswerStream._writing). The page shows « Rédaction du document… (N car.) » instead of a silent « réfléchit »
+    on_step_pending: Callable[[str, int], None] | None = None
     on_step_end: Callable[[int, Step], None] | None = None
     # what a running tool reports before it returns (index, tool, data): the output of a program on Bird Runner as it
     # prints ({"stream", "text"}); the tool calls ``ctx.progress(data)``, set by the agent around the call
@@ -1346,9 +1370,16 @@ class AnswerStream:
     """
 
     THINK_STEP = 48  # reasoning characters between two releases to the page (a few words: live, never a flood)
+    PENDING_EVERY = 0.25  # seconds between two « writing the call » updates (the size grows; the eye reads a number)
 
     def __init__(self, emit: Callable[[str], None], thinking: bool, brand: tuple[str, ...] | None = None,
-                 think: Callable[[str], None] | None = None):  # fmt: skip
+                 think: Callable[[str], None] | None = None, pending: Callable[[str, int], None] | None = None,
+                 names: frozenset[str] | set[str] = frozenset()):  # fmt: skip
+        # ``pending(tool, chars)``: a tool call is being written. Only a declared tool's name (``names``) and the size
+        # written so far ever go out, never its arguments nor its markup (repair may still change them); the page
+        # says « Rédaction du document… (1 240 car.) » until the real step starts (unsloth2 lot A3, 10/12/2026)
+        self.pending, self.names = pending, frozenset(names)
+        self._call_at, self._call_tool, self._call_body, self._pend_t, self._pend_n = -1, "", -1, float("-inf"), 0
         # ``brand`` (lang, request): the text goes out through the brand guard, one checked sentence at a time
         # (brandguard.SentenceGate), so a leak never flashes on screen before the final answer replaces it
         self._gate = None
@@ -1366,6 +1397,8 @@ class AnswerStream:
 
     def feed(self, piece: str) -> None:
         self.buf += piece
+        if self.state == "tool":
+            return self._writing()
         if self.state == "think":
             end = self.buf.find("</think>")
             if self.think is not None:
@@ -1386,20 +1419,45 @@ class AnswerStream:
             if not text or any(len(text) < len(o) and o.startswith(text) for o in _CALL_OPENS):
                 return  # nothing yet, or it may still become a tool call
             if text.startswith(_CALL_OPENS):
-                self.state = "tool"
-                return
+                self.state, self._call_at = "tool", _call_at(self.buf)
+                return self._writing()
             self.buf, self.state = text, "text"
         if self.state == "text":
             cut = _call_at(self.buf)
             if cut >= 0:
                 self._release(self.buf[:cut])
-                self.state = "tool"
-                return
+                self.state, self._call_at = "tool", cut
+                return self._writing()
             tail = max((n for o in _CALL_OPENS for n in range(1, len(o)) if self.buf.endswith(o[:n])), default=0)
             safe = self.buf[: len(self.buf) - tail]
             boundary = max(safe.rfind(" "), safe.rfind("\n"))
             if boundary > 0:
                 self._release(safe[: boundary + 1])
+
+    def _writing(self) -> None:
+        """A tool call is being written from ``_call_at``: its tool's name once it is whole and declared, then the
+        size of what follows, at most every PENDING_EVERY seconds. A second call of the same generation starts over."""
+        if self.pending is None or self._call_at < 0:
+            return
+        buf = self.buf
+        if self._call_tool:
+            end = buf.find(_TOOL_CLOSE, self._call_body)
+            nxt = _call_at(buf[end + len(_TOOL_CLOSE) :]) if end >= 0 else -1
+            if nxt >= 0:  # the next call of this generation
+                self._call_at, self._call_tool = end + len(_TOOL_CLOSE) + nxt, ""
+        if not self._call_tool:
+            m = _CALL_NAME.search(buf, self._call_at)
+            if m is None or (m.group(1) or m.group(2)) not in self.names:
+                return  # not whole yet, or not a tool of this turn: nothing said
+            self._call_tool, self._call_body = m.group(1) or m.group(2), m.end()
+            self._pend_t, self._pend_n = float("-inf"), 0
+        now = time.monotonic()
+        if now - self._pend_t < self.PENDING_EVERY:
+            return
+        self._pend_t = now
+        end = buf.find(_TOOL_CLOSE, self._call_body)
+        self._pend_n = max(self._pend_n, (end if end >= 0 else len(buf)) - self._call_body)  # never goes back
+        self.pending(self._call_tool, self._pend_n)
 
     def finish(self, whole: bool = False) -> None:
         """``whole``: the output turned out to be an answer although it names « <tool_call> » (a sentence about the
@@ -2025,6 +2083,18 @@ class Agent:
         return out, notes
 
     @staticmethod
+    def _mark(seen: set[str], key: str, step: Step, writes: bool = False) -> None:
+        """The repeat guard, once a call ran: done unless it met a passing failure (an outage, a timeout: the same
+        call may succeed now); and a call that may have changed files or results makes the tests, commands and file
+        reads done before it new work again (never its own key: the same command twice in a row is a repeat)."""
+        from birds.harness import toolerrors
+
+        if not toolerrors.transient(step.error, step.info):
+            seen.add(key)
+        if (writes or step.tool in CHANGING_TOOLS) and not step.error and step.decision in ("allow", "confirmed"):
+            seen.difference_update([k for k in seen if k != key and k.split(" ", 1)[0] in RERUN_AFTER_WORK])
+
+    @staticmethod
     def _remember(step: Step, result: str, run: Run, memory: dict, key: str) -> None:
         """The result memory: one note per result (Run.notes), the note of each successful call by its key (recalled
         on a repeat), and the labelled totals read in files and pages (Run.figures, kept in the turn's memo)."""
@@ -2415,7 +2485,9 @@ class Agent:
         self._live = None
         if not self._llm_kwargs:
             return self.llm.generate(prompt, max_tokens, STOP, **limit), None
-        stream = AnswerStream(hooks.on_token, thinking and not lead, self._brand, hooks.on_think) \
+        pending = getattr(hooks, "on_step_pending", None)
+        stream = AnswerStream(hooks.on_token, thinking and not lead, self._brand, hooks.on_think, pending,
+                              {t["function"]["name"] for t in self.tools} if pending else frozenset()) \
             if hooks.on_token and not quiet else None  # fmt: skip
         if stream is not None and cont:
             stream.state = "text"  # the middle of an answer: its leading space is text, never trimmed
@@ -3073,9 +3145,7 @@ class Agent:
                     {"role": "assistant", "content": "",
                      "tool_calls": [{"type": "function", "function": dict(c)} for c in calls]}
                 )  # fmt: skip
-                for c in calls:
-                    seen.add(repair.canonical(c["name"], c["arguments"]))
-                queue, gen, auto_calls = calls, 1, len(calls)
+                queue, gen, auto_calls = calls, 1, len(calls)  # each counts as done once it ran (Agent._mark)
         # an empty entity lookup is followed by Bird's own web search only where this agent may search the web
         ctx.web_ok = ctx.search is not None and "web_search" in self._allowed()
         person_auto: list[dict] = []  # the web search the harness queues after an empty person lookup (person.py)
@@ -3281,6 +3351,7 @@ class Agent:
                     mind = cut_tokens if cut_tokens is not None else step_usage["think_tokens"]
                     self._thought(run, parsed["reasoning"], stream, t_gen, mind)
                 calls = parsed["tool_calls"][: cfg.max_calls_per_step]
+                over = parsed["tool_calls"][cfg.max_calls_per_step :]  # never run: each gets a short result (OVER_CAP)
                 offered_names = {t["function"]["name"] for t in offered}
                 salvage_note = ""
                 if not calls and parsed["content"]:
@@ -3293,7 +3364,7 @@ class Agent:
                         flagged=run.flagged,
                     )
                     if got:
-                        calls = got[: cfg.max_calls_per_step]
+                        calls, over = got[: cfg.max_calls_per_step], got[cfg.max_calls_per_step :]
                         parsed = {**parsed, "content": before}
                         content = guard.redact(before)
                 calls, pre_notes = self._repair_calls(calls, offered_names, ctx, salvage_note)
@@ -3906,14 +3977,17 @@ class Agent:
                     run.stop_reason = "loop"
                     break
                 ladder_owns = reps.exempt(keys)  # a stateful runner call repeated: the ladder decides, not one strike
-                if any(k in seen and k not in ladder_owns for k in keys):
+                # the very call already done: only that call is refused
+                again = [k in seen and k not in ladder_owns for k in keys]
+                if all(again):
                     if nudged:
                         run.stop_reason = "loop"  # the same call with the same arguments again, after a reminder
                         break
                     # A small model sometimes repeats a call it already made. Tell it once, withdraw that tool for
-                    # the rest of the run (so the next generation must use the result), then go on.
+                    # the rest of the run (so the next generation must use the result), then go on. A test, a command
+                    # or a file read stays offered: after a change it is new work again (RERUN_AFTER_WORK)
                     nudged = True
-                    withdrawn.update(c["name"] for c in calls)
+                    withdrawn.update(c["name"] for c in calls if c["name"] not in RERUN_AFTER_WORK)
                     messages.append(
                         {
                             "role": "assistant",
@@ -3924,44 +3998,54 @@ class Agent:
                     )
                     for c, k in zip(calls, keys, strict=True):
                         recall = f" Its result: {memory[k]}." if k in memory else ""
-                        messages.append(
-                            {
-                                "role": "tool",
-                                "content": f"Error: {c['name']} was already called with these exact arguments and its "
-                                f"result is above.{recall} Do not repeat it: use that result now, either to answer the "
-                                "user or to call the next tool the request needs.",
-                            }
-                        )
+                        messages.append({"role": "tool", "content": SAME_CALL.format(name=c["name"], recall=recall)})
                     gen += 1
                     continue
-                seen.update(keys)
+                if any(again):  # new calls and a repeat in one generation: the new ones run, the repeat is refused
+                    nudged = True
+                    withdrawn.update(c["name"] for c, a in zip(calls, again, strict=True)
+                                     if a and c["name"] not in RERUN_AFTER_WORK)  # fmt: skip
                 for c in calls:  # at most MAX_SAME_FILE files of one kind per turn (live 29/11/2026: make_document x3)
                     if c["name"].startswith("make_") and c["name"] != "make_chart":
                         made = sum(s.tool == c["name"] and not s.error for s in run.steps) + sum(
                             x["name"] == c["name"] for x in calls)  # fmt: skip
                         if made >= MAX_SAME_FILE:
                             withdrawn.add(c["name"])
+                written = [*calls, *({"name": str(x.get("name") or ""), "arguments": x.get("arguments")
+                                      if isinstance(x.get("arguments"), dict) else {}} for x in over)]  # fmt: skip
                 messages.append(
                     {
                         "role": "assistant",
                         "content": parsed["content"],
                         "reasoning_content": parsed["reasoning"],
-                        "tool_calls": [{"type": "function", "function": dict(c)} for c in calls],
+                        "tool_calls": [{"type": "function", "function": dict(c)} for c in written],
                     }
                 )
-                queue, ok = [dict(c) for c in calls], 0
+                queue, ok = [dict(c, _again=True) if a else dict(c) for c, a in zip(calls, again, strict=True)], 0
+                queue += [dict(x, _over=True) for x in written[len(calls) :]]
                 gen += 1
             # ---- run the tool calls of generation gen-1
             paused = False
             while queue:
                 c = queue[0]
                 fixes = pre_notes.pop(0) if pre_notes else []
+                if c.get("_again") or c.get("_over"):
+                    # the repeated call of a generation that also made new ones, or a call past the per-step cap:
+                    # never run, never silent; its own short result, in the order the calls were written
+                    queue.pop(0)
+                    key = repair.canonical(c["name"], c["arguments"])
+                    recall = f" Its result: {memory[key]}." if key in memory else ""
+                    messages.append({"role": "tool", "content": SAME_CALL.format(name=c["name"], recall=recall)
+                                     if c.get("_again") else OVER_CAP["en" if run.lang == "en" else "fr"].format(
+                                         n=cfg.max_calls_per_step, name=c["name"])})  # fmt: skip
+                    continue
                 skip = "" if auto_calls else self._needless(c, ctx, run)
                 if skip:
                     # a web search the turn does not need, or read_file with nothing attached: a short result, no
                     # step and no error card (turnchecks.WEB_NOT_NEEDED / NO_FILE)
                     queue.pop(0)
                     ok += 1
+                    seen.add(repair.canonical(c["name"], c["arguments"]))  # the same short result every time
                     messages.append({"role": "tool", "content": skip})
                     ctx.skipped = [*getattr(ctx, "skipped", []), str(c["name"])]
                     continue
@@ -4014,7 +4098,9 @@ class Agent:
                 if hooks.on_step_end:
                     hooks.on_step_end(len(run.steps) - 1, step)
                 messages.append({"role": "tool", "content": str(result), **({"images": shots} if shots else {})})
-                self._remember(step, result, run, memory, repair.canonical(c["name"], c["arguments"]))
+                key = repair.canonical(c["name"], c["arguments"])
+                self._remember(step, result, run, memory, key)
+                self._mark(seen, key, step, step.tool in self.extras and not self.extras[step.tool].read_only)
                 if step.tool == "run_python" and step.decision != "rejected":
                     from birds.harness import pyfix
 
@@ -4058,7 +4144,6 @@ class Agent:
                     # the search runs in this same step, as a call of its own the UI shows tagged « auto »
                     messages.append({"role": "assistant", "content": "",
                                      "tool_calls": [{"type": "function", "function": dict(x)} for x in person_auto]})
-                    seen.add(person_key)
                     queue, person_auto = list(person_auto), []
                     auto_calls += len(queue)
                     withdrawn -= {"web_search", "read_page"}
