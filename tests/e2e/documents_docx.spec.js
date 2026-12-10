@@ -122,6 +122,12 @@ async function run(name, options, scheme) {
     const text = await page.locator("#canvas .cv-doc").innerText();
     check(/Former les agents/.test(text), "Bird's change is in the page");
     check(/260 élèves/.test(text), "the change made by hand is still there");
+    // continuity: the answer offers 2-3 concrete next steps (never a ghost row left behind)
+    await page.waitForSelector(".chips-row:not(.chips-ghost) .mchip", { timeout: 30000 }).catch(() => {});
+    const chips = await page.locator(".chips-row:not(.chips-ghost) .mchip-text").allInnerTexts();
+    check(chips.length >= 2 && chips.length <= 3 && (await page.locator(".chips-ghost").count()) === 0, `2-3 next steps under the answer: ${JSON.stringify(chips)}`);
+    const said = await page.locator(".turn-assistant, .turn-bird, [data-role=assistant]").last().innerText().catch(() => "");
+    console.log(`  ..  answer: ${said.split("\n").slice(0, 4).join(" / ").slice(0, 300)}`);
     await page.locator("#canvas .cv-doc li").filter({ hasText: "Former les agents" }).first().scrollIntoViewIfNeeded();
     await shot("docx-bird-edit");
   }

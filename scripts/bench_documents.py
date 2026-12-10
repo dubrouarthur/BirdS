@@ -256,7 +256,12 @@ def answer_ok(case) -> tuple[bool, str]:
         bad = untouched(old, new, {bid})
         b = cur.get(bid)
         o = next(x for x in old["blocks"] if x["id"] == bid)
-        prefix = b is not None and b["parts"][: len(o["parts"])] == o["parts"]
+        n = len(o["parts"])
+        prefix = b is not None and b["parts"][: n - 1] == o["parts"][: n - 1] and (
+            b["parts"][n - 1 : n] == o["parts"][n - 1 :]
+            # a bullet appended joins the section's last list: its items first, as they were
+            or (n and o["parts"][-1].get("t") == "list" and b["parts"][n - 1].get("t") == "list"
+                and b["parts"][n - 1]["items"][: len(o["parts"][-1]["items"])] == o["parts"][-1]["items"]))
         return not bad and prefix and arg in json.dumps(b, ensure_ascii=False), f"untouched broken {bad}"
     if check == "cell":
         rows = next(p["rows"] for p in cur[bid]["parts"] if p.get("t") == "table")

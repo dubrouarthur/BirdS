@@ -316,7 +316,7 @@ def test_the_harness_sentence_of_an_edit_is_not_checked_as_the_models_figures(mo
             "- Tenir le budget, qui évoluera de 100 000 à 120 000 euros en 2027\n")  # fmt: skip
     _, final, events = _turn(monkeypatch, Probe([good], edit=[OK]), words)
     answer = next(e for e in events if e["type"] == "answer")
-    assert final and "3 points" in answer["content"] and "figures" not in answer
+    assert final and "(2 → 3)" in answer["content"] and "figures" not in answer
 
 
 def test_a_direct_version_carries_the_servers_change_list(monkeypatch):

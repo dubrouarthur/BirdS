@@ -1804,6 +1804,11 @@ def edit_issues(agent, p: turn.Plan, doc: dict, words: str, lang: str, ctx, fail
         if (p.base or {}).get("kind") == "doc":
             from birds.canvas import docops
 
+            if not failed and docops.dictated_append(p.base, doc, words):
+                # « ajoute un point : … »: the user's words added to one section, nothing lost (checked word for word
+                # by the harness): one generation less on the turn
+                repairs.append("edit checked by the harness: the words asked, appended")
+                return []
             # verify: the harness's diff (which sections changed, words added / removed) for the model to check
             # against the request
             change = (change + " " + docops.summary(docops.diff(p.base, doc))).strip()
