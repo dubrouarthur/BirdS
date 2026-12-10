@@ -75,8 +75,13 @@ class Live:
         return self.c.post(self.url + path, headers=self.head, json=json)
 
 
+REFLEXION = ""  # --reflexion: what the app sends (static/app.js: « auto » by default); empty: the field is omitted
+
+
 def chat(client, ask: str, canvas: dict | None = None) -> dict:
     body = {"messages": [{"role": "user", "content": ask}], "lang": "fr"}
+    if REFLEXION:
+        body["reflexion"] = REFLEXION
     if canvas:
         body["canvas"] = canvas
     t0 = time.monotonic()
@@ -142,7 +147,10 @@ def main() -> int:
     ap.add_argument("--shots", default="", help="a folder for the screenshots (360 / 1280 px, light / dark)")
     ap.add_argument("--live", default="", help="a deployed Bird (https://…): its /api/chat instead of a local app")
     ap.add_argument("--access", default=os.environ.get("BIRD_ACCESS", ""), help="access code of that server, if any")
+    ap.add_argument("--reflexion", default="", help="Mode Réflexion sent with each turn (the app sends « auto »)")
     a = ap.parse_args()
+    global REFLEXION
+    REFLEXION = a.reflexion
     if not a.live and not os.environ.get("BIRD_BASE_URL"):
         print("set BIRD_BASE_URL (and BIRD_MODEL, BIRD_API_KEY), or --live https://…: this script calls the real model")
         return 2
