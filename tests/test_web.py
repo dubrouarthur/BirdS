@@ -999,7 +999,9 @@ def test_static_payload_budget():
     # the message queue while Bird answers (10/12/2026, docs/measures/chat-ux-2026-12-10.md: chatux.js, chatux-i18n.js,
     # chatux.css and queue-data.js, loaded after the first screen; the wiring in app.js; +12.2 kB): measured 4571484,
     # ceiling 4572000
-    assert total < 4572000, f"static payload is {total} bytes"
+    # editing a sent question keeps every answer (10/12/2026, conversation-data.js holdsAnswer, +0.7 kB): measured
+    # 4572188, ceiling 4573000
+    assert total < 4573000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

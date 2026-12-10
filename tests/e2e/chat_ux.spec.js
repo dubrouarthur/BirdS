@@ -112,6 +112,56 @@ part("queue", async (page, name, fail, shot) => {
   if ((await page.locator(".turn-user").count()) !== 4) fail("queue: a removed message was sent");
 });
 
+// ---------------------------------------------------------------- 2. editing a sent question makes a branch
+/** Edit the question at `i` in place and send the new words (a phone taps the bubble first to show its actions). */
+async function editQuestion(page, i, text) {
+  const q = page.locator("#conversation > .turn-user").nth(i);
+  if (await page.evaluate(() => matchMedia("(hover: none)").matches)) await q.locator(".bubble").click();
+  await q.locator('[data-act="edit"]').click();
+  await page.fill(".cx-edit-input", text);
+  await page.locator('[data-act="edit-send"]').click();
+  await page.waitForTimeout(500);
+  await idle(page);
+}
+
+const pagerOf = (page, i) => page.locator("#conversation > .turn-user").nth(i).locator(".cx-pager");
+const asked = (page) => page.locator("#conversation > .turn-user .bubble-text").allInnerTexts();
+
+part("branch", async (page, name, fail, shot) => {
+  await newChat(page);
+  await send(page, "Quelle est la capitale de l'Australie ?");
+  await send(page, "Et celle du Canada ?");
+  await editQuestion(page, 0, "Quelle est la capitale de la Nouvelle-Zélande ?");
+  if ((await pagerOf(page, 0).getAttribute("data-versions")) !== "2/2") fail("branch: no « 2/2 » on the edited question");
+  if ((await page.locator("#conversation > .turn-user").count()) !== 1) fail("branch: the new branch kept the old tail");
+  await editQuestion(page, 0, "Quelle est la capitale du Japon ?");
+  const v = await pagerOf(page, 0).getAttribute("data-versions");
+  if (v !== "3/3") fail(`branch: « ${v} » after a second edit, expected 3/3`);
+  await shot("2-branch-3of3");
+  // back to the first branch: the question, its answer and the next question, as they were
+  await pagerOf(page, 0).locator('[data-act="ver-prev"]').click();
+  await pagerOf(page, 0).locator('[data-act="ver-prev"]').click();
+  await page.waitForTimeout(300);
+  const first = await asked(page);
+  if (first.length !== 2 || !/Australie/.test(first[0]) || !/Canada/.test(first[1])) fail(`branch: the first branch reads ${JSON.stringify(first)}`);
+  const answers = await page.locator("#conversation > .turn-bird").allInnerTexts();
+  if (answers.length !== 2 || answers.some((a) => a.trim().length < 40)) fail("branch: an answer of the first branch is missing");
+  if ((await pagerOf(page, 0).getAttribute("data-versions")) !== "1/3") fail("branch: the pager does not say 1/3");
+  await shot("2-branch-1of3");
+  // kept in this browser: a reload shows the same branch and its pager
+  await page.reload({ waitUntil: "networkidle" });
+  await page.waitForTimeout(800);
+  await page.evaluate(() => document.querySelector("dialog[open]")?.close());
+  await page.waitForSelector("#conversation > .turn-user .cx-pager", { timeout: 10000 }).catch(() => fail("branch: no pager after a reload"));
+  if ((await pagerOf(page, 0).getAttribute("data-versions")) !== "1/3") fail("branch: the shown branch changed after a reload");
+  await pagerOf(page, 0).locator('[data-act="ver-next"]').click();
+  await page.waitForTimeout(300);
+  if (!/Nouvelle-Zélande/.test((await asked(page))[0] || "")) fail("branch: the second branch is lost after a reload");
+  // the keyboard reaches the arrows, and they are named
+  const lbl = await pagerOf(page, 0).locator('[data-act="ver-next"]').getAttribute("aria-label");
+  if (!lbl) fail("branch: the next-version arrow has no name");
+});
+
 (async () => {
   const browser = await chromium.launch();
   const problems = [];
