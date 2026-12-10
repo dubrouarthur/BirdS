@@ -686,7 +686,7 @@ def draw(n: int, seed: int, questions: dict, held: bool = False, fr_share: float
     return out
 
 
-def answer(TP, sc: dict, model: str, seed: int, usage: dict) -> tuple[list[str] | None, str]:
+def answer(TP, sc: dict, model: str, seed: int, usage: dict, bad: list | None = None) -> tuple[list[str] | None, str]:
     """The scenario's answers, turn by turn (the teacher sees the turns before); (None, reason) when one is refused."""
     answers: list[str] = []
     for t in sc["turns"]:
@@ -703,6 +703,8 @@ def answer(TP, sc: dict, model: str, seed: int, usage: dict) -> tuple[list[str] 
             return None, "no answer"
         why = check(text, t["expect"], sc["lang"], t["user"])
         if why:
+            if bad is not None:
+                bad.append(text)
             return None, why
         answers.append(text)
     return answers, ""
@@ -724,12 +726,23 @@ def cmd_answers(a) -> int:
         i, sc = job
         if TP.euros(usage) >= limit:
             return sc, None, "budget"
-        got, why = answer(TP, sc, list(TP.PRICES)[i % 2 if a.models == "both" else 1], a.seed * 1000003 + i, usage)
-        return sc, got, why
+        models = list(TP.PRICES)
+        first = models[i % 2 if a.models == "both" else 1]
+        got, why = answer(TP, sc, first, a.seed * 1000003 + i, usage, bad := [])
+        if got is None and bad and len(sc["turns"]) == 1 and a.models == "both":
+            # a refused answer is a real mistake on this very prompt: the other teacher tries once, and when it passes
+            # the two answers make a preference pair (chosen: follows the scenario; rejected: the refused answer)
+            other = models[1 - models.index(first)]
+            got2, _why2 = answer(TP, sc, other, a.seed * 1000003 + i + 1, usage, [])
+            if got2 is not None:
+                return sc, got2, "", {"text": bad[0], "why": why, "chosen_by": other, "rejected_by": first}
+        return sc, got, why, None
 
     rng = random.Random(a.seed + 1)
-    with ThreadPoolExecutor(a.workers) as pool, dest.open("a", encoding="utf-8") as f:
-        for sc, got, why in pool.map(work, list(enumerate(scs))):
+    pairs_path = Path(a.out) / "personal_pairs.jsonl"
+    with ThreadPoolExecutor(a.workers) as pool, dest.open("a", encoding="utf-8") as f, pairs_path.open(
+            "a", encoding="utf-8") as fp:  # fmt: skip
+        for sc, got, why, lost in pool.map(work, list(enumerate(scs))):
             k = stats["by_kind"].setdefault(sc["kind"], {"asked": 0, "kept": 0})
             k["asked"] += 1
             if got is None:
@@ -741,6 +754,18 @@ def cmd_answers(a) -> int:
                 continue
             have.add(rec["id"])
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+            f.flush()
+            if lost:
+                fp.write(json.dumps({
+                    "id": "pair-" + rec["id"], "source": "bird_pref_v3", "license": LICENSE, "lang": rec["lang"],
+                    "task": "preference", "failure": "personal_" + lost["why"].split(" (")[0].replace(" ", "_"),
+                    "family": "personal-" + sc["kind"], "thinking": False, "tools": rec["tools"],
+                    "prompt": rec["messages"][:-1], "chosen": [rec["messages"][-1]],
+                    "rejected": [{"role": "assistant", "content": lost["text"]}],
+                    "meta": {"teacher_chosen": lost["chosen_by"], "teacher_rejected": lost["rejected_by"],
+                             "check": lost["why"], "licenses": [LICENSE]}}, ensure_ascii=False) + "\n")  # fmt: skip
+                fp.flush()
+                stats["pairs"] = stats.get("pairs", 0) + 1
             stats["kept"] += 1
             stats["fixed"] += all(t.get("fixed") for t in sc["turns"])
             k["kept"] += 1

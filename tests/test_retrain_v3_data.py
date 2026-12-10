@@ -176,3 +176,52 @@ def test_personal_scenarios_use_the_production_block_and_checks():
     # the eval set shares no question and no persona with what the training scenarios draw from
     assert not {p["fr"] for p in P.EVAL_PERSONAS} & {p["fr"] for p in P.PERSONAS}
     assert not set(P.EVAL_TOPICS) & set(P.TOPICS)
+
+
+def test_identity_35b_rewrites_drops_and_new_set():
+    import identity_35b as I
+
+    def rec(answer, source="bird_pref_gen5", task="pref_chosen"):
+        return {"id": "x", "source": source, "task": task, "messages": [{"role": "user", "content": "Qui es-tu ?"},
+                                                                         {"role": "assistant", "content": answer}]}  # fmt: skip
+
+    rep = {}
+    out = I.apply(rec("Je suis Bird S 4B, conçu en France : 4 milliards de paramètres."), rep)
+    assert out["messages"][-1]["content"] == "Je suis Bird 35B, conçu en France : 35 milliards de paramètres."
+    out = I.apply(rec("I am Bird\u202fS\u202f4B, a 4‑billion‑parameter model designed in France."), rep)
+    assert "Bird 35B, a 35‑billion‑parameter" in out["messages"][-1]["content"]
+    # a smallness or local claim is dropped, not rewritten into something false
+    assert I.apply(rec("Je suis Bird S 4B, un petit modèle léger."), rep) is None
+    assert I.apply(rec("Je suis Bird, je tourne sur votre PC avec Bird local.", "bird_identity", "identity"), rep) is None
+    # what does not speak of Bird's identity is left alone: a model id in a path, another 4 billion
+    same = rec("Le fichier est dans models/bird-s-4b ; la Terre a 4 milliards d'années, dit Bird.", "fineweb", "qa")
+    assert I.apply(same, rep) is same
+    plain = rec("Voici un e-mail léger et direct pour votre client.", "teacher_corp", "mail")
+    assert I.apply(plain, rep) is plain
+    s = I.summary(rep)
+    assert s["records_rewritten"] == 2 and s["dropped_total"] == 2 and s["rewrites"]["name: Bird S 4B / Bird-S-4B"] == 2
+
+    recs = I.generate(1200, 800, 0)
+    assert len(recs) > 800 and len({(r["messages"][-2]["content"], r["messages"][-1]["content"]) for r in recs}) == len(recs)
+    held = {p["user"] for p in I.probes()}
+    assert len(held) >= 28 and not held & {r["messages"][-2]["content"] for r in recs}
+    for r in recs:
+        answer = r["messages"][-1]["content"]
+        assert not I.STILL_4.search(answer) and "Bird S" not in answer and "{" not in answer
+        if "_params_" in r["template"] or "_small_" in r["template"]:
+            assert "35" in answer
+        if "_local_" in r["template"]:
+            assert "Bird local" in answer or "mode sécurisé" in answer or "secure mode" in answer
+    assert I.EVAL_SET.is_file() and len(I.EVAL_SET.read_text("utf-8").splitlines()) == len(I.probes())
+
+
+def test_corporate_check_refuses_invented_figures():
+    import corporate_v3 as C
+
+    ask = "Rédige une relance pour le devis de 12 500 € envoyé le 14 mars à la société Vernet, sans réponse depuis."
+    good = ("Bonjour, je me permets de revenir vers vous au sujet du devis de 12 500 € que nous vous avons adressé le 14 mars. "
+            "Avez-vous pu en prendre connaissance ? Je reste disponible pour en parler et ajuster la proposition si besoin. "
+            "Bien cordialement, [signature]")  # fmt: skip
+    assert C.check(ask, good, "fr", "mail_relance") == ""
+    assert C.check(ask, good.replace("14 mars", "14 mars 2025"), "fr", "mail_relance") == "figure not in the request"
+    assert C.check(ask, "# Relance\n" + good, "fr", "mail_relance") == "markdown title"

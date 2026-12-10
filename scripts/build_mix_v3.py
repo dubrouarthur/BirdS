@@ -38,7 +38,15 @@ BASE_TOKENS = 187_340_955  # plan.json of the run that trained the production mo
 BASE_EXAMPLES = 124_810
 STALE = {("bird_tools", None), ("bird_work_v2", "router")}  # (source, task or any): rebuilt by today's generators
 KEEP = ("id", "source", "license", "lang", "task", "thinking", "tools", "messages", "template")
+_PLACEHOLDER = re.compile(r"\[(?:Pr[ée]nom|Nom|Votre|Your|Name|First|Date|Signature|Ville|City)[^\]]{0,40}\]", re.I)
 _MSG = re.compile(r"(?:^|\n)Message ?: (?P<m>[^\n]*)")
+
+
+# the official-facts tool names the model in its description: made model-neutral (the product's text follows)
+TOOL_TEXT = (("the model (Bird S 4B)", "the model"), ("le modèle (Bird S 4B)", "le modèle"))
+# sources of the production mix whose dataset card does not name the model that wrote the answers: left out of this
+# build (nothing can be checked about that model's terms); to restore once the generator is verified
+UNVERIFIED = "nemotron_safety,grounded_qa,structured_extraction,s1_deepresearch,multilingual_thinking,when2call"
 
 
 def stale(rec: dict) -> bool:
@@ -100,17 +108,17 @@ def alignment_positives(pairs: str, dev: str, base: str, hashes: set[str], folds
     prompt the base mix already answers (its ``pref_chosen`` records), a prompt of the held-out pairs, a second pair
     on the same prompt, a bench prompt. The rejected sides stay in the pairs file for a later preference stage."""
     held = set()
-    if dev:
-        with open(dev, encoding="utf-8") as f:
-            held = {users_key(json.loads(x)["prompt"]) for x in f if x.strip()}
+    for d in filter(None, dev.split(",")):
+        with open(d, encoding="utf-8") as f:
+            held |= {users_key(json.loads(x)["prompt"]) for x in f if x.strip()}
     known = set()
     with open(base, encoding="utf-8") as f:
         for line in f:
             if line.strip():
                 known.add(users_key(json.loads(line)["messages"]))
     out, st, seen = [], collections.Counter(), set()
-    with open(pairs, encoding="utf-8") as f:
-        for line in f:
+    for one in filter(None, pairs.split(",")):
+        for line in open(one, encoding="utf-8"):
             if not line.strip():
                 continue
             x = json.loads(line)
@@ -127,7 +135,8 @@ def alignment_positives(pairs: str, dev: str, base: str, hashes: set[str], folds
                 continue
             seen.add(key)
             st["kept"] += 1
-            st["family_" + str(x.get("family")).split("-", 1)[-1]] += 1
+            fam = str(x.get("family"))
+            st["family_" + ("injection" if fam.startswith("inject-") else fam.split("-", 1)[-1])] += 1
             st["failure_" + str(x.get("failure"))] += 1
             out.append(rec)
     return out, dict(st)
@@ -230,6 +239,35 @@ def build(a) -> dict:
     align, align_stats = alignment_positives(a.pairs, a.pairs_dev, a.base, hashes, folds) if a.pairs else ([], {})
     added += align
 
+    # the corporate family (scripts/corporate_v3.py): teacher requests and answers, one record per request
+    corporate, seen_ask = [], set()
+    for one in filter(None, a.corporate.split(",")):
+        for line in open(one, encoding="utf-8"):
+            if line.strip():
+                r = json.loads(line)
+                key = users_key(r["messages"])
+                if _PLACEHOLDER.search(next(m["content"] for m in r["messages"] if m["role"] == "user")):
+                    continue  # a request with a blank left by the teacher (« [Prénom] »): not what a person sends
+                if key not in seen_ask:
+                    seen_ask.add(key)
+                    corporate.append(r)
+    corporate, cleaned_corporate = clean(corporate, hashes, folds)
+    added += corporate
+    # this build's identity (scripts/identity_35b.py): rewrite or drop what speaks of the 4-billion model, then the
+    # identity set of this model; the same pass runs on the base records and on eval.jsonl below
+    ident, ident_new, ident_dropped = {}, [], []
+    if a.identity == "35b":
+        import identity_35b as I
+
+        kept = []
+        for r in added:
+            x = I.apply(r, ident)
+            if x is not None:
+                kept.append(x)
+        added = kept
+        ident_new = I.generate(a.identity_fr, a.identity_en, a.seed)
+        added += ident_new
+
     leak = audit(added, hashes, folds)
     leak["cleaned_before"] = {"train": cleaned, "eval": cleaned_eval}
     leak["eval"] = audit(tools["eval"], hashes, folds)
@@ -240,6 +278,19 @@ def build(a) -> dict:
     by_source: collections.Counter = collections.Counter()
     dropped: list[dict] = []
     n_base = base_bytes = kept_bytes = base_leaks = 0
+    neutral_hits = collections.Counter()
+    drop_src = set(filter(None, a.drop_sources.split(",")))
+    unverified: list[dict] = []
+
+    def neutral(line: str, where: str) -> str:
+        if a.identity == "35b" and "(Bird S 4B)" in line:
+            for old, new in TOOL_TEXT:
+                neutral_hits[where] += line.count(old)
+                line = line.replace(old, new)
+        return line
+
+    ident_base: collections.Counter = collections.Counter()
+    ident_eval: dict = {}
     with (out / "train.jsonl").open("w", encoding="utf-8") as fo:
 
         def write(line: str):
@@ -251,7 +302,7 @@ def build(a) -> dict:
         rng.shuffle(added)
         for r in added:
             by_source[r["source"] + " (v3)"] += 1
-            write(json.dumps({k: r[k] for k in KEEP if k in r}, ensure_ascii=False) + "\n")
+            write(neutral(json.dumps({k: r[k] for k in KEEP if k in r}, ensure_ascii=False) + "\n", "train"))
         base_lines = []
         with open(a.base, encoding="utf-8") as fi:
             for line in fi:
@@ -262,15 +313,28 @@ def build(a) -> dict:
                 if stale(r):
                     dropped.append(r)
                     continue
+                if r.get("source") in drop_src:
+                    unverified.append(r)
+                    continue
                 if a.base_share < 1 and rng.random() >= a.base_share:
                     continue
                 if hashes and prompt_hash(r) in hashes:
                     base_leaks += 1
                     continue
+                if a.identity == "35b" and ("Bird" in line or r.get("source") in I.IDENTITY_SOURCES
+                                            or r.get("task") in I.IDENTITY_TASKS):
+                    x = I.apply(r, ident)
+                    if x is None:
+                        ident_dropped.append(r)
+                        continue
+                    if x is not r:
+                        r, line = x, json.dumps(x, ensure_ascii=False) + "\n"
+                if r.get("source") == "bird_identity":
+                    ident_base[r["lang"]] += 1
                 n_base += 1
                 kept_bytes += len(line)
                 by_source[r["source"]] += 1
-                base_lines.append(line if line.endswith("\n") else line + "\n")
+                base_lines.append(neutral(line if line.endswith("\n") else line + "\n", "train"))
                 if a.tokenizer and sample_rng.random() < a.length_sample:
                     sampled.append(r)
         rng.shuffle(base_lines)
@@ -280,18 +344,29 @@ def build(a) -> dict:
     held = [{k: r[k] for k in KEEP if k in r} for r in tools["eval"]]
     with (out / "eval_templates.jsonl").open("w", encoding="utf-8") as fo:
         for r in held:
-            fo.write(json.dumps(r, ensure_ascii=False) + "\n")
+            fo.write(neutral(json.dumps(r, ensure_ascii=False) + "\n", "eval_templates"))
     with (out / "eval.jsonl").open("w", encoding="utf-8") as fo:
         if a.base_eval:
             for line in open(a.base_eval, encoding="utf-8"):
-                if line.strip() and not stale(json.loads(line)):
-                    fo.write(line if line.endswith("\n") else line + "\n")
+                if not line.strip() or stale(json.loads(line)) or json.loads(line).get("source") in drop_src:
+                    continue
+                if a.identity == "35b":
+                    x = I.apply(json.loads(line), ident_eval)
+                    if x is None:
+                        continue
+                    line = json.dumps(x, ensure_ascii=False) + "\n"
+                fo.write(neutral(line if line.endswith("\n") else line + "\n", "eval"))
+        if a.identity == "35b":
+            for r in I.eval_records():
+                fo.write(json.dumps(r, ensure_ascii=False) + "\n")
         for r in rng.sample(held, min(a.eval_templates, len(held))):
-            fo.write(json.dumps(r, ensure_ascii=False) + "\n")
+            fo.write(neutral(json.dumps(r, ensure_ascii=False) + "\n", "eval"))
 
     if a.tokenizer:
         new = count_tokens(added, a.tokenizer, a.max_len)
-        old = count_tokens(dropped, a.tokenizer, a.max_len)
+        old = count_tokens(dropped + ident_dropped + unverified, a.tokenizer, a.max_len)
+        unverified_tokens = {src: count_tokens([r for r in unverified if r["source"] == src], a.tokenizer, a.max_len)["tokens"]
+                             for src in sorted(drop_src)}  # fmt: skip
         old.pop("lengths")
         lengths = {"added": length_shares(new.pop("lengths")),
                    "base_sample": length_shares(count_tokens(sampled, a.tokenizer, a.max_len)["lengths"]),
@@ -302,7 +377,9 @@ def build(a) -> dict:
         ratio = BASE_TOKENS / max(base_bytes, 1)
         size = lambda rs: sum(len(json.dumps(r, ensure_ascii=False)) for r in rs)  # noqa: E731
         new = {"records": len(added), "tokens": round(size(added) * ratio), "examples": len(added)}
-        old = {"records": len(dropped), "tokens": round(size(dropped) * ratio), "examples": len(dropped)}
+        old = {"records": len(dropped), "tokens": round(size(dropped + ident_dropped + unverified) * ratio),
+               "examples": len(dropped + ident_dropped + unverified)}
+        unverified_tokens = {}
         method = "estimate: bytes × the base's tokens per byte (no tokenizer given)"
         lengths = None
     base_tokens = BASE_TOKENS - old["tokens"]
@@ -322,10 +399,16 @@ def build(a) -> dict:
         "order": "added records first, then the base shuffled: a prefix of the file is a valid smaller mix",
         "base": {"file": Path(a.base).name, "records_kept": n_base, "tokens": base_tokens,
                  "dropped_stale": dict(collections.Counter(f"{r['source']}/{r['task']}" for r in dropped)),
-                 "dropped_stale_tokens": old["tokens"], "dropped_bench_hash": base_leaks},  # fmt: skip
+                 "dropped_tokens": old["tokens"], "dropped_bench_hash": base_leaks,
+                 "dropped_unverified_generator": {
+                     "reason": "the dataset card does not name the model that wrote the answers (docs/data/final_v2/README.md, "
+                               "« à vérifier »): left out until the generator and its terms are verified; restore with --drop-sources ''",
+                     "records": dict(collections.Counter(r["source"] for r in unverified)), "tokens": unverified_tokens},
+                 "tool_text_made_neutral": {"patterns": [list(x) for x in TOOL_TEXT], "hits": dict(neutral_hits)}},  # fmt: skip
         "added": {"records": len(added), "tokens": new["tokens"], "examples": new["examples"],
                   "dropped_too_long": new.get("dropped", 0), "longest_tokens": new.get("longest"),
                   "by_task": dict(collections.Counter(r["task"] for r in added)),
+                  "by_source": dict(collections.Counter(r["source"] for r in added)),
                   "section9_once": dict(fam), "section9_copies": a.copies,
                   "alignment": {**align_stats, "tokens": count_tokens(align, a.tokenizer, a.max_len)["tokens"]
                                 if a.tokenizer and align else None},  # fmt: skip
@@ -333,6 +416,17 @@ def build(a) -> dict:
                                "by_lang": dict(collections.Counter(r["lang"] for r in personal)),
                                "tokens": count_tokens(personal, a.tokenizer, a.max_len)["tokens"] if a.tokenizer and personal else None,
                                "cleaned": cleaned_personal},  # fmt: skip
+                  "corporate": {"records": len(corporate), "by_task": dict(collections.Counter(r["task"] for r in corporate)),
+                                "by_lang": dict(collections.Counter(r["lang"] for r in corporate)),
+                                "tokens": count_tokens(corporate, a.tokenizer, a.max_len)["tokens"] if a.tokenizer and corporate else None,
+                                "cleaned": cleaned_corporate},  # fmt: skip
+                  "identity": None if a.identity != "35b" else {
+                      "name": I.NAME, **I.summary(ident), "eval": I.summary(ident_eval),
+                      "new_records": len(ident_new), "new_by_lang": dict(collections.Counter(r["lang"] for r in ident_new)),
+                      "new_by_template": dict(collections.Counter(r["template"] for r in ident_new)),
+                      "new_tokens": count_tokens(ident_new, a.tokenizer, a.max_len)["tokens"] if a.tokenizer else None,
+                      "bird_identity_kept_in_base": dict(ident_base), "base_records_dropped": len(ident_dropped),
+                      "held_out_probes": len(I.probes())},  # fmt: skip
                   "retrain_v3": tools["stats"].get("retrain_v3"),
                   "tools_mix": {k: tools["stats"]["train"][k] for k in tools["stats"]["train"]}},  # fmt: skip
         "teacher": json.loads(teacher.read_text("utf-8")) if teacher.is_file() else None,
@@ -368,6 +462,12 @@ def main(argv=None) -> int:
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--pairs", default="", help="preference pairs (pairs_train.jsonl): chosen sides become SFT records")
     ap.add_argument("--pairs-dev", default="", help="held-out pairs: never in train")
+    ap.add_argument("--drop-sources", default="", help=f"sources of the base left out (for this run: {UNVERIFIED})")
+    ap.add_argument("--corporate", default="", help="corporate.jsonl files (scripts/corporate_v3.py), comma-separated")
+    ap.add_argument("--identity", default="", choices=["", "35b"], help="35b: the identity of the 35-billion build "
+                    "(scripts/identity_35b.py): rewrite, drop, new set")  # fmt: skip
+    ap.add_argument("--identity-fr", type=int, default=1200)
+    ap.add_argument("--identity-en", type=int, default=800)
     ap.add_argument("--personal", default="", help="personal.jsonl elsewhere than docs/data/retrain_v3/")
     ap.add_argument("--no-personal", action="store_true", help="without docs/data/retrain_v3/personal.jsonl")
     a = ap.parse_args(argv)

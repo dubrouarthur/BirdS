@@ -384,6 +384,7 @@ def main():
     ap.add_argument("--gen-batch-tokens", type=int, default=48000)
     ap.add_argument("--seed", type=int, default=0)
     a = ap.parse_args()
+    BJ.set_load(a)
     import torch
 
     random.seed(a.seed)
