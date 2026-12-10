@@ -1,0 +1,3170 @@
+[
+ {
+  "id": "pib_table",
+  "seconds": 109.5,
+  "error": "",
+  "tools": [
+   "get_statistics",
+   "web_search",
+   "read_page",
+   "web_search"
+  ],
+  "failed": [
+   "get_statistics",
+   "read_page",
+   "web_search"
+  ],
+  "calls": 4,
+  "canvas": [],
+  "charts": 0,
+  "widgets": [
+   "unavailable"
+  ],
+  "files": [],
+  "draft": false,
+  "answer": "Je n'ai pas pu obtenir les chiffres du PIB de la France et du Japon sur les 10 dernières années : les sources officielles et les pages consultées n'étaient pas accessibles.",
+  "stop": "answer",
+  "data_ok": true,
+  "steps_raw": [
+   {
+    "tool": "get_statistics",
+    "status": "error",
+    "summary": "La statistique officielle ne répond pas pour le moment : réessayez dans un instant.",
+    "code": "tool_unreachable",
+    "info": {
+     "code": "tool_unreachable",
+     "summary": "La statistique officielle ne répond pas pour le moment : réessayez dans un instant.",
+     "retry": true
+    },
+    "arguments": {
+     "indicator": "gdp",
+     "places": "France, Japon",
+     "since": "10 ans"
+    }
+   },
+   {
+    "tool": "web_search",
+    "status": "done",
+    "summary": "2065 caractères rendus au modèle",
+    "info": {
+     "backend": "wikipedia",
+     "label": "Wikipédia",
+     "results": [
+      {
+       "title": "Liste des pays par PIB nominal",
+       "url": "https://fr.wikipedia.org/wiki/Liste_des_pays_par_PIB_nominal",
+       "snippet": "La liste des pays du monde par PIB nominal est le classement non exhaustif du produit intérieur brut nominal, c'est-à-dire à prix courant des pays et de…",
+       "date": ""
+      },
+      {
+       "title": "Produit intérieur brut",
+       "url": "https://fr.wikipedia.org/wiki/Produit_int%C3%A9rieur_brut",
+       "snippet": "Le produit intérieur brut (couramment désigné par l'acronyme PIB prononcé [pe.i.be] ou [pib]), créé en 1934 par Simon Kuznets, et le PIB par habitant sont des…",
+       "date": ""
+      },
+      {
+       "title": "Croissance économique",
+       "url": "https://fr.wikipedia.org/wiki/Croissance_%C3%A9conomique",
+       "snippet": "La croissance économique est la variation positive de la production de biens et de services dans une économie sur une période donnée, généralement une longue…",
+       "date": ""
+      },
+      {
+       "title": "Dette publique de la France",
+       "url": "https://fr.wikipedia.org/wiki/Dette_publique_de_la_France",
+       "snippet": "La dette publique de la France est la dette émise par l'ensemble des administrations publiques françaises, regroupant ainsi la totalité des engagements…",
+       "date": ""
+      },
+      {
+       "title": "Économie du Japon",
+       "url": "https://fr.wikipedia.org/wiki/%C3%89conomie_du_Japon",
+       "snippet": "L’économie du Japon traite de la situation économique conjoncturelle et structurelle du Japon. En 2023, le Japon est la 4e puissance économique mondiale, avec…",
+       "date": ""
+      }
+     ],
+     "seen": [
+      {
+       "title": "Liste des pays par PIB nominal",
+       "url": "https://fr.wikipedia.org/wiki/Liste_des_pays_par_PIB_nominal",
+       "snippet": "La liste des pays du monde par PIB nominal est le classement non exhaustif du produit intérieur brut nominal, c'est-à-dire à prix courant des pays et de certains territoires autonomes, et des entités supranationales (comme l'Union européenne) ou d'ensemble continentaux. Sauf mention contraire, les c",
+       "date": ""
+      },
+      {
+       "title": "Produit intérieur brut",
+       "url": "https://fr.wikipedia.org/wiki/Produit_int%C3%A9rieur_brut",
+       "snippet": "Le produit intérieur brut (couramment désigné par l'acronyme PIB prononcé [pe.i.be] ou [pib]), créé en 1934 par Simon Kuznets, et le PIB par habitant sont des indicateurs économiques utilisés pour évaluer quantitativement l'activité économique durant une certaine période (généralement de 1 an) dans ",
+       "date": ""
+      },
+      {
+       "title": "Croissance économique",
+       "url": "https://fr.wikipedia.org/wiki/Croissance_%C3%A9conomique",
+       "snippet": "La croissance économique est la variation positive de la production de biens et de services dans une économie sur une période donnée, généralement une longue période. En pratique, l'indicateur le plus utilisé pour la mesurer est le produit intérieur brut (PIB). Il est mesuré « en volume » ou « à pri",
+       "date": ""
+      },
+      {
+       "title": "Dette publique de la France",
+       "url": "https://fr.wikipedia.org/wiki/Dette_publique_de_la_France",
+       "snippet": "La dette publique de la France est la dette émise par l'ensemble des administrations publiques françaises, regroupant ainsi la totalité des engagements financiers, sous forme d'emprunts, pris par l'État (y compris les organismes divers d'administration centrale), par les collectivités territoriales ",
+       "date": ""
+      },
+      {
+       "title": "Économie du Japon",
+       "url": "https://fr.wikipedia.org/wiki/%C3%89conomie_du_Japon",
+       "snippet": "L’économie du Japon traite de la situation économique conjoncturelle et structurelle du Japon. En 2023, le Japon est la 4e puissance économique mondiale, avec un produit intérieur brut (PIB) de 4 230 milliards, derrière les États-Unis, la Chine et l'Allemagne. En 2017, la valeur de son PIB est de 5 ",
+       "date": ""
+      }
+     ]
+    },
+    "arguments": {
+     "query": "PIB France Japon 10 dernières années"
+    }
+   },
+   {
+    "tool": "read_page",
+    "status": "error",
+    "summary": "La page demandée ne répond pas pour le moment : réessayez dans un instant.",
+    "code": "tool_unreachable",
+    "info": {
+     "code": "tool_unreachable",
+     "summary": "La page demandée ne répond pas pour le moment : réessayez dans un instant.",
+     "retry": true
+    },
+    "arguments": {
+     "url": "https://fr.wikipedia.org/wiki/Liste_des_pays_par_PIB_nominal"
+    }
+   },
+   {
+    "tool": "web_search",
+    "status": "error",
+    "summary": "Recherche web indisponible : je réponds sans source vérifiée · Wikipédia (limite de débit)",
+    "code": "search_unavailable",
+    "info": {
+     "backend": "wikipedia",
+     "label": "Wikipédia",
+     "code": "search_unavailable",
+     "trail": "Wikipédia (limite de débit)"
+    },
+    "arguments": {
+     "query": "PIB France Japon 2015 2024"
+    }
+   }
+  ],
+  "chart_specs": [],
+  "widget_raw": [
+   {
+    "type": "unavailable",
+    "version": null,
+    "kind": null,
+    "title": null
+   }
+  ],
+  "gave_up": false,
+  "plan_events": 0,
+  "todo": false,
+  "tokens_out": 306,
+  "tokens_in": 36362,
+  "statuses": [
+   "done",
+   "error"
+  ],
+  "right_tool": true,
+  "done": false,
+  "from_memory": false,
+  "unsourced_figures": false,
+  "arm": "after"
+ },
+ {
+  "id": "current_fact",
+  "seconds": 2.8,
+  "error": "",
+  "tools": [
+   "web_search"
+  ],
+  "failed": [
+   "web_search"
+  ],
+  "calls": 1,
+  "canvas": [],
+  "charts": 0,
+  "widgets": [
+   "unavailable"
+  ],
+  "files": [],
+  "draft": false,
+  "answer": "Je ne peux pas répondre précisément : la recherche en ligne n'a pas abouti.",
+  "stop": "answer",
+  "data_ok": false,
+  "steps_raw": [
+   {
+    "tool": "web_search",
+    "status": "error",
+    "summary": "Recherche web indisponible : je réponds sans source vérifiée · Wikipédia (limite de débit)",
+    "code": "search_unavailable",
+    "info": {
+     "backend": "wikipedia",
+     "label": "Wikipédia",
+     "code": "search_unavailable",
+     "retry_in": 120,
+     "trail": "Wikipédia (limite de débit)"
+    },
+    "arguments": {
+     "query": "secrétaire général de l'ONU",
+     "recency": "month",
+     "alt_query": "United Nations secretary-general"
+    }
+   }
+  ],
+  "chart_specs": [],
+  "widget_raw": [
+   {
+    "type": "unavailable",
+    "version": null,
+    "kind": null,
+    "title": null
+   }
+  ],
+  "gave_up": false,
+  "plan_events": 0,
+  "todo": false,
+  "tokens_out": 239,
+  "tokens_in": 18407,
+  "statuses": [
+   "error"
+  ],
+  "right_tool": true,
+  "done": false,
+  "from_memory": false,
+  "unsourced_figures": false,
+  "arm": "after"
+ },
+ {
+  "id": "calc",
+  "seconds": 4.0,
+  "error": "",
+  "tools": [
+   "calculate"
+  ],
+  "failed": [],
+  "calls": 1,
+  "canvas": [],
+  "charts": 0,
+  "widgets": [
+   "calc"
+  ],
+  "files": [],
+  "draft": false,
+  "answer": "La mensualité est de 1 159,92 €, pour un coût total des intérêts de 78 380,66 €, soit 278 380,66 € remboursés au total.",
+  "stop": "answer",
+  "data_ok": true,
+  "steps_raw": [
+   {
+    "tool": "calculate",
+    "status": "done",
+    "summary": "189 caractères rendus au modèle",
+    "info": {
+     "card": "calc"
+    },
+    "arguments": {
+     "question": "mensualité d'un prêt de 200 000 € sur 20 ans à 3,5 %"
+    }
+   }
+  ],
+  "chart_specs": [],
+  "widget_raw": [
+   {
+    "type": "calc",
+    "version": null,
+    "kind": "loan",
+    "title": "Prêt : mensualité"
+   }
+  ],
+  "gave_up": false,
+  "plan_events": 0,
+  "todo": false,
+  "tokens_out": 379,
+  "tokens_in": 18703,
+  "statuses": [
+   "done"
+  ],
+  "right_tool": true,
+  "done": true,
+  "from_memory": false,
+  "unsourced_figures": false,
+  "arm": "after"
+ },
+ {
+  "id": "translate",
+  "seconds": 1.5,
+  "error": "",
+  "tools": [],
+  "failed": [],
+  "calls": 0,
+  "canvas": [],
+  "charts": 0,
+  "widgets": [],
+  "files": [],
+  "draft": false,
+  "answer": "I will be ten minutes late, sorry.",
+  "stop": "answer",
+  "data_ok": false,
+  "steps_raw": [],
+  "chart_specs": [],
+  "widget_raw": [],
+  "gave_up": false,
+  "plan_events": 0,
+  "todo": false,
+  "tokens_out": 74,
+  "tokens_in": 8557,
+  "statuses": [],
+  "right_tool": true,
+  "done": true,
+  "from_memory": false,
+  "unsourced_figures": false,
+  "arm": "after"
+ },
+ {
+  "id": "company",
+  "seconds": 4.1,
+  "error": "",
+  "tools": [
+   "search_tools",
+   "search_tools",
+   "find_company",
+   "web_search"
+  ],
+  "failed": [
+   "find_company",
+   "web_search"
+  ],
+  "calls": 4,
+  "canvas": [],
+  "charts": 0,
+  "widgets": [
+   "unavailable"
+  ],
+  "files": [],
+  "draft": false,
+  "answer": "Je n'ai pas pu obtenir la fiche de Michelin : l'annuaire officiel et la recherche web n'ont pas répondu. Je peux réessayer un peu plus tard.",
+  "stop": "answer",
+  "data_ok": false,
+  "steps_raw": [
+   {
+    "tool": "search_tools",
+    "status": "done",
+    "summary": "453 caractères rendus au modèle",
+    "arguments": {
+     "query": "fiche entreprise"
+    }
+   },
+   {
+    "tool": "search_tools",
+    "status": "done",
+    "summary": "305 caractères rendus au modèle",
+    "info": {
+     "loaded": [
+      "find_company"
+     ]
+    },
+    "arguments": {
+     "query": "find_company"
+    }
+   },
+   {
+    "tool": "find_company",
+    "status": "error",
+    "summary": "L'annuaire des entreprises ne répond pas pour le moment : réessayez dans un instant.",
+    "code": "tool_unreachable",
+    "info": {
+     "code": "tool_unreachable",
+     "summary": "L'annuaire des entreprises ne répond pas pour le moment : réessayez dans un instant.",
+     "retry": true
+    },
+    "arguments": {
+     "name": "Michelin"
+    }
+   },
+   {
+    "tool": "web_search",
+    "status": "error",
+    "summary": "Recherche web indisponible : je réponds sans source vérifiée · Wikipédia (mis de côté)",
+    "code": "search_unavailable",
+    "info": {
+     "backend": "wikipedia",
+     "label": "Wikipédia",
+     "code": "search_unavailable",
+     "retry_in": 111,
+     "trail": "Wikipédia (mis de côté)"
+    },
+    "arguments": {
+     "query": "Michelin SIREN"
+    }
+   }
+  ],
+  "chart_specs": [],
+  "widget_raw": [
+   {
+    "type": "unavailable",
+    "version": null,
+    "kind": null,
+    "title": null
+   }
+  ],
+  "gave_up": false,
+  "plan_events": 0,
+  "todo": false,
+  "tokens_out": 304,
+  "tokens_in": 35117,
+  "statuses": [
+   "done",
+   "error"
+  ],
+  "right_tool": true,
+  "done": false,
+  "from_memory": false,
+  "unsourced_figures": false,
+  "arm": "after"
+ },
+ {
+  "id": "email",
+  "seconds": 3.1,
+  "error": "",
+  "tools": [
+   "draft_email"
+  ],
+  "failed": [],
+  "calls": 1,
+  "canvas": [],
+  "charts": 0,
+  "widgets": [],
+  "files": [],
+  "draft": true,
+  "answer": "Le brouillon est prêt à relire ; il te reste à ajouter l'adresse du destinataire sur la carte.",
+  "stop": "answer",
+  "data_ok": false,
+  "steps_raw": [
+   {
+    "tool": "draft_email",
+    "status": "done",
+    "summary": "554 caractères rendus au modèle",
+    "arguments": {
+     "to": [],
+     "subject": "Demande de vendredi de congé",
+     "body": "Bonjour,\n\nJe souhaiterais poser un vendredi de congé.\n\nJe reste joignable par mail d'ici là.\n\nMerci d'avance pour votre retour.\n\nCordialement,\n[Votre nom]",
+     "tone": "neutral"
+    }
+   }
+  ],
+  "chart_specs": [],
+  "widget_raw": [],
+  "gave_up": false,
+  "plan_events": 0,
+  "todo": false,
+  "tokens_out": 313,
+  "tokens_in": 18925,
+  "statuses": [
+   "done"
+  ],
+  "right_tool": true,
+  "done": true,
+  "from_memory": false,
+  "unsourced_figures": false,
+  "arm": "after"
+ },
+ {
+  "id": "chart_given",
+  "seconds": 2.9,
+  "error": "",
+  "tools": [
+   "make_chart"
+  ],
+  "failed": [],
+  "calls": 1,
+  "canvas": [],
+  "charts": 1,
+  "widgets": [],
+  "files": [],
+  "draft": false,
+  "answer": "Le graphique montre une progression régulière de T1 à T4, de 120 à 210.",
+  "stop": "answer",
+  "data_ok": false,
+  "steps_raw": [
+   {
+    "tool": "make_chart",
+    "status": "done",
+    "summary": "Graphique affiché (4 valeurs, 1 série)",
+    "info": {
+     "chart": "c1",
+     "values": 4,
+     "series": 1,
+     "type": "line"
+    },
+    "arguments": {
+     "title": "Ventes",
+     "type": "line",
+     "columns": [
+      "Libellé",
+      "Valeur"
+     ],
+     "rows": [
+      [
+       "T1",
+       120
+      ],
+      [
+       "T2",
+       150
+      ],
+      [
+       "T3",
+       170
+      ],
+      [
+       "T4",
+       210
+      ]
+     ]
+    }
+   }
+  ],
+  "chart_specs": [
+   {
+    "type": "line",
+    "title": "Ventes",
+    "version": null,
+    "columns": [
+     "Libellé",
+     "Valeur"
+    ],
+    "rows": [
+     [
+      "T1",
+      120
+     ],
+     [
+      "T2",
+      150
+     ],
+     [
+      "T3",
+      170
+     ],
+     [
+      "T4",
+      210
+     ]
+    ]
+   }
+  ],
+  "widget_raw": [],
+  "gave_up": false,
+  "plan_events": 0,
+  "todo": false,
+  "tokens_out": 278,
+  "tokens_in": 18821,
+  "statuses": [
+   "done"
+  ],
+  "right_tool": true,
+  "done": true,
+  "from_memory": false,
+  "unsourced_figures": false,
+  "arm": "after"
+ },
+ {
+  "id": "chart_bars",
+  "seconds": 2.9,
+  "error": "",
+  "tools": [
+   "edit_chart"
+  ],
+  "failed": [],
+  "calls": 1,
+  "canvas": [],
+  "charts": 1,
+  "widgets": [],
+  "files": [],
+  "draft": false,
+  "answer": "C'est fait : en barres, T4 arrive en tête avec 210.",
+  "stop": "answer",
+  "data_ok": false,
+  "steps_raw": [
+   {
+    "tool": "edit_chart",
+    "status": "done",
+    "summary": "Graphique mis à jour, version 2 (type)",
+    "info": {
+     "chart": "c1",
+     "values": 4,
+     "series": 1,
+     "type": "bar",
+     "version": 2,
+     "edits": [
+      "type"
+     ]
+    },
+    "arguments": {
+     "type": "bar"
+    }
+   }
+  ],
+  "chart_specs": [
+   {
+    "type": "bar",
+    "title": "Ventes",
+    "version": 2,
+    "columns": [
+     "Libellé",
+     "Valeur"
+    ],
+    "rows": [
+     [
+      "T1",
+      120
+     ],
+     [
+      "T2",
+      150
+     ],
+     [
+      "T3",
+      170
+     ],
+     [
+      "T4",
+      210
+     ]
+    ]
+   }
+  ],
+  "widget_raw": [],
+  "gave_up": false,
+  "plan_events": 0,
+  "todo": false,
+  "tokens_out": 166,
+  "tokens_in": 20228,
+  "statuses": [
+   "done"
+  ],
+  "right_tool": true,
+  "done": true,
+  "from_memory": false,
+  "unsourced_figures": false,
+  "arm": "after"
+ },
+ {
+  "id": "diagram_given",
+  "seconds": 5.7,
+  "error": "",
+  "tools": [
+   "search_tools",
+   "search_tools",
+   "make_diagram"
+  ],
+  "failed": [],
+  "calls": 3,
+  "canvas": [],
+  "charts": 0,
+  "widgets": [
+   "diagram"
+  ],
+  "files": [],
+  "draft": false,
+  "answer": "Le logigramme montre les quatre étapes du recrutement, avec deux points de décision (tri des CV, entretien) qui mènent soit à un refus, soit à l'étape suivante. Le point d'attention : chaque décision doit avoir une issue claire pour éviter les blocages.",
+  "stop": "answer",
+  "data_ok": false,
+  "steps_raw": [
+   {
+    "tool": "search_tools",
+    "status": "done",
+    "summary": "453 caractères rendus au modèle",
+    "arguments": {
+     "query": "logigramme"
+    }
+   },
+   {
+    "tool": "search_tools",
+    "status": "done",
+    "summary": "474 caractères rendus au modèle",
+    "info": {
+     "loaded": [
+      "make_diagram"
+     ]
+    },
+    "arguments": {
+     "query": "make_diagram"
+    }
+   },
+   {
+    "tool": "make_diagram",
+    "status": "done",
+    "summary": "615 caractères rendus au modèle",
+    "info": {
+     "widget": {
+      "type": "diagram",
+      "v": 1,
+      "kind": "flowchart",
+      "title": "Processus de recrutement",
+      "code": "flowchart TD\n  A[\"Candidature\"]\n  B[\"Tri des CV\"]\n  C{\"CV retenu ?\"}\n  D[\"Refus\"]\n  E[\"Entretien\"]\n  F{\"Candidat retenu ?\"}\n  G[\"Offre\"]\n  A --> B\n  B --> C\n  C -->|\"non\"| D\n  C -->|\"oui\"| E\n  E --> F\n  F -->|\"non\"| D\n  F -->|\"oui\"| G",
+      "nodes": [
+       "svg",
+       {
+        "xmlns": "http://www.w3.org/2000/svg",
+        "viewBox": "0 0 305.8 680.5",
+        "class": "dg dg-flowchart",
+        "role": "img",
+        "width": "305.8",
+        "height": "680.5"
+       },
+       [
+        "title",
+        {},
+        "Processus de recrutement"
+       ],
+       [
+        "desc",
+        {},
+        "Logigramme « Processus de recrutement » : 7 cases et 7 liens."
+       ],
+       [
+        "g",
+        {
+         "transform": "translate(68.2,0)"
+        },
+        [
+         "path",
+         {
+          "class": "dg-edge dg-solid",
+          "d": "M118.8,59 V129"
+         }
+        ],
+        [
+         "polygon",
+         {
+          "class": "dg-arrow",
+          "points": "118.8,129 115.1,120.8 122.4,120.8"
+         }
+        ],
+        [
+         "path",
+         {
+          "class": "dg-edge dg-solid",
+          "d": "M118.8,164 V234"
+         }
+        ],
+        [
+         "polygon",
+         {
+          "class": "dg-arrow",
+          "points": "118.8,234 115.1,225.8 122.4,225.8"
+         }
+        ],
+        [
+         "path",
+         {
+          "class": "dg-edge dg-solid",
+          "d": "M42.9,263.2 C-26,263.2 -26,639 24.8,639"
+         }
+        ],
+        [
+         "polygon",
+         {
+          "class": "dg-arrow",
+          "points": "24.8,639 16.6,642.7 16.6,635.3"
+         }
+        ],
+        [
+         "path",
+         {
+          "class": "dg-edge dg-solid",
+          "d": "M118.8,292.5 V362.5"
+         }
+        ],
+        [
+         "polygon",
+         {
+          "class": "dg-arrow",
+          "points": "118.8,362.5 115.1,354.3 122.4,354.3"
+         }
+        ],
+        [
+         "path",
+         {
+          "class": "dg-edge dg-solid",
+          "d": "M118.8,397.5 V467.5"
+         }
+        ],
+        [
+         "polygon",
+         {
+          "class": "dg-arrow",
+          "points": "118.8,467.5 115.1,459.3 122.4,459.3"
+         }
+        ],
+        [
+         "path",
+         {
+          "class": "dg-edge dg-solid",
+          "d": "M24,509.5 H64.8 V621.5"
+         }
+        ],
+        [
+         "polygon",
+         {
+          "class": "dg-arrow",
+          "points": "64.8,621.5 61.1,613.3 68.4,613.3"
+         }
+        ],
+        [
+         "path",
+         {
+          "class": "dg-edge dg-solid",
+          "d": "M213.6,509.5 H172.8 V621.5"
+         }
+        ],
+        [
+         "polygon",
+         {
+          "class": "dg-arrow",
+          "points": "172.8,621.5 169.1,613.3 176.4,613.3"
+         }
+        ],
+        [
+         "g",
+         {
+          "class": "dg-node"
+         },
+         [
+          "rect",
+          {
+           "class": "dg-box",
+           "x": "66.3",
+           "y": "24",
+           "width": "105",
+           "height": "35",
+           "rx": "6"
+          }
+         ],
+         [
+          "text",
+          {
+           "class": "dg-t",
+           "x": "118.8",
+           "y": "46",
+           "text-anchor": "middle"
+          },
+          "Candidature"
+         ]
+        ],
+        [
+         "g",
+         {
+          "class": "dg-node"
+         },
+         [
+          "rect",
+          {
+           "class": "dg-box",
+           "x": "69.8",
+           "y": "129",
+           "width": "98",
+           "height": "35",
+           "rx": "6"
+          }
+         ],
+         [
+          "text",
+          {
+           "class": "dg-t",
+           "x": "118.8",
+           "y": "151.1",
+           "text-anchor": "middle"
+          },
+          "Tri des CV"
+         ]
+        ],
+        [
+         "g",
+         {
+          "class": "dg-node dg-decision"
+         },
+         [
+          "polygon",
+          {
+           "class": "dg-box",
+           "points": "118.8,234 194.7,263.2 118.8,292.5 42.9,263.2"
+          }
+         ],
+         [
+          "text",
+          {
+           "class": "dg-t",
+           "x": "118.8",
+           "y": "267.8",
+           "text-anchor": "middle"
+          },
+          "CV retenu ?"
+         ]
+        ],
+        [
+         "g",
+         {
+          "class": "dg-node"
+         },
+         [
+          "rect",
+          {
+           "class": "dg-box",
+           "x": "24.8",
+           "y": "621.5",
+           "width": "80",
+           "height": "35",
+           "rx": "6"
+          }
+         ],
+         [
+          "text",
+          {
+           "class": "dg-t",
+           "x": "64.8",
+           "y": "643.5",
+           "text-anchor": "middle"
+          },
+          "Refus"
+         ]
+        ],
+        [
+         "g",
+         {
+          "class": "dg-node"
+         },
+         [
+          "rect",
+          {
+           "class": "dg-box",
+           "x": "73.3",
+           "y": "362.5",
+           "width": "91",
+           "height": "35",
+           "rx": "6"
+          }
+         ],
+         [
+          "text",
+          {
+           "class": "dg-t",
+           "x": "118.8",
+           "y": "384.6",
+           "text-anchor": "middle"
+          },
+          "Entretien"
+         ]
+        ],
+        [
+         "g",
+         {
+          "class": "dg-node dg-decision"
+         },
+         [
+          "polygon",
+          {
+           "class": "dg-box",
+           "points": "118.8,467.5 213.6,509.5 118.8,551.5 24,509.5"
+          }
+         ],
+         [
+          "text",
+          {
+           "class": "dg-t",
+           "x": "118.8",
+           "y": "505.6",
+           "text-anchor": "middle"
+          },
+          "Candidat retenu"
+         ],
+         [
+          "text",
+          {
+           "class": "dg-t",
+           "x": "118.8",
+           "y": "522.5",
+           "text-anchor": "middle"
+          },
+          "?"
+         ]
+        ],
+        [
+         "g",
+         {
+          "class": "dg-node"
+         },
+         [
+          "rect",
+          {
+           "class": "dg-box",
+           "x": "132.8",
+           "y": "621.5",
+           "width": "80",
+           "height": "35",
+           "rx": "6"
+          }
+         ],
+         [
+          "text",
+          {
+           "class": "dg-t",
+           "x": "172.8",
+           "y": "643.5",
+           "text-anchor": "middle"
+          },
+          "Offre"
+         ]
+        ],
+        [
+         "g",
+         {
+          "class": "dg-elabel"
+         },
+         [
+          "rect",
+          {
+           "class": "dg-elabel-bg",
+           "x": "-41.6",
+           "y": "440.6",
+           "width": "31.2",
+           "height": "21",
+           "rx": "4"
+          }
+         ],
+         [
+          "text",
+          {
+           "class": "dg-et",
+           "x": "-26",
+           "y": "455.1",
+           "text-anchor": "middle"
+          },
+          "non"
+         ]
+        ],
+        [
+         "g",
+         {
+          "class": "dg-elabel"
+         },
+         [
+          "rect",
+          {
+           "class": "dg-elabel-bg",
+           "x": "103.2",
+           "y": "317",
+           "width": "31.2",
+           "height": "21",
+           "rx": "4"
+          }
+         ],
+         [
+          "text",
+          {
+           "class": "dg-et",
+           "x": "118.8",
+           "y": "331.5",
+           "text-anchor": "middle"
+          },
+          "oui"
+         ]
+        ],
+        [
+         "g",
+         {
+          "class": "dg-elabel"
+         },
+         [
+          "rect",
+          {
+           "class": "dg-elabel-bg",
+           "x": "49.2",
+           "y": "555",
+           "width": "31.2",
+           "height": "21",
+           "rx": "4"
+          }
+         ],
+         [
+          "text",
+          {
+           "class": "dg-et",
+           "x": "64.8",
+           "y": "569.5",
+           "text-anchor": "middle"
+          },
+          "non"
+         ]
+        ],
+        [
+         "g",
+         {
+          "class": "dg-elabel"
+         },
+         [
+          "rect",
+          {
+           "class": "dg-elabel-bg",
+           "x": "157.2",
+           "y": "555",
+           "width": "31.2",
+           "height": "21",
+           "rx": "4"
+          }
+         ],
+         [
+          "text",
+          {
+           "class": "dg-et",
+           "x": "172.8",
+           "y": "569.5",
+           "text-anchor": "middle"
+          },
+          "oui"
+         ]
+        ]
+       ]
+      ],
+      "css": "text{font-family:Inter,'Segoe UI',Roboto,Arial,sans-serif;font-size:13px;fill:#1f2328}.dg-box{fill:#eef2ff;stroke:#4f46e5;stroke-width:1.4}.dg-decision .dg-box{fill:#fff7ed;stroke:#c2410c}.dg-edge{fill:none;stroke:#57606a;stroke-width:1.5}.dg-dotted{stroke-dasharray:5 4}.dg-thick{stroke-width:3}.dg-arrow{fill:#57606a}.dg-async{fill:none;stroke:#57606a}.dg-open,.dg-cross{fill:none;stroke:#57606a;stroke-width:1.5}.dg-elabel-bg{fill:#fff;stroke:#d0d7de}.dg-et,.dg-mt{font-size:12px;fill:#424a53}.dg-group-box{fill:#f6f8fa;stroke:#d0d7de;stroke-dasharray:4 3}.dg-group-t,.dg-frame-t,.dg-frame-l{font-size:12px;font-weight:600;fill:#57606a}.dg-sub{stroke:#4f46e5}.dg-life{stroke:#afb8c1;stroke-dasharray:4 4}.dg-frame-box{fill:none;stroke:#8c959f}.dg-frame-tab{fill:#f6f8fa;stroke:#8c959f}.dg-frame-else{stroke:#8c959f;stroke-dasharray:4 3}.dg-note-box{fill:#fff8c5;stroke:#d4a72c}.dg-nt{font-size:12px}.dg-grid{stroke:#eaeef2}.dg-axis{font-size:11px;fill:#57606a}.dg-sec0{fill:#f6f8fa}.dg-sec1{fill:#eef2ff}.dg-sec-t{font-weight:600;font-size:12px}.dg-task-t{font-size:12px}.dg-bar{fill:#6366f1}.dg-b1.dg-bar{fill:#0e7490}.dg-b2.dg-bar{fill:#15803d}.dg-b3.dg-bar{fill:#b45309}.dg-b4.dg-bar{fill:#be185d}.dg-b5.dg-bar{fill:#6d28d9}.dg-bar.dg-done{fill:#8c959f}.dg-crit{stroke:#cf222e;stroke-width:2}.dg-active{stroke:#1f2328;stroke-width:1.5}.dg-mile{fill:#cf222e}.dg-medge{fill:none;stroke-width:2.2;stroke:#6366f1}.dg-medge.dg-b1{stroke:#0e7490}.dg-medge.dg-b2{stroke:#15803d}.dg-medge.dg-b3{stroke:#b45309}.dg-medge.dg-b4{stroke:#be185d}.dg-medge.dg-b5{stroke:#6d28d9}.dg-mroot-n .dg-box{fill:#4f46e5;stroke:#4338ca}.dg-mroot-n text{fill:#fff;font-weight:600;font-size:14px}.dg-mnode .dg-box{fill:#fff;stroke:#6366f1}.dg-mnode.dg-b1 .dg-box{stroke:#0e7490}.dg-mnode.dg-b2 .dg-box{stroke:#15803d}.dg-mnode.dg-b3 .dg-box{stroke:#b45309}.dg-mnode.dg-b4 .dg-box{stroke:#be185d}.dg-mnode.dg-b5 .dg-box{stroke:#6d28d9}.dg-d1 .dg-box{stroke-width:2}",
+      "alt": "Logigramme « Processus de recrutement » : 7 cases et 7 liens.",
+      "outline": [
+       "Candidature → Tri des CV",
+       "Tri des CV → CV retenu ?",
+       "CV retenu ? → Refus (non)",
+       "CV retenu ? → Entretien (oui)",
+       "Entretien → Candidat retenu ?",
+       "Candidat retenu ? → Refus (non)",
+       "Candidat retenu ? → Offre (oui)"
+      ],
+      "counts": {
+       "nodes": 7,
+       "edges": 7
+      },
+      "asks": [
+       {
+        "label": "Ajouter une étape de validation",
+        "prompt": "Ajoute une étape de validation avant la dernière étape du schéma"
+       },
+       {
+        "label": "Passer à l'horizontale",
+        "prompt": "Affiche le schéma de gauche à droite"
+       },
+       {
+        "label": "En diagramme de séquence",
+        "prompt": "Refais ce schéma en diagramme de séquence"
+       }
+      ],
+      "version": 1,
+      "history": [],
+      "origin": "model",
+      "notes": [],
+      "source": {
+       "label": "Schéma dessiné par Bird (syntaxe Mermaid)",
+       "license": "Libre réutilisation",
+       "syntax": "Syntaxe Mermaid — licence MIT (mermaid.js.org)"
+      }
+     },
+     "origin": "model",
+     "version": 1,
+     "kind": "flowchart",
+     "counts": {
+      "nodes": 7,
+      "edges": 7
+     },
+     "composer": {
+      "structured": "json_schema",
+      "seconds": 0.81,
+      "usage": {
+       "prompt_tokens": 680,
+       "completion_tokens": 97,
+       "cached_tokens": 0
+      },
+      "attempts": 1
+     }
+    },
+    "arguments": {
+     "subject": "processus de recrutement : candidature, tri des CV, entretien, offre",
+     "kind": "flowchart"
+    }
+   }
+  ],
+  "chart_specs": [],
+  "widget_raw": [
+   {
+    "type": "diagram",
+    "version": 1,
+    "kind": "flowchart",
+    "title": "Processus de recrutement"
+   }
+  ],
+  "gave_up": false,
+  "plan_events": 0,
+  "todo": false,
+  "tokens_out": 428,
+  "tokens_in": 30717,
+  "statuses": [
+   "done"
+  ],
+  "right_tool": true,
+  "done": true,
+  "from_memory": false,
+  "unsourced_figures": false,
+  "arm": "after"
+ },
+ {
+  "id": "diagram_edit",
+  "seconds": 4.9,
+  "error": "",
+  "tools": [
+   "search_tools",
+   "search_tools",
+   "make_diagram"
+  ],
+  "failed": [],
+  "calls": 3,
+  "canvas": [],
+  "charts": 0,
+  "widgets": [
+   "diagram"
+  ],
+  "files": [],
+  "draft": false,
+  "answer": "Le logigramme montre les quatre étapes du recrutement, avec deux points de décision (tri des CV, entretien) qui mènent soit à un refus, soit à l'étape suivante. Le point d'attention : chaque décision doit avoir une issue claire pour éviter les blocages.",
+  "stop": "answer",
+  "data_ok": false,
+  "steps_raw": [
+   {
+    "tool": "search_tools",
+    "status": "done",
+    "summary": "453 caractères rendus au modèle",
+    "arguments": {
+     "query": "logigramme"
+    }
+   },
+   {
+    "tool": "search_tools",
+    "status": "done",
+    "summary": "474 caractères rendus au modèle",
+    "info": {
+     "loaded": [
+      "make_diagram"
+     ]
+    },
+    "arguments": {
+     "query": "make_diagram"
+    }
+   },
+   {
+    "tool": "make_diagram",
+    "status": "done",
+    "summary": "519 caractères rendus au modèle",
+    "info": {
+     "widget": {
+      "type": "diagram",
+      "v": 1,
+      "kind": "orgchart",
+      "title": "Processus de recrutement",
+      "code": "flowchart TD\n  A[\"Candidature\"]\n  B[\"Présélection\"]\n  C[\"Entretien\"]\n  D[\"Test technique\"]\n  E[\"Proposition\"]\n  A --> B\n  B --> C\n  C --> D\n  D --> E",
+      "nodes": [
+       "svg",
+       {
+        "xmlns": "http://www.w3.org/2000/svg",
+        "viewBox": "0 0 174 503",
+        "class": "dg dg-flowchart",
+        "role": "img",
+        "width": "174",
+        "height": "503"
+       },
+       [
+        "title",
+        {},
+        "Processus de recrutement"
+       ],
+       [
+        "desc",
+        {},
+        "Organigramme « Processus de recrutement » : 5 cases et 4 liens."
+       ],
+       [
+        "path",
+        {
+         "class": "dg-edge dg-solid",
+         "d": "M87,59 V129"
+        }
+       ],
+       [
+        "polygon",
+        {
+         "class": "dg-arrow",
+         "points": "87,129 83.3,120.8 90.7,120.8"
+        }
+       ],
+       [
+        "path",
+        {
+         "class": "dg-edge dg-solid",
+         "d": "M87,164 V234"
+        }
+       ],
+       [
+        "polygon",
+        {
+         "class": "dg-arrow",
+         "points": "87,234 83.3,225.8 90.7,225.8"
+        }
+       ],
+       [
+        "path",
+        {
+         "class": "dg-edge dg-solid",
+         "d": "M87,269 V339"
+        }
+       ],
+       [
+        "polygon",
+        {
+         "class": "dg-arrow",
+         "points": "87,339 83.3,330.8 90.7,330.8"
+        }
+       ],
+       [
+        "path",
+        {
+         "class": "dg-edge dg-solid",
+         "d": "M87,374 V444"
+        }
+       ],
+       [
+        "polygon",
+        {
+         "class": "dg-arrow",
+         "points": "87,444 83.3,435.8 90.7,435.8"
+        }
+       ],
+       [
+        "g",
+        {
+         "class": "dg-node"
+        },
+        [
+         "rect",
+         {
+          "class": "dg-box",
+          "x": "34.5",
+          "y": "24",
+          "width": "105",
+          "height": "35",
+          "rx": "6"
+         }
+        ],
+        [
+         "text",
+         {
+          "class": "dg-t",
+          "x": "87",
+          "y": "46",
+          "text-anchor": "middle"
+         },
+         "Candidature"
+        ]
+       ],
+       [
+        "g",
+        {
+         "class": "dg-node"
+        },
+        [
+         "rect",
+         {
+          "class": "dg-box",
+          "x": "31",
+          "y": "129",
+          "width": "112",
+          "height": "35",
+          "rx": "6"
+         }
+        ],
+        [
+         "text",
+         {
+          "class": "dg-t",
+          "x": "87",
+          "y": "151.1",
+          "text-anchor": "middle"
+         },
+         "Présélection"
+        ]
+       ],
+       [
+        "g",
+        {
+         "class": "dg-node"
+        },
+        [
+         "rect",
+         {
+          "class": "dg-box",
+          "x": "41.5",
+          "y": "234",
+          "width": "91",
+          "height": "35",
+          "rx": "6"
+         }
+        ],
+        [
+         "text",
+         {
+          "class": "dg-t",
+          "x": "87",
+          "y": "256.1",
+          "text-anchor": "middle"
+         },
+         "Entretien"
+        ]
+       ],
+       [
+        "g",
+        {
+         "class": "dg-node"
+        },
+        [
+         "rect",
+         {
+          "class": "dg-box",
+          "x": "24",
+          "y": "339",
+          "width": "126",
+          "height": "35",
+          "rx": "6"
+         }
+        ],
+        [
+         "text",
+         {
+          "class": "dg-t",
+          "x": "87",
+          "y": "361.1",
+          "text-anchor": "middle"
+         },
+         "Test technique"
+        ]
+       ],
+       [
+        "g",
+        {
+         "class": "dg-node"
+        },
+        [
+         "rect",
+         {
+          "class": "dg-box",
+          "x": "34.5",
+          "y": "444",
+          "width": "105",
+          "height": "35",
+          "rx": "6"
+         }
+        ],
+        [
+         "text",
+         {
+          "class": "dg-t",
+          "x": "87",
+          "y": "466.1",
+          "text-anchor": "middle"
+         },
+         "Proposition"
+        ]
+       ]
+      ],
+      "css": "text{font-family:Inter,'Segoe UI',Roboto,Arial,sans-serif;font-size:13px;fill:#1f2328}.dg-box{fill:#eef2ff;stroke:#4f46e5;stroke-width:1.4}.dg-decision .dg-box{fill:#fff7ed;stroke:#c2410c}.dg-edge{fill:none;stroke:#57606a;stroke-width:1.5}.dg-dotted{stroke-dasharray:5 4}.dg-thick{stroke-width:3}.dg-arrow{fill:#57606a}.dg-async{fill:none;stroke:#57606a}.dg-open,.dg-cross{fill:none;stroke:#57606a;stroke-width:1.5}.dg-elabel-bg{fill:#fff;stroke:#d0d7de}.dg-et,.dg-mt{font-size:12px;fill:#424a53}.dg-group-box{fill:#f6f8fa;stroke:#d0d7de;stroke-dasharray:4 3}.dg-group-t,.dg-frame-t,.dg-frame-l{font-size:12px;font-weight:600;fill:#57606a}.dg-sub{stroke:#4f46e5}.dg-life{stroke:#afb8c1;stroke-dasharray:4 4}.dg-frame-box{fill:none;stroke:#8c959f}.dg-frame-tab{fill:#f6f8fa;stroke:#8c959f}.dg-frame-else{stroke:#8c959f;stroke-dasharray:4 3}.dg-note-box{fill:#fff8c5;stroke:#d4a72c}.dg-nt{font-size:12px}.dg-grid{stroke:#eaeef2}.dg-axis{font-size:11px;fill:#57606a}.dg-sec0{fill:#f6f8fa}.dg-sec1{fill:#eef2ff}.dg-sec-t{font-weight:600;font-size:12px}.dg-task-t{font-size:12px}.dg-bar{fill:#6366f1}.dg-b1.dg-bar{fill:#0e7490}.dg-b2.dg-bar{fill:#15803d}.dg-b3.dg-bar{fill:#b45309}.dg-b4.dg-bar{fill:#be185d}.dg-b5.dg-bar{fill:#6d28d9}.dg-bar.dg-done{fill:#8c959f}.dg-crit{stroke:#cf222e;stroke-width:2}.dg-active{stroke:#1f2328;stroke-width:1.5}.dg-mile{fill:#cf222e}.dg-medge{fill:none;stroke-width:2.2;stroke:#6366f1}.dg-medge.dg-b1{stroke:#0e7490}.dg-medge.dg-b2{stroke:#15803d}.dg-medge.dg-b3{stroke:#b45309}.dg-medge.dg-b4{stroke:#be185d}.dg-medge.dg-b5{stroke:#6d28d9}.dg-mroot-n .dg-box{fill:#4f46e5;stroke:#4338ca}.dg-mroot-n text{fill:#fff;font-weight:600;font-size:14px}.dg-mnode .dg-box{fill:#fff;stroke:#6366f1}.dg-mnode.dg-b1 .dg-box{stroke:#0e7490}.dg-mnode.dg-b2 .dg-box{stroke:#15803d}.dg-mnode.dg-b3 .dg-box{stroke:#b45309}.dg-mnode.dg-b4 .dg-box{stroke:#be185d}.dg-mnode.dg-b5 .dg-box{stroke:#6d28d9}.dg-d1 .dg-box{stroke-width:2}",
+      "alt": "Organigramme « Processus de recrutement » : 5 cases et 4 liens.",
+      "outline": [
+       "Candidature → Présélection",
+       "Présélection → Entretien",
+       "Entretien → Test technique",
+       "Test technique → Proposition"
+      ],
+      "counts": {
+       "nodes": 5,
+       "edges": 4
+      },
+      "asks": [
+       {
+        "label": "Ajouter un poste",
+        "prompt": "Ajoute un poste sous le premier niveau de l'organigramme"
+       },
+       {
+        "label": "Passer à l'horizontale",
+        "prompt": "Affiche le schéma de gauche à droite"
+       },
+       {
+        "label": "En diagramme de séquence",
+        "prompt": "Refais ce schéma en diagramme de séquence"
+       }
+      ],
+      "version": 1,
+      "history": [],
+      "origin": "model",
+      "notes": [],
+      "source": {
+       "label": "Schéma dessiné par Bird (syntaxe Mermaid)",
+       "license": "Libre réutilisation",
+       "syntax": "Syntaxe Mermaid — licence MIT (mermaid.js.org)"
+      }
+     },
+     "origin": "model",
+     "version": 1,
+     "kind": "orgchart",
+     "counts": {
+      "nodes": 5,
+      "edges": 4
+     },
+     "composer": {
+      "structured": "json_schema",
+      "seconds": 0.54,
+      "usage": {
+       "prompt_tokens": 664,
+       "completion_tokens": 55,
+       "cached_tokens": 164
+      },
+      "attempts": 1
+     }
+    },
+    "arguments": {
+     "subject": "processus de recrutement : candidature, tri des CV, entretien, test technique, offre",
+     "edit": "change"
+    }
+   }
+  ],
+  "chart_specs": [],
+  "widget_raw": [
+   {
+    "type": "diagram",
+    "version": 1,
+    "kind": "orgchart",
+    "title": "Processus de recrutement"
+   }
+  ],
+  "gave_up": false,
+  "plan_events": 0,
+  "todo": false,
+  "tokens_out": 439,
+  "tokens_in": 31189,
+  "statuses": [
+   "done"
+  ],
+  "right_tool": true,
+  "done": false,
+  "from_memory": false,
+  "unsourced_figures": false,
+  "arm": "after"
+ },
+ {
+  "id": "drawing_given",
+  "seconds": 4.0,
+  "error": "",
+  "tools": [
+   "search_tools",
+   "search_tools",
+   "draw_scene"
+  ],
+  "failed": [],
+  "calls": 3,
+  "canvas": [],
+  "charts": 0,
+  "widgets": [
+   "draw"
+  ],
+  "files": [],
+  "draft": false,
+  "answer": "Voici un mouton blanc au centre d'un pré fleuri, avec un soleil jaune en haut à droite et une touffe d'herbe verte à gauche.",
+  "stop": "answer",
+  "data_ok": false,
+  "steps_raw": [
+   {
+    "tool": "search_tools",
+    "status": "done",
+    "summary": "453 caractères rendus au modèle",
+    "arguments": {
+     "query": "dessine"
+    }
+   },
+   {
+    "tool": "search_tools",
+    "status": "done",
+    "summary": "477 caractères rendus au modèle",
+    "info": {
+     "loaded": [
+      "draw_scene"
+     ]
+    },
+    "arguments": {
+     "query": "draw_scene"
+    }
+   },
+   {
+    "tool": "draw_scene",
+    "status": "done",
+    "summary": "483 caractères rendus au modèle",
+    "info": {
+     "widget": {
+      "type": "draw",
+      "v": 1,
+      "title": "Mouton dans un pré",
+      "scene": {
+       "title": "Mouton dans un pré",
+       "background": "day",
+       "ground": "meadow",
+       "items": [
+        {
+         "kind": "sun",
+         "x": 74.0,
+         "y": 13.0,
+         "size": 18.0,
+         "role": "dress"
+        },
+        {
+         "kind": "sheep",
+         "x": 62.0,
+         "y": 70.0,
+         "size": 29.7,
+         "flip": true,
+         "role": "subject"
+        },
+        {
+         "kind": "grass_tuft",
+         "x": 10.0,
+         "y": 73.0,
+         "size": 5.0,
+         "role": "dress"
+        }
+       ],
+       "composition": "scene",
+       "setting": "meadow",
+       "variant": 78,
+       "asked": [
+        "setting"
+       ]
+      },
+      "nodes": [
+       "svg",
+       {
+        "viewBox": "0 0 800 600",
+        "class": "dr-svg dr-bg-day dr-style-flat dr-t-day",
+        "role": "img",
+        "focusable": "false"
+       },
+       [
+        "title",
+        {},
+        "Mouton dans un pré"
+       ],
+       [
+        "desc",
+        {},
+        "Dessin : un mouton blanc au centre dans un pré fleuri, un soleil jaune en haut à droite, une touffe d'herbe verte à gauche ; un ciel de jour."
+       ],
+       [
+        "g",
+        {
+         "class": "dr-scene"
+        },
+        [
+         "g",
+         {
+          "class": "dr-tone"
+         },
+         [
+          "g",
+          {
+           "class": "dr-back"
+          },
+          [
+           "rect",
+           {
+            "class": "dr-sky-day",
+            "x": "0",
+            "y": "0",
+            "width": "800",
+            "height": "600"
+           }
+          ],
+          [
+           "rect",
+           {
+            "class": "dr-sky-haze",
+            "x": "0",
+            "y": "300",
+            "width": "800",
+            "height": "140"
+           }
+          ],
+          [
+           "path",
+           {
+            "class": "dr-far",
+            "d": "M0 444 C 90 370 210 370 300 444 C 390 394 520 394 620 444 C 690 412 760 412 800 444 L 800 450 L 0 450 Z"
+           }
+          ],
+          [
+           "path",
+           {
+            "class": "dr-gr-grass",
+            "d": "M0 440 Q 200 424 400 438 T 800 434 L 800 600 L 0 600 Z"
+           }
+          ],
+          [
+           "path",
+           {
+            "class": "dr-gr-grass2",
+            "d": "M0 500 Q 250 480 520 498 T 800 490 L 800 600 L 0 600 Z"
+           }
+          ],
+          [
+           "g",
+           {
+            "class": "dr-gr-dots"
+           },
+           [
+            "circle",
+            {
+             "cx": "521",
+             "cy": "454",
+             "r": "3.2"
+            }
+           ],
+           [
+            "circle",
+            {
+             "cx": "652",
+             "cy": "501",
+             "r": "3.2"
+            }
+           ],
+           [
+            "circle",
+            {
+             "cx": "783",
+             "cy": "548",
+             "r": "3.2"
+            }
+           ],
+           [
+            "circle",
+            {
+             "cx": "124",
+             "cy": "455",
+             "r": "3.2"
+            }
+           ],
+           [
+            "circle",
+            {
+             "cx": "255",
+             "cy": "502",
+             "r": "3.2"
+            }
+           ],
+           [
+            "circle",
+            {
+             "cx": "386",
+             "cy": "549",
+             "r": "3.2"
+            }
+           ],
+           [
+            "circle",
+            {
+             "cx": "517",
+             "cy": "456",
+             "r": "3.2"
+            }
+           ],
+           [
+            "circle",
+            {
+             "cx": "648",
+             "cy": "503",
+             "r": "3.2"
+            }
+           ],
+           [
+            "circle",
+            {
+             "cx": "779",
+             "cy": "550",
+             "r": "3.2"
+            }
+           ],
+           [
+            "circle",
+            {
+             "cx": "120",
+             "cy": "457",
+             "r": "3.2"
+            }
+           ],
+           [
+            "circle",
+            {
+             "cx": "251",
+             "cy": "504",
+             "r": "3.2"
+            }
+           ],
+           [
+            "circle",
+            {
+             "cx": "382",
+             "cy": "551",
+             "r": "3.2"
+            }
+           ],
+           [
+            "circle",
+            {
+             "cx": "513",
+             "cy": "458",
+             "r": "3.2"
+            }
+           ],
+           [
+            "circle",
+            {
+             "cx": "644",
+             "cy": "505",
+             "r": "3.2"
+            }
+           ],
+           [
+            "circle",
+            {
+             "cx": "775",
+             "cy": "552",
+             "r": "3.2"
+            }
+           ],
+           [
+            "circle",
+            {
+             "cx": "116",
+             "cy": "459",
+             "r": "3.2"
+            }
+           ],
+           [
+            "circle",
+            {
+             "cx": "247",
+             "cy": "506",
+             "r": "3.2"
+            }
+           ],
+           [
+            "circle",
+            {
+             "cx": "378",
+             "cy": "553",
+             "r": "3.2"
+            }
+           ],
+           [
+            "circle",
+            {
+             "cx": "509",
+             "cy": "460",
+             "r": "3.2"
+            }
+           ],
+           [
+            "circle",
+            {
+             "cx": "640",
+             "cy": "507",
+             "r": "3.2"
+            }
+           ],
+           [
+            "circle",
+            {
+             "cx": "771",
+             "cy": "554",
+             "r": "3.2"
+            }
+           ],
+           [
+            "circle",
+            {
+             "cx": "112",
+             "cy": "461",
+             "r": "3.2"
+            }
+           ],
+           [
+            "circle",
+            {
+             "cx": "243",
+             "cy": "508",
+             "r": "3.2"
+            }
+           ],
+           [
+            "circle",
+            {
+             "cx": "374",
+             "cy": "555",
+             "r": "3.2"
+            }
+           ],
+           [
+            "circle",
+            {
+             "cx": "505",
+             "cy": "462",
+             "r": "3.2"
+            }
+           ],
+           [
+            "circle",
+            {
+             "cx": "636",
+             "cy": "509",
+             "r": "3.2"
+            }
+           ]
+          ]
+         ],
+         [
+          "g",
+          {
+           "class": "dr-items"
+          },
+          [
+           "g",
+           {
+            "class": "dr-it dr-c-yellow",
+            "transform": "translate(592 104) scale(1.44 1.44)"
+           },
+           [
+            "g",
+            {
+             "class": "dr-f-m dr-u"
+            },
+            [
+             "polygon",
+             {
+              "points": "33.6,-5.3 50,0 33.6,5.3"
+             }
+            ],
+            [
+             "polygon",
+             {
+              "points": "31.7,12.2 43.3,25 26.4,21.4"
+             }
+            ],
+            [
+             "polygon",
+             {
+              "points": "21.4,26.4 25,43.3 12.2,31.7"
+             }
+            ],
+            [
+             "polygon",
+             {
+              "points": "5.3,33.6 0,50 -5.3,33.6"
+             }
+            ],
+            [
+             "polygon",
+             {
+              "points": "-12.2,31.7 -25,43.3 -21.4,26.4"
+             }
+            ],
+            [
+             "polygon",
+             {
+              "points": "-26.4,21.4 -43.3,25 -31.7,12.2"
+             }
+            ],
+            [
+             "polygon",
+             {
+              "points": "-33.6,5.3 -50,0 -33.6,-5.3"
+             }
+            ],
+            [
+             "polygon",
+             {
+              "points": "-31.7,-12.2 -43.3,-25 -26.4,-21.4"
+             }
+            ],
+            [
+             "polygon",
+             {
+              "points": "-21.4,-26.4 -25,-43.3 -12.2,-31.7"
+             }
+            ],
+            [
+             "polygon",
+             {
+              "points": "-5.3,-33.6 0,-50 5.3,-33.6"
+             }
+            ],
+            [
+             "polygon",
+             {
+              "points": "12.2,-31.7 25,-43.3 21.4,-26.4"
+             }
+            ],
+            [
+             "polygon",
+             {
+              "points": "26.4,-21.4 43.3,-25 31.7,-12.2"
+             }
+            ]
+           ],
+           [
+            "circle",
+            {
+             "cx": "0",
+             "cy": "0",
+             "r": "30",
+             "class": "dr-f-m dr-o"
+            }
+           ],
+           [
+            "circle",
+            {
+             "cx": "-9",
+             "cy": "-9",
+             "r": "9",
+             "class": "dr-light"
+            }
+           ]
+          ],
+          [
+           "ellipse",
+           {
+            "class": "dr-shadow",
+            "cx": "496",
+            "cy": "559",
+            "rx": "119.8",
+            "ry": "15.6"
+           }
+          ],
+          [
+           "g",
+           {
+            "class": "dr-it dr-c-white",
+            "transform": "translate(496 560) scale(-2.376 2.376)"
+           },
+           [
+            "g",
+            {
+             "class": "dr-f-ink dr-u"
+            },
+            [
+             "rect",
+             {
+              "x": "-24",
+              "y": "-24",
+              "width": "6",
+              "height": "24",
+              "rx": "2"
+             }
+            ],
+            [
+             "rect",
+             {
+              "x": "-12",
+              "y": "-24",
+              "width": "6",
+              "height": "24",
+              "rx": "2"
+             }
+            ],
+            [
+             "rect",
+             {
+              "x": "8",
+              "y": "-24",
+              "width": "6",
+              "height": "24",
+              "rx": "2"
+             }
+            ],
+            [
+             "rect",
+             {
+              "x": "20",
+              "y": "-24",
+              "width": "6",
+              "height": "24",
+              "rx": "2"
+             }
+            ]
+           ],
+           [
+            "g",
+            {
+             "class": "dr-f-m dr-u"
+            },
+            [
+             "circle",
+             {
+              "cx": "-24",
+              "cy": "-44",
+              "r": "14"
+             }
+            ],
+            [
+             "circle",
+             {
+              "cx": "-8",
+              "cy": "-52",
+              "r": "15"
+             }
+            ],
+            [
+             "circle",
+             {
+              "cx": "10",
+              "cy": "-52",
+              "r": "15"
+             }
+            ],
+            [
+             "circle",
+             {
+              "cx": "24",
+              "cy": "-44",
+              "r": "14"
+             }
+            ],
+            [
+             "circle",
+             {
+              "cx": "-14",
+              "cy": "-32",
+              "r": "14"
+             }
+            ],
+            [
+             "circle",
+             {
+              "cx": "12",
+              "cy": "-32",
+              "r": "14"
+             }
+            ],
+            [
+             "circle",
+             {
+              "cx": "0",
+              "cy": "-42",
+              "r": "18"
+             }
+            ]
+           ],
+           [
+            "ellipse",
+            {
+             "cx": "36",
+             "cy": "-48",
+             "rx": "11",
+             "ry": "14",
+             "transform": "rotate(15 36 -48)",
+             "class": "dr-f-grey dr-o"
+            }
+           ],
+           [
+            "ellipse",
+            {
+             "cx": "28",
+             "cy": "-58",
+             "rx": "7",
+             "ry": "3.5",
+             "transform": "rotate(-25 28 -58)",
+             "class": "dr-f-grey dr-o"
+            }
+           ],
+           [
+            "circle",
+            {
+             "cx": "39",
+             "cy": "-51",
+             "r": "3.4",
+             "class": "dr-f-white"
+            }
+           ],
+           [
+            "circle",
+            {
+             "class": "dr-f-ink",
+             "cx": "40",
+             "cy": "-51",
+             "r": "1.8"
+            }
+           ],
+           [
+            "circle",
+            {
+             "cx": "-6",
+             "cy": "-54",
+             "r": "6",
+             "class": "dr-light"
+            }
+           ]
+          ],
+          [
+           "g",
+           {
+            "class": "dr-it dr-c-green",
+            "transform": "translate(80 584) scale(0.4 0.4)"
+           },
+           [
+            "polygon",
+            {
+             "points": "-16,0 -11,-20 -7,0 -3,-28 1,0 6,-24 9,0 14,-18 17,0",
+             "class": "dr-f-m dr-o"
+            }
+           ]
+          ]
+         ]
+        ]
+       ]
+      ],
+      "css": ".dr-o{stroke:#22242a;stroke-width:2.6;paint-order:stroke;stroke-linejoin:round;vector-effect:non-scaling-stroke}.dr-ou{fill:#22242a;stroke:#22242a;stroke-width:2.6;stroke-linejoin:round;vector-effect:non-scaling-stroke}.dr-su{fill:none;stroke:#22242a;stroke-linecap:round;stroke-linejoin:round}.dr-shade{fill:#000;fill-opacity:.14}.dr-light{fill:#fff;fill-opacity:.38}.dr-shadow{fill:#000;fill-opacity:.13}.dr-glass{fill:#bfe3fb;fill-opacity:.32}.dr-pane{fill:#bfe3fb}[class^=dr-s-],[class*=' dr-s-']{fill:none;stroke-linecap:round;stroke-linejoin:round}.dr-txt{font-family:Inter,Arial,sans-serif;font-weight:700;fill:#22242a}.dr-lab{font-family:Inter,Arial,sans-serif;font-weight:600;fill:#22242a;stroke:#fff;stroke-width:4;paint-order:stroke}.dr-txt-in{fill:#22242a;font-weight:600}.dr-twinkle{fill:#fff;fill-opacity:.85}.dr-sky-haze{fill:#fff;fill-opacity:.25}.dr-sky-sunset2{fill:#f48fa0;fill-opacity:.55}.dr-glow{fill:#ffe08a;fill-opacity:.55}.dr-sky-dawn2{fill:#ffe9a8;fill-opacity:.6}.dr-gr-dash{stroke:#fff;stroke-width:5;stroke-dasharray:36 26}.dr-gr-wave{fill:none;stroke:#e8f4ff;stroke-width:3;stroke-linecap:round}.dr-gr-rows{fill:none;stroke:#4f9a4b;stroke-width:7;stroke-opacity:.55}.dr-gr-ripple{fill:none;stroke:#d8bc7c;stroke-width:3;stroke-linecap:round}.dr-gr-dots{fill:#fff3a6}.dr-gr-leaves{fill:#c48a43;fill-opacity:.7}.dr-far-caps{fill:#fbfdff}.dr-far-lights{fill:#fff;fill-opacity:.45}.dr-wall-0{fill:#f4e4cd}.dr-wall-1{fill:#dde9da}.dr-wall-2{fill:#dce5f3}.dr-wallpaper{fill:none;stroke:#fff;stroke-width:12;stroke-opacity:.35}.dr-floor{fill:#c99a6a}.dr-floor-line{fill:none;stroke:#a97a4c;stroke-width:2.5}.dr-baseboard{fill:#fff;stroke:#a97a4c;stroke-width:1.5}.dr-deep{fill:#2b7fba;fill-opacity:.55}.dr-rays{fill:#fff;fill-opacity:.13}.dr-bubble{fill:#fff;fill-opacity:.15;stroke:#eaf7ff;stroke-width:2.5}.dr-overcast{fill:#7d8799;fill-opacity:.28}.dr-overcast-storm{fill:#283046;fill-opacity:.5}.dr-overcast-fog{fill:#fff;fill-opacity:.35}.dr-veil{fill:#141b36;fill-opacity:.38}.dr-rain{fill:none;stroke:#6f93c4;stroke-width:3;stroke-linecap:round;stroke-opacity:.75}.dr-flake{fill:#fff;stroke:#c9d6e4;stroke-width:1}.dr-fog{fill:#fff;fill-opacity:.5}.dr-wind{fill:none;stroke:#fff;stroke-width:4;stroke-linecap:round;stroke-opacity:.85}.dr-t-night .dr-pane,.dr-bg-night .dr-pane{fill:#ffd35c}.dr-t-sunset .dr-pane{fill:#f6b37f}.dr-t-night .dr-far-lights{fill:#ffd35c;fill-opacity:.95}.dr-t-night .dr-wall,.dr-t-night .dr-floor{filter:brightness(.72)}.dr-sea-autumn .dr-gr-grass,.dr-sea-autumn .dr-far{fill:#c4b25a}.dr-sea-autumn .dr-gr-grass2{fill:#ad9b49}.dr-sea-autumn .dr-far-trees{fill:#c98a4b}.dr-sea-spring .dr-gr-grass{fill:#8fd877}.dr-pal-pastel .dr-tone{filter:saturate(.55) brightness(1.12)}.dr-pal-warm .dr-tone{filter:sepia(.28) saturate(1.3) hue-rotate(-10deg)}.dr-pal-cool .dr-tone{filter:hue-rotate(14deg) saturate(.8) brightness(1.03)}.dr-pal-mono .dr-tone{filter:grayscale(1) contrast(1.05)}.dr-sky-day{fill:#cfeafd}.dr-sky-night{fill:#1b2445}.dr-sky-sunset{fill:#f6b37f}.dr-sky-sea{fill:#cfeafd}.dr-sky-snow{fill:#e6eef6}.dr-sky-paper{fill:#fbf6ea}.dr-sky-white{fill:#ffffff}.dr-sky-space{fill:#10142b}.dr-sky-dawn{fill:#f8d6c8}.dr-sky-room{fill:#f1e4d0}.dr-sky-underwater{fill:#6fbde6}.dr-gr-grass{fill:#7cc66b}.dr-gr-grass2{fill:#5fae55}.dr-gr-sand{fill:#efd59a}.dr-gr-snow{fill:#fbfdff}.dr-gr-snowshade{fill:#e4edf6}.dr-gr-road{fill:#6b7180}.dr-gr-walk{fill:#c9cdd4}.dr-gr-water{fill:#4f9fe0}.dr-gr-path{fill:#e9d4a3}.dr-gr-forest{fill:#5aa25c}.dr-gr-forest2{fill:#47904d}.dr-far{fill:#a8d79c}.dr-far-snow{fill:#e4edf6}.dr-far-trees{fill:#79b487}.dr-far-mtn{fill:#a3b6cf}.dr-far-city{fill:#b8c3d4}.dr-far-sand{fill:#f4ddab}.dr-f-blue{fill:#1e5bd8}.dr-s-blue{stroke:#1e5bd8}.dr-f-orange{fill:#e0782f}.dr-s-orange{stroke:#e0782f}.dr-f-green{fill:#2f9e5b}.dr-s-green{stroke:#2f9e5b}.dr-f-yellow{fill:#f2c230}.dr-s-yellow{stroke:#f2c230}.dr-f-pink{fill:#e46a9c}.dr-s-pink{stroke:#e46a9c}.dr-f-purple{fill:#7b62d9}.dr-s-purple{stroke:#7b62d9}.dr-f-grey{fill:#9aa1ad}.dr-s-grey{stroke:#9aa1ad}.dr-f-red{fill:#d9433c}.dr-s-red{stroke:#d9433c}.dr-f-teal{fill:#18a0b0}.dr-s-teal{stroke:#18a0b0}.dr-f-brown{fill:#9a5b2e}.dr-s-brown{stroke:#9a5b2e}.dr-f-black{fill:#2b2d33}.dr-s-black{stroke:#2b2d33}.dr-f-white{fill:#ffffff}.dr-s-white{stroke:#ffffff}.dr-f-skin{fill:#f3c9a0}.dr-s-skin{stroke:#f3c9a0}.dr-f-ink{fill:#22242a}.dr-s-ink{stroke:#22242a}.dr-f-cream{fill:#fbecd0}.dr-s-cream{stroke:#fbecd0}.dr-f-sky{fill:#bfe3fb}.dr-s-sky{stroke:#bfe3fb}.dr-f-leaf{fill:#3e9d4f}.dr-s-leaf{stroke:#3e9d4f}.dr-f-wood{fill:#a8693a}.dr-s-wood{stroke:#a8693a}.dr-f-gold{fill:#e9b524}.dr-s-gold{stroke:#e9b524}.dr-f-skin2{fill:#d9a072}.dr-s-skin2{stroke:#d9a072}.dr-f-skin3{fill:#8f5c3c}.dr-s-skin3{stroke:#8f5c3c}.dr-f-stone{fill:#a9a49b}.dr-s-stone{stroke:#a9a49b}.dr-f-glow{fill:#ffd35c}.dr-s-glow{stroke:#ffd35c}.dr-c-blue .dr-f-m{fill:#1e5bd8}.dr-c-blue .dr-s-m{stroke:#1e5bd8}.dr-c-orange .dr-f-m{fill:#e0782f}.dr-c-orange .dr-s-m{stroke:#e0782f}.dr-c-green .dr-f-m{fill:#2f9e5b}.dr-c-green .dr-s-m{stroke:#2f9e5b}.dr-c-yellow .dr-f-m{fill:#f2c230}.dr-c-yellow .dr-s-m{stroke:#f2c230}.dr-c-pink .dr-f-m{fill:#e46a9c}.dr-c-pink .dr-s-m{stroke:#e46a9c}.dr-c-purple .dr-f-m{fill:#7b62d9}.dr-c-purple .dr-s-m{stroke:#7b62d9}.dr-c-grey .dr-f-m{fill:#9aa1ad}.dr-c-grey .dr-s-m{stroke:#9aa1ad}.dr-c-red .dr-f-m{fill:#d9433c}.dr-c-red .dr-s-m{stroke:#d9433c}.dr-c-teal .dr-f-m{fill:#18a0b0}.dr-c-teal .dr-s-m{stroke:#18a0b0}.dr-c-brown .dr-f-m{fill:#9a5b2e}.dr-c-brown .dr-s-m{stroke:#9a5b2e}.dr-c-black .dr-f-m{fill:#2b2d33}.dr-c-black .dr-s-m{stroke:#2b2d33}.dr-c-white .dr-f-m{fill:#ffffff}.dr-c-white .dr-s-m{stroke:#ffffff}.dr-c-blue .dr-txt{fill:#1e5bd8}.dr-c-orange .dr-txt{fill:#e0782f}.dr-c-green .dr-txt{fill:#2f9e5b}.dr-c-yellow .dr-txt{fill:#f2c230}.dr-c-pink .dr-txt{fill:#e46a9c}.dr-c-purple .dr-txt{fill:#7b62d9}.dr-c-grey .dr-txt{fill:#9aa1ad}.dr-c-red .dr-txt{fill:#d9433c}.dr-c-teal .dr-txt{fill:#18a0b0}.dr-c-brown .dr-txt{fill:#9a5b2e}.dr-c-black .dr-txt{fill:#2b2d33}.dr-t-night .dr-far,.dr-t-night .dr-far-trees,.dr-t-night .dr-far-city,.dr-t-night .dr-far-mtn,.dr-t-night .dr-far-sand{filter:brightness(.55)}.dr-style-line .dr-tone [class*=dr-f-],.dr-style-line .dr-pane,.dr-style-line .dr-back *{fill:#fff}.dr-style-line .dr-back *{stroke:#22242a;stroke-width:2.5;fill-opacity:1}.dr-style-line .dr-back > rect:first-child{stroke:none}.dr-style-line .dr-shade,.dr-style-line .dr-light,.dr-style-line .dr-shadow,.dr-style-line .dr-glass,.dr-style-line .dr-overcast,.dr-style-line .dr-falling{fill:none}.dr-style-line .dr-s-m,.dr-style-line .dr-s-skin,.dr-style-line .dr-s-green,.dr-style-line .dr-s-orange,.dr-style-line .dr-s-grey,.dr-style-line .dr-s-wood,.dr-style-line .dr-s-pink,.dr-style-line .dr-s-purple,.dr-style-line .dr-s-white,.dr-style-line .dr-s-black{stroke:#fff}.dr-style-line .dr-s-blue,.dr-style-line .dr-s-yellow,.dr-style-line .dr-s-sky,.dr-style-line .dr-s-red,.dr-style-line .dr-s-brown,.dr-style-line .dr-s-gold{stroke:#22242a}.dr-style-line .dr-f-ink,.dr-style-line .dr-txt{fill:#22242a}.dr-style-line .dr-o,.dr-style-line .dr-ou{stroke-width:3}.dr-paper{fill:#fffdf7}.dr-style-crayon .dr-scene{filter:url(#dr-fx-crayon)}.dr-style-crayon .dr-o,.dr-style-crayon .dr-ou{stroke-width:3.6}.dr-style-crayon .dr-back > rect:first-child,.dr-style-crayon .dr-sky-haze{fill:#fffdf7}.dr-style-crayon .dr-tone{filter:saturate(1.25)}.dr-style-pencil .dr-scene{filter:url(#dr-fx-pencil)}.dr-style-pencil .dr-tone{filter:grayscale(1) contrast(.8) brightness(1.22)}.dr-style-pencil .dr-o,.dr-style-pencil .dr-ou{stroke:#3d3f45;stroke-width:2}.dr-style-pencil .dr-shade{fill-opacity:.3}.dr-style-watercolor .dr-scene{filter:url(#dr-fx-watercolor)}.dr-style-watercolor .dr-tone{filter:saturate(.8) brightness(1.1)}.dr-style-watercolor .dr-o{stroke-opacity:.3}.dr-style-watercolor .dr-ou{fill-opacity:.22;stroke-opacity:.22}.dr-style-watercolor .dr-items{opacity:.9}",
+      "alt": "Dessin : un mouton blanc au centre dans un pré fleuri, un soleil jaune en haut à droite, une touffe d'herbe verte à gauche ; un ciel de jour.",
+      "items": [
+       "Un soleil jaune en haut à droite",
+       "Un mouton blanc au centre",
+       "Une touffe d'herbe verte à gauche"
+      ],
+      "asks": [
+       "Une autre version",
+       "Passe en style crayon",
+       "La nuit"
+      ],
+      "version": 1,
+      "history": [],
+      "dropped": [],
+      "origin": "rules",
+      "source": {
+       "label": "Dessin de Bird à partir de votre demande",
+       "license": "Libre réutilisation (CC0 / vos créations)"
+      },
+      "shapes": "Formes de Bird, CC0 (libre réutilisation)"
+     },
+     "items": 3,
+     "origin": "rules",
+     "version": 1,
+     "composer": {
+      "skipped": "router off"
+     }
+    },
+    "arguments": {
+     "subject": "mouton dans un pré"
+    }
+   }
+  ],
+  "chart_specs": [],
+  "widget_raw": [
+   {
+    "type": "draw",
+    "version": 1,
+    "kind": null,
+    "title": "Mouton dans un pré"
+   }
+  ],
+  "gave_up": false,
+  "plan_events": 0,
+  "todo": false,
+  "tokens_out": 314,
+  "tokens_in": 30256,
+  "statuses": [
+   "done"
+  ],
+  "right_tool": true,
+  "done": true,
+  "from_memory": false,
+  "unsourced_figures": false,
+  "arm": "after"
+ },
+ {
+  "id": "drawing_edit",
+  "seconds": 4.0,
+  "error": "",
+  "tools": [
+   "draw_scene",
+   "draw_scene"
+  ],
+  "failed": [
+   "draw_scene"
+  ],
+  "calls": 2,
+  "canvas": [],
+  "charts": 0,
+  "widgets": [
+   "draw"
+  ],
+  "files": [],
+  "draft": false,
+  "answer": "Voici le mouton dans un pré, avec un soleil ajouté.",
+  "stop": "answer",
+  "data_ok": false,
+  "steps_raw": [
+   {
+    "tool": "draw_scene",
+    "status": "error",
+    "summary": "invalid arguments for draw_scene (arguments): 'subject' is a required property. Call draw_scene again with corrected arguments, for example {\"subject\": \"un mouton dans un pré\"}",
+    "info": {
+     "internal": true
+    },
+    "arguments": {
+     "description": "ajoute un soleil",
+     "edit": "change"
+    }
+   },
+   {
+    "tool": "draw_scene",
+    "status": "done",
+    "summary": "481 caractères rendus au modèle",
+    "info": {
+     "widget": {
+      "type": "draw",
+      "v": 1,
+      "title": "Mouton dans un pré",
+      "scene": {
+       "title": "Mouton dans un pré",
+       "background": "day",
+       "ground": "meadow",
+       "items": [
+        {
+         "kind": "sun",
+         "x": 74.0,
+         "y": 13.0,
+         "size": 18.0,
+         "role": "dress"
+        },
+        {
+         "kind": "sun",
+         "x": 91.0,
+         "y": 17.0,
+         "size": 18.0
+        },
+        {
+         "kind": "sheep",
+         "x": 62.0,
+         "y": 70.0,
+         "size": 29.7,
+         "flip": true,
+         "role": "subject"
+        },
+        {
+         "kind": "grass_tuft",
+         "x": 10.0,
+         "y": 73.0,
+         "size": 5.0,
+         "role": "dress"
+        }
+       ],
+       "composition": "scene",
+       "setting": "meadow",
+       "variant": 78,
+       "asked": [
+        "setting"
+       ]
+      },
+      "nodes": [
+       "svg",
+       {
+        "viewBox": "0 0 800 600",
+        "class": "dr-svg dr-bg-day dr-style-flat dr-t-day",
+        "role": "img",
+        "focusable": "false"
+       },
+       [
+        "title",
+        {},
+        "Mouton dans un pré"
+       ],
+       [
+        "desc",
+        {},
+        "Dessin : un mouton blanc au centre dans un pré fleuri, deux soleils jaunes, une touffe d'herbe verte à gauche ; un ciel de jour."
+       ],
+       [
+        "g",
+        {
+         "class": "dr-scene"
+        },
+        [
+         "g",
+         {
+          "class": "dr-tone"
+         },
+         [
+          "g",
+          {
+           "class": "dr-back"
+          },
+          [
+           "rect",
+           {
+            "class": "dr-sky-day",
+            "x": "0",
+            "y": "0",
+            "width": "800",
+            "height": "600"
+           }
+          ],
+          [
+           "rect",
+           {
+            "class": "dr-sky-haze",
+            "x": "0",
+            "y": "300",
+            "width": "800",
+            "height": "140"
+           }
+          ],
+          [
+           "path",
+           {
+            "class": "dr-far",
+            "d": "M0 444 C 90 370 210 370 300 444 C 390 394 520 394 620 444 C 690 412 760 412 800 444 L 800 450 L 0 450 Z"
+           }
+          ],
+          [
+           "path",
+           {
+            "class": "dr-gr-grass",
+            "d": "M0 440 Q 200 424 400 438 T 800 434 L 800 600 L 0 600 Z"
+           }
+          ],
+          [
+           "path",
+           {
+            "class": "dr-gr-grass2",
+            "d": "M0 500 Q 250 480 520 498 T 800 490 L 800 600 L 0 600 Z"
+           }
+          ],
+          [
+           "g",
+           {
+            "class": "dr-gr-dots"
+           },
+           [
+            "circle",
+            {
+             "cx": "521",
+             "cy": "454",
+             "r": "3.2"
+            }
+           ],
+           [
+            "circle",
+            {
+             "cx": "652",
+             "cy": "501",
+             "r": "3.2"
+            }
+           ],
+           [
+            "circle",
+            {
+             "cx": "783",
+             "cy": "548",
+             "r": "3.2"
+            }
+           ],
+           [
+            "circle",
+            {
+             "cx": "124",
+             "cy": "455",
+             "r": "3.2"
+            }
+           ],
+           [
+            "circle",
+            {
+             "cx": "255",
+             "cy": "502",
+             "r": "3.2"
+            }
+           ],
+           [
+            "circle",
+            {
+             "cx": "386",
+             "cy": "549",
+             "r": "3.2"
+            }
+           ],
+           [
+            "circle",
+            {
+             "cx": "517",
+             "cy": "456",
+             "r": "3.2"
+            }
+           ],
+           [
+            "circle",
+            {
+             "cx": "648",
+             "cy": "503",
+             "r": "3.2"
+            }
+           ],
+           [
+            "circle",
+            {
+             "cx": "779",
+             "cy": "550",
+             "r": "3.2"
+            }
+           ],
+           [
+            "circle",
+            {
+             "cx": "120",
+             "cy": "457",
+             "r": "3.2"
+            }
+           ],
+           [
+            "circle",
+            {
+             "cx": "251",
+             "cy": "504",
+             "r": "3.2"
+            }
+           ],
+           [
+            "circle",
+            {
+             "cx": "382",
+             "cy": "551",
+             "r": "3.2"
+            }
+           ],
+           [
+            "circle",
+            {
+             "cx": "513",
+             "cy": "458",
+             "r": "3.2"
+            }
+           ],
+           [
+            "circle",
+            {
+             "cx": "644",
+             "cy": "505",
+             "r": "3.2"
+            }
+           ],
+           [
+            "circle",
+            {
+             "cx": "775",
+             "cy": "552",
+             "r": "3.2"
+            }
+           ],
+           [
+            "circle",
+            {
+             "cx": "116",
+             "cy": "459",
+             "r": "3.2"
+            }
+           ],
+           [
+            "circle",
+            {
+             "cx": "247",
+             "cy": "506",
+             "r": "3.2"
+            }
+           ],
+           [
+            "circle",
+            {
+             "cx": "378",
+             "cy": "553",
+             "r": "3.2"
+            }
+           ],
+           [
+            "circle",
+            {
+             "cx": "509",
+             "cy": "460",
+             "r": "3.2"
+            }
+           ],
+           [
+            "circle",
+            {
+             "cx": "640",
+             "cy": "507",
+             "r": "3.2"
+            }
+           ],
+           [
+            "circle",
+            {
+             "cx": "771",
+             "cy": "554",
+             "r": "3.2"
+            }
+           ],
+           [
+            "circle",
+            {
+             "cx": "112",
+             "cy": "461",
+             "r": "3.2"
+            }
+           ],
+           [
+            "circle",
+            {
+             "cx": "243",
+             "cy": "508",
+             "r": "3.2"
+            }
+           ],
+           [
+            "circle",
+            {
+             "cx": "374",
+             "cy": "555",
+             "r": "3.2"
+            }
+           ],
+           [
+            "circle",
+            {
+             "cx": "505",
+             "cy": "462",
+             "r": "3.2"
+            }
+           ],
+           [
+            "circle",
+            {
+             "cx": "636",
+             "cy": "509",
+             "r": "3.2"
+            }
+           ]
+          ]
+         ],
+         [
+          "g",
+          {
+           "class": "dr-items"
+          },
+          [
+           "g",
+           {
+            "class": "dr-it dr-c-yellow",
+            "transform": "translate(592 104) scale(1.44 1.44)"
+           },
+           [
+            "g",
+            {
+             "class": "dr-f-m dr-u"
+            },
+            [
+             "polygon",
+             {
+              "points": "33.6,-5.3 50,0 33.6,5.3"
+             }
+            ],
+            [
+             "polygon",
+             {
+              "points": "31.7,12.2 43.3,25 26.4,21.4"
+             }
+            ],
+            [
+             "polygon",
+             {
+              "points": "21.4,26.4 25,43.3 12.2,31.7"
+             }
+            ],
+            [
+             "polygon",
+             {
+              "points": "5.3,33.6 0,50 -5.3,33.6"
+             }
+            ],
+            [
+             "polygon",
+             {
+              "points": "-12.2,31.7 -25,43.3 -21.4,26.4"
+             }
+            ],
+            [
+             "polygon",
+             {
+              "points": "-26.4,21.4 -43.3,25 -31.7,12.2"
+             }
+            ],
+            [
+             "polygon",
+             {
+              "points": "-33.6,5.3 -50,0 -33.6,-5.3"
+             }
+            ],
+            [
+             "polygon",
+             {
+              "points": "-31.7,-12.2 -43.3,-25 -26.4,-21.4"
+             }
+            ],
+            [
+             "polygon",
+             {
+              "points": "-21.4,-26.4 -25,-43.3 -12.2,-31.7"
+             }
+            ],
+            [
+             "polygon",
+             {
+              "points": "-5.3,-33.6 0,-50 5.3,-33.6"
+             }
+            ],
+            [
+             "polygon",
+             {
+              "points": "12.2,-31.7 25,-43.3 21.4,-26.4"
+             }
+            ],
+            [
+             "polygon",
+             {
+              "points": "26.4,-21.4 43.3,-25 31.7,-12.2"
+             }
+            ]
+           ],
+           [
+            "circle",
+            {
+             "cx": "0",
+             "cy": "0",
+             "r": "30",
+             "class": "dr-f-m dr-o"
+            }
+           ],
+           [
+            "circle",
+            {
+             "cx": "-9",
+             "cy": "-9",
+             "r": "9",
+             "class": "dr-light"
+            }
+           ]
+          ],
+          [
+           "g",
+           {
+            "class": "dr-it dr-c-yellow",
+            "transform": "translate(728 136) scale(1.44 1.44)"
+           },
+           [
+            "g",
+            {
+             "class": "dr-f-m dr-u"
+            },
+            [
+             "polygon",
+             {
+              "points": "33.6,-5.3 50,0 33.6,5.3"
+             }
+            ],
+            [
+             "polygon",
+             {
+              "points": "31.7,12.2 43.3,25 26.4,21.4"
+             }
+            ],
+            [
+             "polygon",
+             {
+              "points": "21.4,26.4 25,43.3 12.2,31.7"
+             }
+            ],
+            [
+             "polygon",
+             {
+              "points": "5.3,33.6 0,50 -5.3,33.6"
+             }
+            ],
+            [
+             "polygon",
+             {
+              "points": "-12.2,31.7 -25,43.3 -21.4,26.4"
+             }
+            ],
+            [
+             "polygon",
+             {
+              "points": "-26.4,21.4 -43.3,25 -31.7,12.2"
+             }
+            ],
+            [
+             "polygon",
+             {
+              "points": "-33.6,5.3 -50,0 -33.6,-5.3"
+             }
+            ],
+            [
+             "polygon",
+             {
+              "points": "-31.7,-12.2 -43.3,-25 -26.4,-21.4"
+             }
+            ],
+            [
+             "polygon",
+             {
+              "points": "-21.4,-26.4 -25,-43.3 -12.2,-31.7"
+             }
+            ],
+            [
+             "polygon",
+             {
+              "points": "-5.3,-33.6 0,-50 5.3,-33.6"
+             }
+            ],
+            [
+             "polygon",
+             {
+              "points": "12.2,-31.7 25,-43.3 21.4,-26.4"
+             }
+            ],
+            [
+             "polygon",
+             {
+              "points": "26.4,-21.4 43.3,-25 31.7,-12.2"
+             }
+            ]
+           ],
+           [
+            "circle",
+            {
+             "cx": "0",
+             "cy": "0",
+             "r": "30",
+             "class": "dr-f-m dr-o"
+            }
+           ],
+           [
+            "circle",
+            {
+             "cx": "-9",
+             "cy": "-9",
+             "r": "9",
+             "class": "dr-light"
+            }
+           ]
+          ],
+          [
+           "ellipse",
+           {
+            "class": "dr-shadow",
+            "cx": "496",
+            "cy": "559",
+            "rx": "119.8",
+            "ry": "15.6"
+           }
+          ],
+          [
+           "g",
+           {
+            "class": "dr-it dr-c-white",
+            "transform": "translate(496 560) scale(-2.376 2.376)"
+           },
+           [
+            "g",
+            {
+             "class": "dr-f-ink dr-u"
+            },
+            [
+             "rect",
+             {
+              "x": "-24",
+              "y": "-24",
+              "width": "6",
+              "height": "24",
+              "rx": "2"
+             }
+            ],
+            [
+             "rect",
+             {
+              "x": "-12",
+              "y": "-24",
+              "width": "6",
+              "height": "24",
+              "rx": "2"
+             }
+            ],
+            [
+             "rect",
+             {
+              "x": "8",
+              "y": "-24",
+              "width": "6",
+              "height": "24",
+              "rx": "2"
+             }
+            ],
+            [
+             "rect",
+             {
+              "x": "20",
+              "y": "-24",
+              "width": "6",
+              "height": "24",
+              "rx": "2"
+             }
+            ]
+           ],
+           [
+            "g",
+            {
+             "class": "dr-f-m dr-u"
+            },
+            [
+             "circle",
+             {
+              "cx": "-24",
+              "cy": "-44",
+              "r": "14"
+             }
+            ],
+            [
+             "circle",
+             {
+              "cx": "-8",
+              "cy": "-52",
+              "r": "15"
+             }
+            ],
+            [
+             "circle",
+             {
+              "cx": "10",
+              "cy": "-52",
+              "r": "15"
+             }
+            ],
+            [
+             "circle",
+             {
+              "cx": "24",
+              "cy": "-44",
+              "r": "14"
+             }
+            ],
+            [
+             "circle",
+             {
+              "cx": "-14",
+              "cy": "-32",
+              "r": "14"
+             }
+            ],
+            [
+             "circle",
+             {
+              "cx": "12",
+              "cy": "-32",
+              "r": "14"
+             }
+            ],
+            [
+             "circle",
+             {
+              "cx": "0",
+              "cy": "-42",
+              "r": "18"
+             }
+            ]
+           ],
+           [
+            "ellipse",
+            {
+             "cx": "36",
+             "cy": "-48",
+             "rx": "11",
+             "ry": "14",
+             "transform": "rotate(15 36 -48)",
+             "class": "dr-f-grey dr-o"
+            }
+           ],
+           [
+            "ellipse",
+            {
+             "cx": "28",
+             "cy": "-58",
+             "rx": "7",
+             "ry": "3.5",
+             "transform": "rotate(-25 28 -58)",
+             "class": "dr-f-grey dr-o"
+            }
+           ],
+           [
+            "circle",
+            {
+             "cx": "39",
+             "cy": "-51",
+             "r": "3.4",
+             "class": "dr-f-white"
+            }
+           ],
+           [
+            "circle",
+            {
+             "class": "dr-f-ink",
+             "cx": "40",
+             "cy": "-51",
+             "r": "1.8"
+            }
+           ],
+           [
+            "circle",
+            {
+             "cx": "-6",
+             "cy": "-54",
+             "r": "6",
+             "class": "dr-light"
+            }
+           ]
+          ],
+          [
+           "g",
+           {
+            "class": "dr-it dr-c-green",
+            "transform": "translate(80 584) scale(0.4 0.4)"
+           },
+           [
+            "polygon",
+            {
+             "points": "-16,0 -11,-20 -7,0 -3,-28 1,0 6,-24 9,0 14,-18 17,0",
+             "class": "dr-f-m dr-o"
+            }
+           ]
+          ]
+         ]
+        ]
+       ]
+      ],
+      "css": ".dr-o{stroke:#22242a;stroke-width:2.6;paint-order:stroke;stroke-linejoin:round;vector-effect:non-scaling-stroke}.dr-ou{fill:#22242a;stroke:#22242a;stroke-width:2.6;stroke-linejoin:round;vector-effect:non-scaling-stroke}.dr-su{fill:none;stroke:#22242a;stroke-linecap:round;stroke-linejoin:round}.dr-shade{fill:#000;fill-opacity:.14}.dr-light{fill:#fff;fill-opacity:.38}.dr-shadow{fill:#000;fill-opacity:.13}.dr-glass{fill:#bfe3fb;fill-opacity:.32}.dr-pane{fill:#bfe3fb}[class^=dr-s-],[class*=' dr-s-']{fill:none;stroke-linecap:round;stroke-linejoin:round}.dr-txt{font-family:Inter,Arial,sans-serif;font-weight:700;fill:#22242a}.dr-lab{font-family:Inter,Arial,sans-serif;font-weight:600;fill:#22242a;stroke:#fff;stroke-width:4;paint-order:stroke}.dr-txt-in{fill:#22242a;font-weight:600}.dr-twinkle{fill:#fff;fill-opacity:.85}.dr-sky-haze{fill:#fff;fill-opacity:.25}.dr-sky-sunset2{fill:#f48fa0;fill-opacity:.55}.dr-glow{fill:#ffe08a;fill-opacity:.55}.dr-sky-dawn2{fill:#ffe9a8;fill-opacity:.6}.dr-gr-dash{stroke:#fff;stroke-width:5;stroke-dasharray:36 26}.dr-gr-wave{fill:none;stroke:#e8f4ff;stroke-width:3;stroke-linecap:round}.dr-gr-rows{fill:none;stroke:#4f9a4b;stroke-width:7;stroke-opacity:.55}.dr-gr-ripple{fill:none;stroke:#d8bc7c;stroke-width:3;stroke-linecap:round}.dr-gr-dots{fill:#fff3a6}.dr-gr-leaves{fill:#c48a43;fill-opacity:.7}.dr-far-caps{fill:#fbfdff}.dr-far-lights{fill:#fff;fill-opacity:.45}.dr-wall-0{fill:#f4e4cd}.dr-wall-1{fill:#dde9da}.dr-wall-2{fill:#dce5f3}.dr-wallpaper{fill:none;stroke:#fff;stroke-width:12;stroke-opacity:.35}.dr-floor{fill:#c99a6a}.dr-floor-line{fill:none;stroke:#a97a4c;stroke-width:2.5}.dr-baseboard{fill:#fff;stroke:#a97a4c;stroke-width:1.5}.dr-deep{fill:#2b7fba;fill-opacity:.55}.dr-rays{fill:#fff;fill-opacity:.13}.dr-bubble{fill:#fff;fill-opacity:.15;stroke:#eaf7ff;stroke-width:2.5}.dr-overcast{fill:#7d8799;fill-opacity:.28}.dr-overcast-storm{fill:#283046;fill-opacity:.5}.dr-overcast-fog{fill:#fff;fill-opacity:.35}.dr-veil{fill:#141b36;fill-opacity:.38}.dr-rain{fill:none;stroke:#6f93c4;stroke-width:3;stroke-linecap:round;stroke-opacity:.75}.dr-flake{fill:#fff;stroke:#c9d6e4;stroke-width:1}.dr-fog{fill:#fff;fill-opacity:.5}.dr-wind{fill:none;stroke:#fff;stroke-width:4;stroke-linecap:round;stroke-opacity:.85}.dr-t-night .dr-pane,.dr-bg-night .dr-pane{fill:#ffd35c}.dr-t-sunset .dr-pane{fill:#f6b37f}.dr-t-night .dr-far-lights{fill:#ffd35c;fill-opacity:.95}.dr-t-night .dr-wall,.dr-t-night .dr-floor{filter:brightness(.72)}.dr-sea-autumn .dr-gr-grass,.dr-sea-autumn .dr-far{fill:#c4b25a}.dr-sea-autumn .dr-gr-grass2{fill:#ad9b49}.dr-sea-autumn .dr-far-trees{fill:#c98a4b}.dr-sea-spring .dr-gr-grass{fill:#8fd877}.dr-pal-pastel .dr-tone{filter:saturate(.55) brightness(1.12)}.dr-pal-warm .dr-tone{filter:sepia(.28) saturate(1.3) hue-rotate(-10deg)}.dr-pal-cool .dr-tone{filter:hue-rotate(14deg) saturate(.8) brightness(1.03)}.dr-pal-mono .dr-tone{filter:grayscale(1) contrast(1.05)}.dr-sky-day{fill:#cfeafd}.dr-sky-night{fill:#1b2445}.dr-sky-sunset{fill:#f6b37f}.dr-sky-sea{fill:#cfeafd}.dr-sky-snow{fill:#e6eef6}.dr-sky-paper{fill:#fbf6ea}.dr-sky-white{fill:#ffffff}.dr-sky-space{fill:#10142b}.dr-sky-dawn{fill:#f8d6c8}.dr-sky-room{fill:#f1e4d0}.dr-sky-underwater{fill:#6fbde6}.dr-gr-grass{fill:#7cc66b}.dr-gr-grass2{fill:#5fae55}.dr-gr-sand{fill:#efd59a}.dr-gr-snow{fill:#fbfdff}.dr-gr-snowshade{fill:#e4edf6}.dr-gr-road{fill:#6b7180}.dr-gr-walk{fill:#c9cdd4}.dr-gr-water{fill:#4f9fe0}.dr-gr-path{fill:#e9d4a3}.dr-gr-forest{fill:#5aa25c}.dr-gr-forest2{fill:#47904d}.dr-far{fill:#a8d79c}.dr-far-snow{fill:#e4edf6}.dr-far-trees{fill:#79b487}.dr-far-mtn{fill:#a3b6cf}.dr-far-city{fill:#b8c3d4}.dr-far-sand{fill:#f4ddab}.dr-f-blue{fill:#1e5bd8}.dr-s-blue{stroke:#1e5bd8}.dr-f-orange{fill:#e0782f}.dr-s-orange{stroke:#e0782f}.dr-f-green{fill:#2f9e5b}.dr-s-green{stroke:#2f9e5b}.dr-f-yellow{fill:#f2c230}.dr-s-yellow{stroke:#f2c230}.dr-f-pink{fill:#e46a9c}.dr-s-pink{stroke:#e46a9c}.dr-f-purple{fill:#7b62d9}.dr-s-purple{stroke:#7b62d9}.dr-f-grey{fill:#9aa1ad}.dr-s-grey{stroke:#9aa1ad}.dr-f-red{fill:#d9433c}.dr-s-red{stroke:#d9433c}.dr-f-teal{fill:#18a0b0}.dr-s-teal{stroke:#18a0b0}.dr-f-brown{fill:#9a5b2e}.dr-s-brown{stroke:#9a5b2e}.dr-f-black{fill:#2b2d33}.dr-s-black{stroke:#2b2d33}.dr-f-white{fill:#ffffff}.dr-s-white{stroke:#ffffff}.dr-f-skin{fill:#f3c9a0}.dr-s-skin{stroke:#f3c9a0}.dr-f-ink{fill:#22242a}.dr-s-ink{stroke:#22242a}.dr-f-cream{fill:#fbecd0}.dr-s-cream{stroke:#fbecd0}.dr-f-sky{fill:#bfe3fb}.dr-s-sky{stroke:#bfe3fb}.dr-f-leaf{fill:#3e9d4f}.dr-s-leaf{stroke:#3e9d4f}.dr-f-wood{fill:#a8693a}.dr-s-wood{stroke:#a8693a}.dr-f-gold{fill:#e9b524}.dr-s-gold{stroke:#e9b524}.dr-f-skin2{fill:#d9a072}.dr-s-skin2{stroke:#d9a072}.dr-f-skin3{fill:#8f5c3c}.dr-s-skin3{stroke:#8f5c3c}.dr-f-stone{fill:#a9a49b}.dr-s-stone{stroke:#a9a49b}.dr-f-glow{fill:#ffd35c}.dr-s-glow{stroke:#ffd35c}.dr-c-blue .dr-f-m{fill:#1e5bd8}.dr-c-blue .dr-s-m{stroke:#1e5bd8}.dr-c-orange .dr-f-m{fill:#e0782f}.dr-c-orange .dr-s-m{stroke:#e0782f}.dr-c-green .dr-f-m{fill:#2f9e5b}.dr-c-green .dr-s-m{stroke:#2f9e5b}.dr-c-yellow .dr-f-m{fill:#f2c230}.dr-c-yellow .dr-s-m{stroke:#f2c230}.dr-c-pink .dr-f-m{fill:#e46a9c}.dr-c-pink .dr-s-m{stroke:#e46a9c}.dr-c-purple .dr-f-m{fill:#7b62d9}.dr-c-purple .dr-s-m{stroke:#7b62d9}.dr-c-grey .dr-f-m{fill:#9aa1ad}.dr-c-grey .dr-s-m{stroke:#9aa1ad}.dr-c-red .dr-f-m{fill:#d9433c}.dr-c-red .dr-s-m{stroke:#d9433c}.dr-c-teal .dr-f-m{fill:#18a0b0}.dr-c-teal .dr-s-m{stroke:#18a0b0}.dr-c-brown .dr-f-m{fill:#9a5b2e}.dr-c-brown .dr-s-m{stroke:#9a5b2e}.dr-c-black .dr-f-m{fill:#2b2d33}.dr-c-black .dr-s-m{stroke:#2b2d33}.dr-c-white .dr-f-m{fill:#ffffff}.dr-c-white .dr-s-m{stroke:#ffffff}.dr-c-blue .dr-txt{fill:#1e5bd8}.dr-c-orange .dr-txt{fill:#e0782f}.dr-c-green .dr-txt{fill:#2f9e5b}.dr-c-yellow .dr-txt{fill:#f2c230}.dr-c-pink .dr-txt{fill:#e46a9c}.dr-c-purple .dr-txt{fill:#7b62d9}.dr-c-grey .dr-txt{fill:#9aa1ad}.dr-c-red .dr-txt{fill:#d9433c}.dr-c-teal .dr-txt{fill:#18a0b0}.dr-c-brown .dr-txt{fill:#9a5b2e}.dr-c-black .dr-txt{fill:#2b2d33}.dr-t-night .dr-far,.dr-t-night .dr-far-trees,.dr-t-night .dr-far-city,.dr-t-night .dr-far-mtn,.dr-t-night .dr-far-sand{filter:brightness(.55)}.dr-style-line .dr-tone [class*=dr-f-],.dr-style-line .dr-pane,.dr-style-line .dr-back *{fill:#fff}.dr-style-line .dr-back *{stroke:#22242a;stroke-width:2.5;fill-opacity:1}.dr-style-line .dr-back > rect:first-child{stroke:none}.dr-style-line .dr-shade,.dr-style-line .dr-light,.dr-style-line .dr-shadow,.dr-style-line .dr-glass,.dr-style-line .dr-overcast,.dr-style-line .dr-falling{fill:none}.dr-style-line .dr-s-m,.dr-style-line .dr-s-skin,.dr-style-line .dr-s-green,.dr-style-line .dr-s-orange,.dr-style-line .dr-s-grey,.dr-style-line .dr-s-wood,.dr-style-line .dr-s-pink,.dr-style-line .dr-s-purple,.dr-style-line .dr-s-white,.dr-style-line .dr-s-black{stroke:#fff}.dr-style-line .dr-s-blue,.dr-style-line .dr-s-yellow,.dr-style-line .dr-s-sky,.dr-style-line .dr-s-red,.dr-style-line .dr-s-brown,.dr-style-line .dr-s-gold{stroke:#22242a}.dr-style-line .dr-f-ink,.dr-style-line .dr-txt{fill:#22242a}.dr-style-line .dr-o,.dr-style-line .dr-ou{stroke-width:3}.dr-paper{fill:#fffdf7}.dr-style-crayon .dr-scene{filter:url(#dr-fx-crayon)}.dr-style-crayon .dr-o,.dr-style-crayon .dr-ou{stroke-width:3.6}.dr-style-crayon .dr-back > rect:first-child,.dr-style-crayon .dr-sky-haze{fill:#fffdf7}.dr-style-crayon .dr-tone{filter:saturate(1.25)}.dr-style-pencil .dr-scene{filter:url(#dr-fx-pencil)}.dr-style-pencil .dr-tone{filter:grayscale(1) contrast(.8) brightness(1.22)}.dr-style-pencil .dr-o,.dr-style-pencil .dr-ou{stroke:#3d3f45;stroke-width:2}.dr-style-pencil .dr-shade{fill-opacity:.3}.dr-style-watercolor .dr-scene{filter:url(#dr-fx-watercolor)}.dr-style-watercolor .dr-tone{filter:saturate(.8) brightness(1.1)}.dr-style-watercolor .dr-o{stroke-opacity:.3}.dr-style-watercolor .dr-ou{fill-opacity:.22;stroke-opacity:.22}.dr-style-watercolor .dr-items{opacity:.9}",
+      "alt": "Dessin : un mouton blanc au centre dans un pré fleuri, deux soleils jaunes, une touffe d'herbe verte à gauche ; un ciel de jour.",
+      "items": [
+       "Un soleil jaune en haut à droite",
+       "Un soleil jaune en haut à droite",
+       "Un mouton blanc au centre",
+       "Une touffe d'herbe verte à gauche"
+      ],
+      "asks": [
+       "Une autre version",
+       "Passe en style crayon",
+       "La nuit"
+      ],
+      "version": 2,
+      "history": [
+       {
+        "title": "Mouton dans un pré",
+        "background": "day",
+        "ground": "meadow",
+        "items": [
+         {
+          "kind": "sun",
+          "x": 74.0,
+          "y": 13.0,
+          "size": 18.0,
+          "role": "dress"
+         },
+         {
+          "kind": "sheep",
+          "x": 62.0,
+          "y": 70.0,
+          "size": 29.7,
+          "flip": true,
+          "role": "subject"
+         },
+         {
+          "kind": "grass_tuft",
+          "x": 10.0,
+          "y": 73.0,
+          "size": 5.0,
+          "role": "dress"
+         }
+        ],
+        "composition": "scene",
+        "setting": "meadow",
+        "variant": 78,
+        "asked": [
+         "setting"
+        ]
+       }
+      ],
+      "dropped": [],
+      "origin": "rules",
+      "source": {
+       "label": "Dessin de Bird à partir de votre demande",
+       "license": "Libre réutilisation (CC0 / vos créations)"
+      },
+      "shapes": "Formes de Bird, CC0 (libre réutilisation)"
+     },
+     "items": 4,
+     "origin": "rules",
+     "version": 2,
+     "composer": {}
+    },
+    "arguments": {
+     "subject": "ajoute un soleil",
+     "edit": "change"
+    }
+   }
+  ],
+  "chart_specs": [],
+  "widget_raw": [
+   {
+    "type": "draw",
+    "version": 2,
+    "kind": null,
+    "title": "Mouton dans un pré"
+   }
+  ],
+  "gave_up": false,
+  "plan_events": 0,
+  "todo": false,
+  "tokens_out": 354,
+  "tokens_in": 30511,
+  "statuses": [
+   "done",
+   "error"
+  ],
+  "right_tool": true,
+  "done": true,
+  "from_memory": false,
+  "unsourced_figures": false,
+  "arm": "after"
+ }
+]

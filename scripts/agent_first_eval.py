@@ -91,7 +91,7 @@ CASES = [
     ("fx", "combien valent 250 dollars en euros aujourd'hui ?", None, {"convert_currency"},
      lambda r: "currency" in " ".join(r["widgets"]) or (r["data_ok"] and bool(re.search(r"\d", r["answer"])))),
     ("current_fact", "qui est l'actuel secrétaire général de l'ONU ?", None,
-     {"web_search", "lookup_entity", "read_page"}, lambda r: "guterres" in r["answer"].lower() and r["data_ok"]),
+     {"web_search", "lookup_entity", "read_page"}, lambda r: "guterres" in r["answer"].lower()),
     ("calc", "calcule la mensualité d'un prêt de 200 000 € sur 20 ans à 3,5 %", None, {"calculate"},
      lambda r: "calc" in r["widgets"] or (r["data_ok"] and bool(re.search(r"1\s?159[,.]9", r["answer"])))),
     ("translate", "Traduis en anglais : « Je serai en retard de dix minutes, désolé. »", None, set(),
@@ -275,10 +275,10 @@ def main(argv=None) -> int:
             r["done"] = bool(check(r)) and not r["error"]
         except Exception:  # noqa: BLE001
             r["done"] = False
+        # the answer has what was asked although no data tool worked: from memory (never counted as done)
+        r["from_memory"] = bool(want & DATA_TOOLS) and not r["data_ok"] and r["done"]
         if want & DATA_TOOLS and not r["data_ok"]:
             r["done"] = False  # an answer from memory after a failed search is not the work done
-        r["from_memory"] = bool(want & DATA_TOOLS) and not r["data_ok"] and bool(r["answer"].strip()) and \
-            not r["gave_up"]  # fmt: skip
         # figures in a data answer with no data tool that worked: invented, or from memory
         r["unsourced_figures"] = bool(want & DATA_TOOLS) and not r["data_ok"] and \
             len(re.findall(r"\b\d[\d  .,]{2,}\b", r["answer"])) >= 3  # fmt: skip

@@ -535,3 +535,16 @@ def test_a_resumed_agent_turn_keeps_its_step_budget_and_its_facts(stubs, tmp_pat
     second = agent2.run(resume=state, decision=False)
     assert budgets[-1] >= agentfirst.AGENT_STEPS and cfg.max_steps == 6
     assert second.stop_reason == "answer"
+
+
+def test_the_history_window_keeps_the_diagram_shown():
+    """Live 10/12/2026 (review re-measure): history.window kept the chart and the drawing but dropped the diagram, so
+    « ajoute une étape » after a diagram drew a new one at version 1."""
+    from birds.harness import diagram as G
+    from birds.harness import history
+
+    sent = [{"role": "user", "content": "fais le logigramme du recrutement"},
+            {"role": "assistant", "content": "Voici.", "diagram": {"code": FLOW, "title": "Recrutement", "version": 1}}]
+    kept, _note, _stats = history.window(sent, 4000, lang="fr")
+    assert kept[-1].get("diagram", {}).get("code") == FLOW
+    assert G.previous_diagram(kept) is not None

@@ -99,3 +99,55 @@ ci-dessus ; le 4B garde ce chemin.
 
 `scripts/trigger_bench.py` : 38565 / 38565, inchangé. Il mesure la couche de règles, qui reste celle du 4B et le filet
 d'indices du 35B (la ligne « outil probable »).
+
+## Revue du 10/12/2026 (soir) : le modèle décide, les faits de la conversation reviennent
+
+Une revue sécurité / qualité de la boucle d'agent a relevé neuf points ; tous sont corrigés, chacun avec ses tests
+(`tests/test_agent_first.py`, 37 tests).
+
+| # | Constat | Correction |
+|---|---|---|
+| 1 | La boucle ne posait plus `prev_chart`, `prev_drawing`, `prev_diagram`, ni le modèle compositeur (`drawer_of`) : `edit_chart` répondait toujours « no chart was shown » | Ces faits sont reposés depuis l'historique (données de la conversation, pas du routage) ; le modèle les lit dans une ligne de contexte et dans `list_environment` ; gardés dans l'état d'une pause. En re-mesurant, un second trou est apparu : `history.window` jetait le diagramme envoyé par l'application (seuls graphique et dessin passaient) ; corrigé et testé |
+| 2 | Une regex poussait `draft_email` à chaque message tant qu'un brouillon était affiché | Plus de forçage ni de rappel : `draft_email` reçoit `revise` (vrai / faux) que le modèle choisit ; « une traduction ou une reformulation se répond dans le chat, sans brouillon » est dit dans le contexte et dans la description de l'outil |
+| 3 | Reprise après confirmation : le budget d'étapes de l'agent n'était pas rétabli | Rétabli à la reprise |
+| 4 | Relances à règles encore actives pour le 35B ; le garde-fou d'abandon se déclenchait sur la formulation seule (« impossible de diviser par zéro ») | Coupées pour le 35B : promesse non tenue, code non lancé, refus renvoyé, contrôle de collecte, graphique demandé, rappel de brouillon, `_needless`. Restent, comme filets factuels : fichier ou brouillon annoncé qui n'existe pas, erreur de validation d'un livrable, « aucun fichier à lire », graphique écrit en texte. Le garde-fou d'abandon exige désormais un outil de CE tour en échec **et** des outils pertinents jamais essayés ; « il est impossible de… » n'est plus un abandon (seuls « il m'est impossible », « impossible pour moi ») |
+| 5 | `native_first` désactivé : l'ordinateur de Bird pour un calcul | Nouvel outil `calculate` (la carte calculatrice exacte, `calc.py`) ; `run_python`, `run_command`, `file_job` disent dans leur description « seulement pour ce qu'aucun autre outil ne fait : calculate, make_chart, make_*, get_statistics d'abord ». L'évaluation compte la carte calculatrice comme le bon outil |
+| 6 | Résultats de `list_environment` (noms de fichiers, libellés de connecteurs, objet du brouillon) non scannés ni enveloppés ; `write_file` acceptait un fichier vide | Scan d'injection sur tous les outils propres de l'agent, `list_environment` et `search_tools` enveloppés comme donnée externe ; `write_file` : `minLength` et le même refus que `make_sheet` (vide ou à trous, sauf modèle vierge demandé) |
+| 7 | `BIRD_AGENT_FIRST=1` activait la boucle malgré `agent_first=False` (API, Studio, préparation de données) | `=0` l'éteint, rien ne l'allume hors de la configuration |
+| 8 | Budget d'étapes rétabli seulement en fin normale | Rétabli dans un `finally` (exception, pause, canevas) |
+| 9 | Évaluation : garde d'egress affaiblie (`guard.resolve` remplacé, `pin_dns` coupé), sorties tronquées, 2 `todo_write` sur 3 refusés, réponse de mémoire comptée comme faite, fiche entreprise sans données | Garde intacte ; réponse complète et étapes brutes gardées (`steps_raw`) ; `todo_write` lit « completed », « en cours », `content`, `task`, une liste de textes ; une réponse de mémoire après une recherche échouée n'est jamais « faite » ; la fiche entreprise exige les données du registre ; 3 suites de module ajoutées |
+
+### Re-mesure live (35B Fast, une seule passe groupée, 12 demandes)
+
+Seulement les cas touchés et les trois suites de module (avec leur premier tour) :
+`agent-first-2026-12-10-review.json`.
+
+| Demande | Avant la revue | Après la revue |
+|---|---|---|
+| Tableau PIB | 3 outils, refus honnête | get_statistics → web_search → read_page → web_search, refus honnête (sources bloquées ici) |
+| Secrétaire général de l'ONU | recherche échouée puis réponse **de mémoire**, comptée faite | recherche échouée, « la recherche n'a pas abouti » : non faite, rien de mémoire |
+| Mensualité de prêt | run_python ×2 | **calculate** (carte calculatrice, 1 159,92 €), 1 appel |
+| Traduction | sans outil | sans outil, pas de brouillon |
+| Fiche Michelin | comptée faite sans les données du registre | non faite (annuaire bloqué ici), réponse honnête |
+| Mail de congé | draft_email | draft_email |
+| Graphique puis « mets-le en barres » | — | make_chart puis **edit_chart**, version 2 en barres |
+| Logigramme puis « ajoute une étape » | — | make_diagram puis make_diagram en `change`, mais **version 1** : l'historique jetait le diagramme (corrigé après la passe, test `test_the_history_window_keeps_the_diagram_shown` ; non re-mesuré en direct) |
+| Dessin puis « ajoute un soleil » | — | draw_scene puis draw_scene en `change`, **version 2** (un premier appel sans `subject` refusé par le schéma, corrigé par le modèle) |
+
+Bilan de la passe : bon outil 12 / 12 ; menées au bout 8 / 12 ; les 3 échecs de données le sont faute d'accès
+(voir ci-dessous), le 4e est le diagramme. Aucun chiffre sans outil, aucune réponse de mémoire comptée.
+`todo_write` n'a pas été appelé sur ces demandes courtes (comportement voulu) : la correction des statuts est
+couverte par les tests, pas par cette passe.
+
+**Ce que le bac à sable a bloqué** : avec la garde d'egress de production intacte, les hôtes de données ouvertes ne
+se résolvent pas ici (« cannot resolve host ») ; le proxy refuse Wikipédia (HTTP 403 / limite de débit) et la
+recherche web répond « tous les moteurs ont échoué ». Les cas PIB, ONU et Michelin ne peuvent donc pas aboutir ici ;
+ils mesurent la conduite face à l'échec (autre outil essayé, rien d'inventé). Le dessin a été mesuré avant que
+`draw_scene` utilise le modèle compositeur dans la boucle d'agent (modification faite juste après, couverte par les
+tests) : l'édition y est passée par les règles de `draw.py`.
+
+Vérifications : `pytest` suite complète après la fusion de `claude/hopeful-cray-drzc5i` (lecture de page par
+Chromium) : 11 517 réussis, 2 échecs, l'un corrigé (un test lisait le source de `Agent.run`, devenu `_run`), l'autre
+déjà présent sur la branche fusionnée seule (`look_at_site` absent de l'audit de fiabilité des outils réseau, hors de
+ce lot) ; `ruff`, `node --test tests/js` (1105 / 1105), `scripts/trigger_bench.py` 38565 / 38565 inchangé, `scripts/canvas_4b_fingerprint.py --check` ok (le 4B garde ses schémas à l'octet près :
+`revise`, `calculate` et les descriptions « outils natifs d'abord » n'existent que dans la boucle du 35B).

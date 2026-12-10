@@ -2697,8 +2697,8 @@ class Agent:
             self._brand = (run.lang, ctx.request, label_of(self.llm))
             ctx.agent_first = True
             lg = "en" if run.lang == "en" else "fr"
-            messages = [{k: v for k, v in m.items() if k not in ("chart", "drawing")}
-                        if "chart" in m or "drawing" in m else m for m in history or []]  # fmt: skip
+            messages = [{k: v for k, v in m.items() if k not in ("chart", "drawing", "diagram")}
+                        if "chart" in m or "drawing" in m or "diagram" in m else m for m in history or []]  # fmt: skip
             base_system = (messages[0]["content"] if messages and messages[0]["role"] == "system"
                            else system or DEFAULT_SYSTEM[run.lang])  # fmt: skip
             if messages and messages[0]["role"] == "system":
@@ -2810,8 +2810,8 @@ class Agent:
             self._brand = (run.lang, ctx.request, label_of(self.llm))  # the brand guard of what this run streams
             # the structured chart the app sends back with a message (followup.previous_chart) is data for the
             # harness, never shown to the model as is
-            messages = [{k: v for k, v in m.items() if k not in ("chart", "drawing")}
-                        if "chart" in m or "drawing" in m else m for m in history or []]  # fmt: skip
+            messages = [{k: v for k, v in m.items() if k not in ("chart", "drawing", "diagram")}
+                        if "chart" in m or "drawing" in m or "diagram" in m else m for m in history or []]  # fmt: skip
             if not messages or messages[0]["role"] != "system":
                 messages.insert(0, {"role": "system", "content": system or DEFAULT_SYSTEM[run.lang]})
             messages.append({"role": "user", "content": guard.defang(user)})
@@ -2848,7 +2848,7 @@ class Agent:
             elif (
                 not self._job_names and not attached and "file_job" in self.cfg.allowed_tools
                 and getattr(cfg, "canvas_sink", None) is None
-                and not any(isinstance(m.get(k), dict) for m in (history or [])[-1:] for k in ("chart", "drawing"))
+                and not any(isinstance(m.get(k), dict) for m in (history or [])[-1:] for k in ("chart", "drawing", "diagram"))
                 and intents.file_job_without_file(req, run.lang)
                 and self._runner_ready()
             ):  # fmt: skip
