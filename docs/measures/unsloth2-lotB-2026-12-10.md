@@ -56,9 +56,22 @@ Budget d'historique ajusté : 32 768 − 8 015 − 8 192 − 2 048 = **14 513 je
 - Variante essayée et **non gardée** : fixer aussi `llm.chars_per_token = 3,5` au démarrage. Résultat identique à
   l'après (0 / 0 / 720 sur 720) : le client recalcule ce ratio dès la première réponse (`usage.prompt_tokens`). Retirée.
 
-Justesse en direct (≥ 15/16 sur les questions de rappel) : **non mesurée**, `BIRD_MODEL_35B_FAST_*` n'est pas défini
-dans cet environnement (aucun point de terminaison démarré, repris ni modifié). La fenêtre et la note de faits sont
-celles mesurées à 15/16 dans `compaction-2026-12-10.md` ; seul le budget change (14 513 au lieu de 6 000 ou 48 000).
+**Contrôle en direct (Bird 35B Fast, servi à 32 768 jetons, en série, 4 requêtes par bras)** : 2 conversations
+allongées (`voyage_lisbonne` FR, `garden_en` EN), leurs 2 premières questions de rappel posées comme tour le plus récent,
+par le vrai `build_extra` (script : `scripts/context_fit_eval.py` pour le jeu, une requête `generate` de 8 192 jetons).
+
+| Bras | Requêtes acceptées | `context_full` | Prompt réel (`prompt_tokens`) | Durée |
+|---|---:|---:|---:|---:|
+| avant (budget 48 000, contexte non dit) | 0/4 | **4/4** | — (≈ 164 000 caractères) | 0,1 s (refus) |
+| **après** (`BIRD_MODEL_35B_FAST_CONTEXT=32768`) | **4/4** | **0/4** | 13 547 – 14 075 | 0,4 – 2,5 s |
+
+Avant, le serveur réel refuse chaque requête : l'utilisateur voit « la conversation remplit le contexte ». Après, les
+4 reçoivent une réponse. Le rappel des faits des tours 1-2 dans ces conversations de 178 tours est **0/4** dans ce
+contrôle, qui n'appelle pas l'étape « faits des tours résumés » (`history_facts`, un appel au modèle par bloc résumé,
+plus de 150 tours ici) : seule la note extractive suit. 3/4 réponses disent que l'information manque plutôt que de l'inventer ;
+la 4ᵉ (« What must stay out of every plan? ») répond à côté, par une généralité. La justesse avec les faits reste celle de `compaction-2026-12-10.md` (15/16 à 6 000 et
+2 000 jetons d'historique, des budgets plus serrés que les 14 513 d'ici) ; elle n'est pas remesurée ici (jeu court
+demandé). Ratio mesuré sur le serveur : 4,13 caractères par jeton sur le prompt entier (système et outils compris).
 
 **À faire côté déploiement** : définir `BIRD_MODEL_35B_FAST_CONTEXT=32768` en production. Sans lui, Fast garde
 l'ancien comportement (budget 48 000, limite apprise au premier refus) et le sélecteur n'affiche plus de contexte.
