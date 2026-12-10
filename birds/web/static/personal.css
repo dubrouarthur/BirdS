@@ -458,7 +458,7 @@
   stroke-linecap: round;
   transition: stroke-dasharray 0.3s ease;
 }
-.cm-wrap.is-high .cm-fill {
+.cm-wrap.cm-high .cm-fill {
   stroke: var(--warn-ink);
 }
 .cm-pct {
@@ -490,7 +490,7 @@
   inset-block-start: auto;
   inline-size: min(320px, calc(100vw - 32px));
 }
-.cm-pop .cn-list {
+.cm-pop .ctxn-list {
   display: grid;
   gap: 4px;
 }

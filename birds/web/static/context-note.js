@@ -44,7 +44,7 @@ export function contextBadge(turn) {
       "div",
       { class: "pz-why-pop cn-pop", id, role: "region", "aria-label": t("cn.title") },
       h("p", { class: "pz-why-title", text: t("cn.title") }),
-      h("ul", { class: "pz-why-list cn-list" }, contextLines(info, t, (n) => fmtNum(n, 0)).map((l) => h("li", { text: l }))),
+      h("ul", { class: "pz-why-list ctxn-list" }, contextLines(info, t, (n) => fmtNum(n, 0)).map((l) => h("li", { text: l }))),
     );
   const set = (on) => {
     turn.ui = { ...(turn.ui || {}), ctxOpen: on };
@@ -89,7 +89,7 @@ export function contextMeterEl(usage, keepOpen = true) {
   }
   const num = (n) => fmtNum(n, 0);
   const text = meterText(m, t, contextInfo(usage), num);
-  const wrap = h("span", { class: `cm-wrap${m.pct >= 90 ? " is-high" : ""}` });
+  const wrap = h("span", { class: `cm-wrap${m.pct >= 90 ? " cm-high" : ""}` });
   const ring = h("span", {
     class: "cm-meter",
     role: "meter",
@@ -118,7 +118,7 @@ export function contextMeterEl(usage, keepOpen = true) {
       { class: "pz-why-pop cn-pop cm-pop", id: "cm-pop", role: "region", "aria-label": text.label },
       h("p", { class: "pz-why-title", text: text.label }),
       h("p", { class: "cm-value num", text: text.value }),
-      h("ul", { class: "pz-why-list cn-list" }, text.lines.map((l) => h("li", { text: l }))),
+      h("ul", { class: "pz-why-list ctxn-list" }, text.lines.map((l) => h("li", { text: l }))),
     );
   // fixed, never absolute: the dock scrolls and would clip a popover (reflexion.js, the photo menu's lesson); placed
   // above the composer, its end edge on the composer's, inside the screen from 360 px
