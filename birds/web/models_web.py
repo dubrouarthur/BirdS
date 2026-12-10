@@ -24,6 +24,7 @@ from __future__ import annotations
 import copy
 
 from birds.harness import models
+from birds.harness.history import CHARS_PER_TOKEN
 
 from .model_switch import ModelSwitch
 
@@ -299,6 +300,10 @@ def build_extra(s, harness_config, fetch_client) -> dict:
         llm.model_spec = m  # its thinking kwargs on the chat route, its sampling for the answers (models.sampling_of)
         llm.route = epnt.route  # raw | chat | auto (models.ModelSpec.route, BIRD_MODEL_35B_ROUTE)
         llm.served_context = epnt.context  # what the deployment says it serves (read by codearms.think_room only)
+        if epnt.context:
+            # the context the engine serves, known from the start: no refused request to learn it (llm.py; its
+            # characters per token are then read from the endpoint's own answers)
+            llm.context_limit = epnt.context
         llm = answer_cache.wrap(llm, s)
         cfg = {**harness_config(s), **m.config()}
         if epnt.context:  # the context this endpoint is said to serve (e.g. BIRD_MODEL_35B_FAST_CONTEXT)
@@ -308,12 +313,34 @@ def build_extra(s, harness_config, fetch_client) -> dict:
         b = HarnessBackend(llm, models.tokenizer_for(TemplateTokenizer(), m, own=models.template_of(m)), kind="completions", model=epnt.model,
                            config=cfg, http=fetch_client(s), history_tokens=m.history_tokens,
                            msg_cap_tokens=m.history_msg_tokens, cache_isolation=s.cache_isolation)  # fmt: skip
+        if epnt.context:
+            # the history budget holds in that context, beside the system message (measured) and the answer
+            b.system_tokens = system_tokens(b)
+            b.history_tokens, b.msg_cap_tokens = models.fit_history(m, epnt.context, b.system_tokens)
         b.canvas = s.canvas
         b.history_facts = s.history_facts
         b.model_key = key
         b.served_context = epnt.context
         out[key] = b
     return out
+
+
+def system_tokens(b) -> int:
+    """The system message the agent sends with every step, its full tool catalogue and the model's identity, in
+    tokens: rendered with the backend's own template (the longer of FR and EN), at ``CHARS_PER_TOKEN``."""
+    import tempfile
+    from pathlib import Path
+
+    from birds.harness import Agent, Config
+    from birds.render import prompt as render_prompt
+    from birds.sources.identity import DEFAULT_SYSTEM
+
+    agent = Agent(b.llm, b.tok, Config(workspace=Path(tempfile.gettempdir()), audit_file=None, **b.config),
+                  http=b.http, search=b.search)  # fmt: skip
+    longest = max(len(str(render_prompt(b.tok, [{"role": "system", "content": DEFAULT_SYSTEM[lang]},
+                                                {"role": "user", "content": ""}], agent.tools, True)))
+                  for lang in ("fr", "en"))  # fmt: skip
+    return int(longest / CHARS_PER_TOKEN) + 1
 
 
 class Following:

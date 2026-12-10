@@ -401,6 +401,23 @@ def endpoint(m: ModelSpec, env: Mapping[str, str]) -> Endpoint | None:
                     context)
 
 
+# what one request needs besides the system message, the history and the answer: this turn's own message, the note
+# and the facts of the dropped turns (history.SUMMARY_CAP + FACTS_CAP ≈ 3 200 characters), the date line
+FIT_MARGIN = 2048
+FIT_FLOOR = 1024  # a context too small for the rest: still the newest exchange (the client shortens the answer)
+
+
+def fit_history(m: ModelSpec, served: int | None, system_tokens: int, margin: int = FIT_MARGIN) -> tuple[int, int]:
+    """(history tokens, one message's cap) that hold in the context the engine really serves: ``min(m.history_tokens,
+    served − system − m.max_tokens − margin)``. ``system_tokens``: the system message with its tool catalogue,
+    measured on the rendered prompt (``models_web.system_tokens``). No served context said: the profile's own."""
+    if not served:
+        return m.history_tokens, m.history_msg_tokens
+    room = int(served) - int(system_tokens) - m.max_tokens - int(margin)
+    hist = max(FIT_FLOOR, min(m.history_tokens, room))
+    return hist, max(FIT_FLOOR // 2, min(m.history_msg_tokens, hist // 2))
+
+
 def template_of(m: ModelSpec):
     """The prompt renderer of ``m``'s own chat template (a TemplateTokenizer), or None (the default ChatML one)."""
     if not m.template:
@@ -738,8 +755,11 @@ def capabilities(m: ModelSpec, context: int | None = None) -> dict:
     q = (m.local_files or {}).get("quants", {}).get((m.local_files or {}).get("default", ""), {})
     # the model's own effort per Mode Réflexion level (Bird 35B: off · low · high · xhigh), shown in the bird menu
     levels = {"colibri": "off", **dict(m.effort)} if m.effort_key else None
+    # the context said is the one the engine serves: a model whose deployment says it (env_context) and did not
+    # shows none, never its trained window (« Contexte 1 M » while the engine runs -c 32768)
+    ctx = min(context, m.context_tokens) if context else (None if m.env_context else m.context_tokens)
     return {"images": "native" if m.vision else "read", "thinking": True, "effort": bool(m.effort_key),
-            "effort_levels": levels, "tools": True, "context_tokens": int(min(context, m.context_tokens) if context else m.context_tokens),
+            "effort_levels": levels, "tools": True, "context_tokens": int(ctx) if ctx else None,
             "max_output_tokens": m.max_tokens, "local_memory_gb": q.get("min_memory_gb")}  # fmt: skip
 
 
