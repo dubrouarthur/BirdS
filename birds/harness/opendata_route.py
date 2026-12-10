@@ -118,6 +118,10 @@ def ground(call, text: str, context: str) -> str:
         from birds.harness.qr_intents import ground as ground_qr
 
         return ground_qr(a, text, context)
+    if call.tool == "connect_mcp":  # an MCP connector: its name or address is one the person wrote (connector_intents.py)
+        from birds.harness.connector_intents import ground as ground_connector
+
+        return ground_connector(a, text)
     if call.tool == "check_identifier":
         from birds.harness.identifier_intents import grounded
 
@@ -418,6 +422,10 @@ def veto_reason(call, text: str) -> str:
         from birds.harness.qr_intents import veto as qr_veto
 
         return qr_veto(t)
+    if call.tool == "connect_mcp":  # a how-to about MCP, code, grammar, a cable, a document edit (connector_intents.py)
+        from birds.harness.connector_intents import veto as connector_veto
+
+        return connector_veto(t)
     if call.tool == "check_identifier":
         from birds.harness.identifier_intents import veto
 

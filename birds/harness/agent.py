@@ -2421,6 +2421,8 @@ class Agent:
             ctx.home = getattr(self, "_home", None)  # the morning brief's place, from the browser (tools/opendata/brief.py)
             ctx.recall = getattr(self, "_recall", None)  # the person's own recall (birds/web/workspace/recall.py)
             ctx.knowledge = getattr(self, "_knowledge", None)  # the turn's knowledge bases (tools/knowledge.Library)
+            # the person's MCP connectors as connect_mcp may see them: label, host, auth kind (tools/connectors.py)
+            ctx.connectors = list(getattr(self, "_connectors", None) or [])
             if ctx.knowledge is not None and "search_knowledge" in self._allowed() and not any(
                     t["function"]["name"] == "search_knowledge" for t in self.tools):  # fmt: skip
                 # bound after the agent was made (backends): its schema joins this turn's tools, at the end, so the

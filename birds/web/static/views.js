@@ -1445,6 +1445,7 @@ export function renderSettings() {
     foldersPanel({ onChange: () => hooks.onFolders?.() }),
     apiKeysPanel(),
     requestsPanel(),
+    connectorsSlot(), // « Connecteurs »: the MCP services Bird may use in the chat (connectors.js, on first need)
     toolsPanel(),
     h(
       "section",
@@ -1489,6 +1490,13 @@ export function renderSettings() {
       h("p", { class: "intro-entry" }, button("btn-quiet btn-small", "info", t("about.intro"), () => openWelcome(), { "data-act": "intro" })),
     ),
   );
+}
+
+/** « Connecteurs » (docs/MCP.md): connectors.js and its stylesheet load when Réglages first shows. */
+function connectorsSlot() {
+  const slot = h("div", { class: "cn-slot" });
+  import("./connectors.js").then((m) => slot.isConnected !== false && slot.replaceWith(m.connectorsPanel()), () => slot.remove());
+  return slot;
 }
 
 /** « Importer » : a .json made by « Exporter mes conversations », added to what this browser keeps. */

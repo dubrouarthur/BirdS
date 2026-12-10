@@ -24,7 +24,7 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 PREFIX = "bsk1."  # Bird Studio Key, version 1
-MAX_SECRET = 4096
+MAX_SECRET = 12_000  # a token typed by the person (4 096 at most), or an OAuth bundle (access + refresh tokens)
 
 
 class SealError(ValueError):

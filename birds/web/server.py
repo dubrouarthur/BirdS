@@ -381,6 +381,9 @@ class ChatBody(BaseModel):
     project: ProjectIn | None = None  # « Projets »: the conversation's project (never in a temporary chat)
     knowledge: KnowledgeIn | None = None  # « Bases de connaissances »: the bases of this turn (birds/web/knowledge_api)
     studio: dict | None = None  # a Bird AI Studio agent for this turn (birds/web/studio/spec.clean_payload)
+    # the person's MCP connectors (docs/MCP.md, birds/web/studio/chat_connectors.resolve_chat): {"account": true}
+    # signed in (the database's), or {"items": [records with sealed secrets]} kept by this browser
+    connectors: dict | None = None
     # the memo of repeated questions (birds/harness/answer_cache.py): the page says whether the chat is temporary
     # (absent: an older page, never written to the memo) and whether this is « Régénérer » (the memo is not read)
     temporary: bool | None = None
@@ -1846,6 +1849,11 @@ def create_app(
     studio_cfg = studio_api.register(app, s, guard_request, RateLimiter(studio_api.connects_per_minute()), client_ip,
                                      getattr(server or demo, "tools", None), backend=side or demo,
                                      quota_gate=studio_quota)  # fmt: skip
+    # the chat's MCP connectors (docs/MCP.md): add from a card or Réglages › Connecteurs, their tools in the turns
+    from .studio import chat_connectors as connectors_api
+
+    connectors_cfg = connectors_api.register(app, s, guard_request, RateLimiter(studio_api.connects_per_minute()),
+                                             client_ip, studio_cfg)  # fmt: skip
 
     def turn_memo(body: ChatBody, request: Request, member, resume, agent_plan, agent_slice, studio_in, canvas_in):
         """The memo's view of a hosted turn (birds/harness/answer_cache.py), and the repeat counters of a first
@@ -1965,6 +1973,9 @@ def create_app(
         if body.studio is not None:  # a Studio agent answers alone (its tools, no team): a message, never a mission
             studio_in = await studio_api.resolve_chat(request, body.studio, studio_cfg)
             body.agent = "off"
+        connectors_in = None  # a Studio agent answers with its own tools only; Bird with the person's connectors
+        if body.connectors is not None and studio_in is None:
+            connectors_in = await connectors_api.resolve_chat(request, body.connectors, connectors_cfg)
         canvas_in = None
         if body.canvas is not None:
             from . import canvas_web
@@ -2186,6 +2197,7 @@ def create_app(
             home=body.home.plain() if body.home else None,
             personal=personal_norm,
             studio=studio_in,
+            connectors=connectors_in,
             recall=recaller,
             knowledge=knowledge_api_mod.library(body.knowledge),
             pref_candidate=pref_candidate,
