@@ -659,7 +659,7 @@ export function onEvent(c, turn, ev) {
       version: a.versions.at(-1).n,
     };
     madeBy(turn, a, Number.isInteger(ev.base) ? ev.base : null);
-    // « voir Bird agir »: the steps of a document's change (the harness's diff, docops.steps), replayed on its pages
+    // « voir Bird agir »: the steps of a document's change (the harness's diff, docsteps.steps), replayed on its pages
     // (kept beside the artifact, never saved with it)
     if (ev.doc.kind === "doc" && Array.isArray(ev.steps) && ev.steps.length && a.versions.length > 1)
       acting.set(a, { steps: ev.steps.slice(0, 12), n: a.versions.at(-1).n, prev: a.versions.at(-2).n });
@@ -744,7 +744,7 @@ let actor = null; // Bird's cursor on the document shown (bird-cursor.js, loaded
 const acting = new WeakMap(); // artifact -> the steps of its newest version, until they are replayed
 /** « Voir Bird agir » on a document: Bird's cursor goes to each section its change touched, selects the first new
  * words, the section appears, then the next one; a live line with Stop, then a summary with « Annuler ce tour » (the
- * version before it made the newest again, as « Annuler »). The steps are the harness's (docops.steps). */
+ * version before it made the newest again, as « Annuler »). The steps are the harness's (docsteps.steps). */
 function actOn(a) {
   const job = acting.get(a);
   if (!job || !panel || panel.hidden || view.aid !== a.aid) return; // kept until the panel shows it (open)

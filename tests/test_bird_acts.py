@@ -1,7 +1,7 @@
 """« Voir Bird agir » (editor-actions E1): every op Bird applies becomes a step the page replays, built from the
 harness's facts only — the target the op touched (a bounded A1 range, a document section and its first new words) and
 a template label in French and in English, never the model's text. Sheets: ops.apply → steps.of → the card, the
-``act`` stream event and /api/workbook/apply. Documents: docops.steps → the ``canvas`` final event."""
+``act`` stream event and /api/workbook/apply. Documents: docsteps.steps → the ``canvas`` final event."""
 
 import base64
 import json
@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from birds.canvas import docops, patch
+from birds.canvas import docsteps, patch
 from birds.harness.workbook import hooks as H
 from birds.harness.workbook import ops as O
 from birds.harness.workbook import steps as STEPS
@@ -158,10 +158,10 @@ def test_document_steps_come_from_the_diff_of_the_two_versions(text, want):
     old = B.base()
     ops, _ = patch.parse_patch(text, old, "")
     new = patch.apply_all(old, ops)[0]
-    steps = docops.steps(old, new, "fr")
+    steps = docsteps.steps(old, new, "fr")
     assert len(steps) == 1 and {k: steps[0][k] for k in want} == want
     assert steps[0]["n"] == 1 and steps[0]["of"] == 1 and steps[0]["label"]
-    en = docops.steps(old, new, "en")
+    en = docsteps.steps(old, new, "en")
     assert en[0]["label"] != steps[0]["label"] and en[0]["find"] == steps[0]["find"]
 
 
@@ -169,6 +169,6 @@ def test_document_step_labels_name_the_section_and_its_word_counts():
     old = B.base()
     ops, _ = patch.parse_patch("@append b2\n- Associer les élèves au suivi", old, "")
     new = patch.apply_all(old, ops)[0]
-    assert docops.steps(old, new, "fr")[0]["label"] == "modifie « Objectifs » (+5 −0 mots)"
-    assert docops.steps(old, new, "en")[0]["label"] == "edits 'Objectifs' (+5 −0 words)"
-    assert docops.steps(old, old) == []  # nothing changed: nothing to replay
+    assert docsteps.steps(old, new, "fr")[0]["label"] == "modifie « Objectifs » (+5 −0 mots)"
+    assert docsteps.steps(old, new, "en")[0]["label"] == "edits 'Objectifs' (+5 −0 words)"
+    assert docsteps.steps(old, old) == []  # nothing changed: nothing to replay

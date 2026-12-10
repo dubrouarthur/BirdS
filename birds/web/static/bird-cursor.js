@@ -1,6 +1,6 @@
 // « Voir Bird agir » (editor-actions E1): Bird's own cursor in the Classeur and in documents, as on Claude. When Bird
 // applies a change, each step of it (built by the harness from the op's facts: birds/harness/workbook/steps.py,
-// birds/canvas/docops.steps, never from the model's text) is replayed where it happened: a small pointer with the Bird
+// birds/canvas/docsteps.steps, never from the model's text) is replayed where it happened: a small pointer with the Bird
 // mark and its name glides to the target (cells, a section, its first new words), the target gets a selection, the
 // change appears, then the next step: about 250 ms a step, 3 s at most for a batch. A live line says what Bird does
 // (« Bird modifie B2:B14… », aria-live polite) with a Stop button; at the end a summary card lists the steps with
@@ -354,7 +354,7 @@ function sectionBox(root, els) {
 }
 
 /**
- * Replay a document's new version (canvas.js, the ``canvas`` final event's steps, docops.steps): the « Bird » cursor
+ * Replay a document's new version (canvas.js, the ``canvas`` final event's steps, docsteps.steps): the « Bird » cursor
  * goes to each section changed, selects its first new words (or the whole section), the section appears, then the
  * next one. `doc`: the drawn .cv-doc; `host`: a non-scrolling box over which the live line and the summary sit.
  * Returns the Actor (its `play` promise in `.done`).

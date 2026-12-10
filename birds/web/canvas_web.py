@@ -504,7 +504,7 @@ def emit_doc(ctx, p: turn.Plan, doc: dict | None, phase: str, lang: str, open_: 
     if changes is not None:
         ev["changes"] = changes[:MAX_FILES_DIFF]
     if steps:
-        ev["steps"] = steps  # « voir Bird agir »: the page replays them on the document (docops.steps)
+        ev["steps"] = steps  # « voir Bird agir »: the page replays them on the document (docsteps.steps)
     ctx.emit(ev)
 
 
@@ -512,12 +512,12 @@ MAX_FILES_DIFF = 12
 
 
 def doc_steps(p: turn.Plan, doc: dict, lang: str) -> list[dict] | None:
-    """The steps of a document's new version (docops.steps), for a change of a document only."""
+    """The steps of a document's new version (docsteps.steps), for a change of a document only."""
     if doc.get("kind") != "doc" or (p.base or {}).get("kind") != "doc":
         return None
-    from birds.canvas import docops
+    from birds.canvas import docsteps
 
-    return docops.steps(p.base, doc, lang) or None
+    return docsteps.steps(p.base, doc, lang) or None
 
 
 def tidy_code(p: turn.Plan, doc: dict, lang: str, repairs: list[str]) -> None:
