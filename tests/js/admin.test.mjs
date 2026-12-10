@@ -122,3 +122,16 @@ test("« Messages »: the muted line and a reply link only to the person's own a
   const src = readFileSync(new URL("../../birds/web/admin/admin.js", import.meta.url), "utf8");
   assert.ok(src.includes('h("p", { class: "req-text msg-text", text: row.message'), "the message as text, never HTML");
 });
+
+test("« Contact »: a tab of its own, its badge counts the unread messages, « Demandes » only the requests", () => {
+  assert.ok(A.ALL_TABS.includes("contact"));
+  assert.equal(A.ALL_TABS.indexOf("contact"), A.ALL_TABS.indexOf("requests") + 1);
+  assert.equal(ADMIN_STRINGS.fr["tab.contact"], "Contact");
+  assert.equal(ADMIN_STRINGS.en["tab.contact"], "Contact");
+  const counts = { beta_pending: 2, api: { pending: 1 }, messages_unread: 4 };
+  assert.equal(A.tabBadge("requests", counts), 3);
+  assert.equal(A.tabBadge("contact", counts), 4);
+  assert.equal(A.tabBadge("users", counts), 0);
+  assert.equal(A.tabBadge("contact", {}), 0);
+  for (const k of ["req.pending.n", "msg.unread.n"]) assert.ok(ADMIN_STRINGS.fr[k] && ADMIN_STRINGS.en[k], k);
+});

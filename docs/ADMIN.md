@@ -14,7 +14,8 @@ depuis Bird, sans SQL et sans jamais exposer la base au navigateur.
 |---|---|
 | Compteurs | comptes (+ nouveaux sur 7 jours, nombre en Pro), actifs sur 7 jours (et aujourd'hui), bêta Bird local (demandes en attente), API (clés actives, demandes), inscriptions au webinaire |
 | Comptes | liste paginée (50 par page, plus récents d'abord), recherche par adresse ; date de création, offre (`free` / `pro`, modifiable), dernier jour d'usage (35 jours gardés), usage du jour (messages · missions), Bird local (autoriser / retirer), API (bêta, nombre de clés), **Supprimer** |
-| Demandes | **Messages** de « Nous écrire » (plus récents d'abord, non lus marqués d'un point et comptés dans le badge de l'onglet ; texte tel qu'écrit, jamais du HTML ; **Marquer comme lu** / **non lu**, **Répondre** quand la personne a laissé son adresse ; mention « reçu aussi par e-mail ») ; demandes Bird local et API en attente (les plus anciennes d'abord), **Accepter** / **Refuser** ; « Donner l'accès à une adresse » (avant même l'inscription), ou le retirer |
+| Demandes | demandes Bird local et API en attente (les plus anciennes d'abord), **Accepter** / **Refuser** ; « Donner l'accès à une adresse » (avant même l'inscription), ou le retirer ; le badge de l'onglet compte les demandes en attente |
+| Contact | les **messages** de « Nous écrire » (plus récents d'abord, 50 par page, non lus marqués d'un point et comptés dans le badge de l'onglet ; texte tel qu'écrit, jamais du HTML ; **Marquer comme lu** / **non lu**, **Répondre** quand la personne a laissé son adresse ; mention « reçu aussi par e-mail ») |
 | Clés API | toutes les clés (actives d'abord), recherche par adresse ou préfixe, **Révoquer** (jamais l'empreinte de la clé) |
 | Webinaire | inscriptions paginées, recherche, **Exporter en CSV** (UTF-8 avec BOM pour Excel, cellules commençant par `= + - @` neutralisées) |
 | Modèles | un interrupteur par modèle hébergé, dans l'ordre de priorité : un modèle en pause n'est jamais utilisé, réveillé ni pris en relais ; tout mettre en pause est possible (confirmation), le chat dit alors « Bird est en bêta » avec « Nous écrire » (formulaire, jamais l'adresse du propriétaire en clair). Choix dans la base (`0016_models_enabled.sql`, suivi par chaque instance en 30 s), sinon `BIRD_MODELS_ENABLED` (`docs/MODELS.md` § 4 bis) |
@@ -98,7 +99,8 @@ message :
    autorisé, port 443, adresses publiques vérifiées par le garde d'egress, sans redirection ni proxy), à
    `BIRD_CONTACT_TO` (par défaut la première adresse de `BIRD_ADMIN_EMAILS`), depuis `BIRD_CONTACT_FROM` ; l'adresse
    de la personne va en `reply_to` (« Répondre » dans la messagerie lui répond). Texte brut, 60 e-mails par heure et
-   par instance au plus (au-delà, le message reste dans la console). Sans clé, le message est seulement dans la console.
+   par instance au plus (au-delà, le message reste dans la console). Sans clé, le message est seulement dans la console
+   (onglet **Contact**).
 
 La personne voit « Message envoyé » dès que l'un des deux l'a ; si aucun ne répond : « L'envoi n'a pas abouti »,
 son texte reste dans le champ (et le brouillon survit à la fermeture de la fenêtre). Journal : rien de personnel.

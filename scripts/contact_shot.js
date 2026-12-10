@@ -1,4 +1,4 @@
-// « Nous écrire » in the real pages (birds/web/contact.py, beta-pause.js, docs/ADMIN.md « Messages »): the « Bird est
+// « Nous écrire » in the real pages (birds/web/contact.py, beta-pause.js, docs/ADMIN.md « Contact »): the « Bird est
 // en bêta » dialog without any address, the contact form (empty, with its errors announced, a failed send, the
 // success) and the messages in the console. Light / dark, 360 px and desktop, FR and EN; no third-party request, no
 // horizontal scroll, no page error, no address of the owner anywhere.
@@ -122,12 +122,13 @@ async function admin(browser, sizeName, size, theme, lang) {
     signed = await ctx.storageState();
   }
   if (lang === "en") await page.locator("#btn-lang").click();
-  await page.locator("#tab-requests").click();
+  check((await page.locator("#tab-contact").textContent()).startsWith("Contact"), `${tag}: the tab is named « Contact »`);
+  await page.locator("#tab-contact").click();
   await page.waitForSelector(".msg");
   await page.waitForTimeout(300);
   const n = await page.locator(".msg").count();
   check(n >= 3, `${tag}: messages listed (${n})`);
-  check((await page.locator("#tab-requests .badge").count()) === 1, `${tag}: unread counted in the tab's badge`);
+  check((await page.locator("#tab-contact .badge").count()) === 1, `${tag}: unread counted in the tab's badge`);
   check(await noScroll(page), `${tag}: no horizontal scroll`);
   await page.screenshot({ path: path.join(SHOTS, `contact-admin-${sizeName}-${theme}${lang === "en" ? "-en" : ""}.png`), fullPage: sizeName === "desk" });
   check(!errors.length, `${tag}: no page error ${errors.join(" | ")}`);

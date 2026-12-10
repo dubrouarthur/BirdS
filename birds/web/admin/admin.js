@@ -337,12 +337,19 @@ function statsView() {
 }
 
 const SHORT_TABS = new Set(["keys", "services"]);
-const ALL_TABS = ["users", "requests", "keys", "webinar", "models", "services", "caches", "ads"];
+// « Contact »: the « Nous écrire » messages, a tab of their own next to « Demandes »
+export const ALL_TABS = ["users", "requests", "contact", "keys", "webinar", "models", "services", "caches", "ads"];
+
+/** The number on a tab: what waits for the owner there (requests to accept, messages not read yet). */
+export function tabBadge(id, counts = {}) {
+  if (id === "requests") return (counts.beta_pending || 0) + (counts.api?.pending || 0);
+  if (id === "contact") return counts.messages_unread || 0;
+  return 0;
+}
 
 function tabsView() {
   const TABS = ALL_TABS.filter((id) => id !== "ads" || state.session?.ads); // « Annonces »: only with BIRD_ADS=1
   const c = state.overview?.counts || {};
-  const pending = (c.beta_pending || 0) + (c.api?.pending || 0) + (c.messages_unread || 0);
   const list = h("div", { class: "tabs", role: "tablist", "aria-label": t("title") });
   for (const id of TABS) {
     const selected = state.tab === id;
@@ -366,7 +373,7 @@ function tabsView() {
     }, [
       // a phone gets the short label where there is one (« Clés », « Services »): six tabs fit 360 px
       ...(SHORT_TABS.has(id) ? [h("span", { class: "tab-long", text: t(`tab.${id}`) }), h("span", { class: "tab-short", text: t(`tab.${id}.short`) })] : [h("span", { text: t(`tab.${id}`) })]),
-      id === "requests" && pending ? h("span", { class: "badge", text: String(pending) }) : null,
+      tabBadge(id, c) ? h("span", { class: "badge", text: String(tabBadge(id, c)), "aria-label": t(id === "contact" ? "msg.unread.n" : "req.pending.n", { n: tabBadge(id, c) }) }) : null,
     ]);
     list.append(b);
   }
@@ -644,7 +651,7 @@ function messagesSection(list) {
   ]);
 }
 
-function requestsView(beta, api, messages) {
+function requestsView(beta, api) {
   const section = (kind, titleKey, list) => {
     const id = `req-${kind}`;
     const body = list.available === false
@@ -654,7 +661,7 @@ function requestsView(beta, api, messages) {
         : h("p", { class: "empty", text: t("req.empty") });
     return h("section", { class: "block", "aria-labelledby": id }, [h("h2", { id, text: t(titleKey) }), body]);
   };
-  return [messages ? messagesSection(messages) : null, section("beta", "req.beta", beta), section("api", "req.api", api), grantForm(api.available !== false)];
+  return [section("beta", "req.beta", beta), section("api", "req.api", api), grantForm(api.available !== false)];
 }
 
 function grantForm(apiAvailable) {
@@ -1147,11 +1154,15 @@ async function loadPanel({ keepFocus } = {}) {
   const tab = state.tab;
   let parts;
   if (tab === "requests") {
-    const mp = state.lists.messages.page;
-    const [b, a, m] = await Promise.all([call("/api/admin/requests?kind=beta"), call("/api/admin/requests?kind=api"), call(`/api/admin/messages?page=${mp}`)]);
+    const [b, a] = await Promise.all([call("/api/admin/requests?kind=beta"), call("/api/admin/requests?kind=api")]);
     if (seq !== loadSeq) return;
     if (!b.ok) return panelError(panel, b);
-    parts = requestsView(b.data, a.ok ? a.data : { available: false }, m.ok ? m.data : { available: false });
+    parts = requestsView(b.data, a.ok ? a.data : { available: false });
+  } else if (tab === "contact") {
+    const m = await call(`/api/admin/messages?page=${state.lists.messages.page}`);
+    if (seq !== loadSeq) return;
+    if (!m.ok) return panelError(panel, m);
+    parts = [messagesSection(m.data)];
   } else if (tab === "caches") {
     const r = await call(`/api/admin/caches?lang=${state.lang}`);
     if (seq !== loadSeq) return;

@@ -8,7 +8,7 @@ Where a message goes, never lost:
 
 1. **Bird's database** (Supabase, ``bird.contact_messages``, deploy/supabase/migrations/0017_contact_messages.sql)
    through the one SQL function ``public.bird_contact``, which only the server's secret key may call. The owner reads
-   them in the console (/admin, « Demandes » → « Messages »), kept one year then purged.
+   them in the console (/admin, tab « Contact »), kept one year then purged.
 2. **An e-mail to the owner** when a provider is configured: Resend's HTTPS API (``api.resend.com``) with
    ``BIRD_RESEND_API_KEY``, to ``BIRD_CONTACT_TO`` (default: the first ``BIRD_ADMIN_EMAILS``), from
    ``BIRD_CONTACT_FROM``; the visitor's address goes in ``reply_to``. The request goes through Bird's egress guard
@@ -162,7 +162,7 @@ class ResendMailer:
         lines.append(f"{'Nom' if lang == 'fr' else 'Name'} : {msg.get('name') or '—'}")
         lines.append(f"{'Répondre à' if lang == 'fr' else 'Reply to'} : {msg.get('email') or '—'}")
         lines.append(f"{'Langue' if lang == 'fr' else 'Language'} : {lang.upper()}")
-        lines.append("Formulaire « Nous écrire » de Bird (bêta). Aussi dans /admin, Demandes → Messages.")
+        lines.append("Formulaire « Nous écrire » de Bird (bêta). Aussi dans /admin, onglet Contact.")
         body = {"from": self.sender, "to": [self._to], "subject": subject[:150], "text": "\n".join(lines)}
         if msg.get("email"):
             body["reply_to"] = msg["email"]
