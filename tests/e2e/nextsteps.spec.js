@@ -109,11 +109,15 @@ async function shot(page, file) {
     // 2. keyboard: focus the first chip, Enter sends its request as the next user turn
     if (labels.length) {
       const prompt = await next.first().getAttribute("title");
-      // by the keyboard, as a user would: Tab from the « Plus » button lands on the first chip
-      await page.locator(".turn-bird").last().locator('[data-act="more"]').focus();
+      // by the keyboard, as a user would: Tab from the control just before the row lands on the first chip. The
+      // energy line sits above the chips (UI/UX batch A, C5), so that control is its toggle when there is one,
+      // else « Plus »
+      const last = page.locator(".turn-bird").last();
+      const before = (await last.locator(".receipt-chip").count()) ? last.locator(".receipt-chip").first() : last.locator('[data-act="more"]');
+      await before.focus();
       await page.keyboard.press("Tab");
       const onChip = await next.first().evaluate((e) => e === document.activeElement);
-      if (!onChip) problems.push(`${name}: Tab from « Plus » does not reach the first chip`);
+      if (!onChip) problems.push(`${name}: Tab from the line above the chips does not reach the first chip`);
       const ring = await next.first().evaluate((e) => getComputedStyle(e).outlineStyle);
       if (ring === "none") problems.push(`${name}: no visible focus ring on a chip`);
       await page.keyboard.press("Enter");

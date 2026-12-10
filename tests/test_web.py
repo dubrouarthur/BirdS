@@ -1043,7 +1043,11 @@ def test_static_payload_budget():
     # on the empty chat, turns / cards / next steps that settle in, the composer's focus, presses, first-screen.css
     # regenerated; app.css +7 kB, first-screen.css +3.9 kB, modules.css +1.4 kB, delight.js +1.2 kB, strings and
     # index.html +0.3 kB; +13.7 kB): measured 4720352 (4706620 before), ceiling 4721000
-    assert total < 4721000, f"static payload is {total} bytes"
+    # UI/UX batch A, the thread and the answer (10/12/2026, docs/UX.md « Passe fil et réponse »: one answer summary,
+    # « Réflexion… » in plain words, the picker's « Plus », keyed toasts, chips that fade in, the code fade, the table's
+    # « Télécharger »; modules.js/.css, reflexion.js/.css, turns.js, activity.js, app.js/.css; +17.0 kB): measured
+    # 4737334 (4720352 before, first-screen.css regenerated), ceiling 4738000
+    assert total < 4738000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
