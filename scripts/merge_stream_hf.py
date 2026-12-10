@@ -54,7 +54,8 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--base", required=True)
     ap.add_argument("--adapter", required=True, type=Path)
-    ap.add_argument("--repo", required=True)
+    ap.add_argument("--repo", default="", help="private HF repo the shards go to (one at a time)")
+    ap.add_argument("--out-dir", type=Path, default=None, help="write the standalone checkpoint here instead of HF")
     ap.add_argument("--extra", required=True, type=Path, help="files copied at the repo's root (tokenizer, README)")
     ap.add_argument("--prefix", default="model.language_model.", help="base name of the adapter's model.<...>")
     ap.add_argument("--base-files", default="config.json,generation_config.json,LICENSE")
@@ -71,7 +72,9 @@ def main() -> None:
     def log(*x):
         print(f"[{round(time.time() - t0)}s]", *x, flush=True)
 
-    api = HfApi(token=os.environ.get("HF_TOKEN") or "proxy-injected")
+    if bool(a.repo) == bool(a.out_dir):
+        raise SystemExit("give --repo or --out-dir")
+    api = HfApi(token=os.environ.get("HF_TOKEN") or "proxy-injected") if a.repo else None
     pairs, scale = lora_pairs(a.adapter, a.prefix)
     log(len(pairs), "adapted modules, scale", scale)
     work = Path(tempfile.mkdtemp(prefix="merge-"))
@@ -80,8 +83,12 @@ def main() -> None:
     missing = [k for k in pairs if k not in index["weight_map"]]
     if missing:
         raise SystemExit(f"adapted modules absent from the base: {missing[:5]}")
-    api.create_repo(a.repo, private=True, exist_ok=True)
-    done_files = {s.rfilename for s in api.model_info(a.repo).siblings}
+    if api:
+        api.create_repo(a.repo, private=True, exist_ok=True)
+        done_files = {s.rfilename for s in api.model_info(a.repo).siblings}
+    else:
+        a.out_dir.mkdir(parents=True, exist_ok=True)
+        done_files = {p.name for p in a.out_dir.iterdir()}
     shards = sorted(set(index["weight_map"].values()))
     merged_total = 0
     with safe_open(a.adapter / "adapter_model.safetensors", "pt") as lora:
@@ -105,13 +112,14 @@ def main() -> None:
                 if torch.equal(new, w):
                     raise SystemExit(f"{name}: the merge changed nothing")
                 tensors[name] = new
-            out = work / shard
+            out = (a.out_dir or work) / shard
             save_file(tensors, str(out), metadata=meta)
             del tensors
             shutil.rmtree(work / "cache", ignore_errors=True)  # the base shard is not needed any more
-            api.upload_file(path_or_fileobj=str(out), path_in_repo=shard, repo_id=a.repo,
-                            commit_message=f"{a.message}: {shard}")  # fmt: skip
-            out.unlink()
+            if api:
+                api.upload_file(path_or_fileobj=str(out), path_in_repo=shard, repo_id=a.repo,
+                                commit_message=f"{a.message}: {shard}")  # fmt: skip
+                out.unlink()
             merged_total += len(names)
             log(f"{i}/{len(shards)} {shard}: {len(names)} merged, uploaded")
     if merged_total != len(pairs):
@@ -123,9 +131,13 @@ def main() -> None:
     for p in a.extra.iterdir():
         if p.is_file() and not p.name.startswith("adapter_"):
             shutil.copy(p, small / p.name)
-    api.upload_folder(folder_path=str(small), repo_id=a.repo, commit_message=f"{a.message}: config, tokenizer, card")
+    if api:
+        api.upload_folder(folder_path=str(small), repo_id=a.repo, commit_message=f"{a.message}: config, tokenizer, card")
+    else:
+        for p in small.iterdir():
+            shutil.copy(p, a.out_dir / p.name)
     shutil.rmtree(work, ignore_errors=True)
-    log("done:", a.repo, f"{merged_total} modules merged in {len(shards)} shards")
+    log("done:", a.repo or a.out_dir, f"{merged_total} modules merged in {len(shards)} shards")
 
 
 if __name__ == "__main__":
