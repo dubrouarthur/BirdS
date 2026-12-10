@@ -1003,7 +1003,9 @@ def test_static_payload_budget():
     # 4572188, ceiling 4573000
     # answers that pick up after a dropped connection (10/12/2026, docs/RESUME.md: reattach / resumeTurn in app.js,
     # the « Reprendre » card in turns.js, rs.* strings; +8.9 kB): measured 4581103, ceiling 4582000
-    assert total < 4582000, f"static payload is {total} bytes"
+    # importing a ChatGPT / Claude export (10/12/2026: history-import*.js and .css, loaded on the button's click but
+    # its strings; +27.1 kB): measured 4608222, ceiling 4609000
+    assert total < 4609000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
@@ -1063,6 +1065,10 @@ def test_i18n_dictionaries_have_the_same_keys_and_cover_the_code():
     # chatux.js loads after the first screen; parity in tests/js/queue.test.mjs)
     cu = (STATIC_DIR / "chatux-i18n.js").read_text().split("\n  en: {", 1)[0]
     fr |= set(re.findall(r'^\s+"((?:qu|rs|ss)\.[\w.]+)":', cu, re.M))
+    # « Importer depuis ChatGPT ou Claude » (history-import-i18n.js, hi.* keys, merged by views.js; parity in
+    # tests/js/history-import.test.mjs)
+    hi = (STATIC_DIR / "history-import-i18n.js").read_text().split("\n  en: {", 1)[0]
+    fr |= set(re.findall(r'^\s+"(hi\.[\w.]+)":', hi, re.M))
     used = set()
     for name in ["app.js", "turns.js", "views.js", "core.js", "previews.js", "chart.js", "widgets.js", "editor.js",
                  "conversation.js", "answers.js", "personal.js", "studio.js", "studio-pick.js", "waking.js",

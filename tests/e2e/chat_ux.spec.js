@@ -227,6 +227,138 @@ part("resume", async (page, name, fail, shot) => {
   if (!cancels.length || !/"turn":"[A-Za-z0-9_-]{22}"/.test(cancels[0] || "")) fail(`resume: Stop did not stop the server's turn: ${cancels}`);
 });
 
+// ---------------------------------------------------------------- 4. importing a ChatGPT / Claude export
+const zlib = require("zlib");
+
+/** A .zip as the services ship it (conversations.json deflated beside other files). */
+function zipOf(files) {
+  const locals = [];
+  const central = [];
+  let offset = 0;
+  for (const [name, text] of files) {
+    const raw = Buffer.from(text, "utf8");
+    const data = zlib.deflateRawSync(raw);
+    const n = Buffer.from(name, "utf8");
+    const lh = Buffer.alloc(30);
+    lh.writeUInt32LE(0x04034b50, 0);
+    lh.writeUInt16LE(8, 8);
+    lh.writeUInt32LE(data.length, 18);
+    lh.writeUInt32LE(raw.length, 22);
+    lh.writeUInt16LE(n.length, 26);
+    const ch = Buffer.alloc(46);
+    ch.writeUInt32LE(0x02014b50, 0);
+    ch.writeUInt16LE(8, 10);
+    ch.writeUInt32LE(data.length, 20);
+    ch.writeUInt32LE(raw.length, 24);
+    ch.writeUInt16LE(n.length, 28);
+    ch.writeUInt32LE(offset, 42);
+    locals.push(lh, n, data);
+    central.push(ch, n);
+    offset += 30 + n.length + data.length;
+  }
+  const cd = Buffer.concat(central);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(files.length, 8);
+  end.writeUInt16LE(files.length, 10);
+  end.writeUInt32LE(cd.length, 12);
+  end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...locals, cd, end]);
+}
+
+/** A ChatGPT export of `titles`, each a question and an answer (a tree, as the service writes it). */
+function chatgptExport(titles) {
+  const t0 = Date.UTC(2026, 2, 3) / 1000;
+  return titles.map(([title, q, a], i) => {
+    const at = t0 + i * 86400 * 9;
+    const msg = (id, role, text, dt) => ({ id, author: { role }, create_time: at + dt, content: { content_type: "text", parts: [text] }, metadata: {} });
+    return {
+      title,
+      create_time: at,
+      update_time: at + 60,
+      conversation_id: `e2e-${i}`,
+      current_node: "a",
+      mapping: {
+        r: { id: "r", parent: null, children: ["q"], message: null },
+        q: { id: "q", parent: "r", children: ["a"], message: msg("q", "user", q, 0) },
+        a: { id: "a", parent: "q", children: [], message: msg("a", "assistant", a, 20) },
+      },
+    };
+  });
+}
+
+const IMPORT_TITLES = [
+  ["Itinéraire vélo Loire", "Un itinéraire de 3 jours à vélo le long de la Loire ?", "Jour 1 : Orléans → Blois (60 km), par la Loire à Vélo. Jour 2 : Blois → Tours (65 km), avec un arrêt à Amboise. Jour 3 : Tours → Saumur (70 km)."],
+  ["Lettre de motivation", "Aide-moi à écrire une lettre de motivation pour un poste de chargé de projet énergie.", "Madame, Monsieur,\n\nChargé de projet depuis cinq ans, je souhaite mettre mon expérience des réseaux de chaleur au service de votre équipe…"],
+  ["Python : lire un CSV", "Comment lire un CSV avec pandas ?", "```python\nimport pandas as pd\ndf = pd.read_csv(\"donnees.csv\", sep=\";\")\nprint(df.head())\n```"],
+  ["Recette de ratatouille", "Une ratatouille pour 4 personnes ?", "2 aubergines, 3 courgettes, 2 poivrons, 4 tomates, 2 oignons, ail, thym. Faites revenir chaque légume à part, puis mijotez 40 minutes."],
+  ["Comprendre l'inflation", "Explique l'inflation simplement.", "L'inflation, c'est la hausse générale des prix : avec le même billet, on achète un peu moins qu'avant."],
+  ["Plan d'un exposé sur l'eau", "Un plan d'exposé sur le cycle de l'eau ?", "1. Évaporation 2. Condensation 3. Précipitations 4. Ruissellement et infiltration."],
+  ["Traduction d'un e-mail", "Traduis en anglais : « Merci pour votre retour rapide. »", "“Thank you for your quick reply.”"],
+  ["Idées de week-end en Bretagne", "Des idées pour un week-end en Bretagne ?", "Saint-Malo et ses remparts, la côte de Granit rose, la presqu'île de Crozon."],
+];
+
+part("import", async (page, name, fail, shot) => {
+  await newChat(page);
+  const posts = [];
+  const onPost = (r) => r.method() !== "GET" && posts.push(r.url());
+  page.on("request", onPost);
+  if (await page.evaluate(() => innerWidth < 900)) await page.click("#btn-menu");
+  await page.waitForTimeout(300);
+  await page.click("#nav-settings");
+  await page.waitForSelector('[data-act="hi-open"]', { timeout: 15000 });
+  await page.locator('[data-act="hi-open"]').scrollIntoViewIfNeeded();
+  await page.evaluate(() => scrollBy(0, 120));
+  await page.waitForTimeout(500); // the drawer closing on a phone
+  await shot("4-import-settings");
+  const zip = zipOf([["chat.html", "<html></html>"], ["conversations.json", JSON.stringify(chatgptExport(IMPORT_TITLES))]]);
+  await page.setInputFiles('[data-act="hi-file"]', { name: "chatgpt-export.zip", mimeType: "application/zip", buffer: zip });
+  await page.waitForSelector("dialog.hi-dialog[open]", { timeout: 10000 }).catch(() => fail("import: no preview"));
+  const rows = await page.locator(".hi-row").count();
+  if (rows !== IMPORT_TITLES.length) fail(`import: ${rows} rows in the preview, ${IMPORT_TITLES.length} expected`);
+  const sum = await page.locator(".hi-sum").innerText();
+  if (!/8 conversations · 16 messages/.test(sum)) fail(`import: the summary says « ${sum} »`);
+  await page.waitForTimeout(400); // the dialog's rise
+  await shot("4-import-preview");
+  // the newest first; untick one, filter, select again
+  await page.locator(".hi-row input").first().uncheck();
+  if (!/\(7\)/.test(await page.locator('[data-act="hi-go"]').innerText())) fail("import: the button does not count the ticked ones");
+  await page.fill(".hi-filter", "vélo");
+  if ((await page.locator(".hi-row").count()) !== 1) fail("import: the filter does not narrow the list");
+  await page.fill(".hi-filter", "");
+  if (await hasHScroll(page)) fail("import: horizontal scroll with the preview open");
+  await page.click('[data-act="hi-go"]');
+  await page.waitForSelector("dialog.hi-dialog", { state: "detached", timeout: 5000 });
+  await page.waitForTimeout(300);
+  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("bird.convs") || "[]").filter((c) => c.id.startsWith("gpt-")).length);
+  if (stored !== 7) fail(`import: ${stored} conversations kept, 7 expected`);
+  if (posts.some((u) => !/\/api\/(health|metrics|telemetry|events)/.test(u))) fail(`import: a request left the page: ${posts.join(", ")}`);
+  page.off("request", onPost);
+  // the imported conversation opens as any other, its words shown
+  if (await page.evaluate(() => innerWidth < 900)) {
+    if (await page.locator("#btn-back").isVisible()) await page.click("#btn-back");
+    await page.waitForTimeout(300);
+    await page.click("#btn-menu").catch(() => {});
+  }
+  await page.waitForTimeout(300);
+  await page.locator("#conv-list").getByText("Python : lire un CSV").first().click().catch(() => fail("import: the conversation is not in the sidebar"));
+  await page.waitForSelector("#conversation > .turn-bird", { timeout: 8000 }).catch(() => fail("import: the imported conversation does not open"));
+  await closeDrawer(page);
+  if (!/read_csv/.test(await page.locator("#conversation").innerText())) fail("import: the answer's words are missing");
+  await shot("4-import-opened");
+  // a file that is neither export: said, nothing written
+  if (await page.evaluate(() => innerWidth < 900)) await page.click("#btn-menu").catch(() => {});
+  await page.waitForTimeout(300);
+  await page.click("#nav-settings");
+  await page.waitForSelector('[data-act="hi-open"]', { timeout: 15000 });
+  await page.setInputFiles('[data-act="hi-file"]', { name: "notes.json", mimeType: "application/json", buffer: Buffer.from('{"a":1}') });
+  await page.waitForFunction(() => /ChatGPT/.test(document.getElementById("toasts")?.innerText || ""), null, { timeout: 8000 })
+    .catch(() => fail("import: no message for a foreign file"));
+  if (await page.locator("dialog.hi-dialog").count()) fail("import: a preview for a foreign file");
+});
+
+const hasHScroll = (page) => page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1);
+
 (async () => {
   const browser = await chromium.launch();
   const problems = [];
