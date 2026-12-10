@@ -1091,7 +1091,9 @@ def test_static_payload_budget():
     # strings, repo-picker.css 3.9 kB, the slot in index.html and the wiring in app.js and canvas-git.js; +38.5 kB):
     # measured 4930404 (4891928 before), ceiling 4963500
     # merged with « Connecter un dépôt » (10/12/2026, +38.5 kB): ceiling 5075000
-    assert total < 5075000, f"static payload is {total} bytes"
+    # Send always in view on a phone (10/12/2026: the pills shrink before Send, « + Outils » keeps its + while typing,
+    # the model's short name up to 480 px; +1.1 kB): measured 5075138, ceiling 5077000
+    assert total < 5077000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

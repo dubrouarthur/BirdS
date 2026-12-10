@@ -2921,7 +2921,7 @@ body.rp-open {
 .composer-row .md-pill {
   margin-inline-end: 0;
 }
-@media (max-width: 400px) {
+@media (max-width: 480px) {
   .md-pill {
       padding-inline: 6px;
     }

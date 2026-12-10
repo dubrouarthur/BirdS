@@ -2,6 +2,7 @@
    .rf-menu / .rf-opt; only what differs is here. Colours: app.css tokens (light and dark). */
 
 .composer-row .rp-pill {
+  flex: none; /* its icon never shrinks: the bird and the model pills give way first (reflexion.css) */
   margin-inline-end: 0; /* not the last pill: the bird picker keeps the row's free space before Send */
   max-inline-size: 13rem;
 }

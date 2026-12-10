@@ -3208,6 +3208,21 @@ details[open] > summary > .chev {
   gap: 6px;
   padding: 4px 8px 8px;
 }
+/* Send and Stop keep their size whatever else the row holds (the pills shrink first, reflexion.css) */
+.composer-row > :is(.btn-send, .btn-stop) {
+  flex: none;
+}
+/* a phone, once something is typed: « + Outils » keeps its + alone (its name is in the aria label), so the git
+   button, the bird and the model keep their names beside Send */
+@media (max-width: 480px) {
+  .composer:has(#composer-input:not(:placeholder-shown)) .btn-tools-label {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
 .editing {
   display: flex;
   justify-content: space-between;
