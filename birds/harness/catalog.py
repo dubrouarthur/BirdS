@@ -603,6 +603,22 @@ MODULES += (
          ("convert this spreadsheet to CSV", {"job": "convert_table", "format": "csv"})),
         available=False,
     ),
+    # Python on Bird's remote computer (run_python, docs/RUNNER.md « Environnement de code »): a HINT, never a call
+    # the harness makes. Chosen by the router, the computer stays on the turn even where a module or a card also
+    # answers (turnchecks.native_first), and a pasted program gets the « run it, fix it, run it again » note. Offered
+    # only when Python can run (router.available_names: python_on).
+    Module(
+        "run_code", HINT, "data",
+        "exécuter du Python sur l'ordinateur de Bird : simulation, calcul sur mesure, figure, ou programme collé à "
+        "tester ou corriger (le lancer, lire l'erreur, le corriger)",
+        "run Python on Bird's computer: a simulation, a custom computation, a figure, or a pasted program to test or "
+        "fix (run it, read the error, fix it)",
+        {},
+        (("simule 10 000 lancers de deux dés et donne la répartition des sommes", {}),
+         ("mon programme Python renvoie une erreur, corrige-le et vérifie qu'il marche", {}),
+         ("plot a histogram of 1,000 normal samples with seaborn", {})),
+        available=False,
+    ),
     # the console of Bird's remote computer (run_command, docs/RUNNER.md): a HINT, never a call the harness makes.
     # Chosen by the router, it puts run_command on the table for this turn; the model then writes the commands.
     # Offered only when Bird Runner is configured (router.available_names).

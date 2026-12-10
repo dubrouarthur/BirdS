@@ -147,7 +147,9 @@ TERMINAL_CODE, TERMINAL_OUT, TERMINAL_ERR = 2400, 3200, 1200  # characters kept 
 def terminal_card(code: str, got: dict, files: list[str], lang: str = "python") -> dict:
     """The « Exécution » card (birds/web/static/terminal.js): what the runner really ran and printed, nothing else.
     A long output keeps its end (where the result and the error are), and the card says so."""
-    out, err = str(got.get("stdout") or ""), str(got.get("stderr") or "")
+    from birds.harness import pyfix
+
+    out, err = str(got.get("stdout") or ""), pyfix.short_paths(str(got.get("stderr") or ""))
     ms = got.get("duration_ms")
     return {"type": "terminal", "v": 1, "lang": lang, "code": code[:TERMINAL_CODE],
             "stdout": out[-TERMINAL_OUT:].strip("\n"), "stderr": err[-TERMINAL_ERR:].strip("\n"),
@@ -549,6 +551,7 @@ def _runner_run(ctx, cfg, client, session: str, wall: float, code: str, title: s
     if card["images"]:
         notes.append("The user sees these pictures under your answer: " + ", ".join(i["name"] for i in card["images"])
                      + ". Comment on what they show; do not describe them as attached.")  # fmt: skip
+    ctx._runner_notes = notes  # what the run handed over, for a caller that rewrites the rest (run_python's failures)
     return got, back, "\n".join([out.strip() or "(no output)", *notes])
 
 
@@ -619,21 +622,100 @@ def run_command(args: dict, ctx) -> str:
     return runner_run(ctx, command, kind="shell")[2]
 
 
+def _python_seen(ctx, code: str, diag, card: dict | None) -> int:
+    """Record one run of run_python in this request (birds/harness/pyfix.py): the failures in a row, and on the
+    « Exécution » card its rank, the error located in the program, or what a fix changed since the failed run before.
+    Returns the failures in a row after this run."""
+    from birds.harness import pyfix
+
+    runs = int(getattr(ctx, "_py_runs", 0) or 0) + 1
+    fails = int(getattr(ctx, "_py_failures", 0) or 0)
+    last = getattr(ctx, "_py_last", None) or {}
+    fails = fails + 1 if diag is not None else 0
+    if card is not None:
+        card["attempt"] = runs
+        if diag is not None:
+            card["diag"] = diag.card()
+            card["fails"] = fails
+            card["max_fails"] = pyfix.MAX_FAILURES
+        # a fix is said only when it ran: a new attempt that fails again shows its own error, never « Corrige … »
+        if diag is None and last.get("diag") and last.get("code") is not None and last["code"] != code:
+            card["fix"] = {"after": last["diag"], **pyfix.changes(last["code"], code)}
+            card["fix"]["diff"] = card["fix"]["diff"][:1500]
+    ctx._py_runs, ctx._py_failures = runs, fails
+    ctx._py_last = {"code": code, "diag": diag.card() if diag is not None else None}
+    return fails
+
+
+def _folder_files(ctx, got: dict | None = None) -> dict[str, Path]:
+    """The files in the run's working folder, by name: the conversation's (local copies) and those the runner lists."""
+    files = dict(conversation_files(ctx))
+    for f in (got or {}).get("files") or []:
+        if isinstance(f, dict) and f.get("name"):
+            files.setdefault(str(f["name"])[:120], Path("/nonexistent") / str(f["name"])[:120])
+    return files
+
+
 def run_python(args: dict, ctx) -> str:
+    """Run a Python program (on Bird Runner when configured). A failure comes back located in the program, with one
+    grounded hint and the attempts left (birds/harness/pyfix.py): the model fixes its own program, at most
+    ``pyfix.MAX_FAILURES`` failed runs in a row per request."""
+    from birds.harness import pyfix
+
     cfg = ctx.config
-    if runner.configured(cfg):  # a remote, disposable machine: nothing runs on the application's own
-        return runner_run(ctx, str(args["code"]))[2]
-    if not cfg.allow_python:
+    remote = runner.configured(cfg)
+    if not remote and not cfg.allow_python:
         raise ToolError(
             "run_python is not enabled on this deployment. Do the calculation directly, or say that code execution is unavailable."
         )
+    code = str(args["code"])
+    fails = int(getattr(ctx, "_py_failures", 0) or 0)
+    if fails >= pyfix.MAX_FAILURES:
+        raise ToolError(pyfix.STOP_TEXT.format(n=fails))
+    pre = pyfix.preflight(code)
+    if pre is not None:  # compiled here, never executed: no round trip for a syntax error
+        card = None
+        if remote:
+            got = {"stdout": "", "stderr": pyfix.syntax_stderr(pre), "exit_code": 1, "duration_ms": 0}
+            card = terminal_card(code, got, [], "python")
+            card["checked"] = "syntax"  # the card says « not run: syntax error », never « ran »
+            ctx.step_info = {"runner": {"remote": True, "checked": True}, "widget": card}
+        n = _python_seen(ctx, code, pre, card)
+        return "Not run: the program does not compile.\n" + pyfix.failure_text(pre, n)
+    if remote:  # a remote, disposable machine: nothing runs on the application's own
+        try:
+            got, _back, text = runner_run(ctx, code)
+        except ToolError as e:
+            if "ran longer" not in str(e):
+                raise  # the runner did not run it (unreachable, busy): not the program's failure
+            d = pyfix.diagnose(code, "", timed_out=True, wall=float(cfg.python_wall_s))
+            card = (getattr(ctx, "step_info", None) or {}).get("widget")
+            n = _python_seen(ctx, code, d, card if isinstance(card, dict) else None)
+            raise ToolError(f"{e}\n{pyfix.failure_text(d, n)}") from None
+        card = (getattr(ctx, "step_info", None) or {}).get("widget")
+        card = card if isinstance(card, dict) else None
+        if not got.get("exit_code"):
+            fixed = int(getattr(ctx, "_py_failures", 0) or 0)
+            _python_seen(ctx, code, None, card)
+            if fixed:
+                text += (f"\nThe corrected program ran after {fixed} failed attempt{'s' if fixed > 1 else ''}. Answer "
+                         "from this output; say in a few words what was corrected only if it matters to the user.")  # fmt: skip
+            return text
+        d = pyfix.diagnose(code, str(got.get("stderr") or ""), exit_code=int(got.get("exit_code") or 1),
+                           files=_folder_files(ctx, got))  # fmt: skip
+        n = _python_seen(ctx, code, d, card)
+        # what the run printed and the files it handed over stay; the raw error is shortened, then located
+        n_out, _ = _out_caps(cfg)
+        return "\n".join([pyfix.result_text(str(got.get("stdout") or ""), str(got.get("stderr") or ""),
+                                            int(got.get("exit_code") or 1), d, n, n_out),
+                          *(getattr(ctx, "_runner_notes", None) or [])])  # fmt: skip
     with tempfile.TemporaryDirectory(prefix="bird_py_") as tmp:
         # -I: isolated mode (no user site, no PYTHON* variables, no cwd on sys.path). The environment is emptied so
         # no token, proxy setting or credential of the host process is handed to the code. This is hygiene, not
         # isolation: the code still runs as the same user and can open files and sockets.
         try:
             p = subprocess.run(
-                [sys.executable, "-I", "-c", args["code"]],
+                [sys.executable, "-I", "-c", code],
                 cwd=tmp,
                 capture_output=True,
                 text=True,
@@ -643,9 +725,13 @@ def run_python(args: dict, ctx) -> str:
                 preexec_fn=_limits(cfg.python_cpu_s),
             )
         except subprocess.TimeoutExpired:
-            raise ToolError(f"the code ran longer than {cfg.python_wall_s:g} s and was stopped") from None
+            d = pyfix.diagnose(code, "", timed_out=True, wall=float(cfg.python_wall_s))
+            n = _python_seen(ctx, code, d, None)
+            raise ToolError(f"the code ran longer than {cfg.python_wall_s:g} s and was stopped\n"
+                            + pyfix.failure_text(d, n)) from None  # fmt: skip
     n_out, n_err = _out_caps(cfg)
-    out = p.stdout[-n_out:]
     if p.returncode != 0:
-        out += f"\n[exit code {p.returncode}]\n" + p.stderr[-n_err:]
-    return out.strip() or "(no output)"
+        d = pyfix.diagnose(code, p.stderr, exit_code=p.returncode)
+        return pyfix.result_text(p.stdout, p.stderr, p.returncode, d, _python_seen(ctx, code, d, None), n_out)
+    _python_seen(ctx, code, None, None)
+    return p.stdout[-n_out:].strip() or "(no output)"

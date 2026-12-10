@@ -288,3 +288,55 @@
     background: CanvasText;
   }
 }
+
+/* run → observe → fix (birds/harness/pyfix.py): the error the harness located in the program, the attempts left,
+   and on the run that repaired it what changed. Said in words with an icon; the diff signs are text (+ / −), the
+   colours only repeat them. */
+.term-diag,
+.term-fixed {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.term-diag {
+  color: var(--term-err);
+}
+.term-fixed {
+  color: var(--term-prompt);
+}
+.term-diag .icon,
+.term-fixed .icon {
+  flex: none;
+  inline-size: 15px;
+  block-size: 15px;
+  margin-block-start: 0.2em;
+}
+.term-tries {
+  margin: 0;
+  padding-inline-start: 21px;
+  color: var(--term-muted);
+}
+.term-fix {
+  display: grid;
+  justify-items: start;
+  gap: 2px;
+  min-inline-size: 0;
+}
+.term-diff {
+  white-space: pre;
+  overflow-wrap: normal;
+}
+.term-diff > span {
+  display: block;
+}
+.term-add {
+  color: #9be9b0;
+}
+.term-del {
+  color: var(--term-err);
+}
+.term-same {
+  color: var(--term-muted);
+}

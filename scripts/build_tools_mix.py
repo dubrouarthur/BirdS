@@ -2812,7 +2812,14 @@ def build(n: int = 6000, seed: int = 0, heldout_share: float = 0.12) -> dict:
         st[split]["tool_call_extra"] += len(cs[split])
         st[split]["fr"] += sum(r["lang"] == "fr" for r in cs[split])
     st["held_out_templates"] = sorted(set(st["held_out_templates"]) | set(cs["held"]))
-    r3 = __import__("retrain_v3_data").records(sys.modules[__name__], seed)  # the indirect asks of § 9 (09/12/2026)
+    pf = __import__("python_fix_data").records(sys.modules[__name__], seed)  # run → observe → fix (10/12/2026)
+    for split in ("train", "eval"):
+        out[split] += pf[split]
+        st[split]["python_fix"] = len(pf[split])
+        st[split]["records"] += len(pf[split])
+        st[split]["fr"] += sum(r["lang"] == "fr" for r in pf[split])
+    st["held_out_templates"] = sorted(set(st["held_out_templates"]) | set(pf["held"]))
+    r3 =__import__("retrain_v3_data").records(sys.modules[__name__], seed)  # the indirect asks of § 9 (09/12/2026)
     for split in ("train", "eval"):
         out[split] += r3[split]
         st[split]["retrain_v3"] = len(r3[split])

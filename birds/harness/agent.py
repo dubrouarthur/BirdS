@@ -1205,6 +1205,7 @@ class Run:
     figures: list[list[str]] = field(default_factory=list)  # labelled totals read by the tools ([label, amount])
     reflexion: dict | None = None  # Mode Réflexion (reflexion.py): level, who chose it, budget, checks, summary
     refusal_retry: bool = False  # the final check sent a refusal back once (refusal.py), for the evaluation
+    verify_note: bool = False  # a pasted Python program got the « run it, fix it, run it again » note (turnchecks)
     # the retry ladder run before a « not found » reached the user (persist.py): its rungs, how they were chosen,
     # or why none ran ({"skipped": reason}); empty when the answer never gave up
     persist: dict = field(default_factory=dict)
@@ -2257,6 +2258,7 @@ class Agent:
             budget, side_effects, bad_streak = st["budget"], st["side_effects"], st["bad_streak"]
             nudged = bool(st.get("nudged", False))
             promise_nudged = True  # a resumed run never re-nudges
+            chose_code = False  # the router's choice of this turn was made before the pause
             follow_ctx = None
             stuck_searched = True  # a resumed run: no new search of its own
             correcting, before_calls, correction_nudged = False, set(), True  # a resumed run is no new correction
@@ -2405,6 +2407,9 @@ class Agent:
             found, clock_words = plan.found(found), plan.clock_words(clock_words)
             routed = plan.routed(routed)
             chose_console = plan.active and plan.decision.get("console") is not None  # the router's own choice
+            # the router chose to run code (catalog « run_code »): the computer stays on this turn even where a
+            # module or a card also answers (turnchecks.native_first), and a pasted program gets the check note
+            chose_code = plan.active and plan.decision.get("run_code") is not None
             if "run_command" in self._allowed() and (
                     chose_console or turnchecks.console_wanted(req) or turnchecks.console_file(user)
                     or (turnchecks.console_followup(req) and self._holds_computer_file())):  # fmt: skip
@@ -2791,7 +2796,7 @@ class Agent:
         reasonings: list[str] = []
         gpu = meter.GpuMeter(enabled=cfg.measure_gpu or getattr(self.llm, "local", False))
         pre_notes: list[list[str]] = []  # argument repairs made before validation, one list per queued call
-        if resume is None and turnchecks.native_first(
+        if resume is None and not chose_code and turnchecks.native_first(
                 prefill.tool if prefill is not None else "", bool(ctx.widgets),
                 bool(plan.active and plan.decision.get("office")), chartable, ctx.request,
                 planned=[i.kind for i in tplan]):  # fmt: skip
@@ -2802,6 +2807,12 @@ class Agent:
             withdrawn |= {"run_python", "run_command"} | (set() if any(i.tool == "file_job" for i in found) else {"file_job"})
             if turnchecks.console_file(user):
                 withdrawn.discard("run_command")  # the message brings a file only the console opens
+        if (resume is None and "run_python" in self._offered(withdrawn) and getattr(cfg, "canvas_sink", None) is None
+                and messages and messages[-1].get("role") == "user" and turnchecks.verify_wanted(ctx.request)):  # fmt: skip
+            # « mon script plante, corrige-le : ```…``` »: the fix can be checked on Bird's computer (run, read the
+            # real error, fix, run again: birds/harness/pyfix.py). A note, never a call: the model decides
+            run.verify_note = True
+            messages[-1]["content"] += turnchecks.VERIFY_NOTE["en" if run.lang == "en" else "fr"]
         self._plan_event(tplan, run, ctx, "", offered_names=self._offered(withdrawn))
 
         while True:
@@ -3513,8 +3524,10 @@ class Agent:
                             continue
                         critic.closed = True  # good to send (or the same issues again): no more rounds
                     break
-                if gen == cfg.max_steps - 1:
-                    run.stop_reason = "max_steps"  # the last allowed generation still asks for tools: they are not run
+                if gen >= cfg.max_steps + spare - 1:
+                    # the last allowed generation still asks for tools: they are not run. Generations granted past
+                    # max_steps (``spare``: a retry, a program to fix) are allowed ones: their calls run
+                    run.stop_reason = "max_steps"
                     break
                 replay = [c for c in calls if correcting and correction.replays(c["name"], _args_of(c), before_calls)]
                 if replay and not correction_nudged and gen < cfg.max_steps - 1 and time.monotonic() < deadline:
@@ -3639,6 +3652,13 @@ class Agent:
                     hooks.on_step_end(len(run.steps) - 1, step)
                 messages.append({"role": "tool", "content": result})
                 self._remember(step, result, run, memory, repair.canonical(c["name"], c["arguments"]))
+                if step.tool == "run_python" and step.decision != "rejected":
+                    from birds.harness import pyfix
+
+                    if 0 < int(getattr(ctx, "_py_failures", 0) or 0) < pyfix.MAX_FAILURES:
+                        # the program failed and the result says where and why (pyfix): one more generation to fix
+                        # it and run it again, then one to answer; bounded by pyfix.MAX_FAILURES failed runs
+                        spare = max(spare, gen + 2 - cfg.max_steps)
                 if step.tool == "run_python" and step.decision != "rejected" and "run_command" in self._allowed():
                     # Bird ran a program on its remote computer: it may go on working there in the console (look at
                     # what was written, check a result, fix and run again) for the rest of the turn

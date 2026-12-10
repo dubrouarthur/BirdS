@@ -355,8 +355,11 @@ def test_a_picture_the_code_saved_itself_is_not_doubled_and_errors_keep_their_li
                         "plt.bar(['a', 'b'], [1, 2])\nplt.show()\n"}, ctx)  # fmt: skip
     assert sorted(i["name"] for i in ctx.step_info["widget"]["images"]) == ["figure-1.png", "qr.png"]
     out = run_python({"code": "x = 1\n\nraise ValueError('boum')\n"}, ctx)
-    assert 'File ".bird_run.py", line 3' in out and "ValueError: boum" in out and "<string>" not in out
-    assert ctx.step_info["widget"]["images"] == [] and ctx.step_info["widget"]["exit_code"] == 1
+    # the model reads the error located in its program (birds/harness/pyfix.py), the card keeps the raw traceback
+    assert "ValueError at line 3 of your program: boum" in out and "<string>" not in out
+    card = ctx.step_info["widget"]
+    assert 'File ".bird_run.py", line 3' in card["stderr"] and "<string>" not in card["stderr"]
+    assert card["images"] == [] and card["exit_code"] == 1
     r = post(url, {"code": "import sys\nprint(__name__, sys.argv)\nsys.exit(3)", "session": "launch"}).json()
     assert r["exit_code"] == 3 and r["stdout"].strip() == "__main__ ['.bird_run.py']"
 

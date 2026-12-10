@@ -379,6 +379,43 @@ export function suggestions(answer) {
       );
     }
   }
+  // a program Bird ran on its computer (the « Exécution » card, birds/harness/pyfix.py): the next steps of THAT run,
+  // read from its card (its error, its fix, its figures, its files), never from the model's text
+  const run = [...widgets].reverse().find((w) => w.type === "terminal" && w.lang === "python" && !w.job);
+  if (run) {
+    const err = run.diag && typeof run.diag.error === "string" ? run.diag.error.slice(0, 40) : "";
+    const fixed = run.fix && run.fix.after && typeof run.fix.after.error === "string" ? run.fix.after : null;
+    const pics = (Array.isArray(run.images) ? run.images : []).length > 0;
+    const table = (Array.isArray(run.downloads) ? run.downloads : []).find((n) => /\.(csv|tsv)$/i.test(String(n)));
+    if (err && Number(run.exit_code) !== 0)
+      add(L("Essaie autrement", "Try another way"),
+        L(`Reprends le programme autrement pour éviter l'erreur ${err}, puis relance-le.`,
+          `Rewrite the program another way to avoid the ${err}, then run it again.`),
+        "follow", ["autrement", "corrige", "relance", "another way", "fix", "retry"]);
+    if (fixed)
+      add(L("Explique la correction", "Explain the fix"),
+        Number.isInteger(fixed.line)
+          ? L(`Explique l'erreur ${fixed.error} de la ligne ${fixed.line} et ta correction.`,
+            `Explain the ${fixed.error} on line ${fixed.line} and your fix.`)
+          : L(`Explique l'erreur ${fixed.error} et ta correction.`, `Explain the ${fixed.error} and your fix.`),
+        "follow", ["explique", "correction", "explain", "fix"]);
+    if (pics && Number(run.exit_code) === 0)
+      add(L("Figure en PDF", "Figure as PDF"),
+        L("Enregistre la figure en PDF et en PNG haute résolution.", "Save the figure as a PDF and a high-resolution PNG."),
+        "follow", ["pdf", "export", "haute resolution", "high resolution"]);
+    if (table)
+      add(L("En fichier Excel", "As an Excel file"),
+        L(`Convertis ${String(table).slice(0, 60)} en fichier Excel.`, `Convert ${String(table).slice(0, 60)} to an Excel file.`),
+        "follow", ["excel", "xlsx"]);
+    if (Number(run.exit_code) === 0 && !pics && (String(run.stdout || "").match(/-?\d+(?:[.,]\d+)?/g) || []).length >= 3)
+      add(L("En graphique", "As a chart"),
+        L("Trace ces résultats en graphique avec Python.", "Plot these results as a chart with Python."),
+        "follow", ["graphique", "courbe", "chart", "plot"]);
+    if (Number(run.exit_code) === 0)
+      add(L("Code commenté", "Commented code"),
+        L("Montre le programme exécuté, commenté ligne par ligne.", "Show the program that ran, commented line by line."),
+        "follow", ["commente", "ligne par ligne", "commented", "line by line"]);
+  }
   // a chart the turn drew (answer.charts): another form, more data, another order. Only for a chart of the user's
   // own categories (« ventes : janvier 120… »): a series over time (dates, months, years) is never a pie nor sorted
   // by value (the timeline would break), and a chart of a public source (open data, markets, statistics) gets the

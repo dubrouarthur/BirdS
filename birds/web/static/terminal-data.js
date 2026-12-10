@@ -124,11 +124,48 @@ export function sessionRuns(turn, cards) {
   });
 }
 
-/** How a run ended, from its card: "running" | "stopped" | "failed" (no result) | "timeout" | "error" | "ok". */
+/** How a run ended, from its card: "running" | "stopped" | "failed" (no result) | "timeout" | "syntax" (not run:
+ *  the harness found a syntax error before sending it) | "error" | "ok". */
 export function runState(w) {
   if (w.live) return w.live;
   if (w.timed_out) return "timeout";
+  if (w.checked === "syntax") return "syntax";
   return Number(w.exit_code) !== 0 ? "error" : "ok";
+}
+
+/** The kinds of failure the harness tells apart (birds/harness/pyfix.py Diag.kind): known ones only. */
+export const DIAG_KINDS = new Set([
+  "syntax", "import", "name", "file", "key", "attribute", "moved", "type", "value", "index", "zero", "encoding",
+  "network", "memory", "recursion", "input", "timeout", "other",
+]);
+
+/** The story of a fix, from a run's card (all of it written by the harness from the runs, never by the model):
+ *  {diag: {kind, error, line, message} | null, tries: "n of max" while Bird may still fix it, stop: true after the
+ *  last allowed failure, fixed: {error, line, lines: [changed lines], diff: [{sign, text}]} on a run that repaired
+ *  the one before}. */
+export function fixStory(w) {
+  const okKind = (d) => d && typeof d === "object" && DIAG_KINDS.has(d.kind);
+  const diag = okKind(w?.diag)
+    ? { kind: w.diag.kind, error: String(w.diag.error || ""), line: Number.isInteger(w.diag.line) ? w.diag.line : null,
+        message: String(w.diag.message || "") }
+    : null;
+  const fails = Number.isInteger(w?.fails) ? w.fails : 0;
+  const max = Number.isInteger(w?.max_fails) ? w.max_fails : 0;
+  let fixed = null;
+  if (w?.fix && typeof w.fix === "object" && okKind(w.fix.after)) {
+    const diff = String(w.fix.diff || "")
+      .split("\n")
+      .filter((l) => l && !l.startsWith("@@"))
+      .slice(0, 40)
+      .map((l) => ({ sign: l[0] === "+" ? "+" : l[0] === "-" ? "-" : " ", text: l.slice(1) }));
+    fixed = {
+      error: String(w.fix.after.error || ""),
+      line: Number.isInteger(w.fix.after.line) ? w.fix.after.line : null,
+      lines: (Array.isArray(w.fix.lines) ? w.fix.lines : []).filter(Number.isInteger).slice(0, 12),
+      diff,
+    };
+  }
+  return { diag, tries: diag && max ? { n: fails, max } : null, stop: !!diag && max > 0 && fails >= max, fixed };
 }
 
 /** The end of a long text: its last ``n`` lines, and how many lines it has. */

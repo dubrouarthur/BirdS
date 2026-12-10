@@ -105,7 +105,9 @@ Dans tous les cas, **le modèle peut se tromper** : résumé inexact, chiffre ma
 
 Activé (`allow_python=True`, option `--allow-python`), l'outil lance `python -I` dans un sous-processus : dossier temporaire neuf, environnement vidé (aucun jeton ni réglage de proxy transmis), limites de temps processeur, de durée, de mémoire et de taille de fichier, sortie tronquée.
 
-Ces mesures sont de l'hygiène, **pas de l'isolation**. Le code s'exécute avec les droits de l'utilisateur du harnais : il peut lire et écrire des fichiers, ouvrir des connexions réseau, lancer d'autres programmes. **À n'activer que dans un conteneur jetable**, sans secret, sans montage de données sensibles, avec un réseau restreint. Le vrai bac à sable prévu au cadrage reste à construire.
+Ces mesures sont de l'hygiène, **pas de l'isolation**. Le code s'exécute avec les droits de l'utilisateur du harnais : il peut lire et écrire des fichiers, ouvrir des connexions réseau, lancer d'autres programmes. **À n'activer que dans un conteneur jetable**, sans secret, sans montage de données sensibles, avec un réseau restreint.
+
+En service, `run_python` s'exécute sur **Bird Runner** (docs/RUNNER.md) : conteneur à part, réseau coupé par espace de noms, un dossier par conversation. Dans les deux cas, l'échec passe par `birds/harness/pyfix.py` (erreur localisée dans le programme, conseil de correction, 3 échecs au plus par requête) : docs/RUNNER.md, « Environnement de code ».
 
 ## 5. Mesure des ressources
 

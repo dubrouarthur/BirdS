@@ -1472,6 +1472,7 @@ def available_names(cfg, agent=None) -> set[str]:
             names.discard("find_medicine")  # offered only once the medicines database is imported
     if python_on(cfg):
         names.add("data_analysis")
+        names.add("run_code")  # run → observe → fix on Bird's computer (birds/harness/pyfix.py): a hint
     if agent is not None and getattr(agent, "_recall", None) is not None:
         names |= set(catalog.RECALL_MODULES)  # the person's own recall, bound for this turn (recall_intents.py)
     if agent is not None and getattr(agent, "_job_names", None) and "file_job" in allowed:

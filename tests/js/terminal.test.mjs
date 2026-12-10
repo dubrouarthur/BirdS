@@ -384,3 +384,50 @@ test("one address per picture however often the console is drawn again, the olde
     URL.createObjectURL = before;
   }
 });
+
+// ---- run → observe → fix (birds/harness/pyfix.py): the card keeps the story of a repaired program
+const { DIAG_LABELS } = await import("../../birds/web/static/terminal.js");
+
+test("the kinds of failure are labelled in both languages", () => {
+  assert.deepEqual(Object.keys(DIAG_LABELS.fr).sort(), Object.keys(DIAG_LABELS.en).sort());
+  assert.deepEqual(new Set(Object.keys(DIAG_LABELS.fr)), D.DIAG_KINDS);
+});
+
+test("a failed run says where the error is and that Bird is fixing it; a syntax error was not run", () => {
+  const failed = {
+    ...CARD, exit_code: 1, stdout: "", stderr: "KeyError: 'region'", attempt: 1, fails: 1, max_fails: 3,
+    diag: { kind: "key", error: "KeyError", line: 3, message: "'region'" },
+  };
+  const r = all(renderTerminal(failed), ".term-run")[0];
+  assert.equal(text(all(r, ".term-diag")[0]), "Erreur repérée ligne 3 : KeyError (clé ou colonne absente)");
+  assert.equal(text(all(r, ".term-tries")[0]), "Bird corrige son programme (essai 1 sur 3)");
+  const last = all(renderTerminal({ ...failed, fails: 3 }), ".term-tries")[0];
+  assert.equal(text(last), "Bird s'arrête après 3 essais et explique ce qui bloque");
+  const syntax = { ...failed, checked: "syntax", diag: { kind: "syntax", error: "SyntaxError", line: 1, message: "x" } };
+  const s = all(renderTerminal(syntax), ".term-run")[0];
+  assert.equal(s.getAttribute("data-state"), "syntax");
+  assert.match(text(all(s, ".term-status")[0]), /^Non lancé : erreur de syntaxe/);
+  // an unknown kind (a card from elsewhere) shows nothing made up
+  assert.equal(all(renderTerminal({ ...failed, diag: { kind: "<b>x</b>", error: "E" } }), ".term-diag").length, 0);
+});
+
+test("the run that repaired the one before says what it fixed and shows the changes on demand", () => {
+  const fixedCard = {
+    ...CARD, attempt: 2,
+    fix: { after: { kind: "key", error: "KeyError", line: 3 }, lines: [2, 3],
+           diff: "@@ -1,3 +1,3 @@\n import pandas as pd\n-df = pd.read_csv('v.csv')\n+df = pd.read_csv('v.csv', sep=';')" },
+  };
+  const r = all(renderTerminal(fixedCard), ".term-run")[0];
+  assert.equal(text(all(r, ".term-fixed")[0]), "Corrige KeyError ligne 3 · Lignes modifiées : 2, 3");
+  const diff = all(r, ".term-diff")[0];
+  assert.equal(diff.hidden, true);
+  const toggle = all(r, ".term-more").find((b) => text(b) === "Voir les modifications");
+  toggle.click();
+  assert.equal(diff.hidden, false);
+  assert.equal(toggle.getAttribute("aria-expanded"), "true");
+  assert.equal(all(diff, ".term-add").length, 1);
+  assert.equal(all(diff, ".term-del").length, 1);
+  state.prefs.lang = "en";
+  assert.equal(text(all(renderTerminal(fixedCard), ".term-fixed")[0]), "Fixes KeyError on line 3 · Lines changed: 2, 3");
+  state.prefs.lang = "fr";
+});

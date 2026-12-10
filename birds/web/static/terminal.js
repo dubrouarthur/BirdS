@@ -5,7 +5,7 @@
 // result (birds/harness/tools/actions.py), never from the model's text. The rules are in terminal-data.js (pure).
 // Built with h() only (text nodes): program output is never read as HTML, escape sequences are removed.
 import { button, copyText, elapsed, h, icon, state } from "./core.js";
-import { feed, onceEach, runState, sessionRuns, stripAnsi, tailLines } from "./terminal-data.js";
+import { feed, fixStory, onceEach, runState, sessionRuns, stripAnsi, tailLines } from "./terminal-data.js";
 
 const lang = () => (state.prefs.lang === "en" ? "en" : "fr");
 
@@ -38,6 +38,16 @@ export const TERMINAL_STRINGS = {
     copied: "Copié",
     note: "Exécuté par Bird Runner, une machine isolée et jetable{net}. Résultat affiché tel quel.",
     net: ", sans accès au réseau",
+    syntax: "Non lancé : erreur de syntaxe",
+    diag: "Erreur repérée ligne {line} : {what}",
+    diagNoLine: "Erreur repérée : {what}",
+    tries: "Bird corrige son programme (essai {n} sur {max})",
+    stopTries: "Bird s'arrête après {n} essais et explique ce qui bloque",
+    fixed: "Corrige {error} ligne {line}",
+    fixedNoLine: "Corrige {error}",
+    changed: "Lignes modifiées : {lines}",
+    seeDiff: "Voir les modifications",
+    diffLabel: "Modifications par rapport à l'essai précédent",
   },
   en: {
     title: "Bird's console",
@@ -67,6 +77,36 @@ export const TERMINAL_STRINGS = {
     copied: "Copied",
     note: "Run by Bird Runner, an isolated, disposable machine{net}. Result shown as is.",
     net: ", with no network access",
+    syntax: "Not run: syntax error",
+    diag: "Error found on line {line}: {what}",
+    diagNoLine: "Error found: {what}",
+    tries: "Bird is fixing its program (attempt {n} of {max})",
+    stopTries: "Bird stops after {n} attempts and explains what blocks",
+    fixed: "Fixes {error} on line {line}",
+    fixedNoLine: "Fixes {error}",
+    changed: "Lines changed: {lines}",
+    seeDiff: "See the changes",
+    diffLabel: "Changes since the previous attempt",
+  },
+};
+
+// the kinds of failure the harness tells apart (pyfix.Diag.kind), as the person reads them
+export const DIAG_LABELS = {
+  fr: {
+    syntax: "erreur de syntaxe", import: "module absent de l'ordinateur", name: "nom non défini",
+    file: "fichier introuvable", key: "clé ou colonne absente", attribute: "attribut ou méthode inconnus",
+    moved: "fonction retirée de la bibliothèque", type: "type de valeur incorrect", value: "valeur incorrecte",
+    index: "indice hors limites", zero: "division par zéro", encoding: "encodage du fichier",
+    network: "pas de réseau sur cet ordinateur", memory: "mémoire dépassée", recursion: "récursion sans fin",
+    input: "saisie au clavier impossible", timeout: "temps dépassé", other: "erreur",
+  },
+  en: {
+    syntax: "syntax error", import: "module not on this computer", name: "name not defined",
+    file: "file not found", key: "missing key or column", attribute: "unknown attribute or method",
+    moved: "function removed from the library", type: "wrong type of value", value: "wrong value",
+    index: "index out of range", zero: "division by zero", encoding: "file encoding",
+    network: "no network on this computer", memory: "memory limit reached", recursion: "endless recursion",
+    input: "no keyboard input", timeout: "time limit reached", other: "error",
   },
 };
 const tt = (k, vars = {}) =>
@@ -152,6 +192,63 @@ function longText(text, cls, inner, { keep, end = false, more, slack = 3 }) {
 }
 
 const STATUS_ICON = { ok: "check", stopped: "stop" };
+const kindLabel = (kind) => DIAG_LABELS[lang()][kind] || DIAG_LABELS[lang()].other;
+
+/** What the harness read in a failed run (the error located in the program) and, while attempts remain, that Bird
+ *  is fixing it; on a run that repaired the one before, what it fixed, the lines it changed and the diff. */
+function fixNodes(w) {
+  const { diag, tries, stop, fixed } = fixStory(w);
+  const out = [];
+  if (fixed) {
+    let open = false;
+    const pre = h(
+      "pre",
+      { class: "term-pre term-diff", tabindex: "0", "aria-label": tt("diffLabel") },
+      fixed.diff.map((d) =>
+        h("span", { class: d.sign === "+" ? "term-add" : d.sign === "-" ? "term-del" : "term-same" },
+          `${d.sign === " " ? " " : d.sign} ${d.text}\n`),
+      ),
+    );
+    pre.hidden = true; // folded: the changes are there on demand
+    const toggle = fixed.diff.length
+      ? h("button", { class: "term-more", type: "button", "aria-expanded": "false", text: tt("seeDiff") })
+      : null;
+    toggle?.addEventListener("click", () => {
+      open = !open;
+      pre.hidden = !open;
+      toggle.setAttribute("aria-expanded", String(open));
+      toggle.textContent = open ? tt("less") : tt("seeDiff");
+    });
+    out.push(
+      h(
+        "div",
+        { class: "term-fix" },
+        h(
+          "p",
+          { class: "term-fixed" },
+          icon("check"),
+          h(
+            "span",
+            {},
+            h("span", { text: fixed.line ? tt("fixed", { error: fixed.error, line: fixed.line }) : tt("fixedNoLine", { error: fixed.error }) }),
+            fixed.lines.length ? h("span", { class: "term-time", text: ` · ${tt("changed", { lines: fixed.lines.join(", ") })}` }) : null,
+          ),
+        ),
+        toggle,
+        toggle ? pre : null,
+      ),
+    );
+  }
+  if (diag) {
+    const what = `${diag.error} (${kindLabel(diag.kind)})`;
+    out.push(
+      h("p", { class: "term-diag" }, icon("info"),
+        h("span", { text: diag.line ? tt("diag", { line: diag.line, what }) : tt("diagNoLine", { what }) })),
+    );
+    if (tries) out.push(h("p", { class: "term-tries", text: stop ? tt("stopTries", { n: tries.n }) : tt("tries", tries) }));
+  }
+  return out;
+}
 
 function statusLine(w, st) {
   if (st === "running")
@@ -168,7 +265,7 @@ function statusLine(w, st) {
     "p",
     { class: `term-status${st === "ok" ? "" : " term-failed"}` },
     icon(STATUS_ICON[st] || "info"),
-    h("span", { text: tt(st, { code: w.exit_code }) }),
+    h("span", { text: tt(st === "syntax" ? "syntax" : st, { code: w.exit_code }) }),
     Number.isFinite(Number(w.ms)) && w.ms !== null && w.ms !== undefined
       ? h("span", { class: "term-time num", text: ` · ${tt("took", { s: seconds(Number(w.ms)) })}` })
       : null,
@@ -222,6 +319,7 @@ function runNode({ card: w, cmd, step, folded }, n, many) {
               : null,
           err ? h("pre", { class: "term-pre term-err", tabindex: "0", "aria-label": tt("err") }, h("samp", { text: err })) : null,
           w.note ? h("p", { class: "term-notice", text: String(w.note) }) : null,
+          fixNodes(w),
         ],
     h(
       "div",
