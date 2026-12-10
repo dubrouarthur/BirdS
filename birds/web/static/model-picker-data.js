@@ -89,7 +89,7 @@ export const offersThinking = (chosen, health, mode) => {
 
 /** The selector is shown with the hosted model or Bird local, and only when there is more than one model. */
 export const pickerShown = (health, mode) =>
-  (mode === "server" || mode === "local") && hostedModels(health).length > 1;
+  (mode === "server" || mode === "local") && hostedModels(health).length > 1 && health?.model_choice !== false;
 
 /** The rows of the selector for this way of running Bird: Bird local runs the models made for it only. */
 export function pickerRows(health, mode, lang = "fr") {

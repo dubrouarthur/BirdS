@@ -25,7 +25,7 @@ DEFAULT = models.DEFAULT
 
 class Hosted:
     def __init__(self, default_backend, extra: dict | None = None, *, local: bool = False,
-                 preferred: str | None = None, served: str | None = None):  # fmt: skip
+                 preferred: str | None = None, served: str | None = None, choice: bool = False):  # fmt: skip
         """``default_backend``: the deployment's own (Bird S 4B), or None (demo only). ``extra``: {key: backend}
         for the other configured models. ``local``: this process is a Bird local. ``preferred``: evaluations only
         (BIRD_MODEL_EVAL): the model a request that names none is answered by."""
@@ -35,6 +35,10 @@ class Hosted:
         self.default = default_backend
         self.extra = dict(extra or {})
         self.local = local
+        # people choose their model only when the deployment says so (BIRD_MODEL_CHOICE): otherwise the priority
+        # system does (models.PRIORITY, owner 10/12/2026: « pour l'instant ne permet pas aux gens de changer de
+        # modèle, c'est le système de priorité qui les gère »)
+        self.choice = choice
         self.status = {k: models.Status(b.llm) for k, b in self.extra.items()}
         if self.extra and default_backend is not None and hasattr(default_backend, "llm"):
             # with a second model configured, the default's own endpoint is watched too: when only one of them
@@ -69,7 +73,7 @@ class Hosted:
         """Another configured model that can answer now (the default first), or None. Never on Bird local."""
         if self.local:
             return None
-        for other in (models.DEFAULT, *self.extra):
+        for other in (*self.ranked(), models.DEFAULT) if not self.choice else (models.DEFAULT, *self.ranked()):
             if other != key and self.backend(other) is not None and self.why_not(other) is None:
                 return other
         return None
@@ -78,11 +82,26 @@ class Hosted:
         """The first other model whose endpoint answers « ready » now (Bird 35B), or None. Never on Bird local."""
         if self.local:
             return None
-        for key in self.extra:
+        for key in self.ranked():
             st = self.status.get(key)
             if st is not None and st.get() == "ready":
-                return key
+                return key  # the first ready in priority order: the ones after it are not probed (never woken)
         return None
+
+    def ranked(self) -> list[str]:
+        """The other configured models in priority order (models.PRIORITY; any unlisted one after them)."""
+        order = {k: i for i, k in enumerate(models.PRIORITY)}
+        return sorted(self.extra, key=lambda k: order.get(k, len(order)))
+
+    def next_after(self, key: str) -> str:
+        """The model that takes over when ``key`` fails in a turn: the next one in priority order already seen
+        « ready » (never probed: a probe would wake it), else the default model."""
+        keys = [k for k in (*self.ranked(), models.DEFAULT)]
+        for other in keys[keys.index(key) + 1:] if key in keys else keys:
+            st = self.status.get(other)
+            if other != models.DEFAULT and st is not None and st.value == "ready":
+                return other
+        return models.DEFAULT
 
     def first_choice(self) -> str:
         """The model a conversation starts on: Bird 35B when its endpoint is ready (owner 10/12/2026: « par défaut
@@ -113,6 +132,8 @@ class Hosted:
     # ---- one turn
     def choose(self, asked: str | None) -> tuple[str, str | None]:
         """(the key that answers, the notice code or None). No ``model`` sent: the default, silently."""
+        if not self.choice and not self.local:
+            asked = None  # the priority system chooses (a page that still sends a model is not followed)
         if not asked and self.preferred:
             asked = self.preferred  # an evaluation run (BIRD_MODEL_EVAL): checked as if the page had sent it
         if asked and not models.known(asked):
@@ -159,7 +180,7 @@ class Hosted:
         # model that answers
         if key == models.DEFAULT or base is self.default:
             return self.default
-        other = models.DEFAULT
+        other = self.next_after(key)
         status = self.status.get(key)
 
         def switched(why: str) -> None:

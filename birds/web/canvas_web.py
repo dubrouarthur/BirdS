@@ -1170,7 +1170,7 @@ def shifted(hooks, k: int) -> dict:
     return out
 
 
-def reasoning_floor(p: turn.Plan, steps: int) -> str | None:
+def reasoning_floor(p: turn.Plan, steps: int, llm=None) -> str | None:
     """The least reasoning « Auto » gives a canvas turn the model writes: Faucon (reasoning opened on a method:
     what is asked, which parts it concerns, what must stay as it is) for every edit, every creation and every turn
     the harness planned steps for. Until 06/12/2026 an edit ran at Hirondelle (1 500 characters, no method): the
@@ -1178,6 +1178,14 @@ def reasoning_floor(p: turn.Plan, steps: int) -> str | None:
     actions demandées »). A bird the person chose is never changed (agent.run: « auto » only)."""
     if p.mode not in ("patch", "create"):
         return None
+    from birds.harness import models
+
+    code = p.kind == "code" or (p.base or {}).get("kind") == "code"
+    spec = models.spec_of(llm) if llm is not None else None
+    if code and spec is not None and spec.free_code:
+        # Bird 35B writing code reasons at its deepest « Auto » level (owner 10/12/2026: « pour le code il faut
+        # vraiment que la réflexion du 35B soit au max »): Chouette, effort xhigh (models.BIRD_35B.effort)
+        return "chouette"
     return "faucon"
 
 
@@ -1459,7 +1467,7 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
                            keep_only=set(turn.CODE_TOOLS) if p.kit is not None or code_edit else None,
                            mode=p.mode, base=p.base, redo=p.research if p.redo else None,
                            research=research)  # fmt: skip
-    a2.cfg.reflexion_floor = reasoning_floor(p, len(pics.steps))
+    a2.cfg.reflexion_floor = reasoning_floor(p, len(pics.steps), agent.llm)
     from birds.harness.llm import EndpointError
 
     message = turn.turn_message(p, user_sent, lang) + ("\n\n" + pics.note if pics.note else "")
@@ -1916,7 +1924,7 @@ def retry_rejected_patch(agent, p: turn.Plan, run, text: str, refused: list[str]
     hooks = dataclasses.replace(agent.hooks, on_token=stream.feed, on_reset=stream.reset)
     a3 = turn.derive_agent(agent, hooks, turn.sink_for(captured), hide=hide, kind=kind,
                            max_tokens=turn.answer_tokens(p))  # fmt: skip
-    a3.cfg.reflexion_floor = reasoning_floor(p, 0)  # the second try reasons like the first (before: no level at all)
+    a3.cfg.reflexion_floor = reasoning_floor(p, 0, agent.llm)  # the second try reasons like the first (before: no level at all)
     if hasattr(ctx, "seconds_left"):  # the second try gets what is left of the turn, never the turn's whole budget
         a3.cfg.timeout_s = max(5.0, min(a3.cfg.timeout_s, left - 5.0))
     ask = turn.turn_message(p, user_sent, lang) + "\n\n" + (note or RETRY_NOTE).format(why=why[:1200], words=words[:200])
@@ -2014,7 +2022,7 @@ def finish_cut_patch(agent, p: turn.Plan, run, text: str, ctx, request, *, user_
     hooks = dataclasses.replace(agent.hooks, on_token=stream.feed, on_reset=stream.reset)
     a3 = turn.derive_agent(agent, hooks, turn.sink_for(captured), hide=hide, kind=kind,
                            max_tokens=turn.answer_tokens(p2))  # fmt: skip
-    a3.cfg.reflexion_floor = reasoning_floor(p2, 0)  # the continuation reasons like the first try
+    a3.cfg.reflexion_floor = reasoning_floor(p2, 0, agent.llm)  # the continuation reasons like the first try
     ask = turn.turn_message(p2, user_sent, lang) + "\n\n" + turn.CODE_CONTINUE[lg].format(
         file=name, state=turn.CODE_CONTINUE_STATE[lg][bool(edits and doc is not None)])  # fmt: skip
     try:

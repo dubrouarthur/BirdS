@@ -137,6 +137,7 @@ class Settings:
     # evaluations only (docs/MODELS.md « Mesurer »): the model a request that names none is answered by (a registry
     # key, e.g. bird-35b), so the existing evals run a model with its own profile; unset = the default model
     model_eval: str = ""
+    model_choice: bool = False  # BIRD_MODEL_CHOICE: people pick their model; off: the priority system does
     # the registry key of the model behind BIRD_BASE_URL (birds/harness/models.py): Bird S 4B everywhere, except a
     # Bird local installed with Bird 35B (BIRD_SERVED_MODEL=bird-35b, set by install.sh): its profile, template,
     # identity and vision then apply to this deployment's own model
@@ -439,6 +440,7 @@ class Settings:
             api_key=api_key,
             model_endpoints=_model_endpoints(e),
             model_eval=(get("BIRD_MODEL_EVAL") or "").strip().lower(),
+            model_choice=_flag(get("BIRD_MODEL_CHOICE"), default=False),
             served_model=_served(get("BIRD_SERVED_MODEL")),
             searxng_url=get("BIRD_SEARXNG_URL"),
             searxng_urls=searxng_list(get),

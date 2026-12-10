@@ -958,7 +958,8 @@ def create_app(
         outbound.register(epnt.base_url, "model")
     selector = models_web.Hosted(
         server, models_web.build_extra(s, harness_config, fetch_client) if server_backend is None and server else {},
-        preferred=getattr(s, "model_eval", "") or None, served=getattr(s, "served_model", None))
+        preferred=getattr(s, "model_eval", "") or None, served=getattr(s, "served_model", None),
+        choice=bool(getattr(s, "model_choice", False)))
     limiter = RateLimiter(s.rate_limit)
     chat_streams = StreamSlots(s.chat_streams_per_client, s.max_seconds + s.chat_overrun_seconds + 60)
     img_limiter = RateLimiter(s.img_rate_limit)
@@ -1325,6 +1326,8 @@ def create_app(
             "waking_since": ep.waking_since() if hosted_state == "waking" else None,
             # the selector's models (birds/harness/models.py): id, label, FR/EN line, available or why not
             "models": hosted_models(),
+            # False: the priority system picks the model (models.PRIORITY), the page shows no selector
+            "model_choice": bool(selector.choice or selector.local),
             "tools": list(shown.tools),
             "tools_info": tools_info(s, shown),
             "energy": {

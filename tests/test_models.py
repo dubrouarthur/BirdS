@@ -97,7 +97,7 @@ def test_model_template_sends_the_effort_of_the_level():
     plain = json.loads(tok.apply_chat_template([{"role": "user", "content": "x"}], enable_thinking=False))["kw"]
     assert plain == {"enable_thinking": False, "reasoning_effort": "off"}
     deep = json.loads(tok.with_level("chouette").apply_chat_template([], enable_thinking=True))["kw"]
-    assert deep["reasoning_effort"] == "high" and deep["enable_thinking"] is True
+    assert deep["reasoning_effort"] == "xhigh" and deep["enable_thinking"] is True
 
 
 # ---------------------------------------------------------------- settings
@@ -139,7 +139,7 @@ class _Up:
 def _app(with_35b: bool, state: str = "ready"):
     four, big = FakeClient(["Réponse du 4B."] * 6), FakeClient(["Réponse du 35B."] * 6)
     big.model_spec = models.BIRD_35B
-    app = create_app(Settings(rate_limit=0), server_backend=_backend(four, "bird-s-4b"))
+    app = create_app(Settings(rate_limit=0, model_choice=True), server_backend=_backend(four, "bird-s-4b"))
     if with_35b:
         app.state.hosted.extra["bird-35b"] = _backend(big, "bird-35b", models.tokenizer_for(_Tok(), models.BIRD_35B))
         app.state.hosted.status["bird-35b"] = _Up(state)
@@ -156,8 +156,8 @@ def test_health_lists_the_models_35b_coming_soon_when_not_configured():
     app, _, _ = _app(False)
     with TestClient(app) as c:
         listed = c.get("/api/health").json()["models"]
-    assert [m["id"] for m in listed] == ["bird-s-4b", "bird-35b"]
-    four, big = listed
+    assert [m["id"] for m in listed] == ["bird-s-4b", "bird-35b", "bird-35b-fast"]
+    four, big, _fast = listed
     assert four["available"] and four["default"] and four["energy"]["status"] == "estimated"
     assert not big["available"] and big["reason"] == "not_configured"
     assert big["reason_text"] == {"fr": "Bientôt disponible", "en": "Coming soon"}
@@ -408,7 +408,7 @@ def test_eval_preference_only_for_a_configured_model():
 
     four = SimpleNamespace(llm=FakeClient([]))
     big = SimpleNamespace(llm=FakeClient([]))
-    h = models_web.Hosted(four, {"bird-35b": big}, preferred="bird-35b")
+    h = models_web.Hosted(four, {"bird-35b": big}, preferred="bird-35b", choice=True)
     h.status["bird-35b"].get = lambda: "ready"
     h.status["bird-s-4b"].get = lambda: "ready"
     assert h.choose(None) == ("bird-35b", None)  # an eval run: the 35B with its own profile
@@ -424,7 +424,7 @@ def _pair(four_state: str, big_state: str):
 
     four = SimpleNamespace(llm=FakeClient([]))
     big = SimpleNamespace(llm=FakeClient([]))
-    h = models_web.Hosted(four, {"bird-35b": big})
+    h = models_web.Hosted(four, {"bird-35b": big}, choice=True)
     h.status["bird-s-4b"].get = lambda: four_state
     h.status["bird-35b"].get = lambda: big_state
     return h
@@ -487,3 +487,60 @@ def test_the_35b_ready_never_probes_the_4b():
     assert h.why_not("bird-s-4b") is None
     assert h.choose(None) == ("bird-35b", None)
     assert [m["id"] for m in h.public() if m["default"]] == ["bird-35b"]
+
+
+# ---------------------------------------------------------------- the priority system (owner 10/12/2026)
+
+
+def _three(states: dict):
+    from types import SimpleNamespace
+
+    four = SimpleNamespace(llm=FakeClient([]))
+    big, fast = SimpleNamespace(llm=FakeClient([])), SimpleNamespace(llm=FakeClient([]))
+    h = models_web.Hosted(four, {"bird-35b": big, "bird-35b-fast": fast})
+    asked = []
+    for key, st in states.items():
+        h.status[key].value = st
+
+        def get(k=key, v=st):
+            asked.append(k)
+            return v
+
+        h.status[key].get = get
+    return h, asked
+
+
+def test_the_fast_35b_comes_first_and_the_others_are_not_woken():
+    h, asked = _three({"bird-35b-fast": "ready", "bird-35b": "ready", "bird-s-4b": "ready"})
+    assert h.choose(None) == ("bird-35b-fast", None)
+    assert "bird-35b" not in asked  # the 35B behind it is never probed (a probe wakes a paused machine)
+
+
+def test_priority_falls_to_the_35b_then_the_4b():
+    h, _ = _three({"bird-35b-fast": "down", "bird-35b": "ready", "bird-s-4b": "ready"})
+    assert h.choose(None)[0] == "bird-35b"
+    h, _ = _three({"bird-35b-fast": "down", "bird-35b": "down", "bird-s-4b": "ready"})
+    assert h.choose(None)[0] == "bird-s-4b"
+
+
+def test_people_do_not_choose_the_model_the_priority_does():
+    h, _ = _three({"bird-35b-fast": "ready", "bird-35b": "ready", "bird-s-4b": "ready"})
+    assert h.choose("bird-s-4b") == ("bird-35b-fast", None)  # a page that still sends a model is not followed
+    assert h.next_after("bird-35b-fast") == "bird-35b"  # the turn's fallback: the next one already seen ready
+    h.status["bird-35b"].value = None
+    assert h.next_after("bird-35b-fast") == "bird-s-4b"
+
+
+def test_a_picture_the_chat_route_refuses_moves_the_turn_to_the_fallback():
+    from birds.harness.llm import EndpointError
+
+    class Refuses:
+        def chat(self, *a, **k):
+            raise EndpointError("bad_request", "The qwen4 tokenizer mode requires native chat encoding")
+
+    class Reads:
+        def chat(self, *a, **k):
+            return {"text": "une affiche"}
+
+    tc = models.TurnClient(Refuses(), Reads(), "bird-35b", "bird-s-4b")
+    assert tc.chat([]) == {"text": "une affiche"} and tc.answered_by == "bird-s-4b"

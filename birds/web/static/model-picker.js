@@ -163,7 +163,8 @@ export function updateModelPicker() {
   picker.button.hidden = !shown;
   const id = currentModel();
   const name = labelOf(id, state.health, "Bird S 4B");
-  state.hostedLabel = shown ? name : ""; // core.modelLabel(): the header's name follows the choice
+  // core.modelLabel(): the header's name follows the choice, or the priority system's model (no selector)
+  state.hostedLabel = shown || (state.health?.model_choice === false && activeMode() === "server") ? name : "";
   if (!shown) return close(false);
   picker.button.dataset.model = id;
   picker.button.setAttribute("aria-label", t("md.button", { name }));

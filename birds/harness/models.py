@@ -198,7 +198,7 @@ BIRD_35B = ModelSpec(
     thinking_off={"enable_thinking": False, "reasoning_effort": "off"},
     thinking_on={"enable_thinking": True, "reasoning_effort": "high", "preserve_thinking": True},
     effort_key="reasoning_effort",
-    effort={"hirondelle": "low", "faucon": "high", "chouette": "high", "albatros": "xhigh"},
+    effort={"hirondelle": "low", "faucon": "high", "chouette": "xhigh", "albatros": "xhigh"},
     # the maker's recommendation for this model
     sampling={"plain": {"temperature": 0.7, "top_p": 0.8, "top_k": 20, "presence_penalty": 1.5},
               "thinking": {"temperature": 1.0, "top_p": 0.95, "top_k": 20}},  # fmt: skip
@@ -239,7 +239,28 @@ BIRD_35B = ModelSpec(
     },
 )
 
-REGISTRY: dict[str, ModelSpec] = {m.key: m for m in (BIRD_S_4B, BIRD_35B)}
+# Bird 35B Fast: the same model, quantized (GGUF Q4_K_M, llama.cpp), on its own endpoint. Owner 10/12/2026: « si le
+# 35B Quantize est en production il est prioritaire […] appelle le 35B fast »
+BIRD_35B_FAST = replace(
+    BIRD_35B,
+    key="bird-35b-fast",
+    label="Bird 35B Fast",
+    served="bird-35b-fast",
+    env_base="BIRD_MODEL_35B_FAST_BASE_URL",
+    env_model="BIRD_MODEL_35B_FAST",
+    env_key="BIRD_MODEL_35B_FAST_API_KEY",
+    env_route="BIRD_MODEL_35B_FAST_ROUTE",
+    env_context="BIRD_MODEL_35B_FAST_CONTEXT",
+    description={"fr": "Notre grand modèle, en version rapide", "en": "Our large model, in its fast build"},
+    local=False,  # Bird local offers the 35B itself (its GGUF files): this entry is the hosted fast endpoint
+    local_files=None,
+)
+
+REGISTRY: dict[str, ModelSpec] = {m.key: m for m in (BIRD_S_4B, BIRD_35B, BIRD_35B_FAST)}
+
+# the order the hosted models are tried in: the first that answers takes the conversation (owner 10/12/2026: the
+# priority system chooses the model, people do not)
+PRIORITY: tuple[str, ...] = ("bird-35b-fast", "bird-35b", "bird-s-4b")
 
 
 def spec(key: str | None) -> ModelSpec:
@@ -462,7 +483,10 @@ class TurnClient:
         try:
             return getattr(client, method)(*a, **kw)
         except EndpointError as e:
-            if client is self._f or self._f is None or shown["n"] or e.kind not in FALLBACK_KINDS:
+            # a picture refused on the chat route (« The qwen4 tokenizer mode requires native chat encoding », live
+            # 10/12/2026) is the endpoint's limit, not the request's: the model that reads pictures takes over
+            moved = e.kind in FALLBACK_KINDS or (method == "chat" and e.kind == "bad_request")
+            if client is self._f or self._f is None or shown["n"] or not moved:
                 raise
             self._switch(e.kind)
             kw["on_token"] = user_token
