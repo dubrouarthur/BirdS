@@ -111,7 +111,7 @@ def test_default_backend_serving_the_35b_uses_its_figures_not_the_4b():
 
 
 def _app_35b():
-    s = Settings(rate_limit=0)
+    s = Settings(rate_limit=0, model_choice=True)
     big_cfg = {**harness_config(s), **models.BIRD_35B.config(), **models.energy_config(models.BIRD_35B)}
     four = HarnessBackend(FakeClient(["Réponse du 4B."] * 4), _Tok(), model="bird-s-4b", config=harness_config(s))
     four.model_key = "bird-s-4b"
