@@ -36,6 +36,9 @@ export const TERMINAL_STRINGS = {
     copyOut: "Copier la sortie",
     copyCode: "Copier la commande",
     copied: "Copié",
+    rerun: "Relancer",
+    rerunTip: "Demander à Bird de relancer cette commande",
+    rerunAsk: "Relance la commande `{line}` et montre-moi la sortie.",
     note: "Exécuté par Bird Runner, une machine isolée et jetable{net}. Résultat affiché tel quel.",
     net: ", sans accès au réseau",
   },
@@ -65,6 +68,9 @@ export const TERMINAL_STRINGS = {
     copyOut: "Copy the output",
     copyCode: "Copy the command",
     copied: "Copied",
+    rerun: "Run again",
+    rerunTip: "Ask Bird to run this command again",
+    rerunAsk: "Run the command `{line}` again and show me the output.",
     note: "Run by Bird Runner, an isolated, disposable machine{net}. Result shown as is.",
     net: ", with no network access",
   },
@@ -175,6 +181,12 @@ function statusLine(w, st) {
   );
 }
 
+/** The message « Relancer » sends: a finished shell command, said whole (a program's code is never resent). */
+export function rerunText(cmd, line, live) {
+  if (live || !line || cmd?.bin === "python" || cmd?.code || line.length > 200 || /`/.test(line)) return "";
+  return tt("rerunAsk", { line });
+}
+
 function runNode({ card: w, cmd, step, folded }, n, many) {
   const st = runState(w);
   const live = st === "running";
@@ -230,6 +242,15 @@ function runNode({ card: w, cmd, step, folded }, n, many) {
       out && !live
         ? button("btn-quiet btn-small btn-icon term-copy", "copy", tt("copyOut"), () => copyText(out, tt("copied")), {
             "data-act": "term-copy-out",
+          })
+        : null,
+      // « Relancer »: a message to Bird, which decides to run it again (never a run from the page itself); a shell
+      // command only, short enough to be said in one message (a program's code is not resent)
+      rerunText(cmd, line, live)
+        ? button("btn-quiet btn-small term-rerun", "retry", tt("rerun"), () =>
+            document.dispatchEvent(new CustomEvent("bird:ask", { detail: rerunText(cmd, line, live) })), {
+            "data-act": "term-rerun",
+            title: tt("rerunTip"),
           })
         : null,
     ),

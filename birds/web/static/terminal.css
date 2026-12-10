@@ -288,3 +288,30 @@
     background: CanvasText;
   }
 }
+/* « Relancer »: a quiet text button after the copy, in the console's own colours */
+.term-screen .btn.term-rerun {
+  color: var(--term-muted);
+  white-space: nowrap;
+}
+.term-screen .btn.term-rerun:hover:not(:disabled) {
+  background: rgb(255 255 255 / 0.1);
+  color: var(--term-ink);
+}
+.term-end > .term-copy + .term-rerun,
+.term-end > .term-status + .term-rerun {
+  margin-inline-start: auto;
+}
+.term-end > .term-copy + .term-rerun {
+  margin-inline-start: 0;
+}
+@media (max-width: 480px) {
+  /* a phone: « Relancer » keeps its icon on the line, its word for screen readers and its tooltip */
+  .term-screen .btn.term-rerun .btn-label {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}

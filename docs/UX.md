@@ -210,6 +210,13 @@ synchronisé, effacé dès que la réflexion entière (`reasoning`, la seule que
 ou Arrêter arrive. Un serveur qui n'envoie pas `reasoning_live` donne exactement l'affichage d'avant. Le mode démo
 envoie aussi ces morceaux.
 
+**Trace « Réflexion » (10/12/2026).** Chaque réflexion finie arrive aussi à sa place (`thought` : `at`, le numéro de
+l'étape qu'elle précède, `content`, `seconds`) et se range dans la frise des étapes : réflexion → recherche →
+réflexion → lecture → réflexion, chacune repliable avec sa durée, gardée avec le tour (`turn.thoughts`). Quand la
+frise porte les réflexions, le bloc « Réflexion » séparé n'est plus dessiné. Mesures et captures :
+`docs/measures/thinking-35b-2026-12-10.md`. Le menu des modèles ouvre aussi **« Comparer les modèles »** (la même
+question à deux modèles, côte à côte, avec les chiffres du serveur).
+
 **Passe d'interface** (parcours principal, 1 280 px clair et 360 px sombre : accueil, menu Outils, réponse courte,
 réponse longue avec fiche, sources et puces, erreur, panneau latéral, canevas, Réglages ; captures regardées avant
 et après). Corrigé :

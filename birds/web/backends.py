@@ -1282,6 +1282,7 @@ class _DemoRun:
             self.flown = True
             self.ctx.emit({"type": "reflexion", "level": lv.key, "auto": self.req.reflexion == "auto"})
         if self.req.thinking if lv is None else lv.thinking:
+            began = time.monotonic()
             self.pause(0.3)
             content = self.t(fr, en)
             # the reasoning while it is written, as the real backend streams it (« reasoning_live »: a start, then a few
@@ -1292,7 +1293,10 @@ class _DemoRun:
                 self.pause(0.4 / len(pieces))
                 self.ctx.emit({"type": "reasoning_live", "content": piece})
             self.extra_completion += len(content) // 4
-            self.reasoned = getattr(self, "reasoned", "") + content
+            self.reasoned = "\n".join(x for x in (getattr(self, "reasoned", ""), content) if x)  # one line each
+            # where this reasoning sits among the steps, as the real backend says it (Hooks.on_thought)
+            self.ctx.emit({"type": "thought", "at": self.steps, "content": content,
+                           "seconds": round(time.monotonic() - began, 1)})
             self.ctx.emit({"type": "reasoning", "content": content})
 
     def reflexion(self, content: str) -> dict | None:
@@ -2248,6 +2252,13 @@ class _DemoRun:
                 "1. Small models, small bill — example.org · 2. Measuring the energy of a request — example.org",
             ),
         )
+        # the reasoning between two tools, as the 35B writes it: the trace shows it where it happened
+        self.think(
+            "Deux résultats répondent à la question. Le premier compare la taille des modèles et le calcul par "
+            "réponse : je le lis en entier avant d'affirmer quoi que ce soit.",
+            "Two results answer the question. The first compares model size and compute per answer: I read it in "
+            "full before claiming anything.",
+        )
         url = "https://example.org/demo/petits-modeles"
         self.step(
             "read_page",
@@ -2259,6 +2270,12 @@ class _DemoRun:
                 "Un modèle plus petit demande moins de calcul par réponse…",
                 "A smaller model needs less compute per answer…",
             ),
+        )
+        self.think(
+            "La page confirme : moins de paramètres, moins de calcul, donc moins d'énergie par réponse. La mesure "
+            "vient du second résultat. Je réponds en citant les deux.",
+            "The page confirms it: fewer parameters, less compute, so less energy per answer. The measurement comes "
+            "from the second result. I answer citing both.",
         )
         sources = [
             {
@@ -3994,6 +4011,11 @@ class HarnessBackend:
                 # reasoning still comes once at the end (« reasoning »), which is what the turn keeps
                 on_think=(lambda piece: ctx.emit({"type": "reasoning_live", "content": piece} if piece
                                                  else {"type": "reasoning_live", "start": True}))
+                if request.thinking else None,
+                # each finished reasoning, where it happened among the steps (« thought »): the page's trace reads
+                # thinking → search → pages read → thinking → code run → answer, in order, with durations
+                on_thought=(lambda item: ctx.emit({"type": "thought", "at": int(item["at"]) + offset,
+                                                   "content": item["text"], "seconds": item["seconds"]}))
                 if request.thinking else None,
             )
             agent = Agent(

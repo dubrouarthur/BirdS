@@ -576,8 +576,10 @@ def capabilities(m: ModelSpec, context: int | None = None) -> dict:
     reasons (Mode Réflexion) and with an effort per level, tools, the context it is served with, and for Bird local
     the memory its file needs."""
     q = (m.local_files or {}).get("quants", {}).get((m.local_files or {}).get("default", ""), {})
+    # the model's own effort per Mode Réflexion level (Bird 35B: off · low · high · xhigh), shown in the bird menu
+    levels = {"colibri": "off", **dict(m.effort)} if m.effort_key else None
     return {"images": "native" if m.vision else "read", "thinking": True, "effort": bool(m.effort_key),
-            "tools": True, "context_tokens": int(min(context, m.context_tokens) if context else m.context_tokens),
+            "effort_levels": levels, "tools": True, "context_tokens": int(min(context, m.context_tokens) if context else m.context_tokens),
             "max_output_tokens": m.max_tokens, "local_memory_gb": q.get("min_memory_gb")}  # fmt: skip
 
 

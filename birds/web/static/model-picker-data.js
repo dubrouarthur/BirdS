@@ -38,7 +38,18 @@ function caps(c) {
     effort: c.effort === true,
     tools: c.tools !== false,
     context: Number.isFinite(n) && n > 0 ? n : null,
+    effortLevels: efforts(c.effort_levels),
   };
+}
+
+const EFFORTS = ["off", "low", "high", "xhigh"]; // the 35B template's own levels (chat_template_35b.jinja)
+
+/** The model's effort per Mode Réflexion level ({colibri: "off", faucon: "high", …}), null when it has none. */
+function efforts(v) {
+  if (!v || typeof v !== "object") return null;
+  const out = {};
+  for (const [k, e] of Object.entries(v)) if (/^[a-z]{1,20}$/.test(k) && EFFORTS.includes(e)) out[k] = e;
+  return Object.keys(out).length ? out : null;
 }
 
 /** « 8 k », « 128 k », « 1 M » (tokens of context, the way people read it). */
