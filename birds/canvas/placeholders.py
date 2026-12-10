@@ -148,22 +148,49 @@ _INNER = re.compile(r"<(/?)([^<>\n]{1,80})>")
 _SENTENCES = re.compile(r"(?<=[.!?;])\s+")
 
 
+def _slot_here(m: re.Match) -> bool:
+    """The chevrons of ``m`` hold a slot of the format. Symbols alone are content (« <=> », « <-> », « <|> »: the
+    operators of a maths, logic or programming course), except the format's own « <…> », « <...> », « <___> »."""
+    inner = m.group(2)
+    if not _WORDY.search(inner) and not re.fullmatch(r"\s*(?:\.{2,}|…+|_{2,})\s*", inner):
+        return False
+    return is_slot(inner, bool(m.group(1))) and not literal(inner)
+
+
 def inner_slot(text: object) -> bool:
     """A format slot inside a longer field (« Capacité installée: <nombre> », « chez <entreprise>. »)."""
-    return any(is_slot(m.group(2), bool(m.group(1))) and not literal(m.group(2))
-               for m in _INNER.finditer(str(text or "")))  # fmt: skip
+    return any(_slot_here(m) for m in _INNER.finditer(str(text or "")))
 
 
-# what a sentence may not end on once its slot is cut out: a preposition, an article, a colon (« chez . »,
-# « Capacité installée: »), or nothing but a unit (« MW »)
+# what a slot may not follow once cut out: a preposition, an article, a colon (« chez . », « chez, puis »,
+# « Capacité installée: », « Contact : pour toute question »)
 _DANGLING = re.compile(r"(?:\b(?:chez|de|du|des|d|à|au|aux|en|par|pour|avec|sur|dans|le|la|les|l|un|une|et|ou|"
                        r"at|of|for|with|by|in|on|to|the|a|an|and|or)|[:–—-])\W*$", re.I)  # fmt: skip
+# what a slot may not precede: a unit (« produit <nombre> MW par an » → « produit MW par an »)
+_UNIT_NEXT = re.compile(r"^\s*(?:%|‰|€|\$|£|°C?|(?:[kMGT]?W(?:h|c)?|[kMG]?€|k?m[²³]?|km/h|kg|g|t|tonnes?|euros?|"
+                        r"dollars?|ans?|years?|mois|months?|jours?|days?|heures?|hours?|h|min|habitants?|people|"
+                        r"personnes?|salariés?|employees?|clients?|customers?|fois|times)\b)", re.I)  # fmt: skip
+# a figure the sentence is built on (« produit <nombre> par an »): without it, the rest of the sentence says nothing
+_FIGURE_SLOT = re.compile(r"^\s*(?:nombre|chiffre|montant|valeur|quantité|pourcentage|taux|prix|number|figure|"
+                          r"amount|value|quantity|percentage|rate|price)\b", re.I)  # fmt: skip
+
+
+def _broken_at(m: re.Match) -> bool:
+    """Cutting the slot ``m`` out of its sentence leaves it broken: it follows a preposition, an article or a colon,
+    it precedes a unit, or it is a figure with more words after it."""
+    before, after = m.string[: m.start()], m.string[m.end():]
+    rest = _TRAIL_CITES.sub("", after).strip(" .;!?")
+    return bool(_DANGLING.search(before) or _UNIT_NEXT.match(after)
+                or (rest and _FIGURE_SLOT.match(_fold(m.group(2)))))  # fmt: skip
 
 
 def _cut_slots(sentence: str) -> str:
-    """The sentence with its slots cut out, or '' when what is left is broken (a dangling word, a lone unit)."""
-    left = _INNER.sub(lambda m: "" if is_slot(m.group(2), bool(m.group(1))) and not literal(m.group(2))
-                      else m.group(0), sentence)  # fmt: skip
+    """The sentence with its slots cut out, or '' when what is left is broken (a dangling word, a lone unit, a
+    sentence built on the missing figure)."""
+    slots_in = [m for m in _INNER.finditer(sentence) if _slot_here(m)]
+    if any(_broken_at(m) for m in slots_in):
+        return ""
+    left = _INNER.sub(lambda m: "" if _slot_here(m) else m.group(0), sentence)
     left = re.sub(r"\s+([.,;:!?])", r"\1", re.sub(r"\s{2,}", " ", left)).strip()
     core = _TRAIL_CITES.sub("", left).rstrip(" .;!?")
     if len(_WORDY.findall(core)) < 4 or _DANGLING.search(core) or not re.search(r"\w", core):

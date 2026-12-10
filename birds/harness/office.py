@@ -2005,10 +2005,18 @@ _ID_HEAD = re.compile(r"\b(?:ann[ée]es?|years?|exercice|id|identifiant|n°|no\.
 _MONEY_HEAD = ((re.compile(r"€|\beuros?\b|\(eur\)|\ben eur\b", re.I), "€"), (re.compile(r"\$|\busd\b|\bdollars?\b", re.I), "$"))
 
 
+# …unless the header says the figures are not plain amounts in that currency: an exchange rate or a price per unit
+# (« Taux EUR/USD », « €/kWh »), a count (« Nb de dollars levés »), or a multiple (« (M$) », « k€ », « millions d'euros »)
+_NOT_MONEY = re.compile(r"[€$]\s*/|/\s*[€$]|\b(?:eur|usd)\s*/|/\s*(?:eur|usd)\b|\b(?:taux|rate|ratio|change|"
+                        r"exchange|nb|nombre|number|count|combien)\b|%|\b[kmb]\s*[€$]|[€$]\s*[kmb]\b|\(\s*[kmb]\s*\)|"
+                        r"\b(?:milliers?|millions?|milliards?|thousands?|millions?|billions?|k|m|md|mds|bn)\s+(?:d['’]\s*)?"
+                        r"(?:€|\$|euros?|dollars?)", re.I)  # fmt: skip
+
+
 def typed_cell(value, header: str = ""):
     """(value, number_format or None) for one cell written by the model, under the column `header`."""
     value, fmt = _typed_cell(value, header)
-    if fmt in ("#,##0", "#,##0.00") and not isinstance(value, bool):
+    if fmt in ("#,##0", "#,##0.00") and not isinstance(value, bool) and not _NOT_MONEY.search(str(header or "")):
         for rx, sym in _MONEY_HEAD:
             if rx.search(str(header or "")):
                 return value, f'{fmt} "{sym}"'

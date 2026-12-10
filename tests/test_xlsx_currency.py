@@ -23,3 +23,12 @@ def test_ids_years_and_shares_keep_their_format():
     assert office.typed_cell("12 %", "Écart (€)")[1] == "0 %"
     assert office.typed_cell(12, "Quantité")[1] == "#,##0"
     assert office.typed_cell(9.5, "Cost ($)")[1] == '#,##0.00 "$"'
+
+
+def test_rates_counts_and_multiples_are_not_amounts():
+    """Review 10/12/2026: « Taux EUR/USD » showed 1.08 $, « Nb de dollars levés (M) » 12 $."""
+    for head in ("Taux EUR/USD", "Nb de dollars levés (M)", "Prix (€/kWh)", "CA (M€)", "Budget (k€)",
+                 "Millions d'euros"):
+        fmt = office.typed_cell(1.08, head)[1]
+        assert "€" not in fmt and "$" not in fmt, head
+    assert office.typed_cell(1930, "Dépenses (EUR)")[1] == '#,##0 "€"'

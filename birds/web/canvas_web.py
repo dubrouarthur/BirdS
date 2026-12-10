@@ -287,6 +287,16 @@ def router_create(agent, words: str, lang: str, history) -> turn.Plan | None:
     if not w or len(w) > 4000 or ci._HOWTO.search(w[:160]) or ci._QUESTION.search(head) or ci._SHORT.search(head) \
             or _CHAT_TASK.search(head[:160]):  # fmt: skip
         return None
+    from birds.harness import turnchecks
+
+    if getattr(agent, "_reflexion_auto", False) and hasattr(agent, "reflexion_early") and \
+            not turnchecks.small_talk(words, history):  # fmt: skip
+        # the router's call now comes before Agent.run: Mode Réflexion « Auto » starts with it, as it did in run (no
+        # wait of one call after the other before the first token)
+        try:
+            agent.reflexion_early(words, lang)
+        except Exception:  # noqa: BLE001 - run asks the level itself
+            _LOG.warning("early reflexion failed", exc_info=True)
     try:
         got = router.plan_turn(agent, words, history, attached=False, lang=lang, deadline=time.monotonic() + 30.0)
     except Exception:  # noqa: BLE001 - the router never breaks an ordinary turn

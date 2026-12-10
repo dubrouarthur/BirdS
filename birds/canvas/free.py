@@ -216,11 +216,12 @@ FREE_PATCH_NOTE = {
         "fr": ("[Canevas libre] Une diapositive « {grid} » garde ses cases (at=\"…\", fill=…) quand tu la réécris ; "
                "tu peux composer une diapositive sur la grille (12 colonnes x 6 lignes, at=\"colonne,ligne,largeur,"
                "hauteur\") ; pour les notes de l'orateur seules, « @notes <repère> » puis le texte (la diapositive reste "
-               "telle quelle, jamais de @replace pour des notes ; une ligne @notes par diapositive demandée)."),
+               "telle quelle, jamais de @replace pour des notes ; une ligne @notes par diapositive demandée ; "
+               "« @notes <repère> » sans texte supprime ses notes)."),
         "en": ("[Free canvas] A \"{grid}\" slide keeps its boxes (at=\"…\", fill=…) when you rewrite it; you may "
                "compose a slide on the grid (12 columns x 6 rows, at=\"column,row,width,height\"); for speaker notes alone, "
                "\"@notes <tag>\" then the text (the slide stays as it is, never a @replace for notes; one @notes line "
-               "per slide asked)."),
+               "per slide asked; \"@notes <tag>\" with no text removes its notes)."),
     },
     "doc": {
         "fr": ("[Canevas libre] Tu peux ajouter des sous-titres (##, ###), des encarts (::: aside title=\"…\"), des "

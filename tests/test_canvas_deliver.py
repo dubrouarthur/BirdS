@@ -4,7 +4,6 @@ nécessaire » and no file came)."""
 
 from __future__ import annotations
 
-import json
 from types import SimpleNamespace
 
 from birds.canvas import deliver
@@ -67,6 +66,16 @@ def test_an_edit_and_a_page_are_never_delivered(monkeypatch):
     assert p is None or p.mode != "deliver"
 
 
-def test_the_event_shape_is_json():
-    json.dumps({"type": "canvas", "phase": "deliver", "aid": "a1", "kind": "deck", "format": "pptx"})
-    assert plan.__name__  # the page reads it in canvas.js onEvent (phase « deliver »)
+def test_the_page_builds_every_format_the_harness_names():
+    """canvas.js onEvent (phase « deliver ») makes the file only for the formats its pattern lists: a format the
+    harness could name and the page would not build would claim a download that never starts."""
+    import re
+    from pathlib import Path
+
+    js = (Path(__file__).resolve().parents[1] / "birds/web/static/canvas.js").read_text(encoding="utf-8")
+    at = js.index('ev.phase === "deliver"')
+    listed = re.search(r"/\^\(([a-z|]+)\)\$/", js[at:at + 800])
+    assert listed, "the deliver handler checks its formats"
+    page = set(listed.group(1).split("|"))
+    for kind, fmts in deliver.FORMATS.items():
+        assert set(fmts) <= page, kind

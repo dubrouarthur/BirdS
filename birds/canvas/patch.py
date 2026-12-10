@@ -53,14 +53,24 @@ def _points_same(old: dict, nb: dict) -> bool:
                            for w in n) >= 0.5 * len(n)  # fmt: skip
 
 
+def _other_lang(a: str, b: str) -> bool:
+    """Both texts say their language, and they differ."""
+    from birds.harness.lang import guess
+
+    la, lb = guess(a), guess(b)
+    return bool(la and lb and la != lb)
+
+
 def _carry(old: dict, nb: dict) -> None:
     """What a rewritten block keeps of the one it replaces: the layout the person picked (when the model wrote
     none), and for a picture of the same search its media, its alt text and its caption (the block shown to the
     model may not carry them: a hand-written alt text is never lost on a rewrite)."""
     if not nb.get("layout") and old.get("layout") in dsl.LAYOUT_NAMES:
         nb["layout"] = old["layout"]
-    if old.get("notes") and not nb.get("notes"):
-        nb["notes"] = old["notes"]  # speaker notes the rewrite did not mention are kept, never lost on a replace
+    if old.get("notes") and not nb.get("notes") and not _other_lang(old["notes"], dsl.block_dsl(nb, ids=False)):
+        # speaker notes the rewrite did not mention are kept, never lost on a replace; never French notes under a
+        # slide the model wrote in English (a translation): the slide's own words decide, an empty « @notes » clears
+        nb["notes"] = old["notes"]
     # the Sources slide stays the Sources slide (its list is rebuilt from doc.sources); the slide's footer source
     # stays when the model wrote no marker back and the points are still the old facts
     _carry_sources(old, nb)
@@ -190,8 +200,12 @@ def apply(doc: dict, ops: list[dict]) -> tuple[dict, list[str], list[str]]:
             if i < 0:
                 failed.append(f"notes: no block {op.get('id')}")
                 continue
-            blocks[i]["notes"] = dsl._cut(str(op.get("text") or "").strip(), dsl.MAX_TEXT)
-            done.append(f"notes {blocks[i]['id']}")
+            said = dsl._cut(str(op.get("text") or "").strip(), dsl.MAX_TEXT)
+            if said:
+                blocks[i]["notes"] = said
+            else:  # « @notes b3 » with no text: the slide's notes are removed
+                blocks[i].pop("notes", None)
+            done.append(f"notes {blocks[i]['id']}" + ("" if said else " cleared"))
         elif kind == "theme":
             name = dsl.theme_of(op.get("theme")) or (op.get("theme") if op.get("theme") in dsl.THEMES else None)
             if not name:
@@ -1089,10 +1103,10 @@ def parse_patch(text: str, doc: dict, words: str = "", target: str | None = None
                 # notes asked on every slide meant 11 full replaces, 3 written, layouts lost)
                 said = "\n".join(body).strip()
                 said = re.sub(r"^(?:notes?(?: de l['’]orateur)?|speaker notes)\s*:\s*", "", said, flags=re.I).strip()
-                if kind == "deck" and bid_s and said:
+                if kind == "deck" and bid_s:  # an empty text clears the notes (« supprime les notes de l'orateur »)
                     ops.append({"op": "notes", "id": bid_s, "text": said})
                 else:
-                    repairs.append("notes line without a slide or a text: ignored")
+                    repairs.append("notes line without a slide: ignored")
                 continue
             if verb == "theme":
                 ops.append({"op": "theme", "theme": rest.split()[0] if rest else ""})
@@ -1122,10 +1136,17 @@ def parse_patch(text: str, doc: dict, words: str = "", target: str | None = None
             if verb == "replace":
                 target_id = bid_s or parsed[0].get("id")
                 if _index(doc, target_id) < 0:
-                    if words and not _ADD_ASK.search(words):
-                        # nothing was asked to be added: a replace of a block that does not exist changes nothing
-                        # (live 10/12/2026: such inserts duplicated sections on « ton plus formel »)
-                        repairs.append(f"replace of unknown block {target_id}: refused")
+                    # the model's block, not the ask's verb, decides (« intègre / complète avec / crée une diapo »
+                    # add as surely as « ajoute »): a block written again under the title of an existing one is that
+                    # block's new text (live 10/12/2026: such inserts duplicated sections on « ton plus formel »);
+                    # a second copy of a block already rewritten this turn is refused; a new title is inserted
+                    same = _same_title(doc, parsed[0])
+                    if same is not None and same[1] == "block" and len(parsed) == 1:
+                        if any(o.get("op") == "replace" and o.get("id") == same[0] for o in ops):
+                            repairs.append(f"replace of unknown block {target_id} repeating {same[0]}: refused")
+                        else:
+                            repairs.append(f"replace of unknown block {target_id}: replace of {same[0]} (same title)")
+                            ops.append({"op": "replace", "id": same[0], "block": parsed[0]})
                         continue
                     repairs.append(f"replace of unknown block {target_id}: inserted instead")
                     ops += [{"op": "insert", "after": _default_after(doc, words), "block": b} for b in parsed]
@@ -1365,7 +1386,7 @@ def fit(ops: list[dict], words: str, doc: dict, repairs: list[str]) -> list[dict
                 # that section's new text, never a second copy of it (live 10/12/2026: 7 → 9 sections)
                 repairs.append(f"insert of an existing section on a non-add ask: replace of {same[0]}")
                 op = {"op": "replace", "id": same[0], "block": op["block"]}
-            elif same is not None:
+            elif same is not None and not _moved_out(ops, same[0], op.get("block") or {}):
                 repairs.append(f"insert repeating a title of {same[0]} on a non-add ask: ignored")
                 continue
         if kind == "replace" and short and not add:
@@ -1375,6 +1396,17 @@ def fit(ops: list[dict], words: str, doc: dict, repairs: list[str]) -> list[dict
                 continue
         out.append(op)
     return out
+
+
+def _moved_out(ops: list[dict], bid: str, block: dict) -> bool:
+    """The same turn rewrites ``bid`` without the sub-heading the new block is titled after: the sub-part is made a
+    section of its own (« fais de la sous-partie Méthode une section à part »), never a copy."""
+    title = _fold(block.get("title") or "")
+    for o in ops:
+        if o.get("op") == "replace" and o.get("id") == bid:
+            parts = (o.get("block") or {}).get("parts") or []
+            return not any(p.get("t") == "heading" and _fold(p.get("text") or "") == title for p in parts)
+    return False
 
 
 def _same_title(doc: dict, block: dict) -> tuple[str, str] | None:

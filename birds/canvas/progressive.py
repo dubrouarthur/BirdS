@@ -667,10 +667,11 @@ def write_message(o: Outline, i: int, words: str, lang: str, got: Gathered, lead
     visual = it.visual
     if visual == "chart":
         visual = "chart_data" if got.chart else ("chart_request" if it.data == "request" else "kpi" if facts else "")
-    if visual in ("kpi", "chart_request") and not any(re.search(r"\d", t) for _, t in facts) and \
-            not re.search(r"\d", words):  # fmt: skip
-        # key figures, or a chart of the request's figures, with no figure to show: points only, never invented
-        # numbers (live 10/12/2026: « Capacité installée: <nombre> » copied from the hint, shown as a table)
+    if visual in (("kpi", "chart_request") if free else ("kpi",)) and not any(re.search(r"\d", t) for _, t in facts) \
+            and not re.search(r"\d", words):  # fmt: skip
+        # key figures, or (free canvas) a chart of the request's figures, with no figure to show: points only, never
+        # invented numbers (live 10/12/2026 on the 35B: « Capacité installée: <nombre> » copied from the hint). The
+        # 4B prompt keeps its chart request byte for byte (canvas_4b_fingerprint); its slots are scrubbed on output
         visual = ""
     if visual == "image" and not got.media:
         visual = ""

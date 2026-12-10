@@ -56,3 +56,12 @@ def test_only_a_free_model_gets_the_grid(monkeypatch):
     msg = turn.turn_message(p, "Ajoute une colonne Écart %", "fr")
     assert p.grid and "| 1 | Poste | Prévu | Réel |" in msg and "=C2/B2-1" in msg
     assert turn.compute_for(p, "x", "fr")(ANSWER)["sheet"]["rows"][0][3] == "=C1/B1-1"
+
+
+def test_a_real_header_of_short_capitals_is_kept():
+    """Review 10/12/2026: « | | FR | DE | » was taken for the letters row and dropped."""
+    for head in (["", "FR", "DE"], ["", "HT", "TTC"], ["", "CA", "UK"]):
+        cells = [head, ["Ventes", "10", "20"], ["Coûts", "5", "6"]]
+        assert turn._from_grid(cells)[0] == head
+    kept = [["", "A", "B", ""], ["1", "Mois", "Ventes", ""], ["2", "Jan", "10", ""]]
+    assert turn._from_grid(kept)[0] == ["Mois", "Ventes", ""]  # Excel's letters, the last cell empty

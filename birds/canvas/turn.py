@@ -257,14 +257,27 @@ def grid_table(doc: dict) -> str:
 _LETTERS = re.compile(r"^[A-Z]{1,2}$")
 
 
+def _column(n: int) -> str:
+    """0 → A, 25 → Z, 26 → AA."""
+    return (_column(n // 26 - 1) if n >= 26 else "") + chr(65 + n % 26)
+
+
+def _letters_row(row: list[str]) -> bool:
+    """Excel's column letters, A, B, C… in order (trailing cells may be empty): never a real header row of short
+    capitals (« | | FR | DE | », « HT », « CA »)."""
+    said = [c.strip() for c in row]
+    while said and not said[-1]:
+        said.pop()
+    return bool(said) and said == [_column(k) for k in range(len(said))]
+
+
 def _from_grid(cells: list[list[str]]) -> list[list[str]]:
     """The answer to FREE_SHEET_PATCH as the panel stores it: a letters row and a row-number column the model kept
     anyway are dropped, and formulas come back from Excel's addresses (titles in row 1) to the panel's (first data
     row = 1)."""
     from . import sheetfx
 
-    if cells and len(cells[0]) > 1 and all(_LETTERS.match(c.strip()) for c in cells[0][1:] if c.strip()) and \
-            not cells[0][0].strip():  # fmt: skip
+    if cells and len(cells[0]) > 1 and not cells[0][0].strip() and _letters_row(cells[0][1:]):
         cells = cells[1:]
     if len(cells) > 1 and all(re.fullmatch(r"\d{1,4}", (r[0] if r else "").strip() or "x") for r in cells):
         cells = [r[1:] for r in cells]

@@ -42,12 +42,38 @@ def test_an_add_ask_still_adds():
     assert [o["op"] for o in ops] == ["insert"]
 
 
-def test_a_replace_of_an_unknown_block_is_refused_unless_something_is_added():
+def test_a_replace_of_an_unknown_block_adds_whatever_the_verb():
+    """The model's block decides, not the ask's verb (review 10/12/2026: « Intègre / Complète avec / Crée une diapo »
+    changed nothing): a new title is inserted, whatever the words."""
+    for words in ("Intègre une section sur les coûts", "Complète avec une partie sur les coûts",
+                  "Crée une partie sur les coûts", "Ajoute une section sur les coûts", "Rends le ton plus formel"):
+        rep: list[str] = []
+        ops, _ = patch.parse_patch("@replace b99\n## Coûts\nLe budget.", DOC, words, repairs=rep)
+        assert [o["op"] for o in ops] == ["insert"], words
+        new, _, _ = patch.apply_all(DOC, ops)
+        assert len(new["blocks"]) == len(DOC["blocks"]) + 1
+
+
+def test_a_replace_of_an_unknown_block_under_an_existing_title_replaces_it():
     rep: list[str] = []
-    ops, _ = patch.parse_patch("@replace b99\n## Nouvelle partie\nTexte.", DOC, "Rends le ton plus formel", repairs=rep)
-    assert ops == [] and any("unknown block b99: refused" in r for r in rep)
-    ops, _ = patch.parse_patch("@replace b99\n## Risques\n- coût", DOC, "Ajoute une section sur les risques")
-    assert [o["op"] for o in ops] == ["insert"]
+    last = ids()[-1]
+    ops, _ = patch.parse_patch("@replace b99\n## Conclusion\nLa fin, dite formellement.", DOC,
+                               "Rends le ton plus formel", repairs=rep)  # fmt: skip
+    assert ops == [{"op": "replace", "id": last, "block": ops[0]["block"]}]
+    # the same section twice in one answer: the second copy is refused, never a duplicate
+    ops, _ = patch.parse_patch(f"@replace {last}\n## Conclusion\nLa fin.\n@replace b99\n## Conclusion\nEncore.",
+                               DOC, "Ajoute une conclusion plus forte", repairs=rep)  # fmt: skip
+    assert [o["op"] for o in ops] == ["replace"] and any("repeating" in r for r in rep)
+
+
+def test_a_sub_part_made_a_section_of_its_own_is_kept():
+    b = ids()[1]
+    answer = (f"@replace {b}\n## Parcs en construction\nLe calendrier et ses étapes.\n"
+              f"@after {b}\n## Acteurs et gouvernance\nLes acteurs.")
+    ops, _ = patch.parse_patch(answer, DOC, "Fais de la sous-partie Acteurs et gouvernance une section à part")
+    assert [o["op"] for o in ops] == ["replace", "insert"]
+    new, _, _ = patch.apply_all(DOC, ops)
+    assert [x["title"] for x in new["blocks"]][1:3] == ["Parcs en construction", "Acteurs et gouvernance"]
 
 
 DECK = dsl.parse("# Pitch\n\n# Le problème\n- trop de déchets\n\n# La solution\n- une appli\n\n# L'équipe\n- trois "
@@ -69,3 +95,28 @@ def test_the_free_canvas_tells_the_notes_line():
     from birds.canvas import free
 
     assert "@notes" in free.patch_note("deck", "fr") and "@notes" in free.patch_note("deck", "en")
+
+
+NOTED = dsl.parse("# Pitch\n\n# Le problème\n- trop de déchets\n\n# La solution\n- une appli", "deck", "fr")
+for _b in NOTED["blocks"]:
+    _b["notes"] = "Commencer par un chiffre parlant, puis montrer la démonstration de l'application."
+
+
+def test_an_empty_notes_line_removes_the_notes():
+    a = NOTED["blocks"][0]["id"]
+    ops, _ = patch.parse_patch(f"@notes {a}", NOTED, "Supprime les notes de l'orateur de la première diapo")
+    assert ops == [{"op": "notes", "id": a, "text": ""}]
+    new, done, failed = patch.apply_all(NOTED, ops)
+    assert not failed and "notes" not in new["blocks"][0] and new["blocks"][1]["notes"]
+
+
+def test_notes_are_kept_on_a_rewrite_but_never_in_another_language():
+    a = NOTED["blocks"][0]["id"]
+    ops, _ = patch.parse_patch(f"@replace {a}\n# Le problème\n- trop de déchets dans les rues", NOTED,
+                               "Précise la première diapo")  # fmt: skip
+    new, _, _ = patch.apply_all(NOTED, ops)
+    assert new["blocks"][0]["notes"] == NOTED["blocks"][0]["notes"]  # a rewrite that did not mention them
+    ops, _ = patch.parse_patch(f"@replace {a}\n# The problem\n- there is far too much waste in the streets of the "
+                               "city and it is getting worse", NOTED, "Translate the deck into English")  # fmt: skip
+    new, _, _ = patch.apply_all(NOTED, ops)
+    assert not new["blocks"][0].get("notes")  # never French notes under an English slide

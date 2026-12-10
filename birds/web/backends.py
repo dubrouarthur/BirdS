@@ -4289,6 +4289,8 @@ class HarnessBackend:
                         joined = bool(new_names or image_texts)  # this message brings a file or an image
                         # the files a vetted job could take (the open deliverable first), known before the canvas plan
                         agent._job_names, agent._job_tiers = made_mod.job_view(workspace, cfg, joined)
+                        # Mode Réflexion « Auto » starts next to the canvas's router call (canvas_web.router_create)
+                        agent._reflexion_auto = request.reflexion == "auto"
                         # (the user's workbook turn is never a new canvas sheet: birds/harness/workbook)
                         cplan = None if (studio is not None or api or getattr(data_prep, "workbook", False)
                                          or (getattr(data_prep, "solo", False)
