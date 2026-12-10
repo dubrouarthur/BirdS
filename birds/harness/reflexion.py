@@ -370,10 +370,41 @@ def kept_reasoning(text: str) -> str:
     return s.rstrip()
 
 
-def close_text(text: str, reason: str, lang: str) -> str:
-    """What follows the rendered prompt when the reasoning is closed: the kept reasoning, the note, the end tag."""
-    note = CLOSE.get(reason, CLOSE["think_budget"])["en" if lang == "en" else "fr"]
+# A code turn whose reasoning already held a draft of the files (a ```html index.html fence) when it was cut: the
+# answer goes on from that draft, never rewrites the page from memory (code review 10/12/2026: the 35B wrote a whole
+# game in its reasoning, cut at 19 200 characters mid-script; the answer, from scratch, came out at half its length).
+# The model still writes the final files in its answer: the harness never takes code out of hidden reasoning.
+CLOSE_DRAFT = {
+    "fr": "(Budget de réflexion atteint. Mon brouillon ci-dessus est la base : j'écris maintenant la version finale "
+          "complète des fichiers, en reprenant ce brouillon, en finissant ce qui manque et en corrigeant ce que j'ai "
+          "relevé.)",
+    "en": "(Reasoning budget reached. My draft above is the base: I now write the complete final version of the "
+          "files, taking up this draft, finishing what is missing and fixing what I noted.)",
+}  # fmt: skip
+
+
+def has_code_draft(text: str) -> bool:
+    """The reasoning holds a draft of a file: a fence that names a file or a web language, with code in it."""
+    from birds.canvas import code as codefiles
+
+    return any((f.get("name") or f.get("lang") in ("html", "css", "js", "javascript")) and len(f["text"].strip()) >= 80
+               for f in codefiles.scan(text))  # fmt: skip
+
+
+def close_text(text: str, reason: str, lang: str, code: bool = False) -> str:
+    """What follows the rendered prompt when the reasoning is closed: the kept reasoning, the note, the end tag.
+    ``code`` (a canvas code turn): a cut reasoning that holds a draft of the files is closed on CLOSE_DRAFT."""
+    lg = "en" if lang == "en" else "fr"
     kept = kept_reasoning(text)
+    if code and reason == "think_budget" and has_code_draft(kept):
+        from birds.canvas import code as codefiles
+
+        fences = codefiles.scan(kept)
+        if fences and not fences[-1]["closed"]:
+            kept += "\n```"  # the draft cut mid-file: its fence closed, so the note is not read as code
+        note = CLOSE_DRAFT[lg]
+    else:
+        note = CLOSE.get(reason, CLOSE["think_budget"])[lg]
     return (kept + "\n" if kept else "") + note + "\n</think>\n\n"
 
 

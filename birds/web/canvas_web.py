@@ -1240,10 +1240,18 @@ def pick_kit(agent, words: str, lang: str, ctx=None) -> dict | None:
         picked = codekit.Picked(**codekit.hint(words), source="fallback")
     out = picked.as_dict()
     if free:
-        # never a default kit for a model that codes freely (owner 10/12/2026: « ça charge encore les kits par
-        # défaut, il faut laisser le modèle coder »): no template, no kit.css, no snippets; the pictures, the
-        # subject's research and the data sources Bird chose stay
-        out.update(template=codekit.NONE, patterns=[], free=True, open=True)
+        if picked.source == "model" and picked.template in codekit.BY_NAME:
+            # the model itself chose a template for a page that looks like it (a landing page, a pricing page): its
+            # decision stands, offered and never imposed (``open``: a page that writes its own design runs without
+            # kit.css, turn.compute_for / codekit.own_design). Until 10/12/2026 every choice was overwritten with
+            # « none » while the log still said « model » (code review 10/12/2026)
+            out.update(free=False, open=True)
+        else:
+            # never a default kit for a model that codes freely (owner 10/12/2026: « ça charge encore les kits par
+            # défaut, il faut laisser le modèle coder »): the rules' guess or a failed call gives no template, no
+            # kit.css, no snippets; the pictures, the subject's research and the data sources Bird chose stay
+            out.update(template=codekit.NONE, patterns=[], free=True, open=True,
+                       forced_free=picked.template in codekit.BY_NAME)  # fmt: skip
     _LOG.info(json.dumps({"event": "codekit", **out, **{k: picked.meta.get(k) for k in
                                                        ("seconds", "fallback") if k in picked.meta}}))  # fmt: skip
     return out
@@ -1649,10 +1657,37 @@ def _run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str
             found = codefiles.parse_files(text2, None)
             before, after = (found["before"], found["after"]) if found else ("", "")
         text = text2 or text
+    code_create = p.mode == "create" and p.kind == "code"
+    no_file = ""
+    if (doc is None and code_create and not captured and not p.variants
+            and run.stop_reason in ("answer", "repetition")):  # fmt: skip
+        # a new page whose answer wrote no file (« ``` ``` » once in 15 live cases, a tool call, prose only): the
+        # turn owes at least one file, so the model is asked once more, told what came out (code review 10/12/2026:
+        # the empty fence was shown in the chat as the answer). Read from the answer's structure, never its words
+        no_file = empty_answer_why(text)
+        _LOG.info(json.dumps({"event": "canvas_retry", "kind": "code_create", "why": no_file}))
+        run, text2, doc = retry_rejected_patch(
+            agent, p, run, text, [no_file], ctx, request, user_sent=user_sent, words=words, system=system,
+            history=history, lang=lang, attached=attached, hide=hide, kind=kind, captured=captured,
+            repairs=repairs, note=CODE_CREATE_RETRY_NOTE)  # fmt: skip
+        if doc is not None:
+            from birds.canvas import code as codefiles
+
+            found = codefiles.parse_files(text2, None)
+            before, after = (found["before"], found["after"]) if found else ("", "")
+        text = text2 or text
+        _LOG.info(json.dumps({"event": "canvas_retry", "kind": "code_create", "made": doc is not None}))
     if doc is None:
         if stream.doc is not None:
             emit_doc(ctx, p, None, "abort", lang)
-        if settled is not None:
+        if no_file and not real_prose(text):
+            # still no file after the second try, and nothing the model said instead: said plainly, with the
+            # request one click away; never an empty fence or a tool call's fragment as the answer
+            run.answer = _t(lang, "Je n'ai pas pu écrire la page cette fois.", "I could not write the page this time.")
+            run.chips = [{"label": _t(lang, "Réessayer", "Try again"), "prompt": (words or "").strip()[:400]}]
+            run.stop_reason = "answer"
+            repairs.append("code creation wrote no file after a second try")
+        elif settled is not None:
             # cut twice with nothing complete: the files are untouched, and the answer says so (never the cut text)
             lg = turn._lang2(lang)
             run.answer = turn.CODE_LEFT[lg].format(file=settled[1] or "le fichier",
@@ -1945,6 +1980,43 @@ CODE_RETRY_NOTE = (
     "asked (\"{words}\"), as the instructions above say: each in a ```<language> <file name> block, whole or as "
     "SEARCH/REPLACE changes. No tool call, no calculation, never a sentence saying it is done."
 )
+CODE_CREATE_RETRY_NOTE = (
+    "Your answer wrote no file: {why}. Write the whole page now (\"{words}\"), as the instructions above say: each "
+    "file in a ```<language> <file name> block with its full content, then your explanation. If the request cannot "
+    "be made as a page, say why in one sentence instead."
+)
+_TOOL_MARK = re.compile(r"</?tool_call>|<function=|\"name\"\s*:\s*\"\w+\"\s*,\s*\"arguments\"")
+
+
+def empty_answer_why(text: str) -> str:
+    """What a code creation's answer held instead of a file, read from its structure (fences, a tool call's markup)."""
+    from birds.canvas import code as codefiles
+
+    s = str(text or "")
+    if not s.strip():
+        return "the answer was empty"
+    if _TOOL_MARK.search(s):
+        return "the answer was a tool call instead of the page"
+    fences = codefiles.scan(s)
+    if fences and not any(f["text"].strip() for f in fences):
+        return "the answer held an empty code block"
+    return "the answer held no code block"
+
+
+def real_prose(text: str) -> bool:
+    """The answer says something once its empty fences and tool-call markup are taken out (the model's own reason
+    for not writing a page is kept as its answer)."""
+    from birds.canvas import code as codefiles
+
+    s = str(text or "")
+    for f in reversed(codefiles.scan(s)):
+        if not f["text"].strip():
+            s = s[: f["start"]] + s[f["end"] :]
+    if _TOOL_MARK.search(s):
+        return False
+    return len(re.sub(r"[`\s]+", " ", s).strip()) >= 12
+
+
 RETRY_NOTE = (
     "Your answer changed nothing: {why}. Answer again with patch operations that do exactly what the user asked "
     "(\"{words}\"): change only the blocks it concerns, keep every other block as it is, add or delete a block only if "
@@ -1982,7 +2054,9 @@ def retry_rejected_patch(agent, p: turn.Plan, run, text: str, refused: list[str]
         return run, "", None
     stream.flush()
     text2 = str(run2.answer or "") if run2.stop_reason in ("answer", "length", "repetition") else ""
-    if (p.base or {}).get("kind") == "code":  # a page: its files written again (turn.CODE_PATCH)
+    # a page: its files written again (turn.CODE_PATCH), or a new page written at last (a creation has no base: never
+    # read as patch operations on nothing)
+    if kind == "code" or (p.base or {}).get("kind") == "code":
         doc = turn.compute_for(p, words, lang)(text2) if text2 and not captured else None
         if doc is not None:
             doc.get("code", {}).pop("open", None)
