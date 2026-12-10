@@ -25,7 +25,7 @@ export const TOOL_GROUPS = [
   { key: "files", tools: ["read_file", "make_document", "make_slides", "make_sheet"] },
   { key: "mail", tools: ["draft_email"] },
   { key: "charts", tools: ["make_chart", "plot_function", "draw_scene"] },
-  { key: "places", tools: ["find_places", "get_weather", "route_travel", "find_commune", "water_quality", "get_brief", "air_quality", "natural_risks", "energy_label"] },
+  { key: "places", tools: ["find_places", "get_weather", "route_travel", "find_commune", "water_quality", "get_brief", "air_quality", "natural_risks", "energy_label", "fuel_prices", "find_school"] },
   {
     key: "data",
     tools: ["find_company", "lookup_entity", "convert_currency", "get_quote", "get_statistics", "work_calendar",
@@ -280,8 +280,31 @@ export const findServerByUrl = (servers, url, exceptId = "") =>
 export function defaultPicks(server, agent) {
   let room = LIMITS.mcpTools - enabledMcpTools({ mcp: (agent?.mcp || []).filter((m) => m.server !== server.id) });
   const out = [];
-  for (const x of server.tools || []) if (x.supported && x.read_only && room > 0) (out.push(x.name), (room -= 1));
+  for (const x of server.tools || []) if (x.supported && x.read_only && !x.suspicious && room > 0) (out.push(x.name), (room -= 1));
   return out;
+}
+
+/** What a tool's badge says: « trop complexe », « description suspecte » (what the server wrote about it looks like
+ *  orders to the assistant: Bird hides it from the model and asks before each call), « lecture » or « demande votre
+ *  accord ». The server decides (birds/web/studio/mcp.py normalize_tool); the page only reads it. */
+export const toolState = (x) => (!x?.supported ? "unsupported" : x.suspicious ? "suspicious" : x.read_only ? "readonly" : "write");
+
+/** A new agent built around one server (« Utiliser dans un agent »): its read-only tools enabled; when none says it
+ *  is read-only, the first ones the agent has room for (each asks before every call). Never a suspicious tool. */
+export function agentForServer(server, { name = "", description = "", instructions = "", tools = DEFAULT_TOOLS } = {}, rand = Math.random) {
+  const base = emptyAgent(tools, rand);
+  let picks = defaultPicks(server, base);
+  if (!picks.length) picks = (server.tools || []).filter((x) => x.supported && !x.suspicious).slice(0, LIMITS.mcpTools).map((x) => x.name);
+  return { ...cleanAgent({ ...base, name, description, instructions }), mcp: picks.length ? [{ server: server.id, tools: picks }] : [] };
+}
+
+/** The agents that call a server (at least one of its tools enabled). */
+export const agentsUsing = (lib, serverId) => (lib?.agents || []).filter((a) => (a.mcp || []).some((m) => m.server === serverId && (m.tools || []).length));
+
+/** « 120 ms », « 1,2 s »: how long a connection test took. */
+export function testTime(ms, locale = "fr-FR") {
+  const n = Math.max(0, Number(ms) || 0);
+  return n < 1000 ? `${Math.round(n)} ms` : `${(n / 1000).toLocaleString(locale, { maximumFractionDigits: 1 })} s`;
 }
 
 /** What a server card shows of its secret: never the value (the browser only ever holds it sealed). */

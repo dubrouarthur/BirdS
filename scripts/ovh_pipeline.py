@@ -4,9 +4,12 @@
     .venv/bin/python scripts/ovh_pipeline.py prices                         # live AI Training prices (€/h excl. VAT)
     .venv/bin/python scripts/ovh_pipeline.py s3-creds                       # S3 user + keys (0600) + job datastore
     .venv/bin/python scripts/ovh_pipeline.py hf-pull --dest DIR             # old adapter + bench from Hugging Face
-    .venv/bin/python scripts/ovh_pipeline.py upload-data --mix DIR --assets DIR
+    .venv/bin/python scripts/ovh_pipeline.py upload-data --mix DIR --assets DIR [--dpo DIR] [--baseline FILE]
+    .venv/bin/python scripts/ovh_pipeline.py upload-model --src DIR          # a full checkpoint, for ``bench``
     .venv/bin/python scripts/ovh_pipeline.py smoke  [--dry-run]             # ~45 min H100, measures tokens/s
+    .venv/bin/python scripts/ovh_pipeline.py bench  [--dry-run]             # the offline bench of a full checkpoint
     .venv/bin/python scripts/ovh_pipeline.py train  --hours 20 [--dry-run]  # the big run, budget-guarded
+    .venv/bin/python scripts/ovh_pipeline.py dpo --sft-run NAME --hours 4 [--dry-run]   # preferences on that SFT
     .venv/bin/python scripts/ovh_pipeline.py teacher --family work --n 50 [--dry-run]
     .venv/bin/python scripts/ovh_pipeline.py status|logs|sync|stop JOB_ID
     .venv/bin/python scripts/ovh_pipeline.py fetch --run NAME --dest DIR [--merged]
@@ -23,7 +26,9 @@ public OVHcloud catalogue, read live.
 Hugging Face stays the system of record; its token never goes to OVH: the job reads everything from Object Storage
 (``bird-data``) and writes to ``bird-out``; ``fetch`` brings the results here and ``push-hf`` publishes them.
 State (S3 keys, 0600; ledger) lives in ``BIRD_OVH_STATE`` (default ``~/.config/bird-ovh``), never in the repository.
-Procedure and budget: docs/OVH.md.
+Every command takes ``--prefix`` (default ``BIRD_OVH_DATA_PREFIX`` or ``v2/``): the folder of ``bird-data`` a data
+set lives in; ``upload-data`` refuses to overwrite an object already there (``--replace`` to allow it).
+Procedure and budget: docs/OVH.md ; the v3 retrain: docs/RETRAIN_V3.md.
 """
 
 from __future__ import annotations
@@ -49,7 +54,7 @@ PROJECT = os.environ.get("OVH_PROJECT_ID", "2d4d1472afc3479f9e61066174832f9e")
 STATE = Path(os.environ.get("BIRD_OVH_STATE") or Path.home() / ".config" / "bird-ovh")
 BUDGET = float(os.environ.get("BIRD_OVH_BUDGET_EUR") or 100)
 DATA_BUCKET, OUT_BUCKET, DATASTORE = "bird-data", "bird-out", "BIRDS3"
-DATA_PREFIX = "v2/"
+DATA_PREFIX = os.environ.get("BIRD_OVH_DATA_PREFIX") or "v2/"
 IMAGE = "pytorch/pytorch:2.14.1-cuda12.6-cudnn9-devel"  # Docker Hub, 30/09/2026
 PIP = ("pip install -q --no-cache-dir 'transformers>=5.2,<6' 'peft>=0.17' accelerate flash-linear-attention "
        "jsonschema safetensors huggingface_hub")  # fmt: skip
@@ -210,54 +215,138 @@ def bench_gate_check(mix: Path, assets: Path | None) -> None:
                          f"build_mix_v2.py --bench {bench}")  # fmt: skip
 
 
+def upload_plan(a) -> list[tuple[str, Path]]:
+    """(key under the prefix, local file) for everything ``upload-data`` sends besides the code and the train set."""
+    plan: list[tuple[str, Path]] = []
+    mix = Path(a.mix) if a.mix else None
+    for name in ("eval.jsonl", "manifest.json"):
+        if mix and (mix / name).exists():
+            plan.append(("mix/" + name, mix / name))
+    assets = Path(a.assets) if a.assets else None
+    for sub in ("old-adapter", "bench"):
+        plan += [(f"{sub}/{f.name}", f) for f in (sorted((assets / sub).glob("*")) if assets else []) if f.is_file()]
+    if a.dpo:
+        for name in ("pairs_train.jsonl", "pairs_dev.jsonl", "manifest.json"):
+            if (Path(a.dpo) / name).exists():
+                plan.append(("dpo/" + name, Path(a.dpo) / name))
+            elif name != "manifest.json":
+                raise SystemExit(f"{a.dpo}: no {name}")
+    if a.baseline:
+        plan.append(("baseline/bench_old.json", Path(a.baseline)))
+    return plan
+
+
+def refuse_overwrite(st, prefix: str, keys: list[str], replace: bool) -> None:
+    """A data set under a prefix is what a past run read: never replaced silently (the code archive excepted)."""
+    there = {k for k, _ in st.list(DATA_BUCKET, prefix)}
+    hit = sorted(prefix + k for k in keys if prefix + k in there)
+    if hit and not replace:
+        raise SystemExit(f"déjà dans {DATA_BUCKET} : {', '.join(hit[:6])}{' …' if len(hit) > 6 else ''} ; choisir un autre "
+                         "--prefix, ou --replace pour écraser")  # fmt: skip
+
+
 def cmd_upload_data(a):
-    bench_gate_check(Path(a.mix), Path(a.assets) if a.assets else None)
+    mix = Path(a.mix) if a.mix else None
+    if mix:
+        bench_gate_check(mix, Path(a.assets) if a.assets else None)
     st = s3(a)
+    plan = upload_plan(a)
+    train = mix / "train.jsonl" if mix else None
+    keys = [k for k, _ in plan] + (["mix/train.jsonl.gz"] if train and train.exists() else [])
+    refuse_overwrite(st, a.prefix, keys, a.replace)
     tar = code_tarball()
     print(f"code.tar.gz {len(tar) // 1024} KiB")
-    st.put(DATA_BUCKET, DATA_PREFIX + "code.tar.gz", tar)
-    mix = Path(a.mix)
-    for name in ("eval.jsonl", "manifest.json"):
-        if (mix / name).exists():
-            st.put_file(DATA_BUCKET, DATA_PREFIX + "mix/" + name, mix / name)
-    train = mix / "train.jsonl"
-    if train.exists():
+    st.put(DATA_BUCKET, a.prefix + "code.tar.gz", tar)
+    for key, f in plan:
+        st.put_file(DATA_BUCKET, a.prefix + key, f)
+        print("uploaded", key)
+    if train and train.exists():
         gz = Path(a.tmp) / "train.jsonl.gz"
         gz.parent.mkdir(parents=True, exist_ok=True)
         with train.open("rb") as fi, gzip.open(gz, "wb", compresslevel=6) as fo:
             shutil.copyfileobj(fi, fo, 1 << 24)
         print(f"train.jsonl {train.stat().st_size >> 20} MiB → gzip {gz.stat().st_size >> 20} MiB")
-        st.put_file(DATA_BUCKET, DATA_PREFIX + "mix/train.jsonl.gz", gz)
+        st.put_file(DATA_BUCKET, a.prefix + "mix/train.jsonl.gz", gz)
         gz.unlink()
-    assets = Path(a.assets) if a.assets else None
-    if assets:
-        for sub in ("old-adapter", "bench"):
-            for f in sorted((assets / sub).glob("*")):
-                st.put_file(DATA_BUCKET, f"{DATA_PREFIX}{sub}/{f.name}", f)
-                print("uploaded", f"{sub}/{f.name}")
     if not a.dry_run:
-        print(json.dumps({k: s for k, s in st.list(DATA_BUCKET, DATA_PREFIX)}, indent=1))
+        print(json.dumps({k: s for k, s in st.list(DATA_BUCKET, a.prefix)}, indent=1))
+
+
+def cmd_upload_model(a):
+    """A full checkpoint (the model now in production, fetched from Hugging Face on this machine) under
+    ``<prefix>models/<name>/``: what ``bench`` loads, so the gate's baseline is measured on the very weights served."""
+    st, src = s3(a), Path(a.src)
+    files = sorted(f for f in src.iterdir() if f.is_file() and not f.name.startswith("."))
+    if not any(f.name == "config.json" for f in files) or not any(f.suffix == ".safetensors" for f in files):
+        raise SystemExit(f"{src}: not a checkpoint (config.json and *.safetensors expected)")
+    base = f"{a.prefix}models/{a.name}/"
+    there = dict(st.list(DATA_BUCKET, base))
+    for f in files:
+        if there.get(base + f.name) == f.stat().st_size and not a.replace:
+            print("already there", f.name)
+            continue
+        st.put_file(DATA_BUCKET, base + f.name, f)
+        print("uploaded", f.name, f.stat().st_size >> 20, "MiB")
 
 
 # ------------------------------------------------------------------ jobs
-def volumes(run: str) -> list[dict]:
-    return [ovh.volume(DATA_BUCKET, "/workspace/data", "RO", DATASTORE, DATA_PREFIX, cache=True),
+def volumes(run: str, prefix: str = "", sft_run: str = "") -> list[dict]:
+    """Data (read-only, cached), this run's output folder, and for the preference stage the SFT run it starts from."""
+    vols = [ovh.volume(DATA_BUCKET, "/workspace/data", "RO", DATASTORE, prefix or DATA_PREFIX, cache=True),
             ovh.volume(OUT_BUCKET, "/workspace/output", "RW", DATASTORE, f"runs/{run}/")]  # fmt: skip
+    if sft_run:
+        vols.append(ovh.volume(OUT_BUCKET, "/workspace/sft", "RO", DATASTORE, f"runs/{sft_run}/", cache=True))
+    return vols
+
+
+def job_command(script: str, job_args: list[str], then: str = "") -> list[str]:
+    inner = ("set -euo pipefail; export PIP_BREAK_SYSTEM_PACKAGES=1; " + PIP + "; mkdir -p /tmp/code && tar xzf /workspace/data/code.tar.gz -C /tmp/code"
+             f" && cd /tmp/code && python {script} " + " ".join(job_args) + then)  # fmt: skip
+    return ["bash", "-lc", inner]
 
 
 def train_command(job_args: list[str]) -> list[str]:
-    inner = ("set -euo pipefail; " + PIP + "; mkdir -p /tmp/code && tar xzf /workspace/data/code.tar.gz -C /tmp/code"
-             " && cd /tmp/code && python jobs/ovh_job.py " + " ".join(job_args))  # fmt: skip
-    return ["bash", "-lc", inner]
+    return job_command("jobs/ovh_job.py", job_args)
+
+
+def _without(args: list[str], flag: str) -> list[str]:
+    """``args`` minus ``flag`` and its value."""
+    out, skip = [], False
+    for x in args:
+        if skip:
+            skip = False
+        elif x == flag:
+            skip = True
+        else:
+            out.append(x)
+    return out
+
+
+def recipe_args(a) -> list[str]:
+    """The SFT recipe flags given on the command line, passed to jobs/ovh_job.py (its defaults otherwise)."""
+    out: list[str] = []
+    for flag in ("max_len", "batch_tokens", "grad_accum", "lr", "warmup", "lora_r", "lora_alpha", "eval_steps"):
+        v = getattr(a, flag, None)
+        if v is not None:
+            out += ["--" + flag.replace("_", "-"), str(v)]
+    if getattr(a, "no_grad_checkpointing", False):
+        out.append("--no-grad-checkpointing")
+    if getattr(a, "baseline", False):
+        out += ["--baseline", "/workspace/data/baseline/bench_old.json"]
+    return out
+
+
+def run_name(a, kind: str) -> str:
+    return a.run or time.strftime(f"{a.prefix.strip('/').replace('/', '-')}-{kind}-%Y%m%d-%H%M")
 
 
 def cmd_smoke(a):
     """A short real run: 30 steps on 3 000 examples, a 40-item bench, no merge. Measures tokens/s for ``train``."""
-    run = a.run or time.strftime("smoke-%Y%m%d-%H%M")
-    args = ["--max-steps", "30", "--max-examples", "3000", "--eval-steps", "15", "--bench-limit", "40",
-            "--merge", "never"]  # fmt: skip
+    run = run_name(a, "smoke")
+    args = ["--max-steps", str(a.steps), "--max-examples", "3000", "--eval-steps", str(max(1, a.steps // 2)),
+            "--bench-limit", "40", "--merge", "never"] + _without(recipe_args(a), "--eval-steps")  # fmt: skip
     spec = ovh.job_spec(f"bird-s-{run}", IMAGE, train_command(args), a.flavor, 1, int(a.minutes * 60),
-                        volumes(run), labels={"run": run, "kind": "smoke"})  # fmt: skip
+                        volumes(run, a.prefix), labels={"run": run, "kind": "smoke"})  # fmt: skip
     submit(a, spec, "smoke", 1)
     print(f"suivi : scripts/ovh_pipeline.py logs <JOB_ID> ; résultats : fetch --run {run}")
 
@@ -270,7 +359,7 @@ def plan_epochs(hours: float, tps: float, dataset_tokens: float, max_epochs: flo
 
 
 def cmd_train(a):
-    run = a.run or time.strftime("v2-%Y%m%d-%H%M")
+    run = run_name(a, "sft")
     tokens = a.dataset_tokens
     if not tokens and a.manifest and Path(a.manifest).exists():
         tokens = json.loads(Path(a.manifest).read_text("utf-8"))["totals"]["train_tokens"]
@@ -280,11 +369,53 @@ def cmd_train(a):
     print(f"[plan] {tokens / 1e6:.0f} M tokens/epoch à {a.tokens_per_s:.0f} tok/s → {epochs} epoch(s) en "
           f"{minutes / 60:.1f} h d'entraînement (+ {RESERVE_MIN} min bench et fusion)")  # fmt: skip
     args = ["--epochs", str(epochs), "--time-budget", str(minutes), "--merge", a.merge,
-            "--bench-limit", str(a.bench_limit)] + (["--gguf"] if a.gguf else [])  # fmt: skip
+            "--bench-limit", str(a.bench_limit)] + (["--gguf"] if a.gguf else []) + recipe_args(a)  # fmt: skip
     spec = ovh.job_spec(f"bird-s-{run}", IMAGE, train_command(args), a.flavor, 1, int(a.hours * 3600),
-                        volumes(run), labels={"run": run, "kind": "train"})  # fmt: skip
+                        volumes(run, a.prefix), labels={"run": run, "kind": "train"})  # fmt: skip
     submit(a, spec, "train", 1)
     print(f"suivi : logs <JOB_ID> ; points de reprise : sync <JOB_ID> ; résultats : fetch --run {run}")
+
+
+def cmd_bench(a):
+    """The offline bench of a full checkpoint under ``<prefix>models/`` (``upload-model``), or of a public hub model
+    with an adapter of the data folder: writes ``bench_<tag>.json`` in ``bird-out/runs/<run>/``. With the weights now
+    in production, that report is the baseline of the gate (scripts/bench_gate.py)."""
+    run = run_name(a, "bench")
+    model = f"/workspace/data/{a.model}" if a.model.startswith("models/") else a.model
+    args = ["bench", "--model", model, "--bench", "/workspace/data/bench/bench.jsonl", "--bench-limit",
+            str(a.bench_limit), "--out", "/workspace/output", "--tag", a.tag]  # fmt: skip
+    if a.adapter:
+        args += ["--adapter", f"/workspace/data/{a.adapter}"]
+    spec = ovh.job_spec(f"bird-s-{run}", IMAGE, job_command("jobs/bird_job.py", args), a.flavor, 1,
+                        int(a.minutes * 60), volumes(run, a.prefix), labels={"run": run, "kind": "bench"})  # fmt: skip
+    submit(a, spec, "bench", 1)
+    print(f"résultat : fetch --run {run} → bench_{a.tag}.json")
+
+
+def cmd_dpo(a):
+    """The preference stage (jobs/bird_dpo.py) on the adapter of an SFT run: pairs from ``<prefix>dpo/``, the SFT
+    run's folder mounted read-only, the bench at the end and the gate of birds/gate.py against ``--baseline``
+    (default: the SFT run's own ``bench_new.json``). The job exits 3 when the gate refuses; the full checkpoint
+    (SFT then DPO stacked) is only merged after a pass."""
+    run = run_name(a, "dpo")
+    minutes = max(10.0, a.hours * 60 - a.reserve_min)
+    baseline = "/workspace/data/baseline/bench_old.json" if a.baseline == "data" else f"/workspace/sft/{a.baseline}"
+    args = ["--sft-adapter", f"/workspace/sft/{a.sft_adapter}", "--data", "/workspace/data/dpo", "--out",
+            "/workspace/output", "--beta", str(a.beta), "--rpo-alpha", str(a.rpo_alpha), "--lr", str(a.lr),
+            "--lora-r", str(a.lora_r), "--lora-alpha", str(a.lora_alpha), "--max-len", str(a.max_len),
+            "--max-pairs", str(a.max_pairs), "--max-steps", str(a.max_steps), "--epochs", str(a.epochs),
+            "--time-budget", str(round(minutes, 1)), "--bench", "/workspace/data/bench/bench.jsonl",
+            "--bench-limit", str(a.bench_limit), "--baseline", baseline]  # fmt: skip
+    then = ""
+    if a.merge:
+        then = (" && FLUSH_WAIT=0 python jobs/merge_job.py --base Qwen/Qwen3.5-4B --adapter "
+                f"/workspace/sft/{a.sft_adapter} --adapter /workspace/output/adapter-best --out /workspace/output/merged")
+    spec = ovh.job_spec(f"bird-s-{run}", IMAGE, job_command("jobs/bird_dpo.py", args, then), a.flavor, 1,
+                        int(a.hours * 3600), volumes(run, a.prefix, a.sft_run), labels={"run": run, "kind": "dpo"})  # fmt: skip
+    print(f"[plan] DPO sur runs/{a.sft_run}/{a.sft_adapter} : {minutes / 60:.1f} h d'entraînement au plus "
+          f"(+ {a.reserve_min} min banc, porte et fusion)")  # fmt: skip
+    submit(a, spec, "dpo", 1)
+    print(f"suivi : logs <JOB_ID> ; résultats : fetch --run {run} (gate.md, bench_dpo.json, adapter-best)")
 
 
 def cmd_teacher(a):
@@ -300,7 +431,7 @@ def cmd_teacher(a):
     pin, pout = ovh.ENDPOINT_PRICES_SNAPSHOT.get(model, (0.6, 3.6))
     tokens_cost = round(n_calls * (a.prompt_tokens * pin + max(s.max_tokens for s in specs) * pout) / 1e6, 2)
     run = a.run or time.strftime(f"teacher-{a.family}-%Y%m%d-%H%M")
-    inner = ("set -euo pipefail; mkdir -p /tmp/code && tar xzf /workspace/data/code.tar.gz -C /tmp/code && "
+    inner = ("set -euo pipefail; export PIP_BREAK_SYSTEM_PACKAGES=1; mkdir -p /tmp/code && tar xzf /workspace/data/code.tar.gz -C /tmp/code && "
              "cd /tmp/code && pip install -q --no-cache-dir -r requirements.txt && "
              f"python scripts/teacher_gen.py --family {a.family} --teacher {teacher} --n {a.n} --seed {a.seed} "
              "--workers 16 --out /workspace/output " + " ".join(f"--spec {s}" for s in a.spec or []))  # fmt: skip
@@ -308,7 +439,7 @@ def cmd_teacher(a):
     if not a.dry_run and not env["OVH_AI_ENDPOINTS_TOKEN"]:
         raise SystemExit("OVH_AI_ENDPOINTS_TOKEN is not set (AI Endpoints API key, docs/OVH.md)")
     spec = ovh.job_spec(f"bird-{run}", TEACHER_IMAGE, ["bash", "-lc", inner], "ai1-1-cpu", 4, int(a.hours * 3600),
-                        volumes(run), env=env, labels={"run": run, "kind": "teacher"})  # fmt: skip
+                        volumes(run, a.prefix), env=env, labels={"run": run, "kind": "teacher"})  # fmt: skip
     print(f"[teacher] {model} : ~{n_calls:.0f} appels, coût tokens estimé {tokens_cost:.2f} € "
           f"({pin} / {pout} € par M tokens)")  # fmt: skip
     submit(a, spec, "teacher", 4, extra_cost=tokens_cost)
@@ -403,7 +534,17 @@ def parser() -> argparse.ArgumentParser:
         p.set_defaults(fn=fn)
         p.add_argument("--dry-run", action="store_true", help="print the requests (secrets redacted), send nothing")
         p.add_argument("--budget-eur", type=float, default=BUDGET)
+        p.add_argument("--prefix", default=DATA_PREFIX, help="folder of bird-data this data set lives in (v2/, v3/)")
         return p
+
+    def recipe(p):
+        for flag, typ in (("max-len", int), ("batch-tokens", int), ("grad-accum", int), ("lr", float),
+                          ("warmup", float), ("lora-r", int), ("lora-alpha", float), ("eval-steps", int)):  # fmt: skip
+            p.add_argument("--" + flag, type=typ, default=None, help="jobs/ovh_job.py default when absent")
+        p.add_argument("--no-grad-checkpointing", action="store_true", help="faster, far more GPU memory")
+        p.add_argument("--baseline", action="store_true",
+                       help="gate against <prefix>baseline/bench_old.json (upload-data --baseline) instead of "
+                            "benching an old adapter")  # fmt: skip
 
     add("auth-check", cmd_auth_check)
     add("prices", cmd_prices)
@@ -414,12 +555,49 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--model-repo", default="adubrou/Bird-S-4B")
     p.add_argument("--bench-repo", default="adubrou/birds-bench")
     p = add("upload-data", cmd_upload_data)
-    p.add_argument("--mix", required=True)
+    p.add_argument("--mix", default="", help="folder of the mix (train.jsonl, eval.jsonl, manifest.json)")
     p.add_argument("--assets", default="", help="folder from hf-pull (old-adapter/, bench/)")
+    p.add_argument("--dpo", default="", help="folder of the preference pairs (pairs_train.jsonl, pairs_dev.jsonl)")
+    p.add_argument("--baseline", default="", help="bench report of the model in production (the gate's baseline)")
+    p.add_argument("--replace", action="store_true", help="allow overwriting objects already under the prefix")
     p.add_argument("--tmp", default="/tmp/bird-upload")
+    p = add("upload-model", cmd_upload_model)
+    p.add_argument("--src", required=True)
+    p.add_argument("--name", default="bird-s-4b")
+    p.add_argument("--replace", action="store_true")
     p = add("smoke", cmd_smoke)
     p.add_argument("--flavor", default="h100-1-gpu")
     p.add_argument("--minutes", type=float, default=45)
+    p.add_argument("--steps", type=int, default=30)
+    p.add_argument("--run", default="")
+    recipe(p)
+    p = add("bench", cmd_bench)
+    p.add_argument("--flavor", default="h100-1-gpu")
+    p.add_argument("--minutes", type=float, default=60)
+    p.add_argument("--model", default="models/bird-s-4b", help="folder under the prefix, or a public hub id")
+    p.add_argument("--adapter", default="", help="adapter folder under the prefix (with a hub id as --model)")
+    p.add_argument("--bench-limit", type=int, default=0)
+    p.add_argument("--tag", default="old")
+    p.add_argument("--run", default="")
+    p = add("dpo", cmd_dpo)
+    p.add_argument("--sft-run", required=True, help="the SFT run in bird-out/runs/ the pairs are trained on")
+    p.add_argument("--sft-adapter", default="run/adapter-best")
+    p.add_argument("--baseline", default="bench_new.json",
+                   help="report inside the SFT run, or « data » for <prefix>baseline/bench_old.json")
+    p.add_argument("--flavor", default="h100-1-gpu")
+    p.add_argument("--hours", type=float, required=True, help="job timeout = hard cost cap")
+    p.add_argument("--reserve-min", type=int, default=60, help="bench, gate and merge inside the timeout")
+    p.add_argument("--beta", type=float, default=0.1)
+    p.add_argument("--rpo-alpha", type=float, default=0.2)
+    p.add_argument("--lr", type=float, default=5e-6)
+    p.add_argument("--lora-r", type=int, default=16)
+    p.add_argument("--lora-alpha", type=float, default=32)
+    p.add_argument("--max-len", type=int, default=4096)
+    p.add_argument("--max-pairs", type=int, default=0)
+    p.add_argument("--max-steps", type=int, default=-1)
+    p.add_argument("--epochs", type=float, default=1.0)
+    p.add_argument("--bench-limit", type=int, default=0)
+    p.add_argument("--no-merge", dest="merge", action="store_false")
     p.add_argument("--run", default="")
     p = add("train", cmd_train)
     p.add_argument("--flavor", default="h100-1-gpu")
@@ -432,6 +610,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--merge", choices=["gate", "always", "never"], default="gate")
     p.add_argument("--gguf", action="store_true")
     p.add_argument("--run", default="")
+    recipe(p)
     p = add("teacher", cmd_teacher)
     p.add_argument("--family", required=True)
     p.add_argument("--spec", action="append")
@@ -464,6 +643,7 @@ def parser() -> argparse.ArgumentParser:
 
 def main(argv=None) -> int:
     a = parser().parse_args(argv)
+    a.prefix = a.prefix.strip("/") + "/"
     try:
         a.fn(a)
     except ovh.OvhError as e:

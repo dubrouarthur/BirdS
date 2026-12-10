@@ -289,6 +289,17 @@ export async function connect(server, token) {
   });
 }
 
+/** « Tester la connexion »: a new handshake and listing through Bird's server, with the saved token (never typed
+ *  again). The saved tool list follows the server's when it changed. → {server, tools, ms, changed}. */
+export async function testServer(server) {
+  const got = await connect(server, null);
+  const tools = got.tools || [];
+  const sig = (list) => JSON.stringify((list || []).map((x) => [x.name, x.title, x.description, x.read_only, x.supported, !!x.suspicious]));
+  const changed = sig(tools) !== sig(server.tools);
+  const saved = changed ? await saveServer({ ...server, tools }, null, null) : server;
+  return { server: saved, tools, ms: got.ms, changed };
+}
+
 /** The connector library (birds/web/studio/connectors.json): reviewed suggestions, no secret. */
 export const connectors = () => api("/api/studio/connectors");
 

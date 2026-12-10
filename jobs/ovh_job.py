@@ -99,6 +99,10 @@ def main(argv=None) -> int:
     ap.add_argument("--batch-tokens", type=int, default=16384)
     ap.add_argument("--grad-accum", type=int, default=4)
     ap.add_argument("--lr", type=float, default=2e-4)
+    ap.add_argument("--warmup", type=float, default=0.05)
+    ap.add_argument("--no-grad-checkpointing", action="store_true", help="faster, far more GPU memory")
+    ap.add_argument("--baseline", default="", help="bench report of the model in production, on the same bench "
+                    "file: the gate's « old » side, instead of benching --old-adapter")  # fmt: skip
     ap.add_argument("--lora-r", type=int, default=64)
     ap.add_argument("--lora-alpha", type=float, default=64)
     ap.add_argument("--eval-steps", type=int, default=400)
@@ -124,7 +128,8 @@ def main(argv=None) -> int:
            "--epochs", str(a.epochs), "--time-budget", str(a.time_budget), "--max-steps", str(a.max_steps),
            "--max-examples", str(a.max_examples), "--max-len", str(a.max_len), "--batch-tokens", str(a.batch_tokens),
            "--grad-accum", str(a.grad_accum), "--lr", str(a.lr), "--lora-r", str(a.lora_r),
-           "--lora-alpha", str(a.lora_alpha), "--eval-steps", str(a.eval_steps), "--tag", "v2"]  # fmt: skip
+           "--lora-alpha", str(a.lora_alpha), "--eval-steps", str(a.eval_steps), "--warmup", str(a.warmup),
+           "--tag", "v2"] + (["--no-grad-checkpointing"] if a.no_grad_checkpointing else [])  # fmt: skip
     rc = run(cmd)
     report["phases"]["train"] = {"rc": rc, "minutes": round((time.time() - t) / 60, 1)}
     save()
@@ -139,7 +144,14 @@ def main(argv=None) -> int:
     if not a.skip_bench and Path(a.bench).exists():
         t = time.time()
         reports = {}
+        baseline = Path(a.baseline) if a.baseline else None
+        if baseline and baseline.exists() and not a.bench_limit:  # a sampled bench does not compare with a full report
+            reports["old"] = json.loads(baseline.read_text("utf-8"))
+            shutil.copyfile(baseline, out / "bench_old.json")
+            log("baseline report", baseline, reports["old"].get("scores", {}).get("overall"))
         for tag, adapter in (("old", Path(a.old_adapter)), ("new", best)):
+            if tag in reports:
+                continue
             if tag == "old" and not (adapter / "adapter_config.json").exists():
                 log("no old adapter at", adapter)
                 continue

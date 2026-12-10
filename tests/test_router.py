@@ -73,7 +73,10 @@ def test_catalogue_is_small_static_and_lists_only_available_modules():
         # 6 827 (FR) / 6 656 (EN) with the energy labels and the medicines' reference card (energy_label,
         # find_medicine, 09/12/2026: +363 characters FR / +344 EN for two modules, about +95 tokens ESTIMATED, no
         # tokenizer here; find_medicine stays out of the catalogue while its index is absent: 6 639 FR then)
-        assert len(t) < 6850
+        # 7 284 (FR) / 7 097 (EN) with the fuel prices and the schools directory (fuel_prices, find_school,
+        # 09/12/2026: +457 characters FR / +441 EN for two modules, about +120 tokens ESTIMATED, no tokenizer here:
+        # re-measure with the real tokenizer and tighten)
+        assert len(t) < 7300
         for m in catalog.MODULES:
             assert (f"- {m.name}(" in t) == m.available
     assert "data_analysis(" in catalog.text("fr", R.available_names(Config(workspace=Path("."), allow_python=True)))
@@ -707,3 +710,13 @@ def test_the_router_names_the_subject_of_a_deck_and_never_invents_one():
     bad = {"modules": [{"tool": "office", "args": {"kind": "document", "subject": "x" * 200, "research": "maybe"}}]}
     d, _, _ = R.validate(bad, "rédige un document")
     assert d.get("office").args == {"kind": "document"} and R.Plan(d).subject() == ("", "none")
+
+
+def test_hybrid_keeps_the_team_the_parsers_read_when_the_model_leaves_it_open():
+    """Live 09/12/2026: « Prépare une présentation de 6 slides … avec des chiffres » came back « auto » from the
+    model while the parsers read a team task; « auto » leaves the choice to the harness, « off » is the model's own."""
+    on = R.Decision([], "on", True)
+    assert R.merge(R.Decision([], "auto"), on).agent == "on"
+    assert R.merge(R.Decision([], "off"), on).agent == "off"
+    assert R.merge(R.Decision([], "on"), R.Decision([], "auto")).agent == "on"
+    assert R.merge(R.Decision([], "auto"), R.Decision([], "auto")).agent == "auto"

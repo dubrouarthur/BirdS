@@ -215,6 +215,40 @@ OPENDATA_SCHEMAS.append(
         ["name"],
     )
 )  # fmt: skip
+# fuel prices near a place (birds/harness/tools/opendata/fuel.py): the government's instant feed of station prices
+OPENDATA_SCHEMAS.append(
+    _fn(
+        "fuel_prices",
+        "The cheapest fuel stations near a French commune, postcode or address (French government open data 'Prix des "
+        "carburants', the prices the stations declare, refreshed every ten minutes): price per litre, the day each "
+        "price was declared, address, distance. For 'prix du gazole à Lyon', 'station la moins chère près de Nantes "
+        "pour du SP95'. France only, prices now: never a price history, a forecast, a national average or the cost "
+        "of a trip.",
+        {"place": {**_S, "description": "A French commune, a five-digit postcode or an address, e.g. Lyon, 44000."},
+         "fuel": {"type": "string", "enum": ["gazole", "e10", "sp95", "sp98", "e85", "gplc"],
+                  "description": "gazole (diesel), e10 (SP95-E10; also for plain 'essence' or 'sans plomb'), sp95, "
+                  "sp98, e85 (superéthanol), gplc (GPL). Omit when the user names no fuel."}},
+        ["place"],
+    )
+)  # fmt: skip
+# the schools of a place (birds/harness/tools/opendata/schools.py): the Ministry of Education's directory
+OPENDATA_SCHEMAS.append(
+    _fn(
+        "find_school",
+        "The schools of a French commune or postcode (Ministry of Education open directory 'Annuaire de l'éducation'): "
+        "nursery and primary schools, collèges, lycées, public or private, with name, address, telephone, website and "
+        "the counts by type. For 'les collèges de Roubaix', 'écoles maternelles à Annecy', 'lycées publics à Brest'. "
+        "A directory only: never a ranking, exam results, the catchment area of an address, school holidays "
+        "(work_calendar) or higher education.",
+        {"place": {**_S, "description": "A French commune or a five-digit postcode, e.g. Roubaix, 74000."},
+         "kind": {"type": "string", "enum": ["ecole", "maternelle", "elementaire", "college", "lycee"],
+                  "description": "ecole (nursery and primary schools), maternelle, elementaire, college, lycee. Omit "
+                  "for every kind."},
+         "sector": {"type": "string", "enum": ["public", "prive"], "description": "Only when the user asks for public "
+                    "or private schools."}},
+        ["place"],
+    )
+)  # fmt: skip
 # the morning brief (birds/harness/tools/opendata/brief.py): weather, sun, the day, headlines, markets in one card
 OPENDATA_SCHEMAS.append(
     _fn(
@@ -325,6 +359,8 @@ OPENDATA_EXAMPLES = {
     "natural_risks": '{"place": "20 avenue de Ségur 75007 Paris"}',
     "energy_label": '{"place": "Roubaix"}',
     "find_medicine": '{"name": "Doliprane 1000 mg comprimé"}',
+    "fuel_prices": '{"place": "Lyon", "fuel": "gazole"}',
+    "find_school": '{"place": "Roubaix", "kind": "college"}',
     "find_demarche": '{"query": "congé paternité salarié"}',
     "get_brief": '{"day": "today", "place": "Lyon"}',
     "about_bird": '{"about": "founder"}',
@@ -372,6 +408,14 @@ OPENDATA_TEXT["energy_label"] = (
 OPENDATA_TEXT["find_medicine"] = (
     "Fiche officielle d'un médicament : composition, remboursement, avis HAS (base publique des médicaments)",
     "A medicine's official record: composition, reimbursement, HAS opinions (French public medicines database)",
+)
+OPENDATA_TEXT["fuel_prices"] = (
+    "Prix des carburants près d'une commune : stations les moins chères, date de chaque prix (données du gouvernement)",
+    "Fuel prices near a French commune: cheapest stations, the day of each price (French government open data)",
+)
+OPENDATA_TEXT["find_school"] = (
+    "Écoles, collèges et lycées d'une commune : adresse, téléphone, public ou privé (Annuaire de l'éducation)",
+    "Schools, collèges and lycées of a French commune: address, telephone, public or private (Ministry directory)",
 )
 OPENDATA_TEXT["find_demarche"] = (
     "Vos droits et démarches : la fiche officielle de Service-Public.gouv.fr (DILA), ses étapes, cerfa et délais",

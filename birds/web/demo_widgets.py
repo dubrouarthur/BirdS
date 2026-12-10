@@ -23,6 +23,7 @@ _MET = {
     (47.2186, -1.5541): "nantes",
 }
 STATIC_DEMO = Path(__file__).parent / "static" / "demo"
+SAMPLES_DAY = "2026-12-09"  # « today » of fuel.json and schools.json (scripts/opendata_samples.py RECORDED)
 
 
 def _load(name: str):
@@ -66,8 +67,11 @@ def _opendata(url: str):
         # air.json, risks.json: Open-Meteo and Géorisques answers recorded live on 2026-12-09 (scripts/opendata_live.py
         # --record; Lille's air, the risks of Roubaix and of 20 avenue de Ségur, Paris)
         # dpe.json: ADEME's aggregates recorded live on 2026-12-09 (Roubaix, the postcode 75011)
+        # fuel.json, schools.json: NOT recordings. Hand-written samples in the datasets' shape, marked
+        # ``bird_sample`` so the cards say « exemple de démonstration » (scripts/opendata_samples.py); to be replaced
+        # by live recordings (scripts/opendata_live.py --record) as soon as the two hosts are reachable
         for name in ("opendata.json", "finance.json", "route.json", "identifier.json", "water.json", "air.json",
-                     "risks.json", "dpe.json"):
+                     "risks.json", "dpe.json", "fuel.json", "schools.json"):
             p = DATA / name
             _OPENDATA.update(json.loads(p.read_text(encoding="utf-8")) if p.is_file() else {})
         _FOLDED.update({f: v for k, v in _OPENDATA.items() if (f := _words_folded(k))})
@@ -121,7 +125,8 @@ def recorded(url: str):
             from birds.harness.guard import ToolError
 
             raise ToolError("HTTP 404")  # not recorded: as a missing page, never invented
-        if u.hostname in ("air-quality-api.open-meteo.com", "georisques.gouv.fr", "data.ademe.fr"):
+        if u.hostname in ("air-quality-api.open-meteo.com", "georisques.gouv.fr", "data.ademe.fr",
+                          "data.economie.gouv.fr") or "/fr-en-annuaire-education/" in u.path:
             # not recorded: the tool fails and the demo says « not in the recording »; never an index or a risk
             # made up, and never Géorisques' own « no report here » (its 404) for a place the demo did not ask
             return None
@@ -215,6 +220,10 @@ def run_tool(tool: str, args: dict, lang: str, charts: list | None = None, **ctx
         from datetime import datetime
 
         ctx.now = datetime.fromisoformat(FINANCE_RECORDED)  # the instant the prices were recorded
+    if tool in ("fuel_prices", "find_school"):
+        from datetime import date
+
+        ctx.today = date.fromisoformat(SAMPLES_DAY)  # the day the samples are written for (the prices' age)
     text = TOOLS[tool](args, ctx)
     if charts is not None:
         charts.extend(ctx.charts)

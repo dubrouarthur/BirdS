@@ -897,17 +897,20 @@ def detect(text: str, attached: bool = False, lang: str = "fr", today: date | No
     from birds.harness.draw_intents import draw  # Bird's drawings: after the grapher (« dessine la courbe de x² »)
     from birds.harness.energy_intents import energy  # the electricity mix now and the greener slot (RTE éCO2mix)
     from birds.harness.finance_intents import quote  # markets (get_quote): before statistics and entity cards
+    from birds.harness.fuel_intents import fuel  # the cheapest stations for a fuel near a French place
     from birds.harness.identifier_intents import identifier  # an IBAN, a VAT number, a SIREN to verify
     from birds.harness.medicine_intents import medicine  # a named medicine's official record (public database)
     from birds.harness.plot_intents import plot  # the scientific grapher: a formula to draw comes first
     from birds.harness.recipe_intents import recipe  # a recipe to cook (the page's schema.org/Recipe as a card)
     from birds.harness.risks_intents import risks  # known risks at a French address or commune (Géorisques)
+    from birds.harness.school_intents import school  # the schools of a French commune (the Ministry's directory)
     from birds.harness.water_intents import water  # tap water: before the commune card (« eau potable à Lille »)
 
     for fn in (lambda: about(text, lang), lambda: brief(text, lang), lambda: plot(text, lang), lambda: draw(text, lang), lambda: identifier(text, lang), lambda: water(text, lang),
                lambda: energy(text, lang),
                lambda: air(text, lang), lambda: risks(text, lang),
                lambda: dpe(text, lang), lambda: medicine(text, lang),
+               lambda: fuel(text, lang), lambda: school(text, lang),
                lambda: demarche(text, lang),
                lambda: recipe(text, lang),
                lambda: papers(text, lang), lambda: tenders(text, lang),
@@ -937,7 +940,10 @@ def merge(found: list[Intent], text: str, attached: bool = False, lang: str = "f
                          # « qualité de l'air à Lyon demain », « risque d'inondation à Nice »: their own cards,
                          # never the weather's or the map's
                          or mine[0].tool in ("work_calendar", "about_bird", "air_quality", "natural_risks",
-                                             "energy_label", "find_medicine")
+                                             "energy_label", "find_medicine",
+                                             # « station la moins chère près de Nantes pour du SP95 », « écoles
+                                             # maternelles à Annecy »: prices and the directory, never the map alone
+                                             "fuel_prices", "find_school")
                          or not any(i.args for i in found)):  # fmt: skip
         return mine + [i for i in found if not i.args][:1]
     return found + [Intent(mine[0].tool, None)]

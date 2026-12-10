@@ -263,3 +263,51 @@ réponse corrigée), avec un cas d'évaluation chacune.
 |---|---|---|---|---|
 | 04/12/2026 | « Qui était george brassen ? » (`docs/measures/spelling-citations-2026-12-04.md`) | « Les résultats **renvoyent** à d'autres personnes » | « Les résultats **renvoient** à d'autres personnes » | orthographe / conjugaison FR (3e personne du pluriel des verbes en -oyer : renvoient, emploient, nettoient) |
 | 04/12/2026 | idem | « … sur « george brassen » **[n]**. » (jeton de gabarit recopié ; le harnais l'enlève désormais) | « … sur « george brassen ». » (aucune marque sans source) | `citation_missing` / citation inventée |
+
+## 9. Prochain ré-entraînement : ce qu'il faut (relevé du 09/12/2026, vrai modèle)
+
+**Ce n'est pas impératif pour tenir la production** : les filets du harnais couvrent les défauts mesurés (hybride
+0,942 sur 329 cas, travaux de fichiers 0,897 avec le filet). C'est ce qui permettra de **retirer** ces filets et de
+gagner sur les formulations indirectes, que les règles ne lisent pas. Ordre conseillé : **SFT d'abord** (il apprend
+quoi appeler et avec quels arguments), **DPO ensuite et seulement si le SFT passe la porte** (il apprend quoi ne pas
+dire : refus à tort, conjugaison, citations).
+
+### SFT : décisions du routeur et appels à apprendre
+
+Les exemples existent déjà dans le dépôt pour la plupart (`birds/synth/tools_v2.py`, `scripts/build_tools_mix.py`,
+`scripts/router_data.py`, `scripts/file_job_data.py`) ; il faut les faire entrer dans le mélange et vérifier leur poids.
+
+| Famille | Défaut mesuré en réel | Exemple relevé |
+|---|---|---|
+| `file_job` (jamais vu à l'entraînement) | bon module, mauvaise tâche ou aucune (10 sur 40 sans filet) | « passe ce fichier Excel en CSV » → `office_to_pdf` ; « convertis ce PDF en JPG » → rien |
+| `console` (jamais vu) | non mesuré en réel | « décompresse cette archive et dis-moi ce qu'elle contient » |
+| `find_recipe` | formulation sans le mot « recette » | « comment faire un kig ha farz ? » → rien |
+| `find_demarche` | question de vie courante | « ma femme accouche en mars, j'ai droit à combien de jours… » → rien |
+| `energy_now` | besoin exprimé sans le mot | « j'ai un gros entraînement à lancer, maintenant ou cette nuit ? » → rien |
+| `find_places` sans lieu | besoin nu | « il me faut une pizza » → rien |
+| `fuel_prices`, `find_school` (nouveaux) | pas encore dans un mélange | `scripts/bench_fuel.py`, `scripts/bench_schools.py` donnent les cas d'évaluation |
+| Équipe (`agent`) | « auto » au lieu de « on » sur une tâche à chiffres et sources (7 cas) | « Prépare une présentation de 6 slides … avec des chiffres » |
+| `draw_scene` (modification) | sujet recopié de l'exemple du prompt | « add a rainbow » → `subject: "sheep"` |
+| Livrable ouvert (`canvas`) | une demande d'ajout dans le document part sur un autre module | « insere une courbe du bitcoin dans ce document » → `lookup_entity` « Oiseau-tonnerre » |
+| Document avec image | la consigne « y insérer l'image » devient le sujet du plan | sections « Localisation de l'image », « Titre ou légende de l'image » |
+
+À tenir à l'écart du train : les cas des bancs (`trigger_bench`, `router_eval`), comme aujourd'hui.
+
+### DPO : paires (rejetée = la sortie relevée, choisie = la même réponse corrigée)
+
+| Relevé | Sortie rejetée | Sortie choisie | Famille |
+|---|---|---|---|
+| « donne moi une recette de crepes » (réflexion) | « je **lit** la page », « la page **litée** », « ne **est** disponible », « aucun **des** pages » | « je lis la page », « la page lue », « n'est disponible », « aucune des pages » | conjugaison / accord FR |
+| idem (réponse) | « Aucune des pages consultées ne publie la recette… Veux-tu que je l'ouvre ? » après trois pages de liste | ouvrir une page de recette, ou donner les liens des recettes nommées | boucle sans issue |
+| « Mets cette image dans un PDF. » | « Je ne peux pas insérer l'image dans un PDF : je ne génère ni ne modifie de document » | lancer le travail (`file_job`) | refus à tort alors que l'outil est proposé |
+| « convertis l'image en jpg » | « je n'ai accès ni à vos fichiers… » | idem | refus à tort |
+| « insere une courbe du bitcoin dans ce document » | « Je ne peux pas créer ni insérer une courbe du bitcoin : ce contenu n'est pas dans la demande ni dans les faits fournis » | chercher le cours (`get_quote`) puis mettre le document à jour | refus à tort / consigne de vérification prise pour un interdit |
+
+### Avant de lancer
+
+1. Reconstruire le mélange (`scripts/build_mix_v2.py` avec les `--extra` des outils), relire `scripts/audit_mix.py`.
+2. Banc de référence **avant** sur le modèle actuel : `scripts/router_eval.py --per-class 3`, `--file-job`, et le
+   banc du job ; garder les JSON.
+3. SFT, porte (`scripts/bench_gate.py`), puis DPO si la porte passe et s'il reste du budget.
+4. Après : mêmes bancs, chiffres notés dans `docs/measures/`, puis retirer `router._keep_file_job` et les autres
+   filets seulement là où la mesure le permet.

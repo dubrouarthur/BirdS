@@ -1115,7 +1115,10 @@ def merge(model: Decision, base: Decision, own: Decision | None = None) -> Decis
             model.meta.setdefault("not_merged", []).append(c.tool)
             continue
         mods.append(c)
-    return Decision(mods[: catalog.MAX_MODULES], model.agent, model.needs_web or base.needs_web, "hybrid",
+    # the team: « auto » is the model leaving the choice to the harness, so a team the parsers read (« on ») holds;
+    # the model's own « on » or « off » is kept (live 09/12/2026: 7 of the 24 hybrid errors were this « auto »)
+    agent = "on" if model.agent == "auto" and base.agent == "on" else model.agent
+    return Decision(mods[: catalog.MAX_MODULES], agent, model.needs_web or base.needs_web, "hybrid",
                     dict(model.meta), model.canvas or base.canvas, model.ask)  # fmt: skip
 
 
@@ -1241,7 +1244,7 @@ _EDIT_VERB = re.compile(
 _NOT_CONTENT = frozenset({"get_weather", "event", "clock", "find_places", "convert_currency", "find_company",
                           "route_travel", "get_brief", "about_bird", "work_calendar", "water_quality",
                           "energy_now", "find_demarche", "find_recipe", "air_quality", "natural_risks",
-                          "energy_label", "find_medicine",
+                          "energy_label", "find_medicine", "fuel_prices", "find_school",
                           "file_job"})  # fmt: skip
 
 

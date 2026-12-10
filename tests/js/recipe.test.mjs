@@ -278,3 +278,21 @@ test("hostile strings stay text: no element is created from a field, no script l
   assert.equal(renderRecipe({ type: "recipe", ingredients: [] }), null);
   assert.equal(renderRecipe(null), null);
 });
+
+test("a recipe written by Bird says so and names no source", () => {
+  const w = {
+    type: "recipe",
+    written: true,
+    title: "Pizza",
+    url: "",
+    site: "Bird",
+    yield: { n: 4, unit: "personnes", text: "4 personnes" },
+    times: { prep: 30, cook: 15, total: 45 },
+    ingredients: ["500 g de farine", "32 cl d'eau"],
+    sections: [{ title: "", steps: ["Pétrir.", "Cuire 15 min à 250 °C."] }],
+  };
+  const text = recipeText(w, true);
+  assert.match(text, /Recette rédigée par Bird/);
+  assert.match(text, /sans page source/);
+  assert.doesNotMatch(text, /Source\s*:|\]\(/);
+});

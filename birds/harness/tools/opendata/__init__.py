@@ -11,12 +11,14 @@ from .dpe import energy_label
 from .energy import energy_now
 from .entity import lookup_entity
 from .finance import get_quote
+from .fuel import fuel_prices
 from .identifier import check_identifier
 from .medicine import find_medicine
 from .papers import find_papers
 from .plot import plot_function
 from .risks import natural_risks
 from .route import route_travel
+from .schools import find_school
 from .stats import get_statistics
 from .tenders import find_tenders
 from .water import water_quality
@@ -40,6 +42,8 @@ OPENDATA_TOOLS = {
     "natural_risks": natural_risks,  # known risks at a French address or commune (Géorisques)
     "energy_label": energy_label,  # energy labels (DPE) of a commune or postcode, aggregates only (ADEME)
     "find_medicine": find_medicine,  # a medicine's official record (public medicines database): the local index
+    "fuel_prices": fuel_prices,  # the cheapest stations for a fuel near a French place (government open data)
+    "find_school": find_school,  # the schools of a French commune or postcode (the Ministry's directory)
 }
 from .brief import get_brief  # noqa: E402  (the morning brief: the tools above, cut to one card)
 

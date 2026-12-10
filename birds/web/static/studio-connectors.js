@@ -137,7 +137,11 @@ function card(c, ctx, repaint) {
   const name = h("button", { class: "sd-card-link", type: "button", id: `sdc-open-${c.id}`, onclick: open, "aria-label": t("studio.lib.details.aria", { name: c.name }), text: c.name });
   let action;
   if (soon) action = null;
-  else if (linked && !ctx.agent) action = h("span", { class: "sdc-state" }, icon("check"), h("span", { text: t("studio.lib.connected") }));
+  // connected: the next step is one tap away (a new agent around it, or one of the person's)
+  else if (linked && !ctx.agent) action = ctx.onAgent
+    ? button("btn-outline btn-small sdc-next", "spark", t("studio.server.use"), (e) => ctx.onAgent(linked, e.currentTarget, { description: C.text(c.description, lang()) }),
+      { id: `sdc-agent-${c.id}`, "aria-label": t("studio.server.use.aria", { name: c.name }) })
+    : h("span", { class: "sdc-state" }, icon("check"), h("span", { text: t("studio.lib.connected") }));
   else {
     // one click when nothing is asked (no token, no tools to choose): otherwise the sheet, where it is asked
     const direct = !ctx.agent && !C.needsToken(c);
@@ -148,7 +152,8 @@ function card(c, ctx, repaint) {
     h("div", { class: "sd-card-top" }, monogram(c),
       h("div", { class: "sd-card-text" }, h("h4", { class: "sd-card-name" }, name), h("p", { class: "sdc-pub", text: t("studio.lib.by", { publisher: c.publisher }) }))),
     h("div", { class: "sdc-body" }, h("p", { class: "sd-card-desc sdc-desc", text: C.text(c.description, lang()) }), badges(c)),
-    h("div", { class: "sd-card-foot sdc-foot" }, h("p", { class: "sd-card-meta num", text: t("studio.lib.verified", { date: C.verifiedDate(c, lang()) }) }), action));
+    h("div", { class: "sd-card-foot sdc-foot" },
+      linked && !ctx.agent && ctx.onAgent ? h("p", { class: "sdc-state" }, icon("check"), h("span", { text: t("studio.lib.connected") })) : h("p", { class: "sd-card-meta num", text: t("studio.lib.verified", { date: C.verifiedDate(c, lang()) }) }), action));
 }
 
 /** « Connecter » on a card that asks nothing: the tools are listed through Bird's server, the server is saved. */
@@ -159,7 +164,7 @@ function quickConnect(c, ctx, btn, repaint) {
       const saved = await L.saveServer({ ...C.serverFor(c, D.newId("srv")), tools: live.tools }, null, null);
       ctx.note(t("studio.lib.connected.note", { name: saved.label }), "ok");
       repaint();
-      document.getElementById(`sdc-open-${c.id}`)?.focus();
+      (document.getElementById(`sdc-agent-${c.id}`) || document.getElementById(`sdc-open-${c.id}`))?.focus();
     } catch (e) {
       ctx.note(`${c.name} : ${ctx.errText(e)}`, "error");
     }
@@ -224,9 +229,10 @@ function sheet(c, ctx, trigger, repaint) {
     const said = p.kind === "all_read" ? tn("studio.lib.perm.all_read", p.total) : p.kind === "mixed" ? tn("studio.lib.perm.mixed", p.write, { read: num(p.read) }) : p.kind === "no_read" ? t("studio.lib.perm.no_read") : "";
     perms.replaceChildren(...(said ? [h("span", { text: said }), " ", h("span", { class: "sdc-perm-src", text: t("studio.lib.perm.source") })] : []));
   };
-  const toolBadge = (x) => h("span", { class: `sd-badge${x.read_only ? "" : " is-write"}`, text: !x.supported ? t("studio.server.unsupported") : x.read_only ? t("studio.server.readonly") : t("studio.server.write") });
+  const toolBadge = (x) => h("span", { class: `sd-badge${D.toolState(x) === "readonly" ? "" : " is-write"}`, text: t(`studio.server.${D.toolState(x)}`) });
   const toolRow = (x) => {
-    const words = [h("span", { class: "sd-check-name" }, x.title || x.name, toolBadge(x)), x.description && h("span", { class: "sd-check-desc sdc-tool-desc", text: x.description })];
+    const words = [h("span", { class: "sd-check-name" }, x.title || x.name, toolBadge(x)), x.description && h("span", { class: "sd-check-desc sdc-tool-desc", text: x.description }),
+      D.toolState(x) === "suspicious" && h("span", { class: "sd-check-desc sd-tool-warn", text: t("studio.server.suspicious.hint") })];
     if (!agent) return h("li", null, ...words);
     const id = `sdc-t-${x.name}`.replace(/[^\w-]/g, "_");
     const chk = h("input", { type: "checkbox", id, checked: picked.has(x.name), "data-tool": x.name, disabled: !x.supported || (!picked.has(x.name) && picked.size >= room) });
@@ -258,12 +264,28 @@ function sheet(c, ctx, trigger, repaint) {
       toolsBox.replaceChildren(...[
         agent && h("p", { class: "sd-hint", text: t("studio.lib.sheet.pick.hint", { max: D.LIMITS.mcpTools }) }),
         h("ul", { class: `sd-tools${agent ? "" : " sd-tools-read"} sdc-toollist`, "aria-label": t(agent ? "studio.lib.sheet.pick" : "studio.lib.sheet.can") }, tools.map(toolRow)),
-        h("p", { class: "sd-hint sdc-src", text: t(source === "saved" ? "studio.lib.sheet.saved" : "studio.lib.sheet.live") })].filter(Boolean));
+        h("p", { class: "sd-hint sdc-src" }, h("span", { text: t(source === "saved" ? "studio.lib.sheet.saved" : "studio.lib.sheet.live") }), linked && !agent && testBtn)].filter(Boolean));
     }
     paintPerms();
     paintCost();
     goLabel();
   };
+  // a connected connector: a real handshake and listing with the saved token, said in plain words
+  const testBtn = button("btn-quiet btn-small sdc-test", "retry", t("studio.lib.sheet.test"), () => ctx.busy(testBtn, async () => {
+    say("", t("studio.server.test.running", { name: c.name }));
+    try {
+      const got = await L.testServer(linked);
+      linked = got.server;
+      tools = got.tools;
+      source = "live";
+      listings.set(c.url, { at: Date.now(), tools, info: {} });
+      paintTools();
+      say("ok", `${tn("studio.server.test.ok", tools.length, { time: D.testTime(got.ms, locale()) })}${got.changed ? ` ${t("studio.server.test.changed")}` : ""}`);
+      testBtn.focus();
+    } catch (e) {
+      say("bad", `${t("studio.server.test.fail")} ${ctx.errText(e)}`);
+    }
+  }), { id: "sdc-test" });
   async function list(force = false) {
     paintTools("loading");
     try {
@@ -359,6 +381,12 @@ function sheet(c, ctx, trigger, repaint) {
     c.docs_url && h("dt", { text: t("studio.lib.sheet.docs") }), c.docs_url && h("dd", null, link(c.docs_url, C.hostOf(c.docs_url))));
   const close = button("btn-quiet sd-btn", null, t(soon || (linked && !agent) ? "studio.lib.sheet.close" : "studio.cancel"), () => dlg.close(), { id: "sdc-close" });
   const manage = linked && !agent && ctx.onMine && button("btn-outline sd-btn", null, t("studio.lib.sheet.manage"), () => ((dlg.returnFocus = null), dlg.close(), ctx.onMine(linked)), { id: "sdc-manage" });
+  const useIt = linked && !agent && ctx.onAgent && button("btn-primary sd-btn sdc-main", "spark", t("studio.server.use"), () => {
+    const back = document.getElementById(`sdc-agent-${c.id}`) || document.getElementById(`sdc-open-${c.id}`);
+    dlg.returnFocus = back;
+    dlg.close();
+    ctx.onAgent(linked, back, { description: C.text(c.description, lang()) });
+  }, { id: "sdc-use" });
   const done = linked && !agent;
   const dlg = ctx.dialog(c.name, trigger,
     h("div", { class: "sdc-sheet-head" }, monogram(c, "sdc-large"),
@@ -373,7 +401,7 @@ function sheet(c, ctx, trigger, repaint) {
       h("p", { class: "sdc-privacy", text: `${t("studio.lib.privacy.how", { host })}${C.needsToken(c) ? ` ${t("studio.lib.privacy.token", { host })}` : ""}` })),
     part(t("studio.lib.sheet.about"), about),
     msg,
-    h("div", { class: "sdc-actions" }, close, manage, soon ? h("span", { class: "sd-badge sdc-badge is-soon", text: t("studio.lib.sheet.soon") }) : done ? null : go));
+    h("div", { class: "sdc-actions" }, close, manage, soon ? h("span", { class: "sd-badge sdc-badge is-soon", text: t("studio.lib.sheet.soon") }) : done ? useIt : go));
   dlg.classList.add("sd-dialog-wide", "sdc-sheet");
   dlg.querySelector(".modal-body").classList.add("sdc-body");
   // its own title id: the sheet can open over the library's dialog (from an agent), which has the shared one
@@ -384,7 +412,7 @@ function sheet(c, ctx, trigger, repaint) {
   if (tools || soon || C.needsToken(c)) paintTools();
   else list();
   // the sheet opens at its top (the actions stay in view at its foot): the focus does not scroll it
-  (soon || done ? close : C.needsToken(c) && !linked ? token : go).focus({ preventScroll: true });
+  (done && useIt ? useIt : soon || done ? close : C.needsToken(c) && !linked ? token : go).focus({ preventScroll: true });
   dlg.scrollTop = 0;
   return dlg;
 }
