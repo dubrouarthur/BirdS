@@ -811,6 +811,8 @@ _FEW_SHOT = {
          '"needs_web":false}'),
         ("Livrable ouvert : code « Vélos cargo » (index.html, style.css)\nMessage : ajoute une section sur pourquoi "
          "des vélos cargo à Paris", '{"modules":[],"agent":"off","needs_web":false,"canvas":"edit"}'),
+        ("Livrable ouvert : document « Rapport » (5 sections)\nMessage : envoie-le moi en Word",
+         '{"modules":[],"agent":"off","needs_web":false,"canvas":"deliver"}'),
         ("Livrable ouvert : document « Rapport » (5 sections)\nMessage : quelle météo demain à Lyon ?",
          '{"modules":[{"tool":"get_weather","args":{"place":"Lyon","day":"demain"}}],"agent":"off",'
          '"needs_web":false,"canvas":"none"}'),
@@ -850,6 +852,8 @@ _FEW_SHOT = {
          "highest first", '{"modules":[{"tool":"make_chart","args":{}}],"agent":"off","needs_web":false}'),
         ("Open deliverable: code \"Cargo bikes\" (index.html, style.css)\nMessage: ok put the report into the site",
          '{"modules":[],"agent":"off","needs_web":false,"canvas":"edit"}'),
+        ("Open deliverable: deck \"Remote work\" (6 slides)\nMessage: can I get it as a pptx?",
+         '{"modules":[],"agent":"off","needs_web":false,"canvas":"deliver"}'),
         ("Open deliverable: deck \"Remote work\" (6 slides)\nMessage: write a report about cargo bikes",
          '{"modules":[{"tool":"office","args":{"kind":"document","subject":"cargo bikes","research":"topic"}}],'
          '"agent":"auto","needs_web":true,"canvas":"new"}'),
@@ -1479,10 +1483,40 @@ def plan_turn(agent, req: str, history, *, attached: bool, lang: str, deadline: 
         pass
     plan = Plan(d)
     try:
-        agent._router_memo = (key, plan)
+        if transient_fallback(d):
+            # a fallback because the endpoint was not up (waking, down, unreachable) is not kept as the turn's plan:
+            # the next call of the same turn asks the model again (code review 10/12/2026: a router that met a
+            # waking endpoint planned the whole turn by the rules, after the model was up). It is kept aside, and
+            # becomes the turn's plan once the canvas branch is chosen on it (``keep_transient``): the canvas turn
+            # never asks again and decides differently from the plan it was chosen on
+            agent._router_transient = (key, plan)
+        else:
+            agent._router_memo = (key, plan)
     except Exception:  # an agent that takes no attribute: asked again
         pass
     return plan
+
+
+# only an endpoint that was not up: a slow answer (timeout) or a server error is the model's state for this turn too,
+# and asking again would double the wait (code review 10/12/2026)
+TRANSIENT_FALLBACKS = frozenset({"waking", "endpoint_down", "unreachable"})
+
+
+def keep_transient(agent) -> None:
+    """The canvas branch was chosen on this turn's plan: a plan kept aside (a transient fallback) becomes the turn's
+    plan, so the derived canvas agent reuses it (turn.derive_agent)."""
+    held = getattr(agent, "_router_transient", None)
+    if held is not None and getattr(agent, "_router_memo", None) is None:
+        try:
+            agent._router_memo = held
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def transient_fallback(d) -> bool:
+    """The decision is the parsers' because the endpoint was not up (waking, down, unreachable), not a bad answer."""
+    return getattr(d, "source", "") == "fallback" and (getattr(d, "meta", None) or {}).get("fallback") in \
+        TRANSIENT_FALLBACKS  # fmt: skip
 
 
 def available_names(cfg, agent=None) -> set[str]:

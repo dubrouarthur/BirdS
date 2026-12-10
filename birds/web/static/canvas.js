@@ -580,8 +580,24 @@ export function setConversation(c) {
   else open(s.active, { focus: false });
 }
 
+/** Bird saved a version of the open code project during its work loop (birds/canvas/work.py): the Projet tab and
+ *  the files open in the editor follow, at most every 2 s (the canvas gets the page's new version at the turn's end). */
+let projectTimer = 0;
+export function onProject(c, ev) {
+  const held = store(c).list[store(c).active];
+  if (!held?.project?.id || held.kind !== "code" || held.project.id !== ev.id || c !== conv || projectTimer) return;
+  projectTimer = setTimeout(() => {
+    projectTimer = 0;
+    loadGit().then((m) => m.refresh(gitCtx(held, c)));
+  }, 2000);
+}
+
 /** ``canvas`` and ``canvas_media`` events. Returns true when the turn's card should be redrawn. */
 export function onEvent(c, turn, ev) {
+  if (ev.type === "project") {
+    onProject(c, ev);
+    return false;
+  }
   if (ev.type === "canvas_media") {
     keepMedia(c, ev.aid, ev.media);
     const a = art(ev.aid, c);
@@ -602,6 +618,17 @@ export function onEvent(c, turn, ev) {
       cur: 0,
       draft: null,
     };
+  }
+  if (ev.phase === "deliver") {
+    // « Exporte-le en .docx » (the router's « deliver »): the version shown, opened, and its file made here, with
+    // its pictures, and a Word file opened from the person's own .docx comes back patched (exportAs)
+    const doc = a.versions[a.cur]?.doc || a.versions.at(-1)?.doc;
+    const fmt = /^(docx|pptx|xlsx|pdf|md|html|csv)$/.test(ev.format || "") ? ev.format : "";
+    if (!doc || !fmt || c !== conv) return false;
+    s.active = ev.aid;
+    if (!panel || panel.hidden || view.aid !== ev.aid) open(ev.aid, { focus: false });
+    exportAs(doc, fmt);
+    return false;
   }
   if (ev.phase === "variants") {
     // ✦ on a section: two rewrites to choose from, shown in place of the section (no version until one is chosen)

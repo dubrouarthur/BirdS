@@ -558,56 +558,209 @@ _RULES = {
 
 
 # a page entirely the model's own (``free``: codekit « none » for a model with Autonomy.free_code): no kit.css, no
-# template; what the preview gives it, and the same rules on facts and the network
+# template; what the preview gives it, the bar its own design meets, the facts of the preview frame, and the same
+# rules on facts and data as the kit's. Code review 10/12/2026 (docs/CANVAS.md § 20): with only « ton propre design »
+# and no brief, Bird 35B wrote Arial pages with no dark theme (2/15), contrast 2.1-3.9, prompt() as the kanban's
+# input, ``ctx.fillStyle = var(--primary)``, a 100 ms tick counted as seconds and « © 2023 »: each a fact it was
+# never given. These are facts and a bar for the model, never rules the harness enforces: the model writes the page.
 _FREE_KIT = {
-    "fr": "[Création libre] Tu écris la page entière à ta façon : ta structure, ton propre design (aucune feuille de style imposée), "
-          "canvas 2D, WebGL ou WebGL2, SVG, animations requestAnimationFrame. Un seul index.html autonome ou plusieurs "
-          "fichiers (style.css, script.js…). Bibliothèques fournies hors ligne par Bird : three.js 0.187 "
-          "(import * as THREE from \"three\" ; extensions « three/addons/… » : OrbitControls, PointerLockControls, "
-          "EffectComposer, UnrealBloomPass, ImprovedNoise, SimplexNoise, RoundedBoxGeometry, Sky, "
-          "GPUComputationRenderer, Line2…) et lil-gui (import GUI from \"lil-gui\") ; aucune autre bibliothèque en "
-          "ligne. Écris le programme en entier, jouable ou utilisable tout de suite : commandes clavier, souris et "
-          "tactile, réglages visibles, redimensionnement, 360 px comme grand écran.",
-    "en": "[Free creation] You write the whole page your own way: your structure, your own design (no style sheet imposed), "
-          "2D canvas, WebGL or WebGL2, SVG, requestAnimationFrame animations. One self-contained index.html or several "
-          "files (style.css, script.js…). Libraries Bird serves offline: three.js 0.187 (import * as THREE from "
-          "\"three\"; addons \"three/addons/…\": OrbitControls, PointerLockControls, EffectComposer, UnrealBloomPass, "
-          "ImprovedNoise, SimplexNoise, RoundedBoxGeometry, Sky, GPUComputationRenderer, Line2…) and lil-gui (import "
-          "GUI from \"lil-gui\"); no other online library. Write the whole program, playable or usable at once: "
-          "keyboard, mouse and touch controls, visible settings, resizing, 360 px as well as a large screen.",
+    "fr": "[Création libre] Tu écris la page entière à ta façon : ta structure, ton propre système de design (aucune "
+          "feuille de style imposée), canvas 2D, WebGL ou WebGL2, SVG, animations requestAnimationFrame. Un seul "
+          "index.html autonome, ou plusieurs fichiers (style.css, script.js…) quand la page est longue. Bibliothèques "
+          "fournies hors ligne par Bird : three.js 0.187 (import * as THREE from \"three\" ; extensions "
+          "« three/addons/… » : OrbitControls, PointerLockControls, EffectComposer, UnrealBloomPass, ImprovedNoise, "
+          "SimplexNoise, RoundedBoxGeometry, Sky, GPUComputationRenderer, Line2…) et lil-gui (import GUI from "
+          "\"lil-gui\") ; aucune autre bibliothèque en ligne. Écris le programme en entier, jouable ou utilisable tout "
+          "de suite : commandes clavier, souris et tactile, réglages visibles, redimensionnement, 360 px comme grand "
+          "écran. Dans ta réflexion, liste d'abord chaque fonction demandée, l'état, les événements et la mise en page "
+          "de 360 px au grand écran ; le code final s'écrit dans la réponse.",
+    "en": "[Free creation] You write the whole page your own way: your structure, your own design system (no style "
+          "sheet imposed), 2D canvas, WebGL or WebGL2, SVG, requestAnimationFrame animations. One self-contained "
+          "index.html, or several files (style.css, script.js…) when the page is long. Libraries Bird serves offline: "
+          "three.js 0.187 (import * as THREE from \"three\"; addons \"three/addons/…\": OrbitControls, "
+          "PointerLockControls, EffectComposer, UnrealBloomPass, ImprovedNoise, SimplexNoise, RoundedBoxGeometry, Sky, "
+          "GPUComputationRenderer, Line2…) and lil-gui (import GUI from \"lil-gui\"); no other online library. Write "
+          "the whole program, playable or usable at once: keyboard, mouse and touch controls, visible settings, "
+          "resizing, 360 px as well as a large screen. In your reasoning, first list every feature asked for, the "
+          "state, the events and the layout from 360 px to a large screen; the final code goes in the answer.",
 }  # fmt: skip
+_FREE_LEAN = {
+    "fr": "[Création libre] Tu écris la page entière à ta façon (structure, design, technique). Extensions three.js "
+          "fournies : OrbitControls, PointerLockControls, EffectComposer, UnrealBloomPass, ImprovedNoise, "
+          "SimplexNoise, RoundedBoxGeometry, Sky, GPUComputationRenderer, Line2… ; lil-gui : import GUI from "
+          "\"lil-gui\". Écris le programme en entier, jouable ou utilisable tout de suite.",
+    "en": "[Free creation] You write the whole page your own way (structure, design, technique). three.js addons "
+          "served: OrbitControls, PointerLockControls, EffectComposer, UnrealBloomPass, ImprovedNoise, SimplexNoise, "
+          "RoundedBoxGeometry, Sky, GPUComputationRenderer, Line2…; lil-gui: import GUI from \"lil-gui\". Write the "
+          "whole program, playable or usable at once.",
+}  # fmt: skip
+_FREE_DESIGN = {
+    "fr": "[Qualité attendue] Une page ou une application (pas un jeu plein écran ni une scène 3D) a le niveau d'un "
+          "produit fini : un système de design déclaré une fois en variables CSS dans :root (fond, surface, texte, "
+          "texte secondaire, accent, bordure) et redéfini dans @media (prefers-color-scheme: dark), pour un thème "
+          "clair et un thème sombre ; contraste AA (4,5:1) pour tout texte et tout bouton, dans les deux thèmes ; "
+          "police système (system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif) et une échelle de tailles "
+          "fluide (clamp) ; espacements réguliers (multiples de 4 ou 8 px), coins arrondis et ombres discrètes ; un "
+          "site a un en-tête, une section d'ouverture (titre, phrase, appel à l'action, illustration SVG ou emoji), "
+          "des sections et un pied de page ; une application s'ouvre sur un état utile (des éléments de départ "
+          "vraisemblables, jamais un écran vide) ; un tableau a son thead, des lignes alternées, les nombres alignés "
+          "à droite, et défile horizontalement à 360 px ; focus visible ; un graphique est dessiné dans son "
+          "conteneur, à sa largeur.",
+    "en": "[Expected quality] A page or an app (not a full-screen game or a 3D scene) is at the level of a finished "
+          "product: a design system declared once as CSS variables in :root (background, surface, text, secondary "
+          "text, accent, border) and redefined in @media (prefers-color-scheme: dark), for a light and a dark theme; "
+          "AA contrast (4.5:1) for every text and every button, in both themes; the system font (system-ui, "
+          "-apple-system, \"Segoe UI\", Roboto, sans-serif) and a fluid type scale (clamp); regular spacing "
+          "(multiples of 4 or 8 px), rounded corners and soft shadows; a site has a header, an opening section "
+          "(title, sentence, call to action, an SVG or emoji illustration), sections and a footer; an app opens on a "
+          "useful state (plausible starting items, never an empty screen); a table has its thead, striped rows, "
+          "numbers aligned right, and scrolls horizontally at 360 px; visible focus; a chart is drawn inside its "
+          "container, at its width.",
+}  # fmt: skip
+# facts of the preview frame (canvas_web.FRAME_HTML, FRAME_CSP), not style rules
+_FRAME_FACTS = {
+    "fr": "[Aperçu de Bird] Ce que fait le cadre d'aperçu : alert() et confirm() ne bloquent pas (un bandeau ; "
+          "confirm répond toujours oui) et prompt() ne demande rien (il rend sa valeur par défaut) : toute saisie "
+          "passe par des champs, un formulaire ou un <dialog> dans la page ; var(--x) n'existe qu'en CSS : en "
+          "JavaScript, une couleur se lit avec getComputedStyle(document.documentElement).getPropertyValue('--x') ; "
+          "le temps se mesure avec performance.now() ou Date (un chrono de 30 s compte de vraies secondes, quelle que "
+          "soit la fréquence d'affichage) ; l'année en cours vient de new Date().getFullYear(), jamais écrite en "
+          "dur ; un canvas prend la taille de son conteneur × devicePixelRatio et se redessine au redimensionnement ; "
+          "les pointer events couvrent souris et tactile, et un glisser-déposer a aussi une voie au clavier ou par "
+          "boutons ; une expression saisie s'analyse dans le code (jamais eval ni new Function : une saisie invalide "
+          "affiche un message, jamais une erreur) ; un jeu ou une application redémarre sans recharger la page.",
+    "en": "[Bird's preview] What the preview frame does: alert() and confirm() do not block (a banner; confirm always "
+          "answers yes) and prompt() asks nothing (it returns its default value): every input goes through fields, a "
+          "form or a <dialog> in the page; var(--x) only exists in CSS: in JavaScript, read a colour with "
+          "getComputedStyle(document.documentElement).getPropertyValue('--x'); time is measured with performance.now() "
+          "or Date (a 30 s timer counts real seconds, whatever the frame rate); the current year comes from new "
+          "Date().getFullYear(), never written as a literal; a canvas takes its container's size × devicePixelRatio "
+          "and redraws on resize; pointer events cover mouse and touch, and a drag and drop also has a keyboard or "
+          "button path; a typed expression is parsed in the code (never eval or new Function: an invalid input shows "
+          "a message, never an error); a game or an app restarts without reloading the page.",
+}  # fmt: skip
+# the reference's lines written for kit.css (« le kit le garantit », « var(--ink) ») say what a free page does itself
+FREE_REF = {
+    "html": {"fr": REF["html"]["text"],
+             "en": '<html lang="en">, <meta name="viewport">, a single <h1> then <h2>/<h3> in order; header, nav, '
+                   "main, section (with a heading), article, footer; <button type=\"button\"> for an action, <a href> "
+                   "to go elsewhere; <label for> for every field; <table> with <thead>/<th> for data; <time "
+                   "datetime>."},
+    "js": {"fr": REF["js"]["text"],
+           "en": "Scripts at the end of body; document.getElementById / querySelector then addEventListener (never "
+                 "onclick in the HTML, never eval); textContent for the user's text; Intl.NumberFormat and "
+                 "toLocaleDateString in the page's language; fetch in try/catch with sample data; localStorage exists "
+                 "in the preview (in memory)."},
+    "css": {"fr": "Mise en page : grid (repeat(auto-fit, minmax(min(240px, 100%), 1fr))) et flex avec gap ; tailles "
+                  "fluides clamp() ; width: min(1100px, 100% - 32px) ; @media (max-width: 760px) pour empiler ; tes "
+                  "propres variables de couleur dans :root, redéfinies dans @media (prefers-color-scheme: dark) ; "
+                  "aucune largeur fixe > 360 px sur mobile.",
+            "en": "Layout: grid (repeat(auto-fit, minmax(min(240px, 100%), 1fr))) and flex with gap; fluid sizes "
+                  "clamp(); width: min(1100px, 100% - 32px); @media (max-width: 760px) to stack; your own colour "
+                  "variables in :root, redefined in @media (prefers-color-scheme: dark); no fixed width > 360 px on "
+                  "mobile."},
+    "a11y": {"fr": "Contraste 4,5:1 vérifié sur tes propres couleurs, dans les deux thèmes ; focus visible ; tout se "
+                   "fait au clavier ; aria-label sur un bouton icône ; role=\"img\" + aria-label sur une "
+                   "illustration ; aria-live=\"polite\" pour un résultat qui change ; aria-expanded sur un menu ; "
+                   "aria-invalid + message sous un champ en erreur ; prefers-reduced-motion respecté.",
+             "en": "4.5:1 contrast checked on your own colours, in both themes; visible focus; everything works from "
+                   "the keyboard; aria-label on an icon button; role=\"img\" + aria-label on an illustration; "
+                   "aria-live=\"polite\" for a result that changes; aria-expanded on a menu; aria-invalid + a "
+                   "message under a field in error; prefers-reduced-motion respected."},
+}  # fmt: skip
+# one rule for data, the kit's (_RULES): a catalogue API is read in try/catch with its sample embedded and labelled,
+# never data invented as real (live 10/12/2026: « jamais … API » next to the API's own entry gave a bare fetch, then,
+# on « Corriger », a Math.random forecast shown as Paris's)
 _FREE_RULES = {
-    "fr": "Règles : de vrais contenus (jamais de texte d'exemple) ; jamais d'adresse en ligne (image, police, script, "
-          "API) : l'aperçu n'a pas de réseau, dessine ou génère ce dont la page a besoin ; une donnée réelle citée avec "
-          "sa source et sa licence.",
-    "en": "Rules: real content (never sample text); never an online address (picture, font, script, API): the preview "
-          "has no network, draw or generate what the page needs; a real figure cited with its source and licence.",
+    "fr": "Règles : de vrais contenus (jamais de texte d'exemple) ; jamais d'adresse en ligne pour une image, une "
+          "police ou un script : l'aperçu n'a pas de réseau, dessine les images et les sons (SVG, canvas, Web "
+          "Audio) ; n'invente jamais de donnée présentée comme réelle (pas de Math.random pour une météo, un taux ou "
+          "un prix) ; une API se lit avec fetch dans try/catch, avec sa réponse d'exemple embarquée et la note "
+          "visible « Aperçu hors ligne : données d'exemple » quand l'appel échoue (c'est toujours le cas dans "
+          "l'aperçu) ; une donnée réelle citée avec sa source et sa licence en pied de page.",
+    "en": "Rules: real content (never sample text); never an online address for a picture, a font or a script: the "
+          "preview has no network, draw the pictures and sounds (SVG, canvas, Web Audio); never invent data shown as "
+          "real (no Math.random for a forecast, a rate or a price); read an API with fetch in try/catch, with its "
+          "sample response embedded and the visible note \"Offline preview: sample data\" when the call fails (it "
+          "always does in the preview); a real figure credited with its source and licence in the footer.",
 }  # fmt: skip
 
 
 def context(picked: Picked | dict | None, lang: str = "fr") -> str:
     """The kit's part of the creation turn's message: the kit, the template's files to adapt, the chosen patterns'
-    snippets, the APIs' entries, the reference, the rules. Empty for a choice with nothing web in it (a script)."""
+    snippets, the APIs' entries, the reference, the rules. Empty for a choice with nothing web in it (a script).
+    A page by a model that codes freely (``is_free``, or ``open``: a template it chose itself) gets the free brief in
+    place of the kit: the bar its own design meets, the preview's facts, the reference and rules in its words."""
     if picked is None:
         return ""
     c = picked.as_dict() if isinstance(picked, Picked) else dict(picked)
     lg = "en" if lang == "en" else "fr"
-    free = is_free(c)
-    parts = [_FREE_KIT[lg] if free else _KIT[lg]]
+    # a template the free-coding model chose itself (``open``) is offered, never imposed: the brief stays the free
+    # one, without the kit's wording (code review 10/12/2026); whether a template helps the 35B is left to measure
+    # (an eval arm, docs/CANVAS.md § 24)
+    free = is_free(c) or bool(c.get("open"))
+    # the « lean » arm of the 35B's code turns (birds/harness/codearms.py): the code environment is already in its
+    # system message (models.CODE_ENV), so a short free brief and no [Référence] block; the design bar and the
+    # preview's facts stay
+    lean = free and bool(c.get("lean"))
+    parts = [_FREE_LEAN[lg] if lean else _FREE_KIT[lg], _FREE_DESIGN[lg], _FRAME_FACTS[lg]] if free else [_KIT[lg]]
     t = c.get("template")
     if t in BY_NAME:
-        head = (f"[Modèle « {t} »] Point de départ à adapter (structure, classes, script) :" if lg == "fr"
-                else f"[Template \"{t}\"] Starting point to adapt (structure, classes, script):")  # fmt: skip
+        if free:
+            head = (f"[Modèle « {t} »] Exemple proposé, jamais imposé : reprends-en ce qui sert à la demande "
+                    "(structure, script) ; ton propre design passe avant :" if lg == "fr"
+                    else f"[Template \"{t}\"] An example offered, never imposed: take what serves the request "
+                         "(structure, script); your own design comes first:")  # fmt: skip
+        else:
+            head = (f"[Modèle « {t} »] Point de départ à adapter (structure, classes, script) :" if lg == "fr"
+                    else f"[Template \"{t}\"] Starting point to adapt (structure, classes, script):")  # fmt: skip
         files = "\n".join(f"```{f['lang']} {f['name']}\n{f['text'].rstrip()}\n```" for f in template_files(t))
         parts.append(head + "\n" + files)
     for n in c.get("patterns") or []:
         p = PATTERNS.get(n)
         if p:
             parts.append(f"[Composant {n}] {p[lg]} :\n```html\n{p['code']}\n```")
-    parts += [_api_entry(n, lg) for n in c.get("apis") or [] if n in APIS]
-    parts.append("[Référence] " + " ".join(f"{r[lg].capitalize()} : {r['text']}" for r in REF.values()))
+    parts += [_api_entry(n, lg) for n in (c.get("apis") or [])[:MAX_APIS] if n in APIS]
+    if free and not lean:
+        sep = " : " if lg == "fr" else ": "
+        parts.append(("[Référence] " if lg == "fr" else "[Reference] ")
+                     + " ".join(f"{r[lg].capitalize()}{sep}{FREE_REF[k][lg]}" for k, r in REF.items()))  # fmt: skip
+    elif not free:
+        parts.append("[Référence] " + " ".join(f"{r[lg].capitalize()} : {r['text']}" for r in REF.values()))
     parts.append(_FREE_RULES[lg] if free else _RULES[lg])
     return "\n\n".join(parts)
+
+
+def free_page(kit: dict | None) -> bool:
+    """A page a model wrote freely (``kit.free`` / ``kit.open``: Bird 35B's pages), never the small model's."""
+    k = kit or {}
+    return bool(k.get("free") or k.get("open"))
+
+
+def api_context(kit: dict | None, lang: str = "fr") -> str:
+    """The data part of an edit of a page a model wrote freely (turn.turn_message, a code patch): the entry of each
+    API the model chose for it (``kit.apis``, at most MAX_APIS), then the rule on data. '' for the small model's pages
+    and for a page built on no API: its prompt unchanged. An edit or a « Corriger avec Bird » keeps the real sample
+    and the note to show, never a guess (live 10/12/2026: the fix of a blocked fetch invented a forecast with
+    Math.random). Only the model's own choice is read, never a scan of the page's code."""
+    if not free_page(kit):
+        return ""
+    lg = "en" if lang == "en" else "fr"
+    names = [n for n in (kit or {}).get("apis") or [] if n in APIS][:MAX_APIS]
+    if not names:
+        return ""
+    return "\n\n".join([_api_entry(n, lg) for n in names] + [_FREE_RULES[lg]])
+
+
+def edit_context(kit: dict | None, lang: str = "fr") -> str:
+    """What an edit of a page (a code patch, « Corriger avec Bird ») is shown besides its files: the preview's facts
+    for a page a model wrote freely (``free_page``: Bird 35B), and the data part (``api_context``). '' for the small
+    model's kit pages: its prompt unchanged."""
+    if not free_page(kit):
+        return ""
+    lg = "en" if lang == "en" else "fr"
+    data = api_context(kit, lg)
+    return "\n\n".join([_FRAME_FACTS[lg]] + ([data] if data else []))
 
 
 def _api_entry(n: str, lg: str) -> str:
@@ -642,6 +795,6 @@ def kit_line(picked: Picked | dict | None, lang: str = "fr") -> str:
     return (("Base : " if fr else "Built on: ") + " · ".join(bits)) if bits else ""
 
 
-__all__ = ["APIS", "BY_NAME", "KIT_NAME", "NONE", "PATTERNS", "REF", "TEMPLATES", "Picked", "apply_kit", "check", "guard_patch", "is_free", "own_design",
+__all__ = ["APIS", "BY_NAME", "KIT_NAME", "NONE", "PATTERNS", "REF", "TEMPLATES", "Picked", "api_context", "apply_kit", "check", "edit_context", "free_page", "guard_patch", "is_free", "own_design",
            "context", "decide", "has_kit", "hint", "kit_css", "kit_line", "messages", "resolve_mode", "schema",
            "template_files"]  # fmt: skip

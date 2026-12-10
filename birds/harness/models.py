@@ -63,6 +63,13 @@ class Autonomy:
     # seconds one run or command may take on the runner (0: Config.python_wall_s, 10 s): a build, an install or a
     # test suite takes longer than a calculation (docs/RUNNER.md « Limites mesurées »)
     runner_wall_s: float = 0.0
+    # run_python keeps Python state between calls (birds/harness/pystate.py); BIRD_PY_STATE=0|1 overrides
+    py_state: bool = False
+    # the 35B's run_python description, « compute, don't guess » (birds/harness/pytool.py); BIRD_PY_PROMPT=0|1 overrides
+    py_prompt: bool = False
+    # identical run_python / run_command calls in a row escalate 3/5/8/12 instead of one strike (birds/harness/repeats.py);
+    # BIRD_REPEAT_LADDER=0|1 overrides
+    repeat_ladder: bool = False
     # Mode Réflexion: the reasoning budget per level is the level's think_chars x this (reflexion.LEVELS)
     think_scale: float = 1.0
     # the code canvas (docs/CANVAS.md § 20): the answer budget of a new page and of a page rewritten, and whether the
@@ -70,6 +77,9 @@ class Autonomy:
     code_tokens: int = 3200
     code_patch_tokens: int = 6000
     free_code: bool = False
+    # a canvas turn on a code project runs as a loop of tool calls (birds/canvas/work.py: read, edit, run the tests,
+    # fix, run again, stop when checked) instead of one generation parsed afterwards; BIRD_WORK_LOOP=0|1 forces it
+    work_loop: bool = False
 
 
 # What the 35B gets. Every value is a starting point to measure (docs/MODELS.md), not a measured optimum.
@@ -90,11 +100,15 @@ LOOSE = Autonomy(
     runner_err_chars=6000,
     runner_files=16,
     runner_wall_s=60.0,
+    py_state=True,
+    py_prompt=True,
+    repeat_ladder=True,
     think_scale=2.0,
     # a whole interactive page (a three.js game, a WebGL simulation): 600-1200 lines, ~12 tokens a line
     code_tokens=16384,
     code_patch_tokens=16384,
     free_code=True,
+    work_loop=True,  # owner 10/12/2026: « il doit travailler en boucle, comme un agent »
 )
 
 
@@ -159,10 +173,13 @@ class ModelSpec:
             out[self.effort_key] = self.effort[level]
         return out
 
-    def sampling_for(self, thinking: bool) -> dict:
-        """Body fields of a main-answer generation ({} = the client's own, unchanged)."""
+    def sampling_for(self, thinking: bool, task: str = "") -> dict:
+        """Body fields of a main-answer generation ({} = the client's own, unchanged). ``task`` « code »: the model's
+        coding profile when it has one (reasoning and answer alike), else the mode's."""
         if not self.sampling:
             return {}
+        if task and self.sampling.get(task):
+            return dict(self.sampling[task])
         return dict(self.sampling.get("thinking" if thinking else "plain") or {})
 
     def config(self) -> dict:
@@ -170,6 +187,14 @@ class ModelSpec:
         a = self.autonomy
         out = {f.name: getattr(a, f.name) for f in fields(a)}
         out["max_tokens"] = self.max_tokens
+        out["context_tokens"] = self.context_tokens  # the engine's own (probed, learnt from a refusal) still wins
+        from birds.harness import codearms
+
+        if codearms.spec_free(self) and codearms.on("caps"):
+            # « caps » arm: where the 35B writes code (a page in the chat answer, a new page, a page rewritten), up
+            # to what the served context allows: the client clamps each request to the room the prompt leaves
+            for k in ("max_tokens", "code_tokens", "code_patch_tokens"):
+                out[k] = max(int(out[k]), codearms.CAPS_TOKENS)
         return out
 
 
@@ -220,20 +245,25 @@ BIRD_S_4B = ModelSpec(
 CODE_ENV = {
     "fr": "Environnement de code : une page web que tu écris (HTML, CSS, JavaScript, canvas 2D, WebGL, three.js) "
           "s'ouvre dans le canevas de Bird et s'exécute telle que tu l'as écrite dans un aperçu isolé, sans réseau. "
-          "Écris-la entière dans un bloc ```html index.html autonome (styles et scripts dedans), prête à l'emploi dès "
-          "l'ouverture : la scène dessinée et animée tout de suite, des commandes clavier, souris et tactiles, une "
-          "mise en page qui tient de 360 px au grand écran (jamais de largeur fixe plus grande que l'écran). "
-          "Bibliothèques fournies hors ligne par Bird : three.js 0.187 (import * as THREE from \"three\", extensions "
-          "\"three/addons/…\" comme OrbitControls, EffectComposer, UnrealBloomPass) et lil-gui ; aucune autre "
-          "bibliothèque, police, image ni API en ligne : dessine ou génère ce dont la page a besoin.",
+          "Écris-la entière dans un bloc ```html index.html autonome (styles et scripts dedans), ou en plusieurs "
+          "fichiers (style.css, script.js) quand elle est longue, prête à l'emploi dès l'ouverture : la scène "
+          "dessinée et animée tout de suite, des commandes clavier, souris et tactiles, une mise en page qui tient de "
+          "360 px au grand écran (jamais de largeur fixe plus grande que l'écran). Bibliothèques fournies hors ligne "
+          "par Bird : three.js 0.187 (import * as THREE from \"three\", extensions \"three/addons/…\" comme "
+          "OrbitControls, EffectComposer, UnrealBloomPass) et lil-gui ; aucune autre bibliothèque, police ni image en "
+          "ligne : dessine les images et les sons dont la page a besoin. Une API publique s'appelle dans try/catch, "
+          "avec ses données d'exemple embarquées et signalées comme telles quand l'appel échoue ; jamais de donnée "
+          "inventée présentée comme réelle.",
     "en": "Code environment: a web page you write (HTML, CSS, JavaScript, 2D canvas, WebGL, three.js) opens in Bird's "
           "canvas and runs exactly as you wrote it in an isolated preview with no network. Write it whole in one "
-          "self-contained ```html index.html block (styles and scripts inside), ready the moment it opens: the scene "
-          "drawn and animated at once, keyboard, mouse and touch controls, a layout that holds from 360 px to a wide "
-          "screen (never a fixed width wider than the screen). Libraries Bird serves offline: three.js 0.187 "
-          "(import * as THREE from \"three\", addons \"three/addons/…\" such as OrbitControls, EffectComposer, "
-          "UnrealBloomPass) and lil-gui; no other online library, font, picture or API: draw or generate what the "
-          "page needs.",
+          "self-contained ```html index.html block (styles and scripts inside), or in several files (style.css, "
+          "script.js) when it is long, ready the moment it opens: the scene drawn and animated at once, keyboard, "
+          "mouse and touch controls, a layout that holds from 360 px to a wide screen (never a fixed width wider than "
+          "the screen). Libraries Bird serves offline: three.js 0.187 (import * as THREE from \"three\", addons "
+          "\"three/addons/…\" such as OrbitControls, EffectComposer, UnrealBloomPass) and lil-gui; no other online "
+          "library, font or picture: draw the pictures and sounds the page needs. A public API is called in "
+          "try/catch, with its sample data embedded and labelled as such when the call fails; never invented data "
+          "shown as real.",
 }  # fmt: skip
 
 BIRD_35B = ModelSpec(
@@ -253,9 +283,13 @@ BIRD_35B = ModelSpec(
     thinking_on={"enable_thinking": True, "reasoning_effort": "high", "preserve_thinking": True},
     effort_key="reasoning_effort",
     effort={"hirondelle": "low", "faucon": "high", "chouette": "xhigh", "albatros": "xhigh"},
-    # the maker's recommendation for this model
+    # the maker's recommendation for this model; « code »: its profile for precise coding, every generation of a
+    # canvas code turn (turn.derive_agent: Config.sampling_task). Code review 10/12/2026: a page written with « plain »
+    # (presence_penalty 1.5 pushes away from every token already used: identifiers, braces, ctx.) came out at half the
+    # length of the draft its reasoning held, and once as an empty fence
     sampling={"plain": {"temperature": 0.7, "top_p": 0.8, "top_k": 20, "presence_penalty": 1.5},
-              "thinking": {"temperature": 1.0, "top_p": 0.95, "top_k": 20}},  # fmt: skip
+              "thinking": {"temperature": 1.0, "top_p": 0.95, "top_k": 20},
+              "code": {"temperature": 0.6, "top_p": 0.95, "top_k": 20, "presence_penalty": 0.0}},  # fmt: skip
     description={"fr": "Notre modèle le plus puissant, pour les tâches de bureau exigeantes",
                  "en": "Our most powerful model, for demanding office work"},  # fmt: skip
     local=True,  # Bird local offers it to the machines with enough memory (local_files)
@@ -367,6 +401,23 @@ def endpoint(m: ModelSpec, env: Mapping[str, str]) -> Endpoint | None:
                     context)
 
 
+# what one request needs besides the system message, the history and the answer: this turn's own message, the note
+# and the facts of the dropped turns (history.SUMMARY_CAP + FACTS_CAP ≈ 3 200 characters), the date line
+FIT_MARGIN = 2048
+FIT_FLOOR = 1024  # a context too small for the rest: still the newest exchange (the client shortens the answer)
+
+
+def fit_history(m: ModelSpec, served: int | None, system_tokens: int, margin: int = FIT_MARGIN) -> tuple[int, int]:
+    """(history tokens, one message's cap) that hold in the context the engine really serves: ``min(m.history_tokens,
+    served − system − m.max_tokens − margin)``. ``system_tokens``: the system message with its tool catalogue,
+    measured on the rendered prompt (``models_web.system_tokens``). No served context said: the profile's own."""
+    if not served:
+        return m.history_tokens, m.history_msg_tokens
+    room = int(served) - int(system_tokens) - m.max_tokens - int(margin)
+    hist = max(FIT_FLOOR, min(m.history_tokens, room))
+    return hist, max(FIT_FLOOR // 2, min(m.history_msg_tokens, hist // 2))
+
+
 def template_of(m: ModelSpec):
     """The prompt renderer of ``m``'s own chat template (a TemplateTokenizer), or None (the default ChatML one)."""
     if not m.template:
@@ -410,14 +461,20 @@ class ModelTemplate:
 
     is_template_only = True
 
-    def __init__(self, inner, model: ModelSpec, level: str | None = None, *, own=None, images=None, llm=None):
+    def __init__(self, inner, model: ModelSpec, level: str | None = None, *, own=None, images=None, llm=None,
+                 lean: bool = False):  # fmt: skip
         self.inner, self.model, self.level = inner, model, level
         self.own = own if own is not None else inner
-        self.images, self.llm = list(images or []), llm
+        self.images, self.llm, self.lean = list(images or []), llm, lean
 
     def _copy(self, **kw) -> ModelTemplate:
-        d = {"level": self.level, "own": self.own, "images": self.images, "llm": self.llm, **kw}
+        d = {"level": self.level, "own": self.own, "images": self.images, "llm": self.llm, "lean": self.lean, **kw}
         return ModelTemplate(self.inner, self.model, d.pop("level"), **d)
+
+    def with_lean(self) -> ModelTemplate:
+        """The « lean » arm of a code turn (birds/harness/codearms.py): short tool descriptions, the identity and the
+        code environment before the date line (a prefix that does not move from one day to the next)."""
+        return self._copy(lean=True)
 
     def with_level(self, level: str | None) -> ModelTemplate:
         return self._copy(level=level)
@@ -445,11 +502,19 @@ class ModelTemplate:
         return getattr(self.inner, name)
 
     def apply_chat_template(self, messages, tools=None, enable_thinking=False, **kw):
+        if self.fallen_back or not self.model.vision:  # the pictures of tool results: only for a model that sees
+            from birds.harness.toolresult import without_images
+
+            messages = without_images(messages)
         if self.fallen_back:
             return self.inner.apply_chat_template(messages, tools=tools, enable_thinking=bool(enable_thinking), **kw)
         extra = self.model.template_kwargs(bool(enable_thinking), self.level)
         extra.pop("enable_thinking", None)
-        messages = with_identity(messages, self.model)
+        messages = with_identity(messages, self.model, lean=self.lean)
+        if self.lean and tools:
+            from birds.harness import codearms
+
+            tools = codearms.short_tools(tools)
         text = self.own.apply_chat_template(messages, tools=tools, enable_thinking=bool(enable_thinking),
                                             **{**kw, **extra})
         if not isinstance(text, str) or not kw.get("add_generation_prompt"):
@@ -463,9 +528,10 @@ class ModelTemplate:
 PERSONA_OPENING = ("Tu es Bird, l'assistant de travail conçu", "You are Bird, the work assistant built")
 
 
-def with_identity(messages, m: ModelSpec) -> list:
+def with_identity(messages, m: ModelSpec, lean: bool = False) -> list:
     """``messages`` with ``m``'s identity sentence at the end of the first system message (one added when there is
-    none). French unless the system message is English (« You are Bird »). Never twice."""
+    none). French unless the system message is English (« You are Bird »). Never twice. ``lean``: before the date
+    line that ends it (backends.date_line), so everything above the date stays the same from one day to the next."""
     if not m.identity:
         return messages
     msgs = list(messages)
@@ -479,6 +545,10 @@ def with_identity(messages, m: ModelSpec) -> list:
         return msgs
     if first is None:
         return [{"role": "system", "content": line}, *msgs]
+    head, sep, date = text.rstrip().rpartition("\n\n")
+    if lean and sep and date.startswith(("Date du jour :", "Today:")):
+        msgs[first] = {**msgs[first], "content": head.rstrip() + "\n\n" + line + "\n\n" + date}
+        return msgs
     msgs[first] = {**msgs[first], "content": (text.rstrip() + "\n\n" + line) if text.strip() else line}
     return msgs
 
@@ -585,10 +655,11 @@ def spec_of(llm) -> ModelSpec | None:
     return m if isinstance(m, ModelSpec) else None
 
 
-def sampling_of(llm, thinking: bool) -> dict:
-    """The body fields of a main-answer generation for the model ``llm`` reaches now ({} for the 4B)."""
+def sampling_of(llm, thinking: bool, task: str = "") -> dict:
+    """The body fields of a main-answer generation for the model ``llm`` reaches now ({} for the 4B); ``task``:
+    ModelSpec.sampling_for."""
     m = spec_of(llm)
-    return m.sampling_for(thinking) if m is not None else {}
+    return m.sampling_for(thinking, task) if m is not None else {}
 
 
 def label_of(llm) -> str:
@@ -608,6 +679,7 @@ class Status:
         self.llm, self.ttl, self.wait, self.clock = llm, ttl, wait, clock
         self.value: str | None = None
         self.at = -1e18
+        self.since: float | None = None  # when the current start was first seen (Unix s), for the page's waiting bar
         self._running = False
         self._lock = threading.Lock()
 
@@ -625,8 +697,8 @@ class Status:
                 except Exception:  # noqa: BLE001
                     v = "down"
                 with self._lock:
-                    self.value, self.at, self._running = v if v in ("ready", "waking", "down") else "down", \
-                        self.clock(), False  # fmt: skip
+                    self._keep(v if v in ("ready", "waking", "down") else "down")
+                    self._running = False
                 done.set()
 
             threading.Thread(target=run, name="bird-model-status", daemon=True).start()
@@ -636,10 +708,19 @@ class Status:
     def note(self, value: str) -> None:
         """A live turn's own evidence (an endpoint that just failed is down until the next read)."""
         with self._lock:
-            self.value, self.at = value, self.clock()
+            self._keep(value)
+
+    def _keep(self, value: str) -> None:
+        if value == "waking" and self.value != "waking":
+            self.since = time.time()
+        elif value != "waking":
+            self.since = None
+        self.value, self.at = value, self.clock()
 
 
 REASONS = {
+    # switched off by the owner in the console (birds/web/model_switch.py): a calm word, never « en panne »
+    "disabled": {"fr": "En réserve", "en": "On standby"},
     "not_configured": {"fr": "Bientôt disponible", "en": "Coming soon"},
     "down": {"fr": "Momentanément indisponible", "en": "Temporarily unavailable"},
     "online_only": {"fr": "En ligne uniquement", "en": "Online only"},
@@ -674,8 +755,11 @@ def capabilities(m: ModelSpec, context: int | None = None) -> dict:
     q = (m.local_files or {}).get("quants", {}).get((m.local_files or {}).get("default", ""), {})
     # the model's own effort per Mode Réflexion level (Bird 35B: off · low · high · xhigh), shown in the bird menu
     levels = {"colibri": "off", **dict(m.effort)} if m.effort_key else None
+    # the context said is the one the engine serves: a model whose deployment says it (env_context) and did not
+    # shows none, never its trained window (« Contexte 1 M » while the engine runs -c 32768)
+    ctx = min(context, m.context_tokens) if context else (None if m.env_context else m.context_tokens)
     return {"images": "native" if m.vision else "read", "thinking": True, "effort": bool(m.effort_key),
-            "effort_levels": levels, "tools": True, "context_tokens": int(min(context, m.context_tokens) if context else m.context_tokens),
+            "effort_levels": levels, "tools": True, "context_tokens": int(ctx) if ctx else None,
             "max_output_tokens": m.max_tokens, "local_memory_gb": q.get("min_memory_gb")}  # fmt: skip
 
 

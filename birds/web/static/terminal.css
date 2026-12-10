@@ -105,6 +105,23 @@
   color: var(--term-muted);
   overflow-wrap: anywhere;
 }
+.term-state {
+  margin: -4px 0 0;
+  min-inline-size: 0;
+  overflow: hidden;
+  font: 400 0.78rem/1.5 var(--sans);
+  color: var(--term-muted);
+  /* two lines at most (360 px: the names go on the second), then an ellipsis; the whole sentence is in its label */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+.term-state code {
+  font: 0.76rem/1.5 var(--mono, ui-monospace, monospace);
+  color: var(--term-soft);
+}
 .term-copy {
   margin-inline-start: auto;
   align-self: flex-start;

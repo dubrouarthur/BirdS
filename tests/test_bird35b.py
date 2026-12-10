@@ -275,7 +275,10 @@ def test_4b_never_gets_images_in_its_generations():
 def test_capabilities_for_the_selector():
     four, big = models.capabilities(models.BIRD_S_4B), models.capabilities(models.BIRD_35B)
     assert four["images"] == "read" and big["images"] == "native"
-    assert four["context_tokens"] == 8192 and big["context_tokens"] == 1_048_576
+    # the 35B's context is the one its engine serves: unsaid, none shown (never its trained 1 M window)
+    assert four["context_tokens"] == 8192 and big["context_tokens"] is None
+    assert models.capabilities(models.BIRD_35B_FAST)["context_tokens"] is None
+    assert models.capabilities(models.BIRD_35B_FAST, context=32768)["context_tokens"] == 32768
     assert big["effort"] and not four["effort"] and big["local_memory_gb"] == 48 and four["local_memory_gb"] is None
     assert models.capabilities(models.BIRD_35B, context=131072)["context_tokens"] == 131072
 

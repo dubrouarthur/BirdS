@@ -20,3 +20,6 @@ birds/data/demarches/*.tmp
 # the medicines' reference card: the index built by scripts/medicines_import.py (about 15 MB, rebuilt monthly)
 birds/data/medicines/*.zip
 birds/data/medicines/*.tmp
+
+# the page check driver, installed by the runner image (npm ci in deploy/runner/Dockerfile)
+deploy/runner/node_modules/

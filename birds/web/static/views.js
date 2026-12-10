@@ -46,6 +46,11 @@ export * as share from "./share.js"; // « Lien de partage »: app.js reaches it
 import { forgetPersonal, memoryPanel, perso, syncPanel } from "./workspace.js"; // « Mémoire », « Synchronisation » (signed in)
 import { dataPanel, habitsPanel, voicePanel } from "./personal-ui.js"; // « Votre ton », « Vos habitudes », « Vos données »
 
+import { STRINGS } from "./i18n.js";
+import { HISTORY_IMPORT_STRINGS } from "./history-import-i18n.js"; // « Importer depuis ChatGPT ou Claude » (Données)
+
+for (const [lang, strings] of Object.entries(HISTORY_IMPORT_STRINGS)) Object.assign(STRINGS[lang], strings);
+
 let hooks = {};
 // replaceChildren would print null/false as text: drop them first
 const put = (el, ...children) =>
@@ -1135,7 +1140,7 @@ export function renderSettings() {
   // the hosted model says how it is, live (/api/health): no « Tester » button for a server nobody configures here
   const liveState = () => {
     const ms = modelState();
-    const key = ms === "waking" ? "waking" : ms === "down" ? "asleep" : "ready";
+    const key = ms === "waking" ? "waking" : ms === "down" ? "asleep" : ms === "off" ? "off" : "ready";
     return h("span", { class: `mode-state is-${key}` }, h("span", { class: "chip-dot", "aria-hidden": "true" }), t(`set.mode.server.${key}`));
   };
 
@@ -1445,6 +1450,7 @@ export function renderSettings() {
     foldersPanel({ onChange: () => hooks.onFolders?.() }),
     apiKeysPanel(),
     requestsPanel(),
+    connectorsSlot(), // « Connecteurs »: the MCP services Bird may use in the chat (connectors.js, on first need)
     toolsPanel(),
     h(
       "section",
@@ -1464,6 +1470,9 @@ export function renderSettings() {
         }),
         importButton(),
       ),
+      // « Importer depuis ChatGPT ou Claude »: their official export, read on this device (history-import.js)
+      h("div", { class: "data-row" }, historyImportButton()),
+      h("p", { class: "hint", text: t("hi.lead") }),
       // the conversations only (settings and instructions stay); « Tout réinitialiser » below empties everything
       state.convs.length > 0 &&
         button("btn-outline btn-danger btn-natural", "trash", t("set.data.clear"), () => hooks.onClearAll?.(), {
@@ -1491,6 +1500,13 @@ export function renderSettings() {
   );
 }
 
+/** « Connecteurs » (docs/MCP.md): connectors.js and its stylesheet load when Réglages first shows. */
+function connectorsSlot() {
+  const slot = h("div", { class: "cn-slot" });
+  import("./connectors.js").then((m) => slot.isConnected !== false && slot.replaceWith(m.connectorsPanel()), () => slot.remove());
+  return slot;
+}
+
 /** « Importer » : a .json made by « Exporter mes conversations », added to what this browser keeps. */
 function importButton() {
   const file = h("input", { type: "file", accept: "application/json,.json", class: "sr-only", tabindex: "-1", "aria-hidden": "true" });
@@ -1507,6 +1523,20 @@ function importButton() {
     }
   });
   const btn = button("btn-outline", "upload", t("set.data.import"), () => file.click());
+  return h("span", { class: "data-import" }, btn, file);
+}
+
+/** « Importer depuis ChatGPT ou Claude »: the file is read here, a preview says what it holds before anything is kept. */
+function historyImportButton() {
+  const file = h("input", { type: "file", accept: ".zip,.json,application/zip,application/json", class: "sr-only", tabindex: "-1", "aria-hidden": "true", "data-act": "hi-file" });
+  file.addEventListener("change", async () => {
+    const f = file.files?.[0];
+    file.value = "";
+    if (!f) return;
+    const m = await import("./history-import.js").catch(() => null);
+    if (m) await m.importHistory(f, () => hooks.onImported?.());
+  });
+  const btn = button("btn-outline", "upload", t("hi.button"), () => file.click(), { "data-act": "hi-open" });
   return h("span", { class: "data-import" }, btn, file);
 }
 

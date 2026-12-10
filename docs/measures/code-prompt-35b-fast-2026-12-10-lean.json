@@ -1,0 +1,38 @@
+{
+ "arms": [
+  "lean"
+ ],
+ "lang": "fr",
+ "route": "/v1/completions",
+ "canvas_turn": true,
+ "model": "bird-35b-fast",
+ "tokens_by": "llama-server /tokenize",
+ "total": {
+  "chars": 3818,
+  "tokens": 1011
+ },
+ "parts": {
+  "00_system_text": {
+   "chars": 387,
+   "tokens": 92
+  },
+  "00_system_tools": {
+   "chars": 712,
+   "tokens": 209
+  },
+  "01_system": {
+   "chars": 1373,
+   "tokens": 368
+  },
+  "02_user": {
+   "chars": 1281,
+   "tokens": 335
+  },
+  "03_assistant": {
+   "chars": 17,
+   "tokens": 3
+  }
+ },
+ "requests": 9,
+ "max_tokens": 24512
+}

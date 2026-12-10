@@ -217,6 +217,73 @@ SHEET_PATCH = {
           "table: the column row, then every row (the old ones kept, the new ones filled, no cell left empty "
           "without reason). One short sentence before it, nothing else.",
 }  # fmt: skip
+# a free model (birds/canvas/free.py) edits a sheet on its Excel grid: column letters, row numbers, the titles in row
+# 1, so that a computed cell is a formula with the addresses it knows (live 10/12/2026, Bird 35B: with the plain table
+# it wrote constants, 0,138 / -0,18, and turned the totals into 1930; with the grid, =C2/B2-1 … =C7/B7-1 exactly).
+# Bird S 4B keeps SHEET_PATCH byte for byte.
+FREE_SHEET_PATCH = {
+    "fr": "[Canevas] Le tableau ouvert ({n} lignes, {m} colonnes), avec ses adresses Excel (lettres des colonnes, "
+          "numéros des lignes ; la ligne 1 est celle des titres) :\n{table}\nÉcris le tableau complet mis à jour, en "
+          "un seul tableau Markdown, sans la ligne des lettres ni la colonne des numéros : la ligne des colonnes, puis "
+          "toutes les lignes (les anciennes gardées, les nouvelles remplies). Toute cellule calculée (total, écart, "
+          "ratio, pourcentage) est une formule Excel avec ces adresses (=SUM(B2:B7), =C2/B2-1), jamais une valeur "
+          "recopiée ; une formule existante reste une formule. Une phrase courte avant, rien d'autre.",
+    "en": "[Canvas] The open sheet ({n} rows, {m} columns), with its Excel addresses (column letters, row numbers; row "
+          "1 holds the titles):\n{table}\nWrite the complete updated sheet as one Markdown table, without the letters "
+          "row or the numbers column: the column row, then every row (the old ones kept, the new ones filled). Every "
+          "computed cell (total, gap, ratio, percentage) is an Excel formula with these addresses (=SUM(B2:B7), "
+          "=C2/B2-1), never a copied value; an existing formula stays a formula. One short sentence before it, "
+          "nothing else.",
+}  # fmt: skip
+
+
+def grid_table(doc: dict) -> str:
+    """The sheet as Excel shows it: a letters row, a row-number column, the titles in row 1, formulas in Excel's own
+    addresses (sheetfx.to_ooxml)."""
+    from openpyxl.utils import get_column_letter
+
+    from . import sheetfx
+
+    cols, rows = _sheet(doc)
+    esc = lambda v: str(v).replace("|", "\\|")  # noqa: E731
+    out = ["|   | " + " | ".join(get_column_letter(i + 1) for i in range(len(cols))) + " |",
+           "|---|" + "---|" * len(cols), "| 1 | " + " | ".join(esc(c) for c in cols) + " |"]  # fmt: skip
+    for k, r in enumerate(rows, start=2):
+        out.append(f"| {k} | " + " | ".join(esc(sheetfx.to_ooxml(v)) for v in (r + [""] * len(cols))[: len(cols)])
+                   + " |")  # fmt: skip
+    return "\n".join(out)
+
+
+_LETTERS = re.compile(r"^[A-Z]{1,2}$")
+
+
+def _column(n: int) -> str:
+    """0 → A, 25 → Z, 26 → AA."""
+    return (_column(n // 26 - 1) if n >= 26 else "") + chr(65 + n % 26)
+
+
+def _letters_row(row: list[str]) -> bool:
+    """Excel's column letters, A, B, C… in order (trailing cells may be empty): never a real header row of short
+    capitals (« | | FR | DE | », « HT », « CA »)."""
+    said = [c.strip() for c in row]
+    while said and not said[-1]:
+        said.pop()
+    return bool(said) and said == [_column(k) for k in range(len(said))]
+
+
+def _from_grid(cells: list[list[str]]) -> list[list[str]]:
+    """The answer to FREE_SHEET_PATCH as the panel stores it: a letters row and a row-number column the model kept
+    anyway are dropped, and formulas come back from Excel's addresses (titles in row 1) to the panel's (first data
+    row = 1)."""
+    from . import sheetfx
+
+    if cells and len(cells[0]) > 1 and not cells[0][0].strip() and _letters_row(cells[0][1:]):
+        cells = cells[1:]
+    if len(cells) > 1 and all(re.fullmatch(r"\d{1,4}", (r[0] if r else "").strip() or "x") for r in cells):
+        cells = [r[1:] for r in cells]
+    return [[sheetfx.from_ooxml(c) if c.startswith("=") else c for c in r] for r in cells]
+
+
 TARGET = {
     "fr": "[Canevas] Le bloc à modifier :\n{block}\nRéécris uniquement ce bloc, complet, dans le même format.",
     "en": "[Canvas] The block to change:\n{block}\nRewrite only this block, complete, in the same format.",
@@ -263,6 +330,25 @@ def parse_variants(text: str, base_block: dict, lang: str = "fr", repairs: list[
     return out
 
 
+# the creation of a page by a model that codes freely (codekit kit ``free`` / ``open``: Bird 35B): the same file format
+# as SPEC["code"] (parse_files unchanged), a production bar and a real explanation (owner 10/12/2026: « la partie code
+# marche toujours très mal »: one-sentence answers on minimal pages). Bird S 4B keeps SPEC["code"], byte for byte
+CODE_FREE_SPEC = {
+    "fr": "[Canevas] Écris le code dans ta réponse, chaque fichier dans son propre bloc, son nom après le langage :\n"
+          "```html index.html\n…\n```\nPage ou application web : index.html seul quand il suffit, ou avec style.css "
+          "et script.js (reliés par <link rel=\"stylesheet\" href=\"style.css\"> et <script src=\"script.js\">"
+          "</script> en fin de body) quand la page est longue. Un rendu de qualité production : chaque fonction "
+          "demandée qui marche, les états vides et les erreurs gérés, de 360 px au grand écran, thème clair et "
+          "sombre ; aucune ressource externe (pas de CDN, ni police ni image en ligne). Autre langage : un seul "
+          "fichier (```python main.py). Puis 2 ou 3 phrases : ce que fait la page et comment s'en servir.",
+    "en": "[Canvas] Write the code in your answer, each file in its own block, its name after the language:\n"
+          "```html index.html\n…\n```\nWeb page or app: index.html alone when it is enough, or with style.css and "
+          "script.js (linked by <link rel=\"stylesheet\" href=\"style.css\"> and <script src=\"script.js\"></script> "
+          "at the end of body) when the page is long. Production quality: every feature asked for working, empty "
+          "states and errors handled, from 360 px to a large screen, light and dark theme; no external resource (no "
+          "CDN, no online font or image). Another language: one file (```python main.py). Then 2 or 3 sentences: what "
+          "the page does and how to use it.",
+}  # fmt: skip
 CODE_PATCH = {
     "fr": "[Canevas] Les fichiers ouverts :\n{files}\nÉcris seulement le ou les fichiers à changer, dans un bloc "
           "```<langage> <nom du fichier>. Un fichier court (moins de 80 lignes) : réécris-le en entier. Un fichier "
@@ -426,9 +512,10 @@ def same_doc(a: dict | None, b: dict | None) -> bool:
     return [(x.get("id"), _content(x)) for x in ba] == [(x.get("id"), _content(x)) for x in bb]
 
 
-def sheet_from_answer(text: str, base: dict | None) -> dict | None:
+def sheet_from_answer(text: str, base: dict | None, grid: bool = False) -> dict | None:
     """The sheet's next version from the model's answer: its first Markdown table (the column row, then the rows),
-    under the base's title and language. None when the answer holds no table with a row."""
+    under the base's title and language. None when the answer holds no table with a row. ``grid``: the answer to
+    FREE_SHEET_PATCH (Excel addresses, ``_from_grid``)."""
     lines = str(text or "").replace("\r\n", "\n").split("\n")
     start = next((i for i, ln in enumerate(lines) if ln.strip().startswith("|") or ln.count("|") >= 2), None)
     if start is None:
@@ -438,8 +525,12 @@ def sheet_from_answer(text: str, base: dict | None) -> dict | None:
         if "|" not in ln:
             break
         block.append(ln.strip())
-    cells = [[dsl._cut(dsl._clean_inline(c), 300) for c in ln.strip("|").split("|")]
-             for ln in block if not dsl._SEP_ROW.match(ln)]  # fmt: skip
+    cells = [[dsl._cut(dsl._clean_inline(c), 300) for c in re.split(r"(?<!\\)\|", ln.strip().strip("|"))]
+             for ln in block if not dsl._SEP_ROW.match(ln)] if grid else \
+        [[dsl._cut(dsl._clean_inline(c), 300) for c in ln.strip("|").split("|")]
+         for ln in block if not dsl._SEP_ROW.match(ln)]  # fmt: skip
+    if grid:
+        cells = _from_grid([[c.replace("\\|", "|") for c in r] for r in cells])
     if len(cells) < 2:
         return None
     cols = cells[0][: dsl.MAX_SHEET_COLS]
@@ -1143,6 +1234,8 @@ class Plan:
     # characters of code files shown whole on a patch turn (0: code.PROMPT_BUDGET); a model with a larger answer
     # budget sees, and may rewrite, a whole long page (files_budget_for)
     files_budget: int = 0
+    grid: bool = False  # a sheet's edit on its Excel grid (FREE_SHEET_PATCH): a free model only
+    fmt: str = ""  # mode « deliver »: the file format the open deliverable is handed over in (deliver.format_of)
 
 
 def files_budget_for(cfg) -> int:
@@ -1774,7 +1867,9 @@ def turn_message(p: Plan, user_sent: str, lang: str) -> str:
 
         return user_sent + "\n\n" + free.spec_text(p.kind, lg)
     if p.mode == "create":
-        out = user_sent + "\n\n" + SPEC["diagram" if p.kind == "diagram" else p.kind][lg]
+        free_code = p.kind == "code" and p.kit is not None and bool(p.kit.get("free") or p.kit.get("open"))
+        spec = CODE_FREE_SPEC if free_code else SPEC["diagram" if p.kind == "diagram" else p.kind]
+        out = user_sent + "\n\n" + spec[lg]
         if p.kind == "code" and p.kit is not None:
             from . import codekit
 
@@ -1784,13 +1879,25 @@ def turn_message(p: Plan, user_sent: str, lang: str) -> str:
         return out
     doc = p.base or {}
     if doc.get("kind") == "code":
-        shown, _ = codefiles.prompt_files(codefiles.files_of(doc), _budget(p))
-        return user_sent + "\n\n" + CODE_PATCH[lg].format(files=shown) + ("\n\n" + p.hint if p.hint else "")
+        from . import codekit
+
+        files = codefiles.files_of(doc)
+        shown, _ = codefiles.prompt_files(files, _budget(p))
+        # a page a model wrote freely keeps the preview's facts on its edits and fixes, and a page that reads an API
+        # its entry and the rule on data (never a guess when « Corriger » meets a blocked fetch)
+        more = codekit.edit_context((doc.get("code") or {}).get("kit"), lg)
+        return (user_sent + "\n\n" + CODE_PATCH[lg].format(files=shown) + ("\n\n" + more if more else "")
+                + ("\n\n" + p.hint if p.hint else ""))
     more = ("\n\n" + p.offer if p.offer else "") + ("\n\n" + p.hint if p.hint else "")
     if p.free and doc.get("kind") in ("deck", "doc"):
         from . import free
 
         more += "\n\n" + free.patch_note(doc["kind"], lg)
+    if doc.get("kind") == "sheet" and p.grid:
+        sh = doc.get("sheet") or {}
+        return user_sent + "\n\n" + FREE_SHEET_PATCH[lg].format(n=len(sh.get("rows") or []),
+                                                               m=len(sh.get("columns") or []),
+                                                               table=grid_table(doc)) + more  # fmt: skip
     if doc.get("kind") == "sheet":
         sh = doc.get("sheet") or {}
         return user_sent + "\n\n" + SHEET_PATCH[lg].format(n=len(sh.get("rows") or []), m=len(sh.get("columns") or []),
@@ -1886,7 +1993,7 @@ def compute_for(p: Plan, words: str, lang: str, settle: bool = False) -> Callabl
         return create
 
     if (p.base or {}).get("kind") == "sheet":
-        return lambda text: sheet_from_answer(text, p.base)
+        return lambda text: sheet_from_answer(text, p.base, p.grid)
 
     def patched(text: str) -> dict | None:
         ops, how = patch.parse_patch(text, p.base, words, p.target, sources=sources_of(p))
@@ -1940,6 +2047,9 @@ def derive_agent(agent, hooks, sink, hide: tuple[str, ...] = (), max_tokens: int
         cfg.canvas_research_tools = tuple(t for t in agent.cfg.allowed_tools if t in RESEARCH_TOOLS)
     cfg.canvas_sink = sink  # read by the file tools (tools/files.py) and by the agent's file reminders
     cfg.canvas_kind = kind  # read by the task plan (plan.for_canvas): the canvas is the deliverable
+    # a page's code (created or edited): the model's coding sampling for the reasoning, the answer and its continuation
+    # (models.ModelSpec.sampling_for; {} for Bird S 4B: its requests unchanged)
+    cfg.sampling_task = "code" if kind == "code" else ""
     cfg.canvas_mode = mode  # create | patch | …: an edit never researches a new subject (agent._ground)
     # a redo (the user said the deliverable is about the wrong thing): the router's new subject, the rejected
     # version's sources set aside; nothing of that version is kept from the audit (canvas_keep stays unset)
@@ -1951,6 +2061,10 @@ def derive_agent(agent, hooks, sink, hide: tuple[str, ...] = (), max_tokens: int
         cfg.canvas_research = grounding.subject_of(base)  # the subject the first version was researched on
         cfg.canvas_keep = cc.flat_text(base)  # what it already holds: never removed by the audit (files._ground)
     a = Agent(agent.llm, agent.tok, cfg, confirm=agent.confirm, http=agent.http, search=agent.search, hooks=hooks)
+    from birds.harness import router as _router
+
+    # the canvas branch is chosen: a plan kept aside because the endpoint was waking becomes the turn's plan
+    _router.keep_transient(agent)
     for key in ("_router_memo", "_open_artifact"):  # the router's answer of this turn is not asked twice
         if getattr(agent, key, None) is not None:
             setattr(a, key, getattr(agent, key))

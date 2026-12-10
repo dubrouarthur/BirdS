@@ -16,8 +16,20 @@ VPS, any Docker host): the application holds users' conversations and keys, this
                    -> {"ok": true, "name": "scan.pdf", "bytes": 48211}
     POST /v1/file     {"session": "abc123", "name": "page-1.jpg"}                    read a file of the session
                    -> {"ok": true, "name": "page-1.jpg", "bytes": 91022, "data": "<base64>"}
-    GET  /healthz  -> {"ok": true, "version": 4, "network": "isolated" | "open", "user": "sandbox" | "same",
-                       "stream": true}
+    POST /v1/check-page  {"session": "abc123", "doc": {"kind": "code", "code": {"files": [...]}},
+                          "bundler": {"canvas-code.js": ..., "canvas-vendor.js": ..., "manifest.js": ...},
+                          "frame": {"html": FRAME_HTML, "csp": FRAME_CSP}, "widths": [360, 1280], "shot": 1280,
+                          "timeout": 15, "shots": [360, 1280], "dark": true}
+                   -> {"ok": true, "rendered": true, "widths": {"360": {"overflow_px": 0, "painted": 0.2, ...}},
+                       "errors": [{"text", "file", "line", "width", "phase"}] (5 at most), "csp_blocked": [...],
+                       "network_blocked": [...], "clicks": {"tried", "clicked", "errors"}, "shot": {...} | null,
+                       "shots": [{"width", "scheme": "light" | "dark", "jpeg": "<base64>"}] (v7, when asked),
+                       "timed_out": false, "duration_ms": 3100, "three": "0.187.0"}
+                      v6: a page of Bird's code canvas run in headless Chromium inside the session's sandbox
+                      (check_page.cjs), counted in its computing time; docs/RUNNER.md « Vérifier une page ».
+                      v7: « shots » and « dark » ask for screenshots the model looks at (a v6 runner ignores them).
+    GET  /healthz  -> {"ok": true, "version": 6, "network": "isolated" | "open", "user": "sandbox" | "same",
+                       "stream": true, "browser": true | false, "check": {"max_s", "three", "widths", "chromium"}}
 
 What protects what:
 - the token (constant-time comparison) keeps strangers out; without RUNNER_TOKEN the service refuses to start;
@@ -66,7 +78,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-VERSION = 5  # 5: a working computer: loopback, private /tmp, files in subfolders, one uid per session, quotas,
+VERSION = 7  # 7: screenshots for the model in the page check ("shots", "dark"; backwards compatible). 6: the page check (POST /v1/check-page, headless Chromium in the session's sandbox). 5: a working computer: loopback, private /tmp, files in subfolders, one uid per session, quotas,
 # the package registries through a filtered gate (opt-in). 4: "stream": true on /v1/exec
 TOKEN = os.environ.get("RUNNER_TOKEN", "")
 ROOT = Path(os.environ.get("RUNNER_WORK", "/work"))
@@ -112,6 +124,21 @@ PKG_RATE = int(os.environ.get("RUNNER_PACKAGE_RATE", "120"))  # tunnels opened p
 PKG_OPEN = 16  # tunnels of one session open at the same time
 PKG_PORT = 3128  # where the run finds the gate, on its own loopback
 
+# The page check (v6, POST /v1/check-page): a page of Bird's code canvas run in headless Chromium inside the session's
+# sandbox, by check_page.cjs (docs/RUNNER.md « Vérifier une page »). Offered only when the browser, the driver and the
+# checker are all here ("browser": true in /healthz).
+HERE = Path(__file__).resolve().parent
+CHECK_JS = Path(os.environ.get("RUNNER_CHECK_JS", str(HERE / "check_page.cjs")))
+CHROMIUM = os.environ.get("RUNNER_CHROMIUM", "/usr/bin/chromium")
+PLAYWRIGHT = os.environ.get("RUNNER_PLAYWRIGHT", str(HERE / "node_modules" / "playwright-core"))
+WEB = Path(os.environ.get("RUNNER_WEB", str(HERE / "web")))  # Bird's vendored libraries (vendor/three/), read-only
+NODE = shutil.which("node") or ""
+CHECK_S = min(15.0, float(os.environ.get("RUNNER_CHECK_S", "15")))  # a check's wall time, browser start included
+CHECK_RATE = int(os.environ.get("RUNNER_CHECKS_PER_MIN", "8"))  # checks per session per minute
+CHECK_MEM_BYTES = int(os.environ.get("RUNNER_CHECK_MEM_MB", "1024")) * 1024 * 1024  # written memory, per process
+MAX_CHECK_BODY = 3_000_000  # bytes of a check request: the page's files, the bundler, the frame
+CHECK_WIDTHS = (360, 768, 1280)
+
 
 def _sandbox_ids() -> tuple[int, int] | None:
     """(uid, gid) of the unprivileged user the children run as, when this service is root."""
@@ -141,13 +168,19 @@ def ids_for(d: Path | None) -> tuple[int, int] | None:
     return IDS
 
 
-def _limits_for(ids):
+def _limits_for(ids, browser: bool = False):
+    """``browser``: a page check (v6). Chromium reserves address space by the terabyte at start (V8's sandbox, its
+    allocator's pools) and never fills it: no address-space ceiling then, the memory it really writes stays bounded
+    (RLIMIT_DATA, CHECK_MEM_BYTES per process), and the check's whole run by its 15 s deadline."""
+
     def apply():
         resource.setrlimit(resource.RLIMIT_CPU, (CPU_S, CPU_S + 1))
         # memory a process may really use (its private writable pages: heap, arrays, buffers); the address space
         # gets a wider ceiling, since Node.js reserves large ranges it never fills (npm, tsc, WebAssembly)
-        resource.setrlimit(resource.RLIMIT_DATA, (MEM_BYTES, MEM_BYTES))
-        resource.setrlimit(resource.RLIMIT_AS, (AS_BYTES, AS_BYTES))
+        mem = CHECK_MEM_BYTES if browser else MEM_BYTES
+        resource.setrlimit(resource.RLIMIT_DATA, (mem, mem))
+        if not browser:
+            resource.setrlimit(resource.RLIMIT_AS, (AS_BYTES, AS_BYTES))
         resource.setrlimit(resource.RLIMIT_FSIZE, (FILE_BYTES, FILE_BYTES))
         resource.setrlimit(resource.RLIMIT_NOFILE, (256, 256))
         resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
@@ -819,10 +852,13 @@ def _execute(d: Path, u: dict, kind: str, code: str, timeout: float, on_chunk=No
         # when the output is sent as it comes, a printed line is not held back until the program ends
         live = "import sys\nsys.stdout.reconfigure(line_buffering=True)\n" if on_chunk else ""
         cmd = [sys.executable, "-I", "-X", "utf8", "-c", live + _LAUNCH]
+    elif kind == "check":  # v6: the page check (``code``: its input file in the session folder); never via /v1/exec
+        cmd = [NODE, str(CHECK_JS), code]
     else:
         cmd = ["/bin/sh", "-c", code]
     holder: list = []
-    gate = Gate(d, on_abuse=lambda: holder and _kill(holder[0])) if PACKAGES and SEPARATE and not u["blocked"] else None
+    gate = (Gate(d, on_abuse=lambda: holder and _kill(holder[0]))
+            if PACKAGES and SEPARATE and not u["blocked"] and kind != "check" else None)  # fmt: skip
     if gate is not None and not gate.start():
         gate = None
     wrap = ([*SEPARATE, "/bin/sh", "-c", _SEPARATE, "sh", *_separate_args(d, gate.path if gate else "-")]
@@ -830,9 +866,10 @@ def _execute(d: Path, u: dict, kind: str, code: str, timeout: float, on_chunk=No
     started, before = time.monotonic(), _snapshot(d)
     timed_out = False
     try:
-        p = subprocess.Popen([*wrap, *cmd], cwd=d, env=_env(d, gate is not None),
+        env = {**_env(d, gate is not None), **(_check_env(d) if kind == "check" else {})}
+        p = subprocess.Popen([*wrap, *cmd], cwd=d, env=env,
                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                             start_new_session=True, preexec_fn=_limits_for(ids_for(d)))  # fmt: skip
+                             start_new_session=True, preexec_fn=_limits_for(ids_for(d), kind == "check"))  # fmt: skip
         holder.append(p)
         try:
             if on_chunk is not None:
@@ -870,6 +907,178 @@ def _execute(d: Path, u: dict, kind: str, code: str, timeout: float, on_chunk=No
     if u["blocked"]:
         got["blocked"] = u["blocked"]
     return got
+
+
+# ---------------------------------------------------------------- the page check (v6)
+
+
+def _three_version() -> str:
+    try:
+        m = re.search(r'THREE_VERSION\s*=\s*"([\w.-]{1,20})"', (WEB / "vendor" / "three" / "manifest.js").read_text())
+    except OSError:
+        return ""
+    return m.group(1) if m else ""
+
+
+def _browser_ready() -> bool:
+    """Chromium, its driver, the checker and node are all on this machine (the page check is then offered)."""
+    return bool(NODE) and CHECK_JS.is_file() and os.access(CHROMIUM, os.X_OK) and Path(PLAYWRIGHT).is_dir() \
+        and (WEB / "vendor" / "three" / "manifest.js").is_file()  # fmt: skip
+
+
+BROWSER = _browser_ready()
+THREE_VERSION = _three_version()
+try:  # written by the image's build (« Chromium 143.0.7499.109 built on Debian … »)
+    CHROMIUM_VERSION = (HERE / "chromium-version.txt").read_text()[:80].strip()
+except OSError:
+    CHROMIUM_VERSION = ""
+
+
+def _check_env(d: Path) -> dict[str, str]:
+    """What the checker needs beside the run's environment: where the browser, its driver and Bird's libraries are;
+    the browser's profile, caches and home in the run's own /tmp (never among the session's files)."""
+    tmp = "/tmp" if SEPARATE else str(d / ".bird_check_tmp")
+    if not SEPARATE:
+        os.makedirs(tmp, exist_ok=True)
+        if ids_for(d):
+            os.chown(tmp, *ids_for(d))
+    return {"BIRD_CHROMIUM": CHROMIUM, "BIRD_PLAYWRIGHT": PLAYWRIGHT, "BIRD_WEB": str(WEB), "HOME": tmp, "TMPDIR": tmp,
+            "XDG_CONFIG_HOME": tmp, "XDG_CACHE_HOME": tmp, "XDG_DATA_HOME": tmp, "FONTCONFIG_PATH": "/etc/fonts"}  # fmt: skip
+
+
+CHECK_INPUT = ".bird_check.json"
+CHECK_IMAGES = ".bird_check_images.json"  # v7: the checker's pictures, beside its input (stdout keeps 64 000 chars)
+CHECK_IMAGES_BYTES = 2_000_000
+
+
+def _text(v, cap: int) -> str:
+    if not isinstance(v, str) or len(v) > cap:
+        raise ValueError
+    return v
+
+
+def check_request(req: dict) -> dict:
+    """The checker's input from a request, every field checked (ValueError: refused). The page's files are data: the
+    bundler that reads them and the frame that runs them are Bird's own, sent with each check, so the page is built
+    exactly as the preview builds it."""
+    doc = req["doc"]
+    if not isinstance(doc, dict) or not isinstance(doc.get("code"), dict):
+        raise ValueError
+    files = doc["code"].get("files")
+    if not isinstance(files, list) or not 1 <= len(files) <= 60:
+        raise ValueError
+    for f in files:
+        # names are keys of the page's files (never paths on this machine: nothing is written under them), plain
+        # all the same: folders of plain names, no « .. », no absolute path
+        parts = str(f.get("name", "")).split("/") if isinstance(f, dict) else [""]
+        if len(parts) > 4 or any(not NAME.fullmatch(x) for x in parts):
+            raise ValueError
+        _text(f.get("text", ""), 1_000_000)
+    bundler = req.get("bundler") or {}
+    if not isinstance(bundler, dict) or set(bundler) - {"canvas-code.js", "canvas-vendor.js", "manifest.js"}:
+        raise ValueError
+    for v in bundler.values():
+        _text(v, 300_000)
+    frame = req["frame"]
+    if not isinstance(frame, dict):
+        raise ValueError
+    widths = req.get("widths") or [360, 1280]
+    if not isinstance(widths, list) or not 1 <= len(widths) <= 3 or any(w not in CHECK_WIDTHS for w in widths):
+        raise ValueError
+    shot = req.get("shot") or 0
+    if shot not in (0, *CHECK_WIDTHS):
+        raise ValueError
+    shots = req.get("shots") or []  # v7: screenshots for the model, one per width (a subset of the checked widths)
+    if not isinstance(shots, list) or len(shots) > 3 or any(w not in widths for w in shots):
+        raise ValueError
+    dark = req.get("dark", False)
+    if not isinstance(dark, bool):
+        raise ValueError
+    timeout = min(max(float(req.get("timeout", CHECK_S)), 3.0), CHECK_S)
+    return {"doc": {"kind": "code", "code": {"files": [{"name": str(f["name"]), "text": str(f.get("text", ""))}
+                                                       for f in files]}},
+            "bundler": {k: str(v) for k, v in bundler.items()},
+            "frame": {"html": _text(frame.get("html"), 100_000), "csp": _text(frame.get("csp"), 4_000)},
+            "widths": [int(w) for w in widths], "shot": int(shot), "clicks": req.get("clicks") is not False,
+            "shots": sorted({int(w) for w in shots}), "dark": dark and bool(shots),
+            "budget_s": max(3.0, timeout - 1.0)}  # fmt: skip
+
+
+def check_page(session: str, spec: dict) -> dict:
+    """One check of a page (``spec``: ``check_request``'s), in the session's sandbox, counted in its computing time:
+    {"ok", "rendered", "widths", "errors", "csp_blocked", "clicks", "shot", "duration_ms", "timed_out"...}."""
+    if not BROWSER:
+        return {"ok": False, "error": "no_browser", "message": "this runner has no browser for page checks"}
+    d = session_dir(session)
+    u = usage(d.name)
+    with _USAGE_LOCK:
+        now = time.monotonic()
+        u.setdefault("checks", [])
+        u["checks"] = [t for t in u["checks"] if now - t < 60]
+        if len(u["checks"]) >= CHECK_RATE:
+            return {"ok": False, "error": "busy", "message": "too many page checks this minute"}
+        u["checks"].append(now)
+    try:
+        os.unlink(d / CHECK_IMAGES)  # never one left by an earlier check
+    except OSError:
+        pass
+    _write(d, CHECK_INPUT, json.dumps({**spec, "images_to": CHECK_IMAGES}, ensure_ascii=False).encode("utf-8"))
+    images: dict = {}
+    try:
+        got = execute(session, "check", CHECK_INPUT, spec["budget_s"] + 1.0)
+        images = _check_images(d)
+    finally:
+        for leftover in (CHECK_INPUT, CHECK_IMAGES, ".bird_check_tmp"):
+            try:
+                (shutil.rmtree if leftover.endswith("_tmp") else os.unlink)(d / leftover)
+            except OSError:
+                pass
+    if not got.get("ok"):
+        return got
+    line = next((x for x in reversed(got.get("stdout", "").splitlines()) if x.strip().startswith("{")), "")
+    try:
+        out = json.loads(line) if line else None
+    except ValueError:
+        out = None
+    if not isinstance(out, dict):
+        # killed at the deadline before it could answer: the page kept the browser busy (an endless loop)
+        if got.get("timed_out"):
+            return {"ok": True, "timed_out": True, "rendered": False, "widths": {}, "errors": [], "errors_total": 0,
+                    "csp_blocked": [], "clicks": {"tried": 0, "clicked": 0, "errors": 0}, "shot": None, "shots": [],
+                    "duration_ms": got.get("duration_ms"), "three": THREE_VERSION}  # fmt: skip
+        return {"ok": False, "error": "check_failed", "message": (got.get("stderr") or "")[-200:]}
+    out["duration_ms"] = got.get("duration_ms", out.get("duration_ms"))
+    out["three"] = THREE_VERSION
+    out.pop("images_file", None)
+    out["shot"] = images.get("shot") if isinstance(images.get("shot"), dict) else None
+    out["shots"] = [x for x in images.get("shots") or [] if isinstance(x, dict)][:4] if spec.get("shots") else []
+    return out
+
+
+def _check_images(d: Path) -> dict:
+    """The pictures the checker wrote beside its input (a plain file, never followed through a link, 2 MB at
+    most), or {}."""
+    try:
+        fd = os.open(d / CHECK_IMAGES, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return {}
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_size > CHECK_IMAGES_BYTES:
+            return {}
+        raw = b""
+        while len(raw) < st.st_size:
+            b = os.read(fd, 1 << 20)
+            if not b:
+                break
+            raw += b
+    finally:
+        os.close(fd)
+    try:
+        got = json.loads(raw.decode("utf-8"))
+    except ValueError:
+        return {}
+    return got if isinstance(got, dict) else {}
 
 
 def janitor() -> None:
@@ -933,6 +1142,9 @@ class Handler(BaseHTTPRequestHandler):
                              "sessions": "separated" if SEPARATE else "shared", "ready": not REFUSE,
                              "stream": True, "loopback": bool(SEPARATE), "tmp": "private" if SEPARATE else "shared",
                              "packages": list(PACKAGES) if SEPARATE else [],
+                             "browser": BROWSER, **({"check": {"max_s": CHECK_S, "three": THREE_VERSION,
+                                                               "widths": list(CHECK_WIDTHS), "shots": True,
+                                                               "chromium": CHROMIUM_VERSION}} if BROWSER else {}),
                              "limits": {"timeout_s": MAX_TIMEOUT, "cpu_s": CPU_S, "mem_mb": MEM_BYTES >> 20,
                                         "session_mb": SESSION_BYTES >> 20, "transfer_mb": MAX_FILE >> 20,
                                         "session_run_s_per_hour": SESSION_RUN_S}})  # fmt: skip
@@ -940,7 +1152,7 @@ class Handler(BaseHTTPRequestHandler):
             self._send(404, {"ok": False, "error": "not_found"})
 
     def do_POST(self):
-        if self.path not in ("/v1/exec", "/v1/files", "/v1/file"):
+        if self.path not in ("/v1/exec", "/v1/files", "/v1/file", "/v1/check-page"):
             return self._send(404, {"ok": False, "error": "not_found"})
         given = self.headers.get("Authorization", "")
         if not hmac.compare_digest(given.encode(), ("Bearer " + TOKEN).encode()):
@@ -949,7 +1161,8 @@ class Handler(BaseHTTPRequestHandler):
             n = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             n = -1
-        if not 0 < n <= (MAX_UPLOAD_BODY if self.path == "/v1/files" else MAX_BODY):
+        cap = {"/v1/files": MAX_UPLOAD_BODY, "/v1/check-page": MAX_CHECK_BODY}.get(self.path, MAX_BODY)
+        if not 0 < n <= cap:
             return self._send(413, {"ok": False, "error": "too_large"})
         try:
             req = json.loads(self.rfile.read(n))
@@ -962,6 +1175,8 @@ class Handler(BaseHTTPRequestHandler):
                 if kind not in ("python", "shell") or not code.strip():
                     raise ValueError
                 stream = req.get("stream") is True
+            elif self.path == "/v1/check-page":
+                spec = check_request(req)
             else:
                 name = str(req["name"])
                 if not NAME.fullmatch(name) or name in (".", ".."):
@@ -981,12 +1196,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self._stream(session, kind, code, timeout)
             if self.path == "/v1/exec":
                 out = execute(session, kind, code, timeout)
+            elif self.path == "/v1/check-page":
+                out = check_page(session, spec)
             elif self.path == "/v1/files":
                 out = put_file(session, name, data)
             else:
                 out = get_file(session, name)
             self._send(200 if out.get("ok") or out.get("error") == "session_full" else
-                       {"not_found": 404, "too_large": 413, "busy": 429, "session_quota": 429}.get(out.get("error"), 400),
+                       {"not_found": 404, "too_large": 413, "busy": 429, "session_quota": 429, "no_browser": 503}.get(out.get("error"), 400),
                        out)  # fmt: skip
         except OSError as e:
             self._send(500, {"ok": False, "error": "runner_error", "message": type(e).__name__})
