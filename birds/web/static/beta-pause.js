@@ -5,7 +5,7 @@
 // with a play button. Styles: beta-pause.css, loaded with this file.
 
 import { h, state } from "./core.js";
-import { BETA_FILM, BETA_MAIL, betaMailto, betaText, filmAutoplay } from "./beta-pause-data.js";
+import { BETA_FILM, betaText, filmAutoplay } from "./beta-pause-data.js";
 
 let dialog = null;
 
@@ -66,15 +66,12 @@ function film(w) {
 function build() {
   const w = betaText(state.prefs.lang);
   const close = h("button", { class: "btn btn-outline", type: "button", text: w.close });
-  const write = h("a", { class: "btn btn-primary bp-write", href: betaMailto(state.prefs.lang), text: w.write });
   const f = film(w);
-  const d = h("dialog", { class: "bp-sheet", "aria-labelledby": "bp-title", "aria-describedby": "bp-lead bp-ask" },
+  const d = h("dialog", { class: "bp-sheet", "aria-labelledby": "bp-title", "aria-describedby": "bp-lead" },
     h("h2", { id: "bp-title", class: "bp-title", text: w.title }),
     h("p", { id: "bp-lead", class: "bp-lead", text: w.lead }),
     f.fig,
-    h("p", { id: "bp-ask", class: "bp-ask" }, `${w.ask} `,
-      h("a", { class: "bp-mail", href: betaMailto(state.prefs.lang), text: BETA_MAIL })),
-    h("div", { class: "bp-acts" }, close, write)); // prettier-ignore
+    h("div", { class: "bp-acts" }, close)); // prettier-ignore
   close.addEventListener("click", () => d.close());
   d.addEventListener("close", () => {
     f.video.pause();

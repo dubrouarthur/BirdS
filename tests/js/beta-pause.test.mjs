@@ -6,9 +6,7 @@ import { test } from "node:test";
 
 import {
   BETA_FILM,
-  BETA_MAIL,
   BETA_STRINGS,
-  betaMailto,
   betaText,
   filmAutoplay,
 } from "../../birds/web/static/beta-pause-data.js";
@@ -26,10 +24,9 @@ test("French and English say the same things", () => {
   assert.match(betaText("fr").credit, /© Bird/);
 });
 
-test("the address is the owner's, the link carries no person and no conversation", () => {
-  assert.equal(BETA_MAIL, "dubrou.arthur@gmail.com");
-  assert.equal(betaMailto("fr"), "mailto:dubrou.arthur@gmail.com?subject=Bird%20b%C3%AAta");
-  assert.equal(betaMailto("en"), "mailto:dubrou.arthur@gmail.com?subject=Bird%20beta");
+test("no address in the page: the dialog has the film and « Fermer » only", () => {
+  const src = readFileSync(static_("beta-pause.js"), "utf8") + readFileSync(static_("beta-pause-data.js"), "utf8");
+  assert.ok(!/@|mailto:/.test(src));
 });
 
 test("the film plays muted on its own, never under « réduire les animations »", () => {

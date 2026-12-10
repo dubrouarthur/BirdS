@@ -115,8 +115,8 @@ MESSAGES = {
     ),
     # every hosted model switched off in the console (birds/web/model_switch.py): Bird in beta, back very soon
     "models_disabled": (
-        "Bird est en bêta : nos modèles reviennent très vite. Une question, une idée ? Écrivez-nous à dubrou.arthur@gmail.com",
-        "Bird is in beta: our models will be back very soon. A question, an idea? Write to us at dubrou.arthur@gmail.com",
+        "Bird est en bêta : nos modèles reviennent très vite.",
+        "Bird is in beta: our models will be back very soon.",
     ),
     "unknown_model": (
         "Le serveur du modèle répond, mais ne connaît pas ce nom de modèle. Mettez dans « Nom du modèle » (ou BIRD_MODEL) le nom indiqué par le serveur du modèle après « Valid aliases ».",
