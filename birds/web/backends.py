@@ -3747,7 +3747,8 @@ class HarnessBackend:
         )
         return run
 
-    def _read_scanned_pdfs(self, paths, ctx: RunContext, lang: str, first_index: int, question: str, salt):
+    def _read_scanned_pdfs(self, paths, ctx: RunContext, lang: str, first_index: int, question: str, salt,
+                           pages: list | None = None):
         """Pages of attached PDFs that have no text layer (scans, photos) are read by the vision model, at most
         MAX_SCAN_PAGES per request and while time remains; read_file then returns what was read (sidecar file).
         Pages left unread are reported as unknown by read_file, so the model never fills them in."""
@@ -3772,6 +3773,8 @@ class HarnessBackend:
                 except Exception:  # noqa: BLE001 - a page that cannot be rendered stays unknown
                     continue
                 name = _t(lang, f"{p.name}, page {number}", f"{p.name}, page {number}")
+                if pages is not None:  # a model with vision also sees the page itself (birds/harness/vision.py)
+                    pages.append({"name": name, "url": url})
                 texts, used = self._read_images(
                     [{"name": name, "url": url}], ctx, lang, first_index + len(usages), question, salt, verbatim=True
                 )
@@ -4024,6 +4027,7 @@ class HarnessBackend:
                     side = workspace / (sanitize_filename(name) + ".txt")
                     if not side.exists():
                         side.write_text(guard.truncate(text, IMAGE_TEXT_CHARS), encoding="utf-8")
+                scan_pages: list[dict] = []
                 scan_usage = self._read_scanned_pdfs(
                     # a job on the file itself (« convertis ce PDF en JPG », a scan most of the time) reads nothing
                     # of it: its pages are not sent to the vision model first (six pages, about a minute, before the
@@ -4035,8 +4039,16 @@ class HarnessBackend:
                     len(request.images),
                     last["content"],
                     cfg.cache_salt,
+                    scan_pages,
                 )
                 image_usage += scan_usage
+                if (request.images or scan_pages) and getattr(getattr(agent.tok, "model", None), "vision", False):
+                    # a model with vision reads the pictures themselves in its generations, as well as their text
+                    from birds.harness import vision
+
+                    seen, _left = vision.prepare([*request.images, *scan_pages], agent.tok.model.image_limits)
+                    agent.tok = agent.tok.with_images(seen)  # « left » over the limits: their text only
+
                 offset = len(request.images) + len(scan_usage)  # the agent's steps come after these
                 system, kept, user_sent, hist_stats = prepare_turn(
                     request.messages,

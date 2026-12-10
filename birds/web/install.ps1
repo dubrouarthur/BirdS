@@ -13,6 +13,8 @@
 #   $env:HF_TOKEN       jeton Hugging Face (modèle privé)
 #   $env:BIRD_VLLM_URL  un serveur compatible OpenAI déjà lancé, par exemple http://127.0.0.1:1234/v1
 #   $env:BIRD_PORT      port de Bird (défaut 8765)
+#   $env:BIRD_SERVED_MODEL = 'bird-35b'  Bird 35B (35 milliards de paramètres, conçu en France) dans WSL, avec
+#                       llama.cpp : 48 Go de mémoire ou plus (Q4_K_M), 72 Go ou plus (Q8_0, $env:BIRD_GGUF = 'Q8_0')
 #   $env:BIRD_NO_WSL=1  ne pas utiliser WSL
 #   $env:BIRD_SEARXNG_URL  votre instance SearXNG (recherche web complète) ; $env:BIRD_BRAVE_API_KEY  une clé Brave Search
 # Ensuite (PowerShell) : ~\.bird\bird.cmd start | stop | status | logs | open, ou les raccourcis « Démarrer Bird » et
@@ -343,7 +345,7 @@ function Install-Bird {
     $env:BIRD_PORT = "$Port"
     $env:BIRD_BETA_TICKET = $BetaTicket
     $env:BIRD_SITE = $Site
-    $share = @('BIRD_NO_BROWSER/u', 'BIRD_PORT/u', 'HF_TOKEN/u', 'BIRD_MODEL/u', 'BIRD_REPO/u', 'BIRD_REF/u', 'BIRD_SEARXNG_URL/u', 'BIRD_BRAVE_API_KEY/u', 'BIRD_BETA_TICKET/u', 'BIRD_SITE/u')
+    $share = @('BIRD_NO_BROWSER/u', 'BIRD_PORT/u', 'HF_TOKEN/u', 'BIRD_MODEL/u', 'BIRD_SERVED_MODEL/u', 'BIRD_GGUF/u', 'BIRD_REPO/u', 'BIRD_REF/u', 'BIRD_SEARXNG_URL/u', 'BIRD_BRAVE_API_KEY/u', 'BIRD_BETA_TICKET/u', 'BIRD_SITE/u')
     $env:WSLENV = (@($env:WSLENV) + $share | Where-Object { $_ }) -join ':'
     $ShUrl = if ($BetaTicket) { "$Site/install.sh?t=$BetaTicket" } else { "$Site/install.sh" }
     & wsl.exe -e sh -c "curl -fsSL '$ShUrl' | sh"

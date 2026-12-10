@@ -65,7 +65,9 @@ def test_4b_budgets_and_endpoint_are_the_settings_defaults():
 
 def test_35b_profile():
     m = models.spec("bird-35b")
-    assert m.label == "Bird 35B" and m.context_tokens == 1_000_000 and not m.local
+    # config.json of the model: max_position_embeddings 1 048 576; Bird local offers it (GGUF, enough memory)
+    assert m.label == "Bird 35B" and m.context_tokens == 1_048_576 and m.local and m.params_b == 35.0
+    assert m.vision and m.route == "auto" and m.template == "chat_template_35b.jinja"
     assert m.template_kwargs(False) == {"enable_thinking": False, "reasoning_effort": "off"}
     assert m.template_kwargs(True, "hirondelle")["reasoning_effort"] == "low"
     assert m.template_kwargs(True, "albatros")["reasoning_effort"] == "xhigh"
@@ -214,13 +216,17 @@ def test_every_call_of_the_turn_goes_to_the_chosen_model():
     assert all("reasoning_effort" in json.loads(p)["kw"] for p in big.prompts if p.startswith("{"))
 
 
-def test_bird_local_greys_the_35b_online_only():
+def test_bird_local_greys_the_35b_with_its_memory_needs():
     app, _, _ = _app(True)
     app.state.bird_local = object()
     hosted = app.state.hosted
     hosted.local = True
-    assert hosted.why_not("bird-35b") == "online_only"
+    assert hosted.why_not("bird-35b") == "not_installed"
     assert hosted.choose("bird-35b") == ("bird-s-4b", "model_unavailable")
+    row = next(r for r in hosted.public() if r["id"] == "bird-35b")
+    assert row["reason_text"] == {"fr": "À installer : 48 Go de mémoire ou plus",
+                                  "en": "To install: 48 GB of memory or more"}  # fmt: skip
+    assert next(r for r in hosted.public() if r["id"] == "bird-s-4b")["default"] is True
 
 
 # ---------------------------------------------------------------- the turn client

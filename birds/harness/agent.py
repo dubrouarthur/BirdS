@@ -41,7 +41,7 @@ from birds.harness import reflexion as reflex
 from birds.harness.config import Config, Context, python_on
 from birds.harness.lang import guess as lang_guess
 from birds.harness.llm import STOP, EndpointError, accepts
-from birds.harness.models import label_of, sampling_of
+from birds.harness.models import close_reasoning, label_of, sampling_of
 from birds.harness.tools import TOOLS, make_search
 from birds.harness.tools import places as places_tool
 from birds.parse import dangling_call, parse_output
@@ -2100,7 +2100,7 @@ class Agent:
         think = (parsed["reasoning"] or "").strip()
         while n < self.CONTINUE_MAX and out.get("finish_reason") == "length" and deadline - time.monotonic() > 20:
             try:
-                nxt, stream = self._generate(head + (think + "\n" if think else "") + "</think>\n\n" + text, True,
+                nxt, stream = self._generate(head + close_reasoning(self.tok, think) + text, True,
                                              deadline, lead=True, cont=True)  # fmt: skip
             except EndpointError:
                 break
@@ -2125,7 +2125,7 @@ class Agent:
         n = 0
         while n < self.CONTINUE_MAX and out.get("finish_reason") == "length" and deadline - time.monotonic() > 20:
             try:
-                nxt, _ = self._generate(head + (think + "\n" if think else "") + "</think>\n\n" + body, True, deadline,
+                nxt, _ = self._generate(head + close_reasoning(self.tok, think) + body, True, deadline,
                                         lead=True, cont=True, quiet=True)  # fmt: skip
             except EndpointError:
                 break
@@ -2857,6 +2857,8 @@ class Agent:
                             if stream is not None and hooks.on_reset:
                                 self._reset("retry")
                             closed = reflex.close_text(out.get("text") or "", reason, run.lang)
+                            # in the shape of the model's own template (Bird S 4B: unchanged)
+                            closed = close_reasoning(self.tok, closed[: -len("\n</think>\n\n")])
                             head = render_prompt(self.tok, messages, offered, True)
                             out, stream = self._generate(head + closed, True, deadline, lead=True)
                             out = {**out, "text": closed.replace("\n</think>\n\n", "</think>") + (out.get("text") or "")}
