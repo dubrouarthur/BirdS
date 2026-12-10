@@ -39,7 +39,10 @@ import {
   dropCursor,
 } from "./vendor/prosemirror/prosemirror.min.js";
 import { docToParts, partsToDoc, schema } from "./canvas-pmdoc.js";
-import { announce, h, t } from "./core.js";
+import { announce, h, state as appState, t } from "./core.js";
+import { ariaKeys, isMac, withKeys } from "./canvas-shortcuts.js";
+
+const KEY_OPTS = { mac: isMac(), get lang() { return appState.prefs?.lang; } };
 
 const SAVE_MS = 1200;
 const S = schema.nodes;
@@ -256,6 +259,7 @@ export function openEditor({ host, parts, figure, save, ask, close, labels }) {
     "Mod-i": toggleMark(M.em),
     "Mod-u": toggleMark(M.underline),
     "Mod-e": toggleMark(M.code),
+    "Mod-k": (s, d) => linkCmd(s, d), // a link, as in every word processor
     "Mod-Alt-1": setBlockType(S.heading, { level: 2 }),
     "Mod-Alt-2": setBlockType(S.heading, { level: 3 }),
     "Mod-Alt-0": setBlockType(S.paragraph),
@@ -271,13 +275,15 @@ export function openEditor({ host, parts, figure, save, ask, close, labels }) {
 
   // the toolbar: Bird's own buttons, one tab stop (arrows move inside it: the ARIA toolbar pattern)
   const btns = [];
-  const btn = (key, name, label, cmd, { active = null, enabled = null, primary = false } = {}) => {
+  const btn = (key, name, label, cmd, { active = null, enabled = null, primary = false, keys = null } = {}) => {
     const b = h("button", {
       type: "button",
       class: `cv-pm-btn${primary ? " is-primary" : ""}`,
       "data-k": `pm-${key}`,
       "aria-label": label,
-      title: label,
+      // the tooltip names the shortcut people know from their word processor (« Gras (Ctrl+B) »)
+      title: keys ? withKeys(label, keys, KEY_OPTS) : label,
+      "aria-keyshortcuts": keys ? ariaKeys(keys, KEY_OPTS.mac) : null,
       tabindex: btns.length ? "-1" : "0",
     });
     b.append(glyph(name));
@@ -420,13 +426,13 @@ export function openEditor({ host, parts, figure, save, ask, close, labels }) {
   const bar = h(
     "div",
     { class: "cv-pm-bar", role: "toolbar", "aria-label": t("cv.pm.bar"), "aria-controls": "cv-pm-text" },
-    btn("undo", "undo", t("cv.pm.undo"), undo, { enabled: (s) => undoDepth(s) > 0 }),
-    btn("redo", "redo", t("cv.pm.redo"), redo, { enabled: (s) => redoDepth(s) > 0 }),
+    btn("undo", "undo", t("cv.pm.undo"), undo, { enabled: (s) => undoDepth(s) > 0, keys: "Mod+Z" }),
+    btn("redo", "redo", t("cv.pm.redo"), redo, { enabled: (s) => redoDepth(s) > 0, keys: "Mod+Shift+Z" }),
     blockSel,
-    btn("bold", "bold", t("cv.pm.bold"), toggleMark(M.strong), { active: (s) => markOn(s, M.strong) }),
-    btn("italic", "italic", t("cv.pm.italic"), toggleMark(M.em), { active: (s) => markOn(s, M.em) }),
-    btn("underline", "underline", t("cv.pm.underline"), toggleMark(M.underline), { active: (s) => markOn(s, M.underline) }),
-    btn("link", "link", t("cv.pm.link"), linkCmd, { active: (s) => markOn(s, M.link) }),
+    btn("bold", "bold", t("cv.pm.bold"), toggleMark(M.strong), { active: (s) => markOn(s, M.strong), keys: "Mod+B" }),
+    btn("italic", "italic", t("cv.pm.italic"), toggleMark(M.em), { active: (s) => markOn(s, M.em), keys: "Mod+I" }),
+    btn("underline", "underline", t("cv.pm.underline"), toggleMark(M.underline), { active: (s) => markOn(s, M.underline), keys: "Mod+U" }),
+    btn("link", "link", t("cv.pm.link"), linkCmd, { active: (s) => markOn(s, M.link), keys: "Mod+K" }),
     btn("ul", "ul", t("cv.pm.ul"), listCmd(S.bullet_list), { active: (s) => inList(s, S.bullet_list) }),
     btn("ol", "ol", t("cv.pm.ol"), listCmd(S.ordered_list), { active: (s) => inList(s, S.ordered_list) }),
     tableWrap,
@@ -441,7 +447,7 @@ export function openEditor({ host, parts, figure, save, ask, close, labels }) {
       ask(q.slice(0, 600));
       return true;
     }, { enabled: (s) => !s.selection.empty }),
-    btn("done", "done", t("cv.pm.done"), leaveCmd, { primary: true }),
+    btn("done", "done", t("cv.pm.done"), leaveCmd, { primary: true, keys: "Escape" }),
     linkForm,
   );
   bar.addEventListener("keydown", (e) => {

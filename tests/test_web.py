@@ -990,7 +990,12 @@ def test_static_payload_budget():
     # step row and the toast at 360 px / on desktop, plural forms, minutes in durations, first-screen.css regenerated
     # with the rules it had missed): measured 4482799, ceiling 4484000
     # the polish pass merged with the above (10/12/2026): ceiling 4518000
-    assert total < 4518000, f"static payload is {total} bytes"
+    # the editors' standard pass (10/12/2026, docs/measures/editors-standard-2026-12-10.md: the title renamed in
+    # place, « Plan », « Modifications » and their comparison view, the « ? » shortcuts sheet, Ctrl+S / Ctrl+P /
+    # Ctrl+K, the bar over selected words, Markdown and web page downloads; canvas.js +25.7 kB and canvas.css
+    # +10.4 kB with the page, canvas-shortcuts.js 5 kB, canvas-compare.js 6.7 kB and canvas-export.js 8.5 kB
+    # fetched at their first use, strings FR/EN +5.8 kB; +63.5 kB in all): measured 4577775, ceiling 4579000
+    assert total < 4579000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

@@ -4952,7 +4952,8 @@ function bind() {
       e.preventDefault();
       if (state.view !== "chat") showView("chat");
       el.focus();
-    } else if (!typing && !mod && e.key === "?") {
+    } else if (!typing && !mod && e.key === "?" && !a?.closest?.("#canvas")) {
+      // (in the canvas, « ? » shows the canvas's own shortcuts: canvas.js showKeys)
       e.preventDefault();
       engine().then(() => V.openShortcuts(), needEngine);
     }

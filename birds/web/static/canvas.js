@@ -38,6 +38,7 @@ import { branchMoves } from "./canvas-branch.js";
 import { popShift, roveIndex } from "./canvas-keys.js";
 import { addVersion, canUndo } from "./canvas-history.js";
 import { diffBlocks } from "./canvas-docdiff.js";
+import { ariaKeys, isMac, keyLabel, outline, panelCommand, shortcutGroups, withKeys } from "./canvas-shortcuts.js";
 import { countMatches, docStats, matcher, replaceAll, toggleMark } from "./canvas-find.js";
 import * as pages from "./canvas-doc.js";
 import {
@@ -98,7 +99,19 @@ export function setup(h_) {
       e.preventDefault();
       return toggleFind(true);
     }
+    // Ctrl+S, Ctrl+P, Ctrl+Alt+Maj+H, « ? » with the focus in the panel: its own commands (canvas-shortcuts.js)
+    if (panel.contains(document.activeElement)) {
+      const el = document.activeElement;
+      const typing = !!el?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el?.tagName || "");
+      const cmd = panelCommand(e, { editing: typing });
+      if (cmd && panelKey(cmd, el)) return e.preventDefault();
+    }
     if (e.key !== "Escape") return rove(e);
+    if (selBar && !selBar.hidden) {
+      // the bar over selected words goes first (the words stay selected: Escape again closes the panel)
+      e.preventDefault();
+      return hideSelBar();
+    }
     const el = document.activeElement;
     const inside = panel.contains(el);
     if (!inside && !isModal()) return; // on a laptop, Escape in the composer is the chat's (stop an answer)
@@ -121,6 +134,9 @@ export function setup(h_) {
     }
     close();
   });
+  document.addEventListener("selectionchange", selectionAsk);
+  // the bar follows nothing on a scroll: it goes (a new selection brings it back)
+  document.addEventListener("scroll", (e) => selBar && !selBar.hidden && !selBar.contains(e.target) && hideSelBar(), true);
   narrowMq()?.addEventListener?.("change", () => {
     if (isModal()) sheetFull = false; // a phone or a tablet: the sheet is full screen anyway
     panel?.classList.toggle("is-full", sheetFull);
@@ -139,6 +155,164 @@ export function setup(h_) {
     },
     true,
   );
+}
+
+// ------------------------------------------------------------------ words selected → « Demander à Bird »
+
+// Words selected in a document or a deck show a small bar over them (ChatGPT Canvas, Google Docs): « Demander à
+// Bird » opens a field there, and the next message carries the section and those words (payload: target + quote,
+// the server checks the section has them); « Copier » copies them. The bar lives in <body> (the panel is a size
+// container: a fixed child of it would be placed against the panel). The rich editor of a section has its own
+// « Demander à Bird » in its toolbar; the block's ✦ menu is the keyboard's way.
+let selBar = null;
+let selAt = null; // {aid, block, quote}
+let selTimer = 0;
+
+/** The block a node belongs to (a section of a document, a slide), or null (the document's own title, the cover). */
+function blockOfNode(node) {
+  const el = node?.nodeType === 1 ? node : node?.parentElement;
+  if (!el || !panel?.contains(el)) return null;
+  const slide = el.closest(".cv-slide-wrap[data-block]");
+  if (slide) return slide.dataset.block;
+  const part = el.closest("[data-part]");
+  if (part) return part.dataset.part.split(":")[0];
+  const path = el.closest("[data-path]")?.dataset.path || "";
+  const id = path.split(":")[0];
+  return path.includes(":") && id ? id : el.closest(".cv-sec-head[data-bid]")?.dataset.bid || null;
+}
+
+function hideSelBar() {
+  if (selBar) selBar.hidden = true;
+  selAt = null;
+}
+
+function selectionAsk() {
+  clearTimeout(selTimer);
+  selTimer = setTimeout(placeSelBar, 120);
+}
+
+function placeSelBar() {
+  if (selBar && selBar.contains(document.activeElement)) return; // the person is typing in the bar
+  const a = art(view.aid);
+  const doc = current(a);
+  const sel = window.getSelection?.();
+  if (!panel || panel.hidden || !a || a.draft || viewingOld(a) || view.diff || !doc || !["doc", "deck"].includes(doc.kind) ||
+      !sel?.rangeCount || sel.isCollapsed)
+    return hideSelBar();
+  const range = sel.getRangeAt(0);
+  const host = range.commonAncestorContainer;
+  const el = host.nodeType === 1 ? host : host.parentElement;
+  if (!el?.closest(".cv-body") || el.closest(".cv-pm-host, input, textarea, .cv-pop, .cv-block-tools")) return hideSelBar();
+  const block = blockOfNode(range.startContainer);
+  const quote = sel.toString().replace(/\s+/g, " ").trim().slice(0, 600);
+  if (!block || block !== blockOfNode(range.endContainer) || quote.length < 2) return hideSelBar();
+  selAt = { aid: a.aid, block, quote };
+  const bar = selBarEl();
+  bar.hidden = false;
+  bar.classList.remove("is-asking");
+  bar.querySelector("form").hidden = true;
+  const r = range.getBoundingClientRect();
+  const p = panel.getBoundingClientRect();
+  const w = bar.offsetWidth;
+  const hgt = bar.offsetHeight;
+  const touch = !finePointer(); // a phone's own selection menu sits above the words: the bar goes under them
+  let top = touch ? r.bottom + 10 : r.top - hgt - 8;
+  if (top < p.top + 4) top = r.bottom + 8;
+  if (top + hgt > window.innerHeight - 4) top = Math.max(4, r.top - hgt - 8);
+  const left = Math.min(Math.max(r.left + r.width / 2 - w / 2, p.left + 8), p.right - w - 8);
+  bar.style.top = `${Math.round(top)}px`;
+  bar.style.left = `${Math.round(Math.max(4, left))}px`;
+}
+
+function selBarEl() {
+  if (selBar?.isConnected) return selBar;
+  const keep = (e) => e.preventDefault(); // a press on the bar keeps the words selected
+  const form = h(
+    "form",
+    {
+      class: "cv-selbar-form",
+      hidden: true,
+      onsubmit: (e) => {
+        e.preventDefault();
+        const text = form.querySelector("input").value.trim();
+        if (!text || !selAt) return;
+        if (handlers.busy()) return toast(t("cv.ask.busy"), "error");
+        target = { ...selAt };
+        form.querySelector("input").value = "";
+        hideSelBar();
+        window.getSelection()?.removeAllRanges();
+        handlers.send(text);
+      },
+    },
+    h("p", { class: "cv-selbar-quote", "aria-hidden": "true" }),
+    h("label", { class: "sr-only", for: "cv-selbar-input", text: t("cv.sel.placeholder") }),
+    h("input", { id: "cv-selbar-input", type: "text", maxlength: "600", placeholder: t("cv.sel.placeholder"), autocomplete: "off" }),
+    button("btn-primary btn-small btn-icon", "send", t("cv.ask.send"), null, { type: "submit" }),
+  );
+  form.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      hideSelBar();
+    }
+  });
+  const ask = button("btn-quiet btn-small cv-selbar-ask", "spark", t("cv.ask"), () => {
+    selBar.classList.add("is-asking");
+    // the words the request is about, shown above the field (as a reply quotes a message)
+    form.querySelector(".cv-selbar-quote").textContent = selAt ? `« ${selAt.quote.length > 80 ? `${selAt.quote.slice(0, 78)}…` : selAt.quote} »` : "";
+    form.hidden = false;
+    form.querySelector("input").focus();
+  }, { "data-k": "sel-ask" });
+  const copy = button("btn-quiet btn-small btn-icon cv-selbar-copy", "copy", t("cv.sel.copy"), () => {
+    if (selAt) copyText(selAt.quote, t("cv.copied"));
+    hideSelBar();
+  }, { "data-k": "sel-copy" });
+  for (const b of [ask, copy]) b.addEventListener("mousedown", keep);
+  selBar = h("div", { class: "cv-selbar", role: "toolbar", "aria-label": t("cv.sel.bar"), hidden: true }, ask, copy, form);
+  document.body.append(selBar);
+  return selBar;
+}
+
+/** A panel command from the keyboard; true when it was the panel's (the browser's own is then prevented). */
+function panelKey(cmd, el) {
+  const a = art(view.aid);
+  const doc = current(a);
+  if (!a || !doc) return false;
+  if (cmd === "help") {
+    showKeys(doc.kind);
+    return true;
+  }
+  if (cmd === "compare") {
+    toggleDiff(!view.diff);
+    return true;
+  }
+  if (cmd === "print") {
+    if (doc.kind !== "doc" && doc.kind !== "deck") return false; // a sheet, code: the browser's own
+    exportAs(doc, "pdf");
+    return true;
+  }
+  // « save »: every change is already a version; Ctrl+S ends the typing in progress (it becomes its version) and
+  // says so, instead of the browser saving this page as a file
+  if (editing?.ed) editing.ed.flush();
+  else if (el?.isContentEditable && el.closest(".cv-body")) {
+    const k = focusPath(el);
+    el.blur(); // the field's own « leave »: its text becomes a version
+    if (k) restorePath(k);
+  } else if (el?.matches?.(".cv-title-input")) el.blur();
+  else if (doc.kind === "code") {
+    // code typed in the editor: Ctrl+S is « Appliquer » (the preview runs it, a version keeps it)
+    const apply = panel.querySelector('[data-k="apply"]:not(:disabled)');
+    if (apply) {
+      apply.click();
+      restorePath("code");
+    }
+  }
+  const now = art(view.aid);
+  if (!now?.versions.length) return true;
+  const msg = t("cv.saved", { n: now.versions.at(-1).n });
+  toast(msg, "info", { ms: 2500 });
+  announce(msg);
+  return true;
 }
 
 // On phones and tablets the panel is a full-screen sheet over the chat: a modal. What is behind it is inert (no
@@ -1139,6 +1313,7 @@ export function close(refocus = true) {
   if (!panel || panel.hidden) return;
   if (sizing) sizeEnd({}); // closed mid-drag: no overlay, no pointer capture left behind
   panel.hidden = true;
+  hideSelBar();
   if (sheetFull) leaveSheetFull();
   setModal(false);
   document.documentElement.classList.remove("cv-open");
@@ -1275,6 +1450,7 @@ function fitPop(pop) {
 
 function render() {
   if (editing) leaveEditor(false); // a redraw (another version, a theme…) closes the editor, its typing saved
+  if (!selBar?.contains(document.activeElement)) hideSelBar(); // its words may be gone
   if (!panel || panel.hidden || hosted) return;
   const a = art(view.aid);
   if (!a) return close(false);
@@ -1387,12 +1563,7 @@ function head(a, doc) {
         // the size line joins the subtitle on a phone (the status row is gone there)
         h("span", { class: "cv-sub", text: ` · ${sizeText(doc)}` }),
       ),
-      h("h2", {
-        id: "cv-title",
-        class: "cv-title",
-        tabindex: "-1",
-        text: doc.title || t(`cv.kind.${kind}`),
-      }),
+      titleOf(a, doc, kind),
     ),
     h(
       "div",
@@ -1408,7 +1579,8 @@ function head(a, doc) {
         ? sheetLabelled(
             button("btn-quiet btn-icon cv-find-btn", "search", t("cv.find"), () => toggleFind(), {
               "aria-pressed": String(!!view.find),
-              "aria-keyshortcuts": "Control+F",
+              "aria-keyshortcuts": ariaKeys("Mod+F", MAC),
+              title: tipKeys(t("cv.find"), "Mod+F"),
               "data-k": "find",
             }),
           )
@@ -1442,9 +1614,94 @@ function head(a, doc) {
       "cross",
       t("cv.close"),
       () => close(),
-      { "data-k": "close" },
+      { "data-k": "close", title: tipKeys(t("cv.close"), "Escape"), "aria-keyshortcuts": "Escape" },
     ),
   );
+}
+
+const MAC = isMac();
+/** A tooltip with its shortcut in the person's language: « Rechercher et remplacer (Ctrl+F) », « (⌘F) » on a Mac. */
+const tipKeys = (label, combo) => withKeys(label, combo, { mac: MAC, lang: state.prefs.lang });
+const keysText = (combo) => keyLabel(combo, { mac: MAC, lang: state.prefs.lang });
+
+/** The panel's title. Click (or Entrée, F2) to rename it, as in a word processor: Entrée or leaving the field keeps
+ * the new name as a version (« Titre modifié »), Échap gives the old one back. Read only while Bird writes or an
+ * older version is shown. The <h2> stays the panel's name and the focus target when it opens. */
+function titleOf(a, doc, kind) {
+  const name = doc.title || t(`cv.kind.${kind}`);
+  const h2 = h("h2", { id: "cv-title", class: "cv-title", tabindex: "-1" });
+  if (a.draft || viewingOld(a)) {
+    h2.textContent = name;
+    return h2;
+  }
+  const btn = h("button", {
+    type: "button",
+    class: "cv-title-btn",
+    "data-k": "rename",
+    title: tipKeys(t("cv.rename"), "F2"),
+    "aria-describedby": renameHintId(),
+    text: name,
+  });
+  const start = () => {
+    const input = h("input", {
+      type: "text",
+      class: "cv-title-input",
+      value: doc.title || "",
+      maxlength: "200",
+      "aria-label": t("cv.rename.label"),
+      "data-k": "rename-input",
+      autocomplete: "off",
+      spellcheck: "true",
+    });
+    let done = false;
+    const finish = (save) => {
+      if (done) return;
+      done = true;
+      const value = input.value.replace(/\s+/g, " ").trim();
+      if (save && value && value !== (doc.title || "")) {
+        commit((d) => setPath(d, "title", value), t("cv.label.rename"), { kind: "title" });
+        announce(t("cv.renamed", { title: value }));
+        restorePath("rename");
+      } else {
+        h2.replaceChildren(btn);
+        btn.focus({ preventScroll: true });
+      }
+    };
+    input.addEventListener("keydown", (e) => {
+      e.stopPropagation(); // « ? », « / » are letters of the title here
+      if (e.key === "Enter") {
+        e.preventDefault();
+        finish(true);
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        finish(false);
+      }
+    });
+    input.addEventListener("blur", () => finish(true));
+    h2.replaceChildren(input);
+    input.focus();
+    input.select();
+  };
+  btn.addEventListener("click", start);
+  btn.addEventListener("keydown", (e) => {
+    if (e.key === "F2") {
+      e.preventDefault();
+      start();
+    }
+  });
+  h2.append(btn);
+  return h2;
+}
+
+/** « Renommer (F2) », said after the title's own words (outside the <h2>: the panel's name stays its title). */
+function renameHintId() {
+  let hint = document.getElementById("cv-rename-hint");
+  if (!hint) {
+    hint = h("p", { id: "cv-rename-hint", class: "sr-only" });
+    document.body.append(hint);
+  }
+  hint.textContent = t("cv.rename.hint");
+  return "cv-rename-hint";
 }
 
 // ------------------------------------------------------------------ find and replace (documents and decks)
@@ -1742,6 +1999,22 @@ function versionMenu(a) {
           }),
         ),
       ),
+    // « Afficher les modifications »: the version shown against the one before it (a word processor's comparison)
+    canCompare(a) &&
+      h(
+        "button",
+        {
+          type: "button",
+          role: "menuitemcheckbox",
+          class: "cv-menu-item cv-ver-cmp",
+          "aria-checked": String(!!view.diff),
+          "data-k": "ver-compare",
+          onclick: () => toggleDiff(!view.diff),
+        },
+        icon("eye"),
+        h("span", { text: t("cv.cmp.show") }),
+        h("kbd", { class: "cv-menu-keys", "aria-hidden": "true", text: keysText("Mod+Alt+Shift+H") }),
+      ),
     old &&
       h(
         "div",
@@ -1828,8 +2101,20 @@ function status(a, doc) {
         what ? h("span", { class: "cv-old-what", text: ` · ${what}` }) : null,
       ],
     ),
+    // « Plan »: the sections or slides, one click away (a word processor's outline, a slide editor's rail)
+    !a.draft && !old && !view.diff && (doc.kind === "doc" || doc.kind === "deck") ? outlineMenu(doc) : null,
+    // « Modifications »: what this version changed from the one before, highlighted (Ctrl+Alt+Maj+H)
+    canCompare(a) && !view.diff
+      ? button("btn-quiet btn-small cv-compare-btn", "eye", t("cv.cmp.show.short"), () => toggleDiff(true), {
+          "data-k": "compare",
+          "aria-label": t("cv.cmp.show"),
+          title: tipKeys(t("cv.cmp.show"), "Mod+Alt+Shift+H"),
+          "aria-keyshortcuts": ariaKeys("Mod+Alt+Shift+H", MAC),
+        })
+      : null,
     // a deck: « Présenter » shows it one slide at a time over the whole screen
     doc.kind === "deck" &&
+      !view.diff &&
       !a.draft &&
       !old &&
       button(
@@ -1863,7 +2148,119 @@ function status(a, doc) {
         },
         { "data-k": "latest" },
       ),
+    // « ? »: the keyboard shortcuts of this kind of deliverable (a mouse and a keyboard only: a phone has neither)
+    finePointer() &&
+      button("btn-quiet btn-icon cv-keys-btn", "keyboard", t("cv.keys.title"), () => showKeys(doc.kind), {
+        "data-k": "keys",
+        title: tipKeys(t("cv.keys.title"), "?"),
+        "aria-keyshortcuts": "?",
+        "aria-haspopup": "dialog",
+      }),
   );
+}
+
+/** « Plan »: a menu of the document's sections (numbered as its pages number them) or the deck's slides; a pick
+ * brings it to the top of the pane. */
+function outlineMenu(doc) {
+  const rows = outline(doc, doc.kind === "doc" ? pages.numbering(doc).heads : null);
+  if (rows.length < 2) return null;
+  const go = (id) => {
+    closePops();
+    const root = panel?.querySelector(".cv-body");
+    if (!root) return;
+    const el =
+      id === "cover"
+        ? root.querySelector(".cv-slide-wrap")
+        : root.querySelector(`.cv-sec-head[data-bid="${CSS.escape(id)}"], .cv-slide-wrap[data-block="${CSS.escape(id)}"]`);
+    if (!el) return;
+    const strip = root.querySelector(".cv-doc-changes");
+    const top = el.getBoundingClientRect().top - root.getBoundingClientRect().top + root.scrollTop;
+    root.scrollTo({ top: Math.max(0, top - (strip?.offsetHeight || 0) - 12), behavior: smooth() });
+    el.classList.add("is-changed");
+    setTimeout(() => el.classList.remove("is-changed"), 1200);
+    // the keyboard follows: the heading (or the slide) takes the focus, so Tab continues from there
+    const target = el.querySelector(".cv-ed, [tabindex]") || el;
+    target.focus?.({ preventScroll: true });
+  };
+  const pop = h(
+    "div",
+    { class: "cv-pop cv-menu cv-outline", role: "menu", "aria-label": t("cv.outline"), hidden: true },
+    rows.map((r) =>
+      h(
+        "button",
+        { type: "button", role: "menuitem", class: "cv-menu-item cv-outline-item", "data-k": `toc-${r.id}`, onclick: () => go(r.id) },
+        r.n ? h("span", { class: "cv-outline-n", text: r.n }) : null,
+        h("span", { class: "cv-outline-label", text: r.label || t("cv.slide.n", { n: r.n }) }),
+      ),
+    ),
+  );
+  const btn = button(
+    "btn-quiet btn-small cv-outline-btn",
+    "menu",
+    t("cv.outline"),
+    (e) => {
+      const openNow = pop.hidden;
+      closePops(e.currentTarget);
+      pop.hidden = !openNow;
+      if (openNow) fitPop(pop);
+      e.currentTarget.setAttribute("aria-expanded", String(openNow));
+      if (openNow) pop.querySelector("button")?.focus();
+    },
+    { "aria-haspopup": "menu", "aria-expanded": "false", "data-k": "outline" },
+  );
+  return h("div", { class: "cv-menu-wrap cv-outline-wrap" }, btn, pop);
+}
+
+/** The « ? » sheet: the shortcuts of this kind of deliverable, grouped, in a dialog over the panel (Échap or ×
+ * closes it, the focus goes back to what opened it). */
+function showKeys(kind) {
+  if (!panel || panel.hidden) return;
+  document.querySelector("body > .cv-keys")?.remove();
+  const back = document.activeElement;
+  const shut = () => {
+    dlg.remove();
+    (back?.isConnected ? back : panel.querySelector('[data-k="keys"]') || panel)?.focus?.({ preventScroll: true });
+  };
+  const closeBtn = button("btn-quiet btn-icon cv-keys-close", "cross", t("cv.keys.close"), shut, { "data-k": "keys-close" });
+  const dlg = h(
+    "div",
+    { class: "cv-keys", role: "dialog", "aria-modal": "true", "aria-labelledby": "cv-keys-title" },
+    h(
+      "div",
+      { class: "cv-keys-box" },
+      h("div", { class: "cv-keys-head" }, h("h3", { id: "cv-keys-title", text: t("cv.keys.title") }), closeBtn),
+      shortcutGroups(kind).map((g) =>
+        h(
+          "section",
+          { class: "cv-keys-group" },
+          h("h4", { text: t(g.key) }),
+          h(
+            "dl",
+            {},
+            g.rows.map((r) => [
+              h("dt", {}, h("kbd", { text: keysText(r.combo) })),
+              h("dd", { text: t(r.key) }),
+            ]),
+          ),
+        ),
+      ),
+    ),
+  );
+  dlg.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      shut();
+    } else if (e.key === "Tab") {
+      e.preventDefault(); // one control inside: the focus stays on it (a modal dialog)
+      closeBtn.focus();
+    }
+  });
+  dlg.addEventListener("click", (e) => {
+    if (e.target === dlg) shut();
+  });
+  document.body.append(dlg); // over everything, as a modal dialog (the panel is a size container)
+  closeBtn.focus();
 }
 
 function downloadMenu(doc) {
@@ -1873,9 +2270,16 @@ function downloadMenu(doc) {
       ["pptx", t("cv.download.pptx")],
       ["docx", t("cv.download.docx")],
       ["pdf", t("cv.download.pdf")],
+      ["md", t("cv.download.md")],
+      ["html", t("cv.download.html")],
     );
   else if (doc.kind === "doc")
-    items.push(["docx", t("cv.download.docx")], ["pdf", t("cv.download.pdf")]);
+    items.push(
+      ["docx", t("cv.download.docx")],
+      ["pdf", t("cv.download.pdf")],
+      ["md", t("cv.download.md")],
+      ["html", t("cv.download.html")],
+    );
   else if (doc.kind === "sheet")
     items.push(["xlsx", t("cv.download.xlsx")], ["csv", t("cv.download.csv")]);
   else {
@@ -1902,8 +2306,11 @@ function downloadMenu(doc) {
             exportAs(doc, fmt);
           },
         },
-        icon(fmt === "pdf" ? "file" : "download"),
+        icon(fmt === "pdf" ? "file" : fmt === "md" ? "markdown" : fmt === "html" ? "code" : "download"),
         h("span", { text: label }),
+        fmt === "pdf" && (doc.kind === "doc" || doc.kind === "deck")
+          ? h("kbd", { class: "cv-menu-keys", "aria-hidden": "true", text: keysText("Mod+P") })
+          : null,
       ),
     ),
   );
@@ -1949,6 +2356,12 @@ function codeZip(doc) {
 
 async function exportAs(doc, fmt) {
   if (fmt === "pdf") return printDoc(doc);
+  // Markdown and a web page are written here, from the document itself: nothing is sent
+  if (fmt === "md") return download(`${slug(doc.title)}.md`, "text/markdown;charset=utf-8", docText(doc) + "\n");
+  if (fmt === "html") {
+    const { docHtml } = await import("./canvas-export.js"); // loaded at the first web page asked for
+    return download(`${slug(doc.title)}.html`, "text/html;charset=utf-8", pageOf(doc, docHtml));
+  }
   if (fmt === "file") {
     const files = cc.filesOf(doc);
     const f = files.find((x) => x.name === view.file) || files[cc.entryIndex(files)];
@@ -2035,6 +2448,32 @@ function copyDoc(doc) {
   return copyText(docText(doc), t("cv.copied"));
 }
 
+/** The document or the deck as one web page (canvas-export.js): its pictures embedded from the bytes this browser
+ * keeps, each with its credit; its notes and sources at the end. */
+function pageOf(doc, docHtml) {
+  const aid = aidOf(doc);
+  const en = (doc.lang || state.prefs.lang) === "en";
+  const word = (k) => CANVAS_STRINGS[en ? "en" : "fr"][k] || t(k);
+  return docHtml(doc, {
+    lang: en ? "en" : "fr",
+    notes: doc.kind === "doc" ? pages.footnotes(doc) : [],
+    image: (id) => {
+      const m = id && cm.entryOf(conv, aid, id, doc.media);
+      if (!m?.data) return null;
+      const fmt = m.fmt === "png" ? "png" : m.fmt === "webp" ? "webp" : "jpeg";
+      return { src: `data:image/${fmt};base64,${m.data}`, credit: mediaMeta(doc, id, aid)?.credit || "" };
+    },
+    words: {
+      credit: word("cv.credit"),
+      source: word("cv.html.source"),
+      notes: word("cv.html.notes"),
+      sources: word("cv.html.sources"),
+      speaker: word("cv.html.speaker"),
+      made: word("cv.html.made"),
+    },
+  });
+}
+
 /** The document as Markdown (copy, and what « Copier » puts in an e-mail or a note). */
 export function docText(doc) {
   const out = [`# ${doc.title || ""}`];
@@ -2087,6 +2526,7 @@ export function docText(doc) {
 
 function bodyOf(a, doc) {
   const kind = doc.kind || a.kind;
+  if (view.diff && cmp && canCompare(a)) return compareView(a);
   if (kind === "code") return codeView(a, doc);
   if (kind === "sheet") return sheetView(a, doc);
   citeSources = doc.sources || []; // every view names its own sources in its chips, never another artifact's
@@ -2134,6 +2574,12 @@ function editHintId() {
 // the controls inside a slide that act by themselves (a source chip, a link, a credit's ⓘ): neither the editing of
 // the text around them nor a phone's « touch the slide to present » may swallow them
 const OWN_CONTROLS = "a, summary, details, .cv-cite, .cv-slide-src, button";
+
+/** Words of ``el`` selected by a drag (a click after it must not turn them into a caret). */
+function dragged(el) {
+  const sel = window.getSelection?.();
+  return !!sel && !sel.isCollapsed && sel.toString().trim().length > 0 && el.contains(sel.anchorNode);
+}
 
 function editable(
   tag,
@@ -2276,6 +2722,9 @@ function editable(
   };
   // a source chip, a link or a credit inside the text is its own control: it opens, it never starts the editing
   el.addEventListener("click", (e) => {
+    // words selected by a drag stay selected (to read, copy or « Demander à Bird »), as in a document viewer: a
+    // click, not a drag, starts the editing
+    if (!el.isContentEditable && dragged(el)) return;
     if (!el.isContentEditable && e.target.closest?.(OWN_CONTROLS)) return;
     start(e); // the caret where the person clicked (never all of the text selected)
   });
@@ -4408,6 +4857,7 @@ function mdBlock(text, path) {
   box.addEventListener("click", (e) => {
     // a click inside the text being edited places the caret, it never starts the edit over
     if (e.target.closest("a") || box.classList.contains("is-raw")) return;
+    if (dragged(box)) return; // words selected by a drag stay selected (editable() does the same)
     start(e);
   });
   box.addEventListener("keydown", (e) => {
@@ -5135,9 +5585,24 @@ function docChangeStrip(a) {
   if (!v || !prev) return el;
   const changes = Array.isArray(v.changes) && v.changes.every((c) => "plus" in c) ? v.changes : diffBlocks(prev.doc, v.doc);
   const word = (n) => t(n === 1 ? "cv.changes.word" : "cv.changes.words", { n });
+  // a document renamed: « titre · Nouveau nom », a click goes back to its cover
+  const renamed =
+    (prev.doc.title || "") !== (v.doc.title || "") &&
+    h(
+      "button",
+      {
+        type: "button",
+        class: "cv-change cv-st-changed",
+        "data-k": "change-title",
+        onclick: (e) => (e.currentTarget.closest(".cv-body") || panel)?.scrollTo({ top: 0, behavior: smooth() }),
+      },
+      h("span", { class: "cv-change-what", text: t("cv.cmp.doctitle") }),
+      h("span", { class: "cv-change-name", text: v.doc.title || "" }),
+    );
   el.append(
     h("strong", { text: t("cv.version.n", { n: v.n }) }),
-    ...(changes.length
+    renamed || "",
+    ...(changes.length || renamed
       ? changes.slice(0, 6).map((c) =>
           h(
             "button",
@@ -5170,6 +5635,157 @@ function docChangeStrip(a) {
       : [h("span", { class: "cv-muted", text: t("cv.changes.none") })]),
   );
   return el;
+}
+
+// ------------------------------------------------------------------ « Afficher les modifications »
+
+/** A version shown that has one before it (a document, a deck or code: a sheet's cells have their own history). */
+const canCompare = (a) => !!a && !a.draft && a.cur > 0 && a.kind !== "sheet" && current(a)?.kind !== "sheet";
+
+// the comparison's word and line diffs (canvas-compare.js), loaded the first time changes are shown
+let cmp = null;
+
+/** The comparison on or off (the version menu, the status row, Ctrl+Alt+Maj+H); said aloud. */
+async function toggleDiff(on = !view.diff) {
+  const a = art(view.aid);
+  if (on && !canCompare(a)) return announce(t("cv.cmp.none.first"));
+  if (on && !cmp) {
+    try {
+      cmp = await import("./canvas-compare.js");
+    } catch {
+      return toast(t("cv.cmp.failed"), "error");
+    }
+  }
+  view.diff = on;
+  if (on && view.find) view.find = null; // one view at a time: the comparison is read only
+  closePops();
+  render();
+  announce(t(on ? "cv.cmp.on" : "cv.cmp.off"));
+  restorePath(on ? "compare-off" : "compare");
+}
+
+/** One text with its changes: kept words as they are, removed ones struck through, added ones underlined (a word
+ * processor's « track changes »); the change is said to a screen reader, not only shown in colour. */
+function diffText(tag, cls, d) {
+  return h(
+    tag,
+    { class: cls },
+    d.map(([op, x]) =>
+      op === "=" || !x.trim()
+        ? x
+        : h(
+            op === "+" ? "ins" : "del",
+            {},
+            h("span", { class: "sr-only", text: `${t(op === "+" ? "cv.cmp.ins" : "cv.cmp.del")} ` }),
+            x,
+          ),
+    ),
+  );
+}
+
+/** The comparison view: what the version shown changed from the one before, section by section (a document, a
+ * deck: word by word) or file by file (code: line by line), with « Revenir à la vN » and « Masquer ». */
+function compareView(a) {
+  const v = a.versions[a.cur];
+  const prev = a.versions[a.cur - 1];
+  const kind = v.doc.kind || a.kind;
+  const items = [];
+  let plus = 0;
+  let minus = 0;
+  if (kind === "code") {
+    for (const f of cmp.compareFiles(cc.filesOf(prev.doc), cc.filesOf(v.doc))) {
+      const add = f.lines.filter((r) => r.op === "+").length;
+      const del = f.lines.filter((r) => r.op === "-").length;
+      plus += add;
+      minus += del;
+      items.push(
+        h(
+          "article",
+          { class: "cv-cmp-item", "data-file": f.name },
+          h(
+            "h3",
+            { class: "cv-cmp-name" },
+            h("span", { class: "cv-cmp-title", text: f.name }),
+            h("span", { class: `cv-change-what cv-st-${f.status}`, text: t(`cv.cmp.f.${f.status}`) }),
+            add ? h("span", { class: "cv-plus", text: `+${add}` }) : null,
+            del ? h("span", { class: "cv-minus", text: `−${del}` }) : null,
+          ),
+          h(
+            "pre",
+            { class: "cv-cmp-code", tabindex: "0", "aria-label": t("cv.cmp.file", { name: f.name }) },
+            f.lines.map((r) =>
+              r.op === "…"
+                ? h("span", { class: "cv-cmp-line is-fold", text: t("cv.cmp.fold", { n: r.n }) })
+                : h(
+                    "span",
+                    { class: `cv-cmp-line${r.op === "+" ? " cv-cmp-plus" : r.op === "-" ? " cv-cmp-minus" : ""}` },
+                    h("span", { class: "cv-cmp-ln", "aria-hidden": "true", text: String(r.b ?? r.a ?? "") }),
+                    h("span", { class: "cv-cmp-sign", "aria-hidden": "true", text: r.op === "=" ? " " : r.op === "+" ? "+" : "−" }),
+                    r.op !== "=" ? h("span", { class: "sr-only", text: `${t(r.op === "+" ? "cv.cmp.ins" : "cv.cmp.del")} ` }) : null,
+                    h("span", { class: "cv-cmp-text", text: r.text || " " }),
+                  ),
+            ),
+          ),
+        ),
+      );
+    }
+  } else {
+    for (const c of cmp.compareDocs(prev.doc, v.doc)) {
+      const n = cmp.diffCounts(c.body);
+      const nt = cmp.diffCounts(c.title);
+      plus += n.plus + nt.plus;
+      minus += n.minus + nt.minus;
+      items.push(
+        h(
+          "article",
+          { class: `cv-cmp-item cv-st-${c.status}`, "data-bid": c.id },
+          h(
+            "h3",
+            { class: "cv-cmp-name" },
+            diffText("span", "cv-cmp-title", c.title.length ? c.title : [["=", c.name || ""]]),
+            c.id === "title"
+              ? h("span", { class: "cv-change-what", text: t("cv.cmp.doctitle") })
+              : h("span", { class: `cv-change-what cv-st-${c.status}`, text: t(`cv.changes.${c.status}`) }),
+          ),
+          c.body.length ? diffText("p", "cv-cmp-body", c.body) : null,
+        ),
+      );
+    }
+  }
+  const word = (k) => (kind === "code" ? t("cv.cmp.lines", { n: k }) : t(k === 1 ? "cv.changes.word" : "cv.changes.words", { n: k }));
+  const summary = items.length
+    ? [plus ? `+${word(plus)}` : "", minus ? `−${word(minus)}` : ""].filter(Boolean).join(" · ")
+    : "";
+  return h(
+    "div",
+    { class: `cv-body cv-compare cv-kind-${kind}`, "data-k": "compare-view" },
+    h(
+      "div",
+      { class: "cv-cmp-bar", role: "group", "aria-label": t("cv.cmp.title", { n: v.n, p: prev.n }) },
+      h(
+        "p",
+        { class: "cv-cmp-head" },
+        h("strong", { text: t("cv.cmp.title", { n: v.n, p: prev.n }) }),
+        summary ? h("span", { class: "cv-cmp-sum", text: summary }) : null,
+      ),
+      h(
+        "div",
+        { class: "cv-cmp-actions" },
+        button("btn-outline btn-small", "retry", t("cv.cmp.restore", { n: prev.n }), () => {
+          view.diff = false;
+          restoreOld(a, prev);
+        }, { "data-k": "compare-restore" }),
+        button("btn-quiet btn-small", "eye", t("cv.cmp.hide"), () => toggleDiff(false), {
+          "data-k": "compare-off",
+          title: tipKeys(t("cv.cmp.hide"), "Mod+Alt+Shift+H"),
+          "aria-keyshortcuts": ariaKeys("Mod+Alt+Shift+H", MAC),
+        }),
+      ),
+    ),
+    items.length
+      ? h("div", { class: "cv-cmp-list" }, items)
+      : h("p", { class: "cv-cmp-empty", text: t("cv.cmp.empty", { n: v.n, p: prev.n }) }),
+  );
 }
 
 function fileTabs(files, open) {

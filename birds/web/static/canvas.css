@@ -5363,3 +5363,454 @@ button.cv-change .cv-change-name {
     outline-offset: 0;
   }
 }
+
+/* ------------------------------------------------------------------ the editors' standard pass (10/12/2026)
+   docs/measures/editors-standard-2026-12-10.md: a title renamed in place, « Plan », « Modifications » and « ? » in
+   the status row, the comparison of two versions, the bar over selected words, shortcuts in menus. */
+
+/* the title: a button that reads as the title (a word processor's document name), a soft box on hover and focus */
+.cv-title-btn {
+  display: block;
+  max-inline-size: calc(100% + 12px);
+  margin: -2px -6px;
+  padding: 2px 6px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-s);
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: start;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: text;
+}
+.cv-title-btn:hover {
+  border-color: var(--line);
+}
+.cv-title-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.cv-title-input {
+  display: block;
+  inline-size: calc(100% + 12px);
+  margin: -2px -6px;
+  padding: 1px 6px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-s);
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  letter-spacing: inherit;
+}
+.cv-title-input:focus {
+  outline: 2px solid var(--accent-soft);
+  outline-offset: 0;
+}
+
+/* the status row: its words first, its tools at the end of the same row */
+.cv-status:not(.is-old) {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-block-size: 33px;
+  padding-block: 2px;
+}
+.cv-status:not(.is-old) > span[role="status"] {
+  flex: 1;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cv-status .btn {
+  flex: none;
+  white-space: nowrap;
+}
+.cv-status .cv-menu-wrap {
+  flex: none;
+}
+.cv-keys-btn {
+  inline-size: 32px;
+  block-size: 32px;
+}
+/* a narrow panel: « Plan » and « Modifications » keep their icon, their name stays in aria-label and tooltip */
+@container cvpanel (max-width: 560px) {
+  .cv-status .cv-outline-btn .btn-label,
+  .cv-status .cv-compare-btn .btn-label {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+.cv-outline-btn,
+.cv-compare-btn {
+  position: relative;
+}
+.cv-outline {
+  max-block-size: min(60vh, 420px);
+  overflow-y: auto;
+  min-inline-size: 16rem;
+  max-inline-size: min(24rem, calc(100vw - 32px));
+}
+.cv-outline-item {
+  align-items: baseline;
+}
+.cv-outline-n {
+  flex: none;
+  min-inline-size: 1.6rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.cv-outline-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cv-slide-wrap.is-changed {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+  border-radius: var(--radius-s);
+}
+/* a shortcut shown at the end of a menu row (« Ctrl+P ») */
+.cv-menu-keys {
+  margin-inline-start: auto;
+  padding-inline-start: 12px;
+  color: var(--muted);
+  font: 0.75rem / 1 var(--mono);
+  white-space: nowrap;
+}
+.cv-ver-cmp {
+  margin-block-start: 4px;
+  border-block-start: 1px solid var(--line);
+  border-radius: 0;
+}
+.cv-ver-cmp[aria-checked="true"] {
+  color: var(--link, var(--accent));
+  font-weight: 600;
+}
+
+/* « ? »: the shortcuts, a dialog over the panel */
+.cv-keys {
+  position: fixed;
+  inset: 0;
+  z-index: 220;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: var(--backdrop, rgb(0 0 0 / 0.35));
+}
+.cv-keys-box {
+  inline-size: min(100%, 30rem);
+  max-block-size: calc(100% - 16px);
+  overflow-y: auto;
+  padding: 16px 20px 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-l, 14px);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-lg);
+}
+.cv-keys-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-block-end: 4px;
+}
+.cv-keys-head h3 {
+  margin: 0;
+  font: 600 var(--fs-m) / 1.3 var(--display);
+}
+.cv-keys-group h4 {
+  margin: 14px 0 6px;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.cv-keys-group dl {
+  display: grid;
+  grid-template-columns: minmax(8.5rem, max-content) 1fr; /* one column of keys for every group */
+  gap: 6px 14px;
+  margin: 0;
+  align-items: baseline;
+}
+.cv-keys-group dt {
+  margin: 0;
+}
+.cv-keys-group dd {
+  margin: 0;
+  font-size: var(--fs-s);
+}
+.cv-keys kbd {
+  display: inline-block;
+  min-inline-size: 1.6em;
+  padding: 2px 7px;
+  border: 1px solid var(--line-strong, var(--line));
+  border-block-end-width: 2px;
+  border-radius: 6px;
+  background: var(--surface-2, var(--bg));
+  color: var(--ink);
+  font: 0.78rem / 1.4 var(--mono);
+  text-align: center;
+  white-space: nowrap;
+}
+
+/* « Afficher les modifications »: the version against the one before it */
+.cv-compare {
+  padding-block-start: 0;
+}
+.cv-cmp-bar {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 6;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 -18px 16px;
+  padding: 10px 18px;
+  border-block-end: 1px solid var(--line);
+  background: var(--surface);
+}
+.cv-cmp-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin: 0;
+  font-size: var(--fs-s);
+}
+.cv-cmp-sum {
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+.cv-cmp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.cv-cmp-list {
+  display: grid;
+  gap: 12px;
+  max-inline-size: 52rem;
+  margin-inline: auto;
+}
+.cv-cmp-item {
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+.cv-cmp-item.cv-st-added {
+  border-inline-start: 3px solid var(--eco);
+}
+.cv-cmp-item.cv-st-removed {
+  border-inline-start: 3px solid var(--danger-ink);
+}
+.cv-cmp-item.cv-st-changed {
+  border-inline-start: 3px solid var(--accent);
+}
+.cv-cmp-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin: 0 0 6px;
+  font: 600 var(--fs-m) / 1.35 var(--display);
+  color: var(--ink);
+}
+.cv-cmp-name .cv-change-what,
+.cv-cmp-name .cv-plus,
+.cv-cmp-name .cv-minus {
+  font-family: var(--sans);
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--muted);
+}
+.cv-cmp-name .cv-change-what.cv-st-added,
+.cv-cmp-name .cv-plus {
+  color: var(--eco);
+}
+.cv-cmp-name .cv-change-what.cv-st-removed,
+.cv-cmp-name .cv-minus {
+  color: var(--danger-ink);
+}
+.cv-cmp-body {
+  margin: 0;
+  color: var(--ink);
+  font-size: var(--fs-s);
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* an addition underlined on green, a removal struck through on red: never colour alone */
+.cv-compare ins {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+  background: var(--eco-soft);
+  color: var(--ink);
+  border-radius: 3px;
+  padding-inline: 1px;
+}
+.cv-compare del {
+  text-decoration: line-through;
+  background: var(--danger-bg);
+  color: var(--danger-ink);
+  border-radius: 3px;
+  padding-inline: 1px;
+}
+.cv-cmp-empty {
+  margin: 24px auto;
+  max-inline-size: 36rem;
+  color: var(--muted);
+  text-align: center;
+}
+.cv-cmp-code {
+  display: grid;
+  margin: 8px -16px -14px;
+  padding: 6px 0;
+  overflow-x: auto;
+  border-block-start: 1px solid var(--line);
+  border-radius: 0 0 var(--radius) var(--radius);
+  background: var(--code-bg, var(--surface));
+  font: 0.8rem / 1.55 var(--mono);
+}
+.cv-cmp-code:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.cv-cmp-line {
+  display: grid;
+  grid-template-columns: 3.2em 1.4em 1fr;
+  padding-inline-end: 12px;
+  white-space: pre;
+}
+.cv-cmp-line.cv-cmp-plus {
+  background: var(--eco-soft);
+}
+.cv-cmp-line.cv-cmp-minus {
+  background: var(--danger-bg);
+}
+.cv-cmp-line.is-fold {
+  display: block;
+  padding: 2px 12px;
+  color: var(--muted);
+  font-family: var(--sans);
+}
+.cv-cmp-ln {
+  padding-inline-end: 8px;
+  color: var(--muted);
+  text-align: end;
+  user-select: none;
+}
+.cv-cmp-sign {
+  color: var(--muted);
+  user-select: none;
+}
+@media (max-width: 640px) {
+  .cv-cmp-bar {
+    margin-inline: -10px;
+    padding-inline: 10px;
+  }
+  .cv-cmp-item {
+    padding: 12px;
+  }
+  .cv-cmp-code {
+    margin-inline: -12px;
+  }
+}
+
+/* words selected → « Demander à Bird » / « Copier », over the words */
+.cv-selbar {
+  position: fixed;
+  z-index: 70;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  max-inline-size: min(26rem, calc(100vw - 16px));
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-lg);
+}
+.cv-selbar[hidden] {
+  display: none;
+}
+.cv-selbar.is-asking {
+  inline-size: min(26rem, calc(100vw - 16px));
+  border-radius: var(--radius);
+}
+.cv-selbar-ask {
+  color: var(--link, var(--accent));
+  font-weight: 600;
+}
+.cv-selbar-form {
+  display: flex;
+  flex-wrap: wrap;
+  flex: 1 1 100%;
+  gap: 4px;
+  padding: 2px;
+}
+.cv-selbar.is-asking > .btn {
+  display: none; /* the field takes the bar: Échap gives the two buttons back with a new selection */
+}
+.cv-selbar-quote {
+  flex: 1 1 100%;
+  margin: 0 0 2px;
+  padding-inline: 4px;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cv-selbar-form[hidden] {
+  display: none;
+}
+.cv-selbar-form input {
+  flex: 1;
+  min-inline-size: 0;
+  min-block-size: 36px;
+  padding: 4px 10px;
+  border: 1px solid var(--control-line, var(--line));
+  border-radius: var(--radius-s);
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-s);
+}
+.cv-selbar-form input:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 0;
+}
+@media (pointer: coarse) {
+  .cv-selbar .btn {
+    min-block-size: 44px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cv-slide-wrap.is-changed {
+    transition: none;
+  }
+}
+
+/* no keyboard on a touch screen: the shortcuts are not shown in its menus */
+@media (hover: none) {
+  .cv-menu-keys {
+    display: none;
+  }
+}
