@@ -327,6 +327,11 @@ def web_search(args: dict, ctx) -> str:
     query = card_ids_out(" ".join(str(args.get("query") or "").split()), ctx)
     alt = card_ids_out(" ".join(str(args.get("alt_query") or "").split()), ctx)[:120]
     alt = alt if alt and S.R.fold(alt) != S.R.fold(query) else ""
+    if not query:
+        # an empty query never leaves the machine: it is an invalid call, answered at once (no egress, no wait)
+        ctx.step_info = {"backend": getattr(backend, "name", "?"), "label": getattr(backend, "label", ""),
+                         "code": "empty_query"}  # fmt: skip
+        raise ToolError("web_search needs a non-empty query: write the words to search for")
     fix = getattr(ctx, "spelling", None) or {}
     if fix.get("from") and fix.get("to"):
         # « george brassen » resolved to Georges Brassens by the card this turn: the corrected form is searched too,

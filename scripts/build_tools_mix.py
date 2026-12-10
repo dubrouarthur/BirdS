@@ -2820,6 +2820,13 @@ def build(n: int = 6000, seed: int = 0, heldout_share: float = 0.12) -> dict:
         st[split]["router"] += sum(r["task"] == "router" for r in r3[split])
         st[split]["tool_call_extra"] += sum(r["task"] == "tool_call_extra" for r in r3[split])
         st[split]["fr"] += sum(r["lang"] == "fr" for r in r3[split])
+        routed = [r for r in r3[split] if r["task"] == "router"]
+        st[split]["negatives"] += sum(_negative(json.loads(r["messages"][-1]["content"])) for r in routed)
+        st[split]["follow_ups"] += sum("Tour précédent" in r["messages"][-2]["content"] for r in routed)
+        st[split]["canvas"] += sum(
+            "Livrable ouvert" in r["messages"][-2]["content"] or "Open deliverable" in r["messages"][-2]["content"]
+            for r in routed
+        )  # fmt: skip
     st["held_out_templates"] = sorted(set(st["held_out_templates"]) | set(r3["held"]))
     st["retrain_v3"] = r3["stats"]
     out["stats"] = st
