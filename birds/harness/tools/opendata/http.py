@@ -70,6 +70,9 @@ HOSTS: dict[str, tuple[float, float]] = {
     # fuel prices near a place (fuel.py): « Prix des carburants en France - flux instantané » on the Ministry of the
     # Economy's Opendatasoft portal, keyless (Licence Ouverte 2.0); the feed is refreshed every ten minutes: ten minutes
     "data.economie.gouv.fr": (0.3, 600.0),
+    # MCP connectors asked in the chat (birds/harness/tools/connectors.py): the official MCP registry's public API,
+    # keyless; a server's entry changes rarely: one day
+    "registry.modelcontextprotocol.io": (0.3, DAY),
 }
 for _host, (_gap, _) in HOSTS.items():
     geo.INTERVALS.setdefault(_host, _gap)

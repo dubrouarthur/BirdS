@@ -79,7 +79,9 @@ def test_catalogue_is_small_static_and_lists_only_available_modules():
         # 7 626 (FR) / 7 434 (EN) with the diagrams and the QR codes (make_diagram, make_qr, 10/12/2026: +342
         # characters FR / +337 EN for two modules, about +90 tokens ESTIMATED, no tokenizer here: re-measure with the
         # real tokenizer and tighten)
-        assert len(t) < 7650
+        # 7 788 (FR) / 7 590 (EN) with the chat's MCP connectors (connect_mcp, 10/12/2026, docs/MCP.md: +162
+        # characters FR / +156 EN, one line and one example, about +45 tokens ESTIMATED, no tokenizer here)
+        assert len(t) < 7800
         for m in catalog.MODULES:
             assert (f"- {m.name}(" in t) == m.available
     assert "data_analysis(" in catalog.text("fr", R.available_names(Config(workspace=Path("."), allow_python=True)))

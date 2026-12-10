@@ -1,0 +1,128 @@
+/* « Bird est en bêta » (beta-pause.js): every hosted model switched off in the console. Loaded with the dialog.
+   Colours are the design tokens: light and dark follow app.css. */
+
+.bp-sheet {
+  inline-size: min(36rem, calc(100vw - 24px));
+  max-block-size: calc(100dvh - 24px);
+  padding: 24px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-lg);
+  overflow-y: auto;
+}
+.bp-sheet[open] {
+  animation: bp-rise 0.22s var(--ease-out);
+}
+.bp-sheet::backdrop {
+  background: var(--backdrop);
+}
+@keyframes bp-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+.bp-title {
+  margin: 0;
+  font: 700 1.2rem/1.3 var(--sans);
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+.bp-lead {
+  margin: 8px 0 0;
+  color: var(--ink-2);
+  line-height: 1.55;
+}
+.bp-film {
+  margin: 16px 0 0;
+}
+.bp-frame {
+  position: relative;
+  overflow: hidden;
+  border-radius: 14px;
+  background: var(--surface-2, #000);
+  aspect-ratio: 16 / 9;
+}
+.bp-video {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+}
+.bp-play {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  inline-size: max-content;
+  block-size: 44px;
+  padding: 0 18px 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: rgb(13 13 16 / 0.72);
+  color: #fff;
+  font: 600 var(--fs-s, 0.875rem) / 1 var(--sans);
+  cursor: pointer;
+}
+.bp-play[hidden] {
+  display: none;
+}
+.bp-play:hover {
+  background: rgb(13 13 16 / 0.86);
+}
+.bp-play:focus-visible {
+  outline: 3px solid #fff;
+  box-shadow: 0 0 0 5px var(--accent);
+  outline-offset: 2px;
+}
+.bp-play-icon {
+  inline-size: 0;
+  block-size: 0;
+  border-block: 8px solid transparent;
+  border-inline-start: 13px solid currentColor;
+}
+.bp-credit {
+  margin-block-start: 6px;
+  color: var(--muted);
+  font-size: var(--fs-xs, 0.75rem);
+}
+.bp-ask {
+  margin: 14px 0 0;
+  line-height: 1.55;
+}
+.bp-mail {
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+}
+.bp-acts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-block-start: 20px;
+}
+.bp-write {
+  text-decoration: none;
+}
+@media (max-width: 480px) {
+  .bp-sheet {
+    padding: 18px;
+    border-radius: 18px;
+  }
+  .bp-acts > * {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bp-sheet[open] {
+    animation: none;
+  }
+}
