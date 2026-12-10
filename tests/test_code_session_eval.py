@@ -30,6 +30,7 @@ def test_the_judges_read_code():
     assert cse.green_share("body{color:#1565c0}") == 0.0
     files = cse.fenced("Voici :\n```js\nlet x = 1;\n```\n")
     assert files[0]["text"] == "let x = 1;\n"
+    assert cse.fenced("```html index.html\n<p>a</p>\n```")[0]["name"] == "index.html"
     assert cse.names_cited("La fonction computeTip() calcule") == ["computeTip"]
     turn = {"expect": "change", "has": [r"localStorage"]}
     got = {"answer": "J'ai ajouté la sauvegarde.", "doc": None, "status": 200, "steps": []}

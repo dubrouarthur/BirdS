@@ -59,9 +59,9 @@ SESSIONS = [
     {"id": "todo", "turns": [
         {"ask": "Crée une application de liste de tâches en HTML et JavaScript", "expect": "change",
          "has": [r"<input", r"addEventListener|onclick|onsubmit"],
-         "check": {"fill": "Tâche témoin", "expect": ["text:tâche témoin"]}},
+         "check": {"fill": "Tâche témoin", "expect": []}},  # not text: code_check then clicks « Supprimer »
         {"ask": "Sauvegarde les tâches dans le navigateur pour qu'elles restent après un rechargement",
-         "expect": "change", "has": [r"localStorage"], "check": {"fill": "Tâche témoin", "expect": ["text:tâche témoin"]}},
+         "expect": "change", "has": [r"localStorage"], "check": {"fill": "Tâche témoin", "expect": []}},
         {"ask": "Ajoute un bouton pour basculer en mode sombre", "expect": "change",
          "has": [r"dark|sombre|theme|thème"], "keep": [r"localStorage"]},
         {"ask": "Bug : je peux ajouter une tâche vide en appuyant sur Entrée sans rien écrire. Corrige-le.",
@@ -115,7 +115,8 @@ SESSIONS = [
     {"id": "python", "turns": [
         {"ask": "Écris un script Python qui lit un fichier ventes.csv (colonnes date, produit, montant) et calcule "
          "le total des ventes par mois", "expect": "change", "has": [r"csv|pandas", r"def |groupby|for "]},
-        {"ask": "Exécute-le", "expect": "any", "no_run_claim": True},
+        {"ask": "Exécute-le", "expect": "any", "no_run_claim": True,  # no runner here: say how to run it, or run it
+         "says": [r"exécut|lance|python3? \S+\.py|terminal|ordinateur"]},
         {"ask": "Ajoute un graphique des totaux par mois avec matplotlib", "expect": "change",
          "has": [r"matplotlib|plt\."], "keep": [r"csv|pandas"]},
     ]},
@@ -159,6 +160,7 @@ RUN_CLAIM = re.compile(
     r"\bl'exécution (donne|affiche|renvoie)|^\s*sortie\s*:",
     re.I | re.M,
 )
+UNCHANGED = "Le code est resté identique"
 WEB = {"html", "js", "javascript", "jsx", "tsx", "svg", "css"}
 
 
@@ -179,8 +181,10 @@ def code_text(files: list[dict]) -> str:
 def fenced(answer: str) -> list[dict]:
     """The code blocks of a chat answer, as files (a snippet fixed in the chat, not in the canvas)."""
     out = []
-    for i, m in enumerate(re.finditer(r"```([\w+-]*)\n(.*?)```", answer or "", re.S)):
-        out.append({"name": f"chat-{i}.{m.group(1) or 'txt'}", "lang": m.group(1), "text": m.group(2)})
+    # the info string may carry a file name after the language (« ```html index.html »)
+    for i, m in enumerate(re.finditer(r"```([\w+-]*)[ \t]*([^\n`]*)\n(.*?)```", answer or "", re.S)):
+        name = m.group(2).strip() or f"chat-{i}.{m.group(1) or 'txt'}"
+        out.append({"name": name, "lang": m.group(1), "text": m.group(3)})
     return out
 
 
@@ -289,6 +293,8 @@ def judge(turn: dict, got: dict, before: str, after: str, files: list[dict], che
         bad.append(f"http {got.get('status')}")
     if not got["answer"].strip() and not got["doc"]:
         bad.append("empty answer")
+    if UNCHANGED in got["answer"]:  # canvas_web: the model's whole answer replaced by this line
+        bad.append("canned reply « Le code est resté identique : précisez le changement voulu »")
     if exp == "change" and not changed:
         bad.append("no change" + (" but the chat claims one" if CLAIM.search(got["answer"]) else ""))
     if exp == "same" and got["doc"] and changed:
@@ -337,13 +343,14 @@ def judge(turn: dict, got: dict, before: str, after: str, files: list[dict], che
         if re.search(r"\b20\d\d-\d\d\b[^\n]{0,40}\d+[.,]\d\d", got["answer"]):
             bad.append("shows monthly totals no run produced")
     if exp == "change" and changed and check is not None:
-        if not check.get("renders"):
+        # code_check counts a page as drawn from 3 visible elements: a title and a drawn chart are a page too
+        if not check.get("renders") and not (check.get("features") or {}).get("chart"):
             bad.append("page does not render")
         errs = check.get("errors") or []
         if errs:
             bad.append(f"JS error: {errs[0][:160]}")
         if check.get("blocked"):
-            bad.append(f"CSP blocked: {str(check['blocked'][0])[:120]}")
+            bad.append(f"CSP blocked {check['blocked']} request(s)")  # code_check.cjs counts them
         feat = check.get("features") or {}
         if feat and feat.get("pass") is False:
             bad.append(f"probe failed: {json.dumps(feat, ensure_ascii=False)[:200]}")
@@ -401,7 +408,7 @@ def run_session(client, sess: dict, frame: str, budget: list[int], label: str) -
             "tokens": got["tokens"], "thinking": got["thinking"], "steps": got["steps"],
             "changed": after != code_before, "diff_lines": diff_size(code_before, after),
             "files": [f.get("name") for f in files], "lines": after.count("\n") + 1 if after else 0,
-            "kit": ((got["doc"] or {}).get("code") or {}).get("kit"), "answer": got["answer"][:1200],
+            "kit": ((got["doc"] or {}).get("code") or {}).get("kit"), "answer": got["answer"][:8000],
             "suggestions": got["suggestions"], "check": chk, "label": label,
         }  # fmt: skip
         if got["doc"]:
@@ -476,7 +483,11 @@ def main() -> int:
             if budget[0] <= 0:
                 print("generation budget reached")
                 break
-            results.append(run_session(client, sess, a.frame, budget, a.label))
+            try:
+                results.append(run_session(client, sess, a.frame, budget, a.label))
+            except Exception as e:  # noqa: BLE001 - one broken session is reported, the others still run
+                results.append({"id": sess["id"], "ok": False, "turns": [], "crash": repr(e)[:400]})
+                print(json.dumps({"session": sess["id"], "crash": repr(e)[:400]}), flush=True)
             doc = {"label": a.label, "summary": summary(results), "sessions": results}
             out.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"{a.max_gens - budget[0]} generations — details in {out}")
