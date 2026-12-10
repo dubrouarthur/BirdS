@@ -1252,7 +1252,8 @@ class Hooks:
     # the reasoning as it is written (redacted, whole words, a few at a time): the page shows Bird thinking while it
     # thinks, not after. ``on_think("")`` first marks a new reasoning (a new generation): the page starts over
     on_think: Callable[[str], None] | None = None
-    # one finished reasoning of the run, as soon as its generation ends: {"at", "text", "seconds"} (Run.thoughts).
+    # one finished reasoning of the run, as soon as its generation ends: {"at", "text", "seconds", "tokens"}
+    # (Run.thoughts; ``tokens``: think_tokens, the same figure the Consumption panel sums as « dont réflexion »).
     # The page places it in the trace before the step ``at``: search, pages read, code run and what the model
     # thought between them, in the order they happened
     on_thought: Callable[[dict], None] | None = None
@@ -1260,6 +1261,24 @@ class Hooks:
 
 THOUGHT_CHARS = 6000  # of one reasoning kept in the trace (the model's context keeps it whole)
 MAX_THOUGHTS = 40  # reasonings kept in one run's trace (a long agent run: the last ones)
+
+
+def think_tokens(out: dict, reasoning: str, opener: str = "") -> int:
+    """The tokens of one generation that were reasoning: the server's count of that generation (``completion_tokens``;
+    characters / 4 when it gave none, like meter.report), shared by the characters it wrote before closing the
+    reasoning. ``opener``: the reasoning's first words sent with the prompt (reflexion.scaffold), not written by the
+    model. The figure of the trace's « Réflexion · 4 s · 310 jetons » and of the panel's « dont réflexion » (the sum
+    of the step entries' ``think_tokens``, meter.report): one count, never two that disagree.
+
+    Idea after Kimi CLI's « Thought for Xs · N tokens » (MoonshotAI, Apache-2.0); no code taken."""
+    total = meter.tokens_of(out, "completion")
+    mind = max(0, len(reasoning or "") - len(opener or ""))
+    written = out.get("completion_chars")
+    if not isinstance(written, int) or written <= 0:
+        written = max(0, len(out.get("text") or "") - len(opener or ""))
+    if total <= 0 or mind <= 0 or written <= 0:
+        return 0
+    return min(total, round(total * min(1.0, mind / written)))
 
 
 @dataclass
@@ -2996,6 +3015,7 @@ class Agent:
                     break
                 step_thinking = thinking
                 t_gen = time.monotonic()
+                opener, cut_tokens = "", None  # cut_tokens: the reasoning's tokens when its budget closed it
                 try:
                     with gpu:
                         offered = [t for t in self.tools if t["function"]["name"] not in withdrawn]
@@ -3030,6 +3050,9 @@ class Agent:
                                     if k in out
                                 }
                             )
+                            # this generation was nothing but reasoning: all its tokens are the reasoning's
+                            cut_tokens = meter.tokens_of(out, "completion")
+                            run.usage[-1]["think_tokens"] = cut_tokens
                             # budget forcing: what was reasoned is kept, the reasoning is closed with a short note
                             # and the model answers from there (a loop is cut at its start by the client)
                             run.think_cut = True
@@ -3100,6 +3123,7 @@ class Agent:
                         if k in out
                     }
                 )
+                step_usage, step_out = run.usage[-1], out  # this step's generation (a continued call adds its own)
                 text = out.get("text") or ""
                 if step_thinking and "</think>" not in text:
                     # ran out of budget while reasoning: there is no answer. A call written before the reasoning
@@ -3114,7 +3138,10 @@ class Agent:
                 content, run.reasoning = guard.redact(parsed["content"]), parsed["reasoning"]
                 if parsed["reasoning"]:
                     reasonings.append(parsed["reasoning"])
-                    self._thought(run, parsed["reasoning"], stream, t_gen)
+                    if cut_tokens is None:  # a closed budget: counted on the reasoning's own generation above
+                        step_usage["think_tokens"] = think_tokens(step_out, parsed["reasoning"], opener)
+                    mind = cut_tokens if cut_tokens is not None else step_usage["think_tokens"]
+                    self._thought(run, parsed["reasoning"], stream, t_gen, mind)
                 calls = parsed["tool_calls"][: cfg.max_calls_per_step]
                 offered_names = {t["function"]["name"] for t in offered}
                 salvage_note = ""
@@ -4151,7 +4178,7 @@ class Agent:
                        drafts=0, asked=asked.get("missing"), **run.report)  # fmt: skip
         return run
 
-    def _thought(self, run: Run, reasoning: str, stream: AnswerStream | None, t_gen: float) -> None:
+    def _thought(self, run: Run, reasoning: str, stream: AnswerStream | None, t_gen: float, tokens: int = 0) -> None:
         """Keep one finished reasoning in the run's trace, where it happened, and give it to the page. Redacted like
         the answer; tool markup never goes through (a call written inside the reasoning is the step that follows)."""
         text = reasoning
@@ -4163,7 +4190,7 @@ class Agent:
         if len(text) > THOUGHT_CHARS:
             text = text[: THOUGHT_CHARS - 1].rstrip() + "…"
         seconds = stream.think_s if stream is not None and stream.think_s is not None else time.monotonic() - t_gen
-        item = {"at": len(run.steps), "text": text, "seconds": round(max(0.0, seconds), 1)}
+        item = {"at": len(run.steps), "text": text, "seconds": round(max(0.0, seconds), 1), "tokens": max(0, int(tokens))}
         run.thoughts = (run.thoughts + [item])[-MAX_THOUGHTS:]
         if self.hooks.on_thought:
             self.hooks.on_thought(dict(item))

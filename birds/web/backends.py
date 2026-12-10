@@ -557,6 +557,7 @@ def usage_event(
     history: dict | None = None,
     cached_tokens: int | None = None,
     generation_seconds: float | None = None,
+    reasoning_tokens: int | None = None,
 ) -> Event:
     if energy_wh is None or energy_kind not in ("measured", "estimated"):
         energy_wh, energy_kind, energy_source, energy_method, energy_basis = None, None, None, None, None
@@ -574,6 +575,9 @@ def usage_event(
         "type": "usage",
         "prompt_tokens": int(prompt_tokens),
         "completion_tokens": int(completion_tokens),
+        # of the completion tokens, those spent reasoning: the total of the trace's « Réflexion · N jetons » lines
+        # (agent.think_tokens, meter.report); None when the turn did not reason
+        "reasoning_tokens": min(int(reasoning_tokens), int(completion_tokens)) if reasoning_tokens else None,
         "tokens_kind": tokens_kind,  # "counted" (model server) | "estimated" (characters / 4) | "scripted" (demo)
         "seconds": round(float(seconds), 2),
         "tool_calls": int(tool_calls),
@@ -1332,10 +1336,11 @@ class _DemoRun:
                 self.pause(0.4 / len(pieces))
                 self.ctx.emit({"type": "reasoning_live", "content": piece})
             self.extra_completion += len(content) // 4
+            self.extra_reasoning = getattr(self, "extra_reasoning", 0) + len(content) // 4
             self.reasoned = "\n".join(x for x in (getattr(self, "reasoned", ""), content) if x)  # one line each
             # where this reasoning sits among the steps, as the real backend says it (Hooks.on_thought)
             self.ctx.emit({"type": "thought", "at": self.steps, "content": content,
-                           "seconds": round(time.monotonic() - began, 1)})
+                           "seconds": round(time.monotonic() - began, 1), "tokens": len(content) // 4})
             self.ctx.emit({"type": "reasoning", "content": content})
 
     def reflexion(self, content: str) -> dict | None:
@@ -1421,6 +1426,7 @@ class _DemoRun:
                 tool_calls=self.steps,
                 bytes_fetched=self.bytes,
                 tokens_kind="scripted",
+                reasoning_tokens=getattr(self, "extra_reasoning", 0),  # the trace's scripted « N jetons », summed
                 **demo_energy(self.b.energy, prompt, completion, seconds),
             )
         )
@@ -4109,7 +4115,8 @@ class HarnessBackend:
                 # each finished reasoning, where it happened among the steps (« thought »): the page's trace reads
                 # thinking → search → pages read → thinking → code run → answer, in order, with durations
                 on_thought=(lambda item: ctx.emit({"type": "thought", "at": int(item["at"]) + offset,
-                                                   "content": item["text"], "seconds": item["seconds"]}))
+                                                   "content": item["text"], "seconds": item["seconds"],
+                                                   "tokens": int(item.get("tokens") or 0)}))
                 if request.thinking else None,
             )
             agent = Agent(
@@ -4633,6 +4640,7 @@ class HarnessBackend:
                         or report.get("first_token_seconds"),
                         history=hist_stats,
                         generation_seconds=report.get("generation_seconds"),
+                        reasoning_tokens=report.get("reasoning_tokens"),
                     )
                     | more
                 )

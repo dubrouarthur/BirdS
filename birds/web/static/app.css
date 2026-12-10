@@ -1444,6 +1444,11 @@ details[open] > summary > .chev {
 .thought-head {
   font-style: italic;
 }
+/* « 4 s · 310 jetons »: the reasoning's time and tokens, kept on one line (the Consumption panel's own figures) */
+.thought-meta {
+  white-space: nowrap;
+  color: var(--muted);
+}
 .step-thought .step-body > .reasoning-body {
   margin-block-start: 0;
   max-block-size: 22rem;
