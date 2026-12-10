@@ -47,7 +47,7 @@ réflexion / écrits), `tokens_kind` « counted ». Capture : `live-model-1280-l
 | aperçu en direct | 3 lignes (65 px) | 2 lignes (43 px, ligne 22 px) |
 | réflexion repliée à l'arrivée de la réponse | non | oui (e2e, 8 cas) |
 | poids statique de l'app | 4 891 928 o | 4 897 022 o (+5,1 ko ; plafond 4 925 000 inchangé) |
-| banc des déclenchements | voir ci-dessous | inchangé (aucun routage touché) |
+| banc des déclenchements | 36 397 / 36 397 au mieux | 36 397 / 36 397 (aucun routage touché) |
 
 ## Vérifications
 
