@@ -19,6 +19,7 @@ from birds.harness import (
     brandguard,
     calc,
     chartedit,
+    codearms,
     correction,
     facts,
     followup,
@@ -2401,8 +2402,16 @@ class Agent:
         # a work loop's generations reason as long as they need (addendum A2): its budgets are steps and time
         can_cut = thinking and not lead and accepts(self.llm.generate, "think_limit") \
             and getattr(self.cfg, "work", None) is None
-        limit = {"think_limit": budget} if can_cut else {}
         max_tokens = self.cfg.max_tokens + (self._extra_tokens if thinking and not lead else 0)
+        # the measured arms of the 35B's code turns (birds/harness/codearms.py; none on by default, never the 4B)
+        arms = codearms.active() if codearms.code_turn(self.cfg, self.llm) else frozenset()
+        if can_cut and "nocut" in arms:
+            # no budget cut: the window (the room the prompt and the page leave) and the time budget bound it
+            room = codearms.think_room(self.llm, prompt, self.cfg.max_tokens)
+            budget = budget if room == 0 else room
+            can_cut = room is not None
+            max_tokens = max(max_tokens, self.cfg.max_tokens + codearms.NOCUT_THINK_TOKENS)
+        limit = {"think_limit": budget} if can_cut else {}
         self._live = None
         if not self._llm_kwargs:
             return self.llm.generate(prompt, max_tokens, STOP, **limit), None
@@ -2412,7 +2421,11 @@ class Agent:
             stream.state = "text"  # the middle of an answer: its leading space is text, never trimmed
         self._live = stream  # what was shown so far survives an endpoint timeout mid-stream (Run.partial)
         # the model's own sampling for this mode (birds/harness/models.py; {} for Bird S 4B: its client's, unchanged)
-        extra = {**sampling_of(self.llm, thinking and not lead, getattr(self.cfg, "sampling_task", "") or ""),
+        # « sampling » arm: the code is written with the mode's own sampling, also once the harness closed the
+        # reasoning (``lead``), no presence penalty, min_p 0 and repetition_penalty 1.0 said explicitly
+        own = sampling_of(self.llm, thinking if "sampling" in arms else thinking and not lead,
+                          getattr(self.cfg, "sampling_task", "") or "")
+        extra = {**(codearms.sampling(own) if "sampling" in arms else own),
                  **({"cache_salt": self.cfg.cache_salt} if self.cfg.cache_salt else {})}  # fmt: skip
         out = self.llm.generate(
             prompt,
@@ -3088,6 +3101,10 @@ class Agent:
                 rinfo = {"level": lvl.key, "auto": choice.source in ("model", "hint", "local", "canvas"), "source": choice.source,
                          "decide": choice.meta(), "think_chars": 0, "cut": None, "rounds": 0, "corrected": False,
                          "reviewed": False, "review_changed": False, "checks": {}}  # fmt: skip
+                if codearms.code_turn(cfg, self.llm) and codearms.active():
+                    rinfo["arms"] = sorted(codearms.active())  # the measured arms this code turn ran with
+        if hasattr(self.tok, "with_lean") and codearms.applies("lean", cfg, self.llm):
+            self.tok = self.tok.with_lean()  # « lean » arm: short tool block, a prefix stable across days
         # the model's own self-check before the answer leaves (selfcheck.py): rounds from the level
         lean = lvl is not None and lvl.key == "hirondelle" and reflex.lean(getattr(cfg, "reflexion_levels", None))
         critic = selfcheck.Critic(rounds=lvl.critic if lvl is not None and not lean else 0)
@@ -3166,6 +3183,13 @@ class Agent:
                             # and the model answers from there (a loop is cut at its start by the client)
                             run.think_cut = True
                             reason = out.get("finish_reason") or "think_budget"
+                            thought = out.get("text") or ""
+                            if reason == "length" and codearms.applies("nocut", cfg, self.llm):
+                                # « nocut »: the window cut the reasoning all the same; the answer is asked once
+                                # with its last part only, so the page has room in the context
+                                thought = codearms.window_tail(thought)
+                                if rinfo:
+                                    rinfo["window_cut"] = True
                             reason = "think_budget" if reason == "length" else reason
                             if rinfo:
                                 rinfo["cut"] = reason
@@ -3175,7 +3199,7 @@ class Agent:
                             # small model's code turns close on the usual note, as before
                             mspec = spec_of(self.llm)
                             free_draft = bool(getattr(cfg, "free_code", False) or (mspec is not None and mspec.free_code))
-                            closed = reflex.close_text(out.get("text") or "", reason, run.lang,
+                            closed = reflex.close_text(thought, reason, run.lang,
                                                        code=getattr(cfg, "sampling_task", "") == "code" and free_draft)
                             # in the shape of the model's own template (Bird S 4B: unchanged)
                             closed = close_reasoning(self.tok, closed[: -len("\n</think>\n\n")])

@@ -1333,6 +1333,10 @@ def pick_kit(agent, words: str, lang: str, ctx=None) -> dict | None:
             # kit.css, no snippets; the pictures, the subject's research and the data sources Bird chose stay
             out.update(template=codekit.NONE, patterns=[], free=True, open=True,
                        forced_free=picked.template in codekit.BY_NAME)  # fmt: skip
+        from birds.harness import codearms
+
+        if codearms.on("lean") and codearms.free_model(agent.llm):
+            out["lean"] = True  # the « lean » arm: a short free brief, no [Référence] block (codekit.context)
     # « brief »: what the creation message gives the model, named as it is (free: the 35B's own design; offered: a
     # template the 35B chose, shown as an example in the free brief; kit: the small model's kit), never inferred
     # from « source » alone (code review 10/12/2026: the log said « model » for a choice that had been overwritten)

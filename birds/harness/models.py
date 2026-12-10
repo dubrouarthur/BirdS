@@ -188,6 +188,13 @@ class ModelSpec:
         out = {f.name: getattr(a, f.name) for f in fields(a)}
         out["max_tokens"] = self.max_tokens
         out["context_tokens"] = self.context_tokens  # the engine's own (probed, learnt from a refusal) still wins
+        from birds.harness import codearms
+
+        if codearms.spec_free(self) and codearms.on("caps"):
+            # « caps » arm: where the 35B writes code (a page in the chat answer, a new page, a page rewritten), up
+            # to what the served context allows: the client clamps each request to the room the prompt leaves
+            for k in ("max_tokens", "code_tokens", "code_patch_tokens"):
+                out[k] = max(int(out[k]), codearms.CAPS_TOKENS)
         return out
 
 
@@ -437,14 +444,20 @@ class ModelTemplate:
 
     is_template_only = True
 
-    def __init__(self, inner, model: ModelSpec, level: str | None = None, *, own=None, images=None, llm=None):
+    def __init__(self, inner, model: ModelSpec, level: str | None = None, *, own=None, images=None, llm=None,
+                 lean: bool = False):  # fmt: skip
         self.inner, self.model, self.level = inner, model, level
         self.own = own if own is not None else inner
-        self.images, self.llm = list(images or []), llm
+        self.images, self.llm, self.lean = list(images or []), llm, lean
 
     def _copy(self, **kw) -> ModelTemplate:
-        d = {"level": self.level, "own": self.own, "images": self.images, "llm": self.llm, **kw}
+        d = {"level": self.level, "own": self.own, "images": self.images, "llm": self.llm, "lean": self.lean, **kw}
         return ModelTemplate(self.inner, self.model, d.pop("level"), **d)
+
+    def with_lean(self) -> ModelTemplate:
+        """The « lean » arm of a code turn (birds/harness/codearms.py): short tool descriptions, the identity and the
+        code environment before the date line (a prefix that does not move from one day to the next)."""
+        return self._copy(lean=True)
 
     def with_level(self, level: str | None) -> ModelTemplate:
         return self._copy(level=level)
@@ -480,7 +493,11 @@ class ModelTemplate:
             return self.inner.apply_chat_template(messages, tools=tools, enable_thinking=bool(enable_thinking), **kw)
         extra = self.model.template_kwargs(bool(enable_thinking), self.level)
         extra.pop("enable_thinking", None)
-        messages = with_identity(messages, self.model)
+        messages = with_identity(messages, self.model, lean=self.lean)
+        if self.lean and tools:
+            from birds.harness import codearms
+
+            tools = codearms.short_tools(tools)
         text = self.own.apply_chat_template(messages, tools=tools, enable_thinking=bool(enable_thinking),
                                             **{**kw, **extra})
         if not isinstance(text, str) or not kw.get("add_generation_prompt"):
@@ -494,9 +511,10 @@ class ModelTemplate:
 PERSONA_OPENING = ("Tu es Bird, l'assistant de travail conçu", "You are Bird, the work assistant built")
 
 
-def with_identity(messages, m: ModelSpec) -> list:
+def with_identity(messages, m: ModelSpec, lean: bool = False) -> list:
     """``messages`` with ``m``'s identity sentence at the end of the first system message (one added when there is
-    none). French unless the system message is English (« You are Bird »). Never twice."""
+    none). French unless the system message is English (« You are Bird »). Never twice. ``lean``: before the date
+    line that ends it (backends.date_line), so everything above the date stays the same from one day to the next."""
     if not m.identity:
         return messages
     msgs = list(messages)
@@ -510,6 +528,10 @@ def with_identity(messages, m: ModelSpec) -> list:
         return msgs
     if first is None:
         return [{"role": "system", "content": line}, *msgs]
+    head, sep, date = text.rstrip().rpartition("\n\n")
+    if lean and sep and date.startswith(("Date du jour :", "Today:")):
+        msgs[first] = {**msgs[first], "content": head.rstrip() + "\n\n" + line + "\n\n" + date}
+        return msgs
     msgs[first] = {**msgs[first], "content": (text.rstrip() + "\n\n" + line) if text.strip() else line}
     return msgs
 

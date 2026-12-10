@@ -584,6 +584,16 @@ _FREE_KIT = {
           "resizing, 360 px as well as a large screen. In your reasoning, first list every feature asked for, the "
           "state, the events and the layout from 360 px to a large screen; the final code goes in the answer.",
 }  # fmt: skip
+_FREE_LEAN = {
+    "fr": "[Création libre] Tu écris la page entière à ta façon (structure, design, technique). Extensions three.js "
+          "fournies : OrbitControls, PointerLockControls, EffectComposer, UnrealBloomPass, ImprovedNoise, "
+          "SimplexNoise, RoundedBoxGeometry, Sky, GPUComputationRenderer, Line2… ; lil-gui : import GUI from "
+          "\"lil-gui\". Écris le programme en entier, jouable ou utilisable tout de suite.",
+    "en": "[Free creation] You write the whole page your own way (structure, design, technique). three.js addons "
+          "served: OrbitControls, PointerLockControls, EffectComposer, UnrealBloomPass, ImprovedNoise, SimplexNoise, "
+          "RoundedBoxGeometry, Sky, GPUComputationRenderer, Line2…; lil-gui: import GUI from \"lil-gui\". Write the "
+          "whole program, playable or usable at once.",
+}  # fmt: skip
 _FREE_DESIGN = {
     "fr": "[Qualité attendue] Une page ou une application (pas un jeu plein écran ni une scène 3D) a le niveau d'un "
           "produit fini : un système de design déclaré une fois en variables CSS dans :root (fond, surface, texte, "
@@ -689,7 +699,11 @@ def context(picked: Picked | dict | None, lang: str = "fr") -> str:
     # one, without the kit's wording (code review 10/12/2026); whether a template helps the 35B is left to measure
     # (an eval arm, docs/CANVAS.md § 24)
     free = is_free(c) or bool(c.get("open"))
-    parts = [_FREE_KIT[lg], _FREE_DESIGN[lg], _FRAME_FACTS[lg]] if free else [_KIT[lg]]
+    # the « lean » arm of the 35B's code turns (birds/harness/codearms.py): the code environment is already in its
+    # system message (models.CODE_ENV), so a short free brief and no [Référence] block; the design bar and the
+    # preview's facts stay
+    lean = free and bool(c.get("lean"))
+    parts = [_FREE_LEAN[lg] if lean else _FREE_KIT[lg], _FREE_DESIGN[lg], _FRAME_FACTS[lg]] if free else [_KIT[lg]]
     t = c.get("template")
     if t in BY_NAME:
         if free:
@@ -707,11 +721,11 @@ def context(picked: Picked | dict | None, lang: str = "fr") -> str:
         if p:
             parts.append(f"[Composant {n}] {p[lg]} :\n```html\n{p['code']}\n```")
     parts += [_api_entry(n, lg) for n in (c.get("apis") or [])[:MAX_APIS] if n in APIS]
-    if free:
+    if free and not lean:
         sep = " : " if lg == "fr" else ": "
         parts.append(("[Référence] " if lg == "fr" else "[Reference] ")
                      + " ".join(f"{r[lg].capitalize()}{sep}{FREE_REF[k][lg]}" for k, r in REF.items()))  # fmt: skip
-    else:
+    elif not free:
         parts.append("[Référence] " + " ".join(f"{r[lg].capitalize()} : {r['text']}" for r in REF.values()))
     parts.append(_FREE_RULES[lg] if free else _RULES[lg])
     return "\n\n".join(parts)

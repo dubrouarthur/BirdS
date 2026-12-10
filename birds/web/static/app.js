@@ -2991,6 +2991,15 @@ function apiMessages(resend = false) {
     quoted = "";
     return out;
   };
+  // the reasoning of the last two answers that wrote a code page, sent back with them: the server keeps it only for
+  // the model and the measured arm that read it (birds/harness/codearms.py « keepthink »), within its history budget
+  const codeKind = (x) => state.conv.canvas?.list?.[x.answer?.canvas?.aid]?.kind === "code";
+  const thought = new Set(
+    turns
+      .map((x, i) => (x.role === "assistant" && !x.shared && x.answer?.content && codeKind(x) && x.reasoning?.trim() ? i : -1))
+      .filter((i) => i >= 0)
+      .slice(-2),
+  );
   turns.forEach((turn, i) => {
     if (turn.shared) return;
     if (turn.role === "user") {
@@ -3035,6 +3044,7 @@ function apiMessages(resend = false) {
         m.diagram = { code: dg.code, title: dg.title || "", kind: dg.kind || "", version: dg.version || 1,
           history: Array.isArray(dg.history) ? dg.history.slice(-11) : [] };
       if (CUT_REASONS.has(turn.answer.stop_reason)) m.interrupted = true;
+      if (thought.has(i)) m.reasoning = turn.reasoning.trim().slice(-24000); // its end holds the plan of the page
       messages.push(m);
     }
   });

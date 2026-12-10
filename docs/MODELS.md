@@ -81,7 +81,7 @@ Chaque champ de `ModelSpec` :
 | `history_tokens` / `history_msg_tokens` | 6 000 / 3 168 | 48 000 / 16 000 |
 | Réflexion coupée | `{"enable_thinking": false}` | `{"enable_thinking": false, "reasoning_effort": "off"}` |
 | Réflexion active | `{"enable_thinking": true}` | `{"enable_thinking": true, "reasoning_effort": "high", "preserve_thinking": true}` |
-| Effort par niveau du Mode Réflexion | — | Hirondelle `low`, Faucon `high`, Chouette `high`, Albatros `xhigh` |
+| Effort par niveau du Mode Réflexion | — | Hirondelle `low`, Faucon `high`, Chouette `xhigh`, Albatros `xhigh` |
 | Échantillonnage, réponse | celui du client (température 0, comme toujours) | température 0,7, top_p 0,8, top_k 20, presence_penalty 1,5 |
 | Échantillonnage, réflexion | celui du client | température 1,0, top_p 0,95, top_k 20 |
 | Échantillonnage, code (Canevas code : réflexion, réponse et suite) | celui du client | température 0,6, top_p 0,95, top_k 20, presence_penalty 0 (`sampling["code"]`, `Config.sampling_task`) |
@@ -94,7 +94,8 @@ L'échantillonnage du 35B ne s'applique qu'aux générations de réponse (`agent
 **Réflexion.** Quand elle s'allume, c'est la même décision pour les deux modèles (Mode Réflexion : Auto ou le niveau
 choisi) ; le 35B y reçoit un niveau d'effort et un budget de réflexion doublé (`think_scale` 2,0). Dans un tour, le
 gabarit garde la réflexion des étapes d'outils qui suivent la dernière question (les deux modèles) ; d'un tour à
-l'autre elle n'est jamais renvoyée. L'interface la montre repliée sous « Réflexion », jamais comme texte de réponse.
+l'autre elle n'est pas renvoyée, sauf sous le bras mesuré « keepthink » des tours de code du 35B (§ 6, « Bras des
+tours de code »). L'interface la montre repliée sous « Réflexion », jamais comme texte de réponse.
 
 **`preserve_thinking` n'a aucun effet d'un tour à l'autre dans le chat.** Le 35B le reçoit à `true` (tableau
 ci-dessus), mais `history.window` / `history._render` ne transmettent que le texte dit (`content`) des tours
@@ -243,6 +244,43 @@ BIRD_MODEL_EVAL=bird-35b .venv/bin/python -I scripts/canvas_eval.py --out out/ca
 Les scripts qui prennent `--base-url` / `--model` (`harness_eval.py`, `reflexion_eval.py`, `brand_eval.py`) visent
 l'endpoint donné avec la configuration par défaut : pointés sur le 35B, ils mesurent le modèle avec le profil du 4B
 (le bras « avant » d'une comparaison d'interrupteurs).
+
+### Bras des tours de code (étude Unsloth, 10/12/2026)
+
+Cinq leçons de l'étude, chacune un bras qu'on allume seul pour la mesurer, lues à un seul endroit
+(`birds/harness/codearms.py`, variable `BIRD_CODE_ARMS`, noms séparés par des virgules, `all` pour tous). Sans la
+variable : le comportement d'aujourd'hui. Elles ne touchent qu'un tour de code (canevas de type code) d'un modèle qui
+code librement (Bird 35B, 35B Fast) ; Bird S 4B n'en reçoit aucune (`scripts/canvas_4b_fingerprint.py --check`).
+
+| Bras | Ce qui change | Où |
+|---|---|---|
+| `nocut` | Pas de coupure de réflexion par budget : la fenêtre (place laissée par le prompt et une page de 12 000 jetons) et le temps du tour la bornent ; la coupure de boucle reste. Si la fenêtre coupe quand même, la page est demandée une fois avec la fin de la réflexion (12 000 caractères). Délai dépassé : l'arrêt honnête du tour (`giveup`), pas de segments de continuation aujourd'hui. Fenêtre connue par `llm.context_limit` ou `BIRD_MODEL_35B_FAST_CONTEXT` (32 768 sur 35B Fast, lu dans `/props`). | `agent._generate`, `agent.run` (coupure `length`) |
+| `sampling` | Le code est écrit avec l'échantillonnage du mode, y compris après une réflexion fermée par le harnais ; pas de `presence_penalty` 1,5 sur du code ; `min_p` 0 et `repetition_penalty` 1,0 envoyés sur les deux routes. llama-server du 35B Fast a `min_p` 0,05 par défaut (`/props`, 10/12/2026). | `agent._generate` |
+| `caps` | Plafond de sortie à 32 768 jetons pour la réponse du 35B, une nouvelle page et une page réécrite ; le client le borne à la fenêtre servie. | `ModelSpec.config` |
+| `keepthink` | La réflexion des deux dernières réponses qui ont écrit une page de code repart avec elles (`reasoning_content`, rendue par le gabarit avec `preserve_thinking`), dans 12 000 jetons et dans la place que les tours laissent au budget d'historique ; la plus ancienne part la première, jamais un tour. | `app.js apiMessages`, `server.Message.reasoning`, `history.window`, `backends.prepare_turn` |
+| `lean` | Prompt sobre : outils en une phrase sans prose par paramètre (les schémas complets valident toujours les appels), identité et environnement de code avant la ligne de date (préfixe stable d'un jour à l'autre), consigne de création libre sans la référence du kit. | `models.ModelTemplate.with_lean`, `codekit.context` |
+
+Taille du prompt de la réponse d'un tour de code 35B Fast (« Crée un mini-jeu en three.js : un vaisseau qui évite des
+astéroïdes, avec un score », Chouette, route raw), comptée par le `/tokenize` de llama-server le 10/12/2026
+(`scripts/code_prompt_size.py`, `docs/measures/code-prompt-35b-fast-2026-12-10-*.json`) :
+
+| | Total | Bloc d'outils | Système (persona, identité, code) | Message du tour |
+|---|---|---|---|---|
+| Aujourd'hui | 1 648 jetons (6 305 caractères) | 364 | 368 | 817 |
+| `lean` | 1 011 jetons (3 818 caractères) | 209 | 368 | 335 |
+
+Le prompt d'une création est donc court : la place de la fenêtre de 32 768 jetons va à la réflexion et à la page.
+
+Effet sur la qualité, mesuré le 10/12/2026 sur 35B Fast (`scripts/code_arms_eval.py`, six demandes × 2 tirages et trois
+conversations de trois tours, `docs/measures/unsloth-arms-2026-12-10.md`) : aucun bras n'est clairement pas pire que
+le comportement d'aujourd'hui (pages qui passent tout : 8/12 sans bras, 6 à 7/12 avec ; `keepthink` : 7 pages sur 9
+tours contre 9/9, prompt presque doublé). **Aucun bras n'est allumé par défaut.**
+
+```sh
+BIRD_CODE_ARMS=sampling BIRD_MODEL_EVAL=bird-35b-fast .venv/bin/python scripts/creative_eval.py --frame http://127.0.0.1:9251/   # un bras
+BIRD_CODE_ARMS=lean .venv/bin/python scripts/code_prompt_size.py --tokenize "$LLAMA_SERVER_URL"     # sa taille
+BIRD_CODE_ARMS=lean .venv/bin/python scripts/code_arms_eval.py --frame http://127.0.0.1:9391/ --label lean --out out/arms/single.jsonl --draws 2
+```
 
 ## 7. Ajouter un modèle
 

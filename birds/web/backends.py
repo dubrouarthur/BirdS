@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any, Protocol
 from urllib.parse import urlsplit
 
-from birds.harness import brandguard, guard, models
+from birds.harness import brandguard, codearms, guard, models
 from birds.harness.llm import Cancelled, accepts  # Cancelled: the client went away or pressed stop
 from birds.web.tidy import code_checks, tidy
 
@@ -3724,6 +3724,7 @@ def prepare_turn(
     redo_words: int | None = None,
     search_ok: bool = True,
     facts_for=None,
+    keep_reasoning: int = 0,
     repo_note: str | None = None,
 ):
     """Pure (``facts_for`` aside: birds.harness.compaction.facts_for, the model's facts of the turns the window
@@ -3766,7 +3767,9 @@ def prepare_turn(
     prefs = personal_mod.block(personal, conv)
     prefs_tokens = est_tokens(prefs) if prefs else 0
     budget = max(history_tokens // 2, history_tokens - prefs_tokens)  # never more than half the history for them
-    kept, summary, stats = window(history, budget, lang=conv, msg_cap_tokens=msg_cap_tokens, facts_for=facts_for)
+    # ``keep_reasoning``: the « keepthink » arm of the 35B's code turns (birds/harness/codearms.py), 0 otherwise
+    kept, summary, stats = window(history, budget, lang=conv, msg_cap_tokens=msg_cap_tokens, facts_for=facts_for,
+                                  keep_reasoning=keep_reasoning)  # fmt: skip
     stats["personal_tokens_est"] = prefs_tokens
     stats["personal_applied"] = personal_mod.applied(personal, conv) if prefs else None
     told = "\n".join(str(m.get("content") or "") for m in kept if m.get("role") == "user")
@@ -3774,7 +3777,9 @@ def prepare_turn(
     if gone:
         user += "\n\n" + "\n".join(f"[{_EARLIER_NOTE[rl]} : {n}]" for n in gone)
     user_sent = guard.defang(user)
-    kept = [{**m, "content": guard.defang(m["content"])} for m in kept]
+    kept = [{**m, "content": guard.defang(m["content"]),
+             **({"reasoning_content": guard.defang(m["reasoning_content"])} if m.get("reasoning_content") else {})}
+            for m in kept]  # fmt: skip
     system = DEFAULT_SYSTEM[conv] + ("\n\n" + prefs if prefs else "") + ("\n\n" + summary if summary else "")
     if repo_note:  # « Connecter un dépôt »: the attached repository (Bird's line, then quoted data), this turn only
         system += "\n\n" + repo_note
@@ -4294,6 +4299,7 @@ class HarnessBackend:
                     redo_words=getattr(request, "redo_words", None),
                     search_ok=self.search is not None and "web_search" in cfg.allowed_tools,
                     facts_for=facts_for,
+                    keep_reasoning=codearms.KEEP_TOKENS if codearms.on("keepthink") and codearms.free_model(agent.llm) else 0,
                     repo_note=codegit_web.repo_note_for(getattr(request, "canvas", None), getattr(request, "repo", None),
                                                         project_tools),
                 )
