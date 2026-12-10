@@ -174,8 +174,9 @@ def clone(url: str, repo: gitrepo.Repo, http, cfg, branch: str | None = None, au
     base = url if url.endswith(".git") else url + ".git"
     creds = {}
     if auth:
-        if not url.startswith("https://github.com/"):
-            raise CloneError("blocked", "credentials go to github.com only")
+        m = re.fullmatch(r"https://github\.com/[A-Za-z0-9-]{1,39}/([A-Za-z0-9._-]{1,100})", url)
+        if not m or not m.group(1).removesuffix(".git").strip("."):  # one repository on github.com, nothing else
+            raise CloneError("blocked", "credentials go to a github.com repository only")
         import base64
 
         creds = {"Authorization": "Basic " + base64.b64encode(f"x-access-token:{auth}".encode()).decode()}

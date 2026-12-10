@@ -40,7 +40,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from birds.canvas import commitmsg, gitremote, gitrepo
 from birds.canvas.gitrepo import GitError
@@ -362,6 +362,8 @@ class GhReposBody(BaseModel):
     lang: str = "fr"
 
 
+# « owner/name » as GitHub spells them; a name of dots alone (« . », « .. ») is refused too: it would turn the
+# address the server builds (and sends the person's token to) into another path on github.com
 _GH_REPO = r"^[A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100}$"
 
 
@@ -369,6 +371,13 @@ class GhBranchesBody(BaseModel):
     sealed: str = Field(max_length=10_000)
     repo: str = Field(max_length=140, pattern=_GH_REPO)
     lang: str = "fr"
+
+    @field_validator("repo")
+    @classmethod
+    def _no_dot_name(cls, v: str) -> str:
+        if not v.split("/", 1)[1].strip("."):
+            raise ValueError("not a repository name")
+        return v
 
 
 class GhAttachBody(GhBranchesBody):
@@ -1063,9 +1072,11 @@ def turn_repo(raw, request, lang: str) -> dict | None:
     ref = ref_in(raw)
     if STORE is None or ref is None:
         return None
+    if WHO is None:  # no « who » to check against (the app did not register the routes): nothing opens
+        return None
     try:
         STORE.open(ref["id"])
-        if WHO is not None and not STORE.allowed(ref["id"], WHO(request)):
+        if not STORE.allowed(ref["id"], WHO(request)):
             return None
     except GitError:
         return None
