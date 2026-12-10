@@ -56,6 +56,11 @@ export const TERMINAL_STRINGS = {
     egressNote: "Seuls les registres de paquets sont joignables, par la passerelle filtrée de Bird Runner.",
     denied: "refusé",
     blocked: "Accès coupé : trafic inhabituel",
+    stateBack: "Reprend {n} variables de l'exécution précédente",
+    stateBackOne: "Reprend 1 variable de l'exécution précédente",
+    stateKeeps: "garde : {names}",
+    stateKeepsFirst: "Garde pour l'exécution suivante : {names}",
+    stateReset: "État Python réinitialisé",
   },
   en: {
     title: "Bird's console",
@@ -103,6 +108,11 @@ export const TERMINAL_STRINGS = {
     egressNote: "Only the package registries can be reached, through Bird Runner's filtered gate.",
     denied: "refused",
     blocked: "Access cut: unusual traffic",
+    stateBack: "Picks up {n} variables from the previous run",
+    stateBackOne: "Picks up 1 variable from the previous run",
+    stateKeeps: "keeps: {names}",
+    stateKeepsFirst: "Keeps for the next run: {names}",
+    stateReset: "Python state was reset",
   },
 };
 
@@ -298,6 +308,39 @@ function fixNodes(w) {
   return out;
 }
 
+const NAME = /^[A-Za-z_][A-Za-z0-9_]{0,40}$/;
+
+/** The Python state the run picked up and kept (actions.py, card.state from birds/harness/pystate.py): one quiet
+ *  line, said in words; the names in <code>, the line cut with an ellipsis when narrow, whole in its label. */
+export function stateNode(w) {
+  const s = w && typeof w.state === "object" && w.state ? w.state : null;
+  if (!s) return null;
+  const n = Math.max(0, Math.floor(Number(s.restored) || 0));
+  const names = (Array.isArray(s.kept) ? s.kept : []).filter((k) => typeof k === "string" && NAME.test(k)).slice(0, 12);
+  const more = Math.max(0, Math.floor(Number(s.kept_n) || 0) - names.length);
+  const list = names.join(", ") + (more ? ` +${more}` : "");
+  const head = s.reset ? tt("stateReset") : n ? tt(n === 1 ? "stateBackOne" : "stateBack", { n }) : "";
+  if (!head && !names.length) return null;
+  const keeps = names.length ? tt(head ? "stateKeeps" : "stateKeepsFirst", { names: "\u0000" }) : "";
+  const [before, after] = keeps.split("\u0000");
+  const sentence = [head, keeps.replace("\u0000", list)].filter(Boolean).join(" · ");
+  return h(
+    "p",
+    { class: "term-state", role: "note", "aria-label": sentence, title: sentence, "data-reset": s.reset ? "true" : null },
+    h("span", { class: "term-state-mark", "aria-hidden": "true", text: s.reset ? "↺ " : "↳ " }),
+    head ? h("span", { text: head }) : null,
+    head && keeps ? h("span", { text: " · " }) : null,
+    keeps
+      ? [
+          h("span", { text: before }),
+          names.map((k, i) => [i ? ", " : "", h("code", { text: k })]),
+          more ? h("span", { text: ` +${more}` }) : null,
+          after ? h("span", { text: after }) : null,
+        ]
+      : null,
+  );
+}
+
 function statusLine(w, st) {
   if (st === "running")
     return h(
@@ -351,6 +394,7 @@ function runNode({ card: w, cmd, step, folded }, n, many) {
     ),
     // what the file job is, in the person's language, as a console comment
     w.job ? h("p", { class: "term-job", text: `# ${String(w.job)}` }) : null,
+    stateNode(w),
     cmd.code
       ? h(
           "div",
