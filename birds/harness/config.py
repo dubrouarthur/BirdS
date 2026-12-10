@@ -172,6 +172,7 @@ class Context:
     # Bird's drawings (birds/harness/tools/draw.py): the drawing of the previous answer (its scene, version and earlier
     # versions, as the app sends them back) and the composer's model ({llm, tok, structured}; None: the rules)
     prev_drawing: dict | None = None
+    prev_diagram: dict | None = None  # Bird's diagrams (tools/diagram.py): the previous answer's diagram, read again
     drawer: Any = None
     drawer_of: Any = None  # find_demarche called natively: a callable that resolves the same model when the tool runs
     edit_of: dict | None = None  # the chart a retype or a row edit redraws (followup.py): its next version

@@ -110,6 +110,14 @@ def ground(call, text: str, context: str) -> str:
         from birds.harness.draw_intents import ground as ground_draw
 
         return ground_draw(a, text, context)
+    if call.tool == "make_diagram":  # Bird's diagrams (diagram_intents.py): the subject in the user's words
+        from birds.harness.diagram_intents import ground as ground_diagram
+
+        return ground_diagram(a, text, context)
+    if call.tool == "make_qr":  # a QR code: every value the model wrote is one the user typed (qr_intents.py)
+        from birds.harness.qr_intents import ground as ground_qr
+
+        return ground_qr(a, text, context)
     if call.tool == "check_identifier":
         from birds.harness.identifier_intents import grounded
 
@@ -402,6 +410,14 @@ def veto_reason(call, text: str) -> str:
         return veto_plot(t)
     if call.tool == "draw_scene":
         return veto_draw(t)
+    if call.tool == "make_diagram":  # a how-to, a chart of figures, a deliverable, another tool (diagram_intents.py)
+        from birds.harness.diagram_intents import veto as diagram_veto
+
+        return diagram_veto(t)
+    if call.tool == "make_qr":  # reading or scanning one, a how-to, code that makes one (qr_intents.py)
+        from birds.harness.qr_intents import veto as qr_veto
+
+        return qr_veto(t)
     if call.tool == "check_identifier":
         from birds.harness.identifier_intents import veto
 

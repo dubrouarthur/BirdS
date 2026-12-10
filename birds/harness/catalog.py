@@ -390,6 +390,29 @@ MODULES: tuple[Module, ...] = (
          ("draw a house with a tree and a sun", {"subject": "a house with a tree and a sun"}),
          ("ajoute un soleil", {"subject": "un soleil", "edit": "change"})),
     ),
+    # ---- Bird's diagrams (birds/harness/tools/diagram.py): the router decides THAT a diagram is wanted; the Mermaid
+    # code comes from its own composer call and is read by the harness (birds/harness/diagram.py)
+    Module(
+        "make_diagram", PREFILL, "diagram",
+        "schéma à tracer (jamais un graphique de chiffres)",
+        "a diagram to draw (never a chart of figures)",
+        {"subject": Arg("str", True, fr="le sujet", en="the subject"),
+         "kind": Arg("enum", choices=("flowchart", "orgchart", "sequence", "gantt", "mindmap"), soft=True),
+         "edit": Arg("enum", choices=("new", "change"), soft=True)},
+        (("organigramme de l'équipe", {"subject": "l'équipe", "kind": "orgchart"}),
+         ("diagramme de Gantt du lancement du site", {"subject": "lancement du site", "kind": "gantt"}),
+         ("ajoute une étape de validation", {"subject": "une étape de validation", "edit": "change"})),
+    ),
+    # ---- QR codes (birds/harness/tools/qr.py): computed by Bird (segno), the values from the user's words only
+    Module(
+        "make_qr", PREFILL, "qr",
+        "QR code à générer",
+        "a QR code to make",
+        {"kind": Arg("enum", True, choices=("url", "text", "wifi", "vcard", "epc")),
+         "data": Arg("str", fr="lien ou texte", en="link or text", soft=True)},
+        (("QR code vers bird.fr", {"kind": "url", "data": "bird.fr"}),
+         ("un QR code pour notre Wi-Fi", {"kind": "wifi"})),
+    ),
     # ---- recipes (birds/harness/tools/opendata/recipe.py): the schema.org/Recipe a web page publishes, as a card
     Module(
         "find_recipe", PREFILL, "recipes",

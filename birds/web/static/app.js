@@ -2883,6 +2883,11 @@ function apiMessages(resend = false) {
       if (dr)
         m.drawing = { scene: dr.scene, version: dr.version || 1,
           history: Array.isArray(dr.history) ? dr.history.slice(-19) : [] };
+      // the diagram it showed, as its code: « Ajoute une étape » makes its next version (birds/harness/diagram.py)
+      const dg = (turn.answer.widgets || []).find((w) => w && w.type === "diagram" && typeof w.code === "string");
+      if (dg)
+        m.diagram = { code: dg.code, title: dg.title || "", kind: dg.kind || "", version: dg.version || 1,
+          history: Array.isArray(dg.history) ? dg.history.slice(-11) : [] };
       if (CUT_REASONS.has(turn.answer.stop_reason)) m.interrupted = true;
       messages.push(m);
     }

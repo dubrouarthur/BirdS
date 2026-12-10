@@ -177,6 +177,11 @@ def _plan_for(request, words: str, lang: str, enabled: bool = True, attached: bo
     except Exception:  # noqa: BLE001 - the canvas must never break an ordinary turn
         _LOG.warning("canvas plan failed", exc_info=True)
         return None
+    if p is not None and p.mode == "create" and p.kind == "diagram" and not attached:
+        from birds.harness import diagram_intents
+
+        if diagram_intents.inline(words):
+            return None  # a flowchart, org chart, sequence, Gantt or mind map: the chat's diagram card (make_diagram)
     if p is not None and p.mode == "create" and not isinstance((canvas or {}).get("doc"), dict) and \
             orphan_edit(words, p.kind):  # fmt: skip
         prior = earlier_ask(history, p.kind)

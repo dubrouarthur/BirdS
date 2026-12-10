@@ -24,6 +24,7 @@ import bench_air as AQ  # noqa: E402
 import bench_brief as BR  # noqa: E402
 import bench_clarify as CQ  # noqa: E402
 import bench_demarches as DM  # noqa: E402
+import bench_diagram as DG  # noqa: E402
 import bench_dpe as DP  # noqa: E402
 import bench_draw as DR  # noqa: E402
 import bench_energy as EN  # noqa: E402
@@ -33,6 +34,7 @@ import bench_identifier as ID  # noqa: E402
 import bench_medicine as MD  # noqa: E402
 import bench_opendata as OD  # noqa: E402
 import bench_plot as PL  # noqa: E402
+import bench_qr as QR  # noqa: E402
 import bench_recipes as RC  # noqa: E402
 import bench_risks as RK  # noqa: E402
 import bench_route as RT  # noqa: E402
@@ -201,6 +203,15 @@ def items() -> list[dict]:
                                                        f"outils : draw_scene « {subject_of(before)} »]"}]  # fmt: skip
         out.append(_item("draw_edit", q, "yes", dr, {"tool": "draw_scene", "args": {"subject": q, "edit": "change"}},
                          hist))
+    dg = ["make_diagram"]  # Bird's diagrams (scripts/bench_diagram.py): the kind named, the subject in the words
+    out += [_item("diagram", q, "yes", dg, {"tool": "make_diagram", "args": {"kind": k}}) for q, k in DG.DIAGRAM_YES]
+    out += [_item("diagram", q, "no", dg) for q in DG.DIAGRAM_NO]
+    for q, code in DG.DIAGRAM_EDIT:  # a change to the diagram just shown (its code sent back by the app)
+        out.append(_item("diagram_edit", q, "yes", dg, {"tool": "make_diagram", "args": {"edit": "change"}},
+                         DG._history(code)))  # fmt: skip
+    qr = ["make_qr"]  # QR codes made by Bird (scripts/bench_qr.py): the kind; the values are read by the harness
+    out += [_item("qr", q, "yes", qr, {"tool": "make_qr", "args": {"kind": k}}) for q, k in QR.QR_YES]
+    out += [_item("qr", q, "no", qr) for q in QR.QR_NO]
     idt = ["check_identifier"]  # identifiers to verify (scripts/bench_identifier.py)
     out += [_item("identifier", q, "yes", idt, {"tool": "check_identifier", "args": a}) for q, a in ID.IDENT_YES]
     out += [_item("identifier", q, "no", idt) for q in ID.IDENT_NO]
@@ -281,7 +292,13 @@ def items() -> list[dict]:
     out += use_tools_items()
     out += compile_items()
     out += clarify_items()
-    return out
+    # a diagram asked in another family's "no" (« fais un diagramme de Gantt du projet » is no chart, « fais une carte
+    # mentale » no map): the diagram card since 10/12/2026, labelled once, as a « yes » of its own family; a QR "no"
+    # that another family answers (« vérifie cet IBAN ») keeps that family's label
+    asked = {q for q, _ in DG.DIAGRAM_YES}
+    yes = {it["text"] for it in out if it["label"] == "yes"}
+    return [it for it in out if not (it["label"] == "no" and (it["text"] in asked or (it["family"] == "qr"
+                                                                                      and it["text"] in yes)))]
 
 
 def compile_items() -> list[dict]:
@@ -439,6 +456,8 @@ def args_ok(call, expect: dict) -> bool:
         return FI.args_match(call.args, want)
     if call.tool == "plot_function":  # the same curves (by their values), bounds and options
         return PL.args_match(call.args, want)
+    if call.tool in ("make_diagram", "make_qr"):  # the kind asked (the subject and the values are the user's words)
+        return all(call.args.get(k) == v for k, v in want.items())
     if call.tool == "draw_scene":  # the same things to draw (by their shapes), and an edit read as one
         from birds.harness import draw as D
 
@@ -634,7 +653,8 @@ class Imitator:
                     "find_school": {"place": it["text"].split()[-1]},
                     "find_demarche": {"query": it["text"]}, "find_recipe": {"query": it["text"]},
                     "get_brief": {"day": "today"}, "about_bird": {"about": "bird"},
-                    "draw_scene": {"subject": it["text"]}}.get(tool, {})  # fmt: skip
+                    "draw_scene": {"subject": it["text"]}, "make_diagram": {"subject": it["text"][:80]},
+                    "make_qr": {"kind": "url"}}.get(tool, {})  # fmt: skip
             return json.dumps({"modules": [{"tool": tool, "args": args}], "agent": "auto", "needs_web": False})
         return json.dumps({"modules": [], "agent": "auto", "needs_web": False})  # a missed module
 

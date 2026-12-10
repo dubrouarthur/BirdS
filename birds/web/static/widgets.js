@@ -21,6 +21,8 @@ import { OPENDATA_RENDER, opendataAsks, opendataText, useMapFrame } from "./open
 import { FINANCE_RENDER, quoteText } from "./finance.js"; // markets: the quote card
 import { PLOT_RENDER, plotText } from "./plot.js"; // the scientific graph (plot_function)
 import { DRAW_RENDER, drawText } from "./draw.js"; // Bird's drawings (draw_scene)
+import { DIAGRAM_RENDER, diagramText } from "./diagram.js"; // diagrams (make_diagram)
+import { QR_RENDER, qrText } from "./qr.js"; // QR codes (make_qr)
 import { ROUTE_RENDER, routeAsks, routeText, useRouteMap } from "./route.js"; // road routes: the route card
 import { IDENT_RENDER, identifierAsks, identifierText } from "./identifier.js"; // identifiers: the verification card
 import { WATER_RENDER, waterAsks, waterText } from "./water.js"; // tap water: the sanitary-check card
@@ -2600,6 +2602,9 @@ export function widgetAsks(w) {
     case "draw": // the drawing's next steps (birds/harness/draw.py asks): each re-draws the next version
       // « Une autre version » can be asked again and again: the one chip offered under its own result
       return plain(w.asks).map((a) => (/^(?:une autre version|another version)$/i.test(a.prompt) ? { ...a, repeat: true } : a));
+    case "diagram": // the diagram's next changes (birds/harness/diagram.py asks)
+    case "qr": // the QR code's next asks (birds/harness/qrmake.py asks)
+      return plain(w.asks);
     case "plot": // the grapher's asks (tools/opendata/plot.py), as the quote's
     case "quote":
       return plain(w.asks); // written by the tool (tools/opendata/finance.py _asks)
@@ -2677,6 +2682,8 @@ const RENDER = {
   ...FINANCE_RENDER, // markets (finance.js)
   ...PLOT_RENDER, // the scientific graph (plot.js)
   ...DRAW_RENDER, // Bird's drawings (draw.js)
+  ...DIAGRAM_RENDER, // diagrams (diagram.js)
+  ...QR_RENDER, // QR codes (qr.js)
   ...ROUTE_RENDER, // road routes (route.js)
   ...IDENT_RENDER, // identifiers (identifier.js)
   ...WATER_RENDER, // tap water (water.js)
@@ -2798,6 +2805,10 @@ export function widgetsText(turn, markdown = false) {
       out.push(plotText(w)); // the scientific graph (plot.js)
     } else if (w.type === "draw") {
       out.push(drawText(w)); // Bird's drawings (draw.js)
+    } else if (w.type === "diagram") {
+      out.push(diagramText(w)); // diagrams (diagram.js)
+    } else if (w.type === "qr") {
+      out.push(qrText(w)); // QR codes (qr.js): never the password or the full IBAN
     } else if (w.type === "brief") {
       out.push(briefText(w, markdown)); // the morning brief (brief.js)
     } else if (w.type === "identifier") {

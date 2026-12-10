@@ -132,6 +132,19 @@ def _draw_edit_call(text: str, history, attached: bool) -> Call | None:
     return Call("draw_scene", {"subject": DI.subject_of(text) or text[:80], "edit": "change"})
 
 
+def _diagram_edit_call(text: str, history, attached: bool) -> Call | None:
+    """make_diagram (edit) when the words change the diagram of the previous answer (diagram_intents.edit)."""
+    if attached or not history:
+        return None
+    from birds.harness import diagram as G
+    from birds.harness import diagram_intents as GI
+
+    prev = G.previous_diagram(history)
+    if prev is None or not GI.edit(text, prev) or GI.veto(text, "make_diagram"):
+        return None
+    return Call("make_diagram", {"subject": " ".join(text.split())[:80], "edit": "change"})
+
+
 def regex_decision(
     text: str, *, history: list[dict] | None = None, attached: bool = False, lang: str = "fr", now=None
 ) -> Decision:
@@ -164,6 +177,8 @@ def regex_decision(
         mods.append(Call(pre.tool, dict(pre.args)))
     elif (drawn := _draw_edit_call(text, history, attached)) is not None:
         mods.append(drawn)  # « ajoute un soleil » right after a drawing: its next version (draw.py)
+    elif (charted := _diagram_edit_call(text, history, attached)) is not None:
+        mods.append(charted)  # « ajoute une étape de validation » right after a diagram: its next version
     else:
         got = clock.detect(clock_text)
         now = now or datetime.now(ZoneInfo("Europe/Paris"))
@@ -439,6 +454,10 @@ def veto_reason(call: Call, text: str, *, attached: bool = False, lang: str = "f
             return opendata_route.veto_plot(t, context)
         if call.tool == "draw_scene":  # « ajoute un soleil » after a drawing: a change to it (draw_intents.py)
             return opendata_route.veto_draw(t, context)
+        if call.tool == "make_diagram":  # « ajoute une étape » after a diagram: a change to it (diagram_intents.py)
+            from birds.harness.diagram_intents import veto as diagram_veto
+
+            return diagram_veto(t, context)
         return "" if follow else opendata_route.veto_reason(call, t)
     from birds.harness import recall_intents
 
@@ -657,7 +676,7 @@ def _repeat_check(call: Call, text: str, prev: dict | None, context: str, lang: 
 
     same = prev is not None and prev["tool"] == call.tool
     only_context = bool(ground(call, text, "", lang))  # grounded by the previous turn, not by these words
-    if call.tool in ("make_chart", "draw_scene"):
+    if call.tool in ("make_chart", "draw_scene", "make_diagram"):
         return "", call  # a chart or a drawing change is read by its own module (chartedit, draw); « ok » is caught above
     if prev is None and not only_context:
         return "", call  # no module in the previous turn: an ordinary request
@@ -867,6 +886,9 @@ def previous_summary(history: list[dict] | None, lang: str = "fr") -> str:
                                                            str(last.get("content") or "")[-600:]):  # fmt: skip
         # a drawing shown (birds/harness/draw.py): « ajoute un soleil » is a change to it (draw_scene, edit)
         parts.append("dessin affiché (draw_scene)" if lang != "en" else "a drawing was shown (draw_scene)")
+    if isinstance(last.get("diagram"), dict):
+        # a diagram shown (birds/harness/diagram.py): « ajoute une étape » is a change to it (make_diagram, edit)
+        parts.append("schéma affiché (make_diagram)" if lang != "en" else "a diagram was shown (make_diagram)")
     from birds.harness import clarify
 
     asked = clarify.summary_part(history, lang)  # Bird asked a question last turn: this message is its answer

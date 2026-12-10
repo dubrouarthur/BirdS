@@ -341,6 +341,48 @@ OPENDATA_SCHEMAS.append(
         ["query"],
     )
 )  # fmt: skip
+# Bird's diagrams (birds/harness/tools/diagram.py): Mermaid written by Bird's composer, read and drawn by the harness
+OPENDATA_SCHEMAS.append(
+    _fn(
+        "make_diagram",
+        "Make a diagram shown as a card: a flowchart or process, an org chart, a sequence diagram, a Gantt chart or a "
+        "mind map. Bird writes it in Mermaid, checks it and draws it as SVG and PNG, versioned turn after turn. Never "
+        "a chart of figures, a drawing or a Venn diagram. Never write Mermaid, ASCII or a diagram in the answer.",
+        {
+            "subject": {**_S, "description": "What the diagram shows, in the user's words, e.g. le processus de "
+                        "recrutement."},
+            "kind": {"type": "string", "enum": ["flowchart", "orgchart", "sequence", "gantt", "mindmap"],
+                     "description": "Optional kind."},
+            "edit": {"type": "string", "enum": ["new", "change"],
+                     "description": "change: a change to the diagram shown (add a step, rename a box, horizontal)."},
+        },
+        ["subject"],
+    )
+)  # fmt: skip
+# QR codes (birds/harness/tools/qr.py): computed by Bird (segno), values from the user's own words, nothing logged
+OPENDATA_SCHEMAS.append(
+    _fn(
+        "make_qr",
+        "Make a QR code shown as a card (SVG and PNG): a web link, a text, a Wi-Fi network (name, password), a "
+        "contact card (vCard) or a SEPA payment (EPC: IBAN, beneficiary, amount). Every value must be one the user "
+        "wrote; never invent one. Never to read or scan a QR code.",
+        {
+            "kind": {"type": "string", "enum": ["url", "text", "wifi", "vcard", "epc"]},
+            "data": {**_S, "description": "url or text: the link or the text, as written."},
+            "ssid": {**_S, "description": "wifi: the network name."},
+            "password": {**_S, "description": "wifi: the password."},
+            "name": {**_S, "description": "vcard: the person's name."},
+            "phone": {**_S, "description": "vcard: phone."},
+            "email": {**_S, "description": "vcard: email."},
+            "org": {**_S, "description": "vcard: company."},
+            "iban": {**_S, "description": "epc: the IBAN."},
+            "beneficiary": {**_S, "description": "epc: the beneficiary's name."},
+            "amount": {**_S, "description": "epc: amount in euros, e.g. 120.50."},
+            "reference": {**_S, "description": "epc: payment reference."},
+        },
+        ["kind"],
+    )
+)  # fmt: skip
 OPENDATA_NAMES = [t["function"]["name"] for t in OPENDATA_SCHEMAS]
 OPENDATA_EXAMPLES = {
     "work_calendar": '{"period": "2027-05", "zone": "metropole"}',
@@ -366,6 +408,8 @@ OPENDATA_EXAMPLES = {
     "about_bird": '{"about": "founder"}',
     "draw_scene": '{"subject": "un mouton dans un pré"}',
     "find_recipe": '{"query": "blanquette de veau", "servings": 6}',
+    "make_diagram": '{"subject": "l\'équipe commerciale", "kind": "orgchart"}',
+    "make_qr": '{"kind": "url", "data": "https://bird.fr"}',
 }
 # what the settings panel says about each tool (birds.web.server.tools_info)
 OPENDATA_TEXT = {
@@ -458,4 +502,14 @@ OPENDATA_TEXT["draw_scene"] = (
     "et PNG)",
     "Simple drawings: illustrations, scenes, children's drawings, greeting cards, logo sketches (Bird's shapes, SVG and "
     "PNG)",
+)
+OPENDATA_TEXT["make_diagram"] = (
+    "Schémas : logigrammes, organigrammes, diagrammes de séquence, Gantt, cartes mentales (syntaxe Mermaid, SVG et PNG, "
+    "versions successives)",
+    "Diagrams: flowcharts, org charts, sequence diagrams, Gantt charts, mind maps (Mermaid syntax, SVG and PNG, "
+    "successive versions)",
+)
+OPENDATA_TEXT["make_qr"] = (
+    "QR codes : lien, texte, Wi-Fi, carte de contact, paiement SEPA (calcul local, rien n'est enregistré)",
+    "QR codes: link, text, Wi-Fi, contact card, SEPA payment (computed locally, nothing is stored)",
 )

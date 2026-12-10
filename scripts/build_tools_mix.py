@@ -56,7 +56,7 @@ SOURCE, LICENSE = "bird_tools", "apache-2.0"
 NOW = datetime(2026, 11, 23, 10, 0, tzinfo=ZoneInfo("Europe/Paris"))
 NATIVE = {"get_weather", "find_places", "find_company", "convert_currency", "work_calendar", "lookup_entity",
           "get_statistics", "find_tenders", "find_papers", "find_commune", "get_quote", "plot_function",
-          "route_travel", "check_identifier", "water_quality", "get_brief", "about_bird", "draw_scene",
+          "route_travel", "check_identifier", "water_quality", "get_brief", "about_bird", "draw_scene", "make_diagram", "make_qr",
           "energy_now", "find_demarche", "find_recipe", "air_quality", "natural_risks", "energy_label",
           "find_medicine", "fuel_prices", "find_school"}
 
@@ -852,11 +852,25 @@ NEG_EN = [
 ]  # fmt: skip
 
 
+def _diagram_label(t: str, lang: str):
+    """A diagram asked (« fais un diagramme de Gantt du projet »): make_diagram since 10/12/2026, no longer a near
+    miss; None for any other words."""
+    from birds.harness import diagram_intents
+
+    i = diagram_intents.diagram(t, lang)
+    if i is None:
+        return None
+    m = _m("make_diagram", **i.args)
+    return _lab([m], native=m)
+
+
 def negatives(rng):
     for tid, t, kind, web, agent in NEG_FR:
-        yield tid, "fr", t, None, _lab([_m("office", kind=kind)] if kind else [], agent=agent, web=web)
+        yield tid, "fr", t, None, _diagram_label(t, "fr") or _lab([_m("office", kind=kind)] if kind else [],
+                                                                  agent=agent, web=web)  # fmt: skip
     for tid, t, kind, web, agent in NEG_EN:
-        yield tid, "en", t, None, _lab([_m("office", kind=kind)] if kind else [], agent=agent, web=web)
+        yield tid, "en", t, None, _diagram_label(t, "en") or _lab([_m("office", kind=kind)] if kind else [],
+                                                                  agent=agent, web=web)  # fmt: skip
 
 
 def false_triggers(rng):
@@ -945,7 +959,8 @@ def false_triggers(rng):
         gen.append(("nt18", f"reformule ce message : « l'horloge de l'agence de {t} retarde de dix minutes »", "",
                     False))  # fmt: skip
     for tid, text, kind, web in gen:
-        yield tid, "fr", text, None, _lab([_m("office", kind=kind)] if kind else [], web=web)
+        yield tid, "fr", text, None, _diagram_label(text, "fr") or _lab([_m("office", kind=kind)] if kind else [],
+                                                                        web=web)  # fmt: skip
     for x in SUBJECTS_EN[:6]:
         yield "nte2", "en", f"write a caption for a photo of {x}", None, _lab([])
         yield "nte2", "en", f"suggest alt text for our picture of {x}", None, _lab([])
@@ -2043,7 +2058,121 @@ def draw(rng):
             m = _m("draw_scene", subject=subject_of(t))
             yield tid, "en", t, None, _lab([m], native=m)
     for tid, t in DR_NEG:
-        yield tid, "en" if tid.startswith("drne") else "fr", t, None, _lab([], web=False)
+        lang = "en" if tid.startswith("drne") else "fr"
+        yield tid, lang, t, None, _diagram_label(t, lang) or _lab([], web=False)
+
+
+# ---------------------------------------------------------------- Bird's diagrams (family "diagram": make_diagram)
+# The router decides THAT a diagram is wanted and of which kind (flowchart, orgchart, sequence, gantt, mindmap); the
+# code itself is the composer's, validated by the harness (birds/harness/diagram.py). Subjects are generic office
+# processes written for Bird (generator: this file, Apache-2.0); negatives share the words with the nearby modules: a
+# how-to, a chart of figures, a deliverable that holds one, code, a family Bird does not draw.
+DG_PROCESS_FR = ["recrutement", "validation des notes de frais", "traitement d'une réclamation", "commande client",
+                 "onboarding d'un salarié", "demande de congés", "facturation", "achat fournisseur", "retour produit",
+                 "gestion des incidents", "inscription à la formation", "demande de devis"]  # fmt: skip
+DG_PROCESS_EN = ["hiring", "expense approval", "complaint handling", "customer order", "employee onboarding",
+                 "leave request", "invoicing", "supplier purchase", "product return", "incident management"]  # fmt: skip
+DG_TEAMS_FR = ["l'équipe commerciale", "notre association", "la direction financière", "une PME de 20 personnes",
+               "le service client", "l'agence"]  # fmt: skip
+DG_TEAMS_EN = ["the sales team", "a small agency", "our nonprofit", "the finance department", "the support team"]
+DG_PROJECTS_FR = ["le lancement du site", "le déménagement des bureaux", "le salon de mars", "la migration ERP",
+                  "la refonte de l'appli"]  # fmt: skip
+DG_PROJECTS_EN = ["the website launch", "the office move", "the product launch", "the ERP migration"]
+DG_NEG = [  # (template id, text): the diagram words in other modules' asks or other senses
+    ("dgn1", "comment faire un organigramme dans Word ?"), ("dgn1", "c'est quoi un diagramme de Gantt ?"),
+    ("dgn1", "quelle est la différence entre un logigramme et un organigramme ?"),
+    ("dgn2", "fais un diagramme en barres des ventes : janvier 120, février 135, mars 160"),
+    ("dgn2", "fais un camembert des dépenses : loyer 40 %, salaires 45 %, autres 15 %"),
+    ("dgn3", "fais une présentation de 5 diapos avec un organigramme de l'équipe"),
+    ("dgn4", "écris un script Python qui trace un organigramme avec graphviz"),
+    ("dgn5", "fais un diagramme de Venn entre chats et chiens"), ("dgn5", "fais un diagramme d'Ishikawa du retard"),
+    ("dgn6", "notre organigramme a changé depuis janvier"),
+    ("dgne1", "how do I make a flowchart in PowerPoint?"), ("dgne1", "what is a sequence diagram?"),
+    ("dgne2", "make a bar chart of revenue by quarter"), ("dgne3", "code a flowchart with d3 in JavaScript"),
+]  # fmt: skip
+
+
+def diagram(rng):
+    from birds.harness import diagram_intents
+
+    def one(tid, lang, t):
+        i = diagram_intents.diagram(t, lang)
+        if i is not None:  # the label is the parser's reading of the words (subject and kind), checked again below
+            m = _m("make_diagram", **i.args)
+            yield tid, lang, t, None, _lab([m], native=m)
+
+    for p in DG_PROCESS_FR:
+        for tid, t in (("dg1", f"fais un logigramme du processus de {p}"), ("dg2", f"schéma des étapes : {p}"),
+                       ("dg3", f"dessine le schéma du processus de {p}")):  # fmt: skip
+            yield from one(tid, "fr", t)
+    for s in DG_TEAMS_FR:
+        yield from one("dg4", "fr", f"fais un organigramme de {s}")
+    for s in DG_PROJECTS_FR:
+        yield from one("dg5", "fr", f"fais un diagramme de Gantt pour {s}")
+        yield from one("dg6", "fr", f"crée une carte mentale sur {s}")
+    yield from one("dg7", "fr", "fais un diagramme de séquence de la connexion avec double authentification")
+    for p in DG_PROCESS_EN:
+        yield from one("dge1", "en", f"draw a flowchart of the {p} process")
+    for s in DG_TEAMS_EN:
+        yield from one("dge2", "en", f"make an org chart for {s}")
+    for s in DG_PROJECTS_EN:
+        yield from one("dge3", "en", f"make a Gantt chart for {s}")
+        yield from one("dge4", "en", f"create a mind map about {s}")
+    yield from one("dge5", "en", "draw a sequence diagram of a login with OAuth")
+    for tid, t in DG_NEG:
+        yield tid, "en" if tid.startswith("dgne") else "fr", t, None, _lab([], web=False)
+
+
+# ---------------------------------------------------------------- QR codes (family "qr": make_qr)
+# The router decides THAT a QR code is wanted and of which kind; the values come from the user's words (the harness
+# reads them, birds/harness/qrmake.py fields). Links, networks and names are made up for Bird (generator: this file,
+# Apache-2.0); IBANs are the synthetic ones of the identifiers family (check digits computed, never a real account).
+QR_LINKS = ["https://exemple.fr/menu", "www.mairie-exemple.fr/inscriptions", "https://forms.exemple.org/avis",
+            "https://atelier-lune.fr", "exemple.com/rdv"]  # fmt: skip
+QR_NETS = [("Maison-5G", "Soleil2027!"), ("Atelier_Invites", "lune-bleue-42"), ("CafeDuPort", ""),
+           ("Office-Guest", "welcome123"), ("HomeNet", "blue-fox-77")]  # fmt: skip
+QR_PEOPLE = [("Marie Dupont", "06 12 34 56 78", "marie.dupont@exemple.fr"), ("Jean Martin", "07 98 76 54 32",
+             "jean@atelier-lune.fr"), ("Paul Durand", "+33 6 11 22 33 44", "paul@exemple.org")]  # fmt: skip
+QR_NEG = [  # (template id, text): QR words in other asks
+    ("qrn1", "comment scanner un QR code avec mon téléphone ?"), ("qrn1", "lis ce QR code"),
+    ("qrn2", "les QR codes sont-ils dangereux ?"), ("qrn2", "c'est quoi un QR code ?"),
+    ("qrn3", "fais une affiche pour le salon avec un QR code vers notre site"),
+    ("qrn4", "écris un script Python qui génère des QR codes"),
+    ("qrne1", "how do QR codes work?"), ("qrne1", "scan this QR code for me"),
+    ("qrne2", "generate a QR code in JavaScript with a library"),
+]  # fmt: skip
+
+
+def qr(rng):
+    from birds.harness import qr_intents
+
+    def one(tid, lang, t):
+        i = qr_intents.qr(t, lang)
+        if i is not None:
+            m = _m("make_qr", **i.args)
+            yield tid, lang, t, None, _lab([m], native=m)
+
+    for u in QR_LINKS:
+        yield from one("qr1", "fr", f"crée un QR code vers {u}")
+        yield from one("qre1", "en", f"make a QR code for {u}")
+    for ssid, pw in QR_NETS:
+        tail = f"mot de passe {pw}" if pw else "sans mot de passe"
+        yield from one("qr2", "fr", f"fais un QR code wifi pour le réseau « {ssid} », {tail}")
+        yield from one("qre2", "en", f"make a Wi-Fi QR code: network {ssid}, " + (f"password {pw}" if pw else
+                                                                                   "no password"))  # fmt: skip
+    for name, phone, mail in QR_PEOPLE:
+        yield from one("qr3", "fr", f"fais un QR code de carte de visite : {name}, {phone}, {mail}")
+        yield from one("qre3", "en", f"make a contact card QR code: {name}, {phone}, {mail}")
+    for k in range(4):
+        from birds.harness import identifiers as I
+
+        iban = I.group4(I.iban_for("FR", _fr_bban(rng)))
+        amount = rng.choice(["45", "120,50", "380", "75"])
+        yield from one("qr4", "fr", f"QR code de paiement de {amount} € à Atelier Lune, IBAN {iban}, référence F-{k + 40}")
+        yield from one("qre4", "en", f"make a SEPA payment QR code: pay €{amount.replace(',', '.')} to Green Garden Ltd, "
+                                     f"IBAN {iban}")  # fmt: skip
+    for tid, t in QR_NEG:
+        yield tid, "en" if tid.startswith("qrne") else "fr", t, None, _lab([], web=False)
 
 
 # ---------------------------------------------------------------- the morning brief (family "brief")
@@ -2363,6 +2492,8 @@ FAMILIES = (
     briefs,
     about,
     draw,
+    diagram,
+    qr,
     entity_define,
     multi,
     compile_records,
@@ -2420,7 +2551,7 @@ def check(text: str, history, label: dict) -> bool:
             return False
         if m["tool"] == "event" and when.event_ask(text, NOW, detect_lang(text)) is None:
             return False
-        if catalog.BY_NAME[m["tool"]].family in ("opendata", "finance", "plot", "identifier", "water", "brief", "about", "draw",
+        if catalog.BY_NAME[m["tool"]].family in ("opendata", "finance", "plot", "identifier", "water", "brief", "about", "draw", "diagram", "qr",
                                                     "energy", "demarches", "recipes", "air", "risks", "dpe", "medicine", "fuel", "schools") and R.veto_reason(R.Call(m["tool"], args),
                                                                                         text):  # fmt: skip
             return False  # a label the harness would refuse is never taught
@@ -2461,7 +2592,7 @@ def native_record(text, lang, history, label, rid: str) -> dict | None:
 FAMILY_SHARE = {"weather": 0.09, "places": 0.10, "places_nocentre": 0.01, "company": 0.05, "fx": 0.08, "clock_items": 0.07, "events": 0.05,
                 "charts": 0.04, "images": 0.04, "office": 0.06, "followups": 0.06, "cards": 0.05,
                 "opendata": 0.09, "finance": 0.05, "plot": 0.04, "routes": 0.05,
-                "identifiers": 0.04, "water": 0.03, "air": 0.03, "risks": 0.03, "dpe": 0.02, "medicine": 0.02, "fuel": 0.02, "schools": 0.02, "energy": 0.02, "demarches": 0.03, "recipes": 0.03, "briefs": 0.03, "about": 0.01, "draw": 0.03,
+                "identifiers": 0.04, "water": 0.03, "air": 0.03, "risks": 0.03, "dpe": 0.02, "medicine": 0.02, "fuel": 0.02, "schools": 0.02, "energy": 0.02, "demarches": 0.03, "recipes": 0.03, "briefs": 0.03, "about": 0.01, "draw": 0.03, "diagram": 0.02, "qr": 0.02,
                 "entity_define": 0.01, "clarify": 0.02,
                 "multi": 0.02}  # fmt: skip
 

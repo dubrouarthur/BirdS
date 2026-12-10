@@ -302,6 +302,8 @@ const ICONS = {
   find_recipe:
     '<path d="M4 9.500h12v4a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3z"/><path d="M2.500 9.500h15M8 6.500c0-1 1-1 1-2M12 6.500c0-1 1-1 1-2"/>',
   draw_scene: '<path d="M4 16l1.200-4.200 8.300-8.300 3 3-8.300 8.300z"/><path d="M12 5l3 3M4 16h4"/>',
+  make_diagram: '<rect x="7" y="2.500" width="6" height="4" rx="1"/><rect x="2.500" y="13.500" width="6" height="4" rx="1"/><rect x="11.500" y="13.500" width="6" height="4" rx="1"/><path d="M10 6.500v3.500M5.500 13.500V10h9v3.500"/>',
+  make_qr: '<rect x="3" y="3" width="5" height="5" rx="0.800"/><rect x="12" y="3" width="5" height="5" rx="0.800"/><rect x="3" y="12" width="5" height="5" rx="0.800"/><path d="M12 12h2v2h-2zM15 15h2v2h-2zM12 16h1M16 12v1"/>',
   get_brief:
     '<circle cx="10" cy="9" r="3"/><path d="M10 2.500v1.500M4.200 4.700l1 1M15.800 4.700l-1 1M2.500 11h2M15.500 11h2M3 15.500h14"/>',
   route_travel:

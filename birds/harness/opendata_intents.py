@@ -896,6 +896,9 @@ def detect(text: str, attached: bool = False, lang: str = "fr", today: date | No
     from birds.harness.air_intents import air  # the air and the pollens at a place (Open-Meteo, CAMS)
     from birds.harness.brief_intents import brief  # the morning brief: « fais-moi mon brief du matin »
     from birds.harness.demarches_intents import demarche  # an administrative procedure (Service-Public fiche)
+    from birds.harness.diagram_intents import (
+        diagram,  # Bird's diagrams: before the drawings (« dessine un organigramme »)
+    )
     from birds.harness.dpe_intents import dpe  # energy labels (DPE) of a commune or postcode (ADEME, aggregates)
     from birds.harness.draw_intents import draw  # Bird's drawings: after the grapher (« dessine la courbe de x² »)
     from birds.harness.energy_intents import energy  # the electricity mix now and the greener slot (RTE éCO2mix)
@@ -904,12 +907,15 @@ def detect(text: str, attached: bool = False, lang: str = "fr", today: date | No
     from birds.harness.identifier_intents import identifier  # an IBAN, a VAT number, a SIREN to verify
     from birds.harness.medicine_intents import medicine  # a named medicine's official record (public database)
     from birds.harness.plot_intents import plot  # the scientific grapher: a formula to draw comes first
+    from birds.harness.qr_intents import (
+        qr,  # a QR code to make: before the identifier check (« QR code de paiement, IBAN … »)
+    )
     from birds.harness.recipe_intents import recipe  # a recipe to cook (the page's schema.org/Recipe as a card)
     from birds.harness.risks_intents import risks  # known risks at a French address or commune (Géorisques)
     from birds.harness.school_intents import school  # the schools of a French commune (the Ministry's directory)
     from birds.harness.water_intents import water  # tap water: before the commune card (« eau potable à Lille »)
 
-    for fn in (lambda: about(text, lang), lambda: brief(text, lang), lambda: plot(text, lang), lambda: draw(text, lang), lambda: identifier(text, lang), lambda: water(text, lang),
+    for fn in (lambda: about(text, lang), lambda: brief(text, lang), lambda: qr(text, lang), lambda: diagram(text, lang), lambda: plot(text, lang), lambda: draw(text, lang), lambda: identifier(text, lang), lambda: water(text, lang),
                lambda: energy(text, lang),
                lambda: air(text, lang), lambda: risks(text, lang),
                lambda: dpe(text, lang), lambda: medicine(text, lang),
@@ -946,7 +952,10 @@ def merge(found: list[Intent], text: str, attached: bool = False, lang: str = "f
                                              "energy_label", "find_medicine",
                                              # « station la moins chère près de Nantes pour du SP95 », « écoles
                                              # maternelles à Annecy »: prices and the directory, never the map alone
-                                             "fuel_prices", "find_school")
+                                             "fuel_prices", "find_school",
+                                             # « organigramme de l'équipe de Lyon », « QR code vers bird.fr »: the
+                                             # diagram and the QR code are what is asked, never a map or a company
+                                             "make_diagram", "make_qr")
                          or not any(i.args for i in found)):  # fmt: skip
         return mine + [i for i in found if not i.args][:1]
     return found + [Intent(mine[0].tool, None)]

@@ -30,6 +30,8 @@ MAX_PLOT_BYTES = 16_000  # the scientific graph: its sampled curves (birds/harne
 # TERMINAL_IMAGE_BYTES in all, base64); pictures leave one by one before the card is ever dropped
 MAX_TERMINAL_BYTES = 46_000
 MAX_DRAW_BYTES = 40_000  # a drawing: its SVG nodes, its scene and its earlier versions (birds/harness/draw.py)
+MAX_DIAGRAM_BYTES = 40_000  # a diagram: its SVG nodes, its code and earlier versions (birds/harness/diagram.py)
+MAX_QR_BYTES = 34_000  # a QR code: its modules as one path (600 characters of text: version 19, about 32 kB)
 MAX_TOTAL_BYTES = 48_000  # a deep research: its card, graph, timeline, matrix and report
 DEFAULT_TZ = "Europe/Paris"
 
@@ -348,6 +350,8 @@ def build_widgets(steps, request_text: str, lang: str, now: datetime, secret: by
         cap = MAX_PLOT_BYTES if w.get("type") == "demarche" else cap
         cap = MAX_PLOT_BYTES if w.get("type") == "recipe" else cap  # a recipe: fitted to 15 kB by recipes.fit
         cap = MAX_DRAW_BYTES if w.get("type") == "draw" else cap  # a drawing (draw.py: trimmed to fit already)
+        cap = MAX_DIAGRAM_BYTES if w.get("type") == "diagram" else cap  # a diagram (diagram.py: trimmed to fit)
+        cap = MAX_QR_BYTES if w.get("type") == "qr" else cap  # a QR code (qrmake.py: at most 600 characters)
         cap = MAX_TERMINAL_BYTES if w.get("type") == "terminal" else cap
         n = _size(w)
         while w.get("type") == "terminal" and w.get("images") and (n > cap or total + n > MAX_TOTAL_BYTES):

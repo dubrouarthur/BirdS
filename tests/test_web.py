@@ -975,7 +975,9 @@ def test_static_payload_budget():
     # model-picker-data.js 3.5 kB fetched with the first message, its styles, strings, the « Par modèle » panel of
     # the footprint and the model named on the receipt): measured 4398656, ceiling 4405000
     # both merged (10/12/2026: model selector + documents editor): measured 4477479, ceiling 4478000
-    assert total < 4478000, f"static payload is {total} bytes"
+    # the diagram and QR code cards (10/12/2026: diagram.js 11.8 kB, qr.js 9.8 kB, their sheets, strings FR/EN, two
+    # icons; +32.4 kB): measured 4509869, ceiling 4511000
+    assert total < 4511000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
