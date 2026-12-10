@@ -2419,6 +2419,7 @@ class Agent:
                 attached=attached,
             )
             ctx.home = getattr(self, "_home", None)  # the morning brief's place, from the browser (tools/opendata/brief.py)
+            ctx.search_scope = getattr(self, "_search_scope", None)  # « + Outils » › Recherche (tools/scope.py)
             ctx.recall = getattr(self, "_recall", None)  # the person's own recall (birds/web/workspace/recall.py)
             ctx.knowledge = getattr(self, "_knowledge", None)  # the turn's knowledge bases (tools/knowledge.Library)
             if ctx.knowledge is not None and "search_knowledge" in self._allowed() and not any(

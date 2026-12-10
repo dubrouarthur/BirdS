@@ -37,6 +37,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from birds.harness import cachepolicy
+from birds.harness.tools.scope import parse as scope_parse  # « + Outils » › Recherche
 
 from . import accounts as accounts_mod
 from . import assets, outbound_stats, search_stats, tokens
@@ -392,6 +393,17 @@ class ChatBody(BaseModel):
     redo: Literal["shorter", "longer", "web"] | None = None
     redo_words: int | None = Field(default=None, ge=0, le=20000)
     mem_rev: int | None = Field(default=None, ge=0, le=10**9)  # the memory snapshot the conversation pinned
+    search: SearchIn | None = None  # « + Outils » › Recherche: sources and speed of web_search (tools/scope.py)
+
+
+class SearchIn(BaseModel):
+    """The person's search sources and speed (« + Outils » › Recherche): a hint for web_search, never a reason to
+    search; checked here and again by birds/harness/tools/scope.parse."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    sources: Literal["web", "public", "academic"] = "web"
+    depth: Literal["fast", "deep"] = "fast"
 
 
 class HomeIn(BaseModel):
@@ -411,6 +423,10 @@ class HomeIn(BaseModel):
             return {"lat": round(self.lat, 2), "lon": round(self.lon, 2)}
         name = " ".join((self.name or "").split())
         return {"name": name} if name else None
+
+
+class CancelBody(BaseModel):
+    turn: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
 
 
 class TestBody(BaseModel):
@@ -984,6 +1000,10 @@ def create_app(
     app = FastAPI(title="Bird", docs_url=None, redoc_url=None, openapi_url=None,
                   telemetry={"tracing": False, "metrics": False, "logs": False, "operation_spans": False})  # fmt: skip
     app.state.chat_streams = chat_streams
+    from .live_turns import Gone, LiveTurns
+
+    # answers that pick up after a dropped connection (birds/web/live_turns.py, docs/RESUME.md)
+    live_turns = app.state.live_turns = LiveTurns()
     # the first screen's files travel compressed; never /api/ (the SSE stream of /api/chat must not be buffered,
     # whatever the installed Starlette excludes on its own)
     app.add_middleware(_PageGZip)
@@ -2225,6 +2245,7 @@ def create_app(
             pref_candidate=pref_candidate,
             redo=body.redo,
             redo_words=body.redo_words,
+            search=scope_parse(body.search.model_dump()) if body.search else None,
             made=made_in,
             canvas_media=canvas_media,
         )
@@ -2354,6 +2375,10 @@ def create_app(
             q_state.m, q_state.a = max(0, q_state.m + m), max(0, q_state.a + a)
             return {"type": "quota", "ticket": ticket_, "quota": quota_mod.public(qp, q_state, now)}
 
+        # the turn runs in a task of its own and its frames are kept a short time, so a page whose connection dropped
+        # (or that was reloaded) reads on from where it was (live_turns.py); never for a temporary chat
+        live = None if body.temp or body.temporary is True else live_turns.open(cancel)
+
         async def stream():
             thread = threading.Thread(target=worker, name="bird-chat", daemon=True)
             thread.start()
@@ -2374,6 +2399,8 @@ def create_app(
                 if qp is not None:  # what is left today, for the page's discreet line
                     yield _sse({"type": "quota", "quota": quota_mod.public(qp, q_state, app.state.quota_clock())})
                 while True:
+                    if live is not None and live.abandoned() and not cancel.is_set():
+                        cancel.set()  # nobody has read this turn for a while (the page is gone): it stops here
                     if time.monotonic() > ctx.deadline + s.chat_overrun_seconds:
                         # the worker is stuck past its budget (a call that ignores it): end the stream now, the
                         # refund below applies as for any failed turn (audit P2)
@@ -2416,13 +2443,54 @@ def create_app(
                     release(False)
                 cancel.set()  # client gone or run finished: unblock sleeps
 
+        headers = {"Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no", **q_headers,
+                   # the deployed front-end version: a page loaded before a deployment reloads (update.js)
+                   "X-Bird-Version": assets.version()}  # fmt: skip
+        if live is None:
+            return StreamingResponse(stream(), media_type="text/event-stream", headers=headers)
+
+        async def pump() -> None:
+            try:
+                async for frame in stream():
+                    if not frame.startswith(":"):  # comments are each response's own (follow sends them)
+                        live.add(frame)
+            except Exception as exc:  # noqa: BLE001 - the turn's end is written below whatever happened
+                print(json.dumps({"event": "live_turn_error", "kind": exc.__class__.__name__}), flush=True)
+            finally:
+                live.finish()
+
+        live.task = asyncio.create_task(pump())
+        return StreamingResponse(follow_turn(live, 0), media_type="text/event-stream",
+                                 headers={**headers, "X-Bird-Turn": live.id})  # fmt: skip
+
+    async def follow_turn(live, after: int):
+        yield ": bird\n\n"  # first bytes at once, so proxies open the stream
+        try:
+            async for frame in live.follow(after, s.heartbeat_seconds):
+                yield frame
+        except Gone:  # frames let go meanwhile (a very long turn): the page shows « Réessayer »
+            yield _sse({"type": "error", "code": "turn_gone", "message": "this answer can no longer be resumed"})
+
+    @app.get("/api/chat/resume")
+    async def chat_resume(request: Request, turn: str = "", after: int = 0) -> StreamingResponse:
+        """Read on a turn of this instance from frame ``after`` (the page counted the frames it had): the answer
+        that was being written when the connection dropped, or the page was reloaded (docs/RESUME.md)."""
+        guard_request(request)
+        live = live_turns.get(turn)
+        if live is None or after < live.base or after < 0 or after > live.total:
+            raise ApiError(404, "turn_gone", "this answer is no longer kept here: send the message again")
         return StreamingResponse(
-            stream(),
+            follow_turn(live, after),
             media_type="text/event-stream",
-            headers={"Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no", **q_headers,
-                     # the deployed front-end version: a page loaded before a deployment reloads (update.js)
+            headers={"Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no", "X-Bird-Turn": live.id,
                      "X-Bird-Version": assets.version()},
-        )
+        )  # fmt: skip
+
+    @app.post("/api/chat/cancel")
+    async def chat_cancel(body: CancelBody, request: Request) -> JSONResponse:
+        """« Arrêter »: the turn stops on the server too (a dropped connection alone no longer stops it)."""
+        guard_request(request)
+        return JSONResponse({"stopped": live_turns.cancel(body.turn)})
 
     # ------------------------------------------------------------------ frontend
 
@@ -2473,8 +2541,8 @@ def create_app(
     @app.exception_handler(404)
     async def not_found(request: Request, exc: Exception) -> JSONResponse:
         detail = getattr(exc, "detail", None)
-        # « sync_off », « memory_off », « share_off », « expired »: the page says which
-        if request.url.path.startswith(("/api/workspace", "/api/share", "/api/s/")) and isinstance(detail, dict):
+        # « sync_off », « memory_off », « share_off », « expired », « turn_gone »: the page says which
+        if request.url.path.startswith(("/api/workspace", "/api/share", "/api/s/", "/api/chat/resume")) and isinstance(detail, dict):
             return JSONResponse({"detail": detail}, status_code=404)
         return JSONResponse({"detail": {"code": "not_found", "message": "not found"}}, status_code=404)
 

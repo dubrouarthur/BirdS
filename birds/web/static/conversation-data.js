@@ -26,12 +26,24 @@ export function fork(turns, i, head) {
   g.list.push(null);
   g.at = g.list.length - 1;
   while (g.list.length > MAX_VERSIONS) {
-    g.list.splice(1, 1); // the first version is kept, as for the canvas
+    // over the cap, a version that holds no answer (failed, stopped before a word) goes first: an answer is never
+    // lost while one of those is there; else the oldest after the first (kept, as for the canvas)
+    const empty = g.list.findIndex((tail, k) => k > 0 && k !== g.at && Array.isArray(tail) && !holdsAnswer(tail));
+    g.list.splice(empty > 0 ? empty : 1, 1);
     g.at = g.list.length - 1;
   }
   head[0].alts = g;
   turns.push(...head);
   return g;
+}
+
+/** Whether a stored tail (one version of a group) holds an answer with words, in it or in its own versions. */
+export function holdsAnswer(tail) {
+  return (tail || []).some(
+    (turn) =>
+      (turn?.role === "assistant" && !!String(turn.answer?.content || turn.text || "").trim()) ||
+      (Array.isArray(turn?.alts?.list) && turn.alts.list.some((t) => Array.isArray(t) && holdsAnswer(t))),
+  );
 }
 
 /** Show version `j` (0-based) of the group headed by turns[i]. Returns false when there is nothing to switch. */

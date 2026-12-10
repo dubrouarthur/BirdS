@@ -1062,7 +1062,19 @@ def test_static_payload_budget():
     # 4.7 kB, beta-pause-data.js 2.5 kB and beta-pause.css 2.5 kB fetched only when every model is off, strings
     # FR/EN, the wiring in app.js / core.js; +12 kB, the film in static/media budgeted above): measured 4894381,
     # under the ceiling, unchanged
-    assert total < 4925000, f"static payload is {total} bytes"
+    # the message queue while Bird answers (10/12/2026, docs/measures/chat-ux-2026-12-10.md: chatux.js, chatux-i18n.js,
+    # chatux.css and queue-data.js, loaded after the first screen; the wiring in app.js; +12.2 kB): measured 4571484,
+    # ceiling 4572000
+    # editing a sent question keeps every answer (10/12/2026, conversation-data.js holdsAnswer, +0.7 kB): measured
+    # 4572188, ceiling 4573000
+    # answers that pick up after a dropped connection (10/12/2026, docs/RESUME.md: reattach / resumeTurn in app.js,
+    # the « Reprendre » card in turns.js, rs.* strings; +8.9 kB): measured 4581103, ceiling 4582000
+    # importing a ChatGPT / Claude export (10/12/2026: history-import*.js and .css, loaded on the button's click but
+    # its strings; +27.1 kB): measured 4608222, ceiling 4609000
+    # search sources and speed in « + Outils » (10/12/2026: search-scope-data.js, chatux.js scopeFooter, ss.* strings,
+    # chatux.css; +9.9 kB): measured 4618084, ceiling 4619000
+    # merged with the chat UX batch (10/12/2026, +47 kB): ceiling 4975000
+    assert total < 4975000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
@@ -1118,6 +1130,14 @@ def test_i18n_dictionaries_have_the_same_keys_and_cover_the_code():
     # « Projets » (projects-i18n.js, prj.* keys, merged at load by projects.js; parity in tests/js/projects.test.mjs)
     pj = (STATIC_DIR / "projects-i18n.js").read_text().split("\n  en: {", 1)[0]
     fr |= set(re.findall(r'^\s+"(prj\.[\w.]+)":', pj, re.M))
+    # the chat's working comforts: queue, resume, search sources (chatux-i18n.js, qu.* rs.* ss.* keys, merged when
+    # chatux.js loads after the first screen; parity in tests/js/queue.test.mjs)
+    cu = (STATIC_DIR / "chatux-i18n.js").read_text().split("\n  en: {", 1)[0]
+    fr |= set(re.findall(r'^\s+"((?:qu|rs|ss)\.[\w.]+)":', cu, re.M))
+    # « Importer depuis ChatGPT ou Claude » (history-import-i18n.js, hi.* keys, merged by views.js; parity in
+    # tests/js/history-import.test.mjs)
+    hi = (STATIC_DIR / "history-import-i18n.js").read_text().split("\n  en: {", 1)[0]
+    fr |= set(re.findall(r'^\s+"(hi\.[\w.]+)":', hi, re.M))
     used = set()
     for name in ["app.js", "turns.js", "views.js", "core.js", "previews.js", "chart.js", "widgets.js", "editor.js",
                  "conversation.js", "answers.js", "personal.js", "studio.js", "studio-pick.js", "waking.js",
