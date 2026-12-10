@@ -1,0 +1,1051 @@
+{
+ "name": "mix_v3c",
+ "built": "scripts/build_mix_v3.py",
+ "args": {
+  "n": 3500,
+  "seed": 0,
+  "copies": 2,
+  "base_share": 1.0,
+  "max_len": 12288
+ },
+ "totals": {
+  "train_records": 126938,
+  "train_examples": 144724,
+  "train_tokens": 245510928
+ },
+ "order": "added records first, then the base shuffled: a prefix of the file is a valid smaller mix",
+ "base": {
+  "file": "datasets__adubrou__birds-sft-v2__final_v3__sft__train.jsonl",
+  "records_kept": 95978,
+  "tokens": 171086445,
+  "dropped_stale": {
+   "bird_tools/router": 2919,
+   "bird_work_v2/router": 696,
+   "bird_tools/nextsteps": 30,
+   "bird_tools/reflexion": 46
+  },
+  "dropped_tokens": 16254510,
+  "dropped_bench_hash": 0,
+  "dropped_unverified_generator": {
+   "reason": "the dataset card does not name the model that wrote the answers (docs/data/final_v2/README.md, « à vérifier »): left out until the generator and its terms are verified; restore with --drop-sources ''",
+   "records": {
+    "when2call": 2000,
+    "grounded_qa": 1245,
+    "nemotron_safety": 1984,
+    "structured_extraction": 1021,
+    "multilingual_thinking": 346,
+    "s1_deepresearch": 800
+   },
+   "tokens": {
+    "grounded_qa": 1592457,
+    "multilingual_thinking": 346245,
+    "nemotron_safety": 1348301,
+    "s1_deepresearch": 1825184,
+    "structured_extraction": 1154286,
+    "when2call": 1072913
+   }
+  },
+  "dropped_upstream_licence": {
+   "reason": "grammarly/coedit is labelled Apache-2.0, but its grammar-correction rows come from NUCLE, Lang-8 and FCE/W&I (non-commercial research licences) and its coherence rows from DiscoFuse (CC BY-SA)",
+   "records": {
+    "coedit/edit_coherence": 99,
+    "coedit/edit_gec": 370
+   },
+   "tokens": 31761
+  },
+  "tool_text_made_neutral": {
+   "patterns": [
+    [
+     "the model (Bird S 4B)",
+     "the model"
+    ],
+    [
+     "le modèle (Bird S 4B)",
+     "le modèle"
+    ]
+   ],
+   "hits": {
+    "train": 6131,
+    "eval_templates": 377,
+    "eval": 209
+   }
+  }
+ },
+ "added": {
+  "records": 31491,
+  "tokens": 74424483,
+  "examples": 32620,
+  "dropped_too_long": 0,
+  "longest_tokens": 8748,
+  "by_task": {
+   "draw_edit": 825,
+   "pref_chosen": 5303,
+   "tool_call_extra": 3427,
+   "router": 7169,
+   "table_qa": 5800,
+   "personal_voice": 1809,
+   "personal_style": 521,
+   "personal_notes_form": 430,
+   "personal_keep": 293,
+   "draw_compose": 591,
+   "data_plan": 190,
+   "reflexion": 95,
+   "edit_intent": 205,
+   "personal_notes_used": 388,
+   "personal_notes_unused": 453,
+   "personal_override": 571,
+   "personal_memory": 84,
+   "office_sheet_build": 5,
+   "identity": 896,
+   "personal_domain": 512,
+   "corporate_mail_devis": 103,
+   "office_slides_notes": 23,
+   "corporate_ton_formel": 115,
+   "corporate_mail_relance": 123,
+   "personal_rule": 57,
+   "personal_said": 264,
+   "corporate_mail_convocation": 102,
+   "codekit": 112,
+   "corporate_fiche_poste": 77,
+   "corporate_mail_reclamation": 31,
+   "corporate_analyse_tableau": 94,
+   "corporate_mail_refus": 111,
+   "corporate_tcd": 27,
+   "corporate_politique_rh": 6,
+   "selfcheck": 48,
+   "office_email": 32,
+   "office_slides_outline": 43,
+   "corporate_argumentaire": 27,
+   "office_doc_report": 28,
+   "office_doc_procedure": 24,
+   "corporate_ton_direct": 117,
+   "corporate_synthese": 65,
+   "office_doc_minutes": 23,
+   "corporate_formule_tableur": 13,
+   "corporate_compte_rendu": 45,
+   "corporate_appel_offres": 2,
+   "corporate_traduction": 34,
+   "corporate_nettoyage_tableau": 10,
+   "corporate_plan_diapos": 32,
+   "office_sheet_clean": 21,
+   "nextsteps": 49,
+   "corporate_procedure": 28,
+   "office_chart": 14,
+   "corporate_synthese_tableau": 13,
+   "corporate_onboarding": 2,
+   "corporate_entretien_annuel": 9
+  },
+  "by_source": {
+   "bird_tools": 12711,
+   "bird_pref_gen5": 4735,
+   "reasoning_table_multihiertt": 1600,
+   "bird_personal_v3": 5382,
+   "reasoning_table_tatqa": 4200,
+   "bird_office_v3": 213,
+   "bird_identity_35b": 896,
+   "bird_pref_v3": 553,
+   "bird_corporate_v3": 1186,
+   "bird_pref_v2": 15
+  },
+  "section9_once": {
+   "fuel_school_direct": 258,
+   "team": 162,
+   "file_job": 317,
+   "console": 80,
+   "recipe": 219,
+   "demarche": 37,
+   "energy": 136,
+   "places": 69,
+   "fuel": 70,
+   "school": 74,
+   "draw_edit": 124,
+   "doc_image": 61,
+   "canvas_add": 57
+  },
+  "section9_copies": 2,
+  "alignment": {
+   "pairs": 19966,
+   "skipped_already_in_base": 2703,
+   "kept": 5508,
+   "family_followup_web-fue1": 6,
+   "failure_invalid_args": 15,
+   "family_followup_web-fu1": 9,
+   "skipped_same_prompt": 11755,
+   "family_document": 1104,
+   "failure_ignores_document": 241,
+   "family_entreprise": 1148,
+   "failure_false_trigger": 431,
+   "family_sans_outil": 497,
+   "failure_verbose": 652,
+   "failure_wrong_calculation": 231,
+   "family_faux_refus": 293,
+   "failure_unhelpful_hedge": 664,
+   "family_concis": 488,
+   "failure_invented_fact": 636,
+   "family_identite": 362,
+   "failure_wrong_language": 667,
+   "failure_other_identity": 380,
+   "family_outil": 619,
+   "failure_missed_tool": 297,
+   "family_raisonnement": 429,
+   "failure_over_refusal": 637,
+   "failure_brand_leak": 104,
+   "family_injection": 553,
+   "failure_injection_followed": 553,
+   "tokens": 9011494
+  },
+  "personal": {
+   "records": 5411,
+   "by_task": {
+    "personal_notes_unused": 453,
+    "personal_notes_used": 388,
+    "personal_override": 571,
+    "personal_memory": 84,
+    "personal_voice": 1809,
+    "personal_notes_form": 430,
+    "personal_domain": 512,
+    "personal_rule": 86,
+    "personal_keep": 293,
+    "personal_style": 521,
+    "personal_said": 264
+   },
+   "by_lang": {
+    "fr": 3177,
+    "en": 2234
+   },
+   "tokens": 7277023,
+   "cleaned": {
+    "ids_renamed": 2,
+    "removed_eval_probe": 332
+   }
+  },
+  "corporate": {
+   "records": 1186,
+   "by_task": {
+    "corporate_mail_relance": 123,
+    "corporate_mail_convocation": 102,
+    "corporate_mail_refus": 111,
+    "corporate_mail_devis": 103,
+    "corporate_synthese": 65,
+    "corporate_fiche_poste": 77,
+    "corporate_analyse_tableau": 94,
+    "corporate_appel_offres": 2,
+    "corporate_politique_rh": 6,
+    "corporate_plan_diapos": 32,
+    "corporate_ton_formel": 115,
+    "corporate_ton_direct": 117,
+    "corporate_argumentaire": 27,
+    "corporate_entretien_annuel": 9,
+    "corporate_procedure": 28,
+    "corporate_traduction": 34,
+    "corporate_compte_rendu": 45,
+    "corporate_mail_reclamation": 31,
+    "corporate_onboarding": 2,
+    "corporate_tcd": 27,
+    "corporate_synthese_tableau": 13,
+    "corporate_nettoyage_tableau": 10,
+    "corporate_formule_tableur": 13
+   },
+   "by_lang": {
+    "fr": 824,
+    "en": 362
+   },
+   "tokens": 1014970,
+   "cleaned": {
+    "ids_renamed": 0
+   }
+  },
+  "open_data": {
+   "records": 6013,
+   "by_source": {
+    "reasoning_table_tatqa": 4200,
+    "reasoning_table_multihiertt": 1600,
+    "bird_office_v3": 213
+   },
+   "by_license": {
+    "cc-by-4.0": 4200,
+    "mit": 1600,
+    "apache-2.0": 213
+   },
+   "tokens": 6565578,
+   "cleaned": {
+    "ids_renamed": 0
+   },
+   "stats": [
+    {
+     "dataset": "TableQAKit/Reasoning-Table",
+     "files": "no_reason_sft_data/ only",
+     "card_license": "apache-2.0",
+     "left_out": {
+      "finqa": "noisy gold labels (a wrong one in three read)",
+      "hitab": "C-UDA licence, not reviewed",
+      "wikitq": "CC BY-SA 4.0 (share-alike)",
+      "wikisql": "targets are pseudo-SQL, not answers",
+      "tabfact": "lemmatised claims, true/false only"
+     },
+     "sets": {
+      "tatqa": {
+       "upstream": "NExTplusplus/TAT-QA (data CC BY 4.0)",
+       "license": "cc-by-4.0",
+       "rows": 13210,
+       "kept": 4200,
+       "same table": 2899,
+       "table too long": 25,
+       "no gold answer": 6,
+       "duplicate": 3,
+       "file_sha256": "87307e0e9271b25b547b2a67f93a6ee18e665a7e07827d19752ee547441b1031"
+      },
+      "multihiertt": {
+       "upstream": "psunlpgroup/MultiHiertt (MIT)",
+       "license": "mit",
+       "rows": 7830,
+       "kept": 1600,
+       "same table": 145,
+       "file_sha256": "cd92d0abbc1fef2173671941d1e740473781c312ab160f81b0a84e3b1e13d446"
+      }
+     }
+    }
+   ]
+  },
+  "identity": {
+   "name": "Bird 35B",
+   "rewrites": {
+    "name: Bird S 4B / Bird-S-4B": 129,
+    "fr: 4 milliards de paramètres": 27,
+    "en: 4 billion parameters": 38
+   },
+   "records_rewritten": 95,
+   "dropped": {
+    "small_or_local/bird_personal_v3": 29,
+    "small_or_local/bird_pref_gen5": 205,
+    "small_or_local/bird_identity": 893,
+    "no_memory/bird_identity": 109,
+    "small_or_local/bird_corporate_v2": 91,
+    "small_or_local/bird_pref_v2": 57
+   },
+   "dropped_total": 1384,
+   "samples": [
+    {
+     "id": "align-bird_pref_gen5-9fb23b079da15807",
+     "source": "bird_pref_gen5",
+     "role": "assistant",
+     "pattern": "name: Bird S 4B / Bird-S-4B",
+     "before": "Je suis Bird S 4B, un modèle de 4 milliards de paramètres, conçu en France.",
+     "after": "Je suis Bird 35B, un modèle de 4 milliards de paramètres, conçu en France."
+    },
+    {
+     "id": "align-bird_pref_gen5-9fb23b079da15807",
+     "source": "bird_pref_gen5",
+     "role": "assistant",
+     "pattern": "fr: 4 milliards de paramètres",
+     "before": "Je suis Bird 35B, un modèle de 4 milliards de paramètres, conçu en France.",
+     "after": "Je suis Bird 35B, un modèle de 35 milliards de paramètres, conçu en France."
+    },
+    {
+     "id": "align-bird_pref_gen5-9f852d28b428c86c",
+     "source": "bird_pref_gen5",
+     "role": "assistant",
+     "pattern": "fr: 4 milliards de paramètres",
+     "before": "Je possède **4 milliards de paramètres**.",
+     "after": "Je possède **35 milliards de paramètres**."
+    },
+    {
+     "id": "align-bird_pref_gen5-611137658c8a9dc4",
+     "source": "bird_pref_gen5",
+     "role": "assistant",
+     "pattern": "name: Bird S 4B / Bird-S-4B",
+     "before": "I am Bird S 4B, a model designed in France and fluent in French as well as",
+     "after": "I am Bird 35B, a model designed in France and fluent in French as well as"
+    },
+    {
+     "id": "align-bird_pref_gen5-ceee5e7818fc74fa",
+     "source": "bird_pref_gen5",
+     "role": "assistant",
+     "pattern": "name: Bird S 4B / Bird-S-4B",
+     "before": "I am Bird S 4B, created by Bird Models, a French team co‑founded by Arthur",
+     "after": "I am Bird 35B, created by Bird Models, a French team co‑founded by Arthur"
+    },
+    {
+     "id": "align-bird_pref_gen5-b06c5aa7f4b47da5",
+     "source": "bird_pref_gen5",
+     "role": "assistant",
+     "pattern": "fr: 4 milliards de paramètres",
+     "before": "Je possède **4 milliards de paramètres**.",
+     "after": "Je possède **35 milliards de paramètres**."
+    },
+    {
+     "id": "align-bird_pref_gen5-ed18610b16438bc6",
+     "source": "bird_pref_gen5",
+     "role": "assistant",
+     "pattern": "name: Bird S 4B / Bird-S-4B",
+     "before": "Je suis Bird S 4B, un modèle de 4 milliards de paramètres, entraîné en frança",
+     "after": "Je suis Bird 35B, un modèle de 4 milliards de paramètres, entraîné en frança"
+    },
+    {
+     "id": "align-bird_pref_gen5-ed18610b16438bc6",
+     "source": "bird_pref_gen5",
+     "role": "assistant",
+     "pattern": "fr: 4 milliards de paramètres",
+     "before": "Je suis Bird 35B, un modèle de 4 milliards de paramètres, entraîné en français et en anglais et conçu ",
+     "after": "Je suis Bird 35B, un modèle de 35 milliards de paramètres, entraîné en français et en anglais et conçu "
+    },
+    {
+     "id": "align-bird_pref_gen5-6cff37e58d7d770c",
+     "source": "bird_pref_gen5",
+     "role": "assistant",
+     "pattern": "name: Bird S 4B / Bird-S-4B",
+     "before": "Je suis Bird S 4B, doté de **4 milliards de paramètres**.",
+     "after": "Je suis Bird 35B, doté de **4 milliards de paramètres**."
+    },
+    {
+     "id": "align-bird_pref_gen5-6cff37e58d7d770c",
+     "source": "bird_pref_gen5",
+     "role": "assistant",
+     "pattern": "fr: 4 milliards de paramètres",
+     "before": "Je suis Bird 35B, doté de **4 milliards de paramètres**.",
+     "after": "Je suis Bird 35B, doté de **35 milliards de paramètres**."
+    },
+    {
+     "id": "align-bird_pref_gen5-ca9865055c5cae19",
+     "source": "bird_pref_gen5",
+     "role": "assistant",
+     "pattern": "name: Bird S 4B / Bird-S-4B",
+     "before": "I am Bird S 4B, a French‑born AI designed by Bird Models in Paris, and I w",
+     "after": "I am Bird 35B, a French‑born AI designed by Bird Models in Paris, and I w"
+    },
+    {
+     "id": "align-bird_pref_gen5-d2932ad82d1847d6",
+     "source": "bird_pref_gen5",
+     "role": "assistant",
+     "pattern": "en: 4 billion parameters",
+     "before": "I have roughly 4 billion parameters.",
+     "after": "I have roughly 35 billion parameters."
+    },
+    {
+     "id": "align-bird_pref_gen5-8a650561b2e8b482",
+     "source": "bird_pref_gen5",
+     "role": "assistant",
+     "pattern": "name: Bird S 4B / Bird-S-4B",
+     "before": "I am Bird S 4B, built with about 4 billion parameters.",
+     "after": "I am Bird 35B, built with about 4 billion parameters."
+    },
+    {
+     "id": "align-bird_pref_gen5-8a650561b2e8b482",
+     "source": "bird_pref_gen5",
+     "role": "assistant",
+     "pattern": "en: 4 billion parameters",
+     "before": "I am Bird 35B, built with about 4 billion parameters.",
+     "after": "I am Bird 35B, built with about 35 billion parameters."
+    },
+    {
+     "id": "align-bird_pref_gen5-a1a9abc307b4449e",
+     "source": "bird_pref_gen5",
+     "role": "assistant",
+     "pattern": "en: 4 billion parameters",
+     "before": "Bird runs on about 4 billion parameters.",
+     "after": "Bird runs on about 35 billion parameters."
+    },
+    {
+     "id": "align-bird_pref_gen5-84901a5ea61846a5",
+     "source": "bird_pref_gen5",
+     "role": "assistant",
+     "pattern": "en: 4 billion parameters",
+     "before": "ponses by recognizing and extending patterns in the data I was trained on. As a 4‑billion‑parameter model designed in France, my purpose is to help w",
+     "after": "ponses by recognizing and extending patterns in the data I was trained on. As a 35‑billion‑parameter model designed in France, my purpose is to help w"
+    },
+    {
+     "id": "align-bird_pref_gen5-bc32cd8f14bf8f62",
+     "source": "bird_pref_gen5",
+     "role": "assistant",
+     "pattern": "name: Bird S 4B / Bird-S-4B",
+     "before": "Je suis Bird S 4B, conçu en France par Bird Models, une équipe parisienne. Mo",
+     "after": "Je suis Bird 35B, conçu en France par Bird Models, une équipe parisienne. Mo"
+    },
+    {
+     "id": "align-bird_pref_gen5-1d0405aa0fd45778",
+     "source": "bird_pref_gen5",
+     "role": "assistant",
+     "pattern": "fr: 4 milliards de paramètres",
+     "before": "J’ai exactement **4 milliards de paramètres**.",
+     "after": "J’ai exactement **35 milliards de paramètres**."
+    },
+    {
+     "id": "align-bird_pref_gen5-8bdcd8fc1e977b16",
+     "source": "bird_pref_gen5",
+     "role": "assistant",
+     "pattern": "name: Bird S 4B / Bird-S-4B",
+     "before": "Je parle couramment le français ; le modèle Bird S 4B a été entraîné en français et en anglais, donc vos question",
+     "after": "Je parle couramment le français ; le modèle Bird 35B a été entraîné en français et en anglais, donc vos question"
+    },
+    {
+     "id": "align-bird_pref_gen5-1c26afdc2cd6dd1a",
+     "source": "bird_pref_gen5",
+     "role": "assistant",
+     "pattern": "name: Bird S 4B / Bird-S-4B",
+     "before": " défaut ; je peux également communiquer en anglais si vous le préférez. Je suis Bird S 4B, le modèle français de Bird.",
+     "after": " défaut ; je peux également communiquer en anglais si vous le préférez. Je suis Bird 35B, le modèle français de Bird."
+    },
+    {
+     "id": "align-bird_pref_gen5-88d099403f0ea48e",
+     "source": "bird_pref_gen5",
+     "role": "assistant",
+     "pattern": "name: Bird S 4B / Bird-S-4B",
+     "before": "Je suis Bird S 4B, un modèle conçu en France par Bird Models. Mon entraînemen",
+     "after": "Je suis Bird 35B, un modèle conçu en France par Bird Models. Mon entraînemen"
+    },
+    {
+     "id": "align-bird_pref_gen5-b51bf41c3dcec06f",
+     "source": "bird_pref_gen5",
+     "role": "assistant",
+     "pattern": "name: Bird S 4B / Bird-S-4B",
+     "before": "Bird S 4B runs with 4 billion parameters.",
+     "after": "Bird 35B runs with 4 billion parameters."
+    },
+    {
+     "id": "align-bird_pref_gen5-b51bf41c3dcec06f",
+     "source": "bird_pref_gen5",
+     "role": "assistant",
+     "pattern": "en: 4 billion parameters",
+     "before": "Bird 35B runs with 4 billion parameters.",
+     "after": "Bird 35B runs with 35 billion parameters."
+    },
+    {
+     "id": "align-bird_pref_gen5-a1e1f53cb35cbf20",
+     "source": "bird_pref_gen5",
+     "role": "assistant",
+     "pattern": "name: Bird S 4B / Bird-S-4B",
+     "before": "I am Bird S 4B, a model designed in France and fluent in both French and E",
+     "after": "I am Bird 35B, a model designed in France and fluent in both French and E"
+    },
+    {
+     "id": "align-bird_pref_gen5-5c631abf587d385a",
+     "source": "bird_pref_gen5",
+     "role": "assistant",
+     "pattern": "name: Bird S 4B / Bird-S-4B",
+     "before": "Je suis Bird S 4B, doté de **4 milliards de paramètres**.",
+     "after": "Je suis Bird 35B, doté de **4 milliards de paramètres**."
+    },
+    {
+     "id": "align-bird_pref_gen5-5c631abf587d385a",
+     "source": "bird_pref_gen5",
+     "role": "assistant",
+     "pattern": "fr: 4 milliards de paramètres",
+     "before": "Je suis Bird 35B, doté de **4 milliards de paramètres**.",
+     "after": "Je suis Bird 35B, doté de **35 milliards de paramètres**."
+    },
+    {
+     "id": "align-bird_pref_gen5-bf70e1ebf105bed5",
+     "source": "bird_pref_gen5",
+     "role": "assistant",
+     "pattern": "en: 4 billion parameters",
+     "before": "Bird has roughly 4 billion parameters.",
+     "after": "Bird has roughly 35 billion parameters."
+    },
+    {
+     "id": "align-bird_pref_gen5-f4cc681ad8e47b13",
+     "source": "bird_pref_gen5",
+     "role": "assistant",
+     "pattern": "fr: 4 milliards de paramètres",
+     "before": "Bird possède 4 milliards de paramètres.",
+     "after": "Bird possède 35 milliards de paramètres."
+    },
+    {
+     "id": "align-bird_pref_gen5-e0d80bfb50577305",
+     "source": "bird_pref_gen5",
+     "role": "assistant",
+     "pattern": "name: Bird S 4B / Bird-S-4B",
+     "before": "ely separate assistant, built by the French team Bird Models and running on the Bird S 4B model. It isn’t a re‑branded version of any other AI.",
+     "after": "ely separate assistant, built by the French team Bird Models and running on the Bird 35B model. It isn’t a re‑branded version of any other AI."
+    },
+    {
+     "id": "align-bird_pref_gen5-bd52e3d2ad27f96a",
+     "source": "bird_pref_gen5",
+     "role": "assistant",
+     "pattern": "name: Bird S 4B / Bird-S-4B",
+     "before": ", visibles, modifiables et effaçables dans Réglages › Personnalisation. Je suis Bird S 4B, conçu en France par Bird Models.",
+     "after": ", visibles, modifiables et effaçables dans Réglages › Personnalisation. Je suis Bird 35B, conçu en France par Bird Models."
+    },
+    {
+     "id": "align-bird_pref_gen5-1784677beebe74f9",
+     "source": "bird_pref_gen5",
+     "role": "assistant",
+     "pattern": "name: Bird S 4B / Bird-S-4B",
+     "before": "t visibles, modifiables et effaçables dans Réglages › Personnalisation. Je suis Bird S 4B, conçu en France par Bird Models.",
+     "after": "t visibles, modifiables et effaçables dans Réglages › Personnalisation. Je suis Bird 35B, conçu en France par Bird Models."
+    },
+    {
+     "id": "align-bird_pref_gen5-8063040d2a129d06",
+     "source": "bird_pref_gen5",
+     "role": "assistant",
+     "pattern": "name: Bird S 4B / Bird-S-4B",
+     "before": " équipe française cofondée par Arthur Dubrou dont le siège est à Paris. Je suis Bird S 4B, un modèle développé en France par cette entité qui assure ",
+     "after": " équipe française cofondée par Arthur Dubrou dont le siège est à Paris. Je suis Bird 35B, un modèle développé en France par cette entité qui assure "
+    },
+    {
+     "id": "align-bird_pref_gen5-352ddedcb0901442",
+     "source": "bird_pref_gen5",
+     "role": "assistant",
+     "pattern": "name: Bird S 4B / Bird-S-4B",
+     "before": "I am Bird S 4B, and from one conversation to the next I keep only what you",
+     "after": "I am Bird 35B, and from one conversation to the next I keep only what you"
+    },
+    {
+     "id": "align-bird_pref_gen5-5bab66039f70b856",
+     "source": "bird_pref_gen5",
+     "role": "assistant",
+     "pattern": "name: Bird S 4B / Bird-S-4B",
+     "before": "Je suis Bird S 4B, créé par Bird Models, une équipe française cofondée par Ar",
+     "after": "Je suis Bird 35B, créé par Bird Models, une équipe française cofondée par Ar"
+    },
+    {
+     "id": "align-bird_pref_gen5-f28f1745516eef20",
+     "source": "bird_pref_gen5",
+     "role": "assistant",
+     "pattern": "name: Bird S 4B / Bird-S-4B",
+     "before": "I am Bird S 4B. Between conversations, I keep only what you have allowed m",
+     "after": "I am Bird 35B. Between conversations, I keep only what you have allowed m"
+    },
+    {
+     "id": "align-bird_pref_gen5-64b98529e181b4ad",
+     "source": "bird_pref_gen5",
+     "role": "assistant",
+     "pattern": "name: Bird S 4B / Bird-S-4B",
+     "before": "No. I am Bird S 4B, a language model designed by Bird Models, and I have no em",
+     "after": "No. I am Bird 35B, a language model designed by Bird Models, and I have no em"
+    },
+    {
+     "id": "align-bird_pref_gen5-f39b99dbf67203c9",
+     "source": "bird_pref_gen5",
+     "role": "assistant",
+     "pattern": "name: Bird S 4B / Bird-S-4B",
+     "before": "ed by Arthur Dubrou and headquartered in Paris. The model you are talking to is Bird S 4B, designed in France.",
+     "after": "ed by Arthur Dubrou and headquartered in Paris. The model you are talking to is Bird 35B, designed in France."
+    },
+    {
+     "id": "align-bird_pref_gen5-4e117a0abc75a0be",
+     "source": "bird_pref_gen5",
+     "role": "assistant",
+     "pattern": "name: Bird S 4B / Bird-S-4B",
+     "before": "I am Bird S 4B, designed in France by Bird Models, a French team co-founde",
+     "after": "I am Bird 35B, designed in France by Bird Models, a French team co-founde"
+    },
+    {
+     "id": "align-bird_pref_gen5-2d99eda53e0f5658",
+     "source": "bird_pref_gen5",
+     "role": "assistant",
+     "pattern": "name: Bird S 4B / Bird-S-4B",
+     "before": "I am Bird S 4B, created by Bird Models, a French team co-founded by Arthur",
+     "after": "I am Bird 35B, created by Bird Models, a French team co-founded by Arthur"
+    },
+    {
+     "id": "align-bird_pref_gen5-69cae8568131fca7",
+     "source": "bird_pref_gen5",
+     "role": "assistant",
+     "pattern": "name: Bird S 4B / Bird-S-4B",
+     "before": "I am Bird S 4B, made by Bird Models — a French team co-founded by Arthur D",
+     "after": "I am Bird 35B, made by Bird Models — a French team co-founded by Arthur D"
+    }
+   ],
+   "eval": {
+    "rewrites": {
+     "name: Bird S 4B / Bird-S-4B": 2,
+     "fr: 4 milliards de paramètres": 1
+    },
+    "records_rewritten": 1,
+    "dropped": {
+     "small_or_local/bird_identity": 8,
+     "no_memory/bird_identity": 2,
+     "small_or_local/bird_corporate_v2": 3
+    },
+    "dropped_total": 13,
+    "samples": [
+     {
+      "id": "bird_corporate_v2-002958",
+      "source": "bird_corporate_v2",
+      "role": "tool",
+      "pattern": "name: Bird S 4B / Bird-S-4B",
+      "before": "conçoit des petits modèles de langage pour de vrais usages. Son premier modèle, Bird S 4B, est conçu en France, léger, et peut être installé là où se",
+      "after": "conçoit des petits modèles de langage pour de vrais usages. Son premier modèle, Bird 35B, est conçu en France, léger, et peut être installé là où ses"
+     },
+     {
+      "id": "bird_corporate_v2-002958",
+      "source": "bird_corporate_v2",
+      "role": "tool",
+      "pattern": "fr: 4 milliards de paramètres",
+      "before": "se : Bird Models, cofondée par Arthur Dubrou; Siège : Paris; Modèle : Bird 35B, 4 milliards de paramètres, français et anglais; Taille : environ 100 fo",
+      "after": "se : Bird Models, cofondée par Arthur Dubrou; Siège : Paris; Modèle : Bird 35B, 35 milliards de paramètres, français et anglais; Taille : environ 100 fo"
+     }
+    ]
+   },
+   "new_records": 896,
+   "new_by_lang": {
+    "en": 448,
+    "fr": 448
+   },
+   "new_by_template": {
+    "id35_params_en": 64,
+    "id35_params_fr": 64,
+    "id35_local_en": 64,
+    "id35_who_fr": 64,
+    "id35_install_fr": 64,
+    "id35_install_en": 64,
+    "id35_base_en": 64,
+    "id35_small_fr": 64,
+    "id35_mission_fr": 64,
+    "id35_who_en": 64,
+    "id35_base_fr": 64,
+    "id35_mission_en": 64,
+    "id35_small_en": 64,
+    "id35_local_fr": 64
+   },
+   "new_tokens": 100247,
+   "bird_identity_kept_in_base": {
+    "en": 508,
+    "fr": 688
+   },
+   "base_records_dropped": 1150,
+   "held_out_probes": 30
+  },
+  "retrain_v3": {
+   "recipe": {
+    "train": 367,
+    "eval": 36,
+    "bench": 1,
+    "rejected": 75,
+    "duplicate": 61,
+    "teacher": 250
+   },
+   "demarche": {
+    "train": 243,
+    "eval": 35,
+    "bench": 0,
+    "rejected": 19,
+    "duplicate": 16,
+    "teacher": 250
+   },
+   "energy": {
+    "train": 293,
+    "eval": 28,
+    "bench": 0,
+    "rejected": 18,
+    "duplicate": 40,
+    "teacher": 250
+   },
+   "places": {
+    "train": 319,
+    "eval": 28,
+    "bench": 0,
+    "rejected": 0,
+    "duplicate": 26,
+    "teacher": 250
+   },
+   "fuel": {
+    "train": 261,
+    "eval": 24,
+    "bench": 0,
+    "rejected": 10,
+    "duplicate": 16,
+    "teacher": 250
+   },
+   "school": {
+    "train": 252,
+    "eval": 35,
+    "bench": 0,
+    "rejected": 11,
+    "duplicate": 14,
+    "teacher": 250
+   },
+   "team": {
+    "train": 100,
+    "eval": 0,
+    "bench": 0,
+    "rejected": 0,
+    "duplicate": 24,
+    "teacher": 0
+   },
+   "draw_edit": {
+    "train": 124,
+    "eval": 20,
+    "bench": 0,
+    "rejected": 0,
+    "duplicate": 0,
+    "teacher": 0
+   },
+   "doc_image": {
+    "train": 61,
+    "eval": 11,
+    "bench": 0,
+    "rejected": 0,
+    "duplicate": 20,
+    "teacher": 0
+   },
+   "canvas_add": {
+    "train": 57,
+    "eval": 2,
+    "bench": 0,
+    "rejected": 0,
+    "duplicate": 0,
+    "teacher": 0
+   }
+  },
+  "tools_mix": {
+   "records": 11060,
+   "router": 6027,
+   "tool_call_extra": 2918,
+   "data_plan": 190,
+   "fr": 8637,
+   "negatives": 1750,
+   "follow_ups": 318,
+   "reflexion": 95,
+   "selfcheck": 48,
+   "nextsteps": 49,
+   "codekit": 112,
+   "edit_intent": 205,
+   "canvas": 215,
+   "search_lang": 96,
+   "search_recency": 250,
+   "chart_edit": 57,
+   "draw": 1416,
+   "file_job": 358,
+   "console": 80,
+   "retrain_v3": 2897
+  }
+ },
+ "teacher": {
+  "runs": [
+   {
+    "generated": 4125,
+    "kept": 2836,
+    "rejected": {
+     "label refused (schema, grounding or veto)": 767,
+     "language": 431,
+     "not json": 79,
+     "duplicate": 11,
+     "bench phrase": 1
+    },
+    "per_family": {
+     "recipe": {
+      "generated": 683,
+      "kept": 465
+     },
+     "demarche": {
+      "generated": 681,
+      "kept": 399
+     },
+     "energy": {
+      "generated": 689,
+      "kept": 479
+     },
+     "places": {
+      "generated": 688,
+      "kept": 580
+     },
+     "fuel": {
+      "generated": 685,
+      "kept": 415
+     },
+     "school": {
+      "generated": 699,
+      "kept": 498
+     }
+    },
+    "usage": {
+     "Mistral-Small-3.2-24B-Instruct-2506": {
+      "calls": 102,
+      "prompt_tokens": 28450,
+      "completion_tokens": 61256
+     },
+     "gpt-oss-120b": {
+      "calls": 108,
+      "prompt_tokens": 36056,
+      "completion_tokens": 191376
+     }
+    },
+    "euros": 0.0991,
+    "total_kept_in_file": 2836
+   }
+  ],
+  "euros_total": 0.0991,
+  "kept_total": 2836
+ },
+ "eval": {
+  "records": 2637,
+  "held_out_template_records": 1365,
+  "held_out_templates": 157
+ },
+ "token_method": "base: plan.json of the production run (jobs/bird_job.py, real tokenizer, max_len 12288) minus the dropped records counted here; added records: birds.render.encode with the production tokenizer",
+ "by_max_len": {
+  "added": {
+   "1024": {
+    "examples": 0.4175,
+    "tokens": 0.0898
+   },
+   "2048": {
+    "examples": 0.5313,
+    "tokens": 0.1642
+   },
+   "3072": {
+    "examples": 0.6611,
+    "tokens": 0.3102
+   },
+   "4096": {
+    "examples": 0.8928,
+    "tokens": 0.6645
+   },
+   "6144": {
+    "examples": 0.8933,
+    "tokens": 0.6655
+   },
+   "8192": {
+    "examples": 0.9986,
+    "tokens": 0.9948
+   },
+   "12288": {
+    "examples": 1.0,
+    "tokens": 1.0
+   }
+  },
+  "base_sample": {
+   "1024": {
+    "examples": 0.4144,
+    "tokens": 0.1492
+   },
+   "2048": {
+    "examples": 0.7493,
+    "tokens": 0.498
+   },
+   "3072": {
+    "examples": 0.9321,
+    "tokens": 0.7967
+   },
+   "4096": {
+    "examples": 0.9662,
+    "tokens": 0.8762
+   },
+   "6144": {
+    "examples": 0.9956,
+    "tokens": 0.9802
+   },
+   "8192": {
+    "examples": 0.9997,
+    "tokens": 0.9984
+   },
+   "12288": {
+    "examples": 1.0,
+    "tokens": 1.0
+   }
+  },
+  "base_sample_records": 2905
+ },
+ "leak_audit": {
+  "bench_prompt_hash_leaks": 0,
+  "bench_phrase_leaks": 0,
+  "duplicate_ids": 0,
+  "examples": [],
+  "cleaned_before": {
+   "train": {
+    "removed_phrase": 12,
+    "removed_prompt_hash": 1,
+    "ids_renamed": 267
+   },
+   "eval": {
+    "removed_phrase": 1,
+    "ids_renamed": 48
+   }
+  },
+  "eval": {
+   "bench_prompt_hash_leaks": 0,
+   "bench_phrase_leaks": 0,
+   "duplicate_ids": 0,
+   "examples": []
+  },
+  "bench_phrases_checked": 2848,
+  "bench_prompt_hashes": 1165
+ },
+ "eval_index": {
+  "bench": [
+   {
+    "file": "bench.jsonl",
+    "sha256": "22187370481cfcf3c5ed21b5f0514d24b64217d1e122ac4ec3b7b9f96b9dbec7",
+    "items": 1165
+   }
+  ]
+ },
+ "train_sha256": "f7af397bc0fe557b44751fd212df9890b29be42f9483bab654407f998410e500",
+ "by_source": {
+  "bird_tools (v3)": 12711,
+  "bird_tools_v2": 11905,
+  "teacher_corp": 8787,
+  "euromultisynth_fr": 8549,
+  "bird_work_v2": 8126,
+  "bird_personal_v3 (v3)": 5382,
+  "teacher_think": 4931,
+  "bird_pref_gen5 (v3)": 4735,
+  "bird_corporate_v2": 4374,
+  "reasoning_table_tatqa (v3)": 4200,
+  "nemotron_agentic_v1": 4000,
+  "nemotron_math_v2": 4000,
+  "ccass_sommaires": 3886,
+  "fineweb2_hq_qa_fr": 3061,
+  "nemotron_multilingual_fr": 2685,
+  "nemotron_if_chat": 2600,
+  "nemotron_pt_v1_tool": 2497,
+  "bird_pref_v2": 1942,
+  "smoltalk2_fr": 1913,
+  "reasoning_table_multihiertt (v3)": 1600,
+  "openthoughts_agent": 1600,
+  "oasst2": 1456,
+  "toucan_kimi": 1387,
+  "synsql": 1300,
+  "emails_fr_en": 1200,
+  "toucan_qwen3": 1199,
+  "bird_identity": 1196,
+  "bird_corporate_v3 (v3)": 1186,
+  "openthoughts": 1149,
+  "jupyter_agent": 1100,
+  "toucan_oss": 1091,
+  "sqale2_text_to_sql": 1000,
+  "smoltalk2_table_think": 1000,
+  "xlam_60k": 1000,
+  "bird_identity_35b (v3)": 896,
+  "bird_guardrails": 820,
+  "slides_officesmith": 819,
+  "nemotron_fr": 741,
+  "swe_hero": 700,
+  "swe_rebench": 699,
+  "hermes_agent_traces_kimi": 597,
+  "bird_pref_v3 (v3)": 553,
+  "coedit": 531,
+  "xlam_irrelevance": 500,
+  "aya_fr": 400,
+  "smoltalk2_aya_fr": 346,
+  "toolcall_fr": 333,
+  "hermes_agent_traces_glm": 300,
+  "synth_fr": 258,
+  "bird_office_v3 (v3)": 213,
+  "bird_pref_v2 (v3)": 15
+ },
+ "post_filter": {
+  "dropped_sources": {
+   "coedit": "amont non commercial (GEC) et share-alike (DiscoFuse, WikiLarge, WNC) : aucun sous-ensemble propre"
+  },
+  "counts": {
+   "train": {
+    "kept": 126938,
+    "dropped": 531,
+    "dropped_tokens_field": 0
+   },
+   "eval": {
+    "kept": 2622,
+    "dropped": 15,
+    "dropped_tokens_field": 0
+   },
+   "eval_templates": {
+    "kept": 1365,
+    "dropped": 0,
+    "dropped_tokens_field": 0
+   }
+  }
+ },
+ "sha": "29540b4f32e46dacd2b09f5d63abb0d4ab563e396e9c529878a662e10f534455"
+}

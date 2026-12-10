@@ -86,3 +86,13 @@ Coût au pire : 132,94 € (5 h 30 + 15 min) + 7,54 € engagés + professeur (6
   Reste le volet « comme Excel » et les sélections envoyées au modèle.
 - Branche `worktree-agent-a1faa704d2108bcdf` (89134af) : graphique à insérer dans un document ; non fusionnée.
 - Chasse aux erreurs de bout en bout (`docs/measures/e2e-live-2026-12-09.md`), interrompue.
+
+## Lancement réel (2026-12-10)
+
+- 1er lancement `1959137b` sur `mix_c` (127 469 conversations) : FIT 8192 / 16 384 tokens par carte avec recalcul,
+  ≈ 12 000 tokens/s sur les 4 cartes, perte d'éval 0,784 → 0,557 au pas 300. **Arrêté volontairement** (32 min,
+  12,33 €) : 531 lignes `coedit` encore présentes (amont non commercial et share-alike, rapport des jeux candidats).
+- Relancé `16a6c1a5` sur `mix_d` = `mix_c` sans `coedit` (126 938 conversations, manifeste `docs/data/mix_v3d/`),
+  `--hours 5.3 --tokens-per-s 12000 --budget-eur 150` : au plus 128,32 € + 19,87 € engagés = 148,2 €. ≈ 0,77 epoch
+  (sources prioritaires vues d'abord). Les erreurs OOM de l'allocateur sont rattrapées par le filet de découpe.
+- Le taux d'occupation de la carte 0 lu par nvidia-smi est biaisé (relevé fait par le rang 0 entre deux pas).
