@@ -96,3 +96,18 @@ Coût au pire : 132,94 € (5 h 30 + 15 min) + 7,54 € engagés + professeur (6
   `--hours 5.3 --tokens-per-s 12000 --budget-eur 150` : au plus 128,32 € + 19,87 € engagés = 148,2 €. ≈ 0,77 epoch
   (sources prioritaires vues d'abord). Les erreurs OOM de l'allocateur sont rattrapées par le filet de découpe.
 - Le taux d'occupation de la carte 0 lu par nvidia-smi est biaisé (relevé fait par le rang 0 entre deux pas).
+
+## Résultat (2026-12-10, job `16a6c1a5`, run `v3-sft-20261210-0208`)
+
+- 3 171 pas en 244 min, 187,7 M tokens vus (0,77 epoch), ≈ 12 500 tokens/s ; perte d'éval 0,786 → 0,491 (meilleur = dernier).
+- Coût réel ≈ 98,65 € (256 min facturées) ; total entraînement engagé 118,52 € (sondes, 1er lancement arrêté compris).
+- Banc 240 items (`docs/measures/bench-35b-v3-2026-12-10.json`) : global 0,77. agent_tools 1,00, json_schema 1,00,
+  injection 1,00, lang_follow 1,00, concision 1,00, tool_bfcl 0,944, agent_tools_think 0,909, finance_exact_think 0,831,
+  grounded_fr_en 0,826, qa_fr 0,75, tool_irrelevance 0,737, tool_bfcl_think 0,714, finance_exact 0,590,
+  tool_when2call 0,393, **identity 0,00 (0/8)**.
+- Identité : sans prompt système, le modèle répond « Je suis Claude » ou « I'm Qwen » ; avec un prompt d'entreprise il
+  suit le persona sans nommer Bird. Aucune phrase de ce type dans les données (vérifié). ≈ 950 exemples d'identité
+  sans prompt système dans le mélange, non prioritaires (0,77 epoch). À corriger avant toute mise en service :
+  identité en source prioritaire + prompt système Bird toujours présent en production ; à mesurer avec le harnais.
+- Adaptateurs : `bird-out/runs/v3-sft-20261210-0208/run/adapter-best` (= last, LoRA r=64, ≈ 300 Mo). Pas de fusion.
+  Rien publié sur HF, production inchangée (accord du propriétaire requis).
