@@ -1291,6 +1291,8 @@ class Run:
     links_removed: int = 0  # links of the answer whose address carried the person's private data
     retried: int = 0  # generations asked again after the connection to the model dropped
     shrunk: int = 0  # times the conversation was made smaller after the model's context overflowed
+    # older steps' reasoning shortened (then dropped) before a generation, the prompt near the model's window
+    think_trimmed: int = 0
     lang: str = "en"
     steps: list[Step] = field(default_factory=list)
     # the reasonings of the run in order, each where it happened: {"at": steps made before it, "text", "seconds"}
@@ -1433,11 +1435,52 @@ SHRUNK_TURN = 400  # and of an earlier turn of the conversation
 _SHRUNK_MARK = "\n[truncated: context full]"
 
 
+# The reasoning of a turn's tool steps is replayed after the request (chat_template.jinja: every step's
+# « <think> » since the last question). Near the model's window it is the first thing given up, before any tool
+# result or anything the person wrote: the last THINK_KEEP steps keep theirs whole, older ones keep their last
+# THINK_TAIL characters, then none. Same order as Kimi CLI's compaction (it drops reasoning first and keeps the last
+# two messages: kimi-cli/src/kimi_cli/soul/compaction.py, Apache-2.0; an idea, no code taken). Checked BEFORE each
+# generation (Agent._fit_window), not only after a refusal: at FULL_AT of the window, or when the step's own output
+# budget (at most RESERVE_AT of the window) would no longer fit; trimmed down to LOW_AT (a margin, so the cached
+# prefix moves once, not at every step).
+THINK_KEEP = 2
+THINK_TAIL = 600
+_THINK_MARK = "[…] "  # an older step's reasoning kept by its end only
+FULL_AT, LOW_AT = 0.85, 0.70
+# the room a step keeps for its own output (reasoning + answer or call), at most this share of the window (Kimi keeps
+# 50k of 256k; a Bird step reasons more: Faucon on Bird S 4B ≈ 2 150 + 700 tokens of 8 192)
+RESERVE_AT = 0.35
+
+
+def trim_reasoning(messages: list[dict], turn_at: int = 0, *, keep: int = THINK_KEEP, whole: bool = False) -> bool:
+    """Shorten the reasoning of the current turn's older tool steps, in place; False when there is none left to
+    give up. Oldest first: a step's ``reasoning_content`` is cut to its last THINK_TAIL characters (marked), and
+    only once every older step is cut, emptied (an empty reasoning stays a string: « reasoned », not « did not »).
+    The last ``keep`` assistant messages of the turn are never touched. ``whole``: the whole tier at once (after a
+    refusal: one request fewer); else one message per call (before a generation: as little as needed)."""
+    steps = [m for m in messages[turn_at + 1 :] if m.get("role") == "assistant"]
+    older = steps[: max(0, len(steps) - keep)]
+    longer = [m for m in older if isinstance(m.get("reasoning_content"), str)
+              and len(m["reasoning_content"]) > THINK_TAIL + len(_THINK_MARK)
+              and not m["reasoning_content"].startswith(_THINK_MARK)]  # fmt: skip
+    if not longer:
+        longer = [m for m in older if isinstance(m.get("reasoning_content"), str) and m["reasoning_content"]]
+        for m in longer if whole else longer[:1]:
+            m["reasoning_content"] = ""
+        return bool(longer)
+    for m in longer if whole else longer[:1]:
+        m["reasoning_content"] = _THINK_MARK + m["reasoning_content"][-THINK_TAIL:].lstrip()
+    return True
+
+
 def shrink_messages(messages: list[dict], turn_at: int = 0) -> bool:
     """Make a conversation that overflowed the model's context smaller, in place; False when nothing is left to
-    give up. In order: every tool result but the last is cut to SHRUNK_RESULT characters; then the last one to
-    twice that; then the earlier turns (before ``turn_at``, the current request) keep their first lines only. The
-    system message, the request and the order of the messages never change (indexes stay valid)."""
+    give up. In order: the reasoning of the turn's older tool steps (all but the last THINK_KEEP) is cut to its end,
+    then dropped (``trim_reasoning``); every tool result but the last is cut to SHRUNK_RESULT characters; then the
+    last one to twice that; then the earlier turns (before ``turn_at``, the current request) keep their first lines
+    only. The system message, the request and the order of the messages never change (indexes stay valid)."""
+    if trim_reasoning(messages, turn_at, whole=True):
+        return True
     tools = [m for m in messages if m.get("role") == "tool" and isinstance(m.get("content"), str)]
     changed = False
     for m in tools[:-1]:
@@ -2304,6 +2347,42 @@ class Agent:
     _think_chars: int | None = None  # this run's reasoning budget (Mode Réflexion), else cfg.think_chars
     _extra_tokens = 0  # output tokens added for the reasoning (reflexion.Level.think_tokens)
 
+    def _window(self) -> int:
+        """The model's context in tokens: what the engine serves (probed, or learnt from a refusal: llm.py), else the
+        model's profile (Config.context_tokens); 0 when unknown (no check before generating)."""
+        for v in (getattr(self.llm, "context_limit", None), getattr(self.cfg, "context_tokens", 0)):
+            if isinstance(v, int) and not isinstance(v, bool) and v > 0:
+                return v
+        return 0
+
+    def _fit_window(self, messages: list[dict], offered: list, thinking: bool, turn_at: int, run: Run) -> str:
+        """The step's prompt, made to fit the model's window BEFORE it is sent (Kimi compacts before the call, not on
+        the refusal). Estimated from its characters with the endpoint's measured characters per token (llm.py; 3
+        until one came back, the client's own figure). When the prompt passes FULL_AT of the window, or leaves less
+        than this step's output budget, the older steps' reasoning gives way (``trim_reasoning``) until it is under
+        LOW_AT and the budget fits again. Tool results and the person's words are never touched here: a real
+        overflow still goes through the refusal and ``shrink_messages``."""
+        prompt = render_prompt(self.tok, messages, offered, thinking)
+        window = self._window()
+        if not window or not thinking:  # no reasoning is replayed without thinking (render._clean)
+            return prompt
+        cpt = getattr(self.llm, "chars_per_token", None)
+        cpt = cpt if isinstance(cpt, int | float) and not isinstance(cpt, bool) and cpt > 0 else 3.0
+        need = min(self.cfg.max_tokens + (self._extra_tokens or 0), int(RESERVE_AT * window))
+
+        def over(p: str, at: float) -> bool:
+            est = len(p) / cpt
+            return est > at * window or est + need > window
+
+        if not over(prompt, FULL_AT):
+            return prompt
+        while trim_reasoning(messages, turn_at):
+            run.think_trimmed += 1
+            prompt = render_prompt(self.tok, messages, offered, thinking)
+            if not over(prompt, LOW_AT):
+                break
+        return prompt
+
     def _generate(
         self, prompt: str, thinking: bool, deadline: float, *, quiet: bool = False, lead: bool = False,
         cont: bool = False,
@@ -3027,9 +3106,8 @@ class Agent:
                         opener = reflex.scaffold(lvl, run.lang, "redo" if redo else "after" if run.steps else "first") \
                             if step_thinking and getattr(cfg, "scaffold", True) else ""  # fmt: skip
                         redo = False
-                        out, stream = self._generate(
-                            render_prompt(self.tok, messages, offered, step_thinking) + opener, step_thinking, deadline
-                        )
+                        prompt = self._fit_window(messages, offered, step_thinking, turn_at, run)
+                        out, stream = self._generate(prompt + opener, step_thinking, deadline)
                         if opener:
                             got = out.get("text") or ""
                             got = got.lstrip()[len("<think>"):].lstrip("\n") if got.lstrip().startswith("<think>") else got
