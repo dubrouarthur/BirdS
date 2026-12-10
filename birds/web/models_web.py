@@ -36,6 +36,10 @@ class Hosted:
         self.extra = dict(extra or {})
         self.local = local
         self.status = {k: models.Status(b.llm) for k, b in self.extra.items()}
+        if self.extra and default_backend is not None and hasattr(default_backend, "llm"):
+            # with a second model configured, the default's own endpoint is watched too: when only one of them
+            # answers, the turn goes to that one (owner 10/12/2026)
+            self.status[models.DEFAULT] = models.Status(default_backend.llm)
 
     # ---- availability
     def why_not(self, key: str) -> str | None:
@@ -48,19 +52,51 @@ class Hosted:
                 return None if self.default is not None else "not_configured"
             return "not_installed" if m.local else "online_only"
         if key == models.DEFAULT:
-            return None if self.default is not None else "not_configured"
+            if self.default is None:
+                return "not_configured"
+            st = self.status.get(key)
+            return "down" if st is not None and st.get() == "down" else None
         if key not in self.extra:
             return "not_configured"
         return "down" if self.status[key].get() == "down" else None
+
+    def alternative(self, key: str) -> str | None:
+        """Another configured model that can answer now (the default first), or None. Never on Bird local."""
+        if self.local:
+            return None
+        for other in (models.DEFAULT, *self.extra):
+            if other != key and self.backend(other) is not None and self.why_not(other) is None:
+                return other
+        return None
+
+    def first_choice(self) -> str:
+        """The model a conversation starts on: Bird 35B when its endpoint is ready (owner 10/12/2026: « par défaut
+        essaie de mettre les gens sur le 35B si les deux sont dispo »), else the default model."""
+        if not self.local:
+            for key in self.extra:
+                st = self.status.get(key)
+                if st is not None and st.get() == "ready":
+                    return key
+        return models.DEFAULT
+
+    def preselected(self) -> str:
+        """The model the selector starts on: the first choice, or the one that answers when it does not."""
+        if self.local:
+            return self.served
+        first = self.first_choice()
+        if self.why_not(first) is None:
+            return first
+        return self.alternative(first) or models.DEFAULT
 
     def public(self) -> list[dict]:
         if self.default is None:
             return []
         out = []
+        start = self.preselected()
         for key, m in models.REGISTRY.items():
             why = self.why_not(key)
             out.append(models.public(m, available=why is None, reason=why,
-                                     default=key == (self.served if self.local else models.DEFAULT),
+                                     default=key == start,
                                      context=getattr(self.backend(key), "served_context", None)))
         return out
 
@@ -69,12 +105,18 @@ class Hosted:
         """(the key that answers, the notice code or None). No ``model`` sent: the default, silently."""
         if not asked and self.preferred:
             asked = self.preferred  # an evaluation run (BIRD_MODEL_EVAL): checked as if the page had sent it
-        if not asked or asked == models.DEFAULT:
-            return models.DEFAULT, None
-        if not models.known(asked):
-            return models.DEFAULT, "model_unknown"
-        why = self.why_not(asked)
-        return (asked, None) if why is None else (models.DEFAULT, "model_unavailable")
+        if asked and not models.known(asked):
+            asked, code = models.DEFAULT, "model_unknown"
+        else:
+            asked, code = asked or self.first_choice(), None
+        if self.why_not(asked) is None:
+            return asked, code
+        # the chosen model cannot answer now: the one that can (only one of them is up), else the default, which
+        # may still be waking up
+        alt = self.alternative(asked)
+        if alt is not None:
+            return alt, code or "model_unavailable"
+        return models.DEFAULT, code or ("model_unavailable" if asked != models.DEFAULT else None)
 
     def bound(self, token: str, secret: bytes, current: str, binding_of) -> str:
         """The model a signed state (a confirmation, a plan, a long task's next slice) was issued by, when it is one
@@ -100,8 +142,14 @@ class Hosted:
     def for_turn(self, key: str, emit=None):
         """The backend for one turn (a shallow copy with its own TurnClient for a model other than the default)."""
         base = self.backend(key)
-        if key == models.DEFAULT or base is None or base is self.default:
+        if base is None:
             return self.default
+        # a second model falls back to the default when it fails before anything was shown; the default's own turn
+        # is plain (its prompts are rendered for it alone): when it is down, choose() already sent the turn to the
+        # model that answers
+        if key == models.DEFAULT or base is self.default:
+            return self.default
+        other = models.DEFAULT
         status = self.status.get(key)
 
         def switched(why: str) -> None:
@@ -109,19 +157,21 @@ class Hosted:
                                               "unauthorized"):  # fmt: skip
                 status.note("down")
             if emit is not None:
-                emit(notice("model_fallback", key))
+                emit(notice("model_fallback", key, other))
 
         turn = copy.copy(base)
-        fallback = self.default.llm if self.default is not None else None
-        turn.llm = models.TurnClient(base.llm, fallback, key, models.DEFAULT, on_switch=switched)
-        if hasattr(turn.tok, "bound"):  # after a fallback, prompts are rendered for the model really reached
+        fb = self.backend(other)
+        fallback = fb.llm if fb is not None else None
+        turn.llm = models.TurnClient(base.llm, fallback, key, other, on_switch=switched)
+        if hasattr(getattr(turn, "tok", None), "bound"):  # after a fallback, prompts are rendered for the model really reached
             turn.tok = turn.tok.bound(turn.llm)
         return turn
 
 
-def notice(code: str, asked: str | None = None) -> dict:
-    """The page's notice: a short sentence (FR/EN) and the model that answers instead."""
-    d = models.spec(models.DEFAULT)
+def notice(code: str, asked: str | None = None, answer: str | None = None) -> dict:
+    """The page's notice: a short sentence (FR/EN) and the model that answers instead (``answer``, the default
+    when not said)."""
+    d = models.spec(answer if models.known(answer) else models.DEFAULT)
     name = models.REGISTRY[asked].label if models.known(asked) else ""
     words = {
         "model_unknown": ("Ce modèle n'existe pas : {d} vous répond.", "This model does not exist: {d} answers you."),

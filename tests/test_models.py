@@ -164,11 +164,17 @@ def test_health_lists_the_models_35b_coming_soon_when_not_configured():
     assert "served" not in json.dumps(listed) and "http" not in json.dumps([m["description"] for m in listed])
 
 
-def test_no_model_sent_behaves_as_before():
+def test_no_model_sent_goes_to_the_35b_when_it_is_ready():
+    # owner 10/12/2026: both up, people start on the 35B, silently
     app, four, big = _app(True)
     with TestClient(app) as c:
         ev = _chat(c)
-    assert not _of(ev, "notice") and big.prompts == [] and four.prompts
+    assert not _of(ev, "notice") and big.prompts and four.prompts == []
+    assert _of(ev, "usage")[0]["model_id"] == "bird-35b"
+    app, four, big = _app(False)  # no 35B configured: as before
+    with TestClient(app) as c:
+        ev = _chat(c)
+    assert not _of(ev, "notice") and four.prompts
     assert _of(ev, "usage")[0]["model_id"] == "bird-s-4b"
 
 
@@ -404,9 +410,67 @@ def test_eval_preference_only_for_a_configured_model():
     big = SimpleNamespace(llm=FakeClient([]))
     h = models_web.Hosted(four, {"bird-35b": big}, preferred="bird-35b")
     h.status["bird-35b"].get = lambda: "ready"
+    h.status["bird-s-4b"].get = lambda: "ready"
     assert h.choose(None) == ("bird-35b", None)  # an eval run: the 35B with its own profile
     assert h.choose("bird-s-4b") == ("bird-s-4b", None)  # a request that names a model keeps it
     assert models_web.Hosted(four, {}, preferred="bird-35b").choose(None) == ("bird-s-4b", None)  # not configured
     assert models_web.Hosted(four, {"bird-35b": big}, preferred="nope").preferred is None
     assert Settings.from_env({"BIRD_MODEL_EVAL": "Bird-35B "}).model_eval == "bird-35b"
     assert Settings.from_env({}).model_eval == ""
+
+
+def _pair(four_state: str, big_state: str):
+    from types import SimpleNamespace
+
+    four = SimpleNamespace(llm=FakeClient([]))
+    big = SimpleNamespace(llm=FakeClient([]))
+    h = models_web.Hosted(four, {"bird-35b": big})
+    h.status["bird-s-4b"].get = lambda: four_state
+    h.status["bird-35b"].get = lambda: big_state
+    return h
+
+
+def test_only_the_35b_answers_the_turn_goes_to_it():
+    h = _pair("down", "ready")
+    assert h.choose(None) == ("bird-35b", None)  # nothing asked: started on the 35B silently
+    assert h.choose("bird-s-4b") == ("bird-35b", "model_unavailable")
+    assert h.choose("bird-35b") == ("bird-35b", None)
+    assert [m["id"] for m in h.public() if m["default"]] == ["bird-35b"]
+    n = models_web.notice("model_unavailable", "bird-s-4b", "bird-35b")
+    assert "35B" in json.dumps(n, ensure_ascii=False)
+
+
+def test_only_the_4b_answers_the_turn_goes_to_it():
+    h = _pair("ready", "down")
+    assert h.choose("bird-35b") == ("bird-s-4b", "model_unavailable")
+    assert h.choose(None) == ("bird-s-4b", None)
+    assert _pair("ready", "waking").choose(None) == ("bird-s-4b", None)  # a 35B still waking is not first
+    assert [m["id"] for m in h.public() if m["default"]] == ["bird-s-4b"]
+
+
+def test_both_down_keeps_the_default_and_both_up_keeps_the_choice():
+    assert _pair("down", "down").choose(None) == ("bird-s-4b", None)
+    assert _pair("down", "down").choose("bird-35b") == ("bird-s-4b", "model_unavailable")
+    assert _pair("ready", "ready").choose("bird-35b") == ("bird-35b", None)
+    assert _pair("ready", "ready").choose(None) == ("bird-35b", None)  # both up: the 35B first
+    assert _pair("ready", "ready").choose("bird-s-4b") == ("bird-s-4b", None)  # a model picked is kept
+    assert [m["id"] for m in _pair("ready", "ready").public() if m["default"]] == ["bird-35b"]
+    assert _pair("waking", "ready").choose(None) == ("bird-35b", None)  # the 35B first
+    assert _pair("waking", "ready").choose("bird-s-4b") == ("bird-s-4b", None)  # waking up is not down
+
+
+def test_the_default_turn_stays_plain_and_the_35b_turn_falls_back():
+    h = _pair("ready", "ready")
+    assert h.for_turn("bird-s-4b", None) is h.default
+    assert isinstance(h.for_turn("bird-35b", None).llm, models.TurnClient)
+
+
+def test_a_second_hf_endpoint_reuses_the_account_token():
+    env = {"BIRD_BASE_URL": "https://a.endpoints.huggingface.cloud/v1", "BIRD_API_KEY": "k",
+           "BIRD_MODEL_35B_BASE_URL": "https://b.endpoints.huggingface.cloud/v1"}
+    assert Settings.from_env(env).model_endpoints["bird-35b"].api_key == "k"
+    env["BIRD_MODEL_35B_BASE_URL"] = "https://elsewhere.example/v1"
+    assert Settings.from_env(env).model_endpoints["bird-35b"].api_key is None
+    env["BIRD_MODEL_35B_BASE_URL"] = "https://b.endpoints.huggingface.cloud/v1"
+    env["BIRD_MODEL_35B_API_KEY"] = "own"
+    assert Settings.from_env(env).model_endpoints["bird-35b"].api_key == "own"

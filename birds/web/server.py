@@ -2167,7 +2167,7 @@ def create_app(
         if mode == "server" and model_key != models_web.DEFAULT:
             backend = selector.for_turn(model_key, emit)
         if model_notice:
-            emit(models_web.notice(model_notice, body.model))
+            emit(models_web.notice(model_notice, body.model or models_web.DEFAULT, model_key))
 
         def sign(payload: dict) -> str:
             return tokens.sign({**payload, "conv": conv, "bind": binding}, s.signing_secret, s.confirm_ttl)

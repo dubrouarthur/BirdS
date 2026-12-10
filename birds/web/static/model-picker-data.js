@@ -104,6 +104,7 @@ export function pickerRows(health, mode, lang = "fr") {
       label: m.label,
       line: m.description[lg],
       disabled: !available,
+      isDefault: m.isDefault,
       reason: why ? why[lg] : "",
       reasonCode: offLocal ? "online_only" : available ? null : m.reason || "not_configured",
       hints: capabilityHints(m, lg),
@@ -116,7 +117,12 @@ export function effectiveModel(chosen, health, mode) {
   const rows = pickerRows(health, mode);
   const row = rows.find((r) => r.id === chosen && !r.disabled);
   if (row) return row.id;
-  return (rows.find((r) => r.id === DEFAULT_MODEL && !r.disabled) || rows.find((r) => !r.disabled))?.id || DEFAULT_MODEL;
+  // no choice made: the model the server starts conversations on (Bird 35B when it is ready), else the default
+  return (
+    (rows.find((r) => r.isDefault && !r.disabled) ||
+      rows.find((r) => r.id === DEFAULT_MODEL && !r.disabled) ||
+      rows.find((r) => !r.disabled))?.id || DEFAULT_MODEL
+  );
 }
 
 /** The request body's ``model``: only for the hosted model, and only when there is a choice (an older server or one

@@ -123,3 +123,11 @@ test("a model that reads no images refuses them, one that cannot reason hides Mo
   assert.equal(acceptsImages("bird-35b", capsHealth, "server"), true);
   assert.deepEqual(capabilityHints({ caps: null }), []);
 });
+
+test("both up, the server starts on the 35B (its « default »): sent when nothing is stored; a stored 4B is kept", () => {
+  const h = { models: [{ ...four, default: false }, { ...big(true), default: true }] };
+  assert.equal(modelForRequest("", h, "server"), "bird-35b");
+  assert.equal(modelForRequest("bird-s-4b", h, "server"), "bird-s-4b");
+  const down = { models: [{ ...four, default: false, available: false, reason: "down" }, { ...big(true), default: true }] };
+  assert.equal(modelForRequest("bird-s-4b", down, "server"), "bird-35b"); // only the 35B answers
+});
