@@ -1086,7 +1086,21 @@ schéma en 8 formes dont 4 flèches, .docx joint modifié 3 / 3 en gardant ses s
 **Reste** : onglet « Code » et différences de source dans l'interface, choix de ce chemin par le routeur, aides de
 style Bird dans le runner (thème, contraste AA vérifié dans le fichier).
 
-## 23. Documents en plusieurs tours : le modèle ouvre, livre et garde (10/12/2026)
+## 23. Page vérifiée : le navigateur de Bird relit la page du 35B (10/12/2026)
+
+Après chaque nouvelle version d'une page écrite par Bird 35B (`Autonomy.free_code`), le harnais la lance dans un
+vrai navigateur sur l'ordinateur distant de Bird (runner v6, `POST /v1/check-page`, docs/RUNNER.md « Vérifier une
+page ») : même bundler, même cadre et même CSP que l'aperçu, three.js de Bird, aucun réseau, largeurs 360 et
+1280 px, un clic sur chaque bouton. Si le navigateur signale des problèmes (erreur JavaScript avec fichier et ligne,
+page blanche, débordement à 360 px, chargement sans fin), jusqu'à 5 faits repartent au modèle pour 2 tours de
+correction au plus, en SEARCH/REPLACE sur la version vérifiée ; chaque correction est revérifiée et gardée seulement
+si elle n'est pas pire. Sous la réponse, la fiche « Page vérifiée » (`pagecheck.js`, FR/EN, clair/sombre, 360 px,
+libellés lus par les lecteurs d'écran) vient du seul résultat du navigateur ; sans runner, ou runner occupé, elle dit
+clairement « Page non vérifiée » et pourquoi. Le parcours du 4B ne change pas. Code : `birds/canvas/pagecheck.py`,
+`canvas_web.verify_page` ; tests : `tests/test_pagecheck.py`, `tests/test_runner_check.py`,
+`tests/js/pagecheck.test.mjs`.
+
+## 24. Documents en plusieurs tours : le modèle ouvre, livre et garde (10/12/2026)
 
 Mesure de départ : `scripts/docs_session_eval.py` sur Bird 35B, 9 sessions, 29 tours
 (`docs/measures/docs-sessions-live-2026-12-10-baseline.json`) : 12 tours réussis, 17 tours restés dans le chat

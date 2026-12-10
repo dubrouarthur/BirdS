@@ -11,6 +11,7 @@
 const { chromium } = require("playwright");
 const fs = require("fs");
 const path = require("path");
+const { watch } = require("../deploy/runner/page_probe.cjs");
 
 const WIDTHS = [360, 768, 1280];
 
@@ -33,15 +34,7 @@ function legacyHtml(code) {
 async function open(browser, base, html, width, scheme = "light") {
   const ctx = await browser.newContext({ viewport: { width, height: 800 }, colorScheme: scheme });
   const page = await ctx.newPage();
-  const errors = [];
-  const blocked = [];
-  page.on("pageerror", (e) => errors.push(String(e.message || e).slice(0, 300)));
-  page.on("console", (m) => {
-    if (m.type() !== "error") return;
-    const s = m.text();
-    if (/Content Security Policy|Refused to (load|connect|frame|apply)/i.test(s)) blocked.push(s.slice(0, 200));
-    else errors.push(s.slice(0, 300));
-  });
+  const { errors, blocked } = watch(page); // shared with Bird Runner's page check (deploy/runner/page_probe.cjs)
   await page.goto(new URL("canvas/frame", base).href);
   await page.evaluate((h) => window.postMessage({ bird: "render", html: h }, "*"), html);
   await page.waitForTimeout(900);
