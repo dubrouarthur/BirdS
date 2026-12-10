@@ -1132,9 +1132,16 @@ def test_static_payload_budget():
     # the page to its project, the preview follows links between the site's pages; canvas.js +1.6 kB, canvas-code.js
     # +0.6 kB): measured 5101026, ceiling 5102500
     # merged with the new project built by the work loop and the above (10/12/2026): measured 5167542, ceiling 5169000
+    # UI/UX batch B (10/12/2026, docs/UX.md « Lot B : accueil, zone de saisie, navigation, réglages »: the centred
+    # welcome and its row of chips, one model control in the composer, the profile row and its menu, settings in
+    # sections, the conversation row's anchored menu, Ctrl/Cmd+K and Ctrl/Cmd+Shift+O, search snippets;
+    # app.css +16.7 kB, first-screen.css +9.9 kB, app.js +10.2 kB, views.js +9.5 kB, model-picker.js +6.5 kB,
+    # strings FR/EN +4.4 kB, index.html +3.4 kB, account/personal +2 kB; +62.6 kB): measured 4782952 on its branch (4720352 before)
+    # merged with UI/UX batch B (10/12/2026, +64.2 kB with first-screen.css regenerated): measured 5231692, ceiling 5233000
     # « l'agent a la main » (10/12/2026, docs/measures/agent-first-2026-12-10.md): FR/EN labels of the agent's own
     # tools, todo_write … create_in_canvas (answers-i18n.js +1.5 kB): measured 5169028, ceiling 5170500
-    assert total < 5170500, f"static payload is {total} bytes"
+    # merged with UI/UX batch B and « l'agent a la main » (10/12/2026): measured 5232875, ceiling 5234500
+    assert total < 5234500, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

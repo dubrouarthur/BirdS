@@ -132,10 +132,41 @@
 }
 
 /* ------------------------------------------------------------ Conversation temporaire */
+/* the top bar's switch (C12): a dashed clock, an icon-sized button; on, it fills and says « Temporaire » */
+.btn.pz-temp-btn {
+  gap: 6px;
+  min-inline-size: 36px;
+  min-block-size: 36px;
+  padding: 0 8px;
+  justify-content: center;
+  color: var(--ink-2);
+}
+.pz-temp-word {
+  display: none;
+  font-size: var(--fs-s);
+  font-weight: 500;
+}
+.btn.pz-temp-btn.is-on .pz-temp-word {
+  display: inline;
+}
 .btn.pz-temp-btn.is-on,
 .btn.pz-temp-btn.is-on:hover {
+  padding-inline: 10px 12px;
+  border-radius: 999px;
   color: var(--link);
   background: var(--accent-soft);
+}
+/* a phone: the switch lives in the model menu (model-picker.js), the top bar keeps menu, title and pencil */
+@media (max-width: 640px) {
+  .btn.pz-temp-btn:not(.is-on) {
+    display: none;
+  }
+  .btn.pz-temp-btn.is-on .pz-temp-word {
+    display: none;
+  }
+  .btn.pz-temp-btn.is-on {
+    padding-inline: 8px;
+  }
 }
 /* during a temporary chat: one quiet line above the messages (no box) */
 .pz-temp {

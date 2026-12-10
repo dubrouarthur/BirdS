@@ -434,7 +434,7 @@ def test_github_branches_for_the_repository_picker(tmp_path, monkeypatch):
     assert r.status_code == 200, r.text
     assert r.json()["branches"] == ["main", "dev"] and TOKEN not in r.text
     assert ("list_branches", {"owner": "ada", "repo": "site", "perPage": 100}) in fake.calls
-    for bad in ("ada", "ada/site/x", "../x/y", "a b/c"):
+    for bad in ("ada", "ada/site/x", "../x/y", "a b/c", "ada/..", "ada/.", "ada/..."):
         assert c.post("/api/code/github/branches", json={"sealed": sealed_for(), "repo": bad}).status_code == 422
     other = sealed_for(owner="someone-else")  # a sealed value of another owner does not open here
     assert c.post("/api/code/github/branches", json={"sealed": other, "repo": "ada/site"}).status_code == 401
@@ -492,6 +492,11 @@ def test_credentials_never_leave_github():
 
     with pytest.raises(gitremote.CloneError):
         gitremote.clone("https://gitlab.com/ada/site", None, None, Cfg(), auth="x" * 30)
+    # only one repository on github.com: never another path of it (a « . » name, a deeper page, another host)
+    for url in ("https://github.com/ada/.", "https://github.com/ada/.git", "https://github.com/ada/site/x",
+                "https://github.com.evil.example/ada/site", "https://gist.github.com/ada/site"):
+        with pytest.raises(gitremote.CloneError):
+            gitremote.clone(url, None, None, Cfg(), auth="x" * 30)
 
 
 def test_the_attached_repository_note_and_tools(tmp_path):
@@ -527,6 +532,9 @@ def test_the_attached_repository_note_and_tools(tmp_path):
         assert codegit_web.turn_repo({"id": token}, Req("user:bob"), "fr") is None
         assert codegit_web.turn_repo({"id": "cp_" + "0" * 32}, Req("user:ada"), "fr") is None
         assert codegit_web.turn_repo({"id": "nope"}, Req("user:ada"), "fr") is None
+        codegit_web.WHO = None  # no « who » registered: nothing opens (fail closed)
+        assert codegit_web.turn_repo({"id": token}, Req("user:ada"), "fr") is None
+        codegit_web.WHO = lambda request: request.who
         # its tools, when no code project is open in the canvas (the canvas's own project comes first)
         names = [t.name for t in codegit_web.turn_tools(None, "fr", None, repo=got)]
         assert names == ["project_files", "project_read", "project_search", "project_edit"]
@@ -570,6 +578,11 @@ def test_chat_turn_carries_the_attached_repository(tmp_path, monkeypatch):
         post_chat(c, {**body, "repo": {"id": "cp_" + "f" * 32}}, {"X-Bird-Mode": "server"})
         assert seen[-1].repo is None
         assert c.post("/api/chat", json={**body, "repo": "x"}, headers={"X-Bird-Mode": "server"}).status_code == 422
+        # another site cannot make the person's browser attach or list a repository (same-origin only)
+        evil = {"Origin": "https://evil.example", "Sec-Fetch-Site": "cross-site"}
+        for path in ("/api/code/github/attach", "/api/code/github/branches"):
+            r = c.post(path, json={"sealed": "x", "repo": "ada/site"}, headers=evil)
+            assert r.status_code == 403, (path, r.status_code)
 
 
 def test_the_note_follows_the_tools():

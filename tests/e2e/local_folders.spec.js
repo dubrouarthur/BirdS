@@ -11,7 +11,7 @@
 // in the page; no CSP or script error, no third party, no horizontal scroll. Screenshots FR/EN, light/dark, 360 px
 // and 1280 px (deviceScaleFactor 1) of: empty, error, after a choice, two folders. Look at them.
 const { chromium } = require("playwright");
-const { backToChat } = require("./nav-ui"); // the arrow, or the browser's Back on a desk with the sidebar open
+const { backToChat, navTo, settingsSection } = require("./nav-ui"); // the arrow, or the browser's Back on a desk with the sidebar open
 const { spawn, execFileSync } = require("child_process");
 const path = require("path");
 const fs = require("fs");
@@ -180,8 +180,10 @@ async function openSettings(page) {
     await page.click("#model-menu .mm-more");
   } else {
     await page.click("#btn-menu");
-    await page.click("#nav-settings");
+    await navTo(page, "#nav-settings");
   }
+  await page.waitForSelector("#settings-computer [data-act='folder-pick']", { state: "attached", timeout: 15000 });
+  await settingsSection(page, "#settings-computer"); // a phone: the section's own page (UI/UX batch B)
   await page.waitForSelector("#settings-computer [data-act='folder-pick']", {
     timeout: 15000,
   });

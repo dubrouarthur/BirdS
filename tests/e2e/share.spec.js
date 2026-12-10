@@ -16,6 +16,7 @@
 //   7. A temporary chat shows no « Partager ».
 // Then screenshots of the dialog, the public page and the panel at 360 and 1440 px, light and dark: look at them.
 const { chromium } = require("playwright");
+const { navTo, settingsSection } = require("./nav-ui"); // the profile menu's entries (UI/UX batch B)
 const { spawn } = require("child_process");
 const path = require("path");
 const fs = require("fs");
@@ -79,7 +80,7 @@ async function openSide(d) {
 
 async function signIn(d, email) {
   await openSide(d);
-  await d.page.click("#nav-account");
+  await navTo(d.page, "#nav-account");
   await d.page.waitForSelector("#account-panel[open]");
   await d.page.fill("#acct-email-panel", email);
   await d.page.click("#account-panel .acct-go");
@@ -217,7 +218,9 @@ async function flow(browser) {
 
   console.log("\n[5] Réglages › Liens partagés, then « Retirer »");
   await openSide(A);
-  await A.page.click("#nav-settings");
+  await navTo(A.page, "#nav-settings");
+  await A.page.waitForSelector("#settings-shares .sh-row", { state: "attached", timeout: 8000 });
+  await settingsSection(A.page, "#settings-shares");
   await A.page.waitForSelector("#settings-shares .sh-row", { timeout: 8000 });
   await A.page.locator("#settings-shares").scrollIntoViewIfNeeded();
   const row = await A.page.locator("#settings-shares .sh-row").innerText();
@@ -292,7 +295,9 @@ async function screenshots(browser) {
     check(!seen.third.length, `${name}: no third party on the page`);
     await v.close();
     await openSide(d);
-    await d.page.click("#nav-settings");
+    await navTo(d.page, "#nav-settings");
+    await d.page.waitForSelector("#settings-shares .sh-row", { state: "attached", timeout: 8000 });
+    await settingsSection(d.page, "#settings-shares");
     await d.page.waitForSelector("#settings-shares .sh-row", { timeout: 8000 });
     await d.page.locator("#settings-shares").scrollIntoViewIfNeeded();
     await sleep(250);
