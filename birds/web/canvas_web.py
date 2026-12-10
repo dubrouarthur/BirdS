@@ -1628,8 +1628,10 @@ def _run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str
         if canvas_work.new_wanted(agent, p, request):
             # Bird called it a project (the same structured call): built file by file in the work loop, checked,
             # bound to its repository (canvas_work.run_new); a page stays written at once
-            return canvas_work.run_new(agent, p, request, ctx, user_sent=user_sent, words=words, system=system,
-                                       history=history, lang=lang)  # fmt: skip
+            built = canvas_work.run_new(agent, p, request, ctx, user_sent=user_sent, words=words, system=system,
+                                        history=history, lang=lang)  # fmt: skip
+            if built is not None:  # None: no project could be made (quota, store down), the page is written at once
+                return built
     # « ajoute des images » on a code page: the harness plans and searches the pictures first (steps shown), the
     # model then places the files it was given; never an address it writes itself (codemedia)
     pics = CodePictures()

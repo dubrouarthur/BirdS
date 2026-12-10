@@ -428,15 +428,19 @@ def _target_repo(request, words: str, lang: str) -> tuple[str, bool]:
 
 
 def run_new(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str, system, history, lang: str, **_):
-    """A new project built by the work loop from its first file (module docstring « A new project »)."""
+    """A new project built by the work loop from its first file (module docstring « A new project »); None when no
+    project can be made (the owner's quota, the store unreachable): the caller writes the page at once."""
     from birds.harness import guard
     from birds.harness.agent import DEFAULT_SYSTEM
 
     from . import codegit_web
 
     lg = "en" if lang == "en" else "fr"
-    token, attached = _target_repo(request, words, lg)
-    repo = codegit_web.STORE.open(token)
+    try:
+        token, attached = _target_repo(request, words, lg)
+        repo = codegit_web.STORE.open(token)
+    except Exception:  # noqa: BLE001 - quota reached, store down, no owner: the page is written at once, as before
+        return None
     project_state: dict = {}
     live: dict = {}
     lvl, chosen = _level(agent, request, p)

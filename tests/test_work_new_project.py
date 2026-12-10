@@ -344,3 +344,26 @@ def test_a_new_project_names_its_files_counted_never_cut_at_six():
     assert "(9 versions enregistrées)" in fr
     en = canvas_work.created_line(ch[:1], 1, False)
     assert en == "Project created: 1 file, 10 lines (js/m0.js) (1 version saved)"
+
+
+def test_a_store_that_refuses_a_new_project_gives_none_so_the_page_is_written_at_once(monkeypatch):
+    """Review 10/12/2026: the owner's quota or a store outage must not fail the turn (canvas_web falls back)."""
+    from birds.canvas.gitrepo import GitError
+    from birds.web import canvas_work, codegit_web
+
+    class Full:
+        def new(self, *a, **k):
+            raise GitError("quota")
+
+        def open(self, token):
+            raise GitError("not_found")
+
+    monkeypatch.setattr(codegit_web, "STORE", Full())
+
+    class Req:
+        repo = None
+        code_owner = staticmethod(lambda: "owner")
+
+    out = canvas_work.run_new(object(), object(), Req(), object(), user_sent="x", words="kanban", system=None,
+                              history=[], lang="fr")  # fmt: skip
+    assert out is None
