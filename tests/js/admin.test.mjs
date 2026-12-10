@@ -89,3 +89,37 @@ test("caches: the purge sentence and the freshness rule", () => {
   assert.equal(A.freshLabel("en", { fresh: "capped", fresh_age: 180 }), "3 min at most");
   assert.equal(A.freshLabel("fr", { fresh: "none" }), "Inchangé");
 });
+
+test("« Réglages sécurisés »: state lines, local checks, catalog text, errors", () => {
+  assert.equal(A.pick({ fr: "Secret client", en: "Client secret" }, "en"), "Client secret");
+  assert.equal(A.pick({ fr: "Secret client" }, "en"), "Secret client");
+  assert.equal(A.pick(null, "fr"), "");
+  assert.deepEqual(A.vaultStatus("fr", { source: "none" }), { key: "vault.st.none", vars: {}, tone: "none" });
+  const set = A.vaultStatus("fr", { source: "vault", set_at: "2026-12-10T09:01:00+00:00", hint: "•••• 9q" });
+  assert.equal(set.tone, "ok");
+  assert.equal(A.translate("fr", set.key, set.vars), "Défini le 10 déc. 2026 · •••• 9q");
+  const en = A.vaultStatus("en", { source: "vault", set_at: "2026-12-10T09:01:00+00:00", hint: "•••• 9q" });
+  assert.equal(A.translate("en", en.key, en.vars), "Set on 10 Dec 2026 · •••• 9q");
+  assert.equal(A.vaultStatus("fr", { source: "env", hint: "Ov23li" }).tone, "env");
+  assert.equal(A.vaultStatus("fr", { source: "none", unreadable: true, stored: true }).key, "vault.st.unreadable");
+  assert.equal(A.vaultCheck({ max: 10 }, "   "), "vault.err.empty");
+  assert.equal(A.vaultCheck({ max: 10 }, "x".repeat(11)), "vault.err.long");
+  assert.equal(A.vaultCheck({ max: 10 }, " abcdef \n"), null);
+  assert.equal(A.vaultId("BIRD_GITHUB_CLIENT_SECRET"), "bird-github-client-secret");
+  assert.equal(A.errorKey(422, "bad_value"), "vault.err.form");
+  assert.equal(A.errorKey(503, "no_data_key"), "vault.off.no_data_key");
+  assert.equal(A.errorKey(429, "busy"), "vault.err.busy");
+  for (const id of ["id_set", "id_format", "secret_set", "authorize_url"]) assert.ok(`vault.check.${id}` in ADMIN_STRINGS.fr, id);
+  for (const r of ["no_data_key", "no_database"]) assert.ok(`vault.off.${r}` in ADMIN_STRINGS.en, r);
+});
+
+test("« Réglages sécurisés »: the pasted value is masked, never stored in the browser, cleared after sending", () => {
+  const src = readFileSync(new URL("../../birds/web/admin/admin.js", import.meta.url), "utf8");
+  const vault = src.slice(src.indexOf("function vaultField("), src.indexOf("// --- Bird Ads: campaigns"));
+  assert.ok(vault.length > 1000);
+  assert.ok(!/localStorage|sessionStorage|console\./.test(vault), "no storage, no console in the vault code");
+  assert.match(vault, /type: row\.secret \? "password" : "text"/);
+  for (const attr of ['autocomplete: "off"', 'spellcheck: "false"', 'autocapitalize: "off"', "maxlength:", '"aria-pressed": "false"']) assert.ok(vault.includes(attr), attr);
+  assert.match(vault, /input\.value = "";/);
+  assert.ok(!/innerHTML/.test(vault), "text nodes only");
+});

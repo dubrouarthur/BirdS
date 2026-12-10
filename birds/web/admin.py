@@ -77,7 +77,10 @@ def audit(action: str, via: str | None, ok: bool, target: str | None = None, **e
         line["target"] = hmac.new(_AUDIT_KEY[0], target.encode("utf-8"), hashlib.sha256).hexdigest()[:12]
     from birds.harness import cachepolicy
 
-    named = ("free", "pro", "beta", "api", "all", *cachepolicy.KINDS)  # tiers, cache kinds: closed lists, no person
+    from . import vault
+
+    # tiers, cache kinds, the sealed settings' names and groups: closed lists, never a person and never a value
+    named = ("free", "pro", "beta", "api", "all", *cachepolicy.KINDS, *vault.NAMES, *(g.id for g in vault.GROUPS))
     line.update({k: v for k, v in extra.items() if isinstance(v, (int, bool)) or v in named})
     print(json.dumps(line), flush=True)
 
@@ -249,6 +252,15 @@ def register(app, s, accounts, *, same_origin, client_ip, api_error, quota_tz: s
         return p
 
     adm.gate = gate  # the same door for the routes registered elsewhere (birds/web/ads_api.py)
+
+    # « Réglages sécurisés » (birds/web/vault.py): the sealed settings, read by the server even with the console closed
+    from . import vault as vault_mod
+    from .workspace import crypto
+
+    db = accounts.auth
+    vault_mod.install(vault_mod.Vault((lambda n, a: db.rpc(n, a, timeout=RPC_TIMEOUT_S)) if db is not None else None,
+                                      crypto.Keyring.from_env()))  # fmt: skip
+    vault_mod.register_admin(app, adm, api_error=api_error, client_ip=client_ip, audit=audit)
 
     def rpc(name: str, args: dict, timeout: float = RPC_TIMEOUT_S):
         if adm.db is None:
