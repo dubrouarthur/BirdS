@@ -125,6 +125,20 @@ def classify(outcome: str, message: str) -> str:
     return ""
 
 
+def transient(error, info: dict | None = None) -> bool:
+    """A failure that the very same call may not meet again: an outage, a timeout, a busy provider, a garbled answer.
+    The repeat guard never counts such a call as done (agent.py): the model may run it again. A wrong argument, a
+    refusal or a missing page fails the same way twice: that one stays a repeat."""
+    if not error:
+        return False
+    code = str((info or {}).get("code") or "")
+    if code.startswith("tool_"):
+        return code[len("tool_") :] in RETRYABLE
+    if code.startswith("page_"):
+        return False
+    return classify("error", str(error)) in RETRYABLE
+
+
 def what(tool: str, lang: str) -> str:
     fr, en = WHAT.get(tool, ("Le service", "The service"))
     return en if lang == "en" else fr
