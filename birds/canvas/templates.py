@@ -294,4 +294,8 @@ def deck_next_steps(doc: dict, lang: str = "fr") -> list[dict]:
     add("Plus concise" if fr else "Tighter",
         "Raccourcis le texte de chaque diapositive à l'essentiel" if fr
         else "Cut every slide's text down to the essentials")  # fmt: skip
+    # never a lone chip: the file itself is a concrete next step (live 10/12/2026, Bird 35B Fast, s2: a deck with
+    # notes, pictures and its own theme kept « Plus concise » alone when Bird's call wrote nothing)
+    add("Exporte en PowerPoint" if fr else "Export as PowerPoint",
+        "Exporte-la en PowerPoint (.pptx)." if fr else "Export it as PowerPoint (.pptx).")  # fmt: skip
     return out

@@ -74,5 +74,10 @@ def test_a_deck_gets_its_own_next_steps():
     deck["blocks"][0]["notes"] = deck["blocks"][1]["notes"] = "Insister sur la demande."
     deck["blocks"][0]["parts"] = [{"t": "image", "media": "m1"}]
     deck["theme"] = "night"
-    assert [c["label"] for c in templates.deck_next_steps(deck, "en")] == ["Tighter"]
+    # never a lone chip: the file comes next, and it is a delivery the turn understands
+    chips = templates.deck_next_steps(deck, "en")
+    assert [c["label"] for c in chips] == ["Tighter", "Export as PowerPoint"]
+    from birds.canvas import deliver
+
+    assert deliver.format_of(templates.deck_next_steps(deck, "fr")[-1]["prompt"], "deck") == "pptx"
     assert templates.deck_next_steps({"kind": "deck", "blocks": []}) == []
