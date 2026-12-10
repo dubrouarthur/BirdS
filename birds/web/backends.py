@@ -360,6 +360,9 @@ class ChatRequest:
     agent_slice: dict | None = None  # verified state of the next slice of a long task
     agent_notes: list[dict] = field(default_factory=list)  # typed instructions not delivered live
     canvas: dict | None = None  # the artifact open in the canvas, validated (birds.web.canvas_web.canvas_in)
+    # the code repository attached to the conversation (« Connecter un dépôt »): {"id", "name", "branch", "files",
+    # "github", "note"} from birds.web.codegit_web.turn_repo; its note joins the system message, its id the tools
+    repo: dict | None = None
     # the files Bird delivered earlier in the conversation ([{"name", "content": base64, "turn"}], birds/web/made.py)
     # and the open deliverable's pictures ({media id: base64}), both sent back by the app, both untrusted
     made: list[dict] = field(default_factory=list)
@@ -3718,6 +3721,7 @@ def prepare_turn(
     redo_words: int | None = None,
     search_ok: bool = True,
     facts_for=None,
+    repo_note: str | None = None,
 ):
     """Pure (``facts_for`` aside: birds.harness.compaction.facts_for, the model's facts of the turns the window
     drops, cached per block): (system, kept history, user_sent, stats) for one request. user_sent is EXACTLY the text the model gets
@@ -3769,6 +3773,9 @@ def prepare_turn(
     user_sent = guard.defang(user)
     kept = [{**m, "content": guard.defang(m["content"])} for m in kept]
     system = DEFAULT_SYSTEM[conv] + ("\n\n" + prefs if prefs else "") + ("\n\n" + summary if summary else "")
+    if repo_note:  # « Connecter un dépôt »: the attached repository (Bird's line, then quoted data), this turn only
+        system += "\n\n" + repo_note
+        stats["repo"] = True
     again = redo_mod.note(redo, conv, redo_words, search=search_ok)
     if again:
         system += "\n\n" + again
@@ -4100,7 +4107,8 @@ class HarnessBackend:
             # ---- a code project open in the canvas: its tools (read, search, change = commit, run on the runner)
             from . import codegit_web
 
-            project_tools = codegit_web.turn_tools(getattr(request, "canvas", None), getattr(request, "lang", "fr"), cfg)
+            project_tools = codegit_web.turn_tools(getattr(request, "canvas", None), getattr(request, "lang", "fr"), cfg,
+                                                   repo=getattr(request, "repo", None))  # fmt: skip
             canvas_files: list[str] = []
             if ephemeral:  # the open deliverable's files, readable by read_file (never in a user's own folder)
                 canvas_files = canvas_web.materialize(getattr(request, "canvas", None), workspace)
@@ -4275,6 +4283,8 @@ class HarnessBackend:
                     redo_words=getattr(request, "redo_words", None),
                     search_ok=self.search is not None and "web_search" in cfg.allowed_tools,
                     facts_for=facts_for,
+                    repo_note=codegit_web.repo_note_for(getattr(request, "canvas", None), getattr(request, "repo", None),
+                                                        project_tools),
                 )
                 if facts_for is not None and facts_for.log:
                     hist_stats["compaction"] = [{k: v for k, v in g.items() if k != "usage"} for g in facts_for.log[-4:]]

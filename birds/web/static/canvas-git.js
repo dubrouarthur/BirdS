@@ -51,6 +51,8 @@ function remember(ctx, st) {
   ctx.a.project = { id: st.project, head: st.head, branch: st.branch, name: st.name };
   ui = { ...ui, aid: ctx.a.aid, st, lost: false, error: "" };
   ctx.save();
+  // the project joins « Connecter un dépôt »'s recent list (repo-picker.js, already loaded with the composer)
+  import("./repo-picker.js").then((m) => m.rememberRepo(st)).catch(() => {});
 }
 
 /** The repository for the canvas's current files: its first commit. */

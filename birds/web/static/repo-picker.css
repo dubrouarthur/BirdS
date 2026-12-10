@@ -1,0 +1,197 @@
+/* « Connecter un dépôt » (repo-picker.js): the composer's small git button and its menu. The menu is reflexion.css's
+   .rf-menu / .rf-opt; only what differs is here. Colours: app.css tokens (light and dark). */
+
+.composer-row .rp-pill {
+  margin-inline-end: 0; /* not the last pill: the bird picker keeps the row's free space before Send */
+  max-inline-size: 13rem;
+}
+.rp-pill[hidden] {
+  display: none;
+}
+.rp-pill .rp-icon {
+  inline-size: 18px;
+  block-size: 18px;
+  flex: none;
+}
+.rp-pill.is-on {
+  color: var(--ink);
+  background: var(--surface-2);
+}
+.rp-pill-name {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 640px) {
+  .composer-row .rp-pill {
+    max-inline-size: 6.5rem;
+  }
+  /* a phone: the message box shares the row; once something is typed the icon alone stays (the name is in the
+     label and in the menu), so the text keeps its room */
+  .composer:has(#composer-input:not(:placeholder-shown)) .rp-pill-name,
+  .composer-row:has(#composer-count:not([hidden])) .rp-pill-name {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+.rp-menu {
+  inline-size: min(22.5rem, calc(100vw - 32px));
+  max-block-size: min(34rem, calc(100vh - 120px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.rp-lead {
+  margin: 0 10px 6px;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  color: var(--muted);
+}
+.rp-section {
+  margin: 6px 10px 2px;
+  font: 500 0.72rem/1.3 var(--sans);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.rp-opt .rp-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rp-opt[data-gh] .rp-hint {
+  display: -webkit-box;
+  -webkit-line-clamp: 1;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.rp-opt[disabled] {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+.rp-opt .rf-opt-icon .icon,
+.rp-card .rf-opt-icon .icon {
+  inline-size: 18px;
+  block-size: 18px;
+}
+.rp-gh path {
+  fill: currentColor;
+  stroke: none;
+}
+.rp-badge {
+  flex: none;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 0.7rem;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.rp-note {
+  margin: 4px 10px;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  color: var(--muted);
+}
+.rp-err {
+  color: var(--danger-ink);
+}
+.rp-search-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 6px 4px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--muted);
+}
+.rp-search-row:focus-within {
+  border-color: var(--accent);
+}
+.rp-search-row .icon {
+  inline-size: 16px;
+  block-size: 16px;
+  flex: none;
+}
+.rp-search-row .rp-search {
+  border: 0;
+  padding-inline: 0;
+  outline: none;
+}
+.rp-input {
+  inline-size: 100%;
+  min-block-size: 38px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.875rem;
+}
+.rp-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 0;
+}
+.rp-form {
+  display: grid;
+  gap: 8px;
+  padding: 4px 10px 8px;
+}
+.rp-form .rp-note {
+  margin-inline: 0;
+}
+.rp-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: 500 0.8rem var(--sans);
+  color: var(--ink-2);
+}
+.rp-label .icon {
+  inline-size: 16px;
+  block-size: 16px;
+}
+.rp-card {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+  margin: 2px 0 4px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.rp-card .rp-name {
+  overflow-wrap: anywhere;
+  font-weight: 500;
+  font-size: 0.875rem;
+}
+.rp-menu > .rp-card {
+  margin-inline: 4px;
+}
+.rp-link {
+  font-size: 0.78rem;
+  color: var(--link);
+  overflow-wrap: anywhere;
+}
+.rp-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 4px 6px 4px;
+}
+.rp-form .rp-actions {
+  padding-inline: 0;
+}
+@media (max-width: 640px) {
+  .rp-menu {
+    max-block-size: calc(100vh - 96px);
+  }
+}
