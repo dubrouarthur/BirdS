@@ -166,6 +166,49 @@ PATCH = {
         "Same format as the document. Write no block that does not change."
     ),
 }
+# A document's edit (docops): the same lines as a deck's, plus the block operations that leave the rest of a section
+# untouched (``@append``: a sentence added never rewrites the section; ``@cell``: one figure of a table), ``@figure``
+# for a chart, table or picture the conversation holds, and ``@read`` to see a block's full text first.
+DOC_PATCH = {
+    "fr": (
+        "[Canevas] Le document ouvert (les repères [b1], [b2]… identifient ses sections) :\n{outline}\n{numbers}"
+        "Écris seulement le changement demandé, une ligne d'opération avant chaque contenu (remplace <repère> par "
+        "celui de la section visée) :\n"
+        "@append <repère>   puis seulement le texte à ajouter à la fin de cette section (une phrase, un paragraphe, "
+        "une liste) : pour ajouter une information sans toucher au reste\n"
+        "@after <repère>    puis la nouvelle section (# Titre, puis son contenu) : pour ajouter une section\n"
+        "@replace <repère>  puis la section COMPLÈTE réécrite, chaque phrase gardée sauf ce qui change : pour "
+        "modifier, raccourcir ou développer\n"
+        "@cell <repère> <libellé de la ligne> | <colonne> = <valeur>   pour une cellule d'un tableau (la colonne "
+        "nommée comme dans l'en-tête ; sans « | <colonne> » sur un tableau de deux colonnes)\n"
+        "@figure after <repère> <source>   pour insérer un graphique, un tableau ou une image de la conversation "
+        "(source : chart, table ou le nom du fichier)\n"
+        "@delete <repère>   seulement si la demande dit de supprimer\n"
+        "@move <repère> after <repère>   pour déplacer une section (sans la réécrire)\n"
+        "@read <repère>     seul, pour lire d'abord le texte complet d'une section\n"
+        "@title <texte> / @subtitle <texte>   pour le titre ou le sous-titre\n"
+        "Même format que le document. N'écris aucune section qui ne change pas ; n'invente aucun chiffre."
+    ),
+    "en": (
+        "[Canvas] The open document (the tags [b1], [b2]… identify its sections):\n{outline}\n{numbers}"
+        "Write only the requested change, one operation line before each content (put the tag of the section in "
+        "place of <tag>):\n"
+        "@append <tag>   then only the text to add at the end of that section (a sentence, a paragraph, a list): "
+        "to add information without touching the rest\n"
+        "@after <tag>    then the new section (# Title, then its content): to add a section\n"
+        "@replace <tag>  then the COMPLETE rewritten section, every sentence kept except what changes: to change, "
+        "shorten or expand\n"
+        "@cell <tag> <row label> | <column> = <value>   for one table cell (the column named as in the header; "
+        "without \"| <column>\" in a two-column table)\n"
+        "@figure after <tag> <source>   to insert a chart, a table or a picture of the conversation (source: chart, "
+        "table or the file name)\n"
+        "@delete <tag>   only if the request says to delete\n"
+        "@move <tag> after <tag>   to move a section (without rewriting it)\n"
+        "@read <tag>     alone, to read a section's full text first\n"
+        "@title <text> / @subtitle <text>   for the title or subtitle\n"
+        "Same format as the document. Write no section that does not change; never invent a figure."
+    ),
+}
 SHEET_PATCH = {
     "fr": "[Canevas] Le tableau ouvert ({n} lignes, {m} colonnes) :\n{table}\nÉcris le tableau complet mis à jour, en "
           "un seul tableau Markdown : la ligne des colonnes, puis toutes les lignes (les anciennes gardées, les "
@@ -178,6 +221,12 @@ TARGET = {
     "fr": "[Canevas] Le bloc à modifier :\n{block}\nRéécris uniquement ce bloc, complet, dans le même format.",
     "en": "[Canvas] The block to change:\n{block}\nRewrite only this block, complete, in the same format.",
 }
+QUOTE = {
+    "fr": "Le passage sélectionné par la personne : « {quote} ». Change ce passage comme demandé ; le reste du bloc "
+          "reste mot pour mot.",
+    "en": "The passage the person selected: \"{quote}\". Change this passage as asked; the rest of the block stays "
+          "word for word.",
+}  # fmt: skip
 VARIANTS = {
     "fr": "[Canevas] La section à retravailler :\n{block}\nÉcris deux variantes complètes de cette section, dans le "
           "même format, chacune précédée de sa ligne : « @variante 1 », puis « @variante 2 ». Rien d'autre.",
@@ -593,6 +642,10 @@ def describe_change(base: dict | None, new: dict | None, lang: str) -> tuple[str
         so, sn = _size(ob), _size(nb)
         verb = ("shortened" if en else f"raccourci{fem}") if sn < so * 0.85 else (
             ("expanded" if en else f"développé{fem}") if sn > so * 1.15 else ("rewritten" if en else f"réécrit{fem}"))
+        old_parts, new_parts = ob.get("parts") or [], nb.get("parts") or []
+        if len(new_parts) > len(old_parts) and new_parts[: len(old_parts)] == old_parts:
+            # « ajoute que… » appended to the section, every part of it kept (live 10/12/2026: « réécrite »)
+            verb = "completed" if en else f"complété{fem}"
         lo = sum(len(p.get("items") or []) for p in ob.get("parts") or [] if p.get("t") == "list")
         ln_ = sum(len(p.get("items") or []) for p in nb.get("parts") or [] if p.get("t") == "list")
         unit = ("bullet" if en else "point") + ("s" if ln_ > 1 else "")
@@ -1044,6 +1097,13 @@ class Plan:
     # the pictures the conversation holds ([{name, turn, b64}], birds/web/made.pictures): an image part that names
     # one is given it (canvas/files.place)
     pictures: list | None = None
+    # the charts and the last table the conversation showed (sent with the open document): a figure the model may
+    # place with ``@figure`` / insert_figure (docops), never one it draws from memory
+    charts: list | None = None
+    table: dict | None = None
+    # the words selected in the editor with « Demander à Bird » (canvas_web.canvas_of: found in the target block's
+    # text): the change is aimed at them, the rest of the block kept
+    quote: str = ""
 
 
 def design_plan(words: str, doc: dict, kind: str, aid: str, ver: int, target: str | None, lang: str,
@@ -1121,6 +1181,12 @@ def plan(words: str, canvas: dict | None, lang: str, enabled: bool = True, attac
                             None, put[0], put[2], label=label)  # fmt: skip
                 made.chips = insert_chips(put[1], kind, lang)
                 return made
+            data = data_chart_plan(words, canvas, doc, kind, lang)
+            if data is not None:
+                return data
+            mine = own_chart_plan(words, canvas, doc, kind, lang)
+            if mine is not None:
+                return mine
             if kind in ("deck", "doc") and len(figures.pairs(words)) >= 2 and _CHART_WORD.search(words):
                 # « voici les chiffres du graphique : pain 45 %, … » with no chart waiting: an edit of the open
                 # deck (the model places the chart), not a chat answer that comments the figures
@@ -1151,12 +1217,31 @@ def plan(words: str, canvas: dict | None, lang: str, enabled: bool = True, attac
                 if cover is not None:
                     return cover
             found = patch.direct_ops(words, doc, target)
+            if not found and not target and kind == "doc":
+                from . import docops
+
+                found = docops.title_ops(words, doc)  # « supprime la section objectifs »: by its title
             if found and found[1] in ("illustrate", "image") and kind in ("deck", "doc") and canvas.get("pictures"):
                 from . import inserts
 
                 # « ajoute cette image et commente-la » with a picture in the conversation: the model places that
                 # one (it is told its name, ``offer_of``), never a search for the words « cette image »
                 found = None if inserts.points_at_picture(words) else found
+                own = [x for x in canvas.get("pictures") or [] if x.get("own")]
+                if found and own and not patch._image_query(words) and found[1] == "illustrate":
+                    # « ajoute une image au document » with a photo sent with this very message: that photo, placed
+                    # (owner report: the picture asked was not inserted, a search was planned instead)
+                    part = inserts.picture_part(own)
+                    if part is not None:
+                        after = patch._default_after(doc, words)
+                        ops = [{"op": "insert", "after": after, "block": {"title": inserts.picture_title(part),
+                                                                         "parts": [part], "notes": ""}}]  # fmt: skip
+                        said = (f"J'ai inséré votre image « {part['file']} » dans le document." if lang != "en" else
+                                f"I put your picture \"{part['file']}\" into the document.")  # fmt: skip
+                        made = Plan("direct", kind, aid, doc, ver, None, ops, said,
+                                    label="Image insérée" if lang != "en" else "Picture inserted")  # fmt: skip
+                        made.chips = insert_chips("picture", kind, lang)
+                        return made
             if found and design:
                 from . import intent
 
@@ -1177,7 +1262,10 @@ def plan(words: str, canvas: dict | None, lang: str, enabled: bool = True, attac
                 # « améliore la section 2 », « développe la partie sur le marché »: the edit is aimed at that block
                 target = patch.named_target(words, doc)
             p = Plan("patch", kind, aid, doc, ver, target, variants=variants)
+            if target and not variants and isinstance(canvas.get("quote"), str):
+                p.quote = canvas["quote"]
             p.offer = offer_of(canvas, words, lang)
+            p.charts, p.table = canvas.get("charts"), canvas.get("table")
             if treat:  # « l'image de la diapo 1 en noir et blanc »: no picture filter; never a rewrite of the slide
                 p.hint = TREAT_HINT[_lang2(lang)]
             if made is not None:  # the block the model writes, in the component EditIntent named
@@ -1191,6 +1279,92 @@ def plan(words: str, canvas: dict | None, lang: str, enabled: bool = True, attac
     if kind is None:
         return None
     return Plan("create", kind, new_aid())
+
+
+_OWN_CHART = re.compile(r"^\W*(?:(?:ok|oui|et|alors|stp|svp|please|and)[\s,!.]+){0,2}(?:peux-tu\s+|can you\s+)?"
+                        r"(?:ajoute[rz]?|rajoute[rz]?|ins[èe]re[rz]?|mets?|int[èe]gre[rz]?|trace[rz]?|add|insert|put|"
+                        r"draw)\s+(?:moi\s+)?(?:un|une|le|la|a|an|the)\s+(?:graphique|courbe|histogramme|diagramme|"
+                        r"camembert|chart|graph|plot)\b(?P<rest>[^:]*):", re.I)  # fmt: skip
+_OWN_TITLE = re.compile(r"^\s*(?:en\s+\w+\s+)?(?:de la\s+|de l['’]\s*|des\s+|du\s+|d['’]\s*|de\s+|of the\s+|of\s+|"
+                        r"sur\s+|about\s+|on\s+)(?P<t>.{2,80}?)\s*$", re.I)  # fmt: skip
+
+
+def own_chart_plan(words: str, canvas: dict, doc: dict, kind: str, lang: str) -> Plan | None:
+    """« ajoute un graphique de la consommation : 2022 215, 2023 210, 2024 205 » on an open document: the person's
+    own figures, drawn as typed (figures.pairs, « Source : vos chiffres ») in a new section, no model call (live
+    09/12/2026: the router made a chart in the chat and the document said « no section to place it »)."""
+    if kind != "doc":
+        return None
+    from . import figures, inserts
+
+    m = _OWN_CHART.match(words or "")
+    got = figures.pairs(words[m.end():]) if m else []
+    if not m or len(got) < 2:
+        return None
+    rest = m.group("rest")
+    cut = inserts.title_place(rest, doc)
+    if cut:
+        rest = rest[: cut[2].start()]
+    # « dans le document », « à la fin » say where, not what (live 10/12/2026: « Consommation dans le document »)
+    rest = re.sub(r"\s+", " ", inserts._WHERE.sub(" ", rest))
+    t = _OWN_TITLE.match(rest)
+    en = lang == "en"
+    title = (t.group("t").strip(" ,.") if t else "") or ("Chart" if en else "Graphique")
+    title = title[:1].upper() + title[1:]
+    part = figures._chart_of(got, title, "en" if en else "fr")
+    if cut and cut[0] == "inside":
+        op = {"op": "append", "id": cut[1], "part": part}
+    else:
+        after = cut[1] if cut and cut[0] == "after" else patch._default_after(doc, words)
+        op = {"op": "insert", "after": after, "block": {"title": title, "parts": [part], "notes": ""}}
+    said = (f"J'ai tracé le graphique « {title} » avec vos chiffres et l'ai inséré dans le document." if not en else
+            f"I drew the chart “{title}” from your figures and put it into the document.")  # fmt: skip
+    p = Plan("direct", kind, canvas.get("aid") or new_aid(), doc, int(canvas.get("version") or 1), None, [op], said,
+             label="Graphique inséré" if not en else "Chart inserted")  # fmt: skip
+    p.chips = insert_chips("chart", kind, lang)
+    return p
+
+
+def data_chart_plan(words: str, canvas: dict, doc: dict, kind: str, lang: str) -> Plan | None:
+    """« insère une courbe du bitcoin dans ce document » (owner report: an unrelated lookup, then a refusal): a chart
+    of PUBLIC data asked into the open deck or document. The data tools' parsers read what the chart shows
+    (``intents.chart_insertion``: « courbe du bitcoin ») and name the tool and its arguments — a hint, like every
+    parser: a subject they do not know (« un graphique de nos ventes ») gives None and the turn is the model's. The
+    harness then calls the tool and places ITS series (canvas_web.run_direct, op ``data_chart``): no figure written
+    by the model."""
+    if kind not in ("deck", "doc"):
+        return None
+    from birds.harness.intents import chart_insertion
+
+    subject = chart_insertion(words, shown=True)
+    if not subject:
+        return None
+    from . import inserts
+
+    cut = inserts.title_place(subject, doc)
+    if cut:  # « … après le calendrier »: where it goes, not what it shows
+        subject = subject[: cut[2].start()].strip(" ,;")
+    from birds.harness import finance_intents, opendata_intents
+
+    try:
+        hit = finance_intents.quote(subject, lang) or opendata_intents.statistics(subject, lang)
+    except Exception:  # noqa: BLE001 - a parser never breaks the plan
+        hit = None
+    if hit is None or not getattr(hit, "tool", None) or not getattr(hit, "args", None):
+        return None
+    after = patch._default_after(doc, words)
+    placed = inserts.title_place(words, doc)
+    op = {"op": "data_chart", "tool": hit.tool, "args": dict(hit.args), "subject": subject, "after": after}
+    if placed and placed[0] == "inside" and kind == "doc":
+        op = {**op, "into": placed[1]}
+    elif placed and placed[0] == "after":
+        op["after"] = placed[1]
+    said = (f"J'ai inséré le graphique « {subject} » dans le document, à partir des données de la source." if lang != "en"
+            else f"I put the chart “{subject}” into the document, from the source's data.")  # fmt: skip
+    p = Plan("direct", kind, canvas.get("aid") or new_aid(), doc, int(canvas.get("version") or 1), None, [op], said,
+             label="Graphique inséré" if lang != "en" else "Chart inserted")  # fmt: skip
+    p.chips = insert_chips("chart", kind, lang)
+    return p
 
 
 def numbering(doc: dict, lang: str) -> str:
@@ -1572,8 +1746,34 @@ def turn_message(p: Plan, user_sent: str, lang: str) -> str:
         b = next(x for x in doc.get("blocks") or [] if x.get("id") == p.target)
         if p.variants:
             return user_sent + "\n\n" + VARIANTS[lg].format(block=dsl.block_dsl(b, ids=False))
-        return user_sent + "\n\n" + TARGET[lg].format(block=dsl.block_dsl(b, ids=True)) + more
+        short = length_hint(b, user_sent, lg)
+        if short:  # « raccourcis … »: a shorter block is the task, not « réécris-le complet » (which it copied)
+            return user_sent + "\n\n" + short.format(block=dsl.block_dsl(b, ids=True)) + more
+        aim = ("\n" + QUOTE[lg].format(quote=p.quote)) if p.quote else ""
+        return user_sent + "\n\n" + TARGET[lg].format(block=dsl.block_dsl(b, ids=True)) + aim + more
+    if doc.get("kind") == "doc":
+        from . import docops
+
+        return user_sent + "\n\n" + DOC_PATCH[lg].format(outline=docops.outline_for(doc, user_sent),
+                                                         numbers=numbering(doc, lg)) + more  # fmt: skip
     return user_sent + "\n\n" + PATCH[lg].format(outline=dsl.outline(doc), numbers=numbering(doc, lg)) + more
+
+
+def length_hint(block: dict, words: str, lg: str) -> str:
+    """« raccourcis la section contexte »: the block's prompt with the length asked, counted by the harness (live
+    10/12/2026: told « réécris uniquement ce bloc, complet », the 4B wrote it back word for word, twice); ``{block}``
+    is left to fill. '' when the words do not ask to shorten."""
+    if not patch._SHORT_ASK.search(words or ""):
+        return ""
+    n = len(dsl.block_dsl(block, ids=False).split())
+    k = max(5, round(n * 0.6))
+    if lg == "en":
+        return (f"[Canvas] The block to shorten ({n} words):\n{{block}}\nWrite a shorter version of it, at most {k} "
+                "words, in the same format (# Title, then its content), the essential facts and figures kept. Never "
+                "copy it as it is.")  # fmt: skip
+    return (f"[Canevas] Le bloc à raccourcir ({n} mots) :\n{{block}}\nÉcris-en une version plus courte, au plus {k} "
+            "mots, dans le même format (# Titre, puis son contenu), l'essentiel et les chiffres gardés. Ne le recopie "
+            "jamais tel quel.")  # fmt: skip
 
 
 def compute_for(p: Plan, words: str, lang: str, settle: bool = False) -> Callable[[str], dict | None]:
@@ -1631,12 +1831,24 @@ def compute_for(p: Plan, words: str, lang: str, settle: bool = False) -> Callabl
         return lambda text: sheet_from_answer(text, p.base)
 
     def patched(text: str) -> dict | None:
-        ops, _ = patch.parse_patch(text, p.base, words, p.target)
-        if not ops:
+        ops, how = patch.parse_patch(text, p.base, words, p.target, sources=sources_of(p))
+        if not ops or how == "read":
             return None
-        return patch.apply_all(p.base, ops)[0]
+        doc = patch.apply_all(p.base, ops)[0]
+        if (p.base or {}).get("kind") == "doc":
+            from . import docops
+
+            doc = docops.guard(p.base, doc, words, p.target).doc  # the preview never shows a damaged section
+        return doc
 
     return patched
+
+
+def sources_of(p: Plan) -> dict:
+    """What the conversation holds that an ``insert_figure`` / ``@figure`` may place (docops.figure_part): the
+    charts and the table the browser sent with the open document, the pictures (uploads, a run's figures)."""
+    return {"charts": list(p.charts or []), "table": p.table,
+            "pictures": [{k: v for k, v in x.items() if k in ("name", "turn", "own")} for x in p.pictures or []]}
 
 
 def sink_for(captured: list[dict]):

@@ -4370,7 +4370,8 @@ class HarnessBackend:
             # turn's tool results, files, cards and the user's words, or recomputed, or marked « non vérifié »; the
             # page draws the « Vérifications faites » card and the underline of each figure from this report
             figure_report = None
-            if not api and stop_reason in ("answer", "length") and content.strip():
+            if not api and stop_reason in ("answer", "length") and content.strip() and \
+                    not getattr(run, "harness_answer", False):  # a canvas edit's sentence, from the document  # fmt: skip
                 from birds.harness import figures as figcheck
 
                 try:

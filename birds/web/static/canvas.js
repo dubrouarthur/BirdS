@@ -33,9 +33,11 @@ import { mediaWithin } from "./made-data.js"; // the open deliverable's pictures
 import * as kept from "./keep.js";
 import { highlight } from "./richcode.js";
 import { hasInline, inlineSpans } from "./canvas-inline.js";
+import { hasRichMarks, markRuns } from "./canvas-marks.js"; // a document's italic, underline, links
 import { branchMoves } from "./canvas-branch.js";
 import { popShift, roveIndex } from "./canvas-keys.js";
 import { addVersion, canUndo } from "./canvas-history.js";
+import { diffBlocks } from "./canvas-docdiff.js";
 import { countMatches, docStats, matcher, replaceAll, toggleMark } from "./canvas-find.js";
 import * as pages from "./canvas-doc.js";
 import {
@@ -306,6 +308,8 @@ export function onEvent(c, turn, ev) {
     return false;
   }
   if (ev.type !== "canvas" || typeof ev.aid !== "string") return false;
+  // a version from Bird while a section is open in the rich editor: the typing is saved first, the new one on top
+  if (editing?.aid === ev.aid && c === conv) leaveEditor(false);
   const s = store(c);
   let a = s.list[ev.aid];
   if (!a) {
@@ -458,7 +462,9 @@ function offer(a) {
   // the card in the chat already says it with its own « Ouvrir »: no second call to action over it. The card is
   // drawn after this event, so it is looked for a moment later.
   setTimeout(() => {
-    if (seq === offers && !cardInView(a.aid)) showOffer(a);
+    // nor over the document itself once it is shown (review 10/12/2026: « Document prêt · Ouvrir » over its table)
+    const shown = panel && !panel.hidden && view.aid === a.aid;
+    if (seq === offers && !shown && !cardInView(a.aid)) showOffer(a);
   }, 600);
 }
 
@@ -610,7 +616,10 @@ export function payload(c) {
     if (a.kind === "deck" || a.kind === "doc") ref.text = docText(v.doc).slice(0, REF_TEXT_CHARS);
     return { canvas: ref };
   }
-  const out = { aid: a.aid, version: v.n, doc: clone(v.doc), open: !!shown };
+  // words selected in the editor, then the sheet closed to type (a phone): the question is about the document in
+  // hand, sent as shown so the section and the words go with it
+  const asked = !!tgt?.quote && tgt.aid === a.aid;
+  const out = { aid: a.aid, version: v.n, doc: clone(v.doc), open: !!shown || asked };
   if (fresh) out.fresh = true;
   // the versions held here (number and label): « annule », « reviens à la v2 » name one, the server never had them
   out.versions = a.versions.slice(-30).map((x) => ({ n: x.n, label: x.label }));
@@ -619,8 +628,9 @@ export function payload(c) {
     const charts = shownCharts(c);
     if (charts.length) out.charts = charts;
   }
-  if (shown && tgt && tgt.aid === a.aid) {
+  if ((shown || asked) && tgt && tgt.aid === a.aid) {
     out.target = tgt.block;
+    if (tgt.quote) out.quote = tgt.quote; // the words selected in the editor (the server checks the section has them)
     if (tgt.variants) out.variants = 2; // ✦ on a section of a document: two variants to choose from
   }
   return { canvas: out };
@@ -1000,6 +1010,66 @@ export function openCode(c, lang, code, title = "") {
   open(aid, { focus: true });
 }
 
+/** The Word files opened here, by their SHA-256 (base64): the .docx downloaded later is that file with the changes
+ * written in (docx_round.patch). Kept for a reload too (IndexedDB, keep.js), in this browser only. */
+const originals = new Map();
+const ORIGINAL = "docx-src";
+
+/** A Word file attached to a message, opened in the canvas: its sections, lists, tables and pictures as a document
+ * the editor and Bird can change; its download is the person's own file with the changes written in. */
+export async function openDocx(c, att) {
+  if (!att?.content || att.encoding !== "base64") return false;
+  toast(t("cv.docx.opening"));
+  let j;
+  try {
+    const r = await fetch("/api/canvas/import", {
+      method: "POST",
+      headers: { ...handlers.headers(), "Content-Type": "application/json" },
+      body: JSON.stringify({ name: att.name, content: att.content, lang: (c?.lang || state.prefs.lang) === "en" ? "en" : "fr" }),
+    });
+    if (!r.ok) {
+      let why = `HTTP ${r.status}`;
+      try {
+        why = (await r.json()).detail?.message || why;
+      } catch {
+        /* not JSON */
+      }
+      toast(t("cv.docx.failed", { why }), "error");
+      return false;
+    }
+    j = await r.json();
+  } catch (e) {
+    toast(t("cv.docx.failed", { why: String(e?.message || e) }), "error");
+    return false;
+  }
+  const sha = j.doc?.source?.sha;
+  if (!sha || typeof j.aid !== "string") return false;
+  originals.set(sha, att.content);
+  kept.keep(c.id, ORIGINAL, sha, { content: att.content, encoding: "base64", name: att.name, size: att.size || 0 });
+  const s = store(c);
+  if (!s.list[j.aid]) {
+    s.list[j.aid] = { aid: j.aid, kind: "doc", versions: [], cur: 0, draft: null };
+    pushVersion(s.list[j.aid], j.doc, t("cv.docx.opened"));
+  }
+  if (Array.isArray(j.media) && j.media.length) keepMedia(c, j.aid, j.media);
+  s.list[j.aid].fresh = true; // the next message carries it: « ajoute une conclusion » is about this file
+  s.active = j.aid;
+  handlers.save(c);
+  if (c === conv) open(j.aid, { focus: true });
+  return true;
+}
+
+/** The Word file a document was opened from (base64), or "" when this browser no longer holds it. */
+async function originalOf(doc) {
+  const sha = doc?.source?.kind === "docx" ? doc.source.sha : "";
+  if (!sha) return "";
+  if (originals.has(sha)) return originals.get(sha);
+  const rows = conv?.id ? await kept.load(conv.id) : new Map();
+  const got = rows.get(`${ORIGINAL}/${sha}`)?.content || "";
+  if (got) originals.set(sha, got);
+  return got;
+}
+
 // ------------------------------------------------------------------ the panel
 
 function ensurePanel() {
@@ -1021,6 +1091,7 @@ export function open(aid, { focus = true, quiet = false } = {}) {
   if (!a) return;
   ensurePanel();
   offered?.remove(); // the « prête » toast has done its job
+  offers += 1; // and one still to come is not shown
   if (hosted) dropHosted(); // one thing at a time beside the chat: the workbook gives way
   const was = view.aid;
   if (was !== aid && sheetFull) leaveSheetFull();
@@ -1203,6 +1274,7 @@ function fitPop(pop) {
 }
 
 function render() {
+  if (editing) leaveEditor(false); // a redraw (another version, a theme…) closes the editor, its typing saved
   if (!panel || panel.hidden || hosted) return;
   const a = art(view.aid);
   if (!a) return close(false);
@@ -1906,12 +1978,15 @@ async function exportAs(doc, fmt) {
     const m = cm.entryOf(conv, aid, id, doc.media);
     if (m?.data) used[id] = m.data;
   }
+  // a Word file opened here: the download is that file with the changes written in (its pictures are already in it)
+  const original = fmt === "docx" ? await originalOf(doc) : "";
+  if (original) for (const id of Object.keys(used)) if (/^d\d/.test(id)) delete used[id];
   toast(t("cv.downloading"));
   try {
     const r = await fetch("/api/canvas/export", {
       method: "POST",
       headers: { ...handlers.headers(), "Content-Type": "application/json" },
-      body: JSON.stringify({ doc, format: fmt, media: used }),
+      body: JSON.stringify({ doc, format: fmt, media: used, ...(original ? { original } : {}) }),
     });
     if (!r.ok) {
       let why = `HTTP ${r.status}`;
@@ -1923,7 +1998,10 @@ async function exportAs(doc, fmt) {
       return toast(t("cv.download.failed", { why }), "error");
     }
     const blob = await r.blob();
-    download(`${slug(doc.title)}.${fmt}`, blob.type, blob);
+    const patched = /^patched/.test(r.headers.get("X-Bird-Docx") || "");
+    // the person's own file, under its own name; a new file when the original is no longer here
+    if (doc.source?.kind === "docx" && fmt === "docx" && !patched) toast(t("cv.docx.rebuilt"));
+    download(patched ? doc.source.name || `${slug(doc.title)}.docx` : `${slug(doc.title)}.${fmt}`, blob.type, blob);
   } catch (e) {
     toast(t("cv.download.failed", { why: String(e?.message || e) }), "error");
   }
@@ -2016,6 +2094,7 @@ function bodyOf(a, doc) {
     h(
       "div",
       { class: `cv-body cv-kind-${kind} cvt-${doc.theme || "corporate"}` },
+      kind === "doc" ? docChangeStrip(a) : null,
       kind === "deck" ? deckView(a, doc) : pages.docView(a, doc, docApi),
     ),
     doc,
@@ -2271,6 +2350,12 @@ function paintField(el, text, marks) {
  * never the stars themselves (canvas-inline.js). Built from text nodes: nothing is parsed as HTML. */
 function paintInline(el, text) {
   const s = String(text ?? "");
+  // a document's italic, underline and links (the rich editor's marks, drawn in the .docx too: docx_out); a deck
+  // keeps the painter below, as its .pptx
+  if (art(view.aid)?.kind === "doc" && hasRichMarks(s)) {
+    el.replaceChildren(...richRuns(s));
+    return;
+  }
   const runs = inlineSpans(s); // the Markdown first, then the citations in its runs (« **52 % [1]** » stays bold)
   if (!hasInline(s) && !runs.some((r) => r[0] === "cite")) {
     el.textContent = s;
@@ -2287,6 +2372,22 @@ function paintInline(el, text) {
             : document.createTextNode(chunk),
     ),
   );
+}
+
+/** The runs of a text with its marks as elements (text nodes inside; a link http(s) or mailto only, canvas-marks.js);
+ * a footnote call stays « [^key] » text, turned into its superscript by markTextNodes. */
+function richRuns(s) {
+  const TAG = { b: "strong", u: "u", i: "em", code: "code" };
+  return markRuns(s).map((r) => {
+    let node = document.createTextNode(r.fn ? `[^${r.fn}]` : r.text);
+    for (const k of [...r.marks].reverse()) {
+      const el = h(TAG[k]);
+      el.append(node);
+      node = el;
+    }
+    if (r.href) node = h("a", { href: r.href, target: "_blank", rel: "noopener noreferrer" }, node);
+    return node;
+  });
 }
 
 // the cited sources of the deck being drawn (doc.sources, birds/canvas/citations.py): a chip names its source
@@ -4192,52 +4293,80 @@ function dataTable(p) {
   );
 }
 
+const NUM_CELL = /^[-+−]?[\d\s  ,.]+\s?(?:%|€|k€|M€|\$|euros?|EUR)?$/i;
+
+/** The merged areas of a table (dsl: [[row, col, rowspan, colspan]]): the spans by top-left cell, the cells covered. */
+function spansOf(p) {
+  const spans = new Map();
+  const covered = new Set();
+  for (const [r, c, rs, cs] of Array.isArray(p.merge) ? p.merge : []) {
+    spans.set(`${r}:${c}`, [rs, cs]);
+    for (let i = r; i < r + rs; i++) for (let j = c; j < c + cs; j++) if (i !== r || j !== c) covered.add(`${i}:${j}`);
+  }
+  return { spans, covered };
+}
+
 function tableOf(b, p, k) {
   const rows = p.rows || [];
+  const { spans, covered } = spansOf(p);
+  const heads = (rows[0] || []).map((c) => String(c ?? "").replace(/[*_`+]/g, "").trim());
+  // each cell of the grid that is not inside another's merged area, with its colspan / rowspan
+  const cells = (r, i, tag) =>
+    r.flatMap((c, j) => {
+      if (covered.has(`${i}:${j}`)) return [];
+      const el = editable(
+        tag,
+        tag === "td" && NUM_CELL.test(String(c).trim()) && /\d/.test(c) ? "is-num" : "",
+        c,
+        `${b.id}:p${k}:r${i}:c${j}`,
+      );
+      const [rs, cs] = spans.get(`${i}:${j}`) || [1, 1];
+      if (rs > 1) el.rowSpan = rs;
+      if (cs > 1) el.colSpan = cs;
+      // a narrow page reads each row as « column: value » (canvas.css), its first cell as the row's name
+      if (tag === "td" && heads[j]) el.setAttribute("data-label", heads[j]);
+      return [el];
+    });
   return h(
     "div",
     { class: "cv-table-wrap" },
     h(
       "table",
-      { class: "cv-table" },
-      rows.length
-        ? h(
-            "thead",
-            null,
-            h(
-              "tr",
-              null,
-              rows[0].map((c, j) =>
-                editable("th", "", c, `${b.id}:p${k}:r0:c${j}`),
-              ),
-            ),
-          )
-        : null,
+      { class: "cv-table", "data-cols": String(heads.length) },
+      rows.length ? h("thead", null, h("tr", null, cells(rows[0], 0, "th"))) : null,
       h(
         "tbody",
         null,
-        rows.slice(1).map((r, i) =>
-          h(
-            "tr",
-            null,
-            r.map((c, j) =>
-              editable(
-                "td",
-                /^[-+−]?[\d\s ,.]+\s?(?:%|€|k€|M€|\$)?$/.test(c)
-                  ? "is-num"
-                  : "",
-                c,
-                `${b.id}:p${k}:r${i + 1}:c${j}`,
-              ),
-            ),
-          ),
-        ),
+        rows.slice(1).map((r, i) => h("tr", null, cells(r, i + 1, "td"))),
       ),
     ),
   );
 }
 
 // ------------------------------------------------------------------ the document
+
+/** Each body cell of a text's table names its column (data-label): a narrow page reads every row as « label :
+ * value » pairs instead of cramped columns (canvas.css, review 10/12/2026). */
+function underlines(root) {
+  // « ++souligné++ » (the editor's underline) in a rendered text: an <u> around text nodes; the chat's Markdown
+  // (markdown.js) has no underline, a document's page and its .docx do
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const hits = [];
+  while (walker.nextNode()) if (walker.currentNode.nodeValue.includes("++")) hits.push(walker.currentNode);
+  for (const node of hits) {
+    const runs = markRuns(node.nodeValue);
+    if (!runs.some((r) => r.marks.includes("u"))) continue;
+    node.replaceWith(...runs.map((r) => (r.marks.includes("u") ? h("u", { text: r.text }) : document.createTextNode(r.fn ? `[^${r.fn}]` : r.text))));
+  }
+}
+
+function labelCells(root) {
+  for (const table of root.querySelectorAll("table")) {
+    const heads = [...table.querySelectorAll("thead th")].map((th) => th.textContent.trim());
+    for (const tr of table.querySelectorAll("tbody tr"))
+      [...tr.children].forEach((td, j) => heads[j] && td.setAttribute("data-label", heads[j]));
+  }
+}
 
 function mdBlock(text, path) {
   // rendered Markdown (escaped by markdown.js); a click swaps it for the raw text, edited in place
@@ -4250,6 +4379,8 @@ function mdBlock(text, path) {
     "aria-describedby": editHintId(),
   });
   box.innerHTML = renderMarkdown(text);
+  labelCells(box);
+  underlines(box);
   const start = (e) => {
     if (box.isContentEditable || art(view.aid)?.draft) return;
     const raw = h("p", { class: "cv-para" });
@@ -4262,6 +4393,8 @@ function mdBlock(text, path) {
       unchanged: () => {
         const had = ed === document.activeElement;
         box.innerHTML = renderMarkdown(text);
+        labelCells(box);
+        underlines(box);
         const { marks } = noteMarks();
         if (marks.size) pages.markTextNodes(box, marks);
         box.classList.remove("is-raw");
@@ -4417,6 +4550,96 @@ const docApi = {
     a?.pending && a.pending.target === bid && !a.draft ? a.pending : null,
   variantsBox: (a, doc, b, pending) => variantsBox(a, doc, b, pending),
 };
+
+// ------------------------------------------------------------------ the rich editor (canvas-editor.js, ProseMirror)
+
+let editing = null; // {aid, bid, ed}: the section open in the rich editor
+
+/** A pause in the typing: the section's new parts as a version, saved, the chat's cards told, nothing redrawn (the
+ * editor stays where the person types). Typing on within 30 s stays one version (canvas-history.js, its kind). */
+function quietCommit(a, bid, parts) {
+  if (viewingOld(a)) return null;
+  const doc = clone(current(a));
+  const b = doc.blocks.find((x) => x.id === bid);
+  if (!b) return null;
+  b.parts = parts;
+  const { v } = pushVersion(a, doc, t("cv.label.text"), null, { kind: `rich:${bid}`, manual: true });
+  handlers.save(conv);
+  handlers.changed?.(a.aid);
+  return v;
+}
+
+/** Leaves the rich editor (its last words saved). ``redraw``: the page is drawn again from the new version. */
+function leaveEditor(redraw = true) {
+  const e = editing;
+  if (!e) return;
+  editing = null;
+  e.ed?.destroy();
+  if (redraw && panel && !panel.hidden) render();
+}
+
+/** « Modifier » on a section of a document: its parts in the rich editor, in place in the page. */
+async function editSection(a, bid) {
+  if (editing) leaveEditor(false);
+  if (viewingOld(a)) return toast(t("cv.readonly"));
+  const doc = current(a);
+  const b = doc.blocks.find((x) => x.id === bid);
+  const root = panel?.querySelector(".cv-doc");
+  if (!b || !root) return;
+  let mod;
+  try {
+    mod = await import("./canvas-editor.js");
+  } catch {
+    return toast(t("cv.pm.failed"), "error");
+  }
+  const els = [...root.querySelectorAll(`[data-part^="${bid}:"]`)].filter((x) => x.dataset.part.split(":")[0] === bid);
+  const head = root.querySelector(`.cv-sec-head[data-bid="${bid}"]`);
+  if (!head) return;
+  closePops(); // the section's « ⋯ » tools fold away: the editor's toolbar is the one in use
+  for (const x of panel.querySelectorAll(".cv-block-tools.is-more")) x.classList.remove("is-more");
+  const host = h("div", { class: "cv-pm-host", "data-bid": bid });
+  head.after(host);
+  // in the page flow: a new layout (the panel resized, a phone turned) keeps the editor where it is
+  const flow = root._layout?.flow;
+  if (flow) flow.splice(flow.indexOf(head) + 1, 0, host);
+  for (const x of els) x.hidden = true;
+  for (const c of root.querySelectorAll(".cv-cols")) if (![...c.children].some((x) => !x.hidden)) c.hidden = true;
+  editing = { aid: a.aid, bid, ed: null };
+  const byPart = new Map(els.map((x) => [Number(x.dataset.part.split(":")[1]), x]));
+  editing.ed = mod.openEditor({
+    host,
+    parts: b.parts,
+    labels: (p) => p.caption || p.title || t(`cv.pm.part.${p.t}`),
+    // a picture or a chart as the page draws it (a copy: no control inside it acts while it is edited)
+    figure: (pid) => {
+      const el = byPart.get(pid)?.cloneNode(true);
+      if (!el) return null;
+      el.hidden = false;
+      el.removeAttribute("data-part");
+      for (const x of el.querySelectorAll("button, a, summary, [tabindex], [contenteditable]")) {
+        x.setAttribute("tabindex", "-1");
+        x.removeAttribute("contenteditable");
+      }
+      el.setAttribute("inert", "");
+      return el;
+    },
+    save: (parts) => {
+      const v = quietCommit(a, bid, parts);
+      if (v) announce(t("cv.pm.saved", { n: v.n }));
+    },
+    ask: (quote) => {
+      target = { aid: a.aid, block: bid, quote };
+      toast(t("cv.pm.ask.on", { q: quote.length > 60 ? `${quote.slice(0, 58)}…` : quote }), "info", { ms: 5000 });
+      handlers.compose?.("");
+    },
+    close: () => {
+      if (editing?.bid === bid) {
+        editing = null;
+        render();
+      }
+    },
+  });
+}
 
 /** A new part for « Insérer » (placeholder text the person writes over: nothing is said for them). */
 function newPart(kind) {
@@ -4575,6 +4798,10 @@ function docTools(a, doc, b, index) {
       "aria-label": t("cv.section.n", { n: index + 1 }),
     },
     blockMore(b),
+    button("btn-quiet btn-icon btn-small cv-edit-sec", "edit", t("cv.pm.edit"), () => editSection(a, b.id), {
+      disabled: busy || viewingOld(a),
+      "data-k": `edit-${b.id}`,
+    }),
     button(
       "btn-quiet btn-icon btn-small cv-up",
       "down",
@@ -4893,6 +5120,54 @@ function changeStrip(a) {
             ),
           )
       : h("span", { class: "cv-muted", text: t("cv.changes.none") })].flat(),
+  );
+  return el;
+}
+
+/** A document's version strip: « v3 · Budget +12 −0 · Risques ajoutée » — each section a button that brings it
+ * into view. The server's list for a model edit (birds/canvas/docops.diff), diffBlocks for a change made by hand. */
+function docChangeStrip(a) {
+  const el = h("div", { class: "cv-changes cv-doc-changes", "data-k": "changes", role: "group",
+    "aria-label": t("cv.changes.label") });
+  if (a.draft) return el;
+  const v = a.versions[a.cur];
+  const prev = a.versions[a.cur - 1];
+  if (!v || !prev) return el;
+  const changes = Array.isArray(v.changes) && v.changes.every((c) => "plus" in c) ? v.changes : diffBlocks(prev.doc, v.doc);
+  const word = (n) => t(n === 1 ? "cv.changes.word" : "cv.changes.words", { n });
+  el.append(
+    h("strong", { text: t("cv.version.n", { n: v.n }) }),
+    ...(changes.length
+      ? changes.slice(0, 6).map((c) =>
+          h(
+            "button",
+            {
+              type: "button",
+              class: `cv-change cv-st-${c.status}`,
+              "aria-label": `${c.name} : ${t(`cv.changes.${c.status}`)}, ${word(c.plus)} +, ${word(c.minus)} −`,
+              "data-bid": c.id || null,
+              onclick: (e) => {
+                if (!c.id || c.status === "removed") return;
+                // the pages beside this strip (a phone's sheet is its own copy of the panel: never a stale one)
+                const root = e.currentTarget.closest(".cv-body") || panel;
+                const head = root?.querySelector(`.cv-sec-head[data-bid="${CSS.escape(c.id)}"]`);
+                if (!head) return;
+                // the pages scroll themselves, under the strip (a phone cut scrollIntoView short: live 10/12/2026)
+                const top = head.getBoundingClientRect().top - root.getBoundingClientRect().top + root.scrollTop;
+                root.scrollTo({ top: Math.max(0, top - e.currentTarget.parentElement.offsetHeight - 16), behavior: smooth() });
+                head?.classList.add("is-changed");
+                setTimeout(() => head?.classList.remove("is-changed"), 1500);
+              },
+            },
+            h("span", { class: "cv-change-name", text: c.name }),
+            c.status !== "changed"
+              ? h("span", { class: `cv-change-what cv-st-${c.status}`, text: t(`cv.changes.${c.status}`) })
+              : null,
+            c.plus ? h("span", { class: "cv-plus", text: `+${c.plus}` }) : null,
+            c.minus ? h("span", { class: "cv-minus", text: `−${c.minus}` }) : null,
+          ),
+        )
+      : [h("span", { class: "cv-muted", text: t("cv.changes.none") })]),
   );
   return el;
 }

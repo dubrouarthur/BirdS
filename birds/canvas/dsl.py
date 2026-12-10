@@ -1503,7 +1503,43 @@ def _chart_extras(p: dict) -> dict:
     return out
 
 
-def _part_ok(p) -> dict:
+MAX_MERGES = 32
+
+
+def _merges(raw, rows: list[list[str]]) -> list[list[int]]:
+    """The merged areas of a table, kept only when each lies inside the grid and none overlaps another; anything else
+    is dropped (the table is then read cell by cell, nothing lost)."""
+    if not isinstance(raw, list) or not rows:
+        return []
+    height, width = len(rows), max(len(r) for r in rows)
+    taken: set[tuple[int, int]] = set()
+    out = []
+    for m in raw[:MAX_MERGES]:
+        if not (isinstance(m, list) and len(m) == 4 and all(isinstance(x, int) and not isinstance(x, bool) for x in m)):
+            continue
+        r, c, rs, cs = m
+        if r < 0 or c < 0 or rs < 1 or cs < 1 or (rs, cs) == (1, 1) or r + rs > height or c + cs > width:
+            continue
+        area = {(i, j) for i in range(r, r + rs) for j in range(c, c + cs)}
+        if area & taken:
+            continue
+        taken |= area
+        out.append([r, c, rs, cs])
+    return out
+
+
+# a Word file opened in Bird (docx_round): its sections, lists and tables as long as the file has them
+LIMITS_DOCX = {"blocks": 150, "parts": 120, "items": 120, "rows": 200, "cols": 20, "cell": 2000}
+_SHA = re.compile(r"[0-9a-f]{64}")
+
+
+def _from_docx(doc: dict) -> bool:
+    src = doc.get("source")
+    return isinstance(src, dict) and src.get("kind") == "docx" and bool(_SHA.fullmatch(str(src.get("sha") or "")))
+
+
+def _part_ok(p, lim: dict | None = None) -> dict:
+    lim = lim or {}
     if not isinstance(p, dict) or p.get("t") not in PART_TYPES:
         raise Invalid("unknown part")
     t = p["t"]
@@ -1521,7 +1557,8 @@ def _part_ok(p) -> dict:
         items = p.get("items")
         if not isinstance(items, list):
             raise Invalid("list items")
-        return {"t": t, "items": [_str(x, 600) for x in items[:MAX_ITEMS]], "ordered": bool(p.get("ordered"))}
+        return {"t": t, "items": [_str(x, lim.get("cell", 600)) for x in items[:lim.get("items", MAX_ITEMS)]],
+                "ordered": bool(p.get("ordered"))}  # fmt: skip
     if t == "kpi":
         items = p.get("items")
         if not isinstance(items, list):
@@ -1545,6 +1582,9 @@ def _part_ok(p) -> dict:
             out["media"] = p["media"]
         elif p.get("missing") is True:
             out["missing"] = True  # searched, none found: a designed placeholder (« Chercher » / « Importer »)
+        w = p.get("width")
+        if isinstance(w, int) and not isinstance(w, bool) and 20 <= w < 100:
+            out["width"] = w  # its width in % of the text column (the editor's sizes), full width when absent
         if "media" not in out and isinstance(p.get("file"), str):
             from . import files as convfiles
 
@@ -1580,9 +1620,14 @@ def _part_ok(p) -> dict:
         return {**out, **_chart_extras(p)}
     if t == "table":
         rows = p.get("rows")
-        if not isinstance(rows, list) or len(rows) > MAX_ROWS:
+        if not isinstance(rows, list) or len(rows) > lim.get("rows", MAX_ROWS):
             raise Invalid("table rows")
-        return {"t": t, "rows": [[_str(c, 300) for c in r[:8]] for r in rows if isinstance(r, list)]}
+        out = {"t": t, "rows": [[_str(c, lim.get("cell", 300)) for c in r[:lim.get("cols", 8)]]
+                                for r in rows if isinstance(r, list)]}  # fmt: skip
+        merge = _merges(p.get("merge"), out["rows"])
+        if merge:
+            out["merge"] = merge  # merged cells (the editor's « Fusionner »): [[row, col, rowspan, colspan], …]
+        return out
     if t == "timeline":
         items = p.get("items")
         if not isinstance(items, list):
@@ -1628,7 +1673,8 @@ def validate(doc) -> dict:
             out["tokens"] = tok
     if kind in ("deck", "doc"):
         blocks = doc.get("blocks")
-        if not isinstance(blocks, list) or len(blocks) > MAX_BLOCKS:
+        lim = LIMITS_DOCX if kind == "doc" and _from_docx(doc) else {}
+        if not isinstance(blocks, list) or len(blocks) > lim.get("blocks", MAX_BLOCKS):
             raise Invalid("blocks")
         seen = set()
         for b in blocks:
@@ -1639,12 +1685,12 @@ def validate(doc) -> dict:
                 raise Invalid("block id")
             seen.add(bid)
             parts = b.get("parts") or []
-            if not isinstance(parts, list) or len(parts) > MAX_PARTS:
+            if not isinstance(parts, list) or len(parts) > lim.get("parts", MAX_PARTS):
                 raise Invalid("parts")
             blk = {
                 "id": bid,
                 "title": _str(b.get("title"), MAX_TITLE),
-                "parts": [_part_ok(p) for p in parts],
+                "parts": [_part_ok(p, lim) for p in parts],
                 "notes": _str(b.get("notes"), MAX_TEXT),
             }
             if b.get("layout") in LAYOUT_NAMES:
@@ -1721,6 +1767,13 @@ def _doc_fields(doc: dict, out: dict) -> None:
     for key, n in (("author", 120), ("recipient", 300), ("date", 40)):
         if doc.get(key):
             out[key] = _str(doc.get(key), n)
+    if _from_docx(doc):  # the Word file it was opened from: saved back into it (docx_round.patch)
+        src = doc["source"]
+        out["source"] = {"kind": "docx", "name": _str(src.get("name"), 120), "sha": src["sha"],
+                         "map": {k: v for k, v in list((src.get("map") or {}).items())[:LIMITS_DOCX["blocks"]]
+                                 if re.fullmatch(r"b\d{1,4}", str(k)) and isinstance(v, int) and 0 <= v < 1_000_000},
+                         "pre": src.get("pre") if re.fullmatch(r"b\d{1,4}", str(src.get("pre") or "")) else "",
+                         "keep": [_str(x, 300) for x in (src.get("keep") or [])[:40] if isinstance(x, str)]}  # fmt: skip
     notes = doc.get("footnotes")
     if isinstance(notes, list):
         clean = [{"n": _str(x.get("n"), 8), "text": _str(x.get("text"), 600),

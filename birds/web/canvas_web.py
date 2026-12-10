@@ -13,6 +13,8 @@ Kept apart from backends.py and server.py (a few hooks there).
 
 from __future__ import annotations
 
+import base64
+import binascii
 import dataclasses
 import json
 import logging
@@ -32,9 +34,35 @@ MAX_DOC_CHARS = 400_000  # a document sent back by the browser, as JSON
 REF_TEXT_CHARS = 16_000  # the text of a deck or document sent with a reference (panel closed): canvas.js payload
 MAX_MEDIA = 10
 MAX_MEDIA_B64 = 700_000  # one picture (the canvas keeps them under 240 kB)
-MAX_BODY = 4_400_000  # Vercel's request limit is 4.5 MB
+MAX_BODY = 4_400_000
+MAX_DOCX_B64 = 2_800_000  # a 2 MB Word file (attach.js MAX_BINARY) in base64  # Vercel's request limit is 4.5 MB
 
 # ------------------------------------------------------------------ the chat turn
+
+
+MAX_QUOTE = 600
+
+
+def quote_in(doc: dict, target: str | None, raw) -> str:
+    """The words selected in the editor (« Demander à Bird » on a selection), kept only when the target block holds
+    them (its text with the Markdown marks taken away, spaces folded): a quote is never a way into the prompt for
+    text the document does not have."""
+    if not target or not isinstance(raw, str):
+        return ""
+    q = " ".join(raw.split())[:MAX_QUOTE]
+    if len(q) < 2:
+        return ""
+    from birds.canvas import marks
+
+    b = next((x for x in doc.get("blocks") or [] if x.get("id") == target), None)
+    if b is None:
+        return ""
+    plain = []
+    for p in b.get("parts") or []:
+        for s in [p.get("text")] + list(p.get("items") or []) + [c for r in p.get("rows") or [] for c in r]:
+            if isinstance(s, str):
+                plain.append("".join(r["text"] for r in marks.mark_runs(s)))
+    return q if q in " ".join(" ".join(plain).split()) else ""
 
 
 def canvas_in(raw) -> dict | None:
@@ -82,6 +110,7 @@ def canvas_in(raw) -> dict | None:
         if isinstance(v, dict) and isinstance(v.get("n"), int) and 0 < v["n"] < 10_000:
             versions.append((v["n"], str(v.get("label") or "")[:80] if isinstance(v.get("label"), str) else ""))
     return {"doc": doc, "aid": aid or turn.new_aid(), "version": ver, "target": target if shown else None,
+            "quote": quote_in(doc, target, raw.get("quote")) if shown else "",
             "open": shown, "fresh": raw.get("fresh") is True, "charts": charts, "chart_turn": chart_turn,
             "versions": versions,
             "variants": shown and bool(target) and raw.get("variants") == 2}  # fmt: skip
@@ -311,6 +340,7 @@ def _model_plan(agent, p, canvas: dict, words: str, lang: str, attached: bool, h
         made = turn.Plan("patch", kind, canvas.get("aid") or turn.new_aid(), doc, int(canvas.get("version") or 1),
                          turn.patch.named_target(words, doc) if kind in ("deck", "doc") else None)  # fmt: skip
         made.offer = turn.offer_of(canvas, words, lang)
+        made.charts, made.table = canvas.get("charts"), canvas.get("table")
         return made
     if d.canvas in ("new", "none") and p is not None and p.mode == "patch" and not canvas.get("target"):
         # the parsers saw an edit, the model another task: a named part of the artifact keeps it an edit
@@ -1177,12 +1207,55 @@ def codefiles_has_kit(doc: dict) -> bool:
     return codekit.has_kit(codefiles.files_of(doc))
 
 
+def resolve_data_charts(p: turn.Plan, agent, lang: str) -> str:
+    """Each ``data_chart`` operation (turn.data_chart_plan) made real: the data tool is called by the harness (its
+    arguments validated, egress guard, as every tool call), its chart (the series the tool returned, with its source
+    and licence) becomes the part placed. '' when every chart was made; else the answer saying what is missing and
+    what to do (no version: never a chart without its data)."""
+    from birds.canvas import inserts
+
+    tool = tool_runner(agent, lang, " ".join(str(o.get("subject") or "") for o in p.ops or []))
+    out = []
+    for op in p.ops or []:
+        if op.get("op") != "data_chart":
+            out.append(op)
+            continue
+        try:
+            step, _text, tctx = tool(op["tool"], dict(op.get("args") or {}))
+            spec = (getattr(tctx, "charts", None) or [None])[-1] if not step.error else None
+        except Exception:  # noqa: BLE001 - a source that fails is said, never a broken turn
+            _LOG.warning("data chart failed", exc_info=True)
+            spec = None
+        part = inserts.chart_part(spec) if isinstance(spec, dict) else None
+        if part is None:
+            subject = str(op.get("subject") or "")
+            return _t(lang, f"Je n'ai pas pu obtenir les données de « {subject} » pour l'instant : le document reste "
+                            "tel quel. Réessayez dans un moment, ou donnez-moi les chiffres et je trace le graphique.",
+                      f"I could not get the data for “{subject}” right now: the document stays as it was. Try again "
+                      "in a moment, or give me the figures and I will draw the chart.")  # fmt: skip
+        if op.get("into"):
+            out.append({"op": "append", "id": op["into"], "part": part})
+        else:
+            title = str(part.get("title") or op.get("subject") or "")[:80]
+            out.append({"op": "insert", "after": op.get("after") or "end",
+                        "block": {"title": title, "parts": [part], "notes": ""}})  # fmt: skip
+    p.ops = out
+    return ""
+
+
 def run_direct(p: turn.Plan, ctx, agent, lang: str, mode: str):
     """A change the user's words fully describe: applied without any model call."""
     from birds.harness import meter
     from birds.harness.agent import Run
 
     t0 = time.monotonic()
+    if any(o.get("op") == "data_chart" for o in p.ops or []):
+        missing = resolve_data_charts(p, agent, lang)
+        if missing:
+            run = Run(lang=lang, answer=missing, stop_reason="answer")
+            run.report = meter.report([], wall_seconds=time.monotonic() - t0, tool_calls=1, bytes_fetched=0,
+                                      measured_wh=None, **meter.energy_options(agent.cfg))  # fmt: skip
+            return run
     doc, done, failed = patch.apply_all(p.base, p.ops or [])
     said = p.said
     if not any(o.get("op") == "illustrate" for o in p.ops or []) and turn.same_doc(p.base, doc):
@@ -1203,7 +1276,12 @@ def run_direct(p: turn.Plan, ctx, agent, lang: str, mode: str):
             return run
     else:
         illustrate(ctx, p, doc, mode, agent, lang)
-    emit_doc(ctx, p, doc, "final", lang, label=p.label or p.said)
+    shown_changes = None
+    if doc.get("kind") == "doc" and (p.base or {}).get("kind") == "doc":
+        from birds.canvas import docops
+
+        shown_changes = docops.diff(p.base, doc).ui()  # the version strip, as on a model's edit
+    emit_doc(ctx, p, doc, "final", lang, label=p.label or p.said, changes=shown_changes)
     run = Run(lang=lang, answer=said if done else _t(lang, "Je n'ai rien pu changer : ", "Nothing changed: ")
               + "; ".join(failed), stop_reason="answer")  # fmt: skip
     if done and failed:
@@ -1211,6 +1289,7 @@ def run_direct(p: turn.Plan, ctx, agent, lang: str, mode: str):
     run.report = meter.report([], wall_seconds=time.monotonic() - t0, tool_calls=0, bytes_fetched=0,
                               measured_wh=None, **meter.energy_options(agent.cfg))  # fmt: skip
     run.canvas = {"aid": p.aid, "version": p.version + 1, "doc": doc}
+    run.harness_answer = True  # composed by the harness (« J'ai inséré le graphique… »): nothing to check
     if p.chips:  # a design edit's next steps (intent.Edit.chips): before the document's own, and shown first
         run.canvas["next"] = list(p.chips)
         run.chips = list(p.chips)[:3]
@@ -1392,7 +1471,9 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
             # the tool wrote the whole deliverable again → its rewrite; a part only (« ajoute une diapositive
             # sur l'équipe » answered by a one-slide make_presentation) → added to it, never the deck replaced
             # by that one slide
-            doc = merge_tool_doc(p.base, doc)
+            doc = merge_tool_doc(p.base, doc, words)
+            if doc.get("kind") == "doc":
+                doc, _ = guarded(p, doc, words, repairs)
         before = text
         repairs.append(f"model called {captured[-1]['tool']}: its arguments became the document")
     elif text and p.variants:
@@ -1424,19 +1505,39 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
                 repairs.append("sheet patch: the table written in the answer became the next version")
         else:
             mark = len(repairs)
-            ops, how = patch.parse_patch(text, p.base, words, p.target, repairs)
-            applied = patch.apply_all(p.base, ops) if ops else None
-            doc = applied[0] if applied else None
+            ops, how = patch.parse_patch(text, p.base, words, p.target, repairs, sources=turn.sources_of(p))
+            failed_ops: list[str] = []
+            if how == "read":
+                # inspect → act: the model asked to read sections first; it gets their full text and writes its
+                # operations in a second generation (the same turn, both counted)
+                from birds.canvas import docops
+
+                shown = docops.read_text(p.base, ops[0]["ids"]).replace("{", "{{").replace("}", "}}")
+                repairs.append(f"read before acting: {', '.join(ops[0]['ids'][:4])}")
+                run, text2, doc = retry_rejected_patch(
+                    agent, p, run, text, ["read"], ctx, request, user_sent=user_sent, words=words, system=system,
+                    history=history, lang=lang, attached=attached, hide=hide, kind=kind, captured=captured,
+                    repairs=repairs, note=READ_NOTE.replace("{blocks}", shown))  # fmt: skip
+                text = text2 or text
+                applied = None
+            else:
+                applied = patch.apply_all(p.base, ops) if ops else None
+                doc = applied[0] if applied else None
+                failed_ops = applied[2] if applied else []
             repairs.append(f"patch mode: {how}")
+            guard_issues: list[str] = []
+            if doc is not None and (p.base or {}).get("kind") == "doc":
+                # verify: sections the edit damaged or deleted unasked are put back, the rest of the edit kept
+                doc, guard_issues = guarded(p, doc, words, repairs)
             retried = doc is None and rejected_edit(p, text)
-            if doc is not None and kind in ("deck", "doc"):
+            if doc is not None and kind in ("deck", "doc") and how != "read":
                 # the model re-reads what its edit really changed against the request (selfcheck.judge_edit): an
                 # edit that does something else, only part of it, or rewrites what was not asked goes back once
                 # operations that leave every block as it was are not « nothing to do »: the request was clear,
                 # the model copied the text back. Once more, told so, before any « say what to change »
                 same = turn.same_doc(p.base, doc)
-                issues = ([SAME_WHY] if same else
-                          edit_issues(agent, p, doc, words, lang, ctx, applied[2], repairs))  # fmt: skip
+                issues = guard_issues or ([SAME_WHY] if same else
+                                          edit_issues(agent, p, doc, words, lang, ctx, failed_ops, repairs))  # fmt: skip
                 if issues:
                     run3, text3, doc3 = retry_rejected_patch(
                         agent, p, run, text, issues, ctx, request, user_sent=user_sent, words=words, system=system,
@@ -1558,13 +1659,21 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
         run.answer = _t(lang, "Le code est resté identique : précisez le changement voulu (fichier, élément, effet).",
                         "The code stayed the same: say what to change (file, element, effect).")  # fmt: skip
         return run
+    shown_changes = changes
+    if p.mode == "patch" and kind == "doc" and (p.base or {}).get("kind") == "doc":
+        from birds.canvas import docops
+
+        shown_changes = docops.diff(p.base, doc).ui()  # the version strip: « Budget +14 −0 », per section
     emit_doc(ctx, p, doc, "final", lang, label=(p.label if p.redo and p.label else _t(lang, "Création", "Created"))
-             if p.mode == "create" else (label or words[:80]), changes=changes)  # fmt: skip
+             if p.mode == "create" else (label or words[:80]), changes=shown_changes)  # fmt: skip
     version = (p.version + 1) if p.mode != "create" or p.redo else 1
     run.answer = turn.chat_text("code" if p.kind == "diagram" else kind, doc, lang, before, after,
                                 cut=run.stop_reason == "length" and settled is None,
                                 verb="create" if p.mode == "create" else "patch",
                                 version=version, changes=changes, change=change)  # fmt: skip
+    # the harness wrote this sentence from the document (« Section 4 … complétée (3 → 4 points) »): no claim of the
+    # model's to check against sources (the « Vérifications faites » card counted « 4 points » unverified)
+    run.harness_answer = p.mode != "create"
     if p.redo:
         run.answer = redo_line(doc, lang, version) + "\n\n" + run.answer
     if p.mode == "create" and (run.grounding or {}).get("status") in ("none", "unavailable"):
@@ -1601,6 +1710,8 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
     run.stop_reason = "answer"
     run.canvas = {"aid": p.aid, "version": version, "doc": doc, "repairs": repairs,
                   "raw": text[:8000]}  # fmt: skip  # raw: for evaluations, never sent
+    if shown_changes is not None and kind == "doc":
+        run.canvas["changes"] = shown_changes
     added = codefiles_added(p, doc) if kind == "code" and p.mode == "patch" else []
     if added:  # a section added: the steps it opens (its link in the menu, its values), before the generic ones
         run.canvas["next"] = codefiles_section_steps(doc, added[0], lang)
@@ -1637,6 +1748,26 @@ EDIT_NOTE = (
     "every other block word for word, and write each new passage in full. Write the operations, never a sentence "
     "saying it is done."
 )
+READ_NOTE = (
+    "Here is the full text of the sections you asked to read:\n{blocks}\nNow answer with the patch operations that "
+    "do what the user asked (\"{words}\"), nothing else; no « @read » this time."
+)
+
+
+def guarded(p: turn.Plan, doc: dict, words: str, repairs: list[str]) -> tuple[dict, list[str]]:
+    """A document edit verified (docops.guard): damaged or unasked-deleted sections rolled back. (the document,
+    the errors for the model, each with what to write instead)."""
+    from birds.canvas import docops
+
+    g = docops.guard(p.base, doc, words, p.target)
+    for bid in g.rolled:
+        repairs.append(f"guard: {bid} rolled back")
+    repairs.extend(f"guard repaired: {x[:160]}" for x in g.repaired)
+    if g.issues:
+        repairs.append("guard: " + docops.summary(g.diff))
+    return g.doc, [*g.issues, "after the rollback: " + docops.summary(g.diff)] if g.issues else []
+
+
 SAME_WHY = ("your operations left the document exactly as it was (the same text written back): nothing the user "
             "asked for was changed")
 EDIT_CHECK_MIN_SECONDS = 50.0  # the check and its one retry need this much of the turn
@@ -1670,6 +1801,12 @@ def edit_issues(agent, p: turn.Plan, doc: dict, words: str, lang: str, ctx, fail
         if left < EDIT_CHECK_MIN_SECONDS:
             return []
         change = turn.describe_change(p.base, doc, lang)[0]
+        if (p.base or {}).get("kind") == "doc":
+            from birds.canvas import docops
+
+            # verify: the harness's diff (which sections changed, words added / removed) for the model to check
+            # against the request
+            change = (change + " " + docops.summary(docops.diff(p.base, doc))).strip()
         got = selfcheck.judge_edit(agent.llm, agent.tok, words, dsl.outline(p.base, 1800), change,
                                    changed_text(p.base, doc), failed=failed, lang=lang,
                                    deadline=time.monotonic() + left, cache_salt=getattr(agent.cfg, "cache_salt", None),
@@ -1738,7 +1875,7 @@ def retry_rejected_patch(agent, p: turn.Plan, run, text: str, refused: list[str]
     a3.cfg.reflexion_floor = reasoning_floor(p, 0)  # the second try reasons like the first (before: no level at all)
     if hasattr(ctx, "seconds_left"):  # the second try gets what is left of the turn, never the turn's whole budget
         a3.cfg.timeout_s = max(5.0, min(a3.cfg.timeout_s, left - 5.0))
-    ask = turn.turn_message(p, user_sent, lang) + "\n\n" + (note or RETRY_NOTE).format(why=why[:600], words=words[:200])
+    ask = turn.turn_message(p, user_sent, lang) + "\n\n" + (note or RETRY_NOTE).format(why=why[:1200], words=words[:200])
     try:
         run2 = a3.run(ask, history=history or None, system=system, thinking=request.thinking, lang=lang,
                       request_text=words, attached=attached, tz=request.tz,
@@ -1747,8 +1884,13 @@ def retry_rejected_patch(agent, p: turn.Plan, run, text: str, refused: list[str]
         return run, "", None
     stream.flush()
     text2 = str(run2.answer or "") if run2.stop_reason in ("answer", "length", "repetition") else ""
-    ops = patch.parse_patch(text2, p.base, words, p.target, repairs)[0] if text2 and not captured else []
-    doc = patch.apply_all(p.base, ops)[0] if ops else None
+    ops, how = patch.parse_patch(text2, p.base, words, p.target, repairs, sources=turn.sources_of(p)) \
+        if text2 and not captured else ([], "none")  # fmt: skip
+    doc = patch.apply_all(p.base, ops)[0] if ops and how != "read" else None
+    if doc is not None and (p.base or {}).get("kind") == "doc":
+        doc, still = guarded(p, doc, words, repairs)
+        if still and turn.same_doc(p.base, doc):
+            doc = None  # everything it wrote was rolled back: no version, the first try's result stands
     repairs.append(("edit checked: asked again once" if note else "edit refused: asked again once")
                    + (", applied" if doc is not None else ", refused again"))
     if doc is None and stream.doc is not None:
@@ -2217,12 +2359,22 @@ def _edit_of_open(run, open_canvas, doc: dict) -> tuple[dict, tuple[str, int]] |
     return merged, (aid, int(open_canvas.get("version") or 1))
 
 
-def merge_tool_doc(old: dict, doc: dict) -> dict:
+def merge_tool_doc(old: dict, doc: dict, words: str = "") -> dict:
     """What a file tool wrote while ``old`` (same kind) is open, as the next version of ``old``: the deliverable
     written again (half of its sections found by title, or as many blocks under its title) → the rewrite, ids, theme
     and pictures kept; a part only → its blocks inserted at the end, the open deliverable's title and every block
-    kept."""
+    kept. A document goes through the block operations instead (docops.ops_from_tool_doc, today's make_document
+    format kept): a section is replaced only if it changed, new ones inserted where they stand, none deleted by
+    omission."""
     new_blocks, old_blocks = doc.get("blocks") or [], old.get("blocks") or []
+    if old.get("kind") == "doc" and doc.get("kind") == "doc" and new_blocks and old_blocks:
+        from birds.canvas import docops
+
+        merged = patch.apply_all(old, docops.ops_from_tool_doc(old, doc, words))[0]
+        if doc.get("title") and doc["title"] != old.get("title") and \
+                re.search(r"\b(?:titre|title|renomme|rename)\b", words or "", re.I):  # fmt: skip
+            merged["title"] = doc["title"]
+        return merged
     fold = lambda x: re.sub(r"\W+", " ", str(x or "")).strip().casefold()  # noqa: E731
     had = {fold(b.get("title")) for b in old_blocks} - {""}
     kept = sum(1 for b in new_blocks if fold(b.get("title")) in had)
@@ -2320,6 +2472,14 @@ class ExportIn(BaseModel):
     doc: dict
     format: Literal["pptx", "docx", "xlsx"]
     media: dict[str, str] = Field(default_factory=dict, max_length=MAX_MEDIA)
+    # the Word file the document was opened from (base64): the .docx is that file with the changes written in
+    original: str | None = Field(default=None, max_length=MAX_DOCX_B64)
+
+
+class ImportIn(BaseModel):
+    name: str = Field(min_length=1, max_length=160)
+    content: str = Field(min_length=1, max_length=MAX_DOCX_B64)  # base64, as attach.js sends an office file
+    lang: Literal["fr", "en"] = "fr"
 
 
 class ImageIn(BaseModel):
@@ -2333,6 +2493,27 @@ class ImageIn(BaseModel):
 class CheckIn(BaseModel):
     lang: Literal["python", "json"]
     code: str = Field(max_length=60_000)
+
+
+def _docx_patched(doc: dict, original_b64: str, media: dict[str, str]) -> tuple[bytes | None, str]:
+    """(the person's Word file with the document written in, « patched »), or (None, « rebuilt ») when the file sent
+    is not the one the document was opened from or cannot be patched (the export then builds a new file)."""
+    from birds.canvas import docx_round
+
+    try:
+        original = base64.b64decode(original_b64, validate=True)
+    except (binascii.Error, ValueError):
+        return None, "rebuilt"
+    if docx_round.sha_of(original) != doc["source"]["sha"]:
+        return None, "rebuilt"
+    try:
+        data, rep = docx_round.patch(original, doc, media)
+    except Exception:  # noqa: BLE001 - a file the patch cannot handle: a new file rather than a broken one
+        _LOG.exception("docx patch failed")
+        return None, "rebuilt"
+    _LOG.info("docx patched: kept %d, changed %d, added %d, removed %d, verified %s %s", rep.kept, rep.changed,
+              rep.added, rep.removed, rep.verified, rep.issues[:3])  # fmt: skip
+    return data, "patched" if rep.verified else "patched-unverified"
 
 
 def _err(status: int, code: str, message: str) -> HTTPException:
@@ -2456,9 +2637,16 @@ def make_router(settings, guard_request, check_access, resolve_mode, fetch_clien
                 raise _err(413, "too_large", "a picture is too large")
             if not re.fullmatch(r"[A-Za-z0-9+/=]*", data):
                 raise _err(422, "bad_media", "a picture is not valid base64")
+        how = ""
         try:
             doc = ex.validated(body.doc)
-            data, mime, name = ex.export(doc, body.format, body.media)
+            data = None
+            if body.original and body.format == "docx" and (doc.get("source") or {}).get("kind") == "docx":
+                data, how = _docx_patched(doc, body.original, body.media)
+            if data is None:
+                data, mime, name = ex.export(doc, body.format, body.media)
+            else:
+                mime, name = ex.MIME["docx"], ex.safe_name(doc.get("title") or "Document", "docx")
         except ex.ExportError as e:
             raise _err(422, "invalid_document", str(e)[:200]) from None
         if len(data) > settings.max_inline_file_bytes:
@@ -2466,11 +2654,38 @@ def make_router(settings, guard_request, check_access, resolve_mode, fetch_clien
         from urllib.parse import quote
 
         ascii_name = re.sub(r"[^A-Za-z0-9._-]", "_", name)
-        return Response(
-            data,
-            media_type=mime,
-            headers={"Content-Disposition": f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(name)}"},
-        )
+        headers = {"Content-Disposition": f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(name)}"}
+        if how:
+            headers["X-Bird-Docx"] = how  # « patched » (the person's file, changes written in) or « rebuilt »
+        return Response(data, media_type=mime, headers=headers)
+
+    @router.post("/api/canvas/import")
+    def canvas_import(body: ImportIn, request: Request) -> dict:
+        """A Word file opened as a canvas document (docx_round.read): its text, lists, tables and pictures, and where
+        each section sits in the file, so the .docx downloaded later is that file with the changes written in. No
+        model call, nothing kept: the browser keeps the file."""
+        _body_size(request)
+        guard_request(request)
+        check_access(request)
+        from birds.canvas import docx_round
+
+        if not body.name.lower().endswith(".docx"):
+            raise _err(422, "not_docx", "only a Word file (.docx) can be opened")
+        try:
+            data = base64.b64decode(body.content, validate=True)
+        except (binascii.Error, ValueError):
+            raise _err(422, "bad_file", "the file is not valid base64") from None
+        if len(data) > docx_round.MAX_BYTES:
+            raise _err(413, "too_large", "the file is too large")
+        try:
+            doc, media = docx_round.read(data, body.name, body.lang)
+            doc = dsl.validate(doc)
+        except docx_round.Refused as e:
+            raise _err(422, "unreadable", str(e)[:200]) from None
+        except dsl.Invalid as e:
+            raise _err(422, "unreadable", f"the file cannot be shown: {str(e)[:160]}") from None
+        _LOG.info("docx opened: %d sections, %d pictures", len(doc["blocks"]), len(media))
+        return {"ok": True, "aid": "a" + doc["source"]["sha"][:12], "doc": public(doc), "media": media}
 
     @router.post("/api/canvas/image")
     def canvas_image(body: ImageIn, request: Request) -> dict:

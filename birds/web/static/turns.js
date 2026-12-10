@@ -2479,7 +2479,17 @@ function renderUser(turn, i) {
               const doc = typeof a === "string" ? { name: a } : a;
               const full = (state.conv?.attachments || []).find((x) => x.name === doc.name);
               const excerpt = full && full.encoding !== "base64" && full.content ? full.content : "";
-              return docCard(doc, { compact: true, excerpt });
+              const card = docCard(doc, { compact: true, excerpt });
+              // a Word file: opened in the canvas, edited by hand or by Bird, downloaded as the same file
+              if (!(full?.encoding === "base64" && full.content && /\.docx$/i.test(doc.name))) return card;
+              return h(
+                "div",
+                { class: "att-docx" },
+                card,
+                button("btn-quiet btn-small att-docx-open", "edit", t("att.docx.open"),
+                  () => lazy.load().then((m) => m.canvas.openDocx(state.conv, full)),
+                  { "data-act": "open-docx", "aria-label": t("att.docx.open.label", { name: doc.name }) }), // prettier-ignore
+              );
             }),
           ),
       ),
