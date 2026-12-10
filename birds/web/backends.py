@@ -455,7 +455,10 @@ def live_info(tool: str, arguments: dict | None) -> dict | None:
     return {"first_party": 1} if about.match(str((arguments or {}).get("name") or "")) else None
 
 
-RUNNER_TOOLS = ("run_python", "file_job", "run_command", "project_run")  # the tools that run on Bird's remote computer when one is configured
+RUNNER_TOOLS = ("run_python", "file_job", "run_command")  # the tools that run on Bird's remote computer when one is configured
+# and the work loop's project_run (birds/canvas/work.py): its step carries ``info.runner`` from the start (work_tools),
+# its output is streamed; the chat's project_run (codegit_tools.tools, the 4B) is left as it was
+STREAM_TOOLS = (*RUNNER_TOOLS, "project_run")
 STEP_OUTPUT_CHARS = 48_000  # of one run's output sent to the page while it runs (its card then carries the end)
 
 
@@ -491,7 +494,7 @@ def step_output_hook(emit: Callable[[Event], None], offset: Callable[[], int]):
     def on_output(index: int, tool: str, data: dict) -> None:
         text, stream = str(data.get("text") or ""), "stderr" if data.get("stream") == "stderr" else "stdout"
         left = STEP_OUTPUT_CHARS - sent.get(index, 0)
-        if tool not in RUNNER_TOOLS or not text or left <= 0:
+        if tool not in STREAM_TOOLS or not text or left <= 0:
             return
         sent[index] = sent.get(index, 0) + len(text)
         emit({"type": "step_output", "index": index + offset(), "stream": stream, "text": text[:left]})

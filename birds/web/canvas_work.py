@@ -162,7 +162,7 @@ def run_work(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str, s
     ask = ("Demande de l'utilisateur" if lg == "fr" else "The user's request") + f" :\n{user_sent}"
     # the project's files are data, like a project_read result: secrets redacted, chat markers defanged, wrapped
     # as untrusted, and text that looks like orders makes every run ask (the same door as extras.call)
-    overview = guard.defang(guard.redact(_overview(repo, lg, names)))
+    overview = workmod.unforge(guard.defang(guard.redact(_overview(repo, lg, names))))
     if guard.scan_injection(overview):
         policy.tainted = True
     messages.append({"role": "user", "content": ask + "\n\n" + guard.wrap_untrusted(overview, lg)})

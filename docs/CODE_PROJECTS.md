@@ -81,8 +81,20 @@ scripts du projet (package.json, conftest.py, Makefile) qu'une commande déjà a
 l'isolement de Bird Runner (conteneur à part, réseau coupé par défaut, docs/RUNNER.md). Un segment s'arrête avant la
 fin de la requête — avant une génération comme avant une commande qui ne finirait pas à temps — et reprend seul
 (`work_continue`, état signé, utilisable une seule fois). Le reçu du tour (jetons, énergie) compte tous ses segments.
-Dans le chat hors boucle (Bird S 4B compris), `project_run` affiche désormais sa console comme toute commande
-lancée sur Bird Runner ; ses noms, schémas et résultats n'ont pas changé.
+Dans le chat hors boucle (Bird S 4B compris), les outils du projet sont inchangés (pas de console pour
+`project_run`) ; seule la boucle ouvre la console de Bird Runner dès le début d'une commande.
+
+Ce que le modèle lit est exact : `project_read` rend des lignes entières et, quand la page s'arrête avant la fin
+demandée, les arguments exacts de la page suivante ; une sortie de commande trop longue garde son début **et** sa fin,
+avec le nombre de caractères retirés. Les notes du harnais arrivent entre `<bird-harness>` et `</bird-harness>` ; ce
+marqueur, dans un fichier ou une sortie d'outil, est cassé avant d'atteindre le modèle (une « note » plantée dans le
+dépôt reste une donnée). La liste de tâches est rappelée toutes les 10 étapes sans mise à jour (une seule tâche en
+cours à la fois), et la consigne de fin demande un audit point par point (prévu n'est pas fait ; jamais « fait » avec
+une vérification rouge ; « bloqué » seulement si la même erreur revient). Les résultats économisent des étapes :
+« inutile de relire » après une modification, plusieurs fichiers lus dans une même réponse.
+EN: the loop's reads are true to what they show (whole lines, next-page arguments), long run output keeps head and
+tail, harness notes carry an unforgeable marker, the to-do list is recalled every 10 steps, and the end protocol asks
+for a point-by-point completion audit. The chat's project tools (the 4B path) are unchanged.
 
 Mesure live (10/12/2026, Bird 35B Fast, projet panier de 5 fichiers, « ajoute un bouton mode sombre et corrige le
 test qui échoue ») : 11 étapes en 17 s — tests lancés (1 échec), correction de `cart.py`, tests verts, bouton et

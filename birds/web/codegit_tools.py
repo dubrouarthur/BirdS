@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import fnmatch
 import io
+import json
 import re
 import zipfile
 
@@ -152,12 +153,9 @@ def tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None) -> l
         c = changes[0] if changes else {"plus": 0, "minus": 0}
         return f"Saved as version {sha[:7]} « {message.split(chr(10))[0]} » ({path} +{c['plus']} −{c['minus']})."
 
-    shown: dict = {}  # the console card of the latest run (ExtraTool.after): the person's view, not the model's
-
     def run_command(args: dict) -> str:
         from birds.harness import runner
 
-        shown.clear()
         command = str(args.get("command") or "").strip()
         if not command or len(command) > COMMAND_MAX or "\0" in command:
             raise gitrepo.GitError("bad_command")
@@ -180,9 +178,6 @@ def tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None) -> l
                                  session=session)  # fmt: skip
         except runner.RunnerError as e:
             raise gitrepo.GitError("runner", str(e)) from None
-        from birds.harness.tools.actions import terminal_card
-
-        shown.update({"runner": {"remote": True}, "widget": terminal_card(command, got, [], "sh")})  # its card
         out = str(got.get("stdout") or "")[-6000:]
         err = str(got.get("stderr") or "")[-3000:]
         state = "timed out" if got.get("timed_out") else f"exit code {got.get('exit_code')}"
@@ -234,7 +229,7 @@ def tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None) -> l
     if cfg is not None and runner.configured(cfg):
         out.append(ExtraTool("project_run", _schema("project_run", DESC["project_run"],
                              {"command": {"type": "string", "minLength": 1, "maxLength": COMMAND_MAX}}, ["command"]),
-                             wrap(run_command), read_only=False, after=lambda: dict(shown),
+                             wrap(run_command), read_only=False,
                              label="Lancer une commande" if fr else "Run a command", origin="project",
                              info=info("project_run", "Commande (Bird Runner)" if fr else "Command (Bird Runner)")))  # fmt: skip
     return out
@@ -253,9 +248,9 @@ def ref_in(raw) -> dict | None:
 
 # ---------------------------------------------------------------------------------------------------------------------
 # The work loop's tools (birds/canvas/work.py, docs/CODE_PROJECTS.md « Bird travaille en boucle »): offered only to a
-# model whose profile has ``work_loop`` (Bird 35B), in canvas turns on a code project. The 4B keeps ``tools`` above:
-# the same names, schemas and results; only the person's view of its ``project_run`` changed with the loop (its step
-# now carries the run's console card, ``info.widget``, like every other run on Bird Runner). Same door (extras.call: schema, audit, redaction, injection scan, untrusted wrapping), each tool
+# model whose profile has ``work_loop`` (Bird 35B), in canvas turns on a code project. The 4B keeps ``tools`` above,
+# byte for byte (its ``project_run`` step has no console card). Same door (extras.call: schema, audit, redaction,
+# injection scan, untrusted wrapping), each tool
 # with its risk: reads never ask, writes never ask (every write is a commit: reversible), runs follow the policy.
 
 WRITE_MAX = 200_000  # characters of one project_write
@@ -297,6 +292,61 @@ SYNC = ("python3 -c \"import zipfile,os,json\n"
         " m=(i.external_attr>>16)&0o777\n"
         " m and os.chmod(os.path.join('project',i.filename),m)\n"
         "json.dump(sorted(new),open('.bird_manifest','w'))\"")  # fmt: skip
+
+
+READ_LINE_CHARS = 2000  # of one line shown by the loop's project_read (a minified file: its lines are cut, and said)
+
+
+def read_page(r, args: dict) -> str:
+    """A page of a file for the work loop, true to what it shows (kimi-code readTool): whole lines only, up to
+    ``READ_LINES`` lines and ``READ_CHARS`` characters; when the page stops before the asked end, the exact
+    arguments of the next page are given, never a silent cut. A line longer than ``READ_LINE_CHARS`` is cut and
+    says so."""
+    path = gitrepo.clean_path(args.get("path"))
+    data = r.files_at(None, paths=[path]).get(path)
+    if data is None:
+        raise gitrepo.GitError("not_found", path)
+    if gitrepo.is_binary(data):
+        return f"{path} is a binary file ({len(data)} bytes): not shown."
+    lines = data.decode("utf-8", "replace").split("\n")
+    if lines and lines[-1] == "" and len(lines) > 1:
+        lines.pop()  # the final newline ends the last line, it opens no other
+    total = len(lines)
+    a = max(1, int(args.get("from_line") or 1))
+    if a > total:
+        return f"{path} has {total} lines: from_line {a} is past its end."
+    want = min(total, max(a, int(args.get("to_line") or total)))
+    rows, used, b = [], 0, a - 1
+    for i in range(a, want + 1):
+        ln = lines[i - 1]
+        if len(ln) > READ_LINE_CHARS:
+            ln = ln[:READ_LINE_CHARS] + f" […line cut: {len(lines[i - 1])} characters]"
+        row = f"{i:>5}  {ln}"
+        if rows and (len(rows) >= READ_LINES or used + len(row) + 1 > READ_CHARS):
+            break
+        rows.append(row)
+        used += len(row) + 1
+        b = i
+    head = f"{path} (lines {a}-{b} of {total}):" if (a > 1 or b < total) else f"{path} ({total} lines):"
+    more = ""
+    if b < want:
+        nxt = {"path": path, "from_line": b + 1} | ({"to_line": want} if want < total else {})
+        more = (f"\n[page ends at line {b}: {want - b} more lines asked. Next page: project_read "
+                f"{json.dumps(nxt, ensure_ascii=False)}]")  # fmt: skip
+    elif b < total:
+        more = f"\n[{total - b} more lines after line {b}]"
+    return head + "\n" + "\n".join(rows) + more
+
+
+def head_tail(text: str, keep: int) -> str:
+    """A long output kept at both ends (kimi-code toolResultTruncation): the start (the command's first error, a
+    collection error) and the end (the summary), with how much was left out between, said."""
+    if len(text) <= keep:
+        return text
+    head = keep // 3
+    tail = keep - head
+    cut = len(text) - head - tail
+    return f"{text[:head]}\n[… {cut} characters cut here …]\n{text[-tail:]}"
 
 
 def _diff_rows(text: str, limit: int = CARD_DIFF_LINES) -> list[list[str]]:
@@ -425,7 +475,8 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
         how = ("\n" + "\n".join(res.notes)) if res.notes else ""
         snip = exactedit.snippet(res.text, res.changed)
         return (saved(sha, changes, note) + how
-                + (f"\n{path} after the change:\n{snip}\nCheck it is as intended." if snip else ""))  # fmt: skip
+                + (f"\n{path} after the change (as saved: no need to read it again):\n{snip}\nCheck it is as "
+                   "intended." if snip else ""))  # fmt: skip
 
     def run_write(args: dict) -> str:
         path = gitrepo.clean_path(args.get("path"))
@@ -567,8 +618,7 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
         last.clear()
         last.update({"runner": {"remote": True}, "widget": terminal_card(command, got, [], "sh"),
                      "work": {"kind": "run", "ok": not failed, "exit": code}})  # fmt: skip
-        cut_out = ("[… start cut]\n" if len(out) > out_n else "") + out[-out_n:]
-        cut_err = ("[… start cut]\n" if len(err) > err_n else "") + err[-err_n:]
+        cut_out, cut_err = head_tail(out, out_n), head_tail(err, err_n)
         return (f"$ {command}\n{cut_out}" + (f"\n[stderr]\n{cut_err}" if err.strip() else "") + f"\n[{status}]"
                 + ("\nThe command failed: read the error above, fix the cause, then run it again." if failed else ""))
 
@@ -583,7 +633,9 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
         last.clear()
         last.update({"work": {"kind": "todo", "todos": items}})
         left = sum(i["status"] != "done" for i in items)
-        return f"To-do list saved: {len(items)} items, {left} left."
+        busy = sum(i["status"] == "in_progress" for i in items)
+        return f"To-do list saved: {len(items)} items, {left} left." + (
+            f" {busy} items are in_progress: keep one at a time." if busy > 1 else "")
 
     def after() -> dict:
         out = dict(last)
@@ -609,11 +661,16 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
     reads = {t.name: t for t in base}
     for name in ("project_files", "project_read", "project_search"):
         reads[name].risk = "read"
+    # the loop's read says exactly what it shows: whole lines, and the arguments of the next page when it stops early
+    reads["project_read"].run = wrap(lambda args: read_page(repo(), args))
 
     def tool(name, props, required, fn, risk, labels, titles):
+        shown = info(name, titles[0] if fr else titles[1])
+        if risk == "exec":  # a run on Bird Runner: the page opens its console from the step's start (runner_mark)
+            shown["runner"] = {"remote": True}
         return ExtraTool(name, _schema(name, WORK_DESC.get(name) or DESC[name], props, required), wrap(fn),
                          read_only=risk == "read", label=labels[0] if fr else labels[1], origin="project", risk=risk,
-                         after=after, info=info(name, titles[0] if fr else titles[1]))  # fmt: skip
+                         after=after, info=shown)  # fmt: skip
 
     out = [reads["project_files"], reads["project_read"], reads["project_search"],
         tool("project_diff", {"since": {"type": "string", "maxLength": 40}}, [], run_diff, "read",
