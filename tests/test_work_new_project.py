@@ -19,7 +19,14 @@ from birds.harness.agent import Agent, Hooks
 from birds.harness.config import Config
 from birds.harness.models import BIRD_35B_FAST, BIRD_S_4B
 from birds.web import canvas_web, canvas_work, codegit_web
-from tests.test_work_loop import SECRET, RCfg, Scripted, Tok, call, fake_runner  # noqa: F401 - the fixture, used by name
+from tests.test_work_loop import (  # noqa: F401 - the fixture, used by name
+    SECRET,
+    RCfg,
+    Scripted,
+    Tok,
+    call,
+    fake_runner,
+)
 
 INDEX = ('<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Kanban</title>'
          '<link rel="stylesheet" href="css/style.css"></head><body><h1>Kanban</h1><main id="board"></main>'

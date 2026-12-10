@@ -1902,6 +1902,7 @@ let stick = true;
 // listener never clears this (only an explicit jump, a send or opening a conversation does)
 let pinned = false;
 let followTurn = null; // id of the answer being streamed: the only one we anchor to
+let scrolledDuring = false; // the person scrolled while the answer was written: its end does not move the view
 const scroller = () => $("scroll");
 const nearBottom = () =>
   scroller().scrollHeight - scroller().scrollTop - scroller().clientHeight <
@@ -1950,9 +1951,31 @@ function scrollToEnd(force) {
   }
   updateJump();
 }
+/** The end of the last turn (its actions, its next steps) is on screen, above the message box. */
+function lastTurnInView() {
+  const last = $("conversation")?.lastElementChild;
+  if (!last) return true;
+  return last.getBoundingClientRect().bottom <= scroller().getBoundingClientRect().bottom + 2;
+}
+/** The end of a turn (C6, K12): when the person did not scroll while it was written, the view follows to the real
+ * end of the turn, its actions, receipt and next steps included, never past the start of the answer (a long one
+ * is read from its top). Otherwise nothing moves: « Aller à la fin » is there. */
+function followEnd(turnId) {
+  const sc = scroller();
+  const el = turnId && document.querySelector(`[data-turn="${CSS.escape(turnId)}"]`);
+  if (!sc || !el || state.view !== "chat") return scrollToEnd(false);
+  const start = el.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop;
+  const bottom = sc.scrollHeight - sc.clientHeight;
+  pinned = false;
+  followTurn = null; // a late receipt or next steps then keep the view at the bottom, never back at the question
+  sc.scrollTop = Math.max(sc.scrollTop, Math.min(bottom, start - 8));
+  stick = nearBottom();
+  updateJump();
+}
 function updateJump() {
   const btn = $("btn-jump");
-  const away = pinned ? !nearBottom() : !stick;
+  // hidden as soon as the end of the last turn is in view (K12): it covered the chips it pointed to
+  const away = (pinned ? !nearBottom() : !stick) && !lastTurnInView();
   btn.hidden =
     state.view !== "chat" || !away || !(state.conv?.turns || []).length;
   // while an answer is still being written, the button says so (scrolled away from it, or held at its question)
@@ -3732,7 +3755,7 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
  * behind the composer at the end of a turn). Further down, the answer is still being read: nothing moves. */
 function revealChips(turn) {
   if (!stick) return;
-  const row = turn?.id && document.querySelector(`#conversation [data-turn="${CSS.escape(turn.id)}"] .chips-row:not(.chips-ghost)`);
+  const row = turn?.id && document.querySelector(`#conversation [data-turn="${CSS.escape(turn.id)}"] .chips-row`);
   const sc = scroller();
   if (!row || !sc) return;
   const view = sc.getBoundingClientRect();
@@ -3943,6 +3966,7 @@ async function runTurn(turn, extra = {}) {
   updateComposer();
   updateTurn(turn);
   followTurn = turn.id;
+  scrolledDuring = false;
   let finished = false;
   let late = false; // « final » came with events still to read (readLate)
   let events = null;
@@ -4221,6 +4245,7 @@ async function runTurn(turn, extra = {}) {
       document.removeEventListener("visibilitychange", onVisible);
     };
     late = late && turn.status === "done";
+    FU?.chipsLive.add(turn); // its next steps fade in once, as they land (a reopened answer's stay still)
     if (late) readLate(turn, conv, events, controller, stopWatch);
     else {
       stopWatch();
@@ -4294,7 +4319,7 @@ async function runTurn(turn, extra = {}) {
     adsAfter(turn, conv); // Bird Ads: a sponsored card under the answer, when this deployment offers them
     afterTurn(turn);
     if (shown) turnNews(turn); // the turn's end (status, receipt) reaches a workbook's Bird panel too
-    if (shown) scrollToEnd(false);
+    if (shown) scrolledDuring ? scrollToEnd(false) : followEnd(turn.id);
     if (turn.status === "slice")
       window.setTimeout(() => (turn.workNext ? continueWork(turn, conv) : continueSlice(turn, conv)), 0);
     else if (turn.crew?.done?.ok) notifyDone(turn);
@@ -5503,7 +5528,17 @@ function bind() {
   // change (chips removed, a card drawn, the browser's own anchoring) moved scrollTop on its own and turned the
   // following off: the new question stayed under the message box (UX audit 03/12/2026)
   let userScrollAt = -1e9;
-  const byUser = () => (userScrollAt = performance.now());
+  const byUser = () => {
+    userScrollAt = performance.now();
+    if (state.busy) scrolledDuring = true; // the end of this answer leaves the view where they put it
+  };
+  // the thread's last lines always clear the message box: its height + 16 px, kept as it grows (a long text, files)
+  const dock = $("dock");
+  if (dock && globalThis.ResizeObserver)
+    new ResizeObserver(() => {
+      const hgt = dock.hidden ? 0 : Math.round(dock.getBoundingClientRect().height);
+      $("conversation")?.style.setProperty("--thread-pad", `${hgt + 16}px`);
+    }).observe(dock);
   for (const type of ["wheel", "touchmove", "pointerdown"])
     scroller().addEventListener(type, byUser, { passive: true });
   scroller().addEventListener("keydown", (e) => {
@@ -5648,12 +5683,12 @@ function bind() {
   });
   window.addEventListener("online", () => {
     state.online = true;
-    toast(t("toast.online"), "ok");
+    toast(t("toast.online"), "ok", { key: "network" }); // replaces « Hors ligne » (C4): one network toast at a time
     updateComposer();
   });
   window.addEventListener("offline", () => {
     state.online = false;
-    toast(t("toast.offline"), "error");
+    toast(t("toast.offline"), "error", { key: "network" });
     updateComposer();
   });
   window

@@ -1142,7 +1142,16 @@ def test_static_payload_budget():
     # merged with UI/UX batch B (10/12/2026, +64.2 kB with first-screen.css regenerated): measured 5231692, ceiling 5233000
     # merged with « Page lue dans un navigateur » (10/12/2026): measured 5236371, ceiling 5238000
     # merged batch B follow-up (10/12/2026): measured 5236961, ceiling 5238000
-    assert total < 5238000, f"static payload is {total} bytes"
+    # UI/UX batch A, the thread and the answer (10/12/2026, docs/UX.md « Passe fil et réponse »: one answer summary,
+    # « Réflexion… » in plain words, the picker's « Plus », keyed toasts, chips that fade in, the code fade, the table's
+    # « Télécharger »; modules.js/.css, reflexion.js/.css, turns.js, activity.js, app.js/.css; +17.0 kB): measured
+    # 4737334 (4720352 before, first-screen.css regenerated), ceiling 4738000
+    # merged with UI/UX batch A (10/12/2026, +17.0 kB, first-screen.css regenerated on the merged sheets: +18.0 kB in
+    # all): measured 5183097, ceiling 5184500
+    # merged again with the new project built by the work loop (10/12/2026, batch A +18.3 kB with first-screen.css
+    # regenerated): measured 5185869 (5167542 before), ceiling 5187000
+    # merged batch-A-thread-answer (10/12/2026): measured 5255006, ceiling 5256500
+    assert total < 5256500, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

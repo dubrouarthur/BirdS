@@ -740,8 +740,10 @@ html[data-restoring] #empty {
   /* the column, never its turns' remembered width: a turn out of view (content-visibility below) keeps its last
      size, which would hold the whole conversation wide when the chat narrows (the canvas divider, « Agrandir ») */
   grid-template-columns: minmax(0, 1fr);
-  gap: 30px;
-  padding-block-end: 56px; /* the last line and its actions can always scroll clear of « Aller à la fin » */
+  gap: 28px; /* question to answer: 28 px, no « Bird » label between them (C9) */
+  /* the last line, its actions and its next steps always scroll clear of the message box and « Aller à la fin »:
+     its height + 16 px, measured by app.js (a ResizeObserver on the dock, --thread-pad) */
+  padding-block-end: max(56px, var(--thread-pad, 56px));
 }
 @keyframes rise {
   from {
@@ -2324,9 +2326,7 @@ dialog::backdrop {
   inset-block: auto calc(20px + var(--safe-b));
 }
 body:has(#dock:not([hidden])) .toasts {
-  /* toast() measures the message box when it shows one (--dock-h): files in the tray or a long text raise the box,
-     and the toast stays above it instead of covering the cards just added */
-  inset-block-end: max(calc(150px + var(--safe-b)), calc(var(--dock-h, 0px) + 12px));
+  inset-block: calc(64px + var(--safe-t, 0px)) auto;
 }
 @media (min-width: 901px) {
   html:not([data-side="closed"]) body:not(.side-closed) .toasts {
@@ -2393,7 +2393,7 @@ html.acct-walled #empty .empty-title {
       inset-block: auto calc(20px + var(--safe-b));
     }
   body:not(.side-open):has(#dock:not([hidden])) .toasts {
-      inset-block: auto calc(var(--dock-h, 150px) + 8px);
+      inset-block: calc(64px + var(--safe-t, 0px)) auto;
     }
 }
 .demo-note {
@@ -3479,6 +3479,28 @@ body.rp-open {
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
+    }
+}
+@media (max-width: 400px) {
+  .md-pill {
+      padding-inline: 4px;
+    }
+}
+@media (max-width: 480px) {
+  .composer:has(#composer-input:not(:placeholder-shown)) .rf-pill .rf-pill-name {
+      position: absolute;
+      inline-size: 1px;
+      block-size: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+}
+@media (max-width: 640px) {
+  .composer-row :is(.rf-pill, .md-pill) {
+      flex: 0 1 auto;
+      min-inline-size: 0;
+      overflow: hidden;
     }
 }
 .act-ctx:not(:empty) + .act-slow:not([hidden])::before {

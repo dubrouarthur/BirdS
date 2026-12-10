@@ -197,6 +197,17 @@
   flex-direction: column;
   align-items: flex-end;
 }
+/* question to answer: 28 px (C9). Where a pointer hovers, Copier / Modifier under the bubble float in that gap
+   instead of holding a hidden row of their own; a touch screen keeps its row (it is shown there) */
+@media (hover: hover) {
+  .cx-has-acts .cx-user-acts:not(:has(.cx-pager)) {
+    position: absolute;
+    inset-block-start: 100%;
+    inset-inline-end: 0;
+    z-index: 1;
+    margin-block-start: 0;
+  }
+}
 .cx-edit {
   display: grid;
   gap: 8px;

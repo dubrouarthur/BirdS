@@ -87,6 +87,7 @@ ajouter d'élément à l'écran, sauf la phrase de marque :
 - Captures 360 et 1280 px, clair et sombre, FR et EN (accueil, focus, flux, réponse, menu du modèle, suites)
   regardées avant / après ; sous `prefers-reduced-motion`, `document.getAnimations()` est vide sur l'accueil.
 
+<<<<<<< HEAD
 ### Lot B : accueil, zone de saisie, navigation, réglages (10/12/2026)
 
 Audit UI/UX en trois volets (cœur du chat, canevas, navigation et réglages) puis trois lots ; celui-ci couvre
@@ -137,6 +138,35 @@ l'accueil, la zone de saisie, la barre du haut, la barre latérale et les Régla
   ouverte), e2e mis à jour pour la nouvelle disposition (`home_quick`, `personal`, `chat_mobile_audit`,
   `chat_audit4`, `lot3`, `conversation`, `studio` et l'aide `navTo` de `nav-ui.js` pour les entrées du menu de
   profil).
+=======
+### Passe fil et réponse (10/12/2026, lot A de l'audit UI/UX)
+
+Audit du fil et de la réponse à 360 et 1280 px, clair et sombre, FR et EN ; principes seulement, rien de copié :
+
+- Statut en mots simples : « Réflexion… » pendant, « A réfléchi 6 s » après (EN « Thinking… », « Thought for 6 s »),
+  en graisse normale ; le nom de l'oiseau n'est plus que la seconde partie, discrète (« Précis · Faucon »).
+- Un seul résumé de réponse, `action · n sources · durée ›`, pour une réflexion, une recherche, une fiche, un document
+  lu ou un mail ; une durée sous 0,5 s n'est jamais affichée (plus de « 0,0 s ») ; une réflexion déjà chronométrée ne
+  répète pas de seconde durée.
+- « Relancer » dit ce que fait chaque option (« Réponse plus courte — L'essentiel, environ deux fois plus court »,
+  « Réfléchir plus »…), l'oiseau en second.
+- Niveau de réflexion : Auto + Rapide, Précis, Approfondi ; Instantané et Endurance sous « Plus » ; pas de reste de
+  survol au toucher (`@media (hover: hover)`).
+- Fin de tour au téléphone : on suit jusqu'au vrai bas si la personne n'a pas défilé ; le fil est rembourré de la
+  hauteur de la zone de saisie + 16 px (`ResizeObserver`) ; « ↓ » caché quand le dernier tour est visible.
+- Suites proposées : plus de pastilles grises d'attente ; la rangée arrive en fondu une seule fois (réponse écrite
+  dans la page), ligne d'énergie au-dessus, sans saut, coupée sous `prefers-reduced-motion`.
+- Notifications réseau à clé : « De nouveau en ligne » remplace « Hors ligne », une seule à la fois, hors du texte.
+- Plus de « [logo] Bird » au-dessus des réponses ; 24-32 px entre question et réponse.
+- Un échec = une alerte : la carte d'erreur ; la liste des étapes demandées au-dessus devient grise et repliée.
+- Code : fondu au bord droit quand il déborde, retour à la ligne par défaut sous 480 px.
+- Tableaux : barre au survol ou au focus (toujours au toucher, icônes seules), CSV et Excel sous « Télécharger ▾ ».
+- Les tours relus au rechargement ne rejouent plus leur entrée.
+- Mesures : charge statique 4 720 352 → 4 737 334 octets (+17,0 kB, plafond 4 738 000) ; e2e `answer_summary` (100
+  vérifications), `reflexion`, `answer_content` (188) verts ; `followups` (recherche : 1 suite) et `answer_menu`
+  (branche gardée sur l'appareil) en échec à l'identique sur la base ; `nextsteps` : Tab part de la ligne d'énergie,
+  désormais au-dessus des puces (seul l'échec connu de la base reste).
+>>>>>>> batch-A-thread-answer
 
 ### À faire / à ne pas faire
 

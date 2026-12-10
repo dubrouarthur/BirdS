@@ -528,21 +528,24 @@ export function announce(text) {
 }
 
 /** A short message. `action` ({label, run}) adds one button (e.g. "Annuler"); `ms` overrides how long it stays. */
-export function toast(text, kind = "info", { action, ms } = {}) {
+/** A short message over the page. `key`: one toast per key, a new one replaces the one before (the network's
+ * « Hors ligne » gives way to « De nouveau en ligne », C4). */
+export function toast(text, kind = "info", { action, ms, key } = {}) {
   const host = $("toasts");
   // a phone puts the toast just above the message box (app.css): its height now (a note, a typed line, the keyboard)
   const form = document.getElementById("composer");
   const top = form?.getBoundingClientRect?.().top;
   if (top > 0 && globalThis.innerHeight > top) host.style?.setProperty?.("--dock-h", `${Math.round(innerHeight - top)}px`);
   for (const old of [...host.children])
-    if (old.dataset.text === text && !old.classList.contains("toast-out"))
-      old.remove(); // the same message once
+    if ((old.dataset.text === text && !old.classList.contains("toast-out")) || (key && old.dataset.key === key))
+      old.remove(); // the same message once; a keyed one replaces the one before
   const el = h(
     "div",
     {
       class: `toast toast-${kind}${action ? " has-action" : ""}`,
       role: kind === "error" ? "alert" : "status",
       "data-text": text,
+      "data-key": key || null,
     },
     icon(kind === "error" ? "alert" : kind === "ok" ? "check" : "info"),
     h("span", { text }),

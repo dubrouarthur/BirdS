@@ -800,51 +800,19 @@ a.rs-link {
 .chips-row .mchip-research::before {
   display: none;
 }
-/* the next steps still on their way (followups.js chipsWaiting): two quiet placeholders hold the row's height, so
-   the chips land in place instead of pushing the receipt down */
-.chips-ghost {
-  pointer-events: none;
-}
-.chips-row .mchip-ghost {
-  inline-size: 9.5rem;
-  border-color: var(--line);
-  background: var(--surface-2);
-  cursor: default;
-  animation: chip-ghost 1.4s ease-in-out infinite alternate;
-}
-.chips-row .mchip-ghost + .mchip-ghost {
-  inline-size: 7rem;
-}
-/* motion pass (10/12/2026): the placeholders shimmer (a light sweeps across, by transform), then the next steps
-   land one after the other; under prefers-reduced-motion everything stays still */
-.chips-row .mchip-ghost {
-  position: relative;
-  overflow: hidden;
-}
-.chips-row .mchip-ghost::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--surface) 70%, transparent), transparent);
-  transform: translateX(-100%);
-  animation: chip-shimmer 1.4s ease-in-out infinite;
-}
-@keyframes chip-shimmer {
-  to {
-    transform: translateX(100%);
-  }
-}
+/* the next steps fade in when they land (C5), once per answer written in this page (followups.js .chips-in): no
+   placeholder before them, and they come last, under the receipt line, so nothing above them moves */
 @media (prefers-reduced-motion: no-preference) {
-  .chips-row:not(.chips-ghost) .mchip {
+  .chips-row.chips-in .mchip {
     animation: chip-in var(--dur-3) var(--ease-out) backwards;
   }
-  .chips-row:not(.chips-ghost) .mchip:nth-child(2) {
+  .chips-row.chips-in .mchip:nth-child(2) {
     animation-delay: 60ms;
   }
-  .chips-row:not(.chips-ghost) .mchip:nth-child(3) {
+  .chips-row.chips-in .mchip:nth-child(3) {
     animation-delay: 120ms;
   }
-  .chips-row:not(.chips-ghost) .mchip:nth-child(n + 4) {
+  .chips-row.chips-in .mchip:nth-child(n + 4) {
     animation-delay: 180ms;
   }
 }
@@ -856,14 +824,6 @@ a.rs-link {
 }
 .chips-row .mchip:active {
   transform: scale(0.97);
-}
-@keyframes chip-ghost {
-  from {
-    opacity: 0.45;
-  }
-  to {
-    opacity: 0.9;
-  }
 }
 .gr-filter[aria-pressed="false"] {
   opacity: 0.55;
@@ -1108,13 +1068,6 @@ a.rs-link {
   .gr-node circle {
     transition: none;
   }
-  .chips-row .mchip-ghost,
-  .chips-row .mchip-ghost::after {
-    animation: none;
-  }
-  .chips-row .mchip-ghost::after {
-    display: none;
-  }
   .chips-row .mchip:active {
     transform: none;
   }
@@ -1124,6 +1077,105 @@ a.rs-link {
   .mchip,
   .chips-row .mchip {
     min-block-size: 44px;
+  }
+}
+
+/* ---------------------------------------------------------------- the table's bar (UI/UX batch A, C7) */
+/* where a pointer hovers, the tools show with the pointer or the focus on the table (the frame and its « Tableau »
+   stay); a touch screen keeps them always, as icons only (their names in aria-label and the tooltip) */
+.tbl-head .tbl-actions {
+  align-items: center;
+}
+@media (hover: hover) {
+  .tbl-head .tbl-actions {
+    opacity: 0;
+    transition: opacity var(--dur-1, 0.12s) ease;
+  }
+  .table-wrap:is(:hover, :focus-within) .tbl-actions,
+  .tbl-actions:has([aria-expanded="true"]) {
+    opacity: 1;
+  }
+}
+@media (hover: none) {
+  .tbl-head .tbl-btn .code-btn-t {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .tbl-head .tbl-btn {
+    min-inline-size: 44px;
+    min-block-size: 44px;
+    justify-content: center;
+  }
+  .tbl-head .code-lang {
+    display: inline;
+  }
+}
+.tbl-caret {
+  inline-size: 12px !important;
+  block-size: 12px !important;
+  margin-inline-start: -2px;
+  opacity: 0.8;
+  transform: rotate(90deg); /* « ▾ »: the app's chevron points to the end */
+}
+.tbl-dl[aria-expanded="true"] .tbl-caret {
+  transform: rotate(-90deg);
+}
+.tbl-menu {
+  position: fixed;
+  z-index: 60;
+  display: grid;
+  min-inline-size: 11rem;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.tbl-menu[hidden] {
+  display: none;
+}
+.tbl-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-block-size: 36px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.86rem;
+  text-align: start;
+  cursor: pointer;
+}
+.tbl-menu-item .icon {
+  inline-size: 15px;
+  block-size: 15px;
+  color: var(--muted);
+}
+@media (hover: hover) {
+  .tbl-menu-item:hover {
+    background: var(--surface-2);
+  }
+}
+.tbl-menu-item:focus-visible {
+  background: var(--surface-2);
+  outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  outline-offset: -2px;
+}
+@media (pointer: coarse) {
+  .tbl-menu-item {
+    min-block-size: 44px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tbl-head .tbl-actions {
+    transition: none;
   }
 }
 
