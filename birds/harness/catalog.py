@@ -413,6 +413,17 @@ MODULES: tuple[Module, ...] = (
         (("QR code vers bird.fr", {"kind": "url", "data": "bird.fr"}),
          ("un QR code pour notre Wi-Fi", {"kind": "wifi"})),
     ),
+    # ---- MCP connectors (birds/harness/tools/connectors.py, docs/MCP.md): a card with « Connecter », never a
+    # connection made by the model; add (by name or https address), remove, list the person's own connectors
+    Module(
+        "connect_mcp", PREFILL, "connectors",
+        "ajouter, retirer ou lister ses connecteurs MCP",
+        "add, remove or list one's MCP connectors",
+        {"action": Arg("enum", True, choices=("add", "remove", "list")),
+         "name": Arg("str", fr="nom ou adresse", en="name or address", soft=True)},
+        (("ajoute le connecteur Notion", {"action": "add", "name": "Notion"}),
+         ("retire Linear de mes connecteurs", {"action": "remove", "name": "Linear"})),
+    ),
     # ---- recipes (birds/harness/tools/opendata/recipe.py): the schema.org/Recipe a web page publishes, as a card
     Module(
         "find_recipe", PREFILL, "recipes",

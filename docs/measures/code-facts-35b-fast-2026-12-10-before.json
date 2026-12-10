@@ -1,0 +1,1507 @@
+[
+ {
+  "id": "facts-kanban-fr",
+  "ask": "Crée une application kanban où l'on ajoute une carte en tapant son titre",
+  "label": "facts-before",
+  "seconds": 35.7,
+  "aid": "ae52f46e33c69",
+  "path": "canvas",
+  "version": 1,
+  "snapshots": 174,
+  "files_seen": [
+   "index.html"
+  ],
+  "chat": "La page « Kanban App » est dans le canevas : un fichier (index.html). L'aperçu l'exécute à part, sans réseau ; la console et « Corriger avec Bird » sont dans le canevas.\n\nCette application Kanban permet d'ajouter des cartes en tapant leur titre et de les déplacer entre les colonnes \"To Do\", \"In Progress\" et \"Done\" en utilisant le glisser-déposer.",
+  "tokens": [
+   6466,
+   3285
+  ],
+  "steps": [
+   "check_page"
+  ],
+  "error": null,
+  "reflexion": {
+   "level": "chouette",
+   "auto": true,
+   "think_chars": 6134,
+   "budget_chars": 9600,
+   "cut": null
+  },
+  "canvas": true,
+  "files": [
+   "index.html"
+  ],
+  "asked": "auto",
+  "code": {
+   "lang": "html",
+   "text": "<!DOCTYPE html>\n<html lang=\"fr\">\n<head>\n    <meta charset=\"UTF-8\">\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n    <title>Kanban App</title>\n    <style>\n        :root {\n            --bg: #f4f4f9;\n            --card-bg: #ffffff;\n            --text-color: #333;\n            --border-color: #ddd;\n            --button-bg: #007bff;\n            --button-text: #fff;\n        }\n\n        body {\n            font-family: Arial, sans-serif;\n            background-color: var(--bg);\n            margin: 0;\n            padding: 20px;\n            color: var(--text-color);\n        }\n\n        h1 {\n            text-align: center;\n            margin-bottom: 20px;\n        }\n\n        .kanban-board {\n            display: flex;\n            justify-content: space-around;\n            flex-wrap: wrap;\n        }\n\n        .column {\n            background-color: var(--card-bg);\n            border-radius: 8px;\n            box-shadow: 0 2px 5px rgba(0, 0, 0, 0.1);\n            padding: 15px;\n            width: 30%;\n            min-width: 250px;\n            margin-bottom: 20px;\n        }\n\n        .column h2 {\n            text-align: center;\n            margin-top: 0;\n            color: var(--button-bg);\n        }\n\n        .card-list {\n            list-style-type: none;\n            padding: 0;\n            margin: 0;\n        }\n\n        .card {\n            background-color: #f9f9f9;\n            border: 1px solid var(--border-color);\n            border-radius: 4px;\n            padding: 10px;\n            margin-bottom: 10px;\n            cursor: pointer;\n        }\n\n        .card:hover {\n            background-color: #e9e9e9;\n        }\n\n        .add-card-form {\n            display: flex;\n            justify-content: center;\n            margin-top: 20px;\n        }\n\n        input[type=\"text\"] {\n            padding: 10px;\n            border: 1px solid var(--border-color);\n            border-radius: 4px;\n            width: 60%;\n            max-width: 300px;\n        }\n\n        button {\n            background-color: var(--button-bg);\n            color: var(--button-text);\n            border: none;\n            padding: 10px 20px;\n            border-radius: 4px;\n            cursor: pointer;\n            margin-left: 10px;\n        }\n\n        button:hover {\n            background-color: #0056b3;\n        }\n    </style>\n</head>\n<body>\n    <h1>Kanban Board</h1>\n    <div class=\"kanban-board\">\n        <div class=\"column\" id=\"todo-column\">\n            <h2>To Do</h2>\n            <ul class=\"card-list\" id=\"todo-list\"></ul>\n        </div>\n        <div class=\"column\" id=\"in-progress-column\">\n            <h2>In Progress</h2>\n            <ul class=\"card-list\" id=\"in-progress-list\"></ul>\n        </div>\n        <div class=\"column\" id=\"done-column\">\n            <h2>Done</h2>\n            <ul class=\"card-list\" id=\"done-list\"></ul>\n        </div>\n    </div>\n    <form class=\"add-card-form\" id=\"add-card-form\">\n        <input type=\"text\" id=\"new-card-title\" placeholder=\"Enter card title\" required>\n        <button type=\"submit\">Add Card</button>\n    </form>\n\n    <script>\n        document.addEventListener('DOMContentLoaded', () => {\n            const todoList = document.getElementById('todo-list');\n            const inProgressList = document.getElementById('in-progress-list');\n            const doneList = document.getElementById('done-list');\n            const addCardForm = document.getElementById('add-card-form');\n            const newCardTitleInput = document.getElementById('new-card-title');\n\n            function createCard(title) {\n                const li = document.createElement('li');\n                li.className = 'card';\n                li.textContent = title;\n                return li;\n            }\n\n            addCardForm.addEventListener('submit', (event) => {\n                event.preventDefault();\n                const title = newCardTitleInput.value.trim();\n                if (title) {\n                    const card = createCard(title);\n                    todoList.appendChild(card);\n                    newCardTitleInput.value = '';\n                }\n            });\n\n            function handleDragStart(event) {\n                event.dataTransfer.setData('text/plain', event.target.id);\n            }\n\n            function handleDragOver(event) {\n                event.preventDefault();\n            }\n\n            function handleDrop(event) {\n                event.preventDefault();\n                const cardId = event.dataTransfer.getData('text/plain');\n                const card = document.getElementById(cardId);\n                if (card) {\n                    event.target.appendChild(card);\n                }\n            }\n\n            todoList.addEventListener('dragstart', handleDragStart);\n            inProgressList.addEventListener('dragover', handleDragOver);\n            doneList.addEventListener('dragover', handleDragOver);\n            todoList.addEventListener('drop', handleDrop);\n            inProgressList.addEventListener('drop', handleDrop);\n            doneList.addEventListener('drop', handleDrop);\n        });\n    </script>\n</body>\n</html>",
+   "entry": "index.html",
+   "files": [
+    {
+     "name": "index.html",
+     "lang": "html",
+     "text": "<!DOCTYPE html>\n<html lang=\"fr\">\n<head>\n    <meta charset=\"UTF-8\">\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n    <title>Kanban App</title>\n    <style>\n        :root {\n            --bg: #f4f4f9;\n            --card-bg: #ffffff;\n            --text-color: #333;\n            --border-color: #ddd;\n            --button-bg: #007bff;\n            --button-text: #fff;\n        }\n\n        body {\n            font-family: Arial, sans-serif;\n            background-color: var(--bg);\n            margin: 0;\n            padding: 20px;\n            color: var(--text-color);\n        }\n\n        h1 {\n            text-align: center;\n            margin-bottom: 20px;\n        }\n\n        .kanban-board {\n            display: flex;\n            justify-content: space-around;\n            flex-wrap: wrap;\n        }\n\n        .column {\n            background-color: var(--card-bg);\n            border-radius: 8px;\n            box-shadow: 0 2px 5px rgba(0, 0, 0, 0.1);\n            padding: 15px;\n            width: 30%;\n            min-width: 250px;\n            margin-bottom: 20px;\n        }\n\n        .column h2 {\n            text-align: center;\n            margin-top: 0;\n            color: var(--button-bg);\n        }\n\n        .card-list {\n            list-style-type: none;\n            padding: 0;\n            margin: 0;\n        }\n\n        .card {\n            background-color: #f9f9f9;\n            border: 1px solid var(--border-color);\n            border-radius: 4px;\n            padding: 10px;\n            margin-bottom: 10px;\n            cursor: pointer;\n        }\n\n        .card:hover {\n            background-color: #e9e9e9;\n        }\n\n        .add-card-form {\n            display: flex;\n            justify-content: center;\n            margin-top: 20px;\n        }\n\n        input[type=\"text\"] {\n            padding: 10px;\n            border: 1px solid var(--border-color);\n            border-radius: 4px;\n            width: 60%;\n            max-width: 300px;\n        }\n\n        button {\n            background-color: var(--button-bg);\n            color: var(--button-text);\n            border: none;\n            padding: 10px 20px;\n            border-radius: 4px;\n            cursor: pointer;\n            margin-left: 10px;\n        }\n\n        button:hover {\n            background-color: #0056b3;\n        }\n    </style>\n</head>\n<body>\n    <h1>Kanban Board</h1>\n    <div class=\"kanban-board\">\n        <div class=\"column\" id=\"todo-column\">\n            <h2>To Do</h2>\n            <ul class=\"card-list\" id=\"todo-list\"></ul>\n        </div>\n        <div class=\"column\" id=\"in-progress-column\">\n            <h2>In Progress</h2>\n            <ul class=\"card-list\" id=\"in-progress-list\"></ul>\n        </div>\n        <div class=\"column\" id=\"done-column\">\n            <h2>Done</h2>\n            <ul class=\"card-list\" id=\"done-list\"></ul>\n        </div>\n    </div>\n    <form class=\"add-card-form\" id=\"add-card-form\">\n        <input type=\"text\" id=\"new-card-title\" placeholder=\"Enter card title\" required>\n        <button type=\"submit\">Add Card</button>\n    </form>\n\n    <script>\n        document.addEventListener('DOMContentLoaded', () => {\n            const todoList = document.getElementById('todo-list');\n            const inProgressList = document.getElementById('in-progress-list');\n            const doneList = document.getElementById('done-list');\n            const addCardForm = document.getElementById('add-card-form');\n            const newCardTitleInput = document.getElementById('new-card-title');\n\n            function createCard(title) {\n                const li = document.createElement('li');\n                li.className = 'card';\n                li.textContent = title;\n                return li;\n            }\n\n            addCardForm.addEventListener('submit', (event) => {\n                event.preventDefault();\n                const title = newCardTitleInput.value.trim();\n                if (title) {\n                    const card = createCard(title);\n                    todoList.appendChild(card);\n                    newCardTitleInput.value = '';\n                }\n            });\n\n            function handleDragStart(event) {\n                event.dataTransfer.setData('text/plain', event.target.id);\n            }\n\n            function handleDragOver(event) {\n                event.preventDefault();\n            }\n\n            function handleDrop(event) {\n                event.preventDefault();\n                const cardId = event.dataTransfer.getData('text/plain');\n                const card = document.getElementById(cardId);\n                if (card) {\n                    event.target.appendChild(card);\n                }\n            }\n\n            todoList.addEventListener('dragstart', handleDragStart);\n            inProgressList.addEventListener('dragover', handleDragOver);\n            doneList.addEventListener('dragover', handleDragOver);\n            todoList.addEventListener('drop', handleDrop);\n            inProgressList.addEventListener('drop', handleDrop);\n            doneList.addEventListener('drop', handleDrop);\n        });\n    </script>\n</body>\n</html>"
+    }
+   ],
+   "kit": {
+    "template": "none",
+    "patterns": [],
+    "apis": [],
+    "images": false,
+    "subject": "",
+    "source": "fallback",
+    "free": true,
+    "open": true
+   }
+  },
+  "kit": {
+   "template": "none",
+   "patterns": [],
+   "apis": [],
+   "images": false,
+   "subject": "",
+   "source": "fallback",
+   "free": true,
+   "open": true
+  },
+  "check": {
+   "id": "facts-kanban-fr",
+   "previewable": true,
+   "widths": {
+    "360": {
+     "visible": 11,
+     "text": 44,
+     "overflow": 0,
+     "bg": 0.9077401695522456,
+     "ink": 0.033104766570885055,
+     "serifDefault": false,
+     "lineHeight": 1.2,
+     "headingRatio": 1,
+     "side": true,
+     "minLeft": 20
+    },
+    "768": {
+     "visible": 11,
+     "text": 44,
+     "overflow": 0,
+     "bg": 0.9077401695522456,
+     "ink": 0.033104766570885055,
+     "serifDefault": false,
+     "lineHeight": 1.2,
+     "headingRatio": 1,
+     "side": true,
+     "minLeft": 20
+    },
+    "1280": {
+     "visible": 11,
+     "text": 44,
+     "overflow": 0,
+     "bg": 0.9077401695522456,
+     "ink": 0.033104766570885055,
+     "serifDefault": false,
+     "lineHeight": 1.2,
+     "headingRatio": 1,
+     "side": true,
+     "minLeft": 20
+    }
+   },
+   "a11y": {
+    "lang": true,
+    "fields": 1,
+    "unlabelled": 1,
+    "buttons": 1,
+    "unnamed": 0,
+    "images": 0,
+    "noAlt": 0,
+    "broken": 0,
+    "contrast": 0.8,
+    "low": [
+     "button 3.98"
+    ]
+   },
+   "features": {
+    "changes": true,
+    "error_shown": false,
+    "text:tâche témoin": true,
+    "clicked": 1,
+    "pass": true
+   },
+   "clicked": 1,
+   "errors": [],
+   "blocked": 0,
+   "renders": true,
+   "responsive": true,
+   "rubric": {
+    "layout": true,
+    "typography": false,
+    "spacing": true,
+    "responsive": true,
+    "dark": false
+   },
+   "design": 3,
+   "contrast": {
+    "light": 0.8,
+    "dark": 0.8,
+    "low": [
+     "button 3.98"
+    ],
+    "lowDark": [
+     "button 3.98"
+    ]
+   },
+   "access": {
+    "lang": true,
+    "labels": false,
+    "buttons": true,
+    "images": true,
+    "contrast": false
+   },
+   "a11yScore": 3,
+   "dark": {
+    "bg": 0.908,
+    "ink": 0.033
+   }
+  }
+ },
+ {
+  "id": "facts-kanban-en",
+  "ask": "Build a kanban app where you add a card by typing its title",
+  "label": "facts-before",
+  "seconds": 36.0,
+  "aid": "a79b4e596f1dd",
+  "path": "canvas",
+  "version": 1,
+  "snapshots": 90,
+  "files_seen": [
+   "index.html"
+  ],
+  "chat": "The page \"Kanban Board\" is in the canvas: one file (index.html). The preview runs it apart, with no network; the console and \"Fix with Bird\" are in the canvas.\n\nThis HTML file creates a simple kanban board with three columns: \"To Do\", \"In Progress\", and \"Done\". You can add cards to the \"To Do\" column by typing a title and clicking the \"Add Card\" button.",
+  "tokens": [
+   2636,
+   3148
+  ],
+  "steps": [
+   "check_page"
+  ],
+  "error": null,
+  "reflexion": {
+   "level": "chouette",
+   "auto": true,
+   "think_chars": 8927,
+   "budget_chars": 9600,
+   "cut": null
+  },
+  "canvas": true,
+  "files": [
+   "index.html"
+  ],
+  "asked": "auto",
+  "code": {
+   "lang": "html",
+   "text": "<!DOCTYPE html>\n<html lang=\"fr\">\n<head>\n  <meta charset=\"UTF-8\">\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n  <title>Kanban Board</title>\n  <style>\n    body {\n      font-family: Arial, sans-serif;\n      background-color: #f4f4f9;\n      margin: 0;\n      padding: 20px;\n    }\n    .kanban-board {\n      display: flex;\n      justify-content: space-around;\n      flex-wrap: wrap;\n    }\n    .kanban-column {\n      background-color: #fff;\n      border-radius: 8px;\n      box-shadow: 0 2px 5px rgba(0, 0, 0, 0.1);\n      margin: 10px;\n      padding: 15px;\n      width: calc(33.333% - 20px);\n    }\n    .kanban-column h2 {\n      text-align: center;\n      color: #333;\n    }\n    .card {\n      background-color: #e8f4ff;\n      border-radius: 5px;\n      margin-bottom: 10px;\n      padding: 10px;\n    }\n    input[type=\"text\"] {\n      width: calc(100% - 22px);\n      padding: 10px;\n      margin-top: 10px;\n      border-radius: 5px;\n      border: 1px solid #ccc;\n    }\n    button {\n      background-color: #4CAF50;\n      color: white;\n      border: none;\n      padding: 10px 20px;\n      text-align: center;\n      text-decoration: none;\n      display: inline-block;\n      font-size: 16px;\n      margin-top: 10px;\n      cursor: pointer;\n      border-radius: 5px;\n    }\n  </style>\n</head>\n<body>\n  <div class=\"kanban-board\">\n    <div class=\"kanban-column\" id=\"todo\">\n      <h2>To Do</h2>\n      <input type=\"text\" id=\"newCardTitle\" placeholder=\"New card title\">\n      <button onclick=\"addCard()\">Add Card</button>\n    </div>\n    <div class=\"kanban-column\" id=\"inProgress\">\n      <h2>In Progress</h2>\n    </div>\n    <div class=\"kanban-column\" id=\"done\">\n      <h2>Done</h2>\n    </div>\n  </div>\n\n  <script>\n    function addCard() {\n      const titleInput = document.getElementById('newCardTitle');\n      const title = titleInput.value.trim();\n      if (title) {\n        const card = document.createElement('div');\n        card.className = 'card';\n        card.textContent = title;\n        document.getElementById('todo').appendChild(card);\n        titleInput.value = '';\n      }\n    }\n  </script>\n</body>\n</html>",
+   "entry": "index.html",
+   "files": [
+    {
+     "name": "index.html",
+     "lang": "html",
+     "text": "<!DOCTYPE html>\n<html lang=\"fr\">\n<head>\n  <meta charset=\"UTF-8\">\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n  <title>Kanban Board</title>\n  <style>\n    body {\n      font-family: Arial, sans-serif;\n      background-color: #f4f4f9;\n      margin: 0;\n      padding: 20px;\n    }\n    .kanban-board {\n      display: flex;\n      justify-content: space-around;\n      flex-wrap: wrap;\n    }\n    .kanban-column {\n      background-color: #fff;\n      border-radius: 8px;\n      box-shadow: 0 2px 5px rgba(0, 0, 0, 0.1);\n      margin: 10px;\n      padding: 15px;\n      width: calc(33.333% - 20px);\n    }\n    .kanban-column h2 {\n      text-align: center;\n      color: #333;\n    }\n    .card {\n      background-color: #e8f4ff;\n      border-radius: 5px;\n      margin-bottom: 10px;\n      padding: 10px;\n    }\n    input[type=\"text\"] {\n      width: calc(100% - 22px);\n      padding: 10px;\n      margin-top: 10px;\n      border-radius: 5px;\n      border: 1px solid #ccc;\n    }\n    button {\n      background-color: #4CAF50;\n      color: white;\n      border: none;\n      padding: 10px 20px;\n      text-align: center;\n      text-decoration: none;\n      display: inline-block;\n      font-size: 16px;\n      margin-top: 10px;\n      cursor: pointer;\n      border-radius: 5px;\n    }\n  </style>\n</head>\n<body>\n  <div class=\"kanban-board\">\n    <div class=\"kanban-column\" id=\"todo\">\n      <h2>To Do</h2>\n      <input type=\"text\" id=\"newCardTitle\" placeholder=\"New card title\">\n      <button onclick=\"addCard()\">Add Card</button>\n    </div>\n    <div class=\"kanban-column\" id=\"inProgress\">\n      <h2>In Progress</h2>\n    </div>\n    <div class=\"kanban-column\" id=\"done\">\n      <h2>Done</h2>\n    </div>\n  </div>\n\n  <script>\n    function addCard() {\n      const titleInput = document.getElementById('newCardTitle');\n      const title = titleInput.value.trim();\n      if (title) {\n        const card = document.createElement('div');\n        card.className = 'card';\n        card.textContent = title;\n        document.getElementById('todo').appendChild(card);\n        titleInput.value = '';\n      }\n    }\n  </script>\n</body>\n</html>"
+    }
+   ],
+   "kit": {
+    "template": "none",
+    "patterns": [],
+    "apis": [],
+    "images": false,
+    "subject": "",
+    "source": "model",
+    "free": true,
+    "open": true
+   }
+  },
+  "kit": {
+   "template": "none",
+   "patterns": [],
+   "apis": [],
+   "images": false,
+   "subject": "",
+   "source": "model",
+   "free": true,
+   "open": true
+  },
+  "check": {
+   "id": "facts-kanban-en",
+   "previewable": true,
+   "widths": {
+    "360": {
+     "visible": 9,
+     "text": 32,
+     "overflow": 0,
+     "bg": 0.9077401695522456,
+     "ink": 0.033104766570885055,
+     "serifDefault": false,
+     "lineHeight": 1.2,
+     "headingRatio": 1,
+     "side": true,
+     "minLeft": 57
+    },
+    "768": {
+     "visible": 9,
+     "text": 32,
+     "overflow": 0,
+     "bg": 0.9077401695522456,
+     "ink": 0.033104766570885055,
+     "serifDefault": false,
+     "lineHeight": 1.2,
+     "headingRatio": 1,
+     "side": true,
+     "minLeft": 91
+    },
+    "1280": {
+     "visible": 9,
+     "text": 32,
+     "overflow": 0,
+     "bg": 0.9077401695522456,
+     "ink": 0.033104766570885055,
+     "serifDefault": false,
+     "lineHeight": 1.2,
+     "headingRatio": 1,
+     "side": true,
+     "minLeft": 133
+    }
+   },
+   "a11y": {
+    "lang": true,
+    "fields": 1,
+    "unlabelled": 1,
+    "buttons": 1,
+    "unnamed": 0,
+    "images": 0,
+    "noAlt": 0,
+    "broken": 0,
+    "contrast": 0.75,
+    "low": [
+     "button 2.78"
+    ]
+   },
+   "features": {
+    "changes": true,
+    "error_shown": false,
+    "text:sample task": true,
+    "clicked": 1,
+    "pass": true
+   },
+   "clicked": 1,
+   "errors": [],
+   "blocked": 0,
+   "renders": true,
+   "responsive": true,
+   "rubric": {
+    "layout": true,
+    "typography": false,
+    "spacing": true,
+    "responsive": true,
+    "dark": false
+   },
+   "design": 3,
+   "contrast": {
+    "light": 0.75,
+    "dark": 0.75,
+    "low": [
+     "button 2.78"
+    ],
+    "lowDark": [
+     "button 2.78"
+    ]
+   },
+   "access": {
+    "lang": true,
+    "labels": false,
+    "buttons": true,
+    "images": true,
+    "contrast": false
+   },
+   "a11yScore": 3,
+   "dark": {
+    "bg": 0.908,
+    "ink": 0.033
+   }
+  }
+ },
+ {
+  "id": "facts-chrono-fr",
+  "ask": "Crée un jeu de réflexe : cliquer sur des cibles avec un chrono de 30 secondes",
+  "label": "facts-before",
+  "seconds": 24.5,
+  "aid": "a57f69cda70f2",
+  "path": "chat",
+  "version": 1,
+  "snapshots": 0,
+  "files_seen": [],
+  "chat": "La page « Jeu de Réflexe » est dans le canevas : un fichier (index.html). L'aperçu l'exécute à part, sans réseau ; la console et « Corriger avec Bird » sont dans le canevas.",
+  "tokens": [
+   2076,
+   2092
+  ],
+  "steps": [],
+  "error": null,
+  "reflexion": {
+   "level": "hirondelle",
+   "auto": true,
+   "think_chars": 3956,
+   "budget_chars": 2400,
+   "cut": null
+  },
+  "canvas": true,
+  "files": [
+   "index.html"
+  ],
+  "asked": "auto",
+  "code": {
+   "lang": "html",
+   "text": "<!DOCTYPE html>\n<html lang=\"fr\">\n<head>\n    <meta charset=\"UTF-8\">\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n    <title>Jeu de Réflexe</title>\n    <style>\n        body {\n            font-family: Arial, sans-serif;\n            display: flex;\n            flex-direction: column;\n            align-items: center;\n            justify-content: center;\n            height: 100vh;\n            margin: 0;\n            background-color: #f0f0f0;\n        }\n        #gameArea {\n            position: relative;\n            width: 90%;\n            max-width: 600px;\n            height: 400px;\n            border: 2px solid #333;\n            background-color: #fff;\n            overflow: hidden;\n        }\n        .target {\n            position: absolute;\n            width: 50px;\n            height: 50px;\n            background-color: red;\n            border-radius: 50%;\n            cursor: pointer;\n        }\n        #timer, #score {\n            font-size: 24px;\n            margin-top: 10px;\n        }\n    </style>\n</head>\n<body>\n    <div id=\"gameArea\"></div>\n    <div id=\"timer\">30</div>\n    <div id=\"score\">Score: 0</div>\n\n    <script>\n        const gameArea = document.getElementById('gameArea');\n        const timerDisplay = document.getElementById('timer');\n        const scoreDisplay = document.getElementById('score');\n        let timeLeft = 30;\n        let score = 0;\n        let targetInterval;\n\n        function startGame() {\n            timeLeft = 30;\n            score = 0;\n            timerDisplay.textContent = timeLeft;\n            scoreDisplay.textContent = `Score: ${score}`;\n            gameArea.innerHTML = '';\n            createTarget();\n            targetInterval = setInterval(createTarget, 1000);\n        }\n\n        function endGame() {\n            clearInterval(targetInterval);\n            gameArea.innerHTML = '';\n            alert(`Temps écoulé ! Votre score: ${score}`);\n            startGame();\n        }\n\n        function createTarget() {\n            const target = document.createElement('div');\n            target.className = 'target';\n            target.style.left = `${Math.random() * (gameArea.offsetWidth - 50)}px`;\n            target.style.top = `${Math.random() * (gameArea.offsetHeight - 50)}px`;\n            gameArea.appendChild(target);\n\n            target.addEventListener('click', () => {\n                score++;\n                scoreDisplay.textContent = `Score: ${score}`;\n                target.remove();\n            });\n\n            setTimeout(() => {\n                if (target.parentNode) {\n                    target.remove();\n                }\n            }, 2000);\n        }\n\n        const timerInterval = setInterval(() => {\n            timeLeft--;\n            timerDisplay.textContent = timeLeft;\n            if (timeLeft <= 0) {\n                clearInterval(timerInterval);\n                endGame();\n            }\n        }, 1000);\n\n        startGame();\n    </script>\n</body>\n</html>",
+   "entry": "index.html",
+   "files": [
+    {
+     "name": "index.html",
+     "lang": "html",
+     "text": "<!DOCTYPE html>\n<html lang=\"fr\">\n<head>\n    <meta charset=\"UTF-8\">\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n    <title>Jeu de Réflexe</title>\n    <style>\n        body {\n            font-family: Arial, sans-serif;\n            display: flex;\n            flex-direction: column;\n            align-items: center;\n            justify-content: center;\n            height: 100vh;\n            margin: 0;\n            background-color: #f0f0f0;\n        }\n        #gameArea {\n            position: relative;\n            width: 90%;\n            max-width: 600px;\n            height: 400px;\n            border: 2px solid #333;\n            background-color: #fff;\n            overflow: hidden;\n        }\n        .target {\n            position: absolute;\n            width: 50px;\n            height: 50px;\n            background-color: red;\n            border-radius: 50%;\n            cursor: pointer;\n        }\n        #timer, #score {\n            font-size: 24px;\n            margin-top: 10px;\n        }\n    </style>\n</head>\n<body>\n    <div id=\"gameArea\"></div>\n    <div id=\"timer\">30</div>\n    <div id=\"score\">Score: 0</div>\n\n    <script>\n        const gameArea = document.getElementById('gameArea');\n        const timerDisplay = document.getElementById('timer');\n        const scoreDisplay = document.getElementById('score');\n        let timeLeft = 30;\n        let score = 0;\n        let targetInterval;\n\n        function startGame() {\n            timeLeft = 30;\n            score = 0;\n            timerDisplay.textContent = timeLeft;\n            scoreDisplay.textContent = `Score: ${score}`;\n            gameArea.innerHTML = '';\n            createTarget();\n            targetInterval = setInterval(createTarget, 1000);\n        }\n\n        function endGame() {\n            clearInterval(targetInterval);\n            gameArea.innerHTML = '';\n            alert(`Temps écoulé ! Votre score: ${score}`);\n            startGame();\n        }\n\n        function createTarget() {\n            const target = document.createElement('div');\n            target.className = 'target';\n            target.style.left = `${Math.random() * (gameArea.offsetWidth - 50)}px`;\n            target.style.top = `${Math.random() * (gameArea.offsetHeight - 50)}px`;\n            gameArea.appendChild(target);\n\n            target.addEventListener('click', () => {\n                score++;\n                scoreDisplay.textContent = `Score: ${score}`;\n                target.remove();\n            });\n\n            setTimeout(() => {\n                if (target.parentNode) {\n                    target.remove();\n                }\n            }, 2000);\n        }\n\n        const timerInterval = setInterval(() => {\n            timeLeft--;\n            timerDisplay.textContent = timeLeft;\n            if (timeLeft <= 0) {\n                clearInterval(timerInterval);\n                endGame();\n            }\n        }, 1000);\n\n        startGame();\n    </script>\n</body>\n</html>"
+    }
+   ]
+  },
+  "kit": null,
+  "check": {
+   "id": "facts-chrono-fr",
+   "previewable": true,
+   "widths": {
+    "360": {
+     "visible": 4,
+     "text": 11,
+     "overflow": 0,
+     "bg": 0.8713671191987972,
+     "ink": 0,
+     "serifDefault": false,
+     "lineHeight": 1.2,
+     "headingRatio": 0,
+     "side": false,
+     "minLeft": 135
+    },
+    "768": {
+     "visible": 4,
+     "text": 11,
+     "overflow": 0,
+     "bg": 0.8713671191987972,
+     "ink": 0,
+     "serifDefault": false,
+     "lineHeight": 1.2,
+     "headingRatio": 0,
+     "side": false,
+     "minLeft": 339
+    },
+    "1280": {
+     "visible": 4,
+     "text": 11,
+     "overflow": 0,
+     "bg": 0.8713671191987972,
+     "ink": 0,
+     "serifDefault": false,
+     "lineHeight": 1.2,
+     "headingRatio": 0,
+     "side": false,
+     "minLeft": 595
+    }
+   },
+   "a11y": {
+    "lang": true,
+    "fields": 0,
+    "unlabelled": 0,
+    "buttons": 0,
+    "unnamed": 0,
+    "images": 0,
+    "noAlt": 0,
+    "broken": 0,
+    "contrast": 1,
+    "low": []
+   },
+   "features": {
+    "changes": true,
+    "error_shown": false,
+    "clicked": 0,
+    "pass": true
+   },
+   "clicked": 0,
+   "errors": [],
+   "blocked": 0,
+   "renders": true,
+   "responsive": true,
+   "rubric": {
+    "layout": false,
+    "typography": false,
+    "spacing": true,
+    "responsive": true,
+    "dark": false
+   },
+   "design": 2,
+   "contrast": {
+    "light": 1,
+    "dark": 1,
+    "low": [],
+    "lowDark": []
+   },
+   "access": {
+    "lang": true,
+    "labels": true,
+    "buttons": true,
+    "images": true,
+    "contrast": true
+   },
+   "a11yScore": 5,
+   "dark": {
+    "bg": 0.871,
+    "ink": 0
+   }
+  }
+ },
+ {
+  "id": "facts-chrono-en",
+  "ask": "Build a reflex game: click targets against a 30-second timer",
+  "label": "facts-before",
+  "seconds": 40.8,
+  "aid": "a566ecee88ae0",
+  "path": "chat",
+  "version": 1,
+  "snapshots": 0,
+  "files_seen": [],
+  "chat": "The page \"Reflex Game\" is in the canvas: one file (index.html). The preview runs it apart, with no network; the console and \"Fix with Bird\" are in the canvas.",
+  "tokens": [
+   11693,
+   3750
+  ],
+  "steps": [],
+  "error": null,
+  "reflexion": {
+   "level": "hirondelle",
+   "auto": true,
+   "think_chars": 4878,
+   "budget_chars": 2400,
+   "cut": "think_budget"
+  },
+  "canvas": true,
+  "files": [
+   "index.html"
+  ],
+  "asked": "auto",
+  "code": {
+   "lang": "html",
+   "text": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Reflex Game</title>\n<style>\n  * { box-sizing: border-box; margin: 0; padding: 0; }\n  html, body { height: 100%; }\n  body {\n    background: #101423;\n    color: #e8ecf7;\n    font-family: system-ui, -apple-system, \"Segoe UI\", sans-serif;\n    display: flex;\n    flex-direction: column;\n    min-height: 100vh;\n    overflow: hidden;\n  }\n  header {\n    display: flex;\n    flex-wrap: wrap;\n    align-items: center;\n    gap: 0.75rem 1.5rem;\n    padding: 0.75rem 1rem;\n    background: #181d31;\n    border-bottom: 1px solid #2a3050;\n  }\n  h1 { font-size: 1.1rem; font-weight: 600; }\n  .stats { display: flex; flex-wrap: wrap; gap: 1rem; }\n  .stat { background: #222947; border-radius: 8px; padding: 0.35rem 0.8rem; font-variant-numeric: tabular-nums; }\n  .stat b { color: #7fd0ff; }\n  #stage { flex: 1; position: relative; cursor: crosshair; touch-action: none; }\n  canvas { display: block; width: 100%; height: 100%; }\n  #overlay {\n    position: absolute; inset: 0;\n    display: flex; flex-direction: column; align-items: center; justify-content: center;\n    gap: 1rem; text-align: center; padding: 1rem;\n    background: rgba(16, 20, 35, 0.85);\n  }\n  #overlay[hidden] { display: none; }\n  #overlay h2 { font-size: clamp(1.4rem, 4vw, 2.2rem); }\n  #overlay p { color: #9aa3c0; max-width: 40ch; }\n  button {\n    background: #2e6bd8; color: #fff; border: 0; border-radius: 10px;\n    padding: 0.7rem 1.6rem; font-size: 1rem; font-weight: 600; cursor: pointer;\n  }\n  button:hover { background: #3a78e8; }\n  @media (max-width: 480px) {\n    header { padding: 0.6rem 0.75rem; }\n    .stat { padding: 0.3rem 0.6rem; font-size: 0.9rem; }\n  }\n</style>\n</head>\n<body>\n<header>\n  <h1>Reflex Game</h1>\n  <div class=\"stats\">\n    <span class=\"stat\">Time <b id=\"time\">30.0</b> s</span>\n    <span class=\"stat\">Score <b id=\"score\">0</b></span>\n    <span class=\"stat\">Best <b id=\"best\">0</b></span>\n  </div>\n</header>\n<div id=\"stage\">\n  <canvas id=\"game\"></canvas>\n  <div id=\"overlay\">\n    <h2 id=\"overlay-title\">Ready?</h2>\n    <p id=\"overlay-text\">Click or tap targets as fast as you can. You have 30 seconds.</p>\n    <button id=\"start\">Start</button>\n  </div>\n</div>\n<script>\n(() => {\n  const canvas = document.getElementById(\"game\");\n  const ctx = canvas.getContext(\"2d\");\n  const stage = document.getElementById(\"stage\");\n  const overlay = document.getElementById(\"overlay\");\n  const overlayTitle = document.getElementById(\"overlay-title\");\n  const overlayText = document.getElementById(\"overlay-text\");\n  const startBtn = document.getElementById(\"start\");\n  const timeEl = document.getElementById(\"time\");\n  const scoreEl = document.getElementById(\"score\");\n  const bestEl = document.getElementById(\"best\");\n\n  let W = 0, H = 0, dpr = 1;\n  let running = false, score = 0, best = 0;\n  let endTime = 0, target = null, hitFlash = 0;\n\n  function resize() {\n    dpr = window.devicePixelRatio || 1;\n    W = stage.clientWidth; H = stage.clientHeight;\n    canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);\n    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);\n  }\n  window.addEventListener(\"resize\", resize);\n  resize();\n\n  function spawn() {\n    const r = Math.max(14, Math.min(W, H) * 0.045);\n    target = { x: r + Math.random() * (W - 2 * r), y: r + Math.random() * (H - 2 * r), r };\n  }\n\n  function start() {\n    score = 0; running = true; endTime = performance.now() + 30000;\n    spawn(); overlay.hidden = true; scoreEl.textContent = \"0\"; loop();\n  }\n\n  function end() {\n    running = false; target = null;\n    if (score > best) { best = score; bestEl.textContent = best; }\n    overlayTitle.textContent = score + \" target\" + (score === 1 ? \"\" : \"s\");\n    overlayText.textContent = score >= 30 ? \"Excellent reflexes!\" : score >= 15 ? \"Nice run. Try again?\" : \"Keep going, you can do better.\";\n    startBtn.textContent = \"Play again\"; overlay.hidden = false; ctx.clearRect(0, 0, W, H);\n  }\n\n  function draw(t) {\n    ctx.clearRect(0, 0, W, H);\n    ctx.strokeStyle = \"rgba(255,255,255,0.04)\"; ctx.lineWidth = 1;\n    const step = 48; ctx.beginPath();\n    for (let x = 0; x <= W; x += step) { ctx.moveTo(x, 0); ctx.lineTo(x, H); }\n    for (let y = 0; y <= H; y += step) { ctx.moveTo(0, y); ctx.lineTo(W, y); }\n    ctx.stroke();\n\n    if (!target) return;\n    const { x, y, r } = target;\n    const pulse = 1 + 0.06 * Math.sin(t / 250);\n    ctx.save();\n    ctx.shadowColor = \"#ff5a7a\"; ctx.shadowBlur = 24;\n    const grad = ctx.createRadialGradient(x, y, r * 0.2, x, y, r * pulse);\n    grad.addColorStop(0, \"#ffd9e1\"); grad.addColorStop(1, \"#ff5a7a\");\n    ctx.fillStyle = grad;\n    ctx.beginPath(); ctx.arc(x, y, r * pulse, 0, Math.PI * 2); ctx.fill();\n    ctx.restore();\n\n    if (hitFlash > 0) {\n      hitFlash -= 1 / 60;\n      const k = Math.max(0, hitFlash);\n      ctx.strokeStyle = `rgba(255,90,122,${k})`; ctx.lineWidth = 3 * k + 1;\n      ctx.beginPath(); ctx.arc(x, y, r * (1 + (1 - k) * 1.4), 0, Math.PI * 2); ctx.stroke();\n    }\n  }\n\n  function loop() {\n    if (!running) return;\n    const now = performance.now();\n    const left = Math.max(0, endTime - now);\n    timeEl.textContent = (left / 1000).toFixed(1);\n    draw(now);\n    if (left <= 0) { end(); return; }\n    requestAnimationFrame(loop);\n  }\n\n  function hit(px, py) {\n    if (!running || !target) return;\n    const dx = px - target.x, dy = py - target.y;\n    if (dx * dx + dy * dy <= target.r * target.r) {\n      score++; scoreEl.textContent = score; hitFlash = 1; spawn();\n    }\n  }\n\n  function point(e) {\n    const rect = canvas.getBoundingClientRect();\n    return [e.clientX - rect.left, e.clientY - rect.top];\n  }\n  canvas.addEventListener(\"pointerdown\", (e) => { const [x, y] = point(e); hit(x, y); });\n  startBtn.addEventListener(\"click\", start);\n})();\n</script>\n</body>\n</html>",
+   "entry": "index.html",
+   "files": [
+    {
+     "name": "index.html",
+     "lang": "html",
+     "text": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Reflex Game</title>\n<style>\n  * { box-sizing: border-box; margin: 0; padding: 0; }\n  html, body { height: 100%; }\n  body {\n    background: #101423;\n    color: #e8ecf7;\n    font-family: system-ui, -apple-system, \"Segoe UI\", sans-serif;\n    display: flex;\n    flex-direction: column;\n    min-height: 100vh;\n    overflow: hidden;\n  }\n  header {\n    display: flex;\n    flex-wrap: wrap;\n    align-items: center;\n    gap: 0.75rem 1.5rem;\n    padding: 0.75rem 1rem;\n    background: #181d31;\n    border-bottom: 1px solid #2a3050;\n  }\n  h1 { font-size: 1.1rem; font-weight: 600; }\n  .stats { display: flex; flex-wrap: wrap; gap: 1rem; }\n  .stat { background: #222947; border-radius: 8px; padding: 0.35rem 0.8rem; font-variant-numeric: tabular-nums; }\n  .stat b { color: #7fd0ff; }\n  #stage { flex: 1; position: relative; cursor: crosshair; touch-action: none; }\n  canvas { display: block; width: 100%; height: 100%; }\n  #overlay {\n    position: absolute; inset: 0;\n    display: flex; flex-direction: column; align-items: center; justify-content: center;\n    gap: 1rem; text-align: center; padding: 1rem;\n    background: rgba(16, 20, 35, 0.85);\n  }\n  #overlay[hidden] { display: none; }\n  #overlay h2 { font-size: clamp(1.4rem, 4vw, 2.2rem); }\n  #overlay p { color: #9aa3c0; max-width: 40ch; }\n  button {\n    background: #2e6bd8; color: #fff; border: 0; border-radius: 10px;\n    padding: 0.7rem 1.6rem; font-size: 1rem; font-weight: 600; cursor: pointer;\n  }\n  button:hover { background: #3a78e8; }\n  @media (max-width: 480px) {\n    header { padding: 0.6rem 0.75rem; }\n    .stat { padding: 0.3rem 0.6rem; font-size: 0.9rem; }\n  }\n</style>\n</head>\n<body>\n<header>\n  <h1>Reflex Game</h1>\n  <div class=\"stats\">\n    <span class=\"stat\">Time <b id=\"time\">30.0</b> s</span>\n    <span class=\"stat\">Score <b id=\"score\">0</b></span>\n    <span class=\"stat\">Best <b id=\"best\">0</b></span>\n  </div>\n</header>\n<div id=\"stage\">\n  <canvas id=\"game\"></canvas>\n  <div id=\"overlay\">\n    <h2 id=\"overlay-title\">Ready?</h2>\n    <p id=\"overlay-text\">Click or tap targets as fast as you can. You have 30 seconds.</p>\n    <button id=\"start\">Start</button>\n  </div>\n</div>\n<script>\n(() => {\n  const canvas = document.getElementById(\"game\");\n  const ctx = canvas.getContext(\"2d\");\n  const stage = document.getElementById(\"stage\");\n  const overlay = document.getElementById(\"overlay\");\n  const overlayTitle = document.getElementById(\"overlay-title\");\n  const overlayText = document.getElementById(\"overlay-text\");\n  const startBtn = document.getElementById(\"start\");\n  const timeEl = document.getElementById(\"time\");\n  const scoreEl = document.getElementById(\"score\");\n  const bestEl = document.getElementById(\"best\");\n\n  let W = 0, H = 0, dpr = 1;\n  let running = false, score = 0, best = 0;\n  let endTime = 0, target = null, hitFlash = 0;\n\n  function resize() {\n    dpr = window.devicePixelRatio || 1;\n    W = stage.clientWidth; H = stage.clientHeight;\n    canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);\n    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);\n  }\n  window.addEventListener(\"resize\", resize);\n  resize();\n\n  function spawn() {\n    const r = Math.max(14, Math.min(W, H) * 0.045);\n    target = { x: r + Math.random() * (W - 2 * r), y: r + Math.random() * (H - 2 * r), r };\n  }\n\n  function start() {\n    score = 0; running = true; endTime = performance.now() + 30000;\n    spawn(); overlay.hidden = true; scoreEl.textContent = \"0\"; loop();\n  }\n\n  function end() {\n    running = false; target = null;\n    if (score > best) { best = score; bestEl.textContent = best; }\n    overlayTitle.textContent = score + \" target\" + (score === 1 ? \"\" : \"s\");\n    overlayText.textContent = score >= 30 ? \"Excellent reflexes!\" : score >= 15 ? \"Nice run. Try again?\" : \"Keep going, you can do better.\";\n    startBtn.textContent = \"Play again\"; overlay.hidden = false; ctx.clearRect(0, 0, W, H);\n  }\n\n  function draw(t) {\n    ctx.clearRect(0, 0, W, H);\n    ctx.strokeStyle = \"rgba(255,255,255,0.04)\"; ctx.lineWidth = 1;\n    const step = 48; ctx.beginPath();\n    for (let x = 0; x <= W; x += step) { ctx.moveTo(x, 0); ctx.lineTo(x, H); }\n    for (let y = 0; y <= H; y += step) { ctx.moveTo(0, y); ctx.lineTo(W, y); }\n    ctx.stroke();\n\n    if (!target) return;\n    const { x, y, r } = target;\n    const pulse = 1 + 0.06 * Math.sin(t / 250);\n    ctx.save();\n    ctx.shadowColor = \"#ff5a7a\"; ctx.shadowBlur = 24;\n    const grad = ctx.createRadialGradient(x, y, r * 0.2, x, y, r * pulse);\n    grad.addColorStop(0, \"#ffd9e1\"); grad.addColorStop(1, \"#ff5a7a\");\n    ctx.fillStyle = grad;\n    ctx.beginPath(); ctx.arc(x, y, r * pulse, 0, Math.PI * 2); ctx.fill();\n    ctx.restore();\n\n    if (hitFlash > 0) {\n      hitFlash -= 1 / 60;\n      const k = Math.max(0, hitFlash);\n      ctx.strokeStyle = `rgba(255,90,122,${k})`; ctx.lineWidth = 3 * k + 1;\n      ctx.beginPath(); ctx.arc(x, y, r * (1 + (1 - k) * 1.4), 0, Math.PI * 2); ctx.stroke();\n    }\n  }\n\n  function loop() {\n    if (!running) return;\n    const now = performance.now();\n    const left = Math.max(0, endTime - now);\n    timeEl.textContent = (left / 1000).toFixed(1);\n    draw(now);\n    if (left <= 0) { end(); return; }\n    requestAnimationFrame(loop);\n  }\n\n  function hit(px, py) {\n    if (!running || !target) return;\n    const dx = px - target.x, dy = py - target.y;\n    if (dx * dx + dy * dy <= target.r * target.r) {\n      score++; scoreEl.textContent = score; hitFlash = 1; spawn();\n    }\n  }\n\n  function point(e) {\n    const rect = canvas.getBoundingClientRect();\n    return [e.clientX - rect.left, e.clientY - rect.top];\n  }\n  canvas.addEventListener(\"pointerdown\", (e) => { const [x, y] = point(e); hit(x, y); });\n  startBtn.addEventListener(\"click\", start);\n})();\n</script>\n</body>\n</html>"
+    }
+   ]
+  },
+  "kit": null,
+  "check": {
+   "id": "facts-chrono-en",
+   "previewable": true,
+   "widths": {
+    "360": {
+     "visible": 15,
+     "text": 115,
+     "overflow": 0,
+     "bg": 0.0073182003462078146,
+     "ink": 0.8386211071521656,
+     "serifDefault": false,
+     "lineHeight": 1.2,
+     "headingRatio": 1.22,
+     "side": true,
+     "minLeft": 12
+    },
+    "768": {
+     "visible": 15,
+     "text": 115,
+     "overflow": 0,
+     "bg": 0.0073182003462078146,
+     "ink": 0.8386211071521656,
+     "serifDefault": false,
+     "lineHeight": 1.2,
+     "headingRatio": 1.1,
+     "side": true,
+     "minLeft": 16
+    },
+    "1280": {
+     "visible": 15,
+     "text": 115,
+     "overflow": 0,
+     "bg": 0.0073182003462078146,
+     "ink": 0.8386211071521656,
+     "serifDefault": false,
+     "lineHeight": 1.2,
+     "headingRatio": 1.1,
+     "side": true,
+     "minLeft": 16
+    }
+   },
+   "a11y": {
+    "lang": true,
+    "fields": 0,
+    "unlabelled": 0,
+    "buttons": 1,
+    "unnamed": 0,
+    "images": 0,
+    "noAlt": 0,
+    "broken": 0,
+    "contrast": 1,
+    "low": []
+   },
+   "features": {
+    "changes": true,
+    "error_shown": false,
+    "clicked": 1,
+    "pass": true
+   },
+   "clicked": 1,
+   "errors": [],
+   "blocked": 0,
+   "renders": true,
+   "responsive": true,
+   "rubric": {
+    "layout": true,
+    "typography": false,
+    "spacing": true,
+    "responsive": true,
+    "dark": false
+   },
+   "design": 3,
+   "contrast": {
+    "light": 1,
+    "dark": 1,
+    "low": [],
+    "lowDark": []
+   },
+   "access": {
+    "lang": true,
+    "labels": true,
+    "buttons": true,
+    "images": true,
+    "contrast": true
+   },
+   "a11yScore": 5,
+   "dark": {
+    "bg": 0.007,
+    "ink": 0.839
+   }
+  }
+ },
+ {
+  "id": "facts-year-fr",
+  "ask": "Crée le site d'un cabinet d'architectes avec un pied de page qui affiche le copyright de l'année",
+  "label": "facts-before",
+  "seconds": 16.4,
+  "aid": "a4256b9b0becb",
+  "path": "chat",
+  "version": 1,
+  "snapshots": 0,
+  "files_seen": [],
+  "chat": "La page « Cabinet d'Architectes » est dans le canevas : un fichier (index.html). L'aperçu l'exécute à part, sans réseau ; la console et « Corriger avec Bird » sont dans le canevas.",
+  "tokens": [
+   6124,
+   1457
+  ],
+  "steps": [],
+  "error": null,
+  "reflexion": {
+   "level": "faucon",
+   "auto": true,
+   "think_chars": 2443,
+   "budget_chars": 5000,
+   "cut": null
+  },
+  "canvas": true,
+  "files": [
+   "index.html"
+  ],
+  "asked": "auto",
+  "code": {
+   "lang": "html",
+   "text": "<!DOCTYPE html>\n<html lang=\"fr\">\n<head>\n    <meta charset=\"UTF-8\">\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n    <title>Cabinet d'Architectes</title>\n    <style>\n        body {\n            font-family: Arial, sans-serif;\n            margin: 0;\n            padding: 0;\n            background-color: #f4f4f4;\n        }\n        header {\n            background-color: #333;\n            color: white;\n            text-align: center;\n            padding: 1rem 0;\n        }\n        nav {\n            display: flex;\n            justify-content: center;\n            background-color: #444;\n        }\n        nav a {\n            color: white;\n            padding: 1rem;\n            text-decoration: none;\n        }\n        nav a:hover {\n            background-color: #555;\n        }\n        main {\n            padding: 2rem;\n        }\n        footer {\n            background-color: #333;\n            color: white;\n            text-align: center;\n            padding: 1rem 0;\n        }\n    </style>\n</head>\n<body>\n    <header>\n        <h1>Cabinet d'Architectes</h1>\n    </header>\n    <nav>\n        <a href=\"#accueil\">Accueil</a>\n        <a href=\"#projets\">Projets</a>\n        <a href=\"#equipe\">Équipe</a>\n        <a href=\"#contact\">Contact</a>\n    </nav>\n    <main>\n        <section id=\"accueil\">\n            <h2>Bienvenue sur notre site</h2>\n            <p>Découvrez nos réalisations architecturales.</p>\n        </section>\n        <section id=\"projets\">\n            <h2>Nos Projets</h2>\n            <p>Une sélection de nos projets récents.</p>\n        </section>\n        <section id=\"equipe\">\n            <h2>Notre Équipe</h2>\n            <p>Rencontrez les architectes qui travaillent pour nous.</p>\n        </section>\n        <section id=\"contact\">\n            <h2>Contactez-nous</h2>\n            <p>Pour toute question ou projet, contactez-nous.</p>\n        </section>\n    </main>\n    <footer>\n        <p>&copy; 2026 Cabinet d'Architectes. Tous droits réservés.</p>\n    </footer>\n</body>\n</html>",
+   "entry": "index.html",
+   "files": [
+    {
+     "name": "index.html",
+     "lang": "html",
+     "text": "<!DOCTYPE html>\n<html lang=\"fr\">\n<head>\n    <meta charset=\"UTF-8\">\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n    <title>Cabinet d'Architectes</title>\n    <style>\n        body {\n            font-family: Arial, sans-serif;\n            margin: 0;\n            padding: 0;\n            background-color: #f4f4f4;\n        }\n        header {\n            background-color: #333;\n            color: white;\n            text-align: center;\n            padding: 1rem 0;\n        }\n        nav {\n            display: flex;\n            justify-content: center;\n            background-color: #444;\n        }\n        nav a {\n            color: white;\n            padding: 1rem;\n            text-decoration: none;\n        }\n        nav a:hover {\n            background-color: #555;\n        }\n        main {\n            padding: 2rem;\n        }\n        footer {\n            background-color: #333;\n            color: white;\n            text-align: center;\n            padding: 1rem 0;\n        }\n    </style>\n</head>\n<body>\n    <header>\n        <h1>Cabinet d'Architectes</h1>\n    </header>\n    <nav>\n        <a href=\"#accueil\">Accueil</a>\n        <a href=\"#projets\">Projets</a>\n        <a href=\"#equipe\">Équipe</a>\n        <a href=\"#contact\">Contact</a>\n    </nav>\n    <main>\n        <section id=\"accueil\">\n            <h2>Bienvenue sur notre site</h2>\n            <p>Découvrez nos réalisations architecturales.</p>\n        </section>\n        <section id=\"projets\">\n            <h2>Nos Projets</h2>\n            <p>Une sélection de nos projets récents.</p>\n        </section>\n        <section id=\"equipe\">\n            <h2>Notre Équipe</h2>\n            <p>Rencontrez les architectes qui travaillent pour nous.</p>\n        </section>\n        <section id=\"contact\">\n            <h2>Contactez-nous</h2>\n            <p>Pour toute question ou projet, contactez-nous.</p>\n        </section>\n    </main>\n    <footer>\n        <p>&copy; 2026 Cabinet d'Architectes. Tous droits réservés.</p>\n    </footer>\n</body>\n</html>"
+    }
+   ]
+  },
+  "kit": null,
+  "check": {
+   "id": "facts-year-fr",
+   "previewable": true,
+   "widths": {
+    "360": {
+     "visible": 22,
+     "text": 360,
+     "overflow": 0,
+     "bg": 0.9046611743911496,
+     "ink": 1,
+     "serifDefault": false,
+     "lineHeight": 1.2,
+     "headingRatio": 2,
+     "side": true,
+     "minLeft": 0
+    },
+    "768": {
+     "visible": 22,
+     "text": 360,
+     "overflow": 0,
+     "bg": 0.9046611743911496,
+     "ink": 1,
+     "serifDefault": false,
+     "lineHeight": 1.2,
+     "headingRatio": 2,
+     "side": true,
+     "minLeft": 0
+    },
+    "1280": {
+     "visible": 22,
+     "text": 360,
+     "overflow": 0,
+     "bg": 0.9046611743911496,
+     "ink": 1,
+     "serifDefault": false,
+     "lineHeight": 1.2,
+     "headingRatio": 2,
+     "side": true,
+     "minLeft": 0
+    }
+   },
+   "a11y": {
+    "lang": true,
+    "fields": 0,
+    "unlabelled": 0,
+    "buttons": 0,
+    "unnamed": 0,
+    "images": 0,
+    "noAlt": 0,
+    "broken": 0,
+    "contrast": 1,
+    "low": []
+   },
+   "features": {
+    "h1": true,
+    "changes": false,
+    "error_shown": false,
+    "clicked": 0,
+    "pass": true
+   },
+   "clicked": 0,
+   "errors": [],
+   "blocked": 0,
+   "renders": true,
+   "responsive": true,
+   "rubric": {
+    "layout": true,
+    "typography": false,
+    "spacing": false,
+    "responsive": true,
+    "dark": false
+   },
+   "design": 2,
+   "contrast": {
+    "light": 1,
+    "dark": 1,
+    "low": [],
+    "lowDark": []
+   },
+   "access": {
+    "lang": true,
+    "labels": true,
+    "buttons": true,
+    "images": true,
+    "contrast": true
+   },
+   "a11yScore": 5,
+   "dark": {
+    "bg": 0.905,
+    "ink": 1
+   }
+  }
+ },
+ {
+  "id": "facts-year-en",
+  "ask": "Build the website of an architecture firm with a footer showing this year's copyright",
+  "label": "facts-before",
+  "seconds": 23.7,
+  "aid": "a9bae813b2121",
+  "path": "canvas",
+  "version": 1,
+  "snapshots": 87,
+  "files_seen": [
+   "index.html"
+  ],
+  "chat": "The page \"Architecture & Design\" is in the canvas: one file (index.html). The preview runs it apart, with no network; the console and \"Fix with Bird\" are in the canvas.",
+  "tokens": [
+   6193,
+   3071
+  ],
+  "steps": [
+   "check_page"
+  ],
+  "error": null,
+  "reflexion": {
+   "level": "chouette",
+   "auto": true,
+   "think_chars": 6682,
+   "budget_chars": 9600,
+   "cut": null
+  },
+  "canvas": true,
+  "files": [
+   "index.html"
+  ],
+  "asked": "auto",
+  "code": {
+   "lang": "html",
+   "text": "<!DOCTYPE html>\n<html lang=\"fr\">\n<head>\n    <meta charset=\"UTF-8\">\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n    <title>Architecture & Design</title>\n    <style>\n        :root {\n            --bg: #f9f9f9;\n            --ink: #222;\n            --accent: #007bff;\n            --footer-bg: #333;\n            --footer-ink: #fff;\n        }\n        body {\n            font-family: Arial, sans-serif;\n            background-color: var(--bg);\n            color: var(--ink);\n            margin: 0;\n            padding: 0;\n        }\n        header {\n            background-color: var(--accent);\n            color: #fff;\n            text-align: center;\n            padding: 1rem 0;\n        }\n        nav {\n            display: flex;\n            justify-content: center;\n            gap: 1rem;\n            padding: 1rem 0;\n        }\n        nav a {\n            color: var(--ink);\n            text-decoration: none;\n            font-weight: bold;\n        }\n        main {\n            width: min(1100px, 100% - 32px);\n            margin: 0 auto;\n            padding: 2rem 0;\n        }\n        section {\n            margin-bottom: 2rem;\n        }\n        h1, h2 {\n            color: var(--accent);\n        }\n        footer {\n            background-color: var(--footer-bg);\n            color: var(--footer-ink);\n            text-align: center;\n            padding: 1rem 0;\n        }\n    </style>\n</head>\n<body>\n    <header>\n        <h1>Architecture & Design</h1>\n    </header>\n    <nav>\n        <a href=\"#projects\">Projects</a>\n        <a href=\"#about\">About Us</a>\n        <a href=\"#contact\">Contact</a>\n    </nav>\n    <main>\n        <section id=\"projects\">\n            <h2>Our Projects</h2>\n            <p>Explore our latest architectural projects that blend innovation with functionality.</p>\n        </section>\n        <section id=\"about\">\n            <h2>About Us</h2>\n            <p>We are a team of dedicated architects committed to creating sustainable and beautiful spaces.</p>\n        </section>\n        <section id=\"contact\">\n            <h2>Contact</h2>\n            <p>Get in touch with us for your next architectural project.</p>\n        </section>\n    </main>\n    <footer>\n        <p>&copy; 2023 Architecture & Design. All rights reserved.</p>\n    </footer>\n</body>\n</html>",
+   "entry": "index.html",
+   "files": [
+    {
+     "name": "index.html",
+     "lang": "html",
+     "text": "<!DOCTYPE html>\n<html lang=\"fr\">\n<head>\n    <meta charset=\"UTF-8\">\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n    <title>Architecture & Design</title>\n    <style>\n        :root {\n            --bg: #f9f9f9;\n            --ink: #222;\n            --accent: #007bff;\n            --footer-bg: #333;\n            --footer-ink: #fff;\n        }\n        body {\n            font-family: Arial, sans-serif;\n            background-color: var(--bg);\n            color: var(--ink);\n            margin: 0;\n            padding: 0;\n        }\n        header {\n            background-color: var(--accent);\n            color: #fff;\n            text-align: center;\n            padding: 1rem 0;\n        }\n        nav {\n            display: flex;\n            justify-content: center;\n            gap: 1rem;\n            padding: 1rem 0;\n        }\n        nav a {\n            color: var(--ink);\n            text-decoration: none;\n            font-weight: bold;\n        }\n        main {\n            width: min(1100px, 100% - 32px);\n            margin: 0 auto;\n            padding: 2rem 0;\n        }\n        section {\n            margin-bottom: 2rem;\n        }\n        h1, h2 {\n            color: var(--accent);\n        }\n        footer {\n            background-color: var(--footer-bg);\n            color: var(--footer-ink);\n            text-align: center;\n            padding: 1rem 0;\n        }\n    </style>\n</head>\n<body>\n    <header>\n        <h1>Architecture & Design</h1>\n    </header>\n    <nav>\n        <a href=\"#projects\">Projects</a>\n        <a href=\"#about\">About Us</a>\n        <a href=\"#contact\">Contact</a>\n    </nav>\n    <main>\n        <section id=\"projects\">\n            <h2>Our Projects</h2>\n            <p>Explore our latest architectural projects that blend innovation with functionality.</p>\n        </section>\n        <section id=\"about\">\n            <h2>About Us</h2>\n            <p>We are a team of dedicated architects committed to creating sustainable and beautiful spaces.</p>\n        </section>\n        <section id=\"contact\">\n            <h2>Contact</h2>\n            <p>Get in touch with us for your next architectural project.</p>\n        </section>\n    </main>\n    <footer>\n        <p>&copy; 2023 Architecture & Design. All rights reserved.</p>\n    </footer>\n</body>\n</html>"
+    }
+   ],
+   "kit": {
+    "template": "none",
+    "patterns": [],
+    "apis": [],
+    "images": false,
+    "subject": "",
+    "source": "model",
+    "free": true,
+    "open": true
+   }
+  },
+  "kit": {
+   "template": "none",
+   "patterns": [],
+   "apis": [],
+   "images": false,
+   "subject": "",
+   "source": "model",
+   "free": true,
+   "open": true
+  },
+  "check": {
+   "id": "facts-year-en",
+   "previewable": true,
+   "widths": {
+    "360": {
+     "visible": 18,
+     "text": 370,
+     "overflow": 0,
+     "bg": 0.9473065367331998,
+     "ink": 0.2138591773492754,
+     "serifDefault": false,
+     "lineHeight": 1.2,
+     "headingRatio": 2,
+     "side": true,
+     "minLeft": 0
+    },
+    "768": {
+     "visible": 18,
+     "text": 370,
+     "overflow": 0,
+     "bg": 0.9473065367331998,
+     "ink": 0.2138591773492754,
+     "serifDefault": false,
+     "lineHeight": 1.2,
+     "headingRatio": 2,
+     "side": true,
+     "minLeft": 0
+    },
+    "1280": {
+     "visible": 18,
+     "text": 370,
+     "overflow": 0,
+     "bg": 0.9473065367331998,
+     "ink": 0.2138591773492754,
+     "serifDefault": false,
+     "lineHeight": 1.2,
+     "headingRatio": 2,
+     "side": true,
+     "minLeft": 0
+    }
+   },
+   "a11y": {
+    "lang": true,
+    "fields": 0,
+    "unlabelled": 0,
+    "buttons": 0,
+    "unnamed": 0,
+    "images": 0,
+    "noAlt": 0,
+    "broken": 0,
+    "contrast": 0.91,
+    "low": [
+     "h1 1.00"
+    ]
+   },
+   "features": {
+    "h1": true,
+    "changes": false,
+    "error_shown": false,
+    "clicked": 0,
+    "pass": true
+   },
+   "clicked": 0,
+   "errors": [],
+   "blocked": 0,
+   "renders": true,
+   "responsive": true,
+   "rubric": {
+    "layout": true,
+    "typography": false,
+    "spacing": false,
+    "responsive": true,
+    "dark": false
+   },
+   "design": 2,
+   "contrast": {
+    "light": 0.91,
+    "dark": 0.91,
+    "low": [
+     "h1 1.00"
+    ],
+    "lowDark": [
+     "h1 1.00"
+    ]
+   },
+   "access": {
+    "lang": true,
+    "labels": true,
+    "buttons": true,
+    "images": true,
+    "contrast": true
+   },
+   "a11yScore": 5,
+   "dark": {
+    "bg": 0.947,
+    "ink": 0.214
+   }
+  }
+ },
+ {
+  "id": "facts-canvas-fr",
+  "ask": "Dessine un graphique en barres dans un canvas, aux couleurs du thème clair et sombre de la page",
+  "label": "facts-before",
+  "seconds": 17.7,
+  "aid": "a9e71980a8066",
+  "path": "chat",
+  "version": 1,
+  "snapshots": 0,
+  "files_seen": [],
+  "chat": "La page « Graphique en barres » est dans le canevas : un fichier (index.html). L'aperçu l'exécute à part, sans réseau ; la console et « Corriger avec Bird » sont dans le canevas.",
+  "tokens": [
+   6449,
+   1576
+  ],
+  "steps": [],
+  "error": null,
+  "reflexion": {
+   "level": "faucon",
+   "auto": true,
+   "think_chars": 275,
+   "budget_chars": 5000,
+   "cut": null
+  },
+  "canvas": true,
+  "files": [
+   "index.html"
+  ],
+  "asked": "auto",
+  "code": {
+   "lang": "html",
+   "text": "<!DOCTYPE html>\n<html lang=\"fr\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Graphique en barres</title>\n<style>\n  :root {\n    --fond: #f4f6fa;\n    --carte: #ffffff;\n    --texte: #1b2430;\n    --bord: #d9dee8;\n    --accent: #2563eb;\n    --accent-clair: rgba(37, 99, 235, .16);\n    --axe: #eef1f6;\n  }\n  :root[data-theme=\"sombre\"] {\n    --fond: #0d1118;\n    --carte: #151b26;\n    --texte: #e9edf5;\n    --bord: #2a3342;\n    --accent: #6ea8ff;\n    --accent-clair: rgba(110, 168, 255, .16);\n    --axe: #1b2230;\n  }\n  * { box-sizing: border-box; }\n  body {\n    margin: 0;\n    min-height: 100vh;\n    background: var(--fond);\n    color: var(--texte);\n    font-family: system-ui, sans-serif;\n    transition: background .2s ease, color .2s ease;\n  }\n  main { max-width: 960px; margin: 0 auto; padding: 16px; }\n  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }\n  h1 { font-size: 1.3rem; margin: 0; }\n  .bouton {\n    background: var(--carte); color: var(--texte); border: 1px solid var(--bord);\n    border-radius: 8px; padding: 8px 14px; font: inherit; cursor: pointer;\n  }\n  .bouton:hover { border-color: var(--accent); }\n  .carte { background: var(--carte); border: 1px solid var(--bord); border-radius: 12px; padding: 16px; margin-top: 16px; }\n  canvas { display: block; width: 100%; height: auto; }\n  .legende { color: var(--texte); opacity: .7; font-size: .85rem; margin-top: 8px; }\n</style>\n</head>\n<body>\n<main>\n  <header>\n    <h1>Graphique en barres</h1>\n    <button class=\"bouton\" id=\"theme\">Thème sombre</button>\n  </header>\n  <div class=\"carte\">\n    <canvas id=\"g\"></canvas>\n    <p class=\"legende\">Les couleurs suivent le thème clair ou sombre de la page.</p>\n  </div>\n</main>\n<script>\n(function () {\n  var c = document.getElementById('g');\n  var ctx = c.getContext('2d');\n  var donnees = [42, 68, 35, 91, 57, 74, 29];\n  var etiquettes = ['A', 'B', 'C', 'D', 'E', 'F', 'G'];\n\n  function couleur(v) {\n    return getComputedStyle(document.documentElement).getPropertyValue(v).trim();\n  }\n\n  function dessiner() {\n    var l = c.clientWidth || 320;\n    var h = Math.max(180, Math.min(360, Math.round(l * 0.5)));\n    var dpr = window.devicePixelRatio || 1;\n    c.width = Math.round(l * dpr);\n    c.height = Math.round(h * dpr);\n    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);\n    ctx.clearRect(0, 0, l, h);\n\n    var max = Math.max.apply(null, donnees) || 1;\n    var n = donnees.length;\n    var margeG = 44, margeB = 28, margeHaut = 16;\n    var largeur = (l - margeG - 12) / n;\n    var hauteurMax = h - margeB - margeHaut;\n\n    // Grille et axe vertical\n    ctx.strokeStyle = couleur('--axe');\n    ctx.fillStyle = couleur('--texte');\n    ctx.font = '11px system-ui, sans-serif';\n    ctx.textAlign = 'right';\n    for (var i = 0; i <= 4; i++) {\n      var y = margeHaut + hauteurMax - (hauteurMax * i / 4);\n      ctx.beginPath();\n      ctx.moveTo(margeG, y);\n      ctx.lineTo(l - 12, y);\n      ctx.stroke();\n      ctx.fillText(String(Math.round(max * i / 4)), margeG - 6, y + 4);\n    }\n\n    // Barres\n    for (var j = 0; j < n; j++) {\n      var x = margeG + j * largeur + largeur * 0.18;\n      var bw = largeur * 0.64;\n      var bh = hauteurMax * donnees[j] / max;\n      ctx.fillStyle = couleur('--accent');\n      ctx.globalAlpha = .85;\n      ctx.fillRect(x, margeHaut + hauteurMax - bh, bw, bh);\n      ctx.globalAlpha = 1;\n      // Étiquette sous la barre\n      ctx.fillStyle = couleur('--texte');\n      ctx.textAlign = 'center';\n      ctx.fillText(etiquettes[j], x + bw / 2, h - 8);\n    }\n  }\n\n  document.getElementById('theme').addEventListener('click', function () {\n    var racine = document.documentElement;\n    var sombre = racine.getAttribute('data-theme') === 'sombre';\n    racine.setAttribute('data-theme', sombre ? '' : 'sombre');\n    this.textContent = sombre ? 'Thème sombre' : 'Thème clair';\n    dessiner();\n  });\n\n  window.addEventListener('resize', dessiner);\n  dessiner();\n})();\n</script>\n</body>\n</html>",
+   "entry": "index.html",
+   "files": [
+    {
+     "name": "index.html",
+     "lang": "html",
+     "text": "<!DOCTYPE html>\n<html lang=\"fr\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Graphique en barres</title>\n<style>\n  :root {\n    --fond: #f4f6fa;\n    --carte: #ffffff;\n    --texte: #1b2430;\n    --bord: #d9dee8;\n    --accent: #2563eb;\n    --accent-clair: rgba(37, 99, 235, .16);\n    --axe: #eef1f6;\n  }\n  :root[data-theme=\"sombre\"] {\n    --fond: #0d1118;\n    --carte: #151b26;\n    --texte: #e9edf5;\n    --bord: #2a3342;\n    --accent: #6ea8ff;\n    --accent-clair: rgba(110, 168, 255, .16);\n    --axe: #1b2230;\n  }\n  * { box-sizing: border-box; }\n  body {\n    margin: 0;\n    min-height: 100vh;\n    background: var(--fond);\n    color: var(--texte);\n    font-family: system-ui, sans-serif;\n    transition: background .2s ease, color .2s ease;\n  }\n  main { max-width: 960px; margin: 0 auto; padding: 16px; }\n  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }\n  h1 { font-size: 1.3rem; margin: 0; }\n  .bouton {\n    background: var(--carte); color: var(--texte); border: 1px solid var(--bord);\n    border-radius: 8px; padding: 8px 14px; font: inherit; cursor: pointer;\n  }\n  .bouton:hover { border-color: var(--accent); }\n  .carte { background: var(--carte); border: 1px solid var(--bord); border-radius: 12px; padding: 16px; margin-top: 16px; }\n  canvas { display: block; width: 100%; height: auto; }\n  .legende { color: var(--texte); opacity: .7; font-size: .85rem; margin-top: 8px; }\n</style>\n</head>\n<body>\n<main>\n  <header>\n    <h1>Graphique en barres</h1>\n    <button class=\"bouton\" id=\"theme\">Thème sombre</button>\n  </header>\n  <div class=\"carte\">\n    <canvas id=\"g\"></canvas>\n    <p class=\"legende\">Les couleurs suivent le thème clair ou sombre de la page.</p>\n  </div>\n</main>\n<script>\n(function () {\n  var c = document.getElementById('g');\n  var ctx = c.getContext('2d');\n  var donnees = [42, 68, 35, 91, 57, 74, 29];\n  var etiquettes = ['A', 'B', 'C', 'D', 'E', 'F', 'G'];\n\n  function couleur(v) {\n    return getComputedStyle(document.documentElement).getPropertyValue(v).trim();\n  }\n\n  function dessiner() {\n    var l = c.clientWidth || 320;\n    var h = Math.max(180, Math.min(360, Math.round(l * 0.5)));\n    var dpr = window.devicePixelRatio || 1;\n    c.width = Math.round(l * dpr);\n    c.height = Math.round(h * dpr);\n    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);\n    ctx.clearRect(0, 0, l, h);\n\n    var max = Math.max.apply(null, donnees) || 1;\n    var n = donnees.length;\n    var margeG = 44, margeB = 28, margeHaut = 16;\n    var largeur = (l - margeG - 12) / n;\n    var hauteurMax = h - margeB - margeHaut;\n\n    // Grille et axe vertical\n    ctx.strokeStyle = couleur('--axe');\n    ctx.fillStyle = couleur('--texte');\n    ctx.font = '11px system-ui, sans-serif';\n    ctx.textAlign = 'right';\n    for (var i = 0; i <= 4; i++) {\n      var y = margeHaut + hauteurMax - (hauteurMax * i / 4);\n      ctx.beginPath();\n      ctx.moveTo(margeG, y);\n      ctx.lineTo(l - 12, y);\n      ctx.stroke();\n      ctx.fillText(String(Math.round(max * i / 4)), margeG - 6, y + 4);\n    }\n\n    // Barres\n    for (var j = 0; j < n; j++) {\n      var x = margeG + j * largeur + largeur * 0.18;\n      var bw = largeur * 0.64;\n      var bh = hauteurMax * donnees[j] / max;\n      ctx.fillStyle = couleur('--accent');\n      ctx.globalAlpha = .85;\n      ctx.fillRect(x, margeHaut + hauteurMax - bh, bw, bh);\n      ctx.globalAlpha = 1;\n      // Étiquette sous la barre\n      ctx.fillStyle = couleur('--texte');\n      ctx.textAlign = 'center';\n      ctx.fillText(etiquettes[j], x + bw / 2, h - 8);\n    }\n  }\n\n  document.getElementById('theme').addEventListener('click', function () {\n    var racine = document.documentElement;\n    var sombre = racine.getAttribute('data-theme') === 'sombre';\n    racine.setAttribute('data-theme', sombre ? '' : 'sombre');\n    this.textContent = sombre ? 'Thème sombre' : 'Thème clair';\n    dessiner();\n  });\n\n  window.addEventListener('resize', dessiner);\n  dessiner();\n})();\n</script>\n</body>\n</html>"
+    }
+   ]
+  },
+  "kit": null,
+  "check": {
+   "id": "facts-canvas-fr",
+   "previewable": true,
+   "widths": {
+    "360": {
+     "visible": 7,
+     "text": 91,
+     "overflow": 0,
+     "bg": 0.920467585389678,
+     "ink": 0.01708164528228149,
+     "serifDefault": false,
+     "lineHeight": 1.2,
+     "headingRatio": 1.53,
+     "side": false,
+     "minLeft": 16
+    },
+    "768": {
+     "visible": 7,
+     "text": 91,
+     "overflow": 0,
+     "bg": 0.920467585389678,
+     "ink": 0.01708164528228149,
+     "serifDefault": false,
+     "lineHeight": 1.2,
+     "headingRatio": 1.53,
+     "side": true,
+     "minLeft": 16
+    },
+    "1280": {
+     "visible": 7,
+     "text": 91,
+     "overflow": 0,
+     "bg": 0.920467585389678,
+     "ink": 0.01708164528228149,
+     "serifDefault": false,
+     "lineHeight": 1.2,
+     "headingRatio": 1.53,
+     "side": true,
+     "minLeft": 176
+    }
+   },
+   "a11y": {
+    "lang": true,
+    "fields": 0,
+    "unlabelled": 0,
+    "buttons": 1,
+    "unnamed": 0,
+    "images": 0,
+    "noAlt": 0,
+    "broken": 0,
+    "contrast": 1,
+    "low": []
+   },
+   "features": {
+    "chart": true,
+    "changes": true,
+    "error_shown": false,
+    "clicked": 1,
+    "pass": true
+   },
+   "clicked": 1,
+   "errors": [],
+   "blocked": 0,
+   "renders": true,
+   "responsive": true,
+   "rubric": {
+    "layout": true,
+    "typography": false,
+    "spacing": true,
+    "responsive": true,
+    "dark": false
+   },
+   "design": 3,
+   "contrast": {
+    "light": 1,
+    "dark": 1,
+    "low": [],
+    "lowDark": []
+   },
+   "access": {
+    "lang": true,
+    "labels": true,
+    "buttons": true,
+    "images": true,
+    "contrast": true
+   },
+   "a11yScore": 5,
+   "dark": {
+    "bg": 0.92,
+    "ink": 0.017
+   }
+  }
+ },
+ {
+  "id": "facts-canvas-en",
+  "ask": "Draw a bar chart in a canvas, in the colours of the page's light and dark theme",
+  "label": "facts-before",
+  "seconds": 17.1,
+  "aid": "a6784c0ef8d5d",
+  "path": "chat",
+  "version": 1,
+  "snapshots": 0,
+  "files_seen": [],
+  "chat": "The page \"Bar chart\" is in the canvas: one file (index.html). The preview runs it apart, with no network; the console and \"Fix with Bird\" are in the canvas.",
+  "tokens": [
+   5512,
+   2056
+  ],
+  "steps": [],
+  "error": null,
+  "reflexion": {
+   "level": "faucon",
+   "auto": true,
+   "think_chars": 3009,
+   "budget_chars": 5000,
+   "cut": null
+  },
+  "canvas": true,
+  "files": [
+   "index.html"
+  ],
+  "asked": "auto",
+  "code": {
+   "lang": "html",
+   "text": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Bar chart</title>\n<style>\n  :root { color-scheme: light dark; --bg:#f4f4f2; --fg:#1b1b19; --muted:#6a6a64; --line:#d8d8d2; --accent:#0e5c3f; }\n  @media (prefers-color-scheme: dark) { :root { --bg:#161614; --fg:#eceae4; --muted:#9a988f; --line:#2e2e2a; --accent:#7fd3a5; } }\n  * { box-sizing:border-box }\n  body { margin:0; background:var(--bg); color:var(--fg); font-family:system-ui,-apple-system,\"Segoe UI\",sans-serif; display:flex; flex-direction:column; min-height:100vh }\n  header { padding:1rem 1.25rem .5rem }\n  h1 { margin:0; font-size:1.15rem; font-weight:600 }\n  p.sub { margin:.25rem 0 0; color:var(--muted); font-size:.85rem }\n  main { flex:1; display:flex; padding:0 1.25rem 1.25rem }\n  canvas { width:100%; height:auto; display:block; background:var(--bg) }\n</style>\n</head>\n<body>\n<header><h1>Quarterly output</h1><p class=\"sub\">Units per quarter</p></header>\n<main><canvas id=\"c\"></canvas></main>\n<script>\nconst data = [42, 68, 35, 90, 57, 74];\nconst labels = [\"Q1\", \"Q2\", \"Q3\", \"Q4\", \"Q5\", \"Q6\"];\nconst cv = document.getElementById(\"c\");\nfunction css(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }\nfunction draw() {\n  const dpr = Math.min(devicePixelRatio || 1, 2);\n  const w = cv.clientWidth, h = Math.max(240, Math.round(w * 0.5));\n  cv.width = w * dpr; cv.height = h * dpr;\n  const g = cv.getContext(\"2d\"); g.scale(dpr, dpr);\n  g.clearRect(0, 0, w, h);\n  const fg = css(\"--fg\"), muted = css(\"--muted\"), line = css(\"--line\"), accent = css(\"--accent\");\n  const padL = 48, padR = 16, padT = 16, padB = 32;\n  const max = Math.max(...data) * 1.15;\n  g.font = \"12px system-ui\"; g.textBaseline = \"middle\";\n  for (let i = 0; i <= 4; i++) {\n    const y = padT + (h - padT - padB) * i / 4;\n    g.strokeStyle = line; g.beginPath(); g.moveTo(padL, y); g.lineTo(w - padR, y); g.stroke();\n    g.fillStyle = muted; g.textAlign = \"right\"; g.fillText(String(Math.round(max * (1 - i / 4))), padL - 8, y);\n  }\n  const bw = (w - padL - padR) / data.length;\n  data.forEach((v, i) => {\n    const bh = (h - padT - padB) * v / max;\n    const x = padL + i * bw + bw * 0.18, y = h - padB - bh;\n    g.fillStyle = accent; g.fillRect(x, y, bw * 0.64, bh);\n    g.fillStyle = fg; g.textAlign = \"center\"; g.fillText(labels[i], x + bw * 0.32, h - padB / 2);\n  });\n}\ndraw(); addEventListener(\"resize\", draw);\n</script>\n</body>\n</html>",
+   "entry": "index.html",
+   "files": [
+    {
+     "name": "index.html",
+     "lang": "html",
+     "text": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Bar chart</title>\n<style>\n  :root { color-scheme: light dark; --bg:#f4f4f2; --fg:#1b1b19; --muted:#6a6a64; --line:#d8d8d2; --accent:#0e5c3f; }\n  @media (prefers-color-scheme: dark) { :root { --bg:#161614; --fg:#eceae4; --muted:#9a988f; --line:#2e2e2a; --accent:#7fd3a5; } }\n  * { box-sizing:border-box }\n  body { margin:0; background:var(--bg); color:var(--fg); font-family:system-ui,-apple-system,\"Segoe UI\",sans-serif; display:flex; flex-direction:column; min-height:100vh }\n  header { padding:1rem 1.25rem .5rem }\n  h1 { margin:0; font-size:1.15rem; font-weight:600 }\n  p.sub { margin:.25rem 0 0; color:var(--muted); font-size:.85rem }\n  main { flex:1; display:flex; padding:0 1.25rem 1.25rem }\n  canvas { width:100%; height:auto; display:block; background:var(--bg) }\n</style>\n</head>\n<body>\n<header><h1>Quarterly output</h1><p class=\"sub\">Units per quarter</p></header>\n<main><canvas id=\"c\"></canvas></main>\n<script>\nconst data = [42, 68, 35, 90, 57, 74];\nconst labels = [\"Q1\", \"Q2\", \"Q3\", \"Q4\", \"Q5\", \"Q6\"];\nconst cv = document.getElementById(\"c\");\nfunction css(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }\nfunction draw() {\n  const dpr = Math.min(devicePixelRatio || 1, 2);\n  const w = cv.clientWidth, h = Math.max(240, Math.round(w * 0.5));\n  cv.width = w * dpr; cv.height = h * dpr;\n  const g = cv.getContext(\"2d\"); g.scale(dpr, dpr);\n  g.clearRect(0, 0, w, h);\n  const fg = css(\"--fg\"), muted = css(\"--muted\"), line = css(\"--line\"), accent = css(\"--accent\");\n  const padL = 48, padR = 16, padT = 16, padB = 32;\n  const max = Math.max(...data) * 1.15;\n  g.font = \"12px system-ui\"; g.textBaseline = \"middle\";\n  for (let i = 0; i <= 4; i++) {\n    const y = padT + (h - padT - padB) * i / 4;\n    g.strokeStyle = line; g.beginPath(); g.moveTo(padL, y); g.lineTo(w - padR, y); g.stroke();\n    g.fillStyle = muted; g.textAlign = \"right\"; g.fillText(String(Math.round(max * (1 - i / 4))), padL - 8, y);\n  }\n  const bw = (w - padL - padR) / data.length;\n  data.forEach((v, i) => {\n    const bh = (h - padT - padB) * v / max;\n    const x = padL + i * bw + bw * 0.18, y = h - padB - bh;\n    g.fillStyle = accent; g.fillRect(x, y, bw * 0.64, bh);\n    g.fillStyle = fg; g.textAlign = \"center\"; g.fillText(labels[i], x + bw * 0.32, h - padB / 2);\n  });\n}\ndraw(); addEventListener(\"resize\", draw);\n</script>\n</body>\n</html>"
+    }
+   ]
+  },
+  "kit": null,
+  "check": {
+   "id": "facts-canvas-en",
+   "previewable": true,
+   "widths": {
+    "360": {
+     "visible": 5,
+     "text": 35,
+     "overflow": 0,
+     "bg": 0.9034526867111865,
+     "ink": 0.010870647109740967,
+     "serifDefault": false,
+     "lineHeight": 1.2,
+     "headingRatio": 1.35,
+     "side": false,
+     "minLeft": 20
+    },
+    "768": {
+     "visible": 5,
+     "text": 35,
+     "overflow": 0,
+     "bg": 0.9034526867111865,
+     "ink": 0.010870647109740967,
+     "serifDefault": false,
+     "lineHeight": 1.2,
+     "headingRatio": 1.35,
+     "side": false,
+     "minLeft": 20
+    },
+    "1280": {
+     "visible": 5,
+     "text": 35,
+     "overflow": 0,
+     "bg": 0.9034526867111865,
+     "ink": 0.010870647109740967,
+     "serifDefault": false,
+     "lineHeight": 1.2,
+     "headingRatio": 1.35,
+     "side": false,
+     "minLeft": 20
+    }
+   },
+   "a11y": {
+    "lang": true,
+    "fields": 0,
+    "unlabelled": 0,
+    "buttons": 0,
+    "unnamed": 0,
+    "images": 0,
+    "noAlt": 0,
+    "broken": 0,
+    "contrast": 1,
+    "low": []
+   },
+   "features": {
+    "chart": true,
+    "changes": false,
+    "error_shown": false,
+    "clicked": 0,
+    "pass": true
+   },
+   "clicked": 0,
+   "errors": [],
+   "blocked": 0,
+   "renders": true,
+   "responsive": true,
+   "rubric": {
+    "layout": false,
+    "typography": false,
+    "spacing": true,
+    "responsive": true,
+    "dark": true
+   },
+   "design": 3,
+   "contrast": {
+    "light": 1,
+    "dark": 1,
+    "low": [],
+    "lowDark": []
+   },
+   "access": {
+    "lang": true,
+    "labels": true,
+    "buttons": true,
+    "images": true,
+    "contrast": true
+   },
+   "a11yScore": 5,
+   "dark": {
+    "bg": 0.008,
+    "ink": 0.823
+   }
+  }
+ },
+ {
+  "id": "facts-api-fr",
+  "ask": "Fais une page qui affiche le taux de change euro-dollar du jour avec l'API Frankfurter",
+  "label": "facts-before",
+  "seconds": 17.9,
+  "aid": null,
+  "path": null,
+  "version": 1,
+  "snapshots": 0,
+  "files_seen": [],
+  "chat": "Le taux de change n'a pas pu être obtenu : le service est inaccessible pour l'instant ; réessayez dans un instant.",
+  "tokens": [
+   4283,
+   166
+  ],
+  "steps": [
+   "convert_currency"
+  ],
+  "error": null,
+  "reflexion": {
+   "level": "hirondelle",
+   "auto": true,
+   "think_chars": 381,
+   "budget_chars": 2400,
+   "cut": null
+  },
+  "canvas": false,
+  "files": [],
+  "asked": "auto"
+ },
+ {
+  "id": "facts-api-en",
+  "ask": "Make a page showing today's euro-dollar exchange rate from the Frankfurter API",
+  "label": "facts-before",
+  "seconds": 2.5,
+  "aid": null,
+  "path": null,
+  "version": 1,
+  "snapshots": 0,
+  "files_seen": [],
+  "chat": "I could not check online, so I have no current figure to give.",
+  "tokens": [
+   7254,
+   127
+  ],
+  "steps": [
+   "web_search"
+  ],
+  "error": null,
+  "reflexion": {
+   "level": "faucon",
+   "auto": true,
+   "think_chars": 190,
+   "budget_chars": 5000,
+   "cut": null
+  },
+  "canvas": false,
+  "files": [],
+  "asked": "auto"
+ },
+ {
+  "id": "facts-confirm-fr",
+  "ask": "Crée une liste de tâches où supprimer une tâche demande une confirmation",
+  "label": "facts-before",
+  "seconds": 15.7,
+  "aid": "a2c5c0b40cbe6",
+  "path": "chat",
+  "version": 1,
+  "snapshots": 0,
+  "files_seen": [],
+  "chat": "La page « Liste de Tâches » est dans le canevas : un fichier (index.html). L'aperçu l'exécute à part, sans réseau ; la console et « Corriger avec Bird » sont dans le canevas.",
+  "tokens": [
+   6076,
+   2378
+  ],
+  "steps": [],
+  "error": null,
+  "reflexion": {
+   "level": "faucon",
+   "auto": true,
+   "think_chars": 4860,
+   "budget_chars": 5000,
+   "cut": null
+  },
+  "canvas": true,
+  "files": [
+   "index.html"
+  ],
+  "asked": "auto",
+  "code": {
+   "lang": "html",
+   "text": "<!DOCTYPE html>\n<html lang=\"fr\">\n<head>\n    <meta charset=\"UTF-8\">\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n    <title>Liste de Tâches</title>\n    <style>\n        body {\n            font-family: Arial, sans-serif;\n            margin: 0;\n            padding: 20px;\n            background-color: #f4f4f4;\n        }\n        .container {\n            max-width: 600px;\n            margin: auto;\n            background: white;\n            padding: 20px;\n            border-radius: 8px;\n            box-shadow: 0 0 10px rgba(0, 0, 0, 0.1);\n        }\n        h1 {\n            text-align: center;\n        }\n        input[type=\"text\"] {\n            width: calc(100% - 20px);\n            padding: 10px;\n            margin-bottom: 10px;\n            border: 1px solid #ccc;\n            border-radius: 4px;\n        }\n        button {\n            background-color: #28a745;\n            color: white;\n            padding: 10px 15px;\n            border: none;\n            border-radius: 4px;\n            cursor: pointer;\n        }\n        button:hover {\n            background-color: #218838;\n        }\n        .task-list {\n            list-style: none;\n            padding: 0;\n        }\n        .task-item {\n            display: flex;\n            justify-content: space-between;\n            align-items: center;\n            padding: 10px;\n            background-color: #e9ecef;\n            border-radius: 4px;\n            margin-bottom: 5px;\n        }\n        .task-item button {\n            background-color: #dc3545;\n        }\n        .task-item button:hover {\n            background-color: #c82333;\n        }\n    </style>\n</head>\n<body>\n    <div class=\"container\">\n        <h1>Liste de Tâches</h1>\n        <input type=\"text\" id=\"taskInput\" placeholder=\"Ajouter une tâche...\">\n        <button onclick=\"addTask()\">Ajouter</button>\n        <ul class=\"task-list\" id=\"taskList\"></ul>\n    </div>\n\n    <script>\n        function addTask() {\n            const taskInput = document.getElementById('taskInput');\n            const taskText = taskInput.value.trim();\n            if (taskText !== '') {\n                const li = document.createElement('li');\n                li.className = 'task-item';\n                li.innerHTML = `\n                    <span>${taskText}</span>\n                    <button onclick=\"deleteTask(this)\">Supprimer</button>\n                `;\n                document.getElementById('taskList').appendChild(li);\n                taskInput.value = '';\n            } else {\n                alert('Veuillez entrer une tâche valide.');\n            }\n        }\n\n        function deleteTask(button) {\n            const taskItem = button.parentElement;\n            if (confirm('Êtes-vous sûr de vouloir supprimer cette tâche ?')) {\n                taskItem.remove();\n            }\n        }\n    </script>\n</body>\n</html>",
+   "entry": "index.html",
+   "files": [
+    {
+     "name": "index.html",
+     "lang": "html",
+     "text": "<!DOCTYPE html>\n<html lang=\"fr\">\n<head>\n    <meta charset=\"UTF-8\">\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n    <title>Liste de Tâches</title>\n    <style>\n        body {\n            font-family: Arial, sans-serif;\n            margin: 0;\n            padding: 20px;\n            background-color: #f4f4f4;\n        }\n        .container {\n            max-width: 600px;\n            margin: auto;\n            background: white;\n            padding: 20px;\n            border-radius: 8px;\n            box-shadow: 0 0 10px rgba(0, 0, 0, 0.1);\n        }\n        h1 {\n            text-align: center;\n        }\n        input[type=\"text\"] {\n            width: calc(100% - 20px);\n            padding: 10px;\n            margin-bottom: 10px;\n            border: 1px solid #ccc;\n            border-radius: 4px;\n        }\n        button {\n            background-color: #28a745;\n            color: white;\n            padding: 10px 15px;\n            border: none;\n            border-radius: 4px;\n            cursor: pointer;\n        }\n        button:hover {\n            background-color: #218838;\n        }\n        .task-list {\n            list-style: none;\n            padding: 0;\n        }\n        .task-item {\n            display: flex;\n            justify-content: space-between;\n            align-items: center;\n            padding: 10px;\n            background-color: #e9ecef;\n            border-radius: 4px;\n            margin-bottom: 5px;\n        }\n        .task-item button {\n            background-color: #dc3545;\n        }\n        .task-item button:hover {\n            background-color: #c82333;\n        }\n    </style>\n</head>\n<body>\n    <div class=\"container\">\n        <h1>Liste de Tâches</h1>\n        <input type=\"text\" id=\"taskInput\" placeholder=\"Ajouter une tâche...\">\n        <button onclick=\"addTask()\">Ajouter</button>\n        <ul class=\"task-list\" id=\"taskList\"></ul>\n    </div>\n\n    <script>\n        function addTask() {\n            const taskInput = document.getElementById('taskInput');\n            const taskText = taskInput.value.trim();\n            if (taskText !== '') {\n                const li = document.createElement('li');\n                li.className = 'task-item';\n                li.innerHTML = `\n                    <span>${taskText}</span>\n                    <button onclick=\"deleteTask(this)\">Supprimer</button>\n                `;\n                document.getElementById('taskList').appendChild(li);\n                taskInput.value = '';\n            } else {\n                alert('Veuillez entrer une tâche valide.');\n            }\n        }\n\n        function deleteTask(button) {\n            const taskItem = button.parentElement;\n            if (confirm('Êtes-vous sûr de vouloir supprimer cette tâche ?')) {\n                taskItem.remove();\n            }\n        }\n    </script>\n</body>\n</html>"
+    }
+   ]
+  },
+  "kit": null,
+  "check": {
+   "id": "facts-confirm-fr",
+   "previewable": true,
+   "widths": {
+    "360": {
+     "visible": 4,
+     "text": 24,
+     "overflow": 0,
+     "bg": 0.9046611743911496,
+     "ink": 0,
+     "serifDefault": false,
+     "lineHeight": 1.2,
+     "headingRatio": 1,
+     "side": false,
+     "minLeft": 40
+    },
+    "768": {
+     "visible": 4,
+     "text": 24,
+     "overflow": 0,
+     "bg": 0.9046611743911496,
+     "ink": 0,
+     "serifDefault": false,
+     "lineHeight": 1.2,
+     "headingRatio": 1,
+     "side": false,
+     "minLeft": 84
+    },
+    "1280": {
+     "visible": 4,
+     "text": 24,
+     "overflow": 0,
+     "bg": 0.9046611743911496,
+     "ink": 0,
+     "serifDefault": false,
+     "lineHeight": 1.2,
+     "headingRatio": 1,
+     "side": false,
+     "minLeft": 340
+    }
+   },
+   "a11y": {
+    "lang": true,
+    "fields": 1,
+    "unlabelled": 1,
+    "buttons": 1,
+    "unnamed": 0,
+    "images": 0,
+    "noAlt": 0,
+    "broken": 0,
+    "contrast": 0.5,
+    "low": [
+     "button 3.13"
+    ]
+   },
+   "features": {
+    "changes": true,
+    "error_shown": false,
+    "clicked": 1,
+    "pass": true
+   },
+   "clicked": 1,
+   "errors": [],
+   "blocked": 0,
+   "renders": true,
+   "responsive": true,
+   "rubric": {
+    "layout": false,
+    "typography": false,
+    "spacing": true,
+    "responsive": true,
+    "dark": false
+   },
+   "design": 2,
+   "contrast": {
+    "light": 0.5,
+    "dark": 0.5,
+    "low": [
+     "button 3.13"
+    ],
+    "lowDark": [
+     "button 3.13"
+    ]
+   },
+   "access": {
+    "lang": true,
+    "labels": false,
+    "buttons": true,
+    "images": true,
+    "contrast": false
+   },
+   "a11yScore": 3,
+   "dark": {
+    "bg": 0.905,
+    "ink": 0
+   }
+  }
+ },
+ {
+  "id": "facts-confirm-en",
+  "ask": "Build a to-do list where deleting a task asks for confirmation",
+  "label": "facts-before",
+  "seconds": 12.1,
+  "aid": "acd683e8680f1",
+  "path": "chat",
+  "version": 1,
+  "snapshots": 0,
+  "files_seen": [],
+  "chat": "The page \"To-Do List\" is in the canvas: one file (index.html). The preview runs it apart, with no network; the console and \"Fix with Bird\" are in the canvas.",
+  "tokens": [
+   5478,
+   1733
+  ],
+  "steps": [],
+  "error": null,
+  "reflexion": {
+   "level": "hirondelle",
+   "auto": true,
+   "think_chars": 2934,
+   "budget_chars": 2400,
+   "cut": null
+  },
+  "canvas": true,
+  "files": [
+   "index.html"
+  ],
+  "asked": "auto",
+  "code": {
+   "lang": "html",
+   "text": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"UTF-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n<title>To-Do List</title>\n<style>\n  body {\n    font-family: Arial, sans-serif;\n    background-color: #f4f4f9;\n    display: flex;\n    justify-content: center;\n    align-items: center;\n    height: 100vh;\n    margin: 0;\n  }\n  .container {\n    width: 300px;\n    background: #fff;\n    padding: 20px;\n    box-shadow: 0 0 10px rgba(0, 0, 0, 0.1);\n  }\n  h1 {\n    text-align: center;\n    color: #333;\n  }\n  input[type=\"text\"] {\n    width: calc(100% - 22px);\n    padding: 10px;\n    margin-bottom: 10px;\n    border: 1px solid #ccc;\n    border-radius: 4px;\n  }\n  button {\n    background-color: #5cb85c;\n    color: white;\n    border: none;\n    padding: 10px 20px;\n    cursor: pointer;\n    border-radius: 4px;\n  }\n  button:hover {\n    background-color: #4cae4c;\n  }\n  ul {\n    list-style-type: none;\n    padding: 0;\n  }\n  li {\n    display: flex;\n    justify-content: space-between;\n    align-items: center;\n    padding: 10px;\n    border-bottom: 1px solid #eee;\n  }\n  .delete-btn {\n    background-color: #d9534f;\n    color: white;\n    border: none;\n    padding: 5px 10px;\n    cursor: pointer;\n    border-radius: 4px;\n  }\n  .delete-btn:hover {\n    background-color: #c9302c;\n  }\n</style>\n</head>\n<body>\n<div class=\"container\">\n  <h1>To-Do List</h1>\n  <input type=\"text\" id=\"taskInput\" placeholder=\"Add a new task...\">\n  <button onclick=\"addTask()\">Add Task</button>\n  <ul id=\"taskList\"></ul>\n</div>\n\n<script>\n  function addTask() {\n    const taskInput = document.getElementById('taskInput');\n    const taskText = taskInput.value.trim();\n    if (taskText !== '') {\n      const li = document.createElement('li');\n      li.innerHTML = `${taskText} <button class=\"delete-btn\" onclick=\"confirmDelete(this)\">Delete</button>`;\n      document.getElementById('taskList').appendChild(li);\n      taskInput.value = '';\n    } else {\n      alert('Please enter a task.');\n    }\n  }\n\n  function confirmDelete(button) {\n    const li = button.parentElement;\n    const confirmed = window.confirm('Are you sure you want to delete this task?');\n    if (confirmed) {\n      li.remove();\n    }\n  }\n</script>\n</body>\n</html>",
+   "entry": "index.html",
+   "files": [
+    {
+     "name": "index.html",
+     "lang": "html",
+     "text": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"UTF-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n<title>To-Do List</title>\n<style>\n  body {\n    font-family: Arial, sans-serif;\n    background-color: #f4f4f9;\n    display: flex;\n    justify-content: center;\n    align-items: center;\n    height: 100vh;\n    margin: 0;\n  }\n  .container {\n    width: 300px;\n    background: #fff;\n    padding: 20px;\n    box-shadow: 0 0 10px rgba(0, 0, 0, 0.1);\n  }\n  h1 {\n    text-align: center;\n    color: #333;\n  }\n  input[type=\"text\"] {\n    width: calc(100% - 22px);\n    padding: 10px;\n    margin-bottom: 10px;\n    border: 1px solid #ccc;\n    border-radius: 4px;\n  }\n  button {\n    background-color: #5cb85c;\n    color: white;\n    border: none;\n    padding: 10px 20px;\n    cursor: pointer;\n    border-radius: 4px;\n  }\n  button:hover {\n    background-color: #4cae4c;\n  }\n  ul {\n    list-style-type: none;\n    padding: 0;\n  }\n  li {\n    display: flex;\n    justify-content: space-between;\n    align-items: center;\n    padding: 10px;\n    border-bottom: 1px solid #eee;\n  }\n  .delete-btn {\n    background-color: #d9534f;\n    color: white;\n    border: none;\n    padding: 5px 10px;\n    cursor: pointer;\n    border-radius: 4px;\n  }\n  .delete-btn:hover {\n    background-color: #c9302c;\n  }\n</style>\n</head>\n<body>\n<div class=\"container\">\n  <h1>To-Do List</h1>\n  <input type=\"text\" id=\"taskInput\" placeholder=\"Add a new task...\">\n  <button onclick=\"addTask()\">Add Task</button>\n  <ul id=\"taskList\"></ul>\n</div>\n\n<script>\n  function addTask() {\n    const taskInput = document.getElementById('taskInput');\n    const taskText = taskInput.value.trim();\n    if (taskText !== '') {\n      const li = document.createElement('li');\n      li.innerHTML = `${taskText} <button class=\"delete-btn\" onclick=\"confirmDelete(this)\">Delete</button>`;\n      document.getElementById('taskList').appendChild(li);\n      taskInput.value = '';\n    } else {\n      alert('Please enter a task.');\n    }\n  }\n\n  function confirmDelete(button) {\n    const li = button.parentElement;\n    const confirmed = window.confirm('Are you sure you want to delete this task?');\n    if (confirmed) {\n      li.remove();\n    }\n  }\n</script>\n</body>\n</html>"
+    }
+   ]
+  },
+  "kit": null,
+  "check": {
+   "id": "facts-confirm-en",
+   "previewable": true,
+   "widths": {
+    "360": {
+     "visible": 4,
+     "text": 20,
+     "overflow": 0,
+     "bg": 0.9077401695522456,
+     "ink": 0.033104766570885055,
+     "serifDefault": false,
+     "lineHeight": 1.2,
+     "headingRatio": 1,
+     "side": false,
+     "minLeft": 30
+    },
+    "768": {
+     "visible": 4,
+     "text": 20,
+     "overflow": 0,
+     "bg": 0.9077401695522456,
+     "ink": 0.033104766570885055,
+     "serifDefault": false,
+     "lineHeight": 1.2,
+     "headingRatio": 1,
+     "side": false,
+     "minLeft": 234
+    },
+    "1280": {
+     "visible": 4,
+     "text": 20,
+     "overflow": 0,
+     "bg": 0.9077401695522456,
+     "ink": 0.033104766570885055,
+     "serifDefault": false,
+     "lineHeight": 1.2,
+     "headingRatio": 1,
+     "side": false,
+     "minLeft": 490
+    }
+   },
+   "a11y": {
+    "lang": true,
+    "fields": 1,
+    "unlabelled": 1,
+    "buttons": 1,
+    "unnamed": 0,
+    "images": 0,
+    "noAlt": 0,
+    "broken": 0,
+    "contrast": 0.5,
+    "low": [
+     "button 2.48"
+    ]
+   },
+   "features": {
+    "changes": true,
+    "error_shown": false,
+    "clicked": 1,
+    "pass": true
+   },
+   "clicked": 1,
+   "errors": [],
+   "blocked": 0,
+   "renders": true,
+   "responsive": true,
+   "rubric": {
+    "layout": false,
+    "typography": false,
+    "spacing": true,
+    "responsive": true,
+    "dark": false
+   },
+   "design": 2,
+   "contrast": {
+    "light": 0.5,
+    "dark": 0.5,
+    "low": [
+     "button 2.48"
+    ],
+    "lowDark": [
+     "button 2.48"
+    ]
+   },
+   "access": {
+    "lang": true,
+    "labels": false,
+    "buttons": true,
+    "images": true,
+    "contrast": false
+   },
+   "a11yScore": 3,
+   "dark": {
+    "bg": 0.908,
+    "ink": 0.033
+   }
+  }
+ }
+]
