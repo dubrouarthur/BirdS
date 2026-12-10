@@ -143,7 +143,7 @@ const state = {
   session: null,
   overview: null,
   tab: "users",
-  lists: { users: { page: 1, q: "" }, keys: { page: 1, q: "" }, webinar: { page: 1, q: "" } },
+  lists: { users: { page: 1, q: "" }, keys: { page: 1, q: "" }, webinar: { page: 1, q: "" }, messages: { page: 1, q: "" } },
   serviceDays: 7,
   purged: null, // the last purge's sentence, shown above the table (role=status)
   adEdit: null, // « Annonces »: "new", or the id of the campaign whose form is open
@@ -342,7 +342,7 @@ const ALL_TABS = ["users", "requests", "keys", "webinar", "models", "services", 
 function tabsView() {
   const TABS = ALL_TABS.filter((id) => id !== "ads" || state.session?.ads); // « Annonces »: only with BIRD_ADS=1
   const c = state.overview?.counts || {};
-  const pending = (c.beta_pending || 0) + (c.api?.pending || 0);
+  const pending = (c.beta_pending || 0) + (c.api?.pending || 0) + (c.messages_unread || 0);
   const list = h("div", { class: "tabs", role: "tablist", "aria-label": t("title") });
   for (const id of TABS) {
     const selected = state.tab === id;
@@ -581,7 +581,70 @@ function requestCard(kind, row) {
   ]);
 }
 
-function requestsView(beta, api) {
+// « Nous écrire » (birds/web/contact.py): the messages, newest first; plain text only (textContent), never HTML
+
+/** The muted line under a message: when, language, and whether it was also e-mailed. */
+export function messageMeta(lang, row) {
+  const parts = [shortDate(row.created_at, lang), (row.lang || "fr").toUpperCase()];
+  if (row.mailed_at) parts.push(translate(lang, "msg.mailed"));
+  return parts.join(" · ");
+}
+
+/** A reply link: the person's own address and a subject, only when they gave one (never the owner's). */
+export function replyHref(row, lang = "fr") {
+  if (!row?.email || !looksLikeEmail(row.email)) return null;
+  return `mailto:${row.email}?subject=${encodeURIComponent(translate(lang, "msg.subject"))}`;
+}
+
+function messageCard(row) {
+  const unread = !row.read_at;
+  const who = row.name || row.email || t("msg.anon");
+  const mark = async () => {
+    const r = await call(`/api/admin/messages/${row.id}/read`, { method: "POST", body: { read: unread } });
+    if (!r.ok) return failed(r);
+    toast(t(unread ? "msg.marked" : "msg.unmarked"));
+    refreshOverview();
+    loadPanel({ keepFocus: `msg-mark-${row.id}` });
+  };
+  const reply = replyHref(row, state.lang);
+  return h("li", { class: `req msg${unread ? " is-unread" : ""}` }, [
+    h("div", { class: "req-main" }, [
+      h("span", { class: "msg-who" }, [
+        unread ? h("span", { class: "msg-dot", "aria-hidden": "true" }) : null,
+        h("span", { class: "email", text: who }),
+        unread ? h("span", { class: "sr-only", text: ` (${t("msg.unread")})` }) : null,
+      ]),
+      row.name && row.email ? h("span", { class: "muted email", text: row.email }) : null,
+      h("span", { class: "muted", text: messageMeta(state.lang, row) }),
+      h("p", { class: "req-text msg-text", text: row.message || "" }),
+    ]),
+    h("div", { class: "req-actions" }, [
+      reply ? h("a", { class: "btn btn-outline", href: reply, text: t("msg.reply"), "aria-label": t("msg.reply.aria", { who }) }) : null,
+      h("button", {
+        class: unread ? "btn btn-primary" : "btn btn-outline", type: "button", id: `msg-mark-${row.id}`,
+        text: t(unread ? "msg.read" : "msg.unread.mark"), "aria-label": t(unread ? "msg.read.aria" : "msg.unread.aria", { who }), onclick: mark,
+      }),
+    ]),
+  ]);
+}
+
+function messagesSection(list) {
+  const id = "req-messages";
+  const n = list.unread || 0;
+  const body = list.available === false
+    ? h("p", { class: "empty", text: t("msg.off") })
+    : list.rows?.length
+      ? h("ul", { class: "reqs" }, list.rows.map(messageCard))
+      : h("p", { class: "empty", text: t("msg.empty") });
+  return h("section", { class: "block", "aria-labelledby": id }, [
+    h("h2", { id }, [h("span", { text: t("msg.title") }), n ? h("span", { class: "badge", text: String(n), "aria-label": t("msg.unread.n", { n }) }) : null]),
+    h("p", { class: "muted", text: t("msg.lead") }),
+    body,
+    list.available === false ? null : pager("messages", list, list.total),
+  ]);
+}
+
+function requestsView(beta, api, messages) {
   const section = (kind, titleKey, list) => {
     const id = `req-${kind}`;
     const body = list.available === false
@@ -591,7 +654,7 @@ function requestsView(beta, api) {
         : h("p", { class: "empty", text: t("req.empty") });
     return h("section", { class: "block", "aria-labelledby": id }, [h("h2", { id, text: t(titleKey) }), body]);
   };
-  return [section("beta", "req.beta", beta), section("api", "req.api", api), grantForm(api.available !== false)];
+  return [messages ? messagesSection(messages) : null, section("beta", "req.beta", beta), section("api", "req.api", api), grantForm(api.available !== false)];
 }
 
 function grantForm(apiAvailable) {
@@ -1084,10 +1147,11 @@ async function loadPanel({ keepFocus } = {}) {
   const tab = state.tab;
   let parts;
   if (tab === "requests") {
-    const [b, a] = await Promise.all([call("/api/admin/requests?kind=beta"), call("/api/admin/requests?kind=api")]);
+    const mp = state.lists.messages.page;
+    const [b, a, m] = await Promise.all([call("/api/admin/requests?kind=beta"), call("/api/admin/requests?kind=api"), call(`/api/admin/messages?page=${mp}`)]);
     if (seq !== loadSeq) return;
     if (!b.ok) return panelError(panel, b);
-    parts = requestsView(b.data, a.ok ? a.data : { available: false });
+    parts = requestsView(b.data, a.ok ? a.data : { available: false }, m.ok ? m.data : { available: false });
   } else if (tab === "caches") {
     const r = await call(`/api/admin/caches?lang=${state.lang}`);
     if (seq !== loadSeq) return;

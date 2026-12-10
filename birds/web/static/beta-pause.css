@@ -94,13 +94,6 @@
   margin: 14px 0 0;
   line-height: 1.55;
 }
-.bp-mail {
-  color: var(--ink);
-  font-weight: 600;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  overflow-wrap: anywhere;
-}
 .bp-acts {
   display: flex;
   flex-wrap: wrap;
@@ -124,5 +117,154 @@
 @media (prefers-reduced-motion: reduce) {
   .bp-sheet[open] {
     animation: none;
+  }
+}
+
+/* « Nous écrire »: the contact form in the same dialog (beta-pause.js contactForm) */
+.bp-title:focus {
+  outline: none;
+}
+.bp-form {
+  display: grid;
+  gap: 14px;
+  margin-block-start: 8px;
+}
+.bp-form .bp-lead {
+  margin: 0;
+}
+.bp-field {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  min-inline-size: 0;
+}
+.bp-label {
+  font-size: var(--fs-s, 0.875rem);
+  font-weight: 600;
+}
+.bp-opt {
+  color: var(--muted);
+  font-weight: 400;
+}
+.bp-input {
+  inline-size: 100%;
+  min-block-size: 44px;
+  padding: 10px 12px;
+  border: 1px solid var(--control-line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 1rem; /* 16 px: a phone never zooms into the field */
+  line-height: 1.45;
+}
+.bp-textarea {
+  min-block-size: 132px;
+  max-block-size: 40dvh;
+  resize: vertical;
+}
+.bp-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  border-color: var(--accent);
+}
+.bp-input[aria-invalid="true"] {
+  border-color: var(--danger-ink);
+}
+.bp-hint {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--fs-xs, 0.75rem);
+  line-height: 1.45;
+}
+.bp-count {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.bp-count-near {
+  color: var(--warn-ink);
+  font-weight: 600;
+}
+.bp-err {
+  margin: 0;
+  color: var(--danger-ink);
+  font-size: var(--fs-s, 0.875rem);
+  font-weight: 500;
+}
+.bp-err::before {
+  content: "! ";
+  font-weight: 700;
+}
+.bp-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: start;
+  gap: 14px;
+}
+.bp-hp {
+  position: absolute;
+  inset-inline-start: -10000px;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+}
+.bp-consent {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--fs-xs, 0.75rem);
+  line-height: 1.5;
+}
+.bp-consent a {
+  color: var(--link);
+}
+.bp-status {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--danger-line);
+  border-radius: 12px;
+  background: var(--danger-bg);
+  color: var(--danger-ink);
+  font-size: var(--fs-s, 0.875rem);
+  line-height: 1.45;
+}
+.bp-form .bp-acts {
+  margin-block-start: 2px;
+}
+.bp-form[aria-busy="true"] .bp-send {
+  cursor: progress;
+}
+.bp-done {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  margin-block-start: 12px;
+}
+.bp-done .bp-acts {
+  justify-self: stretch;
+}
+.bp-done-mark {
+  position: relative;
+  order: -1;
+  inline-size: 40px;
+  block-size: 40px;
+  border-radius: 999px;
+  background: var(--eco-soft);
+}
+.bp-done-mark::after {
+  content: "";
+  position: absolute;
+  inset-block-start: 10px;
+  inset-inline-start: 15px;
+  inline-size: 8px;
+  block-size: 15px;
+  border: solid var(--eco);
+  border-width: 0 3px 3px 0;
+  transform: rotate(45deg);
+}
+@media (max-width: 480px) {
+  .bp-pair {
+    grid-template-columns: 1fr;
   }
 }

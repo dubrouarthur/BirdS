@@ -231,7 +231,8 @@ def test_every_model_off_refuses_the_turn_with_its_code_and_health_says_so():
         assert {m["reason"] for m in h["models"] if m["id"] != "bird-35b-fast"} == {"disabled"}
         r = c.post("/api/chat", json={"messages": [{"role": "user", "content": "Bonjour"}]})
         assert r.status_code == 503 and r.json()["detail"]["code"] == "models_disabled"
-        assert "dubrou.arthur@gmail.com" in r.json()["detail"]["message"]
+        said = r.json()["detail"]["message"]
+        assert "Write to us" in said and "@" not in said  # the form, never the owner's address in clear
         t = c.post("/api/endpoint/test", json={"lang": "fr"}).json()
         assert t["status"] == "models_disabled" and "bêta" in t["message"]
     assert not four.prompts and not big.prompts and not four.probes

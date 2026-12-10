@@ -40,6 +40,7 @@ from birds.harness import cachepolicy
 
 from . import accounts as accounts_mod
 from . import assets, outbound_stats, search_stats, tokens
+from . import contact as contact_mod
 from . import endpoint as ep
 from . import local_beta as local_beta_mod
 from . import quota as quota_mod
@@ -1574,6 +1575,8 @@ def create_app(
     relay_limiter = RateLimiter(30)
     # webinar sign-ups from the « À propos » site (birds/web/webinar.py, docs/WEBINAR.md): 5 a minute per address
     webinar_mod.mount(app, s, same_origin=same_origin, client_ip=client_ip, api_error=ApiError, limiter=RateLimiter(5))
+    # « Nous écrire » (birds/web/contact.py): stored in Supabase, e-mailed to the owner with Resend; 3 a minute per address
+    contact_mod.mount(app, s, same_origin=same_origin, client_ip=client_ip, api_error=ApiError, limiter=RateLimiter(3))
     # the Bird API (docs/API.md): /api/v1/* by key, server to server, and the « Clés API » routes of the Settings
     from . import api_account, api_v1
 

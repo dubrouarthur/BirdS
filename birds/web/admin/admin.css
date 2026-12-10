@@ -1397,3 +1397,36 @@ code {
     padding: var(--sp-3);
   }
 }
+
+/* « Nous écrire »: the messages in « Demandes » (an unread one: a dot and a bolder name; the text kept as written) */
+.block h2 {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+@media (min-width: 721px) {
+  .msg {
+    align-items: flex-start;
+  }
+}
+.msg-who {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-inline-size: 0;
+}
+.msg.is-unread .msg-who .email {
+  font-weight: 700;
+}
+.msg-dot {
+  flex: none;
+  inline-size: 8px;
+  block-size: 8px;
+  border-radius: 999px;
+  background: var(--accent);
+}
+.msg-text {
+  white-space: pre-wrap;
+  color: var(--ink);
+  line-height: 1.55;
+}
