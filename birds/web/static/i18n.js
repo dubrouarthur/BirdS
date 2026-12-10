@@ -456,6 +456,8 @@ export const STRINGS = {
     "tool.read_page": "Lecture de la page",
     "tool.read_file": "Lecture du document",
     "tool.find_images": "Images sous licence libre",
+    "tool.check_page": "Vérification de la page",
+    "tool.look_page": "Relecture de la page en image",
     "tool.draft_email": "Brouillon de mail",
     "tool.make_slides": "Diapositives",
     "tool.make_document": "Document",
@@ -531,6 +533,9 @@ export const STRINGS = {
     "trace.title": "Réflexion et étapes, dans l’ordre",
     "trace.thinking": "Réfléchit",
     "trace.took": "A réfléchi {time}",
+    "trace.thought": "Réflexion",
+    "trace.tokens": "{n} jetons",
+    "trace.tokens.one": "{n} jeton",
     "sources.title": "Sources",
     "files.download": "Télécharger",
     "files.size": "{size}",
@@ -580,6 +585,7 @@ export const STRINGS = {
     "meter.tokens": "jetons",
     "meter.tps": "{n} jetons/s",
     "meter.tokens.split": "{in} lus · {out} écrits",
+    "meter.tokens.split.think": "{in} lus · {out} écrits, dont {think} de réflexion",
     "meter.time": "durée",
     "meter.energy": "énergie",
     "meter.energy.none": "non mesurée",
@@ -596,6 +602,7 @@ export const STRINGS = {
     "meter.open": "Voir toute l'empreinte",
     "row.prompt": "Jetons lus",
     "row.completion": "Jetons écrits",
+    "row.reasoning": "dont réflexion",
     "row.seconds": "Durée",
     "row.tools": "Appels d'outils",
     "row.fetched": "Données téléchargées",
@@ -615,6 +622,8 @@ export const STRINGS = {
       "Tout ce que le modèle relit pour cette réponse : consigne, conversation, documents, résultats d'outils. Compté par le serveur du modèle.",
     "why.completion":
       "Ce que le modèle a écrit, raisonnement compris. Compté par le serveur du modèle.",
+    "why.reasoning":
+      "La part des jetons écrits passée à réfléchir : le compte du serveur pour chaque étape, réparti selon les caractères écrits avant la fin de la réflexion. C'est la somme des lignes « Réflexion · N jetons » de la trace.",
     "why.tokens.estimated":
       "Le serveur du modèle ne donne pas de compte : estimation à partir du nombre de caractères (÷ 4).",
     "why.tokens.demo":
@@ -1502,6 +1511,7 @@ export const STRINGS = {
     "qa.sends": "Envoie : {text}",
     "composer.ph.doc": "Que faire de ce document ?",
     "empty.promise": "Léger, installable où vous voulez, conçu en France.",
+    "empty.brand": "Rapprocher les besoins de l’énergie disponible",
     "composer.ph.site": "Crée un site pour mon café…",
     "composer.ph.chart": "Fais un graphique de mes ventes…",
     "composer.ph.deck": "Prépare 5 diapos sur…",
@@ -2054,6 +2064,8 @@ export const STRINGS = {
     "tool.read_page": "Reading the page",
     "tool.read_file": "Reading the document",
     "tool.find_images": "Free-licence pictures",
+    "tool.check_page": "Page check",
+    "tool.look_page": "Page looked over in screenshots",
     "tool.draft_email": "Email draft",
     "tool.make_slides": "Slides",
     "tool.make_document": "Document",
@@ -2127,6 +2139,9 @@ export const STRINGS = {
     "trace.title": "Reasoning and steps, in order",
     "trace.thinking": "Thinking",
     "trace.took": "Thought for {time}",
+    "trace.thought": "Thought",
+    "trace.tokens": "{n} tokens",
+    "trace.tokens.one": "{n} token",
     "sources.title": "Sources",
     "files.download": "Download",
     "files.size": "{size}",
@@ -2174,6 +2189,7 @@ export const STRINGS = {
     "meter.tokens": "tokens",
     "meter.tps": "{n} tokens/s",
     "meter.tokens.split": "{in} read · {out} written",
+    "meter.tokens.split.think": "{in} read · {out} written, {think} of them reasoning",
     "meter.time": "duration",
     "meter.energy": "energy",
     "meter.energy.none": "not measured",
@@ -2190,6 +2206,7 @@ export const STRINGS = {
     "meter.open": "See the full footprint",
     "row.prompt": "Tokens read",
     "row.completion": "Tokens written",
+    "row.reasoning": "of which reasoning",
     "row.seconds": "Duration",
     "row.tools": "Tool calls",
     "row.fetched": "Data fetched",
@@ -2209,6 +2226,8 @@ export const STRINGS = {
       "Everything the model re-reads for this answer: instructions, conversation, documents, tool results. Counted by the model server.",
     "why.completion":
       "What the model wrote, reasoning included. Counted by the model server.",
+    "why.reasoning":
+      "The share of the tokens written spent thinking: the server's count for each step, split by the characters written before the reasoning ended. It is the sum of the trace’s “Thought · N tokens” lines.",
     "why.tokens.estimated":
       "The model server reports no count: estimated from the number of characters (÷ 4).",
     "why.tokens.demo":
@@ -3093,6 +3112,7 @@ export const STRINGS = {
     "qa.sends": "Sends: {text}",
     "composer.ph.doc": "What to do with this document?",
     "empty.promise": "Light, install it anywhere, designed in France.",
+    "empty.brand": "Bringing needs closer to available energy",
     "composer.ph.site": "Build a website for my café…",
     "composer.ph.chart": "Make a chart of my sales…",
     "composer.ph.deck": "Prepare 5 slides on…",

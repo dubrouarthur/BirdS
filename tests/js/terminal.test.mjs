@@ -92,6 +92,12 @@ test("the command line is what the harness sent: the program, or the file job an
   assert.deepEqual(D.commandOf("run_python", null), { bin: "python", argv: "", code: "" });
 });
 
+test("a command the work loop runs in the open project is a console line, like run_command", () => {
+  assert.equal(D.RUN_BIN.project_run, "sh");
+  assert.deepEqual(D.commandOf("project_run", { command: "pytest -q" }), { bin: "sh", argv: "", code: "", line: "pytest -q" });
+  assert.equal(D.commandOf("project_run", { command: "cat <<EOF\nx\nEOF" }).line, "cat <<EOF");
+});
+
 test("pending runs: in progress, stopped, without result; a run that has its card is not one more", () => {
   const turn = { status: "running", steps: [run(0, "done"), run(1, "running", { at: 1234 }), { ...run(2, "running"), info: {} }], widgets: [{ ...CARD, step: 0 }] };
   assert.deepEqual(D.pendingRuns(turn, turn.widgets), [{ type: "terminal", v: 2, step: 1, live: "running", at: 1234 }]);

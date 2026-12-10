@@ -1444,6 +1444,11 @@ details[open] > summary > .chev {
 .thought-head {
   font-style: italic;
 }
+/* « 4 s · 310 jetons »: the reasoning's time and tokens, kept on one line (the Consumption panel's own figures) */
+.thought-meta {
+  white-space: nowrap;
+  color: var(--muted);
+}
 .step-thought .step-body > .reasoning-body {
   margin-block-start: 0;
   max-block-size: 22rem;
@@ -3202,6 +3207,21 @@ details[open] > summary > .chev {
   align-items: center;
   gap: 6px;
   padding: 4px 8px 8px;
+}
+/* Send and Stop keep their size whatever else the row holds (the pills shrink first, reflexion.css) */
+.composer-row > :is(.btn-send, .btn-stop) {
+  flex: none;
+}
+/* a phone, once something is typed: « + Outils » keeps its + alone (its name is in the aria label), so the git
+   button, the bird and the model keep their names beside Send */
+@media (max-width: 480px) {
+  .composer:has(#composer-input:not(:placeholder-shown)) .btn-tools-label {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
 }
 .editing {
   display: flex;
@@ -12848,4 +12868,239 @@ body:has(#model-status:not([hidden])) .local-strip {
 /* the receipt line: « démo » / « estimé » sits on the figures' baseline (it hung 1 to 2 px lower) */
 .receipt-chip > .tag {
   line-height: inherit;
+}
+
+/* ============================================================ motion & depth pass (10/12/2026)
+   The chat feels alive without getting louder: the brand line over the empty chat on a slow cobalt wash, turns and
+   cards that settle in, a softer stream caret, a message box that lights up with the focus, buttons that give under
+   the finger, a fade above the message box. Transform and opacity only (GPU-cheap), tokens only (light and dark
+   follow); every motion stops under prefers-reduced-motion (docs/UX.md « Design system », Mouvement). */
+
+/* the brand line, a quiet pill above the title (CLAUDE.md: « Rapprocher les besoins de l'énergie disponible ») */
+.empty-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  margin: 14px auto 0;
+  padding: 4px 12px 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface) 80%, transparent);
+  font: 500 var(--fs-xs) / 1.4 var(--sans);
+  letter-spacing: 0.01em;
+  color: var(--ink-2);
+  text-align: start;
+}
+.empty-brand::before {
+  content: "";
+  inline-size: 6px;
+  block-size: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.empty-brand + .empty-title {
+  margin-block-start: 12px;
+}
+/* a phone: the line costs no room, the mark and the gaps around it give back what it takes */
+@media (max-width: 520px) {
+  .empty-brand {
+    margin-block-start: 8px;
+    padding-block: 3px;
+  }
+  .empty-brand + .empty-title {
+    margin-block-start: 8px;
+  }
+  .fi-try {
+    padding-block-start: 8px;
+  }
+}
+/* a slow cobalt wash behind the mark and the title: two soft radial lights, painted once, drifted by transform */
+.empty::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset-block-start: -48px;
+  inset-inline-start: 50%;
+  inline-size: min(720px, 130vw);
+  block-size: 360px;
+  margin-inline-start: calc(min(720px, 130vw) / -2);
+  background:
+    radial-gradient(closest-side at 40% 48%, color-mix(in srgb, var(--accent) 12%, transparent), transparent),
+    radial-gradient(closest-side at 64% 38%, color-mix(in srgb, var(--series-6) 8%, transparent), transparent);
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .empty::before {
+    animation: fx-drift 16s ease-in-out infinite alternate;
+  }
+  .empty-brand {
+    animation: fi-rise var(--dur-3) var(--ease-out) both;
+  }
+}
+@keyframes fx-drift {
+  from {
+    transform: translate3d(-3%, 0, 0) scale(1);
+  }
+  to {
+    transform: translate3d(3%, 12px, 0) scale(1.08);
+  }
+}
+/* the starter cards: the icon takes the accent on hover, the card gives a little under the finger */
+.starter .starter-icon {
+  transition: color var(--dur-1) var(--ease);
+}
+.starter:hover .starter-icon {
+  color: var(--accent);
+}
+.starter {
+  transition:
+    border-color var(--dur-1) var(--ease),
+    background-color var(--dur-1) var(--ease),
+    transform var(--dur-1) var(--ease);
+}
+.starter:active {
+  transform: scale(0.985);
+}
+
+/* a new turn settles in: only the last two turns (reopening a long chat does not ripple through its history) */
+@media (prefers-reduced-motion: no-preference) {
+  .conversation > .turn:nth-last-child(-n + 2) {
+    animation: fx-turn var(--dur-3) var(--ease-out);
+  }
+}
+@keyframes fx-turn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+/* a result card or a widget fades up as it lands in the answer being written: delight.js (a Web Animation, played
+   once: the answer is redrawn around its cards at each step, which would restart a CSS animation) */
+/* the user's bubble: a hairline gives it an edge on the dark canvas */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .bubble {
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 7%, transparent);
+  }
+}
+:root[data-theme="dark"] .bubble {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 7%, transparent);
+}
+
+/* the stream's caret: a slim bar that breathes instead of blinking hard; still under prefers-reduced-motion */
+.md.streaming > :last-child::after {
+  inline-size: 0.4em;
+  border-radius: 3px;
+  animation: fx-caret 1.1s ease-in-out infinite;
+}
+@keyframes fx-caret {
+  50% {
+    opacity: 0.2;
+  }
+}
+
+/* the message box: with the focus, its line takes a touch of cobalt and it sits on a deeper shadow */
+.composer {
+  transition:
+    border-color var(--dur-2) var(--ease),
+    box-shadow var(--dur-2) var(--ease);
+}
+.composer:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 38%, var(--control-line));
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--accent) 7%, transparent),
+    var(--shadow-lg);
+}
+/* the send arrow: it fills in when there is something to send, and gives when pressed (its size never changes: the
+   stop button takes its exact place) */
+.btn-send {
+  transition:
+    background-color var(--dur-1) var(--ease),
+    color var(--dur-1) var(--ease),
+    opacity var(--dur-2) var(--ease),
+    transform var(--dur-1) var(--ease);
+}
+.btn-send:not(:disabled):active {
+  transform: scale(0.9);
+}
+/* quiet buttons, chips and menu rows give a little under the finger */
+.btn {
+  transition:
+    background-color var(--dur-1) var(--ease),
+    border-color var(--dur-1) var(--ease),
+    color var(--dur-1) var(--ease),
+    transform var(--dur-1) var(--ease);
+}
+:is(.btn-quiet, .btn-chip, .btn-outline):active:not(:disabled),
+.mm-item:active {
+  transform: scale(0.97);
+}
+
+/* « Aller à la fin »: it fades and grows in as it appears, darkens on hover, gives when pressed */
+.btn-jump {
+  transition:
+    background-color var(--dur-1) var(--ease),
+    border-color var(--dur-1) var(--ease),
+    opacity var(--dur-2) var(--ease-out),
+    transform var(--dur-2) var(--ease-out);
+}
+.btn-jump:hover {
+  border-color: var(--control-line);
+  background: var(--surface-2);
+}
+.btn-jump:active {
+  transform: scale(0.92);
+}
+@starting-style {
+  .btn-jump {
+    opacity: 0;
+    transform: translateY(6px) scale(0.85);
+  }
+}
+
+/* the model's menu opens with a short drop from its pill */
+@media (prefers-reduced-motion: no-preference) {
+  .model-menu {
+    transform-origin: 100% 0;
+    animation: fx-pop var(--dur-2) var(--ease-out);
+  }
+}
+@keyframes fx-pop {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.97);
+  }
+}
+
+/* a soft fade above the message box: the answer slides under it instead of being cut */
+.dock::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  inset-inline: 0;
+  inset-block-end: 100%;
+  block-size: 20px;
+  background: linear-gradient(to bottom, transparent, var(--bg));
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .md.streaming > :last-child::after {
+    animation: none;
+  }
+  .btn,
+  .btn-send,
+  .btn-jump,
+  .starter,
+  .composer {
+    transition: none;
+  }
+  :is(.btn-quiet, .btn-chip, .btn-outline, .btn-send, .btn-jump):active,
+  .btn-send:not(:disabled):active,
+  .starter:active,
+  .mm-item:active {
+    transform: none;
+  }
 }

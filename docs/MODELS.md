@@ -84,6 +84,7 @@ Chaque champ de `ModelSpec` :
 | Effort par niveau du Mode Réflexion | — | Hirondelle `low`, Faucon `high`, Chouette `high`, Albatros `xhigh` |
 | Échantillonnage, réponse | celui du client (température 0, comme toujours) | température 0,7, top_p 0,8, top_k 20, presence_penalty 1,5 |
 | Échantillonnage, réflexion | celui du client | température 1,0, top_p 0,95, top_k 20 |
+| Échantillonnage, code (Canevas code : réflexion, réponse et suite) | celui du client | température 0,6, top_p 0,95, top_k 20, presence_penalty 0 (`sampling["code"]`, `Config.sampling_task`) |
 | Énergie (panneau Consommation) | chiffres sourcés de `birds/web/settings.py` (0,091 / 0,0055 Wh pour 1 000 jetons écrits / lus) | **mesurés** sur son serveur le 10/12/2026 (`ENERGY_35B`, `docs/measures/energy-35b-2026-12-10.md`) : 0,28 / 0,0058 Wh ; Bird 35B Fast a les siens (`ENERGY_35B_FAST`, `docs/measures/energy-35b-fast-2026-12-10.md`) : 0,46 / 0,023 Wh ; jamais les chiffres du 4B (`models.energy_config`) |
 | Autonomie | profil d'aujourd'hui | profil `LOOSE` (§ 3) |
 
@@ -94,6 +95,23 @@ L'échantillonnage du 35B ne s'applique qu'aux générations de réponse (`agent
 choisi) ; le 35B y reçoit un niveau d'effort et un budget de réflexion doublé (`think_scale` 2,0). Dans un tour, le
 gabarit garde la réflexion des étapes d'outils qui suivent la dernière question (les deux modèles) ; d'un tour à
 l'autre elle n'est jamais renvoyée. L'interface la montre repliée sous « Réflexion », jamais comme texte de réponse.
+
+**`preserve_thinking` n'a aucun effet d'un tour à l'autre dans le chat.** Le 35B le reçoit à `true` (tableau
+ci-dessus), mais `history.window` / `history._render` ne transmettent que le texte dit (`content`) des tours
+précédents : il n'y a aucune réflexion passée à préserver. Dans le tour en cours, le gabarit 35B rejoue la réflexion
+des étapes qui suivent la dernière question, `preserve_thinking` ou pas (`chat_template_35b.jinja`). C'est voulu :
+Kimi CLI / Kimi Code laissent aussi la réflexion des tours passés éteinte par défaut (`thinking.keep`, opt-in, coûteux
+en jetons d'entrée). Ne pas « activer » ce réglage en croyant changer le chat ; une mesure éventuelle passe par le bras
+keepthink des tours de code. Test : `tests/test_reasoning_trim.py::test_preserve_thinking_changes_nothing_across_chat_turns`.
+
+**Près de la fenêtre, la réflexion part en premier.** Avant chaque génération, l'agent estime l'invite (caractères ÷
+caractères par jeton mesurés par l'endpoint, 3 au départ) contre la fenêtre du modèle (celle que l'engin sert, sinon
+`context_tokens` du profil : 8 192 pour Bird S 4B). À 85 % de la fenêtre, ou quand la place de sortie de l'étape
+(au plus 35 % de la fenêtre) ne tient plus, la réflexion des étapes d'outils plus anciennes du tour est réduite à sa
+fin (600 caractères), puis retirée, jusqu'à 70 % ; les 2 dernières étapes gardent la leur entière ; résultats
+d'outils et texte de la personne ne sont jamais touchés à ce stade (`agent.trim_reasoning`, `Agent._fit_window`).
+Après un refus de contexte, `shrink_messages` suit le même ordre avant de couper les résultats d'outils. Mesures :
+`docs/measures/thinking-kimi-reasoning-trim-2026-12-10.md`.
 
 ## 3. Les réglages d'autonomie (un interrupteur par comportement)
 

@@ -68,17 +68,25 @@ def _fp(key: bytes, *parts: str) -> str:
 _AUDIT_KEY: list[bytes] = [b"bird-admin-audit"]  # replaced by the deployment's own key in register()
 
 
-def audit(action: str, via: str | None, ok: bool, target: str | None = None, **extra) -> None:
+def audit(action: str, via: str | None, ok: bool, target: str | None = None, *, public: dict | None = None,
+          **extra) -> None:  # fmt: skip
     """One line per admin action: never an address, a code, a key or an id in clear. The target is a KEYED hash
     (HMAC with a key derived from BIRD_SIGNING_SECRET): a bare SHA-256 of an address can be reversed by hashing a
-    list of known addresses."""
+    list of known addresses. ``public``: values that are public by nature and worth an alert (an OAuth app's client
+    id, old -> new, birds/web/vault.py), short strings only; never a secret."""
     line = {"event": "admin", "action": action, "via": via, "ok": ok}
+    if public:
+        line["public"] = {k: v for k, v in public.items()
+                          if isinstance(k, str) and (v is None or (isinstance(v, str) and len(v) <= 64))}  # fmt: skip
     if target:
         line["target"] = hmac.new(_AUDIT_KEY[0], target.encode("utf-8"), hashlib.sha256).hexdigest()[:12]
     from birds.harness import cachepolicy, models
 
-    # tiers, cache kinds, model keys: closed lists, no person
-    named = ("free", "pro", "beta", "api", "all", *cachepolicy.KINDS, *models.REGISTRY)
+    from . import vault
+
+    # tiers, cache kinds, model keys, the sealed settings' names and groups: closed lists, never a person and never a value
+    named = ("free", "pro", "beta", "api", "all", *cachepolicy.KINDS, *models.REGISTRY, *vault.NAMES,
+             *(g.id for g in vault.GROUPS))
     line.update({k: v for k, v in extra.items() if isinstance(v, (int, bool)) or v in named})
     print(json.dumps(line), flush=True)
 
@@ -261,6 +269,15 @@ def register(app, s, accounts, *, same_origin, client_ip, api_error, quota_tz: s
         return p
 
     adm.gate = gate  # the same door for the routes registered elsewhere (birds/web/ads_api.py)
+
+    # « Réglages sécurisés » (birds/web/vault.py): the sealed settings, read by the server even with the console closed
+    from . import vault as vault_mod
+    from .workspace import crypto
+
+    db = accounts.auth
+    vault_mod.install(vault_mod.Vault((lambda n, a: db.rpc(n, a, timeout=RPC_TIMEOUT_S)) if db is not None else None,
+                                      crypto.Keyring.from_env()))  # fmt: skip
+    vault_mod.register_admin(app, adm, api_error=api_error, client_ip=client_ip, audit=audit)
 
     def rpc(name: str, args: dict, timeout: float = RPC_TIMEOUT_S):
         if adm.db is None:

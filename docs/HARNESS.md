@@ -2086,12 +2086,18 @@ qu'un petit modèle écrit vraiment :
 
 **Boucle et client (`agent.py`, `llm.py`).**
 
+- Près de la fenêtre (vérifié avant chaque génération depuis le 10/12/2026) puis après un refus : la réflexion des
+  étapes d'outils plus anciennes du tour (toutes sauf les 2 dernières) est réduite à sa fin, puis retirée, avant
+  tout résultat d'outil (`agent.trim_reasoning`, `Run.think_trimmed` ;
+  `docs/measures/thinking-kimi-reasoning-trim-2026-12-10.md`).
 - Contexte plein en cours de route (`context_full`) : les anciens résultats d'outils sont réduits à 1 500
   caractères, puis le dernier, puis les tours précédents à leurs premières lignes, et l'étape est redemandée
   (`Run.shrunk`). Avant : carte « ouvrez une nouvelle conversation », étapes perdues.
 - Appel d'outil coupé par `max_tokens` (un long document) : le modèle reprend au dernier caractère, sans rien
   afficher, jusqu'à trois fois ; le fichier est créé. Avant : appel abandonné, réponse en texte.
-- Connexion coupée ou 5xx : une nouvelle tentative avant tout texte affiché (client), et l'étape redemandée une
+- Connexion coupée ou 5xx : deux nouvelles tentatives au plus avant tout texte affiché (client ; 1-1,5 s puis
+  2-3 s, attente exponentielle avec jitter depuis le 10/12/2026, une seule avant), jamais sur un 429 (endpoint
+  occupé ou limité : redemander tout de suite ne ferait qu'allonger sa file), et l'étape redemandée une
   fois en cours de route (`Run.retried`) ; un texte déjà lu est gardé, marqué interrompu.
 - Page de passerelle en HTTP 200 (application qui démarre derrière son entrée) : « réveil », plus de
   `JSONDecodeError` ; `status()` ne dit plus « prêt ».

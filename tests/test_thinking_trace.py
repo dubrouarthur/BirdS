@@ -112,3 +112,80 @@ def test_the_35b_template_offers_an_mcp_tool_and_reads_its_call_back():
     assert err is None and args["attendees"] == ["marie@example.org"]
     assert needs_confirm(tool, tainted=False)  # an action with side effects: the person says yes first
     assert not needs_confirm(ExtraTool(name="n", schema=NOTES, run=lambda a: "", read_only=True), tainted=False)
+
+
+# ---- « Réflexion · 4 s · 310 jetons » (docs/measures/thinking-kimi-trace-tokens-2026-12-10.md)
+
+
+def test_think_tokens_share_the_generations_counted_tokens():
+    """The server's count of one generation, shared by the characters written before the reasoning closed; the
+    scaffold's opener (sent with the prompt) is not the model's; characters / 4 when the server said nothing."""
+    # a live Bird 35B Fast stream (10/12/2026): 48 characters of reasoning, 14 of answer, 52 tokens counted
+    out = {"text": "r" * 48 + "a" * 14, "completion_tokens": 52, "completion_chars": 62}
+    assert A.think_tokens(out, "r" * 48) == 40
+    assert A.think_tokens({**out, "text": "o" * 20 + out["text"]}, "o" * 20 + "r" * 48, "o" * 20) == 40
+    assert A.think_tokens({"text": "r" * 400, "completion_tokens": 120}, "r" * 400) == 120  # all reasoning
+    # no count: characters / 4 as meter.report says it, shared the same way
+    assert A.think_tokens({"text": "r" * 400, "completion_chars": 400}, "r" * 300) == 75
+    assert A.think_tokens({"text": "abc", "completion_tokens": 9}, "") == 0
+    assert A.think_tokens({"text": "", "completion_tokens": 0}, "x") == 0
+    assert A.think_tokens({"text": "ab", "completion_tokens": 3}, "abcdef") == 3  # never more than the generation
+
+
+def test_the_trace_tokens_add_up_to_the_reports_reasoning_tokens(tmp_path):
+    """Two reasonings around a tool: each « thought » says its tokens; their sum is the report's reasoning_tokens,
+    the panel's « dont réflexion », within the completion tokens."""
+    seen: list[dict] = []
+    tool = ExtraTool(name="carnet_search_notes", schema=NOTES, read_only=True, label="Chercher · Carnet",
+                     origin="mcp:Carnet", info={"server": "Carnet", "tool": "search_notes"},
+                     run=lambda args: '[{"title": "Budget 2027", "excerpt": "+4 %"}]')  # fmt: skip
+    llm = FakeClient([
+        "Je dois chercher dans ses notes, avec le mot budget.</think>" + _call("carnet_search_notes", query="budget"),
+        "La note dit +4 %, je réponds en une phrase.</think>Votre note « Budget 2027 » prévoit +4 %.",
+    ])  # fmt: skip
+    ag = A.Agent(llm, _tok35(), Config(workspace=tmp_path), extras=[tool],
+                 hooks=A.Hooks(on_token=lambda _t: None, on_thought=seen.append))  # fmt: skip
+    run = ag.run("Qu'ai-je écrit dans mes notes sur le budget 2027 ?", thinking=True, lang="fr")
+    assert run.stop_reason == "answer" and len(seen) == 2
+    assert all(t["tokens"] > 0 for t in seen)
+    assert sum(t["tokens"] for t in seen) == run.report["reasoning_tokens"]
+    assert 0 < run.report["reasoning_tokens"] < run.report["completion_tokens"]
+
+
+class _CutClient(FakeClient):
+    """The reasoning runs out of room (« length », no « </think> »): the harness closes it and the model answers."""
+
+    def generate(self, prompt, max_tokens, stop, **kw):
+        out = super().generate(prompt, max_tokens, stop, **kw)
+        return {**out, "finish_reason": "length"} if "</think>" not in out["text"] else out
+
+
+def test_a_reasoning_closed_by_its_budget_counts_its_whole_generation(tmp_path):
+    seen: list[dict] = []
+    llm = _CutClient(["Je pèse chaque hypothèse une à une, longuement. " * 8, "</think>Réponse courte."])
+    ag = A.Agent(llm, _tok35(), Config(workspace=tmp_path),
+                 hooks=A.Hooks(on_token=lambda _t: None, on_thought=seen.append))  # fmt: skip
+    run = ag.run("Pourquoi le ciel est bleu ?", thinking=True, lang="fr")
+    assert run.think_cut and len(seen) == 1
+    cut = run.usage[0]
+    assert seen[0]["tokens"] == cut["completion_tokens"] == cut["think_tokens"] > 0
+    assert run.report["reasoning_tokens"] == seen[0]["tokens"]  # the closing note and the answer are not reasoning
+
+
+def test_the_web_turn_sends_the_tokens_with_each_thought_and_their_sum_in_usage(tmp_path):
+    """Through the page's stream (birds/web/backends.py): « thought » events carry ``tokens``; the « usage » event's
+    reasoning_tokens is their sum (the trace and the Consumption panel say the same figure)."""
+    from fastapi.testclient import TestClient
+
+    from birds.web.backends import HarnessBackend
+    from birds.web.server import create_app
+    from tests.test_web import chat, settings
+
+    llm = FakeClient(["Je réfléchis à la question posée, simplement.</think>Bonjour, voici la réponse."])
+    backend = HarnessBackend(llm, _tok35(), kind="completions", model="bird-test", config={})
+    with TestClient(create_app(settings(), server_backend=backend)) as client:
+        events = chat(client, "Bonjour", thinking=True)
+    thoughts = [e for e in events if e["type"] == "thought"]
+    usage = next(e for e in events if e["type"] == "usage")
+    assert thoughts and all(isinstance(e["tokens"], int) and e["tokens"] > 0 for e in thoughts)
+    assert usage["reasoning_tokens"] == sum(e["tokens"] for e in thoughts) < usage["completion_tokens"]

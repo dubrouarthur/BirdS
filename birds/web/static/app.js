@@ -9,6 +9,7 @@ import {
   button,
   copyText,
   download,
+  extraToolLabels,
   fmtCo2,
   fmtDate,
   fmtEnergy,
@@ -47,7 +48,7 @@ import {
   setQuotaHandlers,
 } from "./quota.js"; // the daily quota without an account (docs/QUOTAS.md)
 import { legalLinks, sitePage } from "./account-data.js"; // the site's pages in the page's language
-import { initAccount, openPanel as openAccountPanel } from "./account.js"; // free accounts: the soft sign-up wall, the account panel
+import { accountEmail, initAccount, openPanel as openAccountPanel } from "./account.js"; // free accounts: the soft sign-up wall, the account panel
 // the waiting sheet while the hosted model's machine starts: bar, honest words, a little game (docs/WAKING.md)
 import { closeWaking, openWaking, setWakingHooks, wakeCard, wakingReady, wakingShown, wakingWatched, watchWaking } from "./waking.js";
 import {
@@ -160,6 +161,8 @@ let RS = null; // research.js
 let FU = null; // followups.js: Bird's next steps (the suggestions event)
 let engineAsk = null;
 let MP = null; // model-picker.js: the hosted models' selector (docs/MODELS.md), loaded after the first screen
+let CU = null; // chatux.js: the message queue, the search sources and speed (loaded after the first screen)
+let RP = null; // repo-picker.js: « Connecter un dépôt », the conversation's repository, loaded after the first screen
 let engineToldFail = false;
 const engineSetup = []; // hooks and wiring given to the modules once they are here (init)
 
@@ -286,6 +289,71 @@ function syncBusy() {
   state.abort = r ? r.controller : null;
   // the controls that wait for the answer (edit a question) step aside without drawing the turns again
   document.getElementById("conversation")?.classList.toggle("is-busy", state.busy);
+  renderQueue();
+}
+
+// ------------------------------------------------------------------ the message queue (chatux.js, queue-data.js)
+
+/** The messages written while Bird answers, above the message box (nothing until chatux.js is here). */
+function renderQueue() {
+  CU?.renderQueue(state.conv, state.busy, {
+    onChange: () => saveConv(),
+    onSendNow: (id) => sendQueued(id),
+    onResume: () => sendQueued(),
+    onEditEnd: () => {
+      // the answer ended while a queued message was being edited: it goes now, as it would have
+      if (state.conv?.queuePaused === "edit" && !state.busy) sendQueued();
+    },
+  });
+}
+
+/** Put `text` in the queue of the open conversation (an answer is being written). True when it was queued. */
+function enqueueMessage(text) {
+  if (!CU) return false;
+  const conv = state.conv;
+  if (!CU.Q.enqueue(conv, text)) {
+    toast(t("qu.full", { n: CU.Q.MAX_QUEUE }), "info");
+    return true; // the text stays in the box
+  }
+  delete conv.queuePaused;
+  input().value = "";
+  setDraft(conv, "");
+  autosize();
+  saveConv(conv);
+  renderQueue();
+  updateComposer();
+  announce(t("qu.added", { n: CU.Q.queueOf(conv).length }));
+  return true;
+}
+
+/** Send a queued message now (`id`, else the first), the next ones following in order once its answer ends. */
+function sendQueued(id = null) {
+  const conv = state.conv;
+  if (!CU || !conv || state.busy) return;
+  const item = id ? CU.Q.queueOf(conv).find((q) => q.id === id) : CU.Q.peek(conv);
+  if (!item) return;
+  delete conv.queuePaused;
+  const before = conv.turns.length;
+  send(item.text, { queued: true });
+  if (conv.turns.length > before) {
+    CU.Q.remove(conv, item.id); // it left: out of the queue (never before, so a refusal keeps it)
+    saveConv(conv);
+    announce(t("qu.sending"));
+  } else conv.queuePaused = true; // not sent (quota, offline, a file to attach again): the person decides
+  renderQueue();
+}
+
+/** The end of a turn in `conv`: the next queued message goes when the answer ended well, else the queue pauses. */
+function afterTurnQueue(conv, turn) {
+  if (!CU) return;
+  const what = CU.Q.afterTurn(conv, turn.status);
+  if (what === "none" || what === "wait") return;
+  if (what === "send" && state.conv === conv && !state.busy && !CU.editingQueued()) return sendQueued();
+  // a queued message being edited: the queue waits for « Enregistrer » (then goes); Stop, an error, a question asked
+  // back, or the conversation is not on screen: the person decides (« Reprendre l'envoi »)
+  conv.queuePaused = what === "send" && state.conv === conv && CU.editingQueued() ? "edit" : true;
+  saveConv(conv);
+  if (state.conv === conv) renderQueue();
 }
 
 const randomId = () =>
@@ -375,12 +443,14 @@ function slimTurns(list) {
           : turn,
       )
       // a team at work is kept once it sent a checkpoint: after a reload, « Reprendre la tâche » continues it; an
-      // answer that heads versions is kept too (as interrupted), so the earlier versions survive a reload
+      // answer that heads versions is kept too (as interrupted), so the earlier versions survive a reload; and an
+      // answer the server keeps (turn.resume, docs/RESUME.md), which goes on by itself after the reload
       .filter(
         (turn) =>
           turn.role === "user" ||
           turn.status !== "running" ||
           turn.crew?.checkpoint ||
+          turn.resume?.id ||
           turn.alts,
       )
       .map((turn) => {
@@ -1464,6 +1534,7 @@ function updateTop() {
   if (V) syncFootprintChip(V.totals(V.convUsages(state.conv))); // no answer measured before views.js is here
   pz.syncTemp(); // « Conversation temporaire »: its switch on an empty chat, its banner
   MP?.updateModelPicker(); // the hosted models offered here, the one chosen (model-picker.js)
+  RP?.updateRepoPicker(); // « Connecter un dépôt »: the conversation's repository (repo-picker.js)
   V?.share.syncButton(); // « Partager » (share.js, with the conversation's modules)
   syncTitle();
 }
@@ -1825,13 +1896,17 @@ function updateComposer() {
   // a document of the conversation whose content this browser lost: attach it again (or remove it) first, never
   // a question about it answered « je n'ai pas accès à vos fichiers »
   const lostDoc = (state.conv?.attachments || []).find((a) => a.lost);
+  // while Bird answers, a typed message goes to the queue (chatux.js): Send says « Ajouter à la file d'attente »
+  const queues = state.busy && !!CU && !!text.trim();
   const reason = !state.online
     ? "composer.send.offline"
     : modelState() === "off" // every hosted model switched off: Bird in beta, the box stays, Send waits
       ? "composer.send.off"
-      : state.busy
+      : state.busy && !queues
       ? "composer.send.busy"
-      : awaiting
+      : queues
+        ? ""
+        : awaiting
         ? "composer.send.pending"
         : busyImages()
           ? "att.reading"
@@ -1844,10 +1919,13 @@ function updateComposer() {
     images +
     (state.conv?.attachments || []).filter((a) => !a.sent && !a.lost).length;
   send.disabled = !!reason;
-  send.hidden = state.busy;
-  const label = nAtt
-    ? t(nAtt === 1 ? "att.send.one" : "att.send.many", { n: nAtt })
-    : t("composer.send");
+  send.hidden = state.busy && !queues;
+  send.classList.toggle("is-queue", queues);
+  const label = queues
+    ? t("qu.add")
+    : nAtt
+      ? t(nAtt === 1 ? "att.send.one" : "att.send.many", { n: nAtt })
+      : t("composer.send");
   send.title = reason ? t(reason, { name: lostDoc?.name || "" }) : label;
   send.setAttribute("aria-label", label);
   // the day's quota used up: Send is held (it still answers a press: the card in the conversation is shown again)
@@ -2294,11 +2372,28 @@ function updateSlash() {
         : matches.map(row),
     ),
   );
+  // « + Outils » (not a « / » typed): the search sources and speed at its foot (chatux.js, tools/scope.py)
+  if (slashBrowse && CU) menu.append(CU.scopeFooter({ onChange: markScope, onLeave: closeTools }));
   input().setAttribute(
     "aria-activedescendant",
     `slash-${matches[slashIndex].key}`,
   );
   menu.querySelector(".is-active")?.scrollIntoView({ block: "nearest" });
+}
+/** « + Outils » closed, the message box focused again (Escape from the search choice). */
+function closeTools() {
+  slashBrowse = false;
+  updateSlash();
+  input().focus();
+}
+/** The « + Outils » button says when the searches are narrowed (a dot, and its description). */
+function markScope() {
+  const btn = $("btn-tools");
+  const mark = CU?.scopeMark() || "";
+  btn?.classList.toggle("has-scope", !!mark);
+  if (mark) btn?.setAttribute("aria-description", mark);
+  else btn?.removeAttribute("aria-description");
+  if (btn) btn.title = mark;
 }
 /** « + Outils »: the whole catalogue above the message box, keyboard ready (arrows, Enter, Escape). */
 function openTools() {
@@ -2951,6 +3046,45 @@ function apiMessages(resend = false) {
   return messages;
 }
 
+/** The chat's MCP connectors a turn carries (docs/MCP.md): signed in, « the account's » when it has some; signed
+ *  out, this browser's records with their sealed values (never a token in clear). */
+// connectors-data.js loads after the first screen (tests/test_lot3.py): on the first turn or the first event
+let connectorsData = null;
+const loadConnectorsData = () =>
+  (connectorsData ||= import("./connectors-data.js").then((CN) => {
+    Object.assign(CN.hooks, { headers: () => requestHeaders(), owner: () => accountEmail() }); // connectors.js
+    return CN;
+  }));
+
+async function connectorsPayload() {
+  const CN = await loadConnectorsData();
+  let st = null;
+  try {
+    st = window.localStorage;
+  } catch {
+    return {};
+  }
+  const owner = accountEmail();
+  return CN.payload({ owner, local: owner ? [] : CN.readLocal(st), count: CN.accountCount(st, owner) });
+}
+
+/** The server's ``connectors`` event: the steps' labels, a refreshed OAuth access to keep, who could not answer. */
+async function connectorsEvent(event) {
+  const CN = await loadConnectorsData();
+  let st = null;
+  try {
+    st = window.localStorage;
+  } catch {
+    /* storage off */
+  }
+  const got = CN.applyEvent(st ? CN.readLocal(st) : [], event);
+  for (const [name, label] of Object.entries(got.labels)) extraToolLabels.set(name, label);
+  if (st && got.changed) CN.writeLocal(st, got.list);
+  const [key, names] = got.expired.length ? ["cn.step.expired", got.expired] : ["cn.step.unavailable", got.unavailable];
+  // its words come with connectors.js (on first need)
+  if (names.length) import("./connectors.js").then(() => toast(t(key, { names: names.join(", ") }), "info"), () => {});
+}
+
 function requestHeaders(forMode) {
   const p = state.prefs;
   const mode = forMode || activeMode();
@@ -3225,6 +3359,9 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
       turn.status = "confirm";
       announce(t("live.confirm"));
       break;
+    case "connectors": // the person's MCP connectors this turn: tool labels, refreshed sealed values, who is away
+      connectorsEvent(event).catch(() => {});
+      break;
     case "studio": // Bird AI Studio: the agent that answers, the skills it loaded, its tools' labels
       turn.studio = studioEvent(event);
       break;
@@ -3326,6 +3463,15 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
       if (said) announce(said);
       break;
     }
+    case "work_continue":
+      // Bird's work loop used this request's time (birds/canvas/work.py): the signed state, sent back at once when
+      // the stream ends to carry on (no click); Stop in between ends the work, the versions saved stay
+      if (typeof event.token === "string" && event.token) {
+        turn.workNext = event.token;
+        turn.workStep = { n: Number(event.step) || 0, max: Number(event.max) || 0 };
+      }
+      return;
+    case "project": // a version Bird saved in the open code project while it works: the Projet tab follows
     case "canvas":
     case "canvas_media":
       if (!lazy.mods.canvas?.onEvent(conv, turn, event)) return;
@@ -3469,6 +3615,105 @@ function adsAfter(turn, conv) {
     .catch(() => {});
 }
 
+// ------------------------------------------------------------------ answers that pick up (docs/RESUME.md)
+
+const RESUME_WAITS = [400, 1500, 4000, 8000]; // ms before each try to read on (the network often comes back fast)
+const RESUME_OFFLINE_MS = 30000; // offline: how long to wait for the network before showing « Reprendre »
+const RESUME_MAX_AGE_MS = 15 * 60 * 1000; // past this, the server has let the turn go for sure (live_turns.py)
+const KEPT_ON_RESUME = ["id", "role", "mode", "reflexion", "thinking", "studio", "agent", "redo", "alts", "ts"];
+
+/** An AbortController that also aborts when `parent` does (the person's Stop cuts every read of the turn). */
+function linkedAbort(parent) {
+  const a = new AbortController();
+  if (parent.signal.aborted) a.abort();
+  else parent.signal.addEventListener("abort", () => a.abort(), { once: true });
+  return a;
+}
+
+/** Wait `ms`, or until `signal` aborts. */
+const pause = (ms, signal) =>
+  new Promise((resolve) => {
+    const id = window.setTimeout(resolve, ms);
+    signal.addEventListener("abort", () => (window.clearTimeout(id), resolve()), { once: true });
+  });
+
+/** Wait for the network (the « online » event), at most `ms`. */
+const backOnline = (ms, signal) =>
+  navigator.onLine === false
+    ? new Promise((resolve) => {
+        const done = () => (window.clearTimeout(id), window.removeEventListener("online", done), resolve());
+        const id = window.setTimeout(done, ms);
+        window.addEventListener("online", done);
+        signal.addEventListener("abort", done, { once: true });
+      })
+    : Promise.resolve();
+
+/** Read on the turn the server keeps (turn.resume = {id, n}): its stream from event n, or null (gone, Stop, or the
+ * network did not come back: the « Reprendre » card). `setAttempt` gets the read's own AbortController; `said`, the
+ * toast (a dropped connection, or « Reprendre » / a reload: rs.picking). */
+async function reattach(turn, controller, setAttempt, said = "rs.reconnecting") {
+  const r = turn.resume;
+  if (!r?.id) return null;
+  turn.reconnecting = true;
+  if (state.conv?.turns.includes(turn)) toast(t(said), "info", { ms: 4000 }); // said once, calmly
+  try {
+    for (const wait of RESUME_WAITS) {
+      await pause(wait, controller.signal);
+      await backOnline(RESUME_OFFLINE_MS, controller.signal);
+      if (controller.signal.aborted) return null;
+      const a = linkedAbort(controller);
+      setAttempt(a);
+      try {
+        const res = await fetch(`/api/chat/resume?turn=${encodeURIComponent(r.id)}&after=${r.n | 0}`, {
+          headers: { ...requestHeaders(), Accept: "text/event-stream" },
+          signal: a.signal,
+          cache: "no-store",
+        });
+        if (res.status === 404) {
+          r.gone = true; // ended long ago, or asked of another instance: « Réessayer » runs it again
+          return null;
+        }
+        if (res.ok && res.body) {
+          announce(t("rs.resumed"));
+          return res;
+        }
+      } catch {
+        if (controller.signal.aborted) return null; // Stop
+      }
+    }
+    return null;
+  } finally {
+    turn.reconnecting = false;
+  }
+}
+
+/** Whether « Reprendre » can read this dropped turn on (the server may still keep it). */
+function canResume(turn) {
+  return (
+    !!CU &&
+    turn?.role === "assistant" &&
+    turn.status === "error" &&
+    turn.error?.code === "dropped" &&
+    !!turn.resume?.id &&
+    !turn.resume.gone &&
+    Date.now() - (turn.resume.at || 0) < RESUME_MAX_AGE_MS
+  );
+}
+
+/** « Reprendre » (and a reload during an answer): the turn the server kept is read again from its first event, in
+ * place; what the page had drawn is drawn again from the same events, the rest follows live. No new generation. */
+function resumeTurn(turn) {
+  const conv = state.conv;
+  if (state.busy || !conv || conv.turns[conv.turns.length - 1] !== turn || !canResume(turn)) return;
+  const key = { id: turn.resume.id, at: turn.resume.at, n: 0 };
+  const kept = Object.fromEntries(KEPT_ON_RESUME.filter((k) => turn[k] !== undefined).map((k) => [k, turn[k]]));
+  for (const k of Object.keys(turn)) delete turn[k];
+  Object.assign(turn, newAssistantTurn(), kept, { resume: key });
+  renderChat();
+  scrollToEnd(true);
+  runTurn(turn, { reattach: true });
+}
+
 async function runTurn(turn, extra = {}) {
   const conv = state.conv; // the conversation this answer belongs to, even if the user opens another one
   if (state.late) state.late.abort(); // the previous turn's late next steps: this new request comes first
@@ -3496,11 +3741,13 @@ async function runTurn(turn, extra = {}) {
   let stalled = false;
   let lastByte = Date.now();
   let watchdog = 0;
+  let attempt = null; // the AbortController of the current read, linked to `controller` (the person's Stop)
   const onVisible = () => {
     if (!document.hidden) lastByte = Date.now(); // a background tab's reads were paused, not lost
   };
   try {
-    const { resend, ...rest } = extra;
+    // reattach: a turn the server still runs (a reload during the answer): read on, nothing sent again
+    const { resend, reattach: reattachOnly, ...rest } = extra;
     extra = rest;
     if (!conv.cid) conv.cid = randomId();
     // conv.lang: the language the server read in the FIRST message (conv_lang of the « user » event), sent back on every turn so the
@@ -3550,6 +3797,8 @@ async function runTurn(turn, extra = {}) {
         });
     // the selector loads after the first screen; its pure part is fetched here if it is not there yet
     const sentModel = (await import("./model-picker-data.js")).modelForRequest(state.prefs.hostedModel, state.health, activeMode());
+    // « Connecter un dépôt »: the conversation's repository ({repo: {id}}), never in the secure mode
+    const sentRepo = state.health?.bird_local ? {} : (await import("./repo-picker-data.js")).repoPayload(conv);
     const body = {
       messages: apiMessages(!!resend),
       ...convLangToSend(conv),
@@ -3562,6 +3811,8 @@ async function runTurn(turn, extra = {}) {
       // the hosted model chosen in the selector; only where there is a choice (the server checks it again)
       ...(sentModel ? { model: sentModel } : {}),
       agent: turn.agent || state.agent, // "off" for the resend of « Revenir au mode simple »
+      // « + Outils » › Recherche: the sources and speed of web_search, a hint the server checks (tools/scope.py)
+      ...(CU ? CU.scopePayload() : {}),
       // a decided team starts at once: no plan card to approve (asked for nothing but the task); "run" lets the
       // server split a long task into slices the app continues on its own
       // (the plan-card-first flow stays for its tests: localStorage « bird.agentPlan » = "1")
@@ -3591,14 +3842,25 @@ async function runTurn(turn, extra = {}) {
       ...personalPayload(conv), // « Instructions personnalisées », « Votre ton », accepted defaults, one candidate
       ...memoryPayload(conv), // « Ce que Bird retient »: never in a temporary chat; one snapshot per conversation
       ...studioPayload(conv, normalizeChoice(turn.reflexion || state.reflexion)), // Bird AI Studio: the agent
+      ...(await connectorsPayload().catch(() => ({}))), // the person's MCP connectors (sealed values only, or « the account's »)
+      ...sentRepo,
       ...extra,
     };
-    const response = await fetch("/api/chat", {
-      method: "POST",
-      headers: { ...requestHeaders(), Accept: "text/event-stream" },
-      body: JSON.stringify(body),
-      signal: controller.signal,
-    });
+    attempt = linkedAbort(controller);
+    let response = reattachOnly
+      ? await reattach(turn, controller, (a) => (attempt = a), "rs.picking")
+      : await fetch("/api/chat", {
+          method: "POST",
+          headers: { ...requestHeaders(), Accept: "text/event-stream" },
+          body: JSON.stringify(body),
+          signal: attempt.signal,
+        });
+    if (!response) {
+      // the server no longer keeps this turn (ended long ago, or another instance): « Réessayer » runs it again
+      turn.status = "error";
+      turn.error = { code: "dropped", message: t("rs.gone") };
+      return;
+    }
     if (!response.ok || !response.body) {
       let detail = null;
       try {
@@ -3646,20 +3908,29 @@ async function runTurn(turn, extra = {}) {
       return;
     }
     responseVersion(response); // a deployment since this page was loaded: its new cards need the new code
-    const reader = response.body.getReader();
+    // the server keeps this turn going and its events a short time (docs/RESUME.md): a dropped connection, or a
+    // reload, reads on from the event the page had (turn.resume, saved with the turn)
+    if (!reattachOnly) {
+      const liveId = response.headers.get("x-bird-turn");
+      turn.resume = liveId ? { id: liveId, n: 0, at: Date.now() } : null;
+      if (liveId) saveConv(conv); // a reload from here on finds the turn to read on
+    }
     lastByte = Date.now();
     document.addEventListener("visibilitychange", onVisible);
     watchdog = window.setInterval(() => {
       if (!document.hidden && Date.now() - lastByte > STALL_MS) {
         stalled = true;
-        controller.abort();
+        attempt.abort(); // this read only: the turn reads on from where it was (reattach below)
       }
     }, 5000);
-    events = sseEvents(reader, () => (lastByte = Date.now()));
     for (;;) {
-      const { value: event, done } = await events.next();
-      if (done) break;
-      if (event.type === "done") finished = true;
+      events = sseEvents(response.body.getReader(), () => (lastByte = Date.now()));
+      try {
+        for (;;) {
+          const { value: event, done } = await events.next();
+          if (done) break;
+          if (turn.resume) turn.resume.n++; // the events read so far: where a reattach reads on from
+          if (event.type === "done") finished = true;
       else if (event.type === "quota") {
         if (turn.mode === "server") quotaEvent(event); // what is left today; a refund or supplement ticket
       } else if (event.type === "final") {
@@ -3677,7 +3948,19 @@ async function runTurn(turn, extra = {}) {
           conv,
           docs,
         );
+        }
+      } catch (error) {
+        // Stop, or a turn the server does not keep (temporary chat, Bird local): as before, below
+        if (controller.signal.aborted || !turn.resume) throw error;
+      }
+      if (finished || controller.signal.aborted || !turn.resume) break;
+      // the stream ended or was cut before its last event: the same turn, read on from the event it had
+      response = await reattach(turn, controller, (a) => (attempt = a));
+      if (!response) break; // the « Reprendre » card below (or « Réessayer » when the turn is gone)
+      stalled = false;
+      lastByte = Date.now();
     }
+    if (finished) turn.resume = null; // read to its end: nothing to pick up any more
     if (finished && turn.status === "running" && !turn.answer) {
       // the plan card waits for « Lancer »; a long task's slice ended: the next one starts below
       if (
@@ -3687,10 +3970,11 @@ async function runTurn(turn, extra = {}) {
       )
         turn.status = "plan";
       else if (turn.crew?.next && !turn.crew.done) turn.status = "slice";
+      else if (turn.workNext) turn.status = "slice"; // the work loop's next segment starts below
     }
     if (!finished && turn.status === "running") {
       turn.status = "error"; // the stream closed without its final event: proxy timeout, function killed, network
-      turn.error = { code: "dropped", message: t("error.dropped") };
+      turn.error = { code: "dropped", message: turn.resume?.gone ? t("rs.gone") : t("error.dropped") };
     } else if (turn.status === "running")
       turn.status = turn.answer ? "done" : "error";
     if (turn.status === "error" && !turn.error)
@@ -3801,11 +4085,12 @@ async function runTurn(turn, extra = {}) {
     if (shown) turnNews(turn); // the turn's end (status, receipt) reaches a workbook's Bird panel too
     if (shown) scrollToEnd(false);
     if (turn.status === "slice")
-      window.setTimeout(() => continueSlice(turn, conv), 0);
+      window.setTimeout(() => (turn.workNext ? continueWork(turn, conv) : continueSlice(turn, conv)), 0);
     else if (turn.crew?.done?.ok) notifyDone(turn);
     const sheet = document.querySelector("[data-confirm-deny]");
     if (turn.status === "confirm" && sheet) sheet.focus();
     release();
+    afterTurnQueue(conv, turn); // the messages written meanwhile: the next one goes, or the queue pauses
   }
 }
 
@@ -3858,7 +4143,12 @@ function send(text, opts = {}) {
     return;
   }
   // a turn asked from a workbook's Bird panel (sheet-assist.js): the message box and its images stay as they are
-  const scope = opts.scope && typeof opts.scope === "object" ? opts.scope : null;
+  const panel = opts.scope && typeof opts.scope === "object" ? opts.scope : null;
+  // written while Bird answers: the message waits in the queue above the box (chatux.js), sent once the answer ends
+  if (state.busy && !panel && !opts.queued && String(text ?? "").trim() && enqueueMessage(text)) return;
+  // a queued message (sendQueued) goes like a panel's question: its text only; the box, its files, quotes and images
+  // wait for the next message typed there
+  const scope = panel || (opts.queued ? { kind: "queued" } : null);
   const images = scope ? [] : readyImages();
   let content = String(text ?? "").trim();
   if (!content && images.length) content = t("att.img.default");
@@ -3909,7 +4199,7 @@ function send(text, opts = {}) {
       id: uid("u"),
       content,
       ...(quotes.length ? { quotes } : {}),
-      ...(scope ? { scope } : {}),
+      ...(panel ? { scope: panel } : {}),
       ...(sheetSel ? { sel: sheetSel } : {}),
       attachments: newDocs.map(({ name, size, encoding, content: c }) => ({
         name,
@@ -4411,6 +4701,15 @@ async function sendNote(turn, note) {
     ?.focus({ preventScroll: true });
 }
 
+/** The work loop's next segment: its signed state, sent back as an approved continuation (the same door as a
+ *  confirmation; the server checks it belongs to this conversation and model). */
+function continueWork(turn, conv) {
+  if (state.busy || turn.status !== "slice" || !turn.workNext || state.conv !== conv) return;
+  const token = turn.workNext;
+  turn.workNext = "";
+  runTurn(turn, { approved: [token] });
+}
+
 /** The next slice of a long task: the signed state the server sent, the notes it has not seen yet. */
 function continueSlice(turn, conv) {
   if (
@@ -4650,6 +4949,15 @@ function openDeliverables() {
 function stop() {
   syncBusy();
   if (!state.abort) return;
+  // the server goes on with a turn whose page left (docs/RESUME.md): « Arrêter » tells it to stop, too
+  const live = running.get(state.conv?.id)?.turn?.resume?.id;
+  if (live)
+    fetch("/api/chat/cancel", {
+      method: "POST",
+      headers: { ...requestHeaders(), "Content-Type": "application/json" },
+      body: JSON.stringify({ turn: live }),
+      keepalive: true,
+    }).catch(() => {});
   if (document.activeElement?.id === "btn-stop") keepFocus();
   state.abort.abort();
 }
@@ -4683,7 +4991,7 @@ function bind() {
           matches.length;
         return updateSlash();
       }
-      if (e.key === "Enter" || e.key === "Tab") {
+      if (e.key === "Enter" || (e.key === "Tab" && !e.shiftKey)) {
         e.preventDefault();
         return pickSlash(matches[slashIndex].key);
       }
@@ -4749,10 +5057,21 @@ function bind() {
       setTimeout(
         () =>
           document.activeElement !== el &&
+          !$("slash-menu").contains(document.activeElement) &&
           ((slashBrowse = false), updateSlash()),
         0,
       );
   });
+  // the search choice at the foot of « + Outils »: leaving it for anything but the message box closes the menu
+  $("slash-menu").addEventListener("focusout", () =>
+    setTimeout(() => {
+      const at = document.activeElement;
+      if (slashBrowse && at !== el && !$("slash-menu").contains(at)) {
+        slashBrowse = false;
+        updateSlash();
+      }
+    }, 0),
+  );
   for (const id of ["file-input", "photo-camera", "photo-library"])
     $(id).addEventListener("change", (e) => {
       onFiles([...e.target.files]);
@@ -4826,12 +5145,36 @@ function bind() {
   bindLightbox();
   $("btn-stop").addEventListener("click", stop);
   // the hosted models' selector: hidden until /api/health lists a choice, so it never holds up the first screen
+  import("./chatux.js")
+    .then((m) => {
+      CU = m;
+      renderQueue();
+      updateComposer();
+      markScope();
+      // a reload while the last answer was being written: the server may still keep it, it goes on by itself
+      const turns = state.conv?.turns || [];
+      if (canResume(turns[turns.length - 1])) engine().then(() => resumeTurn(turns[turns.length - 1]), () => {});
+    })
+    .catch(() => {});
   import("./model-picker.js")
     .then((m) => {
       MP = m;
       m.mountModelPicker($("md-slot"));
       m.updateModelPicker();
       updateTop();
+    })
+    .catch(() => {});
+  // « Connecter un dépôt »: the small git button, loaded after the first screen like the model selector
+  import("./repo-picker.js")
+    .then((m) => {
+      RP = m;
+      m.mountRepoPicker($("rp-slot"), {
+        headers: () => requestHeaders(),
+        onChange: (conv) => {
+          saveIfStarted(); // an empty conversation keeps its choice in memory until its first message
+          if (conv === state.conv) input().focus({ preventScroll: true });
+        },
+      });
     })
     .catch(() => {});
   mountPicker($("rf-slot"), (choice) => {
@@ -5255,6 +5598,8 @@ async function init() {
     onEditing: composerWaits,
     onDrawn: (turn) => (markConvLang(turn), adsMod?.place()), // a redrawn answer keeps its sponsored card
     onContinue: continueAnswer,
+    canResume, // « Reprendre »: the answer the server kept going while the connection was lost (docs/RESUME.md)
+    onResumeTurn: resumeTurn,
     onChange: (turn) => (updateTurn(turn), saveConv()),
     onOpenFootprint: () => showView("footprint"),
     onOpenSettings: () => showView("settings"),
@@ -5672,7 +6017,8 @@ async function init() {
   document.body.classList.add("ready");
   // the empty chat is drawn: the conversation's modules then the canvas's come while the page is idle, or at the
   // first touch, key or focus (a message is on its way)
-  const early = () => engine().catch(() => null);
+  // (with the connectors' hooks: « Réglages » and a connector card then call the server with this page's headers)
+  const early = () => (loadConnectorsData().catch(() => null), engine().catch(() => null));
   for (const type of ["pointerdown", "keydown", "focusin"])
     document.addEventListener(type, early, { capture: true, once: true, passive: true });
   const idle = window.requestIdleCallback || ((fn) => window.setTimeout(fn, 300));

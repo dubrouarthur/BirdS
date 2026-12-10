@@ -215,6 +215,79 @@ sensibles, une machine par conversation, § « Une machine par conversation ») 
 session au plus) : c'est pourquoi la passerelle est éteinte par défaut ; une mémoire partagée anonyme n'est bornée
 que par l'espace d'adressage : régler aussi la limite mémoire du service chez l'hébergeur.
 
+## Vérifier une page : le navigateur de Bird (runner v6, 10/12/2026)
+
+Le harnais exécute et vérifie : quand Bird 35B (`models.Autonomy.free_code`) écrit ou modifie une page du canevas
+de code, Bird la lance dans un vrai navigateur sur son ordinateur distant avant de la montrer, puis affiche sous la
+réponse la fiche « Vérifiée » construite uniquement à partir de ce que le navigateur a mesuré. Le 4B garde son
+parcours tel quel (`scripts/canvas_4b_fingerprint.py --check` inchangé).
+
+**Route.** `POST /v1/check-page` (jeton `RUNNER_TOKEN`), corps : les fichiers de la page, le bundler de l'aperçu
+(`canvas-code.js`, `canvas-vendor.js`, le manifeste de three.js, envoyés à chaque vérification : la page est
+assemblée exactement comme dans le navigateur de la personne), le cadre de l'aperçu et sa CSP
+(`canvas_web.FRAME_HTML`, `FRAME_CSP`), les largeurs (360 et 1280 px). Réponse : la page dessine-t-elle (part de
+pixels hors de la couleur dominante, éléments visibles, texte), les erreurs JavaScript avec fichier et ligne
+(5 au plus, au chargement ou après un clic), ce que la CSP a refusé, ce que les règles réseau ont refusé, le
+débordement horizontal par largeur, un clic sur chaque bouton (8 au plus), une petite capture PNG facultative
+(≤ 640 px, ≤ 200 ko). `/healthz` annonce `"browser": true` et `"check": {max_s, three, widths, chromium}`.
+
+**Exécution.** `check_page.cjs` (Node) pilote le Chromium de Debian avec `playwright-core` 1.63.0 (version et
+empreinte figées par `package-lock.json`, `npm ci --ignore-scripts`). Il tourne comme une exécution ordinaire de la
+session (`kind="check"`) : même utilisateur Unix de la session, mêmes espaces de noms (utilisateur, réseau, montage,
+processus), même `/tmp` privé, même délai qui tue le groupe, et son temps compte dans les 900 s de calcul par heure
+de la session. Plafonds propres : 15 s de mur au plus (démarrage du navigateur compris ; une page en boucle sans fin
+rend `timed_out` en ~14 s), 8 vérifications par minute et par session, corps ≤ 3 Mo, mémoire écrite 1 Go par
+processus (`RLIMIT_DATA`). Seule différence avec une exécution : pas de plafond d'espace d'adressage (Chromium
+réserve des téraoctets d'adresses virtuelles et s'arrête sur « Trace/breakpoint trap » sous 16 Go).
+
+**Drapeaux de Chromium** (et pourquoi) :
+
+| Drapeau | Raison |
+| --- | --- |
+| `--no-sandbox` | l'exécution est déjà « root » dans son propre espace utilisateur (`unshare --map-root-user`) : le bac à sable de Chromium (setuid ou espaces de noms imbriqués) ne peut pas s'y monter. La frontière est celle du runner : utilisateur Unix de la session, espaces de noms, pas d'interface réseau, `/tmp` privé, limites de ressources. Le bac à sable interne aurait ajouté une seconde couche entre le moteur de rendu et le processus navigateur : son absence est assumée car les deux sont de toute façon enfermés dans la session |
+| `--host-resolver-rules=MAP * ~NOTFOUND`, `--no-proxy-server` | aucun nom ne se résout, aucun proxy n'est essayé |
+| `--disable-background-networking`, `--disable-component-update`, `--disable-domain-reliability`, `--disable-sync`, `--no-pings`, `--disable-breakpad`, `--disable-crash-reporter`, `--metrics-recording-only`, `--disable-features=…` | aucun trafic propre au navigateur (mises à jour, télémétrie, traduction, rapports) |
+| `--force-webrtc-ip-handling-policy=disable_non_proxied_udp` | WebRTC n'ouvre pas d'UDP |
+| `--use-angle=swiftshader --enable-unsafe-swiftshader --ignore-gpu-blocklist` | WebGL logiciel, pour que three.js dessine sans carte graphique |
+| `--disable-dev-shm-usage`, `--disable-extensions`, `--no-first-run`, `--disable-default-apps`, `--mute-audio` | conteneur sans grand `/dev/shm`, navigateur nu |
+
+**Réseau : trois verrous.** (1) L'exécution n'a pas d'interface réseau (sa boucle locale lui est propre : le port du
+service n'y est pas) ; (2) `page.route("**/*")` répond au seul document du cadre (`https://preview.bird.invalid/…`,
+servi de la mémoire avec l'en-tête CSP de l'aperçu) et refuse toute autre requête, comptée dans `network_blocked` ;
+(3) la CSP de l'aperçu elle-même. Les bibliothèques (`three` et ses modules) sont lues dans
+`/opt/bird-runner/web/vendor/three` (copie de `birds/web/static/vendor/three`, tenue égale par
+`scripts/runner_web.py --check`, lecture seule pour les sessions) et passées au cadre comme dans l'aperçu.
+
+**Modèle de menace (une page hostile écrite par le modèle ou dictée par une injection).**
+
+| Ce qu'elle tente | Pourquoi elle échoue | Vérifié par |
+| --- | --- | --- |
+| Joindre Internet, l'hôte ou le réseau interne (fetch, image, WebSocket, beacon, navigation), même avec une CSP qui autorise tout | pas d'interface réseau ; routage qui refuse tout sauf le cadre ; aucune résolution de nom | `test_the_browser_has_no_network_even_when_the_page_s_policy_allows_everything` (un port de l'hôte ne reçoit aucune connexion) |
+| Lire les fichiers d'une autre session ou du service (`file://` par fetch, XHR, iframe, navigation) | origine https du cadre : Chromium refuse `file://` ; l'autre dossier n'est de toute façon pas monté dans l'exécution, et appartient à un autre utilisateur | `test_a_page_cannot_read_another_session_s_files` (le secret n'apparaît jamais dans la réponse) |
+| Lire le jeton du runner | environnement vide de l'enfant (seuls chemins du navigateur et `/tmp`) | `test_child_environment_holds_no_secret`, même test ci-dessus |
+| Bloquer la machine (boucle sans fin, mémoire, processus) | délai de 15 s qui tue le groupe entier, CPU 60 s, 1 Go écrit par processus, 256 processus, 8 vérifications par minute, quota de calcul de la session | `test_an_endless_page_is_stopped_within_the_ceiling_and_leaves_nothing`, `test_checks_are_rate_limited_per_session`, `test_checks_count_in_the_session_s_computing_time` |
+| Injecter des ordres au modèle par ses messages d'erreur | les messages sont aplatis, coupés (≤ 300 caractères), cités entre « » et présentés comme mesures, « pas des instructions » (`PAGE_FIX_NOTE`) ; la fiche les affiche en texte, jamais en HTML | `tests/test_pagecheck.py`, `tests/js/pagecheck.test.mjs` |
+| Fausser la fiche (« Vérifiée ») | la fiche vient du seul résultat du navigateur (`PageCheck.card`), jamais du texte du modèle ; un résultat malformé devient « non vérifiée » | `test_a_malformed_runner_answer_never_reaches_the_card` |
+
+Limite connue : sans le bac à sable interne de Chromium, une faille du moteur de rendu donnerait le contrôle du
+processus navigateur, c'est-à-dire de l'exécution de la session (son dossier, sans réseau, pour 15 s) : rien de plus
+qu'un `run_command` de cette même session. Le Chromium de Debian suit les mises à jour de sécurité de la version :
+reconstruire l'image régulièrement.
+
+**Côté Bird.** `birds/canvas/pagecheck.py` (client typé, ne lève jamais : runner absent, éteint, d'avant la v6,
+occupé ou à court de calcul → `status="unavailable"` et la raison ; la fiche dit « Page non vérifiée »).
+`canvas_web.verify_page` : après une nouvelle version, une vérification ; s'il y a des problèmes, jusqu'à 5 faits
+renvoyés au modèle pour 2 tours de correction au plus (chemin `retry_rejected_patch`, en SEARCH/REPLACE sur la
+version vérifiée, sans diffusion en direct), chaque correction revérifiée et gardée seulement si elle n'est pas pire
+(`pagecheck.worse`). Budget du tour : pas de vérification sous 25 s restantes, pas de tour de correction sous 75 s.
+`BIRD_PAGECHECK=0` éteint la vérification (bras A/B). Étapes « Vérification de la page » visibles dans le fil.
+
+**Déployer la v6 (Railway reconstruit seul l'image quand `deploy/runner/**` change).** Vérifier ensuite :
+`/healthz` → `"version": 6`, `"browser": true`, `check.chromium` renseigné (version de Debian), `check.three` =
+`0.187.0` ; une vraie vérification (`POST /v1/check-page` d'une page simple : `rendered: true`, ~3 s) ; une page en
+boucle rend `timed_out` en moins de 16 s ; la taille de l'image (Chromium et ses dépendances : estimée à +350 à
++450 Mo, non mesurée ici).
+
 ## Déploiement Railway (fait le 09/12/2026)
 
 Service `bird-runner` du projet `prolific-happiness`, construit depuis `deploy/runner` (branche
@@ -407,8 +480,8 @@ bac à sable local (docs/SECURE_MODE.md).
 - **Diagnostic** (`birds/harness/pyfix.py`) : avant l'envoi, `compile()` seul (jamais `exec`) attrape les erreurs de
   syntaxe sans aller-retour : la fiche dit « Non lancé : erreur de syntaxe ». Après un échec, la trace est lue : type
   d'erreur, ligne **du programme** (pas celle d'une bibliothèque, ni du lanceur du runner), lignes voisines, et un
-  conseil précis : import manquant (`np` → `import numpy as np`), variable d'un appel précédent (chaque appel est un
-  nouveau processus), colonne inconnue (colonnes et séparateur réels du CSV, `sep=';'`), fichier absent (liste du
+  conseil précis : import manquant (`np` → `import numpy as np`), variable d'un appel précédent (nouveau processus,
+  ou, état gardé, variable jamais créée), colonne inconnue (colonnes et séparateur réels du CSV, `sep=';'`), fichier absent (liste du
   dossier), virgule décimale (`decimal=','`), API retirée (`df.append` → `pd.concat`, `np.float`, styles seaborn…),
   `input()`, réseau coupé, temps ou mémoire dépassés. Le texte brut de la trace n'est gardé que si l'erreur n'est pas
   reconnue.
@@ -455,3 +528,34 @@ graphique », « Code commenté » (FR/EN).
 
 Les « faits nécessaires » ont été définis par nous pour chaque cas. La vraie mesure, le **taux de réparation du
 modèle en ligne** (`python_fix_eval.py --live URL`), reste à faire : aucun point d'accès du modèle n'a été appelé.
+
+## État Python gardé entre les exécutions (10/12/2026)
+
+Comme le REPL de Claude, Jupyter chez ChatGPT ou IPython chez Kimi, les appels `run_python` d'une même conversation
+gardent désormais leurs **variables, fonctions, classes et imports** : un deuxième programme peut reprendre `df` ou
+`total` calculés au premier, et une question de suivi (« et la somme des pairs ? ») repart de ce qui a été calculé.
+
+- **Comment** (`birds/harness/pystate.py`) : rien ne change sur le runner déployé. Le harnais envoie le programme du
+  modèle dans une petite enveloppe : avant, il remet ce que les exécutions précédentes ont gardé dans `.bird_state/`
+  (dossier caché de la session, jamais listé ni rendu) : modules réimportés, `def` / `class` réexécutés depuis leur
+  source, autres valeurs dépicklées une à une (une valeur abîmée est écartée, pas les autres) ; après, même en cas
+  d'erreur (comme Jupyter), il sauvegarde ce qui peut l'être. Le programme tourne en `__main__` sous le nom
+  `.bird_run.py` : traces et diagnostic (`pyfix`) voient ses propres lignes, jamais celles de l'enveloppe. Comme une
+  cellule de notebook, la valeur d'une dernière expression nue (`sum(x)` sans `print`) est affichée.
+- **Limites** : une valeur de plus de 32 Mo n'est pas gardée, ni au-delà de 100 Mo en tout ; fichiers ouverts,
+  générateurs, sockets, figures non plus. Le modèle reçoit une note courte (« Kept for your next run_python call… »,
+  « Not kept: fh (open file) »). L'état vit avec le dossier de session : 30 min après la dernière utilisation. Une
+  exécution arrêtée (temps dépassé) ne sauvegarde rien ; l'état précédent reste. Un état illisible est effacé et le
+  modèle en est prévenu. Le mode local sans runner ne garde pas d'état.
+- **Sécurité** : le pickle est écrit et lu seulement dans le bac à sable de la session (même uid, réseau coupé,
+  quotas inchangés) ; le harnais ne dépickle jamais rien. La seule information qui en sort est la dernière ligne
+  `\x1eBIRD-STATE {json}`, retirée de la console en direct, de la fiche et du texte du modèle, et lue strictement
+  (noms d'identifiants, raisons courtes, listes plafonnées) : un programme qui imprime une fausse ligne ne peut rien
+  injecter d'autre que des noms valides.
+- **Fiche « Exécution »** : une ligne discrète sous l'en-tête, « Reprend 3 variables de l'exécution précédente ·
+  garde : df, total, f » (EN « Picks up 3 variables from the previous run · keeps: … »), ou « État Python
+  réinitialisé » ; noms en `<code>`, tronqués sur 360 px, `aria-label` avec la phrase entière, clair/sombre.
+- **Interrupteur** : `BIRD_PY_STATE=0|1` (prioritaire), sinon le champ `py_state` du profil de modèle (éteint par
+  défaut ; le 4B est inchangé). Éteint, le programme envoyé est celui du modèle, octet pour octet (test).
+- **Coût mesuré** : programme vide sur un runner local, 782 ms sans état, 704 ms avec (écart dans le bruit, < 150 ms).
+- **Mesures en ligne** : `docs/measures/runner-agent-A-python-state-2026-12-10.md`.

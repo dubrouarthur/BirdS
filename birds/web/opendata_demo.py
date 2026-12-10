@@ -69,6 +69,9 @@ def answer(tool: str, widgets: list[dict], charts: list[dict], info: dict, lang:
     dg = next((x for x in widgets if x.get("type") == "diagram"), None)
     if tool == "make_diagram" and dg is not None:  # diagrams: laid out by the harness, so the same as live
         return _diagram(dg, lang), {}
+    cn = next((x for x in widgets if x.get("type") == "connector"), None)
+    if tool == "connect_mcp" and cn is not None:  # MCP connectors: the real lookup (catalogue, address), as live
+        return _connector(cn, lang), {}
     qr = next((x for x in widgets if x.get("type") == "qr"), None)
     if tool == "make_qr" and qr is not None:  # QR codes: computed here (segno), so the same as live
         return _qr(qr, lang), {}
@@ -266,6 +269,43 @@ def _diagram(w: dict, lang: str) -> str:
         return f"{head} {w['alt']} You can download it as SVG or PNG, copy its Mermaid code, or ask for a change."
     head = f"Voici la version {v} du schéma." if v > 1 else "Voici le schéma."
     return f"{head} {w['alt']} Vous pouvez le télécharger en SVG ou en PNG, copier son code Mermaid ou me demander un changement."
+
+
+def _connector(w: dict, lang: str) -> str:
+    """The connector card in one or two sentences: what it found, and that nothing is connected before the click."""
+    en = lang == "en"
+    mode = w.get("mode")
+    if mode == "list":
+        names = ", ".join(c["label"] for c in w.get("mine") or [])
+        if not names:
+            return ("You have no connector yet. Ask me for one by name (« add the Notion connector ») or give its https "
+                    "address." if en else "Vous n'avez pas encore de connecteur. Demandez-en un par son nom (« ajoute le "
+                    "connecteur Notion ») ou donnez son adresse https.")  # fmt: skip
+        return f"Your connectors: {names}." if en else f"Vos connecteurs : {names}."
+    if mode == "remove":
+        m = (w.get("match") or [None])[0]
+        if not m:
+            return ("None of your connectors has that name: here are the ones you have." if en else
+                    "Aucun de vos connecteurs ne porte ce nom : voici ceux que vous avez.")  # fmt: skip
+        return (f"Confirm on the card to remove {m['label']}: its tools will no longer be offered." if en else
+                f"Confirmez sur la carte pour retirer {m['label']} : ses outils ne seront plus proposés.")  # fmt: skip
+    cands = w.get("candidates") or []
+    if not cands:
+        return ("I found no MCP connector by that name, neither in Bird's checked catalogue nor in the official registry. "
+                "Give me its https address and I will check it." if en else "Je n'ai trouvé aucun connecteur MCP de ce "
+                "nom, ni dans le catalogue vérifié de Bird ni dans le registre officiel. Donnez-moi son adresse https et "
+                "je la vérifie.")  # fmt: skip
+    c = cands[0]
+    if c.get("refused"):
+        return (f"I cannot connect this address: {c['why']} Nothing was contacted." if en else
+                f"Je ne peux pas connecter cette adresse : {c['why']} Rien n'a été contacté.")  # fmt: skip
+    if w.get("suggest"):
+        return ("Here are connectors Bird has checked. Click « Connect » on the one you want: nothing is connected "
+                "before." if en else "Voici des connecteurs vérifiés par Bird. Cliquez sur « Connecter » pour celui "
+                "que vous voulez : rien n'est connecté avant.")  # fmt: skip
+    return (f"Here is {c['name']} ({c['host']}). Check what it does and what leaves Bird, then click « Connect »: "
+            "nothing is connected before your click." if en else f"Voici {c['name']} ({c['host']}). Vérifiez ce qu'il "
+            "fait et ce qui sort de Bird, puis cliquez sur « Connecter » : rien n'est connecté avant votre clic.")  # fmt: skip
 
 
 def _qr(w: dict, lang: str) -> str:

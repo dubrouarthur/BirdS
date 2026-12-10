@@ -1,0 +1,111 @@
+"""Where a signed-in person's chat connectors live (docs/MCP.md): Bird's database, table ``studio.chat_connectors``
+(private schema, row level security on and no policy), reached only by the server with the secret key through one
+security-definer function, ``public.bird_connectors(op, owner, args)`` (``deploy/supabase/migrations/
+0019_chat_connectors.sql``). The same mechanism as Bird AI Studio's MCP servers (``store.py``).
+
+Without an account nothing is stored on the server: the page keeps the connectors in the browser, with the
+**sealed** secret only (``static/connectors-store.js``), and sends them with each chat turn.
+
+Operations: ``list`` (records without secrets), ``secrets`` (sealed values of some ids, for a turn), ``save``,
+``delete``, ``swap_secret`` (compare and replace: an OAuth refresh that rotated the refresh token; the turn that
+loses the race reads the winner's value). ``MemoryStore`` keeps the same contract in memory (tests, demo).
+"""
+
+from __future__ import annotations
+
+import copy
+import threading
+import time
+
+from .store import StoreError
+
+OPS = ("list", "secrets", "save", "delete", "swap_secret")
+MAX_CONNECTORS = 20
+
+
+class SupabaseStore:
+    def __init__(self, url: str, key: str, *, client=None, timeout: float = 6.0):
+        if not url.lower().startswith("https://") or not key:
+            raise ValueError("the connector store needs an https URL and a secret key")
+        self.url, self._key, self.timeout, self._client = url.rstrip("/"), key, timeout, client
+
+    def _http(self):
+        if self._client is None:
+            import httpx
+
+            self._client = httpx.Client(timeout=self.timeout, follow_redirects=False, trust_env=False)
+        return self._client
+
+    def call(self, op: str, owner: str, args: dict) -> dict:
+        if op not in OPS:
+            raise StoreError("bad_request")
+        r = self._http().post(
+            self.url + "/rest/v1/rpc/bird_connectors",
+            json={"op": op, "owner": owner, "args": args},
+            headers={"apikey": self._key, "Authorization": f"Bearer {self._key}"},
+            timeout=self.timeout,
+        )
+        if r.status_code != 200:
+            code = "store_error"
+            try:
+                msg = str((r.json() or {}).get("message") or "")
+            except ValueError:
+                msg = ""
+            for known in ("limit_connectors", "not_found", "bad_request", "stale_secret"):
+                if known in msg:
+                    code = known
+            raise StoreError(code)
+        out = r.json()
+        if not isinstance(out, dict):
+            raise StoreError("store_error")
+        return out
+
+
+class MemoryStore:
+    """The SQL function's behaviour, in memory: one dict per owner."""
+
+    def __init__(self):
+        self.data: dict[str, dict[str, dict]] = {}
+        self._lock = threading.RLock()
+
+    def call(self, op: str, owner: str, args: dict) -> dict:
+        with self._lock:
+            box = self.data.setdefault(owner, {})
+            if op == "list":
+                out = []
+                for rec in box.values():
+                    pub = copy.deepcopy(rec)
+                    pub["has_secret"] = bool(pub.pop("token_sealed", None))
+                    out.append(pub)
+                return {"connectors": sorted(out, key=lambda r: r.get("created_at", 0))}
+            if op == "secrets":
+                return {"secrets": {i: box[i].get("token_sealed") for i in args.get("ids") or [] if i in box}}
+            if op == "save":
+                c = args["connector"]
+                if c["id"] not in box and len(box) >= MAX_CONNECTORS:
+                    raise StoreError("limit_connectors")
+                old = box.get(c["id"]) or {}
+                box[c["id"]] = {**copy.deepcopy(c), "token_sealed": args.get("token_sealed"),
+                                "created_at": old.get("created_at") or time.time(), "updated_at": time.time()}  # fmt: skip
+                return {"ok": True}
+            if op == "delete":
+                box.pop(args.get("id"), None)
+                return {"ok": True}
+            if op == "swap_secret":
+                rec = box.get(args.get("id"))
+                if rec is None:
+                    raise StoreError("not_found")
+                if rec.get("token_sealed") != args.get("old"):
+                    return {"ok": False, "current": rec.get("token_sealed")}
+                rec["token_sealed"], rec["updated_at"] = args.get("new"), time.time()
+                return {"ok": True}
+            raise StoreError("bad_request")
+
+
+def from_settings(s):
+    if getattr(s, "supabase_url", None) and getattr(s, "supabase_secret_key", None):
+        try:
+            return SupabaseStore(s.supabase_url, s.supabase_secret_key)
+        except ValueError:
+            return None
+    return None

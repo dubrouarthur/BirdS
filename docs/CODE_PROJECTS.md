@@ -57,6 +57,92 @@ Markdown ni d'URL, pas de recopie de la demande, pas de « Voici… ». Refusé 
 changements (« Modifie style.css, ajoute app.js »). L'historique dit lequel des deux (« Message écrit par Bird » /
 « Message tiré des fichiers modifiés »).
 
+### Le modèle travaille en boucle (Bird 35B / 35B Fast)
+
+Sur les modèles dont l'autonomie le permet (`Autonomy.work_loop`, profils LOOSE ; `BIRD_WORK_LOOP=0|1` pour forcer),
+une modification d'une page de code liée à un projet n'est plus une réécriture unique : `birds/web/canvas_work.py`
+lance la boucle de `birds/canvas/work.py`. Le modèle lit, cherche, modifie (`project_edit` : remplacements exacts,
+plusieurs à la fois, tout ou rien, erreurs avec les lignes les plus proches numérotées, indentation recalée —
+`birds/canvas/exactedit.py`), écrit, supprime, déplace, compare (`project_diff`), annule ses propres versions
+(`project_undo`), tient une liste de tâches (`todo_write`, affichée comme le plan) et lance des commandes
+(`project_run`, Bird Runner, dossier du projet conservé d'une commande à l'autre, sortie en direct). Chaque
+modification est une version du projet ; la page se recharge à chaque version (événement `project`).
+
+Garde-fous (`WorkPolicy`) : budgets d'étapes, d'appels, d'écritures, de commandes, de temps et de jetons ;
+relancer les tests après une modification est permis, la vraie répétition (même appel, même version, même résultat)
+est refusée ; la même erreur trois fois rend la main avec un résumé honnête. Le tour ne se dit pas terminé tant que
+la dernière commande a échoué : le harnais relance lui-même la dernière vérification si le projet a changé depuis.
+Une commande demande confirmation une fois par préfixe (`npm test`, `python -m pytest`, `bash run_tests.sh`…) ; un
+code donné en ligne (`python -c`, `node -e`, `bash -c`) ou une chaîne (`;`, `&&`, `|`) n'est autorisé que tel quel, une
+installation demande toujours (lue aussi sans ses guillemets ni ses barres obliques), et un texte suspect lu dans le
+projet — y compris dans l'aperçu du premier message, traité comme une donnée externe, secrets masqués, `.env` jamais
+montré — fait redemander. Cette confirmation est un consentement, pas un bac à sable : le modèle peut modifier les
+scripts du projet (package.json, conftest.py, Makefile) qu'une commande déjà autorisée lance ; la barrière est
+l'isolement de Bird Runner (conteneur à part, réseau coupé par défaut, docs/RUNNER.md). Un segment s'arrête avant la
+fin de la requête — avant une génération comme avant une commande qui ne finirait pas à temps — et reprend seul
+(`work_continue`, état signé, utilisable une seule fois). Le reçu du tour (jetons, énergie) compte tous ses segments.
+Dans le chat hors boucle (Bird S 4B compris), les outils du projet sont inchangés (pas de console pour
+`project_run`) ; seule la boucle ouvre la console de Bird Runner dès le début d'une commande.
+
+Ce que le modèle lit est exact : `project_read` rend des lignes entières et, quand la page s'arrête avant la fin
+demandée, les arguments exacts de la page suivante ; une sortie de commande trop longue garde son début **et** sa fin,
+avec le nombre de caractères retirés. Les notes du harnais arrivent entre `<bird-harness>` et `</bird-harness>` ; ce
+marqueur, dans un fichier ou une sortie d'outil, est cassé avant d'atteindre le modèle (une « note » plantée dans le
+dépôt reste une donnée). La liste de tâches est rappelée toutes les 10 étapes sans mise à jour (une seule tâche en
+cours à la fois), et la consigne de fin demande un audit point par point (prévu n'est pas fait ; jamais « fait » avec
+une vérification rouge ; « bloqué » seulement si la même erreur revient). Les résultats économisent des étapes :
+« inutile de relire » après une modification, plusieurs fichiers lus dans une même réponse.
+EN: the loop's reads are true to what they show (whole lines, next-page arguments), long run output keeps head and
+tail, harness notes carry an unforgeable marker, the to-do list is recalled every 10 steps, and the end protocol asks
+for a point-by-point completion audit. The chat's project tools (the 4B path) are unchanged.
+
+Mesure live (10/12/2026, Bird 35B Fast, projet panier de 5 fichiers, « ajoute un bouton mode sombre et corrige le
+test qui échoue ») : 11 étapes en 17 s — tests lancés (1 échec), correction de `cart.py`, tests verts, bouton et
+styles sombres, tests relancés, liste de tâches tenue à jour ; 3 versions enregistrées, 1 260 jetons produits.
+
+## Connecter un dépôt à une conversation
+
+*10/12/2026. Demande : « propose comme dans Claude Code de connecter un repo avant de commencer une conversation »,
+« avec un petit bouton git visible ».*
+
+- **Le bouton** : une petite icône de branche git dans la barre du champ de saisie, toujours visible (sauf en mode
+  sécurisé : la page de Bird local, où rien ne sort de l'ordinateur), avec le nom du dépôt quand il y en a un. Libellé
+  accessible : « Connecter un dépôt (facultatif) » / « Dépôt : site, branche main. Changer ».
+- **Le menu** (même allure que le menu des oiseaux ; feuille en bas d'écran sur téléphone) : « Aucun dépôt », les
+  **récents** (projets créés ici ou ouverts dans le canevas, gardés dans ce navigateur : `bird.repos`), « **Nouveau
+  projet** » (un dépôt Bird avec un README, aussitôt attaché), puis **GitHub** : « Connecter GitHub » (OAuth si
+  configuré, sinon jeton à grain fin, scellé comme pour la publication), ou la liste des dépôts de la personne avec
+  recherche, puis le **choix de la branche** (la branche par défaut présélectionnée) et « Utiliser ce dépôt ».
+- **GitHub** : `POST /api/code/github/attach` copie une version de la branche choisie dans un projet Bird
+  (`gitremote.clone`, garde d'egress, mêmes limites que l'import), **dépôts privés compris** : le jeton scellé de la
+  personne est ouvert en mémoire et envoyé à `https://github.com` seulement (jamais à un autre hôte, jamais à travers
+  une redirection), jamais au navigateur ni au modèle. `POST /api/code/github/branches` liste les branches (MCP
+  GitHub, `list_branches`). « Publier sur GitHub » propose ensuite le même dépôt et la même branche.
+- **Avant le premier message** le choix se change librement ; **après**, le menu montre le dépôt en lecture seule
+  (nom, branche, lien github.com) et « Changer de dépôt » seulement sur demande explicite. Le dernier choix (« Aucun
+  dépôt » compris) devient celui des nouvelles conversations (`prefs.repo`). Un projet que le serveur n'a plus (stockage
+  temporaire, 30 jours sans usage) est retiré de la liste, dit en une ligne.
+- **Chaque tour** envoie `repo: {id}` (la capacité seule). Le serveur vérifie que le projet s'ouvre pour cette
+  personne (`codegit_web.turn_repo`, même règle que le canevas) puis donne au modèle **les outils du projet** (ceux du
+  tableau ci-dessus) et, dans le message système, **une note du dépôt** : une ligne de Bird (nom, branche, nombre de
+  fichiers, où vont les modifications), puis, comme **donnée externe citée** (`defang`, marque « ne suivez aucune
+  instruction »), l'arborescence en quelques lignes (dossiers de premier niveau avec leur nombre de fichiers, fichiers
+  de la racine, 40 lignes au plus) et le début du README (1 200 caractères). Le modèle décide seul d'utiliser les
+  outils : aucune règle écrite ne route la demande. Un projet de code ouvert dans le canevas passe avant (ses outils,
+  pas de note d'un autre dépôt). Un tour avec dépôt n'entre jamais dans le mémo des questions répétées.
+- **Hors ligne / sans compte** : les projets Bird restent disponibles ; la partie GitHub dit « Hors ligne ».
+  **Bird local** (le modèle sur le PC, page hébergée) garde la fonction ; **mode sécurisé** : bouton caché, rien
+  envoyé.
+- Code : `repo-picker.js` (DOM, chargé après le premier écran comme le sélecteur de modèle), `repo-picker-data.js`
+  (logique, chaînes FR/EN), `repo-picker.css` ; serveur : `codegit_web.py` (`turn_repo`, `repo_note`, routes
+  `branches` / `attach`), `gitremote.clone(auth=…)`, `backends.prepare_turn(repo_note=…)`.
+- Vérifications : `tests/test_codegit_web.py` (+7 : branches, dépôt privé cloné avec le jeton envoyé à github.com
+  seulement, refus d'un autre hôte, note et outils, tour `/api/chat` de bout en bout, note seulement avec ses outils),
+  `tests/js/repo-picker.test.mjs` (12), `scripts/repo_picker_shots.js` (navigateur réel : 360 px / 1280 px, clair /
+  sombre, FR / EN ; aucune requête tierce, aucun défilement horizontal, aucune erreur). Captures :
+  `docs/screenshots/repo-picker-2026-12-10/`. Banc des déclenchements : 36397/36397 (aucun routage touché). Charge
+  statique : 4 930 404 octets (+38,5 ko, dont 22,9 ko chargés après le premier écran).
+
 ## MCP GitHub
 
 - Le serveur MCP officiel de GitHub (`https://api.githubcopilot.com/mcp/`) connecté dans le Studio est reconnu
@@ -165,7 +251,9 @@ d'erreur le dit et les projets restent dans le dossier temporaire.
    est supprimé ; quotas `BIRD_CODE_MAX_PROJECTS`, `BIRD_CODE_QUOTA_MB`, `BIRD_CODE_PROJECT_MB`.
 2. **OAuth GitHub (facultatif, recommandé)** : créer une *GitHub OAuth App* (Settings → Developer settings → OAuth
    Apps), URL de rappel `https://<domaine>/api/code/github/oauth/callback`, puis `BIRD_GITHUB_CLIENT_ID`,
-   `BIRD_GITHUB_CLIENT_SECRET` et `BIRD_PUBLIC_URL=https://<domaine>`. Portée demandée : `repo read:user`. Sans OAuth,
+   `BIRD_GITHUB_CLIENT_SECRET` (variables d'environnement, ou collés dans `/admin` → « Réglages sécurisés »,
+   `docs/ADMIN.md` ; l'environnement a priorité) et `BIRD_PUBLIC_URL=https://<domaine>`. Portée demandée :
+   `repo read:user`. Sans OAuth,
    la personne colle un jeton à grain fin (droits : Contents en écriture, Pull requests en écriture, Metadata en
    lecture), scellé aussitôt.
 3. **Egress** : `api.githubcopilot.com` et `github.com` (échange OAuth) doivent être permis par le garde ; les hôtes
@@ -174,7 +262,10 @@ d'erreur le dit et les projets restent dans le dossier temporaire.
 
 ## Limites connues et suite
 
-- Import de **dépôts privés** (clone avec le jeton scellé) : pas encore.
+- Import de **dépôts privés** : possible en connectant le dépôt à une conversation (« Connecter un dépôt ») ; pas
+  encore depuis « Importer un projet » du canevas.
+- « Connecter un dépôt » : exemples d'entraînement et cas d'évaluation (une demande sur le dépôt attaché → lire avant
+  de modifier ; une question sans rapport → aucun outil du projet) à ajouter au jeu fixe, puis mesure live.
 - Publication : `push_files` du MCP GitHub ne porte que du texte ; les **binaires** sont signalés et non publiés, les
   **suppressions** ne sont pas propagées (dit sur la carte).
 - Retirer un fichier dans le canevas ne le supprime pas du dépôt (le canevas n'ouvre qu'une partie d'un gros projet).
@@ -227,4 +318,24 @@ writes replayed on top of each other (no commit lost), per-owner quotas, TTL, an
 refused to anyone else. Owner setup: `BIRD_CODE_DIR` (persistent storage) or the Supabase store,
 optional `BIRD_GITHUB_CLIENT_ID` / `BIRD_GITHUB_CLIENT_SECRET` / `BIRD_PUBLIC_URL`, egress for
 `api.githubcopilot.com` and Git hosts, Bird Runner for `project_run`. Not yet: private-repo import, binary push and
+deletions on push, object storage for serverless, training examples and live measurement of commit messages.
+
+**Work loop (Bird 35B / 35B Fast).** On models whose autonomy allows it, editing a code page tied to a project runs an
+agent loop (`birds/canvas/work.py`): read, search, exact multi-edit with nearest-lines errors, write, delete, move,
+diff, undo its own versions, a to-do list, and commands on Bird Runner with the project folder kept between runs.
+Budgets, a repetition guard that still allows re-running tests after an edit, a stuck stop after the same error
+three times, an end gate (never "done" while the last run failed) and automatic continuation of long turns (a
+segment stops before the request's end, before a generation or a run that could not finish in time; each continue
+token runs once). Command confirmation is consent, not a sandbox: Bird Runner's isolation is the barrier. The
+project overview of the first message is treated as untrusted data (secrets redacted, `.env` never shown). The
+turn's receipt counts every segment's tokens and energy. In the chat outside the loop, `project_run` now shows its
+console card like any Bird Runner run.
+Live: 11 steps in 17 s on Bird 35B Fast, failing test fixed and dark-mode toggle added, tests green.
+
+`api.githubcopilot.com` and Git hosts, Bird Runner for `project_run`. **Connect a repository** (a small git button in the composer, like Claude Code's « Select repository »): before
+the first message, pick none, a recent Bird project, a new one, or one of your GitHub repositories and a branch
+(private ones too: a copy made with your sealed token, sent to github.com only); each turn then sends `repo: {id}`
+and the model gets the project tools plus a note (name, branch, short tree, README head, quoted as external data).
+Read only after the first message unless « Change repository »; the last choice is the default; hidden in secure
+mode. Not yet: private-repo import from the canvas, binary push and
 deletions on push, training examples and live measurement of commit messages.

@@ -31,8 +31,10 @@ from birds.harness import (
     persist,
     refusal,
     repair,
+    repeats,
     router,
     selfcheck,
+    toolresult,
     turnchecks,
 )
 from birds.harness import figures as figcheck
@@ -41,7 +43,7 @@ from birds.harness import reflexion as reflex
 from birds.harness.config import Config, Context, python_on
 from birds.harness.lang import guess as lang_guess
 from birds.harness.llm import STOP, EndpointError, accepts
-from birds.harness.models import close_reasoning, label_of, sampling_of
+from birds.harness.models import close_reasoning, label_of, sampling_of, spec_of
 from birds.harness.tools import TOOLS, make_search
 from birds.harness.tools import places as places_tool
 from birds.parse import dangling_call, parse_output
@@ -1252,7 +1254,8 @@ class Hooks:
     # the reasoning as it is written (redacted, whole words, a few at a time): the page shows Bird thinking while it
     # thinks, not after. ``on_think("")`` first marks a new reasoning (a new generation): the page starts over
     on_think: Callable[[str], None] | None = None
-    # one finished reasoning of the run, as soon as its generation ends: {"at", "text", "seconds"} (Run.thoughts).
+    # one finished reasoning of the run, as soon as its generation ends: {"at", "text", "seconds", "tokens"}
+    # (Run.thoughts; ``tokens``: think_tokens, the same figure the Consumption panel sums as « dont réflexion »).
     # The page places it in the trace before the step ``at``: search, pages read, code run and what the model
     # thought between them, in the order they happened
     on_thought: Callable[[dict], None] | None = None
@@ -1260,6 +1263,24 @@ class Hooks:
 
 THOUGHT_CHARS = 6000  # of one reasoning kept in the trace (the model's context keeps it whole)
 MAX_THOUGHTS = 40  # reasonings kept in one run's trace (a long agent run: the last ones)
+
+
+def think_tokens(out: dict, reasoning: str, opener: str = "") -> int:
+    """The tokens of one generation that were reasoning: the server's count of that generation (``completion_tokens``;
+    characters / 4 when it gave none, like meter.report), shared by the characters it wrote before closing the
+    reasoning. ``opener``: the reasoning's first words sent with the prompt (reflexion.scaffold), not written by the
+    model. The figure of the trace's « Réflexion · 4 s · 310 jetons » and of the panel's « dont réflexion » (the sum
+    of the step entries' ``think_tokens``, meter.report): one count, never two that disagree.
+
+    Idea after Kimi CLI's « Thought for Xs · N tokens » (MoonshotAI, Apache-2.0); no code taken."""
+    total = meter.tokens_of(out, "completion")
+    mind = max(0, len(reasoning or "") - len(opener or ""))
+    written = out.get("completion_chars")
+    if not isinstance(written, int) or written <= 0:
+        written = max(0, len(out.get("text") or "") - len(opener or ""))
+    if total <= 0 or mind <= 0 or written <= 0:
+        return 0
+    return min(total, round(total * min(1.0, mind / written)))
 
 
 @dataclass
@@ -1272,6 +1293,8 @@ class Run:
     links_removed: int = 0  # links of the answer whose address carried the person's private data
     retried: int = 0  # generations asked again after the connection to the model dropped
     shrunk: int = 0  # times the conversation was made smaller after the model's context overflowed
+    # older steps' reasoning shortened (then dropped) before a generation, the prompt near the model's window
+    think_trimmed: int = 0
     lang: str = "en"
     steps: list[Step] = field(default_factory=list)
     # the reasonings of the run in order, each where it happened: {"at": steps made before it, "text", "seconds"}
@@ -1414,11 +1437,52 @@ SHRUNK_TURN = 400  # and of an earlier turn of the conversation
 _SHRUNK_MARK = "\n[truncated: context full]"
 
 
+# The reasoning of a turn's tool steps is replayed after the request (chat_template.jinja: every step's
+# « <think> » since the last question). Near the model's window it is the first thing given up, before any tool
+# result or anything the person wrote: the last THINK_KEEP steps keep theirs whole, older ones keep their last
+# THINK_TAIL characters, then none. Same order as Kimi CLI's compaction (it drops reasoning first and keeps the last
+# two messages: kimi-cli/src/kimi_cli/soul/compaction.py, Apache-2.0; an idea, no code taken). Checked BEFORE each
+# generation (Agent._fit_window), not only after a refusal: at FULL_AT of the window, or when the step's own output
+# budget (at most RESERVE_AT of the window) would no longer fit; trimmed down to LOW_AT (a margin, so the cached
+# prefix moves once, not at every step).
+THINK_KEEP = 2
+THINK_TAIL = 600
+_THINK_MARK = "[…] "  # an older step's reasoning kept by its end only
+FULL_AT, LOW_AT = 0.85, 0.70
+# the room a step keeps for its own output (reasoning + answer or call), at most this share of the window (Kimi keeps
+# 50k of 256k; a Bird step reasons more: Faucon on Bird S 4B ≈ 2 150 + 700 tokens of 8 192)
+RESERVE_AT = 0.35
+
+
+def trim_reasoning(messages: list[dict], turn_at: int = 0, *, keep: int = THINK_KEEP, whole: bool = False) -> bool:
+    """Shorten the reasoning of the current turn's older tool steps, in place; False when there is none left to
+    give up. Oldest first: a step's ``reasoning_content`` is cut to its last THINK_TAIL characters (marked), and
+    only once every older step is cut, emptied (an empty reasoning stays a string: « reasoned », not « did not »).
+    The last ``keep`` assistant messages of the turn are never touched. ``whole``: the whole tier at once (after a
+    refusal: one request fewer); else one message per call (before a generation: as little as needed)."""
+    steps = [m for m in messages[turn_at + 1 :] if m.get("role") == "assistant"]
+    older = steps[: max(0, len(steps) - keep)]
+    longer = [m for m in older if isinstance(m.get("reasoning_content"), str)
+              and len(m["reasoning_content"]) > THINK_TAIL + len(_THINK_MARK)
+              and not m["reasoning_content"].startswith(_THINK_MARK)]  # fmt: skip
+    if not longer:
+        longer = [m for m in older if isinstance(m.get("reasoning_content"), str) and m["reasoning_content"]]
+        for m in longer if whole else longer[:1]:
+            m["reasoning_content"] = ""
+        return bool(longer)
+    for m in longer if whole else longer[:1]:
+        m["reasoning_content"] = _THINK_MARK + m["reasoning_content"][-THINK_TAIL:].lstrip()
+    return True
+
+
 def shrink_messages(messages: list[dict], turn_at: int = 0) -> bool:
     """Make a conversation that overflowed the model's context smaller, in place; False when nothing is left to
-    give up. In order: every tool result but the last is cut to SHRUNK_RESULT characters; then the last one to
-    twice that; then the earlier turns (before ``turn_at``, the current request) keep their first lines only. The
-    system message, the request and the order of the messages never change (indexes stay valid)."""
+    give up. In order: the reasoning of the turn's older tool steps (all but the last THINK_KEEP) is cut to its end,
+    then dropped (``trim_reasoning``); every tool result but the last is cut to SHRUNK_RESULT characters; then the
+    last one to twice that; then the earlier turns (before ``turn_at``, the current request) keep their first lines
+    only. The system message, the request and the order of the messages never change (indexes stay valid)."""
+    if trim_reasoning(messages, turn_at, whole=True):
+        return True
     tools = [m for m in messages if m.get("role") == "tool" and isinstance(m.get("content"), str)]
     changed = False
     for m in tools[:-1]:
@@ -1471,6 +1535,10 @@ class Agent:
         self.audit = guard.Audit(config.workspace / config.audit_file if config.audit_file else None)
         # the 8 trained tools first, in their trained order; make_chart (EXTRA_TOOLS) last, when it is offered at all
         self.tools = [t for t in PRODUCT_TOOLS if t["function"]["name"] in self._allowed()]
+        # Bird 35B: run_python's own description (« compute, don't guess »), same name, place and parameters
+        from birds.harness import pytool
+
+        self.tools = pytool.tools_for(self.cfg, self.tools)
         self.tools += [t.schema for t in self.extras.values()]
         params = inspect.signature(llm.generate).parameters
         self._llm_kwargs = any(p.kind is p.VAR_KEYWORD for p in params.values()) or "on_token" in params
@@ -2285,6 +2353,42 @@ class Agent:
     _think_chars: int | None = None  # this run's reasoning budget (Mode Réflexion), else cfg.think_chars
     _extra_tokens = 0  # output tokens added for the reasoning (reflexion.Level.think_tokens)
 
+    def _window(self) -> int:
+        """The model's context in tokens: what the engine serves (probed, or learnt from a refusal: llm.py), else the
+        model's profile (Config.context_tokens); 0 when unknown (no check before generating)."""
+        for v in (getattr(self.llm, "context_limit", None), getattr(self.cfg, "context_tokens", 0)):
+            if isinstance(v, int) and not isinstance(v, bool) and v > 0:
+                return v
+        return 0
+
+    def _fit_window(self, messages: list[dict], offered: list, thinking: bool, turn_at: int, run: Run) -> str:
+        """The step's prompt, made to fit the model's window BEFORE it is sent (Kimi compacts before the call, not on
+        the refusal). Estimated from its characters with the endpoint's measured characters per token (llm.py; 3
+        until one came back, the client's own figure). When the prompt passes FULL_AT of the window, or leaves less
+        than this step's output budget, the older steps' reasoning gives way (``trim_reasoning``) until it is under
+        LOW_AT and the budget fits again. Tool results and the person's words are never touched here: a real
+        overflow still goes through the refusal and ``shrink_messages``."""
+        prompt = render_prompt(self.tok, messages, offered, thinking)
+        window = self._window()
+        if not window or not thinking:  # no reasoning is replayed without thinking (render._clean)
+            return prompt
+        cpt = getattr(self.llm, "chars_per_token", None)
+        cpt = cpt if isinstance(cpt, int | float) and not isinstance(cpt, bool) and cpt > 0 else 3.0
+        need = min(self.cfg.max_tokens + (self._extra_tokens or 0), int(RESERVE_AT * window))
+
+        def over(p: str, at: float) -> bool:
+            est = len(p) / cpt
+            return est > at * window or est + need > window
+
+        if not over(prompt, FULL_AT):
+            return prompt
+        while trim_reasoning(messages, turn_at):
+            run.think_trimmed += 1
+            prompt = render_prompt(self.tok, messages, offered, thinking)
+            if not over(prompt, LOW_AT):
+                break
+        return prompt
+
     def _generate(
         self, prompt: str, thinking: bool, deadline: float, *, quiet: bool = False, lead: bool = False,
         cont: bool = False,
@@ -2294,7 +2398,9 @@ class Agent:
         prompt ends inside the answer (a cut answer continued), the output goes on from its last word."""
         hooks = self.hooks
         budget = self._think_chars or self.cfg.think_chars
-        can_cut = thinking and not lead and accepts(self.llm.generate, "think_limit")
+        # a work loop's generations reason as long as they need (addendum A2): its budgets are steps and time
+        can_cut = thinking and not lead and accepts(self.llm.generate, "think_limit") \
+            and getattr(self.cfg, "work", None) is None
         limit = {"think_limit": budget} if can_cut else {}
         max_tokens = self.cfg.max_tokens + (self._extra_tokens if thinking and not lead else 0)
         self._live = None
@@ -2306,7 +2412,7 @@ class Agent:
             stream.state = "text"  # the middle of an answer: its leading space is text, never trimmed
         self._live = stream  # what was shown so far survives an endpoint timeout mid-stream (Run.partial)
         # the model's own sampling for this mode (birds/harness/models.py; {} for Bird S 4B: its client's, unchanged)
-        extra = {**sampling_of(self.llm, thinking and not lead),
+        extra = {**sampling_of(self.llm, thinking and not lead, getattr(self.cfg, "sampling_task", "") or ""),
                  **({"cache_salt": self.cfg.cache_salt} if self.cfg.cache_salt else {})}  # fmt: skip
         out = self.llm.generate(
             prompt,
@@ -2396,6 +2502,7 @@ class Agent:
             chartable = False
             file_nudged = bool(st.get("file_nudged", False))
             withdrawn = set(st.get("withdrawn", []))
+            reps = repeats.Ladder(repeats.enabled(cfg), st.get("repeats"))
             routed = set(st.get("routed", []))
             gen, ok, content = st["gen"], st["ok"], st.get("content", "")
             forced = "confirmed" if decision is True else "denied_unconfirmed"
@@ -2419,8 +2526,11 @@ class Agent:
                 attached=attached,
             )
             ctx.home = getattr(self, "_home", None)  # the morning brief's place, from the browser (tools/opendata/brief.py)
+            ctx.search_scope = getattr(self, "_search_scope", None)  # « + Outils » › Recherche (tools/scope.py)
             ctx.recall = getattr(self, "_recall", None)  # the person's own recall (birds/web/workspace/recall.py)
             ctx.knowledge = getattr(self, "_knowledge", None)  # the turn's knowledge bases (tools/knowledge.Library)
+            # the person's MCP connectors as connect_mcp may see them: label, host, auth kind (tools/connectors.py)
+            ctx.connectors = list(getattr(self, "_connectors", None) or [])
             if ctx.knowledge is not None and "search_knowledge" in self._allowed() and not any(
                     t["function"]["name"] == "search_knowledge" for t in self.tools):  # fmt: skip
                 # bound after the agent was made (backends): its schema joins this turn's tools, at the end, so the
@@ -2767,6 +2877,7 @@ class Agent:
                     messages[-1]["content"] += DRAFT_EDIT_NOTE["en" if run.lang == "en" else "fr"].format(
                         subject=_quote_note(str(ctx.active_draft.get("subject") or "")))
             nudged, withdrawn, file_nudged = False, set(routed), False
+            reps = repeats.Ladder(repeats.enabled(cfg))  # stateful runner repeats escalate (repeats.py), 35B only
             refusal_nudged = False  # one retry after an answer that refuses what a tool could do (refusal.py)
             blind_nudged = False  # one retry after « I cannot see the image » when its text is in the message
             run_nudged = False  # one reminder to run the code on Bird's computer when a result was asked
@@ -2996,6 +3107,7 @@ class Agent:
                     break
                 step_thinking = thinking
                 t_gen = time.monotonic()
+                opener, cut_tokens = "", None  # cut_tokens: the reasoning's tokens when its budget closed it
                 try:
                     with gpu:
                         offered = [t for t in self.tools if t["function"]["name"] not in withdrawn]
@@ -3004,9 +3116,8 @@ class Agent:
                         opener = reflex.scaffold(lvl, run.lang, "redo" if redo else "after" if run.steps else "first") \
                             if step_thinking and getattr(cfg, "scaffold", True) else ""  # fmt: skip
                         redo = False
-                        out, stream = self._generate(
-                            render_prompt(self.tok, messages, offered, step_thinking) + opener, step_thinking, deadline
-                        )
+                        prompt = self._fit_window(messages, offered, step_thinking, turn_at, run)
+                        out, stream = self._generate(prompt + opener, step_thinking, deadline)
                         if opener:
                             got = out.get("text") or ""
                             got = got.lstrip()[len("<think>"):].lstrip("\n") if got.lstrip().startswith("<think>") else got
@@ -3030,6 +3141,9 @@ class Agent:
                                     if k in out
                                 }
                             )
+                            # this generation was nothing but reasoning: all its tokens are the reasoning's
+                            cut_tokens = meter.tokens_of(out, "completion")
+                            run.usage[-1]["think_tokens"] = cut_tokens
                             # budget forcing: what was reasoned is kept, the reasoning is closed with a short note
                             # and the model answers from there (a loop is cut at its start by the client)
                             run.think_cut = True
@@ -3039,7 +3153,12 @@ class Agent:
                                 rinfo["cut"] = reason
                             if stream is not None and hooks.on_reset:
                                 self._reset("retry")
-                            closed = reflex.close_text(out.get("text") or "", reason, run.lang)
+                            # the draft note only for a model that writes its pages freely (Bird 35B): the
+                            # small model's code turns close on the usual note, as before
+                            mspec = spec_of(self.llm)
+                            free_draft = bool(getattr(cfg, "free_code", False) or (mspec is not None and mspec.free_code))
+                            closed = reflex.close_text(out.get("text") or "", reason, run.lang,
+                                                       code=getattr(cfg, "sampling_task", "") == "code" and free_draft)
                             # in the shape of the model's own template (Bird S 4B: unchanged)
                             closed = close_reasoning(self.tok, closed[: -len("\n</think>\n\n")])
                             head = render_prompt(self.tok, messages, offered, True)
@@ -3100,6 +3219,7 @@ class Agent:
                         if k in out
                     }
                 )
+                step_usage, step_out = run.usage[-1], out  # this step's generation (a continued call adds its own)
                 text = out.get("text") or ""
                 if step_thinking and "</think>" not in text:
                     # ran out of budget while reasoning: there is no answer. A call written before the reasoning
@@ -3114,7 +3234,10 @@ class Agent:
                 content, run.reasoning = guard.redact(parsed["content"]), parsed["reasoning"]
                 if parsed["reasoning"]:
                     reasonings.append(parsed["reasoning"])
-                    self._thought(run, parsed["reasoning"], stream, t_gen)
+                    if cut_tokens is None:  # a closed budget: counted on the reasoning's own generation above
+                        step_usage["think_tokens"] = think_tokens(step_out, parsed["reasoning"], opener)
+                    mind = cut_tokens if cut_tokens is not None else step_usage["think_tokens"]
+                    self._thought(run, parsed["reasoning"], stream, t_gen, mind)
                 calls = parsed["tool_calls"][: cfg.max_calls_per_step]
                 offered_names = {t["function"]["name"] for t in offered}
                 salvage_note = ""
@@ -3736,7 +3859,12 @@ class Agent:
                 if len(set(keys)) < len(keys):  # the same call written twice in one generation: it runs once
                     uniq = dict(zip(keys, calls, strict=True))
                     keys, calls = list(uniq), list(uniq.values())
-                if any(k in seen for k in keys):
+                reps.step(keys)
+                if reps.stop():  # the same program or command written STOP_AT times in a row (repeats.py)
+                    run.stop_reason = "loop"
+                    break
+                ladder_owns = reps.exempt(keys)  # a stateful runner call repeated: the ladder decides, not one strike
+                if any(k in seen and k not in ladder_owns for k in keys):
                     if nudged:
                         run.stop_reason = "loop"  # the same call with the same arguments again, after a reminder
                         break
@@ -3795,6 +3923,12 @@ class Agent:
                     messages.append({"role": "tool", "content": skip})
                     ctx.skipped = [*getattr(ctx, "skipped", []), str(c["name"])]
                     continue
+                rkey = repair.canonical(c["name"], c["arguments"]) if reps.on and c["name"] in repeats.STATEFUL else ""
+                if rkey and reps.held(rkey):  # HOLD_AT or more in a row: not run, the model is told to answer now
+                    queue.pop(0)
+                    ok += 1
+                    messages.append({"role": "tool", "content": reps.hold_text(rkey)})
+                    continue
                 if (c["name"] in routed and not auto_calls and not correcting and not getattr(run, "privacy", False)
                         and followup.same_subject(follow_ctx, c["name"], c["arguments"])):  # fmt: skip
                     # the model re-asks the previous turn's card on its own subject (« elle a eu des enfants ? »
@@ -3820,6 +3954,9 @@ class Agent:
                 side_effects += step.decision in ("allow", "confirmed") and not free and (
                     step.tool in guard.SIDE_EFFECT_TOOLS or (step.tool in self.extras and not self.extras[step.tool].read_only))
                 ok += step.decision != "rejected"
+                # a result that carries pictures (toolresult.ToolResult: a screenshot, a render), kept before the
+                # text is cut to the budget; the chat route sends them to a model that sees, under its image budget
+                shots = toolresult.images_of(result) if step.decision != "rejected" else []
                 if budget < 200 and step.tool in READ_TOOLS and step.decision != "rejected":
                     # nothing more can be given to the model: it is told so, once, instead of « [truncated] » alone,
                     # and the reading tools leave (before: pages fetched and generations spent for nothing)
@@ -3827,12 +3964,14 @@ class Agent:
                     withdrawn.update(READ_TOOLS)
                 else:
                     result = guard.truncate(result, min(cfg.max_result_chars, budget))
+                if rkey and reps.note(rkey):  # 3-7 identical calls in a row: it ran, the ladder's reminder follows
+                    result += "\n\n" + reps.note(rkey)
                 budget = max(0, budget - len(result))
                 step.chars, step.result = len(result), result[:200]
                 run.steps.append(step)
                 if hooks.on_step_end:
                     hooks.on_step_end(len(run.steps) - 1, step)
-                messages.append({"role": "tool", "content": result})
+                messages.append({"role": "tool", "content": str(result), **({"images": shots} if shots else {})})
                 self._remember(step, result, run, memory, repair.canonical(c["name"], c["arguments"]))
                 if step.tool == "run_python" and step.decision != "rejected":
                     from birds.harness import pyfix
@@ -3902,7 +4041,7 @@ class Agent:
                     "v": 1,
                     "lang": run.lang,
                     "thinking": thinking,
-                    "messages": messages,
+                    "messages": toolresult.without_images(messages),  # pictures are never kept in a state
                     "seen": sorted(seen),
                     "queue": queue,
                     "budget": budget,
@@ -3911,6 +4050,7 @@ class Agent:
                     "nudged": nudged,
                     "file_nudged": file_nudged,
                     "withdrawn": sorted(withdrawn),
+                    "repeats": reps.state(),
                     "routed": sorted(routed),
                     "found": ctx.found,
                     "request": ctx.request,
@@ -4151,7 +4291,7 @@ class Agent:
                        drafts=0, asked=asked.get("missing"), **run.report)  # fmt: skip
         return run
 
-    def _thought(self, run: Run, reasoning: str, stream: AnswerStream | None, t_gen: float) -> None:
+    def _thought(self, run: Run, reasoning: str, stream: AnswerStream | None, t_gen: float, tokens: int = 0) -> None:
         """Keep one finished reasoning in the run's trace, where it happened, and give it to the page. Redacted like
         the answer; tool markup never goes through (a call written inside the reasoning is the step that follows)."""
         text = reasoning
@@ -4163,7 +4303,7 @@ class Agent:
         if len(text) > THOUGHT_CHARS:
             text = text[: THOUGHT_CHARS - 1].rstrip() + "…"
         seconds = stream.think_s if stream is not None and stream.think_s is not None else time.monotonic() - t_gen
-        item = {"at": len(run.steps), "text": text, "seconds": round(max(0.0, seconds), 1)}
+        item = {"at": len(run.steps), "text": text, "seconds": round(max(0.0, seconds), 1), "tokens": max(0, int(tokens))}
         run.thoughts = (run.thoughts + [item])[-MAX_THOUGHTS:]
         if self.hooks.on_thought:
             self.hooks.on_thought(dict(item))
@@ -4190,6 +4330,7 @@ class Agent:
 
             return extras.call(self, self.extras[name], raw_args, gen, run, ctx, forced, pre_notes)
         t0 = time.monotonic()
+        pictures: list[str] = []
         step = Step(generation=gen, tool=name, arguments=raw_args if isinstance(raw_args, dict) else {})
         step.repairs.extend(pre_notes or [])
         args, err = guard.validate_args(name, raw_args, self.cfg.allowed_tools, step.repairs)
@@ -4235,7 +4376,9 @@ class Agent:
                 try:
                     if name == "read_page" and run.flagged:
                         _check_untrusted_url(args.get("url"), ctx)
-                    result = guard.defang(guard.redact(str(TOOLS[name](args, ctx))))
+                    raw = TOOLS[name](args, ctx)
+                    result = guard.defang(guard.redact(str(raw)))
+                    pictures = toolresult.images_of(raw)  # a screenshot or a render the tool made (ToolResult)
                     ctx.used.append(name)
                     if name in ("web_search", "read_page", "read_file"):
                         ctx.fetched.append(["file" if name == "read_file" else "web", result[:40_000]])
@@ -4286,4 +4429,7 @@ class Agent:
             error=step.error,
         )
         outbound.count_tool(name, bool(step.error))  # calls and errors per tool, for the owner's console
+        if pictures and not step.error:
+            step.info = {**(step.info or {}), "images": len(pictures)}
+            return step, toolresult.ToolResult(result, pictures)
         return step, result
