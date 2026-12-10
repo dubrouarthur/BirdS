@@ -381,6 +381,20 @@ def make_batches(examples: list[dict], batch_tokens: int, rng: random.Random) ->
     return out
 
 
+def prioritise(batches: list[list[dict]], sources: set[str], span: float, rng: random.Random) -> list[list[dict]]:
+    """The shuffled epoch with the batches of the priority sources spread over its first ``span`` share only (mixed
+    with the others, which stay spread over the whole epoch): a run stopped by its time budget after that share
+    has seen every priority example and a uniform sample of the rest."""
+    if not sources or not 0 < span < 1:
+        return batches
+
+    def first(b) -> bool:
+        return 2 * sum(1 for e in b if e.get("source") in sources) > len(b)
+
+    keyed = [(rng.random() * (span if first(b) else 1.0), i) for i, b in enumerate(batches)]
+    return [batches[i] for _k, i in sorted(keyed)]
+
+
 def collate(group, pad_id, dev):
     import torch
 
@@ -750,7 +764,18 @@ def train(a):
         a.max_len, a.batch_tokens, a.grad_accum = cap, batch_tokens, accum
         if main_rank:
             log("FIT", json.dumps(fit))
-    epoch_batches = make_batches(train_ex, a.batch_tokens, rng)
+        if cap < a.min_max_len:
+            # the cards hold too little of the data for the run to be worth its price: stop now, before step 1
+            if main_rank:
+                write_json(out / "FIT_REFUSED.json", fit)
+                log("FIT REFUSED: the largest length that fits,", cap, "is under --min-max-len", a.min_max_len,
+                    "→ the run stops here, nothing is trained")  # fmt: skip
+            if world > 1:
+                dist.barrier()
+                dist.destroy_process_group()
+            raise SystemExit(4)
+    first_sources = {x.strip() for x in a.priority_sources.split(",") if x.strip()}
+    epoch_batches = prioritise(make_batches(train_ex, a.batch_tokens, rng), first_sources, a.priority_span, rng)
     eval_batches = make_batches(eval_ex, a.batch_tokens, random.Random(0))
     per_step = a.grad_accum * world  # batches of one optimizer step, all ranks together
     steps_per_epoch = math.ceil(len(epoch_batches) / per_step) if world == 1 else max(1, len(epoch_batches) // per_step)
@@ -806,14 +831,16 @@ def train(a):
             if world > 1:
                 if not steps_q:
                     if step:  # a new epoch: a new shuffle, the same on every rank
-                        epoch_batches = make_batches(train_ex, a.batch_tokens, rng)
+                        epoch_batches = prioritise(make_batches(train_ex, a.batch_tokens, rng), first_sources,
+                                                   a.priority_span, rng)  # fmt: skip
                     steps_q = step_groups(epoch_batches, per_step, a.balance_window)[::-1]
                 group = rank_batches(steps_q.pop(), 0, rank, world, a.grad_accum)
             else:
                 group = []
                 for _ in range(a.grad_accum):
                     if bi >= len(epoch_batches):
-                        epoch_batches, bi = make_batches(train_ex, a.batch_tokens, rng), 0
+                        epoch_batches, bi = prioritise(make_batches(train_ex, a.batch_tokens, rng), first_sources,
+                                                       a.priority_span, rng), 0  # fmt: skip
                     group.append(epoch_batches[bi])
                     bi += 1
             step_loss, step_tokens = 0.0, 0
@@ -944,6 +971,11 @@ def main():
     ap.add_argument("--no-grad-checkpointing", dest="grad_checkpointing", action="store_false")
     ap.add_argument("--no-auto-fit", dest="auto_fit", action="store_false", help="keep --max-len, --batch-tokens "
                     "and checkpointing as given instead of stepping down to what the card holds before step 1")  # fmt: skip
+    ap.add_argument("--min-max-len", type=int, default=0, help="stop before step 1 (exit code 4) when the longest "
+                    "conversation the cards hold is shorter than this")  # fmt: skip
+    ap.add_argument("--priority-sources", default="", help="comma-separated record sources whose batches all come "
+                    "in the first --priority-span share of the epoch, mixed with the rest")  # fmt: skip
+    ap.add_argument("--priority-span", type=float, default=0.4)
     ap.add_argument("--balance-window", type=int, default=4, help="several cards: steps over which batches are "
                     "regrouped by cost so the cards finish a step together (0: the shuffled order as it is)")  # fmt: skip
     ap.add_argument("--max-steps", type=int, default=-1)

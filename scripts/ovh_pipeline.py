@@ -363,6 +363,10 @@ def recipe_args(a) -> list[str]:
         out += ["--data", f"/workspace/data/{a.data_dir.strip('/')}"]
     if getattr(a, "log_steps", None):
         out += ["--log-steps", str(a.log_steps)]
+    if getattr(a, "min_max_len", 0):
+        out += ["--min-max-len", str(a.min_max_len)]
+    if getattr(a, "priority_sources", ""):
+        out += ["--priority-sources", a.priority_sources, "--priority-span", str(a.priority_span)]
     if getattr(a, "bench_minutes", 0):
         out += ["--bench-minutes", str(a.bench_minutes)]
     if getattr(a, "skip_bench", False):
@@ -690,6 +694,11 @@ def parser() -> argparse.ArgumentParser:
         p.add_argument("--data-dir", default="mix", help="folder of the prefix that holds train.jsonl.gz")
         base(p)
         p.add_argument("--log-steps", type=int, default=None)
+        p.add_argument("--min-max-len", type=int, default=4096, help="the job stops before step 1 (exit 4) when "
+                       "the cards hold no conversation of this length (0: never)")  # fmt: skip
+        p.add_argument("--priority-sources", default="", help="record sources seen first, mixed with the rest "
+                       "(the additions of a v3 mix), within --priority-span of the epoch")  # fmt: skip
+        p.add_argument("--priority-span", type=float, default=0.4)
         p.add_argument("--bench-minutes", type=float, default=0, help="wall-clock cap of the bench phase")
         p.add_argument("--skip-bench", action="store_true", help="no generation bench in the job")
         p.add_argument("--reserve-min", type=float, default=RESERVE_MIN,

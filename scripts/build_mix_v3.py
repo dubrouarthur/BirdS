@@ -170,6 +170,18 @@ def build(a) -> dict:
     for c in range(1, a.copies):
         extra += [{**r, "id": f"{r['id']}-c{c}"} for r in fresh if section9(r)]
     added = fresh + extra
+    # the personalisation family (scripts/personal_v3.py): teacher answers kept by the product's controllers
+    import personal_v3 as P
+
+    eval_users = set()
+    if P.EVAL_SET.is_file():
+        eval_users = {json.loads(x)["user"] for x in P.EVAL_SET.read_text("utf-8").splitlines() if x.strip()}
+    personal_all = [] if a.no_personal else P.records()
+    personal = [r for r in personal_all if not any(m["role"] == "user" and m["content"] in eval_users for m in r["messages"])]
+    personal, cleaned_personal = clean(personal, hashes, folds)
+    cleaned_personal["removed_eval_probe"] = len(personal_all) - len(personal) - sum(
+        v for k, v in cleaned_personal.items() if k.startswith("removed_"))
+    added += personal
 
     leak = audit(added, hashes, folds)
     leak["cleaned_before"] = {"train": cleaned, "eval": cleaned_eval}
@@ -268,6 +280,10 @@ def build(a) -> dict:
                   "dropped_too_long": new.get("dropped", 0), "longest_tokens": new.get("longest"),
                   "by_task": dict(collections.Counter(r["task"] for r in added)),
                   "section9_once": dict(fam), "section9_copies": a.copies,
+                  "personal": {"records": len(personal), "by_task": dict(collections.Counter(r["task"] for r in personal)),
+                               "by_lang": dict(collections.Counter(r["lang"] for r in personal)),
+                               "tokens": count_tokens(personal, a.tokenizer, a.max_len)["tokens"] if a.tokenizer and personal else None,
+                               "cleaned": cleaned_personal},  # fmt: skip
                   "retrain_v3": tools["stats"].get("retrain_v3"),
                   "tools_mix": {k: tools["stats"]["train"][k] for k in tools["stats"]["train"]}},  # fmt: skip
         "teacher": json.loads(teacher.read_text("utf-8")) if teacher.is_file() else None,
@@ -301,6 +317,7 @@ def main(argv=None) -> int:
                     "counted, for the plan at a smaller --max-len")  # fmt: skip
     ap.add_argument("--max-len", type=int, default=12288)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--no-personal", action="store_true", help="without docs/data/retrain_v3/personal.jsonl")
     a = ap.parse_args(argv)
     man = build(a)
     print(json.dumps({k: man[k] for k in ("totals", "base", "leak_audit")}, ensure_ascii=False, indent=1))

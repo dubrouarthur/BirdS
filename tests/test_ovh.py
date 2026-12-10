@@ -439,3 +439,33 @@ def test_job_orchestrator_trains_on_the_head_of_the_file(tmp_path):
     assert [json.loads(x)["i"] for x in (dst / "train.jsonl").read_text().splitlines()] == [0, 1, 2, 3]
     dst = job.prepare_data(src, tmp_path / "b")
     assert len((dst / "train.jsonl").read_text().splitlines()) == 10 and (dst / "eval.jsonl").exists()
+
+
+def test_train_dry_run_for_another_base(tmp_path, monkeypatch, capsys):
+    """Everything that depends on the base model is a launch flag that reaches the job's command line; the full
+    checkpoint is not merged in the job unless asked."""
+    import scripts.ovh_pipeline as P
+
+    man = tmp_path / "manifest.json"
+    man.write_text(json.dumps({
+        "args": {"max_len": 12288}, "totals": {"train_tokens": 200_000_000},
+        "added": {"records": 10_000, "tokens": 40_000_000}, "base": {"records_kept": 100_000, "tokens": 160_000_000},
+        "by_max_len": {"added": {"4096": {"examples": 0.5, "tokens": 0.5}, "8192": {"examples": 1.0, "tokens": 1.0}},
+                       "base_sample": {"4096": {"examples": 0.9, "tokens": 0.75}, "8192": {"examples": 1.0, "tokens": 1.0}}},
+    }), "utf-8")  # fmt: skip
+    monkeypatch.setenv("BIRD_OVH_HOME", str(tmp_path / "home"))
+    argv = ["train", "--prefix", "v3", "--flavor", "h200-4-gpu", "--hours", "4.25", "--manifest", str(man),
+            "--tokens-per-s", "12000", "--max-epochs", "1", "--base-model", "Qwen/Qwen4-35B-A3B", "--tokenizer",
+            "sub:tokenizer-compat", "--lora-targets", "q_proj,v_proj", "--lora-exclude", ".*(visual|mtp).*",
+            "--cpu-modules", "model.layers.1.ple.ple_embedding.ngram_embedding", "--max-len", "4096",
+            "--priority-sources", "bird_tools", "--bench-minutes", "20", "--budget-eur", "150", "--dry-run"]  # fmt: skip
+    assert P.main(argv) in (0, None)
+    out = capsys.readouterr().out
+    line = out[out.index("python jobs/ovh_job.py") :].split("\n")[0]
+    for want in ("--model Qwen/Qwen4-35B-A3B", "--tokenizer sub:tokenizer-compat", "--lora-targets q_proj,v_proj",
+                 "--lora-exclude '.*(visual|mtp).*'", "--cpu-modules model.layers.1.ple.ple_embedding.ngram_embedding",
+                 "--merge never", "--min-max-len 4096", "--priority-sources bird_tools", "--bench-minutes 20.0",
+                 "--max-len 4096"):  # fmt: skip
+        assert want in line, want
+    assert "compte à 4096 tokens" in out and "140 M tokens/epoch" in out  # 40 × 0.5 + 160 × 0.75
+    assert "au plus 104.04 €" in out

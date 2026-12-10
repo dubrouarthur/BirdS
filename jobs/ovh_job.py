@@ -128,6 +128,9 @@ def main(argv=None) -> int:
     ap.add_argument("--lora-targets", default="")
     ap.add_argument("--lora-exclude", default="")
     ap.add_argument("--cpu-modules", default="")
+    ap.add_argument("--min-max-len", type=int, default=0)
+    ap.add_argument("--priority-sources", default="")
+    ap.add_argument("--priority-span", type=float, default=0.4)
     ap.add_argument("--bench-minutes", type=float, default=0, help="wall-clock cap of the bench phase: the "
                     "processes are stopped beyond it and the gate says the bench is incomplete (0: no cap)")  # fmt: skip
     ap.add_argument("--gguf-name", default="", help="file name of the GGUF (default: from --model)")
@@ -196,10 +199,16 @@ def main(argv=None) -> int:
            "--lora-alpha", str(a.lora_alpha), "--eval-steps", str(a.eval_steps), "--warmup", str(a.warmup),
            "--log-steps", str(a.log_steps), "--tag", "v2"] + base + (
                ["--lora-targets", a.lora_targets] if a.lora_targets else []) + (
-               ["--lora-exclude", a.lora_exclude] if a.lora_exclude else []) + (["--no-grad-checkpointing"] if a.no_grad_checkpointing else [])  # fmt: skip
+               ["--lora-exclude", a.lora_exclude] if a.lora_exclude else []) + (
+               ["--min-max-len", str(a.min_max_len)] if a.min_max_len else []) + (
+               ["--priority-sources", a.priority_sources, "--priority-span", str(a.priority_span)]
+               if a.priority_sources else []) + (["--no-grad-checkpointing"] if a.no_grad_checkpointing else [])  # fmt: skip
     rc = run(cmd)
     report["phases"]["train"] = {"rc": rc, "minutes": round((time.time() - t) / 60, 1)}
     save()
+    if (out / "run" / "FIT_REFUSED.json").exists():
+        log("the cards do not hold conversations of --min-max-len tokens: stopped before step 1 (exit 4)")
+        return 4
     best = out / "run" / "adapter-best"
     if not best.exists():
         best = out / "run" / "adapter-last"

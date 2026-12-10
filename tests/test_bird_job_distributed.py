@@ -249,3 +249,20 @@ def test_fit_ladder_steps_down_to_what_the_card_holds():
     chosen, _ = J.fit_setting(J.fit_ladder(12288, 16384, False), examples, lambda b, c: J.padded(b) <= 3500)
     assert chosen == (4096, 4096, False)  # nothing between 3 000 and 4 096 tokens here: the cap is the ladder step
     assert J.fit_setting(ladder, examples, lambda b, c: False)[0] is None
+
+
+def test_priority_sources_are_all_seen_in_the_first_share_of_the_epoch():
+    """A run cut by its time budget after --priority-span of the epoch has seen every batch of the additions, mixed
+    with a uniform sample of the rest (never a block of one family)."""
+    pytest.importorskip("torch")
+    import random
+
+    import bird_job as J
+
+    batches = [[{"source": "bird_tools" if i % 5 == 0 else "base", "input_ids": [0]}] for i in range(1000)]
+    out = J.prioritise(batches, {"bird_tools"}, 0.4, random.Random(0))
+    assert sorted(map(id, out)) == sorted(map(id, batches))
+    head = out[: int(len(out) * 0.45)]
+    assert sum(b[0]["source"] == "bird_tools" for b in head) == 200  # every priority batch
+    assert sum(b[0]["source"] == "base" for b in head[:100]) > 40  # mixed from the first steps
+    assert J.prioritise(batches, set(), 0.4, random.Random(0)) is batches
