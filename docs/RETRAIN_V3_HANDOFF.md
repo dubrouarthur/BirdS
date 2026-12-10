@@ -111,3 +111,7 @@ Coût au pire : 132,94 € (5 h 30 + 15 min) + 7,54 € engagés + professeur (6
   identité en source prioritaire + prompt système Bird toujours présent en production ; à mesurer avec le harnais.
 - Adaptateurs : `bird-out/runs/v3-sft-20261210-0208/run/adapter-best` (= last, LoRA r=64, ≈ 300 Mo). Pas de fusion.
   Rien publié sur HF, production inchangée (accord du propriétaire requis).
+- Publié (accord du propriétaire, 10/12/2026) : dépôt **privé** `adubrou/bird-35b-v3` (adaptateur LoRA + tokenizer +
+  gabarit + fiche). Envoi avec `HF_HUB_DISABLE_XET=1` (l'hôte Xet de HF n'est pas joignable depuis la session).
+- Données de personnalisation relues : ≈ 0,5 % de défauts (18 réponses avec caractères d'un autre alphabet, 2 questions
+  corrompues, 4 réponses au-delà d'une limite de 80 mots) — à filtrer au prochain entraînement.
