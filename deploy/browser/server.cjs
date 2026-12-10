@@ -119,6 +119,27 @@ async function shot(cdp, scale, max) {
   return "";
 }
 
+/** ``p`` or a « timeout » refusal after ``ms``: a page that blocks its main thread never answers an evaluate. */
+function within(p, ms) {
+  let t;
+  const late = new Promise((_, reject) => {
+    t = setTimeout(() => reject(new Refused("timeout", "the page took too long to answer")), Math.max(250, ms));
+    t.unref();
+  });
+  return Promise.race([p, late]).finally(() => clearTimeout(t));
+}
+
+/** Closes a context even when its page is frozen; if Chromium itself does not answer, it is relaunched. */
+async function dispose(context) {
+  try {
+    await within(context.close(), 5000);
+  } catch {
+    const old = browserP;
+    browserP = null; // the next read starts a fresh Chromium
+    if (old) old.then((b) => within(b.close(), 5000)).catch(() => {});
+  }
+}
+
 async function read({ url, screenshot }) {
   const started = Date.now();
   const left = () => BUDGET_MS - (Date.now() - started);
@@ -146,6 +167,9 @@ async function read({ url, screenshot }) {
     ignoreHTTPSErrors: false,
     extraHTTPHeaders: { "Accept-Language": "fr-FR,fr;q=0.9,en;q=0.8" },
   });
+  // the budget is enforced on the page itself: at its end the context is closed, which ends a frozen page too
+  const deadline = setTimeout(() => dispose(context), BUDGET_MS + 1000);
+  deadline.unref();
   const blocked = {};
   const note = (code) => (blocked[code] = (blocked[code] || 0) + 1);
   let navigations = 0;
@@ -202,7 +226,7 @@ async function read({ url, screenshot }) {
     let consent = "";
     for (const f of page.frames()) {
       if (consent || left() < 4000) break;
-      consent = await f.evaluate(refuseConsent).catch(() => "");
+      consent = await within(f.evaluate(refuseConsent), Math.min(2000, left() - 3000)).catch(() => "");
     }
     if (consent) {
       await page.waitForLoadState("networkidle", { timeout: Math.max(500, Math.min(2500, left() - 4000)) }).catch(() => {});
@@ -214,7 +238,7 @@ async function read({ url, screenshot }) {
     } catch (e) {
       throw new Refused(e.code || "blocked", "the page went to an address that is not allowed");
     }
-    const got = await page.evaluate(readPage, { text: 200000, html: 2000000, links: 60 });
+    const got = await within(page.evaluate(readPage, { text: 200000, html: 2000000, links: 60 }), Math.max(1500, left()));
     const out = {
       ok: true,
       url: target.href,
@@ -228,14 +252,15 @@ async function read({ url, screenshot }) {
       bytes: proxy.stats.bytes,
     };
     if (left() > 1500) {
-      const cdp = await context.newCDPSession(page);
-      out.thumb = await shot(cdp, 0.375, THUMB_BYTES).catch(() => ""); // 480 x 300
-      if (screenshot) out.screenshot = await shot(cdp, 0.75, SHOT_BYTES).catch(() => ""); // 960 x 600
+      const cdp = await within(context.newCDPSession(page), 2000);
+      out.thumb = await within(shot(cdp, 0.375, THUMB_BYTES), Math.max(500, left())).catch(() => ""); // 480 x 300
+      if (screenshot) out.screenshot = await within(shot(cdp, 0.75, SHOT_BYTES), Math.max(500, left())).catch(() => ""); // 960 x 600
     }
     out.duration_ms = Date.now() - started;
     return out;
   } finally {
-    await context.close().catch(() => {});
+    clearTimeout(deadline);
+    await dispose(context);
     proxy.close();
   }
 }
@@ -293,8 +318,12 @@ const server = http.createServer((req, res) => {
       setTimeout(() => reject(new Refused("timeout", "the page took too long to load")), BUDGET_MS + 5000).unref(),
     );
     // the slot is given back when the read has really ended (its context closed), even after a late answer
+    let held = true;
+    const release = () => {
+      if (held) (held = false), busy--;
+    };
     const job = read({ url: body.url, screenshot: body.screenshot === true });
-    job.then(() => {}, () => {}).then(() => busy--);
+    job.then(release, release);
     try {
       const out = await Promise.race([job, timer]);
       log({ site, ok: true, status: out.status, ms: Date.now() - t0, chars: out.text.length, requests: out.requests });
@@ -303,6 +332,9 @@ const server = http.createServer((req, res) => {
       const code = e instanceof Refused ? e.code : "error";
       log({ site, ok: false, error: code, ms: Date.now() - t0 });
       send(res, STATUS[code] || 500, { ok: false, error: code, message: e instanceof Refused ? e.message : "browser error" });
+    } finally {
+      // the read's own deadline has closed its context by now: a frozen page never keeps a slot
+      if (Date.now() - t0 >= BUDGET_MS + 5000) release();
     }
   });
 });
@@ -328,4 +360,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { server, authorized };
+module.exports = { server, authorized, within, dispose };
