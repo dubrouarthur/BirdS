@@ -47,7 +47,7 @@ import {
   setQuotaHandlers,
 } from "./quota.js"; // the daily quota without an account (docs/QUOTAS.md)
 import { legalLinks, sitePage } from "./account-data.js"; // the site's pages in the page's language
-import { initAccount, openPanel as openAccountPanel } from "./account.js"; // free accounts: the soft sign-up wall, the account panel
+import { initAccount, openPanel as openAccountPanel, profile, signOutNow } from "./account.js"; // free accounts: the soft sign-up wall, the account panel
 // the waiting sheet while the hosted model's machine starts: bar, honest words, a little game (docs/WAKING.md)
 import { closeWaking, openWaking, setWakingHooks, wakeCard, wakingReady, wakingShown, wakingWatched, watchWaking } from "./waking.js";
 import {
@@ -135,6 +135,7 @@ import { agentPlaceholder, initStudioPick, setStudioHooks, studioEvent, studioPa
 // and their arrival draws what is open (afterEngine).
 let T = null; // turns.js
 let V = null; // views.js
+const MOD = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || "") ? "⌘" : "Ctrl"; // shortcut tooltips
 let AG = null; // agents.js
 let PL = null; // plan.js: the task plan checklist (w1-harness)
 let RS = null; // research.js
@@ -725,8 +726,38 @@ function closeConvMenu(refocus = false) {
   renderSidebar();
 }
 function convMenuOutside(e) {
-  if (!e.target.closest?.(`[data-conv="${CSS.escape(menuFor || "")}"]`))
+  if (!e.target.closest?.(`[data-conv="${CSS.escape(menuFor || "")}"], #conv-pop`))
     closeConvMenu(false);
+}
+/** The row's « ⋯ » menu (N6): a popover over the list, under its button, or above it when the row is near the bottom
+ *  of the screen; a phone gets a sheet at the bottom with a scrim (the thumb's zone). Fixed, so the list's scrolling
+ *  box never clips it; it closes when the list scrolls (it would float away from its row). */
+function placeConvMenu(menu) {
+  let pop = $("conv-pop");
+  if (!menu) {
+    if (pop) pop.hidden = true;
+    pop?.replaceChildren();
+    return;
+  }
+  if (!pop) {
+    pop = h("div", { id: "conv-pop", class: "conv-pop" });
+    pop.addEventListener("click", (e) => e.target === pop && closeConvMenu(true)); // the phone's scrim
+    document.body.append(pop);
+  }
+  pop.hidden = false;
+  pop.replaceChildren(menu);
+  const sheet = window.matchMedia("(max-width: 640px)").matches;
+  pop.classList.toggle("conv-sheet", sheet);
+  const more = document.querySelector(`[data-conv-more="${CSS.escape(menuFor || "")}"]`);
+  if (sheet || !more) return;
+  const r = more.getBoundingClientRect();
+  const h0 = menu.offsetHeight;
+  const below = window.innerHeight - r.bottom - 8;
+  const up = below < h0 && r.top - 8 > below; // near the bottom: it opens upward
+  const left = Math.max(8, Math.min(r.right - menu.offsetWidth, window.innerWidth - menu.offsetWidth - 8));
+  menu.style.setProperty("--pop-x", `${Math.round(left)}px`);
+  menu.style.setProperty("--pop-y", `${Math.round(up ? Math.max(8, r.top - h0 - 4) : r.bottom + 4)}px`);
+  menu.classList.toggle("conv-up", up);
 }
 function convMenuKeys(e) {
   const items = [...e.currentTarget.querySelectorAll("[role=menuitem]")];
@@ -760,11 +791,10 @@ function searchText(c) {
   return text;
 }
 
-/** « Nouvelle conversation » in the sidebar: hidden on a first visit's empty chat (HOME-06), but always there on a
- *  page (Studio, Réglages…): on a large screen with the sidebar open it is the one visible way back to the chat. */
+/** « Nouvelle conversation » in the sidebar: always there (N8: it appeared with the first message and the column
+ *  jumped); on an empty chat it is only disabled-looking for nothing, so it stays a plain, quiet row. */
 function syncNewButton() {
-  const first = !state.convs.length && !(state.conv?.turns || []).length;
-  $("btn-new").hidden = first && state.view === "chat";
+  $("btn-new").hidden = false;
 }
 
 function renderSidebar() {
@@ -774,9 +804,11 @@ function renderSidebar() {
   const had = !sideFocus && list.contains(document.activeElement) && document.activeElement.closest("[data-conv]");
   if (had && document.activeElement.matches(".conv-open, .conv-more"))
     sideFocus = { id: had.dataset.conv, what: document.activeElement.matches(".conv-more") ? "more" : "open" };
-  // a first visit: nothing to search and nothing to leave, so neither the search box nor « Nouvelle conversation »
-  // (HOME-06: fewer controls on the first screen; both come back with the first conversation)
-  $("conv-search").closest(".side-search").hidden = !state.convs.length && !q;
+  // N8: the search box stays in place (no jump at the first message), disabled while there is nothing to search
+  const box = $("conv-search");
+  box.closest(".side-search").hidden = false;
+  box.disabled = !state.convs.length && !q;
+  $("conv-search-clear").hidden = !search;
   syncNewButton();
   delete document.documentElement.dataset.first; // theme.js's guess before this ran: the attributes above say it now
   // the title first, then the questions and answers (accents and case ignored); a match in the text shows its snippet
@@ -802,7 +834,7 @@ function renderSidebar() {
       h("p", {
         class: "side-empty",
         hidden: !q && !arch.length && state.convs.some((c) => c.project && inProjects.has(c.project)),
-        text: t(q ? "side.none" : arch.length ? "side.emptyActive" : "side.empty"),
+        text: q ? t("side.none.q", { q }) : t(arch.length ? "side.emptyActive" : "side.empty"),
       }),
       ...(archHits > 0 ? [h(
           "p",
@@ -814,7 +846,7 @@ function renderSidebar() {
             text: t("side.archHits.see"),
             onclick: () => {
               showView("settings");
-              $("settings-archived")?.focus();
+              V?.revealInSettings("settings-archived")?.focus();
             },
           }),
         )] : []),
@@ -947,11 +979,14 @@ function renderSidebar() {
         },
         icon("more"),
       ),
+      // N6: the menu floats over the list, anchored to « ⋯ » (placeConvMenu): nothing pushes the rows down
       open &&
-        h(
+        void (convMenuEl = h(
           "div",
           {
             class: "conv-menu cx-menu",
+            id: "conv-menu",
+            "data-conv-menu": c.id,
             role: "menu",
             "aria-label": t("side.more", { title }),
             onkeydown: convMenuKeys,
@@ -986,6 +1021,7 @@ function renderSidebar() {
             if (id) sideFocus = { id, what: "more" };
           }),
           ...(V?.share.menuItems(c, () => closeConvMenu(false)) || []), // « Partager » (share.js)
+          h("div", { class: "conv-menu-sep", role: "separator" }), // « Supprimer » last, set apart, in red
           button(
             "btn-quiet btn-small btn-danger",
             "trash",
@@ -993,9 +1029,10 @@ function renderSidebar() {
             () => deleteConv(c.id, title),
             { "data-conv-act": "delete", role: "menuitem", tabindex: "-1" },
           ),
-        ),
+        )),
     );
   };
+  let convMenuEl = null;
   pz.syncArchivedLink();
   list.replaceChildren(
     (!q && prj?.sideSection()) || "",
@@ -1010,13 +1047,14 @@ function renderSidebar() {
         ),
       ),
   );
+  placeConvMenu(convMenuEl);
   if (sideFocus) {
     const { id, what } = sideFocus;
     sideFocus = null;
     const row = list.querySelector(`[data-conv="${CSS.escape(id)}"]`);
     const el =
       what === "menu"
-        ? row?.querySelector("[role=menuitem]")
+        ? convMenuEl?.querySelector("[role=menuitem]")
         : what === "open"
           ? row?.querySelector(".conv-open")
           : row?.querySelector(".conv-more");
@@ -1133,7 +1171,7 @@ async function clearAll() {
 
 const photoItems = () =>
   [...$("photo-menu").querySelectorAll("[role=menuitem]")].filter(
-    (b) => !b.hidden,
+    (b) => !b.hidden && b.getClientRects().length > 0, // the « + » sheet's own rows are a phone's only (app.css)
   );
 /** Open or close the photo sheet and its scrim; `refocus` puts focus back on the button that opened it. */
 function setPhotoMenu(open, refocus = false) {
@@ -1236,6 +1274,86 @@ function trapDrawer(e) {
 }
 const closeDrawer = () => isNarrow() && setSidebar(false);
 
+// ------------------------------------------------------------------ the profile row (N3)
+// One row pinned at the foot of the sidebar: the person's initials and name, « Se connecter », or « Sur cet appareil »
+// where the deployment has no accounts. It opens a short menu (Réglages, Empreinte, Studio et MCP, Raccourcis,
+// À propos, the legal pages, Se déconnecter) in place of the five rows the footer used to stack.
+
+let personGlyph = null; // the signed-out drawing of the row, kept to come back after a sign-out
+const profileItems = () =>
+  [...$("side-menu").querySelectorAll("[role=menuitem]")].filter((el) => !el.closest("[hidden]") && el.getClientRects().length);
+function syncProfile() {
+  const { online, account } = profile();
+  const btn = $("side-profile");
+  const avatar = $("side-profile-avatar");
+  const name = account ? account.name || account.email : t(online ? "side.profile.signin" : "side.profile.device");
+  $("side-profile-name").textContent = name;
+  $("side-profile-name").removeAttribute("data-i18n"); // its words come from here (the account, the language)
+  avatar.classList.toggle("is-member", !!account);
+  personGlyph ||= avatar.querySelector("svg")?.cloneNode(true) || null;
+  if (account) avatar.textContent = account.initials;
+  else if (!avatar.querySelector("svg") && personGlyph) avatar.replaceChildren(personGlyph.cloneNode(true));
+  btn.setAttribute("aria-label", t("side.profile.aria", { name }));
+  btn.title = account ? account.email : "";
+  $("nav-signout-item").hidden = !account;
+  // the shortcuts need a keyboard: a touch screen alone does not list them (N7)
+  $("nav-shortcuts-item").hidden = window.matchMedia("(hover: none) and (pointer: coarse)").matches;
+}
+function closeProfileMenu(refocus = true) {
+  const menu = $("side-menu");
+  if (menu.hidden) return;
+  menu.hidden = true;
+  $("side-profile").setAttribute("aria-expanded", "false");
+  document.removeEventListener("pointerdown", profileOutside, true);
+  if (refocus) $("side-profile").focus({ preventScroll: true });
+}
+function profileOutside(e) {
+  if (!e.target.closest?.("#side-menu, #side-profile")) closeProfileMenu(false);
+}
+function openProfileMenu(byKeyboard) {
+  syncProfile();
+  $("side-menu").hidden = false;
+  $("side-profile").setAttribute("aria-expanded", "true");
+  document.addEventListener("pointerdown", profileOutside, true);
+  const first = profileItems()[0];
+  if (byKeyboard) first?.focus({ preventScroll: true });
+  else $("side-menu").focus({ preventScroll: true });
+}
+function bindProfileMenu() {
+  const menu = $("side-menu");
+  menu.tabIndex = -1;
+  $("side-profile").addEventListener("click", (e) => (menu.hidden ? openProfileMenu(e.detail === 0) : closeProfileMenu()));
+  $("side-profile").addEventListener("keydown", (e) => {
+    if ((e.key === "ArrowUp" || e.key === "ArrowDown") && menu.hidden) {
+      e.preventDefault();
+      openProfileMenu(true);
+    }
+  });
+  menu.addEventListener("keydown", (e) => {
+    const items = profileItems();
+    const i = items.indexOf(document.activeElement);
+    const go = { ArrowDown: i + 1, ArrowUp: i < 0 ? items.length - 1 : i - 1, Home: 0, End: items.length - 1 }[e.key];
+    if (go !== undefined) {
+      e.preventDefault();
+      items[(go + items.length) % items.length]?.focus();
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      closeProfileMenu(true);
+    } else if (e.key === "Tab") closeProfileMenu(false);
+  });
+  // a menu item that opens a dialog or a page closes the menu first (the account panel, the legal pages)
+  menu.addEventListener("click", (e) => {
+    if (e.target.closest?.("#nav-account, a")) closeProfileMenu(false);
+  });
+  $("nav-signout").addEventListener("click", () => {
+    closeProfileMenu(false);
+    signOutNow();
+  });
+  document.addEventListener("bird:account", syncProfile);
+  syncProfile();
+}
+
 // ------------------------------------------------------------------ views and chrome
 
 function showView(view, hash = VIEW_HASH[view]) {
@@ -1258,6 +1376,7 @@ function showView(view, hash = VIEW_HASH[view]) {
   if (view === "project") prj?.renderPage(); // « Projets »: the project's page (only projects.js opens it)
   if (view === "project" || document.querySelector(".prj-row.is-current")) renderSidebar(); // the current project's row
   updateTop();
+  syncHome();
   if (view !== "chat") {
     $("scroll").scrollTop = 0;
     closeDrawer();
@@ -1301,10 +1420,8 @@ function showModelSettings() {
   // the page's own scroller only: scrollIntoView also scrolled the window (body overflow: hidden), which pushed the
   // top bar off screen with no way back, on a phone and on a desktop (red-team review of lot 3)
   const go = () => {
-    const section = document.getElementById("settings-model");
-    const scroller = $("scroll");
-    if (section && scroller && state.view === "settings")
-      scroller.scrollTop += section.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+    // N4: the « Modèle » section (a phone: its own page; a large screen: the rail scrolls to it)
+    if (state.view === "settings") V.showSettingsSection("model");
   };
   // views.js draws Réglages: on a cold #reglages-modele it is not here yet, and its arrival draws the page first
   if (V) go();
@@ -1318,6 +1435,15 @@ function showCompanySection() {
   else engine().then(go, needEngine);
 }
 const COMPANY_HASH = "#a-propos-entreprise";
+// N4: each settings section has an address; #reglages-modele (older links) stays the « Modèle » one
+const SETTINGS_HASH = { "#reglages-perso": "perso", "#reglages-donnees": "data", "#reglages-compte": "account" };
+/** Réglages on one section (#reglages-donnees…). */
+function showSettingsAt(hash) {
+  showView("settings", hash);
+  const go = () => state.view === "settings" && V.showSettingsSection(SETTINGS_HASH[hash]);
+  if (V) go();
+  else engine().then(go, needEngine);
+}
 let studioRoute = ""; // Bird AI Studio: the workspace of one agent (#studio/agent/<id>), or a new one (#studio/new)
 function openFromHash() {
   let hash = location.hash;
@@ -1332,13 +1458,16 @@ function openFromHash() {
         ? "company"
       : hash === "#reglages-api" // « Demander l'accès » of the site (older links): the API console, where it lives
         ? "api"
-        : Object.keys(VIEW_HASH).find((v) => VIEW_HASH[v] === hash);
+        : SETTINGS_HASH[hash]
+          ? "section"
+          : Object.keys(VIEW_HASH).find((v) => VIEW_HASH[v] === hash);
   if (!view) return false;
   // the entry under the page is the chat: Back from the page lands there, not on the page again. Its state goes
   // too: a reload keeps the page's old {birdLayer, depth}, which Back then read as a Forward (the page stayed open)
   setHash("", null);
   if (view === "model") showModelSettings();
   else if (view === "company") showCompanySection();
+  else if (view === "section") showSettingsAt(hash);
   else showView(view);
   return true;
 }
@@ -1384,12 +1513,15 @@ function updateTop() {
   // shows its title once, as its own heading below: the level-1 heading keeps the words for screen readers only
   const empty = !(state.conv?.turns || []).length;
   const page = titles[state.view];
-  const quiet = page || (empty ? t("nav.new") : "");
-  const title = quiet || state.conv?.title || t("side.untitled");
+  const quiet = !page && empty ? t("nav.new") : "";
+  const title = page || quiet || state.conv?.title || t("side.untitled");
   const top = $("top-title");
+  // an empty chat shows no top title; a page names itself there (N15: a phone's Réglages had a bare bar), its own
+  // heading below taking the words on a large screen (app.css)
   if (quiet) top.replaceChildren(h("span", { class: "sr-only", text: title }));
   else top.textContent = title;
   top.classList.toggle("is-empty", !!quiet);
+  top.classList.toggle("is-page-name", !!page);
   prj?.syncTop(); // « Projets »: the open conversation's project, one tap to its page
   document.querySelector(".top")?.classList.toggle("is-page", !!page);
   // the pencil: nothing to start on an empty chat (HOME-06)
@@ -1403,30 +1535,40 @@ function updateTop() {
   // the dot says the real state of the model (TURN-07): ready, waking up, paused, or a server still to set up
   const ms = modelState();
   const pill = $("btn-model");
-  $("model-name").textContent =
-    ms === "setup" ? `${modelLabel()} · ${t("model.setup")}` : model;
-  pill.classList.toggle("is-demo", isDemo());
+  // N9: until /api/health has answered, the dot is neutral and claims no model (it said « Bird S 4B », ready, for a
+  // moment, then « démo »); the top bar shows a dot only, the words are its label and tooltip (N1: one model control,
+  // in the composer)
+  const known = !!state.health;
+  pill.classList.toggle("is-pending", !known);
+  $("model-name").textContent = !known
+    ? t("top.status.pending")
+    : ms === "setup" ? `${modelLabel()} · ${t("model.setup")}` : model;
+  pill.classList.toggle("is-demo", known && isDemo());
   pill.classList.toggle(
     "is-local",
-    activeMode() === "local" || !!state.health?.bird_local,
+    known && (activeMode() === "local" || !!state.health?.bird_local),
   );
-  const cls = {
-    ready: "is-ready",
-    waking: "is-waking",
-    down: "is-asleep",
-    setup: "is-setup",
-  }[ms];
+  const cls = known
+    ? {
+        ready: "is-ready",
+        waking: "is-waking",
+        down: "is-asleep",
+        setup: "is-setup",
+      }[ms]
+    : "";
   for (const c of ["is-ready", "is-waking", "is-asleep", "is-setup"]) {
     pill.classList.toggle(c, c === cls);
     $("btn-menu").classList.toggle(c, c === cls); // on a phone the pill is hidden: the dot sits on the menu button
   }
-  const said = t(ms === "down" ? downKey("pill") : `model.state.${ms}`, {
-    model: isDemo() ? model : modelLabel(),
-  });
-  pill.setAttribute("aria-label", `${said}. ${t("mm.open")}`);
+  const said = !known
+    ? t("top.status.pending")
+    : t(ms === "down" ? downKey("pill") : `model.state.${ms}`, {
+        model: isDemo() ? model : modelLabel(),
+      });
+  pill.setAttribute("aria-label", `${said}. ${t("top.status.open")}`);
   pill.title = said;
   pill.setAttribute("aria-haspopup", "menu");
-  pill.setAttribute("aria-expanded", String(!!$("model-menu")));
+  pill.setAttribute("aria-expanded", String(MP?.pickerFrom() === pill));
   $("btn-menu").dataset.state = said;
   // a phone shows the state as a dot on this button only when there is something to know: its name says it too
   $("btn-menu").setAttribute("aria-label", cls && cls !== "is-ready" ? `${t("nav.menu")} · ${said}` : t("nav.menu"));
@@ -1449,13 +1591,13 @@ function syncFootprintChip(s) {
   const chip = $("btn-footprint");
   chip.hidden = !s.n;
   if (!s.n) return;
-  const value = s.energyN
-    ? fmtEnergy(s.energy, s.energyKind)
-    : s.co2N
-      ? fmtCo2(s.co2)
-      : t(s.n > 1 ? "fp.chip.many" : "fp.chip.one", { n: fmtInt(s.n) });
+  // C13 / N11: « Empreinte » and its figure (Wh or g CO₂e); a scripted demo answer has no figure: the word alone
+  // (« 1 réponse » next to a leaf read as a reply counter)
+  const value = s.energyN ? fmtEnergy(s.energy, s.energyKind) : s.co2N ? fmtCo2(s.co2) : "";
   $("footprint-total").textContent = value;
-  chip.setAttribute("aria-label", t("fp.chip.aria", { value }));
+  $("footprint-total").hidden = !value;
+  chip.classList.toggle("has-figure", !!value);
+  chip.setAttribute("aria-label", value ? t("fp.chip.aria", { value }) : t("fp.chip.aria.none"));
   chip.title = t("fp.chip.tip", { tokens: fmtInt(s.prompt + s.completion) });
 }
 
@@ -1512,20 +1654,25 @@ function applyStrings() {
     el.placeholder = t(el.dataset.i18nPlaceholder);
   // link previews and search engines read the description in the page's language, as the title
   document.querySelector('meta[name="description"]')?.setAttribute("content", t("app.description"));
+  // the sidebar's own fold button (N15): its tooltip names the shortcut, ⌘ on a Mac
+  $("btn-side-close").title = `${t("side.collapse")} (${MOD}+B)`;
   syncLegal();
+  syncProfile();
 }
 
 /** « Confidentialité · Conditions d'utilisation » under the message box: the site's pages in the page's language
  * (en/privacy, en/terms in English); without a site (no `site_url`), the line is hidden rather than a dead link. */
 function syncLegal() {
-  const line = document.querySelector(".dock-legal");
-  if (!line || !state.health) return; // before the health: the static French paths stay until it says
-  const links = legalLinks(state.health.site_url, state.prefs.lang);
-  line.hidden = !links;
-  if (!links) return;
-  const [privacy, terms] = line.querySelectorAll("a");
-  if (privacy) privacy.href = links.privacy;
-  if (terms) terms.href = links.terms;
+  // the line under the message box (a first visit only, C11) and the two links of the profile menu
+  for (const line of document.querySelectorAll(".dock-legal, .side-menu-legal")) {
+    if (!state.health) return; // before the health: the static French paths stay until it says
+    const links = legalLinks(state.health.site_url, state.prefs.lang);
+    line.hidden = !links;
+    if (!links) continue;
+    const [privacy, terms] = line.querySelectorAll("a");
+    if (privacy) privacy.href = links.privacy;
+    if (terms) terms.href = links.terms;
+  }
 }
 
 function showBanner(text) {
@@ -1535,11 +1682,24 @@ function showBanner(text) {
 
 // ------------------------------------------------------------------ empty state and suggestions
 
+/** An empty chat (C1): the title and the message box sit together in the middle of the page, the chips under the box;
+ *  the first message brings the box down to its place. A first visit (no conversation kept in this browser) shows the
+ *  starters' small drawings and the legal links under the box; afterwards, plain chips and one line of caution. */
+function syncHome() {
+  const home = state.view === "chat" && !(state.conv?.turns || []).length;
+  document.querySelector(".main")?.classList.toggle("is-home", home);
+  const first = !state.convs.length;
+  $("home-below")?.toggleAttribute("data-first", first);
+  $("dock").classList.toggle("is-first", first);
+}
+
 function renderEmpty() {
   const empty = $("empty");
   const turns = state.conv?.turns || [];
   empty.hidden = turns.length > 0;
+  $("home-below").hidden = turns.length > 0; // the chips under the message box: an empty chat only
   $("dock").classList.toggle("has-turns", turns.length > 0); // a phone drops the dock's note once a chat started
+  syncHome();
   syncPlaceholder();
   if (turns.length) return;
   // with a document attached, the actions that apply to it (the same catalogue, filtered by the kind of file:
@@ -1833,8 +1993,12 @@ function updateComposer() {
   else send.removeAttribute("aria-disabled");
   const photo = $("btn-photo");
   const canImages = imagesAvailable();
-  photo.setAttribute("aria-disabled", String(!canImages));
-  photo.title = canImages ? t("att.photo") : t("att.img.unsupported");
+  // C10: a phone's one « + » (a file, a photo, the tools) in place of the paperclip, the camera and « Outils »:
+  // the same row whether the box is empty or not
+  const plus = window.matchMedia("(max-width: 640px)").matches;
+  photo.setAttribute("aria-disabled", String(!canImages && !plus));
+  photo.title = plus ? t("composer.plus") : canImages ? t("att.photo") : t("att.img.unsupported");
+  photo.setAttribute("aria-label", plus ? t("composer.plus") : t("att.photo"));
   $("photo-take").hidden = $("photo-pick").hidden = !canImages;
   $("photo-note").textContent = canImages
     ? t("att.photo.note")
@@ -2654,17 +2818,10 @@ function afterTurn(turn) {
   updateTop();
 }
 
-/** The model menu, anchored to the pill (role=menu): each way to run Bird with its state, then the settings. */
+/** The one model menu (N1): model-picker.js draws it from the composer's pill, or from the top bar's status dot; the
+ *  ways to run Bird (demo, hosted, one's own server, Bird local) are this file's, handed over as rows. */
 function closeModelMenu(focusPill = true) {
-  const menu = $("model-menu");
-  if (!menu) return;
-  menu.remove();
-  document.removeEventListener("pointerdown", outsideModelMenu, true);
-  $("btn-model").setAttribute("aria-expanded", "false");
-  if (focusPill) $("btn-model").focus({ preventScroll: true });
-}
-function outsideModelMenu(e) {
-  if (!e.target.closest?.("#model-menu, #btn-model")) closeModelMenu(false);
+  MP?.closeModelPicker(focusPill);
 }
 function chooseMode(mode) {
   closeModelMenu();
@@ -2696,8 +2853,8 @@ function chooseMode(mode) {
   savePrefs();
   refreshAll();
 }
-function openModelMenu() {
-  if ($("model-menu")) return closeModelMenu();
+/** The ways to run Bird here, each with its state: the rows of the model menu (model-picker.js). */
+function modeRows() {
   const modes = state.health?.modes || { demo: true };
   const now = activeMode();
   const hostedState =
@@ -2705,7 +2862,7 @@ function openModelMenu() {
       // a trouble seen on one's own server never paints the hosted model as under maintenance
       (now === "server" && state.modelTrouble) || state.health?.model_state || "ready"
     ] || "mm.ready";
-  const rows = [
+  return [
     modes.demo &&
       !modes.server && ["demo", "spark", t("mm.demo"), t("mm.demo.p")], // never beside a real model
     modes.server && ["server", "leaf", t("mm.server"), t(hostedState)],
@@ -2721,83 +2878,15 @@ function openModelMenu() {
       t("mm.local"),
       t(localKnown() ? "local.menu.ready" : "mm.local.p"),
     ],
-  ].filter(Boolean);
-  const items = rows.map(([mode, ico, title, sub]) =>
-    h(
-      "button",
-      {
-        class: `mm-item${now === mode ? " is-on" : ""}`,
-        type: "button",
-        role: "menuitemradio",
-        "aria-checked": String(now === mode),
-        "data-mode": mode,
-        onclick: () => chooseMode(mode),
-      },
-      h("span", { class: "chip-icon" }, icon(ico)),
-      h(
-        "span",
-        { class: "mm-text" },
-        h("span", { class: "mm-title", text: title }),
-        h("span", {
-          class: "mm-sub",
-          text: sub, // the check mark and aria-checked say which one is used (no « Utilisé · » before it, audit 4)
-        }),
-      ),
-      now === mode && icon("check", "mm-check"),
-    ),
-  );
-  const more = h("button", {
-    class: "mm-item mm-more",
-    type: "button",
-    role: "menuitem",
-    text: t("mm.more"),
-    onclick: () => {
-      closeModelMenu(false);
-      showModelSettings();
-    },
-  });
-  const menu = h(
-    "div",
-    {
-      id: "model-menu",
-      class: "model-menu",
-      role: "menu",
-      "aria-label": t("mm.title"),
-    },
-    ...items,
-    h("hr", { class: "mm-sep", "aria-hidden": "true" }),
-    more,
-  );
-  menu.addEventListener("keydown", (e) => {
-    const all = [...menu.querySelectorAll(".mm-item")];
-    const i = all.indexOf(document.activeElement);
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      e.preventDefault();
-      all[
-        (i + (e.key === "ArrowDown" ? 1 : all.length - 1)) % all.length
-      ].focus();
-    } else if (e.key === "Home" || e.key === "End") {
-      e.preventDefault();
-      all[e.key === "Home" ? 0 : all.length - 1].focus();
-    } else if (e.key === "Escape") {
-      e.preventDefault();
-      e.stopPropagation();
-      closeModelMenu();
-    } else if (e.key === "Tab") closeModelMenu(false);
-  });
-  $("btn-model").after(menu);
-  // anchored under the pill, its right edge on the pill's (CSSOM: the CSP forbids style attributes, not this)
-  const top = menu.parentElement.getBoundingClientRect();
-  const pill = $("btn-model").getBoundingClientRect();
-  menu.style.setProperty(
-    "--mm-end",
-    `${Math.max(12, Math.round(top.right - pill.right))}px`,
-  );
-  $("btn-model").setAttribute("aria-expanded", "true");
-  document.addEventListener("pointerdown", outsideModelMenu, true);
-  (
-    menu.querySelector(".mm-item.is-on") || menu.querySelector(".mm-item")
-  ).focus({ preventScroll: true });
+  ]
+    .filter(Boolean)
+    .map(([mode, ico, title, sub]) => ({ mode, icon: ico, title, sub, on: now === mode }));
+}
+/** The model menu, from `anchor` (the status dot) or the composer's pill; on a page, the model's settings. */
+function openModelMenu(anchor) {
+  if (!MP) return;
+  if (state.view !== "chat") return showModelSettings();
+  MP.toggleModelPicker(anchor);
 }
 
 // ------------------------------------------------------------------ chat engine
@@ -4707,6 +4796,15 @@ function bind() {
     if (open) photoItems()[0]?.focus();
   });
   $("photo-take").addEventListener("click", () => $("photo-camera").click());
+  // the phone's « + » sheet: a file (the paperclip's picker) and the tools (« + Outils »' catalogue)
+  $("plus-file").addEventListener("click", () => {
+    setPhotoMenu(false);
+    $("btn-attach").click();
+  });
+  $("plus-tools").addEventListener("click", () => {
+    setPhotoMenu(false);
+    openTools();
+  });
   $("photo-pick").addEventListener("click", () => $("photo-library").click());
   // the scrim takes the tap that closes the sheet, so it never reaches the example card under it
   $("photo-scrim").addEventListener("click", (e) => {
@@ -4771,7 +4869,20 @@ function bind() {
   import("./model-picker.js")
     .then((m) => {
       MP = m;
-      m.mountModelPicker($("md-slot"));
+      m.mountModelPicker($("md-slot"), {
+        modes: modeRows,
+        chooseMode,
+        more: showModelSettings,
+        // the reasoning level: its own list stays the composer's « Auto » pill (reflexion.js); the menu links to it
+        reasoning: () => {
+          const rf = $("rf-button");
+          const name = rf?.querySelector(".rf-pill-name")?.textContent || rf?.textContent || "";
+          return rf && !rf.hidden ? { label: name.trim(), open: () => rf.click() } : null;
+        },
+        // a phone: « Conversation temporaire » lives in this menu, not in the top bar (C12)
+        temp: () => pz.tempControl(),
+        onClose: () => $("btn-model").setAttribute("aria-expanded", "false"),
+      });
       m.updateModelPicker();
       updateTop();
     })
@@ -4813,13 +4924,25 @@ function bind() {
   let searchTimer = 0;
   $("conv-search").addEventListener("input", (e) => {
     search = e.target.value;
+    $("conv-search-clear").hidden = !search;
     window.clearTimeout(searchTimer);
     if (!search.trim()) renderSidebar();
     else searchTimer = window.setTimeout(renderSidebar, 120);
   });
+  // N12: a quiet clear button of our own (the browser's blue one clashed with the grey icons)
+  $("conv-search-clear").addEventListener("click", () => {
+    const box = $("conv-search");
+    box.value = "";
+    search = "";
+    renderSidebar();
+    box.focus();
+  });
+  $("conv-list").addEventListener("scroll", () => menuFor !== null && closeConvMenu(false), { passive: true });
+  window.addEventListener("resize", () => menuFor !== null && closeConvMenu(false));
+  bindProfileMenu();
   $("btn-back").addEventListener("click", () => showView("chat") || el.focus());
-  // the model pill opens a small menu anchored to it (never the whole Settings page): HOME-07
-  $("btn-model").addEventListener("click", openModelMenu);
+  // the top bar's status dot opens the one model menu (N1), the composer's; on a page, the model settings
+  $("btn-model").addEventListener("click", () => openModelMenu($("btn-model")));
   $("btn-footprint").addEventListener("click", () => showView("footprint"));
   for (const [id, view] of [
     ["nav-studio", "studio"],
@@ -4827,10 +4950,15 @@ function bind() {
     ["nav-footprint", "footprint"],
     ["nav-settings", "settings"],
   ])
-    $(id).addEventListener("click", () => showView(view));
+    $(id).addEventListener("click", () => (closeProfileMenu(false), showView(view)));
+  $("nav-shortcuts").addEventListener("click", () => {
+    closeProfileMenu(false);
+    engine().then(() => V.openShortcuts(), needEngine);
+  });
   // « À propos » opens Bird's own About site (the owner's choice, 29/11): in this tab when nothing is being written,
   // in a new tab while an answer streams (leaving would cut it, SET-02); the in-app page stays the fallback (no site)
   $("nav-about").addEventListener("click", () => {
+    closeProfileMenu(false);
     const site = state.health?.site_url;
     if (!site) return showView("about");
     const url = sitePage(site, state.prefs.lang) || site;
@@ -4920,14 +5048,27 @@ function bind() {
     const inline = !!a?.isContentEditable;
     const typing = inline || /^(INPUT|TEXTAREA|SELECT)$/.test(a?.tagName || "");
     const mod = e.ctrlKey || e.metaKey;
-    if (inline && mod && /^[bk]$/i.test(e.key)) return;
+    if (inline && mod && /^[bko]$/i.test(e.key)) return;
     // a module that took the shortcut for itself (the spreadsheet's grid: Ctrl+B is bold) keeps it: the sidebar
     // does not fold at the same time
-    if (mod && e.defaultPrevented && /^[bk]$/i.test(e.key)) return;
-    if (mod && e.key.toLowerCase() === "k") {
+    if (mod && e.defaultPrevented && /^[bko]$/i.test(e.key)) return;
+    // N7: Ctrl/⌘+K searches the conversations and Ctrl/⌘+Shift+O starts one, as people know them elsewhere;
+    // Ctrl/⌘+Shift+F (the former search) stays an alias
+    const searchKey = mod && !e.altKey && ((!e.shiftKey && e.key.toLowerCase() === "k") || (e.shiftKey && e.key.toLowerCase() === "f"));
+    if (mod && e.shiftKey && !e.altKey && (e.code === "KeyO" || e.key.toLowerCase() === "o")) {
       e.preventDefault();
+      if (state.view !== "chat") showView("chat");
       openConv(null);
       el.focus();
+    } else if (searchKey) {
+      e.preventDefault();
+      if (state.view !== "chat") showView("chat");
+      if (!document.body.classList.contains("side-open")) setSidebar(true);
+      const box = $("conv-search");
+      box.closest(".side-search").hidden = false;
+      box.disabled = false; // nothing to find yet: the box still takes the focus the key asked for
+      box.focus();
+      box.select();
     } else if (mod && e.key.toLowerCase() === "b") {
       e.preventDefault();
       setSidebar(!document.body.classList.contains("side-open"));
@@ -4937,14 +5078,6 @@ function bind() {
       const copy = [...document.querySelectorAll('#conversation .turn-bird [data-act="copy"]')].pop();
       if (copy) copy.click();
       else toast(t("keys.copy.none"), "error");
-    } else if (mod && e.shiftKey && !e.altKey && e.key.toLowerCase() === "f") {
-      e.preventDefault();
-      if (state.view !== "chat") showView("chat");
-      if (!document.body.classList.contains("side-open")) setSidebar(true);
-      const box = $("conv-search");
-      box.closest(".side-search").hidden = false;
-      box.focus();
-      box.select();
     } else if (e.key === "Escape") {
       if (e.defaultPrevented || document.querySelector("dialog[open]")) return;
       const target = e.target;
@@ -4969,6 +5102,15 @@ function bind() {
       e.preventDefault();
       engine().then(() => V.openShortcuts(), needEngine);
     }
+  });
+  // N15: #reglages, #empreinte… typed or followed while the app is open switch the view too (read only at start
+  // before); an entry the view already shows (Back and Forward, cx.onForward) is left alone
+  window.addEventListener("hashchange", () => {
+    const hash = location.hash;
+    if (!hash || hash.length < 2) return;
+    const known = VIEW_HASH[state.view] === hash || (state.view === "settings" && (hash === "#reglages-modele" || SETTINGS_HASH[hash]));
+    if (known && history.state?.birdLayer === "view") return;
+    openFromHash();
   });
   window.addEventListener("online", () => {
     state.online = true;
@@ -5054,9 +5196,14 @@ function syncFolders() {
 const foldersChip = () => renderFoldersChip({ onOpen: showComputerSettings });
 function showComputerSettings() {
   showView("settings");
-  const panel = document.getElementById("settings-computer");
-  panel?.scrollIntoView({ block: "start" });
-  document.getElementById("set-computer-title")?.focus({ preventScroll: true });
+  const go = () => {
+    const panel = V.revealInSettings("settings-computer"); // its section first (N4)
+    const scroller = $("scroll");
+    if (panel && scroller) scroller.scrollTop += panel.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+    document.getElementById("set-computer-title")?.focus({ preventScroll: true });
+  };
+  if (V) go();
+  else engine().then(go, needEngine);
 }
 
 const REOPEN = "bird.reopen"; // the conversation open when the page reloaded for a newer version (sessionStorage)
@@ -5401,7 +5548,7 @@ async function init() {
     },
     showArchived: () => {
       showView("settings");
-      $("settings-archived")?.focus();
+      V?.revealInSettings("settings-archived")?.focus();
     },
   });
   pz.initSpeech(() => (forgetRendered(), renderConversation())); // an on-device voice appeared: « Lire à voix haute »

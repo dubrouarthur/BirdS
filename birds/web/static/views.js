@@ -38,6 +38,7 @@ import { startersFor } from "./quick-actions.js"; // the one catalogue of quick 
 import { requestsPanel } from "./answer-menu.js"; // « Mes demandes »: the kept requests, editable
 import { CHOICES } from "./reflexion-data.js"; // the composer's reasoning levels, the default chosen in Settings
 import { energyLink, legalLinks, sitePage } from "./account-data.js"; // the « À propos » site: legal pages, energy page
+import { openPanel as openAccountPanel, profile } from "./account.js"; // « Compte »: who is signed in, the panel
 import { companyBlock, companyEntry, showCompany } from "./company.js"; // « À propos » › « Bird dans mon entreprise »
 import { archivedPanel, personalPanel } from "./personal.js"; // « Personnalisation », « Conversations archivées »
 import { sharesPanel } from "./share.js"; // « Liens partagés »
@@ -169,7 +170,7 @@ function chart(all) {
       svg(
         "text",
         { class: "chart-scale", x: 0, y: top - 5 },
-        document.createTextNode(`${fmtInt(max)} tokens`),
+        document.createTextNode(t("fp.chart.tokens", { n: fmtInt(max) })),
       ),
       svg("line", {
         class: "chart-axis",
@@ -1270,9 +1271,7 @@ export function renderSettings() {
         h("div", { class: "test-row" }, testBtn, draft && useBtn, result),
   ];
 
-  put(
-    body,
-    h(
+  const general = h(
       "section",
       { class: "panel", "aria-labelledby": "set-general-title" },
       h("h3", { id: "set-general-title", text: t("set.general") }),
@@ -1342,13 +1341,8 @@ export function renderSettings() {
           },
         ),
       ),
-    ),
-    perso().on ? voicePanel() : null, // « Votre ton » (BIRD_PERSONALIZE): typed, applied in a temporary chat too
-    personalPanel(),
-    memoryPanel(),
-    perso().on ? habitsPanel() : null,
-    perso().on ? dataPanel({ forgetServer: forgetPersonal }) : null,
-    h(
+    );
+  const modelSection = h(
       "section",
       {
         class: "panel",
@@ -1418,57 +1412,258 @@ export function renderSettings() {
           t(hl.access_required ? "set.access.needed" : "set.access.hint"),
           accessInput,
         ),
-    ),
-    archivedPanel(),
-    sharesPanel(), // « Liens partagés » (signed in, where sharing exists)
-    // « Mon ordinateur · bêta »: the folders Bird local may read (never on the hosted chat alone)
-    foldersPanel({ onChange: () => hooks.onFolders?.() }),
-    apiKeysPanel(),
-    requestsPanel(),
-    toolsPanel(),
+    );
+  // « Données »: export, import, the sync; the destructive actions wait apart in « Zone sensible » (N5)
+  const dataSection = h(
+    "section",
+    { class: "panel", "aria-labelledby": "set-data-title" },
+    h("h3", { id: "set-data-title", text: t("set.data") }),
+    h("p", { class: "hint", text: t("set.data.lead") }),
+    syncPanel(),
     h(
-      "section",
-      { class: "panel", "aria-labelledby": "set-data-title" },
-      h("h3", { id: "set-data-title", text: t("set.data") }),
-      h("p", { class: "hint", text: t("set.data.lead") }),
-      syncPanel(),
+      "div",
+      { class: "data-row" },
+      button("btn-outline", "download", t("set.data.export"), async () => {
+        const now = new Date();
+        // « Projets »: their text files' words live in IndexedDB (projects.js reads them)
+        const texts = await import("./projects.js").then((m) => m.exportTexts()).catch(() => new Map());
+        download(exportName(now), "application/json", JSON.stringify(exportData(store, now, texts), null, 1));
+        announce(t("set.data.exported"));
+      }),
+      importButton(),
+    ),
+  );
+  // N5: the two actions that cannot be undone, as quiet rows at the end, each behind the app's confirmation
+  const dangerRow = (title, text, label, act, run) =>
+    h(
+      "div",
+      { class: "set-danger-row" },
+      h("div", { class: "set-danger-text" }, h("b", { text: title }), h("p", { class: "hint", text })),
+      button("btn-outline btn-small btn-danger", "", label, run, { "data-act": act }),
+    );
+  const danger = h(
+    "section",
+    { class: "panel set-danger", id: "settings-danger", "aria-labelledby": "set-danger-title" },
+    h("h3", { id: "set-danger-title", text: t("set.danger") }),
+    h("p", { class: "hint", text: t("set.danger.lead") }),
+    // the conversations only (settings and instructions stay); « Tout réinitialiser » empties everything
+    state.convs.length > 0 &&
+      dangerRow(t("set.data.clear"), t("set.danger.clear.p"), t("set.danger.clear.btn"), "clear-all", () => hooks.onClearAll?.()),
+    dangerRow(t("set.danger.reset"), t("set.danger.reset.p"), t("set.danger.reset.btn"), "reset-all", async () => {
+      const ok = await confirmDialog({
+        title: t("set.data.reset.title"),
+        text: t("set.data.reset.confirm"),
+        ok: t("set.data.reset.ok"),
+        cancel: t("cx.clear.cancel"),
+      });
+      if (!ok) return;
+      for (const key of store.keys("bird.")) store.set(key, null);
+      resetPrefs();
+      savePrefs();
+      hooks.onReset();
+      toast(t("toast.cleared"), "ok");
+    }),
+  );
+  // « Aide »: the keyboard shortcuts (KEY-01: here and behind « ? », never on a touch screen alone) and the first
+  // visit's presentation (« À propos » opens Bird's site when there is one)
+  const help = h(
+    "section",
+    { class: "panel", "aria-labelledby": "set-help-title" },
+    h("h3", { id: "set-help-title", text: t("set.help") }),
+    h("p", { class: "keys-entry" }, button("btn-quiet btn-small", "keyboard", t("nav.shortcuts"), () => openShortcuts())),
+    h("p", { class: "intro-entry" }, button("btn-quiet btn-small", "info", t("about.intro"), () => openWelcome(), { "data-act": "intro" })),
+  );
+  put(
+    body,
+    settingsLayout({
+      general: [general, help],
+      perso: [
+        perso().on ? voicePanel() : null, // « Votre ton » (BIRD_PERSONALIZE): typed, applied in a temporary chat too
+        personalPanel(),
+        memoryPanel(),
+        perso().on ? habitsPanel() : null,
+        requestsPanel(),
+      ],
+      model: [
+        modelSection,
+        toolsPanel(),
+        // « Mon ordinateur · bêta »: the folders Bird local may read (never on the hosted chat alone)
+        foldersPanel({ onChange: () => hooks.onFolders?.() }),
+      ],
+      data: [
+        dataSection,
+        archivedPanel(),
+        sharesPanel(), // « Liens partagés » (signed in, where sharing exists)
+        perso().on ? dataPanel({ forgetServer: forgetPersonal }) : null,
+        danger,
+      ],
+      account: [accountSection(), apiKeysPanel()],
+    }),
+  );
+}
+
+// ------------------------------------------------------------------ the settings' sections (N4)
+// Général, Personnalisation, Modèle, Données, Compte. A large screen: a rail on the left, every section on the page,
+// the rail following the scroll. A phone: the list of sections first, then one section as its own page (« Toutes les
+// sections » goes back). #reglages-modele, #reglages-donnees… open on their section (app.js).
+
+export const SETTINGS_SECTIONS = ["general", "perso", "model", "data", "account"];
+const SECTION_KEY = { general: "set.sec.general", perso: "set.sec.perso", model: "set.sec.model", data: "set.sec.data", account: "set.sec.account" };
+const SECTION_ICON = { general: "gear", perso: "edit", model: "spark", data: "folder", account: "shield" };
+let setSection = null; // the section a phone shows (null: the list); a large screen: the one the rail marks
+const setPhone = () => window.matchMedia("(max-width: 640px)").matches;
+
+/** The account in a few lines: who is signed in and the panel, « Se connecter », or that this server has none. */
+function accountSection() {
+  const { online, account } = profile();
+  return h(
+    "section",
+    { class: "panel", id: "settings-account", "aria-labelledby": "set-account-title" },
+    h("h3", { id: "set-account-title", text: t("set.sec.account") }),
+    account
+      ? h(
+          "div",
+          { class: "set-account" },
+          h("span", { class: "set-account-avatar", "aria-hidden": "true", text: account.initials }),
+          h("span", { class: "set-account-who" }, account.name && h("b", { text: account.name }), h("span", { text: account.email })),
+        )
+      : h("p", { class: "hint", text: t(online ? "set.account.anon" : "set.account.none") }),
+    online &&
       h(
         "div",
         { class: "data-row" },
-        button("btn-outline", "download", t("set.data.export"), async () => {
-          const now = new Date();
-          // « Projets »: their text files' words live in IndexedDB (projects.js reads them)
-          const texts = await import("./projects.js").then((m) => m.exportTexts()).catch(() => new Map());
-          download(exportName(now), "application/json", JSON.stringify(exportData(store, now, texts), null, 1));
-          announce(t("set.data.exported"));
+        button("btn-outline", "", t(account ? "set.account.manage" : "set.account.signin"), () => openAccountPanel(), {
+          "data-act": "account",
         }),
-        importButton(),
       ),
-      // the conversations only (settings and instructions stay); « Tout réinitialiser » below empties everything
-      state.convs.length > 0 &&
-        button("btn-outline btn-danger btn-natural", "trash", t("set.data.clear"), () => hooks.onClearAll?.(), {
-          "data-act": "clear-all",
-        }),
-      button("btn-outline btn-danger btn-natural", "trash", t("set.data.reset"), async () => {
-        const ok = await confirmDialog({
-          title: t("set.data.reset.title"),
-          text: t("set.data.reset.confirm"),
-          ok: t("set.data.reset.ok"),
-          cancel: t("cx.clear.cancel"),
-        });
-        if (!ok) return;
-        for (const key of store.keys("bird.")) store.set(key, null);
-        resetPrefs();
-        savePrefs();
-        hooks.onReset();
-        toast(t("toast.cleared"), "ok");
-      }),
-      // keyboard shortcuts live here and behind « ? » (KEY-01): not in the sidebar, never on a touch screen
-      h("p", { class: "keys-entry" }, button("btn-quiet btn-small", "keyboard", t("nav.shortcuts"), () => openShortcuts())),
-      // « À propos » opens Bird's site when there is one: the presentation of the first visit stays reachable here
-      h("p", { class: "intro-entry" }, button("btn-quiet btn-small", "info", t("about.intro"), () => openWelcome(), { "data-act": "intro" })),
+  );
+}
+
+function settingsLayout(groups) {
+  const phone = setPhone();
+  if (setSection && !SETTINGS_SECTIONS.includes(setSection)) setSection = null;
+  const current = setSection || (phone ? null : "general");
+  const rail = h(
+    "nav",
+    { class: "set-rail", "aria-label": t("set.sec.nav") },
+    h(
+      "ul",
+      null,
+      SETTINGS_SECTIONS.map((k) =>
+        h(
+          "li",
+          null,
+          h(
+            "button",
+            {
+              class: "set-rail-item",
+              type: "button",
+              "data-set-section": k,
+              "aria-current": !phone && k === current ? "true" : null,
+              onclick: () => showSettingsSection(k, { focus: true }),
+            },
+            h("span", { class: "set-rail-icon" }, icon(SECTION_ICON[k])),
+            h("span", { class: "set-rail-name", text: t(SECTION_KEY[k]) }),
+            h("span", { class: "set-rail-chev", "aria-hidden": "true" }, icon("chevron")),
+          ),
+        ),
+      ),
     ),
   );
+  const sections = SETTINGS_SECTIONS.map((k) =>
+    h(
+      "div",
+      {
+        class: "set-sec",
+        id: `set-sec-${k}`,
+        "data-set-group": k,
+        role: "group",
+        "aria-labelledby": `set-sec-${k}-title`,
+        hidden: phone && k !== current ? true : null,
+      },
+      h(
+        "div",
+        { class: "set-sec-head" },
+        h("button", {
+          class: "link set-back",
+          type: "button",
+          text: `‹ ${t("set.sec.back")}`,
+          onclick: () => showSettingsSection(null, { focus: true }),
+        }),
+        h("h3", { class: "set-sec-title", id: `set-sec-${k}-title`, tabindex: "-1", text: t(SECTION_KEY[k]) }),
+      ),
+      ...groups[k].filter(Boolean),
+    ),
+  );
+  // a section's first panel named like the section (Général, Données, Compte): its own title is said once, by the
+  // section's heading; the panel keeps it for screen readers
+  for (const sec of sections) {
+    const own = sec.querySelector(":scope > .panel > h3:first-child");
+    if (own && own.textContent.trim() === sec.querySelector(".set-sec-title").textContent.trim()) own.classList.add("sr-only");
+  }
+  const layout = h(
+    "div",
+    { class: `set-layout${phone ? (current ? " is-sub" : " is-list") : ""}`, "data-section": current || "" },
+    rail,
+    h("div", { class: "set-body" }, sections),
+  );
+  watchRail();
+  return layout;
+}
+
+/** Open a section: a phone shows it as its own page (null: the list); a large screen scrolls to it. */
+export function showSettingsSection(name, { focus = false } = {}) {
+  setSection = name;
+  const scroller = $("scroll");
+  if (setPhone() || !name) {
+    renderSettings();
+    if (scroller) scroller.scrollTop = 0;
+    if (focus) document.querySelector(name ? `#set-sec-${name}-title` : `.set-rail-item[data-set-section="${lastSection || "general"}"]`)?.focus({ preventScroll: true });
+    lastSection = name || lastSection;
+    return;
+  }
+  lastSection = name;
+  const sec = document.getElementById(`set-sec-${name}`);
+  if (!sec || !scroller) return;
+  markRail(name);
+  // the page's own scroller only (scrollIntoView scrolled the window too: the top bar went off screen, lot 3)
+  scroller.scrollTop += sec.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 8;
+  if (focus) document.getElementById(`set-sec-${name}-title`)?.focus({ preventScroll: true });
+}
+let lastSection = null;
+
+/** The section that holds the element `id` (« Archivées » from the sidebar, a model panel…), opened. */
+export function revealInSettings(id) {
+  const el = document.getElementById(id);
+  const group = el?.closest("[data-set-group]")?.dataset.setGroup;
+  if (group && (setPhone() ? setSection !== group : true)) showSettingsSection(group);
+  return document.getElementById(id);
+}
+
+function markRail(name) {
+  for (const b of document.querySelectorAll(".set-rail-item"))
+    if (b.dataset.setSection === name) b.setAttribute("aria-current", "true");
+    else b.removeAttribute("aria-current");
+}
+
+let railWatched = false;
+/** A large screen: the rail marks the section in view as the page scrolls. */
+function watchRail() {
+  if (railWatched) return;
+  railWatched = true;
+  $("scroll")?.addEventListener(
+    "scroll",
+    () => {
+      if (setPhone() || $("view-settings")?.hidden) return;
+      const top = $("scroll").getBoundingClientRect().top + 80;
+      let at = "general";
+      for (const sec of document.querySelectorAll(".set-sec")) if (sec.getBoundingClientRect().top <= top) at = sec.dataset.setGroup;
+      markRail(at);
+    },
+    { passive: true },
+  );
+  // a phone turned into a large screen (or back): the layout follows
+  window.matchMedia("(max-width: 640px)").addEventListener?.("change", () => !$("view-settings")?.hidden && renderSettings());
 }
 
 /** « Importer » : a .json made by « Exporter mes conversations », added to what this browser keeps. */
@@ -1841,7 +2036,11 @@ function visitNumber() {
     return 0; // storage refused: the first set
   }
 }
-const HOME_STARTERS = startersFor(visitNumber());
+// C1/C15: one row of chips under the message box: the three featured actions (presentation, site & mini-app, morning
+// brief: the owner's order) and one of the rotation, then « Plus d'outils » (the whole catalogue, as « / »). A phone
+// shows the four actions as a 2 × 2 grid; the small drawings come with the featured chips on a first visit only
+// (#home-below[data-first], app.js syncHome), as a short tour of what Bird makes.
+const HOME_STARTERS = startersFor(visitNumber()).slice(0, 4);
 
 function renderStarters() {
   const list = $("starters");
@@ -1859,34 +2058,53 @@ function renderStarters() {
             type: "button",
             "data-starter": a.key,
             "aria-describedby": "starter-hint",
+            title: t(`qa.${a.key}.p`),
             onclick: () => hooks.onQuickAction?.(a.key),
           },
+          a.featured && THUMBS[a.key] && svgFrom(THUMBS[a.key]),
           h("span", { class: "starter-icon" }, icon(a.icon)),
           h(
             "span",
             { class: "starter-text" },
             h("span", { class: "starter-title", "data-i18n": `qa.${a.key}`, text: t(`qa.${a.key}`) }),
-            // a phone's half-width card: the short form where the title would touch the border (app.css)
+            // a phone's half-width chip: the short form where the title would touch the border (app.css)
             t(`qa.${a.key}.short`) !== `qa.${a.key}.short`
               ? h("span", { class: "starter-title-short", "data-i18n": `qa.${a.key}.short`, text: t(`qa.${a.key}.short`) })
               : "",
-            h("span", { class: "starter-desc", "data-i18n": `qa.${a.key}.p`, text: t(`qa.${a.key}.p`) }),
           ),
-          a.featured && THUMBS[a.key] && svgFrom(THUMBS[a.key]),
         ),
       ),
     ),
+    // « Plus d'outils »: the whole catalogue (map, weather, code, minutes…), the same list as « / »
+    h(
+      "li",
+      { class: "starters-more-item" },
+      h(
+        "button",
+        {
+          id: "starters-more",
+          class: "starter starters-more",
+          type: "button",
+          "aria-haspopup": "listbox",
+          onclick: () => hooks.onTools?.(),
+        },
+        h("span", { class: "starter-icon" }, icon("plus")),
+        h("span", { class: "starter-text" }, h("span", { class: "starter-title", "data-i18n": "qa.more", text: t("qa.more") })),
+      ),
+    ),
   );
-  // the cards arrive one after the other (CSSOM, allowed by the CSP: no inline style attribute)
+  // the chips arrive one after the other (CSSOM, allowed by the CSP: no inline style attribute)
   [...list.children].forEach((li, i) => li.style.setProperty("--i", i));
 }
 renderStarters();
-// « Plus d'outils »: the whole catalogue (map, weather, code, minutes…) above the message box
-$("starters-more")?.addEventListener("click", () => hooks.onTools?.());
 
 export function openShortcuts() {
-  const mac = /Mac|iPhone|iPad/.test(navigator.platform || "");
+  const mac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || "");
   const mod = mac ? "⌘" : "Ctrl";
+  const en = state.prefs.lang === "en";
+  const shift = en ? "Shift" : "Maj";
+  // N7: a touch screen's Enter starts a new line (app.js): the sheet never says it sends there
+  const touch = window.matchMedia("(hover: none) and (pointer: coarse)").matches;
   const row = (keys, label) =>
     h(
       "div",
@@ -1903,27 +2121,21 @@ export function openShortcuts() {
     h(
       "dl",
       { class: "keys" },
-      row([mod, "K"], t("keys.new")),
+      // N7: the conventions people know (Ctrl/⌘+K searches, Ctrl/⌘+Shift+O starts a conversation); Ctrl+Shift+F
+      // still searches (app.js keeps the former binding as an alias)
+      row([mod, "K"], t("keys.search")),
+      row([mod, shift, "O"], t("keys.new")),
       row(["/"], t("keys.focus")), // one row: « / » goes to the box, then opens the quick actions
-      row(
-        ["Entrée"].map((k) => (state.prefs.lang === "en" ? "Enter" : k)),
-        t("keys.send"),
-      ),
-      row(
-        [
-          state.prefs.lang === "en" ? "Shift" : "Maj",
-          state.prefs.lang === "en" ? "Enter" : "Entrée",
-        ],
-        t("keys.newline"),
-      ),
-      row([state.prefs.lang === "en" ? "Esc" : "Échap"], t("keys.stop")),
+      touch ? row([mod, en ? "Enter" : "Entrée"], t("keys.send")) : row([en ? "Enter" : "Entrée"], t("keys.send")),
+      !touch && row([shift, en ? "Enter" : "Entrée"], t("keys.newline")),
+      row([en ? "Esc" : "Échap"], t("keys.stop")),
       row(["↑"], t("keys.editLast")),
-      row([mod, state.prefs.lang === "en" ? "Shift" : "Maj", ";"], t("keys.copyLast")),
-      row(["Alt", state.prefs.lang === "en" ? "Shift" : "Maj", "C"], t("keys.quote")),
-      row([mod, state.prefs.lang === "en" ? "Shift" : "Maj", "F"], t("keys.search")),
+      row([mod, shift, ";"], t("keys.copyLast")),
+      row(["Alt", shift, "C"], t("keys.quote")),
       row([mod, "B"], t("keys.side")),
       row(["?"], t("keys.help")),
     ),
+    touch && h("p", { class: "hint keys-touch", text: t("keys.touch") }),
   );
   const dialog = $("shortcuts");
   if (!dialog.open) dialog.showModal();
