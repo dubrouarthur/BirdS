@@ -527,6 +527,89 @@ class Draft:
     score: dict = field(default_factory=dict)
 
 
+# the hand-over to the single agent carries what the team searched and read (docs/HARNESS.md § 11, « Passage de
+# relais »; measure: docs/measures/kimi-deferred-tools-2026-12-10.md). False: the hand-over of before (the measure's
+# « before » arm only)
+HANDOFF = True
+HANDOFF_SEARCHES = 6  # searches named in the hand-over
+HANDOFF_PAGES = 8  # pages named in the hand-over
+_OUTCOME = {
+    "fr": {"extract": "extrait gardé", "nothing": "rien d'utile pour la demande", "duplicate": "même texte qu'une autre page",
+           "error": "illisible"},
+    "en": {"extract": "extract kept", "nothing": "nothing useful for the request", "duplicate": "same text as another page",
+           "error": "could not be read"},
+}  # fmt: skip
+
+
+def _hits(text: str) -> list[dict]:
+    """(title, url) of each result of a web_search result text (its own « title / url » lines)."""
+    out, title = [], ""
+    for line in str(text or "").splitlines():
+        u = re.match(r"^\s+(https?://\S+)\s*$", line)
+        if u:
+            out.append({"title": title[:90], "url": u.group(1)})  # the title stays in the team's records only
+            title = ""
+        elif line.strip() and not line.startswith(" "):
+            title = re.sub(r"^\[?\d+[.\]]\s*", "", line.strip())
+    return out
+
+
+def _fold_key(name: str, value: str) -> str:
+    return f"{name}|{' '.join(str(value or '').lower().split()).rstrip('/')}"
+
+
+def handoff_lines(known: dict, lang: str) -> list[str]:
+    """The « already done » part of the hand-over: searches with what they found, pages with what they gave."""
+    fr = lang == "fr"
+    searches = [s for s in known.get("searches") or [] if s.get("query")][:HANDOFF_SEARCHES]
+    pages = [p for p in known.get("pages") or [] if p.get("url")][:HANDOFF_PAGES]
+    if not searches and not pages:
+        return []
+    out = ["[Déjà fait par l'équipe d'agents pour cette demande]" if fr else "[Already done by the agent team for this request]"]
+    for s in searches:
+        found = ", ".join(h["url"] for h in s.get("results") or []) or ("aucun résultat" if fr else "no result")
+        out.append(f"- {'recherche' if fr else 'search'} « {s['query']} » → {found}")
+    words = _OUTCOME["fr" if fr else "en"]
+    for p in pages:
+        out.append(f"- {'page lue' if fr else 'page read'} {p['url']} → {words.get(p.get('outcome'), p.get('outcome'))}")
+    out.append("Ne relance pas ces recherches et ne relis pas ces pages : pars de ces éléments. S'il manque quelque "
+               "chose, cherche avec d'autres mots ou sur un autre site." if fr else
+               "Do not run these searches again nor read these pages again: start from what is above. If something is "
+               "missing, search with other words or on another site.")  # fmt: skip
+    return out
+
+
+def known_calls(known: dict, lang: str) -> dict[str, str]:
+    """{key: result} for Agent._needless: a web_search of the same words, a read_page of the same address."""
+    fr = lang == "fr"
+    out = {}
+    for s in known.get("searches") or []:
+        found = ", ".join(h["url"] for h in s.get("results") or []) or (
+            "aucun résultat" if fr else "no result")
+        out[_fold_key("web_search", s.get("query"))] = (
+            f"Recherche déjà faite par l'équipe d'agents juste avant (même requête) : {found}. Ne la refais pas : "
+            "pars de ces résultats, ou cherche avec d'autres mots." if fr else
+            f"Search already run by the agent team just before (same query): {found}. Do not run it again: use these "
+            "results, or search with other words.")  # fmt: skip
+    words = _OUTCOME["fr" if fr else "en"]
+    for p in known.get("pages") or []:
+        said = words.get(p.get("outcome"), str(p.get("outcome")))
+        out[_fold_key("read_page", p.get("url"))] = (
+            f"Page déjà lue par l'équipe d'agents juste avant : {said}. Ne la relis pas : lis une autre page." if fr else
+            f"Page already read by the agent team just before: {said}. Do not read it again: read another page.")  # fmt: skip
+    return out
+
+
+def known_key(call: dict) -> str:
+    """The key of a model call in ``known_calls`` ('' for another tool)."""
+    args = call.get("arguments") if isinstance(call.get("arguments"), dict) else {}
+    if call.get("name") == "web_search":
+        return _fold_key("web_search", args.get("query"))
+    if call.get("name") == "read_page":
+        return _fold_key("read_page", args.get("url"))
+    return ""
+
+
 def _compact_step(index: int, step: Step) -> dict:
     """A tool step as the confirmation state keeps it (signed, size-capped): enough for the memo and the titles."""
     return {"index": index, "tool": step.tool, "arguments": step.arguments, "result": (step.result or "")[:200],
@@ -596,6 +679,9 @@ class Crew:
         self.flagged, self.found, self.bytes, self.images = False, [], 0, []
         self.lanes: list[dict] = []
         self.trace: dict = {}  # what the team did, for « Ce que l'équipe a fait » (counts only, no text)
+        # what the team searched and read (queries, addresses, what each gave): the hand-over to the single agent
+        # carries it, so a fallback never searches the same words nor reads the same pages again (_context)
+        self.known: dict = {"searches": [], "pages": []}
         self.n_drafts = DRAFTS
         self.own = self.message = self.instr = self.pasted = self.history = ""
         # the person's standing instructions of the WHOLE conversation (birds.harness.standing: tutoiement, audience,
@@ -943,7 +1029,7 @@ class Crew:
                  "notes": self.note_log[-12:],
                  "carry": {"seconds": round(elapsed, 2), "gpu_union": round(self._union() + self.carried_union, 3)},
                  "message": self.message[:24000], "own": self.own[:24000], "instr": self.instr[:4000],
-                 "history": self.history, "standing": self.standing[:8], "system": self.system[:8000],
+                 "history": self.history, "known": self.known, "standing": self.standing[:8], "system": self.system[:8000],
                  "thinking": self.thinking,
                  "attached": self.attached}  # fmt: skip
         size = len(json.dumps(state, ensure_ascii=False, default=str))
@@ -977,6 +1063,8 @@ class Crew:
         crew.message, crew.own = str(state.get("message") or ""), str(state.get("own") or "")
         crew.instr, crew.pasted = split_request(crew.own)
         crew.history, crew.kept = str(state.get("history") or ""), list(history or [])
+        known = state.get("known") if isinstance(state.get("known"), dict) else {}
+        crew.known = {k: [x for x in known.get(k) or [] if isinstance(x, dict)][:24] for k in ("searches", "pages")}
         crew.standing = [str(x)[:160] for x in state.get("standing") or [] if isinstance(x, str)][:8]
         crew.usage_carried = [u for u in state.get("usage") or [] if isinstance(u, dict)]
         crew.calls = _int(state.get("calls"), len(crew.usage_carried))
@@ -1111,6 +1199,8 @@ class Crew:
         self._step(lane, "running", "brief", detail=" · ".join(queries))
         results = self._tools(lane, "web_search", [{"query": q, "max_results": 5} for q in queries])
         rows = [re.findall(r"^\s+(https?://\S+)\s*$", text, re.M) for _, step, text, _ in results if not step.error]
+        for q, (_, step, text, _) in zip(queries, results, strict=False):
+            self.known["searches"].append({"query": q, "error": bool(step.error), "results": _hits(text)[:5]})
         urls, seen = [], set()
         for row in itertools.zip_longest(*rows):  # the first result of each search, then the second...
             for u in row:
@@ -1152,6 +1242,8 @@ class Crew:
             nonlocal total
             for _, step, text, _ in read:
                 self.trace["read"] = self.trace.get("read", 0) + 1
+                page = {"url": str(step.arguments.get("url") or ""), "outcome": "error" if step.error else "nothing"}
+                self.known["pages"].append(page)
                 if step.error:
                     continue
                 url = (re.search(r"^URL: (\S+)", text, re.M) or [None, step.arguments.get("url")])[1]
@@ -1160,7 +1252,10 @@ class Crew:
                 win = cc.evidence(body, head, since, PAGE_CAP, need_figure=need_figure)
                 if win and any(cc.near_duplicate(win, w["text"]) for w in windows):
                     self.trace["dupes"] = self.trace.get("dupes", 0) + 1  # the same text on another site: one source
+                    page["outcome"] = "duplicate"
                     continue
+                if win:
+                    page["outcome"] = "extract"
                 if win and total + len(win) <= (LONG_TOTAL_CAP if pages > MAX_PAGES else TOTAL_CAP):
                     windows.append(
                         {"url": url, "title": title or urlsplit(url).netloc, "text": win, "flagged": bool(step.flags)}
@@ -2427,15 +2522,27 @@ class Crew:
 
     # -------------------------------------------------------------- fallbacks
     def _context(self, b: Brief | None) -> str:
-        if b is None or not (b.facts or b.sources or b.actions):
-            return ""
+        """The hand-over to the single agent, like a brief to a colleague: what the team already verified, the
+        searches it ran and what they found, the pages it read and what each gave, and the rule not to do them again
+        (the harness also answers such a repeat itself: ``known_calls``). Text the code writes from the team's own
+        records: addresses and outcomes, never a page's words nor its title."""
         fr = self.lang == "fr"
-        lines = ["[Éléments déjà vérifiés par l'équipe d'agents]" if fr else "[Already checked by the agent team]"]
-        lines += [f"- ({f['year']}) {f['fact']} [{f['n']}]" for f in b.facts]
-        lines += [f"[{s['n']}] {s['url']}" for s in b.sources]
-        if b.actions:
-            lines.append(cc.actions_table(b.actions, self.lang))
-        return "\n".join(lines)
+        lines = []
+        if b is not None and (b.facts or b.sources or b.actions):
+            lines.append("[Éléments déjà vérifiés par l'équipe d'agents]" if fr else "[Already checked by the agent team]")
+            lines += [f"- ({f['year']}) {f['fact']} [{f['n']}]" for f in b.facts]
+            lines += [f"[{s['n']}] {s['url']}" for s in b.sources]
+            if b.actions:
+                lines.append(cc.actions_table(b.actions, self.lang))
+        if not HANDOFF:
+            return "\n".join(lines)
+        done = handoff_lines(self.known, self.lang)
+        return "\n".join(lines + ([""] if lines and done else []) + done)
+
+    def known_calls(self) -> dict[str, str]:
+        """{call key: the short result the single agent gets instead of running it again} for the team's searches
+        and page reads (Agent._needless reads it). Empty when the hand-over is the one of before (``HANDOFF``)."""
+        return known_calls(self.known, self.lang) if HANDOFF else {}
 
     def _fallback(self, reason: str, b: Brief | None) -> Run:
         need = 120.0 if reason in ("no_results", "no_facts") else 60.0
@@ -2460,6 +2567,7 @@ class Crew:
         agent.cfg = dataclasses.replace(self.cfg, timeout_s=max(10.0, self._left() - 5))
         context = self._context(b)
         user = self.message + ("\n\n" + context if context else "")
+        agent._known_calls = self.known_calls()  # a search or a page the team already did: answered, never redone
         run = agent.run(user, history=getattr(self, "kept", None) or None, system=self.system, thinking=self.thinking,
                         lang=self.lang, request_text=self.own, attached=self.attached)  # fmt: skip
         crew_steps = [s for _, s in sorted(self.steps, key=lambda x: x[0])]

@@ -69,6 +69,7 @@ import bench_recipes  # noqa: E402  (recipes: the schema.org/Recipe of a web pag
 import bench_risks  # noqa: E402  (known natural and technological risks of a French place: Géorisques)
 import bench_route  # noqa: E402  (road routes: travel time and distance, IGN Géoplateforme)
 import bench_schools  # noqa: E402  (schools of a French commune: the Ministry's directory)
+import bench_shelf  # noqa: E402  (Outils à la demande: modules reachable on a router miss; 10/12/2026)
 import bench_slide_numbers  # noqa: E402  (numbered edits: the cover is slide 1, as shown)
 import bench_spelling  # noqa: E402  (near typos of a name, citation tokens; owner report 04/12/2026)
 import bench_water  # noqa: E402  (tap water of a French commune: the health agencies' checks)
@@ -2459,6 +2460,10 @@ if __name__ == "__main__":
         # every ask a module fills (weather, routes, maps, clocks, pictures) and small talk: an over-ask is dropped
         ("ask_user_cross", [], [q for q, _ in WEATHER_YES] + [q for q, _ in bench_route.ROUTE_YES] + list(MAP_YES)
          + [q for q, _ in CLOCK_YES] + [q for q, _ in IMAGES_YES] + list(SMALL_TALK_YES), bench_clarify.overasked),
+        # Outils à la demande (scripts/bench_shelf.py, birds/harness/toolshelf.py): on a router miss, the module an
+        # ask needs stays reachable on the shelf; never a vetoed module, the console, a file job or a chart edit on
+        # it, never the shelf for Bird S 4B
+        ("shelf_miss", bench_shelf.SHELF_YES, bench_shelf.SHELF_NO, bench_shelf.reachable, bench_shelf.touched),
         # file jobs on Bird's remote computer (scripts/bench_filejob.py, docs/RUNNER.md): a conversion, a merge, pages
         # to keep start the right vetted job; a how-to, a task on the document's content, the chat's own text and
         # every ask of the other families never do, even with every kind of file at hand. One block, imported here.

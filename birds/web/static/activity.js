@@ -89,7 +89,7 @@ function failureNote(turn) {
   const failed = (turn.steps || []).filter((s) => !s.agent && A.isFailure(s));
   const last = failed[failed.length - 1];
   if (!last) return "";
-  const what = A.stepTarget(last) || toolLabel(stepTool(last));
+  const what = A.stepTarget(last, toolLabel) || toolLabel(stepTool(last));
   // only the server's calm sentence (it comes with a code); a raw error text stays inside the opened step
   return last.summary && last.info && last.info.code
     ? `${what} — ${last.summary}`

@@ -70,6 +70,9 @@ class Autonomy:
     code_tokens: int = 3200
     code_patch_tokens: int = 6000
     free_code: bool = False
+    # « Outils à la demande » (toolshelf.py): rarely used tools announced by name and one line, loaded by the model
+    # with select_tools. Off: the tool block of before (Bird S 4B's trained one, byte for byte)
+    defer_tools: bool = False
 
 
 # What the 35B gets. Every value is a starting point to measure (docs/MODELS.md), not a measured optimum.
@@ -95,6 +98,7 @@ LOOSE = Autonomy(
     code_tokens=16384,
     code_patch_tokens=16384,
     free_code=True,
+    defer_tools=True,  # docs/measures/kimi-deferred-tools-2026-12-10.md
 )
 
 

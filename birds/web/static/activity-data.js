@@ -91,9 +91,12 @@ export function hostOf(url) {
 }
 
 /** What a step is about, in the person's words: the query, the site, the file's title. */
-export function stepTarget(step) {
+export function stepTarget(step, label = (name) => name) {
   const a =
     step?.arguments && typeof step.arguments === "object" ? step.arguments : {};
+  // « Outils ajoutés » (birds/harness/toolshelf.py): the tools Bird loaded, named by ``label`` (core.toolLabel)
+  if (step?.tool === "select_tools")
+    return (Array.isArray(a.names) ? a.names : []).filter((n) => typeof n === "string").map(label).join(" · ");
   if (step?.tool === "draft_email")
     return [Array.isArray(a.to) ? a.to.join(", ") : str(a.to), str(a.subject)]
       .filter(Boolean)
@@ -137,7 +140,7 @@ export function activityNow(turn) {
   if (running.length) {
     const step = running[running.length - 1];
     const kind = stepKind(step);
-    const what = stepTarget(step);
+    const what = step.tool === "select_tools" ? "" : stepTarget(step); // ids never reach the page
     if (kind === "search") {
       const n = steps.filter(
         (s) => stepKind(s) === "search" && !isInternal(s),
@@ -269,8 +272,9 @@ export function activitySummary(turn) {
       vars: { n: reads },
     });
   const others = [];
+  // the tools Bird added (select_tools) stay in the list only: the folded line names what was done, not the setup
   for (const s of steps)
-    if (!stepKind(s) && s.status !== "error" && !others.includes(s.tool))
+    if (!stepKind(s) && s.status !== "error" && s.tool !== "select_tools" && !others.includes(s.tool))
       others.push(s.tool);
   for (const tool of others.slice(0, 3))
     parts.push({ key: "act.sum.tool", vars: { tool } });

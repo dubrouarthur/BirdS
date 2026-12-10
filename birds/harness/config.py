@@ -56,6 +56,7 @@ class Config:
     code_tokens: int = 3200  # the code canvas: answer budget of a new page (models.Autonomy)
     code_patch_tokens: int = 6000  # … and of a page rewritten
     free_code: bool = False  # the model may write a page entirely its own (codekit « none »: no kit, no template)
+    defer_tools: bool = False  # « Outils à la demande »: rare tools on the shelf, loaded with select_tools (toolshelf)
     runner_out_chars: int = 4000  # the runner's stdout passed back to the model (its end)
     runner_err_chars: int = 1500  # its stderr after a failure
     runner_files: int = 8  # files sent to one run, and files of one run brought back

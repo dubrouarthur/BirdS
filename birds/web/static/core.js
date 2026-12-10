@@ -278,6 +278,8 @@ const ICONS = {
   file_job:
     '<path d="M4.500 3.500h4l2 2v4h-6zM11.500 10.500h4v6h-6v-4z"/><path d="M12.500 4.500a3 3 0 0 1 3 3M14.300 6.300l1.200 1.200 1.200-1.200M7.500 15.500a3 3 0 0 1-3-3M5.700 13.700l-1.200-1.200-1.200 1.200"/>',
   tool: '<circle cx="10" cy="10" r="2.200"/><circle cx="10" cy="10" r="6.500"/>',
+  // « Outils ajoutés »: a tool taken from the shelf (birds/harness/toolshelf.py)
+  select_tools: '<rect x="3.500" y="3.500" width="13" height="13" rx="2"/><path d="M10 7v6M7 10h6"/>',
   find_places:
     '<path d="M10 17s-5-4.600-5-8.600a5 5 0 0 1 10 0C15 12.400 10 17 10 17z"/><circle cx="10" cy="8.400" r="1.800"/>',
   find_company:

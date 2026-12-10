@@ -2324,3 +2324,29 @@ page.
   messages précédents de la personne.
 - Mesures : familles qr 49 / 49, qr_fields 8 / 8, qr_cross 1 501 / 1 501 ; `tests/test_qr.py` (34) ; captures
   `docs/screenshots/tools-2026-12-10/qr-*.png`. Dépendance ajoutée : `segno>=1.6`.
+
+## 35. Outils à la demande et passage de relais de l'équipe d'agents (10/12/2026)
+
+Idée reprise de Kimi Code (MIT, `docs/THIRD_PARTY.md`) : un outil rare n'occupe pas le prompt à chaque pas, il est
+annoncé par son nom et une ligne, et le modèle le charge quand la demande en a besoin.
+
+- **Étagère** (`birds/harness/toolshelf.py`, `Config.defer_tools`, profil d'autonomie LOOSE seulement : le 4B garde
+  son bloc d'outils appris, octet pour octet). Sur un tour où le routeur a décidé, `make_slides`, `make_document`,
+  `make_sheet` et `run_python` passent sur l'étagère sauf si le routeur, le type de document ou un fichier joint les
+  demande ; les modules que le routeur n'a pas retenus (`EXTRA_TOOL_NAMES` hors veto) y sont nommés au lieu d'être
+  retirés ; au-delà de 4 outils MCP/Studio, les autres y vont aussi. Un seul outil, `select_tools(names)`, porte la
+  liste ; le harnais l'exécute (jamais le modèle), le schéma complet apparaît au pas suivant. Un appel direct à un
+  outil de l'étagère le charge aussi. Garde-fou inchangé : un module chargé passe par `router.veto_reason` (« Où en
+  est le projet ? » ne lance pas `find_places`), un module refusé par le routeur n'est pas nommé, et un tour marqué
+  confidentiel n'en nomme aucun.
+  `edit_chart`, `run_command` et `file_job` ne sont jamais rangés. L'étagère suit la pause et la reprise.
+- **Interface** : l'étape « Outils ajoutés · Météo » (EN « Tools added »), icône « + » ; ligne d'activité « Bird
+  ajoute les outils utiles… » ; la ligne repliée ne la compte pas (elle dit ce qui a été fait). Captures
+  `docs/screenshots/tools-shelf-2026-12-10/`.
+- **Passage de relais** (`birds/harness/crew.py`) : quand l'équipe d'agents passe la main à l'agent seul (pas de
+  chiffre sourcé), le contexte liste les recherches faites (requête → liens) et les pages lues (lien → résultat) et
+  dit de ne pas les refaire ; si l'agent redemande la même recherche ou la même page, `Agent._needless` répond par la
+  note de l'équipe sans rien relancer (`crew.known_key`). Interrupteur de mesure `crew.HANDOFF`.
+- Mesures : `docs/measures/kimi-deferred-tools-2026-12-10.md` ; banc des déclenchements, famille `shelf_miss`
+  52 / 52 (`scripts/bench_shelf.py`) ; `tests/test_toolshelf.py`, `tests/test_crew.py`,
+  `tests/js/toolshelf.test.mjs`.

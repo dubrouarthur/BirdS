@@ -1054,6 +1054,47 @@ def test_no_verified_fact_hands_over_to_the_single_agent(tmp_path):
     assert run.answer == "Réponse simple."
 
 
+def test_the_hand_over_names_the_searches_and_pages_and_a_repeat_is_answered_not_run(tmp_path):
+    """Kimi Code's subagent rule (docs/THIRD_PARTY.md): brief the colleague with what is known, never redo it."""
+    base = deck_script(facts=False)
+    seen = {"n": 0}
+
+    def respond(tools, user, deadline):
+        if "web_search" in (tools or []) and "Déjà fait par l'équipe" in str(user) and seen["n"] == 0:
+            seen["n"] += 1  # the single agent searches the team's very first query again, in other case
+            q = str(user).split("recherche « ", 1)[1].split(" »", 1)[0]
+            return call("web_search", query=q.upper())
+        return base(tools, user, deadline)
+
+    run, llm, events = run_deck(tmp_path, respond)
+    assert seen["n"] == 1
+    hand = next(json.loads(p)["messages"] for p in llm.prompts if "Déjà fait par l'équipe" in p)
+    text = next(m["content"] for m in hand if m["role"] == "user" and "Déjà fait" in m["content"])
+    assert "- recherche « " in text and "https://news.test/tt1" in text and "page lue https://news.test/tt3" in text
+    assert "Ne relance pas ces recherches" in text and "Ailleurs" not in text  # addresses, never a page's title
+    tool_msgs = [m["content"] for m in json.loads(llm.prompts[-1])["messages"] if m["role"] == "tool"]
+    assert any(t.startswith("Recherche déjà faite par l'équipe d'agents") for t in tool_msgs)
+    team = sum(1 for e in events if e.get("kind") == "tool_start" and e.get("tool") == "web_search")
+    assert team >= 1 and sum(s.tool == "web_search" for s in run.steps) == team  # the repeat ran nothing
+
+
+def test_the_hand_over_of_before_stays_available_for_the_measure(tmp_path, monkeypatch):
+    monkeypatch.setattr(crew_mod, "HANDOFF", False)
+    run, llm, events = run_deck(tmp_path, deck_script(facts=False))
+    assert not any("Déjà fait par l'équipe" in p for p in llm.prompts)
+
+
+def test_known_calls_match_a_search_and_a_page_up_to_case_and_spacing():
+    known = {"searches": [{"query": "télétravail France", "results": [{"title": "T", "url": "https://a.test/x"}]}],
+             "pages": [{"url": "https://a.test/x", "outcome": "nothing"}]}  # fmt: skip
+    got = crew_mod.known_calls(known, "en")
+    key = crew_mod.known_key({"name": "web_search", "arguments": {"query": "  Télétravail   FRANCE "}})
+    assert got[key].startswith("Search already run by the agent team") and "https://a.test/x" in got[key]
+    assert "nothing useful" in got[crew_mod.known_key({"name": "read_page", "arguments": {"url": "https://a.test/x/"}})]
+    assert crew_mod.known_key({"name": "draft_email", "arguments": {}}) == ""
+    assert crew_mod.handoff_lines({"searches": [], "pages": []}, "fr") == []
+
+
 def test_no_valid_draft_hands_over_to_the_single_agent(tmp_path):
     run, llm, events = run_deck(tmp_path, deck_script(draft_a="texte", draft_b="texte"))
     assert next(e for e in events if e.get("type") == "agent_done")["reason"] == "no_draft"

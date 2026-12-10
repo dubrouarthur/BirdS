@@ -76,6 +76,9 @@ function target(tool, args) {
   const a = args && typeof args === "object" ? args : {};
   const str = (k) =>
     typeof a[k] === "string" && a[k].trim() ? a[k].trim() : "";
+  // « Outils ajoutés » (birds/harness/toolshelf.py): the tools Bird loaded, by their names on the page, never their ids
+  if (tool === "select_tools")
+    return (Array.isArray(a.names) ? a.names : []).filter((n) => typeof n === "string").map(toolLabel).join(" · ");
   if (tool === "draft_email")
     return [Array.isArray(a.to) ? a.to.join(", ") : str("to"), str("subject")]
       .filter(Boolean)

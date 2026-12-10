@@ -33,6 +33,7 @@ from birds.harness import (
     repair,
     router,
     selfcheck,
+    toolshelf,
     turnchecks,
 )
 from birds.harness import figures as figcheck
@@ -1309,6 +1310,7 @@ class Run:
     chips: list[dict] = field(default_factory=list)  # next steps the harness knows ([{label, prompt}]), shown first
     brand: list[str] = field(default_factory=list)  # what the brand guard fixed in the answer (brandguard.check)
     ask: dict | None = None  # a clarifying question asked instead of an answer (clarify.py): question, options
+    shelf: dict = field(default_factory=dict)  # Outils à la demande (toolshelf.py): counts on the shelf, tools loaded
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -1505,6 +1507,14 @@ class Agent:
     def _needless(self, call: dict, ctx: Context, run: Run) -> str:
         """The short result given instead of running a call the turn does not need, or ''."""
         name = call.get("name")
+        known = getattr(self, "_known_calls", None)
+        if known and name in ("web_search", "read_page"):
+            # a hand-over from the agent team (crew._fallback): a search or a page it already did is answered with
+            # what it found, never run again (Kimi Code's subagent rule, docs/THIRD_PARTY.md)
+            from birds.harness.crew import known_key
+
+            if (said := known.get(known_key(call))) is not None:
+                return said
         if name == "web_search" and getattr(ctx, "web_needless", False):
             return turnchecks.WEB_NOT_NEEDED
         if name == "draft_email" and getattr(ctx, "translate_only", False):
@@ -1934,6 +1944,28 @@ class Agent:
         if mode == "regex":
             return None
         return {"llm": self.llm, "tok": self.tok, "structured": kind, "cache_salt": getattr(cfg, "cache_salt", None)}
+
+    def _make_shelf(self, plan, found, dormant: set[str], withdrawn: set[str], attached: bool, chose_code: bool,
+                    run: Run, ctx: Context) -> toolshelf.Shelf | None:  # fmt: skip
+        """Outils à la demande (toolshelf.py): None when the model's profile keeps the whole block (Bird S 4B), on a
+        canvas turn (its own tool block), or when nothing goes on the shelf. The rare trained tools wait on the shelf
+        only on a turn the router decided (its office or code choice keeps them in) with no file at hand."""
+        cfg = self.cfg
+        if not getattr(cfg, "defer_tools", False) or getattr(cfg, "canvas_sink", None) is not None:
+            return None
+        keep = {i.tool for i in found}
+        office = plan.decision.get("office") if plan is not None and plan.active else None
+        kinds = {"slides": "make_slides", "document": "make_document", "sheet": "make_sheet"}
+        if office is not None and office.args.get("kind") in kinds:
+            keep.add(kinds[office.args["kind"]])
+        if chose_code or run.verify_note or (plan is not None and plan.active and plan.decision.get("data_analysis")):
+            keep.add("run_python")
+        rare_ok = bool(plan is not None and plan.active) and not attached and not self._job_names and not ctx.files
+        if not rare_ok:
+            keep |= set(toolshelf.RARE)
+        shelf = toolshelf.Shelf.make(self.tools, self._offered(withdrawn), dormant & self._allowed(),
+                                     extras=set(self.extras), keep=keep)  # fmt: skip
+        return shelf or None
 
     def _offered(self, withdrawn: set[str]) -> set[str]:
         return {t["function"]["name"] for t in self.tools if t["function"]["name"] not in withdrawn}
@@ -2396,6 +2428,7 @@ class Agent:
             chartable = False
             file_nudged = bool(st.get("file_nudged", False))
             withdrawn = set(st.get("withdrawn", []))
+            shelf = toolshelf.Shelf.restore(st.get("shelf"))  # the same shelf as before the pause (same block)
             routed = set(st.get("routed", []))
             gen, ok, content = st["gen"], st["ok"], st.get("content", "")
             forced = "confirmed" if decision is True else "denied_unconfirmed"
@@ -2593,6 +2626,9 @@ class Agent:
                 self._diagram_edit(req, history, plan, attached)  # fmt: skip
             if dg_edit is not None:
                 found = [dg_edit] + [i for i in found if i.tool != "make_diagram"]
+            # the modules this turn did not route in: withheld, and (Outils à la demande, toolshelf.py) named on the
+            # shelf for the model to load if the router missed one; never one already withheld for a reason
+            dormant = set(EXTRA_TOOL_NAMES) - {"make_chart"} - {i.tool for i in found} - routed
             routed |= set(EXTRA_TOOL_NAMES) - {"make_chart"} - {i.tool for i in found}
             prefill = next((i for i in found if i.args), None)
             if not opendata_intents.usable(prefill, cfg):  # markets: shares need the licensed feed's key
@@ -2766,6 +2802,10 @@ class Agent:
                     routed.discard("draft_email")
                     messages[-1]["content"] += DRAFT_EDIT_NOTE["en" if run.lang == "en" else "fr"].format(
                         subject=_quote_note(str(ctx.active_draft.get("subject") or "")))
+            if run.privacy or ask_kind:  # a person's private details, or « autour de moi » with no place: no module
+                dormant = set() if run.privacy else dormant - {"find_places"}
+            if plan.active:  # the router's veto against known false triggers: a vetoed module is never announced
+                dormant -= set((plan.decision.meta or {}).get("vetoed") or [])
             nudged, withdrawn, file_nudged = False, set(routed), False
             refusal_nudged = False  # one retry after an answer that refuses what a tool could do (refusal.py)
             blind_nudged = False  # one retry after « I cannot see the image » when its text is in the message
@@ -2984,6 +3024,9 @@ class Agent:
             # real error, fix, run again: birds/harness/pyfix.py). A note, never a call: the model decides
             run.verify_note = True
             messages[-1]["content"] += turnchecks.VERIFY_NOTE["en" if run.lang == "en" else "fr"]
+        if resume is None:
+            shelf = self._make_shelf(plan, found, dormant, withdrawn, attached, chose_code, run, ctx)
+        self._shelf = shelf
         self._plan_event(tplan, run, ctx, "", offered_names=self._offered(withdrawn))
 
         while True:
@@ -2999,13 +3042,15 @@ class Agent:
                 try:
                     with gpu:
                         offered = [t for t in self.tools if t["function"]["name"] not in withdrawn]
+                        # Outils à la demande: the rare tools are named on the shelf, loaded ones are back in full
+                        shown = shelf.block(offered) if shelf else offered
                         # Faucon and above: the reasoning opens on a method the model continues (reflexion.SCAFFOLD)
                         # (Config.scaffold, per model: off, the model reasons in its own way)
                         opener = reflex.scaffold(lvl, run.lang, "redo" if redo else "after" if run.steps else "first") \
                             if step_thinking and getattr(cfg, "scaffold", True) else ""  # fmt: skip
                         redo = False
                         out, stream = self._generate(
-                            render_prompt(self.tok, messages, offered, step_thinking) + opener, step_thinking, deadline
+                            render_prompt(self.tok, messages, shown, step_thinking) + opener, step_thinking, deadline
                         )
                         if opener:
                             got = out.get("text") or ""
@@ -3042,7 +3087,7 @@ class Agent:
                             closed = reflex.close_text(out.get("text") or "", reason, run.lang)
                             # in the shape of the model's own template (Bird S 4B: unchanged)
                             closed = close_reasoning(self.tok, closed[: -len("\n</think>\n\n")])
-                            head = render_prompt(self.tok, messages, offered, True)
+                            head = render_prompt(self.tok, messages, shown, True)
                             out, stream = self._generate(head + closed, True, deadline, lead=True)
                             out = {**out, "text": closed.replace("\n</think>\n\n", "</think>") + (out.get("text") or "")}
                 except EndpointError as e:
@@ -3109,14 +3154,14 @@ class Agent:
                 parsed = parse_output(text)
                 if (out.get("finish_reason") == "length" and not parsed["tool_calls"]
                         and dangling_call(parsed["content"]) is not None):  # fmt: skip
-                    text, out = self._continue_call(messages, offered, text, out, run, deadline)
+                    text, out = self._continue_call(messages, shown, text, out, run, deadline)
                     parsed = parse_output(text)
                 content, run.reasoning = guard.redact(parsed["content"]), parsed["reasoning"]
                 if parsed["reasoning"]:
                     reasonings.append(parsed["reasoning"])
                     self._thought(run, parsed["reasoning"], stream, t_gen)
                 calls = parsed["tool_calls"][: cfg.max_calls_per_step]
-                offered_names = {t["function"]["name"] for t in offered}
+                offered_names = {t["function"]["name"] for t in offered} | (shelf.callable_names() if shelf else set())
                 salvage_note = ""
                 if not calls and parsed["content"]:
                     # « <tool_call>{"name": …, "arguments": …}</tool_call> », a bare JSON call or « read_file(path=…) »
@@ -3153,7 +3198,7 @@ class Agent:
                             if getattr(cfg, "canvas_kind", None) != "code":  # a cut code edit: canvas_web settles it
                                 # never shipped half-written: the model goes on from the last word, in the same
                                 # answer (up to CONTINUE_MAX times), before any check reads it
-                                parsed, out, more = self._continue_cut(messages, offered, parsed, out, run, deadline)
+                                parsed, out, more = self._continue_cut(messages, shown, parsed, out, run, deadline)
                                 if more:
                                     content = guard.redact(parsed["content"])
                                     if rinfo:
@@ -3795,6 +3840,40 @@ class Agent:
                     messages.append({"role": "tool", "content": skip})
                     ctx.skipped = [*getattr(ctx, "skipped", []), str(c["name"])]
                     continue
+                if shelf and not auto_calls and c["name"] == toolshelf.SELECT:
+                    # Outils à la demande (toolshelf.py): the model loads tools it saw by name; the harness answers
+                    # (no network, no side effect) and the next step's block holds their whole descriptions
+                    queue.pop(0)
+                    raw = c["arguments"].get("names") if isinstance(c.get("arguments"), dict) else None
+                    got, said = shelf.load(raw)
+                    withdrawn -= set(got)
+                    routed -= set(got)
+                    step = Step(generation=gen - 1, tool=toolshelf.SELECT, arguments={"names": got}, result=said[:200],
+                                chars=len(said), info={"loaded": got})  # fmt: skip
+                    if hooks.on_step_start:
+                        hooks.on_step_start(len(run.steps), toolshelf.SELECT, {"names": got})
+                    run.steps.append(step)
+                    if hooks.on_step_end:
+                        hooks.on_step_end(len(run.steps) - 1, step)
+                    messages.append({"role": "tool", "content": said})
+                    ok += 1
+                    continue
+                if shelf and not auto_calls and c["name"] in shelf.dormant and (
+                        c["name"] in shelf.loaded or shelf.take(c["name"])):  # fmt: skip
+                    # a module the router had not chosen, loaded by the model: the router's veto against known false
+                    # triggers still applies to the call as written (router.veto_reason), else it runs as offered
+                    args = c["arguments"] if isinstance(c.get("arguments"), dict) else {}
+                    why = router.veto_reason(router.Call(c["name"], args), ctx.request, attached=attached, lang=run.lang)
+                    if why:
+                        queue.pop(0)
+                        ok += 1
+                        messages.append({"role": "tool", "content": f"Not run: {c['name']} does not fit this request "
+                                         f"({why}). Answer without it."})  # fmt: skip
+                        continue
+                    withdrawn.discard(c["name"])
+                    routed.discard(c["name"])
+                elif shelf and not auto_calls:
+                    shelf.take(c["name"])  # a rare tool called directly: its description is shown from now on
                 if (c["name"] in routed and not auto_calls and not correcting and not getattr(run, "privacy", False)
                         and followup.same_subject(follow_ctx, c["name"], c["arguments"])):  # fmt: skip
                     # the model re-asks the previous turn's card on its own subject (« elle a eu des enfants ? »
@@ -3911,6 +3990,7 @@ class Agent:
                     "nudged": nudged,
                     "file_nudged": file_nudged,
                     "withdrawn": sorted(withdrawn),
+                    "shelf": shelf.state() if shelf else None,
                     "routed": sorted(routed),
                     "found": ctx.found,
                     "request": ctx.request,
@@ -4018,6 +4098,8 @@ class Agent:
             content = (
                 taskplan.merged(earlier[0], content, earlier[1]) if detect_lang(earlier[0]) == run.lang else content
             )
+        if shelf:
+            run.shelf = shelf.meta()  # Outils à la demande: what waited on the shelf, what the model loaded
         if tplan and run.stop_reason != "confirm":
             final = self._plan_event(tplan, run, ctx, content, offered_names=self._offered(withdrawn), final=True)
             if not taskplan.active(tplan):
