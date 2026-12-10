@@ -174,6 +174,9 @@ class Context:
     # whether the reminder to make the next version was sent (a draft_email after it is that next version)
     draft_said_by: str = ""
     draft_edit_nudged: bool = False
+    # agent-first (agentfirst.py): the model's own ``revise`` on its draft_email call (True: the draft shown's next
+    # version, False: a new mail); None when it did not say (the rules above then decide)
+    draft_revise: bool | None = None
     user_name: str = ""  # the first name the person gave in « Votre ton » (personal.clean_name): a mail's signature
     files: list[str] = field(default_factory=list)  # generated files
     bytes_fetched: int = 0

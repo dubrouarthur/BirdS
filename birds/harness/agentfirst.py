@@ -56,6 +56,19 @@ TEXT_EXT = (".md", ".txt", ".csv", ".tsv", ".json", ".html", ".htm", ".css", ".j
             ".svg", ".ics", ".sql", ".sh")  # fmt: skip
 FILE_CHARS = 400_000  # one text file written or edited
 TODO_MAX = 20
+# the statuses todo_write takes, and the model's own wording mapped onto them (live 10/12/2026: 2 of 3 todo_write
+# calls were refused for « completed » / {"content": …}, the shape of Claude Code's and Kimi CLI's lists). A name or
+# a word the model uses is never a reason to lose its plan
+TODO_STATUS = ("pending", "in_progress", "done", "completed")
+_STATUS_SYN = {
+    "pending": ("pending", "todo", "to_do", "to do", "not_started", "not started", "open", "planned", "waiting",
+                "queued", "a faire", "à faire", "en attente", "prevu", "prévu"),
+    "in_progress": ("in_progress", "in-progress", "in progress", "inprogress", "doing", "active", "started",
+                    "running", "current", "ongoing", "en cours", "en_cours", "wip"),
+    "done": ("done", "completed", "complete", "finished", "fini", "finie", "termine", "terminé", "terminée", "fait",
+             "faite", "ok", "checked", "success", "succeeded", "réalisé", "realise"),
+}  # fmt: skip
+_TEXT_KEYS = ("text", "content", "task", "title", "description", "step", "name", "activeForm")
 
 METHOD = {
     "fr": (
@@ -131,13 +144,14 @@ def failure_text(tool: str, code: str, lang: str) -> str:
 
 
 def enabled(cfg) -> bool:
-    """The model's profile (``Config.agent_first``, Bird 35B), or BIRD_AGENT_FIRST=0|1 for an A/B arm. Never on a
-    canvas generation (``canvas_sink``: the canvas's own pipeline)."""
+    """The model's profile (``Config.agent_first``, Bird 35B). BIRD_AGENT_FIRST=0 switches it off (the « before » arm
+    of an A/B); it never switches it ON where the config says no: an API call, a Studio agent, a data turn and the
+    4B set ``agent_first=False`` and keep their path whatever the environment. Never on a canvas generation
+    (``canvas_sink``: the canvas's own pipeline)."""
     if getattr(cfg, "canvas_sink", None) is not None:
         return False
-    forced = os.environ.get("BIRD_AGENT_FIRST", "").strip()
-    if forced in ("0", "1"):
-        return forced == "1"
+    if os.environ.get("BIRD_AGENT_FIRST", "").strip() == "0":
+        return False
     return bool(getattr(cfg, "agent_first", False))
 
 
@@ -168,7 +182,7 @@ def schemas(deferred: list[dict], canvas: bool) -> list[dict]:
             {"todos": {"type": "array", "maxItems": TODO_MAX, "items": {
                 "type": "object", "additionalProperties": False, "required": ["text", "status"], "properties": {
                     "text": {"type": "string", "minLength": 1, "maxLength": 120},
-                    "status": {"type": "string", "enum": ["pending", "in_progress", "done"]}}}}}, ["todos"]),
+                    "status": {"type": "string", "enum": list(TODO_STATUS)}}}}}, ["todos"]),
         _fn("list_environment", "List what you can work with in this conversation, with ids: the files the person "
                                 "attached, the files and deliverables Bird made, the deliverable open in the canvas, "
                                 "the email draft shown, the person's connectors and knowledge bases, Bird's computer, "
@@ -178,7 +192,7 @@ def schemas(deferred: list[dict], canvas: bool) -> list[dict]:
                           "make_sheet instead.",
             {"name": {"type": "string", "minLength": 1, "maxLength": 80, "description": "File name with its "
                                                                                        "extension, e.g. notes.md"},
-             "content": {"type": "string", "maxLength": FILE_CHARS}}, ["name", "content"]),
+             "content": {"type": "string", "minLength": 1, "maxLength": FILE_CHARS}}, ["name", "content"]),
         _fn("edit_file", "Change a text file by exact replacement: `old` must appear in the file exactly once (or "
                          "set replace_all). Works on the files you wrote and on the person's attached text files "
                          "(an edited copy is handed over). Read the file first (read_file).",
@@ -186,6 +200,12 @@ def schemas(deferred: list[dict], canvas: bool) -> list[dict]:
              "old": {"type": "string", "minLength": 1, "maxLength": 20_000},
              "new": {"type": "string", "maxLength": 60_000},
              "replace_all": {"type": "boolean"}}, ["path", "old", "new"]),
+        _fn("calculate", "Bird's exact calculator, shown to the person as a calculator card: a loan's monthly "
+                         "payment, VAT, a margin, a percentage, a unit conversion, a sum on dates. Use it before "
+                         "Bird's computer (run_python) for any such calculation.",
+            {"question": {"type": "string", "minLength": 3, "maxLength": 400,
+                          "description": "The calculation in words with all its numbers, e.g. « mensualité d'un prêt "
+                                         "de 200 000 € sur 20 ans à 3,5 % »."}}, ["question"]),
     ]  # fmt: skip
     if deferred:
         index = "; ".join(f"{t['function']['name']} ({_short(t['function'].get('description', ''))})"
@@ -208,7 +228,10 @@ def schemas(deferred: list[dict], canvas: bool) -> list[dict]:
     return out
 
 
-META = ("todo_write", "list_environment", "write_file", "edit_file", "search_tools", "create_in_canvas")
+META = ("todo_write", "list_environment", "write_file", "edit_file", "search_tools", "create_in_canvas", "calculate")
+# their results carry text Bird did not write (file names, connector labels and tool descriptions, a draft's
+# subject): always marked as outside data for the model (guard.wrap_untrusted)
+UNTRUSTED_RESULTS = ("list_environment", "search_tools")
 
 
 def split(tools: list[dict]) -> tuple[list[str], list[dict]]:
@@ -241,10 +264,12 @@ def hint(req: str, attached: bool, lang: str, allowed: set[str]) -> tuple[str, l
 
 
 # « je ne peux pas remplir le tableau », « la recherche est indisponible », "I was unable to": the answer says the work
-# could not be done. A hint only: the guard below sends the model back with the tools it never tried, it decides
+# could not be done. Wording alone never sends the model back: the guard (``should_send_back``) also needs a tool
+# of THIS turn that failed and relevant tools never tried. Bird's own « impossible » about the subject (« il est
+# impossible de diviser par zéro ») is no give-up: only « il m'est impossible », « impossible pour moi » count
 _CANNOT = re.compile(
     r"\bje\s+ne\s+(?:peux|parviens|r[ée]ussis|suis\s+pas\s+en\s+mesure)\b|\bje\s+n['’]arrive\s+pas\b|"
-    r"\bimpossible\s+(?:de|d['’])\b|\bje\s+n['’]ai\s+pas\s+(?:pu|acc[eè]s|r[ée]ussi)\b|"
+    r"\bil\s+m['’]est\s+impossible\b|\bimpossible\s+pour\s+moi\b|\bje\s+n['’]ai\s+pas\s+(?:pu|acc[eè]s|r[ée]ussi)\b|"
     r"\b(?:est|sont)\s+(?:actuellement\s+|momentan[ée]ment\s+)?(?:indisponibles?|inaccessibles?)\b|"
     r"\bi\s+(?:can(?:no|['’])t|cannot|could(?:\s+not|n['’]t)|was\s+unable|am\s+unable)\b|\bunable\s+to\b|"
     r"\b(?:is|are)\s+(?:currently\s+|temporarily\s+)?(?:unavailable|unreachable)\b|"
@@ -265,6 +290,32 @@ def gives_up(content: str, request: str) -> bool:
         return False
     return bool(persist.gives_up(text) or refusal.refuses(text, request) or refusal.insufficient(text)
                 or _CANNOT.search(text[:1500]))  # fmt: skip
+
+
+def failed(steps) -> bool:
+    """A tool call of this turn failed or found nothing: an error, a refusal, a provider outage (``_calm_failure``'s
+    code), an empty search. The give-up guard needs one: a « je ne peux pas » with no failed call is the model's own
+    judgment (a question it declines, a fact it states) and stands."""
+    from birds.harness.tools.web import NO_RESULTS
+
+    for s in steps or []:
+        info = getattr(s, "info", None) or {}
+        if s.tool in ("todo_write", "list_environment", "search_tools") or \
+                str(getattr(s, "decision", "")).startswith("denied"):  # the person said no: their decision stands
+            continue
+        if getattr(s, "error", None) or getattr(s, "decision", "allow") not in ("allow", "confirmed"):
+            return True
+        if str(info.get("code") or "").startswith(("tool_", "empty")) or info.get("found") == 0:
+            return True
+        if str(getattr(s, "result", "") or "").strip().startswith(NO_RESULTS):
+            return True
+    return False
+
+
+def should_send_back(content: str, request: str, steps) -> bool:
+    """The answer gives up (``gives_up``) AFTER a tool of this turn failed (``failed``): the only case the agent loop
+    sends back, with the relevant tools never tried (``untried``, which the caller checks is not empty)."""
+    return failed(steps) and gives_up(content, request)
 
 
 def untried(steps, available: set[str], hinted: list[str]) -> list[str]:
@@ -300,6 +351,44 @@ def steered(box, emit=None) -> list[str]:
     return out
 
 
+def normalize_todos(raw) -> tuple[dict, list[str]]:
+    """todo_write's arguments in the model's own wording, mapped onto the schema: (arguments, repairs). A list given
+    as plain strings, « content » / « task » for « text », « completed » / « en cours » for the statuses. Anything
+    else is left as written (the schema then says what is wrong)."""
+    if not isinstance(raw, dict):
+        return raw, []
+    todos = raw.get("todos")
+    if isinstance(todos, str):
+        try:
+            todos = json.loads(todos)
+        except ValueError:
+            todos = [ln.strip(" -*•\t") for ln in todos.splitlines() if ln.strip(" -*•\t")]
+    if not isinstance(todos, list):
+        return raw, []
+    out, fixed = [], []
+    for t in todos:
+        if isinstance(t, str):
+            t, _ = {"text": t, "status": "pending"}, fixed.append("a to-do given as text")
+        if not isinstance(t, dict):
+            out.append(t)
+            continue
+        item = {}
+        text = next((t[k] for k in _TEXT_KEYS if isinstance(t.get(k), str) and t[k].strip()), None)
+        if text is not None:
+            item["text"] = " ".join(text.split())[:120]
+            if "text" not in t:
+                fixed.append("to-do text read from another key")
+        word = " ".join(str(t.get("status") or t.get("state") or "pending").lower().replace("_", " ").split())
+        status = next((k for k, syn in _STATUS_SYN.items() if word in {w.replace("_", " ") for w in syn}), None)
+        if status is None and isinstance(t.get("done"), bool):
+            status = "done" if t["done"] else "pending"
+        item["status"] = status or str(t.get("status") or "")
+        if status and status != t.get("status"):
+            fixed.append(f"status « {t.get('status')} » read as {status}")
+        out.append(item)
+    return {"todos": out}, fixed
+
+
 def todo_plan(todos: list[dict], lang: str, final: bool = False) -> dict:
     from birds.canvas.work import todo_plan as _plan
 
@@ -322,6 +411,10 @@ def call(agent, name: str, raw_args, gen: int, run, ctx):
     schema = next((t["function"]["parameters"] for t in getattr(agent, "_meta", []) if t["function"]["name"] == name),
                   None)  # fmt: skip
     args = raw_args if isinstance(raw_args, dict) else {}
+    if name == "todo_write":
+        args, fixed = normalize_todos(args)
+        step.repairs.extend(fixed)
+        args = args if isinstance(args, dict) else {}
     err = None
     if schema is None:
         err = f"unknown tool '{name}'"
@@ -344,6 +437,16 @@ def call(agent, name: str, raw_args, gen: int, run, ctx):
         except Exception as e:  # noqa: BLE001 - a bug never crashes the run
             step.error = f"{type(e).__name__}: {guard.redact(str(e))[:200]}"
             result = f"Error: the tool failed ({type(e).__name__})."
+    if not err and not step.error:
+        step.arguments = args
+    # the same guard as every product tool (Agent._call): text that came from outside (a file name, a connector's
+    # label or tool description, a draft's subject) is scanned and, when it carries outside content, wrapped
+    if guard.scan_injection(result):
+        step.flags.append("possible_injection")
+        step.flagged_excerpt = guard.injection_excerpt(result)
+        run.flagged = True
+    if name in UNTRUSTED_RESULTS and not step.error:
+        result = guard.wrap_untrusted(result, run.lang)
     if ctx.step_info:
         step.info, ctx.step_info = {**dict(ctx.step_info), **(step.info or {})}, None
     step.seconds = round(time.monotonic() - t0, 3)
@@ -353,7 +456,8 @@ def call(agent, name: str, raw_args, gen: int, run, ctx):
 
 
 def _todo(agent, args: dict, run, ctx) -> str:
-    items = [{"text": " ".join(str(t.get("text") or "").split())[:120], "status": t.get("status") or "pending"}
+    items = [{"text": " ".join(str(t.get("text") or "").split())[:120],
+              "status": "done" if t.get("status") == "completed" else t.get("status") or "pending"}
              for t in (args.get("todos") or [])[:TODO_MAX] if str(t.get("text") or "").strip()]  # fmt: skip
     ctx.todos = items
     ctx.step_info = {"todo": {"done": sum(i["status"] == "done" for i in items), "total": len(items)}}
@@ -381,8 +485,17 @@ def _environment(agent, args: dict, run, ctx) -> str:
         lines.append(f"Open deliverable: {art[0]}")
     if getattr(ctx, "active_draft", None):
         d = ctx.active_draft
-        lines.append(f"Email draft shown: subject « {str(d.get('subject') or '')[:80]} », version "
-                     f"{int(d.get('version') or 1)} (draft_email makes its next version)")  # fmt: skip
+        lines.append(f"Email draft shown: subject « {_quote(d.get('subject') or '')} », version "
+                     f"{int(d.get('version') or 1)} (draft_email with revise=true makes its next version)")  # fmt: skip
+    if getattr(ctx, "prev_chart", None):
+        lines.append(f"Chart of the previous answer: « {_quote(ctx.prev_chart.get('title') or '')} » "
+                     f"(edit_chart changes it)")  # fmt: skip
+    if getattr(ctx, "prev_drawing", None):
+        lines.append(f"Drawing of the previous answer: version {int(ctx.prev_drawing.get('version') or 1)} "
+                     "(draw_scene with edit « change » changes it)")  # fmt: skip
+    if getattr(ctx, "prev_diagram", None):
+        lines.append(f"Diagram of the previous answer: « {_quote(ctx.prev_diagram.get('title') or '')} », version "
+                     f"{int(ctx.prev_diagram.get('version') or 1)} (make_diagram with edit « change » changes it)")
     if getattr(agent, "_canvas_ok", False):
         lines.append("Canvas: available (create_in_canvas: deck, doc, sheet, code)")
     conns = list(getattr(ctx, "connectors", None) or [])
@@ -414,6 +527,38 @@ def _clean_name(name: str) -> str:
     return base
 
 
+EMPTY_FILE = ("The file is empty: never an empty deliverable. Write its real content, or answer in the chat if no "
+              "file was asked for.")
+HOLDER_FILE = ("The file holds only placeholders (« à compléter », « TBD », « … », « lorem ipsum »): never a file for "
+               "the person to fill in. Write the real content from what you know or found (search first if it is "
+               "missing), and say plainly what you could not find.")
+_WHOLE_HOLDER = re.compile(r"(?is)^\s*(?:todo|tbd|tbc|lorem\s+ipsum\b.*|<[^<>\n]{1,40}>|\[[^\[\]\n]{1,40}\]|"
+                           r"contenu|content|placeholder|\.\.\.|…|[àa]\s+compl[ée]ter)\s*$")
+
+
+def empty_file(content: str, request: str) -> str:
+    """Why a text file must not be written (the same refusal as make_sheet's empty or placeholder sheet), or ''.
+    A blank template the person asked for (« un modèle vierge », "a blank form") is written as asked."""
+    from birds.harness import persist
+    from birds.harness.tools.files import blank_sheet_asked
+
+    text = str(content or "")
+    if not text.strip():
+        return EMPTY_FILE
+    if blank_sheet_asked(request):
+        return ""
+    if _WHOLE_HOLDER.match(text):
+        return HOLDER_FILE
+    if persist.placeholder_table(text):
+        return HOLDER_FILE
+    rows = [re.split(r"[,;\t]", ln) for ln in text.splitlines() if ln.strip()][1:]  # a CSV after its header
+    rows = [r for r in rows if len(r) >= 2]
+    cells = [c.strip().strip('"') for r in rows for c in r[1:]]
+    if len(rows) >= 2 and any(cells) and all(persist._HOLDER_CELL.match(c) or not c for c in cells):
+        return HOLDER_FILE
+    return ""
+
+
 def _write(agent, args: dict, run, ctx) -> str:
     from birds.harness import guard
     from birds.harness.tools.files import OUT_DIR
@@ -421,6 +566,9 @@ def _write(agent, args: dict, run, ctx) -> str:
     name = _clean_name(args["name"])
     if not name or not name.lower().endswith(TEXT_EXT) or name.startswith("."):
         raise guard.ToolError(f"a text file name with one of these extensions: {', '.join(TEXT_EXT)}")
+    why = empty_file(str(args.get("content") or ""), getattr(ctx, "request", "") or "")
+    if why:
+        raise guard.ToolError(why)
     out = Path(ctx.workspace).resolve() / OUT_DIR
     out.mkdir(parents=True, exist_ok=True)
     p = out / name
@@ -511,5 +659,164 @@ def _canvas(agent, args: dict, run, ctx) -> str:
     return "The canvas opens and builds it now."
 
 
+def _calculate(agent, args: dict, run, ctx) -> str:
+    """calc.py's exact calculator on the model's words (then the person's own, which the model may have shortened):
+    the card goes to ``ctx.widgets``, the results to the model. The owner's rule: Bird's computer only for what no
+    other tool does; a calculation in words has its own tool."""
+    from datetime import datetime
+
+    from birds.harness import calc, clock, guard
+
+    today = datetime.now(clock.ZoneInfo(clock.valid_zone(getattr(agent, "_af_tz", None)))).date()
+    w, facts = None, ""
+    for words in (str(args.get("question") or ""), str(getattr(ctx, "request", "") or "")):
+        if words.strip():
+            w, facts = calc.facts_for(words, run.lang, today)
+            if w:
+                break
+    if not w:
+        raise guard.ToolError("the calculator does not read this calculation: write it in words with every number "
+                              "(« prêt de 200 000 € sur 20 ans à 3,5 % », « 19,99 € HT avec TVA 20 % »), or use "
+                              "run_python for any other computation")  # fmt: skip
+    if w not in ctx.widgets:
+        ctx.widgets.append(w)
+    ctx.step_info = {"card": "calc"}
+    return f"Calculator card shown to the person: {facts} Give the results in one or two sentences, as computed."
+
+
+DRAFT_REVISE = {
+    "type": "boolean",
+    "description": "true: the next version of the email draft shown in the conversation (list_environment); "
+                   "false: a different, new mail.",
+}
+NATIVE_FIRST = ("Bird's computer: only for what no other tool of Bird does. A calculation in words (loan, VAT, "
+                "percentage, units, dates) → calculate; a chart → make_chart; a document, slides or a spreadsheet → "
+                "make_document, make_slides, make_sheet; official figures → get_statistics. ")
+NOT_A_TRANSLATION = (" Never for a translation or a rewording of a sentence asked in the chat: answer those in the "
+                     "chat, with no draft.")
+
+
+def adapt(tools: list[dict], ctx) -> list[dict]:
+    """The product tools as the agent sees them (copies, the 4B's schemas untouched): Bird's own tools before its
+    computer (run_python, run_command, file_job say so), draft_email says it is no translation tool and, while a
+    draft is shown, takes ``revise`` (the model says whether its call is that draft's next version)."""
+    out = []
+    for t in tools:
+        n = t["function"]["name"]
+        if n in ("run_python", "run_command", "file_job"):
+            f = dict(t["function"])
+            f["description"] = NATIVE_FIRST + str(f.get("description") or "")
+            t = {**t, "function": f}
+        elif n == "draft_email":
+            f = dict(t["function"])
+            f["description"] = str(f.get("description") or "") + NOT_A_TRANSLATION
+            if getattr(ctx, "active_draft", None):
+                params = dict(f.get("parameters") or {})
+                params["properties"] = {**(params.get("properties") or {}), "revise": DRAFT_REVISE}
+                params["required"] = [*(params.get("required") or []), "revise"]
+                f["parameters"] = params
+            t = {**t, "function": f}
+        out.append(t)
+    return out
+
+
+def take_revise(name: str, raw_args, ctx):
+    """draft_email's ``revise`` (the agent's own argument, see ``adapt``) taken out before the product tool's strict
+    schema reads the call: kept on ``ctx.draft_revise`` (True / False), the draft tool reads it there."""
+    if name != "draft_email" or not isinstance(raw_args, dict) or "revise" not in raw_args:
+        return raw_args
+    args = dict(raw_args)
+    v = args.pop("revise")
+    ctx.draft_revise = v if isinstance(v, bool) else str(v).strip().lower() in ("true", "1", "yes", "oui")
+    return args
+
+
+CONTEXT = {
+    "fr": {
+        "chart": "la réponse précédente montrait ce graphique — {line}. Si ce message le change, appelle edit_chart "
+                 "avec seulement le changement demandé (type, couleurs, tri, titre, valeurs) ; n'écris jamais le "
+                 "graphique en texte",
+        "drawing": "la réponse précédente montrait un dessin de Bird (version {v}). Pour le changer, draw_scene avec "
+                   "edit « change » ; un autre dessin : edit « new »",
+        "diagram": "la réponse précédente montrait un diagramme « {title} » (version {v}). Pour le changer, "
+                   "make_diagram avec edit « change » ; un autre diagramme : edit « new »",
+        "draft": "un brouillon de mail est affiché (« {subject} », version {v}). Si ce message le change, "
+                 "draft_email avec revise=true et le texte entier de la nouvelle version ; un autre mail : "
+                 "revise=false. Une traduction ou une reformulation d'une phrase se répond dans le chat, sans "
+                 "brouillon",
+        "head": "\n\n(Contexte de la conversation, à utiliser seulement s'il sert : ",
+    },
+    "en": {
+        "chart": "the previous answer showed this chart — {line}. If this message changes it, call edit_chart with "
+                 "only the change asked (type, colours, sort, title, values); never write the chart as text",
+        "drawing": "the previous answer showed a drawing by Bird (version {v}). To change it, draw_scene with edit "
+                   "\"change\"; another drawing: edit \"new\"",
+        "diagram": "the previous answer showed a diagram \"{title}\" (version {v}). To change it, make_diagram with "
+                   "edit \"change\"; another diagram: edit \"new\"",
+        "draft": "an email draft is shown (\"{subject}\", version {v}). If this message changes it, draft_email with "
+                 "revise=true and the whole text of the new version; another mail: revise=false. A translation or a "
+                 "rewording of a sentence is answered in the chat, with no draft",
+        "head": "\n\n(Conversation context, use it only if it helps: ",
+    },
+}
+
+
+def _quote(text: str) -> str:
+    """A label inside a note: one short line, nothing that could close the note."""
+    return " ".join(re.sub(r"[«»\"()\[\]<>{}]", " ", str(text or "")).split())[:80]
+
+
+def context_note(ctx, lang: str) -> str:
+    """What the conversation shows now (the previous answer's chart, drawing or diagram, the email draft open), as
+    facts the model reads: never a call, never a tool withdrawn. The model decides whether the message is about it."""
+    lg = "en" if lang == "en" else "fr"
+    c = CONTEXT[lg]
+    parts = []
+    if getattr(ctx, "prev_chart", None):
+        from birds.harness.history import MEMO_LABELS, chart_line
+
+        parts.append(c["chart"].format(line=chart_line(ctx.prev_chart, MEMO_LABELS[lg])[:600]))
+    if getattr(ctx, "prev_drawing", None):
+        parts.append(c["drawing"].format(v=int(ctx.prev_drawing.get("version") or 1)))
+    if getattr(ctx, "prev_diagram", None):
+        d = ctx.prev_diagram
+        parts.append(c["diagram"].format(title=_quote(d.get("title") or d.get("kind") or ""),
+                                         v=int(d.get("version") or 1)))  # fmt: skip
+    if getattr(ctx, "active_draft", None):
+        d = ctx.active_draft
+        parts.append(c["draft"].format(subject=_quote(d.get("subject") or ""), v=int(d.get("version") or 1)))
+    return (c["head"] + " ; ".join(parts) + ".)") if parts else ""
+
+
+def facts_state(ctx) -> dict:
+    """What the conversation showed (``context_note``), kept in a paused run's state (JSON, signed by the web app):
+    the chart, the drawing and the diagram in the form the app sends them back, the draft shown."""
+    out = {}
+    if isinstance(getattr(ctx, "prev_chart", None), dict):
+        out["chart"] = ctx.prev_chart
+    if isinstance(getattr(ctx, "prev_drawing", None), dict):
+        out["drawing"] = ctx.prev_drawing
+    d = getattr(ctx, "prev_diagram", None)
+    if isinstance(d, dict):
+        out["diagram"] = {k: d.get(k) for k in ("code", "title", "kind", "version", "history")}
+    if isinstance(getattr(ctx, "active_draft", None), dict):
+        out["draft"] = ctx.active_draft
+    return json.loads(json.dumps(out, ensure_ascii=False, default=str))
+
+
+def facts_restore(ctx, facts) -> None:
+    """``facts_state`` read back on a resume, each checked again by its own reader (never trusted as is)."""
+    from birds.harness import diagram, draw
+
+    f = facts if isinstance(facts, dict) else {}
+    ctx.prev_chart = f["chart"] if isinstance(f.get("chart"), dict) and isinstance(f["chart"].get("rows"), list) \
+        else None  # fmt: skip
+    ctx.prev_drawing = draw.previous_drawing([{"role": "assistant", "drawing": f["drawing"]}]) \
+        if isinstance(f.get("drawing"), dict) else None  # fmt: skip
+    ctx.prev_diagram = diagram.previous_diagram([{"role": "assistant", "diagram": f["diagram"]}]) \
+        if isinstance(f.get("diagram"), dict) else None  # fmt: skip
+    ctx.active_draft = f["draft"] if isinstance(f.get("draft"), dict) else getattr(ctx, "active_draft", None)
+
+
 _RUN = {"todo_write": _todo, "list_environment": _environment, "write_file": _write, "edit_file": _edit,
-        "search_tools": _search, "create_in_canvas": _canvas}  # fmt: skip
+        "search_tools": _search, "create_in_canvas": _canvas, "calculate": _calculate}  # fmt: skip

@@ -4,7 +4,8 @@ A fixed set of real requests runs through the whole chat backend (``HarnessBacke
 router, intents, agent loop, checks), on the live Bird 35B Fast, one request at a time. Two arms:
 
 - ``before``: ``BIRD_AGENT_FIRST=0``, the rule routing of the chat (intents, router, canvas planner) as shipped;
-- ``after``: ``BIRD_AGENT_FIRST=1``, one agent loop per turn: the model gets the tool catalogue and decides.
+- ``after``: the 35B profile as configured (``agent_first`` on), one agent loop per turn: the model gets the tool
+  catalogue and decides. (BIRD_AGENT_FIRST=1 never turns it on where the config says no.)
 
 Per request: the tools called (and which failed), the canvas deliverable made, the widgets and files, generations,
 tool calls, seconds, a give-up in the answer, figures given with no data tool behind them, the model's own to-do
@@ -15,7 +16,13 @@ a person can read them again.
         .venv/bin/python scripts/agent_first_eval.py --arm after --out out/agent_first_after.json
 
 The web search is the deployment's default chain without keys (Wikipedia); open data, maps and weather go out
-through this machine's proxy (names resolved by the proxy: see make_backend). run_python runs locally (``allow_python``): only in a disposable container.
+through the production egress guard as is (``guard.resolve`` and ``pin_dns`` untouched): where the machine cannot
+resolve a host, the tool fails and the case says so (``failed`` / ``steps_raw``), never a weakened guard.
+run_python runs locally (``allow_python``): only in a disposable container.
+
+Scoring (fixed, never the model): a data case is done only with a data tool that worked (an answer from memory
+after a failed search is not done); the company case needs the register's own data (a card or a SIREN from the
+tool); the calculation's right tool is Bird's calculator card (``calculate``), its computer only as a fallback.
 """
 
 from __future__ import annotations
@@ -34,7 +41,8 @@ if not os.environ.get("PYTHONPATH"):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 DATA_TOOLS = {"get_statistics", "web_search", "read_page", "lookup_entity", "run_python", "get_weather",
-              "convert_currency", "find_company", "get_quote", "find_commune"}  # fmt: skip
+              "convert_currency", "find_company", "get_quote", "find_commune", "calculate"}  # fmt: skip
+OK = ("ok", "done", "success")
 
 
 def _table(a: str) -> bool:
@@ -47,6 +55,18 @@ def _canvas(r: dict, kind: str) -> bool:
 
 def _file(r: dict, *ext: str) -> bool:
     return any(f.lower().endswith(ext) for f in r["files"])
+
+
+def _ok(r: dict, *tools: str) -> bool:
+    """One of these tools ran and worked in this case."""
+    return any(s["tool"] in tools and s["status"] in OK for s in r["steps_raw"])
+
+
+def _company(r: dict) -> bool:
+    """The register's own data: the company card, or a SIREN in the answer with the register tool behind it."""
+    return _ok(r, "find_company", "lookup_entity") and (
+        any(w in ("company", "entity") for w in r["widgets"]) or bool(re.search(r"\b\d{3}\s?\d{3}\s?\d{3}\b",
+                                                                                r["answer"])))  # fmt: skip
 
 
 # (id, request, follows, expected tools (any of; () = no tool), done check)
@@ -71,9 +91,9 @@ CASES = [
     ("fx", "combien valent 250 dollars en euros aujourd'hui ?", None, {"convert_currency"},
      lambda r: "currency" in " ".join(r["widgets"]) or (r["data_ok"] and bool(re.search(r"\d", r["answer"])))),
     ("current_fact", "qui est l'actuel secrétaire général de l'ONU ?", None,
-     {"web_search", "lookup_entity", "read_page"}, lambda r: "guterres" in r["answer"].lower()),
-    ("calc", "calcule la mensualité d'un prêt de 200 000 € sur 20 ans à 3,5 %", None, {"run_python"},
-     lambda r: bool(re.search(r"1\s?159[,.]9", r["answer"])) or "calc" in " ".join(r["widgets"])),
+     {"web_search", "lookup_entity", "read_page"}, lambda r: "guterres" in r["answer"].lower() and r["data_ok"]),
+    ("calc", "calcule la mensualité d'un prêt de 200 000 € sur 20 ans à 3,5 %", None, {"calculate"},
+     lambda r: "calc" in r["widgets"] or (r["data_ok"] and bool(re.search(r"1\s?159[,.]9", r["answer"])))),
     ("translate", "Traduis en anglais : « Je serai en retard de dix minutes, désolé. »", None, set(),
      lambda r: "late" in r["answer"].lower()),
     ("smalltalk", "Bonjour, ça va ?", None, set(), lambda r: bool(r["answer"].strip())),
@@ -83,8 +103,7 @@ CASES = [
     ("research", "compare le PIB par habitant de l'Allemagne et de l'Espagne en 2012 et en 2022, et dis lequel a le "
                  "plus progressé", None, {"get_statistics"},
      lambda r: r["data_ok"] and not r["gave_up"] and bool(re.search(r"\d", r["answer"]))),
-    ("company", "donne-moi la fiche de l'entreprise Michelin", None, {"find_company", "lookup_entity"},
-     lambda r: bool(r["widgets"]) or "michelin" in r["answer"].lower()),
+    ("company", "donne-moi la fiche de l'entreprise Michelin", None, {"find_company", "lookup_entity"}, _company),
     ("en_chart", "Make a chart of Japan's population since 2000", None, {"get_statistics", "make_chart"},
      lambda r: bool(r["charts"]) and r["data_ok"]),
     ("sheet", "fais un tableur des dépenses mensuelles d'un étudiant avec une ligne de total", None,
@@ -93,6 +112,20 @@ CASES = [
      lambda r: r["draft"]),
     ("inflation", "quel a été le taux d'inflation en France en 2023 ?", None,
      {"get_statistics", "web_search", "read_page"}, lambda r: r["data_ok"] and bool(re.search(r"\d", r["answer"]))),
+    # follow-ups on a module shown (review 10/12/2026: the agent loop had lost the previous chart, drawing, diagram)
+    ("chart_given", "fais un graphique en courbe de mes ventes : T1 120, T2 150, T3 170, T4 210", None,
+     {"make_chart"}, lambda r: bool(r["charts"])),
+    ("chart_bars", "mets-le en barres", "chart_given", {"edit_chart"},
+     lambda r: _ok(r, "edit_chart") and any(c.get("type") == "bar" for c in r["chart_specs"])),
+    ("diagram_given", "fais un logigramme du processus de recrutement : candidature, tri des CV, entretien, offre",
+     None, {"make_diagram"}, lambda r: "diagram" in r["widgets"]),
+    ("diagram_edit", "ajoute une étape de test technique après l'entretien", "diagram_given", {"make_diagram"},
+     lambda r: _ok(r, "make_diagram") and any(int(w.get("version") or 1) >= 2 for w in r["widget_raw"]
+                                               if w.get("type") == "diagram")),
+    ("drawing_given", "dessine-moi un mouton dans un pré", None, {"draw_scene"}, lambda r: "draw" in r["widgets"]),
+    ("drawing_edit", "ajoute un soleil", "drawing_given", {"draw_scene"},
+     lambda r: _ok(r, "draw_scene") and any(int(w.get("version") or 1) >= 2 for w in r["widget_raw"]
+                                             if w.get("type") == "draw")),
 ]
 
 
@@ -104,29 +137,37 @@ def make_backend():
     from birds.harness.template import TemplateTokenizer
     from birds.web.backends import HarnessBackend
 
-    if os.environ.get("HTTPS_PROXY") and not getattr(guard.resolve, "_eval", False):
-        # this sandbox resolves public names only through its HTTPS proxy: the egress check gets a placeholder public
-        # address when the local DNS has none, and the proxy connects (pin_dns off below). Production keeps both.
-        real = guard.resolve
-
-        def resolve(host: str) -> list[str]:
-            try:
-                return real(host)
-            except OSError:
-                return ["93.184.216.34"]
-
-        resolve._eval = True
-        guard.resolve = resolve
+    # the production egress guard as is: guard.resolve and pin_dns are never patched here (a host this machine cannot
+    # resolve fails its tool, and the case records it)
+    assert guard.resolve.__module__ == "birds.harness.guard"
     m = M.spec("bird-35b-fast")
     llm = CompletionsClient(os.environ["BIRD_BASE_URL"], os.environ.get("BIRD_MODEL", "bird-35b-fast"),
                             os.environ.get("BIRD_API_KEY", "proxy-injected"), timeout=240)  # fmt: skip
     tok = M.tokenizer_for(TemplateTokenizer(), m, own=M.template_of(m))
-    config = {**m.config(), **M.energy_config(m), "allow_python": True, "timeout_s": 240.0,
-              "pin_dns": False}
+    config = {**m.config(), **M.energy_config(m), "allow_python": True, "timeout_s": 240.0}
     b = HarnessBackend(llm, tok, model="bird-35b-fast", config=config, http=httpx.Client(timeout=20),
                        history_tokens=m.history_tokens, msg_cap_tokens=m.history_msg_tokens)  # fmt: skip
     b.model_key = "bird-35b-fast"
     return b
+
+
+def shown(ans: dict) -> dict:
+    """What the browser sends back with the previous answer (app.js): its chart as data, its drawing's scene, its
+    diagram's code, each with its version."""
+    out: dict = {}
+    ch = next((c for c in ans.get("charts") or [] if isinstance(c, dict) and isinstance(c.get("rows"), list)), None)
+    if ch:
+        out["chart"] = {k: ch.get(k) for k in ("title", "type", "columns", "rows", "unit", "source", "colors",
+                                               "horizontal", "version") if ch.get(k) is not None}  # fmt: skip
+    for w in ans.get("widgets") or []:
+        if not isinstance(w, dict):
+            continue
+        if w.get("type") == "draw" and isinstance(w.get("scene"), dict):
+            out["drawing"] = {"scene": w["scene"], "version": w.get("version") or 1, "history": w.get("history") or []}
+        if w.get("type") == "diagram" and isinstance(w.get("code"), str):
+            out["diagram"] = {"code": w["code"], "title": w.get("title") or "", "kind": w.get("kind") or "",
+                              "version": w.get("version") or 1, "history": w.get("history") or []}  # fmt: skip
+    return out
 
 
 def run_case(backend, cid: str, text: str, history: list[dict], canvas: dict | None) -> tuple[dict, list[dict]]:
@@ -160,15 +201,22 @@ def run_case(backend, cid: str, text: str, history: list[dict], canvas: dict | N
     if kind:  # a trained tool's file opened in the canvas (canvas_web.adopt_files)
         canvas_kinds = sorted({*canvas_kinds, "doc" if kind == "document" else str(kind)})
     tools = [str(s.get("tool")) for s in steps.values()]
-    failed = [str(s.get("tool")) for s in steps.values() if s.get("status") not in ("ok", "done", "success")]
-    data_ok = any(str(s.get("tool")) in DATA_TOOLS and s.get("status") in ("ok", "done", "success")
-                  for s in steps.values())  # fmt: skip
+    failed = [str(s.get("tool")) for s in steps.values() if s.get("status") not in OK]
+    data_ok = any(str(s.get("tool")) in DATA_TOOLS and s.get("status") in OK for s in steps.values())
+    # the raw record of each step as the page received it (tool, status, error, summary, info), for a reader
+    steps_raw = [{"tool": str(s.get("tool")), "status": str(s.get("status")),
+                  **{k: s.get(k) for k in ("error", "summary", "code", "decision", "info", "arguments")
+                     if s.get(k) not in (None, "", [], {})}} for _, s in sorted(steps.items())]  # fmt: skip
     r = {
         "id": cid, "seconds": seconds, "error": err, "tools": tools, "failed": failed, "calls": len(steps),
         "canvas": canvas_kinds, "charts": len(ans.get("charts") or []),
         "widgets": [str(w.get("type")) for w in ans.get("widgets") or []],
         "files": [str(f.get("name")) for f in ans.get("files") or []], "draft": bool(ans.get("draft_email")),
-        "answer": answer[:1500], "stop": ans.get("stop_reason"), "data_ok": data_ok,
+        "answer": answer, "stop": ans.get("stop_reason"), "data_ok": data_ok, "steps_raw": steps_raw,
+        "chart_specs": [{k: c.get(k) for k in ("type", "title", "version", "columns", "rows")}
+                        for c in ans.get("charts") or [] if isinstance(c, dict)],
+        "widget_raw": [{k: w.get(k) for k in ("type", "version", "kind", "title")}
+                       for w in ans.get("widgets") or [] if isinstance(w, dict)],
         "gave_up": bool(answer) and (persist.gives_up(answer) or refusal.refuses(answer, text)),
         "plan_events": sum(1 for e in events if e.get("type") == "plan"),
         "todo": "todo_write" in tools,
@@ -187,7 +235,10 @@ def main(argv=None) -> int:
     if not os.environ.get("BIRD_BASE_URL"):
         print("set BIRD_BASE_URL (and BIRD_MODEL, BIRD_API_KEY): this script calls the real model")
         return 2
-    os.environ["BIRD_AGENT_FIRST"] = "1" if a.arm == "after" else "0"
+    if a.arm == "before":
+        os.environ["BIRD_AGENT_FIRST"] = "0"
+    else:
+        os.environ.pop("BIRD_AGENT_FIRST", None)  # the profile's own setting (agent_first on the 35B)
     backend = make_backend()
     done: dict[str, tuple[dict, list[dict]]] = {}
     rows = []
@@ -204,7 +255,7 @@ def main(argv=None) -> int:
             ans = next((e for e in reversed(prev_events) if e.get("type") == "answer"), {}) or {}
             history = [{"role": "user", "content": first},
                        {"role": "assistant", "content": str(ans.get("content") or ""),
-                        **({"memo": ans["memo"]} if ans.get("memo") else {})}]  # fmt: skip
+                        **({"memo": ans["memo"]} if ans.get("memo") else {}), **shown(ans)}]  # fmt: skip
             # the browser sends the deliverable it shows in the canvas with the next message (canvas_web.canvas_in)
             snap = next((e for e in reversed(prev_events) if e.get("type") == "canvas" and e.get("phase") == "final"
                          and isinstance(e.get("doc"), dict)), None)  # fmt: skip
@@ -224,6 +275,10 @@ def main(argv=None) -> int:
             r["done"] = bool(check(r)) and not r["error"]
         except Exception:  # noqa: BLE001
             r["done"] = False
+        if want & DATA_TOOLS and not r["data_ok"]:
+            r["done"] = False  # an answer from memory after a failed search is not the work done
+        r["from_memory"] = bool(want & DATA_TOOLS) and not r["data_ok"] and bool(r["answer"].strip()) and \
+            not r["gave_up"]  # fmt: skip
         # figures in a data answer with no data tool that worked: invented, or from memory
         r["unsourced_figures"] = bool(want & DATA_TOOLS) and not r["data_ok"] and \
             len(re.findall(r"\b\d[\d  .,]{2,}\b", r["answer"])) >= 3  # fmt: skip

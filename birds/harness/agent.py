@@ -1640,6 +1640,8 @@ class Agent:
     def _needless(self, call: dict, ctx: Context, run: Run) -> str:
         """The short result given instead of running a call the turn does not need, or ''."""
         name = call.get("name")
+        if getattr(ctx, "agent_first", False) and name != "read_file":
+            return ""  # agent-first: the model's call runs; only « no file to read » (a fact) is answered for it
         if name == "web_search" and getattr(ctx, "web_needless", False):
             return turnchecks.WEB_NOT_NEEDED
         if name == "draft_email" and getattr(ctx, "translate_only", False):
@@ -1665,7 +1667,8 @@ class Agent:
             return turnchecks.DRAFT_NUDGE
         if getattr(ctx, "email_ask", False) and turnchecks.asks_details(content):
             return turnchecks.DRAFT_ASK_NUDGE
-        if getattr(ctx, "active_draft", None):
+        if getattr(ctx, "active_draft", None) and not getattr(ctx, "agent_first", False):
+            # (agent-first: the model sees the draft in its context and decides; no reminder pushes a new version)
             # a draft is shown and this turn made none (owner's report 04/12/2026: « fais-lui une blague » answered
             # « Le brouillon est prêt à relire » alone, twice): the router read a change to the draft and the answer
             # is no question back, or the answer only repeats the draft's status
@@ -2534,7 +2537,18 @@ class Agent:
         t.start()
         self._reflex_early = ((req, lang), t, box)
 
-    def run(
+    def run(self, user: str = "", **kw) -> Run:
+        """Run one user request (``_run``). The step budget an agent-first turn raises (agentfirst.AGENT_STEPS) is
+        put back in a ``finally``: an exception, a pause or a canvas hand-off never leaves the shared config raised
+        for the next turn (a canvas run, an API call on the same backend)."""
+        steps = self.cfg.max_steps
+        try:
+            return self._run(user, **kw)
+        finally:
+            self.cfg.max_steps = steps
+            self._af_steps = None
+
+    def _run(
         self,
         user: str = "",
         *,
@@ -2635,6 +2649,12 @@ class Agent:
                                                  set(st.get("deferred_all") or [])],
                                                 bool(getattr(self, "_canvas_ok", False)))  # fmt: skip
                 af_hinted, af_rounds = [str(x) for x in st.get("af_hinted") or []], int(st.get("af_rounds") or 0)
+                # the agent's step budget comes back with it (a long turn paused on a confirmation must not end
+                # with no answer on the profile's short budget); put back by ``run``'s finally
+                cfg.max_steps = max(int(cfg.max_steps), agentfirst.AGENT_STEPS)
+                agentfirst.facts_restore(ctx, st.get("af_facts"))
+                self._af_tz = tz
+                ctx.drawer_of = lambda: self._drawer(cfg)
         elif af:
             # ---- « l'agent a la main » (birds/harness/agentfirst.py): one agent loop, the model decides. No router
             # call, no prefilled module, no tool withdrawn by a word of the request; the parsers give one hint line
@@ -2652,10 +2672,23 @@ class Agent:
                 self.tools.append(next(t for t in PRODUCT_TOOLS if t["function"]["name"] == "search_knowledge"))
             ctx.active_draft = getattr(self, "_active_draft", None)
             ctx.user_name = str(getattr(self, "_user_name", "") or "")
-            from birds.harness.turnchecks import NEW_MAIL
+            # a draft shown: the model says whether its draft_email is that draft's next version (``revise``,
+            # agentfirst.adapt); no word of the request decides it, and no reminder pushes a draft on every message
+            ctx.draft_edit, ctx.draft_said_by = False, "model"
+            # what the previous answer showed, as the app sends it back: data about the conversation, not routing.
+            # edit_chart, draw_scene and make_diagram change it when the model calls them (chartedit.py, draw.py,
+            # diagram.py); the model reads it in the turn's context line and in list_environment
+            if history and not attached:
+                from birds.harness import diagram as _diagram
+                from birds.harness import draw as _draw
 
-            # a mail written while a draft is shown is that draft's next version, unless the words ask a new one
-            ctx.draft_edit = bool(ctx.active_draft) and not NEW_MAIL.search(req or "")
+                ctx.prev_chart = chartedit.previous_chart(history) if "edit_chart" in self._allowed() else None
+                ctx.prev_drawing = _draw.previous_drawing(history) if "draw_scene" in self._allowed() else None
+                ctx.prev_diagram = _diagram.previous_diagram(history) if "make_diagram" in self._allowed() else None
+            # the composer's model (drawings, diagrams, the pick of a démarche or a recipe), resolved only if one of
+            # those tools runs
+            ctx.drawer_of = lambda: self._drawer(cfg)
+            self._af_tz = tz
             self._job_names = self._job_files(ctx)
             self._brand = (run.lang, ctx.request, label_of(self.llm))
             ctx.agent_first = True
@@ -2695,8 +2728,12 @@ class Agent:
             hint_line, af_hinted = agentfirst.hint(req, attached, run.lang, self._allowed() - routed)
             if hint_line:
                 messages[-1]["content"] += hint_line
+            messages[-1]["content"] += agentfirst.context_note(ctx, run.lang)
             af_rounds = 0
-            chose_code = True  # never withdrawn because a module could answer (turnchecks.native_first): the model
+            # Bird's computer is never withdrawn by the words of the request (turnchecks.native_first): the owner's
+            # rule « l'ordinateur de Bird seulement pour ce qu'aucun autre outil ne fait » is in the catalogue
+            # itself (agentfirst.adapt: run_python names calculate, make_chart, make_* first), the model decides
+            chose_code = True
             follow_ctx, stuck_searched = prev, True  # no web search made by the harness on its own
             nudged, withdrawn, file_nudged = False, set(routed), False
             reps = repeats.Ladder(repeats.enabled(cfg))
@@ -3347,7 +3384,8 @@ class Agent:
                         offered = [t for t in self.tools if t["function"]["name"] not in withdrawn]
                         if af:  # the core tools and those loaded by search_tools, then the agent's own (agentfirst)
                             later = getattr(ctx, "deferred", None) or set()
-                            offered = [t for t in offered if t["function"]["name"] not in later] + list(self._meta)
+                            offered = agentfirst.adapt([t for t in offered if t["function"]["name"] not in later],
+                                                       ctx) + list(self._meta)  # fmt: skip
                         # Faucon and above: the reasoning opens on a method the model continues (reflexion.SCAFFOLD)
                         # (Config.scaffold, per model: off, the model reasons in its own way)
                         opener = reflex.scaffold(lvl, run.lang, "redo" if redo else "after" if run.steps else "first") \
@@ -3553,7 +3591,7 @@ class Agent:
                     if (af and run.stop_reason == "answer" and af_rounds < agentfirst.GIVEUP_ROUNDS
                             and not run.privacy and not correcting and not canvas
                             and not turnchecks.small_talk(ctx.request, history)
-                            and agentfirst.gives_up(content, ctx.request)
+                            and agentfirst.should_send_back(content, ctx.request, run.steps)
                             and time.monotonic() < deadline - 15):  # fmt: skip
                         # a give-up while relevant tools were never tried (the production failure of 10/12/2026: a
                         # web search refused with 429, then « je ne peux pas remplir le tableau » with the official
@@ -3614,6 +3652,7 @@ class Agent:
                             content, [*self._job_names, *(f.group(0) for f in _DELIVERED_FILE.finditer(said))], run.lang)
                     if (
                         run.stop_reason == "answer"
+                        and not af  # agent-first: the model decides when it is done (no wording rule sends it back)
                         and not promise_nudged
                         and turnchecks.promise(content, ctx.request, _PROMISE, attached=ctx.attached,
                                                worked=bool(run.steps))
@@ -3683,7 +3722,7 @@ class Agent:
                         messages.append({"role": "tool", "content": inline_why})
                         gen += 1
                         continue
-                    if (not run_nudged and not canvas and "run_python" in offered_names
+                    if (not run_nudged and not canvas and not af and "run_python" in offered_names
                             and not any(st.tool == "run_python" for st in run.steps)
                             and turnchecks.code_not_run(content, ctx.request)
                             and gen < cfg.max_steps + spare and time.monotonic() < deadline - 10):  # fmt: skip
@@ -3717,7 +3756,7 @@ class Agent:
                     laddered = not correcting and not refusal_nudged and (persist.gives_up(content) or handed) and \
                         not ladder.stop_reason()  # fmt: skip
                     gave_up = run.stop_reason == "answer" and not canvas and (
-                        (refusal.insufficient(content) and not attached and not laddered)
+                        (refusal.insufficient(content) and not attached and not laddered and not af)
                         or (correcting and correction.similar(content, correction.previous_answer(history))))
                     if gave_up and not correction_nudged and "web_search" in self._allowed() and \
                             gen < cfg.max_steps + spare and time.monotonic() < deadline - 10:  # fmt: skip
@@ -3747,7 +3786,7 @@ class Agent:
                         if stream is not None and stream.streamed and hooks.on_reset:
                             self._reset("check")
                         content = refusal.strip_leak(content)
-                    gather = "" if gave_up or canvas or run.stop_reason != "answer" or not history else (
+                    gather = "" if af or gave_up or canvas or run.stop_reason != "answer" or not history else (
                         self._gather_check(content, ctx, plan, history, run, gather_state))
                     if gather and gather != "replace" and run.gather_guard == "repeat" and not (
                             gen < cfg.max_steps + spare and time.monotonic() < deadline - 10):  # fmt: skip
@@ -3809,6 +3848,7 @@ class Agent:
                         and not refusal_nudged
                         and not ladder.rounds  # one sending-back mechanism per turn
                         and not canvas
+                        and not af  # agent-first: only the give-up guard (agentfirst.gives_up) sends it back
                         and refusal.refuses(content, ctx.request)
                         and time.monotonic() < deadline - 10
                     ):
@@ -3853,6 +3893,7 @@ class Agent:
                         run.stop_reason == "answer"
                         and not file_nudged
                         and not canvas
+                        and not af  # agent-first: the chart shown is context; « pourquoi ? » after it is no edit
                         and ctx.prev_chart is not None
                         and "edit_chart" not in withdrawn
                         and not ctx.charts
@@ -3877,6 +3918,7 @@ class Agent:
                         and not file_nudged
                         and not canvas
                         and "make_chart" not in withdrawn
+                        and not af  # agent-first: no word of the request sends the model back for a chart
                         and chart_ask(ctx.request)
                         and not ctx.charts
                         and not _made_file(run, ctx)
@@ -4388,7 +4430,8 @@ class Agent:
                     **({"af": True, "deferred": sorted(getattr(ctx, "deferred", None) or set()),
                         "deferred_all": list(getattr(self, "_deferred_all", None) or []),
                         "todos": list(getattr(ctx, "todos", None) or []), "af_hinted": af_hinted,
-                        "af_rounds": af_rounds} if af else {}),
+                        "af_rounds": af_rounds,
+                        "af_facts": agentfirst.facts_state(ctx)} if af else {}),
                 }
                 break
             bad_streak = 0 if ok else bad_streak + 1
@@ -4587,8 +4630,6 @@ class Agent:
             drafts=len(run.drafts),
             **run.report,
         )
-        if af and getattr(self, "_af_steps", None) is not None:
-            cfg.max_steps, self._af_steps = self._af_steps, None
         return run
 
     def _ask_user(self, run: Run, ctx, messages: list[dict], asked: dict, t0: float) -> Run:
@@ -4646,6 +4687,7 @@ class Agent:
             later = getattr(ctx, "deferred", None)
             if later and name in later:
                 later.discard(name)  # deferred, never refused: called by name, it is loaded (agentfirst.split)
+            raw_args = agentfirst.take_revise(name, raw_args, ctx)
         if name in self.extras and name not in routed:  # an MCP tool of the Studio agent (birds/harness/extras.py)
             from birds.harness import extras
 
