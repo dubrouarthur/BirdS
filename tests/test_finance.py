@@ -431,3 +431,27 @@ def test_gold_is_never_l_oreal():
     assert markets.resolve("or") is None and markets.resolve("l'or") is None
     assert markets.resolve("OR").key == "loreal" and markets.resolve("OR.PA").key == "loreal"
     assert markets.resolve("L'Oréal").key == "loreal"
+
+
+# ---- a chart of public data asked INTO a deliverable (owner report 09/12/2026): the deliverable is where it goes
+
+
+def test_a_chart_asked_into_a_document_is_read_as_the_chart_not_as_writing():
+    from birds.harness import finance_intents, router
+    from birds.harness.intents import chart_insertion
+
+    assert chart_insertion("insere une courbe du bitcoin dans ce document") == "courbe du bitcoin"
+    assert chart_insertion("Add a chart of the euro dollar over 6 months to the report") == \
+        "chart of the euro dollar over 6 months"
+    # the conversation's own chart, a section, a chart of nothing, no deliverable named: not this reading
+    for words in ("insère ce graphique dans le document", "ajoute une section sur le bitcoin dans le document",
+                  "insère une courbe dans le document", "ajoute une courbe du bitcoin"):
+        assert chart_insertion(words) is None, words
+    assert chart_insertion("ajoute une courbe du bitcoin", shown=True) == "courbe du bitcoin"
+    hit = finance_intents.quote("insere une courbe du bitcoin dans ce document")
+    assert hit is not None and hit.tool == "get_quote" and hit.args == {"symbols": "Bitcoin"}
+    tools = [c.tool for c in router.regex_decision("ajoute un graphique du chômage en France dans le document").modules]
+    assert "get_statistics" in tools
+    # writing about the market stays writing; the person's own figures start no data tool
+    assert finance_intents.quote("rédige un rapport sur le cours du bitcoin") is None
+    assert finance_intents.quote("insère un graphique de nos ventes dans le document") is None

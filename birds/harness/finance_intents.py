@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import re
 
-from birds.harness.intents import Intent
+from birds.harness.intents import Intent, chart_insertion
 from birds.harness.tools.opendata.finance import advice_asked, range_of
 from birds.harness.tools.opendata.markets import AMBIGUOUS, find_all, fold, fx_pair
 
@@ -86,6 +86,9 @@ def quote(text: str, lang: str = "fr") -> Intent | None:
     """The get_quote call these words ask for, or None. ``Intent(tool, None)`` is never returned: a market word
     without a listed instrument is left to the model (it may still pick the module, or answer in words)."""
     t = _clean(text)
+    # « insère une courbe du bitcoin dans ce document »: the deliverable is where the chart goes, not a piece of
+    # writing about the market; what is asked is « courbe du bitcoin » (intents.chart_insertion)
+    t = chart_insertion(t) or t
     if not t or len(t) > 220 or _DELIVERABLE.search(t) or _HOWTO.search(t) or _OWN.search(t) or _IDENTITY.search(t):
         return None
     if _LESSON.search(t) and not _STRONG.search(t):
