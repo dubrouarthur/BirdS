@@ -176,19 +176,20 @@ async function home(browser, opts) {
         .map((a) => a.finished.catch(() => null)),
     ),
   );
-  // the home: one promise, the code first, at least 4 starters above the message box
+  // the home (UI/UX batch B, 10/12/2026): the title and the message box centred together, one row of 4-5 chips
+  // under the box (2x2 on a phone), all of them on screen without scrolling
   const m = await p.evaluate(() => {
-    const top = document.querySelector("#composer").getBoundingClientRect().top;
+    const top = document.querySelector("#composer").getBoundingClientRect().bottom;
     const cards = [
       ...document.querySelectorAll("#starters .starter[data-starter]"),
     ].map((c) => {
       const r = c.getBoundingClientRect();
       return {
         k: c.dataset.starter,
-        ok: r.top >= 0 && r.bottom <= top && r.height >= 44,
+        ok: r.top >= top && r.bottom <= innerHeight && r.height >= 44,
       };
     });
-    // every tile of the grid, « Plus d'outils » and Bird local included, above the message box (UX lot 3)
+    // every tile of the row, « Plus d'outils » included (desktop), under the message box and on screen
     const tiles = [...document.querySelectorAll("#starters > li")].filter((li) => getComputedStyle(li).display !== "none");
     // a balanced grid: the rows of tiles (by their top), each row's tiles summing to the grid's width; the three
     // large cards (presentation, site, morning brief) share one band on a wide screen
@@ -214,7 +215,8 @@ async function home(browser, opts) {
       first: cards[0]?.k,
       visible: cards.filter((c) => c.ok).length,
       cards: cards.length,
-      tilesHidden: tiles.filter((li) => li.getBoundingClientRect().bottom > top).length,
+      tilesHidden: tiles.filter((li) => li.getBoundingClientRect().top < top || li.getBoundingClientRect().bottom > innerHeight).length,
+      count: tiles.length,
       promise: document.querySelector(".empty-promise")?.innerText || "",
       gone: !document.querySelector(".fi-eco, .fi-sign, .empty-lead"),
       overflow: document.documentElement.scrollWidth - innerWidth,
@@ -233,7 +235,11 @@ async function home(browser, opts) {
   check(m.ragged === 0, `${tag}: a balanced grid, every row full (${m.ragged} ragged)`);
   check(
     m.visible === m.cards && m.tilesHidden === 0,
-    `${tag}: ${m.visible}/${m.cards} starters visible above the message box, ${m.tilesHidden} tile under it`,
+    `${tag}: ${m.visible}/${m.cards} starters on screen under the message box, ${m.tilesHidden} tile out of place`,
+  );
+  check(
+    m.count >= 4 && m.count <= 5,
+    `${tag}: one row of ${m.count} chips (4 on a phone, 5 on a desk)`,
   );
   check(
     fr
@@ -270,10 +276,14 @@ async function home(browser, opts) {
     `${tag}: /code fills its request (« ${code.slice(0, 80)} »)`,
   );
   await p.fill("#composer-input", "");
-  await p.locator("#btn-tools").click();
+  // a phone has one « + » (batch B: `[+] [Auto] … [send]`) whose menu holds « Outils et actions rapides »
+  if (opts.phone) {
+    await p.locator("#btn-photo").click();
+    await p.locator("#plus-tools").click();
+  } else await p.locator("#btn-tools").click();
   check(
     (await p.locator("#slash-list li").count()) >= 10 &&
-      (await p.getAttribute("#btn-tools", "aria-expanded")) === "true",
+      (opts.phone || (await p.getAttribute("#btn-tools", "aria-expanded")) === "true"),
     `${tag}: « + Outils » opens the catalogue`,
   );
   await p.screenshot({ path: path.join(SHOTS, `home-tools-${tag}.png`) });
@@ -336,9 +346,16 @@ async function model(browser, opts) {
   // production, 29/11: the line ended with the text « false », and on a phone the last row of cards went under it
   const calm = await p.evaluate(() => {
     const line = document.querySelector("#model-status");
-    const top = line.hidden ? document.querySelector("#composer").getBoundingClientRect().top : line.getBoundingClientRect().top;
+    // the chips sit under the message box since batch B: none may overlap the line (or go off screen)
+    const l = line.hidden ? null : line.getBoundingClientRect();
     const tiles = [...document.querySelectorAll("#starters > li")].filter((li) => getComputedStyle(li).display !== "none");
-    return { text: line.textContent, under: tiles.filter((li) => li.getBoundingClientRect().bottom > top + 1).length };
+    return {
+      text: line.textContent,
+      under: tiles.filter((li) => {
+        const r = li.getBoundingClientRect();
+        return r.bottom > innerHeight + 1 || (l && r.top < l.bottom - 1 && r.bottom > l.top + 1);
+      }).length,
+    };
   });
   check(!/false|undefined/.test(calm.text), `${tag}: the calm line holds only words (« ${calm.text} »)`);
   check(calm.under === 0, `${tag}: ${calm.under} card under the calm line`);
@@ -445,10 +462,11 @@ async function model(browser, opts) {
     `${tag}: error.image_too_small (« ${t422} »)`,
   );
   if (!opts.phone) {
-    // the pill opens an anchored menu (role=menu), not the Settings page
+    // the status dot opens the one model menu (batch B: the composer's, a dialog holding a role=menu list), not
+    // the Settings page
     await p.locator("#btn-model").click();
     check(
-      (await p.locator("#model-menu[role=menu] [role^=menuitem]").count()) >=
+      (await p.locator("#model-menu:not([hidden]) [role=menu] [role^=menuitem]").count()) >=
         2 && !(await p.locator('#model-menu [data-mode="demo"]').count()),
       `${tag}: model menu, without the demo beside a real model`,
     );
@@ -459,7 +477,7 @@ async function model(browser, opts) {
     await p.screenshot({ path: path.join(SHOTS, `model-menu-${tag}.png`) });
     await p.keyboard.press("Escape");
     check(
-      !(await p.locator("#model-menu").count()),
+      !(await p.locator("#model-menu:not([hidden])").count()),
       `${tag}: Escape closes the menu`,
     );
   }
@@ -481,6 +499,8 @@ async function settings(browser, opts) {
     !(await p.locator('input[name="mode"][value="user"]').isVisible()),
     `${tag}: « Mon propre serveur » folded under « Avancé »`,
   );
+  // settings in sections (batch B): on a phone a list, then the « Modèle » sub-page
+  if (opts.phone) await p.locator('.set-rail-item[data-set-section="model"]').click();
   await p.locator("details.advanced > summary").click();
   await p.locator('input[name="mode"][value="user"]').check();
   await p.waitForTimeout(200);

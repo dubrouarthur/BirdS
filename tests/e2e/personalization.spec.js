@@ -17,6 +17,7 @@
 // Then screenshots at 360 and 1440 px, light and dark: look at them. No CSP or script error, no third party, no
 // horizontal scroll.
 const { chromium } = require("playwright");
+const { navTo, settingsSection } = require("./nav-ui"); // the profile menu's entries (UI/UX batch B)
 const { spawn } = require("child_process");
 const path = require("path");
 const fs = require("fs");
@@ -72,7 +73,7 @@ async function openSide(d) {
 
 async function signIn(d, email) {
   await openSide(d);
-  await d.page.click("#nav-account");
+  await navTo(d.page, "#nav-account");
   await d.page.waitForSelector("#account-panel[open]");
   await d.page.fill("#acct-email-panel", email);
   await d.page.click("#account-panel .acct-go");
@@ -107,7 +108,9 @@ async function say(page, text) {
 
 async function settings(d, anchor) {
   await openSide(d);
-  await d.page.click("#nav-settings");
+  await navTo(d.page, "#nav-settings");
+  await d.page.waitForSelector(anchor, { state: "attached" });
+  await settingsSection(d.page, anchor);
   await d.page.waitForSelector(anchor);
   await d.page.locator(anchor).scrollIntoViewIfNeeded();
   await sleep(250);

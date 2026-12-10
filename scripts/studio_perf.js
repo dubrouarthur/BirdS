@@ -9,6 +9,7 @@
 // instructions at 360 px, 120 keystrokes: DOM mutations per key, input-handler time (p95, max).
 // Uses the preinstalled Playwright (require('playwright')); never run `playwright install`.
 const { chromium } = require("playwright");
+const { navTo } = require("../tests/e2e/nav-ui"); // the profile menu's entries (UI/UX batch B)
 
 const URL = process.env.URL || "http://127.0.0.1:9481/";
 const TURNS = Number(process.env.TURNS || 8);
@@ -65,7 +66,7 @@ async function metrics(cdp) {
 }
 
 async function openNew(page) {
-  await page.click("#nav-studio");
+  await navTo(page, "#nav-studio");
   await page.waitForSelector(".sd-tpl-btn, #sd-new");
   if (await page.locator('.sd-tpl-btn[data-template="blank"]').count()) await page.click('.sd-tpl-btn[data-template="blank"]');
   else await page.click("#sd-new");

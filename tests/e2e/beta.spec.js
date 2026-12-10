@@ -10,6 +10,7 @@
 //   - allowed (the owner's grant): the install command carries a ticket, and that exact URL serves the script.
 // No CSP or script error, no third party, no horizontal scroll. Screenshots: look at them.
 const { chromium } = require("playwright");
+const { navTo, settingsSection } = require("./nav-ui"); // the profile menu's entries (UI/UX batch B)
 const { spawn } = require("child_process");
 const path = require("path");
 const fs = require("fs");
@@ -63,7 +64,7 @@ async function settings(page, mobile) {
     await page.click("#btn-menu");
     await sleep(350);
   }
-  await page.click("#nav-settings");
+  await navTo(page, "#nav-settings");
   await sleep(400);
 }
 
@@ -107,6 +108,8 @@ async function journey(browser, cfg) {
   await page.screenshot({ path: path.join(OUT, `beta-requested-${name}.png`) });
   // Settings → Modèle: the closed-beta card, never the install card
   await settings(page, mobile);
+  await page.waitForSelector("#beta-card", { state: "attached" });
+  await settingsSection(page, "#beta-card"); // a phone: the section's own page (UI/UX batch B)
   await page.waitForSelector("#beta-card");
   const card = flat(await page.locator("#beta-card").innerText());
   check(card.includes(T.title) && card.includes(T.sent), "Settings: the closed-beta card, the request noted");

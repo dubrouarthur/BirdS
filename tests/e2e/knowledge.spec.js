@@ -14,6 +14,7 @@
 //   - no third-party request, no CSP or script error, no horizontal scroll.
 // Screenshots at 360 px and 1440 px, light and dark (look at them). ONLY=<config part> narrows.
 const { chromium } = require("playwright");
+const { navTo } = require("./nav-ui"); // the profile menu's entries (UI/UX batch B)
 const path = require("path");
 const fs = require("fs");
 
@@ -69,7 +70,7 @@ async function openSide(page, narrow) {
 
       // ---------------------------------------------------------------- the page, empty
       await openSide(page, narrow);
-      await page.click("#nav-knowledge");
+      await navTo(page, "#nav-knowledge");
       await page.waitForSelector("#view-knowledge:not([hidden]) .kb-empty", { timeout: 10000 });
       if (!/#connaissances$/.test(page.url())) problems.push(`${name}: no address for the page`);
       await page.waitForTimeout(300);
@@ -144,7 +145,7 @@ async function openSide(page, narrow) {
 
       // ---------------------------------------------------------------- « Bird sur mesure »
       await openSide(page, narrow);
-      await page.click("#nav-knowledge");
+      await navTo(page, "#nav-knowledge");
       await page.click("#kb-tab-dataset");
       await page.click('[data-act="kb-propose"]');
       await page.waitForSelector(".kb-pair", { timeout: 30000 });

@@ -210,10 +210,23 @@ async function closeSide(page, narrow) {
       await page.waitForTimeout(300);
 
       // ---------------------------------------------------------------- temporary chat
+      // a phone (UI/UX batch B, C12): the switch lives in the composer's model menu, not in the top bar
       const sw = page.locator("#pz-temp");
-      if (!(await sw.isVisible()))
-        problems.push(`${name}: no temporary switch on the empty chat`);
-      await sw.click();
+      const menuTemp = async () => {
+        await page.click("#md-button");
+        const item = page.locator('#model-menu:not([hidden]) [data-act="temp"]');
+        await item.waitFor({ timeout: 5000 });
+        return item;
+      };
+      if (narrow) {
+        if (await sw.isVisible()) problems.push(`${name}: the temporary switch is still in the phone's top bar`);
+        await (await menuTemp()).click();
+        await page.waitForTimeout(200);
+      } else {
+        if (!(await sw.isVisible()))
+          problems.push(`${name}: no temporary switch on the empty chat`);
+        await sw.click();
+      }
       if ((await sw.getAttribute("aria-pressed")) !== "true")
         problems.push(`${name}: the switch is not pressed`);
       // UX audit 03/12/2026: an empty temporary chat titles itself, one short line, no box over the home's hero
@@ -234,7 +247,13 @@ async function closeSide(page, narrow) {
         );
       if (!(await page.locator("#pz-temp-banner").isVisible()))
         problems.push(`${name}: the banner went during the chat`);
-      if (
+      if (narrow) {
+        const item = await menuTemp();
+        if (!/is-on/.test((await item.getAttribute("class")) || ""))
+          problems.push(`${name}: the model menu does not show the temporary chat as on`);
+        await page.keyboard.press("Escape");
+        await page.waitForTimeout(200);
+      } else if (
         !(await sw.isVisible()) ||
         (await sw.getAttribute("aria-pressed")) !== "true"
       )
@@ -260,8 +279,12 @@ async function closeSide(page, narrow) {
 
       // ---------------------------------------------------------------- custom instructions
       await page.goto(`${URL}#reglages`, { waitUntil: "networkidle" });
-      await page.reload({ waitUntil: "networkidle" }); // the address is read once, at start
+      // the open page follows the address since UI/UX batch B (hashchange): settled before the reload
+      await page.waitForSelector("#view-settings:not([hidden])", { timeout: 10000 }).catch(() => {});
+      await page.reload({ waitUntil: "networkidle" }); // the address is read again at start
       await page.waitForTimeout(600);
+      // settings in sections: a phone shows the list first, then « Personnalisation »
+      if (narrow) await page.click('.set-rail-item[data-set-section="perso"]');
       const panel = page.locator("#settings-personal");
       if (!(await panel.isVisible()))
         problems.push(`${name}: no Personnalisation section`);
@@ -396,7 +419,7 @@ async function closeSide(page, narrow) {
       await page.keyboard.press("Enter");
       await page.waitForTimeout(150);
       await page
-        .locator(`[data-conv="${otherId}"] [data-conv-act="archive"]`)
+        .locator(`[data-conv-menu="${otherId}"] [data-conv-act="archive"]`)
         .click();
       await page.waitForTimeout(300);
       await openSide(page, narrow);

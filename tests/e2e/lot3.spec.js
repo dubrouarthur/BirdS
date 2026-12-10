@@ -7,6 +7,7 @@
 // footprint chip says energy or answers, never tokens (HOME-10), the « Équipe d'agents » choice survives a new tab
 // (SET-04), Bird local on a phone probes nothing (LOC-01), no third-party request, no page error.
 const { chromium, devices } = require("playwright");
+const { navTo } = require("./nav-ui"); // the profile menu's entries (UI/UX batch B)
 const path = require("path");
 const fs = require("fs");
 
@@ -215,10 +216,11 @@ async function ask(page, text) {
       b.getAttribute("aria-label"),
     ]);
     ok(
-      !chip[0] && !/tokens/.test(chip[1]) && /^Empreinte\s:\s/.test(chip[2]),
+      // UI/UX batch B (C13): the word « Empreinte » (and the figure when there is one), the label says what it is
+      !chip[0] && !/tokens/.test(chip[1]) && /Empreinte/.test(chip[1]) && /^Empreinte de cette conversation/.test(chip[2]),
       `chip: ${chip.join(" | ")}`,
     );
-    await page.click("#nav-settings");
+    await navTo(page, "#nav-settings");
     await page.waitForTimeout(300);
     ok(
       (await page.evaluate(() => location.hash)) === "#reglages",
@@ -240,7 +242,7 @@ async function ask(page, text) {
       ),
       "Back: the chat, no address left",
     );
-    await page.click("#nav-settings");
+    await navTo(page, "#nav-settings");
     await page.selectOption("#agent-mode", "on");
     await page.waitForTimeout(300);
     ok(
@@ -282,7 +284,7 @@ async function ask(page, text) {
     const siteUrl = await page.evaluate(async () => (await (await fetch("/api/health")).json()).site_url);
     await Promise.all([
       siteUrl ? page.waitForURL(/\/a-propos\//) : page.waitForTimeout(300),
-      page.click("#nav-about"),
+      navTo(page, "#nav-about"),
     ]);
     ok(
       siteUrl

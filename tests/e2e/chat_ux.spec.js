@@ -9,6 +9,7 @@
 // English. No third-party request, no CSP or script error, no native dialog, no horizontal scroll.
 // ONLY=<config part> narrows the configs, PART=<name,name> the parts.
 const { chromium } = require("playwright");
+const { navTo } = require("./nav-ui"); // the profile menu's entries (UI/UX batch B)
 const path = require("path");
 const fs = require("fs");
 
@@ -305,7 +306,7 @@ part("import", async (page, name, fail, shot) => {
   page.on("request", onPost);
   if (await page.evaluate(() => innerWidth < 900)) await page.click("#btn-menu");
   await page.waitForTimeout(300);
-  await page.click("#nav-settings");
+  await navTo(page, "#nav-settings");
   await page.waitForSelector('[data-act="hi-open"]', { timeout: 15000 });
   await page.locator('[data-act="hi-open"]').scrollIntoViewIfNeeded();
   await page.evaluate(() => scrollBy(0, 120));
@@ -349,7 +350,7 @@ part("import", async (page, name, fail, shot) => {
   // a file that is neither export: said, nothing written
   if (await page.evaluate(() => innerWidth < 900)) await page.click("#btn-menu").catch(() => {});
   await page.waitForTimeout(300);
-  await page.click("#nav-settings");
+  await navTo(page, "#nav-settings");
   await page.waitForSelector('[data-act="hi-open"]', { timeout: 15000 });
   await page.setInputFiles('[data-act="hi-file"]', { name: "notes.json", mimeType: "application/json", buffer: Buffer.from('{"a":1}') });
   await page.waitForFunction(() => /ChatGPT/.test(document.getElementById("toasts")?.innerText || ""), null, { timeout: 8000 })
