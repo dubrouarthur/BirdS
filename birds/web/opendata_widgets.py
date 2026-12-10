@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from urllib.parse import urlsplit
 
-TYPES = ("calendar", "entity", "tenders", "papers", "commune", "quote", "plot", "route", "identifier", "water", "brief", "draw", "energy", "demarche", "recipe", "air", "risks", "dpe", "medicine", "fuel", "schools", "diagram", "qr")  # quote: markets; plot: the grapher; route: road routes
+TYPES = ("calendar", "entity", "tenders", "papers", "commune", "quote", "plot", "route", "identifier", "water", "brief", "draw", "energy", "demarche", "recipe", "air", "risks", "dpe", "medicine", "fuel", "schools", "diagram", "qr", "connector")  # quote: markets; plot: the grapher; route: road routes
 IMAGE_TTL = 7 * 86400.0
 _IMAGE_HOSTS = {"upload.wikimedia.org"}
 
@@ -48,6 +48,14 @@ def prepare(w: dict, secret: bytes, layer: str = "osm", geo_on: bool = True) -> 
         if len(b) == 4:
             pts += [(b[0], b[1]), (b[2], b[3])]
         w["map"] = _map_for(pts, secret, "", layer) if geo_on else None
+    elif w.get("type") == "connector":
+        # MCP connectors (birds/harness/tools/connectors.py): each candidate's « Connecter » is signed here, so the
+        # address connected is exactly the one the card shows (birds/web/studio/chat_connectors.py)
+        from .studio.chat_connectors import card_token
+
+        for c in w.get("candidates") or []:
+            if isinstance(c, dict) and c.get("url") and not c.get("refused") and not c.get("linked"):
+                c["token"] = card_token(c, secret)
     elif w.get("type") == "recipe":
         # the dish's picture, as the pictures of the pages read under a web answer: signed, served by this server
         # (never by the publisher's host), credited by the card's source line; anything else is no picture

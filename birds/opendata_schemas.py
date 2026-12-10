@@ -383,6 +383,20 @@ OPENDATA_SCHEMAS.append(
         ["kind"],
     )
 )  # fmt: skip
+# the person's MCP connectors (birds/harness/tools/connectors.py, docs/MCP.md): a card, the person clicks to connect
+OPENDATA_SCHEMAS.append(
+    _fn(
+        "connect_mcp",
+        "Show a card to add one of the user's MCP connectors (a service such as Notion or Linear, or an https address "
+        "they gave), to remove one, or to list theirs. Bird looks it up in its checked catalogue and the official MCP "
+        "registry; the user clicks Connect on the card. Never say it is connected; never for a question about MCP.",
+        {
+            "action": {"type": "string", "enum": ["add", "remove", "list"]},
+            "name": {**_S, "description": "The service or the https address, as the user wrote it."},
+        },
+        ["action"],
+    )
+)  # fmt: skip
 OPENDATA_NAMES = [t["function"]["name"] for t in OPENDATA_SCHEMAS]
 OPENDATA_EXAMPLES = {
     "work_calendar": '{"period": "2027-05", "zone": "metropole"}',
@@ -410,6 +424,7 @@ OPENDATA_EXAMPLES = {
     "find_recipe": '{"query": "blanquette de veau", "servings": 6}',
     "make_diagram": '{"subject": "l\'équipe commerciale", "kind": "orgchart"}',
     "make_qr": '{"kind": "url", "data": "https://bird.fr"}',
+    "connect_mcp": '{"action": "add", "name": "Notion"}',
 }
 # what the settings panel says about each tool (birds.web.server.tools_info)
 OPENDATA_TEXT = {
@@ -512,4 +527,10 @@ OPENDATA_TEXT["make_diagram"] = (
 OPENDATA_TEXT["make_qr"] = (
     "QR codes : lien, texte, Wi-Fi, carte de contact, paiement SEPA (calcul local, rien n'est enregistré)",
     "QR codes: link, text, Wi-Fi, contact card, SEPA payment (computed locally, nothing is stored)",
+)
+OPENDATA_TEXT["connect_mcp"] = (
+    "Connecteurs MCP : ajouter, retirer, lister les vôtres (catalogue vérifié de Bird, registre MCP officiel ; rien "
+    "n'est connecté sans votre clic)",
+    "MCP connectors: add, remove, list yours (Bird's checked catalogue, the official MCP registry; nothing connects "
+    "without your click)",
 )

@@ -1,7 +1,8 @@
 // The turn's trace (« Réflexion »), without the DOM (tests/js/trace-data.test.mjs): the reasonings of a turn placed
 // among its steps, in the order they happened (search → pages read → thinking → code run → answer). The server says
-// where each reasoning sits (« thought » event: {at, content, seconds}, birds/harness/agent.py Hooks.on_thought):
-// before the step numbered ``at``. Every word comes from the stream; nothing here is written by the page.
+// where each reasoning sits (« thought » event: {at, content, seconds, tokens}, birds/harness/agent.py
+// Hooks.on_thought): before the step numbered ``at``. ``tokens``: the share of the step's counted tokens spent
+// reasoning (agent.think_tokens), the same figures the Consumption panel sums as « dont réflexion ». Every word comes from the stream; nothing here is written by the page.
 
 export const THOUGHT_KEEP = 6000; // characters of one reasoning kept on the turn (the server already cuts there)
 export const MAX_THOUGHTS = 40; // reasonings kept on one turn (a long agent run: its last ones)
@@ -15,7 +16,9 @@ export function addThought(turn, event) {
   const at = Number(event.at);
   if (!text || !Number.isInteger(at) || at < 0) return false;
   const seconds = Number(event.seconds);
+  const tokens = typeof event.tokens === "number" ? event.tokens : 0; // a number from the server, nothing else
   const item = { at, text: text.slice(0, THOUGHT_KEEP), s: Number.isFinite(seconds) && seconds > 0 ? Math.round(seconds * 10) / 10 : 0 };
+  if (Number.isInteger(tokens) && tokens > 0) item.n = tokens; // an older server says none: the line shows seconds only
   turn.thoughts = [...(Array.isArray(turn.thoughts) ? turn.thoughts : []), item].slice(-MAX_THOUGHTS);
   return true;
 }
@@ -73,6 +76,14 @@ export function thoughtHead(text, max = 90) {
   const cut = sentence.slice(0, max);
   const at = cut.lastIndexOf(" ");
   return `${(at > max / 2 ? cut.slice(0, at) : cut).replace(/[\s,;:.]+$/, "")}…`;
+}
+
+/** The tokens a reasoning took (« Réflexion · 4 s · 310 jetons »), 0 when the server did not say. */
+export const thoughtTokens = (thought) => (Number.isInteger(thought?.n) && thought.n > 0 ? thought.n : 0);
+
+/** The tokens of all the turn's reasonings: the total the Consumption panel shows as « dont réflexion ». */
+export function thinkingTokens(turn) {
+  return thoughtsOf(turn).reduce((sum, x) => sum + thoughtTokens(x), 0);
 }
 
 /** The whole time spent reasoning in the trace (seconds, one decimal), 0 when none was said. */
