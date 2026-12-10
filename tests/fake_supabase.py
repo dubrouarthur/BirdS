@@ -53,6 +53,8 @@ class FakeSupabase:
         self.down = False  # every call fails like an unreachable service
         # the hosted models switched on (0016_models_enabled.sql): None until the console chose
         self.models_enabled: list[str] | None = None
+        # « Nous écrire » (0017_contact_messages.sql): newest last, as inserted
+        self.contact: list[dict] = []
         self.model_reads = 0
         # « Réglages sécurisés » (0018_vault.sql): name -> {"key_id", "blob" (base64), "rev", "updated_at"}, and the
         # highest revision ever written per name (kept after a delete, like bird.vault_rev)
@@ -257,6 +259,8 @@ class FakeSupabase:
             elif a.get("op") != "get":
                 return httpx.Response(400, json={"message": "bad op"})
             return httpx.Response(200, json={"enabled": self.models_enabled, "updated_at": None})
+        if name == "bird_contact":
+            return self.contact_rpc(a.get("op"), a.get("args") or {})
         if name.startswith("bird_admin_") or name in ("bird_beta_grant", "bird_beta_revoke", "bird_api_beta_grant",
                                                       "bird_api_beta_revoke"):
             return self.admin_rpc(name, a)
@@ -302,6 +306,41 @@ class FakeSupabase:
                 del self.usage[k]
             return httpx.Response(200, json={"ok": True})
         return httpx.Response(404, json={"message": "no function"})
+
+    def contact_rpc(self, op, a: dict) -> httpx.Response:
+        """public.bird_contact: the same checks and answers as the SQL function."""
+        ok = lambda body: httpx.Response(200, json=body)  # noqa: E731
+        bad = httpx.Response(400, json={"message": "bad request"})
+        now = time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(self.clock()))
+        find = lambda: next((m for m in self.contact if m["id"] == a.get("id")), None)  # noqa: E731
+        if op == "add":
+            msg = (a.get("message") or "").strip()
+            email = (a.get("email") or "").strip().lower() or None
+            if not 10 <= len(msg) <= 4000 or (email and ("@" not in email or len(email) > 254)):
+                return bad
+            row = {"id": str(uuid.uuid4()), "created_at": now, "lang": "en" if a.get("lang") == "en" else "fr",
+                   "name": (a.get("name") or "").strip()[:120] or None, "email": email, "message": msg,
+                   "read_at": None, "mailed_at": None}
+            self.contact.append(row)
+            return ok({"ok": True, "id": row["id"]})
+        if op in ("mailed", "read"):
+            m = find()
+            if m is not None and op == "mailed":
+                m["mailed_at"] = m["mailed_at"] or now
+            elif m is not None:
+                m["read_at"] = (m["read_at"] or now) if a.get("read", True) else None
+            return ok({"ok": m is not None})
+        unread = [m for m in self.contact if m["read_at"] is None]
+        if op == "list":
+            rows = unread if a.get("unread") else self.contact
+            rows = sorted(rows[::-1], key=lambda m: m["created_at"], reverse=True)  # newest first, ties too
+            lim, off = max(1, min(int(a.get("lim") or 50), 200)), max(0, int(a.get("off") or 0))
+            return ok({"total": len(rows), "unread": len(unread), "rows": [dict(m) for m in rows[off:off + lim]]})
+        if op == "count":
+            return ok({"unread": len(unread)})
+        if op == "purge":
+            return ok({"deleted": 0})
+        return bad
 
     def calls_rpc(self, name: str, a: dict) -> httpx.Response:
         from birds.web.api_calls import Call

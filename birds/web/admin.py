@@ -1,5 +1,5 @@
 """The owner's console « Administration » (docs/ADMIN.md): people, tiers, Bird local's beta, API requests and keys,
-webinar sign-ups, at ``/admin``.
+webinar sign-ups, the « Nous écrire » messages, at ``/admin``.
 
 Who gets in — the owner only, by one of two doors, each giving a short-lived admin session:
 
@@ -226,6 +226,11 @@ class ModelsBody(BaseModel):
     enabled: list[str] = Field(max_length=20)
 
 
+class ReadBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    read: bool = True
+
+
 class DecisionBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     decision: str = Field(max_length=16)
@@ -390,6 +395,11 @@ def register(app, s, accounts, *, same_origin, client_ip, api_error, quota_tz: s
         gate(request)
         got = rpc("bird_admin_overview", {"today": today()})
         got = got if isinstance(got, dict) else {}
+        try:  # « Nous écrire »: the unread messages (0017); a function not deployed yet counts none
+            unread = rpc("bird_contact", {"op": "count", "args": {}})
+            got["messages_unread"] = int(unread.get("unread") or 0) if isinstance(unread, dict) else 0
+        except Exception:  # noqa: BLE001
+            got["messages_unread"] = 0
         return {"counts": got, "day": today(), "accounts": accounts.enabled}
 
     @app.get("/api/admin/services", include_in_schema=False)
@@ -463,6 +473,34 @@ def register(app, s, accounts, *, same_origin, client_ip, api_error, quota_tz: s
         name = f"bird-webinaire-{today()}.csv"
         return Response("﻿" + buf.getvalue(), media_type="text/csv; charset=utf-8",
                         headers={"Content-Disposition": f'attachment; filename="{name}"'})  # fmt: skip
+
+    @app.get("/api/admin/messages", include_in_schema=False)
+    def admin_messages(request: Request) -> dict:
+        """« Nous écrire »: the messages, newest first (birds/web/contact.py, 0017_contact_messages.sql)."""
+        gate(request)
+        page, off = page_of(request)
+        unread = request.query_params.get("unread") == "1"
+        try:
+            got = rpc("bird_contact", {"op": "list", "args": {"lim": PAGE, "off": off, "unread": unread}})
+        except Exception:  # noqa: BLE001 - not deployed yet (0017) or the database away: said, not failed
+            return {"available": False, "rows": [], "total": 0, "unread": 0, "page": page, "size": PAGE}
+        out = listing(got, page)
+        out["available"] = True
+        out["unread"] = got.get("unread") if isinstance(got, dict) and isinstance(got.get("unread"), int) else 0
+        keep = ("id", "created_at", "lang", "name", "email", "message", "read_at", "mailed_at")
+        out["rows"] = [{k: r.get(k) for k in keep} for r in out["rows"] if isinstance(r, dict)]
+        return out
+
+    @app.post("/api/admin/messages/{mid}/read", include_in_schema=False)
+    def admin_message_read(mid: str, body: ReadBody, request: Request) -> dict:
+        p = gate(request, write=True)
+        mid = uid_of(mid)
+        got = rpc("bird_contact", {"op": "read", "args": {"id": mid, "read": body.read}})
+        ok = isinstance(got, dict) and got.get("ok") is True
+        audit("message_read" if body.read else "message_unread", p["via"], ok)
+        if not ok:
+            raise api_error(404, "not_found", "no such message")
+        return {"ok": True, "read": body.read}
 
     # --- writes
     def email_of(uid: str) -> str:

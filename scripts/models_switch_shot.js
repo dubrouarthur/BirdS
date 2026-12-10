@@ -138,7 +138,8 @@ async function beta(browser, sizeName, size, theme, lang, reduced = false) {
   check((await page.locator("dialog[open]").count()) === 1, `${tag}: one dialog at a time`);
   await page.waitForTimeout(reduced ? 400 : 1800); // the film's first frames
   const d = page.locator("dialog.bp-sheet[open]");
-  check((await d.locator(".bp-mail").textContent()) === "dubrou.arthur@gmail.com", `${tag}: the address`);
+  check(!/@/.test(await d.textContent()), `${tag}: no address in clear`);
+  check(/Nous écrire|Write to us/.test(await d.locator(".bp-write").textContent()), `${tag}: « Nous écrire »`);
   const v = await page.evaluate(() => {
     const el = document.querySelector(".bp-video");
     return { paused: el.paused, muted: el.muted, src: el.currentSrc || el.src, w: el.getBoundingClientRect().width };

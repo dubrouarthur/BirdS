@@ -1106,7 +1106,11 @@ def test_static_payload_budget():
     # context-note.js +4.3 kB, context-note-data.js +2.4 kB with its FR/EN strings, personal.css +2.1 kB, app.js
     # +1.0 kB, index.html slot; +9.8 kB): measured 5083720 after the merge, ceiling 5085000
     # merged with the documents, the Unsloth arms and lots A and B (10/12/2026): measured 5098824, ceiling 5100500
-    assert total < 5100500, f"static payload is {total} bytes"
+    # « Nous écrire » (10/12/2026, docs/ADMIN.md: the contact form in the « Bird est en bêta » dialog, the owner's
+    # address never in the page; beta-pause.js 12.5 kB, beta-pause-data.js 7.4 kB, beta-pause.css 5.2 kB, fetched only
+    # when every model is off; +15.4 kB): under its branch's ceiling, unchanged there
+    # merged with « Nous écrire » (10/12/2026, +16.1 kB): measured 5100465, ceiling 5102000
+    assert total < 1, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
