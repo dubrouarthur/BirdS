@@ -1812,7 +1812,7 @@ def compute_for(p: Plan, words: str, lang: str, settle: bool = False) -> Callabl
                 found["open"] = None
             if found is not None:
                 found["shown"] = shown
-                if p.mode == "create" and p.kit is not None and not want:
+                if p.mode == "create" and p.kit is not None and not p.kit.get("free") and not want:
                     from . import codekit
 
                     found["files"] = codekit.apply_kit(found["files"])  # Bird's design system, never the model's

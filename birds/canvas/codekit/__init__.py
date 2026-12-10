@@ -515,6 +515,38 @@ _RULES = {
 }  # fmt: skip
 
 
+_FREE = {
+    "fr": "[Création libre] Tu écris la page entière toi-même, comme tu l'entends : aucun modèle, aucun kit imposé. "
+          "Structure, design, CSS, JavaScript, canvas 2D, WebGL, SVG, animations, jeux, applications complètes : tout "
+          "est permis. Fais quelque chose de beau, d'original et qui marche du premier coup : un vrai design à toi "
+          "(palette, typographie système, mise en page), clair et sombre (prefers-color-scheme), lisible à 360 px et "
+          "au bureau, accessible (contrastes, clavier, textes alternatifs). Pour un jeu : boucle requestAnimationFrame, "
+          "commandes clavier et tactiles, score, fin de partie et rejouer. Plusieurs fichiers si utile (index.html, "
+          "style.css, script.js…), chacun complet.",
+    "en": "[Free creation] You write the whole page yourself, your way: no template, no imposed kit. Structure, "
+          "design, CSS, JavaScript, 2D canvas, WebGL, SVG, animations, games, full applications: everything is "
+          "allowed. Make something beautiful, original and working first time: a real design of your own (palette, "
+          "system fonts, layout), light and dark (prefers-color-scheme), readable at 360 px and on desktop, "
+          "accessible (contrast, keyboard, alt texts). For a game: a requestAnimationFrame loop, keyboard and touch "
+          "controls, score, game over and play again. Several files when useful (index.html, style.css, script.js…), "
+          "each complete.",
+}  # fmt: skip
+
+_FREE_RULES = {
+    "fr": "Contraintes de l'aperçu (sécurité) : il n'a pas de réseau : jamais d'adresse en ligne (http…) pour une "
+          "image, une police ou une bibliothèque ; tout est dans tes fichiers (SVG, canvas, emoji, données "
+          "embarquées). Si [Images trouvées par Bird] est là, utilise exactement ces fichiers. Une API se lit avec "
+          "fetch dans try/catch, données d'exemple embarquées et note « Aperçu hors ligne : données d'exemple » "
+          "quand elle échoue ; cite la source et la licence des données. Contenu réel de la demande, jamais de texte "
+          "d'exemple.",
+    "en": "Preview constraints (security): it has no network: never an online address (http…) for a picture, a font "
+          "or a library; everything lives in your files (SVG, canvas, emoji, embedded data). When [Pictures found by "
+          "Bird] is there, use exactly these files. Read an API with fetch in try/catch, sample data embedded and the "
+          "note \"Offline preview: sample data\" when it fails; credit the data's source and licence. The request's "
+          "real content, never sample text.",
+}  # fmt: skip
+
+
 def context(picked: Picked | dict | None, lang: str = "fr") -> str:
     """The kit's part of the creation turn's message: the kit, the template's files to adapt, the chosen patterns'
     snippets, the APIs' entries, the reference, the rules. Empty for a choice with nothing web in it (a script)."""
@@ -522,6 +554,13 @@ def context(picked: Picked | dict | None, lang: str = "fr") -> str:
         return ""
     c = picked.as_dict() if isinstance(picked, Picked) else dict(picked)
     lg = "en" if lang == "en" else "fr"
+    if c.get("free"):
+        # a model that codes freely (models.ModelSpec.free_code, Bird 35B): no kit, no template, no snippets; only
+        # the data sources it may use and the preview's security constraints (owner 10/12/2026)
+        parts = [_FREE[lg]]
+        parts += [_api_entry(n, lg) for n in c.get("apis") or [] if n in APIS]
+        parts.append(_FREE_RULES[lg])
+        return "\n\n".join(parts)
     parts = [_KIT[lg]]
     t = c.get("template")
     if t in BY_NAME:
@@ -533,19 +572,17 @@ def context(picked: Picked | dict | None, lang: str = "fr") -> str:
         p = PATTERNS.get(n)
         if p:
             parts.append(f"[Composant {n}] {p[lg]} :\n```html\n{p['code']}\n```")
-    for n in c.get("apis") or []:
-        a = APIS.get(n)
-        if a:
-            w = (
-                ("appel", "lire", "réponse d'exemple (à embarquer)")
-                if lg == "fr"
-                else ("call", "read", "sample response (to embed)")
-            )
-            parts.append(f"[API {n}] {a[lg]} · licence : {a['licence']} · {w[0]} : {a['call']} · {w[1]} : "
-                         f"{a['read']} · {w[2]} : {a['sample']}")  # fmt: skip
+    parts += [_api_entry(n, lg) for n in c.get("apis") or [] if n in APIS]
     parts.append("[Référence] " + " ".join(f"{r[lg].capitalize()} : {r['text']}" for r in REF.values()))
     parts.append(_RULES[lg])
     return "\n\n".join(parts)
+
+
+def _api_entry(n: str, lg: str) -> str:
+    a = APIS[n]
+    w = ("appel", "lire", "réponse d'exemple (à embarquer)") if lg == "fr" else ("call", "read", "sample response (to embed)")
+    return (f"[API {n}] {a[lg]} · licence : {a['licence']} · {w[0]} : {a['call']} · {w[1]} : {a['read']} · "
+            f"{w[2]} : {a['sample']}")  # fmt: skip
 
 
 def kit_line(picked: Picked | dict | None, lang: str = "fr") -> str:
@@ -556,7 +593,7 @@ def kit_line(picked: Picked | dict | None, lang: str = "fr") -> str:
     c = picked.as_dict() if isinstance(picked, Picked) else dict(picked)
     fr = lang != "en"
     bits = []
-    if c.get("template") in BY_NAME:
+    if c.get("template") in BY_NAME and not c.get("free"):
         name = LABELS[c["template"]][0 if fr else 1]
         bits.append(f"modèle « {name} » du kit Bird" if fr else f'Bird kit template "{name}"')
     if c.get("patterns"):

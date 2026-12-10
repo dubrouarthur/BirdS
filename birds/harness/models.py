@@ -123,6 +123,8 @@ class ModelSpec:
     # (OpenAI tools API: the server's template and tool parser, images in the conversation); "auto" = "chat" only
     # for a generation that carries images, "raw" otherwise. A server that refuses the chat route falls back to raw.
     route: str = "raw"
+    # the model writes its pages its own way: no code-kit template, kit.css or snippets imposed (canvas_web.pick_kit)
+    free_code: bool = False
     env_route: str | None = None  # environment variable that overrides ``route`` (raw | chat | auto)
     env_context: str | None = None  # environment variable: the context the engine serves (--max-model-len / -c)
     # vision: the images of the turn go INTO the agent's own generations as image_url parts (chat route), in
@@ -213,6 +215,7 @@ BIRD_35B = ModelSpec(
     think_close="</think>",  # the template writes « reasoning</think>answer », trimmed, nothing in between
     route="auto",
     env_route="BIRD_MODEL_35B_ROUTE",
+    free_code=True,  # owner 10/12/2026: « il faut laisser le modèle coder »
     env_context="BIRD_MODEL_35B_CONTEXT",
     vision=True,
     # what one turn sends to the model: at most 8 images, longest side 1 568 px (re-encoded below it), 5 MB each

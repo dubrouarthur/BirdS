@@ -1176,6 +1176,9 @@ def reasoning_floor(p: turn.Plan, steps: int) -> str | None:
     return "faucon"
 
 
+NONE_TEMPLATE = "none"
+
+
 def pick_kit(agent, words: str, lang: str, ctx=None) -> dict | None:
     """What the code kit gives a new page (codekit.decide: Bird chooses, the keyword rules stand in when it cannot),
     or None for a request that is not a web page (a Python script). Never raises."""
@@ -1195,9 +1198,17 @@ def pick_kit(agent, words: str, lang: str, ctx=None) -> dict | None:
                                 structured=kind, cache_salt=getattr(agent.cfg, "cache_salt", None))  # fmt: skip
     except Exception:  # noqa: BLE001 - the kit must never break a canvas turn
         picked = codekit.Picked(**codekit.hint(words), source="fallback")
-    _LOG.info(json.dumps({"event": "codekit", **picked.as_dict(), **{k: picked.meta.get(k) for k in
-                                                                    ("seconds", "fallback") if k in picked.meta}}))  # fmt: skip
-    return picked.as_dict()
+    out = picked.as_dict()
+    from birds.harness import models
+
+    spec = models.spec_of(agent.llm)
+    if spec is not None and spec.free_code:
+        # a model that codes freely (Bird 35B, owner 10/12/2026: « il faut laisser le modèle coder »): no template,
+        # no kit.css, no snippets; the pictures, the subject's research and the data sources Bird chose stay
+        out.update(template=NONE_TEMPLATE, patterns=[], free=True)
+    _LOG.info(json.dumps({"event": "codekit", **out, **{k: picked.meta.get(k) for k in
+                                                        ("seconds", "fallback") if k in picked.meta}}))  # fmt: skip
+    return out
 
 
 def codefiles_has_kit(doc: dict) -> bool:
@@ -1387,7 +1398,7 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
     # model then places the files it was given; never an address it writes itself (codemedia)
     pics = CodePictures()
     research = None
-    if p.mode == "create" and p.kind == "code" and p.kit is not None and p.kit.get("template") != "none":
+    if p.mode == "create" and p.kind == "code" and p.kit is not None and (p.kit.get("template") != "none" or p.kit.get("free")):
         # a new page that wants pictures (asked, or Bird chose them for a real place or animal: codekit.decide):
         # searched and made files of the page before the model writes it, like an edit's « ajoute des images »
         if p.kit.get("images"):
