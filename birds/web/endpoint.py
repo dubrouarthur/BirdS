@@ -113,6 +113,11 @@ MESSAGES = {
         "Bird est en maintenance et revient très bientôt. Revenez un peu plus tard : votre message est conservé.",
         "Bird is under maintenance and will be back very soon. Come back a little later: your message is saved.",
     ),
+    # every hosted model switched off in the console (birds/web/model_switch.py): Bird in beta, back very soon
+    "models_disabled": (
+        "Bird est en bêta : nos modèles reviennent très vite.",
+        "Bird is in beta: our models will be back very soon.",
+    ),
     "unknown_model": (
         "Le serveur du modèle répond, mais ne connaît pas ce nom de modèle. Mettez dans « Nom du modèle » (ou BIRD_MODEL) le nom indiqué par le serveur du modèle après « Valid aliases ».",
         'The model server answers but does not know this model name. Set the model name (or BIRD_MODEL) to the name the model server lists after "Valid aliases".',

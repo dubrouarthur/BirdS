@@ -103,7 +103,9 @@ autres appareils s'arrêtent et gardent leurs copies (« La synchronisation est 
 - Rotation : mettre `k2:<nouvelle>,k1:<ancienne>` sur Vercel, redéployer, puis
   `.venv/bin/python -I scripts/rekey_workspace.py --batch 200` (même `BIRD_DATA_KEY`, `BIRD_SUPABASE_URL`,
   `BIRD_SUPABASE_SECRET_KEY`) ; il rescelle par compare-and-swap (clé et révision), sans changer les révisions ;
-  retirer `k1` quand il affiche « 0 left ». Copies de la clé : variables Vercel + une copie hors ligne chez le
+  retirer `k1` quand il affiche « 0 left » (code de sortie 0 ; 1 tant qu'il reste une ligne sur l'ancienne clé). Il
+  rescelle aussi les « Réglages sécurisés » de la console (`docs/ADMIN.md`, `bird.vault`, compare-and-swap sur la
+  révision) ; un réglage déjà illisible (sa clé est partie) se recolle dans `/admin`. Copies de la clé : variables Vercel + une copie hors ligne chez le
   propriétaire. Perdre la clé = perdre les copies du serveur (les appareils gardent les leurs).
 
 ## Mémoire

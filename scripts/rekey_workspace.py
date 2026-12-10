@@ -3,7 +3,11 @@
   1. put the new key first in BIRD_DATA_KEY ("k2:<new>,k1:<old>") on Vercel and redeploy;
   2. with the same BIRD_DATA_KEY, BIRD_SUPABASE_URL and BIRD_SUPABASE_SECRET_KEY in the environment:
        .venv/bin/python -I scripts/rekey_workspace.py --batch 200
-  3. when it prints « 0 left », drop the old key from BIRD_DATA_KEY and redeploy.
+  3. when it prints « 0 left » (exit status 0), drop the old key from BIRD_DATA_KEY and redeploy. Anything left
+     (exit status 1) still needs the old key: run it again, or paste the console's unreadable settings again.
+
+The console's sealed settings (« Réglages sécurisés », birds/web/vault.py) are re-sealed too, by compare-and-swap on
+their revision.
 
 Each row is opened with its own key and sealed again with the active one, then written by compare-and-swap on its old
 key id (and its revision): a row the person changed meanwhile is skipped and picked up by the next pass (it is already
@@ -69,7 +73,32 @@ def main() -> None:
             if left <= 0 or done == 0:
                 break
         left_all += max(left, 0)
+    from birds.web.accounts import SupabaseAuth
+
+    db = SupabaseAuth(os.environ["BIRD_SUPABASE_URL"], os.environ["BIRD_SUPABASE_SECRET_KEY"])
+    left_all += reseal_vault(lambda name, a: db.rpc(name, a, timeout=30), ring)
     print(f"{left_all} left")
+    if left_all:
+        sys.exit(1)  # never « done » while a row still needs the old key: do not drop it yet
+
+
+def reseal_vault(rpc, ring: crypto.Keyring) -> int:
+    """The console's sealed settings (birds/web/vault.py, 0018_vault.sql): the values left on another key. An
+    unreadable one (its key is already gone) cannot be re-sealed: paste it again in /admin → « Réglages sécurisés »."""
+    from birds.web import vault
+
+    v = vault.Vault(rpc, ring)
+    try:
+        got = v.reseal_all()
+    except vault.VaultError as e:
+        if e.code == "no_database":
+            return 0
+        print(json.dumps({"table": "vault", "error": e.code}), flush=True)
+        return 1  # unknown: the old key must stay
+    print(json.dumps({"table": "vault", **got}), flush=True)
+    if got["left"]:
+        print("vault: paste these settings again in /admin → « Réglages sécurisés » (their key is gone)", flush=True)
+    return int(got["left"])
 
 
 if __name__ == "__main__":

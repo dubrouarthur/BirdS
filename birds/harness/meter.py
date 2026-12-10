@@ -86,6 +86,9 @@ def _tokens(u: dict, side: str) -> int:
     return -(-int(u.get(f"{side}_chars") or 0) // CHARS_PER_TOKEN)
 
 
+tokens_of = _tokens  # one generation's prompt or completion tokens, as the report counts them (agent.think_tokens)
+
+
 def _cached(u: dict) -> int:
     """Prompt tokens of one generation served from the prefix cache, never more than its prompt."""
     try:
@@ -148,6 +151,9 @@ def report(
     out = {
         "prompt_tokens": tin,
         "completion_tokens": tout,
+        # the share of the completion tokens spent reasoning: the sum of the steps' ``think_tokens``
+        # (agent.think_tokens), so the panel's « dont réflexion » is the total of the trace's « Réflexion » lines
+        "reasoning_tokens": min(tout, sum(int(u.get("think_tokens") or 0) for u in usage)),
         "cached_tokens": cached,
         "generations": len(usage),
         "tokens_exact": exact,

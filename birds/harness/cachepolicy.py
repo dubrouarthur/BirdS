@@ -86,6 +86,8 @@ KINDS: dict[str, Kind] = {
     "fuel": Kind(10 * MIN, None, "Prix des carburants", "Fuel prices", "prix-carburants.gouv.fr (data.economie.gouv.fr)"),
     # the schools' directory (Annuaire de l'éducation): refreshed daily by the Ministry
     "schools": Kind(DAY, None, "Annuaire des établissements scolaires", "Schools directory", "Éducation nationale"),
+    # the official MCP registry (connect_mcp, docs/MCP.md): servers published or updated a few times a day at most
+    "connectors": Kind(DAY, None, "Registre des connecteurs MCP", "MCP connector registry", "Registre officiel MCP"),
     "fx": Kind("ecb", None, "Taux de change", "Exchange rates", "BCE",
                "BCE : gardés jusqu'à la publication suivante (16 h 05, jours TARGET)"),
     "routes": Kind(DAY, None, "Itinéraires", "Routes", "IGN Géoplateforme"),
@@ -119,6 +121,7 @@ EN = {
     "dpe": ("ADEME", ""),
     "fuel": ("prix-carburants.gouv.fr (data.economie.gouv.fr)", ""),
     "schools": ("French Ministry of Education", ""),
+    "connectors": ("Official MCP registry", ""),
     "fx": ("ECB", "ECB: kept until the next publication (16:05, TARGET days)"),
     "routes": ("IGN Géoplateforme", ""),
     "tenders": ("BOAMP", ""),
@@ -148,6 +151,7 @@ HOST_KIND = {
     "georisques.gouv.fr": "risks",
     "data.ademe.fr": "dpe",
     "data.economie.gouv.fr": "fuel",
+    "registry.modelcontextprotocol.io": "connectors",
     "www.ecb.europa.eu": "fx", "data-api.ecb.europa.eu": "fx",
     "boamp-datadila.opendatasoft.com": "tenders",
     "api.twelvedata.com": "quotes", "api.coingecko.com": "quotes",

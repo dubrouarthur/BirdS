@@ -2535,6 +2535,159 @@ body:has(#model-status:not([hidden])) .local-strip {
 .page-lead, .panel p, .fp-note, .fp-grid-label, .fp-eq-list li, .hint {
   text-wrap: pretty;
 }
+.empty-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  margin: 14px auto 0;
+  padding: 4px 12px 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface) 80%, transparent);
+  font: 500 var(--fs-xs) / 1.4 var(--sans);
+  letter-spacing: 0.01em;
+  color: var(--ink-2);
+  text-align: start;
+}
+.empty-brand::before {
+  content: "";
+  inline-size: 6px;
+  block-size: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.empty-brand + .empty-title {
+  margin-block-start: 12px;
+}
+@media (max-width: 520px) {
+  .empty-brand {
+      margin-block-start: 8px;
+      padding-block: 3px;
+    }
+  .empty-brand + .empty-title {
+      margin-block-start: 8px;
+    }
+  .fi-try {
+      padding-block-start: 8px;
+    }
+}
+.empty::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset-block-start: -48px;
+  inset-inline-start: 50%;
+  inline-size: min(720px, 130vw);
+  block-size: 360px;
+  margin-inline-start: calc(min(720px, 130vw) / -2);
+  background:
+    radial-gradient(closest-side at 40% 48%, color-mix(in srgb, var(--accent) 12%, transparent), transparent),
+    radial-gradient(closest-side at 64% 38%, color-mix(in srgb, var(--series-6) 8%, transparent), transparent);
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .empty::before {
+      animation: fx-drift 16s ease-in-out infinite alternate;
+    }
+  .empty-brand {
+      animation: fi-rise var(--dur-3) var(--ease-out) both;
+    }
+}
+@keyframes fx-drift {
+  from {
+    transform: translate3d(-3%, 0, 0) scale(1);
+  }
+  to {
+    transform: translate3d(3%, 12px, 0) scale(1.08);
+  }
+}
+.starter .starter-icon {
+  transition: color var(--dur-1) var(--ease);
+}
+.starter:hover .starter-icon {
+  color: var(--accent);
+}
+.starter {
+  transition:
+    border-color var(--dur-1) var(--ease),
+    background-color var(--dur-1) var(--ease),
+    transform var(--dur-1) var(--ease);
+}
+.starter:active {
+  transform: scale(0.985);
+}
+.composer {
+  transition:
+    border-color var(--dur-2) var(--ease),
+    box-shadow var(--dur-2) var(--ease);
+}
+.composer:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 38%, var(--control-line));
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--accent) 7%, transparent),
+    var(--shadow-lg);
+}
+.btn-send {
+  transition:
+    background-color var(--dur-1) var(--ease),
+    color var(--dur-1) var(--ease),
+    opacity var(--dur-2) var(--ease),
+    transform var(--dur-1) var(--ease);
+}
+.btn-send:not(:disabled):active {
+  transform: scale(0.9);
+}
+.btn {
+  transition:
+    background-color var(--dur-1) var(--ease),
+    border-color var(--dur-1) var(--ease),
+    color var(--dur-1) var(--ease),
+    transform var(--dur-1) var(--ease);
+}
+:is(.btn-quiet, .btn-chip, .btn-outline):active:not(:disabled), .mm-item:active {
+  transform: scale(0.97);
+}
+.btn-jump {
+  transition:
+    background-color var(--dur-1) var(--ease),
+    border-color var(--dur-1) var(--ease),
+    opacity var(--dur-2) var(--ease-out),
+    transform var(--dur-2) var(--ease-out);
+}
+.btn-jump:hover {
+  border-color: var(--control-line);
+  background: var(--surface-2);
+}
+.btn-jump:active {
+  transform: scale(0.92);
+}
+@starting-style {
+  .btn-jump {
+      opacity: 0;
+      transform: translateY(6px) scale(0.85);
+    }
+}
+.dock::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  inset-inline: 0;
+  inset-block-end: 100%;
+  block-size: 20px;
+  background: linear-gradient(to bottom, transparent, var(--bg));
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .btn, .btn-send, .btn-jump, .starter, .composer {
+      transition: none;
+    }
+  :is(.btn-quiet, .btn-chip, .btn-outline, .btn-send, .btn-jump):active, .btn-send:not(:disabled):active, .starter:active, .mm-item:active {
+      transform: none;
+    }
+}
 @media (max-width: 640px) {
   .composer-row {
       gap: 4px;

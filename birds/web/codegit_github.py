@@ -138,6 +138,16 @@ class Github:
                             "description": str(r.get("description") or "")[:200]})  # fmt: skip
         return out
 
+    def branches(self, owner: str, repo: str) -> list[str]:
+        """The repository's branch names (the first 100), for the branch picker of « Connecter un dépôt »."""
+        got = self.call("list_branches", {"owner": owner, "repo": repo, "perPage": 100})
+        out = []
+        for b in mcp_github._items(got):
+            name = b.get("name") if isinstance(b, dict) else None
+            if isinstance(name, str) and 0 < len(name) <= 100 and name not in out:
+                out.append(name)
+        return out
+
     def create_repo(self, name: str, private: bool, description: str = "") -> dict:
         got = self.call("create_repository", {"name": name, "description": description[:200], "private": private,
                                               "autoInit": True})  # fmt: skip
