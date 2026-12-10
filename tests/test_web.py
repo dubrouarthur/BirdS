@@ -1137,7 +1137,7 @@ def test_static_payload_budget():
     # sections, the conversation row's anchored menu, Ctrl/Cmd+K and Ctrl/Cmd+Shift+O, search snippets;
     # app.css +16.7 kB, first-screen.css +9.9 kB, app.js +10.2 kB, views.js +9.5 kB, model-picker.js +6.5 kB,
     # strings FR/EN +4.4 kB, index.html +3.4 kB, account/personal +2 kB; +62.6 kB): measured 4782952 on its branch (4720352 before)
-    # merged with UI/UX batch B (10/12/2026, +64.2 kB with first-screen.css regenerated): measured 5231692, ceiling 5233000
+    # merged with UI/UX batch B (10/12/2026, +64.2 kB with first-screen.css regenerated): measured 5231692, 5232282 with the « + » scope dot on a phone, ceiling 5233000
     assert total < 5233000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)

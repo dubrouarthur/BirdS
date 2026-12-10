@@ -9,7 +9,7 @@
 // English. No third-party request, no CSP or script error, no native dialog, no horizontal scroll.
 // ONLY=<config part> narrows the configs, PART=<name,name> the parts.
 const { chromium } = require("playwright");
-const { navTo } = require("./nav-ui"); // the profile menu's entries (UI/UX batch B)
+const { navTo, settingsSection } = require("./nav-ui"); // the profile menu's entries, Réglages sections (UI/UX batch B)
 const path = require("path");
 const fs = require("fs");
 
@@ -307,6 +307,8 @@ part("import", async (page, name, fail, shot) => {
   if (await page.evaluate(() => innerWidth < 900)) await page.click("#btn-menu");
   await page.waitForTimeout(300);
   await navTo(page, "#nav-settings");
+  await page.waitForSelector('[data-act="hi-open"]', { state: "attached", timeout: 15000 });
+  await settingsSection(page, '[data-act="hi-open"]'); // a phone opens Réglages as a list of sections: « Données »
   await page.waitForSelector('[data-act="hi-open"]', { timeout: 15000 });
   await page.locator('[data-act="hi-open"]').scrollIntoViewIfNeeded();
   await page.evaluate(() => scrollBy(0, 120));
@@ -351,6 +353,8 @@ part("import", async (page, name, fail, shot) => {
   if (await page.evaluate(() => innerWidth < 900)) await page.click("#btn-menu").catch(() => {});
   await page.waitForTimeout(300);
   await navTo(page, "#nav-settings");
+  await page.waitForSelector('[data-act="hi-open"]', { state: "attached", timeout: 15000 });
+  await settingsSection(page, '[data-act="hi-open"]'); // a phone opens Réglages as a list of sections: « Données »
   await page.waitForSelector('[data-act="hi-open"]', { timeout: 15000 });
   await page.setInputFiles('[data-act="hi-file"]', { name: "notes.json", mimeType: "application/json", buffer: Buffer.from('{"a":1}') });
   await page.waitForFunction(() => /ChatGPT/.test(document.getElementById("toasts")?.innerText || ""), null, { timeout: 8000 })
@@ -362,7 +366,12 @@ const hasHScroll = (page) => page.evaluate(() => document.documentElement.scroll
 
 // ---------------------------------------------------------------- 5. search sources and speed in « + Outils »
 async function openToolsMenu(page) {
-  await page.click("#btn-tools");
+  // a phone has one « + » (batch B: `[+] [Auto] … [send]`) whose menu holds « Outils et actions rapides »
+  if (await page.locator("#btn-tools").isVisible()) await page.click("#btn-tools");
+  else {
+    await page.click("#btn-photo");
+    await page.click("#plus-tools");
+  }
   await page.waitForSelector("#slash-menu:not([hidden]) .ss-box", { timeout: 8000 });
 }
 
@@ -393,6 +402,13 @@ part("scope", async (page, name, fail, shot) => {
   if (!(await page.locator("#slash-menu").isHidden())) fail("scope: Escape did not close the menu");
   if ((await page.evaluate(() => document.activeElement?.id)) !== "composer-input") fail("scope: Escape did not go back to the message box");
   if (!(await page.locator("#btn-tools.has-scope").count())) fail("scope: « + Outils » does not show the narrowed search");
+  // the visible button carries the dot: « + Outils » on a desk, « + » on a phone (UI/UX batch B)
+  const dot = await page.evaluate(() => {
+    const b = ["btn-tools", "btn-photo"].map((id) => document.getElementById(id)).find((e) => e?.offsetParent);
+    const pseudo = b?.id === "btn-photo" ? "::before" : "::after";
+    return b ? getComputedStyle(b, pseudo).content !== "none" && b.classList.contains("has-scope") : false;
+  });
+  if (!dot) fail("scope: the visible « + » / « + Outils » shows no dot for the narrowed search");
   await shot("5-scope-mark");
   // the request carries the choice; the model still decides whether to search
   const bodies = [];

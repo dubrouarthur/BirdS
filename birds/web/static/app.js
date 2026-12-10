@@ -2630,6 +2630,11 @@ function markScope() {
   if (mark) btn?.setAttribute("aria-description", mark);
   else btn?.removeAttribute("aria-description");
   if (btn) btn.title = mark;
+  // a phone's « + » holds « Outils » (UI/UX batch B): it carries the same dot and description
+  const plus = $("btn-photo");
+  plus?.classList.toggle("has-scope", !!mark);
+  if (mark) plus?.setAttribute("aria-description", mark);
+  else plus?.removeAttribute("aria-description");
 }
 /** « + Outils »: the whole catalogue above the message box, keyboard ready (arrows, Enter, Escape). */
 function openTools() {
