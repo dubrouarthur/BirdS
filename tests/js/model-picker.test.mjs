@@ -5,8 +5,12 @@ import { test } from "node:test";
 
 import {
   DEFAULT_MODEL,
+  acceptsImages,
   answeredBy,
+  capabilityHints,
   effectiveModel,
+  offersThinking,
+  shortTokens,
   hostedModels,
   labelOf,
   modelForRequest,
@@ -86,4 +90,36 @@ test("labels: the selector's and the model that answered a turn", () => {
   assert.equal(answeredBy({ model_id: "bird-35b", model_label: "Bird 35B" }, "x"), "Bird 35B");
   assert.equal(answeredBy({ model: "adubrou/Bird-S-4B" }, "Bird S 4B"), "Bird S 4B"); // an older turn
   assert.equal(answeredBy(null, "Bird S 4B"), "Bird S 4B");
+});
+
+// ---- capabilities (birds/harness/models.py ``capabilities``): hints in the menu, images and reasoning per model
+const withCaps = (m, c) => ({ ...m, capabilities: c });
+const capsHealth = {
+  models: [
+    withCaps(four, { images: "read", thinking: true, effort: false, tools: true, context_tokens: 8192 }),
+    withCaps(big(true), { images: "native", thinking: true, effort: true, tools: true, context_tokens: 1048576 }),
+  ],
+};
+
+test("each row says what the model can do, FR and EN", () => {
+  const fr = pickerRows(capsHealth, "server", "fr");
+  assert.deepEqual(fr[0].hints, ["Lit les images", "Réflexion", "Outils", "Contexte 8 k"]);
+  assert.deepEqual(fr[1].hints, ["Voit les images", "Réflexion approfondie", "Outils", "Contexte 1 M"]);
+  const en = pickerRows(capsHealth, "server", "en");
+  assert.deepEqual(en[1].hints, ["Sees images", "Deep reasoning", "Tools", "1M context"]);
+  assert.equal(shortTokens(131072), "128 k");
+});
+
+test("an older server without capabilities: no hints, images and reasoning as before", () => {
+  assert.deepEqual(pickerRows(health(big(true)), "server", "fr")[0].hints, []);
+  assert.equal(acceptsImages("bird-35b", health(big(true)), "server"), true);
+  assert.equal(offersThinking("bird-35b", health(big(true)), "server"), true);
+});
+
+test("a model that reads no images refuses them, one that cannot reason hides Mode Réflexion", () => {
+  const blind = { models: [withCaps(four, { images: null, thinking: false, tools: true, context_tokens: 8192 }), big(false)] };
+  assert.equal(acceptsImages("bird-s-4b", blind, "server"), false);
+  assert.equal(offersThinking("bird-s-4b", blind, "server"), false);
+  assert.equal(acceptsImages("bird-35b", capsHealth, "server"), true);
+  assert.deepEqual(capabilityHints({ caps: null }), []);
 });

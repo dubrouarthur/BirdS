@@ -4,6 +4,7 @@
 import { blobs as keptBlobs } from "./keep.js";
 import {
   $,
+  activeMode,
   announce,
   fmtBytes,
   fmtInt,
@@ -190,6 +191,13 @@ const fit = (w, h, side) => {
 };
 
 export async function addImage(file, onChange) {
+  // the model the message goes with must read images (/api/health capabilities); said plainly, never sent unread
+  const md = await import("./model-picker-data.js");
+  if (!md.acceptsImages(state.prefs.hostedModel || md.DEFAULT_MODEL, state.health, activeMode())) {
+    const id = md.effectiveModel(state.prefs.hostedModel || md.DEFAULT_MODEL, state.health, activeMode());
+    toast(t("att.img.model", { name: md.labelOf(id, state.health, "Bird") }), "error");
+    return;
+  }
   const lim = state.health?.image_limits || {};
   const minPixels = lim.min_pixels || 200_000;
   const minSide = lim.min_side || 300;

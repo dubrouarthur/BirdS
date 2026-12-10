@@ -622,24 +622,35 @@ def build_server_backend(s: Settings) -> Backend | None:
         from transformers import AutoTokenizer
 
         tok = AutoTokenizer.from_pretrained(s.tokenizer)
-    from birds.harness import answer_cache
+    from birds.harness import answer_cache, models
 
+    # the model behind BIRD_BASE_URL (BIRD_SERVED_MODEL): Bird S 4B, as always, or Bird 35B in a Bird local installed
+    # with it; then its profile (template, identity, vision, autonomy, budgets) applies, exactly as on its own endpoint
+    m = models.spec(getattr(s, "served_model", None))
+    client = CompletionsClient(s.base_url, s.model, s.api_key, timeout=s.max_seconds)
+    config, history = harness_config(s), (s.history_tokens, s.history_msg_tokens)
+    if m.key != models.DEFAULT:
+        from birds.harness.template import TemplateTokenizer
+
+        client.model_spec, client.route = m, m.route
+        tok = tok or models.tokenizer_for(TemplateTokenizer(), m, own=models.template_of(m))
+        config, history = {**config, **m.config()}, (m.history_tokens, m.history_msg_tokens)
     # the memo of repeated questions wraps the hosted model's one client (BIRD_ANSWER_CACHE: shadow | on)
-    llm = answer_cache.wrap(CompletionsClient(s.base_url, s.model, s.api_key, timeout=s.max_seconds), s)
+    llm = answer_cache.wrap(client, s)
     backend = HarnessBackend(
         llm,
         tok,
         kind="completions",
         model=s.model,
         workspace=s.workspace,
-        config=harness_config(s),
+        config=config,
         http=fetch_client(s),
-        history_tokens=s.history_tokens,
-        msg_cap_tokens=s.history_msg_tokens,
+        history_tokens=history[0],
+        msg_cap_tokens=history[1],
         cache_isolation=s.cache_isolation,
     )
     backend.canvas = s.canvas
-    backend.model_key = "bird-s-4b"  # birds/harness/models.py: the default model
+    backend.model_key = m.key  # birds/harness/models.py: the default model, or the one a Bird local serves
     return backend
 
 
@@ -925,7 +936,7 @@ def create_app(
         outbound.register(epnt.base_url, "model")
     selector = models_web.Hosted(
         server, models_web.build_extra(s, harness_config, fetch_client) if server_backend is None and server else {},
-        preferred=getattr(s, "model_eval", "") or None)
+        preferred=getattr(s, "model_eval", "") or None, served=getattr(s, "served_model", None))
     limiter = RateLimiter(s.rate_limit)
     chat_streams = StreamSlots(s.chat_streams_per_client, s.max_seconds + s.chat_overrun_seconds + 60)
     img_limiter = RateLimiter(s.img_rate_limit)

@@ -15,6 +15,10 @@
 #
 # Réglages (variables d'environnement, toutes facultatives) :
 #   BIRD_MODEL      modèle Hugging Face à servir            (défaut : adubrou/Bird-S-4B)
+#   BIRD_SERVED_MODEL  bird-35b : Bird 35B (35 milliards de paramètres, conçu en France, vision comprise) avec
+#                   llama.cpp, pour les machines qui ont la mémoire : 48 Go ou plus (Q4_K_M, 36 Go à télécharger),
+#                   72 Go ou plus (Q8_0, 60 Go)                (défaut : Bird-S-4B)
+#   BIRD_GGUF       fichier GGUF : Q8_0 | Q5_K_M | Q4_K_M (Bird-S-4B), Q4_K_M | Q8_0 (Bird 35B) (défaut : selon la mémoire)
 #   HF_TOKEN        jeton Hugging Face si le modèle est privé
 #   BIRD_VLLM_URL   un serveur compatible OpenAI déjà lancé (ex. http://127.0.0.1:8000/v1) : vLLM n'est pas installé
 #   BIRD_PORT       port de Bird                             (défaut : 8765)
@@ -389,6 +393,19 @@ LLAMA_ALIAS="Bird-S-4B"
 GGUF_REPO="${BIRD_GGUF_REPO:-adubrou/Bird-S-4B-GGUF}"
 GGUF_DIR="$BIRD_HOME/models/Bird-S-4B-GGUF"
 MMPROJ_FILE="mmproj-bird-s-4b-f16.gguf"  # la vision (images en entrée)
+# Bird 35B (BIRD_SERVED_MODEL=bird-35b) : le même chemin llama.cpp, son dépôt GGUF et sa vision ; chaque fichier est en
+# plusieurs morceaux, llama.cpp lit le premier et trouve les autres. Bird local sert alors Bird 35B (même variable).
+case "${BIRD_SERVED_MODEL:-}" in
+  bird-35b)
+    LLAMA_ALIAS="Bird-35B"
+    GGUF_REPO="${BIRD_GGUF_REPO:-adubrou/bird-35b-v3-gguf}"
+    GGUF_DIR="$BIRD_HOME/models/bird-35b-v3-gguf"
+    MMPROJ_FILE="mmproj-bird-35b-v3-f16.gguf"
+    export BIRD_SERVED_MODEL ;;
+  "" | bird-s-4b) BIRD_SERVED_MODEL="" ;;
+  *) die "BIRD_SERVED_MODEL=$BIRD_SERVED_MODEL : modèle inconnu. Choisissez bird-35b (Bird 35B) ou bird-s-4b (Bird-S-4B)." ;;
+esac
+is_35b() { [ "${BIRD_SERVED_MODEL:-}" = bird-35b ]; }
 
 # llama_sha ARCHIVE : la somme SHA-256 de chaque archive de la release épinglée, relevée en la téléchargeant ; une
 # archive sans somme ici n'est jamais lancée
@@ -462,12 +479,42 @@ llama_detect() {
 # Q5_K_M (3,1 Go, 93,5 %) avec 8 Go ou moins : Q8_0, la vision (0,7 Go) et 8 192 jetons de cache (~1,2 Go) dépassent
 # ce qu'un Mac de 8 Go laisse à Metal, et un PC de 8 Go n'aurait plus de place pour le reste
 llama_quant() {
+  if is_35b; then  # Bird 35B : Q8_0 (60 Go) quand la mémoire le porte largement, sinon Q4_K_M (36 Go)
+    case "${BIRD_GGUF:-}" in Q8_0 | Q4_K_M) echo "$BIRD_GGUF"; return 0 ;; esac
+    if [ "${RAM_GB:-0}" -ge 96 ]; then echo Q8_0; else echo Q4_K_M; fi
+    return 0
+  fi
   case "${BIRD_GGUF:-}" in Q8_0 | Q5_K_M | Q4_K_M) echo "$BIRD_GGUF"; return 0 ;; esac
   if [ "${RAM_GB:-0}" -gt 0 ] && [ "$RAM_GB" -le 8 ]; then echo Q5_K_M; else echo Q8_0; fi
 }
 # llama_ctx : le contexte (jetons) selon la mémoire : 16 384 à partir de 16 Go, sinon 8 192
 llama_ctx() {
+  if is_35b && [ "${RAM_GB:-0}" -ge 64 ]; then echo 32768; return 0; fi  # Bird 35B : de longs documents d'un coup
   if [ "${RAM_GB:-0}" -ge 16 ]; then echo 16384; else echo 8192; fi
+}
+# llama_need QUANT -> "mémoire|disque" (Go) : ce que Bird 35B demande à la machine, le modèle, sa vision, le cache des
+# conversations et le système compris (à télécharger : 36 Go en Q4_K_M, 60 Go en Q8_0, plus 0,9 Go de vision)
+llama_need() {
+  case "$1" in Q8_0) echo "72|64" ;; *) echo "48|40" ;; esac
+}
+# llama_fits QUANT : Bird 35B ne démarre que sur une machine qui a la mémoire ; sinon un message clair, avant tout
+# téléchargement. Mémoire inconnue (0) : on essaie, l'échelle de démarrage dira ce qu'il en est
+llama_fits() {
+  is_35b || return 0
+  need="$(llama_need "$1")"; need="${need%%|*}"
+  if [ "${RAM_GB:-0}" -eq 0 ] || [ "$RAM_GB" -ge "$need" ]; then return 0; fi
+  if [ "$1" = Q8_0 ] && [ "$RAM_GB" -ge 48 ]; then
+    die "Bird 35B en Q8_0 demande $need Go de mémoire ; cette machine en a $RAM_GB. Relancez avec BIRD_GGUF=Q4_K_M (48 Go suffisent)."
+  fi
+  die "Bird 35B demande $need Go de mémoire ou plus ; cette machine en a $RAM_GB. Bird-S-4B, lui, y tourne : relancez sans BIRD_SERVED_MODEL."
+}
+# gguf_first QUANT : le fichier que llama.cpp ouvre pour Bird 35B, relatif à GGUF_DIR : le premier morceau
+# (…-00001-of-0000N.gguf), sinon le fichier unique ; vide s'il n'est pas encore là
+gguf_first() {
+  [ -d "$GGUF_DIR" ] || return 0
+  f="$(cd "$GGUF_DIR" && find . -path ./.cache -prune -o -type f -name "*$1*-00001-of-*.gguf" -print 2>/dev/null | sort | head -n 1)"
+  [ -n "$f" ] || f="$(cd "$GGUF_DIR" && find . -path ./.cache -prune -o -type f -name "*$1*.gguf" ! -name "mmproj*" -print 2>/dev/null | sort | head -n 1)"
+  printf '%s' "${f#./}"
 }
 # llama_on ACCÉLÉRATION : ce qui fait les calculs, en clair
 llama_on() {
@@ -559,6 +606,42 @@ get_gguf() {
     need_space "$BIRD_HOME" 1 "finir le téléchargement du modèle (il reprendra où il s'est arrêté)"  # disque plein ?
     die "Téléchargement du modèle impossible : vérifiez votre connexion et votre accès à $GGUF_REPO (hf auth login)."
   fi
+}
+# get_gguf_parts QUANT : Bird 35B, tous les morceaux du fichier choisi et sa vision, dans ~/.bird/models ; GGUF_FILE
+# en sortie (le premier morceau, que llama.cpp ouvre). Un téléchargement interrompu reprend où il s'était arrêté.
+get_gguf_parts() {
+  HF="$VENV/bin/hf"
+  if [ ! -x "$HF" ]; then
+    "$VENV/bin/python" -m pip install -q huggingface_hub >>"$LOGS/llama-install.log" 2>&1 \
+      || die "Installation de l'outil Hugging Face impossible. Journal : $LOGS/llama-install.log"
+  fi
+  first="$(gguf_first "$1")"
+  if [ -n "$first" ] && [ -s "$GGUF_DIR/$MMPROJ_FILE" ]; then
+    # déjà là : une vérification rapide (un morceau manquant est complété), et sans réseau on garde les fichiers
+    { "$HF" download "$GGUF_REPO" --include "*$1*" --local-dir "$GGUF_DIR" >/dev/null \
+      && "$HF" download "$GGUF_REPO" "$MMPROJ_FILE" --local-dir "$GGUF_DIR" >/dev/null; } 2>>"$LOGS/llama-install.log" \
+      || say "Vérification auprès de Hugging Face impossible (réseau ou connexion) : le modèle déjà téléchargé est utilisé."
+    GGUF_FILE="$first"
+    return 0
+  fi
+  llama_hf_login
+  need="$(llama_need "$1")"; gb="${need#*|}"  # les morceaux, la vision et une marge
+  have=0
+  for f in "$GGUF_DIR"/*"$1"*.gguf "$GGUF_DIR"/*/*"$1"*.gguf "$GGUF_DIR/$MMPROJ_FILE" \
+    "$GGUF_DIR"/.cache/huggingface/download/*.incomplete "$GGUF_DIR"/.cache/huggingface/download/*/*.incomplete; do
+    [ -f "$f" ] && have=$((have + $(wc -c <"$f" | tr -dc 0-9)))
+  done
+  gb=$((gb - have / 1073741824)); [ "$gb" -ge 1 ] || gb=1
+  need_space "$BIRD_HOME" "$gb" "Bird 35B"
+  case "$1" in Q8_0) size=60 ;; *) size=36 ;; esac
+  say "Téléchargement de Bird 35B ($1, $size Go en plusieurs morceaux) et de sa vision (une seule fois ; reprend où il s'était arrêté)…"
+  if ! "$HF" download "$GGUF_REPO" --include "*$1*" --local-dir "$GGUF_DIR" >/dev/null \
+    || ! "$HF" download "$GGUF_REPO" "$MMPROJ_FILE" --local-dir "$GGUF_DIR" >/dev/null; then
+    need_space "$BIRD_HOME" 1 "finir le téléchargement du modèle (il reprendra où il s'est arrêté)"  # disque plein ?
+    die "Téléchargement du modèle impossible : vérifiez votre connexion et votre accès à $GGUF_REPO (hf auth login)."
+  fi
+  GGUF_FILE="$(gguf_first "$1")"
+  [ -n "$GGUF_FILE" ] || die "Aucun fichier $1 de Bird 35B dans $GGUF_REPO : choisissez l'autre avec BIRD_GGUF (Q4_K_M ou Q8_0)."
 }
 # llama_key : une clé aléatoire pour l'API du modèle (fichier 0600, réutilisée) et l'en-tête que curl lit dans un fichier
 llama_key() {
@@ -680,9 +763,13 @@ llama_reason() {
 # run_llamacpp : Bird servi par llama.cpp sur cette machine ; BASE_URL et MODEL_LABEL en sortie
 run_llamacpp() {
   llama_detect
-  quant="$(llama_quant)"; ctx="$(llama_ctx)"; GGUF_FILE="Bird-S-4B-$quant.gguf"
+  quant="$(llama_quant)"; ctx="$(llama_ctx)"; GGUF_FILE="Bird-S-4B-$quant.gguf"; name="Bird"
+  if is_35b; then
+    llama_fits "$quant"  # avant tout téléchargement : la machine a-t-elle la mémoire ?
+    GGUF_FILE="$(gguf_first "$quant")"; name="Bird 35B"
+  fi
   BASE_URL="http://127.0.0.1:$LLAMA_PORT/v1"
-  say "Machine : $(llama_on "$LLAMA_ACCEL"), ${RAM_GB:-?} Go de mémoire — Bird $quant, contexte de $ctx jetons."
+  say "Machine : $(llama_on "$LLAMA_ACCEL"), ${RAM_GB:-?} Go de mémoire — $name $quant, contexte de $ctx jetons."
   if [ "$LLAMA_ACCEL" = cpu ]; then
     say "Sans puce graphique utilisable, Bird tourne sur le processeur : il marche, mais lentement (de 2 à 10 mots par seconde selon la machine). Un Mac à puce Apple ou une carte NVIDIA le rend bien plus rapide."
   fi
@@ -706,7 +793,7 @@ run_llamacpp() {
     die "Impossible de récupérer llama.cpp (github.com injoignable ?). Journal : $LOGS/llama-install.log. Ou lancez un serveur compatible OpenAI (LM Studio, Ollama…) puis relancez avec BIRD_VLLM_URL=http://127.0.0.1:1234/v1."
   fi
   ok "llama.cpp $LLAMA_TAG prêt ($LLAMA_BIN)"
-  get_gguf "$GGUF_FILE"
+  if is_35b; then get_gguf_parts "$quant"; else get_gguf "$GGUF_FILE"; fi
   ok "Modèle $GGUF_FILE dans $GGUF_DIR"
   stop_previous_llama
   [ -n "$LLAMA_PORT_ASKED" ] || LLAMA_PORT=8080  # sans choix de la personne : le premier port libre dès 8080
@@ -721,7 +808,7 @@ run_llamacpp() {
     saved="$s_accel|$s_ctx"
     set -- "$saved|réglages de votre dernier démarrage" "$@"
   fi
-  say "Démarrage de Bird ($quant) avec llama.cpp…"
+  say "Démarrage de $name ($quant) avec llama.cpp…"
   n=0; started=""; main_bin="$LLAMA_BIN"
   for attempt in "$@"; do
     accel="${attempt%%|*}"; rest="${attempt#*|}"; c="${rest%%|*}"; label="${rest#*|}"
@@ -741,7 +828,8 @@ run_llamacpp() {
     llama_retry "$why" "$accel" || die "llama.cpp s'est arrêté : $why. Journal : $LOGS/llama.log"
     say "« $label » n'a pas démarré ($why)."
   done
-  [ -n "$started" ] || { rm -f "$LLAMA_CONF"; die "Bird ne tient pas dans la mémoire de cette machine (${RAM_GB:-?} Go), même avec un contexte réduit. Fermez des applications, ou choisissez le fichier plus léger : BIRD_GGUF=Q5_K_M. Journaux : $LOGS"; }
+  lighter=Q5_K_M; ! is_35b || lighter=Q4_K_M
+  [ -n "$started" ] || { rm -f "$LLAMA_CONF"; die "$name ne tient pas dans la mémoire de cette machine (${RAM_GB:-?} Go), même avec un contexte réduit. Fermez des applications, ou choisissez le fichier plus léger : BIRD_GGUF=$lighter. Journaux : $LOGS"; }
   printf '%s|%s|%s|%s|%s\n' "$LLAMA_DEVICE" "$GGUF_FILE" "$accel" "$c" "$LLAMA_PORT" >"$LLAMA_CONF"
   if [ -n "$saved" ] && [ "$accel|$c" = "$saved" ]; then ok "Réglages de votre dernier démarrage repris, sans nouvel essai."
   elif [ "$n" -gt 1 ]; then ok "Bird démarre en « $label » (retenu pour les prochains démarrages)."; fi
@@ -756,6 +844,11 @@ if [ -n "${BIRD_VLLM_URL:-}" ]; then
   BASE_URL="${BIRD_VLLM_URL%/}"
   up "$BASE_URL" || die "Aucun serveur compatible OpenAI ne répond sur $BASE_URL."
   ok "Serveur du modèle existant : $BASE_URL"
+elif is_35b; then
+  # Bird 35B sur cette machine : llama.cpp (Metal sur un Mac à puce Apple, Vulkan ou le processeur), sa version GGUF
+  # et sa vision, si la mémoire le porte
+  say "Bird 35B : 35 milliards de paramètres, conçu en France, servi par llama.cpp sur cette machine."
+  run_llamacpp
 else
   BASE_URL="http://127.0.0.1:$VLLM_PORT/v1"
   # un vLLM qui sert un AUTRE modèle sur ce port : l'arrêter, puis démarrer Bird
@@ -983,7 +1076,7 @@ while [ -L "$self" ]; do  # « bird » dans ~/.local/bin est un lien vers ~/.bir
 done
 BIRD_HOME="$(cd "$(dirname "$self")" && pwd)"
 LOGS="$BIRD_HOME/logs"
-BIRD_PORT=8765; VLLM_PORT=8000; BASE_URL=""; MODEL_ID=""; EXTERNAL=""; WINDOWS=""
+BIRD_PORT=8765; VLLM_PORT=8000; BASE_URL=""; MODEL_ID=""; EXTERNAL=""; WINDOWS=""; SERVED_MODEL=""
 # shellcheck disable=SC1091  # written by install.sh, single-quoted values
 [ -f "$BIRD_HOME/bird.conf" ] && . "$BIRD_HOME/bird.conf"
 BASE_URL="${BASE_URL:-http://127.0.0.1:$VLLM_PORT/v1}"
@@ -1192,6 +1285,7 @@ cmd_start() {
   export BIRD_QUICK=1 BIRD_HOME BIRD_PORT VLLM_PORT
   if [ -n "$EXTERNAL" ]; then export BIRD_VLLM_URL="$BASE_URL"
   elif [ -n "$MODEL_ID" ]; then export BIRD_MODEL="$MODEL_ID"; fi
+  [ -z "$SERVED_MODEL" ] || export BIRD_SERVED_MODEL="$SERVED_MODEL"  # Bird 35B reste Bird 35B
   sh "$inst"
 }
 
@@ -1251,6 +1345,7 @@ q() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }  # une valeur
   echo "# réglages de « bird start » (écrits par install.sh)"
   echo "BIRD_PORT=$(q "$BIRD_PORT")"; echo "VLLM_PORT=$(q "$VLLM_PORT")"; echo "BASE_URL=$(q "$BASE_URL")"
   echo "MODEL_ID=$(q "$MODEL_ID")"; echo "EXTERNAL=$(q "$EXTERNAL")"; echo "WINDOWS=$(q "$WINDOWS")"
+  echo "SERVED_MODEL=$(q "${BIRD_SERVED_MODEL:-}")"
 } >"$BIRD_HOME/bird.conf"
 
 # « bird » dans le PATH, seulement sans risque : ~/.local/bin existe déjà, et rien d'autre n'y porte ce nom

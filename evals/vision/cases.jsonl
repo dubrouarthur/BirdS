@@ -1,0 +1,8 @@
+{"id": "vision-invoice-total-fr", "lang": "fr", "image": "invoice_fr", "prompt": "Quel est le total TTC de cette facture ?", "expect_all": ["1248,60"], "forbid": ["1040,50"]}
+{"id": "vision-invoice-number-fr", "lang": "fr", "image": "invoice_fr", "prompt": "Quel est le numéro de cette facture et qui l'a émise ?", "expect_all": ["2026-118", "atelier sorel"]}
+{"id": "vision-receipt-total-en", "lang": "en", "image": "receipt_en", "prompt": "What is the total on this receipt?", "expect_all": ["42.50"]}
+{"id": "vision-chart-max-fr", "lang": "fr", "image": "bars_fr", "prompt": "Quel mois a la barre la plus haute sur ce graphique, et quelle est sa valeur ?", "expect_all": ["fév", "30"]}
+{"id": "vision-chart-describe-en", "lang": "en", "image": "bars_en", "prompt": "Describe this chart in two sentences.", "expect_all": ["feb"], "expect_any": ["bar", "column"]}
+{"id": "vision-table-extract-fr", "lang": "fr", "image": "table_fr", "prompt": "Extrais ce tableau en Markdown, sans rien ajouter.", "expect_all": ["lyon", "lille", "nantes", "522250", "236710", "323204", "|"]}
+{"id": "vision-table-question-en", "lang": "en", "image": "table_en", "prompt": "Which city in this screenshot has the smallest population?", "expect_all": ["lille"], "forbid": ["nantes has the smallest"]}
+{"id": "vision-scan-title-fr", "lang": "fr", "image": "scan_fr", "prompt": "Recopie le titre de cette page scannée, mot pour mot.", "expect_all": ["compte rendu", "comité de pilotage"]}

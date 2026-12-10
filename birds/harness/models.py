@@ -111,6 +111,28 @@ class ModelSpec:
     energy: Mapping | None = None
     active_params_b: float | None = None  # parameters active per token, for the panel's compute comparison
     autonomy: Autonomy = field(default_factory=Autonomy)
+    # ---- capabilities (docs/MODELS.md § 2)
+    params_b: float | None = None  # total parameters, in billions (what the model says of itself)
+    # its own chat template, vendored next to this module (None: the ChatML template of birds/harness/template.py)
+    template: str | None = None
+    # what follows the kept reasoning when the harness closes it itself (budget forcing, a cut answer continued):
+    # the shape the template gives a finished reasoning, so a prefilled prompt is one the model was trained on
+    think_close: str = "\n</think>\n\n"
+    # route of the agent's generations: "raw" = /v1/completions with the prompt rendered here (byte-identical to the
+    # training format, Bird S 4B's only route); "chat" = /v1/chat/completions with the messages and the tools
+    # (OpenAI tools API: the server's template and tool parser, images in the conversation); "auto" = "chat" only
+    # for a generation that carries images, "raw" otherwise. A server that refuses the chat route falls back to raw.
+    route: str = "raw"
+    env_route: str | None = None  # environment variable that overrides ``route`` (raw | chat | auto)
+    env_context: str | None = None  # environment variable: the context the engine serves (--max-model-len / -c)
+    # vision: the images of the turn go INTO the agent's own generations as image_url parts (chat route), in
+    # addition to the transcription every model gets (the text the later turns keep). Limits per turn below.
+    vision: bool = False
+    image_limits: Mapping = field(default_factory=lambda: {"count": 0, "side": 0, "bytes": 0})
+    # who the model is, said in the system prompt of every generation it answers (None: the trained persona alone)
+    identity: Mapping | None = None
+    # Bird local: what the installer downloads and the memory it needs (None: the installer's own default model)
+    local_files: Mapping | None = None
 
     def template_kwargs(self, thinking: bool, level: str | None = None) -> dict:
         """The chat template's keyword arguments for this generation (thinking on or off, effort of the level)."""
@@ -165,7 +187,9 @@ BIRD_35B = ModelSpec(
     env_base="BIRD_MODEL_35B_BASE_URL",
     env_model="BIRD_MODEL_35B",
     env_key="BIRD_MODEL_35B_API_KEY",
-    context_tokens=1_000_000,
+    # config.json of the model repository: max_position_embeddings (text_config) = the tokenizer's model_max_length
+    # = 1 048 576. The engine serves what its own --max-model-len / -c allows; a refusal still corrects it (llm.py).
+    context_tokens=1_048_576,
     max_tokens=8192,
     history_tokens=48000,
     history_msg_tokens=16000,
@@ -178,10 +202,38 @@ BIRD_35B = ModelSpec(
               "thinking": {"temperature": 1.0, "top_p": 0.95, "top_k": 20}},  # fmt: skip
     description={"fr": "Notre modèle le plus puissant, pour les tâches de bureau exigeantes",
                  "en": "Our most powerful model, for demanding office work"},  # fmt: skip
-    local=False,
+    local=True,  # Bird local offers it to the machines with enough memory (local_files)
     energy=None,  # no sourced figure yet: the panel says « estimation à venir »
-    active_params_b=None,
+    # 8 of 256 experts per token plus the shared expert and attention: about 3 billion parameters work per token
+    # (config.json: num_experts_per_tok 8, moe_intermediate_size 512, hidden_size 2048, 40 layers)
+    active_params_b=3.0,
     autonomy=LOOSE,
+    params_b=35.0,
+    template="chat_template_35b.jinja",
+    think_close="</think>",  # the template writes « reasoning</think>answer », trimmed, nothing in between
+    route="auto",
+    env_route="BIRD_MODEL_35B_ROUTE",
+    env_context="BIRD_MODEL_35B_CONTEXT",
+    vision=True,
+    # what one turn sends to the model: at most 8 images, longest side 1 568 px (re-encoded below it), 5 MB each
+    image_limits={"count": 8, "side": 1568, "bytes": 5_000_000},
+    identity={
+        "fr": "Ton modèle est Bird 35B : 35 milliards de paramètres, conçu en France par Bird Models. Quand on te "
+              "demande qui tu es, quel est ton modèle ou ta taille, réponds que tu es Bird et que ton modèle est "
+              "Bird 35B, 35 milliards de paramètres, conçu en France ; ne cite aucun autre nom de modèle ni d'éditeur.",
+        "en": "Your model is Bird 35B: 35 billion parameters, designed in France by Bird Models. When asked who you "
+              "are, which model you are or how large, answer that you are Bird and that your model is Bird 35B, "
+              "35 billion parameters, designed in France; never name another model or maker.",
+    },
+    # the GGUF build (llama.cpp): files split in parts (llama.cpp opens the first and reads the rest), the vision
+    # projector at the repository's root. Memory = weights + vision + context cache + the system
+    local_files={
+        "repo": "adubrou/bird-35b-v3-gguf",
+        "mmproj": "mmproj-bird-35b-v3-f16.gguf",
+        "quants": {"Q4_K_M": {"gb": 36, "min_memory_gb": 48, "disk_gb": 40},
+                   "Q8_0": {"gb": 60, "min_memory_gb": 72, "disk_gb": 64}},
+        "default": "Q4_K_M",
+    },
 )
 
 REGISTRY: dict[str, ModelSpec] = {m.key: m for m in (BIRD_S_4B, BIRD_35B)}
@@ -204,6 +256,11 @@ class Endpoint:
     base_url: str
     model: str
     api_key: str | None = field(default=None, repr=False)
+    route: str = "raw"
+    context: int | None = None  # what the engine serves, when the deployment says it
+
+
+ROUTES = ("raw", "chat", "auto")
 
 
 def endpoint(m: ModelSpec, env: Mapping[str, str]) -> Endpoint | None:
@@ -212,39 +269,131 @@ def endpoint(m: ModelSpec, env: Mapping[str, str]) -> Endpoint | None:
     base = get(m.env_base)
     if not base:
         return None
-    return Endpoint(base, get(m.env_model) or m.served, get(m.env_key))
+    route = (get(m.env_route) or "").lower() if m.env_route else ""
+    ctx = get(m.env_context) if m.env_context else None
+    context = int(ctx) if ctx and ctx.isdigit() and int(ctx) >= 1024 else None
+    return Endpoint(base, get(m.env_model) or m.served, get(m.env_key), route if route in ROUTES else m.route,
+                    context)
+
+
+def template_of(m: ModelSpec):
+    """The prompt renderer of ``m``'s own chat template (a TemplateTokenizer), or None (the default ChatML one)."""
+    if not m.template:
+        return None
+    from pathlib import Path
+
+    from birds.harness.template import TemplateTokenizer
+
+    return TemplateTokenizer(Path(__file__).with_name(m.template).read_text(encoding="utf-8"))
+
+
+def close_reasoning(tok, think: str) -> str:
+    """What follows a rendered thinking prompt to close the reasoning ``think`` (kept, possibly empty) in the shape
+    the model's template gives a finished one: Bird S 4B « think\\n</think>\\n\\n », Bird 35B « think</think> »."""
+    close = getattr(tok, "think_close", None) or BIRD_S_4B.think_close
+    think = think or ""
+    if close == BIRD_S_4B.think_close:
+        return (think + "\n" if think else "") + "</think>\n\n"  # byte for byte what the harness always wrote
+    return think.strip() + close
 
 
 # ---------------------------------------------------------------- the prompt renderer, per model
 
 
+class Rendered(str):
+    """A rendered prompt (the text the raw route sends) that also carries what the chat route sends instead: the
+    messages, the tools, the turn's images and the template's keyword arguments. A prompt extended by the harness
+    (``head + closed``) is a plain ``str`` again: it can only go the raw route."""
+
+    chat: dict | None = None
+
+
 class ModelTemplate:
-    """The tokenizer the agent renders prompts with, sending this model's thinking kwargs (and the effort of the
-    run's Mode Réflexion level) to the chat template. ``with_level`` returns a copy for one run: nothing is shared
-    between two turns."""
+    """The tokenizer the agent renders prompts with, for one model: its own chat template (``own``; the default
+    ChatML one otherwise), its thinking kwargs and the effort of the run's Mode Réflexion level, its identity in the
+    system message, the turn's images for the chat route. ``with_level`` / ``with_images`` / ``bound`` return a copy
+    for one run: nothing is shared between two turns.
+
+    ``bound(llm)``: when the turn moved to the fallback model (``TurnClient``), prompts are rendered for the model
+    really reached, with ``inner`` (the default template) and no kwarg, identity or image of the chosen one."""
 
     is_template_only = True
 
-    def __init__(self, inner, model: ModelSpec, level: str | None = None):
+    def __init__(self, inner, model: ModelSpec, level: str | None = None, *, own=None, images=None, llm=None):
         self.inner, self.model, self.level = inner, model, level
+        self.own = own if own is not None else inner
+        self.images, self.llm = list(images or []), llm
+
+    def _copy(self, **kw) -> ModelTemplate:
+        d = {"level": self.level, "own": self.own, "images": self.images, "llm": self.llm, **kw}
+        return ModelTemplate(self.inner, self.model, d.pop("level"), **d)
 
     def with_level(self, level: str | None) -> ModelTemplate:
-        return ModelTemplate(self.inner, self.model, level)
+        return self._copy(level=level)
+
+    def with_images(self, images) -> ModelTemplate:
+        """The turn's images (data URLs, already sized by ``vision.prepare``), for a model that reads them."""
+        return self._copy(images=list(images or []) if self.model.vision else [])
+
+    def bound(self, llm) -> ModelTemplate:
+        return self._copy(llm=llm)
+
+    @property
+    def fallen_back(self) -> bool:
+        m = spec_of(self.llm) if self.llm is not None else None
+        switched = getattr(self.llm, "switched", None)
+        return bool(switched) or (m is not None and m.key != self.model.key)
+
+    @property
+    def think_close(self) -> str:
+        return BIRD_S_4B.think_close if self.fallen_back else self.model.think_close
 
     def __getattr__(self, name):
+        if name.startswith("__"):
+            raise AttributeError(name)
         return getattr(self.inner, name)
 
     def apply_chat_template(self, messages, tools=None, enable_thinking=False, **kw):
+        if self.fallen_back:
+            return self.inner.apply_chat_template(messages, tools=tools, enable_thinking=bool(enable_thinking), **kw)
         extra = self.model.template_kwargs(bool(enable_thinking), self.level)
         extra.pop("enable_thinking", None)
-        return self.inner.apply_chat_template(messages, tools=tools, enable_thinking=bool(enable_thinking),
-                                              **{**kw, **extra})
+        messages = with_identity(messages, self.model)
+        text = self.own.apply_chat_template(messages, tools=tools, enable_thinking=bool(enable_thinking),
+                                            **{**kw, **extra})
+        if not isinstance(text, str) or not kw.get("add_generation_prompt"):
+            return text
+        out = Rendered(text)
+        out.chat = {"messages": messages, "tools": list(tools or []), "images": list(self.images),
+                    "kwargs": self.model.template_kwargs(bool(enable_thinking), self.level)}
+        return out
 
 
-def tokenizer_for(tok, m: ModelSpec):
-    """``tok`` unchanged for a model whose template takes only enable_thinking (the 4B: byte-identical prompts)."""
+def with_identity(messages, m: ModelSpec) -> list:
+    """``messages`` with ``m``'s identity sentence at the end of the first system message (one added when there is
+    none). French unless the system message is English (« You are Bird »). Never twice."""
+    if not m.identity:
+        return messages
+    msgs = list(messages)
+    first = next((i for i, x in enumerate(msgs) if x.get("role") == "system"), None)
+    text = str(msgs[first].get("content") or "") if first is not None else ""
+    lang = "en" if text.lstrip().startswith("You ") else "fr"
+    line = m.identity[lang]
+    if line in text:
+        return msgs
+    if first is None:
+        return [{"role": "system", "content": line}, *msgs]
+    msgs[first] = {**msgs[first], "content": (text.rstrip() + "\n\n" + line) if text.strip() else line}
+    return msgs
+
+
+def tokenizer_for(tok, m: ModelSpec, own=None):
+    """``tok`` unchanged for a model whose template takes only enable_thinking and that has no template, identity
+    or vision of its own (the 4B: byte-identical prompts). ``own``: the model's own renderer (``template_of``)."""
     plain = dict(m.thinking_on) == {"enable_thinking": True} and dict(m.thinking_off) == {"enable_thinking": False}
-    return tok if plain and not m.effort_key else ModelTemplate(tok, m)
+    if plain and not m.effort_key and own is None and not m.identity and not m.vision:
+        return tok
+    return ModelTemplate(tok, m, own=own)
 
 
 # ---------------------------------------------------------------- one turn, one model
@@ -395,15 +544,38 @@ REASONS = {
     "not_configured": {"fr": "Bientôt disponible", "en": "Coming soon"},
     "down": {"fr": "Momentanément indisponible", "en": "Temporarily unavailable"},
     "online_only": {"fr": "En ligne uniquement", "en": "Online only"},
+    "not_installed": {"fr": "Non installé sur cet ordinateur", "en": "Not installed on this computer"},
 }
 
 
-def public(m: ModelSpec, *, available: bool, reason: str | None, default: bool) -> dict:
-    """What the page's selector gets for one model: never an endpoint, a served name or a key."""
+def public(m: ModelSpec, *, available: bool, reason: str | None, default: bool,
+           context: int | None = None) -> dict:  # fmt: skip
+    """What the page's selector gets for one model: never an endpoint, a served name or a key. ``context``: what the
+    deployment's engine serves, when it is said (``BIRD_MODEL_35B_CONTEXT``); else the model's own window."""
     return {"id": m.key, "label": m.label, "description": dict(m.description), "available": bool(available),
-            "reason": reason, "reason_text": dict(REASONS[reason]) if reason in REASONS else None,
-            "local": m.local, "default": default,
+            "reason": reason, "reason_text": reason_text(m, reason),
+            "local": m.local, "default": default, "capabilities": capabilities(m, context),
             "energy": energy_public(m)}  # fmt: skip
+
+
+def reason_text(m: ModelSpec, reason: str | None) -> dict | None:
+    """The selector's reason, FR/EN. A model Bird local can install says the memory it needs, honestly."""
+    if reason == "not_installed":
+        gb = capabilities(m)["local_memory_gb"]
+        if gb:
+            return {"fr": f"À installer : {gb} Go de mémoire ou plus", "en": f"To install: {gb} GB of memory or more"}
+    return dict(REASONS[reason]) if reason in REASONS else None
+
+
+def capabilities(m: ModelSpec, context: int | None = None) -> dict:
+    """The selector's hints and the composer's switches (model-picker-data.js): how the model reads images
+    (« native »: it sees them; « read »: they are transcribed for it, the only way Bird S 4B reads them), whether it
+    reasons (Mode Réflexion) and with an effort per level, tools, the context it is served with, and for Bird local
+    the memory its file needs."""
+    q = (m.local_files or {}).get("quants", {}).get((m.local_files or {}).get("default", ""), {})
+    return {"images": "native" if m.vision else "read", "thinking": True, "effort": bool(m.effort_key),
+            "tools": True, "context_tokens": int(min(context, m.context_tokens) if context else m.context_tokens),
+            "max_output_tokens": m.max_tokens, "local_memory_gb": q.get("min_memory_gb")}  # fmt: skip
 
 
 def energy_public(m: ModelSpec) -> dict:
