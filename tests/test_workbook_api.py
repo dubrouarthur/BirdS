@@ -232,6 +232,37 @@ def test_a_panel_turn_sends_its_selection(client):
         assert client.post("/api/chat", json=chat).status_code == 422, bad
 
 
+def test_a_selection_in_several_parts_reaches_the_harness_and_a_figure_comes_back(client):
+    """Ctrl + click: every range goes with the turn (10/12/2026); « somme de la sélection » is computed by the harness
+    on all of them and comes back as the card's figure, never as a new version."""
+    chat = {"messages": [{"role": "user", "content": "fais la somme de la sélection"}], "lang": "fr",
+            "attachments": [{"name": "classeur_ventes.xlsx", "content": B64, "encoding": "base64", "fresh": True,
+                             "selection": {"sheet": "Ventes", "range": "E4:E5", "ranges": ["E12:E13", "E4:E5"]}}]}  # fmt: skip
+    card = next(e for e in events(client.post("/api/chat", json=chat)) if e["type"] == "answer")["widgets"][0]
+    assert card["calc"]["range"] == "Ventes!E12:E13, Ventes!E4:E5" and card["calc"]["value"] == 14.5 + 31 + 41 + 55
+    assert card["calc"]["text"].startswith("141,5") and "patch" not in card and card["version"] == 1
+    assert [n["ask"] for n in card["next"]][:2] == ["Moyenne de Ventes!E12:E13, Ventes!E4:E5",
+                                                    "Maximum de Ventes!E12:E13, Ventes!E4:E5"]  # fmt: skip
+    # the same range typed in the message, as in a spreadsheet, with nothing selected
+    chat["attachments"][0].pop("selection")
+    chat["messages"][0]["content"] = "moyenne de E4:E7"
+    card = next(e for e in events(client.post("/api/chat", json=chat)) if e["type"] == "answer")["widgets"][0]
+    assert card["calc"]["fn"] == "mean" and card["calc"]["value"] == 29.75
+    # selected in the open sheet with no chip (the message box, « Tout le classeur »): sent soft, used only when the
+    # words point at it — « mets en euros » stays a request about the workbook, « ces cellules » reads the selection
+    chat["attachments"][0]["selection"] = {"sheet": "Ventes", "range": "D4:D15", "soft": True}
+    chat["messages"][0]["content"] = "mets en euros"
+    card = next(e for e in events(client.post("/api/chat", json=chat)) if e["type"] == "answer")["widgets"][0]
+    assert all(o.get("range") != "Ventes!D4:D15" for o in ((card.get("patch") or {}).get("ops") or {}).get("ops", []))
+    chat["messages"][0]["content"] = "quel est le maximum de ces cellules ?"
+    card = next(e for e in events(client.post("/api/chat", json=chat)) if e["type"] == "answer")["widgets"][0]
+    assert card["calc"]["range"] == "Ventes!D4:D15" and card["calc"]["fn"] == "max"
+    # refused before anything runs: a range that is not A1, more than ten ranges
+    for bad in (["E4:E5", "=1+1"], ["A1"] * 11, "E4:E5"):
+        chat["attachments"][0]["selection"] = {"sheet": "Ventes", "range": "E4:E5", "ranges": bad}
+        assert client.post("/api/chat", json=chat).status_code == 422, bad
+
+
 def test_window_carries_the_look_of_the_cells_and_the_export_keeps_it(client):
     """The « Mise en forme » block of the grid: a style patch is a version like any other, the window says how each
     cell looks (read in the file, never guessed) and the downloaded .xlsx holds it."""

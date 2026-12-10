@@ -48,6 +48,19 @@ export function rangeName(sheet, sel) {
   return `${plain ? sheet : `'${sheet.replace(/'/g, "''")}'`}!${ref}`;
 }
 
+/** What the person selected in the sheet open beside the chat, for a message typed in the main message box (app.js
+ * asks with `bird:selection-request`): the active range and, after Ctrl + click, every range. Nothing for the cell
+ * the sheet opened on, a preview, or the full-screen viewer (the chat is not visible there: its own panel sends). */
+export function openSelection(v, { any = false } = {}) {
+  if (!v || (!any && v.mode !== "split") || !v.sheet || v.previewing || !v.sel) return null;
+  const many = v.ranges();
+  const one = many.length === 1 && many[0].r0 === many[0].r1 && many[0].c0 === many[0].c1;
+  if (one && (v.picks || 0) <= 1) return null;
+  const ranges = many.map((x) => rangeName("", x));
+  return { kind: "workbook", name: v.att.name, sheet: v.sheet.name, range: ranges[ranges.length - 1],
+    ...(ranges.length > 1 ? { ranges } : {}) }; // prettier-ignore
+}
+
 // ------------------------------------------------------------------ the selection: several ranges, as in Excel
 
 /** A range with its corners in order: {r0, c0, r1, c1}, r0 ≤ r1 and c0 ≤ c1. */
@@ -619,6 +632,8 @@ export const WORDS = {
       form_controls: "{n} contrôle(s) de formulaire", x14_rules: "{n} règle(s) avancée(s)", threaded_comments: "{n} fil(s) de commentaires",
       chart_styles: "{n} style(s) de graphique", custom_xml: "{n} partie(s) XML personnalisée(s)" },
     confirmQ: "Appliquer ?", refused: "Modification refusée : {why}", unchanged: "Rien à changer : {where} est déjà comme demandé.", nofix: "Aucun point corrigeable dans {where} : rien n'a été modifié.", rowsHead: "Numéros de ligne", fileGone: "Joignez à nouveau le fichier pour l'ouvrir ou le télécharger.",
+    calcCite: "Calculé par Bird sur {numbers} nombres ({cells} cellules) de « {name} ».",
+    calcCount: "{numbers} nombres sur {cells} cellules, calculé par Bird.",
     before: "avant", after: "après", changed: "Changements", explain: "Formule de {ref}", value: "Valeur", precedents: "Antécédents",
     englishNames: "Noms anglais", nameBox: "Cellule", formulaBar: "Formule ou valeur", close: "Fermer", sheetsTabs: "Feuilles",
     sum: "Somme", mean: "Moyenne", count: "Nb", askBird: "Demander à Bird", askPrefix: "Sur {range} : ", loading: "Ouverture du classeur…",
@@ -648,7 +663,7 @@ export const WORDS = {
       panel: "Bird dans le classeur", title: "Bird", sub: "agit dans votre classeur", close: "Fermer le panneau Bird",
       placeholder: "Demandez à Bird d'agir sur la sélection…", placeholderAll: "Demandez à Bird d'agir sur le classeur…",
       send: "Envoyer", stop: "Arrêter", chip: "Sélection {range}", chipRemove: "Retirer la sélection {range} du contexte",
-      chipOnly: "plage active seule · {n} autres plages non transmises", chipOnlyOne: "plage active seule · 1 autre plage non transmise",
+      chipOnly: "et {n} autres plages sélectionnées", chipOnlyOne: "et 1 autre plage sélectionnée",
       chipAll: "Tout le classeur", chipBack: "Utiliser la sélection", suggestions: "Suggestions pour la sélection",
       empty: "Demandez sur tout le classeur, ou sélectionnez des cellules et pressez le bouton Bird à leur coin. Bird agit directement dans la feuille : chaque changement est une nouvelle version, annulable.",
       working: "Bird travaille sur le classeur…", nCells: "{n} cellules modifiées", nCell1: "1 cellule modifiée",
@@ -689,6 +704,8 @@ export const WORDS = {
       form_controls: "{n} form control(s)", x14_rules: "{n} advanced rule(s)", threaded_comments: "{n} comment thread(s)",
       chart_styles: "{n} chart style(s)", custom_xml: "{n} custom XML part(s)" },
     confirmQ: "Apply?", refused: "Change refused: {why}", unchanged: "Nothing to change: {where} is already as asked.", nofix: "Nothing to fix in {where}: nothing was changed.", rowsHead: "Row numbers", fileGone: "Attach the file again to open or download it.",
+    calcCite: "Computed by Bird on {numbers} numbers ({cells} cells) of “{name}”.",
+    calcCount: "{numbers} numbers out of {cells} cells, computed by Bird.",
     before: "before", after: "after", changed: "Changes", explain: "Formula of {ref}", value: "Value", precedents: "Precedents",
     englishNames: "English names", nameBox: "Cell", formulaBar: "Formula or value", close: "Close", sheetsTabs: "Sheets",
     sum: "Sum", mean: "Average", count: "Count", askBird: "Ask Bird", askPrefix: "On {range}: ", loading: "Opening the workbook…",
@@ -718,7 +735,7 @@ export const WORDS = {
       panel: "Bird in the workbook", title: "Bird", sub: "works in your workbook", close: "Close the Bird panel",
       placeholder: "Ask Bird to act on the selection…", placeholderAll: "Ask Bird to act on the workbook…",
       send: "Send", stop: "Stop", chip: "Selection {range}", chipRemove: "Remove the selection {range} from the context",
-      chipOnly: "active range only · {n} other ranges not sent", chipOnlyOne: "active range only · 1 other range not sent",
+      chipOnly: "and {n} other selected ranges", chipOnlyOne: "and 1 other selected range",
       chipAll: "Whole workbook", chipBack: "Use the selection", suggestions: "Suggestions for the selection",
       empty: "Ask about the whole workbook, or select cells and press the Bird button at their corner. Bird acts right in the sheet: every change is a new version you can undo.",
       working: "Bird is working on the workbook…", nCells: "{n} cells changed", nCell1: "1 cell changed",

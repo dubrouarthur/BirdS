@@ -5,6 +5,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
+import { install } from "../fixtures/fakedom.mjs";
+
+install();
+const { selectionOf } = await import("../../birds/web/static/core.js");
+const K = await import("../../birds/web/static/workbook-core.js");
+
 const APP = readFileSync(new URL("../../birds/web/static/app.js", import.meta.url), "utf8");
 
 test("runTurn sends each workbook attachment's patch log", () => {
@@ -24,8 +30,53 @@ const WB = readFileSync(new URL("../../birds/web/static/workbook.js", import.met
 const SA = readFileSync(new URL("../../birds/web/static/sheet-assist.js", import.meta.url), "utf8");
 
 test("the selection of a panel question reaches the server with its file", () => {
-  assert.match(APP, /lastUser\?\.scope\?\.name === name && lastUser\.scope\.range/);
-  assert.match(APP, /\{ selection: \{ sheet: lastUser\.scope\.sheet, range: lastUser\.scope\.range \} \}/);
+  assert.match(APP, /\.\.\.selectionOf\(lastUser, name\),/);
+  const user = { scope: { kind: "workbook", name: "v.xlsx", sheet: "Ventes", range: "D4:D15" } };
+  assert.deepEqual(selectionOf(user, "v.xlsx"), { selection: { sheet: "Ventes", range: "D4:D15" } });
+  assert.deepEqual(selectionOf(user, "autre.xlsx"), {}); // another file of the conversation: nothing
+  assert.deepEqual(selectionOf({ scope: { ...user.scope, range: "=1+1" } }, "v.xlsx"), {});
+  assert.deepEqual(selectionOf({ scope: { ...user.scope, range: undefined } }, "v.xlsx"), {}); // the whole workbook
+});
+
+// 10/12/2026 — « on dirait que les sélections ne renvoient rien au modèle »: a message typed in the main message box
+// while the sheet is open beside the chat carries what is selected there, and Ctrl + click sends every range.
+test("a message typed in the message box carries the selection of the sheet open beside the chat", () => {
+  assert.match(APP, /new CustomEvent\("bird:selection-request", \{ detail: d \}\)/);
+  assert.match(APP, /const sheetSel = scope\?\.range \? null : openSheetSelection\(conv, scope\);/);
+  assert.match(APP, /\.\.\.\(sheetSel \? \{ sel: sheetSel \} : \{\}\),/);
+  // only for a file of this conversation
+  assert.match(APP, /\(conv\.attachments \|\| \[\]\)\.some\(\(a\) => a\.name === sc\.name && !a\.lost\)/);
+  assert.match(WB, /document\.addEventListener\("bird:selection-request", \(e\) => \{\n\s+const scope = K\.openSelection\(viewer, /);
+  const sel = { kind: "workbook", name: "v.xlsx", sheet: "Ventes", range: "E4:E5", ranges: ["E12:E13", "E4:E5", "x"] };
+  assert.deepEqual(selectionOf({ sel }, "v.xlsx"), { selection: { sheet: "Ventes", range: "E4:E5", ranges: ["E12:E13", "E4:E5"], soft: true } });
+  // the panel's own scope wins over the sheet's selection
+  assert.deepEqual(selectionOf({ scope: { ...sel, range: "A1", ranges: undefined }, sel }, "v.xlsx"), { selection: { sheet: "Ventes", range: "A1" } });
+  const many = Array.from({ length: 14 }, (_, i) => `A${i + 1}`);
+  assert.equal(selectionOf({ sel: { ...sel, ranges: many } }, "v.xlsx").selection.ranges.length, 10);
+});
+
+test("what the open sheet answers: the person's selection, every range of a Ctrl + click, never the opening cell", () => {
+  const v = (over = {}) => ({ mode: "split", sheet: { name: "Ventes" }, att: { name: "v.xlsx" }, previewing: false, picks: 2,
+    sel: { r0: 4, c0: 5, r1: 7, c1: 5 }, extra: [], ranges() { return [...this.extra, this.sel]; }, ...over }); // prettier-ignore
+  assert.deepEqual(K.openSelection(v()), { kind: "workbook", name: "v.xlsx", sheet: "Ventes", range: "E4:E7" });
+  assert.deepEqual(K.openSelection(v({ extra: [{ r0: 12, c0: 5, r1: 13, c1: 5 }] })),
+    { kind: "workbook", name: "v.xlsx", sheet: "Ventes", range: "E4:E7", ranges: ["E12:E13", "E4:E7"] }); // prettier-ignore
+  const cell = { r0: 1, c0: 1, r1: 1, c1: 1 };
+  assert.equal(K.openSelection(v({ sel: cell, picks: 1 })), null); // the cell the sheet opened on
+  assert.deepEqual(K.openSelection(v({ sel: cell, picks: 3 }))?.range, "A1"); // a cell the person clicked
+  assert.equal(K.openSelection(v({ mode: "full" })), null); // full screen: only the workbook's own panel asks
+  assert.equal(K.openSelection(v({ mode: "full" }), { any: true }).range, "E4:E7");
+  assert.equal(K.openSelection(v({ previewing: true })), null);
+  assert.equal(K.openSelection(null), null);
+  // the panel sends every range too, the active one last
+  assert.match(SA, /this\.v\.extra\?\.length \? this\.v\.ranges\(\)\.map\(\(x\) => K\.rangeName\("", x\)\)/);
+  assert.match(APP, /\.\.\.\(ranges\.length > 1 \? \{ ranges \} : \{\}\) \}; \/\/ prettier-ignore/);
+});
+
+test("a figure of the selection is drawn from the card, in the chat and in the panel", () => {
+  assert.match(WB, /if \(card\.calc\) parts\.push\(calcSection\(card, lang\)\);/);
+  assert.match(SA, /if \(card\.calc\) parts\.push\(this\.calcNode\(card\)\);/);
+  for (const lang of ["fr", "en"]) assert.ok(K.L(lang).calcCite && K.L(lang).calcCount, lang);
 });
 
 test("the panel asks through app.js, validated, and hears each turn's news once per frame", () => {

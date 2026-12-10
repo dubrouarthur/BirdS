@@ -632,3 +632,18 @@ export function b64ToBytes(b64) {
 
 export const uid = (prefix) =>
   `${prefix}${Date.now().toString(36)}${(state.seq++).toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+
+// ---------------------------------------------------------------- the selection a turn carries (workbook)
+export const A1_RANGE = /^[A-Z]{1,3}\d{1,7}(:[A-Z]{1,3}\d{1,7})?$/;
+
+/** The selection a turn carries for the workbook `name`: {selection: {sheet, range, ranges?, soft?}} or {}. From the
+ * chip of the workbook's Bird panel (`scope`: the request is about these cells), or what was selected in the open
+ * sheet when the message was typed with no chip (`sel`, sent `soft`: used only when the words point at it, « la
+ * sélection », « ces cellules », « ici »). */
+export function selectionOf(user, name) {
+  const sc = [user?.scope, user?.sel].find((x) => x && x.name === name && typeof x.range === "string" && A1_RANGE.test(x.range));
+  if (!sc || typeof sc.sheet !== "string" || !sc.sheet || sc.sheet.length > 64) return {};
+  const ranges = Array.isArray(sc.ranges) ? sc.ranges.filter((r) => typeof r === "string" && A1_RANGE.test(r)).slice(0, 10) : [];
+  return { selection: { sheet: sc.sheet, range: sc.range, ...(ranges.length > 1 ? { ranges } : {}),
+    ...(sc === user.sel ? { soft: true } : {}) } }; // prettier-ignore
+} // prettier-ignore

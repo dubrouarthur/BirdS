@@ -145,8 +145,7 @@ def numbers(prep) -> list[float]:
             out += [c.get(k) for k in ("after", "value", "new") if isinstance(c.get(k), int | float)]
         for c in (card.get("explain") or {}).get("cells") or []:
             out.append(c.get("value"))
-        sel = card.get("selection_stats") or {}
-        out += [v for v in sel.values() if isinstance(v, int | float)]
+        out.append((card.get("calc") or {}).get("value"))
     res = getattr(prep, "result", None) or {}
     if res.get("scalar") is not None:
         out.append(res["scalar"])
@@ -178,7 +177,7 @@ def judge(prep, check) -> tuple[str, str]:
         if not got:
             return "none", shown
         # the figure itself, as the result (never one cell among a whole table echoed back)
-        direct = [res.get("scalar")] + [x for x in (card.get("selection_stats") or {}).values()] + [
+        direct = [res.get("scalar"), (card.get("calc") or {}).get("value")] + [
             x for row in ((card.get("query") or {}).get("rows") or [])[:2] for x in row]  # fmt: skip
         return ("ok" if any(close(x, check[1]) for x in direct) else "wrong"), shown
     if kind == "rows":

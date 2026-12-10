@@ -330,6 +330,18 @@ function explainSection(card, lang) {
           h("li", null, h("span", { class: "wb-ref", text: p.ref }), h("span", { text: p.text }))))) : null))); // prettier-ignore
 }
 
+/** One figure of a range (« somme de la sélection »): the value Bird computed, the cells it read. */
+function calcSection(card, lang) {
+  const w = L(lang);
+  const c = card.calc;
+  if (!c) return null;
+  return h("section", { class: "wb-sec wb-calc" },
+    h("h4", { class: "wb-h" }, h("span", { text: c.label }), h("span", { class: "wb-ref wb-calc-range", text: c.range })),
+    h("p", { class: "wb-calc-value" }, h("strong", { text: c.text ?? K.fmtNumber(c.value, lang) })),
+    c.headers?.length ? h("p", { class: "wb-muted wb-calc-cols", text: c.headers.join(" · ") }) : null,
+    h("p", { class: "wb-cite" }, icon("shield"), h("span", { text: fill(w.calcCite, { numbers: K.fmtNumber(c.numbers, lang, 0), cells: K.fmtNumber(c.cells, lang, 0), name: card.name }) }))); // prettier-ignore
+}
+
 function queryGrid(q, lang, limit) {
   const cols = q.columns || [];
   const rows = (q.rows || []).slice(0, limit);
@@ -407,6 +419,7 @@ export function renderWorkbookCard(card, turn) {
   if (card.intent === "audit") parts.push(auditSection(card, lang, true));
   if (card.explain) parts.push(explainSection(card, lang));
   if (card.query) parts.push(querySection(card, lang, att, live));
+  if (card.calc) parts.push(calcSection(card, lang));
   if (card.intent !== "audit" && card.audit?.line && !card.patch?.confirm) parts.push(auditSection(card, lang, false));
   const keep = K.preservationLines(card.preservation, lang);
   if (keep.length) parts.push(h("div", { class: "wb-keep" }, keep.map((x) => h("p", null, icon("info"), h("span", { text: x })))));
@@ -423,6 +436,7 @@ export function workbookText(card) {
   const lang = langOf(card);
   const out = [`${card.name} — ${K.statsLine(card.stats, lang)}`];
   for (const x of card.patch?.lines || []) out.push(`- ${x}`);
+  if (card.calc) out.push(`${card.calc.label} ${card.calc.range} : ${card.calc.text ?? card.calc.value}`);
   if (card.audit?.line) out.push(card.audit.line);
   return out.join("\n");
 }
@@ -433,6 +447,12 @@ export function workbookText(card) {
 // choice is remembered in this browser. Phones and tablets keep the full-screen dialog.
 
 let viewer = null;
+
+if (typeof document !== "undefined")
+  document.addEventListener("bird:selection-request", (e) => {
+    const scope = K.openSelection(viewer, { any: !!e.detail?.any });
+    if (scope && e.detail && typeof e.detail === "object") e.detail.scope = scope;
+  });
 let seq = 0;
 let openSeq = 0; // two quick clicks on two cards: only the last one opens
 
@@ -1400,6 +1420,7 @@ class Viewer {
     const r = Math.min(Math.max(1, at.r), s.rows);
     const c = Math.min(Math.max(1, at.c), s.cols);
     if (!extend && !this.keepRanges(add)) return false; // ten ranges already: the selection stays as it is
+    this.picks = (this.picks || 0) + 1; // past the opening cell, the selection is the person's
     this.cur = { r, c };
     if (extend) {
       this.sel.r1 = r;

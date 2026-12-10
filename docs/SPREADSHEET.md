@@ -48,6 +48,25 @@ l'améliore et le rend en nouvelle version téléchargeable — son propre class
   macros, tableaux croisés, liaisons externes) ; à l'export, comparaison avant / après partie par partie. Les macros
   `.xlsm` sont gardées telles quelles (jamais exécutées), les tableaux croisés sont actualisés à l'ouverture.
 
+## Contrat d'interaction : la sélection, les opérations, le calcul (10/12/2026)
+
+Ce que la page envoie, ce que le modèle voit, ce que le harnais exécute. Chaque étape a son test.
+
+| Étape | Contenu | Test |
+|---|---|---|
+| Page → requête | `attachments[].selection = {sheet, range, ranges?, soft?}`. `range` : la plage active (A1) ; `ranges` : toutes les plages d'une sélection Ctrl + clic (10 au plus, l'active en dernier) ; `soft: true` quand aucune puce ne dit que la demande porte sur la sélection (zone de message du chat avec la feuille ouverte à côté, panneau sur « Tout le classeur »). | `tests/js/workbook-app.test.mjs` (`selectionOf`, `openSelection`) |
+| Requête → serveur | `WbSelection` (pydantic) : plages A1 seulement, 10 au plus, sinon 422 avant toute exécution. | `tests/test_workbook_api.py` |
+| Serveur → harnais | `hooks.prepare(selection=…)` : une sélection `soft` n'est retenue que si les mots la désignent (« la sélection », « ces cellules », « ici », « ça », « cette colonne ») ; une sélection portée par la puce du panneau est la plage par défaut de la demande. | `tests/test_workbook_api.py`, `tests/test_workbook_planner.py` |
+| Harnais → modèle | Ligne « Sélection : Ventes!E4:E15 (E Prix) ; 12 cellules, 12 nombres : somme …, moyenne …, min …, max … ; valeurs : … » (≤ 600 caractères, 8 valeurs au plus) : le modèle voit ce que la personne a sous les yeux. | `tests/test_workbook_planner.py` |
+| Modèle → harnais | Une sortie structurée : chaque opération est un objet typé avec **ses** arguments (`sort_range {region, by}`, `style {range, bold, fill…}`, `set_formula {range, formula}`, `cond_format {range, rule, value, fill}`…), construit à partir de `ops._KEYS` ; `calc {fn, range}` pour un chiffre d'une plage (`sum, mean, median, min, max, count`). | `tests/test_workbook_planner.py` (schéma = `ops._KEYS`) |
+| Exécution | Les opérations passent `ops.validate` puis `ops.apply` : une nouvelle version, annulable. `calc` est calculé par `workbook/calc.py` : un chiffre, jamais une version. Une plage tapée dans la demande (« moyenne de E4:E7 », « somme de E4:E5, E12:E13 ») vaut sélection. | `tests/test_workbook_planner.py`, `tests/test_workbook_api.py` |
+| Carte | `card.calc = {fn, label, range, value, text, unit, cells, filled, numbers, headers}` : le chiffre en grand, la plage, les colonnes lues, « Calculé par Bird sur N nombres (N cellules) », puis deux autres chiffres de la même plage en suites cliquables. | captures `calc-*` (10/12) |
+
+Demandes couvertes sur la sélection : somme, moyenne, médiane, min, max, nombre ; tri de la colonne ; gras, italique,
+souligné, alignement, couleur de fond ou de texte ; effacer ; graphique ; explication de la cellule. Sur le tableau :
+ligne de total, format conditionnel (« mets en rouge les montants supérieurs à 1000 »), formule écrite dans une
+cellule (« écris en J1 la somme des montants »), colonne calculée dite en mots (« 20 % du montant »).
+
 ## Interface
 
 - **Carte dans le chat** (`workbook.js`, chargé à la première carte) : fichier et statistiques, puce de version
@@ -191,6 +210,9 @@ du test est au niveau du bruit de cette machine, avant comme après). Routage in
 concerné. Poids : +48 ko pour `workbook.js`, `workbook-core.js` et `workbook.css` (chargés à l'ouverture d'un
 classeur), +6 ko sur la page ; budget de `test_static_payload_budget` relevé à 3 940 000 (mesuré 3 920 251 avec le
 travail en cours sur la phase de réflexion dans le même arbre).
+
+Sélection et opérations « comme dans Excel » (10/12/2026) : `docs/measures/sheets-2026-12-10.md`
+(`scripts/sheet_asks_eval.py`, 38 demandes : règles 15 → 34, Bird en direct 14 → 36, aucune réponse fausse).
 
 ---
 

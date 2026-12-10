@@ -190,8 +190,8 @@ export class SheetAssist {
         icon("make_sheet"), h("span", { class: "wb-as-chiptext", text: chip.label }),
         h("button", { type: "button", class: "wb-as-chipx", "aria-label": fill(a.chipRemove, { range: chip.label }),
           onclick: () => { this.useSel = false; this.selectionChanged(); this.focus(); } }, icon("cross"))), // prettier-ignore
-        // a turn carries ONE range (the server's planner reads {sheet, range}): with several ranges selected, the
-        // chip says in plain words that Bird gets the active one only — nothing is sent that the chip does not show
+        // a turn carries every range of a Ctrl + click selection (the active one, and « ranges »): the chip says
+        // so in plain words — nothing is sent as the request's range that the chip does not show
         ctx.extra > 0 ? h("span", { class: "wb-as-chipnote", role: "note", text: ctx.extra === 1 ? a.chipOnlyOne : fill(a.chipOnly, { n: ctx.extra }) }) : null);
       this.input.placeholder = a.placeholder;
     } else {
@@ -242,7 +242,10 @@ export class SheetAssist {
     const chip = scoped && this.useSel ? this.chip : null;
     const sheet = scope?.sheet || this.ctx?.sheet || this.v.sheet?.name;
     const range = scope ? scope.range : chip?.range;
-    const detail = { text, scope: { kind: "workbook", name: this.name, sheet, ...(range ? { range } : {}) } };
+    // a selection in several parts (Ctrl + click): every range goes with the turn, the active one last
+    const many = !scope && chip && this.v.extra?.length ? this.v.ranges().map((x) => K.rangeName("", x)) : scope?.ranges || [];
+    const detail = { text, scope: { kind: "workbook", name: this.name, sheet, ...(range ? { range } : {}),
+      ...(range && many.length > 1 ? { ranges: many } : {}) } }; // prettier-ignore
     document.dispatchEvent(new CustomEvent("bird:send-scoped", { detail }));
     const a = this.a;
     if (detail.status === "sent" || detail.status === "queued") {
@@ -380,6 +383,7 @@ export class SheetAssist {
     }
     if (card.explain) parts.push(this.explainNode(card));
     if (card.query) parts.push(this.queryNode(card));
+    if (card.calc) parts.push(this.calcNode(card));
     if (card.intent === "audit" && !card.nofix) parts.push(this.auditNode(card, scope));
     return h("div", { class: "wb-as-card" }, parts);
   }
@@ -478,6 +482,17 @@ export class SheetAssist {
       h("div", { class: "wb-row" }, preview, apply, skip),
     );
     return box;
+  }
+
+  /** One figure of the selected cells: the value, and the range as a button that shows it in the grid. */
+  calcNode(card) {
+    const c = card.calc;
+    const first = String(c.range).split(",")[0].trim();
+    return h("div", { class: "wb-as-calc" },
+      h("p", { class: "wb-as-calc-head" }, h("span", { text: c.label }),
+        h("button", { type: "button", class: "wb-as-ref", text: c.range, title: this.w.showIn, onclick: () => this.v.goTo(first) })),
+      h("p", { class: "wb-calc-value" }, h("strong", { text: c.text ?? K.fmtNumber(c.value, this.lang) })),
+      h("p", { class: "wb-as-small", text: fill(this.w.calcCount, { numbers: K.fmtNumber(c.numbers, this.lang, 0), cells: K.fmtNumber(c.cells, this.lang, 0) }) })); // prettier-ignore
   }
 
   explainNode(card) {

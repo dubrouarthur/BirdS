@@ -327,7 +327,10 @@ def workbook_selection(attachments) -> dict:
     """{file name: {"sheet", "range"}}: the range selected in the workbook's Bird panel (workbook.js, sheet-assist.js),
     sent with the turn the panel asks. Shape-checked by the API (server.Attachment), validated against the workbook by
     the planner (``planner.scope_of``), which ignores an invalid one."""
-    return {sanitize_filename(a["name"]): {"sheet": a["selection"]["sheet"], "range": a["selection"]["range"]}
+    return {sanitize_filename(a["name"]): {"sheet": a["selection"]["sheet"], "range": a["selection"]["range"],
+                                           **({"soft": True} if a["selection"].get("soft") is True else {}),
+                                           **({"ranges": [r for r in a["selection"]["ranges"] if isinstance(r, str)][:10]}
+                                              if isinstance(a["selection"].get("ranges"), list) else {})}
             for a in attachments or [] if isinstance(a, dict) and isinstance(a.get("selection"), dict)
             and isinstance(a["selection"].get("sheet"), str) and isinstance(a["selection"].get("range"), str)}  # fmt: skip
 

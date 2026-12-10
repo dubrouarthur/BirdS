@@ -190,6 +190,10 @@ class WbSelection(BaseModel):
 
     sheet: str = Field(min_length=1, max_length=64)
     range: str = Field(min_length=2, max_length=40, pattern=r"^\$?[A-Za-z]{1,3}\$?\d{1,7}(:\$?[A-Za-z]{1,3}\$?\d{1,7})?$")
+    # True: selected in the open sheet with no chip saying so; used only when the words point at it (« la sélection »)
+    soft: bool = False
+    # a selection in several parts (Ctrl + click), the active range included: same shape, ten at most
+    ranges: list[Annotated[str, Field(min_length=2, max_length=40, pattern=r"^\$?[A-Za-z]{1,3}\$?\d{1,7}(:\$?[A-Za-z]{1,3}\$?\d{1,7})?$")]] | None = Field(default=None, max_length=10)  # fmt: skip
 
 
 class Attachment(BaseModel):
@@ -1890,7 +1894,7 @@ def create_app(
                 **({"ocr": a.ocr} if a.ocr and a.encoding == "base64" else {}),
                 **({"fresh": a.fresh} if a.fresh is not None else {}),
                 **({"patches": a.patches} if a.patches else {}),
-                **({"selection": a.selection.model_dump()} if a.selection else {}),
+                **({"selection": a.selection.model_dump(exclude_none=True)} if a.selection else {}),
             }
             for a in body.attachments
         ]

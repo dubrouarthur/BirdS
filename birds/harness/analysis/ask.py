@@ -308,7 +308,7 @@ def _value_filters(f: Frame, text: str, skip: set[str]) -> list[dict]:
         for pv, orig in vals.items():
             if len(pv) < 2:
                 continue
-            if len(pv) >= 4 and pv not in _STOP and re.search(rf"[^a-z0-9]{re.escape(pv)}[^a-z0-9]", low):
+            if len(pv) >= 4 and pv not in _STOP and re.search(rf"[^a-z0-9]{re.escape(pv)}(?:e?s)?[^a-z0-9]", low):
                 hits.append(orig)  # « dans le nord »
             elif re.search(rf"(?<!\w){re.escape(str(orig))}(?!\w)", raw):
                 hits.append(orig)  # « Est », « RH »: short values only with their own capitals
