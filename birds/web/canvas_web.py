@@ -434,7 +434,44 @@ def _model_plan(agent, p, canvas: dict, words: str, lang: str, attached: bool, h
         # the parsers saw an edit, the model another task: a named part of the artifact keeps it an edit
         if not intents._NAMED_PART.search(words) and d.canvas == "none" and d.modules:
             return None  # « mets la météo de demain » with a module the model chose: an ordinary turn
+    if d.canvas == "new" and p is None and not attached:
+        made = new_beside(got, doc, words, lang)
+        if made is not None:
+            return made
     return p
+
+
+def new_beside(got, doc: dict, words: str, lang: str) -> turn.Plan | None:
+    """The router's « new » with a deliverable open and no creation the parsers saw (« Écris maintenant la lettre de
+    motivation qui va avec » beside the CV): another deliverable, made in the canvas next to the open one (live
+    10/12/2026, Bird 35B Fast, s8-t3: the letter went to the chat with « [poste actuel] chez [entreprise] »). Its
+    kind is the router's own ``office`` kind, else the open one's (a document beside a document); a mail, a sheet,
+    a page or a chat task keep their own path."""
+    from birds.canvas import intents as ci
+    from birds.harness import plan as taskplan
+
+    w = (words or "").strip()[:400]
+    if not w or ci._HOWTO.search(w[:160]) or ci._QUESTION.search(w) or ci._SHORT.search(w) or _CHAT_TASK.search(w[:160]):
+        return None
+    if any(i.kind == "mail" for i in taskplan.extract(words, lang)):
+        return None
+    office = got.decision.get("office") if getattr(got, "active", False) else None
+    if office is not None:
+        kind = OFFICE_CANVAS.get(str((office.args or {}).get("kind") or ""))
+    elif got.decision.modules:
+        return None  # another task the model chose a module for
+    else:
+        kind = doc.get("kind") if doc.get("kind") in ("doc", "deck") else None
+    if kind is None:
+        return None
+    _LOG.info(json.dumps({"event": "canvas_router", "canvas": "new", "kind": kind, "source": "router"}))
+    made = turn.Plan("create", kind, turn.new_aid())
+    title = str(doc.get("title") or "")[:120]
+    head = (f"The deliverable open beside it (« {title} »): use what it says when the request builds on it."
+            if lang == "en" else f"Le livrable ouvert à côté (« {title} ») : reprends ce qu'il dit quand la demande "
+            f"s'y rapporte.")  # fmt: skip
+    made.beside = f"{head}\n{dsl.outline(doc, 4000)}"
+    return made
 
 
 CANVAS_DIR = "canvas"  # the open deliverable's files in a run's workspace (birds.harness.tools.files.ATTACH_DIRS)
@@ -534,6 +571,11 @@ def ref(run) -> dict | None:
         out["structure"] = {k: st[k] for k in ("template", "found", "missing", "complete")}
         out["next"] = templates.next_steps(doc, doc.get("lang") or "fr")
         out["repairs"] = len(c.get("repairs") or [])
+    elif doc.get("kind") == "deck" and doc.get("blocks"):
+        # a deck shown or changed: its next steps are read in it too, so an edit never ends without a chip row
+        from birds.canvas import templates
+
+        out["next"] = templates.deck_next_steps(doc, doc.get("lang") or "fr")
     if c.get("next"):  # a design edit's own next steps first, then the document's, three at most
         more = [x for x in out.get("next") or [] if x not in c["next"]]
         out["next"] = (list(c["next"]) + more)[:3]
@@ -1544,7 +1586,10 @@ def _run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str
     if p.mode == "ask":
         return run_said(p, agent, lang, words)
     if p.mode == "deliver":
-        ctx.emit({"type": "canvas", "phase": "deliver", "aid": p.aid, "kind": p.kind, "format": p.fmt})
+        # the version handed over goes with the event: a page that no longer holds it still makes the file (canvas.js
+        # deliver; review finding 11)
+        ctx.emit({"type": "canvas", "phase": "deliver", "aid": p.aid, "kind": p.kind, "format": p.fmt,
+                  "version": p.version, **({"doc": public(p.base)} if p.base else {})})  # fmt: skip
         run = run_said(p, agent, lang, words)
         # the answer's card is the version handed over (CLAUDE.md « Continuité des échanges »: the element shown)
         run.canvas = {"aid": p.aid, "version": p.version, "doc": p.base, "next": list(p.chips or [])}
@@ -1559,6 +1604,10 @@ def _run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str
     if p.mode == "create" and p.prior:
         # the subject is the earlier request's; this message says what to change in the new version
         words, user_sent = f"{p.prior}\n{words}", f"{p.prior}\n\n{user_sent}"
+    if p.mode == "create" and p.beside:
+        # written from the deliverable open beside it, in one generation that reads it (the steps plan from the
+        # words alone and would leave « [poste actuel] chez [entreprise] »)
+        user_sent, single = f"{user_sent}\n\n{p.beside}", True
     free_for(p, agent)
     if not single and progressive_for(p, attached):
         run = run_progressive(agent, p, request, ctx, words=words, lang=lang, mode=mode, history=history)
@@ -2592,7 +2641,7 @@ def _research_line(counts: dict, lang: str) -> str:
     if not r or r.get("status") == "skipped" or r.get("source") == "hint" and r.get("status") != "found":
         return ""
     fr = lang != "en"
-    if r.get("status") != "found":
+    if r.get("status") != "found" and not int(counts.get("cited") or 0):  # sources the sections cited still count
         subject = str(r.get("subject") or "")
         return (f"\n\nRédigé sans recherche : aucune source trouvée sur « {subject} ». Les noms et les dates restent à "
                 "vérifier ; donnez-moi vos sources ou précisez le sujet." if fr else

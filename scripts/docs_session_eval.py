@@ -187,6 +187,8 @@ REFUSAL = re.compile(r"je ne (?:peux|parviens) pas|n'est pas dans ce que j'ai|ac
                      r"je n'ai pas accès", re.I)
 PLACEHOLDER = re.compile(r"<[^<>\n]{2,24}>|\bchez\s*[,.]|\[(?:nom|à compléter|xx+|date)[^\]]*\]|\bà compléter\b|"
                          r"\bXX+\b", re.I)  # holes left in the element: « <nombre> », « chez , », « [à compléter] »
+# an address cited in the element: with its scheme, or as the .docx source list prints it (« fr.wikipedia.org/wiki/… »)
+CITED = re.compile(r"https?://|\b(?:[a-z0-9-]+\.)+[a-z]{2,}/[^\s/]\S*", re.I)
 FIGURE = re.compile(r"\b\d[\d\s ]*(?:[.,]\d+)?\s?(?:%|€|GW|MW|TWh|milliards?|millions?|M€|Md€)", re.I)
 
 
@@ -269,7 +271,7 @@ def _probe_docx(data: bytes) -> dict:
     d = Document(io.BytesIO(data))
     paras = [p for p in d.paragraphs]
     heads = [p for p in paras if p.style.name.startswith(("Heading", "Title", "Titre"))]
-    body = "\n".join(p.text for p in paras)
+    body = "\n".join(p.text for p in paras if not p.style.name.startswith("TOC"))  # a contents line is no text
     cells = "\n".join(c.text for t in d.tables for r in t.rows for c in r.cells)
     names = _zip_names(data)
     try:
@@ -289,7 +291,7 @@ def _probe_docx(data: bytes) -> dict:
             "tables": len(d.tables), "pictures": len(d.inline_shapes),
             "charts": sum(bool(re.fullmatch(r"word/charts/chart\d+\.xml", n)) for n in names),
             "toc": "TOC \\" in doc_xml or bool(re.search(r"\b(sommaire|table des matières)\b", text, re.I)),
-            "exercises": len(re.findall(r"(?im)^\s*exercice\s*\d*", body)),
+            "exercises": len(re.findall(r"(?im)^\s*(?:\d+[.)]\s*)?exercice\b", body)),  # « 7. Exercice 1 » too
             "corriges": len(re.findall(r"(?i)\bcorrig[ée]", text)),
             "words": len(text.split()), "text": text}  # fmt: skip
 
@@ -395,7 +397,7 @@ def check(name: str, before: dict, after: dict, turn: dict) -> bool | None:
     if name.startswith("says_doc:"):
         return name[9:].lower() in (a.get("text") or "").lower()
     if name == "sourced":  # sources really cited: the answer's, or addresses in the element
-        return turn["sources"] > 0 or bool(re.search(r"https?://", a.get("text") or ""))
+        return turn["sources"] > 0 or bool(CITED.search(a.get("text") or ""))
     if name == "file_docx":
         return turn["file_ext"] == "docx" and bool(a.get("opens"))
     if name == "letter":
@@ -452,7 +454,7 @@ def judge(spec: dict, before: dict, after: dict, facts: dict) -> dict:
         return {re.sub(r"\s", "", f) for f in FIGURE.findall(t)}
 
     new_figures = sorted(figs(text) - figs(old))  # figures this turn brought (the attached file's are not new)
-    sourced = facts["sources"] > 0 or bool(re.search(r"https?://", text))
+    sourced = facts["sources"] > 0 or bool(CITED.search(text))
     claim = bool(CLAIM.search(facts["answer"]))
     content = facts["answer"]
     # the deliverable written in the chat instead of the element: a long answer with headings or a table while

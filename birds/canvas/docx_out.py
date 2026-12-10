@@ -34,6 +34,11 @@ LABELS = {
 _SUP = str.maketrans("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹")
 
 
+def _heading_key(text: object) -> str:
+    """A heading as compared with another: its numbering (« 6. ») and case left out."""
+    return re.sub(r"^\s*\d+(?:\.\d+)*[.)]?\s+", "", str(text or "")).strip().casefold()
+
+
 def look(doc: dict) -> dict:
     """The page look of a document: its template's flags (cover, table of contents, numbering, letter)."""
     tpl = templates.TEMPLATES.get(doc.get("template") or "") or templates.TEMPLATES[templates.DEFAULT]
@@ -602,9 +607,10 @@ def _build(path, doc: dict, media: dict[str, Media], pal=None) -> dict:
             stats[k + "s"] = stats.get(k + "s", 0) + 1
         elif k == "notes":
             linked = all(it.get("url") for it in x["items"])
-            par = d.add_paragraph(LABELS[lang]["biblio" if linked else "notes"],
-                                  style="Heading 3" if lk["letter"] else "Heading 2")  # fmt: skip
-            del par
+            label = LABELS[lang]["biblio" if linked else "notes"]
+            last = stats["headings"][-1][1] if stats["headings"] else ""
+            if _heading_key(last) != _heading_key(label):  # under a section already named « Sources »: said once
+                d.add_paragraph(label, style="Heading 3" if lk["letter"] else "Heading 2")
             for it in x["items"]:
                 par = d.add_paragraph(style="Bird Source")
                 r = par.add_run(str(it["n"]))

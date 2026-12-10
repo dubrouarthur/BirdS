@@ -3672,7 +3672,16 @@ button.cv-change .cv-change-name {
   inset-inline: 2.6cqi calc(100% / var(--n) - 2.6cqi);
   inset-block-start: 2.5cqi;
   block-size: 0.3cqi;
-  background: var(--t-hair);
+  background: var(--t-muted);
+}
+/* a process reads from one step to the next: an arrow head before each following step (as the .pptx draws it) */
+.cv-steps li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  inset-inline-end: 0.5cqi;
+  inset-block-start: 1.75cqi;
+  border-block: 0.9cqi solid transparent;
+  border-inline-start: 1.3cqi solid var(--t-muted);
 }
 .cv-steps li {
   position: relative;

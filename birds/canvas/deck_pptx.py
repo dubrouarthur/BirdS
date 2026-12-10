@@ -168,6 +168,25 @@ def oval(slide, x, y, d, color: str):
     return o._shape(slide, MSO_SHAPE.OVAL, x, y, d, d, color)
 
 
+def arrow(slide, x1, x2, y, color: str):
+    """A straight connector from (x1, y) to (x2, y) ending in a triangle head: an arrow PowerPoint edits as one."""
+    from pptx.dml.color import RGBColor
+    from pptx.enum.shapes import MSO_CONNECTOR
+    from pptx.oxml.ns import qn
+    from pptx.util import Pt
+
+    if x2 <= x1:
+        return None
+    cn = slide.shapes.add_connector(MSO_CONNECTOR.STRAIGHT, int(x1), int(y), int(x2), int(y))
+    cn.line.color.rgb = RGBColor.from_string(color)
+    cn.line.width = Pt(2.25)
+    ln = cn.line._get_or_add_ln()
+    tail = ln.makeelement(qn("a:tailEnd"), {"type": "triangle", "w": "med", "len": "med"})
+    ln.append(tail)
+    cn.name = "step-arrow"
+    return cn
+
+
 def title_box(c: _Ctx, slide, value: str, x, y, w, h, size, color, anchor="b", align=None, caps=False):
     """The slide's title in its title placeholder (moved to the frame, drawn above the decoration)."""
     t = slide.shapes.title
@@ -574,9 +593,10 @@ def draw_steps(c, s, b, n):
     gw = CW // k
     d = _i(0.7)
     y = _i(2.25)
-    box(s, M + d // 2, y + d // 2 - _i(0.02), CW - gw + 0, _i(0.04), c.p["hair"])
     for j, it in enumerate(items):
         x = M + j * gw
+        if j:  # a process reads left to right: a real arrow from one step to the next (a connector PowerPoint keeps)
+            arrow(s, x - gw + d + _i(0.12), x - _i(0.12), y + d // 2, c.p["muted"])
         oval(s, x, y, d, c.p["accent"])
         text(s, x, y, d, d, str(j + 1), 22, "FFFFFF", bold=True, align=PP_ALIGN.CENTER, anchor=od._anchor("m"),
              font=c.head_font)  # fmt: skip

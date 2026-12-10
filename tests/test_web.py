@@ -1123,7 +1123,12 @@ def test_static_payload_budget():
     # sendSteer; +9.4 kB): measured 5111948, ceiling 5113500
     # merged with the background commands and « Envoyer maintenant à l'agent » (10/12/2026): measured 5163110,
     # ceiling 5164500
-    assert total < 5164500, f"static payload is {total} bytes"
+    # the documents agent (10/12/2026): a file asked while another conversation is shown waits for it (canvas.js
+    # deliver, +1.0 kB), the process slide's arrow heads (canvas.css +0.3 kB), FR/EN strings (+0.3 kB): measured
+    # 5100793, ceiling 5102000
+    # merged with the documents agent (10/12/2026): measured 5152022, ceiling 5153500
+    # merged with the background commands, « Envoyer maintenant à l'agent » and the documents agent (10/12/2026): measured 5165073, ceiling 5166500
+    assert total < 5166500, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
@@ -1535,7 +1540,10 @@ def test_harness_steps_files_and_draft_from_a_temporary_workspace(tmp_path, monk
     app, _ = harness_app(outputs)
     with TestClient(app) as client:
         events = chat(client, "Prépare le plan et un mail pour camille@example.org")  # an address the user gave
-    assert types(events, skip=("delta", "user", "step_pending")) == ["step", "step", "step", "step", "answer", "usage", "final", "done"]
+    # the deck made opens in the canvas and its next steps, read in the deck, come at once (templates.deck_next_steps)
+    assert types(events, skip=("delta", "user", "step_pending")) == ["step", "step", "step", "step", "answer", "usage",
+                                                                     "suggestions", "final", "done"]  # fmt: skip
+    assert one(events, "suggestions")["source"] == "harness"
     assert [(s["index"], s["tool"], s["status"]) for s in events if s["type"] == "step"] == [
         (0, "make_slides", "running"),
         (0, "make_slides", "done"),
