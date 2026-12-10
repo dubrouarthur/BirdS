@@ -85,3 +85,25 @@ def test_the_docx_says_sources_once_under_a_sources_section(tmp_path):
     docx_out.build(out, d, [])
     heads = [p.text for p in Document(str(out)).paragraphs if p.style.name.startswith("Heading")]
     assert sum(h.split(". ", 1)[-1].strip().lower() == "sources" for h in heads) == 1, heads
+
+
+GROWS = "La production croît chaque année avec les nouveaux parcs."
+
+
+def test_a_restyle_puts_the_sections_it_added_back_as_sub_parts():
+    """« Passe tout le document dans un ton plus formel » (live s1-t3): the sub-headings of a section came back as
+    new sections; they are put back under it, and a second copy of a section goes."""
+    text = "La capacité installée progresse selon les sources officielles du ministère."
+    enjeux = {"id": "b2", "title": "Enjeux", "parts": [{"t": "text", "text": "Des enjeux techniques et sociaux."}]}
+    base = doc([{"id": "b1", "title": "État des lieux", "parts": [
+        {"t": "text", "text": text}, {"t": "heading", "text": "Production", "level": 3},
+        {"t": "text", "text": GROWS}]}, enjeux])  # fmt: skip
+    new = doc([{"id": "b1", "title": "État des lieux", "parts": [{"t": "text", "text": text}]},
+               {"id": "b6", "title": "Production", "parts": [{"t": "text", "text": GROWS}]}, dict(enjeux),
+               {"id": "b7", "title": "Production", "parts": [{"t": "text", "text": GROWS}]}])  # fmt: skip
+    g = docops.guard(base, new, "Passe tout le document dans un ton plus formel.")
+    assert [b["id"] for b in g.doc["blocks"]] == ["b1", "b2"]
+    assert [p["t"] for p in g.doc["blocks"][0]["parts"]] == ["text", "heading", "text"]
+    assert sum(p.get("text") == "Production" for b in g.doc["blocks"] for p in b["parts"]) == 1
+    asked = docops.guard(base, new, "Ajoute une section Production")  # a section asked for stays one
+    assert "b6" in [b["id"] for b in asked.doc["blocks"]]
