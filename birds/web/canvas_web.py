@@ -311,6 +311,7 @@ def _model_plan(agent, p, canvas: dict, words: str, lang: str, attached: bool, h
         made = turn.Plan("patch", kind, canvas.get("aid") or turn.new_aid(), doc, int(canvas.get("version") or 1),
                          turn.patch.named_target(words, doc) if kind in ("deck", "doc") else None)  # fmt: skip
         made.offer = turn.offer_of(canvas, words, lang)
+        made.charts, made.table = canvas.get("charts"), canvas.get("table")
         return made
     if d.canvas in ("new", "none") and p is not None and p.mode == "patch" and not canvas.get("target"):
         # the parsers saw an edit, the model another task: a named part of the artifact keeps it an edit
@@ -1177,12 +1178,55 @@ def codefiles_has_kit(doc: dict) -> bool:
     return codekit.has_kit(codefiles.files_of(doc))
 
 
+def resolve_data_charts(p: turn.Plan, agent, lang: str) -> str:
+    """Each ``data_chart`` operation (turn.data_chart_plan) made real: the data tool is called by the harness (its
+    arguments validated, egress guard, as every tool call), its chart (the series the tool returned, with its source
+    and licence) becomes the part placed. '' when every chart was made; else the answer saying what is missing and
+    what to do (no version: never a chart without its data)."""
+    from birds.canvas import inserts
+
+    tool = tool_runner(agent, lang, " ".join(str(o.get("subject") or "") for o in p.ops or []))
+    out = []
+    for op in p.ops or []:
+        if op.get("op") != "data_chart":
+            out.append(op)
+            continue
+        try:
+            step, _text, tctx = tool(op["tool"], dict(op.get("args") or {}))
+            spec = (getattr(tctx, "charts", None) or [None])[-1] if not step.error else None
+        except Exception:  # noqa: BLE001 - a source that fails is said, never a broken turn
+            _LOG.warning("data chart failed", exc_info=True)
+            spec = None
+        part = inserts.chart_part(spec) if isinstance(spec, dict) else None
+        if part is None:
+            subject = str(op.get("subject") or "")
+            return _t(lang, f"Je n'ai pas pu obtenir les données de « {subject} » pour l'instant : le document reste "
+                            "tel quel. Réessayez dans un moment, ou donnez-moi les chiffres et je trace le graphique.",
+                      f"I could not get the data for “{subject}” right now: the document stays as it was. Try again "
+                      "in a moment, or give me the figures and I will draw the chart.")  # fmt: skip
+        if op.get("into"):
+            out.append({"op": "append", "id": op["into"], "part": part})
+        else:
+            title = str(part.get("title") or op.get("subject") or "")[:80]
+            out.append({"op": "insert", "after": op.get("after") or "end",
+                        "block": {"title": title, "parts": [part], "notes": ""}})  # fmt: skip
+    p.ops = out
+    return ""
+
+
 def run_direct(p: turn.Plan, ctx, agent, lang: str, mode: str):
     """A change the user's words fully describe: applied without any model call."""
     from birds.harness import meter
     from birds.harness.agent import Run
 
     t0 = time.monotonic()
+    if any(o.get("op") == "data_chart" for o in p.ops or []):
+        missing = resolve_data_charts(p, agent, lang)
+        if missing:
+            run = Run(lang=lang, answer=missing, stop_reason="answer")
+            run.report = meter.report([], wall_seconds=time.monotonic() - t0, tool_calls=1, bytes_fetched=0,
+                                      measured_wh=None, **meter.energy_options(agent.cfg))  # fmt: skip
+            return run
     doc, done, failed = patch.apply_all(p.base, p.ops or [])
     said = p.said
     if not any(o.get("op") == "illustrate" for o in p.ops or []) and turn.same_doc(p.base, doc):
@@ -1203,7 +1247,12 @@ def run_direct(p: turn.Plan, ctx, agent, lang: str, mode: str):
             return run
     else:
         illustrate(ctx, p, doc, mode, agent, lang)
-    emit_doc(ctx, p, doc, "final", lang, label=p.label or p.said)
+    shown_changes = None
+    if doc.get("kind") == "doc" and (p.base or {}).get("kind") == "doc":
+        from birds.canvas import docops
+
+        shown_changes = docops.diff(p.base, doc).ui()  # the version strip, as on a model's edit
+    emit_doc(ctx, p, doc, "final", lang, label=p.label or p.said, changes=shown_changes)
     run = Run(lang=lang, answer=said if done else _t(lang, "Je n'ai rien pu changer : ", "Nothing changed: ")
               + "; ".join(failed), stop_reason="answer")  # fmt: skip
     if done and failed:
@@ -1392,7 +1441,9 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
             # the tool wrote the whole deliverable again → its rewrite; a part only (« ajoute une diapositive
             # sur l'équipe » answered by a one-slide make_presentation) → added to it, never the deck replaced
             # by that one slide
-            doc = merge_tool_doc(p.base, doc)
+            doc = merge_tool_doc(p.base, doc, words)
+            if doc.get("kind") == "doc":
+                doc, _ = guarded(p, doc, words, repairs)
         before = text
         repairs.append(f"model called {captured[-1]['tool']}: its arguments became the document")
     elif text and p.variants:
@@ -1424,19 +1475,39 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
                 repairs.append("sheet patch: the table written in the answer became the next version")
         else:
             mark = len(repairs)
-            ops, how = patch.parse_patch(text, p.base, words, p.target, repairs)
-            applied = patch.apply_all(p.base, ops) if ops else None
-            doc = applied[0] if applied else None
+            ops, how = patch.parse_patch(text, p.base, words, p.target, repairs, sources=turn.sources_of(p))
+            failed_ops: list[str] = []
+            if how == "read":
+                # inspect → act: the model asked to read sections first; it gets their full text and writes its
+                # operations in a second generation (the same turn, both counted)
+                from birds.canvas import docops
+
+                shown = docops.read_text(p.base, ops[0]["ids"]).replace("{", "{{").replace("}", "}}")
+                repairs.append(f"read before acting: {', '.join(ops[0]['ids'][:4])}")
+                run, text2, doc = retry_rejected_patch(
+                    agent, p, run, text, ["read"], ctx, request, user_sent=user_sent, words=words, system=system,
+                    history=history, lang=lang, attached=attached, hide=hide, kind=kind, captured=captured,
+                    repairs=repairs, note=READ_NOTE.replace("{blocks}", shown))  # fmt: skip
+                text = text2 or text
+                applied = None
+            else:
+                applied = patch.apply_all(p.base, ops) if ops else None
+                doc = applied[0] if applied else None
+                failed_ops = applied[2] if applied else []
             repairs.append(f"patch mode: {how}")
+            guard_issues: list[str] = []
+            if doc is not None and (p.base or {}).get("kind") == "doc":
+                # verify: sections the edit damaged or deleted unasked are put back, the rest of the edit kept
+                doc, guard_issues = guarded(p, doc, words, repairs)
             retried = doc is None and rejected_edit(p, text)
-            if doc is not None and kind in ("deck", "doc"):
+            if doc is not None and kind in ("deck", "doc") and how != "read":
                 # the model re-reads what its edit really changed against the request (selfcheck.judge_edit): an
                 # edit that does something else, only part of it, or rewrites what was not asked goes back once
                 # operations that leave every block as it was are not « nothing to do »: the request was clear,
                 # the model copied the text back. Once more, told so, before any « say what to change »
                 same = turn.same_doc(p.base, doc)
-                issues = ([SAME_WHY] if same else
-                          edit_issues(agent, p, doc, words, lang, ctx, applied[2], repairs))  # fmt: skip
+                issues = guard_issues or ([SAME_WHY] if same else
+                                          edit_issues(agent, p, doc, words, lang, ctx, failed_ops, repairs))  # fmt: skip
                 if issues:
                     run3, text3, doc3 = retry_rejected_patch(
                         agent, p, run, text, issues, ctx, request, user_sent=user_sent, words=words, system=system,
@@ -1558,8 +1629,13 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
         run.answer = _t(lang, "Le code est resté identique : précisez le changement voulu (fichier, élément, effet).",
                         "The code stayed the same: say what to change (file, element, effect).")  # fmt: skip
         return run
+    shown_changes = changes
+    if p.mode == "patch" and kind == "doc" and (p.base or {}).get("kind") == "doc":
+        from birds.canvas import docops
+
+        shown_changes = docops.diff(p.base, doc).ui()  # the version strip: « Budget +14 −0 », per section
     emit_doc(ctx, p, doc, "final", lang, label=(p.label if p.redo and p.label else _t(lang, "Création", "Created"))
-             if p.mode == "create" else (label or words[:80]), changes=changes)  # fmt: skip
+             if p.mode == "create" else (label or words[:80]), changes=shown_changes)  # fmt: skip
     version = (p.version + 1) if p.mode != "create" or p.redo else 1
     run.answer = turn.chat_text("code" if p.kind == "diagram" else kind, doc, lang, before, after,
                                 cut=run.stop_reason == "length" and settled is None,
@@ -1601,6 +1677,8 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
     run.stop_reason = "answer"
     run.canvas = {"aid": p.aid, "version": version, "doc": doc, "repairs": repairs,
                   "raw": text[:8000]}  # fmt: skip  # raw: for evaluations, never sent
+    if shown_changes is not None and kind == "doc":
+        run.canvas["changes"] = shown_changes
     added = codefiles_added(p, doc) if kind == "code" and p.mode == "patch" else []
     if added:  # a section added: the steps it opens (its link in the menu, its values), before the generic ones
         run.canvas["next"] = codefiles_section_steps(doc, added[0], lang)
@@ -1637,6 +1715,25 @@ EDIT_NOTE = (
     "every other block word for word, and write each new passage in full. Write the operations, never a sentence "
     "saying it is done."
 )
+READ_NOTE = (
+    "Here is the full text of the sections you asked to read:\n{blocks}\nNow answer with the patch operations that "
+    "do what the user asked (\"{words}\"), nothing else; no « @read » this time."
+)
+
+
+def guarded(p: turn.Plan, doc: dict, words: str, repairs: list[str]) -> tuple[dict, list[str]]:
+    """A document edit verified (docops.guard): damaged or unasked-deleted sections rolled back. (the document,
+    the errors for the model, each with what to write instead)."""
+    from birds.canvas import docops
+
+    g = docops.guard(p.base, doc, words, p.target)
+    for bid in g.rolled:
+        repairs.append(f"guard: {bid} rolled back")
+    if g.issues:
+        repairs.append("guard: " + docops.summary(g.diff))
+    return g.doc, [*g.issues, "after the rollback: " + docops.summary(g.diff)] if g.issues else []
+
+
 SAME_WHY = ("your operations left the document exactly as it was (the same text written back): nothing the user "
             "asked for was changed")
 EDIT_CHECK_MIN_SECONDS = 50.0  # the check and its one retry need this much of the turn
@@ -1670,6 +1767,12 @@ def edit_issues(agent, p: turn.Plan, doc: dict, words: str, lang: str, ctx, fail
         if left < EDIT_CHECK_MIN_SECONDS:
             return []
         change = turn.describe_change(p.base, doc, lang)[0]
+        if (p.base or {}).get("kind") == "doc":
+            from birds.canvas import docops
+
+            # verify: the harness's diff (which sections changed, words added / removed) for the model to check
+            # against the request
+            change = (change + " " + docops.summary(docops.diff(p.base, doc))).strip()
         got = selfcheck.judge_edit(agent.llm, agent.tok, words, dsl.outline(p.base, 1800), change,
                                    changed_text(p.base, doc), failed=failed, lang=lang,
                                    deadline=time.monotonic() + left, cache_salt=getattr(agent.cfg, "cache_salt", None),
@@ -1738,7 +1841,7 @@ def retry_rejected_patch(agent, p: turn.Plan, run, text: str, refused: list[str]
     a3.cfg.reflexion_floor = reasoning_floor(p, 0)  # the second try reasons like the first (before: no level at all)
     if hasattr(ctx, "seconds_left"):  # the second try gets what is left of the turn, never the turn's whole budget
         a3.cfg.timeout_s = max(5.0, min(a3.cfg.timeout_s, left - 5.0))
-    ask = turn.turn_message(p, user_sent, lang) + "\n\n" + (note or RETRY_NOTE).format(why=why[:600], words=words[:200])
+    ask = turn.turn_message(p, user_sent, lang) + "\n\n" + (note or RETRY_NOTE).format(why=why[:1200], words=words[:200])
     try:
         run2 = a3.run(ask, history=history or None, system=system, thinking=request.thinking, lang=lang,
                       request_text=words, attached=attached, tz=request.tz,
@@ -1747,8 +1850,13 @@ def retry_rejected_patch(agent, p: turn.Plan, run, text: str, refused: list[str]
         return run, "", None
     stream.flush()
     text2 = str(run2.answer or "") if run2.stop_reason in ("answer", "length", "repetition") else ""
-    ops = patch.parse_patch(text2, p.base, words, p.target, repairs)[0] if text2 and not captured else []
-    doc = patch.apply_all(p.base, ops)[0] if ops else None
+    ops, how = patch.parse_patch(text2, p.base, words, p.target, repairs, sources=turn.sources_of(p)) \
+        if text2 and not captured else ([], "none")  # fmt: skip
+    doc = patch.apply_all(p.base, ops)[0] if ops and how != "read" else None
+    if doc is not None and (p.base or {}).get("kind") == "doc":
+        doc, still = guarded(p, doc, words, repairs)
+        if still and turn.same_doc(p.base, doc):
+            doc = None  # everything it wrote was rolled back: no version, the first try's result stands
     repairs.append(("edit checked: asked again once" if note else "edit refused: asked again once")
                    + (", applied" if doc is not None else ", refused again"))
     if doc is None and stream.doc is not None:
@@ -2217,12 +2325,22 @@ def _edit_of_open(run, open_canvas, doc: dict) -> tuple[dict, tuple[str, int]] |
     return merged, (aid, int(open_canvas.get("version") or 1))
 
 
-def merge_tool_doc(old: dict, doc: dict) -> dict:
+def merge_tool_doc(old: dict, doc: dict, words: str = "") -> dict:
     """What a file tool wrote while ``old`` (same kind) is open, as the next version of ``old``: the deliverable
     written again (half of its sections found by title, or as many blocks under its title) → the rewrite, ids, theme
     and pictures kept; a part only → its blocks inserted at the end, the open deliverable's title and every block
-    kept."""
+    kept. A document goes through the block operations instead (docops.ops_from_tool_doc, today's make_document
+    format kept): a section is replaced only if it changed, new ones inserted where they stand, none deleted by
+    omission."""
     new_blocks, old_blocks = doc.get("blocks") or [], old.get("blocks") or []
+    if old.get("kind") == "doc" and doc.get("kind") == "doc" and new_blocks and old_blocks:
+        from birds.canvas import docops
+
+        merged = patch.apply_all(old, docops.ops_from_tool_doc(old, doc, words))[0]
+        if doc.get("title") and doc["title"] != old.get("title") and \
+                re.search(r"\b(?:titre|title|renomme|rename)\b", words or "", re.I):  # fmt: skip
+            merged["title"] = doc["title"]
+        return merged
     fold = lambda x: re.sub(r"\W+", " ", str(x or "")).strip().casefold()  # noqa: E731
     had = {fold(b.get("title")) for b in old_blocks} - {""}
     kept = sum(1 for b in new_blocks if fold(b.get("title")) in had)

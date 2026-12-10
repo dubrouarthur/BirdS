@@ -1543,6 +1543,67 @@ ol.cv-list > li::before {
 .cv-minus {
   color: var(--danger-ink);
 }
+/* a document version: one chip per changed section, a click brings it into view (canvas.js docChangeStrip) */
+.cv-doc-changes {
+  /* stays at the top of the pages while they scroll: what this version changed is always one click away */
+  position: sticky;
+  inset-block-start: -18px;
+  z-index: 6;
+  margin: -18px -18px 14px;
+  background: var(--surface);
+  gap: 6px;
+  overflow-x: auto;
+  flex-wrap: nowrap;
+  scrollbar-width: none;
+}
+button.cv-change {
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  min-block-size: 32px;
+  padding: 2px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--bg, transparent);
+  font: inherit;
+  font-size: 0.78rem;
+  color: var(--muted);
+  cursor: pointer;
+}
+button.cv-change:hover {
+  background: var(--accent-soft);
+}
+button.cv-change:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+button.cv-change.cv-st-removed {
+  cursor: default;
+}
+button.cv-change.cv-st-removed .cv-change-name {
+  text-decoration: line-through;
+}
+button.cv-change .cv-change-name {
+  max-inline-size: 18ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cv-change-what {
+  font-size: 0.72rem;
+}
+.cv-change-what.cv-st-added {
+  color: var(--eco);
+}
+.cv-change-what.cv-st-removed {
+  color: var(--danger-ink);
+}
+@media (prefers-reduced-motion: reduce) {
+  .cv-sec-head.is-changed {
+    animation: none;
+    background: var(--accent-soft);
+  }
+}
 .cv-devices {
   display: flex;
   align-items: center;
@@ -2139,6 +2200,11 @@ ol.cv-list > li::before {
   .cv-body {
     padding: 12px 10px 40px;
   }
+  .cv-doc-changes {
+    inset-block-start: -12px;
+    margin: -12px -10px 10px;
+    padding-inline: 10px;
+  }
   .cv-themes {
     padding-inline: 2px;
   }
@@ -2511,6 +2577,8 @@ ol.cv-list > li::before {
 .cv-sec-head {
   position: relative;
   margin-block-start: 1.8em;
+  /* brought into view under the version strip (sticky at the top of the pages), never behind it */
+  scroll-margin-block-start: 64px;
 }
 .cv-a4-body > .cv-sec-head:first-child,
 .cv-a4-body > .cv-doc-head + .cv-sec-head,

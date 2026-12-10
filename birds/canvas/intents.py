@@ -290,6 +290,10 @@ def edit_ask(words: str, kind: str, targeted: bool = False, shown: bool = True) 
     from birds.harness.router import own_words
 
     w = own_words(w) or w  # « améliore ce mail : Bonjour Paul, … »: the pasted text is not the instruction
+    if kind in ("deck", "doc") and shown and _ADD_FACT.search(w) and not _HOLD.search(w) and len(w) <= 400:
+        # « ajoute que le budget évoluera de 100 à 120 » (owner report): a fact for the open document (« le budget »
+        # is what the sentence is about, not another object)
+        return True
     if _foreign_object(w, kind) and not _NAMED_PART.search(w):
         return False  # « améliore le style de ce mail », « change le titre de ma réunion de demain »
     if kind in ("deck", "doc") and _MOVE_NUM.search(w) and (
@@ -346,6 +350,12 @@ def edit_ask(words: str, kind: str, targeted: bool = False, shown: bool = True) 
     return len(w.split()) <= 4  # « raccourcis », « mets-le en bleu », « simplifie » while it is shown
 
 
+# « ajoute que … », « précise que … », "mention that …": a fact to write into the open deliverable (the model places
+# it: docops ``@append`` to the section it concerns), never a chat answer
+_ADD_FACT = re.compile(r"^\W*(?:(?:ok|oui|et|alors|stp|svp|merci|please|and|also|aussi)[\s,!.]+){0,2}"
+                       r"(?:peux-tu\s+|tu peux\s+|can you\s+)?(?:ajoute[rz]?|rajoute[rz]?|pr[ée]cise[rz]?|"
+                       r"indique[rz]?|mentionne[rz]?|signale[rz]?|[ée]cri[st]|add|mention|state|write)"
+                       r"(?:-y)?\s+(?:aussi\s+|also\s+|bien\s+)?(?:qu['’]|que\b|that\b)", re.I)  # fmt: skip
 # « … en 2 », « … to 2 », « … en 3e position » closing a move: the place it goes (patch._POSITION)
 _TO_PLACE = re.compile(r"(?:\b(?:en|to|at|in)\s+(?:(?:position|place|rang)\s+)?\d{1,2}(?:e|ème|eme|re|er|nd|rd|th|st)?"
                        r"(?:\s+(?:position|place|rang))?|\bau d[ée]but|[àa] la fin|\ben (?:premier|dernier|t[êe]te)|"

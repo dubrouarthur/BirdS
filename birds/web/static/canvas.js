@@ -36,6 +36,7 @@ import { hasInline, inlineSpans } from "./canvas-inline.js";
 import { branchMoves } from "./canvas-branch.js";
 import { popShift, roveIndex } from "./canvas-keys.js";
 import { addVersion, canUndo } from "./canvas-history.js";
+import { diffBlocks } from "./canvas-docdiff.js";
 import { countMatches, docStats, matcher, replaceAll, toggleMark } from "./canvas-find.js";
 import * as pages from "./canvas-doc.js";
 import {
@@ -2016,6 +2017,7 @@ function bodyOf(a, doc) {
     h(
       "div",
       { class: `cv-body cv-kind-${kind} cvt-${doc.theme || "corporate"}` },
+      kind === "doc" ? docChangeStrip(a) : null,
       kind === "deck" ? deckView(a, doc) : pages.docView(a, doc, docApi),
     ),
     doc,
@@ -4893,6 +4895,54 @@ function changeStrip(a) {
             ),
           )
       : h("span", { class: "cv-muted", text: t("cv.changes.none") })].flat(),
+  );
+  return el;
+}
+
+/** A document's version strip: « v3 · Budget +12 −0 · Risques ajoutée » — each section a button that brings it
+ * into view. The server's list for a model edit (birds/canvas/docops.diff), diffBlocks for a change made by hand. */
+function docChangeStrip(a) {
+  const el = h("div", { class: "cv-changes cv-doc-changes", "data-k": "changes", role: "group",
+    "aria-label": t("cv.changes.label") });
+  if (a.draft) return el;
+  const v = a.versions[a.cur];
+  const prev = a.versions[a.cur - 1];
+  if (!v || !prev) return el;
+  const changes = Array.isArray(v.changes) && v.changes.every((c) => "plus" in c) ? v.changes : diffBlocks(prev.doc, v.doc);
+  const word = (n) => t(n === 1 ? "cv.changes.word" : "cv.changes.words", { n });
+  el.append(
+    h("strong", { text: t("cv.version.n", { n: v.n }) }),
+    ...(changes.length
+      ? changes.slice(0, 6).map((c) =>
+          h(
+            "button",
+            {
+              type: "button",
+              class: `cv-change cv-st-${c.status}`,
+              "aria-label": `${c.name} : ${t(`cv.changes.${c.status}`)}, ${word(c.plus)} +, ${word(c.minus)} −`,
+              "data-bid": c.id || null,
+              onclick: (e) => {
+                if (!c.id || c.status === "removed") return;
+                // the pages beside this strip (a phone's sheet is its own copy of the panel: never a stale one)
+                const root = e.currentTarget.closest(".cv-body") || panel;
+                const head = root?.querySelector(`.cv-sec-head[data-bid="${CSS.escape(c.id)}"]`);
+                if (!head) return;
+                // the pages scroll themselves, under the strip (a phone cut scrollIntoView short: live 10/12/2026)
+                const top = head.getBoundingClientRect().top - root.getBoundingClientRect().top + root.scrollTop;
+                root.scrollTo({ top: Math.max(0, top - e.currentTarget.parentElement.offsetHeight - 16), behavior: smooth() });
+                head?.classList.add("is-changed");
+                setTimeout(() => head?.classList.remove("is-changed"), 1500);
+              },
+            },
+            h("span", { class: "cv-change-name", text: c.name }),
+            c.status !== "changed"
+              ? h("span", { class: `cv-change-what cv-st-${c.status}`, text: t(`cv.changes.${c.status}`) })
+              : null,
+            c.plus ? h("span", { class: "cv-plus", text: `+${c.plus}` }) : null,
+            c.minus ? h("span", { class: "cv-minus", text: `−${c.minus}` }) : null,
+          ),
+        )
+      : [h("span", { class: "cv-muted", text: t("cv.changes.none") })]),
   );
   return el;
 }

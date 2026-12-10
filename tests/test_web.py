@@ -955,7 +955,9 @@ def test_static_payload_budget():
     # the MCP path of Bird AI Studio (09/12/2026: mcp-step.js 6 kB and its styles 5 kB with the chat's steps, « Tester
     # la connexion », « Utiliser dans un agent » and the friendlier error sentences in the Studio page, FR and EN;
     # +29.8 kB in all): measured 4380808 after the merge, ceiling 4385000
-    assert total < 4385000, f"static payload is {total} bytes"
+    # the document version strip (10/12/2026, docs/measures/documents-2026-12-10.md: canvas-docdiff.js 2.9 kB, the
+    # strip in canvas.js and canvas.css +5 kB, strings FR/EN +0.9 kB; +8.8 kB): measured 4389648, ceiling 4390000
+    assert total < 4390000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

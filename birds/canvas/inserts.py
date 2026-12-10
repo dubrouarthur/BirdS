@@ -52,7 +52,8 @@ _PICTURE = (r"(?:images?|figures?|photos?|illustrations?|visuels?|captures?(?:\s
             r"screenshots?)")  # fmt: skip
 ASK_PICTURE = re.compile(
     rf"^\W*(?:{_LEAD}[\s,!.]+){{0,3}}{_VERB}(?:-(?:le|la|les|moi))?\s+(?:moi\s+)?(?:aussi\s+|donc\s+|also\s+)?"
-    rf"{_DET}\s+(?:derni[eè]re?\s+|last\s+|m[êe]me\s+|same\s+)?(?P<what>{_PICTURE})\b(?P<rest>.*)$",
+    rf"(?:{_DET}\s+|l['’]\s*|(?:mon|ma|mes|notre|nos|my|our)\s+)(?:derni[eè]re?\s+|last\s+|m[êe]me\s+|same\s+)?"
+    rf"(?P<what>{_PICTURE})\b(?P<rest>.*)$",
     re.I | re.S,
 )
 _FILE = r"(?P<file>[A-Za-z0-9À-ÿ_][A-Za-z0-9À-ÿ._()+,=@-]{0,119}\.(?:png|jpe?g|webp|gif))"
@@ -63,10 +64,48 @@ ASK_FILE = re.compile(
 )
 
 
-def ask_picture(words: str) -> str | None:
-    """The file name ('' for « cette image », « la figure »: the conversation's latest picture) when the words only
-    ask to put a picture OF THE CONVERSATION into the open artifact; None otherwise (a picture to search — « une
-    image de tramway » —, a question, a second instruction)."""
+# the picture the person sent: « la photo jointe », « l'image que je t'ai envoyée », "the image I attached"
+_ATTACHED = re.compile(r"\b(?:ci[- ]?jointe?s?|jointe?s?|attached|envoy[ée]e?s?|upload[ée]e?s?|"
+                       r"que je (?:t['’]\s*|vous\s+)?ai\s+(?:envoy|partag|joint|transmis|upload|mis)\w*|"
+                       r"(?:that\s+|which\s+)?i\s+(?:just\s+)?(?:sent|shared|attached|uploaded)(?:\s+you)?)",
+                       re.I)  # fmt: skip
+# « après le calendrier », « sous la partie contexte », "below the budget section": a section named by its title
+_TITLE_PLACE = re.compile(r"\b(?P<how>apr[èe]s|avant|sous|en dessous d[eu']|au[- ]dessous d[eu']|dans|under|below|"
+                          r"after|before|in|into)\s+(?:(?:la|le|les|l['’]|the)\s*)?(?:(?:section|partie|part|"
+                          r"chapitre|paragraphe)\s+(?:(?:sur|de|du|des|d['’]|about|on|of)\s+)?(?:(?:la|le|les|l['’]|"
+                          r"the)\s*)?)?(?P<title>[\w'’ -]{3,60}?)(?:\s+(?:section|part|partie))?\s*[.!]?\s*$",
+                          re.I)  # fmt: skip
+
+
+def title_place(words: str, doc: dict | None) -> tuple[str, str, re.Match] | None:
+    """(« after » | « before » | « inside », block id, the match) when the words place something relative to a section
+    named by its title (« après le calendrier »), else None. The place word nearest the end wins: in « l'image jointe
+    dans le document après le contexte » the section is « contexte », not « document après le contexte » (live
+    10/12/2026: the picture went to the end)."""
+    if not isinstance(doc, dict):
+        return None
+    found, pos = [], 0
+    while (m := _TITLE_PLACE.search(words or "", pos)) is not None:
+        found.append(m)
+        pos = m.start() + 1
+    for m in reversed(found):
+        want = patch._fold(m.group("title"))
+        if not want or len(want) < 3:
+            continue
+        hits = [b["id"] for b in doc.get("blocks") or [] if want in patch._fold(b.get("title") or "")
+                or patch._fold(b.get("title") or "") in want and len(patch._fold(b.get("title") or "")) >= 4]
+        if len(hits) != 1:
+            continue
+        how = m.group("how").lower()
+        mode = "before" if how in ("avant", "before") else "inside" if how in ("dans", "in", "into") else "after"
+        return mode, hits[0], m
+    return None
+
+
+def ask_picture(words: str, doc: dict | None = None) -> str | None:
+    """The file name ('' for « cette image », « la figure », « ma photo », « l'image jointe »: the conversation's
+    latest picture) when the words only ask to put a picture OF THE CONVERSATION into the open artifact; None
+    otherwise (a picture to search — « une image de tramway » —, a question, a second instruction)."""
     w = (words or "").strip()
     if not w or len(w) > 200 or "?" in w or "\n" in w:
         return None
@@ -75,7 +114,11 @@ def ask_picture(words: str) -> str | None:
     m = m or ASK_PICTURE.match(w)
     if not m:
         return None
-    rest = _WHERE.sub(" ", m.group("rest"))
+    rest = _ATTACHED.sub(" ", m.group("rest"))
+    placed = title_place(rest, doc)
+    if placed:
+        rest = rest[: placed[2].start()]
+    rest = _WHERE.sub(" ", rest)
     if re.sub(r"[\s.,;:!]+", "", rest):
         return None  # « … de tramway », « … et commente-la »: a search or more than an insertion
     return name
@@ -102,6 +145,13 @@ def picture_part(pictures: list[dict] | None, name: str = "", made_only: bool = 
         return None
     label = convfiles.label_of(pic["name"])
     return {"t": "image", "file": pic["name"], "query": pic["name"][:120], "alt": label[:160], "caption": ""}
+
+
+def picture_title(part: dict) -> str:
+    """The title of the section a picture of the conversation gets (its file name made readable)."""
+    from . import files as convfiles
+
+    return convfiles.title_of(part["file"])
 
 
 def ask(words: str) -> str | None:
@@ -214,7 +264,7 @@ def plan(words: str, doc: dict, charts: list[dict] | None, table: dict | None, l
     what = ask(words)
     part = None
     if what is None:
-        name = ask_picture(words)
+        name = ask_picture(words, doc)
         if name is None:
             return None
         part = picture_part(pictures, name)
@@ -250,6 +300,11 @@ def plan(words: str, doc: dict, charts: list[dict] | None, table: dict | None, l
     ids = patch.refs(words, doc)
     inside = doc["kind"] == "doc" and ids and _INSIDE.search(words) and not re.search(
         r"\b(?:apr[èe]s|avant|after|before)\b", words, re.I)  # fmt: skip
+    by_title = title_place(words, doc) if not ids else None
+    if by_title:  # « après le calendrier », « dans la partie budget »: the section named by its title
+        mode, bid, _ = by_title
+        ids = [bid]
+        inside = doc["kind"] == "doc" and mode == "inside"
     name = {"doc": ("le document", "the document"), "deck": ("la présentation", "the deck")}[doc["kind"]][0 if fr else 1]
     thing = {"chart": ("le graphique", "the chart"), "table": ("le tableau", "the table"),
              "picture": ("l'image", "the picture")}[what][0 if fr else 1]  # fmt: skip
@@ -258,7 +313,13 @@ def plan(words: str, doc: dict, charts: list[dict] | None, table: dict | None, l
         ops = [{"op": "append", "id": ids[0], "part": part}]
         where = f"dans « {b.get('title') or ''} »" if fr else f"in \"{b.get('title') or ''}\""
     else:
-        after = patch._default_after(doc, words)
+        if by_title and by_title[0] == "after":
+            after = by_title[1]
+        elif by_title:  # before that section
+            j = patch._index(doc, by_title[1])
+            after = doc["blocks"][j - 1]["id"] if j > 0 else "start"
+        else:
+            after = patch._default_after(doc, words)
         ops = [{"op": "insert", "after": after, "block": {"title": title, "parts": [part], "notes": ""}}]
         if after == "start":
             where = "au début" if fr else "at the start"
