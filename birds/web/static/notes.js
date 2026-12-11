@@ -35,6 +35,8 @@ const FR = {
   "nt.err.many": "Le bloc-notes contient déjà 8 notes.",
   "nt.err.full": "Le bloc-notes est plein : raccourcissez ou supprimez une note.",
   "nt.chip": "Notes",
+  "nt.menu.open": "Ouvrir le bloc-notes",
+  "nt.menu.hint": "Vos notes et celles de Bird pour cette conversation.",
   "tool.notes": "Bloc-notes",
   "live.notes": "Bird consulte son bloc-notes",
   "nt.step.write": "Note « {name} » enregistrée",
@@ -72,6 +74,8 @@ const EN = {
   "nt.err.many": "The notepad already holds 8 notes.",
   "nt.err.full": "The notepad is full: shorten or delete a note.",
   "nt.chip": "Notes",
+  "nt.menu.open": "Open the notepad",
+  "nt.menu.hint": "Your notes and Bird's for this conversation.",
   "tool.notes": "Notepad",
   "live.notes": "Bird is checking its notepad",
   "nt.step.write": "Note “{name}” saved",
@@ -283,3 +287,52 @@ export function openNotes(from = document.activeElement) {
   draw();
   dialog.showModal();
 }
+
+// ------------------------------------------------------------------ the entry in « + Outils »
+
+/** The « Bloc-notes » row at the foot of « + Outils »: the way to open the notepad while it is still EMPTY (the
+ * top bar's chip is there only with at least one note). Null in a temporary chat: no notepad there. */
+export function menuRow() {
+  const conv = hooks.conv();
+  if (!conv || hooks.temporary(conv)) return null;
+  const n = Object.keys(notesOf(conv)).length;
+  const open = h(
+    "button",
+    { class: "btn btn-outline btn-small nt-menu-open", type: "button", "data-act": "nt-menu-open", "aria-describedby": "nt-menu-hint" },
+    icon("edit"),
+    h("span", { text: t("nt.menu.open") }),
+    n ? h("span", { class: "num nt-menu-n", text: String(n) }) : null,
+  );
+  open.addEventListener("mousedown", (e) => e.preventDefault()); // the message box keeps the focus until the click
+  open.addEventListener("click", () => openNotes(document.getElementById("btn-tools") || undefined));
+  open.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    e.preventDefault();
+    e.stopPropagation();
+    document.getElementById("composer-input")?.focus();
+  });
+  return h(
+    "div",
+    { class: "nt-menu", role: "group", "aria-labelledby": "nt-menu-title" },
+    h("p", { class: "eyebrow ss-title", id: "nt-menu-title", text: t("nt.title") }),
+    h("div", { class: "nt-menu-row" }, h("span", { class: "nt-menu-hint", id: "nt-menu-hint", text: t("nt.menu.hint") }), open),
+  );
+}
+
+/** « + Outils » is redrawn by the page at each change: the row joins its foot (the « Recherche » box, which only
+ * the browse menu has, never the list a typed « / » filters) each time it is drawn without it. */
+function followToolsMenu() {
+  const menu = document.getElementById("slash-menu");
+  if (!menu || typeof MutationObserver === "undefined") return;
+  const place = () => {
+    const foot = menu.querySelector(".ss-box");
+    if (!foot || foot.querySelector(".nt-menu")) return;
+    const row = menuRow();
+    if (!row) return;
+    foot.classList.add("nt-menu-foot"); // a phone: the taller foot scrolls with the list (notes.css)
+    foot.append(row);
+  };
+  new MutationObserver(place).observe(menu, { childList: true });
+  place();
+}
+if (typeof document !== "undefined") followToolsMenu();

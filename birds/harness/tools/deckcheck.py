@@ -30,6 +30,20 @@ def holder(text) -> bool:
     return bool(_HOLDER.match(str(text or "")))
 
 
+_DATE_WORD = re.compile(r"(?i)^(?:\d+(?:er|e|st|nd|rd|th)?|janv(?:ier)?|f[ée]vr(?:ier)?|mars|avr(?:il)?|mai|juin|"
+                        r"juil(?:let)?|ao[uû]t|sept(?:embre)?|oct(?:obre)?|nov(?:embre)?|d[ée]c(?:embre)?|"
+                        r"jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|"
+                        r"sep(?:tember)?|october|november|dec(?:ember)?|lundi|mardi|mercredi|jeudi|vendredi|samedi|"
+                        r"dimanche|monday|tuesday|wednesday|thursday|friday|saturday|sunday|le|the|of|du|de)$")
+
+
+def written(text) -> bool:
+    """A subtitle someone wrote: at least three words once the words of a date are set aside (« 11 décembre 2026 »
+    and « Décembre 2026 » are dates, « Trois siècles de fer et de lumière » is a subtitle)."""
+    words = re.findall(r"\w+", str(text or ""), flags=re.UNICODE)
+    return not holder(text) and len([w for w in words if not _DATE_WORD.match(w)]) >= 3
+
+
 def _bullets(s: dict) -> list[str]:
     return [str(b) for b in (s.get("bullets") or []) if isinstance(b, str | int | float) and not holder(b)]
 
@@ -44,9 +58,12 @@ def defects(args: dict, total: int | None = None) -> list[str]:
     slides = [s for s in args.get("slides") or [] if isinstance(s, dict)]
     if holder(args.get("title")):
         out.append("the deck's title is empty or a placeholder: give the real title")
-    if args.get("subtitle") is not None and holder(args.get("subtitle")):
-        out.append("the subtitle is an empty placeholder (« … »): write a real subtitle (a tagline, a date, an "
-                   "audience) or leave `subtitle` out")
+    sub = args.get("subtitle")
+    # A missing or date-only subtitle is NOT a defect here: sending every deck without one back cost a fix round on
+    # each presentation (review of 11/12/2026: not measured well enough to ship). SLIDES_NEW asks for it instead.
+    if sub is not None and str(sub).strip() and holder(sub):
+        out.append("the subtitle is an empty placeholder (« … »): write a real subtitle, one phrase of 4 to 12 "
+                   "words that says what the deck shows or its angle, or leave `subtitle` out")
     seen: dict[str, int] = {}
     for i, s in enumerate(slides, 1):
         title = str(s.get("title") or "")

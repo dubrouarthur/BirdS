@@ -652,6 +652,9 @@ def harness_config(s: Settings) -> dict:
     from birds.tools import PRODUCT_TOOL_NAMES
 
     held = () if s.air_quality else ("air_quality",)  # docs/OPENDATA.md: Open-Meteo's terms, BIRD_AIR_QUALITY
+    from birds.harness import imagegen  # docs/IMAGES.md: no image endpoint with its key, no generate_image
+
+    held += () if imagegen.configured() else ("generate_image",)
     return {
         **({"allowed_tools": tuple(t for t in PRODUCT_TOOL_NAMES if t not in held)} if held else {}),
         "searxng_url": s.searxng_url,
@@ -912,6 +915,10 @@ TOOL_TEXT.update(CONSOLE_TEXT)
 from birds.site_schemas import SITE_TEXT  # noqa: E402
 
 TOOL_TEXT.update(SITE_TEXT)
+import birds.harness.tools.image  # noqa: E402, F401  (registers generate_image in the harness's tables)
+from birds.image_schemas import IMAGE_TEXT  # noqa: E402  (image generation, docs/IMAGES.md)
+
+TOOL_TEXT.update(IMAGE_TEXT)
 # --- end open data
 
 
@@ -999,6 +1006,8 @@ def tools_info(s: Settings, backend) -> dict:
             state, key = ("on", "run_command") if on else ("off", "run_command_off")
         elif name == "look_at_site" and state == "off":  # offered by the router to Bird 35B, in the code canvas
             key = "look_at_site_off"
+        elif name == "generate_image" and state == "off":  # no image endpoint configured (docs/IMAGES.md)
+            key = "generate_image_off"
         label = search.get("label") or ""
         if key == "web_search" and not label.strip():
             key = "web_search_plain"
@@ -1267,6 +1276,11 @@ def create_app(
 
     admin_mod.register(app, s, accounts, same_origin=same_origin, client_ip=client_ip, api_error=ApiError,
                        quota_tz=quota_zone)  # fmt: skip
+    # image generation (docs/IMAGES.md): the day's allowance, and the owner's « endpoints » page /admin/images
+    from . import admin_images, images_web
+
+    images_web.mount(app, s, store=store, quota_key=quota_key, quota_zone=quota_zone, client_ip=client_ip)
+    admin_images.register(app, s, app.state.admin, accounts, api_error=ApiError, audit=admin_mod.audit)
 
     def resolve_mode(request: Request) -> str:
         mode = (request.headers.get("x-bird-mode") or "").strip().lower() or default_mode()
@@ -2408,12 +2422,17 @@ def create_app(
         last_user = next((m.content for m in reversed(body.messages) if m.role == "user"), "")
         wants_fresh = bool(body.fresh) or cachepolicy.asks_fresh(last_user if isinstance(last_user, str) else "")
 
+        from birds.harness import imagegen as imagegen_mod
+
+        image_who = app.state.image_caller(request, member)  # read here: the request is this thread's
+
         def worker() -> None:
             from birds.harness import guard
             from birds.harness.llm import EndpointError
 
             finished = False
             memo_token = answer_cache.begin(memo_turn)  # this thread's turn, for the memo of the model's calls
+            image_token = imagegen_mod.begin(image_who)  # who asks, for the day's pictures (docs/IMAGES.md)
             repeat_stats.observe_turn(observed)
             try:
                 # fresh data asked (« Régénérer », or as a net words such as « aujourd'hui », « latest »): the caches
@@ -2455,6 +2474,7 @@ def create_app(
                       "detail": f"{exc.__class__.__name__} · ref {ref}", "ref": ref})  # fmt: skip
             finally:
                 answer_cache.end(memo_token)
+                imagegen_mod.end(image_token)
                 release(finished)
                 chat_streams.release(client_ip(request), slot)
                 hand(None)

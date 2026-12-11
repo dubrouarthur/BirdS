@@ -76,7 +76,49 @@ profil par défaut (`model_id: bird-s-4b`, fenêtre 8 192) alors que le sélecte
 « ≈ 82 % » au lieu d'environ 21 %. À corriger à la source (boucle de travail) : émettre
 `usage.context = {used, window}` — le panneau le lit déjà et affiche alors la valeur exacte, sans « ≈ ».
 
+## Panneau et canevas (soir du 11/12, après la mise en production)
+
+Défaut vu en production : à 1440 px, canevas ouvert, le panneau devenait un tiroir **posé sur le canevas**.
+Même banc (`scripts/session_panel_rig.py`, une vraie page dans l'aperçu), même script, Chromium, clair et sombre.
+
+| 1440 px, canevas + panneau | Avant | Après |
+|---|---|---|
+| conversation | 0 → 778 | 0 → 458 |
+| canevas (aperçu) | 778 → 1440 (792 → 1427) | 458 → 1120 (472 → 1107), même largeur : 662 (635) |
+| panneau | 1100 → 1440, **sur le canevas** (327 des 635 px de l'aperçu cachés) | 1120 → 1440, à côté |
+| barre du haut | — | dernier bouton à 446 px pour 458 (484 avant de réduire la pastille à son nom) |
+| champ de saisie, « Bird 35B Fast » | — | bouton d'envoi à 417 px pour 423 (460 avant de réduire « + Outils » à son « + ») |
+
+| Autres largeurs | Avant | Après |
+|---|---|---|
+| 1440 px, barre latérale ouverte | tiroir sur le canevas | tiroir 438 → 778 sur la conversation, canevas 778 → 1440 entier |
+| 1024 px | tiroir 684 → 1024 sur le canevas (553 → 1024) | tiroir 213 → 553 sur la conversation, canevas entier |
+| 390 px | canevas plein écran, panneau fermé dessous | inchangé |
+
+- Fermé par défaut : avec le canevas ouvert le panneau ne s'ouvre plus seul ; un panneau ouvert seul se referme
+  quand le canevas s'ouvre ; celui que la personne ouvre reste (pastille, ×, Échap).
+- `scripts/session_panel_shots.cjs` : **96 contrôles sur 96** (70 d'origine + 26 : canevas à 1440 / 1024 / 390,
+  clair et sombre), 0 erreur de console.
+- **« SecurityError: localStorage » dans l'aperçu isolé** : c'était le script d'initialisation des captures, qui
+  tourne aussi dans le cadre `sandbox` de l'aperçu (sans `allow-same-origin`). Avec le canevas ouvert : 1 erreur
+  de page par vue avant, 0 après (`if (window.top !== window) return;`). La page elle-même ne lit pas le stockage
+  depuis le cadre (un script d'initialisation gardé : 0 erreur), et une page générée y trouve un stockage en mémoire
+  (`canvas_web.py`).
+- En-tête du canevas sur téléphone (390 px) : première ligne à 6 px du bord avant, 10 px + zone sûre après ;
+  l'étiquette « HTML » de l'onglet Code finissait à 383 px pour une rangée qui s'arrête à 380, elle finit à 368.
+- Réel (Bird 35B Fast, application locale, 1440 px, « code une petite page HTML avec un bouton qui compte les
+  clics », 15,6 s) : panneau ouvert seul à 3,1 s (rail, pas de canevas), **refermé à 14,3 s quand le canevas
+  s'ouvre** (canevas 778 → 1440 entier) ; rouvert à la main : conversation 0 → 458, canevas 458 → 1120 (aperçu
+  472 → 1107), panneau 1120 → 1440 ; 0 erreur de page. Capture `live-canvas-1440-light-shared.png`.
+
+Captures regardées : `canvas-before-1440-light-covered.png`, `canvas-{light,dark}-1440-{closed,shared}.png`,
+`canvas-light-1440-sidebar.png`, `canvas-{light,dark}-1024-drawer.png`, `canvas-390-{light,dark}-code.png`,
+`canvas-composer-1440-three-columns.png`.
+
+Limite : à trois colonnes la conversation fait 458 px ; un libellé de niveau de réflexion plus long que « Auto »
+n'a pas été mesuré dans le champ de saisie.
+
 ## Tests
 
 `tests/test_envs_model.py`, `tests/test_envs_route.py`, `tests/test_envs_snapshot.py`,
-`tests/test_session_panel_web.py` (dont `tests/js/session-panel.test.mjs`, 14 cas) : voir le compte rendu du lot.
+`tests/test_session_panel_web.py` (dont `tests/js/session-panel.test.mjs`, 16 cas), `tests/test_panel_ui_leftovers.py` (5 cas) : voir le compte rendu du lot.

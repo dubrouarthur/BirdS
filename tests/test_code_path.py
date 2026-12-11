@@ -137,11 +137,11 @@ def test_the_models_checks_are_played_their_failure_goes_back_and_the_fixed_page
     run = new(agent_for(tmp_path, texts), ctx)
     tool = [m["content"] for m in run.messages if m["role"] == "tool"]
     first = next(t for t in tool if "Acceptance checks: 1/2 passed." in t)
-    assert "acceptance check « Entrée ajoute la tâche » failed" in first and "Fix the page so each failed check passes" in first
+    assert "acceptance check « Entrée ajoute la tâche » failed" in first and "the CHECK is wrong" in first
     # the second call stated none: the ones of this turn are played again, on the fixed page
     assert len(played) == 2 and played[1] == played[0] == acceptance.clean(CHECKS)
     assert any("Acceptance checks: 2/2 passed." in t for t in tool)
-    assert "Scénarios joués dans le navigateur : 2/2 réussis." in run.answer
+    assert "2 vérifications écrites par Bird, jouées dans le navigateur : 2/2 passent." in run.answer
     assert "Page vérifiée dans un navigateur (360 et 1280 px)" in run.answer
     # the project keeps them: the next turn's edit plays the same checks without stating them again
     token = run.canvas["project"]["id"]
@@ -156,7 +156,7 @@ def test_a_page_whose_checks_still_fail_is_said_with_the_failing_scenario_never_
     script_accept(monkeypatch, [result(False, True)])
     texts = [WRITE, call("check_page", checks=CHECKS)] + ["C'est prêt."] * 8
     run = new(agent_for(tmp_path, texts))
-    assert "Scénarios joués dans le navigateur : 1/2 réussis ; en échec : « Entrée ajoute la tâche »." in run.answer
+    assert "2 vérifications écrites par Bird, jouées dans le navigateur : 1/2 passe ; en échec : « Entrée ajoute la tâche »." in run.answer
     assert run.chips[0]["label"] == "Corrige les problèmes restants"
     # the end gate sent the failure back (bounded: the turn ended all the same)
     notes = [m["content"] for m in run.messages if m["role"] == "user"]
@@ -173,7 +173,7 @@ def test_the_harness_checks_the_page_itself_and_asks_for_the_checks_the_model_di
     gate = [s for s in run.steps if s.tool == "check_page"]
     assert gate[0].info.get("gate") and len(seen) == 2 and len(played) == 1
     assert any(canvas_work.NO_CHECKS in m["content"] for m in run.messages if m["role"] in ("user", "tool"))
-    assert "Scénarios joués dans le navigateur : 2/2 réussis." in run.answer
+    assert "2 vérifications écrites par Bird, jouées dans le navigateur : 2/2 passent." in run.answer
 
 
 @pytest.mark.usefixtures("fake_runner")
@@ -181,7 +181,7 @@ def test_a_runner_that_plays_no_scenario_is_said_and_never_owed(store, tmp_path,
     monkeypatch.setattr(acceptance, "offered", lambda cfg, client=None: (False, "runner_old"))
     script_checks(monkeypatch, [checked()])
     run = new(agent_for(tmp_path, [WRITE, "C'est prêt."]))
-    assert "Scénarios d'usage non joués dans le navigateur." in run.answer
+    assert "Aucune vérification d'usage jouée dans le navigateur." in run.answer
     assert not any(canvas_work.NO_CHECKS in str(m["content"]) for m in run.messages)
     # the scripted model's closing words never came (reasoning only): the answer opens on the harness's own lead
     assert run.answer.startswith(canvas_work.NO_WORDS["fr"] + "\n\n- Projet créé")
@@ -258,7 +258,7 @@ def test_where_projects_are_not_kept_the_loop_still_builds_and_the_canvas_is_bou
     final = [e for e in ctx.events if e["type"] == "canvas"][-1]
     assert final["phase"] == "final" and not final.get("project") and "project" not in run.canvas
     assert not [e for e in ctx.events if e["type"] == "project"]
-    assert "Scénarios joués dans le navigateur : 2/2 réussis." in run.answer
+    assert "2 vérifications écrites par Bird, jouées dans le navigateur : 2/2 passent." in run.answer
 
 
 # ------------------------------------------------------------------ an edit of a page that has no project
@@ -329,9 +329,9 @@ def test_the_answer_says_what_was_verified_and_what_was_not():
           "accept": {"status": "ran", "passed": 2, "total": 3, "failed": ["Rejouer relance"]}}  # fmt: skip
     got = v({"last_page": pg}, "h1", "en")
     assert got[0].startswith("Page checked in a browser (360 and 1280 px)") and "the final one was not checked again" in got[0]
-    assert got[1] == "Scenarios played in the browser: 2/3 passed; failing: « Rejouer relance »."
+    assert got[1] == "3 checks written by Bird, played in the browser: 2/3 pass; failing: « Rejouer relance »."
     none = v({"last_page": {**pg, "head": "h1", "browser_ok": False, "accept": {"status": "unavailable"}}}, "h1", "fr")
-    assert none == ["Page vérifiée dans un navigateur : 1 problème restant.", "Scénarios d'usage non joués dans le navigateur."]
+    assert none == ["Page vérifiée dans un navigateur : 1 problème restant.", "Aucune vérification d'usage jouée dans le navigateur."]
 
 
 def test_the_chips_never_offer_tests_to_a_project_that_has_none(store):
@@ -482,8 +482,8 @@ def test_checks_the_browser_had_no_time_for_are_played_again_alone_and_never_cal
     assert "NOT a defect to fix" in res.lines() and "« reprise »" in res.lines().splitlines()[-1]
     assert res.as_dict() == {"status": "ran", "reason": "", "passed": 2, "total": 3, "failed": ["pause"], "skipped": 1}
     said = canvas_work.verified_lines({"last_page": {"checked": True, "ok": True, "head": "h", "accept": res.as_dict()}}, "h", "fr")
-    assert said[1] == ("Scénarios joués dans le navigateur : 2/3 réussis ; en échec : « pause » ; 1 non joué (page lourde, "
-                       "temps du navigateur écoulé).")  # fmt: skip
+    assert said[1] == ("3 vérifications écrites par Bird, jouées dans le navigateur : 2/3 passent ; en échec : « pause » ; 1 non "
+                       "joué (page lourde, temps du navigateur écoulé).")  # fmt: skip
     # all passed and one never played: the played ones decide, the answer still says one was not played
     fine = acceptance.run(cfg, doc, (canvas_web.FRAME_HTML, canvas_web.FRAME_CSP), checks, session="s",
                           client=FakeRunner(dict.fromkeys(names, True)))  # fmt: skip

@@ -174,6 +174,38 @@
   margin-block-start: 2px;
   color: var(--eco);
 }
+/* « + Outils » › Bloc-notes: the way in while the notepad is empty (notes.js menuRow) */
+.nt-menu {
+  margin-block-start: 10px;
+  padding-block-start: 8px;
+  border-block-start: 1px solid var(--line);
+}
+.nt-menu-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  min-block-size: 36px;
+}
+.nt-menu-hint {
+  flex: 1 1 12rem;
+  font-size: var(--fs-xs, 12px);
+  color: var(--muted);
+}
+.nt-menu-open {
+  flex: none;
+}
+.nt-menu-n {
+  margin-inline-start: 2px;
+  color: var(--muted);
+}
+@media (max-width: 640px) {
+  /* with the notepad row the foot is tall: on a phone it scrolls with the list instead of covering it */
+  .nt-menu-foot {
+    position: static;
+  }
+}
 #btn-notes .icon {
   color: var(--ink-2, var(--ink));
 }

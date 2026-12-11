@@ -251,3 +251,28 @@ test("nothing the panel says names a provider, a size or a place", () => {
   const all = JSON.stringify(WORDS).toLowerCase();
   for (const word of ["railway", "vercel", "supabase", "gpu", "us-east", "sandbox", "docker", "vm ", "ram", "cpu"]) assert.ok(!all.includes(word), word);
 });
+
+// ---- the canvas open: the panel never covers the preview (production, 11/12/2026: a 340 px drawer over the canvas)
+test("beside an open canvas the panel shares the width or stands over the chat", () => {
+  assert.equal(D.panelMode({ phone: true, wide: false, canvas: true, room: 390 }), "sheet");
+  assert.equal(D.panelMode({ wide: false, canvas: true, room: 1024 }), "drawer"); // 1024 px: over the chat (CSS data-cv)
+  assert.equal(D.panelMode({ wide: true, canvas: false, room: 1160 }), "rail"); // no canvas: the rail, as before
+  assert.equal(D.panelMode({ wide: true, canvas: true, room: 1440 }), "rail"); // 1440 px, sidebar folded: three columns
+  assert.equal(D.panelMode({ wide: true, canvas: true, room: 1160 }), "drawer"); // 1440 px with the sidebar: no room
+  assert.equal(D.panelMode({ wide: true, canvas: true, room: D.SHARE_MIN }), "rail");
+  assert.equal(D.SHARE_MIN, 420 + 480 + 320);
+});
+
+test("closed by default with the canvas open; a panel that opened by itself steps aside for it", () => {
+  const work = { run: true, mode: "rail", canvasOpen: false, already: false, quiet: false };
+  assert.equal(D.opensByItself(work), true);
+  assert.equal(D.opensByItself({ ...work, canvasOpen: true }), false); // the preview is what the person looks at
+  assert.equal(D.opensByItself({ ...work, mode: "drawer" }), false);
+  assert.equal(D.opensByItself({ ...work, already: true }), false);
+  assert.equal(D.opensByItself({ ...work, quiet: true }), false);
+  assert.equal(D.opensByItself({ ...work, run: false }), false);
+  assert.equal(D.closesForCanvas({ open: true, byAuto: true, canvasWas: false, canvasNow: true }), true);
+  assert.equal(D.closesForCanvas({ open: true, byAuto: false, canvasWas: false, canvasNow: true }), false); // opened by the person: it stays
+  assert.equal(D.closesForCanvas({ open: true, byAuto: true, canvasWas: true, canvasNow: true }), false); // already open: nothing new
+  assert.equal(D.closesForCanvas({ open: false, byAuto: true, canvasWas: false, canvasNow: true }), false);
+});

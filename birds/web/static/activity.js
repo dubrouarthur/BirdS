@@ -151,9 +151,9 @@ function build(turn) {
   );
   const body = h("div", { class: "act-body" });
   const box = h("details", { class: "steps act" }, summary, body);
-  const ctx = h("span", { class: "act-ctx" });
+  const ctx = h("span", { class: "act-ctx wk-sub-ctx" });
   const auto = h("span", {
-    class: "act-slow",
+    class: "act-slow wk-sub-slow",
     "data-auto-sub": "",
     hidden: true,
   });
@@ -162,11 +162,11 @@ function build(turn) {
   // place before the answer exists
   const heldText = h("span", { class: "act-held-n" });
   const held = h("button", { class: "act-held-pill", type: "button", hidden: true, "data-act": "held" }, heldText, icon("chevron", "chev"));
-  const sub = h("p", { class: "live-sub act-sub" }, ctx, auto, held);
+  const sub = h("p", { class: "live-sub act-sub wk-sub" }, ctx, auto, held);
   // the reasoning's summary; while it is being written, its last lines (never read out word by word: the one
   // polite « Réflexion… » announcement is enough, so the live text is hidden from assistive technology)
   const peekText = h("span", { class: "act-peek-text" });
-  const peek = h("p", { class: "act-peek", hidden: true }, peekText);
+  const peek = h("p", { class: "act-peek wk-peek", hidden: true }, peekText);
   const note = h("p", { class: "act-note", hidden: true });
   const el = h("div", { class: "act-wrap" }, box, sub, peek, note);
   const a = {
@@ -277,6 +277,9 @@ export function activityEl(turn, entry, body, { held = 0, work: worky = false } 
   if (live) a.peek.setAttribute("aria-hidden", "true");
   else a.peek.removeAttribute("aria-hidden");
   a.peek.hidden = !peek && !live; // a live reasoning keeps its two lines from its first word: nothing jumps
+  // … and a turn that may reason keeps that room from its first frame to its answer (work-view.css « wk-reserve »;
+  // measured live on 11/12/2026: 57 → 102 → 80 px as the reasoning came and went)
+  a.el.classList.toggle("wk-reserve", !writing && (!!turn.thinking || live || !!peek));
   const note = writing ? "" : failureNote(turn); // hidden while the list is open (CSS): the step's row says it
   if (a.note.textContent !== note) a.note.textContent = note;
   a.note.hidden = !note;

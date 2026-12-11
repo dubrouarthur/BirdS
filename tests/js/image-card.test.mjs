@@ -1,0 +1,188 @@
+// Unit tests of the image card (image-card.js, generate_image): strings in both languages, the shape check, the
+// plain-text copy, the next asks, and the card itself under the tiny DOM (picture from the answer's file through a
+// blob: address, alt text, AI caption with model, source and licence, actions, versions, refusal and quota states,
+// « no longer on this device »).
+// Run: node --test tests/js/image-card.test.mjs
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { install } from "../fixtures/fakedom.mjs";
+
+install();
+const asked = [];
+globalThis.CustomEvent = class {
+  constructor(type, init) {
+    this.type = type;
+    this.detail = init?.detail;
+  }
+};
+globalThis.document.dispatchEvent = (e) => (asked.push(e.detail), true);
+const made = [];
+globalThis.URL.createObjectURL = (blob) => (made.push(blob), `blob:test/${made.length}`);
+globalThis.URL.revokeObjectURL = () => {};
+
+const { state } = await import("../../birds/web/static/core.js");
+const { STRINGS } = await import("../../birds/web/static/i18n.js");
+const { IMAGE_RENDER, IMAGE_STRINGS, checkImage, fileName, findFile, imageAsks, imageText, renderImage, sourceLine } = await import(
+  "../../birds/web/static/image-card.js"
+);
+
+state.prefs.lang = "fr";
+const B64 = Buffer.from([0xff, 0xd8, 0xff, 0xd9]).toString("base64");
+const W = {
+  type: "image", v: 1, state: "ok", id: "0a1b2c3d", version: 2, file: "bird-image-0a1b2c3d-v2.jpg", mime: "image/jpeg",
+  width: 1344, height: 768, bytes: 204000, title: "Chat astronaute", lang: "fr",
+  alt: "Image générée par IA : Chat astronaute. a photorealistic astronaut cat at sunset",
+  prompt: "a photorealistic astronaut cat at sunset", negative: "text", seed: 11, aspect: "wide",
+  date: "2026-12-11T10:00:00+00:00",
+  source: { label: "Hugging Face Inference Providers", model: "Qwen-Image-2512", license: "Apache-2.0" },
+  history: [{ version: 1, file: "bird-image-0a1b2c3d-v1.jpg", title: "Chat astronaute", prompt: "an astronaut cat", seed: 11 }],
+  left: 1, limit: 3,
+}; // prettier-ignore
+const turnOf = (...names) => ({ answer: {}, files: names.map((name) => ({ name, mime: "image/jpeg", size: 4, data: B64 })) });
+const texts = (el) => el.textContent;
+const acts = (el) => el.querySelectorAll("[data-act]").map((b) => b.getAttribute("data-act"));
+
+test("French first, English parity: the same keys, no empty string, the same placeholders", () => {
+  const flat = (o, p = "") =>
+    Object.entries(o).flatMap(([k, v]) => (v && typeof v === "object" && !Array.isArray(v) ? flat(v, `${p}${k}.`) : [[`${p}${k}`, v]]));
+  const fr = Object.fromEntries(flat(IMAGE_STRINGS.fr));
+  const en = Object.fromEntries(flat(IMAGE_STRINGS.en));
+  assert.deepEqual(Object.keys(fr).sort(), Object.keys(en).sort());
+  for (const k of Object.keys(fr)) {
+    if (Array.isArray(fr[k])) {
+      assert.equal(fr[k].length, en[k].length, k);
+      for (const pair of [...fr[k], ...en[k]]) assert.ok(pair[0] && pair[1], k);
+      continue;
+    }
+    assert.ok(fr[k] && en[k], k);
+    const vars = (s) => (s.match(/\{\w+\}/g) || []).sort().join();
+    assert.equal(vars(fr[k]), vars(en[k]), k);
+  }
+  for (const l of ["fr", "en"]) assert.ok(STRINGS[l]["tool.generate_image"] && STRINGS[l]["live.generate_image"], l);
+  assert.equal(IMAGE_RENDER.image, renderImage);
+});
+
+test("the shape check: Bird's own file name, the same element and version", () => {
+  assert.ok(checkImage(W));
+  assert.ok(!checkImage({ ...W, file: "x.jpg" }));
+  assert.ok(!checkImage({ ...W, file: "bird-image-ffffffff-v2.jpg" }));
+  assert.ok(!checkImage({ ...W, version: 3 }));
+  assert.ok(!checkImage({ ...W, type: "qr" }));
+  assert.ok(!checkImage({ ...W, state: "weird" }));
+  assert.ok(checkImage({ type: "image", state: "refused", rule: "sexual" }));
+  assert.equal(renderImage({ ...W, file: "https://evil.example/x.jpg" }, turnOf()), null);
+});
+
+test("caption, copy text, file name and next asks", () => {
+  assert.equal(sourceLine(W), "Image générée par IA · modèle Qwen-Image-2512 · via Hugging Face Inference Providers · licence Apache-2.0");
+  const text = imageText(W);
+  assert.match(text, /^Image générée par IA — Chat astronaute \(Version 2\)/);
+  assert.match(text, /a photorealistic astronaut cat at sunset/);
+  assert.match(text, /À éviter : text/);
+  assert.match(text, /Qwen-Image-2512/);
+  assert.equal(fileName(W), "chat-astronaute-v2.jpg");
+  assert.equal(fileName({ title: "Été à la plage !", version: 1 }), "ete-a-la-plage-v1.jpg");
+  assert.deepEqual(imageAsks(W).map((c) => c[0]), ["Plus réaliste", "Au coucher du soleil", "En aquarelle"]); // already wide
+  assert.equal(imageAsks({ ...W, aspect: "square" }).length, 4);
+  assert.deepEqual(imageAsks({ ...W, state: "quota" }), []);
+  state.prefs.lang = "en";
+  assert.match(sourceLine(W), /^AI-generated picture · model Qwen-Image-2512/);
+  state.prefs.lang = "fr";
+});
+
+test("the card: the picture from the answer's own file, alt text, caption, actions, chips, versions", () => {
+  const turn = turnOf(W.file);
+  state.conv = { turns: [turnOf("bird-image-0a1b2c3d-v1.jpg"), turn] };
+  const el = renderImage(W, turn);
+  assert.equal(el.getAttribute("data-widget"), "image");
+  assert.equal(el.getAttribute("data-version"), "2");
+  const fig = el.querySelector(".image-figure");
+  assert.equal(fig.style.props["--image-ratio"], "1344 / 768");
+  const img = el.querySelector(".image-picture");
+  assert.match(img.src, /^blob:test\//); // from memory: never an address of the image service
+  assert.equal(img.getAttribute("alt"), W.alt);
+  assert.equal(img.getAttribute("width"), "1344");
+  assert.equal(fig.getAttribute("data-loading"), "1"); // the skeleton, until the picture is decoded
+  img.dispatch("load");
+  assert.equal(fig.getAttribute("data-loading"), null);
+  assert.equal(el.querySelector(".image-status"), null);
+  assert.match(texts(el), /Version 2/);
+  assert.match(texts(el.querySelector(".image-caption")), /Image générée par IA · modèle Qwen-Image-2512 · via Hugging Face/);
+  assert.deepEqual(acts(el).filter((a) => !/chip|restore|copy/.test(a)), ["image-download", "image-regen", "image-vary", "image-zoom", "image-versions"]);
+  // « Régénérer », « Varier » and the chips send the next message
+  asked.length = 0;
+  el.querySelectorAll("[data-act]").find((b) => b.getAttribute("data-act") === "image-regen").click();
+  el.querySelectorAll("[data-act]").find((b) => b.getAttribute("data-act") === "image-vary").click();
+  el.querySelector(".image-chip").click();
+  assert.equal(asked.length, 3);
+  assert.match(asked[0], /^Régénère cette image/);
+  assert.match(asked[2], /plus réaliste/);
+  // the earlier version: its thumbnail comes from the earlier turn's file, and can be taken back
+  const list = el.querySelector(".image-versions");
+  assert.equal(list.getAttribute("hidden"), ""); // closed at first
+  list.hidden = true; // the tiny DOM does not reflect the attribute as a browser does
+  const toggle = el.querySelector(".image-versions-toggle");
+  toggle.click();
+  assert.equal(list.hidden, false);
+  assert.equal(toggle.getAttribute("aria-expanded"), "true");
+  const thumb = list.querySelector(".image-thumb");
+  assert.match(thumb.getAttribute("src"), /^blob:test\//);
+  assert.equal(thumb.getAttribute("alt"), "Version 1 : Chat astronaute");
+  list.querySelectorAll("[data-act]")[0].click();
+  assert.match(asked[3], /version 1/);
+  assert.match(texts(el), /1 sur 3 images restantes aujourd'hui/);
+  assert.match(texts(el.querySelector(".image-details")), /a photorealistic astronaut cat at sunset/);
+  assert.match(texts(el.querySelector(".image-details")), /1344 × 768 px · Graine 11/);
+});
+
+test("a first version has no versions button, and nothing reads « null »", () => {
+  const first = { ...W, version: 1, file: "bird-image-0a1b2c3d-v1.jpg", history: [] };
+  const el = renderImage(first, turnOf(first.file));
+  assert.deepEqual(acts(el).filter((a) => !/chip|copy/.test(a)), ["image-download", "image-regen", "image-vary", "image-zoom"]);
+  assert.doesNotMatch(texts(el), /null|undefined/);
+  assert.doesNotMatch(texts(el), /Version 1/);
+});
+
+test("findFile: this turn first, then the newest earlier one; never a file without data", () => {
+  const a = turnOf("a.jpg");
+  const b = turnOf("a.jpg");
+  b.files[0].data = Buffer.from("zz").toString("base64");
+  assert.equal(findFile("a.jpg", a, [b]), a.files[0]);
+  assert.equal(findFile("a.jpg", { files: [] }, [a, b]), b.files[0]);
+  assert.equal(findFile("a.jpg", null, [{ files: [{ name: "a.jpg", data: "" }] }]), null);
+});
+
+test("a picture that is no longer on this device: said plainly, with a way to make it again", () => {
+  state.conv = { turns: [] };
+  const el = renderImage(W, { answer: {}, files: [] });
+  assert.equal(el.getAttribute("data-state"), "ok"); // the skeleton first: files may follow the card
+  assert.match(texts(el), /Affichage de l'image/);
+});
+
+test("refusal and quota cards: plain words, no picture, no prompt echoed", () => {
+  const r = renderImage({ type: "image", state: "refused", rule: "sexual", title: "x", prompt: "" }, turnOf());
+  assert.equal(r.getAttribute("data-state"), "refused");
+  assert.match(texts(r), /Image non générée/);
+  assert.match(texts(r), /Bird ne crée pas d'images à caractère sexuel/);
+  assert.equal(r.querySelector("img"), null);
+  const odd = renderImage({ type: "image", state: "refused", rule: "constructor" }, turnOf());
+  assert.match(texts(odd), /filtre de sécurité/);
+  const q = renderImage({ type: "image", state: "quota", cap: "person", limit: 3, tier: "anon", resets: 1797033600 }, turnOf());
+  assert.match(texts(q), /Vous avez créé vos 3 images d'aujourd'hui/);
+  assert.match(texts(q), /Un compte gratuit en donne davantage/);
+  const d = renderImage({ type: "image", state: "quota", cap: "deployment", limit: 3, tier: "anon", resets: 0 }, turnOf());
+  assert.match(texts(d), /Bird a atteint son nombre d'images/);
+  assert.doesNotMatch(texts(d), /compte gratuit/);
+  // a tier closed by the owner (its daily number is 0): said as such, never « vos 0 images »
+  const c = renderImage({ type: "image", state: "quota", cap: "closed", limit: 0, tier: "anon", resets: 0 }, turnOf());
+  assert.match(texts(c), /Connectez-vous à un compte Bird pour créer des images/);
+  assert.doesNotMatch(texts(c), /0 images/);
+  state.prefs.lang = "en";
+  const ce = renderImage({ type: "image", state: "quota", cap: "closed", limit: 0, tier: "free", resets: 0 }, turnOf());
+  assert.match(texts(ce), /Making pictures is not open for this kind of account/);
+  state.prefs.lang = "fr";
+  // markup in a title or a prompt stays text
+  const x = renderImage({ type: "image", state: "refused", rule: "gore", title: "<img src=x onerror=alert(1)>" }, turnOf());
+  assert.equal(x.querySelector("img"), null);
+});

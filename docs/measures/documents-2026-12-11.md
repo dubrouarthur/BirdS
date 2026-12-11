@@ -203,3 +203,75 @@ L'auto-vérification est un troisième acteur du même défaut (r2) : elle juge 
 4. P t1 (un tableau d'apps) et « plusieurs sources » de F ne sont pas mesurables sans web.
 5. Bascule sur délai d'un appel annexe (`models.TurnClient`, hors lot) : sur un créneau unique, le choix du Mode
    Réflexion en attente fait changer de modèle tout le tour.
+
+## Second lot, Excel (11/12/2026, 19 h 52 – 20 h 05 UTC, après la mise en production de 19 h 27)
+
+Même banc, même point d'accès, créneau partagé (`--shared-slot`). 3 passages `--complex excel-charts --turns 2`
+(`lot2-x1`, `lot2-x2`, `lot2-x3`) et 1 passage `--only F,P` (`lot2-FP`) : 4 lancements réels, 2 tours de correction,
+puis arrêt. Données : `documents-2026-12-11.json`, clé `live.second_lot_excel`.
+
+Le banc juge plus de choses qu'au premier lot (10 contrôles au tour 2 au lieu de 6, 7 au tour 1 au lieu de 4) :
+séries nommées par leur en-tête et plage exacte (`chart_ranges_exact`), parts au format % (`shares_in_percent`),
+un total par région sur SA colonne (`region_totals_right`), version livrée (`file_delivered`), courbe native
+(`line_chart`), moyenne glissante sur 3 lignes d'une colonne (`moving_average_formulas`, resserré : `=AVERAGE(B2:E2)`
+passait). Tous les passages ci-dessous, « avant » compris, sont rejugés sur leurs fichiers avec ces contrôles
+(`--rejudge`).
+
+| Passage | Tour | Secondes | Appels modèle | Jetons lus / écrits | Contrôles | Ce que montre le fichier rouvert |
+| --- | --- | --- | --- | --- | --- | --- |
+| avant (r2X) | t1 | 80,9 | 7 | 52 673 / 1 638 | 5/7 | séries `Ventes!B3:B13`… nommées par les montants de janvier, aucune catégorie, parts sans format |
+| avant (r2X) | t2 | 10,1 | 6 | 42 212 / 623 | 1/10 | édition refusée en bloc (`TokenizerError`), aucun fichier, promesse |
+| lot2-x1 (après le 1er tour de correction) | t1 | 15,3 | 5 | 30 030 / 600 | 7/7 | 2 graphiques en barres, séries « Nord »… = `Ventes!B2:B13`, catégories `Ventes!A2:A13`, 5 cellules en %, montants en € ; **mais** les lignes de Synthèse commencent en ligne 2 (défaut de `add_rows` sur une feuille vide) : parts fausses, `#VALUE!` à l'écran — non vu par les contrôles, vu sur la capture |
+| lot2-x1 | t2 | 20,0 | 8 | 54 893 / 758 | 9/10 | v3 puis v4 livrées : courbe et secteurs natifs, plages exactes ; pas de moyenne glissante (une cellule `=SUM(Ventes!B2:D13)/3`) ; la réponse ne disait que le changement de la v4 |
+| lot2-x2 (après le 2e tour) | t1 | 18,5 | 5 | 30 095 / 567 | 6/7 | Synthèse en ligne 1, parts en %, graphique exact ; **totaux faux** : le modèle a rempli `=SUM(Ventes!B2:B13)` vers le bas (B3:B14, B4:B15…) et écrit « Région\|Total\|Part » dans cinq cellules, sans libellé de région |
+| lot2-x2 | t2 | 10,5 | 6 | 43 446 / 655 | 8/10 | 1er appel : 2 formules à trous (`B{r}`, `{c}`) refusées avec leur raison, secteurs et formats appliqués (v3) ; 2e appel dans le même tour : `=AVERAGE(Ventes!B2:B4)` rempli sur H2:H13 (v4) ; une seule déclaration pour le tour ; pas de courbe |
+| lot2-x3 (même code) | t1 | 18,1 | 7 | 52 656 / 1 126 | 6/7 | Synthèse juste (4 totaux sur leur colonne, parts `=B2/$B$6`, ligne 1), graphique exact ; pas de format % cette fois ; « Synthèse ! » (espace) refusé deux fois avant d'être corrigé par le modèle |
+| lot2-x3 | t2 | 7,5 | 5 | 31 948 / 387 | 8/10 | v4 : secteurs « Total » = `Synthèse!B2:B5`, catégories `Synthèse!A2:A5` ; la « moyenne » est `=AVERAGE(B2:E2)` (moyenne des régions du mois, pas 3 mois glissants) ; pas de courbe |
+| lot2-FP | P t1 | 8,3 | 4 | 13 784 / 193 | 0/1 | pas de web : liste « de mémoire », pas de tableau (comme au premier lot) |
+| lot2-FP | P t2 | 5,9 | 3 | 5 201 / 112 | 7/7 | classeur v2, `=MOYENNE(C2:C6)` en C7, aucun second élément |
+| lot2-FP | F | 13,8 | 8 | 43 173 / 839 | 3/6 | deck de 5 diapos, couverture sans sous-titre : le contrôle a demandé le sous-titre et 6 diapos, le modèle a renvoyé le même deck, construit au 2e appel (règle « deck inchangé » d'un autre lot) ; r2b rejugé avec le contrôle resserré : 5/6 |
+
+Ce que le second lot établit, mesuré : au tour 2 un fichier est livré aux 3 passages (0 au passage « avant ») ; une
+opération refusée revient avec sa raison exacte et les opérations valides sont gardées (x2 : 2 refus, 3 opérations
+appliquées, correction dans le même tour) ; les séries des 3 passages sont nommées par leur en-tête, sur les 12 mois,
+avec les mois en catégories (`chart_ranges_exact` 6/6 tours, 0/2 avant). Ce qu'il n'établit pas : la justesse de ce
+que le modèle écrit. Sur 3 passages, la feuille Synthèse n'est juste qu'une fois (x3), le format % est posé 2 fois
+sur 3, la moyenne glissante sur 3 mois est juste 1 fois sur 3 (x2, une seule région) et la courbe n'est tracée
+qu'une fois (x1, sur les ventes brutes).
+
+Capture regardée (rendu LibreOffice de `lot2-x2/excel-charts-t2.xlsx`, feuille Synthèse) : parts « 29.2% … 100.0% »,
+montants « 451,350 € », graphique en barres avec « Janvier, Février… » en abscisse et l'axe en € ; l'en-tête
+« Région|Total|Région|Total… » déborde sur cinq cellules et la colonne des régions est vide — c'est ce que le modèle
+a écrit. Même rendu de `lot2-x1` : `#VALUE!` dans la colonne Part (défaut `add_rows`, corrigé au 2e tour, test).
+
+### Corrections du second lot
+
+- `canvas/officemap.py` : chaque opération d'un classeur est appliquée ou refusée seule (une exception devient un
+  refus nommé) ; une formule est vérifiée avant d'être écrite (modèle à trous `{r}`, formule illisible, parenthèses) et
+  les noms français de fonctions sont stockés en anglais ; une opération mal formée est refusée par son numéro, les
+  autres sont appliquées ; `add_chart` lit les cellules (en-tête = nom de série, jamais tracé ; libellés voisins =
+  catégories ; plusieurs plages séparées par des virgules ; le journal dit les plages exactes) ; `format` sur
+  `set_value` et opération `set_format` (%, €…), un format changé est un changement du compte rendu ; `add_rows` sur
+  une feuille vide commence en ligne 1 ; « Synthèse ! » avec une espace est la même feuille (non remesuré en réel).
+- `officetools.py` : description de l'outil (formule de la première cellule, formats, graphique, « rappelle avec les
+  seules opérations corrigées ») ; un refus total laisse sa raison sur le tour (la réponse dit ce qui n'est pas fait) ;
+  un fichier livré deux fois dans le tour est dit une fois, de la version de départ à la dernière ; raisons en
+  français pour la personne, le conseil au modèle (« How: ») n'est pas affiché.
+- `tools/deckcheck.py`, `agentfirst.py` : une couverture sans sous-titre rédigé (absent, « … », une date seule) est un
+  défaut renvoyé au modèle ; la consigne de `make_slides` le dit.
+- Banc : contrôles ajoutés ou resserrés (ci-dessus), `--rejudge`.
+
+### Ce qui échoue encore après le second lot
+
+1. **Justesse du classeur écrit par le modèle** (1 Synthèse juste sur 3, moyenne glissante 1/3, courbe 1/3) : une
+   formule de total « remplie vers le bas » alors qu'il fallait une colonne par région, un texte répété dans une
+   plage. Le harnais applique ce qui est demandé et le compte rendu le dit, mais rien ne recalcule les valeurs pour
+   les confronter à la demande.
+2. **Nouvel essai dans le tour** : il repose sur le modèle (il l'a fait aux 3 passages). Un renvoi automatique après
+   un `edit_office_file` entièrement refusé, comme `MAKE_RETRY` pour `make_*`, demande 6 lignes dans `agent.py`
+   (hors lot).
+3. **Grille à côté du chat** : inchangé. La version livrée par la boucle est un fichier joint à la réponse ; l'ouvrir
+   dans la grille (remplacer le contenu de la pièce jointe, vider son journal de patchs) se fait dans
+   `web/static/app.js` / `workbook.js` (hors lot).
+4. **Sous-titre de couverture** : demandé par le contrôle, non obtenu au seul passage mesuré (F, 3/6) — le modèle a
+   renvoyé le même deck et la règle « deck inchangé = construit » l'a livré à 5 diapos.

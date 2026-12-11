@@ -465,10 +465,16 @@ async function acceptOne(browser, input, html, libs, cc, check, deadline) {
     const ex0 = check.expect || {};
     if (typeof ex0.moving === "boolean") {
       // is the page moving by itself once the steps are done (a game running, a timer counting) or at rest (a
-      // pause, a game over)? Two captures a moment apart: what a person would see, whatever draws it
-      await page.waitForTimeout(Math.min(320, Math.max(0, deadline - Date.now() - 300)));
-      const p3 = await page.screenshot({ type: "png", timeout: 3000 }).catch(() => p2);
-      f.moving_after = !p2.equals(p3);
+      // pause, a game over)? Captures a moment apart: what a person would see, whatever draws it. Up to three,
+      // over about a second: a game that steps three times a second (live 11/12/2026, a snake at 3 cells/s) was
+      // read « not moving » between two captures 320 ms apart, and the model redrew its grid to pass
+      f.moving_after = false;
+      for (let i = 0; i < 3 && !f.moving_after; i++) {
+        if (i && Date.now() > deadline - 900) break;
+        await page.waitForTimeout(Math.min(320, Math.max(0, deadline - Date.now() - 300)));
+        const p3 = await page.screenshot({ type: "png", timeout: 3000 }).catch(() => p2);
+        f.moving_after = !p2.equals(p3);
+      }
     }
     f.handlers = handled(before, after);
     f.text_after = after.text.replace(/\s+/g, " ").trim().slice(0, 240);
@@ -481,9 +487,9 @@ async function acceptOne(browser, input, html, libs, cc, check, deadline) {
       if (typeof ex.gone === "string" && ex.gone && all.includes(norm(ex.gone)))
         fails.push(`the text « ${ex.gone.slice(0, 80)} » is still on the page after the steps`);
       if (ex.moving === true && f.moving_after === false)
-        fails.push("the page is not moving after the steps (two captures 300 ms apart are identical)");
+        fails.push("the page is not moving after the steps (captures taken over a second are identical)");
       if (ex.moving === false && f.moving_after === true)
-        fails.push("the page is still moving after the steps (two captures 300 ms apart differ)");
+        fails.push("the page is still moving after the steps (captures taken a moment apart differ)");
       if (ex.changed === true) {
         let moved = f.text_changed || (f.pixels_changed && !animated) || (animated && f.handlers > 0);
         let alone = false;

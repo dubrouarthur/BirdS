@@ -61,10 +61,19 @@ def seed_project(store, *, published: bool) -> tuple[str, str]:
     return token, repo.ref()
 
 
+# the page shown in the canvas preview (wide enough to see what a panel would cover)
+PAGE = ("<!doctype html>\n<html lang=\"fr\"><head><meta charset=\"utf-8\"><title>Mon café</title><style>"
+        "body{font-family:system-ui;margin:0;background:#f4efe6;color:#2b1d12}header{background:#6b3f1d;color:#fff;"
+        "padding:24px 32px}main{padding:32px;display:grid;grid-template-columns:repeat(3,1fr);gap:16px}"
+        ".c{background:#fff;border-radius:12px;padding:20px;min-height:120px}</style></head>\n<body><header>"
+        "<h1>Mon café</h1><p>Menu du jour</p></header>\n<main><div class=\"c\">Espresso 2 €</div>"
+        "<div class=\"c\">Croissant 1,50 €</div><div class=\"c\">Tarte 4 €</div></main></body></html>\n")
+
+
 def conversation(token: str, head: str, *, lang: str = "fr") -> dict:
     now = int(time.time() * 1000)
-    doc = {"kind": "code", "title": "Mon café", "code": {"lang": "html", "entry": "index.html", "text": "<h1>Mon café</h1>\n",
-                                                          "files": [{"name": "index.html", "text": "<h1>Mon café</h1>\n"}]},
+    doc = {"kind": "code", "title": "Mon café", "code": {"lang": "html", "entry": "index.html", "text": PAGE,
+                                                          "files": [{"name": "index.html", "text": PAGE}]},
            "media": {}}  # fmt: skip
     card = {"type": "terminal", "v": 2, "lang": "sh", "code": "npm run dev", "stdout": "ready on :5173\n",
             "bg": {"id": "b3fa91c2e", "status": "running"}, "step": 4}  # fmt: skip
@@ -76,7 +85,8 @@ def conversation(token: str, head: str, *, lang: str = "fr") -> dict:
         "canvas": {"active": "a1", "list": {"a1": {
             "aid": "a1", "kind": "code", "cur": 1, "draft": None,
             "project": {"id": token, "head": head, "branch": "main", "name": "Mon café"},
-            "versions": [{"at": now - 840_000, "doc": doc, "label": "v1"}, {"at": now - 130_000, "doc": doc, "label": "v2"}]}}},
+            "versions": [{"n": 1, "at": now - 840_000, "doc": doc, "label": "v1"},
+                         {"n": 2, "at": now - 130_000, "doc": doc, "label": "v2"}]}}},
         "turns": [
             {"role": "user", "id": "u1", "content": "Ajoute une page Menu du jour au site du café, avec ses tests."
              if lang == "fr" else "Add a « menu of the day » page to the café's site, with its tests.",
@@ -91,7 +101,7 @@ def conversation(token: str, head: str, *, lang: str = "fr") -> dict:
              "bg": {}, "files": [{"name": "rapport-menu.docx", "size": 48211}],
              "answer": {"content": "La page **Menu du jour** est en place, avec ses tests." if lang == "fr"
                         else "The **menu of the day** page is in place, with its tests.",
-                        "sources": [], "files": [], "widgets": [],
+                        "sources": [], "files": [], "widgets": [], "canvas": {"aid": "a1", "version": 2},
                         "draft_email": {"subject": "Nouvelle page Menu du jour" if lang == "fr" else "New menu page",
                                         "to": ["equipe@moncafe.example"], "body": "Bonjour,\n\nLa page est prête."}},
              "usage": {"type": "usage", "prompt_tokens": 61240, "completion_tokens": 1830, "tool_calls": 4,

@@ -23,6 +23,7 @@ import { PLOT_RENDER, plotText } from "./plot.js"; // the scientific graph (plot
 import { DRAW_RENDER, drawText } from "./draw.js"; // Bird's drawings (draw_scene)
 import { DIAGRAM_RENDER, diagramText } from "./diagram.js"; // diagrams (make_diagram)
 import { QR_RENDER, qrText } from "./qr.js"; // QR codes (make_qr)
+import { IMAGE_RENDER, imageText } from "./image-card.js"; // generated pictures (generate_image)
 import { ROUTE_RENDER, routeAsks, routeText, useRouteMap } from "./route.js"; // road routes: the route card
 import { IDENT_RENDER, identifierAsks, identifierText } from "./identifier.js"; // identifiers: the verification card
 import { WATER_RENDER, waterAsks, waterText } from "./water.js"; // tap water: the sanitary-check card
@@ -2688,6 +2689,7 @@ const RENDER = {
   ...DRAW_RENDER, // Bird's drawings (draw.js)
   ...DIAGRAM_RENDER, // diagrams (diagram.js)
   ...QR_RENDER, // QR codes (qr.js)
+  ...IMAGE_RENDER, // generated pictures (image-card.js)
   ...ROUTE_RENDER, // road routes (route.js)
   ...IDENT_RENDER, // identifiers (identifier.js)
   ...WATER_RENDER, // tap water (water.js)
@@ -2815,6 +2817,8 @@ export function widgetsText(turn, markdown = false) {
       out.push(diagramText(w)); // diagrams (diagram.js)
     } else if (w.type === "qr") {
       out.push(qrText(w)); // QR codes (qr.js): never the password or the full IBAN
+    } else if (w.type === "image") {
+      out.push(imageText(w)); // generated pictures (image-card.js)
     } else if (w.type === "brief") {
       out.push(briefText(w, markdown)); // the morning brief (brief.js)
     } else if (w.type === "identifier") {

@@ -311,6 +311,12 @@ def build_widgets(steps, request_text: str, lang: str, now: datetime, secret: by
             w["map"] = _map_for([(w["lat"], w["lon"])], secret, "", layer) if ok else None
         elif w.get("type") in opendata_widgets.TYPES:  # --- open data: signed picture and map (opendata_widgets.py)
             w = opendata_widgets.prepare(w, secret, layer, geo_on)
+        elif w.get("type") == "image":  # a picture made by generate_image (birds/web/images_web.py checks its shape)
+            from . import images_web
+
+            w = images_web.card(w)
+            if w is None:
+                continue
         elif w.get("type") not in ("fx", "weather", "terminal", "knowledge", "sitelook"):  # terminal: a run on Bird Runner;
             # knowledge: the passages of the person's documents (tools/knowledge.py)
             continue
@@ -366,6 +372,7 @@ def build_widgets(steps, request_text: str, lang: str, now: datetime, secret: by
         cap = MAX_QR_BYTES if w.get("type") == "qr" else cap  # a QR code (qrmake.py: at most 600 characters)
         cap = MAX_TERMINAL_BYTES if w.get("type") == "terminal" else cap
         cap = MAX_SITE_BYTES if w.get("type") == "sitelook" else cap
+        cap = MAX_PLOT_BYTES if w.get("type") == "image" else cap  # a generated picture's card: prompt and versions
         # the workbook card of a change the agent applied (workbook/agenttool.py): its patch is what the page appends
         # to the file's history, so it is never cut (the same card is uncapped on a workbook turn, backends.py)
         cap = MAX_DRAW_BYTES if w.get("type") == "workbook" else cap

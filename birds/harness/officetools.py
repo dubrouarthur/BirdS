@@ -175,11 +175,20 @@ EDIT_DESC = (
     "\\n in a slide's text; an EXISTING row or cell, empty or not, is filled this way, never by adding a row); replace_text {find, replace, id?} (everywhere, or under one id; formatting kept); insert_after {id, "
     "text, style?} (.docx: a new paragraph after a paragraph or a table); delete {id} (a paragraph, a table row, a "
     "slide, a shape); add_slide {id: the slide it follows, title, bullets, notes?, layout?}; add_rows {id: a table "
-    "or « Sheet! », rows: [[cells]]}; set_value {id: « Sheet!A1 » or a range « Sheet!F2:F41 », value} (a formula "
-    "written for the first cell is filled down); add_chart {id: « Sheet!H2 », chart: bar|line|pie, values: "
-    "« Sheet!C1:C41 » (first cell = series name), categories?, title?}; add_sheet {id: « Name! »}; set_theme "
-    "{colors: {accent1: RRGGBB, …}, background?: RRGGBB}. The result is a report verified by Bird: tell the person "
-    "only what it shows. An empty list of operations on « name-v2.ext » restores that version as the newest."
+    "or « Sheet! », rows: [[cells]]}; set_value {id: « Sheet!A1 » or a range « Sheet!F2:F41 », value, format?} (a "
+    "formula is written for the FIRST cell with real A1 references, =AVERAGE(Ventes!B2:B4), and is filled down the "
+    "range, its references shifting by themselves: never a template such as B{r}; format is an Excel number "
+    "format: a share is the ratio =B2/$B$6 with format « 0.0% », an amount « #,##0 € »); set_format {id: a cell or "
+    "a range, format}; add_chart {id: « Sheet!H2 » (where it is drawn), chart: bar|line|pie, values: one range "
+    "« Ventes!B1:E13 » (one series per column) or several separated by commas, categories?: « Ventes!A2:A13 », "
+    "title?} (Bird reads the cells: a header cell names its series and is never plotted, the labels beside the "
+    "values become the categories; the report says the exact ranges used; a computed series such as a moving "
+    "average or a trend is first a COLUMN of formulas, one per row, written with set_value on a range, and the "
+    "chart then plots that column); add_sheet {id: « Name! »}; set_theme "
+    "{colors: {accent1: RRGGBB, …}, background?: RRGGBB}. Each operation is applied or refused on its own: a "
+    "refused one comes back with its reason while the others are done, so call again in the same turn with ONLY "
+    "the corrected operations. The result is a report verified by Bird: tell the person only what it shows. An "
+    "empty list of operations on « name-v2.ext » restores that version as the newest."
 )
 SCRIPT_DESC = (
     "« Everything as code »: write a complete Python script (python-pptx, python-docx or openpyxl; matplotlib and "
@@ -336,8 +345,14 @@ def model_text(entry: dict) -> str:
     lost = _lost(rep)
     if lost:
         lines.append("LOST or changed: " + ", ".join(f"{p['what']} {p['before']} -> {p['after']}" for p in lost))
+    if rep["refused"] and entry["delivered"]:
+        # (live 11/12/2026: an edit refused for one formula ended the turn on « je corrige l'opération », no file)
+        lines.append(f"The other operations ARE in {entry['file']}. Now, in this same turn, call edit_office_file "
+                     "again with ONLY the refused operations, corrected as their reasons say (do not send the "
+                     "applied ones again: they would be done twice). Never answer that you will correct it later: "
+                     "the person only gets what this turn writes.")
     lines.append("Tell the person only what this report shows: never claim a change that is not listed, and say "
-                 "plainly what was refused or lost. A refused operation can be corrected and tried again.")
+                 "plainly what was refused or lost.")
     return "\n".join(x for x in lines if x)
 
 
@@ -372,6 +387,10 @@ def third_party(run, ctx) -> bool:
         getattr(ctx, "own_reads", 0) or 0)
 
 
+_AGAIN = ("Correct the operations as these reasons say and call edit_office_file again now, in this same turn: the "
+          "person gets no file until a version is written, and « I will correct it » is not an answer.")
+
+
 def edit(agent, args: dict, run, ctx) -> str:
     got = resolve(ctx.workspace, args["path"])
     if got is None:
@@ -388,7 +407,12 @@ def edit(agent, args: dict, run, ctx) -> str:
         return text
     after, log = officemap.apply(before, src.name, ops)
     if after is None:
-        raise guard.ToolError("; ".join(log)[:600] + ". Read the file's map (read_file) and correct the operations.")
+        # nothing was written: the reasons stay on the turn (the answer says what was not done, never a silence)
+        _keep(ctx, {"file": src.name, "name": fam[min(fam)].name, "version": version, "from": version,
+                    "how": "operations", "delivered": False,
+                    "report": officemap.report(before, before, src.name, [x if x.startswith("refused") else
+                                                                          f"refused {x}" for x in log])})  # fmt: skip
+        raise guard.ToolError("nothing changed: " + "; ".join(log)[:900] + ". " + _AGAIN)
     if log and all(x.startswith("refused") for x in log):
         # (« name »: the family's first file, as for a delivered version, so that a refused attempt and the version
         # delivered after it are told as one file; live 11/12/2026: two statements, « -v2 n'a pas été modifié » then -v3)
@@ -396,7 +420,7 @@ def edit(agent, args: dict, run, ctx) -> str:
                  "how": "operations", "report": officemap.report(before, before, src.name, log), "delivered": False}  # fmt: skip
         _keep(ctx, entry)
         raise guard.ToolError("every operation was refused, nothing changed: " + "; ".join(log)[:900]
-                              + ". The ids are those of the file's map: read it (read_file) and correct the call.")  # fmt: skip
+                              + ". The ids are those of the file's map (read_file). " + _AGAIN)  # fmt: skip
     _entry, text = deliver(ctx, src, version, fam, before, after, log, "operations", run.lang)
     return text
 
@@ -651,6 +675,23 @@ _REFUSED_FR = tuple((re.compile(rx, re.S), fr) for rx, fr in (
      "{id} : ce paragraphe a été supprimé par une opération précédente"),
     (r"^\w+ on (?P<id>.+?): this paragraph holds a picture.*$", "{id} : ce paragraphe contient une image"),
     (r"^set_theme: this \w+ has no theme part$", "thème : ce fichier n'a pas de thème modifiable"),
+    (r"^\w+ on (?P<id>.+?): (?P<f>« .*? ») is a template with .*$",
+     "{id} : {f} est un modèle à compléter, pas une formule"),
+    (r"^\w+ on (?P<id>.+?): (?P<f>« .*? ») is not a formula Excel can read.*$",
+     "{id} : {f} n'est pas une formule lisible par Excel"),
+    (r"^\w+ on (?P<id>.+?): (?P<f>« .*? ») has unbalanced parentheses.*$",
+     "{id} : {f} a des parenthèses non fermées"),
+    (r"^\w+ on (?P<id>.+?): (?P<f>« .*? ») calls (?P<fn>[\w.]+), which reaches outside the file.*$",
+     "{id} : {f} appelle {fn}, qui sort du fichier ; Bird n'écrit pas cette formule"),
+    (r"^\w+ on (?P<id>.+?): (?P<f>« .*? ») refers to another file or program.*$",
+     "{id} : {f} lit un autre fichier ou un autre programme ; une formule ne lit que ce classeur"),
+    (r"^format (?P<f>« .*? ») on (?P<id>.+?): not a number format.*$",
+     "{id} : {f} n'est pas un format de nombre"),
+    (r"^add_chart at (?P<id>.+?): (?P<r>« .*? ») is not a range of this file.*$",
+     "graphique en {id} : {r} n'est pas une plage du classeur"),
+    (r"^add_chart at (?P<id>.+?): no number in (?P<r>.+)$",
+     "graphique en {id} : aucune valeur numérique dans {r}"),
+    (r"^operation (?P<n>\d+): (?P<why>.*)$", "opération {n} : {why}"),
     (r"^set_theme background.*$", "fond : ce fichier n'a pas de fond de thème modifiable"),
 ))  # fmt: skip
 
@@ -659,7 +700,8 @@ def refused_lines(rep: dict, lang: str = "en") -> list[str]:
     """What was refused and why, one line each, in the person's language."""
     out = []
     for r in rep["refused"]:
-        m = _REFUSED.match(r)
+        # (« How: … » is the harness's advice to the model, not something the person has to read)
+        m = _REFUSED.match(re.sub(r"\. How: .*$", "", r, flags=re.S))
         what = (f"{m.group('what')}: {m.group('why')}" if m and m.group("why") else m.group("what") if m else r).strip()
         line = ""
         if lang != "en":
@@ -668,7 +710,8 @@ def refused_lines(rep: dict, lang: str = "en") -> list[str]:
                 if got:
                     line = fr.format(**got.groupdict())
                     break
-        out.append((line or (f"{m.group('what')} — {m.group('why')}" if m and m.group("why") else r))[:240])
+        out.append((line or (f"{m.group('what')} — {m.group('why')}" if m and m.group("why") else
+                            re.sub(r"\. How: .*$", "", r, flags=re.S)))[:240])
     return out
 
 
@@ -812,7 +855,8 @@ def grounded_answer(agent, content: str, ctx, lang: str, deadline: float | None 
     blocks = []
     for key, e in last.items():
         rep = {**e["report"], "refused": refused[key] if not e["delivered"] else e["report"]["refused"]}
-        blocks.append(statement({**e, "report": rep}, lang))
+        blocks.append(statement(_whole_turn(ctx, [x for x in reports if x["name"].lower() == key], {**e, "report": rep}),
+                                lang))  # fmt: skip
     said = "\n\n".join(blocks)
     content = _without_copy(content)
     sents = sentences(content)
@@ -825,6 +869,23 @@ def grounded_answer(agent, content: str, ctx, lang: str, deadline: float | None 
     info.update(kept=len(keep), removed=len(bad))
     own = _rejoin(content, keep) if bad else content.strip()
     return (said + ("\n\n" + own if own else "")).strip(), info
+
+
+def _whole_turn(ctx, entries: list[dict], last: dict) -> dict:
+    """A file delivered more than once in the turn (a first call, then the corrected operations: versions 3 and 4)
+    is told as ONE edit, from the version the turn started with to the last one, by opening both again. Live
+    11/12/2026, second lot: the answer told version 4's one cell and said nothing of the two charts of version 3."""
+    done = [x for x in entries if x.get("delivered") and x.get("how") != "restore"]
+    if len(done) < 2 or not last.get("delivered") or last.get("how") == "restore":
+        return last
+    try:
+        got = versions(ctx.workspace, last["name"])
+        first = min(int(x["from"]) for x in done)
+        before, after = _read(got[first]), _read(got[int(last["version"])])
+        log = [ln for x in done for ln in x["report"]["applied"]] + list(last["report"]["refused"])
+        return {**last, "from": first, "report": officemap.report(before, after, last["name"], log)}
+    except Exception:  # noqa: BLE001 - a version that cannot be read again: the last edit's own report stands
+        return last
 
 
 _COPY = re.compile(r"^\*\*[^*\n]{1,120}\.(?:pptx|docx|xlsx)\*\* (?:—|n'a pas|was not)|^(?:"

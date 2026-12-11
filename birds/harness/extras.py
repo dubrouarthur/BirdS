@@ -64,6 +64,11 @@ class ExtraTool:
     # out (an install goes to a package registry)
     sandboxed: bool = False
     asks: Callable[[dict], bool] | None = None
+    # ``own(arguments)``: this call's result is a sentence the harness wrote itself (« Note "plan" created »), not
+    # content read from outside: it does not count as external content of the run (``ctx.fetched``), so a note
+    # written before a computation does not make that computation ask « a content read looked like instructions ».
+    # The result is still scanned for injection like any other.
+    own: Callable[[dict], bool] | None = None
 
     @property
     def kind(self) -> str:
@@ -247,7 +252,8 @@ def call(agent, tool: ExtraTool, raw_args, gen: int, run, ctx, forced: str | Non
                 raw = guard.redact(str(tool.run(args)))
                 result = guard.defang(raw)
                 ctx.used.append(tool.name)
-                ctx.fetched.append(["web", result[:40_000]])
+                if not (tool.own is not None and tool.own(args)):
+                    ctx.fetched.append(["web", result[:40_000]])
                 if guard.scan_injection(result):
                     step.flags.append("possible_injection")
                     step.flagged_excerpt = guard.injection_excerpt(result)

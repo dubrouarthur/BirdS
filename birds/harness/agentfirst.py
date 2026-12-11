@@ -47,7 +47,7 @@ DEFER_CHARS = 24_000
 # always shown: the tools most turns need (a search, data, a computation, a file, a chart, a mail)
 CORE = ("web_search", "read_page", "read_file", "get_statistics", "make_chart", "run_python", "run_command",
         "make_document", "make_slides", "make_sheet", "draft_email", "get_weather", "convert_currency",
-        "lookup_entity", "search_knowledge", "recall", "memory_lookup", "file_job")  # fmt: skip
+        "lookup_entity", "search_knowledge", "recall", "memory_lookup", "file_job", "notes")  # fmt: skip
 
 # what an information give-up is sent back to try, in this order (after the hinted tools)
 FALLBACKS = ("get_statistics", "web_search", "read_page", "lookup_entity", "run_python", "search_tools")
@@ -822,7 +822,8 @@ READ_START = {"type": "integer", "minimum": 0, "maximum": 100000,
               "description": "Line of the map to start from (the previous page's last line gives it)."}
 SLIDES_NEW = (" For a NEW deck only: an existing .pptx is changed with edit_office_file. A deck is a real "
               "presentation: first gather the facts with your tools (several sources, not one card), plan the "
-              "outline (the title slide is made from `title`; 6 to 10 content slides unless the person asks for a "
+              "outline (the title slide is made from `title` and `subtitle`, one written phrase that says what the "
+              "deck shows, never a date alone; 6 to 10 content slides unless the person asks for a "
               "number; a last slide with the key takeaways), then write every slide with 3 to 5 bullets of "
               "concrete facts (dates, figures, names) from what you gathered. Bird checks the deck before building "
               "it (no placeholder such as « … », no slide with only a title, no thin slide) and returns what to "

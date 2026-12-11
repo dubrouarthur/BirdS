@@ -566,3 +566,110 @@ def test_a_file_read_in_parts_keeps_every_part_until_it_is_shown_again_or_change
     loop, msgs, _ = loop_for(store, token, texts, tmp_path)
     got = results(loop.run(msgs))
     assert all(g.startswith("[superseded") for g in got[:3]) and "250" not in got[0]
+
+
+# ------------------------------------------------------------------ the model's own checks are not a proof
+
+GAME = "<!doctype html><title>Jeu</title><button>Jouer</button><canvas></canvas><script>let over = false;</script>\n"
+PLAYS = {"name": "Le jeu tourne seul", "steps": [{"do": "click", "target": "Jouer"}, {"do": "wait", "ms": 1500}],
+         "expect": {"moving": True}}
+DIES = {"name": "Fin de partie", "steps": [{"do": "click", "target": "Jouer"}, {"do": "wait", "ms": 1500}],
+        "expect": {"text": "Partie terminée"}}
+
+
+def checker(tmp_path, monkeypatch, outcomes):
+    """``check_page`` of a one-page project, the browser and the runner scripted: ``outcomes`` gives, call after
+    call, whether each played check passes."""
+    from types import SimpleNamespace
+
+    from birds.canvas import acceptance, pagecheck
+
+    store = codegit_web.Store(tmp_path / "g", SECRET)
+    monkeypatch.setattr(codegit_web, "STORE", store)
+    token, repo = store.new("Jeu", {"kind": "bird"})
+    repo.commit({"index.html": GAME.encode()}, "Jeu")
+    page = pagecheck.PageCheck(status="checked", rendered=True, overflow={360: 0, 1280: 0}, clicks_tried=1)
+    monkeypatch.setattr(pagecheck, "check", lambda *a, **k: page)
+    monkeypatch.setattr(acceptance, "offered", lambda cfg, client=None: (True, ""))
+    played, script = [], list(outcomes)
+
+    def run(cfg, doc, frame, checks, **kw):
+        played.append(checks)
+        return acceptance.Result(status="ran", outcomes=tuple(
+            acceptance.Outcome(name=c["name"], passed=ok, ran=True, why="" if ok else "the text « Partie terminée » is not on the page")
+            for c, ok in zip(checks, script.pop(0), strict=True)))  # fmt: skip
+
+    monkeypatch.setattr(acceptance, "run", run)
+    st: dict = {}
+    agent = SimpleNamespace(cfg=Config(workspace=tmp_path, audit_file=None, **RUNNER), llm=None, images=False)
+    monkeypatch.setattr("birds.web.canvas_web.page_sees", lambda agent: False)
+    tool = canvas_work.check_tool(agent, token, "fr", None, st, "fais un jeu")
+    return tool, st, repo, played
+
+
+def test_a_failed_check_is_questioned_before_the_page_is_touched(tmp_path, monkeypatch):
+    """Live 11/12/2026 (3D game, r2): « click Play, wait 1.5 s, see "Partie terminée" » failed on a sound game, the
+    harness said « Fix the page so each failed check passes », and the model narrowed the asteroids' spawn zone five
+    times until the player died at once. The result now asks first whether the check is what a person wants."""
+    tool, st, _, _ = checker(tmp_path, monkeypatch, [[True, False]])
+    out = tool.run({"checks": [PLAYS, DIES]})
+    assert "Acceptance checks: 1/2 passed." in out and "acceptance check « Fin de partie » failed" in out
+    assert "Fix the page so each failed check passes" not in out
+    assert out.index("the CHECK is wrong") < out.index("Otherwise fix the page")
+    assert "must describe what the person asked" in out and "Never make the page worse" in out
+    assert not st["last_page"]["ok"] and "rewritten" not in st["last_page"]["accept"]
+    for lg in ("fr", "en"):  # the standing rule and the end gate say the same, in both languages
+        assert ("jamais ce qu'elle ne voudrait pas" if lg == "fr" else "never something they would not want") in canvas_work.PAGE_RULE[lg]
+        assert ("sans abîmer la page" if lg == "fr" else "without damaging the page") in workmod.GATE_PAGE[lg]
+
+
+def test_the_answer_names_the_checks_as_birds_own_and_never_says_verified_over_a_rewritten_one(tmp_path, monkeypatch):
+    tool, st, repo, played = checker(tmp_path, monkeypatch, [[True, False], [True, True], [True, True]])
+    tool.run({"checks": [PLAYS, DIES]})
+    said = canvas_work.verified_lines(st, repo.ref(), "fr")
+    assert said[1] == ("2 vérifications écrites par Bird, jouées dans le navigateur : 1/2 passe ; en échec : "
+                       "« Fin de partie ».")  # fmt: skip
+    # the same checks played again on a fixed page: nothing was rewritten, the count is said as Bird's own
+    tool.run({})
+    assert played[1] == played[0] and "rewritten" not in st["last_page"]["accept"]
+    said = canvas_work.verified_lines(st, repo.ref(), "fr")
+    assert said == ["Page vérifiée dans un navigateur (360 et 1280 px) : elle s'affiche, sans erreur JavaScript.",
+                    "2 vérifications écrites par Bird, jouées dans le navigateur : 2/2 passent."]
+    assert not any("Scénarios" in x or "réussis" in x for x in said)
+    # the failed check stated again with another expectation: it passes, and the answer says what happened
+    eased = {**DIES, "expect": {"moving": True}}
+    tool.run({"checks": [PLAYS, eased]})
+    assert st["last_page"]["accept"]["rewritten"] == 1 and st["last_page"]["ok"]
+    fr = canvas_work.verified_lines(st, repo.ref(), "fr")
+    assert fr == ["Page ouverte dans un navigateur (360 et 1280 px) : elle s'affiche, sans erreur JavaScript.",
+                  "2 vérifications écrites par Bird, jouées dans le navigateur : 2/2 passent, dont 1 réécrite après un "
+                  "échec (à essayer vous-même)."]  # fmt: skip
+    assert not any("vérifié" in x.lower() for x in fr)
+    en = canvas_work.verified_lines(st, repo.ref(), "en")
+    assert en == ["Page opened in a browser (360 and 1280 px): it renders, no JavaScript error.",
+                  "2 checks written by Bird, played in the browser: 2/2 pass, 1 of them rewritten after failing (worth "
+                  "trying yourself)."]  # fmt: skip
+    one = {"last_page": {"checked": True, "ok": True, "head": "h", "accept": {"status": "ran", "passed": 1, "total": 1}}}
+    assert canvas_work.verified_lines(one, "h", "fr")[1] == "1 vérification écrite par Bird, jouée dans le navigateur : 1/1 passe."
+    assert canvas_work.verified_lines(one, "h", "en")[1] == "1 check written by Bird, played in the browser: 1/1 passes."
+
+
+def test_a_renamed_check_is_the_same_check_and_a_dropped_one_counts_as_rewritten(tmp_path, monkeypatch):
+    tool, st, _, _ = checker(tmp_path, monkeypatch, [[True, False], [True, False], [True]])
+    tool.run({"checks": [PLAYS, DIES]})
+    tool.run({"checks": [PLAYS, {**DIES, "name": "La partie se termine"}]})
+    assert "rewritten" not in st["last_page"]["accept"]
+    tool.run({"checks": [PLAYS]})  # the failing one left out
+    assert st["last_page"]["accept"]["rewritten"] == 1
+
+
+def test_the_guidance_for_games_asks_for_an_idle_start_survived_and_a_player_that_is_seen():
+    from birds.canvas import acceptance
+
+    how = acceptance.HOW
+    assert "does nothing for several seconds has not lost" in how and "Never expect the end of the game after a wait alone" in how
+    assert "what the person asked" in how
+    fr, en = workmod.NEW_PROJECT["fr"], workmod.NEW_PROJECT["en"]
+    assert "ne touche à rien au départ survit plusieurs secondes" in fr and "touches nothing at the start survives several seconds" in en
+    assert "une couleur vive et opaque qui tranche sur le fond" in fr and "a bright, opaque colour that stands out" in en
+    assert canvas_work.BUILD is workmod.NEW_PROJECT

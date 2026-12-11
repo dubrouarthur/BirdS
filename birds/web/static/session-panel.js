@@ -1,6 +1,6 @@
 // The Session panel (env-DECISION.md § 5, docs/ENVIRONMENTS.md): one chip in the top bar, absent in a plain chat,
 // and six blocks — Environnement, Contexte, Connecteurs, Livrables, Modifications, Tâches en arrière-plan. A rail
-// that pushes the chat on a wide screen, a drawer over the right edge with the canvas open or on a medium screen,
+// that pushes the chat on a wide screen (and shares the width with an open canvas, never over it), a drawer on a medium screen,
 // a bottom sheet on a phone. What it shows comes from session-panel-data.js (the conversation the page holds) and
 // from POST /api/session/state (the environment and the project's changes); nothing from the model's text.
 // Loaded after the first screen (app.js), its sheet with it; it mounts itself and listens to the page's own events
@@ -67,13 +67,27 @@ const ui = {
   timer: null,
   tick: null,
   autoFor: "", // the conversation the panel opened by itself for
+  byAuto: false, // the panel on screen opened by itself (not by the person)
   returnFocus: null,
 };
 let chip, panel, body, live, backdrop;
 
 const lang = () => (state.prefs.lang === "en" ? "en" : "fr");
 const T = (key, vars) => tr(lang(), key, vars);
-const mode = () => (matchMedia(PHONE).matches ? "sheet" : matchMedia(WIDE).matches && !document.documentElement.classList.contains("cv-open") ? "rail" : "drawer");
+const cvOpen = () => document.documentElement.classList.contains("cv-open");
+/** The canvas standing beside the chat (not the full-screen sheet of a phone, not « Plein écran »), or null. */
+function canvasBeside() {
+  const cv = cvOpen() && $("canvas");
+  return cv && !cv.hidden && getComputedStyle(cv).position !== "fixed" ? cv : null;
+}
+// The panel never covers the canvas (seen in production on 11/12/2026: a 340 px drawer over a 662 px preview).
+// Wide enough for three columns, the rail shares the width with it (the canvas refits itself: canvas.js fitWidth
+// watches the chat); otherwise the drawer stands over the chat, against the canvas's left edge (D.panelMode).
+function mode() {
+  const main = document.querySelector(".app > .main");
+  return D.panelMode({ phone: matchMedia(PHONE).matches, wide: matchMedia(WIDE).matches, canvas: !!canvasBeside(),
+    room: main ? window.innerWidth - main.getBoundingClientRect().left : 0 }); // prettier-ignore
+}
 const offered = () => state.health?.session_panel === "1" || state.health?.session_panel === "owner";
 
 // ------------------------------------------------------------------ data
@@ -273,7 +287,8 @@ function draw() {
   // opens by itself once per conversation on a wide screen, the first time Bird works on a project; never again
   // once the person has closed it
   // (live turn of 11/12/2026: a new page gets its project after its first version, so the run alone decides)
-  if (!ui.open && p.run && mode() === "rail" && ui.autoFor !== state.conv?.id && store.get(QUIET_KEY) !== "1") {
+  // … and never beside an open canvas: the preview is what the person looks at, the chip stays one click away
+  if (!ui.open && D.opensByItself({ run: p.run, mode: mode(), canvasOpen: cvOpen(), already: ui.autoFor === state.conv?.id, quiet: store.get(QUIET_KEY) === "1" })) {
     ui.autoFor = state.conv?.id || "";
     open({ auto: true });
     return;
@@ -345,12 +360,16 @@ function applyMode() {
     panel.removeAttribute("aria-modal");
   }
   backdrop.hidden = !modal;
+  // a drawer beside the canvas stands over the chat, against the canvas's left edge (session-panel.css « data-cv »)
+  panel.toggleAttribute("data-cv", m === "drawer" && !!canvasBeside());
   document.documentElement.classList.toggle("sp-rail-open", ui.open && m === "rail");
+  document.documentElement.classList.toggle("sp-rail-cv", ui.open && m === "rail" && cvOpen()); // chat, canvas, panel
 }
 
 function open({ auto = false } = {}) {
   if (ui.open) return;
   ui.open = true;
+  ui.byAuto = auto;
   ui.returnFocus = auto ? null : document.activeElement;
   ui.drawn = "";
   ui.sheetOpen = "";
@@ -427,15 +446,22 @@ export function mountSessionPanel({ headers } = {}) {
   // the conversation shown changed (another one opened, a turn ended and was redrawn, the canvas opened): the page
   // has no event for it, its own DOM says it
   const conv = $("conversation");
-  let seen = { id: state.conv?.id };
+  let seen = { id: state.conv?.id, cv: cvOpen() };
   const changed = () => {
     if (seen.id !== state.conv?.id) Object.assign(ui, { earlier: false, finished: false, sheetOpen: "", lastFact: "" });
-    seen = { id: state.conv?.id };
+    // the canvas has just opened: a panel that opened by itself steps aside (closed by default beside the canvas;
+    // one the person opened stays and shares the width)
+    const cvNow = cvOpen();
+    if (D.closesForCanvas({ open: ui.open, byAuto: ui.byAuto, canvasWas: seen.cv, canvasNow: cvNow })) close({ quiet: true });
+    seen = { id: state.conv?.id, cv: cvNow };
     applyMode();
     soon();
   };
   if (conv) new MutationObserver(changed).observe(conv, { childList: true });
   new MutationObserver(changed).observe(document.documentElement, { attributes: true, attributeFilter: ["class", "lang"] });
+  // the sidebar opened or closed, the window resized: the room for three columns changed
+  const main = document.querySelector(".app > .main");
+  if (main && typeof ResizeObserver === "function") new ResizeObserver(() => ui.open && panel.dataset.mode !== mode() && changed()).observe(main);
   const top = $("top-title");
   if (top) new MutationObserver(changed).observe(top, { childList: true, characterData: true, subtree: true });
   window.addEventListener("hashchange", changed);

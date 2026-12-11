@@ -2330,3 +2330,33 @@ page.
   messages précédents de la personne.
 - Mesures : familles qr 49 / 49, qr_fields 8 / 8, qr_cross 1 501 / 1 501 ; `tests/test_qr.py` (34) ; captures
   `docs/screenshots/tools-2026-12-10/qr-*.png`. Dépendance ajoutée : `segno>=1.6`.
+
+## 35. Génération d'image : `generate_image` (11/12/2026)
+
+« Génère une image d'un chat astronaute » : le modèle appelle `generate_image` (description rédigée par lui, format,
+`edit: "change"` pour une retouche) ; le harnais vérifie les règles de contenu, le quota du jour, appelle l'endpoint
+d'image en vigueur par le garde d'egress, réécrit l'image en fichier de Bird (métadonnées et marque « créé par IA »
+dans le fichier) et affiche la fiche. Détail complet, contrat du fournisseur, configuration et console :
+`docs/IMAGES.md`.
+
+- **Pas de règle de déclenchement** : function calling natif sur les modèles « agent d'abord », entrée de catalogue
+  (`catalog.py`, famille `image`, proposée seulement quand un endpoint a sa clé) sur le chemin guidé.
+- **Fichiers** : `birds/image_schemas.py`, `birds/harness/imagegen.py`, `birds/harness/tools/image.py`,
+  `birds/web/images_web.py`, `birds/web/admin_images.py`, `birds/web/static/image-card.js`.
+- **Service par défaut** : Hugging Face Inference Providers, `Qwen/Qwen-Image-2512`, clé dans `HF_TOKEN` ; un seul
+  hôte sortant, `router.huggingface.co`.
+- **Quotas** : 3 images par jour sans compte, 15 avec un compte gratuit, 100 en Pro, 2 000 pour le déploiement
+  (`BIRD_*_DAILY_IMAGES`) ; un appel échoué ou refusé n'est pas compté.
+- **Pannes** : une reprise si le fournisseur se réveille, jamais après un délai dépassé ni un 429 ; erreurs typées,
+  fiche calme « Réessayer ».
+
+Mesures du 11/12/2026 :
+
+| Mesure | Résultat |
+|---|---|
+| `tests/test_imagegen.py`, `tests/test_admin_images.py`, `tests/js/image-card.test.mjs` | 34 tests Python, 8 tests JS, tous verts |
+| Banc des déclenchements (`scripts/trigger_bench.py`) | 38 565 / 38 565, inchangé (aucun parseur ajouté) |
+| Audit de fiabilité (`scripts/tools_audit.py --tools generate_image`) | 10 pannes : 0 plantage, 0 message brut, 10 / 10 avec la consigne « ne rien inventer », reprise sur 3 des 4 pannes transitoires (jamais après un délai dépassé) |
+| Décision du modèle, Bird 35B Fast (`scripts/bench_image.py --live`, outils natifs, aucune image générée) | à créer 15 / 16 (l'outil est appelé 16 fois sur 16 ; un format `portrait` non posé sur « un portrait de … »), faux amis 24 / 24, retouches 6 / 6 avec `edit: "change"`, refus 3 / 3 sans appel |
+| Chat réel, Bird 35B Fast | « génère une image d'un chat astronaute » → `search_tools` puis `generate_image`, fiche v1 (1024 × 1024, 8,8 s d'outil) ; « plus réaliste, au coucher du soleil » → `generate_image` `edit: change`, fiche « Version 2 » du même élément avec la vignette de la v1 ; « écris un mail court pour décaler la réunion… » → `draft_email`, aucune image ; aucune requête du navigateur vers un tiers, aucune erreur CSP |
+| Fournisseur réel | 512 × 512 en 20 étapes : 3,6 à 4 s ; 1024 × 1024 : 7,7 à 8,8 s dans le tour |

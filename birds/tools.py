@@ -287,6 +287,10 @@ EXTRA_TOOLS += KNOWLEDGE_SCHEMAS
 from birds.site_schemas import SITE_SCHEMAS  # noqa: E402
 
 EXTRA_TOOLS += SITE_SCHEMAS
+# --- image generation (birds/image_schemas.py, docs/IMAGES.md): offered only where an image endpoint is configured
+from birds.image_schemas import IMAGE_SCHEMAS  # noqa: E402
+
+EXTRA_TOOLS += IMAGE_SCHEMAS
 EXTRA_TOOL_NAMES = [t["function"]["name"] for t in EXTRA_TOOLS]
 PRODUCT_TOOLS = BIRD_TOOLS + EXTRA_TOOLS
 PRODUCT_TOOL_NAMES = [t["function"]["name"] for t in PRODUCT_TOOLS]

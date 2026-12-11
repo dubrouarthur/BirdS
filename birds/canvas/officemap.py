@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import copy
 import difflib
+import hashlib
 import io
 import re
 import zipfile
@@ -54,7 +55,13 @@ HEX_RE = re.compile(r"^#?([0-9A-Fa-f]{6})$")
 THEME_SLOTS = ("dk1", "lt1", "dk2", "lt2", "accent1", "accent2", "accent3", "accent4", "accent5", "accent6",
                "hlink", "folHlink")  # fmt: skip
 OPS = ("set_text", "set_value", "insert_after", "delete", "replace_text", "add_slide", "add_rows", "set_theme",
-       "add_chart", "add_sheet")  # fmt: skip
+       "add_chart", "add_sheet", "set_format")  # fmt: skip
+MAX_FORMAT = 60
+# an Excel number format as the file stores it: « 0.0% », « #,##0 € », « 0.00 », « dd/mm/yyyy »
+FORMAT_RE = re.compile(r"""^(?=.*[0#?@dmyhsDMYHS])[0-9#?.,% €$£¥"'+()/:;\[\]A-Za-z_*@\\ -]{1,60}$""")
+_FORMAT_NAMES = {"general": "General", "standard": "General", "percent": "0.0%", "pourcentage": "0.0%", "%": "0.0%",
+                 "euro": "#,##0.00 €", "euros": "#,##0.00 €", "€": "#,##0.00 €", "integer": "#,##0", "entier": "#,##0",
+                 "text": "@", "texte": "@", "date": "dd/mm/yyyy"}  # fmt: skip
 _CELL_VALUE = {"type": ["string", "number", "boolean", "null"]}
 OP_SCHEMA = {
     "type": "array", "minItems": 1, "maxItems": 200,
@@ -77,12 +84,14 @@ OP_SCHEMA = {
                   "background": {"type": "string", "maxLength": 7},
                   "chart": {"enum": ["bar", "line", "pie"]},
                   "categories": {"type": "string", "maxLength": 80},
-                  "values": {"type": "string", "maxLength": 80}}},
+                  "values": {"type": "string", "maxLength": 240},
+                  "format": {"type": "string", "minLength": 1, "maxLength": MAX_FORMAT}}},
 }  # fmt: skip
 # what each operation needs besides « op » (checked by check_ops, said by name in the refusal)
 _NEEDS = {"set_text": ("id", "text"), "set_value": ("id",), "insert_after": ("id", "text"), "delete": ("id",),
           "replace_text": ("find", "replace"), "add_slide": ("title",), "add_rows": ("id", "rows"),
-          "set_theme": (), "add_chart": ("id", "values"), "add_sheet": ("id",)}  # fmt: skip
+          "set_theme": (), "add_chart": ("id", "values"), "add_sheet": ("id",),
+          "set_format": ("id", "format")}  # fmt: skip
 
 
 def kind_of(name: str) -> str | None:
@@ -312,6 +321,7 @@ def _xlsx_items(data: bytes) -> list[dict]:
                           "theme": _theme_of(getattr(wb, "loaded_theme", None))}]  # fmt: skip
     for ws in wb.worksheets:
         formats: dict[str, list[str]] = {}
+        every: list[str] = []  # every formatted cell, for the report: a number format changed is a change
         rows: list[dict] = []
         values = {}
         if cached is not None and ws.title in cached.sheetnames:
@@ -335,6 +345,7 @@ def _xlsx_items(data: bytes) -> list[dict]:
                     text = f"{text} (= {v})" if v is not None else text
                 if c.number_format and c.number_format != "General":
                     formats.setdefault(c.number_format, []).append(c.column_letter)
+                    every.append(f"{c.coordinate}={c.number_format}")
                 cells.append(text)
             if first is None:
                 continue
@@ -352,6 +363,7 @@ def _xlsx_items(data: bytes) -> list[dict]:
                         for f, cols in list(formats.items())[:6])  # fmt: skip
         items.append({"id": f"{ws.title}!", "type": "sheet", "text": "", "range": ws.dimensions,
                       "merged": [str(m) for m in ws.merged_cells.ranges][:20], "formats": fmt, "charts": charts,
+                      "formats_all": hashlib.sha1("|".join(every).encode()).hexdigest()[:12] if every else "",
                       "formulas": formulas, "rows": ws.max_row, "cols": ws.max_column,
                       "frozen": ws.freeze_panes or ""})  # fmt: skip
         items.extend(rows)
@@ -569,7 +581,8 @@ def _wrong(op: dict, kind: str, log: list[str]) -> None:
 
 _FOR = {"docx": {"set_text", "insert_after", "delete", "replace_text", "add_rows", "set_theme"},
         "pptx": {"set_text", "delete", "replace_text", "add_slide", "add_rows", "set_theme"},
-        "xlsx": {"set_value", "set_text", "replace_text", "add_rows", "set_theme", "add_chart", "add_sheet"}}  # fmt: skip
+        "xlsx": {"set_value", "set_text", "replace_text", "add_rows", "set_theme", "add_chart", "add_sheet",
+                 "set_format"}}  # fmt: skip
 
 
 # ------------------------------------------------------------------ writing: .docx
@@ -938,124 +951,333 @@ def _copy_style(src, dst) -> None:
         dst._style = copy.copy(src._style)
 
 
+def number_format(spec) -> str | None:
+    """The number format an operation asks for, as the file stores it (« 0.0% », « #,##0 € »); a few plain names
+    are understood (« percent », « euro »). None: not a number format."""
+    text = str(spec or "").strip()
+    named = _FORMAT_NAMES.get(text.lower())
+    if named:
+        return named
+    return text if FORMAT_RE.match(text) and text.count('"') % 2 == 0 and text.count("[") == text.count("]") else None
+
+
+_OUTSIDE_FUNC = re.compile(r"(?i)^(?:_xlfn\.|_xlws\.)?(?:WEBSERVICE|FILTERXML|HYPERLINK|IMPORT\w*|IMAGE|CALL|"
+                           r"REGISTER(?:\.ID)?|EXEC|RTD|DDE\w*|SERVICEWEB|LIEN_HYPERTEXTE|FILTRE\.XML)$")
+_OUTSIDE_REF = re.compile(r"\[[^\]]*\][^!\[\]]*!|://|\\\\|\||^'?[A-Za-z]:[\\/]")
+
+
+def formula_problem(value: str) -> tuple[str, str]:
+    """(the formula as the file must store it, why it cannot be written — « » when it can). A formula is checked
+    BEFORE it is written: live 11/12/2026, « =AVERAGE(Ventes!B{r-2}:Ventes!B{r}) » (a template, not a formula) made
+    the whole edit fail when the file was saved, and the valid chart of the same call was lost with it. French
+    function names (« MOYENNE ») are stored under their English name, as Excel does."""
+    from openpyxl.formula.tokenizer import Token, Tokenizer
+
+    hint = ("write the formula of the FIRST cell with real A1 references, e.g. =AVERAGE(Ventes!B2:B4): over a range "
+            "it is filled down and its references shift by themselves")
+    if re.search(r"[{}]", re.sub(r'"[^"]*"', "", value)) and re.search(r"\{[^{}]*[A-Za-z_][^{}]*\}", value):
+        return value, f"« {_short(value, 80)} » is a template with {{…}} placeholders, not a formula. How: {hint}"
+    try:
+        tok = Tokenizer(value)
+    except Exception as exc:  # noqa: BLE001 - openpyxl's TokenizerError and whatever a broken formula raises
+        return value, f"« {_short(value, 80)} » is not a formula Excel can read ({_short(str(exc), 80)}). How: {hint}"
+    depth = 0
+    for t in tok.items:
+        if t.type in (Token.FUNC, Token.PAREN):
+            depth += 1 if t.subtype == Token.OPEN else -1
+        if depth < 0:
+            break
+    if depth != 0:
+        return value, f"« {_short(value, 80)} » has unbalanced parentheses. How: {hint}"
+    if len(tok.items) == 0:
+        return value, "an empty formula"
+    # a formula that reaches outside the file is never written, as for a new workbook (birds/harness/office.py
+    # ``safe_formula``): text read in the file or on a page could otherwise have a cell send the person's figures
+    # out when they open it (=WEBSERVICE("https://…"&B2)), or read another file ([autre.xlsx]Feuil1!A1)
+    for t in tok.items:
+        if t.type == Token.FUNC and t.subtype == Token.OPEN and _OUTSIDE_FUNC.match(t.value[:-1].strip()):
+            return value, (f"« {_short(value, 80)} » calls {t.value[:-1].strip().upper()}, which reaches outside "
+                           "the file: Bird writes no such formula")
+        if t.type == Token.OPERAND and t.subtype != Token.TEXT and _OUTSIDE_REF.search(t.value):
+            return value, (f"« {_short(value, 80)} » refers to another file or program: a formula only reads "
+                           "this workbook's own cells")
+    try:
+        from birds.harness.workbook.funcs_fr import EN_FR, FR_EN
+    except Exception:  # noqa: BLE001 - the names table is a comfort
+        return value, ""
+    changed = False
+    for t in tok.items:
+        if t.type == Token.FUNC and t.subtype == Token.OPEN:
+            name = t.value[:-1].upper()
+            if name not in EN_FR and name in FR_EN:
+                t.value, changed = FR_EN[name] + "(", True
+    return (tok.render() if changed else value), ""
+
+
 def _apply_xlsx(data: bytes, ops: list[dict], log: list[str]) -> bytes:
     from openpyxl import load_workbook
-    from openpyxl.formula.translate import Translator
-    from openpyxl.utils import range_boundaries
 
     wb = load_workbook(io.BytesIO(data))
     for op in ops:
-        name, oid = op["op"], str(op.get("id") or "")
-        m, rg = CELL_RE.match(oid), RANGE_RE.match(oid)
-        sheet = (m or rg).group("sheet") if (m or rg) else oid[:-1] if oid.endswith("!") else ""
-        if name == "set_theme":
-            if op.get("background"):
-                log.append("refused set_theme background: a workbook has no theme background")
-            if isinstance(op.get("colors"), dict) and getattr(wb, "loaded_theme", None):
-                wb.loaded_theme = _set_theme_xml(wb.loaded_theme, op["colors"], log)
-            elif isinstance(op.get("colors"), dict):
-                log.append("refused set_theme: this workbook has no theme part")
-            continue
-        if name == "add_sheet":
-            # « Synthèse! » as the id says, « Synthèse » or « Synthèse! » with a stray space (live 11/12/2026: the
-            # sheet was created as « Synthèse!  » and every cell written to « Synthèse!A1 » was then refused)
-            title = (sheet or oid).strip().rstrip("!").strip().strip("'")
-            if not title or len(title) > 31 or title in wb.sheetnames or re.search(r"[\[\]:*?/\\]", title):
-                log.append(f"refused add_sheet « {title} »: a new name of 1 to 31 characters, without []:*?/\\")
-            else:
-                wb.create_sheet(title)
-                log.append(f"add_sheet « {title} »")
-            continue
-        if name == "replace_text":
-            if sheet and sheet not in wb.sheetnames:
-                _wrong(op, "xlsx", log)
-                continue
-            n = 0
-            for ws in ([wb[sheet]] if sheet else wb.worksheets):
-                for row in ws.iter_rows():
-                    for c in row:  # a text cell only: a formula is changed by set_value, never by a text search
-                        if isinstance(c.value, str) and not c.value.startswith("=") and op["find"] in c.value:
-                            n += c.value.count(op["find"])
-                            c.value = c.value.replace(op["find"], op["replace"])
-            log.append(f"replace_text « {_short(op['find'], 40)} »: {n} replacement(s)" if n else
-                       f"refused replace_text « {_short(op['find'], 40)} »: this text is in no text cell")  # fmt: skip
-            continue
-        if sheet not in wb.sheetnames:
-            log.append(f"refused {name} on {oid}: no sheet « {sheet} » in this file (sheets: "
-                       f"{', '.join(wb.sheetnames)})" if sheet else f"refused {name} on {oid}: no such cell in "
-                       "this file")  # fmt: skip
-            continue
-        ws = wb[sheet]
-        if name in ("set_value", "set_text") and m:
-            value = op.get("value") if name == "set_value" else op.get("text")
-            if isinstance(value, str) and len(value) > MAX_TEXT:
-                log.append(f"refused {oid}: value too long")
-                continue
-            cell = ws[m.group("cell")]
-            cell.value = value  # its number format, font and fill stay
-            if cell.column > 1:
-                _copy_style(ws.cell(row=cell.row, column=cell.column - 1), cell)
-            log.append(f"{name} {oid}")
-        elif name == "set_value" and rg:
-            c1, r1, c2, r2 = range_boundaries(f"{rg.group('a')}:{rg.group('b')}")
-            value = op.get("value")
-            if (c2 - c1 + 1) * (r2 - r1 + 1) > MAX_FILL:
-                log.append(f"refused set_value on {oid}: more than {MAX_FILL} cells")
-                continue
-            origin = ws.cell(row=r1, column=c1).coordinate
-            for r in range(r1, r2 + 1):
-                for c in range(c1, c2 + 1):
-                    cell = ws.cell(row=r, column=c)
-                    # a formula is written for the first cell and filled down / across like a spreadsheet does
-                    cell.value = Translator(value, origin=origin).translate_formula(cell.coordinate) \
-                        if isinstance(value, str) and value.startswith("=") else value  # fmt: skip
-                    if c > 1:
-                        _copy_style(ws.cell(row=r, column=c - 1), cell)
-            log.append(f"set_value {oid}: {(c2 - c1 + 1) * (r2 - r1 + 1)} cell(s)"
-                       + (" (formula filled from the first cell)" if isinstance(value, str)
-                          and value.startswith("=") else ""))  # fmt: skip
-        elif name == "add_rows" and oid.endswith("!"):
-            last = ws.max_row
-            for i, values in enumerate(op["rows"], 1):
-                for j, v in enumerate(values, 1):
-                    cell = ws.cell(row=last + i, column=j)
-                    cell.value = v
-                    _copy_style(ws.cell(row=last, column=j), cell)
-            log.append(f"add_rows {oid}: {len(op['rows'])} row(s) added from row {last + 1}")
-        elif name == "add_chart" and m:
-            _xlsx_chart(wb, ws, m.group("cell"), op, log)
-        else:
-            _wrong(op, "xlsx", log)
+        # one operation that fails is refused by name with its reason; the others are applied (live 11/12/2026: one
+        # invalid formula raised when the file was saved and the whole edit was lost, a valid chart included)
+        try:
+            _xlsx_op(wb, op, log)
+        except Exception as exc:  # noqa: BLE001
+            log.append(f"refused {op['op']} on {op.get('id') or 'the file'}: {type(exc).__name__}: "
+                       f"{_short(str(exc), 120)}")  # fmt: skip
     out = io.BytesIO()
     wb.save(out)
     return out.getvalue()
 
 
-def _xlsx_chart(wb, ws, anchor: str, op: dict, log: list[str]) -> None:
-    from openpyxl.chart import BarChart, LineChart, PieChart, Reference
+def _xlsx_op(wb, op: dict, log: list[str]) -> None:
+    from openpyxl.formula.translate import Translator
     from openpyxl.utils import range_boundaries
 
-    def ref(spec: str):
-        r = RANGE_RE.match(str(spec or ""))
-        if not r or r.group("sheet") not in wb.sheetnames:
-            return None
-        c1, r1, c2, r2 = range_boundaries(f"{r.group('a')}:{r.group('b')}")
-        return Reference(wb[r.group("sheet")], min_col=c1, min_row=r1, max_col=c2, max_row=r2)
-
-    values, cats = ref(op.get("values")), ref(op.get("categories")) if op.get("categories") else None
-    if values is None or (op.get("categories") and cats is None):
-        log.append(f"refused add_chart at {op['id']}: values (and categories) are ranges « Sheet!A1:B9 » of "
+    name, oid = op["op"], str(op.get("id") or "").strip()
+    m, rg = CELL_RE.match(oid), RANGE_RE.match(oid)
+    sheet = (m or rg).group("sheet") if (m or rg) else oid[:-1] if oid.endswith("!") else ""
+    sheet = sheet.strip().strip("'")  # (« Synthèse !A1 », live 11/12/2026: the stray space refused the rows twice)
+    if name == "set_theme":
+        if op.get("background"):
+            log.append("refused set_theme background: a workbook has no theme background")
+        if isinstance(op.get("colors"), dict) and getattr(wb, "loaded_theme", None):
+            wb.loaded_theme = _set_theme_xml(wb.loaded_theme, op["colors"], log)
+        elif isinstance(op.get("colors"), dict):
+            log.append("refused set_theme: this workbook has no theme part")
+        return
+    if name == "add_sheet":
+        # « Synthèse! » as the id says, « Synthèse » or « Synthèse! » with a stray space (live 11/12/2026: the
+        # sheet was created as « Synthèse!  » and every cell written to « Synthèse!A1 » was then refused)
+        title = (sheet or oid).strip().rstrip("!").strip().strip("'")
+        if not title or len(title) > 31 or title in wb.sheetnames or re.search(r"[\[\]:*?/\\]", title):
+            log.append(f"refused add_sheet « {title} »: a new name of 1 to 31 characters, without []:*?/\\")
+        else:
+            wb.create_sheet(title)
+            log.append(f"add_sheet « {title} »")
+        return
+    if name == "replace_text":
+        if sheet and sheet not in wb.sheetnames:
+            _wrong(op, "xlsx", log)
+            return
+        n = 0
+        for ws in ([wb[sheet]] if sheet else wb.worksheets):
+            for row in ws.iter_rows():
+                for c in row:  # a text cell only: a formula is changed by set_value, never by a text search
+                    if isinstance(c.value, str) and not c.value.startswith("=") and op["find"] in c.value:
+                        n += c.value.count(op["find"])
+                        c.value = c.value.replace(op["find"], op["replace"])
+        log.append(f"replace_text « {_short(op['find'], 40)} »: {n} replacement(s)" if n else
+                   f"refused replace_text « {_short(op['find'], 40)} »: this text is in no text cell")  # fmt: skip
+        return
+    if sheet not in wb.sheetnames:
+        log.append(f"refused {name} on {oid}: no sheet « {sheet} » in this file (sheets: "
+                   f"{', '.join(wb.sheetnames)})" if sheet else f"refused {name} on {oid}: no such cell in "
                    "this file")  # fmt: skip
         return
-    chart = {"bar": BarChart, "line": LineChart, "pie": PieChart}[op.get("chart") or "bar"]()
-    chart.title = str(op.get("title") or "") or None
-    chart.add_data(values, titles_from_data=True)  # the first cell of each values column names its series
+    ws = wb[sheet]
+    fmt = None
+    if op.get("format") is not None and name in ("set_value", "set_text", "set_format"):
+        fmt = number_format(op.get("format"))
+        if fmt is None:
+            log.append(f"refused format « {_short(str(op.get('format')), 40)} » on {oid}: not a number format. "
+                       "How: 0.0%, #,##0 €, 0.00, dd/mm/yyyy")  # fmt: skip
+            if name == "set_format":
+                return
+    if name in ("set_value", "set_text") and (m or rg):
+        value = op.get("value") if name == "set_value" else op.get("text")
+        if isinstance(value, str) and len(value) > MAX_TEXT:
+            log.append(f"refused {oid}: value too long")
+            return
+        formula = isinstance(value, str) and value.startswith("=") and len(value) > 1
+        if formula:
+            value, why = formula_problem(value)
+            if why:
+                log.append(f"refused {name} on {oid}: {why}")
+                return
+    if name in ("set_value", "set_text") and m:
+        cell = ws[m.group("cell")]
+        cell.value = value  # its number format, font and fill stay
+        if cell.column > 1:
+            _copy_style(ws.cell(row=cell.row, column=cell.column - 1), cell)
+        if fmt:
+            cell.number_format = fmt
+        log.append(f"{name} {oid}" + (f" (format {fmt})" if fmt else ""))
+    elif name == "set_value" and rg:
+        c1, r1, c2, r2 = range_boundaries(f"{rg.group('a')}:{rg.group('b')}")
+        if (c2 - c1 + 1) * (r2 - r1 + 1) > MAX_FILL:
+            log.append(f"refused set_value on {oid}: more than {MAX_FILL} cells")
+            return
+        origin = ws.cell(row=r1, column=c1).coordinate
+        # every cell's value first (a formula is written for the first cell and filled down / across like a
+        # spreadsheet does): a formula that cannot be shifted refuses the range before anything is written
+        filled = {(r, c): Translator(value, origin=origin).translate_formula(ws.cell(row=r, column=c).coordinate)
+                  if formula else value for r in range(r1, r2 + 1) for c in range(c1, c2 + 1)}  # fmt: skip
+        for (r, c), v in filled.items():
+            cell = ws.cell(row=r, column=c)
+            cell.value = v
+            if c > 1:
+                _copy_style(ws.cell(row=r, column=c - 1), cell)
+            if fmt:
+                cell.number_format = fmt
+        log.append(f"set_value {oid}: {len(filled)} cell(s)" + (" (formula filled from the first cell)" if formula
+                                                                 else "") + (f" (format {fmt})" if fmt else ""))  # fmt: skip
+    elif name == "set_format" and (m or rg):
+        c1, r1, c2, r2 = range_boundaries(m.group("cell") if m else f"{rg.group('a')}:{rg.group('b')}")
+        if (c2 - c1 + 1) * (r2 - r1 + 1) > MAX_FILL:
+            log.append(f"refused set_format on {oid}: more than {MAX_FILL} cells")
+            return
+        for r in range(r1, r2 + 1):
+            for c in range(c1, c2 + 1):
+                ws.cell(row=r, column=c).number_format = fmt
+        log.append(f"set_format {oid}: {fmt}")
+    elif name == "add_rows" and oid.endswith("!"):
+        # (an empty sheet says max_row 1: its first row is row 1. Live 11/12/2026, second lot: the rows of a new
+        # « Synthèse » started in row 2, so every formula written for row 1's layout, =B2/$B$6, read the wrong row)
+        last = ws.max_row if ws.max_row > 1 or any(c.value is not None for c in ws[1]) else 0
+        rows = []
+        for values in op["rows"]:  # a formula among the cells is checked like set_value's, before any is written
+            row = []
+            for v in values:
+                if isinstance(v, str) and v.startswith("=") and len(v) > 1:
+                    v, why = formula_problem(v)
+                    if why:
+                        log.append(f"refused add_rows on {oid}: {why}")
+                        return
+                row.append(v)
+            rows.append(row)
+        for i, values in enumerate(rows, 1):
+            for j, v in enumerate(values, 1):
+                cell = ws.cell(row=last + i, column=j)
+                cell.value = v
+                if last:
+                    _copy_style(ws.cell(row=last, column=j), cell)
+        log.append(f"add_rows {oid}: {len(op['rows'])} row(s) added from row {last + 1}")
+    elif name == "add_chart" and m:
+        _xlsx_chart(wb, ws, m.group("cell"), op, log)
+    else:
+        _wrong(op, "xlsx", log)
+
+
+def _is_label(v) -> bool:
+    """A cell that names things (a header, a month, a region): text that is not a formula, or a date."""
+    import datetime
+
+    return (isinstance(v, str) and bool(v.strip()) and not v.startswith("=")) or isinstance(v, datetime.date)
+
+
+def _is_number(v) -> bool:
+    return (isinstance(v, int | float) and not isinstance(v, bool)) or (isinstance(v, str) and v.startswith("="))
+
+
+def _xlsx_chart(wb, ws, anchor: str, op: dict, log: list[str]) -> None:
+    """A native chart. The model gives the values' range(s) as it reads them in the map; the harness reads the
+    cells to tell the header from the data, so that the series hold the numbers only, each named by its column's
+    header, with the labels beside them as categories. Live 11/12/2026: « Ventes!B2:F13 » made January's amounts the
+    series' names and the series started in February, with categories numbered 1 to 11."""
+    from openpyxl.chart import BarChart, LineChart, PieChart, Reference, Series
+    from openpyxl.chart.data_source import StrRef
+    from openpyxl.chart.series import SeriesLabel
+    from openpyxl.utils import get_column_letter, quote_sheetname, range_boundaries
+
+    def bounds(spec: str):
+        r = RANGE_RE.match(str(spec or "").strip())
+        c = None if r else CELL_RE.match(str(spec or "").strip())
+        got = r or c
+        if not got or got.group("sheet").strip("'") not in wb.sheetnames:
+            return None
+        c1, r1, c2, r2 = range_boundaries(f"{r.group('a')}:{r.group('b')}" if r else c.group("cell"))
+        return wb[got.group("sheet").strip("'")], c1, r1, c2, r2
+
+    def a1(sh, c1, r1, c2, r2) -> str:
+        return f"{sh.title}!{get_column_letter(c1)}{r1}:{get_column_letter(c2)}{r2}"
+
+    kind = op.get("chart") or "bar"
+    parts = [x.strip() for x in re.split(r"[,;]", str(op.get("values") or "")) if x.strip()]
+    spans = [bounds(x) for x in parts]
+    cats = bounds(op["categories"]) if op.get("categories") else None
+    # a stray piece among valid ranges (« …,Ventes!A2: ») is left out and said; the chart is refused only when no
+    # range is left (live 11/12/2026: the same list was refused twice before the model gave one range)
+    ignored = [x for x, b in zip(parts, spans, strict=True) if b is None]
+    if any(b is not None for b in spans):
+        parts, spans = [x for x in parts if x not in ignored], [b for b in spans if b is not None]
+    if not parts or any(x is None for x in spans) or (op.get("categories") and cats is None):
+        wrong = next((x for x, b in zip(parts, spans, strict=True) if b is None), "") or (
+            str(op.get("categories")) if op.get("categories") and cats is None else str(op.get("values") or ""))
+        log.append(f"refused add_chart at {op['id']}: « {_short(wrong, 60)} » is not a range of this file. How: `values` "
+                   "is one range (« Ventes!B1:E13 », one series per column) or several separated by commas, "
+                   f"`categories` one range (« Ventes!A2:A13 »); sheets: {', '.join(wb.sheetnames)}")  # fmt: skip
+        return
+    series, auto = [], None  # [(sheet, column, first data row, last data row, header cell or None)]
+    for sh, c1, r1, c2, r2 in spans:
+        r2 = min(r2, max(sh.max_row, r1))
+        if cats is None and auto is None and c2 > c1 and all(
+                _is_label(sh.cell(row=r, column=c1).value) for r in range(min(r1 + 1, r2), r2 + 1)):  # fmt: skip
+            auto = (sh, c1, r1, c1, r2)  # the range's own first column holds the labels: categories, not a series
+            c1 += 1
+        for c in range(c1, c2 + 1):
+            top, head = r1, None
+            if _is_label(sh.cell(row=r1, column=c).value) and r2 > r1:
+                head, top = (r1, c), r1 + 1  # the range starts on its header
+            else:
+                r = r1 - 1  # the header is above the data: the first label over an unbroken run of numbers
+                while r >= 1 and r1 - r <= 2000 and _is_number(sh.cell(row=r, column=c).value):
+                    r -= 1
+                if r >= 1 and r1 - r <= 2000 and _is_label(sh.cell(row=r, column=c).value):
+                    head = (r, c)
+            if not any(_is_number(sh.cell(row=r, column=c).value) for r in range(top, r2 + 1)):
+                continue  # a column of text is not a series
+            series.append((sh, c, top, r2, head))
+    if not series:
+        log.append(f"refused add_chart at {op['id']}: no number in {op['values']}. How: `values` are the cells "
+                   "that hold the numbers or formulas to plot")  # fmt: skip
+        return
+    if kind == "pie":
+        series = series[:1]
+    sh0, _c0, top0, bot0, _h0 = series[0]
+    found = ""
     if cats is not None:
-        chart.set_categories(cats)
+        sh, c1, r1, c2, r2 = cats
+        if c1 == c2 and r2 - r1 == bot0 - top0 + 1:
+            r1 += 1  # the categories were given with their header: the labels start with the data
+        elif r1 == r2 and c2 - c1 == bot0 - top0 + 1:
+            c1 += 1
+        cats = (sh, c1, r1, c2, r2)
+    else:
+        if auto is not None:
+            cats = (auto[0], auto[1], top0, auto[3], bot0)
+        else:  # the nearest column on the left whose cells beside the data are labels (months, regions)
+            for c in range(series[0][1] - 1, 0, -1):
+                cells = [sh0.cell(row=r, column=c).value for r in range(top0, bot0 + 1)]
+                if all(_is_label(v) for v in cells):
+                    cats = (sh0, c, top0, c, bot0)
+                    break
+                if any(v is not None and not _is_number(v) for v in cells):
+                    break
+        found = " (the labels found beside the values)" if cats is not None else ""
+    chart = {"bar": BarChart, "line": LineChart, "pie": PieChart}[kind]()
+    chart.title = str(op.get("title") or "") or None
+    said = []
+    for sh, c, top, bot, head in series:
+        se = Series(Reference(sh, min_col=c, min_row=top, max_col=c, max_row=bot), title=None)
+        label = ""
+        if head is not None:
+            col = get_column_letter(head[1])
+            se.tx = SeriesLabel(strRef=StrRef(f"{quote_sheetname(sh.title)}!${col}${head[0]}"))
+            label = f"« {_short(str(sh.cell(row=head[0], column=head[1]).value), 30)} » "
+        chart.series.append(se)
+        said.append(f"{label}{a1(sh, c, top, c, bot)}")
+    if cats is not None:
+        chart.set_categories(Reference(cats[0], min_col=cats[1], min_row=cats[2], max_col=cats[3], max_row=cats[4]))
+    fmt = number_format(op["format"]) if op.get("format") is not None else None
+    if fmt and kind != "pie":
+        chart.y_axis.number_format = fmt  # the value axis shows the amounts as the cells do
     chart.width, chart.height = 18, 9
     ws.add_chart(chart, anchor)
-    log.append(f"add_chart {op.get('chart') or 'bar'} at {op['id']}: values {op['values']}"
-               + (f", categories {op['categories']}" if cats is not None else ""))  # fmt: skip
+    log.append(f"add_chart {kind} at {op['id']}: {len(series)} series {', '.join(said[:8])}"
+               + (f"; categories {a1(*cats)}{found}" if cats is not None else "; no categories")
+               + (f"; left out, not a range: {', '.join(_short(x, 30) for x in ignored[:4])}" if ignored else ""))  # fmt: skip
 
 
 def apply(data: bytes, name: str, ops) -> tuple[bytes | None, list[str]]:
@@ -1064,16 +1286,22 @@ def apply(data: bytes, name: str, ops) -> tuple[bytes | None, list[str]]:
     kind = kind_of(name)
     if kind is None:
         return None, ["not a .docx, .pptx or .xlsx file"]
-    bad = check_ops(ops)
-    if bad:
-        return None, bad
-    log: list[str] = []
+    if not isinstance(ops, list) or len(ops) > OP_SCHEMA["maxItems"]:
+        return None, check_ops(ops)
+    # a malformed operation is refused by its number and its reason, the well-formed ones are applied (nothing is
+    # given back only when none is well formed)
+    bad = {i: check_ops([op])[0].replace("operation 1:", f"operation {i + 1}:", 1) for i, op in enumerate(ops)
+           if check_ops([op])}  # fmt: skip
+    if bad and len(bad) == len(ops):
+        return None, list(bad.values())
+    ops = [op for i, op in enumerate(ops) if i not in bad]
+    log: list[str] = [f"refused {why}" for why in bad.values()]
     try:
         check_zip(data)
         out = {"docx": _apply_docx, "pptx": _apply_pptx, "xlsx": _apply_xlsx}[kind](data, ops, log)
         items_of(out, name)  # the result must open again: else nothing is given back
     except Exception as exc:  # noqa: BLE001
-        return None, log + [f"the edited file does not open: {type(exc).__name__}"]
+        return None, log + [f"the edited file does not open: {type(exc).__name__}: {_short(str(exc), 120)}"]
     return out, log
 
 
@@ -1134,7 +1362,7 @@ _ADDED_OK = {"slides", "paragraphs", "rows", "formulas", "charts", "sheets", "ta
 
 
 def _sig(it: dict) -> str:
-    extra = it.get("layout") or it.get("style") or ""
+    extra = it.get("layout") or it.get("style") or (it.get("formats_all") if it["type"] == "sheet" else "") or ""
     return f"{it['type']}|{extra}|{it.get('text') or ''}|{it.get('alt') or ''}"
 
 
@@ -1179,7 +1407,9 @@ def report(before: bytes, after: bytes, name: str, log: list[str] | None = None,
             if x["type"] == y["type"]:
                 old = x.get("text") or x.get("layout") or ""
                 new = y.get("text") or y.get("layout") or ""
-                if x["type"] in ("deck", "workbook", "sheet", "table", "group"):
+                if x["type"] == "sheet":  # only its number formats make a sheet's own line differ (``_sig``)
+                    old, new = (f"format {v.get('formats') or 'General'}" for v in (x, y))
+                elif x["type"] in ("deck", "workbook", "table", "group"):
                     old, new = _line(x) or "", _line(y) or ""
                 note("changed", b, j1 + k, old, new)
             else:

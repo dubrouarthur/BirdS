@@ -912,6 +912,10 @@ def previous_summary(history: list[dict] | None, lang: str = "fr") -> str:
                                                            str(last.get("content") or "")[-600:]):  # fmt: skip
         # a drawing shown (birds/harness/draw.py): « ajoute un soleil » is a change to it (draw_scene, edit)
         parts.append("dessin affiché (draw_scene)" if lang != "en" else "a drawing was shown (draw_scene)")
+    if re.search(r"\bbird-image-[0-9a-f]{8}-v\d", str(last.get("memo") or "")):
+        # a picture made by generate_image (the server's memo names its file): « plus réaliste » is a change to it
+        parts.append("image générée affichée (generate_image, edit change pour la retoucher)" if lang != "en"
+                     else "a generated picture was shown (generate_image, edit change to retouch it)")
     if isinstance(last.get("diagram"), dict):
         # a diagram shown (birds/harness/diagram.py): « ajoute une étape » is a change to it (make_diagram, edit)
         parts.append("schéma affiché (make_diagram)" if lang != "en" else "a diagram was shown (make_diagram)")
@@ -1583,6 +1587,11 @@ def available_names(cfg, agent=None) -> set[str]:
         names.add("look_at_site")  # « inspire-toi de ce site »: a model that writes its pages freely (Bird 35B)
     if agent is not None and "run_command" in allowed:
         names.add("console")  # Bird Runner is configured: the console may be chosen for this turn (a hint)
+    if "generate_image" in allowed and getattr(cfg, "widgets", True):
+        from birds.harness import imagegen
+
+        if imagegen.configured():  # an image endpoint with its key (docs/IMAGES.md); else the catalogue is unchanged
+            names.add("generate_image")
     return names
 
 
