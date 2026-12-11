@@ -178,3 +178,7 @@ résultat » de la recherche encyclopédique, connecteurs / MCP. Tâche planifi�
   `won40ibk4`) : audit mesuré (`docs/audit/2026-12-11/studio-AUDIT.md`), corrections tour d'agent + interface,
   mesures `docs/measures/studio-2026-12-11.md`, revue. Sandbox relancée : `wf_638a0f40-e15` (tâche `wq3yluq34`).
   Correctif console en grand pendant le travail : commit `b454db1` (turns.js), rendu à regarder avant déploiement.
+- 21:31 UTC, propriétaire : « la sandbox quand c'est prêt pour tous les users pas que pour moi » → une fois prouvée et
+  revue, ouvrir l'Atelier à tous les comptes connectés (pas aux visiteurs sans compte), avec les plafonds en place
+  (2 machines par compte, 40 en tout, arrêt à l'inactivité, `reap()` planifié) ; plafond Railway Hobby : 50 Sandboxes
+  par environnement → au-delà, plan Pro ou un second environnement.
