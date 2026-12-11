@@ -597,6 +597,66 @@ def test_the_idle_timeout_puts_machines_away_and_use_keeps_them():
     assert m.reap() == 1 and drv.machines == {} and m.reap() == 0
 
 
+def test_a_runner_that_answers_but_does_not_isolate_is_never_ready():
+    # what the first machine on Railway did: /healthz 200, « REFUSING: no network isolation ». And a runner whose
+    # network is open must not serve either: the turn falls back to « Calcul »
+    for answer in ({"ok": True, "ready": False, "network": "open", "sessions": "shared"},
+                   {"ok": True, "ready": True, "network": "open", "sessions": "separated"},
+                   {"ok": True, "ready": True, "network": "isolated", "sessions": "shared"},
+                   {"ok": True}):  # fmt: skip
+        assert not lifecycle.serving(answer)
+        m, drv, db, alice = rig(health=lambda url, token, a=answer: a, wait_s=3)
+        got = m.ensure(alice, "p", atelier())
+        assert (got.state, got.ready, got.url, got.token) == ("preparing", False, None, None)
+        res = resolver.resolve(SimpleNamespace(runner_url="https://calcul.invalid", runner_token="t" * 32), owner=alice,
+                               project_key="p", policy=atelier(), manager=m, wait_s=1)  # fmt: skip
+        assert (res.level, res.url, res.packages) == ("calcul", "https://calcul.invalid", False)
+    assert lifecycle.serving({"ok": True, "ready": True, "network": "isolated", "sessions": "separated"})
+
+
+def test_a_machine_created_but_not_recorded_is_destroyed():
+    m, drv, db, alice = rig()
+    real = db.call
+
+    def call(op, owner, args):
+        if op == "machine_update":
+            raise store.StoreError("store_down")
+        return real(op, owner, args)
+
+    db.call = call
+    got = m.ensure(alice, "p", atelier())
+    assert (got.state, got.reason) == ("unavailable", "store")
+    assert creates(drv) == 1 and drv.machines == {} and ("destroy", "m0001") in drv.calls
+
+
+def test_a_full_cap_first_puts_away_what_is_idle():
+    # no scheduled reaper: the rows of machines the provider took long ago must not hold the cap for ever
+    m, drv, db, alice = rig(cap=2, fleet_cap=3, idle_min=30)
+    assert m.ensure(alice, "p1", atelier()).ready and m.ensure(alice, "p2", atelier()).ready
+    assert m.ensure(alice, "p3", atelier()).reason == "cap"  # both in use: nothing to put away
+    db.shift(1801)
+    drv.vanish("m0001")  # the provider's own idle timeout took one; the other is still there
+    assert m.ensure(alice, "p3", atelier()).ready
+    assert list(drv.machines) == ["m0003"] and m.peek(alice, "p1").state == "stored" == m.peek(alice, "p2").state
+    bob, carol = f"user:{db.new_account()}", f"user:{db.new_account()}"
+    assert m.ensure(bob, "p", atelier()).ready and m.ensure(bob, "q", atelier()).ready
+    assert m.ensure(carol, "p", atelier()).reason == "fleet"
+    db.shift(1801)
+    assert m.ensure(carol, "p", atelier()).ready and list(drv.machines) == ["m0006"]
+
+
+def test_a_refused_destroy_of_a_machine_already_gone_still_puts_the_row_away():
+    m, drv, db, alice = rig()
+    m.ensure(alice, "p", atelier())
+    drv.vanish("m0001")
+
+    def refuse(machine_id):
+        raise lifecycle.DriverError("refused", "unknown")
+
+    drv.destroy = refuse
+    assert m.sleep(alice, "p") and m.peek(alice, "p").state == "stored"
+
+
 def test_a_provider_that_will_not_destroy_leaves_the_row_honest():
     m, drv, db, alice = rig()
     m.ensure(alice, "p", atelier())
@@ -925,7 +985,8 @@ def test_the_manager_drives_the_railway_driver_end_to_end_on_the_mock():
     db = Mem()
     alice = f"user:{db.new_account()}"
     m = Manager(db, drv, SECRET, clock=db.now, sleep=db.now.sleep,
-                health=lambda url, token: {"ok": True} if url == "https://bird-abc-8080.up.railway.app" else None)  # fmt: skip
+                health=lambda url, token: ({"ok": True, "ready": True, "network": "isolated", "sessions": "separated"}
+                                           if url == "https://bird-abc-8080.up.railway.app" else None))  # fmt: skip
     got = m.ensure(alice, "p", atelier())
     assert got.ready and got.url == "https://bird-abc-8080.up.railway.app"
     sent = seen[0][2]["variables"]["input"]["env"]

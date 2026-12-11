@@ -115,6 +115,19 @@ class RailwayError(RuntimeError):
     pass
 
 
+def _scrub(text: str, sent) -> str:
+    """``text`` without any long value of what was sent (a token, a start command): an error is logged."""
+    if isinstance(sent, dict):
+        for v in sent.values():
+            text = _scrub(text, v)
+    elif isinstance(sent, list):
+        for v in sent:
+            text = _scrub(text, v)
+    elif isinstance(sent, str) and len(sent) >= 16:
+        text = text.replace(sent, "<hidden>")
+    return text
+
+
 class Railway:
     """Railway's public API. ``token``: an API token able to create services in the fleet's project; it stays in this
     object, is sent to API only, and never appears in an error or a repr. ``send(query, variables) -> data`` can be
@@ -140,7 +153,8 @@ class Railway:
         except (OSError, ValueError) as e:
             raise RailwayError(f"Railway API unreachable ({type(e).__name__})") from None
         if got.get("errors"):
-            raise RailwayError("Railway API refused: " + str(got["errors"][0].get("message", ""))[:200])
+            # a validation error repeats the value it refused, and the variables carry the machine's token
+            raise RailwayError("Railway API refused: " + _scrub(str(got["errors"][0].get("message", "")), variables)[:200])
         return got.get("data") or {}
 
     def call(self, query: str, **variables) -> dict:
@@ -226,7 +240,10 @@ class Fleet:
                 if op == "domain":
                     domain = (got.get("serviceDomainCreate") or {}).get("domain", "")
         except Exception:
-            self.remove(service)  # never leave a half-made machine that bills and answers nothing
+            try:
+                self.remove(service)  # never leave a half-made machine that bills and answers nothing
+            except RailwayError:
+                pass  # the first error is the one to report; ``find`` gives the leftover to the next ``ensure``
             raise
         return {"service": service, "name": name, "created": True, "domain": domain}
 

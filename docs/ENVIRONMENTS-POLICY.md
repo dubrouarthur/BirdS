@@ -120,6 +120,13 @@ le code s'exécute (testé).
 - **Échecs** : attente croissante (30 s, 60 s, 120 s… 15 min au plus) sans redemander au fournisseur entre-temps.
 - **Politique modifiée** (niveau, réseau, variables, script) : nouvelle machine. Un simple renommage : la même.
 - **Machine rangée par le fournisseur** : le `/healthz` ne répond plus, une nouvelle est préparée.
+- **Machine qui répond mais n'isole pas** (revue du 11/12/2026) : une machine n'est « prête » que si son `/healthz`
+  dit `ready: true`, `network: "isolated"` et `sessions: "separated"` (`lifecycle.serving`). Un runner qui refuse
+  toute exécution, ou dont le réseau est ouvert, reste « en préparation » : le tour passe en « Calcul ».
+- **Machine créée mais non enregistrée** (base injoignable juste après la création) : elle est détruite aussitôt.
+- **Plafond atteint** : avant de répondre « en attente d'une place », les machines inactives du compte (ou de tous
+  les comptes pour le plafond global) sont rangées, puis la demande est refaite une fois. Le plafond ne dépend donc
+  plus de l'appel planifié de `reap()`.
 - **Maintien** : pendant l'usage, un signal au fournisseur toutes les 10 minutes.
 - La machine ne reçoit **aucun secret de Bird** : les réglages du runner et son propre jeton.
 

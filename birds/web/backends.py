@@ -5060,6 +5060,11 @@ class HarnessBackend:
         preview, code = "", None
         info = dict(getattr(step, "info", {}) or {})
         info.pop("preview", None)  # the file preview travels once, with the file (answer event)
+        own_project = isinstance(info.get("studio"), dict) and bool(info["studio"].get("project"))
+        if own_project:
+            # Bird's own project tool, not a remote server: the page draws it as a change to the project, and says
+            # « avec votre accord » only when the person was really asked (the step's decision)
+            info["studio"] = {**info["studio"], **({"asked": True} if decision == "confirmed" else {})}
         if decision.startswith("denied"):
             status = "denied"
             summary = _t(lang, *_DENIED_SUMMARY.get(decision, _DENIED_SUMMARY["denied_unconfirmed"]))
@@ -5082,7 +5087,17 @@ class HarnessBackend:
             elif str(code or "").startswith(("tool_", "page_")) and info.get("summary"):
                 summary = str(info["summary"])[:300]  # a provider's failure in calm words (harness/toolerrors.py)
             failed = info.get("studio", {}).get("failed") if isinstance(info.get("studio"), dict) else None
-            if isinstance(failed, dict):  # an MCP tool of a Studio agent: Bird's own sentence, the server's words apart
+            if own_project:
+                # a tool of Bird's own code project (codegit_tools): the real reason, from the harness's own refusal
+                # (a code, a count, line numbers), never the sentence of a remote server nor the text for the model
+                from birds.web import project_errors
+
+                why = project_errors.explain(step.error, failed if isinstance(failed, dict) else None,
+                                             path=str((step.arguments or {}).get("path") or ""),
+                                             decision=decision, lang=lang)  # fmt: skip
+                summary = why.pop("summary")
+                info["studio"]["failed"] = why
+            elif isinstance(failed, dict):  # an MCP tool of a Studio agent: Bird's own sentence, the server's words apart
                 from birds.web.studio import mcp as studio_mcp
 
                 summary = studio_mcp.message(str(failed.get("code") or ""), lang)
@@ -5112,7 +5127,8 @@ class HarnessBackend:
                 text = "\n".join(x for x in text.split("\n") if not x.startswith("Results marked"))
                 text = "" if text.startswith(("No results", "Search unavailable")) else text
             preview = " ".join(text.split())[:200]
-            if isinstance(info.get("studio"), dict) and info["studio"].get("server"):  # an MCP tool: who answered
+            # an MCP tool: who answered (never for Bird's own project tools)
+            if isinstance(info.get("studio"), dict) and info["studio"].get("server") and not own_project:
                 summary = _t(lang, "Résultat reçu de {s}", "Result received from {s}").format(s=info["studio"]["server"])
             if step.tool == "web_search" and info.get("not_recent"):
                 summary += _t(lang, " · encyclopédie, non actualisé", " · encyclopedia, not up to date")

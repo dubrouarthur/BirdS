@@ -194,6 +194,14 @@ class Ensured:
         return self.state == "ready" and bool(self.url and self.token)
 
 
+def serving(health) -> bool:
+    """Does this ``/healthz`` answer say the runner will run code, AND without network? A runner that answers but
+    refuses every run (``ready`` false: the platform gave it no sandbox) or that runs with the network open must
+    never be « ready »: the turn then falls back to « Calcul » instead of going to it."""
+    return (isinstance(health, dict) and health.get("ok") is True and health.get("ready") is True
+            and health.get("network") == "isolated" and health.get("sessions", "separated") == "separated")
+
+
 def _default_health(url: str, token: str) -> dict | None:
     from types import SimpleNamespace
 
@@ -252,6 +260,10 @@ class Manager:
             self.driver.destroy(machine_id)
             return True
         except DriverError:
+            pass
+        try:  # refused, but perhaps already gone (the provider's own idle timeout): then there is nothing to keep
+            return self.driver.status(machine_id).status == GONE
+        except DriverError:
             return False  # the provider's own idle timeout takes it; the reaper tries again
 
     # --- the five verbs
@@ -297,9 +309,14 @@ class Manager:
                     force = True
                 elif self.clock() - (row.get("updated_at") or 0) < self.stale_s:
                     return self._settle(acct, row, pol, deadline)
-            claim = self._call("machine_claim", acct, {
-                "ws": ws, "nonce": secrets.token_hex(16), "policy": want, "cap": self.cap,
-                "fleet_cap": self.fleet_cap, "stale_s": self.stale_s, "force": force})  # fmt: skip
+            args = {"ws": ws, "policy": want, "cap": self.cap, "fleet_cap": self.fleet_cap,
+                    "stale_s": self.stale_s, "force": force}  # fmt: skip
+            claim = self._call("machine_claim", acct, {**args, "nonce": secrets.token_hex(16)})
+            if not claim.get("claimed") and claim.get("reason") in ("cap", "fleet"):
+                # no scheduled reaper is guaranteed: a full cap first puts away what is idle (rows whose machine
+                # the provider already took count for ever otherwise), then asks once more
+                if self._tidy(acct if claim["reason"] == "cap" else None):
+                    claim = self._call("machine_claim", acct, {**args, "nonce": secrets.token_hex(16)})
             if not claim.get("claimed"):
                 reason, other = claim.get("reason"), claim.get("machine")
                 if reason in ("cap", "fleet"):
@@ -324,8 +341,12 @@ class Manager:
         except DriverError as e:
             return self._failed(acct, row, "queued" if e.code == "quota" else "unavailable",
                                 "fleet" if e.code == "quota" else "provider")  # fmt: skip
-        got = self._call("machine_update", acct, {"ws": row["ws"], "nonce": row["nonce"], "state": "preparing",
-                                                  "machine_id": info.id, "url": info.url})  # fmt: skip
+        try:
+            got = self._call("machine_update", acct, {"ws": row["ws"], "nonce": row["nonce"], "state": "preparing",
+                                                      "machine_id": info.id, "url": info.url})  # fmt: skip
+        except store_mod.StoreError:
+            self._destroy_quietly(info.id)  # created but not recorded: nobody would ever put it away
+            raise
         if not got.get("ok"):  # the row was taken or removed meanwhile: this machine is nobody's
             self._destroy_quietly(info.id)
             return Ensured("preparing", reason="timeout")
@@ -370,7 +391,7 @@ class Manager:
                             started = True
                         except DriverError:
                             pass
-                    if started and (self.health(url, token) or {}).get("ok"):
+                    if started and serving(self.health(url, token)):
                         got = self._call("machine_update", acct, {"ws": row["ws"], "nonce": row["nonce"],
                                                                   "state": "ready", "machine_id": mid, "url": url,
                                                                   "failures": 0})  # fmt: skip
@@ -391,7 +412,7 @@ class Manager:
         token = machine_token(self._secret, row["ws"], row["nonce"])
         if now - (row.get("last_used_at") or 0) >= self.check_s:
             # asked twice: one lost answer must not cost a machine and the tasks running in it
-            if not any((self.health(row["url"], token) or {}).get("ok") for _ in range(2)):
+            if not any(serving(self.health(row["url"], token)) for _ in range(2)):
                 return None
         kept = False
         if now - (row.get("kept_at") or 0) >= self.keepalive_s:
@@ -449,6 +470,18 @@ class Manager:
                     n += 1
         except store_mod.StoreError:
             pass
+        return n
+
+    def _tidy(self, acct: str | None) -> int:
+        """Put away the idle machines of one account (None: of every account). How many went."""
+        if acct is None:
+            return self.reap()
+        now, n = self.clock(), 0
+        for row in self._call("machine_list", acct, {}).get("machines") or []:
+            idle = row["state"] == "ready" and (row.get("last_used_at") or 0) < now - self.idle_min * 60
+            stale = row["state"] == "preparing" and (row.get("updated_at") or 0) < now - max(600.0, self.stale_s)
+            if (idle or stale) and self._put_away(acct, row):
+                n += 1
         return n
 
     def reap(self, limit: int = 50) -> int:
