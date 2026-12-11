@@ -1118,12 +1118,15 @@ def _xlsx_op(wb, op: dict, log: list[str]) -> None:
                 ws.cell(row=r, column=c).number_format = fmt
         log.append(f"set_format {oid}: {fmt}")
     elif name == "add_rows" and oid.endswith("!"):
-        last = ws.max_row
+        # (an empty sheet says max_row 1: its first row is row 1. Live 11/12/2026, second lot: the rows of a new
+        # « Synthèse » started in row 2, so every formula written for row 1's layout, =B2/$B$6, read the wrong row)
+        last = ws.max_row if ws.max_row > 1 or any(c.value is not None for c in ws[1]) else 0
         for i, values in enumerate(op["rows"], 1):
             for j, v in enumerate(values, 1):
                 cell = ws.cell(row=last + i, column=j)
                 cell.value = v
-                _copy_style(ws.cell(row=last, column=j), cell)
+                if last:
+                    _copy_style(ws.cell(row=last, column=j), cell)
         log.append(f"add_rows {oid}: {len(op['rows'])} row(s) added from row {last + 1}")
     elif name == "add_chart" and m:
         _xlsx_chart(wb, ws, m.group("cell"), op, log)
@@ -1241,6 +1244,9 @@ def _xlsx_chart(wb, ws, anchor: str, op: dict, log: list[str]) -> None:
         said.append(f"{label}{a1(sh, c, top, c, bot)}")
     if cats is not None:
         chart.set_categories(Reference(cats[0], min_col=cats[1], min_row=cats[2], max_col=cats[3], max_row=cats[4]))
+    fmt = number_format(op["format"]) if op.get("format") is not None else None
+    if fmt and kind != "pie":
+        chart.y_axis.number_format = fmt  # the value axis shows the amounts as the cells do
     chart.width, chart.height = 18, 9
     ws.add_chart(chart, anchor)
     log.append(f"add_chart {kind} at {op['id']}: {len(series)} series {', '.join(said[:8])}"

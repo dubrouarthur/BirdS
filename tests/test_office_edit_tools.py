@@ -1076,6 +1076,26 @@ def test_one_invalid_formula_is_refused_with_its_reason_and_the_valid_operations
     wb = load_workbook(tmp_path / "bird_out" / "ventes-v3.xlsx")
     assert wb["Ventes"]["E3"].value == "=AVERAGE(D2:D3)" and wb["Ventes"]["E6"].value == "=AVERAGE(D5:D6)"
     assert wb["Ventes"]["E6"].number_format == "#,##0 €" and len(wb["Synthèse"]._charts) == 1
+    # the turn's two versions are told as one edit: the chart of version 2 and the column of version 3
+    said = officetools.grounded_answer(None, "", ctx, "fr")[0]
+    assert said.count("ventes-v3.xlsx") == 1 and "ventes-v2.xlsx" not in said
+    assert "graphique — ajout" in said and "=AVERAGE(D2:D3)" in said and "Non fait" not in said
+
+
+def test_rows_added_to_a_new_sheet_start_in_row_1():
+    """Live 11/12/2026, second lot: add_sheet then add_rows put the header in row 2 (an empty sheet says max_row 1),
+    and « =B2/$B$6 », written for a header in row 1, divided the header by an empty cell."""
+    out, log = officemap.apply(_ventes(), "v.xlsx", [
+        {"op": "add_sheet", "id": "Bilan!"},
+        {"op": "add_rows", "id": "Bilan!", "rows": [["Région", "Total"], ["Nord", "=SUM(Ventes!B2:B6)"]]},
+        {"op": "add_rows", "id": "Bilan!", "rows": [["Sud", "=SUM(Ventes!C2:C6)"]]},
+        {"op": "add_chart", "id": "Bilan!D2", "chart": "bar", "values": "Bilan!B2:B3", "format": "#,##0 €"}])
+    from openpyxl import load_workbook
+
+    ws = load_workbook(io.BytesIO(out))["Bilan"]
+    assert [c.value for c in ws[1]] == ["Région", "Total"] and ws["A3"].value == "Sud" and "from row 1" in log[1]
+    assert ws._charts[0].y_axis.number_format.formatCode == "#,##0 €"
+    assert _charts(out) == [("BarChart", "'Bilan'!$B$1", "'Bilan'!$B$2:$B$3", "'Bilan'!$A$2:$A$3")]
 
 
 def test_an_edit_with_nothing_valid_says_why_and_asks_for_the_call_again(tmp_path):

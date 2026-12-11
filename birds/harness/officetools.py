@@ -182,7 +182,9 @@ EDIT_DESC = (
     "a range, format}; add_chart {id: « Sheet!H2 » (where it is drawn), chart: bar|line|pie, values: one range "
     "« Ventes!B1:E13 » (one series per column) or several separated by commas, categories?: « Ventes!A2:A13 », "
     "title?} (Bird reads the cells: a header cell names its series and is never plotted, the labels beside the "
-    "values become the categories; the report says the exact ranges used); add_sheet {id: « Name! »}; set_theme "
+    "values become the categories; the report says the exact ranges used; a computed series such as a moving "
+    "average or a trend is first a COLUMN of formulas, one per row, written with set_value on a range, and the "
+    "chart then plots that column); add_sheet {id: « Name! »}; set_theme "
     "{colors: {accent1: RRGGBB, …}, background?: RRGGBB}. Each operation is applied or refused on its own: a "
     "refused one comes back with its reason while the others are done, so call again in the same turn with ONLY "
     "the corrected operations. The result is a report verified by Bird: tell the person only what it shows. An "
@@ -849,7 +851,8 @@ def grounded_answer(agent, content: str, ctx, lang: str, deadline: float | None 
     blocks = []
     for key, e in last.items():
         rep = {**e["report"], "refused": refused[key] if not e["delivered"] else e["report"]["refused"]}
-        blocks.append(statement({**e, "report": rep}, lang))
+        blocks.append(statement(_whole_turn(ctx, [x for x in reports if x["name"].lower() == key], {**e, "report": rep}),
+                                lang))  # fmt: skip
     said = "\n\n".join(blocks)
     content = _without_copy(content)
     sents = sentences(content)
@@ -862,6 +865,23 @@ def grounded_answer(agent, content: str, ctx, lang: str, deadline: float | None 
     info.update(kept=len(keep), removed=len(bad))
     own = _rejoin(content, keep) if bad else content.strip()
     return (said + ("\n\n" + own if own else "")).strip(), info
+
+
+def _whole_turn(ctx, entries: list[dict], last: dict) -> dict:
+    """A file delivered more than once in the turn (a first call, then the corrected operations: versions 3 and 4)
+    is told as ONE edit, from the version the turn started with to the last one, by opening both again. Live
+    11/12/2026, second lot: the answer told version 4's one cell and said nothing of the two charts of version 3."""
+    done = [x for x in entries if x.get("delivered") and x.get("how") != "restore"]
+    if len(done) < 2 or not last.get("delivered") or last.get("how") == "restore":
+        return last
+    try:
+        got = versions(ctx.workspace, last["name"])
+        first = min(int(x["from"]) for x in done)
+        before, after = _read(got[first]), _read(got[int(last["version"])])
+        log = [ln for x in done for ln in x["report"]["applied"]] + list(last["report"]["refused"])
+        return {**last, "from": first, "report": officemap.report(before, after, last["name"], log)}
+    except Exception:  # noqa: BLE001 - a version that cannot be read again: the last edit's own report stands
+        return last
 
 
 _COPY = re.compile(r"^\*\*[^*\n]{1,120}\.(?:pptx|docx|xlsx)\*\* (?:—|n'a pas|was not)|^(?:"
