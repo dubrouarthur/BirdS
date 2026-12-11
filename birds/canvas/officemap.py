@@ -961,6 +961,11 @@ def number_format(spec) -> str | None:
     return text if FORMAT_RE.match(text) and text.count('"') % 2 == 0 and text.count("[") == text.count("]") else None
 
 
+_OUTSIDE_FUNC = re.compile(r"(?i)^(?:_xlfn\.|_xlws\.)?(?:WEBSERVICE|FILTERXML|HYPERLINK|IMPORT\w*|IMAGE|CALL|"
+                           r"REGISTER(?:\.ID)?|EXEC|RTD|DDE\w*|SERVICEWEB|LIEN_HYPERTEXTE|FILTRE\.XML)$")
+_OUTSIDE_REF = re.compile(r"\[[^\]]*\][^!\[\]]*!|://|\\\\|\||^'?[A-Za-z]:[\\/]")
+
+
 def formula_problem(value: str) -> tuple[str, str]:
     """(the formula as the file must store it, why it cannot be written — « » when it can). A formula is checked
     BEFORE it is written: live 11/12/2026, « =AVERAGE(Ventes!B{r-2}:Ventes!B{r}) » (a template, not a formula) made
@@ -986,6 +991,16 @@ def formula_problem(value: str) -> tuple[str, str]:
         return value, f"« {_short(value, 80)} » has unbalanced parentheses. How: {hint}"
     if len(tok.items) == 0:
         return value, "an empty formula"
+    # a formula that reaches outside the file is never written, as for a new workbook (birds/harness/office.py
+    # ``safe_formula``): text read in the file or on a page could otherwise have a cell send the person's figures
+    # out when they open it (=WEBSERVICE("https://…"&B2)), or read another file ([autre.xlsx]Feuil1!A1)
+    for t in tok.items:
+        if t.type == Token.FUNC and t.subtype == Token.OPEN and _OUTSIDE_FUNC.match(t.value[:-1].strip()):
+            return value, (f"« {_short(value, 80)} » calls {t.value[:-1].strip().upper()}, which reaches outside "
+                           "the file: Bird writes no such formula")
+        if t.type == Token.OPERAND and t.subtype != Token.TEXT and _OUTSIDE_REF.search(t.value):
+            return value, (f"« {_short(value, 80)} » refers to another file or program: a formula only reads "
+                           "this workbook's own cells")
     try:
         from birds.harness.workbook.funcs_fr import EN_FR, FR_EN
     except Exception:  # noqa: BLE001 - the names table is a comfort
@@ -1121,7 +1136,18 @@ def _xlsx_op(wb, op: dict, log: list[str]) -> None:
         # (an empty sheet says max_row 1: its first row is row 1. Live 11/12/2026, second lot: the rows of a new
         # « Synthèse » started in row 2, so every formula written for row 1's layout, =B2/$B$6, read the wrong row)
         last = ws.max_row if ws.max_row > 1 or any(c.value is not None for c in ws[1]) else 0
-        for i, values in enumerate(op["rows"], 1):
+        rows = []
+        for values in op["rows"]:  # a formula among the cells is checked like set_value's, before any is written
+            row = []
+            for v in values:
+                if isinstance(v, str) and v.startswith("=") and len(v) > 1:
+                    v, why = formula_problem(v)
+                    if why:
+                        log.append(f"refused add_rows on {oid}: {why}")
+                        return
+                row.append(v)
+            rows.append(row)
+        for i, values in enumerate(rows, 1):
             for j, v in enumerate(values, 1):
                 cell = ws.cell(row=last + i, column=j)
                 cell.value = v

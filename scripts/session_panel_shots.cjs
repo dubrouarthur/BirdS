@@ -176,6 +176,8 @@ async function open(browser, { width, height, theme, lang, conv, running = false
     check(`${tag}: 1440 px, the chat keeps 420 px`, main.r - main.l >= 420, main.r - main.l);
     const bar = await page.$$eval("header.top > *", (els) => Math.max(...els.filter((e) => e.getBoundingClientRect().width).map((e) => Math.round(e.getBoundingClientRect().right))));
     check(`${tag}: 1440 px, the top bar stays inside the chat`, bar <= main.r, `${bar} / ${main.r}`);
+    const [send, form] = [await box("#btn-send"), await box("#composer")];
+    check(`${tag}: 1440 px, the send button stays inside the composer`, send.r <= form.r, `${send.r} / ${form.r}`);
     await page.screenshot({ path: `${OUT}/${tag}-1440-shared.png` });
     // the sidebar open as well: no room for three columns, the drawer stands over the chat
     await page.click("#btn-menu");

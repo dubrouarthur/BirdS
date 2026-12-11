@@ -30,6 +30,7 @@ def test_three_columns_in_one_order_and_a_drawer_that_stops_at_the_canvas():
     assert "order: 1" in beside and "position: relative" in beside
     assert "inline-size: 340px" in beside and "margin-inline-start: -340px" in beside
     assert "display: none" in _rule(panel, ".sp-rail-cv .sp-chip-fact")  # the narrow chat's bar keeps its buttons
+    assert "clip-path: inset(50%)" in _rule(panel, ".sp-rail-cv #btn-tools > span")  # … and its composer its send button
 
 
 def test_the_panel_script_follows_the_canvas_without_inline_style():

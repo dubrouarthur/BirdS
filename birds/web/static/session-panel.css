@@ -42,6 +42,15 @@
 .sp-rail-cv .sp-chip-fact {
   display: none;
 }
+/* … and the composer's row keeps its send button inside (measured live at 1440 px with « Bird 35B Fast »: it stood
+   37 px outside a 403 px composer): « + Outils » is its « + » (its name stays for a screen reader) */
+.sp-rail-cv #btn-tools > span {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
 /* the Session chip carries the outputs: the older « Livrables » chip steps aside while it shows (its list stays
    reachable from the panel) */
 #btn-session:not([hidden]) ~ #btn-deliverables {

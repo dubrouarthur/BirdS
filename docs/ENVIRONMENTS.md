@@ -35,12 +35,21 @@ Mesures : `docs/measures/session-panel-2026-12-11.md`.
   lui-même que ses programmes atteignent le réseau : « Réseau ouvert sur cet ordinateur », jamais « Sans réseau ».
   Écart inconnu avec GitHub : dit comme inconnu, jamais un nombre inventé. Fenêtre du modèle inconnue : « Part de la
   fenêtre non mesurée ».
-- **Trois formes.** À partir de 1280 px, canevas fermé : un rail de 320 px qui pousse la conversation. Entre 640 et
-  1279 px, ou canevas ouvert : un tiroir de 340 px sur le bord droit (Échap, clic à côté ou la pastille le ferment).
-  Sous 640 px : une feuille basse à 90 % de la hauteur, modale (focus retenu, `aria-modal`), **un bloc ouvert à la
-  fois**, cibles de 44 px au moins, pastille réduite à son point et un nombre.
+- **Trois formes.** À partir de 1280 px : un rail de 320 px qui pousse la conversation. Entre 640 et 1279 px : un
+  tiroir de 340 px sur le bord droit (Échap, clic à côté ou la pastille le ferment). Sous 640 px : une feuille basse
+  à 90 % de la hauteur, modale (focus retenu, `aria-modal`), **un bloc ouvert à la fois**, cibles de 44 px au moins,
+  pastille réduite à son point et un nombre.
+- **Avec le canevas ouvert, le panneau ne recouvre jamais l'aperçu.** S'il y a la place de trois colonnes (1220 px
+  à droite de la barre latérale : conversation 420, canevas 480, rail 320), le rail se range après le canevas et
+  les trois se partagent la largeur (à 1440 px : conversation 458, canevas 662, panneau 320) ; la pastille se
+  réduit à son nom et « + Outils » à son « + » pour que la barre et le champ tiennent. Sinon (1024 px, ou barre
+  latérale ouverte) le tiroir se pose sur la conversation, contre le bord gauche du canevas, et suit la poignée
+  de redimensionnement. Sur téléphone le canevas occupe tout l'écran : le panneau reste fermé dessous.
+  Règle pure : `session-panel-data.js` `panelMode` ; placement : `session-panel.css` (`data-cv`, `order`).
 - **Ouverture.** Le panneau s'ouvre seul une fois par conversation, sur grand écran, quand Bird se met à travailler
-  sur un projet ; plus jamais après que la personne l'a fermé (préférence de l'appareil).
+  sur un projet ; plus jamais après que la personne l'a fermé (préférence de l'appareil). **Jamais à côté d'un
+  canevas ouvert** : il y est fermé par défaut, et un panneau qui s'était ouvert seul se referme quand le canevas
+  s'ouvre (celui que la personne a ouvert reste et partage la largeur).
 - **Accessibilité.** Chaque titre est un bouton `aria-expanded` / `aria-controls` ; chaque état a un mot et une icône,
   jamais la couleur seule ; `+N −M` est lu « N lignes ajoutées, M lignes retirées » ; une seule zone `aria-live` ;
   `prefers-reduced-motion` arrête les rotations ; jetons clair / sombre existants, aucune couleur nouvelle.
