@@ -414,6 +414,18 @@ CHECK_DESC = ("Open the project's page (its HTML entry with the stylesheets and 
               "renders, its JavaScript errors with file and line, errors after a click on each button, sideways "
               "scrolling at 360 px, what a look at the screenshots shows, and for each acceptance check what the "
               "browser observed. Run it after writing or changing the page and after each fix. ")  # fmt: skip
+# What follows failed acceptance checks. Until the evening of 11/12/2026 it began « Fix the page so each failed check
+# passes »: a 3D game whose check read « click Play, wait 1.5 s, see "Partie terminée" » failed on a sound game, and
+# the model narrowed the asteroids' spawn zone five times until the player died within a second, then announced
+# « 3/3 » (docs/measures/code-path-2026-12-11.md). The check is the model's own reading of the request: it is
+# questioned first, and the page is never made worse for a check.
+ON_FAILED = ("A failed check is either a defect of the page or a wrong check; decide which before you change "
+             "anything. A check must describe what the person asked for, as they would want it. When it asks for "
+             "something no player or user wants (losing after a second or two, an end nothing in the steps causes), "
+             "or for a control that does not exist or a text the page never shows, the CHECK is wrong: call "
+             "check_page again with it corrected (or left out) and leave the page as it is. Otherwise fix the page. "
+             "Never make the page worse for the person (harder, shorter, less playable, a feature removed) to turn "
+             "a check green. Then run check_page again.")  # fmt: skip
 NO_CHECKS = ("no acceptance check was stated for this page: call check_page again with « checks » (3 to 5 checks of "
              "what the user asked: the steps a person does and what they must then see)")  # fmt: skip
 STORED_CHECKS = 6
@@ -429,6 +441,13 @@ def _stored_checks(token: str) -> list[dict]:
         return acceptance.clean(codegit_web.STORE.meta(token).get("page_checks"))
     except Exception:  # noqa: BLE001
         return []
+
+
+def _check_key(check: dict) -> str:
+    """One check as played (its steps, its expectation, its page), whatever its name."""
+    import json
+
+    return json.dumps({k: check.get(k) for k in ("steps", "expect", "page")}, sort_keys=True, ensure_ascii=False)
 
 
 def _keep_checks(token: str, checks: list[dict]) -> None:
@@ -475,6 +494,11 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
             st["page_checks"] = stated
             _keep_checks(token, stated)
         checks = stated or acceptance.clean(st.get("page_checks")) or _stored_checks(token)
+        # a check that failed this turn and is no longer played as it was (rewritten or left out): the answer says
+        # so and never counts it as proof (``verified_lines``)
+        now = {_check_key(x) for x in checks}
+        st["checks_rewritten"] = sorted(set(st.get("checks_rewritten") or [])
+                                        | {k for k in st.get("checks_failed") or [] if k not in now})
         sees = canvas_web.page_sees(agent)
         session = rn.session_of(agent.cfg, ctx)
         c = pagecheck.check(agent.cfg, doc, (canvas_web.FRAME_HTML, canvas_web.FRAME_CSP), session=session,
@@ -499,12 +523,17 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
         else:
             acc = acceptance.run(agent.cfg, doc, (canvas_web.FRAME_HTML, canvas_web.FRAME_CSP), checks, session=session)
         failed = acc.failures() if acc.ran else []
+        if acc.ran:  # ``acc.outcomes`` follow ``checks`` in order (acceptance.run)
+            lost = {_check_key(k) for k, o in zip(checks, acc.outcomes, strict=False) if not o.timed and not o.passed}
+            st["checks_failed"] = sorted(set(st.get("checks_failed") or []) | lost)
+        rewritten = min(len(st.get("checks_rewritten") or []), len(acc.played)) if acc.ran else 0
         # asked once more by the gate, like any other problem; never of a turn that changed no file (a question
         # answered, « the page already does that »: three gate rounds were spent asking for checks, test 11/12/2026)
         owed = [NO_CHECKS] if can and not checks and (base is None or head != base()) else []
         ok = c.ok and not defects and not failed and not owed
         st["last_page"] = {"checked": True, "ok": ok, "head": head, "problems": [*problems, *defects, *failed, *owed][:8],
-                           "accept": acc.as_dict(), "browser_ok": bool(c.ok and not defects),
+                           "accept": {**acc.as_dict(), **({"rewritten": rewritten} if rewritten else {})},
+                           "browser_ok": bool(c.ok and not defects),
                            "card": c.card(lang, looked=tuple(x.key for x in c.shots) if last.get("looked") else ())}  # fmt: skip
         used = ", ".join(f["name"] for f in codefiles.files_of(doc))
         head_line = f"Page {doc['code']['entry']} checked in a browser ({used})"
@@ -519,9 +548,7 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
         if checks or not can:
             text += "\n" + acc.lines()
             if failed:
-                text += ("\nFix the page so each failed check passes, then run check_page again. If a check itself "
-                         "was wrong (a control that does not exist, a text the page never shows), state it again "
-                         "corrected.")  # fmt: skip
+                text += "\n" + ON_FAILED
         elif owed:
             text += "\nNot done yet: " + NO_CHECKS + "."
         return text
@@ -566,13 +593,18 @@ PAGE_RULE = {
     "fr": ("Après avoir écrit ou modifié la page, appelle check_page avec 3 à 5 vérifications d'acceptation "
            "(checks) tirées de la demande : pour chacune, les gestes d'une personne (touches, clics, saisie) et ce "
            "qu'elle doit voir ensuite. Le harnais les joue dans un vrai navigateur et te rend ce qu'il a observé ; "
-           "corrige la page tant qu'une vérification échoue (ou la vérification, si c'est elle qui était fausse). "
-           "N'affirme jamais qu'une chose marche si check_page ne l'a pas montrée."),
+           "une vérification décrit ce que la personne a demandé, jamais ce qu'elle ne voudrait pas. Quand l'une "
+           "échoue, corrige la page si elle est en défaut, ou la vérification si c'est elle qui était fausse ; "
+           "n'abîme jamais la page pour faire passer une vérification. Ces vérifications sont les tiennes : dans "
+           "ta réponse, dis ce qui a été joué, et n'affirme jamais qu'une chose marche si check_page ne l'a pas "
+           "montrée."),
     "en": ("After writing or changing the page, call check_page with 3 to 5 acceptance checks (checks) drawn from "
            "the request: for each, what a person does (keys, clicks, typing) and what they must then see. The "
-           "harness plays them in a real browser and gives you what it observed; fix the page while a check fails "
-           "(or the check, when it was the one that was wrong). Never claim something works when check_page did not "
-           "show it."),
+           "harness plays them in a real browser and gives you what it observed; a check describes what the person "
+           "asked for, never something they would not want. When one fails, fix the page if the page is at fault, "
+           "or the check when it was the one that was wrong; never damage the page to make a check pass. These "
+           "checks are your own: in your answer, say what was played, and never claim something works when "
+           "check_page did not show it."),
 }  # fmt: skip
 NO_RUNNER = {
     "fr": ("Bird Runner n'est pas joignable ce tour : pas de project_run ni de check_page. Écris quand même le "
@@ -1036,7 +1068,11 @@ def verified_lines(project: dict, head: str | None, lang: str, page: bool = True
         stale = bool(head) and pg.get("head") != head
         n = len(pg.get("problems") or [])
         acc = pg.get("accept") or {}
-        if pg.get("browser_ok", pg.get("ok")):
+        if pg.get("browser_ok", pg.get("ok")) and acc.get("rewritten"):
+            # a check rewritten after it failed: what the browser showed is said, the word « vérifiée » is not
+            said = ("Page ouverte dans un navigateur (360 et 1280 px) : elle s'affiche, sans erreur JavaScript." if fr
+                    else "Page opened in a browser (360 and 1280 px): it renders, no JavaScript error.")  # fmt: skip
+        elif pg.get("browser_ok", pg.get("ok")):
             said = ("Page vérifiée dans un navigateur (360 et 1280 px) : elle s'affiche, sans erreur JavaScript." if fr
                     else "Page checked in a browser (360 and 1280 px): it renders, no JavaScript error.")  # fmt: skip
         else:
@@ -1049,8 +1085,18 @@ def verified_lines(project: dict, head: str | None, lang: str, page: bool = True
         if acc.get("status") == "ran" and acc.get("total"):
             ok_n, total = int(acc.get("passed") or 0), int(acc["total"])
             failed = [str(x) for x in acc.get("failed") or []][:3]
-            said = (f"Scénarios joués dans le navigateur : {ok_n}/{total} réussis" if fr
-                    else f"Scenarios played in the browser: {ok_n}/{total} passed")  # fmt: skip
+            # the model's own checks, said as such: they are not a proof (live 11/12/2026, « 3/3 scénarios
+            # réussis » over a 3D game whose player died at once, the game bent to pass a wrong check)
+            s = "s" if total > 1 else ""
+            said = (f"{total} vérification{s} écrite{s} par Bird, jouée{s} dans le navigateur : "
+                    f"{ok_n}/{total} {'passent' if ok_n > 1 else 'passe'}" if fr
+                    else f"{total} check{s} written by Bird, played in the browser: {ok_n}/{total} "
+                         f"pass{'es' if ok_n == 1 else ''}")  # fmt: skip
+            redone = min(int(acc.get("rewritten") or 0), total)
+            if redone:
+                r = "s" if redone > 1 else ""
+                said += (f", dont {redone} réécrite{r} après un échec (à essayer vous-même)" if fr
+                         else f", {redone} of them rewritten after failing (worth trying yourself)")  # fmt: skip
             if failed:
                 said += (" ; en échec : " if fr else "; failing: ") + ", ".join(f"« {x} »" for x in failed)
             skipped = int(acc.get("skipped") or 0)
@@ -1059,8 +1105,8 @@ def verified_lines(project: dict, head: str | None, lang: str, page: bool = True
                          if fr else f"; {skipped} not played (heavy page, the browser's time was spent)")  # fmt: skip
             out.append(said + ".")
         else:
-            out.append("Scénarios d'usage non joués dans le navigateur." if fr
-                       else "Usage scenarios not played in the browser.")  # fmt: skip
+            out.append("Aucune vérification d'usage jouée dans le navigateur." if fr
+                       else "No usage check played in the browser.")  # fmt: skip
     elif page:
         # ``checker``: check_page was offered this turn (Bird Runner configured); a check that could not run says why
         why = _WHY_NOT["fr" if fr else "en"].get(str(pg.get("reason") or ("" if checker else "runner_off")), "")

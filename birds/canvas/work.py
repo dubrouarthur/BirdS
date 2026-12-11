@@ -196,9 +196,12 @@ NEW_PROJECT = {
         "- Clavier ET tactile (flèches ou ZQSD, boutons à l'écran ou gestes) ; les commandes écrites sur la page.\n"
         "- Score visible, fin de partie affichée avec le score, rejouer par un bouton et une touche, pause.\n"
         "- Jouable tout de suite et pour de vrai : la partie démarre à l'ouverture ou au premier appui, puis "
-        "avance toute seule ; on ne perd jamais dans la première seconde ; ce que pilote le joueur se voit "
-        "nettement sur le fond (clair comme sombre) ; une collision compare toutes les coordonnées (la profondeur "
-        "aussi en 3D).\n"
+        "avance toute seule ; un joueur qui ne touche à rien au départ survit plusieurs secondes (les premiers "
+        "obstacles arrivent loin, lents et peu nombreux, la difficulté monte ensuite) ; une collision compare "
+        "toutes les coordonnées (la profondeur aussi en 3D), avec des rayons proches de ce qu'on voit.\n"
+        "- Ce que pilote le joueur se voit du premier coup d'œil : une couleur vive et opaque qui tranche sur le "
+        "fond, clair comme sombre, assez grand à l'écran, jamais caché par le texte ; en 3D, la caméra le cadre "
+        "et une lumière l'éclaire (un matériau sans lumière reste noir).\n"
         "# Niveau attendu\n"
         "Un programme complet et soigné, à la hauteur de ce qu'un vrai utilisateur attend : chaque fonction "
         "demandée, la touche Entrée dans les champs, les états vides, la validation des saisies, l'accessibilité, "
@@ -232,8 +235,12 @@ NEW_PROJECT = {
         "- Keyboard AND touch (arrows or WASD, on-screen buttons or gestures); the controls written on the page.\n"
         "- The score shown, the end of the game shown with the score, play again with a button and a key, pause.\n"
         "- Playable at once and for real: the game starts when the page opens or at the first press, then runs "
-        "by itself; nobody loses within the first second; what the player steers stands out clearly from the "
-        "background (light and dark); a collision compares every coordinate (depth too in 3D).\n"
+        "by itself; a player who touches nothing at the start survives several seconds (the first obstacles come "
+        "from far, slow and few, the difficulty rises afterwards); a collision compares every coordinate (depth "
+        "too in 3D), with radii close to what is seen.\n"
+        "- What the player steers is seen at first glance: a bright, opaque colour that stands out from the "
+        "background, light and dark, large enough on screen, never hidden by text; in 3D, the camera frames it "
+        "and a light shines on it (a material with no light stays black).\n"
         "# Expected level\n"
         "A complete, polished program, at the level a real user expects: every feature asked, the Enter key in "
         "fields, empty states, input validation, accessibility, 360 px as on a large screen, light and dark theme "
@@ -243,9 +250,11 @@ NEW_PROJECT = {
 }
 GATE_PAGE = {
     "fr": "La dernière vérification de la page (check_page) sur la version actuelle a trouvé : {problems}. "
-          "Corrige ces problèmes puis relance check_page avant de conclure.",
+          "Corrige ces problèmes puis relance check_page avant de conclure ; une vérification d'acceptation qui "
+          "demande ce que la personne ne voudrait pas se corrige elle-même (redonne-la, juste), sans abîmer la page.",
     "en": "The last page check (check_page) on the current version found: {problems}. Fix these problems, then run "
-          "check_page again before you finish.",
+          "check_page again before you finish; an acceptance check that asks for what the person would not want is "
+          "the thing to correct (state it again, right), without damaging the page.",
 }  # fmt: skip
 
 # The harness's own notes to the model (a « user » message, never the person's words) carry a marker that no file or
