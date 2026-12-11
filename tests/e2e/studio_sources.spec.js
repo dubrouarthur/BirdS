@@ -32,6 +32,7 @@ let URL = "";
 const OUT = process.env.SHOTS || path.join(__dirname, "shots");
 const ONLY = process.env.ONLY || "";
 fs.mkdirSync(OUT, { recursive: true });
+const TMP = fs.mkdtempSync(path.join(require("os").tmpdir(), "studio-sources-")); // refused files, never in OUT
 
 const CONFIGS = [
   { name: "1440-light", lang: "fr", viewport: { width: 1440, height: 960 }, colorScheme: "light" },
@@ -150,9 +151,9 @@ async function run(browser, cfg) {
   await shot(page, cfg, "01-sources-empty", "#sd-s-sources");
 
   // ---- files: two read, two refused with their reason
-  const big = path.join(OUT, "gros.txt");
+  const big = path.join(TMP, "gros.txt");
   fs.writeFileSync(big, "a ".repeat(1_400_000));
-  const exe = path.join(OUT, "virus.exe");
+  const exe = path.join(TMP, "virus.exe");
   fs.writeFileSync(exe, "MZ");
   const chooser = page.waitForEvent("filechooser");
   await page.click("#sd-src-add");

@@ -1162,7 +1162,10 @@ def test_static_payload_budget():
     # ceiling 5285000
     # agent rebuild of 11/12/2026 (office edit card, session panel, notes, environment settings, canvas files; the
     # static files are the UI batches', still in progress): measured 5438811 (+153811), ceiling 5440000, then 5520000 the same evening (notepad menu row, image card)
-    assert total < 5520000, f"static payload is {total} bytes"
+    # Bird AI Studio package B (11/12/2026, docs/measures/studio-2026-12-11.md): the agent's Sources section
+    # (studio-sources.js 13.2 kB, loaded with the Studio), « Améliorer » before/after, skills and MCP servers in the
+    # editor, strings FR/EN; +45.1 kB over the Studio files: measured 5535300, ceiling 5537000
+    assert total < 5537000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
