@@ -517,7 +517,9 @@ def test_a_resumed_agent_turn_keeps_its_step_budget_and_its_facts(stubs, tmp_pat
             budgets.append(agent.cfg.max_steps)
             return super().generate(prompt, max_tokens, stop=stop, **kw)
 
-    cfg = Config(workspace=tmp_path, audit_file=None, agent_first=True, allow_python=True, max_steps=6)
+    # the pause comes from the person's « ask before each execution » (a web page read no longer makes code on the
+    # runner ask by itself: agent._gate_tainted, owner 11/12/2026)
+    cfg = Config(workspace=tmp_path, audit_file=None, agent_first=True, allow_python=True, max_steps=6, runner_ask=True)
     agent = Agent(Watch(texts), Tok(), cfg, confirm=lambda t, a: PAUSE, search=object())
     hist = [{"role": "user", "content": "graphique des ventes"},
             {"role": "assistant", "content": "Voici.", "chart": CHART}]  # fmt: skip

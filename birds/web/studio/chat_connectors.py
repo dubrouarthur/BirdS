@@ -189,8 +189,10 @@ class ConnectorRun:
         title = t.info.get("title") or t.info.get("tool")
         if t.info.get("suspicious"):
             return runner.REASON_SUSPICIOUS[lang].format(label=title, server=t.info.get("server"))
-        if tainted or t.read_only:
+        if tainted:
             return runner.REASON_TAINTED[lang].format(label=title, server=t.info.get("server"))
+        if t.read_only:  # asking before a read is not an injection: never claim one (as runner.StudioRun.reason)
+            return runner.REASON_READ[lang].format(label=title, server=t.info.get("server"))
         return REASON[lang].format(label=title, server=t.info.get("server"))
 
     def event(self, storage: str) -> dict:

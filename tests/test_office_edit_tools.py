@@ -524,7 +524,9 @@ def test_in_the_loop_an_own_file_read_lets_code_run_without_the_confirmation(tmp
     (tmp_path / "canvas").mkdir()
     (tmp_path / "canvas" / "page.html").write_text("<p>texte du web</p>", "utf-8")
     run_with("canvas/page.html")
-    assert asked == ["run_python"]  # not the person's attachment: asked, as before
+    # not the person's attachment, nothing detected in it: code on the runner still runs without asking (owner
+    # 11/12/2026, « Bird demande toujours l'avis sans raison » ; agent._gate_tainted); a detected injection asks
+    assert asked == []
 
 
 # ---------------------------------------------------------------- the answer is built from the harness's report
@@ -1165,3 +1167,16 @@ def test_a_formula_that_reaches_outside_the_file_is_never_written(tmp_path):
     assert not any("WEBSERVICE" in v or "autre.xlsx" in v or "{r}" in v for v in cells)
     said = officetools.statement(ctx.office_reports[-1], "fr")
     assert "qui sort du fichier" in said and "lit un autre fichier" in said
+
+
+def test_runner_code_is_asked_only_after_a_detected_injection_not_after_any_web_page(tmp_path):
+    """Owner 11/12/2026: « Bird demande toujours l'avis sans raison pour faire du travail sur le runner »."""
+    from birds.harness.agent import _gate_tainted
+
+    ctx = ctx_for(tmp_path)
+    ctx.fetched.append(["web", "a data.gouv.fr page"])  # third-party content read, nothing detected
+    clean, flagged = RunStub(), RunStub()
+    flagged.flagged = True
+    assert _gate_tainted(clean, ctx, "run_command") is False and _gate_tainted(clean, ctx, "run_python") is False
+    assert _gate_tainted(flagged, ctx, "run_command") is True  # a real detection still asks
+    assert _gate_tainted(clean, ctx, "draft_email") is True  # every other gated tool keeps the rule

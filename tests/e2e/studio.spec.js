@@ -148,7 +148,9 @@ async function run(browser, cfg) {
   await page.waitForSelector("#sd-pane-edit");
   check(/#studio\/agent\/agent-/.test(await page.evaluate(() => location.hash)), "the workspace has its address (#studio/agent/<id>)");
   const top = await page.evaluate(() => ({ first: document.querySelector("#sd-pane-edit :is(input, textarea)").getBoundingClientRect().top, input: document.getElementById("sd-test-input").getBoundingClientRect().bottom }));
-  check(top.first < (mobile ? 140 : 160) && top.input <= (mobile ? 9999 : 960), `the first field (${Math.round(top.first)}) and, on a desktop, the test input (${Math.round(top.input)}) are in view`);
+  // a phone's workspace bar has two lines since 11/12/2026 (the name and status whole, « Utiliser dans le chat » in
+  // words): the first field starts lower, still in the first fifth of the screen
+  check(top.first < (mobile ? 180 : 160) && top.input <= (mobile ? 9999 : 960), `the first field (${Math.round(top.first)}) and, on a desktop, the test input (${Math.round(top.input)}) are in view`);
   await shot(page, cfg, "editor");
   if (mobile) await click("#sd-ptab-test");
   await click(".sd-test-empty .sd-starter");
@@ -253,10 +255,10 @@ async function run(browser, cfg) {
   const on = await sw();
   check(off.w >= 36 && off.h >= 20 && on.on === "true" && off.on === "false" && on.bg !== off.bg, `a switch is 36×20 and its track changes colour (${off.bg} → ${on.bg})`);
   check((await page.locator("#sd-s-tools").innerText()).match(/2/), "the tools title counts the families on");
-  await page.click("#sd-adv summary");
+  // skills and servers are in view (« Avancé » holds only the reasoning level since 11/12/2026)
   await page.check(".sd-checks input[type=checkbox]");
   // the library's server the agent does not use yet: one line, « Ajouter », no tool list
-  check((await page.locator("#sd-adv [data-link-server]").count()) === 1 && !(await page.locator("#sd-adv .sd-tools input").count()),
+  check((await page.locator("#sd-servers [data-link-server]").count()) === 1 && !(await page.locator("#sd-servers .sd-tools input").count()),
     "a library server not used by the agent is one line (« Ajouter »), its tools folded");
   // the same address typed again from the agent: that server, never a second card
   await page.click("#sd-server-add");
@@ -274,10 +276,10 @@ async function run(browser, cfg) {
   await page.click(".sd-server.is-new #sd-srv-save");
   await page.waitForFunction(() => !document.querySelector(".sd-server.is-new"));
   const servers = await page.evaluate(() => JSON.parse(localStorage.getItem("bird.studio.v1") || "{}").servers.length);
-  check(servers === 1 && (await page.locator("#sd-adv .sd-server[data-server]").count()) === 1, `one server in the library and one card (${servers})`);
-  const pre = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll("#sd-adv .sd-server .sd-tools input")].map((i) => [i.dataset.tool, i.checked])));
+  check(servers === 1 && (await page.locator("#sd-servers .sd-server[data-server]").count()) === 1, `one server in the library and one card (${servers})`);
+  const pre = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll("#sd-servers .sd-server .sd-tools input")].map((i) => [i.dataset.tool, i.checked])));
   check(pre.search_notes === true && pre.create_note === false, `read-only tools pre-checked, the write tool not (${JSON.stringify(pre)})`);
-  await page.check('#sd-adv .sd-server .sd-tools input[data-tool="create_note"]');
+  await page.check('#sd-servers .sd-server .sd-tools input[data-tool="create_note"]');
   check(/^3 \/ 8/.test(await page.locator("#sd-mcp-count").innerText()), "MCP tools counted (3 / 8)");
   await shot(page, cfg, "advanced");
   await publish(page, 2); // version 1 was published by « Utiliser dans le chat »

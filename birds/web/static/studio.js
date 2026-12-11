@@ -18,6 +18,8 @@ import { STUDIO_STRINGS } from "./studio-i18n.js";
 import * as TPL from "./studio-templates.js";
 import * as L from "./studio-lib.js";
 import { openChatWith, tile, useAgent } from "./studio-pick.js";
+import { agentKnowledge, sourcesSection } from "./studio-sources.js";
+import { renderKnowledge } from "./knowledge-card.js";
 
 for (const [l, strings] of Object.entries(STUDIO_STRINGS)) Object.assign(STRINGS[l], strings); // with the page only
 
@@ -347,7 +349,12 @@ function describeForm(where) {
           input.value = "";
         }
       } catch (err) {
-        note(errText(err), "error");
+        // the server tried again and still changed nothing: said in the banner, with requests that would
+        // (422 « draft_unchanged »: the server's sentence says why; the tries come from what this agent lacks)
+        if (!list && ["draft_unchanged", "unchanged", "no_change", "same"].includes(err?.code)) {
+          view.ai = { prev: JSON.parse(JSON.stringify(view.draft)), fields: [], source: "model", flagged: false, why: err.code === "draft_unchanged" ? String(err.message || "") : "" };
+          banner();
+        } else note(errText(err), "error");
       }
     });
   } }, icon("spark"), input, go);
@@ -697,7 +704,7 @@ function agentWith(s, about = {}) {
   const draft = D.agentForServer(s, { name: t("studio.server.agent.name", { name: s.label }), description: about.description || "",
     instructions: t("studio.server.agent.instructions", { name: s.label }), tools: L.lib.info?.default_tools || D.DEFAULT_TOOLS });
   edit(null, draft);
-  if (view.ui?.adv) view.ui.adv.open = true;
+  view.ui?.servers?.scrollIntoView({ block: "center" });
   note(t(draft.mcp.length ? "studio.server.agent.ready" : "studio.server.agent.notools", { name: s.label }), draft.mcp.length ? "ok" : "info");
 }
 
@@ -706,7 +713,6 @@ function agentWith(s, about = {}) {
 function linkToAgent(id, s) {
   edit(id);
   if (view.mode !== "edit" || view.key !== id) return;
-  if (view.ui?.adv) view.ui.adv.open = true;
   linkServer(s);
 }
 
@@ -902,10 +908,13 @@ function banner() {
         button("btn-quiet btn-small sd-keep", "eye", t("studio.draft.stale.diff"), (e) => versionsDialog(e.currentTarget), { id: "sd-stale-diff" }),
         button("btn-quiet btn-small sd-keep", null, t("studio.draft.stale.mine"), keepMine, { id: "sd-stale-mine" }),
         button("btn-outline btn-small", "retry", t("studio.draft.stale.take", { v: st.v }), revertToBase, { id: "sd-stale-take" }))
+    : ai && !ai.fields.length && ai.prev
+    ? aiSameBanner(ai)
     : ai
     ? h("div", { class: "sd-banner is-ai", id: "sd-banner", role: "status" }, icon("spark"),
         h("span", { text: [ai.fields.length ? t(ai.prev ? "studio.ai.changed" : "studio.ai.done", { fields: ai.fields.map((f) => t(`studio.ai.f.${f}`)).join(", ") }) : t("studio.ai.same"),
           ai.flagged ? t("studio.ai.flagged") : "", ai.source === "script" ? t("studio.ai.script") : ""].filter(Boolean).join(" ") }),
+        ai.prev && ai.fields.length > 0 && button("btn-quiet btn-small sd-keep", "eye", t("studio.ai.diff"), (e) => aiDiffDialog(e.currentTarget), { id: "sd-ai-diff", "aria-haspopup": "dialog" }),
         button("btn-quiet btn-small sd-keep", null, t("studio.draft.keep.ai"), () => ((view.ai = null), banner(), $("sd-instructions")?.focus()), { id: "sd-ai-keep" }),
         button("btn-outline btn-small", "retry", t("studio.undo"), undoAi, { id: "sd-ai-undo" }))
     : r
@@ -915,6 +924,43 @@ function banner() {
     : Object.assign(err, { id: "sd-banner" });
   if (old) old.replaceWith(el);
   else ui.edit.prepend(el);
+}
+
+/** « Améliorer » left the agent as it was: why, in a sentence, and two or three requests that would change it
+ *  (from what the agent lacks: studio-data.js refineSuggestions), one tap each. */
+function aiSameBanner(ai) {
+  const ask = (text) => {
+    const input = $("sd-refine");
+    if (!input) return;
+    input.value = text;
+    input.form?.requestSubmit();
+  };
+  return h("div", { class: "sd-banner is-ai is-same", id: "sd-banner", role: "status" }, icon("info"),
+    h("div", { class: "sd-same" },
+      h("p", { class: "sd-same-why", text: [ai.why || t("studio.ai.same.why"), ai.flagged ? t("studio.ai.flagged") : "", ai.source === "script" ? t("studio.ai.script") : ""].filter(Boolean).join(" ") }),
+      h("ul", { class: "sd-same-tries", "aria-label": t("studio.ai.same.try") }, D.refineSuggestions(view.draft, lang()).map((x) =>
+        h("li", null, h("button", { class: "sd-try", type: "button", "data-ai-try": "1", onclick: () => ask(x) }, icon("spark"), h("span", { text: x })))))),
+    button("btn-quiet btn-icon btn-small", "cross", t("studio.ai.same.close"), () => ((view.ai = null), banner(), $("sd-refine")?.focus()), { id: "sd-ai-close" }));
+}
+
+/** What « Améliorer » changed, before and after, field by field (the instructions as a line diff). */
+function aiDiffDialog(trigger) {
+  const ai = view.ai;
+  if (!ai?.prev) return;
+  const label = (f) => t(`studio.f.${f}`);
+  const line = (kind, text) => h("div", { class: `sd-diff-line is-${kind}` }, h("span", { class: "sd-diff-op", "aria-hidden": "true", text: kind === "add" ? "+" : kind === "del" ? "−" : " " }),
+    h("span", { class: "sr-only", text: kind === "add" ? t("studio.diff.add") : kind === "del" ? t("studio.diff.del") : "" }), h("span", { text: text || " " }));
+  const shown = (f, v) => (f === "reflexion" ? (v === "auto" ? t("rf.level.auto") : t(`rf.level.${v}.label`)) : v);
+  const blocks = D.aiChanges(ai.prev, view.draft).map((c) => {
+    let body;
+    if (c.diff) body = c.diff.filter((x) => x.op !== "=" || x.text.trim()).slice(0, 200).map((x) => line(x.op === "+" ? "add" : x.op === "-" ? "del" : "same", x.text));
+    else if (c.field === "tools")
+      body = [...c.toolsAdded.map((x) => line("add", toolLabel(x))), ...c.toolsRemoved.map((x) => line("del", toolLabel(x)))];
+    else if (c.added) body = [...c.added.map((x) => line("add", x)), ...c.removed.map((x) => line("del", x))];
+    else body = [c.before && line("del", shown(c.field, c.before)), line("add", shown(c.field, c.after))].filter(Boolean);
+    return h("section", { class: "sd-ai-block" }, h("h3", { class: "sd-ai-field", text: label(c.field) }), h("div", { class: "sd-diff" }, ...body));
+  });
+  dialog(t("studio.ai.diff.title"), trigger, h("p", { class: "sd-hint", text: t("studio.ai.diff.lead") }), ...blocks).classList.add("sd-dialog-wide");
 }
 
 /** « Garder mon brouillon »: the person has seen the newer version; their draft is published over it knowingly. */
@@ -1023,19 +1069,25 @@ function form() {
   redrawBlock("skills", null, false); // drawn, not edited: no draft for that
   redrawBlock("servers", null, false);
   ui.advSummary = h("span", { class: "sd-adv-sum num", id: "sd-adv-sum" });
+  // only the reasoning level stays folded: sources, skills and servers are what an agent is made of (audit 14)
   ui.adv = h("details", { class: "sd-adv", id: "sd-adv" },
     h("summary", { class: "sd-adv-head" }, h("span", { class: "sd-adv-title", text: t("studio.adv") }), ui.advSummary, icon("chevron", "sd-adv-chev")),
     h("div", { class: "sd-adv-body" },
-      section("sd-s-reflexion", t("studio.f.reflexion"), t("studio.f.reflexion.hint"), reflexionControl()),
-      section("sd-s-skills", t("studio.f.skills"), t("studio.f.skills.hint"), ui.skills),
-      section("sd-s-servers", t("studio.f.servers"), t("studio.f.servers.hint"), ui.servers)));
+      section("sd-s-reflexion", t("studio.f.reflexion"), t("studio.f.reflexion.hint"), reflexionControl())));
+  ui.sources = sourcesSection({ draft: () => view.draft, touch, note, busy, popover });
+  ui.skillsTitle = h("h3", { class: "sd-sec-title", id: "sd-s-skills" });
+  ui.serversTitle = h("h3", { class: "sd-sec-title", id: "sd-s-servers" });
+  const sec = (titleEl, hint, body) => h("section", { class: "sd-sec", "aria-labelledby": titleEl.id }, h("div", { class: "sd-sec-head" }, titleEl, h("p", { class: "sd-hint", text: hint })), body);
   return [
     describeForm("edit"),
     textField("sd-description", t("studio.f.description"), a.description, D.LIMITS.description, (v) => (a.description = v), { multiline: true, oneLine: true, rows: 2, placeholder: t("studio.f.description.ph") }),
     textField("sd-instructions", t("studio.f.instructions"), a.instructions, D.LIMITS.instructions, (v) => (a.instructions = v),
       { multiline: true, rows: 8, placeholder: t("studio.f.instructions.ph"), hint: t("studio.f.instructions.hint") }),
     section("sd-s-starters", t("studio.f.starters"), t("studio.f.starters.hint"), ui.starters),
+    ui.sources.el,
     h("section", { class: "sd-sec", "aria-labelledby": "sd-s-tools" }, h("div", { class: "sd-sec-head" }, ui.toolsTitle, h("p", { class: "sd-hint", text: t("studio.f.tools.hint") })), ui.tools),
+    sec(ui.skillsTitle, t("studio.f.skills.hint"), ui.skills),
+    sec(ui.serversTitle, t("studio.f.servers.hint"), ui.servers),
     ui.adv,
   ];
 }
@@ -1055,8 +1107,8 @@ function drawStarters(focusIndex = -1) {
       return h("div", { class: "sd-chip sd-starter-row" }, input,
         h("button", { class: "sd-chip-x", type: "button", "aria-label": t("studio.f.starter.remove", { n: i + 1 }), title: t("studio.f.starter.remove", { n: i + 1 }), onclick: () => removeStarter(i) }, icon("cross")));
     }),
-    a.starters.length < D.LIMITS.starters && h("button", { class: "sd-chip sd-chip-add sd-add", type: "button", onclick: addStarter }, icon("plus"), h("span", { text: t("studio.f.starter.add") })),
-  );
+    a.starters.length < D.LIMITS.starters ? h("button", { class: "sd-chip sd-chip-add sd-add", type: "button", onclick: addStarter }, icon("plus"), h("span", { text: t("studio.f.starter.add") })) : "",
+  ); // four starters: no « Ajouter » (a bare `false` was drawn as the word « false »)
   if (focusIndex >= 0) box.querySelectorAll(".sd-chip-input")[focusIndex]?.focus();
 }
 function addStarter() {
@@ -1495,12 +1547,11 @@ function refresh() {
   if (ui.history && ui.history.hidden !== !view.base) ui.history.hidden = !view.base;
   const n = familiesOf(a);
   setText(ui.toolsTitle, n === 1 ? t("studio.f.tools.on1") : n ? t("studio.f.tools.on", { n }) : t("studio.f.tools"));
-  const sum = [
-    a.reflexion === "auto" ? t("rf.level.auto") : t(`rf.level.${a.reflexion}.label`),
-    a.skills.length === 1 ? t("studio.card.skill") : t("studio.card.skills", { n: a.skills.length }),
-    D.enabledMcpTools(a) === 1 ? t("studio.adv.mcp1") : t("studio.adv.mcp", { n: D.enabledMcpTools(a) }),
-  ].join(" · ");
-  setText(ui.advSummary, sum);
+  setText(ui.advSummary, a.reflexion === "auto" ? t("rf.level.auto") : t(`rf.level.${a.reflexion}.label`));
+  // what the agent is made of, said in each title (« Compétences · 1 », « Serveurs MCP · 3 outils »)
+  setText(ui.skillsTitle, a.skills.length ? t("studio.f.skills.on", { n: a.skills.length }) : t("studio.f.skills"));
+  const mcpN = D.enabledMcpTools(a);
+  setText(ui.serversTitle, mcpN ? (mcpN === 1 ? t("studio.f.servers.on1") : t("studio.f.servers.on", { n: mcpN })) : t("studio.f.servers"));
   if (view.tried) showProblems(false);
   paintEmpty();
   paintStale();
@@ -1537,7 +1588,6 @@ function showProblems(focusFirst) {
   }
   if (focusFirst && view.problems?.length) {
     const p = view.problems[0];
-    if (p.field === "skills" || p.field === "mcp") ui.adv.open = true;
     $(FIELD_OF[p.field])?.focus();
   }
 }
@@ -1784,13 +1834,24 @@ function skillDialog(skill, { attach = false, trigger = null, example = false } 
   const area = h("textarea", { id: "sd-skill-text", class: "sd-input sd-mono sd-skill-text", rows: 14, spellcheck: "false", "aria-describedby": "sd-skill-hint sd-skill-check" });
   area.value = skill ? D.skillText(skill) : D.skillFromForm(startForm);
   let mode = "form";
+  // nothing is wrong before the person has typed (audit 9): a new, empty form says what it needs, in grey
+  let typed = !!skill || example;
   const check = h("p", { id: "sd-skill-check", class: "sd-check-line", role: "status" });
   const text = () => (mode === "form" ? D.skillFromForm({ title: title.value, when: when.value, method: method.value }) : area.value);
+  // the form speaks of its own fields (« Quand l'utiliser », « Méthode »); the SKILL.md tab of the file's
+  const FORM_CODE = { no_name: "studio.skill.form.title", bad_name: "studio.skill.form.title", no_description: "studio.skill.form.when",
+    long_description: "studio.skill.form.when.long", empty_body: "studio.skill.form.method" };
+  const why = (code) => t(mode === "form" && FORM_CODE[code] ? FORM_CODE[code] : `studio.skill.${code}`);
   const paint = () => {
     const got = D.parseSkill(text());
-    check.className = `sd-check-line ${got.ok ? "is-ok" : "is-bad"}`;
-    check.replaceChildren(icon(got.ok ? "check" : "alert"), h("span", { text: got.ok ? t("studio.skill.valid", { name: got.skill.name, size: kb(got.skill.size) }) : t(`studio.skill.${got.code}`) }));
     saveBtn.disabled = !got.ok;
+    if (!got.ok && !typed) {
+      check.className = "sd-check-line";
+      check.replaceChildren(icon("info"), h("span", { text: t("studio.skill.form.start") }));
+      return;
+    }
+    check.className = `sd-check-line ${got.ok ? "is-ok" : "is-bad"}`;
+    check.replaceChildren(icon(got.ok ? "check" : "alert"), h("span", { text: got.ok ? t("studio.skill.valid", { name: got.skill.name, size: kb(got.skill.size) }) : why(got.code) }));
   };
   const saveBtn = button("btn-primary", "check", t("studio.skill.save"), async () => {
     await busy(saveBtn, async () => {
@@ -1815,12 +1876,13 @@ function skillDialog(skill, { attach = false, trigger = null, example = false } 
       }
     });
   }, { id: "sd-skill-save" });
-  for (const el of [title, when, method, area]) el.addEventListener("input", paint);
+  for (const el of [title, when, method, area]) el.addEventListener("input", () => ((typed = true), paint()));
   const file = h("input", { type: "file", accept: ".md,.markdown,text/markdown,text/plain", class: "sr-only", tabindex: "-1", "aria-hidden": "true" });
   const loadFile = async (f) => {
     if (!f) return;
     if (f.size > D.LIMITS.skillBytes * 2) return (check.textContent = t("studio.skill.too_large"));
     area.value = await f.text();
+    typed = true;
     setMode("file");
     paint();
   };
@@ -2015,7 +2077,8 @@ function send(text) {
   const ui = view.ui;
   const words = String(text ?? ui?.input.value ?? "").trim();
   if (!words || view.test.busy) return;
-  if (view.pristine) ((view.pristine = false), scheduleDraft(0)); // tested: a draft from now on
+  // a template only tried in « Tester » stays a template: no draft, no « Brouillon » card (audit 8); an edit or a
+  // publish makes it the person's
   if (ui && text === undefined) {
     ui.input.value = "";
     view.test.unsent = "";
@@ -2062,8 +2125,8 @@ function paintTurn(turn) {
     } else {
       const by = h("div", { class: "sd-msg-by" }, tile(view.draft, "sd-tile-s"), h("span", { text: view.draft.name || t("studio.untitled") }));
       const el = { notes: h("div", { class: "sd-msg-notes" }), steps: h("div", { class: "sd-steps-box" }), think: h("div", { class: "sd-think", role: "status" }),
-        body: h("div", { class: "sd-msg-body markdown" }), confirm: h("div", { class: "sd-confirm-box" }), tail: h("div", { class: "sd-msg-tail" }), stable: null, live: null };
-      el.root = h("div", { class: "sd-msg sd-msg-bot" }, by, el.notes, el.steps, el.think, el.body, el.confirm, el.tail);
+        body: h("div", { class: "sd-msg-body markdown" }), cards: h("div", { class: "sd-msg-cards" }), confirm: h("div", { class: "sd-confirm-box" }), tail: h("div", { class: "sd-msg-tail" }), stable: null, live: null };
+      el.root = h("div", { class: "sd-msg sd-msg-bot" }, by, el.notes, el.steps, el.think, el.body, el.cards, el.confirm, el.tail);
       turn.el = el;
       turn.keys = {};
     }
@@ -2096,6 +2159,7 @@ function paintAssistant(turn) {
     el.think.replaceChildren(...(thinking ? [h("span", { class: "sd-dots", "aria-hidden": "true" }, h("i"), h("i"), h("i")), h("span", { class: "sd-think-text", text: t("studio.test.thinking", { name: view.draft.name || t("studio.untitled") }) })] : []));
   }
   paintBody(turn);
+  paintCards(turn);
   const confirmKey = turn.confirm ? turn.confirm.token : "";
   if (k.confirm !== confirmKey) {
     k.confirm = confirmKey;
@@ -2159,6 +2223,26 @@ function paintBody(turn) {
   }
 }
 
+/** The answer's documents, as in the chat: the « Dans vos documents » card (knowledge-card.js, from the tool's
+ *  result only) and the cited passages, each opening the viewer at its page on this device (« bird:kb-open »). */
+function paintCards(turn) {
+  const el = turn.el;
+  const kbCards = (turn.widgets || []).filter((w) => w?.type === "knowledge");
+  const key = JSON.stringify([kbCards.map((w) => (w.hits || []).length), (turn.sources || []).map((x) => x.n)]);
+  if (turn.keys.cards === key) return;
+  turn.keys.cards = key;
+  const cited = turn.sources || [];
+  el.cards.replaceChildren(
+    ...kbCards.map((w) => renderKnowledge(w)).filter(Boolean),
+    cited.length === 0 ? "" : h("div", { class: "sd-cited" }, h("p", { class: "sd-cited-title", text: t("studio.test.cited") }),
+      h("ol", { class: "sd-cited-list" }, cited.slice(0, 8).map((x) => h("li", null,
+        h("span", { class: "sd-cited-n num", "aria-hidden": "true", text: String(x.n || "") }),
+        h("button", { class: "sd-cited-open", type: "button", "data-kb-doc": String(x.kb.doc || ""),
+          text: [String(x.title || ""), String(x.title || "").includes(String(x.kb.label || "")) ? "" : String(x.kb.label || "")].filter(Boolean).join(" · "),
+          onclick: () => document.dispatchEvent(new CustomEvent("bird:kb-open", { detail: { base: String(x.kb.base || ""), doc: String(x.kb.doc || ""), passage: String(x.kb.id || "") } })) }))))),
+  );
+}
+
 /** A tool step as in the chat: label, status, duration; unfolded, its arguments, its result and where it ran. */
 function stepCard(s) {
   const label = s.info?.studio?.label || toolLabel(s.tool);
@@ -2210,7 +2294,14 @@ async function run(messages, extra = {}, resumeTurn = null) {
   paintStale();
   const controller = new AbortController();
   tt.controller = controller;
-  const body = { messages, lang: lang(), conv_lang: lang(), conversation_id: tt.cid, agent: "off", studio: L.payload(view.draft), ...extra };
+  // the same body as the chat's (app.js, studio-pick.js studioPayload): the agent's reasoning level when it has one,
+  // the agent mode of the person's settings, the passages of the agent's « Sources » preselected on this device
+  const users = messages.filter((m) => m.role === "user");
+  const sources = extra.approved || extra.denied ? turn.knowledge : await agentKnowledge(view.draft, users.at(-1)?.content, users.at(-2)?.content).catch(() => null);
+  turn.knowledge = sources;
+  const mode = state.agent || "auto";
+  const body = { messages, lang: lang(), conv_lang: lang(), conversation_id: tt.cid, agent: mode, ...(mode !== "off" ? { agent_flow: "run" } : {}),
+    reflexion: view.draft.reflexion || "auto", studio: D.withSearch(L.payload(view.draft), sources), ...(sources ? { knowledge: sources } : {}), ...extra };
   try {
     const res = await fetch("/api/chat", { method: "POST", headers: { ...L.hooks.headers(), Accept: "text/event-stream" }, body: JSON.stringify(body), signal: controller.signal });
     if (!res.ok || !res.body) {
@@ -2287,6 +2378,11 @@ function apply(turn, ev) {
       break;
     case "answer":
       turn.text = String(ev.content ?? "");
+      turn.sources = (Array.isArray(ev.sources) ? ev.sources : []).filter((x) => x?.kind === "kb" && x.kb);
+      if (Array.isArray(ev.widgets) && ev.widgets.length) turn.widgets = ev.widgets;
+      break;
+    case "widget": // a tool's card sent as soon as it returns (the chat's own event): « Dans vos documents »
+      turn.widgets = [...(turn.widgets || []).filter((w) => w.step !== ev.index), ...(Array.isArray(ev.widgets) ? ev.widgets : []).map((w) => ({ ...w, step: ev.index }))];
       break;
     case "error":
       turn.error = errorText(D.testErrorCode({ status: 200, code: ev.code || "internal" }), t, activeMode()); // the server's own sentence is for logs
@@ -2316,6 +2412,18 @@ function onEscape(e) {
       }
       return;
     }
+  }
+  // the connector library is a level of « Serveurs MCP »: Escape goes back to « Mes serveurs », never out of the
+  // Studio (audit 13); a search with words in it empties first (its own handler)
+  if (view.mode === "list" && view.tab === "servers" && view.srv === "library" && !document.querySelector("dialog[open], .sd-pop")) {
+    const at = e.target instanceof Element ? e.target : null;
+    if (at && /^(INPUT|TEXTAREA)$/.test(at.tagName) && at.value) return;
+    e.preventDefault();
+    e.stopPropagation();
+    view.srv = "mine";
+    drawList();
+    $("sd-srv-mine")?.focus();
+    return;
   }
   if (view.mode !== "edit" || !view.ui || document.querySelector("dialog[open], .sd-pop")) return;
   const target = e.target instanceof Element ? e.target : null;
