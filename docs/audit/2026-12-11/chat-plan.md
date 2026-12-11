@@ -5,6 +5,14 @@ Inputs: `qwenchat.md` (Qwen study), `bird-chat.md` (Bird study, 206 screenshots 
 
 ## 0. How far this comparison can be trusted
 
+- **(révisé passe 3)** Third pass, 11/12: with the `*.alicdn.com` hosts allowed, Qwen Chat's home now renders with its
+  styles at 1440 and 390, light and dark, and every menu a visitor can open was opened and measured
+  (`qwen-shots3/`, 79 screenshots; `qwenchat.md`, section "VU avec styles le 11/12"). In the matrix and packages
+  this is first-hand: **SAW-Q** (seen and measured in the real page). Still not seen: a conversation. A visitor's
+  Enter opens a sign-in wall and no chat request leaves the browser, because the guest session is asked of
+  `auth.qwen.ai`, which the proxy refuses. So streaming, the thinking pill in motion, stop / regenerate / edit and
+  the preview pane are known only from Qwen's served CSS and strings (**CSS-Q**, exact values, not watched working)
+  and from older marketing illustrations. Zero prompts were sent.
 - **(révisé après vue)** Second pass, 11/12: `qwen.ai` and `chat.qwen.ai` now answer, but the app's JS and CSS come from
   `assets.alicdn.com` / `g.alicdn.com`, still refused. Result: `qwen.ai/qwenchat` and `qwen.ai/home` are blank; of
   `chat.qwen.ai` only the server-rendered home skeleton shows, unstyled (`qwen-shots/01-chat-1440-light`,
@@ -30,7 +38,7 @@ Bird has it, Qwen side not found.
 | --- | --- | --- | --- |
 | Answer streamed as written | ? (assumed standard; no source) | Thinking levels above Rapide: draft flashes in "Réflexion…", 20–40 s of a timer, answer lands whole (SAW `72-live-regen-t20s`) | **gap** (against any current chat) |
 | Answer correctness after thinking | ? | Right draft 13 h 32, published 13 h 52 (SAW `107-live-thinking-open-1440-light`) | **gap**, worst defect |
-| Thinking control | "Auto" selector in the desktop composer with **7 modes** (V; the 3 levels of the teardown are outdated), absent from the phone composer (V); model decides by default (`auto_thinking`) (V); thinking shown as a **summary** and **skippable** (`thinking_format: summary`, `think_skip`) (V) | Auto + 5 levels in composer and settings, reasoning kept in history (SAW `06-thinking-menu`) | parity on control; **gap**: no "skip thinking", and Bird's pane shows the draft, not a summary **(révisé après vue)** |
+| Thinking control | "Auto" selector in the desktop composer with **3 choices: Auto, Thinking, Fast** (SAW-Q `10-light-1440-auto-open`; **révisé passe 3**: the served attribute `data-modes="7"` does not match what the menu offers a visitor), on phone a "Thinking · Auto" row inside the "+" sheet, not in the composer (SAW-Q); model decides by default (`auto_thinking`) (V); thinking shown as a **summary** and **skippable** (`thinking_format: summary`, `think_skip`) (V) | Auto + 5 levels in composer and settings, reasoning kept in history (SAW `06-thinking-menu`) | parity on control; **gap**: no "skip thinking", and Bird's pane shows the draft, not a summary **(révisé après vue)** |
 | Composer entry point | Exactly four things: "+" (modes and files), field "Ask Qwen", "Auto", "Voice mode"; no paperclip, no mic, no chips, no send button while empty; home = one sentence + composer; model name in the header next to "New chat" (V, `01-chat-1440-light`) **(révisé après vue)** | Desktop: paperclip, "+ Outils", repo, level, model, plus a duplicate "Plus d'outils" chip; phone: one "+" sheet (SAW `02-home-1440-light`, `03-tools-menu-390-light`) | **gap** on desktop simplicity |
 | Tools chosen by the model | `auto_search` and `auto_thinking` true on both models; built-in tools image-generation, code-interpreter, amap, fire-crawl (V) **(révisé après vue)** | Model chose search live (SAW `75-live-search`); router + function calling (CODE) | parity in design |
 | Web search with sources | Domain chips, optional audit drawer (S) | Keyless default = Wikipedia only; live run ended in the outage card; no real result list seen | **gap** until a real provider is set and seen |
@@ -42,7 +50,7 @@ Bird has it, Qwen side not found.
 | Voice | Dictation, real-time voice/video call (P) | Read-aloud with an on-device voice only; no mic | **gap** |
 | Attachments | 5 images × 20 MB, 5 documents × 20 MB, 1 video (2 GB, 1 h), 1 audio (2 GB, 3 h); whole screen is a drop zone; accepted types depend on the mode (V, `/api/config`) | 3 images, 2 MB per PDF/Office file, no audio/video; clear chips and refusals (SAW `31-demo-attach-chip`, `110-demo-image-chip`) | **gap, now measured**: 10× on document size, 5 vs 3 images **(révisé après vue)** |
 | Stop / regenerate / edit / branch | ? | Stop + Continuer, regenerate with pager, 5 redo intents, inline edit, branch, queue (SAW `71`, `25`, `26`, `90`, `29`) | unknown; Bird is complete here |
-| History | Synced across devices (S); temporary chat (V, one tap in the phone header); share links `/s/…` (V); search/pin ? **(révisé après vue)** | Search, rename, pin, archive, export, projects, import from ChatGPT/Claude, temporary chat (SAW); sync and share need an account/store (CODE) | unknown; Bird complete locally |
+| History | Synced across devices (S); temporary chat (strings served, not seen; **révisé passe 3**: the phone header icon is "New Chat", not temporary chat); share links `/s/…` (V); search/pin ? **(révisé après vue)** | Search, rename, pin, archive, export, projects, import from ChatGPT/Claude, temporary chat (SAW); sync and share need an account/store (CODE) | unknown; Bird complete locally |
 | Memory | Chat Memory, user-controlled (S) | `recall` tools off without `BIRD_PERSONALIZE` + account; no screen listing memories | **gap** on this configuration |
 | Projects / knowledge | Projects on, capped at 10 projects and 5 files each (V) **(révisé après vue)** | Projects (instructions + files), knowledge bases, custom instructions, Studio agents/skills (SAW `115`, `116`) | **ahead** |
 | MCP | Web chat has an `mcp` mode with four built-in tools (V); user-added servers on the web ? | `connect_mcp` in chat, Studio MCP servers (CODE; add + call not seen) | ahead on paper (user servers), unproven **(révisé après vue)** |
@@ -50,7 +58,7 @@ Bird has it, Qwen side not found.
 | Use without an account | Guest chat enabled, both models open to visitors; heavier modes (deep research, slides, video, mcp, agent) on another tier, meaning unverified (V) | Chat usable without account (SAW) | parity **(révisé après vue)** |
 | Modes offered | 13 chat types: text, search, deep research, web dev, artifacts, slides, image, image edit, video, **learn**, **translate**, **travel**, visual Q&A; plus an agent mode; one mode at a time, thinking on top (V) | Search, deep research, page, slides, document, sheet, code, maps, charts (SAW) | **gap**: no "learn" (guided study) mode, no image/video; translate and travel to check against Bird's modules **(révisé après vue)** |
 | Read aloud / edit message | `tts` and `edit` rights on (V) | Both present (SAW) | parity **(révisé après vue)** |
-| Phone layout | A separate tree: model sheet, temporary-chat icon, "Log in"; composer reduced to "+", field, voice (V, `01-chat-390-light`) | One "+" sheet; top bar truncates "≈…" (SAW `80-live-restored-390-dark`) | **gap** on phone chrome (WP3) **(révisé après vue)** |
+| Phone layout | A separate tree: model sheet, new-chat icon, "Log in"; composer pinned at the bottom with "+", field, one action button; "+" and model open as bottom sheets (SAW-Q `40-light-390-home`, `40-light-390-plus`, `40-light-390-model`; **révisé passe 3**) | One "+" sheet; top bar truncates "≈…" (SAW `80-live-restored-390-dark`) | **gap** on phone chrome (WP3) **(révisé après vue)** |
 | Third parties called by the browser | 5 hosts at first load (CDN, two trackers, captcha) (V) | None (strict CSP) | **ahead** **(révisé après vue)** |
 | Apps | Web, iOS, Android, macOS, Windows (S) | Web + PWA manifest, Bird local, secure mode | gap on native apps, out of scope here |
 | Transparency | Sources reported empty in one test (S) | Per-answer energy receipt, verification card, "rien n'a été inventé" outage card (SAW) | **ahead** |
@@ -172,6 +180,22 @@ now a measured 10×, and its files are its own). Set B after A: WP4 (needs WP1's
   and a "Passer la réflexion" button is shown while Bird thinks; pressing it ends thinking and the answer starts.
   The stop-thinking signal is a hook asked of WP1 (owner of `harness/agent.py`); WP4 only adds the button in
   `turns.js` / `reflexion.css` and the e2e test. Measure: time from press to first answer text.
+- **(révisé passe 3)** Visual spec to match, in Bird's colours (CSS-Q, not watched working at Qwen):
+  - closed state = one compact pill above the answer: padding 6px 12px, radius 12, soft grey fill, 20 px icon,
+    title 14/24 px weight 600, chevron at the right; nothing else on the line;
+  - while thinking the title shimmers (a lighter band crossing the text, 3 s linear loop) and reads
+    "Réflexion…"; when done it becomes static "Réflexion terminée · 12 s"; stopped: "Réflexion interrompue";
+    honour `prefers-reduced-motion` (no shimmer, a static label);
+  - open state = the reasoning summary in secondary grey 14/24 px behind a 2 px vertical rule, 16 px indent,
+    growing text, never a line replacing another;
+  - answer text appears in short fades (each arriving chunk fades in once, 0.6 s ease-in, no cursor glyph);
+  - user message = right-aligned bubble, max 70 % wide, radius 18, padding 9px 16px, 16/26 px; answer without
+    bubble, blocks 16 px apart; conversation column 800 px max with 32 px side padding;
+  - the level control offers three choices only, in this order: Auto (default, the model decides), Réflexion,
+    Rapide; Qwen shows exactly "Auto / Thinking / Fast" with a check on the current one. If Bird keeps more
+    internal levels they are not listed in this menu.
+  Not decided by Qwen's example: the "Passer la réflexion" button was not seen (only `think_skip` in the model
+  list); keep it, placed at the right end of the pill.
 - Tests / screenshots: train turn and code turn, pane closed and open, 1440 light and 390 dark.
 - Owner: nothing. Not to copy: showing full raw reasoning as a feature; Bird keeps a readable summary first.
 
@@ -211,15 +235,45 @@ now a measured 10×, and its files are its own). Set B after A: WP4 (needs WP1's
 - **(révisé après vue)** Target confirmed by Qwen's served home: the composer holds four controls only ("+", field, level,
   one action button) and the first screen is one sentence plus the composer. On phone Qwen drops the level from
   the composer: do the same (level inside the "+" sheet). The whole chat area accepts dropped files. No mic button
-  is needed for parity (Qwen has none; its only audio control is the voice call, WP14). Qwen's page did not show
-  starter chips in the served HTML, so starters stay but at most one row.
+  is needed for parity (Qwen has none; its only audio control is the voice call, WP14). (Starters: superseded by
+  the passe-3 block below.)
+- **(révisé passe 3)** Concrete spec from the real page (SAW-Q, measured at 1440×900 and 390×844). Bird keeps its
+  own palette, logo and brand sentence; it matches the geometry and the restraint:
+  - first screen = header (48 px) + one title + the composer, nothing below it until a mode is chosen. Title
+    24/40 px, weight 400; composer starts 40 px under the title; the composer's top edge sits at about 42 % of the
+    viewport height. Bird's title stays the brand sentence ("Rapprocher les besoins de l'énergie disponible");
+  - composer box: max width 760 px, 58 px tall on one line, padding 12, 1 px hairline border, radius 28, one soft
+    shadow (0 8px 16px -4px at 5 % black). Inside, left to right: "+" round 32 px; field 16/26 px; level select as
+    plain text + chevron (14 px, no border); ONE round 32 px action button in the strong colour;
+  - the action button changes role instead of multiplying: voice when the field is empty (only if WP14 exists,
+    otherwise a disabled send), send arrow as soon as there is text, stop while Bird answers. Never two buttons;
+  - with several lines or a mode chosen the box becomes two rows: text on top across the full width, controls
+    underneath ("+", mode chip … level, action); it grows downward, the title does not move; 5 lines ≈ 210 px;
+  - mode chip: 32 px pill, radius 999, padding 4px 8px, brand colour text on a 5 % brand tint (12 % in dark), 14 px
+    icon + 14/24 px label; one mode at a time; the placeholder changes with the mode ("Décrivez la page web…");
+  - starters appear only after a mode is chosen, 24 px under the composer, in the form that suits the mode (a row
+    of 4 preview cards for pages, 5 plain lines with a magnifier for search). With no mode: no starters, no chips.
+    This replaces "starters stay, at most one row";
+  - "+" menu: same width as the composer, 3 px below it, radius 12, padding 4, hairline border, soft shadow; rows
+    36 px with 4 px between, 14/24 px, radius 8, icon left, faint grey hover; a short grey hint after the first two
+    labels; one "Plus" row opening a side sub-menu; an "Outils" row with a switch at the bottom. An entry that is
+    not available says why at the right of its row on hover, in words (Qwen: "Log in"), never a lock or a tooltip;
+  - phone: composer pinned to the bottom, 17 px side margins, 47 px tall, radius 24, only "+", field, action;
+    "+" opens a bottom sheet (top radius 20): a row of 4 square attach tiles (83 px, radius 16), then a list of
+    50 px rows with the level as the first row ("Réflexion · Auto ⌄"), tools switch, then all modes flat (no
+    sub-menu on phone). Model picker is a bottom sheet too. Centre of the screen: logo 32 px + two short lines;
+  - colour use: neutral black / white / grey everywhere; the brand colour only on the mode chip and links. Dark:
+    page darker than the chat card, composer one step lighter than the card, primary button inverted.
 - Behaviour: "+" holds Joindre (file, photo), then modes (Recherche, Recherche approfondie, Page web, Diapos,
   Document, Tableur, Code) and "Tous les outils"; a chosen mode shows as one removable chip in the composer and is
   a hint to the model, not a forced route; the paperclip and the "Plus d'outils" chip go; repository button only
   when a repository or code mode is active; starters fixed (no change between loads); composer directly under the
   title; the menu opens below the composer or as a sheet, never over the title.
 - Tests: `trigger_bench.py` unchanged (a mode chip must not create false triggers); screenshots home, "+" open,
-  mode chip set, at 1440 and 390, light and dark.
+  mode chip set, at 1440 and 390, light and dark. **(révisé passe 3)** `composer.spec.js` asserts the geometry
+  above (box width ≤ 760, one action button, two-row state, sheet on phone) and that nothing sits under the
+  composer when no mode is set; compare side by side with `qwen-shots3/01-chat-1440-light`, `10-light-1440-plus-open`,
+  `11-light-1440-mode-webdev`, `40-light-390-home`, `40-light-390-plus`.
 - Owner: confirm that the repository button may leave the default composer.
 - Not to copy: Qwen's image/video entries in the "+" until WP15 exists; a mode that bypasses the model's decision.
 
@@ -245,6 +299,14 @@ now a measured 10×, and its files are its own). Set B after A: WP4 (needs WP1's
 - Behaviour: the pending "Rédaction…" state streams the code into the canvas; the answer says what was made and how
   to try it; "Non vérifié dans le navigateur (Bird Runner n'est pas configuré)" is not shown to the person (when
   no check ran, say nothing or show the neutral state in the Projet tab); first code visible within 3 s.
+- **(révisé passe 3)** Preview pane spec (CSS-Q + older illustration `qimg/m07.png`; not watched working at Qwen):
+  the pane is a second rounded card beside the chat (same radius as the chat card, 6 px gutter), it slides open in
+  0.3 s, is resized by a 2 px bar, and the chat keeps at least 440 px. Header 48 px: title left (16 px, weight
+  600), a two-position pill switch "Aperçu / Code" (33 px tall, active side on a white pad), a small button group,
+  close. Code view: file tree 190 px + editor; preview view: the page on white. While the page is written the
+  switch sits on Code and moves to Aperçu when the page is ready. On phone the pane is full screen with a back
+  control. Bird's canvas already has tabs: this package aligns their look and the open / switch timing, it does
+  not add a second pane.
 - Tests / screenshots: the click-counter turn at 5 s, 15 s, done; 1440 and 390.
 - Owner: nothing. Not to copy: publishing or deploying to a public host in one click (keep GitHub publish, explicit).
 
@@ -280,6 +342,9 @@ now a measured 10×, and its files are its own). Set B after A: WP4 (needs WP1's
   conversation; the status dot gets a label on hover and for screen readers.
 - **(révisé après vue)** Qwen shows two models, each with one line saying what it is for. With choice on, Bird's rows get the
   same: name + one promotional line (never version lists, hardware or location), at most three rows.
+- **(révisé passe 3)** Seen: Qwen's menu is a 380 px panel (radius 16, padding 8, soft shadow), a grey caption
+  "Model", then per model a 14 px name and a 12 px grey one-line description; no check mark, no version list, no
+  badge; on phone the same content in a bottom sheet titled "Models". Bird's menu takes this shape and size.
 - Owner: decide whether Bird 35B Fast and Bird S 4B are offered to people.
 - Not to copy: version-number lists; never where the model runs or on what.
 
@@ -331,6 +396,11 @@ now a measured 10×, and its files are its own). Set B after A: WP4 (needs WP1's
 
 ## 3bis. Ranking after the 11/12 pass **(révisé après vue)**
 
+**(révisé passe 3)** Order unchanged. What changes is certainty: WP7 (rank 4) and WP12 (rank 11) now have measured
+targets and can be built and checked against Qwen's screenshots; WP4 (rank 8) and WP9 (rank 9) have exact style
+values but their motion is still unobserved, so their acceptance stays "looks calm in Bird's own screenshots", not
+"same as Qwen". WP3 gains one item: Bird's first screen must be compared at 390 px with `qwen-shots3/40-light-390-home`.
+
 1. WP1 answer route (unchanged, worst defect). 2. WP2 checks that correct. 3. WP3 visible bugs and phone chrome.
 4. WP7 composer reduced to four controls (now backed by Qwen's real home). 5. WP11 attachments (raised: measured
 10× gap). 6. WP6 web search with sources. 7. WP5 prompt weight. 8. WP4 thinking as a skippable summary (after
@@ -339,6 +409,11 @@ interpreter. 13. WP13 memory. 14. WP17 "Apprendre" mode (new). 15. WP16 first lo
 (blocked on owner services).
 
 ## 4. Deliberately not copied from Qwen
+
+- **(révisé passe 3)** A sign-in wall on the first message; greyed entries whose only explanation is "Log in"; the
+  brand sentence reduced to "How can I help you?" (Bird opens with its own message); icon fonts fetched from a
+  CDN (Qwen's menus lose their icons when that host is unreachable: Bird's icons stay inline SVG); 13 third-party
+  or tracking hosts contacted from the chat page.
 
 - **(révisé après vue)** Five third-party hosts contacted by the browser at first load (CDN, trackers, captcha); the `travel`
   mode; credits and an "upgrade" button in the sidebar.
@@ -358,6 +433,14 @@ interpreter. 13. WP13 memory. 14. WP17 "Apprendre" mode (new). 15. WP16 first lo
    and refused on 11/12). Possibly needed next, named in the page's scripts: `aplus.qwen.ai`, `alidt.alicdn.com`,
    and the Aliyun captcha host. Until then the Qwen column is first-hand for structure, limits and modes, and
    unseen for everything visual or interactive.
+   **(révisé passe 3)** Done for those five: the interface renders. To watch one real conversation (streaming,
+   thinking, stop, preview pane) the proxy must also allow `auth.qwen.ai` (guest session; without it every send
+   opens the sign-in wall). `at.alicdn.com` would restore the menu icons. Possibly required by Qwen before a guest
+   chat, unknown until tried: `alidt.alicdn.com`, `fourier.alibaba.com`, `fourier.taobao.com`,
+   `sg-wum.alibaba.com`, `*.tdum.alibaba.com` (random sub-domain, a wildcard is a Settings decision). Not needed:
+   `aplus.qwen.ai`, `ss.qwen.ai`, `www.googletagmanager.com`, `app.adjust.com`, `app.adjust.world`,
+   `dw-data-channel-sg.ucweb.com` (trackers). It may also be that guests cannot chat at all without an account;
+   then only an account the owner creates would show it.
 2. Live Bird 35B endpoint time for WP1, WP2, WP5 (about 150 turns in all); which engine serves it.
 3. A web search provider and its egress host (WP6, WP8).
 4. A Bird Runner (WP10). Account store, `BIRD_PERSONALIZE`, sharing store (WP13, sharing, sync).
@@ -365,6 +448,12 @@ interpreter. 13. WP13 memory. 14. WP17 "Apprendre" mode (new). 15. WP16 first lo
    services (WP14); image model, and video yes/no (WP15); upload storage (WP11).
 
 ## 6. What was not verified
+
+- **(révisé passe 3)** Qwen, now seen: home, composer, model menu, "+" menu and its sub-menu, level menu, mode chip
+  and mode starters, sign-in wall, phone layout and sheets, light and dark. Still not seen: any conversation
+  (streaming cadence, thinking pill in motion, stop, regenerate, edit, branches), the preview pane working,
+  sources, deep research, sidebar, settings, temporary chat, guest quotas. The thinking and preview specs in WP4
+  and WP9 come from served CSS and strings, not from watching.
 
 - **(révisé après vue)** Qwen: everything interactive and everything visual. Not seen: the qwen.ai landing page, the content of
   "+", the names of the 7 thinking modes, the model menu, the sidebar, streaming, the thinking pane, the preview

@@ -6,6 +6,11 @@
   n'est toujours pas visible telle qu'un visiteur la voit : tout le JS et le CSS sont servis par `*.alicdn.com`,
   encore refusé. Voir la section « VU le 11/12 » en fin de fichier ; les lignes ci-dessous marquées
   **[corrigé 11/12]** ont été confrontées à ce que le serveur de Qwen envoie réellement.
+- **Mise à jour du 11/12 (troisième passage)** : les hôtes `*.alicdn.com` demandés sont ouverts, l'interface
+  s'affiche maintenant **avec ses styles** (accueil, menus, feuilles mobiles, clair et sombre). Voir la section
+  « VU avec styles le 11/12 » en fin de fichier. Toujours pas vu : une conversation (l'envoi d'un visiteur bute sur
+  le mur de connexion, `auth.qwen.ai` étant refusé). Deux corrections au second passage : les niveaux de réflexion
+  sont **3** (Auto, Thinking, Fast), pas 7 ; l'icône en haut à droite sur mobile est « New Chat », pas le chat temporaire.
 - Le reste de cette section décrit le premier passage.
 
 - **Aucune capture, rien de SEEN.** Le proxy de la session refuse `qwen.ai` et `chat.qwen.ai`
@@ -50,7 +55,7 @@
   vidéo, recherche, research, sites, slides. READ-S (même source)
 - Effort de réflexion dans le composer, pas dans le menu modèle : **Auto / Thinking / Fast** sont des niveaux
   d'effort, pas des modèles. READ-S (même source)
-  **[corrigé 11/12]** le sélecteur servi porte `data-mode="Auto" data-modes="7"` : sept modes, pas trois (noms non
+  **[corrigé au troisième passage : le menu ouvert montre 3 choix, Auto / Thinking / Fast ; l'attribut `data-modes="7"` compte donc autre chose que les choix proposés à un visiteur.]** **[corrigé 11/12]** le sélecteur servi porte `data-mode="Auto" data-modes="7"` : sept modes, pas trois (noms non
   vus). Il n'existe que dans le composer bureau ; le composer mobile servi n'en contient pas.
 - La structure (projets, historique) reste dans la barre latérale, hors du composer. READ-S (même source)
 - Versions antérieures (2025) : puces sous le champ, avec « More » -> « Video Generation », « Image Generation »
@@ -315,7 +320,192 @@ non) ; **SERVI** = lu dans ce que `chat.qwen.ai` / `qwen.ai` envoient à un visi
 
 ### Toujours pas vu (ne rien supposer)
 
+**[corrigé au troisième passage : l'accueil, les menus et l'aspect sont maintenant vus, voir « VU avec styles le 11/12 ».]**
 Page d'accueil qwen.ai ; contenu du « + », des 7 modes de réflexion, du menu modèle ; barre latérale réelle ;
 streaming, arrêt, régénérer, branches ; affichage de la réflexion ; panneau d'aperçu web dev / artifacts ; sources
 de recherche ; deep research ; réglages ; mur de connexion et quotas visiteur ; rendu visuel (espacements,
 couleurs, animations). Tout cela demande `assets.alicdn.com` au minimum.
+
+## VU avec styles le 11/12
+
+Troisième passage, même jour. Playwright Chromium, 1440×900 et 390×844 (tactile, UA iPhone), DSF 1, visiteur non
+connecté, aucun identifiant saisi. Captures : `<scratch>/real/qwenchat/qwen-shots3/`
+(79 fichiers, tous regardés). Journal des requêtes en échec : `qdata/fails3.log`. Scripts : `q3/`.
+
+Marquage : **VU** = vu dans une capture avec styles ; **MESURÉ** = valeur lue par `getComputedStyle` /
+`getBoundingClientRect` dans la page réelle ; **CSS-SERVI** = lu dans les feuilles de style et le fichier de
+traduction que Qwen sert (`assets.alicdn.com/g/qwenweb/qwen-chat-fe/0.3.63/`, copie dans `qassets/`), donc exact
+mais **non observé en fonctionnement** ; **ILLUSTRATION** = image de la page marketing qwen.ai (copie dans
+`qimg/`), qui montre une version plus ancienne de l'interface (modèle « Qwen3-32B »).
+
+### Ce qui s'est affiché
+
+- `https://chat.qwen.ai/` : accueil complet, stylé, aux deux largeurs, clair et sombre. VU `01-chat-1440-light`,
+  `32-dark-1440-home`, `40-light-390-home`, `40-dark-390-home`.
+- `https://qwen.ai/qwenchat` (page produit) et `https://qwen.ai/home` (page d'accueil du site) : complètes, clair et
+  sombre, défilées jusqu'au pied. VU `01-qwenchat-*`, `01-home-*`, `50-qwenchat-1440-s1…s9`, `50-home-1440-s1…s6`,
+  `51-*-390-top`.
+- Thème : qwen.ai suit le réglage sombre du système ; **chat.qwen.ai ne le suit pas pour un visiteur** (rendu clair
+  avec `prefers-color-scheme: dark`, captures `01-chat-*-osdark-renders-light`) ; le sombre s'obtient par
+  `?theme=dark`. MESURÉ.
+- **Chat visiteur : non obtenu.** Appuyer sur Entrée (mode Thinking, puis mode Web Dev) ouvre la fenêtre
+  « Welcome to Qwen » ; aucune requête de chat ne part. La session visiteur se demande à `auth.qwen.ai`
+  (`/api/v2/auths/`), hôte refusé. On ne peut donc pas dire si le mur est la règle ou l'effet du refus ; le produit
+  contient les textes « You've reached the guest chat limit. Log in to continue. » et « {{capability}} is not
+  supported in guest mode. », ce qui indique qu'un chat visiteur limité existe. **Zéro prompt n'a quitté le navigateur.**
+
+### Hôtes encore refusés par le proxy (liste exacte, aucun contournement tenté)
+
+| Hôte | Rôle constaté | Effet sur ce relevé |
+| --- | --- | --- |
+| `auth.qwen.ai` | session (visiteur ou compte), `/api/v2/auths/`, `/auths/refresh` | **bloque tout envoi de message** |
+| `at.alicdn.com` | polices d'icônes (`/t/a/font_*.css`, `.js`) | la plupart des icônes des menus manquent (lignes sans pictogramme, 4 tuiles « Upload » vides sur mobile) |
+| `aplus.qwen.ai` | mesure d'audience (≈ 3 100 appels refusés) | aucun |
+| `ss.qwen.ai` | journal de comparaison | aucun visible |
+| `alidt.alicdn.com`, `fourier.taobao.com`, `fourier.alibaba.com`, `sg-wum.alibaba.com`, `<aléatoire>.tdum.alibaba.com` (ex. `bjagvv.tdum.alibaba.com`) | contrôle anti-robot / empreinte | inconnu ; peut être exigé avant un chat |
+| `dw-data-channel-sg.ucweb.com`, `www.googletagmanager.com`, `app.adjust.com`, `app.adjust.world` | traceurs | aucun |
+
+Les échecs `img.alicdn.com` / `assets.alicdn.com` du journal sont des `ERR_ABORTED` (page fermée pendant le
+chargement), pas des refus.
+
+### Mise en page de l'accueil, bureau 1440×900 (MESURÉ, VU `01-chat-1440-light`)
+
+- Fond de page `#f7f7f9` ; tout le chat est **une carte blanche** à 6 px du bord, rayon 10 px, sans ombre. En
+  sombre : page `#111112`, carte `#222`.
+- En-tête dans la carte : 48 px de haut, marge intérieure 8 px. À gauche un bouton icône 32×32 (« New Chat »,
+  infobulle noire au survol) puis le sélecteur de modèle (150×32, texte 16 px, chevron, rayon 6, fond gris léger au
+  survol / ouvert). À droite « Log in » (67×32, fond `#222`, texte blanc, rayon 8, 14/24 px) et « Sign up » (76×32,
+  fond blanc, bord `rgba(34,34,34,.06)`). Pas de barre latérale pour un visiteur.
+- Titre « How can I help you? » : **24 px / 40 px, graisse 400**, couleur `#222`, centré, haut à y = 299.
+- Composer : commence **40 px sous le titre** (y = 379), donc bloc titre + composer centré un peu au-dessus du
+  milieu (le haut du composer est à 42 % de la hauteur). Rien d'autre à l'écran, sauf la ligne légale en pied
+  (10 px / 14 px, gris, à 16 px du bas de la carte).
+- Police : `system-ui, ui-sans-serif, -apple-system, BlinkMacSystemFont, Inter, NotoSansHans, sans-serif`.
+- Couleurs du système (jetons servis, clair → sombre) : texte `#222` → `#fafbff` ; secondaire `#666` →
+  `rgba(250,251,255,.7)` ; légende `#999` → `rgba(250,251,255,.5)` ; désactivé `#ccc` → `rgba(250,251,255,.24)` ;
+  bord `rgba(34,34,34,.06)` → `rgba(250,251,255,.12)` ; survol d'option `rgba(34,34,34,.03)` →
+  `rgba(250,251,255,.05)` ; couleur de marque `#0011ff` → `#426eff` ; bouton principal `#222` → `#fff` (inversé) ;
+  capsule (composer, menus) `#fff` → `#2c2c2c`. **Le bleu de marque ne sert qu'à la puce de mode et aux liens** ;
+  tout le reste est noir, blanc et gris.
+
+### Anatomie du composer, bureau (MESURÉ)
+
+- Boîte : **760 px de large** (maximum), **58 px de haut** sur une ligne, marge intérieure 12 px, bord 1 px
+  `rgba(34,34,34,.12)` (sombre `rgba(250,251,255,.2)`), **rayon 28 px**, ombre `0 8px 16px -4px rgba(0,0,0,.05)`.
+- Sur une ligne, de gauche à droite : « + » rond 32×32 (icône 15 px, fond gris au survol) ; champ 569 px, texte
+  **16 px / 26 px**, marge intérieure 3px 8px, texte d'attente « Ask Qwen » en `#ccc` ; sélecteur de niveau « Auto ⌄ »
+  (libellé 14 px / 22 px + chevron 16 px, sans bord) ; bouton d'action **rond 32×32, fond `#222`**, icône blanche.
+- Le bouton d'action change de rôle : **onde sonore (« Voice mode ») quand le champ est vide, flèche vers le haut
+  (« Send ») dès qu'il y a du texte**. Jamais deux boutons. Pour un visiteur l'onde affiche l'infobulle « Use voice
+  and video chat is not supported in guest mode. ». VU `10-light-1440-composer-typed`, `-voice-hover`.
+- Dès qu'il y a plusieurs lignes **ou** un mode choisi, la boîte passe en deux étages : le texte en haut sur toute
+  la largeur, et une rangée de commandes en bas (« + », puce de mode, … niveau, action). Hauteur 106 px avec un mode
+  et une ligne ; 210 px avec 5 lignes. La boîte grandit vers le bas, le titre ne bouge pas. VU `-composer-multiline`.
+- **Puce de mode** (après choix dans « + ») : pilule 32 px de haut, rayon 999, marge 4px 8px, fond
+  `rgba(0,68,255,.05)` (sombre `rgba(66,110,255,.12)`), icône 14 px + libellé 14/24 px en bleu de marque `#0011ff`
+  (sombre `#426eff`). Un seul mode à la fois ; le texte d'attente change avec le mode (« Describe the web page you
+  want to generate. », « Describe the image you want to generate. »). VU `11-light-1440-mode-webdev`.
+- Sous le composer, **seulement quand un mode est choisi**, à 24 px : des amorces propres au mode. Web Dev : bande
+  de 4 vignettes 189×199 (bande arrondie 28 px, 2 px entre vignettes, titre sur 2 lignes + capture, bouton pilule
+  « Use Prompt » au survol). Create Image : 4 images, même bande, légende + « Use Prompt » au survol, et deux
+  sélecteurs en plus dans le composer (« Qwen-Image 3.0 ⌄ », « 16:9 ⌄ »), le niveau disparaît. Web search : 5 lignes
+  de texte précédées d'une loupe (36 px de pas, fond gris au survol). Sans mode : rien. VU `11-*-mode-*`, sheet `d02`.
+
+### Menus, libellés mot pour mot (VU + texte du DOM)
+
+- **Sélecteur de modèle** (`10-light-1440-model-open`) : panneau 380×270 sous le déclencheur, rayon 16, marge 8,
+  ombre `0 12px 36px rgba(0,0,0,.1)`. Contenu : légende « Model » (14 px, `#999`) ; « Qwen3.7-Plus » (14/26 px) +
+  « The high-performance large language model in the Qwen3.7 series, supporting text and multimodal tasks. »
+  (12/16 px, `#999`) ; « Qwen3.8-Max » + « The flagship of Qwen3.8 model delivering state-of-the-art performance. » ;
+  filet ; boutons « Log in » / « Sign up ». Pas de coche, pas de version, pas de badge.
+- **« + »** (`10-light-1440-plus-open`, `11-…-plus-more`) : menu **de la largeur du composer (760 px)**, ouvert
+  3 px dessous, rayon 12, marge 4, bord `rgba(34,34,34,.06)`, ombre `0 12px 24px -2px rgba(0,0,0,.05)`. Lignes de
+  36 px (pas de 40), 14/24 px, marge 6px 12px, rayon 8, icône à gauche, fond gris au survol. Dans l'ordre :
+  1. « Upload attachment » + précision grise « file, image, video, audio » (devient « file » en mode Web search) — grisé visiteur
+  2. « Agent Mode » + « Plans the work and gets it done » — grisé visiteur
+  3. « Web Dev »
+  4. « Create Image »
+  5. « Create Video » — grisé visiteur
+  6. « Web search »
+  7. « Deep Research » — grisé visiteur
+  8. « More » › sous-menu à droite : « Slides » (grisé), « Artifacts », « Learn », « Travel Planner »
+  9. « Tools » avec interrupteur 28×16 à droite — grisé visiteur
+  Une ligne grisée survolée affiche « Log in » à droite de la ligne (pas d'infobulle, pas de cadenas).
+- **Niveau** (`10-light-1440-auto-open`) : petit menu 126 px, 3 lignes : « Auto » (coche à droite sur le choix
+  courant), « Thinking », « Fast ». Le chevron se retourne à l'ouverture. Textes d'aide servis, non vus affichés :
+  « Devoting extra time to a deeper analysis. », « Fast, reliable responses for quick tasks. ».
+- **Mur de connexion** à l'envoi (`22-p1-done`, `32-dark-1440-wall`) : fenêtre centrée 480 px, rayon ≈ 16, voile
+  `rgba(0,0,0,.05)` + flou du fond. « Welcome to Qwen » (16/28 px, 500) ; « Log in to unlock features like video
+  generation, get more generation credits, and sync your chat history. » (14/24 px) ; deux boutons pleine largeur
+  de 48 px : « Log in » (noir) puis « Sign up » (clair). Le texte tapé reste dans le composer derrière.
+- **Page de connexion** (`11-light-1440-login-click`, rien saisi) : « Login with verification code », champ
+  « Enter Your Email », « Continue », « Log in with a password », « or », « Continue with Google / GitHub / Apple ».
+- Non accessibles à un visiteur, donc **non vus** : barre latérale, réglages, chat temporaire, menu du compte.
+  Libellés servis : « New Chat », « Search Chats », « Archived Chats », « New Project », « Move to Project »,
+  « Temporary Chat », « You are now in a temporary chat. », « Start temporary chat », « Close temporary chat »,
+  « Keyboard shortcuts », « Download App », « Upgrade Plan », « Log out ». CSS-SERVI. ILLUSTRATION `qimg/m10.png`
+  (ancienne version) : logo, « New Chat », « Search Chats », « My Library », « Community », « Code Agent »,
+  « Projects », « Chats / Today ».
+
+### Mobile 390×844 (MESURÉ, VU `40-*-390-*`, `41-*`)
+
+- En-tête 66 px : modèle à gauche (15 px, graisse 600, chevron), à droite icône « New Chat » 21 px puis « Log in ».
+  Toucher « New Chat » sur une discussion vide affiche un toast en haut : « Already in a new conversation ».
+- Centre : logo bleu 32 px, puis deux lignes de 18,7 px : « How can I help you? » / « Ask Qwen, Know More. ».
+- Composer **collé en bas** : 357×47, marges latérales 17 px, rayon 24, bord identique au bureau, sans ombre au
+  repos ; « + » 32 px, champ 16,6 px, bouton rond 33 px. Ligne légale 10,4 px dessous. Pas de sélecteur de niveau.
+  Avec du texte : 365×156, texte en haut, « + » et flèche d'envoi en bas (`40-dark-390-typed`).
+- **« + » = feuille du bas** (rayon haut 20 px, fond gris clair, voile sombre derrière) : légende « Upload », 4
+  tuiles blanches 83×83 rayon 16 (pictogrammes absents ici, police d'icônes refusée) ; puis une carte blanche avec
+  des lignes de 50 px (titre 15,6 px, graisse 500) : « Thinking » avec « Auto ⌄ » à droite, « Tools » avec
+  interrupteur (grisé), puis à plat, sans « More » : « Web Dev », « Create Image », « Create Video » (grisé),
+  « Web search », « Deep Research » (grisé), « Slides » (grisé), « Artifacts », « Learn », « Travel Planner ».
+  Le niveau de réflexion vit donc **dans la feuille**, pas dans le composer.
+- **Modèle = feuille du bas** : titre centré « Models », les deux modèles avec leur ligne de description, filet,
+  « Log in » / « Sign up » en deux boutons égaux.
+
+### Conversation : réflexion, flux, panneau d'aperçu (CSS-SERVI et ILLUSTRATION, **pas vus en fonctionnement**)
+
+- Colonne de discussion : 800 px au plus, 32 px de marge latérale ; composer 760 px.
+- Message de la personne : bulle à droite, 70 % de large au plus, **rayon 18 px**, marge 9px 16px, fond bleu très
+  pâle `#ebf5ff` (sombre `#293652`), texte 16/26 px. Réponse : pas de bulle, texte courant, blocs espacés de 16 px.
+- **Réflexion** : une pilule compacte au-dessus de la réponse (marge 6px 12px, rayon 12, fond `#f7f8fc`, icône
+  20 px, titre 14/24 px graisse 600, chevron). Pendant la réflexion le titre **miroite** (dégradé gris → noir → gris
+  qui traverse le texte, `3s linear infinite`) ; textes : « Thinking... », puis « Thinking completed » (ou
+  « Thinking stopped »), suivis de « · {{budget_tokens}} budget » / « , took {{seconds}}s ». Ouverte, elle montre le
+  raisonnement en gris (14/24 px, `#8c8d9b`) derrière un filet vertical de 2 px (`#e1e3ea`, retrait 16 px).
+  ILLUSTRATION `qimg/m01.png`. Une variante existe en **panneau latéral de 400 px** « thinking and sources »
+  (en-tête 48 px, contenu à 20 px, résumés limités à 5 lignes), qui réunit réflexion et sources.
+- **Flux du texte** : chaque morceau arrivé apparaît en fondu (`fade-in .6s ease-in`, une fois). États d'outil avec
+  « … » animés (1,5 s). Bouton rond pour redescendre en bas, cerclé d'un anneau qui tourne pendant la génération.
+- **Arrêt** : le bouton d'action du composer (même rond 32 px noir) devient « stop ». Sous une réponse : barre
+  d'icônes espacées de 20 px ; libellés servis : « Good Response », « Bad Response », « Read aloud », « Branch in new
+  chat », « Copy last response ». Régénérer et modifier existent (droit `edit` servi) ; leurs libellés exacts n'ont
+  pas été retrouvés.
+- **Panneau droit** (aperçu, artifacts, sources) : même carte arrondie 10 px que le chat, séparée par 6 px de fond
+  gris ; il s'ouvre en **0,3 s** (`transition: all .3s ease`), se redimensionne par une barre de 2 px, le chat garde
+  440 px au minimum. En-tête 48–56 px : titre 16/28 px graisse 600 à gauche, un **interrupteur à deux positions en
+  pilule** (aperçu / code, 33 px de haut, position active sur fond blanc), groupe de boutons 24 px, croix de
+  fermeture. Vue code : arbre de fichiers de 190 px à gauche + éditeur ; vue aperçu : iframe sur fond blanc. Textes :
+  « Generate a web page preview », « Preview in browser », « Restart preview », « Preview failed », « Share your
+  creativity by deploying. », « Deployment is unavailable in guest mode. ». ILLUSTRATION `qimg/m07.png` (code à
+  gauche dans le fil, aperçu à droite), `qimg/m03.png` (panneau « Search Source · 7 » : n°, URL, date, titre, extrait).
+- Recherche : pastille de citation ronde de 16 px en bleu pâle dans le texte ; états « Searching the web »,
+  « Searched {{count}} sites ». Pied : « AI-generated content may not be accurate. ».
+
+### Pages qwen.ai (VU)
+
+- `qwen.ai/home` : barre du haut (logo, Qwen, Qwen Code, Research, API Platform, Ambassador, EN, « Download »,
+  « Try Qwen » bleu) ; titre « Ask Qwen, Know More » ; **un composer d'essai** (grand, fond gris, texte d'attente qui
+  change de langue) et 6 puces : « Search », « Web Dev », « Artifacts », « Deep Research », « Image Generation »,
+  « Video Generation » ; 3 cartes (Qwen « Use Now », API Platform, Download) ; « Product Features » (6 tuiles en
+  dégradé) ; « Latest Research » (4 cartes) ; pied de page.
+- `qwen.ai/qwenchat` : très grand titre « Ask Qwen, Know More », texte, « Start now » / « Download the app », puis 7
+  blocs image + texte en alternance (réflexion, écriture, recherche, documents, multimodal, images et vidéos,
+  code), téléchargements, « Get started with Qwen ».
+
+### Toujours pas vu (ne rien supposer)
+
+Une conversation réelle : vitesse et cadence du flux, pilule de réflexion en mouvement, arrêt, régénérer,
+modifier, branches ; le panneau d'aperçu en fonctionnement ; les sources ; deep research ; barre latérale, réglages,
+chat temporaire ; quotas visiteur. Il faut au minimum `auth.qwen.ai` (et peut-être les hôtes anti-robot du tableau).
