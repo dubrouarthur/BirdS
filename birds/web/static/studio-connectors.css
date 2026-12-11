@@ -5,6 +5,7 @@
 
 .sdc {
   display: grid;
+  grid-template-columns: minmax(0, 1fr); /* the rows that scroll sideways (chips, « À la une ») never widen the page */
   gap: var(--sp-4);
   min-inline-size: 0;
 }

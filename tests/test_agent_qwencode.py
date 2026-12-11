@@ -301,6 +301,21 @@ def test_the_deck_check_never_asks_to_turn_a_caveat_into_a_fact():
     assert "replace the whole slide by one that needs no figure" in msg  # after 1: the way out, said in full
 
 
+def test_a_numbered_citation_in_a_slide_is_no_placeholder():
+    """J4, after 2: « trois filières [1] » refused three times as a placeholder (« cite its source »), no deck. The
+    error says where a citation goes; a real placeholder in brackets is still one."""
+    from birds.canvas.birddeck import Deck
+
+    d = Deck("fr")
+    d.bullets("Trois filières solaires", ["Photovoltaïque", "Solaire thermique"],
+              message="L'énergie solaire en France repose sur trois filières [1]")  # fmt: skip
+    assert not [p for p in d.problems if "placeholder" in p]
+    assert any("cites [1] inside the text" in p and "source=1" in p for p in d.problems)
+    d = Deck("fr")
+    d.bullets("Le solaire", ["Capacité installée : [chiffre]", "Parcs au sol et toitures"])
+    assert any("placeholder" in p for p in d.problems)
+
+
 def test_a_long_program_output_keeps_its_end(tmp_path, monkeypatch):
     """Qwen Code keeps the head and the tail of a long output: the error of a run is at its end. Agent-first only
     (the 4B keeps its trained « [truncated] »)."""

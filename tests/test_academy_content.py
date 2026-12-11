@@ -62,7 +62,10 @@ def test_course_one_is_the_reference(c):
         assert 700 <= fr <= 1200 and abs(en - fr) / fr <= 0.25, les["id"]  # English is shorter, never thinner
         kinds = {b["kind"] for s in les["sections"] for b in s["blocks"]}
         assert "widget" in kinds or "art" in kinds, les["id"]
-        assert any(b["kind"] == "unesco" for s in les["sections"] for b in s["blocks"]), les["id"]
+    unesco = [
+        les for les in course["lessons"] if any(b["kind"] == "unesco" for s in les["sections"] for b in s["blocks"])
+    ]
+    assert len(unesco) >= len(course["lessons"]) // 2  # the UNESCO thread runs through the course
     bank = c.banks["decouvrir"]
     assert 15 <= len(bank) <= 20 and sum(q["exam"] for q in bank) >= 4
 

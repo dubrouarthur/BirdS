@@ -374,8 +374,8 @@
    ],
    "answer": 0,
    "why": {
-    "fr": "Le modèle reproduit les déséquilibres de ses exemples.",
-    "en": "The model reproduces the imbalances of its examples."
+    "fr": "Un groupe rare dans les exemples est moins bien appris : les erreurs se concentrent sur lui.",
+    "en": "A group that is rare in the examples is learned less well: the errors gather on it."
    },
    "id": "decouvrir-q13",
    "lesson": "apprendre",
@@ -458,8 +458,8 @@
    ],
    "answer": 0,
    "why": {
-    "fr": "La rétropropagation donne la pente ; la descente de gradient fait les pas.",
-    "en": "Backpropagation gives the slope; gradient descent takes the steps."
+    "fr": "À chaque pas, chaque poids bouge un peu dans le sens qui fait baisser l'erreur, jusqu'à ce qu'elle ne baisse plus.",
+    "en": "At each step, every weight moves a little in the direction that lowers the error, until it stops going down."
    },
    "id": "decouvrir-q16",
    "lesson": "neurones",

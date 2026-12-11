@@ -276,3 +276,22 @@ Demande du propriétaire : reprendre le moteur de Qwen Code et le faire évoluer
    « Qwen » dans le texte produit —, rendu des événements en cartes Bird, sécurité, lots, risques) avec go/no-go
    chiffré : `docs/audit/2026-12-11/qwencode-fork-PLAN.md`.
 Rien en production avant le verdict chiffré.
+
+## 00:05 UTC — console déployée ; « Qwen Code tel quel » ; contexte du modèle
+
+- **Production** : `8edad2c` (`dpl_EJFrXdgUPKnxdWJeojeHjzvcUtPj`, READY) — la console de Bird Runner n'est plus
+  dans le fil, elle s'ouvre depuis son étape dans le détail ; images d'un calcul en petite carte ; page partagée sans
+  programme ni sortie. Budget statique 5542000 en prod ; branche de travail 5569000 (bibliothèque de connecteurs +
+  console). Prod refusionnée (`43737ef`).
+- **Propriétaire** : « on peut l'utiliser tel quel », « implémente qwen code si ça fonctionne ». Script prêt :
+  `workflows/scripts/bird-qwencode-engine-adopt.js` (même étape Spike, puis Implement → chat → Measure → Review ;
+  commutateur `BIRD_ATELIER_ENGINE=upstream|bird`, défaut bird jusqu'à la revue). À faire quand le spike du lot
+  `wf_12fa98ef-da5` a rendu son résultat (veille `be24bzn19`) : TaskStop du lot, puis
+  `Workflow({scriptPath: …/bird-qwencode-engine-adopt.js, resumeFromRunId: "wf_12fa98ef-da5"})` (spike en cache).
+- **Contexte** : le serveur du modèle tourne avec `-c 32768 --parallel 1` alors que la fenêtre entraînée est de
+  1 048 576 (GGUF `n_ctx_train`, fiche du modèle). Architecture hybride : 10 couches d'attention complète sur 40,
+  2 têtes KV × 256 → ≈ 20 Kio de cache par jeton en f16 (128 k ≈ 2,7 Go ; 256 k ≈ 5,4 Go ; 1 M ≈ 21,5 Go ; ≈ moitié
+  en q8_0). `/metrics` : `n_tokens_max` 30990 (on touche le plafond), `requests_deferred` 2 (un seul emplacement).
+  Recommandé au propriétaire : `--parallel 2 -kvu --threads-http 8 -c 262144 -ngl 999 --jinja --alias bird-35b-fast`
+  (+ `-ctk q8_0 -ctv q8_0` si la mémoire manque). Veille `b9busqnju` : dès que `/props` montre un autre `n_ctx`,
+  mettre `BIRD_MODEL_35B_FAST_CONTEXT` (Vercel, id 65QExhuAyPXDFxn9) à la nouvelle valeur et redéployer.
