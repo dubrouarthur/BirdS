@@ -206,3 +206,42 @@ def test_light_to_dark_is_refused_with_the_way_to_do_it(tmp_path):
     _, log = officemap.apply(data, "tour.pptx", [{"op": "set_theme", "theme": "night"},
                                                  {"op": "set_theme", "theme": "corporate"}])  # fmt: skip
     assert "make_slides with its theme" in log[0] and log[1].endswith("the deck already has this look")
+
+
+# ---------------------------------------------------------------- what the formulas written give (Bird's engine)
+
+
+def test_the_values_of_written_formulas_are_computed_and_a_shifted_range_is_flagged():
+    data = (FIXTURES / "ventes_mensuelles_2026.xlsx").read_bytes()
+    ops = [{"op": "set_value", "id": "Ventes!D1", "value": "Total"},
+           {"op": "set_value", "id": "Ventes!D2:D13", "value": "=B2+C2"},
+           {"op": "add_sheet", "id": "Synthèse!"},
+           # the second lot's mistake: one total filled down, its range shifting row after row
+           {"op": "set_value", "id": "Synthèse!B2:B3", "value": "=AVERAGE(Ventes!B2:B13)"},
+           {"op": "set_value", "id": "Synthèse!C2", "value": "=B2/0"}]  # fmt: skip
+    out, log = officemap.apply(data, "v.xlsx", ops)
+    rep = officemap.report(data, out, "v.xlsx", log)
+    assert "values Ventes!D2:D13 computed by Bird: 20700, 19700, 23050" in rep["values"][-1]
+    assert rep["values"][0] == "values Synthèse!B2:B3 computed by Bird: 15791.67, 16100"
+    assert rep["warnings"][1] == "warning Synthèse!C2: =B2/0 gives #DIV/0!"
+    assert rep["warnings"][0].startswith("warning Synthèse!B3: =AVERAGE(Ventes!B3:B14) reads Ventes!B14:B14, past "
+                                         "the last value of that column (row 13)")
+    # the notes are not operations: never counted as applied nor refused
+    assert not [x for x in rep["applied"] + rep["refused"] if x.startswith(("values ", "warning "))]
+    # the map (and so the report's changes and the next turn) shows what a formula without cached value gives
+    assert "=B2+C2 (= 20700)" in officemap.outline(out, "v.xlsx")["text"]
+    text = officetools.model_text({"delivered": True, "file": "v-v2.xlsx", "version": 2, "from": 1, "report": rep})
+    assert "Values of the formulas written, computed by Bird: Synthèse!B2:B3" in text
+    assert "CHECK THESE FORMULAS" in text and "Synthèse!B3: =AVERAGE(Ventes!B3:B14)" in text
+
+
+def test_a_right_summary_raises_no_warning():
+    data = (FIXTURES / "ventes_mensuelles_2026.xlsx").read_bytes()
+    out, log = officemap.apply(data, "v.xlsx", [
+        {"op": "add_sheet", "id": "Synthèse!"},
+        {"op": "add_rows", "id": "Synthèse!", "rows": [["", "Moyenne", "Max"],
+                                                       ["Boutique", "=AVERAGE(Ventes!B2:B13)", "=MAX(Ventes!B2:B13)"],
+                                                       ["En ligne", "=AVERAGE(Ventes!C2:C13)", "=MAX(Ventes!C2:C13)"]]},
+        {"op": "set_value", "id": "Synthèse!D2:D3", "value": "=AVERAGE(Ventes!$B$2:$B$13)"}])  # fmt: skip
+    assert not [x for x in log if x.startswith(("warning", "refused"))]
+    assert "values Synthèse!C2:C3 computed by Bird: 21900, 17800" in log
