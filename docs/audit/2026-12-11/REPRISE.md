@@ -228,3 +228,8 @@ résultat » de la recherche encyclopédique, connecteurs / MCP. Tâche planifi�
   d'environnement), le dit dans le panneau Session ; (6) parcours mesurés : « installe pandas et analyse ce CSV »,
   « crée une app Vite + React, lance-la et vérifie-la », « lance les tests du projet et corrige ce qui échoue »,
   « entraîne un petit modèle scikit-learn sur ce jeu » (à la Unsloth/Kimi : notebook-like, graphiques produits).
+
+## 22:53 UTC — relance après la limite d'usage
+- Relancés (reprise par cache) : agent multi-tours `wf_f44fa961-d5a`, conception Qwen Code / Atelier `wf_1fef5d32-20a`, Studio (revue) `wf_98ef2a88-b30`.
+- En attente d'un créneau : présentations natives `wf_582009b8-f03`, préparation Atelier `wf_00b07c5b-04d`.
+- Production inchangée : `bd38752`. Point d'étape programmé à 23:34 UTC.
