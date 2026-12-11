@@ -10,8 +10,16 @@ per-account cap, the fleet cap and « somebody else is already preparing it » a
 ``machine_update`` (compare-and-set on the claim's nonce: the loser of a race never overwrites the winner),
 ``machine_touch``, ``machine_delete``, ``machine_list``, ``machine_idle`` (every account: the reaper).
 
+The warm pool (``bird.environment_pool``, migration 0023): machines started from the golden checkpoint, runner ready,
+assigned to NOBODY. ``pool_list``, ``pool_add`` (atomic: the pool's size and the fleet cap, which counts pool
+machines too), ``pool_update`` (compare-and-set on the pool row's nonce), ``pool_delete``. A pool machine is taken
+by ``machine_claim`` with ``pool: true``, in the same statement that checks the caps: the pool row goes, the account's
+row receives the machine and the pool nonce (``pool``), from which its token is derived. A machine taken from the
+pool is never given back: it is destroyed when its account's row puts it away.
+
 No row holds a secret: a machine's token is derived from the server's key and the row's nonce
-(``lifecycle.machine_token``); a dump of these tables opens nothing.
+(``lifecycle.machine_token``) or, for a machine that came from the pool, the pool nonce (``lifecycle.pool_token``);
+a dump of these tables opens nothing.
 
 ``MemoryStore`` keeps the same contract in memory (tests, a deployment without database: one process only).
 """
@@ -25,8 +33,10 @@ import time
 import uuid
 
 OPS = ("list", "save", "delete", "machine_get", "machine_claim", "machine_update", "machine_touch",
-       "machine_delete", "machine_list", "machine_idle")  # fmt: skip
+       "machine_delete", "machine_list", "machine_idle", "pool_list", "pool_add", "pool_update", "pool_delete")  # fmt: skip
+POOL_OPS = ("pool_list", "pool_add", "pool_update", "pool_delete")  # no account: owner is null
 STATES = ("preparing", "ready", "stored", "unavailable")
+POOL_STATES = ("preparing", "ready")
 LIVE = ("preparing", "ready")  # what counts in a cap
 MAX_POLICIES = 20
 KNOWN_ERRORS = ("limit_environments", "not_found", "bad_request")
@@ -101,6 +111,7 @@ class MemoryStore:
     def __init__(self, clock=time.time):
         self.policies: dict[str, dict[str, dict]] = {}
         self.machines: dict[tuple[str, str], dict] = {}
+        self.pool: dict[str, dict] = {}  # nonce -> pool row
         self.clock = clock
         self._lock = threading.RLock()
         self.down = False  # tests: the database is away
@@ -120,6 +131,8 @@ class MemoryStore:
                         or (m["state"] == "preparing" and m["updated_at"] < now - stale_s)]  # fmt: skip
                 rows.sort(key=lambda m: m["last_used_at"])
                 return {"machines": copy.deepcopy(rows[: int(args.get("limit", 50))])}
+            if op in POOL_OPS:
+                return self._pool(op, args, now)
             if not owner or not _UUID.match(str(owner)):
                 raise StoreError("not_found")
             if op == "list":
@@ -169,15 +182,27 @@ class MemoryStore:
                 live = [m for (o, w), m in self.machines.items() if m["state"] in LIVE and (o, w) != (owner, ws)]
                 if sum(1 for m in live if m["owner"] == owner) >= int(args.get("cap", 2)):
                     return {"claimed": False, "reason": "cap", "machine": copy.deepcopy(row)}
-                if len(live) >= int(args.get("fleet_cap", 40)):
+                policy = str(args.get("policy") or "")
+                taken = None
+                if args.get("pool"):  # the oldest ready pool machine of this policy, still young enough
+                    young = now - float(args.get("pool_max_age_s", 1500))
+                    fit = sorted((p for p in self.pool.values() if p["state"] == "ready" and p["policy"] == policy
+                                  and p["machine_id"] and p["created_at"] >= young), key=lambda p: p["created_at"])  # fmt: skip
+                    taken = fit[0] if fit else None
+                # the pool counts in the fleet; a pool machine handed over changes nothing to the count
+                if taken is None and len(live) + len(self.pool) >= int(args.get("fleet_cap", 40)):
                     return {"claimed": False, "reason": "fleet", "machine": copy.deepcopy(row)}
-                new = {"owner": owner, "ws": ws, "state": "preparing", "machine_id": None, "url": None,
-                       "nonce": nonce, "policy": str(args.get("policy") or ""),
+                if taken is not None:
+                    del self.pool[taken["nonce"]]
+                new = {"owner": owner, "ws": ws, "state": "preparing", "machine_id": (taken or {}).get("machine_id"),
+                       "url": (taken or {}).get("url"), "pool": (taken or {}).get("nonce"),
+                       "nonce": nonce, "policy": policy,
                        "failures": (row or {}).get("failures", 0), "retry_at": None,
                        "created_at": (row or {}).get("created_at") or now, "updated_at": now, "last_used_at": now,
                        "kept_at": now}  # fmt: skip
                 self.machines[(owner, ws)] = new
-                return {"claimed": True, "machine": copy.deepcopy(new), "previous": (row or {}).get("machine_id")}
+                return {"claimed": True, "machine": copy.deepcopy(new), "previous": (row or {}).get("machine_id"),
+                        "pooled": taken is not None}  # fmt: skip
             if op == "machine_update":
                 if row is None or row["nonce"] != args.get("nonce"):
                     return {"ok": False, "machine": copy.deepcopy(row)}
@@ -185,7 +210,7 @@ class MemoryStore:
                 if state not in STATES:
                     raise StoreError("bad_request")
                 row["state"] = state
-                for k in ("machine_id", "url"):
+                for k in ("machine_id", "url", "pool"):
                     if k in args:
                         row[k] = args[k]
                 if "failures" in args:
@@ -206,6 +231,42 @@ class MemoryStore:
                 self.machines.pop((owner, ws), None)
                 return {"ok": True}
             raise StoreError("bad_request")
+
+    def _pool(self, op: str, args: dict, now: float) -> dict:
+        if op == "pool_list":
+            return {"pool": copy.deepcopy(sorted(self.pool.values(), key=lambda p: p["created_at"]))}
+        nonce = args.get("nonce")
+        if not isinstance(nonce, str) or not _NONCE.match(nonce):
+            raise StoreError("bad_request")
+        row = self.pool.get(nonce)
+        if op == "pool_add":
+            if row is not None:
+                raise StoreError("bad_request")
+            if len(self.pool) >= int(args.get("size", 2)):
+                return {"added": False, "reason": "full"}
+            live = sum(1 for m in self.machines.values() if m["state"] in LIVE)
+            if live + len(self.pool) >= int(args.get("fleet_cap", 40)):
+                return {"added": False, "reason": "fleet"}
+            new = {"nonce": nonce, "state": "preparing", "machine_id": None, "url": None,
+                   "policy": str(args.get("policy") or ""), "created_at": now, "updated_at": now}  # fmt: skip
+            self.pool[nonce] = new
+            return {"added": True, "row": copy.deepcopy(new)}
+        if op == "pool_update":
+            if row is None:
+                return {"ok": False}
+            state = args.get("state", row["state"])
+            if state not in POOL_STATES:
+                raise StoreError("bad_request")
+            row["state"] = state
+            for k in ("machine_id", "url"):
+                if k in args:
+                    row[k] = args[k]
+            row["updated_at"] = now
+            return {"ok": True, "row": copy.deepcopy(row)}
+        if op == "pool_delete":
+            self.pool.pop(nonce, None)
+            return {"ok": True}
+        raise StoreError("bad_request")
 
     # tests: what `on delete cascade` does when the account goes
     def forget(self, owner: str) -> None:

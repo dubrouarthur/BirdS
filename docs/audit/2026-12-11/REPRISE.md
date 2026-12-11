@@ -218,3 +218,13 @@ résultat » de la recherche encyclopédique, connecteurs / MCP. Tâche planifi�
 - 22:05 UTC : DÉPLOYÉ `bd38752` (`dpl_DmRKcFj7XXr2yEUdmpwCipzHbzp6`) : carte d'une modification de projet (lot
   `finish:card`, revue par son propre agent seulement : 1161 tests node, 278 + 100 pytest ciblés, ruff, banc 38565/38565
   sur la branche de production). Sans le hunk `studio.library` de backends.py (Studio pas encore revu).
+- 22:15 UTC, propriétaire : « l'agent exploite bien les sandboxes correctement à la façon de qwen code ou unsloth ou
+  kimi ? » → NON PAS ENCORE (rien n'est branché). Le lot de branchement doit aussi faire l'USAGE par l'agent, mesuré sur
+  des parcours : (1) dossier de travail persistant du projet dans la machine (synchronisé avec le dépôt git du projet,
+  rien de perdu quand une machine disparaît : WP-E3) ; (2) shell libre comme Qwen Code (run_shell_command) : pip/npm
+  install, tests, scripts, avec sortie en direct et délai ; (3) tâches de fond (/v1/bg) : serveur de dev, compilation
+  longue, avec battement de cœur ; (4) aperçu du serveur de dev par le domaine de la machine (port publié) ou check_page
+  dans la machine ; (5) l'agent choisit Atelier vs Calcul selon la demande (le modèle décide, via la politique
+  d'environnement), le dit dans le panneau Session ; (6) parcours mesurés : « installe pandas et analyse ce CSV »,
+  « crée une app Vite + React, lance-la et vérifie-la », « lance les tests du projet et corrige ce qui échoue »,
+  « entraîne un petit modèle scikit-learn sur ce jeu » (à la Unsloth/Kimi : notebook-like, graphiques produits).

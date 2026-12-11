@@ -1,0 +1,161 @@
+"""Multi-turn documents (docs/measures/multiturn-docs-2026-12-11.md): the operations a turn of the journeys needs on
+the person's real file (a slide moved first, a title in bold and centred), and one more try in the same turn after
+an edit that changed nothing."""
+
+from __future__ import annotations
+
+import io
+import json
+from pathlib import Path
+
+import pytest
+
+from birds.canvas import officemap
+from birds.harness import agent as agent_mod
+from birds.harness import officetools
+
+from tests.test_office_edit_tools import RunStub, agent_for, call, ctx_for, docx_bytes, pptx_bytes
+
+FIXTURES = Path(__file__).resolve().parents[1] / "evals/office_edit/fixtures"
+
+
+@pytest.fixture(autouse=True)
+def _env(monkeypatch):
+    for k in ("BIRD_AGENT_FIRST", "BIRD_AGENT_DEFER", "BIRD_WORKBOOK_HANDOVER", "BIRD_WORKBOOK_PLAN_S"):
+        monkeypatch.delenv(k, raising=False)
+
+
+def titles(data: bytes) -> list[str]:
+    from pptx import Presentation
+
+    return [s.shapes.title.text if s.shapes.title is not None else "" for s in Presentation(io.BytesIO(data)).slides]
+
+
+# ---------------------------------------------------------------- move_slide
+
+
+def test_a_slide_moves_first_with_everything_on_it_and_the_others_keep_their_order():
+    data = pptx_bytes()
+    before = titles(data)
+    out, log = officemap.apply(data, "plan.pptx", [{"op": "move_slide", "id": "s3", "position": 1}])
+    assert log == ["move_slide s3: slide 3 is now slide 1"]
+    after = titles(out)
+    assert after[0] == before[2] and [t for t in after if t != before[2]] == [t for t in before if t != before[2]]
+    # the table and the notes travelled with their slide
+    items = officemap.items_of(out, "plan.pptx")[1]
+    assert any(it["id"].startswith("s1.") and it["type"] == "table" for it in items)
+    assert next(it for it in items if it["id"] == "s1.notes")["text"] == "Insister sur le budget"
+    rep = officemap.report(data, out, "plan.pptx", log)
+    assert not rep["same"] and rep["applied"] == log and not rep["refused"]
+
+
+def test_a_move_past_the_end_or_without_a_position_is_refused_with_its_reason():
+    data = pptx_bytes()
+    out, log = officemap.apply(data, "plan.pptx", [{"op": "move_slide", "id": "s2", "position": 9},
+                                                   {"op": "move_slide", "id": "s9", "position": 1}])  # fmt: skip
+    assert log[0] == "refused move_slide s2 to position 9: the deck has 3 slides"
+    assert log[1].startswith("refused move_slide on s9")
+    assert officemap.check_ops([{"op": "move_slide", "id": "s1"}]) == [
+        "operation 1: move_slide needs position, the slide's new number (1 = first)"]
+    assert officemap.check_ops([{"op": "move_slide", "id": "s1", "position": True}])
+    assert officetools.refused_lines({"refused": [log[0]]}, "fr") == [
+        "déplacer s2 en position 9 : la présentation n'a que 3 diapos"]
+    _, log = officemap.apply(docx_bytes(), "r.docx", [{"op": "move_slide", "id": "p1", "position": 1},
+                                                      {"op": "replace_text", "find": "Acme", "replace": "Orion"}])
+    assert log[0] == "refused move_slide: not an operation for a .docx file"
+
+
+# ---------------------------------------------------------------- format_text
+
+
+def test_the_contract_title_becomes_bold_and_centred_and_the_report_says_so():
+    from docx import Document
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+
+    data = (FIXTURES / "contrat_prestation.docx").read_bytes()
+    assert "[p1] paragraph (Title): Contrat de prestation de services" in officemap.outline(data, "c.docx")["text"]
+    out, log = officemap.apply(data, "c.docx", [{"op": "format_text", "id": "p1", "bold": True, "align": "center"}])
+    assert log == ["format_text p1: bold, aligned center"]
+    p = Document(io.BytesIO(out)).paragraphs[0]
+    assert p.alignment == WD_ALIGN_PARAGRAPH.CENTER and all(r.bold for r in p.runs)
+    assert p.text == "Contrat de prestation de services"  # the words are untouched
+    # the map shows the look (the next turn sees it), and the report counts it as a change: a version is delivered
+    assert "[p1] paragraph (Title, centered, bold): Contrat" in officemap.outline(out, "c.docx")["text"]
+    rep = officemap.report(data, out, "c.docx", log)
+    assert rep["counts"]["changed"] == 1 and not rep["same"]
+    assert rep["changes"][0]["before"].startswith("plain:") and rep["changes"][0]["after"].startswith("centered, bold:")
+
+
+def test_format_text_on_a_slide_shape_and_its_refusals():
+    data = pptx_bytes()
+    items = officemap.items_of(data, "plan.pptx")[1]
+    title = next(it["id"] for it in items if it["type"] == "title")
+    out, log = officemap.apply(data, "plan.pptx", [{"op": "format_text", "id": title, "italic": True,
+                                                    "align": "center"}])  # fmt: skip
+    assert log == [f"format_text {title}: italic, aligned center"]
+    assert "centered, italic" in officemap.outline(out, "plan.pptx")["text"]
+    assert not officemap.report(data, out, "plan.pptx", log)["same"]
+    assert officemap.check_ops([{"op": "format_text", "id": "p1"}]) == [
+        "operation 1: format_text needs bold, italic and / or align"]
+    assert officemap.check_ops([{"op": "format_text", "id": "p1", "align": "middle"}])  # not in the schema's enum
+    _, log = officemap.apply(docx_bytes(), "r.docx", [{"op": "format_text", "id": "p99", "bold": True},
+                                                      {"op": "replace_text", "find": "Acme", "replace": "Orion"}])
+    assert log[0] == "refused format_text on p99: no such item in this file"
+
+
+def test_the_tool_schema_and_description_offer_the_two_operations():
+    sch = officetools.schemas(False)[0]["function"]
+    ops = sch["parameters"]["properties"]["operations"]["items"]
+    assert {"move_slide", "format_text"} <= set(ops["properties"]["op"]["enum"])
+    assert ops["properties"]["align"]["enum"] == ["left", "center", "right", "justify"]
+    assert "move_slide {id" in sch["description"] and "format_text {id" in sch["description"]
+
+
+# ---------------------------------------------------------------- one more try after an edit that changed nothing
+
+
+def test_a_fully_refused_office_edit_goes_back_once_with_its_reason(tmp_path):
+    (tmp_path / "plan.pptx").write_bytes(pptx_bytes())
+    agent, llm = agent_for([
+        call("edit_office_file", path="plan.pptx", operations=[{"op": "set_text", "id": "s9.1", "text": "x"}]),
+        "Je n'ai pas pu modifier la diapo, je corrigerai cela.",
+        call("edit_office_file", path="plan.pptx", operations=[{"op": "move_slide", "id": "s3", "position": 1}]),
+        "La diapo 3 est maintenant la première.",
+    ], tmp_path)  # fmt: skip
+    run = agent.run("mets la diapo 3 en premier dans plan.pptx")
+    assert [s.tool for s in run.steps] == ["edit_office_file", "edit_office_file"]
+    assert run.steps[0].error and not run.steps[1].error
+    sent = json.loads(llm.prompts[2])["messages"][-1]["content"]
+    assert sent.startswith("Your edit_office_file call on the person's file changed nothing") and "s9.1" in sent
+    assert run.files == ["bird_out/plan-v2.pptx"]
+    assert titles((tmp_path / "bird_out/plan-v2.pptx").read_bytes())[0] == "Budget"
+
+
+def test_no_second_try_when_a_version_was_delivered_or_after_one_try(tmp_path):
+    (tmp_path / "plan.pptx").write_bytes(pptx_bytes())
+    agent, llm = agent_for([
+        call("edit_office_file", path="plan.pptx", operations=[{"op": "move_slide", "id": "s3", "position": 1}]),
+        call("edit_office_file", path="plan.pptx", operations=[{"op": "set_text", "id": "s9.1", "text": "x"}]),
+        "La diapo 3 est la première ; le reste n'a pas pu être fait.",
+    ], tmp_path)  # fmt: skip
+    run = agent.run("mets la diapo 3 en premier dans plan.pptx")
+    assert len(llm.prompts) == 3 and len(run.steps) == 2  # a version exists: no nudge
+    (tmp_path / "bird_out/plan-v2.pptx").unlink()
+    agent, llm = agent_for([
+        call("edit_office_file", path="plan.pptx", operations=[{"op": "set_text", "id": "s9.1", "text": "x"}]),
+        "Impossible.",
+        call("edit_office_file", path="plan.pptx", operations=[{"op": "set_text", "id": "s8.1", "text": "x"}]),
+        "Toujours impossible : la diapo 8 n'existe pas.",
+    ], tmp_path)  # fmt: skip
+    run = agent.run("change la diapo 9")
+    assert len(llm.prompts) == 4 and "diapo 8" in run.answer  # one retry, never two
+    assert agent_mod.OFFICE_RETRY.count("{tool}") == 2
+
+
+def test_the_edit_tool_refuses_with_an_actionable_reason(tmp_path):
+    (tmp_path / "plan.pptx").write_bytes(pptx_bytes())
+    ctx = ctx_for(tmp_path)
+    with pytest.raises(Exception) as e:
+        officetools.edit(None, {"path": "plan.pptx", "operations": [{"op": "move_slide", "id": "s3", "position": 7}]},
+                         RunStub(), ctx)  # fmt: skip
+    assert "the deck has 3 slides" in str(e.value) and "call edit_office_file again now" in str(e.value)
