@@ -63,8 +63,9 @@ export const IMAGE_STRINGS = {
     "quota.deployment": "Bird a atteint son nombre d'images pour aujourd'hui. Cela repart à {time}.",
     "quota.anon": "Un compte gratuit en donne davantage.",
     "closed.title": "Création d'images non ouverte",
+    "closed.title.anon": "Connectez-vous pour créer des images",
     "quota.closed": "La création d'images n'est pas ouverte pour ce type de compte.",
-    "quota.closed.anon": "Connectez-vous à un compte Bird pour créer des images.",
+    "quota.closed.anon": "La création d'images est réservée aux comptes Bird, gratuits.",
     text: "Image générée par IA — {title}",
   },
   en: {
@@ -118,8 +119,9 @@ export const IMAGE_STRINGS = {
     "quota.deployment": "Bird has reached its number of pictures for today. It starts again at {time}.",
     "quota.anon": "A free account gives more.",
     "closed.title": "Making pictures is not open",
+    "closed.title.anon": "Sign in to make pictures",
     "quota.closed": "Making pictures is not open for this kind of account.",
-    "quota.closed.anon": "Sign in to a Bird account to make pictures.",
+    "quota.closed.anon": "Making pictures is for Bird accounts, which are free.",
     text: "AI-generated picture — {title}",
   },
 };
@@ -248,6 +250,19 @@ function clock(ts) {
   }
 }
 
+/** The usual sign-in (Google, Microsoft, emailed code) right in the card: account.js is already loaded by the app,
+ *  so the import resolves at once; the slot stays empty when signed in or when the module cannot load. */
+function signIn(uid) {
+  const slot = h("div", { class: "image-signin", id: `${uid}-signin` });
+  import("./account.js")
+    .then((m) => {
+      const card = m.signInSlot?.(`image-${uid}`);
+      if (card) slot.replaceChildren(card);
+    })
+    .catch(() => {});
+  return slot;
+}
+
 function notice(kind, uid, title, lines, extra) {
   return h(
     "section",
@@ -318,11 +333,13 @@ export function renderImage(w, turn) {
     return notice("refused", uid, it("refused.title"), [it(`refused.${ruleOf(w)}`), it("refused.tip")]);
   }
   if (w.state === "quota" && w.cap === "closed") {
-    return notice("quota", uid, it("closed.title"), [it(w.tier === "anon" ? "quota.closed.anon" : "quota.closed")]);
+    const anon = w.tier === "anon";
+    return notice("quota", uid, it(anon ? "closed.title.anon" : "closed.title"), [it(anon ? "quota.closed.anon" : "quota.closed")], anon ? signIn(uid) : null);
   }
   if (w.state === "quota") {
     const key = w.cap === "deployment" ? "quota.deployment" : "quota.person";
-    return notice("quota", uid, it("quota.title"), [it(key, { limit: w.limit, time: clock(w.resets) }), w.cap !== "deployment" && w.tier === "anon" && it("quota.anon")]);
+    const anon = w.cap !== "deployment" && w.tier === "anon";
+    return notice("quota", uid, it("quota.title"), [it(key, { limit: w.limit, time: clock(w.resets) }), anon && it("quota.anon")], anon ? signIn(uid) : null);
   }
 
   const figure = h("figure", { class: "image-figure", "data-loading": "1", "aria-busy": "true" });
