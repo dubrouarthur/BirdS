@@ -913,3 +913,108 @@ def test_a_code_only_step_is_applied_and_what_is_left_is_said_with_a_chip():
     assert e.chips[0]["prompt"] == "change le texte du budget" and len(e.chips) <= 3
     en = intent.plan("mets la diapo 1 en deux colonnes et change le texte du budget", DECK, "en", None, _decide)
     assert "Not done yet in this version: « change le texte du budget »." in en.said
+
+
+# ---------------------------------------------------------------- live measures of 11/12/2026 (documents-2026-12-11.md)
+
+
+def test_the_agent_profile_follows_the_system_in_force_not_the_registry(monkeypatch):
+    from birds.harness.models import BIRD_35B_FAST
+
+    class Llm:
+        model_spec = BIRD_35B_FAST
+
+    assert wb_hooks.agent_profile(Llm()) is True
+    monkeypatch.setenv(BIRD_35B_FAST.env_system, "guided")  # « Guidé » chosen for this model: no hand-over to a loop
+    assert wb_hooks.agent_profile(Llm()) is False
+
+
+def test_a_deck_sent_back_is_not_swapped_for_a_document(tmp_path):
+    from birds.harness.tools import deckcheck
+
+    ctx = Context(config=Config(workspace=tmp_path, audit_file=None), http=None, lang="fr")
+    deckcheck.no_other_file(ctx, "make_document")  # no deck pending: nothing to say
+    ctx.deck_rounds = 1
+    with pytest.raises(guard.ToolError, match="make_slides again"):
+        deckcheck.no_other_file(ctx, "make_document")
+    deckcheck.no_other_file(ctx, "make_document")  # said once: the model's second choice is its own
+    ctx.deck_swap_told, ctx.deck_built = False, True
+    deckcheck.no_other_file(ctx, "make_document")  # the deck exists: a document beside it is a second deliverable
+
+
+def test_the_encyclopedia_card_is_material_when_the_turn_made_a_deliverable():
+    from datetime import UTC, datetime
+    from types import SimpleNamespace
+
+    from birds.web.widgets import build_widgets
+
+    card = {"type": "entity", "v": 1, "title": "Tour Eiffel", "name": "Tour Eiffel", "extract": "x", "facts": []}
+    look = SimpleNamespace(tool="lookup_entity", info={"widget": card}, error=None)
+    made = SimpleNamespace(tool="make_slides", info={}, error=None)
+    refused = SimpleNamespace(tool="make_slides", info={}, error="the deck is not ready")
+    now = datetime(2026, 12, 11, tzinfo=UTC)
+    assert [w["type"] for w in build_widgets([look], "", "fr", now, b"k")] == ["entity"]
+    assert [w["type"] for w in build_widgets([look, refused], "", "fr", now, b"k")] == ["entity"]
+    assert build_widgets([look, refused, made], "", "fr", now, b"k") == []
+
+
+def test_a_chart_added_to_a_workbook_is_a_change_and_a_sheet_id_may_carry_its_bang():
+    from openpyxl import Workbook, load_workbook
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Ventes"
+    for r in (["Mois", "CA"], ["Janvier", 10], ["Février", 12]):
+        ws.append(r)
+    buf = io.BytesIO()
+    wb.save(buf)
+    after, log = officemap.apply(buf.getvalue(), "v.xlsx", [
+        {"op": "add_sheet", "id": "Synthèse! "}, {"op": "set_value", "id": "Synthèse!A1", "value": "=SUM(Ventes!B2:B3)"}])
+    assert not [x for x in log if x.startswith("refused")]
+    assert load_workbook(io.BytesIO(after)).sheetnames == ["Ventes", "Synthèse"]
+    charted, log = officemap.apply(after, "v.xlsx", [{"op": "add_chart", "id": "Synthèse!C2", "chart": "pie",
+                                                      "values": "Ventes!B1:B3"}])
+    rep = officemap.report(after, charted, "v.xlsx", log)
+    assert rep["same"] is False and rep["counts"]["added"] == 1 and rep["changes"][-1]["type"] == "chart"
+    assert "graphique" in officetools.change_lines(rep, "fr", 10)[-1]
+
+
+def test_the_models_copy_of_the_report_is_not_said_twice_and_a_delivered_version_is_a_file():
+    from birds.harness.agent import _made_file
+
+    said = ("**plan-v3.pptx** — version 3, vérifiée par Bird en rouvrant le fichier :\n- diapo 7 — suppression\n\n"
+            "Conservé : 6 diapos.\n\nLe reste est inchangé.")
+    assert officetools._without_copy(said) == "Le reste est inchangé."
+    assert officetools._without_copy("J'ai mis le titre à jour.") == "J'ai mis le titre à jour."
+    from types import SimpleNamespace
+
+    run = SimpleNamespace(steps=[])
+    assert not _made_file(run, SimpleNamespace(drafts=[], office_reports=[{"delivered": False}]))
+    assert _made_file(run, SimpleNamespace(drafts=[], office_reports=[{"delivered": True}]))
+
+
+def test_a_deliverable_asked_is_hinted_unless_the_conversation_holds_an_office_file():
+    allowed = {"make_slides", "make_document", "make_sheet", "lookup_entity", "web_search"}
+    assert agentfirst.hint("Fais une présentation sur la tour Eiffel", False, "fr", allowed)[1] == ["make_slides"]
+    assert agentfirst.hint("ajoute une diapo sur les risques", False, "fr", allowed, office=True)[1] == []
+    assert agentfirst.hint("quelle est la hauteur de la tour Eiffel ?", False, "fr", allowed)[1] == []
+
+
+def test_the_agent_loop_gets_the_workbook_as_the_person_sees_it(tmp_path):
+    """Turn 1's patch lives in the browser's log; the loop's office tools open the file on disk."""
+    from openpyxl import Workbook, load_workbook
+
+    wb = Workbook()
+    wb.active.title = "Ventes"
+    for r in (["Mois", "CA"], ["Janvier", 10], ["Février", 12]):
+        wb.active.append(r)
+    path = tmp_path / "ventes.xlsx"
+    wb.save(path)
+    patch = {"title": "Total", "ops": [{"op": "set_formula", "range": "Ventes!B4", "formula": "=SUM(B2:B3)"}]}
+    st, err = wb_hooks.load(path, "ventes.xlsx", [patch], "fr")
+    assert not err and st.history
+    wb_hooks._as_seen(path, st)
+    assert load_workbook(path)["Ventes"]["B4"].value == "=SUM(B2:B3)"
+    assert wb_hooks._newer_version(tmp_path, "ventes.xlsx") is False
+    (tmp_path / "ventes-v2.xlsx").write_bytes(path.read_bytes())
+    assert wb_hooks._newer_version(tmp_path, "ventes.xlsx") is True

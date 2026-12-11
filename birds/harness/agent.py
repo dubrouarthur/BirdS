@@ -1025,7 +1025,10 @@ def _made_file(run, ctx: Context) -> bool:
     « Voici le graphique » is true and no make_chart is owed; web end-to-end audit, 09/12/2026)."""
     return bool(ctx.drafts) or any(
         s.tool.startswith("make_") and s.tool != "make_chart" and not s.error for s in run.steps
-    ) or _runner_gave(run)  # a chart is shown in the chat, it is not a file
+    ) or _runner_gave(run) or any(  # a chart is shown in the chat, it is not a file
+        # a new version of the person's own file, delivered by edit_office_file / run_office_script (live 11/12/2026:
+        # « Le fichier n'est pas encore créé : « Créer le fichier »… » written under the delivered -v2.pptx)
+        isinstance(e, dict) and e.get("delivered") for e in getattr(ctx, "office_reports", None) or [])
 
 
 def _runner_gave(run) -> bool:
@@ -2754,7 +2757,8 @@ class Agent:
             # the conversation holds a Word, PowerPoint or Excel file: its editing tools are offered (officetools.py)
             ctx.office = agentfirst.office_on(ctx, cfg)
             self._meta = agentfirst.schemas(deferred, bool(getattr(self, "_canvas_ok", False)), ctx.office)
-            hint_line, af_hinted = agentfirst.hint(req, attached, run.lang, self._allowed() - routed)
+            hint_line, af_hinted = agentfirst.hint(req, attached, run.lang, self._allowed() - routed,
+                                                   office=bool(ctx.office))
             if hint_line:
                 messages[-1]["content"] += hint_line
             messages[-1]["content"] += agentfirst.context_note(ctx, run.lang)
@@ -4128,6 +4132,10 @@ class Agent:
                         critic.open()
                         and run.stop_reason == "answer"
                         and getattr(cfg, "canvas_sink", None) is None  # a canvas turn is judged on its document
+                        # the harness did the work and its card shows it: the summary is not judged against the bare
+                        # request (live 11/12/2026: « prix moyen » found missing, a web search, then « je n'ai pas
+                        # de prix moyen à donner » under the card that held it)
+                        and not getattr(self, "_summing_up", False)
                         and not run.chips
                         # a draft that ends on a question is judged too when the turn worked or the request is a
                         # task: « peux-tu préciser la période ? » after « les 5 dernières années » is no answer (live

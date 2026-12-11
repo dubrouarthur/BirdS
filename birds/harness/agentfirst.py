@@ -282,10 +282,27 @@ def split(tools: list[dict]) -> tuple[list[str], list[dict]]:
     return shown, rest
 
 
-def hint(req: str, attached: bool, lang: str, allowed: set[str]) -> tuple[str, list[str]]:
+DELIVERABLE_HINT = {"slides": "make_slides", "document": "make_document", "sheet": "make_sheet"}
+
+
+def hint(req: str, attached: bool, lang: str, allowed: set[str], office: bool = False) -> tuple[str, list[str]]:
     """One line naming the tool(s) the rule parsers would have chosen, as a hint the model may ignore; and those
-    names. Never an argument, never a call, never a tool withdrawn."""
+    names. Never an argument, never a call, never a tool withdrawn. A deliverable the task plan reads in the
+    request (« fais une présentation sur… ») names its tool first: live 11/12/2026, 2 runs out of 4 of « Fais une
+    présentation sur la tour Eiffel » ended on two sentences read from the encyclopedia card, no deck. Not when the
+    conversation already holds an office file (``office``) or the message brings a file: the request is then more
+    likely a change of that file, which the context line already says."""
     names: list[str] = []
+    try:
+        if not office and not attached:
+            from birds.harness import plan as taskplan
+
+            for item in taskplan.extract(req, lang, False, False):
+                tool = DELIVERABLE_HINT.get(item.kind)
+                if tool and tool in allowed and tool not in names:
+                    names.append(tool)
+    except Exception:  # noqa: BLE001 - a hint never breaks a turn
+        names = []
     try:
         from birds.harness import intents, opendata_intents
 
@@ -294,7 +311,7 @@ def hint(req: str, attached: bool, lang: str, allowed: set[str]) -> tuple[str, l
             if i.tool in allowed and i.tool not in names:
                 names.append(i.tool)
     except Exception:  # noqa: BLE001 - a hint never breaks a turn
-        names = []
+        names = names[:1]
     names = names[:2]
     if not names:
         return "", []

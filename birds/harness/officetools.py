@@ -187,6 +187,8 @@ SCRIPT_DESC = (
     "current folder; the script opens it, changes it and saves « out.<ext> » (same extension). Use it when the "
     "change needs logic or a layout the typed operations of edit_office_file do not have (a chart, shapes and "
     "arrows, a loop over many slides or rows, a computed table, conditional formatting, recolouring a template). "
+    "In a workbook, a total, a share, an average or a forecast is written as a FORMULA in its cell (ws['B2'] = "
+    "'=SUM(Ventes!B2:B13)'), never as a number computed by the script: the person's file must recalculate. "
     "No network, no other file. An error comes back with its last lines: fix the script and call again. The result "
     "is a new version of the same file with a report verified by Bird: tell the person only what it shows."
 )
@@ -264,7 +266,7 @@ def deliver(ctx, src: Path, version: int, got: dict[int, Path], before: bytes, a
     rep = officemap.report(before, after, src.name, log)
     restored = how == "restore"
     if rep["same"] and not restored:
-        entry = {"file": src.name, "name": src.name, "version": version, "from": version, "how": how,
+        entry = {"file": src.name, "name": got[min(got)].name, "version": version, "from": version, "how": how,
                  "report": rep, "delivered": False}  # fmt: skip
         _keep(ctx, entry)
         return entry, model_text(entry)
@@ -388,8 +390,10 @@ def edit(agent, args: dict, run, ctx) -> str:
     if after is None:
         raise guard.ToolError("; ".join(log)[:600] + ". Read the file's map (read_file) and correct the operations.")
     if log and all(x.startswith("refused") for x in log):
-        entry = {"file": src.name, "name": src.name, "version": version, "from": version, "how": "operations",
-                 "report": officemap.report(before, before, src.name, log), "delivered": False}  # fmt: skip
+        # (« name »: the family's first file, as for a delivered version, so that a refused attempt and the version
+        # delivered after it are told as one file; live 11/12/2026: two statements, « -v2 n'a pas été modifié » then -v3)
+        entry = {"file": src.name, "name": fam[min(fam)].name, "version": version, "from": version,
+                 "how": "operations", "report": officemap.report(before, before, src.name, log), "delivered": False}  # fmt: skip
         _keep(ctx, entry)
         raise guard.ToolError("every operation was refused, nothing changed: " + "; ".join(log)[:900]
                               + ". The ids are those of the file's map: read it (read_file) and correct the call.")  # fmt: skip

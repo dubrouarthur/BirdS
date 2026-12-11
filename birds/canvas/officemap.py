@@ -1210,6 +1210,18 @@ def report(before: bytes, after: bytes, name: str, log: list[str] | None = None,
                            "before": ", ".join(f"{k}={ta.get(k, '')}" for k in slots),
                            "after": ", ".join(f"{k}={tb.get(k, '')}" for k in slots)})  # fmt: skip
         fa = {k: v for k, v in fa.items() if k != "background"}  # a change that was made, not something lost
+    # a workbook's charts are not items of its map either: a chart added (or gone) is a change of its own. Live
+    # 11/12/2026: two add_chart operations were applied (1 chart → 3) and the report said « nothing changed », so no
+    # version was delivered and the model called the same operations again
+    ca, cb = fa.get("charts"), fb.get("charts")
+    if kind == "xlsx" and isinstance(ca, int) and isinstance(cb, int) and ca != cb:
+        what, n = ("added", cb - ca) if cb > ca else ("removed", ca - cb)
+        said = [x.split(":", 1)[0].removeprefix("add_chart ").strip() for x in (log or []) if x.startswith("add_chart ")]
+        for i in range(n):
+            counts[what] += 1
+            text = said[i] if what == "added" and i < len(said) else "chart"
+            changes.append({"what": what, "id": f"chart{i + 1}", "type": "chart", "where": "",
+                            "before": "" if what == "added" else text, "after": text if what == "added" else ""})
     preserved = [{"what": k, "before": fa[k], "after": fb.get(k),
                   "kept": fa[k] == fb.get(k) or (k in _ADDED_OK and isinstance(fa[k], int)
                                                  and isinstance(fb.get(k), int) and fb[k] >= fa[k])}
