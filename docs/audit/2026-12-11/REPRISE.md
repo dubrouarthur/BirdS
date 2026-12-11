@@ -189,3 +189,7 @@ résultat » de la recherche encyclopédique, connecteurs / MCP. Tâche planifi�
   est remplie en arrière-plan par `reap()`. Jamais de réutilisation d'une machine entre deux comptes : détruite après
   usage. Coût : facturation à la mémoire et au CPU réellement utilisés (docs Railway), à mesurer sur une machine au
   repos ; la réserve compte dans le plafond de 40. Mesurer : temps jusqu'à « prête » avec et sans réserve.
+- 21:45 UTC : DÉPLOYÉ en production (commit `f9384d9` sur `claude/hopeful-cray-drzc5i`, Vercel
+  `dpl_4B37gsEBpvP4hzSnWUEFU4mmZiem`) : console non affichée en grand pendant le travail (turns.js) + connexion
+  habituelle (Google, Microsoft, code e-mail) dans la carte image sans compte. Méthode : patch des seuls fichiers
+  prêts appliqué sur la branche de production (PAS de fusion de la branche de travail, qui contient des lots en cours).
